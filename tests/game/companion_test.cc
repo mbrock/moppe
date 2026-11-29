@@ -573,7 +573,7 @@ MOPPE_TEST (world_mismatch_explains_the_difference) {
   const std::string gpu_drift =
     describe_world_mismatch (theirs_metal, both_metal);
   MOPPE_CHECK (gpu_drift.find ("Both sides") != std::string::npos);
-  MOPPE_CHECK (gpu_drift.find ("differs across GPUs") != std::string::npos);
+  MOPPE_CHECK (gpu_drift.find ("builds differ") != std::string::npos);
 
   WorldSummary foreign_proto {};
   foreign_proto.protocol_version = 20;

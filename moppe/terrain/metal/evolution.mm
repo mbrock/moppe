@@ -122,9 +122,15 @@ namespace moppe::terrain {
         if (!m_queue)
           throw std::runtime_error ("no Metal compute queue");
         NSError* error = nil;
+        // Disable fast-math, FMA contraction, and approximate reciprocals so
+        // every Apple Silicon GPU evaluates the same IEEE-754 bits.
+        MTLCompileOptions* options = [[MTLCompileOptions alloc] init];
+        options.mathMode = MTLMathModeSafe;
+        options.mathFloatingPointFunctions =
+          MTLMathFloatingPointFunctionsPrecise;
         m_library =
           [m_device newLibraryWithSource:[NSString stringWithUTF8String:source]
-                                 options:nil
+                                 options:options
                                    error:&error];
         if (!m_library)
           throw std::runtime_error (error.localizedDescription.UTF8String);

@@ -56,12 +56,91 @@ constant int2 around[] = { int2 (1, 0),  int2 (1, 1),  int2 (0, 1),
 uint adjacent (uint i, uint k, constant Params& p) {
   return neighbor (i, around[k].x, around[k].y, p);
 }
+// Pure IEEE-754 math helpers (compiled with MTLMathModeSafe, no contraction)
+// so every Apple Silicon GPU produces bit-identical terrain.
+float det_mix (float a, float b, float t) {
+  return a + (b - a) * t;
+}
+float det_smoothstep (float edge0, float edge1, float x) {
+  float t = clamp ((x - edge0) / (edge1 - edge0), 0.f, 1.f);
+  return t * t * (3.f - 2.f * t);
+}
+float2 det_sincos (float x) {
+  float qf = floor (x * 0.63661977236758134308f + 0.5f);
+  int q = int (qf);
+  // Three-part Cody-Waite pi/2 split; each piece is exact for |q| <= 8192.
+  float y =
+    ((x - qf * 1.5703125f) - qf * 4.837512969970703e-4f) -
+    qf * 7.549789948768648e-8f;
+  float y2 = y * y;
+  float s =
+    y + y * y2 * (-1.6666654611e-1f +
+                  y2 * (8.3321608736e-3f + y2 * -1.9515295891e-4f));
+  float c =
+    (1.f - 0.5f * y2) +
+    y2 * y2 * (4.1666645683e-2f +
+               y2 * (-1.3887316255e-3f + y2 * 2.4433157118e-5f));
+  uint r = uint (q) & 3u;
+  if (r == 0u)
+    return float2 (s, c);
+  if (r == 1u)
+    return float2 (c, -s);
+  if (r == 2u)
+    return float2 (-s, -c);
+  return float2 (-c, s);
+}
+float det_sin (float x) {
+  return det_sincos (x).x;
+}
+float det_cos (float x) {
+  return det_sincos (x).y;
+}
+float det_log2 (float x) {
+  uint bits = as_type<uint> (x);
+  int e = int ((bits >> 23u) & 0xffu) - 127;
+  float m = as_type<float> ((bits & 0x007fffffu) | 0x3f800000u);
+  if (m >= 1.4142135623730951f) {
+    m *= 0.5f;
+    e += 1;
+  }
+  float f = (m - 1.f) / (m + 1.f);
+  float f2 = f * f;
+  float poly =
+    1.f + f2 * (0.3333333433f +
+                f2 * (0.2000000030f +
+                      f2 * (0.1428571492f + f2 * 0.1111111119f)));
+  return float (e) + (2.f * f * poly) * 1.4426950408889634f;
+}
+float det_exp2 (float x) {
+  float t = clamp (x, -126.f, 127.f);
+  float kf = floor (t + 0.5f);
+  float u = (t - kf) * 0.6931471805599453f;
+  float e =
+    1.f +
+    u * (1.f +
+         u * (0.5f +
+              u * (0.1666666716f +
+                   u * (0.0416666679f +
+                        u * (0.0083333338f + u * 0.0013888889f)))));
+  float scale = as_type<float> (uint (int (kf) + 127) << 23u);
+  return e * scale;
+}
+float det_pow (float x, float y) {
+  if (y == 0.5f)
+    return sqrt (x);
+  if (y == 1.f)
+    return x;
+  if (y == 0.f)
+    return 1.f;
+  return det_exp2 (y * det_log2 (x));
+}
+
 float distance_to (uint i, uint j, constant Params& p) {
   if (i / p.width == j / p.width)
     return p.dx;
   if (i % p.width == j % p.width)
     return p.dz;
-  return length (float2 (p.dx, p.dz));
+  return sqrt (p.dx * p.dx + p.dz * p.dz);
 }
 // One reservation per SIMD group. All lanes reach the collective.
 void append (bool keep, uint item, device uint* list, device Bucket& b) {
@@ -418,22 +497,22 @@ float2 sample_fissure (float u, float v, constant LithologyGpu& g) {
   for (uint k = 0; k < 3; ++k) {
     FissureGpu f = g.fissures[k];
     float warp_a =
-      sin (two_pi * (f.warp_a.x * u + f.warp_a.y * v) + f.warp_a.z);
+      det_sin (two_pi * (f.warp_a.x * u + f.warp_a.y * v) + f.warp_a.z);
     float warp_b =
-      sin (two_pi * (f.warp_b.x * u + f.warp_b.y * v) + f.warp_b.z);
+      det_sin (two_pi * (f.warp_b.x * u + f.warp_b.y * v) + f.warp_b.z);
     float phase = two_pi * (f.line.x * u + f.line.y * v) + f.line.z +
                   f.shape.z * warp_a + f.shape.w * warp_b;
     float cycles = phase / two_pi;
     float frac = cycles - floor (cycles);
     float dist_m = min (frac, 1.f - frac) * f.line.w;
-    float core_band = smoothstep (f.shape.x, 0.f, dist_m);
-    float sag_band = smoothstep (2.1f * f.shape.x, 0.f, dist_m);
+    float core_band = det_smoothstep (f.shape.x, 0.f, dist_m);
+    float sag_band = det_smoothstep (2.1f * f.shape.x, 0.f, dist_m);
     float mod_a =
-      0.5f + 0.5f * cos (two_pi * (f.mod.x * u + f.mod.y * v) + f.warp_b.w);
+      0.5f + 0.5f * det_cos (two_pi * (f.mod.x * u + f.mod.y * v) + f.warp_b.w);
     float mod_b =
       0.5f +
-      0.5f * cos (two_pi * (2.f * f.mod.x * u + 2.f * f.mod.y * v + 0.37f) +
-                  f.warp_a.z);
+      0.5f * det_cos (two_pi * (2.f * f.mod.x * u + 2.f * f.mod.y * v + 0.37f) +
+                      f.warp_a.z);
     float strike = 0.65f * mod_a + 0.35f * mod_b;
     float continuity = 1.f - f.warp_a.w * (1.f - strike * strike);
     float core = core_band * core_band * continuity;
@@ -470,35 +549,36 @@ float sample_erodibility (uint i,
   float sum = 0.f, dome = 0.f;
   for (uint k = 0; k < 6; ++k) {
     float4 w = g.fold_waves[k];
-    float wave = cos (two_pi * (w.x * u + w.y * v) + w.w);
+    float wave = det_cos (two_pi * (w.x * u + w.y * v) + w.w);
     sum += w.z * wave;
     if (k < 4)
       dome += w.z * wave;
   }
-  dome = smoothstep (6.f, 38.f, dome);
+  dome = det_smoothstep (6.f, 38.f, dome);
   float unconf = g.unconformity_base_m + sum;
   float above_unconf = z_rock - unconf;
   float above_shale = above_unconf - g.shale_thickness_m;
 
   float above_basement =
-    smoothstep (-g.transition_m, g.transition_m, above_unconf);
+    det_smoothstep (-g.transition_m, g.transition_m, above_unconf);
   float limestone_share =
-    smoothstep (-g.transition_m, g.transition_m, above_shale);
+    det_smoothstep (-g.transition_m, g.transition_m, above_shale);
   float basement_share = 1.f - above_basement;
   float shale_share = max (0.f, above_basement - limestone_share);
 
   float bedding =
     1.f + g.bedding_contrast *
-            sin (two_pi * max (0.f, above_shale) / g.bedding_wavelength_m);
-  float basement_k = mix (g.gneiss_erodibility, g.granite_erodibility, dome);
+            det_sin (two_pi * max (0.f, above_shale) / g.bedding_wavelength_m);
+  float basement_k =
+    det_mix (g.gneiss_erodibility, g.granite_erodibility, dome);
   float limestone_k = g.limestone_erodibility * bedding;
   float stratum_k = basement_share * basement_k +
                     shale_share * g.shale_erodibility +
                     limestone_share * limestone_k;
 
   float bedrock_k = stratum_k * fissure_boost;
-  float cover_blend = smoothstep (0.f, g.cover_scale_m, cover);
-  return mix (bedrock_k, max (bedrock_k, 1.f), cover_blend);
+  float cover_blend = det_smoothstep (0.f, g.cover_scale_m, cover);
+  return det_mix (bedrock_k, max (bedrock_k, 1.f), cover_blend);
 }
 
 // Solve backward Euler downstream-first. Store capacity and detachment
@@ -536,12 +616,12 @@ kernel void incise (constant Params& p [[buffer (0)]],
       float eff_uplift = uplift[i] * fis.y;
       float raised = h[i] + p.uplift_dt * eff_uplift;
       float run = distance_to (i, j, p), a = area[i] * p.dx * p.dz;
-      float share = smoothstep (-1.f, 1.f, log2 (a / p.channel_area));
+      float share = det_smoothstep (-1.f, 1.f, det_log2 (a / p.channel_area));
       float cover = material[i].cover;
       float z_rock = h[i] - cover + p.remaining_uplift_dt * eff_uplift;
       float rock_k = sample_erodibility (i, z_rock, cover, fis.x, p, lith);
       float w = p.dt * p.incision * rock_k * share *
-                pow (a / p.reference_area, p.exponent) / run;
+                det_pow (a / p.reference_area, p.exponent) / run;
       float drop = max (0.f, raised - solved[j]);
       float cut = drop * (w / (1 + w));
       solved[i] = raised - cut;
@@ -621,8 +701,10 @@ kernel void creep (constant Params& p [[buffer (0)]],
         continue;
       float d = (k == 0 || k == 4) ? p.dx : p.dz;
       float dh = h[j] - h[i];
-      float gain = mix (
-        1.f, p.multiplier, smoothstep (.5f, 1.f, abs (dh) / (d * p.critical)));
+      float gain = det_mix (
+        1.f,
+        p.multiplier,
+        det_smoothstep (.5f, 1.f, abs (dh) / (d * p.critical)));
       float change = p.diffusion * gain * dh / (d * d);
       cut += max (0.f, -change);
       fill += max (0.f, change);

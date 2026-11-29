@@ -817,9 +817,10 @@ namespace moppe::game {
     if (summary_backend_is_gpu (ours.backend) &&
         summary_backend_is_gpu (theirs.backend)) {
       out << "Both sides used local " << summary_backend_name (ours.backend)
-          << " terrain for seed " << ours.seed
-          << ", which differs across GPUs (run tools/fetch-land or "
-             "MOPPE_OROGENY=cpu)";
+          << " terrain for seed " << ours.seed << ", but their builds differ"
+          << " (tag 0x" << std::hex << std::setw (8) << std::setfill ('0')
+          << theirs.tag << " vs yours 0x" << std::setw (8) << ours.tag
+          << std::dec << "; run tools/fetch-land or MOPPE_OROGENY=cpu)";
       return out.str ();
     }
     out << "Someone has a different terrain build for seed " << ours.seed

@@ -1,5 +1,6 @@
 #include <tests/test.hh>
 
+#include <moppe/environment.hh>
 #include <moppe/terrain/drainage.hh>
 #include <moppe/terrain/flood.hh>
 #include <moppe/terrain/local_evolution.hh>
@@ -10,6 +11,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <iomanip>
+#include <iostream>
+#include <span>
 
 namespace {
   using namespace moppe;
@@ -142,4 +147,59 @@ MOPPE_TEST (metal_multigrid_transfer_preserves_the_final_volume) {
   MOPPE_CHECK (budget.exported_sediment > 0 * u::m * u::m * u::m);
   MOPPE_CHECK (abs (change + budget.exported_sediment -
                     budget.tectonic_uplift) < 1e-5 * budget.tectonic_uplift);
+}
+
+namespace {
+  std::uint64_t hash_surface_land (const map::SurfaceGeometry& surface) {
+    std::uint64_t hash = 14695981039346656037ULL;
+    const auto mix_column = [&] (auto span) {
+      for (const std::byte b : std::as_bytes (span)) {
+        hash ^= std::to_integer<std::uint8_t> (b);
+        hash *= 1099511628211ULL;
+      }
+    };
+    mix_column (std::span (spatial::get<surface_elevation> (surface)));
+    mix_column (std::span (spatial::get<sediment_thickness> (surface)));
+    mix_column (
+      std::span (spatial::get<map::eroded_surface_material> (surface)));
+    mix_column (
+      std::span (spatial::get<map::deposited_surface_material> (surface)));
+    return hash;
+  }
+}
+
+MOPPE_TEST (metal_evolution_is_bit_deterministic) {
+  if (!MTLCreateSystemDefaultDevice ())
+    return;
+  const auto extent = spatial_extent_in_metres (Vec3 (10000, 320, 10000));
+  const auto run_hash = [&] (int res,
+                             TerrainGenerationProfile profile,
+                             EvolutionBackend backend) {
+    const auto recipe =
+      make_world_recipe (extent, res, { 123u }, 50 * u::m, profile);
+    map::SurfaceGeometry surface (TerrainDomain (res, res, extent));
+    const auto uplift =
+      map::initialize_terrain (surface, recipe.seed (), recipe.water_datum ());
+    evolve_local (surface, uplift, recipe.evolution (), backend);
+    return hash_surface_land (surface);
+  };
+  // Verified bit-identical across Apple M5 (Darwin 27.2), Apple M2 Pro
+  // (Darwin 27.2), and Apple M2 (Darwin 25.5). Bump the Metal cache suffix in
+  // world_loading.cc whenever an intentional shader change updates these.
+  constexpr std::uint64_t expected_fast = 0xeb63a86bc767ebf5ULL;
+  constexpr std::uint64_t expected_multigrid = 0xf5dd51a88860619bULL;
+  const std::uint64_t a =
+    run_hash (129, TerrainGenerationProfile::Fast, EvolutionBackend::Metal);
+  const std::uint64_t b =
+    run_hash (129, TerrainGenerationProfile::Fast, EvolutionBackend::Metal);
+  const std::uint64_t mg = run_hash (
+    1024, TerrainGenerationProfile::Fast, EvolutionBackend::MetalMultigrid);
+  if (moppe::environment ("MOPPE_PRINT_METAL_HASH")) {
+    std::cout << "metal_129_fast=0x" << std::hex << std::setw (16)
+              << std::setfill ('0') << a << " metal_1024_mg=0x"
+              << std::setw (16) << mg << std::dec << "\n";
+  }
+  MOPPE_CHECK (a == b);
+  MOPPE_CHECK (a == expected_fast);
+  MOPPE_CHECK (mg == expected_multigrid);
 }

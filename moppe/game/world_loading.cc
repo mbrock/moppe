@@ -313,9 +313,8 @@ namespace moppe::game {
       if (backend != terrain::EvolutionBackend::Cpu)
         std::cerr << "moppe: terrain: using local "
                   << terrain::backend_name (backend)
-                  << " orogeny (not shared with CPU or other GPU models; run "
-                     "tools/fetch-land or MOPPE_OROGENY=cpu for shared "
-                     "terrain)\n";
+                  << " orogeny (differs from CPU terrain; run tools/fetch-land "
+                     "or MOPPE_OROGENY=cpu for cross-platform worlds)\n";
       auto local_path = [&] (const std::string& name) {
         if (name.empty ())
           return std::string {};
@@ -326,7 +325,7 @@ namespace moppe::game {
         std::string suffix =
           backend == terrain::EvolutionBackend::Cpu
             ? ""
-            : std::string (".") + terrain::backend_name (backend) + "-v1";
+            : std::string (".") + terrain::backend_name (backend) + "-v2";
         if (flag ("MOPPE_NO_SCULPT"))
           suffix += ".nosculpt";
         else {

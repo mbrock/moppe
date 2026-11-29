@@ -97,12 +97,23 @@ most of those calls were algebra that plain arithmetic does exactly. x86
 builds target x86-64-v3 so CORE-MATH's exact arithmetic uses hardware FMA
 (7% faster on the i7; the same bits).
 
-## GPU acceptance
+## GPU acceptance and cross-GPU determinism
 
 `MOPPE_OROGENY=cpu|metal|metal-multigrid` selects the local solver on macOS.
 Metal uses single-receiver flow with saddle carving, while the CPU uses
-fractional D-infinity flow. Near-tie decisions, floating-point evaluation,
-channel width and the positions of individual tributaries may vary.
+fractional D-infinity flow, so Metal and CPU produce different landscapes
+(cross-platform sessions still share CPU-baked land).
+
+Across Apple Silicon Macs, Metal evolution (`moppe/terrain/metal/fastflow.metal`,
+cache suffix `-v2`) is bit-identical: `evolution.mm` compiles the shader with
+`MTLMathModeSafe` and `MTLMathFloatingPointFunctionsPrecise` (no fast-math,
+FMA contraction, or approximate reciprocals), and `fastflow.metal` implements
+`sin`, `cos`, `log2`, `exp2`, `pow`, `smoothstep`, `mix`, and `distance_to`
+with pure IEEE-754 operations while breaking all graph ties deterministically.
+Verified bit-identical on 2026-11-29 across an Apple M5 (Darwin 27.2), an
+Apple M2 Pro (Darwin 27.2), and an Apple M2 (Darwin 25.5) at 129² Fast,
+1024² Multigrid, and 1024² Play; `tests/terrain/local_evolution_test.mm` pins
+the 129² Fast and 1024² Multigrid hashes.
 
 The Metal tests compare two seeded landscapes with the CPU at the same extent,
 resolution and geological age. They compare elevation quantiles and local
