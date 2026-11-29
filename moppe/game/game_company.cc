@@ -2,6 +2,8 @@
 // frame's exchange, and making room beside senior peers when first met.
 
 #include <moppe/game/game.hh>
+#include <moppe/game/land.hh>
+#include <moppe/game/world_cache.hh>
 
 #include <cmath>
 
@@ -13,12 +15,24 @@ namespace moppe {
 
     WorldSummary MoppeGame::this_world_summary () const {
       const meters_t extent = extent_value (recipe ().extent ())[0] * u::m;
+      const std::uint8_t profile =
+        static_cast<std::uint8_t> (recipe ().generation_profile ()) + 1;
+      const std::uint8_t backend =
+        m_generated_world
+          ? static_cast<std::uint8_t> (
+              m_generated_world->evolution_backend ()) +
+              1
+          : 0;
       return {
         .tag = m_company_world_tag,
         .seed = static_cast<std::uint32_t> (recipe ().seed ().value),
         .resolution = static_cast<std::uint16_t> (recipe ().resolution ()),
         .extent_hm = static_cast<std::uint16_t> (
           std::lround (meters_value (extent) / 100.0f)),
+        .land_version = static_cast<std::uint16_t> (LAND_VERSION),
+        .cache_version = world_cache_version (),
+        .profile = profile,
+        .backend = backend,
       };
     }
 

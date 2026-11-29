@@ -62,6 +62,15 @@ namespace moppe::game {
     std::uint16_t resolution = 0;
     // Extent across one side in hectometres (100 m units; 100 = 10.0 km).
     std::uint16_t extent_hm = 0;
+    // Terrain land and finished-world cache versions (0 when unknown).
+    std::uint16_t land_version = 0;
+    std::uint16_t cache_version = 0;
+    // TerrainGenerationProfile + 1 (0 = unknown), EvolutionBackend + 1
+    // (0 = unknown).
+    std::uint8_t profile = 0;
+    std::uint8_t backend = 0;
+    // Non-zero only when a packet arrived with another wire protocol version.
+    std::uint8_t protocol_version = 0;
   };
 
   // How one player looks at one moment, as told to the others.
@@ -189,6 +198,14 @@ namespace moppe::game {
   // Nothing unless the bytes are a whole, sane snapshot of this version:
   // every number finite, every direction a direction.
   std::optional<CompanionSnapshot> decode (std::span<const std::uint8_t> bytes);
+
+  // This build's snapshot wire protocol version.
+  std::uint8_t companion_wire_version () noexcept;
+
+  // Returns the peer's wire protocol version when `bytes` starts with the
+  // companion packet magic ("MOPC") for a different protocol version.
+  std::optional<std::uint8_t>
+  foreign_wire_version (std::span<const std::uint8_t> bytes) noexcept;
 
   // The look partway from `a` (at zero) to `b` (at one); `t` beyond one
   // carries the motion on. What does not blend -- the mode, who rides

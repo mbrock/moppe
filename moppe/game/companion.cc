@@ -4,12 +4,15 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/mov/boat.hh>
 #include <moppe/mov/car.hh>
+#include <moppe/terrain/local_evolution.hh>
+#include <moppe/terrain/world_recipe.hh>
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <iomanip>
 #include <sstream>
 #include <tuple>
 #include <utility>
@@ -18,7 +21,7 @@ namespace moppe::game {
   namespace {
     // "MOPC", then the version of everything after it.
     constexpr std::uint32_t wire_magic = 0x43504f4dU;
-    constexpr std::uint8_t wire_version = 21;
+    constexpr std::uint8_t wire_version = 22;
 
     constexpr std::uint32_t has_glider = 1u << 0;
     constexpr std::uint32_t has_walker = 1u << 1;
@@ -704,14 +707,68 @@ namespace moppe::game {
     return tag;
   }
 
+  namespace {
+    std::string_view summary_profile_name (std::uint8_t encoded) noexcept {
+      if (encoded == 0)
+        return "unknown";
+      switch (static_cast<terrain::TerrainGenerationProfile> (encoded - 1)) {
+      case terrain::TerrainGenerationProfile::Smoke:
+      case terrain::TerrainGenerationProfile::Fast:
+      case terrain::TerrainGenerationProfile::Play:
+      case terrain::TerrainGenerationProfile::Research:
+        return terrain::profile_id (
+          static_cast<terrain::TerrainGenerationProfile> (encoded - 1));
+      }
+      return "unknown";
+    }
+
+    const char* summary_backend_name (std::uint8_t encoded) noexcept {
+      if (encoded == 0)
+        return "unknown";
+      switch (static_cast<terrain::EvolutionBackend> (encoded - 1)) {
+      case terrain::EvolutionBackend::Cpu:
+        return "cpu";
+      case terrain::EvolutionBackend::Metal:
+        return "metal";
+      case terrain::EvolutionBackend::MetalMultigrid:
+        return "metal-multigrid";
+      }
+      return "unknown";
+    }
+
+    bool summary_backend_is_gpu (std::uint8_t encoded) noexcept {
+      return encoded ==
+               static_cast<std::uint8_t> (terrain::EvolutionBackend::Metal) +
+                 1 ||
+             encoded == static_cast<std::uint8_t> (
+                          terrain::EvolutionBackend::MetalMultigrid) +
+                          1;
+    }
+  }
+
   std::string describe_world_mismatch (const WorldSummary& ours,
                                        const WorldSummary& theirs) {
+    if (theirs.protocol_version != 0 &&
+        theirs.protocol_version != wire_version) {
+      std::ostringstream out;
+      out << "Someone is running a different Moppe build (protocol v"
+          << static_cast<unsigned> (theirs.protocol_version) << ", yours is v"
+          << static_cast<unsigned> (wire_version) << ")";
+      return out.str ();
+    }
     if (theirs.seed == 0 && theirs.resolution == 0)
       return "Someone is playing in another world";
     std::ostringstream out;
     if (theirs.seed != ours.seed) {
       out << "Someone is playing seed " << theirs.seed << " (you are on seed "
           << ours.seed << ")";
+      return out.str ();
+    }
+    if (theirs.profile != 0 && ours.profile != 0 &&
+        theirs.profile != ours.profile) {
+      out << "Someone is on the " << summary_profile_name (theirs.profile)
+          << " profile (yours is " << summary_profile_name (ours.profile)
+          << ")";
       return out.str ();
     }
     if (theirs.resolution != ours.resolution) {
@@ -725,8 +782,50 @@ namespace moppe::game {
           << (ours.extent_hm / 10) << "." << (ours.extent_hm % 10) << " km)";
       return out.str ();
     }
+    if ((theirs.land_version != 0 && ours.land_version != 0 &&
+         theirs.land_version != ours.land_version) ||
+        (theirs.cache_version != 0 && ours.cache_version != 0 &&
+         theirs.cache_version != ours.cache_version)) {
+      out << "Someone is on a different terrain version (land v"
+          << theirs.land_version << "/cache v" << theirs.cache_version
+          << ", yours is v" << ours.land_version << "/v" << ours.cache_version
+          << ")";
+      return out.str ();
+    }
+    if (theirs.backend != 0 && ours.backend != 0 &&
+        theirs.backend != ours.backend) {
+      if (summary_backend_is_gpu (ours.backend) &&
+          !summary_backend_is_gpu (theirs.backend)) {
+        out << "Someone has canonical " << summary_backend_name (theirs.backend)
+            << " terrain for seed " << ours.seed << " (yours used "
+            << summary_backend_name (ours.backend)
+            << "; run tools/fetch-land or MOPPE_OROGENY=cpu)";
+      } else if (!summary_backend_is_gpu (ours.backend) &&
+                 summary_backend_is_gpu (theirs.backend)) {
+        out << "Someone used local " << summary_backend_name (theirs.backend)
+            << " terrain for seed " << ours.seed << " (yours is "
+            << summary_backend_name (ours.backend)
+            << "; they need tools/fetch-land or MOPPE_OROGENY=cpu)";
+      } else {
+        out << "Someone used " << summary_backend_name (theirs.backend)
+            << " terrain for seed " << ours.seed << " (yours used "
+            << summary_backend_name (ours.backend)
+            << "; run tools/fetch-land or MOPPE_OROGENY=cpu)";
+      }
+      return out.str ();
+    }
+    if (summary_backend_is_gpu (ours.backend) &&
+        summary_backend_is_gpu (theirs.backend)) {
+      out << "Both sides used local " << summary_backend_name (ours.backend)
+          << " terrain for seed " << ours.seed
+          << ", which differs across GPUs (run tools/fetch-land or "
+             "MOPPE_OROGENY=cpu)";
+      return out.str ();
+    }
     out << "Someone has a different terrain build for seed " << ours.seed
-        << " (use a shared baked land or MOPPE_OROGENY=cpu)";
+        << " (tag 0x" << std::hex << std::setw (8) << std::setfill ('0')
+        << theirs.tag << " vs yours 0x" << std::setw (8) << ours.tag << std::dec
+        << "; use a shared baked land or MOPPE_OROGENY=cpu)";
     return out.str ();
   }
 
@@ -803,6 +902,10 @@ namespace moppe::game {
     out.put (snapshot.world_info.seed);
     out.put (snapshot.world_info.resolution);
     out.put (snapshot.world_info.extent_hm);
+    out.put (snapshot.world_info.land_version);
+    out.put (snapshot.world_info.cache_version);
+    out.put (snapshot.world_info.profile);
+    out.put (snapshot.world_info.backend);
     out.put (hours_since_midnight (snapshot.day_hours));
     out.put (seconds_into_play (snapshot.bus_clock));
     out.put (doing_byte (snapshot.mode));
@@ -943,6 +1046,24 @@ namespace moppe::game {
     return bytes;
   }
 
+  std::uint8_t companion_wire_version () noexcept {
+    return wire_version;
+  }
+
+  std::optional<std::uint8_t>
+  foreign_wire_version (std::span<const std::uint8_t> bytes) noexcept {
+    if (bytes.size () < sizeof (wire_magic) + sizeof (wire_version))
+      return std::nullopt;
+    std::uint32_t magic = 0;
+    std::memcpy (&magic, bytes.data (), sizeof (magic));
+    if (magic != wire_magic)
+      return std::nullopt;
+    const std::uint8_t peer_version = bytes[sizeof (wire_magic)];
+    if (peer_version == wire_version)
+      return std::nullopt;
+    return peer_version;
+  }
+
   std::optional<CompanionSnapshot>
   decode (std::span<const std::uint8_t> bytes) {
     Reader in (bytes);
@@ -959,6 +1080,10 @@ namespace moppe::game {
     snapshot.world_info.seed = in.get<std::uint32_t> ();
     snapshot.world_info.resolution = in.get<std::uint16_t> ();
     snapshot.world_info.extent_hm = in.get<std::uint16_t> ();
+    snapshot.world_info.land_version = in.get<std::uint16_t> ();
+    snapshot.world_info.cache_version = in.get<std::uint16_t> ();
+    snapshot.world_info.profile = in.get<std::uint8_t> ();
+    snapshot.world_info.backend = in.get<std::uint8_t> ();
     snapshot.day_hours = clock_time (in.long_number ());
     snapshot.bus_clock = play_time (in.long_number ());
     const std::optional<Doing> mode = doing_of (in.get<std::uint8_t> ());

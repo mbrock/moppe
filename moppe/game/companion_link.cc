@@ -353,7 +353,15 @@ namespace moppe::game {
       }
 
       std::optional<CompanionSnapshot> snapshot = decode (packet.bytes);
-      if (!snapshot || snapshot->player == state.player)
+      if (!snapshot) {
+        if (const std::optional<std::uint8_t> foreign =
+              foreign_wire_version (packet.bytes)) {
+          state.elsewhere = true;
+          state.elsewhere_info = WorldSummary { .protocol_version = *foreign };
+        }
+        continue;
+      }
+      if (snapshot->player == state.player)
         continue;
       if (snapshot->world != state.world.tag) {
         state.elsewhere = true;

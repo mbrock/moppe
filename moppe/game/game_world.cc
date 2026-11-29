@@ -13,6 +13,8 @@
 #include <moppe/profile.hh>
 #include <moppe/terrain/readings.hh>
 
+#include <iomanip>
+
 #ifdef __APPLE__
 #include <malloc/malloc.h>
 #endif
@@ -393,8 +395,19 @@ namespace moppe {
       MOPPE_PROFILE_ZONE ("MoppeGame::finish_loading");
       activate_completed_world (std::move (completed));
       m_company_world_tag = generated_world ().world_tag ();
+      const WorldSummary summary = this_world_summary ();
+      std::cerr << "moppe: world: seed=" << summary.seed << ' '
+                << terrain::profile_id (recipe ().generation_profile ()) << ' '
+                << summary.resolution << ' ' << (summary.extent_hm / 10) << '.'
+                << (summary.extent_hm % 10) << "km backend="
+                << terrain::backend_name (
+                     generated_world ().evolution_backend ())
+                << " land=v" << summary.land_version << " cache=v"
+                << summary.cache_version << " tag=0x" << std::hex
+                << std::setw (8) << std::setfill ('0') << summary.tag
+                << std::dec << '\n';
       if (m_company.link)
-        m_company.link->set_world (this_world_summary ());
+        m_company.link->set_world (summary);
       prepare_world_water ();
       prepare_world_surface ();
       place_stars_and_player ();

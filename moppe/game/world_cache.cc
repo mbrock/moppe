@@ -81,6 +81,10 @@ namespace moppe::game {
       CACHE_VERSION * 1000 + static_cast<std::uint32_t> (LAND_VERSION);
   }
 
+  std::uint16_t world_cache_version () noexcept {
+    return static_cast<std::uint16_t> (CACHE_VERSION);
+  }
+
   std::string recipe_cache_identity (const terrain::WorldRecipe& recipe) {
     const auto bits = [] (float value) {
       return std::bit_cast<std::uint32_t> (value);

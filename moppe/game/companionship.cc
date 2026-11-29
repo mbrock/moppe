@@ -413,13 +413,21 @@ namespace moppe::game {
     pose_heard = now;
     stepped = 0.0 * si::second;
 
-    if (link->heard_elsewhere () && arrived.empty () && peers.empty () &&
-        !elsewhere) {
-      elsewhere = true;
+    if (link->heard_elsewhere ()) {
       const std::optional<WorldSummary> other = link->elsewhere_world ();
-      elsewhere_note = other ? describe_world_mismatch (world, *other)
-                             : "Someone is playing, but in another world";
-      notice (elsewhere_note);
+      const std::string note = other ? describe_world_mismatch (world, *other)
+                                     : "Someone is playing, but in another world";
+      if (arrived.empty () && peers.empty ()) {
+        if (!elsewhere || note != elsewhere_note) {
+          elsewhere = true;
+          elsewhere_note = note;
+          last_logged_elsewhere = note;
+          notice (elsewhere_note);
+        }
+      } else if (note != last_logged_elsewhere) {
+        last_logged_elsewhere = note;
+        std::cerr << "moppe: multiplayer: " << note << std::endl;
+      }
     }
 
     bool roster_changed = false;

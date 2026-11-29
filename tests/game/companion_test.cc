@@ -75,6 +75,10 @@ MOPPE_TEST (a_companion_snapshot_survives_the_wire) {
     .seed = 4321,
     .resolution = 2048,
     .extent_hm = 100,
+    .land_version = 14,
+    .cache_version = 43,
+    .profile = 3,
+    .backend = 1,
   };
   sent.ride_target = 0x1122334455667788ULL;
   sent.sling_hooked = true;
@@ -117,7 +121,10 @@ MOPPE_TEST (a_companion_snapshot_survives_the_wire) {
   MOPPE_CHECK (got->play_time == play_time (123.5));
   MOPPE_CHECK (got->world_info.seed == 4321 &&
                got->world_info.resolution == 2048 &&
-               got->world_info.extent_hm == 100);
+               got->world_info.extent_hm == 100 &&
+               got->world_info.land_version == 14 &&
+               got->world_info.cache_version == 43 &&
+               got->world_info.profile == 3 && got->world_info.backend == 1);
   MOPPE_CHECK (got->ride_target == 0x1122334455667788ULL);
   MOPPE_CHECK (got->sling_hooked && got->sling_load == Machine::jeep &&
                got->sling_taut);
@@ -506,7 +513,14 @@ MOPPE_TEST (companion_rebase_preserves_coupled_parts_across_torus_seams) {
 
 MOPPE_TEST (world_mismatch_explains_the_difference) {
   const WorldSummary ours {
-    .tag = 111, .seed = 123, .resolution = 4096, .extent_hm = 100
+    .tag = 0x11111111U,
+    .seed = 123,
+    .resolution = 4096,
+    .extent_hm = 100,
+    .land_version = 14,
+    .cache_version = 43,
+    .profile = 3, // Play
+    .backend = 1, // Cpu
   };
   WorldSummary diff_seed = ours;
   diff_seed.tag = 222;
@@ -514,6 +528,13 @@ MOPPE_TEST (world_mismatch_explains_the_difference) {
   const std::string seed_msg = describe_world_mismatch (ours, diff_seed);
   MOPPE_CHECK (seed_msg.find ("999") != std::string::npos);
   MOPPE_CHECK (seed_msg.find ("123") != std::string::npos);
+
+  WorldSummary diff_profile = ours;
+  diff_profile.tag = 250;
+  diff_profile.profile = 2; // Fast
+  const std::string profile_msg = describe_world_mismatch (ours, diff_profile);
+  MOPPE_CHECK (profile_msg.find ("fast") != std::string::npos);
+  MOPPE_CHECK (profile_msg.find ("play") != std::string::npos);
 
   WorldSummary diff_res = ours;
   diff_res.tag = 333;
@@ -527,10 +548,52 @@ MOPPE_TEST (world_mismatch_explains_the_difference) {
   MOPPE_CHECK (describe_world_mismatch (ours, diff_ext).find ("5.0 km") !=
                std::string::npos);
 
+  WorldSummary diff_ver = ours;
+  diff_ver.tag = 450;
+  diff_ver.land_version = 13;
+  const std::string ver_msg = describe_world_mismatch (ours, diff_ver);
+  MOPPE_CHECK (ver_msg.find ("v13") != std::string::npos);
+  MOPPE_CHECK (ver_msg.find ("v14") != std::string::npos);
+
+  WorldSummary theirs_metal = ours;
+  theirs_metal.tag = 460;
+  theirs_metal.backend = 2; // Metal
+  const std::string cpu_vs_metal =
+    describe_world_mismatch (ours, theirs_metal);
+  MOPPE_CHECK (cpu_vs_metal.find ("metal") != std::string::npos);
+  MOPPE_CHECK (cpu_vs_metal.find ("cpu") != std::string::npos);
+
+  const std::string metal_vs_cpu =
+    describe_world_mismatch (theirs_metal, ours);
+  MOPPE_CHECK (metal_vs_cpu.find ("canonical cpu") != std::string::npos);
+  MOPPE_CHECK (metal_vs_cpu.find ("metal") != std::string::npos);
+
+  WorldSummary both_metal = theirs_metal;
+  both_metal.tag = 470;
+  const std::string gpu_drift =
+    describe_world_mismatch (theirs_metal, both_metal);
+  MOPPE_CHECK (gpu_drift.find ("Both sides") != std::string::npos);
+  MOPPE_CHECK (gpu_drift.find ("differs across GPUs") != std::string::npos);
+
+  WorldSummary foreign_proto {};
+  foreign_proto.protocol_version = 20;
+  const std::string proto_msg = describe_world_mismatch (ours, foreign_proto);
+  MOPPE_CHECK (proto_msg.find ("protocol v20") != std::string::npos);
+
   WorldSummary diff_build = ours;
-  diff_build.tag = 555;
-  MOPPE_CHECK (describe_world_mismatch (ours, diff_build).find ("terrain") !=
-               std::string::npos);
+  diff_build.tag = 0x55555555U;
+  const std::string hash_msg = describe_world_mismatch (ours, diff_build);
+  MOPPE_CHECK (hash_msg.find ("0x55555555") != std::string::npos);
+  MOPPE_CHECK (hash_msg.find ("0x11111111") != std::string::npos);
+
+  std::vector<std::uint8_t> old_packet = encode (companion_test_walker (0, 0));
+  MOPPE_CHECK (!foreign_wire_version (old_packet).has_value ());
+  old_packet[4] = static_cast<std::uint8_t> (companion_wire_version () - 1);
+  MOPPE_CHECK (!decode (old_packet).has_value ());
+  const std::optional<std::uint8_t> seen = foreign_wire_version (old_packet);
+  MOPPE_CHECK (seen.has_value () &&
+               *seen ==
+                 static_cast<std::uint8_t> (companion_wire_version () - 1));
 }
 
 MOPPE_TEST (relay_url_parsing_and_room_shorthand) {

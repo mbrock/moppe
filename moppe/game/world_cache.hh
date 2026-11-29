@@ -20,6 +20,8 @@ namespace moppe::game {
     std::string key;
   };
 
+  std::uint16_t world_cache_version () noexcept;
+
   std::string world_cache_name (const terrain::WorldRecipe& recipe,
                                 const WorldCacheConfig& config);
 

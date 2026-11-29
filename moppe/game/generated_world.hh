@@ -6,6 +6,7 @@
 #include <moppe/game/world.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/terrain/flood.hh>
+#include <moppe/terrain/local_evolution.hh>
 #include <moppe/terrain/roads.hh>
 #include <moppe/terrain/trail.hh>
 #include <moppe/terrain/water_view.hh>
@@ -177,11 +178,21 @@ namespace moppe::game {
       return m_world_tag;
     }
 
+    terrain::EvolutionBackend evolution_backend () const noexcept {
+      return m_evolution_backend;
+    }
+
+    void set_evolution_backend (terrain::EvolutionBackend backend) noexcept {
+      m_evolution_backend = backend;
+    }
+
   private:
     WorldParams m_params;
     terrain::WorldRecipe m_recipe;
     map::SurfaceGeometry m_surface;
     std::uint32_t m_world_tag = 0;
+    terrain::EvolutionBackend m_evolution_backend =
+      terrain::EvolutionBackend::Cpu;
     struct BuildFields {
       Hydrology hydrology;
       terrain::WaterSheets water;

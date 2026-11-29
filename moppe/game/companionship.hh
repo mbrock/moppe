@@ -55,6 +55,7 @@ namespace moppe::game {
       rode_along = false;
       elsewhere = false;
       elsewhere_note.clear ();
+      last_logged_elsewhere.clear ();
       outfit = Outfit::blue_jacket;
     }
 
@@ -167,6 +168,7 @@ namespace moppe::game {
     Outfit outfit = Outfit::blue_jacket;
     bool elsewhere = false;
     std::string elsewhere_note;
+    std::string last_logged_elsewhere;
     std::uint32_t snapshots_sent = 0;
     // The clock this player's snapshots are stamped by.
     link_time_t pose_clock = link_time (0.0);

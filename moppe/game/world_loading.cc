@@ -286,16 +286,36 @@ namespace moppe::game {
 
       const std::string land_name = land_file_name (recipe);
       const char* land_override = moppe::environment ("MOPPE_MAPCACHE");
+      const bool explicit_orogeny =
+        moppe::environment ("MOPPE_OROGENY") != nullptr;
       const std::string bundled_land =
         platform::asset_path ("worlds/" + land_name);
       const std::string canonical_land = platform::cache_path (land_name);
+      const auto world_cache_file =
+        land_override ? std::string {}
+                      : world_cache_name (recipe, state.cache_config);
+      const std::string canonical_world =
+        world_cache_file.empty () ? std::string {}
+                                  : platform::cache_path (world_cache_file);
       auto backend = terrain::local_evolution_backend ();
-      // A canonical asset takes precedence over any previously evolved terrain.
+      // A canonical CPU asset takes precedence over local GPU caches unless
+      // MOPPE_OROGENY explicitly asked for another backend.
       std::error_code ignored;
-      if (!land_override &&
+      const bool has_canonical_world =
+        !canonical_world.empty () &&
+        state.cache_config.mode == WorldCacheMode::Reuse &&
+        std::filesystem::is_directory (canonical_world, ignored);
+      if (!land_override && !explicit_orogeny &&
           (std::filesystem::is_regular_file (bundled_land, ignored) ||
-           std::filesystem::is_regular_file (canonical_land, ignored)))
+           std::filesystem::is_regular_file (canonical_land, ignored) ||
+           has_canonical_world))
         backend = terrain::EvolutionBackend::Cpu;
+      if (backend != terrain::EvolutionBackend::Cpu)
+        std::cerr << "moppe: terrain: using local "
+                  << terrain::backend_name (backend)
+                  << " orogeny (not shared with CPU or other GPU models; run "
+                     "tools/fetch-land or MOPPE_OROGENY=cpu for shared "
+                     "terrain)\n";
       auto local_path = [&] (const std::string& name) {
         if (name.empty ())
           return std::string {};
@@ -317,9 +337,6 @@ namespace moppe::game {
         }
         return platform::cache_path (name + suffix);
       };
-      const auto world_cache_file =
-        land_override ? std::string {}
-                      : world_cache_name (recipe, state.cache_config);
       std::string world_cache = local_path (world_cache_file);
       if (!world_cache.empty () &&
           state.cache_config.mode == WorldCacheMode::Reuse) {
@@ -330,6 +347,7 @@ namespace moppe::game {
                             "'");
         if (std::unique_ptr<GeneratedWorld> world =
               try_load_world_cache (job.params, recipe, world_cache)) {
+          world->set_evolution_backend (backend);
           std::cerr << "moppe: world cache: local=" << world_cache << std::endl;
           state.report ("Reading the saved world",
                         "Reusing terrain, water, routes, and forest plan");
@@ -347,7 +365,7 @@ namespace moppe::game {
                              : local_path (land_name);
       };
       std::vector<std::string> land_paths;
-      if (!land_override)
+      if (!land_override && backend == terrain::EvolutionBackend::Cpu)
         land_paths.push_back (bundled_land);
       land_paths.push_back (saved_land ());
 
@@ -422,6 +440,7 @@ namespace moppe::game {
                                           std::move (readings),
                                           std::move (roads),
                                           std::move (forest));
+      world->set_evolution_backend (backend);
       if (!world_cache.empty ()) {
         state.report ("Saving the finished world",
                       state.cache_config.key.empty ()
