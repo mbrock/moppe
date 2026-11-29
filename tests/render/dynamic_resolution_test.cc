@@ -64,6 +64,22 @@ MOPPE_TEST (dynamic_resolution_stops_at_three_eighths_size) {
   MOPPE_CHECK (late == std::set<float> { 0.375f });
 }
 
+MOPPE_TEST (dynamic_resolution_respects_a_raised_floor) {
+  DynamicResolution dynamic;
+  const proportion_t floor = (2.0f / 3.0f) * proportion[one];
+  const float expected = 22.0f / 32.0f;
+  for (int frame = 0; frame < 400; ++frame)
+    dynamic.observe (seconds (0.040f), sixtieth, floor);
+  MOPPE_CHECK_NEAR (dynamic.share ().numerical_value_in (one), expected, 1e-6f);
+
+  // Raising the floor lifts a share that was already below it.
+  DynamicResolution low;
+  play (low, { 30.0f, 30.0f }, 400);
+  MOPPE_CHECK (low.share () < floor);
+  low.observe (seconds (0.0f), sixtieth, floor);
+  MOPPE_CHECK_NEAR (low.share ().numerical_value_in (one), expected, 1e-6f);
+}
+
 MOPPE_TEST (dynamic_resolution_returns_when_the_load_lifts) {
   DynamicResolution dynamic;
   play (dynamic, { 7.0f, 13.0f }, 600);

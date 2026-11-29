@@ -122,48 +122,73 @@ namespace moppe::nhal {
       return *table;
     }
 
-    std::vector<std::uint8_t>
-    NhalRenderer::capture_rgb (const Capture& capture) {
+    std::vector<std::uint8_t> NhalRenderer::capture_rgb (const Capture& capture,
+                                                         CaptureRegion region) {
       const Format format = capture.format;
       const std::size_t pixel_bytes = bytes_per_pixel (format);
-      std::vector<std::uint8_t> rgb (std::size_t (capture.width) *
-                                     capture.height * 3);
+      std::uint32_t ox = 0, oy = 0;
+      std::uint32_t w = capture.width, h = capture.height;
+      if (region.width > 0 && region.height > 0 &&
+          region.x + region.width <= capture.width &&
+          region.y + region.height <= capture.height) {
+        ox = region.x;
+        oy = region.y;
+        w = region.width;
+        h = region.height;
+      }
+      std::vector<std::uint8_t> rgb (std::size_t (w) * h * 3);
       const std::array<std::uint8_t, 65536>& shown = display_bytes ();
       const bool bgra = format == Format::bgra8_unorm;
-      parallel_for (
-        capture.height, 64, [&] (std::size_t begin, std::size_t end) {
-          for (std::size_t y = begin; y < end; ++y) {
-            const std::byte* p = capture.pixels.data () + y * capture.row_bytes;
-            std::uint8_t* out = &rgb[y * capture.width * 3];
-            for (std::uint32_t x = 0; x < capture.width;
-                 ++x, p += pixel_bytes, out += 3) {
-              if (format == Format::rgba16_float) {
-                std::uint16_t h[3];
-                std::memcpy (h, p, sizeof (h));
-                out[0] = shown[h[0]];
-                out[1] = shown[h[1]];
-                out[2] = shown[h[2]];
-              } else {
-                out[0] = std::uint8_t (p[bgra ? 2 : 0]);
-                out[1] = std::uint8_t (p[1]);
-                out[2] = std::uint8_t (p[bgra ? 0 : 2]);
-              }
+      parallel_for (h, 64, [&] (std::size_t begin, std::size_t end) {
+        for (std::size_t y = begin; y < end; ++y) {
+          const std::byte* p = capture.pixels.data () +
+                               (oy + y) * capture.row_bytes + ox * pixel_bytes;
+          std::uint8_t* out = &rgb[y * w * 3];
+          for (std::uint32_t x = 0; x < w; ++x, p += pixel_bytes, out += 3) {
+            if (format == Format::rgba16_float) {
+              std::uint16_t h16[3];
+              std::memcpy (h16, p, sizeof (h16));
+              out[0] = shown[h16[0]];
+              out[1] = shown[h16[1]];
+              out[2] = shown[h16[2]];
+            } else {
+              out[0] = std::uint8_t (p[bgra ? 2 : 0]);
+              out[1] = std::uint8_t (p[1]);
+              out[2] = std::uint8_t (p[bgra ? 0 : 2]);
             }
           }
-        });
+        }
+      });
       return rgb;
     }
 
     void NhalRenderer::end_device_frame () {
       if (!m_screenshot.empty () || m_frame_sink) {
-        m_device->capture_frame (
+        const render::Viewport view = viewport_pixels ();
+        const CaptureRegion region { view.x, view.y, view.width, view.height };
+        m_device->capture_region (
+          region,
           [path = std::move (m_screenshot),
-           sink = std::move (m_frame_sink)] (const Capture& capture) {
-            const std::vector<std::uint8_t> rgb = capture_rgb (capture);
+           sink = std::move (m_frame_sink),
+           region] (const Capture& capture) {
+            // Devices that slice the GPU copy already return `region`'s
+            // pixels at (0, 0); others return the whole drawable and are
+            // cropped here.
+            const bool cropped =
+              capture.width == region.width && capture.height == region.height;
+            const bool can_crop = !cropped && region.width > 0 &&
+                                  region.height > 0 &&
+                                  region.x + region.width <= capture.width &&
+                                  region.y + region.height <= capture.height;
+            const CaptureRegion slice = can_crop ? region : CaptureRegion {};
+            const std::uint32_t out_w = can_crop ? region.width : capture.width;
+            const std::uint32_t out_h =
+              can_crop ? region.height : capture.height;
+            const std::vector<std::uint8_t> rgb = capture_rgb (capture, slice);
             if (sink)
-              sink ({ int (capture.width), int (capture.height), rgb });
+              sink ({ int (out_w), int (out_h), rgb });
             if (!path.empty ()) {
-              write_png (path, capture.width, capture.height, rgb);
+              write_png (path, out_w, out_h, rgb);
               std::cerr << "moppe: wrote " << path << std::endl;
             }
           });

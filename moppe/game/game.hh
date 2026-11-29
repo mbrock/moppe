@@ -344,6 +344,8 @@ namespace moppe {
 
       render::Renderer* m_renderer;
       FrameCapture m_capture;
+      // Whether V may start and stop in-game clip recording.
+      bool m_record_key = false;
       // Whether L has handed the mouse back to the desktop during play.
       bool m_pointer_free = false;
       std::atomic<bool> m_ready;

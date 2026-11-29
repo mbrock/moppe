@@ -294,6 +294,15 @@ namespace moppe::nhal {
     std::span<const std::byte> pixels;
   };
 
+  // A pixel sub-rectangle of the drawable to read back (zero size means the
+  // whole drawable).
+  struct CaptureRegion {
+    std::uint32_t x = 0;
+    std::uint32_t y = 0;
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+  };
+
   // When a frame is expected on screen and how often the display refreshes,
   // in seconds on the host's steady clock (std::chrono::steady_clock).
   // `predicted` is false where the device cannot observe its presentations;
@@ -439,6 +448,11 @@ namespace moppe::nhal {
     virtual bool supports_temporal_scale () const {
       return false;
     }
+    // Greatest output/input scale factor the hardware temporal scaler accepts
+    // (zero when none is available).
+    virtual float temporal_scale_max () const {
+      return 0.0f;
+    }
     virtual bool temporal_scale (const TemporalScaleDesc& desc) {
       (void)desc;
       return false;
@@ -447,6 +461,14 @@ namespace moppe::nhal {
     // Reads this frame's drawable back once the frame completes. `done`
     // runs on the rendering thread, in a later begin_frame or wait_idle.
     virtual void capture_frame (std::function<void (const Capture&)> done) = 0;
+
+    // Reads a sub-rectangle of this frame's drawable back. Devices that do
+    // not slice the GPU copy fall back to reading the whole drawable.
+    virtual void capture_region (CaptureRegion region,
+                                 std::function<void (const Capture&)> done) {
+      (void)region;
+      capture_frame (std::move (done));
+    }
 
     // The passes of the most recently completed frame, in encoding order,
     // by their labels; the GPU's timestamps around each pass.

@@ -597,10 +597,11 @@ namespace moppe::nhal {
       // conversion is a lookup for each channel.
       static const std::array<std::uint8_t, 65536>& display_bytes ();
 
-      // A captured drawable as rows of 8-bit RGB. A recording asks for
-      // this sixty times for every second of video, so the rows are shared
-      // out among the threads.
-      static std::vector<std::uint8_t> capture_rgb (const Capture& capture);
+      // A captured drawable (or sub-rectangle of one) as rows of 8-bit RGB.
+      // A recording asks for this sixty times for every second of video, so
+      // the rows are shared out among the threads.
+      static std::vector<std::uint8_t> capture_rgb (const Capture& capture,
+                                                    CaptureRegion region = {});
 
       void end_frame () override;
 
@@ -763,7 +764,8 @@ namespace moppe::nhal {
       // GPU, where the game asks for a frame rate and the device times its
       // passes; otherwise the scene keeps its whole size. Frames are due at
       // the rate asked or the display's, whichever is slower.
-      void hold_frame_rate (const FrameParams& params);
+      void hold_frame_rate (const FrameParams& params,
+                            proportion_t minimum_share);
 
       // The targets at the play area's size: the temporal history, its
       // motion-blurred copy, and the bloom's quarter of it. A new history

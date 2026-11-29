@@ -232,6 +232,15 @@ namespace moppe::game {
           options.stay_inactive = true;
           return true;
         } },
+      { "--record-key",
+        "",
+        0,
+        "",
+        "Allow V to start and stop in-game video recording.",
+        [] (LaunchOptions& options, const char* const*, std::string&) {
+          options.record_key = true;
+          return true;
+        } },
       { "--seed",
         "",
         1,
@@ -329,6 +338,9 @@ namespace moppe::game {
       // fall back on whichever seed its own machine last remembered.
       if (options.multiplayer && options.seed < 0)
         options.seed = 123;
+      if (const char* record_key = moppe::environment ("MOPPE_RECORD_KEY");
+          record_key && *record_key && *record_key != '0')
+        options.record_key = true;
       return true;
     }
   }

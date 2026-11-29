@@ -677,6 +677,10 @@ namespace moppe::nhal {
         return m_supports_temporal_scale;
       }
 
+      float temporal_scale_max () const override {
+        return m_supports_temporal_scale ? m_fx_max_scale : 0.0f;
+      }
+
       bool temporal_scale (const TemporalScaleDesc& desc) override {
 #if !TARGET_OS_SIMULATOR
         flush_copies ();
@@ -868,6 +872,11 @@ namespace moppe::nhal {
       }
 
       void capture_frame (std::function<void (const Capture&)> done) override {
+        capture_region ({}, std::move (done));
+      }
+
+      void capture_region (CaptureRegion region,
+                           std::function<void (const Capture&)> done) override {
         if (environment ("MOPPE_MEMORY_REPORT")) {
           uint64_t buffers = 0, textures = 0;
           for (id<MTLAllocation> resource in m_residency.allAllocations) {
@@ -896,6 +905,7 @@ namespace moppe::nhal {
                       << " metal=" << m_device.currentAllocatedSize
                       << " bytes\n";
         }
+        m_capture_region = region;
         m_capture_request = std::move (done);
       }
 
@@ -1013,10 +1023,26 @@ namespace moppe::nhal {
 
       void encode_capture () {
         id<MTLTexture> texture = m_drawable.texture;
+        const std::uint32_t tex_w = static_cast<std::uint32_t> (texture.width);
+        const std::uint32_t tex_h = static_cast<std::uint32_t> (texture.height);
+        std::uint32_t x = std::min (m_capture_region.x, tex_w);
+        std::uint32_t y = std::min (m_capture_region.y, tex_h);
+        std::uint32_t w = m_capture_region.width > 0
+                            ? std::min (m_capture_region.width, tex_w - x)
+                            : tex_w - x;
+        std::uint32_t h = m_capture_region.height > 0
+                            ? std::min (m_capture_region.height, tex_h - y)
+                            : tex_h - y;
+        if (w == 0 || h == 0) {
+          x = y = 0;
+          w = tex_w;
+          h = tex_h;
+        }
+        m_capture_region = {};
         PendingCapture pending;
         pending.serial = m_serial;
-        pending.capture.width = static_cast<std::uint32_t> (texture.width);
-        pending.capture.height = static_cast<std::uint32_t> (texture.height);
+        pending.capture.width = w;
+        pending.capture.height = h;
         pending.capture.format = m_surface_format;
         pending.capture.row_bytes =
           pending.capture.width * bytes_per_pixel (m_surface_format);
@@ -1037,9 +1063,8 @@ namespace moppe::nhal {
         [copy copyFromTexture:texture
                        sourceSlice:0
                        sourceLevel:0
-                      sourceOrigin:MTLOriginMake (0, 0, 0)
-                        sourceSize:MTLSizeMake (
-                                     texture.width, texture.height, 1)
+                      sourceOrigin:MTLOriginMake (x, y, 0)
+                        sourceSize:MTLSizeMake (w, h, 1)
                           toBuffer:pending.buffer
                  destinationOffset:0
             destinationBytesPerRow:pending.capture.row_bytes
@@ -1279,6 +1304,7 @@ namespace moppe::nhal {
       std::uint32_t m_slot = 0;
       MetalPipeline m_pipeline;
       std::function<void (const Capture&)> m_capture_request;
+      CaptureRegion m_capture_region {};
       std::array<FrameTiming, frames_in_flight> m_timing;
       std::vector<PassTiming> m_pass_timings;
       double m_ticks_per_ms = 1e6;

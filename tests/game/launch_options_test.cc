@@ -38,6 +38,13 @@ MOPPE_TEST (launch_defaults_to_an_activated_play_window) {
   MOPPE_CHECK (options.config.fullscreen);
   MOPPE_CHECK (!parsed ({ "--windowed" }).config.fullscreen);
   MOPPE_CHECK (!options.config.capture_frames);
+  MOPPE_CHECK (!options.record_key);
+  MOPPE_CHECK (parsed ({ "--record-key" }).record_key);
+  moppe::set_environment ("MOPPE_RECORD_KEY", "1");
+  MOPPE_CHECK (parsed ({}).record_key);
+  moppe::set_environment ("MOPPE_RECORD_KEY", "0");
+  MOPPE_CHECK (!parsed ({}).record_key);
+  moppe::set_environment ("MOPPE_RECORD_KEY", nullptr);
   MOPPE_CHECK_NEAR (
     options.graphics.render_scale_override.numerical_value_in (one),
     0.5f,
@@ -67,6 +74,7 @@ MOPPE_TEST (launch_help_lists_every_supported_option_and_short_alias) {
          "--screenshot",
          "--window-size",
          "--inactive",
+         "--record-key",
          "--seed",
          "--multiplayer",
          "--join",

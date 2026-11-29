@@ -66,13 +66,41 @@ namespace moppe::nhal {
     bool NhalRenderer::begin_frame (const FrameParams& params) {
       if (!m_device->begin_frame ())
         return false;
-      hold_frame_rate (params);
       const render::Viewport view = viewport_pixels ();
       const float base_scale = scene_scale (params);
       const std::uint32_t cap_width =
         std::max (1u, std::uint32_t (std::lround (view.width * base_scale)));
       const std::uint32_t cap_height =
         std::max (1u, std::uint32_t (std::lround (view.height * base_scale)));
+      std::uint32_t min_width = 1u;
+      std::uint32_t min_height = 1u;
+      proportion_t minimum_share = float (render::DynamicResolution::fewest) /
+                                   float (render::DynamicResolution::steps) *
+                                   proportion[one];
+      if (use_temporal_scaler ()) {
+        const float max_scale = m_device->temporal_scale_max ();
+        if (max_scale >= 1.0f &&
+            float (view.width) / float (cap_width) <= max_scale &&
+            float (view.height) / float (cap_height) <= max_scale) {
+          // Stay within MetalFX's max scale so dynamic resolution never drops
+          // out into shader resolve and oscillates back and forth.
+          const auto min_even = [max_scale] (std::uint32_t out,
+                                             std::uint32_t cap) {
+            const std::uint32_t raw =
+              std::uint32_t (std::ceil (double (out) / double (max_scale)));
+            const std::uint32_t even = raw < cap ? ((raw + 1u) & ~1u) : cap;
+            return std::clamp (even, 1u, cap);
+          };
+          min_width = min_even (view.width, cap_width);
+          min_height = min_even (view.height, cap_height);
+          const float share_floor =
+            std::max (float (min_width) / float (cap_width),
+                      float (min_height) / float (cap_height));
+          minimum_share =
+            std::max (minimum_share, share_floor * proportion[one]);
+        }
+      }
+      hold_frame_rate (params, minimum_share);
       const float dynamic_share =
         m_dynamic.share ().numerical_value_in (mp_units::one);
       auto aligned_even = [] (std::uint32_t value, std::uint32_t cap) {
@@ -81,12 +109,16 @@ namespace moppe::nhal {
         const std::uint32_t clamped = std::clamp (value, 2u, cap);
         return clamped == cap ? cap : std::max (2u, clamped & ~1u);
       };
-      const std::uint32_t scene_width = aligned_even (
-        std::uint32_t (std::lround (float (cap_width) * dynamic_share)),
-        cap_width);
-      const std::uint32_t scene_height = aligned_even (
-        std::uint32_t (std::lround (float (cap_height) * dynamic_share)),
-        cap_height);
+      const std::uint32_t scene_width =
+        std::max (min_width,
+                  aligned_even (std::uint32_t (std::lround (float (cap_width) *
+                                                            dynamic_share)),
+                                cap_width));
+      const std::uint32_t scene_height =
+        std::max (min_height,
+                  aligned_even (std::uint32_t (std::lround (float (cap_height) *
+                                                            dynamic_share)),
+                                cap_height));
       if (m_width != view.width || m_height != view.height)
         make_drawable_targets ();
       if (m_scene_cap_w != cap_width || m_scene_cap_h != cap_height)
@@ -518,7 +550,8 @@ namespace moppe::nhal {
       return std::clamp (scale, 0.25f, 1.0f);
     }
 
-    void NhalRenderer::hold_frame_rate (const FrameParams& params) {
+    void NhalRenderer::hold_frame_rate (const FrameParams& params,
+                                        proportion_t minimum_share) {
       const float target = params.frame_rate_target.numerical_value_in (u::Hz);
       if (target <= 0.0f) {
         m_dynamic = {};
@@ -530,7 +563,8 @@ namespace moppe::nhal {
       const float refresh =
         float (m_device->next_frame_timing ().refresh_seconds);
       m_dynamic.observe (seconds (float (milliseconds) * 0.001f),
-                         seconds (std::max (1.0f / target, refresh)));
+                         seconds (std::max (1.0f / target, refresh)),
+                         minimum_share);
     }
 
     void NhalRenderer::make_drawable_targets () {

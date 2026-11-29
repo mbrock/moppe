@@ -20,7 +20,8 @@ namespace moppe {
           m_loading (this->recipe (), options.world_cache),
           m_graphics (options.graphics), m_sky (m_graphics.sun_height),
           m_spawn_position (this->world ().spawn_position ()), m_renderer (0),
-          m_capture (options.screenshot_path), m_ready (false) {
+          m_capture (options.screenshot_path),
+          m_record_key (options.record_key), m_ready (false) {
       m_pending_multiplayer = options.multiplayer;
     }
 
@@ -268,9 +269,11 @@ namespace moppe {
         return;
       }
 
-      // V starts a video of what is on screen, and V again ends it.
+      // V starts a video of what is on screen, and V again ends it, when
+      // enabled at launch (--record-key or MOPPE_RECORD_KEY=1).
       if (k == Key::Record && down) {
-        m_capture.toggle_clip ();
+        if (m_record_key)
+          m_capture.toggle_clip ();
         return;
       }
       // Esc in play asks whether to quit: Esc again quits, and any

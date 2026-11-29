@@ -52,7 +52,23 @@ namespace moppe::render {
     }
 
     // One frame's GPU time, where frames are due every `period`.
-    void observe (seconds_t gpu_time, seconds_t period) {
+    // `minimum_share` may raise the floor above `fewest / steps` (for
+    // example to stay within a hardware temporal scaler's max scale factor).
+    void observe (seconds_t gpu_time,
+                  seconds_t period,
+                  proportion_t minimum_share = float (fewest) / float (steps) *
+                                               proportion[one]) {
+      const int floor_step =
+        std::clamp (int (std::ceil (minimum_share.numerical_value_in (one) *
+                                    float (steps))),
+                    fewest,
+                    steps);
+      const proportion_t least = float (floor_step * floor_step) /
+                                 float (steps * steps) * proportion[one];
+      if (m_step < floor_step) {
+        m_step = floor_step;
+        m_pixels = std::max (m_pixels, least);
+      }
       if (!(gpu_time > seconds (0.0f)) || !(period > seconds (0.0f)))
         return;
       if (m_passing > 0) {
@@ -75,13 +91,11 @@ namespace moppe::render {
         m_pixels *= std::min (toward, rise).numerical_value_in (one);
       else
         return;
-      const proportion_t least =
-        float (fewest * fewest) / float (steps * steps) * proportion[one];
       m_pixels = std::clamp (m_pixels, least, 1.0f * proportion[one]);
       const int step = std::clamp (
         int (std::lround (std::sqrt (m_pixels.numerical_value_in (one)) *
                           float (steps))),
-        fewest,
+        floor_step,
         steps);
       if (step != m_step) {
         m_step = step;

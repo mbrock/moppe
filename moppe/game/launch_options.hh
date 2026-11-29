@@ -32,6 +32,9 @@ namespace moppe::game {
     // Keeps a hand-started run behind the active application, the way
     // captures already stay out of the way.
     bool stay_inactive = false;
+    // Allows V to start and stop in-game clip recording (off by default so a
+    // stray keypress during play does not stall the frame rate).
+    bool record_key = false;
     // Play with someone else in the same world (game/companion.hh): the
     // other machine's address, or empty to find them on the local
     // network. Both must launch the same world.

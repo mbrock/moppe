@@ -305,8 +305,9 @@ build, test, and change the code; read this when working on a feature.
   the game's own);
   ffmpeg and gamescope come from `nix develop`, which the tool enters by
   itself when ffmpeg is not on PATH (`MOPPE_FFMPEG` names another).
-  In play, `V` starts a video of what is on screen and `V` again ends
-  it: `clip-NNN.mp4` in the run's screenshot directory.
+  With `--record-key` (or `MOPPE_RECORD_KEY=1`), `V` in play starts a
+  video of what is on screen and `V` again ends it: `clip-NNN.mp4` in
+  the run's screenshot directory.
 - The trailer: `tools/trailer OUTPUT.mp4` records a dozen clips with
   `tools/record` (views of the default world from an opening shot list,
   the scripted walks and rides, and the jeep with a second game riding
