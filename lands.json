@@ -35,6 +35,15 @@
       "file": "land-v7-play-2048-123-446e21d0.arrows",
       "url": "https://github.com/mbrock/moppe/releases/download/land-v7/land-v7-play-2048-123-446e21d0.arrows.tar.zst",
       "sha256": "b0eb41ca8aeadfd6af2dba2450f1a0bf906b6af1310f5565f52bbbefcc85d953"
+    },
+    {
+      "version": 14,
+      "profile": "play",
+      "resolution": 4096,
+      "seed": 123,
+      "file": "land-v14-play-4096-123-58ea071c.arrows",
+      "url": "https://github.com/mbrock/moppe/releases/download/land-v14/land-v14-play-4096-123-58ea071c.arrows.tar.zst",
+      "sha256": "a01f38ccd1f605bf10e5f985015ff981efa33533ed8075365ab8fb4634de60a8"
     }
   ]
 }
