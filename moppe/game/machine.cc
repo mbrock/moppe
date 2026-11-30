@@ -74,6 +74,11 @@ namespace moppe::game {
         { local (0.0f, 1.7f, -2.4f), 0.5f * u::m },
         { local (0.0f, 1.75f, -4.2f), 0.5f * u::m },
       };
+      const Bumper fire_truck_bumpers[] = {
+        { local (0.0f, 1.0f, 2.0f), 1.25f * u::m },
+        { local (0.0f, 1.0f, 0.0f), 1.25f * u::m },
+        { local (0.0f, 1.0f, -2.0f), 1.25f * u::m },
+      };
     }
   }
 
@@ -374,6 +379,32 @@ namespace moppe::game {
                   local (-0.4f, 0.15f, 1),
                   local (0.25f, 0.25f, -1),
                   local (-0.25f, 0.25f, -1) } },
+      { .name = "the fire truck",
+        .take = "Drive the fire truck",
+        .at_hand = "Fire truck within reach",
+        .leave = "Climb down",
+        .thumb = "Brake",
+        .reach = 5.5f * u::m,
+        .step_out = local (2.1f, 0.2f, 1.6f),
+        .view = { .eye = local (0.52f, 1.72f, 2.05f),
+                  .pivot_height = 2.0f * u::m,
+                  .distance = 11.5f * u::m,
+                  .nearest = 5.0f * u::m,
+                  .elevation = 16.0f * u::deg },
+        .passenger_seat = mov::fire_truck_rig.passenger_seat (),
+        .undergrowth_parting = 2.4f * u::m,
+        .shadow_radius = 4.8f * u::m,
+        .mark_height = 3.2f * u::m,
+        .driver_mark = 3.0f * u::m,
+        .bumpers = fire_truck_bumpers,
+        .centre = local (0.0f, 0.55f, -0.10f),
+        .front_tie = local (0.0f, 0.50f, 3.10f),
+        .back_tie = local (0.0f, 0.50f, -3.15f),
+        .ring = local (0.0f, 3.6f, -0.10f),
+        .legs = { local (1.0f, 2.3f, 2.0f),
+                  local (-1.0f, 2.3f, 2.0f),
+                  local (1.0f, 2.3f, -2.5f),
+                  local (-1.0f, 2.3f, -2.5f) } },
     };
     return kinds[static_cast<int> (machine)];
   }

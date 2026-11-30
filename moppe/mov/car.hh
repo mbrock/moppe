@@ -229,6 +229,53 @@ namespace moppe::mov {
     return rig;
   }();
 
+  // The fire truck (brandbil): a heavy 4x4 Nordic rural forest tender with a
+  // forward-control cab, rear water tank and equipment lockers, off-road
+  // tyres, and a roof-mounted water monitor.
+  inline const CarRig fire_truck_rig {
+    .wheel_radius = 0.50f * u::m,
+    .front_track = 1.04f * u::m,
+    .rear_track = 1.04f * u::m,
+    .axle = 1.85f * u::m,
+    .seat = displacement (Vec3 (0.52f, 0.92f, 1.85f)),
+    .chassis_mass = 5200.0f * u::kg,
+    .inertia = { 16500.0f * u::kg * u::m2,
+                 17500.0f * u::kg * u::m2,
+                 6200.0f * u::kg * u::m2 },
+    .mass_centre = displacement (Vec3 (0.0f, 0.55f, -0.10f)),
+    .wheel_mass = 95.0f * u::kg,
+    .wheel_inertia = 11.0f * u::kg * u::m2,
+    .fast_wheels = false,
+    .boxes = { { { spatial_extent_in_metres (Vec3 (1.16f, 0.42f, 3.05f)),
+                   displacement (Vec3 (0.0f, 0.48f, -0.05f)) },
+                 { spatial_extent_in_metres (Vec3 (1.12f, 0.72f, 1.05f)),
+                   displacement (Vec3 (0.0f, 1.56f, 1.75f)) },
+                 { spatial_extent_in_metres (Vec3 (1.14f, 0.76f, 1.92f)),
+                   displacement (Vec3 (0.0f, 1.60f, -1.16f)) } } },
+    .box_count = 3,
+    .sag = 0.14f * u::m,
+    .bump = 0.22f * u::m,
+    .sprung_damping_ratio = 0.56f * damping_ratio[one],
+    .tyre_friction = 1.28f * isq::static_friction_coefficient[one],
+    .rolling_resistance = 0.022f * isq::rolling_resistance_factor[one],
+    .engine_force = 34000.0f * u::N,
+    .engine_power = 210000.0f * u::W,
+    .front_drive = false,
+    .brake_force = 42000.0f * u::N,
+    .front_brake_share = 0.48f * proportion[one],
+    .reverse_speed = 8.0f * u::m / u::s,
+    .reverse_share = 0.6f * proportion[one],
+    .engine_brake_torque = 220.0f * u::N * u::m,
+    .parking_torque = 18000.0f * u::N * u::m,
+    .free_rev_torque = 180.0f * u::N * u::m,
+    .full_lock = 0.56f * u::rad,
+    .lock_fade_speed = 14.0f * u::m / u::s,
+    .air_drag = 0.0042f / u::m,
+    .water_drag = 1.4f / u::s,
+    .slung_damping = 0.0f / u::s,
+    .slung_vane = 0.0f / pow<2> (u::s),
+  };
+
   // A car as a Box3D assemblage like the rigid bike: a chassis of boxes on
   // four sphere wheels, each on a wheel joint that springs it, spins it
   // for the engine and the brakes, and, at the front, steers it. It

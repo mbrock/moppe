@@ -447,7 +447,11 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/sprites.cc
   moppe/game/glider_render.cc
   moppe/game/parachute_render.cc
+  moppe/game/fire_truck_render.cc
   moppe/game/pogo_render.cc
+  moppe/game/water_cannon.cc
+  moppe/game/wildfire.cc
+  moppe/game/world_ground.cc
   moppe/game/car_render.cc
   moppe/game/jeep_render.cc
   moppe/game/helicopter_render.cc
@@ -515,7 +519,6 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/sky_clock.cc
   moppe/game/walk_scripts.cc
   moppe/game/way_back.cc
-  moppe/game/world_ground.cc
   moppe/game/world_places.cc
   moppe/platform/input.cc
   moppe/game/seed_memory.cc
@@ -920,6 +923,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/bus_test.cc
     tests/game/fishing_test.cc
     tests/game/companion_test.cc
+    tests/game/wildfire_test.cc
     tests/game/rescue_test.cc
     tests/game/daylight_test.cc
     tests/game/weather_test.cc

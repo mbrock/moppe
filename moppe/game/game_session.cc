@@ -256,7 +256,8 @@ namespace moppe::game {
       if (!roads || drive < 0.0f ||
           !(bike || mode == Doing::driving (Machine::jeep) ||
             mode == Doing::driving (Machine::tractor) ||
-            mode == Doing::driving (Machine::caddy)))
+            mode == Doing::driving (Machine::caddy) ||
+            mode == Doing::driving (Machine::fire_truck)))
         return none;
       if (bike && !session.ridden_bike ().grounded ())
         return none;
@@ -906,6 +907,7 @@ namespace moppe::game {
           .boat = mov::Boat (surface),
           .jet_ski = mov::JetSki (surface),
           .snowmobile = mov::Car (surface, mov::snowmobile_rig),
+          .fire_truck = mov::Car (surface, mov::fire_truck_rig),
         },
         m_glider (surface), m_parachute (surface),
         m_camera (18 * u::deg, 6.5f * u::m) {}
@@ -1974,6 +1976,29 @@ namespace moppe::game {
       logic.m_odometer += length (velocity_value (sled.velocity ())) *
                           seconds_value (elapsed) * u::m;
     sled.update (dt, water_at (sled.position ()), ground.snow);
+    auto& truck = session.fleet ().fire_truck;
+    const bool driving_truck =
+      logic.m_doing == Doing::driving (Machine::fire_truck);
+    truck.set_trunks (trunks);
+    truck.set_parked (!driving_truck && !hauled (Machine::fire_truck));
+    truck.set_slung (logic.m_sling.hooked &&
+                     logic.m_sling.load == Machine::fire_truck);
+    if (driving_truck) {
+      logic.m_odometer += length (velocity_value (truck.velocity ())) *
+                          seconds_value (elapsed) * u::m;
+      const speed_t slide = std::fabs (dot (velocity_value (truck.velocity ()),
+                                            direction_value (truck.left ()))) *
+                            (u::m / u::s);
+      if (truck.grounded () && slide > 2.8f * (u::m / u::s))
+        session.dust ().emit (
+          truck.point (displacement (Vec3 (0, -0.35f, -1.85f))),
+          velocity (velocity_value (truck.velocity ()) * 0.15f),
+          static_cast<int> (
+            std::round (std::min (4.0f, speed_value (slide) * 0.30f) *
+                        ground.dust.numerical_value_in (one))),
+          ground.dust_color);
+    }
+    truck.update (dt, water_at (truck.position ()));
     session.boat ().set_trunks (trunks);
     advance_boat (world, surface, session, water, elapsed);
     session.jet_ski ().set_trunks (trunks);

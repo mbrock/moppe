@@ -152,11 +152,13 @@ namespace moppe {
           LongJohn = 1u << static_cast<unsigned> (Machine::long_john),
           JetSki = 1u << static_cast<unsigned> (Machine::jet_ski),
           Snowmobile = 1u << static_cast<unsigned> (Machine::snowmobile),
+          FireTruck = 1u << static_cast<unsigned> (Machine::fire_truck),
           Vehicles = (1u << machine_count) - 1,
           CompanionBase = 1u << machine_count,
           CompanionMask = ((1u << max_companions) - 1u) << machine_count,
           Companion = CompanionBase,
           Place = 1u << (machine_count + max_companions),
+          Wildfire = 1u << (machine_count + max_companions + 1),
         };
         // The bit a machine's mark is.
         static constexpr unsigned of (Machine machine) noexcept {

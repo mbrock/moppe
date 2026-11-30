@@ -20,6 +20,7 @@
 #include <moppe/game/companionship.hh>
 #include <moppe/game/demo_pilot.hh>
 #include <moppe/game/fingerposts.hh>
+#include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/forest.hh>
 #include <moppe/game/frame_capture.hh>
 #include <moppe/game/heads_up.hh>
@@ -31,8 +32,10 @@
 #include <moppe/game/sky_clock.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/terrain.hh>
+#include <moppe/game/water_cannon.hh>
 #include <moppe/game/waterfall_surface.hh>
 #include <moppe/game/way_back.hh>
+#include <moppe/game/wildfire.hh>
 #include <moppe/game/world_loading.hh>
 #include <moppe/game/world_places.hh>
 
@@ -334,6 +337,10 @@ namespace moppe {
       BoatWakes m_wakes;
       BlobShadow m_blob;
       mov::TrunkField m_trunk_field;
+      WildfireSystem m_wildfire;
+      WaterCannon m_water_cannon;
+      FireTruckEquip m_fire_truck_equip;
+      seconds_t m_fire_notice_age = 100.0f * u::s;
       // The automated captures' walk scripts and cameras, and the demo
       // autopilot.
       WalkScripts m_walk;

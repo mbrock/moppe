@@ -551,6 +551,7 @@ namespace moppe::game {
         break;
       case Machine::jeep:
       case Machine::caddy:
+      case Machine::fire_truck:
         ramp = { 80.0f, 140.0f, 0.6f };
         break;
       case Machine::helicopter:

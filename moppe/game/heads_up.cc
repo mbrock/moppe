@@ -225,6 +225,24 @@ namespace moppe::game {
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
       break;
     }
+    if (!state.prompt_keyed &&
+        w.session.logic ().m_doing == Doing::driving (Machine::fire_truck)) {
+      if (w.fire_notice_age < 5.0f * u::s) {
+        m_prompts.keyed = "Forest fire extinguished!";
+        m_prompts.unkeyed = m_prompts.keyed;
+        state.prompt_key = std::nullopt;
+      } else if (w.fire_truck && w.fire_truck->spraying) {
+        m_prompts.keyed = "Spraying water cannon (aim with mouse)";
+        m_prompts.unkeyed = m_prompts.keyed;
+        state.prompt_key = std::nullopt;
+      } else {
+        m_prompts.keyed = "Hold for water cannon  (R: lights)";
+        m_prompts.unkeyed = "Water cannon";
+        state.prompt_key = Button::use;
+      }
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    }
     // What the fire and hammock keys do without a prompt for it.
     const bool fire = w.session.logic ().m_camp.fire;
     for (const Affordance& a : here)
@@ -686,6 +704,28 @@ namespace moppe::game {
         50.0f * u::m,
         pale);
     }
+    if (w.wildfire) {
+      const bool in_truck = mode == Doing::driving (Machine::fire_truck);
+      const meters_t reach = in_truck ? 2500.0f * u::m : 450.0f * u::m;
+      for (const WildfireCluster& c :
+           w.wildfire->active_clusters (w.ground.period ())) {
+        const position_t near = terrain::nearest_image (
+          c.center, frame.camera.position, w.ground.period ());
+        if (length (plan (near) - plan (frame.camera.position)) > reach)
+          continue;
+        add_waymark (state,
+                     frame,
+                     width,
+                     height,
+                     "forest fire",
+                     HudState::Waymark::Wildfire,
+                     position (position_value (near) + Vec3 (0, 14.0f, 0)),
+                     35.0f * u::m,
+                     80.0f * u::m,
+                     DisplayColor (1.0f, 0.48f, 0.14f),
+                     reach);
+      }
+    }
   }
 
   HudState HeadsUp::hud_state_for (const FrameHud& reading) {
@@ -832,6 +872,12 @@ namespace moppe::game {
           .position = on_map (w.session.fleet ().snowmobile.position ()),
           .colour = DisplayColor (0.82f, 0.27f, 0.09f),
           .name = "snowmobile" });
+    if (mode != Doing::driving (Machine::fire_truck))
+      marks.push_back (
+        { .kind = Mark::Kind::Jeep,
+          .position = on_map (w.session.fleet ().fire_truck.position ()),
+          .colour = DisplayColor (0.86f, 0.11f, 0.09f),
+          .name = "fire truck" });
     const Camp& camp = w.session.logic ().m_camp;
     if (camp.hung || camp.fire)
       marks.push_back (
@@ -840,6 +886,13 @@ namespace moppe::game {
             on_map (camp.hung ? hammock_middle (camp.hammock) : camp.hearth),
           .colour = DisplayColor (0.80f, 0.38f, 0.08f),
           .name = "camp" });
+    if (w.wildfire)
+      for (const WildfireCluster& c :
+           w.wildfire->active_clusters (w.ground.period ()))
+        marks.push_back ({ .kind = Mark::Kind::Camp,
+                           .position = on_map (c.center),
+                           .colour = DisplayColor (0.98f, 0.28f, 0.06f),
+                           .name = "forest fire" });
     // The buses where the timetable has them, and their stops; the
     // stops last of all, so drawn under everything.
     for (const BusPose& bus : w.bus.where (bus_time (w.session.logic ())))

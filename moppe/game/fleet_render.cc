@@ -1,5 +1,6 @@
 #include <moppe/game/boat_render.hh>
 #include <moppe/game/caddy_render.hh>
+#include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/helicopter_render.hh>
 #include <moppe/game/jeep_render.hh>
@@ -16,8 +17,8 @@ namespace moppe::game {
       // Each machine's motion is told apart from every other's by Machine
       // and owner slot (0 = local, 1..N = companions).
       constexpr std::uint64_t local_motion_bases[machine_count] = {
-        0x1000, 0x5000, 0xA000, 0xC000, 0x8000,
-        0xD000, 0xF000, 0xD100, 0xD200, 0xD300,
+        0x1000, 0x5000, 0xA000, 0xC000, 0x8000, 0xD000,
+        0xF000, 0xD100, 0xD200, 0xD300, 0xD400,
       };
 
       std::uint64_t motion_base_for (std::uint32_t owner_slot, std::size_t i) {
@@ -72,7 +73,11 @@ namespace moppe::game {
         };
         if (machine == Machine::snowmobile)
           render_snowmobile (s, pose, who, base);
-        else if (machine == Machine::caddy)
+        else if (machine == Machine::fire_truck) {
+          static const FireTruckEquip parked_equip { .lights_on = false };
+          render_fire_truck (
+            s, pose, who, s.fire_truck ? *s.fire_truck : parked_equip, base);
+        } else if (machine == Machine::caddy)
           render_caddy (s.r, s.dl, pose, riders, base);
         else
           render_jeep (s.r, s.dl, pose, riders, base);

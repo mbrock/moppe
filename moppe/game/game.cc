@@ -172,6 +172,84 @@ namespace moppe {
       if (advance.say_ouchies)
         platform::say ("Ouchies. That hurts.");
 
+      // Fire truck roof monitor aiming, emergency beacons, water stream, and
+      // realistic forest fire spread & extinguishment.
+      {
+        const bool in_truck =
+          logic ().m_doing == Doing::driving (Machine::fire_truck);
+        const char* demo_env = moppe::environment ("MOPPE_DEMO");
+        const bool truck_demo =
+          demo_env && std::string_view (demo_env) == "fire_truck";
+        if (in_truck) {
+          if (input.hang_hammock)
+            m_fire_truck_equip.lights_on = !m_fire_truck_equip.lights_on;
+          m_fire_truck_equip.spraying = input.use_held || truck_demo;
+          if (m_fire_truck_equip.spraying)
+            logic ().m_look_idle = 0.0f * u::s;
+          // Aim the roof cannon with the camera look (looking slightly up by
+          // default gives a natural 25-40 m parabolic fire-fighting arc).
+          radians_t target_yaw = logic ().m_look_yaw;
+          inclination_t target_pitch =
+            (0.14f - 0.65f * logic ().m_look_pitch.numerical_value_in (u::rad)) *
+            inclination[u::rad];
+          if (truck_demo) {
+            target_yaw = 0.0f * u::rad;
+            target_pitch = 0.16f * inclination[u::rad];
+            if (!m_wildfire.trees ().empty ()) {
+              const mov::Car& truck = session ().fire_truck ();
+              const displacement_t to = quantity_cast<isq::displacement> (
+                m_wildfire.trees ().front ().root - truck.position ());
+              const direction_t fwd = truck.forward ();
+              const direction_t left = truck.left ();
+              const meters_t along_f =
+                (static_cast<float> (displacement_value (to)[0]) *
+                   static_cast<float> (direction_value (fwd)[0]) +
+                 static_cast<float> (displacement_value (to)[2]) *
+                   static_cast<float> (direction_value (fwd)[2])) *
+                u::m;
+              const meters_t along_l =
+                (static_cast<float> (displacement_value (to)[0]) *
+                   static_cast<float> (direction_value (left)[0]) +
+                 static_cast<float> (displacement_value (to)[2]) *
+                   static_cast<float> (direction_value (left)[2])) *
+                u::m;
+              const meters_t horiz =
+                std::max (4.0f * u::m, libm::hypot (along_f, along_l));
+              const meters_t dy =
+                (static_cast<float> (displacement_value (to)[1]) + 2.8f -
+                 2.95f) *
+                u::m;
+              const seconds_t flight = horiz / (33.0f * (u::m / u::s));
+              const meters_t drop =
+                0.5f * 9.81f * seconds_value (flight) *
+                seconds_value (flight) * u::m;
+              target_yaw =
+                -libm::atan2 (along_l, std::max (1.0f * u::m, along_f));
+              target_pitch =
+                radians_value (libm::atan2 (dy + drop, horiz)) *
+                inclination[u::rad];
+            }
+          }
+          WaterCannon::aim (m_fire_truck_equip, target_yaw, target_pitch, dt);
+        } else {
+          m_fire_truck_equip.spraying = false;
+        }
+        const WorldGround wg = world_ground ();
+        m_wildfire.step (dt, total_time, wg, m_trunk_field);
+        m_water_cannon.step (dt,
+                             total_time,
+                             poses (session ().fleet ()).fire_truck,
+                             session ().fire_truck ().velocity (),
+                             m_fire_truck_equip,
+                             wg,
+                             m_wildfire);
+        m_fire_notice_age += dt;
+        if (m_wildfire.take_extinguished_notice ()) {
+          m_fire_notice_age = 0.0f * u::s;
+          std::cerr << "moppe: wildfire: forest fire extinguished!\n";
+        }
+      }
+
       m_capture_camera.override_camera (session (), world_ground (), dt);
       // Whichever camera is in use keeps to the subject's side of the
       // water, under it with a diver and over it otherwise.

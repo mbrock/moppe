@@ -407,6 +407,15 @@ namespace moppe {
           stroke ({ 3, -4 }, { 12, -4 }, 1.6f);
           stroke ({ 12, -4 }, { 14, -2 }, 1.5f);
           break;
+        case Mark::FireTruck:
+          // Forward-control cab, rear tank box, roof ladder, and twin wheels.
+          polygon ({ { -12, -1 }, { 12, -1 }, { 12, 7 }, { 5, 7 }, { 5, 8 },
+                     { -12, 8 } });
+          stroke ({ -11, 9.5f }, { 4, 9.5f }, 1.4f);
+          stroke ({ 7, 8 }, { 10, 8 }, 1.6f);
+          wheel (-7, -3.5f, 3.3f, 1.8f);
+          wheel (7, -3.5f, 3.3f, 1.8f);
+          break;
         case Mark::JetSki:
           // A short deep hull with a raked bow, the cowl rising to the
           // bars, and the saddle behind it.

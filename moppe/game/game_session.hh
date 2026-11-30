@@ -111,6 +111,13 @@ namespace moppe::game {
       return m_fleet.jeep;
     }
 
+    mov::Car& fire_truck () noexcept {
+      return m_fleet.fire_truck;
+    }
+    const mov::Car& fire_truck () const noexcept {
+      return m_fleet.fire_truck;
+    }
+
     mov::Helicopter& helicopter () noexcept {
       return m_fleet.helicopter;
     }

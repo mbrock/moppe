@@ -444,6 +444,62 @@ namespace moppe {
       m_parking.park_jet_ski (parking_lot (), jet_ski_demo);
       m_parking.park_caddy (parking_lot ());
       m_parking.park_snowmobile (parking_lot ());
+      m_parking.park_fire_truck (parking_lot ());
+      m_water_cannon.clear ();
+      m_fire_truck_equip = FireTruckEquip {};
+      m_wildfire.seed_outbreaks (
+        world_ground (),
+        m_trunk_field,
+        m_spawn_position,
+        static_cast<std::uint32_t> (recipe ().seed ().value));
+      if (demo_name && std::string_view (demo_name) == "fire_truck") {
+        // Stage a dramatic live firefighting scene right ahead of the truck.
+        const mov::Car& truck = session ().fire_truck ();
+        const position_t ahead =
+          truck.position () +
+          quantity_cast<isq::position_vector> (
+            along (truck.forward (), 28.0f * u::m));
+        m_wildfire.clear ();
+        m_wildfire.ignite_near (
+          world_ground (), m_trunk_field, ahead, 24.0f * u::m, 6);
+        m_fire_truck_equip.lights_on = true;
+        m_fire_truck_equip.spraying = true;
+        m_fire_truck_equip.cannon_yaw = 0.0f * u::rad;
+        m_fire_truck_equip.cannon_pitch = 0.16f * inclination[u::rad];
+        if (!m_wildfire.trees ().empty ()) {
+          const displacement_t to = quantity_cast<isq::displacement> (
+            m_wildfire.trees ().front ().root - truck.position ());
+          const direction_t fwd = truck.forward ();
+          const direction_t left = truck.left ();
+          const meters_t along_f =
+            (static_cast<float> (displacement_value (to)[0]) *
+               static_cast<float> (direction_value (fwd)[0]) +
+             static_cast<float> (displacement_value (to)[2]) *
+               static_cast<float> (direction_value (fwd)[2])) *
+            u::m;
+          const meters_t along_l =
+            (static_cast<float> (displacement_value (to)[0]) *
+               static_cast<float> (direction_value (left)[0]) +
+             static_cast<float> (displacement_value (to)[2]) *
+               static_cast<float> (direction_value (left)[2])) *
+            u::m;
+          const meters_t horiz =
+            std::max (4.0f * u::m, libm::hypot (along_f, along_l));
+          const meters_t dy =
+            (static_cast<float> (displacement_value (to)[1]) + 2.8f - 2.95f) *
+            u::m;
+          const seconds_t flight = horiz / (33.0f * (u::m / u::s));
+          const meters_t drop =
+            0.5f * 9.81f * seconds_value (flight) * seconds_value (flight) * u::m;
+          m_fire_truck_equip.cannon_yaw =
+            -libm::atan2 (along_l, std::max (1.0f * u::m, along_f));
+          m_fire_truck_equip.cannon_pitch =
+            radians_value (libm::atan2 (dy + drop, horiz)) *
+            inclination[u::rad];
+        }
+        session ().set_mode (Doing::driving (Machine::fire_truck));
+        logic ().m_cam_mode = CAM_CHASE;
+      }
       if (demo_name && std::string_view (demo_name) == "snowmobile") {
         session ().set_mode (Doing::driving (Machine::snowmobile));
         logic ().m_cam_mode = CAM_CHASE;

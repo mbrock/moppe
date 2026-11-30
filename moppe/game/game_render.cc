@@ -25,6 +25,7 @@ namespace moppe {
       m_company.light_fire (frame);
       m_places.light_beacons (frame, logic ().m_beacon_burn);
       m_places.light_barn (frame);
+      m_wildfire.light_scene (frame, frame.lighting.time, places_period ());
       const bool cinematic = frame.visibility.cinematic;
       // A cut is a new view: the temporal history of the last one would
       // only smear into it.

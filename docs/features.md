@@ -958,3 +958,18 @@ build, test, and change the code; read this when working on a feature.
   `MOPPE_WEATHER=clear|fair|overcast|mist|drizzle|rain|storm` holds one
   kind; a held sun keeps the drifting sky. The NHAL renderer draws the mist and the rain (1 a
   drizzle, more drops up to a downpour at 2.5).
+- Fire truck and forest fires (`moppe/game/fire_truck_render.*`,
+  `moppe/game/wildfire.*`, `moppe/game/water_cannon.*`): a 5.6-tonne 4x4
+  forestry tender (`Machine::fire_truck`, `mov::fire_truck_rig`) parks near
+  the trailhead with a roof water monitor, aluminum extension ladder, suction
+  hoses, roll-up side lockers, pump panel, and alternating blue roof strobes
+  (`R` toggles lights). Active wildfires (`WildfireSystem`) anchor to real
+  forest stands (`TrunkField`), burning with charred soot rings, glowing coal
+  beds, multi-tiered licking flames, spiraling embers, towering convective
+  smoke columns, and flickering orange firelight, and spread downwind to dry
+  neighboring trees while marked on the map and compass. Driving the fire
+  truck, hold `E` (or controller `A`) to fire the roof water cannon and aim
+  with the mouse: ballistic water packets arc with gravity, air drag, and wind
+  drift, breaking into foaming spray, glistening droplets, and billowing white
+  steam on impact to cool and extinguish burning trees. `MOPPE_DEMO=fire_truck`
+  stages a live firefighting scene ahead of the truck.

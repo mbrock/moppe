@@ -5,10 +5,12 @@
 #define MOPPE_GAME_HEADS_UP_HH
 
 #include <moppe/game/bus.hh>
+#include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/game/map_sheet.hh>
 #include <moppe/game/surroundings.hh>
+#include <moppe/game/wildfire.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/text.hh>
@@ -38,6 +40,9 @@ namespace moppe::game {
     const std::vector<std::string>& place_names;
     position_t home_base;
     const SkyReading& sky;
+    const WildfireSystem* wildfire = nullptr;
+    const FireTruckEquip* fire_truck = nullptr;
+    seconds_t fire_notice_age = 100.0f * u::s;
   };
 
   class HeadsUp {

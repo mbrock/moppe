@@ -249,7 +249,8 @@ namespace moppe {
                     .time = frame.lighting.time,
                     .rod = actors.helm_rod,
                     .blob = &m_blob,
-                    .surface = &surface () },
+                    .surface = &surface (),
+                    .fire_truck = &m_fire_truck_equip },
                   actors.fleet,
                   riders,
                   0);
@@ -370,6 +371,8 @@ namespace moppe {
                       m_blob,
                       surface (),
                       world_ground ());
+      m_wildfire.draw_char_and_embers (
+        m_world_dl, frame.camera.position, frame.lighting.time, places_period ());
 
       r.draw_list (m_world_dl, 0x0001);
     }
@@ -537,6 +540,18 @@ namespace moppe {
                    frame.camera.position,
                    fire_burn (logic ().m_camp, logic ().m_total_time),
                    frame.lighting.time);
+      render_fire_truck_beacons (r,
+                                 actors.fleet.fire_truck,
+                                 m_fire_truck_equip,
+                                 frame.camera.position,
+                                 frame.lighting.time);
+      m_wildfire.draw_flames_and_smoke (r,
+                                        frame.camera.position,
+                                        frame.lighting.daylight,
+                                        frame.lighting.time,
+                                        places_period ());
+      m_water_cannon.draw (
+        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
       m_company.draw_glows (r, frame, visibility.vehicle_effects);
       if (visibility.star_effects)
         session ().stars ().render (r, frame.environment);

@@ -41,7 +41,10 @@ namespace moppe {
                .bus = m_places.bus,
                .place_names = m_place_names,
                .home_base = m_home_base_position,
-               .sky = m_sky.sky () };
+               .sky = m_sky.sky (),
+               .wildfire = &m_wildfire,
+               .fire_truck = &m_fire_truck_equip,
+               .fire_notice_age = m_fire_notice_age };
     }
 
     ScriptStage MoppeGame::script_stage () {

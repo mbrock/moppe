@@ -82,6 +82,16 @@ namespace moppe::game {
       input.look_yaw = look_yaw;
       input.look_pitch = look_pitch;
     } else if (session.logic ().m_doing ==
+               Doing::driving (Machine::fire_truck)) {
+      input = {
+        .turn = 0.0f * control_signal[one],
+        .drive = 0.0f * control_signal[one],
+        .boost = 1.0f * proportion[one],
+        .use_held = true,
+        .look_yaw = look_yaw,
+        .look_pitch = look_pitch,
+      };
+    } else if (session.logic ().m_doing ==
                Doing::driving (Machine::snowmobile)) {
       // Carve sweeping powder arcs across the snowfield and down snowy
       // glacier valleys while turning smoothly back from steep drops, water,
@@ -173,6 +183,8 @@ namespace moppe::game {
               session.logic ().m_doing != Doing::driving (Machine::caddy) &&
               session.logic ().m_doing !=
                 Doing::driving (Machine::snowmobile) &&
+              session.logic ().m_doing !=
+                Doing::driving (Machine::fire_truck) &&
               session.logic ().m_doing != Doing::driving (Machine::boat) &&
               fmod (total_time, 11.0f * u::s) <
                 (demo_glides ? 3.5f : 1.35f) * u::s
