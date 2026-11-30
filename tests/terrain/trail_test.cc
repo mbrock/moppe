@@ -368,7 +368,7 @@ MOPPE_TEST (trail_crossfall_drains_toward_the_naturally_lower_side) {
     const float downhill_sign =
       natural_positive <= natural_negative ? 1.0f : -1.0f;
     const auto cross_section =
-      [&] (const std::vector<SurfaceElevation>& elevations) {
+      [&] (std::span<const SurfaceElevation> elevations) {
         const std::span<const float> heights =
           surface_elevation_values (elevations);
         const float downhill =

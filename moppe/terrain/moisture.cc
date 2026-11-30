@@ -61,8 +61,8 @@ namespace moppe::terrain {
     }
 
     const square_meters_t cell_area = grid.cell_area ();
-    std::vector<SurfaceMoisture> moisture (count);
-    std::vector<SoilWetness> wetness (count);
+    spatial::LargeVector<SurfaceMoisture> moisture (count);
+    spatial::LargeVector<SoilWetness> wetness (count);
     {
       MOPPE_PROFILE_ZONE ("moisture.combine_water_and_drainage");
       for (std::size_t cell = 0; cell < count; ++cell) {

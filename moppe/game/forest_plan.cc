@@ -292,7 +292,7 @@ namespace moppe::game {
       static_cast<std::uint64_t> (
         std::ceil ((width / proposal_spacing).numerical_value_in (one) *
                    (depth / proposal_spacing).numerical_value_in (one))));
-    std::vector<ForestCandidate> candidates;
+    spatial::LargeVector<ForestCandidate> candidates;
     candidates.reserve (static_cast<std::size_t> (proposal_count / 12));
 
     for (std::uint64_t proposal = 0; proposal < proposal_count; ++proposal) {
@@ -432,10 +432,10 @@ namespace moppe::game {
     const meters_t bin_z = depth / static_cast<float> (bins_z);
     const int reach_x = static_cast<int> (lengths (exclusion, bin_x));
     const int reach_z = static_cast<int> (lengths (exclusion, bin_z));
-    std::vector<std::int32_t> heads (static_cast<std::size_t> (bins_x) * bins_z,
-                                     -1);
-    std::vector<std::int32_t> next;
-    std::vector<ForestCandidate> accepted;
+    spatial::LargeVector<std::int32_t> heads (
+      static_cast<std::size_t> (bins_x) * bins_z, -1);
+    spatial::LargeVector<std::int32_t> next;
+    spatial::LargeVector<ForestCandidate> accepted;
     next.reserve (candidates.size ());
     accepted.reserve (candidates.size ());
     const auto wrap = [] (int value, std::uint32_t period) {

@@ -154,14 +154,14 @@ namespace moppe::game {
     // Even the valley groves around the trailhead and roads show a lively
     // mosaic of olive, lemon, and golden birch (with fallen leaf carpets
     // beneath), climbing into full amber and russet on the higher slopes.
-    void turn_autumn (std::vector<render::ForestInstance>& instances,
+    void turn_autumn (spatial::LargeVector<render::ForestInstance>& instances,
                       spatial_extent_t period) {
       if (instances.empty ())
         return;
       const auto standing = [] (const render::ForestInstance& tree) {
         return position_value (tree.root)[1] * u::m;
       };
-      std::vector<meters_t> heights;
+      spatial::LargeVector<meters_t> heights;
       heights.reserve (instances.size ());
       for (const render::ForestInstance& tree : instances)
         heights.push_back (standing (tree));
@@ -234,8 +234,8 @@ namespace moppe::game {
         return value < 0 ? value + count : value;
       };
       // Turned leaf area over each texel's ground.
-      std::vector<LeafAreaIndex> depth (static_cast<std::size_t> (size) * size,
-                                        0.0f * leaf_area_index[one]);
+      spatial::LargeVector<LeafAreaIndex> depth (
+        static_cast<std::size_t> (size) * size, 0.0f * leaf_area_index[one]);
       bool any = false;
       for (const render::ForestInstance& tree : instances) {
         if ((tree.species != render::ForestSpecies::Broadleaf &&
@@ -325,8 +325,8 @@ namespace moppe::game {
   void ForestLandscape::rebuild (render::Renderer& renderer,
                                  const ForestPlan& plan) {
     MOPPE_PROFILE_ZONE ("ForestLandscape::upload_instances");
-    std::vector<render::ForestInstance> instances;
-    instances.reserve (plan.sites.size ());
+    spatial::LargeVector<render::ForestInstance> instances;
+    instances.reserve (plan.sites.size () * 57 / 100);
     for (const ForestSite& site : plan.sites) {
       // Larger individuals need more room: the forest keeps a stable share
       // of the plan rather than every planted site.

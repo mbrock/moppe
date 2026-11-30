@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace moppe {
@@ -62,6 +63,9 @@ namespace moppe {
       // Replaces every trunk. `period` is the world's horizontal period in
       // x and z (zero for no wrap).
       void set_trunks (std::vector<Trunk> trunks, const plan_extent_t& period);
+
+      // Appends additional obstacles into the existing cell index.
+      void append_trunks (std::span<const Trunk> extra);
 
       // Streams the cells around `centre` into the collision world.
       void focus (const position_t& centre);

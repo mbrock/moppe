@@ -114,7 +114,7 @@ namespace moppe::terrain {
     // low components must earn their own higher spill level. Scan order
     // breaks equal-size ties deterministically.
     std::queue<std::uint32_t> sea_frontier;
-    std::vector<std::uint8_t> submerged_seen (count, 0);
+    spatial::LargeVector<std::uint8_t> submerged_seen (count, 0);
     std::vector<std::uint32_t> component;
     std::vector<std::uint32_t> global_ocean;
     {
@@ -170,11 +170,11 @@ namespace moppe::terrain {
       return y * width + x;
     };
 
-    std::vector<SurfaceElevation> water (
+    spatial::LargeVector<SurfaceElevation> water (
       count,
       surface_elevation_point (std::numeric_limits<float>::infinity () * u::m));
     std::vector<CellIndex> receiver (count, CellIndex { 0 });
-    std::vector<std::uint8_t> visited (count, 0);
+    spatial::LargeVector<std::uint8_t> visited (count, 0);
     LevelHeap frontier;
 
     const auto global_ocean = ocean_component (grid, elevations, sea_level);
@@ -438,7 +438,7 @@ namespace moppe::terrain {
         std::min (flood.domain ().spacing_x (), flood.domain ().spacing_z ());
       const meters_t channel_inradius_limit = 2.05f * cell_step;
       // Start one step inside each body's boundary and propagate inward.
-      std::vector<std::int32_t> shore_distance (count, -1);
+      spatial::LargeVector<std::int32_t> shore_distance (count, -1);
       std::queue<std::uint32_t> sweep;
       // The neighbour of a cell whose column and row are known: a fixed
       // step through the lattice except at the seam.

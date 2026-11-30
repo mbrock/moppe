@@ -32,7 +32,7 @@ namespace moppe::game {
     int size = 0;
     // Rows from the north edge southward, eight bits each of red, green,
     // blue, and an opaque alpha.
-    std::vector<std::uint8_t> rgba;
+    spatial::LargeVector<std::uint8_t> rgba;
     std::vector<Summit> summits;
     plan_extent_t period = plan_extent (0.0f * u::m, 0.0f * u::m);
     terrain::ElevationChange contour_interval = 10.0f * u::m;

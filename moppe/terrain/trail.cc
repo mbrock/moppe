@@ -1522,8 +1522,9 @@ namespace moppe::terrain {
                                         source_cell (right) },
                      .circuit = std::move (chosen_cells) };
 
-    std::vector<TrailInfluence> influence (count, 0.0f * trail_influence[one]);
-    std::vector<HomeBaseInfluence> home_base_influence (
+    spatial::LargeVector<TrailInfluence> influence (
+      count, 0.0f * trail_influence[one]);
+    spatial::LargeVector<HomeBaseInfluence> home_base_influence (
       count, 0.0f * terrain::home_base_influence[one]);
     // Unlike the constructed height stamp, the material footprint is a
     // distance to the continuous alignment: one on the centreline, falling
@@ -1601,7 +1602,7 @@ namespace moppe::terrain {
     const std::size_t count = grid.width () * grid.height ();
     const square_meters_t cell_area = grid.cell_area ();
 
-    std::vector<SurfaceElevation> original (count);
+    spatial::LargeVector<SurfaceElevation> original (count);
     for (int y = 0; y < height; ++y)
       for (int x = 0; x < width; ++x)
         original[static_cast<std::size_t> (y) * width + x] =
@@ -1728,7 +1729,7 @@ namespace moppe::terrain {
         std::lerp (exterior_side, natural_side, in_one (smooth_transition));
     }
 
-    std::vector<SurfaceElevation> shaped = original;
+    spatial::LargeVector<SurfaceElevation> shaped = original;
     std::vector<ElevationChange> earthwork_delta (count,
                                                   elevation_change (0.0f));
     TrailFormationReport report;

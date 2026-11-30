@@ -130,8 +130,8 @@ MOPPE_TEST (terrain_evolution_reports_each_geological_step) {
                                                        iteration_count (4) }));
   MOPPE_CHECK (snapshots.size () == 4);
   MOPPE_CHECK (snapshots.front () != snapshots.back ());
-  MOPPE_CHECK (snapshots.back () ==
-               spatial::get<terrain::surface_elevation> (surface));
+  MOPPE_CHECK (std::ranges::equal (
+    snapshots.back (), spatial::get<terrain::surface_elevation> (surface)));
 }
 
 MOPPE_TEST (terrain_evolution_materializes_its_sediment_history) {

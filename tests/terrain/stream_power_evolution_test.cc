@@ -41,7 +41,8 @@ MOPPE_TEST (zero_duration_stream_power_evolution_is_identity) {
   const StreamPowerEvolutionResult result = evolve_stream_power (
     terrain, uplift, { .duration = 0.0f * moppe::astronomy::Julian_year });
 
-  MOPPE_CHECK (result.heights == spatial::get<surface_elevation> (terrain));
+  MOPPE_CHECK (std::ranges::equal (
+    result.heights, spatial::get<surface_elevation> (terrain)));
   MOPPE_CHECK (result.channel_tangents.size () == profile_heights.size ());
   for (const ChannelTangent tangent : result.channel_tangents)
     MOPPE_CHECK (tangent.magnitude () == 0.0f * mp_units::one);
@@ -123,7 +124,8 @@ MOPPE_TEST (zero_uplift_duration_disables_tectonic_forcing) {
         0.0f * mp_units::si::metre / moppe::astronomy::Julian_year,
       .sea_level = surface_elevation_point (0.0f * u::m) });
 
-  MOPPE_CHECK (result.heights == spatial::get<surface_elevation> (terrain));
+  MOPPE_CHECK (std::ranges::equal (
+    result.heights, spatial::get<surface_elevation> (terrain)));
   MOPPE_CHECK (result.report.tectonic_uplift_volume ==
                cubic_meters_f64_t::zero ());
 }

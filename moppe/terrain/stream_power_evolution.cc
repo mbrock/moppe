@@ -217,11 +217,15 @@ namespace moppe::terrain {
     StreamPowerEvolutionReport report { .cells = cell_count (count) };
 
     // this copies the elevation column into a scratch bundle
-    ElevationMap current (grid, { elevations.begin (), elevations.end () });
+    ElevationMap current (
+      grid,
+      spatial::LargeVector<SurfaceElevation> (elevations.begin (),
+                                              elevations.end ()));
     auto& current_heights = get<surface_elevation> (current);
 
     if (duration == 0)
-      return { .heights = std::move (current_heights),
+      return { .heights = std::vector<SurfaceElevation> (
+                 current_heights.begin (), current_heights.end ()),
                .sediment_thickness = std::move (mobile_sediment),
                .eroded_thickness = std::move (eroded_thickness),
                .deposited_thickness = std::move (deposited_thickness),
@@ -307,7 +311,11 @@ namespace moppe::terrain {
       // The step reads the routes, the areas, and the tangents, which it
       // takes for the next step's memory. What else the analysis made is
       // let go here: at this size every column is a great deal of room.
-      channel_memory = std::move (spatial::get<channel_tangent> (drainage));
+      {
+        const auto& tangents = spatial::get<channel_tangent> (drainage);
+        channel_memory.assign (tangents.begin (), tangents.end ());
+      }
+      release (spatial::get<channel_tangent> (drainage));
       release (spatial::get<drainage_direction> (drainage));
       release (spatial::get<terrain_slope> (drainage));
       release (spatial::get<channel_area_flux> (drainage));
@@ -581,7 +589,8 @@ namespace moppe::terrain {
           parameters.critical_hillslope_gradient,
           parameters.maximum_hillslope_diffusivity_multiplier);
         step_sweeps = hillslope.sweeps;
-        next_heights = std::move (hillslope.heights);
+        next_heights.assign (hillslope.heights.begin (),
+                             hillslope.heights.end ());
         mobile_sediment = std::move (hillslope.sediment_thickness);
         for (std::size_t cell = 0; cell < count; ++cell) {
           eroded_thickness[cell] += hillslope.eroded_thickness[cell];
@@ -667,7 +676,8 @@ namespace moppe::terrain {
       total_absolute_change / static_cast<double> (count);
     report.maximum_absolute_change = maximum_absolute_change;
 
-    return { .heights = std::move (current_heights),
+    return { .heights = std::vector<SurfaceElevation> (
+               current_heights.begin (), current_heights.end ()),
              .sediment_thickness = std::move (mobile_sediment),
              .eroded_thickness = std::move (eroded_thickness),
              .deposited_thickness = std::move (deposited_thickness),

@@ -341,12 +341,12 @@ namespace moppe::terrain {
 
     std::vector<CellIndex>
     accumulate (const TerrainCellDomain& lattice,
-                const std::vector<FractionalFlowRoute>& routes,
-                const std::vector<Vec3>& unit_directions,
-                std::vector<FractionalContributingArea>& areas,
-                std::vector<ChannelTangent>& tangents,
-                std::vector<ChannelAreaFlux>& area_fluxes) {
-      std::vector<std::uint32_t> donors (lattice.size (), 0);
+                std::span<const FractionalFlowRoute> routes,
+                std::span<const Vec3> unit_directions,
+                std::span<FractionalContributingArea> areas,
+                std::span<ChannelTangent> tangents,
+                std::span<ChannelAreaFlux> area_fluxes) {
+      spatial::LargeVector<std::uint32_t> donors (lattice.size (), 0);
       for (std::size_t offset = 0; offset < routes.size (); ++offset) {
         const FractionalFlowRoute& route = routes[offset];
         constexpr FlowFraction none = 0.0f * flow_fraction[mp_units::one];
@@ -483,11 +483,11 @@ namespace moppe::terrain {
       // dry-land descent uses D-infinity.
       const WetDrainageRouting wet = route_wet_drainage (flood, census);
       std::vector<FractionalFlowRoute> routes (lattice.size ());
-      std::vector<DrainageDirection> directions (
+      spatial::LargeVector<DrainageDirection> directions (
         lattice.size (), 0.0f * drainage_direction[mp_units::angular::radian]);
-      std::vector<slope_t> slopes (lattice.size (),
-                                   0.0f * terrain_slope[mp_units::one]);
-      std::vector<Vec3> unit_directions (lattice.size (), Vec3 ());
+      spatial::LargeVector<slope_t> slopes (lattice.size (),
+                                            0.0f * terrain_slope[mp_units::one]);
+      spatial::LargeVector<Vec3> unit_directions (lattice.size (), Vec3 ());
 
       if (backend) {
         backend->select_dry_routes (grid,
@@ -551,24 +551,24 @@ namespace moppe::terrain {
         slopes[offset] = reading.slope;
       }
 
-      std::vector<FractionalContributingArea> areas (
+      spatial::LargeVector<FractionalContributingArea> areas (
         lattice.size (),
         quantity_cast<fractional_contributing_area> (grid.cell_area ()));
-      std::vector<ChannelTangent> tangents (
+      spatial::LargeVector<ChannelTangent> tangents (
         lattice.size (), Vec3 () * channel_tangent[mp_units::one]);
-      std::vector<ChannelAreaFlux> area_fluxes (
+      spatial::LargeVector<ChannelAreaFlux> area_fluxes (
         lattice.size (),
         Vec3 () * channel_area_flux[mp_units::si::metre * mp_units::si::metre]);
       std::vector<CellIndex> order = accumulate (
         lattice, routes, unit_directions, areas, tangents, area_fluxes);
-      FractionalDrainage result (FractionalFlowDomain (
-        std::move (lattice), std::move (routes), std::move (order)));
-      spatial::get<drainage_direction> (result) = std::move (directions);
-      spatial::get<terrain_slope> (result) = std::move (slopes);
-      spatial::get<fractional_contributing_area> (result) = std::move (areas);
-      spatial::get<channel_tangent> (result) = std::move (tangents);
-      spatial::get<channel_area_flux> (result) = std::move (area_fluxes);
-      return result;
+      return FractionalDrainage (
+        FractionalFlowDomain (
+          std::move (lattice), std::move (routes), std::move (order)),
+        std::move (directions),
+        std::move (slopes),
+        std::move (areas),
+        std::move (tangents),
+        std::move (area_fluxes));
     }
   }
 

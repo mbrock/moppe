@@ -1,6 +1,7 @@
 #include <moppe/game/world_cache.hh>
 
 #include <moppe/game/land.hh>
+#include <moppe/game/memory_report.hh>
 
 #include <moppe/spatial/bundle_storage.hh>
 #include <moppe/terrain/domain_storage.hh>
@@ -207,15 +208,22 @@ namespace moppe::game {
         throw std::runtime_error ("can't write world cache: " + path.string ());
     }
 
+    template <typename Bundle, auto... Skip>
+    consteval std::uint64_t mask_without () {
+      std::uint64_t mask = ~std::uint64_t { 0 };
+      ((mask &= ~(std::uint64_t { 1 } << Bundle::template spec_index<Skip>)),
+       ...);
+      return mask;
+    }
+
     template <typename Bundle>
-    std::optional<Bundle> read_field (const std::filesystem::path& path,
-                                      const terrain::TerrainDomain& expected) {
-      std::ifstream input (path, std::ios::binary);
-      if (input) {
-        auto field = spatial::read_bundle<Bundle> (input);
-        if (field && field->domain () == expected)
-          return field;
-      }
+    std::optional<Bundle>
+    read_field (const std::filesystem::path& path,
+                const terrain::TerrainDomain& expected,
+                std::uint64_t column_mask = ~std::uint64_t { 0 }) {
+      auto field = spatial::read_bundle_file<Bundle> (path, column_mask);
+      if (field && field->domain () == expected)
+        return field;
       return std::nullopt;
     }
 
@@ -299,6 +307,23 @@ namespace moppe::game {
         m_input.read (static_cast<char*> (data),
                       static_cast<std::streamsize> (size));
         return static_cast<bool> (m_input);
+      }
+
+      bool skip_bytes (std::size_t size) {
+        if (size == 0)
+          return true;
+        m_input.seekg (static_cast<std::streamoff> (size), std::ios::cur);
+        return static_cast<bool> (m_input);
+      }
+
+      template <typename Value>
+        requires std::is_trivially_copyable_v<Value>
+      bool skip_vector (std::size_t expected_exact, std::size_t max_count) {
+        std::uint64_t count = 0;
+        if (!scalar (count) || count > max_count ||
+            (expected_exact && count != expected_exact))
+          return false;
+        return skip_bytes (static_cast<std::size_t> (count) * sizeof (Value));
       }
 
       template <typename Value>
@@ -423,14 +448,19 @@ namespace moppe::game {
 
     bool read_flood (BinaryReader& input,
                      terrain::FloodField& flood,
-                     std::size_t cells) {
+                     std::size_t cells,
+                     bool skip_arrays = false) {
       std::uint8_t has_ocean = 0;
-      if (!input.scalar (flood.sea_level) || !input.scalar (has_ocean) ||
-          !input.vector (flood.ocean, cells) ||
+      if (!input.scalar (flood.sea_level) || !input.scalar (has_ocean))
+        return false;
+      flood.has_ocean = has_ocean != 0;
+      if (skip_arrays)
+        return input.skip_vector<std::uint8_t> (cells, cells) &&
+               input.skip_vector<std::uint32_t> (cells, cells);
+      if (!input.vector (flood.ocean, cells) ||
           !input.ids (flood.spill_receiver, cells) ||
           flood.ocean.size () != cells || flood.spill_receiver.size () != cells)
         return false;
-      flood.has_ocean = has_ocean != 0;
       return true;
     }
 
@@ -460,14 +490,21 @@ namespace moppe::game {
 
     bool read_lakes (BinaryReader& input,
                      terrain::LakeCensus& lakes,
-                     std::size_t cells) {
+                     std::size_t cells,
+                     bool skip_membership = false) {
       std::uint64_t membership_count = 0;
       if (!input.scalar (membership_count) || membership_count != cells)
         return false;
-      std::vector<terrain::WaterBodyId> membership (cells);
-      for (terrain::WaterBodyId& id : membership)
-        if (!input.scalar (id.value))
+      std::vector<terrain::WaterBodyId> membership;
+      if (skip_membership) {
+        if (!input.skip_bytes (cells * sizeof (std::uint32_t)))
           return false;
+      } else {
+        membership.resize (cells);
+        for (terrain::WaterBodyId& id : membership)
+          if (!input.scalar (id.value))
+            return false;
+      }
       std::uint64_t body_count = 0;
       if (!input.scalar (body_count) || body_count > cells)
         return false;
@@ -744,7 +781,8 @@ namespace moppe::game {
 
     bool read_trails (BinaryReader& input,
                       terrain::TrailNetwork& trails,
-                      std::size_t cells) {
+                      std::size_t cells,
+                      bool skip_earthwork = false) {
       std::uint64_t point_count = 0;
       if (!input.scalar (trails.plan.home_base.value) ||
           !input.scalar (trails.plan.scenic_focus.value) ||
@@ -757,8 +795,11 @@ namespace moppe::game {
       for (plan_position_t& point : trails.alignment.points)
         if (!input.scalar (point))
           return false;
-      return input.quantity (trails.formed_width, u::m) &&
-             input.vector (trails.earthwork_delta, cells) &&
+      if (!input.quantity (trails.formed_width, u::m))
+        return false;
+      if (skip_earthwork)
+        return input.skip_vector<terrain::ElevationChange> (cells, cells);
+      return input.vector (trails.earthwork_delta, cells) &&
              trails.earthwork_delta.size () == cells;
     }
   }
@@ -776,7 +817,9 @@ namespace moppe::game {
   std::unique_ptr<GeneratedWorld>
   try_load_world_cache (WorldParams params,
                         terrain::WorldRecipe recipe,
-                        const std::string& directory) {
+                        const std::string& directory,
+                        WorldCacheLoadMode load_mode) {
+    const bool play_only = load_mode == WorldCacheLoadMode::Play;
     const terrain::TerrainDomain domain (
       recipe.resolution (), recipe.resolution (), recipe.extent ());
     const std::size_t cells = domain.size ();
@@ -791,56 +834,104 @@ namespace moppe::game {
                 << " did not validate" << std::endl;
       return std::unique_ptr<GeneratedWorld> {};
     };
+    log_memory_phase ("cache.start");
+    // In Play mode, activation never reads sediment or erosion/deposition
+    // history from surface.arrows, so skip allocating those 3 columns.
+    constexpr std::uint64_t play_surface_mask =
+      mask_without<map::SurfaceGeometry,
+                   terrain::sediment_thickness,
+                   map::eroded_surface_material,
+                   map::deposited_surface_material> ();
     auto surface = read_field<map::SurfaceGeometry> (
-      file_in (directory, "surface.arrows"), domain);
+      file_in (directory, "surface.arrows"),
+      domain,
+      play_only ? play_surface_mask : ~std::uint64_t { 0 });
     if (!surface)
       return rejected ("surface.arrows");
-    auto flood_surface = read_field<terrain::FloodSurface> (
-      file_in (directory, "flood.arrows"), domain);
-    if (!flood_surface)
-      return rejected ("flood.arrows");
-    auto drainage_readings = read_field<terrain::DrainageReadings> (
-      file_in (directory, "drainage.arrows"), domain);
-    if (!drainage_readings)
-      return rejected ("drainage.arrows");
-    auto water = read_field<terrain::WaterSheets> (
-      file_in (directory, "water.arrows"), domain);
-    if (!water)
-      return rejected ("water.arrows");
-    auto readings = read_field<map::SurfaceReadings> (
-      file_in (directory, "readings.arrows"), domain);
-    if (!readings)
-      return rejected ("readings.arrows");
-    auto trail_use = read_field<terrain::TrailUseMap> (
-      file_in (directory, "trail-use.arrows"), domain);
-    if (!trail_use)
-      return rejected ("trail-use.arrows");
-    terrain::TrailNetwork trails {
-      .domain = domain,
-      .use = std::move (*trail_use),
-    };
-
-    terrain::FloodField flood { .surface = std::move (*flood_surface) };
-    terrain::LakeCensus lakes;
-    terrain::DrainageGraph drainage { .readings =
-                                        std::move (*drainage_readings) };
-    terrain::RiverNetwork rivers;
-    if (!read_flood (topology, flood, cells) ||
-        !read_lakes (topology, lakes, cells) ||
-        !topology.ids (drainage.receiver, cells) ||
-        drainage.receiver.size () != cells ||
-        !read_rivers (topology, rivers, cells, lakes.domain ().size ()) ||
-        !read_trails (topology, trails, cells))
-      return rejected ("topology.bin");
-    terrain::RoadNetwork roads;
-    if (!read_roads (topology, roads, cells))
-      return rejected ("topology.bin roads");
+    log_memory_phase ("cache.surface");
 
     const std::uint32_t forest_seed = recipe.seed ().value ^ 0xa34c91e5U;
     const std::string forest_path =
       file_in (directory, "forest-plan.bin").string ();
     std::optional<ForestPlan> forest =
       try_load_forest_plan (forest_path, forest_seed, forest_period (domain));
+
+    terrain::FloodField flood {
+      .surface = terrain::FloodSurface::unallocated (domain),
+    };
+    terrain::DrainageGraph drainage {
+      .readings = terrain::DrainageReadings::unallocated (domain),
+    };
+    if (!play_only) {
+      auto flood_surface = read_field<terrain::FloodSurface> (
+        file_in (directory, "flood.arrows"), domain);
+      if (!flood_surface)
+        return rejected ("flood.arrows");
+      flood.surface = std::move (*flood_surface);
+      log_memory_phase ("cache.flood");
+      auto drainage_readings = read_field<terrain::DrainageReadings> (
+        file_in (directory, "drainage.arrows"), domain);
+      if (!drainage_readings)
+        return rejected ("drainage.arrows");
+      drainage.readings = std::move (*drainage_readings);
+      log_memory_phase ("cache.drainage");
+    }
+
+    auto water = read_field<terrain::WaterSheets> (
+      file_in (directory, "water.arrows"), domain);
+    if (!water)
+      return rejected ("water.arrows");
+    log_memory_phase ("cache.water");
+    // When forest-plan.bin is already cached, play activation never reads
+    // soil_wetness, tree_habitat, or spruce/pine/birch abundances (320 MiB
+    // at 4096^2). If the plan is missing or stale, read the full bundle so
+    // it can be re-planted below.
+    constexpr std::uint64_t play_readings_mask =
+      mask_without<map::SurfaceReadings,
+                   terrain::soil_wetness,
+                   map::tree_habitat,
+                   map::spruce_abundance,
+                   map::pine_abundance,
+                   map::birch_abundance> ();
+    auto readings = read_field<map::SurfaceReadings> (
+      file_in (directory, "readings.arrows"),
+      domain,
+      (play_only && forest.has_value ()) ? play_readings_mask
+                                         : ~std::uint64_t { 0 });
+    if (!readings)
+      return rejected ("readings.arrows");
+    log_memory_phase ("cache.readings");
+
+    terrain::TrailNetwork trails {
+      .domain = domain,
+      .use = terrain::TrailUseMap::unallocated (domain),
+    };
+    if (!play_only) {
+      auto trail_use = read_field<terrain::TrailUseMap> (
+        file_in (directory, "trail-use.arrows"), domain);
+      if (!trail_use)
+        return rejected ("trail-use.arrows");
+      trails.use = std::move (*trail_use);
+      log_memory_phase ("cache.trail-use");
+    }
+
+    terrain::LakeCensus lakes;
+    terrain::RiverNetwork rivers;
+    const auto read_drainage = [&] () {
+      if (play_only)
+        return topology.skip_vector<std::uint32_t> (cells, cells);
+      return topology.ids (drainage.receiver, cells) &&
+             drainage.receiver.size () == cells;
+    };
+    if (!read_flood (topology, flood, cells, play_only) ||
+        !read_lakes (topology, lakes, cells, play_only) || !read_drainage () ||
+        !read_rivers (topology, rivers, cells, lakes.domain ().size ()) ||
+        !read_trails (topology, trails, cells, play_only))
+      return rejected ("topology.bin");
+    terrain::RoadNetwork roads;
+    if (!read_roads (topology, roads, cells))
+      return rejected ("topology.bin roads");
+
     if (!forest) {
       // The plan is cheap beside the evolved surface it reads: an outdated
       // plan is re-planted from the cached fields instead of discarding the

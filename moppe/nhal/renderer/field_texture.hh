@@ -3,6 +3,7 @@
 #include <moppe/nhal/nhal.hh>
 #include <moppe/parallel.hh>
 #include <moppe/render/texture_pixels.hh>
+#include <moppe/spatial/large_allocator.hh>
 
 #include <algorithm>
 #include <cstdint>
@@ -13,15 +14,15 @@ namespace moppe::nhal::detail {
   // A coarse texel covers exactly the same normalized UV interval as its
   // fine source texels. The original terrain half-texel offset then works
   // for both grids, including the interpolated interval across the seam.
-  inline std::vector<std::byte> field_pixels (
+  inline spatial::LargeVector<std::byte> field_pixels (
     const render::TexturePixels& pixels, unsigned width, unsigned height) {
     const unsigned w = pixels.width (), h = pixels.height ();
     const bool half = pixels.format () == render::PixelFormat::rgba16f;
     const size_t stride = half ? 8 : 4;
-    std::vector<std::byte> source (pixels.byte_size ());
+    spatial::LargeVector<std::byte> source (pixels.byte_size ());
     pixels.write_into (source.data ());
     if (width != w || height != h) {
-      std::vector<std::byte> output (size_t (width) * height * stride);
+      spatial::LargeVector<std::byte> output (size_t (width) * height * stride);
       parallel_for (height, 16, [&] (size_t first, size_t last) {
         for (unsigned z = first; z < last; ++z)
           for (unsigned x = 0; x < width; ++x) {

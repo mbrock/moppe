@@ -55,7 +55,7 @@ namespace moppe::nhal {
                                     usage_sampled,
                                     1,
                                     "water levels" });
-      std::vector<std::byte> bytes (levels.byte_size ());
+      spatial::LargeVector<std::byte> bytes (levels.byte_size ());
       levels.write_into (bytes.data ());
       m_device->write_texture (m_water.levels, bytes);
     }

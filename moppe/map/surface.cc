@@ -512,9 +512,9 @@ namespace moppe::map {
     // A plant answers to a stand's ground, not a sample's, so vegetation
     // reads the ground through this rather than cell by cell.
     template <typename Value>
-    std::vector<Value> smoothed (std::vector<Value> field,
-                                 const terrain::TerrainDomain& domain,
-                                 meters_t radius) {
+    spatial::LargeVector<Value> smoothed (spatial::LargeVector<Value> field,
+                                          const terrain::TerrainDomain& domain,
+                                          meters_t radius) {
       const int width = static_cast<int> (domain.width ());
       const int height = static_cast<int> (domain.height ());
       const auto cells = [] (meters_t reach, meters_t spacing) {
@@ -524,7 +524,7 @@ namespace moppe::map {
       };
       const int rx = cells (radius, domain.spacing_x ());
       const int rz = cells (radius, domain.spacing_z ());
-      std::vector<Value> output (field.size ());
+      spatial::LargeVector<Value> output (field.size ());
       const float wx = 1.0f / static_cast<float> (2 * rx + 1);
       const float wz = 1.0f / static_cast<float> (2 * rz + 1);
       for (int twice = 0; twice < 2; ++twice) {
@@ -886,12 +886,12 @@ namespace moppe::map {
     const auto& sediment = get<terrain::sediment_thickness> (geometry);
     const auto& normals = get<terrain::terrain_normal> (geometry);
     const auto& elevation = get<terrain::surface_elevation> (geometry);
-    std::vector<ElevationChange> height (count);
-    std::vector<proportion_t> wet (count), thin (count), dry (count),
+    spatial::LargeVector<ElevationChange> height (count);
+    spatial::LargeVector<proportion_t> wet (count), thin (count), dry (count),
       soaked (count), peat (count), bare (count);
     // The ground normal's upward and southward lanes, each a share of its
     // unit length; a north face's southward share is negative.
-    std::vector<proportion_t> up (count), south (count);
+    spatial::LargeVector<proportion_t> up (count), south (count);
     for (std::size_t i = 0; i < count; ++i) {
       const meters_t soil = sediment[i];
       wet[i] = wetness[i];
@@ -919,11 +919,11 @@ namespace moppe::map {
     south = smoothed (std::move (south), domain, 25.0f * u::m);
     // The ground's height against its neighbourhood's: a ridge stands
     // above it, a hollow below, where cold air settles on still nights.
-    const std::vector<ElevationChange> around =
+    const spatial::LargeVector<ElevationChange> around =
       smoothed (height, domain, 75.0f * u::m);
     // A knoll's height over the ground a stone's throw round it: the ice
     // ground its way over these and scoured them to the rock.
-    const std::vector<ElevationChange> nearby =
+    const spatial::LargeVector<ElevationChange> nearby =
       smoothed (height, domain, 18.0f * u::m);
     bare = smoothed (std::move (bare), domain, 5.0f * u::m);
 
@@ -947,7 +947,7 @@ namespace moppe::map {
                                domain.period_x (),
                                domain.period_z (),
                                terrain::surface_elevation_point (water_level));
-    std::vector<proportion_t> limestone (count);
+    spatial::LargeVector<proportion_t> limestone (count);
     parallel_sites (geometry.domain (), [&] (terrain::TerrainIndex site) {
       const std::size_t i = domain.offset (site);
       const terrain::SurfaceElevation bedrock =
@@ -963,9 +963,9 @@ namespace moppe::map {
     // slope above it, a few tens of metres up, is limestone; its water keeps
     // the ground below soaked for a stone's throw down the slope, and the
     // line of them breaks into separate seeps, each with its own tongue of fen.
-    std::vector<proportion_t> spring (count), rock (count);
+    spatial::LargeVector<proportion_t> spring (count), rock (count);
     {
-      const std::vector<ElevationChange> slope_height =
+      const spatial::LargeVector<ElevationChange> slope_height =
         smoothed (height, domain, 12.0f * u::m);
       const meters_t sx = domain.spacing_x ();
       const meters_t sz = domain.spacing_z ();

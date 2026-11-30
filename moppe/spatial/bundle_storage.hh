@@ -15,7 +15,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <istream>
 #include <iterator>
 #include <limits>
@@ -28,6 +30,12 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#if defined(MOPPE_SPATIAL_USE_MMAP)
+#  include <fcntl.h>
+#  include <sys/stat.h>
+#  include <unistd.h>
+#endif
 
 // A bundle is a finite store of typed columns over one domain. It is written
 // as one Arrow IPC stream record batch: scalar representations are Arrow
@@ -845,14 +853,137 @@ namespace moppe::spatial {
              build_bundle_array (*array.get (), bundle, grids, error);
     }
 
-    // The IPC writer borrows the encoded buffer, which therefore belongs to
-    // the caller and outlives this call.
+    template <typename Value>
+    consteval bool contiguous_plain_column () {
+      using Rep = value_rep<Value>;
+      if constexpr (ArrowScalar<Rep>)
+        return !std::same_as<Rep, bool> && sizeof (Value) == sizeof (Rep) &&
+               std::is_trivially_copyable_v<Value>;
+      else if constexpr (ArrowVector<Rep>)
+        return !std::same_as<typename Rep::value_type, bool> &&
+               sizeof (Value) == sizeof (typename Rep::value_type) *
+                                   Rep::extent &&
+               std::is_trivially_copyable_v<Value>;
+      else
+        return std::is_trivially_copyable_v<Value>;
+    }
+
+    struct BorrowedPlainColumn {
+      ArrowArray node {};
+      ArrowArray leaf {};
+      const void* node_buffers[2] { nullptr, nullptr };
+      const void* leaf_buffers[2] { nullptr, nullptr };
+      ArrowArray* child_ptr = nullptr;
+    };
+
+    template <typename Value>
+    void bind_plain_column_array (BorrowedPlainColumn& slot,
+                                  const LargeVector<Value>& column) {
+      using Rep = value_rep<Value>;
+      const auto count = static_cast<std::int64_t> (column.size ());
+      slot.node.length = count;
+      slot.node.null_count = 0;
+      slot.node.offset = 0;
+      if constexpr (ArrowVector<Rep>) {
+        constexpr std::size_t extent = Rep::extent;
+        slot.node.n_buffers = 1;
+        slot.node.buffers = slot.node_buffers;
+        slot.node.n_children = 1;
+        slot.child_ptr = &slot.leaf;
+        slot.node.children = &slot.child_ptr;
+
+        slot.leaf.length = count * static_cast<std::int64_t> (extent);
+        slot.leaf.null_count = 0;
+        slot.leaf.offset = 0;
+        slot.leaf.n_buffers = 2;
+        slot.leaf_buffers[1] = column.data ();
+        slot.leaf.buffers = slot.leaf_buffers;
+      } else {
+        slot.node.n_buffers = 2;
+        slot.node_buffers[1] = column.data ();
+        slot.node.buffers = slot.node_buffers;
+      }
+    }
+
     template <typename Domain, typename... Quantities>
-    bool encode_bundle (UniqueBuffer& encoded,
-                        const Bundle<Domain, Quantities...>& bundle,
-                        FloatStorage floats) {
+    bool write_bundle_stream (std::ostream& out,
+                              const Bundle<Domain, Quantities...>& bundle,
+                              FloatStorage floats) {
       ArrowError error;
       ArrowErrorInit (&error);
+
+      UniqueOutputStream output;
+      output->private_data = &out;
+      output->release = [] (ArrowIpcOutputStream* self) {
+        self->release = nullptr;
+      };
+      output->write = [] (ArrowIpcOutputStream* self,
+                          const void* data,
+                          int64_t size,
+                          int64_t* written,
+                          ArrowError*) -> ArrowErrorCode {
+        auto& dst = *static_cast<std::ostream*> (self->private_data);
+        try {
+          dst.write (static_cast<const char*> (data),
+                     static_cast<std::streamsize> (size));
+        } catch (...) {
+          *written = 0;
+          return EIO;
+        }
+        if (!dst) {
+          *written = 0;
+          return EIO;
+        }
+        *written = size;
+        return NANOARROW_OK;
+      };
+
+      UniqueWriter writer;
+      if (!ok (ArrowIpcWriterInit (writer.get (), output.get ())))
+        return false;
+
+      // Zero-copy fast path for plain contiguous columns: borrow the bundle's
+      // existing memory directly into stack ArrowArray/ArrowArrayView wrappers
+      // and stream straight to `out`.
+      if (floats == FloatStorage::plain &&
+          (contiguous_plain_column<Quantities> () && ...)) {
+        ColumnGrids<sizeof...(Quantities)> empty_grids;
+        UniqueSchema schema;
+        UniqueArrayView view;
+        if (!configure_bundle_schema (*schema.get (), bundle, empty_grids) ||
+            !ok (ArrowArrayViewInitFromSchema (
+              view.get (), schema.get (), &error)))
+          return false;
+
+        constexpr std::size_t col_count = sizeof...(Quantities);
+        std::array<BorrowedPlainColumn, col_count> slots {};
+        std::array<ArrowArray*, col_count> child_ptrs {};
+        const void* root_buffers[1] { nullptr };
+        ArrowArray root {};
+        root.length = static_cast<std::int64_t> (bundle.size ());
+        root.null_count = 0;
+        root.offset = 0;
+        root.n_buffers = 1;
+        root.buffers = root_buffers;
+        root.n_children = static_cast<std::int64_t> (col_count);
+        root.children = child_ptrs.data ();
+
+        every_column<Quantities...> (
+          [&]<typename Value, std::size_t Column> () {
+            bind_plain_column_array (slots[Column], get<Column> (bundle));
+            child_ptrs[Column] = &slots[Column].node;
+            return true;
+          });
+
+        if (!ok (ArrowArrayViewSetArray (view.get (), &root, &error)))
+          return false;
+        return ok (ArrowIpcWriterWriteSchema (
+                 writer.get (), schema.get (), &error)) &&
+               ok (ArrowIpcWriterWriteArrayView (
+                 writer.get (), view.get (), &error)) &&
+               ok (ArrowIpcWriterWriteArrayView (
+                 writer.get (), nullptr, &error));
+      }
 
       UniqueSchema schema;
       UniqueArray array;
@@ -861,13 +992,6 @@ namespace moppe::spatial {
           !ok (ArrowArrayViewInitFromSchema (
             view.get (), schema.get (), &error)) ||
           !ok (ArrowArrayViewSetArray (view.get (), array.get (), &error)))
-        return false;
-
-      UniqueOutputStream output;
-      UniqueWriter writer;
-      if (!ok (
-            ArrowIpcOutputStreamInitBuffer (output.get (), encoded.get ())) ||
-          !ok (ArrowIpcWriterInit (writer.get (), output.get ())))
         return false;
 
       return ok (ArrowIpcWriterWriteSchema (
@@ -930,6 +1054,133 @@ namespace moppe::spatial {
              ok (ArrowArrayViewValidate (
                view.get (), NANOARROW_VALIDATION_LEVEL_FULL, &error));
     }
+
+    template <typename Value>
+    bool fill_column (LargeVector<Value>& column,
+                      std::size_t count,
+                      const ArrowArrayView& view,
+                      const ColumnGrid& fixed) {
+      column.resize (count);
+      if (count == 0)
+        return true;
+      using Rep = value_rep<Value>;
+      if (fixed.empty () && view.offset == 0 && view.null_count == 0 &&
+          view.buffer_views[0].size_bytes == 0) {
+        if constexpr (ArrowScalar<Rep> && !std::same_as<Rep, bool> &&
+                      sizeof (Value) == sizeof (Rep) &&
+                      std::is_trivially_copyable_v<Value>) {
+          const std::size_t bytes = count * sizeof (Value);
+          if (static_cast<std::size_t> (view.buffer_views[1].size_bytes) >=
+              bytes) {
+            std::memcpy (column.data (), view.buffer_views[1].data.data, bytes);
+            return true;
+          }
+        } else if constexpr (ArrowVector<Rep> &&
+                             !std::same_as<typename Rep::value_type, bool> &&
+                             std::is_trivially_copyable_v<Value>) {
+          using Component = typename Rep::value_type;
+          constexpr std::size_t extent = Rep::extent;
+          const ArrowArrayView* leaf = view.children[0];
+          if (leaf && leaf->offset == 0 && leaf->null_count == 0 &&
+              leaf->buffer_views[0].size_bytes == 0) {
+            const std::size_t elem_bytes = count * extent * sizeof (Component);
+            if (static_cast<std::size_t> (leaf->buffer_views[1].size_bytes) >=
+                elem_bytes) {
+              if constexpr (sizeof (Value) == extent * sizeof (Component)) {
+                std::memcpy (
+                  column.data (), leaf->buffer_views[1].data.data, elem_bytes);
+                return true;
+              } else {
+                const auto* src =
+                  static_cast<const Component*> (leaf->buffer_views[1].data.data);
+                for (std::size_t row = 0; row < count; ++row) {
+                  Rep components {};
+                  for (std::size_t c = 0; c < extent; ++c)
+                    components[c] = src[row * extent + c];
+                  column[row] =
+                    value_from_representation<Value> (std::move (components));
+                }
+                return true;
+              }
+            }
+          }
+        } else if constexpr (!ArrowScalar<Rep> && !ArrowVector<Rep> &&
+                             std::is_trivially_copyable_v<Value>) {
+          const std::size_t bytes = count * sizeof (Value);
+          if (static_cast<std::size_t> (view.buffer_views[1].size_bytes) >=
+              bytes) {
+            std::memcpy (column.data (), view.buffer_views[1].data.data, bytes);
+            return true;
+          }
+        }
+      }
+      // Fast per-column Fixed16 decode when there are no nulls.
+      if constexpr (FixedScalarColumn<Value>) {
+        if (fixed.size () == 1 && view.offset == 0 && view.null_count == 0 &&
+            view.buffer_views[0].size_bytes == 0 &&
+            static_cast<std::size_t> (view.buffer_views[1].size_bytes) >=
+              count * sizeof (std::uint16_t)) {
+          const auto* codes =
+            static_cast<const std::uint16_t*> (view.buffer_views[1].data.data);
+          const Fixed16 grid = fixed[0];
+          for (std::size_t row = 0; row < count; ++row)
+            column[row] =
+              value_from_representation<Value> (grid.decode (codes[row]));
+          return true;
+        }
+      }
+      for (std::size_t row = 0; row < count; ++row)
+        if (!read_value (
+              view, static_cast<std::int64_t> (row), column[row], fixed))
+          return false;
+      return true;
+    }
+
+#if defined(MOPPE_SPATIAL_USE_MMAP)
+    class MappedReadOnlyFile {
+    public:
+      explicit MappedReadOnlyFile (const std::filesystem::path& path) {
+        const int fd = ::open (path.c_str (), O_RDONLY);
+        if (fd < 0)
+          return;
+        struct stat st {};
+        if (::fstat (fd, &st) == 0 && st.st_size > 0) {
+          const std::size_t size = static_cast<std::size_t> (st.st_size);
+          void* ptr = ::mmap (nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+          if (ptr != MAP_FAILED) {
+            ::madvise (ptr, size, MADV_SEQUENTIAL);
+            m_data = static_cast<const std::uint8_t*> (ptr);
+            m_size = size;
+          }
+        }
+        ::close (fd);
+      }
+
+      ~MappedReadOnlyFile () {
+        if (m_data)
+          ::munmap (const_cast<std::uint8_t*> (m_data), m_size);
+      }
+
+      MappedReadOnlyFile (const MappedReadOnlyFile&) = delete;
+      MappedReadOnlyFile& operator= (const MappedReadOnlyFile&) = delete;
+
+      explicit operator bool () const noexcept {
+        return m_data != nullptr;
+      }
+
+      const std::uint8_t* data () const noexcept {
+        return m_data;
+      }
+
+      std::size_t size () const noexcept {
+        return m_size;
+      }
+
+    private:
+      const std::uint8_t* m_data = nullptr;
+      std::size_t m_size = 0;
+    };
+#endif
   }
 
   template <typename Domain, typename... Quantities>
@@ -952,13 +1203,8 @@ namespace moppe::spatial {
   void write_bundle (std::ostream& out,
                      const Bundle<Domain, Quantities...>& bundle,
                      FloatStorage floats = FloatStorage::plain) {
-    detail::UniqueBuffer encoded;
-    if (!detail::encode_bundle (encoded, bundle, floats)) {
+    if (!detail::write_bundle_stream (out, bundle, floats))
       out.setstate (std::ios::failbit);
-      return;
-    }
-    out.write (reinterpret_cast<const char*> (encoded->data),
-               static_cast<std::streamsize> (encoded->size_bytes));
   }
 
   template <typename BundleType>
@@ -969,7 +1215,9 @@ namespace moppe::spatial {
   struct BundleStorage<Bundle<Domain, Quantities...>> {
     using bundle_type = Bundle<Domain, Quantities...>;
 
-    static std::optional<bundle_type> read (std::istream& in) {
+    static std::optional<bundle_type>
+    read (std::istream& in,
+          std::uint64_t column_mask = ~std::uint64_t { 0 }) {
       detail::UniqueArrayStream stream;
       if (!detail::read_ipc_stream (in, stream))
         return std::nullopt;
@@ -994,14 +1242,142 @@ namespace moppe::spatial {
           !detail::view_batch (view, *schema.get (), *array.get (), error))
         return std::nullopt;
 
-      bundle_type bundle (std::move (*domain));
-      if (!fill_rows (bundle, *view.get (), grids (*schema.get ())))
+      bundle_type bundle = bundle_type::unallocated (std::move (*domain));
+      if (!fill_columns (
+            bundle, *view.get (), grids (*schema.get ()), column_mask))
         return std::nullopt;
       return bundle;
     }
 
+    static std::optional<bundle_type>
+    read_file (const std::filesystem::path& path,
+               std::uint64_t column_mask = ~std::uint64_t { 0 }) {
+#if defined(MOPPE_SPATIAL_USE_MMAP)
+      detail::MappedReadOnlyFile mapped (path);
+      if (mapped) {
+        auto zero_copy =
+          decode_mapped (mapped.data (), mapped.size (), column_mask);
+        if (zero_copy.has_value ())
+          return zero_copy.value ();
+        if (!zero_copy.retry_stream)
+          return std::nullopt;
+      }
+#endif
+      std::ifstream input (path, std::ios::binary);
+      if (!input)
+        return std::nullopt;
+      return read (input, column_mask);
+    }
+
   private:
     using Grids = detail::ColumnGrids<sizeof...(Quantities)>;
+
+#if defined(MOPPE_SPATIAL_USE_MMAP)
+    struct MappedResult {
+      std::optional<bundle_type> bundle;
+      bool retry_stream = false;
+
+      bool has_value () const noexcept {
+        return bundle.has_value ();
+      }
+
+      bundle_type value () {
+        return std::move (*bundle);
+      }
+    };
+
+    static MappedResult decode_mapped (const std::uint8_t* data,
+                                       std::size_t size,
+                                       std::uint64_t column_mask) {
+      ArrowError error;
+      ArrowErrorInit (&error);
+      nanoarrow::ipc::UniqueDecoder decoder;
+      if (!detail::ok (ArrowIpcDecoderInit (decoder.get ())))
+        return { std::nullopt, true };
+
+      std::size_t pos = 0;
+      const auto remaining = [&] () {
+        return detail::arrow_buffer_view (data + pos, size - pos);
+      };
+
+      // Message 1: Schema.
+      if (!detail::ok (ArrowIpcDecoderVerifyHeader (
+            decoder.get (), remaining (), &error)) ||
+          decoder->message_type != NANOARROW_IPC_MESSAGE_TYPE_SCHEMA ||
+          decoder->header_size_bytes < 0 || decoder->body_size_bytes < 0)
+        return { std::nullopt, false };
+      const std::size_t schema_total =
+        static_cast<std::size_t> (decoder->header_size_bytes) +
+        static_cast<std::size_t> (decoder->body_size_bytes);
+      if (schema_total > size - pos ||
+          !detail::ok (ArrowIpcDecoderDecodeHeader (
+            decoder.get (), remaining (), &error)))
+        return { std::nullopt, false };
+
+      detail::UniqueSchema schema;
+      if (!detail::ok (ArrowIpcDecoderDecodeSchema (
+            decoder.get (), schema.get (), &error)) ||
+          !columns_match (*schema.get ()))
+        return { std::nullopt, false };
+      std::optional<Domain> domain =
+        detail::read_domain<Domain> (*schema.get ());
+      if (!domain)
+        return { std::nullopt, false };
+      const Grids col_grids = grids (*schema.get ());
+
+      if (!detail::ok (ArrowIpcDecoderSetEndianness (
+            decoder.get (), decoder->endianness)) ||
+          !detail::ok (ArrowIpcDecoderSetSchema (
+            decoder.get (), schema.get (), &error)))
+        return { std::nullopt, false };
+      pos += schema_total;
+
+      // Message 2: Single RecordBatch.
+      if (pos >= size ||
+          !detail::ok (ArrowIpcDecoderVerifyHeader (
+            decoder.get (), remaining (), &error)) ||
+          decoder->message_type != NANOARROW_IPC_MESSAGE_TYPE_RECORD_BATCH ||
+          decoder->header_size_bytes < 0 || decoder->body_size_bytes < 0)
+        return { std::nullopt, false };
+      const std::size_t batch_header =
+        static_cast<std::size_t> (decoder->header_size_bytes);
+      const std::size_t batch_body =
+        static_cast<std::size_t> (decoder->body_size_bytes);
+      if (batch_header + batch_body > size - pos ||
+          !detail::ok (ArrowIpcDecoderDecodeHeader (
+            decoder.get (), remaining (), &error)))
+        return { std::nullopt, false };
+
+      const ArrowBufferView body_view =
+        detail::arrow_buffer_view (data + pos + batch_header, batch_body);
+      pos += batch_header + batch_body;
+
+      ArrowArrayView* view = nullptr;
+      const ArrowErrorCode decode_status = ArrowIpcDecoderDecodeArrayView (
+        decoder.get (), body_view, -1, &view, &error);
+      if (decode_status == ENOTSUP)
+        return { std::nullopt, true };
+      if (!detail::ok (decode_status) || !view ||
+          view->length != static_cast<std::int64_t> (domain->size ()) ||
+          !detail::ok (ArrowArrayViewValidate (
+            view, NANOARROW_VALIDATION_LEVEL_FULL, &error)))
+        return { std::nullopt, false };
+
+      bundle_type bundle = bundle_type::unallocated (std::move (*domain));
+      if (!fill_columns (bundle, *view, col_grids, column_mask))
+        return { std::nullopt, false };
+
+      // Reject streams carrying more than one record batch.
+      if (pos < size) {
+        std::int32_t prefix_size = 0;
+        const ArrowErrorCode tail = ArrowIpcDecoderPeekHeader (
+          decoder.get (), remaining (), &prefix_size, &error);
+        if (tail != ENODATA)
+          return { std::nullopt, false };
+      }
+      return { std::move (bundle), false };
+    }
+#endif
 
     static Grids grids (const ArrowSchema& schema) {
       Grids grids;
@@ -1027,27 +1403,31 @@ namespace moppe::spatial {
                });
     }
 
-    static bool fill_rows (bundle_type& bundle,
-                           const ArrowArrayView& view,
-                           const Grids& grids) {
-      for (std::size_t row = 0; row < bundle.size (); ++row) {
-        const bool values_read = detail::every_column<Quantities...> (
-          [&]<typename Value, std::size_t Column> () {
-            return detail::read_value (*view.children[Column],
-                                       static_cast<std::int64_t> (row),
-                                       get<Column> (bundle)[row],
-                                       grids[Column]);
-          });
-        if (!values_read)
-          return false;
-      }
-      return true;
+    static bool fill_columns (bundle_type& bundle,
+                              const ArrowArrayView& view,
+                              const Grids& grids,
+                              std::uint64_t column_mask) {
+      const std::size_t count = bundle.size ();
+      return detail::every_column<Quantities...> (
+        [&]<typename Value, std::size_t Column> () {
+          if (Column < 64 && !(column_mask & (std::uint64_t { 1 } << Column)))
+            return true;
+          return detail::fill_column (
+            get<Column> (bundle), count, *view.children[Column], grids[Column]);
+        });
     }
   };
 
   template <typename BundleType>
   std::optional<BundleType> read_bundle (std::istream& in) {
     return BundleStorage<BundleType>::read (in);
+  }
+
+  template <typename BundleType>
+  std::optional<BundleType>
+  read_bundle_file (const std::filesystem::path& path,
+                    std::uint64_t column_mask = ~std::uint64_t { 0 }) {
+    return BundleStorage<BundleType>::read_file (path, column_mask);
   }
 
   // Read into a bundle that already has the domain the caller means to keep.

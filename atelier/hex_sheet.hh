@@ -130,16 +130,18 @@ namespace atelier {
       return m_tiles.domain ();
     }
 
-    [[nodiscard]] const std::vector<NormalDisplacement>&
+    [[nodiscard]] const moppe::spatial::LargeVector<NormalDisplacement>&
     displacements () const {
       return moppe::spatial::get<normal_displacement> (m_tiles);
     }
 
-    [[nodiscard]] const std::vector<NormalVelocity>& velocities () const {
+    [[nodiscard]] const moppe::spatial::LargeVector<NormalVelocity>&
+    velocities () const {
       return moppe::spatial::get<normal_velocity> (m_tiles);
     }
 
-    [[nodiscard]] const std::vector<NormalAcceleration>& drives () const {
+    [[nodiscard]] const moppe::spatial::LargeVector<NormalAcceleration>&
+    drives () const {
       return moppe::spatial::get<normal_acceleration> (m_tiles);
     }
 

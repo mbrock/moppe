@@ -29,7 +29,7 @@ namespace moppe::game {
   };
 
   struct ForestPlan {
-    std::vector<ForestSite> sites;
+    spatial::LargeVector<ForestSite> sites;
     spatial_extent_t period {};
   };
 

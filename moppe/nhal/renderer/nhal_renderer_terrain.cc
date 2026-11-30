@@ -124,7 +124,7 @@ namespace moppe::nhal {
       // Normals: x and z as RG16 snorm; the shader rebuilds y.
       m_terrain.normals = m_device->create_texture (
         { w, h, Format::rg16_snorm, usage_sampled, 1, "terrain normals" });
-      std::vector<std::int16_t> packed (normals.size () * 2);
+      spatial::LargeVector<std::int16_t> packed (normals.size () * 2);
       for (std::size_t i = 0; i < normals.size (); ++i) {
         const Vec3 n = normals[i].numerical_value_in (mp_units::one);
         packed[i * 2] =

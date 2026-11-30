@@ -323,7 +323,7 @@ MOPPE_TEST (runtime_water_preserves_banks_waves_and_vertical_current) {
                                      surface_elevation_point (20.f * u::m));
   WaterSheets sheets (domain);
   auto& levels = spatial::get<surface_elevation> (sheets);
-  levels = bed;
+  levels.assign (bed.begin (), bed.end ());
   for (size_t i : { 0u, 63u, 64u, 90u }) {
     levels[i] = surface_elevation_point ((i % 2 ? 19.f : 24.f) * u::m);
     spatial::get<wave_amplitude> (sheets)[i] = 0.7f * wave_amplitude[one];

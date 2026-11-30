@@ -5,6 +5,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/cairn.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/memory_report.hh>
 #include <moppe/game/place_names.hh>
 #include <moppe/game/seed_memory.hh>
 #include <moppe/game/surface_presentation.hh>
@@ -260,7 +261,7 @@ namespace moppe {
     void MoppeGame::grow_global_forest () {
       MOPPE_PROFILE_ZONE ("startup.build_global_forest");
       // Nothing grows where the places stand, nor on a road.
-      ForestPlan plan = generated_world ().forest ();
+      ForestPlan plan = m_generated_world->take_forest_plan ();
       std::erase_if (plan.sites, [this] (const ForestSite& site) {
         return cleared (m_places.layout, site.position) ||
                world_ground ().on_road (
@@ -361,30 +362,25 @@ namespace moppe {
     }
 
     void MoppeGame::settle_obstacles (bool with_places) {
-      const auto stops = with_places ? bus_stop_colliders (m_places.bus)
-                                     : std::vector<mov::Trunk> {};
+      if (with_places) {
+        m_trunk_field.append_trunks (m_places.landscape.colliders ());
+        m_trunk_field.append_trunks (bus_stop_colliders (m_places.bus));
+        return;
+      }
       std::vector<mov::Trunk> obstacles;
-      obstacles.reserve (
-        m_forest.tree_count () + m_boulders.colliders ().size () +
-        (with_places ? m_places.landscape.colliders ().size () + stops.size ()
-                     : 0));
+      obstacles.reserve (m_forest.tree_count () +
+                         m_boulders.colliders ().size ());
       obstacles.insert (obstacles.end (),
                         m_forest.trunks ().begin (),
                         m_forest.trunks ().end ());
       obstacles.insert (obstacles.end (),
                         m_boulders.colliders ().begin (),
                         m_boulders.colliders ().end ());
-      if (with_places) {
-        obstacles.insert (obstacles.end (),
-                          m_places.landscape.colliders ().begin (),
-                          m_places.landscape.colliders ().end ());
-        obstacles.insert (obstacles.end (), stops.begin (), stops.end ());
-      }
       const spatial_extent_t& period = generated_world ().forest ().period;
       m_trunk_field.set_trunks (std::move (obstacles),
                                 plan_extent (extent_value (period)[0] * u::m,
                                              extent_value (period)[2] * u::m));
-      if (m_trunk_field.trunk_count () && !with_places)
+      if (m_trunk_field.trunk_count ())
         std::cerr << "moppe: obstacle colliders: "
                   << m_trunk_field.trunk_count ()
                   << " (Box3D, streamed around the rider)" << std::endl;
@@ -408,6 +404,7 @@ namespace moppe {
                 << std::dec << '\n';
       if (m_company.link)
         m_company.link->set_world (summary);
+      log_memory_phase ("activate.start");
       prepare_world_water ();
       prepare_world_surface ();
       place_stars_and_player ();
@@ -415,14 +412,45 @@ namespace moppe {
                      session (),
                      static_cast<std::uint32_t> (recipe ().seed ().value),
                      m_place_names);
-      grow_global_forest ();
+      log_memory_phase ("activate.places_plan");
+      // Finish every reader of the full build-time fields (readings, water
+      // sheets, normals, hydrology) before entering play fields so we do not
+      // overlap multi-GiB build columns with the GPU forest and obstacles.
       scatter_boulders ();
+      log_memory_phase ("activate.boulders");
       grow_mushrooms ();
+      log_memory_phase ("activate.mushrooms");
+      const char* opening_choice = moppe::environment ("MOPPE_OPENING");
+      const bool flight_opening =
+        opening_choice && (std::string_view (opening_choice) == "flight" ||
+                           std::string_view (opening_choice) == "river");
+      if (flight_opening)
+        m_opening.plan (generated_world (),
+                        world_ground (),
+                        m_sky.sky (),
+                        session (),
+                        m_home_base_position,
+                        m_spawn_position);
+      // The chart in the HUD's corner wants the map from the first frame of
+      // play. Paint it before terrain upload so its temporary ink layers do
+      // not overlap with Metal terrain texture staging.
+      m_heads_up.paint_map (r, generated_world ());
+      log_memory_phase ("activate.after_paint_map");
+      log_memory_phase ("activate.before_upload_terrain");
+      upload_world_terrain (r);
+      log_memory_phase ("activate.after_upload_terrain");
+      m_generated_world->enter_play_fields ();
+      log_memory_phase ("activate.after_enter_play_fields");
+      grow_global_forest ();
+      log_memory_phase ("activate.forest");
       settle_obstacles (false);
-      m_places.build (m_renderer, world_ground ());
-      if (m_renderer && !m_places.landscape.colliders ().empty ())
-        settle_obstacles (true);
       m_forest.release_trunks ();
+      m_boulders.release_colliders ();
+      log_memory_phase ("activate.obstacles_1");
+      m_places.build (m_renderer, world_ground ());
+      if (m_renderer)
+        settle_obstacles (true);
+      log_memory_phase ("activate.places_and_obstacles");
       m_places.let_out_animals (
         world_ground (), session (), m_home_base_position, m_spawn_position);
       m_parking.park_jeep (parking_lot ());
@@ -534,24 +562,23 @@ namespace moppe {
                                : MapSheet::View::Whole);
       // The mouse looks around during play; M hands it back.
       platform::set_pointer_captured (true);
-      m_opening.plan (generated_world (),
-                      world_ground (),
-                      m_sky.sky (),
-                      session (),
-                      m_home_base_position,
-                      m_spawn_position);
+      if (!flight_opening)
+        m_opening.plan (generated_world (),
+                        world_ground (),
+                        m_sky.sky (),
+                        session (),
+                        m_home_base_position,
+                        m_spawn_position);
       remember_seed (world (),
                      recipe ().generation_profile (),
                      static_cast<int> (recipe ().seed ().value));
-      upload_world_terrain (r);
-      // The chart in the HUD's corner wants the map from the first
-      // frame of play.
-      m_heads_up.paint_map (r, generated_world ());
       m_generated_world->enter_play ();
+      log_memory_phase ("activate.after_enter_play");
 #ifdef __APPLE__
       // The allocator can cache several GiB of empty generation buffers.
       // Request reclamation at the transition from loading to play.
       malloc_zone_pressure_relief (nullptr, 0);
+      log_memory_phase ("activate.after_pressure_relief");
 #endif
       m_ready = true;
       if (m_pending_multiplayer) {

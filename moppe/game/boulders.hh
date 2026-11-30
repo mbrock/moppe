@@ -35,7 +35,7 @@ namespace moppe::game {
   };
 
   struct BoulderPlan {
-    std::vector<BoulderSite> sites;
+    spatial::LargeVector<BoulderSite> sites;
     std::vector<StoneCrossing> crossings;
     spatial_extent_t period {};
   };
@@ -77,6 +77,11 @@ namespace moppe::game {
     // solid stones in water. Stones a dirt bike simply rides over have none.
     const std::vector<mov::Trunk>& colliders () const noexcept {
       return m_colliders;
+    }
+
+    // Collision ownership moves to TrunkField once obstacles are settled.
+    void release_colliders () {
+      std::vector<mov::Trunk> ().swap (m_colliders);
     }
 
   private:

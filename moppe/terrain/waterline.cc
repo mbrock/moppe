@@ -286,7 +286,8 @@ namespace moppe::terrain {
     const meters_t world_x = spacing_x * static_cast<float> (width);
     const meters_t world_y = spacing_y * static_cast<float> (height);
 
-    std::vector<WaterlineDistance> distance (count, WaterlineDistance (band));
+    spatial::LargeVector<WaterlineDistance> distance (count,
+                                                      WaterlineDistance (band));
 
     // Bucket segments by lattice cell so each node only inspects its
     // neighborhood; a marching-squares segment spans at most two cells.

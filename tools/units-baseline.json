@@ -43,7 +43,7 @@
     },
     "Game logic": {
       "share": 84.5,
-      "files": 51,
+      "files": 52,
       "typed": 2336,
       "raw_float": 220,
       "raw_vector": 209,
@@ -99,8 +99,8 @@
     },
     "Terrain & world generation": {
       "share": 89.9,
-      "files": 46,
-      "typed": 1693,
+      "files": 47,
+      "typed": 1694,
       "raw_float": 142,
       "raw_vector": 48,
       "escapes": 468
@@ -116,7 +116,7 @@
     "Vehicles & on-foot body": {
       "share": 78.8,
       "files": 51,
-      "typed": 2499,
+      "typed": 2500,
       "raw_float": 226,
       "raw_vector": 448,
       "escapes": 794

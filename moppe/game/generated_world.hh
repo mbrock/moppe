@@ -99,7 +99,7 @@ namespace moppe::game {
     }
 
     const Hydrology& hydrology () const {
-      return m_build.value ().hydrology;
+      return m_build.value ().hydrology.value ();
     }
 
     const terrain::FloodField& standing_water () const {
@@ -111,8 +111,9 @@ namespace moppe::game {
     }
 
     std::span<const terrain::WaterBody> water_bodies () const {
-      return m_build ? lake_census ().water_bodies ()
-                     : std::span<const terrain::WaterBody> (m_runtime_bodies);
+      return m_build && m_build->hydrology
+               ? lake_census ().water_bodies ()
+               : std::span<const terrain::WaterBody> (m_runtime_bodies);
     }
 
     const terrain::DrainageGraph& drainage () const {
@@ -120,8 +121,9 @@ namespace moppe::game {
     }
 
     const terrain::RiverNetwork& rivers () const noexcept {
-      return m_build ? std::get<terrain::RiverNetwork> (m_build->hydrology)
-                     : m_runtime_rivers;
+      return m_build && m_build->hydrology
+               ? std::get<terrain::RiverNetwork> (*m_build->hydrology)
+               : m_runtime_rivers;
     }
 
     const map::SurfaceReadings& readings () const {
@@ -136,6 +138,18 @@ namespace moppe::game {
       return m_build ? terrain::WaterView (&m_build->water)
                      : terrain::WaterView (m_runtime_water.value ());
     }
+
+    // Drop generation-only fields (hydrology grids, earthwork, sediment, and
+    // unused readings) after saving the cache and before play activation.
+    void trim_for_play ();
+
+    // Release the build-time fields (hydrology, water sheets, surface
+    // readings, and non-elevation surface columns) into compact runtime
+    // grids, while keeping the forest plan until the forest is built.
+    void enter_play_fields ();
+
+    // Move the forest sites out to build the forest, preserving period.
+    ForestPlan take_forest_plan () noexcept;
 
     // Release the analysis after painting the map, uploading textures and
     // placing inhabitants. Sessions retain the elevation buffer in place.
@@ -194,7 +208,7 @@ namespace moppe::game {
     terrain::EvolutionBackend m_evolution_backend =
       terrain::EvolutionBackend::Cpu;
     struct BuildFields {
-      Hydrology hydrology;
+      std::optional<Hydrology> hydrology;
       terrain::WaterSheets water;
       map::SurfaceReadings readings;
     };

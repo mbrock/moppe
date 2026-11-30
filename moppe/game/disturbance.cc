@@ -97,8 +97,8 @@ namespace moppe::game {
     // What each place is: open water, or ground; and on ground how steep
     // and how readily it burns -- dry, and carrying the resinous trees and
     // the lichen and heath that carry a fire, but never the bog.
-    std::vector<terrain::SurfaceElevation> height (count);
-    std::vector<proportion_t> up (count), fuel (count), mire (count);
+    spatial::LargeVector<terrain::SurfaceElevation> height (count);
+    spatial::LargeVector<proportion_t> up (count), fuel (count), mire (count);
     std::vector<bool> wet_cell (count);
     std::size_t land = 0;
     for (std::size_t i = 0; i < count; ++i) {
@@ -135,7 +135,7 @@ namespace moppe::game {
     };
     const std::uint32_t coarse = laps (140.0f * u::m);
     const std::uint32_t fine = laps (25.0f * u::m);
-    std::vector<noise_signal_t> ragged (count);
+    spatial::LargeVector<noise_signal_t> ragged (count);
     for (const terrain::TerrainIndex site : spatial::sites (geometry)) {
       const auto where = domain.lap_position (site);
       ragged[domain.offset (site)] =
@@ -275,7 +275,7 @@ namespace moppe::game {
     // How far the fire has come to reach each place, the distance stretched
     // where it burns slowly and shrunk where it races.
     const meters_t never = std::numeric_limits<float>::infinity () * u::m;
-    std::vector<meters_t> reached (count, never);
+    spatial::LargeVector<meters_t> reached (count, never);
     std::vector<std::size_t> touched;
     using Front = std::pair<meters_t, std::size_t>;
     std::size_t burnt_cells = 0;

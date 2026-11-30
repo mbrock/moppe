@@ -229,7 +229,7 @@ MOPPE_TEST (stepping_stones_carry_a_walker_across_dry_shod) {
   MOPPE_CHECK (std::abs (from[2] - river_test_centre) > 3.0f);
 
   game::BoulderPlan plan;
-  plan.sites = stones.sites;
+  plan.sites.assign (stones.sites.begin (), stones.sites.end ());
   plan.period =
     spatial_extent_in_metres (Vec3 (river_test_side, 0, river_test_side));
   test::RecordingRenderer renderer;

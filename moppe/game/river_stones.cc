@@ -934,16 +934,16 @@ namespace moppe::game {
     const auto& level = spatial::get<terrain::surface_elevation> (water);
     constexpr std::uint32_t none = std::numeric_limits<std::uint32_t>::max ();
     RiverBedReading bed {
-      .fineness = std::vector<BedFineness> (
+      .fineness = spatial::LargeVector<BedFineness> (
         domain.size (), -1.0f * terrain::bed_grain_fineness[one]),
-      .strand = std::vector<StrandHeight> (domain.size (),
-                                           -1.0f * terrain::strand_height[one]),
+      .strand = spatial::LargeVector<StrandHeight> (
+        domain.size (), -1.0f * terrain::strand_height[one]),
     };
-    std::vector<meters_t> competence (domain.size (), 0.0f * u::m);
+    spatial::LargeVector<meters_t> competence (domain.size (), 0.0f * u::m);
     // Each cell the running water nearest it, found outward from the water
     // a ring of cells at a time, the first to arrive keeping it.
-    std::vector<std::uint32_t> source (domain.size (), none);
-    std::vector<std::uint32_t> front;
+    spatial::LargeVector<std::uint32_t> source (domain.size (), none);
+    spatial::LargeVector<std::uint32_t> front;
     for (std::size_t cell = 0; cell < domain.size (); ++cell) {
       competence[cell] = sheet_competence (surface, water, cell);
       if (competence[cell] > 0.0f * u::m) {
@@ -954,7 +954,7 @@ namespace moppe::game {
     }
     const int rings = static_cast<int> (std::ceil (
       (12.0f * u::m / domain.spacing_x ()).numerical_value_in (one)));
-    std::vector<std::uint32_t> next;
+    spatial::LargeVector<std::uint32_t> next;
     for (int ring = 0; ring < rings && !front.empty (); ++ring) {
       next.clear ();
       for (const std::uint32_t cell : front) {

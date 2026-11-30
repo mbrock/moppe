@@ -132,6 +132,25 @@ namespace moppe {
       }
     }
 
+    void TrunkField::append_trunks (std::span<const Trunk> extra) {
+      if (extra.empty ())
+        return;
+      Impl& m = *m_impl;
+      m.clear_resident ();
+      const auto first = static_cast<std::uint32_t> (m.trunks.size ());
+      m.trunks.insert (m.trunks.end (), extra.begin (), extra.end ());
+      for (std::uint32_t i = first; i < m.trunks.size (); ++i) {
+        const plan_position_t root = plan (m.trunks[i].root);
+        int x = m.cell_index (x_of (root), m.cell_x);
+        int z = m.cell_index (z_of (root), m.cell_z);
+        if (m.wraps) {
+          x = wrap (x, m.cells_x);
+          z = wrap (z, m.cells_z);
+        }
+        m.cells[cell_key (x, z)].push_back (i);
+      }
+    }
+
     void TrunkField::focus (const position_t& centre) {
       Impl& m = *m_impl;
       if (m.trunks.empty ())

@@ -254,7 +254,8 @@ namespace moppe::game {
                   1.0f * u::m));
       BoulderLandscape boulders;
       boulders.rebuild (renderer, boulder_plan);
-      std::vector<mov::Trunk> obstacles = forest.trunks ();
+      std::vector<mov::Trunk> obstacles (forest.trunks ().begin (),
+                                         forest.trunks ().end ());
       obstacles.insert (obstacles.end (),
                         boulders.colliders ().begin (),
                         boulders.colliders ().end ());

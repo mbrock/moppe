@@ -406,22 +406,37 @@ namespace moppe::game {
              static_cast<std::uint32_t> (
                static_cast<int> (std::floor (meters_value (z) / cell)));
     };
-    std::unordered_map<std::uint64_t, std::vector<plan_position_t>> trunks;
+    struct TrunkCell {
+      std::uint64_t key;
+      plan_position_t at;
+    };
+    spatial::LargeVector<TrunkCell> trunks;
+    trunks.reserve (forest.sites.size ());
     for (const ForestSite& tree : forest.sites) {
       const plan_position_t at = plan (tree.position);
-      trunks[cell_key (x_of (at), z_of (at))].push_back (at);
+      trunks.push_back ({ cell_key (x_of (at), z_of (at)), at });
     }
+    std::sort (trunks.begin (),
+               trunks.end (),
+               [] (const TrunkCell& a, const TrunkCell& b) {
+                 return a.key < b.key;
+               });
     const auto clear_of_trunks = [&] (const plan_position_t& spot) {
       const meters_t x = x_of (spot);
       const meters_t z = z_of (spot);
       for (int dz = -1; dz <= 1; ++dz)
         for (int dx = -1; dx <= 1; ++dx) {
-          const auto found = trunks.find (
-            cell_key (x + dx * trunk_cell_metres, z + dz * trunk_cell_metres));
-          if (found == trunks.end ())
-            continue;
-          for (const plan_position_t& trunk : found->second) {
-            if (libm::hypot (x_of (trunk) - x, z_of (trunk) - z) <
+          const std::uint64_t wanted =
+            cell_key (x + dx * trunk_cell_metres, z + dz * trunk_cell_metres);
+          auto it = std::lower_bound (
+            trunks.begin (),
+            trunks.end (),
+            wanted,
+            [] (const TrunkCell& entry, std::uint64_t key) {
+              return entry.key < key;
+            });
+          for (; it != trunks.end () && it->key == wanted; ++it) {
+            if (libm::hypot (x_of (it->at) - x, z_of (it->at) - z) <
                 trunk_clearance)
               return false;
           }

@@ -8,6 +8,7 @@
 #include <moppe/game/world_loading.hh>
 
 #include <moppe/game/land.hh>
+#include <moppe/game/memory_report.hh>
 #include <moppe/game/world_cache.hh>
 
 #include <moppe/environment.hh>
@@ -269,12 +270,18 @@ namespace moppe::game {
       MOPPE_PROFILE_ZONE ("WorldLoading::build_world");
       WorldLoadingState& state = *job.state;
       const terrain::WorldRecipe& recipe = job.recipe;
+      const char* opening = moppe::environment ("MOPPE_OPENING");
+      const WorldCacheLoadMode cache_load_mode =
+        (opening && (std::string_view (opening) == "flight" ||
+                     std::string_view (opening) == "river"))
+          ? WorldCacheLoadMode::Full
+          : WorldCacheLoadMode::Play;
       if (const std::string bundled = bundled_world_cache ();
           !bundled.empty ()) {
         state.report ("Reading the bundled world",
                       "Loading the finished terrain baked into this package");
-        if (std::unique_ptr<GeneratedWorld> world =
-              try_load_world_cache (job.params, recipe, bundled)) {
+        if (std::unique_ptr<GeneratedWorld> world = try_load_world_cache (
+              job.params, recipe, bundled, cache_load_mode)) {
           std::cerr << "moppe: world cache: bundled=" << bundled << " in "
                     << seconds_value (state.elapsed ()) << " s" << std::endl;
           state.publish_completed (std::move (world));
@@ -344,8 +351,8 @@ namespace moppe::game {
                         ? "Checking the stable default world, profile, and seed"
                         : "Checking named cache '" + state.cache_config.key +
                             "'");
-        if (std::unique_ptr<GeneratedWorld> world =
-              try_load_world_cache (job.params, recipe, world_cache)) {
+        if (std::unique_ptr<GeneratedWorld> world = try_load_world_cache (
+              job.params, recipe, world_cache, cache_load_mode)) {
           world->set_evolution_backend (backend);
           std::cerr << "moppe: world cache: local=" << world_cache << std::endl;
           state.report ("Reading the saved world",
@@ -397,24 +404,29 @@ namespace moppe::game {
       state.report ("Calculating slopes",
                     "Rebuilding normals and broad surface readings");
       map::rebuild_geometry (surface);
+      log_memory_phase ("gen.rebuild_geometry");
 
       state.report ("Laying out the roads",
                     "Joining the trailhead, the shore, the lakes, and the "
                     "sanctuaries");
       terrain::TrailNetwork trails =
         terrain::analyze_trail_network (surface, recipe.trail_formation ());
+      log_memory_phase ("gen.trails");
       auto [roads, use] = form_world_roads (surface, recipe, trails);
+      log_memory_phase ("gen.roads");
       Hydrology hydrology =
         analyze_hydrology (surface, recipe, [&state] (HydrologyStage stage) {
           const auto [title, detail] = hydrology_report (stage);
           state.report (title, detail);
         });
       log_standing_water (hydrology);
+      log_memory_phase ("gen.hydrology");
 
       state.report ("Assembling the world",
                     "Painting water, moisture and materials");
       auto [water, readings] =
         analyze_surface (surface, recipe, hydrology, use);
+      log_memory_phase ("gen.analyze_surface");
       terrain::bridge_wet_roads (
         surface.domain (),
         spatial::get<terrain::surface_elevation> (surface),
@@ -423,11 +435,13 @@ namespace moppe::game {
       state.report ("Reading the ground's history",
                     "Burning, grazing, and letting the forest back in");
       disturb_surface (surface, recipe, water, roads, readings);
+      log_memory_phase ("gen.disturb_surface");
 
       state.report ("Planting the forests",
                     "Choosing the persistent trees across the landscape");
       ForestPlan forest = plan_global_forest (
         surface, readings, water, recipe.seed ().value ^ 0xa34c91e5U);
+      log_memory_phase ("gen.forest_plan");
 
       std::unique_ptr<GeneratedWorld> world =
         std::make_unique<GeneratedWorld> (job.params,
@@ -454,6 +468,8 @@ namespace moppe::game {
                     << error.what () << std::endl;
         }
       }
+      if (cache_load_mode == WorldCacheLoadMode::Play)
+        world->trim_for_play ();
       state.publish_completed (std::move (world));
     }
 

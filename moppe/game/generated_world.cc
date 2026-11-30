@@ -88,26 +88,37 @@ namespace moppe::game {
       return recipe.seed ().value ^ 0x6f12ad37U;
     }
 
-    // A narrow bundle's columns copied out of a wide one, and back.
+    // A narrow bundle's columns moved out of a wide one, back in, or dropped.
     template <typename Narrow, typename Wide>
-    Narrow project (const Wide& wide) {
-      Narrow narrow (wide.domain ());
+    Narrow extract (Wide& wide) {
+      Narrow narrow = Narrow::unallocated (wide.domain ());
       [&]<typename Domain, typename... Quantities> (
         std::type_identity<spatial::Bundle<Domain, Quantities...>>) {
         ((get<Quantities::quantity_spec> (narrow) =
-            get<Quantities::quantity_spec> (wide)),
+            std::move (get<Quantities::quantity_spec> (wide))),
          ...);
       }(std::type_identity<Narrow> {});
       return narrow;
     }
 
     template <typename Wide, typename Narrow>
-    void overwrite (Wide& wide, const Narrow& narrow) {
+    void install (Wide& wide, Narrow&& narrow) {
       [&]<typename Domain, typename... Quantities> (
         std::type_identity<spatial::Bundle<Domain, Quantities...>>) {
         ((get<Quantities::quantity_spec> (wide) =
-            get<Quantities::quantity_spec> (narrow)),
+            std::move (get<Quantities::quantity_spec> (narrow))),
          ...);
+      }(std::type_identity<std::remove_cvref_t<Narrow>> {});
+    }
+
+    template <typename Narrow, typename Wide>
+    void release_columns (Wide& wide) {
+      const auto drop = [] (auto& column) {
+        std::remove_reference_t<decltype (column)> ().swap (column);
+      };
+      [&]<typename Domain, typename... Quantities> (
+        std::type_identity<spatial::Bundle<Domain, Quantities...>>) {
+        (drop (get<Quantities::quantity_spec> (wide)), ...);
       }(std::type_identity<Narrow> {});
     }
 
@@ -314,6 +325,11 @@ namespace moppe::game {
     MOPPE_PROFILE_ZONE ("game::disturb_surface");
     map::DisturbanceMap disturbance = plan_disturbance (
       geometry, readings, water, roads, recipe.seed ().value ^ 0x7d15ba7eU);
+    // Release the undisturbed vegetation, cover, and disturbance columns
+    // before recomputing vegetation so old and new bundles do not overlap.
+    release_columns<map::VegetationMap> (readings);
+    release_columns<map::ForestCoverMap> (readings);
+    release_columns<map::DisturbanceMap> (readings);
     const meters_t land_top =
       recipe.water_datum () +
       terrain::measure_climatic_relief (
@@ -326,29 +342,91 @@ namespace moppe::game {
                                vegetation_seed (recipe),
                                disturbance);
     log_vegetation (vegetation, water, geometry);
+    map::TreeHabitatMap habitat = extract<map::TreeHabitatMap> (readings);
+    terrain::TrailUseMap use = extract<terrain::TrailUseMap> (readings);
     map::ForestCoverMap cover =
-      map::analyze_forest_cover (project<map::TreeHabitatMap> (readings),
-                                 project<terrain::TrailUseMap> (readings),
-                                 vegetation,
-                                 cover_seed (recipe));
-    overwrite (readings, vegetation);
-    overwrite (readings, cover);
-    overwrite (readings, disturbance);
+      map::analyze_forest_cover (habitat, use, vegetation, cover_seed (recipe));
+    install (readings, std::move (habitat));
+    install (readings, std::move (use));
+    install (readings, std::move (vegetation));
+    install (readings, std::move (cover));
+    install (readings, std::move (disturbance));
   }
 
-  void GeneratedWorld::enter_play () {
+  void GeneratedWorld::trim_for_play () {
     if (!m_build)
       return;
+    const auto release = [] (auto& column) {
+      std::remove_reference_t<decltype (column)> ().swap (column);
+    };
+    if (m_build->hydrology) {
+      const auto bodies = lake_census ().water_bodies ();
+      m_runtime_bodies.assign (bodies.begin (), bodies.end ());
+      m_runtime_rivers =
+        std::move (std::get<terrain::RiverNetwork> (*m_build->hydrology));
+      m_build->hydrology.reset ();
+    }
+    release (spatial::get<terrain::sediment_thickness> (m_surface));
+    release (spatial::get<map::eroded_surface_material> (m_surface));
+    release (spatial::get<map::deposited_surface_material> (m_surface));
+    release (m_trails.earthwork_delta);
+    release (spatial::get<map::trail_influence> (m_trails.use));
+    release (spatial::get<map::home_base_influence> (m_trails.use));
+    release (spatial::get<terrain::soil_wetness> (m_build->readings));
+    release (spatial::get<map::tree_habitat> (m_build->readings));
+    release (spatial::get<map::spruce_abundance> (m_build->readings));
+    release (spatial::get<map::pine_abundance> (m_build->readings));
+    release (spatial::get<map::birch_abundance> (m_build->readings));
+  }
+
+  void GeneratedWorld::enter_play_fields () {
+    if (!m_build)
+      return;
+    const auto release = [] (auto& column) {
+      std::remove_reference_t<decltype (column)> ().swap (column);
+    };
+    if (m_build->hydrology) {
+      const auto bodies = lake_census ().water_bodies ();
+      m_runtime_bodies.assign (bodies.begin (), bodies.end ());
+      m_runtime_rivers =
+        std::move (std::get<terrain::RiverNetwork> (*m_build->hydrology));
+      m_build->hydrology.reset ();
+    }
+    // Drop non-play readings and unused surface/trail columns before
+    // allocating the compact play cover grids and runtime water.
+    [&]<typename Domain, typename... Field> (
+      std::type_identity<spatial::Bundle<Domain, Field...>>) {
+      auto drop_if_unused = [&]<typename Q> () {
+        if constexpr (!PlayFields::contains<Q::quantity_spec>)
+          release (spatial::get<Q::quantity_spec> (m_build->readings));
+      };
+      (drop_if_unused.template operator()<Field> (), ...);
+    }(std::type_identity<map::SurfaceReadings> {});
+
+    release (spatial::get<terrain::sediment_thickness> (m_surface));
+    release (spatial::get<terrain::terrain_normal> (m_surface));
+    release (spatial::get<map::eroded_surface_material> (m_surface));
+    release (spatial::get<map::deposited_surface_material> (m_surface));
+    release (m_trails.earthwork_delta);
+    release (spatial::get<map::trail_influence> (m_trails.use));
+    release (spatial::get<map::home_base_influence> (m_trails.use));
+
     const auto& d = m_surface.domain ();
     [&]<typename Domain, typename... Field> (
       std::type_identity<spatial::Bundle<Domain, Field...>>) {
-      // Each task owns its packed tile directory and byte stream.
+      // Each task owns its packed tile directory, byte stream, and source
+      // column, releasing the float column immediately after packing.
       const auto pack = [&]<typename Q> () {
         auto& grid = m_cover[PlayFields::spec_index<Q::quantity_spec>];
-        if constexpr (Q::quantity_spec == map::snow_support)
-          grid.assign (d, spatial::get<map::snow_support> (m_surface));
-        else
-          grid.assign (d, spatial::get<Q::quantity_spec> (m_build->readings));
+        if constexpr (Q::quantity_spec == map::snow_support) {
+          auto& column = spatial::get<map::snow_support> (m_surface);
+          grid.assign (d, column);
+          release (column);
+        } else {
+          auto& column = spatial::get<Q::quantity_spec> (m_build->readings);
+          grid.assign (d, column);
+          release (column);
+        }
       };
       const std::array<std::function<void ()>, sizeof...(Field)> tasks { [&] {
         pack.template operator()<Field> ();
@@ -366,23 +444,20 @@ namespace moppe::game {
     }
     m_runtime_water.emplace (
       m_build->water, spatial::get<terrain::surface_elevation> (m_surface));
-    const auto bodies = lake_census ().water_bodies ();
-    m_runtime_bodies.assign (bodies.begin (), bodies.end ());
-    m_runtime_rivers =
-      std::move (std::get<terrain::RiverNetwork> (m_build->hydrology));
     m_build.reset ();
-    const auto release = [] (auto& column) {
-      std::remove_reference_t<decltype (column)> ().swap (column);
-    };
-    release (spatial::get<terrain::sediment_thickness> (m_surface));
-    release (spatial::get<terrain::terrain_normal> (m_surface));
-    release (spatial::get<map::eroded_surface_material> (m_surface));
-    release (spatial::get<map::deposited_surface_material> (m_surface));
-    release (spatial::get<map::snow_support> (m_surface));
-    release (m_trails.earthwork_delta);
-    release (spatial::get<map::trail_influence> (m_trails.use));
-    release (spatial::get<map::home_base_influence> (m_trails.use));
-    release (m_forest.sites);
+  }
+
+  ForestPlan GeneratedWorld::take_forest_plan () noexcept {
+    ForestPlan plan;
+    plan.sites = std::move (m_forest.sites);
+    spatial::LargeVector<ForestSite> ().swap (m_forest.sites);
+    plan.period = m_forest.period;
+    return plan;
+  }
+
+  void GeneratedWorld::enter_play () {
+    enter_play_fields ();
+    spatial::LargeVector<ForestSite> ().swap (m_forest.sites);
   }
 
   GeneratedWorld::GeneratedWorld (WorldParams params,

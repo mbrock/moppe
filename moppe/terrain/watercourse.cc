@@ -199,14 +199,14 @@ namespace moppe::terrain {
       permanent_water_surface (flood, census, parameters.permanence);
     const auto& permanent_elevations =
       spatial::get<surface_elevation> (permanent);
-    std::vector<SurfaceElevation> surface (permanent_elevations.begin (),
-                                           permanent_elevations.end ());
-    std::vector<WaveAmplitude> amplitude (count);
+    spatial::LargeVector<SurfaceElevation> surface (
+      permanent_elevations.begin (), permanent_elevations.end ());
+    spatial::LargeVector<WaveAmplitude> amplitude (count);
     for (std::size_t cell = 0; cell < count; ++cell)
       amplitude[cell] = wave_factor (flood, census, cell);
     // Where the sea or a sheet-drawn body stands: a river running into one
     // brings it a current, never a level of its own.
-    std::vector<std::uint8_t> still (count, 0);
+    spatial::LargeVector<std::uint8_t> still (count, 0);
     for (std::size_t cell = 0; cell < count; ++cell) {
       const WaterBodyId body =
         census.body_at (CellIndex { static_cast<std::uint32_t> (cell) });
@@ -223,12 +223,15 @@ namespace moppe::terrain {
     using graded_discharge_t = decltype (discharge_t {} * grade_t {});
     using falling_discharge_t = decltype (discharge_t {} * proportion_t {});
     constexpr discharge_t no_discharge = 0.0f * u::m * u::m * u::m / u::s;
-    std::vector<discharge_t> flow_x (count, no_discharge);
-    std::vector<discharge_t> flow_z (count, no_discharge);
-    std::vector<paced_discharge_t> flow_pace (count, paced_discharge_t {});
-    std::vector<graded_discharge_t> flow_grade (count, graded_discharge_t {});
-    std::vector<falling_discharge_t> flow_fall (count, falling_discharge_t {});
-    std::vector<discharge_t> flow_weight (count, no_discharge);
+    spatial::LargeVector<discharge_t> flow_x (count, no_discharge);
+    spatial::LargeVector<discharge_t> flow_z (count, no_discharge);
+    spatial::LargeVector<paced_discharge_t> flow_pace (count,
+                                                       paced_discharge_t {});
+    spatial::LargeVector<graded_discharge_t> flow_grade (count,
+                                                         graded_discharge_t {});
+    spatial::LargeVector<falling_discharge_t> flow_fall (
+      count, falling_discharge_t {});
+    spatial::LargeVector<discharge_t> flow_weight (count, no_discharge);
 
     struct RunningPoint {
       plan_position_t at;
@@ -343,7 +346,7 @@ namespace moppe::terrain {
         members[census.domain ().offset (body)].push_back (
           static_cast<std::uint32_t> (cell));
     }
-    std::vector<std::uint32_t> reached (count, 0);
+    spatial::LargeVector<std::uint32_t> reached (count, 0);
     std::uint32_t reaching = 0;
     // What a weir a cell wide passes per metre^(3/2) of head over it.
     const auto weir_pace =
@@ -885,17 +888,17 @@ namespace moppe::terrain {
         (distance * distance + blend_reach * blend_reach));
       return blend_weight_t (near * near);
     };
-    std::vector<blend_weight_t> running_weight (count,
-                                                0.0f * blend_weight[one]);
+    spatial::LargeVector<blend_weight_t> running_weight (
+      count, 0.0f * blend_weight[one]);
     // The levels summed under their says.
-    std::vector<ElevationChange> running_level (count,
-                                                0.0f * surface_elevation[u::m]);
+    spatial::LargeVector<ElevationChange> running_level (
+      count, 0.0f * surface_elevation[u::m]);
     struct Nearest {
       meters_t distance;
       SurfaceElevation level;
       RiverReachId reach = RiverReach::no_id;
     };
-    std::vector<Nearest> nearest (count);
+    spatial::LargeVector<Nearest> nearest (count);
     const auto settle_nearest = [&] (std::size_t cell) {
       Nearest& found = nearest[cell];
       if (found.reach == RiverReach::no_id)
@@ -1057,10 +1060,10 @@ namespace moppe::terrain {
       const auto wet = [&] (std::size_t cell) {
         return surface[cell] > elevations[cell] + wet_margin;
       };
-      std::vector<std::uint8_t> steps (count, 0);
-      std::vector<SurfaceElevation> beside (
+      spatial::LargeVector<std::uint8_t> steps (count, 0);
+      spatial::LargeVector<SurfaceElevation> beside (
         count, surface_elevation_point (0.0f * u::m));
-      std::vector<std::uint32_t> front;
+      spatial::LargeVector<std::uint32_t> front;
       for (std::size_t cell = 0; cell < count; ++cell)
         if (still[cell] && wet (cell)) {
           beside[cell] = surface[cell];
@@ -1113,7 +1116,7 @@ namespace moppe::terrain {
     // The current: along the stamps' blended direction at the pace times
     // the root of the depth, quicker past a fall, and descending as fast as
     // its surface's grade takes it.
-    std::vector<velocity_t> flow (count, still_water);
+    spatial::LargeVector<velocity_t> flow (count, still_water);
     {
       const speed_t fall_speed = parameters.waterfall_speed;
       for (std::size_t cell = 0; cell < count; ++cell) {
@@ -1138,7 +1141,7 @@ namespace moppe::terrain {
       const auto wet = [&] (std::size_t cell) {
         return surface[cell] > elevations[cell] + wet_margin;
       };
-      std::vector<velocity_t> spills (count, still_water);
+      spatial::LargeVector<velocity_t> spills (count, still_water);
       for (int z = 0; z < height; ++z)
         for (int x = 0; x < width; ++x) {
           const std::size_t cell = static_cast<std::size_t> (z) * width + x;
@@ -1211,7 +1214,7 @@ namespace moppe::terrain {
     // across the sill and hanging in the air over the lower body.
     {
       constexpr meters_t dry_margin = 1e-6f * u::m;
-      std::vector<SurfaceElevation> signed_surface = surface;
+      spatial::LargeVector<SurfaceElevation> signed_surface = surface;
       for (int y = 0; y < height; ++y)
         for (int x = 0; x < width; ++x) {
           const std::size_t cell = static_cast<std::size_t> (y) * width + x;

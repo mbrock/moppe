@@ -12,8 +12,8 @@ using namespace moppe;
 using namespace moppe::terrain;
 
 namespace {
-  template <typename Quantity>
-  std::uint64_t column_hash (const std::vector<Quantity>& column) {
+  template <typename Quantity, typename Alloc>
+  std::uint64_t column_hash (const std::vector<Quantity, Alloc>& column) {
     std::uint64_t hash = 1469598103934665603ull;
     for (const Quantity value : column) {
       std::uint32_t bits =

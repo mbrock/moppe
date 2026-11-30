@@ -102,13 +102,17 @@ namespace moppe::game {
   }
 
   bool try_load_land (map::SurfaceGeometry& surface, const std::string& path) {
-    std::ifstream file (path, std::ios::binary);
-    if (!file)
+    auto land = spatial::read_bundle_file<Land> (path);
+    if (!land || !(land->domain () == surface.domain ()))
       return false;
-    Land land (surface.domain ());
-    if (!spatial::load_bundle (file, land))
-      return false;
-    copy_land (land, surface);
+    spatial::get<terrain::surface_elevation> (surface) =
+      std::move (spatial::get<terrain::surface_elevation> (*land));
+    spatial::get<terrain::sediment_thickness> (surface) =
+      std::move (spatial::get<terrain::sediment_thickness> (*land));
+    spatial::get<map::eroded_surface_material> (surface) =
+      std::move (spatial::get<map::eroded_surface_material> (*land));
+    spatial::get<map::deposited_surface_material> (surface) =
+      std::move (spatial::get<map::deposited_surface_material> (*land));
     return true;
   }
 

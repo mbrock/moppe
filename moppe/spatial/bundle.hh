@@ -1,6 +1,8 @@
 #ifndef MOPPE_SPATIAL_BUNDLE_HH
 #define MOPPE_SPATIAL_BUNDLE_HH
 
+#include <moppe/spatial/large_allocator.hh>
+
 #include <mp-units/framework.h>
 
 #include <array>
@@ -89,7 +91,7 @@ namespace moppe::spatial {
     using value_type = std::tuple_element_t<Index, std::tuple<Quantities...>>;
 
     template <std::size_t Index>
-    using column_type = std::vector<value_type<Index>>;
+    using column_type = LargeVector<value_type<Index>>;
 
     static constexpr std::size_t column_count = sizeof...(Quantities);
 
@@ -108,11 +110,11 @@ namespace moppe::spatial {
 
     explicit Bundle (Domain domain)
         : m_domain (std::move (domain)),
-          m_columns (std::vector<Quantities> (m_domain.size ())...) {
+          m_columns (LargeVector<Quantities> (m_domain.size ())...) {
       validate_specs ();
     }
 
-    Bundle (Domain domain, std::vector<Quantities>... columns)
+    Bundle (Domain domain, LargeVector<Quantities>... columns)
         : m_domain (std::move (domain)), m_columns (std::move (columns)...) {
       validate_specs ();
       const bool sizes_match = std::apply (
@@ -123,6 +125,19 @@ namespace moppe::spatial {
       if (!sizes_match)
         throw std::invalid_argument (
           "bundle columns need one value per domain site");
+    }
+
+    Bundle (Domain domain, const std::vector<Quantities>&... columns)
+      requires (sizeof...(Quantities) > 0)
+        : Bundle (std::move (domain),
+                  LargeVector<Quantities> (columns.begin (),
+                                           columns.end ())...) {}
+
+    // Builds a bundle with zero-sized columns to populate lazily column-by-
+    // column (e.g. while streaming from disk).
+    static Bundle unallocated (Domain domain) {
+      Bundle result (UnallocatedTag {}, std::move (domain));
+      return result;
     }
 
     const Domain& domain () const noexcept {
@@ -156,6 +171,12 @@ namespace moppe::spatial {
     }
 
   private:
+    struct UnallocatedTag {};
+
+    Bundle (UnallocatedTag, Domain domain) : m_domain (std::move (domain)) {
+      validate_specs ();
+    }
+
     static consteval void validate_specs () {
       static_assert (
         ((detail::bundle_spec_count<Quantities::quantity_spec,
@@ -165,7 +186,7 @@ namespace moppe::spatial {
     }
 
     Domain m_domain;
-    std::tuple<std::vector<Quantities>...> m_columns;
+    std::tuple<LargeVector<Quantities>...> m_columns;
   };
 
   template <typename BundleType>

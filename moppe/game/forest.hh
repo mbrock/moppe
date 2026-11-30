@@ -35,13 +35,13 @@ namespace moppe::game {
     }
 
     // Trunk colliders matching the presented trees.
-    const std::vector<mov::Trunk>& trunks () const noexcept {
+    const spatial::LargeVector<mov::Trunk>& trunks () const noexcept {
       return m_trunks;
     }
 
     // Collision ownership moves to TrunkField once places are built.
     void release_trunks () {
-      std::vector<mov::Trunk> ().swap (m_trunks);
+      spatial::LargeVector<mov::Trunk> ().swap (m_trunks);
     }
 
     // How thickly fallen leaves cover the ground at a place, from zero to
@@ -51,7 +51,7 @@ namespace moppe::game {
   private:
     std::size_t m_tree_count = 0;
     std::size_t m_resident_bytes = 0;
-    std::vector<mov::Trunk> m_trunks;
+    spatial::LargeVector<mov::Trunk> m_trunks;
     std::vector<std::uint8_t> m_litter;
     std::uint32_t m_litter_size = 0;
     spatial_extent_t m_period {};

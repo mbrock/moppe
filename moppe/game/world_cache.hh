@@ -11,6 +11,11 @@
 namespace moppe::game {
   enum class WorldCacheMode { Reuse, Refresh, Disabled };
 
+  // Full loads every cached field (for tests and flight/river openings that
+  // query flood/drainage). Play skips generation-only hydrology/earthwork
+  // grids that normal play never reads.
+  enum class WorldCacheLoadMode { Full, Play };
+
   // The default namespace is stable across executable builds. The complete
   // recipe still selects the world, and the stored schema and recipe are
   // validated before reuse. A named namespace lets a developer keep an
@@ -33,7 +38,8 @@ namespace moppe::game {
   std::unique_ptr<GeneratedWorld>
   try_load_world_cache (WorldParams params,
                         terrain::WorldRecipe recipe,
-                        const std::string& directory);
+                        const std::string& directory,
+                        WorldCacheLoadMode load_mode = WorldCacheLoadMode::Full);
 
   void save_world_cache (const GeneratedWorld& world,
                          const std::string& directory);

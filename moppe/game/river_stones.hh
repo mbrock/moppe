@@ -44,11 +44,11 @@ namespace moppe::game {
     // How fine it lies (bed_fineness): under the water by the competence
     // there, on a strand by that of the water nearest. Negative where no
     // river laid the ground.
-    std::vector<BedFineness> fineness;
+    spatial::LargeVector<BedFineness> fineness;
     // How far up a strand a cell stands, from 0 at the water's edge to 1
     // at the spate's; negative off the strands. The low strand is bare
     // stone and sand, and plants take hold the higher it lies.
-    std::vector<StrandHeight> strand;
+    spatial::LargeVector<StrandHeight> strand;
   };
 
   [[nodiscard]] RiverBedReading

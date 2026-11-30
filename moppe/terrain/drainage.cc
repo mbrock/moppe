@@ -409,7 +409,7 @@ namespace moppe::terrain {
         }
     }
 
-    std::vector<std::uint32_t> order (count);
+    spatial::LargeVector<std::uint32_t> order (count);
     std::iota (order.begin (), order.end (), 0u);
     std::stable_sort (
       order.begin (), order.end (), [&] (std::uint32_t a, std::uint32_t b) {
@@ -421,7 +421,7 @@ namespace moppe::terrain {
 
     const ContributingArea cell_area =
       quantity_cast<contributing_area> (domain.cell_area ());
-    std::vector<ContributingArea> area (count, cell_area);
+    spatial::LargeVector<ContributingArea> area (count, cell_area);
     for (const std::uint32_t cell : order)
       if (receiver[cell] != cell)
         area[receiver[cell]] += area[cell];
@@ -538,12 +538,12 @@ namespace moppe::terrain {
     // priority-flood forest, so a general topological pass handles both.
     const ContributingArea cell_area =
       quantity_cast<contributing_area> (grid.cell_area ());
-    std::vector<ContributingArea> area (count, cell_area);
-    std::vector<std::uint32_t> order;
+    spatial::LargeVector<ContributingArea> area (count, cell_area);
+    spatial::LargeVector<std::uint32_t> order;
     order.reserve (count);
     {
       MOPPE_PROFILE_ZONE ("wet_drainage.accumulate_contributing_area");
-      std::vector<std::uint32_t> donors (count, 0);
+      spatial::LargeVector<std::uint32_t> donors (count, 0);
       for (std::uint32_t cell = 0; cell < count; ++cell)
         if (receiver[cell] != cell)
           ++donors[receiver[cell]];
@@ -596,20 +596,20 @@ namespace moppe::terrain {
         drainage.height () != flood.height ())
       throw std::invalid_argument ("river analyses do not share a domain");
 
-    std::vector<std::uint8_t> eligible (count, 0);
+    spatial::LargeVector<std::uint8_t> eligible (count, 0);
     for (std::uint32_t cell = 0; cell < count; ++cell)
       eligible[cell] = census.body_at (CellIndex { cell }) == LakeCensus::dry &&
                        !flood.ocean[cell] && drainage.receiver[cell] != cell &&
                        drainage.contributing_area_at (cell) >= minimum_area;
 
-    std::vector<std::uint32_t> river_donors (count, 0);
+    spatial::LargeVector<std::uint32_t> river_donors (count, 0);
     for (std::uint32_t cell = 0; cell < count; ++cell) {
       const std::uint32_t next = drainage.receiver[cell];
       if (eligible[cell] && eligible[next])
         ++river_donors[next];
     }
 
-    std::vector<WaterBodyId> body_at_spill (count, no_water_body);
+    spatial::LargeVector<WaterBodyId> body_at_spill (count, no_water_body);
     WaterBodyId ocean_body = no_water_body;
     for (const WaterBody& body : census.water_bodies ()) {
       if (body.spill_cell != WaterBody::no_cell)
@@ -623,7 +623,8 @@ namespace moppe::terrain {
                            .waterfall_parameters = waterfall_parameters,
                            .body_traversed = std::vector<std::uint8_t> (
                              census.domain ().size (), 0) };
-    std::vector<RiverReachId> reach_by_cell (count, RiverReach::no_id);
+    spatial::LargeVector<RiverReachId> reach_by_cell (count,
+                                                      RiverReach::no_id);
     for (std::uint32_t start = 0; start < count; ++start) {
       if (!eligible[start] || reach_by_cell[start] != RiverReach::no_id ||
           (river_donors[start] == 1 && body_at_spill[start] == no_water_body))

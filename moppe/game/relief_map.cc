@@ -2,6 +2,7 @@
 
 #include <moppe/color.hh>
 #include <moppe/parallel.hh>
+#include <moppe/spatial/large_allocator.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -119,8 +120,9 @@ namespace moppe::game {
       }
     };
 
-    template <typename Quantity>
-    std::span<const float> numbers (const std::vector<Quantity>& column) {
+    template <typename Quantity, typename Alloc>
+    std::span<const float>
+    numbers (const std::vector<Quantity, Alloc>& column) {
       static_assert (sizeof (Quantity) == sizeof (float) &&
                      alignof (Quantity) == alignof (float));
       return { reinterpret_cast<const float*> (column.data ()),
@@ -146,7 +148,7 @@ namespace moppe::game {
     // strokes are placed and sized in the sheet's own pixels.
     struct Ink {
       int size = 0;
-      std::vector<std::uint8_t> cover;
+      spatial::LargeVector<std::uint8_t> cover;
 
       explicit Ink (int size)
           : size (size), cover (static_cast<std::size_t> (size) * size) {}

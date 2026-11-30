@@ -71,7 +71,7 @@ namespace moppe::game {
     // Every lattice cell within a waterline band's reach of a current. The
     // river planner places the stones there by what the current can move,
     // so the generic shore cobbles keep to still water.
-    std::vector<std::uint8_t>
+    spatial::LargeVector<std::uint8_t>
     running_water_reach (const map::SurfaceGeometry& surface,
                          const terrain::WaterSheets& water) {
       const terrain::TerrainDomain& domain = surface.domain ();
@@ -82,15 +82,15 @@ namespace moppe::game {
       const auto& current = spatial::get<terrain::water_velocity> (water);
       const int reach = static_cast<int> (
         std::ceil (8.0f / domain.spacing_x ().numerical_value_in (u::m)));
-      std::vector<std::uint8_t> running (domain.size (), 0);
-      std::vector<std::uint8_t> near (domain.size (), 0);
+      spatial::LargeVector<std::uint8_t> running (domain.size (), 0);
+      spatial::LargeVector<std::uint8_t> near (domain.size (), 0);
       for (std::size_t cell = 0; cell < domain.size (); ++cell) {
         const Vec3 flow = current[cell].numerical_value_in (u::m / u::s);
         running[cell] = level[cell] > ground[cell] &&
                         flow[0] * flow[0] + flow[2] * flow[2] > 0.03f * 0.03f;
       }
       // Rows, then columns: a square of the reach around each current.
-      std::vector<std::uint8_t> rows (domain.size (), 0);
+      spatial::LargeVector<std::uint8_t> rows (domain.size (), 0);
       for (int z = 0; z < height; ++z)
         for (int x = 0; x < width; ++x)
           if (running[static_cast<std::size_t> (z) * width + x])
@@ -125,7 +125,7 @@ namespace moppe::game {
     StoneGround read_stone_ground (const map::SurfaceGeometry& surface,
                                    const map::SurfaceReadings& readings,
                                    const terrain::WaterSheets& water,
-                                   const std::vector<std::uint8_t>& running,
+                                   std::span<const std::uint8_t> running,
                                    const plan_position_t& at) {
       const position_t where = stone_probe (at);
       const auto read = [&] (auto quantity) {
@@ -340,7 +340,7 @@ namespace moppe::game {
     BoulderPlan plan;
     plan.period = spatial_extent_in_metres (
       Vec3 (meters_value (width), 0.0f, meters_value (depth)));
-    const std::vector<std::uint8_t> running =
+    const spatial::LargeVector<std::uint8_t> running =
       running_water_reach (surface, water);
 
     const meters_t largest_side = std::max (width, depth);

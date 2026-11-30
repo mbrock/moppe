@@ -109,7 +109,7 @@ namespace moppe::terrain {
   };
 
   struct TrailFormationResult {
-    std::vector<SurfaceElevation> heights;
+    spatial::LargeVector<SurfaceElevation> heights;
     TrailNetwork network;
     TrailFormationReport report;
   };
