@@ -959,11 +959,15 @@ build, test, and change the code; read this when working on a feature.
   kind; a held sun keeps the drifting sky. The NHAL renderer draws the mist and the rain (1 a
   drizzle, more drops up to a downpour at 2.5).
 - Fire truck and forest fires (`moppe/game/fire_truck_render.*`,
+  `models/fire_truck.blend` from `tools/figure/fire_truck.py`,
   `moppe/game/wildfire.*`, `moppe/game/water_cannon.*`): a 5.6-tonne 4x4
-  forestry tender (`Machine::fire_truck`, `mov::fire_truck_rig`) parks near
-  the trailhead with a roof water monitor, aluminum extension ladder, suction
-  hoses, roll-up side lockers, pump panel, and alternating blue roof strobes
-  (`R` toggles lights). Active wildfires (`WildfireSystem`) anchor to real
+  Nordic forestry tender (`Machine::fire_truck`, `mov::fire_truck_rig`) parks
+  near the trailhead with a sculpted rounded cab, chrome grille and bullbar,
+  boarding steps, wheel arches over treaded off-road tyres, three corrugated
+  roll-up side lockers per flank, a rear pump panel with gauges, valve levers,
+  brass Storz couplings, and booster hose reel, extension and rear access
+  ladders, suction hoses, articulated roof water monitor, and cross-diagonal
+  blue LED roof strobes (`R` toggles lights). Active wildfires (`WildfireSystem`) anchor to real
   forest stands (`TrunkField`), burning with charred soot rings, glowing coal
   beds, multi-tiered licking flames, spiraling embers, towering convective
   smoke columns, and flickering orange firelight, and spread downwind to dry
