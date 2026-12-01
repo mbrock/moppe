@@ -620,6 +620,7 @@ namespace moppe {
       SlugGlyph dash;
       SlugGlyph arrow;
       SlugGlyph shade;
+      SlugGlyph person;
       SlugGlyph key;
       SlugGlyph wide_key;
       std::array<SlugGlyph, machine_count> vehicles;
@@ -688,6 +689,15 @@ namespace moppe {
         m_shape->arrow = add ({ pen.close () });
       }
       m_shape->shade = add ({ disc (1.0f) });
+      {
+        // A crisp person silhouette (head + rounded shoulders) inside unit
+        // radius.
+        Pen head ({ 0.27f, 0.36f });
+        head.arc (0.0f, 0.36f, 0.27f, 0.0f * u::rad, full_turn);
+        Pen body ({ 0.54f, -0.58f });
+        body.arc (0.0f, -0.58f, 0.54f, 0.0f * u::rad, half_turn);
+        m_shape->person = add ({ head.close (), body.close () });
+      }
       m_shape->key = add ({ rounded_rect (1.55f, 1.55f, 0.32f, false),
                             rounded_rect (1.43f, 1.43f, 0.26f, true) });
       m_shape->wide_key = add ({ rounded_rect (3.4f, 1.55f, 0.32f, false),
@@ -1210,7 +1220,9 @@ namespace moppe {
       TextStyle reading = named;
       reading.size = 12.0f;
       tint (reading, ink);
-      constexpr points_t line = 15.0f * u::pt;  // a line of words
+      constexpr points_t line = 15.0f * u::pt; // a line of words
+      constexpr points_t companion_row = 28.0f * u::pt;
+      constexpr points_t badge_radius = 10.5f * u::pt;
       constexpr points_t pitch = 28.0f * u::pt; // between silhouettes
       constexpr points_t tier = 22.0f * u::pt;  // a row of them
       constexpr points_t edge = 12.0f * u::pt;  // kept from the frame's
@@ -1236,6 +1248,7 @@ namespace moppe {
         DisplayColor colour = ink;
         opacity_t alpha = transparent;
         bool in_view = false;
+        bool has_companion = false;
         TextAlign align = TextAlign::Center;
         std::vector<const Mark*> names;
         unsigned vehicles = 0;
@@ -1261,6 +1274,8 @@ namespace moppe {
           a.alpha = std::max (a.alpha, mark.alpha);
           a.in_view = mark.in_view;
           ++members;
+          if (mark.who & Mark::CompanionMask)
+            a.has_companion = true;
           if (mark.vehicles ()) {
             a.vehicles |= mark.vehicles ();
             near = std::min (near, mark.metres);
@@ -1289,10 +1304,16 @@ namespace moppe {
                             : std::atan2 (upward.numerical_value_in (one),
                                           across.numerical_value_in (one)) *
                                 u::rad;
-        a.size = a.in_view ? 5.5f * u::pt : 7.0f * u::pt;
+        a.size = a.has_companion ? (a.in_view ? 7.5f * u::pt : 9.5f * u::pt)
+                 : a.in_view     ? 5.5f * u::pt
+                                 : 7.0f * u::pt;
         a.colour = first->colour;
-        // Quieter over the thing itself than out at the edge.
-        a.alpha *= a.vehicles ? 0.94f : a.in_view ? 0.75f : 0.85f;
+        // Quieter over the thing itself than out at the edge; companions stay
+        // bold so young players never lose track of one another.
+        a.alpha *= a.has_companion ? 0.96f
+                   : a.vehicles    ? 0.94f
+                   : a.in_view     ? 0.75f
+                                   : 0.85f;
         a.count = std::popcount (a.vehicles);
         a.rows = a.count ? (a.count + 3) / 4 : 0;
         a.columns = a.count ? (a.count + a.rows - 1) / a.rows : 0;
@@ -1303,12 +1324,16 @@ namespace moppe {
         if (a.count)
           h += line;
         for (const Mark* m : a.names) {
-          w = std::max (w,
-                        m_font->measure (std::string (m->name) + "  " +
-                                           distance (m->metres, true),
-                                         named) *
-                          u::pt);
-          h += line;
+          const bool is_peer = (m->who & Mark::CompanionMask) != 0;
+          points_t row_w = m_font->measure (std::string (m->name) + "  " +
+                                              distance (m->metres, true),
+                                            named) *
+                           u::pt;
+          if (is_peer)
+            row_w += 2.0f * badge_radius + 8.0f * u::pt +
+                     (m->riding ? pitch : 0.0f * u::pt);
+          w = std::max (w, row_w);
+          h += is_peer ? companion_row : line;
         }
         if (a.count)
           w = std::max (w, m_font->measure (a.machines, reading) * u::pt);
@@ -1411,11 +1436,20 @@ namespace moppe {
                      m_shape->arrow,
                      a.x,
                      a.y,
-                     a.size + 1.5f * u::pt,
+                     a.size + (a.has_companion ? 3.2f : 1.5f) * u::pt,
                      a.angle,
                      black,
-                     0.4f * alpha,
+                     (a.has_companion ? 0.5f : 0.4f) * alpha,
                      4.0f * u::pt);
+        if (a.has_companion)
+          place_shape (text,
+                       m_shape->arrow,
+                       a.x,
+                       a.y,
+                       a.size + 1.8f * u::pt,
+                       a.angle,
+                       ink,
+                       alpha);
         place_shape (
           text, m_shape->arrow, a.x, a.y, a.size, a.angle, a.colour, alpha);
 
@@ -1426,16 +1460,93 @@ namespace moppe {
                              : 0.5f * (a.block[0] + a.block[2]);
         points_t y = a.block[1];
         for (const Mark* m : a.names) {
+          const bool is_peer = (m->who & Mark::CompanionMask) != 0;
+          const std::string label =
+            std::string (m->name) + "  " + distance (m->metres, true);
+          if (is_peer) {
+            const points_t text_w = m_font->measure (label, named) * u::pt;
+            const points_t ride_w = m->riding ? pitch : 0.0f * u::pt;
+            const points_t total_w =
+              2.0f * badge_radius + 8.0f * u::pt + ride_w + text_w;
+            const points_t row_left = a.align == TextAlign::Left ? x
+                                      : a.align == TextAlign::Right
+                                        ? x - total_w
+                                        : x - 0.5f * total_w;
+            const points_t cy = y + 0.5f * companion_row;
+            const points_t bx = row_left + badge_radius;
+            // Vivid jacket-coloured person badge with white rim & shadow.
+            place_shape (text,
+                         m_shape->shade,
+                         bx,
+                         cy + 0.8f * u::pt,
+                         badge_radius + 3.0f * u::pt,
+                         0.0f * u::rad,
+                         black,
+                         0.45f * alpha,
+                         4.0f * u::pt);
+            place_shape (text,
+                         m_shape->shade,
+                         bx,
+                         cy,
+                         badge_radius + 1.8f * u::pt,
+                         0.0f * u::rad,
+                         ink,
+                         alpha);
+            place_shape (text,
+                         m_shape->shade,
+                         bx,
+                         cy,
+                         badge_radius,
+                         0.0f * u::rad,
+                         m->colour,
+                         alpha);
+            place_shape (text,
+                         m_shape->person,
+                         bx,
+                         cy,
+                         badge_radius * 0.86f,
+                         0.0f * u::rad,
+                         ink,
+                         alpha);
+            points_t tx = row_left + 2.0f * badge_radius + 8.0f * u::pt;
+            if (m->riding) {
+              const unsigned v =
+                static_cast<unsigned> (std::countr_zero (m->riding));
+              if (v < m_shape->vehicles.size ()) {
+                const auto& shape = m_shape->vehicles[v];
+                const points_t vx = tx + 0.5f * (pitch - 6.0f * u::pt);
+                place_shape (text,
+                             shape,
+                             vx,
+                             cy + 0.5f * u::pt,
+                             0.9f * u::pt,
+                             0.0f * u::rad,
+                             black,
+                             0.5f * alpha,
+                             2.0f * u::pt);
+                place_shape (text,
+                             shape,
+                             vx,
+                             cy,
+                             0.85f * u::pt,
+                             0.0f * u::rad,
+                             ink,
+                             0.95f * alpha);
+              }
+              tx += ride_w;
+            }
+            TextStyle words = named;
+            tint (words, ink);
+            words.alpha = opacity_value (alpha);
+            draw_shaded (
+              text, tx, cy + 4.0f * u::pt, label, words, TextAlign::Left);
+            y += companion_row;
+            continue;
+          }
           TextStyle words = named;
           tint (words, m->colour);
           words.alpha = opacity_value (alpha);
-          draw_shaded (text,
-                       x,
-                       y + 11.0f * u::pt,
-                       std::string (m->name) + "  " +
-                         distance (m->metres, true),
-                       words,
-                       a.align);
+          draw_shaded (text, x, y + 11.0f * u::pt, label, words, a.align);
           y += line;
         }
         if (!a.count)
@@ -1825,13 +1936,13 @@ namespace moppe {
           s.x *= (far / off).numerical_value_in (one);
           s.y *= (far / off).numerical_value_in (one);
         }
-        points_t size = pin.kind == Kind::Companion ? 4.4f * u::pt
+        points_t size = pin.kind == Kind::Companion ? 6.2f * u::pt
                         : trailhead                 ? 4.2f * u::pt
                                                     : 3.4f * u::pt;
         opacity_t a = alpha;
         if (beyond) {
           size *= 1.3f;
-          a *= 0.8f;
+          a *= pin.kind == Kind::Companion ? 0.96f : 0.8f;
         }
         const points_t x = cx + s.x, y = cy + s.y;
         const auto& shape = beyond ? m_shape->arrow : m_shape->shade;
@@ -1847,8 +1958,11 @@ namespace moppe {
                      black,
                      0.30f * a,
                      3.0f * u::pt);
-        place_shape (text, shape, x, y, size + 1.4f * u::pt, angle, white, a);
+        place_shape (text, shape, x, y, size + 1.5f * u::pt, angle, white, a);
         place_shape (text, shape, x, y, size, angle, pin.colour, a);
+        if (pin.kind == Kind::Companion && !beyond)
+          place_shape (
+            text, m_shape->person, x, y, 0.82f * size, 0.0f * u::rad, white, a);
         if (trailhead && !beyond)
           place_shape (
             text, m_shape->shade, x, y, 0.45f * size, 0.0f * u::rad, white, a);

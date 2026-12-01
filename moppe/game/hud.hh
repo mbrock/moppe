@@ -174,6 +174,8 @@ namespace moppe {
         unsigned vehicles () const noexcept {
           return who & Vehicles;
         }
+        // If this is a companion driving a machine, that machine's bit.
+        unsigned riding = 0;
         const char* name = "";
         position_t position = moppe::position (Vec3 ());
         // Where the arrow goes, and which way it points: counterclockwise

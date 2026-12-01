@@ -40,6 +40,26 @@ namespace moppe::game {
              Vec3 (0, meters_value (machine_kind (machine).driver_mark), 0);
     }
 
+    direction_t whereabouts_heading (const CompanionSnapshot& theirs) {
+      if (theirs.walker)
+        return theirs.walker->heading;
+      if (theirs.pogo)
+        return theirs.pogo->heading;
+      if (theirs.parachute)
+        return theirs.parachute->heading;
+      if (theirs.glider)
+        return theirs.glider->heading;
+      const Machine machine =
+        driven_machine (theirs.mode).value_or (Machine::bike);
+      return visit (
+        theirs.fleet, machine, [] (Machine, const auto& pose) -> direction_t {
+          if constexpr (requires { pose.render_orientation; })
+            return pose.render_orientation;
+          else
+            return pose.forward;
+        });
+    }
+
     DisplayColor jacket_colour (Outfit outfit, const DisplayColor& fallback) {
       for (std::size_t c = 0; c < figure::colours.size (); ++c)
         if (std::string_view (figure::colour_names[c]) == "jacket")
@@ -211,7 +231,8 @@ namespace moppe::game {
         return { "Get off at " + next, "Next stop: " + next };
       }
       case Verb::stuck:
-        return same ("Stuck! Keep at it, or step out and haul");
+        return { "Stuck! Press G to rescue, or step out and haul",
+                 "Stuck! Keep at it, or step out and haul" };
       }
       return same ("");
     }
@@ -698,9 +719,10 @@ namespace moppe::game {
         continue;
       const CompanionSnapshot& theirs = *peer.snapshot;
       const Vec3 at = whereabouts (theirs, true);
-      // In the colour of the jacket they wear.
+      // Vivid jacket colour so even young players spot a companion at a glance.
       const DisplayColor jacket = mix_display (
-        jacket_colour (peer.outfit, pale), pale, 0.35f * blend_weight[one]);
+        jacket_colour (peer.outfit, pale), pale, 0.12f * blend_weight[one]);
+      const int before_count = state.waymark_count;
       add_waymark (state,
                    frame,
                    width,
@@ -708,9 +730,13 @@ namespace moppe::game {
                    single_peer ? "companion" : outfit_name (peer.outfit),
                    HudState::Waymark::companion (i),
                    position (at + Vec3 (0, 2.0f, 0)),
-                   12.0f * u::m,
-                   24.0f * u::m,
+                   4.0f * u::m,
+                   10.0f * u::m,
                    jacket);
+      if (state.waymark_count > before_count) {
+        if (const std::optional<Machine> ridden = driven_machine (theirs.mode))
+          state.waymarks[before_count].riding = HudState::Waymark::of (*ridden);
+      }
     }
     // The nearest named place, while it is near but not yet reached.
     {
@@ -886,7 +912,7 @@ namespace moppe::game {
       marks.push_back (
         { .kind = Mark::Kind::Companion,
           .position = on_map (position (at)),
-          .heading = unit_direction (Vec3 (0, 0, -1)),
+          .heading = whereabouts_heading (theirs),
           .colour = jacket_colour (peer.outfit, dark),
           .name = single_peer ? "companion" : outfit_name (peer.outfit) });
     }
