@@ -1,7 +1,15 @@
 #include <moppe/game/affordances.hh>
+#include <moppe/game/bus.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/generated_world.hh>
 #include <moppe/game/rescue.hh>
+#include <moppe/game/way_back.hh>
+#include <moppe/game/world_ground.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/mov/helicopter.hh>
+#include <moppe/mov/trunk_field.hh>
+#include <moppe/terrain/torus.hh>
+#include <moppe/terrain/world_recipe.hh>
 
 #include <tests/test.hh>
 
@@ -452,4 +460,201 @@ MOPPE_TEST (the_jeep_bumps_the_trailer_aside) {
   MOPPE_CHECK (trailer_shoved[2] > 0.3f);
   MOPPE_CHECK (trailer_shoved[2] > tractor_shoved[2]);
   MOPPE_CHECK (direction_value (session.tractor ().trailer_up ())[1] > 0.99f);
+}
+
+namespace {
+  struct WayBackFixture {
+    game::WorldParams params;
+    game::GeneratedWorld generated;
+    mov::TrunkField trunks;
+    meters_t relief = 200.0f * u::m;
+
+    WayBackFixture (const std::function<meters_t (float, float)>& height,
+                    meters_t map_span,
+                    int resolution,
+                    meters_t water_level,
+                    meters_t land_relief)
+        : params (make_params (map_span, resolution, water_level)),
+          generated (make_world (params, height, water_level)),
+          relief (land_relief) {}
+
+    game::WorldGround ground () const {
+      return {
+        .world = params,
+        .generated = generated,
+        .trunks = trunks,
+        .land_relief = relief,
+      };
+    }
+
+  private:
+    static game::WorldParams
+    make_params (meters_t span, int resolution, meters_t water_level) {
+      game::WorldParams p;
+      p.resolution = resolution;
+      p.map_size = spatial_extent_in_metres (
+        Vec3 (meters_value (span), meters_value (span), meters_value (span)));
+      p.water_level = water_level;
+      return p;
+    }
+
+    static game::GeneratedWorld
+    make_world (const game::WorldParams& p,
+                const std::function<meters_t (float, float)>& height,
+                meters_t water_level) {
+      const terrain::WorldRecipe recipe =
+        terrain::make_world_recipe (p.map_size,
+                                    p.resolution,
+                                    terrain::Seed { 91u },
+                                    p.water_level,
+                                    terrain::TerrainGenerationProfile::Smoke);
+      const terrain::TerrainDomain domain (
+        p.resolution, p.resolution, p.map_size);
+      map::SurfaceGeometry surface (domain);
+      auto& elev = spatial::get<terrain::surface_elevation> (surface);
+      for (int row = 0; row < domain.height (); ++row)
+        for (int col = 0; col < domain.width (); ++col) {
+          const float x =
+            static_cast<float> (col) * meters_value (domain.spacing_x ());
+          const float z =
+            static_cast<float> (row) * meters_value (domain.spacing_z ());
+          elev[static_cast<std::size_t> (row * domain.width () + col)] =
+            terrain::surface_elevation_point (height (x, z));
+        }
+      map::rebuild_geometry (surface);
+      terrain::WaterSheets water (domain);
+      std::ranges::fill (spatial::get<terrain::surface_elevation> (water),
+                         terrain::surface_elevation_point (water_level));
+      map::SurfaceReadings readings (domain);
+      terrain::TrailNetwork trails { .domain = domain,
+                                     .use = terrain::TrailUseMap (domain) };
+      game::Hydrology hydro {
+        terrain::FloodField { .surface = terrain::FloodSurface (domain) },
+        terrain::LakeCensus {},
+        terrain::DrainageGraph { .readings =
+                                   terrain::DrainageReadings (domain) },
+        terrain::RiverNetwork {}
+      };
+      return game::GeneratedWorld (p,
+                                   recipe,
+                                   std::move (surface),
+                                   std::move (hydro),
+                                   std::move (water),
+                                   std::move (trails),
+                                   std::move (readings),
+                                   terrain::RoadNetwork {},
+                                   game::ForestPlan {});
+    }
+  };
+}
+
+MOPPE_TEST (beached_boat_rescues_to_open_water_and_avoids_companions) {
+  // West half is dry land (80 m), east half is a 10 m deep bay (water at 50 m).
+  WayBackFixture fix (
+    [] (float x, float) { return (x >= 180.0f ? 40.0f : 80.0f) * u::m; },
+    400.0f * u::m,
+    40,
+    50.0f * u::m,
+    100.0f * u::m);
+  const game::WorldGround ground = fix.ground ();
+  game::GameSession session (fix.params, fix.generated.surface ());
+  session.set_mode (game::Doing::driving (game::Machine::boat));
+  const position_t beached = position (Vec3 (140.0f, 80.0f, 200.0f));
+  session.boat ().place (beached, unit_direction (Vec3 (0, 0, 1)), 0.0f * u::m);
+
+  const game::BusLine no_bus;
+  const auto place = game::rescue_place_for (session, no_bus, ground, beached);
+  MOPPE_CHECK (place.has_value ());
+  MOPPE_CHECK (place->water_level.has_value ());
+  MOPPE_CHECK (!game::arrives_on_foot (session, *place));
+  MOPPE_CHECK (ground.water_depth (plan (place->machine)) >= 0.85f * u::m);
+  // Heading points into navigable water ahead.
+  const plan_position_t ahead =
+    plan (place->machine) + plan (along (place->heading, 22.0f * u::m));
+  MOPPE_CHECK (ground.water_depth (ahead) >= 0.75f * u::m);
+
+  game::set_down (session, *place);
+  MOPPE_CHECK (session.logic ().m_doing ==
+               game::Doing::driving (game::Machine::boat));
+
+  // A second player rescuing from the same spot stays clear of the first.
+  const position_t peer_spots[] = { place->machine };
+  const auto second =
+    game::water_near (ground, beached, 0.85f * u::m, peer_spots);
+  MOPPE_CHECK (second.has_value ());
+  const plan_displacement_t sep = terrain::torus_offset (
+    plan (second->machine), plan (place->machine), ground.period ());
+  MOPPE_CHECK (dot (sep, sep) >= (6.5f * u::m) * (6.5f * u::m) - 0.1f * u::m2);
+}
+
+MOPPE_TEST (snowmobile_rescues_off_bare_ground_onto_nearest_snowfield) {
+  // Low bare ground west (x < 320 m), broad snowy alpine plateau east
+  // (elevation 250 m over 50 m water with 200 m land relief -> high snow).
+  WayBackFixture fix (
+    [] (float x, float) { return (x >= 320.0f ? 250.0f : 70.0f) * u::m; },
+    640.0f * u::m,
+    64,
+    50.0f * u::m,
+    200.0f * u::m);
+  const game::WorldGround ground = fix.ground ();
+  game::GameSession session (fix.params, fix.generated.surface ());
+  session.set_mode (game::Doing::driving (game::Machine::snowmobile));
+  const position_t bare = position (Vec3 (220.0f, 70.0f, 320.0f));
+  session.fleet ().snowmobile.place (bare, unit_direction (Vec3 (0, 0, 1)));
+  session.logic ()
+    .m_trouble[static_cast<std::size_t> (game::Machine::snowmobile)]
+    .stuck = true;
+
+  const game::BusLine no_bus;
+  const auto place = game::rescue_place_for (session, no_bus, ground, bare);
+  MOPPE_CHECK (place.has_value ());
+  MOPPE_CHECK (!place->stop.has_value ());
+  MOPPE_CHECK (ground.snow_cover (plan (place->machine)) >=
+               0.55f * proportion[one]);
+  const plan_position_t ahead =
+    plan (place->machine) + plan (along (place->heading, 22.0f * u::m));
+  MOPPE_CHECK (ground.snow_cover (ahead) >= 0.45f * proportion[one]);
+
+  game::set_down (session, *place);
+  MOPPE_CHECK (session.logic ().m_doing ==
+               game::Doing::driving (game::Machine::snowmobile));
+  MOPPE_CHECK (!session.stuck ());
+}
+
+MOPPE_TEST (helicopter_rescues_to_clear_pad_away_from_trunks_and_peers) {
+  WayBackFixture fix ([] (float, float) { return 80.0f * u::m; },
+                      320.0f * u::m,
+                      32,
+                      50.0f * u::m,
+                      100.0f * u::m);
+  std::vector<mov::Trunk> trees;
+  for (int i = -2; i <= 2; ++i)
+    for (int j = -2; j <= 2; ++j)
+      trees.push_back ({
+        .root = position (Vec3 (160.0f + i * 4.0f, 80.0f, 160.0f + j * 4.0f)),
+        .axis = unit_direction (Vec3 (0, 1, 0)),
+        .height = 16.0f * u::m,
+        .radius = 0.25f * u::m,
+        .clear = 3.0f * u::m,
+      });
+  fix.trunks.set_trunks (std::move (trees), fix.ground ().period ());
+  const game::WorldGround ground = fix.ground ();
+  game::GameSession session (fix.params, fix.generated.surface ());
+  session.set_mode (game::Doing::driving (game::Machine::helicopter));
+  const position_t tangled = position (Vec3 (160.0f, 80.0f, 160.0f));
+
+  const game::BusLine no_bus;
+  const auto place = game::rescue_place_for (session, no_bus, ground, tangled);
+  MOPPE_CHECK (place.has_value ());
+  MOPPE_CHECK (ground.open (plan (place->machine),
+                            mov::Helicopter::rotor_radius + 2.5f * u::m,
+                            1.0f * u::m));
+
+  const position_t peer_spots[] = { place->machine };
+  const auto second = game::clearing_near (ground, tangled, peer_spots);
+  MOPPE_CHECK (second.has_value ());
+  const plan_displacement_t sep = terrain::torus_offset (
+    plan (second->machine), plan (place->machine), ground.period ());
+  MOPPE_CHECK (dot (sep, sep) >=
+               (10.0f * u::m) * (10.0f * u::m) - 0.1f * u::m2);
 }

@@ -139,15 +139,16 @@ namespace moppe {
         input = m_demo.steer (
           input, session (), m_parking, world_ground (), total_time, dt);
       // While the way back flies, play's controls rest, and over its top
-      // the player is set down by the stop.
+      // the player is set down at the rescue spot.
       if (m_way_back.active ()) {
         input = InputFrame {};
         if (m_way_back.tick (dt)) {
           set_down (session (), m_way_back.place ());
           session ().settle_camera (surface ());
         }
-        if (!m_way_back.active ())
-          wait_for_bus (logic (), m_places.bus, m_way_back.place ().stop);
+        if (!m_way_back.active () && m_company.peers.empty () &&
+            m_way_back.place ().stop)
+          wait_for_bus (logic (), m_places.bus, *m_way_back.place ().stop);
       }
       m_company.ride_along (session (), input);
       m_company.keep_time (session ());
@@ -726,10 +727,11 @@ namespace moppe {
     }
 
     void MoppeGame::take_way_back () {
-      if (m_way_back.active () || !can_take_way_back (session ()))
+      if (!m_ready || m_way_back.active () || !can_take_way_back (session ()))
         return;
       const WorldGround ground = world_ground ();
-      if (logic ().m_doing == Doing::on_foot ()) {
+      const bool solo = m_company.peers.empty ();
+      if (solo && logic ().m_doing == Doing::on_foot ()) {
         if (const auto stop = bus_stop_near (m_places.bus,
                                              subject_position (),
                                              12.0f * u::m,
@@ -738,8 +740,23 @@ namespace moppe {
           return;
         }
       }
-      const std::optional<RoadsidePlace> place =
-        roadside_near (m_places.bus, ground, subject_position ());
+      // Keep clear of companions and their vehicles when choosing a rescue
+      // spot.
+      std::vector<position_t> avoid;
+      for (const RemotePeer& peer : m_company.peers) {
+        if (!peer.snapshot)
+          continue;
+        const CompanionSnapshot& theirs = *peer.snapshot;
+        if (theirs.walker)
+          avoid.push_back (theirs.walker->position);
+        if (theirs.pogo)
+          avoid.push_back (theirs.pogo->position);
+        for_each_machine (theirs.fleet, [&] (Machine, const auto& pose) {
+          avoid.push_back (pose.position);
+        });
+      }
+      const std::optional<RoadsidePlace> place = rescue_place_for (
+        session (), m_places.bus, ground, subject_position (), avoid);
       if (!place)
         return;
       const FrameViewInput view = frame_view_input (1.0f);
@@ -747,12 +764,15 @@ namespace moppe {
       from.field_of_view = gameplay_field_of_view (view);
       m_way_back.start (from,
                         subject_position (),
-                        arrives_on_foot (session ()) ? place->feet
-                                                     : place->machine,
+                        arrives_on_foot (session (), *place) ? place->feet
+                                                             : place->machine,
                         *place,
                         ground);
-      std::cerr << "moppe: way back to "
-                << m_places.bus.stops ()[place->stop].name << std::endl;
+      if (place->stop)
+        std::cerr << "moppe: way back to "
+                  << m_places.bus.stops ()[*place->stop].name << std::endl;
+      else
+        std::cerr << "moppe: way back to " << place->destination << std::endl;
     }
 
     void MoppeGame::regenerate_world () {

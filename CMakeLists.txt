@@ -454,6 +454,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/water_cannon.cc
   moppe/game/wildfire.cc
   moppe/game/world_ground.cc
+  moppe/game/way_back.cc
   moppe/game/car_render.cc
   moppe/game/jeep_render.cc
   moppe/game/helicopter_render.cc
@@ -520,7 +521,6 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/parking.cc
   moppe/game/sky_clock.cc
   moppe/game/walk_scripts.cc
-  moppe/game/way_back.cc
   moppe/game/world_places.cc
   moppe/platform/input.cc
   moppe/game/seed_memory.cc
