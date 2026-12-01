@@ -591,6 +591,183 @@ namespace moppe::game {
     });
   }
 
+  void teleport_to (GameSession& session,
+                    const WorldGround& ground,
+                    const plan_position_t& target) {
+    GameLogicState& logic = session.logic ();
+    if (logic.m_camp.resting)
+      logic.m_camp.resting = false;
+    if (logic.m_haul.active)
+      let_go_rope (session);
+    if (logic.m_sling.hooked)
+      let_load_go (session);
+    if (logic.m_fire_hose)
+      drop_fire_hose (session);
+    logic.m_fishing.line.phase = Line::Phase::idle;
+
+    const direction_t raw_heading = session.subject_heading ();
+    const Vec3 level_raw (
+      direction_value (raw_heading)[0], 0.0f, direction_value (raw_heading)[2]);
+    const direction_t heading = unit_direction (
+      length2 (level_raw) > 1e-6f ? normalized (level_raw)
+                                  : Vec3 (0.0f, 0.0f, 1.0f));
+
+    const meters_t ground_y =
+      terrain::surface_elevation_value (ground.elevation (target)) * u::m;
+    const meters_t water_y =
+      terrain::surface_elevation_value (ground.still_water (target)) * u::m;
+    const meters_t depth = water_y - ground_y;
+    const bool frozen = ground.frozen_water (target);
+    const bool open_water = depth > 0.35f * u::m && !frozen;
+    const meters_t top_y = std::max (ground_y, water_y);
+
+    const Doing doing = logic.m_doing;
+    if (doing == Doing::gliding ()) {
+      const position_t air = at_height (target, top_y + 90.0f * u::m);
+      const bool carry_bike = session.glider ().bike_attached ();
+      session.glider ().launch (
+        air,
+        velocity (direction_value (heading) * 18.0f),
+        direction_value (heading),
+        carry_bike);
+      if (carry_bike) {
+        session.bike ().set_heading (direction_value (heading));
+        session.bike ().reset (position_value (
+          at_height (target, top_y + 88.2f * u::m)));
+      }
+      return;
+    }
+    if (doing == Doing::parachuting ()) {
+      const position_t air = at_height (target, top_y + 90.0f * u::m);
+      session.parachute ().deploy (
+        air, velocity (direction_value (heading) * 6.0f), heading);
+      return;
+    }
+    if (doing == Doing::pogoing ()) {
+      if (open_water) {
+        session.set_mode (Doing::on_foot ());
+        session.walker ().spawn (at_height (target, water_y), heading);
+      } else {
+        const plan_position_t spot =
+          frozen ? target
+                 : ground.open_near (
+                     target, 1.0f * u::m, 2.0f * u::m, 8.0f * u::m);
+        const meters_t surf_y =
+          frozen ? water_y
+                 : terrain::surface_elevation_value (ground.elevation (spot)) *
+                     u::m;
+        session.pogo ().spawn (at_height (spot, surf_y + 0.30f * u::m),
+                               heading);
+      }
+      return;
+    }
+    if (doing == Doing::driving (Machine::helicopter)) {
+      mov::Helicopter& heli = session.helicopter ();
+      const bool keep_air =
+        open_water || heli.altitude () > 2.0f * u::m || logic.m_heli_bucket;
+      if (keep_air) {
+        const position_t hover = at_height (target, top_y + 22.0f * u::m);
+        heli.place (hover, heading);
+        mov::Helicopter::State hs = heli.state ();
+        hs.body.position = position_value (hover);
+        hs.body.linear_velocity = Vec3 ();
+        hs.body.angular_velocity = Vec3 ();
+        hs.rotor = 1.0f * proportion[one];
+        hs.parked = false;
+        hs.grounded = false;
+        hs.asleep = false;
+        heli.restore (hs);
+        logic.m_trouble[static_cast<std::size_t> (Machine::helicopter)] =
+          Trouble { .anchor = hover };
+      } else {
+        const plan_position_t spot =
+          frozen ? target
+                 : ground.open_near (
+                     target, 4.5f * u::m, 1.4f * u::m, 22.0f * u::m);
+        const meters_t surf_y =
+          frozen ? water_y
+                 : terrain::surface_elevation_value (ground.elevation (spot)) *
+                     u::m;
+        const position_t at = at_height (spot, surf_y);
+        heli.place (at, heading);
+        logic.m_trouble[static_cast<std::size_t> (Machine::helicopter)] =
+          Trouble { .anchor = at };
+      }
+      return;
+    }
+    if (const std::optional<Machine> driven = driven_machine (doing)) {
+      const MachineKind& kind = machine_kind (*driven);
+      if (kind.medium == Medium::water) {
+        if (depth > 0.55f * u::m && !frozen) {
+          RoadsidePlace place {
+            .machine = at_height (target, water_y),
+            .feet = at_height (target, water_y),
+            .heading = heading,
+            .water_level = water_y,
+            .destination = "map",
+          };
+          set_down (session, place);
+        } else {
+          const plan_position_t spot =
+            frozen ? target
+                   : ground.open_near (
+                       target, 1.0f * u::m, 2.0f * u::m, 10.0f * u::m);
+          const meters_t surf_y =
+            frozen
+              ? water_y
+              : terrain::surface_elevation_value (ground.elevation (spot)) *
+                  u::m;
+          step_out (session, *driven);
+          session.set_mode (Doing::on_foot ());
+          session.walker ().spawn (
+            at_height (spot, surf_y + 0.08f * u::m), heading);
+        }
+        return;
+      }
+      // Land vehicle: keep the vehicle on dry land or ice; step out swimming
+      // if teleporting directly into open water.
+      if (open_water) {
+        step_out (session, *driven);
+        session.set_mode (Doing::on_foot ());
+        session.walker ().spawn (at_height (target, water_y), heading);
+        return;
+      }
+      const plan_position_t spot =
+        frozen ? target
+               : ground.open_near (
+                   target, 3.2f * u::m, 1.6f * u::m, 18.0f * u::m);
+      const meters_t surf_y =
+        frozen ? water_y
+               : terrain::surface_elevation_value (ground.elevation (spot)) *
+                   u::m;
+      RoadsidePlace place {
+        .machine = at_height (spot, surf_y),
+        .feet = at_height (spot, surf_y + 0.08f * u::m),
+        .heading = heading,
+        .destination = "map",
+      };
+      set_down (session, place);
+      return;
+    }
+
+    // On foot, bus, or passenger: step onto foot at the clicked spot.
+    session.set_mode (Doing::on_foot ());
+    if (open_water) {
+      session.walker ().spawn (at_height (target, water_y), heading);
+    } else {
+      const plan_position_t spot =
+        frozen ? target
+               : ground.open_near (
+                   target, 0.9f * u::m, 2.5f * u::m, 8.0f * u::m);
+      const meters_t surf_y =
+        frozen ? water_y
+               : terrain::surface_elevation_value (ground.elevation (spot)) *
+                   u::m;
+      session.walker ().spawn (at_height (spot, surf_y + 0.08f * u::m),
+                               heading);
+    }
+  }
+
   void WayBack::start (const FrameCameraReading& from,
                        const position_t& subject,
                        const position_t& to,

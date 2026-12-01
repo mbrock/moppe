@@ -691,8 +691,8 @@ namespace moppe {
         m_heads_up.map.show (std::string_view (map) == "near"
                                ? MapSheet::View::Near
                                : MapSheet::View::Whole);
-      // The mouse looks around during play; M hands it back.
-      platform::set_pointer_captured (true);
+      // The mouse looks around during play; M unfolds the map and frees it.
+      sync_pointer_capture ();
       if (!flight_opening)
         m_opening.plan (generated_world (),
                         world_ground (),

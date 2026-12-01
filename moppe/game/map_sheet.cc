@@ -347,6 +347,75 @@ namespace moppe::game {
       }
       return std::to_string (static_cast<int> (meters_value (metres))) + " m";
     }
+
+    struct SheetLayout {
+      points_t pad {};
+      points_t footer {};
+      points_t side {};
+      points_t paper_x {};
+      points_t paper_y {};
+      points_t map_x {};
+      points_t map_y {};
+      meters_t period_x {};
+      meters_t period_z {};
+      meters_t span {};
+      meters_t span_z {};
+      meters_t west {};
+      meters_t north {};
+      points_per_metre_t scale {};
+      bool near = false;
+    };
+
+    std::optional<SheetLayout>
+    compute_layout (MapSheet::View view,
+                    plan_extent_t period,
+                    const std::optional<terrain::torus_plan_position_t>& middle,
+                    points_t width,
+                    points_t height) {
+      const meters_t period_x = plan_value (period).x () * u::m;
+      const meters_t period_z = plan_value (period).z () * u::m;
+      if (view == MapSheet::View::Closed || period_x <= 0.0f * u::m ||
+          period_z <= 0.0f * u::m)
+        return std::nullopt;
+      const points_t margin = 12.0f * u::pt;
+      const points_t pad = 26.0f * u::pt;
+      const points_t footer = 56.0f * u::pt;
+      const points_t side = floor_points (std::min (
+        width - 2.0f * (margin + pad), height - 2.0f * margin - pad - footer));
+      if (side < 120.0f * u::pt)
+        return std::nullopt;
+      const points_t paper_x = floor_points (0.5f * (width - side) - pad);
+      const points_t paper_y =
+        floor_points (0.5f * (height - (side + pad + footer)));
+      const points_t map_x = paper_x + pad;
+      const points_t map_y = paper_y + pad;
+      const bool near = view == MapSheet::View::Near && middle.has_value ();
+      const meters_t span =
+        near ? std::min (period_x, 1800.0f * u::m) : period_x;
+      const meters_t span_z = span * period_z / period_x;
+      const meters_t west =
+        near ? terrain::x_of (*middle) - 0.5f * span : 0.0f * u::m;
+      const meters_t north =
+        near ? terrain::z_of (*middle) - 0.5f * span_z : 0.0f * u::m;
+      const points_per_metre_t scale = side / span;
+      return SheetLayout {
+        .pad = pad,
+        .footer = footer,
+        .side = side,
+        .paper_x = paper_x,
+        .paper_y = paper_y,
+        .map_x = map_x,
+        .map_y = map_y,
+        .period_x = period_x,
+        .period_z = period_z,
+        .span = span,
+        .span_z = span_z,
+        .west = west,
+        .north = north,
+        .scale = scale,
+        .near = near,
+      };
+    }
   }
 
   void MapSheet::set (render::Renderer& renderer, ReliefMap sheet) {
@@ -368,43 +437,74 @@ namespace moppe::game {
     m_sheet = {};
   }
 
+  std::optional<plan_position_t>
+  MapSheet::pick (points_t x,
+                  points_t y,
+                  points_t width,
+                  points_t height,
+                  const position_t& reference) const {
+    const std::optional<terrain::torus_plan_position_t> middle =
+      plan_value (m_sheet.period).x () > 0.0f &&
+          plan_value (m_sheet.period).z () > 0.0f
+        ? std::optional<terrain::torus_plan_position_t> (
+            terrain::plan (
+              reference.point_for (terrain::torus_origin, m_sheet.period)))
+        : std::nullopt;
+    const std::optional<SheetLayout> lay =
+      compute_layout (m_view, m_sheet.period, middle, width, height);
+    if (!lay)
+      return std::nullopt;
+    if (x < lay->map_x || x > lay->map_x + lay->side || y < lay->map_y ||
+        y > lay->map_y + lay->side)
+      return std::nullopt;
+    const meters_t world_x = lay->west + (x - lay->map_x) / lay->scale;
+    const meters_t world_z = lay->north + (y - lay->map_y) / lay->scale;
+    const meters_t ref_x =
+      static_cast<float> (position_value (reference)[0]) * u::m;
+    const meters_t ref_z =
+      static_cast<float> (position_value (reference)[2]) * u::m;
+    const meters_t target_x =
+      world_x + terrain::whole_periods (meters_value (ref_x - world_x),
+                                        meters_value (lay->period_x)) *
+                  u::m;
+    const meters_t target_z =
+      world_z + terrain::whole_periods (meters_value (ref_z - world_z),
+                                        meters_value (lay->period_z)) *
+                  u::m;
+    return plan_position (target_x, target_z);
+  }
+
   void MapSheet::draw (render::DrawList& dl,
                        render::TextList& text,
                        const render::Font* font,
                        std::span<const Mark> marks,
                        const std::string& title,
                        points_t width,
-                       points_t height) const {
-    const meters_t period_x = plan_value (m_sheet.period).x () * u::m;
-    const meters_t period_z = plan_value (m_sheet.period).z () * u::m;
-    if (!open () || !m_texture || period_x <= 0.0f * u::m)
+                       points_t height,
+                       const std::optional<Hover>& hover) const {
+    const std::optional<terrain::torus_plan_position_t> middle =
+      marks.empty () ? std::nullopt
+                     : std::optional<terrain::torus_plan_position_t> (
+                         terrain::plan (marks.front ().position));
+    const std::optional<SheetLayout> lay =
+      compute_layout (m_view, m_sheet.period, middle, width, height);
+    if (!m_texture || !lay)
       return;
-    const points_t margin = 12.0f * u::pt;
-    const points_t pad = 26.0f * u::pt;
-    const points_t footer = 56.0f * u::pt;
-    const points_t side = floor_points (std::min (
-      width - 2.0f * (margin + pad), height - 2.0f * margin - pad - footer));
-    if (side < 120.0f * u::pt)
-      return;
-    const points_t paper_x = floor_points (0.5f * (width - side) - pad);
-    const points_t paper_y =
-      floor_points (0.5f * (height - (side + pad + footer)));
-    const points_t map_x = paper_x + pad;
-    const points_t map_y = paper_y + pad;
-
-    // The stretch of country in view. It is square on the ground, as the
-    // world is.
-    const bool near = m_view == View::Near && !marks.empty ();
-    const meters_t span = near ? std::min (period_x, 1800.0f * u::m) : period_x;
-    const meters_t span_z = span * period_z / period_x;
-    const terrain::torus_plan_position_t middle =
-      marks.empty () ? terrain::torus_plan_position (Vec2 (0.0f, 0.0f))
-                     : terrain::plan (marks.front ().position);
-    const meters_t west =
-      near ? terrain::x_of (middle) - 0.5f * span : 0.0f * u::m;
-    const meters_t north =
-      near ? terrain::z_of (middle) - 0.5f * span_z : 0.0f * u::m;
-    const points_per_metre_t scale = side / span;
+    const points_t pad = lay->pad;
+    const points_t footer = lay->footer;
+    const points_t side = lay->side;
+    const points_t paper_x = lay->paper_x;
+    const points_t paper_y = lay->paper_y;
+    const points_t map_x = lay->map_x;
+    const points_t map_y = lay->map_y;
+    const meters_t period_x = lay->period_x;
+    const meters_t period_z = lay->period_z;
+    const bool near = lay->near;
+    const meters_t span = lay->span;
+    const meters_t span_z = lay->span_z;
+    const meters_t west = lay->west;
+    const meters_t north = lay->north;
+    const points_per_metre_t scale = lay->scale;
     const meters_t kilometre = 1000.0f * u::m;
 
     // Where a place on the torus falls on the sheet, if it does.
@@ -819,7 +919,7 @@ namespace moppe::game {
                 size_words + "  ·  contours " +
                   std::to_string (static_cast<int> (
                     m_sheet.contour_interval.numerical_value_in (u::m))) +
-                  " m  ·  heights in metres above the sea",
+                  " m  ·  right-click to teleport",
                 style (10.0f * u::pt, map_ink));
 
     // The scale: two lengths of a round number, the first halved.
@@ -886,6 +986,41 @@ namespace moppe::game {
                 "N",
                 style (10.0f * u::pt, map_ink),
                 TextAlign::Center);
+
+    // Subtle cartographic target crosshair under the pointer when hovering
+    // inside the map neatline.
+    if (hover && hover->x >= map_x && hover->x <= map_x + side &&
+        hover->y >= map_y && hover->y <= map_y + side) {
+      const points_t hx = hover->x;
+      const points_t hy = hover->y;
+      const points_t gap = 4.5f * u::pt;
+      const points_t arm = 12.5f * u::pt;
+      const DisplayColor target_ink (0.76f, 0.14f, 0.10f);
+      set_ink (dl, map_paper, 0.85f * opacity[one]);
+      line (dl, hx - arm, hy, hx - gap, hy, 2.6f * u::pt);
+      line (dl, hx + gap, hy, hx + arm, hy, 2.6f * u::pt);
+      line (dl, hx, hy - arm, hx, hy - gap, 2.6f * u::pt);
+      line (dl, hx, hy + gap, hx, hy + arm, 2.6f * u::pt);
+      set_ink (dl, target_ink, 0.95f * opacity[one]);
+      line (dl, hx - arm, hy, hx - gap, hy, 1.2f * u::pt);
+      line (dl, hx + gap, hy, hx + arm, hy, 1.2f * u::pt);
+      line (dl, hx, hy - arm, hx, hy - gap, 1.2f * u::pt);
+      line (dl, hx, hy + gap, hx, hy + arm, 1.2f * u::pt);
+      disc (dl, hx, hy, 1.8f * u::pt);
+      if (font && !hover->note.empty ()) {
+        const bool flip_left = hx > map_x + side - 90.0f * u::pt;
+        const points_t lx = flip_left ? hx - 12.0f * u::pt : hx + 12.0f * u::pt;
+        const points_t ly =
+          hy < map_y + 22.0f * u::pt ? hy + 16.0f * u::pt : hy - 9.0f * u::pt;
+        label (text,
+               *font,
+               lx,
+               ly,
+               hover->note,
+               style (10.0f * u::pt, target_ink),
+               flip_left ? TextAlign::Right : TextAlign::Left);
+      }
+    }
 
     dl.state (render::DrawState ());
     dl.lit (true);

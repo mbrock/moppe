@@ -62,6 +62,9 @@ namespace moppe::game {
 
     Hud hud;
     MapSheet map;
+    // Latest pointer position in display points (for the unfolded map's hover
+    // target crosshair and right-click teleport).
+    std::optional<std::pair<points_t, points_t>> map_pointer;
     // Esc in play has asked whether to quit (Hud::draw_quit_question).
     bool quit_asked = false;
     // ` in play has opened the cheat menu (Hud::draw_cheat_menu), with

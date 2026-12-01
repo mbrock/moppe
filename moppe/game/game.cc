@@ -57,10 +57,62 @@ namespace moppe {
       }
     }
 
-    void
-    MoppeGame::pointer_move (points_t, points_t, points_t dx, points_t dy) {
-      if (m_ready && !m_pointer_free)
+    void MoppeGame::sync_pointer_capture () const {
+      platform::set_pointer_captured (!m_pointer_free &&
+                                      !m_heads_up.map.open ());
+    }
+
+    void MoppeGame::pointer_move (points_t x,
+                                  points_t y,
+                                  points_t dx,
+                                  points_t dy) {
+      m_heads_up.map_pointer = std::pair { x, y };
+      if (m_ready && !m_pointer_free && !m_heads_up.map.open ())
         m_live_input.look (dx, dy);
+    }
+
+    void MoppeGame::pointer_button (platform::PointerButton button,
+                                    bool down,
+                                    points_t x,
+                                    points_t y) {
+      m_heads_up.map_pointer = std::pair { x, y };
+      if (!down || button != platform::PointerButton::Secondary || !m_ready ||
+          logic ().m_game_over || m_opening.active () || !m_renderer ||
+          !m_heads_up.map.open ())
+        return;
+      const platform::Insets safe_insets = platform::safe_insets ();
+      const points_t width =
+        static_cast<float> (m_renderer->width_pts ()) * u::pt -
+        (safe_insets.left + safe_insets.right);
+      const points_t height =
+        static_cast<float> (m_renderer->height_pts ()) * u::pt -
+        (safe_insets.top + safe_insets.bottom);
+      const points_t hx = x - safe_insets.left;
+      const points_t hy = y - safe_insets.top;
+      const std::optional<plan_position_t> target = m_heads_up.map.pick (
+        hx, hy, width, height, session ().subject_position ());
+      if (!target)
+        return;
+      m_way_back.stop ();
+      teleport_to (session (), world_ground (), *target);
+      if (logic ().m_heli_bucket) {
+        const mov::Helicopter& heli = session ().helicopter ();
+        m_heli_bucket.place (heli.point (sling_hook ()),
+                             heli.velocity (),
+                             logic ().m_heli_bucket_fill,
+                             false);
+        logic ().m_heli_bucket_dumping = false;
+        logic ().m_heli_bucket_pos = m_heli_bucket.position_of_bucket ();
+      }
+      m_heads_up.map.show (MapSheet::View::Closed);
+      sync_pointer_capture ();
+      m_live_input.clear ();
+      session ().clear_controls ();
+      session ().settle_camera (surface ());
+      m_teleport_cut = true;
+      std::cerr << "moppe: map: teleported to "
+                << meters_value (x_of (*target)) << ", "
+                << meters_value (z_of (*target)) << '\n';
     }
 
     void MoppeGame::tick (seconds_t interval) {
@@ -539,6 +591,7 @@ namespace moppe {
         } else {
           m_heads_up.cheat_open = false;
           m_heads_up.map.show (MapSheet::View::Closed);
+          sync_pointer_capture ();
           m_heads_up.multiplayer_open = true;
           if (m_heads_up.multiplayer_input.empty () &&
               !m_company.target_address.empty ())
@@ -632,7 +685,7 @@ namespace moppe {
 
       if (k == Key::L && down) {
         m_pointer_free = !m_pointer_free;
-        platform::set_pointer_captured (!m_pointer_free);
+        sync_pointer_capture ();
         return;
       }
 
@@ -640,12 +693,14 @@ namespace moppe {
       // it away too, and with it folded asks whether to quit.
       if (k == Key::M && down && m_ready) {
         m_heads_up.map.turn ();
+        sync_pointer_capture ();
         return;
       }
       if (k == Key::Escape && down) {
-        if (m_heads_up.map.open ())
+        if (m_heads_up.map.open ()) {
           m_heads_up.map.show (MapSheet::View::Closed);
-        else
+          sync_pointer_capture ();
+        } else
           m_heads_up.quit_asked = true;
         return;
       }

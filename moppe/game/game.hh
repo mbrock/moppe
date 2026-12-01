@@ -92,7 +92,14 @@ namespace moppe {
         return generated_world ().surface ();
       }
 
-      void pointer_move (points_t, points_t, points_t dx, points_t dy) override;
+      void pointer_move (points_t x,
+                         points_t y,
+                         points_t dx,
+                         points_t dy) override;
+      void pointer_button (platform::PointerButton button,
+                           bool down,
+                           points_t x,
+                           points_t y) override;
 
       // The trodden trail tread is loose dirt; bare eroded faces are soil;
       // turf holds most of its dust and throws up clods of itself, and
@@ -281,6 +288,7 @@ namespace moppe {
       void regenerate_world ();
 
       void revive ();
+      void sync_pointer_capture () const;
 
       WorldParams m_params;
       terrain::WorldRecipe m_recipe;
@@ -360,6 +368,9 @@ namespace moppe {
       bool m_record_key = false;
       // Whether L has handed the mouse back to the desktop during play.
       bool m_pointer_free = false;
+      // Cut temporal history on the next rendered frame after an instant map
+      // teleport so TAA does not smear across the jump.
+      bool m_teleport_cut = false;
       std::atomic<bool> m_ready;
 
       render::DrawList m_world_dl;

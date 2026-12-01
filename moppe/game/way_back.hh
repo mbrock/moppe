@@ -89,6 +89,13 @@ namespace moppe::game {
   // go and the fishing line comes in.
   void set_down (GameSession& session, const RoadsidePlace& place);
 
+  // Teleports the player (and their active vehicle or flight rig where the
+  // destination supports it) immediately to `target` (e.g., right-clicking on
+  // the unfolded map).
+  void teleport_to (GameSession& session,
+                    const WorldGround& ground,
+                    const plan_position_t& target);
+
   class WayBack {
   public:
     // Begins the flight from play's view `from`, which looks at `subject`,

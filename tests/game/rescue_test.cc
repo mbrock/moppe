@@ -2,6 +2,7 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/generated_world.hh>
+#include <moppe/game/map_sheet.hh>
 #include <moppe/game/rescue.hh>
 #include <moppe/game/way_back.hh>
 #include <moppe/game/world_ground.hh>
@@ -657,4 +658,105 @@ MOPPE_TEST (helicopter_rescues_to_clear_pad_away_from_trunks_and_peers) {
     plan (second->machine), plan (place->machine), ground.period ());
   MOPPE_CHECK (dot (sep, sep) >=
                (10.0f * u::m) * (10.0f * u::m) - 0.1f * u::m2);
+}
+
+MOPPE_TEST (map_sheet_pick_inverts_whole_and_near_views) {
+  game::MapSheet map;
+  game::ReliefMap sheet;
+  sheet.period = plan_extent (10000.0f * u::m, 10000.0f * u::m);
+  map.set_metadata (std::move (sheet));
+
+  const points_t width = 1280.0f * u::pt;
+  const points_t height = 720.0f * u::pt;
+  const position_t ref = position (Vec3 (6400.0f, 160.0f, 6280.0f));
+
+  // Closed map never picks.
+  MOPPE_CHECK (!map.pick (640.0f * u::pt, 360.0f * u::pt, width, height, ref));
+
+  // Whole map: margin 12, pad 26, footer 56 -> side = 720 - 24 - 26 - 56 = 614.
+  // paper_x = floor(0.5*(1280-614) - 26) = 307, map_x = 333, center = 640.
+  // paper_y = floor(0.5*(720-696)) = 12, map_y = 38, center = 345.
+  map.show (game::MapSheet::View::Whole);
+  MOPPE_CHECK (!map.pick (10.0f * u::pt, 10.0f * u::pt, width, height, ref));
+  const auto whole_center =
+    map.pick (640.0f * u::pt, 345.0f * u::pt, width, height, ref);
+  MOPPE_CHECK (whole_center.has_value ());
+  if (whole_center) {
+    MOPPE_CHECK_NEAR (meters_value (x_of (*whole_center)), 5000.0f, 20.0f);
+    MOPPE_CHECK_NEAR (meters_value (z_of (*whole_center)), 5000.0f, 20.0f);
+  }
+
+  // Near view centres on `ref` with a 1800 m span.
+  map.show (game::MapSheet::View::Near);
+  const auto near_center =
+    map.pick (640.0f * u::pt, 345.0f * u::pt, width, height, ref);
+  MOPPE_CHECK (near_center.has_value ());
+  if (near_center) {
+    MOPPE_CHECK_NEAR (meters_value (x_of (*near_center)), 6400.0f, 5.0f);
+    MOPPE_CHECK_NEAR (meters_value (z_of (*near_center)), 6280.0f, 5.0f);
+  }
+  const auto near_east =
+    map.pick ((640.0f + 614.0f * 0.25f) * u::pt, 345.0f * u::pt, width, height,
+              ref);
+  MOPPE_CHECK (near_east.has_value ());
+  if (near_east) {
+    MOPPE_CHECK_NEAR (meters_value (x_of (*near_east)), 6850.0f, 5.0f);
+    MOPPE_CHECK_NEAR (meters_value (z_of (*near_east)), 6280.0f, 5.0f);
+  }
+}
+
+MOPPE_TEST (map_teleport_moves_walker_pickup_helicopter_and_boat_cleanly) {
+  // West half dry land (80 m), east half open 10 m deep lake (water at 50 m).
+  WayBackFixture fix (
+    [] (float x, float) { return (x >= 160.0f ? 40.0f : 80.0f) * u::m; },
+    320.0f * u::m,
+    32,
+    50.0f * u::m,
+    100.0f * u::m);
+  const game::WorldGround ground = fix.ground ();
+  game::GameSession session (fix.params, fix.generated.surface ());
+
+  // 1. Walker teleports to dry land and onto open water.
+  session.set_mode (game::Doing::on_foot ());
+  game::teleport_to (session, ground, plan_position (60.0f, 90.0f));
+  MOPPE_CHECK (session.logic ().m_doing == game::Doing::on_foot ());
+  MOPPE_CHECK_NEAR (position_value (session.walker ().position ())[0], 60.0f,
+                    2.0f);
+  MOPPE_CHECK_NEAR (position_value (session.walker ().position ())[1], 80.08f,
+                    0.5f);
+
+  game::teleport_to (session, ground, plan_position (240.0f, 90.0f));
+  MOPPE_CHECK (session.logic ().m_doing == game::Doing::on_foot ());
+  MOPPE_CHECK_NEAR (position_value (session.walker ().position ())[1], 50.0f,
+                    0.5f);
+
+  // 2. Pickup truck teleports across land intact; clicking water steps out.
+  session.set_mode (game::Doing::driving (game::Machine::pickup));
+  game::teleport_to (session, ground, plan_position (80.0f, 140.0f));
+  MOPPE_CHECK (session.logic ().m_doing ==
+               game::Doing::driving (game::Machine::pickup));
+  MOPPE_CHECK_NEAR (position_value (session.pickup ().position ())[0], 80.0f,
+                    4.0f);
+  MOPPE_CHECK_NEAR (position_value (session.pickup ().position ())[2], 140.0f,
+                    4.0f);
+  game::teleport_to (session, ground, plan_position (240.0f, 140.0f));
+  MOPPE_CHECK (session.logic ().m_doing == game::Doing::on_foot ());
+
+  // 3. Helicopter teleports over water hovering safely with rotor spun up.
+  session.set_mode (game::Doing::driving (game::Machine::helicopter));
+  game::teleport_to (session, ground, plan_position (240.0f, 200.0f));
+  MOPPE_CHECK (session.logic ().m_doing ==
+               game::Doing::driving (game::Machine::helicopter));
+  MOPPE_CHECK (position_value (session.helicopter ().position ())[1] > 65.0f);
+  MOPPE_CHECK (session.helicopter ().rotor () > 0.9f * proportion[one]);
+
+  // 4. Boat teleports across lake afloat, and steps out on foot onto dry land.
+  session.set_mode (game::Doing::driving (game::Machine::boat));
+  game::teleport_to (session, ground, plan_position (250.0f, 220.0f));
+  MOPPE_CHECK (session.logic ().m_doing ==
+               game::Doing::driving (game::Machine::boat));
+  MOPPE_CHECK_NEAR (position_value (session.boat ().position ())[0], 250.0f,
+                    2.0f);
+  game::teleport_to (session, ground, plan_position (50.0f, 220.0f));
+  MOPPE_CHECK (session.logic ().m_doing == game::Doing::on_foot ());
 }

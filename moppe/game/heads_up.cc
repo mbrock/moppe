@@ -1093,14 +1093,40 @@ namespace moppe::game {
     dl.translate (safe_insets.left.numerical_value_in (display_point),
                   safe_insets.top.numerical_value_in (display_point),
                   0);
+    const points_t width = static_cast<float> (width_pts) * u::pt;
+    const points_t height = static_cast<float> (height_pts) * u::pt;
+    std::optional<MapSheet::Hover> hover;
+    if (map_pointer) {
+      const points_t hx = map_pointer->first - safe_insets.left;
+      const points_t hy = map_pointer->second - safe_insets.top;
+      if (const std::optional<plan_position_t> picked =
+            map.pick (hx, hy, width, height, w.session.subject_position ())) {
+        const meters_t ground_y =
+          terrain::surface_elevation_value (w.ground.elevation (*picked)) * u::m;
+        const meters_t water_y =
+          terrain::surface_elevation_value (w.ground.still_water (*picked)) *
+          u::m;
+        const meters_t sea_y = w.ground.world.water_level;
+        const bool frozen = w.ground.frozen_water (*picked);
+        const bool open_water = water_y - ground_y > 0.35f * u::m && !frozen;
+        const int above_sea = static_cast<int> (std::lround (
+          meters_value (std::max (ground_y, water_y) - sea_y)));
+        std::string note = open_water
+                             ? "water"
+                             : (frozen ? "ice  " : "") +
+                                 std::to_string (above_sea) + " m";
+        hover = MapSheet::Hover { .x = hx, .y = hy, .note = std::move (note) };
+      }
+    }
     map.draw (dl,
               text,
               hud.font (),
               map_marks (w),
               "MOPPE  \u00b7  SEED " +
                 std::to_string (w.world.recipe ().seed ().value),
-              static_cast<float> (width_pts) * u::pt,
-              static_cast<float> (height_pts) * u::pt);
+              width,
+              height,
+              hover);
   }
 
   Hud::MultiplayerView HeadsUp::multiplayer_view (const HudWorld& w) const {

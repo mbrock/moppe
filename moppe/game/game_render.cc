@@ -29,7 +29,7 @@ namespace moppe {
       const bool cinematic = frame.visibility.cinematic;
       // A cut is a new view: the temporal history of the last one would
       // only smear into it.
-      if (m_opening.take_cut ())
+      if (m_opening.take_cut () || std::exchange (m_teleport_cut, false))
         r.reset_temporal_state ();
 
       const bool captured =

@@ -9,8 +9,10 @@
 #include <moppe/render/text.hh>
 #include <moppe/terrain/torus.hh>
 
+#include <optional>
 #include <span>
 #include <string>
+#include <utility>
 
 namespace moppe::render {
   class Renderer;
@@ -94,8 +96,32 @@ namespace moppe::game {
     // Takes a painted sheet and uploads its picture.
     void set (render::Renderer& renderer, ReliefMap sheet);
 
+    // Stores sheet metadata without uploading a GPU texture (for headless
+    // tests of coordinate picking).
+    void set_metadata (ReliefMap sheet) {
+      m_sheet = std::move (sheet);
+    }
+
     // The world changed: the sheet is of another country.
     void forget ();
+
+    // Maps a screen position (HUD points, y down, relative to the safe area)
+    // inside the unfolded map's neatline to the nearest world plan position to
+    // `reference`. Returns std::nullopt when closed or outside the neatline.
+    std::optional<plan_position_t>
+    pick (points_t x,
+          points_t y,
+          points_t width,
+          points_t height,
+          const position_t& reference) const;
+
+    // Optional mouse hover target drawn on the unfolded sheet: screen position
+    // in HUD points and a short elevation/water label beside the crosshair.
+    struct Hover {
+      points_t x {};
+      points_t y {};
+      std::string note;
+    };
 
     void draw (render::DrawList& shapes,
                render::TextList& text,
@@ -103,7 +129,8 @@ namespace moppe::game {
                std::span<const Mark> marks,
                const std::string& title,
                points_t width,
-               points_t height) const;
+               points_t height,
+               const std::optional<Hover>& hover = std::nullopt) const;
 
   private:
     View m_view = View::Closed;
