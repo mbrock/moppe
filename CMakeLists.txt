@@ -467,6 +467,8 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/mountain_bike_render.cc
   moppe/game/long_john_render.cc
   moppe/game/vehicle_render.cc
+  moppe/game/customization.cc
+  moppe/game/customizer.cc
   moppe/game/hud.cc
   moppe/game/map_sheet.cc
   moppe/game/forest.cc
@@ -932,6 +934,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/weather_test.cc
     tests/game/cinematic_flight_test.cc
     tests/game/opening_test.cc
+    tests/game/customizer_test.cc
     tests/map/surface_test.cc
     tests/map/water_surface_test.cc
     tests/map/terrain_generation_test.cc

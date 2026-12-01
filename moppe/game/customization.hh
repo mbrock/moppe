@@ -1,0 +1,135 @@
+#ifndef MOPPE_GAME_CUSTOMIZATION_HH
+#define MOPPE_GAME_CUSTOMIZATION_HH
+
+#include <moppe/color.hh>
+#include <moppe/game/doing.hh>
+#include <moppe/game/outfit.hh>
+#include <moppe/gfx/math.hh>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace moppe::game {
+  struct SwatchOption {
+    const char* name;
+    DisplayColor colour;
+  };
+
+  // Vehicle clearcoat / surface finish choices.
+  enum class PaintFinish : std::uint8_t {
+    Gloss = 0,
+    Metallic = 1,
+    Matte = 2,
+  };
+  inline constexpr std::size_t paint_finish_count = 3;
+
+  // Wheel rim finish & colour choices (index 0 keeps the factory rim).
+  enum class RimStyle : std::uint8_t {
+    Stock = 0,
+    Chrome = 1,
+    MatteBlack = 2,
+    RallyGold = 3,
+    ArcticWhite = 4,
+  };
+  inline constexpr std::size_t rim_style_count = 5;
+
+  // Custom look for the player's hiker avatar. Each slot indexes into a
+  // curated Nordic swatch list; `apply_preset` loads one of the 8 named
+  // Moppe outfits while individual slots can be mixed freely afterwards.
+  struct AvatarCustomization {
+    std::size_t preset = 0;
+    std::size_t skin = 1;
+    std::size_t hair = 1;
+    std::size_t cap = 0;
+    std::size_t jacket = 0;
+    std::size_t trousers = 0;
+    std::size_t pack = 0;
+
+    static AvatarCustomization from_outfit (Outfit outfit) noexcept;
+
+    void apply_preset (Outfit outfit) noexcept;
+    void randomize (std::uint32_t seed) noexcept;
+
+    // Colour for one named figure material (`figure::colour_names`), or
+    // `fallback` for materials that stay fixed (eyes, buckles, straps, soles).
+    DisplayColor paint_for (std::string_view slot,
+                            DisplayColor fallback) const noexcept;
+
+    // Closest named Outfit for multiplayer wire compatibility and waymark tint.
+    Outfit nearest_outfit () const noexcept;
+
+    friend bool operator== (const AvatarCustomization&,
+                            const AvatarCustomization&) = default;
+  };
+
+  // Paint, finish, and rim overrides for a single vehicle type.
+  struct VehiclePaint {
+    // 0 = Factory default paint; 1..N = custom body colours.
+    std::size_t paint = 0;
+    PaintFinish finish = PaintFinish::Gloss;
+    RimStyle rims = RimStyle::Stock;
+    std::uint32_t revision = 0;
+
+    void touch () noexcept {
+      ++revision;
+    }
+
+    bool has_visual_override () const noexcept {
+      return paint != 0 || finish != PaintFinish::Gloss ||
+             rims != RimStyle::Stock;
+    }
+  };
+
+  // Custom starting vehicle and per-vehicle live paint/finish/rim styling for
+  // the local player's fleet.
+  struct VehicleCustomization {
+    Machine starting_vehicle = Machine::pickup;
+    std::array<VehiclePaint, machine_count> paints {};
+
+    VehiclePaint& active () noexcept {
+      return paints[static_cast<std::size_t> (starting_vehicle)];
+    }
+
+    const VehiclePaint& active () const noexcept {
+      return paints[static_cast<std::size_t> (starting_vehicle)];
+    }
+
+    const VehiclePaint& of (Machine machine) const noexcept {
+      return paints[static_cast<std::size_t> (machine)];
+    }
+
+    void randomize (std::uint32_t seed) noexcept;
+  };
+
+  struct PlayerCustomization {
+    AvatarCustomization avatar =
+      AvatarCustomization::from_outfit (Outfit::blue_jacket);
+    VehicleCustomization vehicle {};
+  };
+
+  namespace customization_palettes {
+    std::span<const SwatchOption> skins () noexcept;
+    std::span<const SwatchOption> hairs () noexcept;
+    std::span<const SwatchOption> caps () noexcept;
+    std::span<const SwatchOption> jackets () noexcept;
+    std::span<const SwatchOption> trousers () noexcept;
+    std::span<const SwatchOption> packs () noexcept;
+
+    // Vehicles selectable as the player's starting ride in the customizer.
+    std::span<const Machine> starter_vehicles () noexcept;
+    const char* vehicle_label (Machine machine) noexcept;
+
+    // Index 0 is "Factory" (keeps each vehicle's signature paint).
+    std::span<const SwatchOption> vehicle_paints () noexcept;
+    const char* finish_label (PaintFinish finish) noexcept;
+    const char* rim_label (RimStyle rims) noexcept;
+    DisplayColor rim_swatch (RimStyle rims) noexcept;
+    const char* outfit_label (Outfit outfit) noexcept;
+  }
+}
+
+#endif

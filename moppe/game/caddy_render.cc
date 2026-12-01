@@ -37,17 +37,21 @@ namespace moppe::game {
       .knee_ahead = 0.6f * scale_factor[one],
       .knee_out = 0.15f * scale_factor[one],
     };
-    static const CarMeshes meshes {
-      .body = { { model_mesh::bake (r, m::body) },
-                { model_mesh::bake (r, m::hardtop) },
-                { model_mesh::bake (r, m::tailgate),
-                  displacement (m::tailgate_hinge) },
-                { model_mesh::bake (r, m::seats) },
-                { model_mesh::bake (r, m::column) } },
-      .steering_wheel = model_mesh::bake (r, m::steering_wheel),
-      .wheel = model_mesh::bake (r, m::wheel),
-      .glass = { { model_mesh::bake (r, m::glass) } },
-    };
+    const CarMeshes& meshes = model_mesh::styled_cache<CarMeshes> (
+      model_mesh::active_vehicle_style (),
+      [&r] (const VehiclePaint* style) {
+        return CarMeshes {
+          .body = { { model_mesh::bake_body (r, m::body, style) },
+                    { model_mesh::bake_body (r, m::hardtop, style) },
+                    { model_mesh::bake_body (r, m::tailgate, style),
+                      displacement (m::tailgate_hinge) },
+                    { model_mesh::bake (r, m::seats) },
+                    { model_mesh::bake (r, m::column) } },
+          .steering_wheel = model_mesh::bake (r, m::steering_wheel),
+          .wheel = model_mesh::bake_wheel (r, m::wheel, style),
+          .glass = { { model_mesh::bake (r, m::glass) } },
+        };
+      });
     render_car (r, dl, caddy, riders, motion_base, model, meshes);
   }
 

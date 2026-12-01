@@ -44,6 +44,8 @@ namespace moppe {
                .sky = m_sky.sky (),
                .wildfire = &m_wildfire,
                .fire_truck = &m_fire_truck_equip,
+               .customizer = &m_customizer,
+               .customization = &m_customization,
                .fire_notice_age = m_fire_notice_age };
     }
 

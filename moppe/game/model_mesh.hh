@@ -1,11 +1,13 @@
 #ifndef MOPPE_GAME_MODEL_MESH_HH
 #define MOPPE_GAME_MODEL_MESH_HH
 
+#include <moppe/game/customization.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace moppe::game::model_mesh {
@@ -21,15 +23,80 @@ namespace moppe::game::model_mesh {
     bool has_film = false;
   };
 
+  enum class PaintTarget {
+    Body,
+    Wheel,
+  };
+
+  // Optional live repaint applied while recording or baking a vehicle mesh.
+  struct PaintStyle {
+    PaintTarget target = PaintTarget::Body;
+    std::optional<DisplayColor> body_colour;
+    PaintFinish finish = PaintFinish::Gloss;
+    bool override_finish = false;
+    RimStyle rims = RimStyle::Stock;
+  };
+
+  // Builds a PaintStyle for a body or wheel assembly from `custom`, or
+  // std::nullopt when no visual override applies to `target`.
+  std::optional<PaintStyle> paint_style_for (const VehiclePaint* custom,
+                                             PaintTarget target) noexcept;
+
+  // Scopes the active vehicle paint on the current thread while drawing one
+  // machine of the local player's fleet (cleared for peers and shadow passes).
+  struct ScopedVehicleStyle {
+    explicit ScopedVehicleStyle (const VehiclePaint* style) noexcept;
+    ~ScopedVehicleStyle () noexcept;
+    ScopedVehicleStyle (const ScopedVehicleStyle&) = delete;
+    ScopedVehicleStyle& operator= (const ScopedVehicleStyle&) = delete;
+
+  private:
+    const VehiclePaint* m_previous;
+  };
+
+  const VehiclePaint* active_vehicle_style () noexcept;
+
+  // Caches stock baked meshes permanently and re-bakes a separate customized
+  // copy only when `style->revision` changes.
+  template <typename T, typename Build>
+  const T& styled_cache (const VehiclePaint* style, Build&& build) {
+    if (!style || !style->has_visual_override ()) {
+      static const T stock = build (nullptr);
+      return stock;
+    }
+    static T custom {};
+    static std::uint32_t custom_rev = 0;
+    static bool custom_ready = false;
+    if (!custom_ready || custom_rev != style->revision) {
+      custom = build (style);
+      custom_rev = style->revision;
+      custom_ready = true;
+    }
+    return custom;
+  }
+
   // Appends the mesh's triangles to `dl` under its current transform.
   // `reversed` turns each face inside out (winding swapped, normals negated),
   // for panes seen from both sides.
-  void record (render::DrawList& dl, const Mesh& mesh, bool reversed = false);
+  void record (render::DrawList& dl,
+               const Mesh& mesh,
+               bool reversed = false,
+               const PaintStyle* style = nullptr);
 
   // The mesh recorded alone and retained by the renderer, to be replayed
   // with a model matrix. The machines and the animals bake their parts
   // once, the first time they are drawn.
-  render::MeshPtr bake (render::Renderer& r, const Mesh& mesh);
+  render::MeshPtr bake (render::Renderer& r,
+                        const Mesh& mesh,
+                        const PaintStyle* style = nullptr);
+
+  render::MeshPtr bake_body (render::Renderer& r,
+                             const Mesh& mesh,
+                             const VehiclePaint* custom);
+
+  render::MeshPtr bake_wheel (render::Renderer& r,
+                              const Mesh& mesh,
+                              const VehiclePaint* custom);
 
   // Drops the single-model bundle cache kept across adjacent part bakes.
   void clear_cache ();

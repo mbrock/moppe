@@ -564,6 +564,7 @@ namespace moppe::game {
                             BlobShadow& blob,
                             const map::SurfaceGeometry& surface,
                             const WorldGround& ground) {
+    const figure::ScopedAvatar peer_guard (nullptr);
     for (const RemotePeer& peer : peers) {
       if (!peer.snapshot)
         continue;

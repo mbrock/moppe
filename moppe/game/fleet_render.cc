@@ -6,6 +6,7 @@
 #include <moppe/game/jeep_render.hh>
 #include <moppe/game/jet_ski_render.hh>
 #include <moppe/game/long_john_render.hh>
+#include <moppe/game/model_mesh.hh>
 #include <moppe/game/mountain_bike_render.hh>
 #include <moppe/game/pickup_render.hh>
 #include <moppe/game/tractor_render.hh>
@@ -148,6 +149,9 @@ namespace moppe::game {
                             pose.trailer_position,
                             trailer_shadow_radius);
       }
+      const model_mesh::ScopedVehicleStyle vehicle_guard (
+        owner_slot == 0 && scene.vehicle_style ? &scene.vehicle_style->of (m)
+                                               : nullptr);
       draw (scene, m, pose, riders[i], motion_base_for (owner_slot, i));
     });
   }

@@ -28,20 +28,24 @@ namespace moppe::game {
       };
 
       const TractorMeshes& tractor_meshes (render::Renderer& r) {
-        static const TractorMeshes meshes = [&r] {
-          TractorMeshes m;
-          m.body = model_mesh::bake (r, tractor_model::body);
-          m.hitch = model_mesh::bake (r, tractor_model::hitch);
-          m.column = model_mesh::bake (r, tractor_model::column);
-          m.steering_wheel =
-            model_mesh::bake (r, tractor_model::steering_wheel);
-          m.front_wheel = model_mesh::bake (r, tractor_model::front_wheel);
-          m.rear_wheel = model_mesh::bake (r, tractor_model::rear_wheel);
-          m.trailer = model_mesh::bake (r, trailer_model::body);
-          m.trailer_wheel = model_mesh::bake (r, trailer_model::wheel);
-          return m;
-        }();
-        return meshes;
+        return model_mesh::styled_cache<TractorMeshes> (
+          model_mesh::active_vehicle_style (),
+          [&r] (const VehiclePaint* style) {
+            TractorMeshes m;
+            m.body = model_mesh::bake_body (r, tractor_model::body, style);
+            m.hitch = model_mesh::bake (r, tractor_model::hitch);
+            m.column = model_mesh::bake (r, tractor_model::column);
+            m.steering_wheel =
+              model_mesh::bake (r, tractor_model::steering_wheel);
+            m.front_wheel =
+              model_mesh::bake_wheel (r, tractor_model::front_wheel, style);
+            m.rear_wheel =
+              model_mesh::bake_wheel (r, tractor_model::rear_wheel, style);
+            m.trailer = model_mesh::bake_body (r, trailer_model::body, style);
+            m.trailer_wheel =
+              model_mesh::bake_wheel (r, trailer_model::wheel, style);
+            return m;
+          });
       }
 
       Mat4 steering_turn (const TractorPose& tractor) {

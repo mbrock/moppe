@@ -18,6 +18,7 @@
 #include <moppe/game/bridge_render.hh>
 #include <moppe/game/capture_scripts.hh>
 #include <moppe/game/companionship.hh>
+#include <moppe/game/customizer.hh>
 #include <moppe/game/demo_pilot.hh>
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/fire_hose.hh>
@@ -359,7 +360,15 @@ namespace moppe {
       WalkScripts m_walk;
       CaptureCameras m_capture_camera;
       DemoPilot m_demo;
-      // The HUD, the map sheet, and the quit question.
+      // The HUD, the map sheet, the avatar/vehicle customizer, and the quit
+      // question.
+      void open_customizer (bool startup,
+                            CustomizerScreen::Tab tab =
+                              CustomizerScreen::Tab::Avatar);
+      void apply_customizer_action (const CustomizerScreen::Action& action);
+
+      PlayerCustomization m_customization;
+      CustomizerScreen m_customizer;
       HeadsUp m_heads_up;
 
       render::Renderer* m_renderer;

@@ -1,0 +1,153 @@
+#ifndef MOPPE_GAME_CUSTOMIZER_HH
+#define MOPPE_GAME_CUSTOMIZER_HH
+
+#include <moppe/game/customization.hh>
+#include <moppe/game/frame_view.hh>
+#include <moppe/game/world_ground.hh>
+#include <moppe/mov/car.hh>
+#include <moppe/mov/helicopter.hh>
+#include <moppe/mov/tractor.hh>
+#include <moppe/mov/vehicle.hh>
+#include <moppe/platform/platform.hh>
+#include <moppe/render/draw.hh>
+#include <moppe/render/text.hh>
+
+#include <cstdint>
+#include <optional>
+#include <utility>
+#include <variant>
+
+namespace moppe::game {
+  class GameSession;
+  class Hud;
+
+  // Interactive startup Avatar Creator & Vehicle Customizer with a live 3D
+  // showcase camera. Opens automatically after world load on interactive runs
+  // (or on demand with MOPPE_CUSTOMIZER=1 / pressing Y during play).
+  class CustomizerScreen {
+  public:
+    enum class Tab { Avatar, Vehicle };
+
+    struct Action {
+      bool consumed = false;
+      bool finished = false;
+      bool vehicle_changed = false;
+      bool avatar_changed = false;
+      bool tab_changed = false;
+    };
+
+    bool open () const noexcept {
+      return m_open;
+    }
+
+    bool is_startup () const noexcept {
+      return m_startup;
+    }
+
+    Tab tab () const noexcept {
+      return m_tab;
+    }
+
+    // Opens the customizer, staging the hiker and selected preview vehicle
+    // at an open showcase spot facing the sun.
+    void begin (GameSession& session,
+                const WorldGround& ground,
+                const direction_t& sun_dir,
+                PlayerCustomization& customization,
+                bool startup,
+                Tab initial_tab = Tab::Avatar);
+
+    // Finishes customization and leaves the chosen vehicle staged beside the
+    // player (or returns the player to their previous driving seat when
+    // reopened mid-game without switching vehicles).
+    void finish (GameSession& session,
+                 const WorldGround& ground,
+                 const PlayerCustomization& customization);
+
+    // Restores any staged preview vehicle and closes without keeping changes
+    // to vehicle placement (e.g., on world regeneration).
+    void abort (GameSession& session);
+
+    // Re-stages the newly chosen vehicle into the showcase bay, returning the
+    // previously staged vehicle to its saved parked pose.
+    void stage_vehicle (GameSession& session,
+                        const WorldGround& ground,
+                        Machine machine);
+
+    void tick (seconds_t dt) noexcept;
+
+    Action handle_key (platform::Key key,
+                       bool down,
+                       PlayerCustomization& customization);
+
+    Action handle_pointer_button (platform::PointerButton button,
+                                  bool down,
+                                  points_t x,
+                                  points_t y,
+                                  points_t hud_width,
+                                  points_t hud_height,
+                                  PlayerCustomization& customization);
+
+    void handle_pointer_move (points_t x,
+                              points_t y,
+                              points_t dx,
+                              points_t dy);
+
+    // Live 3D showcase camera: frames the hiker (Avatar tab) or vehicle
+    // (Vehicle tab) in the open right side of the frame, clear of the panel.
+    FrameCameraReading camera (const GameSession& session,
+                               const WorldGround& ground,
+                               const PlayerCustomization& customization) const;
+
+    // Draws the frosted-glass customizer panel and interactive swatches.
+    void draw (const Hud& hud,
+               render::DrawList& dl,
+               render::TextList& text,
+               points_t width,
+               points_t height,
+               const PlayerCustomization& customization) const;
+
+  private:
+    using SavedMachineState = std::variant<std::monostate,
+                                           mov::Vehicle::State,
+                                           mov::Car::State,
+                                           mov::Tractor::State,
+                                           mov::Helicopter::State>;
+
+    void restore_staged (GameSession& session);
+    void save_and_place_vehicle (GameSession& session,
+                                 const WorldGround& ground,
+                                 Machine machine);
+    void step_row (int delta, PlayerCustomization& customization, Action& act);
+    int row_count () const noexcept;
+
+    bool m_open = false;
+    bool m_startup = false;
+    Tab m_tab = Tab::Avatar;
+    int m_row = 0;
+
+    // Smooth camera framing blend (0 = Avatar focus, 1 = Vehicle focus).
+    proportion_t m_tab_blend = 0.0f * proportion[one];
+    radians_t m_orbit_yaw = 0.0f * u::rad;
+    radians_t m_orbit_pitch = 0.14f * u::rad;
+    bool m_dragging = false;
+    std::optional<std::pair<points_t, points_t>> m_hover;
+    std::uint32_t m_rng = 0x51a7c0deu;
+
+    // Showcase ground anchor & facing (oriented toward warm daylight).
+    position_t m_hiker_pos {};
+    direction_t m_showcase_fwd = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    position_t m_vehicle_pos {};
+    direction_t m_vehicle_fwd = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+
+    // Saved original state of the currently showcased vehicle and the player's
+    // mode prior to opening mid-game.
+    std::optional<Machine> m_staged_machine;
+    SavedMachineState m_saved_state {};
+    Doing m_previous_mode = Doing::on_foot ();
+    Machine m_initial_vehicle = Machine::pickup;
+    bool m_had_previous_vehicle = false;
+  };
+}
+
+#endif

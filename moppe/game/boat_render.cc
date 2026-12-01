@@ -148,8 +148,10 @@ namespace moppe::game {
     const Mat4 frame =
       model_mesh::body_frame (boat.position, boat.forward, boat.up);
     const Mat4 tail = tail_frame (boat, frame);
-    if (passenger)
+    if (passenger) {
+      const figure::ScopedAvatar peer_guard (nullptr);
       figure::draw (dl, pose_passenger (frame), *passenger);
+    }
     if (helmsman || rod) {
       const AvatarSkeleton k = pose_helmsman (boat, frame, tail, rod);
       if (helmsman)

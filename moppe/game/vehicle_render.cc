@@ -40,38 +40,45 @@ namespace moppe {
       };
 
       const BikeMeshes& bike_meshes (render::Renderer& r) {
-        static const BikeMeshes meshes = [&r] {
-          BikeMeshes b;
-          b.wheel = model_mesh::bake (r, bike_model::wheel);
-          b.chassis = model_mesh::bake (r, bike_model::chassis);
-          b.sliders = model_mesh::bake (r, bike_model::fork_sliders);
-          b.swingarm = model_mesh::bake (r, bike_model::swingarm);
-          b.shock_body = model_mesh::bake (r, bike_model::shock_body);
-          b.shock_shaft = model_mesh::bake (r, bike_model::shock_shaft);
-          b.nozzle = model_mesh::bake (r, bike_model::nozzle);
+        return model_mesh::styled_cache<BikeMeshes> (
+          model_mesh::active_vehicle_style (),
+          [&r] (const VehiclePaint* style) {
+            BikeMeshes b;
+            b.wheel = model_mesh::bake_wheel (r, bike_model::wheel, style);
+            b.chassis = model_mesh::bake_body (r, bike_model::chassis, style);
+            b.sliders = model_mesh::bake (r, bike_model::fork_sliders);
+            b.swingarm = model_mesh::bake (r, bike_model::swingarm);
+            b.shock_body = model_mesh::bake (r, bike_model::shock_body);
+            b.shock_shaft = model_mesh::bake (r, bike_model::shock_shaft);
+            b.nozzle = model_mesh::bake (r, bike_model::nozzle);
 
-          // The headlight's lens is unlit in the model; a soft additive
-          // halo around it is what the bloom pass picks up.
-          render::DrawList dl;
-          model_mesh::record (dl, bike_model::steering);
-          render::DrawState glow;
-          glow.blend = true;
-          glow.additive = true;
-          glow.depth_write = false;
-          dl.push ();
-          dl.translate (
-            displacement (bike_model::headlight - bike_model::steering_head));
-          dl.state (glow);
-          dl.lit (false);
-          dl.color (DisplayColor (1.0f, 0.85f, 0.5f), 0.22f * proportion[one]);
-          dl.sphere (0.11f * u::m, 10, 10);
-          dl.state (render::DrawState ());
-          dl.lit (true);
-          dl.pop ();
-          b.steering = r.create_mesh (dl);
-          return b;
-        }();
-        return meshes;
+            // The headlight's lens is unlit in the model; a soft additive
+            // halo around it is what the bloom pass picks up.
+            render::DrawList dl;
+            const auto body_style =
+              model_mesh::paint_style_for (style, model_mesh::PaintTarget::Body);
+            model_mesh::record (dl,
+                                bike_model::steering,
+                                false,
+                                body_style ? &*body_style : nullptr);
+            render::DrawState glow;
+            glow.blend = true;
+            glow.additive = true;
+            glow.depth_write = false;
+            dl.push ();
+            dl.translate (
+              displacement (bike_model::headlight - bike_model::steering_head));
+            dl.state (glow);
+            dl.lit (false);
+            dl.color (DisplayColor (1.0f, 0.85f, 0.5f),
+                      0.22f * proportion[one]);
+            dl.sphere (0.11f * u::m, 10, 10);
+            dl.state (render::DrawState ());
+            dl.lit (true);
+            dl.pop ();
+            b.steering = r.create_mesh (dl);
+            return b;
+          });
       }
 
       // -- baked flame cones --------------------------------------------

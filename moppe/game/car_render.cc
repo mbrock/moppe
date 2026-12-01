@@ -129,9 +129,11 @@ namespace moppe::game {
     const Mat4 frame = car_frame (car);
     if (riders.driver)
       figure::draw (dl, seated (car, model, frame, true), riders.driver_outfit);
-    if (riders.passenger)
+    if (riders.passenger) {
+      const figure::ScopedAvatar peer_guard (nullptr);
       figure::draw (
         dl, seated (car, model, frame, false), riders.passenger_outfit);
+    }
 
     uint64_t motion_part = motion_base;
     const auto draw_part = [&] (const render::Mesh& mesh,

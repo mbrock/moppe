@@ -1,0 +1,1173 @@
+#include <moppe/game/customizer.hh>
+
+#include <moppe/game/game_session.hh>
+#include <moppe/game/hud.hh>
+#include <moppe/gfx/mat4.hh>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+namespace moppe::game {
+  namespace {
+    struct Rect {
+      points_t x = 0.0f * u::pt;
+      points_t y = 0.0f * u::pt;
+      points_t w = 0.0f * u::pt;
+      points_t h = 0.0f * u::pt;
+
+      bool contains (points_t px, points_t py) const noexcept {
+        return px >= x && px <= x + w && py >= y && py <= y + h;
+      }
+    };
+
+    struct PanelLayout {
+      Rect panel;
+      Rect tab_avatar;
+      Rect tab_vehicle;
+      points_t content_x = 0.0f * u::pt;
+      points_t content_w = 0.0f * u::pt;
+      points_t rows_top = 0.0f * u::pt;
+      points_t row_step = 0.0f * u::pt;
+      Rect btn_randomize;
+      Rect btn_start;
+    };
+
+    PanelLayout compute_layout (points_t width,
+                                points_t height,
+                                CustomizerScreen::Tab tab) noexcept {
+      PanelLayout l;
+      const points_t margin = 24.0f * u::pt;
+      const points_t panel_w =
+        std::clamp (width * 0.30f, 290.0f * u::pt, 360.0f * u::pt);
+      const points_t ideal_h =
+        (tab == CustomizerScreen::Tab::Avatar ? 548.0f : 444.0f) * u::pt;
+      const points_t max_h = std::max (280.0f * u::pt, height - 2.4f * margin);
+      const points_t panel_h = std::min (ideal_h, max_h);
+      const points_t panel_y = std::max (margin, 0.5f * (height - panel_h));
+
+      l.panel = { margin, panel_y, panel_w, panel_h };
+      const points_t pad = 18.0f * u::pt;
+      l.content_x = l.panel.x + pad;
+      l.content_w = l.panel.w - 2.0f * pad;
+
+      const points_t tab_y = l.panel.y + 58.0f * u::pt;
+      const points_t tab_h = 30.0f * u::pt;
+      const points_t tab_gap = 6.0f * u::pt;
+      const points_t half_w = 0.5f * (l.content_w - tab_gap);
+      l.tab_avatar = { l.content_x, tab_y, half_w, tab_h };
+      l.tab_vehicle = { l.content_x + half_w + tab_gap, tab_y, half_w, tab_h };
+
+      const points_t btn_h = 36.0f * u::pt;
+      const points_t btn_y = l.panel.y + l.panel.h - pad - btn_h;
+      const points_t rand_w = std::min (112.0f * u::pt, l.content_w * 0.36f);
+      const points_t btn_gap = 8.0f * u::pt;
+      l.btn_randomize = { l.content_x, btn_y, rand_w, btn_h };
+      l.btn_start = { l.content_x + rand_w + btn_gap,
+                      btn_y,
+                      l.content_w - rand_w - btn_gap,
+                      btn_h };
+
+      l.rows_top = tab_y + tab_h + 16.0f * u::pt;
+      const points_t rows_avail =
+        std::max (120.0f * u::pt, btn_y - l.rows_top - 12.0f * u::pt);
+      const int count = (tab == CustomizerScreen::Tab::Avatar) ? 7 : 4;
+      l.row_step = rows_avail / static_cast<float> (count);
+      return l;
+    }
+
+    Rect stepper_left_rect (const PanelLayout& l, int row) noexcept {
+      const points_t y = l.rows_top + static_cast<float> (row) * l.row_step;
+      const points_t h = std::min (28.0f * u::pt, l.row_step - 16.0f * u::pt);
+      return { l.content_x, y + 16.0f * u::pt, 28.0f * u::pt, h };
+    }
+
+    Rect stepper_right_rect (const PanelLayout& l, int row) noexcept {
+      const points_t y = l.rows_top + static_cast<float> (row) * l.row_step;
+      const points_t h = std::min (28.0f * u::pt, l.row_step - 16.0f * u::pt);
+      return { l.content_x + l.content_w - 28.0f * u::pt,
+               y + 16.0f * u::pt,
+               28.0f * u::pt,
+               h };
+    }
+
+    Rect swatch_rect (const PanelLayout& l,
+                      int row,
+                      std::size_t idx,
+                      std::size_t count) noexcept {
+      const points_t y = l.rows_top + static_cast<float> (row) * l.row_step;
+      const points_t gap = 4.0f * u::pt;
+      const points_t total_gap =
+        static_cast<float> (count > 1 ? count - 1 : 0) * gap;
+      const points_t sw = std::min (
+        28.0f * u::pt,
+        (l.content_w - total_gap) / static_cast<float> (std::max<std::size_t> (1, count)));
+      const points_t sh =
+        std::clamp (l.row_step - 22.0f * u::pt, 16.0f * u::pt, 24.0f * u::pt);
+      return { l.content_x + static_cast<float> (idx) * (sw + gap),
+               y + 16.0f * u::pt,
+               sw,
+               sh };
+    }
+
+    Rect finish_pill_rect (const PanelLayout& l,
+                           int row,
+                           std::size_t idx) noexcept {
+      const points_t y = l.rows_top + static_cast<float> (row) * l.row_step;
+      const points_t gap = 6.0f * u::pt;
+      const points_t pw = (l.content_w - 2.0f * gap) / 3.0f;
+      const points_t ph =
+        std::clamp (l.row_step - 24.0f * u::pt, 24.0f * u::pt, 30.0f * u::pt);
+      return { l.content_x + static_cast<float> (idx) * (pw + gap),
+               y + 18.0f * u::pt,
+               pw,
+               ph };
+    }
+
+    void fill_rect (render::DrawList& dl,
+                    const Rect& r,
+                    DisplayColor c,
+                    opacity_t alpha) {
+      dl.color (c.red, c.green, c.blue, alpha.numerical_value_in (one));
+      dl.begin (render::Prim::Quads);
+      dl.vertex (points_value (r.x), points_value (r.y));
+      dl.vertex (points_value (r.x + r.w), points_value (r.y));
+      dl.vertex (points_value (r.x + r.w), points_value (r.y + r.h));
+      dl.vertex (points_value (r.x), points_value (r.y + r.h));
+      dl.end ();
+    }
+
+    void stroke_rect (render::DrawList& dl,
+                      const Rect& r,
+                      points_t thickness,
+                      DisplayColor c,
+                      opacity_t alpha) {
+      const points_t t = thickness;
+      fill_rect (dl, { r.x, r.y, r.w, t }, c, alpha);
+      fill_rect (dl, { r.x, r.y + r.h - t, r.w, t }, c, alpha);
+      fill_rect (dl, { r.x, r.y + t, t, r.h - 2.0f * t }, c, alpha);
+      fill_rect (dl, { r.x + r.w - t, r.y + t, t, r.h - 2.0f * t }, c, alpha);
+    }
+
+    void setup_hud_quads (render::DrawList& dl) {
+      render::DrawState state;
+      state.blend = true;
+      state.depth_test = false;
+      state.depth_write = false;
+      state.cull = false;
+      dl.state (state);
+      dl.set_texture (nullptr);
+      dl.lit (false);
+      dl.fogged (false);
+    }
+
+    void restore_hud_quads (render::DrawList& dl) {
+      dl.state (render::DrawState ());
+      dl.lit (true);
+      dl.fogged (true);
+      dl.color (1.0f, 1.0f, 1.0f, 1.0f);
+    }
+
+    render::TextStyle ui_style (points_t size,
+                                DisplayColor colour,
+                                opacity_t alpha,
+                                scale_factor_t tracking =
+                                  0.0f * scale_factor[one]) {
+      render::TextStyle s;
+      s.size = points_value (size);
+      s.red = colour.red;
+      s.green = colour.green;
+      s.blue = colour.blue;
+      s.alpha = alpha.numerical_value_in (one);
+      s.tracking = tracking.numerical_value_in (one);
+      return s;
+    }
+
+    std::size_t starter_index_of (Machine machine) noexcept {
+      const auto list = customization_palettes::starter_vehicles ();
+      for (std::size_t i = 0; i < list.size (); ++i)
+        if (list[i] == machine)
+          return i;
+      return 0;
+    }
+
+    std::size_t wrap_step (std::size_t current,
+                           int delta,
+                           std::size_t count) noexcept {
+      if (count == 0)
+        return 0;
+      const int n = static_cast<int> (count);
+      return static_cast<std::size_t> (
+        (static_cast<int> (current) + delta % n + n) % n);
+    }
+
+    meters_t vehicle_showcase_distance (Machine machine) noexcept {
+      switch (machine) {
+      case Machine::fire_truck:
+      case Machine::helicopter:
+      case Machine::tractor:
+        return 8.6f * u::m;
+      case Machine::pickup:
+      case Machine::jeep:
+      case Machine::caddy:
+        return 6.4f * u::m;
+      case Machine::snowmobile:
+      case Machine::long_john:
+        return 5.4f * u::m;
+      default:
+        return 4.6f * u::m;
+      }
+    }
+
+    meters_t vehicle_showcase_offset_right (Machine machine) noexcept {
+      switch (machine) {
+      case Machine::fire_truck:
+      case Machine::helicopter:
+      case Machine::tractor:
+        return 3.4f * u::m;
+      case Machine::pickup:
+      case Machine::jeep:
+      case Machine::caddy:
+        return 2.5f * u::m;
+      default:
+        return 1.9f * u::m;
+      }
+    }
+
+    direction_t horizontal_unit (const direction_t& raw,
+                                 const direction_t& fallback) noexcept {
+      const Vec3 flat (direction_value (raw)[0], 0.0f, direction_value (raw)[2]);
+      if (length2 (flat) > 1e-6f)
+        return unit_direction (normalized (flat));
+      return fallback;
+    }
+
+    direction_t rotate_y (const direction_t& d, radians_t angle) noexcept {
+      const proportion_t c = libm::cos (angle) * proportion[one];
+      const proportion_t s = libm::sin (angle) * proportion[one];
+      return unit_direction (Vec3 (
+        direction_value (d)[0] * c.numerical_value_in (one) +
+          direction_value (d)[2] * s.numerical_value_in (one),
+        0.0f,
+        -direction_value (d)[0] * s.numerical_value_in (one) +
+          direction_value (d)[2] * c.numerical_value_in (one)));
+    }
+
+    position_t ground_at (const WorldGround& ground,
+                          const plan_position_t& p,
+                          meters_t lift = 0.0f * u::m) {
+      const meters_t y =
+        terrain::surface_elevation_value (ground.elevation (p)) * u::m + lift;
+      return at_height (p, y);
+    }
+
+    bool is_starter (Machine m) noexcept {
+      for (Machine s : customization_palettes::starter_vehicles ())
+        if (s == m)
+          return true;
+      return false;
+    }
+  }
+
+  int CustomizerScreen::row_count () const noexcept {
+    return m_tab == Tab::Avatar ? 7 : 4;
+  }
+
+  void CustomizerScreen::restore_staged (GameSession& session) {
+    if (!m_staged_machine)
+      return;
+    const Machine m = *m_staged_machine;
+    visit (session.fleet (), m, [&] (Machine, auto& body) {
+      using Body = std::remove_cvref_t<decltype (body)>;
+      using State = typename Body::State;
+      if constexpr (std::is_constructible_v<SavedMachineState, State>) {
+        if (const auto* saved = std::get_if<State> (&m_saved_state))
+          body.restore (*saved);
+      }
+    });
+    m_staged_machine.reset ();
+    m_saved_state = std::monostate {};
+  }
+
+  void CustomizerScreen::save_and_place_vehicle (GameSession& session,
+                                                 const WorldGround& ground,
+                                                 Machine machine) {
+    if (m_staged_machine == machine)
+      return;
+    restore_staged (session);
+
+    // Camera-right when looking back from `m_showcase_fwd` toward the hiker:
+    // keeps the showcased vehicle on the open right side, clear of the panel.
+    const direction_t cam_right =
+      unit_direction (cross (Vec3 (0, 1, 0), direction_value (m_showcase_fwd)));
+    const meters_t side = vehicle_showcase_offset_right (machine);
+    const meters_t back = (machine == Machine::fire_truck ||
+                           machine == Machine::helicopter)
+                            ? 2.2f * u::m
+                            : 1.4f * u::m;
+    const position_t ideal =
+      m_hiker_pos +
+      quantity_cast<isq::position_vector> (along (cam_right, side)) -
+      quantity_cast<isq::position_vector> (along (m_showcase_fwd, back));
+    const plan_position_t clear =
+      ground.open_near (plan (ideal), 2.4f * u::m, 1.4f * u::m, 12.0f * u::m);
+    m_vehicle_pos = ground_at (ground, clear);
+    // Angle the vehicle 3/4 toward the camera and hiker.
+    m_vehicle_fwd = rotate_y (m_showcase_fwd, 0.56f * u::rad);
+
+    visit (session.fleet (), machine, [&] (Machine m, auto& body) {
+      using Body = std::remove_cvref_t<decltype (body)>;
+      using State = typename Body::State;
+      if constexpr (std::is_constructible_v<SavedMachineState, State>) {
+        m_saved_state = body.state ();
+        if constexpr (std::same_as<Body, mov::Vehicle>) {
+          const mov::BikeRig& rig = m == Machine::mountain_bike
+                                      ? mov::mountain_bike_rig
+                                    : m == Machine::long_john ? mov::long_john_rig
+                                                              : mov::trail90_rig;
+          body.set_heading (direction_value (m_vehicle_fwd));
+          body.reset (position_value (
+            ground_at (ground, clear, rig.ride_height () + 0.04f * u::m)));
+        } else if constexpr (requires { body.place (m_vehicle_pos, m_vehicle_fwd); }) {
+          body.place (m_vehicle_pos, m_vehicle_fwd);
+        }
+      }
+    });
+    m_staged_machine = machine;
+  }
+
+  void CustomizerScreen::begin (GameSession& session,
+                                const WorldGround& ground,
+                                const direction_t& sun_dir,
+                                PlayerCustomization& customization,
+                                bool startup,
+                                Tab initial_tab) {
+    m_open = true;
+    m_startup = startup;
+    m_tab = initial_tab;
+    m_row = 0;
+    m_tab_blend = (initial_tab == Tab::Vehicle ? 1.0f : 0.0f) * proportion[one];
+    m_orbit_yaw = 0.0f * u::rad;
+    m_orbit_pitch = 0.14f * u::rad;
+    m_dragging = false;
+
+    m_previous_mode = session.logic ().m_doing;
+    m_had_previous_vehicle = false;
+    if (!startup) {
+      if (const std::optional<Machine> driven = driven_machine (m_previous_mode);
+          driven && is_starter (*driven)) {
+        customization.vehicle.starting_vehicle = *driven;
+        m_had_previous_vehicle = true;
+      }
+    }
+    m_initial_vehicle = customization.vehicle.starting_vehicle;
+
+    // Orient the showcase slightly toward the sun so face, jacket, and vehicle
+    // paint catch crisp 3/4 warm daylight.
+    const direction_t sun_h =
+      horizontal_unit (sun_dir, unit_direction (normalized (Vec3 (0.7f, 0.0f, 0.7f))));
+    m_showcase_fwd = rotate_y (sun_h, 0.35f * u::rad);
+
+    // On initial launch the default bike starts 1.2 m above the ground before
+    // physics ticks: settle it cleanly onto its tyres and shift the showcase
+    // a few metres clear of the parked bike so nothing floats or overlaps.
+    position_t base = session.subject_position ();
+    if (startup) {
+      mov::Vehicle& bike = session.bike ();
+      const plan_position_t bp = plan (bike.position ());
+      bike.reset (position_value (ground_at (
+        ground, bp, mov::trail90_rig.ride_height () + 0.04f * u::m)));
+      const direction_t cam_right = unit_direction (
+        cross (Vec3 (0, 1, 0), direction_value (m_showcase_fwd)));
+      base = base +
+             quantity_cast<isq::position_vector> (
+               along (m_showcase_fwd, 6.5f * u::m)) -
+             quantity_cast<isq::position_vector> (
+               along (cam_right, 2.5f * u::m));
+    }
+
+    // Choose a sunlit showcase anchor on open ground.
+    const plan_position_t anchor_plan =
+      ground.open_near (plan (base), 2.2f * u::m, 1.2f * u::m, 14.0f * u::m);
+    m_hiker_pos = ground_at (ground, anchor_plan, 0.04f * u::m);
+
+    // Put the hiker standing visibly on foot for the live 3D preview.
+    session.set_mode (Doing::on_foot ());
+    session.walker ().spawn (m_hiker_pos, m_showcase_fwd);
+    session.clear_controls ();
+
+    save_and_place_vehicle (
+      session, ground, customization.vehicle.starting_vehicle);
+  }
+
+  void CustomizerScreen::stage_vehicle (GameSession& session,
+                                        const WorldGround& ground,
+                                        Machine machine) {
+    if (!m_open)
+      return;
+    save_and_place_vehicle (session, ground, machine);
+  }
+
+  void CustomizerScreen::finish (GameSession& session,
+                                 const WorldGround& ground,
+                                 const PlayerCustomization& customization) {
+    if (!m_open)
+      return;
+    m_open = false;
+    m_dragging = false;
+
+    // Keep the chosen vehicle staged right beside the player so they can step
+    // straight into it (or return to driving it if reopened mid-game).
+    m_staged_machine.reset ();
+    m_saved_state = std::monostate {};
+
+    const Machine chosen = customization.vehicle.starting_vehicle;
+    if (!m_startup && m_had_previous_vehicle && chosen == m_initial_vehicle) {
+      session.set_mode (Doing::driving (chosen));
+    } else {
+      session.set_mode (Doing::on_foot ());
+      const displacement_t delta =
+        quantity_cast<isq::displacement> (m_vehicle_pos - m_hiker_pos);
+      const direction_t to_vehicle =
+        length2 (displacement_value (delta)) > 1e-6f
+          ? horizontal_unit (direction_of (delta), m_showcase_fwd)
+          : m_showcase_fwd;
+      session.walker ().spawn (m_hiker_pos, to_vehicle);
+    }
+    session.clear_controls ();
+    session.settle_camera (ground.generated.surface ());
+  }
+
+  void CustomizerScreen::abort (GameSession& session) {
+    if (!m_open)
+      return;
+    restore_staged (session);
+    m_open = false;
+    m_dragging = false;
+  }
+
+  void CustomizerScreen::tick (seconds_t dt) noexcept {
+    if (!m_open)
+      return;
+    const proportion_t target =
+      (m_tab == Tab::Vehicle ? 1.0f : 0.0f) * proportion[one];
+    const proportion_t k =
+      std::min (1.0f, 7.5f * seconds_value (dt)) * proportion[one];
+    m_tab_blend = m_tab_blend + (target - m_tab_blend) * k.numerical_value_in (one);
+  }
+
+  void CustomizerScreen::step_row (int delta,
+                                   PlayerCustomization& customization,
+                                   Action& act) {
+    if (m_tab == Tab::Avatar) {
+      AvatarCustomization& a = customization.avatar;
+      switch (m_row) {
+      case 0: {
+        const std::size_t next = wrap_step (a.preset, delta, outfit_count);
+        a.apply_preset (static_cast<Outfit> (next));
+        act.avatar_changed = true;
+        break;
+      }
+      case 1:
+        a.skin = wrap_step (
+          a.skin, delta, customization_palettes::skins ().size ());
+        act.avatar_changed = true;
+        break;
+      case 2:
+        a.hair = wrap_step (
+          a.hair, delta, customization_palettes::hairs ().size ());
+        act.avatar_changed = true;
+        break;
+      case 3:
+        a.cap =
+          wrap_step (a.cap, delta, customization_palettes::caps ().size ());
+        act.avatar_changed = true;
+        break;
+      case 4:
+        a.jacket = wrap_step (
+          a.jacket, delta, customization_palettes::jackets ().size ());
+        act.avatar_changed = true;
+        break;
+      case 5:
+        a.trousers = wrap_step (
+          a.trousers, delta, customization_palettes::trousers ().size ());
+        act.avatar_changed = true;
+        break;
+      case 6:
+        a.pack = wrap_step (
+          a.pack, delta, customization_palettes::packs ().size ());
+        act.avatar_changed = true;
+        break;
+      default:
+        break;
+      }
+      return;
+    }
+
+    VehicleCustomization& v = customization.vehicle;
+    VehiclePaint& vp = v.active ();
+    switch (m_row) {
+    case 0: {
+      const auto starters = customization_palettes::starter_vehicles ();
+      const std::size_t cur = starter_index_of (v.starting_vehicle);
+      v.starting_vehicle = starters[wrap_step (cur, delta, starters.size ())];
+      act.vehicle_changed = true;
+      break;
+    }
+    case 1:
+      vp.paint = wrap_step (
+        vp.paint, delta, customization_palettes::vehicle_paints ().size ());
+      vp.touch ();
+      break;
+    case 2:
+      vp.finish = static_cast<PaintFinish> (wrap_step (
+        static_cast<std::size_t> (vp.finish), delta, paint_finish_count));
+      vp.touch ();
+      break;
+    case 3:
+      vp.rims = static_cast<RimStyle> (wrap_step (
+        static_cast<std::size_t> (vp.rims), delta, rim_style_count));
+      vp.touch ();
+      break;
+    default:
+      break;
+    }
+  }
+
+  CustomizerScreen::Action
+  CustomizerScreen::handle_key (platform::Key key,
+                                bool down,
+                                PlayerCustomization& customization) {
+    using platform::Key;
+    Action act;
+    if (!m_open)
+      return act;
+    act.consumed = true;
+    if (!down)
+      return act;
+
+    if (key == Key::Tab) {
+      m_tab = (m_tab == Tab::Avatar) ? Tab::Vehicle : Tab::Avatar;
+      m_row = 0;
+      act.tab_changed = true;
+      return act;
+    }
+    if (key == Key::One) {
+      if (m_tab != Tab::Avatar) {
+        m_tab = Tab::Avatar;
+        m_row = 0;
+        act.tab_changed = true;
+      }
+      return act;
+    }
+    if (key == Key::Two) {
+      if (m_tab != Tab::Vehicle) {
+        m_tab = Tab::Vehicle;
+        m_row = 0;
+        act.tab_changed = true;
+      }
+      return act;
+    }
+    if (key == Key::W || key == Key::Up) {
+      const int n = row_count ();
+      m_row = (m_row + n - 1) % n;
+      return act;
+    }
+    if (key == Key::S || key == Key::Down) {
+      m_row = (m_row + 1) % row_count ();
+      return act;
+    }
+    if (key == Key::A || key == Key::Left) {
+      step_row (-1, customization, act);
+      return act;
+    }
+    if (key == Key::D || key == Key::Right) {
+      step_row (1, customization, act);
+      return act;
+    }
+    if (key == Key::R) {
+      m_rng = m_rng * 1664525u + 1013904223u;
+      if (m_tab == Tab::Avatar) {
+        customization.avatar.randomize (m_rng);
+        act.avatar_changed = true;
+      } else {
+        customization.vehicle.randomize (m_rng);
+        act.vehicle_changed = true;
+      }
+      return act;
+    }
+    if (key == Key::Enter || key == Key::Space ||
+        (!m_startup && (key == Key::Escape || key == Key::Y))) {
+      act.finished = true;
+      return act;
+    }
+    if (key == Key::Escape && m_startup) {
+      act.finished = true;
+      return act;
+    }
+    return act;
+  }
+
+  CustomizerScreen::Action CustomizerScreen::handle_pointer_button (
+    platform::PointerButton button,
+    bool down,
+    points_t x,
+    points_t y,
+    points_t hud_width,
+    points_t hud_height,
+    PlayerCustomization& customization) {
+    Action act;
+    if (!m_open)
+      return act;
+    act.consumed = true;
+    m_hover = std::pair { x, y };
+
+    if (button != platform::PointerButton::Primary)
+      return act;
+
+    if (!down) {
+      m_dragging = false;
+      return act;
+    }
+
+    const PanelLayout l = compute_layout (hud_width, hud_height, m_tab);
+    if (!l.panel.contains (x, y)) {
+      m_dragging = true;
+      return act;
+    }
+
+    if (l.tab_avatar.contains (x, y)) {
+      if (m_tab != Tab::Avatar) {
+        m_tab = Tab::Avatar;
+        m_row = 0;
+        act.tab_changed = true;
+      }
+      return act;
+    }
+    if (l.tab_vehicle.contains (x, y)) {
+      if (m_tab != Tab::Vehicle) {
+        m_tab = Tab::Vehicle;
+        m_row = 0;
+        act.tab_changed = true;
+      }
+      return act;
+    }
+    if (l.btn_randomize.contains (x, y)) {
+      m_rng = m_rng * 1664525u + 1013904223u;
+      if (m_tab == Tab::Avatar) {
+        customization.avatar.randomize (m_rng);
+        act.avatar_changed = true;
+      } else {
+        customization.vehicle.randomize (m_rng);
+        act.vehicle_changed = true;
+      }
+      return act;
+    }
+    if (l.btn_start.contains (x, y)) {
+      act.finished = true;
+      return act;
+    }
+
+    if (m_tab == Tab::Avatar) {
+      if (stepper_left_rect (l, 0).contains (x, y)) {
+        m_row = 0;
+        step_row (-1, customization, act);
+        return act;
+      }
+      if (stepper_right_rect (l, 0).contains (x, y)) {
+        m_row = 0;
+        step_row (1, customization, act);
+        return act;
+      }
+      const auto check_swatches = [&] (int row,
+                                       std::size_t count,
+                                       std::size_t& slot) -> bool {
+        for (std::size_t i = 0; i < count; ++i) {
+          if (swatch_rect (l, row, i, count).contains (x, y)) {
+            m_row = row;
+            slot = i;
+            act.avatar_changed = true;
+            return true;
+          }
+        }
+        return false;
+      };
+      if (check_swatches (
+            1, customization_palettes::skins ().size (), customization.avatar.skin) ||
+          check_swatches (
+            2, customization_palettes::hairs ().size (), customization.avatar.hair) ||
+          check_swatches (
+            3, customization_palettes::caps ().size (), customization.avatar.cap) ||
+          check_swatches (4,
+                          customization_palettes::jackets ().size (),
+                          customization.avatar.jacket) ||
+          check_swatches (5,
+                          customization_palettes::trousers ().size (),
+                          customization.avatar.trousers) ||
+          check_swatches (
+            6, customization_palettes::packs ().size (), customization.avatar.pack))
+        return act;
+    } else {
+      if (stepper_left_rect (l, 0).contains (x, y)) {
+        m_row = 0;
+        step_row (-1, customization, act);
+        return act;
+      }
+      if (stepper_right_rect (l, 0).contains (x, y)) {
+        m_row = 0;
+        step_row (1, customization, act);
+        return act;
+      }
+      VehiclePaint& vp = customization.vehicle.active ();
+      const std::size_t paint_count =
+        customization_palettes::vehicle_paints ().size ();
+      for (std::size_t i = 0; i < paint_count; ++i) {
+        if (swatch_rect (l, 1, i, paint_count).contains (x, y)) {
+          m_row = 1;
+          vp.paint = i;
+          vp.touch ();
+          return act;
+        }
+      }
+      for (std::size_t i = 0; i < paint_finish_count; ++i) {
+        if (finish_pill_rect (l, 2, i).contains (x, y)) {
+          m_row = 2;
+          vp.finish = static_cast<PaintFinish> (i);
+          vp.touch ();
+          return act;
+        }
+      }
+      for (std::size_t i = 0; i < rim_style_count; ++i) {
+        if (swatch_rect (l, 3, i, rim_style_count).contains (x, y)) {
+          m_row = 3;
+          vp.rims = static_cast<RimStyle> (i);
+          vp.touch ();
+          return act;
+        }
+      }
+    }
+    return act;
+  }
+
+  void CustomizerScreen::handle_pointer_move (points_t x,
+                                              points_t y,
+                                              points_t dx,
+                                              points_t dy) {
+    if (!m_open)
+      return;
+    m_hover = std::pair { x, y };
+    if (!m_dragging)
+      return;
+    m_orbit_yaw -= (points_value (dx) * 0.0085f) * u::rad;
+    m_orbit_pitch =
+      std::clamp (m_orbit_pitch + (points_value (dy) * 0.0065f) * u::rad,
+                  0.04f * u::rad,
+                  0.58f * u::rad);
+  }
+
+  FrameCameraReading
+  CustomizerScreen::camera (const GameSession& session,
+                            const WorldGround& ground,
+                            const PlayerCustomization& customization) const {
+    const proportion_t blend = m_tab_blend;
+    const proportion_t inv_blend = 1.0f * proportion[one] - blend;
+    const position_t hiker_at = session.walker ().position ();
+    const position_t avatar_focus =
+      hiker_at +
+      quantity_cast<isq::position_vector> (displacement (Vec3 (0.0f, 1.02f, 0.0f)));
+    const position_t vehicle_focus = position (
+      position_value (m_vehicle_pos) * 0.78f +
+      position_value (hiker_at) * 0.22f + Vec3 (0.0f, 1.15f, 0.0f));
+    const position_t subject = position (
+      position_value (avatar_focus) * inv_blend.numerical_value_in (one) +
+      position_value (vehicle_focus) * blend.numerical_value_in (one));
+
+    const meters_t avatar_dist = 3.55f * u::m;
+    const meters_t veh_dist =
+      vehicle_showcase_distance (customization.vehicle.starting_vehicle);
+    const meters_t dist = avatar_dist * inv_blend.numerical_value_in (one) +
+                          veh_dist * blend.numerical_value_in (one);
+
+    const direction_t orbit_dir = rotate_y (m_showcase_fwd, m_orbit_yaw);
+    const direction_t away = unit_direction (
+      direction_value (orbit_dir) * libm::cos (m_orbit_pitch) +
+      Vec3 (0.0f, libm::sin (m_orbit_pitch), 0.0f));
+
+    // Offset look target slightly to camera-left so the hero subject sits
+    // cleanly in the open right 65% of the viewport beside the left panel.
+    const direction_t cam_right =
+      unit_direction (cross (Vec3 (0, 1, 0), direction_value (orbit_dir)));
+    const meters_t screen_shift = dist * 0.20f;
+    const position_t target =
+      subject -
+      quantity_cast<isq::position_vector> (along (cam_right, screen_shift));
+    position_t eye =
+      target + quantity_cast<isq::position_vector> (along (away, dist));
+
+    const meters_t ground_eye =
+      terrain::surface_elevation_value (ground.elevation (plan (eye))) * u::m;
+    const meters_t eye_y = std::max (
+      static_cast<float> (position_value (eye)[1]) * u::m,
+      ground_eye + 0.55f * u::m);
+    eye = at_height (plan (eye), eye_y);
+
+    const direction_t forward =
+      direction_of (quantity_cast<isq::displacement> (target - eye));
+    return {
+      .position = eye,
+      .forward = forward,
+      .view = Mat4::look_at (
+        position_value (eye), position_value (target), Vec3 (0, 1, 0)),
+      .field_of_view = 46.0f * u::deg,
+    };
+  }
+
+  void CustomizerScreen::draw (const Hud& hud,
+                               render::DrawList& dl,
+                               render::TextList& text,
+                               points_t width,
+                               points_t height,
+                               const PlayerCustomization& customization) const {
+    if (!m_open || !hud.font ())
+      return;
+
+    const PanelLayout l = compute_layout (width, height, m_tab);
+    const DisplayColor panel_bg (0.045f, 0.060f, 0.078f);
+    const DisplayColor border_col (0.94f, 0.96f, 0.99f);
+    const DisplayColor pill_bg (0.13f, 0.16f, 0.20f);
+    const DisplayColor pill_hover (0.20f, 0.24f, 0.30f);
+    const DisplayColor accent (0.93f, 0.70f, 0.26f);
+    const DisplayColor accent_hover (0.98f, 0.78f, 0.36f);
+    const DisplayColor ivory (0.96f, 0.96f, 0.94f);
+    const DisplayColor muted (0.72f, 0.76f, 0.80f);
+    const DisplayColor dark_ink (0.07f, 0.08f, 0.10f);
+
+    const auto hovered = [&] (const Rect& r) {
+      return m_hover && r.contains (m_hover->first, m_hover->second);
+    };
+
+    setup_hud_quads (dl);
+
+    // Subtle soft left gradient behind the panel for legibility over snow.
+    const points_t panel_w_scrim =
+      std::min (width, l.panel.x + l.panel.w + 64.0f * u::pt);
+    dl.begin (render::Prim::Quads);
+    dl.color (0.01f, 0.02f, 0.03f, 0.32f);
+    dl.vertex (0.0f, 0.0f);
+    dl.color (0.01f, 0.02f, 0.03f, 0.0f);
+    dl.vertex (points_value (panel_w_scrim), 0.0f);
+    dl.vertex (points_value (panel_w_scrim), points_value (height));
+    dl.color (0.01f, 0.02f, 0.03f, 0.32f);
+    dl.vertex (0.0f, points_value (height));
+    dl.end ();
+
+    // Main translucent frosted glass card.
+    fill_rect (dl, l.panel, panel_bg, 0.86f * opacity[one]);
+    stroke_rect (dl, l.panel, 1.0f * u::pt, border_col, 0.16f * opacity[one]);
+
+    // Header text.
+    const points_t header_y = l.panel.y + 22.0f * u::pt;
+    hud.draw_shaded (
+      text,
+      l.content_x,
+      header_y,
+      m_startup ? "NEW JOURNEY" : "WORKSHOP",
+      ui_style (9.5f * u::pt,
+                accent,
+                0.92f * opacity[one],
+                0.14f * scale_factor[one]));
+    hud.draw_shaded (
+      text,
+      l.content_x,
+      header_y + 24.0f * u::pt,
+      "Avatar & Ride",
+      ui_style (21.0f * u::pt,
+                ivory,
+                0.98f * opacity[one],
+                0.01f * scale_factor[one]));
+
+    // Segmented tabs.
+    const auto draw_tab = [&] (const Rect& r, const char* label, bool active) {
+      const DisplayColor bg =
+        active ? ivory : (hovered (r) ? pill_hover : pill_bg);
+      const opacity_t a = (active ? 0.95f : 0.82f) * opacity[one];
+      fill_rect (dl, r, bg, a);
+      if (!active)
+        stroke_rect (dl, r, 1.0f * u::pt, border_col, 0.14f * opacity[one]);
+      const render::TextStyle ts =
+        ui_style (12.5f * u::pt,
+                  active ? dark_ink : ivory,
+                  0.96f * opacity[one],
+                  0.04f * scale_factor[one]);
+      if (active)
+        hud.font ()->draw (text,
+                           points_value (r.x + 0.5f * r.w),
+                           points_value (r.y + 0.5f * r.h + 4.5f * u::pt),
+                           label,
+                           ts,
+                           render::TextAlign::Center);
+      else
+        hud.draw_shaded (text,
+                         r.x + 0.5f * r.w,
+                         r.y + 0.5f * r.h + 4.5f * u::pt,
+                         label,
+                         ts,
+                         render::TextAlign::Center);
+    };
+    draw_tab (l.tab_avatar, "Avatar", m_tab == Tab::Avatar);
+    draw_tab (l.tab_vehicle, "Vehicle", m_tab == Tab::Vehicle);
+
+    const auto draw_row_label = [&] (int row,
+                                     const char* label,
+                                     const char* value) {
+      const points_t y = l.rows_top + static_cast<float> (row) * l.row_step;
+      const bool focused = (m_row == row);
+      if (focused) {
+        const Rect bar { l.panel.x + 4.0f * u::pt,
+                         y + 1.0f * u::pt,
+                         3.0f * u::pt,
+                         l.row_step - 8.0f * u::pt };
+        fill_rect (dl, bar, accent, 0.90f * opacity[one]);
+      }
+      hud.draw_shaded (
+        text,
+        l.content_x,
+        y + 10.0f * u::pt,
+        label,
+        ui_style (10.5f * u::pt,
+                  focused ? ivory : muted,
+                  (focused ? 0.96f : 0.78f) * opacity[one],
+                  0.06f * scale_factor[one]));
+      hud.draw_shaded (
+        text,
+        l.content_x + l.content_w,
+        y + 10.0f * u::pt,
+        value,
+        ui_style (11.0f * u::pt,
+                  ivory,
+                  0.90f * opacity[one],
+                  0.02f * scale_factor[one]),
+        render::TextAlign::Right);
+    };
+
+    const auto draw_stepper = [&] (int row,
+                                   const char* label,
+                                   const std::string& value,
+                                   const char* badge) {
+      draw_row_label (row, label, badge);
+      const Rect left = stepper_left_rect (l, row);
+      const Rect right = stepper_right_rect (l, row);
+      const Rect mid { left.x + left.w + 4.0f * u::pt,
+                       left.y,
+                       l.content_w - 2.0f * left.w - 8.0f * u::pt,
+                       left.h };
+      fill_rect (dl,
+                 left,
+                 hovered (left) ? pill_hover : pill_bg,
+                 0.90f * opacity[one]);
+      fill_rect (dl,
+                 right,
+                 hovered (right) ? pill_hover : pill_bg,
+                 0.90f * opacity[one]);
+      fill_rect (dl, mid, pill_bg, 0.55f * opacity[one]);
+      stroke_rect (dl, left, 1.0f * u::pt, border_col, 0.14f * opacity[one]);
+      stroke_rect (dl, right, 1.0f * u::pt, border_col, 0.14f * opacity[one]);
+      const points_t cy = left.y + 0.5f * left.h + 4.5f * u::pt;
+      hud.draw_shaded (text,
+                       left.x + 0.5f * left.w,
+                       cy,
+                       "<",
+                       ui_style (13.0f * u::pt, ivory, 0.95f * opacity[one]),
+                       render::TextAlign::Center);
+      hud.draw_shaded (text,
+                       right.x + 0.5f * right.w,
+                       cy,
+                       ">",
+                       ui_style (13.0f * u::pt, ivory, 0.95f * opacity[one]),
+                       render::TextAlign::Center);
+      hud.draw_shaded (text,
+                       mid.x + 0.5f * mid.w,
+                       cy,
+                       value,
+                       ui_style (13.0f * u::pt,
+                                 ivory,
+                                 0.98f * opacity[one],
+                                 0.01f * scale_factor[one]),
+                       render::TextAlign::Center);
+    };
+
+    const auto draw_swatches = [&] (int row,
+                                    const char* label,
+                                    std::span<const SwatchOption> opts,
+                                    std::size_t active_idx,
+                                    bool first_is_factory = false) {
+      const std::size_t safe_idx = active_idx % opts.size ();
+      draw_row_label (row, label, opts[safe_idx].name);
+      for (std::size_t i = 0; i < opts.size (); ++i) {
+        const Rect sr = swatch_rect (l, row, i, opts.size ());
+        const bool on = (i == safe_idx);
+        const bool hov = hovered (sr);
+        if (first_is_factory && i == 0) {
+          // Split badge indicating factory signature paint.
+          const Rect half_l { sr.x, sr.y, 0.5f * sr.w, sr.h };
+          const Rect half_r { sr.x + 0.5f * sr.w, sr.y, 0.5f * sr.w, sr.h };
+          fill_rect (dl, half_l, DisplayColor (0.20f, 0.44f, 0.78f), 0.96f * opacity[one]);
+          fill_rect (dl, half_r, DisplayColor (0.82f, 0.84f, 0.86f), 0.96f * opacity[one]);
+        } else {
+          fill_rect (dl, sr, opts[i].colour, 0.98f * opacity[one]);
+        }
+        if (on) {
+          const Rect ring { sr.x - 1.5f * u::pt,
+                            sr.y - 1.5f * u::pt,
+                            sr.w + 3.0f * u::pt,
+                            sr.h + 3.0f * u::pt };
+          stroke_rect (dl, ring, 2.0f * u::pt, ivory, 0.98f * opacity[one]);
+        } else if (hov) {
+          stroke_rect (dl, sr, 1.5f * u::pt, ivory, 0.75f * opacity[one]);
+        } else {
+          stroke_rect (dl, sr, 1.0f * u::pt, dark_ink, 0.55f * opacity[one]);
+        }
+      }
+    };
+
+    if (m_tab == Tab::Avatar) {
+      const AvatarCustomization& a = customization.avatar;
+      draw_stepper (
+        0,
+        "OUTFIT PRESET",
+        customization_palettes::outfit_label (static_cast<Outfit> (a.preset)),
+        "8 styles");
+      draw_swatches (1, "SKIN", customization_palettes::skins (), a.skin);
+      draw_swatches (2, "HAIR", customization_palettes::hairs (), a.hair);
+      draw_swatches (3, "CAP", customization_palettes::caps (), a.cap);
+      draw_swatches (4, "JACKET", customization_palettes::jackets (), a.jacket);
+      draw_swatches (
+        5, "TROUSERS", customization_palettes::trousers (), a.trousers);
+      draw_swatches (6, "BACKPACK", customization_palettes::packs (), a.pack);
+    } else {
+      const VehicleCustomization& v = customization.vehicle;
+      const VehiclePaint& vp = v.active ();
+      const auto starters = customization_palettes::starter_vehicles ();
+      const std::string idx_badge =
+        std::to_string (starter_index_of (v.starting_vehicle) + 1) + " / " +
+        std::to_string (starters.size ());
+      draw_stepper (0,
+                    "STARTING RIDE",
+                    customization_palettes::vehicle_label (v.starting_vehicle),
+                    idx_badge.c_str ());
+      draw_swatches (1,
+                     "BODY PAINT",
+                     customization_palettes::vehicle_paints (),
+                     vp.paint,
+                     true);
+
+      // Paint Finish pills.
+      draw_row_label (
+        2, "PAINT FINISH", customization_palettes::finish_label (vp.finish));
+      for (std::size_t i = 0; i < paint_finish_count; ++i) {
+        const PaintFinish f = static_cast<PaintFinish> (i);
+        const Rect pr = finish_pill_rect (l, 2, i);
+        const bool on = (vp.finish == f);
+        fill_rect (dl,
+                   pr,
+                   on ? ivory : (hovered (pr) ? pill_hover : pill_bg),
+                   (on ? 0.94f : 0.84f) * opacity[one]);
+        if (!on)
+          stroke_rect (dl, pr, 1.0f * u::pt, border_col, 0.14f * opacity[one]);
+        const render::TextStyle ts =
+          ui_style (11.5f * u::pt,
+                    on ? dark_ink : ivory,
+                    0.96f * opacity[one],
+                    0.02f * scale_factor[one]);
+        if (on)
+          hud.font ()->draw (text,
+                             points_value (pr.x + 0.5f * pr.w),
+                             points_value (pr.y + 0.5f * pr.h + 4.0f * u::pt),
+                             customization_palettes::finish_label (f),
+                             ts,
+                             render::TextAlign::Center);
+        else
+          hud.draw_shaded (text,
+                           pr.x + 0.5f * pr.w,
+                           pr.y + 0.5f * pr.h + 4.0f * u::pt,
+                           customization_palettes::finish_label (f),
+                           ts,
+                           render::TextAlign::Center);
+      }
+
+      // Wheel Rim swatches.
+      draw_row_label (
+        3, "WHEEL RIMS", customization_palettes::rim_label (vp.rims));
+      for (std::size_t i = 0; i < rim_style_count; ++i) {
+        const RimStyle rim = static_cast<RimStyle> (i);
+        const Rect sr = swatch_rect (l, 3, i, rim_style_count);
+        const bool on = (vp.rims == rim);
+        fill_rect (dl,
+                   sr,
+                   customization_palettes::rim_swatch (rim),
+                   0.98f * opacity[one]);
+        if (on) {
+          const Rect ring { sr.x - 1.5f * u::pt,
+                            sr.y - 1.5f * u::pt,
+                            sr.w + 3.0f * u::pt,
+                            sr.h + 3.0f * u::pt };
+          stroke_rect (dl, ring, 2.0f * u::pt, ivory, 0.98f * opacity[one]);
+        } else if (hovered (sr)) {
+          stroke_rect (dl, sr, 1.5f * u::pt, ivory, 0.75f * opacity[one]);
+        } else {
+          stroke_rect (dl, sr, 1.0f * u::pt, dark_ink, 0.55f * opacity[one]);
+        }
+      }
+    }
+
+    // Footer buttons: Randomize + Start Adventure / Done.
+    fill_rect (dl,
+               l.btn_randomize,
+               hovered (l.btn_randomize) ? pill_hover : pill_bg,
+               0.92f * opacity[one]);
+    stroke_rect (
+      dl, l.btn_randomize, 1.0f * u::pt, border_col, 0.22f * opacity[one]);
+    hud.draw_shaded (
+      text,
+      l.btn_randomize.x + 0.5f * l.btn_randomize.w,
+      l.btn_randomize.y + 0.5f * l.btn_randomize.h + 4.5f * u::pt,
+      "Randomize",
+      ui_style (12.0f * u::pt,
+                ivory,
+                0.96f * opacity[one],
+                0.02f * scale_factor[one]),
+      render::TextAlign::Center);
+
+    fill_rect (dl,
+               l.btn_start,
+               hovered (l.btn_start) ? accent_hover : accent,
+               0.98f * opacity[one]);
+    hud.font ()->draw (
+      text,
+      points_value (l.btn_start.x + 0.5f * l.btn_start.w),
+      points_value (l.btn_start.y + 0.5f * l.btn_start.h + 4.5f * u::pt),
+      m_startup ? "Start Adventure" : "Done",
+      ui_style (13.0f * u::pt,
+                dark_ink,
+                0.98f * opacity[one],
+                0.02f * scale_factor[one]),
+      render::TextAlign::Center);
+
+    // Subtle bottom hint line across the open showcase area.
+    const points_t hint_x = l.panel.x + l.panel.w + 24.0f * u::pt;
+    const points_t hint_y = height - 18.0f * u::pt;
+    if (width - hint_x > 260.0f * u::pt) {
+      hud.draw_shaded (
+        text,
+        hint_x,
+        hint_y,
+        "Drag to rotate   ·   Tab switch   ·   R randomize   ·   Enter start   ·   Y reopen anytime",
+        ui_style (10.5f * u::pt,
+                  ivory,
+                  0.72f * opacity[one],
+                  0.02f * scale_factor[one]));
+    }
+
+    restore_hud_quads (dl);
+  }
+}

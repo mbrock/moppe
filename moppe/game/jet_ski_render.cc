@@ -149,8 +149,10 @@ namespace moppe::game {
     const Mat4 bars = bars_frame (ski, frame);
     if (rider)
       figure::draw (dl, pose_jet_ski_rider (ski, frame, bars), *rider);
-    if (pillion)
+    if (pillion) {
+      const figure::ScopedAvatar peer_guard (nullptr);
       figure::draw (dl, pose_jet_ski_pillion (ski, frame), *pillion);
+    }
 
     r.draw_mesh (*meshes.hull, frame, motion_base + 1);
     r.draw_mesh (*meshes.bars, bars, motion_base + 2);

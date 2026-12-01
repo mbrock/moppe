@@ -20,9 +20,11 @@
 
 namespace moppe::game {
   struct Companionship;
+  class CustomizerScreen;
   class GameSession;
   class GeneratedWorld;
   class OpeningDirector;
+  struct PlayerCustomization;
   struct SkyReading;
 
   // What the HUD reads of the world and of play.
@@ -42,6 +44,8 @@ namespace moppe::game {
     const SkyReading& sky;
     const WildfireSystem* wildfire = nullptr;
     const FireTruckEquip* fire_truck = nullptr;
+    const CustomizerScreen* customizer = nullptr;
+    const PlayerCustomization* customization = nullptr;
     seconds_t fire_notice_age = 100.0f * u::s;
   };
 

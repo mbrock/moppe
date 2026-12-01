@@ -12,6 +12,10 @@
 #include <span>
 #include <vector>
 
+namespace moppe::game {
+  struct AvatarCustomization;
+}
+
 namespace moppe::game::figure {
   // The hiker, modelled and rigged in models/hiker.blend and exported to
   // figure_mesh.cc by tools/figure/export.py. Pairs are left then right,
@@ -70,8 +74,20 @@ namespace moppe::game::figure {
   // The colour a paint of the model takes in an outfit.
   DisplayColor outfit_colour (std::size_t colour, Outfit outfit);
 
+  // Temporarily overrides figure::draw on the current thread with a custom
+  // avatar palette (used when drawing the local player, cleared for peers).
+  struct ScopedAvatar {
+    explicit ScopedAvatar (const AvatarCustomization* style) noexcept;
+    ~ScopedAvatar () noexcept;
+    ScopedAvatar (const ScopedAvatar&) = delete;
+    ScopedAvatar& operator= (const ScopedAvatar&) = delete;
+
+  private:
+    const AvatarCustomization* m_previous;
+  };
+
   // Skins the figure to `k` and draws it as smooth-shaded triangles,
-  // dressed in `outfit`.
+  // dressed in `outfit` (or the active ScopedAvatar when set).
   void draw (render::DrawList& dl,
              const AvatarSkeleton& k,
              Outfit outfit = Outfit::blue_jacket);

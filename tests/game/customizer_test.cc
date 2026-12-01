@@ -1,0 +1,210 @@
+#include <tests/test.hh>
+
+#include <moppe/game/customization.hh>
+#include <moppe/game/customizer.hh>
+#include <moppe/game/figure.hh>
+#include <moppe/game/model_mesh.hh>
+#include <moppe/game/pickup_model.hh>
+#include <moppe/render/draw.hh>
+
+#include <cmath>
+#include <cstddef>
+
+namespace {
+  using namespace moppe;
+  using namespace moppe::game;
+
+  bool near_color (const DisplayColor& a,
+                   const DisplayColor& b,
+                   proportion_t eps = 0.03f * proportion[one]) {
+    const proportion_t dr = std::fabs (a.red - b.red) * proportion[one];
+    const proportion_t dg = std::fabs (a.green - b.green) * proportion[one];
+    const proportion_t db = std::fabs (a.blue - b.blue) * proportion[one];
+    return dr <= eps && dg <= eps && db <= eps;
+  }
+
+  DisplayColor vertex_color (const render::Vertex& v) noexcept {
+    return {
+      static_cast<float> (v.color.r) / 255.0f,
+      static_cast<float> (v.color.g) / 255.0f,
+      static_cast<float> (v.color.b) / 255.0f,
+    };
+  }
+}
+
+MOPPE_TEST (customization_avatar_slots_and_fixed_materials) {
+  AvatarCustomization custom =
+    AvatarCustomization::from_outfit (Outfit::blue_jacket);
+  MOPPE_CHECK (custom.nearest_outfit () == Outfit::blue_jacket);
+
+  // Switch individual slots and verify primary + shaded variants follow.
+  custom.skin = 4;
+  custom.hair = 2;
+  custom.cap = 1;
+  custom.jacket = 7; // Lingonberry
+  custom.trousers = 3;
+  custom.pack = 2;
+
+  const DisplayColor fallback (0.11f, 0.22f, 0.33f);
+  const DisplayColor expected_jacket =
+    customization_palettes::jackets ()[7].colour;
+  const DisplayColor actual_jacket = custom.paint_for ("jacket", fallback);
+  const DisplayColor actual_jacket_dark =
+    custom.paint_for ("jacket_dark", fallback);
+  const proportion_t tight = 0.001f * proportion[one];
+  MOPPE_CHECK (near_color (actual_jacket, expected_jacket, tight));
+  MOPPE_CHECK (actual_jacket_dark.red < actual_jacket.red);
+  MOPPE_CHECK (custom.nearest_outfit () == Outfit::berry_jacket);
+
+  // Fixed materials (eyes, glint, sandals, buckles) must stay untouched.
+  MOPPE_CHECK (near_color (custom.paint_for ("eye", fallback), fallback, tight));
+  MOPPE_CHECK (
+    near_color (custom.paint_for ("glint", fallback), fallback, tight));
+  MOPPE_CHECK (
+    near_color (custom.paint_for ("buckle", fallback), fallback, tight));
+  MOPPE_CHECK (
+    near_color (custom.paint_for ("sandal", fallback), fallback, tight));
+}
+
+MOPPE_TEST (customization_scoped_avatar_nesting) {
+  AvatarCustomization custom =
+    AvatarCustomization::from_outfit (Outfit::berry_jacket);
+  custom.jacket = 3; // Sun Ochre
+  const DisplayColor ochre = customization_palettes::jackets ()[3].colour;
+
+  AvatarSkeleton skel;
+  skel.pelvis = position (Vec3 (0, 0.9f, 0));
+  skel.waist = position (Vec3 (0, 1.05f, 0));
+  skel.chest = position (Vec3 (0, 1.35f, 0));
+  skel.neck = position (Vec3 (0, 1.50f, 0));
+  skel.head = position (Vec3 (0, 1.65f, 0));
+
+  render::DrawList dl_custom;
+  {
+    const figure::ScopedAvatar guard (&custom);
+    figure::draw (dl_custom, skel, Outfit::blue_jacket);
+  }
+  render::DrawList dl_peer;
+  {
+    const figure::ScopedAvatar outer (&custom);
+    const figure::ScopedAvatar peer_guard (nullptr);
+    figure::draw (dl_peer, skel, Outfit::blue_jacket);
+  }
+
+  const proportion_t tol = 0.03f * proportion[one];
+  bool custom_has_ochre = false;
+  for (const render::Vertex& v : dl_custom.vertices ()) {
+    if (near_color (vertex_color (v), ochre, tol)) {
+      custom_has_ochre = true;
+      break;
+    }
+  }
+  bool peer_has_ochre = false;
+  for (const render::Vertex& v : dl_peer.vertices ()) {
+    if (near_color (vertex_color (v), ochre, tol)) {
+      peer_has_ochre = true;
+      break;
+    }
+  }
+  MOPPE_CHECK (custom_has_ochre);
+  MOPPE_CHECK (!peer_has_ochre);
+}
+
+MOPPE_TEST (customization_vehicle_per_machine_and_paint_remap) {
+  VehicleCustomization vc;
+  MOPPE_CHECK (vc.starting_vehicle == Machine::pickup);
+  MOPPE_CHECK (!vc.active ().has_visual_override ());
+  MOPPE_CHECK (
+    !model_mesh::paint_style_for (&vc.active (), model_mesh::PaintTarget::Body)
+       .has_value ());
+  MOPPE_CHECK (
+    !model_mesh::paint_style_for (&vc.active (), model_mesh::PaintTarget::Wheel)
+       .has_value ());
+
+  // Customize only the pickup; jeep remains untouched factory stock.
+  VehiclePaint& pickup_paint = vc.active ();
+  pickup_paint.paint = 2; // Racing Red
+  pickup_paint.finish = PaintFinish::Metallic;
+  pickup_paint.rims = RimStyle::RallyGold;
+  pickup_paint.touch ();
+  MOPPE_CHECK (pickup_paint.revision == 1u);
+  MOPPE_CHECK (pickup_paint.has_visual_override ());
+  MOPPE_CHECK (!vc.of (Machine::jeep).has_visual_override ());
+
+  const auto body_style =
+    model_mesh::paint_style_for (&pickup_paint, model_mesh::PaintTarget::Body);
+  const auto wheel_style =
+    model_mesh::paint_style_for (&pickup_paint, model_mesh::PaintTarget::Wheel);
+  MOPPE_CHECK (body_style.has_value ());
+  MOPPE_CHECK (wheel_style.has_value ());
+
+  // Record pickup body stock vs custom painted: body panels turn red while
+  // dark tires/chassis and bright neutral chrome remain intact.
+  render::DrawList dl_stock;
+  model_mesh::record (dl_stock, pickup_model::body, false, nullptr);
+  render::DrawList dl_red;
+  model_mesh::record (dl_red, pickup_model::body, false, &*body_style);
+  MOPPE_CHECK (dl_stock.vertices ().size () == dl_red.vertices ().size ());
+
+  std::size_t blue_stock = 0;
+  std::size_t red_custom = 0;
+  std::size_t chrome_unchanged = 0;
+  for (std::size_t i = 0; i < dl_stock.vertices ().size (); ++i) {
+    const DisplayColor s = vertex_color (dl_stock.vertices ()[i]);
+    const DisplayColor c = vertex_color (dl_red.vertices ()[i]);
+    if (s.blue > s.red + 0.25f)
+      ++blue_stock;
+    if (c.red > c.blue + 0.25f && s.blue > s.red + 0.25f)
+      ++red_custom;
+    if (s.red > 0.78f && s.green > 0.78f && s.blue > 0.78f &&
+        near_color (s, c, 0.03f * proportion[one]))
+      ++chrome_unchanged;
+  }
+  MOPPE_CHECK (blue_stock > 100u);
+  MOPPE_CHECK (red_custom > 100u);
+  MOPPE_CHECK (chrome_unchanged > 50u);
+
+  // Record pickup wheel stock vs Rally Gold rims: dark rubber tyre stays dark
+  // while the steel rim turns gold.
+  render::DrawList dl_wheel_stock;
+  model_mesh::record (dl_wheel_stock, pickup_model::wheel, false, nullptr);
+  render::DrawList dl_wheel_gold;
+  model_mesh::record (
+    dl_wheel_gold, pickup_model::wheel, false, &*wheel_style);
+  MOPPE_CHECK (dl_wheel_stock.vertices ().size () ==
+               dl_wheel_gold.vertices ().size ());
+
+  std::size_t tyre_dark_kept = 0;
+  std::size_t rim_gold_painted = 0;
+  const DisplayColor gold =
+    customization_palettes::rim_swatch (RimStyle::RallyGold);
+  for (std::size_t i = 0; i < dl_wheel_stock.vertices ().size (); ++i) {
+    const DisplayColor s = vertex_color (dl_wheel_stock.vertices ()[i]);
+    const DisplayColor c = vertex_color (dl_wheel_gold.vertices ()[i]);
+    if (s.red < 0.12f && s.green < 0.12f && s.blue < 0.12f && c.red < 0.12f)
+      ++tyre_dark_kept;
+    if (near_color (c, gold, 0.05f * proportion[one]))
+      ++rim_gold_painted;
+  }
+  MOPPE_CHECK (tyre_dark_kept > 50u);
+  MOPPE_CHECK (rim_gold_painted > 20u);
+}
+
+MOPPE_TEST (customization_randomize_produces_valid_indices) {
+  PlayerCustomization pc;
+  for (std::uint32_t seed = 1; seed <= 12; ++seed) {
+    pc.avatar.randomize (seed);
+    MOPPE_CHECK (pc.avatar.skin < customization_palettes::skins ().size ());
+    MOPPE_CHECK (pc.avatar.hair < customization_palettes::hairs ().size ());
+    MOPPE_CHECK (pc.avatar.cap < customization_palettes::caps ().size ());
+    MOPPE_CHECK (pc.avatar.jacket < customization_palettes::jackets ().size ());
+    MOPPE_CHECK (pc.avatar.trousers <
+                 customization_palettes::trousers ().size ());
+    MOPPE_CHECK (pc.avatar.pack < customization_palettes::packs ().size ());
+
+    pc.vehicle.randomize (seed * 37u);
+    MOPPE_CHECK (pc.vehicle.active ().paint <
+                 customization_palettes::vehicle_paints ().size ());
+    MOPPE_CHECK (pc.vehicle.active ().paint != 0u);
+  }
+}

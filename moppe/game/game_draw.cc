@@ -4,6 +4,7 @@
 
 #include <moppe/game/animal_render.hh>
 #include <moppe/game/caddy_render.hh>
+#include <moppe/game/figure.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/glider_render.hh>
@@ -245,13 +246,15 @@ namespace moppe {
           riders[static_cast<std::size_t> (*seat)].passenger =
             m_company.active_outfits[i];
       }
+      const figure::ScopedAvatar local_avatar (&m_customization.avatar);
       draw_fleet ({ .r = r,
                     .dl = m_world_dl,
                     .time = frame.lighting.time,
                     .rod = actors.helm_rod,
                     .blob = &m_blob,
                     .surface = &surface (),
-                    .fire_truck = &m_fire_truck_equip },
+                    .fire_truck = &m_fire_truck_equip,
+                    .vehicle_style = &m_customization.vehicle },
                   actors.fleet,
                   riders,
                   0);

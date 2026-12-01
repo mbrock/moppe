@@ -1,3 +1,4 @@
+#include <moppe/game/customization.hh>
 #include <moppe/game/figure.hh>
 
 #include <vector>
@@ -236,6 +237,19 @@ namespace moppe::game::figure {
       } };
   }
 
+  namespace {
+    thread_local const AvatarCustomization* active_avatar = nullptr;
+  }
+
+  ScopedAvatar::ScopedAvatar (const AvatarCustomization* style) noexcept
+      : m_previous (active_avatar) {
+    active_avatar = style;
+  }
+
+  ScopedAvatar::~ScopedAvatar () noexcept {
+    active_avatar = m_previous;
+  }
+
   DisplayColor outfit_colour (std::size_t colour, Outfit outfit) {
     const std::size_t index = static_cast<std::size_t> (outfit);
     if (index > 0 && index < outfit_count)
@@ -255,8 +269,22 @@ namespace moppe::game::figure {
             outfits[o].push_back (outfit_colour (c, static_cast<Outfit> (o)));
         return outfits;
       }();
-    const std::vector<DisplayColor>& paints =
-      wardrobe[static_cast<std::size_t> (outfit) % outfit_count];
+
+    const std::vector<DisplayColor>* paints_ptr =
+      &wardrobe[static_cast<std::size_t> (outfit) % outfit_count];
+    if (active_avatar) {
+      static thread_local AvatarCustomization cached_style {};
+      static thread_local std::vector<DisplayColor> cached_paints;
+      if (cached_paints.empty () || cached_style != *active_avatar) {
+        cached_style = *active_avatar;
+        cached_paints.resize (colours.size ());
+        for (std::size_t c = 0; c < colours.size (); ++c)
+          cached_paints[c] =
+            active_avatar->paint_for (colour_names[c], colours[c]);
+      }
+      paints_ptr = &cached_paints;
+    }
+    const std::vector<DisplayColor>& paints = *paints_ptr;
 
     static thread_local std::vector<Vec3> points, normals;
     skin (k, points, normals);

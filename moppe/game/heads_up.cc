@@ -6,6 +6,7 @@
 #include <moppe/game/bus_render.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/companionship.hh>
+#include <moppe/game/customizer.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
@@ -1280,6 +1281,9 @@ namespace moppe::game {
             opacity[one],
           width,
           height);
+    } else if (visibility.game_hud && w.customizer && w.customizer->open () &&
+               w.customization) {
+      w.customizer->draw (hud, dl, text, width, height, *w.customization);
     } else if (visibility.game_hud && multiplayer_open) {
       hud.draw_multiplayer_menu (dl, text, width, height, multiplayer_view (w));
     } else if (visibility.game_hud && cheat_open) {

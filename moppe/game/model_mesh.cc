@@ -4,12 +4,15 @@
 #include <moppe/gfx/mat4.hh>
 #include <moppe/platform/platform.hh>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <fstream>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace moppe::game::model_mesh {
   namespace {
@@ -69,6 +72,100 @@ namespace moppe::game::model_mesh {
       cache.model = std::move (loaded);
       return *cache.model;
     }
+    thread_local const VehiclePaint* active_style = nullptr;
+
+    struct PaintHsv {
+      degrees_t hue = 0.0f * u::deg;
+      proportion_t chroma = 0.0f * proportion[one];
+      proportion_t value = 0.0f * proportion[one];
+    };
+
+    PaintHsv rgb_to_hsv (const Vec3& c) noexcept {
+      const proportion_t hi =
+        std::max ({ static_cast<float> (c[0]),
+                    static_cast<float> (c[1]),
+                    static_cast<float> (c[2]) }) *
+        proportion[one];
+      const proportion_t lo =
+        std::min ({ static_cast<float> (c[0]),
+                    static_cast<float> (c[1]),
+                    static_cast<float> (c[2]) }) *
+        proportion[one];
+      const proportion_t chroma = hi - lo;
+      degrees_t hue = 0.0f * u::deg;
+      if (chroma > 1e-4f * proportion[one]) {
+        const proportion_t r = static_cast<float> (c[0]) * proportion[one];
+        const proportion_t g = static_cast<float> (c[1]) * proportion[one];
+        const proportion_t b = static_cast<float> (c[2]) * proportion[one];
+        if (hi == r)
+          hue = (std::fmod (((g - b) / chroma).numerical_value_in (one) + 6.0f,
+                            6.0f) *
+                 60.0f) *
+                u::deg;
+        else if (hi == g)
+          hue = ((((b - r) / chroma).numerical_value_in (one) + 2.0f) * 60.0f) *
+                u::deg;
+        else
+          hue = ((((r - g) / chroma).numerical_value_in (one) + 4.0f) * 60.0f) *
+                u::deg;
+      }
+      return { hue, chroma, hi };
+    }
+
+    degrees_t hue_distance (degrees_t a, degrees_t b) noexcept {
+      const degrees_t d =
+        std::fabs ((a - b).numerical_value_in (u::deg)) * u::deg;
+      return d > 180.0f * u::deg ? 360.0f * u::deg - d : d;
+    }
+
+    struct ResolvedPaint {
+      DisplayColor colour;
+      proportion_t metallic;
+      proportion_t roughness;
+      proportion_t coat;
+      proportion_t sheen;
+      proportion_t coat_roughness;
+    };
+  }
+
+  std::optional<PaintStyle> paint_style_for (const VehiclePaint* custom,
+                                             PaintTarget target) noexcept {
+    if (!custom || !custom->has_visual_override ())
+      return std::nullopt;
+    if (target == PaintTarget::Body) {
+      const bool custom_paint = custom->paint != 0;
+      const bool custom_finish = custom->finish != PaintFinish::Gloss;
+      if (!custom_paint && !custom_finish)
+        return std::nullopt;
+      PaintStyle style;
+      style.target = PaintTarget::Body;
+      if (custom_paint) {
+        const auto paints = customization_palettes::vehicle_paints ();
+        style.body_colour = paints[custom->paint % paints.size ()].colour;
+      }
+      style.finish = custom->finish;
+      style.override_finish = custom_paint || custom_finish;
+      return style;
+    }
+    if (custom->rims == RimStyle::Stock)
+      return std::nullopt;
+    PaintStyle style;
+    style.target = PaintTarget::Wheel;
+    style.rims = custom->rims;
+    return style;
+  }
+
+  ScopedVehicleStyle::ScopedVehicleStyle (const VehiclePaint* style) noexcept
+      : m_previous (active_style) {
+    active_style = style;
+  }
+
+  ScopedVehicleStyle::~ScopedVehicleStyle () noexcept {
+    active_style = m_previous;
+  }
+
+  const VehiclePaint* active_vehicle_style () noexcept {
+    return active_style;
   }
 
   void clear_cache () {
@@ -78,7 +175,10 @@ namespace moppe::game::model_mesh {
     cache.model.reset ();
   }
 
-  void record (render::DrawList& dl, const Mesh& mesh, bool reversed) {
+  void record (render::DrawList& dl,
+               const Mesh& mesh,
+               bool reversed,
+               const PaintStyle* style) {
     ModelCache& cache = model_cache ();
     const std::lock_guard lock (cache.mutex);
     const LoadedModel& loaded =
@@ -131,6 +231,170 @@ namespace moppe::game::model_mesh {
     const proportion_t opaque = 1.0f * proportion[one];
     const std::size_t end_triangle =
       static_cast<std::size_t> (mesh.first_triangle) + mesh.triangle_count;
+
+    // Pre-resolve every paint slot when a live PaintStyle override is active.
+    std::vector<ResolvedPaint> resolved;
+    if (style) {
+      const std::size_t n = loaded.paints.size ();
+      resolved.resize (n);
+      std::vector<std::size_t> counts (n, 0);
+      for (std::size_t t = mesh.first_triangle; t < end_triangle; ++t) {
+        const std::size_t p = paint_ids[t].numerical_value_in (one);
+        if (p < n)
+          ++counts[p];
+      }
+      for (std::size_t p = 0; p < n; ++p) {
+        const auto& rgb = colours[p].numerical_value_ref_in (one);
+        resolved[p] = {
+          .colour = DisplayColor (rgb[0], rgb[1], rgb[2]),
+          .metallic = metallics[p],
+          .roughness = roughnesses[p],
+          .coat = coats[p],
+          .sheen = sheens[p],
+          .coat_roughness = coat_roughnesses[p],
+        };
+      }
+
+      if (style->target == PaintTarget::Body) {
+        const auto is_candidate = [&] (std::size_t p, bool allow_neutral) {
+          if (unlits[p].numerical_value_in (one) != 0)
+            return false;
+          if (transmissions[p] > 0.35f * proportion[one])
+            return false;
+          if (sheens[p] > 0.15f * proportion[one])
+            return false;
+          const PaintHsv hsv =
+            rgb_to_hsv (colours[p].numerical_value_ref_in (one));
+          if (hsv.value < 0.18f * proportion[one])
+            return false;
+          if (metallics[p] > 0.70f * proportion[one] &&
+              hsv.chroma < 0.12f * proportion[one])
+            return false;
+          if (!allow_neutral)
+            return hsv.chroma >= 0.08f * proportion[one];
+          return coats[p] >= 0.30f * proportion[one] &&
+                 hsv.value >= 0.30f * proportion[one];
+        };
+
+        std::optional<std::size_t> dom;
+        std::size_t best_count = 0;
+        for (const bool allow_neutral : { false, true }) {
+          for (std::size_t p = 0; p < n; ++p) {
+            if (counts[p] > best_count && is_candidate (p, allow_neutral)) {
+              best_count = counts[p];
+              dom = p;
+            }
+          }
+          if (dom)
+            break;
+        }
+
+        if (dom) {
+          const PaintHsv dom_hsv =
+            rgb_to_hsv (colours[*dom].numerical_value_ref_in (one));
+          const bool dom_neutral = dom_hsv.chroma < 0.08f * proportion[one];
+          for (std::size_t p = 0; p < n; ++p) {
+            if (!is_candidate (p, dom_neutral))
+              continue;
+            const PaintHsv hsv =
+              rgb_to_hsv (colours[p].numerical_value_ref_in (one));
+            const bool same_family =
+              (p == *dom) ||
+              (!dom_neutral && hsv.chroma >= 0.07f * proportion[one] &&
+               hue_distance (hsv.hue, dom_hsv.hue) <= 32.0f * u::deg);
+            if (!same_family)
+              continue;
+
+            if (style->body_colour) {
+              const scale_factor_t shade =
+                std::clamp ((hsv.value /
+                             std::max (0.12f * proportion[one], dom_hsv.value))
+                              .numerical_value_in (one),
+                            0.58f,
+                            1.12f) *
+                scale_factor[one];
+              const DisplayColor scaled =
+                scale_display (*style->body_colour, shade);
+              resolved[p].colour = {
+                std::clamp (scaled.red, 0.0f, 1.0f),
+                std::clamp (scaled.green, 0.0f, 1.0f),
+                std::clamp (scaled.blue, 0.0f, 1.0f),
+              };
+            }
+            if (style->override_finish) {
+              switch (style->finish) {
+              case PaintFinish::Gloss:
+                resolved[p].metallic = 0.18f * proportion[one];
+                resolved[p].roughness = 0.24f * proportion[one];
+                resolved[p].coat = 0.85f * proportion[one];
+                resolved[p].coat_roughness = 0.04f * proportion[one];
+                break;
+              case PaintFinish::Metallic:
+                resolved[p].metallic = 0.72f * proportion[one];
+                resolved[p].roughness = 0.20f * proportion[one];
+                resolved[p].coat = 0.90f * proportion[one];
+                resolved[p].coat_roughness = 0.05f * proportion[one];
+                break;
+              case PaintFinish::Matte:
+                resolved[p].metallic = 0.04f * proportion[one];
+                resolved[p].roughness = 0.74f * proportion[one];
+                resolved[p].coat = 0.0f * proportion[one];
+                resolved[p].coat_roughness = 0.40f * proportion[one];
+                break;
+              }
+            }
+          }
+        }
+      } else if (style->target == PaintTarget::Wheel &&
+                 style->rims != RimStyle::Stock) {
+        const DisplayColor rim_col =
+          customization_palettes::rim_swatch (style->rims);
+        proportion_t rim_met = 0.75f * proportion[one];
+        proportion_t rim_rough = 0.24f * proportion[one];
+        proportion_t rim_coat = 0.50f * proportion[one];
+        switch (style->rims) {
+        case RimStyle::Chrome:
+          rim_met = 0.96f * proportion[one];
+          rim_rough = 0.09f * proportion[one];
+          rim_coat = 0.65f * proportion[one];
+          break;
+        case RimStyle::MatteBlack:
+          rim_met = 0.12f * proportion[one];
+          rim_rough = 0.68f * proportion[one];
+          rim_coat = 0.05f * proportion[one];
+          break;
+        case RimStyle::RallyGold:
+          rim_met = 0.78f * proportion[one];
+          rim_rough = 0.22f * proportion[one];
+          rim_coat = 0.70f * proportion[one];
+          break;
+        case RimStyle::ArcticWhite:
+          rim_met = 0.08f * proportion[one];
+          rim_rough = 0.26f * proportion[one];
+          rim_coat = 0.80f * proportion[one];
+          break;
+        case RimStyle::Stock:
+          break;
+        }
+        for (std::size_t p = 0; p < n; ++p) {
+          if (unlits[p].numerical_value_in (one) != 0 ||
+              transmissions[p] > 0.35f * proportion[one])
+            continue;
+          const PaintHsv hsv =
+            rgb_to_hsv (colours[p].numerical_value_ref_in (one));
+          // Rubber tyres are dark and matte; metal rims/hubs are brighter or
+          // metallic.
+          if (hsv.value < 0.20f * proportion[one] &&
+              metallics[p] < 0.25f * proportion[one])
+            continue;
+          resolved[p].colour = rim_col;
+          resolved[p].metallic = rim_met;
+          resolved[p].roughness = rim_rough;
+          resolved[p].coat = rim_coat;
+        }
+      }
+    }
+
     for (const bool clear : { false, true }) {
       if (clear && !has_glass)
         break;
@@ -147,15 +411,22 @@ namespace moppe::game::model_mesh {
         if (has_glass && see_through (p) != clear)
           continue;
         dl.lit (unlits[p].numerical_value_in (one) == 0);
-        const auto& rgb = colours[p].numerical_value_ref_in (one);
         const proportion_t transmission = transmissions[p];
-        dl.color (DisplayColor (rgb[0], rgb[1], rgb[2]),
-                  clear ? opaque - 0.7f * transmission : opaque);
-        dl.material (metallics[p],
-                     roughnesses[p],
-                     coats[p],
-                     sheens[p],
-                     coat_roughnesses[p]);
+        if (!resolved.empty ()) {
+          const ResolvedPaint& rp = resolved[p];
+          dl.color (rp.colour, clear ? opaque - 0.7f * transmission : opaque);
+          dl.material (
+            rp.metallic, rp.roughness, rp.coat, rp.sheen, rp.coat_roughness);
+        } else {
+          const auto& rgb = colours[p].numerical_value_ref_in (one);
+          dl.color (DisplayColor (rgb[0], rgb[1], rgb[2]),
+                    clear ? opaque - 0.7f * transmission : opaque);
+          dl.material (metallics[p],
+                       roughnesses[p],
+                       coats[p],
+                       sheens[p],
+                       coat_roughnesses[p]);
+        }
         const std::array<std::uint16_t, 3> corners {
           corner_as[t].numerical_value_in (one),
           reversed ? corner_cs[t].numerical_value_in (one)
@@ -191,10 +462,26 @@ namespace moppe::game::model_mesh {
     dl.worn (-1.0f);
   }
 
-  render::MeshPtr bake (render::Renderer& r, const Mesh& mesh) {
+  render::MeshPtr bake (render::Renderer& r,
+                        const Mesh& mesh,
+                        const PaintStyle* style) {
     render::DrawList dl;
-    record (dl, mesh);
+    record (dl, mesh, false, style);
     return r.create_mesh (dl);
+  }
+
+  render::MeshPtr bake_body (render::Renderer& r,
+                             const Mesh& mesh,
+                             const VehiclePaint* custom) {
+    const auto style = paint_style_for (custom, PaintTarget::Body);
+    return bake (r, mesh, style ? &*style : nullptr);
+  }
+
+  render::MeshPtr bake_wheel (render::Renderer& r,
+                              const Mesh& mesh,
+                              const VehiclePaint* custom) {
+    const auto style = paint_style_for (custom, PaintTarget::Wheel);
+    return bake (r, mesh, style ? &*style : nullptr);
   }
 
   Mat4 body_frame (const position_t& position,

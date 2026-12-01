@@ -59,7 +59,40 @@ namespace moppe {
 
     void MoppeGame::sync_pointer_capture () const {
       platform::set_pointer_captured (!m_pointer_free &&
-                                      !m_heads_up.map.open ());
+                                      !m_heads_up.map.open () &&
+                                      !m_customizer.open ());
+    }
+
+    void MoppeGame::open_customizer (bool startup, CustomizerScreen::Tab tab) {
+      if (!m_ready)
+        return;
+      m_heads_up.cheat_open = false;
+      m_heads_up.multiplayer_open = false;
+      m_heads_up.map.show (MapSheet::View::Closed);
+      m_way_back.stop ();
+      m_opening.stop ();
+      m_live_input.clear ();
+      const direction_t sun = sun_direction_for (m_sky.sky ().sun_height);
+      m_customizer.begin (
+        session (), world_ground (), sun, m_customization, startup, tab);
+      m_company.outfit = m_customization.avatar.nearest_outfit ();
+      sync_pointer_capture ();
+      m_teleport_cut = true;
+    }
+
+    void MoppeGame::apply_customizer_action (
+      const CustomizerScreen::Action& action) {
+      if (action.avatar_changed)
+        m_company.outfit = m_customization.avatar.nearest_outfit ();
+      if (action.vehicle_changed)
+        m_customizer.stage_vehicle (
+          session (), world_ground (), m_customization.vehicle.starting_vehicle);
+      if (action.finished) {
+        m_customizer.finish (session (), world_ground (), m_customization);
+        sync_pointer_capture ();
+        m_live_input.clear ();
+        m_teleport_cut = true;
+      }
     }
 
     void MoppeGame::pointer_move (points_t x,
@@ -67,6 +100,12 @@ namespace moppe {
                                   points_t dx,
                                   points_t dy) {
       m_heads_up.map_pointer = std::pair { x, y };
+      if (m_ready && m_customizer.open ()) {
+        const platform::Insets safe_insets = platform::safe_insets ();
+        m_customizer.handle_pointer_move (
+          x - safe_insets.left, y - safe_insets.top, dx, dy);
+        return;
+      }
       if (m_ready && !m_pointer_free && !m_heads_up.map.open ())
         m_live_input.look (dx, dy);
     }
@@ -76,6 +115,25 @@ namespace moppe {
                                     points_t x,
                                     points_t y) {
       m_heads_up.map_pointer = std::pair { x, y };
+      if (m_ready && m_customizer.open () && m_renderer) {
+        const platform::Insets safe_insets = platform::safe_insets ();
+        const points_t width =
+          static_cast<float> (m_renderer->width_pts ()) * u::pt -
+          (safe_insets.left + safe_insets.right);
+        const points_t height =
+          static_cast<float> (m_renderer->height_pts ()) * u::pt -
+          (safe_insets.top + safe_insets.bottom);
+        const CustomizerScreen::Action action =
+          m_customizer.handle_pointer_button (button,
+                                              down,
+                                              x - safe_insets.left,
+                                              y - safe_insets.top,
+                                              width,
+                                              height,
+                                              m_customization);
+        apply_customizer_action (action);
+        return;
+      }
       if (!down || button != platform::PointerButton::Secondary || !m_ready ||
           logic ().m_game_over || m_opening.active () || !m_renderer ||
           !m_heads_up.map.open ())
@@ -175,6 +233,12 @@ namespace moppe {
       if (opening.left)
         leave_cinematic ();
       if (opening.played) {
+        update_frame_flare ();
+        return;
+      }
+
+      if (m_customizer.open ()) {
+        m_customizer.tick (dt);
         update_frame_flare ();
         return;
       }
@@ -583,6 +647,20 @@ namespace moppe {
         return;
       }
 
+      if (m_customizer.open ()) {
+        const CustomizerScreen::Action action =
+          m_customizer.handle_key (k, down, m_customization);
+        apply_customizer_action (action);
+        return;
+      }
+
+      // Y opens the Avatar & Vehicle Customizer anytime during play.
+      if (k == Key::Y && down && !m_heads_up.multiplayer_open &&
+          !m_heads_up.cheat_open) {
+        open_customizer (false);
+        return;
+      }
+
       // J opens the multiplayer menu: connect on LAN, open/join a relay
       // room, or disconnect.
       if (k == Key::J && down) {
@@ -756,7 +834,13 @@ namespace moppe {
         .sky = m_sky.sky (),
         .water = generated_world ().water_view (),
       };
-      if (m_way_back.active () && !cinematic) {
+      if (m_customizer.open () && !cinematic) {
+        input.selected_camera =
+          m_customizer.camera (session (), world_ground (), m_customization);
+        input.scene = FrameSceneMode::Gameplay;
+        input.reveal_player = true;
+        input.capture_field_of_view = input.selected_camera.field_of_view;
+      } else if (m_way_back.active () && !cinematic) {
         camera.field_of_view = gameplay_field_of_view (input);
         input.selected_camera = m_way_back.camera (camera, world_ground ());
         input.scene = FrameSceneMode::Cinematic;
@@ -831,6 +915,7 @@ namespace moppe {
     }
 
     void MoppeGame::regenerate_world () {
+      m_customizer.abort (session ());
       close_multiplayer_menu ();
       m_company.forget ();
       m_way_back.stop ();

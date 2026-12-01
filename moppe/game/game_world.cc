@@ -732,7 +732,43 @@ namespace moppe {
       const bool automated = (m_capture.taking_still () && !posed) ||
                              moppe::environment ("MOPPE_DEMO") ||
                              moppe::environment ("MOPPE_WALK");
-      if (posed || (!automated && !m_skip_cinematic_requested)) {
+      const char* customizer_env = moppe::environment ("MOPPE_CUSTOMIZER");
+      const bool forced_customizer =
+        customizer_env && std::string_view (customizer_env) != "0" &&
+        std::string_view (customizer_env) != "off" &&
+        std::string_view (customizer_env) != "none";
+      const bool disabled_customizer =
+        customizer_env && (std::string_view (customizer_env) == "0" ||
+                           std::string_view (customizer_env) == "off" ||
+                           std::string_view (customizer_env) == "none");
+      const bool opening_none = list && std::string_view (list) == "none";
+
+      if (moppe::environment ("MOPPE_CUSTOMIZER_DEMO")) {
+        // Stage a distinctive custom look (custom jacket/cap/hair + customized
+        // racing-red metallic pickup with gold rims) for visual verification.
+        m_customization.avatar.skin = 2;
+        m_customization.avatar.hair = 2;
+        m_customization.avatar.cap = 2;
+        m_customization.avatar.jacket = 7;
+        m_customization.avatar.trousers = 1;
+        m_customization.avatar.pack = 3;
+        m_customization.vehicle.starting_vehicle = Machine::pickup;
+        VehiclePaint& vp = m_customization.vehicle.active ();
+        vp.paint = 2; // Racing Red
+        vp.finish = PaintFinish::Metallic;
+        vp.rims = RimStyle::RallyGold;
+        vp.touch ();
+        m_company.outfit = m_customization.avatar.nearest_outfit ();
+      }
+
+      if (forced_customizer ||
+          (!posed && !automated && !opening_none && !disabled_customizer)) {
+        const CustomizerScreen::Tab initial_tab =
+          (customizer_env && std::string_view (customizer_env) == "vehicle")
+            ? CustomizerScreen::Tab::Vehicle
+            : CustomizerScreen::Tab::Avatar;
+        open_customizer (true, initial_tab);
+      } else if (posed || (!automated && !m_skip_cinematic_requested)) {
         m_opening.start (session (), surface (), m_sky);
         m_live_input.clear ();
       }

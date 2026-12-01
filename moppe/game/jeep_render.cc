@@ -30,14 +30,18 @@ namespace moppe::game {
       .knee_ahead = 0.5f * scale_factor[one],
       .knee_out = 0.2f * scale_factor[one],
     };
-    static const CarMeshes meshes {
-      .body = { { model_mesh::bake (r, m::body) },
-                { model_mesh::bake (r, m::cage) },
-                { model_mesh::bake (r, m::seats) },
-                { model_mesh::bake (r, m::column) } },
-      .steering_wheel = model_mesh::bake (r, m::steering_wheel),
-      .wheel = model_mesh::bake (r, m::wheel),
-    };
+    const CarMeshes& meshes = model_mesh::styled_cache<CarMeshes> (
+      model_mesh::active_vehicle_style (),
+      [&r] (const VehiclePaint* style) {
+        return CarMeshes {
+          .body = { { model_mesh::bake_body (r, m::body, style) },
+                    { model_mesh::bake (r, m::cage) },
+                    { model_mesh::bake (r, m::seats) },
+                    { model_mesh::bake (r, m::column) } },
+          .steering_wheel = model_mesh::bake (r, m::steering_wheel),
+          .wheel = model_mesh::bake_wheel (r, m::wheel, style),
+        };
+      });
     render_car (r, dl, jeep, riders, motion_base, model, meshes);
   }
 }

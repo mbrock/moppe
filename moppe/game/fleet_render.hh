@@ -22,6 +22,7 @@ namespace moppe::game {
   using FleetRiders = std::array<Riders, machine_count>;
 
   struct FireTruckEquip;
+  struct VehicleCustomization;
 
   // Where a fleet is drawn: the renderer and the draw list, the time
   // (for what sways), the rod in the helmsman's hand, and the soft
@@ -35,6 +36,7 @@ namespace moppe::game {
     BlobShadow* blob = nullptr;
     const map::SurfaceGeometry* surface = nullptr;
     const FireTruckEquip* fire_truck = nullptr;
+    const VehicleCustomization* vehicle_style = nullptr;
   };
 
   void render_snowmobile (const FleetScene& scene,

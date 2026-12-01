@@ -45,18 +45,19 @@ namespace moppe::game {
       };
 
       const Meshes& meshes (render::Renderer& r) {
-        static const Meshes m = [&r] {
-          Meshes m;
-          m.frame = model_mesh::bake (r, model::frame);
-          m.steering = model_mesh::bake (r, model::steering);
-          m.lowers = model_mesh::bake (r, model::fork_lowers);
-          m.wheel = model_mesh::bake (r, model::wheel);
-          m.cassette = model_mesh::bake (r, model::cassette);
-          m.crank = model_mesh::bake (r, model::crank);
-          m.pedal = model_mesh::bake (r, model::pedal);
-          return m;
-        }();
-        return m;
+        return model_mesh::styled_cache<Meshes> (
+          model_mesh::active_vehicle_style (),
+          [&r] (const VehiclePaint* style) {
+            Meshes m;
+            m.frame = model_mesh::bake_body (r, model::frame, style);
+            m.steering = model_mesh::bake (r, model::steering);
+            m.lowers = model_mesh::bake (r, model::fork_lowers);
+            m.wheel = model_mesh::bake_wheel (r, model::wheel, style);
+            m.cassette = model_mesh::bake (r, model::cassette);
+            m.crank = model_mesh::bake (r, model::crank);
+            m.pedal = model_mesh::bake (r, model::pedal);
+            return m;
+          });
       }
 
       // Model space is the chassis' own: x to the bike's right (the

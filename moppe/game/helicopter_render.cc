@@ -12,14 +12,15 @@ namespace moppe::game {
     };
 
     const HelicopterMeshes& helicopter_meshes (render::Renderer& r) {
-      static const HelicopterMeshes meshes = [&r] {
-        HelicopterMeshes m;
-        m.body = model_mesh::bake (r, helicopter_model::body);
-        m.main_rotor = model_mesh::bake (r, helicopter_model::main_rotor);
-        m.tail_rotor = model_mesh::bake (r, helicopter_model::tail_rotor);
-        return m;
-      }();
-      return meshes;
+      return model_mesh::styled_cache<HelicopterMeshes> (
+        model_mesh::active_vehicle_style (),
+        [&r] (const VehiclePaint* style) {
+          HelicopterMeshes m;
+          m.body = model_mesh::bake_body (r, helicopter_model::body, style);
+          m.main_rotor = model_mesh::bake (r, helicopter_model::main_rotor);
+          m.tail_rotor = model_mesh::bake (r, helicopter_model::tail_rotor);
+          return m;
+        });
     }
   }
 

@@ -13,13 +13,35 @@ namespace moppe::game {
                           std::uint64_t base) {
     namespace m = snowmobile_model;
     auto& r = scene.r;
-    static const auto body = model_mesh::bake (r, m::body),
-                      track = model_mesh::bake (r, m::track),
-                      cleat = model_mesh::bake (r, m::cleat),
-                      glass = model_mesh::bake (r, m::glass),
-                      bars = model_mesh::bake (r, m::bars),
-                      left = model_mesh::bake (r, m::ski_left),
-                      right = model_mesh::bake (r, m::ski_right);
+    struct SnowmobileMeshes {
+      render::MeshPtr body;
+      render::MeshPtr track;
+      render::MeshPtr cleat;
+      render::MeshPtr glass;
+      render::MeshPtr bars;
+      render::MeshPtr left;
+      render::MeshPtr right;
+    };
+    const SnowmobileMeshes& sm = model_mesh::styled_cache<SnowmobileMeshes> (
+      model_mesh::active_vehicle_style (),
+      [&r] (const VehiclePaint* style) {
+        return SnowmobileMeshes {
+          .body = model_mesh::bake_body (r, m::body, style),
+          .track = model_mesh::bake (r, m::track),
+          .cleat = model_mesh::bake (r, m::cleat),
+          .glass = model_mesh::bake (r, m::glass),
+          .bars = model_mesh::bake (r, m::bars),
+          .left = model_mesh::bake (r, m::ski_left),
+          .right = model_mesh::bake (r, m::ski_right),
+        };
+      });
+    const auto& body = sm.body;
+    const auto& track = sm.track;
+    const auto& cleat = sm.cleat;
+    const auto& glass = sm.glass;
+    const auto& bars = sm.bars;
+    const auto& left = sm.left;
+    const auto& right = sm.right;
     const Mat4 frame =
       model_mesh::body_frame (pose.position, pose.forward, pose.up) *
       Mat4::translation (
