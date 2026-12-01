@@ -71,9 +71,9 @@ COLUMN = (V((SEAT_X, 0.56, 0.88)) - STEERING_HUB).normalized()
 STEERING_RADIUS = 0.19
 
 PALETTE = {
-    "blue": (0.14, 0.35, 0.56),
-    "blue_dark": (0.09, 0.23, 0.39),
-    "cream": (0.90, 0.87, 0.79),
+    "blue": (0.10, 0.36, 0.78),
+    "blue_dark": (0.06, 0.22, 0.54),
+    "blue_lower": (0.08, 0.30, 0.68),
     "bedliner": (0.10, 0.105, 0.115),
     "wood": (0.52, 0.32, 0.16),
     "wood_dark": (0.38, 0.22, 0.10),
@@ -103,9 +103,9 @@ PALETTE = {
 LAMPS = ("headlight", "fog_lamp", "amber", "tail_light", "reverse")
 
 FINISH = {
-    "blue": dict(metallic=0.28, roughness=0.26, coat=0.90, coat_roughness=0.03),
-    "blue_dark": dict(metallic=0.22, roughness=0.34, coat=0.55),
-    "cream": dict(roughness=0.28, coat=0.75, coat_roughness=0.04),
+    "blue": dict(metallic=0.22, roughness=0.28, coat=0.75, coat_roughness=0.04),
+    "blue_dark": dict(metallic=0.20, roughness=0.34, coat=0.55),
+    "blue_lower": dict(metallic=0.22, roughness=0.30, coat=0.70, coat_roughness=0.04),
     "bedliner": dict(roughness=0.90),
     "wood": dict(roughness=0.58, coat=0.25),
     "wood_dark": dict(roughness=0.66),
@@ -351,7 +351,7 @@ def body(coll, m):
         part(b, f"front_fender_bot_{s}",
              side_panel_with_arch(Z_COWL, Z_NOSE, Y_SILL, Y_TRIM,
                                   AXLE, ARCH_R, x0, x1),
-             m["cream"], levels=0, smooth=False)
+             m["blue_lower"], levels=0, smooth=False)
         # Front chrome side trim molding.
         for z0, z1 in ((Z_COWL + 0.02, AXLE - ARCH_R - 0.05),
                        (AXLE + ARCH_R + 0.05, Z_NOSE - 0.02)):
@@ -377,7 +377,7 @@ def body(coll, m):
     # Front valence panel below grille.
     part(b, "front_valence",
          slab(V((0.0, 0.24, Z_NOSE - 0.03)), (W - 0.04, 0.15, 0.04)),
-         m["cream"], levels=0)
+         m["blue_lower"], levels=0)
     # Recessed dark radiator backing + chrome outer grille bezel.
     part(b, "grille_back",
          slab(V((0.0, 0.54, Z_NOSE - 0.02)), (0.56, 0.16, 0.03)),
@@ -474,7 +474,7 @@ def body(coll, m):
                      0.5 * (Z_COWL + Z_CAB_BACK))),
                   (0.045, 0.5 * (Y_TRIM - Y_SILL),
                    0.5 * (Z_COWL - Z_CAB_BACK))),
-             m["cream"], levels=0, bevel=0.010)
+             m["blue_lower"], levels=0, bevel=0.010)
         # Door chrome belt trim strip.
         part(b, f"door_trim_{s}",
              slab(V(((W + 0.008) * s, Y_TRIM, 0.5 * (Z_COWL + Z_CAB_BACK))),
@@ -507,7 +507,7 @@ def body(coll, m):
     part(b, "cab_back_bot",
          slab(V((0.0, 0.5 * (Y_SILL + Y_TRIM), Z_CAB_BACK + 0.035)),
               (W - 0.02, 0.5 * (Y_TRIM - Y_SILL), 0.035)),
-         m["cream"], levels=0)
+         m["blue_lower"], levels=0)
 
     # Greenhouse pillars (raked A-pillars, B-pillars, C-pillars) with tumblehome.
     for s in (-1, 1):
@@ -627,7 +627,7 @@ def body(coll, m):
         part(b, f"bed_side_bot_{s}",
              side_panel_with_arch(Z_TAIL, Z_BED_FRONT, Y_SILL, Y_TRIM,
                                   -AXLE, ARCH_R, (W - 0.10) * s, W * s),
-             m["cream"], levels=0, smooth=False)
+             m["blue_lower"], levels=0, smooth=False)
         # Inner dark bedliner side wall.
         part(b, f"bed_inner_{s}",
              slab(V(((W - 0.115) * s, 0.5 * (Y_BED + Y_BELT),
@@ -689,7 +689,7 @@ def body(coll, m):
     part(b, "tailgate_bot",
          slab(V((0.0, 0.5 * (Y_BED + Y_TRIM) - 0.04, Z_TAIL + 0.03)),
               (W - 0.10, 0.5 * (Y_TRIM - Y_BED) + 0.04, 0.038)),
-         m["cream"], levels=0, bevel=0.010)
+         m["blue_lower"], levels=0, bevel=0.010)
     part(b, "tailgate_inner",
          slab(V((0.0, 0.5 * (Y_BED + Y_BELT), Z_TAIL + 0.070)),
               (W - 0.12, 0.5 * (Y_BELT - Y_BED), 0.012)),

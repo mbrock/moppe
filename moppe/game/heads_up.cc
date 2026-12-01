@@ -980,7 +980,7 @@ namespace moppe::game {
       marks.push_back (
         { .kind = Mark::Kind::Jeep,
           .position = on_map (w.session.fleet ().pickup.position ()),
-          .colour = DisplayColor (0.14f, 0.35f, 0.56f),
+          .colour = DisplayColor (0.10f, 0.36f, 0.78f),
           .name = "pickup" });
     const Camp& camp = w.session.logic ().m_camp;
     if (camp.hung || camp.fire)
