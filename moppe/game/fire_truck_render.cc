@@ -88,6 +88,14 @@ namespace moppe::game {
     return { .origin = origin, .direction = dir };
   }
 
+  position_t fire_truck_hose_reel_position (const CarPose& pose) {
+    using namespace fire_truck_parts;
+    // Matches the red booster hose reel on the rear pump panel
+    // (tools/figure/fire_truck.py: reel_c = (0.46, 1.44, -3.23)).
+    const Mat4 frame = truck_frame (pose);
+    return position (frame.transform_point (Vec3 (0.46f, 1.44f, -3.23f)));
+  }
+
   void render_fire_truck (const FleetScene& scene,
                           const CarPose& pose,
                           const Riders& who,

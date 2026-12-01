@@ -357,6 +357,8 @@ namespace moppe {
                      frame.lighting.time,
                      m_company.outfit,
                      !helmet);
+      if (m_fire_hose.active ())
+        m_fire_hose.draw (m_world_dl, logic ().m_fire_hose_spraying);
       if (actors.parachute)
         render_parachute (m_world_dl,
                           *actors.parachute,

@@ -161,6 +161,10 @@ namespace moppe::game {
         return { "Open parachute", "Parachute ready" };
       case Verb::cut_parachute:
         return same ("Cut parachute");
+      case Verb::take_hose:
+        return { "Take fire hose  (F: drive)", "Fire hose" };
+      case Verb::drop_hose:
+        return same ("Put away fire hose");
       case Verb::drop_bike:
         return same ("Release the Trail 90");
       case Verb::deploy_glider:
@@ -238,6 +242,27 @@ namespace moppe::game {
       } else {
         m_prompts.keyed = "Hold for water cannon  (R: lights)";
         m_prompts.unkeyed = "Water cannon";
+        state.prompt_key = Button::use;
+      }
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if (!state.prompt_keyed && w.session.holding_fire_hose ()) {
+      const bool on_pogo = w.session.logic ().m_doing == Doing::pogoing ();
+      if (w.fire_notice_age < 5.0f * u::s) {
+        m_prompts.keyed = "Forest fire extinguished!";
+        m_prompts.unkeyed = m_prompts.keyed;
+        state.prompt_key = std::nullopt;
+      } else if (w.session.logic ().m_fire_hose_spraying) {
+        m_prompts.keyed = on_pogo
+                            ? "Spraying fire hose on pogo!  (R: drop hose)"
+                            : "Spraying fire hose  (R: drop, B: pogo)";
+        m_prompts.unkeyed = m_prompts.keyed;
+        state.prompt_key = std::nullopt;
+      } else {
+        m_prompts.keyed = on_pogo
+                            ? "Hold for fire hose  (R: drop hose)"
+                            : "Hold for fire hose  (R: drop, B: pogo)";
+        m_prompts.unkeyed = "Fire hose";
         state.prompt_key = Button::use;
       }
       state.prompt_keyed = m_prompts.keyed.c_str ();
@@ -705,7 +730,8 @@ namespace moppe::game {
         pale);
     }
     if (w.wildfire) {
-      const bool in_truck = mode == Doing::driving (Machine::fire_truck);
+      const bool in_truck = mode == Doing::driving (Machine::fire_truck) ||
+                            w.session.holding_fire_hose ();
       const meters_t reach = in_truck ? 2500.0f * u::m : 450.0f * u::m;
       for (const WildfireCluster& c :
            w.wildfire->active_clusters (w.ground.period ())) {

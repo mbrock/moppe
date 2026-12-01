@@ -20,6 +20,7 @@
 #include <moppe/game/companionship.hh>
 #include <moppe/game/demo_pilot.hh>
 #include <moppe/game/fingerposts.hh>
+#include <moppe/game/fire_hose.hh>
 #include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/forest.hh>
 #include <moppe/game/frame_capture.hh>
@@ -339,7 +340,9 @@ namespace moppe {
       mov::TrunkField m_trunk_field;
       WildfireSystem m_wildfire;
       WaterCannon m_water_cannon;
+      FireHose m_fire_hose;
       FireTruckEquip m_fire_truck_equip;
+      bool m_hose_spray_armed = true;
       seconds_t m_fire_notice_age = 100.0f * u::s;
       // The automated captures' walk scripts and cameras, and the demo
       // autopilot.

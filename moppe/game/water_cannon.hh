@@ -17,8 +17,18 @@ namespace moppe::game {
     velocity_t velocity {};
     seconds_t age = 0.0f * u::s;
     seconds_t lifetime = 2.6f * u::s;
+    scale_factor_t width_scale = 1.0f * scale_factor[one];
     std::uint32_t stream_id = 0;
     std::uint32_t seq = 0;
+  };
+
+  // Emission parameters for a water nozzle (roof monitor or handheld hose).
+  struct WaterSource {
+    bool spraying = false;
+    NozzlePose nozzle {};
+    velocity_t carrier_velocity {};
+    speed_t muzzle_speed = 38.0f * (u::m / u::s);
+    scale_factor_t stream_scale = 1.0f * scale_factor[one];
   };
 
   // A splashing water droplet or billowing mist puff spawned on impact.
@@ -38,6 +48,7 @@ namespace moppe::game {
   class WaterCannon {
   public:
     static constexpr speed_t muzzle_speed = 38.0f * (u::m / u::s);
+    static constexpr speed_t hose_muzzle_speed = 29.0f * (u::m / u::s);
 
     void clear () {
       m_packets.clear ();
@@ -54,8 +65,16 @@ namespace moppe::game {
                      inclination_t target_pitch,
                      seconds_t dt);
 
-    // Emits new water packets when `equip.spraying` is true, integrates
-    // ballistic motion, resolves terrain/fire impacts, and cools wildfires.
+    // Emits new water packets from any pressurized nozzle (roof monitor or
+    // handheld fire hose), integrates ballistic motion, resolves terrain/fire
+    // impacts, and cools wildfires.
+    void step (seconds_t dt,
+               seconds_t time,
+               const WaterSource& source,
+               const WorldGround& ground,
+               WildfireSystem& wildfire);
+
+    // Convenience overload for the fire truck's roof water cannon.
     void step (seconds_t dt,
                seconds_t time,
                const CarPose& truck_pose,

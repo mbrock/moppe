@@ -26,6 +26,9 @@ namespace moppe::game {
   NozzlePose fire_truck_nozzle_pose (const CarPose& pose,
                                      const FireTruckEquip& equip);
 
+  // World-space anchor of the rear booster hose reel on the pump panel.
+  position_t fire_truck_hose_reel_position (const CarPose& pose);
+
   void render_fire_truck (const FleetScene& scene,
                           const CarPose& pose,
                           const Riders& who,

@@ -40,11 +40,13 @@ namespace moppe::game {
       light_fire,
       douse_fire,
       cast,
-      // Carried equipment: the pogo stick and the parachute.
+      // Carried equipment: the pogo stick, the parachute, and the fire hose.
       mount_pogo,
       dismount_pogo,
       deploy_parachute,
       cut_parachute,
+      take_hose,
+      drop_hose,
       // The machines.
       drop_bike,
       deploy_glider,

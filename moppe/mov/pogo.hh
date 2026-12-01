@@ -82,6 +82,9 @@ namespace moppe::mov {
     void set_pump (bool pump) {
       m_pump = pump;
     }
+    void add_velocity (const velocity_t& delta) {
+      m_state.velocity += delta;
+    }
 
     void update (seconds_t dt,
                  const map::SurfaceGeometry& surface,

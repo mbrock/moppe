@@ -419,14 +419,24 @@ namespace moppe::game {
     }
     if (logic.m_doing == Doing::gliding ())
       result.actors.glider = glider_pose (input.session.glider ());
-    if (logic.m_doing == Doing::pogoing ())
+    if (logic.m_doing == Doing::pogoing ()) {
       result.actors.pogo =
         pogo_pose (input.session.pogo (), logic.m_look_pitch);
+      if (logic.m_fire_hose)
+        result.actors.pogo->hose =
+          HosePose { .aim = logic.m_fire_hose_aim,
+                     .spraying = logic.m_fire_hose_spraying };
+    }
     if (logic.m_doing == Doing::parachuting ())
       result.actors.parachute = parachute_pose (input.session.parachute ());
-    if (logic.m_doing == Doing::on_foot ())
+    if (logic.m_doing == Doing::on_foot ()) {
       result.actors.walker =
         walker_pose (input.session.walker (), logic.m_look_pitch);
+      if (logic.m_fire_hose)
+        result.actors.walker->hose =
+          HosePose { .aim = logic.m_fire_hose_aim,
+                     .spraying = logic.m_fire_hose_spraying };
+    }
     if (result.actors.walker && input.session.hauling ())
       result.actors.walker->rope_end = input.session.rope_end ();
     if (result.actors.walker)

@@ -5,6 +5,8 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/pogo_render.hh>
+#include <moppe/game/walker_render.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
 
@@ -158,6 +160,10 @@ namespace moppe {
       for (const BusPose& bus : m_places.bus.where (bus_time (logic ())))
         strangers.push_back (bus_body (
           bus, session ().subject_position (), m_places.layout.period));
+      const bool was_holding_hose = logic ().m_fire_hose;
+      if (was_holding_hose && logic ().m_doing == Doing::on_foot ())
+        session ().walker ().tether (
+          session ().fire_hose_reel (), 0.0f * u::m, FireHose::max_length);
       const GameSessionAdvanceResult advance =
         advance_game_session (world (),
                               surface (),
@@ -172,77 +178,202 @@ namespace moppe {
       if (advance.say_ouchies)
         platform::say ("Ouchies. That hurts.");
 
-      // Fire truck roof monitor aiming, emergency beacons, water stream, and
-      // realistic forest fire spread & extinguishment.
+      // Fire truck roof monitor OR handheld fire hose (on foot or bouncing on
+      // the pogo stick), plus wildfire spread & extinguishment.
       {
+        if (!was_holding_hose && logic ().m_fire_hose)
+          m_hose_spray_armed = false;
+        if (!input.use_held)
+          m_hose_spray_armed = true;
+
         const bool in_truck =
           logic ().m_doing == Doing::driving (Machine::fire_truck);
+        const bool on_foot = logic ().m_doing == Doing::on_foot ();
+        const bool on_pogo = logic ().m_doing == Doing::pogoing ();
         const char* demo_env = moppe::environment ("MOPPE_DEMO");
         const bool truck_demo =
           demo_env && std::string_view (demo_env) == "fire_truck";
-        if (in_truck) {
-          if (input.hang_hammock)
-            m_fire_truck_equip.lights_on = !m_fire_truck_equip.lights_on;
-          m_fire_truck_equip.spraying = input.use_held || truck_demo;
-          if (m_fire_truck_equip.spraying)
-            logic ().m_look_idle = 0.0f * u::s;
-          // Aim the roof cannon with the camera look (looking slightly up by
-          // default gives a natural 25-40 m parabolic fire-fighting arc).
-          radians_t target_yaw = logic ().m_look_yaw;
-          inclination_t target_pitch =
-            (0.14f - 0.65f * logic ().m_look_pitch.numerical_value_in (u::rad)) *
-            inclination[u::rad];
-          if (truck_demo) {
-            target_yaw = 0.0f * u::rad;
-            target_pitch = 0.16f * inclination[u::rad];
-            if (!m_wildfire.trees ().empty ()) {
-              const mov::Car& truck = session ().fire_truck ();
-              const displacement_t to = quantity_cast<isq::displacement> (
-                m_wildfire.trees ().front ().root - truck.position ());
-              const direction_t fwd = truck.forward ();
-              const direction_t left = truck.left ();
-              const meters_t along_f =
-                (static_cast<float> (displacement_value (to)[0]) *
-                   static_cast<float> (direction_value (fwd)[0]) +
-                 static_cast<float> (displacement_value (to)[2]) *
-                   static_cast<float> (direction_value (fwd)[2])) *
-                u::m;
-              const meters_t along_l =
-                (static_cast<float> (displacement_value (to)[0]) *
-                   static_cast<float> (direction_value (left)[0]) +
-                 static_cast<float> (displacement_value (to)[2]) *
-                   static_cast<float> (direction_value (left)[2])) *
-                u::m;
-              const meters_t horiz =
-                std::max (4.0f * u::m, libm::hypot (along_f, along_l));
-              const meters_t dy =
-                (static_cast<float> (displacement_value (to)[1]) + 2.8f -
-                 2.95f) *
-                u::m;
-              const seconds_t flight = horiz / (33.0f * (u::m / u::s));
-              const meters_t drop =
-                0.5f * 9.81f * seconds_value (flight) *
-                seconds_value (flight) * u::m;
-              target_yaw =
-                -libm::atan2 (along_l, std::max (1.0f * u::m, along_f));
-              target_pitch =
-                radians_value (libm::atan2 (dy + drop, horiz)) *
-                inclination[u::rad];
-            }
-          }
-          WaterCannon::aim (m_fire_truck_equip, target_yaw, target_pitch, dt);
-        } else {
-          m_fire_truck_equip.spraying = false;
-        }
+        const bool hose_demo =
+          demo_env && (std::string_view (demo_env) == "fire_hose" ||
+                       std::string_view (demo_env) == "pogo_hose");
+
+        if (logic ().m_fire_hose &&
+            ((on_foot && session ().walker ().swimming ()) ||
+             (!on_foot && !on_pogo)))
+          drop_fire_hose (session ());
+
         const WorldGround wg = world_ground ();
+        const CarPose truck_pose = poses (session ().fleet ()).fire_truck;
+        const position_t reel_pos = fire_truck_hose_reel_position (truck_pose);
+        WaterSource water_source;
+
+        if (logic ().m_fire_hose) {
+          const position_t subject = session ().subject_position ();
+          const displacement_t from_reel =
+            quantity_cast<isq::displacement> (subject - reel_pos);
+          const meters_t hose_dist = from_reel.magnitude ();
+          if (hose_dist > FireHose::break_length) {
+            drop_fire_hose (session ());
+            m_fire_hose.clear ();
+          } else {
+            // Gently pull taut if stretching past max hose reach while
+            // airborne on the pogo stick.
+            if (hose_dist > FireHose::max_length && on_pogo) {
+              const direction_t back = -direction_of (from_reel);
+              const meters_t over = hose_dist - FireHose::max_length;
+              session ().pogo ().add_velocity (velocity (
+                direction_value (back) *
+                (std::min (18.0f, 3.2f * meters_value (over)) *
+                 seconds_value (dt))));
+            }
+            const direction_t flat_heading = session ().subject_heading ();
+            const radians_t aim_pitch = std::clamp (
+              (0.16f -
+               0.82f * logic ().m_look_pitch.numerical_value_in (u::rad)) *
+                u::rad,
+              -0.45f * u::rad,
+              0.92f * u::rad);
+            Vec3 aim_vec =
+              direction_value (flat_heading) * libm::cos (aim_pitch) +
+              Vec3 (0.0f, libm::sin (aim_pitch), 0.0f);
+            if (hose_demo && !m_wildfire.trees ().empty ()) {
+              const BurningTree* picked = &m_wildfire.trees ().front ();
+              for (const BurningTree& bt : m_wildfire.trees ()) {
+                const displacement_t d =
+                  quantity_cast<isq::displacement> (bt.root - subject);
+                if (d.magnitude () >= 10.0f * u::m) {
+                  picked = &bt;
+                  break;
+                }
+              }
+              const position_t target = position (
+                position_value (picked->root) + Vec3 (0.0f, 3.2f, 0.0f));
+              const displacement_t to_fire =
+                quantity_cast<isq::displacement> (target - subject);
+              const meters_t horiz = std::max (
+                3.0f * u::m,
+                libm::hypot (
+                  static_cast<float> (displacement_value (to_fire)[0]) * u::m,
+                  static_cast<float> (displacement_value (to_fire)[2]) * u::m));
+              const seconds_t flight =
+                horiz / (26.0f * (u::m / u::s));
+              const meters_t drop = 0.5f * 9.81f * seconds_value (flight) *
+                                    seconds_value (flight) * u::m;
+              const Vec3 raw_to =
+                displacement_value (to_fire) +
+                Vec3 (0.0f, meters_value (drop) - 1.15f, 0.0f);
+              if (length2 (raw_to) > 1e-4f)
+                aim_vec = normalized (raw_to);
+            }
+            const direction_t aim = unit_direction (
+              length2 (aim_vec) > 1e-5f ? normalized (aim_vec)
+                                        : direction_value (flat_heading));
+            logic ().m_fire_hose_aim = aim;
+            logic ().m_fire_hose_spraying =
+              (m_hose_spray_armed && input.use_held) || hose_demo;
+
+            position_t grip {};
+            velocity_t carrier_vel {};
+            if (on_pogo) {
+              PogoPose pp = pogo_pose (session ().pogo (), logic ().m_look_pitch);
+              pp.hose = HosePose { .aim = aim,
+                                   .spraying = logic ().m_fire_hose_spraying };
+              grip = pogo_hose_grip (pp, total_time);
+              carrier_vel = session ().pogo ().velocity ();
+            } else {
+              WalkerPose wp =
+                walker_pose (session ().walker (), logic ().m_look_pitch);
+              wp.hose = HosePose { .aim = aim,
+                                   .spraying = logic ().m_fire_hose_spraying };
+              grip = walker_hose_grip (wp, total_time);
+              carrier_vel = session ().walker ().velocity ();
+            }
+            const position_t tail = fire_nozzle_tail (grip, aim);
+            m_fire_hose.step (
+              dt, reel_pos, tail, aim, logic ().m_fire_hose_spraying, wg);
+
+            // Playful pressurized water-jet recoil while airborne on pogo!
+            if (on_pogo && logic ().m_fire_hose_spraying &&
+                !session ().pogo ().grounded ()) {
+              session ().pogo ().add_velocity (velocity (
+                -direction_value (aim) * (2.6f * seconds_value (dt))));
+            }
+
+            water_source.spraying = logic ().m_fire_hose_spraying;
+            water_source.nozzle = fire_nozzle_tip (grip, aim);
+            water_source.carrier_velocity = carrier_vel;
+            water_source.muzzle_speed = WaterCannon::hose_muzzle_speed;
+            water_source.stream_scale = 0.72f * scale_factor[one];
+          }
+          m_fire_truck_equip.spraying = false;
+        } else {
+          m_fire_hose.clear ();
+          logic ().m_fire_hose_spraying = false;
+          if (in_truck) {
+            if (input.hang_hammock)
+              m_fire_truck_equip.lights_on = !m_fire_truck_equip.lights_on;
+            m_fire_truck_equip.spraying = input.use_held || truck_demo;
+            if (m_fire_truck_equip.spraying)
+              logic ().m_look_idle = 0.0f * u::s;
+            // Aim the roof cannon with the camera look (looking slightly up by
+            // default gives a natural 25-40 m parabolic fire-fighting arc).
+            radians_t target_yaw = logic ().m_look_yaw;
+            inclination_t target_pitch =
+              (0.14f -
+               0.65f * logic ().m_look_pitch.numerical_value_in (u::rad)) *
+              inclination[u::rad];
+            if (truck_demo) {
+              target_yaw = 0.0f * u::rad;
+              target_pitch = 0.16f * inclination[u::rad];
+              if (!m_wildfire.trees ().empty ()) {
+                const mov::Car& truck = session ().fire_truck ();
+                const displacement_t to = quantity_cast<isq::displacement> (
+                  m_wildfire.trees ().front ().root - truck.position ());
+                const direction_t fwd = truck.forward ();
+                const direction_t left = truck.left ();
+                const meters_t along_f =
+                  (static_cast<float> (displacement_value (to)[0]) *
+                     static_cast<float> (direction_value (fwd)[0]) +
+                   static_cast<float> (displacement_value (to)[2]) *
+                     static_cast<float> (direction_value (fwd)[2])) *
+                  u::m;
+                const meters_t along_l =
+                  (static_cast<float> (displacement_value (to)[0]) *
+                     static_cast<float> (direction_value (left)[0]) +
+                   static_cast<float> (displacement_value (to)[2]) *
+                     static_cast<float> (direction_value (left)[2])) *
+                  u::m;
+                const meters_t horiz =
+                  std::max (4.0f * u::m, libm::hypot (along_f, along_l));
+                const meters_t dy =
+                  (static_cast<float> (displacement_value (to)[1]) + 2.8f -
+                   2.95f) *
+                  u::m;
+                const seconds_t flight = horiz / (33.0f * (u::m / u::s));
+                const meters_t drop = 0.5f * 9.81f * seconds_value (flight) *
+                                      seconds_value (flight) * u::m;
+                target_yaw =
+                  -libm::atan2 (along_l, std::max (1.0f * u::m, along_f));
+                target_pitch =
+                  radians_value (libm::atan2 (dy + drop, horiz)) *
+                  inclination[u::rad];
+              }
+            }
+            WaterCannon::aim (m_fire_truck_equip, target_yaw, target_pitch, dt);
+          } else {
+            m_fire_truck_equip.spraying = false;
+          }
+          water_source.spraying = m_fire_truck_equip.spraying;
+          if (water_source.spraying)
+            water_source.nozzle =
+              fire_truck_nozzle_pose (truck_pose, m_fire_truck_equip);
+          water_source.carrier_velocity = session ().fire_truck ().velocity ();
+          water_source.muzzle_speed = WaterCannon::muzzle_speed;
+          water_source.stream_scale = 1.0f * scale_factor[one];
+        }
+
         m_wildfire.step (dt, total_time, wg, m_trunk_field);
-        m_water_cannon.step (dt,
-                             total_time,
-                             poses (session ().fleet ()).fire_truck,
-                             session ().fire_truck ().velocity (),
-                             m_fire_truck_equip,
-                             wg,
-                             m_wildfire);
+        m_water_cannon.step (dt, total_time, water_source, wg, m_wildfire);
         m_fire_notice_age += dt;
         if (m_wildfire.take_extinguished_notice ()) {
           m_fire_notice_age = 0.0f * u::s;

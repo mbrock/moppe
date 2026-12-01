@@ -740,6 +740,21 @@ namespace moppe::game {
     let_go (session, true);
   }
 
+  void take_fire_hose (GameSession& session) {
+    if (!session.can_take_fire_hose ())
+      return;
+    GameLogicState& logic = session.logic ();
+    logic.m_fire_hose = true;
+    logic.m_fire_hose_spraying = false;
+    logic.m_fire_hose_aim = session.subject_heading ();
+  }
+
+  void drop_fire_hose (GameSession& session) {
+    GameLogicState& logic = session.logic ();
+    logic.m_fire_hose = false;
+    logic.m_fire_hose_spraying = false;
+  }
+
   void get_in (GameSession& session, Machine machine) {
     session.set_mode (Doing::driving (machine));
     steer (session, session.logic ().m_controls);
@@ -1058,6 +1073,8 @@ namespace moppe::game {
 
   bool GameSession::can_deploy_parachute (
     const map::SurfaceGeometry& terrain) const {
+    if (m_logic.m_fire_hose)
+      return false;
     if (m_logic.m_doing == Doing::on_foot ()) {
       if (m_walker.grounded () || m_walker.swimming () ||
           m_logic.m_camp.resting)
@@ -1086,10 +1103,37 @@ namespace moppe::game {
            !m_logic.m_camp.resting && !m_logic.m_haul.active;
   }
 
+  position_t GameSession::fire_hose_reel () const {
+    return m_fleet.fire_truck.point (displacement (Vec3 (0.46f, 1.44f, -3.23f)));
+  }
+
+  bool GameSession::can_take_fire_hose () const {
+    if (m_logic.m_fire_hose)
+      return false;
+    const bool on_foot = m_logic.m_doing == Doing::on_foot () &&
+                         !m_walker.swimming () && !m_logic.m_camp.resting &&
+                         !m_logic.m_haul.active;
+    const bool on_pogo = m_logic.m_doing == Doing::pogoing ();
+    if (!on_foot && !on_pogo)
+      return false;
+    const position_t me = subject_position ();
+    const position_t reel = fire_hose_reel ();
+    const position_t truck = m_fleet.fire_truck.position ();
+    const meters_t to_reel =
+      quantity_cast<isq::displacement> (me - reel).magnitude ();
+    const meters_t to_truck =
+      quantity_cast<isq::displacement> (me - truck).magnitude ();
+    return to_reel <= 5.2f * u::m || to_truck <= 5.6f * u::m;
+  }
+
   void GameSession::set_mode (Doing mode) {
     const bool was_on_foot = m_logic.m_doing == Doing::on_foot ();
     const bool on_foot = mode == Doing::on_foot ();
     m_logic.m_doing = mode;
+    if (mode != Doing::on_foot () && mode != Doing::pogoing ()) {
+      m_logic.m_fire_hose = false;
+      m_logic.m_fire_hose_spraying = false;
+    }
     if (was_on_foot == on_foot)
       return;
     (was_on_foot ? m_logic.m_foot_cam : m_logic.m_ride_cam) =

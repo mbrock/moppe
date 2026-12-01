@@ -15,6 +15,9 @@ namespace moppe::game {
                     seconds_t time,
                     Outfit outfit = Outfit::blue_jacket,
                     bool show_rider = true);
+
+  // World-space right-hand grip position when the pogo rider holds the hose.
+  position_t pogo_hose_grip (const PogoPose& pogo, seconds_t time);
 }
 
 #endif

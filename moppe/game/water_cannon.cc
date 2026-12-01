@@ -211,18 +211,33 @@ namespace moppe::game {
                           const FireTruckEquip& equip,
                           const WorldGround& ground,
                           WildfireSystem& wildfire) {
+    WaterSource source;
+    source.spraying = equip.spraying;
+    if (equip.spraying)
+      source.nozzle = fire_truck_nozzle_pose (truck_pose, equip);
+    source.carrier_velocity = truck_velocity;
+    source.muzzle_speed = muzzle_speed;
+    source.stream_scale = 1.0f * scale_factor[one];
+    step (dt, time, source, ground, wildfire);
+  }
+
+  void WaterCannon::step (seconds_t dt,
+                          seconds_t time,
+                          const WaterSource& source,
+                          const WorldGround& ground,
+                          WildfireSystem& wildfire) {
     using namespace water_cannon_parts;
     const scale_factor_t dt_s = seconds_value (dt) * scale_factor[one];
     const plan_extent_t period = ground.period ();
     const direction_t wind_dir = wildfire.wind_direction (time);
 
-    if (equip.spraying) {
+    if (source.spraying) {
       if (!m_was_spraying) {
         ++m_stream_id;
         m_seq = 0;
         m_emit_accum = emit_interval;
       }
-      const NozzlePose nozzle = fire_truck_nozzle_pose (truck_pose, equip);
+      const NozzlePose& nozzle = source.nozzle;
       m_emit_accum += dt;
       while (m_emit_accum >= emit_interval) {
         m_emit_accum -= emit_interval;
@@ -233,15 +248,16 @@ namespace moppe::game {
           (next_share (m_rng).numerical_value_in (one) - 0.5f) * 0.55f,
           (next_share (m_rng).numerical_value_in (one) - 0.5f) * 0.55f));
         const velocity_t launch =
-          truck_velocity +
+          source.carrier_velocity +
           velocity (direction_value (nozzle.direction) *
-                    speed_value (muzzle_speed)) +
+                    speed_value (source.muzzle_speed)) +
           jitter;
         m_packets.push_back ({
           .position = nozzle.origin,
           .velocity = launch,
           .age = 0.0f * u::s,
           .lifetime = 2.8f * u::s,
+          .width_scale = source.stream_scale,
           .stream_id = m_stream_id,
           .seq = m_seq++,
         });
@@ -249,7 +265,7 @@ namespace moppe::game {
     } else {
       m_emit_accum = 0.0f * u::s;
     }
-    m_was_spraying = equip.spraying;
+    m_was_spraying = source.spraying;
 
     std::vector<WaterPacket> kept;
     kept.reserve (m_packets.size ());
@@ -391,11 +407,12 @@ namespace moppe::game {
       const displacement_t seg =
         quantity_cast<isq::displacement> (a.position - b.position);
       const meters_t seg_len = seg.magnitude ();
-      if (seg_len < 0.01f * u::m || seg_len > 1.85f * u::m)
+      if (seg_len < 0.01f * u::m || seg_len > 2.60f * u::m)
         continue;
       // When the turret slews quickly, adjacent packets separate laterally
       // from their flight vector; break the coherent tube smoothly into spray
-      // puffs instead of drawing an unnatural kinked pipe.
+      // puffs on extreme kinks while preserving wavy arcs when bouncing on
+      // the pogo stick.
       const speed_t spd_a = length (velocity_value (a.velocity)) * (u::m / u::s);
       const direction_t seg_dir = direction_of (seg);
       const direction_t vel_dir =
@@ -406,8 +423,8 @@ namespace moppe::game {
       const proportion_t align =
         std::clamp ((scalar_product (direction_value (seg_dir),
                                      direction_value (vel_dir)) -
-                     0.55f) /
-                      0.35f,
+                     0.10f) /
+                      0.45f,
                     0.0f, 1.0f) *
         proportion[one];
       if (align <= 0.02f * proportion[one])
@@ -434,9 +451,11 @@ namespace moppe::game {
 
       // Wide foaming mist envelope tearing off the pressurized stream.
       const meters_t outer_a =
-        (0.13f + 0.78f * fa.numerical_value_in (one)) * u::m;
+        (0.13f + 0.78f * fa.numerical_value_in (one)) *
+        a.width_scale.numerical_value_in (one) * u::m;
       const meters_t outer_b =
-        (0.13f + 0.78f * fb.numerical_value_in (one)) * u::m;
+        (0.13f + 0.78f * fb.numerical_value_in (one)) *
+        b.width_scale.numerical_value_in (one) * u::m;
       const DisplayColor mist_col (0.76f * lv.numerical_value_in (one),
                                    0.92f * lv.numerical_value_in (one),
                                    1.00f * lv.numerical_value_in (one));
@@ -453,9 +472,11 @@ namespace moppe::game {
 
       // Crisp translucent aqua-white pressurized core that atomizes downrange.
       const meters_t core_a =
-        (0.07f + 0.24f * fa.numerical_value_in (one)) * u::m;
+        (0.07f + 0.24f * fa.numerical_value_in (one)) *
+        a.width_scale.numerical_value_in (one) * u::m;
       const meters_t core_b =
-        (0.07f + 0.24f * fb.numerical_value_in (one)) * u::m;
+        (0.07f + 0.24f * fb.numerical_value_in (one)) *
+        b.width_scale.numerical_value_in (one) * u::m;
       const DisplayColor core_a_col (
         std::min (1.0f, (0.64f + 0.32f * fa.numerical_value_in (one)) *
                           lv.numerical_value_in (one) *
@@ -495,7 +516,8 @@ namespace moppe::game {
         proportion[one];
       const scale_factor_t tv =
         t.numerical_value_in (one) * scale_factor[one];
-      const meters_t r = (0.20f + 0.88f * tv.numerical_value_in (one)) * u::m;
+      const meters_t r = (0.20f + 0.88f * tv.numerical_value_in (one)) *
+                         pkt.width_scale.numerical_value_in (one) * u::m;
       const DisplayColor spray (0.82f * lv.numerical_value_in (one),
                                 0.94f * lv.numerical_value_in (one),
                                 1.00f * lv.numerical_value_in (one));

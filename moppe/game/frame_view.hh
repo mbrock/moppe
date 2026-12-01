@@ -189,6 +189,12 @@ namespace moppe::game {
     bool bike_attached = false;
   };
 
+  // Handheld forestry fire hose nozzle carried on foot or on the pogo stick.
+  struct HosePose {
+    direction_t aim = unit_direction (Vec3 (0, 0, 1));
+    bool spraying = false;
+  };
+
   struct PogoPose {
     // Bottom of the rubber bounce tip.
     position_t position {};
@@ -198,6 +204,7 @@ namespace moppe::game {
     radians_t pitch = 0.0f * u::rad;
     radians_t roll = 0.0f * u::rad;
     inclination_t look_pitch = 0.0f * inclination[u::rad];
+    std::optional<HosePose> hose;
   };
 
   struct ParachutePose {
@@ -238,6 +245,8 @@ namespace moppe::game {
     std::optional<position_t> rope_end;
     // Fishing: the rod in the right hand and its line.
     std::optional<RodPose> rod;
+    // Firefighting: the handheld fire hose nozzle braced in both hands.
+    std::optional<HosePose> hose;
   };
 
   struct FrameActors {

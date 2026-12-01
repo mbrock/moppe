@@ -474,6 +474,8 @@ namespace moppe {
       m_parking.park_snowmobile (parking_lot ());
       m_parking.park_fire_truck (parking_lot ());
       m_water_cannon.clear ();
+      m_fire_hose.clear ();
+      m_hose_spray_armed = true;
       m_fire_truck_equip = FireTruckEquip {};
       m_wildfire.seed_outbreaks (
         world_ground (),
@@ -527,6 +529,47 @@ namespace moppe {
         }
         session ().set_mode (Doing::driving (Machine::fire_truck));
         logic ().m_cam_mode = CAM_CHASE;
+      }
+      if (demo_name && (std::string_view (demo_name) == "fire_hose" ||
+                        std::string_view (demo_name) == "pogo_hose")) {
+        const bool on_pogo = std::string_view (demo_name) == "pogo_hose";
+        const mov::Car& truck = session ().fire_truck ();
+        const position_t reel = session ().fire_hose_reel ();
+        const direction_t back = -truck.forward ();
+        const direction_t left = truck.left ();
+        const position_t stand_raw =
+          reel + quantity_cast<isq::position_vector> (
+                   along (back, 7.5f * u::m) + along (left, 3.0f * u::m));
+        const plan_position_t stand_plan = plan (stand_raw);
+        const position_t stand = terrain::at_elevation (
+          stand_plan, world_ground ().elevation (stand_plan) + 0.08f * u::m);
+        const position_t fire_spot =
+          stand + quantity_cast<isq::position_vector> (
+                    along (back, 16.0f * u::m) + along (left, 4.0f * u::m));
+        m_wildfire.clear ();
+        m_wildfire.ignite_near (
+          world_ground (), m_trunk_field, fire_spot, 28.0f * u::m, 6);
+        direction_t face = back;
+        if (!m_wildfire.trees ().empty ()) {
+          const displacement_t to = quantity_cast<isq::displacement> (
+            m_wildfire.trees ().front ().root - stand);
+          const displacement_t level = displacement (
+            Vec3 (displacement_value (to)[0], 0.0f, displacement_value (to)[2]));
+          if (level.magnitude () > 0.01f * u::m)
+            face = direction_of (level);
+        }
+        session ().set_mode (Doing::on_foot ());
+        session ().walker ().spawn (stand, face);
+        if (on_pogo) {
+          mount_pogo (session ());
+          session ().pogo ().add_velocity (velocity (Vec3 (0.0f, 8.5f, 0.0f)));
+        }
+        logic ().m_fire_hose = true;
+        logic ().m_fire_hose_spraying = true;
+        logic ().m_fire_hose_aim = face;
+        m_fire_truck_equip.lights_on = true;
+        logic ().m_cam_mode = CAM_CHASE;
+        session ().settle_camera (surface ());
       }
       if (demo_name && std::string_view (demo_name) == "snowmobile") {
         session ().set_mode (Doing::driving (Machine::snowmobile));

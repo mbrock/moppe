@@ -26,6 +26,9 @@ namespace moppe::game {
                       seconds_t time,
                       std::span<const MushroomSite> basket);
 
+  // World-space right-hand grip position when the walker holds the fire hose.
+  position_t walker_hose_grip (const WalkerPose& walker, seconds_t time);
+
   // The basket set down on the ground at `floor`, its length along
   // `forward`, while its owner rests.
   void render_basket_set_down (render::DrawList& draw,

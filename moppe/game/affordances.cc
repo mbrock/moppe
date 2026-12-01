@@ -255,9 +255,19 @@ namespace moppe::game {
       list.push_back ({ .verb = Verb::let_go_rope,
                         .button = Button::mount,
                         .machine = *held });
-    if (around &&
-        !(logic.m_doing == Doing::on_foot () && session.walker ().swimming ()))
-      affording::by_hand (list, session, *around);
+    if (session.holding_fire_hose ()) {
+      list.push_back ({ .verb = Verb::drop_hose,
+                        .button = Button::hammock,
+                        .prompted = false });
+    } else {
+      if (session.can_take_fire_hose ())
+        list.push_back ({ .verb = Verb::take_hose,
+                          .button = Button::use,
+                          .prompted = true });
+      if (around && !(logic.m_doing == Doing::on_foot () &&
+                      session.walker ().swimming ()))
+        affording::by_hand (list, session, *around);
+    }
     affording::with_machines (list, session, terrain, around);
     return list;
   }
@@ -320,6 +330,12 @@ namespace moppe::game {
       return;
     case Verb::cut_parachute:
       cut_parachute (session);
+      return;
+    case Verb::take_hose:
+      take_fire_hose (session);
+      return;
+    case Verb::drop_hose:
+      drop_fire_hose (session);
       return;
     case Verb::drop_bike:
       drop_bike (session);

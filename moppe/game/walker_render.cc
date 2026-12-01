@@ -2,6 +2,7 @@
 
 #include <moppe/game/avatar.hh>
 #include <moppe/game/figure.hh>
+#include <moppe/game/fire_hose.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/gfx/signal.hh>
 
@@ -285,7 +286,7 @@ namespace moppe::game {
                       Outfit outfit) {
     const AvatarSkeleton k = pose_avatar (walker, time);
     figure::draw (draw, k, outfit);
-    if (!walker.swimming)
+    if (!walker.swimming && !walker.hose)
       draw_basket (draw, basket_frame (k), basket);
     if (walker.rope_end)
       draw_rope (draw,
@@ -296,6 +297,9 @@ namespace moppe::game {
                  *walker.rope_end);
     if (walker.rod)
       draw_rod (draw, k, *walker.rod, time);
+    if (walker.hose)
+      draw_fire_nozzle (draw, k.wrist[0], walker.hose->aim,
+                        walker.hose->spraying);
   }
 
   void render_basket (render::DrawList& draw,
@@ -305,9 +309,18 @@ namespace moppe::game {
     if (walker.swimming)
       return;
     const AvatarSkeleton k = pose_avatar (walker, time);
+    if (walker.hose) {
+      draw_fire_nozzle (draw, k.wrist[0], walker.hose->aim,
+                        walker.hose->spraying);
+      return;
+    }
     draw_basket (draw, basket_frame (k), basket);
     if (walker.rod)
       draw_rod (draw, k, *walker.rod, time);
+  }
+
+  position_t walker_hose_grip (const WalkerPose& walker, seconds_t time) {
+    return pose_avatar (walker, time).wrist[0];
   }
 
   void render_basket_set_down (render::DrawList& draw,

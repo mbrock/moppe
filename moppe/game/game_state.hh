@@ -157,6 +157,11 @@ namespace moppe::game {
     Haul m_haul;
     // The Caddy hung under the helicopter (game/sling.hh).
     Sling m_sling;
+    // Handheld forestry fire hose unwound from the fire truck's rear reel
+    // (carried on foot and while bouncing on the pogo stick).
+    bool m_fire_hose = false;
+    bool m_fire_hose_spraying = false;
+    direction_t m_fire_hose_aim = unit_direction (Vec3 (0, 0, 1));
   };
 
   // First replayable slice of a GameSession. Immutable world/resource

@@ -224,6 +224,11 @@ namespace moppe::game {
     bool can_drop_bike () const;
     bool can_deploy_parachute (const map::SurfaceGeometry& terrain) const;
     bool can_mount_pogo () const;
+    bool holding_fire_hose () const noexcept {
+      return m_logic.m_fire_hose;
+    }
+    bool can_take_fire_hose () const;
+    position_t fire_hose_reel () const;
     // What the mount key would take, on foot: of the machines, the
     // nearest within its reach (MachineKind::reach).
     std::optional<Machine> mount_within_reach () const;
@@ -315,6 +320,8 @@ namespace moppe::game {
   void cut_parachute (GameSession& session);
   void take_rope (GameSession& session, Machine machine);
   void let_go_rope (GameSession& session);
+  void take_fire_hose (GameSession& session);
+  void drop_fire_hose (GameSession& session);
   void get_in (GameSession& session, Machine machine);
   // The cheat menu's: at the wheel of `machine` wherever it stands, the
   // machine left behind let go of, and any rope or load with it.

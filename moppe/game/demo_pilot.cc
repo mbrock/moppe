@@ -91,6 +91,16 @@ namespace moppe::game {
         .look_yaw = look_yaw,
         .look_pitch = look_pitch,
       };
+    } else if (session.holding_fire_hose ()) {
+      const bool on_pogo = session.logic ().m_doing == Doing::pogoing ();
+      input = {
+        .turn = 0.0f * control_signal[one],
+        .drive = (on_pogo ? 0.05f : 0.25f) * control_signal[one],
+        .boost = (on_pogo ? 1.0f : 0.0f) * proportion[one],
+        .use_held = true,
+        .look_yaw = look_yaw,
+        .look_pitch = look_pitch,
+      };
     } else if (session.logic ().m_doing ==
                Doing::driving (Machine::snowmobile)) {
       // Carve sweeping powder arcs across the snowfield and down snowy

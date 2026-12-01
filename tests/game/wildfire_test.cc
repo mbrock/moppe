@@ -1,8 +1,12 @@
 #include <tests/test.hh>
 
+#include <moppe/game/affordances.hh>
+#include <moppe/game/fire_hose.hh>
 #include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/generated_world.hh>
+#include <moppe/game/pogo_render.hh>
+#include <moppe/game/walker_render.hh>
 #include <moppe/game/water_cannon.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/game/world_ground.hh>
@@ -165,4 +169,123 @@ MOPPE_TEST (wildfire_spreads_to_neighbouring_trees_and_water_cannon_puts_it_out)
   MOPPE_CHECK (saw_steam);
   MOPPE_CHECK (fire.active_count () == 0);
   MOPPE_CHECK (fire.extinguished_total () >= 2);
+}
+
+MOPPE_TEST (fire_hose_unspools_and_rests_on_terrain) {
+  DryForestFixture fix;
+  const WorldGround ground = fix.ground ();
+  CarPose truck;
+  truck.position = position (Vec3 (100.0f, 80.5f, 100.0f));
+  truck.forward = unit_direction (Vec3 (0, 0, 1));
+  truck.up = unit_direction (Vec3 (0, 1, 0));
+  const position_t reel = fire_truck_hose_reel_position (truck);
+  const direction_t aim = unit_direction (Vec3 (0, 0, -1));
+
+  FireHose hose;
+  for (int i = 0; i < 60; ++i) {
+    const position_t tail =
+      position (Vec3 (100.5f, 81.2f, 94.0f - static_cast<float> (i) * 0.25f));
+    hose.step ((1.0f / 60.0f) * u::s, reel, tail, aim, true, ground);
+  }
+  MOPPE_CHECK (hose.active ());
+  MOPPE_CHECK (hose.paid_out () > 10.0f * u::m);
+  MOPPE_CHECK (quantity_cast<isq::displacement> (hose.nodes ().front () - reel)
+                 .magnitude () < 1e-3f * u::m);
+  for (const position_t& node : hose.nodes ())
+    MOPPE_CHECK (position_value (node)[1] >= 80.0f + 0.03f);
+}
+
+MOPPE_TEST (fire_hose_works_on_foot_and_persists_onto_pogo_stick) {
+  DryForestFixture fix;
+  GameSession session (fix.params, fix.generated.surface ());
+  session.fire_truck ().place (
+    position (Vec3 (100.0f, 80.5f, 100.0f)), unit_direction (Vec3 (0, 0, 1)));
+  session.set_mode (Doing::on_foot ());
+  // Stand beside the fire truck's rear pump panel & hose reel.
+  session.walker ().spawn (
+    position (Vec3 (100.5f, 80.0f, 95.5f)), unit_direction (Vec3 (0, 0, -1)));
+
+  MOPPE_CHECK (session.can_take_fire_hose ());
+  const auto here = affordances (session, fix.generated.surface (), nullptr);
+  const auto take = std::ranges::find_if (here, [] (const Affordance& a) {
+    return a.verb == Affordance::Verb::take_hose && a.button == Button::use;
+  });
+  MOPPE_CHECK (take != here.end ());
+  perform (session, fix.generated.surface (), nullptr, *take);
+  MOPPE_CHECK (session.holding_fire_hose ());
+  MOPPE_CHECK (!session.can_take_fire_hose ());
+
+  // Mount the pogo stick while holding the fire hose: hose stays in hand!
+  MOPPE_CHECK (session.can_mount_pogo ());
+  mount_pogo (session);
+  MOPPE_CHECK (session.logic ().m_doing == Doing::pogoing ());
+  MOPPE_CHECK (session.holding_fire_hose ());
+  // Parachute stays suppressed while holding the hose so E sprays water.
+  session.pogo ().spawn (position (Vec3 (100.5f, 86.0f, 95.5f)),
+                         unit_direction (Vec3 (0, 0, -1)),
+                         velocity (Vec3 (0, 4.0f, 0)));
+  MOPPE_CHECK (!session.can_deploy_parachute (fix.generated.surface ()));
+
+  // Dismount pogo stick: still holding the fire hose on foot.
+  dismount_pogo (session);
+  MOPPE_CHECK (session.logic ().m_doing == Doing::on_foot ());
+  MOPPE_CHECK (session.holding_fire_hose ());
+
+  // Drop the hose cleanly via its affordance, then re-take on pogo directly.
+  const auto with_hose =
+    affordances (session, fix.generated.surface (), nullptr);
+  const auto drop = std::ranges::find_if (with_hose, [] (const Affordance& a) {
+    return a.verb == Affordance::Verb::drop_hose;
+  });
+  MOPPE_CHECK (drop != with_hose.end ());
+  perform (session, fix.generated.surface (), nullptr, *drop);
+  MOPPE_CHECK (!session.holding_fire_hose ());
+
+  // Can also grab the fire hose while already bouncing on the pogo stick.
+  mount_pogo (session);
+  session.pogo ().spawn (
+    position (Vec3 (100.5f, 80.2f, 95.5f)), unit_direction (Vec3 (0, 0, -1)));
+  MOPPE_CHECK (session.can_take_fire_hose ());
+  take_fire_hose (session);
+  MOPPE_CHECK (session.holding_fire_hose ());
+
+  // Boarding a vehicle stows the hose automatically.
+  get_in (session, Machine::fire_truck);
+  MOPPE_CHECK (!session.holding_fire_hose ());
+}
+
+MOPPE_TEST (handheld_fire_hose_puts_out_fire_while_bouncing_on_pogo) {
+  DryForestFixture fix;
+  const WorldGround ground = fix.ground ();
+  WildfireSystem fire;
+  const std::size_t started = fire.ignite_near (
+    ground, fix.trunks, position (Vec3 (100.0f, 80.0f, 124.0f)), 4.0f * u::m, 1);
+  MOPPE_CHECK (started == 1);
+
+  PogoPose pogo;
+  pogo.position = position (Vec3 (100.0f, 80.0f, 108.0f));
+  pogo.heading = unit_direction (Vec3 (0, 0, 1));
+  const direction_t aim =
+    unit_direction (normalized (Vec3 (0.0f, 0.24f, 1.0f)));
+  pogo.hose = HosePose { .aim = aim, .spraying = true };
+
+  WaterCannon cannon;
+  seconds_t sim_t = 0.0f * u::s;
+  for (int step = 0; step < 260 && fire.active_count () > 0; ++step) {
+    sim_t += (1.0f / 30.0f) * u::s;
+    // Simulate continuous pogo bouncing up and down while spraying.
+    const float bounce = std::abs (std::sin (seconds_value (sim_t) * 4.5f));
+    pogo.position = position (Vec3 (100.0f, 80.0f + 2.8f * bounce, 108.0f));
+    pogo.compression = (bounce < 0.15f ? 0.8f : 0.0f) * proportion[one];
+    const position_t grip = pogo_hose_grip (pogo, sim_t);
+    WaterSource src;
+    src.spraying = true;
+    src.nozzle = fire_nozzle_tip (grip, aim);
+    src.muzzle_speed = WaterCannon::hose_muzzle_speed;
+    src.stream_scale = 0.72f * scale_factor[one];
+    cannon.step ((1.0f / 30.0f) * u::s, sim_t, src, ground, fire);
+    fire.step ((1.0f / 30.0f) * u::s, sim_t, ground, fix.trunks);
+  }
+  MOPPE_CHECK (fire.active_count () == 0);
+  MOPPE_CHECK (fire.extinguished_total () >= 1);
 }

@@ -2,6 +2,7 @@
 
 #include <moppe/game/avatar.hh>
 #include <moppe/game/figure.hh>
+#include <moppe/game/fire_hose.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/mov/pogo.hh>
 
@@ -183,8 +184,10 @@ namespace moppe::game {
 
         for (int i = 0; i < 2; ++i) {
           const int sign = i == 0 ? -1 : 1;
+          const meters_t grip_x =
+            (pogo.hose && i == 1) ? 0.14f * u::m : sign * 0.23f * u::m;
           const displacement_t grip =
-            local (sign * 0.23f * u::m, bar_y + 0.01f * u::m, shaft_z);
+            local (grip_x, bar_y + 0.01f * u::m, shaft_z);
           const displacement_t peg =
             local (sign * 0.16f * u::m, peg_y + 0.08f * u::m, -0.02f * u::m);
           hold.wrist[i] =
@@ -196,6 +199,24 @@ namespace moppe::game {
             position (frame.transform_point (displacement_value (peg)));
           hold.knee_pole[i] = direction_value (forward) * 0.9f +
                               direction_value (right) * (sign * 0.30f);
+        }
+        // Holding the fire hose while bouncing: left hand (i=1, +X) keeps the
+        // T-bar, right hand (i=0, -X) aims the nozzle clearly out to the right
+        // so both water stream and hose stay completely clear of the body.
+        if (pogo.hose) {
+          const direction_t aim =
+            unit_direction (normalized (direction_value (pogo.hose->aim)));
+          const position_t shoulder_r =
+            hold.pelvis +
+            quantity_cast<isq::position_vector> (
+              along (up, 0.42f * u::m) + along (-right, 0.20f * u::m));
+          hold.wrist[0] =
+            shoulder_r +
+            quantity_cast<isq::position_vector> (
+              along (aim, 0.44f * u::m) + along (-right, 0.14f * u::m) +
+              along (up, -0.04f * u::m));
+          hold.elbow_pole[0] = -direction_value (right) * 0.70f -
+                               direction_value (up) * 0.80f;
         }
         return pose_holding (hold);
       }
@@ -366,7 +387,18 @@ namespace moppe::game {
     dl.state (render::DrawState ());
     dl.pop ();
 
-    if (show_rider)
-      figure::draw (dl, pr::pose_pogo_rider (frame, pogo, time), outfit);
+    if (show_rider || pogo.hose) {
+      const AvatarSkeleton rider = pr::pose_pogo_rider (frame, pogo, time);
+      if (show_rider)
+        figure::draw (dl, rider, outfit);
+      if (pogo.hose)
+        draw_fire_nozzle (
+          dl, rider.wrist[0], pogo.hose->aim, pogo.hose->spraying);
+    }
+  }
+
+  position_t pogo_hose_grip (const PogoPose& pogo, seconds_t time) {
+    namespace pr = pogo_render_parts;
+    return pr::pose_pogo_rider (pr::pogo_frame (pogo), pogo, time).wrist[0];
   }
 }
