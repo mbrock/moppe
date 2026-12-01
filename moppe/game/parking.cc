@@ -701,6 +701,7 @@ namespace moppe::game {
     for (const position_t& other :
          { lot.session.jeep ().position (),
            lot.session.fire_truck ().position (),
+           lot.session.pickup ().position (),
            lot.session.long_john ().position (),
            lot.session.mountain_bike ().position () }) {
       const plan_displacement_t apart = plan (other) - plan (at);
@@ -821,6 +822,21 @@ namespace moppe::game {
       lot.ground, seed, 3.8f * u::m, 0.8f * u::m, 65.0f * u::m);
     lot.session.fire_truck ().place (at, facing);
     report_parked (lot, "fire truck", at, "ready at the trailhead");
+  }
+
+  void Parking::park_pickup (const ParkingLot& lot) const {
+    const auto [heading, side] = bike_frame (lot);
+    lot.session.pickup ().set_trunks (&lot.trunks);
+    const direction_t facing = toward (heading, -side, 0.25f);
+    const position_t seed =
+      moved (moved (moved (lot.session.bike ().position (),
+                           along (side, -11.0f * u::m)),
+                    along (heading, -12.0f * u::m)),
+             m_aside);
+    const position_t at = open_ground_near (
+      lot.ground, seed, 3.2f * u::m, 0.8f * u::m, 55.0f * u::m);
+    lot.session.pickup ().place (at, facing);
+    report_parked (lot, "pickup", at, "parked at the trailhead");
   }
 
   void Parking::park_caddy (const ParkingLot& lot) const {

@@ -71,14 +71,18 @@ namespace moppe::game {
       } else if (driven &&
                  (*driven == Machine::caddy || *driven == Machine::jeep ||
                   *driven == Machine::tractor ||
-                  *driven == Machine::fire_truck)) {
+                  *driven == Machine::fire_truck ||
+                  *driven == Machine::pickup)) {
         const meters_t track =
           *driven == Machine::tractor      ? mov::Tractor::rear_track
           : *driven == Machine::fire_truck ? mov::fire_truck_rig.rear_track
+          : *driven == Machine::pickup     ? mov::pickup_rig.rear_track
           : *driven == Machine::jeep       ? mov::jeep_rig.rear_track
                                            : mov::caddy_rig.rear_track;
         const meters_t width =
-          *driven == Machine::fire_truck ? 0.22f * u::m : 0.14f * u::m;
+          *driven == Machine::fire_truck ? 0.22f * u::m
+          : *driven == Machine::pickup   ? 0.17f * u::m
+                                         : 0.14f * u::m;
         for (const int sign : { -1, 1 })
           stamp (sign * track, -1.0f * u::m, width, 0.11f * u::m);
       } else if (driven) {

@@ -5,6 +5,7 @@
 #include <moppe/game/chick_model.hh>
 #include <moppe/game/cow_model.hh>
 #include <moppe/game/farm_model.hh>
+#include <moppe/game/fire_truck_model.hh>
 #include <moppe/game/glider_model.hh>
 #include <moppe/game/helicopter_model.hh>
 #include <moppe/game/hen_model.hh>
@@ -15,6 +16,7 @@
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/moose_model.hh>
 #include <moppe/game/mountain_bike_model.hh>
+#include <moppe/game/pickup_model.hh>
 #include <moppe/game/pig_model.hh>
 #include <moppe/game/reindeer_model.hh>
 #include <moppe/game/roe_deer_model.hh>
@@ -86,15 +88,16 @@ MOPPE_TEST (boat_hull_loads_compressed_bundles_and_weathered_film) {
 }
 
 MOPPE_TEST (every_exported_model_loads_from_its_compressed_arrow_bundles) {
-  const std::array<const game::model_mesh::Mesh*, 24> samples {
+  const std::array<const game::model_mesh::Mesh*, 26> samples {
     &game::bike_model::chassis,    &game::boat_model::hull,
     &game::bus_model::body,        &game::caddy_model::body,
     &game::chick_model::body,      &game::cow_model::body,
-    &game::farm_model::barn,       &game::glider_model::glider,
-    &game::helicopter_model::body, &game::hen_model::body,
-    &game::horse_model::body,      &game::jeep_model::body,
-    &game::jet_ski_model::hull,    &game::long_john_model::frame,
-    &game::moose_model::body,      &game::mountain_bike_model::frame,
+    &game::farm_model::barn,       &game::fire_truck_model::body,
+    &game::glider_model::glider,   &game::helicopter_model::body,
+    &game::hen_model::body,        &game::horse_model::body,
+    &game::jeep_model::body,       &game::jet_ski_model::hull,
+    &game::long_john_model::frame, &game::moose_model::body,
+    &game::mountain_bike_model::frame, &game::pickup_model::body,
     &game::pig_model::body,        &game::reindeer_model::body,
     &game::roe_deer_model::body,   &game::rooster_model::body,
     &game::sheep_model::body,      &game::snowmobile_model::body,

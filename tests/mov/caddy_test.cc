@@ -1,4 +1,5 @@
 #include <moppe/game/caddy_model.hh>
+#include <moppe/game/pickup_model.hh>
 #include <moppe/mov/car.hh>
 
 #include <tests/test.hh>
@@ -244,4 +245,51 @@ MOPPE_TEST (the_caddy_runs_on_toward_its_top_speed) {
   const float kmh = length (velocity_value (caddy.velocity ())) * 3.6f;
   MOPPE_CHECK (kmh > 110.0f && kmh < 150.0f);
   MOPPE_CHECK (direction_value (caddy.up ())[1] > 0.98f);
+}
+
+MOPPE_TEST (the_pickup_model_stands_where_the_physics_has_its_wheels) {
+  MOPPE_CHECK_NEAR (game::pickup_model::wheel_fl[0],
+                    meters_value (mov::pickup_rig.front_track),
+                    1e-4f);
+  MOPPE_CHECK_NEAR (game::pickup_model::wheel_fl[1], 0.0f, 1e-4f);
+  MOPPE_CHECK_NEAR (game::pickup_model::wheel_fl[2],
+                    meters_value (mov::pickup_rig.axle),
+                    1e-4f);
+  MOPPE_CHECK_NEAR (game::pickup_model::wheel_rr[0],
+                    -meters_value (mov::pickup_rig.rear_track),
+                    1e-4f);
+  MOPPE_CHECK_NEAR (game::pickup_model::wheel_rr[2],
+                    -meters_value (mov::pickup_rig.axle),
+                    1e-4f);
+  for (int i = 0; i < 3; ++i)
+    MOPPE_CHECK_NEAR (game::pickup_model::seat_driver[i],
+                      displacement_value (mov::pickup_rig.seat)[i],
+                      1e-4f);
+  MOPPE_CHECK_NEAR (game::pickup_model::seat_passenger[0],
+                    displacement_value (mov::pickup_rig.passenger_seat ())[0],
+                    1e-4f);
+}
+
+MOPPE_TEST (the_pickup_settles_drives_in_4wd_and_steers) {
+  const map::SurfaceGeometry ground =
+    caddy_test_ground ([] (float, float) { return 10.0f; });
+  mov::Car pickup (ground, mov::pickup_rig);
+  pickup.place (position (Vec3 (100, 0, 100)), unit_direction (Vec3 (0, 0, 1)));
+  caddy_test_run (pickup, 4.0f);
+  MOPPE_CHECK (pickup.asleep ());
+  MOPPE_CHECK (pickup.grounded ());
+  MOPPE_CHECK_NEAR (position_value (pickup.position ())[1],
+                    10.0f + meters_value (mov::pickup_rig.wheel_radius),
+                    0.06f);
+
+  pickup.set_parked (false);
+  pickup.set_drive (1.0f * control_signal[one]);
+  caddy_test_run (pickup, 2.5f);
+  const float speed = length (velocity_value (pickup.velocity ()));
+  MOPPE_CHECK (speed > 10.0f);
+  MOPPE_CHECK (direction_value (pickup.up ())[1] > 0.98f);
+
+  pickup.set_turn (0.7f * control_signal[one]);
+  caddy_test_run (pickup, 1.5f);
+  MOPPE_CHECK (direction_value (pickup.forward ())[0] < -0.25f);
 }

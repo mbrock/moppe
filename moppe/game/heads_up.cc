@@ -976,6 +976,12 @@ namespace moppe::game {
           .position = on_map (w.session.fleet ().fire_truck.position ()),
           .colour = DisplayColor (0.86f, 0.11f, 0.09f),
           .name = "fire truck" });
+    if (mode != Doing::driving (Machine::pickup))
+      marks.push_back (
+        { .kind = Mark::Kind::Jeep,
+          .position = on_map (w.session.fleet ().pickup.position ()),
+          .colour = DisplayColor (0.14f, 0.35f, 0.56f),
+          .name = "pickup" });
     const Camp& camp = w.session.logic ().m_camp;
     if (camp.hung || camp.fire)
       marks.push_back (

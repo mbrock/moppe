@@ -21,7 +21,7 @@ namespace moppe::game {
   namespace {
     // "MOPC", then the version of everything after it.
     constexpr std::uint32_t wire_magic = 0x43504f4dU;
-    constexpr std::uint8_t wire_version = 23;
+    constexpr std::uint8_t wire_version = 24;
 
     constexpr std::uint32_t has_glider = 1u << 0;
     constexpr std::uint32_t has_walker = 1u << 1;
@@ -71,6 +71,8 @@ namespace moppe::game {
       Doing::parachuting (),
       Doing::driving (Machine::fire_truck),
       Doing::riding_along (Machine::fire_truck),
+      Doing::driving (Machine::pickup),
+      Doing::riding_along (Machine::pickup),
     };
 
     std::uint8_t doing_byte (Doing doing) {
@@ -363,15 +365,26 @@ namespace moppe::game {
       out.put (bike.rider_lean);
     }
 
+    std::int16_t pack_i16 (scale_factor_t scaled) {
+      return static_cast<std::int16_t> (std::clamp (
+        std::lround (scaled.numerical_value_in (one)), -32767L, 32767L));
+    }
+
     void put (Writer& out, Machine, const CarPose& car) {
       out.put (car.position);
       out.put (car.forward);
       out.put (car.up);
       for (const meters_t drop : car.wheel_drop)
-        out.put (drop);
-      out.put (car.steer);
-      out.put (car.wheel_spin);
-      out.put (car.velocity);
+        out.put (pack_i16 ((meters_value (drop) * 10000.0f) * scale_factor[one]));
+      out.put (
+        pack_i16 ((radians_value (car.steer) * 10000.0f) * scale_factor[one]));
+      out.put (pack_i16 (
+        (std::remainder (radians_value (car.wheel_spin), 6.2831853f) *
+         (32767.0f / 3.14159265f)) *
+        scale_factor[one]));
+      for (int i = 0; i < 3; ++i)
+        out.put (pack_i16 (
+          (velocity_value (car.velocity)[i] * 100.0f) * scale_factor[one]));
     }
 
     void put (Writer& out, Machine, const HelicopterPose& heli) {
@@ -448,10 +461,23 @@ namespace moppe::game {
       car.forward = in.way (Vec3 (0, 0, 1));
       car.up = in.way (Vec3 (0, 1, 0));
       for (meters_t& drop : car.wheel_drop)
-        drop = std::clamp (in.number (), -0.5f, 0.5f) * u::m;
-      car.steer = in.number () * u::rad;
-      car.wheel_spin = in.number () * u::rad;
-      car.velocity = in.motion ();
+        drop = std::clamp (static_cast<float> (in.get<std::int16_t> ()) *
+                             1e-4f,
+                           -0.5f, 0.5f) *
+               u::m;
+      car.steer = (static_cast<float> (in.get<std::int16_t> ()) * 1e-4f) *
+                  u::rad;
+      car.wheel_spin = (static_cast<float> (in.get<std::int16_t> ()) *
+                        (3.14159265f / 32767.0f)) *
+                       u::rad;
+      const speed_t vx =
+        (static_cast<float> (in.get<std::int16_t> ()) * 1e-2f) * (u::m / u::s);
+      const speed_t vy =
+        (static_cast<float> (in.get<std::int16_t> ()) * 1e-2f) * (u::m / u::s);
+      const speed_t vz =
+        (static_cast<float> (in.get<std::int16_t> ()) * 1e-2f) * (u::m / u::s);
+      car.velocity =
+        velocity (Vec3 (speed_value (vx), speed_value (vy), speed_value (vz)));
     }
 
     void get (Reader& in, Machine, HelicopterPose& heli) {

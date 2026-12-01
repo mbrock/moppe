@@ -473,6 +473,7 @@ namespace moppe {
       m_parking.park_caddy (parking_lot ());
       m_parking.park_snowmobile (parking_lot ());
       m_parking.park_fire_truck (parking_lot ());
+      m_parking.park_pickup (parking_lot ());
       m_water_cannon.clear ();
       m_fire_hose.clear ();
       m_heli_bucket.clear ();
@@ -573,6 +574,10 @@ namespace moppe {
       }
       if (demo_name && std::string_view (demo_name) == "snowmobile") {
         session ().set_mode (Doing::driving (Machine::snowmobile));
+        logic ().m_cam_mode = CAM_CHASE;
+      }
+      if (demo_name && std::string_view (demo_name) == "pickup") {
+        session ().set_mode (Doing::driving (Machine::pickup));
         logic ().m_cam_mode = CAM_CHASE;
       }
       // A demo already at the wheel of a machine just parked follows it.

@@ -276,6 +276,55 @@ namespace moppe::mov {
     .slung_vane = 0.0f / pow<2> (u::s),
   };
 
+  // The pickup: a classic late-80s/90s Nordic 4x4 open-bed utility truck on
+  // 31" all-terrain tyres, with long-travel off-road springs, punchy 4WD
+  // torque, and room for two in the extended cab. models/pickup.blend's
+  // measures.
+  inline const CarRig pickup_rig {
+    .wheel_radius = 0.40f * u::m,
+    .front_track = 0.78f * u::m,
+    .rear_track = 0.78f * u::m,
+    .axle = 1.48f * u::m,
+    .seat = displacement (Vec3 (0.40f, 0.44f, 0.06f)),
+    .chassis_mass = 1500.0f * u::kg,
+    .inertia = { 3400.0f * u::kg * u::m2,
+                 3700.0f * u::kg * u::m2,
+                 920.0f * u::kg * u::m2 },
+    .mass_centre = displacement (Vec3 (0.0f, 0.30f, 0.22f)),
+    .wheel_mass = 30.0f * u::kg,
+    .wheel_inertia = 2.4f * u::kg * u::m2,
+    .fast_wheels = true,
+    // Lower body + bed, extended cab greenhouse, and front nose.
+    .boxes = { { { spatial_extent_in_metres (Vec3 (0.89f, 0.34f, 2.42f)),
+                   displacement (Vec3 (0.0f, 0.42f, -0.02f)) },
+                 { spatial_extent_in_metres (Vec3 (0.76f, 0.36f, 0.62f)),
+                   displacement (Vec3 (0.0f, 1.12f, 0.14f)) },
+                 { spatial_extent_in_metres (Vec3 (0.85f, 0.14f, 0.96f)),
+                   displacement (Vec3 (0.0f, 0.90f, -1.46f)) } } },
+    .box_count = 3,
+    .sag = 0.13f * u::m,
+    .bump = 0.18f * u::m,
+    .sprung_damping_ratio = 0.46f * damping_ratio[one],
+    .tyre_friction = 1.24f * isq::static_friction_coefficient[one],
+    .rolling_resistance = 0.018f * isq::rolling_resistance_factor[one],
+    .engine_force = 14500.0f * u::N,
+    .engine_power = 115000.0f * u::W,
+    .front_drive = false,
+    .brake_force = 19000.0f * u::N,
+    .front_brake_share = 0.56f * proportion[one],
+    .reverse_speed = 7.5f * u::m / u::s,
+    .reverse_share = 0.60f * proportion[one],
+    .engine_brake_torque = 68.0f * u::N * u::m,
+    .parking_torque = 5500.0f * u::N * u::m,
+    .free_rev_torque = 48.0f * u::N * u::m,
+    .full_lock = 0.56f * u::rad,
+    .lock_fade_speed = 15.0f * u::m / u::s,
+    .air_drag = 0.0017f / u::m,
+    .water_drag = 1.6f / u::s,
+    .slung_damping = 1.4f / u::s,
+    .slung_vane = 1.8f / pow<2> (u::s),
+  };
+
   // A car as a Box3D assemblage like the rigid bike: a chassis of boxes on
   // four sphere wheels, each on a wheel joint that springs it, spins it
   // for the engine and the brakes, and, at the front, steers it. It

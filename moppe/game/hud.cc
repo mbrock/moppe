@@ -420,6 +420,22 @@ namespace moppe {
           wheel (-7, -3.5f, 3.3f, 1.8f);
           wheel (7, -3.5f, 3.3f, 1.8f);
           break;
+        case Mark::Pickup:
+          // Classic open-bed 4x4 pickup: bonnet, extended cab, open cargo bed,
+          // roll bar behind the cab, and big all-terrain tyres.
+          polygon ({ { -12, -1 },
+                     { 12, -1 },
+                     { 12, 3.5f },
+                     { 5, 4 },
+                     { 2.5f, 8.5f },
+                     { -3, 8.5f },
+                     { -3, 3.5f },
+                     { -12, 3.5f } });
+          stroke ({ -4.5f, 3.5f }, { -4.5f, 8.8f }, 1.4f);
+          stroke ({ -4.5f, 8.2f }, { -8.5f, 3.5f }, 1.2f);
+          wheel (-7, -3.2f, 3.4f, 1.8f);
+          wheel (7, -3.2f, 3.4f, 1.8f);
+          break;
         case Mark::JetSki:
           // A short deep hull with a raked bow, the cowl rising to the
           // bars, and the saddle behind it.

@@ -79,6 +79,11 @@ namespace moppe::game {
         { local (0.0f, 1.0f, 0.0f), 1.25f * u::m },
         { local (0.0f, 1.0f, -2.0f), 1.25f * u::m },
       };
+      const Bumper pickup_bumpers[] = {
+        { local (0.0f, 0.45f, 1.45f), 0.96f * u::m },
+        { local (0.0f, 0.55f, 0.0f), 0.98f * u::m },
+        { local (0.0f, 0.45f, -1.45f), 0.96f * u::m },
+      };
     }
   }
 
@@ -405,6 +410,32 @@ namespace moppe::game {
                   local (-1.0f, 2.3f, 2.0f),
                   local (1.0f, 2.3f, -2.5f),
                   local (-1.0f, 2.3f, -2.5f) } },
+      { .name = "the pickup",
+        .take = "Drive the pickup",
+        .at_hand = "Pickup within reach",
+        .leave = "Step out",
+        .thumb = "Brake",
+        .reach = 4.6f * u::m,
+        .step_out = local (1.65f, 0.1f, 0.10f),
+        .view = { .eye = local (0.40f, 1.20f, 0.14f),
+                  .pivot_height = 1.45f * u::m,
+                  .distance = 8.4f * u::m,
+                  .nearest = 3.6f * u::m,
+                  .elevation = 16.0f * u::deg },
+        .passenger_seat = mov::pickup_rig.passenger_seat (),
+        .undergrowth_parting = 1.9f * u::m,
+        .shadow_radius = 3.5f * u::m,
+        .mark_height = 2.3f * u::m,
+        .driver_mark = 2.1f * u::m,
+        .bumpers = pickup_bumpers,
+        .centre = local (0.0f, 0.30f, 0.22f),
+        .front_tie = local (0.0f, 0.18f, 2.46f),
+        .back_tie = local (0.0f, 0.16f, -2.56f),
+        .ring = local (0.0f, 2.85f, -0.10f),
+        .legs = { local (0.85f, 0.72f, 1.80f),
+                  local (-0.85f, 0.72f, 1.80f),
+                  local (0.85f, 0.78f, -2.10f),
+                  local (-0.85f, 0.78f, -2.10f) } },
     };
     return kinds[static_cast<int> (machine)];
   }

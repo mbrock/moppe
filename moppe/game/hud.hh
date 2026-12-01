@@ -153,6 +153,7 @@ namespace moppe {
           JetSki = 1u << static_cast<unsigned> (Machine::jet_ski),
           Snowmobile = 1u << static_cast<unsigned> (Machine::snowmobile),
           FireTruck = 1u << static_cast<unsigned> (Machine::fire_truck),
+          Pickup = 1u << static_cast<unsigned> (Machine::pickup),
           Vehicles = (1u << machine_count) - 1,
           CompanionBase = 1u << machine_count,
           CompanionMask = ((1u << max_companions) - 1u) << machine_count,

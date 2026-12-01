@@ -260,7 +260,8 @@ namespace moppe::game {
           !(bike || mode == Doing::driving (Machine::jeep) ||
             mode == Doing::driving (Machine::tractor) ||
             mode == Doing::driving (Machine::caddy) ||
-            mode == Doing::driving (Machine::fire_truck)))
+            mode == Doing::driving (Machine::fire_truck) ||
+            mode == Doing::driving (Machine::pickup)))
         return none;
       if (bike && !session.ridden_bike ().grounded ())
         return none;
@@ -959,6 +960,7 @@ namespace moppe::game {
           .jet_ski = mov::JetSki (surface),
           .snowmobile = mov::Car (surface, mov::snowmobile_rig),
           .fire_truck = mov::Car (surface, mov::fire_truck_rig),
+          .pickup = mov::Car (surface, mov::pickup_rig),
         },
         m_glider (surface), m_parachute (surface),
         m_camera (18 * u::deg, 6.5f * u::m) {}
@@ -2087,6 +2089,29 @@ namespace moppe::game {
           ground.dust_color);
     }
     truck.update (dt, water_at (truck.position ()));
+    auto& pickup = session.fleet ().pickup;
+    const bool driving_pickup =
+      logic.m_doing == Doing::driving (Machine::pickup);
+    pickup.set_trunks (trunks);
+    pickup.set_parked (!driving_pickup && !hauled (Machine::pickup));
+    pickup.set_slung (logic.m_sling.hooked &&
+                      logic.m_sling.load == Machine::pickup);
+    if (driving_pickup) {
+      logic.m_odometer += length (velocity_value (pickup.velocity ())) *
+                          seconds_value (elapsed) * u::m;
+      const speed_t slide = std::fabs (dot (velocity_value (pickup.velocity ()),
+                                            direction_value (pickup.left ()))) *
+                            (u::m / u::s);
+      if (pickup.grounded () && slide > 2.5f * (u::m / u::s))
+        session.dust ().emit (
+          pickup.point (displacement (Vec3 (0, -0.32f, -1.48f))),
+          velocity (velocity_value (pickup.velocity ()) * 0.15f),
+          static_cast<int> (
+            std::round (std::min (4.0f, speed_value (slide) * 0.28f) *
+                        ground.dust.numerical_value_in (one))),
+          ground.dust_color);
+    }
+    pickup.update (dt, water_at (pickup.position ()));
     session.boat ().set_trunks (trunks);
     advance_boat (world, surface, session, water, elapsed);
     session.jet_ski ().set_trunks (trunks);
