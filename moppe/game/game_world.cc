@@ -576,8 +576,15 @@ namespace moppe {
         session ().set_mode (Doing::driving (Machine::snowmobile));
         logic ().m_cam_mode = CAM_CHASE;
       }
-      if (demo_name && std::string_view (demo_name) == "pickup") {
+      if (demo_name && (std::string_view (demo_name) == "pickup" ||
+                        std::string_view (demo_name) == "pickup_jeep")) {
         session ().set_mode (Doing::driving (Machine::pickup));
+        if (std::string_view (demo_name) == "pickup_jeep") {
+          const position_t behind =
+            session ().pickup ().point (displacement (Vec3 (0.0f, 0.0f, -4.5f)));
+          session ().jeep ().place (behind, session ().pickup ().forward ());
+          load_jeep_in_pickup (session ());
+        }
         logic ().m_cam_mode = CAM_CHASE;
       }
       // A demo already at the wheel of a machine just parked follows it.

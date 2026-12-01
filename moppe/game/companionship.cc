@@ -179,6 +179,8 @@ namespace moppe::game {
     mine.mode = state.m_doing;
     mine.ride_target = passenger_in (state.m_doing) ? state.m_ride_peer : 0;
     mine.fleet = poses (session.fleet ());
+    if (state.m_jeep_in_pickup)
+      mine.fleet.jeep = jeep_in_pickup_pose (mine.fleet.pickup);
     mine.sling_hooked = state.m_sling.hooked;
     mine.sling_load = state.m_sling.load;
     mine.sling_taut = state.m_sling.stretch > -0.05f * u::m;

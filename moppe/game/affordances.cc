@@ -284,6 +284,22 @@ namespace moppe::game {
       if (session.can_take_fire_hose ())
         list.push_back (
           { .verb = Verb::take_hose, .button = Button::use, .prompted = true });
+      if (session.can_load_jeep_in_pickup ())
+        list.push_back ({ .verb = Verb::load_jeep_in_pickup,
+                          .button = Button::use,
+                          .prompted = true,
+                          .machine = Machine::jeep });
+      if (session.can_unload_jeep_from_pickup ()) {
+        const bool driving_pickup =
+          logic.m_doing == Doing::driving (Machine::pickup);
+        const speed_t spd =
+          length (velocity_value (session.pickup ().velocity ())) * (u::m / u::s);
+        list.push_back ({ .verb = Verb::unload_jeep_from_pickup,
+                          .button = Button::use,
+                          .prompted =
+                            !driving_pickup || spd < 3.5f * (u::m / u::s),
+                          .machine = Machine::jeep });
+      }
       if (around && !(logic.m_doing == Doing::on_foot () &&
                       session.walker ().swimming ()))
         affording::by_hand (list, session, *around);
@@ -356,6 +372,12 @@ namespace moppe::game {
       return;
     case Verb::drop_hose:
       drop_fire_hose (session);
+      return;
+    case Verb::load_jeep_in_pickup:
+      load_jeep_in_pickup (session);
+      return;
+    case Verb::unload_jeep_from_pickup:
+      unload_jeep_from_pickup (session, terrain);
       return;
     case Verb::drop_bike:
       drop_bike (session);

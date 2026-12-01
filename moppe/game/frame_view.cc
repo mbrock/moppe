@@ -131,6 +131,39 @@ namespace moppe::game {
     };
   }
 
+  CarPose jeep_in_pickup_pose (const CarPose& pickup) {
+    const direction_t ahead =
+      unit_direction (normalized (direction_value (pickup.forward)));
+    const direction_t left = unit_direction (
+      normalized (cross (direction_value (pickup.up), direction_value (ahead))));
+    const direction_t up = unit_direction (
+      cross (direction_value (ahead), direction_value (left)));
+    const meters_t ox =
+      static_cast<float> (displacement_value (pickup_bed_jeep_offset)[0]) *
+      u::m;
+    const meters_t oy =
+      static_cast<float> (displacement_value (pickup_bed_jeep_offset)[1]) *
+      u::m;
+    const meters_t oz =
+      static_cast<float> (displacement_value (pickup_bed_jeep_offset)[2]) *
+      u::m;
+    const position_t at =
+      pickup.position +
+      quantity_cast<isq::position_vector> (along (left, ox)) +
+      quantity_cast<isq::position_vector> (along (up, oy)) +
+      quantity_cast<isq::position_vector> (along (ahead, oz));
+    return {
+      .position = at,
+      .forward = ahead,
+      .up = up,
+      .wheel_drop = { 0.0f * u::m, 0.0f * u::m, 0.0f * u::m, 0.0f * u::m },
+      .steer = 0.0f * u::rad,
+      .wheel_spin = 0.0f * u::rad,
+      .scale = pickup_bed_jeep_scale,
+      .velocity = pickup.velocity,
+    };
+  }
+
   BoatPose pose (const mov::Boat& boat) {
     return {
       .position = boat.position (),
@@ -405,6 +438,9 @@ namespace moppe::game {
     };
 
     result.actors.fleet = poses (input.session.fleet ());
+    if (logic.m_jeep_in_pickup)
+      result.actors.fleet.jeep =
+        jeep_in_pickup_pose (result.actors.fleet.pickup);
     if (logic.m_sling.hooked) {
       const Machine load = logic.m_sling.load;
       const MachineBody body = input.session.machine_body (load);

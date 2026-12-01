@@ -552,6 +552,8 @@ namespace moppe::game {
       const std::optional<Machine> driven = driven_machine (logic.m_doing);
       for (int i = 0; i < machine_count; ++i) {
         const Machine machine = static_cast<Machine> (i);
+        if (logic.m_jeep_in_pickup && machine == Machine::jeep)
+          continue;
         const MachineBody body = session.machine_body (machine);
         Trouble& trouble = trouble_of (logic, machine);
         // The helicopter flies out of any hole.
@@ -585,8 +587,12 @@ namespace moppe::game {
       GameLogicState& logic = session.logic ();
       std::vector<MachineBody> bodies;
       bodies.reserve (machine_count + strangers.size ());
-      for (int i = 0; i < machine_count; ++i)
-        bodies.push_back (session.machine_body (static_cast<Machine> (i)));
+      for (int i = 0; i < machine_count; ++i) {
+        const Machine machine = static_cast<Machine> (i);
+        if (logic.m_jeep_in_pickup && machine == Machine::jeep)
+          continue;
+        bodies.push_back (session.machine_body (machine));
+      }
       bodies.insert (bodies.end (), strangers.begin (), strangers.end ());
       const std::optional<Machine> driven = driven_machine (logic.m_doing);
       for (const Bump& bump : find_bumps (bodies)) {
@@ -759,6 +765,48 @@ namespace moppe::game {
     logic.m_fire_hose_spraying = false;
   }
 
+  void load_jeep_in_pickup (GameSession& session) {
+    if (!session.can_load_jeep_in_pickup ())
+      return;
+    GameLogicState& logic = session.logic ();
+    if (logic.m_haul.active && logic.m_haul.machine == Machine::jeep)
+      let_go_rope (session);
+    const bool was_driving_jeep =
+      logic.m_doing == Doing::driving (Machine::jeep);
+    drive (session.fleet (), Machine::jeep, Controls {}, false);
+    session.jeep ().set_parked (true);
+    logic.m_jeep_in_pickup = true;
+    const plan_displacement_t delta =
+      plan (session.pickup ().position ()) - plan (session.jeep ().position ());
+    session.jeep ().shift (delta);
+    if (was_driving_jeep)
+      get_in (session, Machine::pickup);
+  }
+
+  void unload_jeep_from_pickup (GameSession& session,
+                                const map::SurfaceGeometry& surface) {
+    GameLogicState& logic = session.logic ();
+    if (!logic.m_jeep_in_pickup)
+      return;
+    logic.m_jeep_in_pickup = false;
+    const mov::Car& pickup = session.pickup ();
+    const position_t behind =
+      pickup.point (displacement (Vec3 (0.0f, 0.0f, -4.6f)));
+    const meters_t ground = ground_at (surface, behind);
+    const position_t at = at_height (plan (behind), ground + 0.05f * u::m);
+    const direction_t heading = [&] {
+      const displacement_t flat = displacement (
+        Vec3 (static_cast<float> (direction_value (pickup.forward ())[0]),
+              0.0f,
+              static_cast<float> (direction_value (pickup.forward ())[2])));
+      return flat.magnitude () > 1e-3f * u::m
+               ? direction_of (flat)
+               : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    }();
+    session.jeep ().place (at, heading);
+    session.jeep ().set_parked (true);
+  }
+
   void get_in (GameSession& session, Machine machine) {
     session.set_mode (Doing::driving (machine));
     steer (session, session.logic ().m_controls);
@@ -769,6 +817,17 @@ namespace moppe::game {
     if (logic.m_haul.active)
       let_go_rope (session);
     let_load_go (session);
+    if (machine == Machine::jeep && logic.m_jeep_in_pickup) {
+      logic.m_jeep_in_pickup = false;
+      const mov::Car& pickup = session.pickup ();
+      const position_t behind =
+        pickup.point (displacement (Vec3 (0.0f, 0.0f, -4.6f)));
+      const direction_t heading = unit_direction (normalized (Vec3 (
+        static_cast<float> (direction_value (pickup.forward ())[0]),
+        0.0f,
+        static_cast<float> (direction_value (pickup.forward ())[2]))));
+      session.jeep ().place (behind, heading);
+    }
     if (const std::optional<Machine> from = driven_machine (logic.m_doing))
       drive (session.fleet (), *from, Controls {}, false);
     get_in (session, machine);
@@ -1038,6 +1097,56 @@ namespace moppe::game {
     std::unreachable ();
   }
 
+  bool GameSession::can_load_jeep_in_pickup () const {
+    if (m_logic.m_jeep_in_pickup || m_logic.m_fire_hose)
+      return false;
+    if (m_logic.m_sling.hooked && (m_logic.m_sling.load == Machine::jeep ||
+                                   m_logic.m_sling.load == Machine::pickup))
+      return false;
+    const position_t bed =
+      m_fleet.pickup.point (displacement (Vec3 (0.0f, 0.36f, -1.52f)));
+    const meters_t apart =
+      quantity_cast<isq::displacement> (m_fleet.jeep.position () - bed)
+        .magnitude ();
+    if (apart > 7.5f * u::m)
+      return false;
+
+    const Doing doing = m_logic.m_doing;
+    if (doing == Doing::driving (Machine::jeep) ||
+        doing == Doing::driving (Machine::pickup))
+      return true;
+    if (doing == Doing::on_foot ()) {
+      const position_t feet = m_walker.position ();
+      const meters_t to_bed =
+        quantity_cast<isq::displacement> (feet - bed).magnitude ();
+      const meters_t to_jeep =
+        quantity_cast<isq::displacement> (feet - m_fleet.jeep.position ())
+          .magnitude ();
+      return to_bed <= 4.5f * u::m || to_jeep <= 4.5f * u::m;
+    }
+    return false;
+  }
+
+  bool GameSession::can_unload_jeep_from_pickup () const {
+    if (!m_logic.m_jeep_in_pickup)
+      return false;
+    const Doing doing = m_logic.m_doing;
+    if (doing == Doing::driving (Machine::pickup)) {
+      const speed_t spd =
+        length (velocity_value (m_fleet.pickup.velocity ())) * (u::m / u::s);
+      return spd < 6.0f * (u::m / u::s);
+    }
+    if (doing == Doing::on_foot ()) {
+      const position_t bed =
+        m_fleet.pickup.point (displacement (Vec3 (0.0f, 0.36f, -1.52f)));
+      const meters_t to_bed =
+        quantity_cast<isq::displacement> (m_walker.position () - bed)
+          .magnitude ();
+      return to_bed <= 4.5f * u::m;
+    }
+    return false;
+  }
+
   std::optional<Machine> GameSession::mount_within_reach () const {
     if (m_logic.m_doing != Doing::on_foot ())
       return std::nullopt;
@@ -1045,6 +1154,8 @@ namespace moppe::game {
     std::optional<Machine> nearest;
     square_meters_t best = 1e30f * u::m2;
     for_each_machine (m_fleet, [&] (Machine m, const Drivable auto& b) {
+      if (m_logic.m_jeep_in_pickup && m == Machine::jeep)
+        return;
       const MachineKind& kind = machine_kind (m);
       const meters_t reach = kind.reach;
       const square_meters_t d =
@@ -1068,7 +1179,8 @@ namespace moppe::game {
     meters_t best = 1e30f * u::m;
     for (int i = 0; i < machine_count; ++i) {
       const Machine machine = static_cast<Machine> (i);
-      if (machine == Machine::helicopter)
+      if (machine == Machine::helicopter ||
+          (m_logic.m_jeep_in_pickup && machine == Machine::jeep))
         continue;
       const position_t ring =
         machine_body (machine).point (machine_kind (machine).ring);
@@ -1741,6 +1853,8 @@ namespace moppe::game {
           return;
         if (logic.m_sling.hooked && logic.m_sling.load == m)
           return;
+        if (logic.m_jeep_in_pickup && m == Machine::jeep)
+          return;
         const Vec3& at = position_value (b.position ());
         const meters_t dx = (subject[0] - at[0]) * u::m;
         const meters_t dz = (subject[2] - at[2]) * u::m;
@@ -1936,12 +2050,15 @@ namespace moppe::game {
         logic.m_odometer += length (velocity_value (chute.velocity ())) *
                             seconds_value (elapsed) * u::m;
     }
-    // The jeep stands braked wherever its driver left it.
+    // The jeep stands braked wherever its driver left it, unless tucked into
+    // the pickup's cargo bed where it rides rigidly along with the truck.
     mov::Car& jeep = session.jeep ();
-    jeep.set_trunks (trunks);
-    jeep.set_parked (logic.m_doing != Doing::driving (Machine::jeep) &&
-                     !hauled (Machine::jeep));
-    jeep.update (dt, water_at (jeep.position ()));
+    if (!logic.m_jeep_in_pickup) {
+      jeep.set_trunks (trunks);
+      jeep.set_parked (logic.m_doing != Doing::driving (Machine::jeep) &&
+                       !hauled (Machine::jeep));
+      jeep.update (dt, water_at (jeep.position ()));
+    }
     // The helicopter's rotor runs down once its pilot has stepped out.
     mov::Helicopter& heli = session.helicopter ();
     heli.set_trunks (trunks);
@@ -2112,6 +2229,12 @@ namespace moppe::game {
           ground.dust_color);
     }
     pickup.update (dt, water_at (pickup.position ()));
+    if (logic.m_jeep_in_pickup) {
+      const plan_displacement_t delta =
+        plan (pickup.position ()) - plan (jeep.position ());
+      if (dot (delta, delta) > 0.04f * u::m2)
+        jeep.shift (delta);
+    }
     session.boat ().set_trunks (trunks);
     advance_boat (world, surface, session, water, elapsed);
     session.jet_ski ().set_trunks (trunks);

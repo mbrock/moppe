@@ -186,6 +186,14 @@ namespace moppe::game {
         return { "Take fire hose  (F: drive)", "Fire hose" };
       case Verb::drop_hose:
         return same ("Put away fire hose");
+      case Verb::load_jeep_in_pickup:
+        if (w.session.logic ().m_doing == Doing::on_foot ())
+          return { "Load jeep into pickup  (F: drive)", "Jeep ready to load" };
+        return { "Load jeep into pickup", "Jeep ready to load" };
+      case Verb::unload_jeep_from_pickup:
+        if (w.session.logic ().m_doing == Doing::on_foot ())
+          return { "Unload jeep  (F: drive)", "Jeep in pickup bed" };
+        return { "Unload jeep", "Jeep in pickup bed" };
       case Verb::drop_bike:
         return same ("Release the Trail 90");
       case Verb::deploy_glider:
@@ -922,7 +930,8 @@ namespace moppe::game {
                          .position = on_map (w.session.bike ().position ()),
                          .colour = dark,
                          .name = "bike" });
-    if (mode != Doing::driving (Machine::jeep))
+    if (mode != Doing::driving (Machine::jeep) &&
+        !w.session.jeep_in_pickup ())
       marks.push_back ({ .kind = Mark::Kind::Jeep,
                          .position = on_map (w.session.jeep ().position ()),
                          .colour = dark,

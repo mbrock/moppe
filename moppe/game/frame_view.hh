@@ -438,6 +438,12 @@ namespace moppe::game {
 
   VehiclePose pose (const mov::Vehicle& vehicle);
   CarPose pose (const mov::Car& car);
+  // The jeep perched snugly inside the pickup truck's open cargo bed.
+  inline constexpr scale_factor_t pickup_bed_jeep_scale =
+    0.54f * scale_factor[one];
+  inline const displacement_t pickup_bed_jeep_offset =
+    displacement (Vec3 (0.0f, 0.598f, -1.52f));
+  CarPose jeep_in_pickup_pose (const CarPose& pickup);
   HelicopterPose pose (const mov::Helicopter& helicopter);
   TractorPose pose (const mov::Tractor& tractor);
   BoatPose pose (const mov::Boat& boat);

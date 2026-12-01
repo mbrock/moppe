@@ -235,6 +235,11 @@ namespace moppe::game {
     }
     bool can_take_fire_hose () const;
     position_t fire_hose_reel () const;
+    bool jeep_in_pickup () const noexcept {
+      return m_logic.m_jeep_in_pickup;
+    }
+    bool can_load_jeep_in_pickup () const;
+    bool can_unload_jeep_from_pickup () const;
     // What the mount key would take, on foot: of the machines, the
     // nearest within its reach (MachineKind::reach).
     std::optional<Machine> mount_within_reach () const;
@@ -328,6 +333,9 @@ namespace moppe::game {
   void let_go_rope (GameSession& session);
   void take_fire_hose (GameSession& session);
   void drop_fire_hose (GameSession& session);
+  void load_jeep_in_pickup (GameSession& session);
+  void unload_jeep_from_pickup (GameSession& session,
+                                const map::SurfaceGeometry& surface);
   void deploy_heli_bucket (GameSession& session);
   void stow_heli_bucket (GameSession& session);
   void toggle_heli_bucket_dump (GameSession& session);

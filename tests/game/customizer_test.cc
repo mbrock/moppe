@@ -1,11 +1,15 @@
 #include <tests/test.hh>
 
+#include <moppe/game/affordances.hh>
 #include <moppe/game/customization.hh>
 #include <moppe/game/customizer.hh>
 #include <moppe/game/figure.hh>
+#include <moppe/game/game_session.hh>
+#include <moppe/game/generated_world.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/pickup_model.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/terrain/world_recipe.hh>
 
 #include <cmath>
 #include <cstddef>
@@ -207,4 +211,71 @@ MOPPE_TEST (customization_randomize_produces_valid_indices) {
                  customization_palettes::vehicle_paints ().size ());
     MOPPE_CHECK (pc.vehicle.active ().paint != 0u);
   }
+}
+
+MOPPE_TEST (pickup_carries_jeep_in_bed_load_and_unload) {
+  WorldParams params;
+  params.resolution = 32;
+  params.map_size = spatial_extent_in_metres (Vec3 (320, 320, 320));
+  params.water_level = 50.0f * u::m;
+  const terrain::TerrainDomain domain (
+    params.resolution, params.resolution, params.map_size);
+  map::SurfaceGeometry surface (domain);
+  auto& elev = spatial::get<terrain::surface_elevation> (surface);
+  for (std::size_t i = 0; i < elev.size (); ++i)
+    elev[i] = terrain::surface_elevation_point (80.0f * u::m);
+
+  GameSession session (params, surface);
+
+  const position_t base = position (Vec3 (128.0f, 80.0f, 128.0f));
+  const direction_t heading = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+  session.pickup ().place (base, heading);
+  // Jeep far away: cannot load yet.
+  session.jeep ().place (position (Vec3 (128.0f, 80.0f, 100.0f)), heading);
+  session.set_mode (Doing::driving (Machine::jeep));
+  MOPPE_CHECK (!session.can_load_jeep_in_pickup ());
+
+  // Pull jeep right up behind the pickup: can load!
+  const position_t behind =
+    session.pickup ().point (displacement (Vec3 (0.0f, 0.0f, -4.2f)));
+  session.jeep ().place (behind, heading);
+  MOPPE_CHECK (session.can_load_jeep_in_pickup ());
+
+  const auto acts = affordances (session, surface, nullptr);
+  bool has_load_verb = false;
+  for (const Affordance& a : acts)
+    if (a.verb == Affordance::Verb::load_jeep_in_pickup)
+      has_load_verb = true;
+  MOPPE_CHECK (has_load_verb);
+
+  // Loading while driving the jeep places it in the pickup bed and moves the
+  // driver into the pickup's seat.
+  load_jeep_in_pickup (session);
+  MOPPE_CHECK (session.jeep_in_pickup ());
+  MOPPE_CHECK (session.logic ().m_doing == Doing::driving (Machine::pickup));
+  MOPPE_CHECK (session.can_unload_jeep_from_pickup ());
+
+  // Rendered bed pose sits snugly on the cargo bed floor at bed scale.
+  const CarPose p_pose = pose (session.pickup ());
+  const CarPose j_pose = jeep_in_pickup_pose (p_pose);
+  MOPPE_CHECK (j_pose.scale == pickup_bed_jeep_scale);
+  const displacement_t rel =
+    quantity_cast<isq::displacement> (j_pose.position - p_pose.position);
+  MOPPE_CHECK (rel.magnitude () < 2.2f * u::m);
+
+  // On foot beside the pickup, F mounts the pickup (never the stowed jeep).
+  session.set_mode (Doing::on_foot ());
+  session.walker ().spawn (
+    session.pickup ().point (displacement (Vec3 (2.0f, 0.0f, -1.2f))), heading);
+  MOPPE_CHECK (session.mount_within_reach () == Machine::pickup);
+  MOPPE_CHECK (session.can_unload_jeep_from_pickup ());
+
+  // Unload places the jeep back on the ground behind the pickup.
+  unload_jeep_from_pickup (session, surface);
+  MOPPE_CHECK (!session.jeep_in_pickup ());
+  const meters_t dist_after =
+    quantity_cast<isq::displacement> (session.jeep ().position () -
+                                      session.pickup ().position ())
+      .magnitude ();
+  MOPPE_CHECK (dist_after > 3.5f * u::m);
 }

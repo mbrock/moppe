@@ -292,6 +292,8 @@ namespace moppe::game {
   void CustomizerScreen::save_and_place_vehicle (GameSession& session,
                                                  const WorldGround& ground,
                                                  Machine machine) {
+    if (machine == Machine::jeep && session.jeep_in_pickup ())
+      unload_jeep_from_pickup (session, ground.generated.surface ());
     if (m_staged_machine == machine)
       return;
     restore_staged (session);

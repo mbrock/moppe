@@ -171,6 +171,8 @@ namespace moppe::game {
     position_t m_heli_bucket_pos = position (Vec3 ());
     force_t m_heli_bucket_pull = force (Vec3 ());
     meters_t m_heli_bucket_hang = 0.0f * u::m;
+    // The jeep tucked cleanly into the open cargo bed of the pickup truck.
+    bool m_jeep_in_pickup = false;
   };
 
   // First replayable slice of a GameSession. Immutable world/resource

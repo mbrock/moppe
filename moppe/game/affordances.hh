@@ -47,6 +47,9 @@ namespace moppe::game {
       cut_parachute,
       take_hose,
       drop_hose,
+      // Cargo bed: loading and unloading the jeep in the back of the pickup.
+      load_jeep_in_pickup,
+      unload_jeep_from_pickup,
       // The machines.
       drop_bike,
       deploy_glider,
