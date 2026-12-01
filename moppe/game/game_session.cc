@@ -187,7 +187,10 @@ namespace moppe::game {
       if (sling.hooked && logic.m_doing != Doing::driving (Machine::helicopter))
         sling.hooked = false;
       if (!sling.hooked) {
-        heli.set_load (force (Vec3 ()), meters_t {});
+        if (logic.m_heli_bucket)
+          heli.set_load (logic.m_heli_bucket_pull, logic.m_heli_bucket_hang);
+        else
+          heli.set_load (force (Vec3 ()), meters_t {});
         sling.stretch = {};
         return;
       }
@@ -804,6 +807,7 @@ namespace moppe::game {
 
   // The line goes on as long as it is: no slack, and none too little.
   void hook_load (GameSession& session, Machine under) {
+    stow_heli_bucket (session);
     const position_t hook = session.helicopter ().point (sling_hook ());
     const position_t ring =
       session.machine_body (under).point (machine_kind (under).ring);
@@ -819,6 +823,39 @@ namespace moppe::game {
 
   void let_load_go (GameSession& session) {
     session.logic ().m_sling.hooked = false;
+  }
+
+  void deploy_heli_bucket (GameSession& session) {
+    GameLogicState& logic = session.logic ();
+    if (logic.m_sling.hooked)
+      return;
+    logic.m_heli_bucket = true;
+    logic.m_heli_bucket_dumping = false;
+    const position_t hook = session.helicopter ().point (sling_hook ());
+    logic.m_heli_bucket_pos =
+      hook +
+      quantity_cast<isq::position_vector> (displacement (Vec3 (0.0f, -6.5f, 0.0f)));
+  }
+
+  void stow_heli_bucket (GameSession& session) {
+    GameLogicState& logic = session.logic ();
+    logic.m_heli_bucket = false;
+    logic.m_heli_bucket_dumping = false;
+    logic.m_heli_bucket_scooping = false;
+    logic.m_heli_bucket_fill = 0.0f * proportion[one];
+    logic.m_heli_bucket_pull = force (Vec3 ());
+    logic.m_heli_bucket_hang = 0.0f * u::m;
+  }
+
+  void toggle_heli_bucket_dump (GameSession& session) {
+    GameLogicState& logic = session.logic ();
+    if (!logic.m_heli_bucket)
+      return;
+    if (logic.m_heli_bucket_dumping) {
+      logic.m_heli_bucket_dumping = false;
+    } else if (logic.m_heli_bucket_fill > 0.03f * proportion[one]) {
+      logic.m_heli_bucket_dumping = true;
+    }
   }
 
   MachineBody GameSession::machine_body (Machine machine) const {
@@ -1258,6 +1295,13 @@ namespace moppe::game {
         rig.distance = 24.0f * u::m;
         rig.nearest = 8.0f * u::m;
         rig.elevation = 14.0f * u::deg;
+      } else if (m_logic.m_heli_bucket) {
+        rig.pivot = moppe::position (
+          position_value (rig.pivot) * 0.68f +
+          position_value (m_logic.m_heli_bucket_pos) * 0.32f);
+        rig.distance = 22.0f * u::m;
+        rig.nearest = 8.0f * u::m;
+        rig.elevation = 16.0f * u::deg;
       }
       break;
     }

@@ -159,7 +159,7 @@ namespace moppe::game {
         if (doing == Doing::driving (Machine::helicopter)) {
           // The mount key lets a load go first, else hooks one on, and
           // otherwise lets the pilot step or jump out (even mid-air!).
-          if (logic.m_sling.hooked)
+          if (logic.m_sling.hooked) {
             list.push_back ({ .verb = Verb::let_load_go,
                               .button = Button::mount,
                               // Prompted only once it hangs near the ground,
@@ -167,11 +167,32 @@ namespace moppe::game {
                               .prompted = session.helicopter ().altitude () <
                                           sling_hang + 4.0f * u::m,
                               .machine = logic.m_sling.load });
-          else if (const std::optional<Machine> under =
-                     session.hook_within_reach ())
-            list.push_back ({ .verb = Verb::hook,
-                              .button = Button::mount,
-                              .machine = *under });
+          } else {
+            if (const std::optional<Machine> under =
+                  session.hook_within_reach ())
+              list.push_back ({ .verb = Verb::hook,
+                                .button = Button::mount,
+                                .machine = *under });
+            // Firefighting water bucket on the belly hook (E deploys or drops
+            // water; R deploys or stows the bucket).
+            if (!logic.m_heli_bucket) {
+              list.push_back ({ .verb = Verb::deploy_bucket,
+                                .button = Button::use,
+                                .prompted = false });
+              list.push_back ({ .verb = Verb::deploy_bucket,
+                                .button = Button::hammock,
+                                .prompted = false });
+            } else {
+              if (logic.m_heli_bucket_fill > 0.03f * proportion[one] ||
+                  logic.m_heli_bucket_dumping)
+                list.push_back ({ .verb = Verb::drop_water,
+                                  .button = Button::use,
+                                  .prompted = false });
+              list.push_back ({ .verb = Verb::stow_bucket,
+                                .button = Button::hammock,
+                                .prompted = false });
+            }
+          }
         }
         if (session.can_deploy_glider (terrain)) {
           list.push_back (
@@ -348,6 +369,15 @@ namespace moppe::game {
       return;
     case Verb::hook:
       hook_load (session, a.machine);
+      return;
+    case Verb::deploy_bucket:
+      deploy_heli_bucket (session);
+      return;
+    case Verb::stow_bucket:
+      stow_heli_bucket (session);
+      return;
+    case Verb::drop_water:
+      toggle_heli_bucket_dump (session);
       return;
     case Verb::haul:
       take_rope (session, a.machine);

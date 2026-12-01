@@ -5,6 +5,7 @@
 #include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/generated_world.hh>
+#include <moppe/game/heli_bucket.hh>
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/game/water_cannon.hh>
@@ -72,8 +73,17 @@ namespace {
       const terrain::TerrainDomain domain (
         p.resolution, p.resolution, p.map_size);
       map::SurfaceGeometry surface (domain);
-      std::ranges::fill (spatial::get<terrain::surface_elevation> (surface),
-                         terrain::surface_elevation_point (80.0f * u::m));
+      auto& elev = spatial::get<terrain::surface_elevation> (surface);
+      for (int row = 0; row < domain.height (); ++row) {
+        for (int col = 0; col < domain.width (); ++col) {
+          // East half (x >= 180 m) forms a 10 m deep open lake (water at 50 m).
+          const float x = static_cast<float> (col) *
+                          meters_value (domain.spacing_x ());
+          const meters_t h = (x >= 180.0f ? 40.0f : 80.0f) * u::m;
+          elev[static_cast<std::size_t> (row * domain.width () + col)] =
+            terrain::surface_elevation_point (h);
+        }
+      }
       map::rebuild_geometry (surface);
       terrain::WaterSheets water (domain);
       std::ranges::fill (spatial::get<terrain::surface_elevation> (water),
@@ -288,4 +298,127 @@ MOPPE_TEST (handheld_fire_hose_puts_out_fire_while_bouncing_on_pogo) {
   }
   MOPPE_CHECK (fire.active_count () == 0);
   MOPPE_CHECK (fire.extinguished_total () >= 1);
+}
+
+MOPPE_TEST (helicopter_water_bucket_affordances_and_sling_exclusivity) {
+  DryForestFixture fix;
+  GameSession session (fix.params, fix.generated.surface ());
+  session.helicopter ().place (
+    position (Vec3 (100.0f, 80.0f, 100.0f)), unit_direction (Vec3 (0, 0, 1)));
+  session.set_mode (Doing::driving (Machine::helicopter));
+
+  // Deploy water bucket via E (Button::use).
+  const auto stowed = affordances (session, fix.generated.surface (), nullptr);
+  const auto deploy = std::ranges::find_if (stowed, [] (const Affordance& a) {
+    return a.verb == Affordance::Verb::deploy_bucket && a.button == Button::use;
+  });
+  MOPPE_CHECK (deploy != stowed.end ());
+  perform (session, fix.generated.surface (), nullptr, *deploy);
+  MOPPE_CHECK (session.logic ().m_heli_bucket);
+  MOPPE_CHECK (!session.logic ().m_heli_bucket_dumping);
+
+  // Fill the bucket, then trigger drop_water via E (Button::use).
+  session.logic ().m_heli_bucket_fill = 0.85f * proportion[one];
+  const auto full = affordances (session, fix.generated.surface (), nullptr);
+  const auto drop = std::ranges::find_if (full, [] (const Affordance& a) {
+    return a.verb == Affordance::Verb::drop_water && a.button == Button::use;
+  });
+  MOPPE_CHECK (drop != full.end ());
+  perform (session, fix.generated.surface (), nullptr, *drop);
+  MOPPE_CHECK (session.logic ().m_heli_bucket_dumping);
+
+  // Hooking a slung machine automatically stows the water bucket.
+  hook_load (session, Machine::jeep);
+  MOPPE_CHECK (session.logic ().m_sling.hooked);
+  MOPPE_CHECK (!session.logic ().m_heli_bucket);
+
+  // Releasing the vehicle lets the pilot deploy and stow the bucket with R.
+  let_load_go (session);
+  deploy_heli_bucket (session);
+  MOPPE_CHECK (session.logic ().m_heli_bucket);
+  const auto out = affordances (session, fix.generated.surface (), nullptr);
+  const auto stow = std::ranges::find_if (out, [] (const Affordance& a) {
+    return a.verb == Affordance::Verb::stow_bucket &&
+           a.button == Button::hammock;
+  });
+  MOPPE_CHECK (stow != out.end ());
+  perform (session, fix.generated.surface (), nullptr, *stow);
+  MOPPE_CHECK (!session.logic ().m_heli_bucket);
+}
+
+MOPPE_TEST (helicopter_bucket_fetches_water_from_lake_and_adds_weight) {
+  DryForestFixture fix;
+  const WorldGround ground = fix.ground ();
+  WildfireSystem fire;
+  HeliBucket bucket;
+
+  // Hovering over dry land never fills the bucket.
+  const position_t dry_hook = position (Vec3 (100.0f, 92.0f, 100.0f));
+  HeliBucketStep empty_step {};
+  for (int i = 0; i < 60; ++i) {
+    empty_step = bucket.step (
+      (1.0f / 60.0f) * u::s, (static_cast<float> (i) / 60.0f) * u::s, true,
+      false, dry_hook, velocity (Vec3 ()), ground, fire);
+  }
+  MOPPE_CHECK (bucket.active ());
+  MOPPE_CHECK (!empty_step.scooping);
+  MOPPE_CHECK (empty_step.fill < 0.01f * proportion[one]);
+  const newtons_t empty_pull =
+    -static_cast<float> (force_value (empty_step.hook_pull)[1]) * u::N;
+
+  // Dip into the open lake (east half: water surface at 50 m, lakebed at 40 m).
+  const position_t lake_hook = position (Vec3 (240.0f, 57.0f, 100.0f));
+  bucket.place (lake_hook, velocity (Vec3 ()), 0.0f * proportion[one], false);
+  bool saw_scooping = false;
+  for (int i = 0; i < 120; ++i) {
+    const HeliBucketStep st = bucket.step (
+      (1.0f / 60.0f) * u::s, (1.0f + static_cast<float> (i) / 60.0f) * u::s,
+      true, false, lake_hook, velocity (Vec3 (2.0f, 0.0f, 0.0f)), ground, fire);
+    if (st.scooping)
+      saw_scooping = true;
+  }
+  MOPPE_CHECK (saw_scooping);
+  MOPPE_CHECK (bucket.fill () > 0.95f * proportion[one]);
+  MOPPE_CHECK (!bucket.splashes ().empty ());
+
+  // Lift out of the lake: full bucket pulls far harder on the helicopter hook.
+  const position_t lifted_hook = position (Vec3 (240.0f, 75.0f, 100.0f));
+  bucket.place (lifted_hook, velocity (Vec3 ()), bucket.fill (), false);
+  HeliBucketStep full_step {};
+  for (int i = 0; i < 40; ++i) {
+    full_step = bucket.step (
+      (1.0f / 60.0f) * u::s, (3.0f + static_cast<float> (i) / 60.0f) * u::s,
+      true, false, lifted_hook, velocity (Vec3 ()), ground, fire);
+  }
+  const newtons_t full_pull =
+    -static_cast<float> (force_value (full_step.hook_pull)[1]) * u::N;
+  MOPPE_CHECK (full_pull > empty_pull + 5000.0f * u::N);
+}
+
+MOPPE_TEST (helicopter_bucket_water_drop_extinguishes_forest_fire) {
+  DryForestFixture fix;
+  const WorldGround ground = fix.ground ();
+  WildfireSystem fire;
+  const std::size_t started = fire.ignite_near (
+    ground, fix.trunks, position (Vec3 (100.0f, 80.0f, 129.0f)), 10.0f * u::m,
+    3);
+  MOPPE_CHECK (started == 3);
+
+  HeliBucket bucket;
+  const position_t hook = position (Vec3 (100.0f, 102.0f, 129.0f));
+  bucket.place (hook, velocity (Vec3 ()), 1.0f * proportion[one], true);
+
+  bool dumping = true;
+  seconds_t sim_t = 0.0f * u::s;
+  for (int step = 0; step < 180; ++step) {
+    sim_t += (1.0f / 30.0f) * u::s;
+    const HeliBucketStep st = bucket.step (
+      (1.0f / 30.0f) * u::s, sim_t, true, dumping, hook, velocity (Vec3 ()),
+      ground, fire);
+    dumping = st.dumping;
+    fire.step ((1.0f / 30.0f) * u::s, sim_t, ground, fix.trunks);
+  }
+  MOPPE_CHECK (bucket.fill () < 0.02f * proportion[one]);
+  MOPPE_CHECK (fire.active_count () == 0);
+  MOPPE_CHECK (fire.extinguished_total () >= 3);
 }

@@ -256,6 +256,8 @@ namespace moppe {
                   0);
       if (actors.sling)
         render_sling (m_world_dl, *actors.sling);
+      if (m_heli_bucket.active ())
+        m_heli_bucket.draw_solid (m_world_dl, &m_blob, &surface ());
 
       const Basket& basket = logic ().m_basket;
       m_basket_contents.clear ();
@@ -553,6 +555,8 @@ namespace moppe {
                                         frame.lighting.time,
                                         places_period ());
       m_water_cannon.draw (
+        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
+      m_heli_bucket.draw_water (
         r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
       m_company.draw_glows (r, frame, visibility.vehicle_effects);
       if (visibility.star_effects)

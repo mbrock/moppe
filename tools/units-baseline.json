@@ -4,7 +4,7 @@
     "Checkpoints & caches": {
       "share": 99.1,
       "files": 5,
-      "typed": 106,
+      "typed": 110,
       "raw_float": 1,
       "raw_vector": 0,
       "escapes": 17
@@ -42,12 +42,12 @@
       "escapes": 61
     },
     "Game logic": {
-      "share": 85.0,
-      "files": 54,
-      "typed": 2506,
-      "raw_float": 221,
-      "raw_vector": 221,
-      "escapes": 1395
+      "share": 85.7,
+      "files": 56,
+      "typed": 2766,
+      "raw_float": 233,
+      "raw_vector": 227,
+      "escapes": 1573
     },
     "HUD & map": {
       "share": 81.8,
@@ -55,7 +55,7 @@
       "typed": 718,
       "raw_float": 144,
       "raw_vector": 16,
-      "escapes": 221
+      "escapes": 222
     },
     "Places & camp": {
       "share": 91.4,
@@ -100,26 +100,26 @@
     "Terrain & world generation": {
       "share": 90.0,
       "files": 47,
-      "typed": 1704,
+      "typed": 1718,
       "raw_float": 142,
       "raw_vector": 48,
-      "escapes": 470
+      "escapes": 485
     },
     "Tests": {
-      "share": 44.1,
+      "share": 44.3,
       "files": 90,
-      "typed": 811,
-      "raw_float": 821,
+      "typed": 819,
+      "raw_float": 822,
       "raw_vector": 206,
-      "escapes": 1492
+      "escapes": 1495
     },
     "Vehicles & on-foot body": {
       "share": 78.8,
       "files": 51,
-      "typed": 2507,
+      "typed": 2510,
       "raw_float": 226,
       "raw_vector": 448,
-      "escapes": 796
+      "escapes": 798
     }
   }
 }

@@ -173,6 +173,12 @@ namespace moppe::game {
         return { "Let " + name + " go", first_up (name) + " is on the line" };
       case Verb::hook:
         return { "Hook " + name, first_up (name) + " is under the hook" };
+      case Verb::deploy_bucket:
+        return { "Lower water bucket", "Water bucket" };
+      case Verb::stow_bucket:
+        return same ("Stow water bucket");
+      case Verb::drop_water:
+        return { "Drop water", "Water bucket ready" };
       case Verb::haul:
         // The boat and the jet ski are dragged the other way, back into
         // the water.
@@ -264,6 +270,45 @@ namespace moppe::game {
                             : "Hold for fire hose  (R: drop, B: pogo)";
         m_prompts.unkeyed = "Fire hose";
         state.prompt_key = Button::use;
+      }
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if (!state.prompt_keyed &&
+               w.session.logic ().m_doing ==
+                 Doing::driving (Machine::helicopter) &&
+               !w.session.logic ().m_sling.hooked) {
+      const GameLogicState& logic = w.session.logic ();
+      const int pct_raw = static_cast<int> (
+        std::lround (logic.m_heli_bucket_fill.numerical_value_in (one) *
+                     100.0f));
+      const int pct = std::min (100, ((pct_raw + 2) / 5) * 5);
+      if (w.fire_notice_age < 5.0f * u::s) {
+        m_prompts.keyed = "Forest fire extinguished!";
+        m_prompts.unkeyed = m_prompts.keyed;
+        state.prompt_key = std::nullopt;
+      } else if (!logic.m_heli_bucket) {
+        m_prompts.keyed = "Lower water bucket";
+        m_prompts.unkeyed = "Water bucket";
+        state.prompt_key = Button::use;
+      } else if (logic.m_heli_bucket_dumping) {
+        m_prompts.keyed = "Dropping water!  (E: close valve)";
+        m_prompts.unkeyed = m_prompts.keyed;
+        state.prompt_key = std::nullopt;
+      } else if (logic.m_heli_bucket_scooping) {
+        m_prompts.keyed =
+          pct >= 100 ? "Water bucket full! Fly over fire to drop"
+                     : "Filling water bucket...";
+        m_prompts.unkeyed = m_prompts.keyed;
+        state.prompt_key = std::nullopt;
+      } else if (pct >= 5) {
+        m_prompts.keyed =
+          "Drop water (" + std::to_string (pct) + "% full)  (R: stow)";
+        m_prompts.unkeyed = "Drop water";
+        state.prompt_key = Button::use;
+      } else {
+        m_prompts.keyed = "Dip bucket in water to fill  (R: stow)";
+        m_prompts.unkeyed = m_prompts.keyed;
+        state.prompt_key = std::nullopt;
       }
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
@@ -730,9 +775,12 @@ namespace moppe::game {
         pale);
     }
     if (w.wildfire) {
+      const bool in_heli = mode == Doing::driving (Machine::helicopter);
       const bool in_truck = mode == Doing::driving (Machine::fire_truck) ||
                             w.session.holding_fire_hose ();
-      const meters_t reach = in_truck ? 2500.0f * u::m : 450.0f * u::m;
+      const meters_t reach = in_heli    ? 3500.0f * u::m
+                             : in_truck ? 2500.0f * u::m
+                                        : 450.0f * u::m;
       for (const WildfireCluster& c :
            w.wildfire->active_clusters (w.ground.period ())) {
         const position_t near = terrain::nearest_image (

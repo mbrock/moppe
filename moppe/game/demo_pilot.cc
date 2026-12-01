@@ -26,12 +26,37 @@ namespace moppe::game {
       const char* name = moppe::environment ("MOPPE_DEMO");
       return name && std::string_view (name) == "wheelie";
     }();
+    static const bool demo_heli_scoop = [] {
+      const char* name = moppe::environment ("MOPPE_DEMO");
+      return name && std::string_view (name) == "heli_scoop";
+    }();
+    static const bool demo_heli_water = [] {
+      const char* name = moppe::environment ("MOPPE_DEMO");
+      return name && std::string_view (name) == "heli_water";
+    }();
     // How fast the bike's and the cruising machines' weave swings.
     constexpr radians_per_second_t weave = 0.25f * u::rad / u::s;
     // The autopilot rides; the player may still look around.
     const radians_t look_yaw = input.look_yaw;
     const radians_t look_pitch = input.look_pitch;
-    if (session.logic ().m_doing == Doing::driving (Machine::helicopter)) {
+    if (session.logic ().m_doing == Doing::driving (Machine::helicopter) &&
+        (demo_heli_scoop || demo_heli_water)) {
+      const position_t hp = session.helicopter ().position ();
+      const meters_t water_y =
+        terrain::surface_elevation_value (ground.still_water (plan (hp))) * u::m;
+      const meters_t over_water =
+        static_cast<float> (position_value (hp)[1]) * u::m - water_y;
+      input = {
+        .turn = 0.0f * control_signal[one],
+        .drive = (demo_heli_scoop ? 0.08f : 0.14f) * control_signal[one],
+        .boost = (demo_heli_scoop && over_water < 7.0f * u::m ? 0.45f : 0.0f) *
+                 proportion[one],
+        .look_yaw = look_yaw,
+        .look_pitch = look_pitch,
+        .run = demo_heli_scoop && over_water > 7.8f * u::m,
+      };
+    } else if (session.logic ().m_doing ==
+               Doing::driving (Machine::helicopter)) {
       // Spool up, climb out, hook what is under it, and cruise in
       // long easy curves.
       const seconds_t t = total_time;

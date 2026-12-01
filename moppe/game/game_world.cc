@@ -475,6 +475,7 @@ namespace moppe {
       m_parking.park_fire_truck (parking_lot ());
       m_water_cannon.clear ();
       m_fire_hose.clear ();
+      m_heli_bucket.clear ();
       m_hose_spray_armed = true;
       m_fire_truck_equip = FireTruckEquip {};
       m_wildfire.seed_outbreaks (
@@ -595,6 +596,90 @@ namespace moppe {
           heli.point (displacement (Vec3 (6.0f, 0.0f, 0.0f))), heli.forward ());
         session ().set_mode (Doing::driving (Machine::helicopter));
         logic ().m_cam_mode = CAM_CHASE;
+      }
+      if (const char* demo = moppe::environment ("MOPPE_DEMO");
+          demo && (std::string_view (demo) == "heli_scoop" ||
+                   std::string_view (demo) == "heli_water")) {
+        const bool scooping = std::string_view (demo) == "heli_scoop";
+        mov::Helicopter& heli = session ().helicopter ();
+        const WorldGround wg = world_ground ();
+        position_t hover_at = heli.position ();
+        direction_t heading = heli.forward ();
+        if (scooping) {
+          // Find deep open water near the boat's mooring so the slung Bambi
+          // bucket dips directly into the lake/fjord and kicks up spray.
+          const mov::Boat& boat = session ().boat ();
+          plan_position_t best_wp = plan (boat.position ());
+          meters_t best_depth =
+            wg.water_depth (best_wp).numerical_value_in (u::m) * u::m;
+          for (int k = 0; k < 16; ++k) {
+            const radians_t ang = (static_cast<float> (k) / 16.0f * PI2) * u::rad;
+            const plan_position_t cand = plan_position (
+              meters_value (x_of (plan (boat.position ()))) +
+                35.0f * libm::cos (ang),
+              meters_value (z_of (plan (boat.position ()))) +
+                35.0f * libm::sin (ang));
+            const meters_t d =
+              wg.water_depth (cand).numerical_value_in (u::m) * u::m;
+            if (d > best_depth && !wg.frozen_water (cand)) {
+              best_depth = d;
+              best_wp = cand;
+            }
+          }
+          const meters_t water_y =
+            terrain::surface_elevation_value (wg.still_water (best_wp)) * u::m;
+          hover_at = position (Vec3 (meters_value (x_of (best_wp)),
+                                     meters_value (water_y + 7.45f * u::m),
+                                     meters_value (z_of (best_wp))));
+          heading = boat.forward ();
+        } else {
+          // Fly straight over the blazing forest stand near the trailhead,
+          // dropping a torrential curtain of water directly onto the flames.
+          position_t fire_center =
+            heli.position () +
+            quantity_cast<isq::position_vector> (
+              along (heli.forward (), 34.0f * u::m));
+          if (!m_wildfire.trees ().empty ()) {
+            fire_center = m_wildfire.trees ().front ().root;
+          } else {
+            m_wildfire.ignite_near (
+              wg, m_trunk_field, fire_center, 40.0f * u::m, 8);
+            if (!m_wildfire.trees ().empty ())
+              fire_center = m_wildfire.trees ().front ().root;
+          }
+          const plan_position_t fp = plan (fire_center);
+          const meters_t ground_y =
+            terrain::surface_elevation_value (wg.elevation (fp)) * u::m;
+          const position_t approach =
+            position (Vec3 (meters_value (x_of (fp)),
+                            meters_value (ground_y + 21.0f * u::m),
+                            meters_value (z_of (fp)))) -
+            quantity_cast<isq::position_vector> (along (heading, 5.0f * u::m));
+          hover_at = approach;
+        }
+        heli.place (hover_at, heading);
+        mov::Helicopter::State hs = heli.state ();
+        hs.body.position = position_value (hover_at);
+        hs.body.linear_velocity =
+          scooping ? direction_value (heading) * 3.5f
+                   : direction_value (heading) * 6.0f;
+        hs.rotor = 1.0f * proportion[one];
+        hs.parked = false;
+        hs.grounded = false;
+        hs.asleep = false;
+        heli.restore (hs);
+        const position_t hook = heli.point (sling_hook ());
+        const proportion_t init_fill =
+          (scooping ? 0.35f : 1.0f) * proportion[one];
+        m_heli_bucket.place (hook, heli.velocity (), init_fill, !scooping);
+        logic ().m_heli_bucket = true;
+        logic ().m_heli_bucket_fill = init_fill;
+        logic ().m_heli_bucket_dumping = !scooping;
+        logic ().m_heli_bucket_scooping = scooping;
+        logic ().m_heli_bucket_pos = m_heli_bucket.position_of_bucket ();
+        session ().set_mode (Doing::driving (Machine::helicopter));
+        logic ().m_cam_mode = CAM_CHASE;
+        session ().settle_camera (surface ());
       }
       m_walk.stage (script_stage ());
       // MOPPE_MAP=whole|near: the map unfolded from the start, for a

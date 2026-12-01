@@ -448,6 +448,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/glider_render.cc
   moppe/game/parachute_render.cc
   moppe/game/fire_hose.cc
+  moppe/game/heli_bucket.cc
   moppe/game/fire_truck_render.cc
   moppe/game/pogo_render.cc
   moppe/game/water_cannon.cc

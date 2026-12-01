@@ -162,6 +162,15 @@ namespace moppe::game {
     bool m_fire_hose = false;
     bool m_fire_hose_spraying = false;
     direction_t m_fire_hose_aim = unit_direction (Vec3 (0, 0, 1));
+    // Helicopter firefighting water bucket ("Bambi Bucket") slung from the
+    // belly hook: dips in water to fetch, carries weight, dumps on fires.
+    bool m_heli_bucket = false;
+    bool m_heli_bucket_dumping = false;
+    bool m_heli_bucket_scooping = false;
+    proportion_t m_heli_bucket_fill = 0.0f * proportion[one];
+    position_t m_heli_bucket_pos = position (Vec3 ());
+    force_t m_heli_bucket_pull = force (Vec3 ());
+    meters_t m_heli_bucket_hang = 0.0f * u::m;
   };
 
   // First replayable slice of a GameSession. Immutable world/resource

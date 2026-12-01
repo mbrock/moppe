@@ -25,6 +25,7 @@
 #include <moppe/game/forest.hh>
 #include <moppe/game/frame_capture.hh>
 #include <moppe/game/heads_up.hh>
+#include <moppe/game/heli_bucket.hh>
 #include <moppe/game/input_frame_adapter.hh>
 #include <moppe/game/moppe_game.hh>
 #include <moppe/game/opening_director.hh>
@@ -341,6 +342,7 @@ namespace moppe {
       WildfireSystem m_wildfire;
       WaterCannon m_water_cannon;
       FireHose m_fire_hose;
+      HeliBucket m_heli_bucket;
       FireTruckEquip m_fire_truck_equip;
       bool m_hose_spray_armed = true;
       seconds_t m_fire_notice_age = 100.0f * u::s;

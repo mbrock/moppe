@@ -322,6 +322,9 @@ namespace moppe::game {
   void let_go_rope (GameSession& session);
   void take_fire_hose (GameSession& session);
   void drop_fire_hose (GameSession& session);
+  void deploy_heli_bucket (GameSession& session);
+  void stow_heli_bucket (GameSession& session);
+  void toggle_heli_bucket_dump (GameSession& session);
   void get_in (GameSession& session, Machine machine);
   // The cheat menu's: at the wheel of `machine` wherever it stands, the
   // machine left behind let go of, and any rope or load with it.

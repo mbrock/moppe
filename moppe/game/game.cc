@@ -374,6 +374,26 @@ namespace moppe {
 
         m_wildfire.step (dt, total_time, wg, m_trunk_field);
         m_water_cannon.step (dt, total_time, water_source, wg, m_wildfire);
+        {
+          mov::Helicopter& heli = session ().helicopter ();
+          const position_t hook = heli.point (sling_hook ());
+          const bool bucket_out =
+            logic ().m_heli_bucket && !logic ().m_sling.hooked;
+          const HeliBucketStep bstep =
+            m_heli_bucket.step (dt, total_time, bucket_out,
+                                logic ().m_heli_bucket_dumping, hook,
+                                heli.velocity (), wg, m_wildfire);
+          logic ().m_heli_bucket_fill = bstep.fill;
+          logic ().m_heli_bucket_scooping = bstep.scooping;
+          logic ().m_heli_bucket_dumping = bstep.dumping;
+          logic ().m_heli_bucket_pos = bstep.bucket_position;
+          logic ().m_heli_bucket_pull = bstep.hook_pull;
+          logic ().m_heli_bucket_hang = bstep.hang;
+          if (bucket_out && length2 (force_value (bstep.hook_pull)) > 0.0f) {
+            heli.push (hook,
+                       quantity_cast<isq::impulse> (bstep.hook_pull * dt));
+          }
+        }
         m_fire_notice_age += dt;
         if (m_wildfire.take_extinguished_notice ()) {
           m_fire_notice_age = 0.0f * u::s;
