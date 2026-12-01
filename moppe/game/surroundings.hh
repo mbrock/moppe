@@ -113,6 +113,15 @@ namespace moppe::game {
   // the long-tail.
   std::optional<FishingWater> water_ahead (const GameSession& session,
                                            const Surroundings& around);
+  // Open water within arm's reach of the walker (0..4.2 m ahead) to fill the
+  // canteen from a lake, river, stream, or shore.
+  std::optional<Waters> drinking_water_at_hand (const GameSession& session,
+                                                const Surroundings& around);
+  void take_water (GameSession& session, const Surroundings& around);
+  void filter_water (GameSession& session);
+  void drink_water (GameSession& session);
+  void tend_canteen (GameSession& session);
+
   // The mushroom within the walker's reach.
   std::optional<std::uint32_t> mushroom_at_hand (const GameSession& session,
                                                  const Surroundings& around);

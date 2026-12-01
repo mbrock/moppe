@@ -1094,6 +1094,22 @@ namespace moppe {
                      word,
                      TextAlign::Center);
       }
+      // Water canteen milestones (take -> filter -> drink).
+      const opacity_t hydrated =
+        said (st.water_note_age, 0.2f * u::s, 3.0f * u::s, 1.0f * u::s);
+      if (hydrated > unseen && st.water_note) {
+        TextStyle word;
+        word.size = 18.5f;
+        tint (word, ink);
+        word.alpha = opacity_value (0.95f * ease (hydrated));
+        word.tracking = 0.02f;
+        draw_shaded (text,
+                     0.5f * width,
+                     cheered (hydrated),
+                     st.water_note,
+                     word,
+                     TextAlign::Center);
+      }
       // News of the other player, small at the top of the frame.
       const opacity_t told =
         said (st.notice_age, 0.4f * u::s, 4.0f * u::s, 1.2f * u::s);
@@ -2220,6 +2236,110 @@ namespace moppe {
       }
     }
 
+    void Hud::draw_canteen (render::DrawList& dl,
+                            render::TextList& text,
+                            const HudState& st,
+                            points_t width,
+                            points_t height) const {
+      if (!m_font || st.canteen_stage <= 0)
+        return;
+
+      const points_t card_w = 182.0f * u::pt;
+      const points_t card_h = 54.0f * u::pt;
+      const points_t card_x = width - gauge_margin - card_w;
+      const points_t card_y = height - gauge_margin - card_h - 86.0f * u::pt;
+
+      const bool raw = st.canteen_stage == 1;
+      const bool filtering = st.canteen_stage == 2;
+      const DisplayColor accent =
+        raw ? DisplayColor (0.92f, 0.62f, 0.22f)
+            : (filtering ? DisplayColor (0.34f, 0.80f, 0.98f)
+                         : DisplayColor (0.28f, 0.84f, 0.66f));
+
+      hud_state (dl);
+      const auto quad = [&] (points_t x,
+                             points_t y,
+                             points_t w,
+                             points_t h,
+                             DisplayColor c,
+                             opacity_t a) {
+        dl.color (c.red, c.green, c.blue, opacity_value (a));
+        dl.begin (render::Prim::Quads);
+        dl.vertex (points_value (x), points_value (y));
+        dl.vertex (points_value (x + w), points_value (y));
+        dl.vertex (points_value (x + w), points_value (y + h));
+        dl.vertex (points_value (x), points_value (y + h));
+        dl.end ();
+      };
+
+      quad (card_x,
+            card_y,
+            card_w,
+            card_h,
+            DisplayColor (0.04f, 0.06f, 0.08f),
+            0.80f * opacity[one]);
+      quad (card_x, card_y, 3.5f * u::pt, card_h, accent, 0.96f * opacity[one]);
+
+      // Progress / readiness bar along the bottom of the card.
+      const points_t bar_x = card_x + 12.0f * u::pt;
+      const points_t bar_y = card_y + card_h - 11.0f * u::pt;
+      const points_t bar_w = card_w - 24.0f * u::pt;
+      const points_t bar_h = 4.0f * u::pt;
+      quad (bar_x,
+            bar_y,
+            bar_w,
+            bar_h,
+            DisplayColor (0.90f, 0.94f, 0.98f),
+            0.18f * opacity[one]);
+      const proportion_t fill =
+        raw ? 0.30f * proportion[one]
+            : (filtering ? std::clamp (st.canteen_progress,
+                                       0.0f * proportion[one],
+                                       1.0f * proportion[one])
+                         : 1.0f * proportion[one]);
+      quad (bar_x,
+            bar_y,
+            bar_w * fill.numerical_value_in (one),
+            bar_h,
+            accent,
+            0.96f * opacity[one]);
+
+      dl.state (render::DrawState ());
+      dl.lit (true);
+      dl.fogged (true);
+      dl.color (1.0f, 1.0f, 1.0f, 1.0f);
+
+      TextStyle eyebrow = prompt_words (0.92f * opacity[one]);
+      eyebrow.size = 9.0f;
+      eyebrow.tracking = 0.12f;
+      tint (eyebrow, accent);
+      const char* heading =
+        raw ? "CANTEEN · RAW" : (filtering ? "FILTERING WATER" : "CANTEEN · CLEAN");
+      draw_shaded (text,
+                   card_x + 12.0f * u::pt,
+                   card_y + 16.0f * u::pt,
+                   heading,
+                   eyebrow);
+
+      TextStyle detail = prompt_words (0.95f * opacity[one]);
+      detail.size = 12.5f;
+      detail.tabular_figures = true;
+      std::string line;
+      if (raw)
+        line = "Press R to filter";
+      else if (filtering)
+        line = std::to_string (static_cast<int> (std::lround (
+                 fill.numerical_value_in (one) * 100.0f))) +
+               "% filtered...";
+      else
+        line = "Press R to drink";
+      draw_shaded (text,
+                   card_x + 12.0f * u::pt,
+                   card_y + 34.0f * u::pt,
+                   line,
+                   detail);
+    }
+
     void Hud::draw (render::DrawList& dl,
                     render::TextList& text,
                     const HudState& st,
@@ -2238,6 +2358,7 @@ namespace moppe {
       draw_waymarks (text, st, dt, width, height);
       draw_gauge (text, st, dt, width, height);
       draw_basket (text, st, dt, width, height);
+      draw_canteen (dl, text, st, width, height);
       draw_clock (text, st, dt, width, height);
       draw_prompts (text, st, dt, width, height);
       if (m_diagnostics)

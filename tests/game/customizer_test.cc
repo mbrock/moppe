@@ -8,7 +8,9 @@
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/pickup_model.hh>
+#include <moppe/game/surroundings.hh>
 #include <moppe/render/draw.hh>
+#include <moppe/terrain/water_view.hh>
 #include <moppe/terrain/world_recipe.hh>
 
 #include <cmath>
@@ -278,4 +280,79 @@ MOPPE_TEST (pickup_carries_jeep_in_bed_load_and_unload) {
                                       session.pickup ().position ())
       .magnitude ();
   MOPPE_CHECK (dist_after > 3.5f * u::m);
+}
+
+MOPPE_TEST (canteen_take_filter_then_drink_water) {
+  WorldParams params;
+  params.resolution = 32;
+  params.map_size = spatial_extent_in_metres (Vec3 (320, 320, 320));
+  params.water_level = 50.0f * u::m;
+  const terrain::TerrainDomain domain (
+    params.resolution, params.resolution, params.map_size);
+  map::SurfaceGeometry surface (domain);
+  auto& elev = spatial::get<terrain::surface_elevation> (surface);
+  // Shore at x = 160 m: west is dry (60 m), east is a lake (40 m, water 50 m).
+  for (int row = 0; row < domain.height (); ++row) {
+    for (int col = 0; col < domain.width (); ++col) {
+      const meters_t x = static_cast<float> (col) * domain.spacing_x ();
+      const meters_t h = x >= 160.0f * u::m ? 40.0f * u::m : 60.0f * u::m;
+      elev[static_cast<std::size_t> (row * domain.width () + col)] =
+        terrain::surface_elevation_point (h);
+    }
+  }
+  terrain::WaterSheets sheets (domain);
+  auto& sheet_elev = spatial::get<terrain::surface_elevation> (sheets);
+  for (std::size_t i = 0; i < sheet_elev.size (); ++i)
+    sheet_elev[i] = terrain::surface_elevation_point (50.0f * u::m);
+
+  GameSession session (params, surface);
+  session.set_mode (Doing::on_foot ());
+  session.logic ().m_health = 60.0f * health[one];
+
+  Surroundings around {
+    .world = &params,
+    .surface = &surface,
+    .water = terrain::WaterView (&sheets),
+  };
+
+  // Away from water: cannot take water.
+  session.walker ().spawn (
+    position (Vec3 (120.0f, 60.0f, 160.0f)), unit_direction (Vec3 (1, 0, 0)));
+  MOPPE_CHECK (!drinking_water_at_hand (session, around).has_value ());
+  take_water (session, around);
+  MOPPE_CHECK (session.logic ().m_canteen.state == Canteen::State::empty);
+
+  // Step 1: at the shoreline, take raw water into the canteen.
+  session.walker ().spawn (
+    position (Vec3 (157.5f, 60.0f, 160.0f)), unit_direction (Vec3 (1, 0, 0)));
+  MOPPE_CHECK (drinking_water_at_hand (session, around).has_value ());
+  take_water (session, around);
+  MOPPE_CHECK (session.logic ().m_canteen.state == Canteen::State::raw);
+
+  // Cannot drink unfiltered raw water directly!
+  drink_water (session);
+  MOPPE_CHECK (session.logic ().m_canteen.state == Canteen::State::raw);
+  MOPPE_CHECK (session.logic ().m_canteen.drinks_taken == 0);
+
+  // Step 2: filter the raw water and advance play time until clean.
+  filter_water (session);
+  MOPPE_CHECK (session.logic ().m_canteen.state == Canteen::State::filtering);
+  // Still cannot drink while filtering is incomplete.
+  session.logic ().m_total_time += 1.0f * u::s;
+  tend_canteen (session);
+  MOPPE_CHECK (session.logic ().m_canteen.state == Canteen::State::filtering);
+  drink_water (session);
+  MOPPE_CHECK (session.logic ().m_canteen.drinks_taken == 0);
+
+  // Finish filtering.
+  session.logic ().m_total_time += Canteen::filter_duration;
+  tend_canteen (session);
+  MOPPE_CHECK (session.logic ().m_canteen.state == Canteen::State::filtered);
+
+  // Step 3: drink the clean filtered water — restores health and empties
+  // canteen.
+  drink_water (session);
+  MOPPE_CHECK (session.logic ().m_canteen.state == Canteen::State::empty);
+  MOPPE_CHECK (session.logic ().m_canteen.drinks_taken == 1);
+  MOPPE_CHECK (session.logic ().m_health == 90.0f * health[one]);
 }

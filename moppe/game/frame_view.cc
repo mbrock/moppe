@@ -472,6 +472,31 @@ namespace moppe::game {
         result.actors.walker->hose =
           HosePose { .aim = logic.m_fire_hose_aim,
                      .spraying = logic.m_fire_hose_spraying };
+      const Canteen& canteen = logic.m_canteen;
+      const seconds_t drink_age =
+        seconds_between (logic.m_total_time, canteen.drank_time);
+      if (drink_age >= 0.0f * u::s && drink_age < Canteen::drink_duration) {
+        result.actors.walker->canteen = CanteenPose {
+          .mode = CanteenPose::Mode::drinking,
+          .filtered = true,
+          .progress = (drink_age / Canteen::drink_duration)
+                        .numerical_value_in (one) *
+                      proportion[one],
+        };
+      } else if (canteen.state == Canteen::State::filtering) {
+        result.actors.walker->canteen = CanteenPose {
+          .mode = CanteenPose::Mode::filtering,
+          .filtered = false,
+          .progress = canteen.filter_progress,
+        };
+      } else if (canteen.state == Canteen::State::raw ||
+                 canteen.state == Canteen::State::filtered) {
+        result.actors.walker->canteen = CanteenPose {
+          .mode = CanteenPose::Mode::carrying,
+          .filtered = canteen.state == Canteen::State::filtered,
+          .progress = canteen.filter_progress,
+        };
+      }
     }
     if (result.actors.walker && input.session.hauling ())
       result.actors.walker->rope_end = input.session.rope_end ();

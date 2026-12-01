@@ -174,6 +174,14 @@ namespace moppe::game {
         return same ("Put out the fire");
       case Verb::cast:
         return { "Cast a line", "Water to fish" };
+      case Verb::take_water:
+        if (water_ahead (w.session, w.around))
+          return { "Take water  (E: fish)", "Water to scoop" };
+        return { "Take water", "Water to scoop" };
+      case Verb::filter_water:
+        return { "Filter water", "Raw water in canteen" };
+      case Verb::drink_water:
+        return { "Drink filtered water", "Clean water ready" };
       case Verb::mount_pogo:
         return { "Bounce on pogo stick", "Pogo stick" };
       case Verb::dismount_pogo:
@@ -563,6 +571,34 @@ namespace moppe::game {
       state.meal = m_prompts.meal_note.c_str ();
       state.meal_age =
         seconds_between (w.session.logic ().m_total_time, camp.ate_time);
+    }
+    const Canteen& canteen = w.session.logic ().m_canteen;
+    state.canteen_stage = static_cast<int> (canteen.state);
+    state.canteen_progress = canteen.filter_progress;
+    if (canteen.note != Canteen::Note::none) {
+      switch (canteen.note) {
+      case Canteen::Note::took_water:
+        m_prompts.water_note =
+          "Collected raw water — press R to filter before drinking.";
+        break;
+      case Canteen::Note::filtering_started:
+        m_prompts.water_note = "Filtering water...";
+        break;
+      case Canteen::Note::filtered_ready:
+        m_prompts.water_note = "Water filtered — clean and ready to drink!";
+        break;
+      case Canteen::Note::drank_water:
+        m_prompts.water_note = "Cool, filtered water. Refreshing!";
+        break;
+      case Canteen::Note::none:
+        m_prompts.water_note.clear ();
+        break;
+      }
+      if (!m_prompts.water_note.empty ()) {
+        state.water_note = m_prompts.water_note.c_str ();
+        state.water_note_age =
+          seconds_between (w.session.logic ().m_total_time, canteen.note_time);
+      }
     }
     // What Space and F do here, and what can be done about the camp
     // without a prompt for it (HudState::thumb).

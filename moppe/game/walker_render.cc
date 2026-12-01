@@ -277,6 +277,203 @@ namespace moppe::game {
       dl.end ();
       dl.state (render::DrawState ());
     }
+
+    void draw_canteen (render::DrawList& dl,
+                       const AvatarSkeleton& k,
+                       const CanteenPose& canteen,
+                       seconds_t time) {
+      const direction_t fwd = k.chest_forward;
+      const direction_t up = k.chest_up;
+      const direction_t right =
+        unit_direction (cross (direction_value (fwd), direction_value (up)));
+      const auto place_part = [&] (const position_t& center,
+                                   meters_t radius,
+                                   meters_t height,
+                                   DisplayColor colour,
+                                   proportion_t metallic,
+                                   proportion_t roughness) {
+        dl.color (colour);
+        dl.material (metallic,
+                     roughness,
+                     0.35f * proportion[one],
+                     0.0f * proportion[one],
+                     0.15f * proportion[one]);
+        const int sides = 10;
+        const position_t top_c = center + shift (along (up, height));
+        dl.begin (render::Prim::Triangles);
+        for (int i = 0; i < sides; ++i) {
+          const radians_t a0 =
+            (2.0f * PI * static_cast<float> (i) / static_cast<float> (sides)) *
+            u::rad;
+          const radians_t a1 =
+            (2.0f * PI * static_cast<float> (i + 1) /
+             static_cast<float> (sides)) *
+            u::rad;
+          const direction_t n0 = unit_direction (
+            direction_value (right) * libm::cos (a0) +
+            direction_value (fwd) * libm::sin (a0));
+          const direction_t n1 = unit_direction (
+            direction_value (right) * libm::cos (a1) +
+            direction_value (fwd) * libm::sin (a1));
+          const position_t b0 = center + shift (along (n0, radius));
+          const position_t b1 = center + shift (along (n1, radius));
+          const position_t t0 = top_c + shift (along (n0, radius));
+          const position_t t1 = top_c + shift (along (n1, radius));
+          dl.normal (n0);
+          dl.vertex (b0);
+          dl.normal (n1);
+          dl.vertex (b1);
+          dl.normal (n1);
+          dl.vertex (t1);
+          dl.normal (n0);
+          dl.vertex (b0);
+          dl.normal (n1);
+          dl.vertex (t1);
+          dl.normal (n0);
+          dl.vertex (t0);
+          dl.normal (up);
+          dl.vertex (top_c);
+          dl.vertex (t0);
+          dl.vertex (t1);
+          dl.normal (-up);
+          dl.vertex (center);
+          dl.vertex (b1);
+          dl.vertex (b0);
+        }
+        dl.end ();
+      };
+
+      dl.state (render::DrawState ());
+      dl.set_texture (nullptr);
+      dl.lit (true);
+      dl.fogged (true);
+
+      const DisplayColor steel (0.76f, 0.79f, 0.82f);
+      const DisplayColor band =
+        canteen.filtered ? DisplayColor (0.20f, 0.68f, 0.96f)
+                         : DisplayColor (0.86f, 0.56f, 0.18f);
+      const DisplayColor cap_col (0.14f, 0.16f, 0.18f);
+
+      if (canteen.mode == CanteenPose::Mode::filtering) {
+        // Canteen held cleanly in front of the chest with the cylindrical
+        // pocket filter held directly above it and animated water drops
+        // trickling down into the neck.
+        const position_t bottle =
+          k.chest +
+          shift (along (fwd, 0.34f * u::m) - along (up, 0.10f * u::m));
+        const position_t filter_body =
+          bottle + shift (along (up, 0.28f * u::m));
+        place_part (bottle,
+                    0.062f * u::m,
+                    0.18f * u::m,
+                    steel,
+                    0.78f * proportion[one],
+                    0.26f * proportion[one]);
+        place_part (bottle + shift (along (up, 0.055f * u::m)),
+                    0.065f * u::m,
+                    0.045f * u::m,
+                    DisplayColor (0.22f, 0.74f, 0.96f),
+                    0.10f * proportion[one],
+                    0.32f * proportion[one]);
+        // Pocket filter cartridge above the canteen.
+        place_part (filter_body,
+                    0.044f * u::m,
+                    0.14f * u::m,
+                    DisplayColor (0.24f, 0.34f, 0.24f),
+                    0.12f * proportion[one],
+                    0.62f * proportion[one]);
+        place_part (filter_body + shift (along (up, 0.13f * u::m)),
+                    0.036f * u::m,
+                    0.03f * u::m,
+                    cap_col,
+                    0.10f * proportion[one],
+                    0.70f * proportion[one]);
+        // Sparkling filtered water droplets falling from filter into canteen.
+        dl.color (DisplayColor (0.45f, 0.86f, 1.0f));
+        dl.material (0.05f * proportion[one],
+                     0.08f * proportion[one],
+                     0.90f * proportion[one],
+                     0.0f * proportion[one],
+                     0.04f * proportion[one]);
+        for (int i = 0; i < 3; ++i) {
+          const proportion_t phase =
+            std::fmod (seconds_value (time) * 2.8f +
+                         static_cast<float> (i) * 0.333f,
+                       1.0f) *
+            proportion[one];
+          const meters_t drop_h =
+            (0.27f - 0.11f * phase.numerical_value_in (one)) * u::m;
+          dl.push ();
+          dl.translate (bottle + shift (along (up, drop_h)));
+          dl.sphere (0.014f * u::m, 8, 6);
+          dl.pop ();
+        }
+        dl.plain ();
+        return;
+      }
+
+      if (canteen.mode == CanteenPose::Mode::drinking) {
+        // Raised and tilted toward the hiker's lips during the drink gulp.
+        const proportion_t lift =
+          std::sin (canteen.progress.numerical_value_in (one) * PI) *
+          proportion[one];
+        const position_t mouth =
+          k.head + shift (along (fwd, 0.16f * u::m) - along (up, 0.04f * u::m) +
+                          along (right, 0.03f * u::m));
+        const position_t hand =
+          k.chest + shift (along (fwd, 0.26f * u::m) + along (right, 0.12f * u::m));
+        const position_t pos =
+          hand +
+          shift (quantity_cast<isq::displacement> (mouth - hand) *
+                 lift.numerical_value_in (one));
+        place_part (pos,
+                    0.058f * u::m,
+                    0.17f * u::m,
+                    steel,
+                    0.78f * proportion[one],
+                    0.26f * proportion[one]);
+        place_part (pos + shift (along (up, 0.05f * u::m)),
+                    0.061f * u::m,
+                    0.045f * u::m,
+                    DisplayColor (0.20f, 0.72f, 0.98f),
+                    0.10f * proportion[one],
+                    0.30f * proportion[one]);
+        place_part (pos + shift (along (up, 0.165f * u::m)),
+                    0.028f * u::m,
+                    0.03f * u::m,
+                    cap_col,
+                    0.10f * proportion[one],
+                    0.65f * proportion[one]);
+        dl.plain ();
+        return;
+      }
+
+      // Carrying: clipped cleanly on the hiker's right hip so you see raw
+      // (amber band) vs filtered (sky-blue band) water at a glance!
+      const position_t hip =
+        k.pelvis +
+        shift (along (right, 0.20f * u::m) + along (fwd, 0.06f * u::m) -
+               along (up, 0.08f * u::m));
+      place_part (hip,
+                  0.052f * u::m,
+                  0.16f * u::m,
+                  steel,
+                  0.78f * proportion[one],
+                  0.26f * proportion[one]);
+      place_part (hip + shift (along (up, 0.05f * u::m)),
+                  0.055f * u::m,
+                  0.04f * u::m,
+                  band,
+                  0.10f * proportion[one],
+                  0.32f * proportion[one]);
+      place_part (hip + shift (along (up, 0.155f * u::m)),
+                  0.026f * u::m,
+                  0.026f * u::m,
+                  cap_col,
+                  0.10f * proportion[one],
+                  0.65f * proportion[one]);
+      dl.plain ();
+    }
   }
 
   void render_walker (render::DrawList& draw,
@@ -300,6 +497,8 @@ namespace moppe::game {
     if (walker.hose)
       draw_fire_nozzle (
         draw, k.wrist[0], walker.hose->aim, walker.hose->spraying);
+    if (walker.canteen && !walker.swimming && !walker.hose)
+      draw_canteen (draw, k, *walker.canteen, time);
   }
 
   void render_basket (render::DrawList& draw,

@@ -41,6 +41,7 @@ namespace moppe {
       bool wheelie_tried = false;
       std::string meal_note;
       std::string catch_note;
+      std::string water_note;
       // The words of the prompt (HudState::prompt_keyed).
       std::string keyed;
       std::string unkeyed;
@@ -130,6 +131,11 @@ namespace moppe {
       // What was last eaten, said for a moment afterwards.
       const char* meal = nullptr;
       seconds_t meal_age = 100.0f * u::s;
+      // Backcountry canteen: 0=empty, 1=raw, 2=filtering, 3=filtered.
+      int canteen_stage = 0;
+      proportion_t canteen_progress = 0.0f * proportion[one];
+      const char* water_note = nullptr;
+      seconds_t water_note_age = 100.0f * u::s;
       // Lying in the hammock: the hour of the day, 0..24.
       bool resting = false;
       hours_t clock = 0.0f * u::h;
@@ -402,6 +408,11 @@ namespace moppe {
                         seconds_t dt,
                         points_t width,
                         points_t height);
+      void draw_canteen (render::DrawList& dl,
+                         render::TextList& text,
+                         const HudState& state,
+                         points_t width,
+                         points_t height) const;
       void draw_clock (render::TextList& text,
                        const HudState& state,
                        seconds_t dt,

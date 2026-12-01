@@ -587,6 +587,113 @@ namespace moppe::game {
     return std::nullopt;
   }
 
+  std::optional<Waters> drinking_water_at_hand (const GameSession& session,
+                                                const Surroundings& around) {
+    if (session.logic ().m_doing != Doing::on_foot () || !around.water ||
+        !around.world || !around.surface)
+      return std::nullopt;
+    const Walker& walker = session.walker ();
+    const position_t feet = walker.position ();
+    const displacement_t level_ahead = displacement (
+      Vec3 (static_cast<float> (direction_value (walker.heading ())[0]),
+            0.0f,
+            static_cast<float> (direction_value (walker.heading ())[2])));
+    const direction_t ahead =
+      level_ahead.magnitude () > 1e-3f * u::m
+        ? direction_of (level_ahead)
+        : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    const meters_t sea = around.world->water_level;
+    constexpr meters_t min_scoop_depth = 0.06f * u::m;
+    constexpr meters_t max_scoop_reach = 4.2f * u::m;
+    constexpr meters_t scoop_step = 0.4f * u::m;
+    for (meters_t reach = 0.0f * u::m; reach <= max_scoop_reach;
+         reach += scoop_step) {
+      const position_t at =
+        feet + quantity_cast<isq::position_vector> (along (ahead, reach));
+      const meters_t ground = ground_at (around, at);
+      const meters_t level =
+        still_water_at (*around.world, *around.surface, around.water, at);
+      if (level - ground < min_scoop_depth)
+        continue;
+      const position_t where = at_height (plan (at), 0.0f * u::m);
+      const meters_t sheet =
+        terrain::surface_elevation_value (
+          around.water.sample<terrain::surface_elevation> (where)) *
+        u::m;
+      if (sheet > ground && sheet > sea + 0.05f * u::m) {
+        const speed_t flow =
+          quantity_cast<isq::speed> (current_at (around, at).magnitude ());
+        return flow > 0.15f * (u::m / u::s) ? Waters::running : Waters::still;
+      }
+      return Waters::sea;
+    }
+    return std::nullopt;
+  }
+
+  void take_water (GameSession& session, const Surroundings& around) {
+    GameLogicState& logic = session.logic ();
+    Canteen& canteen = logic.m_canteen;
+    if (canteen.state != Canteen::State::empty)
+      return;
+    const std::optional<Waters> source =
+      drinking_water_at_hand (session, around);
+    if (!source)
+      return;
+    canteen.state = Canteen::State::raw;
+    canteen.source = *source;
+    canteen.filter_progress = 0.0f * proportion[one];
+    canteen.note = Canteen::Note::took_water;
+    canteen.note_time = logic.m_total_time;
+  }
+
+  void filter_water (GameSession& session) {
+    GameLogicState& logic = session.logic ();
+    Canteen& canteen = logic.m_canteen;
+    if (canteen.state != Canteen::State::raw)
+      return;
+    canteen.state = Canteen::State::filtering;
+    canteen.filter_started = logic.m_total_time;
+    canteen.filter_progress = 0.0f * proportion[one];
+    canteen.note = Canteen::Note::filtering_started;
+    canteen.note_time = logic.m_total_time;
+  }
+
+  void tend_canteen (GameSession& session) {
+    GameLogicState& logic = session.logic ();
+    Canteen& canteen = logic.m_canteen;
+    if (canteen.state != Canteen::State::filtering)
+      return;
+    const seconds_t elapsed =
+      seconds_between (logic.m_total_time, canteen.filter_started);
+    const proportion_t progress =
+      std::clamp ((elapsed / Canteen::filter_duration).numerical_value_in (one),
+                  0.0f,
+                  1.0f) *
+      proportion[one];
+    canteen.filter_progress = progress;
+    if (elapsed >= Canteen::filter_duration) {
+      canteen.state = Canteen::State::filtered;
+      canteen.filter_progress = 1.0f * proportion[one];
+      canteen.note = Canteen::Note::filtered_ready;
+      canteen.note_time = logic.m_total_time;
+    }
+  }
+
+  void drink_water (GameSession& session) {
+    GameLogicState& logic = session.logic ();
+    Canteen& canteen = logic.m_canteen;
+    if (canteen.state != Canteen::State::filtered)
+      return;
+    canteen.state = Canteen::State::empty;
+    canteen.filter_progress = 0.0f * proportion[one];
+    canteen.drank_time = logic.m_total_time;
+    canteen.note = Canteen::Note::drank_water;
+    canteen.note_time = logic.m_total_time;
+    ++canteen.drinks_taken;
+    logic.m_health =
+      std::min (100.0f * health[one], logic.m_health + 30.0f * health[one]);
+  }
+
   std::optional<std::uint32_t> mushroom_at_hand (const GameSession& session,
                                                  const Surroundings& around) {
     if (!around.mushrooms || session.logic ().m_doing != Doing::on_foot ())
@@ -796,6 +903,7 @@ namespace moppe::game {
     go_fishing (session, around, input, dt);
     steam_pan (session, around);
     tend_camp (session, around, input, dt);
+    tend_canteen (session);
   }
 
   void tend_animals (GameSession& session,

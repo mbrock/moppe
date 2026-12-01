@@ -195,6 +195,14 @@ namespace moppe::game {
     bool spraying = false;
   };
 
+  // Backcountry water canteen & pocket filter carried, pumped, or drunk from.
+  struct CanteenPose {
+    enum class Mode : std::uint8_t { carrying, filtering, drinking };
+    Mode mode = Mode::carrying;
+    bool filtered = false;
+    proportion_t progress = 0.0f * proportion[one];
+  };
+
   struct PogoPose {
     // Bottom of the rubber bounce tip.
     position_t position {};
@@ -247,6 +255,8 @@ namespace moppe::game {
     std::optional<RodPose> rod;
     // Firefighting: the handheld fire hose nozzle braced in both hands.
     std::optional<HosePose> hose;
+    // Hydration: backcountry canteen and portable water filter.
+    std::optional<CanteenPose> canteen;
   };
 
   struct FrameActors {

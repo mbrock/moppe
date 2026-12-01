@@ -135,6 +135,7 @@ namespace moppe::game {
     std::mt19937 m_fx_rng { 7 };
     Basket m_basket;
     Camp m_camp;
+    Canteen m_canteen;
     // The trees the walker stands between that would take the hammock,
     // and where the walker stood when that was worked out.
     std::optional<HammockSite> m_hammock_at_hand;

@@ -83,6 +83,35 @@ namespace moppe::game {
     Fish ate {};
   };
 
+  // Backcountry water canteen: scoop raw water from any lake, river, or shore,
+  // pump it through the pocket filter, then drink clean filtered water.
+  struct Canteen {
+    enum class State : std::uint8_t {
+      empty,
+      raw,
+      filtering,
+      filtered,
+    };
+    enum class Note : std::uint8_t {
+      none,
+      took_water,
+      filtering_started,
+      filtered_ready,
+      drank_water,
+    };
+    static constexpr seconds_t filter_duration = 2.8f * u::s;
+    static constexpr seconds_t drink_duration = 1.6f * u::s;
+
+    State state = State::empty;
+    Waters source = Waters::still;
+    play_time_t filter_started = play_time (-100.0);
+    proportion_t filter_progress = 0.0f * proportion[mp_units::one];
+    play_time_t drank_time = play_time (-100.0);
+    play_time_t note_time = play_time (-100.0);
+    Note note = Note::none;
+    int drinks_taken = 0;
+  };
+
   // Whether a fire was ever laid here, lit or long out.
   inline bool hearth_laid (const Camp& camp) {
     return camp.fire_time > play_time (-50.0);

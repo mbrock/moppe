@@ -587,6 +587,24 @@ namespace moppe {
         }
         logic ().m_cam_mode = CAM_CHASE;
       }
+      if (demo_name && std::string_view (demo_name) == "water_filter") {
+        session ().start_on_foot ();
+        const plan_position_t spot = world_ground ().open_near (
+          plan (m_spawn_position), 2.0f * u::m, 1.0f * u::m, 12.0f * u::m);
+        const meters_t gy =
+          terrain::surface_elevation_value (world_ground ().elevation (spot)) *
+          u::m;
+        session ().walker ().spawn (at_height (spot, gy + 0.05f * u::m),
+                                    world_ground ().trail_heading ());
+        Canteen& c = logic ().m_canteen;
+        c.state = Canteen::State::filtering;
+        c.filter_started = logic ().m_total_time - 1.6 * si::second;
+        c.filter_progress = 0.58f * proportion[one];
+        c.note = Canteen::Note::filtering_started;
+        c.note_time = logic ().m_total_time;
+        logic ().m_cam_mode = CAM_FRONT;
+        session ().settle_camera (surface ());
+      }
       // A demo already at the wheel of a machine just parked follows it.
       if (logic ().m_doing != Doing::on_foot () &&
           logic ().m_doing != Doing::driving (Machine::bike))

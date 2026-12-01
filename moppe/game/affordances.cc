@@ -105,8 +105,21 @@ namespace moppe::game {
             list.push_back ({ .verb = Verb::take_down_hammock,
                               .button = Button::hammock,
                               .prompted = false });
+          else if (logic.m_canteen.state == Canteen::State::raw)
+            list.push_back ({ .verb = Verb::filter_water,
+                              .button = Button::hammock,
+                              .prompted = !beacon });
+          else if (logic.m_canteen.state == Canteen::State::filtered)
+            list.push_back ({ .verb = Verb::drink_water,
+                              .button = Button::hammock,
+                              .prompted = !beacon });
           else if (logic.m_hammock_at_hand)
             list.push_back ({ .verb = Verb::hang_hammock,
+                              .button = Button::hammock,
+                              .prompted = !beacon });
+          else if (logic.m_canteen.state == Canteen::State::empty &&
+                   drinking_water_at_hand (session, around))
+            list.push_back ({ .verb = Verb::take_water,
                               .button = Button::hammock,
                               .prompted = !beacon });
           if (!beacon)
@@ -354,6 +367,15 @@ namespace moppe::game {
       return;
     case Verb::cast:
       cast (session, *around);
+      return;
+    case Verb::take_water:
+      take_water (session, *around);
+      return;
+    case Verb::filter_water:
+      filter_water (session);
+      return;
+    case Verb::drink_water:
+      drink_water (session);
       return;
     case Verb::mount_pogo:
       mount_pogo (session);
