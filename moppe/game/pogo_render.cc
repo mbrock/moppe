@@ -208,15 +208,14 @@ namespace moppe::game {
             unit_direction (normalized (direction_value (pogo.hose->aim)));
           const position_t shoulder_r =
             hold.pelvis +
-            quantity_cast<isq::position_vector> (
-              along (up, 0.42f * u::m) + along (-right, 0.20f * u::m));
-          hold.wrist[0] =
-            shoulder_r +
-            quantity_cast<isq::position_vector> (
-              along (aim, 0.44f * u::m) + along (-right, 0.14f * u::m) +
-              along (up, -0.04f * u::m));
-          hold.elbow_pole[0] = -direction_value (right) * 0.70f -
-                               direction_value (up) * 0.80f;
+            quantity_cast<isq::position_vector> (along (up, 0.42f * u::m) +
+                                                 along (-right, 0.20f * u::m));
+          hold.wrist[0] = shoulder_r + quantity_cast<isq::position_vector> (
+                                         along (aim, 0.44f * u::m) +
+                                         along (-right, 0.14f * u::m) +
+                                         along (up, -0.04f * u::m));
+          hold.elbow_pole[0] =
+            -direction_value (right) * 0.70f - direction_value (up) * 0.80f;
         }
         return pose_holding (hold);
       }

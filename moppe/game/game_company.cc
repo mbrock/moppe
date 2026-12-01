@@ -18,11 +18,10 @@ namespace moppe {
       const std::uint8_t profile =
         static_cast<std::uint8_t> (recipe ().generation_profile ()) + 1;
       const std::uint8_t backend =
-        m_generated_world
-          ? static_cast<std::uint8_t> (
-              m_generated_world->evolution_backend ()) +
-              1
-          : 0;
+        m_generated_world ? static_cast<std::uint8_t> (
+                              m_generated_world->evolution_backend ()) +
+                              1
+                          : 0;
       return {
         .tag = m_company_world_tag,
         .seed = static_cast<std::uint32_t> (recipe ().seed ().value),

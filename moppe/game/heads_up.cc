@@ -265,9 +265,8 @@ namespace moppe::game {
         m_prompts.unkeyed = m_prompts.keyed;
         state.prompt_key = std::nullopt;
       } else {
-        m_prompts.keyed = on_pogo
-                            ? "Hold for fire hose  (R: drop hose)"
-                            : "Hold for fire hose  (R: drop, B: pogo)";
+        m_prompts.keyed = on_pogo ? "Hold for fire hose  (R: drop hose)"
+                                  : "Hold for fire hose  (R: drop, B: pogo)";
         m_prompts.unkeyed = "Fire hose";
         state.prompt_key = Button::use;
       }
@@ -278,9 +277,8 @@ namespace moppe::game {
                  Doing::driving (Machine::helicopter) &&
                !w.session.logic ().m_sling.hooked) {
       const GameLogicState& logic = w.session.logic ();
-      const int pct_raw = static_cast<int> (
-        std::lround (logic.m_heli_bucket_fill.numerical_value_in (one) *
-                     100.0f));
+      const int pct_raw = static_cast<int> (std::lround (
+        logic.m_heli_bucket_fill.numerical_value_in (one) * 100.0f));
       const int pct = std::min (100, ((pct_raw + 2) / 5) * 5);
       if (w.fire_notice_age < 5.0f * u::s) {
         m_prompts.keyed = "Forest fire extinguished!";
@@ -295,9 +293,9 @@ namespace moppe::game {
         m_prompts.unkeyed = m_prompts.keyed;
         state.prompt_key = std::nullopt;
       } else if (logic.m_heli_bucket_scooping) {
-        m_prompts.keyed =
-          pct >= 100 ? "Water bucket full! Fly over fire to drop"
-                     : "Filling water bucket...";
+        m_prompts.keyed = pct >= 100
+                            ? "Water bucket full! Fly over fire to drop"
+                            : "Filling water bucket...";
         m_prompts.unkeyed = m_prompts.keyed;
         state.prompt_key = std::nullopt;
       } else if (pct >= 5) {

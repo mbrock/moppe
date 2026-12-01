@@ -282,9 +282,8 @@ namespace moppe::game {
                         .prompted = false });
     } else {
       if (session.can_take_fire_hose ())
-        list.push_back ({ .verb = Verb::take_hose,
-                          .button = Button::use,
-                          .prompted = true });
+        list.push_back (
+          { .verb = Verb::take_hose, .button = Button::use, .prompted = true });
       if (around && !(logic.m_doing == Doing::on_foot () &&
                       session.walker ().swimming ()))
         affording::by_hand (list, session, *around);

@@ -47,9 +47,8 @@ namespace moppe::game {
           return;
         const direction_t view = direction_of (to_cam);
         const direction_t world_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
-        const direction_t raw_right =
-          unit_direction (cross (direction_value (world_up),
-                                 direction_value (view)));
+        const direction_t raw_right = unit_direction (
+          cross (direction_value (world_up), direction_value (view)));
         const direction_t right =
           length2 (direction_value (raw_right)) < 1e-5f
             ? unit_direction (Vec3 (1.0f, 0.0f, 0.0f))
@@ -162,13 +161,12 @@ namespace moppe::game {
     // Swedish double-flash alternating LED strobe pattern (cross-diagonal
     // front & rear beacons).
     const auto strobe = [] (proportion_t phase) {
-      const proportion_t p =
-        (phase.numerical_value_in (one) -
-         std::floor (phase.numerical_value_in (one))) *
-        proportion[one];
-      const bool hit = (p < 0.08f * proportion[one]) ||
-                       (p > 0.14f * proportion[one] &&
-                        p < 0.22f * proportion[one]);
+      const proportion_t p = (phase.numerical_value_in (one) -
+                              std::floor (phase.numerical_value_in (one))) *
+                             proportion[one];
+      const bool hit =
+        (p < 0.08f * proportion[one]) ||
+        (p > 0.14f * proportion[one] && p < 0.22f * proportion[one]);
       return (hit ? 1.0f : 0.12f) * proportion[one];
     };
     const proportion_t left_k =
@@ -194,38 +192,48 @@ namespace moppe::game {
     const auto draw_strobe = [&] (const position_t& at,
                                   proportion_t k,
                                   scale_factor_t size) {
-      const meters_t core_r =
-        (0.24f + 0.22f * k.numerical_value_in (one)) *
-        size.numerical_value_in (one) * u::m;
-      const meters_t bloom_r =
-        (0.75f + 0.80f * k.numerical_value_in (one)) *
-        size.numerical_value_in (one) * u::m;
-      emit_halo (dl, camera, at, core_r, DisplayColor (0.72f, 0.92f, 1.0f),
-                 0.82f * k);
-      emit_halo (dl, camera, at, bloom_r, DisplayColor (0.10f, 0.42f, 1.0f),
-                 0.32f * k);
+      const meters_t core_r = (0.24f + 0.22f * k.numerical_value_in (one)) *
+                              size.numerical_value_in (one) * u::m;
+      const meters_t bloom_r = (0.75f + 0.80f * k.numerical_value_in (one)) *
+                               size.numerical_value_in (one) * u::m;
+      emit_halo (
+        dl, camera, at, core_r, DisplayColor (0.72f, 0.92f, 1.0f), 0.82f * k);
+      emit_halo (
+        dl, camera, at, bloom_r, DisplayColor (0.10f, 0.42f, 1.0f), 0.32f * k);
     };
 
-    draw_strobe (position (frame.transform_point (m::beacon_left)), left_k,
+    draw_strobe (position (frame.transform_point (m::beacon_left)),
+                 left_k,
                  1.0f * scale_factor[one]);
-    draw_strobe (position (frame.transform_point (m::beacon_right)), right_k,
+    draw_strobe (position (frame.transform_point (m::beacon_right)),
+                 right_k,
                  1.0f * scale_factor[one]);
     draw_strobe (position (frame.transform_point (m::rear_beacon_left)),
-                 right_k, 0.58f * scale_factor[one]);
+                 right_k,
+                 0.58f * scale_factor[one]);
     draw_strobe (position (frame.transform_point (m::rear_beacon_right)),
-                 left_k, 0.58f * scale_factor[one]);
+                 left_k,
+                 0.58f * scale_factor[one]);
 
     // Warm projector headlight glints and crisp red tail-light halos.
     for (const position_t& head :
          { position (frame.transform_point (m::headlight_left)),
            position (frame.transform_point (m::headlight_right)) })
-      emit_halo (dl, camera, head, 0.46f * u::m,
-                 DisplayColor (1.0f, 0.95f, 0.78f), 0.30f * proportion[one]);
+      emit_halo (dl,
+                 camera,
+                 head,
+                 0.46f * u::m,
+                 DisplayColor (1.0f, 0.95f, 0.78f),
+                 0.30f * proportion[one]);
     for (const position_t& tail :
          { position (frame.transform_point (m::taillight_left)),
            position (frame.transform_point (m::taillight_right)) })
-      emit_halo (dl, camera, tail, 0.32f * u::m,
-                 DisplayColor (1.0f, 0.14f, 0.08f), 0.28f * proportion[one]);
+      emit_halo (dl,
+                 camera,
+                 tail,
+                 0.32f * u::m,
+                 DisplayColor (1.0f, 0.14f, 0.08f),
+                 0.28f * proportion[one]);
 
     dl.end ();
     dl.set_texture (nullptr);

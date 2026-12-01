@@ -7,10 +7,10 @@
 #include <iostream>
 
 #ifdef __APPLE__
-#  include <mach/mach.h>
+#include <mach/mach.h>
 #elif defined(__linux__)
-#  include <fstream>
-#  include <string>
+#include <fstream>
+#include <string>
 #endif
 
 namespace moppe::game {

@@ -832,9 +832,8 @@ namespace moppe::game {
     logic.m_heli_bucket = true;
     logic.m_heli_bucket_dumping = false;
     const position_t hook = session.helicopter ().point (sling_hook ());
-    logic.m_heli_bucket_pos =
-      hook +
-      quantity_cast<isq::position_vector> (displacement (Vec3 (0.0f, -6.5f, 0.0f)));
+    logic.m_heli_bucket_pos = hook + quantity_cast<isq::position_vector> (
+                                       displacement (Vec3 (0.0f, -6.5f, 0.0f)));
   }
 
   void stow_heli_bucket (GameSession& session) {
@@ -1141,7 +1140,8 @@ namespace moppe::game {
   }
 
   position_t GameSession::fire_hose_reel () const {
-    return m_fleet.fire_truck.point (displacement (Vec3 (0.46f, 1.44f, -3.23f)));
+    return m_fleet.fire_truck.point (
+      displacement (Vec3 (0.46f, 1.44f, -3.23f)));
   }
 
   bool GameSession::can_take_fire_hose () const {
@@ -1296,9 +1296,9 @@ namespace moppe::game {
         rig.nearest = 8.0f * u::m;
         rig.elevation = 14.0f * u::deg;
       } else if (m_logic.m_heli_bucket) {
-        rig.pivot = moppe::position (
-          position_value (rig.pivot) * 0.68f +
-          position_value (m_logic.m_heli_bucket_pos) * 0.32f);
+        rig.pivot =
+          moppe::position (position_value (rig.pivot) * 0.68f +
+                           position_value (m_logic.m_heli_bucket_pos) * 0.32f);
         rig.distance = 22.0f * u::m;
         rig.nearest = 8.0f * u::m;
         rig.elevation = 16.0f * u::deg;

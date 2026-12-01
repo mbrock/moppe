@@ -129,9 +129,9 @@ namespace moppe::spatial {
 
     Bundle (Domain domain, const std::vector<Quantities>&... columns)
       requires (sizeof...(Quantities) > 0)
-        : Bundle (std::move (domain),
-                  LargeVector<Quantities> (columns.begin (),
-                                           columns.end ())...) {}
+        : Bundle (
+            std::move (domain),
+            LargeVector<Quantities> (columns.begin (), columns.end ())...) {}
 
     // Builds a bundle with zero-sized columns to populate lazily column-by-
     // column (e.g. while streaming from disk).

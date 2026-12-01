@@ -119,12 +119,11 @@ MOPPE_TEST (a_companion_snapshot_survives_the_wire) {
   MOPPE_CHECK (got->player == 7 && got->sequence == 99);
   MOPPE_CHECK (got->world == sent.world && got->day_hours == clock_time (9.25));
   MOPPE_CHECK (got->play_time == play_time (123.5));
-  MOPPE_CHECK (got->world_info.seed == 4321 &&
-               got->world_info.resolution == 2048 &&
-               got->world_info.extent_hm == 100 &&
-               got->world_info.land_version == 14 &&
-               got->world_info.cache_version == 43 &&
-               got->world_info.profile == 3 && got->world_info.backend == 1);
+  MOPPE_CHECK (
+    got->world_info.seed == 4321 && got->world_info.resolution == 2048 &&
+    got->world_info.extent_hm == 100 && got->world_info.land_version == 14 &&
+    got->world_info.cache_version == 43 && got->world_info.profile == 3 &&
+    got->world_info.backend == 1);
   MOPPE_CHECK (got->ride_target == 0x1122334455667788ULL);
   MOPPE_CHECK (got->sling_hooked && got->sling_load == Machine::jeep &&
                got->sling_taut);
@@ -558,13 +557,11 @@ MOPPE_TEST (world_mismatch_explains_the_difference) {
   WorldSummary theirs_metal = ours;
   theirs_metal.tag = 460;
   theirs_metal.backend = 2; // Metal
-  const std::string cpu_vs_metal =
-    describe_world_mismatch (ours, theirs_metal);
+  const std::string cpu_vs_metal = describe_world_mismatch (ours, theirs_metal);
   MOPPE_CHECK (cpu_vs_metal.find ("metal") != std::string::npos);
   MOPPE_CHECK (cpu_vs_metal.find ("cpu") != std::string::npos);
 
-  const std::string metal_vs_cpu =
-    describe_world_mismatch (theirs_metal, ours);
+  const std::string metal_vs_cpu = describe_world_mismatch (theirs_metal, ours);
   MOPPE_CHECK (metal_vs_cpu.find ("canonical cpu") != std::string::npos);
   MOPPE_CHECK (metal_vs_cpu.find ("metal") != std::string::npos);
 
@@ -591,9 +588,8 @@ MOPPE_TEST (world_mismatch_explains_the_difference) {
   old_packet[4] = static_cast<std::uint8_t> (companion_wire_version () - 1);
   MOPPE_CHECK (!decode (old_packet).has_value ());
   const std::optional<std::uint8_t> seen = foreign_wire_version (old_packet);
-  MOPPE_CHECK (seen.has_value () &&
-               *seen ==
-                 static_cast<std::uint8_t> (companion_wire_version () - 1));
+  MOPPE_CHECK (seen.has_value () && *seen == static_cast<std::uint8_t> (
+                                               companion_wire_version () - 1));
 }
 
 MOPPE_TEST (relay_url_parsing_and_room_shorthand) {

@@ -69,17 +69,16 @@ float2 det_sincos (float x) {
   float qf = floor (x * 0.63661977236758134308f + 0.5f);
   int q = int (qf);
   // Three-part Cody-Waite pi/2 split; each piece is exact for |q| <= 8192.
-  float y =
-    ((x - qf * 1.5703125f) - qf * 4.837512969970703e-4f) -
-    qf * 7.549789948768648e-8f;
+  float y = ((x - qf * 1.5703125f) - qf * 4.837512969970703e-4f) -
+            qf * 7.549789948768648e-8f;
   float y2 = y * y;
-  float s =
-    y + y * y2 * (-1.6666654611e-1f +
-                  y2 * (8.3321608736e-3f + y2 * -1.9515295891e-4f));
+  float s = y + y * y2 *
+                  (-1.6666654611e-1f +
+                   y2 * (8.3321608736e-3f + y2 * -1.9515295891e-4f));
   float c =
     (1.f - 0.5f * y2) +
-    y2 * y2 * (4.1666645683e-2f +
-               y2 * (-1.3887316255e-3f + y2 * 2.4433157118e-5f));
+    y2 * y2 *
+      (4.1666645683e-2f + y2 * (-1.3887316255e-3f + y2 * 2.4433157118e-5f));
   uint r = uint (q) & 3u;
   if (r == 0u)
     return float2 (s, c);
@@ -106,9 +105,9 @@ float det_log2 (float x) {
   float f = (m - 1.f) / (m + 1.f);
   float f2 = f * f;
   float poly =
-    1.f + f2 * (0.3333333433f +
-                f2 * (0.2000000030f +
-                      f2 * (0.1428571492f + f2 * 0.1111111119f)));
+    1.f +
+    f2 * (0.3333333433f +
+          f2 * (0.2000000030f + f2 * (0.1428571492f + f2 * 0.1111111119f)));
   return float (e) + (2.f * f * poly) * 1.4426950408889634f;
 }
 float det_exp2 (float x) {
@@ -116,12 +115,10 @@ float det_exp2 (float x) {
   float kf = floor (t + 0.5f);
   float u = (t - kf) * 0.6931471805599453f;
   float e =
-    1.f +
-    u * (1.f +
-         u * (0.5f +
-              u * (0.1666666716f +
-                   u * (0.0416666679f +
-                        u * (0.0083333338f + u * 0.0013888889f)))));
+    1.f + u * (1.f + u * (0.5f +
+                          u * (0.1666666716f +
+                               u * (0.0416666679f +
+                                    u * (0.0083333338f + u * 0.0013888889f)))));
   float scale = as_type<float> (uint (int (kf) + 127) << 23u);
   return e * scale;
 }
@@ -701,10 +698,10 @@ kernel void creep (constant Params& p [[buffer (0)]],
         continue;
       float d = (k == 0 || k == 4) ? p.dx : p.dz;
       float dh = h[j] - h[i];
-      float gain = det_mix (
-        1.f,
-        p.multiplier,
-        det_smoothstep (.5f, 1.f, abs (dh) / (d * p.critical)));
+      float gain =
+        det_mix (1.f,
+                 p.multiplier,
+                 det_smoothstep (.5f, 1.f, abs (dh) / (d * p.critical)));
       float change = p.diffusion * gain * dh / (d * d);
       cut += max (0.f, -change);
       fill += max (0.f, change);

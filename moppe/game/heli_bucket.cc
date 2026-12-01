@@ -37,8 +37,9 @@ namespace moppe::game {
             ? unit_direction (Vec3 (0.0f, 1.0f, 0.0f))
             : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
         const Vec3 a_raw = cross (direction_value (ref), direction_value (up));
-        side_a = unit_direction (
-          length2 (a_raw) > 1e-6f ? normalized (a_raw) : Vec3 (1.0f, 0.0f, 0.0f));
+        side_a =
+          unit_direction (length2 (a_raw) > 1e-6f ? normalized (a_raw)
+                                                  : Vec3 (1.0f, 0.0f, 0.0f));
         side_b = unit_direction (
           cross (direction_value (up), direction_value (side_a)));
       }
@@ -62,12 +63,12 @@ namespace moppe::game {
           const proportion_t t =
             (static_cast<float> (idx) / static_cast<float> (pieces)) *
             proportion[one];
-          const meters_t drop =
-            sag * (4.0f * t.numerical_value_in (one) *
-                   (1.0f - t.numerical_value_in (one)));
-          return shift (from, span_vec * t.numerical_value_in (one) -
-                                displacement (Vec3 (0.0f, meters_value (drop),
-                                                    0.0f)));
+          const meters_t drop = sag * (4.0f * t.numerical_value_in (one) *
+                                       (1.0f - t.numerical_value_in (one)));
+          return shift (
+            from,
+            span_vec * t.numerical_value_in (one) -
+              displacement (Vec3 (0.0f, meters_value (drop), 0.0f)));
         };
         for (int p = 0; p < pieces; ++p) {
           const position_t a = point_at (p);
@@ -75,8 +76,9 @@ namespace moppe::game {
           for (int f = 0; f < 4; ++f) {
             const displacement_t o0 = along (faces[f], radius);
             const displacement_t o1 = along (faces[(f + 1) % 4], radius);
-            const direction_t n = unit_direction (normalized (
-              direction_value (faces[f]) + direction_value (faces[(f + 1) % 4])));
+            const direction_t n = unit_direction (
+              normalized (direction_value (faces[f]) +
+                          direction_value (faces[(f + 1) % 4])));
             dl.normal (n);
             dl.vertex (shift (a, o0));
             dl.vertex (shift (b, o0));
@@ -103,8 +105,9 @@ namespace moppe::game {
         const meters_t dr = r_bot - r_top;
         const meters_t slope_len = libm::hypot (height, dr);
         const proportion_t nr =
-          (slope_len > 1e-4f * u::m ? (height / slope_len).numerical_value_in (one)
-                                    : 1.0f) *
+          (slope_len > 1e-4f * u::m
+             ? (height / slope_len).numerical_value_in (one)
+             : 1.0f) *
           proportion[one];
         const proportion_t ny =
           (slope_len > 1e-4f * u::m ? (dr / slope_len).numerical_value_in (one)
@@ -112,21 +115,22 @@ namespace moppe::game {
           proportion[one];
         for (int i = 0; i < sides; ++i) {
           const radians_t a0 =
-            (static_cast<float> (i) / static_cast<float> (sides) * PI2) * u::rad;
+            (static_cast<float> (i) / static_cast<float> (sides) * PI2) *
+            u::rad;
           const radians_t a1 =
             (static_cast<float> (i + 1) / static_cast<float> (sides) * PI2) *
             u::rad;
-          const direction_t d0 = unit_direction (
-            direction_value (side_a) * libm::cos (a0) +
-            direction_value (side_b) * libm::sin (a0));
-          const direction_t d1 = unit_direction (
-            direction_value (side_a) * libm::cos (a1) +
-            direction_value (side_b) * libm::sin (a1));
+          const direction_t d0 =
+            unit_direction (direction_value (side_a) * libm::cos (a0) +
+                            direction_value (side_b) * libm::sin (a0));
+          const direction_t d1 =
+            unit_direction (direction_value (side_a) * libm::cos (a1) +
+                            direction_value (side_b) * libm::sin (a1));
           const direction_t dm = unit_direction (
             normalized (direction_value (d0) + direction_value (d1)));
-          const direction_t n = unit_direction (normalized (
-            direction_value (dm) * nr.numerical_value_in (one) +
-            direction_value (up) * ny.numerical_value_in (one)));
+          const direction_t n = unit_direction (
+            normalized (direction_value (dm) * nr.numerical_value_in (one) +
+                        direction_value (up) * ny.numerical_value_in (one)));
           const position_t b0 = shift (base, along (d0, r_bot));
           const position_t b1 = shift (base, along (d1, r_bot));
           const position_t t0 = shift (top, along (d0, r_top));
@@ -154,16 +158,17 @@ namespace moppe::game {
         dl.normal (up);
         for (int i = 0; i < sides; ++i) {
           const radians_t a0 =
-            (static_cast<float> (i) / static_cast<float> (sides) * PI2) * u::rad;
+            (static_cast<float> (i) / static_cast<float> (sides) * PI2) *
+            u::rad;
           const radians_t a1 =
             (static_cast<float> (i + 1) / static_cast<float> (sides) * PI2) *
             u::rad;
-          const direction_t d0 = unit_direction (
-            direction_value (side_a) * libm::cos (a0) +
-            direction_value (side_b) * libm::sin (a0));
-          const direction_t d1 = unit_direction (
-            direction_value (side_a) * libm::cos (a1) +
-            direction_value (side_b) * libm::sin (a1));
+          const direction_t d0 =
+            unit_direction (direction_value (side_a) * libm::cos (a0) +
+                            direction_value (side_b) * libm::sin (a0));
+          const direction_t d1 =
+            unit_direction (direction_value (side_a) * libm::cos (a1) +
+                            direction_value (side_b) * libm::sin (a1));
           dl.vertex (center);
           dl.vertex (shift (center, along (d0, radius)));
           dl.vertex (shift (center, along (d1, radius)));
@@ -185,9 +190,9 @@ namespace moppe::game {
         const direction_t world_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
         const Vec3 raw_r =
           cross (direction_value (world_up), direction_value (view));
-        const direction_t right = unit_direction (
-          length2 (raw_r) < 1e-5f ? Vec3 (1.0f, 0.0f, 0.0f)
-                                  : normalized (raw_r));
+        const direction_t right =
+          unit_direction (length2 (raw_r) < 1e-5f ? Vec3 (1.0f, 0.0f, 0.0f)
+                                                  : normalized (raw_r));
         const direction_t up = unit_direction (
           cross (direction_value (view), direction_value (right)));
         const displacement_t rv = along (right, radius);
@@ -249,15 +254,14 @@ namespace moppe::game {
     using namespace heli_bucket_parts;
     m_active = true;
     m_deployed = true;
-    m_fill = std::clamp (initial_fill, 0.0f * proportion[one],
-                         1.0f * proportion[one]);
+    m_fill =
+      std::clamp (initial_fill, 0.0f * proportion[one], 1.0f * proportion[one]);
     m_dumping = dumping && m_fill > 0.01f * proportion[one];
     m_scooping = false;
     m_line_out = cable_length;
     m_hook_pos = hook;
-    m_ring_pos = shift (hook, displacement (Vec3 (0.0f,
-                                                  -meters_value (cable_length),
-                                                  0.0f)));
+    m_ring_pos = shift (
+      hook, displacement (Vec3 (0.0f, -meters_value (cable_length), 0.0f)));
     m_bucket_pos = shift (
       hook, displacement (Vec3 (0.0f, -meters_value (total_hang), 0.0f)));
     m_bucket_vel = heli_velocity;
@@ -267,11 +271,9 @@ namespace moppe::game {
   void HeliBucket::spawn_scoop_splash (const position_t& surface_pos,
                                        const velocity_t& bucket_vel) {
     using namespace heli_bucket_parts;
-    const speed_t h_spd =
-      libm::hypot (static_cast<float> (velocity_value (bucket_vel)[0]) *
-                     (u::m / u::s),
-                   static_cast<float> (velocity_value (bucket_vel)[2]) *
-                     (u::m / u::s));
+    const speed_t h_spd = libm::hypot (
+      static_cast<float> (velocity_value (bucket_vel)[0]) * (u::m / u::s),
+      static_cast<float> (velocity_value (bucket_vel)[2]) * (u::m / u::s));
     for (int i = 0; i < 6 && m_splashes.size () < max_splashes; ++i) {
       const radians_t ang =
         (next_share (m_rng).numerical_value_in (one) * PI2) * u::rad;
@@ -285,12 +287,11 @@ namespace moppe::game {
         (2.2f + 3.4f * next_share (m_rng).numerical_value_in (one)) *
         (u::m / u::s);
       m_splashes.push_back ({
-        .position = shift (surface_pos,
-                           displacement (Vec3 (meters_value (ring_r) *
-                                                 libm::cos (ang),
-                                               0.12f,
-                                               meters_value (ring_r) *
-                                                 libm::sin (ang)))),
+        .position =
+          shift (surface_pos,
+                 displacement (Vec3 (meters_value (ring_r) * libm::cos (ang),
+                                     0.12f,
+                                     meters_value (ring_r) * libm::sin (ang)))),
         .velocity = velocity (Vec3 (speed_value (radial) * libm::cos (ang),
                                     speed_value (up_spd),
                                     speed_value (radial) * libm::sin (ang))),
@@ -308,13 +309,14 @@ namespace moppe::game {
       const radians_t ang =
         (next_share (m_rng).numerical_value_in (one) * PI2) * u::rad;
       m_splashes.push_back ({
-        .position = shift (surface_pos,
-                           displacement (Vec3 (0.85f * libm::cos (ang), 0.14f,
-                                               0.85f * libm::sin (ang)))),
-        .velocity = velocity (Vec3 (2.2f * libm::cos (ang),
-                                    0.9f + 0.8f * next_share (m_rng)
-                                                    .numerical_value_in (one),
-                                    2.2f * libm::sin (ang))),
+        .position =
+          shift (surface_pos,
+                 displacement (Vec3 (
+                   0.85f * libm::cos (ang), 0.14f, 0.85f * libm::sin (ang)))),
+        .velocity = velocity (
+          Vec3 (2.2f * libm::cos (ang),
+                0.9f + 0.8f * next_share (m_rng).numerical_value_in (one),
+                2.2f * libm::sin (ang))),
         .age = 0.0f * u::s,
         .lifetime =
           (0.55f + 0.35f * next_share (m_rng).numerical_value_in (one)) * u::s,
@@ -330,9 +332,9 @@ namespace moppe::game {
                                       const velocity_t& incoming,
                                       proportion_t steam_burst) {
     using namespace heli_bucket_parts;
-    const speed_t speed = std::min (
-      18.0f * (u::m / u::s),
-      length (velocity_value (incoming)) * 0.42f * (u::m / u::s));
+    const speed_t speed =
+      std::min (18.0f * (u::m / u::s),
+                length (velocity_value (incoming)) * 0.42f * (u::m / u::s));
     for (int i = 0; i < 4 && m_splashes.size () < max_splashes; ++i) {
       const radians_t ang =
         (next_share (m_rng).numerical_value_in (one) * PI2) * u::rad;
@@ -363,10 +365,10 @@ namespace moppe::game {
         (next_share (m_rng).numerical_value_in (one) * PI2) * u::rad;
       m_splashes.push_back ({
         .position = shift (at, displacement (Vec3 (0.0f, 0.45f, 0.0f))),
-        .velocity = velocity (Vec3 (
-          2.6f * libm::cos (ang),
-          1.4f + 1.4f * next_share (m_rng).numerical_value_in (one),
-          2.6f * libm::sin (ang))),
+        .velocity = velocity (
+          Vec3 (2.6f * libm::cos (ang),
+                1.4f + 1.4f * next_share (m_rng).numerical_value_in (one),
+                2.6f * libm::sin (ang))),
         .age = 0.0f * u::s,
         .lifetime =
           (0.65f + 0.45f * next_share (m_rng).numerical_value_in (one)) * u::s,
@@ -387,14 +389,16 @@ namespace moppe::game {
           (u::m / u::s);
         m_splashes.push_back ({
           .position = shift (at, displacement (Vec3 (0.0f, 0.55f, 0.0f))),
-          .velocity = velocity (Vec3 (
-            speed_value (spr) * libm::cos (ang),
-            2.6f + 2.8f * next_share (m_rng).numerical_value_in (one),
-            speed_value (spr) * libm::sin (ang))),
+          .velocity = velocity (
+            Vec3 (speed_value (spr) * libm::cos (ang),
+                  2.6f + 2.8f * next_share (m_rng).numerical_value_in (one),
+                  speed_value (spr) * libm::sin (ang))),
           .age = 0.0f * u::s,
           .lifetime =
-            (1.25f + 0.85f * next_share (m_rng).numerical_value_in (one)) * u::s,
-          .radius = (0.85f + 0.65f * steam_burst.numerical_value_in (one)) * u::m,
+            (1.25f + 0.85f * next_share (m_rng).numerical_value_in (one)) *
+            u::s,
+          .radius =
+            (0.85f + 0.65f * steam_burst.numerical_value_in (one)) * u::m,
           .steam = true,
           .droplet = false,
         });
@@ -423,10 +427,12 @@ namespace moppe::game {
       if (!m_active) {
         m_active = true;
         m_line_out = 0.6f * u::m;
-        m_bucket_pos = shift (
-          hook, displacement (Vec3 (0.0f, -(0.6f + meters_value (bridle_height) +
-                                            0.5f * meters_value (bucket_height)),
-                                    0.0f)));
+        m_bucket_pos =
+          shift (hook,
+                 displacement (Vec3 (0.0f,
+                                     -(0.6f + meters_value (bridle_height) +
+                                       0.5f * meters_value (bucket_height)),
+                                     0.0f)));
         m_bucket_vel = heli_velocity;
         m_bucket_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
       }
@@ -456,20 +462,21 @@ namespace moppe::game {
       for (int s = 0; s < physics_substeps; ++s) {
         // Gravity + aerodynamic drag (empty canvas catches more wind than a
         // heavy full water bucket).
-        const velocity_t rel_v = m_bucket_vel -
-                                 velocity (direction_value (wind_dir) * 2.5f);
-        const speed_t rel_spd =
-          length (velocity_value (rel_v)) * (u::m / u::s);
+        const velocity_t rel_v =
+          m_bucket_vel - velocity (direction_value (wind_dir) * 2.5f);
+        const speed_t rel_spd = length (velocity_value (rel_v)) * (u::m / u::s);
         const damping_t air_drag_rate =
           ((0.18f + 0.55f * (1.0f - m_fill.numerical_value_in (one))) *
            (1.0f + 0.08f * speed_value (rel_spd))) /
           u::s;
         m_bucket_vel =
           m_bucket_vel +
-          velocity (Vec3 (0.0f, -9.81f * sub_s.numerical_value_in (one), 0.0f)) -
-          velocity (velocity_value (rel_v) *
-                    std::min (0.85f,
-                              (air_drag_rate * sub_dt).numerical_value_in (one)));
+          velocity (
+            Vec3 (0.0f, -9.81f * sub_s.numerical_value_in (one), 0.0f)) -
+          velocity (
+            velocity_value (rel_v) *
+            std::min (0.85f,
+                      (air_drag_rate * sub_dt).numerical_value_in (one)));
 
         // Water dipping check in open (unfrozen) lakes, rivers, and sea.
         const plan_position_t bp = plan (m_bucket_pos);
@@ -491,9 +498,8 @@ namespace moppe::game {
                   static_cast<float> (position_value (m_bucket_pos)[2])));
           // Strong water drag + buoyancy keeps the floating collar skimming
           // near the lake surface rather than plunging straight to the bed.
-          const meters_t submerge =
-            std::clamp (water_y + 0.18f * u::m - bucket_bottom, 0.0f * u::m,
-                        bucket_height);
+          const meters_t submerge = std::clamp (
+            water_y + 0.18f * u::m - bucket_bottom, 0.0f * u::m, bucket_height);
           const proportion_t wet_frac =
             (meters_value (submerge) / meters_value (bucket_height)) *
             proportion[one];
@@ -512,10 +518,9 @@ namespace moppe::game {
         }
 
         // Advance position.
-        m_bucket_pos = shift (
-          m_bucket_pos,
-          displacement (velocity_value (m_bucket_vel) *
-                        sub_s.numerical_value_in (one)));
+        m_bucket_pos = shift (m_bucket_pos,
+                              displacement (velocity_value (m_bucket_vel) *
+                                            sub_s.numerical_value_in (one)));
 
         // Solid ground contact so the bucket rests naturally on terrain if
         // the helicopter lands or flies very low over dry land.
@@ -545,8 +550,7 @@ namespace moppe::game {
         const meters_t dist = from_hook.magnitude ();
         if (dist > tether_len && dist > 1e-4f * u::m) {
           const direction_t dir = direction_of (from_hook);
-          const position_t constrained =
-            shift (hook, along (dir, tether_len));
+          const position_t constrained = shift (hook, along (dir, tether_len));
           const velocity_t vel_before = m_bucket_vel;
           m_bucket_pos = constrained;
           const velocity_t rel_hook_v = m_bucket_vel - heli_velocity;
@@ -555,21 +559,21 @@ namespace moppe::game {
                             direction_value (dir)) *
             (u::m / u::s);
           if (radial_out > 0.0f * (u::m / u::s)) {
-            m_bucket_vel =
-              m_bucket_vel -
-              velocity (direction_value (dir) * speed_value (radial_out));
+            m_bucket_vel = m_bucket_vel - velocity (direction_value (dir) *
+                                                    speed_value (radial_out));
           }
           // Tension force pulling DOWN on the helicopter's belly hook =
           // weight along the cable + radial impulse stopping stretch, clamped
           // so sudden maneuvers stay rock-solid.
           const velocity_t dv = m_bucket_vel - vel_before;
           const newtons_t imp_n =
-            std::clamp (
-              kilograms_value (total_mass) *
-                std::max (0.0f, -scalar_product (velocity_value (dv),
-                                                 direction_value (dir))) /
-                std::max (1e-4f, sub_s.numerical_value_in (one)),
-              0.0f, 14000.0f) *
+            std::clamp (kilograms_value (total_mass) *
+                          std::max (0.0f,
+                                    -scalar_product (velocity_value (dv),
+                                                     direction_value (dir))) /
+                          std::max (1e-4f, sub_s.numerical_value_in (one)),
+                        0.0f,
+                        14000.0f) *
             u::N;
           const newtons_t static_n =
             std::max (0.0f, -static_cast<float> (direction_value (dir)[1])) *
@@ -588,20 +592,19 @@ namespace moppe::game {
       // Align bucket axis smoothly along the shroud bridle toward the hook.
       const displacement_t to_hook =
         quantity_cast<isq::displacement> (hook - m_bucket_pos);
-      const direction_t cable_up =
-        to_hook.magnitude () > 0.05f * u::m
-          ? direction_of (to_hook)
-          : unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+      const direction_t cable_up = to_hook.magnitude () > 0.05f * u::m
+                                     ? direction_of (to_hook)
+                                     : unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
       const float align_k =
         std::min (1.0f, 8.0f * dt_s.numerical_value_in (one));
       const Vec3 blended_up = direction_value (m_bucket_up) * (1.0f - align_k) +
                               direction_value (cable_up) * align_k;
-      m_bucket_up = unit_direction (
-        length2 (blended_up) > 1e-6f ? normalized (blended_up)
-                                     : Vec3 (0.0f, 1.0f, 0.0f));
-      m_ring_pos = shift (
-        m_bucket_pos,
-        along (m_bucket_up, bucket_height * 0.5f + bridle_height));
+      m_bucket_up =
+        unit_direction (length2 (blended_up) > 1e-6f ? normalized (blended_up)
+                                                     : Vec3 (0.0f, 1.0f, 0.0f));
+      m_ring_pos =
+        shift (m_bucket_pos,
+               along (m_bucket_up, bucket_height * 0.5f + bridle_height));
 
       // Scoop water automatically when dipped into open water and not dumping.
       m_dumping =
@@ -612,9 +615,8 @@ namespace moppe::game {
         if (m_fill < 1.0f * proportion[one]) {
           m_fill = std::min (
             1.0f * proportion[one],
-            m_fill +
-              (seconds_value (dt) / seconds_value (fill_duration)) *
-                proportion[one]);
+            m_fill + (seconds_value (dt) / seconds_value (fill_duration)) *
+                       proportion[one]);
         }
         m_scoop_fx_accum += dt;
         while (m_scoop_fx_accum >= 0.045f * u::s) {
@@ -634,13 +636,13 @@ namespace moppe::game {
           if (m_splashes.size () < max_splashes) {
             const radians_t ang =
               (next_share (m_rng).numerical_value_in (one) * PI2) * u::rad;
-            const position_t bottom = shift (
-              m_bucket_pos, along (m_bucket_up, -bucket_height * 0.55f));
+            const position_t bottom =
+              shift (m_bucket_pos, along (m_bucket_up, -bucket_height * 0.55f));
             m_splashes.push_back ({
-              .position = shift (
-                bottom,
-                displacement (Vec3 (0.35f * libm::cos (ang), 0.0f,
-                                    0.35f * libm::sin (ang)))),
+              .position = shift (bottom,
+                                 displacement (Vec3 (0.35f * libm::cos (ang),
+                                                     0.0f,
+                                                     0.35f * libm::sin (ang)))),
               .velocity = m_bucket_vel + velocity (Vec3 (0.0f, -1.6f, 0.0f)),
               .age = 0.0f * u::s,
               .lifetime = 0.75f * u::s,
@@ -661,11 +663,10 @@ namespace moppe::game {
         }
         m_fill = std::max (
           0.0f * proportion[one],
-          m_fill -
-            (seconds_value (dt) / seconds_value (dump_duration)) *
-              proportion[one]);
-        const position_t valve = shift (
-          m_bucket_pos, along (m_bucket_up, -bucket_height * 0.58f));
+          m_fill - (seconds_value (dt) / seconds_value (dump_duration)) *
+                     proportion[one]);
+        const position_t valve =
+          shift (m_bucket_pos, along (m_bucket_up, -bucket_height * 0.58f));
         direction_t side_a, side_b;
         build_basis (m_bucket_up, side_a, side_b);
         m_emit_accum += dt;
@@ -685,9 +686,9 @@ namespace moppe::game {
                       : 0.24f +
                           0.18f * next_share (m_rng).numerical_value_in (one)) *
               u::m;
-            const direction_t radial = unit_direction (
-              direction_value (side_a) * libm::cos (ang) +
-              direction_value (side_b) * libm::sin (ang));
+            const direction_t radial =
+              unit_direction (direction_value (side_a) * libm::cos (ang) +
+                              direction_value (side_b) * libm::sin (ang));
             const position_t origin = shift (valve, along (radial, offset_r));
             const speed_t spread =
               (0.7f + 1.3f * next_share (m_rng).numerical_value_in (one)) *
@@ -752,12 +753,10 @@ namespace moppe::game {
               -9.81f,
               static_cast<float> (direction_value (wind_dir)[2]) * 2.2f) *
         dt_s.numerical_value_in (one));
-      d.velocity =
-        d.velocity * (1.0f - drag.numerical_value_in (one)) + wind_g;
-      d.position = shift (
-        d.position,
-        displacement (velocity_value (d.velocity) *
-                      dt_s.numerical_value_in (one)));
+      d.velocity = d.velocity * (1.0f - drag.numerical_value_in (one)) + wind_g;
+      d.position = shift (d.position,
+                          displacement (velocity_value (d.velocity) *
+                                        dt_s.numerical_value_in (one)));
 
       // Shed crisp falling water droplets and fine slipstream mist along fall.
       if (d.age > 0.10f * u::s && m_splashes.size () < max_splashes &&
@@ -767,10 +766,9 @@ namespace moppe::game {
         const bool is_drop = next_share (m_rng) < 0.65f * proportion[one];
         m_splashes.push_back ({
           .position = d.position,
-          .velocity = velocity (velocity_value (d.velocity) *
-                                  (is_drop ? 0.78f : 0.42f) +
-                                Vec3 (2.8f * libm::cos (ang), 0.4f,
-                                      2.8f * libm::sin (ang))),
+          .velocity = velocity (
+            velocity_value (d.velocity) * (is_drop ? 0.78f : 0.42f) +
+            Vec3 (2.8f * libm::cos (ang), 0.4f, 2.8f * libm::sin (ang))),
           .age = 0.0f * u::s,
           .lifetime = (is_drop ? 0.65f : 0.50f) * u::s,
           .radius = (is_drop ? 0.13f : 0.62f) * u::m,
@@ -781,8 +779,10 @@ namespace moppe::game {
 
       // Mid-air crown dousing as the water curtain pours through burning trees.
       const proportion_t crown_steam = wildfire.douse (
-        d.position, 7.5f * u::m,
-        (0.55f * dt_s.numerical_value_in (one)) * proportion[one], period);
+        d.position,
+        7.5f * u::m,
+        (0.55f * dt_s.numerical_value_in (one)) * proportion[one],
+        period);
       if (crown_steam > 0.10f * proportion[one] &&
           next_share (m_rng) < 0.22f * proportion[one])
         spawn_drop_impact (d.position, d.velocity, crown_steam);
@@ -797,12 +797,12 @@ namespace moppe::game {
       const meters_t drop_y =
         static_cast<float> (position_value (d.position)[1]) * u::m;
       if (drop_y <= surface_y + 0.12f * u::m) {
-        const position_t hit = position (
-          Vec3 (static_cast<float> (position_value (d.position)[0]),
-                meters_value (surface_y + 0.08f * u::m),
-                static_cast<float> (position_value (d.position)[2])));
-        const proportion_t steam = wildfire.douse (
-          hit, 9.5f * u::m, 0.22f * proportion[one], period);
+        const position_t hit =
+          position (Vec3 (static_cast<float> (position_value (d.position)[0]),
+                          meters_value (surface_y + 0.08f * u::m),
+                          static_cast<float> (position_value (d.position)[2])));
+        const proportion_t steam =
+          wildfire.douse (hit, 9.5f * u::m, 0.22f * proportion[one], period);
         if (next_share (m_rng) < 0.48f * proportion[one] ||
             steam > 0.05f * proportion[one])
           spawn_drop_impact (hit, d.velocity, steam);
@@ -821,19 +821,21 @@ namespace moppe::game {
         continue;
       velocity_t v = sp.velocity;
       if (sp.droplet) {
-        v = (v + velocity (Vec3 (0.0f, -9.81f * dt_s.numerical_value_in (one),
-                                 0.0f))) *
+        v = (v + velocity (
+                   Vec3 (0.0f, -9.81f * dt_s.numerical_value_in (one), 0.0f))) *
             (1.0f - 0.55f * dt_s.numerical_value_in (one));
       } else if (sp.steam) {
-        v = (v + velocity (Vec3 (
-                   static_cast<float> (direction_value (wind_dir)[0]) * 2.0f,
+        v =
+          (v +
+           velocity (
+             Vec3 (static_cast<float> (direction_value (wind_dir)[0]) * 2.0f,
                    1.8f,
                    static_cast<float> (direction_value (wind_dir)[2]) * 2.0f) *
-                 dt_s.numerical_value_in (one))) *
-            (1.0f - 0.68f * dt_s.numerical_value_in (one));
+             dt_s.numerical_value_in (one))) *
+          (1.0f - 0.68f * dt_s.numerical_value_in (one));
       } else {
-        v = (v + velocity (Vec3 (0.0f, -1.4f * dt_s.numerical_value_in (one),
-                                 0.0f))) *
+        v = (v + velocity (
+                   Vec3 (0.0f, -1.4f * dt_s.numerical_value_in (one), 0.0f))) *
             (1.0f - 1.20f * dt_s.numerical_value_in (one));
       }
       sp.position = shift (
@@ -869,21 +871,31 @@ namespace moppe::game {
       quantity_cast<isq::displacement> (m_hook_pos - m_ring_pos).magnitude ();
     const meters_t slack = std::max (0.0f * u::m, m_line_out - span);
     dl.color (DisplayColor (0.20f, 0.21f, 0.23f));
-    draw_cable (dl, m_hook_pos, m_ring_pos, 0.026f * u::m,
+    draw_cable (dl,
+                m_hook_pos,
+                m_ring_pos,
+                0.026f * u::m,
                 std::min (0.45f * slack, 1.6f * u::m));
 
     // Heavy anodized steel swivel / control head at top of bridle.
     const position_t head_bot =
       shift (m_ring_pos, along (m_bucket_up, -0.14f * u::m));
-    draw_frustum (dl, head_bot, m_bucket_up, 0.14f * u::m, 0.10f * u::m,
-                  0.26f * u::m, 8, DisplayColor (0.28f, 0.30f, 0.33f),
+    draw_frustum (dl,
+                  head_bot,
+                  m_bucket_up,
+                  0.14f * u::m,
+                  0.10f * u::m,
+                  0.26f * u::m,
+                  8,
+                  DisplayColor (0.28f, 0.30f, 0.33f),
                   DisplayColor (0.22f, 0.24f, 0.27f));
 
     // Bucket geometry swells subtly when brimming with water.
     const float swell = 0.88f + 0.16f * m_fill.numerical_value_in (one);
     const meters_t r_top = top_radius * swell;
     const meters_t r_mid = top_radius * (0.94f * swell);
-    const meters_t r_bot = bottom_radius * (0.94f + 0.08f * m_fill.numerical_value_in (one));
+    const meters_t r_bot =
+      bottom_radius * (0.94f + 0.08f * m_fill.numerical_value_in (one));
     const position_t bucket_bot =
       shift (m_bucket_pos, along (m_bucket_up, -bucket_height * 0.5f));
     const position_t bucket_mid =
@@ -896,11 +908,10 @@ namespace moppe::game {
     build_basis (m_bucket_up, side_a, side_b);
     dl.color (DisplayColor (0.26f, 0.27f, 0.29f));
     for (int i = 0; i < 6; ++i) {
-      const radians_t a =
-        (static_cast<float> (i) / 6.0f * PI2) * u::rad;
-      const direction_t radial = unit_direction (
-        direction_value (side_a) * libm::cos (a) +
-        direction_value (side_b) * libm::sin (a));
+      const radians_t a = (static_cast<float> (i) / 6.0f * PI2) * u::rad;
+      const direction_t radial =
+        unit_direction (direction_value (side_a) * libm::cos (a) +
+                        direction_value (side_b) * libm::sin (a));
       const position_t attach =
         shift (bucket_top, along (radial, r_top * 0.96f));
       draw_cable (dl, head_bot, attach, 0.015f * u::m, 0.0f * u::m);
@@ -910,28 +921,61 @@ namespace moppe::game {
     // profile with subtle vertical fabric pleat shading).
     const DisplayColor orange_hi (0.94f, 0.31f, 0.06f);
     const DisplayColor orange_lo (0.82f, 0.24f, 0.04f);
-    draw_frustum (dl, bucket_bot, m_bucket_up, r_bot, r_mid,
-                  bucket_height * 0.45f, 14, orange_hi, orange_lo);
-    draw_frustum (dl, bucket_mid, m_bucket_up, r_mid, r_top,
-                  bucket_height * 0.55f, 14, orange_hi, orange_lo);
+    draw_frustum (dl,
+                  bucket_bot,
+                  m_bucket_up,
+                  r_bot,
+                  r_mid,
+                  bucket_height * 0.45f,
+                  14,
+                  orange_hi,
+                  orange_lo);
+    draw_frustum (dl,
+                  bucket_mid,
+                  m_bucket_up,
+                  r_mid,
+                  r_top,
+                  bucket_height * 0.55f,
+                  14,
+                  orange_hi,
+                  orange_lo);
 
-    // High-visibility yellow safety band & dark cinch webbing strap around belly.
+    // High-visibility yellow safety band & dark cinch webbing strap around
+    // belly.
     const position_t band_base =
       shift (bucket_bot, along (m_bucket_up, bucket_height * 0.56f));
-    draw_frustum (dl, band_base, m_bucket_up, r_mid * 1.015f, r_top * 1.005f,
-                  0.16f * u::m, 14, DisplayColor (0.96f, 0.80f, 0.10f),
+    draw_frustum (dl,
+                  band_base,
+                  m_bucket_up,
+                  r_mid * 1.015f,
+                  r_top * 1.005f,
+                  0.16f * u::m,
+                  14,
+                  DisplayColor (0.96f, 0.80f, 0.10f),
                   DisplayColor (0.88f, 0.72f, 0.08f));
     const position_t strap_base =
       shift (bucket_bot, along (m_bucket_up, bucket_height * 0.38f));
-    draw_frustum (dl, strap_base, m_bucket_up, r_mid * 0.99f, r_mid * 1.015f,
-                  0.09f * u::m, 14, DisplayColor (0.14f, 0.15f, 0.16f),
+    draw_frustum (dl,
+                  strap_base,
+                  m_bucket_up,
+                  r_mid * 0.99f,
+                  r_mid * 1.015f,
+                  0.09f * u::m,
+                  14,
+                  DisplayColor (0.14f, 0.15f, 0.16f),
                   DisplayColor (0.18f, 0.19f, 0.20f));
 
     // Rigid buoyancy float collar around the top rim.
     const position_t collar_bot =
       shift (bucket_top, along (m_bucket_up, -0.10f * u::m));
-    draw_frustum (dl, collar_bot, m_bucket_up, r_top * 1.05f, r_top * 1.03f,
-                  0.13f * u::m, 14, DisplayColor (0.98f, 0.58f, 0.08f),
+    draw_frustum (dl,
+                  collar_bot,
+                  m_bucket_up,
+                  r_top * 1.05f,
+                  r_top * 1.03f,
+                  0.13f * u::m,
+                  14,
+                  DisplayColor (0.98f, 0.58f, 0.08f),
                   DisplayColor (0.92f, 0.50f, 0.06f));
 
     // Dark interior floor / shadow when empty, or shimmering deep aqua water
@@ -941,11 +985,18 @@ namespace moppe::game {
       const meters_t water_h = bucket_height * (0.20f + 0.72f * fill_f);
       const meters_t water_r =
         r_bot + (r_top - r_bot) * (0.20f + 0.72f * fill_f) * 0.94f;
-      draw_disc (dl, shift (bucket_bot, along (m_bucket_up, water_h)),
-                 m_bucket_up, water_r, 14, DisplayColor (0.16f, 0.54f, 0.68f));
+      draw_disc (dl,
+                 shift (bucket_bot, along (m_bucket_up, water_h)),
+                 m_bucket_up,
+                 water_r,
+                 14,
+                 DisplayColor (0.16f, 0.54f, 0.68f));
     } else {
-      draw_disc (dl, shift (bucket_bot, along (m_bucket_up, 0.12f * u::m)),
-                 m_bucket_up, r_bot * 0.92f, 12,
+      draw_disc (dl,
+                 shift (bucket_bot, along (m_bucket_up, 0.12f * u::m)),
+                 m_bucket_up,
+                 r_bot * 0.92f,
+                 12,
                  DisplayColor (0.22f, 0.09f, 0.04f));
     }
 
@@ -954,11 +1005,21 @@ namespace moppe::game {
     const meters_t sock_bot_r = m_dumping ? 0.44f * u::m : 0.22f * u::m;
     const position_t sock_bot =
       shift (bucket_bot, along (m_bucket_up, -sock_len));
-    draw_frustum (dl, sock_bot, m_bucket_up, sock_bot_r, r_bot * 0.96f,
-                  sock_len, 12, DisplayColor (0.16f, 0.17f, 0.19f),
+    draw_frustum (dl,
+                  sock_bot,
+                  m_bucket_up,
+                  sock_bot_r,
+                  r_bot * 0.96f,
+                  sock_len,
+                  12,
+                  DisplayColor (0.16f, 0.17f, 0.19f),
                   DisplayColor (0.12f, 0.13f, 0.15f));
     if (!m_dumping)
-      draw_disc (dl, sock_bot, -m_bucket_up, sock_bot_r, 12,
+      draw_disc (dl,
+                 sock_bot,
+                 -m_bucket_up,
+                 sock_bot_r,
+                 12,
                  DisplayColor (0.12f, 0.13f, 0.14f));
 
     dl.end ();
@@ -973,8 +1034,7 @@ namespace moppe::game {
     if (m_drops.empty () && m_splashes.empty ())
       return;
 
-    const proportion_t lit_level =
-      0.55f * proportion[one] + 0.45f * daylight;
+    const proportion_t lit_level = 0.55f * proportion[one] + 0.45f * daylight;
     const float lv = lit_level.numerical_value_in (one);
 
     static const render::TexturePtr disc = make_soft_disc_texture (renderer);
@@ -994,8 +1054,7 @@ namespace moppe::game {
     for (std::size_t i = drop_columns; i < m_drops.size (); ++i) {
       const BucketWaterDrop& b = m_drops[i];
       const BucketWaterDrop& a = m_drops[i - drop_columns];
-      if (a.drop_id != b.drop_id || a.column != b.column ||
-          b.seq != a.seq + 1)
+      if (a.drop_id != b.drop_id || a.column != b.column || b.seq != a.seq + 1)
         continue;
       const displacement_t seg =
         quantity_cast<isq::displacement> (a.position - b.position);
@@ -1016,20 +1075,32 @@ namespace moppe::game {
       const meters_t outer_b = (0.36f + 1.35f * fb) * u::m;
       const DisplayColor veil_col (0.74f * lv, 0.91f * lv, 1.00f * lv);
       emit_curtain_segment (
-        dl, camera, a.position, b.position, outer_a, outer_b, veil_col,
-        veil_col, (0.24f * (1.0f - 0.35f * fa) * pulse_a) * proportion[one],
+        dl,
+        camera,
+        a.position,
+        b.position,
+        outer_a,
+        outer_b,
+        veil_col,
+        veil_col,
+        (0.24f * (1.0f - 0.35f * fa) * pulse_a) * proportion[one],
         (0.24f * (1.0f - 0.35f * fb) * pulse_b) * proportion[one]);
 
       const meters_t core_a = (0.18f + 0.42f * fa) * u::m;
       const meters_t core_b = (0.18f + 0.42f * fb) * u::m;
-      const DisplayColor core_col (
-        std::min (1.0f, (0.60f + 0.34f * fa) * lv),
-        std::min (1.0f, (0.87f + 0.11f * fa) * lv),
-        std::min (1.0f, 1.00f * lv));
-      emit_curtain_segment (
-        dl, camera, a.position, b.position, core_a, core_b, core_col, core_col,
-        (0.62f * (1.0f - 0.50f * fa)) * proportion[one],
-        (0.62f * (1.0f - 0.50f * fb)) * proportion[one]);
+      const DisplayColor core_col (std::min (1.0f, (0.60f + 0.34f * fa) * lv),
+                                   std::min (1.0f, (0.87f + 0.11f * fa) * lv),
+                                   std::min (1.0f, 1.00f * lv));
+      emit_curtain_segment (dl,
+                            camera,
+                            a.position,
+                            b.position,
+                            core_a,
+                            core_b,
+                            core_col,
+                            core_col,
+                            (0.62f * (1.0f - 0.50f * fa)) * proportion[one],
+                            (0.62f * (1.0f - 0.50f * fb)) * proportion[one]);
     }
 
     // Layer 2: Soft translucent rain-curtain mist tearing off the cascade.
@@ -1038,30 +1109,45 @@ namespace moppe::game {
       const float t = std::clamp (seconds_value (d.age) / 2.0f, 0.0f, 1.0f);
       const meters_t r = d.radius * (0.85f + 2.4f * t);
       const DisplayColor sheet (0.80f * lv, 0.94f * lv, 1.00f * lv);
-      emit_puff (dl, camera, d.position, r, sheet,
+      emit_puff (dl,
+                 camera,
+                 d.position,
+                 r,
+                 sheet,
                  (0.18f * (1.0f - 0.45f * t)) * proportion[one]);
     }
 
     // Layer 3: Lake scoop splashes, impact foaming spray, and rising steam.
     for (const BucketWaterSplash& s : m_splashes) {
-      const float p = std::clamp (
-        (s.age / s.lifetime).numerical_value_in (one), 0.0f, 1.0f);
+      const float p =
+        std::clamp ((s.age / s.lifetime).numerical_value_in (one), 0.0f, 1.0f);
       if (s.droplet) {
         const meters_t r = s.radius * (1.0f - 0.38f * p);
         const DisplayColor drop (0.88f * lv, 0.96f * lv, 1.00f * lv);
-        emit_puff (dl, camera, s.position, r, drop,
+        emit_puff (dl,
+                   camera,
+                   s.position,
+                   r,
+                   drop,
                    (0.90f * (1.0f - p)) * proportion[one]);
       } else if (s.steam) {
         const meters_t r = s.radius * (0.55f + 0.85f * std::sqrt (p));
         const DisplayColor steam (0.95f * lv, 0.96f * lv, 0.98f * lv);
-        emit_puff (dl, camera, s.position, r, steam,
+        emit_puff (dl,
+                   camera,
+                   s.position,
+                   r,
+                   steam,
                    (0.34f * std::sin (p * PI)) * proportion[one]);
       } else {
         const meters_t r = s.radius * (0.65f + 0.85f * p);
         const DisplayColor mist (0.82f * lv, 0.94f * lv, 1.00f * lv);
-        emit_puff (dl, camera, s.position, r, mist,
-                   (0.30f * (1.0f - p) * (1.0f - 0.25f * p)) *
-                     proportion[one]);
+        emit_puff (dl,
+                   camera,
+                   s.position,
+                   r,
+                   mist,
+                   (0.30f * (1.0f - p) * (1.0f - 0.25f * p)) * proportion[one]);
       }
     }
 

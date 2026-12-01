@@ -8,14 +8,14 @@
 #include <vector>
 
 #if defined(_WIN32)
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
-#  include <windows.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #elif (defined(__APPLE__) || defined(__linux__) || defined(__unix__)) &&       \
   !defined(__EMSCRIPTEN__)
-#  include <sys/mman.h>
-#  define MOPPE_SPATIAL_USE_MMAP 1
+#include <sys/mman.h>
+#define MOPPE_SPATIAL_USE_MMAP 1
 #endif
 
 namespace moppe::spatial {

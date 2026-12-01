@@ -42,9 +42,9 @@ namespace {
             .clear = 3.5f * u::m,
           });
         }
-      const plan_extent_t period = plan_extent (
-        generated.surface ().domain ().period_x (),
-        generated.surface ().domain ().period_z ());
+      const plan_extent_t period =
+        plan_extent (generated.surface ().domain ().period_x (),
+                     generated.surface ().domain ().period_z ());
       trunks.set_trunks (std::move (trees), period);
     }
 
@@ -67,9 +67,12 @@ namespace {
     }
 
     static GeneratedWorld make_world (const WorldParams& p) {
-      const terrain::WorldRecipe recipe = terrain::make_world_recipe (
-        p.map_size, p.resolution, terrain::Seed { 77u }, p.water_level,
-        terrain::TerrainGenerationProfile::Smoke);
+      const terrain::WorldRecipe recipe =
+        terrain::make_world_recipe (p.map_size,
+                                    p.resolution,
+                                    terrain::Seed { 77u },
+                                    p.water_level,
+                                    terrain::TerrainGenerationProfile::Smoke);
       const terrain::TerrainDomain domain (
         p.resolution, p.resolution, p.map_size);
       map::SurfaceGeometry surface (domain);
@@ -77,8 +80,8 @@ namespace {
       for (int row = 0; row < domain.height (); ++row) {
         for (int col = 0; col < domain.width (); ++col) {
           // East half (x >= 180 m) forms a 10 m deep open lake (water at 50 m).
-          const float x = static_cast<float> (col) *
-                          meters_value (domain.spacing_x ());
+          const float x =
+            static_cast<float> (col) * meters_value (domain.spacing_x ());
           const meters_t h = (x >= 180.0f ? 40.0f : 80.0f) * u::m;
           elev[static_cast<std::size_t> (row * domain.width () + col)] =
             terrain::surface_elevation_point (h);
@@ -118,8 +121,8 @@ MOPPE_TEST (fire_truck_nozzle_tracks_aim_and_clamps_pitch) {
 
   FireTruckEquip equip;
   for (int i = 0; i < 60; ++i)
-    WaterCannon::aim (equip, 0.5f * u::rad, 1.5f * inclination[u::rad],
-                      0.05f * u::s);
+    WaterCannon::aim (
+      equip, 0.5f * u::rad, 1.5f * inclination[u::rad], 0.05f * u::s);
   MOPPE_CHECK_NEAR (radians_value (equip.cannon_yaw), 0.5f, 1e-3f);
   MOPPE_CHECK (equip.cannon_pitch <= 0.93f * inclination[u::rad]);
 
@@ -128,13 +131,18 @@ MOPPE_TEST (fire_truck_nozzle_tracks_aim_and_clamps_pitch) {
   MOPPE_CHECK (direction_value (nozzle.direction)[1] > 0.5f);
 }
 
-MOPPE_TEST (wildfire_spreads_to_neighbouring_trees_and_water_cannon_puts_it_out) {
+MOPPE_TEST (
+  wildfire_spreads_to_neighbouring_trees_and_water_cannon_puts_it_out) {
   DryForestFixture fix;
   const WorldGround ground = fix.ground ();
 
   WildfireSystem fire;
-  const std::size_t started = fire.ignite_near (
-    ground, fix.trunks, position (Vec3 (100.0f, 80.0f, 124.0f)), 4.0f * u::m, 1);
+  const std::size_t started =
+    fire.ignite_near (ground,
+                      fix.trunks,
+                      position (Vec3 (100.0f, 80.0f, 124.0f)),
+                      4.0f * u::m,
+                      1);
   MOPPE_CHECK (started == 1);
   MOPPE_CHECK (fire.active_count () == 1);
 
@@ -164,11 +172,17 @@ MOPPE_TEST (wildfire_spreads_to_neighbouring_trees_and_water_cannon_puts_it_out)
     equip.cannon_yaw =
       (0.28f * std::sin (static_cast<float> (step) * 0.08f)) * u::rad;
     equip.cannon_pitch =
-      (0.08f + 0.14f * std::abs (std::sin (static_cast<float> (step) * 0.05f))) *
+      (0.08f +
+       0.14f * std::abs (std::sin (static_cast<float> (step) * 0.05f))) *
       inclination[u::rad];
     sim_t += (1.0f / 30.0f) * u::s;
-    cannon.step ((1.0f / 30.0f) * u::s, sim_t, truck, velocity (Vec3 ()), equip,
-                 ground, fire);
+    cannon.step ((1.0f / 30.0f) * u::s,
+                 sim_t,
+                 truck,
+                 velocity (Vec3 ()),
+                 equip,
+                 ground,
+                 fire);
     fire.step ((1.0f / 30.0f) * u::s, sim_t, ground, fix.trunks);
     for (const WaterSplash& s : cannon.splashes ())
       if (s.steam)
@@ -208,12 +222,12 @@ MOPPE_TEST (fire_hose_unspools_and_rests_on_terrain) {
 MOPPE_TEST (fire_hose_works_on_foot_and_persists_onto_pogo_stick) {
   DryForestFixture fix;
   GameSession session (fix.params, fix.generated.surface ());
-  session.fire_truck ().place (
-    position (Vec3 (100.0f, 80.5f, 100.0f)), unit_direction (Vec3 (0, 0, 1)));
+  session.fire_truck ().place (position (Vec3 (100.0f, 80.5f, 100.0f)),
+                               unit_direction (Vec3 (0, 0, 1)));
   session.set_mode (Doing::on_foot ());
   // Stand beside the fire truck's rear pump panel & hose reel.
-  session.walker ().spawn (
-    position (Vec3 (100.5f, 80.0f, 95.5f)), unit_direction (Vec3 (0, 0, -1)));
+  session.walker ().spawn (position (Vec3 (100.5f, 80.0f, 95.5f)),
+                           unit_direction (Vec3 (0, 0, -1)));
 
   MOPPE_CHECK (session.can_take_fire_hose ());
   const auto here = affordances (session, fix.generated.surface (), nullptr);
@@ -253,8 +267,8 @@ MOPPE_TEST (fire_hose_works_on_foot_and_persists_onto_pogo_stick) {
 
   // Can also grab the fire hose while already bouncing on the pogo stick.
   mount_pogo (session);
-  session.pogo ().spawn (
-    position (Vec3 (100.5f, 80.2f, 95.5f)), unit_direction (Vec3 (0, 0, -1)));
+  session.pogo ().spawn (position (Vec3 (100.5f, 80.2f, 95.5f)),
+                         unit_direction (Vec3 (0, 0, -1)));
   MOPPE_CHECK (session.can_take_fire_hose ());
   take_fire_hose (session);
   MOPPE_CHECK (session.holding_fire_hose ());
@@ -268,8 +282,12 @@ MOPPE_TEST (handheld_fire_hose_puts_out_fire_while_bouncing_on_pogo) {
   DryForestFixture fix;
   const WorldGround ground = fix.ground ();
   WildfireSystem fire;
-  const std::size_t started = fire.ignite_near (
-    ground, fix.trunks, position (Vec3 (100.0f, 80.0f, 124.0f)), 4.0f * u::m, 1);
+  const std::size_t started =
+    fire.ignite_near (ground,
+                      fix.trunks,
+                      position (Vec3 (100.0f, 80.0f, 124.0f)),
+                      4.0f * u::m,
+                      1);
   MOPPE_CHECK (started == 1);
 
   PogoPose pogo;
@@ -303,8 +321,8 @@ MOPPE_TEST (handheld_fire_hose_puts_out_fire_while_bouncing_on_pogo) {
 MOPPE_TEST (helicopter_water_bucket_affordances_and_sling_exclusivity) {
   DryForestFixture fix;
   GameSession session (fix.params, fix.generated.surface ());
-  session.helicopter ().place (
-    position (Vec3 (100.0f, 80.0f, 100.0f)), unit_direction (Vec3 (0, 0, 1)));
+  session.helicopter ().place (position (Vec3 (100.0f, 80.0f, 100.0f)),
+                               unit_direction (Vec3 (0, 0, 1)));
   session.set_mode (Doing::driving (Machine::helicopter));
 
   // Deploy water bucket via E (Button::use).
@@ -356,9 +374,14 @@ MOPPE_TEST (helicopter_bucket_fetches_water_from_lake_and_adds_weight) {
   const position_t dry_hook = position (Vec3 (100.0f, 92.0f, 100.0f));
   HeliBucketStep empty_step {};
   for (int i = 0; i < 60; ++i) {
-    empty_step = bucket.step (
-      (1.0f / 60.0f) * u::s, (static_cast<float> (i) / 60.0f) * u::s, true,
-      false, dry_hook, velocity (Vec3 ()), ground, fire);
+    empty_step = bucket.step ((1.0f / 60.0f) * u::s,
+                              (static_cast<float> (i) / 60.0f) * u::s,
+                              true,
+                              false,
+                              dry_hook,
+                              velocity (Vec3 ()),
+                              ground,
+                              fire);
   }
   MOPPE_CHECK (bucket.active ());
   MOPPE_CHECK (!empty_step.scooping);
@@ -371,9 +394,15 @@ MOPPE_TEST (helicopter_bucket_fetches_water_from_lake_and_adds_weight) {
   bucket.place (lake_hook, velocity (Vec3 ()), 0.0f * proportion[one], false);
   bool saw_scooping = false;
   for (int i = 0; i < 120; ++i) {
-    const HeliBucketStep st = bucket.step (
-      (1.0f / 60.0f) * u::s, (1.0f + static_cast<float> (i) / 60.0f) * u::s,
-      true, false, lake_hook, velocity (Vec3 (2.0f, 0.0f, 0.0f)), ground, fire);
+    const HeliBucketStep st =
+      bucket.step ((1.0f / 60.0f) * u::s,
+                   (1.0f + static_cast<float> (i) / 60.0f) * u::s,
+                   true,
+                   false,
+                   lake_hook,
+                   velocity (Vec3 (2.0f, 0.0f, 0.0f)),
+                   ground,
+                   fire);
     if (st.scooping)
       saw_scooping = true;
   }
@@ -386,9 +415,14 @@ MOPPE_TEST (helicopter_bucket_fetches_water_from_lake_and_adds_weight) {
   bucket.place (lifted_hook, velocity (Vec3 ()), bucket.fill (), false);
   HeliBucketStep full_step {};
   for (int i = 0; i < 40; ++i) {
-    full_step = bucket.step (
-      (1.0f / 60.0f) * u::s, (3.0f + static_cast<float> (i) / 60.0f) * u::s,
-      true, false, lifted_hook, velocity (Vec3 ()), ground, fire);
+    full_step = bucket.step ((1.0f / 60.0f) * u::s,
+                             (3.0f + static_cast<float> (i) / 60.0f) * u::s,
+                             true,
+                             false,
+                             lifted_hook,
+                             velocity (Vec3 ()),
+                             ground,
+                             fire);
   }
   const newtons_t full_pull =
     -static_cast<float> (force_value (full_step.hook_pull)[1]) * u::N;
@@ -399,9 +433,12 @@ MOPPE_TEST (helicopter_bucket_water_drop_extinguishes_forest_fire) {
   DryForestFixture fix;
   const WorldGround ground = fix.ground ();
   WildfireSystem fire;
-  const std::size_t started = fire.ignite_near (
-    ground, fix.trunks, position (Vec3 (100.0f, 80.0f, 129.0f)), 10.0f * u::m,
-    3);
+  const std::size_t started =
+    fire.ignite_near (ground,
+                      fix.trunks,
+                      position (Vec3 (100.0f, 80.0f, 129.0f)),
+                      10.0f * u::m,
+                      3);
   MOPPE_CHECK (started == 3);
 
   HeliBucket bucket;
@@ -412,9 +449,14 @@ MOPPE_TEST (helicopter_bucket_water_drop_extinguishes_forest_fire) {
   seconds_t sim_t = 0.0f * u::s;
   for (int step = 0; step < 180; ++step) {
     sim_t += (1.0f / 30.0f) * u::s;
-    const HeliBucketStep st = bucket.step (
-      (1.0f / 30.0f) * u::s, sim_t, true, dumping, hook, velocity (Vec3 ()),
-      ground, fire);
+    const HeliBucketStep st = bucket.step ((1.0f / 30.0f) * u::s,
+                                           sim_t,
+                                           true,
+                                           dumping,
+                                           hook,
+                                           velocity (Vec3 ()),
+                                           ground,
+                                           fire);
     dumping = st.dumping;
     fire.step ((1.0f / 30.0f) * u::s, sim_t, ground, fix.trunks);
   }

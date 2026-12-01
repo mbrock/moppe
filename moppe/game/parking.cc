@@ -817,8 +817,8 @@ namespace moppe::game {
                            along (side, 16.0f * u::m)),
                     along (heading, 14.0f * u::m)),
              m_aside);
-    const position_t at =
-      open_ground_near (lot.ground, seed, 3.8f * u::m, 0.8f * u::m, 65.0f * u::m);
+    const position_t at = open_ground_near (
+      lot.ground, seed, 3.8f * u::m, 0.8f * u::m, 65.0f * u::m);
     lot.session.fire_truck ().place (at, facing);
     report_parked (lot, "fire truck", at, "ready at the trailhead");
   }

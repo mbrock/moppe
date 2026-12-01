@@ -217,10 +217,9 @@ namespace moppe::terrain {
     StreamPowerEvolutionReport report { .cells = cell_count (count) };
 
     // this copies the elevation column into a scratch bundle
-    ElevationMap current (
-      grid,
-      spatial::LargeVector<SurfaceElevation> (elevations.begin (),
-                                              elevations.end ()));
+    ElevationMap current (grid,
+                          spatial::LargeVector<SurfaceElevation> (
+                            elevations.begin (), elevations.end ()));
     auto& current_heights = get<surface_elevation> (current);
 
     if (duration == 0)
@@ -676,8 +675,8 @@ namespace moppe::terrain {
       total_absolute_change / static_cast<double> (count);
     report.maximum_absolute_change = maximum_absolute_change;
 
-    return { .heights = std::vector<SurfaceElevation> (
-               current_heights.begin (), current_heights.end ()),
+    return { .heights = std::vector<SurfaceElevation> (current_heights.begin (),
+                                                       current_heights.end ()),
              .sediment_thickness = std::move (mobile_sediment),
              .eroded_thickness = std::move (eroded_thickness),
              .deposited_thickness = std::move (deposited_thickness),

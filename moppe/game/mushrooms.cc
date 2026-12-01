@@ -416,11 +416,10 @@ namespace moppe::game {
       const plan_position_t at = plan (tree.position);
       trunks.push_back ({ cell_key (x_of (at), z_of (at)), at });
     }
-    std::sort (trunks.begin (),
-               trunks.end (),
-               [] (const TrunkCell& a, const TrunkCell& b) {
-                 return a.key < b.key;
-               });
+    std::sort (
+      trunks.begin (),
+      trunks.end (),
+      [] (const TrunkCell& a, const TrunkCell& b) { return a.key < b.key; });
     const auto clear_of_trunks = [&] (const plan_position_t& spot) {
       const meters_t x = x_of (spot);
       const meters_t z = z_of (spot);
@@ -428,13 +427,13 @@ namespace moppe::game {
         for (int dx = -1; dx <= 1; ++dx) {
           const std::uint64_t wanted =
             cell_key (x + dx * trunk_cell_metres, z + dz * trunk_cell_metres);
-          auto it = std::lower_bound (
-            trunks.begin (),
-            trunks.end (),
-            wanted,
-            [] (const TrunkCell& entry, std::uint64_t key) {
-              return entry.key < key;
-            });
+          auto it =
+            std::lower_bound (trunks.begin (),
+                              trunks.end (),
+                              wanted,
+                              [] (const TrunkCell& entry, std::uint64_t key) {
+                                return entry.key < key;
+                              });
           for (; it != trunks.end () && it->key == wanted; ++it) {
             if (libm::hypot (x_of (it->at) - x, z_of (it->at) - z) <
                 trunk_clearance)

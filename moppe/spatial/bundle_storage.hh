@@ -32,9 +32,9 @@
 #include <vector>
 
 #if defined(MOPPE_SPATIAL_USE_MMAP)
-#  include <fcntl.h>
-#  include <sys/stat.h>
-#  include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 // A bundle is a finite store of typed columns over one domain. It is written
@@ -861,8 +861,8 @@ namespace moppe::spatial {
                std::is_trivially_copyable_v<Value>;
       else if constexpr (ArrowVector<Rep>)
         return !std::same_as<typename Rep::value_type, bool> &&
-               sizeof (Value) == sizeof (typename Rep::value_type) *
-                                   Rep::extent &&
+               sizeof (Value) ==
+                 sizeof (typename Rep::value_type) * Rep::extent &&
                std::is_trivially_copyable_v<Value>;
       else
         return std::is_trivially_copyable_v<Value>;
@@ -981,8 +981,8 @@ namespace moppe::spatial {
                  writer.get (), schema.get (), &error)) &&
                ok (ArrowIpcWriterWriteArrayView (
                  writer.get (), view.get (), &error)) &&
-               ok (ArrowIpcWriterWriteArrayView (
-                 writer.get (), nullptr, &error));
+               ok (
+                 ArrowIpcWriterWriteArrayView (writer.get (), nullptr, &error));
       }
 
       UniqueSchema schema;
@@ -1091,8 +1091,8 @@ namespace moppe::spatial {
                   column.data (), leaf->buffer_views[1].data.data, elem_bytes);
                 return true;
               } else {
-                const auto* src =
-                  static_cast<const Component*> (leaf->buffer_views[1].data.data);
+                const auto* src = static_cast<const Component*> (
+                  leaf->buffer_views[1].data.data);
                 for (std::size_t row = 0; row < count; ++row) {
                   Rep components {};
                   for (std::size_t c = 0; c < extent; ++c)
@@ -1216,8 +1216,7 @@ namespace moppe::spatial {
     using bundle_type = Bundle<Domain, Quantities...>;
 
     static std::optional<bundle_type>
-    read (std::istream& in,
-          std::uint64_t column_mask = ~std::uint64_t { 0 }) {
+    read (std::istream& in, std::uint64_t column_mask = ~std::uint64_t { 0 }) {
       detail::UniqueArrayStream stream;
       if (!detail::read_ipc_stream (in, stream))
         return std::nullopt;
@@ -1310,8 +1309,8 @@ namespace moppe::spatial {
         static_cast<std::size_t> (decoder->header_size_bytes) +
         static_cast<std::size_t> (decoder->body_size_bytes);
       if (schema_total > size - pos ||
-          !detail::ok (ArrowIpcDecoderDecodeHeader (
-            decoder.get (), remaining (), &error)))
+          !detail::ok (
+            ArrowIpcDecoderDecodeHeader (decoder.get (), remaining (), &error)))
         return { std::nullopt, false };
 
       detail::UniqueSchema schema;
@@ -1325,10 +1324,10 @@ namespace moppe::spatial {
         return { std::nullopt, false };
       const Grids col_grids = grids (*schema.get ());
 
-      if (!detail::ok (ArrowIpcDecoderSetEndianness (
-            decoder.get (), decoder->endianness)) ||
-          !detail::ok (ArrowIpcDecoderSetSchema (
-            decoder.get (), schema.get (), &error)))
+      if (!detail::ok (ArrowIpcDecoderSetEndianness (decoder.get (),
+                                                     decoder->endianness)) ||
+          !detail::ok (
+            ArrowIpcDecoderSetSchema (decoder.get (), schema.get (), &error)))
         return { std::nullopt, false };
       pos += schema_total;
 
@@ -1344,8 +1343,8 @@ namespace moppe::spatial {
       const std::size_t batch_body =
         static_cast<std::size_t> (decoder->body_size_bytes);
       if (batch_header + batch_body > size - pos ||
-          !detail::ok (ArrowIpcDecoderDecodeHeader (
-            decoder.get (), remaining (), &error)))
+          !detail::ok (
+            ArrowIpcDecoderDecodeHeader (decoder.get (), remaining (), &error)))
         return { std::nullopt, false };
 
       const ArrowBufferView body_view =

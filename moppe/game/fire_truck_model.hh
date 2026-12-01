@@ -8,14 +8,25 @@
 
 namespace moppe::game::fire_truck_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "fire_truck", 0u, 15476u, 0u, 16444u, false };
-  inline constexpr model_mesh::Mesh cannon_barrel { "fire_truck", 15476u, 290u, 16444u, 540u, false };
-  inline constexpr model_mesh::Mesh cannon_turret { "fire_truck", 15766u, 260u, 16984u, 496u, false };
-  inline constexpr model_mesh::Mesh column { "fire_truck", 16026u, 20u, 17480u, 36u, false };
-  inline constexpr model_mesh::Mesh glass { "fire_truck", 16046u, 188u, 17516u, 284u, false };
-  inline constexpr model_mesh::Mesh seats { "fire_truck", 16234u, 1162u, 17800u, 2256u, false };
-  inline constexpr model_mesh::Mesh steering_wheel { "fire_truck", 17396u, 256u, 20056u, 496u, false };
-  inline constexpr model_mesh::Mesh wheel { "fire_truck", 17652u, 9024u, 20552u, 7208u, false };
+  inline constexpr model_mesh::Mesh body { "fire_truck", 0u,     15476u,
+                                           0u,           16444u, false };
+  inline constexpr model_mesh::Mesh cannon_barrel {
+    "fire_truck", 15476u, 290u, 16444u, 540u, false
+  };
+  inline constexpr model_mesh::Mesh cannon_turret {
+    "fire_truck", 15766u, 260u, 16984u, 496u, false
+  };
+  inline constexpr model_mesh::Mesh column { "fire_truck", 16026u, 20u,
+                                             17480u,       36u,    false };
+  inline constexpr model_mesh::Mesh glass { "fire_truck", 16046u, 188u,
+                                            17516u,       284u,   false };
+  inline constexpr model_mesh::Mesh seats { "fire_truck", 16234u, 1162u,
+                                            17800u,       2256u,  false };
+  inline constexpr model_mesh::Mesh steering_wheel {
+    "fire_truck", 17396u, 256u, 20056u, 496u, false
+  };
+  inline constexpr model_mesh::Mesh wheel { "fire_truck", 17652u, 9024u,
+                                            20552u,       7208u,  false };
 
   // Points in model space.
   inline const Vec3 barrel_pivot (0.0f, 2.72f, -0.22f);

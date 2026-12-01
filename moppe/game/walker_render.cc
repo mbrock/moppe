@@ -298,8 +298,8 @@ namespace moppe::game {
     if (walker.rod)
       draw_rod (draw, k, *walker.rod, time);
     if (walker.hose)
-      draw_fire_nozzle (draw, k.wrist[0], walker.hose->aim,
-                        walker.hose->spraying);
+      draw_fire_nozzle (
+        draw, k.wrist[0], walker.hose->aim, walker.hose->spraying);
   }
 
   void render_basket (render::DrawList& draw,
@@ -310,8 +310,8 @@ namespace moppe::game {
       return;
     const AvatarSkeleton k = pose_avatar (walker, time);
     if (walker.hose) {
-      draw_fire_nozzle (draw, k.wrist[0], walker.hose->aim,
-                        walker.hose->spraying);
+      draw_fire_nozzle (
+        draw, k.wrist[0], walker.hose->aim, walker.hose->spraying);
       return;
     }
     draw_basket (draw, basket_frame (k), basket);

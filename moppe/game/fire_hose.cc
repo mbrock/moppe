@@ -36,7 +36,8 @@ namespace moppe::game {
                               int sides,
                               bool cap_a,
                               bool cap_b) {
-        const displacement_t span_vec = quantity_cast<isq::displacement> (b - a);
+        const displacement_t span_vec =
+          quantity_cast<isq::displacement> (b - a);
         const meters_t len = span_vec.magnitude ();
         if (len < 1e-5f * u::m)
           return;
@@ -92,20 +93,18 @@ namespace moppe::game {
     const displacement_t span =
       quantity_cast<isq::displacement> (nozzle_tail - reel_anchor);
     const meters_t dist = span.magnitude ();
-    m_paid_out = std::clamp (dist * 1.08f + 1.2f * u::m, 2.5f * u::m,
-                             max_length + 2.0f * u::m);
+    m_paid_out = std::clamp (
+      dist * 1.08f + 1.2f * u::m, 2.5f * u::m, max_length + 2.0f * u::m);
     const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
     const meters_t sag = std::min (0.85f * u::m, 0.16f * dist);
     for (std::size_t i = 0; i < node_count; ++i) {
       const proportion_t t =
         (static_cast<float> (i) / static_cast<float> (node_count - 1)) *
         proportion[one];
-      position_t p = shift (reel_anchor,
-                            span * t.numerical_value_in (one));
-      const proportion_t arch =
-        (4.0f * t.numerical_value_in (one) *
-         (1.0f - t.numerical_value_in (one))) *
-        proportion[one];
+      position_t p = shift (reel_anchor, span * t.numerical_value_in (one));
+      const proportion_t arch = (4.0f * t.numerical_value_in (one) *
+                                 (1.0f - t.numerical_value_in (one))) *
+                                proportion[one];
       p = shift (p, along (up, -sag * arch.numerical_value_in (one)));
       if (i > 0 && i + 1 < node_count) {
         const meters_t floor_y =
@@ -150,8 +149,8 @@ namespace moppe::game {
     const displacement_t straight =
       quantity_cast<isq::displacement> (nozzle_tail - reel_anchor);
     const meters_t dist = straight.magnitude ();
-    const meters_t target_len =
-      std::clamp (dist * 1.07f + 0.9f * u::m, 2.2f * u::m, max_length + 3.0f * u::m);
+    const meters_t target_len = std::clamp (
+      dist * 1.07f + 0.9f * u::m, 2.2f * u::m, max_length + 3.0f * u::m);
     if (target_len > m_paid_out) {
       // Unspools immediately off the reel as you walk or bounce out.
       m_paid_out = target_len;
@@ -161,20 +160,17 @@ namespace moppe::game {
       m_paid_out = std::max (target_len, m_paid_out - takeup);
     }
 
-    const meters_t seg_len =
-      m_paid_out / static_cast<float> (node_count - 1);
-    const proportion_t damping =
-      (spraying ? 0.90f : 0.86f) * proportion[one];
+    const meters_t seg_len = m_paid_out / static_cast<float> (node_count - 1);
+    const proportion_t damping = (spraying ? 0.90f : 0.86f) * proportion[one];
     const metres_per_second_squared_t grav =
       (spraying ? 7.8f : 9.81f) * (u::m / (u::s * u::s));
-    const meters_t grav_step =
-      0.5f * grav * step_dt * step_dt;
+    const meters_t grav_step = 0.5f * grav * step_dt * step_dt;
 
     // Verlet integration for interior nodes.
     const direction_t world_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
-    const direction_t hose_right = safe_unit (
-      cross (direction_value (world_up), direction_value (aim)),
-      Vec3 (1.0f, 0.0f, 0.0f));
+    const direction_t hose_right =
+      safe_unit (cross (direction_value (world_up), direction_value (aim)),
+                 Vec3 (1.0f, 0.0f, 0.0f));
     for (std::size_t i = 1; i + 1 < node_count; ++i) {
       const position_t cur = m_nodes[i];
       const displacement_t vel =
@@ -190,17 +186,16 @@ namespace moppe::game {
         const scale_factor_t step_f =
           static_cast<float> (steps_back) * scale_factor[one];
         const meters_t back_dist = seg_len * step_f.numerical_value_in (one);
-        const meters_t hip_out =
-          std::min (0.32f * u::m, 0.14f * u::m * step_f.numerical_value_in (one));
-        const meters_t drop =
-          std::min (0.75f * u::m, 0.26f * u::m * step_f.numerical_value_in (one));
+        const meters_t hip_out = std::min (
+          0.32f * u::m, 0.14f * u::m * step_f.numerical_value_in (one));
+        const meters_t drop = std::min (
+          0.75f * u::m, 0.26f * u::m * step_f.numerical_value_in (one));
         const position_t guide =
           shift (nozzle_tail,
-                 along (-aim, back_dist * 0.72f) + along (-hose_right, hip_out) +
-                   along (world_up, -drop));
+                 along (-aim, back_dist * 0.72f) +
+                   along (-hose_right, hip_out) + along (world_up, -drop));
         const proportion_t stiff =
-          ((spraying ? 0.16f : 0.09f) /
-           static_cast<float> (steps_back)) *
+          ((spraying ? 0.16f : 0.09f) / static_cast<float> (steps_back)) *
           proportion[one];
         const displacement_t pull =
           quantity_cast<isq::displacement> (guide - next) *
@@ -229,8 +224,7 @@ namespace moppe::game {
         if (d < 1e-5f * u::m)
           continue;
         const meters_t err = d - seg_len;
-        const displacement_t corr =
-          along (direction_of (delta), err);
+        const displacement_t corr = along (direction_of (delta), err);
         const bool pin_a = (i == 0);
         const bool pin_b = (i + 1 == node_count - 1);
         if (pin_a && !pin_b) {
@@ -245,11 +239,10 @@ namespace moppe::game {
       // Keep interior nodes resting cleanly on top of the terrain.
       for (std::size_t i = 1; i + 1 < node_count; ++i) {
         const Vec3 v = position_value (m_nodes[i]);
-        const meters_t floor_y =
-          terrain::surface_elevation_value (
-            ground.elevation (plan (m_nodes[i]))) *
-            u::m +
-          radius;
+        const meters_t floor_y = terrain::surface_elevation_value (
+                                   ground.elevation (plan (m_nodes[i]))) *
+                                   u::m +
+                                 radius;
         if (v[1] * u::m < floor_y) {
           m_nodes[i] = position (Vec3 (v[0], meters_value (floor_y), v[2]));
           // Ground friction prevents sliding sideways like wet spaghetti.
@@ -308,8 +301,7 @@ namespace moppe::game {
     std::array<direction_t, node_count> tangents {};
     for (std::size_t i = 0; i < node_count; ++i) {
       const position_t& a = smooth[i > 0 ? i - 1 : 0];
-      const position_t& b =
-        smooth[i + 1 < node_count ? i + 1 : node_count - 1];
+      const position_t& b = smooth[i + 1 < node_count ? i + 1 : node_count - 1];
       tangents[i] = safe_unit (
         displacement_value (quantity_cast<isq::displacement> (b - a)),
         Vec3 (0.0f, 0.0f, 1.0f));
@@ -486,20 +478,26 @@ namespace moppe::game {
                  0.0f * proportion[one]);
     dl.begin (render::Prim::Triangles);
     dl.color (dark_metal);
-    draw_tube_segment (dl, tail, body_mid, 0.044f * u::m, 0.048f * u::m, 10,
-                       false, true);
-    draw_tube_segment (dl, body_mid, bumper_start, 0.048f * u::m,
-                       0.058f * u::m, 10, false, false);
-    // Pistol grip extending down through the right hand.
+    draw_tube_segment (
+      dl, tail, body_mid, 0.044f * u::m, 0.048f * u::m, 10, false, true);
     draw_tube_segment (dl,
-                       shift (barrel_axis, along (fwd, 0.01f * u::m)),
-                       shift (grip, along (up, -0.07f * u::m) +
-                                      along (fwd, -0.02f * u::m)),
-                       0.024f * u::m,
-                       0.021f * u::m,
-                       8,
-                       true,
-                       true);
+                       body_mid,
+                       bumper_start,
+                       0.048f * u::m,
+                       0.058f * u::m,
+                       10,
+                       false,
+                       false);
+    // Pistol grip extending down through the right hand.
+    draw_tube_segment (
+      dl,
+      shift (barrel_axis, along (fwd, 0.01f * u::m)),
+      shift (grip, along (up, -0.07f * u::m) + along (fwd, -0.02f * u::m)),
+      0.024f * u::m,
+      0.021f * u::m,
+      8,
+      true,
+      true);
     dl.end ();
 
     // 3. Flared red rubber protective nozzle bumper & jet ring.
@@ -509,8 +507,8 @@ namespace moppe::game {
                  0.0f * proportion[one]);
     dl.begin (render::Prim::Triangles);
     dl.color (red_bumper);
-    draw_tube_segment (dl, bumper_start, tip, 0.062f * u::m, 0.072f * u::m, 12,
-                       true, true);
+    draw_tube_segment (
+      dl, bumper_start, tip, 0.062f * u::m, 0.072f * u::m, 12, true, true);
     dl.end ();
 
     // 4. Chrome top shut-off bail lever (pulled back open when spraying).
@@ -520,16 +518,22 @@ namespace moppe::game {
                  0.0f * proportion[one]);
     dl.begin (render::Prim::Triangles);
     dl.color (chrome);
-    const position_t pivot =
-      shift (barrel_axis, along (up, 0.055f * u::m) + along (fwd, 0.04f * u::m));
+    const position_t pivot = shift (
+      barrel_axis, along (up, 0.055f * u::m) + along (fwd, 0.04f * u::m));
     const position_t lever_end =
       spraying
         ? shift (pivot, along (up, 0.055f * u::m) + along (fwd, -0.09f * u::m))
         : shift (pivot, along (up, 0.035f * u::m) + along (fwd, 0.09f * u::m));
     for (const float side_s : { -1.0f, 1.0f }) {
       const displacement_t lat = along (right, side_s * 0.044f * u::m);
-      draw_tube_segment (dl, shift (pivot, lat), shift (lever_end, lat),
-                         0.008f * u::m, 0.008f * u::m, 6, true, true);
+      draw_tube_segment (dl,
+                         shift (pivot, lat),
+                         shift (lever_end, lat),
+                         0.008f * u::m,
+                         0.008f * u::m,
+                         6,
+                         true,
+                         true);
     }
     draw_tube_segment (dl,
                        shift (lever_end, along (right, -0.048f * u::m)),

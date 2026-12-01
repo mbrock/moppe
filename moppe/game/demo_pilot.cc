@@ -43,7 +43,8 @@ namespace moppe::game {
         (demo_heli_scoop || demo_heli_water)) {
       const position_t hp = session.helicopter ().position ();
       const meters_t water_y =
-        terrain::surface_elevation_value (ground.still_water (plan (hp))) * u::m;
+        terrain::surface_elevation_value (ground.still_water (plan (hp))) *
+        u::m;
       const meters_t over_water =
         static_cast<float> (position_value (hp)[1]) * u::m - water_y;
       input = {

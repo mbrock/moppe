@@ -221,10 +221,10 @@ namespace moppe {
             if (hose_dist > FireHose::max_length && on_pogo) {
               const direction_t back = -direction_of (from_reel);
               const meters_t over = hose_dist - FireHose::max_length;
-              session ().pogo ().add_velocity (velocity (
-                direction_value (back) *
-                (std::min (18.0f, 3.2f * meters_value (over)) *
-                 seconds_value (dt))));
+              session ().pogo ().add_velocity (
+                velocity (direction_value (back) *
+                          (std::min (18.0f, 3.2f * meters_value (over)) *
+                           seconds_value (dt))));
             }
             const direction_t flat_heading = session ().subject_heading ();
             const radians_t aim_pitch = std::clamp (
@@ -255,8 +255,7 @@ namespace moppe {
                 libm::hypot (
                   static_cast<float> (displacement_value (to_fire)[0]) * u::m,
                   static_cast<float> (displacement_value (to_fire)[2]) * u::m));
-              const seconds_t flight =
-                horiz / (26.0f * (u::m / u::s));
+              const seconds_t flight = horiz / (26.0f * (u::m / u::s));
               const meters_t drop = 0.5f * 9.81f * seconds_value (flight) *
                                     seconds_value (flight) * u::m;
               const Vec3 raw_to =
@@ -275,7 +274,8 @@ namespace moppe {
             position_t grip {};
             velocity_t carrier_vel {};
             if (on_pogo) {
-              PogoPose pp = pogo_pose (session ().pogo (), logic ().m_look_pitch);
+              PogoPose pp =
+                pogo_pose (session ().pogo (), logic ().m_look_pitch);
               pp.hose = HosePose { .aim = aim,
                                    .spraying = logic ().m_fire_hose_spraying };
               grip = pogo_hose_grip (pp, total_time);
@@ -354,9 +354,8 @@ namespace moppe {
                                       seconds_value (flight) * u::m;
                 target_yaw =
                   -libm::atan2 (along_l, std::max (1.0f * u::m, along_f));
-                target_pitch =
-                  radians_value (libm::atan2 (dy + drop, horiz)) *
-                  inclination[u::rad];
+                target_pitch = radians_value (libm::atan2 (dy + drop, horiz)) *
+                               inclination[u::rad];
               }
             }
             WaterCannon::aim (m_fire_truck_equip, target_yaw, target_pitch, dt);
@@ -380,9 +379,14 @@ namespace moppe {
           const bool bucket_out =
             logic ().m_heli_bucket && !logic ().m_sling.hooked;
           const HeliBucketStep bstep =
-            m_heli_bucket.step (dt, total_time, bucket_out,
-                                logic ().m_heli_bucket_dumping, hook,
-                                heli.velocity (), wg, m_wildfire);
+            m_heli_bucket.step (dt,
+                                total_time,
+                                bucket_out,
+                                logic ().m_heli_bucket_dumping,
+                                hook,
+                                heli.velocity (),
+                                wg,
+                                m_wildfire);
           logic ().m_heli_bucket_fill = bstep.fill;
           logic ().m_heli_bucket_scooping = bstep.scooping;
           logic ().m_heli_bucket_dumping = bstep.dumping;

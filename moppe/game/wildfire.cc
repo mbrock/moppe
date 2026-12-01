@@ -23,9 +23,10 @@ namespace moppe::game {
         return v;
       }
 
-      proportion_t hash_share (std::uint32_t seed, std::uint32_t lane) noexcept {
-        return (static_cast<float> (
-                  mix_hash (seed ^ (lane * 0x9e3779b9u)) & 0x00ffffffu) /
+      proportion_t hash_share (std::uint32_t seed,
+                               std::uint32_t lane) noexcept {
+        return (static_cast<float> (mix_hash (seed ^ (lane * 0x9e3779b9u)) &
+                                    0x00ffffffu) /
                 static_cast<float> (0x01000000u)) *
                proportion[one];
       }
@@ -45,17 +46,18 @@ namespace moppe::game {
         std::vector<std::uint8_t> px (static_cast<std::size_t> (n) * n * 4u, 0);
         for (int y = 0; y < n; ++y) {
           // v = 0 at base, 1 at tip.
-          const proportion_t v =
-            (static_cast<float> (y) + 0.5f) / static_cast<float> (n) *
-            proportion[one];
-          const scale_factor_t vs = v.numerical_value_in (one) * scale_factor[one];
+          const proportion_t v = (static_cast<float> (y) + 0.5f) /
+                                 static_cast<float> (n) * proportion[one];
+          const scale_factor_t vs =
+            v.numerical_value_in (one) * scale_factor[one];
           // Teardrop half-width with subtle wavy licks.
           const scale_factor_t sway =
             0.09f * std::sin (vs.numerical_value_in (one) * 9.5f) *
             vs.numerical_value_in (one) * scale_factor[one];
           const scale_factor_t half_w =
-            (0.42f * std::pow (std::max (0.0f, 1.0f - vs.numerical_value_in (one)),
-                               0.72f) *
+            (0.42f *
+               std::pow (std::max (0.0f, 1.0f - vs.numerical_value_in (one)),
+                         0.72f) *
                std::min (1.0f, vs.numerical_value_in (one) * 4.5f + 0.25f) +
              0.04f * std::sin (vs.numerical_value_in (one) * 18.0f)) *
             scale_factor[one];
@@ -70,30 +72,31 @@ namespace moppe::game {
               scale_factor[one];
             // Side wisps & forked flame tips.
             const scale_factor_t rib =
-              (0.82f +
-               0.18f * std::cos (u.numerical_value_in (one) * 26.0f +
-                                 vs.numerical_value_in (one) * 11.0f)) *
+              (0.82f + 0.18f * std::cos (u.numerical_value_in (one) * 26.0f +
+                                         vs.numerical_value_in (one) * 11.0f)) *
               scale_factor[one];
             const scale_factor_t radial =
-              std::max (0.0f, 1.0f - nx.numerical_value_in (one) *
-                                       nx.numerical_value_in (one)) *
+              std::max (0.0f,
+                        1.0f - nx.numerical_value_in (one) *
+                                 nx.numerical_value_in (one)) *
               scale_factor[one];
             const scale_factor_t tip_fade =
-              std::max (0.0f, 1.0f - vs.numerical_value_in (one) *
-                                       vs.numerical_value_in (one)) *
+              std::max (0.0f,
+                        1.0f - vs.numerical_value_in (one) *
+                                 vs.numerical_value_in (one)) *
               scale_factor[one];
             const scale_factor_t base_fade =
               std::min (1.0f, vs.numerical_value_in (one) * 7.0f) *
               scale_factor[one];
-            const proportion_t alpha = clamp_share (
-              (std::pow (radial.numerical_value_in (one), 1.35f) *
-               rib.numerical_value_in (one) *
-               tip_fade.numerical_value_in (one) *
-               base_fade.numerical_value_in (one) * 1.25f) *
-              proportion[one]);
-            const std::size_t idx =
-              (static_cast<std::size_t> (y) * n + static_cast<std::size_t> (x)) *
-              4u;
+            const proportion_t alpha =
+              clamp_share ((std::pow (radial.numerical_value_in (one), 1.35f) *
+                            rib.numerical_value_in (one) *
+                            tip_fade.numerical_value_in (one) *
+                            base_fade.numerical_value_in (one) * 1.25f) *
+                           proportion[one]);
+            const std::size_t idx = (static_cast<std::size_t> (y) * n +
+                                     static_cast<std::size_t> (x)) *
+                                    4u;
             px[idx + 0] = 255;
             px[idx + 1] = 255;
             px[idx + 2] = 255;
@@ -202,14 +205,14 @@ namespace moppe::game {
              !dry_forest_spot (ground, trunk.root);
     });
     const plan_position_t origin = plan (near_at);
-    std::ranges::sort (candidates, [&] (const mov::Trunk& a,
-                                        const mov::Trunk& b) {
-      const plan_displacement_t da =
-        terrain::torus_offset (plan (a.root), origin, period);
-      const plan_displacement_t db =
-        terrain::torus_offset (plan (b.root), origin, period);
-      return dot (da, da) < dot (db, db);
-    });
+    std::ranges::sort (
+      candidates, [&] (const mov::Trunk& a, const mov::Trunk& b) {
+        const plan_displacement_t da =
+          terrain::torus_offset (plan (a.root), origin, period);
+        const plan_displacement_t db =
+          terrain::torus_offset (plan (b.root), origin, period);
+        return dot (da, da) < dot (db, db);
+      });
 
     std::size_t ignited = 0;
     for (const mov::Trunk& trunk : candidates) {
@@ -239,9 +242,9 @@ namespace moppe::game {
     if (ignited == 0 && m_trees.size () < max_trees) {
       const std::size_t spots = std::min (count, max_trees - m_trees.size ());
       for (std::size_t i = 0; i < spots; ++i) {
-        const radians_t a = (PI2 * static_cast<float> (i) /
-                             std::max<std::size_t> (1, spots)) *
-                            u::rad;
+        const radians_t a =
+          (PI2 * static_cast<float> (i) / std::max<std::size_t> (1, spots)) *
+          u::rad;
         const meters_t r = (i == 0 ? 0.0f : 4.2f) * u::m;
         const plan_position_t p =
           plan (near_at) +
@@ -308,7 +311,8 @@ namespace moppe::game {
         u::rad;
       const meters_t dist =
         620.0f * u::m +
-        180.0f * u::m * hash_share (world_seed, 40u + k).numerical_value_in (one);
+        180.0f * u::m *
+          hash_share (world_seed, 40u + k).numerical_value_in (one);
       const plan_position_t p =
         plan (spawn) +
         plan_displacement (dist * libm::cos (a), dist * libm::sin (a));
@@ -348,9 +352,10 @@ namespace moppe::game {
             dt_s.numerical_value_in (one) * proportion[one];
           tree.intensity = clamp_share (inten - cool);
           const proportion_t steam_add =
-            std::min (0.9f, inten.numerical_value_in (one) *
-                              wet.numerical_value_in (one) * 2.4f *
-                              dt_s.numerical_value_in (one)) *
+            std::min (0.9f,
+                      inten.numerical_value_in (one) *
+                        wet.numerical_value_in (one) * 2.4f *
+                        dt_s.numerical_value_in (one)) *
             proportion[one];
           tree.steam = clamp_share (tree.steam + steam_add);
         } else if (fuel > 0.03f * proportion[one]) {
@@ -362,12 +367,11 @@ namespace moppe::game {
           tree.intensity = clamp_share (
             inten + (target - inten) * rate.numerical_value_in (one) *
                       dt_s.numerical_value_in (one));
-          tree.fuel = clamp_share (
-            fuel - 0.0028f * inten * dt_s.numerical_value_in (one));
+          tree.fuel = clamp_share (fuel - 0.0028f * inten *
+                                            dt_s.numerical_value_in (one));
         } else {
-          tree.intensity =
-            clamp_share (inten - 0.12f * dt_s.numerical_value_in (one) *
-                                   proportion[one]);
+          tree.intensity = clamp_share (
+            inten - 0.12f * dt_s.numerical_value_in (one) * proportion[one]);
         }
         tree.char_mark = clamp_share (std::max (
           tree.char_mark, 0.30f * proportion[one] + 0.70f * tree.intensity));
@@ -424,8 +428,7 @@ namespace moppe::game {
             .root = cand.root,
             .axis = cand.axis,
             .height = cand.height,
-            .clear =
-              std::clamp (cand.clear, 1.8f * u::m, cand.height * 0.55f),
+            .clear = std::clamp (cand.clear, 1.8f * u::m, cand.height * 0.55f),
             .radius = std::clamp (cand.radius, 0.16f * u::m, 0.55f * u::m),
             .intensity = 0.14f * proportion[one],
             .fuel = 1.0f * proportion[one],
@@ -509,10 +512,10 @@ namespace moppe::game {
             static_cast<float> (c.burning_trees) * scale_factor[one];
           const position_t near =
             terrain::nearest_image (tree.root, c.center, period);
-          c.center = position (
-            (position_value (c.center) * n.numerical_value_in (one) +
-             position_value (near)) *
-            (1.0f / (n.numerical_value_in (one) + 1.0f)));
+          c.center =
+            position ((position_value (c.center) * n.numerical_value_in (one) +
+                       position_value (near)) *
+                      (1.0f / (n.numerical_value_in (one) + 1.0f)));
           c.peak_intensity = std::max (c.peak_intensity, tree.intensity);
           ++c.burning_trees;
           merged = true;
@@ -546,10 +549,9 @@ namespace moppe::game {
         quantity_cast<isq::displacement> (at - cam).magnitude ();
       if (dist > 110.0f * u::m)
         continue;
-      const scale_factor_t score =
-        (tree.intensity.numerical_value_in (one) /
-         (12.0f + meters_value (dist))) *
-        scale_factor[one];
+      const scale_factor_t score = (tree.intensity.numerical_value_in (one) /
+                                    (12.0f + meters_value (dist))) *
+                                   scale_factor[one];
       if (score > best_score) {
         best_score = score;
         best_pos =
@@ -572,10 +574,11 @@ namespace moppe::game {
     }
   }
 
-  void WildfireSystem::draw_char_and_embers (render::DrawList& dl,
-                                             const position_t& camera,
-                                             seconds_t time,
-                                             const plan_extent_t& period) const {
+  void
+  WildfireSystem::draw_char_and_embers (render::DrawList& dl,
+                                        const position_t& camera,
+                                        seconds_t time,
+                                        const plan_extent_t& period) const {
     using namespace wildfire_parts;
     if (m_trees.empty ())
       return;
@@ -607,18 +610,20 @@ namespace moppe::game {
         const radians_t a1 = (PI2 * (i + 1) / rim) * u::rad;
         const meters_t r0 =
           soot_r *
-          (0.68f + 0.55f * hash_share (tree.seed, 100u + i).numerical_value_in (one));
+          (0.68f +
+           0.55f * hash_share (tree.seed, 100u + i).numerical_value_in (one));
         const meters_t r1 =
           soot_r *
-          (0.68f +
-           0.55f * hash_share (tree.seed, 100u + ((i + 1) % rim))
-                     .numerical_value_in (one));
-        const displacement_t p0 = displacement (
-          Vec3 (meters_value (r0) * libm::cos (a0), 0.0f,
-                meters_value (r0) * libm::sin (a0)));
-        const displacement_t p1 = displacement (
-          Vec3 (meters_value (r1) * libm::cos (a1), 0.0f,
-                meters_value (r1) * libm::sin (a1)));
+          (0.68f + 0.55f * hash_share (tree.seed, 100u + ((i + 1) % rim))
+                             .numerical_value_in (one));
+        const displacement_t p0 =
+          displacement (Vec3 (meters_value (r0) * libm::cos (a0),
+                              0.0f,
+                              meters_value (r0) * libm::sin (a0)));
+        const displacement_t p1 =
+          displacement (Vec3 (meters_value (r1) * libm::cos (a1),
+                              0.0f,
+                              meters_value (r1) * libm::sin (a1)));
         dl.vertex (center);
         dl.vertex (shift (center, p1));
         dl.vertex (shift (center, p0));
@@ -680,48 +685,53 @@ namespace moppe::game {
                            hash_share (tree.seed, 2u).numerical_value_in (one) *
                              PI2)) *
         scale_factor[one];
-      const proportion_t glow = clamp_share (
-        tree.intensity * pulse.numerical_value_in (one));
+      const proportion_t glow =
+        clamp_share (tree.intensity * pulse.numerical_value_in (one));
       const position_t coal = shift (base, along (world_up, 0.065f * u::m));
       const meters_t coal_r =
         (0.75f + 1.05f * tree.intensity.numerical_value_in (one)) * u::m;
       dl.normal (world_up);
-      const scale_factor_t g = glow.numerical_value_in (one) * scale_factor[one];
-      dl.color (DisplayColor (std::min (1.0f, 1.15f * g.numerical_value_in (one)),
-                              0.28f * g.numerical_value_in (one) *
-                                g.numerical_value_in (one),
-                              0.03f * g.numerical_value_in (one) *
-                                g.numerical_value_in (one)));
+      const scale_factor_t g =
+        glow.numerical_value_in (one) * scale_factor[one];
+      dl.color (DisplayColor (
+        std::min (1.0f, 1.15f * g.numerical_value_in (one)),
+        0.28f * g.numerical_value_in (one) * g.numerical_value_in (one),
+        0.03f * g.numerical_value_in (one) * g.numerical_value_in (one)));
       constexpr int rim = 10;
       for (int i = 0; i < rim; ++i) {
         const radians_t a0 = (PI2 * i / rim) * u::rad;
         const radians_t a1 = (PI2 * (i + 1) / rim) * u::rad;
         const meters_t r0 =
           coal_r *
-          (0.65f + 0.55f * hash_share (tree.seed, 200u + i).numerical_value_in (one));
+          (0.65f +
+           0.55f * hash_share (tree.seed, 200u + i).numerical_value_in (one));
         const meters_t r1 =
           coal_r *
-          (0.65f +
-           0.55f * hash_share (tree.seed, 200u + ((i + 1) % rim))
-                     .numerical_value_in (one));
+          (0.65f + 0.55f * hash_share (tree.seed, 200u + ((i + 1) % rim))
+                             .numerical_value_in (one));
         dl.vertex (coal);
-        dl.vertex (shift (
-          coal, displacement (Vec3 (meters_value (r1) * libm::cos (a1), 0.0f,
-                                    meters_value (r1) * libm::sin (a1)))));
-        dl.vertex (shift (
-          coal, displacement (Vec3 (meters_value (r0) * libm::cos (a0), 0.0f,
-                                    meters_value (r0) * libm::sin (a0)))));
+        dl.vertex (
+          shift (coal,
+                 displacement (Vec3 (meters_value (r1) * libm::cos (a1),
+                                     0.0f,
+                                     meters_value (r1) * libm::sin (a1)))));
+        dl.vertex (
+          shift (coal,
+                 displacement (Vec3 (meters_value (r0) * libm::cos (a0),
+                                     0.0f,
+                                     meters_value (r0) * libm::sin (a0)))));
       }
     }
     dl.end ();
     dl.lit (true);
   }
 
-  void WildfireSystem::draw_flames_and_smoke (render::Renderer& renderer,
-                                              const position_t& camera,
-                                              proportion_t daylight,
-                                              seconds_t time,
-                                              const plan_extent_t& period) const {
+  void
+  WildfireSystem::draw_flames_and_smoke (render::Renderer& renderer,
+                                         const position_t& camera,
+                                         proportion_t daylight,
+                                         seconds_t time,
+                                         const plan_extent_t& period) const {
     using namespace wildfire_parts;
     if (m_trees.empty ())
       return;
@@ -768,10 +778,9 @@ namespace moppe::game {
           proportion[one];
         const scale_factor_t ph =
           phase.numerical_value_in (one) * scale_factor[one];
-        const meters_t rise =
-          (5.0f + 145.0f * ph.numerical_value_in (one) *
-                    scale.numerical_value_in (one)) *
-          u::m;
+        const meters_t rise = (5.0f + 145.0f * ph.numerical_value_in (one) *
+                                        scale.numerical_value_in (one)) *
+                              u::m;
         const meters_t curl_x =
           (1.8f + 9.5f * ph.numerical_value_in (one)) *
           std::sin (static_cast<float> (i) * 2.1f +
@@ -784,35 +793,37 @@ namespace moppe::game {
           u::m;
         const meters_t drift =
           rise * (0.26f + 0.58f * ph.numerical_value_in (one));
-        const position_t pos = shift (
-          origin,
-          displacement (Vec3 (wv[0] * meters_value (drift) + meters_value (curl_x),
-                              meters_value (rise),
-                              wv[2] * meters_value (drift) + meters_value (curl_z))));
+        const position_t pos =
+          shift (origin,
+                 displacement (Vec3 (
+                   wv[0] * meters_value (drift) + meters_value (curl_x),
+                   meters_value (rise),
+                   wv[2] * meters_value (drift) + meters_value (curl_z))));
         const meters_t radius =
           (3.6f + 23.0f * std::sqrt (ph.numerical_value_in (one))) *
           scale.numerical_value_in (one) * u::m;
         const proportion_t underglow = clamp_share (
           std::max (0.0f, 1.0f - ph.numerical_value_in (one) * 4.2f) * inten);
-        const proportion_t shade =
-          0.06f * proportion[one] + 0.20f * daylight;
+        const proportion_t shade = 0.06f * proportion[one] + 0.20f * daylight;
         const DisplayColor col (
-          std::min (1.0f, shade.numerical_value_in (one) * 1.05f +
-                            0.62f * underglow.numerical_value_in (one)),
-          std::min (1.0f, shade.numerical_value_in (one) * 0.98f +
-                            0.24f * underglow.numerical_value_in (one)),
-          std::min (1.0f, shade.numerical_value_in (one) * 0.95f +
-                            0.05f * underglow.numerical_value_in (one)));
+          std::min (1.0f,
+                    shade.numerical_value_in (one) * 1.05f +
+                      0.62f * underglow.numerical_value_in (one)),
+          std::min (1.0f,
+                    shade.numerical_value_in (one) * 0.98f +
+                      0.24f * underglow.numerical_value_in (one)),
+          std::min (1.0f,
+                    shade.numerical_value_in (one) * 0.95f +
+                      0.05f * underglow.numerical_value_in (one)));
         const proportion_t fade_in = clamp_share (phase / 0.08f);
-        const proportion_t fade_out =
-          ((1.0f - ph.numerical_value_in (one)) *
-           (1.0f - ph.numerical_value_in (one))) *
-          proportion[one];
-        const proportion_t alpha = clamp_share (
-          0.74f * inten * fade_in.numerical_value_in (one) *
-          fade_out.numerical_value_in (one));
-        emit_billboard (smoke_dl, camera, pos, world_up, radius, radius * 0.88f,
-                        col, alpha);
+        const proportion_t fade_out = ((1.0f - ph.numerical_value_in (one)) *
+                                       (1.0f - ph.numerical_value_in (one))) *
+                                      proportion[one];
+        const proportion_t alpha =
+          clamp_share (0.74f * inten * fade_in.numerical_value_in (one) *
+                       fade_out.numerical_value_in (one));
+        emit_billboard (
+          smoke_dl, camera, pos, world_up, radius, radius * 0.88f, col, alpha);
       }
     }
 
@@ -828,13 +839,13 @@ namespace moppe::game {
 
       if (tree.intensity > 0.05f * proportion[one]) {
         constexpr int canopy_puffs = 8;
-        const proportion_t shade =
-          0.05f * proportion[one] + 0.16f * daylight;
+        const proportion_t shade = 0.05f * proportion[one] + 0.16f * daylight;
         for (int i = 0; i < canopy_puffs; ++i) {
           const proportion_t phase =
-            std::fmod (seconds_value (time) * 0.16f +
-                         hash_share (tree.seed, 300u + i).numerical_value_in (one),
-                       1.0f) *
+            std::fmod (
+              seconds_value (time) * 0.16f +
+                hash_share (tree.seed, 300u + i).numerical_value_in (one),
+              1.0f) *
             proportion[one];
           const scale_factor_t ph =
             phase.numerical_value_in (one) * scale_factor[one];
@@ -843,47 +854,50 @@ namespace moppe::game {
             3.2f * u::m * ph.numerical_value_in (one);
           const meters_t drift =
             (0.8f + 7.2f * ph.numerical_value_in (one)) * u::m;
-          const meters_t sw =
-            1.4f * u::m * ph.numerical_value_in (one) *
-            std::sin (seconds_value (time) * 1.5f + static_cast<float> (i) * 2.4f);
-          const position_t pos = shift (
-            base,
-            displacement (Vec3 (wv[0] * meters_value (drift) + meters_value (sw),
-                                meters_value (rise),
-                                wv[2] * meters_value (drift) -
-                                  meters_value (sw) * 0.7f)));
-          const meters_t rad =
-            (2.0f + 4.8f * ph.numerical_value_in (one)) *
-            tree.intensity.numerical_value_in (one) * u::m;
+          const meters_t sw = 1.4f * u::m * ph.numerical_value_in (one) *
+                              std::sin (seconds_value (time) * 1.5f +
+                                        static_cast<float> (i) * 2.4f);
+          const position_t pos =
+            shift (base,
+                   displacement (Vec3 (
+                     wv[0] * meters_value (drift) + meters_value (sw),
+                     meters_value (rise),
+                     wv[2] * meters_value (drift) - meters_value (sw) * 0.7f)));
+          const meters_t rad = (2.0f + 4.8f * ph.numerical_value_in (one)) *
+                               tree.intensity.numerical_value_in (one) * u::m;
           const proportion_t underglow = clamp_share (
             std::max (0.0f, 1.0f - ph.numerical_value_in (one) * 2.4f) *
             tree.intensity);
           const DisplayColor col (
-            std::min (1.0f, shade.numerical_value_in (one) +
-                              0.52f * underglow.numerical_value_in (one)),
-            std::min (1.0f, shade.numerical_value_in (one) * 0.96f +
-                              0.19f * underglow.numerical_value_in (one)),
-            std::min (1.0f, shade.numerical_value_in (one) * 0.92f +
-                              0.04f * underglow.numerical_value_in (one)));
-          const proportion_t alpha = clamp_share (
-            0.62f * tree.intensity *
-            std::sin (ph.numerical_value_in (one) * PI));
-          emit_billboard (smoke_dl, camera, pos, world_up, rad, rad, col, alpha);
+            std::min (1.0f,
+                      shade.numerical_value_in (one) +
+                        0.52f * underglow.numerical_value_in (one)),
+            std::min (1.0f,
+                      shade.numerical_value_in (one) * 0.96f +
+                        0.19f * underglow.numerical_value_in (one)),
+            std::min (1.0f,
+                      shade.numerical_value_in (one) * 0.92f +
+                        0.04f * underglow.numerical_value_in (one)));
+          const proportion_t alpha =
+            clamp_share (0.62f * tree.intensity *
+                         std::sin (ph.numerical_value_in (one) * PI));
+          emit_billboard (
+            smoke_dl, camera, pos, world_up, rad, rad, col, alpha);
         }
       }
 
       if (tree.steam > 0.03f * proportion[one]) {
         constexpr int steam_puffs = 10;
-        const proportion_t bright =
-          0.52f * proportion[one] + 0.44f * daylight;
+        const proportion_t bright = 0.52f * proportion[one] + 0.44f * daylight;
         const DisplayColor steam_col (bright.numerical_value_in (one) * 0.96f,
                                       bright.numerical_value_in (one) * 0.98f,
                                       bright.numerical_value_in (one));
         for (int i = 0; i < steam_puffs; ++i) {
           const proportion_t phase =
-            std::fmod (seconds_value (time) * 0.30f +
-                         hash_share (tree.seed, 400u + i).numerical_value_in (one),
-                       1.0f) *
+            std::fmod (
+              seconds_value (time) * 0.30f +
+                hash_share (tree.seed, 400u + i).numerical_value_in (one),
+              1.0f) *
             proportion[one];
           const scale_factor_t ph =
             phase.numerical_value_in (one) * scale_factor[one];
@@ -897,18 +911,23 @@ namespace moppe::game {
             tree.height * (0.38f * ph.numerical_value_in (one));
           const position_t pos = shift (
             base,
-            displacement (Vec3 (
-              meters_value (spread) * libm::cos (ang) +
-                wv[0] * 3.8f * ph.numerical_value_in (one),
-              meters_value (rise),
-              meters_value (spread) * libm::sin (ang) +
-                wv[2] * 3.8f * ph.numerical_value_in (one))));
+            displacement (Vec3 (meters_value (spread) * libm::cos (ang) +
+                                  wv[0] * 3.8f * ph.numerical_value_in (one),
+                                meters_value (rise),
+                                meters_value (spread) * libm::sin (ang) +
+                                  wv[2] * 3.8f * ph.numerical_value_in (one))));
           const meters_t rad =
             (1.3f + 4.0f * std::sqrt (ph.numerical_value_in (one))) * u::m;
           const proportion_t alpha = clamp_share (
             0.70f * tree.steam * std::sin (ph.numerical_value_in (one) * PI));
-          emit_billboard (smoke_dl, camera, pos, world_up, rad, rad * 0.92f,
-                          steam_col, alpha);
+          emit_billboard (smoke_dl,
+                          camera,
+                          pos,
+                          world_up,
+                          rad,
+                          rad * 0.92f,
+                          steam_col,
+                          alpha);
         }
       }
     }
@@ -943,9 +962,12 @@ namespace moppe::game {
       const scale_factor_t iv =
         tree.intensity.numerical_value_in (one) * scale_factor[one];
       emit_billboard (
-        flame_dl, camera,
-        shift (base, along (world_up, 1.5f * u::m +
-                                        tree.height * (0.28f * iv.numerical_value_in (one)))),
+        flame_dl,
+        camera,
+        shift (base,
+               along (world_up,
+                      1.5f * u::m +
+                        tree.height * (0.28f * iv.numerical_value_in (one)))),
         world_up,
         (3.0f + 3.4f * iv.numerical_value_in (one)) * u::m,
         (3.2f + 4.4f * iv.numerical_value_in (one)) * u::m,
@@ -959,8 +981,8 @@ namespace moppe::game {
           const proportion_t life =
             std::fmod (
               seconds_value (time) *
-                  (0.32f +
-                   0.22f * hash_share (tree.seed, 700u + e).numerical_value_in (one)) +
+                  (0.32f + 0.22f * hash_share (tree.seed, 700u + e)
+                                     .numerical_value_in (one)) +
                 hash_share (tree.seed, 740u + e).numerical_value_in (one),
               1.0f) *
             proportion[one];
@@ -975,26 +997,31 @@ namespace moppe::game {
           const meters_t rise =
             0.7f * u::m +
             (tree.height * 1.05f + 12.0f * u::m) * lf.numerical_value_in (one);
-          const meters_t drift =
-            7.5f * u::m * lf.numerical_value_in (one) * lf.numerical_value_in (one);
-          const position_t ep = shift (
-            base,
-            displacement (Vec3 (
-              meters_value (rad) * libm::cos (ang) + wv[0] * meters_value (drift),
-              meters_value (rise),
-              meters_value (rad) * libm::sin (ang) + wv[2] * meters_value (drift))));
+          const meters_t drift = 7.5f * u::m * lf.numerical_value_in (one) *
+                                 lf.numerical_value_in (one);
+          const position_t ep =
+            shift (base,
+                   displacement (Vec3 (meters_value (rad) * libm::cos (ang) +
+                                         wv[0] * meters_value (drift),
+                                       meters_value (rise),
+                                       meters_value (rad) * libm::sin (ang) +
+                                         wv[2] * meters_value (drift))));
           const scale_factor_t blink =
             (0.55f + 0.45f * std::sin (seconds_value (time) * 21.0f +
                                        static_cast<float> (e) * 3.7f)) *
             scale_factor[one];
           const meters_t er =
             (0.055f + 0.065f * (1.0f - lf.numerical_value_in (one))) * u::m;
-          emit_billboard (
-            flame_dl, camera, ep, world_up, er, er * 1.5f,
-            DisplayColor (1.0f, 0.76f, 0.24f),
-            clamp_share (0.98f * blink.numerical_value_in (one) *
-                         (1.0f - lf.numerical_value_in (one)) *
-                         tree.intensity));
+          emit_billboard (flame_dl,
+                          camera,
+                          ep,
+                          world_up,
+                          er,
+                          er * 1.5f,
+                          DisplayColor (1.0f, 0.76f, 0.24f),
+                          clamp_share (0.98f * blink.numerical_value_in (one) *
+                                       (1.0f - lf.numerical_value_in (one)) *
+                                       tree.intensity));
         }
       }
     }
@@ -1017,7 +1044,8 @@ namespace moppe::game {
         tree.intensity.numerical_value_in (one) * scale_factor[one];
       const radians_t seed_ph =
         (hash_share (tree.seed, 5u).numerical_value_in (one) * PI2) * u::rad;
-      const int tongues = dist < 160.0f * u::m ? 18 : (dist < 340.0f * u::m ? 9 : 4);
+      const int tongues =
+        dist < 160.0f * u::m ? 18 : (dist < 340.0f * u::m ? 9 : 4);
       for (int t = 0; t < tongues; ++t) {
         const proportion_t u0 = hash_share (tree.seed, 500u + t);
         const proportion_t u1 = hash_share (tree.seed, 540u + t);
@@ -1035,22 +1063,21 @@ namespace moppe::game {
                    tree.height * (0.48f * u2.numerical_value_in (one) *
                                   iv.numerical_value_in (one)))
                 : (0.08f + 1.65f * u2.numerical_value_in (one)) * u::m;
-        const radians_t tongue_ph = seed_ph + (static_cast<float> (t) * 1.63f) * u::rad;
+        const radians_t tongue_ph =
+          seed_ph + (static_cast<float> (t) * 1.63f) * u::rad;
         const scale_factor_t lick =
-          (0.74f +
-           0.26f *
-             std::sin (seconds_value (time) * (6.4f + 1.3f * (t % 4)) +
-                       radians_value (tongue_ph)) *
-             std::sin (seconds_value (time) * 3.7f +
-                       2.0f * radians_value (tongue_ph))) *
+          (0.74f + 0.26f *
+                     std::sin (seconds_value (time) * (6.4f + 1.3f * (t % 4)) +
+                               radians_value (tongue_ph)) *
+                     std::sin (seconds_value (time) * 3.7f +
+                               2.0f * radians_value (tongue_ph))) *
           scale_factor[one];
         const meters_t flame_h =
           (crown ? (2.6f * u::m + tree.height * 0.42f)
                  : (2.0f + 2.4f * iv.numerical_value_in (one)) * u::m) *
           iv.numerical_value_in (one) * lick.numerical_value_in (one);
-        const meters_t flame_w =
-          (inner_core ? 0.28f : 0.46f) * flame_h *
-          (0.65f + 0.45f * u2.numerical_value_in (one));
+        const meters_t flame_w = (inner_core ? 0.28f : 0.46f) * flame_h *
+                                 (0.65f + 0.45f * u2.numerical_value_in (one));
         const meters_t swirl_x =
           0.42f * u::m *
           std::sin (seconds_value (time) * (5.6f + 1.1f * (t % 3)) +
@@ -1069,18 +1096,25 @@ namespace moppe::game {
             meters_value (foot_y + flame_h * 0.48f),
             meters_value (foot_r) * libm::sin (ang) +
               wv[2] * meters_value (wind_lean) + meters_value (swirl_z))));
-        const direction_t tilt = unit_direction (normalized (Vec3 (
-          wv[0] * 0.42f + meters_value (swirl_x) * 0.35f, 1.0f,
-          wv[2] * 0.42f + meters_value (swirl_z) * 0.35f)));
+        const direction_t tilt = unit_direction (
+          normalized (Vec3 (wv[0] * 0.42f + meters_value (swirl_x) * 0.35f,
+                            1.0f,
+                            wv[2] * 0.42f + meters_value (swirl_z) * 0.35f)));
         // Layer crimson outer tongues, orange mid licks, and pale yellow core.
-        const DisplayColor col =
-          inner_core          ? DisplayColor (1.00f, 0.86f, 0.48f)
-          : (t % 3 == 1)      ? DisplayColor (1.00f, 0.46f, 0.09f)
-                              : DisplayColor (0.90f, 0.17f, 0.03f);
-        const proportion_t alpha = clamp_share (
-          (inner_core ? 0.72f : 0.56f) * tree.intensity);
-        emit_billboard (flame_dl, camera, p, tilt, flame_w * 0.5f,
-                        flame_h * 0.52f, col, alpha);
+        const DisplayColor col = inner_core ? DisplayColor (1.00f, 0.86f, 0.48f)
+                                 : (t % 3 == 1)
+                                   ? DisplayColor (1.00f, 0.46f, 0.09f)
+                                   : DisplayColor (0.90f, 0.17f, 0.03f);
+        const proportion_t alpha =
+          clamp_share ((inner_core ? 0.72f : 0.56f) * tree.intensity);
+        emit_billboard (flame_dl,
+                        camera,
+                        p,
+                        tilt,
+                        flame_w * 0.5f,
+                        flame_h * 0.52f,
+                        col,
+                        alpha);
       }
     }
 

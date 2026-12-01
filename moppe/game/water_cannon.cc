@@ -38,9 +38,8 @@ namespace moppe::game {
           return;
         const direction_t view = direction_of (to_cam);
         const direction_t world_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
-        const direction_t raw_right =
-          unit_direction (cross (direction_value (world_up),
-                                 direction_value (view)));
+        const direction_t raw_right = unit_direction (
+          cross (direction_value (world_up), direction_value (view)));
         const direction_t right =
           length2 (direction_value (raw_right)) < 1e-5f
             ? unit_direction (Vec3 (1.0f, 0.0f, 0.0f))
@@ -104,9 +103,8 @@ namespace moppe::game {
                          radians_t target_yaw,
                          inclination_t target_pitch,
                          seconds_t dt) {
-    const inclination_t clamped_pitch =
-      std::clamp (target_pitch, -0.22f * inclination[u::rad],
-                  0.92f * inclination[u::rad]);
+    const inclination_t clamped_pitch = std::clamp (
+      target_pitch, -0.22f * inclination[u::rad], 0.92f * inclination[u::rad]);
     const radians_t yaw_diff =
       std::remainder (radians_value (target_yaw - equip.cannon_yaw), PI2) *
       u::rad;
@@ -131,9 +129,9 @@ namespace moppe::game {
                                   const velocity_t& incoming,
                                   proportion_t steam_burst) {
     using namespace water_cannon_parts;
-    const speed_t speed = std::min (
-      18.0f * (u::m / u::s),
-      length (velocity_value (incoming)) * 0.45f * (u::m / u::s));
+    const speed_t speed =
+      std::min (18.0f * (u::m / u::s),
+                length (velocity_value (incoming)) * 0.45f * (u::m / u::s));
     // Radial glistening splash droplets exploding outward from impact.
     for (int i = 0; i < 5 && m_splashes.size () < max_splashes; ++i) {
       const radians_t ang =
@@ -165,10 +163,10 @@ namespace moppe::game {
         (next_share (m_rng).numerical_value_in (one) * PI2) * u::rad;
       m_splashes.push_back ({
         .position = shift (at, displacement (Vec3 (0.0f, 0.38f, 0.0f))),
-        .velocity = velocity (Vec3 (
-          1.6f * libm::cos (ang),
-          1.4f + 1.6f * next_share (m_rng).numerical_value_in (one),
-          1.6f * libm::sin (ang))),
+        .velocity = velocity (
+          Vec3 (1.6f * libm::cos (ang),
+                1.4f + 1.6f * next_share (m_rng).numerical_value_in (one),
+                1.6f * libm::sin (ang))),
         .age = 0.0f * u::s,
         .lifetime =
           (0.70f + 0.45f * next_share (m_rng).numerical_value_in (one)) * u::s,
@@ -189,14 +187,16 @@ namespace moppe::game {
           (u::m / u::s);
         m_splashes.push_back ({
           .position = shift (at, displacement (Vec3 (0.0f, 0.45f, 0.0f))),
-          .velocity = velocity (Vec3 (
-            speed_value (spr) * libm::cos (ang),
-            3.4f + 3.6f * next_share (m_rng).numerical_value_in (one),
-            speed_value (spr) * libm::sin (ang))),
+          .velocity = velocity (
+            Vec3 (speed_value (spr) * libm::cos (ang),
+                  3.4f + 3.6f * next_share (m_rng).numerical_value_in (one),
+                  speed_value (spr) * libm::sin (ang))),
           .age = 0.0f * u::s,
           .lifetime =
-            (1.25f + 0.85f * next_share (m_rng).numerical_value_in (one)) * u::s,
-          .radius = (1.30f + 1.25f * steam_burst.numerical_value_in (one)) * u::m,
+            (1.25f + 0.85f * next_share (m_rng).numerical_value_in (one)) *
+            u::s,
+          .radius =
+            (1.30f + 1.25f * steam_burst.numerical_value_in (one)) * u::m,
           .steam = true,
           .droplet = false,
         });
@@ -243,15 +243,14 @@ namespace moppe::game {
         m_emit_accum -= emit_interval;
         if (m_packets.size () >= max_packets)
           m_packets.erase (m_packets.begin ());
-        const velocity_t jitter = velocity (Vec3 (
-          (next_share (m_rng).numerical_value_in (one) - 0.5f) * 0.55f,
-          (next_share (m_rng).numerical_value_in (one) - 0.5f) * 0.55f,
-          (next_share (m_rng).numerical_value_in (one) - 0.5f) * 0.55f));
-        const velocity_t launch =
-          source.carrier_velocity +
-          velocity (direction_value (nozzle.direction) *
-                    speed_value (source.muzzle_speed)) +
-          jitter;
+        const velocity_t jitter = velocity (
+          Vec3 ((next_share (m_rng).numerical_value_in (one) - 0.5f) * 0.55f,
+                (next_share (m_rng).numerical_value_in (one) - 0.5f) * 0.55f,
+                (next_share (m_rng).numerical_value_in (one) - 0.5f) * 0.55f));
+        const velocity_t launch = source.carrier_velocity +
+                                  velocity (direction_value (nozzle.direction) *
+                                            speed_value (source.muzzle_speed)) +
+                                  jitter;
         m_packets.push_back ({
           .position = nozzle.origin,
           .velocity = launch,
@@ -273,7 +272,8 @@ namespace moppe::game {
       pkt.age += dt;
       if (pkt.age >= pkt.lifetime)
         continue;
-      const speed_t spd = length (velocity_value (pkt.velocity)) * (u::m / u::s);
+      const speed_t spd =
+        length (velocity_value (pkt.velocity)) * (u::m / u::s);
       const scale_factor_t drag =
         (0.013f * speed_value (spd) * dt_s.numerical_value_in (one)) *
         scale_factor[one];
@@ -284,10 +284,9 @@ namespace moppe::game {
         dt_s.numerical_value_in (one));
       const velocity_t next_v =
         pkt.velocity * (1.0f - drag.numerical_value_in (one)) + wind_gravity;
-      const position_t next_p =
-        shift (pkt.position,
-               displacement (velocity_value (next_v) *
-                             dt_s.numerical_value_in (one)));
+      const position_t next_p = shift (
+        pkt.position,
+        displacement (velocity_value (next_v) * dt_s.numerical_value_in (one)));
       pkt.position = next_p;
       pkt.velocity = next_v;
 
@@ -298,9 +297,9 @@ namespace moppe::game {
           (next_share (m_rng).numerical_value_in (one) * PI2) * u::rad;
         m_splashes.push_back ({
           .position = pkt.position,
-          .velocity = velocity (velocity_value (next_v) * 0.55f +
-                                Vec3 (2.2f * libm::cos (ang), 0.6f,
-                                      2.2f * libm::sin (ang))),
+          .velocity = velocity (
+            velocity_value (next_v) * 0.55f +
+            Vec3 (2.2f * libm::cos (ang), 0.6f, 2.2f * libm::sin (ang))),
           .age = 0.0f * u::s,
           .lifetime = 0.35f * u::s,
           .radius = 0.08f * u::m,
@@ -311,24 +310,26 @@ namespace moppe::game {
 
       // Mid-air crown fire dousing as the jet blasts through burning trees.
       const proportion_t crown_steam = wildfire.douse (
-        pkt.position, 3.6f * u::m,
-        (0.75f * dt_s.numerical_value_in (one)) * proportion[one], period);
+        pkt.position,
+        3.6f * u::m,
+        (0.75f * dt_s.numerical_value_in (one)) * proportion[one],
+        period);
       if (crown_steam > 0.12f * proportion[one] &&
           next_share (m_rng) < 0.28f * proportion[one])
         spawn_impact (pkt.position, pkt.velocity, crown_steam);
 
-      const meters_t ground_y =
-        terrain::surface_elevation_value (ground.elevation (plan (pkt.position))) *
-        u::m;
+      const meters_t ground_y = terrain::surface_elevation_value (
+                                  ground.elevation (plan (pkt.position))) *
+                                u::m;
       const meters_t pkt_y =
         static_cast<float> (position_value (next_p)[1]) * u::m;
       if (pkt_y <= ground_y + 0.08f * u::m) {
-        const position_t hit = position (
-          Vec3 (static_cast<float> (position_value (next_p)[0]),
-                meters_value (ground_y + 0.05f * u::m),
-                static_cast<float> (position_value (next_p)[2])));
-        const proportion_t steam = wildfire.douse (
-          hit, 4.8f * u::m, 0.14f * proportion[one], period);
+        const position_t hit =
+          position (Vec3 (static_cast<float> (position_value (next_p)[0]),
+                          meters_value (ground_y + 0.05f * u::m),
+                          static_cast<float> (position_value (next_p)[2])));
+        const proportion_t steam =
+          wildfire.douse (hit, 4.8f * u::m, 0.14f * proportion[one], period);
         if (next_share (m_rng) < 0.60f * proportion[one] ||
             steam > 0.06f * proportion[one])
           spawn_impact (hit, pkt.velocity, steam);
@@ -347,19 +348,21 @@ namespace moppe::game {
       const scale_factor_t step_s = dt_s;
       velocity_t v = s.velocity;
       if (s.droplet) {
-        v = (v + velocity (Vec3 (0.0f, -9.81f * step_s.numerical_value_in (one),
-                                 0.0f))) *
+        v = (v + velocity (Vec3 (
+                   0.0f, -9.81f * step_s.numerical_value_in (one), 0.0f))) *
             (1.0f - 0.55f * step_s.numerical_value_in (one));
       } else if (s.steam) {
-        v = (v + velocity (Vec3 (
-                   static_cast<float> (direction_value (wind_dir)[0]) * 1.8f,
+        v =
+          (v +
+           velocity (
+             Vec3 (static_cast<float> (direction_value (wind_dir)[0]) * 1.8f,
                    1.5f,
                    static_cast<float> (direction_value (wind_dir)[2]) * 1.8f) *
-                 step_s.numerical_value_in (one))) *
-            (1.0f - 0.72f * step_s.numerical_value_in (one));
+             step_s.numerical_value_in (one))) *
+          (1.0f - 0.72f * step_s.numerical_value_in (one));
       } else {
-        v = (v + velocity (Vec3 (0.0f, -1.1f * step_s.numerical_value_in (one),
-                                 0.0f))) *
+        v = (v + velocity (Vec3 (
+                   0.0f, -1.1f * step_s.numerical_value_in (one), 0.0f))) *
             (1.0f - 1.35f * step_s.numerical_value_in (one));
       }
       s.position = shift (
@@ -380,8 +383,7 @@ namespace moppe::game {
       return;
     // Keep glistening foam clearly legible at twilight/night under moonlight
     // and firelight, not crushed to flat dark grey.
-    const proportion_t lit_level =
-      0.55f * proportion[one] + 0.45f * daylight;
+    const proportion_t lit_level = 0.55f * proportion[one] + 0.45f * daylight;
     const scale_factor_t lv =
       lit_level.numerical_value_in (one) * scale_factor[one];
 
@@ -413,7 +415,8 @@ namespace moppe::game {
       // from their flight vector; break the coherent tube smoothly into spray
       // puffs on extreme kinks while preserving wavy arcs when bouncing on
       // the pogo stick.
-      const speed_t spd_a = length (velocity_value (a.velocity)) * (u::m / u::s);
+      const speed_t spd_a =
+        length (velocity_value (a.velocity)) * (u::m / u::s);
       const direction_t seg_dir = direction_of (seg);
       const direction_t vel_dir =
         spd_a > 0.1f * (u::m / u::s)
@@ -425,7 +428,8 @@ namespace moppe::game {
                                      direction_value (vel_dir)) -
                      0.10f) /
                       0.45f,
-                    0.0f, 1.0f) *
+                    0.0f,
+                    1.0f) *
         proportion[one];
       if (align <= 0.02f * proportion[one])
         continue;
@@ -434,10 +438,8 @@ namespace moppe::game {
         std::clamp (seconds_value (a.age) / 1.5f, 0.0f, 1.0f) * proportion[one];
       const proportion_t tb =
         std::clamp (seconds_value (b.age) / 1.5f, 0.0f, 1.0f) * proportion[one];
-      const scale_factor_t fa =
-        ta.numerical_value_in (one) * scale_factor[one];
-      const scale_factor_t fb =
-        tb.numerical_value_in (one) * scale_factor[one];
+      const scale_factor_t fa = ta.numerical_value_in (one) * scale_factor[one];
+      const scale_factor_t fb = tb.numerical_value_in (one) * scale_factor[one];
       const scale_factor_t coh =
         align.numerical_value_in (one) * scale_factor[one];
       const scale_factor_t pulse_a =
@@ -450,60 +452,73 @@ namespace moppe::game {
         scale_factor[one];
 
       // Wide foaming mist envelope tearing off the pressurized stream.
-      const meters_t outer_a =
-        (0.13f + 0.78f * fa.numerical_value_in (one)) *
-        a.width_scale.numerical_value_in (one) * u::m;
-      const meters_t outer_b =
-        (0.13f + 0.78f * fb.numerical_value_in (one)) *
-        b.width_scale.numerical_value_in (one) * u::m;
+      const meters_t outer_a = (0.13f + 0.78f * fa.numerical_value_in (one)) *
+                               a.width_scale.numerical_value_in (one) * u::m;
+      const meters_t outer_b = (0.13f + 0.78f * fb.numerical_value_in (one)) *
+                               b.width_scale.numerical_value_in (one) * u::m;
       const DisplayColor mist_col (0.76f * lv.numerical_value_in (one),
                                    0.92f * lv.numerical_value_in (one),
                                    1.00f * lv.numerical_value_in (one));
-      emit_jet_segment (
-        dl, camera, a.position, b.position, outer_a, outer_b, mist_col, mist_col,
-        (0.46f * coh.numerical_value_in (one) *
-         (1.0f - 0.42f * fa.numerical_value_in (one)) *
-         pulse_a.numerical_value_in (one)) *
-          proportion[one],
-        (0.46f * coh.numerical_value_in (one) *
-         (1.0f - 0.42f * fb.numerical_value_in (one)) *
-         pulse_b.numerical_value_in (one)) *
-          proportion[one]);
+      emit_jet_segment (dl,
+                        camera,
+                        a.position,
+                        b.position,
+                        outer_a,
+                        outer_b,
+                        mist_col,
+                        mist_col,
+                        (0.46f * coh.numerical_value_in (one) *
+                         (1.0f - 0.42f * fa.numerical_value_in (one)) *
+                         pulse_a.numerical_value_in (one)) *
+                          proportion[one],
+                        (0.46f * coh.numerical_value_in (one) *
+                         (1.0f - 0.42f * fb.numerical_value_in (one)) *
+                         pulse_b.numerical_value_in (one)) *
+                          proportion[one]);
 
       // Crisp translucent aqua-white pressurized core that atomizes downrange.
-      const meters_t core_a =
-        (0.07f + 0.24f * fa.numerical_value_in (one)) *
-        a.width_scale.numerical_value_in (one) * u::m;
-      const meters_t core_b =
-        (0.07f + 0.24f * fb.numerical_value_in (one)) *
-        b.width_scale.numerical_value_in (one) * u::m;
+      const meters_t core_a = (0.07f + 0.24f * fa.numerical_value_in (one)) *
+                              a.width_scale.numerical_value_in (one) * u::m;
+      const meters_t core_b = (0.07f + 0.24f * fb.numerical_value_in (one)) *
+                              b.width_scale.numerical_value_in (one) * u::m;
       const DisplayColor core_a_col (
-        std::min (1.0f, (0.64f + 0.32f * fa.numerical_value_in (one)) *
-                          lv.numerical_value_in (one) *
-                          pulse_a.numerical_value_in (one)),
-        std::min (1.0f, (0.88f + 0.11f * fa.numerical_value_in (one)) *
-                          lv.numerical_value_in (one) *
-                          pulse_a.numerical_value_in (one)),
-        std::min (1.0f, 1.00f * lv.numerical_value_in (one) *
-                          pulse_a.numerical_value_in (one)));
+        std::min (1.0f,
+                  (0.64f + 0.32f * fa.numerical_value_in (one)) *
+                    lv.numerical_value_in (one) *
+                    pulse_a.numerical_value_in (one)),
+        std::min (1.0f,
+                  (0.88f + 0.11f * fa.numerical_value_in (one)) *
+                    lv.numerical_value_in (one) *
+                    pulse_a.numerical_value_in (one)),
+        std::min (1.0f,
+                  1.00f * lv.numerical_value_in (one) *
+                    pulse_a.numerical_value_in (one)));
       const DisplayColor core_b_col (
-        std::min (1.0f, (0.64f + 0.32f * fb.numerical_value_in (one)) *
-                          lv.numerical_value_in (one) *
-                          pulse_b.numerical_value_in (one)),
-        std::min (1.0f, (0.88f + 0.11f * fb.numerical_value_in (one)) *
-                          lv.numerical_value_in (one) *
-                          pulse_b.numerical_value_in (one)),
-        std::min (1.0f, 1.00f * lv.numerical_value_in (one) *
-                          pulse_b.numerical_value_in (one)));
-      emit_jet_segment (
-        dl, camera, a.position, b.position, core_a, core_b, core_a_col,
-        core_b_col,
-        (0.88f * coh.numerical_value_in (one) *
-         (1.0f - 0.55f * fa.numerical_value_in (one))) *
-          proportion[one],
-        (0.88f * coh.numerical_value_in (one) *
-         (1.0f - 0.55f * fb.numerical_value_in (one))) *
-          proportion[one]);
+        std::min (1.0f,
+                  (0.64f + 0.32f * fb.numerical_value_in (one)) *
+                    lv.numerical_value_in (one) *
+                    pulse_b.numerical_value_in (one)),
+        std::min (1.0f,
+                  (0.88f + 0.11f * fb.numerical_value_in (one)) *
+                    lv.numerical_value_in (one) *
+                    pulse_b.numerical_value_in (one)),
+        std::min (1.0f,
+                  1.00f * lv.numerical_value_in (one) *
+                    pulse_b.numerical_value_in (one)));
+      emit_jet_segment (dl,
+                        camera,
+                        a.position,
+                        b.position,
+                        core_a,
+                        core_b,
+                        core_a_col,
+                        core_b_col,
+                        (0.88f * coh.numerical_value_in (one) *
+                         (1.0f - 0.55f * fa.numerical_value_in (one))) *
+                          proportion[one],
+                        (0.88f * coh.numerical_value_in (one) *
+                         (1.0f - 0.55f * fb.numerical_value_in (one))) *
+                          proportion[one]);
     }
 
     // Layer 2: Aerated foaming breakup puffs expanding along the arc.
@@ -514,14 +529,17 @@ namespace moppe::game {
       const proportion_t t =
         std::clamp (seconds_value (pkt.age) / 1.5f, 0.0f, 1.0f) *
         proportion[one];
-      const scale_factor_t tv =
-        t.numerical_value_in (one) * scale_factor[one];
+      const scale_factor_t tv = t.numerical_value_in (one) * scale_factor[one];
       const meters_t r = (0.20f + 0.88f * tv.numerical_value_in (one)) *
                          pkt.width_scale.numerical_value_in (one) * u::m;
       const DisplayColor spray (0.82f * lv.numerical_value_in (one),
                                 0.94f * lv.numerical_value_in (one),
                                 1.00f * lv.numerical_value_in (one));
-      emit_puff (dl, camera, pkt.position, r, spray,
+      emit_puff (dl,
+                 camera,
+                 pkt.position,
+                 r,
+                 spray,
                  (0.40f * (1.0f - 0.40f * tv.numerical_value_in (one))) *
                    proportion[one]);
     }
@@ -531,15 +549,18 @@ namespace moppe::game {
       const proportion_t p =
         std::clamp ((s.age / s.lifetime).numerical_value_in (one), 0.0f, 1.0f) *
         proportion[one];
-      const scale_factor_t pv =
-        p.numerical_value_in (one) * scale_factor[one];
+      const scale_factor_t pv = p.numerical_value_in (one) * scale_factor[one];
       if (s.droplet) {
         const meters_t r =
           s.radius * (1.0f - 0.40f * pv.numerical_value_in (one));
         const DisplayColor drop (0.86f * lv.numerical_value_in (one),
                                  0.96f * lv.numerical_value_in (one),
                                  1.00f * lv.numerical_value_in (one));
-        emit_puff (dl, camera, s.position, r, drop,
+        emit_puff (dl,
+                   camera,
+                   s.position,
+                   r,
+                   drop,
                    (0.92f * (1.0f - pv.numerical_value_in (one))) *
                      proportion[one]);
       } else if (s.steam) {
@@ -548,7 +569,11 @@ namespace moppe::game {
         const DisplayColor steam (0.94f * lv.numerical_value_in (one),
                                   0.95f * lv.numerical_value_in (one),
                                   0.97f * lv.numerical_value_in (one));
-        emit_puff (dl, camera, s.position, r, steam,
+        emit_puff (dl,
+                   camera,
+                   s.position,
+                   r,
+                   steam,
                    (0.72f * std::sin (pv.numerical_value_in (one) * PI)) *
                      proportion[one]);
       } else {
@@ -557,7 +582,11 @@ namespace moppe::game {
         const DisplayColor mist (0.80f * lv.numerical_value_in (one),
                                  0.93f * lv.numerical_value_in (one),
                                  1.00f * lv.numerical_value_in (one));
-        emit_puff (dl, camera, s.position, r, mist,
+        emit_puff (dl,
+                   camera,
+                   s.position,
+                   r,
+                   mist,
                    (0.52f * (1.0f - pv.numerical_value_in (one)) *
                     (1.0f - 0.25f * pv.numerical_value_in (one))) *
                      proportion[one]);

@@ -415,8 +415,9 @@ namespace moppe::game {
 
     if (link->heard_elsewhere ()) {
       const std::optional<WorldSummary> other = link->elsewhere_world ();
-      const std::string note = other ? describe_world_mismatch (world, *other)
-                                     : "Someone is playing, but in another world";
+      const std::string note = other
+                                 ? describe_world_mismatch (world, *other)
+                                 : "Someone is playing, but in another world";
       if (arrived.empty () && peers.empty ()) {
         if (!elsewhere || note != elsewhere_note) {
           elsewhere = true;

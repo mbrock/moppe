@@ -623,8 +623,7 @@ namespace moppe::terrain {
                            .waterfall_parameters = waterfall_parameters,
                            .body_traversed = std::vector<std::uint8_t> (
                              census.domain ().size (), 0) };
-    spatial::LargeVector<RiverReachId> reach_by_cell (count,
-                                                      RiverReach::no_id);
+    spatial::LargeVector<RiverReachId> reach_by_cell (count, RiverReach::no_id);
     for (std::uint32_t start = 0; start < count; ++start) {
       if (!eligible[start] || reach_by_cell[start] != RiverReach::no_id ||
           (river_donors[start] == 1 && body_at_spill[start] == no_water_body))

@@ -35,11 +35,11 @@ namespace moppe::game {
 
   // A finished-world cache is a directory of typed Arrow fields plus compact
   // topology. It contains every renderer-free artifact GeneratedWorld owns.
-  std::unique_ptr<GeneratedWorld>
-  try_load_world_cache (WorldParams params,
-                        terrain::WorldRecipe recipe,
-                        const std::string& directory,
-                        WorldCacheLoadMode load_mode = WorldCacheLoadMode::Full);
+  std::unique_ptr<GeneratedWorld> try_load_world_cache (
+    WorldParams params,
+    terrain::WorldRecipe recipe,
+    const std::string& directory,
+    WorldCacheLoadMode load_mode = WorldCacheLoadMode::Full);
 
   void save_world_cache (const GeneratedWorld& world,
                          const std::string& directory);

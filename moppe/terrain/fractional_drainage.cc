@@ -485,8 +485,8 @@ namespace moppe::terrain {
       std::vector<FractionalFlowRoute> routes (lattice.size ());
       spatial::LargeVector<DrainageDirection> directions (
         lattice.size (), 0.0f * drainage_direction[mp_units::angular::radian]);
-      spatial::LargeVector<slope_t> slopes (lattice.size (),
-                                            0.0f * terrain_slope[mp_units::one]);
+      spatial::LargeVector<slope_t> slopes (
+        lattice.size (), 0.0f * terrain_slope[mp_units::one]);
       spatial::LargeVector<Vec3> unit_directions (lattice.size (), Vec3 ());
 
       if (backend) {
@@ -561,14 +561,14 @@ namespace moppe::terrain {
         Vec3 () * channel_area_flux[mp_units::si::metre * mp_units::si::metre]);
       std::vector<CellIndex> order = accumulate (
         lattice, routes, unit_directions, areas, tangents, area_fluxes);
-      return FractionalDrainage (
-        FractionalFlowDomain (
-          std::move (lattice), std::move (routes), std::move (order)),
-        std::move (directions),
-        std::move (slopes),
-        std::move (areas),
-        std::move (tangents),
-        std::move (area_fluxes));
+      return FractionalDrainage (FractionalFlowDomain (std::move (lattice),
+                                                       std::move (routes),
+                                                       std::move (order)),
+                                 std::move (directions),
+                                 std::move (slopes),
+                                 std::move (areas),
+                                 std::move (tangents),
+                                 std::move (area_fluxes));
     }
   }
 

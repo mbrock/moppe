@@ -452,28 +452,28 @@ namespace moppe::game {
     }
 
     // Firefighting: two-handed braced stance holding the pistol-grip nozzle
-    // out along the spray aim direction on the right side (index 0, -chest_right)
-    // so the hose sweeps cleanly past the right hip without clipping the torso.
+    // out along the spray aim direction on the right side (index 0,
+    // -chest_right) so the hose sweeps cleanly past the right hip without
+    // clipping the torso.
     if (walker.hose) {
       const direction_t aim =
         unit_direction (normalized (direction_value (walker.hose->aim)));
       const meters_t buzz =
         walker.hose->spraying
-          ? 0.004f * libm::sin (radians_t (seconds_value (time) * 52.0f * u::rad)) *
+          ? 0.004f *
+              libm::sin (radians_t (seconds_value (time) * 52.0f * u::rad)) *
               u::m
           : 0.0f * u::m;
       const direction_t right_dir = unit_direction (-chest_right);
       const direction_t up_dir = unit_direction (chest_up);
-      const position_t grip =
-        k.chest +
-        quantity_cast<isq::position_vector> (
-          along (aim, 0.42f * u::m) + along (right_dir, 0.25f * u::m) +
-          along (up_dir, -0.08f * u::m + buzz));
+      const position_t grip = k.chest + quantity_cast<isq::position_vector> (
+                                          along (aim, 0.42f * u::m) +
+                                          along (right_dir, 0.25f * u::m) +
+                                          along (up_dir, -0.08f * u::m + buzz));
       const position_t fore =
-        grip +
-        quantity_cast<isq::position_vector> (
-          along (aim, 0.16f * u::m) + along (right_dir, -0.05f * u::m) +
-          along (up_dir, 0.04f * u::m));
+        grip + quantity_cast<isq::position_vector> (
+                 along (aim, 0.16f * u::m) + along (right_dir, -0.05f * u::m) +
+                 along (up_dir, 0.04f * u::m));
       k.wrist[0] = grip;
       k.elbow[0] = bend (k.shoulder[0],
                          k.wrist[0],

@@ -487,9 +487,8 @@ namespace moppe {
         // Stage a dramatic live firefighting scene right ahead of the truck.
         const mov::Car& truck = session ().fire_truck ();
         const position_t ahead =
-          truck.position () +
-          quantity_cast<isq::position_vector> (
-            along (truck.forward (), 28.0f * u::m));
+          truck.position () + quantity_cast<isq::position_vector> (
+                                along (truck.forward (), 28.0f * u::m));
         m_wildfire.clear ();
         m_wildfire.ignite_near (
           world_ground (), m_trunk_field, ahead, 24.0f * u::m, 6);
@@ -520,8 +519,8 @@ namespace moppe {
             (static_cast<float> (displacement_value (to)[1]) + 2.8f - 2.95f) *
             u::m;
           const seconds_t flight = horiz / (33.0f * (u::m / u::s));
-          const meters_t drop =
-            0.5f * 9.81f * seconds_value (flight) * seconds_value (flight) * u::m;
+          const meters_t drop = 0.5f * 9.81f * seconds_value (flight) *
+                                seconds_value (flight) * u::m;
           m_fire_truck_equip.cannon_yaw =
             -libm::atan2 (along_l, std::max (1.0f * u::m, along_f));
           m_fire_truck_equip.cannon_pitch =
@@ -554,8 +553,8 @@ namespace moppe {
         if (!m_wildfire.trees ().empty ()) {
           const displacement_t to = quantity_cast<isq::displacement> (
             m_wildfire.trees ().front ().root - stand);
-          const displacement_t level = displacement (
-            Vec3 (displacement_value (to)[0], 0.0f, displacement_value (to)[2]));
+          const displacement_t level = displacement (Vec3 (
+            displacement_value (to)[0], 0.0f, displacement_value (to)[2]));
           if (level.magnitude () > 0.01f * u::m)
             face = direction_of (level);
         }
@@ -613,12 +612,13 @@ namespace moppe {
           meters_t best_depth =
             wg.water_depth (best_wp).numerical_value_in (u::m) * u::m;
           for (int k = 0; k < 16; ++k) {
-            const radians_t ang = (static_cast<float> (k) / 16.0f * PI2) * u::rad;
-            const plan_position_t cand = plan_position (
-              meters_value (x_of (plan (boat.position ()))) +
-                35.0f * libm::cos (ang),
-              meters_value (z_of (plan (boat.position ()))) +
-                35.0f * libm::sin (ang));
+            const radians_t ang =
+              (static_cast<float> (k) / 16.0f * PI2) * u::rad;
+            const plan_position_t cand =
+              plan_position (meters_value (x_of (plan (boat.position ()))) +
+                               35.0f * libm::cos (ang),
+                             meters_value (z_of (plan (boat.position ()))) +
+                               35.0f * libm::sin (ang));
             const meters_t d =
               wg.water_depth (cand).numerical_value_in (u::m) * u::m;
             if (d > best_depth && !wg.frozen_water (cand)) {
@@ -636,9 +636,8 @@ namespace moppe {
           // Fly straight over the blazing forest stand near the trailhead,
           // dropping a torrential curtain of water directly onto the flames.
           position_t fire_center =
-            heli.position () +
-            quantity_cast<isq::position_vector> (
-              along (heli.forward (), 34.0f * u::m));
+            heli.position () + quantity_cast<isq::position_vector> (
+                                 along (heli.forward (), 34.0f * u::m));
           if (!m_wildfire.trees ().empty ()) {
             fire_center = m_wildfire.trees ().front ().root;
           } else {
@@ -660,9 +659,8 @@ namespace moppe {
         heli.place (hover_at, heading);
         mov::Helicopter::State hs = heli.state ();
         hs.body.position = position_value (hover_at);
-        hs.body.linear_velocity =
-          scooping ? direction_value (heading) * 3.5f
-                   : direction_value (heading) * 6.0f;
+        hs.body.linear_velocity = scooping ? direction_value (heading) * 3.5f
+                                           : direction_value (heading) * 6.0f;
         hs.rotor = 1.0f * proportion[one];
         hs.parked = false;
         hs.grounded = false;

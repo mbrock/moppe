@@ -409,7 +409,11 @@ namespace moppe {
           break;
         case Mark::FireTruck:
           // Forward-control cab, rear tank box, roof ladder, and twin wheels.
-          polygon ({ { -12, -1 }, { 12, -1 }, { 12, 7 }, { 5, 7 }, { 5, 8 },
+          polygon ({ { -12, -1 },
+                     { 12, -1 },
+                     { 12, 7 },
+                     { 5, 7 },
+                     { 5, 8 },
                      { -12, 8 } });
           stroke ({ -11, 9.5f }, { 4, 9.5f }, 1.4f);
           stroke ({ 7, 8 }, { 10, 8 }, 1.6f);
