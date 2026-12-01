@@ -138,7 +138,8 @@ namespace moppe {
                       frame.lighting.time,
                       70.0f * u::m,
                       places_period (),
-                      0);
+                      0,
+                      true);
       m_signs.cast_shadow (r);
       m_company.cast_shadows (r, m_caster_dl);
       r.end_shadow_casters ();
@@ -375,8 +376,10 @@ namespace moppe {
                       m_blob,
                       surface (),
                       world_ground ());
-      m_wildfire.draw_char_and_embers (
-        m_world_dl, frame.camera.position, frame.lighting.time, places_period ());
+      m_wildfire.draw_char_and_embers (m_world_dl,
+                                       frame.camera.position,
+                                       frame.lighting.time,
+                                       places_period ());
 
       r.draw_list (m_world_dl, 0x0001);
     }

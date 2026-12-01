@@ -10,20 +10,56 @@ namespace moppe::game::roe_deer_model {
   // Assemblies, each in its own frame.
   inline constexpr model_mesh::Mesh body { "roe_deer", 0u,     7682u,
                                            0u,         15360u, false };
-  inline constexpr model_mesh::Mesh fore_lower { "roe_deer", 7682u, 246u,
-                                                 15360u,     480u,  false };
-  inline constexpr model_mesh::Mesh fore_upper { "roe_deer", 7928u, 178u,
-                                                 15840u,     352u,  false };
-  inline constexpr model_mesh::Mesh head { "roe_deer", 8106u,  5358u,
-                                           16192u,     10672u, false };
-  inline constexpr model_mesh::Mesh hind_lower { "roe_deer", 13464u, 246u,
-                                                 26864u,     480u,   false };
-  inline constexpr model_mesh::Mesh hind_upper { "roe_deer", 13710u, 178u,
-                                                 27344u,     352u,   false };
-  inline constexpr model_mesh::Mesh neck { "roe_deer", 13888u, 562u,
-                                           27696u,     1120u,  false };
-  inline constexpr model_mesh::Mesh tail { "roe_deer", 14450u, 86u,
-                                           28816u,     168u,   false };
+  inline constexpr model_mesh::Mesh body_far { "roe_deer", 7682u, 128u,
+                                               15360u,     252u,  false };
+  inline constexpr model_mesh::Mesh body_mid { "roe_deer", 7810u, 482u,
+                                               15612u,     960u,  false };
+  inline constexpr model_mesh::Mesh fore_lower { "roe_deer", 8292u, 246u,
+                                                 16572u,     480u,  false };
+  inline constexpr model_mesh::Mesh fore_lower_far { "roe_deer", 8538u, 72u,
+                                                     17052u,     132u,  false };
+  inline constexpr model_mesh::Mesh fore_lower_mid { "roe_deer", 8610u, 72u,
+                                                     17184u,     132u,  false };
+  inline constexpr model_mesh::Mesh fore_upper { "roe_deer", 8682u, 178u,
+                                                 17316u,     352u,  false };
+  inline constexpr model_mesh::Mesh fore_upper_far { "roe_deer", 8860u, 48u,
+                                                     17668u,     92u,   false };
+  inline constexpr model_mesh::Mesh fore_upper_mid { "roe_deer", 8908u, 48u,
+                                                     17760u,     92u,   false };
+  inline constexpr model_mesh::Mesh head { "roe_deer", 8956u,  5358u,
+                                           17852u,     10672u, false };
+  inline constexpr model_mesh::Mesh head_far { "roe_deer", 14314u, 208u,
+                                               28524u,     380u,   false };
+  inline constexpr model_mesh::Mesh head_mid { "roe_deer", 14522u, 690u,
+                                               28904u,     1336u,  false };
+  inline constexpr model_mesh::Mesh hind_lower { "roe_deer", 15212u, 246u,
+                                                 30240u,     480u,   false };
+  inline constexpr model_mesh::Mesh hind_lower_far {
+    "roe_deer", 15458u, 72u, 30720u, 132u, false
+  };
+  inline constexpr model_mesh::Mesh hind_lower_mid {
+    "roe_deer", 15530u, 72u, 30852u, 132u, false
+  };
+  inline constexpr model_mesh::Mesh hind_upper { "roe_deer", 15602u, 178u,
+                                                 30984u,     352u,   false };
+  inline constexpr model_mesh::Mesh hind_upper_far {
+    "roe_deer", 15780u, 48u, 31336u, 92u, false
+  };
+  inline constexpr model_mesh::Mesh hind_upper_mid {
+    "roe_deer", 15828u, 48u, 31428u, 92u, false
+  };
+  inline constexpr model_mesh::Mesh neck { "roe_deer", 15876u, 562u,
+                                           31520u,     1120u,  false };
+  inline constexpr model_mesh::Mesh neck_far { "roe_deer", 16438u, 40u,
+                                               32640u,     76u,    false };
+  inline constexpr model_mesh::Mesh neck_mid { "roe_deer", 16478u, 142u,
+                                               32716u,     280u,   false };
+  inline constexpr model_mesh::Mesh tail { "roe_deer", 16620u, 86u,
+                                           32996u,     168u,   false };
+  inline constexpr model_mesh::Mesh tail_far { "roe_deer", 16706u, 20u,
+                                               33164u,     36u,    false };
+  inline constexpr model_mesh::Mesh tail_mid { "roe_deer", 16726u, 20u,
+                                               33200u,     36u,    false };
 
   // Points in model space.
   inline const Vec3 carpus (0.08f, 0.27f, 0.285f);

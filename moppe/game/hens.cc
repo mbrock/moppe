@@ -494,37 +494,71 @@ namespace moppe::game {
 
   namespace {
     namespace hen_parts {
+      struct BirdTiers {
+        std::array<const model_mesh::Mesh*, 3> tier;
+      };
+
       struct BirdBuild {
-        const model_mesh::Mesh* body;
-        const model_mesh::Mesh* head;
-        const model_mesh::Mesh* leg;
+        BirdTiers body, head, leg;
         Vec3 neck, hip;
       };
 
       const BirdBuild& build_of (Bird::Kind kind) {
         static const BirdBuild builds[3] = {
-          { &hen_model::body,
-            &hen_model::head,
-            &hen_model::leg,
+          { { { &hen_model::body,
+                &hen_model::body_mid,
+                &hen_model::body_far } },
+            { { &hen_model::head,
+                &hen_model::head_mid,
+                &hen_model::head_far } },
+            { { &hen_model::leg, &hen_model::leg_mid, &hen_model::leg_far } },
             hen_model::neck,
             hen_model::hip },
-          { &rooster_model::body,
-            &rooster_model::head,
-            &rooster_model::leg,
+          { { { &rooster_model::body,
+                &rooster_model::body_mid,
+                &rooster_model::body_far } },
+            { { &rooster_model::head,
+                &rooster_model::head_mid,
+                &rooster_model::head_far } },
+            { { &rooster_model::leg,
+                &rooster_model::leg_mid,
+                &rooster_model::leg_far } },
             rooster_model::neck,
             rooster_model::hip },
-          { &chick_model::body,
-            &chick_model::head,
-            &chick_model::leg,
+          { { { &chick_model::body,
+                &chick_model::body_mid,
+                &chick_model::body_far } },
+            { { &chick_model::head,
+                &chick_model::head_mid,
+                &chick_model::head_far } },
+            { { &chick_model::leg,
+                &chick_model::leg_mid,
+                &chick_model::leg_far } },
             chick_model::neck,
             chick_model::hip },
         };
         return builds[static_cast<int> (kind)];
       }
 
-      struct BirdMeshes {
+      struct BirdTierMeshes {
         render::MeshPtr body, head, leg;
       };
+
+      struct BirdMeshes {
+        std::array<BirdTierMeshes, 3> tier;
+      };
+
+      constexpr meters_t bird_detail = 0.012f * u::m;
+
+      int bird_tier (meters_t distance, magnitude_t focal) {
+        if (focal <= 0.0f * one)
+          return 0;
+        const magnitude_t pixels =
+          bird_detail * focal / std::max (distance, 0.5f * u::m);
+        if (pixels >= 1.0f * one)
+          return 0;
+        return 3.0f * pixels >= 1.0f * one ? 1 : 2;
+      }
     }
   }
 
@@ -544,12 +578,14 @@ namespace moppe::game {
       std::array<BirdMeshes, 3> out;
       for (int k = 0; k < 3; ++k) {
         const BirdBuild& b = build_of (static_cast<Bird::Kind> (k));
-        out[k] = { model_mesh::bake (r, *b.body),
-                   model_mesh::bake (r, *b.head),
-                   model_mesh::bake (r, *b.leg) };
+        for (int t = 0; t < 3; ++t)
+          out[k].tier[t] = { model_mesh::bake (r, *b.body.tier[t]),
+                             model_mesh::bake (r, *b.head.tier[t]),
+                             model_mesh::bake (r, *b.leg.tier[t]) };
       }
       return out;
     }();
+    const magnitude_t focal = r.scene_focal_pixels () * one;
     // Which way of turning about x brings the beak down.
     const Vec3 x_axis (1, 0, 0);
     const float down = Mat4::rotation (0.3f * u::rad, x_axis)
@@ -559,12 +595,17 @@ namespace moppe::game {
     for (std::size_t i = 0; i < birds.size (); ++i) {
       const Bird& b = birds[i];
       const displacement_t lap = laps_toward (b.position, camera, period);
-      const displacement_t to = b.position + shift (lap) - camera;
+      const position_t at_world = b.position + shift (lap);
+      const displacement_t to = at_world - camera;
       if (dot (to, to) > reach * reach ||
           quantity_cast<isq::length> (dot (to, forward)) < -1.0f * u::m)
         continue;
+      if (!r.in_scene (at_world, 1.0f * u::m))
+        continue;
+      const meters_t distance = length (displacement_value (to)) * u::m;
       const BirdBuild& build = build_of (b.kind);
-      const BirdMeshes& m = meshes[static_cast<int> (b.kind)];
+      const BirdTierMeshes& m =
+        meshes[static_cast<int> (b.kind)].tier[bird_tier (distance, focal)];
       const direction_t f = forward_of (b.heading);
       const direction_t left = quantity_cast<direction> (cross (up, f));
       const proportion_t walking =

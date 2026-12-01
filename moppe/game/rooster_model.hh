@@ -10,10 +10,22 @@ namespace moppe::game::rooster_model {
   // Assemblies, each in its own frame.
   inline constexpr model_mesh::Mesh body { "rooster", 0u,    2590u,
                                            0u,        5152u, false };
-  inline constexpr model_mesh::Mesh head { "rooster", 2590u, 992u,
-                                           5152u,     1924u, false };
-  inline constexpr model_mesh::Mesh leg { "rooster", 3582u, 630u,
-                                          7076u,     1236u, false };
+  inline constexpr model_mesh::Mesh body_far { "rooster", 2590u, 304u,
+                                               5152u,     580u,  false };
+  inline constexpr model_mesh::Mesh body_mid { "rooster", 2894u, 662u,
+                                               5732u,     1296u, false };
+  inline constexpr model_mesh::Mesh head { "rooster", 3556u, 992u,
+                                           7028u,     1924u, false };
+  inline constexpr model_mesh::Mesh head_far { "rooster", 4548u, 248u,
+                                               8952u,     444u,  false };
+  inline constexpr model_mesh::Mesh head_mid { "rooster", 4796u, 248u,
+                                               9396u,     444u,  false };
+  inline constexpr model_mesh::Mesh leg { "rooster", 5044u, 630u,
+                                          9840u,     1236u, false };
+  inline constexpr model_mesh::Mesh leg_far { "rooster", 5674u, 46u,
+                                              11076u,    84u,   false };
+  inline constexpr model_mesh::Mesh leg_mid { "rooster", 5720u, 198u,
+                                              11160u,    372u,  false };
 
   // Points in model space.
   inline const Vec3 beak (0.0f, 0.4476f, 0.2436f);

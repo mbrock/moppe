@@ -10,20 +10,52 @@ namespace moppe::game::moose_model {
   // Assemblies, each in its own frame.
   inline constexpr model_mesh::Mesh body { "moose", 0u,     10946u,
                                            0u,      21888u, false };
-  inline constexpr model_mesh::Mesh fore_lower { "moose", 10946u, 322u,
-                                                 21888u,  632u,   false };
-  inline constexpr model_mesh::Mesh fore_upper { "moose", 11268u, 1042u,
-                                                 22520u,  2080u,  false };
-  inline constexpr model_mesh::Mesh head { "moose", 12310u, 7152u,
-                                           24600u,  14208u, false };
-  inline constexpr model_mesh::Mesh hind_lower { "moose", 19462u, 322u,
-                                                 38808u,  632u,   false };
-  inline constexpr model_mesh::Mesh hind_upper { "moose", 19784u, 1042u,
-                                                 39440u,  2080u,  false };
-  inline constexpr model_mesh::Mesh neck { "moose", 20826u, 2690u,
-                                           41520u,  5376u,  false };
-  inline constexpr model_mesh::Mesh tail { "moose", 23516u, 82u,
-                                           46896u,  160u,   false };
+  inline constexpr model_mesh::Mesh body_far { "moose", 10946u, 180u,
+                                               21888u,  356u,   false };
+  inline constexpr model_mesh::Mesh body_mid { "moose", 11126u, 686u,
+                                               22244u,  1368u,  false };
+  inline constexpr model_mesh::Mesh fore_lower { "moose", 11812u, 322u,
+                                                 23612u,  632u,   false };
+  inline constexpr model_mesh::Mesh fore_lower_far { "moose", 12134u, 92u,
+                                                     24244u,  172u,   false };
+  inline constexpr model_mesh::Mesh fore_lower_mid { "moose", 12226u, 92u,
+                                                     24416u,  172u,   false };
+  inline constexpr model_mesh::Mesh fore_upper { "moose", 12318u, 1042u,
+                                                 24588u,  2080u,  false };
+  inline constexpr model_mesh::Mesh fore_upper_far { "moose", 13360u, 70u,
+                                                     26668u,  136u,   false };
+  inline constexpr model_mesh::Mesh fore_upper_mid { "moose", 13430u, 262u,
+                                                     26804u,  520u,   false };
+  inline constexpr model_mesh::Mesh head { "moose", 13692u, 7152u,
+                                           27324u,  14208u, false };
+  inline constexpr model_mesh::Mesh head_far { "moose", 20844u, 604u,
+                                               41532u,  1120u,  false };
+  inline constexpr model_mesh::Mesh head_mid { "moose", 21448u, 902u,
+                                               42652u,  1708u,  false };
+  inline constexpr model_mesh::Mesh hind_lower { "moose", 22350u, 322u,
+                                                 44360u,  632u,   false };
+  inline constexpr model_mesh::Mesh hind_lower_far { "moose", 22672u, 92u,
+                                                     44992u,  172u,   false };
+  inline constexpr model_mesh::Mesh hind_lower_mid { "moose", 22764u, 92u,
+                                                     45164u,  172u,   false };
+  inline constexpr model_mesh::Mesh hind_upper { "moose", 22856u, 1042u,
+                                                 45336u,  2080u,  false };
+  inline constexpr model_mesh::Mesh hind_upper_far { "moose", 23898u, 70u,
+                                                     47416u,  136u,   false };
+  inline constexpr model_mesh::Mesh hind_upper_mid { "moose", 23968u, 262u,
+                                                     47552u,  520u,   false };
+  inline constexpr model_mesh::Mesh neck { "moose", 24230u, 2690u,
+                                           48072u,  5376u,  false };
+  inline constexpr model_mesh::Mesh neck_far { "moose", 26920u, 48u,
+                                               53448u,  92u,    false };
+  inline constexpr model_mesh::Mesh neck_mid { "moose", 26968u, 170u,
+                                               53540u,  336u,   false };
+  inline constexpr model_mesh::Mesh tail { "moose", 27138u, 82u,
+                                           53876u,  160u,   false };
+  inline constexpr model_mesh::Mesh tail_far { "moose", 27220u, 24u,
+                                               54036u,  44u,    false };
+  inline constexpr model_mesh::Mesh tail_mid { "moose", 27244u, 24u,
+                                               54080u,  44u,    false };
 
   // Points in model space.
   inline const Vec3 carpus (0.2f, 0.6f, 0.62f);

@@ -107,3 +107,53 @@ MOPPE_TEST (every_exported_model_loads_from_its_compressed_arrow_bundles) {
   }
   game::model_mesh::clear_cache ();
 }
+
+MOPPE_TEST (exported_animals_provide_coarser_lod_tiers) {
+  struct AnimalTiers {
+    const game::model_mesh::Mesh *near_mesh, *mid_mesh, *far_mesh;
+  };
+  const std::array<AnimalTiers, 10> bodies { {
+    { &game::horse_model::body,
+      &game::horse_model::body_mid,
+      &game::horse_model::body_far },
+    { &game::cow_model::body,
+      &game::cow_model::body_mid,
+      &game::cow_model::body_far },
+    { &game::sheep_model::body,
+      &game::sheep_model::body_mid,
+      &game::sheep_model::body_far },
+    { &game::reindeer_model::body,
+      &game::reindeer_model::body_mid,
+      &game::reindeer_model::body_far },
+    { &game::moose_model::body,
+      &game::moose_model::body_mid,
+      &game::moose_model::body_far },
+    { &game::roe_deer_model::body,
+      &game::roe_deer_model::body_mid,
+      &game::roe_deer_model::body_far },
+    { &game::pig_model::body,
+      &game::pig_model::body_mid,
+      &game::pig_model::body_far },
+    { &game::hen_model::body,
+      &game::hen_model::body_mid,
+      &game::hen_model::body_far },
+    { &game::rooster_model::body,
+      &game::rooster_model::body_mid,
+      &game::rooster_model::body_far },
+    { &game::chick_model::body,
+      &game::chick_model::body_mid,
+      &game::chick_model::body_far },
+  } };
+  for (const AnimalTiers& t : bodies) {
+    MOPPE_CHECK (t.near_mesh->triangle_count > t.mid_mesh->triangle_count);
+    MOPPE_CHECK (t.mid_mesh->triangle_count > t.far_mesh->triangle_count);
+    MOPPE_CHECK (t.far_mesh->triangle_count > 0);
+    for (const game::model_mesh::Mesh* m :
+         { t.near_mesh, t.mid_mesh, t.far_mesh }) {
+      render::DrawList dl;
+      game::model_mesh::record (dl, *m);
+      MOPPE_CHECK (dl.vertices ().size () == m->triangle_count * 3);
+    }
+  }
+  game::model_mesh::clear_cache ();
+}

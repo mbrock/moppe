@@ -11,10 +11,22 @@ namespace moppe::game::chick_model {
   inline constexpr model_mesh::Mesh body {
     "chick", 0u, 1012u, 0u, 2016u, false
   };
-  inline constexpr model_mesh::Mesh head { "chick", 1012u, 2062u,
-                                           2016u,   4096u, false };
-  inline constexpr model_mesh::Mesh leg { "chick", 3074u, 630u,
-                                          6112u,   1236u, false };
+  inline constexpr model_mesh::Mesh body_far { "chick", 1012u, 68u,
+                                               2016u,   128u,  false };
+  inline constexpr model_mesh::Mesh body_mid { "chick", 1080u, 256u,
+                                               2144u,   504u,  false };
+  inline constexpr model_mesh::Mesh head { "chick", 1336u, 2062u,
+                                           2648u,   4096u, false };
+  inline constexpr model_mesh::Mesh head_far { "chick", 3398u, 140u,
+                                               6744u,   260u,  false };
+  inline constexpr model_mesh::Mesh head_mid { "chick", 3538u, 514u,
+                                               7004u,   1008u, false };
+  inline constexpr model_mesh::Mesh leg { "chick", 4052u, 630u,
+                                          8012u,   1236u, false };
+  inline constexpr model_mesh::Mesh leg_far { "chick", 4682u, 46u,
+                                              9248u,   84u,   false };
+  inline constexpr model_mesh::Mesh leg_mid { "chick", 4728u, 198u,
+                                              9332u,   372u,  false };
 
   // Points in model space.
   inline const Vec3 beak (0.0f, 0.1341f, 0.0711f);

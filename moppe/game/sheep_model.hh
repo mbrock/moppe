@@ -11,20 +11,52 @@ namespace moppe::game::sheep_model {
   inline constexpr model_mesh::Mesh body {
     "sheep", 0u, 2410u, 0u, 4816u, false
   };
-  inline constexpr model_mesh::Mesh fore_lower { "sheep", 2410u, 246u,
-                                                 4816u,   480u,  false };
-  inline constexpr model_mesh::Mesh fore_upper { "sheep", 2656u, 178u,
-                                                 5296u,   352u,  false };
-  inline constexpr model_mesh::Mesh head { "sheep", 2834u, 1492u,
-                                           5648u,   2960u, false };
-  inline constexpr model_mesh::Mesh hind_lower { "sheep", 4326u, 246u,
-                                                 8608u,   480u,  false };
-  inline constexpr model_mesh::Mesh hind_upper { "sheep", 4572u, 178u,
-                                                 9088u,   352u,  false };
-  inline constexpr model_mesh::Mesh neck { "sheep", 4750u, 142u,
-                                           9440u,   280u,  false };
-  inline constexpr model_mesh::Mesh tail { "sheep", 4892u, 82u,
-                                           9720u,   160u,  false };
+  inline constexpr model_mesh::Mesh body_far { "sheep", 2410u, 108u,
+                                               4816u,   212u,  false };
+  inline constexpr model_mesh::Mesh body_mid { "sheep", 2518u, 616u,
+                                               5028u,   1228u, false };
+  inline constexpr model_mesh::Mesh fore_lower { "sheep", 3134u, 246u,
+                                                 6256u,   480u,  false };
+  inline constexpr model_mesh::Mesh fore_lower_far { "sheep", 3380u, 72u,
+                                                     6736u,   132u,  false };
+  inline constexpr model_mesh::Mesh fore_lower_mid { "sheep", 3452u, 72u,
+                                                     6868u,   132u,  false };
+  inline constexpr model_mesh::Mesh fore_upper { "sheep", 3524u, 178u,
+                                                 7000u,   352u,  false };
+  inline constexpr model_mesh::Mesh fore_upper_far { "sheep", 3702u, 48u,
+                                                     7352u,   92u,   false };
+  inline constexpr model_mesh::Mesh fore_upper_mid { "sheep", 3750u, 48u,
+                                                     7444u,   92u,   false };
+  inline constexpr model_mesh::Mesh head { "sheep", 3798u, 1492u,
+                                           7536u,   2960u, false };
+  inline constexpr model_mesh::Mesh head_far { "sheep", 5290u, 142u,
+                                               10496u,  268u,  false };
+  inline constexpr model_mesh::Mesh head_mid { "sheep", 5432u, 372u,
+                                               10764u,  720u,  false };
+  inline constexpr model_mesh::Mesh hind_lower { "sheep", 5804u, 246u,
+                                                 11484u,  480u,  false };
+  inline constexpr model_mesh::Mesh hind_lower_far { "sheep", 6050u, 72u,
+                                                     11964u,  132u,  false };
+  inline constexpr model_mesh::Mesh hind_lower_mid { "sheep", 6122u, 72u,
+                                                     12096u,  132u,  false };
+  inline constexpr model_mesh::Mesh hind_upper { "sheep", 6194u, 178u,
+                                                 12228u,  352u,  false };
+  inline constexpr model_mesh::Mesh hind_upper_far { "sheep", 6372u, 48u,
+                                                     12580u,  92u,   false };
+  inline constexpr model_mesh::Mesh hind_upper_mid { "sheep", 6420u, 48u,
+                                                     12672u,  92u,   false };
+  inline constexpr model_mesh::Mesh neck { "sheep", 6468u, 142u,
+                                           12764u,  280u,  false };
+  inline constexpr model_mesh::Mesh neck_far { "sheep", 6610u, 42u,
+                                               13044u,  80u,   false };
+  inline constexpr model_mesh::Mesh neck_mid { "sheep", 6652u, 42u,
+                                               13124u,  80u,   false };
+  inline constexpr model_mesh::Mesh tail { "sheep", 6694u, 82u,
+                                           13204u,  160u,  false };
+  inline constexpr model_mesh::Mesh tail_far { "sheep", 6776u, 24u,
+                                               13364u,  44u,   false };
+  inline constexpr model_mesh::Mesh tail_mid { "sheep", 6800u, 24u,
+                                               13408u,  44u,   false };
 
   // Points in model space.
   inline const Vec3 carpus (0.1f, 0.22f, 0.29f);

@@ -19,8 +19,8 @@ namespace moppe::game {
   // each leg's two parts swung through the walk, the trot, or the roe
   // deer's bound by its gait; and the tail swishing. Those within
   // `reach` of the camera and before it (at the copy of the world nearest
-  // the camera, for the period given) are drawn; `shadows` lends the
-  // nearest to the sun's shadow instead.
+  // the camera, for the period given) are drawn; `shadow` lends the
+  // coarsest tier to the sun's shadow instead.
   void render_animals (render::Renderer& r,
                        std::span<const Animal> animals,
                        const terrain::ElevationField& ground,
@@ -29,7 +29,8 @@ namespace moppe::game {
                        seconds_t time,
                        meters_t reach,
                        const plan_extent_t& period,
-                       std::uint64_t motion_base);
+                       std::uint64_t motion_base,
+                       bool shadow = false);
 
   // Where an animal's muzzle is, grazing or not, for the tests and for
   // judging the pose.

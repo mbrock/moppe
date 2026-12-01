@@ -11,20 +11,52 @@ namespace moppe::game::horse_model {
   inline constexpr model_mesh::Mesh body {
     "horse", 0u, 2738u, 0u, 5472u, false
   };
-  inline constexpr model_mesh::Mesh fore_lower { "horse", 2738u, 364u,
-                                                 5472u,   720u,  false };
-  inline constexpr model_mesh::Mesh fore_upper { "horse", 3102u, 1042u,
-                                                 6192u,   2080u, false };
-  inline constexpr model_mesh::Mesh head { "horse", 4144u,  5560u,
-                                           8272u,   11088u, false };
-  inline constexpr model_mesh::Mesh hind_lower { "horse", 9704u, 364u,
-                                                 19360u,  720u,  false };
-  inline constexpr model_mesh::Mesh hind_upper { "horse", 10068u, 1042u,
-                                                 20080u,  2080u,  false };
-  inline constexpr model_mesh::Mesh neck { "horse", 11110u, 1012u,
-                                           22160u,  2016u,  false };
-  inline constexpr model_mesh::Mesh tail { "horse", 12122u, 178u,
-                                           24176u,  352u,   false };
+  inline constexpr model_mesh::Mesh body_far { "horse", 2738u, 180u,
+                                               5472u,   356u,  false };
+  inline constexpr model_mesh::Mesh body_mid { "horse", 2918u, 686u,
+                                               5828u,   1368u, false };
+  inline constexpr model_mesh::Mesh fore_lower { "horse", 3604u, 364u,
+                                                 7196u,   720u,  false };
+  inline constexpr model_mesh::Mesh fore_lower_far { "horse", 3968u, 100u,
+                                                     7916u,   192u,  false };
+  inline constexpr model_mesh::Mesh fore_lower_mid { "horse", 4068u, 100u,
+                                                     8108u,   192u,  false };
+  inline constexpr model_mesh::Mesh fore_upper { "horse", 4168u, 1042u,
+                                                 8300u,   2080u, false };
+  inline constexpr model_mesh::Mesh fore_upper_far { "horse", 5210u, 70u,
+                                                     10380u,  136u,  false };
+  inline constexpr model_mesh::Mesh fore_upper_mid { "horse", 5280u, 262u,
+                                                     10516u,  520u,  false };
+  inline constexpr model_mesh::Mesh head { "horse", 5542u,  5560u,
+                                           11036u,  11088u, false };
+  inline constexpr model_mesh::Mesh head_far { "horse", 11102u, 150u,
+                                               22124u,  284u,   false };
+  inline constexpr model_mesh::Mesh head_mid { "horse", 11252u, 448u,
+                                               22408u,  872u,   false };
+  inline constexpr model_mesh::Mesh hind_lower { "horse", 11700u, 364u,
+                                                 23280u,  720u,   false };
+  inline constexpr model_mesh::Mesh hind_lower_far { "horse", 12064u, 100u,
+                                                     24000u,  192u,   false };
+  inline constexpr model_mesh::Mesh hind_lower_mid { "horse", 12164u, 100u,
+                                                     24192u,  192u,   false };
+  inline constexpr model_mesh::Mesh hind_upper { "horse", 12264u, 1042u,
+                                                 24384u,  2080u,  false };
+  inline constexpr model_mesh::Mesh hind_upper_far { "horse", 13306u, 70u,
+                                                     26464u,  136u,   false };
+  inline constexpr model_mesh::Mesh hind_upper_mid { "horse", 13376u, 262u,
+                                                     26600u,  520u,   false };
+  inline constexpr model_mesh::Mesh neck { "horse", 13638u, 1012u,
+                                           27120u,  2016u,  false };
+  inline constexpr model_mesh::Mesh neck_far { "horse", 14650u, 100u,
+                                               29136u,  192u,   false };
+  inline constexpr model_mesh::Mesh neck_mid { "horse", 14750u, 258u,
+                                               29328u,  508u,   false };
+  inline constexpr model_mesh::Mesh tail { "horse", 15008u, 178u,
+                                           29836u,  352u,   false };
+  inline constexpr model_mesh::Mesh tail_far { "horse", 15186u, 48u,
+                                               30188u,  92u,    false };
+  inline constexpr model_mesh::Mesh tail_mid { "horse", 15234u, 48u,
+                                               30280u,  92u,    false };
 
   // Points in model space.
   inline const Vec3 carpus (0.17f, 0.46f, 0.53f);

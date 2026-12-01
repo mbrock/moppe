@@ -29,7 +29,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 from shapes import V, RIGHT, UP, FORWARD, blob, merge, tube  # noqa
-from animals import Beast, both, noise, path  # noqa
+from animals import Beast, FAR, MID, NEAR, both, noise, path  # noqa
 
 
 def flowered(seed, black=0.42, white=0.72):
@@ -145,7 +145,7 @@ def bird(name, palette, finish, size, coat, comb, wattles, tail, hackle=None,
     b.part("head", "eyes",
            both(blob(head_at + V((0.024, 0.008, 0.012)) * k,
                      (0.005 * k, 0.007 * k, 0.007 * k), 6, 4)), "eye",
-           levels=0)
+           levels=0, tiers=(NEAR,))
     if comb > 0:
         # A single comb of serrations over the skull, and wattles under
         # the beak.
@@ -182,7 +182,7 @@ def bird(name, palette, finish, size, coat, comb, wattles, tail, hackle=None,
                          0.005 * k, sides=5))
     toes.append(tube([foot, foot + V((0, -0.006, -0.028)) * k], 0.005 * k,
                      sides=5))
-    b.part("leg", "toes", merge(*toes), "leg", levels=0)
+    b.part("leg", "toes", merge(*toes), "leg", levels=0, tiers=(NEAR, MID))
     b.save()
 
 

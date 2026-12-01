@@ -11,20 +11,52 @@ namespace moppe::game::cow_model {
   inline constexpr model_mesh::Mesh body {
     "cow", 0u, 10168u, 0u, 20312u, false
   };
-  inline constexpr model_mesh::Mesh fore_lower { "cow",  10168u, 982u,
-                                                 20312u, 1952u,  false };
-  inline constexpr model_mesh::Mesh fore_upper { "cow",  11150u, 882u,
-                                                 22264u, 1760u,  false };
-  inline constexpr model_mesh::Mesh head { "cow",  12032u, 5644u,
-                                           24024u, 11256u, false };
-  inline constexpr model_mesh::Mesh hind_lower { "cow",  17676u, 982u,
-                                                 35280u, 1952u,  false };
-  inline constexpr model_mesh::Mesh hind_upper { "cow",  18658u, 882u,
-                                                 37232u, 1760u,  false };
-  inline constexpr model_mesh::Mesh neck { "cow",  19540u, 2772u,
-                                           38992u, 5536u,  false };
-  inline constexpr model_mesh::Mesh tail { "cow",  22312u, 676u,
-                                           44528u, 1344u,  false };
+  inline constexpr model_mesh::Mesh body_far { "cow",  10168u, 262u,
+                                               20312u, 500u,   false };
+  inline constexpr model_mesh::Mesh body_mid { "cow",  10430u, 714u,
+                                               20812u, 1404u,  false };
+  inline constexpr model_mesh::Mesh fore_lower { "cow",  11144u, 982u,
+                                                 22216u, 1952u,  false };
+  inline constexpr model_mesh::Mesh fore_lower_far { "cow",  12126u, 92u,
+                                                     24168u, 172u,   false };
+  inline constexpr model_mesh::Mesh fore_lower_mid { "cow",  12218u, 254u,
+                                                     24340u, 496u,   false };
+  inline constexpr model_mesh::Mesh fore_upper { "cow",  12472u, 882u,
+                                                 24836u, 1760u,  false };
+  inline constexpr model_mesh::Mesh fore_upper_far { "cow",  13354u, 60u,
+                                                     26596u, 116u,   false };
+  inline constexpr model_mesh::Mesh fore_upper_mid { "cow",  13414u, 222u,
+                                                     26712u, 440u,   false };
+  inline constexpr model_mesh::Mesh head { "cow",  13636u, 5644u,
+                                           27152u, 11256u, false };
+  inline constexpr model_mesh::Mesh head_far { "cow",  19280u, 166u,
+                                               38408u, 316u,   false };
+  inline constexpr model_mesh::Mesh head_mid { "cow",  19446u, 464u,
+                                               38724u, 904u,   false };
+  inline constexpr model_mesh::Mesh hind_lower { "cow",  19910u, 982u,
+                                                 39628u, 1952u,  false };
+  inline constexpr model_mesh::Mesh hind_lower_far { "cow",  20892u, 92u,
+                                                     41580u, 172u,   false };
+  inline constexpr model_mesh::Mesh hind_lower_mid { "cow",  20984u, 254u,
+                                                     41752u, 496u,   false };
+  inline constexpr model_mesh::Mesh hind_upper { "cow",  21238u, 882u,
+                                                 42248u, 1760u,  false };
+  inline constexpr model_mesh::Mesh hind_upper_far { "cow",  22120u, 60u,
+                                                     44008u, 116u,   false };
+  inline constexpr model_mesh::Mesh hind_upper_mid { "cow",  22180u, 222u,
+                                                     44124u, 440u,   false };
+  inline constexpr model_mesh::Mesh neck { "cow",  22402u, 2772u,
+                                           44564u, 5536u,  false };
+  inline constexpr model_mesh::Mesh neck_far { "cow",  25174u, 72u,
+                                               50100u, 136u,   false };
+  inline constexpr model_mesh::Mesh neck_mid { "cow",  25246u, 194u,
+                                               50236u, 380u,   false };
+  inline constexpr model_mesh::Mesh tail { "cow",  25440u, 676u,
+                                           50616u, 1344u,  false };
+  inline constexpr model_mesh::Mesh tail_far { "cow",  26116u, 48u,
+                                               51960u, 88u,    false };
+  inline constexpr model_mesh::Mesh tail_mid { "cow",  26164u, 172u,
+                                               52048u, 336u,   false };
 
   // Points in model space.
   inline const Vec3 carpus (0.19f, 0.36f, 0.49f);

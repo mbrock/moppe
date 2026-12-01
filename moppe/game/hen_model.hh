@@ -9,10 +9,22 @@
 namespace moppe::game::hen_model {
   // Assemblies, each in its own frame.
   inline constexpr model_mesh::Mesh body { "hen", 0u, 2144u, 0u, 4264u, false };
-  inline constexpr model_mesh::Mesh head { "hen", 2144u, 1952u,
-                                           4264u, 3844u, false };
-  inline constexpr model_mesh::Mesh leg { "hen", 4096u, 630u,
-                                          8108u, 1236u, false };
+  inline constexpr model_mesh::Mesh body_far { "hen", 2144u, 190u,
+                                               4264u, 356u,  false };
+  inline constexpr model_mesh::Mesh body_mid { "hen", 2334u, 548u,
+                                               4620u, 1072u, false };
+  inline constexpr model_mesh::Mesh head { "hen", 2882u, 1952u,
+                                           5692u, 3844u, false };
+  inline constexpr model_mesh::Mesh head_far { "hen", 4834u, 248u,
+                                               9536u, 444u,  false };
+  inline constexpr model_mesh::Mesh head_mid { "hen", 5082u, 490u,
+                                               9980u, 928u,  false };
+  inline constexpr model_mesh::Mesh leg { "hen",  5572u, 630u,
+                                          10908u, 1236u, false };
+  inline constexpr model_mesh::Mesh leg_far { "hen",  6202u, 46u,
+                                              12144u, 84u,   false };
+  inline constexpr model_mesh::Mesh leg_mid { "hen",  6248u, 198u,
+                                              12228u, 372u,  false };
 
   // Points in model space.
   inline const Vec3 beak (0.0f, 0.373f, 0.203f);

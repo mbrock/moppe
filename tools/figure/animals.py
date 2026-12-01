@@ -153,8 +153,16 @@ def both(cage):
 
 # -- objects -------------------------------------------------------------
 
+NEAR, MID, FAR = 0, 1, 2
+TIERS = (("", NEAR), ("_mid", MID), ("_far", FAR))
+
+
 class Beast:
-    """One species' assemblies in its own collection and .blend."""
+    """One species' assemblies in its own collection and .blend.
+
+    Each assembly exports at three levels of detail: near (full subdivision),
+    `_mid` (at most one subdivision level), and `_far` (unsubdivided base
+    cages, without sub-centimetre ornaments)."""
 
     def __init__(self, name, palette, finish):
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -167,58 +175,90 @@ class Beast:
         self.pivot = {}
 
     def assembly(self, mesh, pivot):
-        a = assembly(mesh, self.coll, pivot, mesh=mesh)
-        self.asm[mesh] = a
         self.pivot[mesh] = V(pivot)
-        return a
+        for suffix, tier in TIERS:
+            key = mesh + suffix
+            self.asm[(mesh, tier)] = assembly(key, self.coll, pivot, mesh=key)
+        return self.asm[(mesh, NEAR)]
 
     def point(self, name, at):
         assembly(name, self.coll, V(at), point=name)
 
-    def part(self, mesh, name, cage, paint, levels=1, smooth=True):
-        """A part of assembly `mesh`, its cage in model space; `paint` is
-        a material's name or a function of a face's middle (model space)
-        giving one, so a coat can be patched."""
-        asm, pivot = self.asm[mesh], self.pivot[mesh]
-        data = bpy.data.meshes.new(name)
+    def _build_part(self, mesh, tier, name, cage, paint, subsurf, smooth):
+        asm, pivot = self.asm[(mesh, tier)], self.pivot[mesh]
+        suffix = TIERS[tier][0]
+        data = bpy.data.meshes.new(name + suffix)
         data.from_pydata([tuple(blender(v - pivot)) for v in cage.verts],
                          [], cage.faces)
         data.update()
         for poly in data.polygons:
             poly.use_smooth = smooth
-        obj = bpy.data.objects.new(name, data)
+        obj = bpy.data.objects.new(name + suffix, data)
         self.coll.objects.link(obj)
         obj.parent = asm
         obj.location = (0, 0, 0)
-        if levels > 0:
+        if subsurf > 0:
             mod = obj.modifiers.new("smooth", "SUBSURF")
-            mod.levels = levels
-            mod.render_levels = levels
+            mod.levels = subsurf
+            mod.render_levels = subsurf
         if not callable(paint):
             data.materials.append(self.m[paint])
             return obj
-        # A patched coat is painted face by face after one subdivision
-        # more than the surface needs, so that the patches' edges are
-        # finer than its shading shows.
-        obj.modifiers["smooth"].levels += 1
-        bpy.context.view_layer.update()
-        graph = bpy.context.evaluated_depsgraph_get()
-        dense = bpy.data.meshes.new_from_object(obj.evaluated_get(graph))
-        obj.modifiers.clear()
-        obj.data = dense
-        bpy.data.meshes.remove(data)
-        dense.materials.clear()
+        # A patched coat is painted face by face; bake any subdivision first
+        # so the patches' edges follow the evaluated mesh.
+        if subsurf > 0:
+            bpy.context.view_layer.update()
+            graph = bpy.context.evaluated_depsgraph_get()
+            target = bpy.data.meshes.new_from_object(obj.evaluated_get(graph))
+            obj.modifiers.clear()
+            obj.data = target
+            bpy.data.meshes.remove(data)
+        else:
+            target = data
+        target.materials.clear()
         names = []
-        for poly in dense.polygons:
+        for poly in target.polygons:
             c = poly.center
             k = paint(V((c.x, c.z, -c.y)) + pivot)
             if k not in names:
                 names.append(k)
-                dense.materials.append(self.m[k])
+                target.materials.append(self.m[k])
             poly.material_index = names.index(k)
         return obj
 
+    def part(self, mesh, name, cage, paint, levels=1, smooth=True,
+             tiers=(NEAR, MID, FAR)):
+        """A part of assembly `mesh`, its cage in model space; `paint` is
+        a material's name or a function of a face's middle (model space)
+        giving one, so a coat can be patched."""
+        # A patched coat gets one extra subdivision at near so patch edges
+        # stay finer than the shading; mid drops to at most one level, far
+        # uses the base cage alone.
+        near_levels = levels + (1 if callable(paint) else 0)
+        tier_levels = (near_levels, max(0, min(1, near_levels - 1)), 0)
+        out = None
+        for tier in tiers:
+            obj = self._build_part(mesh, tier, name, cage, paint,
+                                   tier_levels[tier], smooth)
+            if tier == NEAR:
+                out = obj
+        return out
+
     def save(self):
+        # Lay coarser tiers behind the near one in Blender +Y so they do not
+        # overlap in the viewport; export_model.py exports each in its
+        # empty's own frame.
+        bpy.context.view_layer.update()
+        near_meshes = [o for o in self.coll.objects
+                       if o.type == "MESH" and o.parent is not None
+                       and not o.parent.get("moppe_mesh", "").endswith(
+                           ("_mid", "_far"))]
+        ys = [(o.matrix_world @ V(c)).y for o in near_meshes
+              for c in o.bound_box]
+        step = max(0.8, (max(ys) - min(ys)) * 1.4) if ys else 3.0
+        for (_, tier), asm in self.asm.items():
+            if tier > NEAR:
+                asm.location.y += step * tier
         out = os.path.join(ROOT, "models", f"{self.name}.blend")
         os.makedirs(os.path.dirname(out), exist_ok=True)
         bpy.ops.wm.save_as_mainfile(filepath=out, compress=True)
@@ -276,7 +316,7 @@ def hoof(b, mesh, top, bottom, top_r, bottom_r, paint, cloven=False):
 
 def eyes(b, at, side, r=0.018, paint="eye"):
     cage = both(blob(at + V((side, 0, 0)), (r * 0.6, r, r * 1.1), 8, 5))
-    b.part("head", "eyes", cage, paint, levels=1)
+    b.part("head", "eyes", cage, paint, levels=1, tiers=(NEAR, MID))
 
 
 # -- the horse -------------------------------------------------------------
@@ -362,7 +402,7 @@ def horse():
     eyes(b, along(poll, tip, 0.2) + V((0, 0.05, 0)), 0.085)
     b.part("head", "nostrils", both(blob(tip + V((0.032, 0.0, -0.01)),
                                          (0.012, 0.018, 0.012), 6, 4)),
-           "dark", levels=0)
+           "dark", levels=0, tiers=(NEAR,))
 
     x = s["shoulder"].x
     leg(b, "fore_upper", [(1.10, 0.52, 0.07, 0.11), (0.92, 0.55, 0.085, 0.12),
@@ -499,7 +539,7 @@ def cow():
     eyes(b, eye_at, 0.10)
     b.part("head", "nostrils", both(blob(tip + V((0.035, -0.005, -0.005)),
                                          (0.014, 0.016, 0.012), 6, 4)),
-           "pink", levels=0)
+           "pink", levels=0, tiers=(NEAR,))
 
     def leg_paint(c):
         return "black" if noise(c, 3.0, 3) > 0.74 else "white"
@@ -575,7 +615,7 @@ def sheep():
 
     fleece = "fleece"
 
-    b.part("body", "fleece", barrel([
+    fleece_sections = [
         (-0.50, 0.63, 0.08, 0.08, 0.08),
         (-0.46, 0.64, 0.19, 0.17, 0.20),
         (-0.34, 0.64, 0.25, 0.20, 0.25),
@@ -584,7 +624,12 @@ def sheep():
         (0.28, 0.62, 0.22, 0.20, 0.24),
         (0.38, 0.61, 0.15, 0.15, 0.18),
         (0.44, 0.60, 0.07, 0.08, 0.09),
-    ], sides=28, shape=curls, rings=22), fleece, levels=1)
+    ]
+    b.part("body", "fleece", barrel(fleece_sections, sides=28, shape=curls,
+                                    rings=22), fleece, levels=1,
+           tiers=(NEAR, MID))
+    b.part("body", "fleece", barrel(fleece_sections, sides=12, shape=curls,
+                                    rings=9), fleece, levels=0, tiers=(FAR,))
 
     def neck_curls(p):
         return p + V((0, 0, 0)) * 0 + (p - V((0, p.y, p.z))) * 0.0 + \
@@ -1106,7 +1151,7 @@ def pig():
     ], sides=20), coat, levels=2)
     teats = [blob(V((sx * 0.07, 0.19, z)), (0.014, 0.014, 0.014), 6, 4)
              for sx in (-1, 1) for z in (-0.25, -0.1, 0.05, 0.2)]
-    b.part("body", "teats", merge(*teats), "snout", levels=0)
+    b.part("body", "teats", merge(*teats), "snout", levels=0, tiers=(NEAR,))
 
     b.part("neck", "neck", path([(V((0, 0.50, 0.36)), 0.22, 0.27),
                                  (V((0, 0.55, 0.47)), 0.19, 0.23),
@@ -1126,7 +1171,7 @@ def pig():
                                       10, 4), "snout", levels=1)
     b.part("head", "nostrils", both(blob(tip + d * 0.03 + V((0.018, 0, 0)),
                                          (0.008, 0.012, 0.006), 6, 4)),
-           "patch", levels=0)
+           "patch", levels=0, tiers=(NEAR,))
     b.part("head", "ears", both(ear(poll + V((0.08, 0.10, -0.02)),
                                     V((0.5, 0.6, 0.75)), 0.18, 0.08,
                                     thick=0.012)), "skin")

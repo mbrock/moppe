@@ -11,20 +11,52 @@ namespace moppe::game::pig_model {
   inline constexpr model_mesh::Mesh body {
     "pig", 0u, 11042u, 0u, 22048u, false
   };
-  inline constexpr model_mesh::Mesh fore_lower { "pig",  11042u, 246u,
-                                                 22048u, 480u,   false };
-  inline constexpr model_mesh::Mesh fore_upper { "pig",  11288u, 178u,
-                                                 22528u, 352u,   false };
-  inline constexpr model_mesh::Mesh head { "pig",  11466u, 4872u,
-                                           22880u, 9712u,  false };
-  inline constexpr model_mesh::Mesh hind_lower { "pig",  16338u, 246u,
-                                                 32592u, 480u,   false };
-  inline constexpr model_mesh::Mesh hind_upper { "pig",  16584u, 706u,
-                                                 33072u, 1408u,  false };
-  inline constexpr model_mesh::Mesh neck { "pig",  17290u, 1922u,
-                                           34480u, 3840u,  false };
-  inline constexpr model_mesh::Mesh tail { "pig",  19212u, 302u,
-                                           38320u, 600u,   false };
+  inline constexpr model_mesh::Mesh body_far { "pig",  11042u, 180u,
+                                               22048u, 356u,   false };
+  inline constexpr model_mesh::Mesh body_mid { "pig",  11222u, 682u,
+                                               22404u, 1360u,  false };
+  inline constexpr model_mesh::Mesh fore_lower { "pig",  11904u, 246u,
+                                                 23764u, 480u,   false };
+  inline constexpr model_mesh::Mesh fore_lower_far { "pig",  12150u, 72u,
+                                                     24244u, 132u,   false };
+  inline constexpr model_mesh::Mesh fore_lower_mid { "pig",  12222u, 72u,
+                                                     24376u, 132u,   false };
+  inline constexpr model_mesh::Mesh fore_upper { "pig",  12294u, 178u,
+                                                 24508u, 352u,   false };
+  inline constexpr model_mesh::Mesh fore_upper_far { "pig",  12472u, 48u,
+                                                     24860u, 92u,    false };
+  inline constexpr model_mesh::Mesh fore_upper_mid { "pig",  12520u, 48u,
+                                                     24952u, 92u,    false };
+  inline constexpr model_mesh::Mesh head { "pig",  12568u, 4872u,
+                                           25044u, 9712u,  false };
+  inline constexpr model_mesh::Mesh head_far { "pig",  17440u, 152u,
+                                               34756u, 288u,   false };
+  inline constexpr model_mesh::Mesh head_mid { "pig",  17592u, 414u,
+                                               35044u, 804u,   false };
+  inline constexpr model_mesh::Mesh hind_lower { "pig",  18006u, 246u,
+                                                 35848u, 480u,   false };
+  inline constexpr model_mesh::Mesh hind_lower_far { "pig",  18252u, 72u,
+                                                     36328u, 132u,   false };
+  inline constexpr model_mesh::Mesh hind_lower_mid { "pig",  18324u, 72u,
+                                                     36460u, 132u,   false };
+  inline constexpr model_mesh::Mesh hind_upper { "pig",  18396u, 706u,
+                                                 36592u, 1408u,  false };
+  inline constexpr model_mesh::Mesh hind_upper_far { "pig",  19102u, 48u,
+                                                     38000u, 92u,    false };
+  inline constexpr model_mesh::Mesh hind_upper_mid { "pig",  19150u, 178u,
+                                                     38092u, 352u,   false };
+  inline constexpr model_mesh::Mesh neck { "pig",  19328u, 1922u,
+                                           38444u, 3840u,  false };
+  inline constexpr model_mesh::Mesh neck_far { "pig",  21250u, 36u,
+                                               42284u, 68u,    false };
+  inline constexpr model_mesh::Mesh neck_mid { "pig",  21286u, 122u,
+                                               42352u, 240u,   false };
+  inline constexpr model_mesh::Mesh tail { "pig",  21408u, 302u,
+                                           42592u, 600u,   false };
+  inline constexpr model_mesh::Mesh tail_far { "pig",  21710u, 78u,
+                                               43192u, 152u,   false };
+  inline constexpr model_mesh::Mesh tail_mid { "pig",  21788u, 78u,
+                                               43344u, 152u,   false };
 
   // Points in model space.
   inline const Vec3 carpus (0.13f, 0.17f, 0.33f);

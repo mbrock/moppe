@@ -10,20 +10,58 @@ namespace moppe::game::reindeer_model {
   // Assemblies, each in its own frame.
   inline constexpr model_mesh::Mesh body { "reindeer", 0u,     8642u,
                                            0u,         17280u, false };
-  inline constexpr model_mesh::Mesh fore_lower { "reindeer", 8642u, 322u,
-                                                 17280u,     632u,  false };
-  inline constexpr model_mesh::Mesh fore_upper { "reindeer", 8964u, 882u,
-                                                 17912u,     1760u, false };
-  inline constexpr model_mesh::Mesh head { "reindeer", 9846u,  5626u,
-                                           19672u,     11184u, false };
-  inline constexpr model_mesh::Mesh hind_lower { "reindeer", 15472u, 322u,
-                                                 30856u,     632u,   false };
-  inline constexpr model_mesh::Mesh hind_upper { "reindeer", 15794u, 882u,
-                                                 31488u,     1760u,  false };
-  inline constexpr model_mesh::Mesh neck { "reindeer", 16676u, 2690u,
-                                           33248u,     5376u,  false };
-  inline constexpr model_mesh::Mesh tail { "reindeer", 19366u, 82u,
-                                           38624u,     160u,   false };
+  inline constexpr model_mesh::Mesh body_far { "reindeer", 8642u, 144u,
+                                               17280u,     284u,  false };
+  inline constexpr model_mesh::Mesh body_mid { "reindeer", 8786u, 542u,
+                                               17564u,     1080u, false };
+  inline constexpr model_mesh::Mesh fore_lower { "reindeer", 9328u, 322u,
+                                                 18644u,     632u,  false };
+  inline constexpr model_mesh::Mesh fore_lower_far { "reindeer", 9650u, 92u,
+                                                     19276u,     172u,  false };
+  inline constexpr model_mesh::Mesh fore_lower_mid { "reindeer", 9742u, 92u,
+                                                     19448u,     172u,  false };
+  inline constexpr model_mesh::Mesh fore_upper { "reindeer", 9834u, 882u,
+                                                 19620u,     1760u, false };
+  inline constexpr model_mesh::Mesh fore_upper_far {
+    "reindeer", 10716u, 60u, 21380u, 116u, false
+  };
+  inline constexpr model_mesh::Mesh fore_upper_mid {
+    "reindeer", 10776u, 222u, 21496u, 440u, false
+  };
+  inline constexpr model_mesh::Mesh head { "reindeer", 10998u, 5626u,
+                                           21936u,     11184u, false };
+  inline constexpr model_mesh::Mesh head_far { "reindeer", 16624u, 384u,
+                                               33120u,     708u,   false };
+  inline constexpr model_mesh::Mesh head_mid { "reindeer", 17008u, 646u,
+                                               33828u,     1224u,  false };
+  inline constexpr model_mesh::Mesh hind_lower { "reindeer", 17654u, 322u,
+                                                 35052u,     632u,   false };
+  inline constexpr model_mesh::Mesh hind_lower_far {
+    "reindeer", 17976u, 92u, 35684u, 172u, false
+  };
+  inline constexpr model_mesh::Mesh hind_lower_mid {
+    "reindeer", 18068u, 92u, 35856u, 172u, false
+  };
+  inline constexpr model_mesh::Mesh hind_upper { "reindeer", 18160u, 882u,
+                                                 36028u,     1760u,  false };
+  inline constexpr model_mesh::Mesh hind_upper_far {
+    "reindeer", 19042u, 60u, 37788u, 116u, false
+  };
+  inline constexpr model_mesh::Mesh hind_upper_mid {
+    "reindeer", 19102u, 222u, 37904u, 440u, false
+  };
+  inline constexpr model_mesh::Mesh neck { "reindeer", 19324u, 2690u,
+                                           38344u,     5376u,  false };
+  inline constexpr model_mesh::Mesh neck_far { "reindeer", 22014u, 48u,
+                                               43720u,     92u,    false };
+  inline constexpr model_mesh::Mesh neck_mid { "reindeer", 22062u, 170u,
+                                               43812u,     336u,   false };
+  inline constexpr model_mesh::Mesh tail { "reindeer", 22232u, 82u,
+                                           44148u,     160u,   false };
+  inline constexpr model_mesh::Mesh tail_far { "reindeer", 22314u, 24u,
+                                               44308u,     44u,    false };
+  inline constexpr model_mesh::Mesh tail_mid { "reindeer", 22338u, 24u,
+                                               44352u,     44u,    false };
 
   // Points in model space.
   inline const Vec3 carpus (0.14f, 0.34f, 0.39f);

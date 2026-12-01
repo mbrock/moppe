@@ -16,6 +16,10 @@ from mathutils import Matrix
 LEGS = ("fore_upper", "fore_lower", "hind_upper", "hind_lower")
 
 bpy.context.view_layer.update()
+for obj in list(bpy.data.objects):
+    parent = obj.parent
+    if parent is not None and parent.get("moppe_mesh", "").endswith(("_mid", "_far")):
+        bpy.data.objects.remove(obj, do_unlink=True)
 flip = Matrix.Scale(-1, 4, (1, 0, 0))
 for obj in list(bpy.data.objects):
     if obj.type != "MESH" or obj.parent is None:

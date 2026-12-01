@@ -22,30 +22,36 @@ namespace moppe::game {
       // hoof is down.
       constexpr auto of_stride = proportion[one];
 
-      // One species' parts and the pivots they swing about, as offsets
-      // from the model's origin.
+      // One species' parts at three LOD tiers (near, mid, far) and the pivots
+      // they swing about, as offsets from the model's origin.
+      struct PartTiers {
+        std::array<const model_mesh::Mesh*, 3> tier;
+      };
+
       struct Build {
-        const model_mesh::Mesh* body;
-        const model_mesh::Mesh* neck;
-        const model_mesh::Mesh* head;
-        const model_mesh::Mesh* fore_upper;
-        const model_mesh::Mesh* fore_lower;
-        const model_mesh::Mesh* hind_upper;
-        const model_mesh::Mesh* hind_lower;
-        const model_mesh::Mesh* tail;
+        PartTiers body, neck, head, fore_upper, fore_lower, hind_upper,
+          hind_lower, tail;
         displacement_t withers, poll, shoulder, carpus, fore_hoof, hip, hock,
           hind_hoof, tail_root, muzzle;
       };
 
+#define MOPPE_ANIMAL_TIERS(ns, name)                                           \
+  PartTiers {                                                                  \
+    { &ns::name, &ns::name##_mid, &ns::name##_far }                            \
+  }
+
 #define MOPPE_ANIMAL_BUILD(ns)                                                 \
   Build {                                                                      \
-    &ns::body, &ns::neck, &ns::head, &ns::fore_upper, &ns::fore_lower,         \
-      &ns::hind_upper, &ns::hind_lower, &ns::tail, displacement (ns::withers), \
-      displacement (ns::poll), displacement (ns::shoulder),                    \
-      displacement (ns::carpus), displacement (ns::fore_hoof),                 \
-      displacement (ns::hip), displacement (ns::hock),                         \
-      displacement (ns::hind_hoof), displacement (ns::tail_root),              \
-      displacement (ns::muzzle)                                                \
+    MOPPE_ANIMAL_TIERS (ns, body), MOPPE_ANIMAL_TIERS (ns, neck),              \
+      MOPPE_ANIMAL_TIERS (ns, head), MOPPE_ANIMAL_TIERS (ns, fore_upper),      \
+      MOPPE_ANIMAL_TIERS (ns, fore_lower),                                     \
+      MOPPE_ANIMAL_TIERS (ns, hind_upper),                                     \
+      MOPPE_ANIMAL_TIERS (ns, hind_lower), MOPPE_ANIMAL_TIERS (ns, tail),      \
+      displacement (ns::withers), displacement (ns::poll),                     \
+      displacement (ns::shoulder), displacement (ns::carpus),                  \
+      displacement (ns::fore_hoof), displacement (ns::hip),                    \
+      displacement (ns::hock), displacement (ns::hind_hoof),                   \
+      displacement (ns::tail_root), displacement (ns::muzzle)                  \
   }
 
       const Build& build (Species species) {
@@ -58,6 +64,7 @@ namespace moppe::game {
         return builds[static_cast<std::size_t> (species)];
       }
 #undef MOPPE_ANIMAL_BUILD
+#undef MOPPE_ANIMAL_TIERS
 
       Mat4 turn (radians_t angle, const direction_t& axis) {
         return Mat4::rotation (angle, direction_value (axis));
@@ -333,20 +340,37 @@ namespace moppe::game {
       }
 
       struct Meshes {
-        std::array<render::MeshPtr, 8> part;
+        std::array<std::array<render::MeshPtr, 8>, 3> tier;
       };
+
+      // The finest parts of an animal's near tier (nostrils, eyes, fine
+      // patch edges); the middle tier's are three times as coarse.
+      constexpr meters_t animal_detail = 0.025f * u::m;
+
+      int choose_tier (meters_t distance, magnitude_t focal, bool shadow) {
+        if (shadow)
+          return 2;
+        if (focal <= 0.0f * one)
+          return 0;
+        const magnitude_t pixels =
+          animal_detail * focal / std::max (distance, 0.5f * u::m);
+        if (pixels >= 1.0f * one)
+          return 0;
+        return 3.0f * pixels >= 1.0f * one ? 1 : 2;
+      }
 
       const std::array<Meshes, species_count>& meshes (render::Renderer& r) {
         static const std::array<Meshes, species_count> all = [&r] {
           std::array<Meshes, species_count> out;
           for (int s = 0; s < species_count; ++s) {
             const Build& b = build (static_cast<Species> (s));
-            const model_mesh::Mesh* parts[8] = { b.body,       b.neck,
-                                                 b.head,       b.tail,
-                                                 b.fore_upper, b.fore_lower,
-                                                 b.hind_upper, b.hind_lower };
-            for (int k = 0; k < 8; ++k)
-              out[s].part[k] = model_mesh::bake (r, *parts[k]);
+            const PartTiers* parts[8] = { &b.body,       &b.neck,
+                                          &b.head,       &b.tail,
+                                          &b.fore_upper, &b.fore_lower,
+                                          &b.hind_upper, &b.hind_lower };
+            for (int t = 0; t < 3; ++t)
+              for (int k = 0; k < 8; ++k)
+                out[s].tier[t][k] = model_mesh::bake (r, *parts[k]->tier[t]);
           }
           return out;
         }();
@@ -362,9 +386,11 @@ namespace moppe::game {
                        seconds_t time,
                        meters_t reach,
                        const plan_extent_t& period,
-                       std::uint64_t motion_base) {
+                       std::uint64_t motion_base,
+                       bool shadow) {
     namespace ad = animal_drawing;
     const auto& all = ad::meshes (r);
+    const magnitude_t focal = r.scene_focal_pixels () * one;
     for (std::size_t i = 0; i < animals.size (); ++i) {
       const Animal& a = animals[i];
       const position_t here = a.position;
@@ -375,18 +401,24 @@ namespace moppe::game {
                             0.0f,
                             terrain::whole_periods (plan_value (seam).z (),
                                                     plan_value (period).z ())));
-      const auto to = here + quantity_cast<isq::position_vector> (lap) - camera;
+      const position_t at_world =
+        here + quantity_cast<isq::position_vector> (lap);
+      const auto to = at_world - camera;
       if (dot (to, to) > reach * reach)
         continue;
       // Behind the camera, by more than its own size.
       const meters_t size = 2.0f * traits (a.species).length;
       if (dot (to, forward) < -size)
         continue;
+      if (!shadow && !r.in_scene (at_world, size))
+        continue;
+      const meters_t distance = length (displacement_value (to)) * u::m;
+      const int tier = ad::choose_tier (distance, focal, shadow);
       const ad::Pose p = ad::pose (a, ground, time);
-      const ad::Meshes& m = all[static_cast<std::size_t> (a.species)];
+      const auto& parts = all[static_cast<std::size_t> (a.species)].tier[tier];
       std::uint64_t id = motion_base ? motion_base + i * 16 : 0;
       const auto draw = [&] (int part, const Mat4& at) {
-        r.draw_mesh (*m.part[part], ad::translation (lap) * at, id ? ++id : 0);
+        r.draw_mesh (*parts[part], ad::translation (lap) * at, id ? ++id : 0);
       };
       draw (0, p.frame);
       draw (1, p.neck);
