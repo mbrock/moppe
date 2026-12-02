@@ -293,12 +293,44 @@ namespace moppe::game {
     } else if (!state.prompt_keyed &&
                w.session.logic ().m_doing ==
                  Doing::driving (Machine::harvester)) {
-      if (w.harvester && w.harvester->cutting) {
-        m_prompts.keyed = "Harvester crane cutting (aim with mouse)";
+      const HarvesterEquip* he = w.harvester;
+      const std::size_t logs = he ? he->bunk_logs.size () : 0u;
+      const std::string rack =
+        std::to_string (logs) + "/" +
+        std::to_string (HarvesterEquip::max_bunk_logs);
+      if (he && he->cutting &&
+          he->cut_progress > 0.01f * proportion[one]) {
+        const int pct = static_cast<int> (
+          std::lround (he->cut_progress.numerical_value_in (one) * 100.0f));
+        m_prompts.keyed =
+          "Sawing tree... " + std::to_string (pct) + "%";
         m_prompts.unkeyed = m_prompts.keyed;
         state.prompt_key = std::nullopt;
+      } else if (he && he->held_tree) {
+        if (logs < HarvesterEquip::max_bunk_logs) {
+          m_prompts.keyed =
+            "Load tree onto rack (" + rack + ")  (G: drop, R: lights)";
+          m_prompts.unkeyed = "Load onto rack";
+        } else {
+          m_prompts.keyed = "Drop tree (rack full " + rack + ")  (R: lights)";
+          m_prompts.unkeyed = "Drop tree";
+        }
+        state.prompt_key = Button::use;
+      } else if (he && he->tree_in_reach) {
+        m_prompts.keyed =
+          logs > 0 ? "Hold to grab & cut tree  (G: unload " + rack +
+                       ", R: lights)"
+                   : "Hold to grab & cut tree  (R: work lights)";
+        m_prompts.unkeyed = "Grab & cut tree";
+        state.prompt_key = Button::use;
+      } else if (logs > 0) {
+        m_prompts.keyed =
+          "Drive near a tree to cut  (G: unload " + rack + ", R: lights)";
+        m_prompts.unkeyed = "Harvester crane";
+        state.prompt_key = Button::use;
       } else {
-        m_prompts.keyed = "Hold for harvester crane  (R: work lights)";
+        m_prompts.keyed =
+          "Drive near a tree & hold to cut  (R: work lights)";
         m_prompts.unkeyed = "Harvester crane";
         state.prompt_key = Button::use;
       }

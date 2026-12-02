@@ -151,6 +151,61 @@ namespace moppe {
       }
     }
 
+    bool TrunkField::remove_tree (std::uint32_t tree_index) {
+      if (tree_index == Trunk::no_tree)
+        return false;
+      Impl& m = *m_impl;
+      std::size_t slot = m.trunks.size ();
+      if (tree_index < m.trunks.size () &&
+          m.trunks[tree_index].tree_index == tree_index) {
+        slot = tree_index;
+      } else {
+        for (std::size_t i = 0; i < m.trunks.size (); ++i) {
+          if (m.trunks[i].tree_index == tree_index) {
+            slot = i;
+            break;
+          }
+        }
+      }
+      if (slot >= m.trunks.size ())
+        return false;
+      const plan_position_t root = plan (m.trunks[slot].root);
+      int cx = m.cell_index (x_of (root), m.cell_x);
+      int cz = m.cell_index (z_of (root), m.cell_z);
+      if (m.wraps) {
+        cx = wrap (cx, m.cells_x);
+        cz = wrap (cz, m.cells_z);
+      }
+      const auto found = m.cells.find (cell_key (cx, cz));
+      if (found != m.cells.end ()) {
+        auto& list = found->second;
+        std::erase (list, static_cast<std::uint32_t> (slot));
+      }
+      m.trunks[slot].tree_index = Trunk::no_tree;
+      m.trunks[slot].height = 0.0f * u::m;
+      m.trunks[slot].radius = 0.0f * u::m;
+      // Rebuild any resident Box3D cell copies sharing this wrapped cell.
+      std::vector<std::pair<int, int>> refresh;
+      for (const auto& [key, body] : m.resident) {
+        const int rx = static_cast<int> (key >> 32);
+        const int rz = static_cast<int> (static_cast<std::uint32_t> (key));
+        const int wx = m.wraps ? wrap (rx, m.cells_x) : rx;
+        const int wz = m.wraps ? wrap (rz, m.cells_z) : rz;
+        if (wx == cx && wz == cz)
+          refresh.emplace_back (rx, rz);
+      }
+      for (const auto& [rx, rz] : refresh) {
+        const std::int64_t key = cell_key (rx, rz);
+        const auto it = m.resident.find (key);
+        if (it != m.resident.end ()) {
+          b3DestroyBody (it->second);
+          m.resident.erase (it);
+        }
+        m.make_resident (rx, rz);
+      }
+      return true;
+    }
+
     void TrunkField::focus (const position_t& centre) {
       Impl& m = *m_impl;
       if (m.trunks.empty ())

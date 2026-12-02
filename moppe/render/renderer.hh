@@ -448,6 +448,12 @@ namespace moppe {
         (void)instances;
       }
 
+      // Removes one standing tree (by its original index into set_forest) from
+      // the GPU forest and shadow cascades (e.g. felled by the forest machine).
+      virtual void remove_forest_tree (std::uint32_t instance_index) {
+        (void)instance_index;
+      }
+
       // Stable rocks cross once when a finished world is activated, like the
       // forest. Backends without a mesh pipeline may ignore them.
       virtual void set_boulders (const BoulderSetup& setup,

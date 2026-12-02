@@ -4,6 +4,7 @@
 #include <moppe/game/pickup_model.hh>
 #include <moppe/game/rally_car_model.hh>
 #include <moppe/mov/car.hh>
+#include <moppe/mov/trunk_field.hh>
 
 #include <tests/test.hh>
 
@@ -397,4 +398,49 @@ MOPPE_TEST (the_rally_car_matches_model_and_accelerates_in_awd) {
   rally.set_turn (0.7f * control_signal[one]);
   caddy_test_run (rally, 1.2f);
   MOPPE_CHECK (direction_value (rally.forward ())[0] < -0.35f);
+}
+
+MOPPE_TEST (trunk_field_removes_felled_tree_collider_cleanly) {
+  mov::TrunkField field;
+  const mov::Trunk pine {
+    .root = position (Vec3 (40.0f, 0.0f, 40.0f)),
+    .axis = unit_direction (Vec3 (0.0f, 1.0f, 0.0f)),
+    .height = 18.0f * u::m,
+    .radius = 0.30f * u::m,
+    .clear = 6.0f * u::m,
+    .tree_index = 0u,
+    .species = 2u,
+  };
+  const mov::Trunk birch {
+    .root = position (Vec3 (52.0f, 0.0f, 40.0f)),
+    .axis = unit_direction (Vec3 (0.0f, 1.0f, 0.0f)),
+    .height = 14.0f * u::m,
+    .radius = 0.24f * u::m,
+    .clear = 5.0f * u::m,
+    .tree_index = 1u,
+    .species = 1u,
+  };
+  field.set_trunks ({ pine, birch }, plan_extent (0.0f * u::m, 0.0f * u::m));
+  field.focus (pine.root);
+
+  // Before felling: colliding with the pine pushes us out.
+  const mov::TrunkContact before = field.collide (
+    position (Vec3 (40.1f, 0.5f, 40.0f)),
+    position (Vec3 (40.1f, 1.8f, 40.0f)),
+    0.45f * u::m);
+  MOPPE_CHECK (before.hit);
+
+  // Fell the pine; its collider vanishes immediately while the birch stays.
+  MOPPE_CHECK (field.remove_tree (0u));
+  MOPPE_CHECK (!field.remove_tree (0u));
+  const mov::TrunkContact after = field.collide (
+    position (Vec3 (40.1f, 0.5f, 40.0f)),
+    position (Vec3 (40.1f, 1.8f, 40.0f)),
+    0.45f * u::m);
+  MOPPE_CHECK (!after.hit);
+  const mov::TrunkContact neighbor = field.collide (
+    position (Vec3 (52.1f, 0.5f, 40.0f)),
+    position (Vec3 (52.1f, 1.8f, 40.0f)),
+    0.45f * u::m);
+  MOPPE_CHECK (neighbor.hit);
 }

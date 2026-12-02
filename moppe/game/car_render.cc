@@ -158,6 +158,8 @@ namespace moppe::game {
     const direction_t y_axis = unit_direction (Vec3 (0, 1, 0));
     const radians_t about = 3.14159265f * u::rad;
     for (int wheel = 0; wheel < 4; ++wheel) {
+      if (wheel >= 2 && !meshes.draw_rear_wheels)
+        continue;
       const bool left_side = wheel % 2 == 0;
       Mat4 turn = Mat4::identity ();
       if (wheel < 2)

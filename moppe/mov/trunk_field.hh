@@ -12,6 +12,7 @@ namespace moppe {
   namespace mov {
     // One tree trunk as a collider: a capsule from its root along its axis.
     struct Trunk {
+      static constexpr std::uint32_t no_tree = ~std::uint32_t { 0 };
       position_t root {};  // on the ground
       direction_t axis {}; // the way it grows
       meters_t height {};  // collidable length along the axis
@@ -19,6 +20,10 @@ namespace moppe {
       // How far up from the root it stands bare, before its first
       // branches; nothing collides with this.
       meters_t clear {};
+      // Index into the forest instance list when this obstacle is a harvestable
+      // tree (`no_tree` for boulders, walls, and posts), plus its species id.
+      std::uint32_t tree_index = no_tree;
+      std::uint8_t species = 0;
 
       // The point `up` along the axis from the root.
       position_t point (meters_t up) const {
@@ -66,6 +71,10 @@ namespace moppe {
 
       // Appends additional obstacles into the existing cell index.
       void append_trunks (std::span<const Trunk> extra);
+
+      // Removes a harvested tree's trunk collider by its `tree_index` and
+      // refreshes any resident cell containing it. Returns true if removed.
+      bool remove_tree (std::uint32_t tree_index);
 
       // Streams the cells around `centre` into the collision world.
       void focus (const position_t& centre);

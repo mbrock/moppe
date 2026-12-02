@@ -353,8 +353,12 @@ namespace moppe::game {
                          instances);
     m_trunks.clear ();
     m_trunks.reserve (instances.size ());
-    for (const render::ForestInstance& tree : instances)
-      m_trunks.push_back (trunk_of (tree));
+    for (std::size_t i = 0; i < instances.size (); ++i) {
+      mov::Trunk trunk = trunk_of (instances[i]);
+      trunk.tree_index = static_cast<std::uint32_t> (i);
+      trunk.species = static_cast<std::uint8_t> (instances[i].species);
+      m_trunks.push_back (trunk);
+    }
     m_tree_count = instances.size ();
     const auto birches =
       std::ranges::count_if (plan.sites, [] (const ForestSite& site) {

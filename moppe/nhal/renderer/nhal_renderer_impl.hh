@@ -288,6 +288,10 @@ namespace moppe::nhal {
       std::array<Transient, 2> shadow_block;
       Texture closure, litter;
       std::array<float, 2> stand_inverse_period {};
+      // Maps each original set_forest instance index to its tile-sorted slot
+      // in `records`, plus slots queued to be buried on the next frame.
+      std::vector<std::uint32_t> slot_of_instance;
+      std::vector<std::uint32_t> pending_removals;
     };
 
     // The boulders (nhal_renderer_boulders.cc): their records, the cull's
@@ -412,6 +416,7 @@ namespace moppe::nhal {
       void
       set_forest (const render::ForestSetup& setup,
                   std::span<const render::ForestInstance> instances) override;
+      void remove_forest_tree (std::uint32_t instance_index) override;
 
       void set_roads (const RoadSetup& setup) override;
 

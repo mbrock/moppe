@@ -56,6 +56,8 @@ namespace moppe::game {
     render::MeshPtr wheel;
     // The rear pair's, when they differ (the bus's twins).
     render::MeshPtr rear_wheel;
+    // Set false when a caller draws its own rear undercarriage (e.g. bogie).
+    bool draw_rear_wheels = true;
     std::vector<Part> glass;
   };
 

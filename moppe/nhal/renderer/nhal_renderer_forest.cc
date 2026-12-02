@@ -76,12 +76,17 @@ namespace moppe::nhal {
       m_forest.count = std::uint32_t (instances.size ());
       m_forest.capacity = {};
       m_forest.scratch_capacity = 0;
+      m_forest.slot_of_instance.clear ();
+      m_forest.pending_removals.clear ();
       const Vec3 forest_period = extent_value (setup.period);
       const std::vector<float> closure =
         spread_stand (setup, instances, forest_period);
       const auto order = m_forest.grid.build (instances, forest_period);
       if (instances.empty ())
         return;
+      m_forest.slot_of_instance.assign (instances.size (), 0u);
+      for (std::uint32_t slot = 0; slot < order.size (); ++slot)
+        m_forest.slot_of_instance[order[slot]] = slot;
       // Four rows a tree. The stand closure that decides where a crown
       // starts is read from the splatted canopy over 24 metres.
       std::vector<std::array<float, 4>> rows;
@@ -144,6 +149,14 @@ namespace moppe::nhal {
           { .size = lib.indices.size () * 2, .label = "forest topology" },
           std::as_bytes (std::span (lib.indices)));
       }
+    }
+
+    void NhalRenderer::remove_forest_tree (std::uint32_t instance_index) {
+      if (instance_index >= m_forest.slot_of_instance.size ())
+        return;
+      m_forest.pending_removals.push_back (
+        m_forest.slot_of_instance[instance_index]);
+      m_sun_shadow.cached_far.reset ();
     }
 
     std::vector<float> NhalRenderer::spread_stand (
@@ -329,6 +342,19 @@ namespace moppe::nhal {
       ForestCullJob job {};
       if (!m_forest.count)
         return job;
+      if (!m_forest.pending_removals.empty () && m_forest.records) {
+        const std::array<float, 16> buried {
+          0.0f, -100000.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+          0.0f, 0.0f,       0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+        };
+        for (const std::uint32_t slot : m_forest.pending_removals)
+          m_device->copy_to_buffer (
+            m_forest.records,
+            static_cast<std::uint64_t> (slot) * 64u,
+            m_device->upload (std::span<const float> (buried)),
+            Stage::compute);
+        m_forest.pending_removals.clear ();
+      }
       shaders::forest_cull::Forest forest {};
       forest.view = matrix (view);
       forest.eye = lanes (eye);

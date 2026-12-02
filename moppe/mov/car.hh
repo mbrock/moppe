@@ -335,7 +335,7 @@ namespace moppe::mov {
     .front_track = 1.06f * u::m,
     .rear_track = 1.06f * u::m,
     .axle = 1.72f * u::m,
-    .seat = displacement (Vec3 (0.0f, 1.06f, 0.34f)),
+    .seat = displacement (Vec3 (0.0f, 1.08f, 0.34f)),
     .chassis_mass = 6200.0f * u::kg,
     .inertia = { 18500.0f * u::kg * u::m2,
                  19500.0f * u::kg * u::m2,

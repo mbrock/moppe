@@ -495,22 +495,211 @@ namespace moppe {
             logic ().m_doing == Doing::driving (Machine::harvester);
           const bool harvester_demo =
             demo_env && std::string_view (demo_env) == "harvester";
-          const blend_weight_t ease =
-            smoothing_alpha (4.5f / u::s, dt);
+          const blend_weight_t ease = smoothing_alpha (4.8f / u::s, dt);
           const float alpha = ease.numerical_value_in (one);
+          const mov::Car& harvester = session ().harvester ();
+          const CarPose hpose = poses (session ().fleet ()).harvester;
+
+          // Helper to drop a tree stem onto the terrain under a world point.
+          const auto drop_log_at = [&] (const position_t& where,
+                                        const direction_t& axis,
+                                        const CarriedTree& tree) {
+            const plan_position_t spot = plan (where);
+            const meters_t gy =
+              terrain::surface_elevation_value (wg.elevation (spot)) * u::m;
+            const meters_t rad =
+              std::clamp (tree.radius, 0.14f * u::m, 0.26f * u::m);
+            const Vec3 flat (direction_value (axis)[0],
+                             0.0f,
+                             direction_value (axis)[2]);
+            const direction_t flat_axis =
+              length2 (flat) > 1e-4f
+                ? unit_direction (normalized (flat))
+                : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+            m_harvester_equip.ground_logs.push_back (GroundLog {
+              .centre = at_height (spot, gy + rad),
+              .axis = flat_axis,
+              .length = std::clamp (tree.length, 3.6f * u::m, 5.4f * u::m),
+              .radius = rad,
+              .species = tree.species,
+            });
+            if (m_harvester_equip.ground_logs.size () > 64)
+              m_harvester_equip.ground_logs.erase (
+                m_harvester_equip.ground_logs.begin ());
+          };
+
           if (in_harvester) {
             if (input.hang_hammock)
               m_harvester_equip.lights_on = !m_harvester_equip.lights_on;
-            m_harvester_equip.cutting = input.use_held || harvester_demo;
+
+            // Search for the nearest standing harvestable tree in the crane's
+            // forward work envelope.
+            const position_t reach_origin =
+              harvester.point (displacement (Vec3 (0.0f, 0.0f, 2.8f)));
+            const std::vector<mov::Trunk> nearby =
+              m_trunk_field.gather (reach_origin, 8.5f * u::m);
+            std::optional<mov::Trunk> best_tree;
+            meters_t best_dist = 8.5f * u::m;
+            radians_t best_yaw = 0.0f * u::rad;
+            const position_t crane_origin =
+              harvester.point (displacement (Vec3 (0.0f, 0.94f, 1.62f)));
+            const direction_t fwd = harvester.forward ();
+            const direction_t left = harvester.left ();
+            for (const mov::Trunk& tr : nearby) {
+              if (tr.tree_index == mov::Trunk::no_tree ||
+                  tr.height < 1.5f * u::m)
+                continue;
+              const displacement_t delta =
+                quantity_cast<isq::displacement> (tr.root - crane_origin);
+              const meters_t along_f =
+                (static_cast<float> (displacement_value (delta)[0]) *
+                   static_cast<float> (direction_value (fwd)[0]) +
+                 static_cast<float> (displacement_value (delta)[2]) *
+                   static_cast<float> (direction_value (fwd)[2])) *
+                u::m;
+              const meters_t along_l =
+                (static_cast<float> (displacement_value (delta)[0]) *
+                   static_cast<float> (direction_value (left)[0]) +
+                 static_cast<float> (displacement_value (delta)[2]) *
+                   static_cast<float> (direction_value (left)[2])) *
+                u::m;
+              if (along_f < 1.2f * u::m)
+                continue;
+              const meters_t dist = libm::hypot (along_f, along_l);
+              if (dist > 8.2f * u::m)
+                continue;
+              const radians_t yaw = -libm::atan2 (along_l, along_f);
+              if (abs (yaw) > 1.20f * u::rad)
+                continue;
+              if (dist < best_dist) {
+                best_dist = dist;
+                best_tree = tr;
+                best_yaw = yaw;
+              }
+            }
+            m_harvester_equip.tree_in_reach =
+              best_tree.has_value () && !m_harvester_equip.held_tree;
+
+            // G drops the held tree or unloads one cut log from the rear bunk.
+            if (input.light_fire) {
+              if (m_harvester_equip.held_tree) {
+                const position_t drop_pt =
+                  harvester_head_position (hpose, m_harvester_equip);
+                drop_log_at (drop_pt, harvester.left (),
+                             *m_harvester_equip.held_tree);
+                m_harvester_equip.held_tree.reset ();
+              } else if (!m_harvester_equip.bunk_logs.empty ()) {
+                const position_t behind =
+                  harvester.point (displacement (Vec3 (1.8f, 0.0f, -1.6f)));
+                drop_log_at (behind, harvester.forward (),
+                             m_harvester_equip.bunk_logs.back ());
+                m_harvester_equip.bunk_logs.pop_back ();
+              }
+            }
+
+            // Fresh E press while carrying a tree loads it onto the rear log
+            // bunk (or drops it on the ground when the bunk is full).
+            if (input.use && m_harvester_equip.held_tree) {
+              if (m_harvester_equip.bunk_logs.size () <
+                  HarvesterEquip::max_bunk_logs) {
+                m_harvester_equip.bunk_logs.push_back (
+                  *m_harvester_equip.held_tree);
+                session ().dust ().emit (
+                  harvester.point (displacement (Vec3 (0.0f, 1.85f, -1.48f))),
+                  velocity (Vec3 (0.0f, 1.8f, 0.0f)),
+                  6,
+                  DisplayColor (0.86f, 0.68f, 0.36f));
+              } else {
+                const position_t drop_pt =
+                  harvester_head_position (hpose, m_harvester_equip);
+                drop_log_at (drop_pt, harvester.left (),
+                             *m_harvester_equip.held_tree);
+              }
+              m_harvester_equip.held_tree.reset ();
+              m_harvester_equip.cutting = false;
+              m_harvester_equip.cut_progress = 0.0f * proportion[one];
+            } else if (!m_harvester_equip.held_tree &&
+                       (input.use_held || harvester_demo)) {
+              m_harvester_equip.cutting = true;
+              logic ().m_look_idle = 0.0f * u::s;
+              if (best_tree && !harvester_demo) {
+                m_harvester_equip.target_tree = best_tree->tree_index;
+                m_harvester_equip.cut_progress = std::min (
+                  1.0f * proportion[one],
+                  m_harvester_equip.cut_progress +
+                    (dt / (0.75f * u::s)).numerical_value_in (one) *
+                      proportion[one]);
+                const position_t saw_spot = position (
+                  position_value (best_tree->root) + Vec3 (0.0f, 0.65f, 0.0f));
+                session ().dust ().emit (
+                  saw_spot,
+                  velocity (Vec3 (0.0f, 2.2f, 0.0f)),
+                  4,
+                  DisplayColor (0.90f, 0.74f, 0.40f));
+                if (m_harvester_equip.cut_progress >= 1.0f * proportion[one]) {
+                  const std::uint32_t tid = best_tree->tree_index;
+                  m_trunk_field.remove_tree (tid);
+                  if (m_renderer)
+                    m_renderer->remove_forest_tree (tid);
+                  m_harvester_equip.stumps.push_back (CutStump {
+                    .root = best_tree->root,
+                    .radius = best_tree->radius,
+                    .species = best_tree->species,
+                  });
+                  if (m_harvester_equip.stumps.size () > 128)
+                    m_harvester_equip.stumps.erase (
+                      m_harvester_equip.stumps.begin ());
+                  m_harvester_equip.held_tree = CarriedTree {
+                    .length =
+                      std::clamp (best_tree->height * 0.32f,
+                                  4.0f * u::m,
+                                  6.0f * u::m),
+                    .radius =
+                      std::clamp (best_tree->radius, 0.16f * u::m, 0.28f * u::m),
+                    .species = best_tree->species,
+                  };
+                  session ().dust ().emit (
+                    saw_spot,
+                    velocity (Vec3 (0.0f, 3.2f, 0.0f)),
+                    12,
+                    DisplayColor (0.92f, 0.76f, 0.42f));
+                  m_harvester_equip.cut_progress = 0.0f * proportion[one];
+                  m_harvester_equip.target_tree.reset ();
+                  m_harvester_equip.cutting = false;
+                }
+              } else {
+                m_harvester_equip.target_tree.reset ();
+                m_harvester_equip.cut_progress = 0.0f * proportion[one];
+                const position_t saw_tip =
+                  harvester_head_position (hpose, m_harvester_equip);
+                session ().dust ().emit (
+                  saw_tip,
+                  velocity (velocity_value (harvester.velocity ()) * 0.25f +
+                            Vec3 (0.0f, 1.4f, 0.0f)),
+                  2,
+                  DisplayColor (0.86f, 0.68f, 0.36f));
+              }
+            } else {
+              m_harvester_equip.cutting = false;
+              m_harvester_equip.target_tree.reset ();
+              m_harvester_equip.cut_progress = 0.0f * proportion[one];
+            }
+
             const radians_t target_yaw =
               harvester_demo
-                ? 0.24f * u::rad
-                : std::clamp (
-                    logic ().m_look_yaw, -1.10f * u::rad, 1.10f * u::rad);
+                ? 0.22f * u::rad
+                : (m_harvester_equip.cutting && best_tree)
+                    ? best_yaw
+                    : std::clamp (
+                        logic ().m_look_yaw, -1.10f * u::rad, 1.10f * u::rad);
             const radians_t target_boom =
-              m_harvester_equip.cutting ? -0.18f * u::rad : 0.08f * u::rad;
+              m_harvester_equip.cutting     ? -0.20f * u::rad
+              : m_harvester_equip.held_tree ? 0.18f * u::rad
+                                            : 0.08f * u::rad;
             const radians_t target_stick =
-              m_harvester_equip.cutting ? -0.22f * u::rad : 0.05f * u::rad;
+              m_harvester_equip.cutting     ? -0.24f * u::rad
+              : m_harvester_equip.held_tree ? 0.10f * u::rad
+                                            : 0.05f * u::rad;
             m_harvester_equip.crane_yaw +=
               (target_yaw - m_harvester_equip.crane_yaw) * alpha;
             m_harvester_equip.boom_pitch +=
@@ -518,27 +707,21 @@ namespace moppe {
             m_harvester_equip.stick_pitch +=
               (target_stick - m_harvester_equip.stick_pitch) * alpha;
             if (m_harvester_equip.cutting) {
-              logic ().m_look_idle = 0.0f * u::s;
               const radians_t wobble =
                 0.08f * std::sin (seconds_value (total_time) * 18.0f) * u::rad;
               m_harvester_equip.head_spin = wobble;
-              const CarPose hpose = poses (session ().fleet ()).harvester;
-              const position_t saw_tip =
-                harvester_head_position (hpose, m_harvester_equip);
-              session ().dust ().emit (
-                saw_tip,
-                velocity (velocity_value (session ().harvester ().velocity ()) *
-                            0.25f +
-                          Vec3 (0.0f, 1.4f, 0.0f)),
-                2,
-                DisplayColor (0.86f, 0.68f, 0.36f));
             } else {
               m_harvester_equip.head_spin *= (1.0f - alpha);
             }
           } else {
             m_harvester_equip.cutting = false;
+            m_harvester_equip.tree_in_reach = false;
+            m_harvester_equip.cut_progress = 0.0f * proportion[one];
+            m_harvester_equip.target_tree.reset ();
             m_harvester_equip.boom_pitch +=
-              (0.06f * u::rad - m_harvester_equip.boom_pitch) * alpha;
+              ((m_harvester_equip.held_tree ? 0.16f : 0.06f) * u::rad -
+               m_harvester_equip.boom_pitch) *
+              alpha;
             m_harvester_equip.stick_pitch +=
               (0.04f * u::rad - m_harvester_equip.stick_pitch) * alpha;
             m_harvester_equip.head_spin *= (1.0f - alpha);

@@ -264,6 +264,7 @@ namespace moppe {
         render_sling (m_world_dl, *actors.sling);
       if (m_heli_bucket.active ())
         m_heli_bucket.draw_solid (m_world_dl, &m_blob, &surface ());
+      render_harvester_timber (m_world_dl, m_harvester_equip);
 
       const Basket& basket = logic ().m_basket;
       m_basket_contents.clear ();

@@ -593,11 +593,35 @@ namespace moppe {
       }
       if (demo_name && std::string_view (demo_name) == "harvester") {
         session ().set_mode (Doing::driving (Machine::harvester));
+        const mov::Car& h = session ().harvester ();
         m_harvester_equip.lights_on = true;
-        m_harvester_equip.cutting = true;
-        m_harvester_equip.crane_yaw = 0.24f * u::rad;
-        m_harvester_equip.boom_pitch = -0.18f * u::rad;
-        m_harvester_equip.stick_pitch = -0.22f * u::rad;
+        m_harvester_equip.cutting = false;
+        m_harvester_equip.crane_yaw = 0.22f * u::rad;
+        m_harvester_equip.boom_pitch = 0.16f * u::rad;
+        m_harvester_equip.stick_pitch = 0.10f * u::rad;
+        // Stage a freshly felled tree held in the grapple claws, 3 stacked cut
+        // logs cradled on the rear timber bunk, and a fresh cut stump ahead!
+        m_harvester_equip.held_tree = CarriedTree {
+          .length = 5.2f * u::m,
+          .radius = 0.22f * u::m,
+          .species = 2,
+        };
+        m_harvester_equip.bunk_logs = {
+          { .length = 4.6f * u::m, .radius = 0.18f * u::m, .species = 2 },
+          { .length = 4.6f * u::m, .radius = 0.18f * u::m, .species = 1 },
+          { .length = 4.6f * u::m, .radius = 0.17f * u::m, .species = 0 },
+        };
+        const position_t stump_spot =
+          h.point (displacement (Vec3 (1.2f, 0.0f, 5.4f)));
+        const plan_position_t sp = plan (stump_spot);
+        m_harvester_equip.stumps.push_back (CutStump {
+          .root = at_height (
+            sp,
+            terrain::surface_elevation_value (world_ground ().elevation (sp)) *
+              u::m),
+          .radius = 0.24f * u::m,
+          .species = 2,
+        });
         logic ().m_cam_mode = CAM_CHASE;
       }
       if (demo_name && std::string_view (demo_name) == "rally_car") {
