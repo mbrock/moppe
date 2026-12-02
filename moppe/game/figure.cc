@@ -239,6 +239,35 @@ namespace moppe::game::figure {
 
   namespace {
     thread_local const AvatarCustomization* active_avatar = nullptr;
+    thread_local bool active_headless = false;
+
+    const std::vector<bool>& head_triangles () {
+      static const std::vector<bool> mask = [] {
+        std::vector<bool> out (triangles.size (), false);
+        const auto is_head_colour = [] (std::uint8_t c) {
+          if (c >= colour_names.size ())
+            return false;
+          const std::string_view name (colour_names[c]);
+          return name == "cap" || name == "cap_dark" || name == "hair" ||
+                 name == "eye" || name == "glint" || name == "nose";
+        };
+        const auto is_head_vertex = [] (std::uint16_t vi) {
+          const Vertex& v = vertices[vi];
+          for (int b = 0; b < 4; ++b)
+            if (v.bone[b] == Bone::head && v.weight[b] > 0.05f)
+              return true;
+          return false;
+        };
+        for (std::size_t t = 0; t < triangles.size (); ++t) {
+          const Triangle& tri = triangles[t];
+          if (is_head_colour (tri.colour) || is_head_vertex (tri.vertex[0]) ||
+              is_head_vertex (tri.vertex[1]) || is_head_vertex (tri.vertex[2]))
+            out[t] = true;
+        }
+        return out;
+      }();
+      return mask;
+    }
   }
 
   ScopedAvatar::ScopedAvatar (const AvatarCustomization* style) noexcept
@@ -248,6 +277,15 @@ namespace moppe::game::figure {
 
   ScopedAvatar::~ScopedAvatar () noexcept {
     active_avatar = m_previous;
+  }
+
+  ScopedHeadless::ScopedHeadless (bool headless) noexcept
+      : m_previous (active_headless) {
+    active_headless = headless;
+  }
+
+  ScopedHeadless::~ScopedHeadless () noexcept {
+    active_headless = m_previous;
   }
 
   DisplayColor outfit_colour (std::size_t colour, Outfit outfit) {
@@ -296,8 +334,13 @@ namespace moppe::game::figure {
     dl.state (render::DrawState ());
     dl.lit (true);
     dl.fogged (true);
+    const std::vector<bool>* skip_head =
+      active_headless ? &head_triangles () : nullptr;
     dl.begin (render::Prim::Triangles);
-    for (const Triangle& t : triangles) {
+    for (std::size_t ti = 0; ti < triangles.size (); ++ti) {
+      if (skip_head && (*skip_head)[ti])
+        continue;
+      const Triangle& t = triangles[ti];
       dl.color (paints[t.colour]);
       for (const std::uint16_t i : t.vertex) {
         dl.normal (normals[i]);

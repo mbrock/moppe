@@ -226,16 +226,16 @@ namespace moppe {
                          displacement (Vec3 (0, 1.5f, 0))),
                      2.8f * u::m);
 
-      // In helmet cam you ARE the rider: don't draw yourself. The other
-      // player rides along in the jeep, or on the boat's fore seat.
+      // In first-person (helmet) cam, draw the player's own body headless so
+      // torso, arms, hands, legs, and gear stay visible without clipping the
+      // eye camera.
       const bool helmet = actors.helmet_camera;
       FleetRiders riders {};
       if (const std::optional<Machine> driven =
             driven_machine (actors.active_mode)) {
         Riders& who = riders[static_cast<std::size_t> (*driven)];
         who.from_the_seat = helmet;
-        if (!helmet)
-          who.driver = m_company.outfit;
+        who.driver = m_company.outfit;
       }
       const std::uint64_t my_id =
         m_company.link ? m_company.link->player () : 0;
@@ -247,6 +247,7 @@ namespace moppe {
             m_company.active_outfits[i];
       }
       const figure::ScopedAvatar local_avatar (&m_customization.avatar);
+      const figure::ScopedHeadless local_headless (helmet);
       draw_fleet ({ .r = r,
                     .dl = m_world_dl,
                     .time = frame.lighting.time,
@@ -276,7 +277,7 @@ namespace moppe {
         bus_riders.push_back ({ .bus = logic ().m_bus,
                                 .seat = logic ().m_bus_seat,
                                 .outfit = m_company.outfit,
-                                .seen = !helmet });
+                                .seen = true });
       for (std::size_t i = 0; i < m_company.active.size (); ++i) {
         const CompanionSnapshot& peer = m_company.active[i];
         if (peer.mode == Doing::on_the_bus ())
@@ -314,15 +315,12 @@ namespace moppe {
                       m_places.layout.period);
       if (actors.walker && lying_down ())
         draw_sleeper (m_world_dl, helmet, frame.lighting.time);
-      else if (actors.walker && !helmet)
+      else if (actors.walker)
         render_walker (m_world_dl,
                        *actors.walker,
                        frame.lighting.time,
                        m_basket_contents,
                        m_company.outfit);
-      else if (actors.walker)
-        render_basket (
-          m_world_dl, *actors.walker, frame.lighting.time, m_basket_contents);
       // The mushroom just picked rises from the moss into the basket.
       if (actors.walker && !basket.picked.empty () && !basket.last_refused) {
         const float age = seconds_value (
@@ -350,7 +348,7 @@ namespace moppe {
           m_world_dl.end ();
         }
       }
-      if (actors.glider && !helmet)
+      if (actors.glider)
         render_glider (r,
                        m_world_dl,
                        *actors.glider,
@@ -362,7 +360,7 @@ namespace moppe {
                      *actors.pogo,
                      frame.lighting.time,
                      m_company.outfit,
-                     !helmet);
+                     true);
       if (m_fire_hose.active ())
         m_fire_hose.draw (m_world_dl, logic ().m_fire_hose_spraying);
       if (actors.parachute)
@@ -370,7 +368,7 @@ namespace moppe {
                           *actors.parachute,
                           frame.lighting.time,
                           m_company.outfit,
-                          !helmet);
+                          true);
       m_company.draw (r,
                       m_world_dl,
                       frame.lighting.time,

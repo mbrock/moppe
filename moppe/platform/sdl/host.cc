@@ -76,6 +76,8 @@ namespace {
       return Key::Down;
     case SDL_SCANCODE_TAB:
       return Key::Tab;
+    case SDL_SCANCODE_F5:
+      return Key::F5;
     case SDL_SCANCODE_SPACE:
       return Key::Space;
     case SDL_SCANCODE_ESCAPE:

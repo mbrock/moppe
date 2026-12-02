@@ -151,6 +151,7 @@ namespace moppe::game {
       figure::draw (dl, pose_jet_ski_rider (ski, frame, bars), *rider);
     if (pillion) {
       const figure::ScopedAvatar peer_guard (nullptr);
+      const figure::ScopedHeadless peer_head (false);
       figure::draw (dl, pose_jet_ski_pillion (ski, frame), *pillion);
     }
 

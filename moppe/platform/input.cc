@@ -113,7 +113,7 @@ namespace moppe::platform {
       { "W", Key::W },           { "A", Key::A },
       { "S", Key::S },           { "D", Key::D },
       { "Space", Key::Space },   { "Tab", Key::Tab },
-      { "Escape", Key::Escape }, { "Mount", Key::Mount },
+      { "F5", Key::F5 },         { "Escape", Key::Escape }, { "Mount", Key::Mount },
       { "F", Key::Mount },       { "Restart", Key::Restart },
       { "E", Key::E },           { "B", Key::B },
       { "G", Key::G },           { "H", Key::H },

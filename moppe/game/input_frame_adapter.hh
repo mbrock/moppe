@@ -60,9 +60,10 @@ namespace moppe::game {
           m_toggle_pogo = true;
         return;
       }
-      if (key == Key::Tab) {
+      if (key == Key::Tab || key == Key::F5) {
         if (down) {
-          record_mount_combo (key);
+          if (key == Key::Tab)
+            record_mount_combo (key);
           m_cycle_camera = true;
         }
         return;

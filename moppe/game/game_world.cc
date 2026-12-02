@@ -605,6 +605,18 @@ namespace moppe {
         logic ().m_cam_mode = CAM_FRONT;
         session ().settle_camera (surface ());
       }
+      if (demo_name && std::string_view (demo_name) == "f5_foot") {
+        session ().start_on_foot ();
+        logic ().m_cam_mode = CAM_HELMET;
+        logic ().m_look_pitch = -0.95f * inclination[u::rad];
+        session ().settle_camera (surface ());
+      }
+      if (demo_name && std::string_view (demo_name) == "f5_pickup") {
+        session ().set_mode (Doing::driving (Machine::pickup));
+        logic ().m_cam_mode = CAM_HELMET;
+        logic ().m_look_pitch = -0.55f * inclination[u::rad];
+        session ().settle_camera (surface ());
+      }
       // A demo already at the wheel of a machine just parked follows it.
       if (logic ().m_doing != Doing::on_foot () &&
           logic ().m_doing != Doing::driving (Machine::bike))

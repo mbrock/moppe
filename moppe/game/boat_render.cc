@@ -150,6 +150,7 @@ namespace moppe::game {
     const Mat4 tail = tail_frame (boat, frame);
     if (passenger) {
       const figure::ScopedAvatar peer_guard (nullptr);
+      const figure::ScopedHeadless peer_head (false);
       figure::draw (dl, pose_passenger (frame), *passenger);
     }
     if (helmsman || rod) {

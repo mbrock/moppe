@@ -86,6 +86,19 @@ namespace moppe::game::figure {
     const AvatarCustomization* m_previous;
   };
 
+  // Temporarily omits head/cap/hair/face triangles on the current thread so
+  // the local player's own torso, arms, hands, and legs remain visible in
+  // first-person (CAM_HELMET) without clipping the eye camera.
+  struct ScopedHeadless {
+    explicit ScopedHeadless (bool headless) noexcept;
+    ~ScopedHeadless () noexcept;
+    ScopedHeadless (const ScopedHeadless&) = delete;
+    ScopedHeadless& operator= (const ScopedHeadless&) = delete;
+
+  private:
+    bool m_previous;
+  };
+
   // Skins the figure to `k` and draws it as smooth-shaded triangles,
   // dressed in `outfit` (or the active ScopedAvatar when set).
   void draw (render::DrawList& dl,

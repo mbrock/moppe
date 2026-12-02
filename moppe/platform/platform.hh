@@ -39,6 +39,7 @@ namespace moppe {
       D,
       Space,
       Tab,
+      F5,
       Escape,
       Mount,
       Restart,

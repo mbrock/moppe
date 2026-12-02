@@ -6,9 +6,11 @@
 #include <moppe/game/figure.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/generated_world.hh>
+#include <moppe/game/input_frame_adapter.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/pickup_model.hh>
 #include <moppe/game/surroundings.hh>
+#include <moppe/platform/input.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/terrain/water_view.hh>
 #include <moppe/terrain/world_recipe.hh>
@@ -355,4 +357,41 @@ MOPPE_TEST (canteen_take_filter_then_drink_water) {
   MOPPE_CHECK (session.logic ().m_canteen.state == Canteen::State::empty);
   MOPPE_CHECK (session.logic ().m_canteen.drinks_taken == 1);
   MOPPE_CHECK (session.logic ().m_health == 90.0f * health[one]);
+}
+
+MOPPE_TEST (f5_cycles_camera_and_headless_keeps_body_visible) {
+  MOPPE_CHECK (platform::key_named ("F5") == platform::Key::F5);
+  InputFrameAdapter adapter;
+  adapter.key (platform::Key::F5, true);
+  const InputFrame frame = adapter.take_frame (0.016f * u::s);
+  MOPPE_CHECK (frame.cycle_camera);
+
+  AvatarSkeleton skel;
+  skel.pelvis = position (Vec3 (0, 0.9f, 0));
+  skel.waist = position (Vec3 (0, 1.05f, 0));
+  skel.chest = position (Vec3 (0, 1.35f, 0));
+  skel.neck = position (Vec3 (0, 1.50f, 0));
+  skel.head = position (Vec3 (0, 1.65f, 0));
+
+  render::DrawList dl_full;
+  figure::draw (dl_full, skel, Outfit::blue_jacket);
+
+  render::DrawList dl_headless;
+  {
+    const figure::ScopedHeadless guard (true);
+    figure::draw (dl_headless, skel, Outfit::blue_jacket);
+  }
+
+  // Headless mode drops head/cap/hair triangles while keeping the body intact.
+  MOPPE_CHECK (!dl_headless.vertices ().empty ());
+  MOPPE_CHECK (dl_headless.vertices ().size () < dl_full.vertices ().size ());
+
+  // Nested ScopedHeadless(false) restores the full figure (for peers).
+  render::DrawList dl_peer;
+  {
+    const figure::ScopedHeadless outer (true);
+    const figure::ScopedHeadless inner (false);
+    figure::draw (dl_peer, skel, Outfit::blue_jacket);
+  }
+  MOPPE_CHECK (dl_peer.vertices ().size () == dl_full.vertices ().size ());
 }

@@ -93,15 +93,15 @@ namespace moppe {
                                   bool through_own_eyes,
                                   seconds_t time) {
       const Camp& camp = logic ().m_camp;
-      if (!through_own_eyes)
-        figure::draw (
-          dl,
-          pose_resting (
-            camp.hammock,
-            camp.swing,
-            resting_gaze (camp.hammock, camp.gaze_yaw, camp.gaze_pitch),
-            time),
-          m_company.outfit);
+      const figure::ScopedHeadless headless_guard (through_own_eyes);
+      figure::draw (
+        dl,
+        pose_resting (
+          camp.hammock,
+          camp.swing,
+          resting_gaze (camp.hammock, camp.gaze_yaw, camp.gaze_pitch),
+          time),
+        m_company.outfit);
       // The basket waits on the ground under the foot of the hammock.
       const direction_t across = hammock_across (camp.hammock);
       const direction_t way = hammock_along (camp.hammock);

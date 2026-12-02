@@ -41,9 +41,6 @@ namespace moppe::game {
                  std::uint64_t base) {
         switch (machine) {
         case Machine::bike:
-          // Seen through its rider's eyes, there is no one to draw.
-          if (who.from_the_seat)
-            return;
           render_vehicle (s.r,
                           s.dl,
                           pose,

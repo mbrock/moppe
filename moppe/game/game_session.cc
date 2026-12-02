@@ -1309,7 +1309,9 @@ namespace moppe::game {
     CameraRig rig;
     switch (m_logic.m_doing.way) {
     case Doing::Way::foot:
-      rig.eye = m_walker.eye_position ();
+      rig.eye = m_walker.eye_position () +
+                quantity_cast<isq::position_vector> (
+                  along (m_walker.heading (), 0.12f * u::m));
       rig.ahead = m_walker.heading ();
       rig.pivot = moppe::position (position_value (m_walker.position ()) +
                                    Vec3 (0, 1.35f, 0));
