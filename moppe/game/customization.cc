@@ -85,11 +85,11 @@ namespace moppe::game {
       { 0.68f, 0.32f, 0.20f },
     } };
 
-    constexpr std::array<Machine, 10> starters {
-      Machine::pickup,   Machine::bike,       Machine::jeep,
-      Machine::caddy,    Machine::fire_truck, Machine::mountain_bike,
-      Machine::long_john, Machine::snowmobile, Machine::tractor,
-      Machine::helicopter,
+    constexpr std::array<Machine, 11> starters {
+      Machine::pickup,   Machine::harvester,  Machine::bike,
+      Machine::jeep,     Machine::caddy,      Machine::fire_truck,
+      Machine::mountain_bike, Machine::long_john, Machine::snowmobile,
+      Machine::tractor,  Machine::helicopter,
     };
 
     constexpr std::array<SwatchOption, 11> vehicle_paint_swatches { {
@@ -303,6 +303,8 @@ namespace moppe::game {
       switch (machine) {
       case Machine::pickup:
         return "Pickup";
+      case Machine::harvester:
+        return "Forest Machine";
       case Machine::bike:
         return "Trail Bike";
       case Machine::jeep:

@@ -491,6 +491,60 @@ namespace moppe {
         m_wildfire.step (dt, total_time, wg, m_trunk_field);
         m_water_cannon.step (dt, total_time, water_source, wg, m_wildfire);
         {
+          const bool in_harvester =
+            logic ().m_doing == Doing::driving (Machine::harvester);
+          const bool harvester_demo =
+            demo_env && std::string_view (demo_env) == "harvester";
+          const blend_weight_t ease =
+            smoothing_alpha (4.5f / u::s, dt);
+          const float alpha = ease.numerical_value_in (one);
+          if (in_harvester) {
+            if (input.hang_hammock)
+              m_harvester_equip.lights_on = !m_harvester_equip.lights_on;
+            m_harvester_equip.cutting = input.use_held || harvester_demo;
+            const radians_t target_yaw =
+              harvester_demo
+                ? 0.24f * u::rad
+                : std::clamp (
+                    logic ().m_look_yaw, -1.10f * u::rad, 1.10f * u::rad);
+            const radians_t target_boom =
+              m_harvester_equip.cutting ? -0.18f * u::rad : 0.08f * u::rad;
+            const radians_t target_stick =
+              m_harvester_equip.cutting ? -0.22f * u::rad : 0.05f * u::rad;
+            m_harvester_equip.crane_yaw +=
+              (target_yaw - m_harvester_equip.crane_yaw) * alpha;
+            m_harvester_equip.boom_pitch +=
+              (target_boom - m_harvester_equip.boom_pitch) * alpha;
+            m_harvester_equip.stick_pitch +=
+              (target_stick - m_harvester_equip.stick_pitch) * alpha;
+            if (m_harvester_equip.cutting) {
+              logic ().m_look_idle = 0.0f * u::s;
+              const radians_t wobble =
+                0.08f * std::sin (seconds_value (total_time) * 18.0f) * u::rad;
+              m_harvester_equip.head_spin = wobble;
+              const CarPose hpose = poses (session ().fleet ()).harvester;
+              const position_t saw_tip =
+                harvester_head_position (hpose, m_harvester_equip);
+              session ().dust ().emit (
+                saw_tip,
+                velocity (velocity_value (session ().harvester ().velocity ()) *
+                            0.25f +
+                          Vec3 (0.0f, 1.4f, 0.0f)),
+                2,
+                DisplayColor (0.86f, 0.68f, 0.36f));
+            } else {
+              m_harvester_equip.head_spin *= (1.0f - alpha);
+            }
+          } else {
+            m_harvester_equip.cutting = false;
+            m_harvester_equip.boom_pitch +=
+              (0.06f * u::rad - m_harvester_equip.boom_pitch) * alpha;
+            m_harvester_equip.stick_pitch +=
+              (0.04f * u::rad - m_harvester_equip.stick_pitch) * alpha;
+            m_harvester_equip.head_spin *= (1.0f - alpha);
+          }
+        }
+        {
           mov::Helicopter& heli = session ().helicopter ();
           const position_t hook = heli.point (sling_hook ());
           const bool bucket_out =

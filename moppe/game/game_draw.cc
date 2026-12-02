@@ -255,6 +255,7 @@ namespace moppe {
                     .blob = &m_blob,
                     .surface = &surface (),
                     .fire_truck = &m_fire_truck_equip,
+                    .harvester = &m_harvester_equip,
                     .vehicle_style = &m_customization.vehicle },
                   actors.fleet,
                   riders,
@@ -553,6 +554,11 @@ namespace moppe {
                                  m_fire_truck_equip,
                                  frame.camera.position,
                                  frame.lighting.time);
+      render_harvester_beacons (r,
+                                actors.fleet.harvester,
+                                m_harvester_equip,
+                                frame.camera.position,
+                                frame.lighting.time);
       m_wildfire.draw_flames_and_smoke (r,
                                         frame.camera.position,
                                         frame.lighting.daylight,

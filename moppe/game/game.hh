@@ -23,6 +23,7 @@
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/fire_hose.hh>
 #include <moppe/game/fire_truck_render.hh>
+#include <moppe/game/harvester_render.hh>
 #include <moppe/game/forest.hh>
 #include <moppe/game/frame_capture.hh>
 #include <moppe/game/heads_up.hh>
@@ -353,6 +354,7 @@ namespace moppe {
       FireHose m_fire_hose;
       HeliBucket m_heli_bucket;
       FireTruckEquip m_fire_truck_equip;
+      HarvesterEquip m_harvester_equip;
       bool m_hose_spray_armed = true;
       seconds_t m_fire_notice_age = 100.0f * u::s;
       // The automated captures' walk scripts and cameras, and the demo

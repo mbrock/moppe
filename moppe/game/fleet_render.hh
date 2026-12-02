@@ -22,6 +22,7 @@ namespace moppe::game {
   using FleetRiders = std::array<Riders, machine_count>;
 
   struct FireTruckEquip;
+  struct HarvesterEquip;
   struct VehicleCustomization;
 
   // Where a fleet is drawn: the renderer and the draw list, the time
@@ -36,6 +37,7 @@ namespace moppe::game {
     BlobShadow* blob = nullptr;
     const map::SurfaceGeometry* surface = nullptr;
     const FireTruckEquip* fire_truck = nullptr;
+    const HarvesterEquip* harvester = nullptr;
     const VehicleCustomization* vehicle_style = nullptr;
   };
 

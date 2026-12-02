@@ -84,6 +84,11 @@ namespace moppe::game {
         { local (0.0f, 0.55f, 0.0f), 0.98f * u::m },
         { local (0.0f, 0.45f, -1.45f), 0.96f * u::m },
       };
+      const Bumper harvester_bumpers[] = {
+        { local (0.0f, 0.85f, 1.75f), 1.25f * u::m },
+        { local (0.0f, 1.15f, 0.10f), 1.28f * u::m },
+        { local (0.0f, 0.95f, -1.55f), 1.22f * u::m },
+      };
     }
   }
 
@@ -436,6 +441,31 @@ namespace moppe::game {
                   local (-0.85f, 0.72f, 1.80f),
                   local (0.85f, 0.78f, -2.10f),
                   local (-0.85f, 0.78f, -2.10f) } },
+      { .name = "the forest machine",
+        .take = "Drive the forest machine",
+        .at_hand = "Forest machine within reach",
+        .leave = "Climb down",
+        .thumb = "Brake",
+        .reach = 5.4f * u::m,
+        .step_out = local (1.95f, 0.2f, 0.35f),
+        .view = { .eye = local (0.0f, 0.72f, 0.10f),
+                  .pivot_height = 1.95f * u::m,
+                  .distance = 11.4f * u::m,
+                  .nearest = 4.8f * u::m,
+                  .elevation = 18.0f * u::deg },
+        .undergrowth_parting = 2.6f * u::m,
+        .shadow_radius = 4.6f * u::m,
+        .mark_height = 3.3f * u::m,
+        .driver_mark = 2.9f * u::m,
+        .bumpers = harvester_bumpers,
+        .centre = local (0.0f, 0.56f, -0.05f),
+        .front_tie = local (0.0f, 0.40f, 2.48f),
+        .back_tie = local (0.0f, 0.60f, -2.42f),
+        .ring = local (0.0f, 3.6f, 0.15f),
+        .legs = { local (0.95f, 1.8f, 1.75f),
+                  local (-0.95f, 1.8f, 1.75f),
+                  local (0.95f, 1.8f, -1.95f),
+                  local (-0.95f, 1.8f, -1.95f) } },
     };
     return kinds[static_cast<int> (machine)];
   }

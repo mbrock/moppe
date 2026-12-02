@@ -7,6 +7,7 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/harvester_render.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/game/map_sheet.hh>
 #include <moppe/game/surroundings.hh>
@@ -44,6 +45,7 @@ namespace moppe::game {
     const SkyReading& sky;
     const WildfireSystem* wildfire = nullptr;
     const FireTruckEquip* fire_truck = nullptr;
+    const HarvesterEquip* harvester = nullptr;
     const CustomizerScreen* customizer = nullptr;
     const PlayerCustomization* customization = nullptr;
     seconds_t fire_notice_age = 100.0f * u::s;

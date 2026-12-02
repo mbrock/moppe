@@ -1,4 +1,6 @@
 #include <moppe/game/caddy_model.hh>
+#include <moppe/game/harvester_model.hh>
+#include <moppe/game/harvester_render.hh>
 #include <moppe/game/pickup_model.hh>
 #include <moppe/mov/car.hh>
 
@@ -292,4 +294,61 @@ MOPPE_TEST (the_pickup_settles_drives_in_4wd_and_steers) {
   pickup.set_turn (0.7f * control_signal[one]);
   caddy_test_run (pickup, 1.5f);
   MOPPE_CHECK (direction_value (pickup.forward ())[0] < -0.25f);
+}
+
+MOPPE_TEST (the_harvester_model_matches_physics_and_crane_articulates) {
+  MOPPE_CHECK_NEAR (game::harvester_model::wheel_fl[0],
+                    meters_value (mov::harvester_rig.front_track),
+                    1e-4f);
+  MOPPE_CHECK_NEAR (game::harvester_model::wheel_fl[1], 0.0f, 1e-4f);
+  MOPPE_CHECK_NEAR (game::harvester_model::wheel_fl[2],
+                    meters_value (mov::harvester_rig.axle),
+                    1e-4f);
+  MOPPE_CHECK_NEAR (game::harvester_model::wheel_rr[0],
+                    -meters_value (mov::harvester_rig.rear_track),
+                    1e-4f);
+  MOPPE_CHECK_NEAR (game::harvester_model::wheel_rr[2],
+                    -meters_value (mov::harvester_rig.axle),
+                    1e-4f);
+  for (int i = 0; i < 3; ++i)
+    MOPPE_CHECK_NEAR (game::harvester_model::seat_driver[i],
+                      displacement_value (mov::harvester_rig.seat)[i],
+                      1e-4f);
+
+  const map::SurfaceGeometry ground =
+    caddy_test_ground ([] (float, float) { return 10.0f; });
+  mov::Car harvester (ground, mov::harvester_rig);
+  harvester.place (position (Vec3 (100, 0, 100)),
+                   unit_direction (Vec3 (0, 0, 1)));
+  caddy_test_run (harvester, 4.0f);
+  MOPPE_CHECK (harvester.asleep ());
+  MOPPE_CHECK (harvester.grounded ());
+  MOPPE_CHECK_NEAR (position_value (harvester.position ())[1],
+                    10.0f + meters_value (mov::harvester_rig.wheel_radius),
+                    0.08f);
+
+  harvester.set_parked (false);
+  harvester.set_drive (1.0f * control_signal[one]);
+  caddy_test_run (harvester, 2.5f);
+  const float speed = length (velocity_value (harvester.velocity ()));
+  MOPPE_CHECK (speed > 6.5f);
+  MOPPE_CHECK (direction_value (harvester.up ())[1] > 0.98f);
+
+  // Articulating the forestry crane slews and lowers the saw head cleanly.
+  const game::CarPose pose {
+    .position = position (Vec3 (0.0f, 0.62f, 0.0f)),
+    .forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f)),
+    .up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f)),
+  };
+  const position_t raised =
+    game::harvester_head_position (pose, game::HarvesterEquip {});
+  const game::HarvesterEquip cutting {
+    .crane_yaw = 0.5f * u::rad,
+    .boom_pitch = -0.20f * u::rad,
+    .stick_pitch = -0.25f * u::rad,
+    .cutting = true,
+  };
+  const position_t lowered = game::harvester_head_position (pose, cutting);
+  MOPPE_CHECK (position_value (lowered)[1] < position_value (raised)[1] - 0.5f);
+  MOPPE_CHECK (position_value (lowered)[0] < -1.0f);
 }

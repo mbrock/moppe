@@ -204,9 +204,10 @@ namespace moppe::game {
     meters_t vehicle_showcase_distance (Machine machine) noexcept {
       switch (machine) {
       case Machine::fire_truck:
+      case Machine::harvester:
       case Machine::helicopter:
       case Machine::tractor:
-        return 8.6f * u::m;
+        return 9.2f * u::m;
       case Machine::pickup:
       case Machine::jeep:
       case Machine::caddy:
@@ -222,9 +223,10 @@ namespace moppe::game {
     meters_t vehicle_showcase_offset_right (Machine machine) noexcept {
       switch (machine) {
       case Machine::fire_truck:
+      case Machine::harvester:
       case Machine::helicopter:
       case Machine::tractor:
-        return 3.4f * u::m;
+        return 3.5f * u::m;
       case Machine::pickup:
       case Machine::jeep:
       case Machine::caddy:
@@ -304,6 +306,7 @@ namespace moppe::game {
       unit_direction (cross (Vec3 (0, 1, 0), direction_value (m_showcase_fwd)));
     const meters_t side = vehicle_showcase_offset_right (machine);
     const meters_t back = (machine == Machine::fire_truck ||
+                           machine == Machine::harvester ||
                            machine == Machine::helicopter)
                             ? 2.2f * u::m
                             : 1.4f * u::m;

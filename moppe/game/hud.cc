@@ -436,6 +436,22 @@ namespace moppe {
           wheel (-7, -3.2f, 3.4f, 1.8f);
           wheel (7, -3.2f, 3.4f, 1.8f);
           break;
+        case Mark::Harvester:
+          // Nordic forest harvester: sloped rear engine hood, high panoramic
+          // cab, arched hydraulic forestry crane & hanging head, massive tyres.
+          polygon ({ { -11, -1 },
+                     { 7, -1 },
+                     { 7, 3 },
+                     { 3, 9 },
+                     { -3, 9 },
+                     { -4, 4.5f },
+                     { -11, 3.5f } });
+          stroke ({ 4, 2.5f }, { 8.5f, 10.5f }, 1.8f);
+          stroke ({ 8.5f, 10.5f }, { 13.5f, 6.5f }, 1.5f);
+          stroke ({ 13.5f, 6.5f }, { 13.5f, 1.5f }, 2.2f);
+          wheel (-6.5f, -3.4f, 4.0f, 2.0f);
+          wheel (3.5f, -3.4f, 4.0f, 2.0f);
+          break;
         case Mark::JetSki:
           // A short deep hull with a raked bow, the cowl rising to the
           // bars, and the saddle behind it.

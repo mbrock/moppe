@@ -77,6 +77,7 @@ namespace moppe::game {
     void park_snowmobile (const ParkingLot& lot) const;
     void park_fire_truck (const ParkingLot& lot) const;
     void park_pickup (const ParkingLot& lot) const;
+    void park_harvester (const ParkingLot& lot) const;
 
     // The mountainbike is left at the top of the trail's nearest climb,
     // the highest point of it within a kilometre or so, off the tread and

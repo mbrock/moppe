@@ -261,7 +261,8 @@ namespace moppe::game {
             mode == Doing::driving (Machine::tractor) ||
             mode == Doing::driving (Machine::caddy) ||
             mode == Doing::driving (Machine::fire_truck) ||
-            mode == Doing::driving (Machine::pickup)))
+            mode == Doing::driving (Machine::pickup) ||
+            mode == Doing::driving (Machine::harvester)))
         return none;
       if (bike && !session.ridden_bike ().grounded ())
         return none;
@@ -1020,6 +1021,7 @@ namespace moppe::game {
           .snowmobile = mov::Car (surface, mov::snowmobile_rig),
           .fire_truck = mov::Car (surface, mov::fire_truck_rig),
           .pickup = mov::Car (surface, mov::pickup_rig),
+          .harvester = mov::Car (surface, mov::harvester_rig),
         },
         m_glider (surface), m_parachute (surface),
         m_camera (18 * u::deg, 6.5f * u::m) {}
@@ -2237,6 +2239,30 @@ namespace moppe::game {
       if (dot (delta, delta) > 0.04f * u::m2)
         jeep.shift (delta);
     }
+    auto& harvester = session.fleet ().harvester;
+    const bool driving_harvester =
+      logic.m_doing == Doing::driving (Machine::harvester);
+    harvester.set_trunks (trunks);
+    harvester.set_parked (!driving_harvester && !hauled (Machine::harvester));
+    harvester.set_slung (logic.m_sling.hooked &&
+                         logic.m_sling.load == Machine::harvester);
+    if (driving_harvester) {
+      logic.m_odometer += length (velocity_value (harvester.velocity ())) *
+                          seconds_value (elapsed) * u::m;
+      const speed_t slide =
+        std::fabs (dot (velocity_value (harvester.velocity ()),
+                        direction_value (harvester.left ()))) *
+        (u::m / u::s);
+      if (harvester.grounded () && slide > 2.2f * (u::m / u::s))
+        session.dust ().emit (
+          harvester.point (displacement (Vec3 (0, -0.52f, -1.72f))),
+          velocity (velocity_value (harvester.velocity ()) * 0.14f),
+          static_cast<int> (
+            std::round (std::min (5.0f, speed_value (slide) * 0.32f) *
+                        ground.dust.numerical_value_in (one))),
+          ground.dust_color);
+    }
+    harvester.update (dt, water_at (harvester.position ()));
     session.boat ().set_trunks (trunks);
     advance_boat (world, surface, session, water, elapsed);
     session.jet_ski ().set_trunks (trunks);

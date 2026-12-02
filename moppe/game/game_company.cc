@@ -151,6 +151,7 @@ namespace moppe {
       m_parking.park_snowmobile (parking_lot ());
       m_parking.park_fire_truck (parking_lot ());
       m_parking.park_pickup (parking_lot ());
+      m_parking.park_harvester (parking_lot ());
       if (!beside)
         return;
       session ().walker ().spawn (moppe::position (place + side * 1.8f),

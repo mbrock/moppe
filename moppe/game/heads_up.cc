@@ -290,6 +290,20 @@ namespace moppe::game {
       }
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if (!state.prompt_keyed &&
+               w.session.logic ().m_doing ==
+                 Doing::driving (Machine::harvester)) {
+      if (w.harvester && w.harvester->cutting) {
+        m_prompts.keyed = "Harvester crane cutting (aim with mouse)";
+        m_prompts.unkeyed = m_prompts.keyed;
+        state.prompt_key = std::nullopt;
+      } else {
+        m_prompts.keyed = "Hold for harvester crane  (R: work lights)";
+        m_prompts.unkeyed = "Harvester crane";
+        state.prompt_key = Button::use;
+      }
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
     } else if (!state.prompt_keyed && w.session.holding_fire_hose ()) {
       const bool on_pogo = w.session.logic ().m_doing == Doing::pogoing ();
       if (w.fire_notice_age < 5.0f * u::s) {
@@ -1028,6 +1042,12 @@ namespace moppe::game {
           .position = on_map (w.session.fleet ().pickup.position ()),
           .colour = DisplayColor (0.10f, 0.36f, 0.78f),
           .name = "pickup" });
+    if (mode != Doing::driving (Machine::harvester))
+      marks.push_back (
+        { .kind = Mark::Kind::Jeep,
+          .position = on_map (w.session.fleet ().harvester.position ()),
+          .colour = DisplayColor (0.94f, 0.72f, 0.08f),
+          .name = "forest machine" });
     const Camp& camp = w.session.logic ().m_camp;
     if (camp.hung || camp.fire)
       marks.push_back (

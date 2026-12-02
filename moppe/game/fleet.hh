@@ -32,6 +32,7 @@ namespace moppe::game {
     Of<mov::Car> snowmobile;
     Of<mov::Car> fire_truck;
     Of<mov::Car> pickup;
+    Of<mov::Car> harvester;
   };
 
   // What every machine answers to, whatever it rolls, floats, or flies
@@ -103,6 +104,8 @@ namespace moppe::game {
       return fn (Machine::fire_truck, fleet.fire_truck);
     case Machine::pickup:
       return fn (Machine::pickup, fleet.pickup);
+    case Machine::harvester:
+      return fn (Machine::harvester, fleet.harvester);
     }
     std::unreachable ();
   }
@@ -123,6 +126,7 @@ namespace moppe::game {
     fn (Machine::snowmobile, fleets.snowmobile...);
     fn (Machine::fire_truck, fleets.fire_truck...);
     fn (Machine::pickup, fleets.pickup...);
+    fn (Machine::harvester, fleets.harvester...);
   }
 
   // Calls fn (machine, member) for each machine, in the fleet's order.

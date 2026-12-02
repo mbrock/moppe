@@ -325,6 +325,56 @@ namespace moppe::mov {
     .slung_vane = 1.8f / pow<2> (u::s),
   };
 
+  // The forest machine (skogsmaskin): a heavy Nordic 4x4 forestry harvester
+  // on massive deep-lug forestry tyres, with a sloped rear diesel hood,
+  // panoramic ROPS cab, front log-push blade, and an articulated hydraulic
+  // crane with a cut-to-length harvester head. models/harvester.blend's
+  // measures.
+  inline const CarRig harvester_rig {
+    .wheel_radius = 0.62f * u::m,
+    .front_track = 1.06f * u::m,
+    .rear_track = 1.06f * u::m,
+    .axle = 1.72f * u::m,
+    .seat = displacement (Vec3 (0.0f, 1.06f, 0.34f)),
+    .chassis_mass = 6200.0f * u::kg,
+    .inertia = { 18500.0f * u::kg * u::m2,
+                 19500.0f * u::kg * u::m2,
+                 7400.0f * u::kg * u::m2 },
+    .mass_centre = displacement (Vec3 (0.0f, 0.56f, -0.05f)),
+    .wheel_mass = 145.0f * u::kg,
+    .wheel_inertia = 24.0f * u::kg * u::m2,
+    .fast_wheels = false,
+    // Lower articulated frame & blade, rear diesel engine hood, and high cab.
+    .boxes = { { { spatial_extent_in_metres (Vec3 (1.06f, 0.42f, 2.38f)),
+                   displacement (Vec3 (0.0f, 0.56f, 0.05f)) },
+                 { spatial_extent_in_metres (Vec3 (0.84f, 0.44f, 0.92f)),
+                   displacement (Vec3 (0.0f, 1.18f, -1.32f)) },
+                 { spatial_extent_in_metres (Vec3 (0.74f, 0.60f, 0.72f)),
+                   displacement (Vec3 (0.0f, 1.66f, 0.24f)) } } },
+    .box_count = 3,
+    .sag = 0.14f * u::m,
+    .bump = 0.24f * u::m,
+    .sprung_damping_ratio = 0.58f * damping_ratio[one],
+    .tyre_friction = 1.40f * isq::static_friction_coefficient[one],
+    .rolling_resistance = 0.024f * isq::rolling_resistance_factor[one],
+    .engine_force = 46000.0f * u::N,
+    .engine_power = 225000.0f * u::W,
+    .front_drive = false,
+    .brake_force = 52000.0f * u::N,
+    .front_brake_share = 0.48f * proportion[one],
+    .reverse_speed = 7.5f * u::m / u::s,
+    .reverse_share = 0.65f * proportion[one],
+    .engine_brake_torque = 280.0f * u::N * u::m,
+    .parking_torque = 24000.0f * u::N * u::m,
+    .free_rev_torque = 220.0f * u::N * u::m,
+    .full_lock = 0.58f * u::rad,
+    .lock_fade_speed = 12.0f * u::m / u::s,
+    .air_drag = 0.0046f / u::m,
+    .water_drag = 1.5f / u::s,
+    .slung_damping = 0.0f / u::s,
+    .slung_vane = 0.0f / pow<2> (u::s),
+  };
+
   // A car as a Box3D assemblage like the rigid bike: a chassis of boxes on
   // four sphere wheels, each on a wheel joint that springs it, spins it
   // for the engine and the brakes, and, at the front, steers it. It
