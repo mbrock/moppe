@@ -545,6 +545,37 @@ namespace moppe {
           }
         }
         {
+          const bool in_rally =
+            logic ().m_doing == Doing::driving (Machine::rally_car);
+          const bool rally_demo =
+            demo_env && std::string_view (demo_env) == "rally_car";
+          if (in_rally) {
+            if (input.hang_hammock)
+              m_rally_car_equip.lights_on = !m_rally_car_equip.lights_on;
+            m_rally_car_equip.turbo = input.use_held || rally_demo;
+            if (m_rally_car_equip.turbo) {
+              mov::Car& car = session ().rally_car ();
+              const speed_t spd =
+                length (velocity_value (car.velocity ())) * (u::m / u::s);
+              if (car.grounded () && spd < 52.0f * (u::m / u::s)) {
+                const force_t thrust =
+                  force (direction_value (car.forward ()) * 14500.0f);
+                car.push (car.position (),
+                          quantity_cast<isq::impulse> (thrust * dt));
+              }
+              if (car.grounded ())
+                session ().dust ().emit (
+                  car.point (displacement (Vec3 (0.0f, -0.22f, -1.65f))),
+                  velocity (velocity_value (car.velocity ()) * 0.15f -
+                            direction_value (car.forward ()) * 3.5f),
+                  2,
+                  DisplayColor (0.64f, 0.56f, 0.44f));
+            }
+          } else {
+            m_rally_car_equip.turbo = false;
+          }
+        }
+        {
           mov::Helicopter& heli = session ().helicopter ();
           const position_t hook = heli.point (sling_hook ());
           const bool bucket_out =

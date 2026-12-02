@@ -304,6 +304,20 @@ namespace moppe::game {
       }
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if (!state.prompt_keyed &&
+               w.session.logic ().m_doing ==
+                 Doing::driving (Machine::rally_car)) {
+      if (w.rally_car && w.rally_car->turbo) {
+        m_prompts.keyed = "Turbo boost!  (R: rally lights)";
+        m_prompts.unkeyed = m_prompts.keyed;
+        state.prompt_key = std::nullopt;
+      } else {
+        m_prompts.keyed = "Hold for turbo boost  (R: rally lights)";
+        m_prompts.unkeyed = "Turbo boost";
+        state.prompt_key = Button::use;
+      }
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
     } else if (!state.prompt_keyed && w.session.holding_fire_hose ()) {
       const bool on_pogo = w.session.logic ().m_doing == Doing::pogoing ();
       if (w.fire_notice_age < 5.0f * u::s) {
@@ -1048,6 +1062,12 @@ namespace moppe::game {
           .position = on_map (w.session.fleet ().harvester.position ()),
           .colour = DisplayColor (0.94f, 0.72f, 0.08f),
           .name = "forest machine" });
+    if (mode != Doing::driving (Machine::rally_car))
+      marks.push_back (
+        { .kind = Mark::Kind::Jeep,
+          .position = on_map (w.session.fleet ().rally_car.position ()),
+          .colour = DisplayColor (0.08f, 0.30f, 0.82f),
+          .name = "rally car" });
     const Camp& camp = w.session.logic ().m_camp;
     if (camp.hung || camp.fire)
       marks.push_back (

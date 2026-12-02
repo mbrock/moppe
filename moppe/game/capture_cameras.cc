@@ -226,10 +226,12 @@ namespace moppe::game {
       session.logic ().m_doing == Doing::driving (Machine::pickup);
     const bool harvester =
       session.logic ().m_doing == Doing::driving (Machine::harvester);
+    const bool rally_car =
+      session.logic ().m_doing == Doing::driving (Machine::rally_car);
     const bool driving =
       session.logic ().m_doing == Doing::driving (Machine::jeep) || tractor ||
       caddy || boat || ski || sled || fire_truck || pickup || harvester ||
-      pogo || chute;
+      rally_car || pogo || chute;
     const bool pedalled = game::pedalled (session.logic ().m_doing);
     const auto& bike = session.ridden_bike ();
     // The tractor with its trailer, from their middle.

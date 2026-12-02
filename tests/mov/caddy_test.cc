@@ -2,6 +2,7 @@
 #include <moppe/game/harvester_model.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/pickup_model.hh>
+#include <moppe/game/rally_car_model.hh>
 #include <moppe/mov/car.hh>
 
 #include <tests/test.hh>
@@ -351,4 +352,49 @@ MOPPE_TEST (the_harvester_model_matches_physics_and_crane_articulates) {
   const position_t lowered = game::harvester_head_position (pose, cutting);
   MOPPE_CHECK (position_value (lowered)[1] < position_value (raised)[1] - 0.5f);
   MOPPE_CHECK (position_value (lowered)[0] < -1.0f);
+}
+
+MOPPE_TEST (the_rally_car_matches_model_and_accelerates_in_awd) {
+  MOPPE_CHECK_NEAR (game::rally_car_model::wheel_fl[0],
+                    meters_value (mov::rally_car_rig.front_track),
+                    1e-4f);
+  MOPPE_CHECK_NEAR (game::rally_car_model::wheel_fl[1], 0.0f, 1e-4f);
+  MOPPE_CHECK_NEAR (game::rally_car_model::wheel_fl[2],
+                    meters_value (mov::rally_car_rig.axle),
+                    1e-4f);
+  MOPPE_CHECK_NEAR (game::rally_car_model::wheel_rr[0],
+                    -meters_value (mov::rally_car_rig.rear_track),
+                    1e-4f);
+  MOPPE_CHECK_NEAR (game::rally_car_model::wheel_rr[2],
+                    -meters_value (mov::rally_car_rig.axle),
+                    1e-4f);
+  for (int i = 0; i < 3; ++i)
+    MOPPE_CHECK_NEAR (game::rally_car_model::seat_driver[i],
+                      displacement_value (mov::rally_car_rig.seat)[i],
+                      1e-4f);
+  MOPPE_CHECK_NEAR (game::rally_car_model::seat_passenger[0],
+                    displacement_value (mov::rally_car_rig.passenger_seat ())[0],
+                    1e-4f);
+
+  const map::SurfaceGeometry ground =
+    caddy_test_ground ([] (float, float) { return 10.0f; });
+  mov::Car rally (ground, mov::rally_car_rig);
+  rally.place (position (Vec3 (100, 0, 100)), unit_direction (Vec3 (0, 0, 1)));
+  caddy_test_run (rally, 4.0f);
+  MOPPE_CHECK (rally.asleep ());
+  MOPPE_CHECK (rally.grounded ());
+  MOPPE_CHECK_NEAR (position_value (rally.position ())[1],
+                    10.0f + meters_value (mov::rally_car_rig.wheel_radius),
+                    0.06f);
+
+  rally.set_parked (false);
+  rally.set_drive (1.0f * control_signal[one]);
+  caddy_test_run (rally, 2.5f);
+  const float speed = length (velocity_value (rally.velocity ()));
+  MOPPE_CHECK (speed > 18.0f);
+  MOPPE_CHECK (direction_value (rally.up ())[1] > 0.98f);
+
+  rally.set_turn (0.7f * control_signal[one]);
+  caddy_test_run (rally, 1.2f);
+  MOPPE_CHECK (direction_value (rally.forward ())[0] < -0.35f);
 }

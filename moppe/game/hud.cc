@@ -452,6 +452,23 @@ namespace moppe {
           wheel (-6.5f, -3.4f, 4.0f, 2.0f);
           wheel (3.5f, -3.4f, 4.0f, 2.0f);
           break;
+        case Mark::RallyCar:
+          // Wide-body Group B rally coupe: low sloped nose, rally light pod,
+          // fastback roof, big rear wing spoiler, and gravel wheels.
+          polygon ({ { -12, -1 },
+                     { 12, -1 },
+                     { 12, 2.5f },
+                     { 5, 3.5f },
+                     { 1, 7.2f },
+                     { -5, 7.2f },
+                     { -9, 3.8f },
+                     { -12, 3.5f } });
+          stroke ({ -11.5f, 3.5f }, { -12.5f, 7.5f }, 1.6f);
+          stroke ({ -14, 7.5f }, { -10.5f, 7.5f }, 1.6f);
+          stroke ({ 10.5f, 3.2f }, { 12.2f, 4.2f }, 1.5f);
+          wheel (-7.2f, -2.8f, 3.1f, 1.7f);
+          wheel (7.2f, -2.8f, 3.1f, 1.7f);
+          break;
         case Mark::JetSki:
           // A short deep hull with a raked bow, the cowl rising to the
           // bars, and the saddle behind it.

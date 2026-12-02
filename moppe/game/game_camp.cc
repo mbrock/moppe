@@ -45,6 +45,7 @@ namespace moppe {
                .wildfire = &m_wildfire,
                .fire_truck = &m_fire_truck_equip,
                .harvester = &m_harvester_equip,
+               .rally_car = &m_rally_car_equip,
                .customizer = &m_customizer,
                .customization = &m_customization,
                .fire_notice_age = m_fire_notice_age };

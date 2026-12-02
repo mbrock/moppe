@@ -559,6 +559,11 @@ namespace moppe {
                                 m_harvester_equip,
                                 frame.camera.position,
                                 frame.lighting.time);
+      render_rally_car_lights (r,
+                               actors.fleet.rally_car,
+                               m_rally_car_equip,
+                               frame.camera.position,
+                               frame.lighting.time);
       m_wildfire.draw_flames_and_smoke (r,
                                         frame.camera.position,
                                         frame.lighting.daylight,

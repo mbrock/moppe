@@ -475,12 +475,14 @@ namespace moppe {
       m_parking.park_fire_truck (parking_lot ());
       m_parking.park_pickup (parking_lot ());
       m_parking.park_harvester (parking_lot ());
+      m_parking.park_rally_car (parking_lot ());
       m_water_cannon.clear ();
       m_fire_hose.clear ();
       m_heli_bucket.clear ();
       m_hose_spray_armed = true;
       m_fire_truck_equip = FireTruckEquip {};
       m_harvester_equip = HarvesterEquip {};
+      m_rally_car_equip = RallyCarEquip {};
       m_wildfire.seed_outbreaks (
         world_ground (),
         m_trunk_field,
@@ -596,6 +598,12 @@ namespace moppe {
         m_harvester_equip.crane_yaw = 0.24f * u::rad;
         m_harvester_equip.boom_pitch = -0.18f * u::rad;
         m_harvester_equip.stick_pitch = -0.22f * u::rad;
+        logic ().m_cam_mode = CAM_CHASE;
+      }
+      if (demo_name && std::string_view (demo_name) == "rally_car") {
+        session ().set_mode (Doing::driving (Machine::rally_car));
+        m_rally_car_equip.lights_on = true;
+        m_rally_car_equip.turbo = true;
         logic ().m_cam_mode = CAM_CHASE;
       }
       if (demo_name && std::string_view (demo_name) == "water_filter") {

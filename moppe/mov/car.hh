@@ -375,6 +375,52 @@ namespace moppe::mov {
     .slung_vane = 0.0f / pow<2> (u::s),
   };
 
+  // The rally car: a light, wide-body AWD Group B Nordic gravel rally coupe
+  // with long-travel off-road springs, crisp turn-in, punchy turbo power,
+  // and balanced gravel-drifting grip. models/rally_car.blend's measures.
+  inline const CarRig rally_car_rig {
+    .wheel_radius = 0.34f * u::m,
+    .front_track = 0.80f * u::m,
+    .rear_track = 0.80f * u::m,
+    .axle = 1.32f * u::m,
+    .seat = displacement (Vec3 (0.36f, 0.12f, -0.22f)),
+    .chassis_mass = 1160.0f * u::kg,
+    .inertia = { 2150.0f * u::kg * u::m2,
+                 2450.0f * u::kg * u::m2,
+                 520.0f * u::kg * u::m2 },
+    .mass_centre = displacement (Vec3 (0.0f, 0.12f, 0.06f)),
+    .wheel_mass = 22.0f * u::kg,
+    .wheel_inertia = 1.45f * u::kg * u::m2,
+    .fast_wheels = true,
+    // Low wide body hull and sleek coupe greenhouse.
+    .boxes = { { { spatial_extent_in_metres (Vec3 (0.90f, 0.25f, 2.04f)),
+                   displacement (Vec3 (0.0f, 0.19f, 0.03f)) },
+                 { spatial_extent_in_metres (Vec3 (0.66f, 0.28f, 0.72f)),
+                   displacement (Vec3 (0.0f, 0.70f, -0.24f)) } } },
+    .box_count = 2,
+    .sag = 0.09f * u::m,
+    .bump = 0.16f * u::m,
+    .sprung_damping_ratio = 0.44f * damping_ratio[one],
+    .tyre_friction = 1.26f * isq::static_friction_coefficient[one],
+    .rolling_resistance = 0.015f * isq::rolling_resistance_factor[one],
+    .engine_force = 18500.0f * u::N,
+    .engine_power = 245000.0f * u::W,
+    .front_drive = false,
+    .brake_force = 22000.0f * u::N,
+    .front_brake_share = 0.54f * proportion[one],
+    .reverse_speed = 11.0f * u::m / u::s,
+    .reverse_share = 0.65f * proportion[one],
+    .engine_brake_torque = 72.0f * u::N * u::m,
+    .parking_torque = 6200.0f * u::N * u::m,
+    .free_rev_torque = 60.0f * u::N * u::m,
+    .full_lock = 0.60f * u::rad,
+    .lock_fade_speed = 24.0f * u::m / u::s,
+    .air_drag = 0.00125f / u::m,
+    .water_drag = 1.6f / u::s,
+    .slung_damping = 1.4f / u::s,
+    .slung_vane = 1.8f / pow<2> (u::s),
+  };
+
   // A car as a Box3D assemblage like the rigid bike: a chassis of boxes on
   // four sphere wheels, each on a wheel joint that springs it, spins it
   // for the engine and the brakes, and, at the front, steers it. It

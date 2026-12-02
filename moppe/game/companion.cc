@@ -21,7 +21,7 @@ namespace moppe::game {
   namespace {
     // "MOPC", then the version of everything after it.
     constexpr std::uint32_t wire_magic = 0x43504f4dU;
-    constexpr std::uint8_t wire_version = 25;
+    constexpr std::uint8_t wire_version = 26;
 
     constexpr std::uint32_t has_glider = 1u << 0;
     constexpr std::uint32_t has_walker = 1u << 1;
@@ -75,6 +75,8 @@ namespace moppe::game {
       Doing::riding_along (Machine::pickup),
       Doing::driving (Machine::harvester),
       Doing::riding_along (Machine::harvester),
+      Doing::driving (Machine::rally_car),
+      Doing::riding_along (Machine::rally_car),
     };
 
     std::uint8_t doing_byte (Doing doing) {
@@ -372,10 +374,36 @@ namespace moppe::game {
         std::lround (scaled.numerical_value_in (one)), -32767L, 32767L));
     }
 
+    void put_dir_i16 (Writer& out, const direction_t& dir) {
+      for (int i = 0; i < 3; ++i)
+        out.put (pack_i16 ((static_cast<float> (direction_value (dir)[i]) *
+                            32767.0f) *
+                           scale_factor[one]));
+    }
+
+    direction_t get_dir_i16 (Reader& in, const direction_t& otherwise) {
+      const auto unpack = [&in] () {
+        return (static_cast<float> (in.get<std::int16_t> ()) / 32767.0f) *
+               scale_factor[one];
+      };
+      const scale_factor_t x = unpack ();
+      const scale_factor_t y = unpack ();
+      const scale_factor_t z = unpack ();
+      const direction_t raw = unit_direction (Vec3 (x.numerical_value_in (one),
+                                                    y.numerical_value_in (one),
+                                                    z.numerical_value_in (one)));
+      const scale_factor_t size =
+        length (direction_value (raw)) * scale_factor[one];
+      if (size < 1e-3f * scale_factor[one])
+        return otherwise;
+      return unit_direction (direction_value (raw) *
+                             (1.0f / size.numerical_value_in (one)));
+    }
+
     void put (Writer& out, Machine, const CarPose& car) {
       out.put (car.position);
-      out.put (car.forward);
-      out.put (car.up);
+      put_dir_i16 (out, car.forward);
+      put_dir_i16 (out, car.up);
       for (const meters_t drop : car.wheel_drop)
         out.put (pack_i16 ((meters_value (drop) * 10000.0f) * scale_factor[one]));
       out.put (
@@ -460,8 +488,8 @@ namespace moppe::game {
 
     void get (Reader& in, Machine, CarPose& car) {
       car.position = in.place ();
-      car.forward = in.way (Vec3 (0, 0, 1));
-      car.up = in.way (Vec3 (0, 1, 0));
+      car.forward = get_dir_i16 (in, unit_direction (Vec3 (0, 0, 1)));
+      car.up = get_dir_i16 (in, unit_direction (Vec3 (0, 1, 0)));
       for (meters_t& drop : car.wheel_drop)
         drop = std::clamp (static_cast<float> (in.get<std::int16_t> ()) *
                              1e-4f,

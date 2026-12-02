@@ -10,6 +10,7 @@
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/mountain_bike_render.hh>
 #include <moppe/game/pickup_render.hh>
+#include <moppe/game/rally_car_render.hh>
 #include <moppe/game/tractor_render.hh>
 #include <moppe/game/vehicle_render.hh>
 
@@ -21,7 +22,7 @@ namespace moppe::game {
       // and owner slot (0 = local, 1..N = companions).
       constexpr std::uint64_t local_motion_bases[machine_count] = {
         0x1000, 0x5000, 0xA000, 0xC000, 0x8000, 0xD000, 0xF000,
-        0xD100, 0xD200, 0xD300, 0xD400, 0xD500, 0xD600,
+        0xD100, 0xD200, 0xD300, 0xD400, 0xD500, 0xD600, 0xD700,
       };
 
       std::uint64_t motion_base_for (std::uint32_t owner_slot, std::size_t i) {
@@ -85,6 +86,8 @@ namespace moppe::game {
           render_caddy (s.r, s.dl, pose, riders, base);
         else if (machine == Machine::pickup)
           render_pickup (s.r, s.dl, pose, riders, base);
+        else if (machine == Machine::rally_car)
+          render_rally_car (s, pose, who, base);
         else
           render_jeep (s.r, s.dl, pose, riders, base);
       }

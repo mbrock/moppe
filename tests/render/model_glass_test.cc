@@ -19,6 +19,7 @@
 #include <moppe/game/mountain_bike_model.hh>
 #include <moppe/game/pickup_model.hh>
 #include <moppe/game/pig_model.hh>
+#include <moppe/game/rally_car_model.hh>
 #include <moppe/game/reindeer_model.hh>
 #include <moppe/game/roe_deer_model.hh>
 #include <moppe/game/rooster_model.hh>
@@ -89,7 +90,7 @@ MOPPE_TEST (boat_hull_loads_compressed_bundles_and_weathered_film) {
 }
 
 MOPPE_TEST (every_exported_model_loads_from_its_compressed_arrow_bundles) {
-  const std::array<const game::model_mesh::Mesh*, 27> samples {
+  const std::array<const game::model_mesh::Mesh*, 28> samples {
     &game::bike_model::chassis,        &game::boat_model::hull,
     &game::bus_model::body,            &game::caddy_model::body,
     &game::chick_model::body,          &game::cow_model::body,
@@ -100,10 +101,10 @@ MOPPE_TEST (every_exported_model_loads_from_its_compressed_arrow_bundles) {
     &game::jet_ski_model::hull,        &game::long_john_model::frame,
     &game::moose_model::body,          &game::mountain_bike_model::frame,
     &game::pickup_model::body,         &game::pig_model::body,
-    &game::reindeer_model::body,       &game::roe_deer_model::body,
-    &game::rooster_model::body,        &game::sheep_model::body,
-    &game::snowmobile_model::body,     &game::tractor_model::body,
-    &game::trailer_model::body,
+    &game::rally_car_model::body,      &game::reindeer_model::body,
+    &game::roe_deer_model::body,       &game::rooster_model::body,
+    &game::sheep_model::body,          &game::snowmobile_model::body,
+    &game::tractor_model::body,        &game::trailer_model::body,
   };
   for (const game::model_mesh::Mesh* mesh : samples) {
     render::DrawList dl;

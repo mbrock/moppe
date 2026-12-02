@@ -89,6 +89,11 @@ namespace moppe::game {
         { local (0.0f, 1.15f, 0.10f), 1.28f * u::m },
         { local (0.0f, 0.95f, -1.55f), 1.22f * u::m },
       };
+      const Bumper rally_car_bumpers[] = {
+        { local (0.0f, 0.30f, 1.35f), 0.88f * u::m },
+        { local (0.0f, 0.42f, 0.0f), 0.92f * u::m },
+        { local (0.0f, 0.32f, -1.35f), 0.88f * u::m },
+      };
     }
   }
 
@@ -466,6 +471,32 @@ namespace moppe::game {
                   local (-0.95f, 1.8f, 1.75f),
                   local (0.95f, 1.8f, -1.95f),
                   local (-0.95f, 1.8f, -1.95f) } },
+      { .name = "the rally car",
+        .take = "Drive the rally car",
+        .at_hand = "Rally car within reach",
+        .leave = "Step out",
+        .thumb = "Handbrake",
+        .reach = 4.4f * u::m,
+        .step_out = local (1.55f, 0.1f, -0.15f),
+        .view = { .eye = local (0.0f, 0.62f, 0.12f),
+                  .pivot_height = 1.15f * u::m,
+                  .distance = 7.4f * u::m,
+                  .nearest = 3.2f * u::m,
+                  .elevation = 14.5f * u::deg },
+        .passenger_seat = mov::rally_car_rig.passenger_seat (),
+        .undergrowth_parting = 1.85f * u::m,
+        .shadow_radius = 3.2f * u::m,
+        .mark_height = 1.9f * u::m,
+        .driver_mark = 1.7f * u::m,
+        .bumpers = rally_car_bumpers,
+        .centre = local (0.0f, 0.12f, 0.06f),
+        .front_tie = local (0.0f, 0.06f, 2.08f),
+        .back_tie = local (0.0f, 0.06f, -2.02f),
+        .ring = local (0.0f, 2.5f, 0.0f),
+        .legs = { local (0.82f, 0.44f, 1.50f),
+                  local (-0.82f, 0.44f, 1.50f),
+                  local (0.82f, 0.44f, -1.55f),
+                  local (-0.82f, 0.44f, -1.55f) } },
     };
     return kinds[static_cast<int> (machine)];
   }

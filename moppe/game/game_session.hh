@@ -129,6 +129,12 @@ namespace moppe::game {
     const mov::Car& harvester () const noexcept {
       return m_fleet.harvester;
     }
+    mov::Car& rally_car () noexcept {
+      return m_fleet.rally_car;
+    }
+    const mov::Car& rally_car () const noexcept {
+      return m_fleet.rally_car;
+    }
 
     mov::Helicopter& helicopter () noexcept {
       return m_fleet.helicopter;

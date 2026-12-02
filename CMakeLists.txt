@@ -452,6 +452,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/fire_truck_render.cc
   moppe/game/harvester_render.cc
   moppe/game/pickup_render.cc
+  moppe/game/rally_car_render.cc
   moppe/game/pogo_render.cc
   moppe/game/water_cannon.cc
   moppe/game/wildfire.cc

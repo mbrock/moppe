@@ -209,6 +209,7 @@ namespace moppe::game {
       case Machine::tractor:
         return 9.2f * u::m;
       case Machine::pickup:
+      case Machine::rally_car:
       case Machine::jeep:
       case Machine::caddy:
         return 6.4f * u::m;
@@ -228,6 +229,7 @@ namespace moppe::game {
       case Machine::tractor:
         return 3.5f * u::m;
       case Machine::pickup:
+      case Machine::rally_car:
       case Machine::jeep:
       case Machine::caddy:
         return 2.5f * u::m;

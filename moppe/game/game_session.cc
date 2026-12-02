@@ -262,7 +262,8 @@ namespace moppe::game {
             mode == Doing::driving (Machine::caddy) ||
             mode == Doing::driving (Machine::fire_truck) ||
             mode == Doing::driving (Machine::pickup) ||
-            mode == Doing::driving (Machine::harvester)))
+            mode == Doing::driving (Machine::harvester) ||
+            mode == Doing::driving (Machine::rally_car)))
         return none;
       if (bike && !session.ridden_bike ().grounded ())
         return none;
@@ -1022,6 +1023,7 @@ namespace moppe::game {
           .fire_truck = mov::Car (surface, mov::fire_truck_rig),
           .pickup = mov::Car (surface, mov::pickup_rig),
           .harvester = mov::Car (surface, mov::harvester_rig),
+          .rally_car = mov::Car (surface, mov::rally_car_rig),
         },
         m_glider (surface), m_parachute (surface),
         m_camera (18 * u::deg, 6.5f * u::m) {}
@@ -2263,6 +2265,30 @@ namespace moppe::game {
           ground.dust_color);
     }
     harvester.update (dt, water_at (harvester.position ()));
+    auto& rally = session.fleet ().rally_car;
+    const bool driving_rally =
+      logic.m_doing == Doing::driving (Machine::rally_car);
+    rally.set_trunks (trunks);
+    rally.set_parked (!driving_rally && !hauled (Machine::rally_car));
+    rally.set_slung (logic.m_sling.hooked &&
+                     logic.m_sling.load == Machine::rally_car);
+    if (driving_rally) {
+      logic.m_odometer += length (velocity_value (rally.velocity ())) *
+                          seconds_value (elapsed) * u::m;
+      const speed_t slide =
+        std::fabs (dot (velocity_value (rally.velocity ()),
+                        direction_value (rally.left ()))) *
+        (u::m / u::s);
+      if (rally.grounded () && slide > 1.8f * (u::m / u::s))
+        session.dust ().emit (
+          rally.point (displacement (Vec3 (0, -0.26f, -1.32f))),
+          velocity (velocity_value (rally.velocity ()) * 0.18f),
+          static_cast<int> (
+            std::round (std::min (6.0f, speed_value (slide) * 0.42f) *
+                        ground.dust.numerical_value_in (one))),
+          ground.dust_color);
+    }
+    rally.update (dt, water_at (rally.position ()));
     session.boat ().set_trunks (trunks);
     advance_boat (world, surface, session, water, elapsed);
     session.jet_ski ().set_trunks (trunks);
