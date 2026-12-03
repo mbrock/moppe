@@ -354,6 +354,7 @@ set(MOPPE_TERRAIN_SOURCES
   moppe/terrain/waterline.cc
   moppe/terrain/sediment_transport.cc
   moppe/terrain/stream_power_evolution.cc
+  moppe/terrain/tile_refinement.cc
   moppe/terrain/trail.cc
   moppe/terrain/roads.cc
   moppe/terrain/road_formation.cc
@@ -881,6 +882,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/terrain/waterline_test.cc
     tests/terrain/sediment_transport_test.cc
     tests/terrain/stream_power_evolution_test.cc
+    tests/terrain/tile_refinement_test.cc
     tests/terrain/trail_test.cc
     tests/terrain/roads_test.cc
     tests/terrain/moisture_test.cc

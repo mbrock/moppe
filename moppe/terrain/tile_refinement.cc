@@ -1,0 +1,561 @@
+#include <moppe/correct_math.hh>
+#include <moppe/terrain/tile_refinement.hh>
+
+#include <moppe/gfx/signal.hh>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <numeric>
+#include <stdexcept>
+#include <vector>
+
+namespace moppe::terrain {
+  namespace {
+    using ElevationF64 =
+      mp_units::quantity_point<surface_elevation[u::m],
+                               mp_units::default_point_origin (
+                                 surface_elevation[u::m]),
+                               double>;
+    using ElevationChangeF64 =
+      mp_units::quantity<surface_elevation[u::m], double>;
+    using ProportionF64 = mp_units::quantity<proportion[one], double>;
+    using ScaleF64 = mp_units::quantity<scale_factor[one], double>;
+
+    constexpr std::array<int, 8> d8_dx { 1, 1, 0, -1, -1, -1, 0, 1 };
+    constexpr std::array<int, 8> d8_dz { 0, 1, 1, 1, 0, -1, -1, -1 };
+
+    ElevationChangeF64 catmull_rom (ElevationChangeF64 p0,
+                                    ElevationChangeF64 p1,
+                                    ElevationChangeF64 p2,
+                                    ElevationChangeF64 p3,
+                                    ProportionF64 t) {
+      const ProportionF64 t2 = quantity_cast<proportion> (t * t);
+      const ProportionF64 t3 = quantity_cast<proportion> (t2 * t);
+      return 0.5 *
+             ((2.0 * p1) + (-p0 + p2) * t.numerical_value_in (one) +
+              (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) *
+                t2.numerical_value_in (one) +
+              (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3.numerical_value_in (one));
+    }
+
+    bool is_edge_cell (std::size_t x,
+                       std::size_t z,
+                       std::size_t width,
+                       std::size_t height) noexcept {
+      return x == 0 || z == 0 || x + 1 == width || z + 1 == height;
+    }
+
+    proportion_t edge_blend_weight (std::size_t x,
+                                    std::size_t z,
+                                    std::size_t width,
+                                    std::size_t height,
+                                    std::size_t factor,
+                                    bool pin_edges) noexcept {
+      if (!pin_edges)
+        return 1.0f * proportion[one];
+      const std::size_t dist_x = std::min (x, width - 1 - x);
+      const std::size_t dist_z = std::min (z, height - 1 - z);
+      const std::size_t dist = std::min (dist_x, dist_z);
+      if (dist == 0)
+        return 0.0f * proportion[one];
+      if (dist >= factor)
+        return 1.0f * proportion[one];
+      return smoothstep (
+               0.0f, static_cast<float> (factor), static_cast<float> (dist)) *
+             proportion[one];
+    }
+
+    void validate_tile_inputs (const TerrainDomain& coarse_domain,
+                               std::span<const SurfaceElevation> coarse_heights,
+                               const TileBounds& bounds,
+                               std::size_t factor) {
+      if (coarse_heights.size () != coarse_domain.size ())
+        throw std::invalid_argument ("coarse heights do not match domain");
+      if (factor < 2)
+        throw std::invalid_argument ("tile refinement factor must be >= 2");
+      if (bounds.coarse_width == 0 || bounds.coarse_height == 0)
+        throw std::invalid_argument ("tile bounds must be non-empty");
+    }
+
+    ElevationChangeF64
+    coarse_delta_wrapped (const TerrainDomain& domain,
+                          std::span<const SurfaceElevation> heights,
+                          long x,
+                          long z) noexcept {
+      const std::size_t wx = static_cast<std::size_t> (
+        wrap_index (static_cast<int> (x), static_cast<int> (domain.width ())));
+      const std::size_t wz = static_cast<std::size_t> (
+        wrap_index (static_cast<int> (z), static_cast<int> (domain.height ())));
+      return ElevationF64 (heights[wz * domain.width () + wx])
+        .delta_from_zero ();
+    }
+  }
+
+  ElevationMap downsample_elevation (const ElevationMap& fine,
+                                     std::size_t factor) {
+    const TerrainDomain& fine_domain = fine.domain ();
+    if (factor == 0 || fine_domain.width () % factor != 0 ||
+        fine_domain.height () % factor != 0)
+      throw std::invalid_argument (
+        "downsample factor must divide fine domain dimensions");
+    const std::size_t coarse_w = fine_domain.width () / factor;
+    const std::size_t coarse_h = fine_domain.height () / factor;
+    const TerrainDomain coarse_domain (
+      coarse_w,
+      coarse_h,
+      fine_domain.spacing_x () * static_cast<float> (factor),
+      fine_domain.spacing_z () * static_cast<float> (factor));
+    const auto& fine_heights = spatial::get<surface_elevation> (fine);
+    spatial::LargeVector<SurfaceElevation> coarse_heights (
+      coarse_domain.size ());
+    const ScaleF64 block_size =
+      static_cast<double> (factor * factor) * scale_factor[one];
+    for (std::size_t cz = 0; cz < coarse_h; ++cz)
+      for (std::size_t cx = 0; cx < coarse_w; ++cx) {
+        ElevationChangeF64 sum = 0.0 * surface_elevation[u::m];
+        for (std::size_t dz = 0; dz < factor; ++dz)
+          for (std::size_t dx = 0; dx < factor; ++dx) {
+            const std::size_t fx = cx * factor + dx;
+            const std::size_t fz = cz * factor + dz;
+            sum +=
+              fine_heights[fz * fine_domain.width () + fx].delta_from_zero ();
+          }
+        const ElevationChangeF64 mean =
+          sum / block_size.numerical_value_in (one);
+        coarse_heights[cz * coarse_w + cx] = surface_elevation_point (
+          mp_units::value_cast<float> (quantity_cast<isq::length> (mean)));
+      }
+    return ElevationMap (coarse_domain, std::move (coarse_heights));
+  }
+
+  SurfaceElevation
+  sample_coarse_bicubic (const TerrainDomain& coarse_domain,
+                         std::span<const SurfaceElevation> coarse_heights,
+                         std::size_t coarse_x,
+                         std::size_t coarse_z,
+                         std::size_t sub_x,
+                         std::size_t sub_z,
+                         std::size_t factor) {
+    // Align fine subcells to the coarse box-average centroid so linear slopes
+    // have zero phase shift and adjacent tiles meet C1-smoothly across seams.
+    const ScaleF64 half_span =
+      0.5 * static_cast<double> (factor - 1) * scale_factor[one];
+    const ScaleF64 u =
+      (static_cast<double> (coarse_x) +
+       (static_cast<double> (sub_x) - half_span.numerical_value_in (one)) /
+         static_cast<double> (factor)) *
+      scale_factor[one];
+    const ScaleF64 v =
+      (static_cast<double> (coarse_z) +
+       (static_cast<double> (sub_z) - half_span.numerical_value_in (one)) /
+         static_cast<double> (factor)) *
+      scale_factor[one];
+    const long x1 = static_cast<long> (std::floor (u.numerical_value_in (one)));
+    const long z1 = static_cast<long> (std::floor (v.numerical_value_in (one)));
+    const ProportionF64 tx =
+      (u.numerical_value_in (one) - static_cast<double> (x1)) * proportion[one];
+    const ProportionF64 tz =
+      (v.numerical_value_in (one) - static_cast<double> (z1)) * proportion[one];
+
+    std::array<ElevationChangeF64, 4> rows {};
+    for (int rz = 0; rz < 4; ++rz) {
+      std::array<ElevationChangeF64, 4> cols {};
+      for (int rx = 0; rx < 4; ++rx)
+        cols[static_cast<std::size_t> (rx)] = coarse_delta_wrapped (
+          coarse_domain, coarse_heights, x1 + rx - 1, z1 + rz - 1);
+      rows[static_cast<std::size_t> (rz)] =
+        catmull_rom (cols[0], cols[1], cols[2], cols[3], tx);
+    }
+    const ElevationChangeF64 value =
+      catmull_rom (rows[0], rows[1], rows[2], rows[3], tz);
+    return surface_elevation_point (
+      mp_units::value_cast<float> (quantity_cast<isq::length> (value)));
+  }
+
+  meters_t project_honesty (const TerrainDomain& coarse_domain,
+                            std::span<const SurfaceElevation> coarse_heights,
+                            const TileBounds& bounds,
+                            std::size_t factor,
+                            bool pin_edges,
+                            std::span<SurfaceElevation> fine_heights) {
+    validate_tile_inputs (coarse_domain, coarse_heights, bounds, factor);
+    const std::size_t fine_w = bounds.coarse_width * factor;
+    const std::size_t fine_h = bounds.coarse_height * factor;
+    if (fine_heights.size () != fine_w * fine_h)
+      throw std::invalid_argument ("fine tile heights do not match bounds");
+
+    const std::size_t block_cells = factor * factor;
+    ElevationChangeF64 worst_residual = 0.0 * surface_elevation[u::m];
+    for (std::size_t bz = 0; bz < bounds.coarse_height; ++bz) {
+      const std::size_t cz = (bounds.origin_z + bz) % coarse_domain.height ();
+      for (std::size_t bx = 0; bx < bounds.coarse_width; ++bx) {
+        const std::size_t cx = (bounds.origin_x + bx) % coarse_domain.width ();
+        const ElevationChangeF64 target =
+          ElevationF64 (coarse_heights[cz * coarse_domain.width () + cx])
+            .delta_from_zero ();
+        ElevationChangeF64 sum = 0.0 * surface_elevation[u::m];
+        std::size_t free_count = 0;
+        for (std::size_t dz = 0; dz < factor; ++dz)
+          for (std::size_t dx = 0; dx < factor; ++dx) {
+            const std::size_t fx = bx * factor + dx;
+            const std::size_t fz = bz * factor + dz;
+            sum += fine_heights[fz * fine_w + fx].delta_from_zero ();
+            if (!pin_edges || !is_edge_cell (fx, fz, fine_w, fine_h))
+              ++free_count;
+          }
+        const ElevationChangeF64 delta_sum =
+          static_cast<double> (block_cells) * target - sum;
+        if (free_count > 0) {
+          const ElevationChangeF64 shift =
+            delta_sum / static_cast<double> (free_count);
+          for (std::size_t dz = 0; dz < factor; ++dz)
+            for (std::size_t dx = 0; dx < factor; ++dx) {
+              const std::size_t fx = bx * factor + dx;
+              const std::size_t fz = bz * factor + dz;
+              if (pin_edges && is_edge_cell (fx, fz, fine_w, fine_h))
+                continue;
+              const ElevationF64 updated =
+                ElevationF64 (fine_heights[fz * fine_w + fx]) + shift;
+              fine_heights[fz * fine_w + fx] =
+                mp_units::value_cast<float> (updated);
+            }
+        }
+        ElevationChangeF64 check_sum = 0.0 * surface_elevation[u::m];
+        for (std::size_t dz = 0; dz < factor; ++dz)
+          for (std::size_t dx = 0; dx < factor; ++dx) {
+            const std::size_t fx = bx * factor + dx;
+            const std::size_t fz = bz * factor + dz;
+            check_sum += fine_heights[fz * fine_w + fx].delta_from_zero ();
+          }
+        const ElevationChangeF64 block_mean =
+          check_sum / static_cast<double> (block_cells);
+        const ElevationChangeF64 residual = mp_units::abs (block_mean - target);
+        worst_residual = std::max (worst_residual, residual);
+      }
+    }
+    return mp_units::value_cast<float> (
+      quantity_cast<isq::length> (worst_residual));
+  }
+
+  TileRefinementResult
+  refine_tile (const TerrainDomain& coarse_domain,
+               std::span<const SurfaceElevation> coarse_heights,
+               const TileBounds& bounds,
+               const TileRefinementParameters& parameters,
+               std::span<const square_meters_t> coarse_contributing_area) {
+    validate_tile_inputs (
+      coarse_domain, coarse_heights, bounds, parameters.factor);
+    if (!coarse_contributing_area.empty () &&
+        coarse_contributing_area.size () != coarse_domain.size ())
+      throw std::invalid_argument (
+        "coarse contributing area does not match coarse domain");
+
+    const std::size_t factor = parameters.factor;
+    const std::size_t fine_w = bounds.coarse_width * factor;
+    const std::size_t fine_h = bounds.coarse_height * factor;
+    const std::size_t count = fine_w * fine_h;
+    const meters_t fine_dx =
+      coarse_domain.spacing_x () / static_cast<float> (factor);
+    const meters_t fine_dz =
+      coarse_domain.spacing_z () / static_cast<float> (factor);
+    const TerrainDomain fine_domain (fine_w, fine_h, fine_dx, fine_dz);
+    const square_meters_t fine_cell_area = fine_domain.cell_area ();
+    const square_meters_t coarse_cell_area = coarse_domain.cell_area ();
+
+    // Step 1: Bicubic upsampling aligned to coarse box-average centroids.
+    std::vector<SurfaceElevation> bicubic (count);
+    for (std::size_t bz = 0; bz < bounds.coarse_height; ++bz)
+      for (std::size_t bx = 0; bx < bounds.coarse_width; ++bx)
+        for (std::size_t dz = 0; dz < factor; ++dz)
+          for (std::size_t dx = 0; dx < factor; ++dx) {
+            const std::size_t fx = bx * factor + dx;
+            const std::size_t fz = bz * factor + dz;
+            bicubic[fz * fine_w + fx] =
+              sample_coarse_bicubic (coarse_domain,
+                                     coarse_heights,
+                                     bounds.origin_x + bx,
+                                     bounds.origin_z + bz,
+                                     dx,
+                                     dz,
+                                     factor);
+          }
+
+    std::vector<SurfaceElevation> heights = bicubic;
+    (void)project_honesty (coarse_domain,
+                           coarse_heights,
+                           bounds,
+                           factor,
+                           parameters.pin_edges,
+                           heights);
+
+    // Precompute neighbor run lengths and border taper weights.
+    std::array<meters_t, 8> step_run {};
+    const meters_t diag_run =
+      cr::hypot (meters_value (fine_dx), meters_value (fine_dz)) * u::m;
+    for (std::size_t dir = 0; dir < 8; ++dir) {
+      if (d8_dx[dir] != 0 && d8_dz[dir] != 0)
+        step_run[dir] = diag_run;
+      else if (d8_dx[dir] != 0)
+        step_run[dir] = fine_dx;
+      else
+        step_run[dir] = fine_dz;
+    }
+
+    std::vector<proportion_t> blend (count);
+    for (std::size_t z = 0; z < fine_h; ++z)
+      for (std::size_t x = 0; x < fine_w; ++x)
+        blend[z * fine_w + x] = edge_blend_weight (
+          x, z, fine_w, fine_h, factor, parameters.pin_edges);
+
+    // Precompute global lithology erodibility per fine cell when enabled.
+    std::vector<ErodibilityFactor> erodibility (count,
+                                                1.0f * erodibility_factor[one]);
+    if (parameters.lithology.enabled) {
+      const meters_t period_x = coarse_domain.period_x ();
+      const meters_t period_z = coarse_domain.period_z ();
+      const ScaleF64 half_span =
+        0.5 * static_cast<double> (factor - 1) * scale_factor[one];
+      for (std::size_t bz = 0; bz < bounds.coarse_height; ++bz)
+        for (std::size_t bx = 0; bx < bounds.coarse_width; ++bx)
+          for (std::size_t dz = 0; dz < factor; ++dz)
+            for (std::size_t dx = 0; dx < factor; ++dx) {
+              const std::size_t fx = bx * factor + dx;
+              const std::size_t fz = bz * factor + dz;
+              const ScaleF64 gx = (static_cast<double> (bounds.origin_x + bx) +
+                                   (static_cast<double> (dx) -
+                                    half_span.numerical_value_in (one)) /
+                                     static_cast<double> (factor)) *
+                                  scale_factor[one];
+              const ScaleF64 gz = (static_cast<double> (bounds.origin_z + bz) +
+                                   (static_cast<double> (dz) -
+                                    half_span.numerical_value_in (one)) /
+                                     static_cast<double> (factor)) *
+                                  scale_factor[one];
+              const meters_t world_x =
+                static_cast<float> (gx.numerical_value_in (one)) *
+                coarse_domain.spacing_x ();
+              const meters_t world_z =
+                static_cast<float> (gz.numerical_value_in (one)) *
+                coarse_domain.spacing_z ();
+              const proportion_t lap_u =
+                wrap_coordinate ((world_x / period_x).numerical_value_in (one),
+                                 1.0f) *
+                proportion[one];
+              const proportion_t lap_v =
+                wrap_coordinate ((world_z / period_z).numerical_value_in (one),
+                                 1.0f) *
+                proportion[one];
+              const LithologySample rock =
+                parameters.lithology.sample ({ lap_u, lap_v },
+                                             bicubic[fz * fine_w + fx],
+                                             0.0f * sediment_thickness[u::m]);
+              erodibility[fz * fine_w + fx] = rock.erodibility;
+            }
+    }
+
+    // Seed upstream water entering the tile's perimeter from the coarse
+    // drainage field, routed into the lowest fine perimeter cell of each
+    // border coarse cell so entering rivers carry their global catchment.
+    std::vector<square_meters_t> perimeter_inflow (count, 0.0f * u::m2);
+    if (!coarse_contributing_area.empty ()) {
+      for (std::size_t bz = 0; bz < bounds.coarse_height; ++bz)
+        for (std::size_t bx = 0; bx < bounds.coarse_width; ++bx) {
+          const bool border_coarse = bx == 0 || bz == 0 ||
+                                     bx + 1 == bounds.coarse_width ||
+                                     bz + 1 == bounds.coarse_height;
+          if (!border_coarse)
+            continue;
+          const std::size_t cx =
+            (bounds.origin_x + bx) % coarse_domain.width ();
+          const std::size_t cz =
+            (bounds.origin_z + bz) % coarse_domain.height ();
+          const square_meters_t coarse_area =
+            coarse_contributing_area[cz * coarse_domain.width () + cx];
+          if (coarse_area <= coarse_cell_area)
+            continue;
+          std::size_t lowest_cell = count;
+          SurfaceElevation lowest_h = surface_elevation_point (1.0e30f * u::m);
+          for (std::size_t dz = 0; dz < factor; ++dz)
+            for (std::size_t dx = 0; dx < factor; ++dx) {
+              const std::size_t fx = bx * factor + dx;
+              const std::size_t fz = bz * factor + dz;
+              if (!is_edge_cell (fx, fz, fine_w, fine_h))
+                continue;
+              const std::size_t idx = fz * fine_w + fx;
+              if (bicubic[idx] < lowest_h) {
+                lowest_h = bicubic[idx];
+                lowest_cell = idx;
+              }
+            }
+          if (lowest_cell < count)
+            perimeter_inflow[lowest_cell] = coarse_area - coarse_cell_area;
+        }
+    }
+
+    std::vector<std::uint32_t> order (count);
+    std::vector<std::int32_t> receiver (count, -1);
+    std::vector<meters_t> receiver_run (count, fine_dx);
+    std::vector<square_meters_t> area (count, fine_cell_area);
+    std::vector<SurfaceElevation> next (count);
+
+    const julian_years_f64_t dt = parameters.time_step;
+    const meters_f64_t min_spacing = std::min (fine_dx, fine_dz);
+    const ScaleF64 diffusion_cfl = quantity_cast<scale_factor> (
+      (parameters.diffusivity * dt) / (min_spacing * min_spacing));
+    const int diffusion_substeps =
+      diffusion_cfl > 0.0 * scale_factor[one]
+        ? std::max (1,
+                    static_cast<int> (std::ceil (
+                      diffusion_cfl.numerical_value_in (one) / 0.18)))
+        : 0;
+    const ProportionF64 sub_alpha =
+      diffusion_substeps > 0 ? (diffusion_cfl.numerical_value_in (one) /
+                                static_cast<double> (diffusion_substeps)) *
+                                 proportion[one]
+                             : 0.0 * proportion[one];
+
+    // Step 2: Short constrained local stream-power + hillslope settle.
+    for (IterationCount step = 0 * one; step < parameters.steps;
+         step += 1 * one) {
+      // 2a. Local D8 steepest-descent routing inside the tile.
+      for (std::size_t z = 0; z < fine_h; ++z)
+        for (std::size_t x = 0; x < fine_w; ++x) {
+          const std::size_t idx = z * fine_w + x;
+          const SurfaceElevation here = heights[idx];
+          std::int32_t best_receiver = -1;
+          meters_t best_run = fine_dx;
+          slope_t best_slope = 0.0f * terrain_slope[one];
+          for (std::size_t dir = 0; dir < 8; ++dir) {
+            const long nx = static_cast<long> (x) + d8_dx[dir];
+            const long nz = static_cast<long> (z) + d8_dz[dir];
+            if (nx < 0 || nz < 0 || nx >= static_cast<long> (fine_w) ||
+                nz >= static_cast<long> (fine_h))
+              continue;
+            const std::size_t nidx = static_cast<std::size_t> (nz) * fine_w +
+                                     static_cast<std::size_t> (nx);
+            if (heights[nidx] >= here)
+              continue;
+            const slope_t slope = quantity_cast<terrain_slope> (
+              (here - heights[nidx]) / step_run[dir]);
+            if (slope > best_slope) {
+              best_slope = slope;
+              best_receiver = static_cast<std::int32_t> (nidx);
+              best_run = step_run[dir];
+            }
+          }
+          receiver[idx] = best_receiver;
+          receiver_run[idx] = best_run;
+        }
+
+      // 2b. Accumulate upstream contributing area from highest to lowest.
+      std::iota (order.begin (), order.end (), 0u);
+      std::sort (order.begin (),
+                 order.end (),
+                 [&heights] (std::uint32_t a, std::uint32_t b) {
+                   if (heights[a] != heights[b])
+                     return heights[a] > heights[b];
+                   return a < b;
+                 });
+      for (std::size_t i = 0; i < count; ++i)
+        area[i] = fine_cell_area + perimeter_inflow[i];
+      for (const std::uint32_t cell : order) {
+        const std::int32_t down = receiver[cell];
+        if (down >= 0)
+          area[static_cast<std::size_t> (down)] += area[cell];
+      }
+
+      // 2c. Implicit backward-Euler stream-power incision, lowest to highest.
+      next = heights;
+      for (auto it = order.rbegin (); it != order.rend (); ++it) {
+        const std::size_t cell = *it;
+        const proportion_t w = blend[cell];
+        if (w <= 0.0f * proportion[one] ||
+            heights[cell] <= parameters.sea_level)
+          continue;
+        const std::int32_t down = receiver[cell];
+        if (down < 0)
+          continue;
+        const ScaleF64 area_growth =
+          quantity_cast<scale_factor> (area[cell] / parameters.reference_area);
+        const auto incision_velocity =
+          static_cast<double> (erodibility[cell].numerical_value_in (one)) *
+          cr::pow (area_growth.numerical_value_in (one),
+                   static_cast<double> (
+                     parameters.area_exponent.numerical_value_in (one))) *
+          parameters.reference_incision_rate;
+        const auto implicit_weight =
+          dt * (incision_velocity / receiver_run[cell]);
+        const ElevationF64 current (heights[cell]);
+        const ElevationF64 down_h (next[static_cast<std::size_t> (down)]);
+        const ElevationF64 solved =
+          down_h + (current - down_h) / (1.0 + implicit_weight);
+        const ElevationF64 incised = std::min (solved, current);
+        const ElevationF64 blended =
+          current + static_cast<double> (w.numerical_value_in (one)) *
+                      (incised - current);
+        next[cell] = mp_units::value_cast<float> (blended);
+      }
+
+      // 2d. Short conservative hillslope diffusion sweep on interior cells.
+      heights.swap (next);
+      for (int sub = 0; sub < diffusion_substeps; ++sub) {
+        next = heights;
+        for (std::size_t z = 1; z + 1 < fine_h; ++z)
+          for (std::size_t x = 1; x + 1 < fine_w; ++x) {
+            const std::size_t idx = z * fine_w + x;
+            const proportion_t w = blend[idx];
+            if (w <= 0.0f * proportion[one] ||
+                heights[idx] <= parameters.sea_level)
+              continue;
+            const ElevationF64 center (heights[idx]);
+            const ElevationChangeF64 laplacian =
+              (ElevationF64 (heights[idx - 1]) - center) +
+              (ElevationF64 (heights[idx + 1]) - center) +
+              (ElevationF64 (heights[idx - fine_w]) - center) +
+              (ElevationF64 (heights[idx + fine_w]) - center);
+            const ElevationF64 smoothed =
+              center + static_cast<double> (w.numerical_value_in (one)) *
+                         sub_alpha.numerical_value_in (one) * laplacian;
+            next[idx] = mp_units::value_cast<float> (smoothed);
+          }
+        heights.swap (next);
+      }
+
+      // 2e. Enforce exact coarse-cell means after every settle step so fine
+      // incision sharpens channels and ridges without drifting macro relief.
+      (void)project_honesty (coarse_domain,
+                             coarse_heights,
+                             bounds,
+                             factor,
+                             parameters.pin_edges,
+                             heights);
+    }
+
+    const meters_t max_honesty = project_honesty (coarse_domain,
+                                                  coarse_heights,
+                                                  bounds,
+                                                  factor,
+                                                  parameters.pin_edges,
+                                                  heights);
+    meters_t max_edge_pin = 0.0f * u::m;
+    if (parameters.pin_edges) {
+      for (std::size_t z = 0; z < fine_h; ++z)
+        for (std::size_t x = 0; x < fine_w; ++x) {
+          if (!is_edge_cell (x, z, fine_w, fine_h))
+            continue;
+          const std::size_t idx = z * fine_w + x;
+          const meters_t diff = mp_units::abs (
+            quantity_cast<isq::length> (heights[idx] - bicubic[idx]));
+          max_edge_pin = std::max (max_edge_pin, diff);
+        }
+    }
+
+    return { .domain = fine_domain,
+             .heights = std::move (heights),
+             .bicubic_baseline = std::move (bicubic),
+             .max_honesty_error = max_honesty,
+             .max_edge_pin_error = max_edge_pin };
+  }
+}

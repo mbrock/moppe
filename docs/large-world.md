@@ -320,14 +320,66 @@ What the captures and hillshades showed:
 - **What broke with metre-tuned systems (as expected):**
   1. `river.cc`'s 2.5 m³/s/km² spate runoff (tuned for 10 km brooks) floods
      gentle 0.10% uncarved 40 km valleys (including the 40 km trailhead), where
-     discharge reaches thousands of m³/s.
+     discharge reaches thousands of m³/s. *Fixed:* areal storm reduction above
+     the 25 km² storm-cell scale tapers specific runoff as $(A / A_0)^{-3/4}$
+     ($Q \propto A^{1/4}$, ~150–165 m³/s at 800–1,150 km²) while keeping every
+     catchment $\le 25$ km² bit-identical.
   2. `relief_map.cc` strokes every reach above `visible_river_minimum_area()`
      (0.17 km²) at a fixed pixel pen width; at 40 km, 16× more streams saturate
-     the paper map in dark river ink (20 km stays legible).
-  3. Global road planning (62 places, 73 ways) and whole-world vegetation
+     the paper map in dark river ink (20 km stays legible). *Fixed:* cartographic
+     ink threshold scales with sheet area above 100 km² (leaving $\le 10$ km
+     sheets unchanged and guarding coarse-sheet dry pixels from AA blue wash).
+  3. `measure_climatic_relief` anchored solely to `p93 / 0.68`, placing the
+     snowline around ~350 m on 1,600 m massifs. *Fixed:* takes
+     `max(p93 / 0.68, 0.95 * p99)` capped at maximum relief, preserving 10 km
+     hill snowlines identically while anchoring 40 km massifs near ~815 m.
+  4. Global road planning (62 places, 73 ways) and whole-world vegetation
      analysis drove 40 km cold start to 5.3 minutes even with 8.2 s orogeny,
      reinforcing that vegetation and local detail must move to lazy per-tile
      steps.
+
+### Experiment 2 results (2026-12-03)
+
+Implemented constrained local fine-resolution tile refinement in
+`moppe/terrain/tile_refinement.{hh,cc}` and the standing ground-truth
+regression check in `tests/terrain/tile_refinement_test.cc` (run with
+`MOPPE_EXPERIMENT2_REPORT=1 ./build/moppe-tests tile_refinement`).
+
+The test evolves a deterministic 625 m × 625 m fine ground-truth patch at
+2.4414 m spacing (256² cells, seed 123, 600,000 yr / 250,000 yr uplift, with
+lithology), downsamples it 4×4 by exact box-averaging to 9.7656 m coarse cells
+(64²), solves global coarse drainage for tile-edge upstream inflows, and
+refines 2 × 2 independent tiles (32² coarse → 128² fine each) via
+centroid-aligned Catmull-Rom bicubic initialization, 6 short constrained
+stream-power + hillslope settle steps (`dt = 15,000 yr`), pinned outer seams,
+and exact per-coarse-cell honesty projection after every step.
+
+| Measure (625 m square, 2.44 m fine vs 9.77 m coarse, seed 123) | Fine ground truth | Coarse bicubic only | Constrained tile refinement |
+| --- | ---: | ---: | ---: |
+| Mean slope | 29.26° | 27.35° (−1.91°) | 28.86° (−0.40°) |
+| Median (p50) slope | 29.09° | 26.96° | 28.48° |
+| p90 / p95 slope | 46.05° / 49.37° | 43.63° / 47.19° | 45.59° / 49.17° |
+| 625 m square relief | 120.91 m | 118.31 m (−2.60 m) | 120.52 m (−0.39 m) |
+| Elevation RMSE vs ground truth | 0.000 m | 0.611 m | 0.499 m (−18.3%) |
+| Max coarse-cell honesty error | — | — | 0.000000 m |
+| Max adjacent-tile seam discrepancy | — | 0.000000 m | 0.000000 m |
+| Main-channel mean lateral offset (top 2% area) | 0.00 m | — | 1.99 m (< 1 fine cell) |
+
+What Experiment 2 showed (**Pass**):
+
+- **Honesty and seams hold to float precision:** Box-averaging the stitched
+  2 × 2 refined tiles back to 9.77 m matches the coarse grid to `0.000000 m`,
+  and pinning the outermost fine ring to the shared periodic coarse bicubic
+  surface keeps every tile boundary continuous with zero seam step discrepancy
+  and bit-identical determinism across reruns.
+- **No +50% relief overshoot:** Projecting back onto exact coarse cell means
+  at every settle step makes local stream-power incision self-limiting: 625 m
+  relief lands at **120.52 m** against **120.91 m** ground truth (−0.32%).
+- **Truthful detail, not noise:** Constrained refinement recovers **79%** of
+  the mean slope lost to 4× downsampling (27.35° → 28.86° vs 29.26° truth),
+  tracks p90/p95 slopes within 0.5°, reduces elevation RMSE against the unseen
+  2.44 m ground truth by **18.3%** (`0.611 m` → `0.499 m`), and keeps main
+  drainage channels aligned within **1.99 m** (less than one fine sample).
 
 ## Risks and checks
 
@@ -339,10 +391,10 @@ October, 79 in November.
 | --- | --- | --- |
 | Whole-world arrays in game logic | Roads, places, animals and forest index one resident grid today. | A build check that flags game code touching a whole-world array. |
 | Determinism | A reloaded tile, or the same tile on another peer, must match. Multiplayer was overhauled on 25 November, so this now crosses machines. | Hash each baked tile. Compare across runs and across CPU and GPU. |
-| Fake detail | Refinement that ignores context gives noise. | Experiment 2 as a standing regression test. |
-| Coarse and fine disagree | The far view and the near view would be different land. | Assert that averaging each fine tile returns the coarse cells. |
+| Fake detail | Refinement that ignores context gives noise. | Experiment 2 (`tests/terrain/tile_refinement_test.cc`) as a standing regression test. |
+| Coarse and fine disagree | The far view and the near view would be different land. | Assert that averaging each fine tile returns the coarse cells (`project_honesty`). |
 | Raster carving returns | It already came back once after RFC-006 removed it. | A test that no step after erosion writes heights into the grid. |
-| Memory creeps back | The world outgrows a 16 GiB machine. | A footprint budget in the benchmark, enforced as a ratchet like `tools/units-report`. |
+| Memory creeps back | The world outgrows a 16 GiB machine. | `tools/memory-report --check` against `tools/memory-baseline.json` (modeled on `tools/units-report`). |
 | The world is too big to enjoy | An 80 km world takes over an hour to cross by bike. | Keep today's world as a dense home valley inside the large one. Bus, teleport sheet and faster time cover the rest. |
 
 Two scale limits to keep in mind. As far as we know, 16,384 is the largest

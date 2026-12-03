@@ -10,12 +10,12 @@
       "escapes": 17
     },
     "Companion / multiplayer": {
-      "share": 77.4,
+      "share": 78.9,
       "files": 10,
-      "typed": 205,
+      "typed": 225,
       "raw_float": 17,
       "raw_vector": 43,
-      "escapes": 110
+      "escapes": 138
     },
     "Developer tools & site": {
       "share": 64.6,
@@ -42,20 +42,20 @@
       "escapes": 61
     },
     "Game logic": {
-      "share": 87.1,
-      "files": 60,
-      "typed": 3124,
-      "raw_float": 233,
-      "raw_vector": 229,
-      "escapes": 1680
+      "share": 87.2,
+      "files": 62,
+      "typed": 3168,
+      "raw_float": 234,
+      "raw_vector": 230,
+      "escapes": 1714
     },
     "HUD & map": {
-      "share": 83.6,
+      "share": 83.7,
       "files": 8,
-      "typed": 817,
+      "typed": 820,
       "raw_float": 144,
       "raw_vector": 16,
-      "escapes": 244
+      "escapes": 246
     },
     "Places & camp": {
       "share": 91.4,
@@ -74,17 +74,17 @@
       "escapes": 7
     },
     "Renderer & render glue": {
-      "share": 79.3,
-      "files": 72,
-      "typed": 1752,
-      "raw_float": 292,
-      "raw_vector": 164,
-      "escapes": 1014
+      "share": 79.8,
+      "files": 76,
+      "typed": 1851,
+      "raw_float": 297,
+      "raw_vector": 171,
+      "escapes": 1093
     },
     "Rivers, water & sediment": {
       "share": 98.6,
       "files": 19,
-      "typed": 1299,
+      "typed": 1301,
       "raw_float": 14,
       "raw_vector": 5,
       "escapes": 359
@@ -98,25 +98,25 @@
       "escapes": 122
     },
     "Terrain & world generation": {
-      "share": 90.1,
-      "files": 47,
-      "typed": 1721,
+      "share": 90.6,
+      "files": 49,
+      "typed": 1835,
       "raw_float": 142,
       "raw_vector": 48,
-      "escapes": 486
+      "escapes": 513
     },
     "Tests": {
-      "share": 45.4,
-      "files": 91,
-      "typed": 862,
-      "raw_float": 830,
+      "share": 47.5,
+      "files": 92,
+      "typed": 946,
+      "raw_float": 839,
       "raw_vector": 206,
-      "escapes": 1524
+      "escapes": 1591
     },
     "Vehicles & on-foot body": {
-      "share": 78.9,
-      "files": 51,
-      "typed": 2513,
+      "share": 79.0,
+      "files": 52,
+      "typed": 2535,
       "raw_float": 226,
       "raw_vector": 448,
       "escapes": 798

@@ -8,12 +8,8 @@
 #include <cstdint>
 #include <vector>
 
+using namespace moppe;
 using namespace moppe::terrain;
-using moppe::meters_value;
-using moppe::plan_extent;
-using moppe::plan_position;
-using moppe::plan_position_t;
-using moppe::plan_value;
 
 namespace {
   // Two kilometres of level country 10 m above the sea. The trailhead lies
