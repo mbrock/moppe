@@ -533,6 +533,132 @@ namespace moppe::game {
     return clusters;
   }
 
+  std::vector<WildfireTreeSnapshot> WildfireSystem::snapshot () const {
+    std::vector<WildfireTreeSnapshot> out;
+    out.reserve (m_trees.size ());
+    for (const BurningTree& tree : m_trees) {
+      const bool extinguished = tree.intensity <= 0.02f * proportion[one];
+      out.push_back (WildfireTreeSnapshot {
+        .root = tree.root,
+        .height = tree.height,
+        .intensity = extinguished ? 0.0f * proportion[one] : tree.intensity,
+        .fuel = tree.fuel,
+        .wetness = tree.wetness,
+        .char_mark = tree.char_mark,
+        .extinguished = extinguished,
+      });
+    }
+    return out;
+  }
+
+  void
+  WildfireSystem::merge_remote (std::span<const WildfireTreeSnapshot> remote,
+                                const plan_extent_t& period,
+                                const mov::TrunkField* trunks) {
+    using namespace wildfire_parts;
+    if (remote.empty ())
+      return;
+    const std::size_t active_before = active_count ();
+    constexpr square_meters_t match_r2 = (2.2f * u::m) * (2.2f * u::m);
+
+    for (const WildfireTreeSnapshot& incoming : remote) {
+      const plan_position_t inc_plan = plan (incoming.root);
+      BurningTree* match = nullptr;
+      for (BurningTree& local : m_trees) {
+        const plan_displacement_t d =
+          terrain::torus_offset (inc_plan, plan (local.root), period);
+        if (dot (d, d) < match_r2) {
+          match = &local;
+          break;
+        }
+      }
+
+      const bool remote_ext =
+        incoming.extinguished || incoming.intensity <= 0.02f * proportion[one];
+      const proportion_t remote_fuel = clamp_share (incoming.fuel);
+      const proportion_t remote_wet = clamp_share (incoming.wetness);
+      const proportion_t remote_char = clamp_share (incoming.char_mark);
+      const proportion_t remote_inten =
+        remote_ext ? 0.0f * proportion[one] : clamp_share (incoming.intensity);
+
+      if (match) {
+        const bool local_ext = match->intensity <= 0.02f * proportion[one];
+        const proportion_t prev_wet = match->wetness;
+        match->fuel = clamp_share (std::min (match->fuel, remote_fuel));
+        match->wetness = clamp_share (std::max (match->wetness, remote_wet));
+        match->char_mark =
+          clamp_share (std::max (match->char_mark, remote_char));
+        if (local_ext || remote_ext) {
+          if (!local_ext) {
+            match->intensity = 0.0f * proportion[one];
+            if (remote_wet > 0.10f * proportion[one]) {
+              match->steam = std::max (
+                match->steam,
+                clamp_share (0.55f * proportion[one] + 0.45f * remote_wet));
+            }
+            ++m_extinguished_total;
+          } else {
+            match->intensity = 0.0f * proportion[one];
+          }
+        } else {
+          match->intensity =
+            clamp_share (std::min (match->intensity, remote_inten));
+          if (remote_wet > prev_wet + 0.08f * proportion[one]) {
+            const proportion_t burst = clamp_share (
+              match->intensity * remote_wet.numerical_value_in (one));
+            match->steam = std::max (match->steam, burst);
+          }
+        }
+        continue;
+      }
+
+      if (m_trees.size () >= max_trees)
+        continue;
+
+      position_t root = incoming.root;
+      direction_t axis = world_up;
+      meters_t height = std::clamp (incoming.height, 4.0f * u::m, 40.0f * u::m);
+      meters_t clear = std::clamp (height * 0.25f, 1.8f * u::m, height * 0.55f);
+      meters_t radius = 0.22f * u::m;
+
+      if (trunks) {
+        const std::vector<mov::Trunk> near =
+          trunks->gather (incoming.root, 2.2f * u::m);
+        square_meters_t best_d2 = match_r2;
+        for (const mov::Trunk& cand : near) {
+          const plan_displacement_t d =
+            terrain::torus_offset (inc_plan, plan (cand.root), period);
+          const square_meters_t d2 = dot (d, d);
+          if (d2 < best_d2) {
+            best_d2 = d2;
+            root = cand.root;
+            axis = cand.axis;
+            height = cand.height;
+            clear = std::clamp (cand.clear, 1.8f * u::m, cand.height * 0.55f);
+            radius = std::clamp (cand.radius, 0.16f * u::m, 0.55f * u::m);
+          }
+        }
+      }
+
+      m_trees.push_back (BurningTree {
+        .root = root,
+        .axis = axis,
+        .height = height,
+        .clear = clear,
+        .radius = radius,
+        .intensity = remote_inten,
+        .fuel = remote_fuel,
+        .wetness = remote_wet,
+        .steam = 0.0f * proportion[one],
+        .char_mark = remote_char,
+        .seed = tree_seed_for (root),
+      });
+    }
+
+    if (active_before > 0 && active_count () == 0)
+      m_just_extinguished = true;
+  }
+
   void WildfireSystem::light_scene (FrameView& frame,
                                     seconds_t time,
                                     const plan_extent_t& period) const {

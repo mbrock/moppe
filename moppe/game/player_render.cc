@@ -1,0 +1,183 @@
+#include <moppe/game/player_render.hh>
+
+#include <moppe/game/caddy_render.hh>
+#include <moppe/game/camp.hh>
+#include <moppe/game/figure.hh>
+#include <moppe/game/fire_truck_render.hh>
+#include <moppe/game/glider_render.hh>
+#include <moppe/game/harvester_render.hh>
+#include <moppe/game/parachute_render.hh>
+#include <moppe/game/pogo_render.hh>
+#include <moppe/game/rally_car_render.hh>
+#include <moppe/game/vehicle_render.hh>
+#include <moppe/game/walker_render.hh>
+
+namespace moppe::game {
+  namespace {
+    namespace player_drawing {
+      std::uint64_t glider_motion_base (std::uint32_t owner_slot) {
+        if (owner_slot == 0)
+          return 0x2000ULL;
+        return 0x4000ULL +
+               static_cast<std::uint64_t> (owner_slot - 1) * 0x100ULL;
+      }
+
+      std::uint64_t flame_motion_base (std::uint32_t owner_slot) {
+        if (owner_slot == 0)
+          return 0x1000ULL;
+        return 0x3000ULL +
+               static_cast<std::uint64_t> (owner_slot - 1) * 0x100ULL;
+      }
+    }
+  }
+
+  void draw_player (render::Renderer& r,
+                    render::DrawList& dl,
+                    seconds_t time,
+                    BlobShadow& blob,
+                    const map::SurfaceGeometry& surface,
+                    const WorldGround& ground,
+                    const PlayerRenderState& player) {
+    const figure::ScopedAvatar avatar_guard (player.avatar_style);
+    const figure::ScopedHeadless headless_guard (player.headless);
+
+    if (player.fleet) {
+      draw_fleet (
+        { .r = r,
+          .dl = dl,
+          .time = time,
+          .rod = player.helm_rod,
+          .blob = &blob,
+          .surface = &surface,
+          .fire_truck = player.equip ? &player.equip->fire_truck : nullptr,
+          .harvester = player.equip ? &player.equip->harvester : nullptr,
+          .vehicle_style = player.vehicle_style },
+        *player.fleet,
+        player.riders,
+        player.owner_slot);
+    }
+
+    if (player.sling)
+      render_sling (dl, *player.sling);
+    if (player.heli_bucket && player.heli_bucket->active ())
+      player.heli_bucket->draw_solid (dl, &blob, &surface);
+    if (player.timber)
+      render_harvester_timber (dl, *player.timber);
+    if (player.fire_hose && player.fire_hose->active ())
+      player.fire_hose->draw (dl, player.fire_hose_spraying);
+
+    if (player.hung)
+      draw_hammock (dl, player.hammock, player.hammock_load, player.swing);
+    if (player.hearth_laid)
+      draw_hearth (dl, player.hearth, player.fire_burn);
+    if (player.pan_on) {
+      draw_pan (dl,
+                player.pan_place,
+                player.pan_yaw.numerical_value_in (u::rad) * u::rad,
+                player.pan_mushrooms,
+                player.pan_cooked,
+                player.pan_fish,
+                player.pan_eggs);
+    }
+
+    if (player.walker && player.lying_down) {
+      figure::draw (
+        dl,
+        pose_resting (
+          player.hammock,
+          player.swing,
+          resting_gaze (player.hammock, player.gaze_yaw, player.gaze_pitch),
+          time),
+        player.outfit);
+      const direction_t across = hammock_across (player.hammock);
+      const direction_t way = hammock_along (player.hammock);
+      Vec3 floor = position_value (hammock_middle (player.hammock)) +
+                   direction_value (across) * 0.75f -
+                   direction_value (way) * 0.5f;
+      floor[1] = terrain::surface_elevation_value (
+        ground.elevation (plan (position (floor))));
+      render_basket_set_down (dl, position (floor), way, player.basket);
+    } else if (player.walker) {
+      blob.draw (dl,
+                 surface,
+                 player.walker->position + quantity_cast<isq::position_vector> (
+                                             displacement (Vec3 (0, 0.5f, 0))),
+                 0.8f * u::m);
+      render_walker (dl, *player.walker, time, player.basket, player.outfit);
+    }
+
+    if (player.glider) {
+      blob.draw (dl, surface, player.glider->position, 3.4f * u::m);
+      render_glider (r,
+                     dl,
+                     *player.glider,
+                     time,
+                     player_drawing::glider_motion_base (player.owner_slot),
+                     player.outfit);
+    }
+    if (player.pogo) {
+      blob.draw (dl,
+                 surface,
+                 player.pogo->position + quantity_cast<isq::position_vector> (
+                                           displacement (Vec3 (0, 0.5f, 0))),
+                 0.85f * u::m);
+      render_pogo (dl, *player.pogo, time, player.outfit, true);
+    }
+    if (player.parachute) {
+      blob.draw (dl,
+                 surface,
+                 player.parachute->position +
+                   quantity_cast<isq::position_vector> (
+                     displacement (Vec3 (0, 1.5f, 0))),
+                 2.8f * u::m);
+      render_parachute (dl, *player.parachute, time, player.outfit, true);
+    }
+  }
+
+  void draw_player_glows (render::Renderer& r,
+                          const FrameView& frame,
+                          const PlayerGlowState& player) {
+    if (player.fleet) {
+      if (player.show_bike_flames) {
+        render_vehicle_flames (
+          r,
+          player.fleet->bike,
+          frame.camera.position,
+          frame.lighting.time,
+          player_drawing::flame_motion_base (player.owner_slot));
+      }
+      if (player.equip) {
+        render_fire_truck_beacons (r,
+                                   player.fleet->fire_truck,
+                                   player.equip->fire_truck,
+                                   frame.camera.position,
+                                   frame.lighting.time);
+        render_harvester_beacons (r,
+                                  player.fleet->harvester,
+                                  player.equip->harvester,
+                                  frame.camera.position,
+                                  frame.lighting.time);
+        render_rally_car_lights (r,
+                                 player.fleet->rally_car,
+                                 player.equip->rally_car,
+                                 frame.camera.position,
+                                 frame.lighting.time);
+      }
+    }
+    if (player.water_cannon) {
+      player.water_cannon->draw (
+        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
+    }
+    if (player.heli_bucket) {
+      player.heli_bucket->draw_water (
+        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
+    }
+    if (player.hearth_laid) {
+      draw_fire (r,
+                 player.hearth,
+                 frame.camera.position,
+                 player.fire_burn,
+                 frame.lighting.time);
+    }
+  }
+}

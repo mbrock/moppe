@@ -170,15 +170,9 @@ namespace moppe {
       // What the HUD reads of the world and of play (heads_up.hh).
       HudWorld hud_world () const;
 
-      void draw_camp (render::DrawList& dl);
-
       // Whether the figure is drawn lying in the hammock rather than
       // standing beside it.
       bool lying_down () const;
-
-      void draw_sleeper (render::DrawList& dl,
-                         bool through_own_eyes,
-                         seconds_t time);
 
       // What the walk scripts stand in and move (capture_scripts.hh).
       ScriptStage script_stage ();

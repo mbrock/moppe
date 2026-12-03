@@ -142,7 +142,9 @@ namespace moppe::game {
                        const JetSkiPose& ski,
                        std::optional<Outfit> rider,
                        uint64_t motion_base,
-                       std::optional<Outfit> pillion) {
+                       std::optional<Outfit> pillion,
+                       const AvatarCustomization* pillion_avatar,
+                       bool pillion_headless) {
     const JetSkiMeshes& meshes = jet_ski_meshes (r);
     const Mat4 frame =
       model_mesh::body_frame (ski.position, ski.forward, ski.up);
@@ -150,8 +152,8 @@ namespace moppe::game {
     if (rider)
       figure::draw (dl, pose_jet_ski_rider (ski, frame, bars), *rider);
     if (pillion) {
-      const figure::ScopedAvatar peer_guard (nullptr);
-      const figure::ScopedHeadless peer_head (false);
+      const figure::ScopedAvatar pillion_guard (pillion_avatar);
+      const figure::ScopedHeadless pillion_head (pillion_headless);
       figure::draw (dl, pose_jet_ski_pillion (ski, frame), *pillion);
     }
 

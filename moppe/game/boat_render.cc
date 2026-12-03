@@ -143,14 +143,16 @@ namespace moppe::game {
                     uint64_t motion_base,
                     const std::optional<RodPose>& rod,
                     seconds_t time,
-                    std::optional<Outfit> passenger) {
+                    std::optional<Outfit> passenger,
+                    const AvatarCustomization* passenger_avatar,
+                    bool passenger_headless) {
     const BoatMeshes& meshes = boat_meshes (r);
     const Mat4 frame =
       model_mesh::body_frame (boat.position, boat.forward, boat.up);
     const Mat4 tail = tail_frame (boat, frame);
     if (passenger) {
-      const figure::ScopedAvatar peer_guard (nullptr);
-      const figure::ScopedHeadless peer_head (false);
+      const figure::ScopedAvatar passenger_guard (passenger_avatar);
+      const figure::ScopedHeadless passenger_head (passenger_headless);
       figure::draw (dl, pose_passenger (frame), *passenger);
     }
     if (helmsman || rod) {

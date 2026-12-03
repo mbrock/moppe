@@ -207,64 +207,41 @@ namespace moppe::game {
                     at);
       return;
     }
-    const bool gliding = session.logic ().m_doing == Doing::gliding ();
-    const bool pogo = session.logic ().m_doing == Doing::pogoing ();
-    const bool chute = session.logic ().m_doing == Doing::parachuting ();
-    const bool tractor =
-      session.logic ().m_doing == Doing::driving (Machine::tractor);
-    const bool caddy =
-      session.logic ().m_doing == Doing::driving (Machine::caddy);
-    const bool boat =
-      session.logic ().m_doing == Doing::driving (Machine::boat);
-    const bool ski =
-      session.logic ().m_doing == Doing::driving (Machine::jet_ski);
-    const bool sled =
-      session.logic ().m_doing == Doing::driving (Machine::snowmobile);
-    const bool fire_truck =
-      session.logic ().m_doing == Doing::driving (Machine::fire_truck);
-    const bool pickup =
-      session.logic ().m_doing == Doing::driving (Machine::pickup);
-    const bool harvester =
-      session.logic ().m_doing == Doing::driving (Machine::harvester);
-    const bool rally_car =
-      session.logic ().m_doing == Doing::driving (Machine::rally_car);
-    const bool driving =
-      session.logic ().m_doing == Doing::driving (Machine::jeep) || tractor ||
-      caddy || boat || ski || sled || fire_truck || pickup || harvester ||
-      rally_car || pogo || chute;
-    const bool pedalled = game::pedalled (session.logic ().m_doing);
-    const auto& bike = session.ridden_bike ();
+    const Doing doing = session.logic ().m_doing;
+    const std::optional<Machine> driven = driven_machine (doing);
+    const bool gliding = doing == Doing::gliding ();
+    const bool pogo = doing == Doing::pogoing ();
+    const bool chute = doing == Doing::parachuting ();
+    const bool tractor = driven == Machine::tractor;
+    const bool sled = driven == Machine::snowmobile;
+    const bool two_wheeler =
+      driven && (*driven == Machine::bike || machine_kind (*driven).pedalled);
     // The tractor with its trailer, from their middle.
-    const position_t car = position (
+    const position_t base = position (
       tractor ? (position_value (session.tractor ().position ()) +
                  position_value (session.tractor ().trailer_position ())) *
                   0.5f
-              : position_value (session.subject_position ()));
-    const direction_t heading =
-      camera_level (gliding   ? session.glider ().heading ()
-                    : driving ? direction_value (session.subject_heading ())
-                              : direction_value (bike.render_orientation ()));
+      : two_wheeler ? position_value (session.ridden_bike ().render_position ())
+                    : position_value (session.subject_position ()));
+    const direction_t heading = camera_level (
+      gliding ? session.glider ().heading ()
+      : two_wheeler
+        ? direction_value (session.ridden_bike ().render_orientation ())
+        : direction_value (session.subject_heading ()));
     const direction_t right = camera_right (heading);
-    const position_t at = position (
-      gliding
-        ? position_value (session.glider ().position ()) - Vec3 (0, 0.9f, 0)
-      : chute   ? position_value (car) + Vec3 (0, 2.5f, 0)
-      : pogo    ? position_value (car) + Vec3 (0, 1.15f, 0)
-      : driving ? position_value (car) + Vec3 (0, tractor ? 0.9f : 0.5f, 0)
-      : pedalled
-        ? position_value (bike.render_position ()) + Vec3 (0, 0.55f, 0)
-        : position_value (bike.render_position ()) + Vec3 (0, 0.4f, 0));
-    const meters_t away = (gliding    ? 7.0f
-                           : chute    ? 8.5f
-                           : pogo     ? 4.6f
-                           : caddy    ? 7.5f
-                           : boat     ? 7.0f
-                           : ski      ? 5.5f
-                           : tractor  ? 9.0f
-                           : driving  ? 6.0f
-                           : pedalled ? 3.4f
-                                      : 4.5f) *
-                          u::m;
+    CaptureFraming framing {};
+    if (gliding)
+      framing = { .aim_height = -0.9f * u::m, .distance = 7.0f * u::m };
+    else if (chute)
+      framing = { .aim_height = 2.5f * u::m, .distance = 8.5f * u::m };
+    else if (pogo)
+      framing = { .aim_height = 1.15f * u::m, .distance = 4.6f * u::m };
+    else if (driven)
+      framing = machine_kind (*driven).capture_camera;
+    const position_t at =
+      base + camera_shift (
+               displacement (Vec3 (0, meters_value (framing.aim_height), 0)));
+    const meters_t away = framing.distance;
     if (sled && view == "drone") {
       camera_place (session.camera (),
                     at + camera_shift (along (right, 4.5f * u::m) -
@@ -277,7 +254,8 @@ namespace moppe::game {
       view == "front" ? along (heading, away) + along (right, away * 0.27f)
                       : along (right, away) + along (heading, 0.6f * u::m);
     position_t eye = at + camera_shift (from) +
-                     camera_shift (displacement (Vec3 (0, 0.5f, 0)));
+                     camera_shift (displacement (
+                       Vec3 (0, meters_value (framing.eye_lift), 0)));
     if (sled)
       position_value (eye)[1] = std::max<float> (
         position_value (eye)[1],

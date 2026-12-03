@@ -15,6 +15,7 @@
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/game_clock.hh>
 #include <moppe/game/vehicle_equip.hh>
+#include <moppe/game/wildfire_sync.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <array>
@@ -184,6 +185,10 @@ namespace moppe::game {
     // on edit, and at a slow heartbeat and cached per peer by CompanionLink.
     std::optional<PlayerCustomization> customization;
 
+    // Convergent wildfire CRDT gossip: compact slice of burning and charred
+    // trees sent at ~2 Hz and immediately on douse/extinguish changes.
+    std::vector<WildfireTreeSnapshot> wildfires;
+
     // Lying in the hammock rather than standing beside it.
     bool lying_down () const {
       return hung && mode == Doing::on_foot () &&
@@ -191,10 +196,11 @@ namespace moppe::game {
     }
   };
 
-  // A snapshot carries at most this many picks, and at most this many felled
-  // tree records.
+  // A snapshot carries at most this many picks, felled tree records, and
+  // wildfire tree entries per datagram.
   inline constexpr std::size_t companion_pick_window = 32;
   inline constexpr std::size_t companion_felled_window = 4;
+  inline constexpr std::size_t companion_wildfire_window = 12;
 
   // The part of `picked` that snapshot `sequence` carries: the latest
   // picks in every other one, and between them a window that walks the

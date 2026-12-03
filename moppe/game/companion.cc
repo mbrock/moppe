@@ -21,7 +21,7 @@ namespace moppe::game {
   namespace {
     // "MOPC", then the version of everything after it.
     constexpr std::uint32_t wire_magic = 0x43504f4dU;
-    constexpr std::uint8_t wire_version = 27;
+    constexpr std::uint8_t wire_version = 28;
 
     constexpr std::uint32_t has_glider = 1u << 0;
     constexpr std::uint32_t has_walker = 1u << 1;
@@ -49,6 +49,7 @@ namespace moppe::game {
     constexpr std::uint32_t has_heli_bucket = 1u << 23;
     constexpr std::uint32_t has_customization = 1u << 24;
     constexpr std::uint32_t has_felled = 1u << 25;
+    constexpr std::uint32_t has_wildfires = 1u << 26;
 
     // What the player is doing, one byte on the wire.
     constexpr Doing doing_bytes[] = {
@@ -1191,6 +1192,8 @@ namespace moppe::game {
         terrain::nearest_image (snapshot.pan_place, near, period);
     for (FelledTree& ft : snapshot.felled)
       ft.stump.root = terrain::nearest_image (ft.stump.root, near, period);
+    for (WildfireTreeSnapshot& wf : snapshot.wildfires)
+      wf.root = terrain::nearest_image (wf.root, near, period);
   }
 
   std::vector<std::uint8_t> encode (const CompanionSnapshot& snapshot) {
@@ -1275,6 +1278,8 @@ namespace moppe::game {
       flags |= has_customization;
     if (snapshot.felled_count > 0 || !snapshot.felled.empty ())
       flags |= has_felled;
+    if (!snapshot.wildfires.empty ())
+      flags |= has_wildfires;
     out.put (flags);
     out.put (mask);
 
@@ -1404,6 +1409,22 @@ namespace moppe::game {
     }
     if (flags & has_customization)
       put_customization (out, *snapshot.customization);
+    if (flags & has_wildfires) {
+      const std::size_t carried_wf =
+        std::min (snapshot.wildfires.size (), companion_wildfire_window);
+      out.put (static_cast<std::uint8_t> (carried_wf));
+      for (std::size_t i = 0; i < carried_wf; ++i) {
+        const WildfireTreeSnapshot& wf = snapshot.wildfires[i];
+        out.put (wf.root);
+        out.put (static_cast<std::uint8_t> (std::clamp (
+          std::lround (meters_value (wf.height) * 5.0f), 0L, 255L)));
+        out.put (pack_u8_unit (wf.intensity));
+        out.put (pack_u8_unit (wf.fuel));
+        out.put (pack_u8_unit (wf.wetness));
+        out.put (pack_u8_unit (wf.char_mark));
+        out.put (static_cast<std::uint8_t> (wf.extinguished ? 1u : 0u));
+      }
+    }
     return bytes;
   }
 
@@ -1637,6 +1658,24 @@ namespace moppe::game {
       snapshot.customization = get_customization (in);
       if (!snapshot.customization)
         return std::nullopt;
+    }
+    if (flags & has_wildfires) {
+      const std::size_t carried_wf = in.get<std::uint8_t> ();
+      if (carried_wf > companion_wildfire_window)
+        return std::nullopt;
+      snapshot.wildfires.reserve (carried_wf);
+      for (std::size_t i = 0; i < carried_wf; ++i) {
+        WildfireTreeSnapshot wf;
+        wf.root = in.place ();
+        wf.height =
+          (static_cast<float> (in.get<std::uint8_t> ()) * 0.2f) * u::m;
+        wf.intensity = unpack_u8_unit (in.get<std::uint8_t> ());
+        wf.fuel = unpack_u8_unit (in.get<std::uint8_t> ());
+        wf.wetness = unpack_u8_unit (in.get<std::uint8_t> ());
+        wf.char_mark = unpack_u8_unit (in.get<std::uint8_t> ());
+        wf.extinguished = (in.get<std::uint8_t> () & 1u) != 0;
+        snapshot.wildfires.push_back (wf);
+      }
     }
     if (!in.finished ())
       return std::nullopt;

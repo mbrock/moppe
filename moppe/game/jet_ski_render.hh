@@ -9,6 +9,8 @@
 #include <optional>
 
 namespace moppe::game {
+  struct AvatarCustomization;
+
   // The jet ski (models/jet_ski.blend) as baked meshes drawn through the
   // renderer: the hull, the bars turned about the steering column, and
   // the nozzle swung on the transom. A rider, given their outfit, sits
@@ -20,7 +22,9 @@ namespace moppe::game {
                        const JetSkiPose& ski,
                        std::optional<Outfit> rider,
                        uint64_t motion_base,
-                       std::optional<Outfit> pillion = std::nullopt);
+                       std::optional<Outfit> pillion = std::nullopt,
+                       const AvatarCustomization* pillion_avatar = nullptr,
+                       bool pillion_headless = false);
 }
 
 #endif

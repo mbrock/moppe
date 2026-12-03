@@ -13,11 +13,9 @@
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/game/input_frame.hh>
-#include <moppe/game/parachute_render.hh>
+#include <moppe/game/player_render.hh>
 #include <moppe/game/pogo_render.hh>
-#include <moppe/game/rally_car_render.hh>
 #include <moppe/game/sling.hh>
-#include <moppe/game/vehicle_render.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/game/world_ground.hh>
@@ -432,7 +430,9 @@ namespace moppe::game {
   Companionship::hear (MushroomPatch& mushrooms,
                        const WorldSummary& world,
                        mov::TrunkField* trunks,
-                       std::vector<std::uint32_t>* newly_felled) {
+                       std::vector<std::uint32_t>* newly_felled,
+                       WildfireSystem* wildfire,
+                       const plan_extent_t* period) {
     std::vector<CompanionSnapshot> newly_met;
     if (!link)
       return newly_met;
@@ -524,6 +524,11 @@ namespace moppe::game {
           if (newly_felled)
             newly_felled->push_back (ft.tree_index);
         }
+      }
+      if (wildfire && !theirs.wildfires.empty ()) {
+        const plan_extent_t wrap =
+          period ? *period : plan_extent (0.0f * u::m, 0.0f * u::m);
+        wildfire->merge_remote (theirs.wildfires, wrap, trunks);
       }
       peer->hours = theirs.day_hours;
       peer->last_play_time = theirs.play_time;
@@ -686,6 +691,9 @@ namespace moppe::game {
          ++i)
       mine.felled.push_back (felled[i]);
 
+    if (wildfire)
+      mine.wildfires = wildfire->snapshot ();
+
     link->send (std::move (mine), pose_clock);
   }
 
@@ -697,131 +705,106 @@ namespace moppe::game {
                             BlobShadow& blob,
                             const map::SurfaceGeometry& surface,
                             const WorldGround& ground) {
-    const figure::ScopedHeadless peer_head (false);
     for (const RemotePeer& peer : peers) {
       if (!peer.snapshot)
         continue;
       const CompanionSnapshot& theirs = *peer.snapshot;
-      const figure::ScopedAvatar peer_avatar (
-        peer.customization ? &peer.customization->avatar : nullptr);
+
       FleetRiders riders {};
       if (const std::optional<Machine> driven = driven_machine (theirs.mode))
         riders[static_cast<std::size_t> (*driven)].driver = peer.outfit;
       if (const std::optional<Machine> seat = passenger_in (logic.m_doing);
-          seat && logic.m_ride_peer == peer.player &&
-          logic.m_cam_mode != CAM_HELMET)
-        riders[static_cast<std::size_t> (*seat)].passenger = outfit;
+          seat && logic.m_ride_peer == peer.player) {
+        Riders& who = riders[static_cast<std::size_t> (*seat)];
+        who.passenger = outfit;
+        who.passenger_avatar = &logic.m_customization.avatar;
+        who.passenger_headless = logic.m_cam_mode == CAM_HELMET;
+      }
       for (const RemotePeer& other : peers) {
         if (!other.snapshot || other.player == peer.player)
           continue;
         if (const std::optional<Machine> seat =
               passenger_in (other.snapshot->mode);
-            seat && other.snapshot->ride_target == peer.player)
-          riders[static_cast<std::size_t> (*seat)].passenger = other.outfit;
+            seat && other.snapshot->ride_target == peer.player) {
+          Riders& who = riders[static_cast<std::size_t> (*seat)];
+          who.passenger = other.outfit;
+          who.passenger_avatar =
+            other.customization ? &other.customization->avatar : nullptr;
+          who.passenger_headless = false;
+        }
       }
-      draw_fleet ({ .r = r,
-                    .dl = dl,
-                    .time = time,
-                    .rod = theirs.helm_rod,
-                    .blob = &blob,
-                    .surface = &surface,
-                    .fire_truck = &theirs.equip.fire_truck,
-                    .harvester = &theirs.equip.harvester,
-                    .vehicle_style = peer.customization
-                                       ? &peer.customization->vehicle
-                                       : nullptr },
-                  theirs.fleet,
-                  riders,
-                  peer.slot);
-      if (theirs.sling_hooked)
-        render_sling (dl, companionship_parts::sling_pose_of (theirs));
-      if (peer.heli_bucket.active ())
-        peer.heli_bucket.draw_solid (dl, &blob, &surface);
-      if (peer.fire_hose.active ()) {
-        const bool spraying =
-          (theirs.walker && theirs.walker->hose &&
-           theirs.walker->hose->spraying) ||
-          (theirs.pogo && theirs.pogo->hose && theirs.pogo->hose->spraying);
-        peer.fire_hose.draw (dl, spraying);
-      }
+
+      HarvesterEquip timber;
       if (!peer.stumps.empty ()) {
-        HarvesterEquip timber;
         timber.stumps = peer.stumps;
         for (CutStump& st : timber.stumps)
           st.root = terrain::nearest_image (
             st.root, theirs.fleet.harvester.position, ground.period ());
-        render_harvester_timber (dl, timber);
       }
-      if (theirs.hung)
-        draw_hammock (dl, theirs.hammock, theirs.hammock_load, theirs.swing);
-      if (theirs.hearth_laid)
-        draw_hearth (dl, theirs.hearth, theirs.fire_burn);
 
       basket.clear ();
       for (std::size_t i = theirs.pick_used; i < peer.picks.size (); ++i)
         if (peer.picks[i] < mushrooms.mushroom_count ())
           basket.push_back (mushrooms.site (peer.picks[i]));
+      pan.clear ();
       if (theirs.pan_on) {
-        pan.clear ();
         for (int i = 0; i < theirs.pan_count; ++i)
           if (theirs.pan_mushrooms[i] < mushrooms.mushroom_count ())
             pan.push_back (mushrooms.site (theirs.pan_mushrooms[i]));
-        draw_pan (dl,
-                  theirs.pan_place,
-                  theirs.pan_yaw.numerical_value_in (si::radian) * si::radian,
-                  pan,
-                  theirs.pan_cooked.numerical_value_in (one) * doneness[one],
-                  theirs.pan_has_fish ? &theirs.pan_fish : nullptr,
-                  theirs.pan_eggs);
       }
-      if (theirs.walker && theirs.lying_down ()) {
-        figure::draw (
-          dl,
-          pose_resting (
-            theirs.hammock,
-            theirs.swing,
-            resting_gaze (theirs.hammock, theirs.gaze_yaw, theirs.gaze_pitch),
-            time),
-          peer.outfit);
-        Vec3 floor = position_value (hammock_middle (theirs.hammock)) +
-                     direction_value (hammock_across (theirs.hammock)) * 0.75f -
-                     direction_value (hammock_along (theirs.hammock)) * 0.5f;
-        floor[1] = terrain::surface_elevation_value (
-          ground.elevation (plan (position (floor))));
-        render_basket_set_down (
-          dl, position (floor), hammock_along (theirs.hammock), basket);
-      } else if (theirs.walker && theirs.mode != Doing::on_the_bus ()) {
-        blob.draw (dl,
-                   surface,
-                   theirs.walker->position +
-                     quantity_cast<isq::position_vector> (
-                       displacement (Vec3 (0, 0.5f, 0))),
-                   0.8f * u::m);
-        render_walker (dl, *theirs.walker, time, basket, peer.outfit);
-      }
-      if (theirs.glider) {
-        blob.draw (dl, surface, theirs.glider->position, 3.4f * u::m);
-        const std::uint64_t glider_base =
-          0x4000ULL + static_cast<std::uint64_t> (peer.slot - 1) * 0x100ULL;
-        render_glider (r, dl, *theirs.glider, time, glider_base, peer.outfit);
-      }
-      if (theirs.pogo) {
-        blob.draw (dl,
-                   surface,
-                   theirs.pogo->position + quantity_cast<isq::position_vector> (
-                                             displacement (Vec3 (0, 0.5f, 0))),
-                   0.85f * u::m);
-        render_pogo (dl, *theirs.pogo, time, peer.outfit, true);
-      }
-      if (theirs.parachute) {
-        blob.draw (dl,
-                   surface,
-                   theirs.parachute->position +
-                     quantity_cast<isq::position_vector> (
-                       displacement (Vec3 (0, 1.5f, 0))),
-                   2.8f * u::m);
-        render_parachute (dl, *theirs.parachute, time, peer.outfit, true);
-      }
+
+      const bool spraying =
+        (theirs.walker && theirs.walker->hose &&
+         theirs.walker->hose->spraying) ||
+        (theirs.pogo && theirs.pogo->hose && theirs.pogo->hose->spraying);
+      const bool draw_walker =
+        theirs.walker.has_value () &&
+        (theirs.lying_down () || theirs.mode != Doing::on_the_bus ());
+
+      PlayerRenderState state {
+        .owner_slot = peer.slot,
+        .outfit = peer.outfit,
+        .avatar_style =
+          peer.customization ? &peer.customization->avatar : nullptr,
+        .vehicle_style =
+          peer.customization ? &peer.customization->vehicle : nullptr,
+        .headless = false,
+        .fleet = &theirs.fleet,
+        .riders = riders,
+        .equip = &theirs.equip,
+        .timber = peer.stumps.empty () ? nullptr : &timber,
+        .helm_rod = theirs.helm_rod,
+        .sling = theirs.sling_hooked
+                   ? std::optional (companionship_parts::sling_pose_of (theirs))
+                   : std::nullopt,
+        .heli_bucket = &peer.heli_bucket,
+        .fire_hose = &peer.fire_hose,
+        .fire_hose_spraying = spraying,
+        .hung = theirs.hung,
+        .hammock = theirs.hammock,
+        .hammock_load = theirs.hammock_load,
+        .swing = theirs.swing,
+        .gaze_yaw = theirs.gaze_yaw,
+        .gaze_pitch = theirs.gaze_pitch,
+        .lying_down = theirs.lying_down (),
+        .hearth_laid = theirs.hearth_laid,
+        .hearth = theirs.hearth,
+        .fire_burn = theirs.fire_burn,
+        .pan_on = theirs.pan_on,
+        .pan_place = theirs.pan_place,
+        .pan_yaw = theirs.pan_yaw,
+        .pan_cooked =
+          theirs.pan_cooked.numerical_value_in (one) * doneness[one],
+        .pan_mushrooms = pan,
+        .pan_fish = theirs.pan_has_fish ? &theirs.pan_fish : nullptr,
+        .pan_eggs = theirs.pan_eggs,
+        .walker = draw_walker ? &*theirs.walker : nullptr,
+        .basket = basket,
+        .glider = theirs.glider ? &*theirs.glider : nullptr,
+        .pogo = theirs.pogo ? &*theirs.pogo : nullptr,
+        .parachute = theirs.parachute ? &*theirs.parachute : nullptr,
+      };
+      draw_player (r, dl, time, blob, surface, ground, state);
     }
   }
 
@@ -842,40 +825,19 @@ namespace moppe::game {
       if (!peer.snapshot)
         continue;
       const CompanionSnapshot& theirs = *peer.snapshot;
-      if (vehicle_effects) {
-        const std::uint64_t flame_base =
-          0x3000ULL + static_cast<std::uint64_t> (peer.slot - 1) * 0x100ULL;
-        render_vehicle_flames (r,
-                               theirs.fleet.bike,
-                               frame.camera.position,
-                               frame.lighting.time,
-                               flame_base);
-      }
-      render_fire_truck_beacons (r,
-                                 theirs.fleet.fire_truck,
-                                 theirs.equip.fire_truck,
-                                 frame.camera.position,
-                                 frame.lighting.time);
-      render_harvester_beacons (r,
-                                theirs.fleet.harvester,
-                                theirs.equip.harvester,
-                                frame.camera.position,
-                                frame.lighting.time);
-      render_rally_car_lights (r,
-                               theirs.fleet.rally_car,
-                               theirs.equip.rally_car,
-                               frame.camera.position,
-                               frame.lighting.time);
-      peer.water_cannon.draw (
-        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
-      peer.heli_bucket.draw_water (
-        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
-      if (theirs.hearth_laid)
-        draw_fire (r,
-                   theirs.hearth,
-                   frame.camera.position,
-                   theirs.fire_burn,
-                   frame.lighting.time);
+      draw_player_glows (r,
+                         frame,
+                         PlayerGlowState {
+                           .owner_slot = peer.slot,
+                           .show_bike_flames = vehicle_effects,
+                           .fleet = &theirs.fleet,
+                           .equip = &theirs.equip,
+                           .water_cannon = &peer.water_cannon,
+                           .heli_bucket = &peer.heli_bucket,
+                           .hearth_laid = theirs.hearth_laid,
+                           .hearth = theirs.hearth,
+                           .fire_burn = theirs.fire_burn,
+                         });
     }
   }
 

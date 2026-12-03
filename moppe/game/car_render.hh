@@ -10,12 +10,16 @@
 #include <vector>
 
 namespace moppe::game {
+  struct AvatarCustomization;
+
   // Who is seen sitting in a car, and what each wears.
   struct JeepRiders {
     bool driver = false;
     bool passenger = false;
     Outfit driver_outfit = Outfit::blue_jacket;
     Outfit passenger_outfit = Outfit::blue_jacket;
+    const AvatarCustomization* passenger_avatar = nullptr;
+    bool passenger_headless = false;
   };
 
   // What a four-wheeled car's drawing reads of its model (the jeep's and

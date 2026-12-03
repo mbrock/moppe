@@ -151,6 +151,8 @@ namespace moppe::game {
       .passenger = who.passenger.has_value (),
       .driver_outfit = who.driver.value_or (Outfit::blue_jacket),
       .passenger_outfit = who.passenger.value_or (Outfit::blue_jacket),
+      .passenger_avatar = who.passenger_avatar,
+      .passenger_headless = who.passenger_headless,
     };
     render_car (r, scene.dl, pose, riders, base, model, meshes.car);
 

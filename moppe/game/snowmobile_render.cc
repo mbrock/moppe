@@ -133,7 +133,13 @@ namespace moppe::game {
                                  along (pose.up, 0.085f * u::m));
         hold.knee_pole[i] = up + forward * 0.7f + side * (i ? 0.55f : -0.55f);
       }
-      figure::draw (scene.dl, pose_holding (hold), *outfit);
+      if (passenger) {
+        const figure::ScopedAvatar passenger_guard (who.passenger_avatar);
+        const figure::ScopedHeadless passenger_head (who.passenger_headless);
+        figure::draw (scene.dl, pose_holding (hold), *outfit);
+      } else {
+        figure::draw (scene.dl, pose_holding (hold), *outfit);
+      }
     }
     r.draw_mesh (*glass, frame, ++base);
   }

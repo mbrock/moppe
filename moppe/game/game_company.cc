@@ -165,9 +165,12 @@ namespace moppe {
       if (!m_company.link)
         return;
       const WorldSummary world = this_world_summary ();
+      const plan_extent_t period = world_ground ().period ();
       std::vector<std::uint32_t> felled;
-      const std::vector<CompanionSnapshot> met =
-        m_company.hear (m_mushrooms, world, &m_trunk_field, &felled);
+      const std::vector<CompanionSnapshot> met = m_company.hear (
+        m_mushrooms, world, &m_trunk_field, &felled, &m_wildfire, &period);
+      if (m_wildfire.take_extinguished_notice ())
+        m_fire_notice_age = 0.0f * u::s;
       if (m_renderer)
         for (const std::uint32_t tid : felled)
           m_renderer->remove_forest_tree (tid);

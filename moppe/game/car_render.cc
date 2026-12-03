@@ -130,8 +130,8 @@ namespace moppe::game {
     if (riders.driver)
       figure::draw (dl, seated (car, model, frame, true), riders.driver_outfit);
     if (riders.passenger) {
-      const figure::ScopedAvatar peer_guard (nullptr);
-      const figure::ScopedHeadless peer_head (false);
+      const figure::ScopedAvatar passenger_guard (riders.passenger_avatar);
+      const figure::ScopedHeadless passenger_head (riders.passenger_headless);
       figure::draw (
         dl, seated (car, model, frame, false), riders.passenger_outfit);
     }

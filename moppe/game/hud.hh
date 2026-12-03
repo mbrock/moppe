@@ -42,9 +42,11 @@ namespace moppe {
       std::string meal_note;
       std::string catch_note;
       std::string water_note;
-      // The words of the prompt (HudState::prompt_keyed).
+      // The words of the prompt (HudState::prompt_keyed) and any secondary
+      // touch button offers (HudState::button_offers).
       std::string keyed;
       std::string unkeyed;
+      std::array<std::string, 8> offer_labels {};
     };
 
     struct HudState {
@@ -128,6 +130,15 @@ namespace moppe {
       bool can_light_fire = false;
       bool can_douse_fire = false;
       bool can_mount_pogo = false;
+      // Additional button offers from active affordances (vehicle equipment,
+      // water bucket, fire hose, etc.) exposed to touch hosts via
+      // platform::offer_actions.
+      struct ButtonOffer {
+        Button button = Button::use;
+        const char* label = nullptr;
+      };
+      std::array<ButtonOffer, 8> button_offers {};
+      int button_offer_count = 0;
       // What was last eaten, said for a moment afterwards.
       const char* meal = nullptr;
       seconds_t meal_age = 100.0f * u::s;

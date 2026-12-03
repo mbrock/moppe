@@ -7,6 +7,7 @@
 #include <moppe/game/companion.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/harvester_render.hh>
 #include <moppe/game/input_frame.hh>
 #include <moppe/game/sling.hh>
 #include <moppe/game/surroundings.hh>
@@ -16,6 +17,34 @@ namespace moppe::game {
     // Kept in a namespace of its own: the engine is a unity build.
     namespace affording {
       using Verb = Affordance::Verb;
+
+      void drop_harvester_log (HarvesterEquip& equip,
+                               const map::SurfaceGeometry& terrain,
+                               const position_t& where,
+                               const direction_t& axis,
+                               const CarriedTree& tree) {
+        const plan_position_t spot = plan (where);
+        const meters_t gy = terrain::surface_elevation_value (
+                              spatial::sample<terrain::surface_elevation> (
+                                terrain, at_height (spot, 0.0f * u::m))) *
+                            u::m;
+        const meters_t rad =
+          std::clamp (tree.radius, 0.14f * u::m, 0.26f * u::m);
+        const Vec3 flat (
+          direction_value (axis)[0], 0.0f, direction_value (axis)[2]);
+        const direction_t flat_axis =
+          length2 (flat) > 1e-4f ? unit_direction (normalized (flat))
+                                 : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+        equip.ground_logs.push_back (GroundLog {
+          .centre = at_height (spot, gy + rad),
+          .axis = flat_axis,
+          .length = std::clamp (tree.length, 3.6f * u::m, 5.4f * u::m),
+          .radius = rad,
+          .species = tree.species,
+        });
+        if (equip.ground_logs.size () > 64)
+          equip.ground_logs.erase (equip.ground_logs.begin ());
+      }
 
       // The fire key: a beacon at hand, else the fire beside the walker,
       // else a new one. It is prompted only for a beacon that would light
@@ -206,6 +235,50 @@ namespace moppe::game {
                                 .prompted = false });
             }
           }
+        }
+        if (doing == Doing::driving (Machine::fire_truck)) {
+          list.push_back ({ .verb = Verb::water_cannon,
+                            .button = Button::use,
+                            .prompted = false,
+                            .machine = Machine::fire_truck });
+          list.push_back ({ .verb = Verb::toggle_lights,
+                            .button = Button::hammock,
+                            .prompted = false,
+                            .machine = Machine::fire_truck });
+        }
+        if (doing == Doing::driving (Machine::harvester)) {
+          const HarvesterEquip& hv = logic.m_equip.harvester;
+          if (hv.held_tree) {
+            list.push_back ({ .verb = Verb::harvester_load,
+                              .button = Button::use,
+                              .prompted = false,
+                              .machine = Machine::harvester });
+          } else {
+            list.push_back ({ .verb = Verb::harvester_cut,
+                              .button = Button::use,
+                              .prompted = false,
+                              .machine = Machine::harvester });
+          }
+          if (hv.held_tree || !hv.bunk_logs.empty ()) {
+            list.push_back ({ .verb = Verb::harvester_drop,
+                              .button = Button::fire,
+                              .prompted = false,
+                              .machine = Machine::harvester });
+          }
+          list.push_back ({ .verb = Verb::toggle_lights,
+                            .button = Button::hammock,
+                            .prompted = false,
+                            .machine = Machine::harvester });
+        }
+        if (doing == Doing::driving (Machine::rally_car)) {
+          list.push_back ({ .verb = Verb::rally_turbo,
+                            .button = Button::use,
+                            .prompted = false,
+                            .machine = Machine::rally_car });
+          list.push_back ({ .verb = Verb::toggle_lights,
+                            .button = Button::hammock,
+                            .prompted = false,
+                            .machine = Machine::rally_car });
         }
         if (session.can_deploy_glider (terrain)) {
           list.push_back (
@@ -423,6 +496,73 @@ namespace moppe::game {
     case Verb::drop_water:
       toggle_heli_bucket_dump (session);
       return;
+    case Verb::water_cannon:
+    case Verb::harvester_cut:
+    case Verb::rally_turbo:
+      // Continuous hold actions driven by InputFrame::use_held in
+      // step_vehicle_equipment.
+      return;
+    case Verb::toggle_lights:
+      switch (a.machine) {
+      case Machine::fire_truck:
+        session.logic ().m_equip.fire_truck.lights_on =
+          !session.logic ().m_equip.fire_truck.lights_on;
+        return;
+      case Machine::harvester:
+        session.logic ().m_equip.harvester.lights_on =
+          !session.logic ().m_equip.harvester.lights_on;
+        return;
+      case Machine::rally_car:
+        session.logic ().m_equip.rally_car.lights_on =
+          !session.logic ().m_equip.rally_car.lights_on;
+        return;
+      default:
+        return;
+      }
+    case Verb::harvester_load: {
+      HarvesterEquip& equip = session.logic ().m_equip.harvester;
+      if (!equip.held_tree)
+        return;
+      const mov::Car& harvester = session.harvester ();
+      if (equip.bunk_logs.size () < HarvesterEquip::max_bunk_logs) {
+        equip.bunk_logs.push_back (*equip.held_tree);
+        session.dust ().emit (
+          harvester.point (displacement (Vec3 (0.0f, 1.85f, -1.48f))),
+          velocity (Vec3 (0.0f, 1.8f, 0.0f)),
+          6,
+          DisplayColor (0.86f, 0.68f, 0.36f));
+      } else {
+        const CarPose hpose = poses (session.fleet ()).harvester;
+        const position_t drop_pt = harvester_head_position (hpose, equip);
+        affording::drop_harvester_log (
+          equip, terrain, drop_pt, harvester.left (), *equip.held_tree);
+      }
+      equip.held_tree.reset ();
+      equip.cutting = false;
+      equip.cut_progress = 0.0f * proportion[one];
+      return;
+    }
+    case Verb::harvester_drop: {
+      HarvesterEquip& equip = session.logic ().m_equip.harvester;
+      const mov::Car& harvester = session.harvester ();
+      if (equip.held_tree) {
+        const CarPose hpose = poses (session.fleet ()).harvester;
+        const position_t drop_pt = harvester_head_position (hpose, equip);
+        affording::drop_harvester_log (
+          equip, terrain, drop_pt, harvester.left (), *equip.held_tree);
+        equip.held_tree.reset ();
+      } else if (!equip.bunk_logs.empty ()) {
+        const position_t behind =
+          harvester.point (displacement (Vec3 (1.8f, 0.0f, -1.6f)));
+        affording::drop_harvester_log (equip,
+                                       terrain,
+                                       behind,
+                                       harvester.forward (),
+                                       equip.bunk_logs.back ());
+        equip.bunk_logs.pop_back ();
+      }
+      return;
+    }
     case Verb::haul:
       take_rope (session, a.machine);
       return;

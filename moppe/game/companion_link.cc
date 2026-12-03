@@ -16,6 +16,7 @@ namespace moppe::game {
       constexpr duration_t speaking_interval = 1.0 / 30.0 * si::second;
       constexpr duration_t calling_interval = 0.5 * si::second;
       constexpr duration_t intro_interval = 1.0 * si::second;
+      constexpr duration_t wildfire_interval = 0.5 * si::second;
 
       // "MOPP": tiny peer-introduction datagram for direct UDP meshes.
       constexpr std::uint32_t intro_magic = 0x50504f4dU;
@@ -88,6 +89,24 @@ namespace moppe::game {
             return false;
         }
         return true;
+      }
+
+      bool wildfire_entry_urgent (const WildfireTreeSnapshot& now,
+                                  const WildfireTreeSnapshot& prev) {
+        return now.extinguished != prev.extinguished ||
+               now.wetness > prev.wetness + 0.06f * proportion[one];
+      }
+
+      std::vector<std::size_t>
+      urgent_wildfire_indices (std::span<const WildfireTreeSnapshot> current,
+                               std::span<const WildfireTreeSnapshot> previous) {
+        std::vector<std::size_t> urgent;
+        for (std::size_t i = 0; i < current.size (); ++i) {
+          if (i >= previous.size () ||
+              wildfire_entry_urgent (current[i], previous[i]))
+            urgent.push_back (i);
+        }
+        return urgent;
       }
 
       std::vector<std::uint8_t> encode_intro (
@@ -178,6 +197,9 @@ namespace moppe::game {
     FleetPoses last_sent_fleet {};
     FleetEquip last_sent_equip {};
     std::optional<PlayerCustomization> last_sent_customization;
+    std::vector<WildfireTreeSnapshot> last_sent_wildfires;
+    link_time_t last_wildfire_sent = link_time (-1e9);
+    std::size_t wildfire_cursor = 0;
     bool has_last_sent = false;
     int parked_cursor = 0;
     int full_sync_needed = 1;
@@ -370,6 +392,53 @@ namespace moppe::game {
     else
       snapshot.customization.reset ();
 
+    // Gossip wildfire state at ~2 Hz, on full syncs, or immediately on tree
+    // spread/douse/extinguish changes, slicing into rolling windows under MTU.
+    if (!snapshot.wildfires.empty ()) {
+      const std::vector<std::size_t> urgent =
+        link_impl::urgent_wildfire_indices (snapshot.wildfires,
+                                            state.last_sent_wildfires);
+      const bool wildfire_changed =
+        !urgent.empty () ||
+        snapshot.wildfires.size () != state.last_sent_wildfires.size ();
+      const bool wildfire_due =
+        t - state.last_wildfire_sent >= link_impl::wildfire_interval;
+      if (chosen_mask == all_machines_mask || wildfire_changed ||
+          wildfire_due) {
+        const std::vector<WildfireTreeSnapshot> full_wf = snapshot.wildfires;
+        if (full_wf.size () > companion_wildfire_window) {
+          std::vector<WildfireTreeSnapshot> slice;
+          slice.reserve (companion_wildfire_window);
+          std::vector<bool> picked (full_wf.size (), false);
+          for (const std::size_t idx : urgent) {
+            if (slice.size () >= companion_wildfire_window)
+              break;
+            picked[idx] = true;
+            slice.push_back (full_wf[idx]);
+          }
+          std::size_t scanned = 0;
+          while (slice.size () < companion_wildfire_window &&
+                 scanned < full_wf.size ()) {
+            const std::size_t idx = state.wildfire_cursor % full_wf.size ();
+            state.wildfire_cursor = (idx + 1) % full_wf.size ();
+            ++scanned;
+            if (!picked[idx]) {
+              picked[idx] = true;
+              slice.push_back (full_wf[idx]);
+            }
+          }
+          snapshot.wildfires = std::move (slice);
+        }
+        state.last_sent_wildfires = full_wf;
+        state.last_wildfire_sent = t;
+      } else {
+        snapshot.wildfires.clear ();
+      }
+    } else {
+      state.last_sent_wildfires.clear ();
+      state.wildfire_cursor = 0;
+    }
+
     state.last_sent_fleet = snapshot.fleet;
     state.last_sent_equip = snapshot.equip;
     state.has_last_sent = true;
@@ -400,6 +469,7 @@ namespace moppe::game {
       first.fleet_mask = half_a;
       first.picks.clear ();
       first.felled.clear ();
+      first.wildfires.clear ();
       transmit (encode (first));
 
       snapshot.sequence = state.sequence++;
@@ -528,6 +598,9 @@ namespace moppe::game {
     state.elsewhere = false;
     state.elsewhere_info.reset ();
     state.has_last_sent = false;
+    state.last_sent_wildfires.clear ();
+    state.last_wildfire_sent = link_time (-1e9);
+    state.wildfire_cursor = 0;
     state.full_sync_needed = 1;
     state.last_call = link_time (-1e9);
     state.transport->flush ();

@@ -71,6 +71,8 @@ namespace moppe::game {
           .passenger = who.passenger.has_value (),
           .driver_outfit = who.driver.value_or (Outfit::blue_jacket),
           .passenger_outfit = who.passenger.value_or (Outfit::blue_jacket),
+          .passenger_avatar = who.passenger_avatar,
+          .passenger_headless = who.passenger_headless,
         };
         if (machine == Machine::snowmobile)
           render_snowmobile (s, pose, who, base);
@@ -114,8 +116,16 @@ namespace moppe::game {
                  const BoatPose& pose,
                  const Riders& who,
                  std::uint64_t base) {
-        render_boat (
-          s.r, s.dl, pose, who.driver, base, s.rod, s.time, who.passenger);
+        render_boat (s.r,
+                     s.dl,
+                     pose,
+                     who.driver,
+                     base,
+                     s.rod,
+                     s.time,
+                     who.passenger,
+                     who.passenger_avatar,
+                     who.passenger_headless);
       }
 
       void draw (const FleetScene& s,
@@ -123,7 +133,14 @@ namespace moppe::game {
                  const JetSkiPose& pose,
                  const Riders& who,
                  std::uint64_t base) {
-        render_jet_ski (s.r, s.dl, pose, who.driver, base, who.passenger);
+        render_jet_ski (s.r,
+                        s.dl,
+                        pose,
+                        who.driver,
+                        base,
+                        who.passenger,
+                        who.passenger_avatar,
+                        who.passenger_headless);
       }
     }
   }

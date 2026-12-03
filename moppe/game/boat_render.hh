@@ -16,6 +16,8 @@
 #include <utility>
 
 namespace moppe::game {
+  struct AvatarCustomization;
+
   // The boat (models/boat.blend) as baked meshes drawn through the
   // renderer: the hull, the long-tail swung and tipped about its pivot,
   // and the propeller turning on the end of its shaft. A helmsman, given
@@ -31,7 +33,9 @@ namespace moppe::game {
                     uint64_t motion_base,
                     const std::optional<RodPose>& rod = std::nullopt,
                     seconds_t time = 0.0f * u::s,
-                    std::optional<Outfit> passenger = std::nullopt);
+                    std::optional<Outfit> passenger = std::nullopt,
+                    const AvatarCustomization* passenger_avatar = nullptr,
+                    bool passenger_headless = false);
 
   // Where the boat's stern passed and how fast, kept a few seconds so
   // that its wake can be drawn spreading behind it on the water.

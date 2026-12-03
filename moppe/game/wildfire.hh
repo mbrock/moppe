@@ -2,6 +2,7 @@
 #define MOPPE_GAME_WILDFIRE_HH
 
 #include <moppe/game/frame_view.hh>
+#include <moppe/game/wildfire_sync.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/mov/trunk_field.hh>
@@ -10,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace moppe::game {
@@ -125,6 +127,17 @@ namespace moppe::game {
     // waymarks and map markers.
     std::vector<WildfireCluster>
     active_clusters (const plan_extent_t& period) const;
+
+    // Compact snapshot of every tracked burning or charred tree for
+    // multiplayer CRDT gossip.
+    std::vector<WildfireTreeSnapshot> snapshot () const;
+
+    // Convergently merges remote wildfire state: union of tracked trees
+    // (capped at `max_trees`), min(fuel), max(wetness), max(char_mark),
+    // min(intensity), and monotone extinguished latch.
+    void merge_remote (std::span<const WildfireTreeSnapshot> remote,
+                       const plan_extent_t& period,
+                       const mov::TrunkField* trunks = nullptr);
 
   private:
     bool already_tracked (const position_t& root,

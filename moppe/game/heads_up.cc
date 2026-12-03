@@ -217,6 +217,31 @@ namespace moppe::game {
         return same ("Stow water bucket");
       case Verb::drop_water:
         return { "Drop water", "Water bucket ready" };
+      case Verb::water_cannon:
+        return { "Water cannon", "Water cannon" };
+      case Verb::toggle_lights: {
+        bool on = false;
+        if (a.machine == Machine::fire_truck && w.fire_truck)
+          on = w.fire_truck->lights_on;
+        else if (a.machine == Machine::harvester && w.harvester)
+          on = w.harvester->lights_on;
+        else if (a.machine == Machine::rally_car && w.rally_car)
+          on = w.rally_car->lights_on;
+        return same (on ? "Lights off" : "Lights on");
+      }
+      case Verb::harvester_cut:
+        return { "Cut tree", "Cut tree" };
+      case Verb::harvester_load: {
+        const std::size_t logs =
+          w.harvester ? w.harvester->bunk_logs.size () : 0u;
+        return same (logs < HarvesterEquip::max_bunk_logs ? "Load rack"
+                                                          : "Drop tree");
+      }
+      case Verb::harvester_drop:
+        return same (w.harvester && w.harvester->held_tree ? "Drop tree"
+                                                           : "Unload rack");
+      case Verb::rally_turbo:
+        return { "Turbo", "Turbo" };
       case Verb::haul:
         // The boat and the jet ski are dragged the other way, back into
         // the water.
@@ -404,7 +429,22 @@ namespace moppe::game {
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
     }
-    // What the fire and hammock keys do without a prompt for it.
+    // What the fire, hammock, and vehicle-equipment keys do without a prompt
+    // of their own, offered as buttons on touch hosts
+    // (platform::offer_actions).
+    const auto add_offer = [&] (Button button, std::string label) {
+      if (label.empty () || state.button_offer_count >=
+                              static_cast<int> (state.button_offers.size ()))
+        return;
+      const int slot = state.button_offer_count++;
+      m_prompts.offer_labels[static_cast<std::size_t> (slot)] =
+        std::move (label);
+      state.button_offers[static_cast<std::size_t> (slot)] = {
+        .button = button,
+        .label =
+          m_prompts.offer_labels[static_cast<std::size_t> (slot)].c_str (),
+      };
+    };
     const bool fire = w.session.logic ().m_camp.fire;
     for (const Affordance& a : here)
       switch (a.verb) {
@@ -424,9 +464,24 @@ namespace moppe::game {
         // A fire burning elsewhere is moved only by its own key.
         state.can_light_fire = !a.refused && !fire;
         break;
+      case Verb::water_cannon:
+      case Verb::toggle_lights:
+      case Verb::harvester_cut:
+      case Verb::harvester_load:
+      case Verb::harvester_drop:
+      case Verb::rally_turbo:
+      case Verb::deploy_bucket:
+      case Verb::drop_water:
+      case Verb::stow_bucket:
+      case Verb::drop_hose:
+        if (a.button && !a.refused)
+          add_offer (*a.button, worded (a, w).first);
+        break;
       default:
         break;
       }
+    if (w.session.holding_fire_hose ())
+      add_offer (Button::use, "Fire hose");
   }
 
   void HeadsUp::draw_trail_map (const HudWorld& w,

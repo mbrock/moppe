@@ -3,15 +3,9 @@
 // effects, and overlays such as the fingerposts and the scan.
 
 #include <moppe/game/animal_render.hh>
-#include <moppe/game/caddy_render.hh>
-#include <moppe/game/figure.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/game.hh>
-#include <moppe/game/glider_render.hh>
-#include <moppe/game/parachute_render.hh>
-#include <moppe/game/pogo_render.hh>
-#include <moppe/game/vehicle_render.hh>
-#include <moppe/game/walker_render.hh>
+#include <moppe/game/player_render.hh>
 
 namespace moppe {
   namespace game {
@@ -205,30 +199,6 @@ namespace moppe {
                       return generated_world ().road_surface ().ground (
                         at, world_ground ().elevation (at));
                     });
-      if (actors.walker)
-        m_blob.draw (m_world_dl,
-                     surface (),
-                     actors.walker->position +
-                       quantity_cast<isq::position_vector> (
-                         displacement (Vec3 (0, 0.5f, 0))),
-                     0.8f * u::m);
-      if (actors.glider)
-        m_blob.draw (
-          m_world_dl, surface (), actors.glider->position, 3.4f * u::m);
-      if (actors.pogo)
-        m_blob.draw (m_world_dl,
-                     surface (),
-                     actors.pogo->position +
-                       quantity_cast<isq::position_vector> (
-                         displacement (Vec3 (0, 0.5f, 0))),
-                     0.85f * u::m);
-      if (actors.parachute)
-        m_blob.draw (m_world_dl,
-                     surface (),
-                     actors.parachute->position +
-                       quantity_cast<isq::position_vector> (
-                         displacement (Vec3 (0, 1.5f, 0))),
-                     2.8f * u::m);
 
       // In first-person (helmet) cam, draw the player's own body headless so
       // torso, arms, hands, legs, and gear stay visible without clipping the
@@ -243,38 +213,80 @@ namespace moppe {
       }
       const std::uint64_t my_id =
         m_company.link ? m_company.link->player () : 0;
-      for (std::size_t i = 0; i < m_company.active.size (); ++i) {
-        const CompanionSnapshot& peer = m_company.active[i];
-        if (const std::optional<Machine> seat = passenger_in (peer.mode);
-            seat && (peer.ride_target == my_id || peer.ride_target == 0))
-          riders[static_cast<std::size_t> (*seat)].passenger =
-            m_company.active_outfits[i];
+      for (const RemotePeer& peer : m_company.peers) {
+        if (!peer.snapshot)
+          continue;
+        if (const std::optional<Machine> seat =
+              passenger_in (peer.snapshot->mode);
+            seat && (peer.snapshot->ride_target == my_id ||
+                     peer.snapshot->ride_target == 0)) {
+          Riders& who = riders[static_cast<std::size_t> (*seat)];
+          who.passenger = peer.outfit;
+          who.passenger_avatar =
+            peer.customization ? &peer.customization->avatar : nullptr;
+          who.passenger_headless = false;
+        }
       }
-      const figure::ScopedAvatar local_avatar (&m_customization.avatar);
-      const figure::ScopedHeadless local_headless (helmet);
-      draw_fleet ({ .r = r,
-                    .dl = m_world_dl,
-                    .time = frame.lighting.time,
-                    .rod = actors.helm_rod,
-                    .blob = &m_blob,
-                    .surface = &surface (),
-                    .fire_truck = &logic ().m_equip.fire_truck,
-                    .harvester = &logic ().m_equip.harvester,
-                    .vehicle_style = &m_customization.vehicle },
-                  actors.fleet,
-                  riders,
-                  0);
-      if (actors.sling)
-        render_sling (m_world_dl, *actors.sling);
-      if (m_heli_bucket.active ())
-        m_heli_bucket.draw_solid (m_world_dl, &m_blob, &surface ());
-      render_harvester_timber (m_world_dl, logic ().m_equip.harvester);
 
       const Basket& basket = logic ().m_basket;
       m_basket_contents.clear ();
       for (std::size_t i = basket.used; i < basket.picked.size (); ++i)
         m_basket_contents.push_back (m_mushrooms.site (basket.picked[i]));
-      draw_camp (m_world_dl);
+      const Camp& camp = logic ().m_camp;
+      const play_time_t now = logic ().m_total_time;
+      m_pan_contents.clear ();
+      if (camp.pan.on) {
+        for (int i = 0; i < camp.pan.count; ++i)
+          if (camp.pan.mushrooms[i] < m_mushrooms.mushroom_count ())
+            m_pan_contents.push_back (m_mushrooms.site (camp.pan.mushrooms[i]));
+      }
+
+      const PlayerRenderState local_player {
+        .owner_slot = 0,
+        .outfit = m_company.outfit,
+        .avatar_style = &m_customization.avatar,
+        .vehicle_style = &m_customization.vehicle,
+        .headless = helmet,
+        .fleet = &actors.fleet,
+        .riders = riders,
+        .equip = &logic ().m_equip,
+        .timber = &logic ().m_equip.harvester,
+        .helm_rod = actors.helm_rod,
+        .sling = actors.sling,
+        .heli_bucket = &m_heli_bucket,
+        .fire_hose = &m_fire_hose,
+        .fire_hose_spraying = logic ().m_fire_hose_spraying,
+        .hung = camp.hung,
+        .hammock = camp.hammock,
+        .hammock_load = hammock_load (camp, now),
+        .swing = camp.swing,
+        .gaze_yaw = camp.gaze_yaw,
+        .gaze_pitch = camp.gaze_pitch,
+        .lying_down = lying_down (),
+        .hearth_laid = hearth_laid (camp),
+        .hearth = camp.hearth,
+        .fire_burn = fire_burn (camp, now),
+        .pan_on = camp.pan.on,
+        .pan_place = camp.pan.place,
+        .pan_yaw = camp.pan.yaw,
+        .pan_cooked = pan_cooked (camp.pan, now),
+        .pan_mushrooms = m_pan_contents,
+        .pan_fish = camp.pan.has_fish ? &camp.pan.fish : nullptr,
+        .pan_eggs = camp.pan.eggs,
+        .walker = actors.walker ? &*actors.walker : nullptr,
+        .basket = m_basket_contents,
+        .glider = actors.glider ? &*actors.glider : nullptr,
+        .pogo = actors.pogo ? &*actors.pogo : nullptr,
+        .parachute = actors.parachute ? &*actors.parachute : nullptr,
+      };
+      draw_player (r,
+                   m_world_dl,
+                   frame.lighting.time,
+                   m_blob,
+                   surface (),
+                   world_ground (),
+                   local_player);
+
       m_places.draw (r, m_world_dl, frame, logic ());
       // Who rides the buses: this player, and the other, whose buses
       // keep the same time (Companionship::keep_time).
@@ -319,14 +331,6 @@ namespace moppe {
                       logic ().m_nests,
                       frame.camera.position,
                       m_places.layout.period);
-      if (actors.walker && lying_down ())
-        draw_sleeper (m_world_dl, helmet, frame.lighting.time);
-      else if (actors.walker)
-        render_walker (m_world_dl,
-                       *actors.walker,
-                       frame.lighting.time,
-                       m_basket_contents,
-                       m_company.outfit);
       // The mushroom just picked rises from the moss into the basket.
       if (actors.walker && !basket.picked.empty () && !basket.last_refused) {
         const float age = seconds_value (
@@ -354,27 +358,6 @@ namespace moppe {
           m_world_dl.end ();
         }
       }
-      if (actors.glider)
-        render_glider (r,
-                       m_world_dl,
-                       *actors.glider,
-                       frame.lighting.time,
-                       0x2000,
-                       m_company.outfit);
-      if (actors.pogo)
-        render_pogo (m_world_dl,
-                     *actors.pogo,
-                     frame.lighting.time,
-                     m_company.outfit,
-                     true);
-      if (m_fire_hose.active ())
-        m_fire_hose.draw (m_world_dl, logic ().m_fire_hose_spraying);
-      if (actors.parachute)
-        render_parachute (m_world_dl,
-                          *actors.parachute,
-                          frame.lighting.time,
-                          m_company.outfit,
-                          true);
       m_company.draw (r,
                       m_world_dl,
                       frame.lighting.time,
@@ -536,48 +519,32 @@ namespace moppe {
       // Additive glow after the solid list, water, and occlusion, so it
       // blends un-darkened over everything already drawn: exhaust and
       // jump-jet flames, fires, star halos, and scan overlays.
-      if (visibility.vehicle_effects &&
-          !(helmet && actors.active_mode == Doing::driving (Machine::bike)))
-        render_vehicle_flames (r,
-                               actors.fleet.bike,
-                               frame.camera.position,
-                               frame.lighting.time,
-                               0x1000);
       m_places.landscape.draw_beacon_fires (r,
                                             frame.camera.position,
                                             logic ().m_beacon_burn,
                                             frame.lighting.daylight,
                                             frame.lighting.time);
-      if (hearth_laid (logic ().m_camp))
-        draw_fire (r,
-                   logic ().m_camp.hearth,
-                   frame.camera.position,
-                   fire_burn (logic ().m_camp, logic ().m_total_time),
-                   frame.lighting.time);
-      render_fire_truck_beacons (r,
-                                 actors.fleet.fire_truck,
-                                 logic ().m_equip.fire_truck,
-                                 frame.camera.position,
-                                 frame.lighting.time);
-      render_harvester_beacons (r,
-                                actors.fleet.harvester,
-                                logic ().m_equip.harvester,
-                                frame.camera.position,
-                                frame.lighting.time);
-      render_rally_car_lights (r,
-                               actors.fleet.rally_car,
-                               logic ().m_equip.rally_car,
-                               frame.camera.position,
-                               frame.lighting.time);
+      draw_player_glows (
+        r,
+        frame,
+        PlayerGlowState {
+          .owner_slot = 0,
+          .show_bike_flames =
+            visibility.vehicle_effects &&
+            !(helmet && actors.active_mode == Doing::driving (Machine::bike)),
+          .fleet = &actors.fleet,
+          .equip = &logic ().m_equip,
+          .water_cannon = &m_water_cannon,
+          .heli_bucket = &m_heli_bucket,
+          .hearth_laid = hearth_laid (logic ().m_camp),
+          .hearth = logic ().m_camp.hearth,
+          .fire_burn = fire_burn (logic ().m_camp, logic ().m_total_time),
+        });
       m_wildfire.draw_flames_and_smoke (r,
                                         frame.camera.position,
                                         frame.lighting.daylight,
                                         frame.lighting.time,
                                         places_period ());
-      m_water_cannon.draw (
-        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
-      m_heli_bucket.draw_water (
-        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
       m_company.draw_glows (r, frame, visibility.vehicle_effects);
       if (visibility.star_effects)
         session ().stars ().render (r, frame.environment);

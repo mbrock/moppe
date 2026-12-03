@@ -2084,28 +2084,25 @@ namespace moppe {
                             seconds_t dt,
                             points_t width,
                             points_t height) {
+      const auto button_key = [] (Button button) -> const char* {
+        switch (button) {
+        case Button::use:
+          return deploy_key;
+        case Button::mount:
+          return mount_key;
+        case Button::hammock:
+          return hammock_key;
+        case Button::fire:
+          return fire_key;
+        case Button::pogo:
+          return pogo_key;
+        }
+        return "";
+      };
       std::string key, action;
       if (st.prompt_keyed) {
         // The key a button is pressed with here, if there is one.
-        const char* keyed = "";
-        if (st.prompt_key)
-          switch (*st.prompt_key) {
-          case Button::use:
-            keyed = deploy_key;
-            break;
-          case Button::mount:
-            keyed = mount_key;
-            break;
-          case Button::hammock:
-            keyed = hammock_key;
-            break;
-          case Button::fire:
-            keyed = fire_key;
-            break;
-          case Button::pogo:
-            keyed = pogo_key;
-            break;
-          }
+        const char* keyed = st.prompt_key ? button_key (*st.prompt_key) : "";
         key = keyed;
         action = *keyed ? st.prompt_keyed : st.prompt_unkeyed;
       } else if (st.swimming && *ride_key) {
@@ -2120,6 +2117,12 @@ namespace moppe {
       }
       // The prompt's action leads the offers, then what needs no prompt.
       offer (key, action);
+      for (int i = 0; i < st.button_offer_count; ++i) {
+        const HudState::ButtonOffer& bo =
+          st.button_offers[static_cast<std::size_t> (i)];
+        if (bo.label)
+          offer (button_key (bo.button), bo.label);
+      }
       if (st.thumb)
         offer ("Space", st.thumb);
       if (st.flying)

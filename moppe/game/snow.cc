@@ -64,39 +64,28 @@ namespace moppe::game {
       } else if (pogo) {
         stamp (meters_t {}, meters_t {}, 0.09f * u::m, 0.11f * u::m);
       } else if (sled) {
+        const SnowFootprint& fp = machine_kind (*driven).snow;
         for (const int sign : { -1, 1 })
           stamp (
             sign * 0.48f * u::m, 0.90f * u::m, 0.085f * u::m, 0.095f * u::m);
-        stamp (meters_t {}, -1.03f * u::m, 0.25f * u::m, 0.165f * u::m, true);
-      } else if (driven &&
-                 (*driven == Machine::caddy || *driven == Machine::jeep ||
-                  *driven == Machine::tractor ||
-                  *driven == Machine::fire_truck ||
-                  *driven == Machine::pickup || *driven == Machine::harvester ||
-                  *driven == Machine::rally_car)) {
-        const meters_t track =
-          *driven == Machine::tractor      ? mov::Tractor::rear_track
-          : *driven == Machine::fire_truck ? mov::fire_truck_rig.rear_track
-          : *driven == Machine::pickup     ? mov::pickup_rig.rear_track
-          : *driven == Machine::harvester  ? mov::harvester_rig.rear_track
-          : *driven == Machine::rally_car  ? mov::rally_car_rig.rear_track
-          : *driven == Machine::jeep       ? mov::jeep_rig.rear_track
-                                           : mov::caddy_rig.rear_track;
-        const meters_t width = *driven == Machine::harvester    ? 0.30f * u::m
-                               : *driven == Machine::fire_truck ? 0.22f * u::m
-                               : *driven == Machine::pickup     ? 0.17f * u::m
-                               : *driven == Machine::rally_car  ? 0.16f * u::m
-                                                                : 0.14f * u::m;
-        const meters_t rear = *driven == Machine::fire_truck  ? -1.85f * u::m
-                              : *driven == Machine::harvester ? -1.72f * u::m
-                              : *driven == Machine::pickup    ? -1.48f * u::m
-                              : *driven == Machine::rally_car ? -1.32f * u::m
-                                                              : -1.00f * u::m;
-        const bool tracked = *driven == Machine::harvester;
-        for (const int sign : { -1, 1 })
-          stamp (sign * track, rear, width, 0.11f * u::m, tracked);
+        stamp (
+          meters_t {}, fp.rear_axle_z, fp.rut_width, fp.rut_depth, fp.tracked);
       } else if (driven) {
-        stamp (meters_t {}, -0.65f * u::m, 0.065f * u::m, 0.09f * u::m);
+        const SnowFootprint& fp = machine_kind (*driven).snow;
+        if (fp.track_half_width > meters_t {}) {
+          for (const int sign : { -1, 1 })
+            stamp (sign * fp.track_half_width,
+                   fp.rear_axle_z,
+                   fp.rut_width,
+                   fp.rut_depth,
+                   fp.tracked);
+        } else {
+          stamp (meters_t {},
+                 fp.rear_axle_z,
+                 fp.rut_width,
+                 fp.rut_depth,
+                 fp.tracked);
+        }
       }
       trail.distance += distance;
       trail.heading = heading;
@@ -160,12 +149,8 @@ namespace moppe::game {
         cover.numerical_value_in (one);
       const direction_t left =
         unit_direction (cross (Vec3 (0, 1, 0), direction_value (heading)));
-      const meters_t tail = sled                            ? -1.10f * u::m
-                            : driven == Machine::fire_truck ? -2.90f * u::m
-                            : driven == Machine::harvester  ? -2.40f * u::m
-                            : driven == Machine::pickup     ? -2.20f * u::m
-                            : driven == Machine::rally_car  ? -1.80f * u::m
-                                                            : -0.55f * u::m;
+      const meters_t tail =
+        driven ? machine_kind (*driven).snow.tail_z : -0.55f * u::m;
       const displacement_t back = along (heading, tail);
       const position_t source = at + quantity_cast<isq::position_vector> (back);
       const auto side =

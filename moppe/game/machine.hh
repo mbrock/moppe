@@ -51,6 +51,29 @@ namespace moppe::game {
     degrees_t elevation = 18.0f * u::deg;
   };
 
+  // How a land machine marks snow (snow.cc): twin wheel or track ruts at
+  // +/-track_half_width (or a single centreline rut when zero), stamped at
+  // rear_axle_z with rut_width/rut_depth, whether the rut carries belt
+  // cleats (tracked), and where its powder plume rises behind it (tail_z).
+  struct SnowFootprint {
+    meters_t track_half_width = 0.0f * u::m;
+    meters_t rut_width = 0.065f * u::m;
+    meters_t rut_depth = 0.09f * u::m;
+    meters_t rear_axle_z = -0.65f * u::m;
+    meters_t tail_z = -0.55f * u::m;
+    bool tracked = false;
+  };
+
+  // Side and three-quarter-front framing for MOPPE_RIDE_CAMERA
+  // (capture_cameras.cc): how high above the machine's position the camera
+  // aims, how far aside or ahead it stands, and how high above the aim
+  // point the camera eye sits.
+  struct CaptureFraming {
+    meters_t aim_height = 0.5f * u::m;
+    meters_t distance = 6.0f * u::m;
+    meters_t eye_lift = 0.5f * u::m;
+  };
+
   // Everything the game knows of a kind of machine that is not its
   // physics (the mov classes) or its drawing: what it is called and
   // what its controls do, where one gets in and out, how the view
@@ -103,6 +126,8 @@ namespace moppe::game {
     // The bumpers of what it tows (the tractor's trailer), in the towed
     // body's frame.
     std::span<const Bumper> towed_bumpers;
+    SnowFootprint snow {};
+    CaptureFraming capture_camera {};
   };
   const MachineKind& machine_kind (Machine machine);
 }

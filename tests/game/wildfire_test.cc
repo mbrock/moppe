@@ -464,3 +464,214 @@ MOPPE_TEST (helicopter_bucket_water_drop_extinguishes_forest_fire) {
   MOPPE_CHECK (fire.active_count () == 0);
   MOPPE_CHECK (fire.extinguished_total () >= 3);
 }
+
+MOPPE_TEST (wildfire_crdt_merge_converges_across_peers_and_late_joiners) {
+  DryForestFixture fix;
+  const WorldGround ground = fix.ground ();
+  const plan_extent_t period = ground.period ();
+
+  // Peer A ignites two trees on the west side of the grove; Peer B ignites one
+  // overlapping tree plus one different tree on the east side.
+  WildfireSystem peer_a;
+  WildfireSystem peer_b;
+  MOPPE_CHECK (peer_a.ignite_near (ground,
+                                   fix.trunks,
+                                   position (Vec3 (95.0f, 80.0f, 124.0f)),
+                                   6.0f * u::m,
+                                   2) == 2);
+  MOPPE_CHECK (peer_b.ignite_near (ground,
+                                   fix.trunks,
+                                   position (Vec3 (105.0f, 80.0f, 124.0f)),
+                                   6.0f * u::m,
+                                   2) == 2);
+
+  // Advance peer A slightly further (including wind-driven spread) so fuel is
+  // lower, char_mark higher, and peer A tracks an extra spread tree; douse one
+  // of peer B's trees partially.
+  seconds_t sim_t = 0.0f * u::s;
+  for (int i = 0; i < 40; ++i) {
+    sim_t += 0.1f * u::s;
+    peer_a.step (0.1f * u::s, sim_t, ground, fix.trunks);
+  }
+  peer_b.douse (position (Vec3 (100.0f, 82.0f, 124.0f)),
+                3.0f * u::m,
+                0.35f * proportion[one],
+                period);
+
+  // Exchange snapshots symmetrically (CRDT commutativity & convergence).
+  const auto snap_a = peer_a.snapshot ();
+  const auto snap_b = peer_b.snapshot ();
+  peer_a.merge_remote (snap_b, period, &fix.trunks);
+  peer_b.merge_remote (snap_a, period, &fix.trunks);
+
+  const std::size_t merged_count = peer_a.trees ().size ();
+  MOPPE_CHECK (merged_count >= 3);
+  MOPPE_CHECK (peer_b.trees ().size () == merged_count);
+  for (const BurningTree& ta : peer_a.trees ()) {
+    const auto it =
+      std::ranges::find_if (peer_b.trees (), [&] (const auto& tb) {
+        const plan_displacement_t d =
+          terrain::torus_offset (plan (ta.root), plan (tb.root), period);
+        return dot (d, d) < (1.0f * u::m) * (1.0f * u::m);
+      });
+    MOPPE_CHECK (it != peer_b.trees ().end ());
+    if (it == peer_b.trees ().end ())
+      continue;
+    MOPPE_CHECK_NEAR (ta.fuel.numerical_value_in (one),
+                      it->fuel.numerical_value_in (one),
+                      1e-5f);
+    MOPPE_CHECK_NEAR (ta.wetness.numerical_value_in (one),
+                      it->wetness.numerical_value_in (one),
+                      1e-5f);
+    MOPPE_CHECK_NEAR (ta.char_mark.numerical_value_in (one),
+                      it->char_mark.numerical_value_in (one),
+                      1e-5f);
+    MOPPE_CHECK_NEAR (ta.intensity.numerical_value_in (one),
+                      it->intensity.numerical_value_in (one),
+                      1e-5f);
+  }
+
+  // Idempotency: merging the same snapshot again changes nothing.
+  const std::size_t ext_before = peer_a.extinguished_total ();
+  peer_a.merge_remote (snap_b, period, &fix.trunks);
+  MOPPE_CHECK (peer_a.trees ().size () == merged_count);
+  MOPPE_CHECK (peer_a.extinguished_total () == ext_before);
+
+  // Peer A completely extinguishes all 3 trees, then waits long enough for all
+  // wetness to evaporate before a late-joining Peer C arrives with the same
+  // grove still burning.
+  for (int i = 0; i < 6; ++i)
+    peer_a.douse (position (Vec3 (100.0f, 82.0f, 124.0f)),
+                  12.0f * u::m,
+                  0.6f * proportion[one],
+                  period);
+  MOPPE_CHECK (peer_a.active_count () == 0);
+  for (int i = 0; i < 800; ++i) {
+    sim_t += 0.1f * u::s;
+    peer_a.step (0.1f * u::s, sim_t, ground, fix.trunks);
+  }
+  MOPPE_CHECK (peer_a.trees ().front ().wetness <= 0.01f * proportion[one]);
+
+  WildfireSystem late_joiner;
+  MOPPE_CHECK (late_joiner.ignite_near (ground,
+                                        fix.trunks,
+                                        position (Vec3 (100.0f, 80.0f, 124.0f)),
+                                        12.0f * u::m,
+                                        3) == 3);
+  MOPPE_CHECK (late_joiner.active_count () == 3);
+
+  // Even though Peer A's wetness evaporated, the monotone extinguished latch
+  // puts out all 3 fires on the late joiner and sets the extinguished notice.
+  late_joiner.merge_remote (peer_a.snapshot (), period, &fix.trunks);
+  MOPPE_CHECK (late_joiner.active_count () == 0);
+  MOPPE_CHECK (late_joiner.take_extinguished_notice ());
+}
+
+MOPPE_TEST (
+  vehicle_equipment_affordances_cover_fire_truck_harvester_and_rally) {
+  DryForestFixture fix;
+  GameSession session (fix.params, fix.generated.surface ());
+  const auto has_verb = [] (const std::vector<Affordance>& list,
+                            Affordance::Verb verb,
+                            Button button) {
+    return std::ranges::any_of (list, [&] (const Affordance& a) {
+      return a.verb == verb && a.button == button;
+    });
+  };
+
+  // Fire truck: water cannon (use) & lights toggle (hammock).
+  session.set_mode (Doing::driving (Machine::fire_truck));
+  {
+    const auto list = affordances (session, fix.generated.surface (), nullptr);
+    MOPPE_CHECK (has_verb (list, Affordance::Verb::water_cannon, Button::use));
+    MOPPE_CHECK (
+      has_verb (list, Affordance::Verb::toggle_lights, Button::hammock));
+    const bool was_on = session.logic ().m_equip.fire_truck.lights_on;
+    InputFrame in { .hang_hammock = true };
+    press_buttons (session, fix.generated.surface (), nullptr, in);
+    MOPPE_CHECK (session.logic ().m_equip.fire_truck.lights_on == !was_on);
+  }
+
+  // Harvester: cut (use) & lights (hammock) when empty; load (use) & drop
+  // (fire) when holding a tree; unload (fire) when bunk holds logs.
+  session.set_mode (Doing::driving (Machine::harvester));
+  {
+    const auto empty_list =
+      affordances (session, fix.generated.surface (), nullptr);
+    MOPPE_CHECK (
+      has_verb (empty_list, Affordance::Verb::harvester_cut, Button::use));
+    MOPPE_CHECK (
+      has_verb (empty_list, Affordance::Verb::toggle_lights, Button::hammock));
+    MOPPE_CHECK (
+      !has_verb (empty_list, Affordance::Verb::harvester_drop, Button::fire));
+
+    const bool was_on = session.logic ().m_equip.harvester.lights_on;
+    InputFrame toggle_in { .hang_hammock = true };
+    press_buttons (session, fix.generated.surface (), nullptr, toggle_in);
+    MOPPE_CHECK (session.logic ().m_equip.harvester.lights_on == !was_on);
+
+    // Holding a felled tree exposes load (use) and drop (fire).
+    session.logic ().m_equip.harvester.held_tree = CarriedTree {
+      .length = 4.8f * u::m,
+      .radius = 0.22f * u::m,
+      .species = 1,
+    };
+    const auto held_list =
+      affordances (session, fix.generated.surface (), nullptr);
+    MOPPE_CHECK (
+      has_verb (held_list, Affordance::Verb::harvester_load, Button::use));
+    MOPPE_CHECK (
+      has_verb (held_list, Affordance::Verb::harvester_drop, Button::fire));
+
+    // Pressing use loads the tree onto the rear bunk.
+    InputFrame load_in { .use = true };
+    press_buttons (session, fix.generated.surface (), nullptr, load_in);
+    MOPPE_CHECK (!session.logic ().m_equip.harvester.held_tree.has_value ());
+    MOPPE_CHECK (session.logic ().m_equip.harvester.bunk_logs.size () == 1);
+
+    // With a log on the bunk, drop (fire) unloads it onto the ground.
+    const auto bunk_list =
+      affordances (session, fix.generated.surface (), nullptr);
+    MOPPE_CHECK (
+      has_verb (bunk_list, Affordance::Verb::harvester_drop, Button::fire));
+    InputFrame drop_in { .light_fire = true };
+    press_buttons (session, fix.generated.surface (), nullptr, drop_in);
+    MOPPE_CHECK (session.logic ().m_equip.harvester.bunk_logs.empty ());
+    MOPPE_CHECK (session.logic ().m_equip.harvester.ground_logs.size () == 1);
+  }
+
+  // Rally car: turbo (use) & lights toggle (hammock).
+  session.set_mode (Doing::driving (Machine::rally_car));
+  {
+    const auto list = affordances (session, fix.generated.surface (), nullptr);
+    MOPPE_CHECK (has_verb (list, Affordance::Verb::rally_turbo, Button::use));
+    MOPPE_CHECK (
+      has_verb (list, Affordance::Verb::toggle_lights, Button::hammock));
+    const bool was_on = session.logic ().m_equip.rally_car.lights_on;
+    InputFrame in { .hang_hammock = true };
+    press_buttons (session, fix.generated.surface (), nullptr, in);
+    MOPPE_CHECK (session.logic ().m_equip.rally_car.lights_on == !was_on);
+  }
+}
+
+MOPPE_TEST (machine_kind_carries_snow_and_capture_camera_data) {
+  const MachineKind& ft = machine_kind (Machine::fire_truck);
+  const MachineKind& hv = machine_kind (Machine::harvester);
+  const MachineKind& sm = machine_kind (Machine::snowmobile);
+  const MachineKind& rc = machine_kind (Machine::rally_car);
+
+  MOPPE_CHECK (hv.snow.tracked);
+  MOPPE_CHECK (sm.snow.tracked);
+  MOPPE_CHECK (!ft.snow.tracked);
+  MOPPE_CHECK (ft.snow.rear_axle_z < -1.5f * u::m);
+  MOPPE_CHECK (ft.snow.tail_z < -2.5f * u::m);
+  MOPPE_CHECK (hv.snow.track_half_width > 0.5f * u::m);
+  MOPPE_CHECK (rc.snow.track_half_width > 0.5f * u::m);
+
+  // Heavy machines stand further back and aim higher so roof monitor and crane
+  // stay unclipped in MOPPE_RIDE_CAMERA captures.
+  MOPPE_CHECK (ft.capture_camera.distance >= 10.0f * u::m);
+  MOPPE_CHECK (ft.capture_camera.aim_height >= 1.4f * u::m);
+  MOPPE_CHECK (hv.capture_camera.distance >= 11.0f * u::m);
+  MOPPE_CHECK (hv.capture_camera.aim_height >= 1.5f * u::m);
+}

@@ -97,7 +97,9 @@ namespace moppe::game {
     hear (MushroomPatch& mushrooms,
           const WorldSummary& world,
           mov::TrunkField* trunks = nullptr,
-          std::vector<std::uint32_t>* newly_felled = nullptr);
+          std::vector<std::uint32_t>* newly_felled = nullptr,
+          WildfireSystem* wildfire = nullptr,
+          const plan_extent_t* period = nullptr);
 
     // Then: advances every peer's track, rebases poses across torus seams
     // near our subject, updates collision bodies, snow tracks, and remote

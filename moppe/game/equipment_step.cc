@@ -172,8 +172,6 @@ namespace moppe::game {
       systems.fire_hose.clear ();
       state.m_fire_hose_spraying = false;
       if (in_truck) {
-        if (input.hang_hammock)
-          truck_equip.lights_on = !truck_equip.lights_on;
         truck_equip.spraying = input.use_held || truck_demo;
         if (truck_equip.spraying)
           state.m_look_idle = 0.0f * u::s;
@@ -250,9 +248,6 @@ namespace moppe::game {
       const CarPose hpose = poses (session.fleet ()).harvester;
 
       if (in_harvester) {
-        if (input.hang_hammock)
-          equip.lights_on = !equip.lights_on;
-
         // Search for the nearest standing harvestable tree in the crane's
         // forward work envelope.
         const position_t reach_origin =
@@ -299,27 +294,9 @@ namespace moppe::game {
         }
         equip.tree_in_reach = best_tree.has_value () && !equip.held_tree;
 
-        // T drops the held tree or unloads one cut log from the rear bunk.
-        if (input.light_fire) {
-          if (equip.held_tree) {
-            const position_t drop_pt = harvester_head_position (hpose, equip);
-            drop_log_at (
-              equip, ground, drop_pt, harvester.left (), *equip.held_tree);
-            equip.held_tree.reset ();
-          } else if (!equip.bunk_logs.empty ()) {
-            const position_t behind =
-              harvester.point (displacement (Vec3 (1.8f, 0.0f, -1.6f)));
-            drop_log_at (equip,
-                         ground,
-                         behind,
-                         harvester.forward (),
-                         equip.bunk_logs.back ());
-            equip.bunk_logs.pop_back ();
-          }
-        }
-
         // Fresh E press while carrying a tree loads it onto the rear log bunk
-        // (or drops it on the ground when the bunk is full).
+        // (or drops it on the ground when the bunk is full). Also handled via
+        // affordances.cc in live play; kept here for standalone callers.
         if (input.use && equip.held_tree) {
           if (equip.bunk_logs.size () < HarvesterEquip::max_bunk_logs) {
             equip.bunk_logs.push_back (*equip.held_tree);
@@ -336,7 +313,8 @@ namespace moppe::game {
           equip.held_tree.reset ();
           equip.cutting = false;
           equip.cut_progress = 0.0f * proportion[one];
-        } else if (!equip.held_tree && (input.use_held || harvester_demo)) {
+        } else if (!equip.held_tree && !input.use &&
+                   (input.use_held || harvester_demo)) {
           equip.cutting = true;
           state.m_look_idle = 0.0f * u::s;
           if (best_tree && !harvester_demo) {
@@ -442,8 +420,6 @@ namespace moppe::game {
         state.m_doing == Doing::driving (Machine::rally_car);
       const bool rally_demo = demo_mode == "rally_car";
       if (in_rally) {
-        if (input.hang_hammock)
-          equip.lights_on = !equip.lights_on;
         equip.turbo = input.use_held || rally_demo;
         if (equip.turbo) {
           mov::Car& car = session.rally_car ();

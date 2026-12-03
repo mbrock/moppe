@@ -522,6 +522,7 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/heads_up.cc
   moppe/game/opening_director.cc
   moppe/game/parking.cc
+  moppe/game/player_render.cc
   moppe/game/sky_clock.cc
   moppe/game/walk_scripts.cc
   moppe/game/world_places.cc

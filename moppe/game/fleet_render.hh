@@ -11,13 +11,17 @@
 #include <optional>
 
 namespace moppe::game {
+  struct AvatarCustomization;
+
   // Who is drawn with a machine: its driver and a passenger beside
-  // them, in their outfits, and whether the view is from the driver's
-  // own eyes (the motocross is then not drawn at all).
+  // them, in their outfits, optional passenger avatar customization,
+  // and whether the view is from the driver's or passenger's own eyes.
   struct Riders {
     std::optional<Outfit> driver;
     std::optional<Outfit> passenger;
+    const AvatarCustomization* passenger_avatar = nullptr;
     bool from_the_seat = false;
+    bool passenger_headless = false;
   };
   using FleetRiders = std::array<Riders, machine_count>;
 

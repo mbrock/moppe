@@ -898,3 +898,146 @@ MOPPE_TEST (v27_equipment_tools_customization_felled_and_chunked_sync) {
                  arrived[0].felled[0].tree_index == 9001u);
   }
 }
+
+MOPPE_TEST (wildfire_sync_wire_round_trip_mtu_and_rolling_gossip) {
+  CompanionSnapshot sent = companion_test_walker (25.0f, 5.0);
+  sent.wildfires.clear ();
+  for (std::size_t i = 0; i < companion_wildfire_window; ++i) {
+    sent.wildfires.push_back (WildfireTreeSnapshot {
+      .root = position (Vec3 (120.0f + static_cast<float> (i) * 5.0f,
+                              42.0f,
+                              240.0f - static_cast<float> (i) * 3.0f)),
+      .height = (12.0f + static_cast<float> (i) * 0.6f) * u::m,
+      .intensity = (i % 3 == 0 ? 0.0f : 0.72f) * proportion[one],
+      .fuel = 0.64f * proportion[one],
+      .wetness = (i % 2 == 0 ? 0.45f : 0.05f) * proportion[one],
+      .char_mark = 0.80f * proportion[one],
+      .extinguished = (i % 3 == 0),
+    });
+  }
+
+  // Even with a full wildfire window alongside steady-state pose data, wire
+  // bytes remain comfortably below the 1,200-byte UDP MTU.
+  sent.fleet_mask = 0x0007u;
+  const std::vector<std::uint8_t> bytes = encode (sent);
+  MOPPE_CHECK (bytes.size () < 1200);
+
+  const std::optional<CompanionSnapshot> got = decode (bytes);
+  MOPPE_CHECK (got.has_value ());
+  if (!got)
+    return;
+  MOPPE_CHECK (got->wildfires.size () == companion_wildfire_window);
+  for (std::size_t i = 0; i < companion_wildfire_window; ++i) {
+    const WildfireTreeSnapshot& a = sent.wildfires[i];
+    const WildfireTreeSnapshot& b = got->wildfires[i];
+    MOPPE_CHECK_NEAR (
+      position_value (a.root)[0], position_value (b.root)[0], 1e-4f);
+    MOPPE_CHECK_NEAR (
+      position_value (a.root)[2], position_value (b.root)[2], 1e-4f);
+    MOPPE_CHECK_NEAR (meters_value (a.height), meters_value (b.height), 0.25f);
+    MOPPE_CHECK_NEAR (a.intensity.numerical_value_in (one),
+                      b.intensity.numerical_value_in (one),
+                      0.01f);
+    MOPPE_CHECK_NEAR (
+      a.fuel.numerical_value_in (one), b.fuel.numerical_value_in (one), 0.01f);
+    MOPPE_CHECK_NEAR (a.wetness.numerical_value_in (one),
+                      b.wetness.numerical_value_in (one),
+                      0.01f);
+    MOPPE_CHECK_NEAR (a.char_mark.numerical_value_in (one),
+                      b.char_mark.numerical_value_in (one),
+                      0.01f);
+    MOPPE_CHECK (a.extinguished == b.extinguished);
+  }
+
+  // Rolling window + immediate extinguish gossip over CompanionLink.
+  MemoryHub hub;
+  const WorldSummary world { .tag = world_tag ("wf-gossip"),
+                             .seed = 42,
+                             .resolution = 2048,
+                             .extent_hm = 100 };
+  auto sender = CompanionLink::attach (
+    hub.join ("10.0.0.1:27960"), [&hub] () { return hub.now (); }, 1001);
+  auto receiver = CompanionLink::attach (
+    hub.join ("10.0.0.2:27960"), [&hub] () { return hub.now (); }, 2002);
+  sender->set_world (world);
+  receiver->set_world (world);
+
+  // Build 20 active trees (> companion_wildfire_window = 12).
+  CompanionSnapshot gossip = companion_test_walker (10.0f, 1.0);
+  gossip.wildfires.clear ();
+  for (int i = 0; i < 20; ++i) {
+    gossip.wildfires.push_back (WildfireTreeSnapshot {
+      .root =
+        position (Vec3 (50.0f + static_cast<float> (i) * 4.0f, 10.0f, 50.0f)),
+      .height = 14.0f * u::m,
+      .intensity = 0.80f * proportion[one],
+      .fuel = 0.90f * proportion[one],
+      .wetness = 0.0f * proportion[one],
+      .char_mark = 0.50f * proportion[one],
+      .extinguished = false,
+    });
+  }
+
+  std::vector<WildfireTreeSnapshot> seen;
+  const auto collect = [&] () {
+    std::vector<CompanionSnapshot> arrived;
+    receiver->receive (arrived);
+    for (const CompanionSnapshot& snap : arrived)
+      for (const WildfireTreeSnapshot& wf : snap.wildfires)
+        seen.push_back (wf);
+  };
+
+  // First send triggers full-fleet split and carries first window; receiver
+  // replies once so both peers enter active speaking mode, then drain the two
+  // newcomer greeting full-syncs.
+  sender->send (gossip, hub.now ());
+  collect ();
+  MOPPE_CHECK (seen.size () == companion_wildfire_window);
+  receiver->send (companion_test_walker (20.0f, 1.0), hub.now ());
+  std::vector<CompanionSnapshot> sender_rx;
+  sender->receive (sender_rx);
+  MOPPE_CHECK (sender->peer_count () == 1);
+  for (int greet = 0; greet < 2; ++greet) {
+    hub.advance (0.04 * si::second);
+    sender->send (gossip, hub.now ());
+    seen.clear ();
+    collect ();
+  }
+
+  // Steady-state tick immediately after (dt = 0.05 s) without changes sends a
+  // pose update but omits the wildfire payload to save bandwidth.
+  hub.advance (0.05 * si::second);
+  seen.clear ();
+  sender->send (gossip, hub.now ());
+  {
+    std::vector<CompanionSnapshot> arrived;
+    receiver->receive (arrived);
+    MOPPE_CHECK (arrived.size () == 1);
+    for (const CompanionSnapshot& snap : arrived)
+      for (const WildfireTreeSnapshot& wf : snap.wildfires)
+        seen.push_back (wf);
+  }
+  MOPPE_CHECK (seen.empty ());
+
+  // Extinguishing tree #19 triggers immediate gossip prioritizing it even
+  // before the 0.5 s cadence elapses.
+  hub.advance (0.05 * si::second);
+  gossip.wildfires[19].intensity = 0.0f * proportion[one];
+  gossip.wildfires[19].extinguished = true;
+  gossip.wildfires[19].wetness = 0.90f * proportion[one];
+  sender->send (gossip, hub.now ());
+  collect ();
+  MOPPE_CHECK (!seen.empty ());
+  const bool saw_ext_19 = std::ranges::any_of (seen, [] (const auto& wf) {
+    return wf.extinguished && std::abs (position_value (wf.root)[0] -
+                                        (50.0f + 19.0f * 4.0f)) < 0.5f;
+  });
+  MOPPE_CHECK (saw_ext_19);
+
+  // Advancing >= 0.5 s triggers periodic ~2 Hz gossip covering remaining trees.
+  hub.advance (0.55 * si::second);
+  seen.clear ();
+  sender->send (gossip, hub.now ());
+  collect ();
+  MOPPE_CHECK (seen.size () == companion_wildfire_window);
+}
