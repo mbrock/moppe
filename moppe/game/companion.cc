@@ -21,7 +21,7 @@ namespace moppe::game {
   namespace {
     // "MOPC", then the version of everything after it.
     constexpr std::uint32_t wire_magic = 0x43504f4dU;
-    constexpr std::uint8_t wire_version = 26;
+    constexpr std::uint8_t wire_version = 27;
 
     constexpr std::uint32_t has_glider = 1u << 0;
     constexpr std::uint32_t has_walker = 1u << 1;
@@ -41,6 +41,14 @@ namespace moppe::game {
     constexpr std::uint32_t has_pogo = 1u << 15;
     constexpr std::uint32_t has_parachute = 1u << 16;
     constexpr std::uint32_t parachute_flaring = 1u << 17;
+    constexpr std::uint32_t jeep_stowed = 1u << 18;
+    constexpr std::uint32_t walker_has_hose = 1u << 19;
+    constexpr std::uint32_t walker_has_canteen = 1u << 20;
+    constexpr std::uint32_t pogo_has_hose = 1u << 21;
+    constexpr std::uint32_t hose_is_spraying = 1u << 22;
+    constexpr std::uint32_t has_heli_bucket = 1u << 23;
+    constexpr std::uint32_t has_customization = 1u << 24;
+    constexpr std::uint32_t has_felled = 1u << 25;
 
     // What the player is doing, one byte on the wire.
     constexpr Doing doing_bytes[] = {
@@ -743,6 +751,210 @@ namespace moppe::game {
       if (a.fish_on && b.fish_on)
         out.wriggle = mix (a.wriggle, b.wriggle, within);
     }
+
+    std::uint8_t pack_u8_unit (proportion_t v) {
+      return static_cast<std::uint8_t> (std::clamp (
+        std::lround (v.numerical_value_in (one) * 255.0f), 0L, 255L));
+    }
+
+    proportion_t unpack_u8_unit (std::uint8_t b) {
+      return (static_cast<float> (b) / 255.0f) * proportion[one];
+    }
+
+    void put_carried_tree (Writer& out, const CarriedTree& tree) {
+      out.put (static_cast<std::uint8_t> (std::clamp (
+        std::lround (meters_value (tree.length) * 10.0f), 0L, 255L)));
+      out.put (static_cast<std::uint8_t> (std::clamp (
+        std::lround (meters_value (tree.radius) * 500.0f), 0L, 255L)));
+      out.put (tree.species);
+    }
+
+    CarriedTree get_carried_tree (Reader& in) {
+      const std::uint8_t len_dm = in.get<std::uint8_t> ();
+      const std::uint8_t rad_2mm = in.get<std::uint8_t> ();
+      const std::uint8_t sp = in.get<std::uint8_t> ();
+      return CarriedTree {
+        .length = (static_cast<float> (len_dm) * 0.1f) * u::m,
+        .radius = (static_cast<float> (rad_2mm) * 0.002f) * u::m,
+        .species = sp,
+      };
+    }
+
+    void
+    put_fleet_equip (Writer& out, const FleetEquip& equip, std::uint16_t mask) {
+      if (mask & (1u << static_cast<unsigned> (Machine::fire_truck))) {
+        const FireTruckEquip& ft = equip.fire_truck;
+        out.put (pack_i16 ((radians_value (ft.cannon_yaw) * 4000.0f) *
+                           scale_factor[one]));
+        out.put (
+          pack_i16 ((ft.cannon_pitch.numerical_value_in (u::rad) * 4000.0f) *
+                    scale_factor[one]));
+        const std::uint8_t bits =
+          (ft.spraying ? 1u : 0u) | (ft.lights_on ? 2u : 0u);
+        out.put (bits);
+      }
+      if (mask & (1u << static_cast<unsigned> (Machine::harvester))) {
+        const HarvesterEquip& hv = equip.harvester;
+        out.put (pack_i16 ((radians_value (hv.crane_yaw) * 4000.0f) *
+                           scale_factor[one]));
+        out.put (pack_i16 ((radians_value (hv.boom_pitch) * 4000.0f) *
+                           scale_factor[one]));
+        out.put (pack_i16 ((radians_value (hv.stick_pitch) * 4000.0f) *
+                           scale_factor[one]));
+        out.put (pack_i16 ((radians_value (hv.head_spin) * 4000.0f) *
+                           scale_factor[one]));
+        const std::size_t bunk_n =
+          std::min (hv.bunk_logs.size (), HarvesterEquip::max_bunk_logs);
+        const std::uint8_t bits =
+          (hv.cutting ? 1u : 0u) | (hv.lights_on ? 2u : 0u) |
+          (hv.held_tree ? 4u : 0u) |
+          static_cast<std::uint8_t> ((bunk_n & 0x0Fu) << 4);
+        out.put (bits);
+        if (hv.held_tree)
+          put_carried_tree (out, *hv.held_tree);
+        for (std::size_t i = 0; i < bunk_n; ++i)
+          put_carried_tree (out, hv.bunk_logs[i]);
+      }
+      if (mask & (1u << static_cast<unsigned> (Machine::rally_car))) {
+        const RallyCarEquip& rc = equip.rally_car;
+        const std::uint8_t bits =
+          (rc.lights_on ? 1u : 0u) | (rc.turbo ? 2u : 0u);
+        out.put (bits);
+      }
+    }
+
+    bool get_fleet_equip (Reader& in, FleetEquip& equip, std::uint16_t mask) {
+      if (mask & (1u << static_cast<unsigned> (Machine::fire_truck))) {
+        FireTruckEquip& ft = equip.fire_truck;
+        ft.cannon_yaw =
+          (static_cast<float> (in.get<std::int16_t> ()) / 4000.0f) * u::rad;
+        ft.cannon_pitch =
+          (static_cast<float> (in.get<std::int16_t> ()) / 4000.0f) *
+          inclination[u::rad];
+        const std::uint8_t bits = in.get<std::uint8_t> ();
+        ft.spraying = (bits & 1u) != 0;
+        ft.lights_on = (bits & 2u) != 0;
+      }
+      if (mask & (1u << static_cast<unsigned> (Machine::harvester))) {
+        HarvesterEquip& hv = equip.harvester;
+        hv.crane_yaw =
+          (static_cast<float> (in.get<std::int16_t> ()) / 4000.0f) * u::rad;
+        hv.boom_pitch =
+          (static_cast<float> (in.get<std::int16_t> ()) / 4000.0f) * u::rad;
+        hv.stick_pitch =
+          (static_cast<float> (in.get<std::int16_t> ()) / 4000.0f) * u::rad;
+        hv.head_spin =
+          (static_cast<float> (in.get<std::int16_t> ()) / 4000.0f) * u::rad;
+        const std::uint8_t bits = in.get<std::uint8_t> ();
+        hv.cutting = (bits & 1u) != 0;
+        hv.lights_on = (bits & 2u) != 0;
+        if (bits & 4u)
+          hv.held_tree = get_carried_tree (in);
+        else
+          hv.held_tree.reset ();
+        const std::size_t bunk_n = (bits >> 4) & 0x0Fu;
+        if (bunk_n > HarvesterEquip::max_bunk_logs)
+          return false;
+        hv.bunk_logs.clear ();
+        hv.bunk_logs.reserve (bunk_n);
+        for (std::size_t i = 0; i < bunk_n; ++i)
+          hv.bunk_logs.push_back (get_carried_tree (in));
+      }
+      if (mask & (1u << static_cast<unsigned> (Machine::rally_car))) {
+        RallyCarEquip& rc = equip.rally_car;
+        const std::uint8_t bits = in.get<std::uint8_t> ();
+        rc.lights_on = (bits & 1u) != 0;
+        rc.turbo = (bits & 2u) != 0;
+      }
+      return true;
+    }
+
+    void put_canteen (Writer& out, const CanteenPose& c) {
+      const std::uint8_t bits =
+        static_cast<std::uint8_t> (static_cast<std::uint8_t> (c.mode) & 0x0Fu) |
+        (c.filtered ? 0x10u : 0u);
+      out.put (bits);
+      out.put (pack_u8_unit (c.progress));
+    }
+
+    std::optional<CanteenPose> get_canteen (Reader& in) {
+      const std::uint8_t bits = in.get<std::uint8_t> ();
+      const std::uint8_t mode_raw = bits & 0x0Fu;
+      if (mode_raw > static_cast<std::uint8_t> (CanteenPose::Mode::drinking))
+        return std::nullopt;
+      return CanteenPose {
+        .mode = static_cast<CanteenPose::Mode> (mode_raw),
+        .filtered = (bits & 0x10u) != 0,
+        .progress = unpack_u8_unit (in.get<std::uint8_t> ()),
+      };
+    }
+
+    void put_customization (Writer& out, const PlayerCustomization& custom) {
+      out.put (static_cast<std::uint8_t> (custom.avatar.skin));
+      out.put (static_cast<std::uint8_t> (custom.avatar.hair));
+      out.put (static_cast<std::uint8_t> (custom.avatar.cap));
+      out.put (static_cast<std::uint8_t> (custom.avatar.jacket));
+      out.put (static_cast<std::uint8_t> (custom.avatar.trousers));
+      out.put (static_cast<std::uint8_t> (custom.avatar.pack));
+      std::uint8_t count = 0;
+      for (int i = 0; i < machine_count; ++i)
+        if (custom.vehicle.paints[i].has_visual_override ())
+          ++count;
+      out.put (count);
+      for (int i = 0; i < machine_count; ++i) {
+        const VehiclePaint& vp = custom.vehicle.paints[i];
+        if (!vp.has_visual_override ())
+          continue;
+        out.put (static_cast<std::uint8_t> (i));
+        out.put (static_cast<std::uint8_t> (vp.paint));
+        const std::uint8_t fr = static_cast<std::uint8_t> (
+          (static_cast<std::uint8_t> (vp.finish) << 4) |
+          (static_cast<std::uint8_t> (vp.rims) & 0x0Fu));
+        out.put (fr);
+      }
+    }
+
+    std::optional<PlayerCustomization> get_customization (Reader& in) {
+      PlayerCustomization custom {};
+      const auto clamp_idx = [] (std::uint8_t raw, std::size_t n) {
+        return n > 0 ? std::min<std::size_t> (raw, n - 1) : 0u;
+      };
+      custom.avatar.skin = clamp_idx (in.get<std::uint8_t> (),
+                                      customization_palettes::skins ().size ());
+      custom.avatar.hair = clamp_idx (in.get<std::uint8_t> (),
+                                      customization_palettes::hairs ().size ());
+      custom.avatar.cap = clamp_idx (in.get<std::uint8_t> (),
+                                     customization_palettes::caps ().size ());
+      custom.avatar.jacket = clamp_idx (
+        in.get<std::uint8_t> (), customization_palettes::jackets ().size ());
+      custom.avatar.trousers = clamp_idx (
+        in.get<std::uint8_t> (), customization_palettes::trousers ().size ());
+      custom.avatar.pack = clamp_idx (in.get<std::uint8_t> (),
+                                      customization_palettes::packs ().size ());
+      const std::uint8_t count = in.get<std::uint8_t> ();
+      if (count > machine_count)
+        return std::nullopt;
+      const std::size_t max_paint =
+        customization_palettes::vehicle_paints ().size ();
+      for (std::uint8_t i = 0; i < count; ++i) {
+        const std::uint8_t m = in.get<std::uint8_t> ();
+        const std::uint8_t paint = in.get<std::uint8_t> ();
+        const std::uint8_t fr = in.get<std::uint8_t> ();
+        if (m >= machine_count)
+          return std::nullopt;
+        const std::uint8_t fin = (fr >> 4) & 0x0Fu;
+        const std::uint8_t rim = fr & 0x0Fu;
+        if (fin >= paint_finish_count || rim >= rim_style_count)
+          return std::nullopt;
+        VehiclePaint& vp = custom.vehicle.paints[m];
+        vp.paint =
+          max_paint > 0 ? std::min<std::size_t> (paint, max_paint - 1) : 0u;
+        vp.finish = static_cast<PaintFinish> (fin);
+        vp.rims = static_cast<RimStyle> (rim);
+        vp.revision = 1;
+      }
+      return custom;
+    }
   }
 
   std::uint32_t companion_pick_window_start (std::size_t picked,
@@ -753,6 +965,20 @@ namespace moppe::game {
     if (sequence % 2 == 0)
       return static_cast<std::uint32_t> (latest);
     const std::size_t stride = companion_pick_window / 2;
+    const std::size_t stops = latest / stride + 1;
+    return static_cast<std::uint32_t> (
+      std::min (latest, ((sequence / 2) % stops) * stride));
+  }
+
+  std::uint32_t companion_felled_window_start (std::size_t felled,
+                                               std::uint32_t sequence) {
+    if (felled <= companion_felled_window)
+      return 0;
+    const std::size_t latest = felled - companion_felled_window;
+    if (sequence % 2 == 0)
+      return static_cast<std::uint32_t> (latest);
+    const std::size_t stride =
+      std::max<std::size_t> (1, companion_felled_window / 2);
     const std::size_t stops = latest / stride + 1;
     return static_cast<std::uint32_t> (
       std::min (latest, ((sequence / 2) % stops) * stride));
@@ -902,6 +1128,17 @@ namespace moppe::game {
       incoming);
   }
 
+  void merge_fleet_equip (FleetEquip& target,
+                          const FleetEquip& incoming,
+                          std::uint16_t mask) {
+    if (mask & (1u << static_cast<unsigned> (Machine::fire_truck)))
+      target.fire_truck = incoming.fire_truck;
+    if (mask & (1u << static_cast<unsigned> (Machine::harvester)))
+      target.harvester = incoming.harvester;
+    if (mask & (1u << static_cast<unsigned> (Machine::rally_car)))
+      target.rally_car = incoming.rally_car;
+  }
+
   void rebase_snapshot (CompanionSnapshot& snapshot,
                         const position_t& near,
                         plan_extent_t period) {
@@ -914,6 +1151,11 @@ namespace moppe::game {
         pose.trailer_position =
           terrain::nearest_image (pose.trailer_position, pose.position, period);
     });
+    if (snapshot.heli_bucket)
+      snapshot.heli_bucket->bucket_position =
+        terrain::nearest_image (snapshot.heli_bucket->bucket_position,
+                                snapshot.fleet.helicopter.position,
+                                period);
     if (snapshot.helm_rod)
       snapshot.helm_rod->water = terrain::nearest_image (
         snapshot.helm_rod->water, snapshot.fleet.boat.position, period);
@@ -947,6 +1189,8 @@ namespace moppe::game {
     if (snapshot.pan_on)
       snapshot.pan_place =
         terrain::nearest_image (snapshot.pan_place, near, period);
+    for (FelledTree& ft : snapshot.felled)
+      ft.stump.root = terrain::nearest_image (ft.stump.root, near, period);
   }
 
   std::vector<std::uint8_t> encode (const CompanionSnapshot& snapshot) {
@@ -1011,6 +1255,26 @@ namespace moppe::game {
       flags |= sling_is_taut;
     if (snapshot.ride_target != 0)
       flags |= has_ride_target;
+    if (snapshot.jeep_in_pickup)
+      flags |= jeep_stowed;
+    if (snapshot.walker && snapshot.walker->hose) {
+      flags |= walker_has_hose;
+      if (snapshot.walker->hose->spraying)
+        flags |= hose_is_spraying;
+    }
+    if (snapshot.walker && snapshot.walker->canteen)
+      flags |= walker_has_canteen;
+    if (snapshot.pogo && snapshot.pogo->hose) {
+      flags |= pogo_has_hose;
+      if (snapshot.pogo->hose->spraying)
+        flags |= hose_is_spraying;
+    }
+    if (snapshot.heli_bucket)
+      flags |= has_heli_bucket;
+    if (snapshot.customization)
+      flags |= has_customization;
+    if (snapshot.felled_count > 0 || !snapshot.felled.empty ())
+      flags |= has_felled;
     out.put (flags);
     out.put (mask);
 
@@ -1023,6 +1287,18 @@ namespace moppe::game {
       if (mask & (1u << static_cast<unsigned> (m)))
         put (out, m, pose);
     });
+    put_fleet_equip (out, snapshot.equip, mask);
+
+    if (snapshot.heli_bucket) {
+      const HeliBucketSnapshot& hb = *snapshot.heli_bucket;
+      const std::uint8_t bits =
+        (hb.dumping ? 1u : 0u) | (hb.scooping ? 2u : 0u);
+      out.put (bits);
+      out.put (pack_u8_unit (hb.fill));
+      out.put (hb.bucket_position);
+      out.put (static_cast<std::uint16_t> (std::clamp (
+        std::lround (meters_value (hb.hang) * 100.0f), 0L, 65535L)));
+    }
 
     if (snapshot.helm_rod)
       put_rod (out, *snapshot.helm_rod);
@@ -1040,6 +1316,8 @@ namespace moppe::game {
       out.put (snapshot.pogo->pitch);
       out.put (snapshot.pogo->roll);
       out.put (snapshot.pogo->look_pitch);
+      if (snapshot.pogo->hose)
+        put_dir_i16 (out, snapshot.pogo->hose->aim);
     }
     if (snapshot.parachute) {
       out.put (snapshot.parachute->position);
@@ -1067,6 +1345,10 @@ namespace moppe::game {
         out.put (*walker.rope_end);
       if (walker.rod)
         put_rod (out, *walker.rod);
+      if (walker.hose)
+        put_dir_i16 (out, walker.hose->aim);
+      if (walker.canteen)
+        put_canteen (out, *walker.canteen);
     }
     if (snapshot.hung) {
       for (int end = 0; end < 2; ++end) {
@@ -1104,6 +1386,24 @@ namespace moppe::game {
     out.put (static_cast<std::uint8_t> (carried));
     for (std::size_t i = 0; i < carried; ++i)
       out.put (snapshot.picks[i]);
+
+    if (flags & has_felled) {
+      const std::size_t carried_felled =
+        std::min (snapshot.felled.size (), companion_felled_window);
+      out.put (snapshot.felled_count);
+      out.put (snapshot.felled_from);
+      out.put (static_cast<std::uint8_t> (carried_felled));
+      for (std::size_t i = 0; i < carried_felled; ++i) {
+        const FelledTree& ft = snapshot.felled[i];
+        out.put (ft.tree_index);
+        out.put (ft.stump.root);
+        out.put (static_cast<std::uint16_t> (std::clamp (
+          std::lround (meters_value (ft.stump.radius) * 1000.0f), 0L, 65535L)));
+        out.put (ft.stump.species);
+      }
+    }
+    if (flags & has_customization)
+      put_customization (out, *snapshot.customization);
     return bytes;
   }
 
@@ -1160,6 +1460,7 @@ namespace moppe::game {
     if (snapshot.fleet_mask & ~all_machines_mask)
       return std::nullopt;
 
+    snapshot.jeep_in_pickup = (flags & jeep_stowed) != 0;
     if (flags & has_ride_target)
       snapshot.ride_target = in.get<std::uint64_t> ();
     if (flags & has_sling) {
@@ -1175,6 +1476,21 @@ namespace moppe::game {
       if (snapshot.fleet_mask & (1u << static_cast<unsigned> (m)))
         get (in, m, pose);
     });
+    if (snapshot.jeep_in_pickup)
+      snapshot.fleet.jeep.scale = pickup_bed_jeep_scale;
+    if (!get_fleet_equip (in, snapshot.equip, snapshot.fleet_mask))
+      return std::nullopt;
+
+    if (flags & has_heli_bucket) {
+      HeliBucketSnapshot hb;
+      const std::uint8_t bits = in.get<std::uint8_t> ();
+      hb.dumping = (bits & 1u) != 0;
+      hb.scooping = (bits & 2u) != 0;
+      hb.fill = unpack_u8_unit (in.get<std::uint8_t> ());
+      hb.bucket_position = in.place ();
+      hb.hang = (static_cast<float> (in.get<std::uint16_t> ()) * 0.01f) * u::m;
+      snapshot.heli_bucket = hb;
+    }
 
     if (flags & has_helm_rod)
       snapshot.helm_rod = get_rod (in);
@@ -1197,6 +1513,12 @@ namespace moppe::game {
       pogo.pitch = in.number () * u::rad;
       pogo.roll = in.number () * u::rad;
       pogo.look_pitch = in.number () * inclination[u::rad];
+      if (flags & pogo_has_hose) {
+        pogo.hose = HosePose {
+          .aim = get_dir_i16 (in, pogo.heading),
+          .spraying = (flags & hose_is_spraying) != 0,
+        };
+      }
       snapshot.pogo = pogo;
     }
     if (flags & has_parachute) {
@@ -1230,6 +1552,17 @@ namespace moppe::game {
         walker.rope_end = in.place ();
       if (flags & walker_has_rod)
         walker.rod = get_rod (in);
+      if (flags & walker_has_hose) {
+        walker.hose = HosePose {
+          .aim = get_dir_i16 (in, walker.heading),
+          .spraying = (flags & hose_is_spraying) != 0,
+        };
+      }
+      if (flags & walker_has_canteen) {
+        walker.canteen = get_canteen (in);
+        if (!walker.canteen)
+          return std::nullopt;
+      }
       snapshot.walker = walker;
     }
     if (flags & is_hung) {
@@ -1282,6 +1615,29 @@ namespace moppe::game {
     snapshot.picks.reserve (carried);
     for (std::size_t i = 0; i < carried; ++i)
       snapshot.picks.push_back (in.get<std::uint32_t> ());
+
+    if (flags & has_felled) {
+      snapshot.felled_count = in.get<std::uint32_t> ();
+      snapshot.felled_from = in.get<std::uint32_t> ();
+      const std::size_t carried_felled = in.get<std::uint8_t> ();
+      if (carried_felled > companion_felled_window)
+        return std::nullopt;
+      snapshot.felled.reserve (carried_felled);
+      for (std::size_t i = 0; i < carried_felled; ++i) {
+        FelledTree ft;
+        ft.tree_index = in.get<std::uint32_t> ();
+        ft.stump.root = in.place ();
+        ft.stump.radius =
+          (static_cast<float> (in.get<std::uint16_t> ()) * 0.001f) * u::m;
+        ft.stump.species = in.get<std::uint8_t> ();
+        snapshot.felled.push_back (ft);
+      }
+    }
+    if (flags & has_customization) {
+      snapshot.customization = get_customization (in);
+      if (!snapshot.customization)
+        return std::nullopt;
+    }
     if (!in.finished ())
       return std::nullopt;
     return snapshot;
@@ -1415,6 +1771,36 @@ namespace moppe::game {
     }
     if (a.hearth_laid && b.hearth_laid)
       result.fire_burn = mix (a.fire_burn, b.fire_burn, within);
+    result.equip.fire_truck.cannon_yaw = mix (
+      a.equip.fire_truck.cannon_yaw, b.equip.fire_truck.cannon_yaw, within);
+    result.equip.fire_truck.cannon_pitch = mix (
+      a.equip.fire_truck.cannon_pitch, b.equip.fire_truck.cannon_pitch, within);
+    result.equip.harvester.crane_yaw =
+      mix (a.equip.harvester.crane_yaw, b.equip.harvester.crane_yaw, within);
+    result.equip.harvester.boom_pitch =
+      mix (a.equip.harvester.boom_pitch, b.equip.harvester.boom_pitch, within);
+    result.equip.harvester.stick_pitch = mix (
+      a.equip.harvester.stick_pitch, b.equip.harvester.stick_pitch, within);
+    result.equip.harvester.head_spin =
+      mix (a.equip.harvester.head_spin, b.equip.harvester.head_spin, within);
+    if (a.walker && b.walker && a.walker->hose && b.walker->hose)
+      result.walker->hose->aim =
+        mix_direction (a.walker->hose->aim, b.walker->hose->aim, within);
+    if (a.pogo && b.pogo && a.pogo->hose && b.pogo->hose)
+      result.pogo->hose->aim =
+        mix_direction (a.pogo->hose->aim, b.pogo->hose->aim, within);
+    if (a.heli_bucket && b.heli_bucket &&
+        !leapt (a.heli_bucket->bucket_position,
+                b.heli_bucket->bucket_position)) {
+      result.heli_bucket->bucket_position =
+        position (mix (position_value (a.heli_bucket->bucket_position),
+                       position_value (b.heli_bucket->bucket_position),
+                       within));
+      result.heli_bucket->fill =
+        mix (a.heli_bucket->fill, b.heli_bucket->fill, within);
+      result.heli_bucket->hang =
+        mix (a.heli_bucket->hang, b.heli_bucket->hang, within);
+    }
     return result;
   }
 

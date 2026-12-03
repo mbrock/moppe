@@ -54,6 +54,42 @@ namespace moppe::game {
         return false;
       }
 
+      bool equip_changed (const FireTruckEquip& a, const FireTruckEquip& b) {
+        return a.spraying != b.spraying || a.lights_on != b.lights_on ||
+               std::abs (radians_value (a.cannon_yaw - b.cannon_yaw)) > 1e-3f ||
+               std::abs ((a.cannon_pitch - b.cannon_pitch)
+                           .numerical_value_in (u::rad)) > 1e-3f;
+      }
+
+      bool equip_changed (const HarvesterEquip& a, const HarvesterEquip& b) {
+        return a.cutting != b.cutting || a.lights_on != b.lights_on ||
+               a.held_tree.has_value () != b.held_tree.has_value () ||
+               a.bunk_logs.size () != b.bunk_logs.size () ||
+               std::abs (radians_value (a.crane_yaw - b.crane_yaw)) > 1e-3f ||
+               std::abs (radians_value (a.boom_pitch - b.boom_pitch)) > 1e-3f ||
+               std::abs (radians_value (a.stick_pitch - b.stick_pitch)) >
+                 1e-3f ||
+               std::abs (radians_value (a.head_spin - b.head_spin)) > 1e-3f;
+      }
+
+      bool equip_changed (const RallyCarEquip& a, const RallyCarEquip& b) {
+        return a.lights_on != b.lights_on || a.turbo != b.turbo;
+      }
+
+      bool customization_equal (const PlayerCustomization& a,
+                                const PlayerCustomization& b) {
+        if (!(a.avatar == b.avatar))
+          return false;
+        for (int i = 0; i < machine_count; ++i) {
+          const VehiclePaint& pa = a.vehicle.paints[i];
+          const VehiclePaint& pb = b.vehicle.paints[i];
+          if (pa.paint != pb.paint || pa.finish != pb.finish ||
+              pa.rims != pb.rims)
+            return false;
+        }
+        return true;
+      }
+
       std::vector<std::uint8_t> encode_intro (
         std::uint32_t world,
         std::span<const std::pair<std::uint32_t, std::uint16_t>> peers) {
@@ -119,6 +155,8 @@ namespace moppe::game {
       PeerEndpoint endpoint;
       link_time_t heard_at = link_time (-1e9);
       FleetPoses last_fleet {};
+      FleetEquip last_equip {};
+      std::optional<PlayerCustomization> last_customization;
       std::uint16_t seen_fleet_mask = 0;
     };
 
@@ -138,6 +176,8 @@ namespace moppe::game {
     std::vector<PeerEndpoint> introduced;
     // Outgoing fleet delta state.
     FleetPoses last_sent_fleet {};
+    FleetEquip last_sent_equip {};
+    std::optional<PlayerCustomization> last_sent_customization;
     bool has_last_sent = false;
     int parked_cursor = 0;
     int full_sync_needed = 1;
@@ -198,6 +238,18 @@ namespace moppe::game {
         },
         snapshot.fleet,
         last_sent_fleet);
+      if (link_impl::equip_changed (snapshot.equip.fire_truck,
+                                    last_sent_equip.fire_truck))
+        mask |= static_cast<std::uint16_t> (
+          1u << static_cast<unsigned> (Machine::fire_truck));
+      if (link_impl::equip_changed (snapshot.equip.harvester,
+                                    last_sent_equip.harvester))
+        mask |= static_cast<std::uint16_t> (
+          1u << static_cast<unsigned> (Machine::harvester));
+      if (link_impl::equip_changed (snapshot.equip.rally_car,
+                                    last_sent_equip.rally_car))
+        mask |= static_cast<std::uint16_t> (
+          1u << static_cast<unsigned> (Machine::rally_car));
       // Always refresh two parked machines round-robin so every machine
       // stays fresh across packet loss within ~0.16 s.
       for (int step = 0; step < 2; ++step) {
@@ -284,7 +336,6 @@ namespace moppe::game {
     const link_time_t t = state.now ();
     state.expire_peers (t);
     snapshot.player = state.player;
-    snapshot.sequence = state.sequence++;
     snapshot.sent = taken;
     if (state.world_set) {
       snapshot.world = state.world.tag;
@@ -300,32 +351,73 @@ namespace moppe::game {
       (!state.transport->named_endpoint ().has_value () || !active);
 
     const bool send_full = !active || should_call || !state.introduced.empty ();
-    snapshot.fleet_mask = state.choose_fleet_mask (snapshot, send_full);
-    // Keep full-fleet packets comfortably below 1,200-byte MTU even with
-    // picks and camp extras present.
-    if (snapshot.fleet_mask == all_machines_mask && snapshot.picks.size () > 16)
-      snapshot.picks.resize (16);
+    const std::uint16_t chosen_mask =
+      state.choose_fleet_mask (snapshot, send_full);
+
+    // Send customization on full syncs, on change, or at a ~1 Hz heartbeat so
+    // steady-state pose deltas stay compact.
+    const bool custom_changed =
+      snapshot.customization.has_value () &&
+      (!state.last_sent_customization.has_value () ||
+       !link_impl::customization_equal (*snapshot.customization,
+                                        *state.last_sent_customization));
+    const bool include_custom =
+      snapshot.customization.has_value () &&
+      (chosen_mask == all_machines_mask || custom_changed ||
+       (state.sequence % 30u) == 0u);
+    if (include_custom)
+      state.last_sent_customization = snapshot.customization;
+    else
+      snapshot.customization.reset ();
+
     state.last_sent_fleet = snapshot.fleet;
+    state.last_sent_equip = snapshot.equip;
     state.has_last_sent = true;
 
-    const std::vector<std::uint8_t> bytes = encode (snapshot);
-    if (state.transport->shared_channel ()) {
-      state.transport->broadcast (bytes);
-      return;
-    }
-    for (const State::Peer& peer : state.peers)
-      state.transport->send_to (peer.endpoint, bytes);
-    if (!state.introduced.empty ()) {
+    const auto transmit = [&] (const std::vector<std::uint8_t>& bytes) {
+      if (state.transport->shared_channel ()) {
+        state.transport->broadcast (bytes);
+        return;
+      }
+      for (const State::Peer& peer : state.peers)
+        state.transport->send_to (peer.endpoint, bytes);
       for (const PeerEndpoint& ep : state.introduced)
         if (!state.knows_endpoint (ep))
           state.transport->send_to (ep, bytes);
+      if (should_call)
+        state.transport->broadcast (bytes);
+    };
+
+    // Split full-fleet syncs into two half-fleet datagrams so every packet on
+    // the wire stays well below the 1,200-byte UDP MTU even with full picks,
+    // felled trees, equipment, and customization.
+    if (chosen_mask == all_machines_mask) {
+      constexpr std::uint16_t half_a = 0x007Fu;
+      constexpr std::uint16_t half_b =
+        static_cast<std::uint16_t> (all_machines_mask & ~half_a);
+      CompanionSnapshot first = snapshot;
+      first.sequence = state.sequence++;
+      first.fleet_mask = half_a;
+      first.picks.clear ();
+      first.felled.clear ();
+      transmit (encode (first));
+
+      snapshot.sequence = state.sequence++;
+      snapshot.fleet_mask = half_b;
+      snapshot.customization.reset ();
+      transmit (encode (snapshot));
+    } else {
+      snapshot.sequence = state.sequence++;
+      snapshot.fleet_mask = chosen_mask;
+      transmit (encode (snapshot));
+    }
+
+    if (!state.transport->shared_channel ()) {
       state.introduced.clear ();
+      if (should_call)
+        state.last_call = t;
+      state.send_introductions (t);
     }
-    if (should_call) {
-      state.last_call = t;
-      state.transport->broadcast (bytes);
-    }
-    state.send_introductions (t);
   }
 
   void CompanionLink::receive (std::vector<CompanionSnapshot>& arrived) {
@@ -405,10 +497,19 @@ namespace moppe::game {
 
       merge_fleet_poses (
         peer->last_fleet, snapshot->fleet, snapshot->fleet_mask);
+      merge_fleet_equip (
+        peer->last_equip, snapshot->equip, snapshot->fleet_mask);
+      if (snapshot->jeep_in_pickup)
+        peer->last_fleet.jeep = jeep_in_pickup_pose (peer->last_fleet.pickup);
+      if (snapshot->customization)
+        peer->last_customization = snapshot->customization;
+      else
+        snapshot->customization = peer->last_customization;
       peer->seen_fleet_mask |= snapshot->fleet_mask;
       if (peer->seen_fleet_mask != all_machines_mask)
         continue;
       snapshot->fleet = peer->last_fleet;
+      snapshot->equip = peer->last_equip;
       snapshot->fleet_mask = all_machines_mask;
       arrived.push_back (std::move (*snapshot));
     }

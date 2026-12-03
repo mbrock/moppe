@@ -454,6 +454,8 @@ namespace moppe::game {
   inline const displacement_t pickup_bed_jeep_offset =
     displacement (Vec3 (0.0f, 0.598f, -1.52f));
   CarPose jeep_in_pickup_pose (const CarPose& pickup);
+  std::optional<CanteenPose> canteen_pose (const Canteen& canteen,
+                                           play_time_t total_time);
   HelicopterPose pose (const mov::Helicopter& helicopter);
   TractorPose pose (const mov::Tractor& tractor);
   BoatPose pose (const mov::Boat& boat);

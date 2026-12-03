@@ -4,18 +4,22 @@
 #include <moppe/game/caddy_render.hh>
 #include <moppe/game/companionship.hh>
 #include <moppe/game/figure.hh>
+#include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/glider_render.hh>
+#include <moppe/game/harvester_render.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/game/input_frame.hh>
 #include <moppe/game/parachute_render.hh>
 #include <moppe/game/pogo_render.hh>
+#include <moppe/game/rally_car_render.hh>
 #include <moppe/game/sling.hh>
 #include <moppe/game/vehicle_render.hh>
 #include <moppe/game/walker_render.hh>
+#include <moppe/game/wildfire.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/boat.hh>
 #include <moppe/mov/car.hh>
@@ -71,6 +75,7 @@ namespace moppe::game {
         const std::optional<Machine> driven = driven_machine (mode);
         const bool foot =
           mode == Doing::on_foot () && theirs.walker && !theirs.lying_down ();
+        const bool pogo = mode == Doing::pogoing () && theirs.pogo;
         position_t at = position (Vec3 ());
         direction_t heading = unit_direction (Vec3 (0, 0, 1));
         bool contact = false;
@@ -78,6 +83,14 @@ namespace moppe::game {
           at = theirs.walker->position;
           heading = theirs.walker->heading;
           contact = theirs.walker->grounded && !theirs.walker->swimming;
+        } else if (pogo) {
+          at = theirs.pogo->position;
+          heading = theirs.pogo->heading;
+          const meters_t elev =
+            terrain::surface_elevation_value (ground.elevation (plan (at))) *
+            u::m;
+          contact = static_cast<float> (position_value (at)[1]) * u::m <=
+                    elev + 0.35f * u::m;
         } else if (driven && machine_kind (*driven).medium == Medium::land) {
           visit (theirs.fleet, *driven, [&] (Machine, const auto& pose) {
             at = pose.position;
@@ -179,19 +192,37 @@ namespace moppe::game {
     mine.mode = state.m_doing;
     mine.ride_target = passenger_in (state.m_doing) ? state.m_ride_peer : 0;
     mine.fleet = poses (session.fleet ());
+    mine.jeep_in_pickup = state.m_jeep_in_pickup;
     if (state.m_jeep_in_pickup)
       mine.fleet.jeep = jeep_in_pickup_pose (mine.fleet.pickup);
+    mine.equip = state.m_equip;
+    mine.equip.harvester.stumps.clear ();
+    mine.equip.harvester.ground_logs.clear ();
     mine.sling_hooked = state.m_sling.hooked;
     mine.sling_load = state.m_sling.load;
     mine.sling_taut = state.m_sling.stretch > -0.05f * u::m;
+    if (state.m_heli_bucket && !state.m_sling.hooked) {
+      mine.heli_bucket = HeliBucketSnapshot {
+        .dumping = state.m_heli_bucket_dumping,
+        .scooping = state.m_heli_bucket_scooping,
+        .fill = state.m_heli_bucket_fill,
+        .bucket_position = state.m_heli_bucket_pos,
+        .hang = state.m_heli_bucket_hang,
+      };
+    }
+    mine.customization = state.m_customization;
     mine.bus_clock = bus_time (state);
     if (state.m_doing == Doing::driving (Machine::boat))
       mine.helm_rod =
         rod_pose (state.m_fishing.line, state.m_total_time, sim_time);
     if (state.m_doing == Doing::gliding ())
       mine.glider = glider_pose (session.glider ());
-    if (state.m_doing == Doing::pogoing ())
+    if (state.m_doing == Doing::pogoing ()) {
       mine.pogo = pogo_pose (session.pogo (), state.m_look_pitch);
+      if (state.m_fire_hose)
+        mine.pogo->hose = HosePose { .aim = state.m_fire_hose_aim,
+                                     .spraying = state.m_fire_hose_spraying };
+    }
     if (state.m_doing == Doing::parachuting ())
       mine.parachute = parachute_pose (session.parachute ());
     if (state.m_doing == Doing::on_foot ()) {
@@ -200,6 +231,10 @@ namespace moppe::game {
         mine.walker->rope_end = session.rope_end ();
       mine.walker->rod =
         rod_pose (state.m_fishing.line, state.m_total_time, sim_time);
+      if (state.m_fire_hose)
+        mine.walker->hose = HosePose { .aim = state.m_fire_hose_aim,
+                                       .spraying = state.m_fire_hose_spraying };
+      mine.walker->canteen = canteen_pose (state.m_canteen, state.m_total_time);
     }
     if (state.m_doing == Doing::on_the_bus ()) {
       mine.bus = state.m_bus;
@@ -350,6 +385,8 @@ namespace moppe::game {
       std::array<position_t, machine_count> were {};
       for (int i = 0; i < machine_count; ++i) {
         const Machine machine = static_cast<Machine> (i);
+        if (machine == Machine::jeep && theirs.jeep_in_pickup)
+          continue;
         MachineBody body;
         body.machine = machine;
         bool has_authoritative_velocity = false;
@@ -392,7 +429,10 @@ namespace moppe::game {
   }
 
   std::vector<CompanionSnapshot>
-  Companionship::hear (MushroomPatch& mushrooms, const WorldSummary& world) {
+  Companionship::hear (MushroomPatch& mushrooms,
+                       const WorldSummary& world,
+                       mov::TrunkField* trunks,
+                       std::vector<std::uint32_t>* newly_felled) {
     std::vector<CompanionSnapshot> newly_met;
     if (!link)
       return newly_met;
@@ -468,6 +508,23 @@ namespace moppe::game {
           peer->address = addr;
       }
       hear_of_picks (*peer, theirs, mushrooms);
+      if (theirs.customization)
+        peer->customization = theirs.customization;
+      if (!theirs.felled.empty ()) {
+        for (const FelledTree& ft : theirs.felled) {
+          if (std::ranges::find (peer->felled_ids, ft.tree_index) !=
+              peer->felled_ids.end ())
+            continue;
+          peer->felled_ids.push_back (ft.tree_index);
+          peer->stumps.push_back (ft.stump);
+          if (peer->stumps.size () > 128)
+            peer->stumps.erase (peer->stumps.begin ());
+          if (trunks)
+            trunks->remove_tree (ft.tree_index);
+          if (newly_felled)
+            newly_felled->push_back (ft.tree_index);
+        }
+      }
       peer->hours = theirs.day_hours;
       peer->last_play_time = theirs.play_time;
       peer->track.push (std::move (theirs), now);
@@ -522,12 +579,17 @@ namespace moppe::game {
                               const WorldSummary& world,
                               const WorldGround& ground,
                               bool day_turning,
-                              seconds_t interval) {
+                              seconds_t interval,
+                              WildfireSystem* wildfire) {
     if (!link)
       return;
     const link_time_t now = link->now ();
     const position_t subject = session.subject_position ();
     const plan_extent_t period = ground.period ();
+    const seconds_t sim_time =
+      static_cast<float> (seconds_into_play (session.logic ().m_total_time)) *
+      u::s;
+    const seconds_t fx_dt = std::clamp (interval, 0.0f * u::s, 0.05f * u::s);
 
     active.clear ();
     active_outfits.clear ();
@@ -536,9 +598,69 @@ namespace moppe::game {
       if (!peer.snapshot)
         continue;
       rebase_snapshot (*peer.snapshot, subject, period);
+      const CompanionSnapshot& theirs = *peer.snapshot;
       companionship_parts::stamp_peer_snow (
-        peer, *peer.snapshot, session.logic ().m_snow, ground);
-      active.push_back (*peer.snapshot);
+        peer, theirs, session.logic ().m_snow, ground);
+
+      // Drive remote peer's firefighting effects (handheld hose, roof water
+      // cannon, and helicopter water bucket) locally from their synced source
+      // poses so streams render smoothly and douse local wildfires too.
+      if (wildfire && fx_dt > 0.0f * u::s) {
+        const position_t reel_pos =
+          fire_truck_hose_reel_position (theirs.fleet.fire_truck);
+        WaterSource water_source;
+        const bool walker_hose =
+          theirs.walker && theirs.walker->hose && !theirs.lying_down ();
+        const bool pogo_hose = theirs.pogo && theirs.pogo->hose;
+        if (walker_hose || pogo_hose) {
+          const HosePose hose_pose =
+            pogo_hose ? *theirs.pogo->hose : *theirs.walker->hose;
+          const position_t grip =
+            pogo_hose ? pogo_hose_grip (*theirs.pogo, sim_time)
+                      : walker_hose_grip (*theirs.walker, sim_time);
+          const position_t tail = fire_nozzle_tail (grip, hose_pose.aim);
+          peer.fire_hose.step (
+            fx_dt, reel_pos, tail, hose_pose.aim, hose_pose.spraying, ground);
+          water_source.spraying = hose_pose.spraying;
+          water_source.nozzle = fire_nozzle_tip (grip, hose_pose.aim);
+          water_source.carrier_velocity =
+            pogo_hose ? velocity (Vec3 ()) : theirs.walker->velocity;
+          water_source.muzzle_speed = WaterCannon::hose_muzzle_speed;
+          water_source.stream_scale = 0.72f * scale_factor[one];
+        } else {
+          peer.fire_hose.clear ();
+          water_source.spraying = theirs.equip.fire_truck.spraying;
+          if (water_source.spraying)
+            water_source.nozzle = fire_truck_nozzle_pose (
+              theirs.fleet.fire_truck, theirs.equip.fire_truck);
+          water_source.carrier_velocity = theirs.fleet.fire_truck.velocity;
+          water_source.muzzle_speed = WaterCannon::muzzle_speed;
+          water_source.stream_scale = 1.0f * scale_factor[one];
+        }
+        peer.water_cannon.step (
+          fx_dt, sim_time, water_source, ground, *wildfire);
+
+        const bool bucket_out = theirs.heli_bucket.has_value ();
+        if (bucket_out) {
+          const HelicopterPose& heli = theirs.fleet.helicopter;
+          const position_t hook = companionship_parts::point_in_frame (
+            heli.position, heli.forward, heli.up, sling_hook ());
+          if (!theirs.heli_bucket->dumping)
+            peer.heli_bucket.sync_fill (theirs.heli_bucket->fill);
+          peer.heli_bucket.step (fx_dt,
+                                 sim_time,
+                                 true,
+                                 theirs.heli_bucket->dumping,
+                                 hook,
+                                 velocity (Vec3 ()),
+                                 ground,
+                                 *wildfire);
+        } else if (peer.heli_bucket.active ()) {
+          peer.heli_bucket.clear ();
+        }
+      }
+
+      active.push_back (theirs);
       active_outfits.push_back (peer.outfit);
     }
 
@@ -547,14 +669,23 @@ namespace moppe::game {
     if (!link->due ())
       return;
     CompanionSnapshot mine = snapshot_of (session, world, day_turning);
+    const std::uint32_t seq = snapshots_sent++;
     const std::vector<std::uint32_t>& picked = session.logic ().m_basket.picked;
     mine.pick_count = static_cast<std::uint32_t> (picked.size ());
-    mine.picks_from =
-      companion_pick_window_start (picked.size (), snapshots_sent++);
+    mine.picks_from = companion_pick_window_start (picked.size (), seq);
     for (std::size_t i = mine.picks_from;
          i < picked.size () && mine.picks.size () < companion_pick_window;
          ++i)
       mine.picks.push_back (picked[i]);
+
+    const std::vector<FelledTree>& felled = session.logic ().m_felled_trees;
+    mine.felled_count = static_cast<std::uint32_t> (felled.size ());
+    mine.felled_from = companion_felled_window_start (felled.size (), seq);
+    for (std::size_t i = mine.felled_from;
+         i < felled.size () && mine.felled.size () < companion_felled_window;
+         ++i)
+      mine.felled.push_back (felled[i]);
+
     link->send (std::move (mine), pose_clock);
   }
 
@@ -566,12 +697,13 @@ namespace moppe::game {
                             BlobShadow& blob,
                             const map::SurfaceGeometry& surface,
                             const WorldGround& ground) {
-    const figure::ScopedAvatar peer_guard (nullptr);
     const figure::ScopedHeadless peer_head (false);
     for (const RemotePeer& peer : peers) {
       if (!peer.snapshot)
         continue;
       const CompanionSnapshot& theirs = *peer.snapshot;
+      const figure::ScopedAvatar peer_avatar (
+        peer.customization ? &peer.customization->avatar : nullptr);
       FleetRiders riders {};
       if (const std::optional<Machine> driven = driven_machine (theirs.mode))
         riders[static_cast<std::size_t> (*driven)].driver = peer.outfit;
@@ -592,12 +724,34 @@ namespace moppe::game {
                     .time = time,
                     .rod = theirs.helm_rod,
                     .blob = &blob,
-                    .surface = &surface },
+                    .surface = &surface,
+                    .fire_truck = &theirs.equip.fire_truck,
+                    .harvester = &theirs.equip.harvester,
+                    .vehicle_style = peer.customization
+                                       ? &peer.customization->vehicle
+                                       : nullptr },
                   theirs.fleet,
                   riders,
                   peer.slot);
       if (theirs.sling_hooked)
         render_sling (dl, companionship_parts::sling_pose_of (theirs));
+      if (peer.heli_bucket.active ())
+        peer.heli_bucket.draw_solid (dl, &blob, &surface);
+      if (peer.fire_hose.active ()) {
+        const bool spraying =
+          (theirs.walker && theirs.walker->hose &&
+           theirs.walker->hose->spraying) ||
+          (theirs.pogo && theirs.pogo->hose && theirs.pogo->hose->spraying);
+        peer.fire_hose.draw (dl, spraying);
+      }
+      if (!peer.stumps.empty ()) {
+        HarvesterEquip timber;
+        timber.stumps = peer.stumps;
+        for (CutStump& st : timber.stumps)
+          st.root = terrain::nearest_image (
+            st.root, theirs.fleet.harvester.position, ground.period ());
+        render_harvester_timber (dl, timber);
+      }
       if (theirs.hung)
         draw_hammock (dl, theirs.hammock, theirs.hammock_load, theirs.swing);
       if (theirs.hearth_laid)
@@ -674,7 +828,11 @@ namespace moppe::game {
   void Companionship::cast_shadows (render::Renderer& r,
                                     render::DrawList& caster_dl) const {
     for (const CompanionSnapshot& theirs : active)
-      cast_fleet (r, caster_dl, theirs.fleet);
+      cast_fleet (r,
+                  caster_dl,
+                  theirs.fleet,
+                  &theirs.equip.fire_truck,
+                  &theirs.equip.harvester);
   }
 
   void Companionship::draw_glows (render::Renderer& r,
@@ -693,6 +851,25 @@ namespace moppe::game {
                                frame.lighting.time,
                                flame_base);
       }
+      render_fire_truck_beacons (r,
+                                 theirs.fleet.fire_truck,
+                                 theirs.equip.fire_truck,
+                                 frame.camera.position,
+                                 frame.lighting.time);
+      render_harvester_beacons (r,
+                                theirs.fleet.harvester,
+                                theirs.equip.harvester,
+                                frame.camera.position,
+                                frame.lighting.time);
+      render_rally_car_lights (r,
+                               theirs.fleet.rally_car,
+                               theirs.equip.rally_car,
+                               frame.camera.position,
+                               frame.lighting.time);
+      peer.water_cannon.draw (
+        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
+      peer.heli_bucket.draw_water (
+        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
       if (theirs.hearth_laid)
         draw_fire (r,
                    theirs.hearth,

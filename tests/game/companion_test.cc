@@ -770,3 +770,131 @@ MOPPE_TEST (udp_three_peers_form_a_direct_mesh) {
   MOPPE_CHECK (c_saw_b);
   MOPPE_CHECK (a->peer_count () == 2);
 }
+
+MOPPE_TEST (v27_equipment_tools_customization_felled_and_chunked_sync) {
+  CompanionSnapshot sent = companion_test_walker (15.0f, 12.0);
+  sent.jeep_in_pickup = true;
+  sent.fleet.pickup.position = position (Vec3 (40, 12, 60));
+  sent.fleet.jeep = jeep_in_pickup_pose (sent.fleet.pickup);
+  sent.equip.fire_truck = FireTruckEquip {
+    .cannon_yaw = -0.65f * u::rad,
+    .cannon_pitch = 0.28f * inclination[u::rad],
+    .spraying = true,
+    .lights_on = true,
+  };
+  sent.equip.harvester.crane_yaw = 0.45f * u::rad;
+  sent.equip.harvester.boom_pitch = -0.18f * u::rad;
+  sent.equip.harvester.stick_pitch = 0.12f * u::rad;
+  sent.equip.harvester.head_spin = -0.05f * u::rad;
+  sent.equip.harvester.cutting = true;
+  sent.equip.harvester.lights_on = true;
+  sent.equip.harvester.held_tree = CarriedTree {
+    .length = 5.2f * u::m,
+    .radius = 0.22f * u::m,
+    .species = 2,
+  };
+  sent.equip.harvester.bunk_logs = {
+    { .length = 4.6f * u::m, .radius = 0.18f * u::m, .species = 1 },
+    { .length = 4.8f * u::m, .radius = 0.20f * u::m, .species = 0 },
+  };
+  sent.equip.rally_car = RallyCarEquip { .lights_on = true, .turbo = true };
+  sent.walker->hose = HosePose {
+    .aim = unit_direction (normalized (Vec3 (0.6f, 0.2f, 0.77f))),
+    .spraying = true,
+  };
+  sent.walker->canteen = CanteenPose {
+    .mode = CanteenPose::Mode::filtering,
+    .filtered = false,
+    .progress = 0.6f * proportion[one],
+  };
+  sent.heli_bucket = HeliBucketSnapshot {
+    .dumping = true,
+    .scooping = false,
+    .fill = 0.85f * proportion[one],
+    .bucket_position = position (Vec3 (120, 45, 220)),
+    .hang = 6.2f * u::m,
+  };
+  sent.felled_count = 1;
+  sent.felled_from = 0;
+  sent.felled = { FelledTree {
+    .tree_index = 9001u,
+    .stump = { .root = position (Vec3 (88, 14, 92)),
+               .radius = 0.24f * u::m,
+               .species = 2 },
+  } };
+  PlayerCustomization custom;
+  custom.avatar.skin = 2;
+  custom.avatar.hair = 3;
+  custom.avatar.jacket = 4;
+  custom.vehicle.paints[static_cast<std::size_t> (Machine::pickup)].paint = 3;
+  custom.vehicle.paints[static_cast<std::size_t> (Machine::pickup)].finish =
+    PaintFinish::Metallic;
+  custom.vehicle.paints[static_cast<std::size_t> (Machine::pickup)].rims =
+    RimStyle::RallyGold;
+  sent.customization = custom;
+
+  const std::vector<std::uint8_t> bytes = encode (sent);
+  MOPPE_CHECK (bytes.size () < 1200);
+  const std::optional<CompanionSnapshot> got = decode (bytes);
+  MOPPE_CHECK (got.has_value ());
+  if (!got)
+    return;
+  MOPPE_CHECK (got->jeep_in_pickup);
+  MOPPE_CHECK_NEAR (got->fleet.jeep.scale.numerical_value_in (one),
+                    pickup_bed_jeep_scale.numerical_value_in (one),
+                    1e-5f);
+  MOPPE_CHECK (got->equip.fire_truck.spraying &&
+               got->equip.fire_truck.lights_on);
+  MOPPE_CHECK_NEAR (
+    radians_value (got->equip.fire_truck.cannon_yaw), -0.65f, 1e-3f);
+  MOPPE_CHECK_NEAR (
+    got->equip.fire_truck.cannon_pitch.numerical_value_in (u::rad),
+    0.28f,
+    1e-3f);
+  MOPPE_CHECK (got->equip.harvester.cutting &&
+               got->equip.harvester.held_tree.has_value () &&
+               got->equip.harvester.bunk_logs.size () == 2);
+  MOPPE_CHECK (got->equip.rally_car.lights_on && got->equip.rally_car.turbo);
+  MOPPE_CHECK (got->walker && got->walker->hose && got->walker->hose->spraying);
+  MOPPE_CHECK (got->walker && got->walker->canteen &&
+               got->walker->canteen->mode == CanteenPose::Mode::filtering);
+  MOPPE_CHECK (got->heli_bucket && got->heli_bucket->dumping);
+  MOPPE_CHECK_NEAR (
+    got->heli_bucket->fill.numerical_value_in (one), 0.85f, 0.01f);
+  MOPPE_CHECK (got->felled.size () == 1 && got->felled[0].tree_index == 9001u);
+  MOPPE_CHECK (got->customization.has_value ());
+  MOPPE_CHECK (got->customization->avatar.jacket == 4);
+  MOPPE_CHECK (got->customization->vehicle.of (Machine::pickup).paint == 3 &&
+               got->customization->vehicle.of (Machine::pickup).finish ==
+                 PaintFinish::Metallic &&
+               got->customization->vehicle.of (Machine::pickup).rims ==
+                 RimStyle::RallyGold);
+
+  // Verify chunked full-fleet sync + customization caching across MemoryHub.
+  MemoryHub hub;
+  const WorldSummary world { .tag = world_tag ("v27-sync"),
+                             .seed = 123,
+                             .resolution = 2048,
+                             .extent_hm = 100 };
+  auto sender = CompanionLink::attach (
+    hub.join ("10.0.0.1:27960"), [&hub] () { return hub.now (); }, 101);
+  auto receiver = CompanionLink::attach (
+    hub.join ("10.0.0.2:27960"), [&hub] () { return hub.now (); }, 202);
+  sender->set_world (world);
+  receiver->set_world (world);
+
+  sender->send (sent, hub.now ());
+  std::vector<CompanionSnapshot> arrived;
+  receiver->receive (arrived);
+  MOPPE_CHECK (arrived.size () == 1);
+  if (!arrived.empty ()) {
+    MOPPE_CHECK (arrived[0].fleet_mask == all_machines_mask);
+    MOPPE_CHECK (arrived[0].equip.fire_truck.spraying);
+    MOPPE_CHECK (arrived[0].equip.harvester.bunk_logs.size () == 2);
+    MOPPE_CHECK (arrived[0].equip.rally_car.turbo);
+    MOPPE_CHECK (arrived[0].customization.has_value () &&
+                 arrived[0].customization->avatar.jacket == 4);
+    MOPPE_CHECK (arrived[0].felled.size () == 1 &&
+                 arrived[0].felled[0].tree_index == 9001u);
+  }
+}

@@ -128,6 +128,11 @@ namespace moppe::game {
       return m_fill;
     }
 
+    void sync_fill (proportion_t fill) noexcept {
+      m_fill =
+        std::clamp (fill, 0.0f * proportion[one], 1.0f * proportion[one]);
+    }
+
     bool scooping () const noexcept {
       return m_scooping;
     }

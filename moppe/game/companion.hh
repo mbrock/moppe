@@ -11,8 +11,10 @@
 // travel.
 
 #include <moppe/game/camp_state.hh>
+#include <moppe/game/customization.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/game_clock.hh>
+#include <moppe/game/vehicle_equip.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <array>
@@ -73,6 +75,15 @@ namespace moppe::game {
     std::uint8_t protocol_version = 0;
   };
 
+  // Compact snapshot of a deployed helicopter firefighting water bucket.
+  struct HeliBucketSnapshot {
+    bool dumping = false;
+    bool scooping = false;
+    proportion_t fill = 0.0f * proportion[one];
+    position_t bucket_position {};
+    meters_t hang = 0.0f * u::m;
+  };
+
   // How one player looks at one moment, as told to the others.
   struct CompanionSnapshot {
     // Which player, a number drawn at launch, and which of their
@@ -102,11 +113,19 @@ namespace moppe::game {
     // Their machines, wherever they stand, and them on or in the one
     // they drive.
     FleetPoses fleet {};
+    // Whether their jeep is stowed in the open bed of their pickup truck.
+    bool jeep_in_pickup = false;
+    // Specialized vehicle equipment (fire truck monitor, harvester crane and
+    // carried/bunk timber, rally car lights and turbo), synced under the same
+    // fleet_mask bits as their host machines.
+    FleetEquip equip {};
     // Helicopter slung load state, reconstructed from their helicopter and
     // load poses when drawing.
     bool sling_hooked = false;
     Machine sling_load = Machine::caddy;
     bool sling_taut = false;
+    // Deployed helicopter firefighting water bucket, if hanging from the hook.
+    std::optional<HeliBucketSnapshot> heli_bucket;
     // Fishing rod at the boat's helm, when casting from the boat.
     std::optional<RodPose> helm_rod;
     // Their buses' clock (bus.hh's bus_time), which the games keep
@@ -155,6 +174,16 @@ namespace moppe::game {
     std::uint32_t picks_from = 0;
     std::vector<std::uint32_t> picks;
 
+    // Trees felled by this peer's harvester, sent as a rolling window like
+    // picks so late joiners and dropped packets still converge.
+    std::uint32_t felled_count = 0;
+    std::uint32_t felled_from = 0;
+    std::vector<FelledTree> felled;
+
+    // Avatar and per-vehicle paint/finish/rim customization, sent on join,
+    // on edit, and at a slow heartbeat and cached per peer by CompanionLink.
+    std::optional<PlayerCustomization> customization;
+
     // Lying in the hammock rather than standing beside it.
     bool lying_down () const {
       return hung && mode == Doing::on_foot () &&
@@ -162,8 +191,10 @@ namespace moppe::game {
     }
   };
 
-  // A snapshot carries at most this many picks.
+  // A snapshot carries at most this many picks, and at most this many felled
+  // tree records.
   inline constexpr std::size_t companion_pick_window = 32;
+  inline constexpr std::size_t companion_felled_window = 4;
 
   // The part of `picked` that snapshot `sequence` carries: the latest
   // picks in every other one, and between them a window that walks the
@@ -171,6 +202,8 @@ namespace moppe::game {
   // pick in the end. Returns the first pick's ordinal.
   std::uint32_t companion_pick_window_start (std::size_t picked,
                                              std::uint32_t sequence);
+  std::uint32_t companion_felled_window_start (std::size_t felled,
+                                               std::uint32_t sequence);
 
   // One number for the world a recipe makes, from its whole identity
   // (recipe_cache_identity): the seed, the size, the uplift, and the rest.
@@ -184,6 +217,11 @@ namespace moppe::game {
   // `target`.
   void merge_fleet_poses (FleetPoses& target,
                           const FleetPoses& incoming,
+                          std::uint16_t mask);
+
+  // Copies equipment for machines whose bits are set in `mask`.
+  void merge_fleet_equip (FleetEquip& target,
+                          const FleetEquip& incoming,
                           std::uint16_t mask);
 
   // Shifts every world position in `snapshot` into the torus copy nearest

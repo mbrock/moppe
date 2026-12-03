@@ -165,12 +165,20 @@ namespace moppe {
       if (!m_company.link)
         return;
       const WorldSummary world = this_world_summary ();
+      std::vector<std::uint32_t> felled;
       const std::vector<CompanionSnapshot> met =
-        m_company.hear (m_mushrooms, world);
+        m_company.hear (m_mushrooms, world, &m_trunk_field, &felled);
+      if (m_renderer)
+        for (const std::uint32_t tid : felled)
+          m_renderer->remove_forest_tree (tid);
       if (!met.empty ())
         make_room (met);
-      m_company.follow (
-        session (), world, world_ground (), m_sky.day ().turning, interval);
+      m_company.follow (session (),
+                        world,
+                        world_ground (),
+                        m_sky.day ().turning,
+                        interval,
+                        &m_wildfire);
     }
 
     void MoppeGame::connect_multiplayer (const std::string& target) {

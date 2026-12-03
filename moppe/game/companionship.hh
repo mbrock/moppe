@@ -8,10 +8,14 @@
 #include <moppe/game/blob_shadow.hh>
 #include <moppe/game/boat_render.hh>
 #include <moppe/game/companion_link.hh>
+#include <moppe/game/fire_hose.hh>
+#include <moppe/game/heli_bucket.hh>
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/outfit.hh>
 #include <moppe/game/rescue.hh>
 #include <moppe/game/snow.hh>
+#include <moppe/game/water_cannon.hh>
+#include <moppe/mov/trunk_field.hh>
 
 #include <array>
 #include <cstdint>
@@ -23,6 +27,7 @@
 
 namespace moppe::game {
   class GameSession;
+  class WildfireSystem;
   struct GameLogicState;
   struct FrameView;
   struct HudState;
@@ -34,10 +39,16 @@ namespace moppe::game {
     std::uint32_t slot = 1;
     std::string address;
     Outfit outfit = Outfit::green_jacket;
+    std::optional<PlayerCustomization> customization;
     CompanionTrack track;
     std::optional<CompanionSnapshot> snapshot;
     std::optional<std::array<position_t, machine_count>> strangers_were;
     std::vector<std::uint32_t> picks;
+    std::vector<std::uint32_t> felled_ids;
+    std::vector<CutStump> stumps;
+    WaterCannon water_cannon;
+    FireHose fire_hose;
+    HeliBucket heli_bucket;
     SnowTrail snow {};
     clock_time_t hours = clock_time (-1.0);
     play_time_t last_play_time = play_time (0.0);
@@ -82,17 +93,21 @@ namespace moppe::game {
     // Once a frame, first: hears what other players have sent. Returns
     // any newly met snapshots for this player to make room beside them
     // (MoppeGame::make_room) before following them.
-    std::vector<CompanionSnapshot> hear (MushroomPatch& mushrooms,
-                                         const WorldSummary& world);
+    std::vector<CompanionSnapshot>
+    hear (MushroomPatch& mushrooms,
+          const WorldSummary& world,
+          mov::TrunkField* trunks = nullptr,
+          std::vector<std::uint32_t>* newly_felled = nullptr);
 
     // Then: advances every peer's track, rebases poses across torus seams
-    // near our subject, updates collision bodies and snow tracks, and
-    // sends our snapshot when due.
+    // near our subject, updates collision bodies, snow tracks, and remote
+    // water/bucket effects, and sends our snapshot when due.
     void follow (GameSession& session,
                  const WorldSummary& world,
                  const WorldGround& ground,
                  bool day_turning,
-                 seconds_t interval);
+                 seconds_t interval,
+                 WildfireSystem* wildfire = nullptr);
 
     // Every peer's machines, for ours to bump into: where they stand,
     // and how they move from frame to frame.

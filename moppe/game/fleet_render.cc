@@ -155,8 +155,7 @@ namespace moppe::game {
                             trailer_shadow_radius);
       }
       const model_mesh::ScopedVehicleStyle vehicle_guard (
-        owner_slot == 0 && scene.vehicle_style ? &scene.vehicle_style->of (m)
-                                               : nullptr);
+        scene.vehicle_style ? &scene.vehicle_style->of (m) : nullptr);
       draw (scene, m, pose, riders[i], motion_base_for (owner_slot, i));
     });
   }
