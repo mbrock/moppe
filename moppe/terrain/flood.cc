@@ -1,5 +1,6 @@
 #include <moppe/terrain/flood.hh>
 
+#include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 
 #include <algorithm>
@@ -7,30 +8,41 @@
 #include <bit>
 #include <cmath>
 #include <limits>
-#include <queue>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
 namespace moppe::terrain {
   namespace {
-    struct FloodOffset {
-      int x;
-      int y;
-    };
+    std::array<std::int64_t, 8> interior_neighbor_offsets (std::size_t width) {
+      const std::int64_t stride = static_cast<std::int64_t> (width);
+      return { { -stride - 1,
+                 -stride,
+                 -stride + 1,
+                 -1,
+                 1,
+                 stride - 1,
+                 stride,
+                 stride + 1 } };
+    }
 
-    constexpr std::array<FloodOffset, 8> flood_neighbors { { { -1, -1 },
-                                                             { 0, -1 },
-                                                             { 1, -1 },
-                                                             { -1, 0 },
-                                                             { 1, 0 },
-                                                             { -1, 1 },
-                                                             { 0, 1 },
-                                                             { 1, 1 } } };
-
-    std::size_t flood_wrapped (int value, std::size_t period) {
-      const int n = static_cast<int> (period);
-      const int result = value % n;
-      return static_cast<std::size_t> (result < 0 ? result + n : result);
+    std::array<std::uint32_t, 8> border_neighbors (std::size_t x,
+                                                   std::size_t y,
+                                                   std::size_t width,
+                                                   std::size_t height) {
+      const std::size_t x_prev = x > 0 ? x - 1 : width - 1;
+      const std::size_t x_next = x + 1 < width ? x + 1 : 0;
+      const std::size_t row_prev = (y > 0 ? y - 1 : height - 1) * width;
+      const std::size_t row_curr = y * width;
+      const std::size_t row_next = (y + 1 < height ? y + 1 : 0) * width;
+      return { { static_cast<std::uint32_t> (row_prev + x_prev),
+                 static_cast<std::uint32_t> (row_prev + x),
+                 static_cast<std::uint32_t> (row_prev + x_next),
+                 static_cast<std::uint32_t> (row_curr + x_prev),
+                 static_cast<std::uint32_t> (row_curr + x_next),
+                 static_cast<std::uint32_t> (row_next + x_prev),
+                 static_cast<std::uint32_t> (row_next + x),
+                 static_cast<std::uint32_t> (row_next + x_next) } };
     }
 
     struct Cell {
@@ -40,20 +52,26 @@ namespace moppe::terrain {
 
     // A radix heap over cells by level: a priority queue for keys that never
     // fall below the last one taken, which a priority-flood's are. Levels
-    // map to unsigned keys in the same order; bucket b holds the cells whose
-    // key first differs from the last taken in bit b - 1, so taking the
-    // least is a scan of 33 buckets and a redistribution of one. Cells at
-    // the current level leave in the order they came, so the flood is
-    // deterministic and the first reached is the first flooded.
+    // map bijectively to unsigned keys in the same order; bucket b holds the
+    // cells whose key first differs from the last taken in bit b - 1, so
+    // taking the least is a bit-scan of 33 buckets and a redistribution of
+    // one. Cells at the current level leave in the order they came, so the
+    // flood is deterministic and the first reached is the first flooded.
     class LevelHeap {
     public:
+      LevelHeap () {
+        m_buckets[0].reserve (256);
+      }
+
       bool empty () const {
         return m_size == 0;
       }
 
       void push (Cell cell) {
         const std::uint32_t key = level_key (cell.level);
-        m_buckets[bucket_of (key)].push_back ({ key, cell });
+        const std::size_t bucket = bucket_of (key);
+        m_buckets[bucket].push_back ({ key, cell.index });
+        m_nonempty |= (std::uint64_t { 1 } << bucket);
         ++m_size;
       }
 
@@ -61,23 +79,32 @@ namespace moppe::terrain {
         if (m_head == m_buckets[0].size ()) {
           m_buckets[0].clear ();
           m_head = 0;
-          std::size_t bucket = 1;
-          while (m_buckets[bucket].empty ())
-            ++bucket;
+          m_nonempty &= ~std::uint64_t { 1 };
+          const std::size_t bucket =
+            static_cast<std::size_t> (std::countr_zero (m_nonempty >> 1)) + 1;
           std::vector<Entry>& spill = m_buckets[bucket];
-          m_last = std::ranges::min_element (spill, {}, &Entry::key)->key;
+          m_nonempty &= ~(std::uint64_t { 1 } << bucket);
+          std::uint32_t minimum = spill[0].key;
           for (const Entry& entry : spill)
-            m_buckets[bucket_of (entry.key)].push_back (entry);
+            if (entry.key < minimum)
+              minimum = entry.key;
+          m_last = minimum;
+          for (const Entry& entry : spill) {
+            const std::size_t dst = bucket_of (entry.key);
+            m_buckets[dst].push_back (entry);
+            m_nonempty |= (std::uint64_t { 1 } << dst);
+          }
           spill.clear ();
         }
         --m_size;
-        return m_buckets[0][m_head++].cell;
+        const Entry entry = m_buckets[0][m_head++];
+        return { key_to_level (entry.key), entry.index };
       }
 
     private:
       struct Entry {
         std::uint32_t key;
-        Cell cell;
+        std::uint32_t index;
       };
 
       static std::uint32_t level_key (SurfaceElevation level) {
@@ -86,11 +113,17 @@ namespace moppe::terrain {
         return bits & 0x80000000u ? ~bits : bits | 0x80000000u;
       }
 
+      static SurfaceElevation key_to_level (std::uint32_t key) {
+        const std::uint32_t bits = key & 0x80000000u ? key & 0x7fffffffu : ~key;
+        return surface_elevation_point (std::bit_cast<float> (bits) * u::m);
+      }
+
       std::size_t bucket_of (std::uint32_t key) const {
         return static_cast<std::size_t> (std::bit_width (key ^ m_last));
       }
 
       std::array<std::vector<Entry>, 33> m_buckets;
+      std::uint64_t m_nonempty = 0;
       std::uint32_t m_last = 0;
       std::size_t m_size = 0;
       // The first cell of bucket 0 not yet taken.
@@ -105,50 +138,49 @@ namespace moppe::terrain {
     const std::size_t width = grid.width ();
     const std::size_t height = grid.height ();
     const std::size_t count = width * height;
-    const auto index = [width] (std::size_t x, std::size_t y) {
-      return y * width + x;
-    };
+    const auto offsets = interior_neighbor_offsets (width);
 
     // A torus has no exterior boundary that identifies the ocean. Treat the
     // largest connected below-sea component as the global ocean; enclosed
     // low components must earn their own higher spill level. Scan order
     // breaks equal-size ties deterministically.
-    std::queue<std::uint32_t> sea_frontier;
     spatial::LargeVector<std::uint8_t> submerged_seen (count, 0);
     std::vector<std::uint32_t> component;
     std::vector<std::uint32_t> global_ocean;
     {
       MOPPE_PROFILE_ZONE ("flood.find_ocean_components");
       for (std::uint32_t origin = 0; origin < count; ++origin) {
-        if (submerged_seen[origin] ||
-            elevation_point_at (
-              grid, elevations, origin % width, origin / width) > sea_level)
+        if (submerged_seen[origin] || elevations[origin] > sea_level)
           continue;
         component.clear ();
         submerged_seen[origin] = 1;
-        sea_frontier.push (origin);
-        while (!sea_frontier.empty ()) {
-          const std::uint32_t cell = sea_frontier.front ();
-          sea_frontier.pop ();
-          component.push_back (cell);
-          const std::size_t x = cell % width;
+        component.push_back (origin);
+        for (std::size_t head = 0; head < component.size (); ++head) {
+          const std::uint32_t cell = component[head];
           const std::size_t y = cell / width;
-          for (const FloodOffset offset : flood_neighbors) {
-            const int raw_x = static_cast<int> (x) + offset.x;
-            const int raw_y = static_cast<int> (y) + offset.y;
-            const std::size_t nx = flood_wrapped (raw_x, width);
-            const std::size_t ny = flood_wrapped (raw_y, height);
-            const std::uint32_t next =
-              static_cast<std::uint32_t> (index (nx, ny));
-            if (submerged_seen[next] ||
-                elevation_point_at (grid, elevations, nx, ny) > sea_level)
-              continue;
-            submerged_seen[next] = 1;
-            sea_frontier.push (next);
+          const std::size_t x = cell - y * width;
+          if (x > 0 && x + 1 < width && y > 0 && y + 1 < height) {
+            const std::int64_t base = static_cast<std::int64_t> (cell);
+            for (const std::int64_t delta : offsets) {
+              const std::uint32_t next =
+                static_cast<std::uint32_t> (base + delta);
+              if (submerged_seen[next] || elevations[next] > sea_level)
+                continue;
+              submerged_seen[next] = 1;
+              component.push_back (next);
+            }
+          } else {
+            for (const std::uint32_t next :
+                 border_neighbors (x, y, width, height)) {
+              if (submerged_seen[next] || elevations[next] > sea_level)
+                continue;
+              submerged_seen[next] = 1;
+              component.push_back (next);
+            }
           }
         }
         if (component.size () > global_ocean.size ())
-          global_ocean = component;
+          std::swap (global_ocean, component);
       }
     }
 
@@ -166,9 +198,7 @@ namespace moppe::terrain {
     const std::size_t width = grid.width ();
     const std::size_t height = grid.height ();
     const std::size_t count = width * height;
-    const auto index = [width] (std::size_t x, std::size_t y) {
-      return y * width + x;
-    };
+    const auto offsets = interior_neighbor_offsets (width);
 
     spatial::LargeVector<SurfaceElevation> water (
       count,
@@ -178,36 +208,45 @@ namespace moppe::terrain {
     LevelHeap frontier;
 
     const auto global_ocean = ocean_component (grid, elevations, sea_level);
-    std::queue<std::uint32_t> sea_frontier;
     std::vector<std::uint8_t> ocean_cell (count, 0);
     if (!global_ocean.empty ()) {
       MOPPE_PROFILE_ZONE ("flood.seed_global_ocean");
       for (const std::uint32_t cell : global_ocean)
         ocean_cell[cell] = 1;
+      spatial::LargeVector<std::uint32_t> sea_frontier;
+      sea_frontier.reserve (global_ocean.size ());
       const std::uint32_t root = global_ocean.front ();
       water[root] = sea_level;
       receiver[root] = root;
       visited[root] = 1;
-      sea_frontier.push (root);
-      while (!sea_frontier.empty ()) {
-        const std::uint32_t cell = sea_frontier.front ();
-        sea_frontier.pop ();
+      sea_frontier.push_back (root);
+      for (std::size_t head = 0; head < sea_frontier.size (); ++head) {
+        const std::uint32_t cell = sea_frontier[head];
         frontier.push ({ sea_level, cell });
-        const std::size_t x = cell % width;
         const std::size_t y = cell / width;
-        for (const FloodOffset offset : flood_neighbors) {
-          const int raw_x = static_cast<int> (x) + offset.x;
-          const int raw_y = static_cast<int> (y) + offset.y;
-          const std::size_t nx = flood_wrapped (raw_x, width);
-          const std::size_t ny = flood_wrapped (raw_y, height);
-          const std::uint32_t next =
-            static_cast<std::uint32_t> (index (nx, ny));
-          if (!ocean_cell[next] || visited[next])
-            continue;
-          water[next] = sea_level;
-          receiver[next] = cell;
-          visited[next] = 1;
-          sea_frontier.push (next);
+        const std::size_t x = cell - y * width;
+        if (x > 0 && x + 1 < width && y > 0 && y + 1 < height) {
+          const std::int64_t base = static_cast<std::int64_t> (cell);
+          for (const std::int64_t delta : offsets) {
+            const std::uint32_t next =
+              static_cast<std::uint32_t> (base + delta);
+            if (!ocean_cell[next] || visited[next])
+              continue;
+            water[next] = sea_level;
+            receiver[next] = cell;
+            visited[next] = 1;
+            sea_frontier.push_back (next);
+          }
+        } else {
+          for (const std::uint32_t next :
+               border_neighbors (x, y, width, height)) {
+            if (!ocean_cell[next] || visited[next])
+              continue;
+            water[next] = sea_level;
+            receiver[next] = cell;
+            visited[next] = 1;
+            sea_frontier.push_back (next);
+          }
         }
       }
     }
@@ -219,10 +258,9 @@ namespace moppe::terrain {
     if (!has_ocean) {
       MOPPE_PROFILE_ZONE ("flood.seed_endorheic_minimum");
       std::uint32_t minimum_cell = 0;
-      SurfaceElevation minimum = elevation_point_at (grid, elevations, 0, 0);
+      SurfaceElevation minimum = elevations[0];
       for (std::uint32_t cell = 1; cell < count; ++cell) {
-        const SurfaceElevation value =
-          elevation_point_at (grid, elevations, cell % width, cell / width);
+        const SurfaceElevation value = elevations[cell];
         if (value < minimum) {
           minimum = value;
           minimum_cell = cell;
@@ -241,63 +279,62 @@ namespace moppe::terrain {
       // it waits in a plain queue drained before the heap. The levels are
       // the classic algorithm's.
       MOPPE_PROFILE_ZONE ("flood.priority_flood");
-      std::queue<Cell> pit;
-      while (!pit.empty () || !frontier.empty ()) {
+      spatial::LargeVector<Cell> pit;
+      std::size_t pit_head = 0;
+      const auto visit_neighbor = [&] (Cell current, std::uint32_t next) {
+        if (visited[next])
+          return;
+        visited[next] = 1;
+        receiver[next] = current.index;
+        const SurfaceElevation ground = elevations[next];
+        if (ground <= current.level) {
+          water[next] = current.level;
+          pit.push_back ({ current.level, next });
+        } else {
+          water[next] = ground;
+          frontier.push ({ ground, next });
+        }
+      };
+      while (pit_head < pit.size () || !frontier.empty ()) {
         Cell current;
-        if (!pit.empty ()) {
-          current = pit.front ();
-          pit.pop ();
+        if (pit_head < pit.size ()) {
+          current = pit[pit_head++];
+          if (pit_head == pit.size ()) {
+            pit.clear ();
+            pit_head = 0;
+          }
         } else {
           current = frontier.pop ();
         }
-        const std::size_t x = current.index % width;
         const std::size_t y = current.index / width;
+        const std::size_t x = current.index - y * width;
         // Away from the seam a neighbour is a fixed step through the
         // lattice; only the edge cells wrap.
-        const bool inside = x > 0 && x + 1 < width && y > 0 && y + 1 < height;
-        for (const FloodOffset offset : flood_neighbors) {
-          std::uint32_t next;
-          if (inside) {
-            next = static_cast<std::uint32_t> (
-              static_cast<std::int64_t> (current.index) +
-              offset.y * static_cast<std::int64_t> (width) + offset.x);
-          } else {
-            const int raw_x = static_cast<int> (x) + offset.x;
-            const int raw_y = static_cast<int> (y) + offset.y;
-            next = static_cast<std::uint32_t> (index (
-              flood_wrapped (raw_x, width), flood_wrapped (raw_y, height)));
-          }
-          if (visited[next])
-            continue;
-          visited[next] = 1;
-          receiver[next] = current.index;
-          const SurfaceElevation ground = elevations[next];
-          if (ground <= current.level) {
-            water[next] = current.level;
-            pit.push ({ current.level, next });
-          } else {
-            water[next] = ground;
-            frontier.push ({ ground, next });
-          }
+        if (x > 0 && x + 1 < width && y > 0 && y + 1 < height) {
+          const std::int64_t base = static_cast<std::int64_t> (current.index);
+          for (const std::int64_t delta : offsets)
+            visit_neighbor (current, static_cast<std::uint32_t> (base + delta));
+        } else {
+          for (const std::uint32_t next :
+               border_neighbors (x, y, width, height))
+            visit_neighbor (current, next);
         }
       }
     }
 
-    FloodSurface surface (grid);
-    auto& levels = spatial::get<surface_elevation> (surface);
-    auto& depths = spatial::get<standing_water_depth> (surface);
+    spatial::LargeVector<StandingWaterDepth> depths (count);
     {
       MOPPE_PROFILE_ZONE ("flood.compute_water_depth");
-      for (std::size_t y = 0; y < height; ++y)
-        for (std::size_t x = 0; x < width; ++x) {
-          const std::size_t cell = index (x, y);
-          levels[cell] = water[cell];
-          depths[cell] = std::max (0.0f,
-                                   surface_elevation_value (water[cell]) -
-                                     elevation_at (grid, elevations, x, y)) *
-                         standing_water_depth[u::m];
-        }
+      parallel_for (count, 16384, [&] (std::size_t begin, std::size_t end) {
+        for (std::size_t cell = begin; cell < end; ++cell)
+          depths[cell] =
+            std::max (0.0f,
+                      surface_elevation_value (water[cell]) -
+                        surface_elevation_value (elevations[cell])) *
+            standing_water_depth[u::m];
+      });
     }
+    FloodSurface surface (grid, std::move (water), std::move (depths));
     return { .surface = std::move (surface),
              .sea_level = sea_level,
              .has_ocean = has_ocean,
@@ -333,11 +370,12 @@ namespace moppe::terrain {
     const std::size_t width = flood.width ();
     const std::size_t height = flood.height ();
     const std::size_t count = width * height;
+    const auto offsets = interior_neighbor_offsets (width);
     const std::span<const StandingWaterDepth> depth = flood.water_depths ();
     const std::span<const SurfaceElevation> level = flood.water_levels ();
     std::vector<WaterBodyId> body_at_cell (count, LakeCensus::dry);
     std::vector<WaterBody> bodies;
-    std::queue<std::uint32_t> frontier;
+    spatial::LargeVector<std::uint32_t> frontier;
     const square_meters_t cell_area = flood.domain ().cell_area ();
 
     for (std::uint32_t origin = 0; origin < count; ++origin) {
@@ -345,6 +383,8 @@ namespace moppe::terrain {
           body_at_cell[origin] != LakeCensus::dry)
         continue;
       const WaterBodyId id { static_cast<std::uint32_t> (bodies.size ()) };
+      const SurfaceElevation origin_level = level[origin];
+      const std::uint8_t origin_ocean = flood.ocean[origin];
       WaterBody body { .id = id,
                        .cells = cell_count (0),
                        .area = 0.0f * mp_units::si::metre * mp_units::si::metre,
@@ -353,38 +393,40 @@ namespace moppe::terrain {
                        .volume = 0.0f * mp_units::si::metre *
                                  mp_units::si::metre * mp_units::si::metre,
                        .surface_level =
-                         surface_elevation_value (level[origin]) * u::m,
-                       .ocean_connected = flood.ocean[origin] != 0,
+                         surface_elevation_value (origin_level) * u::m,
+                       .ocean_connected = origin_ocean != 0,
                        .outlet_cell = WaterBody::no_cell,
                        .spill_cell = WaterBody::no_cell,
                        .classification = WaterBodyClass::Puddle,
                        .inradius = 0.0f * mp_units::si::metre,
                        .channel_like = false };
       body_at_cell[origin] = id;
-      frontier.push (origin);
-      while (!frontier.empty ()) {
-        const std::uint32_t cell = frontier.front ();
-        frontier.pop ();
-        const std::size_t x = cell % width;
+      frontier.clear ();
+      frontier.push_back (origin);
+      const auto try_enqueue = [&] (std::uint32_t next) {
+        if (depth[next] > wet_epsilon && level[next] == origin_level &&
+            flood.ocean[next] == origin_ocean &&
+            body_at_cell[next] == LakeCensus::dry) {
+          body_at_cell[next] = id;
+          frontier.push_back (next);
+        }
+      };
+      for (std::size_t head = 0; head < frontier.size (); ++head) {
+        const std::uint32_t cell = frontier[head];
         const std::size_t y = cell / width;
+        const std::size_t x = cell - y * width;
         const meters_t depth_m = depth[cell];
         ++body.cells;
         body.maximum_depth = std::max (body.maximum_depth, depth_m);
         body.volume += depth_m * cell_area;
-        for (const FloodOffset offset : flood_neighbors) {
-          const int raw_x = static_cast<int> (x) + offset.x;
-          const int raw_y = static_cast<int> (y) + offset.y;
-          const std::size_t nx = flood_wrapped (raw_x, width);
-          const std::size_t ny = flood_wrapped (raw_y, height);
-          const std::uint32_t next =
-            static_cast<std::uint32_t> (ny * width + nx);
-          if (depth[next] > wet_epsilon && level[next] == level[origin] &&
-              flood.ocean[next] == flood.ocean[origin]) {
-            if (body_at_cell[next] == LakeCensus::dry) {
-              body_at_cell[next] = id;
-              frontier.push (next);
-            }
-          }
+        if (x > 0 && x + 1 < width && y > 0 && y + 1 < height) {
+          const std::int64_t base = static_cast<std::int64_t> (cell);
+          for (const std::int64_t delta : offsets)
+            try_enqueue (static_cast<std::uint32_t> (base + delta));
+        } else {
+          for (const std::uint32_t next :
+               border_neighbors (x, y, width, height))
+            try_enqueue (next);
         }
       }
       body.area = static_cast<float> (body.cells) * cell_area;
@@ -399,7 +441,7 @@ namespace moppe::terrain {
         std::uint32_t cell = origin;
         std::size_t steps = 0;
         while (flood.spill_receiver[cell] != cell && steps < count &&
-               !(level[cell] < level[origin])) {
+               !(level[cell] < origin_level)) {
           const std::uint32_t next = flood.spill_receiver[cell];
           if (body_at_cell[cell] == id && body_at_cell[next] != id) {
             body.outlet_cell = cell;
@@ -439,66 +481,106 @@ namespace moppe::terrain {
       const meters_t channel_inradius_limit = 2.05f * cell_step;
       // Start one step inside each body's boundary and propagate inward.
       spatial::LargeVector<std::int32_t> shore_distance (count, -1);
-      std::queue<std::uint32_t> sweep;
-      // The neighbour of a cell whose column and row are known: a fixed
-      // step through the lattice except at the seam.
-      const auto neighbour = [&] (std::uint32_t cell,
-                                  std::size_t x,
-                                  std::size_t y,
-                                  FloodOffset offset) {
-        if (x > 0 && x + 1 < width && y > 0 && y + 1 < height)
-          return static_cast<std::uint32_t> (
-            static_cast<std::int64_t> (cell) +
-            offset.y * static_cast<std::int64_t> (width) + offset.x);
-        const std::size_t nx =
-          flood_wrapped (static_cast<int> (x) + offset.x, width);
-        const std::size_t ny =
-          flood_wrapped (static_cast<int> (y) + offset.y, height);
-        return static_cast<std::uint32_t> (ny * width + nx);
-      };
-      for (std::size_t y = 0; y < height; ++y)
-        for (std::size_t x = 0; x < width; ++x) {
-          const std::uint32_t cell = static_cast<std::uint32_t> (y * width + x);
-          if (body_at_cell[cell] != LakeCensus::dry &&
-              std::ranges::any_of (flood_neighbors, [&] (FloodOffset offset) {
-                return body_at_cell[neighbour (cell, x, y, offset)] !=
-                       body_at_cell[cell];
-              })) {
-            shore_distance[cell] = 1;
-            sweep.push (cell);
+      constexpr std::size_t rows_per_block = 64;
+      const std::size_t block_count =
+        (height + rows_per_block - 1) / rows_per_block;
+      std::vector<std::vector<std::uint32_t>> block_seeds (block_count);
+      parallel_for (
+        block_count, 1, [&] (std::size_t b_begin, std::size_t b_end) {
+          for (std::size_t block = b_begin; block < b_end; ++block) {
+            const std::size_t y_begin = block * rows_per_block;
+            const std::size_t y_end =
+              std::min (height, y_begin + rows_per_block);
+            auto& seeds = block_seeds[block];
+            for (std::size_t y = y_begin; y < y_end; ++y) {
+              const std::size_t row = y * width;
+              const bool inner_y = y > 0 && y + 1 < height;
+              for (std::size_t x = 0; x < width; ++x) {
+                const std::uint32_t cell = static_cast<std::uint32_t> (row + x);
+                const WaterBodyId id = body_at_cell[cell];
+                if (id == LakeCensus::dry)
+                  continue;
+                bool on_shore = false;
+                if (inner_y && x > 0 && x + 1 < width) {
+                  const std::int64_t base = static_cast<std::int64_t> (cell);
+                  for (const std::int64_t delta : offsets)
+                    if (body_at_cell[static_cast<std::uint32_t> (
+                          base + delta)] != id) {
+                      on_shore = true;
+                      break;
+                    }
+                } else {
+                  for (const std::uint32_t next :
+                       border_neighbors (x, y, width, height))
+                    if (body_at_cell[next] != id) {
+                      on_shore = true;
+                      break;
+                    }
+                }
+                if (on_shore) {
+                  shore_distance[cell] = 1;
+                  seeds.push_back (cell);
+                }
+              }
+            }
+          }
+        });
+
+      std::size_t seed_count = 0;
+      for (const auto& seeds : block_seeds)
+        seed_count += seeds.size ();
+      spatial::LargeVector<std::uint32_t> current_wave;
+      spatial::LargeVector<std::uint32_t> next_wave;
+      current_wave.reserve (seed_count);
+      std::vector<std::int32_t> max_distance (bodies.size (), 0);
+      for (const auto& seeds : block_seeds)
+        for (const std::uint32_t cell : seeds) {
+          current_wave.push_back (cell);
+          max_distance[body_at_cell[cell].value] = 1;
+        }
+
+      std::int32_t wave_distance = 1;
+      while (!current_wave.empty ()) {
+        const std::int32_t next_distance = wave_distance + 1;
+        next_wave.clear ();
+        for (const std::uint32_t cell : current_wave) {
+          const WaterBodyId id = body_at_cell[cell];
+          const std::size_t y = cell / width;
+          const std::size_t x = cell - y * width;
+          if (x > 0 && x + 1 < width && y > 0 && y + 1 < height) {
+            const std::int64_t base = static_cast<std::int64_t> (cell);
+            for (const std::int64_t delta : offsets) {
+              const std::uint32_t next =
+                static_cast<std::uint32_t> (base + delta);
+              if (shore_distance[next] < 0 && body_at_cell[next] == id) {
+                shore_distance[next] = next_distance;
+                next_wave.push_back (next);
+                max_distance[id.value] = next_distance;
+              }
+            }
+          } else {
+            for (const std::uint32_t next :
+                 border_neighbors (x, y, width, height)) {
+              if (shore_distance[next] < 0 && body_at_cell[next] == id) {
+                shore_distance[next] = next_distance;
+                next_wave.push_back (next);
+                max_distance[id.value] = next_distance;
+              }
+            }
           }
         }
-      while (!sweep.empty ()) {
-        const std::uint32_t cell = sweep.front ();
-        sweep.pop ();
-        const std::size_t x = cell % width;
-        const std::size_t y = cell / width;
-        for (const FloodOffset offset : flood_neighbors) {
-          const int raw_x = static_cast<int> (x) + offset.x;
-          const int raw_y = static_cast<int> (y) + offset.y;
-          const std::size_t nx = flood_wrapped (raw_x, width);
-          const std::size_t ny = flood_wrapped (raw_y, height);
-          const std::uint32_t next =
-            static_cast<std::uint32_t> (ny * width + nx);
-          if (shore_distance[next] < 0 &&
-              body_at_cell[next] == body_at_cell[cell]) {
-            shore_distance[next] = shore_distance[cell] + 1;
-            sweep.push (next);
-          }
-        }
+        std::swap (current_wave, next_wave);
+        wave_distance = next_distance;
       }
-      for (std::uint32_t cell = 0; cell < count; ++cell) {
-        const WaterBodyId id = body_at_cell[cell];
-        if (id == LakeCensus::dry || shore_distance[cell] < 0)
-          continue;
-        WaterBody& body = bodies[id.value];
-        body.inradius = std::max (
-          body.inradius, static_cast<float> (shore_distance[cell]) * cell_step);
-      }
-      for (WaterBody& body : bodies)
+
+      for (std::size_t idx = 0; idx < bodies.size (); ++idx) {
+        WaterBody& body = bodies[idx];
+        if (max_distance[idx] > 0)
+          body.inradius = static_cast<float> (max_distance[idx]) * cell_step;
         body.channel_like = !body.ocean_connected &&
                             water_body_is_permanent (body) &&
                             body.inradius <= channel_inradius_limit;
+      }
     }
     return LakeCensus (std::move (body_at_cell), std::move (bodies));
   }
@@ -531,20 +613,31 @@ namespace moppe::terrain {
       throw std::invalid_argument ("water permanence must be non-negative");
     const std::span<const SurfaceElevation> level = flood.water_levels ();
     const std::span<const StandingWaterDepth> depth = flood.water_depths ();
+    const std::span<const WaterBodyId> body_ids =
+      census.membership ().values ();
+    const std::size_t body_count = census.domain ().size ();
+    std::vector<std::uint8_t> is_permanent (body_count, 0);
+    for (std::size_t idx = 0; idx < body_count; ++idx)
+      is_permanent[idx] =
+        water_body_is_permanent (
+          census.water_body (census.domain ().index (idx)), permanence)
+          ? 1
+          : 0;
     ElevationMap surface (flood.domain ());
     auto& elevations = spatial::get<surface_elevation> (surface);
-    for (std::size_t cell = 0; cell < count; ++cell) {
-      const WaterBodyId id =
-        census.body_at (CellIndex { static_cast<std::uint32_t> (cell) });
-      const bool permanent =
-        id != LakeCensus::dry &&
-        water_body_is_permanent (census.water_body (id), permanence);
-      elevations[cell] =
-        permanent ? level[cell]
-                  : SurfaceElevation ((surface_elevation_value (level[cell]) -
-                                       depth[cell].numerical_value_in (u::m)) *
-                                      surface_elevation[u::m]);
-    }
+    parallel_for (count, 16384, [&] (std::size_t begin, std::size_t end) {
+      for (std::size_t cell = begin; cell < end; ++cell) {
+        const WaterBodyId id = body_ids[cell];
+        const bool permanent =
+          id != LakeCensus::dry && is_permanent[id.value] != 0;
+        elevations[cell] =
+          permanent
+            ? level[cell]
+            : SurfaceElevation ((surface_elevation_value (level[cell]) -
+                                 depth[cell].numerical_value_in (u::m)) *
+                                surface_elevation[u::m]);
+      }
+    });
     return surface;
   }
 }

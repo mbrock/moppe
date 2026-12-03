@@ -2,6 +2,7 @@
 #include <moppe/terrain/watercourse.hh>
 
 #include <moppe/gfx/signal.hh>
+#include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/river.hh>
 
@@ -152,18 +153,6 @@ namespace moppe::terrain {
       }
       return 0.0f * wave_amplitude[one];
     }
-
-    WaveAmplitude wave_factor (const FloodField& flood,
-                               const LakeCensus& census,
-                               std::size_t cell) {
-      if (flood.ocean[cell])
-        return 1.0f * wave_amplitude[one];
-      const WaterBodyId body =
-        census.body_at (CellIndex { static_cast<std::uint32_t> (cell) });
-      if (!census.domain ().contains (body))
-        return 0.0f * wave_amplitude[one];
-      return wave_factor (census.water_body (body).classification);
-    }
   }
 
   WaterSheets
@@ -187,34 +176,47 @@ namespace moppe::terrain {
         "watercourse painting inputs do not share a grid");
     // The ground at a lattice sample.
     const auto ground_at = [&] (int x, int z) {
-      return elevations[grid.offset ({ .column = static_cast<std::size_t> (x),
-                                       .row = static_cast<std::size_t> (z) })];
+      return elevations[static_cast<std::size_t> (z) * width +
+                        static_cast<std::size_t> (x)];
     };
 
     // Standing bodies establish the first surface. Running alignments are
     // painted into this same field below; the renderer's exact cell clipper
     // turns the signed field into geometry without reach seams or dry-corner
     // flaps.
-    const ElevationMap permanent =
+    ElevationMap permanent =
       permanent_water_surface (flood, census, parameters.permanence);
-    const auto& permanent_elevations =
-      spatial::get<surface_elevation> (permanent);
-    spatial::LargeVector<SurfaceElevation> surface (
-      permanent_elevations.begin (), permanent_elevations.end ());
+    spatial::LargeVector<SurfaceElevation> surface =
+      std::move (spatial::get<surface_elevation> (permanent));
+    const std::size_t body_count = census.domain ().size ();
+    std::vector<std::uint8_t> body_permanent (body_count, 0);
+    std::vector<WaveAmplitude> body_wave (body_count,
+                                          0.0f * wave_amplitude[one]);
+    for (std::size_t idx = 0; idx < body_count; ++idx) {
+      const WaterBody& record =
+        census.water_body (census.domain ().index (idx));
+      body_permanent[idx] =
+        water_body_is_permanent (record, parameters.permanence) ? 1 : 0;
+      body_wave[idx] = wave_factor (record.classification);
+    }
+    const std::span<const WaterBodyId> body_ids =
+      census.membership ().values ();
     spatial::LargeVector<WaveAmplitude> amplitude (count);
-    for (std::size_t cell = 0; cell < count; ++cell)
-      amplitude[cell] = wave_factor (flood, census, cell);
     // Where the sea or a sheet-drawn body stands: a river running into one
     // brings it a current, never a level of its own.
-    spatial::LargeVector<std::uint8_t> still (count, 0);
-    for (std::size_t cell = 0; cell < count; ++cell) {
-      const WaterBodyId body =
-        census.body_at (CellIndex { static_cast<std::uint32_t> (cell) });
-      still[cell] =
-        flood.ocean[cell] || (census.domain ().contains (body) &&
-                              water_body_is_permanent (census.water_body (body),
-                                                       parameters.permanence));
-    }
+    spatial::LargeVector<std::uint8_t> still (count);
+    parallel_for (count, 16384, [&] (std::size_t begin, std::size_t end) {
+      for (std::size_t cell = begin; cell < end; ++cell) {
+        const bool is_ocean = flood.ocean[cell] != 0;
+        const WaterBodyId body = body_ids[cell];
+        const bool has_body = census.domain ().contains (body);
+        amplitude[cell] = is_ocean   ? 1.0f * wave_amplitude[one]
+                          : has_body ? body_wave[body.value]
+                                     : 0.0f * wave_amplitude[one];
+        still[cell] =
+          (is_ocean || (has_body && body_permanent[body.value] != 0)) ? 1 : 0;
+      }
+    });
 
     // The current's direction, its pace (speed over the root of depth), the
     // grade of the surface it runs down, and the falls it passes, each
@@ -283,8 +285,7 @@ namespace moppe::terrain {
     // stamp, so a river through it must raise all of it or none.
     const auto sheet_drawn = [&] (WaterBodyId body) {
       return census.domain ().contains (body) &&
-             water_body_is_permanent (census.water_body (body),
-                                      parameters.permanence);
+             body_permanent[body.value] != 0;
     };
 
     std::vector<std::vector<RiverReachId>> upstream_reaches (
@@ -338,13 +339,19 @@ namespace moppe::terrain {
     // together pass the outflow.
     const SurfaceElevation unraised = nowhere_still;
     std::vector<SurfaceElevation> raised (census.domain ().size (), unraised);
-    std::vector<std::vector<std::uint32_t>> members (census.domain ().size ());
+    std::vector<std::vector<std::uint32_t>> members (body_count);
+    for (std::size_t idx = 0; idx < body_count; ++idx) {
+      const WaterBody& record =
+        census.water_body (census.domain ().index (idx));
+      if (!record.ocean_connected && body_permanent[idx] != 0)
+        members[idx].reserve (count_value (record.cells));
+    }
     for (std::size_t cell = 0; cell < count; ++cell) {
-      const WaterBodyId body =
-        census.body_at (CellIndex { static_cast<std::uint32_t> (cell) });
-      if (!flood.ocean[cell] && sheet_drawn (body))
-        members[census.domain ().offset (body)].push_back (
-          static_cast<std::uint32_t> (cell));
+      if (flood.ocean[cell])
+        continue;
+      const WaterBodyId body = body_ids[cell];
+      if (sheet_drawn (body))
+        members[body.value].push_back (static_cast<std::uint32_t> (cell));
     }
     spatial::LargeVector<std::uint32_t> reached (count, 0);
     std::uint32_t reaching = 0;
@@ -425,19 +432,21 @@ namespace moppe::terrain {
         rising.pop_back ();
         if (here.pour >= rim_ceiling)
           break;
-        const int x = static_cast<int> (here.cell % width);
         const int z = static_cast<int> (here.cell / width);
+        const int x =
+          static_cast<int> (here.cell - static_cast<std::size_t> (z) * width);
         const bool in_channel = within_channel (x, z);
+        const bool inside = x > 0 && x + 1 < width && z > 0 && z + 1 < height;
         bool weir = false;
-        for (int dz = -1; dz <= 1; ++dz)
+        for (int dz = -1; dz <= 1; ++dz) {
+          const int nz = inside ? z + dz : wrap_index (z + dz, height);
+          const std::size_t nz_row = static_cast<std::size_t> (nz) * width;
           for (int dx = -1; dx <= 1; ++dx) {
-            const int nx = wrap_index (x + dx, width);
-            const int nz = wrap_index (z + dz, height);
-            const std::uint32_t next =
-              static_cast<std::uint32_t> (nz * width + nx);
+            const int nx = inside ? x + dx : wrap_index (x + dx, width);
+            const std::uint32_t next = static_cast<std::uint32_t> (nz_row + nx);
             if (reached[next] == reaching)
               continue;
-            const SurfaceElevation ground = ground_at (nx, nz);
+            const SurfaceElevation ground = elevations[next];
             // Lower than the body ever stood and yet outside it: the far
             // side of its rim. Only the body's own outlet reach (or a
             // gentle sill right beside it) continues into the channel; any
@@ -461,6 +470,7 @@ namespace moppe::terrain {
             rising.push_back ({ pour, next });
             std::ranges::push_heap (rising, std::greater<> ());
           }
+        }
         if (weir)
           weirs.push_back (here.pour);
       }
@@ -567,64 +577,67 @@ namespace moppe::terrain {
         std::vector<SurfaceElevation> bed (length);
         std::vector<SurfaceElevation> thread (length);
         std::vector<WaterBodyId> body (length, no_water_body);
-        for (std::size_t point = 0; point < length; ++point) {
-          const RiverAlignmentPoint& center = points[point];
-          const RiverAlignmentPoint& before = points[point ? point - 1 : point];
-          const RiverAlignmentPoint& after =
-            points[point + 1 < length ? point + 1 : point];
-          const plan_displacement_t run_way =
-            place_of (after) - place_of (before);
-          const meters_t run = hypot (run_way);
-          const plan_direction_t tangent =
-            run > 1e-5f * u::m
-              ? plan_unit_direction (plan_value (run_way) / meters_value (run))
-              : plan_unit_direction (Vec2 (0.0f, 1.0f));
-          const plan_direction_t across_way = plan_unit_direction (
-            Vec2 (-plan_value (tangent).z (), plan_value (tangent).x ()));
-          const int reach_n = reach_samples[point];
-          const std::span<SurfaceElevation> across (
-            ground_samples.data () + first[point], 2 * reach_n + 1);
-          for (int sample = -reach_n; sample <= reach_n; ++sample) {
-            const meters_t offset = static_cast<float> (sample) * section_step;
-            const plan_position_t world =
-              place_of (center) + along (across_way, offset);
-            across[sample + reach_n] = sample_ground (world);
-            const std::size_t cell = cell_at (world);
-            if (still[cell])
-              still_samples[first[point] + sample + reach_n] = surface[cell];
+        parallel_for (length, 64, [&] (std::size_t p_begin, std::size_t p_end) {
+          for (std::size_t point = p_begin; point < p_end; ++point) {
+            const RiverAlignmentPoint& center = points[point];
+            const RiverAlignmentPoint& before =
+              points[point ? point - 1 : point];
+            const RiverAlignmentPoint& after =
+              points[point + 1 < length ? point + 1 : point];
+            const plan_displacement_t run_way =
+              place_of (after) - place_of (before);
+            const meters_t run = hypot (run_way);
+            const plan_direction_t tangent =
+              run > 1e-5f * u::m ? plan_unit_direction (plan_value (run_way) /
+                                                        meters_value (run))
+                                 : plan_unit_direction (Vec2 (0.0f, 1.0f));
+            const plan_direction_t across_way = plan_unit_direction (
+              Vec2 (-plan_value (tangent).z (), plan_value (tangent).x ()));
+            const int reach_n = reach_samples[point];
+            const std::span<SurfaceElevation> across (
+              ground_samples.data () + first[point], 2 * reach_n + 1);
+            for (int sample = -reach_n; sample <= reach_n; ++sample) {
+              const meters_t offset =
+                static_cast<float> (sample) * section_step;
+              const plan_position_t world =
+                place_of (center) + along (across_way, offset);
+              across[sample + reach_n] = sample_ground (world);
+              const std::size_t cell = cell_at (world);
+              if (still[cell])
+                still_samples[first[point] + sample + reach_n] = surface[cell];
+            }
+            int thalweg = reach_n;
+            const int search = std::min (thalweg_reach, spread_samples[point]);
+            for (int sample = reach_n - search; sample <= reach_n + search;
+                 ++sample)
+              if (across[sample] < across[thalweg])
+                thalweg = sample;
+            sections[point] = {
+              .ground = across,
+              .still = std::span<const SurfaceElevation> (still_samples)
+                         .subspan (first[point], 2 * reach_n + 1),
+              .step = section_step,
+              .centre = reach_n,
+              .thalweg = thalweg,
+              .spread = spread_samples[point]
+            };
+            bed[point] = across[thalweg];
+            // A river is at least a thread wide enough to see: the stage that
+            // wets the visible width about its thalweg, though in a cleft too
+            // narrow for that no deeper than a wader's knee.
+            thread[point] = std::clamp (
+              std::min (
+                across[std::max (0, thalweg - thread_samples)],
+                across[std::min (2 * reach_n, thalweg + thread_samples)]) -
+                0.08f * u::m,
+              bed[point] + 0.035f * u::m,
+              bed[point] + 0.35f * u::m);
+            discharge[point] = carried (center);
+            if (center.standing_water > 0.0f * proportion[one] ||
+                center.pooled > 0.25f * proportion[one])
+              body[point] = body_ids[cell_at (place_of (center))];
           }
-          int thalweg = reach_n;
-          const int search = std::min (thalweg_reach, spread_samples[point]);
-          for (int sample = reach_n - search; sample <= reach_n + search;
-               ++sample)
-            if (across[sample] < across[thalweg])
-              thalweg = sample;
-          sections[point] = {
-            .ground = across,
-            .still = std::span<const SurfaceElevation> (still_samples)
-                       .subspan (first[point], 2 * reach_n + 1),
-            .step = section_step,
-            .centre = reach_n,
-            .thalweg = thalweg,
-            .spread = spread_samples[point]
-          };
-          bed[point] = across[thalweg];
-          // A river is at least a thread wide enough to see: the stage that
-          // wets the visible width about its thalweg, though in a cleft too
-          // narrow for that no deeper than a wader's knee.
-          thread[point] = std::clamp (
-            std::min (
-              across[std::max (0, thalweg - thread_samples)],
-              across[std::min (2 * reach_n, thalweg + thread_samples)]) -
-              0.08f * u::m,
-            bed[point] + 0.035f * u::m,
-            bed[point] + 0.35f * u::m);
-          discharge[point] = carried (center);
-          if (center.standing_water > 0.0f * proportion[one] ||
-              center.pooled > 0.25f * proportion[one])
-            body[point] = census.body_at (CellIndex {
-              static_cast<std::uint32_t> (cell_at (place_of (center))) });
-        }
+        });
 
         // The levels, from the mouth upward. Each stands at the stage its
         // discharge needs over the water below; then a floor too flat to
@@ -839,80 +852,88 @@ namespace moppe::terrain {
     {
       MOPPE_PROFILE_ZONE ("watercourse.read_running_sections");
       const pace_t steepest = critical_pace (parameters);
-      for (const RiverReach& reach : rivers.reaches) {
-        auto& prepared = reach_points[reach.id];
-        const auto& points = reach.alignment.points;
-        const auto& sections = reach_sections[reach.id];
-        const std::size_t length = prepared.size ();
-        for (std::size_t point = 0; point < length; ++point) {
-          RunningPoint& running = prepared[point];
-          Wetted water = wetted (sections[point], running.level);
-          // Water with no bank to hold it is not standing there: it is the
-          // river only as far as a river spreads.
-          if (water.unbanked) {
-            Section within = sections[point];
-            const int margin = within.centre - within.spread;
-            within.ground =
-              within.ground.subspan (margin, 2 * within.spread + 1);
-            within.still = within.still.subspan (margin, 2 * within.spread + 1);
-            within.centre -= margin;
-            within.thalweg -= margin;
-            water = wetted (within, running.level);
+      parallel_for (
+        rivers.reaches.size (),
+        1,
+        [&] (std::size_t r_begin, std::size_t r_end) {
+          for (std::size_t ri = r_begin; ri < r_end; ++ri) {
+            const RiverReach& reach = rivers.reaches[ri];
+            auto& prepared = reach_points[reach.id];
+            const auto& points = reach.alignment.points;
+            const auto& sections = reach_sections[reach.id];
+            const std::size_t length = prepared.size ();
+            for (std::size_t point = 0; point < length; ++point) {
+              RunningPoint& running = prepared[point];
+              Wetted water = wetted (sections[point], running.level);
+              // Water with no bank to hold it is not standing there: it is the
+              // river only as far as a river spreads.
+              if (water.unbanked) {
+                Section within = sections[point];
+                const int margin = within.centre - within.spread;
+                within.ground =
+                  within.ground.subspan (margin, 2 * within.spread + 1);
+                within.still =
+                  within.still.subspan (margin, 2 * within.spread + 1);
+                within.centre -= margin;
+                within.thalweg -= margin;
+                water = wetted (within, running.level);
+              }
+              const discharge_t discharge = carried (points[point]);
+              running.left = water.left;
+              running.right = water.right;
+              // In a lake or the sea the river is a current, not a surface: it
+              // keeps the width it came with.
+              if (points[point].standing_water >= 0.5f * proportion[one]) {
+                const meters_t spread =
+                  static_cast<float> (sections[point].spread) *
+                  sections[point].step;
+                running.left = std::min (running.left, spread);
+                running.right = std::min (running.right, spread);
+              }
+              // How deep a stamped cell may stand over its ground: a modest
+              // margin over the section's own thalweg depth (bounded by
+              // depth_limit) so stamps never bridge a cliff or lower valley,
+              // while pooled basins keep their full pit depth.
+              running.depth = points[point].pooled > 0.25f * proportion[one]
+                                ? water.deepest + 0.5f * u::m
+                                : std::min (parameters.depth_limit,
+                                            water.deepest + 0.75f * u::m);
+              running.pace =
+                water.conveyance > 0.0f * pow<5, 2> (u::m)
+                  ? std::min (pace_t (discharge / water.conveyance), steepest)
+                  : steepest;
+              const std::size_t above = point >= 2 ? point - 2 : 0;
+              const std::size_t below = std::min (point + 2, length - 1);
+              const meters_t run =
+                points[below].distance - points[above].distance;
+              running.grade = run > 0.25f * u::m
+                                ? std::clamp (grade_t ((prepared[above].level -
+                                                        prepared[below].level) /
+                                                       run),
+                                              0.0f * grade[one],
+                                              2.0f * grade[one])
+                                : 0.0f * grade[one];
+            }
+            // A stamp covers the widest water near it, so a section that opens
+            // into a hollow is covered from the narrower ones beside it too.
+            std::vector<std::array<meters_t, 2>> wet (length);
+            for (std::size_t point = 0; point < length; ++point)
+              wet[point] = { prepared[point].left, prepared[point].right };
+            for (std::size_t point = 0; point < length; ++point) {
+              std::array<meters_t, 2> widest { no_length, no_length };
+              for (std::size_t other = point >= 3 ? point - 3 : 0;
+                   other < std::min (point + 4, length);
+                   ++other) {
+                widest[0] = std::max (widest[0], wet[other][0]);
+                widest[1] = std::max (widest[1], wet[other][1]);
+              }
+              prepared[point].left =
+                meters_t (widest[0] * prepared[point].source_profile);
+              prepared[point].right =
+                meters_t (widest[1] * prepared[point].source_profile);
+            }
           }
-          const discharge_t discharge = carried (points[point]);
-          running.left = water.left;
-          running.right = water.right;
-          // In a lake or the sea the river is a current, not a surface: it
-          // keeps the width it came with.
-          if (points[point].standing_water >= 0.5f * proportion[one]) {
-            const meters_t spread =
-              static_cast<float> (sections[point].spread) *
-              sections[point].step;
-            running.left = std::min (running.left, spread);
-            running.right = std::min (running.right, spread);
-          }
-          // How deep a stamped cell may stand over its ground: a modest
-          // margin over the section's own thalweg depth (bounded by
-          // depth_limit) so stamps never bridge a cliff or lower valley,
-          // while pooled basins keep their full pit depth.
-          running.depth =
-            points[point].pooled > 0.25f * proportion[one]
-              ? water.deepest + 0.5f * u::m
-              : std::min (parameters.depth_limit, water.deepest + 0.75f * u::m);
-          running.pace =
-            water.conveyance > 0.0f * pow<5, 2> (u::m)
-              ? std::min (pace_t (discharge / water.conveyance), steepest)
-              : steepest;
-          const std::size_t above = point >= 2 ? point - 2 : 0;
-          const std::size_t below = std::min (point + 2, length - 1);
-          const meters_t run = points[below].distance - points[above].distance;
-          running.grade = run > 0.25f * u::m
-                            ? std::clamp (grade_t ((prepared[above].level -
-                                                    prepared[below].level) /
-                                                   run),
-                                          0.0f * grade[one],
-                                          2.0f * grade[one])
-                            : 0.0f * grade[one];
-        }
-        // A stamp covers the widest water near it, so a section that opens
-        // into a hollow is covered from the narrower ones beside it too.
-        std::vector<std::array<meters_t, 2>> wet (length);
-        for (std::size_t point = 0; point < length; ++point)
-          wet[point] = { prepared[point].left, prepared[point].right };
-        for (std::size_t point = 0; point < length; ++point) {
-          std::array<meters_t, 2> widest { no_length, no_length };
-          for (std::size_t other = point >= 3 ? point - 3 : 0;
-               other < std::min (point + 4, length);
-               ++other) {
-            widest[0] = std::max (widest[0], wet[other][0]);
-            widest[1] = std::max (widest[1], wet[other][1]);
-          }
-          prepared[point].left =
-            meters_t (widest[0] * prepared[point].source_profile);
-          prepared[point].right =
-            meters_t (widest[1] * prepared[point].source_profile);
-        }
-      }
+        });
     }
 
     // The running surface at a cell is the stage of the section it lies in:
@@ -992,14 +1013,17 @@ namespace moppe::terrain {
           const int maximum_z = static_cast<int> (
             std::ceil (((std::max (start_z, end_z) + radius) / spacing_z)
                          .numerical_value_in (one)));
+          const bool inside_x = minimum_x >= 0 && maximum_x < width;
           for (int unwrapped_z = minimum_z; unwrapped_z <= maximum_z;
-               ++unwrapped_z)
+               ++unwrapped_z) {
+            const meters_t world_z =
+              static_cast<float> (unwrapped_z) * spacing_z;
+            const int z = wrap_index (unwrapped_z, height);
+            const std::size_t row_offset = static_cast<std::size_t> (z) * width;
             for (int unwrapped_x = minimum_x; unwrapped_x <= maximum_x;
                  ++unwrapped_x) {
               const meters_t world_x =
                 static_cast<float> (unwrapped_x) * spacing_x;
-              const meters_t world_z =
-                static_cast<float> (unwrapped_z) * spacing_z;
               // The cell's place in the segment's own frame: how far
               // along it, and how far to its left (negative) or right. A
               // segment owns the strip beside itself and a cell's reach
@@ -1029,10 +1053,11 @@ namespace moppe::terrain {
                 continue;
               const meters_t distance =
                 sqrt (from_x * from_x + from_z * from_z);
-              const int x = wrap_index (unwrapped_x, width);
-              const int z = wrap_index (unwrapped_z, height);
-              const std::size_t cell = static_cast<std::size_t> (z) * width + x;
-              const SurfaceElevation ground = ground_at (x, z);
+              const int x =
+                inside_x ? unwrapped_x : wrap_index (unwrapped_x, width);
+              const std::size_t cell =
+                row_offset + static_cast<std::size_t> (x);
+              const SurfaceElevation ground = elevations[cell];
               const SurfaceElevation wanted = lerp (start.level, end.level, t);
               const meters_t section_limit = lerp (start.depth, end.depth, t);
               const meters_t allowed_depth =
@@ -1076,28 +1101,30 @@ namespace moppe::terrain {
                 found.level = candidate;
               }
             }
+          }
         }
       }
-      for (std::size_t cell = 0; cell < count; ++cell)
-        settle_nearest (cell);
     }
 
     constexpr meters_t wet_margin = 0.005f * u::m;
-    for (std::size_t cell = 0; cell < count; ++cell) {
-      if (!(running_weight[cell] > 0.0f * blend_weight[one]))
-        continue;
-      // A current through still water calms its swell.
-      if (still[cell]) {
-        amplitude[cell] = 0.0f * wave_amplitude[one];
-        continue;
+    parallel_for (count, 16384, [&] (std::size_t begin, std::size_t end) {
+      for (std::size_t cell = begin; cell < end; ++cell) {
+        settle_nearest (cell);
+        if (!(running_weight[cell] > 0.0f * blend_weight[one]))
+          continue;
+        // A current through still water calms its swell.
+        if (still[cell]) {
+          amplitude[cell] = 0.0f * wave_amplitude[one];
+          continue;
+        }
+        const SurfaceElevation stands = surface_elevation_point (
+          meters_t (running_level[cell] / running_weight[cell]));
+        if (stands > elevations[cell] + wet_margin) {
+          surface[cell] = std::max (surface[cell], stands);
+          amplitude[cell] = 0.0f * wave_amplitude[one];
+        }
       }
-      const SurfaceElevation stands = surface_elevation_point (
-        meters_t (running_level[cell] / running_weight[cell]));
-      if (stands > elevations[cell] + wet_margin) {
-        surface[cell] = std::max (surface[cell], stands);
-        amplitude[cell] = 0.0f * wave_amplitude[one];
-      }
-    }
+    });
 
     // Beside still water a river's surface draws down to it: within a few
     // cells of a lake or the sea it stands no higher over that level than
@@ -1108,43 +1135,103 @@ namespace moppe::terrain {
       constexpr grade_t fall = 0.12f * grade[one];
       constexpr std::uint8_t reach = 4;
       const meters_t stride = std::min (spacing_x, spacing_z);
+      const meters_t step_rise = meters_t (fall * stride);
       const auto wet = [&] (std::size_t cell) {
         return surface[cell] > elevations[cell] + wet_margin;
       };
-      spatial::LargeVector<std::uint8_t> steps (count, 0);
-      spatial::LargeVector<SurfaceElevation> beside (
-        count, surface_elevation_point (0.0f * u::m));
-      spatial::LargeVector<std::uint32_t> front;
-      for (std::size_t cell = 0; cell < count; ++cell)
-        if (still[cell] && wet (cell)) {
-          beside[cell] = surface[cell];
-          front.push_back (static_cast<std::uint32_t> (cell));
-        }
-      for (std::size_t next = 0; next < front.size (); ++next) {
-        const std::uint32_t cell = front[next];
-        if (steps[cell] == reach)
-          continue;
-        const int x = static_cast<int> (cell % width);
-        const int z = static_cast<int> (cell / width);
-        for (int dz = -1; dz <= 1; ++dz)
-          for (int dx = -1; dx <= 1; ++dx) {
-            const std::size_t near =
-              static_cast<std::size_t> (wrap_index (z + dz, height)) * width +
-              wrap_index (x + dx, width);
-            if (still[near] || steps[near] || !wet (near))
-              continue;
-            steps[near] = steps[cell] + 1;
-            beside[near] = beside[cell];
-            front.push_back (static_cast<std::uint32_t> (near));
-            // Over ground that stands above the still water it is the
-            // depth that eases off, so a cascade keeps its bed wet down
-            // to the shore.
-            const SurfaceElevation ground = elevations[near];
-            surface[near] = std::min (surface[near],
-                                      std::max (beside[near], ground) +
-                                        meters_t (fall * stride) *
-                                          static_cast<float> (steps[near]));
+      struct DrawDownNode {
+        std::uint32_t cell;
+        SurfaceElevation beside;
+      };
+      // Only still wet cells adjacent to non-still wet water can seed the
+      // draw-down; skipping interior ocean cells avoids millions of no-op
+      // pops while preserving the exact wave-0 order.
+      constexpr std::size_t rows_per_block = 64;
+      const std::size_t block_count =
+        (grid.height () + rows_per_block - 1) / rows_per_block;
+      std::vector<std::vector<DrawDownNode>> block_seeds (block_count);
+      parallel_for (
+        block_count, 1, [&] (std::size_t b_begin, std::size_t b_end) {
+          for (std::size_t block = b_begin; block < b_end; ++block) {
+            const int z_begin = static_cast<int> (block * rows_per_block);
+            const int z_end = std::min (height, z_begin + 64);
+            auto& seeds = block_seeds[block];
+            for (int z = z_begin; z < z_end; ++z) {
+              const std::size_t row = static_cast<std::size_t> (z) * width;
+              const int z_prev = z > 0 ? z - 1 : height - 1;
+              const int z_next = z + 1 < height ? z + 1 : 0;
+              const std::size_t row_z[3] = {
+                static_cast<std::size_t> (z_prev) * width,
+                row,
+                static_cast<std::size_t> (z_next) * width
+              };
+              for (int x = 0; x < width; ++x) {
+                const std::size_t cell = row + static_cast<std::size_t> (x);
+                if (!still[cell] || !wet (cell))
+                  continue;
+                const int x_prev = x > 0 ? x - 1 : width - 1;
+                const int x_next = x + 1 < width ? x + 1 : 0;
+                const int cols[3] = { x_prev, x, x_next };
+                bool borders_running = false;
+                for (int dz = 0; dz < 3 && !borders_running; ++dz)
+                  for (int dx = 0; dx < 3; ++dx) {
+                    const std::size_t near =
+                      row_z[dz] + static_cast<std::size_t> (cols[dx]);
+                    if (!still[near] && wet (near)) {
+                      borders_running = true;
+                      break;
+                    }
+                  }
+                if (borders_running)
+                  seeds.push_back (
+                    { static_cast<std::uint32_t> (cell), surface[cell] });
+              }
+            }
           }
+        });
+
+      std::size_t seed_count = 0;
+      for (const auto& seeds : block_seeds)
+        seed_count += seeds.size ();
+      if (seed_count > 0) {
+        spatial::LargeVector<std::uint8_t> steps (count, 0);
+        spatial::LargeVector<DrawDownNode> front;
+        front.reserve (seed_count * 4);
+        for (const auto& seeds : block_seeds)
+          front.insert (front.end (), seeds.begin (), seeds.end ());
+        for (std::size_t next = 0; next < front.size (); ++next) {
+          const DrawDownNode node = front[next];
+          const std::uint8_t depth_step = steps[node.cell];
+          if (depth_step == reach)
+            continue;
+          const std::uint8_t next_step =
+            static_cast<std::uint8_t> (depth_step + 1);
+          const meters_t rise = step_rise * static_cast<float> (next_step);
+          const int z = static_cast<int> (node.cell / width);
+          const int x =
+            static_cast<int> (node.cell - static_cast<std::size_t> (z) * width);
+          const bool inside = x > 0 && x + 1 < width && z > 0 && z + 1 < height;
+          for (int dz = -1; dz <= 1; ++dz) {
+            const int nz = inside ? z + dz : wrap_index (z + dz, height);
+            const std::size_t nz_row = static_cast<std::size_t> (nz) * width;
+            for (int dx = -1; dx <= 1; ++dx) {
+              const int nx = inside ? x + dx : wrap_index (x + dx, width);
+              const std::size_t near = nz_row + static_cast<std::size_t> (nx);
+              if (still[near] || steps[near] || !wet (near))
+                continue;
+              steps[near] = next_step;
+              if (next_step < reach)
+                front.push_back (
+                  { static_cast<std::uint32_t> (near), node.beside });
+              // Over ground that stands above the still water it is the
+              // depth that eases off, so a cascade keeps its bed wet down
+              // to the shore.
+              const SurfaceElevation ground = elevations[near];
+              surface[near] =
+                std::min (surface[near], std::max (node.beside, ground) + rise);
+            }
+          }
+        }
       }
     }
 
@@ -1170,17 +1257,20 @@ namespace moppe::terrain {
     spatial::LargeVector<velocity_t> flow (count, still_water);
     {
       const speed_t fall_speed = parameters.waterfall_speed;
-      for (std::size_t cell = 0; cell < count; ++cell) {
-        const meters_t depth (surface[cell] - elevations[cell]);
-        if (!(flow_weight[cell] > no_discharge) || !(depth > wet_margin))
-          continue;
-        const auto share = 1.0f / flow_weight[cell];
-        const speed_t speed = speed_t (flow_pace[cell] * share * sqrt (depth)) +
-                              speed_t (fall_speed * flow_fall[cell] * share);
-        flow[cell] = velocity_of (speed_t (flow_x[cell] * share * speed),
-                                  speed_t (-flow_grade[cell] * share * speed),
-                                  speed_t (flow_z[cell] * share * speed));
-      }
+      parallel_for (count, 16384, [&] (std::size_t begin, std::size_t end) {
+        for (std::size_t cell = begin; cell < end; ++cell) {
+          const meters_t depth (surface[cell] - elevations[cell]);
+          if (!(flow_weight[cell] > no_discharge) || !(depth > wet_margin))
+            continue;
+          const auto share = 1.0f / flow_weight[cell];
+          const speed_t speed =
+            speed_t (flow_pace[cell] * share * sqrt (depth)) +
+            speed_t (fall_speed * flow_fall[cell] * share);
+          flow[cell] = velocity_of (speed_t (flow_x[cell] * share * speed),
+                                    speed_t (-flow_grade[cell] * share * speed),
+                                    speed_t (flow_z[cell] * share * speed));
+        }
+      });
     }
 
     // Where still water stands a step above the water next to it, over a
@@ -1192,67 +1282,127 @@ namespace moppe::terrain {
       const auto wet = [&] (std::size_t cell) {
         return surface[cell] > elevations[cell] + wet_margin;
       };
-      spatial::LargeVector<velocity_t> spills (count, still_water);
-      for (int z = 0; z < height; ++z)
-        for (int x = 0; x < width; ++x) {
-          const std::size_t cell = static_cast<std::size_t> (z) * width + x;
-          // Running water already descends its own grade; this is for
-          // water with no current to say so.
-          if (!wet (cell) || crosses (flow[cell]))
-            continue;
-          meters_t drop = least_drop;
-          int toward_x = 0;
-          int toward_z = 0;
-          for (int dz = -1; dz <= 1; ++dz)
-            for (int dx = -1; dx <= 1; ++dx) {
-              const std::size_t near =
-                static_cast<std::size_t> (wrap_index (z + dz, height)) * width +
-                wrap_index (x + dx, width);
-              if (near == cell || !wet (near) ||
-                  !(surface[cell] - surface[near] > drop))
-                continue;
-              drop = meters_t (surface[cell] - surface[near]);
-              toward_x = dx;
-              toward_z = dz;
+      struct SpillEvent {
+        std::uint32_t cell;
+        std::uint32_t below;
+        velocity_t spill;
+      };
+      constexpr std::size_t rows_per_block = 64;
+      const std::size_t block_count =
+        (grid.height () + rows_per_block - 1) / rows_per_block;
+      std::vector<std::vector<SpillEvent>> block_events (block_count);
+      parallel_for (
+        block_count, 1, [&] (std::size_t b_begin, std::size_t b_end) {
+          for (std::size_t block = b_begin; block < b_end; ++block) {
+            const int z_begin = static_cast<int> (block * rows_per_block);
+            const int z_end = std::min (height, z_begin + 64);
+            auto& events = block_events[block];
+            for (int z = z_begin; z < z_end; ++z) {
+              const std::size_t row = static_cast<std::size_t> (z) * width;
+              const int z_prev = z > 0 ? z - 1 : height - 1;
+              const int z_next = z + 1 < height ? z + 1 : 0;
+              const std::size_t row_z[3] = {
+                static_cast<std::size_t> (z_prev) * width,
+                row,
+                static_cast<std::size_t> (z_next) * width
+              };
+              for (int x = 0; x < width; ++x) {
+                const std::size_t cell = row + static_cast<std::size_t> (x);
+                // Running water already descends its own grade; this is for
+                // water with no current to say so.
+                if (!wet (cell) || crosses (flow[cell]))
+                  continue;
+                const int x_prev = x > 0 ? x - 1 : width - 1;
+                const int x_next = x + 1 < width ? x + 1 : 0;
+                const int cols[3] = { x_prev, x, x_next };
+                meters_t drop = least_drop;
+                int toward_x = 0;
+                int toward_z = 0;
+                std::size_t below = cell;
+                for (int dz = -1; dz <= 1; ++dz) {
+                  const std::size_t nz_row = row_z[dz + 1];
+                  for (int dx = -1; dx <= 1; ++dx) {
+                    const std::size_t near =
+                      nz_row + static_cast<std::size_t> (cols[dx + 1]);
+                    if (near == cell || !wet (near) ||
+                        !(surface[cell] - surface[near] > drop))
+                      continue;
+                    drop = meters_t (surface[cell] - surface[near]);
+                    toward_x = dx;
+                    toward_z = dz;
+                    below = near;
+                  }
+                }
+                if (toward_x == 0 && toward_z == 0)
+                  continue;
+                const meters_t run_x =
+                  static_cast<float> (toward_x) * spacing_x;
+                const meters_t run_z =
+                  static_cast<float> (toward_z) * spacing_z;
+                const meters_t run = sqrt (run_x * run_x + run_z * run_z);
+                const speed_t speed =
+                  std::min (speed_t (sqrt (2.0f * standard_gravity * drop)),
+                            5.0f * u::m / u::s);
+                const velocity_t spill =
+                  velocity_of (speed_t (speed * run_x / run),
+                               speed_t (-speed * std::min (grade_t (drop / run),
+                                                           1.0f * grade[one])),
+                               speed_t (speed * run_z / run));
+                events.push_back ({ static_cast<std::uint32_t> (cell),
+                                    static_cast<std::uint32_t> (below),
+                                    spill });
+              }
             }
-          if (toward_x == 0 && toward_z == 0)
-            continue;
-          const meters_t run_x = static_cast<float> (toward_x) * spacing_x;
-          const meters_t run_z = static_cast<float> (toward_z) * spacing_z;
-          const meters_t run = sqrt (run_x * run_x + run_z * run_z);
-          const speed_t speed =
-            std::min (speed_t (sqrt (2.0f * standard_gravity * drop)),
-                      5.0f * u::m / u::s);
-          const velocity_t spill =
-            velocity_of (speed_t (speed * run_x / run),
-                         speed_t (-speed * std::min (grade_t (drop / run),
-                                                     1.0f * grade[one])),
-                         speed_t (speed * run_z / run));
-          // The lip and the water it lands in both.
-          spills[cell] = spill;
-          const std::size_t below =
-            static_cast<std::size_t> (wrap_index (z + toward_z, height)) *
-              width +
-            wrap_index (x + toward_x, width);
-          const speed_t landing = rising_of (spills[below]);
+          }
+        });
+
+      std::size_t event_count = 0;
+      for (const auto& events : block_events)
+        event_count += events.size ();
+      if (event_count > 0) {
+        std::vector<std::uint32_t> touched;
+        touched.reserve (event_count * 2);
+        for (const auto& events : block_events)
+          for (const SpillEvent& event : events) {
+            touched.push_back (event.cell);
+            touched.push_back (event.below);
+          }
+        std::sort (touched.begin (), touched.end ());
+        touched.erase (std::unique (touched.begin (), touched.end ()),
+                       touched.end ());
+        std::vector<velocity_t> touched_spills (touched.size (), still_water);
+        const auto index_of = [&] (std::uint32_t cell) -> std::size_t {
+          return static_cast<std::size_t> (
+            std::lower_bound (touched.begin (), touched.end (), cell) -
+            touched.begin ());
+        };
+        for (const auto& events : block_events)
+          for (const SpillEvent& event : events) {
+            // The lip and the water it lands in both.
+            touched_spills[index_of (event.cell)] = event.spill;
+            velocity_t& landing_slot = touched_spills[index_of (event.below)];
+            const speed_t landing = rising_of (landing_slot);
+            const speed_t falling = rising_of (event.spill);
+            if (landing > 0.5f * falling)
+              landing_slot = event.spill * 0.5f;
+          }
+        for (std::size_t i = 0; i < touched.size (); ++i) {
+          const velocity_t& spill = touched_spills[i];
           const speed_t falling = rising_of (spill);
-          if (landing > 0.5f * falling)
-            spills[below] = spill * 0.5f;
+          if (falling >= 0.0f * u::m / u::s)
+            continue;
+          const std::size_t cell = touched[i];
+          // A current already there keeps its heading and takes the fall.
+          const velocity_t current = flow[cell];
+          if (crosses (current)) {
+            const Vec3& across = velocity_value (current);
+            flow[cell] = velocity_of (across[0] * (u::m / u::s),
+                                      std::min (rising_of (current), falling),
+                                      across[2] * (u::m / u::s));
+          } else {
+            flow[cell] = spill;
+          }
         }
-      for (std::size_t cell = 0; cell < count; ++cell) {
-        const velocity_t& spill = spills[cell];
-        const speed_t falling = rising_of (spill);
-        if (falling >= 0.0f * u::m / u::s)
-          continue;
-        // A current already there keeps its heading and takes the fall.
-        const velocity_t current = flow[cell];
-        if (crosses (current)) {
-          const Vec3& across = velocity_value (current);
-          flow[cell] = velocity_of (across[0] * (u::m / u::s),
-                                    std::min (rising_of (current), falling),
-                                    across[2] * (u::m / u::s));
-        } else
-          flow[cell] = spill;
       }
     }
 
@@ -1265,28 +1415,45 @@ namespace moppe::terrain {
     // across the sill and hanging in the air over the lower body.
     {
       constexpr meters_t dry_margin = 1e-6f * u::m;
-      spatial::LargeVector<SurfaceElevation> signed_surface = surface;
-      for (int y = 0; y < height; ++y)
-        for (int x = 0; x < width; ++x) {
-          const std::size_t cell = static_cast<std::size_t> (y) * width + x;
-          const SurfaceElevation ground = ground_at (x, y);
-          if (surface[cell] - ground > dry_margin)
-            continue;
-          SurfaceElevation lowest_wet = nowhere_still;
-          for (int dy = -1; dy <= 1; ++dy)
-            for (int dx = -1; dx <= 1; ++dx) {
-              if (dx == 0 && dy == 0)
+      spatial::LargeVector<SurfaceElevation> signed_surface (count);
+      parallel_for (
+        grid.height (), 16, [&] (std::size_t y_begin, std::size_t y_end) {
+          for (std::size_t y = y_begin; y < y_end; ++y) {
+            const std::size_t row = y * width;
+            const std::size_t y_prev = y > 0 ? y - 1 : grid.height () - 1;
+            const std::size_t y_next = y + 1 < grid.height () ? y + 1 : 0;
+            const std::size_t row_y[3] = { y_prev * width,
+                                           row,
+                                           y_next * width };
+            for (int x = 0; x < width; ++x) {
+              const std::size_t cell = row + static_cast<std::size_t> (x);
+              const SurfaceElevation ground = elevations[cell];
+              if (surface[cell] - ground > dry_margin) {
+                signed_surface[cell] = surface[cell];
                 continue;
-              const int nx = wrap_index (x + dx, width);
-              const int ny = wrap_index (y + dy, height);
-              const std::size_t neighbor =
-                static_cast<std::size_t> (ny) * width + nx;
-              if (surface[neighbor] - ground_at (nx, ny) > dry_margin)
-                lowest_wet = std::min (lowest_wet, surface[neighbor]);
+              }
+              const int x_prev = x > 0 ? x - 1 : width - 1;
+              const int x_next = x + 1 < width ? x + 1 : 0;
+              const int cols[3] = { x_prev, x, x_next };
+              SurfaceElevation lowest_wet = nowhere_still;
+              for (int dy = 0; dy < 3; ++dy) {
+                const std::size_t ny_row = row_y[dy];
+                for (int dx = 0; dx < 3; ++dx) {
+                  if (dx == 1 && dy == 1)
+                    continue;
+                  const std::size_t neighbor =
+                    ny_row + static_cast<std::size_t> (cols[dx]);
+                  if (surface[neighbor] - elevations[neighbor] > dry_margin)
+                    lowest_wet = std::min (lowest_wet, surface[neighbor]);
+                }
+              }
+              signed_surface[cell] =
+                std::isfinite (surface_elevation_value (lowest_wet))
+                  ? std::min (lowest_wet, ground - dry_margin)
+                  : surface[cell];
             }
-          if (std::isfinite (surface_elevation_value (lowest_wet)))
-            signed_surface[cell] = std::min (lowest_wet, ground - dry_margin);
-        }
+          }
+        });
       // Running water that steps diagonally from one wet cell to the next
       // passes between two dry ones, and read from their levels below their
       // banks the bilinear field pinches shut at the corner: a stream no
@@ -1300,48 +1467,65 @@ namespace moppe::terrain {
         return wet (cell) && flow_weight[cell] > no_discharge && !still[cell];
       };
       constexpr meters_t max_bank_lift = 0.8f * u::m;
-      for (int z = 0; z < height; ++z)
-        for (int x = 0; x < width; ++x) {
-          const int right = wrap_index (x + 1, width);
-          const int below = wrap_index (z + 1, height);
-          const std::size_t corner[4] = {
-            static_cast<std::size_t> (z) * width + x,
-            static_cast<std::size_t> (z) * width + right,
-            static_cast<std::size_t> (below) * width + right,
-            static_cast<std::size_t> (below) * width + x
-          };
-          for (int diagonal = 0; diagonal < 2; ++diagonal) {
-            const std::size_t a = corner[diagonal];
-            const std::size_t b = corner[diagonal + 2];
-            const std::size_t c = corner[diagonal + 1];
-            const std::size_t d = corner[(diagonal + 3) % 4];
-            if (!running (a) || !running (b) || wet (c) || wet (d))
-              continue;
-            if (abs (meters_t (surface[a] - surface[b])) > 2.0f * max_bank_lift)
-              continue;
-            const SurfaceElevation mid = halfway (surface[a], surface[b]);
-            const SurfaceElevation floor_wet =
-              std::min (surface[a], surface[b]);
-            for (const std::size_t bank : { c, d })
-              if (elevations[bank] <= mid + max_bank_lift &&
-                  signed_surface[bank] >= floor_wet - max_bank_lift)
-                signed_surface[bank] = std::max (signed_surface[bank],
-                                                 elevations[bank] - dry_margin);
+      constexpr std::size_t rows_per_block = 64;
+      const std::size_t block_count =
+        (grid.height () + rows_per_block - 1) / rows_per_block;
+      std::vector<std::vector<std::uint32_t>> block_lifts (block_count);
+      parallel_for (
+        block_count, 1, [&] (std::size_t b_begin, std::size_t b_end) {
+          for (std::size_t block = b_begin; block < b_end; ++block) {
+            const int z_begin = static_cast<int> (block * rows_per_block);
+            const int z_end = std::min (height, z_begin + 64);
+            auto& lifts = block_lifts[block];
+            for (int z = z_begin; z < z_end; ++z) {
+              const std::size_t row = static_cast<std::size_t> (z) * width;
+              const std::size_t below_row =
+                static_cast<std::size_t> (z + 1 < height ? z + 1 : 0) * width;
+              for (int x = 0; x < width; ++x) {
+                const std::size_t right =
+                  static_cast<std::size_t> (x + 1 < width ? x + 1 : 0);
+                const std::size_t corner[4] = {
+                  row + static_cast<std::size_t> (x),
+                  row + right,
+                  below_row + right,
+                  below_row + static_cast<std::size_t> (x)
+                };
+                for (int diagonal = 0; diagonal < 2; ++diagonal) {
+                  const std::size_t a = corner[diagonal];
+                  const std::size_t b = corner[diagonal + 2];
+                  const std::size_t c = corner[diagonal + 1];
+                  const std::size_t d = corner[(diagonal + 3) % 4];
+                  if (!running (a) || !running (b) || wet (c) || wet (d))
+                    continue;
+                  if (abs (meters_t (surface[a] - surface[b])) >
+                      2.0f * max_bank_lift)
+                    continue;
+                  const SurfaceElevation mid = halfway (surface[a], surface[b]);
+                  const SurfaceElevation floor_wet =
+                    std::min (surface[a], surface[b]);
+                  for (const std::size_t bank : { c, d })
+                    if (elevations[bank] <= mid + max_bank_lift &&
+                        signed_surface[bank] >= floor_wet - max_bank_lift)
+                      lifts.push_back (static_cast<std::uint32_t> (bank));
+                }
+              }
+            }
           }
-        }
+        });
+      for (const auto& lifts : block_lifts)
+        for (const std::uint32_t bank : lifts)
+          signed_surface[bank] =
+            std::max (signed_surface[bank], elevations[bank] - dry_margin);
       surface = std::move (signed_surface);
     }
 
-    WaterSheets sheets (grid);
-    auto& sheet_elevations = spatial::get<surface_elevation> (sheets);
-    auto& amplitudes = spatial::get<wave_amplitude> (sheets);
-    auto& velocities = spatial::get<water_velocity> (sheets);
-    for (std::size_t cell = 0; cell < count; ++cell) {
-      sheet_elevations[cell] = surface[cell];
-      amplitudes[cell] = amplitude[cell];
-      velocities[cell] =
-        velocity_value (flow[cell]) * water_velocity[u::m / u::s];
-    }
-    return sheets;
+    spatial::LargeVector<WaterVelocity> velocities (count);
+    parallel_for (count, 16384, [&] (std::size_t begin, std::size_t end) {
+      for (std::size_t cell = begin; cell < end; ++cell)
+        velocities[cell] =
+          velocity_value (flow[cell]) * water_velocity[u::m / u::s];
+    });
+    return WaterSheets (
+      grid, std::move (surface), std::move (amplitude), std::move (velocities));
   }
 }
