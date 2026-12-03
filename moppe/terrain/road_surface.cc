@@ -195,27 +195,28 @@ namespace moppe::terrain {
       const std::size_t n = points.size ();
       if (n < 2)
         return;
-      // The tangent of half the bend at a point between two segments,
-      // positive turning left: a row's number for the GPU.
-      const auto bend =
-        [&] (std::size_t before, std::size_t at, std::size_t after) {
-          const Vec2 u = plan_value (points[at] - points[before]);
-          const Vec2 v = plan_value (points[after] - points[at]);
-          const float cross = u.x () * v.z () - u.z () * v.x ();
-          const float dot = u.x () * v.x () + u.z () * v.z ();
-          const float lengths = moppe::hypot (u) * moppe::hypot (v);
-          // tan (t / 2) = sin t / (1 + cos t); a hairpin's is held to that
-          // of a right angle.
-          return lengths > 0.0f
-                   ? std::clamp (cross /
-                                   std::max (lengths + dot, 1e-3f * lengths),
-                                 -1.0f,
-                                 1.0f)
-                   : 0.0f;
-        };
+      // The tangent of half the bend between two consecutive segment vectors,
+      // positive turning left: a row's number for the GPU. Taking the segment
+      // vectors directly handles both closed rings and torus-wrapping loops.
+      const auto bend = [] (Vec2 u, Vec2 v) {
+        const float cross = u.x () * v.z () - u.z () * v.x ();
+        const float dot = u.x () * v.x () + u.z () * v.z ();
+        const float lengths = moppe::hypot (u) * moppe::hypot (v);
+        // tan (t / 2) = sin t / (1 + cos t); a hairpin's is held to that
+        // of a right angle.
+        return lengths > 0.0f ? std::clamp (cross / std::max (lengths + dot,
+                                                              1e-3f * lengths),
+                                            -1.0f,
+                                            1.0f)
+                              : 0.0f;
+      };
+      const auto step_vec = [&] (std::size_t i) {
+        return plan_value (points[i] - points[i - 1]);
+      };
       const auto height = [&] (std::size_t i) {
         return heights.empty () ? 0.0f : surface_elevation_value (heights[i]);
       };
+      const bool wraps = closed && n >= 3;
       meters_t along = 0.0f * u::m;
       for (std::size_t i = 1; i < n; ++i) {
         const plan_displacement_t step = points[i] - points[i - 1];
@@ -224,17 +225,21 @@ namespace moppe::terrain {
         const plan_position_t b = a + step;
         const auto segment =
           static_cast<std::uint32_t> (m_rows.size () / rows_per_segment);
+        const float kind = kind_of (i);
+        if (kind == 2.0f)
+          m_has_bridges = true;
         m_rows.push_back ({ plan_value (a).x (),
                             plan_value (a).z (),
                             plan_value (b).x (),
                             plan_value (b).z () });
         m_rows.push_back (
-          { height (i - 1), height (i), meters_value (along), kind_of (i) });
-        m_rows.push_back ({ i > 1    ? bend (i - 2, i - 1, i)
-                            : closed ? bend (n - 2, 0, 1)
-                                     : 0.0f,
-                            i + 1 < n ? bend (i - 1, i, i + 1)
-                            : closed  ? bend (n - 2, n - 1, 1)
+          { height (i - 1), height (i), meters_value (along), kind });
+        const Vec2 cur = plan_value (step);
+        m_rows.push_back ({ i > 1   ? bend (step_vec (i - 1), cur)
+                            : wraps ? bend (step_vec (n - 1), cur)
+                                    : 0.0f,
+                            i + 1 < n ? bend (cur, step_vec (i + 1))
+                            : wraps   ? bend (cur, step_vec (1))
                                       : 0.0f,
                             0.0f,
                             0.0f });
@@ -274,7 +279,7 @@ namespace moppe::terrain {
                  : paved[r]                                ? paved_row
                                                            : road_row;
         },
-        false);
+        road.loop);
     }
     for (const RoadTurning& turning : road_turnings (network, period))
       if (!turning.heights.empty ())
@@ -396,6 +401,8 @@ namespace moppe::terrain {
   void RoadSurface::place_guardrails (const RoadNetwork& network,
                                       const ElevationField& field) {
     m_guardrails.clear ();
+    m_guardrail_spans.clear ();
+    m_guardrail_index.clear ();
     const meters_t tread = m_formation.half_width + m_formation.shoulder;
     // The field takes the point as it lies along the road, unwrapped.
     const auto drawn = [&] (plan_position_t at) {
@@ -477,8 +484,11 @@ namespace moppe::terrain {
           run.posts.clear ();
         };
         for (std::size_t i = 0; i < n; ++i) {
-          const bool on = valid[i] && (wanted[i] || (i > 0 && wanted[i - 1]) ||
-                                       (i + 1 < n && wanted[i + 1]));
+          const bool prev_wanted =
+            i > 0 ? wanted[i - 1] : (road.loop && n > 1 && wanted[n - 1]);
+          const bool next_wanted =
+            i + 1 < n ? wanted[i + 1] : (road.loop && n > 1 && wanted[0]);
+          const bool on = valid[i] && (wanted[i] || prev_wanted || next_wanted);
           if (!on) {
             flush ();
             continue;
@@ -491,5 +501,143 @@ namespace moppe::terrain {
         flush ();
       }
     }
+    if (m_guardrails.empty () || m_buckets_x <= 0 || m_buckets_z <= 0)
+      return;
+    std::vector<std::vector<std::uint32_t>> buckets (
+      static_cast<std::size_t> (m_buckets_x) * m_buckets_z);
+    const meters_t cell_x = bucket_x ();
+    const meters_t cell_z = bucket_z ();
+    const auto cell = [] (meters_t at, meters_t side) {
+      return static_cast<int> (
+        std::floor ((at / side).numerical_value_in (one)));
+    };
+    for (std::size_t r = 0; r < m_guardrails.size (); ++r) {
+      const Guardrail& run = m_guardrails[r];
+      for (std::size_t i = 1; i < run.posts.size (); ++i) {
+        const auto span_index =
+          static_cast<std::uint32_t> (m_guardrail_spans.size ());
+        m_guardrail_spans.push_back (
+          { static_cast<std::uint32_t> (r), static_cast<std::uint32_t> (i) });
+        const plan_position_t a = into_period (run.posts[i - 1].at, m_period);
+        const plan_position_t b = a + (run.posts[i].at - run.posts[i - 1].at);
+        const int x0 =
+          cell (std::min (x_of (a), x_of (b)) - guardrail_spacing, cell_x);
+        const int x1 =
+          cell (std::max (x_of (a), x_of (b)) + guardrail_spacing, cell_x);
+        const int z0 =
+          cell (std::min (z_of (a), z_of (b)) - guardrail_spacing, cell_z);
+        const int z1 =
+          cell (std::max (z_of (a), z_of (b)) + guardrail_spacing, cell_z);
+        for (int z = z0; z <= z1; ++z)
+          for (int x = x0; x <= x1; ++x)
+            buckets[static_cast<std::size_t> (wrap_index (z, m_buckets_z)) *
+                      m_buckets_x +
+                    static_cast<std::size_t> (wrap_index (x, m_buckets_x))]
+              .push_back (span_index);
+      }
+    }
+    m_guardrail_index.reserve (2 * buckets.size () + m_guardrail_spans.size ());
+    std::uint32_t offset = static_cast<std::uint32_t> (2 * buckets.size ());
+    for (const auto& bucket : buckets) {
+      m_guardrail_index.push_back (offset);
+      m_guardrail_index.push_back (static_cast<std::uint32_t> (bucket.size ()));
+      offset += static_cast<std::uint32_t> (bucket.size ());
+    }
+    for (const auto& bucket : buckets)
+      m_guardrail_index.insert (
+        m_guardrail_index.end (), bucket.begin (), bucket.end ());
+  }
+
+  std::vector<std::uint32_t>
+  RoadSurface::bridge_segments_near (plan_position_t centre,
+                                     meters_t half_extent) const {
+    std::vector<std::uint32_t> result;
+    if (!m_has_bridges || empty () || m_buckets_x <= 0 || m_buckets_z <= 0)
+      return result;
+    const meters_t extent = std::max (half_extent, 0.0f * u::m);
+    const plan_position_t wrapped = into_period (centre, m_period);
+    const meters_t cell_x = bucket_x ();
+    const meters_t cell_z = bucket_z ();
+    int x0 = static_cast<int> (std::floor (
+      ((x_of (wrapped) - extent) / cell_x).numerical_value_in (one)));
+    int x1 = static_cast<int> (std::floor (
+      ((x_of (wrapped) + extent) / cell_x).numerical_value_in (one)));
+    int z0 = static_cast<int> (std::floor (
+      ((z_of (wrapped) - extent) / cell_z).numerical_value_in (one)));
+    int z1 = static_cast<int> (std::floor (
+      ((z_of (wrapped) + extent) / cell_z).numerical_value_in (one)));
+    if (x1 - x0 + 1 >= m_buckets_x) {
+      x0 = 0;
+      x1 = m_buckets_x - 1;
+    }
+    if (z1 - z0 + 1 >= m_buckets_z) {
+      z0 = 0;
+      z1 = m_buckets_z - 1;
+    }
+    for (int z = z0; z <= z1; ++z) {
+      const std::size_t row =
+        static_cast<std::size_t> (wrap_index (z, m_buckets_z)) * m_buckets_x;
+      for (int x = x0; x <= x1; ++x) {
+        const std::size_t slot =
+          row + static_cast<std::size_t> (wrap_index (x, m_buckets_x));
+        const std::uint32_t offset = m_index[2 * slot];
+        const std::uint32_t count = m_index[2 * slot + 1];
+        for (std::uint32_t k = 0; k < count; ++k) {
+          const std::uint32_t s = m_index[offset + k];
+          if (m_rows[rows_per_segment * s + 1][3] == 2.0f)
+            result.push_back (s);
+        }
+      }
+    }
+    std::sort (result.begin (), result.end ());
+    result.erase (std::unique (result.begin (), result.end ()), result.end ());
+    return result;
+  }
+
+  std::vector<RoadSurface::GuardrailSpan>
+  RoadSurface::guardrail_spans_near (plan_position_t centre,
+                                     meters_t half_extent) const {
+    std::vector<GuardrailSpan> result;
+    if (m_guardrail_spans.empty () || m_buckets_x <= 0 || m_buckets_z <= 0)
+      return result;
+    const meters_t extent = std::max (half_extent, 0.0f * u::m);
+    const plan_position_t wrapped = into_period (centre, m_period);
+    const meters_t cell_x = bucket_x ();
+    const meters_t cell_z = bucket_z ();
+    int x0 = static_cast<int> (std::floor (
+      ((x_of (wrapped) - extent) / cell_x).numerical_value_in (one)));
+    int x1 = static_cast<int> (std::floor (
+      ((x_of (wrapped) + extent) / cell_x).numerical_value_in (one)));
+    int z0 = static_cast<int> (std::floor (
+      ((z_of (wrapped) - extent) / cell_z).numerical_value_in (one)));
+    int z1 = static_cast<int> (std::floor (
+      ((z_of (wrapped) + extent) / cell_z).numerical_value_in (one)));
+    if (x1 - x0 + 1 >= m_buckets_x) {
+      x0 = 0;
+      x1 = m_buckets_x - 1;
+    }
+    if (z1 - z0 + 1 >= m_buckets_z) {
+      z0 = 0;
+      z1 = m_buckets_z - 1;
+    }
+    std::vector<std::uint32_t> ids;
+    for (int z = z0; z <= z1; ++z) {
+      const std::size_t row =
+        static_cast<std::size_t> (wrap_index (z, m_buckets_z)) * m_buckets_x;
+      for (int x = x0; x <= x1; ++x) {
+        const std::size_t slot =
+          row + static_cast<std::size_t> (wrap_index (x, m_buckets_x));
+        const std::uint32_t offset = m_guardrail_index[2 * slot];
+        const std::uint32_t count = m_guardrail_index[2 * slot + 1];
+        for (std::uint32_t k = 0; k < count; ++k)
+          ids.push_back (m_guardrail_index[offset + k]);
+      }
+    }
+    std::sort (ids.begin (), ids.end ());
+    ids.erase (std::unique (ids.begin (), ids.end ()), ids.end ());
+    result.reserve (ids.size ());
+    for (const std::uint32_t id : ids)
+      result.push_back (m_guardrail_spans[id]);
+    return result;
   }
 }

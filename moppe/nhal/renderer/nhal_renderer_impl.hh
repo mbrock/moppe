@@ -260,9 +260,13 @@ namespace moppe::nhal {
       std::vector<ChunkDraw> chunks;
       render::Renderer::RoadSetup road_setup {};
       Buffer road_rows, road_index, no_roads;
-      // The segments' rows on the CPU too, to choose those near the
-      // camera that the road ribbon lays again; and the ribbon's strips.
+      // The segments' rows and bucket index on the CPU too, to gather only
+      // those near the camera for one instanced road-ribbon draw.
       std::vector<std::array<float, 4>> road_segments;
+      std::vector<std::uint32_t> road_buckets;
+      std::vector<std::uint32_t> ribbon_seen;
+      std::uint32_t ribbon_stamp = 0;
+      std::vector<std::array<float, 4>> ribbon_instances;
       Buffer ribbon_indices;
       std::uint32_t ribbon_index_count = 0;
     };

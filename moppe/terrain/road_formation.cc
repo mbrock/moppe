@@ -120,33 +120,92 @@ namespace moppe::terrain {
 
     // Bounds every value within `grade` per metre of each bound given:
     // below by the highest of `lower`'s cones, above by the lowest of
-    // `upper`'s. Two passes, as each cone only widens along the line.
+    // `upper`'s. Two passes, as each cone only widens along the line; a
+    // closed loop runs each direction twice across its seam so cones wrap
+    // cleanly.
     void cones (std::span<const meters_t> along,
                 std::vector<SurfaceElevation>& lower,
                 std::vector<SurfaceElevation>& upper,
-                grade_t grade) {
+                grade_t grade,
+                bool loop = false) {
       const std::size_t n = along.size ();
-      for (std::size_t i = 1; i < n; ++i) {
-        const ElevationChange climb = rise (grade, along[i] - along[i - 1]);
-        lower[i] = std::max (lower[i], lower[i - 1] - climb);
-        upper[i] = std::min (upper[i], upper[i - 1] + climb);
+      if (n < 2)
+        return;
+      const auto sync = [&] {
+        if (!loop)
+          return;
+        lower[0] = lower[n - 1] = std::max (lower[0], lower[n - 1]);
+        upper[0] = upper[n - 1] = std::min (upper[0], upper[n - 1]);
+      };
+      const int passes = loop ? 2 : 1;
+      for (int pass = 0; pass < passes; ++pass) {
+        sync ();
+        for (std::size_t i = 1; i < n; ++i) {
+          const ElevationChange climb = rise (grade, along[i] - along[i - 1]);
+          lower[i] = std::max (lower[i], lower[i - 1] - climb);
+          upper[i] = std::min (upper[i], upper[i - 1] + climb);
+        }
       }
-      for (std::size_t i = n - 1; i-- > 0;) {
-        const ElevationChange climb = rise (grade, along[i + 1] - along[i]);
-        lower[i] = std::max (lower[i], lower[i + 1] - climb);
-        upper[i] = std::min (upper[i], upper[i + 1] + climb);
+      for (int pass = 0; pass < passes; ++pass) {
+        sync ();
+        for (std::size_t i = n - 1; i-- > 0;) {
+          const ElevationChange climb = rise (grade, along[i + 1] - along[i]);
+          lower[i] = std::max (lower[i], lower[i + 1] - climb);
+          upper[i] = std::min (upper[i], upper[i + 1] + climb);
+        }
       }
+      sync ();
     }
 
     // A mean over `half` either way along the line, nearer the ends over
-    // less. Averaging keeps any bound on the grade, so the eased profile
-    // climbs no steeper than the one it eases.
+    // less (or wrapped across the seam for a closed loop). Averaging keeps
+    // any bound on the grade, so the eased profile climbs no steeper than
+    // the one it eases.
     std::vector<SurfaceElevation>
     ease_profile (std::span<const meters_t> along,
                   std::span<const SurfaceElevation> values,
-                  meters_t half) {
+                  meters_t half,
+                  bool loop = false) {
       const std::size_t n = values.size ();
+      if (n < 2)
+        return { values.begin (), values.end () };
       std::vector<SurfaceElevation> result (n);
+      if (loop) {
+        const meters_t total = along.back () - along.front ();
+        if (total <= 0.0f * u::m)
+          return { values.begin (), values.end () };
+        const int span = static_cast<int> (n - 1);
+        const meters_t reach = std::min (half, 0.5f * total);
+        const auto along_at = [&] (int k) {
+          const int q = k >= 0 ? k / span : -((-k + span - 1) / span);
+          const int r = k - q * span;
+          return along[static_cast<std::size_t> (r)] +
+                 total * static_cast<float> (q);
+        };
+        const auto value_at = [&] (int k) {
+          const int r = ((k % span) + span) % span;
+          return surface_elevation_value (values[static_cast<std::size_t> (r)]);
+        };
+        int first = 0;
+        while (first > -span &&
+               along_at (first - 1) >= along[0] - reach - 1e-3f * u::m)
+          --first;
+        int last = first;
+        double sum = 0.0;
+        for (int i = 0; i < span; ++i) {
+          const meters_t at = along[static_cast<std::size_t> (i)];
+          while (last < first + span &&
+                 along_at (last) <= at + reach + 1e-3f * u::m)
+            sum += value_at (last++);
+          while (first < last && along_at (first) < at - reach - 1e-3f * u::m)
+            sum -= value_at (first++);
+          result[static_cast<std::size_t> (i)] = surface_elevation_point (
+            static_cast<float> (sum / static_cast<double> (last - first)) *
+            u::m);
+        }
+        result[n - 1] = result[0];
+        return result;
+      }
       std::size_t first = 0;
       std::size_t last = 0;
       // Metres above the datum, summed in double.
@@ -175,16 +234,18 @@ namespace moppe::terrain {
                    std::span<const SurfaceElevation> ground,
                    std::span<const SurfaceElevation> pins,
                    std::span<const SurfaceElevation> floors,
-                   const RoadFormation& parameters) {
+                   const RoadFormation& parameters,
+                   bool loop = false) {
       const std::size_t n = ground.size ();
       const grade_t grade = parameters.maximum_grade;
       std::vector<SurfaceElevation> lower (ground.begin (), ground.end ());
       std::vector<SurfaceElevation> upper (ground.begin (), ground.end ());
-      cones (along, lower, upper, grade);
+      cones (along, lower, upper, grade, loop);
       std::vector<SurfaceElevation> profile (n);
       for (std::size_t i = 0; i < n; ++i)
         profile[i] = midpoint (lower[i], upper[i]);
-      profile = ease_profile (along, profile, 0.5f * parameters.vertical_curve);
+      profile =
+        ease_profile (along, profile, 0.5f * parameters.vertical_curve, loop);
       // The cut and fill allowed, as bounds that themselves keep the
       // grade: clamping into them keeps it too. Where a hump or a hollow
       // asks for more than they allow, the two cross, and the road cuts or
@@ -195,7 +256,7 @@ namespace moppe::terrain {
         deepest[i] = ground[i] - parameters.maximum_cut;
         highest[i] = ground[i] + parameters.maximum_fill;
       }
-      cones (along, deepest, highest, grade);
+      cones (along, deepest, highest, grade, loop);
       for (std::size_t i = 0; i < n; ++i)
         profile[i] = std::clamp (profile[i],
                                  std::min (deepest[i], highest[i]),
@@ -205,7 +266,7 @@ namespace moppe::terrain {
       std::vector<SurfaceElevation> least (floors.begin (), floors.end ());
       {
         std::vector<SurfaceElevation> unbounded (n, above_all);
-        cones (along, least, unbounded, grade);
+        cones (along, least, unbounded, grade, loop);
         for (std::size_t i = 0; i < n; ++i)
           profile[i] = std::max (profile[i], least[i]);
       }
@@ -220,7 +281,7 @@ namespace moppe::terrain {
           pinned = true;
         }
       if (pinned) {
-        cones (along, pin_lower, pin_upper, grade);
+        cones (along, pin_lower, pin_upper, grade, loop);
         for (std::size_t i = 0; i < n; ++i) {
           profile[i] = pin_lower[i] <= pin_upper[i]
                          ? std::clamp (profile[i], pin_lower[i], pin_upper[i])
@@ -228,6 +289,8 @@ namespace moppe::terrain {
           profile[i] = std::max (profile[i], least[i]);
         }
       }
+      if (loop && n >= 2)
+        profile[n - 1] = profile[0];
       return profile;
     }
 
@@ -606,11 +669,15 @@ namespace moppe::terrain {
                 break;
               }
             }
-        // The loop's ends are one point, at one height.
-        if (road.loop)
-          pins[0] = pins[n - 1] = finite (pins[0])       ? pins[0]
-                                  : finite (pins[n - 1]) ? pins[n - 1]
-                                                         : natural[0];
+        // The loop's ends are one point, sharing any pin.
+        if (road.loop && n >= 2) {
+          if (finite (pins[0]) && finite (pins[n - 1]))
+            pins[0] = pins[n - 1] = std::max (pins[0], pins[n - 1]);
+          else if (finite (pins[0]))
+            pins[n - 1] = pins[0];
+          else if (finite (pins[n - 1]))
+            pins[0] = pins[n - 1];
+        }
         // The tread keeps a freeboard over standing water beside it too: a
         // lake a few metres off, behind a bank no higher than the road, is
         // let in when the formation cuts that bank down. It also holds clear
@@ -684,7 +751,10 @@ namespace moppe::terrain {
             if (!finite (pins[k]))
               pins[k] = level;
         }
-        road.heights = solve_profile (along, natural, pins, floors, parameters);
+        if (road.loop && n >= 2)
+          floors[0] = floors[n - 1] = std::max (floors[0], floors[n - 1]);
+        road.heights =
+          solve_profile (along, natural, pins, floors, parameters, road.loop);
         for (std::size_t i = 1; i < n; ++i) {
           ++result.points;
           if (abs (road.heights[i] - road.heights[i - 1]) >
@@ -1046,10 +1116,15 @@ namespace moppe::terrain {
       }
 
       // Propagate lifted heights smoothly along the road within maximum_grade.
+      if (road.loop && n >= 2)
+        floors[0] = floors[n - 1] = std::max (floors[0], floors[n - 1]);
       std::vector<SurfaceElevation> unbounded (n, above_all);
-      cones (along, floors, unbounded, parameters.maximum_grade);
+      cones (along, floors, unbounded, parameters.maximum_grade, road.loop);
       for (std::size_t i = 0; i < n; ++i)
         road.heights[i] = std::max (road.heights[i], floors[i]);
+      if (road.loop && n >= 2)
+        road.heights[0] = road.heights[n - 1] =
+          std::max (road.heights[0], road.heights[n - 1]);
 
       // Keep bridges sorted and non-overlapping, with linear decks between
       // their abutments.

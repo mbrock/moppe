@@ -339,6 +339,27 @@ namespace moppe::terrain {
       return m_guardrails;
     }
 
+    // One span between consecutive posts of a guardrail:
+    // `guardrails()[run].posts[post - 1]` to `guardrails()[run].posts[post]`.
+    struct GuardrailSpan {
+      std::uint32_t run = 0;
+      std::uint32_t post = 0;
+
+      friend bool operator== (const GuardrailSpan&,
+                              const GuardrailSpan&) = default;
+    };
+
+    // Indices of bridge-deck segments (into segment_rows() / rows_per_segment)
+    // in buckets overlapping the square `half_extent` around `centre`,
+    // deduplicated and in ascending order.
+    std::vector<std::uint32_t>
+    bridge_segments_near (plan_position_t centre, meters_t half_extent) const;
+
+    // Guardrail spans in buckets overlapping the square `half_extent` around
+    // `centre`, deduplicated and in ascending order.
+    std::vector<GuardrailSpan>
+    guardrail_spans_near (plan_position_t centre, meters_t half_extent) const;
+
     // As the renderer takes them, metres, the GPU's layout: three rows a
     // segment, (ax, az, bx, bz), (height at a, at b, distance along at a, 0
     // road, 1 footpath, 2 a bridge's deck, or 3 a paved road), and (the
@@ -380,9 +401,12 @@ namespace moppe::terrain {
     int m_buckets_x = 0;
     int m_buckets_z = 0;
     std::size_t m_segment_count = 0;
+    bool m_has_bridges = false;
     std::vector<std::array<float, 4>> m_rows;
     std::vector<std::uint32_t> m_index;
     std::vector<Guardrail> m_guardrails;
+    std::vector<GuardrailSpan> m_guardrail_spans;
+    std::vector<std::uint32_t> m_guardrail_index;
   };
 
   // Which of the network's ways are paved, one flag a road: the loop, and

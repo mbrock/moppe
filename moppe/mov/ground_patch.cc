@@ -238,8 +238,9 @@ namespace moppe::mov {
       m_surface.domain ().period_x ().numerical_value_in (u::m);
     const float period_z =
       m_surface.domain ().period_z ().numerical_value_in (u::m);
+    const plan_position_t center = centre ();
     const Vec3 origin = lift (plan_value (corner ()));
-    const Vec3 middle = lift (plan_value (centre ()));
+    const Vec3 middle = lift (plan_value (center));
     const meters_t reach =
       0.5f * (m_params.samples - 1) * std::max (m_dx, m_dz);
     const float half = meters_value (the_roads->formation ().deck_half_width);
@@ -251,11 +252,12 @@ namespace moppe::mov {
     rail.baseMaterial.restitution = 0.1f;
     const auto rows = the_roads->segment_rows ();
     constexpr std::size_t stride = terrain::RoadSurface::rows_per_segment;
-    for (std::size_t s = 0; stride * s + 1 < rows.size (); ++s) {
+    for (const std::uint32_t s :
+         the_roads->bridge_segments_near (center, reach)) {
       const auto& [ax, az, bx, bz] = rows[stride * s];
       const auto& [ha, hb, along, kind] = rows[stride * s + 1];
-      if (kind != 2.0f)
-        continue;
+      (void)along;
+      (void)kind;
       // The segment's image nearest the patch.
       const float mx = 0.5f * (ax + bx), mz = 0.5f * (az + bz);
       const float ox = terrain::whole_periods (middle[0] - mx, period_x);
@@ -296,46 +298,48 @@ namespace moppe::mov {
     const float top = 0.16f;
     const float bottom =
       -meters_value (terrain::RoadSurface::guardrail_height) - 0.4f;
-    for (const terrain::Guardrail& run : the_roads->guardrails ())
-      for (std::size_t i = 1; i < run.posts.size (); ++i) {
-        const terrain::Guardrail::Post& p = run.posts[i - 1];
-        const terrain::Guardrail::Post& q = run.posts[i];
-        const plan_position_t& pa = p.at;
-        const plan_position_t& qa = q.at;
-        const float mx = 0.5f * (plan_value (pa).x () + plan_value (qa).x ());
-        const float mz = 0.5f * (plan_value (pa).z () + plan_value (qa).z ());
-        const float ox = terrain::whole_periods (middle[0] - mx, period_x);
-        const float oz = terrain::whole_periods (middle[2] - mz, period_z);
-        const Vec3 a (plan_value (pa).x () + ox,
-                      terrain::surface_elevation_value (p.rail),
-                      plan_value (pa).z () + oz);
-        const Vec3 b (plan_value (qa).x () + ox,
-                      terrain::surface_elevation_value (q.rail),
-                      plan_value (qa).z () + oz);
-        const float length = moppe::length (b - a);
-        if (length < 1e-3f || std::max (std::abs (mx + ox - middle[0]),
-                                        std::abs (mz + oz - middle[2])) >
-                                meters_value (reach) + length)
-          continue;
-        const Vec3 x = (b - a) / length;
-        Vec3 z = normalized (cross (x, Vec3 (0.0f, 1.0f, 0.0f)));
-        const plan_direction_t& po = p.out;
-        const plan_direction_t& qo = q.out;
-        if (z[0] * (plan_value (po).x () + plan_value (qo).x ()) +
-              z[2] * (plan_value (po).z () + plan_value (qo).z ()) <
-            0.0f)
-          z = -z;
-        const Vec3 y = cross (z, x);
-        const b3Matrix3 frame { to_b3 (x), to_b3 (y), to_b3 (z) };
-        const Vec3 mid =
-          (a + b) * 0.5f + y * (0.5f * (top + bottom)) + z * (thick - depth);
-        const b3BoxHull wall = b3MakeTransformedBoxHull (
-          0.5f * length + 0.05f,
-          0.5f * (top - bottom),
-          thick,
-          { to_b3 (mid), b3MakeQuatFromMatrix (&frame) });
-        b3CreateHullShape (obstacles (), &guard, &wall.base);
-      }
+    const auto guardrails = the_roads->guardrails ();
+    for (const terrain::RoadSurface::GuardrailSpan span :
+         the_roads->guardrail_spans_near (center, reach)) {
+      const terrain::Guardrail::Post& p =
+        guardrails[span.run].posts[span.post - 1];
+      const terrain::Guardrail::Post& q = guardrails[span.run].posts[span.post];
+      const plan_position_t& pa = p.at;
+      const plan_position_t& qa = q.at;
+      const float mx = 0.5f * (plan_value (pa).x () + plan_value (qa).x ());
+      const float mz = 0.5f * (plan_value (pa).z () + plan_value (qa).z ());
+      const float ox = terrain::whole_periods (middle[0] - mx, period_x);
+      const float oz = terrain::whole_periods (middle[2] - mz, period_z);
+      const Vec3 a (plan_value (pa).x () + ox,
+                    terrain::surface_elevation_value (p.rail),
+                    plan_value (pa).z () + oz);
+      const Vec3 b (plan_value (qa).x () + ox,
+                    terrain::surface_elevation_value (q.rail),
+                    plan_value (qa).z () + oz);
+      const float length = moppe::length (b - a);
+      if (length < 1e-3f || std::max (std::abs (mx + ox - middle[0]),
+                                      std::abs (mz + oz - middle[2])) >
+                              meters_value (reach) + length)
+        continue;
+      const Vec3 x = (b - a) / length;
+      Vec3 z = normalized (cross (x, Vec3 (0.0f, 1.0f, 0.0f)));
+      const plan_direction_t& po = p.out;
+      const plan_direction_t& qo = q.out;
+      if (z[0] * (plan_value (po).x () + plan_value (qo).x ()) +
+            z[2] * (plan_value (po).z () + plan_value (qo).z ()) <
+          0.0f)
+        z = -z;
+      const Vec3 y = cross (z, x);
+      const b3Matrix3 frame { to_b3 (x), to_b3 (y), to_b3 (z) };
+      const Vec3 mid =
+        (a + b) * 0.5f + y * (0.5f * (top + bottom)) + z * (thick - depth);
+      const b3BoxHull wall = b3MakeTransformedBoxHull (
+        0.5f * length + 0.05f,
+        0.5f * (top - bottom),
+        thick,
+        { to_b3 (mid), b3MakeQuatFromMatrix (&frame) });
+      b3CreateHullShape (obstacles (), &guard, &wall.base);
+    }
   }
 
   void GroundPatch::recentre (b3WorldId world,

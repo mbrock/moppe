@@ -251,6 +251,10 @@ namespace moppe::nhal {
       m_terrain.road_setup.index = {};
       m_terrain.road_segments.assign (setup.segment_rows.begin (),
                                       setup.segment_rows.end ());
+      m_terrain.road_buckets.assign (setup.index.begin (), setup.index.end ());
+      m_terrain.ribbon_seen.assign (
+        setup.segment_rows.size () / RoadSetup::rows_per_segment, 0u);
+      m_terrain.ribbon_stamp = 0;
       if (setup.segment_rows.empty () || setup.index.empty () ||
           setup.buckets_x <= 0 || setup.buckets_z <= 0)
         return;
@@ -664,7 +668,12 @@ namespace moppe::nhal {
     }
 
     void NhalRenderer::draw_road_ribbons () {
-      if (!m_terrain.road_rows || m_terrain.road_segments.empty ())
+      const int bx_count = m_terrain.road_setup.buckets_x;
+      const int bz_count = m_terrain.road_setup.buckets_z;
+      if (!m_terrain.road_rows || m_terrain.road_segments.empty () ||
+          bx_count <= 0 || bz_count <= 0 ||
+          m_terrain.road_buckets.size () <
+            2 * std::size_t (bx_count) * std::size_t (bz_count))
         return;
       constexpr int rows = 33;
       constexpr int columns = 53;
@@ -688,45 +697,89 @@ namespace moppe::nhal {
       // Well inside where the finest level begins to morph away.
       const float reach = std::min (110.0f, 50.0f * t.scale[0]);
       const Vec3 camera = position_value (m_params.camera_pos);
-      constexpr std::size_t stride = RoadSetup::rows_per_segment;
-      const float segments = float (m_terrain.road_segments.size () / stride);
-      bool bound = false;
-      for (std::size_t s = 0; stride * s + 1 < m_terrain.road_segments.size ();
-           ++s) {
-        const auto& [ax, az, bx, bz] = m_terrain.road_segments[stride * s];
-        const float kind = m_terrain.road_segments[stride * s + 1][3];
-        // Footpaths are worn, not built; a bridge's deck is a mesh.
-        if (kind == 1.0f || kind == 2.0f)
-          continue;
-        const float mx = 0.5f * (ax + bx), mz = 0.5f * (az + bz);
-        const float ox = terrain::whole_periods (camera[0] - mx, period_x);
-        const float oz = terrain::whole_periods (camera[2] - mz, period_z);
-        const float half = 0.5f * std::hypot (bx - ax, bz - az);
-        if (std::hypot (mx + ox - camera[0], mz + oz - camera[2]) >
-            reach + half)
-          continue;
-        if (!bound) {
-          if (use_terrain_cache ()) {
-            m_device->set_pipeline (m_terrain.ribbon);
-            bind_ground_cached ();
-          } else {
-            m_device->set_pipeline (m_terrain.ribbon_live);
-            bind_ground ();
-          }
-          bound = true;
-        }
-        shaders::road_ribbon::Ribbon ribbon {};
-        ribbon.segment = { float (s), ox, oz, segments };
-        ribbon.grid = { float (rows),
-                        float (columns),
-                        m_terrain.road_setup.half_width +
-                          m_terrain.road_setup.shoulder,
-                        0 };
-        m_device->set_uniforms (2, ribbon);
-        m_device->draw_indexed (m_terrain.ribbon_indices,
-                                IndexType::uint32,
-                                m_terrain.ribbon_index_count);
+      const float cell_x = period_x / float (bx_count);
+      const float cell_z = period_z / float (bz_count);
+      const float cam_x =
+        camera[0] - period_x * std::floor (camera[0] / period_x);
+      const float cam_z =
+        camera[2] - period_z * std::floor (camera[2] / period_z);
+      int x0 = int (std::floor ((cam_x - reach) / cell_x));
+      int x1 = int (std::floor ((cam_x + reach) / cell_x));
+      int z0 = int (std::floor ((cam_z - reach) / cell_z));
+      int z1 = int (std::floor ((cam_z + reach) / cell_z));
+      if (x1 - x0 + 1 >= bx_count) {
+        x0 = 0;
+        x1 = bx_count - 1;
       }
+      if (z1 - z0 + 1 >= bz_count) {
+        z0 = 0;
+        z1 = bz_count - 1;
+      }
+      constexpr std::size_t stride = RoadSetup::rows_per_segment;
+      const std::size_t segment_count =
+        m_terrain.road_segments.size () / stride;
+      if (++m_terrain.ribbon_stamp == 0) {
+        std::ranges::fill (m_terrain.ribbon_seen, 0u);
+        m_terrain.ribbon_stamp = 1;
+      }
+      const std::uint32_t stamp = m_terrain.ribbon_stamp;
+      m_terrain.ribbon_instances.clear ();
+      for (int bz = z0; bz <= z1; ++bz) {
+        const std::size_t row =
+          std::size_t (terrain::wrap_index (bz, bz_count)) * bx_count;
+        for (int bx = x0; bx <= x1; ++bx) {
+          const std::size_t slot =
+            row + std::size_t (terrain::wrap_index (bx, bx_count));
+          const std::uint32_t offset = m_terrain.road_buckets[2 * slot];
+          const std::uint32_t count = m_terrain.road_buckets[2 * slot + 1];
+          for (std::uint32_t k = 0; k < count; ++k) {
+            const std::uint32_t s = m_terrain.road_buckets[offset + k];
+            if (s >= segment_count || m_terrain.ribbon_seen[s] == stamp)
+              continue;
+            m_terrain.ribbon_seen[s] = stamp;
+            const auto& [ax, az, bx_end, bz_end] =
+              m_terrain.road_segments[stride * s];
+            const float kind = m_terrain.road_segments[stride * s + 1][3];
+            // Footpaths are worn, not built; a bridge's deck is a mesh.
+            if (kind == 1.0f || kind == 2.0f)
+              continue;
+            const float mx = 0.5f * (ax + bx_end);
+            const float mz = 0.5f * (az + bz_end);
+            const float ox = terrain::whole_periods (camera[0] - mx, period_x);
+            const float oz = terrain::whole_periods (camera[2] - mz, period_z);
+            const float half = 0.5f * std::hypot (bx_end - ax, bz_end - az);
+            if (std::hypot (mx + ox - camera[0], mz + oz - camera[2]) >
+                reach + half)
+              continue;
+            m_terrain.ribbon_instances.push_back ({ float (s), ox, oz, 0.0f });
+          }
+        }
+      }
+      if (m_terrain.ribbon_instances.empty ())
+        return;
+      if (use_terrain_cache ()) {
+        m_device->set_pipeline (m_terrain.ribbon);
+        bind_ground_cached ();
+      } else {
+        m_device->set_pipeline (m_terrain.ribbon_live);
+        bind_ground ();
+      }
+      shaders::road_ribbon::Ribbon ribbon {};
+      ribbon.grid = { float (rows),
+                      float (columns),
+                      m_terrain.road_setup.half_width +
+                        m_terrain.road_setup.shoulder,
+                      0 };
+      m_device->set_uniforms (2, ribbon);
+      m_device->set_buffer (
+        6,
+        m_device->upload (
+          std::span<const std::array<float, 4>> (m_terrain.ribbon_instances)));
+      m_device->draw_indexed (
+        m_terrain.ribbon_indices,
+        IndexType::uint32,
+        m_terrain.ribbon_index_count,
+        std::uint32_t (m_terrain.ribbon_instances.size ()));
     }
 
     void NhalRenderer::draw_chunks () {

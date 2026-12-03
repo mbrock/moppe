@@ -172,9 +172,10 @@ MOPPE_TEST (roads_reach_the_sea_round_lakes_and_mires_rather_than_through) {
                  (std::fabs (laps_z - 1.0f) < 1e-3f && laps_x < 1e-3f));
     bool at_landing = false;
     for (const RoadPlace& place : network.places)
-      at_landing = at_landing || (place.kind == RoadPlace::Kind::Landing &&
-                                  plan_value (place.at).x () == first.x () &&
-                                  plan_value (place.at).z () == first.z ());
+      at_landing =
+        at_landing || (place.kind == RoadPlace::Kind::Landing &&
+                       hypot (minimum_image (place.at - road.points.front (),
+                                             square (period))) < 25.0f * u::m);
     MOPPE_CHECK (at_landing);
     for (const RoadTurning& turning : road_turnings (network, square (period)))
       MOPPE_CHECK (turning.road != r);
@@ -799,5 +800,190 @@ MOPPE_TEST (bridge_wet_roads_spans_flooded_river_stretches) {
     const std::size_t cell = cz * side + cx;
     if (water[cell] - ground[cell] > 0.05f * u::m)
       MOPPE_CHECK (bridged.heights[i] > water[cell] + 0.5f * u::m);
+  }
+}
+
+// A closed torus-wrapping loop and a turning ring both mitre smoothly across
+// their 0 / n-1 seam: first and last segments share the exact half-bend
+// tangent, and sampling across the inside of a climbing seam bend has no step.
+MOPPE_TEST (closed_loop_road_surface_mitres_smoothly_across_seam) {
+  constexpr float period = 1000.0f;
+  RoadNetwork network;
+  Road loop { .kind = Road::Kind::Road, .loop = true };
+  // A closed loop once round x that bends 45 degrees left across the seam at
+  // (0, 500) -> (1000, 500) while climbing at 5% grade into and out of it.
+  // Incoming last segment arrives from (960, 480) -> (1000, 500) [dir (40,
+  // 20)], outgoing first segment leaves (0, 500) -> (20, 540) [dir (20, 40)].
+  loop.points = {
+    plan_position (0.0f, 500.0f),    plan_position (20.0f, 540.0f),
+    plan_position (250.0f, 600.0f),  plan_position (500.0f, 550.0f),
+    plan_position (750.0f, 460.0f),  plan_position (960.0f, 480.0f),
+    plan_position (1000.0f, 500.0f),
+  };
+  loop.heights = {
+    elevation (50.0f), elevation (52.0f), elevation (55.0f), elevation (53.0f),
+    elevation (49.0f), elevation (48.0f), elevation (50.0f),
+  };
+  network.roads = { loop };
+  const RoadFormation formation;
+  const RoadSurface surface (network, square (period), formation);
+  const auto rows = surface.segment_rows ();
+  constexpr std::size_t stride = RoadSurface::rows_per_segment;
+  const std::size_t segs = loop.points.size () - 1;
+  MOPPE_CHECK (rows.size () == segs * stride);
+
+  // Incoming u = (40, 20), outgoing v = (20, 40):
+  // cross = 40*40 - 20*20 = 1200, dot = 1600, lengths = 2000 => tan(t/2) = 1/3.
+  const float bend_start = rows[0 * stride + 2][0];
+  const float bend_end = rows[(segs - 1) * stride + 2][1];
+  MOPPE_CHECK (std::fabs (bend_start - (1.0f / 3.0f)) < 1e-4f);
+  MOPPE_CHECK (std::fabs (bend_end - bend_start) < 1e-6f);
+
+  // Just either side of the bisector inside the bend (left of seam at (0, 500),
+  // bisector points along (-1, 1) / sqrt(2), ~2 m inside the bend): tread
+  // height must match without a step even on a climbing grade.
+  const float h_before = ground_at (surface, 998.536f, 501.364f, 40.0f);
+  const float h_after = ground_at (surface, 998.636f, 501.464f, 40.0f);
+  MOPPE_CHECK (std::fabs (h_after - h_before) < 0.02f);
+
+  // A 12-segment RoadTurning ring also closes its mitres cleanly across 0/11.
+  RoadNetwork open_network;
+  Road spur { .kind = Road::Kind::Road };
+  for (int i = 0; i <= 10; ++i) {
+    spur.points.push_back (
+      plan_position (200.0f + static_cast<float> (i) * 4.0f, 500.0f));
+    spur.heights.push_back (elevation (50.0f));
+  }
+  open_network.roads = { spur };
+  const RoadSurface open_surface (open_network, square (period), formation);
+  const auto open_rows = open_surface.segment_rows ();
+  const std::size_t spur_segs = spur.points.size () - 1;
+  // First turning ring immediately follows the spur's segments.
+  const std::size_t ring_first = spur_segs;
+  const std::size_t ring_last = spur_segs + RoadTurning::segments - 1;
+  MOPPE_CHECK (open_rows.size () >= (ring_last + 1) * stride);
+  const float ring_bend_a = open_rows[ring_first * stride + 2][0];
+  const float ring_bend_b = open_rows[ring_last * stride + 2][1];
+  // 360 / 12 = 30 deg turn => tan(15 deg) = 2 - sqrt(3) ~= 0.267949.
+  MOPPE_CHECK (std::fabs (ring_bend_a - 0.267949f) < 1e-3f);
+  MOPPE_CHECK (std::fabs (ring_bend_b - ring_bend_a) < 1e-5f);
+}
+
+// A closed loop's vertical profile wraps across its seam: a sharp ridge peak
+// right at point 0 / n-1 is eased symmetrically without pinning to the crest
+// or creating a height mismatch.
+MOPPE_TEST (closed_loop_profile_eases_smoothly_across_seam) {
+  constexpr std::size_t side = 100;
+  constexpr moppe::meters_t step = 4.0f * u::m;
+  const float period = static_cast<float> (side) * meters_value (step);
+  std::vector<float> heights (side * side, 50.0f);
+  for (std::size_t z = 0; z < side; ++z)
+    for (std::size_t x = 0; x < side; ++x) {
+      const float fx = static_cast<float> (x) * meters_value (step);
+      const float dx =
+        std::fabs (moppe::terrain::minimum_image_delta (fx, period));
+      // A narrow 20%-slope ridge peaking at x = 0 / period.
+      heights[z * side + x] = 50.0f + std::max (0.0f, 6.0f - 0.20f * dx);
+    }
+  const ElevationMap terrain =
+    make_elevation_map (TerrainDomain (side, side, step, step), heights);
+  const FloodField flood =
+    analyze_standing_water (terrain, surface_elevation_point (0.0f * u::m));
+  const DrainageGraph drainage = analyze_drainage (terrain);
+  RoadNetwork network;
+  Road loop { .kind = Road::Kind::Road, .loop = true };
+  for (std::size_t i = 0; i <= side; ++i)
+    loop.points.push_back (
+      plan_position (static_cast<float> (i) * step, 200.0f * u::m));
+  network.roads = { loop };
+  RoadFormation parameters;
+  parameters.culvert_area = 1.0e12f * mp_units::si::metre * mp_units::si::metre;
+  parameters.bridge_area = 1.0e12f * mp_units::si::metre * mp_units::si::metre;
+  (void)form_roads (terrain.domain (),
+                    elevations (terrain),
+                    network,
+                    flood,
+                    drainage,
+                    parameters);
+  const Road& formed = network.roads[0];
+  const std::size_t n = formed.heights.size ();
+  MOPPE_CHECK (n == side + 1);
+  // Exact seam closure, eased below the 56 m sharp ridge peak (not pinned!).
+  MOPPE_CHECK (formed.heights.front () == formed.heights.back ());
+  MOPPE_CHECK (formed.heights.front () < elevation (55.5f));
+  // Symmetry across the seam: heights[1] and heights[n - 2] match closely.
+  MOPPE_CHECK (std::fabs (surface_elevation_value (formed.heights[1]) -
+                          surface_elevation_value (formed.heights[n - 2])) <
+               0.05f);
+}
+
+// RoadSurface spatial queries return only nearby bridges and guardrail spans,
+// deduplicated and wrapping cleanly across the periodic torus seam.
+MOPPE_TEST (road_surface_spatial_queries_find_local_bridges_and_guardrails) {
+  constexpr float period = 1000.0f;
+  RoadNetwork network;
+  // Road 0: west-east gravel road at z = 500 with two bridges, one at
+  // x=200..220 and one crossing the torus seam at x=992..1012.
+  Road road { .kind = Road::Kind::Road, .traffic = 1 };
+  for (int i = 0; i <= 260; ++i) {
+    road.points.push_back (
+      plan_position (static_cast<float> (i) * 4.0f, 500.0f));
+    road.heights.push_back (elevation (20.0f));
+  }
+  road.bridges = { { 50, 55 }, { 248, 253 } };
+  // Road 1: paved road at z = 200 (x=180..260) and Road 2 crossing the x=0
+  // seam at z = 800 (x=980..1030), both over a low drop-off so guardrails
+  // are placed along them.
+  Road near_guard { .kind = Road::Kind::Road, .traffic = 10 };
+  for (int i = 0; i <= 20; ++i) {
+    near_guard.points.push_back (
+      plan_position (180.0f + static_cast<float> (i) * 4.0f, 200.0f));
+    near_guard.heights.push_back (elevation (20.0f));
+  }
+  Road seam_guard { .kind = Road::Kind::Road, .traffic = 10 };
+  for (int i = 0; i <= 15; ++i) {
+    seam_guard.points.push_back (
+      plan_position (980.0f + static_cast<float> (i) * 4.0f, 800.0f));
+    seam_guard.heights.push_back (elevation (20.0f));
+  }
+  network.roads = { road, near_guard, seam_guard };
+  RoadSurface surface (network, square (period));
+  surface.place_guardrails (network,
+                            [] (plan_position_t) { return elevation (10.0f); });
+
+  // Far from all bridges -> empty.
+  MOPPE_CHECK (
+    surface.bridge_segments_near (plan_position (500.0f, 500.0f), 40.0f * u::m)
+      .empty ());
+  // Near first bridge (segments 50..54): finds all 5, none from the second.
+  const auto near_b =
+    surface.bridge_segments_near (plan_position (210.0f, 500.0f), 40.0f * u::m);
+  MOPPE_CHECK (near_b.size () == 5);
+  MOPPE_CHECK (near_b.front () == 50 && near_b.back () == 54);
+  // Across the torus seam at x = 2: finds the seam bridge (segments 248..252).
+  const auto seam_b =
+    surface.bridge_segments_near (plan_position (2.0f, 500.0f), 40.0f * u::m);
+  MOPPE_CHECK (seam_b.size () == 5);
+  MOPPE_CHECK (seam_b.front () == 248 && seam_b.back () == 252);
+
+  // Far from all guardrails -> empty.
+  MOPPE_CHECK (
+    surface.guardrail_spans_near (plan_position (500.0f, 500.0f), 40.0f * u::m)
+      .empty ());
+  // Near z = 200 guardrail: finds spans, all near z = 200.
+  const auto near_g =
+    surface.guardrail_spans_near (plan_position (220.0f, 200.0f), 50.0f * u::m);
+  MOPPE_CHECK (!near_g.empty ());
+  for (const auto& span : near_g) {
+    const auto& post = surface.guardrails ()[span.run].posts[span.post];
+    MOPPE_CHECK (std::fabs (plan_value (post.at).z () - 200.0f) < 10.0f);
+  }
+  // Across the torus seam at x = 2, z = 800: finds seam guardrail spans.
+  const auto seam_g =
+    surface.guardrail_spans_near (plan_position (2.0f, 800.0f), 40.0f * u::m);
+  MOPPE_CHECK (!seam_g.empty ());
+  for (const auto& span : seam_g) {
+    const auto& post = surface.guardrails ()[span.run].posts[span.post];
+    MOPPE_CHECK (std::fabs (plan_value (post.at).z () - 800.0f) < 10.0f);
   }
 }

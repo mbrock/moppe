@@ -616,8 +616,9 @@ namespace moppe::terrain {
       return length;
     }
 
-    std::vector<plan_position_t>
-    unwrap (const Lattice& lattice, const std::vector<std::size_t>& nodes) {
+    std::vector<plan_position_t> unwrap (const Lattice& lattice,
+                                         const std::vector<std::size_t>& nodes,
+                                         bool loop = false) {
       std::vector<plan_position_t> points;
       int x = lattice.x (nodes.front ());
       int y = lattice.y (nodes.front ());
@@ -633,14 +634,27 @@ namespace moppe::terrain {
       }
       // Two rounds of corner cutting take the lattice's angles off.
       for (int round = 0; round < 2 && points.size () > 2; ++round) {
-        std::vector<plan_position_t> smooth { points.front () };
-        for (std::size_t i = 0; i + 1 < points.size (); ++i) {
-          const plan_position_t a = points[i];
-          const plan_position_t b = points[i + 1];
-          smooth.push_back (weighted (0.75f, a, 0.25f, b));
-          smooth.push_back (weighted (0.25f, a, 0.75f, b));
+        std::vector<plan_position_t> smooth;
+        if (loop) {
+          const plan_displacement_t wrap = points.back () - points.front ();
+          const std::size_t span = points.size () - 1;
+          for (std::size_t i = 0; i < span; ++i) {
+            const plan_position_t a = points[i];
+            const plan_position_t b = points[i + 1];
+            smooth.push_back (weighted (0.75f, a, 0.25f, b));
+            smooth.push_back (weighted (0.25f, a, 0.75f, b));
+          }
+          smooth.push_back (smooth.front () + wrap);
+        } else {
+          smooth.push_back (points.front ());
+          for (std::size_t i = 0; i + 1 < points.size (); ++i) {
+            const plan_position_t a = points[i];
+            const plan_position_t b = points[i + 1];
+            smooth.push_back (weighted (0.75f, a, 0.25f, b));
+            smooth.push_back (weighted (0.25f, a, 0.75f, b));
+          }
+          smooth.push_back (points.back ());
         }
-        smooth.push_back (points.back ());
         points = std::move (smooth);
       }
       return points;
@@ -691,7 +705,7 @@ namespace moppe::terrain {
 
       // Lays a way round the world (search_round's) whole, as the loop.
       void lay_round (const std::vector<std::size_t>& path) {
-        Road road { Road::Kind::Road, unwrap (lattice, path) };
+        Road road { Road::Kind::Road, unwrap (lattice, path, true) };
         road.loop = true;
         network.roads.push_back (std::move (road));
         road_nodes.push_back (path);
@@ -1104,26 +1118,68 @@ namespace moppe::terrain {
       return result;
     }
 
+    // A periodic point along a closed loop whose last point is its first
+    // shifted by `wrap`.
+    plan_position_t loop_point (std::span<const plan_position_t> line,
+                                plan_displacement_t wrap,
+                                int k) {
+      const int span = static_cast<int> (line.size ()) - 1;
+      int q = 0;
+      int r = k;
+      while (r < 0) {
+        r += span;
+        --q;
+      }
+      while (r >= span) {
+        r -= span;
+        ++q;
+      }
+      return line[static_cast<std::size_t> (r)] + wrap * static_cast<float> (q);
+    }
+
     // Eases the lattice's turns into curves: each point moves to the mean
     // of its neighbours within `radius`, the window narrowing toward the
-    // ends, which stay put.
+    // ends, which stay put; a closed loop wraps across its seam instead.
     template <typename Passable>
     void ease (std::vector<plan_position_t>& line,
                int radius,
                int passes,
-               const Passable& passable) {
+               const Passable& passable,
+               bool loop = false) {
       const int n = static_cast<int> (line.size ());
+      if (n < 3)
+        return;
+      const int span = n - 1;
+      const plan_displacement_t wrap = line.back () - line.front ();
       for (int pass = 0; pass < passes; ++pass) {
         std::vector<plan_position_t> eased = line;
-        for (int i = 1; i + 1 < n; ++i) {
-          const int r = std::min ({ radius, i, n - 1 - i });
-          plan_displacement_t sum = plan_displacement (Vec2 (0.0f, 0.0f));
-          for (int j = i - r; j <= i + r; ++j)
-            sum += line[static_cast<std::size_t> (j)].delta_from_zero ();
-          const plan_position_t point (sum / static_cast<float> (2 * r + 1));
-          // A curve may not cut a corner into water or mire.
-          if (passable (point))
-            eased[static_cast<std::size_t> (i)] = point;
+        if (loop) {
+          const int r = std::min (radius, span / 2);
+          for (int i = 0; i < span; ++i) {
+            plan_displacement_t sum = plan_displacement (Vec2 (0.0f, 0.0f));
+            for (int j = i - r; j <= i + r; ++j)
+              sum +=
+                loop_point (line, wrap, j) - line[static_cast<std::size_t> (i)];
+            const plan_position_t point = line[static_cast<std::size_t> (i)] +
+                                          sum / static_cast<float> (2 * r + 1);
+            // A curve may not cut a corner into water or mire.
+            if (passable (point))
+              eased[static_cast<std::size_t> (i)] = point;
+          }
+          eased[static_cast<std::size_t> (span)] = eased[0] + wrap;
+        } else {
+          for (int i = 1; i + 1 < n; ++i) {
+            const int r = std::min ({ radius, i, n - 1 - i });
+            plan_displacement_t sum = plan_displacement (Vec2 (0.0f, 0.0f));
+            for (int j = i - r; j <= i + r; ++j)
+              sum += line[static_cast<std::size_t> (j)] -
+                     line[static_cast<std::size_t> (i)];
+            const plan_position_t point = line[static_cast<std::size_t> (i)] +
+                                          sum / static_cast<float> (2 * r + 1);
+            // A curve may not cut a corner into water or mire.
+            if (passable (point))
+              eased[static_cast<std::size_t> (i)] = point;
+          }
         }
         line = std::move (eased);
       }
@@ -1201,7 +1257,8 @@ namespace moppe::terrain {
     follow_contours (const Lattice& lattice,
                      const FineGround& ground,
                      const std::vector<plan_position_t>& spine,
-                     std::span<const SurfaceElevation> target) {
+                     std::span<const SurfaceElevation> target,
+                     bool loop = false) {
       constexpr meters_t station = contour_station;
       constexpr meters_t across = 1.5f * u::m;
       constexpr int half = 40;
@@ -1215,25 +1272,40 @@ namespace moppe::terrain {
       const int n = static_cast<int> (spine.size ());
       if (n < 4)
         return spine;
+      const int span = n - 1;
+      const plan_displacement_t wrap = spine.back () - spine.front ();
 
       // The way across at each station, from the line's direction over
       // some forty metres, and how sharply it turns, so that no offset
       // lies beyond the centre of the bend where the stations' offsets
       // would fold over one another.
       std::vector<plan_direction_t> normal (n);
-      for (int i = 0; i < n; ++i) {
-        const plan_displacement_t d =
-          spine[std::min (n - 1, i + 5)] - spine[std::max (0, i - 5)];
-        const meters_t length = std::max (hypot (d), 1e-3f * u::m);
-        normal[i] =
-          plan_unit_direction (Vec2 (static_cast<float> (-z_of (d) / length),
-                                     static_cast<float> (x_of (d) / length)));
+      if (loop) {
+        const int reach = std::min (5, std::max (1, span / 2));
+        for (int i = 0; i < span; ++i) {
+          const plan_displacement_t d = loop_point (spine, wrap, i + reach) -
+                                        loop_point (spine, wrap, i - reach);
+          const meters_t length = std::max (hypot (d), 1e-3f * u::m);
+          normal[i] =
+            plan_unit_direction (Vec2 (static_cast<float> (-z_of (d) / length),
+                                       static_cast<float> (x_of (d) / length)));
+        }
+        normal[span] = normal[0];
+      } else {
+        for (int i = 0; i < n; ++i) {
+          const plan_displacement_t d =
+            spine[std::min (n - 1, i + 5)] - spine[std::max (0, i - 5)];
+          const meters_t length = std::max (hypot (d), 1e-3f * u::m);
+          normal[i] =
+            plan_unit_direction (Vec2 (static_cast<float> (-z_of (d) / length),
+                                       static_cast<float> (x_of (d) / length)));
+        }
       }
       std::vector<int> lowest (n, -half);
       std::vector<int> highest (n, half);
-      for (int i = 1; i + 1 < n; ++i) {
+      const auto limit_bend = [&] (int i, int prev, int next) {
         const per_metre_t curvature =
-          turning (plan_value (normal[i - 1]), plan_value (normal[i + 1])) /
+          turning (plan_value (normal[prev]), plan_value (normal[next])) /
           (2.0f * station);
         if (abs (curvature) > 1e-4f / u::m) {
           const int limit = static_cast<int> (
@@ -1244,6 +1316,15 @@ namespace moppe::terrain {
           else
             lowest[i] = std::max (-half, -limit);
         }
+      };
+      if (loop) {
+        for (int i = 0; i < span; ++i)
+          limit_bend (i, (i + span - 1) % span, (i + 1) % span);
+        lowest[span] = lowest[0];
+        highest[span] = highest[0];
+      } else {
+        for (int i = 1; i + 1 < n; ++i)
+          limit_bend (i, i - 1, i + 1);
       }
       const auto position = [&] (int i, int j) {
         return spine[i] + along (normal[i], across) * static_cast<float> (j);
@@ -1287,7 +1368,12 @@ namespace moppe::terrain {
       std::vector<meters_t> cost (static_cast<std::size_t> (n) * width,
                                   unreachable);
       std::vector<std::int8_t> came (cost.size (), 0);
-      cost[static_cast<std::size_t> (half) * states + lean] = 0.0f * u::m;
+      if (loop)
+        for (int d = -lean; d <= lean; ++d)
+          cost[static_cast<std::size_t> (half) * states + (d + lean)] =
+            0.0f * u::m;
+      else
+        cost[static_cast<std::size_t> (half) * states + lean] = 0.0f * u::m;
       for (int i = 0; i + 1 < n; ++i)
         for (int j = -half; j <= half; ++j)
           for (int d = -lean; d <= lean; ++d) {
@@ -1357,8 +1443,14 @@ namespace moppe::terrain {
         return spine;
       std::vector<plan_position_t> result (n);
       int j = 0;
+      const int mid = span / 2;
+      int mid_j = 0, mid_d = 0;
       for (int i = n - 1; i >= 0; --i) {
         result[i] = position (i, j);
+        if (i == mid) {
+          mid_j = j;
+          mid_d = d;
+        }
         if (i == 0)
           break;
         const int previous =
@@ -1367,6 +1459,98 @@ namespace moppe::terrain {
         j -= d;
         d = previous;
       }
+      if (!loop)
+        return result;
+      // Second pass around the loop starting and ending at the interior
+      // midpoint's offset and incoming lean, so station 0 lies in the middle
+      // of the pass and the seam at `mid` closes with exact lean and turning
+      // continuity.
+      const int pin_step = span - mid;
+      const auto station_of = [&] (int s) { return (mid + s) % span; };
+      const auto pos_at = [&] (int s, int off) {
+        const int idx = mid + s;
+        const int st = idx % span;
+        const int lap = idx / span;
+        return position (st, off) + wrap * static_cast<float> (lap);
+      };
+      std::ranges::fill (cost, unreachable);
+      std::ranges::fill (came, std::int8_t { 0 });
+      cost[static_cast<std::size_t> (mid_j + half) * states + (mid_d + lean)] =
+        0.0f * u::m;
+      for (int s = 0; s < span; ++s) {
+        const int st_a = station_of (s);
+        const int st_b = station_of (s + 1);
+        for (int off = -half; off <= half; ++off)
+          for (int cur = -lean; cur <= lean; ++cur) {
+            const meters_t here =
+              cost[static_cast<std::size_t> (s) * width +
+                   static_cast<std::size_t> (off + half) * states +
+                   (cur + lean)];
+            if (!(here < unreachable))
+              continue;
+            const plan_position_t a = pos_at (s, off);
+            const SurfaceElevation ha =
+              elevation[static_cast<std::size_t> (st_a) * offsets +
+                        static_cast<std::size_t> (off + half)];
+            const plan_position_t before =
+              s > 0 ? pos_at (s - 1, off - cur)
+                    : position (mid - 1, mid_j - mid_d);
+            for (int e = std::max (-lean, cur - 2);
+                 e <= std::min (lean, cur + 2);
+                 ++e) {
+              const int to = off + e;
+              if (to < -half || to > half)
+                continue;
+              // Keep the loop passing through its landing station.
+              if (s + 1 == pin_step && to != 0)
+                continue;
+              const std::size_t k = static_cast<std::size_t> (st_b) * offsets +
+                                    static_cast<std::size_t> (to + half);
+              if (!(place[k] < impassable))
+                continue;
+              const plan_position_t b = pos_at (s + 1, to);
+              const meters_t run = std::max (hypot (b - a), 0.5f * u::m);
+              const radians_t turn =
+                std::fabs (
+                  turning (plan_value (a - before), plan_value (b - a))) *
+                u::rad;
+              if (turn > run / radius * u::rad)
+                continue;
+              const grade_t pitch = grade_of (rise (ha, elevation[k]), run);
+              const auto steep = pitch / (0.06f * grade[one]);
+              const meters_t step =
+                run * (1.0f + steep * steep +
+                       quantity_cast<mp_units::dimensionless> (place[k])) +
+                quantity_cast<isq::length> (turn_cost * turn * turn);
+              meters_t& there =
+                cost[static_cast<std::size_t> (s + 1) * width +
+                     static_cast<std::size_t> (to + half) * states +
+                     (e + lean)];
+              if (here + step < there) {
+                there = here + step;
+                came[static_cast<std::size_t> (s + 1) * width +
+                     static_cast<std::size_t> (to + half) * states +
+                     (e + lean)] = static_cast<std::int8_t> (cur);
+              }
+            }
+          }
+      }
+      const meters_t closed_best =
+        cost[static_cast<std::size_t> (span) * width +
+             static_cast<std::size_t> (mid_j + half) * states + (mid_d + lean)];
+      if (!(closed_best < unreachable))
+        return result;
+      int cj = mid_j, cd = mid_d;
+      for (int s = span; s >= 1; --s) {
+        const int st = station_of (s);
+        result[static_cast<std::size_t> (st)] = position (st, cj);
+        const int previous =
+          came[static_cast<std::size_t> (s) * width +
+               static_cast<std::size_t> (cj + half) * states + (cd + lean)];
+        cj -= cd;
+        cd = previous;
+      }
+      result[static_cast<std::size_t> (span)] = result[0] + wrap;
       return result;
     }
 
@@ -1381,37 +1565,44 @@ namespace moppe::terrain {
       constexpr meters_t spacing = 4.0f * u::m;
       for (std::size_t r = 0; r < roads.size (); ++r) {
         const bool built = roads[r].kind == Road::Kind::Road;
+        const bool loop = roads[r].loop;
         std::vector<plan_position_t> line = resample (roads[r].points, spacing);
-        ease (line, 5, 3, [&] (plan_position_t point) {
-          const std::size_t node = node_at (lattice, point);
-          return built ? lattice.water[node] == Lattice::Dry &&
-                           lattice.mire[node] <= impassable_mire
-                       : lattice.water[node] == Lattice::Dry;
-        });
+        ease (
+          line,
+          5,
+          3,
+          [&] (plan_position_t point) {
+            const std::size_t node = node_at (lattice, point);
+            return built ? lattice.water[node] == Lattice::Dry &&
+                             lattice.mire[node] <= impassable_mire
+                         : lattice.water[node] == Lattice::Dry;
+          },
+          loop);
         // Each end that leaves an earlier way is moved onto it before the
         // line is laid along the contours, which keeps its ends.
-        for (const bool back : { false, true }) {
-          const plan_position_t end = back ? line.back () : line.front ();
-          // An end at a place stays there.
-          if (std::ranges::any_of (places, [&] (const RoadPlace& place) {
-                return hypot (minimum_image (place.at - end, period)) <
-                       15.0f * u::m;
-              }))
-            continue;
-          plan_position_t best = end;
-          // An earlier road may since have been laid up to its corridor's
-          // width from the line this one was planned off.
-          meters_t best_distance = 70.0f * u::m;
-          for (std::size_t earlier = 0; earlier < r; ++earlier) {
-            const auto [point, distance] =
-              nearest_on (roads[earlier], end, period);
-            if (distance < best_distance) {
-              best_distance = distance;
-              best = point;
+        if (!loop)
+          for (const bool back : { false, true }) {
+            const plan_position_t end = back ? line.back () : line.front ();
+            // An end at a place stays there.
+            if (std::ranges::any_of (places, [&] (const RoadPlace& place) {
+                  return hypot (minimum_image (place.at - end, period)) <
+                         15.0f * u::m;
+                }))
+              continue;
+            plan_position_t best = end;
+            // An earlier road may since have been laid up to its corridor's
+            // width from the line this one was planned off.
+            meters_t best_distance = 70.0f * u::m;
+            for (std::size_t earlier = 0; earlier < r; ++earlier) {
+              const auto [point, distance] =
+                nearest_on (roads[earlier], end, period);
+              if (distance < best_distance) {
+                best_distance = distance;
+                best = point;
+              }
             }
+            shift_end (line, back, best);
           }
-          shift_end (line, back, best);
-        }
         if (built) {
           // Laid again three times, each toward the profile the last line
           // could hold at a cart road's grade.
@@ -1420,32 +1611,51 @@ namespace moppe::terrain {
           std::vector<SurfaceElevation> target;
           std::vector<plan_position_t> laid;
           for (int round = 0; round < 3; ++round) {
-            laid = follow_contours (lattice, ground, spine, target);
+            laid = follow_contours (lattice, ground, spine, target, loop);
             const std::size_t n = laid.size ();
             std::vector<SurfaceElevation> lower (n);
             for (std::size_t i = 0; i < n; ++i)
               lower[i] = ground.at (laid[i]);
             std::vector<SurfaceElevation> upper = lower;
-            for (std::size_t i = 1; i < n; ++i) {
-              const meters_t climb = 0.1f * hypot (laid[i] - laid[i - 1]);
-              lower[i] = std::max (lower[i], lower[i - 1] - climb);
-              upper[i] = std::min (upper[i], upper[i - 1] + climb);
+            const auto sync_loop = [&] {
+              if (!loop || n < 2)
+                return;
+              lower[0] = lower[n - 1] = std::max (lower[0], lower[n - 1]);
+              upper[0] = upper[n - 1] = std::min (upper[0], upper[n - 1]);
+            };
+            const int passes = loop ? 2 : 1;
+            for (int p = 0; p < passes; ++p) {
+              sync_loop ();
+              for (std::size_t i = 1; i < n; ++i) {
+                const meters_t climb = 0.1f * hypot (laid[i] - laid[i - 1]);
+                lower[i] = std::max (lower[i], lower[i - 1] - climb);
+                upper[i] = std::min (upper[i], upper[i - 1] + climb);
+              }
             }
-            for (std::size_t i = n - 1; i-- > 0;) {
-              const meters_t climb = 0.1f * hypot (laid[i + 1] - laid[i]);
-              lower[i] = std::max (lower[i], lower[i + 1] - climb);
-              upper[i] = std::min (upper[i], upper[i + 1] + climb);
+            for (int p = 0; p < passes; ++p) {
+              sync_loop ();
+              for (std::size_t i = n - 1; i-- > 0;) {
+                const meters_t climb = 0.1f * hypot (laid[i + 1] - laid[i]);
+                lower[i] = std::max (lower[i], lower[i + 1] - climb);
+                upper[i] = std::min (upper[i], upper[i + 1] + climb);
+              }
             }
+            sync_loop ();
             target.resize (n);
             for (std::size_t i = 0; i < n; ++i)
               target[i] = midway (lower[i], upper[i]);
           }
           line = resample (laid, spacing);
-          ease (line, 3, 2, [&] (plan_position_t point) {
-            const std::size_t node = node_at (lattice, point);
-            return ground.depth (point) <= 1e-3f * u::m &&
-                   lattice.mire[node] <= impassable_mire;
-          });
+          ease (
+            line,
+            3,
+            2,
+            [&] (plan_position_t point) {
+              const std::size_t node = node_at (lattice, point);
+              return ground.depth (point) <= 1e-3f * u::m &&
+                     lattice.mire[node] <= impassable_mire;
+            },
+            loop);
           // Easing draws the points together round the bends; the profile
           // is eased by them in turn, which keeps its grade only where they
           // stand evenly.

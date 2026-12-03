@@ -3110,18 +3110,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *ribbon*
-    '((segment :vec4)              ; its index, image offset x, z, segments
-      (grid :vec4))))              ; rows, columns, half its span, 0
-
-;;; The way to the left of a direction over xz.
-(define-shader-function ribbon-left (dir)
-  (normalize (vec2 (* -1.0 (swizzle dir :y)) (swizzle dir :x))))
-
-;;; How far apart two points are across the world's seam.
-(define-shader-function ribbon-gap (delta period)
-  (let* ((d (vec2 (road-seam (swizzle delta :x) (swizzle period :x))
-                  (road-seam (swizzle delta :y) (swizzle period :y)))))
-    (sqrt (dot d d))))
+    '((grid :vec4))))              ; rows, columns, half its span, 0
 
 ;;; How far a road's surface stands above its formed tread, metres: the
 ;;; asphalt layer where it is paved, a gravel crown where it is not.
@@ -3143,7 +3132,8 @@
 
 (define-shader road-ribbon-vertex
     (:stage :vertex
-     :inputs ((vertex-index :uint :built-in :vertex-index))
+     :inputs ((vertex-index :uint :built-in :vertex-index)
+              (instance-index :uint :built-in :instance-index))
      :outputs ((clip-position :vec4 :built-in :position)
                (world :vec3 :location 0)
                (surface-normal :vec3 :location 1)
@@ -3155,7 +3145,8 @@
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (ribbon :uniform-block :binding 2 :members #.*ribbon*)
                  (road-segments :storage-buffer :binding 3 :element :vec4)
-                 (road-index :storage-buffer :binding 4 :element :uint)))
+                 (road-index :storage-buffer :binding 4 :element :uint)
+                 (ribbon-instances :storage-buffer :binding 6 :element :vec4)))
   (let* ((columns (uint (swizzle grid :y)))
          (row (float (/ vertex-index columns)))
          (column (float (mod vertex-index columns)))
@@ -3165,38 +3156,24 @@
                     (- 1.0 (* 2.0 (/ column (- (swizzle grid :y) 1.0))))))
          (period (* (swizzle size :xy) (vec2 (swizzle scale :x)
                                              (swizzle scale :z))))
-         (seg (swizzle segment :x))
-         (final (- (swizzle segment :w) 1.0))
-         (ends (buffer-element road-segments (* (uint seg) (uint 3))))
+         (inst (buffer-element ribbon-instances instance-index))
+         (seg (swizzle inst :x))
+         (base (* (uint seg) (uint 3)))
+         (ends (buffer-element road-segments base))
+         (bends (buffer-element road-segments (+ base (uint 2))))
          (start (swizzle ends :xy))
          (finish (swizzle ends :zw))
          (dir (- finish start))
-         (left (ribbon-left dir))
-         (before (buffer-element road-segments
-                                 (* (uint (max (- seg 1.0) 0.0)) (uint 3))))
-         (after (buffer-element road-segments
-                                (* (uint (min (+ seg 1.0) final)) (uint 3))))
-         ;; The neighbours along the same road, where they meet this one.
-         (joins-before (* (step 0.5 seg)
-                          (- 1.0 (step 0.05 (ribbon-gap
-                                             (- (swizzle before :zw) start)
-                                             period)))))
-         (joins-after (* (step (+ seg 0.5) final)
-                         (- 1.0 (step 0.05 (ribbon-gap
-                                            (- (swizzle after :xy) finish)
-                                            period)))))
-         (left-a (normalize (+ left (* joins-before
-                                       (ribbon-left
-                                        (- (swizzle before :zw)
-                                           (swizzle before :xy)))))))
-         (left-b (normalize (+ left (* joins-after
-                                       (ribbon-left
-                                        (- (swizzle after :zw)
-                                           (swizzle after :xy)))))))
+         (unit (/ dir (sqrt (max (dot dir dir) 1.0e-12))))
+         (left (vec2 (* -1.0 (swizzle unit :y)) (swizzle unit :x)))
+         ;; Bisectors at either end from RoadSurface's half-bend tangents,
+         ;; which already wrap closed loops and turning rings across their seam.
+         (left-a (normalize (+ left (* unit (swizzle bends :x)))))
+         (left-b (normalize (- left (* unit (swizzle bends :y)))))
          (mitre (normalize (mix left-a left-b along-t)))
          (xz (+ start (* dir along-t)
                 (* mitre (/ across (max (dot mitre left) 0.5)))
-                (swizzle segment :yz)))
+                (swizzle inst :yz)))
          (found (road-nearest road-segments road-index xz (>= seg 0.0)))
          (road (road-point road-segments road-index xz found))
          (road-across (road-point-across road))
