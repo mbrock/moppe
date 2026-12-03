@@ -423,19 +423,19 @@ MOPPE_TEST (river_stamp_does_not_paint_a_shelf_over_a_cliff_drop) {
   std::vector<float> heights (width * height);
   for (int z = 0; z < height; ++z)
     for (int x = 0; x < width; ++x) {
-      const float bed = 40.0f - 0.5f * static_cast<float> (z);
-      float h = bed;
+      const meters_t bed = (40.0f - 0.5f * static_cast<float> (z)) * u::m;
+      meters_t h = bed;
       if (z == height - 1)
-        h = -2.0f;
+        h = -2.0f * u::m;
       else if (x < 6)
-        h = bed + 1.2f * static_cast<float> (6 - x);
+        h = bed + (1.2f * static_cast<float> (6 - x)) * u::m;
       else if (x == 6)
         h = bed;
       else if (x == 7)
-        h = bed + 0.05f;
+        h = bed + 0.05f * u::m;
       else
-        h = bed - 15.0f - 0.5f * static_cast<float> (x - 8);
-      heights[static_cast<std::size_t> (z) * width + x] = h;
+        h = bed - (15.0f + 0.5f * static_cast<float> (x - 8)) * u::m;
+      heights[static_cast<std::size_t> (z) * width + x] = meters_value (h);
     }
   const TerrainDomain grid (
     width, height, 3.0f * mp_units::si::metre, 3.0f * mp_units::si::metre);
@@ -478,10 +478,13 @@ MOPPE_TEST (diagonal_stream_beside_a_cliff_does_not_ramp_water_up_the_cliff) {
       if (x + z >= shore) {
         heights[static_cast<std::size_t> (z) * size + x] = -3.0f;
       } else {
-        const float bed = 1.0f + 0.15f * static_cast<float> (shore - x - z);
-        const float rise = x >= z ? 0.6f * static_cast<float> (x - z)
-                                  : 10.0f * static_cast<float> (z - x);
-        heights[static_cast<std::size_t> (z) * size + x] = bed + rise;
+        const meters_t bed =
+          (1.0f + 0.15f * static_cast<float> (shore - x - z)) * u::m;
+        const meters_t rise = (x >= z ? 0.6f * static_cast<float> (x - z)
+                                      : 10.0f * static_cast<float> (z - x)) *
+                              u::m;
+        heights[static_cast<std::size_t> (z) * size + x] =
+          meters_value (bed + rise);
       }
     }
   const TerrainDomain grid (
@@ -504,12 +507,18 @@ MOPPE_TEST (diagonal_stream_beside_a_cliff_does_not_ramp_water_up_the_cliff) {
       static_cast<std::size_t> (step) * size + step;
     const std::size_t cliff_cell =
       static_cast<std::size_t> (step + 1) * size + step;
-    const float stream_level = sheet_level_m (sheets, stream_cell);
-    const float cliff_level = sheet_level_m (sheets, cliff_cell);
-    MOPPE_CHECK (stream_level > heights[stream_cell]);
-    MOPPE_CHECK (heights[cliff_cell] > stream_level + 9.0f);
-    MOPPE_CHECK (cliff_level < heights[cliff_cell]);
-    MOPPE_CHECK (cliff_level <= stream_level + 1.0f);
+    const SurfaceElevation stream_level =
+      spatial::get<surface_elevation> (sheets)[stream_cell];
+    const SurfaceElevation cliff_level =
+      spatial::get<surface_elevation> (sheets)[cliff_cell];
+    const SurfaceElevation stream_bed =
+      surface_elevation_point (heights[stream_cell] * u::m);
+    const SurfaceElevation cliff_ground =
+      surface_elevation_point (heights[cliff_cell] * u::m);
+    MOPPE_CHECK (stream_level > stream_bed);
+    MOPPE_CHECK (cliff_ground > stream_level + 9.0f * u::m);
+    MOPPE_CHECK (cliff_level < cliff_ground);
+    MOPPE_CHECK (cliff_level <= stream_level + 1.0f * u::m);
   }
 }
 

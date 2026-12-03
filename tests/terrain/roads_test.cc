@@ -429,7 +429,6 @@ MOPPE_TEST (a_bridge_span_is_cut_clear_of_the_ground_beneath) {
                                                 parameters);
   const Road& formed = network.roads[0];
   MOPPE_CHECK (formed.bridges.size () == 1);
-  const RoadBridge& bridge = formed.bridges.front ();
   // The knoll stood above the deck, beside its line.
   const std::size_t knoll = 51 * side + 49;
   const RoadSurface surface (network, square (500.0f), parameters);
@@ -838,9 +837,11 @@ MOPPE_TEST (closed_loop_road_surface_mitres_smoothly_across_seam) {
   // Just either side of the bisector inside the bend (left of seam at (0, 500),
   // bisector points along (-1, 1) / sqrt(2), ~2 m inside the bend): tread
   // height must match without a step even on a climbing grade.
-  const float h_before = ground_at (surface, 998.536f, 501.364f, 40.0f);
-  const float h_after = ground_at (surface, 998.636f, 501.464f, 40.0f);
-  MOPPE_CHECK (std::fabs (h_after - h_before) < 0.02f);
+  const SurfaceElevation h_before =
+    surface.ground (plan_position (998.536f, 501.364f), elevation (40.0f));
+  const SurfaceElevation h_after =
+    surface.ground (plan_position (998.636f, 501.464f), elevation (40.0f));
+  MOPPE_CHECK (abs (h_after - h_before) < 0.02f * u::m);
 
   // A 12-segment RoadTurning ring also closes its mitres cleanly across 0/11.
   RoadNetwork open_network;
@@ -871,15 +872,16 @@ MOPPE_TEST (closed_loop_road_surface_mitres_smoothly_across_seam) {
 MOPPE_TEST (closed_loop_profile_eases_smoothly_across_seam) {
   constexpr std::size_t side = 100;
   constexpr moppe::meters_t step = 4.0f * u::m;
-  const float period = static_cast<float> (side) * meters_value (step);
+  const moppe::meters_t period = static_cast<float> (side) * step;
   std::vector<float> heights (side * side, 50.0f);
   for (std::size_t z = 0; z < side; ++z)
     for (std::size_t x = 0; x < side; ++x) {
-      const float fx = static_cast<float> (x) * meters_value (step);
-      const float dx =
-        std::fabs (moppe::terrain::minimum_image_delta (fx, period));
+      const moppe::meters_t fx = static_cast<float> (x) * step;
+      const moppe::meters_t dx =
+        abs (moppe::terrain::minimum_image_delta (fx, period));
       // A narrow 20%-slope ridge peaking at x = 0 / period.
-      heights[z * side + x] = 50.0f + std::max (0.0f, 6.0f - 0.20f * dx);
+      heights[z * side + x] =
+        50.0f + std::max (0.0f, 6.0f - 0.20f * meters_value (dx));
     }
   const ElevationMap terrain =
     make_elevation_map (TerrainDomain (side, side, step, step), heights);
@@ -916,7 +918,7 @@ MOPPE_TEST (closed_loop_profile_eases_smoothly_across_seam) {
 // RoadSurface spatial queries return only nearby bridges and guardrail spans,
 // deduplicated and wrapping cleanly across the periodic torus seam.
 MOPPE_TEST (road_surface_spatial_queries_find_local_bridges_and_guardrails) {
-  constexpr float period = 1000.0f;
+  constexpr moppe::meters_t period = 1000.0f * u::m;
   RoadNetwork network;
   // Road 0: west-east gravel road at z = 500 with two bridges, one at
   // x=200..220 and one crossing the torus seam at x=992..1012.
@@ -943,7 +945,7 @@ MOPPE_TEST (road_surface_spatial_queries_find_local_bridges_and_guardrails) {
     seam_guard.heights.push_back (elevation (20.0f));
   }
   network.roads = { road, near_guard, seam_guard };
-  RoadSurface surface (network, square (period));
+  RoadSurface surface (network, plan_extent (period, period));
   surface.place_guardrails (network,
                             [] (plan_position_t) { return elevation (10.0f); });
 
