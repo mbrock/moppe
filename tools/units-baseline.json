@@ -50,12 +50,12 @@
       "escapes": 1746
     },
     "HUD & map": {
-      "share": 83.7,
+      "share": 84.2,
       "files": 8,
-      "typed": 820,
-      "raw_float": 144,
+      "typed": 838,
+      "raw_float": 141,
       "raw_vector": 16,
-      "escapes": 246
+      "escapes": 247
     },
     "Places & camp": {
       "share": 91.5,
@@ -90,12 +90,12 @@
       "escapes": 360
     },
     "Roads & trails": {
-      "share": 83.2,
+      "share": 84.4,
       "files": 10,
-      "typed": 1113,
-      "raw_float": 166,
-      "raw_vector": 59,
-      "escapes": 132
+      "typed": 1230,
+      "raw_float": 165,
+      "raw_vector": 63,
+      "escapes": 136
     },
     "Terrain & world generation": {
       "share": 91.4,
