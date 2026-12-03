@@ -48,8 +48,8 @@ namespace moppe::game::fire_truck_model {
   inline const Vec3 seat_passenger (-0.52f, 0.88f, 1.72f);
   inline const Vec3 steering_column (0.52f, 0.6518f, 2.9054f);
   inline const Vec3 steering_hub (0.52f, 1.38f, 2.22f);
-  inline const Vec3 taillight_left (0.99f, 0.72f, -3.16f);
-  inline const Vec3 taillight_right (-0.99f, 0.72f, -3.16f);
+  inline const Vec3 taillight_left (0.99f, 0.72f, -3.2f);
+  inline const Vec3 taillight_right (-0.99f, 0.72f, -3.2f);
   inline const Vec3 wheel_fl (1.04f, 0.0f, 1.85f);
   inline const Vec3 wheel_fr (-1.04f, 0.0f, 1.85f);
   inline const Vec3 wheel_rl (1.04f, 0.0f, -1.85f);

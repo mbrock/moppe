@@ -316,11 +316,11 @@ def body(coll, m):
     for s in (-1, 1):
         part(b, f"headlight_box_{s}",
              slab(V((0.56 * s, Y_DECK + 0.16, Z_DECK_FRONT + 0.04)),
-                  (0.11, 0.08, 0.06)),
+                  (0.11, 0.08, 0.05)),
              m["charcoal"], levels=0)
         part(b, f"headlight_{s}",
-             slab(V((0.56 * s, Y_DECK + 0.16, Z_DECK_FRONT + 0.08)),
-                  (0.085, 0.055, 0.018)),
+             slab(V((0.56 * s, Y_DECK + 0.16, Z_DECK_FRONT + 0.092)),
+                  (0.085, 0.055, 0.014)),
              m["headlight"], levels=0)
 
     # 4. Sculpted Rear Diesel Engine Hood, Hydraulic/Fuel Tanks & Exhaust Stack!
@@ -390,17 +390,17 @@ def body(coll, m):
          m["charcoal"], levels=0, bevel=0.025)
     for x_h in (-0.45, -0.15, 0.15, 0.45):
         part(b, f"hazard_{x_h:.2f}",
-             slab(V((x_h, Y_DECK + 0.12, Z_TAIL - 0.105)),
+             slab(V((x_h, Y_DECK + 0.12, Z_TAIL - 0.164)),
                   (0.09, 0.065, 0.012)),
              m["yellow"], levels=0)
     for s in (-1, 1):
         part(b, f"taillight_{s}",
-             slab(V((0.64 * s, Y_DECK + 0.26, Z_TAIL - 0.07)),
-                  (0.11, 0.055, 0.03)),
+             slab(V((0.62 * s, Y_DECK + 0.26, Z_TAIL - 0.155)),
+                  (0.10, 0.055, 0.025)),
              m["tail_light"], levels=0)
         part(b, f"rear_amber_{s}",
-             slab(V((0.78 * s, Y_DECK + 0.26, Z_TAIL - 0.07)),
-                  (0.05, 0.055, 0.03)),
+             slab(V((0.80 * s, Y_DECK + 0.26, Z_TAIL - 0.155)),
+                  (0.05, 0.055, 0.025)),
              m["amber"], levels=0)
 
     # Tall vertical chrome-heat-shielded DPF exhaust stack + cyclone intake!
@@ -513,11 +513,11 @@ def body(coll, m):
              m["charcoal"], levels=0)
         part(b, f"mirror_body_{s}",
              slab(V(((W_CAB + 0.25) * s, Y_EAVE - 0.28, Z_CAB_HEADER + 0.02)),
-                  (0.04, 0.16, 0.09)),
+                  (0.085, 0.16, 0.032)),
              m["charcoal"], levels=0, bevel=0.012)
         part(b, f"mirror_glass_{s}",
-             slab(V(((W_CAB + 0.25) * s, Y_EAVE - 0.28, Z_CAB_HEADER - 0.025)),
-                  (0.03, 0.14, 0.012)),
+             slab(V(((W_CAB + 0.25) * s, Y_EAVE - 0.28, Z_CAB_HEADER - 0.016)),
+                  (0.072, 0.14, 0.010)),
              m["chrome"], levels=0)
 
     # Lower windshield steel branch-guard bars & windshield wiper!
@@ -535,11 +535,11 @@ def body(coll, m):
     for x_l in (-0.52, -0.22, 0.22, 0.52):
         part(b, f"work_box_{x_l:.2f}",
              slab(V((x_l, Y_ROOF - 0.01, Z_CAB_HEADER + 0.08)),
-                  (0.095, 0.055, 0.06)),
+                  (0.095, 0.055, 0.05)),
              m["charcoal"], levels=0, bevel=0.01)
         part(b, f"work_lamp_{x_l:.2f}",
-             slab(V((x_l, Y_ROOF - 0.01, Z_CAB_HEADER + 0.115)),
-                  (0.078, 0.038, 0.015)),
+             slab(V((x_l, Y_ROOF - 0.01, Z_CAB_HEADER + 0.132)),
+                  (0.078, 0.038, 0.014)),
              m["headlight"], levels=0)
     for s in (-1, 1):
         part(b, f"side_work_lamp_{s}",

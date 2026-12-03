@@ -181,9 +181,9 @@ def build():
              point="pedal_left")
     assembly("pedal_right", coll, V((SEAT_X - 0.12, -0.02, 0.66)),
              point="pedal_right")
-    assembly("footrest_left", coll, V((SEAT_X + 0.16, -0.04, 0.64)),
+    assembly("footrest_left", coll, V((-SEAT_X + 0.16, -0.04, 0.64)),
              point="footrest_left")
-    assembly("footrest_right", coll, V((SEAT_X - 0.16, -0.04, 0.64)),
+    assembly("footrest_right", coll, V((-SEAT_X - 0.16, -0.04, 0.64)),
              point="footrest_right")
 
     # Quad rally light pods, headlights, taillights, and twin exhaust tips!
@@ -248,8 +248,8 @@ def body(coll, m):
          prism_x([
              (0.24, Z_TAIL + 0.02),
              (Y_BELT + 0.04, Z_TAIL + 0.04),
-             (Y_BELT + 0.03, -0.82),
-             (0.24, -0.82),
+             (Y_BELT + 0.03, -0.84),
+             (0.24, -0.84),
          ], -W_BODY, W_BODY),
          m["rally_blue"], levels=0, smooth=False)
 
@@ -261,14 +261,15 @@ def body(coll, m):
          slab(V((0.0, 0.14, -AXLE)), (0.48, 0.22, 0.56)),
          m["chassis"], levels=0)
 
-    # Front nose apron & rear bumper apron.
+    # Front nose apron & rear bumper apron (inset 6 mm in X to avoid coplanar
+    # overlap with upper_hood / upper_tail side walls).
     part(b, "front_nose",
          prism_x([
              (0.02, Z_NOSE - 0.04),
              (Y_HOOD_FRONT + 0.01, Z_NOSE),
              (Y_HOOD_FRONT + 0.01, Z_NOSE - 0.36),
              (0.02, Z_NOSE - 0.36),
-         ], -W_BODY, W_BODY),
+         ], -(W_BODY - 0.006), W_BODY - 0.006),
          m["rally_blue"], levels=0, smooth=False)
     part(b, "rear_apron",
          prism_x([
@@ -276,7 +277,7 @@ def body(coll, m):
              (0.32, Z_TAIL),
              (0.32, Z_TAIL + 0.34),
              (0.02, Z_TAIL + 0.34),
-         ], -W_BODY, W_BODY),
+         ], -(W_BODY - 0.006), W_BODY - 0.006),
          m["rally_blue"], levels=0, smooth=False)
 
     # 3. Signature Group B Wide Box-Flare Fenders (front & rear, left & right)!
@@ -313,13 +314,13 @@ def body(coll, m):
 
         # Scandinavian Rally Gold racing stripe & Arctic White race number square!
         part(b, f"gold_stripe_mid_{s}",
-             slab(V(((W_BODY + 0.008) * s, 0.16, 0.0)), (0.01, 0.065, 0.83)),
+             slab(V(((W_BODY + 0.006) * s, 0.16, 0.0)), (0.008, 0.065, 0.83)),
              m["rally_gold"], levels=0)
         part(b, f"gold_stripe_hi_{s}",
-             slab(V(((W_BODY + 0.008) * s, 0.26, 0.0)), (0.01, 0.025, 0.83)),
+             slab(V(((W_BODY + 0.006) * s, 0.26, 0.0)), (0.008, 0.025, 0.83)),
              m["rally_gold"], levels=0)
         part(b, f"door_plate_{s}",
-             slab(V(((W_BODY + 0.012) * s, 0.20, 0.06)), (0.008, 0.16, 0.22)),
+             slab(V(((W_BODY + 0.014) * s, 0.20, 0.06)), (0.008, 0.16, 0.22)),
              m["white"], levels=0)
 
     # 4. Aggressive Rally Front Fascia: matte grille, splitter, headlights,
@@ -501,9 +502,9 @@ def body(coll, m):
                    (V((0.46 * s, -0.03, Z_TAIL - 0.10)), 0.048, 0.048)],
                   RIGHT, sides=12),
              m["chrome"], levels=0)
-    # Matte black rear taillight panel & lower diffuser.
+    # Matte black rear taillight panel & lower diffuser (clear of taillights).
     part(b, "rear_blackout",
-         slab(V((0.0, 0.30, Z_TAIL - 0.002)), (0.44, 0.068, 0.025)),
+         slab(V((0.0, 0.30, Z_TAIL - 0.002)), (0.415, 0.064, 0.022)),
          m["charcoal"], levels=0)
     part(b, "rear_diffuser",
          slab(V((0.0, 0.01, Z_TAIL + 0.02)), (0.68, 0.05, 0.10)),

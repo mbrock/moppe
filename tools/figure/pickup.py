@@ -417,9 +417,9 @@ def body(coll, m):
         part(b, f"corner_marker_{s}",
              slab(V((0.865 * s, 0.545, Z_NOSE - 0.04)), (0.035, 0.105, 0.045)),
              m["amber"], levels=0, bevel=0.008)
-        # Bumper-mounted amber turn indicator.
+        # Bumper-mounted amber turn indicator (proud of front bumper).
         part(b, f"bumper_turn_{s}",
-             slab(V((0.56 * s, 0.21, Z_NOSE + 0.10)), (0.09, 0.030, 0.018)),
+             slab(V((0.56 * s, 0.21, Z_NOSE + 0.124)), (0.09, 0.030, 0.016)),
              m["amber"], levels=0)
 
     # Chunky wraparound chrome front bumper + black rubber end caps & guards.
@@ -444,7 +444,7 @@ def body(coll, m):
          slab(V((0.0, 0.19, Z_NOSE + 0.13)), (0.24, 0.055, 0.008)),
          m["white"], levels=0)
     part(b, "front_plate_eu",
-         slab(V((0.21, 0.19, Z_NOSE + 0.132)), (0.030, 0.055, 0.008)),
+         slab(V((0.208, 0.19, Z_NOSE + 0.136)), (0.028, 0.052, 0.006)),
          m["plate_blue"], levels=0)
 
     # ------------------------------------------------------------------
@@ -499,14 +499,15 @@ def body(coll, m):
                   (0.020, 0.22, 0.5 * (Z_COWL - Z_CAB_BACK) - 0.05)),
              m["lining"], levels=0)
 
-    # Cab back bulkhead below rear window.
+    # Cab back bulkhead below rear window (inset slightly in Z to avoid
+    # coplanar overlap with door rear edges).
     part(b, "cab_back_top",
-         slab(V((0.0, 0.5 * (Y_TRIM + Y_BELT), Z_CAB_BACK + 0.035)),
-              (W - 0.02, 0.5 * (Y_BELT - Y_TRIM), 0.035)),
+         slab(V((0.0, 0.5 * (Y_TRIM + Y_BELT), Z_CAB_BACK + 0.042)),
+              (W - 0.02, 0.5 * (Y_BELT - Y_TRIM), 0.032)),
          m["blue"], levels=0)
     part(b, "cab_back_bot",
-         slab(V((0.0, 0.5 * (Y_SILL + Y_TRIM), Z_CAB_BACK + 0.035)),
-              (W - 0.02, 0.5 * (Y_TRIM - Y_SILL), 0.035)),
+         slab(V((0.0, 0.5 * (Y_SILL + Y_TRIM), Z_CAB_BACK + 0.042)),
+              (W - 0.02, 0.5 * (Y_TRIM - Y_SILL), 0.032)),
          m["blue_lower"], levels=0)
 
     # Greenhouse pillars (raked A-pillars, B-pillars, C-pillars) with tumblehome.
@@ -735,7 +736,7 @@ def body(coll, m):
          slab(V((0.0, 0.20, Z_TAIL - 0.132)), (0.24, 0.055, 0.008)),
          m["white"], levels=0)
     part(b, "rear_plate_eu",
-         slab(V((0.21, 0.20, Z_TAIL - 0.134)), (0.030, 0.055, 0.008)),
+         slab(V((0.208, 0.20, Z_TAIL - 0.138)), (0.028, 0.052, 0.006)),
          m["plate_blue"], levels=0)
     # Tow hitch receiver + chrome tow ball.
     part(b, "tow_bar",

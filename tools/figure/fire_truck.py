@@ -299,7 +299,7 @@ def build():
         assembly(f"headlight_{tag}", coll,
                  V((0.88 * s, 0.62, 2.98)), point=f"headlight_{tag}")
         assembly(f"taillight_{tag}", coll,
-                 V((0.99 * s, 0.72, -3.16)), point=f"taillight_{tag}")
+                 V((0.99 * s, 0.72, -3.20)), point=f"taillight_{tag}")
         assembly(f"beacon_{tag}", coll,
                  V((0.76 * s, ROOF_Y + 0.16, 1.98)), point=f"beacon_{tag}")
         assembly(f"rear_beacon_{tag}", coll,
@@ -528,9 +528,9 @@ def build_cab(b, m):
          m["rubber"], levels=0, bevel=0.01)
 
     # Lower cab nose & front cowl (rounded plan corners!).
-    nose_plan = rounded_rect_xz(W_CAB, 2.48, z_front, r_front=0.22,
+    nose_plan = rounded_rect_xz(W_CAB - 0.008, 2.50, z_front, r_front=0.22,
                                 r_back=0.02, segs=4)
-    part(b, "cab_nose", extrude_xz(nose_plan, y_sill, y_belt),
+    part(b, "cab_nose", extrude_xz(nose_plan, y_sill + 0.004, y_belt - 0.004),
          m["red"], levels=0, bevel=0.028, smooth=False)
 
     # Cab side door/fender lower walls with real semicircular front wheel arch!
@@ -568,8 +568,8 @@ def build_cab(b, m):
              m["chrome"], levels=0)
 
     # Cab rear bulkhead wall (solid red behind seats, recessed windowless wall).
-    part(b, "cab_bulkhead", slab(V((0, 1.38, z_back + 0.06)),
-                                 (W_CAB - 0.02, 0.90, 0.06)),
+    part(b, "cab_bulkhead", slab(V((0, 1.38, z_back + 0.072)),
+                                 (W_CAB - 0.02, 0.90, 0.058)),
          m["red"], levels=0, bevel=0.025)
     # Interior cab lining on bulkhead.
     part(b, "cab_bulkhead_in", slab(V((0, 1.44, z_back + 0.125)),
@@ -757,14 +757,14 @@ def build_cab(b, m):
              m["dark_steel"], levels=0)
         # Main vertical rectangular mirror housing + reflective glass.
         part(b, f"mirror_main_{s}",
-             slab(V((mx, 1.84, 2.55)), (0.032, 0.19, 0.085)),
+             slab(V((mx, 1.84, 2.55)), (0.085, 0.19, 0.030)),
              m["rubber"], levels=0, bevel=0.012)
         part(b, f"mirror_glass_{s}",
-             slab(V((mx, 1.84, 2.515)), (0.018, 0.165, 0.006)),
+             slab(V((mx, 1.84, 2.514)), (0.072, 0.165, 0.010)),
              m["mirror"], levels=0)
         # Lower convex spotter mirror.
         part(b, f"mirror_spot_{s}",
-             slab(V((mx, 1.56, 2.55)), (0.030, 0.075, 0.075)),
+             slab(V((mx, 1.56, 2.55)), (0.075, 0.075, 0.028)),
              m["rubber"], levels=0, bevel=0.01)
     # Right-side kerb-view convex mirror above windshield corner.
     part(b, "kerb_arm",
@@ -862,33 +862,33 @@ def build_superstructure(b, m):
             # Dark anodized recessed shutter frame.
             part(b, f"locker_frame_{ltag}_{s}",
                  slab(V((s * (W_BODY + 0.004), ly, lz)),
-                      (0.018, lhy + 0.04, lhz + 0.04)),
-                 m["dark_steel"], levels=0, bevel=0.008)
-            # Brushed aluminum shutter face.
+                      (0.012, lhy + 0.04, lhz + 0.04)),
+                 m["dark_steel"], levels=0, bevel=0.006)
+            # Brushed aluminum shutter face (proud of frame, zero z-fighting).
             part(b, f"locker_door_{ltag}_{s}",
-                 slab(V((s * (W_BODY + 0.010), ly, lz)),
-                      (0.014, lhy, lhz)),
+                 slab(V((s * (W_BODY + 0.014), ly, lz)),
+                      (0.012, lhy, lhz)),
                  m["aluminum"], levels=0, bevel=0.004)
             # Horizontal shutter slat ribs.
             n_ribs = max(4, int(lhy * 10))
             ribs = []
             for r_i in range(n_ribs):
                 ry = (ly - lhy + 0.08) + (2 * lhy - 0.16) * r_i / (n_ribs - 1)
-                ribs.append(slab(V((s * (W_BODY + 0.024), ry, lz)),
+                ribs.append(slab(V((s * (W_BODY + 0.028), ry, lz)),
                                  (0.005, 0.008, lhz - 0.02)))
             part(b, f"locker_ribs_{ltag}_{s}", merge(*ribs), m["steel"],
                  levels=0)
             # Chrome horizontal lift-bar handle near bottom of shutter.
             part(b, f"locker_handle_{ltag}_{s}",
-                 tube([V((s * (W_BODY + 0.036), ly - lhy + 0.07,
+                 tube([V((s * (W_BODY + 0.040), ly - lhy + 0.07,
                           lz - lhz * 0.55)),
-                       V((s * (W_BODY + 0.036), ly - lhy + 0.07,
+                       V((s * (W_BODY + 0.040), ly - lhy + 0.07,
                           lz + lhz * 0.55))], 0.011, sides=6),
                  m["chrome"], levels=0)
             # Bottom rubber weather strip.
             part(b, f"locker_seal_{ltag}_{s}",
-                 slab(V((s * (W_BODY + 0.018), ly - lhy + 0.01, lz)),
-                      (0.012, 0.016, lhz)),
+                 slab(V((s * (W_BODY + 0.022), ly - lhy + 0.01, lz)),
+                      (0.010, 0.016, lhz)),
                  m["rubber"], levels=0)
 
         # Fold-down aluminum side step plates under the fore & aft lockers.
@@ -899,11 +899,11 @@ def build_superstructure(b, m):
                  m["aluminum"], levels=0, bevel=0.008)
 
         # Reflective white side safety stripe on pillars between shutters.
-        for btag, bz, bhz in (("front", 0.47, 0.09), ("mid1", -1.00, 0.22),
-                              ("mid2", -2.48, 0.06)):
+        for btag, bz, bhz in (("front", 0.50, 0.07), ("mid1", -1.015, 0.18),
+                              ("mid2", -2.485, 0.012)):
             part(b, f"side_band_{btag}_{s}",
                  slab(V((s * (W_BODY + 0.008), 1.30, bz)),
-                      (0.012, 0.06, bhz)),
+                      (0.010, 0.06, bhz)),
                  m["white"], levels=0, bevel=0.003)
 
         # Amber side-marker LEDs along lower skirt.
@@ -942,12 +942,12 @@ def build_superstructure(b, m):
 
     # Recessed Rear Pump Bay (brushed aluminum compartment with gauges,
     # valves, brass Storz couplings, and red booster hose reel!).
-    part(b, "pump_frame", slab(V((0, 1.42, z_rear - 0.005)),
-                               (0.78, 0.62, 0.025)),
-         m["dark_steel"], levels=0, bevel=0.01)
-    part(b, "pump_panel", slab(V((0, 1.42, z_rear - 0.012)),
-                               (0.73, 0.57, 0.018)),
-         m["aluminum"], levels=0, bevel=0.005)
+    part(b, "pump_frame", slab(V((0, 1.42, z_rear - 0.004)),
+                               (0.78, 0.62, 0.014)),
+         m["dark_steel"], levels=0, bevel=0.006)
+    part(b, "pump_panel", slab(V((0, 1.42, z_rear - 0.016)),
+                               (0.73, 0.57, 0.012)),
+         m["aluminum"], levels=0, bevel=0.004)
     # Upper dark gauge console strip + 4 round pressure gauges.
     part(b, "pump_gauge_bar", slab(V((0, 1.80, z_rear - 0.028)),
                                    (0.68, 0.11, 0.018)),
@@ -1005,23 +1005,23 @@ def build_superstructure(b, m):
     part(b, "plate_r", slab(V((0, 0.62, z_rear - 0.024)),
                             (0.26, 0.058, 0.008)),
          m["white"], levels=0, bevel=0.002)
-    part(b, "plate_r_eu", slab(V((-0.235, 0.62, z_rear - 0.028)),
-                               (0.024, 0.056, 0.005)),
+    part(b, "plate_r_eu", slab(V((-0.233, 0.62, z_rear - 0.031)),
+                               (0.023, 0.054, 0.005)),
          m["plate_blue"], levels=0)
 
     # Vertically stacked LED tail-light clusters + vertical rear grab rails.
     for s in (-1, 1):
         part(b, f"tl_housing_{s}",
-             slab(V((0.99 * s, 0.72, z_rear - 0.02)), (0.085, 0.20, 0.028)),
+             slab(V((0.99 * s, 0.72, z_rear - 0.020)), (0.085, 0.20, 0.024)),
              m["dark_steel"], levels=0, bevel=0.008)
         part(b, f"tl_red_{s}",
-             slab(V((0.99 * s, 0.82, z_rear - 0.036)), (0.068, 0.068, 0.01)),
+             slab(V((0.99 * s, 0.82, z_rear - 0.046)), (0.068, 0.068, 0.010)),
              m["tail_light"], levels=0, bevel=0.003)
         part(b, f"tl_amber_{s}",
-             slab(V((0.99 * s, 0.71, z_rear - 0.036)), (0.068, 0.042, 0.01)),
+             slab(V((0.99 * s, 0.71, z_rear - 0.046)), (0.068, 0.042, 0.010)),
              m["amber"], levels=0, bevel=0.003)
         part(b, f"tl_rev_{s}",
-             slab(V((0.99 * s, 0.61, z_rear - 0.036)), (0.068, 0.042, 0.01)),
+             slab(V((0.99 * s, 0.61, z_rear - 0.046)), (0.068, 0.042, 0.010)),
              m["reverse"], levels=0, bevel=0.003)
         # Rear corner stainless boarding grab rails.
         part(b, f"rear_grab_{s}",
