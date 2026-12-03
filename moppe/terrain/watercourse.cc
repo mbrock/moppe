@@ -348,6 +348,26 @@ namespace moppe::terrain {
     }
     spatial::LargeVector<std::uint32_t> reached (count, 0);
     std::uint32_t reaching = 0;
+    spatial::LargeVector<std::uint32_t> reach_mark (count, 0);
+    std::uint32_t reach_stamp = 0;
+    const auto mark_outlet_reach = [&] (const RiverReach& current,
+                                        WaterBodyId body) {
+      ++reach_stamp;
+      const auto stamp_one = [&] (RiverReachId id) {
+        if (id == RiverReach::no_id)
+          return;
+        for (const CellIndex cell : rivers.reaches[id].cells)
+          reach_mark[cell.value] = reach_stamp;
+        for (const Waterfall& fall : rivers.waterfalls)
+          if (fall.reach_id == id)
+            reach_mark[fall.foot_cell.value] = 0;
+      };
+      stamp_one (current.id);
+      stamp_one (current.downstream_reach);
+      if (census.domain ().contains (body))
+        stamp_one (outlet[census.domain ().offset (body)]);
+      return reach_stamp;
+    };
     // What a weir a cell wide passes per metre^(3/2) of head over it.
     const auto weir_pace =
       critical_pace (parameters) * std::min (spacing_x, spacing_z);
@@ -359,13 +379,29 @@ namespace moppe::terrain {
     const auto settle = [&] (WaterBodyId body,
                              SurfaceElevation held,
                              discharge_t discharge,
-                             meters_t channel) {
+                             meters_t channel,
+                             std::uint32_t outlet_stamp) {
       const WaterBody& record = census.water_body (body);
       const SurfaceElevation spilled =
         surface_elevation_point (record.surface_level);
       const SurfaceElevation least = spilled + 0.045f * u::m;
       if (!(held > least))
         return least;
+      const auto within_channel = [&] (int x, int z) {
+        if (record.spill_cell == WaterBody::no_cell)
+          return false;
+        const meters_t away_x = minimum_image_delta (
+          static_cast<float> (x -
+                              static_cast<int> (record.spill_cell % width)) *
+            spacing_x,
+          static_cast<float> (width) * spacing_x);
+        const meters_t away_z = minimum_image_delta (
+          static_cast<float> (z -
+                              static_cast<int> (record.spill_cell / width)) *
+            spacing_z,
+          static_cast<float> (height) * spacing_z);
+        return away_x * away_x + away_z * away_z <= channel * channel;
+      };
       struct Reached {
         SurfaceElevation pour;
         std::uint32_t cell;
@@ -376,6 +412,7 @@ namespace moppe::terrain {
       std::vector<Reached> rising;
       std::vector<Reached> shore;
       std::vector<SurfaceElevation> weirs;
+      SurfaceElevation rim_ceiling = held;
       ++reaching;
       for (const std::uint32_t cell : members[census.domain ().offset (body)]) {
         reached[cell] = reaching;
@@ -386,8 +423,11 @@ namespace moppe::terrain {
         std::ranges::pop_heap (rising, std::greater<> ());
         const Reached here = rising.back ();
         rising.pop_back ();
+        if (here.pour >= rim_ceiling)
+          break;
         const int x = static_cast<int> (here.cell % width);
         const int z = static_cast<int> (here.cell / width);
+        const bool in_channel = within_channel (x, z);
         bool weir = false;
         for (int dz = -1; dz <= 1; ++dz)
           for (int dx = -1; dx <= 1; ++dx) {
@@ -399,32 +439,28 @@ namespace moppe::terrain {
               continue;
             const SurfaceElevation ground = ground_at (nx, nz);
             // Lower than the body ever stood and yet outside it: the far
-            // side of its rim.
+            // side of its rim. Only the body's own outlet reach (or a
+            // gentle sill right beside it) continues into the channel; any
+            // other drop caps the rise so water never perches over a cliff
+            // rim or dry pit.
             if (ground < spilled - 1e-4f * u::m) {
-              weir = true;
+              const bool outlet_cell =
+                in_channel && (reach_mark[next] == outlet_stamp ||
+                               here.pour - ground <= 0.5f * u::m);
+              if (!outlet_cell) {
+                weir = true;
+                rim_ceiling = std::min (rim_ceiling, here.pour);
+              }
               continue;
             }
             const SurfaceElevation pour = std::max (here.pour, ground);
-            if (pour >= held)
+            if (pour >= rim_ceiling)
               continue;
             reached[next] = reaching;
             shore.push_back ({ pour, next });
             rising.push_back ({ pour, next });
             std::ranges::push_heap (rising, std::greater<> ());
           }
-        if (weir && record.spill_cell != WaterBody::no_cell) {
-          const meters_t away_x = minimum_image_delta (
-            static_cast<float> (x -
-                                static_cast<int> (record.spill_cell % width)) *
-              spacing_x,
-            static_cast<float> (width) * spacing_x);
-          const meters_t away_z = minimum_image_delta (
-            static_cast<float> (z -
-                                static_cast<int> (record.spill_cell / width)) *
-              spacing_z,
-            static_cast<float> (height) * spacing_z);
-          weir = away_x * away_x + away_z * away_z > channel * channel;
-        }
         if (weir)
           weirs.push_back (here.pour);
       }
@@ -440,15 +476,15 @@ namespace moppe::terrain {
           }
         return discharge * risen * risen + carried * weir_pace >= discharge;
       };
-      SurfaceElevation stands = held;
-      if (!weirs.empty ()) {
+      SurfaceElevation stands = std::min (held, rim_ceiling);
+      if (!weirs.empty () && stands > spilled) {
         SurfaceElevation low = spilled;
         for (int step = 0; step < 16; ++step) {
           const SurfaceElevation middle = halfway (low, stands);
           (passes (middle) ? stands : low) = middle;
         }
       }
-      stands = std::max (stands, least);
+      stands = std::min (std::max (stands, least), rim_ceiling);
       for (const std::uint32_t cell : members[census.domain ().offset (body)])
         surface[cell] = std::max (surface[cell], stands);
       for (const Reached& place : shore)
@@ -627,7 +663,7 @@ namespace moppe::terrain {
             const SurfaceElevation found = center.water_level;
             SurfaceElevation still_level = found + 0.045f * u::m;
             if (stands != unraised)
-              still_level = std::max (still_level, stands);
+              still_level = std::max (found, stands);
             if (stands != unraised
                   ? holds (point) ||
                       center.standing_water >= 0.5f * proportion[one]
@@ -707,13 +743,16 @@ namespace moppe::terrain {
             raised[census.domain ().offset (body[point])];
           if (stands != unraised)
             continue;
+          const std::uint32_t outlet_stamp =
+            mark_outlet_reach (reach, body[point]);
           // The river holds the body to its lowest level across it, which
           // is where it leaves: the first of its points from below.
           stands = settle (body[point],
                            level[point],
                            discharge[point],
                            1.5f * static_cast<float> (spread_samples[point]) *
-                             section_step);
+                             section_step,
+                           outlet_stamp);
           settled = true;
         }
         if (settled)
@@ -832,11 +871,14 @@ namespace moppe::terrain {
             running.left = std::min (running.left, spread);
             running.right = std::min (running.right, spread);
           }
-          // Only a pit may hold water deeper than a running surface is let
-          // stand over the ground.
-          running.depth = points[point].pooled > 0.25f * proportion[one]
-                            ? water.deepest
-                            : no_length;
+          // How deep a stamped cell may stand over its ground: a modest
+          // margin over the section's own thalweg depth (bounded by
+          // depth_limit) so stamps never bridge a cliff or lower valley,
+          // while pooled basins keep their full pit depth.
+          running.depth =
+            points[point].pooled > 0.25f * proportion[one]
+              ? water.deepest + 0.5f * u::m
+              : std::min (parameters.depth_limit, water.deepest + 0.75f * u::m);
           running.pace =
             water.conveyance > 0.0f * pow<5, 2> (u::m)
               ? std::min (pace_t (discharge / water.conveyance), steepest)
@@ -912,7 +954,6 @@ namespace moppe::terrain {
     {
       MOPPE_PROFILE_ZONE ("watercourse.paint_running_surface");
       const meters_t margin = parameters.bank_margin;
-      const meters_t depth_limit = parameters.depth_limit;
       for (const RiverReach& reach : rivers.reaches) {
         const auto& points = reach_points[reach.id];
         for (std::size_t point = 0; point + 1 < points.size (); ++point) {
@@ -979,10 +1020,11 @@ namespace moppe::terrain {
               const meters_t side = from_z * direction_x - from_x * direction_z;
               const proportion_t profile =
                 lerp (start.source_profile, end.source_profile, t);
+              const meters_t wetted_side = side < no_length
+                                             ? lerp (start.left, end.left, t)
+                                             : lerp (start.right, end.right, t);
               const meters_t reach_m =
-                (side < no_length ? lerp (start.left, end.left, t)
-                                  : lerp (start.right, end.right, t)) +
-                meters_t (margin * profile);
+                wetted_side + meters_t (margin * profile);
               if (abs (side) >= reach_m)
                 continue;
               const meters_t distance =
@@ -990,6 +1032,20 @@ namespace moppe::terrain {
               const int x = wrap_index (unwrapped_x, width);
               const int z = wrap_index (unwrapped_z, height);
               const std::size_t cell = static_cast<std::size_t> (z) * width + x;
+              const SurfaceElevation ground = ground_at (x, z);
+              const SurfaceElevation wanted = lerp (start.level, end.level, t);
+              const meters_t section_limit = lerp (start.depth, end.depth, t);
+              const meters_t allowed_depth =
+                abs (side) > wetted_side
+                  ? std::min (section_limit, 0.25f * u::m)
+                  : section_limit;
+              // Skip non-still cells that lie far below the river's own
+              // channel: a stamp reaching across a rim into a cliff drop or
+              // lower valley must not paint a hovering shelf or corrupt its
+              // current. Still bodies (sea, lakes) keep receiving the river's
+              // current without taking its level.
+              if (!falling && !still[cell] && wanted - ground > allowed_depth)
+                continue;
               const blend_weight_t weight = say (distance);
               // Where currents meet they mix by the water each brings: a
               // brook does not turn the river it joins.
@@ -1010,12 +1066,7 @@ namespace moppe::terrain {
               // leave the falling span to the explicit nickpoint curtain.
               if (falling || standing >= 0.99f * proportion[one])
                 continue;
-              const SurfaceElevation ground = ground_at (x, z);
-              const SurfaceElevation candidate =
-                std::min (lerp (start.level, end.level, t),
-                          ground + std::max (depth_limit,
-                                             lerp (start.depth, end.depth, t) +
-                                               0.5f * u::m));
+              const SurfaceElevation candidate = wanted;
               Nearest& found = nearest[cell];
               if (found.reach != reach.id) {
                 settle_nearest (cell);
@@ -1248,6 +1299,7 @@ namespace moppe::terrain {
       const auto running = [&] (std::size_t cell) {
         return wet (cell) && flow_weight[cell] > no_discharge && !still[cell];
       };
+      constexpr meters_t max_bank_lift = 0.8f * u::m;
       for (int z = 0; z < height; ++z)
         for (int x = 0; x < width; ++x) {
           const int right = wrap_index (x + 1, width);
@@ -1265,9 +1317,16 @@ namespace moppe::terrain {
             const std::size_t d = corner[(diagonal + 3) % 4];
             if (!running (a) || !running (b) || wet (c) || wet (d))
               continue;
+            if (abs (meters_t (surface[a] - surface[b])) > 2.0f * max_bank_lift)
+              continue;
+            const SurfaceElevation mid = halfway (surface[a], surface[b]);
+            const SurfaceElevation floor_wet =
+              std::min (surface[a], surface[b]);
             for (const std::size_t bank : { c, d })
-              signed_surface[bank] =
-                std::max (signed_surface[bank], elevations[bank] - dry_margin);
+              if (elevations[bank] <= mid + max_bank_lift &&
+                  signed_surface[bank] >= floor_wet - max_bank_lift)
+                signed_surface[bank] = std::max (signed_surface[bank],
+                                                 elevations[bank] - dry_margin);
           }
         }
       surface = std::move (signed_surface);

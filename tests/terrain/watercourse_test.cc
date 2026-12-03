@@ -337,6 +337,182 @@ MOPPE_TEST (a_stream_stepping_diagonally_runs_on_across_each_corner) {
   }
 }
 
+MOPPE_TEST (cliff_rimmed_pond_does_not_perch_over_a_dry_drop) {
+  // A permanent pond spilling east down a gentle narrow outlet channel while
+  // its north rim stands only 0.4 m above the spill sill and borders a 12 m
+  // dry canyon. Even under heavy outflow, settle() must cap the rise at the
+  // cliff rim instead of painting a perched water ledge over the dry drop.
+  constexpr int width = 16;
+  constexpr int height = 12;
+  std::vector<float> heights (width * height, 55.0f);
+  const auto at = [&] (int x, int z) -> float& {
+    return heights[static_cast<std::size_t> (z) * width + x];
+  };
+  // Sea along the eastern edge so both the outlet and the dry canyon drain.
+  for (int z = 0; z < height; ++z)
+    at (14, z) = -2.0f;
+  // Wide catchment sloping into the pond from the west.
+  for (int z = 1; z <= 10; ++z)
+    for (int x = 1; x <= 5; ++x)
+      at (x, z) = 31.5f + 0.6f * static_cast<float> (5 - x) +
+                  0.4f * static_cast<float> (std::abs (z - 5));
+  // 3x3 pond basin (900 m^2 at 10 m spacing, 5 m deep): permanent body.
+  for (int z = 4; z <= 6; ++z)
+    for (int x = 6; x <= 8; ++x)
+      at (x, z) = 25.0f;
+  // Gentle, narrow outlet channel to the east starting at sill 30.0 m.
+  at (9, 5) = 30.0f;
+  at (10, 5) = 29.8f;
+  at (11, 5) = 29.6f;
+  at (12, 5) = 29.4f;
+  at (13, 5) = 29.2f;
+  // Dry canyon 12 m below the pond's spill level along z = 2.
+  for (int x = 6; x <= 13; ++x)
+    at (x, 2) = 18.0f - 0.5f * static_cast<float> (x - 6);
+  // Low cliff rim (30.4 m) separating the pond from the dry 18 m canyon.
+  at (7, 3) = 30.4f;
+  at (8, 3) = 30.4f;
+
+  const TerrainDomain grid (
+    width, height, 10.0f * mp_units::si::metre, 10.0f * mp_units::si::metre);
+  const ElevationMap terrain = make_elevation_map (grid, heights);
+  const FloodField flood =
+    analyze_standing_water (terrain, surface_elevation_point (0.0f * u::m));
+  const LakeCensus census = census_lakes (flood);
+  const std::size_t pond_cell = 5 * width + 7;
+  const WaterBodyId body = census.body_at (CellIndex { pond_cell });
+  MOPPE_CHECK (body != LakeCensus::dry);
+  MOPPE_CHECK (water_body_is_permanent (census.water_body (body)));
+  MOPPE_CHECK_NEAR (flood.water_level_m (pond_cell), 30.0f, 1e-4f);
+
+  const DrainageGraph drainage = analyze_wet_drainage (flood, census);
+  const RiverNetwork rivers =
+    extract_river_network (flood,
+                           census,
+                           drainage,
+                           2500.0f * mp_units::si::metre * mp_units::si::metre);
+  MOPPE_CHECK (watercourse_reach_containing (rivers, 5 * width + 10) !=
+               nullptr);
+  MOPPE_CHECK (watercourse_reach_containing (rivers, 2 * width + 7) == nullptr);
+
+  // Heavy flow pushes the narrow outlet's stage metres above the 30.0 m sill.
+  const WaterSheets sheets =
+    paint_watercourses (terrain,
+                        flood,
+                        census,
+                        drainage,
+                        rivers,
+                        { .flow = 20.0f * proportion[one] });
+
+  const std::size_t rim_far = 3 * width + 7;
+  const std::size_t rim_near = 3 * width + 8;
+  const std::size_t canyon = 2 * width + 7;
+  MOPPE_CHECK (sheet_level_m (sheets, pond_cell) <= 30.4f + 1e-3f);
+  MOPPE_CHECK (sheet_level_m (sheets, rim_far) <= heights[rim_far]);
+  MOPPE_CHECK (sheet_level_m (sheets, rim_near) <= heights[rim_near]);
+  MOPPE_CHECK (sheet_level_m (sheets, canyon) <= heights[canyon] + 1e-5f);
+}
+
+MOPPE_TEST (river_stamp_does_not_paint_a_shelf_over_a_cliff_drop) {
+  // A river runs south along a terrace bench (x = 6, shallow rim at x = 7)
+  // with a 15 m cliff drop at x = 8 (6 m east, inside wetted width + 3 m bank
+  // margin). The river's stamp must skip the cliff drop rather than painting a
+  // deep hovering shelf over it.
+  constexpr int width = 16;
+  constexpr int height = 24;
+  std::vector<float> heights (width * height);
+  for (int z = 0; z < height; ++z)
+    for (int x = 0; x < width; ++x) {
+      const float bed = 40.0f - 0.5f * static_cast<float> (z);
+      float h = bed;
+      if (z == height - 1)
+        h = -2.0f;
+      else if (x < 6)
+        h = bed + 1.2f * static_cast<float> (6 - x);
+      else if (x == 6)
+        h = bed;
+      else if (x == 7)
+        h = bed + 0.05f;
+      else
+        h = bed - 15.0f - 0.5f * static_cast<float> (x - 8);
+      heights[static_cast<std::size_t> (z) * width + x] = h;
+    }
+  const TerrainDomain grid (
+    width, height, 3.0f * mp_units::si::metre, 3.0f * mp_units::si::metre);
+  const ElevationMap terrain = make_elevation_map (grid, heights);
+  const FloodField flood =
+    analyze_standing_water (terrain, surface_elevation_point (0.0f * u::m));
+  const LakeCensus census = census_lakes (flood);
+  const DrainageGraph drainage = analyze_wet_drainage (flood, census);
+  const RiverNetwork rivers =
+    extract_river_network (flood,
+                           census,
+                           drainage,
+                           200.0f * mp_units::si::metre * mp_units::si::metre);
+  MOPPE_CHECK (watercourse_reach_containing (rivers, 16 * width + 6) !=
+               nullptr);
+  MOPPE_CHECK (watercourse_reach_containing (rivers, 16 * width + 8) ==
+               nullptr);
+
+  const WaterSheets sheets =
+    paint_watercourses (terrain, flood, census, drainage, rivers);
+
+  for (int z = 12; z <= 18; ++z) {
+    const std::size_t river_cell = static_cast<std::size_t> (z) * width + 6;
+    const std::size_t cliff_cell = static_cast<std::size_t> (z) * width + 8;
+    MOPPE_CHECK (sheet_level_m (sheets, river_cell) > heights[river_cell]);
+    MOPPE_CHECK (sheet_level_m (sheets, cliff_cell) <=
+                 heights[cliff_cell] + 1e-5f);
+  }
+}
+
+MOPPE_TEST (diagonal_stream_beside_a_cliff_does_not_ramp_water_up_the_cliff) {
+  // A diagonal brook with a gentle bank on one side (x > z) and a sheer 10 m
+  // cliff wall on the other (x < z). The diagonal corner-bridging override
+  // must not lift the cliff bank's water level up the cliff face.
+  constexpr int size = 24;
+  constexpr int shore = 2 * size - 8;
+  std::vector<float> heights (size * size);
+  for (int z = 0; z < size; ++z)
+    for (int x = 0; x < size; ++x) {
+      if (x + z >= shore) {
+        heights[static_cast<std::size_t> (z) * size + x] = -3.0f;
+      } else {
+        const float bed = 1.0f + 0.15f * static_cast<float> (shore - x - z);
+        const float rise = x >= z ? 0.6f * static_cast<float> (x - z)
+                                  : 10.0f * static_cast<float> (z - x);
+        heights[static_cast<std::size_t> (z) * size + x] = bed + rise;
+      }
+    }
+  const TerrainDomain grid (
+    size, size, 5.0f * mp_units::si::metre, 5.0f * mp_units::si::metre);
+  const ElevationMap terrain = make_elevation_map (grid, heights);
+  const FloodField flood =
+    analyze_standing_water (terrain, surface_elevation_point (0.0f * u::m));
+  const LakeCensus census = census_lakes (flood);
+  const DrainageGraph drainage = analyze_wet_drainage (flood, census);
+  const RiverNetwork rivers =
+    extract_river_network (flood,
+                           census,
+                           drainage,
+                           200.0f * mp_units::si::metre * mp_units::si::metre);
+  const WaterSheets sheets =
+    paint_watercourses (terrain, flood, census, drainage, rivers);
+
+  for (int step = 6; step + 1 < shore / 2; ++step) {
+    const std::size_t stream_cell =
+      static_cast<std::size_t> (step) * size + step;
+    const std::size_t cliff_cell =
+      static_cast<std::size_t> (step + 1) * size + step;
+    const float stream_level = sheet_level_m (sheets, stream_cell);
+    const float cliff_level = sheet_level_m (sheets, cliff_cell);
+    MOPPE_CHECK (stream_level > heights[stream_cell]);
+    MOPPE_CHECK (heights[cliff_cell] > stream_level + 9.0f);
+    MOPPE_CHECK (cliff_level < heights[cliff_cell]);
+    MOPPE_CHECK (cliff_level <= stream_level + 1.0f);
+  }
+}
+
 // The water program displaces the water resting at a place up and down and
 // to and fro; what floats reads the height at the place it stands. The two
 // must agree there, or the boat rides other waves than those drawn.
