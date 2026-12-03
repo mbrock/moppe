@@ -50,12 +50,13 @@ simulation seams.
 - Startup avatar creator and live vehicle customizer, camp/foraging/fishing
   and three-step water-filter canteen, farms/sanctuaries/landings with
   3-tier-LOD wildlife and livestock, map teleportation, and multiplayer
-  (protocol v27 syncing fleet, vehicle equipment, firefighting effects, felled
-  trees, and customization).
+  (protocol v28 syncing fleet, vehicle equipment, firefighting effects,
+  convergent wildfire CRDT state, felled trees, and customization).
 - All 29 Blender models (vehicles, animals, buildings, and the rigged hiker)
   stored as ZSTD-compressed Arrow IPC bundles under `data/models/`,
-  deterministic captures, typed-quantity ratchet (`tools/units-report`), and
-  584 focused unit tests.
+  deterministic captures, typed-quantity (`tools/units-report`) and
+  memory-footprint (`tools/memory-report`) ratchets, and 599 focused unit
+  tests.
 
 ## Current work
 
@@ -72,7 +73,8 @@ Active campaigns build on the consolidated engine:
 - **Large-world memory and streaming** (`docs/world-memory.md`,
   `docs/large-world.md`): `LargeAllocator` / `LargeVector`, zero-copy mmap
   Arrow reads with `column_mask`, `WorldCacheLoadMode::Play`, tiled GPU forest
-  culling, and next-step experiments toward larger world extents.
+  culling, `tools/memory-report` ratcheting, and Experiment 2 constrained tile
+  refinement (`moppe/terrain/tile_refinement.{hh,cc}`) toward 40 km worlds.
 - **Cross-platform NHAL & multiplayer**: keeping Metal 4, Vulkan, Direct3D 12,
   and WebGPU rendering aligned from one Luv shader source, packaging signed
   macOS, Linux/Steam Deck, Windows, Xbox, and browser builds, and expanding
@@ -135,6 +137,7 @@ cmake --build build --target moppe moppe-tests
 ctest --test-dir build --output-on-failure
 ./tools/format
 ./tools/units-report --check
+./tools/memory-report --check
 ```
 
 For browser builds (`make web`) and short real-world or renderer captures:

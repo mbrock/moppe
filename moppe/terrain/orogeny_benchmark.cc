@@ -1,3 +1,4 @@
+#include <moppe/correct_math.hh>
 #include <moppe/map/surface.hh>
 
 #include <moppe/terrain/benchmark_memory.hh>
@@ -85,8 +86,9 @@ namespace {
         const slope_t gz = quantity_cast<terrain_slope> (
           (elevations[r_next * w + c] - elevations[r_prev * w + c]) /
           (2.0f * dz));
-        slope_deg_sum += std::atan (std::hypot (gx.numerical_value_in (one),
-                                                gz.numerical_value_in (one))) *
+        slope_deg_sum += cr::atan2 (cr::hypot (gx.numerical_value_in (one),
+                                               gz.numerical_value_in (one)),
+                                    1.0f) *
                          (180.0 / std::numbers::pi) * u::deg;
       }
     }
@@ -207,8 +209,8 @@ namespace {
         ddz -= static_cast<int> (h);
       if (ddz < -static_cast<int> (h / 2))
         ddz += static_cast<int> (h);
-      main_len += std::hypot (static_cast<double> (ddx) * meters_value (dx),
-                              static_cast<double> (ddz) * meters_value (dz)) *
+      main_len += cr::hypot (static_cast<double> (ddx) * meters_value (dx),
+                             static_cast<double> (ddz) * meters_value (dz)) *
                   u::m;
       cur = prev;
       profile.push_back ({ main_len, elevations[cur] });

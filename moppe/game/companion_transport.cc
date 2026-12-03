@@ -54,6 +54,8 @@
 
 #if MOPPE_NET_WEB
 // Browser WebSocket bridge via EM_JS (avoids preprocessor comma/quote hazards).
+// The macro bodies are JavaScript; C++ formatting splits === and !==.
+// clang-format off
 EM_JS (int, moppe_ws_open, (const char* url_ptr), {
   const url = UTF8ToString (url_ptr);
   const table =
@@ -106,7 +108,7 @@ EM_JS (void, moppe_ws_close, (int id), {
 EM_JS (void, moppe_ws_send, (int id, const std::uint8_t* ptr, int len), {
   const table = Module._moppeWs;
   const entry = table && table.sockets[id];
-  if (!entry || !entry.open || !entry.ws || entry.ws.readyState != = 1)
+  if (!entry || !entry.open || !entry.ws || entry.ws.readyState !== 1)
     return;
   entry.ws.send (HEAPU8.slice (ptr, ptr + len));
 });
@@ -114,7 +116,7 @@ EM_JS (void, moppe_ws_send, (int id, const std::uint8_t* ptr, int len), {
 EM_JS (int, moppe_ws_recv, (int id, std::uint8_t* dst, int cap), {
   const table = Module._moppeWs;
   const entry = table && table.sockets[id];
-  if (!entry || entry.inbox.length == = 0)
+  if (!entry || entry.inbox.length === 0)
     return -1;
   const msg = entry.inbox.shift ();
   if (msg.byteLength > cap)
@@ -143,6 +145,7 @@ EM_JS (int, moppe_ws_error, (int id, char* dst, int cap), {
     return 0;
   return stringToUTF8 (entry.error, dst, cap);
 });
+// clang-format on
 #endif
 
 namespace moppe::game {

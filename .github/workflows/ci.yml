@@ -54,10 +54,12 @@ jobs:
       - name: Build and compare fingerprint
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DMOPPE_BUILD_DEVELOPER_TOOLS=ON -DBUILD_TESTING=OFF
-          cmake --build build --target world-fingerprint
+            -DMOPPE_BUILD_DEVELOPER_TOOLS=ON
+          cmake --build build --target world-fingerprint moppe-tests
           MOPPE_THREADS=1 ./build/world-fingerprint 257 play 123 > "$RUNNER_TEMP/world"
           diff -u tests/terrain/world-fingerprint-257.txt "$RUNNER_TEMP/world"
+      - name: Check memory-footprint ratchet
+        run: python3 tools/memory-report --check
 
   fingerprint-windows:
     runs-on: windows-2025
