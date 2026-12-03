@@ -401,7 +401,7 @@ namespace moppe::game {
         .thumb = "Brake",
         .reach = 5.5f * u::m,
         .step_out = local (2.1f, 0.2f, 1.6f),
-        .view = { .eye = local (0.52f, 1.72f, 2.05f),
+        .view = { .eye = local (0.0f, 0.78f, 0.08f),
                   .pivot_height = 2.0f * u::m,
                   .distance = 11.5f * u::m,
                   .nearest = 5.0f * u::m,

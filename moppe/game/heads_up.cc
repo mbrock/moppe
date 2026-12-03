@@ -305,7 +305,7 @@ namespace moppe::game {
       } else if (he && he->held_tree) {
         if (logs < HarvesterEquip::max_bunk_logs) {
           m_prompts.keyed =
-            "Load tree onto rack (" + rack + ")  (G: drop, R: lights)";
+            "Load tree onto rack (" + rack + ")  (T: drop, R: lights)";
           m_prompts.unkeyed = "Load onto rack";
         } else {
           m_prompts.keyed = "Drop tree (rack full " + rack + ")  (R: lights)";
@@ -315,13 +315,13 @@ namespace moppe::game {
       } else if (he && he->tree_in_reach) {
         m_prompts.keyed =
           logs > 0
-            ? "Hold to grab & cut tree  (G: unload " + rack + ", R: lights)"
+            ? "Hold to grab & cut tree  (T: unload " + rack + ", R: lights)"
             : "Hold to grab & cut tree  (R: work lights)";
         m_prompts.unkeyed = "Grab & cut tree";
         state.prompt_key = Button::use;
       } else if (logs > 0) {
         m_prompts.keyed =
-          "Drive near a tree to cut  (G: unload " + rack + ", R: lights)";
+          "Drive near a tree to cut  (T: unload " + rack + ", R: lights)";
         m_prompts.unkeyed = "Harvester crane";
         state.prompt_key = Button::use;
       } else {
@@ -881,7 +881,8 @@ namespace moppe::game {
     for (int i = 0; i < machine_count; ++i) {
       const Machine machine = static_cast<Machine> (i);
       if (driven_machine (mode) == machine ||
-          (machine == Machine::bike && w.session.can_drop_bike ()))
+          (machine == Machine::bike && w.session.can_drop_bike ()) ||
+          (machine == Machine::jeep && w.session.jeep_in_pickup ()))
         continue;
       add_waymark (
         state,

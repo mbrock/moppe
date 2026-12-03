@@ -303,7 +303,7 @@ namespace moppe::game {
           .bogie_track = model_mesh::bake (r, m::bogie_track),
           .crane_boom = model_mesh::bake_body (r, m::crane_boom, style),
           .crane_stick = model_mesh::bake_body (r, m::crane_stick, style),
-          .harvester_head = model_mesh::bake_body (r, m::harvester_head, style),
+          .harvester_head = model_mesh::bake (r, m::harvester_head),
         };
       });
 

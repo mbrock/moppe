@@ -197,7 +197,7 @@ namespace moppe {
         opacity_t alpha = 0.0f * opacity[one];
         DisplayColor colour { 1.0f, 1.0f, 1.0f };
       };
-      std::array<Waymark, 20> waymarks {};
+      std::array<Waymark, 32> waymarks {};
       int waymark_count = 0;
       // The chart in the corner: the map sheet's picture (map_sheet.hh)
       // turned so that the way the camera looks is up, round the

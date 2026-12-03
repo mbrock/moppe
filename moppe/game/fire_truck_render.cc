@@ -124,21 +124,27 @@ namespace moppe::game {
       .knee_ahead = 0.58f * scale_factor[one],
       .knee_out = 0.14f * scale_factor[one],
     };
-    const CarMeshes& meshes = model_mesh::styled_cache<CarMeshes> (
+    struct FireTruckMeshes {
+      CarMeshes car;
+      render::MeshPtr turret;
+      render::MeshPtr barrel;
+    };
+    const FireTruckMeshes& meshes = model_mesh::styled_cache<FireTruckMeshes> (
       model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
-        return CarMeshes {
-          .body = { { model_mesh::bake_body (r, m::body, style) },
-                    { model_mesh::bake (r, m::seats) },
-                    { model_mesh::bake (r, m::column) } },
-          .steering_wheel = model_mesh::bake (r, m::steering_wheel),
-          .wheel = model_mesh::bake_wheel (r, m::wheel, style),
-          .glass = { { model_mesh::bake (r, m::glass) } },
+        return FireTruckMeshes {
+          .car =
+            CarMeshes {
+              .body = { { model_mesh::bake_body (r, m::body, style) },
+                        { model_mesh::bake (r, m::seats) },
+                        { model_mesh::bake (r, m::column) } },
+              .steering_wheel = model_mesh::bake (r, m::steering_wheel),
+              .wheel = model_mesh::bake_wheel (r, m::wheel, style),
+              .glass = { { model_mesh::bake (r, m::glass) } },
+            },
+          .turret = model_mesh::bake_body (r, m::cannon_turret, style),
+          .barrel = model_mesh::bake_body (r, m::cannon_barrel, style),
         };
       });
-    static const render::MeshPtr turret =
-      model_mesh::bake (r, m::cannon_turret);
-    static const render::MeshPtr barrel =
-      model_mesh::bake (r, m::cannon_barrel);
 
     const JeepRiders riders {
       .driver = who.driver.has_value (),
@@ -146,10 +152,10 @@ namespace moppe::game {
       .driver_outfit = who.driver.value_or (Outfit::blue_jacket),
       .passenger_outfit = who.passenger.value_or (Outfit::blue_jacket),
     };
-    render_car (r, scene.dl, pose, riders, base, model, meshes);
+    render_car (r, scene.dl, pose, riders, base, model, meshes.car);
 
-    r.draw_mesh (*turret, cannon_turret_frame (pose, equip), base + 20);
-    r.draw_mesh (*barrel, cannon_barrel_frame (pose, equip), base + 21);
+    r.draw_mesh (*meshes.turret, cannon_turret_frame (pose, equip), base + 20);
+    r.draw_mesh (*meshes.barrel, cannon_barrel_frame (pose, equip), base + 21);
   }
 
   void render_fire_truck_beacons (render::Renderer& renderer,

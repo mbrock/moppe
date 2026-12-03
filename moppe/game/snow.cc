@@ -87,8 +87,14 @@ namespace moppe::game {
                                : *driven == Machine::pickup     ? 0.17f * u::m
                                : *driven == Machine::rally_car  ? 0.16f * u::m
                                                                 : 0.14f * u::m;
+        const meters_t rear = *driven == Machine::fire_truck  ? -1.85f * u::m
+                              : *driven == Machine::harvester ? -1.72f * u::m
+                              : *driven == Machine::pickup    ? -1.48f * u::m
+                              : *driven == Machine::rally_car ? -1.32f * u::m
+                                                              : -1.00f * u::m;
+        const bool tracked = *driven == Machine::harvester;
         for (const int sign : { -1, 1 })
-          stamp (sign * track, -1.0f * u::m, width, 0.11f * u::m);
+          stamp (sign * track, rear, width, 0.11f * u::m, tracked);
       } else if (driven) {
         stamp (meters_t {}, -0.65f * u::m, 0.065f * u::m, 0.09f * u::m);
       }
@@ -154,8 +160,13 @@ namespace moppe::game {
         cover.numerical_value_in (one);
       const direction_t left =
         unit_direction (cross (Vec3 (0, 1, 0), direction_value (heading)));
-      const displacement_t back =
-        along (heading, (sled ? -1.10f : -0.55f) * u::m);
+      const meters_t tail = sled                            ? -1.10f * u::m
+                            : driven == Machine::fire_truck ? -2.90f * u::m
+                            : driven == Machine::harvester  ? -2.40f * u::m
+                            : driven == Machine::pickup     ? -2.20f * u::m
+                            : driven == Machine::rally_car  ? -1.80f * u::m
+                                                            : -0.55f * u::m;
+      const displacement_t back = along (heading, tail);
       const position_t source = at + quantity_cast<isq::position_vector> (back);
       const auto side =
         (int (meters_value (state.m_snow_distance) * 8.0f) & 1) ? -1.0f : 1.0f;

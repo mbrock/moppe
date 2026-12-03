@@ -127,7 +127,8 @@ namespace moppe {
         return;
       }
       const FrameActors& actors = frame.actors;
-      cast_fleet (r, m_caster_dl, actors.fleet);
+      cast_fleet (
+        r, m_caster_dl, actors.fleet, &m_fire_truck_equip, &m_harvester_equip);
       m_places.landscape.cast_shadows (r, frame.camera.position);
       m_places.bus_view.cast_shadows (
         r, m_places.bus, bus_time (logic ()), frame.camera.position);

@@ -163,8 +163,12 @@ namespace moppe::game {
 
   void cast_fleet (render::Renderer& r,
                    render::DrawList& dl,
-                   const FleetPoses& fleet) {
-    const FleetScene scene { .r = r, .dl = dl };
+                   const FleetPoses& fleet,
+                   const FireTruckEquip* fire_truck,
+                   const HarvesterEquip* harvester) {
+    const FleetScene scene {
+      .r = r, .dl = dl, .fire_truck = fire_truck, .harvester = harvester
+    };
     for_each_machine (fleet, [&] (Machine m, const auto& pose) {
       draw (scene, m, pose, Riders {}, 0);
     });

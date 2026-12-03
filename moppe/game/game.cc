@@ -575,7 +575,7 @@ namespace moppe {
             m_harvester_equip.tree_in_reach =
               best_tree.has_value () && !m_harvester_equip.held_tree;
 
-            // G drops the held tree or unloads one cut log from the rear bunk.
+            // T drops the held tree or unloads one cut log from the rear bunk.
             if (input.light_fire) {
               if (m_harvester_equip.held_tree) {
                 const position_t drop_pt =

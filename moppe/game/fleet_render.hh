@@ -56,7 +56,9 @@ namespace moppe::game {
   // The fleet as it casts shadows.
   void cast_fleet (render::Renderer& r,
                    render::DrawList& dl,
-                   const FleetPoses& fleet);
+                   const FleetPoses& fleet,
+                   const FireTruckEquip* fire_truck = nullptr,
+                   const HarvesterEquip* harvester = nullptr);
 }
 
 #endif
