@@ -512,9 +512,13 @@ namespace moppe::map {
     // A plant answers to a stand's ground, not a sample's, so vegetation
     // reads the ground through this rather than cell by cell.
     template <typename Value>
-    spatial::LargeVector<Value> smoothed (spatial::LargeVector<Value> field,
-                                          const terrain::TerrainDomain& domain,
-                                          meters_t radius) {
+    spatial::LargeVector<Value>
+    smoothed (spatial::LargeVector<Value> field,
+              spatial::LargeVector<proportion_t>& scratch,
+              const terrain::TerrainDomain& domain,
+              meters_t radius) {
+      static_assert (sizeof (Value) == sizeof (float) &&
+                     alignof (Value) == alignof (float));
       const int width = static_cast<int> (domain.width ());
       const int height = static_cast<int> (domain.height ());
       const auto cells = [] (meters_t reach, meters_t spacing) {
@@ -524,26 +528,23 @@ namespace moppe::map {
       };
       const int rx = cells (radius, domain.spacing_x ());
       const int rz = cells (radius, domain.spacing_z ());
-      spatial::LargeVector<Value> output (field.size ());
-      const float wx = 1.0f / static_cast<float> (2 * rx + 1);
-      const float wz = 1.0f / static_cast<float> (2 * rz + 1);
+      if (scratch.size () != field.size ())
+        scratch.resize (field.size ());
+      const scale_factor_t wx =
+        (1.0f / static_cast<float> (2 * rx + 1)) * scale_factor[one];
+      const scale_factor_t wz =
+        (1.0f / static_cast<float> (2 * rz + 1)) * scale_factor[one];
+      auto* field_raw = reinterpret_cast<float*> (field.data ());
+      auto* scratch_raw = reinterpret_cast<float*> (scratch.data ());
       for (int twice = 0; twice < 2; ++twice) {
         parallel_for (height, 16, [&] (size_t begin, size_t end) {
-          for (size_t z = begin; z < end; ++z) {
-            const Value* row = field.data () + z * width;
-            Value sum = Value::zero ();
-            for (int k = -rx; k <= rx; ++k)
-              sum += row[(k % width + width) % width];
-            int left = (width - rx % width) % width, right = (rx + 1) % width;
-            for (int x = 0; x < width; ++x) {
-              output[z * width + x] = sum * wx;
-              sum += row[right] - row[left];
-              if (++left == width)
-                left = 0;
-              if (++right == width)
-                right = 0;
-            }
-          }
+          detail::box_blur_horizontal_rows (field_raw,
+                                            scratch_raw,
+                                            width,
+                                            rx,
+                                            wx.numerical_value_in (one),
+                                            begin,
+                                            end);
         });
         // Adjacent columns travel together. Even at 4096 samples the
         // vertical pass reads whole cache lines and keeps each column's
@@ -554,25 +555,14 @@ namespace moppe::map {
             for (size_t block = begin; block < end; ++block) {
               const size_t x = block * tile;
               const size_t lanes = std::min (tile, size_t (width) - x);
-              std::array<Value, tile> sum {};
-              for (int k = -rz; k <= rz; ++k) {
-                const int row = (k % height + height) % height;
-                for (size_t j = 0; j < lanes; ++j)
-                  sum[j] += output[size_t (row) * width + x + j];
-              }
-              int top = (height - rz % height) % height,
-                  bottom = (rz + 1) % height;
-              for (int z = 0; z < height; ++z) {
-                for (size_t j = 0; j < lanes; ++j) {
-                  field[size_t (z) * width + x + j] = sum[j] * wz;
-                  sum[j] += output[size_t (bottom) * width + x + j] -
-                            output[size_t (top) * width + x + j];
-                }
-                if (++top == height)
-                  top = 0;
-                if (++bottom == height)
-                  bottom = 0;
-              }
+              detail::box_blur_vertical_tile (scratch_raw,
+                                              field_raw,
+                                              width,
+                                              height,
+                                              rz,
+                                              wz.numerical_value_in (one),
+                                              x,
+                                              lanes);
             }
           });
       }
@@ -586,17 +576,41 @@ namespace moppe::map {
                                   std::uint32_t seed,
                                   std::uint32_t octaves = 4) {
       noise_signal_t sum = 0.0f * noise_signal[one];
-      float amplitude = 1.0f;
-      float norm = 0.0f;
+      scale_factor_t amplitude = 1.0f * scale_factor[one];
+      scale_factor_t norm = 0.0f * scale_factor[one];
       for (std::uint32_t octave = 0; octave < octaves; ++octave) {
-        sum += amplitude * periodic_noise (where.along_x,
-                                           where.along_z,
-                                           patches << octave,
-                                           seed + octave);
+        sum +=
+          amplitude.numerical_value_in (one) *
+          periodic_noise (
+            where.along_x, where.along_z, patches << octave, seed + octave);
         norm += amplitude;
-        amplitude *= 0.5f;
+        amplitude = amplitude * 0.5f;
       }
-      return sum / norm;
+      return sum / norm.numerical_value_in (one);
+    }
+
+    std::array<noise_signal_t, 4>
+    layered_noise_row4 (std::array<proportion_t, 4> along_x,
+                        proportion_t along_z,
+                        std::uint32_t patches,
+                        std::uint32_t seed,
+                        std::uint32_t octaves = 4) {
+      std::array<noise_signal_t, 4> sum {};
+      scale_factor_t amplitude = 1.0f * scale_factor[one];
+      scale_factor_t norm = 0.0f * scale_factor[one];
+      for (std::uint32_t octave = 0; octave < octaves; ++octave) {
+        const auto sample = periodic_noise_row4 (
+          along_x, along_z, patches << octave, seed + octave);
+        const auto weight = amplitude.numerical_value_in (one);
+        for (std::size_t lane = 0; lane < 4; ++lane)
+          sum[lane] += weight * sample[lane];
+        norm += amplitude;
+        amplitude = amplitude * 0.5f;
+      }
+      const auto denom = norm.numerical_value_in (one);
+      for (std::size_t lane = 0; lane < 4; ++lane)
+        sum[lane] = sum[lane] / denom;
+      return sum;
     }
 
     // What the plants read of a site is a share of it, none to all, and so
@@ -856,265 +870,42 @@ namespace moppe::map {
         held[s] = together (claim[s] / total * tolerance[s]);
       return held;
     }
-  }
 
-  DisturbanceMap undisturbed (const terrain::TerrainDomain& domain) {
-    DisturbanceMap values (domain);
-    std::ranges::fill (spatial::get<stand_recovery> (values),
-                       1.0f * stand_recovery[one]);
-    return values;
-  }
-
-  VegetationMap
-  analyze_vegetation (const SurfaceGeometry& geometry,
-                      std::span<const terrain::SoilWetness> wetness,
-                      meters_t water_level,
-                      meters_t land_top,
-                      std::uint32_t seed,
-                      const DisturbanceMap& disturbance) {
-    MOPPE_PROFILE_ZONE ("map::analyze_vegetation");
-    if (wetness.size () != geometry.domain ().size () ||
-        disturbance.domain () != geometry.domain ())
-      throw std::invalid_argument (
-        "Wetness or disturbance does not share the surface domain");
-    using spatial::get;
-    using terrain::ElevationChange;
-    const terrain::TerrainDomain& domain = geometry.domain ();
-    const std::size_t count = domain.size ();
-    constexpr auto signal = noise_signal[one];
-
-    const auto& sediment = get<terrain::sediment_thickness> (geometry);
-    const auto& normals = get<terrain::terrain_normal> (geometry);
-    const auto& elevation = get<terrain::surface_elevation> (geometry);
-    spatial::LargeVector<ElevationChange> height (count);
-    spatial::LargeVector<proportion_t> wet (count), thin (count), dry (count),
-      soaked (count), peat (count), bare (count);
-    // The ground normal's upward and southward lanes, each a share of its
-    // unit length; a north face's southward share is negative.
-    spatial::LargeVector<proportion_t> up (count), south (count);
-    for (std::size_t i = 0; i < count; ++i) {
-      const meters_t soil = sediment[i];
-      wet[i] = wetness[i];
-      // Under a span of soil a root reaches bedrock; over two and a half
-      // metres of it the ground is peat if it is also wet.
-      thin[i] = whole - band (0.15f * u::m, 0.60f * u::m, soil);
-      bare[i] = whole - band (0.08f * u::m, 0.45f * u::m, soil);
-      peat[i] = together (band (0.80f * u::m, 2.50f * u::m, soil) *
-                          band (0.2f * part, 0.4f * part, wet[i]));
-      dry[i] = whole - band (0.12f * part, 0.28f * part, wet[i]);
-      soaked[i] = band (0.30f * part, 0.60f * part, wet[i]);
-      // The stored normal's lanes, read once.
-      const Vec3 normal = normals[i].numerical_value_in (one);
-      up[i] = normal[1] * part;
-      // North is -z, so a slope facing the sun leans its normal toward +z.
-      south[i] = normal[2] * part;
-      height[i] = elevation[i].delta_from_zero ();
-    }
-    wet = smoothed (std::move (wet), domain, 12.0f * u::m);
-    thin = smoothed (std::move (thin), domain, 25.0f * u::m);
-    dry = smoothed (std::move (dry), domain, 25.0f * u::m);
-    soaked = smoothed (std::move (soaked), domain, 25.0f * u::m);
-    peat = smoothed (std::move (peat), domain, 25.0f * u::m);
-    up = smoothed (std::move (up), domain, 25.0f * u::m);
-    south = smoothed (std::move (south), domain, 25.0f * u::m);
-    // The ground's height against its neighbourhood's: a ridge stands
-    // above it, a hollow below, where cold air settles on still nights.
-    const spatial::LargeVector<ElevationChange> around =
-      smoothed (height, domain, 75.0f * u::m);
-    // A knoll's height over the ground a stone's throw round it: the ice
-    // ground its way over these and scoured them to the rock.
-    const spatial::LargeVector<ElevationChange> nearby =
-      smoothed (height, domain, 18.0f * u::m);
-    bare = smoothed (std::move (bare), domain, 5.0f * u::m);
-
-    const auto laps = [&] (meters_t patch) {
-      return std::max<std::uint32_t> (
-        1,
-        static_cast<std::uint32_t> (
-          std::lround ((domain.period_x () / patch).numerical_value_in (one))));
-    };
-    const std::uint32_t chance_laps = laps (160.0f * u::m);
-    const ElevationChange sea =
-      quantity_cast<terrain::surface_elevation> (water_level);
-    const meters_t relief = std::max (land_top - water_level, 1.0f * u::m);
-
-    // Sample the same 3D stratigraphic lithology that governed fluvial
-    // incision: surviving limestone caprock plateaus feed karst springs along
-    // their escarpment feet, while exposed crystalline granite domes and
-    // fissure-valley walls supply bare bedrock whalebacks and crags.
-    const terrain::Lithology lithology =
-      terrain::make_lithology (terrain::Seed { seed },
-                               domain.period_x (),
-                               domain.period_z (),
-                               terrain::surface_elevation_point (water_level));
-    spatial::LargeVector<proportion_t> limestone (count);
-    parallel_sites (geometry.domain (), [&] (terrain::TerrainIndex site) {
-      const std::size_t i = domain.offset (site);
-      const terrain::SurfaceElevation bedrock =
-        elevation[i] - meters_t (sediment[i]);
-      const terrain::LithologySample strata =
-        lithology.sample (domain.lap_position (site), bedrock, sediment[i]);
-      limestone[i] = strata.limestone;
-    });
-    // The limestone is a sponge: the rain sinks through its joints and
-    // runs along its foot, over the basement it cannot get into, until
-    // the foot comes out on a hillside and the water with it. So a spring
-    // rises where the ground underfoot is below the limestone cap and the
-    // slope above it, a few tens of metres up, is limestone; its water keeps
-    // the ground below soaked for a stone's throw down the slope, and the
-    // line of them breaks into separate seeps, each with its own tongue of fen.
-    spatial::LargeVector<proportion_t> spring (count), rock (count);
-    {
-      const spatial::LargeVector<ElevationChange> slope_height =
-        smoothed (height, domain, 12.0f * u::m);
-      const meters_t sx = domain.spacing_x ();
-      const meters_t sz = domain.spacing_z ();
-      const std::uint32_t seep_laps = laps (45.0f * u::m);
-      constexpr meters_t reach[] = {
-        8.0f * u::m, 18.0f * u::m, 32.0f * u::m, 50.0f * u::m
-      };
-      constexpr proportion_t fade[] = {
-        1.0f * part, 0.95f * part, 0.85f * part, 0.65f * part
-      };
-      parallel_sites (geometry.domain (), [&] (terrain::TerrainIndex site) {
-        const std::size_t i = domain.offset (site);
-        const auto at = [&] (int columns, int rows) {
-          return domain.offset (domain.shifted (site, columns, rows));
-        };
-        // The slope's rise over its run along each axis.
-        const auto rise_over = [] (ElevationChange rise, meters_t run) {
-          return quantity_cast<grade> (quantity_cast<isq::height> (rise) / run);
-        };
-        const grade_t gx = rise_over (
-          slope_height[at (1, 0)] - slope_height[at (-1, 0)], 2.0f * sx);
-        const grade_t gz = rise_over (
-          slope_height[at (0, 1)] - slope_height[at (0, -1)], 2.0f * sz);
-        const grade_t steepness = sqrt (gx * gx + gz * gz);
-        proportion_t upslope = 0.0f * part;
-        if (steepness > 1e-4f * grade[one])
-          for (std::size_t k = 0; k < std::size (reach); ++k) {
-            const int columns = static_cast<int> (std::lround (
-              (gx / steepness * reach[k] / sx).numerical_value_in (one)));
-            const int rows = static_cast<int> (std::lround (
-              (gz / steepness * reach[k] / sz).numerical_value_in (one)));
-            upslope = std::max (
-              upslope, together (fade[k] * limestone[at (columns, rows)]));
-          }
-        const noise_signal_t seeps = layered_noise (
-          domain.lap_position (site), seep_laps, seed ^ 0x5ee95U);
-        spring[i] =
-          together ((whole - limestone[i]) * upslope * upslope *
-                    band (0.03f * grade[one], 0.10f * grade[one], steepness) *
-                    band (0.45f * signal, 0.62f * signal, seeps) *
-                    band (1.0f * u::m, 4.0f * u::m, height[i] - sea));
-        // Bare rock: crystalline basement under thin soil on knolls, hard
-        // granite domes, and steep fissure-valley gorge walls.
-        const terrain::SurfaceElevation bedrock =
-          elevation[i] - meters_t (sediment[i]);
-        const terrain::LithologySample strata =
-          lithology.sample (domain.lap_position (site), bedrock, sediment[i]);
-        const proportion_t knoll =
-          band (-0.5f * u::m, 2.5f * u::m, height[i] - nearby[i]) +
-          0.5f * band (2.0f * u::m, 10.0f * u::m, height[i] - around[i]) +
-          0.45f * strata.granite_dome +
-          0.55f *
-            together (quantity_cast<proportion> (strata.fissure) *
-                      band (0.28f * grade[one], 0.55f * grade[one], steepness));
-        rock[i] = together (strata.basement * bare[i] *
-                            std::min (knoll, whole) * (whole - soaked[i]));
-      });
-      spring = smoothed (std::move (spring), domain, 6.0f * u::m);
-      // The ice left the rock in whalebacks, not in the lines of the
-      // spurs: what it scoured is read over a few tens of metres and broken
-      // up by a noise of about that size.
-      rock = smoothed (std::move (rock), domain, 9.0f * u::m);
-      parallel_sites (geometry.domain (), [&] (terrain::TerrainIndex site) {
-        const std::size_t i = domain.offset (site);
-        const noise_signal_t whaleback = layered_noise (
-          domain.lap_position (site), laps (60.0f * u::m), seed ^ 0x9a817eU, 3);
-        rock[i] = band (
-          0.22f * part,
-          0.48f * part,
-          rock[i] + quantity_cast<proportion> (quantity_cast<dimensionless> (
-                      0.7f * (whaleback - 0.5f * signal))));
-      });
-    }
-
-    VegetationMap values (domain);
-    parallel_sites (geometry.domain (), [&] (terrain::TerrainIndex site) {
-      const std::size_t i = domain.offset (site);
-      const auto where = domain.lap_position (site);
-      // How far up the land's relief the place stands; under the sea,
-      // below none of it.
-      const proportion_t rise =
-        quantity_cast<proportion> (meters_t (height[i] - sea) / relief);
-      const ElevationChange above = height[i] - around[i];
-      const proportion_t fed =
-        std::clamp (2.0f * spring[i], 0.0f * part, whole);
-      const Site at {
-        .wet = std::min (wet[i] + 0.35f * fed, whole),
-        .dry = together (dry[i] * (whole - fed)),
-        .soaked = std::max (soaked[i], 0.8f * fed),
-        .thin = thin[i],
-        .peat = peat[i],
-        .poor = band (0.44f * part, 0.60f * part, 0.5f * (thin[i] + dry[i])),
-        .level = band (0.95f * part, 0.985f * part, up[i]),
-        .limestone = limestone[i],
-        .cold = band (0.40f * part,
-                      0.90f * part,
-                      rise - 0.20f * south[i] +
-                        0.05f * band (0.0f * u::m, 8.0f * u::m, -above)),
-        .exposure = std::clamp (0.7f * band (0.0f * u::m, 8.0f * u::m, above) +
-                                  0.6f * band (0.45f * part, 0.9f * part, rise),
-                                0.0f * part,
-                                whole),
-        .grazed = get<grazing_pressure> (disturbance[site]),
-        .recovery = get<stand_recovery> (disturbance[site]),
-        .burnt = get<burn_recency> (disturbance[site]),
+    Site site_from_context (const VegetationContext& context,
+                            std::size_t i,
+                            proportion_t limestone_val,
+                            proportion_t rock_val,
+                            proportion_t grazed,
+                            proportion_t recovery,
+                            proportion_t burnt) {
+      const proportion_t fed = context.spring[i];
+      return {
+        .wet = context.wet[i],
+        .dry = together (context.dry[i] * (whole - fed)),
+        .soaked = context.soaked[i],
+        .thin = context.thin[i],
+        .peat = context.peat[i],
+        .poor = band (0.44f * part,
+                      0.60f * part,
+                      0.5f * (context.thin[i] + context.dry[i])),
+        .level = band (0.95f * part, 0.985f * part, context.up[i]),
+        .limestone = limestone_val,
+        .cold = context.cold[i],
+        .exposure = context.exposure[i],
+        .grazed = grazed,
+        .recovery = recovery,
+        .burnt = burnt,
         .spring = fed,
-        .rock = rock[i],
+        .rock = rock_val,
       };
-      // Steep ground holds little of anything rooted.
-      const proportion_t footing = band (0.70f * part, 0.85f * part, up[i]);
-      // How a stand's seed happened to land and take: a multiplier on each
-      // species' strength, drawn from noise.
-      const auto chances = [&] (const auto& species) {
-        std::array<scale_factor_t,
-                   std::extent_v<std::remove_reference_t<decltype (species)>>>
-          chance {};
-        for (std::size_t s = 0; s < chance.size (); ++s)
-          chance[s] =
-            0.75f * scale_factor[one] +
-            quantity_cast<scale_factor> (quantity_cast<dimensionless> (
-              0.5f *
-              layered_noise (where, chance_laps, seed ^ species[s].lane, 2)));
-        return chance;
-      };
+    }
 
-      std::array<proportion_t, std::size (canopy)> trees {};
-      for (std::size_t s = 0; s < trees.size (); ++s)
-        // Only pine finds the cracks in bare rock.
-        trees[s] = together (canopy[s].tolerance (at, whole) * footing *
-                             (whole - (s == 1 ? 0.6f : 0.92f) * at.rock));
-      const auto held = compete (trees, canopy, chances (canopy));
-      proportion_t shade = 0.0f * part;
-      for (std::size_t s = 0; s < held.size (); ++s)
-        shade += together (canopy_shade[s] * held[s]);
-      const proportion_t light = std::clamp (whole - shade, 0.0f * part, whole);
-
-      std::array<proportion_t, std::size (field)> plants {};
-      for (std::size_t s = 0; s < plants.size (); ++s)
-        // Lichen takes the thin skin of soil in the rock's hollows.
-        plants[s] = together (field[s].tolerance (at, light) *
-                              std::max (footing, 0.3f * part) *
-                              (whole - (s == 0 ? 0.25f : 0.85f) * at.rock));
-      const auto ground = compete (plants, field, chances (field));
-
-      const auto reading = values[site];
-      get<limestone_cover> (reading) =
-        quantity_cast<limestone_cover> (at.limestone);
-      get<bedrock_exposure> (reading) =
-        quantity_cast<bedrock_exposure> (at.rock);
+    template <typename Reading>
+    void write_species_abundances (
+      const Reading& reading,
+      const std::array<proportion_t, std::size (canopy)>& held,
+      const std::array<proportion_t, std::size (field)>& ground) {
+      using spatial::get;
       get<spruce_abundance> (reading) =
         quantity_cast<spruce_abundance> (held[0]);
       get<pine_abundance> (reading) = quantity_cast<pine_abundance> (held[1]);
@@ -1139,8 +930,746 @@ namespace moppe::map {
         quantity_cast<fireweed_abundance> (ground[7]);
       get<spring_fen_abundance> (reading) =
         quantity_cast<spring_fen_abundance> (ground[8]);
+    }
+
+    void evaluate_species_scalar (
+      const VegetationContext& context,
+      terrain::TerrainIndex site,
+      const Site& at,
+      proportion_t footing,
+      std::array<proportion_t, std::size (canopy)>& out_held,
+      std::array<proportion_t, std::size (field)>& out_ground) {
+      const auto where = context.domain.lap_position (site);
+      const auto chances = [&] (const auto& tolerances, const auto& species) {
+        std::array<scale_factor_t,
+                   std::extent_v<std::remove_reference_t<decltype (species)>>>
+          chance {};
+        for (std::size_t s = 0; s < chance.size (); ++s) {
+          if (tolerances[s] == 0.0f * part) {
+            chance[s] = 1.0f * scale_factor[one];
+          } else {
+            chance[s] =
+              0.75f * scale_factor[one] +
+              quantity_cast<scale_factor> (quantity_cast<dimensionless> (
+                0.5f * layered_noise (where,
+                                      context.chance_laps,
+                                      context.seed ^ species[s].lane,
+                                      2)));
+          }
+        }
+        return chance;
+      };
+
+      std::array<proportion_t, std::size (canopy)> trees {};
+      for (std::size_t s = 0; s < trees.size (); ++s)
+        // Only pine finds the cracks in bare rock.
+        trees[s] = together (canopy[s].tolerance (at, whole) * footing *
+                             (whole - (s == 1 ? 0.6f : 0.92f) * at.rock));
+      out_held = compete (trees, canopy, chances (trees, canopy));
+      proportion_t shade = 0.0f * part;
+      for (std::size_t s = 0; s < out_held.size (); ++s)
+        shade += together (canopy_shade[s] * out_held[s]);
+      const proportion_t light = std::clamp (whole - shade, 0.0f * part, whole);
+
+      std::array<proportion_t, std::size (field)> plants {};
+      const proportion_t field_footing = std::max (footing, 0.3f * part);
+      for (std::size_t s = 0; s < plants.size (); ++s)
+        // Lichen takes the thin skin of soil in the rock's hollows.
+        plants[s] = together (field[s].tolerance (at, light) * field_footing *
+                              (whole - (s == 0 ? 0.25f : 0.85f) * at.rock));
+      out_ground = compete (plants, field, chances (plants, field));
+    }
+
+    void evaluate_species_row4 (
+      const VegetationContext& context,
+      std::size_t row,
+      std::size_t col,
+      const std::array<bool, 4>& active,
+      const std::array<Site, 4>& sites,
+      const std::array<proportion_t, 4>& footings,
+      std::array<std::array<proportion_t, std::size (canopy)>, 4>& out_held,
+      std::array<std::array<proportion_t, std::size (field)>, 4>& out_ground) {
+      constexpr std::size_t canopy_count = std::size (canopy);
+      constexpr std::size_t field_count = std::size (field);
+      const terrain::TerrainDomain& domain = context.domain;
+      bool prepared = false;
+      PeriodicRow4 row0 {}, row1 {};
+      const auto ensure_rows = [&] () {
+        if (prepared)
+          return;
+        const proportion_t along_z = domain.lap_position ({ col, row }).along_z;
+        const std::array<proportion_t, 4> along_x {
+          domain.lap_position ({ col + 0, row }).along_x,
+          domain.lap_position ({ col + 1, row }).along_x,
+          domain.lap_position ({ col + 2, row }).along_x,
+          domain.lap_position ({ col + 3, row }).along_x,
+        };
+        row0 = prepare_periodic_row4 (along_x, along_z, context.chance_laps);
+        row1 =
+          prepare_periodic_row4 (along_x, along_z, context.chance_laps << 1);
+        prepared = true;
+      };
+      const auto sample_chance4 = [&] (std::uint32_t lane) {
+        ensure_rows ();
+        const std::uint32_t species_seed = context.seed ^ lane;
+        const auto n0 = sample_periodic_row4 (row0, species_seed);
+        const auto n1 = sample_periodic_row4 (row1, species_seed + 1U);
+        std::array<scale_factor_t, 4> out {};
+        for (std::size_t k = 0; k < 4; ++k) {
+          const noise_signal_t layered = (n0[k] + 0.5f * n1[k]) / 1.5f;
+          out[k] = 0.75f * scale_factor[one] +
+                   quantity_cast<scale_factor> (
+                     quantity_cast<dimensionless> (0.5f * layered));
+        }
+        return out;
+      };
+
+      std::array<std::array<proportion_t, canopy_count>, 4> trees {};
+      for (std::size_t k = 0; k < 4; ++k) {
+        if (!active[k])
+          continue;
+        for (std::size_t s = 0; s < canopy_count; ++s)
+          trees[k][s] =
+            together (canopy[s].tolerance (sites[k], whole) * footings[k] *
+                      (whole - (s == 1 ? 0.6f : 0.92f) * sites[k].rock));
+      }
+      std::array<std::array<scale_factor_t, canopy_count>, 4> tree_chance {};
+      for (std::size_t s = 0; s < canopy_count; ++s) {
+        const bool needed = (active[0] && trees[0][s] != 0.0f * part) ||
+                            (active[1] && trees[1][s] != 0.0f * part) ||
+                            (active[2] && trees[2][s] != 0.0f * part) ||
+                            (active[3] && trees[3][s] != 0.0f * part);
+        if (needed) {
+          const auto c4 = sample_chance4 (canopy[s].lane);
+          for (std::size_t k = 0; k < 4; ++k)
+            tree_chance[k][s] = c4[k];
+        } else {
+          for (std::size_t k = 0; k < 4; ++k)
+            tree_chance[k][s] = 1.0f * scale_factor[one];
+        }
+      }
+
+      std::array<std::array<proportion_t, field_count>, 4> plants {};
+      for (std::size_t k = 0; k < 4; ++k) {
+        if (!active[k])
+          continue;
+        out_held[k] = compete (trees[k], canopy, tree_chance[k]);
+        proportion_t shade = 0.0f * part;
+        for (std::size_t s = 0; s < canopy_count; ++s)
+          shade += together (canopy_shade[s] * out_held[k][s]);
+        const proportion_t light =
+          std::clamp (whole - shade, 0.0f * part, whole);
+        const proportion_t field_footing = std::max (footings[k], 0.3f * part);
+        for (std::size_t s = 0; s < field_count; ++s)
+          plants[k][s] =
+            together (field[s].tolerance (sites[k], light) * field_footing *
+                      (whole - (s == 0 ? 0.25f : 0.85f) * sites[k].rock));
+      }
+
+      std::array<std::array<scale_factor_t, field_count>, 4> field_chance {};
+      for (std::size_t s = 0; s < field_count; ++s) {
+        const bool needed = (active[0] && plants[0][s] != 0.0f * part) ||
+                            (active[1] && plants[1][s] != 0.0f * part) ||
+                            (active[2] && plants[2][s] != 0.0f * part) ||
+                            (active[3] && plants[3][s] != 0.0f * part);
+        if (needed) {
+          const auto c4 = sample_chance4 (field[s].lane);
+          for (std::size_t k = 0; k < 4; ++k)
+            field_chance[k][s] = c4[k];
+        } else {
+          for (std::size_t k = 0; k < 4; ++k)
+            field_chance[k][s] = 1.0f * scale_factor[one];
+        }
+      }
+      for (std::size_t k = 0; k < 4; ++k)
+        if (active[k])
+          out_ground[k] = compete (plants[k], field, field_chance[k]);
+    }
+
+    ForestCover compute_forest_cover_cell (TreeHabitat habitat_val,
+                                           TrailInfluence trail_val,
+                                           HomeBaseInfluence home_val,
+                                           SpruceAbundance spruce_val,
+                                           BirchAbundance birch_val,
+                                           noise_signal_t stands,
+                                           noise_signal_t breaks) {
+      constexpr auto signal = noise_signal[one];
+      const noise_signal_t mosaic = 0.72f * stands + 0.28f * breaks;
+      const proportion_t habitable =
+        cr::pow (habitat_val.numerical_value_in (one), 1.15f) * part;
+      const noise_signal_t reluctant = 0.74f * signal;
+      const noise_signal_t eager = 0.30f * signal;
+      const noise_signal_t gate =
+        reluctant + quantity_cast<noise_signal> (quantity_cast<dimensionless> (
+                      (eager - reluctant) * habitable));
+      const proportion_t seeded =
+        band (gate - 0.085f * signal, gate + 0.085f * signal, mosaic);
+      constexpr auto trail = map::trail_influence[one];
+      const proportion_t route_clearance =
+        whole - 0.96f * band (0.35f * trail, 0.65f * trail, trail_val);
+      const proportion_t settled_clearance = whole - home_val;
+      const proportion_t thickness = 0.45f * part + 0.55f * habitable;
+      const proportion_t closing = spruce_val + 0.8f * birch_val;
+      const proportion_t wanted =
+        together (thickness * seeded * route_clearance * settled_clearance *
+                  band (0.08f * part, 0.45f * part, closing));
+      return quantity_cast<forest_cover> (
+        std::clamp (wanted, 0.0f * part, whole));
+    }
+  }
+
+  DisturbanceMap undisturbed (const terrain::TerrainDomain& domain) {
+    DisturbanceMap values (domain);
+    std::ranges::fill (spatial::get<stand_recovery> (values),
+                       1.0f * stand_recovery[one]);
+    return values;
+  }
+
+  VegetationContext
+  prepare_vegetation_context (const SurfaceGeometry& geometry,
+                              std::span<const terrain::SoilWetness> wetness,
+                              meters_t water_level,
+                              meters_t land_top,
+                              std::uint32_t seed) {
+    MOPPE_PROFILE_ZONE ("map::prepare_vegetation_context");
+    if (wetness.size () != geometry.domain ().size ())
+      throw std::invalid_argument ("Wetness does not share the surface domain");
+    using spatial::get;
+    using terrain::ElevationChange;
+    const terrain::TerrainDomain& domain = geometry.domain ();
+    const std::size_t count = domain.size ();
+    const std::size_t width = domain.width ();
+    const std::size_t height_rows = domain.height ();
+    constexpr auto signal = noise_signal[one];
+
+    const auto& sediment = get<terrain::sediment_thickness> (geometry);
+    const auto& normals = get<terrain::terrain_normal> (geometry);
+    const auto& elevation = get<terrain::surface_elevation> (geometry);
+    spatial::LargeVector<ElevationChange> height (count);
+    spatial::LargeVector<proportion_t> wet (count), thin (count), dry (count),
+      soaked (count), peat (count), bare (count);
+    // The ground normal's upward and southward lanes, each a share of its
+    // unit length; a north face's southward share is negative.
+    spatial::LargeVector<proportion_t> up (count), south (count);
+    parallel_for (count, 8192, [&] (std::size_t begin, std::size_t end) {
+      for (std::size_t i = begin; i < end; ++i) {
+        const meters_t soil = sediment[i];
+        wet[i] = wetness[i];
+        // Under a span of soil a root reaches bedrock; over two and a half
+        // metres of it the ground is peat if it is also wet.
+        thin[i] = whole - band (0.15f * u::m, 0.60f * u::m, soil);
+        bare[i] = whole - band (0.08f * u::m, 0.45f * u::m, soil);
+        peat[i] = together (band (0.80f * u::m, 2.50f * u::m, soil) *
+                            band (0.2f * part, 0.4f * part, wet[i]));
+        dry[i] = whole - band (0.12f * part, 0.28f * part, wet[i]);
+        soaked[i] = band (0.30f * part, 0.60f * part, wet[i]);
+        // The stored normal's lanes, read once.
+        const Vec3 normal = normals[i].numerical_value_in (one);
+        up[i] = normal[1] * part;
+        // North is -z, so a slope facing the sun leans its normal toward +z.
+        south[i] = normal[2] * part;
+        height[i] = elevation[i].delta_from_zero ();
+      }
+    });
+    spatial::LargeVector<proportion_t> scratch (count);
+    wet = smoothed (std::move (wet), scratch, domain, 12.0f * u::m);
+    thin = smoothed (std::move (thin), scratch, domain, 25.0f * u::m);
+    dry = smoothed (std::move (dry), scratch, domain, 25.0f * u::m);
+    soaked = smoothed (std::move (soaked), scratch, domain, 25.0f * u::m);
+    peat = smoothed (std::move (peat), scratch, domain, 25.0f * u::m);
+    up = smoothed (std::move (up), scratch, domain, 25.0f * u::m);
+    south = smoothed (std::move (south), scratch, domain, 25.0f * u::m);
+    // The ground's height against its neighbourhood's: a ridge stands
+    // above it, a hollow below, where cold air settles on still nights.
+    spatial::LargeVector<ElevationChange> around =
+      smoothed (height, scratch, domain, 75.0f * u::m);
+    // A knoll's height over the ground a stone's throw round it: the ice
+    // ground its way over these and scoured them to the rock.
+    spatial::LargeVector<ElevationChange> nearby =
+      smoothed (height, scratch, domain, 18.0f * u::m);
+    bare = smoothed (std::move (bare), scratch, domain, 5.0f * u::m);
+
+    const auto laps = [&] (meters_t patch) {
+      return std::max<std::uint32_t> (
+        1,
+        static_cast<std::uint32_t> (
+          std::lround ((domain.period_x () / patch).numerical_value_in (one))));
+    };
+    const std::uint32_t chance_laps = laps (160.0f * u::m);
+    const ElevationChange sea =
+      quantity_cast<terrain::surface_elevation> (water_level);
+    const meters_t relief = std::max (land_top - water_level, 1.0f * u::m);
+
+    // Sample the same 3D stratigraphic lithology that governed fluvial
+    // incision once per cell, populating both limestone and bare-rock
+    // exposure before discarding bare/nearby.
+    const terrain::Lithology lithology =
+      terrain::make_lithology (terrain::Seed { seed },
+                               domain.period_x (),
+                               domain.period_z (),
+                               terrain::surface_elevation_point (water_level));
+    spatial::LargeVector<proportion_t> limestone (count), rock (count);
+    spatial::LargeVector<ElevationChange> slope_height =
+      smoothed (height, scratch, domain, 12.0f * u::m);
+    const meters_t sx = domain.spacing_x ();
+    const meters_t sz = domain.spacing_z ();
+    const auto rise_over = [] (ElevationChange rise, meters_t run) {
+      return quantity_cast<grade> (quantity_cast<isq::height> (rise) / run);
+    };
+    parallel_sites (geometry.domain (), [&] (terrain::TerrainIndex site) {
+      const std::size_t i = domain.offset (site);
+      const terrain::SurfaceElevation bedrock =
+        elevation[i] - meters_t (sediment[i]);
+      const terrain::LithologySample strata =
+        lithology.sample (domain.lap_position (site), bedrock, sediment[i]);
+      limestone[i] = strata.limestone;
+      if (strata.basement == 0.0f * part || bare[i] == 0.0f * part ||
+          soaked[i] == whole) {
+        rock[i] = 0.0f * part;
+        return;
+      }
+      proportion_t fissure_term = 0.0f * part;
+      if (strata.fissure > 0.0f * terrain::fissure_intensity[one]) {
+        const auto at = [&] (int columns, int rows) {
+          return domain.offset (domain.shifted (site, columns, rows));
+        };
+        const grade_t gx = rise_over (
+          slope_height[at (1, 0)] - slope_height[at (-1, 0)], 2.0f * sx);
+        const grade_t gz = rise_over (
+          slope_height[at (0, 1)] - slope_height[at (0, -1)], 2.0f * sz);
+        const grade_t steepness = sqrt (gx * gx + gz * gz);
+        fissure_term =
+          0.55f *
+          together (quantity_cast<proportion> (strata.fissure) *
+                    band (0.28f * grade[one], 0.55f * grade[one], steepness));
+      }
+      const proportion_t knoll =
+        band (-0.5f * u::m, 2.5f * u::m, height[i] - nearby[i]) +
+        0.5f * band (2.0f * u::m, 10.0f * u::m, height[i] - around[i]) +
+        0.45f * strata.granite_dome + fissure_term;
+      rock[i] = together (strata.basement * bare[i] * std::min (knoll, whole) *
+                          (whole - soaked[i]));
+    });
+    spatial::LargeVector<proportion_t> ().swap (bare);
+    spatial::LargeVector<ElevationChange> ().swap (nearby);
+
+    // The limestone is a sponge: the rain sinks through its joints and
+    // runs along its foot, over the basement it cannot get into, until
+    // the foot comes out on a hillside and the water with it.
+    spatial::LargeVector<proportion_t> spring (count);
+    {
+      const std::uint32_t seep_laps = laps (45.0f * u::m);
+      constexpr meters_t reach[] = {
+        8.0f * u::m, 18.0f * u::m, 32.0f * u::m, 50.0f * u::m
+      };
+      constexpr proportion_t fade[] = {
+        1.0f * part, 0.95f * part, 0.85f * part, 0.65f * part
+      };
+      const auto spring_prefix = [&] (terrain::TerrainIndex site,
+                                      std::size_t i) -> proportion_t {
+        if (limestone[i] == whole || height[i] - sea <= 1.0f * u::m)
+          return 0.0f * part;
+        const auto at = [&] (int columns, int rows) {
+          return domain.offset (domain.shifted (site, columns, rows));
+        };
+        const grade_t gx = rise_over (
+          slope_height[at (1, 0)] - slope_height[at (-1, 0)], 2.0f * sx);
+        const grade_t gz = rise_over (
+          slope_height[at (0, 1)] - slope_height[at (0, -1)], 2.0f * sz);
+        const grade_t steepness = sqrt (gx * gx + gz * gz);
+        if (steepness <= 0.03f * grade[one])
+          return 0.0f * part;
+        proportion_t upslope = 0.0f * part;
+        if (steepness > 1e-4f * grade[one])
+          for (std::size_t k = 0; k < std::size (reach); ++k) {
+            const int columns = static_cast<int> (std::lround (
+              (gx / steepness * reach[k] / sx).numerical_value_in (one)));
+            const int rows = static_cast<int> (std::lround (
+              (gz / steepness * reach[k] / sz).numerical_value_in (one)));
+            upslope = std::max (
+              upslope, together (fade[k] * limestone[at (columns, rows)]));
+          }
+        return together (
+          (whole - limestone[i]) * upslope * upslope *
+          band (0.03f * grade[one], 0.10f * grade[one], steepness));
+      };
+      parallel_for (height_rows, 16, [&] (std::size_t begin, std::size_t end) {
+        for (std::size_t row = begin; row < end; ++row) {
+          const std::size_t row_base = row * width;
+          const proportion_t along_z = domain.lap_position ({ 0, row }).along_z;
+          std::size_t col = 0;
+          for (; col + 4 <= width; col += 4) {
+            std::array<proportion_t, 4> prefix {};
+            bool any = false;
+            for (std::size_t k = 0; k < 4; ++k) {
+              prefix[k] = spring_prefix ({ col + k, row }, row_base + col + k);
+              if (prefix[k] != 0.0f * part)
+                any = true;
+            }
+            if (!any) {
+              for (std::size_t k = 0; k < 4; ++k)
+                spring[row_base + col + k] = 0.0f * part;
+              continue;
+            }
+            const std::array<proportion_t, 4> along_x {
+              domain.lap_position ({ col + 0, row }).along_x,
+              domain.lap_position ({ col + 1, row }).along_x,
+              domain.lap_position ({ col + 2, row }).along_x,
+              domain.lap_position ({ col + 3, row }).along_x,
+            };
+            const auto seeps =
+              layered_noise_row4 (along_x, along_z, seep_laps, seed ^ 0x5ee95U);
+            for (std::size_t k = 0; k < 4; ++k) {
+              const std::size_t i = row_base + col + k;
+              spring[i] =
+                prefix[k] == 0.0f * part
+                  ? 0.0f * part
+                  : together (prefix[k] *
+                              band (0.45f * signal, 0.62f * signal, seeps[k]) *
+                              band (1.0f * u::m, 4.0f * u::m, height[i] - sea));
+            }
+          }
+          for (; col < width; ++col) {
+            const std::size_t i = row_base + col;
+            const proportion_t prefix = spring_prefix ({ col, row }, i);
+            if (prefix == 0.0f * part) {
+              spring[i] = 0.0f * part;
+              continue;
+            }
+            const noise_signal_t seeps = layered_noise (
+              domain.lap_position ({ col, row }), seep_laps, seed ^ 0x5ee95U);
+            spring[i] =
+              together (prefix * band (0.45f * signal, 0.62f * signal, seeps) *
+                        band (1.0f * u::m, 4.0f * u::m, height[i] - sea));
+          }
+        }
+      });
+      spatial::LargeVector<ElevationChange> ().swap (slope_height);
+      spring = smoothed (std::move (spring), scratch, domain, 6.0f * u::m);
+      // The ice left the rock in whalebacks, not in the lines of the
+      // spurs: what it scoured is read over a few tens of metres and broken
+      // up by a noise of about that size.
+      rock = smoothed (std::move (rock), scratch, domain, 9.0f * u::m);
+      spatial::LargeVector<proportion_t> ().swap (scratch);
+      const std::uint32_t whaleback_laps = laps (60.0f * u::m);
+      parallel_for (height_rows, 16, [&] (std::size_t begin, std::size_t end) {
+        for (std::size_t row = begin; row < end; ++row) {
+          const std::size_t row_base = row * width;
+          const proportion_t along_z = domain.lap_position ({ 0, row }).along_z;
+          std::size_t col = 0;
+          for (; col + 4 <= width; col += 4) {
+            const std::array<proportion_t, 4> along_x {
+              domain.lap_position ({ col + 0, row }).along_x,
+              domain.lap_position ({ col + 1, row }).along_x,
+              domain.lap_position ({ col + 2, row }).along_x,
+              domain.lap_position ({ col + 3, row }).along_x,
+            };
+            const auto whaleback = layered_noise_row4 (
+              along_x, along_z, whaleback_laps, seed ^ 0x9a817eU, 3);
+            for (std::size_t k = 0; k < 4; ++k) {
+              const std::size_t i = row_base + col + k;
+              rock[i] =
+                band (0.22f * part,
+                      0.48f * part,
+                      rock[i] + quantity_cast<proportion> (
+                                  quantity_cast<dimensionless> (
+                                    0.7f * (whaleback[k] - 0.5f * signal))));
+            }
+          }
+          for (; col < width; ++col) {
+            const std::size_t i = row_base + col;
+            const noise_signal_t whaleback =
+              layered_noise (domain.lap_position ({ col, row }),
+                             whaleback_laps,
+                             seed ^ 0x9a817eU,
+                             3);
+            rock[i] = band (0.22f * part,
+                            0.48f * part,
+                            rock[i] + quantity_cast<proportion> (
+                                        quantity_cast<dimensionless> (
+                                          0.7f * (whaleback - 0.5f * signal))));
+          }
+        }
+      });
+    }
+
+    // Fold height, around, south, and spring into compact static fields so
+    // height and around can be freed before allocating VegetationMap.
+    spatial::LargeVector<proportion_t> exposure (count);
+    parallel_for (count, 8192, [&] (std::size_t begin, std::size_t end) {
+      for (std::size_t i = begin; i < end; ++i) {
+        const proportion_t rise =
+          quantity_cast<proportion> (meters_t (height[i] - sea) / relief);
+        const ElevationChange above = height[i] - around[i];
+        const proportion_t fed =
+          std::clamp (2.0f * spring[i], 0.0f * part, whole);
+        wet[i] = std::min (wet[i] + 0.35f * fed, whole);
+        soaked[i] = std::max (soaked[i], 0.8f * fed);
+        south[i] = band (0.40f * part,
+                         0.90f * part,
+                         rise - 0.20f * south[i] +
+                           0.05f * band (0.0f * u::m, 8.0f * u::m, -above));
+        exposure[i] =
+          std::clamp (0.7f * band (0.0f * u::m, 8.0f * u::m, above) +
+                        0.6f * band (0.45f * part, 0.9f * part, rise),
+                      0.0f * part,
+                      whole);
+        spring[i] = fed;
+      }
+    });
+    return {
+      .domain = domain,
+      .seed = seed,
+      .chance_laps = chance_laps,
+      .wet = std::move (wet),
+      .dry = std::move (dry),
+      .soaked = std::move (soaked),
+      .thin = std::move (thin),
+      .peat = std::move (peat),
+      .up = std::move (up),
+      .cold = std::move (south),
+      .exposure = std::move (exposure),
+      .spring = std::move (spring),
+      .limestone = std::move (limestone),
+      .rock = std::move (rock),
+    };
+  }
+
+  VegetationMap evaluate_vegetation (const VegetationContext& context,
+                                     const DisturbanceMap& disturbance) {
+    MOPPE_PROFILE_ZONE ("map::evaluate_vegetation");
+    const terrain::TerrainDomain& domain = context.domain;
+    if (disturbance.domain () != domain)
+      throw std::invalid_argument (
+        "Disturbance does not share the surface domain");
+    using spatial::get;
+    const std::size_t width = domain.width ();
+    const std::size_t height_rows = domain.height ();
+    const auto& grazing_col = get<grazing_pressure> (disturbance);
+    const auto& recovery_col = get<stand_recovery> (disturbance);
+    const auto& burn_col = get<burn_recency> (disturbance);
+    VegetationMap values (domain);
+    parallel_for (height_rows, 16, [&] (std::size_t begin, std::size_t end) {
+      constexpr std::array<bool, 4> all_active { true, true, true, true };
+      for (std::size_t row = begin; row < end; ++row) {
+        const std::size_t row_base = row * width;
+        std::size_t col = 0;
+        for (; col + 4 <= width; col += 4) {
+          std::array<Site, 4> sites {};
+          std::array<proportion_t, 4> footings {};
+          for (std::size_t k = 0; k < 4; ++k) {
+            const std::size_t i = row_base + col + k;
+            sites[k] = site_from_context (context,
+                                          i,
+                                          context.limestone[i],
+                                          context.rock[i],
+                                          grazing_col[i],
+                                          recovery_col[i],
+                                          burn_col[i]);
+            footings[k] = band (0.70f * part, 0.85f * part, context.up[i]);
+          }
+          std::array<std::array<proportion_t, std::size (canopy)>, 4> held {};
+          std::array<std::array<proportion_t, std::size (field)>, 4> ground {};
+          evaluate_species_row4 (
+            context, row, col, all_active, sites, footings, held, ground);
+          for (std::size_t k = 0; k < 4; ++k) {
+            const auto reading = values[{ col + k, row }];
+            get<limestone_cover> (reading) =
+              quantity_cast<limestone_cover> (sites[k].limestone);
+            get<bedrock_exposure> (reading) =
+              quantity_cast<bedrock_exposure> (sites[k].rock);
+            write_species_abundances (reading, held[k], ground[k]);
+          }
+        }
+        for (; col < width; ++col) {
+          const std::size_t i = row_base + col;
+          const Site at = site_from_context (context,
+                                             i,
+                                             context.limestone[i],
+                                             context.rock[i],
+                                             grazing_col[i],
+                                             recovery_col[i],
+                                             burn_col[i]);
+          const proportion_t footing =
+            band (0.70f * part, 0.85f * part, context.up[i]);
+          std::array<proportion_t, std::size (canopy)> held {};
+          std::array<proportion_t, std::size (field)> ground {};
+          evaluate_species_scalar (
+            context, { col, row }, at, footing, held, ground);
+          const auto reading = values[{ col, row }];
+          get<limestone_cover> (reading) =
+            quantity_cast<limestone_cover> (at.limestone);
+          get<bedrock_exposure> (reading) =
+            quantity_cast<bedrock_exposure> (at.rock);
+          write_species_abundances (reading, held, ground);
+        }
+      }
     });
     return values;
+  }
+
+  void apply_disturbed_vegetation (const VegetationContext& context,
+                                   const DisturbanceMap& disturbance,
+                                   std::uint32_t cover_seed,
+                                   SurfaceReadings& readings) {
+    MOPPE_PROFILE_ZONE ("map::apply_disturbed_vegetation");
+    const terrain::TerrainDomain& domain = context.domain;
+    if (disturbance.domain () != domain || readings.domain () != domain)
+      throw std::invalid_argument (
+        "Disturbance or readings do not share the surface domain");
+    using spatial::get;
+    const std::size_t width = domain.width ();
+    const std::size_t height_rows = domain.height ();
+    const auto& grazing_col = get<grazing_pressure> (disturbance);
+    const auto& recovery_col = get<stand_recovery> (disturbance);
+    const auto& burn_col = get<burn_recency> (disturbance);
+    const auto& limestone_col = get<limestone_cover> (readings);
+    const auto& rock_col = get<bedrock_exposure> (readings);
+    const auto& habitat_col = get<tree_habitat> (readings);
+    const auto& trail_col = get<trail_influence> (readings);
+    const auto& home_col = get<home_base_influence> (readings);
+    const auto& spruce_col = get<spruce_abundance> (readings);
+    const auto& birch_col = get<birch_abundance> (readings);
+    auto& cover_col = get<forest_cover> (readings);
+    constexpr std::uint32_t stands_per_lap = 7;
+    constexpr std::uint32_t breaks_per_lap = 23;
+    const auto is_disturbed = [&] (std::size_t i) {
+      return grazing_col[i] != 0.0f * grazing_pressure[one] ||
+             recovery_col[i] != 1.0f * stand_recovery[one] ||
+             burn_col[i] != 0.0f * burn_recency[one];
+    };
+    parallel_for (height_rows, 16, [&] (std::size_t begin, std::size_t end) {
+      for (std::size_t row = begin; row < end; ++row) {
+        const std::size_t row_base = row * width;
+        const proportion_t along_z = domain.lap_position ({ 0, row }).along_z;
+        std::size_t col = 0;
+        for (; col + 4 <= width; col += 4) {
+          std::array<bool, 4> active {};
+          bool any = false;
+          for (std::size_t k = 0; k < 4; ++k) {
+            active[k] = is_disturbed (row_base + col + k);
+            if (active[k])
+              any = true;
+          }
+          if (!any)
+            continue;
+          std::array<Site, 4> sites {};
+          std::array<proportion_t, 4> footings {};
+          for (std::size_t k = 0; k < 4; ++k) {
+            if (!active[k])
+              continue;
+            const std::size_t i = row_base + col + k;
+            sites[k] = site_from_context (context,
+                                          i,
+                                          limestone_col[i],
+                                          rock_col[i],
+                                          grazing_col[i],
+                                          recovery_col[i],
+                                          burn_col[i]);
+            footings[k] = band (0.70f * part, 0.85f * part, context.up[i]);
+          }
+          std::array<std::array<proportion_t, std::size (canopy)>, 4> held {};
+          std::array<std::array<proportion_t, std::size (field)>, 4> ground {};
+          evaluate_species_row4 (
+            context, row, col, active, sites, footings, held, ground);
+          bool need_cover = false;
+          std::array<bool, 4> cover_active {};
+          for (std::size_t k = 0; k < 4; ++k) {
+            if (!active[k])
+              continue;
+            const std::size_t i = row_base + col + k;
+            write_species_abundances (
+              readings[{ col + k, row }], held[k], ground[k]);
+            const proportion_t closing = spruce_col[i] + 0.8f * birch_col[i];
+            if (closing <= 0.08f * part || whole - home_col[i] <= 0.0f * part) {
+              cover_col[i] = 0.0f * forest_cover[one];
+            } else {
+              cover_active[k] = true;
+              need_cover = true;
+            }
+          }
+          if (need_cover) {
+            const std::array<proportion_t, 4> along_x {
+              domain.lap_position ({ col + 0, row }).along_x,
+              domain.lap_position ({ col + 1, row }).along_x,
+              domain.lap_position ({ col + 2, row }).along_x,
+              domain.lap_position ({ col + 3, row }).along_x,
+            };
+            const auto stands = periodic_noise_row4 (
+              along_x, along_z, stands_per_lap, cover_seed ^ 0x4b1d9e37U);
+            const auto breaks = periodic_noise_row4 (
+              along_x, along_z, breaks_per_lap, cover_seed ^ 0x91e10da5U);
+            for (std::size_t k = 0; k < 4; ++k) {
+              if (!cover_active[k])
+                continue;
+              const std::size_t i = row_base + col + k;
+              cover_col[i] = compute_forest_cover_cell (habitat_col[i],
+                                                        trail_col[i],
+                                                        home_col[i],
+                                                        spruce_col[i],
+                                                        birch_col[i],
+                                                        stands[k],
+                                                        breaks[k]);
+            }
+          }
+        }
+        for (; col < width; ++col) {
+          const std::size_t i = row_base + col;
+          if (!is_disturbed (i))
+            continue;
+          const Site at = site_from_context (context,
+                                             i,
+                                             limestone_col[i],
+                                             rock_col[i],
+                                             grazing_col[i],
+                                             recovery_col[i],
+                                             burn_col[i]);
+          const proportion_t footing =
+            band (0.70f * part, 0.85f * part, context.up[i]);
+          std::array<proportion_t, std::size (canopy)> held {};
+          std::array<proportion_t, std::size (field)> ground {};
+          evaluate_species_scalar (
+            context, { col, row }, at, footing, held, ground);
+          write_species_abundances (readings[{ col, row }], held, ground);
+          const proportion_t closing = spruce_col[i] + 0.8f * birch_col[i];
+          if (closing <= 0.08f * part || whole - home_col[i] <= 0.0f * part) {
+            cover_col[i] = 0.0f * forest_cover[one];
+          } else {
+            const auto where = domain.lap_position ({ col, row });
+            const noise_signal_t stands =
+              periodic_noise (where.along_x,
+                              where.along_z,
+                              stands_per_lap,
+                              cover_seed ^ 0x4b1d9e37U);
+            const noise_signal_t breaks =
+              periodic_noise (where.along_x,
+                              where.along_z,
+                              breaks_per_lap,
+                              cover_seed ^ 0x91e10da5U);
+            cover_col[i] = compute_forest_cover_cell (habitat_col[i],
+                                                      trail_col[i],
+                                                      home_col[i],
+                                                      spruce_col[i],
+                                                      birch_col[i],
+                                                      stands,
+                                                      breaks);
+          }
+        }
+      }
+    });
+  }
+
+  VegetationMap
+  analyze_vegetation (const SurfaceGeometry& geometry,
+                      std::span<const terrain::SoilWetness> wetness,
+                      meters_t water_level,
+                      meters_t land_top,
+                      std::uint32_t seed,
+                      const DisturbanceMap& disturbance) {
+    MOPPE_PROFILE_ZONE ("map::analyze_vegetation");
+    const VegetationContext context = prepare_vegetation_context (
+      geometry, wetness, water_level, land_top, seed);
+    return evaluate_vegetation (context, disturbance);
   }
 
   TreeHabitatMap analyze_tree_habitat (const SurfaceGeometry& geometry,
@@ -1232,6 +1761,8 @@ namespace moppe::map {
     using spatial::get;
 
     const terrain::TerrainDomain& domain = habitat.domain ();
+    const std::size_t width = domain.width ();
+    const std::size_t height_rows = domain.height ();
     ForestCoverMap values (domain);
 
     // Woodland is patchy at more than one scale: a few large stands per lap
@@ -1240,78 +1771,77 @@ namespace moppe::map {
     // on -- one number now, so the two cannot drift apart.
     constexpr std::uint32_t stands_per_lap = 7;
     constexpr std::uint32_t breaks_per_lap = 23;
-    constexpr auto signal = noise_signal[one];
+    const auto& habitat_col = get<tree_habitat> (habitat);
+    const auto& trail_col = get<trail_influence> (use);
+    const auto& home_col = get<home_base_influence> (use);
+    const auto& spruce_col = get<spruce_abundance> (vegetation);
+    const auto& birch_col = get<birch_abundance> (vegetation);
+    auto& cover_col = get<forest_cover> (values);
 
-    parallel_sites (habitat.domain (), [&] (terrain::TerrainIndex site) {
-      const auto where = domain.lap_position (site);
-
-      const noise_signal_t stands = periodic_noise (
-        where.along_x, where.along_z, stands_per_lap, seed ^ 0x4b1d9e37U);
-      const noise_signal_t breaks = periodic_noise (
-        where.along_x, where.along_z, breaks_per_lap, seed ^ 0x91e10da5U);
-      const noise_signal_t mosaic = 0.72f * stands + 0.28f * breaks;
-
-      // Habitat raised slightly above one: good ground stays good, and
-      // marginal ground gives up a little faster than it otherwise would.
-      const proportion_t habitable =
-        cr::pow (get<tree_habitat> (habitat[site]).numerical_value_in (one),
-                 1.15f) *
-        part;
-
-      // The ground decides how hard the mosaic has to try. Multiplying the
-      // two instead would make the noise an equal author of where the forest
-      // is, and a wet corridor would go bare as often as a dry ridge. Here a
-      // sheltered damp hollow closes canopy on a low roll and a dry shoulder
-      // needs a high one, so the stands land where the water does and the
-      // noise only says where their edges fall.
-      const noise_signal_t reluctant = 0.74f * signal;
-      const noise_signal_t eager = 0.30f * signal;
-      const noise_signal_t gate =
-        reluctant + quantity_cast<noise_signal> (quantity_cast<dimensionless> (
-                      (eager - reluctant) * habitable));
-
-      // Most of the mosaic is either forest or clearing; the band is narrow
-      // so the edges between them stay edges instead of a long gradient.
-      const proportion_t seeded =
-        band (gate - 0.085f * signal, gate + 0.085f * signal, mosaic);
-
-      // A route keeps almost all canopy off a corridor about its formed
-      // width; a settlement clears its ground completely.
-      const auto trodden = use[site];
-      constexpr auto trail = map::trail_influence[one];
-      const proportion_t route_clearance =
-        whole - 0.96f * band (0.35f * trail,
-                              0.65f * trail,
-                              get<trail_influence> (trodden));
-      const proportion_t settled_clearance =
-        whole - get<home_base_influence> (trodden);
-
-      // Every factor is a soft yes between 0 and 1, and multiplying them is
-      // a soft "and": canopy needs habitable ground AND a seeded patch AND no
-      // route AND no settlement. Any one of them near zero vetoes the rest,
-      // which is why a place can fail four mild tests and still come out
-      // bare. Adding them would say "any of these will do", which is not how
-      // a forest works.
-      // Habitat has already chosen where the stands are; here it only says
-      // how thickly they grow, which is what placement reads for density,
-      // height, and tint.
-      const proportion_t thickness = 0.45f * part + 0.55f * habitable;
-      // How closed a canopy the trees that hold this place make: spruce
-      // closes it, birch nearly, while pine and the fell birch stand open
-      // and the forest plan plants them itself.
-      const auto plants = vegetation[site];
-      const proportion_t closing =
-        get<spruce_abundance> (plants) + 0.8f * get<birch_abundance> (plants);
-      const proportion_t wanted =
-        together (thickness * seeded * route_clearance * settled_clearance *
-                  band (0.08f * part, 0.45f * part, closing));
-
-      // The bands are in range by construction, but the trail and home-base
-      // readings are stored data, and a clearance is one minus one of those.
-      // The clamp guards the inputs this rule did not compute, not its own
-      // arithmetic.
-      get<forest_cover> (values[site]) =
-        quantity_cast<forest_cover> (std::clamp (wanted, 0.0f * part, whole));
+    parallel_for (height_rows, 16, [&] (std::size_t begin, std::size_t end) {
+      for (std::size_t row = begin; row < end; ++row) {
+        const std::size_t row_base = row * width;
+        const proportion_t along_z = domain.lap_position ({ 0, row }).along_z;
+        std::size_t col = 0;
+        for (; col + 4 <= width; col += 4) {
+          std::array<bool, 4> active {};
+          bool any = false;
+          for (std::size_t k = 0; k < 4; ++k) {
+            const std::size_t i = row_base + col + k;
+            const proportion_t closing = spruce_col[i] + 0.8f * birch_col[i];
+            if (closing > 0.08f * part && whole - home_col[i] > 0.0f * part) {
+              active[k] = true;
+              any = true;
+            } else {
+              cover_col[i] = 0.0f * forest_cover[one];
+            }
+          }
+          if (!any)
+            continue;
+          const std::array<proportion_t, 4> along_x {
+            domain.lap_position ({ col + 0, row }).along_x,
+            domain.lap_position ({ col + 1, row }).along_x,
+            domain.lap_position ({ col + 2, row }).along_x,
+            domain.lap_position ({ col + 3, row }).along_x,
+          };
+          const auto stands = periodic_noise_row4 (
+            along_x, along_z, stands_per_lap, seed ^ 0x4b1d9e37U);
+          const auto breaks = periodic_noise_row4 (
+            along_x, along_z, breaks_per_lap, seed ^ 0x91e10da5U);
+          for (std::size_t k = 0; k < 4; ++k) {
+            if (!active[k])
+              continue;
+            const std::size_t i = row_base + col + k;
+            cover_col[i] = compute_forest_cover_cell (habitat_col[i],
+                                                      trail_col[i],
+                                                      home_col[i],
+                                                      spruce_col[i],
+                                                      birch_col[i],
+                                                      stands[k],
+                                                      breaks[k]);
+          }
+        }
+        for (; col < width; ++col) {
+          const std::size_t i = row_base + col;
+          const proportion_t closing = spruce_col[i] + 0.8f * birch_col[i];
+          if (closing <= 0.08f * part || whole - home_col[i] <= 0.0f * part) {
+            cover_col[i] = 0.0f * forest_cover[one];
+            continue;
+          }
+          const auto where = domain.lap_position ({ col, row });
+          const noise_signal_t stands = periodic_noise (
+            where.along_x, where.along_z, stands_per_lap, seed ^ 0x4b1d9e37U);
+          const noise_signal_t breaks = periodic_noise (
+            where.along_x, where.along_z, breaks_per_lap, seed ^ 0x91e10da5U);
+          cover_col[i] = compute_forest_cover_cell (habitat_col[i],
+                                                    trail_col[i],
+                                                    home_col[i],
+                                                    spruce_col[i],
+                                                    birch_col[i],
+                                                    stands,
+                                                    breaks);
+        }
+      }
     });
     return values;
   }

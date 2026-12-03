@@ -1,3 +1,4 @@
+#include <moppe/gfx/signal.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/nhal/renderer/field_texture.hh>
 #include <moppe/terrain/lithology.hh>
@@ -12,8 +13,10 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <concepts>
+#include <cstdint>
 #include <stdexcept>
 #include <type_traits>
 
@@ -774,4 +777,236 @@ MOPPE_TEST (coarse_field_texels_cover_the_full_odd_sized_source) {
         }
       }
   }
+}
+
+MOPPE_TEST (periodic_noise_row4_is_bit_identical_to_scalar_periodic_noise) {
+  using namespace moppe;
+  constexpr auto part = proportion[one];
+  const auto bits_of = [] (noise_signal_t value) {
+    return std::bit_cast<std::uint32_t> (value.numerical_value_in (one));
+  };
+  const auto check_row = [&] (std::array<proportion_t, 4> xs,
+                              proportion_t z,
+                              std::uint32_t patches,
+                              std::uint32_t seed) {
+    const auto simd = periodic_noise_row4 (xs, z, patches, seed);
+    for (std::size_t lane = 0; lane < 4; ++lane) {
+      const noise_signal_t scalar = periodic_noise (xs[lane], z, patches, seed);
+      MOPPE_CHECK (bits_of (simd[lane]) == bits_of (scalar));
+    }
+  };
+
+  // Edge cases: 0.0, 1.0, negative and multi-lap wrapping coordinates,
+  // near-zero negatives where floor(-eps) == -1 and x - floor(x) == 1,
+  // and period 1 plus odd/power-of-two periods.
+  const std::array edge_xs {
+    std::array<proportion_t, 4> {
+      0.0f * part, 1.0f * part, -0.0f * part, -1.0f * part },
+    std::array<proportion_t, 4> {
+      -1e-10f * part, 0.99999994f * part, 2.5f * part, -3.25f * part },
+    std::array<proportion_t, 4> {
+      0.0f * part, 0.25f * part, 0.5f * part, 0.75f * part },
+    std::array<proportion_t, 4> { 0.1234567f * part,
+                                  0.9999999f * part,
+                                  1.0000001f * part,
+                                  -0.0000001f * part },
+  };
+  const std::array edge_zs { 0.0f * part,    1.0f * part,       -0.0f * part,
+                             -1e-10f * part, 0.5f * part,       -2.375f * part,
+                             3.75f * part,   0.99999994f * part };
+  for (const std::uint32_t patches : { 1U, 2U, 7U, 23U, 64U, 257U, 1024U })
+    for (const proportion_t z : edge_zs)
+      for (const auto& xs : edge_xs)
+        check_row (xs, z, patches, 0x12345678U ^ patches);
+
+  // Verify seeds where lattice_hash produces exact 0 (triggering std::lerp's
+  // zero branch a == 0 or b == 0) and exact t == 1 cases.
+  const std::array zero_seeds {
+    0U, 0x3b10e5a1U, 0x5ee95U, 0x9a817eU, 0xffffffffU
+  };
+  for (const std::uint32_t seed : zero_seeds) {
+    check_row ({ 0.0f * part, 0.0f * part, 0.5f * part, 1.0f * part },
+               0.0f * part,
+               16U,
+               seed);
+    // Explicitly hit a == 0 && b > 0 and b == 0 && a > 0 with fractional tx/tz
+    // (lattice_hash(0, 0, 0) == 0 -> unit_hash == 0.0f).
+    check_row ({ 0.02f * part,
+                 (15.37f / 16.0f) * part,
+                 (15.9999f / 16.0f) * part,
+                 (0.0001f / 16.0f) * part },
+               0.0f * part,
+               16U,
+               seed);
+    check_row ({ -1e-10f * part, 0.99999994f * part, 0.0f * part, 1.0f * part },
+               -1e-10f * part,
+               16U,
+               seed);
+  }
+
+  // 10,000 pseudorandom 4-wide rows spanning multiple periods, seeds, and
+  // positive/negative/wrapping coordinates, plus prepare/sample reuse.
+  std::uint32_t state = 0x9e3779b9U;
+  const auto next_u32 = [&] () {
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return state;
+  };
+  const auto next_coord = [&] () -> proportion_t {
+    const std::uint32_t bits = next_u32 ();
+    if ((bits & 31U) == 0U)
+      return (static_cast<float> (static_cast<std::int32_t> (bits) % 7) *
+              0.5f) *
+             part;
+    return (static_cast<float> (bits & 0x00ffffffU) /
+              static_cast<float> (0x01000000U) * 3.0f -
+            1.0f) *
+           part;
+  };
+  for (std::uint32_t trial = 0; trial < 10000U; ++trial) {
+    const std::uint32_t patches = 1U + (next_u32 () % 512U);
+    const proportion_t z = next_coord ();
+    const std::array<proportion_t, 4> xs {
+      next_coord (), next_coord (), next_coord (), next_coord ()
+    };
+    const std::uint32_t seed_a = next_u32 ();
+    const std::uint32_t seed_b = next_u32 ();
+    const PeriodicRow4 row = prepare_periodic_row4 (xs, z, patches);
+    const auto simd_a = sample_periodic_row4 (row, seed_a);
+    const auto simd_b = sample_periodic_row4 (row, seed_b);
+    for (std::size_t lane = 0; lane < 4; ++lane) {
+      MOPPE_CHECK (bits_of (simd_a[lane]) ==
+                   bits_of (periodic_noise (xs[lane], z, patches, seed_a)));
+      MOPPE_CHECK (bits_of (simd_b[lane]) ==
+                   bits_of (periodic_noise (xs[lane], z, patches, seed_b)));
+    }
+  }
+}
+
+MOPPE_TEST (apply_disturbed_vegetation_is_bit_identical_to_full_recompute) {
+  using namespace moppe;
+  using spatial::get;
+  // Odd width (35x29) exercises both the 4-wide SIMD path and scalar tail.
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    35, 29, spatial_extent_in_metres (Vec3 (700, 0, 580))));
+  const terrain::TerrainDomain& domain = surface.domain ();
+  const std::size_t count = domain.size ();
+  for (const terrain::TerrainIndex site : spatial::sites (surface)) {
+    const std::size_t i = domain.offset (site);
+    const meters_t elev =
+      (52.0f + 1.8f * static_cast<float> (site.column) +
+       2.4f * static_cast<float> (site.row) +
+       18.0f * std::sin (0.25f * static_cast<float> (site.column))) *
+      u::m;
+    get<terrain::surface_elevation> (surface)[i] =
+      terrain::surface_elevation_point (elev);
+    get<terrain::sediment_thickness> (surface)[i] =
+      (0.1f + 0.08f * static_cast<float> ((site.column * 3 + site.row) % 29)) *
+      terrain::sediment_thickness[u::m];
+  }
+  map::rebuild_geometry (surface);
+
+  terrain::MoistureMap moisture (domain);
+  auto& wetness = get<terrain::soil_wetness> (moisture);
+  for (std::size_t i = 0; i < count; ++i)
+    wetness[i] =
+      (0.05f + 0.85f * static_cast<float> ((i * 37) % 101) / 100.0f) *
+      terrain::soil_wetness[one];
+
+  terrain::TrailUseMap use (domain);
+  for (std::size_t i = 0; i < count; ++i) {
+    get<map::trail_influence> (use)[i] =
+      (i % 13 == 0 ? 0.55f : 0.0f) * map::trail_influence[one];
+    get<map::home_base_influence> (use)[i] =
+      (i % 41 == 0 ? 1.0f : 0.0f) * map::home_base_influence[one];
+  }
+
+  constexpr meters_t water_level = 50.0f * u::m;
+  constexpr meters_t land_top = 220.0f * u::m;
+  constexpr std::uint32_t veg_seed = 0x51a7e123U;
+  constexpr std::uint32_t cover_seed = 0x6f12ad37U;
+  const map::TreeHabitatMap habitat =
+    map::analyze_tree_habitat (surface, moisture, water_level, 160.0f * u::m);
+
+  // Build undisturbed readings and retain VegetationContext (minus rock cols).
+  map::VegetationContext context = map::prepare_vegetation_context (
+    surface, wetness, water_level, land_top, veg_seed);
+  map::DisturbanceMap base_disturbance = map::undisturbed (domain);
+  map::VegetationMap base_veg =
+    map::evaluate_vegetation (context, base_disturbance);
+  context.release_rock_columns ();
+  map::ForestCoverMap base_cover =
+    map::analyze_forest_cover (habitat, use, base_veg, cover_seed);
+  map::SurfaceReadings incremental = spatial::join (
+    moisture,
+    test::waterline_map (domain, std::vector<float> (count, 5.f)),
+    map::analyze_geology_materials (surface),
+    habitat,
+    base_cover,
+    use,
+    base_veg,
+    base_disturbance);
+
+  // Create a sparse disturbance map (~30% disturbed, mixing partial 4-groups).
+  map::DisturbanceMap disturbed = map::undisturbed (domain);
+  for (std::size_t i = 0; i < count; ++i) {
+    if (i % 7 == 0) {
+      get<map::stand_recovery> (disturbed)[i] =
+        0.08f * map::stand_recovery[one];
+      get<map::burn_recency> (disturbed)[i] = 0.75f * map::burn_recency[one];
+    } else if (i % 11 == 0) {
+      get<map::grazing_pressure> (disturbed)[i] =
+        0.85f * map::grazing_pressure[one];
+      get<map::stand_recovery> (disturbed)[i] =
+        0.36f * map::stand_recovery[one];
+    }
+  }
+
+  map::apply_disturbed_vegetation (context, disturbed, cover_seed, incremental);
+
+  // Reference full recompute from scratch.
+  const map::VegetationMap expected_veg = map::analyze_vegetation (
+    surface, wetness, water_level, land_top, veg_seed, disturbed);
+  const map::ForestCoverMap expected_cover =
+    map::analyze_forest_cover (habitat, use, expected_veg, cover_seed);
+
+  const auto check_col = [&] (const auto& actual, const auto& expected) {
+    for (std::size_t i = 0; i < count; ++i)
+      MOPPE_CHECK (
+        std::bit_cast<std::uint32_t> (actual[i].numerical_value_in (one)) ==
+        std::bit_cast<std::uint32_t> (expected[i].numerical_value_in (one)));
+  };
+  check_col (get<map::limestone_cover> (incremental),
+             get<map::limestone_cover> (expected_veg));
+  check_col (get<map::bedrock_exposure> (incremental),
+             get<map::bedrock_exposure> (expected_veg));
+  check_col (get<map::spruce_abundance> (incremental),
+             get<map::spruce_abundance> (expected_veg));
+  check_col (get<map::pine_abundance> (incremental),
+             get<map::pine_abundance> (expected_veg));
+  check_col (get<map::birch_abundance> (incremental),
+             get<map::birch_abundance> (expected_veg));
+  check_col (get<map::mountain_birch_abundance> (incremental),
+             get<map::mountain_birch_abundance> (expected_veg));
+  check_col (get<map::lichen_abundance> (incremental),
+             get<map::lichen_abundance> (expected_veg));
+  check_col (get<map::heather_abundance> (incremental),
+             get<map::heather_abundance> (expected_veg));
+  check_col (get<map::bilberry_abundance> (incremental),
+             get<map::bilberry_abundance> (expected_veg));
+  check_col (get<map::sphagnum_abundance> (incremental),
+             get<map::sphagnum_abundance> (expected_veg));
+  check_col (get<map::dwarf_birch_abundance> (incremental),
+             get<map::dwarf_birch_abundance> (expected_veg));
+  check_col (get<map::sedge_abundance> (incremental),
+             get<map::sedge_abundance> (expected_veg));
+  check_col (get<map::alvar_abundance> (incremental),
+             get<map::alvar_abundance> (expected_veg));
+  check_col (get<map::fireweed_abundance> (incremental),
+             get<map::fireweed_abundance> (expected_veg));
+  check_col (get<map::spring_fen_abundance> (incremental),
+             get<map::spring_fen_abundance> (expected_veg));
+  check_col (get<map::forest_cover> (incremental),
+             get<map::forest_cover> (expected_cover));
 }

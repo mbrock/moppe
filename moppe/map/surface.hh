@@ -197,6 +197,53 @@ namespace moppe::map {
   // Ground nothing has happened to: ungrazed, unburnt, fully recovered.
   DisturbanceMap undisturbed (const terrain::TerrainDomain& domain);
 
+  // Static per-site ecology inputs derived from geometry, soil wetness, and
+  // stratigraphy alone (independent of disturbance). Keeping this across
+  // plan_disturbance lets disturb_surface recompute only disturbed cells
+  // without repeating box blurs, stratigraphy, or rock/spring noise.
+  struct VegetationContext {
+    terrain::TerrainDomain domain;
+    std::uint32_t seed = 0;
+    std::uint32_t chance_laps = 1;
+    spatial::LargeVector<proportion_t> wet;
+    spatial::LargeVector<proportion_t> dry;
+    spatial::LargeVector<proportion_t> soaked;
+    spatial::LargeVector<proportion_t> thin;
+    spatial::LargeVector<proportion_t> peat;
+    spatial::LargeVector<proportion_t> up;
+    spatial::LargeVector<proportion_t> cold;
+    spatial::LargeVector<proportion_t> exposure;
+    spatial::LargeVector<proportion_t> spring;
+    spatial::LargeVector<proportion_t> limestone;
+    spatial::LargeVector<proportion_t> rock;
+
+    // Release the limestone and bedrock columns once they have been copied
+    // into SurfaceReadings (apply_disturbed_vegetation reads them back from
+    // SurfaceReadings directly).
+    void release_rock_columns () {
+      spatial::LargeVector<proportion_t> ().swap (limestone);
+      spatial::LargeVector<proportion_t> ().swap (rock);
+    }
+  };
+
+  VegetationContext
+  prepare_vegetation_context (const SurfaceGeometry& geometry,
+                              std::span<const terrain::SoilWetness> wet,
+                              meters_t water_level,
+                              meters_t land_top,
+                              std::uint32_t seed);
+
+  VegetationMap evaluate_vegetation (const VegetationContext& context,
+                                     const DisturbanceMap& disturbance);
+
+  // Updates disturbed cells in-place in READINGS (which already carries
+  // undisturbed vegetation, forest cover, habitat, and trail use), skipping
+  // undisturbed cells completely.
+  void apply_disturbed_vegetation (const VegetationContext& context,
+                                   const DisturbanceMap& disturbance,
+                                   std::uint32_t cover_seed,
+                                   SurfaceReadings& readings);
+
   // Scaled against the material this world's own history moved, so a calm
   // world reads as strongly as a violent one.
   GeologyMaterials analyze_geology_materials (const SurfaceGeometry& geometry);

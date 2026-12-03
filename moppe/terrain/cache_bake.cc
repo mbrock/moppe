@@ -85,18 +85,22 @@ int main (int argc, char** argv) {
     (void)map::form_river_channels (surface, recipe.water_datum ());
     (void)map::form_terrain_trails (surface, recipe.trail_formation ());
     game::quantize_land (surface);
+    game::SurfaceBuildCache build_cache;
     TrailNetwork trails =
-      analyze_trail_network (surface, recipe.trail_formation ());
+      game::analyze_world_trails (surface, recipe, &build_cache);
     map::rebuild_geometry (surface);
-    auto [roads, use] = game::form_world_roads (surface, recipe, trails);
-    game::Hydrology hydrology = game::analyze_hydrology (surface, recipe);
+    auto [roads, use] =
+      game::form_world_roads (surface, recipe, trails, &build_cache);
+    game::Hydrology hydrology =
+      game::analyze_hydrology (surface, recipe, {}, &build_cache);
     auto [water, readings] =
-      game::analyze_surface (surface, recipe, hydrology, use);
+      game::analyze_surface (surface, recipe, hydrology, use, &build_cache);
     bridge_wet_roads (surface.domain (),
                       spatial::get<surface_elevation> (surface),
                       spatial::get<surface_elevation> (water),
                       roads);
-    game::disturb_surface (surface, recipe, water, roads, readings);
+    game::disturb_surface (
+      surface, recipe, water, roads, readings, &build_cache);
     const std::uint32_t forest_seed = seed ^ 0xa34c91e5U;
     game::ForestPlan forest =
       game::plan_global_forest (surface, readings, water, forest_seed);

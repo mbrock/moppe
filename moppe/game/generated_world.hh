@@ -13,6 +13,7 @@
 #include <moppe/terrain/world_recipe.hh>
 
 #include <functional>
+#include <optional>
 #include <tuple>
 
 namespace moppe::game {
@@ -33,14 +34,34 @@ namespace moppe::game {
                                terrain::DrainageGraph,
                                terrain::RiverNetwork>;
 
+  // Intermediate analysis carried across trails -> roads -> hydrology ->
+  // surface -> disturbance so unchanged fields are not recomputed.
+  struct SurfaceBuildCache {
+    std::optional<terrain::FloodField> standing_water;
+    std::optional<terrain::LakeCensus> lakes;
+    std::optional<terrain::DrainageGraph> drainage;
+    std::optional<terrain::MoistureMap> moisture;
+    std::optional<map::TreeHabitatMap> habitat;
+    std::optional<map::VegetationMap> vegetation;
+    std::optional<map::VegetationContext> vegetation_context;
+  };
+
   // The recipe is authoritative for a world's extent, resolution, and datum,
   // both before it is generated and after.
   WorldParams bind_world_params (WorldParams params,
                                  const terrain::WorldRecipe& recipe);
 
+  // Analyze the trail network on GEOMETRY, optionally storing its standing
+  // water field in CACHE for form_world_roads to reuse on the same surface.
+  terrain::TrailNetwork
+  analyze_world_trails (const map::SurfaceGeometry& geometry,
+                        const terrain::WorldRecipe& recipe,
+                        SurfaceBuildCache* cache = nullptr);
+
   Hydrology analyze_hydrology (const map::SurfaceGeometry& geometry,
                                const terrain::WorldRecipe& recipe,
-                               const HydrologyProgress& progress = {});
+                               const HydrologyProgress& progress = {},
+                               SurfaceBuildCache* cache = nullptr);
 
   // Painted water and the readings over the ground arrive together: the
   // waterline the readings measure against comes from the sheets.
@@ -48,14 +69,16 @@ namespace moppe::game {
   analyze_surface (const map::SurfaceGeometry& geometry,
                    const terrain::WorldRecipe& recipe,
                    const Hydrology& hydrology,
-                   const terrain::TrailUseMap& use);
+                   const terrain::TrailUseMap& use,
+                   SurfaceBuildCache* cache = nullptr);
 
   // Form the road bed and return its combined road and trail influence.
   // Run the full hydrology and surface analysis on the resulting ground.
   std::pair<terrain::RoadNetwork, terrain::TrailUseMap>
   form_world_roads (map::SurfaceGeometry& geometry,
                     const terrain::WorldRecipe& recipe,
-                    const terrain::TrailNetwork& trails);
+                    const terrain::TrailNetwork& trails,
+                    SurfaceBuildCache* cache = nullptr);
 
   // What has happened to the ground since (game/disturbance.hh): the fires,
   // the pastures of the places the roads join, and the roads' verges,
@@ -65,7 +88,8 @@ namespace moppe::game {
                         const terrain::WorldRecipe& recipe,
                         const terrain::WaterSheets& water,
                         const terrain::RoadNetwork& roads,
-                        map::SurfaceReadings& readings);
+                        map::SurfaceReadings& readings,
+                        SurfaceBuildCache* cache = nullptr);
 
   // A generated world's durable, renderer-free artifacts. It is assembled
   // from finished parts, so holding one means the world is complete; the

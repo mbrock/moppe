@@ -409,23 +409,28 @@ namespace moppe::game {
       state.report ("Laying out the roads",
                     "Joining the trailhead, the shore, the lakes, and the "
                     "sanctuaries");
+      SurfaceBuildCache build_cache;
       terrain::TrailNetwork trails =
-        terrain::analyze_trail_network (surface, recipe.trail_formation ());
+        analyze_world_trails (surface, recipe, &build_cache);
       log_memory_phase ("gen.trails");
-      auto [roads, use] = form_world_roads (surface, recipe, trails);
+      auto [roads, use] =
+        form_world_roads (surface, recipe, trails, &build_cache);
       log_memory_phase ("gen.roads");
-      Hydrology hydrology =
-        analyze_hydrology (surface, recipe, [&state] (HydrologyStage stage) {
+      Hydrology hydrology = analyze_hydrology (
+        surface,
+        recipe,
+        [&state] (HydrologyStage stage) {
           const auto [title, detail] = hydrology_report (stage);
           state.report (title, detail);
-        });
+        },
+        &build_cache);
       log_standing_water (hydrology);
       log_memory_phase ("gen.hydrology");
 
       state.report ("Assembling the world",
                     "Painting water, moisture and materials");
       auto [water, readings] =
-        analyze_surface (surface, recipe, hydrology, use);
+        analyze_surface (surface, recipe, hydrology, use, &build_cache);
       log_memory_phase ("gen.analyze_surface");
       terrain::bridge_wet_roads (
         surface.domain (),
@@ -434,7 +439,7 @@ namespace moppe::game {
         roads);
       state.report ("Reading the ground's history",
                     "Burning, grazing, and letting the forest back in");
-      disturb_surface (surface, recipe, water, roads, readings);
+      disturb_surface (surface, recipe, water, roads, readings, &build_cache);
       log_memory_phase ("gen.disturb_surface");
 
       state.report ("Planting the forests",
