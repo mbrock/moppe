@@ -12,6 +12,7 @@
 #include <moppe/game/surface_presentation.hh>
 #include <moppe/game/water_presentation.hh>
 #include <moppe/mov/box3d_vec.hh>
+#include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/readings.hh>
 
@@ -263,11 +264,26 @@ namespace moppe {
       MOPPE_PROFILE_ZONE ("startup.build_global_forest");
       // Nothing grows where the places stand, nor on a road.
       ForestPlan plan = m_generated_world->take_forest_plan ();
-      std::erase_if (plan.sites, [this] (const ForestSite& site) {
-        return cleared (m_places.layout, site.position) ||
-               world_ground ().on_road (
-                 moppe::plan (site.position), 0.6f * u::m, true);
+      const WorldGround ground = world_ground ();
+      const std::size_t count = plan.sites.size ();
+      std::vector<std::uint8_t> keep (count);
+      parallel_for (count, 4096, [&] (std::size_t begin, std::size_t end) {
+        for (std::size_t i = begin; i < end; ++i) {
+          const ForestSite& site = plan.sites[i];
+          keep[i] =
+            !(cleared (m_places.layout, site.position) ||
+              ground.on_road (moppe::plan (site.position), 0.6f * u::m, true));
+        }
       });
+      std::size_t kept = 0;
+      for (std::size_t i = 0; i < count; ++i) {
+        if (keep[i]) {
+          if (kept != i)
+            plan.sites[kept] = std::move (plan.sites[i]);
+          ++kept;
+        }
+      }
+      plan.sites.resize (kept);
       m_forest.rebuild (*m_renderer, plan);
       std::cerr << "global forest: " << m_forest.tree_count ()
                 << " canopy representatives, "

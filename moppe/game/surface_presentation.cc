@@ -2,6 +2,7 @@
 
 #include <moppe/game/river_stones.hh>
 
+#include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/render/texture_pixels.hh>
 
@@ -26,26 +27,30 @@ namespace moppe::game {
         spatial::get<map::deposition_cover> (source.readings);
       const auto& forest = spatial::get<map::forest_cover> (source.readings);
       const std::size_t stride = render::bytes_per_pixel (format);
-      for (std::size_t pixel = 0; pixel < moisture.size (); ++pixel) {
-        std::byte* at = destination + pixel * stride;
-        // Under running water and on the strands beside it the ground is
-        // what the current leaves: the ground draws the deposition lane
-        // by the water as sand where it is fine and cobbles where it is
-        // coarse, so there the lane carries the bed's fineness instead of
-        // the land's deposition.
-        const float fineness =
-          source.river_bed.fineness[pixel].numerical_value_in (one);
-        const float laid =
-          fineness >= 0.0f ? fineness
-                           : render::detail::stored_scalar (deposition[pixel]);
-        render::detail::write_channel (
-          at, format, render::detail::stored_scalar (moisture[pixel]));
-        render::detail::write_channel (
-          at + 1, format, render::detail::stored_scalar (erosion[pixel]));
-        render::detail::write_channel (at + 2, format, laid);
-        render::detail::write_channel (
-          at + 3, format, render::detail::stored_scalar (forest[pixel]));
-      }
+      parallel_for (
+        moisture.size (), 16384, [&] (std::size_t begin, std::size_t end) {
+          for (std::size_t pixel = begin; pixel < end; ++pixel) {
+            std::byte* at = destination + pixel * stride;
+            // Under running water and on the strands beside it the ground is
+            // what the current leaves: the ground draws the deposition lane
+            // by the water as sand where it is fine and cobbles where it is
+            // coarse, so there the lane carries the bed's fineness instead of
+            // the land's deposition.
+            const float fineness =
+              source.river_bed.fineness[pixel].numerical_value_in (one);
+            const float laid =
+              fineness >= 0.0f
+                ? fineness
+                : render::detail::stored_scalar (deposition[pixel]);
+            render::detail::write_channel (
+              at, format, render::detail::stored_scalar (moisture[pixel]));
+            render::detail::write_channel (
+              at + 1, format, render::detail::stored_scalar (erosion[pixel]));
+            render::detail::write_channel (at + 2, format, laid);
+            render::detail::write_channel (
+              at + 3, format, render::detail::stored_scalar (forest[pixel]));
+          }
+        });
     }
 
     void write_ground_materials (const void* opaque,
@@ -63,26 +68,30 @@ namespace moppe::game {
       const auto& home =
         spatial::get<map::home_base_influence> (source.readings);
       const std::size_t stride = render::bytes_per_pixel (format);
-      for (std::size_t pixel = 0; pixel < shore.size (); ++pixel) {
-        std::byte* at = destination + pixel * stride;
-        // A strand a river's spate covers reads as its shore, so the ground
-        // draws it bare by the water and lets grass take the higher parts.
-        float metres = render::detail::stored_scalar (shore[pixel]);
-        if (const float strand =
-              source.river_bed.strand[pixel].numerical_value_in (one);
-            strand >= 0.0f)
-          metres = std::min (metres, 0.8f + 2.0f * strand);
-        render::detail::write_channel (
-          at,
-          format,
-          render::terrain_shore_lane (metres, level[pixel] > ground[pixel]));
-        render::detail::write_channel (
-          at + 1, format, render::detail::stored_scalar (snow[pixel]));
-        render::detail::write_channel (
-          at + 2, format, render::detail::stored_scalar (trail[pixel]));
-        render::detail::write_channel (
-          at + 3, format, render::detail::stored_scalar (home[pixel]));
-      }
+      parallel_for (
+        shore.size (), 16384, [&] (std::size_t begin, std::size_t end) {
+          for (std::size_t pixel = begin; pixel < end; ++pixel) {
+            std::byte* at = destination + pixel * stride;
+            // A strand a river's spate covers reads as its shore, so the ground
+            // draws it bare by the water and lets grass take the higher parts.
+            float metres = render::detail::stored_scalar (shore[pixel]);
+            if (const float strand =
+                  source.river_bed.strand[pixel].numerical_value_in (one);
+                strand >= 0.0f)
+              metres = std::min (metres, 0.8f + 2.0f * strand);
+            render::detail::write_channel (
+              at,
+              format,
+              render::terrain_shore_lane (metres,
+                                          level[pixel] > ground[pixel]));
+            render::detail::write_channel (
+              at + 1, format, render::detail::stored_scalar (snow[pixel]));
+            render::detail::write_channel (
+              at + 2, format, render::detail::stored_scalar (trail[pixel]));
+            render::detail::write_channel (
+              at + 3, format, render::detail::stored_scalar (home[pixel]));
+          }
+        });
     }
 
     template <auto... Lanes>
@@ -92,16 +101,20 @@ namespace moppe::game {
       const auto& source = *static_cast<const TerrainMaterialSource*> (opaque);
       const std::size_t stride = render::bytes_per_pixel (format);
       const std::size_t count = source.readings.domain ().size ();
-      for (std::size_t pixel = 0; pixel < count; ++pixel) {
-        std::byte* at = destination + pixel * stride;
-        std::size_t lane = 0;
-        (render::detail::write_channel (
-           at + lane++,
-           format,
-           render::detail::stored_scalar (
-             spatial::get<Lanes> (source.readings)[pixel])),
-         ...);
-      }
+      parallel_for (count, 16384, [&] (std::size_t begin, std::size_t end) {
+        for (std::size_t pixel = begin; pixel < end; ++pixel) {
+          std::byte* at = destination + pixel * stride;
+          std::size_t lane = 0;
+          (render::detail::write_channel (
+             at + lane++,
+             format,
+             render::detail::stored_scalar (
+               spatial::get<Lanes> (source.readings)[pixel])),
+           ...);
+          for (; lane < stride; ++lane)
+            at[lane] = std::byte { 0 };
+        }
+      });
     }
   }
 

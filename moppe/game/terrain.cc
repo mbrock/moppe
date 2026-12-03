@@ -1,5 +1,6 @@
 #include <moppe/game/terrain.hh>
 #include <moppe/gfx/tga.hh>
+#include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/readings.hh>
 #include <moppe/terrain/sea_waves.hh>
@@ -131,51 +132,67 @@ namespace moppe {
       // Water reuses these draws, so bound both the ground and its wet
       // sheet, per patch. Dry cells never introduce a sea plane.
       MOPPE_PROFILE_NAMED_ZONE (build_chunks, "terrain.build_chunk_bounds");
-      const int chunks_per_side =
-        static_cast<int> (surface.domain ().width ()) / CHUNK;
-      m_chunks.clear ();
-      m_chunks.reserve ((size_t)chunks_per_side * chunks_per_side);
-      for (int cz = 0; cz < chunks_per_side; ++cz)
-        for (int cx = 0; cx < chunks_per_side; ++cx) {
+      const int width = static_cast<int> (surface.domain ().width ());
+      const int height = static_cast<int> (surface.domain ().height ());
+      const int chunks_per_side = width / CHUNK;
+      const auto& heights = spatial::get<terrain::surface_elevation> (surface);
+      const auto* water_levels =
+        water ? &spatial::get<terrain::surface_elevation> (*water) : nullptr;
+      const auto* wave_amplitudes =
+        water ? &spatial::get<terrain::wave_amplitude> (*water) : nullptr;
+      const std::size_t total_chunks =
+        static_cast<std::size_t> (chunks_per_side) * chunks_per_side;
+      m_chunks.resize (total_chunks);
+      parallel_for (total_chunks, 4, [&] (std::size_t begin, std::size_t end) {
+        const terrain::SurfaceElevation lowest =
+          terrain::surface_elevation_point (-1e9f * u::m);
+        const terrain::SurfaceElevation highest =
+          terrain::surface_elevation_point (1e9f * u::m);
+        for (std::size_t ci = begin; ci < end; ++ci) {
+          const int cz =
+            static_cast<int> (ci / static_cast<std::size_t> (chunks_per_side));
+          const int cx =
+            static_cast<int> (ci % static_cast<std::size_t> (chunks_per_side));
           Chunk c;
-          const terrain::SurfaceElevation lowest =
-            terrain::surface_elevation_point (-1e9f * u::m);
-          const terrain::SurfaceElevation highest =
-            terrain::surface_elevation_point (1e9f * u::m);
           std::fill_n (c.patch_ymin, PATCHES * PATCHES, highest);
           std::fill_n (c.patch_ymax, PATCHES * PATCHES, lowest);
           std::array<bool, PATCHES * PATCHES> wet {};
           std::array<meters_t, PATCHES * PATCHES> waves {};
-          for (int z = cz * CHUNK; z <= (cz + 1) * CHUNK; ++z)
-            for (int x = cx * CHUNK; x <= (cx + 1) * CHUNK; ++x) {
-              const terrain::TerrainIndex at {
-                static_cast<std::size_t> (terrain::wrap_index (
-                  x, static_cast<int> (surface.domain ().width ()))),
-                static_cast<std::size_t> (terrain::wrap_index (
-                  z, static_cast<int> (surface.domain ().height ())))
-              };
-              const terrain::SurfaceElevation h =
-                spatial::get<terrain::surface_elevation> (surface[at]);
+          const int z_start = cz * CHUNK;
+          const int x_start = cx * CHUNK;
+          for (int pz = 0; pz <= CHUNK; ++pz) {
+            const int z = z_start + pz;
+            const std::size_t wz =
+              z < height
+                ? static_cast<std::size_t> (z)
+                : static_cast<std::size_t> (terrain::wrap_index (z, height));
+            const std::size_t row_offset =
+              wz * static_cast<std::size_t> (width);
+            const int j0 = std::max (0, (pz - 1) / PATCH);
+            const int j1 = std::min (PATCHES - 1, pz / PATCH);
+            for (int px = 0; px <= CHUNK; ++px) {
+              const int x = x_start + px;
+              const std::size_t wx =
+                x < width
+                  ? static_cast<std::size_t> (x)
+                  : static_cast<std::size_t> (terrain::wrap_index (x, width));
+              const std::size_t idx = row_offset + wx;
+              const terrain::SurfaceElevation h = heights[idx];
               terrain::SurfaceElevation top = h;
               meters_t wave = 0.0f * u::m;
-              if (water) {
-                const auto site = (*water)[at];
-                const terrain::SurfaceElevation level =
-                  spatial::get<terrain::surface_elevation> (site);
+              if (water_levels) {
+                const terrain::SurfaceElevation level = (*water_levels)[idx];
                 top = std::max (h, level);
                 const terrain::WaveAmplitude amplitude =
-                  spatial::get<terrain::wave_amplitude> (site);
+                  (*wave_amplitudes)[idx];
                 wave = quantity_cast<isq::length> (MAX_WAVE_HEIGHT * amplitude *
                                                    amplitude);
               }
               // Samples on a patch border belong to both patches.
-              const int px = x - cx * CHUNK, pz = z - cz * CHUNK;
-              for (int j = std::max (0, (pz - 1) / PATCH);
-                   j <= std::min (PATCHES - 1, pz / PATCH);
-                   ++j)
-                for (int i = std::max (0, (px - 1) / PATCH);
-                     i <= std::min (PATCHES - 1, px / PATCH);
-                     ++i) {
+              const int i0 = std::max (0, (px - 1) / PATCH);
+              const int i1 = std::min (PATCHES - 1, px / PATCH);
+              for (int j = j0; j <= j1; ++j)
+                for (int i = i0; i <= i1; ++i) {
                   const int k = j * PATCHES + i;
                   terrain::SurfaceElevation& lo = c.patch_ymin[k];
                   terrain::SurfaceElevation& hi = c.patch_ymax[k];
@@ -185,6 +202,7 @@ namespace moppe {
                   waves[k] = std::max (waves[k], wave);
                 }
             }
+          }
 
           // Amplitude and depth interpolate separately. Omitting the
           // shallow-water damping bounds their product between samples
@@ -201,8 +219,8 @@ namespace moppe {
                         wave * terrain::sea_wave_lean.numerical_value_in (one));
           }
 
-          c.x0 = cx * CHUNK;
-          c.z0 = cz * CHUNK;
+          c.x0 = x_start;
+          c.z0 = z_start;
           const meters_t x0 = c.x0 * m_cell_x;
           const meters_t x1 = (c.x0 + CHUNK) * m_cell_x;
           const meters_t z0 = c.z0 * m_cell_z;
@@ -217,8 +235,9 @@ namespace moppe {
           c.radius = sqrt (hx * hx + hy * hy + hz * hz) + c.wave_reach;
           c.ymin = ymin;
           c.ymax = ymax;
-          m_chunks.push_back (c);
+          m_chunks[ci] = c;
         }
+      });
     }
 
     namespace {

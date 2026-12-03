@@ -4,6 +4,7 @@
 
 #include <moppe/nhal/renderer/field_texture.hh>
 #include <moppe/nhal/renderer/nhal_renderer_impl.hh>
+#include <moppe/parallel.hh>
 #include <moppe/terrain/torus.hh>
 
 namespace moppe::nhal {
@@ -125,13 +126,16 @@ namespace moppe::nhal {
       m_terrain.normals = m_device->create_texture (
         { w, h, Format::rg16_snorm, usage_sampled, 1, "terrain normals" });
       spatial::LargeVector<std::int16_t> packed (normals.size () * 2);
-      for (std::size_t i = 0; i < normals.size (); ++i) {
-        const Vec3 n = normals[i].numerical_value_in (mp_units::one);
-        packed[i * 2] =
-          std::int16_t (std::clamp (n[0], -1.0f, 1.0f) * 32767.0f);
-        packed[i * 2 + 1] =
-          std::int16_t (std::clamp (n[2], -1.0f, 1.0f) * 32767.0f);
-      }
+      parallel_for (
+        normals.size (), 16384, [&] (std::size_t begin, std::size_t end) {
+          for (std::size_t i = begin; i < end; ++i) {
+            const Vec3 n = normals[i].numerical_value_in (mp_units::one);
+            packed[i * 2] =
+              std::int16_t (std::clamp (n[0], -1.0f, 1.0f) * 32767.0f);
+            packed[i * 2 + 1] =
+              std::int16_t (std::clamp (n[2], -1.0f, 1.0f) * 32767.0f);
+          }
+        });
       m_device->write_texture (m_terrain.normals,
                                std::as_bytes (std::span (packed)));
 
@@ -176,6 +180,8 @@ namespace moppe::nhal {
       const render::TexturePixels& more_plants,
       const render::TexturePixels& scars,
       const render::TexturePixels& bedrock) {
+      spatial::LargeVector<std::byte> scratch;
+      spatial::LargeVector<std::byte> downsampled;
       auto sheet = [&] (Texture& texture,
                         const render::TexturePixels& pixels,
                         const char* label,
@@ -186,6 +192,56 @@ namespace moppe::nhal {
         if (pixels.empty () ||
             pixels.format () != render::PixelFormat::rgba8unorm)
           return;
+        const unsigned w = unsigned (pixels.width ());
+        const unsigned h = unsigned (pixels.height ());
+        const unsigned width = std::min (w, limit);
+        const unsigned height = std::min (h, limit);
+        const std::size_t raw_bytes = pixels.byte_size ();
+        if (w == width && h == height) {
+          scratch.resize (raw_bytes);
+          pixels.write_into (scratch.data ());
+          texture = m_device->create_texture (
+            { width, height, Format::rgba8_unorm, usage_sampled, 1, label });
+          m_device->write_texture (
+            texture, std::span<const std::byte> (scratch.data (), raw_bytes));
+          return;
+        }
+        if (w == width * 2 && h == height * 2) {
+          scratch.resize (raw_bytes);
+          pixels.write_into (scratch.data ());
+          const std::size_t out_bytes = std::size_t (width) * height * 4;
+          downsampled.resize (out_bytes);
+          parallel_for (height, 16, [&] (std::size_t first, std::size_t last) {
+            const auto* src = scratch.data ();
+            auto* dst = downsampled.data ();
+            const std::size_t src_row = std::size_t (w) * 4;
+            for (std::size_t z = first; z < last; ++z) {
+              const auto* r0 = src + (2 * z) * src_row;
+              const auto* r1 = r0 + src_row;
+              auto* out = dst + z * width * 4;
+              for (std::size_t x = 0; x < width; ++x) {
+                const auto* p00 = r0 + x * 8;
+                const auto* p01 = p00 + 4;
+                const auto* p10 = r1 + x * 8;
+                const auto* p11 = p10 + 4;
+                auto* to = out + x * 4;
+                for (std::size_t c = 0; c < 4; ++c) {
+                  const unsigned sum = std::to_integer<unsigned> (p00[c]) +
+                                       std::to_integer<unsigned> (p01[c]) +
+                                       std::to_integer<unsigned> (p10[c]) +
+                                       std::to_integer<unsigned> (p11[c]);
+                  to[c] = std::byte ((sum + 2u) >> 2);
+                }
+              }
+            }
+          });
+          texture = m_device->create_texture (
+            { width, height, Format::rgba8_unorm, usage_sampled, 1, label });
+          m_device->write_texture (
+            texture,
+            std::span<const std::byte> (downsampled.data (), out_bytes));
+          return;
+        }
         // The ground sheet carries narrow treads and signed shore edges.
         // Preserve their native footprint for grass, snow and the ground.
         texture =
