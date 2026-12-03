@@ -4,9 +4,8 @@
 // game_*.cc files beside this one.
 
 #include <moppe/environment.hh>
+#include <moppe/game/equipment_step.hh>
 #include <moppe/game/game.hh>
-#include <moppe/game/pogo_render.hh>
-#include <moppe/game/walker_render.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
 
@@ -74,6 +73,7 @@ namespace moppe {
       const direction_t sun = sun_direction_for (m_sky.sky ().sun_height);
       m_customizer.begin (
         session (), world_ground (), sun, m_customization, startup, tab);
+      logic ().m_customization = m_customization;
       m_company.outfit = m_customization.avatar.nearest_outfit ();
       sync_pointer_capture ();
       m_teleport_cut = true;
@@ -81,6 +81,7 @@ namespace moppe {
 
     void MoppeGame::apply_customizer_action (
       const CustomizerScreen::Action& action) {
+      logic ().m_customization = m_customization;
       if (action.avatar_changed)
         m_company.outfit = m_customization.avatar.nearest_outfit ();
       if (action.vehicle_changed)
@@ -89,6 +90,7 @@ namespace moppe {
                                     m_customization.vehicle.starting_vehicle);
       if (action.finished) {
         m_customizer.finish (session (), world_ground (), m_customization);
+        logic ().m_customization = m_customization;
         sync_pointer_capture ();
         m_live_input.clear ();
         m_teleport_cut = true;
@@ -292,490 +294,30 @@ namespace moppe {
       if (advance.say_ouchies)
         platform::say ("Ouchies. That hurts.");
 
-      // Fire truck roof monitor OR handheld fire hose (on foot or bouncing on
-      // the pogo stick), plus wildfire spread & extinguishment.
+      // Specialized firefighting, forestry, and rally equipment.
       {
-        if (!was_holding_hose && logic ().m_fire_hose)
-          m_hose_spray_armed = false;
-        if (!input.use_held)
-          m_hose_spray_armed = true;
-
-        const bool in_truck =
-          logic ().m_doing == Doing::driving (Machine::fire_truck);
-        const bool on_foot = logic ().m_doing == Doing::on_foot ();
-        const bool on_pogo = logic ().m_doing == Doing::pogoing ();
         const char* demo_env = moppe::environment ("MOPPE_DEMO");
-        const bool truck_demo =
-          demo_env && std::string_view (demo_env) == "fire_truck";
-        const bool hose_demo =
-          demo_env && (std::string_view (demo_env) == "fire_hose" ||
-                       std::string_view (demo_env) == "pogo_hose");
-
-        if (logic ().m_fire_hose &&
-            ((on_foot && session ().walker ().swimming ()) ||
-             (!on_foot && !on_pogo)))
-          drop_fire_hose (session ());
-
-        const WorldGround wg = world_ground ();
-        const CarPose truck_pose = poses (session ().fleet ()).fire_truck;
-        const position_t reel_pos = fire_truck_hose_reel_position (truck_pose);
-        WaterSource water_source;
-
-        if (logic ().m_fire_hose) {
-          const position_t subject = session ().subject_position ();
-          const displacement_t from_reel =
-            quantity_cast<isq::displacement> (subject - reel_pos);
-          const meters_t hose_dist = from_reel.magnitude ();
-          if (hose_dist > FireHose::break_length) {
-            drop_fire_hose (session ());
-            m_fire_hose.clear ();
-          } else {
-            // Gently pull taut if stretching past max hose reach while
-            // airborne on the pogo stick.
-            if (hose_dist > FireHose::max_length && on_pogo) {
-              const direction_t back = -direction_of (from_reel);
-              const meters_t over = hose_dist - FireHose::max_length;
-              session ().pogo ().add_velocity (
-                velocity (direction_value (back) *
-                          (std::min (18.0f, 3.2f * meters_value (over)) *
-                           seconds_value (dt))));
-            }
-            const direction_t flat_heading = session ().subject_heading ();
-            const radians_t aim_pitch = std::clamp (
-              (0.16f -
-               0.82f * logic ().m_look_pitch.numerical_value_in (u::rad)) *
-                u::rad,
-              -0.45f * u::rad,
-              0.92f * u::rad);
-            Vec3 aim_vec =
-              direction_value (flat_heading) * libm::cos (aim_pitch) +
-              Vec3 (0.0f, libm::sin (aim_pitch), 0.0f);
-            if (hose_demo && !m_wildfire.trees ().empty ()) {
-              const BurningTree* picked = &m_wildfire.trees ().front ();
-              for (const BurningTree& bt : m_wildfire.trees ()) {
-                const displacement_t d =
-                  quantity_cast<isq::displacement> (bt.root - subject);
-                if (d.magnitude () >= 10.0f * u::m) {
-                  picked = &bt;
-                  break;
-                }
-              }
-              const position_t target = position (
-                position_value (picked->root) + Vec3 (0.0f, 3.2f, 0.0f));
-              const displacement_t to_fire =
-                quantity_cast<isq::displacement> (target - subject);
-              const meters_t horiz = std::max (
-                3.0f * u::m,
-                libm::hypot (
-                  static_cast<float> (displacement_value (to_fire)[0]) * u::m,
-                  static_cast<float> (displacement_value (to_fire)[2]) * u::m));
-              const seconds_t flight = horiz / (26.0f * (u::m / u::s));
-              const meters_t drop = 0.5f * 9.81f * seconds_value (flight) *
-                                    seconds_value (flight) * u::m;
-              const Vec3 raw_to =
-                displacement_value (to_fire) +
-                Vec3 (0.0f, meters_value (drop) - 1.15f, 0.0f);
-              if (length2 (raw_to) > 1e-4f)
-                aim_vec = normalized (raw_to);
-            }
-            const direction_t aim = unit_direction (
-              length2 (aim_vec) > 1e-5f ? normalized (aim_vec)
-                                        : direction_value (flat_heading));
-            logic ().m_fire_hose_aim = aim;
-            logic ().m_fire_hose_spraying =
-              (m_hose_spray_armed && input.use_held) || hose_demo;
-
-            position_t grip {};
-            velocity_t carrier_vel {};
-            if (on_pogo) {
-              PogoPose pp =
-                pogo_pose (session ().pogo (), logic ().m_look_pitch);
-              pp.hose = HosePose { .aim = aim,
-                                   .spraying = logic ().m_fire_hose_spraying };
-              grip = pogo_hose_grip (pp, total_time);
-              carrier_vel = session ().pogo ().velocity ();
-            } else {
-              WalkerPose wp =
-                walker_pose (session ().walker (), logic ().m_look_pitch);
-              wp.hose = HosePose { .aim = aim,
-                                   .spraying = logic ().m_fire_hose_spraying };
-              grip = walker_hose_grip (wp, total_time);
-              carrier_vel = session ().walker ().velocity ();
-            }
-            const position_t tail = fire_nozzle_tail (grip, aim);
-            m_fire_hose.step (
-              dt, reel_pos, tail, aim, logic ().m_fire_hose_spraying, wg);
-
-            // Playful pressurized water-jet recoil while airborne on pogo!
-            if (on_pogo && logic ().m_fire_hose_spraying &&
-                !session ().pogo ().grounded ()) {
-              session ().pogo ().add_velocity (velocity (
-                -direction_value (aim) * (2.6f * seconds_value (dt))));
-            }
-
-            water_source.spraying = logic ().m_fire_hose_spraying;
-            water_source.nozzle = fire_nozzle_tip (grip, aim);
-            water_source.carrier_velocity = carrier_vel;
-            water_source.muzzle_speed = WaterCannon::hose_muzzle_speed;
-            water_source.stream_scale = 0.72f * scale_factor[one];
-          }
-          m_fire_truck_equip.spraying = false;
-        } else {
-          m_fire_hose.clear ();
-          logic ().m_fire_hose_spraying = false;
-          if (in_truck) {
-            if (input.hang_hammock)
-              m_fire_truck_equip.lights_on = !m_fire_truck_equip.lights_on;
-            m_fire_truck_equip.spraying = input.use_held || truck_demo;
-            if (m_fire_truck_equip.spraying)
-              logic ().m_look_idle = 0.0f * u::s;
-            // Aim the roof cannon with the camera look (looking slightly up by
-            // default gives a natural 25-40 m parabolic fire-fighting arc).
-            radians_t target_yaw = logic ().m_look_yaw;
-            inclination_t target_pitch =
-              (0.14f -
-               0.65f * logic ().m_look_pitch.numerical_value_in (u::rad)) *
-              inclination[u::rad];
-            if (truck_demo) {
-              target_yaw = 0.0f * u::rad;
-              target_pitch = 0.16f * inclination[u::rad];
-              if (!m_wildfire.trees ().empty ()) {
-                const mov::Car& truck = session ().fire_truck ();
-                const displacement_t to = quantity_cast<isq::displacement> (
-                  m_wildfire.trees ().front ().root - truck.position ());
-                const direction_t fwd = truck.forward ();
-                const direction_t left = truck.left ();
-                const meters_t along_f =
-                  (static_cast<float> (displacement_value (to)[0]) *
-                     static_cast<float> (direction_value (fwd)[0]) +
-                   static_cast<float> (displacement_value (to)[2]) *
-                     static_cast<float> (direction_value (fwd)[2])) *
-                  u::m;
-                const meters_t along_l =
-                  (static_cast<float> (displacement_value (to)[0]) *
-                     static_cast<float> (direction_value (left)[0]) +
-                   static_cast<float> (displacement_value (to)[2]) *
-                     static_cast<float> (direction_value (left)[2])) *
-                  u::m;
-                const meters_t horiz =
-                  std::max (4.0f * u::m, libm::hypot (along_f, along_l));
-                const meters_t dy =
-                  (static_cast<float> (displacement_value (to)[1]) + 2.8f -
-                   2.95f) *
-                  u::m;
-                const seconds_t flight = horiz / (33.0f * (u::m / u::s));
-                const meters_t drop = 0.5f * 9.81f * seconds_value (flight) *
-                                      seconds_value (flight) * u::m;
-                target_yaw =
-                  -libm::atan2 (along_l, std::max (1.0f * u::m, along_f));
-                target_pitch = radians_value (libm::atan2 (dy + drop, horiz)) *
-                               inclination[u::rad];
-              }
-            }
-            WaterCannon::aim (m_fire_truck_equip, target_yaw, target_pitch, dt);
-          } else {
-            m_fire_truck_equip.spraying = false;
-          }
-          water_source.spraying = m_fire_truck_equip.spraying;
-          if (water_source.spraying)
-            water_source.nozzle =
-              fire_truck_nozzle_pose (truck_pose, m_fire_truck_equip);
-          water_source.carrier_velocity = session ().fire_truck ().velocity ();
-          water_source.muzzle_speed = WaterCannon::muzzle_speed;
-          water_source.stream_scale = 1.0f * scale_factor[one];
-        }
-
-        m_wildfire.step (dt, total_time, wg, m_trunk_field);
-        m_water_cannon.step (dt, total_time, water_source, wg, m_wildfire);
-        {
-          const bool in_harvester =
-            logic ().m_doing == Doing::driving (Machine::harvester);
-          const bool harvester_demo =
-            demo_env && std::string_view (demo_env) == "harvester";
-          const blend_weight_t ease = smoothing_alpha (4.8f / u::s, dt);
-          const float alpha = ease.numerical_value_in (one);
-          const mov::Car& harvester = session ().harvester ();
-          const CarPose hpose = poses (session ().fleet ()).harvester;
-
-          // Helper to drop a tree stem onto the terrain under a world point.
-          const auto drop_log_at = [&] (const position_t& where,
-                                        const direction_t& axis,
-                                        const CarriedTree& tree) {
-            const plan_position_t spot = plan (where);
-            const meters_t gy =
-              terrain::surface_elevation_value (wg.elevation (spot)) * u::m;
-            const meters_t rad =
-              std::clamp (tree.radius, 0.14f * u::m, 0.26f * u::m);
-            const Vec3 flat (
-              direction_value (axis)[0], 0.0f, direction_value (axis)[2]);
-            const direction_t flat_axis =
-              length2 (flat) > 1e-4f ? unit_direction (normalized (flat))
-                                     : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
-            m_harvester_equip.ground_logs.push_back (GroundLog {
-              .centre = at_height (spot, gy + rad),
-              .axis = flat_axis,
-              .length = std::clamp (tree.length, 3.6f * u::m, 5.4f * u::m),
-              .radius = rad,
-              .species = tree.species,
-            });
-            if (m_harvester_equip.ground_logs.size () > 64)
-              m_harvester_equip.ground_logs.erase (
-                m_harvester_equip.ground_logs.begin ());
-          };
-
-          if (in_harvester) {
-            if (input.hang_hammock)
-              m_harvester_equip.lights_on = !m_harvester_equip.lights_on;
-
-            // Search for the nearest standing harvestable tree in the crane's
-            // forward work envelope.
-            const position_t reach_origin =
-              harvester.point (displacement (Vec3 (0.0f, 0.0f, 2.8f)));
-            const std::vector<mov::Trunk> nearby =
-              m_trunk_field.gather (reach_origin, 8.5f * u::m);
-            std::optional<mov::Trunk> best_tree;
-            meters_t best_dist = 8.5f * u::m;
-            radians_t best_yaw = 0.0f * u::rad;
-            const position_t crane_origin =
-              harvester.point (displacement (Vec3 (0.0f, 0.94f, 1.62f)));
-            const direction_t fwd = harvester.forward ();
-            const direction_t left = harvester.left ();
-            for (const mov::Trunk& tr : nearby) {
-              if (tr.tree_index == mov::Trunk::no_tree ||
-                  tr.height < 1.5f * u::m)
-                continue;
-              const displacement_t delta =
-                quantity_cast<isq::displacement> (tr.root - crane_origin);
-              const meters_t along_f =
-                (static_cast<float> (displacement_value (delta)[0]) *
-                   static_cast<float> (direction_value (fwd)[0]) +
-                 static_cast<float> (displacement_value (delta)[2]) *
-                   static_cast<float> (direction_value (fwd)[2])) *
-                u::m;
-              const meters_t along_l =
-                (static_cast<float> (displacement_value (delta)[0]) *
-                   static_cast<float> (direction_value (left)[0]) +
-                 static_cast<float> (displacement_value (delta)[2]) *
-                   static_cast<float> (direction_value (left)[2])) *
-                u::m;
-              if (along_f < 1.2f * u::m)
-                continue;
-              const meters_t dist = libm::hypot (along_f, along_l);
-              if (dist > 8.2f * u::m)
-                continue;
-              const radians_t yaw = -libm::atan2 (along_l, along_f);
-              if (abs (yaw) > 1.20f * u::rad)
-                continue;
-              if (dist < best_dist) {
-                best_dist = dist;
-                best_tree = tr;
-                best_yaw = yaw;
-              }
-            }
-            m_harvester_equip.tree_in_reach =
-              best_tree.has_value () && !m_harvester_equip.held_tree;
-
-            // T drops the held tree or unloads one cut log from the rear bunk.
-            if (input.light_fire) {
-              if (m_harvester_equip.held_tree) {
-                const position_t drop_pt =
-                  harvester_head_position (hpose, m_harvester_equip);
-                drop_log_at (
-                  drop_pt, harvester.left (), *m_harvester_equip.held_tree);
-                m_harvester_equip.held_tree.reset ();
-              } else if (!m_harvester_equip.bunk_logs.empty ()) {
-                const position_t behind =
-                  harvester.point (displacement (Vec3 (1.8f, 0.0f, -1.6f)));
-                drop_log_at (behind,
-                             harvester.forward (),
-                             m_harvester_equip.bunk_logs.back ());
-                m_harvester_equip.bunk_logs.pop_back ();
-              }
-            }
-
-            // Fresh E press while carrying a tree loads it onto the rear log
-            // bunk (or drops it on the ground when the bunk is full).
-            if (input.use && m_harvester_equip.held_tree) {
-              if (m_harvester_equip.bunk_logs.size () <
-                  HarvesterEquip::max_bunk_logs) {
-                m_harvester_equip.bunk_logs.push_back (
-                  *m_harvester_equip.held_tree);
-                session ().dust ().emit (
-                  harvester.point (displacement (Vec3 (0.0f, 1.85f, -1.48f))),
-                  velocity (Vec3 (0.0f, 1.8f, 0.0f)),
-                  6,
-                  DisplayColor (0.86f, 0.68f, 0.36f));
-              } else {
-                const position_t drop_pt =
-                  harvester_head_position (hpose, m_harvester_equip);
-                drop_log_at (
-                  drop_pt, harvester.left (), *m_harvester_equip.held_tree);
-              }
-              m_harvester_equip.held_tree.reset ();
-              m_harvester_equip.cutting = false;
-              m_harvester_equip.cut_progress = 0.0f * proportion[one];
-            } else if (!m_harvester_equip.held_tree &&
-                       (input.use_held || harvester_demo)) {
-              m_harvester_equip.cutting = true;
-              logic ().m_look_idle = 0.0f * u::s;
-              if (best_tree && !harvester_demo) {
-                m_harvester_equip.target_tree = best_tree->tree_index;
-                m_harvester_equip.cut_progress =
-                  std::min (1.0f * proportion[one],
-                            m_harvester_equip.cut_progress +
-                              (dt / (0.75f * u::s)).numerical_value_in (one) *
-                                proportion[one]);
-                const position_t saw_spot = position (
-                  position_value (best_tree->root) + Vec3 (0.0f, 0.65f, 0.0f));
-                session ().dust ().emit (saw_spot,
-                                         velocity (Vec3 (0.0f, 2.2f, 0.0f)),
-                                         4,
-                                         DisplayColor (0.90f, 0.74f, 0.40f));
-                if (m_harvester_equip.cut_progress >= 1.0f * proportion[one]) {
-                  const std::uint32_t tid = best_tree->tree_index;
-                  m_trunk_field.remove_tree (tid);
-                  if (m_renderer)
-                    m_renderer->remove_forest_tree (tid);
-                  m_harvester_equip.stumps.push_back (CutStump {
-                    .root = best_tree->root,
-                    .radius = best_tree->radius,
-                    .species = best_tree->species,
-                  });
-                  if (m_harvester_equip.stumps.size () > 128)
-                    m_harvester_equip.stumps.erase (
-                      m_harvester_equip.stumps.begin ());
-                  m_harvester_equip.held_tree = CarriedTree {
-                    .length = std::clamp (
-                      best_tree->height * 0.32f, 4.0f * u::m, 6.0f * u::m),
-                    .radius = std::clamp (
-                      best_tree->radius, 0.16f * u::m, 0.28f * u::m),
-                    .species = best_tree->species,
-                  };
-                  session ().dust ().emit (saw_spot,
-                                           velocity (Vec3 (0.0f, 3.2f, 0.0f)),
-                                           12,
-                                           DisplayColor (0.92f, 0.76f, 0.42f));
-                  m_harvester_equip.cut_progress = 0.0f * proportion[one];
-                  m_harvester_equip.target_tree.reset ();
-                  m_harvester_equip.cutting = false;
-                }
-              } else {
-                m_harvester_equip.target_tree.reset ();
-                m_harvester_equip.cut_progress = 0.0f * proportion[one];
-                const position_t saw_tip =
-                  harvester_head_position (hpose, m_harvester_equip);
-                session ().dust ().emit (
-                  saw_tip,
-                  velocity (velocity_value (harvester.velocity ()) * 0.25f +
-                            Vec3 (0.0f, 1.4f, 0.0f)),
-                  2,
-                  DisplayColor (0.86f, 0.68f, 0.36f));
-              }
-            } else {
-              m_harvester_equip.cutting = false;
-              m_harvester_equip.target_tree.reset ();
-              m_harvester_equip.cut_progress = 0.0f * proportion[one];
-            }
-
-            const radians_t target_yaw =
-              harvester_demo ? 0.22f * u::rad
-              : (m_harvester_equip.cutting && best_tree)
-                ? best_yaw
-                : std::clamp (
-                    logic ().m_look_yaw, -1.10f * u::rad, 1.10f * u::rad);
-            const radians_t target_boom =
-              m_harvester_equip.cutting     ? -0.20f * u::rad
-              : m_harvester_equip.held_tree ? 0.18f * u::rad
-                                            : 0.08f * u::rad;
-            const radians_t target_stick =
-              m_harvester_equip.cutting     ? -0.24f * u::rad
-              : m_harvester_equip.held_tree ? 0.10f * u::rad
-                                            : 0.05f * u::rad;
-            m_harvester_equip.crane_yaw +=
-              (target_yaw - m_harvester_equip.crane_yaw) * alpha;
-            m_harvester_equip.boom_pitch +=
-              (target_boom - m_harvester_equip.boom_pitch) * alpha;
-            m_harvester_equip.stick_pitch +=
-              (target_stick - m_harvester_equip.stick_pitch) * alpha;
-            if (m_harvester_equip.cutting) {
-              const radians_t wobble =
-                0.08f * std::sin (seconds_value (total_time) * 18.0f) * u::rad;
-              m_harvester_equip.head_spin = wobble;
-            } else {
-              m_harvester_equip.head_spin *= (1.0f - alpha);
-            }
-          } else {
-            m_harvester_equip.cutting = false;
-            m_harvester_equip.tree_in_reach = false;
-            m_harvester_equip.cut_progress = 0.0f * proportion[one];
-            m_harvester_equip.target_tree.reset ();
-            m_harvester_equip.boom_pitch +=
-              ((m_harvester_equip.held_tree ? 0.16f : 0.06f) * u::rad -
-               m_harvester_equip.boom_pitch) *
-              alpha;
-            m_harvester_equip.stick_pitch +=
-              (0.04f * u::rad - m_harvester_equip.stick_pitch) * alpha;
-            m_harvester_equip.head_spin *= (1.0f - alpha);
-          }
-        }
-        {
-          const bool in_rally =
-            logic ().m_doing == Doing::driving (Machine::rally_car);
-          const bool rally_demo =
-            demo_env && std::string_view (demo_env) == "rally_car";
-          if (in_rally) {
-            if (input.hang_hammock)
-              m_rally_car_equip.lights_on = !m_rally_car_equip.lights_on;
-            m_rally_car_equip.turbo = input.use_held || rally_demo;
-            if (m_rally_car_equip.turbo) {
-              mov::Car& car = session ().rally_car ();
-              const speed_t spd =
-                length (velocity_value (car.velocity ())) * (u::m / u::s);
-              if (car.grounded () && spd < 52.0f * (u::m / u::s)) {
-                const force_t thrust =
-                  force (direction_value (car.forward ()) * 14500.0f);
-                car.push (car.position (),
-                          quantity_cast<isq::impulse> (thrust * dt));
-              }
-              if (car.grounded ())
-                session ().dust ().emit (
-                  car.point (displacement (Vec3 (0.0f, -0.22f, -1.65f))),
-                  velocity (velocity_value (car.velocity ()) * 0.15f -
-                            direction_value (car.forward ()) * 3.5f),
-                  2,
-                  DisplayColor (0.64f, 0.56f, 0.44f));
-            }
-          } else {
-            m_rally_car_equip.turbo = false;
-          }
-        }
-        {
-          mov::Helicopter& heli = session ().helicopter ();
-          const position_t hook = heli.point (sling_hook ());
-          const bool bucket_out =
-            logic ().m_heli_bucket && !logic ().m_sling.hooked;
-          const HeliBucketStep bstep =
-            m_heli_bucket.step (dt,
-                                total_time,
-                                bucket_out,
-                                logic ().m_heli_bucket_dumping,
-                                hook,
-                                heli.velocity (),
-                                wg,
-                                m_wildfire);
-          logic ().m_heli_bucket_fill = bstep.fill;
-          logic ().m_heli_bucket_scooping = bstep.scooping;
-          logic ().m_heli_bucket_dumping = bstep.dumping;
-          logic ().m_heli_bucket_pos = bstep.bucket_position;
-          logic ().m_heli_bucket_pull = bstep.hook_pull;
-          logic ().m_heli_bucket_hang = bstep.hang;
-          if (bucket_out && length2 (force_value (bstep.hook_pull)) > 0.0f) {
-            heli.push (hook,
-                       quantity_cast<isq::impulse> (bstep.hook_pull * dt));
-          }
+        EquipmentSystems equip_systems {
+          .wildfire = m_wildfire,
+          .water_cannon = m_water_cannon,
+          .fire_hose = m_fire_hose,
+          .heli_bucket = m_heli_bucket,
+        };
+        const EquipmentStepResult equip_result = step_vehicle_equipment (
+          session (),
+          input,
+          was_holding_hose,
+          dt,
+          world_ground (),
+          m_trunk_field,
+          equip_systems,
+          demo_env ? std::string_view (demo_env) : std::string_view {});
+        if (m_renderer) {
+          for (const std::uint32_t tid : equip_result.felled_trees)
+            m_renderer->remove_forest_tree (tid);
         }
         m_fire_notice_age += dt;
-        if (m_wildfire.take_extinguished_notice ()) {
+        if (equip_result.wildfire_extinguished) {
           m_fire_notice_age = 0.0f * u::s;
           std::cerr << "moppe: wildfire: forest fire extinguished!\n";
         }

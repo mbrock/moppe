@@ -352,10 +352,6 @@ namespace moppe {
       WaterCannon m_water_cannon;
       FireHose m_fire_hose;
       HeliBucket m_heli_bucket;
-      FireTruckEquip m_fire_truck_equip;
-      HarvesterEquip m_harvester_equip;
-      RallyCarEquip m_rally_car_equip;
-      bool m_hose_spray_armed = true;
       seconds_t m_fire_notice_age = 100.0f * u::s;
       // The automated captures' walk scripts and cameras, and the demo
       // autopilot.

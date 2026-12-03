@@ -5,6 +5,7 @@
 #include <moppe/game/basket.hh>
 #include <moppe/game/camp_state.hh>
 #include <moppe/game/chase_camera.hh>
+#include <moppe/game/customization.hh>
 #include <moppe/game/doing.hh>
 #include <moppe/game/dust.hh>
 #include <moppe/game/fishing_state.hh>
@@ -15,6 +16,7 @@
 #include <moppe/game/sling.hh>
 #include <moppe/game/snow.hh>
 #include <moppe/game/stars.hh>
+#include <moppe/game/vehicle_equip.hh>
 #include <moppe/game/walker.hh>
 #include <moppe/game/weather.hh>
 #include <moppe/gfx/math.hh>
@@ -174,6 +176,13 @@ namespace moppe::game {
     meters_t m_heli_bucket_hang = 0.0f * u::m;
     // The jeep tucked cleanly into the open cargo bed of the pickup truck.
     bool m_jeep_in_pickup = false;
+    // Specialized vehicle equipment (fire truck monitor, harvester crane and
+    // timber, rally car lights and turbo), hose trigger latch, felled forest
+    // trees, and the player's avatar/vehicle look.
+    FleetEquip m_equip {};
+    bool m_hose_spray_armed = true;
+    std::vector<FelledTree> m_felled_trees;
+    PlayerCustomization m_customization {};
   };
 
   // First replayable slice of a GameSession. Immutable world/resource

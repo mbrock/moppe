@@ -2,18 +2,13 @@
 #define MOPPE_GAME_RALLY_CAR_RENDER_HH
 
 #include <moppe/game/fleet_render.hh>
+#include <moppe/game/vehicle_equip.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/render/renderer.hh>
 
 #include <cstdint>
 
 namespace moppe::game {
-  // Quad rally light-pod and turbo anti-lag state of the forest rally car.
-  struct RallyCarEquip {
-    bool lights_on = true;
-    bool turbo = false;
-  };
-
   void render_rally_car (const FleetScene& scene,
                          const CarPose& pose,
                          const Riders& who,

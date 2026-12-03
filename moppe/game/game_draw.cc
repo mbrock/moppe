@@ -127,8 +127,11 @@ namespace moppe {
         return;
       }
       const FrameActors& actors = frame.actors;
-      cast_fleet (
-        r, m_caster_dl, actors.fleet, &m_fire_truck_equip, &m_harvester_equip);
+      cast_fleet (r,
+                  m_caster_dl,
+                  actors.fleet,
+                  &logic ().m_equip.fire_truck,
+                  &logic ().m_equip.harvester);
       m_places.landscape.cast_shadows (r, frame.camera.position);
       m_places.bus_view.cast_shadows (
         r, m_places.bus, bus_time (logic ()), frame.camera.position);
@@ -255,8 +258,8 @@ namespace moppe {
                     .rod = actors.helm_rod,
                     .blob = &m_blob,
                     .surface = &surface (),
-                    .fire_truck = &m_fire_truck_equip,
-                    .harvester = &m_harvester_equip,
+                    .fire_truck = &logic ().m_equip.fire_truck,
+                    .harvester = &logic ().m_equip.harvester,
                     .vehicle_style = &m_customization.vehicle },
                   actors.fleet,
                   riders,
@@ -265,7 +268,7 @@ namespace moppe {
         render_sling (m_world_dl, *actors.sling);
       if (m_heli_bucket.active ())
         m_heli_bucket.draw_solid (m_world_dl, &m_blob, &surface ());
-      render_harvester_timber (m_world_dl, m_harvester_equip);
+      render_harvester_timber (m_world_dl, logic ().m_equip.harvester);
 
       const Basket& basket = logic ().m_basket;
       m_basket_contents.clear ();
@@ -553,17 +556,17 @@ namespace moppe {
                    frame.lighting.time);
       render_fire_truck_beacons (r,
                                  actors.fleet.fire_truck,
-                                 m_fire_truck_equip,
+                                 logic ().m_equip.fire_truck,
                                  frame.camera.position,
                                  frame.lighting.time);
       render_harvester_beacons (r,
                                 actors.fleet.harvester,
-                                m_harvester_equip,
+                                logic ().m_equip.harvester,
                                 frame.camera.position,
                                 frame.lighting.time);
       render_rally_car_lights (r,
                                actors.fleet.rally_car,
-                               m_rally_car_equip,
+                               logic ().m_equip.rally_car,
                                frame.camera.position,
                                frame.lighting.time);
       m_wildfire.draw_flames_and_smoke (r,

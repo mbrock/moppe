@@ -43,9 +43,9 @@ namespace moppe {
                .home_base = m_home_base_position,
                .sky = m_sky.sky (),
                .wildfire = &m_wildfire,
-               .fire_truck = &m_fire_truck_equip,
-               .harvester = &m_harvester_equip,
-               .rally_car = &m_rally_car_equip,
+               .fire_truck = &logic ().m_equip.fire_truck,
+               .harvester = &logic ().m_equip.harvester,
+               .rally_car = &logic ().m_equip.rally_car,
                .customizer = &m_customizer,
                .customization = &m_customization,
                .fire_notice_age = m_fire_notice_age };

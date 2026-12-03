@@ -1,3 +1,4 @@
+#include <moppe/game/equipment_step.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/game_state.hh>
 #include <moppe/game/input_frame_adapter.hh>
@@ -1350,4 +1351,130 @@ MOPPE_TEST (a_winding_road_keeps_a_flat_out_car_through_its_bends) {
   MOPPE_CHECK (fastest > 30.0f);
   MOPPE_CHECK (widest < meters_value (roads.formation ().half_width +
                                       roads.formation ().shoulder));
+}
+
+MOPPE_TEST (vehicle_equipment_and_felled_trees_round_trip_through_game_state) {
+  using namespace moppe;
+  const spatial_extent_t extent =
+    spatial_extent_in_metres (Vec3 (160, 20, 160));
+  const terrain::TerrainDomain domain (33, 33, extent);
+  map::SurfaceGeometry surface (domain);
+  std::ranges::fill (
+    spatial::get<terrain::surface_elevation> (surface),
+    terrain::surface_elevation_point (10.0f * mp_units::si::metre));
+  map::rebuild_geometry (surface);
+  terrain::WaterSheets water (domain);
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (water),
+                     terrain::surface_elevation_point (0.0f * u::m));
+  game::WorldParams world;
+  world.map_size = extent;
+  world.resolution = 33;
+  world.water_level = 0.0f * u::m;
+  const terrain::WorldRecipe recipe =
+    terrain::make_world_recipe (extent,
+                                33,
+                                terrain::Seed { 7 },
+                                0.0f * u::m,
+                                terrain::TerrainGenerationProfile::Fast);
+  game::Hydrology hydro {
+    terrain::FloodField { .surface = terrain::FloodSurface (domain) },
+    terrain::LakeCensus {},
+    terrain::DrainageGraph { .readings = terrain::DrainageReadings (domain) },
+    terrain::RiverNetwork {}
+  };
+  game::GeneratedWorld generated (
+    world,
+    recipe,
+    std::move (surface),
+    std::move (hydro),
+    std::move (water),
+    terrain::TrailNetwork { .domain = domain,
+                            .use = terrain::TrailUseMap (domain) },
+    map::SurfaceReadings (domain),
+    terrain::RoadNetwork {},
+    game::ForestPlan {});
+
+  game::GameSession session (world, generated.surface ());
+  session.harvester ().place (position (Vec3 (80, 10, 80)),
+                              unit_direction (Vec3 (0, 0, 1)));
+  session.set_mode (game::Doing::driving (game::Machine::harvester));
+
+  // Place a standing tree 4.5 m directly ahead of the harvester crane.
+  mov::TrunkField trunks;
+  trunks.set_trunks (
+    { mov::Trunk { .root = position (Vec3 (80.0f, 10.0f, 84.5f)),
+                   .axis = unit_direction (Vec3 (0.0f, 1.0f, 0.0f)),
+                   .height = 14.0f * u::m,
+                   .radius = 0.22f * u::m,
+                   .tree_index = 42u,
+                   .species = 2 } },
+    plan_extent (160.0f * u::m, 160.0f * u::m));
+
+  game::WildfireSystem wildfire;
+  game::WaterCannon cannon;
+  game::FireHose hose;
+  game::HeliBucket bucket;
+  game::EquipmentSystems systems { wildfire, cannon, hose, bucket };
+  const game::WorldGround wg { world, generated, trunks };
+
+  // Hold use to saw through the tree in front of the harvester.
+  std::vector<std::uint32_t> felled;
+  const seconds_t dt = seconds (1.0f / 60.0f);
+  for (int i = 0; i < 60; ++i) {
+    session.logic ().m_total_time += dt;
+    const auto res =
+      game::step_vehicle_equipment (session,
+                                    game::InputFrame { .use_held = true },
+                                    false,
+                                    dt,
+                                    wg,
+                                    trunks,
+                                    systems);
+    felled.insert (
+      felled.end (), res.felled_trees.begin (), res.felled_trees.end ());
+    if (!felled.empty ())
+      break;
+  }
+  MOPPE_CHECK (felled.size () == 1 && felled[0] == 42u);
+  MOPPE_CHECK (session.logic ().m_felled_trees.size () == 1);
+  MOPPE_CHECK (session.logic ().m_equip.harvester.held_tree.has_value ());
+  MOPPE_CHECK (session.logic ().m_equip.harvester.stumps.size () == 1);
+
+  // Fresh E press loads the felled tree onto the rear timber bunk.
+  game::step_vehicle_equipment (
+    session, game::InputFrame { .use = true }, false, dt, wg, trunks, systems);
+  MOPPE_CHECK (!session.logic ().m_equip.harvester.held_tree.has_value ());
+  MOPPE_CHECK (session.logic ().m_equip.harvester.bunk_logs.size () == 1);
+
+  // Customize avatar, fire truck aim, and rally car state, then checkpoint
+  // and restore through GameState.
+  session.logic ().m_equip.fire_truck.cannon_yaw = 0.75f * u::rad;
+  session.logic ().m_equip.fire_truck.lights_on = false;
+  session.logic ().m_equip.rally_car.turbo = true;
+  session.logic ().m_customization.avatar.jacket = 3;
+  session.logic ()
+    .m_customization.vehicle
+    .paints[static_cast<std::size_t> (game::Machine::pickup)]
+    .paint = 5;
+
+  const game::GameState saved = session.state ();
+  session.logic ().m_equip = game::FleetEquip {};
+  session.logic ().m_felled_trees.clear ();
+  session.logic ().m_customization = game::PlayerCustomization {};
+
+  session.restore (saved);
+  MOPPE_CHECK (session.logic ().m_felled_trees.size () == 1 &&
+               session.logic ().m_felled_trees[0].tree_index == 42u);
+  MOPPE_CHECK (session.logic ().m_equip.harvester.bunk_logs.size () == 1);
+  MOPPE_CHECK_NEAR (
+    radians_value (session.logic ().m_equip.fire_truck.cannon_yaw),
+    0.75f,
+    1e-6f);
+  MOPPE_CHECK (!session.logic ().m_equip.fire_truck.lights_on);
+  MOPPE_CHECK (session.logic ().m_equip.rally_car.turbo);
+  MOPPE_CHECK (session.logic ().m_customization.avatar.jacket == 3);
+  MOPPE_CHECK (session.logic ()
+                 .m_customization.vehicle
+                 .paints[static_cast<std::size_t> (game::Machine::pickup)]
+                 .paint == 5);
 }

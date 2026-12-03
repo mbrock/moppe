@@ -2,6 +2,7 @@
 #define MOPPE_GAME_FIRE_TRUCK_RENDER_HH
 
 #include <moppe/game/fleet_render.hh>
+#include <moppe/game/vehicle_equip.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
@@ -9,14 +10,6 @@
 #include <cstdint>
 
 namespace moppe::game {
-  // Aim and emergency-light state of the fire truck's roof water cannon.
-  struct FireTruckEquip {
-    radians_t cannon_yaw = 0.0f * u::rad;
-    inclination_t cannon_pitch = 0.14f * inclination[u::rad];
-    bool spraying = false;
-    bool lights_on = true;
-  };
-
   // World-space nozzle tip and firing direction for the roof water monitor.
   struct NozzlePose {
     position_t origin {};

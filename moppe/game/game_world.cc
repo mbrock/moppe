@@ -479,10 +479,10 @@ namespace moppe {
       m_water_cannon.clear ();
       m_fire_hose.clear ();
       m_heli_bucket.clear ();
-      m_hose_spray_armed = true;
-      m_fire_truck_equip = FireTruckEquip {};
-      m_harvester_equip = HarvesterEquip {};
-      m_rally_car_equip = RallyCarEquip {};
+      logic ().m_hose_spray_armed = true;
+      logic ().m_equip = FleetEquip {};
+      logic ().m_felled_trees.clear ();
+      logic ().m_customization = m_customization;
       m_wildfire.seed_outbreaks (
         world_ground (),
         m_trunk_field,
@@ -497,10 +497,11 @@ namespace moppe {
         m_wildfire.clear ();
         m_wildfire.ignite_near (
           world_ground (), m_trunk_field, ahead, 24.0f * u::m, 6);
-        m_fire_truck_equip.lights_on = true;
-        m_fire_truck_equip.spraying = true;
-        m_fire_truck_equip.cannon_yaw = 0.0f * u::rad;
-        m_fire_truck_equip.cannon_pitch = 0.16f * inclination[u::rad];
+        auto& ft = logic ().m_equip.fire_truck;
+        ft.lights_on = true;
+        ft.spraying = true;
+        ft.cannon_yaw = 0.0f * u::rad;
+        ft.cannon_pitch = 0.16f * inclination[u::rad];
         if (!m_wildfire.trees ().empty ()) {
           const displacement_t to = quantity_cast<isq::displacement> (
             m_wildfire.trees ().front ().root - truck.position ());
@@ -526,11 +527,10 @@ namespace moppe {
           const seconds_t flight = horiz / (33.0f * (u::m / u::s));
           const meters_t drop = 0.5f * 9.81f * seconds_value (flight) *
                                 seconds_value (flight) * u::m;
-          m_fire_truck_equip.cannon_yaw =
+          ft.cannon_yaw =
             -libm::atan2 (along_l, std::max (1.0f * u::m, along_f));
-          m_fire_truck_equip.cannon_pitch =
-            radians_value (libm::atan2 (dy + drop, horiz)) *
-            inclination[u::rad];
+          ft.cannon_pitch = radians_value (libm::atan2 (dy + drop, horiz)) *
+                            inclination[u::rad];
         }
         session ().set_mode (Doing::driving (Machine::fire_truck));
         logic ().m_cam_mode = CAM_CHASE;
@@ -572,7 +572,7 @@ namespace moppe {
         logic ().m_fire_hose = true;
         logic ().m_fire_hose_spraying = true;
         logic ().m_fire_hose_aim = face;
-        m_fire_truck_equip.lights_on = true;
+        logic ().m_equip.fire_truck.lights_on = true;
         logic ().m_cam_mode = CAM_CHASE;
         session ().settle_camera (surface ());
       }
@@ -594,19 +594,20 @@ namespace moppe {
       if (demo_name && std::string_view (demo_name) == "harvester") {
         session ().set_mode (Doing::driving (Machine::harvester));
         const mov::Car& h = session ().harvester ();
-        m_harvester_equip.lights_on = true;
-        m_harvester_equip.cutting = false;
-        m_harvester_equip.crane_yaw = 0.22f * u::rad;
-        m_harvester_equip.boom_pitch = 0.16f * u::rad;
-        m_harvester_equip.stick_pitch = 0.10f * u::rad;
+        auto& hv = logic ().m_equip.harvester;
+        hv.lights_on = true;
+        hv.cutting = false;
+        hv.crane_yaw = 0.22f * u::rad;
+        hv.boom_pitch = 0.16f * u::rad;
+        hv.stick_pitch = 0.10f * u::rad;
         // Stage a freshly felled tree held in the grapple claws, 3 stacked cut
         // logs cradled on the rear timber bunk, and a fresh cut stump ahead!
-        m_harvester_equip.held_tree = CarriedTree {
+        hv.held_tree = CarriedTree {
           .length = 5.2f * u::m,
           .radius = 0.22f * u::m,
           .species = 2,
         };
-        m_harvester_equip.bunk_logs = {
+        hv.bunk_logs = {
           { .length = 4.6f * u::m, .radius = 0.18f * u::m, .species = 2 },
           { .length = 4.6f * u::m, .radius = 0.18f * u::m, .species = 1 },
           { .length = 4.6f * u::m, .radius = 0.17f * u::m, .species = 0 },
@@ -614,7 +615,7 @@ namespace moppe {
         const position_t stump_spot =
           h.point (displacement (Vec3 (1.2f, 0.0f, 5.4f)));
         const plan_position_t sp = plan (stump_spot);
-        m_harvester_equip.stumps.push_back (CutStump {
+        hv.stumps.push_back (CutStump {
           .root = at_height (
             sp,
             terrain::surface_elevation_value (world_ground ().elevation (sp)) *
@@ -626,8 +627,8 @@ namespace moppe {
       }
       if (demo_name && std::string_view (demo_name) == "rally_car") {
         session ().set_mode (Doing::driving (Machine::rally_car));
-        m_rally_car_equip.lights_on = true;
-        m_rally_car_equip.turbo = true;
+        logic ().m_equip.rally_car.lights_on = true;
+        logic ().m_equip.rally_car.turbo = true;
         logic ().m_cam_mode = CAM_CHASE;
       }
       if (demo_name && std::string_view (demo_name) == "water_filter") {

@@ -450,6 +450,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/fire_hose.cc
   moppe/game/heli_bucket.cc
   moppe/game/fire_truck_render.cc
+  moppe/game/equipment_step.cc
   moppe/game/harvester_render.cc
   moppe/game/pickup_render.cc
   moppe/game/rally_car_render.cc
