@@ -565,10 +565,15 @@
               (dir (- (swizzle ends :zw) (swizzle ends :xy)))
               (at-t (clamp (/ (dot pa dir) (max (dot dir dir) 1.0e-6)) 0.0 1.0))
               (off (- pa (* dir at-t)))
-              ;; Kind 1 a footpath; 0 a road, 2 a bridge's deck.
-              (rank (+ (sqrt (dot off off))
-                       (* 40.0 (- 1.0 (min (abs (- (swizzle more :w) 1.0))
-                                           1.0))))))
+              (dist (sqrt (dot off off)))
+              ;; Kind 1 a footpath; 0 a road, 2 a bridge's deck, 3 paved.
+              ;; Within 10 m, built roads take priority over footpaths;
+              ;; beyond 10 m, distant roads in the same 16 m bucket must not
+              ;; outrank a footpath right underfoot (yet remain visible to
+              ;; earthwork batters where no footpath is closer).
+              (is-path (- 1.0 (min (abs (- (swizzle more :w) 1.0)) 1.0)))
+              (far-pen (* 60.0 (step 10.0 dist)))
+              (rank (+ dist (* 40.0 is-path) far-pen)))
          (if (< rank (swizzle best :x))
              (vec4 rank 0.0 0.0 (float s))
              best)))))
@@ -1622,11 +1627,17 @@
   (let* ((run (max out 0.0))
          (patch (value-noise (* xz 0.23)))
          (ragged (* 0.2 (- (value-noise (* xz 0.9)) 0.5)))
+         ;; Cut batters climb from the outer edge of the 0.55 m roadside
+         ;; ditch (road_formation.cc: ditch_drop + 1.5 m ditch_width), and
+         ;; embankment fills begin below the 0.55 m ditch floor.
+         (ditch-span (+ (/ 0.55 (max (swizzle batter :y) 0.1)) 1.5))
+         (cut-run (max (- run ditch-span) 0.0))
+         (cut-rise (+ rise 0.55))
          (on-cut (* (smoothstep 0.08 0.3 rise)
                     (smoothstep (+ 0.5 ragged) (+ 0.75 ragged)
-                                (/ rise (+ (* run (swizzle batter :x))
-                                           0.3)))))
-         (on-fill (* (smoothstep 0.08 0.3 (* -1.0 rise))
+                                (/ cut-rise (+ (* cut-run (swizzle batter :x))
+                                               0.3)))))
+         (on-fill (* (smoothstep 0.60 0.85 (* -1.0 rise))
                      (smoothstep (+ 0.5 ragged) (+ 0.75 ragged)
                                  (/ (* -1.0 rise)
                                     (+ (* run (swizzle batter :y)) 0.3))))))

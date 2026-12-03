@@ -1581,13 +1581,15 @@ namespace moppe::terrain {
       std::size_t node = node_at (lattice, place.at);
       if (place.kind == RoadPlace::Kind::Sanctuary) {
         // A sanctuary's road ends at its foot: the nearest built node.
+        std::size_t best = node;
         meters_t nearest = unreachable;
         for (std::size_t other = 0; other < lattice.size (); ++other)
           if (planner.ways[other] == Built &&
               lattice.distance (node, other) < nearest) {
             nearest = lattice.distance (node, other);
-            node = other;
+            best = other;
           }
+        node = best;
       }
       ends.push_back (node);
     }
