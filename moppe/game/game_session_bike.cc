@@ -1,0 +1,496 @@
+// Ridden bike scoring and effects: air spin and stunt landings, wheelies,
+// drift/skid/roost/jet/exhaust/landing particles, crash damage and respawn,
+// and star pickups.
+
+#include <moppe/game/game_session_internal.hh>
+
+#include <algorithm>
+#include <cmath>
+#include <random>
+
+namespace moppe::game::session_detail {
+  GameSessionAdvanceResult
+  advance_ridden_bike (const WorldParams& world,
+                       const map::SurfaceGeometry& surface,
+                       GameSession& session,
+                       seconds_t dt,
+                       const GroundCover& ground,
+                       terrain::WaterView water) {
+    const seconds_t elapsed = dt;
+    GameLogicState& logic = session.logic ();
+    mov::Vehicle& mountain_bike = session.mountain_bike ();
+    mov::Vehicle& long_john = session.long_john ();
+
+    const position_t subject = session.subject_position ();
+    const Vec3& vehicle_position = position_value (subject);
+    // What follows is the ridden bike's: the motocross, or the pedalled
+    // mountainbike, which has no engine to roost, smoke, or burn.
+    mov::Vehicle& vehicle = session.ridden_bike ();
+    const bool pedalled = game::pedalled (logic.m_doing);
+
+    // A parked bike's impacts shouldn't linger until remount.
+    for (mov::Vehicle* bike : { &session.bike (), &mountain_bike, &long_john })
+      if (bike != &vehicle ||
+          !(logic.m_doing == Doing::driving (Machine::bike) || pedalled)) {
+        bike->pop_impact ();
+        bike->pop_fall_drop ();
+      }
+
+    const bool in_water =
+      vehicle_position[1] * u::m <
+      water_at (world, surface, water, logic, subject) + 0.3f * u::m;
+    const bool driving =
+      logic.m_doing == Doing::driving (Machine::bike) || pedalled;
+    const speed_t impact =
+      driving ? vehicle.pop_impact () : 0.0f * (u::m / u::s);
+
+    // Air steering is a visible motocross whip and a scoring mechanic. The
+    // shortest signed angle between successive headings survives wraparound.
+    // Returning the bike to line unwinds the live angle, but the largest
+    // committed angle stays banked so a proper whip-and-recover earns credit.
+    bool clean_stunt_landing = false;
+    int landed_trick_quarters = 0;
+    if (driving && vehicle.airtime () > 0.0f * u::s) {
+      Vec3 heading = direction_value (vehicle.orientation ());
+      heading[1] = 0.0f;
+      if (length2 (heading) > 0.0001f)
+        normalize (heading);
+      else
+        heading = direction_value (logic.m_jump_last_heading);
+
+      if (logic.m_jump_airtime > 0.0f * u::s) {
+        Vec3 previous = direction_value (logic.m_jump_last_heading);
+        previous[1] = 0.0f;
+        if (length2 (previous) > 0.0001f) {
+          normalize (previous);
+          const float sine = cross (previous, heading)[1];
+          const float cosine =
+            std::clamp (dot (previous, heading), -1.0f, 1.0f);
+          logic.m_jump_spin += std::atan2 (sine, cosine) * u::rad;
+          logic.m_jump_peak_spin =
+            std::max (logic.m_jump_peak_spin, abs (logic.m_jump_spin));
+        }
+      } else {
+        logic.m_jump_spin = 0.0f * u::rad;
+        logic.m_jump_peak_spin = 0.0f * u::rad;
+      }
+      logic.m_jump_last_heading = unit_direction (heading);
+      logic.m_jump_airtime = vehicle.airtime ();
+      logic.m_landed_age += elapsed;
+    } else {
+      if (driving && logic.m_jump_airtime >= 0.75f * u::s) {
+        // Degrees as the scoring has always counted them: radians times
+        // 180 over pi, in that order.
+        constexpr float pi = 3.14159265f;
+        const degrees_t spin =
+          radians_value (logic.m_jump_peak_spin) * 180.0f / pi * u::deg;
+        landed_trick_quarters =
+          (int)std::floor ((spin.numerical_value_in (u::deg) + 10.0f) / 90.0f);
+
+        Vec3 horizontal_velocity = velocity_value (vehicle.velocity ());
+        horizontal_velocity[1] = 0.0f;
+        proportion_t alignment = 1.0f * proportion[one];
+        if (length2 (horizontal_velocity) > 1.0f) {
+          normalize (horizontal_velocity);
+          alignment =
+            std::abs (dot (horizontal_velocity,
+                           direction_value (vehicle.orientation ()))) *
+            proportion[one];
+        }
+        clean_stunt_landing =
+          impact < 7.0f * (u::m / u::s) && alignment > 0.82f * proportion[one];
+
+        const float airtime = seconds_value (logic.m_jump_airtime);
+        const float air_points = 60.0f * airtime * airtime;
+        const float trick_points =
+          125.0f * landed_trick_quarters * landed_trick_quarters;
+        const scale_factor_t landing_multiplier =
+          (clean_stunt_landing ? 1.5f : 1.0f) * scale_factor[one];
+        logic.m_landed_airtime = logic.m_jump_airtime;
+        logic.m_landed_spin = spin;
+        logic.m_landed_clean = clean_stunt_landing;
+        logic.m_landed_points =
+          (int)std::round ((air_points + trick_points) *
+                           landing_multiplier.numerical_value_in (one));
+        logic.m_score += logic.m_landed_points;
+        logic.m_landed_age = 0.0f * u::s;
+
+        // A clean stunt keeps the ride flowing: the better the whip, the more
+        // jump-jet reserve comes back for the next launch.
+        if (clean_stunt_landing)
+          vehicle.replenish_boost (std::min (
+            0.35f * proportion[one],
+            (0.10f + 0.04f * landed_trick_quarters) * proportion[one]));
+      }
+      logic.m_jump_airtime = 0.0f * u::s;
+      logic.m_jump_spin = 0.0f * u::rad;
+      logic.m_jump_peak_spin = 0.0f * u::rad;
+      logic.m_landed_age += elapsed;
+    }
+
+    // A wheelie scores the ground it covers on the back wheel, two points a
+    // metre once it has gone five, unless it ends in a loop. Once up it
+    // lasts until the front wheel comes down (for a moment more than a
+    // bump's), or the bike leaves the ground for a jump.
+    logic.m_wheelie_age += elapsed;
+    const bool riding_up =
+      logic.m_doing == Doing::driving (Machine::bike) &&
+      (vehicle.wheeling () ||
+       (logic.m_wheelie_m > 0.0f * u::m && !vehicle.front_down () &&
+        vehicle.airtime () < 0.5f * u::s));
+    if (riding_up) {
+      Vec3 ground_speed = velocity_value (vehicle.velocity ());
+      ground_speed[1] = 0.0f;
+      logic.m_wheelie_m +=
+        length (ground_speed) * seconds_value (elapsed) * u::m;
+      logic.m_wheelie_gap = 0.0f * u::s;
+    } else if (logic.m_wheelie_m > 0.0f * u::m) {
+      logic.m_wheelie_gap += elapsed;
+      if (logic.m_wheelie_gap > 0.15f * u::s ||
+          logic.m_doing != Doing::driving (Machine::bike)) {
+        logic.m_last_wheelie_m = logic.m_wheelie_m;
+        // One looped over onto its back scores nothing.
+        const bool looped = direction_value (vehicle.up ())[1] < 0.3f;
+        logic.m_last_wheelie_points =
+          logic.m_wheelie_m >= 5.0f * u::m && !looped
+            ? (int)std::round (2.0f * meters_value (logic.m_wheelie_m))
+            : 0;
+        logic.m_score += logic.m_last_wheelie_points;
+        logic.m_best_wheelie_m =
+          std::max (logic.m_best_wheelie_m, logic.m_wheelie_m);
+        logic.m_wheelie_m = 0.0f * u::m;
+        logic.m_wheelie_age = 0.0f * u::s;
+      }
+    }
+    const DisplayColor dust_color = ground.dust_color;
+    const DisplayColor clod_color = ground.clod_color;
+    // Loose ground gives up its dust; turf and litter hold most of theirs.
+    const auto loose = [&ground] (float count) {
+      return static_cast<int> (
+        std::round (count * ground.dust.numerical_value_in (one)));
+    };
+    const DisplayColor spray_color (0.85f, 0.92f, 1.0f);
+    const direction_t heading = session.subject_heading ();
+    const Vec3& forward = direction_value (heading);
+    const position_t rear_wheel = moppe::position (
+      vehicle_position -
+      forward * (logic.m_doing == Doing::driving (Machine::long_john) ? 0.95f
+                 : pedalled                                           ? 0.55f
+                                                                      : 0.61f) +
+      Vec3 (0, -0.25f, 0));
+
+    if (clean_stunt_landing && landed_trick_quarters > 0) {
+      Dust::Style trick_flash;
+      trick_flash.size = 0.22f * u::m;
+      trick_flash.lifetime = 0.65f * u::s;
+      trick_flash.downward_acceleration =
+        5.0f * isq::acceleration[u::m / pow<2> (u::s)];
+      trick_flash.spread = 1.2f * one;
+      trick_flash.additive = true;
+      session.dust ().emit (
+        moppe::position (vehicle_position + Vec3 (0, 0.1f, 0)),
+        velocity (velocity_value (vehicle.velocity ()) * 0.15f +
+                  Vec3 (0, 3, 0)),
+        std::min (24, 8 + landed_trick_quarters * 4),
+        DisplayColor (0.25f, 0.78f, 1.0f),
+        trick_flash);
+    }
+
+    // Drift kicks up dirt from the rear wheel (or spray), and so does a
+    // tyre sliding under the locked rear brake, in a low fan swept out
+    // sideways as the tail comes round.
+    if (driving && vehicle.grounded () &&
+        vehicle.drift_speed () > 6.0f * u::m / u::s) {
+      const float count =
+        std::min (4.0f, speed_value (vehicle.drift_speed ()) * 0.2f);
+      session.dust ().emit (
+        rear_wheel,
+        velocity (velocity_value (vehicle.velocity ()) * 0.15f),
+        in_water ? (int)count : loose (count),
+        in_water ? spray_color : dust_color);
+    }
+    const speed_t sliding =
+      length (velocity_value (vehicle.velocity ())) * (u::m / u::s);
+    if (driving && vehicle.grounded () &&
+        vehicle.skid () > 0.3f * proportion[one] &&
+        sliding > 1.5f * (u::m / u::s)) {
+      const float count =
+        std::min (3.0f, speed_value (sliding) * (pedalled ? 0.25f : 0.15f)) *
+        vehicle.skid ().numerical_value_in (one);
+      Dust::Style spray;
+      spray.size = (pedalled ? 0.22f : 0.35f) * u::m;
+      spray.lifetime = 0.8f * u::s;
+      spray.downward_acceleration =
+        2.0f * isq::acceleration[u::m / pow<2> (u::s)];
+      spray.spread = 0.8f * one;
+      session.dust ().emit (
+        rear_wheel,
+        velocity (velocity_value (vehicle.velocity ()) * 0.4f +
+                  Vec3 (0, 0.6f, 0)),
+        std::max (1, in_water ? (int)std::round (count) : loose (count)),
+        in_water ? spray_color : dust_color,
+        spray);
+    }
+
+    // Fallen leaves fly up behind the rear wheel and flutter back down.
+    if (driving && vehicle.grounded () && !in_water &&
+        ground.leaves > 0.15f * proportion[one]) {
+      const speed_t speed =
+        length (velocity_value (vehicle.velocity ())) * (u::m / u::s);
+      const int count = static_cast<int> (std::min (
+        3.0f,
+        ground.leaves.numerical_value_in (one) * speed_value (speed) * 0.08f));
+      if (count > 0) {
+        Dust::Style leaf;
+        leaf.size = 0.08f * u::m;
+        leaf.lifetime = 1.8f * u::s;
+        leaf.downward_acceleration =
+          1.6f * isq::acceleration[u::m / pow<2> (u::s)];
+        leaf.spread = 1.1f * one;
+        leaf.flake = true;
+        const velocity_t lift = velocity (
+          velocity_value (vehicle.velocity ()) * 0.25f + Vec3 (0, 2.4f, 0));
+        session.dust ().emit (rear_wheel,
+                              lift,
+                              (count + 1) / 2,
+                              DisplayColor (0.93f, 0.67f, 0.20f),
+                              leaf);
+        session.dust ().emit (rear_wheel,
+                              lift,
+                              count / 2,
+                              DisplayColor (0.86f, 0.44f, 0.14f),
+                              leaf);
+      }
+    }
+
+    // Roost: hard throttle sprays an arc of dirt clods backward off the rear
+    // knobby, heaviest when the engine wins against the ground.
+    if (driving && !pedalled && vehicle.grounded () && !in_water &&
+        vehicle.thrust () > 0.6f * control_signal[one]) {
+      const speed_t speed =
+        length (velocity_value (vehicle.velocity ())) * (u::m / u::s);
+      const float slip = vehicle.thrust ().numerical_value_in (one) *
+                         (1.0f - std::min (1.0f, speed_value (speed) / 30.0f));
+      if (slip > 0.15f) {
+        Dust::Style roost;
+        roost.size = 0.16f * u::m;
+        roost.flake = true;
+        roost.lifetime = 0.9f * u::s;
+        roost.downward_acceleration =
+          12.0f * isq::acceleration[u::m / pow<2> (u::s)];
+        roost.spread = 0.5f * one;
+        session.dust ().emit (rear_wheel,
+                              velocity (forward * (-6.0f - 14.0f * slip) +
+                                        Vec3 (0, 3.5f + 3.0f * slip, 0)),
+                              1 + (int)(slip * 3.0f),
+                              clod_color,
+                              roost);
+      }
+    }
+
+    // While the jets burn: hot additive embers shot out along them, a
+    // thin smoke trailing off their ends, and, close over the ground, a
+    // blast of whatever the ground is made of. The nozzles swing from
+    // straight down at rest to back and down under full drive.
+    if (driving && vehicle.boost_level () > 0.05f * proportion[one]) {
+      const proportion_t level = vehicle.boost_level ();
+      const radians_t swing = quantity_cast<isq::angular_measure> (
+        1.047f * u::rad * vehicle.boost_drive ());
+      const direction_t jet_way = unit_direction (
+        normalized (Vec3 (0, -std::cos (radians_value (swing)), 0) -
+                    forward * std::sin (radians_value (swing))));
+      const Vec3& jet = direction_value (jet_way);
+      const position_t nozzles = moppe::position (
+        vehicle_position - forward * 0.18f + Vec3 (0, -0.04f, 0));
+      std::uniform_real_distribution<float> chance (0.0f, 1.0f);
+      const auto happens = [&] (per_second_t rate) {
+        const probability_t odds (rate * elapsed);
+        return chance (logic.m_fx_rng) * probability[one] < odds;
+      };
+      if (happens (per_second_t (90.0f * level / u::s))) {
+        Dust::Style ember;
+        ember.size = 0.12f * u::m;
+        ember.lifetime = 0.40f * u::s;
+        ember.downward_acceleration =
+          6.0f * isq::acceleration[u::m / pow<2> (u::s)];
+        ember.spread = 0.35f * one;
+        ember.additive = true;
+        session.dust ().emit (
+          moppe::position (position_value (nozzles) + jet * 0.4f),
+          velocity (velocity_value (vehicle.velocity ()) * 0.6f + jet * 16.0f),
+          2,
+          chance (logic.m_fx_rng) < 0.5f ? DisplayColor (1.0f, 0.62f, 0.20f)
+                                         : DisplayColor (1.0f, 0.86f, 0.50f),
+          ember);
+      }
+      if (happens (per_second_t (22.0f * level / u::s))) {
+        Dust::Style smoke;
+        smoke.size = 0.55f * u::m;
+        smoke.lifetime = 1.1f * u::s;
+        smoke.downward_acceleration =
+          -1.5f * isq::acceleration[u::m / pow<2> (u::s)];
+        smoke.spread = 0.45f * one;
+        session.dust ().emit (
+          moppe::position (position_value (nozzles) +
+                           jet *
+                             (2.0f + 2.5f * level.numerical_value_in (one))),
+          velocity (velocity_value (vehicle.velocity ()) * 0.3f + jet * 3.0f),
+          1,
+          DisplayColor (0.62f, 0.60f, 0.58f),
+          smoke);
+      }
+      if (vehicle.grounded () && jet[1] < -0.5f &&
+          happens (per_second_t (40.0f * level / u::s))) {
+        Dust::Style blast;
+        blast.size = 0.30f * u::m;
+        blast.lifetime = 0.9f * u::s;
+        blast.downward_acceleration =
+          3.0f * isq::acceleration[u::m / pow<2> (u::s)];
+        blast.spread = 1.4f * one;
+        const radians_t around = 6.2831853f * chance (logic.m_fx_rng) * u::rad;
+        const direction_t out =
+          unit_direction (Vec3 (std::cos (radians_value (around)),
+                                0,
+                                std::sin (radians_value (around))));
+        session.dust ().emit (
+          moppe::position (position_value (nozzles) + Vec3 (0, -0.4f, 0)),
+          velocity (direction_value (out) * 7.0f + Vec3 (0, 1.5f, 0)),
+          in_water ? 3 : std::max (1, loose (3.0f)),
+          in_water ? spray_color : dust_color);
+      }
+    }
+
+    // Exhaust smoke: faint gray puffs rise off the muffler while the
+    // throttle is open.
+    if (driving && !pedalled &&
+        abs (vehicle.thrust ()) > 0.3f * control_signal[one]) {
+      std::uniform_real_distribution<float> chance (0.0f, 1.0f);
+      const probability_t puff (14.0f / u::s * elapsed);
+      if (chance (logic.m_fx_rng) * probability[one] < puff) {
+        Dust::Style smoke;
+        smoke.size = 0.35f * u::m;
+        smoke.lifetime = 0.8f * u::s;
+        smoke.downward_acceleration =
+          -2.5f * isq::acceleration[u::m / pow<2> (u::s)];
+        smoke.spread = 0.25f * one;
+        session.dust ().emit (
+          moppe::position (vehicle_position - forward * 1.2f +
+                           Vec3 (0, -0.4f, 0)),
+          velocity (velocity_value (vehicle.velocity ()) * 0.25f),
+          1,
+          DisplayColor (0.45f, 0.45f, 0.48f),
+          smoke);
+      }
+    }
+
+    // Wading fast throws up a bow wave.
+    if (driving && in_water &&
+        length (velocity_value (vehicle.velocity ())) * (u::m / u::s) >
+          15.0f * (u::m / u::s))
+      session.dust ().emit (
+        moppe::position (vehicle_position + Vec3 (0, -0.2f, 0)),
+        velocity (velocity_value (vehicle.velocity ()) * 0.3f),
+        3,
+        spray_color);
+
+    // Hard landings shake the camera and burst dirt outward: a low pancake of
+    // dust plus a ring of ballistic clods.
+    if (impact > 8.0f * (u::m / u::s)) {
+      logic.m_shake = std::min (0.28f, 0.010f * speed_value (impact)) * u::deg;
+      logic.m_shake_time = 0.0f * u::s;
+      session.dust ().emit (
+        moppe::position (vehicle_position + Vec3 (0, -0.25f, 0)),
+        velocity (velocity_value (vehicle.velocity ()) * 0.2f),
+        in_water ? 12 : loose (12.0f),
+        in_water ? spray_color : dust_color);
+      if (!in_water) {
+        Dust::Style burst;
+        burst.size = 0.2f * u::m;
+        burst.flake = true;
+        burst.lifetime = 1.1f * u::s;
+        burst.downward_acceleration =
+          10.0f * isq::acceleration[u::m / pow<2> (u::s)];
+        burst.spread = 1.4f * one;
+        session.dust ().emit (
+          moppe::position (vehicle_position + Vec3 (0, -0.2f, 0)),
+          velocity (velocity_value (vehicle.velocity ()) * 0.15f +
+                    Vec3 (0, 2.0f + 0.15f * speed_value (impact), 0)),
+          (int)std::min (10.0f, speed_value (impact) * 0.5f),
+          clod_color,
+          burst);
+      }
+    }
+
+    GameSessionAdvanceResult result;
+    // Crashes hurt; health trickles back slowly. Falls from above a hundred
+    // metres are simply fatal -- house rule.
+    if (impact > 9.0f * (u::m / u::s))
+      logic.m_health -= (speed_value (impact) - 9.0f) * 4.5f * health[one];
+    if (driving && vehicle.pop_fall_drop () > 100.0f * u::m)
+      logic.m_health = 0.0f * health[one];
+    logic.m_health =
+      std::min (100.0f * health[one],
+                logic.m_health + 1.5f * seconds_value (elapsed) * health[one]);
+    if (logic.m_health <= 0.0f * health[one]) {
+      session.dust ().emit (subject,
+                            velocity (Vec3 (0, 6, 0)),
+                            40,
+                            DisplayColor (1.0f, 0.5f, 0.1f));
+      --logic.m_lives;
+      if (logic.m_lives <= 0) {
+        logic.m_game_over = true;
+      } else {
+        // Halfway through the hearts, the game offers its sympathies out
+        // loud. The app realizes this platform effect after the advance.
+        result.say_ouchies = logic.m_lives == 5;
+
+        // Respawn where you crashed, upright on the ground.
+        const meters_t ground = ground_at (surface, subject);
+        vehicle.reset (Vec3 (vehicle_position[0],
+                             meters_value (ground) + (pedalled ? 0.5f : 1.2f),
+                             vehicle_position[2]));
+        logic.m_health = 100.0f * health[one];
+        logic.m_shake = 1.0f * u::deg;
+        logic.m_shake_time = 0.0f * u::s;
+      }
+    }
+
+    // Star pickups sparkle gold and top up the boost reserve.
+    {
+      const int picked =
+        session.stars ().update (subject, logic.m_total_time, elapsed);
+      if (picked > 0) {
+        Dust::Style sparkle;
+        sparkle.size = 0.38f * u::m;
+        sparkle.lifetime = 0.85f * u::s;
+        sparkle.downward_acceleration =
+          -1.5f * isq::acceleration[u::m / pow<2> (u::s)];
+        sparkle.spread = 1.7f * one;
+        sparkle.additive = true;
+        session.dust ().emit (session.stars ().last_pos (),
+                              velocity (Vec3 (0, 4, 0)),
+                              32,
+                              DisplayColor (1.0f, 0.72f, 0.12f),
+                              sparkle);
+        Dust::Style flash;
+        flash.size = 0.9f * u::m;
+        flash.lifetime = 0.35f * u::s;
+        flash.spread = 0.25f * one;
+        flash.additive = true;
+        session.dust ().emit (session.stars ().last_pos (),
+                              velocity (Vec3 ()),
+                              5,
+                              DisplayColor (1.0f, 0.95f, 0.55f),
+                              flash);
+        if (logic.m_doing != Doing::gliding ())
+          vehicle.replenish_boost (0.25f * picked * proportion[one]);
+      }
+    }
+
+    if (driving)
+      logic.m_odometer += length (velocity_value (vehicle.velocity ())) *
+                          seconds_value (elapsed) * u::m;
+
+    return result;
+  }
+}

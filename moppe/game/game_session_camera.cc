@@ -1,0 +1,294 @@
+// Camera rig framing, chase/helmet/front camera following, look settling,
+// and speed-based FOV widening for GameSession.
+
+#include <moppe/game/game_session_internal.hh>
+#include <moppe/gfx/signal.hh>
+#include <moppe/terrain/torus.hh>
+
+#include <algorithm>
+
+namespace moppe::game {
+  namespace {
+    // Where the driver sits, in the world: a bike's rider over its
+    // reference point.
+    position_t seat_of (const mov::Vehicle& bike) {
+      return bike.position ();
+    }
+    position_t seat_of (const mov::Car& car) {
+      return car.driver_seat ();
+    }
+    position_t seat_of (const mov::Tractor& tractor) {
+      return tractor.driver_seat ();
+    }
+    position_t seat_of (const mov::Helicopter& heli) {
+      return heli.pilot_seat ();
+    }
+    position_t seat_of (const mov::Boat& boat) {
+      return boat.helm_seat ();
+    }
+    position_t seat_of (const mov::JetSki& ski) {
+      return ski.seat ();
+    }
+
+    // Riding, driving, or gliding, a look the player has let go of finds
+    // its way back to the way ahead: soon after a glance, later after a
+    // long look aside, and gently, gathering pace as it comes round. A
+    // machine at rest leaves the view where it was put, there being no
+    // way ahead to watch. On foot the walker turns with the look, so it
+    // is always ahead.
+    void settle_look (GameLogicState& logic, speed_t speed, seconds_t elapsed) {
+      logic.m_look_idle += elapsed;
+      if (logic.m_doing == Doing::on_foot () ||
+          logic.m_doing == Doing::pogoing ())
+        return;
+      const radians_t aside =
+        std::max (abs (logic.m_look_yaw), radians_t (abs (logic.m_look_pitch)));
+      const seconds_t wait =
+        (0.6f + 1.4f * smoothstep (0.15f, 1.2f, radians_value (aside))) * u::s;
+      const damping_t rate = 1.3f *
+                             smoothstep (seconds_value (wait),
+                                         seconds_value (wait) + 1.0f,
+                                         seconds_value (logic.m_look_idle)) *
+                             smoothstep (0.5f, 6.0f, speed_value (speed)) /
+                             u::s;
+      const blend_weight_t settle = smoothing_alpha (rate, elapsed);
+      logic.m_look_yaw -= logic.m_look_yaw * settle.numerical_value_in (one);
+      logic.m_look_pitch -=
+        logic.m_look_pitch * settle.numerical_value_in (one);
+    }
+  }
+
+  CameraRig GameSession::camera_rig () const {
+    CameraRig rig;
+    switch (m_logic.m_doing.way) {
+    case Doing::Way::foot:
+      rig.eye =
+        m_walker.eye_position () + quantity_cast<isq::position_vector> (
+                                     along (m_walker.heading (), 0.12f * u::m));
+      rig.ahead = m_walker.heading ();
+      rig.pivot = moppe::position (position_value (m_walker.position ()) +
+                                   Vec3 (0, 1.35f, 0));
+      rig.velocity = m_walker.velocity ();
+      rig.distance = 3.8f * u::m;
+      rig.nearest = 0.9f * u::m;
+      rig.elevation = 10.0f * u::deg;
+      break;
+    case Doing::Way::glider:
+      rig.eye = moppe::position (position_value (m_glider.position ()) -
+                                 Vec3 (0, 0.75f, 0));
+      rig.ahead = unit_direction (m_glider.heading ());
+      rig.pivot = m_glider.position ();
+      rig.velocity = m_glider.velocity ();
+      break;
+    case Doing::Way::pogo:
+      rig.eye = m_pogo.eye_position ();
+      rig.ahead = m_pogo.heading ();
+      rig.pivot = moppe::position (position_value (m_pogo.position ()) +
+                                   Vec3 (0, 1.65f, 0));
+      rig.velocity = m_pogo.velocity ();
+      rig.distance = 4.9f * u::m;
+      rig.nearest = 1.6f * u::m;
+      rig.elevation = 14.0f * u::deg;
+      break;
+    case Doing::Way::parachute:
+      rig.eye = moppe::position (position_value (m_parachute.position ()) +
+                                 Vec3 (0, 1.55f, 0));
+      rig.ahead = m_parachute.heading ();
+      rig.pivot = moppe::position (position_value (m_parachute.position ()) +
+                                   Vec3 (0, 2.3f, 0));
+      rig.velocity = m_parachute.velocity ();
+      rig.distance = 8.2f * u::m;
+      rig.nearest = 3.2f * u::m;
+      rig.elevation = 14.0f * u::deg;
+      break;
+    case Doing::Way::passenger: {
+      // From the seat, or from behind as the machine's driver is seen.
+      const SeatView& view = machine_kind (m_logic.m_doing.machine).view;
+      const Vec3& seat = position_value (m_logic.m_seat_position);
+      rig.eye =
+        moppe::position (seat + direction_value (m_logic.m_seat_up) * 0.78f +
+                         direction_value (m_logic.m_seat_heading) * 0.08f);
+      rig.ahead = m_logic.m_seat_heading;
+      rig.pivot = moppe::position (seat + Vec3 (0, 0.5f, 0));
+      rig.velocity = m_logic.m_seat_velocity;
+      rig.distance = view.distance;
+      rig.nearest = view.nearest;
+      rig.elevation = view.elevation;
+      break;
+    }
+    case Doing::Way::bus: {
+      // From the front seat, a sitter's head over it, looking out
+      // through the windscreen; or from well behind and above the bus.
+      const Vec3& seat = position_value (m_logic.m_seat_position);
+      const Vec3& up = direction_value (m_logic.m_seat_up);
+      rig.eye = moppe::position (
+        seat + up * 0.8f + direction_value (m_logic.m_seat_heading) * 0.1f);
+      rig.ahead = m_logic.m_seat_heading;
+      rig.pivot = moppe::position (seat + up * 1.3f);
+      rig.velocity = m_logic.m_seat_velocity;
+      rig.distance = 15.0f * u::m;
+      rig.nearest = 7.0f * u::m;
+      rig.elevation = 14.0f * u::deg;
+      break;
+    }
+    case Doing::Way::driving: {
+      const Machine machine = m_logic.m_doing.machine;
+      const SeatView& view = machine_kind (machine).view;
+      const Vec3& eye = displacement_value (view.eye);
+      visit (m_fleet, machine, [&] (Machine, const Drivable auto& b) {
+        rig.eye = moppe::position (position_value (seat_of (b)) +
+                                   direction_value (b.up ()) * eye[1] +
+                                   direction_value (b.forward ()) * eye[2]);
+        rig.ahead = b.forward ();
+        rig.pivot =
+          moppe::position (position_value (b.position ()) +
+                           Vec3 (0, meters_value (view.pivot_height), 0));
+        rig.velocity = b.velocity ();
+      });
+      rig.distance = view.distance;
+      rig.nearest = view.nearest;
+      rig.elevation = view.elevation;
+      if (machine != Machine::helicopter)
+        break;
+      // Behind the way it heads, level, whatever its nose is doing.
+      Vec3 ahead = direction_value (rig.ahead);
+      ahead[1] = 0.0f;
+      rig.ahead = unit_direction (length2 (ahead) > 1e-6f ? normalized (ahead)
+                                                          : Vec3 (0, 0, 1));
+      // Further off and lower, to see what hangs under it too.
+      if (m_logic.m_sling.hooked) {
+        rig.pivot = moppe::position (
+          position_value (rig.pivot) * 0.65f +
+          position_value (machine_body (m_logic.m_sling.load).position) *
+            0.35f);
+        rig.distance = 24.0f * u::m;
+        rig.nearest = 8.0f * u::m;
+        rig.elevation = 14.0f * u::deg;
+      } else if (m_logic.m_heli_bucket) {
+        rig.pivot =
+          moppe::position (position_value (rig.pivot) * 0.68f +
+                           position_value (m_logic.m_heli_bucket_pos) * 0.32f);
+        rig.distance = 22.0f * u::m;
+        rig.nearest = 8.0f * u::m;
+        rig.elevation = 16.0f * u::deg;
+      }
+      break;
+    }
+    }
+    return rig;
+  }
+
+  void GameSession::follow_camera (const map::SurfaceGeometry& surface,
+                                   seconds_t dt) {
+    const CameraRig rig = camera_rig ();
+    if (m_logic.m_cam_mode == CAM_HELMET) {
+      // Ride inside the head, keeping gaze pitch steadier than chassis bounce
+      // (vestibulo-ocular reflex) while keeping heading turns crisp.
+      direction_t gaze = rig.ahead;
+      if (m_logic.m_doing.way == Doing::Way::driving &&
+          m_logic.m_doing.machine != Machine::helicopter) {
+        const plan_displacement_t flat =
+          plan_displacement (direction_value (rig.ahead)[0] * u::m,
+                             direction_value (rig.ahead)[2] * u::m);
+        const meters_t flat_len = hypot (flat);
+        if (flat_len > 0.01f * u::m) {
+          // Attenuate fast chassis pitch chatter while still tilting cleanly
+          // on steep hills and wheelies.
+          gaze = unit_direction (Vec3 (
+            meters_value (x_of (flat) / flat_len.numerical_value_in (u::m)),
+            direction_value (rig.ahead)[1] * 0.45f,
+            meters_value (z_of (flat) / flat_len.numerical_value_in (u::m))));
+        }
+      }
+      const direction_t up = unit_direction (Vec3 (0, 1, 0));
+      Vec3 look = Quaternion::rotate (
+        direction_value (gaze), direction_value (up), -m_logic.m_look_yaw);
+      Vec3 right = cross (look, direction_value (up));
+      if (length2 (right) > 1e-6f) {
+        normalize (right);
+        look =
+          Quaternion::rotate (look, right, radians_t (m_logic.m_look_pitch));
+      }
+      Vec3& eye = position_value (m_logic.m_fp_eye);
+      // Carry the eye with the machine's travel so speed does not drag it
+      // behind the rider's head; absorb vertical suspension chatter more
+      // softly than horizontal motion.
+      if (m_logic.m_doing.way == Doing::Way::driving) {
+        eye += velocity_value (rig.velocity) *
+               static_cast<float> (dt.numerical_value_in (u::s));
+        const blend_weight_t horiz = smoothing_alpha (30.0f / u::s, dt);
+        const blend_weight_t vert = smoothing_alpha (10.0f / u::s, dt);
+        const displacement_t delta = rig.eye - m_logic.m_fp_eye;
+        eye[0] +=
+          displacement_value (delta)[0] * horiz.numerical_value_in (one);
+        eye[1] += displacement_value (delta)[1] * vert.numerical_value_in (one);
+        eye[2] +=
+          displacement_value (delta)[2] * horiz.numerical_value_in (one);
+      } else {
+        eye += (position_value (rig.eye) - eye) *
+               smoothing_alpha (25.0f / u::s, dt).numerical_value_in (one);
+      }
+      m_camera.place (m_logic.m_fp_eye, moppe::position (eye + look * 10.0f));
+      return;
+    }
+    // Looking up swings the camera down behind the subject, below its
+    // level and in close over the ground; looking down lifts it nearly
+    // overhead. The look is held to what the camera can show, so turning
+    // back answers at once.
+    const radians_t base = rig.elevation.numerical_value_in (u::rad) * u::rad;
+    const radians_t raised = std::clamp (
+      radians_t (base - m_logic.m_look_pitch), -0.75f * u::rad, 1.35f * u::rad);
+    m_logic.m_look_pitch = inclination_t (base - raised);
+    // Behind the subject, or before it facing back.
+    const float flip = m_logic.m_cam_mode == CAM_FRONT ? -1.0f : 1.0f;
+    m_camera.frame (rig.elevation, rig.distance, rig.nearest);
+    m_camera.aim (m_logic.m_look_yaw, raised - base);
+    m_camera.update (rig.pivot,
+                     unit_direction (direction_value (rig.ahead) * flip),
+                     rig.velocity,
+                     dt);
+    m_camera.limit (surface, dt);
+    const Vec3& pivot = position_value (rig.pivot);
+    const Vec2& period = plan_value (m_room_period);
+    for (ChaseCamera::Room room : m_rooms) {
+      position_value (room.centre)[0] += terrain::whole_periods (
+        pivot[0] - position_value (room.centre)[0], period.x ());
+      position_value (room.centre)[2] += terrain::whole_periods (
+        pivot[2] - position_value (room.centre)[2], period.z ());
+      m_camera.confine (room);
+    }
+  }
+
+  void GameSession::settle_camera (const map::SurfaceGeometry& surface) {
+    m_logic.m_fp_eye = camera_rig ().eye;
+    m_camera.reset ();
+    follow_camera (surface, 0 * u::s);
+  }
+
+  namespace session_detail {
+    void advance_session_camera (GameSession& session,
+                                 const map::SurfaceGeometry& surface,
+                                 seconds_t dt) {
+      GameLogicState& logic = session.logic ();
+      settle_look (logic,
+                   length (velocity_value (session.camera_rig ().velocity)) *
+                     (u::m / u::s),
+                   dt);
+      session.follow_camera (surface, dt);
+
+      // Speed widens the field of view a touch.
+      const kilometres_per_hour_t kmh = logic.m_doing != Doing::on_foot ()
+                                          ? session.subject_speed_kmh ()
+                                          : 0.0f * (u::km / u::h);
+      const blend_weight_t fov_target =
+        std::min (
+          1.0f,
+          std::max (0.0f,
+                    (kmh.numerical_value_in (u::km / u::h) - 70.0f) / 180.0f)) *
+        blend_weight[one];
+      logic.m_fov_k +=
+        (fov_target - logic.m_fov_k) *
+        smoothing_alpha (5.0f / u::s, dt).numerical_value_in (one);
+    }
+  }
+}
