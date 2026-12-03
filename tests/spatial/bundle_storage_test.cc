@@ -6,6 +6,9 @@
 #include <tests/test.hh>
 
 #include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -333,4 +336,80 @@ MOPPE_TEST (a_bundle_exports_to_the_arrow_c_data_interface) {
   MOPPE_CHECK (array->length == 3);
   MOPPE_CHECK (schema->n_children == 1);
   MOPPE_CHECK (std::string_view (schema->children[0]->format) == "+s");
+}
+
+MOPPE_TEST (large_allocator_handles_small_and_os_mapped_allocations) {
+  // Below the 2 MiB threshold uses the heap; crossing above it uses OS VM
+  // allocation (mmap / VirtualAlloc). Verify content across resize, copy,
+  // move, and shrink-to-release.
+  constexpr std::size_t small_count = 1024;
+  constexpr std::size_t large_count =
+    (spatial::large_allocation_threshold / sizeof (std::uint32_t)) + 4096;
+
+  spatial::LargeVector<std::uint32_t> values (small_count);
+  for (std::size_t i = 0; i < small_count; ++i)
+    values[i] = static_cast<std::uint32_t> (i * 3u + 7u);
+  MOPPE_CHECK (values[small_count - 1] == (small_count - 1) * 3u + 7u);
+
+  values.resize (large_count);
+  for (std::size_t i = 0; i < small_count; ++i)
+    MOPPE_CHECK (values[i] == static_cast<std::uint32_t> (i * 3u + 7u));
+  values[large_count - 1] = 0xdeadbeefU;
+
+  spatial::LargeVector<std::uint32_t> copied = values;
+  MOPPE_CHECK (copied.size () == large_count);
+  MOPPE_CHECK (copied[0] == 7u);
+  MOPPE_CHECK (copied[large_count - 1] == 0xdeadbeefU);
+
+  spatial::LargeVector<std::uint32_t> moved = std::move (copied);
+  MOPPE_CHECK (moved.size () == large_count);
+  MOPPE_CHECK (moved[large_count - 1] == 0xdeadbeefU);
+
+  spatial::LargeVector<std::uint32_t> ().swap (values);
+  MOPPE_CHECK (values.empty ());
+}
+
+MOPPE_TEST (read_bundle_file_column_mask_skips_unselected_columns) {
+  const std::filesystem::path path = std::filesystem::temp_directory_path () /
+                                     "moppe-bundle-column-mask-test.arrows";
+  {
+    std::ofstream out (path, std::ios::binary | std::ios::trunc);
+    MOPPE_CHECK (out.good ());
+    spatial::write_bundle (out, written_ring ());
+  }
+
+  const std::optional only_first = spatial::read_bundle_file<StoredRingBundle> (
+    path, std::uint64_t { 1 } << 0);
+  MOPPE_CHECK (only_first.has_value ());
+  MOPPE_CHECK (spatial::get<stored_displacement> (*only_first).size () == 3);
+  MOPPE_CHECK (spatial::get<stored_density> (*only_first).empty ());
+  MOPPE_CHECK_NEAR (
+    spatial::get<stored_displacement> (*only_first)[0].numerical_value_in (
+      u::m),
+    1.0f,
+    1e-6f);
+  MOPPE_CHECK_NEAR (
+    spatial::get<stored_displacement> (*only_first)[2].numerical_value_in (
+      u::m),
+    5.0f,
+    1e-6f);
+
+  const std::optional only_second =
+    spatial::read_bundle_file<StoredRingBundle> (path,
+                                                 std::uint64_t { 1 } << 1);
+  MOPPE_CHECK (only_second.has_value ());
+  MOPPE_CHECK (spatial::get<stored_displacement> (*only_second).empty ());
+  MOPPE_CHECK (spatial::get<stored_density> (*only_second).size () == 3);
+  MOPPE_CHECK_NEAR (
+    spatial::get<stored_density> (*only_second)[1].numerical_value_in (one),
+    0.25f,
+    1e-6f);
+
+  const std::optional none =
+    spatial::read_bundle_file<StoredRingBundle> (path, std::uint64_t { 0 });
+  MOPPE_CHECK (none.has_value ());
+  MOPPE_CHECK (spatial::get<stored_displacement> (*none).empty ());
+  MOPPE_CHECK (spatial::get<stored_density> (*none).empty ());
+
+  std::filesystem::remove (path);
 }

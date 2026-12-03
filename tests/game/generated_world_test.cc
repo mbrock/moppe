@@ -369,3 +369,87 @@ MOPPE_TEST (packed_cover_reconstructs_all_bit_widths_and_edge_tiles) {
   MOPPE_CHECK (grid.storage_bytes () < d.size () / 4);
   MOPPE_CHECK (grid.at ({ 74, 10 }) == 102);
 }
+
+MOPPE_TEST (world_cache_play_load_trim_and_take_forest_plan) {
+  using namespace moppe::terrain;
+  const auto extent = spatial_extent_in_metres (Vec3 (640, 650, 640));
+  game::WorldParams params;
+  params.map_size = extent;
+  params.resolution = 17;
+  params.water_level = 50.0f * u::m;
+  const WorldRecipe recipe = test_world_recipe (extent, 17, Seed { 77 });
+
+  std::unique_ptr<game::GeneratedWorld> fresh =
+    build_test_world (recipe, params);
+  const std::filesystem::path dir =
+    std::filesystem::temp_directory_path () / "moppe-play-cache-test";
+  std::filesystem::remove_all (dir);
+  game::save_world_cache (*fresh, dir.string ());
+
+  // Freshly built worlds trimmed for play drop generation-only columns while
+  // keeping elevations, water, play readings, and world identity intact.
+  const std::uint32_t expected_tag = fresh->world_tag ();
+  const std::size_t expected_bodies = fresh->water_bodies ().size ();
+  const std::size_t expected_forest_sites = fresh->forest ().sites.size ();
+  const auto probe = position (Vec3 (120.5f, 0.0f, 340.25f));
+  const auto expected_moisture = fresh->reading<map::surface_moisture> (probe);
+  const auto expected_trail = fresh->reading<map::trail_influence> (probe);
+
+  fresh->trim_for_play ();
+  bool threw = false;
+  try {
+    (void)fresh->hydrology ();
+  } catch (const std::bad_optional_access&) {
+    threw = true;
+  }
+  MOPPE_CHECK (threw);
+  MOPPE_CHECK (
+    spatial::get<terrain::sediment_thickness> (fresh->surface ()).empty ());
+  MOPPE_CHECK (
+    spatial::get<terrain::soil_wetness> (fresh->readings ()).empty ());
+  MOPPE_CHECK (fresh->trails ().earthwork_delta.empty ());
+  MOPPE_CHECK (fresh->world_tag () == expected_tag);
+  MOPPE_CHECK (fresh->water_bodies ().size () == expected_bodies);
+
+  // Loading the saved cache in Play mode skips generation-only flood,
+  // drainage, trail-use, sediment, and forest-planting columns while keeping
+  // water bodies, forest plan, and play readings intact until
+  // enter_play_fields() / take_forest_plan().
+  std::unique_ptr<game::GeneratedWorld> play = game::try_load_world_cache (
+    params, recipe, dir.string (), game::WorldCacheLoadMode::Play);
+  MOPPE_CHECK (play != nullptr);
+  MOPPE_CHECK (
+    spatial::get<terrain::surface_elevation> (play->standing_water ().surface)
+      .empty ());
+  MOPPE_CHECK (play->drainage ().receiver.empty ());
+  MOPPE_CHECK (
+    spatial::get<map::trail_influence> (play->trails ().use).empty ());
+  MOPPE_CHECK (
+    spatial::get<terrain::sediment_thickness> (play->surface ()).empty ());
+  MOPPE_CHECK (
+    spatial::get<terrain::soil_wetness> (play->readings ()).empty ());
+  MOPPE_CHECK (play->world_tag () == expected_tag);
+  MOPPE_CHECK (play->water_bodies ().size () == expected_bodies);
+  MOPPE_CHECK (play->forest ().sites.size () == expected_forest_sites);
+  MOPPE_CHECK_NEAR (
+    (play->reading<map::surface_moisture> (probe) - expected_moisture)
+      .numerical_value_in (one),
+    0.0f,
+    1e-5f);
+
+  play->enter_play_fields ();
+  MOPPE_CHECK (
+    spatial::get<terrain::terrain_normal> (play->surface ()).empty ());
+  MOPPE_CHECK (play->forest ().sites.size () == expected_forest_sites);
+  MOPPE_CHECK (
+    std::abs ((play->reading<map::trail_influence> (probe) - expected_trail)
+                .numerical_value_in (one)) <= 0.5f / 255.f + 1e-6f);
+
+  const game::ForestPlan moved = play->take_forest_plan ();
+  MOPPE_CHECK (moved.sites.size () == expected_forest_sites);
+  MOPPE_CHECK (moved.period == spatial_extent_in_metres (Vec3 (640, 0, 640)));
+  MOPPE_CHECK (play->forest ().sites.empty ());
+  MOPPE_CHECK (play->forest ().period == moved.period);
+
+  std::filesystem::remove_all (dir);
+}
