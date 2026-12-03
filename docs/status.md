@@ -55,7 +55,7 @@ simulation seams.
 - All 29 Blender models (vehicles, animals, buildings, and the rigged hiker)
   stored as ZSTD-compressed Arrow IPC bundles under `data/models/`,
   deterministic captures, typed-quantity (`tools/units-report`) and
-  memory-footprint (`tools/memory-report`) ratchets, and 599 focused unit
+  memory-footprint (`tools/memory-report`) ratchets, and 602 focused unit
   tests.
 
 ## Current work

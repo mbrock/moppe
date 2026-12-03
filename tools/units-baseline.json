@@ -10,12 +10,12 @@
       "escapes": 17
     },
     "Companion / multiplayer": {
-      "share": 79.7,
-      "files": 10,
-      "typed": 231,
-      "raw_float": 17,
-      "raw_vector": 42,
-      "escapes": 134
+      "share": 84.2,
+      "files": 12,
+      "typed": 239,
+      "raw_float": 9,
+      "raw_vector": 36,
+      "escapes": 128
     },
     "Developer tools & site": {
       "share": 64.6,
@@ -42,9 +42,9 @@
       "escapes": 61
     },
     "Game logic": {
-      "share": 87.4,
-      "files": 65,
-      "typed": 3236,
+      "share": 87.5,
+      "files": 70,
+      "typed": 3259,
       "raw_float": 234,
       "raw_vector": 231,
       "escapes": 1746
@@ -106,12 +106,12 @@
       "escapes": 487
     },
     "Tests": {
-      "share": 48.1,
+      "share": 48.4,
       "files": 92,
-      "typed": 976,
+      "typed": 988,
       "raw_float": 848,
       "raw_vector": 206,
-      "escapes": 1619
+      "escapes": 1636
     },
     "Vehicles & on-foot body": {
       "share": 79.1,
