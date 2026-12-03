@@ -3,6 +3,7 @@
 #include <moppe/render/tree_archetypes.hh>
 
 #include <moppe/gfx/signal.hh>
+#include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -161,10 +162,12 @@ namespace moppe::game {
       const auto standing = [] (const render::ForestInstance& tree) {
         return position_value (tree.root)[1] * u::m;
       };
-      spatial::LargeVector<meters_t> heights;
-      heights.reserve (instances.size ());
-      for (const render::ForestInstance& tree : instances)
-        heights.push_back (standing (tree));
+      spatial::LargeVector<meters_t> heights (instances.size ());
+      parallel_for (
+        instances.size (), 4096, [&] (std::size_t begin, std::size_t end) {
+          for (std::size_t i = begin; i < end; ++i)
+            heights[i] = standing (instances[i]);
+        });
       const auto quantile = [&] (proportion_t q) {
         auto at = heights.begin () +
                   static_cast<std::ptrdiff_t> (q.numerical_value_in (one) *
@@ -184,30 +187,36 @@ namespace moppe::game {
           static_cast<std::uint32_t> (
             std::round ((extent / (300.0f * u::m)).numerical_value_in (one))));
       };
-      for (render::ForestInstance& tree : instances) {
-        if (tree.species != render::ForestSpecies::Broadleaf &&
-            tree.species != render::ForestSpecies::FellBirch)
-          continue;
-        const plan_position_t at = plan (tree.root);
-        const noise_signal_t grove = periodic_noise (
-          x_of (at) / width, z_of (at) / depth, laps (width), 0xa07ae1u);
-        // How far along autumn turning the tree stands: a warm lowland
-        // floor that varies strongly by grove and individual, rising to full
-        // autumn on the mid-slopes and uplands.
-        const proportion_t relative =
-          std::clamp (
-            0.28f +
-              0.78f *
-                ((standing (tree) - low) / span).numerical_value_in (one) +
-              0.30f *
-                (forest_hash (tree.seed, 8u).numerical_value_in (one) - 0.5f) +
-              0.50f * (grove.numerical_value_in (one) - 0.5f),
-            0.0f,
-            1.0f) *
-          proportion[one];
-        tree.autumn =
-          band (0.0f * proportion[one], 1.0f * proportion[one], relative);
-      }
+      const std::uint32_t width_laps = laps (width);
+      parallel_for (
+        instances.size (), 2048, [&] (std::size_t begin, std::size_t end) {
+          for (std::size_t i = begin; i < end; ++i) {
+            render::ForestInstance& tree = instances[i];
+            if (tree.species != render::ForestSpecies::Broadleaf &&
+                tree.species != render::ForestSpecies::FellBirch)
+              continue;
+            const plan_position_t at = plan (tree.root);
+            const noise_signal_t grove = periodic_noise (
+              x_of (at) / width, z_of (at) / depth, width_laps, 0xa07ae1u);
+            // How far along autumn turning the tree stands: a warm lowland
+            // floor that varies strongly by grove and individual, rising to
+            // full autumn on the mid-slopes and uplands.
+            const proportion_t relative =
+              std::clamp (
+                0.28f +
+                  0.78f *
+                    ((standing (tree) - low) / span).numerical_value_in (one) +
+                  0.30f *
+                    (forest_hash (tree.seed, 8u).numerical_value_in (one) -
+                     0.5f) +
+                  0.50f * (grove.numerical_value_in (one) - 0.5f),
+                0.0f,
+                1.0f) *
+              proportion[one];
+            tree.autumn =
+              band (0.0f * proportion[one], 1.0f * proportion[one], relative);
+          }
+        });
     }
   }
 
@@ -233,62 +242,154 @@ namespace moppe::game {
         value %= count;
         return value < 0 ? value + count : value;
       };
+      const auto weight = [&] (const plan_position_t& root,
+                               square_meters_t spread_squared,
+                               int x,
+                               int z) {
+        const meters_t dx = terrain::minimum_image_delta (
+          (static_cast<float> (x) + 0.5f) * step_x - x_of (root), period_x);
+        const meters_t dz = terrain::minimum_image_delta (
+          (static_cast<float> (z) + 0.5f) * step_z - z_of (root), period_z);
+        return cr::exp ((-0.5f * (dx * dx + dz * dz) / spread_squared)
+                          .numerical_value_in (one)) *
+               scale_factor[one];
+      };
+      struct LitterTree {
+        plan_position_t root;
+        square_meters_t spread_squared;
+        square_meters_t leaf_area;
+        scale_factor_t sum_scale;
+        int centre_x;
+        int centre_z;
+        int reach;
+      };
+      const scale_factor_t least = 0.0001f * scale_factor[one];
+      const std::size_t chunks = std::min<std::size_t> (
+        parallel_width (), std::max<std::size_t> (1, instances.size () / 2048));
+      std::vector<std::vector<LitterTree>> chunk_trees (chunks);
+      parallel_for (
+        chunks, 1, [&] (std::size_t first_chunk, std::size_t last_chunk) {
+          for (std::size_t chunk = first_chunk; chunk < last_chunk; ++chunk) {
+            const std::size_t begin = instances.size () * chunk / chunks;
+            const std::size_t end = instances.size () * (chunk + 1) / chunks;
+            auto& local = chunk_trees[chunk];
+            for (std::size_t i = begin; i < end; ++i) {
+              const render::ForestInstance& tree = instances[i];
+              if ((tree.species != render::ForestSpecies::Broadleaf &&
+                   tree.species != render::ForestSpecies::FellBirch) ||
+                  tree.autumn <= 0.0f * proportion[one])
+                continue;
+              const plan_position_t root = plan (tree.root);
+              const meters_t radius = tree.crown_radius;
+              const meters_t spread =
+                std::max (0.95f * radius, 0.45f * std::max (step_x, step_z));
+              const square_meters_t spread_squared = spread * spread;
+              const int reach =
+                std::max (1,
+                          static_cast<int> (std::ceil (
+                            (2.4f * spread / std::min (step_x, step_z))
+                              .numerical_value_in (one))));
+              const int centre_x = static_cast<int> (
+                std::floor ((x_of (root) / step_x).numerical_value_in (one)));
+              const int centre_z = static_cast<int> (
+                std::floor ((z_of (root) / step_z).numerical_value_in (one)));
+              scale_factor_t sum = 0.0f * scale_factor[one];
+              for (int z = centre_z - reach; z <= centre_z + reach; ++z) {
+                const int wz = wrap (z);
+                for (int x = centre_x - reach; x <= centre_x + reach; ++x)
+                  sum += weight (root, spread_squared, wrap (x), wz);
+              }
+              const square_meters_t leaf_area =
+                0.70f * 3.14159265f * radius * radius *
+                tree.autumn.numerical_value_in (one);
+              local.push_back ({ .root = root,
+                                 .spread_squared = spread_squared,
+                                 .leaf_area = leaf_area,
+                                 .sum_scale = std::max (sum, least),
+                                 .centre_x = centre_x,
+                                 .centre_z = centre_z,
+                                 .reach = reach });
+            }
+          }
+        });
+      std::size_t tree_total = 0;
+      for (const auto& local : chunk_trees)
+        tree_total += local.size ();
+      if (tree_total == 0)
+        return cover;
+      std::vector<LitterTree> trees;
+      trees.reserve (tree_total);
+      for (const auto& local : chunk_trees)
+        trees.insert (trees.end (), local.begin (), local.end ());
+      chunk_trees.clear ();
+
+      // Partition destination rows across threads so every cell accumulates
+      // trees in exact original order without atomics.
+      const std::size_t bands = std::min<std::size_t> (parallel_width (), size);
+      std::vector<std::vector<std::size_t>> band_trees (bands);
+      for (std::size_t idx = 0; idx < trees.size (); ++idx) {
+        const LitterTree& tree = trees[idx];
+        if (2 * tree.reach + 1 >= count) {
+          for (std::size_t band = 0; band < bands; ++band)
+            band_trees[band].push_back (idx);
+          continue;
+        }
+        const int z_lo = wrap (tree.centre_z - tree.reach);
+        const int z_hi = wrap (tree.centre_z + tree.reach);
+        for (std::size_t band = 0; band < bands; ++band) {
+          const int row_begin = static_cast<int> (size * band / bands);
+          const int row_end = static_cast<int> (size * (band + 1) / bands) - 1;
+          const bool overlaps = z_lo <= z_hi
+                                  ? (row_end >= z_lo && row_begin <= z_hi)
+                                  : (row_end >= z_lo || row_begin <= z_hi);
+          if (overlaps)
+            band_trees[band].push_back (idx);
+        }
+      }
+
       // Turned leaf area over each texel's ground.
       spatial::LargeVector<LeafAreaIndex> depth (
         static_cast<std::size_t> (size) * size, 0.0f * leaf_area_index[one]);
-      bool any = false;
-      for (const render::ForestInstance& tree : instances) {
-        if ((tree.species != render::ForestSpecies::Broadleaf &&
-             tree.species != render::ForestSpecies::FellBirch) ||
-            tree.autumn <= 0.0f * proportion[one])
-          continue;
-        any = true;
-        const plan_position_t root = plan (tree.root);
-        const meters_t radius = tree.crown_radius;
-        const meters_t spread =
-          std::max (0.95f * radius, 0.45f * std::max (step_x, step_z));
-        const int reach =
-          std::max (1,
-                    static_cast<int> (
-                      std::ceil ((2.4f * spread / std::min (step_x, step_z))
-                                   .numerical_value_in (one))));
-        const int centre_x = static_cast<int> (
-          std::floor ((x_of (root) / step_x).numerical_value_in (one)));
-        const int centre_z = static_cast<int> (
-          std::floor ((z_of (root) / step_z).numerical_value_in (one)));
-        // The Gaussian footprint's height over a texel, one at the trunk.
-        const auto weight = [&] (int x, int z) {
-          const meters_t dx = terrain::minimum_image_delta (
-            (static_cast<float> (x) + 0.5f) * step_x - x_of (root), period_x);
-          const meters_t dz = terrain::minimum_image_delta (
-            (static_cast<float> (z) + 0.5f) * step_z - z_of (root), period_z);
-          return cr::exp ((-0.5f * (dx * dx + dz * dz) / (spread * spread))
-                            .numerical_value_in (one)) *
-                 scale_factor[one];
-        };
-        scale_factor_t sum = 0.0f * scale_factor[one];
-        for (int z = centre_z - reach; z <= centre_z + reach; ++z)
-          for (int x = centre_x - reach; x <= centre_x + reach; ++x)
-            sum += weight (wrap (x), wrap (z));
-        const square_meters_t leaf_area = 0.70f * 3.14159265f * radius *
-                                          radius *
-                                          tree.autumn.numerical_value_in (one);
-        const scale_factor_t least = 0.0001f * scale_factor[one];
-        for (int z = centre_z - reach; z <= centre_z + reach; ++z)
-          for (int x = centre_x - reach; x <= centre_x + reach; ++x)
-            depth[static_cast<std::size_t> (wrap (z)) * size + wrap (x)] +=
-              (leaf_area * weight (wrap (x), wrap (z)) /
-               (cell_area * std::max (sum, least)))
-                .numerical_value_in (one) *
-              leaf_area_index[one];
-      }
-      if (!any)
-        return cover;
       cover.resize (depth.size ());
-      for (std::size_t index = 0; index < depth.size (); ++index)
-        cover[index] = static_cast<std::uint8_t> (std::lround (
-          255.0f *
-          (1.0f - cr::exp (-2.5f * depth[index].numerical_value_in (one)))));
+      parallel_for (
+        bands, 1, [&] (std::size_t first_band, std::size_t last_band) {
+          for (std::size_t band = first_band; band < last_band; ++band) {
+            const int row_begin = static_cast<int> (size * band / bands);
+            const int row_end = static_cast<int> (size * (band + 1) / bands);
+            for (const std::size_t idx : band_trees[band]) {
+              const LitterTree& tree = trees[idx];
+              for (int z = tree.centre_z - tree.reach;
+                   z <= tree.centre_z + tree.reach;
+                   ++z) {
+                const int wz = wrap (z);
+                if (wz < row_begin || wz >= row_end)
+                  continue;
+                const std::size_t row_offset =
+                  static_cast<std::size_t> (wz) * size;
+                for (int x = tree.centre_x - tree.reach;
+                     x <= tree.centre_x + tree.reach;
+                     ++x) {
+                  const int wx = wrap (x);
+                  depth[row_offset + wx] +=
+                    (tree.leaf_area *
+                     weight (tree.root, tree.spread_squared, wx, wz) /
+                     (cell_area * tree.sum_scale))
+                      .numerical_value_in (one) *
+                    leaf_area_index[one];
+                }
+              }
+            }
+            const std::size_t cell_begin =
+              static_cast<std::size_t> (row_begin) * size;
+            const std::size_t cell_end =
+              static_cast<std::size_t> (row_end) * size;
+            for (std::size_t index = cell_begin; index < cell_end; ++index)
+              cover[index] = static_cast<std::uint8_t> (std::lround (
+                255.0f *
+                (1.0f -
+                 cr::exp (-2.5f * depth[index].numerical_value_in (one)))));
+          }
+        });
       return cover;
     }
   }
@@ -325,14 +426,79 @@ namespace moppe::game {
   void ForestLandscape::rebuild (render::Renderer& renderer,
                                  const ForestPlan& plan) {
     MOPPE_PROFILE_ZONE ("ForestLandscape::upload_instances");
+    struct SpeciesTally {
+      std::size_t birches = 0;
+      std::size_t pines = 0;
+      std::size_t fell_birches = 0;
+      std::size_t snags = 0;
+    };
+    const std::size_t site_count = plan.sites.size ();
+    const std::size_t chunks = std::min<std::size_t> (
+      parallel_width (), std::max<std::size_t> (1, site_count / 4096));
+    std::vector<spatial::LargeVector<render::ForestInstance>> chunk_instances (
+      chunks);
+    std::vector<SpeciesTally> chunk_tallies (chunks);
+    parallel_for (
+      chunks, 1, [&] (std::size_t first_chunk, std::size_t last_chunk) {
+        for (std::size_t chunk = first_chunk; chunk < last_chunk; ++chunk) {
+          const std::size_t begin = site_count * chunk / chunks;
+          const std::size_t end = site_count * (chunk + 1) / chunks;
+          auto& local = chunk_instances[chunk];
+          local.reserve ((end - begin) * 57 / 100);
+          SpeciesTally tally;
+          for (std::size_t i = begin; i < end; ++i) {
+            const ForestSite& site = plan.sites[i];
+            switch (site.form) {
+            case ForestForm::Broadleaf:
+              ++tally.birches;
+              break;
+            case ForestForm::Pine:
+              ++tally.pines;
+              break;
+            case ForestForm::FellBirch:
+              ++tally.fell_birches;
+              break;
+            case ForestForm::Snag:
+              ++tally.snags;
+              break;
+            case ForestForm::Conifer:
+              break;
+            }
+            // Larger individuals need more room: the forest keeps a stable
+            // share of the plan rather than every planted site.
+            if ((site.seed * 2654435761u >> 8) % 1000u >= 550u)
+              continue;
+            local.push_back (present (site));
+          }
+          chunk_tallies[chunk] = tally;
+        }
+      });
+    SpeciesTally totals;
+    for (const SpeciesTally& tally : chunk_tallies) {
+      totals.birches += tally.birches;
+      totals.pines += tally.pines;
+      totals.fell_birches += tally.fell_birches;
+      totals.snags += tally.snags;
+    }
     spatial::LargeVector<render::ForestInstance> instances;
-    instances.reserve (plan.sites.size () * 57 / 100);
-    for (const ForestSite& site : plan.sites) {
-      // Larger individuals need more room: the forest keeps a stable share
-      // of the plan rather than every planted site.
-      if ((site.seed * 2654435761u >> 8) % 1000u >= 550u)
-        continue;
-      instances.push_back (present (site));
+    if (chunks == 1) {
+      instances = std::move (chunk_instances[0]);
+    } else {
+      std::vector<std::size_t> offsets (chunks + 1, 0);
+      for (std::size_t chunk = 0; chunk < chunks; ++chunk)
+        offsets[chunk + 1] = offsets[chunk] + chunk_instances[chunk].size ();
+      instances.resize (offsets.back ());
+      parallel_for (
+        chunks, 1, [&] (std::size_t first_chunk, std::size_t last_chunk) {
+          for (std::size_t chunk = first_chunk; chunk < last_chunk; ++chunk) {
+            std::ranges::copy (chunk_instances[chunk],
+                               instances.begin () +
+                                 static_cast<std::ptrdiff_t> (offsets[chunk]));
+            spatial::LargeVector<render::ForestInstance> ().swap (
+              chunk_instances[chunk]);
+          }
+        });
+      chunk_instances.clear ();
     }
     m_period = plan.period;
     m_litter.clear ();
@@ -351,34 +517,21 @@ namespace moppe::game {
                            .litter = m_litter,
                            .litter_size = m_litter_size },
                          instances);
-    m_trunks.clear ();
-    m_trunks.reserve (instances.size ());
-    for (std::size_t i = 0; i < instances.size (); ++i) {
-      mov::Trunk trunk = trunk_of (instances[i]);
-      trunk.tree_index = static_cast<std::uint32_t> (i);
-      trunk.species = static_cast<std::uint8_t> (instances[i].species);
-      m_trunks.push_back (trunk);
-    }
+    m_trunks.resize (instances.size ());
+    parallel_for (
+      instances.size (), 2048, [&] (std::size_t begin, std::size_t end) {
+        for (std::size_t i = begin; i < end; ++i) {
+          mov::Trunk trunk = trunk_of (instances[i]);
+          trunk.tree_index = static_cast<std::uint32_t> (i);
+          trunk.species = static_cast<std::uint8_t> (instances[i].species);
+          m_trunks[i] = trunk;
+        }
+      });
     m_tree_count = instances.size ();
-    const auto birches =
-      std::ranges::count_if (plan.sites, [] (const ForestSite& site) {
-        return site.form == ForestForm::Broadleaf;
-      });
-    const auto pines =
-      std::ranges::count_if (plan.sites, [] (const ForestSite& site) {
-        return site.form == ForestForm::Pine;
-      });
-    const auto fell_birches =
-      std::ranges::count_if (plan.sites, [] (const ForestSite& site) {
-        return site.form == ForestForm::FellBirch;
-      });
-    const auto snags =
-      std::ranges::count_if (plan.sites, [] (const ForestSite& site) {
-        return site.form == ForestForm::Snag;
-      });
     std::cerr << "moppe: forest plan: " << plan.sites.size () << " sites, "
-              << birches << " birch, " << pines << " pine, " << fell_birches
-              << " fell birch, " << snags << " snags" << std::endl;
+              << totals.birches << " birch, " << totals.pines << " pine, "
+              << totals.fell_birches << " fell birch, " << totals.snags
+              << " snags" << std::endl;
     m_resident_bytes = instances.size () * sizeof (render::ForestInstance);
   }
 

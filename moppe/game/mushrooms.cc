@@ -1,6 +1,7 @@
 #include <moppe/game/mushrooms.hh>
 
 #include <moppe/gfx/signal.hh>
+#include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -410,16 +411,55 @@ namespace moppe::game {
       std::uint64_t key;
       plan_position_t at;
     };
-    spatial::LargeVector<TrunkCell> trunks;
-    trunks.reserve (forest.sites.size ());
-    for (const ForestSite& tree : forest.sites) {
-      const plan_position_t at = plan (tree.position);
-      trunks.push_back ({ cell_key (x_of (at), z_of (at)), at });
+    const std::size_t site_count = forest.sites.size ();
+    spatial::LargeVector<TrunkCell> trunks (site_count);
+    const auto trunk_less = [] (const TrunkCell& a, const TrunkCell& b) {
+      return a.key < b.key;
+    };
+    const std::size_t sort_chunks = std::min<std::size_t> (
+      parallel_width (), std::max<std::size_t> (1, site_count / 4096));
+    parallel_for (
+      sort_chunks, 1, [&] (std::size_t first_chunk, std::size_t last_chunk) {
+        for (std::size_t chunk = first_chunk; chunk < last_chunk; ++chunk) {
+          const std::size_t begin = site_count * chunk / sort_chunks;
+          const std::size_t end = site_count * (chunk + 1) / sort_chunks;
+          for (std::size_t i = begin; i < end; ++i) {
+            const plan_position_t at = plan (forest.sites[i].position);
+            trunks[i] = { cell_key (x_of (at), z_of (at)), at };
+          }
+          std::sort (trunks.begin () + static_cast<std::ptrdiff_t> (begin),
+                     trunks.begin () + static_cast<std::ptrdiff_t> (end),
+                     trunk_less);
+        }
+      });
+    if (sort_chunks > 1) {
+      std::vector<std::size_t> runs;
+      runs.reserve (sort_chunks + 1);
+      for (std::size_t chunk = 0; chunk <= sort_chunks; ++chunk)
+        runs.push_back (site_count * chunk / sort_chunks);
+      while (runs.size () > 2) {
+        const std::size_t pairs = (runs.size () - 1) / 2;
+        parallel_for (
+          pairs, 1, [&] (std::size_t first_pair, std::size_t last_pair) {
+            for (std::size_t pair = first_pair; pair < last_pair; ++pair) {
+              const auto first =
+                trunks.begin () + static_cast<std::ptrdiff_t> (runs[pair * 2]);
+              const auto mid = trunks.begin () +
+                               static_cast<std::ptrdiff_t> (runs[pair * 2 + 1]);
+              const auto last = trunks.begin () + static_cast<std::ptrdiff_t> (
+                                                    runs[pair * 2 + 2]);
+              std::inplace_merge (first, mid, last, trunk_less);
+            }
+          });
+        std::vector<std::size_t> next_runs;
+        next_runs.reserve ((runs.size () + 1) / 2 + 1);
+        for (std::size_t i = 0; i < runs.size (); i += 2)
+          next_runs.push_back (runs[i]);
+        if (next_runs.back () != runs.back ())
+          next_runs.push_back (runs.back ());
+        runs = std::move (next_runs);
+      }
     }
-    std::sort (
-      trunks.begin (),
-      trunks.end (),
-      [] (const TrunkCell& a, const TrunkCell& b) { return a.key < b.key; });
     const auto clear_of_trunks = [&] (const plan_position_t& spot) {
       const meters_t x = x_of (spot);
       const meters_t z = z_of (spot);
@@ -445,77 +485,101 @@ namespace moppe::game {
 
     MushroomPlan plan;
     plan.period = forest.period;
-    for (const ForestSite& tree : forest.sites) {
-      if (tree.age == ForestAge::Sapling)
-        continue;
-      const std::uint32_t identity = lattice_hash (tree.seed, 0x6d75u, seed);
-      const plan_position_t at = moppe::plan (tree.position);
-      const plan_displacement_t off = at - moppe::plan (trailhead);
-      const meters_t from_trailhead = libm::hypot (x_of (off), z_of (off));
-      const proportion_t far_from_trailhead =
-        1.0f * proportion[one] -
-        band (0.4f * trailhead_reach, trailhead_reach, from_trailhead);
-      const probability_t odds = quantity_cast<probability> (
-        host_odds *
-        (1.0f * scale_factor[one] +
-         quantity_cast<scale_factor> (
-           (trailhead_bonus - 1.0f * scale_factor[one]) * far_from_trailhead)));
-      if (hash_lane (identity, 0) * probability[one] >= odds)
-        continue;
+    const std::size_t chunks = std::min<std::size_t> (
+      parallel_width (), std::max<std::size_t> (1, site_count / 2048));
+    std::vector<std::vector<MushroomSite>> chunk_sites (chunks);
+    parallel_for (
+      chunks, 1, [&] (std::size_t first_chunk, std::size_t last_chunk) {
+        for (std::size_t chunk = first_chunk; chunk < last_chunk; ++chunk) {
+          const std::size_t begin = site_count * chunk / chunks;
+          const std::size_t end = site_count * (chunk + 1) / chunks;
+          auto& local = chunk_sites[chunk];
+          for (std::size_t i = begin; i < end; ++i) {
+            const ForestSite& tree = forest.sites[i];
+            if (tree.age == ForestAge::Sapling)
+              continue;
+            const std::uint32_t identity =
+              lattice_hash (tree.seed, 0x6d75u, seed);
+            const plan_position_t at = moppe::plan (tree.position);
+            const plan_displacement_t off = at - moppe::plan (trailhead);
+            const meters_t from_trailhead =
+              libm::hypot (x_of (off), z_of (off));
+            const proportion_t far_from_trailhead =
+              1.0f * proportion[one] -
+              band (0.4f * trailhead_reach, trailhead_reach, from_trailhead);
+            const probability_t odds = quantity_cast<probability> (
+              host_odds * (1.0f * scale_factor[one] +
+                           quantity_cast<scale_factor> (
+                             (trailhead_bonus - 1.0f * scale_factor[one]) *
+                             far_from_trailhead)));
+            if (hash_lane (identity, 0) * probability[one] >= odds)
+              continue;
 
-      const MushroomKind kind =
-        kind_for (tree.form, hash_lane (identity, 1) * probability[one]);
-      const int members =
-        group_size (kind, hash_lane (identity, 2) * proportion[one]);
-      // An arc around the trunk, as the fungus spreads out under the
-      // tree's crown.
-      const radians_t middle = mushroom_tau * hash_lane (identity, 3);
-      const radians_t spread = (0.6f + 1.6f * hash_lane (identity, 4)) * u::rad;
-      const meters_t distance = (1.3f + 2.2f * hash_lane (identity, 5)) * u::m;
-      const scale_factor_t group_scale =
-        (0.8f + 0.4f * hash_lane (identity, 6)) * scale_factor[one];
-      for (int k = 0; k < members; ++k) {
-        const std::uint32_t one_seed = lattice_hash (
-          identity, static_cast<std::uint32_t> (k + 1), seed ^ 0x5b0e7u);
-        // From one end of the arc, -0.5, to the other, 0.5.
-        const float place =
-          members > 1 ? static_cast<float> (k) / (members - 1) - 0.5f : 0.0f;
-        const radians_t angle =
-          middle + spread * place +
-          0.25f * (hash_lane (one_seed, 0) - 0.5f) * u::rad;
-        const meters_t reach =
-          distance + 0.7f * (hash_lane (one_seed, 1) - 0.5f) * u::m;
-        const plan_position_t spot =
-          terrain::wrap (at + plan_displacement (reach * libm::cos (angle),
-                                                 reach * libm::sin (angle)),
-                         period);
-        if (!clear_of_trunks (spot))
-          continue;
-        const position_t where = at_height (spot, 0.0f * u::m);
-        const terrain::SurfaceElevation ground =
-          spatial::sample<terrain::surface_elevation> (surface, where);
-        const terrain::SurfaceElevation level =
-          spatial::sample<terrain::surface_elevation> (water, where);
-        if (ground < sea || level > ground ||
-            spatial::sample<map::trail_influence> (readings, where) >
-              mushroom_trail_tread ||
-            spatial::sample<map::home_base_influence> (readings, where) >
-              mushroom_home_base_clearing)
-          continue;
-        MushroomSite site;
-        site.kind = kind;
-        site.seed = one_seed;
-        site.scale = group_scale * (0.7f + 0.55f * hash_lane (one_seed, 2));
-        site.yaw =
-          quantity_cast<heading> (mushroom_tau * hash_lane (one_seed, 3));
-        site.lean = 0.18f * hash_lane (one_seed, 4) * inclination[u::rad];
-        site.lean_toward =
-          quantity_cast<heading> (mushroom_tau * hash_lane (one_seed, 5));
-        site.base = terrain::at_elevation (spot, ground - 0.01f * u::m)
-                      .point_for (terrain::torus_origin, period);
-        plan.sites.push_back (site);
-      }
-    }
+            const MushroomKind kind =
+              kind_for (tree.form, hash_lane (identity, 1) * probability[one]);
+            const int members =
+              group_size (kind, hash_lane (identity, 2) * proportion[one]);
+            // An arc around the trunk, as the fungus spreads out under the
+            // tree's crown.
+            const radians_t middle = mushroom_tau * hash_lane (identity, 3);
+            const radians_t spread =
+              (0.6f + 1.6f * hash_lane (identity, 4)) * u::rad;
+            const meters_t distance =
+              (1.3f + 2.2f * hash_lane (identity, 5)) * u::m;
+            const scale_factor_t group_scale =
+              (0.8f + 0.4f * hash_lane (identity, 6)) * scale_factor[one];
+            for (int k = 0; k < members; ++k) {
+              const std::uint32_t one_seed = lattice_hash (
+                identity, static_cast<std::uint32_t> (k + 1), seed ^ 0x5b0e7u);
+              // From one end of the arc, -0.5, to the other, 0.5.
+              const float place =
+                members > 1 ? static_cast<float> (k) / (members - 1) - 0.5f
+                            : 0.0f;
+              const radians_t angle =
+                middle + spread * place +
+                0.25f * (hash_lane (one_seed, 0) - 0.5f) * u::rad;
+              const meters_t reach =
+                distance + 0.7f * (hash_lane (one_seed, 1) - 0.5f) * u::m;
+              const plan_position_t spot = terrain::wrap (
+                at + plan_displacement (reach * libm::cos (angle),
+                                        reach * libm::sin (angle)),
+                period);
+              if (!clear_of_trunks (spot))
+                continue;
+              const position_t where = at_height (spot, 0.0f * u::m);
+              const terrain::SurfaceElevation ground =
+                spatial::sample<terrain::surface_elevation> (surface, where);
+              const terrain::SurfaceElevation level =
+                spatial::sample<terrain::surface_elevation> (water, where);
+              if (ground < sea || level > ground ||
+                  spatial::sample<map::trail_influence> (readings, where) >
+                    mushroom_trail_tread ||
+                  spatial::sample<map::home_base_influence> (readings, where) >
+                    mushroom_home_base_clearing)
+                continue;
+              MushroomSite site;
+              site.kind = kind;
+              site.seed = one_seed;
+              site.scale =
+                group_scale * (0.7f + 0.55f * hash_lane (one_seed, 2));
+              site.yaw =
+                quantity_cast<heading> (mushroom_tau * hash_lane (one_seed, 3));
+              site.lean = 0.18f * hash_lane (one_seed, 4) * inclination[u::rad];
+              site.lean_toward =
+                quantity_cast<heading> (mushroom_tau * hash_lane (one_seed, 5));
+              site.base = terrain::at_elevation (spot, ground - 0.01f * u::m)
+                            .point_for (terrain::torus_origin, period);
+              local.push_back (site);
+            }
+          }
+        }
+      });
+    std::size_t total_sites = 0;
+    for (const auto& local : chunk_sites)
+      total_sites += local.size ();
+    plan.sites.reserve (total_sites);
+    for (const auto& local : chunk_sites)
+      plan.sites.insert (plan.sites.end (), local.begin (), local.end ());
     std::cerr << "moppe: mushrooms: " << plan.sites.size () << " growing"
               << std::endl;
     return plan;

@@ -3,11 +3,13 @@
 #include <moppe/correct_math.hh>
 #include <moppe/game/place_kind.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/spatial/bundle_operations.hh>
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <iostream>
 #include <limits>
@@ -31,14 +33,23 @@ namespace moppe::game {
     // The ground's own record: the least recovery any opening has left
     // it, whether that opening was a fire, and how hard it is grazed now.
     struct OpeningLedger {
-      std::vector<map::StandRecovery> recovery;
-      std::vector<map::GrazingPressure> grazed;
-      std::vector<map::BurnRecency> burnt;
+      spatial::LargeVector<map::StandRecovery>& recovery;
+      spatial::LargeVector<map::GrazingPressure>& grazed;
+      spatial::LargeVector<map::BurnRecency>& burnt;
 
-      explicit OpeningLedger (std::size_t count)
-          : recovery (count, 1.0f * map::stand_recovery[one]),
-            grazed (count, 0.0f * map::grazing_pressure[one]),
-            burnt (count, 0.0f * map::burn_recency[one]) {}
+      explicit OpeningLedger (map::DisturbanceMap& values)
+          : recovery (spatial::get<map::stand_recovery> (values)),
+            grazed (spatial::get<map::grazing_pressure> (values)),
+            burnt (spatial::get<map::burn_recency> (values)) {
+        const std::size_t count = recovery.size ();
+        parallel_for (count, 16384, [&] (std::size_t begin, std::size_t end) {
+          for (std::size_t i = begin; i < end; ++i) {
+            recovery[i] = 1.0f * map::stand_recovery[one];
+            grazed[i] = 0.0f * map::grazing_pressure[one];
+            burnt[i] = 0.0f * map::burn_recency[one];
+          }
+        });
+      }
 
       // WEIGHT fades an opening out at its edges.
       void open (std::size_t i,
@@ -90,40 +101,56 @@ namespace moppe::game {
     const auto& ground = get<terrain::surface_elevation> (geometry);
     const auto& level = get<terrain::surface_elevation> (water);
     const auto& normals = get<terrain::terrain_normal> (geometry);
-    const auto value = [&] (auto quantity, std::size_t i) {
-      return get<quantity> (readings)[i].numerical_value_in (one);
-    };
+    const auto& mire = get<map::sphagnum_abundance> (readings);
+    const auto& wetness_col = get<terrain::soil_wetness> (readings);
+    const auto& pine_col = get<map::pine_abundance> (readings);
+    const auto& spruce_col = get<map::spruce_abundance> (readings);
+    const auto& fell_col = get<map::mountain_birch_abundance> (readings);
+    const auto& lichen_col = get<map::lichen_abundance> (readings);
+    const auto& heather_col = get<map::heather_abundance> (readings);
 
     // What each place is: open water, or ground; and on ground how steep
     // and how readily it burns -- dry, and carrying the resinous trees and
     // the lichen and heath that carry a fire, but never the bog.
-    spatial::LargeVector<terrain::SurfaceElevation> height (count);
-    spatial::LargeVector<proportion_t> up (count), fuel (count), mire (count);
-    std::vector<bool> wet_cell (count);
-    std::size_t land = 0;
-    for (std::size_t i = 0; i < count; ++i) {
-      height[i] = ground[i];
-      wet_cell[i] = level[i] > height[i];
-      up[i] = static_cast<float> (normals[i].numerical_value_in (one)[1]) *
+    spatial::LargeVector<proportion_t> fuel (count);
+    spatial::LargeVector<std::uint8_t> wet_cell (count);
+    const std::size_t cell_chunks = std::min<std::size_t> (
+      parallel_width (), std::max<std::size_t> (1, count / 16384));
+    std::vector<std::size_t> chunk_land (cell_chunks, 0);
+    parallel_for (
+      cell_chunks, 1, [&] (std::size_t first_chunk, std::size_t last_chunk) {
+        for (std::size_t chunk = first_chunk; chunk < last_chunk; ++chunk) {
+          const std::size_t begin = count * chunk / cell_chunks;
+          const std::size_t end = count * (chunk + 1) / cell_chunks;
+          std::size_t local_land = 0;
+          for (std::size_t i = begin; i < end; ++i) {
+            const bool wet = level[i] > ground[i];
+            wet_cell[i] = static_cast<std::uint8_t> (wet);
+            if (wet)
+              continue;
+            ++local_land;
+            const proportion_t dry =
+              (1.0f - smoothstep (0.22f,
+                                  0.50f,
+                                  wetness_col[i].numerical_value_in (one))) *
               proportion[one];
-      mire[i] = get<map::sphagnum_abundance> (readings)[i];
-      if (wet_cell[i])
-        continue;
-      ++land;
-      const proportion_t dry =
-        (1.0f - smoothstep (0.22f, 0.50f, value (terrain::soil_wetness, i))) *
-        proportion[one];
-      const proportion_t load =
-        (value (map::pine_abundance, i) +
-         0.8f * value (map::spruce_abundance, i) +
-         0.5f * value (map::mountain_birch_abundance, i) +
-         0.6f * value (map::lichen_abundance, i) +
-         0.6f * value (map::heather_abundance, i) + 0.12f) *
-        proportion[one];
-      const proportion_t sodden = 1.0f * proportion[one] - mire[i];
-      fuel[i] = quantity_cast<proportion> (
-        dry * std::min (load, 1.0f * proportion[one]) * sodden * sodden);
-    }
+            const proportion_t load =
+              (pine_col[i].numerical_value_in (one) +
+               0.8f * spruce_col[i].numerical_value_in (one) +
+               0.5f * fell_col[i].numerical_value_in (one) +
+               0.6f * lichen_col[i].numerical_value_in (one) +
+               0.6f * heather_col[i].numerical_value_in (one) + 0.12f) *
+              proportion[one];
+            const proportion_t sodden = 1.0f * proportion[one] - mire[i];
+            fuel[i] = quantity_cast<proportion> (
+              dry * std::min (load, 1.0f * proportion[one]) * sodden * sodden);
+          }
+          chunk_land[chunk] = local_land;
+        }
+      });
+    std::size_t land = 0;
+    for (const std::size_t local : chunk_land)
+      land += local;
 
     // Raggedness for every edge, at a stand's scale and a tree's.
     const meters_t period = domain.period_x ();
@@ -136,16 +163,19 @@ namespace moppe::game {
     const std::uint32_t coarse = laps (140.0f * u::m);
     const std::uint32_t fine = laps (25.0f * u::m);
     spatial::LargeVector<noise_signal_t> ragged (count);
-    for (const terrain::TerrainIndex site : spatial::sites (geometry)) {
-      const auto where = domain.lap_position (site);
-      ragged[domain.offset (site)] =
-        0.65f * periodic_noise (
-                  where.along_x, where.along_z, coarse, seed ^ 0x2a91c3d5U) +
-        0.35f * periodic_noise (
-                  where.along_x, where.along_z, fine, seed ^ 0x71be0f13U);
-    }
+    parallel_for (count, 4096, [&] (std::size_t begin, std::size_t end) {
+      for (std::size_t offset = begin; offset < end; ++offset) {
+        const auto where = domain.lap_position (domain.index (offset));
+        ragged[offset] =
+          0.65f * periodic_noise (
+                    where.along_x, where.along_z, coarse, seed ^ 0x2a91c3d5U) +
+          0.35f * periodic_noise (
+                    where.along_x, where.along_z, fine, seed ^ 0x71be0f13U);
+      }
+    });
 
-    OpeningLedger ledger (count);
+    map::DisturbanceMap values (domain);
+    OpeningLedger ledger (values);
 
     // Pastures. Each place kept the ground round it grazed open while it
     // was lived in -- the gentle, dry ground most, never the bog -- and
@@ -186,7 +216,8 @@ namespace moppe::game {
                       0.5f, 1.0f, (metres / extent).numerical_value_in (one))) *
             blend_weight[one];
           const blend_weight_t weight =
-            near * smoothstep (0.86f, 0.95f, up[i].numerical_value_in (one)) *
+            near *
+            smoothstep (0.86f, 0.95f, normals[i].numerical_value_in (one)[1]) *
             (1.0f - smoothstep (0.2f, 0.5f, mire[i].numerical_value_in (one)));
           if (weight > 0.01f * blend_weight[one])
             ledger.open (
@@ -343,7 +374,7 @@ namespace moppe::game {
               dot (plan_value (stride), plan_value (wind)) * u::m;
             const grade_t climb =
               std::clamp (
-                ((height[n] - height[i]) / step).numerical_value_in (one),
+                ((ground[n] - ground[i]) / step).numerical_value_in (one),
                 -0.4f,
                 0.6f) *
               grade[one];
@@ -369,10 +400,22 @@ namespace moppe::game {
       touched.clear ();
     }
 
+    std::vector<std::size_t> chunk_opened (cell_chunks, 0);
+    parallel_for (
+      cell_chunks, 1, [&] (std::size_t first_chunk, std::size_t last_chunk) {
+        for (std::size_t chunk = first_chunk; chunk < last_chunk; ++chunk) {
+          const std::size_t begin = count * chunk / cell_chunks;
+          const std::size_t end = count * (chunk + 1) / cell_chunks;
+          std::size_t local_opened = 0;
+          for (std::size_t i = begin; i < end; ++i)
+            local_opened += !wet_cell[i] && ledger.recovery[i] <
+                                              0.5f * map::stand_recovery[one];
+          chunk_opened[chunk] = local_opened;
+        }
+      });
     std::size_t opened = 0;
-    for (std::size_t i = 0; i < count; ++i)
-      opened +=
-        !wet_cell[i] && ledger.recovery[i] < 0.5f * map::stand_recovery[one];
+    for (const std::size_t local : chunk_opened)
+      opened += local;
     std::cerr << "moppe: disturbance: " << fires << " fires over "
               << std::lround (
                    (static_cast<float> (burnt_cells) * cell_area * 1e-4f)
@@ -386,15 +429,6 @@ namespace moppe::game {
               << std::lround (100.0 * opened / std::max<std::size_t> (land, 1))
               << "% of the land less than half recovered" << std::endl;
 
-    map::DisturbanceMap values (domain);
-    auto& grazing = get<map::grazing_pressure> (values);
-    auto& recovery = get<map::stand_recovery> (values);
-    auto& burnt = get<map::burn_recency> (values);
-    for (std::size_t i = 0; i < count; ++i) {
-      grazing[i] = ledger.grazed[i];
-      recovery[i] = ledger.recovery[i];
-      burnt[i] = ledger.burnt[i];
-    }
     return values;
   }
 }
