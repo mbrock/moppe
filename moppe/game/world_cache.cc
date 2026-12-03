@@ -2,18 +2,23 @@
 
 #include <moppe/game/land.hh>
 #include <moppe/game/memory_report.hh>
+#include <moppe/parallel.hh>
 
 #include <moppe/spatial/bundle_storage.hh>
 #include <moppe/terrain/domain_storage.hh>
 
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <limits>
+#include <mutex>
 #include <random>
 #include <span>
 #include <sstream>
@@ -265,9 +270,9 @@ namespace moppe::game {
       }
 
       void ids (std::span<const terrain::CellIndex> values) {
-        scalar (static_cast<std::uint64_t> (values.size ()));
-        for (terrain::CellIndex value : values)
-          scalar (value.value);
+        static_assert (sizeof (terrain::CellIndex) == sizeof (std::uint32_t) &&
+                       std::is_trivially_copyable_v<terrain::CellIndex>);
+        vector (values);
       }
 
       void finish () {
@@ -341,14 +346,9 @@ namespace moppe::game {
       }
 
       bool ids (std::vector<terrain::CellIndex>& values, std::size_t maximum) {
-        std::uint64_t count = 0;
-        if (!scalar (count) || count > maximum)
-          return false;
-        values.resize (static_cast<std::size_t> (count));
-        for (terrain::CellIndex& value : values)
-          if (!scalar (value.value))
-            return false;
-        return true;
+        static_assert (sizeof (terrain::CellIndex) == sizeof (std::uint32_t) &&
+                       std::is_trivially_copyable_v<terrain::CellIndex>);
+        return vector (values, maximum);
       }
 
     private:
@@ -469,9 +469,9 @@ namespace moppe::game {
     }
 
     void write_lakes (BinaryWriter& output, const terrain::LakeCensus& lakes) {
-      output.scalar (static_cast<std::uint64_t> (lakes.cell_count ()));
-      for (terrain::WaterBodyId id : lakes.membership ().values ())
-        output.scalar (id.value);
+      static_assert (sizeof (terrain::WaterBodyId) == sizeof (std::uint32_t) &&
+                     std::is_trivially_copyable_v<terrain::WaterBodyId>);
+      output.vector<terrain::WaterBodyId> (lakes.membership ().values ());
       output.scalar (
         static_cast<std::uint64_t> (lakes.water_bodies ().size ()));
       for (const terrain::WaterBody& body : lakes.water_bodies ()) {
@@ -504,10 +504,13 @@ namespace moppe::game {
         if (!input.skip_bytes (cells * sizeof (std::uint32_t)))
           return false;
       } else {
+        static_assert (sizeof (terrain::WaterBodyId) ==
+                         sizeof (std::uint32_t) &&
+                       std::is_trivially_copyable_v<terrain::WaterBodyId>);
         membership.resize (cells);
-        for (terrain::WaterBodyId& id : membership)
-          if (!input.scalar (id.value))
-            return false;
+        if (!input.bytes (membership.data (),
+                          cells * sizeof (terrain::WaterBodyId)))
+          return false;
       }
       std::uint64_t body_count = 0;
       if (!input.scalar (body_count) || body_count > cells)
@@ -677,10 +680,9 @@ namespace moppe::game {
       output.ids (trails.plan.control_sites);
       output.ids (trails.plan.circuit);
       output.quantity (trails.alignment.length, u::m);
-      output.scalar (
-        static_cast<std::uint64_t> (trails.alignment.points.size ()));
-      for (const plan_position_t& point : trails.alignment.points)
-        output.scalar (point);
+      const std::span<const plan_position_t> alignment =
+        trails.alignment.points;
+      output.vector (alignment);
       output.quantity (trails.formed_width, u::m);
       // Each change is stored as its float metres.
       static_assert (sizeof (terrain::ElevationChange) == sizeof (float));
@@ -787,24 +789,51 @@ namespace moppe::game {
                       terrain::TrailNetwork& trails,
                       std::size_t cells,
                       bool skip_earthwork = false) {
-      std::uint64_t point_count = 0;
+      std::vector<plan_position_t>& alignment = trails.alignment.points;
       if (!input.scalar (trails.plan.home_base.value) ||
           !input.scalar (trails.plan.scenic_focus.value) ||
           !input.ids (trails.plan.control_sites, cells) ||
           !input.ids (trails.plan.circuit, cells) ||
           !input.quantity (trails.alignment.length, u::m) ||
-          !input.scalar (point_count) || point_count > cells * 8)
+          !input.vector (alignment, cells * 8))
         return false;
-      trails.alignment.points.resize (static_cast<std::size_t> (point_count));
-      for (plan_position_t& point : trails.alignment.points)
-        if (!input.scalar (point))
-          return false;
       if (!input.quantity (trails.formed_width, u::m))
         return false;
       if (skip_earthwork)
         return input.skip_vector<terrain::ElevationChange> (cells, cells);
       return input.vector (trails.earthwork_delta, cells) &&
              trails.earthwork_delta.size () == cells;
+    }
+
+    // Runs independent cache I/O tasks across worker threads using dynamic
+    // work-stealing (largest tasks first) and rethrows the first worker
+    // exception once all threads have joined so TemporaryCache can clean up.
+    void run_tasks_parallel (std::span<const std::function<void ()>> tasks) {
+      if (tasks.empty ())
+        return;
+      std::atomic<std::size_t> next { 0 };
+      std::atomic<bool> failed { false };
+      std::mutex error_mutex;
+      std::exception_ptr first_error;
+      parallel_for (tasks.size (), 1, [&] (std::size_t, std::size_t) {
+        while (!failed.load (std::memory_order_relaxed)) {
+          const std::size_t index =
+            next.fetch_add (1, std::memory_order_relaxed);
+          if (index >= tasks.size ())
+            return;
+          try {
+            tasks[index]();
+          } catch (...) {
+            failed.store (true, std::memory_order_relaxed);
+            const std::lock_guard<std::mutex> lock (error_mutex);
+            if (!first_error)
+              first_error = std::current_exception ();
+            return;
+          }
+        }
+      });
+      if (first_error)
+        std::rethrow_exception (first_error);
     }
   }
 
@@ -846,50 +875,10 @@ namespace moppe::game {
                    terrain::sediment_thickness,
                    map::eroded_surface_material,
                    map::deposited_surface_material> ();
-    auto surface = read_field<map::SurfaceGeometry> (
-      file_in (directory, "surface.arrows"),
-      domain,
-      play_only ? play_surface_mask : ~std::uint64_t { 0 });
-    if (!surface)
-      return rejected ("surface.arrows");
-    log_memory_phase ("cache.surface");
-
-    const std::uint32_t forest_seed = recipe.seed ().value ^ 0xa34c91e5U;
-    const std::string forest_path =
-      file_in (directory, "forest-plan.bin").string ();
-    std::optional<ForestPlan> forest =
-      try_load_forest_plan (forest_path, forest_seed, forest_period (domain));
-
-    terrain::FloodField flood {
-      .surface = terrain::FloodSurface::unallocated (domain),
-    };
-    terrain::DrainageGraph drainage {
-      .readings = terrain::DrainageReadings::unallocated (domain),
-    };
-    if (!play_only) {
-      auto flood_surface = read_field<terrain::FloodSurface> (
-        file_in (directory, "flood.arrows"), domain);
-      if (!flood_surface)
-        return rejected ("flood.arrows");
-      flood.surface = std::move (*flood_surface);
-      log_memory_phase ("cache.flood");
-      auto drainage_readings = read_field<terrain::DrainageReadings> (
-        file_in (directory, "drainage.arrows"), domain);
-      if (!drainage_readings)
-        return rejected ("drainage.arrows");
-      drainage.readings = std::move (*drainage_readings);
-      log_memory_phase ("cache.drainage");
-    }
-
-    auto water = read_field<terrain::WaterSheets> (
-      file_in (directory, "water.arrows"), domain);
-    if (!water)
-      return rejected ("water.arrows");
-    log_memory_phase ("cache.water");
     // When forest-plan.bin is already cached, play activation never reads
     // soil_wetness, tree_habitat, or spruce/pine/birch abundances (320 MiB
-    // at 4096^2). If the plan is missing or stale, read the full bundle so
-    // it can be re-planted below.
+    // at 4096^2). If the plan is missing or stale, readings.arrows is reloaded
+    // in full below so the forest can be re-planted.
     constexpr std::uint64_t play_readings_mask =
       mask_without<map::SurfaceReadings,
                    terrain::soil_wetness,
@@ -897,43 +886,130 @@ namespace moppe::game {
                    map::spruce_abundance,
                    map::pine_abundance,
                    map::birch_abundance> ();
-    auto readings = read_field<map::SurfaceReadings> (
-      file_in (directory, "readings.arrows"),
-      domain,
-      (play_only && forest.has_value ()) ? play_readings_mask
-                                         : ~std::uint64_t { 0 });
-    if (!readings)
-      return rejected ("readings.arrows");
-    log_memory_phase ("cache.readings");
 
+    const std::uint32_t forest_seed = recipe.seed ().value ^ 0xa34c91e5U;
+    const std::string forest_path =
+      file_in (directory, "forest-plan.bin").string ();
+
+    std::optional<map::SurfaceGeometry> surface;
+    std::optional<ForestPlan> forest;
+    std::optional<terrain::FloodSurface> flood_surface;
+    std::optional<terrain::DrainageReadings> drainage_readings;
+    std::optional<terrain::WaterSheets> water;
+    std::optional<map::SurfaceReadings> readings;
+    std::optional<terrain::TrailUseMap> trail_use;
+
+    terrain::FloodField flood {
+      .surface = terrain::FloodSurface::unallocated (domain),
+    };
+    terrain::DrainageGraph drainage {
+      .readings = terrain::DrainageReadings::unallocated (domain),
+    };
     terrain::TrailNetwork trails {
       .domain = domain,
       .use = terrain::TrailUseMap::unallocated (domain),
     };
-    if (!play_only) {
-      auto trail_use = read_field<terrain::TrailUseMap> (
-        file_in (directory, "trail-use.arrows"), domain);
-      if (!trail_use)
-        return rejected ("trail-use.arrows");
-      trails.use = std::move (*trail_use);
-      log_memory_phase ("cache.trail-use");
-    }
-
     terrain::LakeCensus lakes;
     terrain::RiverNetwork rivers;
+    terrain::RoadNetwork roads;
+    bool topology_ok = false;
+    bool roads_ok = false;
+
     const auto read_drainage = [&] () {
       if (play_only)
         return topology.skip_vector<std::uint32_t> (cells, cells);
       return topology.ids (drainage.receiver, cells) &&
              drainage.receiver.size () == cells;
     };
-    if (!read_flood (topology, flood, cells, play_only) ||
-        !read_lakes (topology, lakes, cells, play_only) || !read_drainage () ||
-        !read_rivers (topology, rivers, cells, lakes.domain ().size ()) ||
-        !read_trails (topology, trails, cells, play_only))
+
+    // Order largest files first so dynamic work-stealing balances load well.
+    std::vector<std::function<void ()>> load_tasks;
+    load_tasks.reserve (play_only ? 5 : 8);
+    load_tasks.emplace_back ([&] {
+      readings = read_field<map::SurfaceReadings> (
+        file_in (directory, "readings.arrows"),
+        domain,
+        play_only ? play_readings_mask : ~std::uint64_t { 0 });
+    });
+    load_tasks.emplace_back ([&] {
+      surface = read_field<map::SurfaceGeometry> (
+        file_in (directory, "surface.arrows"),
+        domain,
+        play_only ? play_surface_mask : ~std::uint64_t { 0 });
+    });
+    load_tasks.emplace_back ([&] {
+      water = read_field<terrain::WaterSheets> (
+        file_in (directory, "water.arrows"), domain);
+    });
+    load_tasks.emplace_back ([&] {
+      topology_ok =
+        read_flood (topology, flood, cells, play_only) &&
+        read_lakes (topology, lakes, cells, play_only) && read_drainage () &&
+        read_rivers (topology, rivers, cells, lakes.domain ().size ()) &&
+        read_trails (topology, trails, cells, play_only);
+      if (topology_ok)
+        roads_ok = read_roads (topology, roads, cells);
+    });
+    if (!play_only) {
+      load_tasks.emplace_back ([&] {
+        flood_surface = read_field<terrain::FloodSurface> (
+          file_in (directory, "flood.arrows"), domain);
+      });
+      load_tasks.emplace_back ([&] {
+        drainage_readings = read_field<terrain::DrainageReadings> (
+          file_in (directory, "drainage.arrows"), domain);
+      });
+      load_tasks.emplace_back ([&] {
+        trail_use = read_field<terrain::TrailUseMap> (
+          file_in (directory, "trail-use.arrows"), domain);
+      });
+    }
+    load_tasks.emplace_back ([&] {
+      forest =
+        try_load_forest_plan (forest_path, forest_seed, forest_period (domain));
+    });
+    run_tasks_parallel (load_tasks);
+
+    if (!surface)
+      return rejected ("surface.arrows");
+    log_memory_phase ("cache.surface");
+
+    if (!play_only) {
+      if (!flood_surface)
+        return rejected ("flood.arrows");
+      flood.surface = std::move (*flood_surface);
+      log_memory_phase ("cache.flood");
+      if (!drainage_readings)
+        return rejected ("drainage.arrows");
+      drainage.readings = std::move (*drainage_readings);
+      log_memory_phase ("cache.drainage");
+    }
+
+    if (!water)
+      return rejected ("water.arrows");
+    log_memory_phase ("cache.water");
+
+    if (play_only && !forest) {
+      // Release the masked readings before reloading the full bundle so old
+      // and new columns do not overlap in memory.
+      readings.reset ();
+      readings = read_field<map::SurfaceReadings> (
+        file_in (directory, "readings.arrows"), domain);
+    }
+    if (!readings)
+      return rejected ("readings.arrows");
+    log_memory_phase ("cache.readings");
+
+    if (!play_only) {
+      if (!trail_use)
+        return rejected ("trail-use.arrows");
+      trails.use = std::move (*trail_use);
+      log_memory_phase ("cache.trail-use");
+    }
+
+    if (!topology_ok)
       return rejected ("topology.bin");
-    terrain::RoadNetwork roads;
-    if (!read_roads (topology, roads, cells))
+    if (!roads_ok)
       return rejected ("topology.bin roads");
 
     if (!forest) {
@@ -970,28 +1046,36 @@ namespace moppe::game {
     const auto partial = [&temporary] (const char* name) {
       return temporary.path () / name;
     };
-    save_bundle (world.surface (), partial ("surface.arrows"));
     const auto& [flood, lakes, drainage, rivers] = world.hydrology ();
-    save_bundle (flood.surface, partial ("flood.arrows"));
-    save_bundle (drainage.readings, partial ("drainage.arrows"));
-    save_bundle (world.water_surface (), partial ("water.arrows"));
-    save_bundle (world.readings (), partial ("readings.arrows"));
-    save_bundle (world.trails ().use, partial ("trail-use.arrows"));
-    save_forest_plan (world.forest (),
-                      world.recipe ().seed ().value ^ 0xa34c91e5U,
-                      partial ("forest-plan.bin").string ());
-
-    {
-      BinaryWriter topology (partial ("topology.bin"));
-      write_recipe (topology, world.recipe ());
-      write_flood (topology, flood);
-      write_lakes (topology, lakes);
-      topology.ids (drainage.receiver);
-      write_rivers (topology, rivers);
-      write_trails (topology, world.trails ());
-      write_roads (topology, world.roads ());
-      topology.finish ();
-    }
+    // Order largest files first so dynamic work-stealing balances I/O across
+    // threads. Each task streams straight from existing memory into its own
+    // file inside `temporary.path ()`, so concurrent writes are order-
+    // independent and keep peak memory flat.
+    const std::array<std::function<void ()>, 8> save_tasks {
+      [&] { save_bundle (world.readings (), partial ("readings.arrows")); },
+      [&] { save_bundle (world.surface (), partial ("surface.arrows")); },
+      [&] { save_bundle (world.water_surface (), partial ("water.arrows")); },
+      [&] {
+        BinaryWriter topology (partial ("topology.bin"));
+        write_recipe (topology, world.recipe ());
+        write_flood (topology, flood);
+        write_lakes (topology, lakes);
+        topology.ids (drainage.receiver);
+        write_rivers (topology, rivers);
+        write_trails (topology, world.trails ());
+        write_roads (topology, world.roads ());
+        topology.finish ();
+      },
+      [&] { save_bundle (flood.surface, partial ("flood.arrows")); },
+      [&] { save_bundle (drainage.readings, partial ("drainage.arrows")); },
+      [&] { save_bundle (world.trails ().use, partial ("trail-use.arrows")); },
+      [&] {
+        save_forest_plan (world.forest (),
+                          world.recipe ().seed ().value ^ 0xa34c91e5U,
+                          partial ("forest-plan.bin").string ());
+      },
+    };
+    run_tasks_parallel (save_tasks);
     // First try to publish without disturbing another writer's cache.
     std::error_code error;
     std::filesystem::rename (temporary.path (), directory, error);
