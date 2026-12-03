@@ -108,12 +108,11 @@ namespace moppe::game {
     // Maps a screen position (HUD points, y down, relative to the safe area)
     // inside the unfolded map's neatline to the nearest world plan position to
     // `reference`. Returns std::nullopt when closed or outside the neatline.
-    std::optional<plan_position_t>
-    pick (points_t x,
-          points_t y,
-          points_t width,
-          points_t height,
-          const position_t& reference) const;
+    std::optional<plan_position_t> pick (points_t x,
+                                         points_t y,
+                                         points_t width,
+                                         points_t height,
+                                         const position_t& reference) const;
 
     // Optional mouse hover target drawn on the unfolded sheet: screen position
     // in HUD points and a short elevation/water label beside the crosshair.

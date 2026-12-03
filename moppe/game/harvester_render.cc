@@ -33,8 +33,7 @@ namespace moppe::game {
                               pose.scale.numerical_value_in (one));
       }
 
-      Mat4 crane_boom_frame (const CarPose& pose,
-                             const HarvesterEquip& equip) {
+      Mat4 crane_boom_frame (const CarPose& pose, const HarvesterEquip& equip) {
         namespace m = harvester_model;
         return machine_frame (pose) * Mat4::translation (m::crane_base) *
                Mat4::rotation (-equip.crane_yaw, Vec3 (0.0f, 1.0f, 0.0f)) *
@@ -96,8 +95,7 @@ namespace moppe::game {
                               meters_t r1,
                               DisplayColor bark,
                               DisplayColor cut_wood) {
-        const displacement_t span =
-          quantity_cast<isq::displacement> (p1 - p0);
+        const displacement_t span = quantity_cast<isq::displacement> (p1 - p0);
         if (span.magnitude () < 0.05f * u::m)
           return;
         const direction_t axis = direction_of (span);
@@ -105,8 +103,8 @@ namespace moppe::game {
           std::fabs (static_cast<float> (direction_value (axis)[1])) < 0.9f
             ? unit_direction (Vec3 (0.0f, 1.0f, 0.0f))
             : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
-        const direction_t u_dir = unit_direction (normalized (
-          cross (direction_value (axis), direction_value (ref))));
+        const direction_t u_dir = unit_direction (
+          normalized (cross (direction_value (axis), direction_value (ref))));
         const direction_t v_dir = unit_direction (
           cross (direction_value (axis), direction_value (u_dir)));
 
@@ -121,8 +119,10 @@ namespace moppe::game {
             direction_value (u_dir) * std::cos (radians_value (ang)) +
             direction_value (v_dir) * std::sin (radians_value (ang)));
           norms[i] = radial;
-          ring0[i] = p0 + quantity_cast<isq::position_vector> (along (radial, r0));
-          ring1[i] = p1 + quantity_cast<isq::position_vector> (along (radial, r1));
+          ring0[i] =
+            p0 + quantity_cast<isq::position_vector> (along (radial, r0));
+          ring1[i] =
+            p1 + quantity_cast<isq::position_vector> (along (radial, r1));
         }
 
         dl.begin (render::Prim::Triangles);
@@ -172,14 +172,14 @@ namespace moppe::game {
           std::fabs (static_cast<float> (direction_value (axis)[1])) < 0.9f
             ? unit_direction (Vec3 (0.0f, 1.0f, 0.0f))
             : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
-        const direction_t u_dir = unit_direction (normalized (
-          cross (direction_value (axis), direction_value (ref))));
+        const direction_t u_dir = unit_direction (
+          normalized (cross (direction_value (axis), direction_value (ref))));
         const direction_t v_dir = unit_direction (
           cross (direction_value (axis), direction_value (u_dir)));
-        const position_t base =
-          tip - quantity_cast<isq::position_vector> (along (axis, radius * 0.6f));
-        const position_t apex =
-          tip + quantity_cast<isq::position_vector> (along (axis, radius * 1.45f));
+        const position_t base = tip - quantity_cast<isq::position_vector> (
+                                        along (axis, radius * 0.6f));
+        const position_t apex = tip + quantity_cast<isq::position_vector> (
+                                        along (axis, radius * 1.45f));
         constexpr int sides = 6;
         std::array<position_t, sides> rim {};
         for (int i = 0; i < sides; ++i) {
@@ -188,8 +188,8 @@ namespace moppe::game {
           const direction_t radial = unit_direction (
             direction_value (u_dir) * std::cos (radians_value (ang)) +
             direction_value (v_dir) * std::sin (radians_value (ang)));
-          rim[i] = base +
-                   quantity_cast<isq::position_vector> (along (radial, radius));
+          rim[i] =
+            base + quantity_cast<isq::position_vector> (along (radial, radius));
         }
         dl.begin (render::Prim::Triangles);
         dl.color (foliage);
@@ -286,29 +286,26 @@ namespace moppe::game {
       .knee_out = 0.14f * scale_factor[one],
     };
 
-    const HarvesterMeshes& meshes =
-      model_mesh::styled_cache<HarvesterMeshes> (
-        model_mesh::active_vehicle_style (),
-        [&r] (const VehiclePaint* style) {
-          return HarvesterMeshes {
-            .car =
-              CarMeshes {
-                .body = { { model_mesh::bake_body (r, m::body, style) },
-                          { model_mesh::bake (r, m::seats) },
-                          { model_mesh::bake (r, m::column) } },
-                .steering_wheel = model_mesh::bake (r, m::steering_wheel),
-                .wheel = model_mesh::bake_wheel (r, m::wheel, style),
-                .draw_rear_wheels = false,
-                .glass = { { model_mesh::bake (r, m::glass) } },
-              },
-            .bogie_wheel = model_mesh::bake_wheel (r, m::bogie_wheel, style),
-            .bogie_track = model_mesh::bake (r, m::bogie_track),
-            .crane_boom = model_mesh::bake_body (r, m::crane_boom, style),
-            .crane_stick = model_mesh::bake_body (r, m::crane_stick, style),
-            .harvester_head =
-              model_mesh::bake_body (r, m::harvester_head, style),
-          };
-        });
+    const HarvesterMeshes& meshes = model_mesh::styled_cache<HarvesterMeshes> (
+      model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
+        return HarvesterMeshes {
+          .car =
+            CarMeshes {
+              .body = { { model_mesh::bake_body (r, m::body, style) },
+                        { model_mesh::bake (r, m::seats) },
+                        { model_mesh::bake (r, m::column) } },
+              .steering_wheel = model_mesh::bake (r, m::steering_wheel),
+              .wheel = model_mesh::bake_wheel (r, m::wheel, style),
+              .draw_rear_wheels = false,
+              .glass = { { model_mesh::bake (r, m::glass) } },
+            },
+          .bogie_wheel = model_mesh::bake_wheel (r, m::bogie_wheel, style),
+          .bogie_track = model_mesh::bake (r, m::bogie_track),
+          .crane_boom = model_mesh::bake_body (r, m::crane_boom, style),
+          .crane_stick = model_mesh::bake_body (r, m::crane_stick, style),
+          .harvester_head = model_mesh::bake_body (r, m::harvester_head, style),
+        };
+      });
 
     // Single-operator forestry cab.
     const JeepRiders riders {
@@ -330,18 +327,16 @@ namespace moppe::game {
       const int idx = left ? 2 : 3;
       const Vec3 pivot = displacement_value (model.wheels[idx]) -
                          Vec3 (0.0f, meters_value (pose.wheel_drop[idx]), 0.0f);
-      const Mat4 mirror =
-        left ? Mat4::rotation (about, Vec3 (0.0f, 1.0f, 0.0f))
-             : Mat4::identity ();
+      const Mat4 mirror = left ? Mat4::rotation (about, Vec3 (0.0f, 1.0f, 0.0f))
+                               : Mat4::identity ();
       const Mat4 bogie_frame = frame * Mat4::translation (pivot) * mirror;
       r.draw_mesh (*meshes.bogie_track, bogie_frame, ++bogie_id);
       const radians_t roll = left ? -bogie_spin : bogie_spin;
       for (const meters_t z_off : { bogie_half_span, -bogie_half_span }) {
         const Mat4 w_frame =
           bogie_frame *
-          Mat4::translation (Vec3 (0.0f,
-                                   meters_value (bogie_drop),
-                                   meters_value (z_off))) *
+          Mat4::translation (
+            Vec3 (0.0f, meters_value (bogie_drop), meters_value (z_off))) *
           Mat4::rotation (roll, Vec3 (1.0f, 0.0f, 0.0f));
         r.draw_mesh (*meshes.bogie_wheel, w_frame, ++bogie_id);
       }
@@ -425,7 +420,8 @@ namespace moppe::game {
     using namespace harvester_parts;
     const DisplayColor cut_wood (0.91f, 0.80f, 0.58f);
     for (const CutStump& stump : equip.stumps) {
-      const meters_t rad = std::clamp (stump.radius, 0.16f * u::m, 0.42f * u::m);
+      const meters_t rad =
+        std::clamp (stump.radius, 0.16f * u::m, 0.42f * u::m);
       const position_t p0 =
         position (position_value (stump.root) - Vec3 (0.0f, 0.12f, 0.0f));
       const position_t p1 =
@@ -435,10 +431,10 @@ namespace moppe::game {
     }
     for (const GroundLog& log : equip.ground_logs) {
       const meters_t half = log.length * 0.5f;
-      const position_t p0 =
-        log.centre - quantity_cast<isq::position_vector> (along (log.axis, half));
-      const position_t p1 =
-        log.centre + quantity_cast<isq::position_vector> (along (log.axis, half));
+      const position_t p0 = log.centre - quantity_cast<isq::position_vector> (
+                                           along (log.axis, half));
+      const position_t p1 = log.centre + quantity_cast<isq::position_vector> (
+                                           along (log.axis, half));
       emit_log_cylinder (dl,
                          p0,
                          p1,
@@ -490,18 +486,10 @@ namespace moppe::game {
         (0.22f + 0.20f * k.numerical_value_in (one)) * u::m;
       const meters_t bloom_r =
         (0.65f + 0.78f * k.numerical_value_in (one)) * u::m;
-      emit_halo (dl,
-                 camera,
-                 at,
-                 core_r,
-                 DisplayColor (1.0f, 0.86f, 0.34f),
-                 0.82f * k);
-      emit_halo (dl,
-                 camera,
-                 at,
-                 bloom_r,
-                 DisplayColor (1.0f, 0.48f, 0.04f),
-                 0.32f * k);
+      emit_halo (
+        dl, camera, at, core_r, DisplayColor (1.0f, 0.86f, 0.34f), 0.82f * k);
+      emit_halo (
+        dl, camera, at, bloom_r, DisplayColor (1.0f, 0.48f, 0.04f), 0.32f * k);
     };
     draw_amber (m::beacon, amber_l);
     draw_amber (m::beacon_r, amber_r);

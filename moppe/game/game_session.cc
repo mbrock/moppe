@@ -824,10 +824,10 @@ namespace moppe::game {
       const mov::Car& pickup = session.pickup ();
       const position_t behind =
         pickup.point (displacement (Vec3 (0.0f, 0.0f, -4.6f)));
-      const direction_t heading = unit_direction (normalized (Vec3 (
-        static_cast<float> (direction_value (pickup.forward ())[0]),
-        0.0f,
-        static_cast<float> (direction_value (pickup.forward ())[2]))));
+      const direction_t heading = unit_direction (normalized (
+        Vec3 (static_cast<float> (direction_value (pickup.forward ())[0]),
+              0.0f,
+              static_cast<float> (direction_value (pickup.forward ())[2]))));
       session.jeep ().place (behind, heading);
     }
     if (const std::optional<Machine> from = driven_machine (logic.m_doing))
@@ -1313,9 +1313,9 @@ namespace moppe::game {
     CameraRig rig;
     switch (m_logic.m_doing.way) {
     case Doing::Way::foot:
-      rig.eye = m_walker.eye_position () +
-                quantity_cast<isq::position_vector> (
-                  along (m_walker.heading (), 0.12f * u::m));
+      rig.eye =
+        m_walker.eye_position () + quantity_cast<isq::position_vector> (
+                                     along (m_walker.heading (), 0.12f * u::m));
       rig.ahead = m_walker.heading ();
       rig.pivot = moppe::position (position_value (m_walker.position ()) +
                                    Vec3 (0, 1.35f, 0));
@@ -2275,10 +2275,9 @@ namespace moppe::game {
     if (driving_rally) {
       logic.m_odometer += length (velocity_value (rally.velocity ())) *
                           seconds_value (elapsed) * u::m;
-      const speed_t slide =
-        std::fabs (dot (velocity_value (rally.velocity ()),
-                        direction_value (rally.left ()))) *
-        (u::m / u::s);
+      const speed_t slide = std::fabs (dot (velocity_value (rally.velocity ()),
+                                            direction_value (rally.left ()))) *
+                            (u::m / u::s);
       if (rally.grounded () && slide > 1.8f * (u::m / u::s))
         session.dust ().emit (
           rally.point (displacement (Vec3 (0, -0.26f, -1.32f))),

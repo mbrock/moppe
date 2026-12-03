@@ -81,16 +81,14 @@ namespace moppe::game::model_mesh {
     };
 
     PaintHsv rgb_to_hsv (const Vec3& c) noexcept {
-      const proportion_t hi =
-        std::max ({ static_cast<float> (c[0]),
-                    static_cast<float> (c[1]),
-                    static_cast<float> (c[2]) }) *
-        proportion[one];
-      const proportion_t lo =
-        std::min ({ static_cast<float> (c[0]),
-                    static_cast<float> (c[1]),
-                    static_cast<float> (c[2]) }) *
-        proportion[one];
+      const proportion_t hi = std::max ({ static_cast<float> (c[0]),
+                                          static_cast<float> (c[1]),
+                                          static_cast<float> (c[2]) }) *
+                              proportion[one];
+      const proportion_t lo = std::min ({ static_cast<float> (c[0]),
+                                          static_cast<float> (c[1]),
+                                          static_cast<float> (c[2]) }) *
+                              proportion[one];
       const proportion_t chroma = hi - lo;
       degrees_t hue = 0.0f * u::deg;
       if (chroma > 1e-4f * proportion[one]) {
@@ -462,9 +460,8 @@ namespace moppe::game::model_mesh {
     dl.worn (-1.0f);
   }
 
-  render::MeshPtr bake (render::Renderer& r,
-                        const Mesh& mesh,
-                        const PaintStyle* style) {
+  render::MeshPtr
+  bake (render::Renderer& r, const Mesh& mesh, const PaintStyle* style) {
     render::DrawList dl;
     record (dl, mesh, false, style);
     return r.create_mesh (dl);

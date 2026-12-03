@@ -58,9 +58,8 @@ namespace moppe {
     }
 
     void MoppeGame::sync_pointer_capture () const {
-      platform::set_pointer_captured (!m_pointer_free &&
-                                      !m_heads_up.map.open () &&
-                                      !m_customizer.open ());
+      platform::set_pointer_captured (
+        !m_pointer_free && !m_heads_up.map.open () && !m_customizer.open ());
     }
 
     void MoppeGame::open_customizer (bool startup, CustomizerScreen::Tab tab) {
@@ -85,8 +84,9 @@ namespace moppe {
       if (action.avatar_changed)
         m_company.outfit = m_customization.avatar.nearest_outfit ();
       if (action.vehicle_changed)
-        m_customizer.stage_vehicle (
-          session (), world_ground (), m_customization.vehicle.starting_vehicle);
+        m_customizer.stage_vehicle (session (),
+                                    world_ground (),
+                                    m_customization.vehicle.starting_vehicle);
       if (action.finished) {
         m_customizer.finish (session (), world_ground (), m_customization);
         sync_pointer_capture ();
@@ -95,10 +95,8 @@ namespace moppe {
       }
     }
 
-    void MoppeGame::pointer_move (points_t x,
-                                  points_t y,
-                                  points_t dx,
-                                  points_t dy) {
+    void
+    MoppeGame::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
       m_heads_up.map_pointer = std::pair { x, y };
       if (m_ready && m_customizer.open ()) {
         const platform::Insets safe_insets = platform::safe_insets ();
@@ -168,9 +166,8 @@ namespace moppe {
       session ().clear_controls ();
       session ().settle_camera (surface ());
       m_teleport_cut = true;
-      std::cerr << "moppe: map: teleported to "
-                << meters_value (x_of (*target)) << ", "
-                << meters_value (z_of (*target)) << '\n';
+      std::cerr << "moppe: map: teleported to " << meters_value (x_of (*target))
+                << ", " << meters_value (z_of (*target)) << '\n';
     }
 
     void MoppeGame::tick (seconds_t interval) {
@@ -509,13 +506,11 @@ namespace moppe {
               terrain::surface_elevation_value (wg.elevation (spot)) * u::m;
             const meters_t rad =
               std::clamp (tree.radius, 0.14f * u::m, 0.26f * u::m);
-            const Vec3 flat (direction_value (axis)[0],
-                             0.0f,
-                             direction_value (axis)[2]);
+            const Vec3 flat (
+              direction_value (axis)[0], 0.0f, direction_value (axis)[2]);
             const direction_t flat_axis =
-              length2 (flat) > 1e-4f
-                ? unit_direction (normalized (flat))
-                : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+              length2 (flat) > 1e-4f ? unit_direction (normalized (flat))
+                                     : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
             m_harvester_equip.ground_logs.push_back (GroundLog {
               .centre = at_height (spot, gy + rad),
               .axis = flat_axis,
@@ -585,13 +580,14 @@ namespace moppe {
               if (m_harvester_equip.held_tree) {
                 const position_t drop_pt =
                   harvester_head_position (hpose, m_harvester_equip);
-                drop_log_at (drop_pt, harvester.left (),
-                             *m_harvester_equip.held_tree);
+                drop_log_at (
+                  drop_pt, harvester.left (), *m_harvester_equip.held_tree);
                 m_harvester_equip.held_tree.reset ();
               } else if (!m_harvester_equip.bunk_logs.empty ()) {
                 const position_t behind =
                   harvester.point (displacement (Vec3 (1.8f, 0.0f, -1.6f)));
-                drop_log_at (behind, harvester.forward (),
+                drop_log_at (behind,
+                             harvester.forward (),
                              m_harvester_equip.bunk_logs.back ());
                 m_harvester_equip.bunk_logs.pop_back ();
               }
@@ -612,8 +608,8 @@ namespace moppe {
               } else {
                 const position_t drop_pt =
                   harvester_head_position (hpose, m_harvester_equip);
-                drop_log_at (drop_pt, harvester.left (),
-                             *m_harvester_equip.held_tree);
+                drop_log_at (
+                  drop_pt, harvester.left (), *m_harvester_equip.held_tree);
               }
               m_harvester_equip.held_tree.reset ();
               m_harvester_equip.cutting = false;
@@ -624,18 +620,17 @@ namespace moppe {
               logic ().m_look_idle = 0.0f * u::s;
               if (best_tree && !harvester_demo) {
                 m_harvester_equip.target_tree = best_tree->tree_index;
-                m_harvester_equip.cut_progress = std::min (
-                  1.0f * proportion[one],
-                  m_harvester_equip.cut_progress +
-                    (dt / (0.75f * u::s)).numerical_value_in (one) *
-                      proportion[one]);
+                m_harvester_equip.cut_progress =
+                  std::min (1.0f * proportion[one],
+                            m_harvester_equip.cut_progress +
+                              (dt / (0.75f * u::s)).numerical_value_in (one) *
+                                proportion[one]);
                 const position_t saw_spot = position (
                   position_value (best_tree->root) + Vec3 (0.0f, 0.65f, 0.0f));
-                session ().dust ().emit (
-                  saw_spot,
-                  velocity (Vec3 (0.0f, 2.2f, 0.0f)),
-                  4,
-                  DisplayColor (0.90f, 0.74f, 0.40f));
+                session ().dust ().emit (saw_spot,
+                                         velocity (Vec3 (0.0f, 2.2f, 0.0f)),
+                                         4,
+                                         DisplayColor (0.90f, 0.74f, 0.40f));
                 if (m_harvester_equip.cut_progress >= 1.0f * proportion[one]) {
                   const std::uint32_t tid = best_tree->tree_index;
                   m_trunk_field.remove_tree (tid);
@@ -650,19 +645,16 @@ namespace moppe {
                     m_harvester_equip.stumps.erase (
                       m_harvester_equip.stumps.begin ());
                   m_harvester_equip.held_tree = CarriedTree {
-                    .length =
-                      std::clamp (best_tree->height * 0.32f,
-                                  4.0f * u::m,
-                                  6.0f * u::m),
-                    .radius =
-                      std::clamp (best_tree->radius, 0.16f * u::m, 0.28f * u::m),
+                    .length = std::clamp (
+                      best_tree->height * 0.32f, 4.0f * u::m, 6.0f * u::m),
+                    .radius = std::clamp (
+                      best_tree->radius, 0.16f * u::m, 0.28f * u::m),
                     .species = best_tree->species,
                   };
-                  session ().dust ().emit (
-                    saw_spot,
-                    velocity (Vec3 (0.0f, 3.2f, 0.0f)),
-                    12,
-                    DisplayColor (0.92f, 0.76f, 0.42f));
+                  session ().dust ().emit (saw_spot,
+                                           velocity (Vec3 (0.0f, 3.2f, 0.0f)),
+                                           12,
+                                           DisplayColor (0.92f, 0.76f, 0.42f));
                   m_harvester_equip.cut_progress = 0.0f * proportion[one];
                   m_harvester_equip.target_tree.reset ();
                   m_harvester_equip.cutting = false;
@@ -686,12 +678,11 @@ namespace moppe {
             }
 
             const radians_t target_yaw =
-              harvester_demo
-                ? 0.22f * u::rad
-                : (m_harvester_equip.cutting && best_tree)
-                    ? best_yaw
-                    : std::clamp (
-                        logic ().m_look_yaw, -1.10f * u::rad, 1.10f * u::rad);
+              harvester_demo ? 0.22f * u::rad
+              : (m_harvester_equip.cutting && best_tree)
+                ? best_yaw
+                : std::clamp (
+                    logic ().m_look_yaw, -1.10f * u::rad, 1.10f * u::rad);
             const radians_t target_boom =
               m_harvester_equip.cutting     ? -0.20f * u::rad
               : m_harvester_equip.held_tree ? 0.18f * u::rad

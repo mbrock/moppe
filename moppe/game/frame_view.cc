@@ -134,10 +134,10 @@ namespace moppe::game {
   CarPose jeep_in_pickup_pose (const CarPose& pickup) {
     const direction_t ahead =
       unit_direction (normalized (direction_value (pickup.forward)));
-    const direction_t left = unit_direction (
-      normalized (cross (direction_value (pickup.up), direction_value (ahead))));
-    const direction_t up = unit_direction (
-      cross (direction_value (ahead), direction_value (left)));
+    const direction_t left = unit_direction (normalized (
+      cross (direction_value (pickup.up), direction_value (ahead))));
+    const direction_t up =
+      unit_direction (cross (direction_value (ahead), direction_value (left)));
     const meters_t ox =
       static_cast<float> (displacement_value (pickup_bed_jeep_offset)[0]) *
       u::m;
@@ -148,8 +148,7 @@ namespace moppe::game {
       static_cast<float> (displacement_value (pickup_bed_jeep_offset)[2]) *
       u::m;
     const position_t at =
-      pickup.position +
-      quantity_cast<isq::position_vector> (along (left, ox)) +
+      pickup.position + quantity_cast<isq::position_vector> (along (left, ox)) +
       quantity_cast<isq::position_vector> (along (up, oy)) +
       quantity_cast<isq::position_vector> (along (ahead, oz));
     return {
@@ -479,9 +478,9 @@ namespace moppe::game {
         result.actors.walker->canteen = CanteenPose {
           .mode = CanteenPose::Mode::drinking,
           .filtered = true,
-          .progress = (drink_age / Canteen::drink_duration)
-                        .numerical_value_in (one) *
-                      proportion[one],
+          .progress =
+            (drink_age / Canteen::drink_duration).numerical_value_in (one) *
+            proportion[one],
         };
       } else if (canteen.state == Canteen::State::filtering) {
         result.actors.walker->canteen = CanteenPose {

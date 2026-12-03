@@ -55,8 +55,8 @@ namespace moppe {
             // The headlight's lens is unlit in the model; a soft additive
             // halo around it is what the bloom pass picks up.
             render::DrawList dl;
-            const auto body_style =
-              model_mesh::paint_style_for (style, model_mesh::PaintTarget::Body);
+            const auto body_style = model_mesh::paint_style_for (
+              style, model_mesh::PaintTarget::Body);
             model_mesh::record (dl,
                                 bike_model::steering,
                                 false,

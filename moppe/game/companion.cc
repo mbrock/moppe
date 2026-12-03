@@ -376,9 +376,9 @@ namespace moppe::game {
 
     void put_dir_i16 (Writer& out, const direction_t& dir) {
       for (int i = 0; i < 3; ++i)
-        out.put (pack_i16 ((static_cast<float> (direction_value (dir)[i]) *
-                            32767.0f) *
-                           scale_factor[one]));
+        out.put (
+          pack_i16 ((static_cast<float> (direction_value (dir)[i]) * 32767.0f) *
+                    scale_factor[one]));
     }
 
     direction_t get_dir_i16 (Reader& in, const direction_t& otherwise) {
@@ -389,9 +389,10 @@ namespace moppe::game {
       const scale_factor_t x = unpack ();
       const scale_factor_t y = unpack ();
       const scale_factor_t z = unpack ();
-      const direction_t raw = unit_direction (Vec3 (x.numerical_value_in (one),
-                                                    y.numerical_value_in (one),
-                                                    z.numerical_value_in (one)));
+      const direction_t raw =
+        unit_direction (Vec3 (x.numerical_value_in (one),
+                              y.numerical_value_in (one),
+                              z.numerical_value_in (one)));
       const scale_factor_t size =
         length (direction_value (raw)) * scale_factor[one];
       if (size < 1e-3f * scale_factor[one])
@@ -405,16 +406,17 @@ namespace moppe::game {
       put_dir_i16 (out, car.forward);
       put_dir_i16 (out, car.up);
       for (const meters_t drop : car.wheel_drop)
-        out.put (pack_i16 ((meters_value (drop) * 10000.0f) * scale_factor[one]));
+        out.put (
+          pack_i16 ((meters_value (drop) * 10000.0f) * scale_factor[one]));
       out.put (
         pack_i16 ((radians_value (car.steer) * 10000.0f) * scale_factor[one]));
-      out.put (pack_i16 (
-        (std::remainder (radians_value (car.wheel_spin), 6.2831853f) *
-         (32767.0f / 3.14159265f)) *
-        scale_factor[one]));
+      out.put (
+        pack_i16 ((std::remainder (radians_value (car.wheel_spin), 6.2831853f) *
+                   (32767.0f / 3.14159265f)) *
+                  scale_factor[one]));
       for (int i = 0; i < 3; ++i)
-        out.put (pack_i16 (
-          (velocity_value (car.velocity)[i] * 100.0f) * scale_factor[one]));
+        out.put (pack_i16 ((velocity_value (car.velocity)[i] * 100.0f) *
+                           scale_factor[one]));
     }
 
     void put (Writer& out, Machine, const HelicopterPose& heli) {
@@ -491,12 +493,12 @@ namespace moppe::game {
       car.forward = get_dir_i16 (in, unit_direction (Vec3 (0, 0, 1)));
       car.up = get_dir_i16 (in, unit_direction (Vec3 (0, 1, 0)));
       for (meters_t& drop : car.wheel_drop)
-        drop = std::clamp (static_cast<float> (in.get<std::int16_t> ()) *
-                             1e-4f,
-                           -0.5f, 0.5f) *
+        drop = std::clamp (static_cast<float> (in.get<std::int16_t> ()) * 1e-4f,
+                           -0.5f,
+                           0.5f) *
                u::m;
-      car.steer = (static_cast<float> (in.get<std::int16_t> ()) * 1e-4f) *
-                  u::rad;
+      car.steer =
+        (static_cast<float> (in.get<std::int16_t> ()) * 1e-4f) * u::rad;
       car.wheel_spin = (static_cast<float> (in.get<std::int16_t> ()) *
                         (3.14159265f / 32767.0f)) *
                        u::rad;

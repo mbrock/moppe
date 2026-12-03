@@ -598,10 +598,9 @@ namespace moppe::game {
       Vec3 (static_cast<float> (direction_value (walker.heading ())[0]),
             0.0f,
             static_cast<float> (direction_value (walker.heading ())[2])));
-    const direction_t ahead =
-      level_ahead.magnitude () > 1e-3f * u::m
-        ? direction_of (level_ahead)
-        : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    const direction_t ahead = level_ahead.magnitude () > 1e-3f * u::m
+                                ? direction_of (level_ahead)
+                                : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
     const meters_t sea = around.world->water_level;
     constexpr meters_t min_scoop_depth = 0.06f * u::m;
     constexpr meters_t max_scoop_reach = 4.2f * u::m;

@@ -90,9 +90,8 @@ namespace moppe::game::model_mesh {
                         const Mesh& mesh,
                         const PaintStyle* style = nullptr);
 
-  render::MeshPtr bake_body (render::Renderer& r,
-                             const Mesh& mesh,
-                             const VehiclePaint* custom);
+  render::MeshPtr
+  bake_body (render::Renderer& r, const Mesh& mesh, const VehiclePaint* custom);
 
   render::MeshPtr bake_wheel (render::Renderer& r,
                               const Mesh& mesh,

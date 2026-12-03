@@ -99,9 +99,10 @@ namespace moppe::game {
       const points_t gap = 4.0f * u::pt;
       const points_t total_gap =
         static_cast<float> (count > 1 ? count - 1 : 0) * gap;
-      const points_t sw = std::min (
-        28.0f * u::pt,
-        (l.content_w - total_gap) / static_cast<float> (std::max<std::size_t> (1, count)));
+      const points_t sw =
+        std::min (28.0f * u::pt,
+                  (l.content_w - total_gap) /
+                    static_cast<float> (std::max<std::size_t> (1, count)));
       const points_t sh =
         std::clamp (l.row_step - 22.0f * u::pt, 16.0f * u::pt, 24.0f * u::pt);
       return { l.content_x + static_cast<float> (idx) * (sw + gap),
@@ -110,9 +111,8 @@ namespace moppe::game {
                sh };
     }
 
-    Rect finish_pill_rect (const PanelLayout& l,
-                           int row,
-                           std::size_t idx) noexcept {
+    Rect
+    finish_pill_rect (const PanelLayout& l, int row, std::size_t idx) noexcept {
       const points_t y = l.rows_top + static_cast<float> (row) * l.row_step;
       const points_t gap = 6.0f * u::pt;
       const points_t pw = (l.content_w - 2.0f * gap) / 3.0f;
@@ -171,8 +171,8 @@ namespace moppe::game {
     render::TextStyle ui_style (points_t size,
                                 DisplayColor colour,
                                 opacity_t alpha,
-                                scale_factor_t tracking =
-                                  0.0f * scale_factor[one]) {
+                                scale_factor_t tracking = 0.0f *
+                                                          scale_factor[one]) {
       render::TextStyle s;
       s.size = points_value (size);
       s.red = colour.red;
@@ -191,9 +191,8 @@ namespace moppe::game {
       return 0;
     }
 
-    std::size_t wrap_step (std::size_t current,
-                           int delta,
-                           std::size_t count) noexcept {
+    std::size_t
+    wrap_step (std::size_t current, int delta, std::size_t count) noexcept {
       if (count == 0)
         return 0;
       const int n = static_cast<int> (count);
@@ -240,7 +239,8 @@ namespace moppe::game {
 
     direction_t horizontal_unit (const direction_t& raw,
                                  const direction_t& fallback) noexcept {
-      const Vec3 flat (direction_value (raw)[0], 0.0f, direction_value (raw)[2]);
+      const Vec3 flat (
+        direction_value (raw)[0], 0.0f, direction_value (raw)[2]);
       if (length2 (flat) > 1e-6f)
         return unit_direction (normalized (flat));
       return fallback;
@@ -249,12 +249,12 @@ namespace moppe::game {
     direction_t rotate_y (const direction_t& d, radians_t angle) noexcept {
       const proportion_t c = libm::cos (angle) * proportion[one];
       const proportion_t s = libm::sin (angle) * proportion[one];
-      return unit_direction (Vec3 (
-        direction_value (d)[0] * c.numerical_value_in (one) +
-          direction_value (d)[2] * s.numerical_value_in (one),
-        0.0f,
-        -direction_value (d)[0] * s.numerical_value_in (one) +
-          direction_value (d)[2] * c.numerical_value_in (one)));
+      return unit_direction (
+        Vec3 (direction_value (d)[0] * c.numerical_value_in (one) +
+                direction_value (d)[2] * s.numerical_value_in (one),
+              0.0f,
+              -direction_value (d)[0] * s.numerical_value_in (one) +
+                direction_value (d)[2] * c.numerical_value_in (one)));
     }
 
     position_t ground_at (const WorldGround& ground,
@@ -307,11 +307,11 @@ namespace moppe::game {
     const direction_t cam_right =
       unit_direction (cross (Vec3 (0, 1, 0), direction_value (m_showcase_fwd)));
     const meters_t side = vehicle_showcase_offset_right (machine);
-    const meters_t back = (machine == Machine::fire_truck ||
-                           machine == Machine::harvester ||
-                           machine == Machine::helicopter)
-                            ? 2.2f * u::m
-                            : 1.4f * u::m;
+    const meters_t back =
+      (machine == Machine::fire_truck || machine == Machine::harvester ||
+       machine == Machine::helicopter)
+        ? 2.2f * u::m
+        : 1.4f * u::m;
     const position_t ideal =
       m_hiker_pos +
       quantity_cast<isq::position_vector> (along (cam_right, side)) -
@@ -328,14 +328,16 @@ namespace moppe::game {
       if constexpr (std::is_constructible_v<SavedMachineState, State>) {
         m_saved_state = body.state ();
         if constexpr (std::same_as<Body, mov::Vehicle>) {
-          const mov::BikeRig& rig = m == Machine::mountain_bike
-                                      ? mov::mountain_bike_rig
-                                    : m == Machine::long_john ? mov::long_john_rig
-                                                              : mov::trail90_rig;
+          const mov::BikeRig& rig =
+            m == Machine::mountain_bike ? mov::mountain_bike_rig
+            : m == Machine::long_john   ? mov::long_john_rig
+                                        : mov::trail90_rig;
           body.set_heading (direction_value (m_vehicle_fwd));
           body.reset (position_value (
             ground_at (ground, clear, rig.ride_height () + 0.04f * u::m)));
-        } else if constexpr (requires { body.place (m_vehicle_pos, m_vehicle_fwd); }) {
+        } else if constexpr (requires {
+                               body.place (m_vehicle_pos, m_vehicle_fwd);
+                             }) {
           body.place (m_vehicle_pos, m_vehicle_fwd);
         }
       }
@@ -361,7 +363,8 @@ namespace moppe::game {
     m_previous_mode = session.logic ().m_doing;
     m_had_previous_vehicle = false;
     if (!startup) {
-      if (const std::optional<Machine> driven = driven_machine (m_previous_mode);
+      if (const std::optional<Machine> driven =
+            driven_machine (m_previous_mode);
           driven && is_starter (*driven)) {
         customization.vehicle.starting_vehicle = *driven;
         m_had_previous_vehicle = true;
@@ -371,8 +374,8 @@ namespace moppe::game {
 
     // Orient the showcase slightly toward the sun so face, jacket, and vehicle
     // paint catch crisp 3/4 warm daylight.
-    const direction_t sun_h =
-      horizontal_unit (sun_dir, unit_direction (normalized (Vec3 (0.7f, 0.0f, 0.7f))));
+    const direction_t sun_h = horizontal_unit (
+      sun_dir, unit_direction (normalized (Vec3 (0.7f, 0.0f, 0.7f))));
     m_showcase_fwd = rotate_y (sun_h, 0.35f * u::rad);
 
     // On initial launch the default bike starts 1.2 m above the ground before
@@ -386,11 +389,11 @@ namespace moppe::game {
         ground, bp, mov::trail90_rig.ride_height () + 0.04f * u::m)));
       const direction_t cam_right = unit_direction (
         cross (Vec3 (0, 1, 0), direction_value (m_showcase_fwd)));
-      base = base +
-             quantity_cast<isq::position_vector> (
-               along (m_showcase_fwd, 6.5f * u::m)) -
-             quantity_cast<isq::position_vector> (
-               along (cam_right, 2.5f * u::m));
+      base =
+        base +
+        quantity_cast<isq::position_vector> (
+          along (m_showcase_fwd, 6.5f * u::m)) -
+        quantity_cast<isq::position_vector> (along (cam_right, 2.5f * u::m));
     }
 
     // Choose a sunlit showcase anchor on open ground.
@@ -460,7 +463,8 @@ namespace moppe::game {
       (m_tab == Tab::Vehicle ? 1.0f : 0.0f) * proportion[one];
     const proportion_t k =
       std::min (1.0f, 7.5f * seconds_value (dt)) * proportion[one];
-    m_tab_blend = m_tab_blend + (target - m_tab_blend) * k.numerical_value_in (one);
+    m_tab_blend =
+      m_tab_blend + (target - m_tab_blend) * k.numerical_value_in (one);
   }
 
   void CustomizerScreen::step_row (int delta,
@@ -476,13 +480,13 @@ namespace moppe::game {
         break;
       }
       case 1:
-        a.skin = wrap_step (
-          a.skin, delta, customization_palettes::skins ().size ());
+        a.skin =
+          wrap_step (a.skin, delta, customization_palettes::skins ().size ());
         act.avatar_changed = true;
         break;
       case 2:
-        a.hair = wrap_step (
-          a.hair, delta, customization_palettes::hairs ().size ());
+        a.hair =
+          wrap_step (a.hair, delta, customization_palettes::hairs ().size ());
         act.avatar_changed = true;
         break;
       case 3:
@@ -501,8 +505,8 @@ namespace moppe::game {
         act.avatar_changed = true;
         break;
       case 6:
-        a.pack = wrap_step (
-          a.pack, delta, customization_palettes::packs ().size ());
+        a.pack =
+          wrap_step (a.pack, delta, customization_palettes::packs ().size ());
         act.avatar_changed = true;
         break;
       default:
@@ -532,8 +536,8 @@ namespace moppe::game {
       vp.touch ();
       break;
     case 3:
-      vp.rims = static_cast<RimStyle> (wrap_step (
-        static_cast<std::size_t> (vp.rims), delta, rim_style_count));
+      vp.rims = static_cast<RimStyle> (
+        wrap_step (static_cast<std::size_t> (vp.rims), delta, rim_style_count));
       vp.touch ();
       break;
     default:
@@ -541,10 +545,8 @@ namespace moppe::game {
     }
   }
 
-  CustomizerScreen::Action
-  CustomizerScreen::handle_key (platform::Key key,
-                                bool down,
-                                PlayerCustomization& customization) {
+  CustomizerScreen::Action CustomizerScreen::handle_key (
+    platform::Key key, bool down, PlayerCustomization& customization) {
     using platform::Key;
     Action act;
     if (!m_open)
@@ -615,14 +617,14 @@ namespace moppe::game {
     return act;
   }
 
-  CustomizerScreen::Action CustomizerScreen::handle_pointer_button (
-    platform::PointerButton button,
-    bool down,
-    points_t x,
-    points_t y,
-    points_t hud_width,
-    points_t hud_height,
-    PlayerCustomization& customization) {
+  CustomizerScreen::Action
+  CustomizerScreen::handle_pointer_button (platform::PointerButton button,
+                                           bool down,
+                                           points_t x,
+                                           points_t y,
+                                           points_t hud_width,
+                                           points_t hud_height,
+                                           PlayerCustomization& customization) {
     Action act;
     if (!m_open)
       return act;
@@ -686,9 +688,8 @@ namespace moppe::game {
         step_row (1, customization, act);
         return act;
       }
-      const auto check_swatches = [&] (int row,
-                                       std::size_t count,
-                                       std::size_t& slot) -> bool {
+      const auto check_swatches =
+        [&] (int row, std::size_t count, std::size_t& slot) -> bool {
         for (std::size_t i = 0; i < count; ++i) {
           if (swatch_rect (l, row, i, count).contains (x, y)) {
             m_row = row;
@@ -699,20 +700,24 @@ namespace moppe::game {
         }
         return false;
       };
-      if (check_swatches (
-            1, customization_palettes::skins ().size (), customization.avatar.skin) ||
-          check_swatches (
-            2, customization_palettes::hairs ().size (), customization.avatar.hair) ||
-          check_swatches (
-            3, customization_palettes::caps ().size (), customization.avatar.cap) ||
+      if (check_swatches (1,
+                          customization_palettes::skins ().size (),
+                          customization.avatar.skin) ||
+          check_swatches (2,
+                          customization_palettes::hairs ().size (),
+                          customization.avatar.hair) ||
+          check_swatches (3,
+                          customization_palettes::caps ().size (),
+                          customization.avatar.cap) ||
           check_swatches (4,
                           customization_palettes::jackets ().size (),
                           customization.avatar.jacket) ||
           check_swatches (5,
                           customization_palettes::trousers ().size (),
                           customization.avatar.trousers) ||
-          check_swatches (
-            6, customization_palettes::packs ().size (), customization.avatar.pack))
+          check_swatches (6,
+                          customization_palettes::packs ().size (),
+                          customization.avatar.pack))
         return act;
     } else {
       if (stepper_left_rect (l, 0).contains (x, y)) {
@@ -780,11 +785,11 @@ namespace moppe::game {
     const proportion_t inv_blend = 1.0f * proportion[one] - blend;
     const position_t hiker_at = session.walker ().position ();
     const position_t avatar_focus =
-      hiker_at +
-      quantity_cast<isq::position_vector> (displacement (Vec3 (0.0f, 1.02f, 0.0f)));
-    const position_t vehicle_focus = position (
-      position_value (m_vehicle_pos) * 0.78f +
-      position_value (hiker_at) * 0.22f + Vec3 (0.0f, 1.15f, 0.0f));
+      hiker_at + quantity_cast<isq::position_vector> (
+                   displacement (Vec3 (0.0f, 1.02f, 0.0f)));
+    const position_t vehicle_focus =
+      position (position_value (m_vehicle_pos) * 0.78f +
+                position_value (hiker_at) * 0.22f + Vec3 (0.0f, 1.15f, 0.0f));
     const position_t subject = position (
       position_value (avatar_focus) * inv_blend.numerical_value_in (one) +
       position_value (vehicle_focus) * blend.numerical_value_in (one));
@@ -796,26 +801,25 @@ namespace moppe::game {
                           veh_dist * blend.numerical_value_in (one);
 
     const direction_t orbit_dir = rotate_y (m_showcase_fwd, m_orbit_yaw);
-    const direction_t away = unit_direction (
-      direction_value (orbit_dir) * libm::cos (m_orbit_pitch) +
-      Vec3 (0.0f, libm::sin (m_orbit_pitch), 0.0f));
+    const direction_t away =
+      unit_direction (direction_value (orbit_dir) * libm::cos (m_orbit_pitch) +
+                      Vec3 (0.0f, libm::sin (m_orbit_pitch), 0.0f));
 
     // Offset look target slightly to camera-left so the hero subject sits
     // cleanly in the open right 65% of the viewport beside the left panel.
     const direction_t cam_right =
       unit_direction (cross (Vec3 (0, 1, 0), direction_value (orbit_dir)));
     const meters_t screen_shift = dist * 0.20f;
-    const position_t target =
-      subject -
-      quantity_cast<isq::position_vector> (along (cam_right, screen_shift));
+    const position_t target = subject - quantity_cast<isq::position_vector> (
+                                          along (cam_right, screen_shift));
     position_t eye =
       target + quantity_cast<isq::position_vector> (along (away, dist));
 
     const meters_t ground_eye =
       terrain::surface_elevation_value (ground.elevation (plan (eye))) * u::m;
-    const meters_t eye_y = std::max (
-      static_cast<float> (position_value (eye)[1]) * u::m,
-      ground_eye + 0.55f * u::m);
+    const meters_t eye_y =
+      std::max (static_cast<float> (position_value (eye)[1]) * u::m,
+                ground_eye + 0.55f * u::m);
     eye = at_height (plan (eye), eye_y);
 
     const direction_t forward =
@@ -879,19 +883,15 @@ namespace moppe::game {
       l.content_x,
       header_y,
       m_startup ? "NEW JOURNEY" : "WORKSHOP",
-      ui_style (9.5f * u::pt,
-                accent,
-                0.92f * opacity[one],
-                0.14f * scale_factor[one]));
+      ui_style (
+        9.5f * u::pt, accent, 0.92f * opacity[one], 0.14f * scale_factor[one]));
     hud.draw_shaded (
       text,
       l.content_x,
       header_y + 24.0f * u::pt,
       "Avatar & Ride",
-      ui_style (21.0f * u::pt,
-                ivory,
-                0.98f * opacity[one],
-                0.01f * scale_factor[one]));
+      ui_style (
+        21.0f * u::pt, ivory, 0.98f * opacity[one], 0.01f * scale_factor[one]));
 
     // Segmented tabs.
     const auto draw_tab = [&] (const Rect& r, const char* label, bool active) {
@@ -901,11 +901,10 @@ namespace moppe::game {
       fill_rect (dl, r, bg, a);
       if (!active)
         stroke_rect (dl, r, 1.0f * u::pt, border_col, 0.14f * opacity[one]);
-      const render::TextStyle ts =
-        ui_style (12.5f * u::pt,
-                  active ? dark_ink : ivory,
-                  0.96f * opacity[one],
-                  0.04f * scale_factor[one]);
+      const render::TextStyle ts = ui_style (12.5f * u::pt,
+                                             active ? dark_ink : ivory,
+                                             0.96f * opacity[one],
+                                             0.04f * scale_factor[one]);
       if (active)
         hud.font ()->draw (text,
                            points_value (r.x + 0.5f * r.w),
@@ -924,38 +923,35 @@ namespace moppe::game {
     draw_tab (l.tab_avatar, "Avatar", m_tab == Tab::Avatar);
     draw_tab (l.tab_vehicle, "Vehicle", m_tab == Tab::Vehicle);
 
-    const auto draw_row_label = [&] (int row,
-                                     const char* label,
-                                     const char* value) {
-      const points_t y = l.rows_top + static_cast<float> (row) * l.row_step;
-      const bool focused = (m_row == row);
-      if (focused) {
-        const Rect bar { l.panel.x + 4.0f * u::pt,
-                         y + 1.0f * u::pt,
-                         3.0f * u::pt,
-                         l.row_step - 8.0f * u::pt };
-        fill_rect (dl, bar, accent, 0.90f * opacity[one]);
-      }
-      hud.draw_shaded (
-        text,
-        l.content_x,
-        y + 10.0f * u::pt,
-        label,
-        ui_style (10.5f * u::pt,
-                  focused ? ivory : muted,
-                  (focused ? 0.96f : 0.78f) * opacity[one],
-                  0.06f * scale_factor[one]));
-      hud.draw_shaded (
-        text,
-        l.content_x + l.content_w,
-        y + 10.0f * u::pt,
-        value,
-        ui_style (11.0f * u::pt,
-                  ivory,
-                  0.90f * opacity[one],
-                  0.02f * scale_factor[one]),
-        render::TextAlign::Right);
-    };
+    const auto draw_row_label =
+      [&] (int row, const char* label, const char* value) {
+        const points_t y = l.rows_top + static_cast<float> (row) * l.row_step;
+        const bool focused = (m_row == row);
+        if (focused) {
+          const Rect bar { l.panel.x + 4.0f * u::pt,
+                           y + 1.0f * u::pt,
+                           3.0f * u::pt,
+                           l.row_step - 8.0f * u::pt };
+          fill_rect (dl, bar, accent, 0.90f * opacity[one]);
+        }
+        hud.draw_shaded (text,
+                         l.content_x,
+                         y + 10.0f * u::pt,
+                         label,
+                         ui_style (10.5f * u::pt,
+                                   focused ? ivory : muted,
+                                   (focused ? 0.96f : 0.78f) * opacity[one],
+                                   0.06f * scale_factor[one]));
+        hud.draw_shaded (text,
+                         l.content_x + l.content_w,
+                         y + 10.0f * u::pt,
+                         value,
+                         ui_style (11.0f * u::pt,
+                                   ivory,
+                                   0.90f * opacity[one],
+                                   0.02f * scale_factor[one]),
+                         render::TextAlign::Right);
+      };
 
     const auto draw_stepper = [&] (int row,
                                    const char* label,
@@ -968,10 +964,8 @@ namespace moppe::game {
                        left.y,
                        l.content_w - 2.0f * left.w - 8.0f * u::pt,
                        left.h };
-      fill_rect (dl,
-                 left,
-                 hovered (left) ? pill_hover : pill_bg,
-                 0.90f * opacity[one]);
+      fill_rect (
+        dl, left, hovered (left) ? pill_hover : pill_bg, 0.90f * opacity[one]);
       fill_rect (dl,
                  right,
                  hovered (right) ? pill_hover : pill_bg,
@@ -1018,8 +1012,14 @@ namespace moppe::game {
           // Split badge indicating factory signature paint.
           const Rect half_l { sr.x, sr.y, 0.5f * sr.w, sr.h };
           const Rect half_r { sr.x + 0.5f * sr.w, sr.y, 0.5f * sr.w, sr.h };
-          fill_rect (dl, half_l, DisplayColor (0.20f, 0.44f, 0.78f), 0.96f * opacity[one]);
-          fill_rect (dl, half_r, DisplayColor (0.82f, 0.84f, 0.86f), 0.96f * opacity[one]);
+          fill_rect (dl,
+                     half_l,
+                     DisplayColor (0.20f, 0.44f, 0.78f),
+                     0.96f * opacity[one]);
+          fill_rect (dl,
+                     half_r,
+                     DisplayColor (0.82f, 0.84f, 0.86f),
+                     0.96f * opacity[one]);
         } else {
           fill_rect (dl, sr, opts[i].colour, 0.98f * opacity[one]);
         }
@@ -1081,11 +1081,10 @@ namespace moppe::game {
                    (on ? 0.94f : 0.84f) * opacity[one]);
         if (!on)
           stroke_rect (dl, pr, 1.0f * u::pt, border_col, 0.14f * opacity[one]);
-        const render::TextStyle ts =
-          ui_style (11.5f * u::pt,
-                    on ? dark_ink : ivory,
-                    0.96f * opacity[one],
-                    0.02f * scale_factor[one]);
+        const render::TextStyle ts = ui_style (11.5f * u::pt,
+                                               on ? dark_ink : ivory,
+                                               0.96f * opacity[one],
+                                               0.02f * scale_factor[one]);
         if (on)
           hud.font ()->draw (text,
                              points_value (pr.x + 0.5f * pr.w),
@@ -1139,10 +1138,8 @@ namespace moppe::game {
       l.btn_randomize.x + 0.5f * l.btn_randomize.w,
       l.btn_randomize.y + 0.5f * l.btn_randomize.h + 4.5f * u::pt,
       "Randomize",
-      ui_style (12.0f * u::pt,
-                ivory,
-                0.96f * opacity[one],
-                0.02f * scale_factor[one]),
+      ui_style (
+        12.0f * u::pt, ivory, 0.96f * opacity[one], 0.02f * scale_factor[one]),
       render::TextAlign::Center);
 
     fill_rect (dl,
@@ -1164,15 +1161,15 @@ namespace moppe::game {
     const points_t hint_x = l.panel.x + l.panel.w + 24.0f * u::pt;
     const points_t hint_y = height - 18.0f * u::pt;
     if (width - hint_x > 260.0f * u::pt) {
-      hud.draw_shaded (
-        text,
-        hint_x,
-        hint_y,
-        "Drag to rotate   ·   Tab switch   ·   R randomize   ·   Enter start   ·   Y reopen anytime",
-        ui_style (10.5f * u::pt,
-                  ivory,
-                  0.72f * opacity[one],
-                  0.02f * scale_factor[one]));
+      hud.draw_shaded (text,
+                       hint_x,
+                       hint_y,
+                       "Drag to rotate   ·   Tab switch   ·   R randomize   ·  "
+                       " Enter start   ·   Y reopen anytime",
+                       ui_style (10.5f * u::pt,
+                                 ivory,
+                                 0.72f * opacity[one],
+                                 0.02f * scale_factor[one]));
     }
 
     restore_hud_quads (dl);

@@ -584,8 +584,8 @@ namespace moppe {
                         std::string_view (demo_name) == "pickup_jeep")) {
         session ().set_mode (Doing::driving (Machine::pickup));
         if (std::string_view (demo_name) == "pickup_jeep") {
-          const position_t behind =
-            session ().pickup ().point (displacement (Vec3 (0.0f, 0.0f, -4.5f)));
+          const position_t behind = session ().pickup ().point (
+            displacement (Vec3 (0.0f, 0.0f, -4.5f)));
           session ().jeep ().place (behind, session ().pickup ().forward ());
           load_jeep_in_pickup (session ());
         }

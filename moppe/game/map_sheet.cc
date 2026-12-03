@@ -446,9 +446,8 @@ namespace moppe::game {
     const std::optional<terrain::torus_plan_position_t> middle =
       plan_value (m_sheet.period).x () > 0.0f &&
           plan_value (m_sheet.period).z () > 0.0f
-        ? std::optional<terrain::torus_plan_position_t> (
-            terrain::plan (
-              reference.point_for (terrain::torus_origin, m_sheet.period)))
+        ? std::optional<terrain::torus_plan_position_t> (terrain::plan (
+            reference.point_for (terrain::torus_origin, m_sheet.period)))
         : std::nullopt;
     const std::optional<SheetLayout> lay =
       compute_layout (m_view, m_sheet.period, middle, width, height);

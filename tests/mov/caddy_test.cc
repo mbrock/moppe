@@ -373,9 +373,10 @@ MOPPE_TEST (the_rally_car_matches_model_and_accelerates_in_awd) {
     MOPPE_CHECK_NEAR (game::rally_car_model::seat_driver[i],
                       displacement_value (mov::rally_car_rig.seat)[i],
                       1e-4f);
-  MOPPE_CHECK_NEAR (game::rally_car_model::seat_passenger[0],
-                    displacement_value (mov::rally_car_rig.passenger_seat ())[0],
-                    1e-4f);
+  MOPPE_CHECK_NEAR (
+    game::rally_car_model::seat_passenger[0],
+    displacement_value (mov::rally_car_rig.passenger_seat ())[0],
+    1e-4f);
 
   const map::SurfaceGeometry ground =
     caddy_test_ground ([] (float, float) { return 10.0f; });
@@ -424,23 +425,23 @@ MOPPE_TEST (trunk_field_removes_felled_tree_collider_cleanly) {
   field.focus (pine.root);
 
   // Before felling: colliding with the pine pushes us out.
-  const mov::TrunkContact before = field.collide (
-    position (Vec3 (40.1f, 0.5f, 40.0f)),
-    position (Vec3 (40.1f, 1.8f, 40.0f)),
-    0.45f * u::m);
+  const mov::TrunkContact before =
+    field.collide (position (Vec3 (40.1f, 0.5f, 40.0f)),
+                   position (Vec3 (40.1f, 1.8f, 40.0f)),
+                   0.45f * u::m);
   MOPPE_CHECK (before.hit);
 
   // Fell the pine; its collider vanishes immediately while the birch stays.
   MOPPE_CHECK (field.remove_tree (0u));
   MOPPE_CHECK (!field.remove_tree (0u));
-  const mov::TrunkContact after = field.collide (
-    position (Vec3 (40.1f, 0.5f, 40.0f)),
-    position (Vec3 (40.1f, 1.8f, 40.0f)),
-    0.45f * u::m);
+  const mov::TrunkContact after =
+    field.collide (position (Vec3 (40.1f, 0.5f, 40.0f)),
+                   position (Vec3 (40.1f, 1.8f, 40.0f)),
+                   0.45f * u::m);
   MOPPE_CHECK (!after.hit);
-  const mov::TrunkContact neighbor = field.collide (
-    position (Vec3 (52.1f, 0.5f, 40.0f)),
-    position (Vec3 (52.1f, 1.8f, 40.0f)),
-    0.45f * u::m);
+  const mov::TrunkContact neighbor =
+    field.collide (position (Vec3 (52.1f, 0.5f, 40.0f)),
+                   position (Vec3 (52.1f, 1.8f, 40.0f)),
+                   0.45f * u::m);
   MOPPE_CHECK (neighbor.hit);
 }

@@ -306,12 +306,13 @@ namespace moppe::game {
         const bool driving_pickup =
           logic.m_doing == Doing::driving (Machine::pickup);
         const speed_t spd =
-          length (velocity_value (session.pickup ().velocity ())) * (u::m / u::s);
-        list.push_back ({ .verb = Verb::unload_jeep_from_pickup,
-                          .button = Button::use,
-                          .prompted =
-                            !driving_pickup || spd < 3.5f * (u::m / u::s),
-                          .machine = Machine::jeep });
+          length (velocity_value (session.pickup ().velocity ())) *
+          (u::m / u::s);
+        list.push_back (
+          { .verb = Verb::unload_jeep_from_pickup,
+            .button = Button::use,
+            .prompted = !driving_pickup || spd < 3.5f * (u::m / u::s),
+            .machine = Machine::jeep });
       }
       if (around && !(logic.m_doing == Doing::on_foot () &&
                       session.walker ().swimming ()))

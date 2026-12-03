@@ -2347,12 +2347,10 @@ namespace moppe {
       eyebrow.tracking = 0.12f;
       tint (eyebrow, accent);
       const char* heading =
-        raw ? "CANTEEN · RAW" : (filtering ? "FILTERING WATER" : "CANTEEN · CLEAN");
-      draw_shaded (text,
-                   card_x + 12.0f * u::pt,
-                   card_y + 16.0f * u::pt,
-                   heading,
-                   eyebrow);
+        raw ? "CANTEEN · RAW"
+            : (filtering ? "FILTERING WATER" : "CANTEEN · CLEAN");
+      draw_shaded (
+        text, card_x + 12.0f * u::pt, card_y + 16.0f * u::pt, heading, eyebrow);
 
       TextStyle detail = prompt_words (0.95f * opacity[one]);
       detail.size = 12.5f;
@@ -2361,16 +2359,13 @@ namespace moppe {
       if (raw)
         line = "Press R to filter";
       else if (filtering)
-        line = std::to_string (static_cast<int> (std::lround (
-                 fill.numerical_value_in (one) * 100.0f))) +
+        line = std::to_string (static_cast<int> (
+                 std::lround (fill.numerical_value_in (one) * 100.0f))) +
                "% filtered...";
       else
         line = "Press R to drink";
-      draw_shaded (text,
-                   card_x + 12.0f * u::pt,
-                   card_y + 34.0f * u::pt,
-                   line,
-                   detail);
+      draw_shaded (
+        text, card_x + 12.0f * u::pt, card_y + 34.0f * u::pt, line, detail);
     }
 
     void Hud::draw (render::DrawList& dl,

@@ -72,8 +72,7 @@ namespace moppe::game {
                  (*driven == Machine::caddy || *driven == Machine::jeep ||
                   *driven == Machine::tractor ||
                   *driven == Machine::fire_truck ||
-                  *driven == Machine::pickup ||
-                  *driven == Machine::harvester ||
+                  *driven == Machine::pickup || *driven == Machine::harvester ||
                   *driven == Machine::rally_car)) {
         const meters_t track =
           *driven == Machine::tractor      ? mov::Tractor::rear_track
@@ -83,12 +82,11 @@ namespace moppe::game {
           : *driven == Machine::rally_car  ? mov::rally_car_rig.rear_track
           : *driven == Machine::jeep       ? mov::jeep_rig.rear_track
                                            : mov::caddy_rig.rear_track;
-        const meters_t width =
-          *driven == Machine::harvester    ? 0.30f * u::m
-          : *driven == Machine::fire_truck ? 0.22f * u::m
-          : *driven == Machine::pickup     ? 0.17f * u::m
-          : *driven == Machine::rally_car  ? 0.16f * u::m
-                                           : 0.14f * u::m;
+        const meters_t width = *driven == Machine::harvester    ? 0.30f * u::m
+                               : *driven == Machine::fire_truck ? 0.22f * u::m
+                               : *driven == Machine::pickup     ? 0.17f * u::m
+                               : *driven == Machine::rally_car  ? 0.16f * u::m
+                                                                : 0.14f * u::m;
         for (const int sign : { -1, 1 })
           stamp (sign * track, -1.0f * u::m, width, 0.11f * u::m);
       } else if (driven) {

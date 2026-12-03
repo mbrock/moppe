@@ -305,16 +305,15 @@ namespace moppe::game {
           const radians_t a0 =
             (2.0f * PI * static_cast<float> (i) / static_cast<float> (sides)) *
             u::rad;
-          const radians_t a1 =
-            (2.0f * PI * static_cast<float> (i + 1) /
-             static_cast<float> (sides)) *
-            u::rad;
-          const direction_t n0 = unit_direction (
-            direction_value (right) * libm::cos (a0) +
-            direction_value (fwd) * libm::sin (a0));
-          const direction_t n1 = unit_direction (
-            direction_value (right) * libm::cos (a1) +
-            direction_value (fwd) * libm::sin (a1));
+          const radians_t a1 = (2.0f * PI * static_cast<float> (i + 1) /
+                                static_cast<float> (sides)) *
+                               u::rad;
+          const direction_t n0 =
+            unit_direction (direction_value (right) * libm::cos (a0) +
+                            direction_value (fwd) * libm::sin (a0));
+          const direction_t n1 =
+            unit_direction (direction_value (right) * libm::cos (a1) +
+                            direction_value (fwd) * libm::sin (a1));
           const position_t b0 = center + shift (along (n0, radius));
           const position_t b1 = center + shift (along (n1, radius));
           const position_t t0 = top_c + shift (along (n0, radius));
@@ -349,18 +348,17 @@ namespace moppe::game {
       dl.fogged (true);
 
       const DisplayColor steel (0.76f, 0.79f, 0.82f);
-      const DisplayColor band =
-        canteen.filtered ? DisplayColor (0.20f, 0.68f, 0.96f)
-                         : DisplayColor (0.86f, 0.56f, 0.18f);
+      const DisplayColor band = canteen.filtered
+                                  ? DisplayColor (0.20f, 0.68f, 0.96f)
+                                  : DisplayColor (0.86f, 0.56f, 0.18f);
       const DisplayColor cap_col (0.14f, 0.16f, 0.18f);
 
       if (canteen.mode == CanteenPose::Mode::filtering) {
         // Canteen held cleanly in front of the chest with the cylindrical
         // pocket filter held directly above it and animated water drops
         // trickling down into the neck.
-        const position_t bottle =
-          k.chest +
-          shift (along (fwd, 0.34f * u::m) - along (up, 0.10f * u::m));
+        const position_t bottle = k.chest + shift (along (fwd, 0.34f * u::m) -
+                                                   along (up, 0.10f * u::m));
         const position_t filter_body =
           bottle + shift (along (up, 0.28f * u::m));
         place_part (bottle,
@@ -420,12 +418,11 @@ namespace moppe::game {
         const position_t mouth =
           k.head + shift (along (fwd, 0.16f * u::m) - along (up, 0.04f * u::m) +
                           along (right, 0.03f * u::m));
-        const position_t hand =
-          k.chest + shift (along (fwd, 0.26f * u::m) + along (right, 0.12f * u::m));
+        const position_t hand = k.chest + shift (along (fwd, 0.26f * u::m) +
+                                                 along (right, 0.12f * u::m));
         const position_t pos =
-          hand +
-          shift (quantity_cast<isq::displacement> (mouth - hand) *
-                 lift.numerical_value_in (one));
+          hand + shift (quantity_cast<isq::displacement> (mouth - hand) *
+                        lift.numerical_value_in (one));
         place_part (pos,
                     0.058f * u::m,
                     0.17f * u::m,
@@ -451,9 +448,8 @@ namespace moppe::game {
       // Carrying: clipped cleanly on the hiker's right hip so you see raw
       // (amber band) vs filtered (sky-blue band) water at a glance!
       const position_t hip =
-        k.pelvis +
-        shift (along (right, 0.20f * u::m) + along (fwd, 0.06f * u::m) -
-               along (up, 0.08f * u::m));
+        k.pelvis + shift (along (right, 0.20f * u::m) +
+                          along (fwd, 0.06f * u::m) - along (up, 0.08f * u::m));
       place_part (hip,
                   0.052f * u::m,
                   0.16f * u::m,

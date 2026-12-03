@@ -86,11 +86,10 @@ namespace moppe::game {
     } };
 
     constexpr std::array<Machine, 12> starters {
-      Machine::pickup,        Machine::rally_car, Machine::harvester,
-      Machine::bike,          Machine::jeep,      Machine::caddy,
-      Machine::fire_truck,    Machine::mountain_bike,
-      Machine::long_john,     Machine::snowmobile,
-      Machine::tractor,       Machine::helicopter,
+      Machine::pickup,     Machine::rally_car,     Machine::harvester,
+      Machine::bike,       Machine::jeep,          Machine::caddy,
+      Machine::fire_truck, Machine::mountain_bike, Machine::long_john,
+      Machine::snowmobile, Machine::tractor,       Machine::helicopter,
     };
 
     constexpr std::array<SwatchOption, 11> vehicle_paint_swatches { {
@@ -170,7 +169,8 @@ namespace moppe::game {
     } };
   }
 
-  AvatarCustomization AvatarCustomization::from_outfit (Outfit outfit) noexcept {
+  AvatarCustomization
+  AvatarCustomization::from_outfit (Outfit outfit) noexcept {
     AvatarCustomization custom;
     custom.apply_preset (outfit);
     return custom;
@@ -199,17 +199,22 @@ namespace moppe::game {
     preset = static_cast<std::size_t> (nearest_outfit ());
   }
 
-  DisplayColor AvatarCustomization::paint_for (std::string_view slot,
-                                               DisplayColor fallback) const noexcept {
-    const DisplayColor skin_c = skin_swatches[skin % skin_swatches.size ()].colour;
-    const DisplayColor hair_c = hair_swatches[hair % hair_swatches.size ()].colour;
+  DisplayColor
+  AvatarCustomization::paint_for (std::string_view slot,
+                                  DisplayColor fallback) const noexcept {
+    const DisplayColor skin_c =
+      skin_swatches[skin % skin_swatches.size ()].colour;
+    const DisplayColor hair_c =
+      hair_swatches[hair % hair_swatches.size ()].colour;
     const DisplayColor cap_c = cap_swatches[cap % cap_swatches.size ()].colour;
     const DisplayColor jacket_c =
       jacket_swatches[jacket % jacket_swatches.size ()].colour;
     const DisplayColor denim_c =
       trouser_swatches[trousers % trouser_swatches.size ()].colour;
-    const DisplayColor pack_c = pack_swatches[pack % pack_swatches.size ()].colour;
-    const DisplayColor bedroll_c = bedroll_accents[pack % bedroll_accents.size ()];
+    const DisplayColor pack_c =
+      pack_swatches[pack % pack_swatches.size ()].colour;
+    const DisplayColor bedroll_c =
+      bedroll_accents[pack % bedroll_accents.size ()];
 
     if (slot == "skin")
       return skin_c;

@@ -608,9 +608,9 @@ namespace moppe::game {
     const direction_t raw_heading = session.subject_heading ();
     const Vec3 level_raw (
       direction_value (raw_heading)[0], 0.0f, direction_value (raw_heading)[2]);
-    const direction_t heading = unit_direction (
-      length2 (level_raw) > 1e-6f ? normalized (level_raw)
-                                  : Vec3 (0.0f, 0.0f, 1.0f));
+    const direction_t heading =
+      unit_direction (length2 (level_raw) > 1e-6f ? normalized (level_raw)
+                                                  : Vec3 (0.0f, 0.0f, 1.0f));
 
     const meters_t ground_y =
       terrain::surface_elevation_value (ground.elevation (target)) * u::m;
@@ -625,15 +625,14 @@ namespace moppe::game {
     if (doing == Doing::gliding ()) {
       const position_t air = at_height (target, top_y + 90.0f * u::m);
       const bool carry_bike = session.glider ().bike_attached ();
-      session.glider ().launch (
-        air,
-        velocity (direction_value (heading) * 18.0f),
-        direction_value (heading),
-        carry_bike);
+      session.glider ().launch (air,
+                                velocity (direction_value (heading) * 18.0f),
+                                direction_value (heading),
+                                carry_bike);
       if (carry_bike) {
         session.bike ().set_heading (direction_value (heading));
-        session.bike ().reset (position_value (
-          at_height (target, top_y + 88.2f * u::m)));
+        session.bike ().reset (
+          position_value (at_height (target, top_y + 88.2f * u::m)));
       }
       return;
     }
@@ -649,13 +648,13 @@ namespace moppe::game {
         session.walker ().spawn (at_height (target, water_y), heading);
       } else {
         const plan_position_t spot =
-          frozen ? target
-                 : ground.open_near (
-                     target, 1.0f * u::m, 2.0f * u::m, 8.0f * u::m);
+          frozen
+            ? target
+            : ground.open_near (target, 1.0f * u::m, 2.0f * u::m, 8.0f * u::m);
         const meters_t surf_y =
-          frozen ? water_y
-                 : terrain::surface_elevation_value (ground.elevation (spot)) *
-                     u::m;
+          frozen
+            ? water_y
+            : terrain::surface_elevation_value (ground.elevation (spot)) * u::m;
         session.pogo ().spawn (at_height (spot, surf_y + 0.30f * u::m),
                                heading);
       }
@@ -681,13 +680,13 @@ namespace moppe::game {
           Trouble { .anchor = hover };
       } else {
         const plan_position_t spot =
-          frozen ? target
-                 : ground.open_near (
-                     target, 4.5f * u::m, 1.4f * u::m, 22.0f * u::m);
+          frozen
+            ? target
+            : ground.open_near (target, 4.5f * u::m, 1.4f * u::m, 22.0f * u::m);
         const meters_t surf_y =
-          frozen ? water_y
-                 : terrain::surface_elevation_value (ground.elevation (spot)) *
-                     u::m;
+          frozen
+            ? water_y
+            : terrain::surface_elevation_value (ground.elevation (spot)) * u::m;
         const position_t at = at_height (spot, surf_y);
         heli.place (at, heading);
         logic.m_trouble[static_cast<std::size_t> (Machine::helicopter)] =
@@ -719,8 +718,8 @@ namespace moppe::game {
                   u::m;
           step_out (session, *driven);
           session.set_mode (Doing::on_foot ());
-          session.walker ().spawn (
-            at_height (spot, surf_y + 0.08f * u::m), heading);
+          session.walker ().spawn (at_height (spot, surf_y + 0.08f * u::m),
+                                   heading);
         }
         return;
       }
@@ -733,13 +732,13 @@ namespace moppe::game {
         return;
       }
       const plan_position_t spot =
-        frozen ? target
-               : ground.open_near (
-                   target, 3.2f * u::m, 1.6f * u::m, 18.0f * u::m);
+        frozen
+          ? target
+          : ground.open_near (target, 3.2f * u::m, 1.6f * u::m, 18.0f * u::m);
       const meters_t surf_y =
-        frozen ? water_y
-               : terrain::surface_elevation_value (ground.elevation (spot)) *
-                   u::m;
+        frozen
+          ? water_y
+          : terrain::surface_elevation_value (ground.elevation (spot)) * u::m;
       RoadsidePlace place {
         .machine = at_height (spot, surf_y),
         .feet = at_height (spot, surf_y + 0.08f * u::m),
@@ -756,13 +755,13 @@ namespace moppe::game {
       session.walker ().spawn (at_height (target, water_y), heading);
     } else {
       const plan_position_t spot =
-        frozen ? target
-               : ground.open_near (
-                   target, 0.9f * u::m, 2.5f * u::m, 8.0f * u::m);
+        frozen
+          ? target
+          : ground.open_near (target, 0.9f * u::m, 2.5f * u::m, 8.0f * u::m);
       const meters_t surf_y =
-        frozen ? water_y
-               : terrain::surface_elevation_value (ground.elevation (spot)) *
-                   u::m;
+        frozen
+          ? water_y
+          : terrain::surface_elevation_value (ground.elevation (spot)) * u::m;
       session.walker ().spawn (at_height (spot, surf_y + 0.08f * u::m),
                                heading);
     }

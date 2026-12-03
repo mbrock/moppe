@@ -23,15 +23,15 @@
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/fire_hose.hh>
 #include <moppe/game/fire_truck_render.hh>
-#include <moppe/game/harvester_render.hh>
-#include <moppe/game/rally_car_render.hh>
 #include <moppe/game/forest.hh>
 #include <moppe/game/frame_capture.hh>
+#include <moppe/game/harvester_render.hh>
 #include <moppe/game/heads_up.hh>
 #include <moppe/game/heli_bucket.hh>
 #include <moppe/game/input_frame_adapter.hh>
 #include <moppe/game/moppe_game.hh>
 #include <moppe/game/opening_director.hh>
+#include <moppe/game/rally_car_render.hh>
 #include <moppe/game/scan.hh>
 #include <moppe/game/simulation_clock.hh>
 #include <moppe/game/sky_clock.hh>
@@ -95,10 +95,8 @@ namespace moppe {
         return generated_world ().surface ();
       }
 
-      void pointer_move (points_t x,
-                         points_t y,
-                         points_t dx,
-                         points_t dy) override;
+      void
+      pointer_move (points_t x, points_t y, points_t dx, points_t dy) override;
       void pointer_button (platform::PointerButton button,
                            bool down,
                            points_t x,
@@ -366,9 +364,9 @@ namespace moppe {
       DemoPilot m_demo;
       // The HUD, the map sheet, the avatar/vehicle customizer, and the quit
       // question.
-      void open_customizer (bool startup,
-                            CustomizerScreen::Tab tab =
-                              CustomizerScreen::Tab::Avatar);
+      void open_customizer (
+        bool startup,
+        CustomizerScreen::Tab tab = CustomizerScreen::Tab::Avatar);
       void apply_customizer_action (const CustomizerScreen::Action& action);
 
       PlayerCustomization m_customization;

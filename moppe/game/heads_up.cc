@@ -290,20 +290,16 @@ namespace moppe::game {
       }
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
-    } else if (!state.prompt_keyed &&
-               w.session.logic ().m_doing ==
-                 Doing::driving (Machine::harvester)) {
+    } else if (!state.prompt_keyed && w.session.logic ().m_doing ==
+                                        Doing::driving (Machine::harvester)) {
       const HarvesterEquip* he = w.harvester;
       const std::size_t logs = he ? he->bunk_logs.size () : 0u;
-      const std::string rack =
-        std::to_string (logs) + "/" +
-        std::to_string (HarvesterEquip::max_bunk_logs);
-      if (he && he->cutting &&
-          he->cut_progress > 0.01f * proportion[one]) {
+      const std::string rack = std::to_string (logs) + "/" +
+                               std::to_string (HarvesterEquip::max_bunk_logs);
+      if (he && he->cutting && he->cut_progress > 0.01f * proportion[one]) {
         const int pct = static_cast<int> (
           std::lround (he->cut_progress.numerical_value_in (one) * 100.0f));
-        m_prompts.keyed =
-          "Sawing tree... " + std::to_string (pct) + "%";
+        m_prompts.keyed = "Sawing tree... " + std::to_string (pct) + "%";
         m_prompts.unkeyed = m_prompts.keyed;
         state.prompt_key = std::nullopt;
       } else if (he && he->held_tree) {
@@ -318,9 +314,9 @@ namespace moppe::game {
         state.prompt_key = Button::use;
       } else if (he && he->tree_in_reach) {
         m_prompts.keyed =
-          logs > 0 ? "Hold to grab & cut tree  (G: unload " + rack +
-                       ", R: lights)"
-                   : "Hold to grab & cut tree  (R: work lights)";
+          logs > 0
+            ? "Hold to grab & cut tree  (G: unload " + rack + ", R: lights)"
+            : "Hold to grab & cut tree  (R: work lights)";
         m_prompts.unkeyed = "Grab & cut tree";
         state.prompt_key = Button::use;
       } else if (logs > 0) {
@@ -329,16 +325,14 @@ namespace moppe::game {
         m_prompts.unkeyed = "Harvester crane";
         state.prompt_key = Button::use;
       } else {
-        m_prompts.keyed =
-          "Drive near a tree & hold to cut  (R: work lights)";
+        m_prompts.keyed = "Drive near a tree & hold to cut  (R: work lights)";
         m_prompts.unkeyed = "Harvester crane";
         state.prompt_key = Button::use;
       }
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
-    } else if (!state.prompt_keyed &&
-               w.session.logic ().m_doing ==
-                 Doing::driving (Machine::rally_car)) {
+    } else if (!state.prompt_keyed && w.session.logic ().m_doing ==
+                                        Doing::driving (Machine::rally_car)) {
       if (w.rally_car && w.rally_car->turbo) {
         m_prompts.keyed = "Turbo boost!  (R: rally lights)";
         m_prompts.unkeyed = m_prompts.keyed;
@@ -1026,8 +1020,7 @@ namespace moppe::game {
                          .position = on_map (w.session.bike ().position ()),
                          .colour = dark,
                          .name = "bike" });
-    if (mode != Doing::driving (Machine::jeep) &&
-        !w.session.jeep_in_pickup ())
+    if (mode != Doing::driving (Machine::jeep) && !w.session.jeep_in_pickup ())
       marks.push_back ({ .kind = Mark::Kind::Jeep,
                          .position = on_map (w.session.jeep ().position ()),
                          .colour = dark,
@@ -1220,19 +1213,19 @@ namespace moppe::game {
       if (const std::optional<plan_position_t> picked =
             map.pick (hx, hy, width, height, w.session.subject_position ())) {
         const meters_t ground_y =
-          terrain::surface_elevation_value (w.ground.elevation (*picked)) * u::m;
+          terrain::surface_elevation_value (w.ground.elevation (*picked)) *
+          u::m;
         const meters_t water_y =
           terrain::surface_elevation_value (w.ground.still_water (*picked)) *
           u::m;
         const meters_t sea_y = w.ground.world.water_level;
         const bool frozen = w.ground.frozen_water (*picked);
         const bool open_water = water_y - ground_y > 0.35f * u::m && !frozen;
-        const int above_sea = static_cast<int> (std::lround (
-          meters_value (std::max (ground_y, water_y) - sea_y)));
-        std::string note = open_water
-                             ? "water"
-                             : (frozen ? "ice  " : "") +
-                                 std::to_string (above_sea) + " m";
+        const int above_sea = static_cast<int> (
+          std::lround (meters_value (std::max (ground_y, water_y) - sea_y)));
+        std::string note = open_water ? "water"
+                                      : (frozen ? "ice  " : "") +
+                                          std::to_string (above_sea) + " m";
         hover = MapSheet::Hover { .x = hx, .y = hy, .note = std::move (note) };
       }
     }

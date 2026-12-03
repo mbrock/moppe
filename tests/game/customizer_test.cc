@@ -65,7 +65,8 @@ MOPPE_TEST (customization_avatar_slots_and_fixed_materials) {
   MOPPE_CHECK (custom.nearest_outfit () == Outfit::berry_jacket);
 
   // Fixed materials (eyes, glint, sandals, buckles) must stay untouched.
-  MOPPE_CHECK (near_color (custom.paint_for ("eye", fallback), fallback, tight));
+  MOPPE_CHECK (
+    near_color (custom.paint_for ("eye", fallback), fallback, tight));
   MOPPE_CHECK (
     near_color (custom.paint_for ("glint", fallback), fallback, tight));
   MOPPE_CHECK (
@@ -177,8 +178,7 @@ MOPPE_TEST (customization_vehicle_per_machine_and_paint_remap) {
   render::DrawList dl_wheel_stock;
   model_mesh::record (dl_wheel_stock, pickup_model::wheel, false, nullptr);
   render::DrawList dl_wheel_gold;
-  model_mesh::record (
-    dl_wheel_gold, pickup_model::wheel, false, &*wheel_style);
+  model_mesh::record (dl_wheel_gold, pickup_model::wheel, false, &*wheel_style);
   MOPPE_CHECK (dl_wheel_stock.vertices ().size () ==
                dl_wheel_gold.vertices ().size ());
 
@@ -318,15 +318,15 @@ MOPPE_TEST (canteen_take_filter_then_drink_water) {
   };
 
   // Away from water: cannot take water.
-  session.walker ().spawn (
-    position (Vec3 (120.0f, 60.0f, 160.0f)), unit_direction (Vec3 (1, 0, 0)));
+  session.walker ().spawn (position (Vec3 (120.0f, 60.0f, 160.0f)),
+                           unit_direction (Vec3 (1, 0, 0)));
   MOPPE_CHECK (!drinking_water_at_hand (session, around).has_value ());
   take_water (session, around);
   MOPPE_CHECK (session.logic ().m_canteen.state == Canteen::State::empty);
 
   // Step 1: at the shoreline, take raw water into the canteen.
-  session.walker ().spawn (
-    position (Vec3 (157.5f, 60.0f, 160.0f)), unit_direction (Vec3 (1, 0, 0)));
+  session.walker ().spawn (position (Vec3 (157.5f, 60.0f, 160.0f)),
+                           unit_direction (Vec3 (1, 0, 0)));
   MOPPE_CHECK (drinking_water_at_hand (session, around).has_value ());
   take_water (session, around);
   MOPPE_CHECK (session.logic ().m_canteen.state == Canteen::State::raw);

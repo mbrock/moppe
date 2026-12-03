@@ -8,17 +8,30 @@
 
 namespace moppe::game::harvester_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "harvester", 0u, 2050u, 0u, 3448u, false };
-  inline constexpr model_mesh::Mesh bogie_track { "harvester", 2050u, 444u, 3448u, 776u, false };
-  inline constexpr model_mesh::Mesh bogie_wheel { "harvester", 2494u, 880u, 4224u, 1636u, false };
-  inline constexpr model_mesh::Mesh column { "harvester", 3374u, 20u, 5860u, 36u, false };
-  inline constexpr model_mesh::Mesh crane_boom { "harvester", 3394u, 212u, 5896u, 384u, false };
-  inline constexpr model_mesh::Mesh crane_stick { "harvester", 3606u, 148u, 6280u, 268u, false };
-  inline constexpr model_mesh::Mesh glass { "harvester", 3754u, 32u, 6548u, 16u, false };
-  inline constexpr model_mesh::Mesh harvester_head { "harvester", 3786u, 804u, 6564u, 1564u, false };
-  inline constexpr model_mesh::Mesh seats { "harvester", 4590u, 136u, 8128u, 244u, false };
-  inline constexpr model_mesh::Mesh steering_wheel { "harvester", 4726u, 228u, 8372u, 436u, false };
-  inline constexpr model_mesh::Mesh wheel { "harvester", 4954u, 1096u, 8808u, 2020u, false };
+  inline constexpr model_mesh::Mesh body { "harvester", 0u,    2050u,
+                                           0u,          3448u, false };
+  inline constexpr model_mesh::Mesh bogie_track { "harvester", 2050u, 444u,
+                                                  3448u,       776u,  false };
+  inline constexpr model_mesh::Mesh bogie_wheel { "harvester", 2494u, 880u,
+                                                  4224u,       1636u, false };
+  inline constexpr model_mesh::Mesh column { "harvester", 3374u, 20u,
+                                             5860u,       36u,   false };
+  inline constexpr model_mesh::Mesh crane_boom { "harvester", 3394u, 212u,
+                                                 5896u,       384u,  false };
+  inline constexpr model_mesh::Mesh crane_stick { "harvester", 3606u, 148u,
+                                                  6280u,       268u,  false };
+  inline constexpr model_mesh::Mesh glass { "harvester", 3754u, 32u,
+                                            6548u,       16u,   false };
+  inline constexpr model_mesh::Mesh harvester_head {
+    "harvester", 3786u, 804u, 6564u, 1564u, false
+  };
+  inline constexpr model_mesh::Mesh seats { "harvester", 4590u, 136u,
+                                            8128u,       244u,  false };
+  inline constexpr model_mesh::Mesh steering_wheel {
+    "harvester", 4726u, 228u, 8372u, 436u, false
+  };
+  inline constexpr model_mesh::Mesh wheel { "harvester", 4954u, 1096u,
+                                            8808u,       2020u, false };
 
   // Points in model space.
   inline const Vec3 beacon (0.44f, 2.6f, -0.08f);

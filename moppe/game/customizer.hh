@@ -88,10 +88,7 @@ namespace moppe::game {
                                   points_t hud_height,
                                   PlayerCustomization& customization);
 
-    void handle_pointer_move (points_t x,
-                              points_t y,
-                              points_t dx,
-                              points_t dy);
+    void handle_pointer_move (points_t x, points_t y, points_t dx, points_t dy);
 
     // Live 3D showcase camera: frames the hiker (Avatar tab) or vehicle
     // (Vehicle tab) in the open right side of the frame, clear of the panel.

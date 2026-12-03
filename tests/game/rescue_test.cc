@@ -695,9 +695,8 @@ MOPPE_TEST (map_sheet_pick_inverts_whole_and_near_views) {
     MOPPE_CHECK_NEAR (meters_value (x_of (*near_center)), 6400.0f, 5.0f);
     MOPPE_CHECK_NEAR (meters_value (z_of (*near_center)), 6280.0f, 5.0f);
   }
-  const auto near_east =
-    map.pick ((640.0f + 614.0f * 0.25f) * u::pt, 345.0f * u::pt, width, height,
-              ref);
+  const auto near_east = map.pick (
+    (640.0f + 614.0f * 0.25f) * u::pt, 345.0f * u::pt, width, height, ref);
   MOPPE_CHECK (near_east.has_value ());
   if (near_east) {
     MOPPE_CHECK_NEAR (meters_value (x_of (*near_east)), 6850.0f, 5.0f);
@@ -720,25 +719,25 @@ MOPPE_TEST (map_teleport_moves_walker_pickup_helicopter_and_boat_cleanly) {
   session.set_mode (game::Doing::on_foot ());
   game::teleport_to (session, ground, plan_position (60.0f, 90.0f));
   MOPPE_CHECK (session.logic ().m_doing == game::Doing::on_foot ());
-  MOPPE_CHECK_NEAR (position_value (session.walker ().position ())[0], 60.0f,
-                    2.0f);
-  MOPPE_CHECK_NEAR (position_value (session.walker ().position ())[1], 80.08f,
-                    0.5f);
+  MOPPE_CHECK_NEAR (
+    position_value (session.walker ().position ())[0], 60.0f, 2.0f);
+  MOPPE_CHECK_NEAR (
+    position_value (session.walker ().position ())[1], 80.08f, 0.5f);
 
   game::teleport_to (session, ground, plan_position (240.0f, 90.0f));
   MOPPE_CHECK (session.logic ().m_doing == game::Doing::on_foot ());
-  MOPPE_CHECK_NEAR (position_value (session.walker ().position ())[1], 50.0f,
-                    0.5f);
+  MOPPE_CHECK_NEAR (
+    position_value (session.walker ().position ())[1], 50.0f, 0.5f);
 
   // 2. Pickup truck teleports across land intact; clicking water steps out.
   session.set_mode (game::Doing::driving (game::Machine::pickup));
   game::teleport_to (session, ground, plan_position (80.0f, 140.0f));
   MOPPE_CHECK (session.logic ().m_doing ==
                game::Doing::driving (game::Machine::pickup));
-  MOPPE_CHECK_NEAR (position_value (session.pickup ().position ())[0], 80.0f,
-                    4.0f);
-  MOPPE_CHECK_NEAR (position_value (session.pickup ().position ())[2], 140.0f,
-                    4.0f);
+  MOPPE_CHECK_NEAR (
+    position_value (session.pickup ().position ())[0], 80.0f, 4.0f);
+  MOPPE_CHECK_NEAR (
+    position_value (session.pickup ().position ())[2], 140.0f, 4.0f);
   game::teleport_to (session, ground, plan_position (240.0f, 140.0f));
   MOPPE_CHECK (session.logic ().m_doing == game::Doing::on_foot ());
 
@@ -755,8 +754,8 @@ MOPPE_TEST (map_teleport_moves_walker_pickup_helicopter_and_boat_cleanly) {
   game::teleport_to (session, ground, plan_position (250.0f, 220.0f));
   MOPPE_CHECK (session.logic ().m_doing ==
                game::Doing::driving (game::Machine::boat));
-  MOPPE_CHECK_NEAR (position_value (session.boat ().position ())[0], 250.0f,
-                    2.0f);
+  MOPPE_CHECK_NEAR (
+    position_value (session.boat ().position ())[0], 250.0f, 2.0f);
   game::teleport_to (session, ground, plan_position (50.0f, 220.0f));
   MOPPE_CHECK (session.logic ().m_doing == game::Doing::on_foot ());
 }
