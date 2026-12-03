@@ -1,0 +1,666 @@
+#include <moppe/game/companion.hh>
+#include <moppe/game/companion_codec.hh>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <type_traits>
+#include <vector>
+
+namespace moppe::game {
+  namespace {
+    namespace wire_impl {
+      using wire::FixedScale;
+
+      // "MOPC", then the version of everything after it.
+      constexpr std::uint32_t wire_magic = 0x43504f4dU;
+      constexpr std::uint8_t wire_version = 28;
+
+      constexpr std::uint32_t has_glider = 1u << 0;
+      constexpr std::uint32_t has_walker = 1u << 1;
+      constexpr std::uint32_t is_hung = 1u << 2;
+      constexpr std::uint32_t has_hearth = 1u << 3;
+      constexpr std::uint32_t glider_carries_bike = 1u << 4;
+      constexpr std::uint32_t walker_grounded = 1u << 5;
+      constexpr std::uint32_t has_pan = 1u << 6;
+      constexpr std::uint32_t walker_swimming = 1u << 7;
+      constexpr std::uint32_t walker_has_rope = 1u << 8;
+      constexpr std::uint32_t walker_has_rod = 1u << 9;
+      constexpr std::uint32_t has_helm_rod = 1u << 10;
+      constexpr std::uint32_t has_sling = 1u << 11;
+      constexpr std::uint32_t sling_is_taut = 1u << 12;
+      constexpr std::uint32_t pan_has_fish_flag = 1u << 13;
+      constexpr std::uint32_t has_ride_target = 1u << 14;
+      constexpr std::uint32_t has_pogo = 1u << 15;
+      constexpr std::uint32_t has_parachute = 1u << 16;
+      constexpr std::uint32_t parachute_flaring = 1u << 17;
+      constexpr std::uint32_t jeep_stowed = 1u << 18;
+      constexpr std::uint32_t walker_has_hose = 1u << 19;
+      constexpr std::uint32_t walker_has_canteen = 1u << 20;
+      constexpr std::uint32_t pogo_has_hose = 1u << 21;
+      constexpr std::uint32_t hose_is_spraying = 1u << 22;
+      constexpr std::uint32_t has_heli_bucket = 1u << 23;
+      constexpr std::uint32_t has_customization = 1u << 24;
+      constexpr std::uint32_t has_felled = 1u << 25;
+      constexpr std::uint32_t has_wildfires = 1u << 26;
+
+      constexpr FixedScale q_scale (scale_factor_t enc, scale_factor_t dec) {
+        return { enc, dec };
+      }
+      constexpr FixedScale car_drop_q =
+        q_scale (10000.0f * scale_factor[one], 1e-4f * scale_factor[one]);
+      constexpr FixedScale car_vel_q =
+        q_scale (100.0f * scale_factor[one], 1e-2f * scale_factor[one]);
+      constexpr FixedScale tree_len_q =
+        q_scale (10.0f * scale_factor[one], 0.1f * scale_factor[one]);
+      constexpr FixedScale tree_rad_q =
+        q_scale (500.0f * scale_factor[one], 0.002f * scale_factor[one]);
+      constexpr FixedScale bucket_hang_q =
+        q_scale (100.0f * scale_factor[one], 0.01f * scale_factor[one]);
+      constexpr FixedScale stump_rad_q =
+        q_scale (1000.0f * scale_factor[one], 0.001f * scale_factor[one]);
+      constexpr FixedScale wf_height_q =
+        q_scale (5.0f * scale_factor[one], 0.2f * scale_factor[one]);
+      constexpr scale_factor_t equip_angle_scale = 4000.0f * scale_factor[one];
+      constexpr proportion_t unit_lo = 0.0f * proportion[one];
+      constexpr proportion_t unit_hi = 1.0f * proportion[one];
+
+      direction_t forward_z () {
+        return unit_direction (Vec3 (0, 0, 1));
+      }
+
+      direction_t up_y () {
+        return unit_direction (Vec3 (0, 1, 0));
+      }
+
+      // What the player is doing, one byte on the wire.
+      constexpr Doing doing_bytes[] = {
+        Doing::driving (Machine::bike),
+        Doing::on_foot (),
+        Doing::gliding (),
+        Doing::driving (Machine::jeep),
+        Doing::riding_along (Machine::jeep),
+        Doing::driving (Machine::helicopter),
+        Doing::driving (Machine::tractor),
+        Doing::driving (Machine::caddy),
+        Doing::driving (Machine::mountain_bike),
+        Doing::driving (Machine::boat),
+        Doing::driving (Machine::long_john),
+        Doing::driving (Machine::jet_ski),
+        Doing::on_the_bus (),
+        Doing::riding_along (Machine::bike),
+        Doing::riding_along (Machine::tractor),
+        Doing::riding_along (Machine::caddy),
+        Doing::riding_along (Machine::helicopter),
+        Doing::riding_along (Machine::mountain_bike),
+        Doing::riding_along (Machine::boat),
+        Doing::riding_along (Machine::long_john),
+        Doing::riding_along (Machine::jet_ski),
+        Doing::driving (Machine::snowmobile),
+        Doing::riding_along (Machine::snowmobile),
+        Doing::pogoing (),
+        Doing::parachuting (),
+        Doing::driving (Machine::fire_truck),
+        Doing::riding_along (Machine::fire_truck),
+        Doing::driving (Machine::pickup),
+        Doing::riding_along (Machine::pickup),
+        Doing::driving (Machine::harvester),
+        Doing::riding_along (Machine::harvester),
+        Doing::driving (Machine::rally_car),
+        Doing::riding_along (Machine::rally_car),
+      };
+
+      std::uint8_t doing_byte (Doing doing) {
+        for (std::size_t i = 0; i < std::size (doing_bytes); ++i)
+          if (doing_bytes[i] == doing)
+            return static_cast<std::uint8_t> (i);
+        return 0;
+      }
+
+      std::optional<Doing> doing_of (std::uint8_t byte) {
+        if (byte >= std::size (doing_bytes))
+          return std::nullopt;
+        return doing_bytes[byte];
+      }
+
+      std::uint32_t pack_flags (const CompanionSnapshot& s) {
+        const auto bit = [] (bool on, std::uint32_t flag) {
+          return on ? flag : 0u;
+        };
+        const bool spraying =
+          (s.walker && s.walker->hose && s.walker->hose->spraying) ||
+          (s.pogo && s.pogo->hose && s.pogo->hose->spraying);
+        return bit (s.glider.has_value (), has_glider) |
+               bit (s.glider && s.glider->bike_attached, glider_carries_bike) |
+               bit (s.pogo.has_value (), has_pogo) |
+               bit (s.parachute.has_value (), has_parachute) |
+               bit (s.parachute && s.parachute->flare, parachute_flaring) |
+               bit (s.walker.has_value (), has_walker) |
+               bit (s.walker && s.walker->grounded, walker_grounded) |
+               bit (s.walker && s.walker->swimming, walker_swimming) |
+               bit (s.walker && s.walker->rope_end, walker_has_rope) |
+               bit (s.walker && s.walker->rod, walker_has_rod) |
+               bit (s.helm_rod.has_value (), has_helm_rod) |
+               bit (s.hung, is_hung) | bit (s.hearth_laid, has_hearth) |
+               bit (s.pan_on, has_pan) |
+               bit (s.pan_on && s.pan_has_fish, pan_has_fish_flag) |
+               bit (s.sling_hooked, has_sling) |
+               bit (s.sling_hooked && s.sling_taut, sling_is_taut) |
+               bit (s.ride_target != 0, has_ride_target) |
+               bit (s.jeep_in_pickup, jeep_stowed) |
+               bit (s.walker && s.walker->hose, walker_has_hose) |
+               bit (s.walker && s.walker->canteen, walker_has_canteen) |
+               bit (s.pogo && s.pogo->hose, pogo_has_hose) |
+               bit (spraying, hose_is_spraying) |
+               bit (s.heli_bucket.has_value (), has_heli_bucket) |
+               bit (s.customization.has_value (), has_customization) |
+               bit (s.felled_count > 0 || !s.felled.empty (), has_felled) |
+               bit (!s.wildfires.empty (), has_wildfires);
+      }
+
+      // ---- Symmetric declarative wire schemas (Protocol v28) ----
+
+      constexpr auto visit_world_info = [] (auto& io, auto& info) {
+        io.fields (info.seed,
+                   info.resolution,
+                   info.extent_hm,
+                   info.land_version,
+                   info.cache_version,
+                   info.profile,
+                   info.backend);
+      };
+
+      constexpr auto visit_fish = [] (auto& io, auto& fish) {
+        io.enum_byte (fish.kind, fish_kind_count);
+        io.clamped (fish.length, 0.05f * u::m, 2.0f * u::m);
+        io.field (fish.seed);
+      };
+
+      constexpr auto visit_rod = [] (auto& io, auto& rod) {
+        io.field (rod.raise);
+        io.clamped (rod.bend, unit_lo, unit_hi);
+        io.field (rod.water);
+        io.clamped (rod.out, unit_lo, unit_hi);
+        io.clamped (rod.arc, -2.0f * u::m, 8.0f * u::m);
+        io.clamped (rod.tight, unit_lo, unit_hi);
+        io.field (rod.fish_on);
+        if (rod.fish_on) {
+          visit_fish (io, rod.fish);
+          io.field (rod.wriggle);
+        }
+      };
+
+      constexpr auto visit_carried_tree = [] (auto& io, auto& tree) {
+        io.template fixed<std::uint8_t> (tree.length, tree_len_q);
+        io.template fixed<std::uint8_t> (tree.radius, tree_rad_q);
+        io.field (tree.species);
+      };
+
+      constexpr auto visit_canteen = [] (auto& io, auto& c) {
+        std::uint8_t bits = 0;
+        if constexpr (io.is_writer)
+          bits = static_cast<std::uint8_t> (
+            (static_cast<std::uint8_t> (c.mode) & 0x0Fu) |
+            (c.filtered ? 0x10u : 0u));
+        io.field (bits);
+        if constexpr (io.is_reader) {
+          const std::uint8_t mode_raw = bits & 0x0Fu;
+          if (mode_raw >
+              static_cast<std::uint8_t> (CanteenPose::Mode::drinking)) {
+            io.spoil ();
+            return;
+          }
+          c.mode = static_cast<CanteenPose::Mode> (mode_raw);
+          c.filtered = (bits & 0x10u) != 0;
+        }
+        io.unit_u8 (c.progress);
+      };
+
+      constexpr auto visit_heli_bucket = [] (auto& io, auto& hb) {
+        io.bit_flags (hb.dumping, hb.scooping);
+        io.unit_u8 (hb.fill);
+        io.field (hb.bucket_position);
+        io.template fixed<std::uint16_t> (hb.hang, bucket_hang_q);
+      };
+
+      constexpr auto visit_felled_tree = [] (auto& io, auto& ft) {
+        io.fields (ft.tree_index, ft.stump.root);
+        io.template fixed<std::uint16_t> (ft.stump.radius, stump_rad_q);
+        io.field (ft.stump.species);
+      };
+
+      constexpr auto visit_wildfire_tree = [] (auto& io, auto& wf) {
+        io.field (wf.root);
+        io.template fixed<std::uint8_t> (wf.height, wf_height_q);
+        io.unit_u8 (wf.intensity);
+        io.unit_u8 (wf.fuel);
+        io.unit_u8 (wf.wetness);
+        io.unit_u8 (wf.char_mark);
+        io.bit_flags (wf.extinguished);
+      };
+
+      constexpr auto visit_vehicle_paint =
+        [] (auto& io, auto& vp, std::size_t max_paint) {
+          io.clamped_byte (vp.paint, max_paint);
+          std::uint8_t fr = 0;
+          if constexpr (io.is_writer)
+            fr = static_cast<std::uint8_t> (
+              (static_cast<std::uint8_t> (vp.finish) << 4) |
+              (static_cast<std::uint8_t> (vp.rims) & 0x0Fu));
+          io.field (fr);
+          if constexpr (io.is_reader) {
+            const std::uint8_t fin = (fr >> 4) & 0x0Fu;
+            const std::uint8_t rim = fr & 0x0Fu;
+            if (fin >= paint_finish_count || rim >= rim_style_count) {
+              io.spoil ();
+              return;
+            }
+            vp.finish = static_cast<PaintFinish> (fin);
+            vp.rims = static_cast<RimStyle> (rim);
+            vp.revision = 1;
+          }
+        };
+
+      constexpr auto visit_customization = [] (auto& io, auto& custom) {
+        io.clamped_byte (custom.avatar.skin,
+                         customization_palettes::skins ().size ());
+        io.clamped_byte (custom.avatar.hair,
+                         customization_palettes::hairs ().size ());
+        io.clamped_byte (custom.avatar.cap,
+                         customization_palettes::caps ().size ());
+        io.clamped_byte (custom.avatar.jacket,
+                         customization_palettes::jackets ().size ());
+        io.clamped_byte (custom.avatar.trousers,
+                         customization_palettes::trousers ().size ());
+        io.clamped_byte (custom.avatar.pack,
+                         customization_palettes::packs ().size ());
+        const std::size_t max_paint =
+          customization_palettes::vehicle_paints ().size ();
+        if constexpr (io.is_writer) {
+          std::uint8_t count = 0;
+          for (int i = 0; i < machine_count; ++i)
+            if (custom.vehicle.paints[i].has_visual_override ())
+              ++count;
+          io.field (count);
+          for (int i = 0; i < machine_count; ++i) {
+            const VehiclePaint& vp = custom.vehicle.paints[i];
+            if (!vp.has_visual_override ())
+              continue;
+            io.field (static_cast<std::uint8_t> (i));
+            visit_vehicle_paint (io, vp, max_paint);
+          }
+        } else {
+          std::uint8_t count = 0;
+          io.field (count);
+          if (!io.good () || count > machine_count) {
+            io.spoil ();
+            return;
+          }
+          for (std::uint8_t i = 0; i < count; ++i) {
+            std::uint8_t m = 0;
+            io.field (m);
+            if (!io.good () || m >= machine_count) {
+              io.spoil ();
+              return;
+            }
+            visit_vehicle_paint (io, custom.vehicle.paints[m], max_paint);
+            if (!io.good ())
+              return;
+          }
+        }
+      };
+
+      template <class Io, class Pose>
+        requires std::same_as<std::remove_cvref_t<Pose>, VehiclePose>
+      void visit_pose (Io& io, Machine machine, Pose& bike) {
+        io.field (bike.position);
+        io.direction (bike.render_orientation, forward_z ());
+        io.direction (bike.render_normal, up_y ());
+        if (machine_kind (machine).pedalled) {
+          io.clamped (bike.rear_wheel_drop, -0.2f * u::m, 0.2f * u::m);
+          io.clamped (bike.front_wheel_drop, -0.2f * u::m, 0.2f * u::m);
+          io.fields (bike.wheel_spin, bike.fork, bike.crank);
+          return;
+        }
+        io.fields (bike.rear_wheel_drop,
+                   bike.front_wheel_drop,
+                   bike.wheel_spin,
+                   bike.fork,
+                   bike.lean,
+                   bike.thrust,
+                   bike.boost_level,
+                   bike.boost_drive,
+                   bike.rider_lean);
+      }
+
+      template <class Io, class Pose>
+        requires std::same_as<std::remove_cvref_t<Pose>, CarPose>
+      void visit_pose (Io& io, Machine, Pose& car) {
+        io.field (car.position);
+        io.dir_i16 (car.forward, forward_z ());
+        io.dir_i16 (car.up, up_y ());
+        io.fixed_array (car.wheel_drop, [] (auto& sub, auto& drop) {
+          sub.template fixed<std::int16_t> (
+            drop, car_drop_q, -0.5f * u::m, 0.5f * u::m);
+        });
+        io.template fixed<std::int16_t> (car.steer, car_drop_q);
+        io.wrapped_angle_i16 (car.wheel_spin);
+        io.vel_i16 (car.velocity, car_vel_q);
+      }
+
+      template <class Io, class Pose>
+        requires std::same_as<std::remove_cvref_t<Pose>, HelicopterPose>
+      void visit_pose (Io& io, Machine, Pose& heli) {
+        io.field (heli.position);
+        io.direction (heli.forward, forward_z ());
+        io.direction (heli.up, up_y ());
+        io.fields (heli.rotor, heli.tail);
+      }
+
+      template <class Io, class Pose>
+        requires std::same_as<std::remove_cvref_t<Pose>, TractorPose>
+      void visit_pose (Io& io, Machine, Pose& tr) {
+        const auto drop_fn = [] (auto& sub, auto& d) {
+          sub.clamped (d, -0.5f * u::m, 0.5f * u::m);
+        };
+        io.field (tr.position);
+        io.direction (tr.forward, forward_z ());
+        io.direction (tr.up, up_y ());
+        io.fixed_array (tr.wheel_drop, drop_fn);
+        io.fields (tr.steer, tr.front_spin, tr.rear_spin, tr.trailer_position);
+        io.direction (tr.trailer_forward, forward_z ());
+        io.direction (tr.trailer_up, up_y ());
+        io.fixed_array (tr.trailer_wheel_drop, drop_fn);
+        io.field (tr.trailer_spin);
+      }
+
+      template <class Io, class Pose>
+        requires std::same_as<std::remove_cvref_t<Pose>, BoatPose>
+      void visit_pose (Io& io, Machine, Pose& boat) {
+        io.field (boat.position);
+        io.direction (boat.forward, forward_z ());
+        io.direction (boat.up, up_y ());
+        io.fields (
+          boat.swing, boat.tilt, boat.propeller, boat.rpm, boat.velocity);
+      }
+
+      template <class Io, class Pose>
+        requires std::same_as<std::remove_cvref_t<Pose>, JetSkiPose>
+      void visit_pose (Io& io, Machine, Pose& ski) {
+        io.field (ski.position);
+        io.direction (ski.forward, forward_z ());
+        io.direction (ski.up, up_y ());
+        io.fields (ski.steer, ski.lean, ski.rpm, ski.velocity);
+      }
+
+      void visit_fleet_equip (auto& io, auto& equip, std::uint16_t mask) {
+        if (mask & (1u << static_cast<unsigned> (Machine::fire_truck))) {
+          auto& ft = equip.fire_truck;
+          io.fixed_i16_div (ft.cannon_yaw, equip_angle_scale);
+          io.fixed_i16_div (ft.cannon_pitch, equip_angle_scale);
+          io.bit_flags (ft.spraying, ft.lights_on);
+        }
+        if (mask & (1u << static_cast<unsigned> (Machine::harvester))) {
+          auto& hv = equip.harvester;
+          io.fixed_i16_div (hv.crane_yaw, equip_angle_scale);
+          io.fixed_i16_div (hv.boom_pitch, equip_angle_scale);
+          io.fixed_i16_div (hv.stick_pitch, equip_angle_scale);
+          io.fixed_i16_div (hv.head_spin, equip_angle_scale);
+          std::uint8_t bits = 0;
+          std::size_t bunk_n = 0;
+          if constexpr (io.is_writer) {
+            bunk_n =
+              std::min (hv.bunk_logs.size (), HarvesterEquip::max_bunk_logs);
+            bits = static_cast<std::uint8_t> (
+              (hv.cutting ? 1u : 0u) | (hv.lights_on ? 2u : 0u) |
+              (hv.held_tree ? 4u : 0u) | ((bunk_n & 0x0Fu) << 4));
+          }
+          io.field (bits);
+          if constexpr (io.is_reader) {
+            hv.cutting = (bits & 1u) != 0;
+            hv.lights_on = (bits & 2u) != 0;
+            bunk_n = (bits >> 4) & 0x0Fu;
+            io.check (bunk_n <= HarvesterEquip::max_bunk_logs);
+            if (!io.good ())
+              return;
+          }
+          io.optional_if ((bits & 4u) != 0, hv.held_tree, visit_carried_tree);
+          io.bounded_items (hv.bunk_logs,
+                            bunk_n,
+                            HarvesterEquip::max_bunk_logs,
+                            visit_carried_tree);
+        }
+        if (mask & (1u << static_cast<unsigned> (Machine::rally_car))) {
+          auto& rc = equip.rally_car;
+          io.bit_flags (rc.lights_on, rc.turbo);
+        }
+      }
+
+      void visit_glider (auto& io, auto& g, bool bike_attached) {
+        io.field (g.position);
+        io.direction (g.heading, forward_z ());
+        io.field (g.bank);
+        if constexpr (io.is_reader)
+          g.bike_attached = bike_attached;
+      }
+
+      void visit_pogo (auto& io, auto& p, bool has_hose, bool spraying) {
+        io.field (p.position);
+        io.direction (p.heading, forward_z ());
+        io.clamped (p.compression, unit_lo, unit_hi);
+        io.clamped (p.charge, unit_lo, unit_hi);
+        io.fields (p.pitch, p.roll, p.look_pitch);
+        io.optional_if (has_hose, p.hose, [&] (auto& sub, auto& hose) {
+          sub.dir_i16 (hose.aim, p.heading);
+          if constexpr (sub.is_reader)
+            hose.spraying = spraying;
+        });
+      }
+
+      void visit_parachute (auto& io, auto& c, bool flaring) {
+        io.field (c.position);
+        io.direction (c.heading, forward_z ());
+        io.clamped (c.opening, unit_lo, unit_hi);
+        io.fields (c.sway_roll, c.sway_pitch);
+        io.clamped (
+          c.turn, -1.0f * control_signal[one], 1.0f * control_signal[one]);
+        if constexpr (io.is_reader)
+          c.flare = flaring;
+      }
+
+      void visit_walker (auto& io, auto& w, std::uint32_t flags) {
+        io.field (w.position);
+        io.direction (w.heading, forward_z ());
+        io.field (w.velocity);
+        io.direction (w.ground_normal, up_y ());
+        io.fields (w.stride_phase,
+                   w.stride_speed,
+                   w.airborne,
+                   w.vertical_speed,
+                   w.landing_dip,
+                   w.look_pitch,
+                   w.look_aside,
+                   w.turn_speed);
+        if constexpr (io.is_reader) {
+          w.grounded = (flags & walker_grounded) != 0;
+          w.swimming = (flags & walker_swimming) != 0;
+        }
+        io.optional_if ((flags & walker_has_rope) != 0, w.rope_end);
+        io.optional_if ((flags & walker_has_rod) != 0, w.rod, visit_rod);
+        io.optional_if (
+          (flags & walker_has_hose) != 0, w.hose, [&] (auto& sub, auto& hose) {
+            sub.dir_i16 (hose.aim, w.heading);
+            if constexpr (sub.is_reader)
+              hose.spraying = (flags & hose_is_spraying) != 0;
+          });
+        io.optional_if (
+          (flags & walker_has_canteen) != 0, w.canteen, visit_canteen);
+      }
+
+      void visit_hammock (auto& io, auto& s) {
+        for (int end = 0; end < 2; ++end)
+          io.fields (s.hammock.strap[end], s.hammock.girth[end]);
+        io.clamped (s.hammock_load, unit_lo, unit_hi);
+        io.fields (s.swing, s.gaze_yaw, s.gaze_pitch);
+        if constexpr (io.is_reader)
+          io.check (length2 (position_value (s.hammock.strap[1]) -
+                             position_value (s.hammock.strap[0])) >= 0.25f);
+      }
+
+      void visit_pan (auto& io, auto& s, bool has_fish) {
+        io.fields (s.pan_place, s.pan_yaw);
+        io.clamped (s.pan_cooked, unit_lo, 2.0f * proportion[one]);
+        io.fields (s.pan_count, s.pan_eggs);
+        if constexpr (io.is_reader)
+          io.check (s.pan_count <= Pan::room && s.pan_eggs <= Pan::room);
+        io.fixed_array (s.pan_mushrooms);
+        io.optional_if (has_fish, s.pan_fish, visit_fish);
+      }
+
+      constexpr auto visit_snapshot = [] (auto& io, auto& s) {
+        std::uint32_t magic = wire_magic;
+        std::uint8_t version = wire_version;
+        io.fields (magic, version);
+        if constexpr (io.is_reader) {
+          if (!io.good () || magic != wire_magic || version != wire_version) {
+            io.spoil ();
+            return;
+          }
+        }
+        io.fields (s.player, s.sequence, s.sent, s.play_time, s.world);
+        if constexpr (io.is_reader)
+          s.world_info.tag = s.world;
+        visit_world_info (io, s.world_info);
+        io.fields (s.day_hours, s.bus_clock);
+
+        std::uint8_t mode_raw = 0;
+        if constexpr (io.is_writer)
+          mode_raw = doing_byte (s.mode);
+        io.field (mode_raw);
+        if constexpr (io.is_reader) {
+          const std::optional<Doing> mode = doing_of (mode_raw);
+          if (!mode) {
+            io.spoil ();
+            return;
+          }
+          s.mode = *mode;
+        }
+        io.fields (s.bus, s.bus_seat);
+        if constexpr (io.is_reader)
+          io.check (s.bus_seat < bus_passenger_seats);
+
+        std::uint32_t flags = 0;
+        std::uint16_t mask = 0;
+        if constexpr (io.is_writer) {
+          flags = pack_flags (s);
+          mask = s.fleet_mask & all_machines_mask;
+        }
+        io.fields (flags, mask);
+        if constexpr (io.is_reader) {
+          s.fleet_mask = mask;
+          io.check ((mask & ~all_machines_mask) == 0);
+          if (!io.good ())
+            return;
+          s.jeep_in_pickup = (flags & jeep_stowed) != 0;
+          s.sling_hooked = (flags & has_sling) != 0;
+          s.sling_taut = s.sling_hooked && (flags & sling_is_taut) != 0;
+          s.hung = (flags & is_hung) != 0;
+          s.hearth_laid = (flags & has_hearth) != 0;
+          s.pan_on = (flags & has_pan) != 0;
+          s.pan_has_fish = s.pan_on && (flags & pan_has_fish_flag) != 0;
+        }
+
+        io.optional_if ((flags & has_ride_target) != 0, s.ride_target);
+        if (flags & has_sling)
+          io.enum_byte (s.sling_load, machine_count);
+        for_each_machine (s.fleet, [&] (Machine m, auto& pose) {
+          if (mask & (1u << static_cast<unsigned> (m)))
+            visit_pose (io, m, pose);
+        });
+        if constexpr (io.is_reader)
+          if (s.jeep_in_pickup)
+            s.fleet.jeep.scale = pickup_bed_jeep_scale;
+        visit_fleet_equip (io, s.equip, mask);
+        if (!io.good ())
+          return;
+
+        io.optional_if (
+          (flags & has_heli_bucket) != 0, s.heli_bucket, visit_heli_bucket);
+        io.optional_if ((flags & has_helm_rod) != 0, s.helm_rod, visit_rod);
+        io.optional_if (
+          (flags & has_glider) != 0, s.glider, [flags] (auto& sub, auto& g) {
+            visit_glider (sub, g, (flags & glider_carries_bike) != 0);
+          });
+        io.optional_if (
+          (flags & has_pogo) != 0, s.pogo, [flags] (auto& sub, auto& p) {
+            visit_pogo (sub,
+                        p,
+                        (flags & pogo_has_hose) != 0,
+                        (flags & hose_is_spraying) != 0);
+          });
+        io.optional_if ((flags & has_parachute) != 0,
+                        s.parachute,
+                        [flags] (auto& sub, auto& c) {
+                          visit_parachute (
+                            sub, c, (flags & parachute_flaring) != 0);
+                        });
+        io.optional_if (
+          (flags & has_walker) != 0, s.walker, [flags] (auto& sub, auto& w) {
+            visit_walker (sub, w, flags);
+          });
+        if (flags & is_hung)
+          visit_hammock (io, s);
+        if (flags & has_hearth) {
+          io.field (s.hearth);
+          io.clamped (s.fire_burn, unit_lo, unit_hi);
+        }
+        io.field (s.beacons);
+        if (flags & has_pan)
+          visit_pan (io, s, (flags & pan_has_fish_flag) != 0);
+
+        io.fields (s.pick_used, s.pick_count, s.picks_from);
+        io.bounded_vector (s.picks, companion_pick_window);
+        if (flags & has_felled) {
+          io.fields (s.felled_count, s.felled_from);
+          io.bounded_vector (
+            s.felled, companion_felled_window, visit_felled_tree);
+        }
+        io.optional_if ((flags & has_customization) != 0,
+                        s.customization,
+                        visit_customization);
+        if (flags & has_wildfires)
+          io.bounded_vector (
+            s.wildfires, companion_wildfire_window, visit_wildfire_tree);
+      };
+    }
+  }
+
+  std::vector<std::uint8_t> encode (const CompanionSnapshot& snapshot) {
+    return wire::encode_with (snapshot, wire_impl::visit_snapshot, 512);
+  }
+
+  std::optional<CompanionSnapshot>
+  decode (std::span<const std::uint8_t> bytes) {
+    return wire::decode_with<CompanionSnapshot> (bytes,
+                                                 wire_impl::visit_snapshot);
+  }
+
+  std::uint8_t companion_wire_version () noexcept {
+    return wire_impl::wire_version;
+  }
+
+  std::optional<std::uint8_t>
+  foreign_wire_version (std::span<const std::uint8_t> bytes) noexcept {
+    wire::WireReader in (bytes);
+    std::uint32_t magic = 0;
+    std::uint8_t peer_version = 0;
+    in.fields (magic, peer_version);
+    if (!in.good () || magic != wire_impl::wire_magic ||
+        peer_version == wire_impl::wire_version)
+      return std::nullopt;
+    return peer_version;
+  }
+}

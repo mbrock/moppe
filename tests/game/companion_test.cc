@@ -1,11 +1,13 @@
 #include <moppe/environment.hh>
 #include <moppe/game/companion.hh>
+#include <moppe/game/companion_codec.hh>
 #include <moppe/game/companion_link.hh>
 #include <moppe/game/companion_transport.hh>
 
 #include <tests/test.hh>
 
 #include <chrono>
+#include <limits>
 #include <map>
 #include <thread>
 #include <vector>
@@ -1040,4 +1042,620 @@ MOPPE_TEST (wildfire_sync_wire_round_trip_mtu_and_rolling_gossip) {
   sender->send (gossip, hub.now ());
   collect ();
   MOPPE_CHECK (seen.size () == companion_wildfire_window);
+}
+
+MOPPE_TEST (declarative_codec_primitives_and_bounds_validation) {
+  enum class SampleKind : std::uint8_t { alpha = 0, beta = 1, gamma = 2 };
+  struct SampleRecord {
+    std::uint16_t tag = 0;
+    std::int16_t delta = 0;
+    bool active = false;
+    bool flag_a = false;
+    bool flag_b = false;
+    bool flag_c = false;
+    SampleKind kind = SampleKind::alpha;
+    std::size_t palette = 0;
+    meters_t length = 0.0f * u::m;
+    degrees_t fov = 70.0f * u::deg;
+    radians_t spin = 0.0f * u::rad;
+    proportion_t ratio = 0.0f * proportion[one];
+    link_time_t stamp = link_time (0.0);
+    position_t pos {};
+    velocity_t vel {};
+    direction_t dir = unit_direction (Vec3 (0, 0, 1));
+    direction_t dir_q = unit_direction (Vec3 (0, 1, 0));
+    std::optional<meters_t> opt_height;
+    std::array<std::uint32_t, 3> fixed_ids {};
+    std::vector<std::uint16_t> items;
+  };
+
+  constexpr wire::FixedScale cm_q {
+    100.0f * scale_factor[one],
+    0.01f * scale_factor[one],
+  };
+  const direction_t fallback_z = unit_direction (Vec3 (0, 0, 1));
+  const direction_t fallback_y = unit_direction (Vec3 (0, 1, 0));
+
+  const auto visit = [&] (auto& io, auto& r) {
+    io.fields (r.tag, r.delta, r.active);
+    io.bit_flags (r.flag_a, r.flag_b, r.flag_c);
+    io.enum_byte (r.kind, 3);
+    io.clamped_byte (r.palette, 5);
+    io.clamped (r.length, -1.0f * u::m, 10.0f * u::m);
+    io.field (r.fov);
+    io.wrapped_angle_i16 (r.spin);
+    io.unit_u8 (r.ratio);
+    io.fields (r.stamp, r.pos);
+    io.vel_i16 (r.vel, cm_q);
+    io.direction (r.dir, fallback_z);
+    io.dir_i16 (r.dir_q, fallback_y);
+    bool has_height = false;
+    if constexpr (io.is_writer)
+      has_height = r.opt_height.has_value ();
+    io.field (has_height);
+    io.optional_if (has_height, r.opt_height, [&] (auto& sub, auto& h) {
+      sub.template fixed<std::uint16_t> (h, cm_q);
+    });
+    io.fixed_array (r.fixed_ids);
+    io.bounded_vector (r.items, 4);
+  };
+
+  SampleRecord src {
+    .tag = 0xBEEFu,
+    .delta = -1234,
+    .active = true,
+    .flag_a = true,
+    .flag_b = false,
+    .flag_c = true,
+    .kind = SampleKind::gamma,
+    .palette = 3,
+    .length = 4.25f * u::m,
+    .fov = 82.5f * u::deg,
+    .spin = 1.25f * u::rad,
+    .ratio = 0.6f * proportion[one],
+    .stamp = link_time (987.625),
+    .pos = position (Vec3 (12.5f, -3.5f, 44.0f)),
+    .vel = velocity (Vec3 (-4.5f, 1.25f, 8.75f)),
+    .dir = unit_direction (normalized (Vec3 (0.3f, 0.4f, 0.866f))),
+    .dir_q = unit_direction (normalized (Vec3 (-0.6f, 0.8f, 0.0f))),
+    .opt_height = 7.35f * u::m,
+    .fixed_ids = { 11u, 22u, 33u },
+    .items = { 100u, 200u, 300u },
+  };
+
+  const std::vector<std::uint8_t> encoded = wire::encode_with (src, visit);
+  const std::optional<SampleRecord> decoded =
+    wire::decode_with<SampleRecord> (encoded, visit);
+  MOPPE_CHECK (decoded.has_value ());
+  if (decoded) {
+    MOPPE_CHECK (decoded->tag == src.tag && decoded->delta == src.delta);
+    MOPPE_CHECK (decoded->active && decoded->flag_a && !decoded->flag_b &&
+                 decoded->flag_c);
+    MOPPE_CHECK (decoded->kind == SampleKind::gamma);
+    MOPPE_CHECK (decoded->palette == 3);
+    MOPPE_CHECK_NEAR (meters_value (decoded->length), 4.25f, 1e-6f);
+    MOPPE_CHECK_NEAR (decoded->fov.numerical_value_in (u::deg), 82.5f, 1e-6f);
+    MOPPE_CHECK_NEAR (radians_value (decoded->spin), 1.25f, 2e-4f);
+    MOPPE_CHECK_NEAR (decoded->ratio.numerical_value_in (one), 0.6f, 0.01f);
+    MOPPE_CHECK (decoded->stamp == src.stamp);
+    MOPPE_CHECK_NEAR (position_value (decoded->pos)[2], 44.0f, 1e-6f);
+    MOPPE_CHECK_NEAR (velocity_value (decoded->vel)[0], -4.5f, 0.02f);
+    MOPPE_CHECK_NEAR (
+      direction_value (decoded->dir)[0], direction_value (src.dir)[0], 1e-5f);
+    MOPPE_CHECK_NEAR (direction_value (decoded->dir_q)[1], 0.8f, 1e-3f);
+    MOPPE_CHECK (decoded->opt_height.has_value ());
+    MOPPE_CHECK_NEAR (meters_value (*decoded->opt_height), 7.35f, 0.02f);
+    MOPPE_CHECK (decoded->fixed_ids == src.fixed_ids);
+    MOPPE_CHECK (decoded->items == src.items);
+  }
+
+  // Every truncated prefix and any trailing byte is rejected.
+  for (std::size_t n = 0; n < encoded.size (); ++n)
+    MOPPE_CHECK (
+      !wire::decode_with<SampleRecord> (std::span (encoded.data (), n), visit));
+  std::vector<std::uint8_t> extra = encoded;
+  extra.push_back (0x42u);
+  MOPPE_CHECK (!wire::decode_with<SampleRecord> (extra, visit));
+
+  // Absent optional round-trips cleanly to std::nullopt.
+  SampleRecord no_opt = src;
+  no_opt.opt_height.reset ();
+  const auto no_opt_got =
+    wire::decode_with<SampleRecord> (wire::encode_with (no_opt, visit), visit);
+  MOPPE_CHECK (no_opt_got.has_value () && !no_opt_got->opt_height.has_value ());
+
+  // Oversized bounded_vector count is rejected on decode.
+  std::vector<std::uint8_t> bad_count = encoded;
+  const std::size_t count_offset =
+    encoded.size () - 1 - src.items.size () * sizeof (std::uint16_t);
+  bad_count[count_offset] = 5u; // max_count is 4
+  MOPPE_CHECK (!wire::decode_with<SampleRecord> (bad_count, visit));
+
+  // Out-of-range enum byte is rejected.
+  std::vector<std::uint8_t> bad_enum = encoded;
+  bad_enum[6] = 3u; // tag(2) + delta(2) + active(1) + flags(1) -> kind at [6]
+  MOPPE_CHECK (!wire::decode_with<SampleRecord> (bad_enum, visit));
+
+  // Out-of-range clamped_byte clamps to palette size - 1 without spoiling.
+  std::vector<std::uint8_t> big_palette = encoded;
+  big_palette[7] = 99u;
+  const auto clamped_got = wire::decode_with<SampleRecord> (big_palette, visit);
+  MOPPE_CHECK (clamped_got.has_value () && clamped_got->palette == 4);
+
+  // Degenerate directions fall back to their declared default vectors.
+  SampleRecord zero_dir = src;
+  zero_dir.dir = unit_direction (Vec3 (0, 0, 0));
+  zero_dir.dir_q = unit_direction (Vec3 (0, 0, 0));
+  const auto fallback_got = wire::decode_with<SampleRecord> (
+    wire::encode_with (zero_dir, visit), visit);
+  MOPPE_CHECK (fallback_got.has_value ());
+  if (fallback_got) {
+    MOPPE_CHECK_NEAR (direction_value (fallback_got->dir)[2], 1.0f, 1e-6f);
+    MOPPE_CHECK_NEAR (direction_value (fallback_got->dir_q)[1], 1.0f, 1e-6f);
+  }
+
+  // Non-finite floats (NaN and +/-Inf) spoil decoding.
+  SampleRecord nan_pos = src;
+  nan_pos.pos =
+    position (Vec3 (std::numeric_limits<float>::quiet_NaN (), 0, 0));
+  MOPPE_CHECK (!wire::decode_with<SampleRecord> (
+    wire::encode_with (nan_pos, visit), visit));
+
+  SampleRecord inf_fov = src;
+  inf_fov.fov = std::numeric_limits<float>::infinity () * u::deg;
+  MOPPE_CHECK (!wire::decode_with<SampleRecord> (
+    wire::encode_with (inf_fov, visit), visit));
+
+  SampleRecord inf_stamp = src;
+  inf_stamp.stamp = link_time (-std::numeric_limits<double>::infinity ());
+  MOPPE_CHECK (!wire::decode_with<SampleRecord> (
+    wire::encode_with (inf_stamp, visit), visit));
+}
+
+MOPPE_TEST (all_synced_payloads_round_trip_and_mtu_budget) {
+  CompanionSnapshot full = companion_test_walker (42.0f, 19.5);
+  full.sequence = 777;
+  full.play_time = play_time (512.25);
+  full.bus_clock = play_time (1234.5);
+  full.bus = 2;
+  full.bus_seat = 5;
+  full.ride_target = 0x0102030405060708ULL;
+  full.jeep_in_pickup = true;
+  full.sling_hooked = true;
+  full.sling_load = Machine::caddy;
+  full.sling_taut = true;
+
+  // Populate every machine in FleetPoses (motorized, pedalled, cars, aircraft,
+  // tractor+trailer, watercraft, snowmobile).
+  full.fleet.bike.position = position (Vec3 (11, 22, 33));
+  full.fleet.bike.lean = 0.2f * u::rad;
+  full.fleet.bike.thrust = 0.7f * control_signal[one];
+  full.fleet.bike.boost_level = 0.55f * proportion[one];
+  full.fleet.bike.boost_drive = -0.3f * control_signal[one];
+  full.fleet.bike.rider_lean = 0.4f * control_signal[one];
+
+  full.fleet.mountain_bike.position = position (Vec3 (14, 21, 35));
+  full.fleet.mountain_bike.rear_wheel_drop = 0.12f * u::m;
+  full.fleet.mountain_bike.front_wheel_drop = -0.08f * u::m;
+  full.fleet.mountain_bike.crank = 2.4f * u::rad;
+
+  full.fleet.long_john.position = position (Vec3 (17, 20, 39));
+  full.fleet.long_john.crank = -1.1f * u::rad;
+
+  full.fleet.snowmobile.position = position (Vec3 (-80, 120, 90));
+  full.fleet.snowmobile.steer = -0.22f * u::rad;
+  full.fleet.snowmobile.velocity = velocity (Vec3 (0, 0, 14.0f));
+
+  full.fleet.pickup.position = position (Vec3 (50, 10, 60));
+  full.fleet.pickup.wheel_drop = {
+    0.05f * u::m, -0.04f * u::m, 0.03f * u::m, -0.02f * u::m
+  };
+  full.fleet.pickup.steer = 0.35f * u::rad;
+  full.fleet.pickup.wheel_spin = 2.1f * u::rad;
+  full.fleet.pickup.velocity = velocity (Vec3 (6.0f, -0.5f, 12.0f));
+  full.fleet.jeep = jeep_in_pickup_pose (full.fleet.pickup);
+  full.fleet.caddy.position = position (Vec3 (75, 11, 80));
+  full.fleet.fire_truck.position = position (Vec3 (95, 12, 100));
+  full.fleet.harvester.position = position (Vec3 (115, 13, 120));
+  full.fleet.rally_car.position = position (Vec3 (135, 14, 140));
+
+  full.fleet.helicopter.position = position (Vec3 (200, 85, -40));
+  full.fleet.helicopter.rotor = 1.8f * u::rad;
+  full.fleet.helicopter.tail = 3.2f * u::rad;
+
+  full.fleet.tractor.position = position (Vec3 (-30, 8, 45));
+  full.fleet.tractor.wheel_drop = {
+    0.04f * u::m, -0.03f * u::m, 0.02f * u::m, -0.01f * u::m
+  };
+  full.fleet.tractor.front_spin = 4.1f * u::rad;
+  full.fleet.tractor.rear_spin = 2.2f * u::rad;
+  full.fleet.tractor.trailer_position = position (Vec3 (-34, 8, 42));
+  full.fleet.tractor.trailer_spin = 3.3f * u::rad;
+
+  full.fleet.boat.position = position (Vec3 (310, 0.2f, -20));
+  full.fleet.boat.swing = 0.25f * u::rad;
+  full.fleet.boat.tilt = -0.15f * u::rad;
+  full.fleet.boat.propeller = 5.0f * u::rad;
+  full.fleet.boat.rpm = 0.8f * proportion[one];
+  full.fleet.boat.velocity = velocity (Vec3 (2, 0, 9));
+
+  full.fleet.jet_ski.position = position (Vec3 (340, 0.3f, -25));
+  full.fleet.jet_ski.steer = -0.4f * u::rad;
+  full.fleet.jet_ski.lean = 0.3f * u::rad;
+  full.fleet.jet_ski.rpm = 0.9f * proportion[one];
+
+  // Equipment, helicopter bucket, glider, pogo+hose, parachute, walker+tools.
+  full.equip.fire_truck = {
+    .cannon_yaw = 0.52f * u::rad,
+    .cannon_pitch = 0.21f * inclination[u::rad],
+    .spraying = true,
+    .lights_on = true,
+  };
+  full.equip.harvester.crane_yaw = -0.33f * u::rad;
+  full.equip.harvester.boom_pitch = 0.22f * u::rad;
+  full.equip.harvester.stick_pitch = -0.19f * u::rad;
+  full.equip.harvester.head_spin = 0.44f * u::rad;
+  full.equip.harvester.cutting = true;
+  full.equip.harvester.lights_on = true;
+  full.equip.harvester.held_tree = {
+    .length = 6.0f * u::m,
+    .radius = 0.26f * u::m,
+    .species = 1,
+  };
+  full.equip.harvester.bunk_logs.clear ();
+  for (std::size_t i = 0; i < HarvesterEquip::max_bunk_logs; ++i)
+    full.equip.harvester.bunk_logs.push_back ({
+      .length = (4.0f + static_cast<float> (i) * 0.3f) * u::m,
+      .radius = 0.18f * u::m,
+      .species = static_cast<std::uint8_t> (i % 3),
+    });
+  full.equip.rally_car = { .lights_on = true, .turbo = true };
+
+  full.heli_bucket = HeliBucketSnapshot {
+    .dumping = false,
+    .scooping = true,
+    .fill = 0.7f * proportion[one],
+    .bucket_position = position (Vec3 (200, 79, -40)),
+    .hang = 5.5f * u::m,
+  };
+  full.helm_rod = RodPose {
+    .raise = 0.8f * inclination[u::rad],
+    .bend = 0.4f * proportion[one],
+    .water = position (Vec3 (318, 0, -20)),
+    .out = 0.95f * proportion[one],
+    .arc = 1.5f * u::m,
+    .tight = 0.6f * proportion[one],
+    .fish_on = true,
+    .fish = { .kind = FishKind::grayling, .length = 0.42f * u::m, .seed = 77u },
+    .wriggle = 0.5f * game::wriggle[one],
+  };
+  full.glider = GliderPose {
+    .position = position (Vec3 (180, 95, 110)),
+    .heading = unit_direction (normalized (Vec3 (0.8f, 0, 0.6f))),
+    .bank = -0.35f * u::rad,
+    .bike_attached = true,
+  };
+  full.pogo = PogoPose {
+    .position = position (Vec3 (45, 22, 31)),
+    .heading = unit_direction (Vec3 (0, 0, -1)),
+    .compression = 0.5f * proportion[one],
+    .charge = 0.8f * proportion[one],
+    .pitch = 0.1f * u::rad,
+    .roll = -0.1f * u::rad,
+    .look_pitch = 0.25f * inclination[u::rad],
+    .hose =
+      HosePose { .aim = unit_direction (normalized (Vec3 (0, 0.3f, -0.95f))),
+                 .spraying = true },
+  };
+  full.parachute = ParachutePose {
+    .position = position (Vec3 (160, 70, 90)),
+    .heading = unit_direction (Vec3 (1, 0, 0)),
+    .opening = 0.92f * proportion[one],
+    .sway_roll = 0.14f * u::rad,
+    .sway_pitch = -0.09f * u::rad,
+    .turn = -0.6f * control_signal[one],
+    .flare = true,
+  };
+  full.walker->rope_end = position (Vec3 (44, 21, 30));
+  full.walker->rod = full.helm_rod;
+  full.walker->hose = HosePose {
+    .aim = unit_direction (normalized (Vec3 (0.7f, 0.1f, 0.7f))),
+    .spraying = true,
+  };
+  full.walker->canteen = CanteenPose {
+    .mode = CanteenPose::Mode::drinking,
+    .filtered = true,
+    .progress = 0.4f * proportion[one],
+  };
+
+  full.hung = true;
+  full.hammock.strap[0] = position (Vec3 (10, 12, 10));
+  full.hammock.strap[1] = position (Vec3 (14, 12, 10));
+  full.hammock.girth[0] = 0.22f * u::m;
+  full.hammock.girth[1] = 0.19f * u::m;
+  full.hammock_load = 0.9f * proportion[one];
+  full.hearth_laid = true;
+  full.hearth = position (Vec3 (12, 11, 13));
+  full.fire_burn = 0.65f * proportion[one];
+  full.beacons = 0x5Au;
+  full.pan_on = true;
+  full.pan_place = position (Vec3 (12.2f, 11.3f, 13.1f));
+  full.pan_yaw = 1.1f * heading[si::radian];
+  full.pan_cooked = 1.25f * proportion[one];
+  full.pan_count = 3;
+  full.pan_eggs = 1;
+  full.pan_mushrooms[0] = 11u;
+  full.pan_mushrooms[2] = 33u;
+  full.pan_has_fish = true;
+  full.pan_fish = { .kind = FishKind::cod, .length = 0.58f * u::m, .seed = 9u };
+
+  full.pick_used = 12;
+  full.pick_count = 64;
+  full.picks_from = 32;
+  full.picks.resize (companion_pick_window);
+  for (std::size_t i = 0; i < companion_pick_window; ++i)
+    full.picks[i] = static_cast<std::uint32_t> (500 + i);
+
+  full.felled_count = 9;
+  full.felled_from = 5;
+  full.felled.clear ();
+  for (std::size_t i = 0; i < companion_felled_window; ++i)
+    full.felled.push_back (FelledTree {
+      .tree_index = static_cast<std::uint32_t> (2000 + i),
+      .stump = { .root = position (Vec3 (90 + static_cast<float> (i), 12, 80)),
+                 .radius = 0.25f * u::m,
+                 .species = static_cast<std::uint8_t> (i % 3) },
+    });
+
+  PlayerCustomization custom;
+  custom.avatar.skin = 1;
+  custom.avatar.cap = 2;
+  custom.avatar.pack = 1;
+  custom.vehicle.paints[static_cast<std::size_t> (Machine::rally_car)].paint =
+    2;
+  custom.vehicle.paints[static_cast<std::size_t> (Machine::rally_car)].finish =
+    PaintFinish::Matte;
+  custom.vehicle.paints[static_cast<std::size_t> (Machine::rally_car)].rims =
+    RimStyle::ArcticWhite;
+  full.customization = custom;
+
+  full.wildfires.clear ();
+  for (std::size_t i = 0; i < companion_wildfire_window; ++i)
+    full.wildfires.push_back (WildfireTreeSnapshot {
+      .root = position (Vec3 (250 + static_cast<float> (i) * 3, 18, 180)),
+      .height = 15.0f * u::m,
+      .intensity = 0.6f * proportion[one],
+      .fuel = 0.7f * proportion[one],
+      .wetness = 0.2f * proportion[one],
+      .char_mark = 0.4f * proportion[one],
+      .extinguished = (i % 2 == 0),
+    });
+
+  const std::vector<std::uint8_t> all_bytes = encode (full);
+  const std::optional<CompanionSnapshot> got = decode (all_bytes);
+  MOPPE_CHECK (got.has_value ());
+  if (got) {
+    MOPPE_CHECK_NEAR (
+      radians_value (got->fleet.mountain_bike.crank), 2.4f, 1e-6f);
+    MOPPE_CHECK_NEAR (radians_value (got->fleet.long_john.crank), -1.1f, 1e-6f);
+    MOPPE_CHECK_NEAR (
+      position_value (got->fleet.snowmobile.position)[0], -80.0f, 1e-6f);
+    MOPPE_CHECK_NEAR (radians_value (got->fleet.helicopter.rotor), 1.8f, 1e-6f);
+    MOPPE_CHECK_NEAR (radians_value (got->fleet.pickup.steer), 0.35f, 1e-3f);
+    MOPPE_CHECK (got->equip.harvester.bunk_logs.size () ==
+                 HarvesterEquip::max_bunk_logs);
+    MOPPE_CHECK (got->glider && got->glider->bike_attached);
+    MOPPE_CHECK (got->pogo && got->pogo->hose && got->pogo->hose->spraying);
+    MOPPE_CHECK (got->parachute && got->parachute->flare);
+    MOPPE_CHECK (got->walker && got->walker->canteen &&
+                 got->walker->canteen->filtered &&
+                 got->walker->canteen->mode == CanteenPose::Mode::drinking);
+    MOPPE_CHECK (got->heli_bucket && got->heli_bucket->scooping &&
+                 !got->heli_bucket->dumping);
+    MOPPE_CHECK (got->picks.size () == companion_pick_window);
+    MOPPE_CHECK (got->felled.size () == companion_felled_window);
+    MOPPE_CHECK (got->wildfires.size () == companion_wildfire_window);
+    MOPPE_CHECK (got->customization &&
+                 got->customization->vehicle.of (Machine::rally_car).rims ==
+                   RimStyle::ArcticWhite);
+  }
+
+  // Verify MTU budget (< 1,200 bytes) for CompanionLink's two half-fleet sync
+  // chunks under realistic gameplay (mutually exclusive modes/tools cleared,
+  // full rolling picks/felled/wildfire windows + equipment + customization).
+  constexpr std::uint16_t half_a = 0x007Fu;
+  constexpr std::uint16_t half_b =
+    static_cast<std::uint16_t> (all_machines_mask & ~half_a);
+  CompanionSnapshot playable = full;
+  playable.glider.reset ();
+  playable.pogo.reset ();
+  playable.parachute.reset ();
+  playable.helm_rod.reset ();
+  playable.heli_bucket.reset ();
+  playable.walker->rope_end.reset ();
+  playable.walker->rod.reset ();
+  playable.walker->canteen.reset ();
+
+  CompanionSnapshot chunk_a = playable;
+  chunk_a.fleet_mask = half_a;
+  chunk_a.picks.clear ();
+  chunk_a.felled.clear ();
+  chunk_a.wildfires.clear ();
+  const std::vector<std::uint8_t> chunk_a_bytes = encode (chunk_a);
+  MOPPE_CHECK (chunk_a_bytes.size () < 1200);
+  MOPPE_CHECK (decode (chunk_a_bytes).has_value ());
+
+  CompanionSnapshot chunk_b = playable;
+  chunk_b.fleet_mask = half_b;
+  chunk_b.customization.reset ();
+  const std::vector<std::uint8_t> chunk_b_bytes = encode (chunk_b);
+  MOPPE_CHECK (chunk_b_bytes.size () < 1200);
+  MOPPE_CHECK (decode (chunk_b_bytes).has_value ());
+
+  // Every Doing mode (on_foot, gliding, bus, pogo, parachute, driving &
+  // passenger for every machine) round-trips through the wire.
+  const std::vector<Doing> modes = {
+    Doing::on_foot (), Doing::gliding (),     Doing::on_the_bus (),
+    Doing::pogoing (), Doing::parachuting (),
+  };
+  for (const Doing& m : modes) {
+    CompanionSnapshot s = companion_test_walker (0.0f, 1.0);
+    s.mode = m;
+    const auto d = decode (encode (s));
+    MOPPE_CHECK (d.has_value () && d->mode == m);
+  }
+  for (int i = 0; i < machine_count; ++i) {
+    const Machine m = static_cast<Machine> (i);
+    for (const Doing d_mode : { Doing::driving (m), Doing::riding_along (m) }) {
+      CompanionSnapshot s = companion_test_walker (0.0f, 1.0);
+      s.mode = d_mode;
+      const auto d = decode (encode (s));
+      MOPPE_CHECK (d.has_value () && d->mode == d_mode);
+    }
+  }
+}
+
+MOPPE_TEST (corrupt_snapshot_fields_and_oversized_counts_are_refused) {
+  // Non-finite doubles and floats in clocks and poses are refused.
+  {
+    CompanionSnapshot bad = companion_test_walker (1.0f, 1.0);
+    bad.sent = link_time (std::numeric_limits<double>::quiet_NaN ());
+    MOPPE_CHECK (!decode (encode (bad)));
+  }
+  {
+    CompanionSnapshot bad = companion_test_walker (1.0f, 1.0);
+    bad.day_hours = clock_time (std::numeric_limits<double>::infinity ());
+    MOPPE_CHECK (!decode (encode (bad)));
+  }
+  {
+    CompanionSnapshot bad = companion_test_walker (1.0f, 1.0);
+    bad.fleet.boat.velocity =
+      velocity (Vec3 (0, -std::numeric_limits<float>::infinity (), 0));
+    MOPPE_CHECK (!decode (encode (bad)));
+  }
+
+  // Degenerate hammock straps (coincident anchors) are refused.
+  {
+    CompanionSnapshot bad = companion_test_walker (1.0f, 1.0);
+    bad.hung = true;
+    bad.hammock.strap[0] = position (Vec3 (5, 2, 5));
+    bad.hammock.strap[1] = position (Vec3 (5, 2, 5));
+    MOPPE_CHECK (!decode (encode (bad)));
+  }
+
+  // Pan counts exceeding Pan::room are refused.
+  {
+    CompanionSnapshot bad = companion_test_walker (1.0f, 1.0);
+    bad.pan_on = true;
+    bad.pan_count = Pan::room + 1;
+    MOPPE_CHECK (!decode (encode (bad)));
+  }
+
+  // Oversized picks count in wire bytes is refused.
+  {
+    CompanionSnapshot base = companion_test_walker (1.0f, 1.0);
+    base.fleet_mask = 0;
+    base.walker.reset ();
+    std::vector<std::uint8_t> bytes = encode (base);
+    // Last byte of a pickless, flagless snapshot is the 0 picks count.
+    MOPPE_CHECK (!bytes.empty () && bytes.back () == 0);
+    bytes.back () = static_cast<std::uint8_t> (companion_pick_window + 1);
+    MOPPE_CHECK (!decode (bytes));
+  }
+
+  // Oversized wildfire count in wire bytes is refused.
+  {
+    CompanionSnapshot base = companion_test_walker (1.0f, 1.0);
+    base.fleet_mask = 0;
+    base.walker.reset ();
+    base.wildfires = { WildfireTreeSnapshot {} };
+    std::vector<std::uint8_t> bytes = encode (base);
+    const std::size_t wf_entry_bytes = 12 + 1 + 4 + 1;
+    const std::size_t wf_count_pos = bytes.size () - wf_entry_bytes - 1;
+    MOPPE_CHECK (bytes[wf_count_pos] == 1);
+    bytes[wf_count_pos] =
+      static_cast<std::uint8_t> (companion_wildfire_window + 1);
+    MOPPE_CHECK (!decode (bytes));
+  }
+
+  // Oversized felled count in wire bytes is refused.
+  {
+    CompanionSnapshot base = companion_test_walker (1.0f, 1.0);
+    base.fleet_mask = 0;
+    base.walker.reset ();
+    base.felled_count = 1;
+    base.felled = { FelledTree {} };
+    std::vector<std::uint8_t> bytes = encode (base);
+    const std::size_t felled_entry_bytes = 4 + 12 + 2 + 1;
+    const std::size_t count_pos = bytes.size () - felled_entry_bytes - 1;
+    MOPPE_CHECK (bytes[count_pos] == 1);
+    bytes[count_pos] = static_cast<std::uint8_t> (companion_felled_window + 1);
+    MOPPE_CHECK (!decode (bytes));
+  }
+
+  // Invalid fleet_mask high bits and invalid Doing byte are refused.
+  {
+    CompanionSnapshot base = companion_test_walker (1.0f, 1.0);
+    base.fleet_mask = 0;
+    base.walker.reset ();
+    const std::vector<std::uint8_t> good_bytes = encode (base);
+    MOPPE_CHECK (decode (good_bytes).has_value ());
+    // Layout before flags/mask: magic(4)+ver(1)+player(8)+seq(4)+sent(8)+
+    // play(8)+world(4)+world_info(14)+day(8)+bus_clock(8) = 67 -> mode at 67,
+    // bus at 68, bus_seat at 69, flags at 70..73, fleet_mask at 74..75.
+    std::vector<std::uint8_t> bad_mode = good_bytes;
+    bad_mode[67] = 250u;
+    MOPPE_CHECK (!decode (bad_mode));
+
+    std::vector<std::uint8_t> bad_mask = good_bytes;
+    bad_mask[75] |= 0x80u;
+    MOPPE_CHECK (!decode (bad_mask));
+  }
+
+  // Oversized harvester bunk count nibble is refused.
+  {
+    CompanionSnapshot base = companion_test_walker (1.0f, 1.0);
+    base.fleet_mask = static_cast<std::uint16_t> (
+      1u << static_cast<unsigned> (Machine::harvester));
+    base.walker.reset ();
+    std::vector<std::uint8_t> bytes = encode (base);
+    // Harvester equip sits right after CarPose; its bits byte is 17 bytes
+    // before the trailing beacons(4) + pick_used/count/from/len(13) = 17 bytes.
+    const std::size_t hv_bits_pos = bytes.size () - 17 - 1;
+    bytes[hv_bits_pos] =
+      static_cast<std::uint8_t> ((bytes[hv_bits_pos] & 0x0Fu) |
+                                 ((HarvesterEquip::max_bunk_logs + 1) << 4));
+    MOPPE_CHECK (!decode (bytes));
+  }
+
+  // Invalid canteen mode nibble is refused.
+  {
+    CompanionSnapshot base = companion_test_walker (1.0f, 1.0);
+    base.fleet_mask = 0;
+    base.walker->canteen = CanteenPose { .mode = CanteenPose::Mode::carrying };
+    std::vector<std::uint8_t> bytes = encode (base);
+    // Canteen (2 bytes) sits directly before beacons(4)+picks_hdr(13) = 17 B.
+    const std::size_t canteen_bits_pos = bytes.size () - 17 - 2;
+    bytes[canteen_bits_pos] = 0x07u; // > Mode::drinking (2)
+    MOPPE_CHECK (!decode (bytes));
+  }
+
+  // Invalid customization finish/rim nibbles and oversized override count fail.
+  {
+    CompanionSnapshot base = companion_test_walker (1.0f, 1.0);
+    base.fleet_mask = 0;
+    base.walker.reset ();
+    PlayerCustomization custom;
+    custom.vehicle.paints[0].paint = 1;
+    base.customization = custom;
+    std::vector<std::uint8_t> bytes = encode (base);
+    // Customization is at the very end: 6 avatar bytes + count(1) + 3 bytes.
+    std::vector<std::uint8_t> bad_fin = bytes;
+    bad_fin.back () = 0xF0u; // finish = 15 >= paint_finish_count
+    MOPPE_CHECK (!decode (bad_fin));
+
+    std::vector<std::uint8_t> bad_cnt = bytes;
+    bad_cnt[bytes.size () - 4] = static_cast<std::uint8_t> (machine_count + 1);
+    MOPPE_CHECK (!decode (bad_cnt));
+  }
 }

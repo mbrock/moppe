@@ -493,6 +493,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/machine.cc
   moppe/game/machine_controls.cc
   moppe/game/companion.cc
+  moppe/game/companion_wire.cc
   moppe/game/companion_link.cc
   moppe/game/companion_transport.cc
   moppe/game/video.cc
