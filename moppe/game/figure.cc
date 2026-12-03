@@ -1,12 +1,116 @@
 #include <moppe/game/customization.hh>
 #include <moppe/game/figure.hh>
+#include <moppe/game/hiker_model.hh>
+#include <moppe/game/model_bundle.hh>
+#include <moppe/platform/platform.hh>
 
-#include <vector>
-
+#include <fstream>
+#include <optional>
+#include <stdexcept>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace moppe::game::figure {
   namespace {
+    struct LoadedHiker {
+      std::vector<Vertex> vertices;
+      std::vector<Triangle> triangles;
+      std::vector<DisplayColor> colours;
+    };
+
+    template <typename BundleType>
+    BundleType read_hiker_bundle (std::string_view domain) {
+      const std::string relative =
+        "data/models/hiker/" + std::string (domain) + ".arrows";
+      const std::string path = platform::asset_path (relative);
+      std::ifstream input (path, std::ios::binary);
+      if (!input)
+        throw std::runtime_error ("could not open hiker bundle: " + path);
+      std::optional<BundleType> loaded =
+        spatial::read_bundle<BundleType> (input);
+      if (!loaded)
+        throw std::runtime_error ("invalid hiker bundle: " + path);
+      return std::move (*loaded);
+    }
+
+    const LoadedHiker& loaded_hiker () {
+      static const LoadedHiker mesh = [] {
+        const auto verts =
+          read_hiker_bundle<model_mesh::VertexBundle> ("vertices");
+        const auto tris =
+          read_hiker_bundle<model_mesh::TriangleBundle> ("triangles");
+        const auto paints =
+          read_hiker_bundle<model_mesh::PaintBundle> ("paints");
+        const auto skins = read_hiker_bundle<model_mesh::SkinBundle> ("skin");
+        if (skins.size () != verts.size ())
+          throw std::runtime_error (
+            "hiker skin domain disagrees with vertices");
+        if (paints.size () != hiker_model::palette_names.size ())
+          throw std::runtime_error (
+            "hiker paint count disagrees with palette names");
+
+        LoadedHiker out;
+        const auto& positions =
+          spatial::get<model_mesh::vertex_position> (verts);
+        const auto& normals = spatial::get<model_mesh::vertex_normal> (verts);
+        const auto& b0 = spatial::get<model_mesh::bone_index_0> (skins);
+        const auto& b1 = spatial::get<model_mesh::bone_index_1> (skins);
+        const auto& b2 = spatial::get<model_mesh::bone_index_2> (skins);
+        const auto& b3 = spatial::get<model_mesh::bone_index_3> (skins);
+        const auto& w0 = spatial::get<model_mesh::bone_weight_0> (skins);
+        const auto& w1 = spatial::get<model_mesh::bone_weight_1> (skins);
+        const auto& w2 = spatial::get<model_mesh::bone_weight_2> (skins);
+        const auto& w3 = spatial::get<model_mesh::bone_weight_3> (skins);
+        out.vertices.resize (verts.size ());
+        for (std::size_t i = 0; i < verts.size (); ++i) {
+          const auto& p = positions[i].numerical_value_ref_in (u::m);
+          const auto& n = normals[i].numerical_value_ref_in (one);
+          Vertex& v = out.vertices[i];
+          v.position = { p[0], p[1], p[2] };
+          v.normal = { n[0], n[1], n[2] };
+          v.bone[0] = b0[i].numerical_value_in (one);
+          v.bone[1] = b1[i].numerical_value_in (one);
+          v.bone[2] = b2[i].numerical_value_in (one);
+          v.bone[3] = b3[i].numerical_value_in (one);
+          for (const std::uint8_t b : v.bone)
+            if (b >= bone_count)
+              throw std::out_of_range ("hiker vertex bone index out of range");
+          v.weight[0] = w0[i].numerical_value_in (one);
+          v.weight[1] = w1[i].numerical_value_in (one);
+          v.weight[2] = w2[i].numerical_value_in (one);
+          v.weight[3] = w3[i].numerical_value_in (one);
+        }
+
+        const auto& ca = spatial::get<model_mesh::corner_a> (tris);
+        const auto& cb = spatial::get<model_mesh::corner_b> (tris);
+        const auto& cc = spatial::get<model_mesh::corner_c> (tris);
+        const auto& pi = spatial::get<model_mesh::paint_index> (tris);
+        out.triangles.resize (tris.size ());
+        for (std::size_t i = 0; i < tris.size (); ++i) {
+          Triangle& t = out.triangles[i];
+          t.vertex[0] = ca[i].numerical_value_in (one);
+          t.vertex[1] = cb[i].numerical_value_in (one);
+          t.vertex[2] = cc[i].numerical_value_in (one);
+          t.colour = pi[i].numerical_value_in (one);
+          for (const std::uint16_t vi : t.vertex)
+            if (vi >= out.vertices.size ())
+              throw std::out_of_range ("hiker triangle vertex out of range");
+          if (t.colour >= paints.size ())
+            throw std::out_of_range ("hiker triangle paint out of range");
+        }
+
+        const auto& rgb_col = spatial::get<model_mesh::paint_colour> (paints);
+        out.colours.resize (paints.size ());
+        for (std::size_t i = 0; i < paints.size (); ++i) {
+          const auto& rgb = rgb_col[i].numerical_value_ref_in (one);
+          out.colours[i] = DisplayColor (rgb[0], rgb[1], rgb[2]);
+        }
+        return out;
+      }();
+      return mesh;
+    }
+
     Vec3 vec (const std::array<float, 3>& a) {
       return Vec3 (a[0], a[1], a[2]);
     }
@@ -98,19 +202,41 @@ namespace moppe::game::figure {
     return f;
   }
 
+  std::span<const Frame, bone_count> rest () noexcept {
+    return hiker_model::rest_frames;
+  }
+
+  std::span<const DisplayColor> colours () {
+    return loaded_hiker ().colours;
+  }
+
+  std::span<const char* const> colour_names () noexcept {
+    return hiker_model::palette_names;
+  }
+
+  std::span<const Vertex> vertices () {
+    return loaded_hiker ().vertices;
+  }
+
+  std::span<const Triangle> triangles () {
+    return loaded_hiker ().triangles;
+  }
+
   void skin (const AvatarSkeleton& k,
              std::vector<Vec3>& points,
              std::vector<Vec3>& normals) {
+    const auto rest_frames = rest ();
+    const auto verts = vertices ();
     const std::array<Frame, bone_count> posed = pose (k);
     std::array<Motion, bone_count> moves;
     for (int b = 0; b < bone_count; ++b)
-      moves[b] = motion (rest[b], posed[b]);
+      moves[b] = motion (rest_frames[b], posed[b]);
 
     const Vec3 origin = position_value (k.pelvis);
-    points.resize (vertices.size ());
-    normals.resize (vertices.size ());
-    for (std::size_t i = 0; i < vertices.size (); ++i) {
-      const Vertex& v = vertices[i];
+    points.resize (verts.size ());
+    normals.resize (verts.size ());
+    for (std::size_t i = 0; i < verts.size (); ++i) {
+      const Vertex& v = verts[i];
       const Vec3 p = vec (v.position);
       const Vec3 n = vec (v.normal);
       // Blend offsets from the pelvis rather than world positions, and
@@ -243,23 +369,26 @@ namespace moppe::game::figure {
 
     const std::vector<bool>& head_triangles () {
       static const std::vector<bool> mask = [] {
-        std::vector<bool> out (triangles.size (), false);
-        const auto is_head_colour = [] (std::uint8_t c) {
-          if (c >= colour_names.size ())
+        const auto tris = triangles ();
+        const auto verts = vertices ();
+        const auto names = colour_names ();
+        std::vector<bool> out (tris.size (), false);
+        const auto is_head_colour = [&] (std::uint8_t c) {
+          if (c >= names.size ())
             return false;
-          const std::string_view name (colour_names[c]);
+          const std::string_view name (names[c]);
           return name == "cap" || name == "cap_dark" || name == "hair" ||
                  name == "eye" || name == "glint" || name == "nose";
         };
-        const auto is_head_vertex = [] (std::uint16_t vi) {
-          const Vertex& v = vertices[vi];
+        const auto is_head_vertex = [&] (std::uint16_t vi) {
+          const Vertex& v = verts[vi];
           for (int b = 0; b < 4; ++b)
             if (v.bone[b] == Bone::head && v.weight[b] > 0.05f)
               return true;
           return false;
         };
-        for (std::size_t t = 0; t < triangles.size (); ++t) {
-          const Triangle& tri = triangles[t];
+        for (std::size_t t = 0; t < tris.size (); ++t) {
+          const Triangle& tri = tris[t];
           if (is_head_colour (tri.colour) || is_head_vertex (tri.vertex[0]) ||
               is_head_vertex (tri.vertex[1]) || is_head_vertex (tri.vertex[2]))
             out[t] = true;
@@ -289,21 +418,25 @@ namespace moppe::game::figure {
   }
 
   DisplayColor outfit_colour (std::size_t colour, Outfit outfit) {
+    const auto names = colour_names ();
     const std::size_t index = static_cast<std::size_t> (outfit);
     if (index > 0 && index < outfit_count)
       for (const Repaint& repaint : repainted_outfits[index - 1])
-        if (repaint.name == colour_names[colour])
+        if (repaint.name == names[colour])
           return repaint.colour;
-    return colours[colour];
+    return colours ()[colour];
   }
 
   void draw (render::DrawList& dl, const AvatarSkeleton& k, Outfit outfit) {
+    const auto base_colours = colours ();
+    const auto names = colour_names ();
+    const auto tris = triangles ();
     // Each outfit's paints, looked up by name once.
     static const std::array<std::vector<DisplayColor>, outfit_count> wardrobe =
-      [] {
+      [&] {
         std::array<std::vector<DisplayColor>, outfit_count> outfits;
         for (std::size_t o = 0; o < outfits.size (); ++o)
-          for (std::size_t c = 0; c < colours.size (); ++c)
+          for (std::size_t c = 0; c < base_colours.size (); ++c)
             outfits[o].push_back (outfit_colour (c, static_cast<Outfit> (o)));
         return outfits;
       }();
@@ -315,10 +448,10 @@ namespace moppe::game::figure {
       static thread_local std::vector<DisplayColor> cached_paints;
       if (cached_paints.empty () || cached_style != *active_avatar) {
         cached_style = *active_avatar;
-        cached_paints.resize (colours.size ());
-        for (std::size_t c = 0; c < colours.size (); ++c)
+        cached_paints.resize (base_colours.size ());
+        for (std::size_t c = 0; c < base_colours.size (); ++c)
           cached_paints[c] =
-            active_avatar->paint_for (colour_names[c], colours[c]);
+            active_avatar->paint_for (names[c], base_colours[c]);
       }
       paints_ptr = &cached_paints;
     }
@@ -337,10 +470,10 @@ namespace moppe::game::figure {
     const std::vector<bool>* skip_head =
       active_headless ? &head_triangles () : nullptr;
     dl.begin (render::Prim::Triangles);
-    for (std::size_t ti = 0; ti < triangles.size (); ++ti) {
+    for (std::size_t ti = 0; ti < tris.size (); ++ti) {
       if (skip_head && (*skip_head)[ti])
         continue;
-      const Triangle& t = triangles[ti];
+      const Triangle& t = tris[ti];
       dl.color (paints[t.colour]);
       for (const std::uint16_t i : t.vertex) {
         dl.normal (normals[i]);

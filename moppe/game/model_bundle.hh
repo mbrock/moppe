@@ -102,10 +102,32 @@ namespace moppe::game::model_mesh {
   using PaintEmission =
     mp_units::quantity<paint_emission[mp_units::one], float>;
 
+  using BoneIndex0 =
+    mp_units::quantity<bone_index_0[mp_units::one], std::uint8_t>;
+  using BoneIndex1 =
+    mp_units::quantity<bone_index_1[mp_units::one], std::uint8_t>;
+  using BoneIndex2 =
+    mp_units::quantity<bone_index_2[mp_units::one], std::uint8_t>;
+  using BoneIndex3 =
+    mp_units::quantity<bone_index_3[mp_units::one], std::uint8_t>;
+  using BoneWeight0 = mp_units::quantity<bone_weight_0[mp_units::one], float>;
+  using BoneWeight1 = mp_units::quantity<bone_weight_1[mp_units::one], float>;
+  using BoneWeight2 = mp_units::quantity<bone_weight_2[mp_units::one], float>;
+  using BoneWeight3 = mp_units::quantity<bone_weight_3[mp_units::one], float>;
+
   using VertexBundle = spatial::
     Bundle<VertexDomain, VertexPosition, VertexNormal, AmbientOcclusion>;
   using FilmBundle =
     spatial::Bundle<VertexDomain, FilmCoordinates, SurfaceWear>;
+  using SkinBundle = spatial::Bundle<VertexDomain,
+                                     BoneIndex0,
+                                     BoneIndex1,
+                                     BoneIndex2,
+                                     BoneIndex3,
+                                     BoneWeight0,
+                                     BoneWeight1,
+                                     BoneWeight2,
+                                     BoneWeight3>;
   using TriangleBundle =
     spatial::Bundle<TriangleDomain, CornerA, CornerB, CornerC, PaintIndex>;
   using PaintBundle = spatial::Bundle<PaintDomain,

@@ -11,7 +11,7 @@ using namespace moppe;
 
 namespace {
   Vec3 rest_point (std::size_t i) {
-    const auto& p = game::figure::vertices[i].position;
+    const auto& p = game::figure::vertices ()[i].position;
     return Vec3 (p[0], p[1], p[2]);
   }
 
@@ -19,7 +19,7 @@ namespace {
   // edges long enough to measure.
   float worst_stretch (const std::vector<Vec3>& points) {
     float worst = 0.0f;
-    for (const auto& t : game::figure::triangles)
+    for (const auto& t : game::figure::triangles ())
       for (int e = 0; e < 3; ++e) {
         const std::size_t a = t.vertex[e], b = t.vertex[(e + 1) % 3];
         const float rest = length (rest_point (a) - rest_point (b));
@@ -42,7 +42,7 @@ MOPPE_TEST (figure_rest_pose_reproduces_the_rest_mesh) {
   walker.position = position (Vec3 (3, 2, 1));
   std::vector<Vec3> points, normals;
   game::figure::skin (game::pose_avatar (walker, 0.0f * u::s), points, normals);
-  MOPPE_CHECK (points.size () == game::figure::vertices.size ());
+  MOPPE_CHECK (points.size () == game::figure::vertices ().size ());
   MOPPE_CHECK (worst_stretch (points) < 1.3f);
 }
 

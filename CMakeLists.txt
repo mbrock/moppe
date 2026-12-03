@@ -498,10 +498,6 @@ if(APPLE)
     SKIP_UNITY_BUILD_INCLUSION ON)
 endif()
 
-set(MOPPE_MODEL_SOURCES
-  moppe/game/figure_mesh.cc
-)
-
 set(MOPPE_ENGINE_SOURCES
   atelier/tree.cc
   ${MOPPE_RENDER_SOURCES}
@@ -555,13 +551,8 @@ function(moppe_configure_code_target target)
 endfunction()
 
 # The engine, built once: every program links it instead of compiling its
-# sources again. The generated models are a library of their own, compiled
-# one source apiece outside the unity batches, so editing the engine never
-# recompiles them (and they, being data, are never edited by hand).
-add_library(moppe-models STATIC ${MOPPE_MODEL_SOURCES})
-set_target_properties(moppe-models PROPERTIES UNITY_BUILD OFF)
+# sources again.
 add_library(moppe-engine STATIC ${MOPPE_ENGINE_SOURCES} ${MOPPE_LOCAL_EVOLUTION_SOURCES})
-target_link_libraries(moppe-engine PUBLIC moppe-models)
 if(APPLE AND NOT MOPPE_MOBILE_APPLE)
   target_link_libraries(moppe-engine PRIVATE "-framework Metal" "-framework Foundation")
 elseif(APPLE)
@@ -569,13 +560,11 @@ elseif(APPLE)
 elseif(WIN32)
   target_link_libraries(moppe-engine PRIVATE ws2_32 iphlpapi)
 endif()
-foreach(library moppe-models moppe-engine)
-  moppe_configure_code_target(${library})
-  if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
-    target_compile_definitions(${library} PRIVATE
-      NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
-  endif()
-endforeach()
+moppe_configure_code_target(moppe-engine)
+if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
+  target_compile_definitions(moppe-engine PRIVATE
+    NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+endif()
 
 function(moppe_configure_apple_target target)
   target_compile_options(${target} PRIVATE

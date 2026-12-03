@@ -62,8 +62,9 @@ namespace moppe::game {
     }
 
     DisplayColor jacket_colour (Outfit outfit, const DisplayColor& fallback) {
-      for (std::size_t c = 0; c < figure::colours.size (); ++c)
-        if (std::string_view (figure::colour_names[c]) == "jacket")
+      const auto names = figure::colour_names ();
+      for (std::size_t c = 0; c < names.size (); ++c)
+        if (std::string_view (names[c]) == "jacket")
           return figure::outfit_colour (c, outfit);
       return fallback;
     }

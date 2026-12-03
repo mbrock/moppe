@@ -17,9 +17,10 @@ namespace moppe::game {
 }
 
 namespace moppe::game::figure {
-  // The hiker, modelled and rigged in models/hiker.blend and exported to
-  // figure_mesh.cc by tools/figure/export.py. Pairs are left then right,
-  // matching AvatarSkeleton's indices.
+  // The hiker, modelled and rigged in models/hiker.blend and exported by
+  // tools/figure/export.py to compressed Arrow bundles under
+  // data/models/hiker/ plus metadata in hiker_model.hh. Pairs are left then
+  // right, matching AvatarSkeleton's indices.
   enum Bone : std::uint8_t {
     pelvis,
     spine,
@@ -55,12 +56,12 @@ namespace moppe::game::figure {
     std::uint8_t colour;
   };
 
-  extern const std::span<const Frame, bone_count> rest;
-  extern const std::span<const DisplayColor> colours;
+  std::span<const Frame, bone_count> rest () noexcept;
+  std::span<const DisplayColor> colours ();
   // Each colour's name in the model: jacket, cap, scarf, and so on.
-  extern const std::span<const char* const> colour_names;
-  extern const std::span<const Vertex> vertices;
-  extern const std::span<const Triangle> triangles;
+  std::span<const char* const> colour_names () noexcept;
+  std::span<const Vertex> vertices ();
+  std::span<const Triangle> triangles ();
 
   // Each bone's frame in the posed skeleton.
   std::array<Frame, bone_count> pose (const AvatarSkeleton& k);

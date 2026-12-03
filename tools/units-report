@@ -61,7 +61,6 @@ BASELINE = "tools/units-baseline.json"
 GENERATED = (
     "moppe/game/*_model.cc",
     "moppe/game/*_model.hh",
-    "moppe/game/figure_mesh.cc",
     "moppe/nhal/renderer/world_shaders_*.cc",
 )
 

@@ -545,6 +545,16 @@ namespace moppe::game::model_mesh {
   QUANTITY_SPEC (paint_ior, mp_units::isq::refractive_index);
   QUANTITY_SPEC (paint_sheen, proportion);
   QUANTITY_SPEC (paint_emission, scale_factor);
+
+  // Skinned vertices: up to four bone indices and their blend weights.
+  QUANTITY_SPEC (bone_index_0, mp_units::dimensionless, mp_units::subkind);
+  QUANTITY_SPEC (bone_index_1, mp_units::dimensionless, mp_units::subkind);
+  QUANTITY_SPEC (bone_index_2, mp_units::dimensionless, mp_units::subkind);
+  QUANTITY_SPEC (bone_index_3, mp_units::dimensionless, mp_units::subkind);
+  QUANTITY_SPEC (bone_weight_0, proportion);
+  QUANTITY_SPEC (bone_weight_1, proportion);
+  QUANTITY_SPEC (bone_weight_2, proportion);
+  QUANTITY_SPEC (bone_weight_3, proportion);
 }
 
 #endif

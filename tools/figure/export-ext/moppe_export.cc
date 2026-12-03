@@ -111,6 +111,40 @@ namespace {
     return export_to_python (bundle, spatial::FloatStorage::fixed_point);
   }
 
+  ExportedBundle export_skin (Array<std::uint8_t, -1, 4> bones,
+                              Array<float, -1, 4> weights) {
+    const std::size_t n = bones.shape (0);
+    if (weights.shape (0) != n)
+      throw std::invalid_argument ("skin bones and weights lengths differ");
+
+    mm::SkinBundle bundle (mm::VertexDomain { n });
+    auto& b0 = spatial::get<mm::bone_index_0> (bundle);
+    auto& b1 = spatial::get<mm::bone_index_1> (bundle);
+    auto& b2 = spatial::get<mm::bone_index_2> (bundle);
+    auto& b3 = spatial::get<mm::bone_index_3> (bundle);
+    auto& w0 = spatial::get<mm::bone_weight_0> (bundle);
+    auto& w1 = spatial::get<mm::bone_weight_1> (bundle);
+    auto& w2 = spatial::get<mm::bone_weight_2> (bundle);
+    auto& w3 = spatial::get<mm::bone_weight_3> (bundle);
+    const std::uint8_t* b = bones.data ();
+    const float* w = weights.data ();
+    for (std::size_t i = 0; i < n; ++i) {
+      b0[i] = mm::BoneIndex0 (b[4 * i], mm::BoneIndex0::reference);
+      b1[i] = mm::BoneIndex1 (b[4 * i + 1], mm::BoneIndex1::reference);
+      b2[i] = mm::BoneIndex2 (b[4 * i + 2], mm::BoneIndex2::reference);
+      b3[i] = mm::BoneIndex3 (b[4 * i + 3], mm::BoneIndex3::reference);
+      w0[i] = mm::BoneWeight0 (w[4 * i], mm::BoneWeight0::reference);
+      w1[i] = mm::BoneWeight1 (w[4 * i + 1], mm::BoneWeight1::reference);
+      w2[i] = mm::BoneWeight2 (w[4 * i + 2], mm::BoneWeight2::reference);
+      w3[i] = mm::BoneWeight3 (w[4 * i + 3], mm::BoneWeight3::reference);
+    }
+    (void)spatial::quantize_fixed16 (w0);
+    (void)spatial::quantize_fixed16 (w1);
+    (void)spatial::quantize_fixed16 (w2);
+    (void)spatial::quantize_fixed16 (w3);
+    return export_to_python (bundle, spatial::FloatStorage::fixed_point);
+  }
+
   ExportedBundle export_triangles (Array<std::uint16_t, -1, 3> corners,
                                    Array<std::uint8_t, -1> paints) {
     const std::size_t n = corners.shape (0);
@@ -207,6 +241,7 @@ NB_MODULE (moppe_export, m) {
          nb::arg ("normals"),
          nb::arg ("ao"));
   m.def ("film", &export_film, nb::arg ("uvs"), nb::arg ("wear"));
+  m.def ("skin", &export_skin, nb::arg ("bones"), nb::arg ("weights"));
   m.def (
     "triangles", &export_triangles, nb::arg ("corners"), nb::arg ("paints"));
   m.def ("paints",
