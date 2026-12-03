@@ -22,10 +22,12 @@ namespace moppe::terrain {
     measure_elevation_range (const TerrainDomain& domain,
                              std::span<const SurfaceElevation> elevations);
 
-    // High-quantile terrestrial relief above sea level (92nd percentile of
-    // above-sea cells scaled to massif relief, capped at true maximum relief).
+    // High-quantile terrestrial relief above sea level: max of the 93rd
+    // percentile scaled to massif relief (for compact <=10 km hill worlds) and
+    // the 99th percentile massif flank (for large worlds whose 1,000+ m range
+    // occupies only a few percent of the map), capped at true maximum relief.
     // Keeps biome boundaries (tree line, snowline, frozen alpine tarns)
-    // anchored to the massif even when jagged horn peaks tower above it.
+    // anchored to the massif without letting narrow horn spires skew them.
     meters_t
     measure_climatic_relief (const TerrainDomain& domain,
                              std::span<const SurfaceElevation> elevations,

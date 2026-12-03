@@ -356,20 +356,32 @@ namespace moppe::game {
     const auto across = [&] (meters_t x) { return pixels (x / metres_x); };
     const auto down = [&] (meters_t z) { return pixels (z / metres_z); };
 
-    // Rivers, broader the more country they drain.
+    // Rivers, broader the more country they drain. Beyond the 10 km sheet,
+    // scale the inked drainage threshold with map area so 20-40 km sheets keep
+    // the same cartographic stream density and pen dynamic range instead of
+    // saturating in hairline brooks.
     Ink river_layer (size);
     const square_meters_t least_area =
       std::max (square_meters_t (1.0f * u::m2), rivers.minimum_area);
+    constexpr square_meters_t ordinary_sheet_area = 100.0e6f * u::m2;
+    const scale_factor_t sheet_area_scale =
+      std::max (1.0f, ratio (period_x * period_z / ordinary_sheet_area)) *
+      scale_factor[one];
+    const square_meters_t ink_minimum_area =
+      least_area * sheet_area_scale.numerical_value_in (one);
     const auto river_half = [&] (square_meters_t area) {
-      return pen *
-             std::clamp (0.45f + 0.24f * std::log2 (std::max (
-                                           1.0f, ratio (area / least_area))),
-                         0.45f,
-                         2.4f);
+      return pen * std::clamp (
+                     0.45f + 0.24f * std::log2 (std::max (
+                                       1.0f, ratio (area / ink_minimum_area))),
+                     0.45f,
+                     2.4f);
     };
     for (const terrain::RiverReach& reach : rivers.reaches) {
       const auto& points = reach.alignment.points;
       for (std::size_t i = 0; i + 1 < points.size (); ++i) {
+        if (points[i].contributing_area < ink_minimum_area &&
+            points[i + 1].contributing_area < ink_minimum_area)
+          continue;
         const plan_position_t a = points[i].place;
         const plan_position_t b =
           a + wrap_delta (points[i + 1].place - a, period);
@@ -614,11 +626,14 @@ namespace moppe::game {
                           terrain::terrain_slope[one],
                         0.02f * terrain::terrain_slope[one]);
             // Dry ground carries the sheet at its own height, so water is
-            // what stands a hand's breadth over it. How far the pixel is
-            // into the water from the shore, in pixels:
+            // what stands a hand's breadth over it. Guard against coarse
+            // sheets (metres > 6 m/px) turning completely dry ground (depth
+            // <= 0) wet through the half-pixel antialiasing reach.
             const pixels_t shore =
               pixels ((depth - 0.06f * u::m) / (depth_slope * metres));
-            const blend_weight_t wet = weight (coverage (0.5f * u::px + shore));
+            const blend_weight_t wet =
+              depth > 0.0f * u::m ? weight (coverage (0.5f * u::px + shore))
+                                  : weight (0.0f);
 
             if (wet < 1.0f * blend_weight[one] && above > 0.5f * interval) {
               const blend_weight_t fine =

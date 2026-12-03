@@ -55,3 +55,22 @@ MOPPE_TEST (river_hydraulic_geometry_has_a_motorcycle_scale_hierarchy) {
                     150.2220459f,
                     1e-4f);
 }
+
+MOPPE_TEST (large_basin_discharge_tapers_above_storm_cell_scale) {
+  const square_meters_t km2 = 1.0e6f * u::m2;
+  const cubic_meters_per_second_t at_storm = river_discharge (25.0f * km2);
+  const cubic_meters_per_second_t at_50 = river_discharge (50.0f * km2);
+  const cubic_meters_per_second_t at_1000 = river_discharge (1000.0f * km2);
+  const cubic_meters_per_second_t at_1200 = river_discharge (1200.0f * km2);
+
+  // Continuous at the 25 km^2 storm-cell transition and strictly increasing.
+  MOPPE_CHECK_NEAR (
+    at_storm.numerical_value_in (u::m * u::m * u::m / u::s), 62.5f, 1e-4f);
+  MOPPE_CHECK (at_50 > at_storm);
+  MOPPE_CHECK (at_1000 > at_50);
+  MOPPE_CHECK (at_1200 > at_1000);
+  // A 1,000 km^2 macro-world basin tapers to physical Nordic bankfull
+  // discharge (~150-170 m^3/s) rather than 2,500 m^3/s flood discharge.
+  MOPPE_CHECK (at_1000 > 120.0f * u::m * u::m * u::m / u::s);
+  MOPPE_CHECK (at_1000 < 200.0f * u::m * u::m * u::m / u::s);
+}

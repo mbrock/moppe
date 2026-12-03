@@ -14,10 +14,13 @@ namespace moppe::terrain {
   // carries and how wide a river that much water makes for itself.
   //
   // The discharge is a catchment's in spate, the stage that shapes a
-  // channel: every square kilometre sends two and a half cubic metres a
-  // second down its river. Where that water stands is not a law here but a
-  // reading of the terrain (watercourse.hh): the stage that carries the
-  // discharge through each cross-section of the valley.
+  // channel: small catchments up to the storm-cell scale send two and a half
+  // cubic metres a second per square kilometre down their river, while larger
+  // basins taper sub-linearly with area (areal storm reduction) toward
+  // regional Nordic bankfull runoff so gentle 40 km valleys do not flood.
+  // Where that water stands is not a law here but a reading of the terrain
+  // (watercourse.hh): the stage that carries the discharge through each
+  // cross-section of the valley.
   cubic_meters_per_second_t
   river_discharge (square_meters_t contributing_area) noexcept;
 

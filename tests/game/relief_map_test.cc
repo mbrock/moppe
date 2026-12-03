@@ -1,6 +1,7 @@
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/relief_map.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/terrain/river.hh>
 #include <moppe/terrain/world_recipe.hh>
 
 #include <tests/test.hh>
@@ -72,4 +73,79 @@ MOPPE_TEST (relief_map_marks_tops_above_the_sea_inside_the_world) {
 // The picture is the same however many threads paint it.
 MOPPE_TEST (relief_map_paints_the_same_sheet_twice) {
   MOPPE_CHECK (small_sheet (64).rgba == small_sheet (64).rgba);
+}
+
+MOPPE_TEST (relief_map_scales_stream_ink_threshold_on_macro_sheets) {
+  // Flat dry plain with one hairline brook (0.25 km^2) across the northern
+  // half and one major trunk river (30 km^2) across the southern half.
+  const auto paint_with_extent = [] (meters_t side) {
+    const terrain::TerrainDomain domain (16, 16, side / 16.0f, side / 16.0f);
+    map::SurfaceGeometry surface (domain);
+    map::SurfaceReadings readings (domain);
+    const terrain::SurfaceElevation land =
+      terrain::surface_elevation_point (80.0f * u::m);
+    const terrain::SurfaceElevation sea =
+      terrain::surface_elevation_point (50.0f * u::m);
+    std::ranges::fill (spatial::get<terrain::surface_elevation> (surface),
+                       land);
+    terrain::WaterSheets water (domain);
+    std::ranges::fill (spatial::get<terrain::surface_elevation> (water), land);
+    terrain::RiverNetwork rivers;
+    rivers.minimum_area = terrain::visible_river_minimum_area ();
+    const auto make_reach =
+      [&] (terrain::RiverReachId id, meters_t z, square_meters_t area) {
+        terrain::RiverReach reach;
+        reach.id = id;
+        reach.upstream_area = area;
+        reach.downstream_area = area;
+        reach.alignment.points = {
+          { .place = plan_position (0.25f * side, z),
+            .distance = 0.0f * u::m,
+            .contributing_area = area },
+          { .place = plan_position (0.70f * side, z),
+            .distance = 0.45f * side,
+            .contributing_area = area },
+        };
+        return reach;
+      };
+    rivers.reaches.push_back (
+      make_reach (0, (73.5f / 256.0f) * side, 0.25e6f * u::m2));
+    rivers.reaches.push_back (
+      make_reach (1, (188.5f / 256.0f) * side, 30.0e6f * u::m2));
+    terrain::TrailNetwork empty_trails { .domain = domain,
+                                         .use = terrain::TrailUseMap (domain) };
+    return game::paint_relief_map (surface,
+                                   readings,
+                                   water,
+                                   rivers,
+                                   empty_trails,
+                                   terrain::RoadNetwork {},
+                                   sea,
+                                   256);
+  };
+  const auto peak_blue_over_red = [] (const game::ReliefMap& sheet, int y) {
+    int best = -255;
+    for (int dy = -1; dy <= 1; ++dy) {
+      const std::size_t idx = (static_cast<std::size_t> (y + dy) *
+                                 static_cast<std::size_t> (sheet.size) +
+                               static_cast<std::size_t> (sheet.size / 2 + 5)) *
+                              4u;
+      best = std::max (best,
+                       static_cast<int> (sheet.rgba[idx + 2]) -
+                         static_cast<int> (sheet.rgba[idx]));
+    }
+    return best;
+  };
+
+  const game::ReliefMap ordinary = paint_with_extent (10000.0f * u::m);
+  const game::ReliefMap macro = paint_with_extent (40000.0f * u::m);
+  // At 10 km both the 0.25 km^2 brook (~row 73) and 30 km^2 trunk (~row 188)
+  // are inked in blue.
+  MOPPE_CHECK (peak_blue_over_red (ordinary, 73) > 20);
+  MOPPE_CHECK (peak_blue_over_red (ordinary, 188) > 40);
+  // At 40 km the 0.25 km^2 brook is below the scaled cartographic cutoff
+  // (~2.78 km^2), leaving the northern paper clean while the 30 km^2 trunk
+  // still strokes crisply in blue.
+  MOPPE_CHECK (peak_blue_over_red (macro, 73) < 0);
+  MOPPE_CHECK (peak_blue_over_red (macro, 188) > 40);
 }
