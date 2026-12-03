@@ -97,12 +97,20 @@ namespace moppe::terrain {
         const int z = static_cast<int> (fz);
         const float tx = gx - fx;
         const float tz = gz - fz;
-        const auto value = [&] (int cx, int cz) {
-          return surface_elevation_value (elevations[cell (cx, cz)]);
-        };
-        const float north = std::lerp (value (x, z), value (x + 1, z), tx);
+        const int x0 = (x >= 0 && x < width) ? x : wrap_index (x, width);
+        const int x1 = x0 + 1 < width ? x0 + 1 : 0;
+        const int z0 = (z >= 0 && z < height) ? z : wrap_index (z, height);
+        const int z1 = z0 + 1 < height ? z0 + 1 : 0;
+        const std::size_t row0 = static_cast<std::size_t> (z0) * width;
+        const std::size_t row1 = static_cast<std::size_t> (z1) * width;
+        const float north =
+          std::lerp (surface_elevation_value (elevations[row0 + x0]),
+                     surface_elevation_value (elevations[row0 + x1]),
+                     tx);
         const float south =
-          std::lerp (value (x, z + 1), value (x + 1, z + 1), tx);
+          std::lerp (surface_elevation_value (elevations[row1 + x0]),
+                     surface_elevation_value (elevations[row1 + x1]),
+                     tx);
         return surface_elevation_point (std::lerp (north, south, tz) * u::m);
       }
 
@@ -348,6 +356,7 @@ namespace moppe::terrain {
 
     // What the nearest road makes of one cell.
     struct FormationClaim {
+      std::size_t cell = 0;
       meters_t distance = far;
       SurfaceElevation height {};
       bool built = false;
@@ -421,16 +430,49 @@ namespace moppe::terrain {
     for (const RoadTurning& turning : road_turnings (network, period))
       turns[turning.road][turning.back ? 1 : 0] = true;
     const meters_t tread = parameters.half_width + parameters.shoulder;
+    // Precompute the disk of cell offsets around a road point for the
+    // water-freeboard check so hypot is not repeated for every station.
+    struct FloorOffset {
+      int dx = 0;
+      int dz = 0;
+      bool within_standing = false;
+      bool within_tread = false;
+    };
+    std::vector<FloorOffset> floor_offsets;
+    {
+      const meters_t reach = tread + 10.0f * u::m;
+      const meters_t standing_reach = tread + 6.0f * u::m;
+      const meters_t tread_reach = tread + 1.0f * u::m;
+      const int rx = static_cast<int> (std::ceil (ground.steps_x (reach)));
+      const int rz = static_cast<int> (std::ceil (ground.steps_z (reach)));
+      for (int dz = -rz; dz <= rz; ++dz)
+        for (int dx = -rx; dx <= rx; ++dx) {
+          const meters_t dist = hypot (
+            plan_displacement (dx * ground.spacing_x, dz * ground.spacing_z));
+          if (dist <= reach)
+            floor_offsets.push_back (
+              { dx, dz, dist <= standing_reach, dist <= tread_reach });
+        }
+    }
+    const std::size_t count = domain.size ();
+    // Sparse claim map: 0 = unclaimed, index + 1 into compact `claims`.
+    std::vector<std::uint32_t> claim_index (count, 0);
+    std::vector<FormationClaim> claims;
     // Extra standing-water levels discovered if a road cut or embankment
     // dams a hollow after the first pass; empty on the first pass.
     std::vector<SurfaceElevation> extra_water;
     const auto build_once = [&] () {
       result = {};
+      for (const FormationClaim& c : claims)
+        claim_index[c.cell] = 0;
+      claims.clear ();
+      std::vector<std::vector<meters_t>> road_along (network.roads.size ());
       // The profiles, in order.
       for (std::size_t r = 0; r < network.roads.size (); ++r) {
         Road& road = network.roads[r];
         const std::size_t n = road.points.size ();
-        std::vector<meters_t> along (n, 0.0f * u::m);
+        std::vector<meters_t>& along = road_along[r];
+        along.assign (n, 0.0f * u::m);
         std::vector<SurfaceElevation> natural (n);
         for (std::size_t i = 0; i < n; ++i) {
           if (i > 0)
@@ -685,46 +727,46 @@ namespace moppe::terrain {
         // the carriageway, and of any closed hollow flooded by a prior pass.
         std::vector<SurfaceElevation> floors (n, below_all);
         {
-          const meters_t reach = tread + 10.0f * u::m;
-          const meters_t standing_reach = tread + 6.0f * u::m;
-          const int rx = static_cast<int> (std::ceil (ground.steps_x (reach)));
-          const int rz = static_cast<int> (std::ceil (ground.steps_z (reach)));
+          const bool has_extra = !extra_water.empty ();
           for (std::size_t i = 0; i < n; ++i) {
             if (spanned[i])
               continue;
             const auto [cx, cz] = ground.nearest (road.points[i]);
-            for (int dz = -rz; dz <= rz; ++dz)
-              for (int dx = -rx; dx <= rx; ++dx) {
-                const meters_t dist = hypot (plan_displacement (
-                  dx * ground.spacing_x, dz * ground.spacing_z));
-                if (dist > reach)
-                  continue;
-                const std::size_t cell = ground.cell (cx + dx, cz + dz);
-                if (dist <= standing_reach) {
-                  const meters_t depth = standing (cell);
+            SurfaceElevation floor_i = below_all;
+            const SurfaceElevation nat_i = natural[i];
+            for (const FloorOffset& off : floor_offsets) {
+              int wx = cx + off.dx;
+              if (wx < 0 || wx >= ground.width)
+                wx = wrap_index (wx, ground.width);
+              int wz = cz + off.dz;
+              if (wz < 0 || wz >= ground.height)
+                wz = wrap_index (wz, ground.height);
+              const std::size_t cell =
+                static_cast<std::size_t> (wz) * ground.width +
+                static_cast<std::size_t> (wx);
+              if (off.within_standing) {
+                const meters_t depth = standing (cell);
+                if (depth > 1e-3f * u::m) {
                   const SurfaceElevation level = elevations[cell] + depth;
                   // On the tread itself, never ignore deep water; off the
                   // tread, water standing well above the road is held by its
                   // own ground, and is no business of the road's.
-                  if (depth > 1e-3f * u::m &&
-                      (dist <= tread + 1.0f * u::m ||
-                       level < natural[i] + 1.5f * u::m))
-                    floors[i] =
-                      std::max (floors[i], level + parameters.freeboard);
-                  if (!extra_water.empty () && finite (extra_water[cell]))
-                    floors[i] = std::max (
-                      floors[i], extra_water[cell] + parameters.freeboard);
+                  if (off.within_tread || level < nat_i + 1.5f * u::m)
+                    floor_i = std::max (floor_i, level + parameters.freeboard);
                 }
-                const square_meters_t area =
-                  drainage.contributing_area_at (cell);
-                if (area >= parameters.culvert_area) {
-                  const SurfaceElevation stage =
-                    elevations[cell] + river_depth (area) + 0.35f * u::m;
-                  if (stage < natural[i] + 2.0f * u::m)
-                    floors[i] =
-                      std::max (floors[i], stage + parameters.freeboard);
-                }
+                if (has_extra && finite (extra_water[cell]))
+                  floor_i = std::max (floor_i,
+                                      extra_water[cell] + parameters.freeboard);
               }
+              const square_meters_t area = drainage.contributing_area_at (cell);
+              if (area >= parameters.culvert_area) {
+                const SurfaceElevation stage =
+                  elevations[cell] + river_depth (area) + 0.35f * u::m;
+                if (stage < nat_i + 2.0f * u::m)
+                  floor_i = std::max (floor_i, stage + parameters.freeboard);
+              }
+            }
+            floors[i] = floor_i;
           }
         }
         // A turning place is level, and so is the road for the pad's length
@@ -767,8 +809,6 @@ namespace moppe::terrain {
       // Each cell takes the cross-section of the nearest road at its
       // distance from that road's line. On a coarse lattice the formation
       // keeps at least a cell's width, so the tread stays continuous.
-      const std::size_t count = domain.size ();
-      std::vector<FormationClaim> claims (count);
       const meters_t spacing = std::max (ground.spacing_x, ground.spacing_z);
       const meters_t formation = std::max (tread, 1.01f * spacing);
       const meters_t path_reach =
@@ -781,84 +821,135 @@ namespace moppe::terrain {
       // how far along it its culverts lie.
       const auto claim_line = [&] (std::span<const plan_position_t> points,
                                    std::span<const SurfaceElevation> heights,
+                                   std::span<const meters_t> along,
                                    bool built,
                                    const std::vector<bool>& spans,
                                    std::span<const meters_t> culverts) {
         const meters_t reach = built ? formation + batter_reach : path_reach;
-        std::vector<meters_t> along (points.size (), 0.0f * u::m);
-        for (std::size_t i = 1; i < points.size (); ++i)
-          along[i] = along[i - 1] + hypot (points[i] - points[i - 1]);
+        const meters_t reach_guard = reach + 1e-3f * u::m;
+        const square_meters_t reach_guard2 = reach_guard * reach_guard;
         for (std::size_t i = 1; i < points.size (); ++i) {
           const plan_position_t a = points[i - 1];
           const plan_position_t b = points[i];
           const plan_displacement_t step = b - a;
           const square_meters_t length2 = dot (step, step);
-          const int x0 = static_cast<int> (std::floor (
-            ground.steps_x (std::min (x_of (a), x_of (b)) - reach)));
+          const bool has_length = length2 > 0.0f * u::m * u::m;
+          const meters_t ax = x_of (a);
+          const meters_t az = z_of (a);
+          const meters_t sx = x_of (step);
+          const meters_t sz = z_of (step);
+          const int x0 = static_cast<int> (
+            std::floor (ground.steps_x (std::min (ax, x_of (b)) - reach)));
           const int x1 = static_cast<int> (
-            std::ceil (ground.steps_x (std::max (x_of (a), x_of (b)) + reach)));
-          const int z0 = static_cast<int> (std::floor (
-            ground.steps_z (std::min (z_of (a), z_of (b)) - reach)));
+            std::ceil (ground.steps_x (std::max (ax, x_of (b)) + reach)));
+          const int z0 = static_cast<int> (
+            std::floor (ground.steps_z (std::min (az, z_of (b)) - reach)));
           const int z1 = static_cast<int> (
-            std::ceil (ground.steps_z (std::max (z_of (a), z_of (b)) + reach)));
-          for (int z = z0; z <= z1; ++z)
+            std::ceil (ground.steps_z (std::max (az, z_of (b)) + reach)));
+          const int wx0 = wrap_index (x0, ground.width);
+          int wz = wrap_index (z0, ground.height);
+          for (int z = z0; z <= z1; ++z) {
+            const std::size_t row_base =
+              static_cast<std::size_t> (wz) * ground.width;
+            const meters_t fz = z * ground.spacing_z - az;
+            const square_meters_t fz_sz = fz * sz;
+            int wx = wx0;
             for (int x = x0; x <= x1; ++x) {
-              const plan_displacement_t from =
-                plan_position (x * ground.spacing_x, z * ground.spacing_z) - a;
+              const std::size_t cell = row_base + static_cast<std::size_t> (wx);
+              if (++wx == ground.width)
+                wx = 0;
+              const std::uint32_t existing = claim_index[cell];
+              if (existing != 0 && !built && claims[existing - 1].built)
+                continue;
+              const meters_t fx = x * ground.spacing_x - ax;
               const blend_weight_t t =
-                (length2 > 0.0f * u::m * u::m
+                (has_length
                    ? std::clamp (
-                       (dot (from, step) / length2).numerical_value_in (one),
+                       ((fx * sx + fz_sz) / length2).numerical_value_in (one),
                        0.0f,
                        1.0f)
                    : 0.0f) *
                 blend_weight[one];
-              const meters_t distance =
-                hypot (from - step * t.numerical_value_in (one));
+              const meters_t dx = fx - sx * t.numerical_value_in (one);
+              const meters_t dz = fz - sz * t.numerical_value_in (one);
+              const square_meters_t dist2 = dx * dx + dz * dz;
+              if (dist2 > reach_guard2)
+                continue;
+              if (existing != 0) {
+                const FormationClaim& prev = claims[existing - 1];
+                if (built == prev.built) {
+                  const meters_t prev_guard = prev.distance + 1e-3f * u::m;
+                  if (dist2 > prev_guard * prev_guard)
+                    continue;
+                }
+              }
+              const meters_t distance = hypot (plan_displacement (dx, dz));
               if (distance > reach)
                 continue;
-              FormationClaim& claim = claims[ground.cell (x, z)];
-              // A built road's claim outranks a footpath's however near.
-              if ((built && !claim.built) ||
-                  (built == claim.built && distance < claim.distance)) {
+              if (existing == 0) {
                 const meters_t here = lerp (along[i - 1], along[i], t);
                 meters_t culvert = far;
                 for (const meters_t at : culverts)
                   culvert = std::min (culvert, abs (here - at));
-                claim = { distance,
-                          lerp (heights[i - 1], heights[i], t),
-                          built,
-                          spans[i],
-                          culvert };
+                claims.push_back ({ cell,
+                                    distance,
+                                    lerp (heights[i - 1], heights[i], t),
+                                    built,
+                                    spans[i],
+                                    culvert });
+                claim_index[cell] = static_cast<std::uint32_t> (claims.size ());
+              } else {
+                FormationClaim& claim = claims[existing - 1];
+                // A built road's claim outranks a footpath's however near.
+                if ((built && !claim.built) ||
+                    (built == claim.built && distance < claim.distance)) {
+                  const meters_t here = lerp (along[i - 1], along[i], t);
+                  meters_t culvert = far;
+                  for (const meters_t at : culverts)
+                    culvert = std::min (culvert, abs (here - at));
+                  claim = {
+                    cell,  distance, lerp (heights[i - 1], heights[i], t),
+                    built, spans[i], culvert
+                  };
+                }
               }
             }
+            if (++wz == ground.height)
+              wz = 0;
+          }
         }
       };
-      for (const Road& road : network.roads) {
+      for (std::size_t r = 0; r < network.roads.size (); ++r) {
+        const Road& road = network.roads[r];
         std::vector<bool> spans (road.points.size (), false);
         for (const RoadBridge& bridge : road.bridges)
           for (std::size_t k = bridge.first + 1; k <= bridge.last; ++k)
             spans[k] = true;
-        std::vector<meters_t> along (road.points.size (), 0.0f * u::m);
-        for (std::size_t i = 1; i < road.points.size (); ++i)
-          along[i] = along[i - 1] + hypot (road.points[i] - road.points[i - 1]);
+        const std::vector<meters_t>& along = road_along[r];
         std::vector<meters_t> culverts;
         for (const RoadCulvert& c : road.culverts)
           culverts.push_back (along[c.at]);
         claim_line (road.points,
                     road.heights,
+                    along,
                     road.kind == Road::Kind::Road,
                     spans,
                     culverts);
       }
       // The turning places at the roads' ends, built as the roads are.
       for (const RoadTurning& turning : road_turnings (network, period))
-        if (turning.heights.size () == turning.points.size ())
+        if (turning.heights.size () == turning.points.size ()) {
+          std::vector<meters_t> along (turning.points.size (), 0.0f * u::m);
+          for (std::size_t i = 1; i < turning.points.size (); ++i)
+            along[i] =
+              along[i - 1] + hypot (turning.points[i] - turning.points[i - 1]);
           claim_line (turning.points,
                       turning.heights,
+                      along,
                       true,
                       std::vector<bool> (turning.points.size (), false),
                       {});
+        }
 
       const std::span<const SurfaceElevation> original = elevations;
       result.heights.assign (elevations.begin (), elevations.end ());
@@ -875,86 +966,97 @@ namespace moppe::terrain {
       const auto covered = [] (blend_weight_t fade) {
         return (1.0f - fade.numerical_value_in (one)) * proportion[one];
       };
-      const auto shape = [&] (std::size_t cell, SurfaceElevation shaped) {
-        const ElevationChange change = shaped - original[cell];
-        if (abs (change) < 1e-4f * u::m)
-          return;
-        result.heights[cell] = shaped;
-        result.change[cell] = change;
-        (change < 0.0f * u::m ? result.cut : result.fill) +=
-          isq::height (abs (change)) * cell_area;
-      };
-      for (std::size_t cell = 0; cell < count; ++cell) {
-        const FormationClaim& claim = claims[cell];
-        if (!std::isfinite (meters_value (claim.distance)))
-          continue;
-        const meters_t d = claim.distance;
-        // Under a bridge's span the ground is left as it is, but for a knoll
-        // of the floodplain that would stand up through the planks: out to
-        // a lattice step past the tread it is cut down clear of the deck's
-        // underside, so the deck rides level over it.
-        if (claim.bridge) {
-          if (claim.built && d <= tread + spacing)
-            shape (
-              cell,
-              std::min (original[cell], claim.height - parameters.deck_depth));
-          // Under the deck the ground is trodden bare: nothing grows up
-          // through the planks.
-          if (claim.built)
+      // Shape claimed cells in parallel (disjoint cell writes), then sum cut
+      // and fill in ascending cell order so floating-point totals match
+      // single-threaded evaluation bit for bit.
+      std::ranges::sort (claims, {}, &FormationClaim::cell);
+      parallel_for (
+        claims.size (), 1024, [&] (std::size_t begin, std::size_t end) {
+          const auto shape = [&] (std::size_t cell, SurfaceElevation shaped) {
+            const ElevationChange change = shaped - original[cell];
+            if (abs (change) < 1e-4f * u::m)
+              return;
+            result.heights[cell] = shaped;
+            result.change[cell] = change;
+          };
+          for (std::size_t idx = begin; idx < end; ++idx) {
+            const FormationClaim& claim = claims[idx];
+            const std::size_t cell = claim.cell;
+            const meters_t d = claim.distance;
+            // Under a bridge's span the ground is left as it is, but for a
+            // knoll of the floodplain that would stand up through the planks:
+            // out to a lattice step past the tread it is cut down clear of the
+            // deck's underside, so the deck rides level over it.
+            if (claim.bridge) {
+              if (claim.built && d <= tread + spacing)
+                shape (cell,
+                       std::min (original[cell],
+                                 claim.height - parameters.deck_depth));
+              // Under the deck the ground is trodden bare: nothing grows up
+              // through the planks.
+              if (claim.built)
+                result.influence[cell] = covered (
+                  smooth ((d - (parameters.deck_half_width + 0.5f * u::m)) /
+                          (1.2f * u::m)));
+              continue;
+            }
+            if (!claim.built && standing (cell) > 1e-3f * u::m)
+              continue;
+            if (!claim.built) {
+              const meters_t half =
+                std::max (parameters.footpath_half_width, 0.75f * spacing);
+              result.influence[cell] =
+                covered (smooth ((d - half) / (1.2f * u::m)));
+              continue;
+            }
             result.influence[cell] = covered (
-              smooth ((d - (parameters.deck_half_width + 0.5f * u::m)) /
-                      (1.2f * u::m)));
-          continue;
-        }
-        if (!claim.built && standing (cell) > 1e-3f * u::m)
-          continue;
-        if (!claim.built) {
-          const meters_t half =
-            std::max (parameters.footpath_half_width, 0.75f * spacing);
-          result.influence[cell] =
-            covered (smooth ((d - half) / (1.2f * u::m)));
-          continue;
-        }
-        result.influence[cell] = covered (
-          smooth ((d - std::max (tread, 0.75f * spacing)) / (1.5f * u::m)));
-        // The embankment is built through standing water and over a
-        // stream, but along a culvert's line and on any stream cell the
-        // ground is left as it was, so the water passes under the tread
-        // without being dammed by the embankment.
-        if (claim.culvert < 0.75f * spacing ||
-            drainage.contributing_area_at (cell) >= parameters.culvert_area)
-          continue;
-        const SurfaceElevation g = original[cell];
-        const SurfaceElevation edge =
-          claim.height - parameters.crown * parameters.half_width;
-        SurfaceElevation shaped;
-        if (d <= formation) {
-          shaped = claim.height -
-                   parameters.crown * std::min (d, parameters.half_width);
-        } else {
-          const meters_t out = d - formation;
-          const SurfaceElevation fill = edge - parameters.fill_slope * out;
-          // On a cut side, drop from the shoulder into a roadside ditch
-          // before climbing the cut batter, so hillside runoff stays off
-          // the tread.
-          const meters_t ditch_drop =
-            parameters.ditch_depth > 0.0f * u::m
-              ? meters_t (parameters.ditch_depth / parameters.fill_slope)
-              : 0.0f * u::m;
-          const SurfaceElevation ditch_floor = edge - parameters.ditch_depth;
-          const SurfaceElevation cut =
-            out <= ditch_drop ? fill
-            : out <= ditch_drop + parameters.ditch_width
-              ? ditch_floor
-              : ditch_floor + parameters.cut_slope *
-                                (out - ditch_drop - parameters.ditch_width);
-          shaped = std::clamp (g, fill, cut);
-          // The last few metres of reach ease_profile back to the ground, so
-          // where a batter has not met it no step is left.
-          shaped =
-            lerp (shaped, g, smooth ((out - (batter_reach - blend)) / blend));
-        }
-        shape (cell, shaped);
+              smooth ((d - std::max (tread, 0.75f * spacing)) / (1.5f * u::m)));
+            // The embankment is built through standing water and over a
+            // stream, but along a culvert's line and on any stream cell the
+            // ground is left as it was, so the water passes under the tread
+            // without being dammed by the embankment.
+            if (claim.culvert < 0.75f * spacing ||
+                drainage.contributing_area_at (cell) >= parameters.culvert_area)
+              continue;
+            const SurfaceElevation g = original[cell];
+            const SurfaceElevation edge =
+              claim.height - parameters.crown * parameters.half_width;
+            SurfaceElevation shaped;
+            if (d <= formation) {
+              shaped = claim.height -
+                       parameters.crown * std::min (d, parameters.half_width);
+            } else {
+              const meters_t out = d - formation;
+              const SurfaceElevation fill = edge - parameters.fill_slope * out;
+              // On a cut side, drop from the shoulder into a roadside ditch
+              // before climbing the cut batter, so hillside runoff stays off
+              // the tread.
+              const meters_t ditch_drop =
+                parameters.ditch_depth > 0.0f * u::m
+                  ? meters_t (parameters.ditch_depth / parameters.fill_slope)
+                  : 0.0f * u::m;
+              const SurfaceElevation ditch_floor =
+                edge - parameters.ditch_depth;
+              const SurfaceElevation cut =
+                out <= ditch_drop ? fill
+                : out <= ditch_drop + parameters.ditch_width
+                  ? ditch_floor
+                  : ditch_floor + parameters.cut_slope *
+                                    (out - ditch_drop - parameters.ditch_width);
+              shaped = std::clamp (g, fill, cut);
+              // The last few metres of reach ease_profile back to the ground,
+              // so where a batter has not met it no step is left.
+              shaped = lerp (
+                shaped, g, smooth ((out - (batter_reach - blend)) / blend));
+            }
+            shape (cell, shaped);
+          }
+        });
+      for (const FormationClaim& claim : claims) {
+        const ElevationChange change = result.change[claim.cell];
+        if (change != 0.0f * u::m)
+          (change < 0.0f * u::m ? result.cut : result.fill) +=
+            isq::height (abs (change)) * cell_area;
       }
     };
 

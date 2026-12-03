@@ -7,14 +7,40 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <numbers>
-#include <queue>
 
 namespace moppe::terrain {
   namespace {
+    // Dynamic chunked scheduling on top of parallel_for so heterogeneous cores
+    // and uneven per-item work finish together without changing any item's
+    // result.
+    template <typename Body>
+    void
+    parallel_chunks (std::size_t count, std::size_t chunk, const Body& body) {
+      if (count == 0)
+        return;
+      const std::size_t workers =
+        std::min (parallel_width (),
+                  std::max<std::size_t> (1, (count + chunk - 1) / chunk));
+      if (workers <= 1) {
+        body (std::size_t { 0 }, count);
+        return;
+      }
+      std::atomic<std::size_t> next { 0 };
+      parallel_for (workers, 1, [&] (std::size_t, std::size_t) {
+        for (;;) {
+          const std::size_t begin =
+            next.fetch_add (chunk, std::memory_order_relaxed);
+          if (begin >= count)
+            break;
+          body (begin, std::min (count, begin + chunk));
+        }
+      });
+    }
     constexpr float infinite = std::numeric_limits<float>::infinity ();
     // What a step no mover may take costs, and a place not reached.
     constexpr meters_t unreachable = infinite * u::m;
@@ -79,10 +105,15 @@ namespace moppe::terrain {
         const int z = static_cast<int> (fz);
         const float tx = gx - fx;
         const float tz = gz - fz;
+        const int x0 = (x >= 0 && x < width) ? x : wrap_index (x, width);
+        const int x1 = x0 + 1 < width ? x0 + 1 : 0;
+        const int z0 = (z >= 0 && z < height) ? z : wrap_index (z, height);
+        const int z1 = z0 + 1 < height ? z0 + 1 : 0;
+        const std::size_t row0 = static_cast<std::size_t> (z0) * width;
+        const std::size_t row1 = static_cast<std::size_t> (z1) * width;
         return interpolate (
-          interpolate (heights[cell (x, z)], heights[cell (x + 1, z)], tx),
-          interpolate (
-            heights[cell (x, z + 1)], heights[cell (x + 1, z + 1)], tx),
+          interpolate (heights[row0 + x0], heights[row0 + x1], tx),
+          interpolate (heights[row1 + x0], heights[row1 + x1], tx),
           tz);
       }
 
@@ -125,6 +156,17 @@ namespace moppe::terrain {
       std::size_t node (int x, int y) const {
         return static_cast<std::size_t> (wrap_index (y, height)) * width +
                static_cast<std::size_t> (wrap_index (x, width));
+      }
+
+      std::size_t step_node (int x, int y, int dx, int dy) const {
+        int nx = x + dx;
+        if (nx < 0 || nx >= width)
+          nx = wrap_index (nx, width);
+        int ny = y + dy;
+        if (ny < 0 || ny >= height)
+          ny = wrap_index (ny, height);
+        return static_cast<std::size_t> (ny) * width +
+               static_cast<std::size_t> (nx);
       }
 
       int x (std::size_t node) const {
@@ -254,134 +296,209 @@ namespace moppe::terrain {
                  source_width +
                static_cast<std::size_t> (x * source_width / lattice.width);
       };
-      for (int y = 0; y < lattice.height; ++y)
-        for (int x = 0; x < lattice.width; ++x) {
-          const std::size_t node = lattice.node (x, y);
-          const std::size_t cell = source_cell (x, y);
-          lattice.elevation[node] = elevations[cell];
-          // Aggregate standing water across every source cell in this
-          // lattice footprint so coarse sampling never misses a cove, pond,
-          // or narrow lake bay.
-          const int cx0 = x * source_width / lattice.width;
-          const int cx1 =
-            std::max (cx0 + 1, (x + 1) * source_width / lattice.width);
-          const int cy0 = y * source_height / lattice.height;
-          const int cy1 =
-            std::max (cy0 + 1, (y + 1) * source_height / lattice.height);
-          Lattice::Water water = Lattice::Dry;
-          for (int cy = cy0; cy < cy1 && water != Lattice::Sea; ++cy)
-            for (int cx = cx0; cx < cx1; ++cx) {
-              const std::size_t sample =
-                static_cast<std::size_t> (cy) * source_width + cx;
-              const StandingWaterDepth depth = flood.water_depths ()[sample];
-              if (depth <= 1e-3f * u::m)
-                continue;
-              const Lattice::Water kind =
-                flood.water_levels ()[sample] < sea_level + 0.35f * u::m
-                  ? Lattice::Sea
-                : depth > 0.5f * u::m ? Lattice::Deep
-                                      : Lattice::Shallow;
-              if (kind > water) {
-                water = kind;
-                if (water == Lattice::Sea)
-                  break;
+      parallel_for (
+        static_cast<std::size_t> (lattice.height),
+        16,
+        [&] (std::size_t begin, std::size_t end) {
+          for (std::size_t uy = begin; uy < end; ++uy) {
+            const int y = static_cast<int> (uy);
+            const int cy0 = y * source_height / lattice.height;
+            const int cy1 =
+              std::max (cy0 + 1, (y + 1) * source_height / lattice.height);
+            const std::size_t row_base = uy * lattice.width;
+            for (int x = 0; x < lattice.width; ++x) {
+              const std::size_t node = row_base + static_cast<std::size_t> (x);
+              const std::size_t cell = source_cell (x, y);
+              lattice.elevation[node] = elevations[cell];
+              // Aggregate standing water across every source cell in this
+              // lattice footprint so coarse sampling never misses a cove, pond,
+              // or narrow lake bay.
+              const int cx0 = x * source_width / lattice.width;
+              const int cx1 =
+                std::max (cx0 + 1, (x + 1) * source_width / lattice.width);
+              Lattice::Water water = Lattice::Dry;
+              for (int cy = cy0; cy < cy1 && water != Lattice::Sea; ++cy) {
+                const std::size_t src_row =
+                  static_cast<std::size_t> (cy) * source_width;
+                for (int cx = cx0; cx < cx1; ++cx) {
+                  const std::size_t sample = src_row + cx;
+                  const StandingWaterDepth depth =
+                    flood.water_depths ()[sample];
+                  if (depth <= 1e-3f * u::m)
+                    continue;
+                  const Lattice::Water kind =
+                    flood.water_levels ()[sample] < sea_level + 0.35f * u::m
+                      ? Lattice::Sea
+                    : depth > 0.5f * u::m ? Lattice::Deep
+                                          : Lattice::Shallow;
+                  if (kind > water) {
+                    water = kind;
+                    if (water == Lattice::Sea)
+                      break;
+                  }
+                }
               }
+              lattice.water[node] = water;
+              lattice.catchment[node] = drainage.contributing_area_at (cell);
+              const auto read =
+                [cell]<typename Cover> (std::span<const Cover> field) {
+                  return cell < field.size ()
+                           ? std::clamp (field[cell],
+                                         0.0f * Cover::reference,
+                                         1.0f * Cover::reference)
+                           : 0.0f * Cover::reference;
+                };
+              lattice.forest[node] = read (ground.forest_cover);
+              lattice.mire[node] = read (ground.mire);
+              lattice.wetness[node] = read (ground.wetness);
             }
-          lattice.water[node] = water;
-          lattice.catchment[node] = drainage.contributing_area_at (cell);
-          const auto read =
-            [cell]<typename Cover> (std::span<const Cover> field) {
-              return cell < field.size () ? std::clamp (field[cell],
-                                                        0.0f * Cover::reference,
-                                                        1.0f * Cover::reference)
-                                          : 0.0f * Cover::reference;
-            };
-          lattice.forest[node] = read (ground.forest_cover);
-          lattice.mire[node] = read (ground.mire);
-          lattice.wetness[node] = read (ground.wetness);
-        }
+          }
+        });
 
       // Every river cell marks the node it falls in, and the band is
       // widened by a node either side so that no step of the search can
       // leap a river without paying for its bridge.
       std::vector<scale_factor_t> marked (count, 0.0f * scale_factor[one]);
-      for (int cy = 0; cy < source_height; ++cy)
-        for (int cx = 0; cx < source_width; ++cx) {
-          const std::size_t cell =
-            static_cast<std::size_t> (cy) * source_width + cx;
-          const square_meters_t area = drainage.contributing_area_at (cell);
-          if (area < river_area || flood.water_depths ()[cell] > 1e-3f * u::m)
-            continue;
-          const std::size_t node =
-            lattice.node (cx * lattice.width / source_width,
-                          cy * lattice.height / source_height);
-          marked[node] = std::max (
-            marked[node],
-            (1.0f + 0.5f * cr::log2 (static_cast<float> (area / river_area))) *
-              scale_factor[one]);
-        }
-      for (int y = 0; y < lattice.height; ++y)
-        for (int x = 0; x < lattice.width; ++x) {
-          scale_factor_t strongest = 0.0f * scale_factor[one];
-          for (int dy = -1; dy <= 1; ++dy)
-            for (int dx = -1; dx <= 1; ++dx)
-              strongest =
-                std::max (strongest, marked[lattice.node (x + dx, y + dy)]);
-          lattice.river[lattice.node (x, y)] = strongest;
-        }
-
-      for (std::size_t node = 0; node < count; ++node) {
-        slope_t steepest = 0.0f * terrain_slope[one];
-        for (int dy = -1; dy <= 1; ++dy)
-          for (int dx = -1; dx <= 1; ++dx) {
-            if (dx == 0 && dy == 0)
-              continue;
-            const std::size_t other =
-              lattice.node (lattice.x (node) + dx, lattice.y (node) + dy);
-            // The ground's own slope: a shore is not steep for the bed
-            // beneath the water beside it.
-            if (lattice.water[other] != Lattice::Dry)
-              continue;
-            steepest = std::max (
-              steepest,
-              quantity_cast<terrain_slope> (
-                rise (lattice.elevation[node], lattice.elevation[other]) /
-                lattice.distance (node, other)));
+      parallel_for (
+        static_cast<std::size_t> (lattice.height),
+        16,
+        [&] (std::size_t begin, std::size_t end) {
+          const std::int64_t lh = lattice.height;
+          const std::int64_t sh = source_height;
+          for (std::size_t ly = begin; ly < end; ++ly) {
+            const int cy_begin = static_cast<int> (
+              (static_cast<std::int64_t> (ly) * sh + lh - 1) / lh);
+            const int cy_end = std::min (
+              source_height,
+              static_cast<int> (
+                (static_cast<std::int64_t> (ly + 1) * sh + lh - 1) / lh));
+            const std::size_t row_base = ly * lattice.width;
+            for (int cy = cy_begin; cy < cy_end; ++cy) {
+              const std::size_t src_row =
+                static_cast<std::size_t> (cy) * source_width;
+              for (int cx = 0; cx < source_width; ++cx) {
+                const std::size_t cell = src_row + cx;
+                const square_meters_t area =
+                  drainage.contributing_area_at (cell);
+                if (area < river_area ||
+                    flood.water_depths ()[cell] > 1e-3f * u::m)
+                  continue;
+                const std::size_t node =
+                  row_base +
+                  static_cast<std::size_t> (cx * lattice.width / source_width);
+                marked[node] = std::max (
+                  marked[node],
+                  (1.0f +
+                   0.5f * cr::log2 (static_cast<float> (area / river_area))) *
+                    scale_factor[one]);
+              }
+            }
           }
-        lattice.steepness[node] = steepest;
-      }
+        });
+      parallel_for (
+        static_cast<std::size_t> (lattice.height),
+        16,
+        [&] (std::size_t begin, std::size_t end) {
+          for (std::size_t uy = begin; uy < end; ++uy) {
+            const int y = static_cast<int> (uy);
+            const std::size_t row_base = uy * lattice.width;
+            for (int x = 0; x < lattice.width; ++x) {
+              scale_factor_t strongest = 0.0f * scale_factor[one];
+              for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                  strongest = std::max (
+                    strongest, marked[lattice.step_node (x, y, dx, dy)]);
+              lattice.river[row_base + static_cast<std::size_t> (x)] =
+                strongest;
+            }
+          }
+        });
+
+      const meters_t run_x = lattice.spacing_x;
+      const meters_t run_z = lattice.spacing_z;
+      const meters_t run_diag =
+        hypot (plan_displacement (lattice.spacing_x, lattice.spacing_z));
+      parallel_for (
+        static_cast<std::size_t> (lattice.height),
+        16,
+        [&] (std::size_t begin, std::size_t end) {
+          for (std::size_t uy = begin; uy < end; ++uy) {
+            const int y = static_cast<int> (uy);
+            const std::size_t row_base = uy * lattice.width;
+            for (int x = 0; x < lattice.width; ++x) {
+              const std::size_t node = row_base + static_cast<std::size_t> (x);
+              const SurfaceElevation h0 = lattice.elevation[node];
+              slope_t steepest = 0.0f * terrain_slope[one];
+              for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                  if (dx == 0 && dy == 0)
+                    continue;
+                  const std::size_t other = lattice.step_node (x, y, dx, dy);
+                  // The ground's own slope: a shore is not steep for the bed
+                  // beneath the water beside it.
+                  if (lattice.water[other] != Lattice::Dry)
+                    continue;
+                  const meters_t dist = lattice.width > 2 && lattice.height > 2
+                                          ? (dx == 0   ? run_z
+                                             : dy == 0 ? run_x
+                                                       : run_diag)
+                                          : lattice.distance (node, other);
+                  steepest =
+                    std::max (steepest,
+                              quantity_cast<terrain_slope> (
+                                rise (h0, lattice.elevation[other]) / dist));
+                }
+              lattice.steepness[node] = steepest;
+            }
+          }
+        });
 
       // Bilinear over the source, wrapping.
       const FineGround source { elevations,    flood,    source_width,
                                 source_height, source_x, source_z };
+      std::array<plan_displacement_t, steps.size ()> step_d;
+      std::array<meters_t, steps.size ()> step_run;
+      std::array<int, steps.size ()> step_samples;
+      const meters_t max_source = std::max (source_x, source_z);
+      for (std::size_t k = 0; k < steps.size (); ++k) {
+        step_d[k] = plan_displacement (steps[k][0] * lattice.spacing_x,
+                                       steps[k][1] * lattice.spacing_z);
+        step_run[k] = hypot (step_d[k]);
+        step_samples[k] =
+          std::max (2,
+                    static_cast<int> (std::ceil (
+                      static_cast<float> (step_run[k] / max_source))));
+      }
       lattice.earthwork.assign (count * steps.size (), 0.0f * u::m);
-      parallel_for (count, 2048, [&] (size_t begin, size_t end) {
+      // Earthwork is only read by cart steps that pass the water, mire, and
+      // grade gates; skipping edges a cart cannot take leaves the cost field
+      // identical.
+      parallel_chunks (count, 1024, [&] (std::size_t begin, std::size_t end) {
         for (std::size_t node = begin; node < end; ++node) {
+          if (lattice.water[node] >= Lattice::Deep)
+            continue;
+          const int nx = lattice.x (node);
+          const int ny = lattice.y (node);
           const meters_t ax =
-            static_cast<float> (static_cast<int> (
-              source_cell (lattice.x (node), lattice.y (node)) %
-              source_width)) *
-            source_x;
+            static_cast<float> (nx * source_width / lattice.width) * source_x;
           const meters_t az =
-            static_cast<float> (static_cast<int> (
-              source_cell (lattice.x (node), lattice.y (node)) /
-              source_width)) *
-            source_z;
+            static_cast<float> (ny * source_height / lattice.height) * source_z;
           const plan_position_t a = plan_position (ax, az);
+          const SurfaceElevation h0 = lattice.elevation[node];
           for (std::size_t k = 0; k < steps.size (); ++k) {
-            const std::size_t other = lattice.node (
-              lattice.x (node) + steps[k][0], lattice.y (node) + steps[k][1]);
-            const plan_displacement_t d = plan_displacement (
-              steps[k][0] * lattice.spacing_x, steps[k][1] * lattice.spacing_z);
-            const int samples =
-              std::max (2,
-                        static_cast<int> (std::ceil (static_cast<float> (
-                          hypot (d) / std::max (source_x, source_z)))));
+            const std::size_t other =
+              lattice.step_node (nx, ny, steps[k][0], steps[k][1]);
+            const SurfaceElevation h1 = lattice.elevation[other];
+            if (lattice.water[other] >= Lattice::Deep ||
+                lattice.mire[other] > impassable_mire ||
+                grade_of (rise (h0, h1), step_run[k]) > 0.16f * grade[one])
+              continue;
+            const plan_displacement_t d = step_d[k];
+            const int samples = step_samples[k];
             meters_t off = 0.0f * u::m;
             for (int i = 1; i < samples; ++i) {
               const float t = static_cast<float> (i) / samples;
-              const SurfaceElevation line = interpolate (
-                lattice.elevation[node], lattice.elevation[other], t);
+              const SurfaceElevation line = interpolate (h0, h1, t);
               off += rise (line, source.at (a + d * t));
             }
             lattice.earthwork[node * steps.size () + k] = off / (samples - 1);
@@ -404,12 +521,6 @@ namespace moppe::terrain {
       // Only the reuse discount changes as roads are laid.
       std::vector<meters_t> price;
       Mover (const Lattice& lattice, Kind kind, proportion_t reuse);
-
-      meters_t cost (std::size_t node, std::size_t k, std::uint8_t way) const {
-        const meters_t base = price[node * steps.size () + k];
-        const bool reused = kind == Kind::Cart ? way == Built : way != None;
-        return reused ? meters_t (base * reuse) : base;
-      }
 
       meters_t step (const Lattice& lattice,
                      std::size_t a,
@@ -459,22 +570,76 @@ namespace moppe::terrain {
       std::vector<std::uint32_t> from;
     };
 
-    // The open list of a search: the cheapest node reached first.
+    // The open list of a search: the cheapest node reached first, in a 4-ary
+    // min-heap whose total order on (cost, node) matches std::priority_queue.
     using Entry = std::pair<meters_t, std::uint32_t>;
-    using Open = std::priority_queue<Entry, std::vector<Entry>, std::greater<>>;
+    struct MinHeap {
+      std::vector<Entry> data;
+
+      void reserve (std::size_t n) {
+        data.reserve (n);
+      }
+      bool empty () const {
+        return data.empty ();
+      }
+      void push (Entry item) {
+        std::size_t i = data.size ();
+        data.push_back (item);
+        while (i > 0) {
+          const std::size_t parent = (i - 1) >> 2;
+          if (!(item < data[parent]))
+            break;
+          data[i] = data[parent];
+          i = parent;
+        }
+        data[i] = item;
+      }
+      Entry pop () {
+        const Entry top = data[0];
+        const Entry last = data.back ();
+        data.pop_back ();
+        const std::size_t n = data.size ();
+        if (n > 0) {
+          std::size_t i = 0;
+          for (;;) {
+            const std::size_t first = (i << 2) + 1;
+            if (first >= n)
+              break;
+            std::size_t best = first;
+            const std::size_t end = std::min (first + 4, n);
+            for (std::size_t c = first + 1; c < end; ++c)
+              if (data[c] < data[best])
+                best = c;
+            if (!(data[best] < last))
+              break;
+            data[i] = data[best];
+            i = best;
+          }
+          data[i] = last;
+        }
+        return top;
+      }
+    };
+
+    std::array<meters_t, steps.size ()> step_runs (const Lattice& lattice) {
+      std::array<meters_t, steps.size ()> runs {};
+      for (std::size_t k = 0; k < steps.size (); ++k)
+        runs[k] = hypot (plan_displacement (steps[k][0] * lattice.spacing_x,
+                                            steps[k][1] * lattice.spacing_z));
+      return runs;
+    }
 
     // What the mover pays for step k (of steps) from a node, unreachable
     // where it may not go.
     meters_t terrain_cost (const Lattice& lattice,
                            const Mover& mover,
                            std::size_t node,
-                           std::size_t k) {
-      const int x = lattice.x (node);
-      const int y = lattice.y (node);
+                           int x,
+                           int y,
+                           std::size_t k,
+                           meters_t run) {
       const auto [dx, dy] = steps[k];
-      const std::size_t next = lattice.node (x + dx, y + dy);
-      const meters_t run = hypot (
-        plan_displacement (dx * lattice.spacing_x, dy * lattice.spacing_z));
+      const std::size_t next = lattice.step_node (x, y, dx, dy);
       meters_t step = mover.step (
         lattice, node, next, run, lattice.earthwork[node * steps.size () + k]);
       // A knight's move passes over two cells on its way: both must be
@@ -483,8 +648,8 @@ namespace moppe::terrain {
         const int mx = std::abs (dx) == 2 ? dx / 2 : 0;
         const int my = std::abs (dy) == 2 ? dy / 2 : 0;
         for (const std::size_t over :
-             { lattice.node (x + mx, y + my),
-               lattice.node (x + (mx ? mx : dx), y + (my ? my : dy)) })
+             { lattice.step_node (x, y, mx, my),
+               lattice.step_node (x, y, mx ? mx : dx, my ? my : dy) })
           if (!(mover.step (lattice, node, over, 0.5f * run) < unreachable))
             step = unreachable;
       }
@@ -494,48 +659,149 @@ namespace moppe::terrain {
     Mover::Mover (const Lattice& lattice, Kind type, proportion_t discount)
         : kind (type), reuse (discount),
           price (lattice.size () * steps.size ()) {
+      const auto runs = step_runs (lattice);
       parallel_for (lattice.size (), 2048, [&] (size_t begin, size_t end) {
-        for (size_t node = begin; node < end; ++node)
+        const int w = lattice.width;
+        for (size_t node = begin; node < end; ++node) {
+          const int y = static_cast<int> (node) / w;
+          const int x = static_cast<int> (node) - y * w;
           for (size_t k = 0; k < steps.size (); ++k)
             price[node * steps.size () + k] =
-              terrain_cost (lattice, *this, node, k);
+              terrain_cost (lattice, *this, node, x, y, k, runs[k]);
+        }
       });
     }
 
-    Search search (const Lattice& lattice,
-                   const std::vector<std::uint8_t>& ways,
-                   const std::vector<std::size_t>& sources,
-                   const Mover& mover) {
-      Search result { std::vector<meters_t> (lattice.size (), unreachable),
-                      std::vector<std::uint32_t> (lattice.size ()) };
-      Open open;
+    struct SearchScratch {
+      Search result;
+      std::vector<std::uint32_t> touched;
+      MinHeap open;
+
+      explicit SearchScratch (std::size_t count)
+          : result { std::vector<meters_t> (count, unreachable),
+                     std::vector<std::uint32_t> (count) } {
+        open.reserve (std::min<std::size_t> (count, 65536));
+      }
+
+      void reset () {
+        for (const std::uint32_t node : touched)
+          result.cost[node] = unreachable;
+        touched.clear ();
+        open.data.clear ();
+      }
+    };
+
+    enum class WayMode { None, Cart, Walker };
+
+    template <WayMode Mode, typename Stop>
+    void search_into_mode (SearchScratch& scratch,
+                           const Lattice& lattice,
+                           const std::uint8_t* way_data,
+                           const std::vector<std::size_t>& sources,
+                           const Mover& mover,
+                           Stop&& stop) {
+      const int w = lattice.width;
+      const int h = lattice.height;
+      const proportion_t reuse = mover.reuse;
+      std::array<std::ptrdiff_t, steps.size ()> offsets;
+      for (std::size_t k = 0; k < steps.size (); ++k)
+        offsets[k] =
+          static_cast<std::ptrdiff_t> (steps[k][1]) * w + steps[k][0];
+
+      scratch.reset ();
+      Search& result = scratch.result;
+      std::vector<std::uint32_t>& touched = scratch.touched;
+      MinHeap& open = scratch.open;
       for (const std::size_t source : sources) {
+        if (!(result.cost[source] < unreachable))
+          touched.push_back (static_cast<std::uint32_t> (source));
         result.cost[source] = 0.0f * u::m;
         result.from[source] = static_cast<std::uint32_t> (source);
         open.push ({ 0.0f * u::m, static_cast<std::uint32_t> (source) });
       }
+      const auto relax = [&] (std::uint32_t node,
+                              meters_t cost,
+                              std::size_t next,
+                              meters_t base) {
+        meters_t step = base;
+        if constexpr (Mode == WayMode::Cart) {
+          if (way_data[next] == Built)
+            step = meters_t (base * reuse);
+        } else if constexpr (Mode == WayMode::Walker) {
+          if (way_data[next] != None)
+            step = meters_t (base * reuse);
+        }
+        const meters_t reached = cost + step;
+        if (reached < result.cost[next]) {
+          if (!(result.cost[next] < unreachable))
+            touched.push_back (static_cast<std::uint32_t> (next));
+          result.cost[next] = reached;
+          result.from[next] = node;
+          open.push ({ reached, static_cast<std::uint32_t> (next) });
+        }
+      };
       while (!open.empty ()) {
-        const auto [cost, node] = open.top ();
-        open.pop ();
+        const auto [cost, node] = open.pop ();
         if (cost > result.cost[node])
           continue;
-        const int x = lattice.x (node);
-        const int y = lattice.y (node);
-        for (std::size_t k = 0; k < steps.size (); ++k) {
-          const auto [dx, dy] = steps[k];
-          const std::size_t next = lattice.node (x + dx, y + dy);
-          const meters_t step = mover.cost (node, k, ways[next]);
-          if (!(step < unreachable))
-            continue;
-          const meters_t reached = cost + step;
-          if (reached < result.cost[next]) {
-            result.cost[next] = reached;
-            result.from[next] = node;
-            open.push ({ reached, static_cast<std::uint32_t> (next) });
+        if (stop (cost, node))
+          break;
+        const int y = static_cast<int> (node) / w;
+        const int x = static_cast<int> (node) - y * w;
+        const meters_t* price_row =
+          mover.price.data () + static_cast<std::size_t> (node) * steps.size ();
+        if (x >= 2 && x < w - 2 && y >= 2 && y < h - 2) {
+          const auto base_node = static_cast<std::ptrdiff_t> (node);
+          for (std::size_t k = 0; k < steps.size (); ++k) {
+            const meters_t base = price_row[k];
+            if (!(base < unreachable))
+              continue;
+            relax (node,
+                   cost,
+                   static_cast<std::size_t> (base_node + offsets[k]),
+                   base);
+          }
+        } else {
+          for (std::size_t k = 0; k < steps.size (); ++k) {
+            const meters_t base = price_row[k];
+            if (!(base < unreachable))
+              continue;
+            relax (node,
+                   cost,
+                   lattice.step_node (x, y, steps[k][0], steps[k][1]),
+                   base);
           }
         }
       }
-      return result;
+    }
+
+    template <typename Stop>
+    void search_into (SearchScratch& scratch,
+                      const Lattice& lattice,
+                      const std::vector<std::uint8_t>* ways,
+                      const std::vector<std::size_t>& sources,
+                      const Mover& mover,
+                      Stop&& stop) {
+      if (!ways)
+        search_into_mode<WayMode::None> (
+          scratch, lattice, nullptr, sources, mover, stop);
+      else if (mover.kind == Mover::Kind::Cart)
+        search_into_mode<WayMode::Cart> (
+          scratch, lattice, ways->data (), sources, mover, stop);
+      else
+        search_into_mode<WayMode::Walker> (
+          scratch, lattice, ways->data (), sources, mover, stop);
+    }
+
+    template <typename Stop>
+    Search search_until (const Lattice& lattice,
+                         const std::vector<std::uint8_t>* ways,
+                         const std::vector<std::size_t>& sources,
+                         const Mover& mover,
+                         Stop&& stop) {
+      SearchScratch scratch (lattice.size ());
+      search_into (scratch, lattice, ways, sources, mover, stop);
+      return std::move (scratch.result);
     }
 
     // From a reached node back to the source the search came from.
@@ -561,33 +827,57 @@ namespace moppe::terrain {
                   const Mover& mover,
                   int axis) {
       const std::size_t size = lattice.size ();
+      const int w = lattice.width;
+      const int h = lattice.height;
+      const int period = axis == 0 ? w : h;
+      const bool is_cart = mover.kind == Mover::Kind::Cart;
+      const proportion_t reuse = mover.reuse;
+      const std::uint8_t* way_data = ways.data ();
+      std::array<std::ptrdiff_t, steps.size ()> offsets;
+      for (std::size_t k = 0; k < steps.size (); ++k)
+        offsets[k] =
+          static_cast<std::ptrdiff_t> (steps[k][1]) * w + steps[k][0];
+
       std::vector<meters_t> cost (2 * size, unreachable);
       std::vector<std::uint32_t> from (2 * size);
-      Open open;
+      MinHeap open;
+      open.reserve (std::min<std::size_t> (size, 65536));
       const std::size_t target = source + size;
       cost[source] = 0.0f * u::m;
       from[source] = static_cast<std::uint32_t> (source);
       open.push ({ 0.0f * u::m, static_cast<std::uint32_t> (source) });
       while (!open.empty ()) {
-        const auto [reached_cost, lifted] = open.top ();
-        open.pop ();
+        const auto [reached_cost, lifted] = open.pop ();
         if (reached_cost > cost[lifted])
           continue;
         if (lifted == target)
           break;
-        const std::size_t node = lifted % size;
-        const std::size_t lap = lifted / size;
+        const std::size_t lap = lifted >= size ? 1 : 0;
+        const std::size_t node = lap ? lifted - size : lifted;
+        const int y = static_cast<int> (node) / w;
+        const int x = static_cast<int> (node) - y * w;
+        const bool interior = x >= 2 && x < w - 2 && y >= 2 && y < h - 2;
+        const std::size_t same_lap = size * lap;
+        const meters_t* price_row = mover.price.data () + node * steps.size ();
         for (std::size_t k = 0; k < steps.size (); ++k) {
-          const int along = axis == 0 ? lattice.x (node) + steps[k][0]
-                                      : lattice.y (node) + steps[k][1];
-          const int period = axis == 0 ? lattice.width : lattice.height;
-          const std::size_t next =
-            lattice.node (lattice.x (node) + steps[k][0],
-                          lattice.y (node) + steps[k][1]) +
-            size * ((along < 0 || along >= period) ? 1 - lap : lap);
-          const meters_t step = mover.cost (node, k, ways[next % size]);
-          if (!(step < unreachable))
+          const meters_t base = price_row[k];
+          if (!(base < unreachable))
             continue;
+          std::size_t base_next;
+          std::size_t next;
+          if (interior) {
+            base_next = static_cast<std::size_t> (
+              static_cast<std::ptrdiff_t> (node) + offsets[k]);
+            next = base_next + same_lap;
+          } else {
+            const int along = axis == 0 ? x + steps[k][0] : y + steps[k][1];
+            base_next = lattice.step_node (x, y, steps[k][0], steps[k][1]);
+            next = base_next +
+                   size * ((along < 0 || along >= period) ? 1 - lap : lap);
+          }
+          const std::uint8_t way = way_data[base_next];
+          const bool reused = is_cart ? way == Built : way != None;
+          const meters_t step = reused ? meters_t (base * reuse) : base;
           const meters_t reached = reached_cost + step;
           if (reached < cost[next]) {
             cost[next] = reached;
@@ -600,7 +890,7 @@ namespace moppe::terrain {
         return { {}, unreachable };
       std::vector<std::size_t> path;
       for (std::size_t lifted = target;; lifted = from[lifted]) {
-        path.push_back (lifted % size);
+        path.push_back (lifted >= size ? lifted - size : lifted);
         if (lifted == source)
           break;
       }
@@ -765,38 +1055,62 @@ namespace moppe::terrain {
       return true;
     }
 
+    // Precomputed ray offsets and weights shared across all candidate
+    // sanctuary sites on one lattice.
+    struct RegardTable {
+      static constexpr int rays = 64;
+      struct Sample {
+        int dx = 0;
+        int dy = 0;
+        meters_t d = 0.0f * u::m;
+        meters_t weight = 0.0f * u::m;
+      };
+      std::array<std::vector<Sample>, rays> samples;
+
+      explicit RegardTable (const Lattice& lattice) {
+        constexpr meters_t step = 40.0f * u::m;
+        constexpr meters_t reach = 4500.0f * u::m;
+        for (int ray = 0; ray < rays; ++ray) {
+          const radians_t angle = 2.0f * std::numbers::pi_v<float> *
+                                  static_cast<float> (ray) / rays * u::rad;
+          const per_metre_t ux = moppe::cos (angle) / lattice.spacing_x;
+          const per_metre_t uy = moppe::sin (angle) / lattice.spacing_z;
+          for (meters_t d = 60.0f * u::m; d < reach; d += step)
+            samples[ray].push_back (
+              { static_cast<int> (std::lround (static_cast<float> (ux * d))),
+                static_cast<int> (std::lround (static_cast<float> (uy * d))),
+                d,
+                d * (1.0f - d / reach) });
+        }
+      }
+    };
+
     // How much low, workable country a sanctuary here would see and be
     // seen from: Peatfield's rule that a peak sanctuary sees the region it
     // serves, whose fires are lit to be seen from the homes below, mostly
     // within an hour's walk. In millions of metres of country, each ray's
     // reach weighed toward its middle.
-    scale_factor_t regard (const Lattice& lattice, std::size_t site) {
-      constexpr int rays = 64;
-      constexpr meters_t step = 40.0f * u::m;
-      constexpr meters_t reach = 4500.0f * u::m;
+    scale_factor_t regard (const Lattice& lattice,
+                           const RegardTable& table,
+                           std::size_t site) {
+      const int sx = lattice.x (site);
+      const int sy = lattice.y (site);
       const SurfaceElevation eye = lattice.elevation[site] + 4.0f * u::m;
+      const SurfaceElevation low_ground = eye - 30.0f * u::m;
       meters_t score = 0.0f * u::m;
-      for (int ray = 0; ray < rays; ++ray) {
-        const radians_t angle = 2.0f * std::numbers::pi_v<float> *
-                                static_cast<float> (ray) / rays * u::rad;
-        const per_metre_t ux = moppe::cos (angle) / lattice.spacing_x;
-        const per_metre_t uy = moppe::sin (angle) / lattice.spacing_z;
+      for (int ray = 0; ray < RegardTable::rays; ++ray) {
         grade_t horizon = -infinite * grade[one];
-        for (meters_t d = 60.0f * u::m; d < reach; d += step) {
-          const std::size_t node = lattice.node (
-            lattice.x (site) +
-              static_cast<int> (std::lround (static_cast<float> (ux * d))),
-            lattice.y (site) +
-              static_cast<int> (std::lround (static_cast<float> (uy * d))));
+        for (const RegardTable::Sample& s : table.samples[ray]) {
+          const std::size_t node = lattice.step_node (sx, sy, s.dx, s.dy);
           const SurfaceElevation ground = lattice.elevation[node];
           const bool served =
             lattice.water[node] == Lattice::Dry &&
             lattice.steepness[node] < 0.08f * terrain_slope[one] &&
-            ground < eye - 30.0f * u::m;
+            ground < low_ground;
           if (served &&
-              grade_of (above (ground + 1.5f * u::m, eye), d) >= horizon)
-            score += d * (1.0f - d / reach);
-          horizon = std::max (horizon, grade_of (above (ground, eye), d));
+              grade_of (above (ground + 1.5f * u::m, eye), s.d) >= horizon)
+            score += s.weight;
+          horizon = std::max (horizon, grade_of (above (ground, eye), s.d));
         }
       }
       return quantity_cast<scale_factor> (score / (1.0e6f * u::m));
@@ -865,14 +1179,15 @@ namespace moppe::terrain {
       // Each summit's best site: the top itself or a shoulder up to 500 m
       // off and 45 m down, as Petsopha stands on the peak that overlooks its
       // town rather than the highest of three.
+      const RegardTable regard_table (lattice);
       std::vector<Sanctuary> sites (summits.size ());
-      parallel_for (
+      parallel_chunks (
         summits.size (), 1, [&] (std::size_t begin, std::size_t end) {
           for (std::size_t i = begin; i < end; ++i) {
             const std::size_t summit = summits[i];
             const int reach = static_cast<int> (
               static_cast<float> (500.0f * u::m / lattice.spacing_x));
-            Sanctuary best { summit, regard (lattice, summit) };
+            Sanctuary best { summit, regard (lattice, regard_table, summit) };
             for (int dy = -reach; dy <= reach; dy += 3)
               for (int dx = -reach; dx <= reach; dx += 3) {
                 if (dx * dx + dy * dy > reach * reach || (dx == 0 && dy == 0))
@@ -883,7 +1198,8 @@ namespace moppe::terrain {
                     lattice.elevation[node] <
                       lattice.elevation[summit] - 45.0f * u::m)
                   continue;
-                const scale_factor_t score = regard (lattice, node);
+                const scale_factor_t score =
+                  regard (lattice, regard_table, node);
                 if (score > best.score)
                   best = { node, score };
               }
@@ -1243,37 +1559,36 @@ namespace moppe::terrain {
     // How far apart follow_contours takes its stations along the line.
     constexpr meters_t contour_station = 8.0f * u::m;
 
-    // Lays a cart road's line again over the ground at full resolution,
-    // within a corridor either side of the line the lattice found: the
-    // way along it that climbs least, so that it winds into a gully to
-    // cross it where it is shallow and round a spur rather than through
-    // it, as a road holding its grade along a hillside does. The line is
-    // taken in stations along the old one, each with offsets across it; a
-    // step goes from one station to the next, turning by at most one
-    // offset's slope at a time, and the ends stay where they were.
-    // `target`, if given, is the height the road can hold at each station,
-    // and the line is drawn toward ground at that height.
-    std::vector<plan_position_t>
-    follow_contours (const Lattice& lattice,
-                     const FineGround& ground,
-                     const std::vector<plan_position_t>& spine,
-                     std::span<const SurfaceElevation> target,
-                     bool loop = false) {
+    // Precomputed corridor geometry and ground samples shared across the
+    // contour-following passes of one road.
+    struct ContourCorridor {
+      static constexpr int half = 40;
+      static constexpr int offsets = 2 * half + 1;
+      int n = 0;
+      int span = 0;
+      plan_displacement_t wrap = plan_displacement (Vec2 (0.0f, 0.0f));
+      std::vector<plan_position_t> pos;
+      std::vector<SurfaceElevation> elevation;
+      std::vector<std::uint32_t> node;
+      std::vector<std::uint8_t> flags;
+    };
+
+    ContourCorridor build_corridor (const Lattice& lattice,
+                                    const FineGround& ground,
+                                    const std::vector<plan_position_t>& spine,
+                                    bool loop) {
       constexpr meters_t station = contour_station;
       constexpr meters_t across = 1.5f * u::m;
-      constexpr int half = 40;
-      constexpr int lean = 5;
-      // The tightest bend a cart takes.
-      constexpr meters_t radius = 15.0f * u::m;
-      // A turn costs as a little more road.
-      constexpr auto turn_cost = 10.0f * u::m / (u::rad * u::rad);
-      constexpr int states = 2 * lean + 1;
-      constexpr int offsets = 2 * half + 1;
-      const int n = static_cast<int> (spine.size ());
-      if (n < 4)
-        return spine;
+      constexpr int half = ContourCorridor::half;
+      constexpr int offsets = ContourCorridor::offsets;
+      ContourCorridor corridor;
+      corridor.n = static_cast<int> (spine.size ());
+      if (corridor.n < 4)
+        return corridor;
+      const int n = corridor.n;
       const int span = n - 1;
-      const plan_displacement_t wrap = spine.back () - spine.front ();
+      corridor.span = span;
+      corridor.wrap = spine.back () - spine.front ();
 
       // The way across at each station, from the line's direction over
       // some forty metres, and how sharply it turns, so that no offset
@@ -1283,8 +1598,9 @@ namespace moppe::terrain {
       if (loop) {
         const int reach = std::min (5, std::max (1, span / 2));
         for (int i = 0; i < span; ++i) {
-          const plan_displacement_t d = loop_point (spine, wrap, i + reach) -
-                                        loop_point (spine, wrap, i - reach);
+          const plan_displacement_t d =
+            loop_point (spine, corridor.wrap, i + reach) -
+            loop_point (spine, corridor.wrap, i - reach);
           const meters_t length = std::max (hypot (d), 1e-3f * u::m);
           normal[i] =
             plan_unit_direction (Vec2 (static_cast<float> (-z_of (d) / length),
@@ -1326,107 +1642,204 @@ namespace moppe::terrain {
         for (int i = 1; i + 1 < n; ++i)
           limit_bend (i, i - 1, i + 1);
       }
+      const std::size_t total = static_cast<std::size_t> (n) * offsets;
+      corridor.pos.resize (total);
+      corridor.elevation.resize (total);
+      corridor.node.resize (total);
+      corridor.flags.resize (total);
+      parallel_chunks (
+        static_cast<std::size_t> (n),
+        32,
+        [&] (std::size_t begin, std::size_t end) {
+          for (std::size_t ui = begin; ui < end; ++ui) {
+            const int i = static_cast<int> (ui);
+            const plan_displacement_t step = along (normal[i], across);
+            for (int j = -half; j <= half; ++j) {
+              const plan_position_t p =
+                spine[i] + step * static_cast<float> (j);
+              const std::size_t k =
+                ui * offsets + static_cast<std::size_t> (j + half);
+              corridor.pos[k] = p;
+              corridor.elevation[k] = ground.at (p);
+              const std::size_t node = node_at (lattice, p);
+              corridor.node[k] = static_cast<std::uint32_t> (node);
+              const meters_t depth = ground.depth (p);
+              const bool blocked = j < lowest[i] || j > highest[i] ||
+                                   depth > 0.5f * u::m ||
+                                   lattice.mire[node] > impassable_mire;
+              corridor.flags[k] = static_cast<std::uint8_t> (
+                (blocked ? 0u : 1u) | (depth > 1e-3f * u::m ? 2u : 0u));
+            }
+          }
+        });
+      return corridor;
+    }
+
+    // Lays a cart road's line again over the ground at full resolution,
+    // within a corridor either side of the line the lattice found: the
+    // way along it that climbs least, so that it winds into a gully to
+    // cross it where it is shallow and round a spur rather than through
+    // it, as a road holding its grade along a hillside does. The line is
+    // taken in stations along the old one, each with offsets across it; a
+    // step goes from one station to the next, turning by at most one
+    // offset's slope at a time, and the ends stay where they were.
+    // `target`, if given, is the height the road can hold at each station,
+    // and the line is drawn toward ground at that height.
+    std::vector<plan_position_t>
+    follow_contours (const Lattice& lattice,
+                     const ContourCorridor& corridor,
+                     const std::vector<plan_position_t>& spine,
+                     std::span<const SurfaceElevation> target,
+                     bool loop,
+                     std::vector<scale_factor_t>& place,
+                     std::vector<meters_t>& cost,
+                     std::vector<std::int8_t>& came) {
+      constexpr int half = ContourCorridor::half;
+      constexpr int lean = 5;
+      // The tightest bend a cart takes.
+      constexpr meters_t radius = 15.0f * u::m;
+      // A turn costs as a little more road.
+      constexpr auto turn_cost = 10.0f * u::m / (u::rad * u::rad);
+      constexpr int states = 2 * lean + 1;
+      constexpr int offsets = ContourCorridor::offsets;
+      const int n = corridor.n;
+      if (n < 4)
+        return spine;
+      const int span = corridor.span;
+      const plan_displacement_t wrap = corridor.wrap;
       const auto position = [&] (int i, int j) {
-        return spine[i] + along (normal[i], across) * static_cast<float> (j);
+        return corridor.pos[static_cast<std::size_t> (i) * offsets +
+                            static_cast<std::size_t> (j + half)];
       };
       // What standing at an offset costs per metre, or impassable.
       constexpr scale_factor_t impassable = infinite * scale_factor[one];
-      std::vector<scale_factor_t> place (static_cast<std::size_t> (n) *
-                                         offsets);
-      std::vector<SurfaceElevation> elevation (place.size ());
+      const std::size_t total = static_cast<std::size_t> (n) * offsets;
+      place.resize (total);
       for (int i = 0; i < n; ++i)
         for (int j = -half; j <= half; ++j) {
-          const plan_position_t p = position (i, j);
           const std::size_t k = static_cast<std::size_t> (i) * offsets +
                                 static_cast<std::size_t> (j + half);
-          elevation[k] = ground.at (p);
-          const std::size_t node = node_at (lattice, p);
-          const meters_t depth = ground.depth (p);
+          const std::uint8_t fl = corridor.flags[k];
+          if ((fl & 1u) == 0u) {
+            place[k] = impassable;
+            continue;
+          }
+          const std::size_t node = corridor.node[k];
           // Ground standing off the height the road can hold there asks
           // for a cutting or a bank: by each two metres, squared.
-          const auto off = target.empty ()
-                             ? 0.0f * one
-                             : rise (target[i], elevation[k]) / (2.0f * u::m);
-          place[k] = j < lowest[i] || j > highest[i] || depth > 0.5f * u::m ||
-                         lattice.mire[node] > impassable_mire
-                       ? impassable
-                       : quantity_cast<scale_factor> (
-                           (depth > 1e-3f * u::m ? 200.0f : 0.0f) + off * off +
-                           14.0f * quantity_cast<mp_units::dimensionless> (
-                                     lattice.river[node]) +
-                           1.5f * quantity_cast<mp_units::dimensionless> (
-                                    lattice.forest[node]) +
-                           6.0f * quantity_cast<mp_units::dimensionless> (
-                                    lattice.mire[node]) +
-                           1.0f * quantity_cast<mp_units::dimensionless> (
-                                    lattice.wetness[node]));
+          const auto off =
+            target.empty ()
+              ? 0.0f * one
+              : rise (target[i], corridor.elevation[k]) / (2.0f * u::m);
+          place[k] = quantity_cast<scale_factor> (
+            ((fl & 2u) != 0u ? 200.0f : 0.0f) + off * off +
+            14.0f *
+              quantity_cast<mp_units::dimensionless> (lattice.river[node]) +
+            1.5f *
+              quantity_cast<mp_units::dimensionless> (lattice.forest[node]) +
+            6.0f * quantity_cast<mp_units::dimensionless> (lattice.mire[node]) +
+            1.0f *
+              quantity_cast<mp_units::dimensionless> (lattice.wetness[node]));
         }
 
       // Over the stations: the cheapest way to each offset arriving with
       // each lean, the offsets it moved across in its last step.
       const std::size_t width = static_cast<std::size_t> (offsets) * states;
-      std::vector<meters_t> cost (static_cast<std::size_t> (n) * width,
-                                  unreachable);
-      std::vector<std::int8_t> came (cost.size (), 0);
+      cost.assign (static_cast<std::size_t> (n) * width, unreachable);
+      came.assign (cost.size (), std::int8_t { 0 });
       if (loop)
         for (int d = -lean; d <= lean; ++d)
           cost[static_cast<std::size_t> (half) * states + (d + lean)] =
             0.0f * u::m;
       else
         cost[static_cast<std::size_t> (half) * states + lean] = 0.0f * u::m;
-      for (int i = 0; i + 1 < n; ++i)
-        for (int j = -half; j <= half; ++j)
-          for (int d = -lean; d <= lean; ++d) {
-            const meters_t here =
-              cost[static_cast<std::size_t> (i) * width +
-                   static_cast<std::size_t> (j + half) * states + (d + lean)];
-            if (!(here < unreachable))
+      for (int i = 0; i + 1 < n; ++i) {
+        const std::size_t row_cur = static_cast<std::size_t> (i) * width;
+        const std::size_t row_nxt = static_cast<std::size_t> (i + 1) * width;
+        const std::size_t off_cur = static_cast<std::size_t> (i) * offsets;
+        const std::size_t off_nxt = static_cast<std::size_t> (i + 1) * offsets;
+        for (int j = -half; j <= half; ++j) {
+          const std::size_t j_idx = static_cast<std::size_t> (j + half);
+          const meters_t* here_row = cost.data () + row_cur + j_idx * states;
+          bool any_here = false;
+          for (int d = 0; d < states; ++d)
+            if (here_row[d] < unreachable) {
+              any_here = true;
+              break;
+            }
+          if (!any_here)
+            continue;
+          const plan_position_t a = corridor.pos[off_cur + j_idx];
+          const SurfaceElevation ha = corridor.elevation[off_cur + j_idx];
+          for (int e = -lean; e <= lean; ++e) {
+            const int to = j + e;
+            if (to < -half || to > half)
               continue;
-            const plan_position_t a = position (i, j);
-            const SurfaceElevation ha =
-              elevation[static_cast<std::size_t> (i) * offsets +
-                        static_cast<std::size_t> (j + half)];
-            // Where the last step came from, so the turn is the line's own.
-            const plan_position_t before = i > 0 ? position (i - 1, j - d) : a;
-            for (int e = std::max (-lean, d - 2); e <= std::min (lean, d + 2);
-                 ++e) {
-              const int to = j + e;
-              if (to < -half || to > half)
+            const std::size_t k =
+              off_nxt + static_cast<std::size_t> (to + half);
+            if (!(place[k] < impassable))
+              continue;
+            const int d_lo = std::max (-lean, e - 2);
+            const int d_hi = std::min (lean, e + 2);
+            bool any_d = false;
+            for (int d = d_lo; d <= d_hi; ++d)
+              if (here_row[d + lean] < unreachable) {
+                any_d = true;
+                break;
+              }
+            if (!any_d)
+              continue;
+            const plan_position_t b = corridor.pos[k];
+            const plan_displacement_t ba = b - a;
+            const meters_t run = std::max (hypot (ba), 0.5f * u::m);
+            const radians_t max_turn = run / radius * u::rad;
+            const grade_t pitch =
+              grade_of (rise (ha, corridor.elevation[k]), run);
+            const auto steep = pitch / (0.06f * grade[one]);
+            // A turn costs as a little more road, and the ground's
+            // grade as the planner's carts find it.
+            const meters_t base_step =
+              run * (1.0f + steep * steep +
+                     quantity_cast<mp_units::dimensionless> (place[k]));
+            const std::size_t dst =
+              row_nxt + static_cast<std::size_t> (to + half) * states +
+              static_cast<std::size_t> (e + lean);
+            meters_t& there = cost[dst];
+            int best_d = std::numeric_limits<int>::max ();
+            const std::array<int, 5> order { e, e - 1, e + 1, e - 2, e + 2 };
+            const Vec2& ba_v = plan_value (ba);
+            for (const int d : order) {
+              if (d < d_lo || d > d_hi)
                 continue;
-              const std::size_t k = static_cast<std::size_t> (i + 1) * offsets +
-                                    static_cast<std::size_t> (to + half);
-              if (!(place[k] < impassable))
+              const meters_t here = here_row[d + lean];
+              if (!(here < unreachable))
                 continue;
-              const plan_position_t b = position (i + 1, to);
-              const meters_t run = std::max (hypot (b - a), 0.5f * u::m);
+              const meters_t lower = here + base_step;
+              if (lower > there || (lower == there && d >= best_d))
+                continue;
               radians_t turn = 0.0f * u::rad;
               if (i > 0) {
-                turn = std::fabs (turning (plan_value (a - before),
-                                           plan_value (b - a))) *
-                       u::rad;
-                if (turn > run / radius * u::rad)
+                const plan_position_t before = position (i - 1, j - d);
+                const Vec2& prev_v = plan_value (a - before);
+                if (max_turn < 1.5f * u::rad &&
+                    prev_v.x () * ba_v.x () + prev_v.z () * ba_v.z () <= 0.0f)
+                  continue;
+                turn = std::fabs (turning (prev_v, ba_v)) * u::rad;
+                if (turn > max_turn)
                   continue;
               }
-              const grade_t pitch = grade_of (rise (ha, elevation[k]), run);
-              const auto steep = pitch / (0.06f * grade[one]);
-              // A turn costs as a little more road, and the ground's
-              // grade as the planner's carts find it.
-              const meters_t step =
-                run * (1.0f + steep * steep +
-                       quantity_cast<mp_units::dimensionless> (place[k])) +
-                quantity_cast<isq::length> (turn_cost * turn * turn);
-              meters_t& there =
-                cost[static_cast<std::size_t> (i + 1) * width +
-                     static_cast<std::size_t> (to + half) * states +
-                     (e + lean)];
-              if (here + step < there) {
-                there = here + step;
-                came[static_cast<std::size_t> (i + 1) * width +
-                     static_cast<std::size_t> (to + half) * states +
-                     (e + lean)] = static_cast<std::int8_t> (d);
+              const meters_t step = base_step + quantity_cast<isq::length> (
+                                                  turn_cost * turn * turn);
+              const meters_t cand = here + step;
+              if (cand < there || (cand == there && d < best_d)) {
+                there = cand;
+                best_d = d;
+                came[dst] = static_cast<std::int8_t> (d);
               }
             }
           }
+        }
+      }
       // Back from the last station's centre, by the cheapest lean.
       int d = 0;
       meters_t best = unreachable;
@@ -1480,60 +1893,91 @@ namespace moppe::terrain {
       for (int s = 0; s < span; ++s) {
         const int st_a = station_of (s);
         const int st_b = station_of (s + 1);
-        for (int off = -half; off <= half; ++off)
-          for (int cur = -lean; cur <= lean; ++cur) {
-            const meters_t here =
-              cost[static_cast<std::size_t> (s) * width +
-                   static_cast<std::size_t> (off + half) * states +
-                   (cur + lean)];
-            if (!(here < unreachable))
+        const std::size_t row_cur = static_cast<std::size_t> (s) * width;
+        const std::size_t row_nxt = static_cast<std::size_t> (s + 1) * width;
+        const std::size_t off_a = static_cast<std::size_t> (st_a) * offsets;
+        const std::size_t off_b = static_cast<std::size_t> (st_b) * offsets;
+        for (int off = -half; off <= half; ++off) {
+          const std::size_t j_idx = static_cast<std::size_t> (off + half);
+          const meters_t* here_row = cost.data () + row_cur + j_idx * states;
+          bool any_here = false;
+          for (int cur = 0; cur < states; ++cur)
+            if (here_row[cur] < unreachable) {
+              any_here = true;
+              break;
+            }
+          if (!any_here)
+            continue;
+          const plan_position_t a = pos_at (s, off);
+          const SurfaceElevation ha = corridor.elevation[off_a + j_idx];
+          for (int e = -lean; e <= lean; ++e) {
+            const int to = off + e;
+            if (to < -half || to > half)
               continue;
-            const plan_position_t a = pos_at (s, off);
-            const SurfaceElevation ha =
-              elevation[static_cast<std::size_t> (st_a) * offsets +
-                        static_cast<std::size_t> (off + half)];
-            const plan_position_t before =
-              s > 0 ? pos_at (s - 1, off - cur)
-                    : position (mid - 1, mid_j - mid_d);
-            for (int e = std::max (-lean, cur - 2);
-                 e <= std::min (lean, cur + 2);
-                 ++e) {
-              const int to = off + e;
-              if (to < -half || to > half)
+            // Keep the loop passing through its landing station.
+            if (s + 1 == pin_step && to != 0)
+              continue;
+            const std::size_t k = off_b + static_cast<std::size_t> (to + half);
+            if (!(place[k] < impassable))
+              continue;
+            const int c_lo = std::max (-lean, e - 2);
+            const int c_hi = std::min (lean, e + 2);
+            bool any_c = false;
+            for (int cur = c_lo; cur <= c_hi; ++cur)
+              if (here_row[cur + lean] < unreachable) {
+                any_c = true;
+                break;
+              }
+            if (!any_c)
+              continue;
+            const plan_position_t b = pos_at (s + 1, to);
+            const plan_displacement_t ba = b - a;
+            const meters_t run = std::max (hypot (ba), 0.5f * u::m);
+            const radians_t max_turn = run / radius * u::rad;
+            const grade_t pitch =
+              grade_of (rise (ha, corridor.elevation[k]), run);
+            const auto steep = pitch / (0.06f * grade[one]);
+            const meters_t base_step =
+              run * (1.0f + steep * steep +
+                     quantity_cast<mp_units::dimensionless> (place[k]));
+            const std::size_t dst =
+              row_nxt + static_cast<std::size_t> (to + half) * states +
+              static_cast<std::size_t> (e + lean);
+            meters_t& there = cost[dst];
+            int best_cur = std::numeric_limits<int>::max ();
+            const std::array<int, 5> order { e, e - 1, e + 1, e - 2, e + 2 };
+            const Vec2& ba_v = plan_value (ba);
+            for (const int cur : order) {
+              if (cur < c_lo || cur > c_hi)
                 continue;
-              // Keep the loop passing through its landing station.
-              if (s + 1 == pin_step && to != 0)
+              const meters_t here = here_row[cur + lean];
+              if (!(here < unreachable))
                 continue;
-              const std::size_t k = static_cast<std::size_t> (st_b) * offsets +
-                                    static_cast<std::size_t> (to + half);
-              if (!(place[k] < impassable))
+              const meters_t lower = here + base_step;
+              if (lower > there || (lower == there && cur >= best_cur))
                 continue;
-              const plan_position_t b = pos_at (s + 1, to);
-              const meters_t run = std::max (hypot (b - a), 0.5f * u::m);
+              const plan_position_t before =
+                s > 0 ? pos_at (s - 1, off - cur)
+                      : position (mid - 1, mid_j - mid_d);
+              const Vec2& prev_v = plan_value (a - before);
+              if (max_turn < 1.5f * u::rad &&
+                  prev_v.x () * ba_v.x () + prev_v.z () * ba_v.z () <= 0.0f)
+                continue;
               const radians_t turn =
-                std::fabs (
-                  turning (plan_value (a - before), plan_value (b - a))) *
-                u::rad;
-              if (turn > run / radius * u::rad)
+                std::fabs (turning (prev_v, ba_v)) * u::rad;
+              if (turn > max_turn)
                 continue;
-              const grade_t pitch = grade_of (rise (ha, elevation[k]), run);
-              const auto steep = pitch / (0.06f * grade[one]);
-              const meters_t step =
-                run * (1.0f + steep * steep +
-                       quantity_cast<mp_units::dimensionless> (place[k])) +
-                quantity_cast<isq::length> (turn_cost * turn * turn);
-              meters_t& there =
-                cost[static_cast<std::size_t> (s + 1) * width +
-                     static_cast<std::size_t> (to + half) * states +
-                     (e + lean)];
-              if (here + step < there) {
-                there = here + step;
-                came[static_cast<std::size_t> (s + 1) * width +
-                     static_cast<std::size_t> (to + half) * states +
-                     (e + lean)] = static_cast<std::int8_t> (cur);
+              const meters_t step = base_step + quantity_cast<isq::length> (
+                                                  turn_cost * turn * turn);
+              const meters_t cand = here + step;
+              if (cand < there || (cand == there && cur < best_cur)) {
+                there = cand;
+                best_cur = cur;
+                came[dst] = static_cast<std::int8_t> (cur);
               }
             }
           }
+        }
       }
       const meters_t closed_best =
         cost[static_cast<std::size_t> (span) * width +
@@ -1608,10 +2052,16 @@ namespace moppe::terrain {
           // could hold at a cart road's grade.
           const std::vector<plan_position_t> spine =
             resample (line, contour_station);
+          const ContourCorridor corridor =
+            build_corridor (lattice, ground, spine, loop);
+          std::vector<scale_factor_t> place;
+          std::vector<meters_t> cost;
+          std::vector<std::int8_t> came;
           std::vector<SurfaceElevation> target;
           std::vector<plan_position_t> laid;
           for (int round = 0; round < 3; ++round) {
-            laid = follow_contours (lattice, ground, spine, target, loop);
+            laid = follow_contours (
+              lattice, corridor, spine, target, loop, place, cost, came);
             const std::size_t n = laid.size ();
             std::vector<SurfaceElevation> lower (n);
             for (std::size_t i = 0; i < n; ++i)
@@ -1702,33 +2152,41 @@ namespace moppe::terrain {
     // The landing: the gentle shore the road reaches the sea at most
     // cheaply.
     {
-      const Search found =
-        search (lattice, planner.ways, planner.built (), cart);
       std::size_t best = lattice.size ();
-      for (std::size_t node = 0; node < lattice.size (); ++node) {
-        if (!lattice.dry (node) ||
-            lattice.steepness[node] > 0.1f * terrain_slope[one] ||
-            !(found.cost[node] < unreachable))
-          continue;
-        bool shore = false;
-        for (int dy = -1; dy <= 1 && !shore; ++dy)
-          for (int dx = -1; dx <= 1 && !shore; ++dx)
-            shore = lattice.water[lattice.node (lattice.x (node) + dx,
-                                                lattice.y (node) + dy)] ==
-                    Lattice::Sea;
-        if (shore &&
-            (best == lattice.size () || found.cost[node] < found.cost[best]))
-          best = node;
-      }
+      const Search found = search_until (
+        lattice,
+        &planner.ways,
+        planner.built (),
+        cart,
+        [&] (meters_t, std::uint32_t node) {
+          if (!lattice.dry (node) ||
+              lattice.steepness[node] > 0.1f * terrain_slope[one])
+            return false;
+          const int x = lattice.x (node);
+          const int y = lattice.y (node);
+          for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx)
+              if (lattice.water[lattice.step_node (x, y, dx, dy)] ==
+                  Lattice::Sea) {
+                best = node;
+                return true;
+              }
+          return false;
+        });
       // Inland country can carry a bus even without a gentle landing.
       // Try the same winding route from the trailhead in that case.
       const bool has_landing = best != lattice.size ();
       const auto terminus = has_landing ? best : trailhead;
+      std::array<std::pair<std::vector<std::size_t>, meters_t>, 2> rounds;
+      parallel_for (2, 1, [&] (std::size_t begin, std::size_t end) {
+        for (std::size_t axis = begin; axis < end; ++axis)
+          rounds[axis] = search_round (
+            lattice, planner.ways, terminus, cart, static_cast<int> (axis));
+      });
       std::vector<std::size_t> round;
       meters_t cheapest = unreachable;
-      for (const int axis : { 0, 1 }) {
-        auto [path, cost] =
-          search_round (lattice, planner.ways, terminus, cart, axis);
+      for (std::size_t axis = 0; axis < 2; ++axis) {
+        auto& [path, cost] = rounds[axis];
         if (!path.empty () && cost < cheapest) {
           cheapest = cost;
           round = std::move (path);
@@ -1738,17 +2196,29 @@ namespace moppe::terrain {
         planner.lay_round (round);
         if (has_landing)
           planner.connect (trailhead,
-                           search (lattice, planner.ways, round, cart));
+                           search_until (lattice,
+                                         &planner.ways,
+                                         round,
+                                         cart,
+                                         [&] (meters_t, std::uint32_t node) {
+                                           return node == trailhead;
+                                         }));
       }
       if (has_landing && (!round.empty () || planner.connect (best, found)))
         planner.network.places.push_back (
           planner.place (RoadPlace::Kind::Landing, best));
     }
 
+    SearchScratch road_scratch (lattice.size ());
     for (const std::size_t outlet : lake_outlets (lattice, river_area)) {
-      const Search found =
-        search (lattice, planner.ways, planner.built (), cart);
-      if (planner.connect (outlet, found))
+      search_into (
+        road_scratch,
+        lattice,
+        &planner.ways,
+        planner.built (),
+        cart,
+        [&] (meters_t, std::uint32_t node) { return node == outlet; });
+      if (planner.connect (outlet, road_scratch.result))
         planner.network.places.push_back (
           planner.place (RoadPlace::Kind::LakeOutlet, outlet));
     }
@@ -1757,23 +2227,44 @@ namespace moppe::terrain {
     // footpath up: the foot is where building road on stops paying for
     // itself against walking.
     std::vector<std::size_t> sanctuaries;
+    SearchScratch foot_scratch (lattice.size ());
     for (const Sanctuary& site : site_sanctuaries (lattice, sea_level)) {
-      const Search by_road =
-        search (lattice, planner.ways, planner.built (), cart);
-      const Search on_foot =
-        search (lattice, planner.ways, { site.node }, walker);
+      meters_t built_bound = unreachable;
+      search_into (foot_scratch,
+                   lattice,
+                   &planner.ways,
+                   { site.node },
+                   walker,
+                   [&] (meters_t cost, std::uint32_t node) {
+                     if (cost > built_bound)
+                       return true;
+                     if (planner.ways[node] == Built && cost < built_bound)
+                       built_bound = cost;
+                     return false;
+                   });
+      const Search& on_foot = foot_scratch.result;
       std::size_t foot = lattice.size ();
       meters_t best = unreachable;
-      for (std::size_t node = 0; node < lattice.size (); ++node) {
-        const meters_t cost = by_road.cost[node] + 3.0f * on_foot.cost[node];
-        if (cost < best) {
-          best = cost;
-          foot = node;
-        }
-      }
+      search_into (road_scratch,
+                   lattice,
+                   &planner.ways,
+                   planner.built (),
+                   cart,
+                   [&] (meters_t cost, std::uint32_t node) {
+                     if (cost > best)
+                       return true;
+                     if (on_foot.cost[node] < unreachable) {
+                       const meters_t total = cost + 3.0f * on_foot.cost[node];
+                       if (total < best || (total == best && node < foot)) {
+                         best = total;
+                         foot = node;
+                       }
+                     }
+                     return false;
+                   });
       if (foot == lattice.size ())
         continue;
-      planner.connect (foot, by_road);
+      planner.connect (foot, road_scratch.result);
       std::vector<std::size_t> climb = trace (on_foot, foot);
       if (climb.size () >= 2)
         planner.lay (climb, Road::Kind::Footpath);
@@ -1803,6 +2294,74 @@ namespace moppe::terrain {
       }
       ends.push_back (node);
     }
+    struct DirectCandidate {
+      std::size_t j = 0;
+      meters_t direct = 0.0f * u::m;
+      std::vector<std::size_t> path;
+    };
+    std::vector<std::vector<DirectCandidate>> direct_candidates (ends.size ());
+    {
+      const std::size_t workers =
+        std::min (parallel_width (), std::max<std::size_t> (1, ends.size ()));
+      std::atomic<std::size_t> next_end { 0 };
+      parallel_for (workers, 1, [&] (std::size_t, std::size_t) {
+        SearchScratch scratch (lattice.size ());
+        std::vector<std::uint8_t> target_mask (lattice.size (), 0);
+        for (;;) {
+          const std::size_t i =
+            next_end.fetch_add (1, std::memory_order_relaxed);
+          if (i >= ends.size ())
+            break;
+          std::vector<std::size_t> near_js;
+          std::size_t remaining = 0;
+          for (std::size_t j = 0; j < ends.size (); ++j) {
+            if (j == i || ends[j] == ends[i] ||
+                torus_distance (lattice,
+                                planner.network.places[i],
+                                planner.network.places[j]) > 5000.0f * u::m)
+              continue;
+            near_js.push_back (j);
+            if (!target_mask[ends[j]]) {
+              target_mask[ends[j]] = 1;
+              ++remaining;
+            }
+          }
+          if (remaining == 0)
+            continue;
+          search_into (scratch,
+                       lattice,
+                       nullptr,
+                       { ends[i] },
+                       cart,
+                       [&] (meters_t, std::uint32_t node) {
+                         if (target_mask[node]) {
+                           target_mask[node] = 0;
+                           if (--remaining == 0)
+                             return true;
+                         }
+                         return false;
+                       });
+          for (const std::size_t j : near_js)
+            target_mask[ends[j]] = 0;
+          const Search& fresh = scratch.result;
+          for (const std::size_t j : near_js) {
+            if (!(fresh.cost[ends[j]] < unreachable))
+              continue;
+            std::vector<std::size_t> path = trace (fresh, ends[j]);
+            const meters_t direct = path_length (lattice, path);
+            if (direct < 4500.0f * u::m)
+              direct_candidates[i].push_back ({ j, direct, std::move (path) });
+          }
+        }
+      });
+    }
+    const auto runs = step_runs (lattice);
+    const int lattice_w = lattice.width;
+    const int lattice_h = lattice.height;
+    std::array<std::ptrdiff_t, steps.size ()> lattice_offsets;
+    for (std::size_t k = 0; k < steps.size (); ++k)
+      lattice_offsets[k] =
+        static_cast<std::ptrdiff_t> (steps[k][1]) * lattice_w + steps[k][0];
     for (int round = 0; round < 3; ++round) {
       struct Shortcut {
         scale_factor_t ratio = 2.0f * scale_factor[one];
@@ -1810,48 +2369,53 @@ namespace moppe::terrain {
       };
       std::vector<Shortcut> best (ends.size ());
       parallel_for (ends.size (), 1, [&] (std::size_t begin, std::size_t end) {
+        std::vector<meters_t> along_cost (lattice.size (), unreachable);
+        std::vector<std::uint32_t> touched;
+        MinHeap open;
         for (std::size_t i = begin; i < end; ++i) {
-          // Along the roads alone, and anywhere a road could be built.
-          std::vector<std::uint8_t> none (lattice.size (), None);
-          const Search fresh = search (lattice, none, { ends[i] }, cart);
-          Search along { std::vector<meters_t> (lattice.size (), unreachable),
-                         std::vector<std::uint32_t> (lattice.size ()) };
-          {
-            Open open;
-            along.cost[ends[i]] = 0.0f * u::m;
-            open.push ({ 0.0f * u::m, static_cast<std::uint32_t> (ends[i]) });
-            while (!open.empty ()) {
-              const auto [cost, node] = open.top ();
-              open.pop ();
-              if (cost > along.cost[node])
+          if (direct_candidates[i].empty ())
+            continue;
+          for (const std::uint32_t node : touched)
+            along_cost[node] = unreachable;
+          touched.clear ();
+          open.data.clear ();
+          along_cost[ends[i]] = 0.0f * u::m;
+          touched.push_back (static_cast<std::uint32_t> (ends[i]));
+          open.push ({ 0.0f * u::m, static_cast<std::uint32_t> (ends[i]) });
+          while (!open.empty ()) {
+            const auto [cost, node] = open.pop ();
+            if (cost > along_cost[node])
+              continue;
+            const int y = static_cast<int> (node) / lattice_w;
+            const int x = static_cast<int> (node) - y * lattice_w;
+            const bool interior =
+              x >= 2 && x < lattice_w - 2 && y >= 2 && y < lattice_h - 2;
+            for (std::size_t k = 0; k < steps.size (); ++k) {
+              const std::size_t next =
+                interior
+                  ? static_cast<std::size_t> (
+                      static_cast<std::ptrdiff_t> (node) + lattice_offsets[k])
+                  : lattice.step_node (x, y, steps[k][0], steps[k][1]);
+              if (planner.ways[next] != Built)
                 continue;
-              for (const auto& [dx, dy] : steps) {
-                const std::size_t next =
-                  lattice.node (lattice.x (node) + dx, lattice.y (node) + dy);
-                if (planner.ways[next] != Built)
-                  continue;
-                const meters_t reached = cost + lattice.distance (node, next);
-                if (reached < along.cost[next]) {
-                  along.cost[next] = reached;
-                  open.push ({ reached, static_cast<std::uint32_t> (next) });
-                }
+              const meters_t reached =
+                cost + (lattice_w > 4 && lattice_h > 4
+                          ? runs[k]
+                          : lattice.distance (node, next));
+              if (reached < along_cost[next]) {
+                if (!(along_cost[next] < unreachable))
+                  touched.push_back (static_cast<std::uint32_t> (next));
+                along_cost[next] = reached;
+                open.push ({ reached, static_cast<std::uint32_t> (next) });
               }
             }
           }
-          for (std::size_t j = 0; j < ends.size (); ++j) {
-            if (j == i || ends[j] == ends[i] ||
-                !(fresh.cost[ends[j]] < unreachable) ||
-                torus_distance (lattice,
-                                planner.network.places[i],
-                                planner.network.places[j]) > 5000.0f * u::m)
-              continue;
-            std::vector<std::size_t> path = trace (fresh, ends[j]);
-            const meters_t direct = path_length (lattice, path);
-            const meters_t travelled = along.cost[ends[j]];
+          for (const DirectCandidate& candidate : direct_candidates[i]) {
+            const meters_t travelled = along_cost[ends[candidate.j]];
             const scale_factor_t ratio = quantity_cast<scale_factor> (
-              travelled / std::max (direct, 1.0f * u::m));
-            if (direct < 4500.0f * u::m && ratio > best[i].ratio)
-              best[i] = { ratio, std::move (path) };
+              travelled / std::max (candidate.direct, 1.0f * u::m));
+            if (ratio > best[i].ratio)
+              best[i] = { ratio, candidate.path };
           }
         }
       });
@@ -1906,29 +2470,45 @@ namespace moppe::terrain {
     constexpr age_t never = infinite * years;
     std::vector<bool> lived_on (roads.size (), false);
     std::vector<age_t> last_used (roads.size (), never);
+    Search along { std::vector<meters_t> (lattice.size (), unreachable),
+                   std::vector<std::uint32_t> (lattice.size ()) };
+    std::vector<std::uint32_t> touched;
+    MinHeap open;
     for (std::size_t i = 0; i < places.size (); ++i) {
       const std::size_t from = node_at (lattice, places[i].at);
-      Search along { std::vector<meters_t> (lattice.size (), unreachable),
-                     std::vector<std::uint32_t> (lattice.size ()) };
-      Open open;
+      for (const std::uint32_t node : touched)
+        along.cost[node] = unreachable;
+      touched.clear ();
+      open.data.clear ();
       along.cost[from] = 0.0f * u::m;
       along.from[from] = static_cast<std::uint32_t> (from);
+      touched.push_back (static_cast<std::uint32_t> (from));
       open.push ({ 0.0f * u::m, static_cast<std::uint32_t> (from) });
       while (!open.empty ()) {
-        const auto [cost, node] = open.top ();
-        open.pop ();
+        const auto [cost, node] = open.pop ();
         if (cost > along.cost[node])
           continue;
-        for (const auto& [dx, dy] : steps) {
+        const int y = static_cast<int> (node) / lattice_w;
+        const int x = static_cast<int> (node) - y * lattice_w;
+        const bool interior =
+          x >= 2 && x < lattice_w - 2 && y >= 2 && y < lattice_h - 2;
+        for (std::size_t k = 0; k < steps.size (); ++k) {
           const std::size_t next =
-            lattice.node (lattice.x (node) + dx, lattice.y (node) + dy);
+            interior
+              ? static_cast<std::size_t> (static_cast<std::ptrdiff_t> (node) +
+                                          lattice_offsets[k])
+              : lattice.step_node (x, y, steps[k][0], steps[k][1]);
           if (planner.ways[next] == None)
             continue;
           // A footpath is slower: its length counts twice.
           const meters_t reached =
             cost + (planner.ways[next] == Path ? 2.0f : 1.0f) *
-                     lattice.distance (node, next);
+                     (lattice_w > 4 && lattice_h > 4
+                        ? runs[k]
+                        : lattice.distance (node, next));
           if (reached < along.cost[next]) {
+            if (!(along.cost[next] < unreachable))
+              touched.push_back (static_cast<std::uint32_t> (next));
             along.cost[next] = reached;
             along.from[next] = node;
             open.push ({ reached, static_cast<std::uint32_t> (next) });
