@@ -1,0 +1,308 @@
+#include <moppe/game/demo_staging.hh>
+#include <moppe/game/sling.hh>
+
+#include <algorithm>
+
+namespace moppe::game {
+  namespace {
+    void stage_fire_truck (const DemoStage& stage) {
+      // Stage a dramatic live firefighting scene right ahead of the truck.
+      GameSession& session = stage.session;
+      GameLogicState& logic = session.logic ();
+      const mov::Car& truck = session.fire_truck ();
+      const position_t ahead =
+        truck.position () + quantity_cast<isq::position_vector> (
+                              along (truck.forward (), 28.0f * u::m));
+      stage.wildfire.clear ();
+      stage.wildfire.ignite_near (
+        stage.ground, stage.trunks, ahead, 24.0f * u::m, 6);
+      FireTruckEquip& ft = logic.m_equip.fire_truck;
+      ft.lights_on = true;
+      ft.spraying = true;
+      ft.cannon_yaw = 0.0f * u::rad;
+      ft.cannon_pitch = 0.16f * inclination[u::rad];
+      if (!stage.wildfire.trees ().empty ()) {
+        const displacement_t to = quantity_cast<isq::displacement> (
+          stage.wildfire.trees ().front ().root - truck.position ());
+        const direction_t fwd = truck.forward ();
+        const direction_t left = truck.left ();
+        const meters_t along_f =
+          (static_cast<float> (displacement_value (to)[0]) *
+             static_cast<float> (direction_value (fwd)[0]) +
+           static_cast<float> (displacement_value (to)[2]) *
+             static_cast<float> (direction_value (fwd)[2])) *
+          u::m;
+        const meters_t along_l =
+          (static_cast<float> (displacement_value (to)[0]) *
+             static_cast<float> (direction_value (left)[0]) +
+           static_cast<float> (displacement_value (to)[2]) *
+             static_cast<float> (direction_value (left)[2])) *
+          u::m;
+        const meters_t horiz =
+          std::max (4.0f * u::m, libm::hypot (along_f, along_l));
+        const meters_t dy =
+          (static_cast<float> (displacement_value (to)[1]) + 2.8f - 2.95f) *
+          u::m;
+        const seconds_t flight = horiz / (33.0f * (u::m / u::s));
+        const meters_t drop =
+          0.5f * 9.81f * seconds_value (flight) * seconds_value (flight) * u::m;
+        ft.cannon_yaw = -libm::atan2 (along_l, std::max (1.0f * u::m, along_f));
+        ft.cannon_pitch =
+          radians_value (libm::atan2 (dy + drop, horiz)) * inclination[u::rad];
+      }
+      session.set_mode (Doing::driving (Machine::fire_truck));
+      logic.m_cam_mode = CAM_CHASE;
+    }
+
+    void stage_fire_hose (const DemoStage& stage, bool on_pogo) {
+      GameSession& session = stage.session;
+      GameLogicState& logic = session.logic ();
+      const mov::Car& truck = session.fire_truck ();
+      const position_t reel = session.fire_hose_reel ();
+      const direction_t back = -truck.forward ();
+      const direction_t left = truck.left ();
+      const position_t stand_raw =
+        reel + quantity_cast<isq::position_vector> (along (back, 7.5f * u::m) +
+                                                    along (left, 3.0f * u::m));
+      const plan_position_t stand_plan = plan (stand_raw);
+      const position_t stand = terrain::at_elevation (
+        stand_plan, stage.ground.elevation (stand_plan) + 0.08f * u::m);
+      const position_t fire_spot =
+        stand + quantity_cast<isq::position_vector> (
+                  along (back, 16.0f * u::m) + along (left, 4.0f * u::m));
+      stage.wildfire.clear ();
+      stage.wildfire.ignite_near (
+        stage.ground, stage.trunks, fire_spot, 28.0f * u::m, 6);
+      direction_t face = back;
+      if (!stage.wildfire.trees ().empty ()) {
+        const displacement_t to = quantity_cast<isq::displacement> (
+          stage.wildfire.trees ().front ().root - stand);
+        const displacement_t level = displacement (
+          Vec3 (displacement_value (to)[0], 0.0f, displacement_value (to)[2]));
+        if (level.magnitude () > 0.01f * u::m)
+          face = direction_of (level);
+      }
+      session.set_mode (Doing::on_foot ());
+      session.walker ().spawn (stand, face);
+      if (on_pogo) {
+        mount_pogo (session);
+        session.pogo ().add_velocity (velocity (Vec3 (0.0f, 8.5f, 0.0f)));
+      }
+      logic.m_fire_hose = true;
+      logic.m_fire_hose_spraying = true;
+      logic.m_fire_hose_aim = face;
+      logic.m_equip.fire_truck.lights_on = true;
+      logic.m_cam_mode = CAM_CHASE;
+      session.settle_camera (stage.ground.surface ());
+    }
+
+    void stage_pickup (const DemoStage& stage, bool with_jeep) {
+      GameSession& session = stage.session;
+      session.set_mode (Doing::driving (Machine::pickup));
+      if (with_jeep) {
+        const position_t behind =
+          session.pickup ().point (displacement (Vec3 (0.0f, 0.0f, -4.5f)));
+        session.jeep ().place (behind, session.pickup ().forward ());
+        load_jeep_in_pickup (session);
+      }
+      session.logic ().m_cam_mode = CAM_CHASE;
+    }
+
+    void stage_harvester (const DemoStage& stage) {
+      GameSession& session = stage.session;
+      GameLogicState& logic = session.logic ();
+      session.set_mode (Doing::driving (Machine::harvester));
+      const mov::Car& h = session.harvester ();
+      HarvesterEquip& hv = logic.m_equip.harvester;
+      hv.lights_on = true;
+      hv.cutting = false;
+      hv.crane_yaw = 0.22f * u::rad;
+      hv.boom_pitch = 0.16f * u::rad;
+      hv.stick_pitch = 0.10f * u::rad;
+      // Stage a freshly felled tree held in the grapple claws, 3 stacked cut
+      // logs cradled on the rear timber bunk, and a fresh cut stump ahead.
+      hv.held_tree = CarriedTree {
+        .length = 5.2f * u::m,
+        .radius = 0.22f * u::m,
+        .species = 2,
+      };
+      hv.bunk_logs = {
+        { .length = 4.6f * u::m, .radius = 0.18f * u::m, .species = 2 },
+        { .length = 4.6f * u::m, .radius = 0.18f * u::m, .species = 1 },
+        { .length = 4.6f * u::m, .radius = 0.17f * u::m, .species = 0 },
+      };
+      const position_t stump_spot =
+        h.point (displacement (Vec3 (1.2f, 0.0f, 5.4f)));
+      const plan_position_t sp = plan (stump_spot);
+      hv.stumps.push_back (CutStump {
+        .root = at_height (
+          sp,
+          terrain::surface_elevation_value (stage.ground.elevation (sp)) *
+            u::m),
+        .radius = 0.24f * u::m,
+        .species = 2,
+      });
+      logic.m_cam_mode = CAM_CHASE;
+    }
+
+    void stage_water_filter (const DemoStage& stage) {
+      GameSession& session = stage.session;
+      GameLogicState& logic = session.logic ();
+      session.start_on_foot ();
+      const plan_position_t spot = stage.ground.open_near (
+        plan (stage.spawn_position), 2.0f * u::m, 1.0f * u::m, 12.0f * u::m);
+      const meters_t gy =
+        terrain::surface_elevation_value (stage.ground.elevation (spot)) * u::m;
+      session.walker ().spawn (at_height (spot, gy + 0.05f * u::m),
+                               stage.ground.trail_heading ());
+      Canteen& c = logic.m_canteen;
+      c.state = Canteen::State::filtering;
+      c.filter_started = logic.m_total_time - 1.6 * si::second;
+      c.filter_progress = 0.58f * proportion[one];
+      c.note = Canteen::Note::filtering_started;
+      c.note_time = logic.m_total_time;
+      logic.m_cam_mode = CAM_FRONT;
+      session.settle_camera (stage.ground.surface ());
+    }
+
+    void stage_helicopter (const DemoStage& stage) {
+      GameSession& session = stage.session;
+      const mov::Helicopter& heli = session.helicopter ();
+      session.jeep ().place (
+        heli.point (displacement (Vec3 (6.0f, 0.0f, 0.0f))), heli.forward ());
+      session.set_mode (Doing::driving (Machine::helicopter));
+      session.logic ().m_cam_mode = CAM_CHASE;
+    }
+
+    void stage_heli_water (const DemoStage& stage, bool scooping) {
+      GameSession& session = stage.session;
+      GameLogicState& logic = session.logic ();
+      mov::Helicopter& heli = session.helicopter ();
+      const WorldGround& wg = stage.ground;
+      position_t hover_at = heli.position ();
+      direction_t heading = heli.forward ();
+      if (scooping) {
+        // Find deep open water near the boat's mooring so the slung Bambi
+        // bucket dips directly into the lake/fjord and kicks up spray.
+        const mov::Boat& boat = session.boat ();
+        plan_position_t best_wp = plan (boat.position ());
+        meters_t best_depth =
+          wg.water_depth (best_wp).numerical_value_in (u::m) * u::m;
+        for (int k = 0; k < 16; ++k) {
+          const radians_t ang = (static_cast<float> (k) / 16.0f * PI2) * u::rad;
+          const plan_position_t cand =
+            plan_position (meters_value (x_of (plan (boat.position ()))) +
+                             35.0f * libm::cos (ang),
+                           meters_value (z_of (plan (boat.position ()))) +
+                             35.0f * libm::sin (ang));
+          const meters_t d =
+            wg.water_depth (cand).numerical_value_in (u::m) * u::m;
+          if (d > best_depth && !wg.frozen_water (cand)) {
+            best_depth = d;
+            best_wp = cand;
+          }
+        }
+        const meters_t water_y =
+          terrain::surface_elevation_value (wg.still_water (best_wp)) * u::m;
+        hover_at = position (Vec3 (meters_value (x_of (best_wp)),
+                                   meters_value (water_y + 7.45f * u::m),
+                                   meters_value (z_of (best_wp))));
+        heading = boat.forward ();
+      } else {
+        // Fly straight over the blazing forest stand near the trailhead,
+        // dropping a torrential curtain of water directly onto the flames.
+        position_t fire_center =
+          heli.position () + quantity_cast<isq::position_vector> (
+                               along (heli.forward (), 34.0f * u::m));
+        if (!stage.wildfire.trees ().empty ()) {
+          fire_center = stage.wildfire.trees ().front ().root;
+        } else {
+          stage.wildfire.ignite_near (
+            wg, stage.trunks, fire_center, 40.0f * u::m, 8);
+          if (!stage.wildfire.trees ().empty ())
+            fire_center = stage.wildfire.trees ().front ().root;
+        }
+        const plan_position_t fp = plan (fire_center);
+        const meters_t ground_y =
+          terrain::surface_elevation_value (wg.elevation (fp)) * u::m;
+        hover_at =
+          position (Vec3 (meters_value (x_of (fp)),
+                          meters_value (ground_y + 21.0f * u::m),
+                          meters_value (z_of (fp)))) -
+          quantity_cast<isq::position_vector> (along (heading, 5.0f * u::m));
+      }
+      heli.place (hover_at, heading);
+      mov::Helicopter::State hs = heli.state ();
+      hs.body.position = position_value (hover_at);
+      hs.body.linear_velocity = scooping ? direction_value (heading) * 3.5f
+                                         : direction_value (heading) * 6.0f;
+      hs.rotor = 1.0f * proportion[one];
+      hs.parked = false;
+      hs.grounded = false;
+      hs.asleep = false;
+      heli.restore (hs);
+      const position_t hook = heli.point (sling_hook ());
+      const proportion_t init_fill =
+        (scooping ? 0.35f : 1.0f) * proportion[one];
+      stage.heli_bucket.place (hook, heli.velocity (), init_fill, !scooping);
+      logic.m_heli_bucket = true;
+      logic.m_heli_bucket_fill = init_fill;
+      logic.m_heli_bucket_dumping = !scooping;
+      logic.m_heli_bucket_scooping = scooping;
+      logic.m_heli_bucket_pos = stage.heli_bucket.position_of_bucket ();
+      session.set_mode (Doing::driving (Machine::helicopter));
+      logic.m_cam_mode = CAM_CHASE;
+      session.settle_camera (wg.surface ());
+    }
+  }
+
+  void stage_demo (const DemoStage& stage, std::string_view demo) {
+    GameSession& session = stage.session;
+    GameLogicState& logic = session.logic ();
+    if (demo == "fire_truck") {
+      stage_fire_truck (stage);
+    } else if (demo == "fire_hose" || demo == "pogo_hose") {
+      stage_fire_hose (stage, demo == "pogo_hose");
+    } else if (demo == "snowmobile") {
+      session.set_mode (Doing::driving (Machine::snowmobile));
+      logic.m_cam_mode = CAM_CHASE;
+    } else if (demo == "pickup" || demo == "pickup_jeep") {
+      stage_pickup (stage, demo == "pickup_jeep");
+    } else if (demo == "harvester") {
+      stage_harvester (stage);
+    } else if (demo == "rally_car") {
+      session.set_mode (Doing::driving (Machine::rally_car));
+      logic.m_equip.rally_car.lights_on = true;
+      logic.m_equip.rally_car.turbo = true;
+      logic.m_cam_mode = CAM_CHASE;
+    } else if (demo == "water_filter") {
+      stage_water_filter (stage);
+    } else if (demo == "f5_foot") {
+      session.start_on_foot ();
+      logic.m_cam_mode = CAM_HELMET;
+      logic.m_look_pitch = -0.95f * inclination[u::rad];
+      session.settle_camera (stage.ground.surface ());
+    } else if (demo == "f5_pickup") {
+      session.set_mode (Doing::driving (Machine::pickup));
+      logic.m_cam_mode = CAM_HELMET;
+      logic.m_look_pitch = -0.55f * inclination[u::rad];
+      session.settle_camera (stage.ground.surface ());
+    }
+    // A demo already at the wheel of a machine just parked follows it.
+    if (logic.m_doing != Doing::on_foot () &&
+        logic.m_doing != Doing::driving (Machine::bike))
+      session.settle_camera (stage.ground.surface ());
+    if (stage.boat_demo || stage.jet_ski_demo) {
+      session.set_mode (stage.boat_demo ? Doing::driving (Machine::boat)
+                                        : Doing::driving (Machine::jet_ski));
+      logic.m_cam_mode = CAM_CHASE;
+      session.settle_camera (stage.ground.surface ());
+    }
+    // MOPPE_DEMO=helicopter: the autopilot takes it up instead, hooks
+    // the jeep, parked beside it, on its line, and flies it off.
+    if (demo == "helicopter")
+      stage_helicopter (stage);
+    else if (demo == "heli_scoop" || demo == "heli_water")
+      stage_heli_water (stage, demo == "heli_scoop");
+  }
+}

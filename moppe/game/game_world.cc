@@ -4,6 +4,7 @@
 
 #include <moppe/environment.hh>
 #include <moppe/game/cairn.hh>
+#include <moppe/game/demo_staging.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/memory_report.hh>
 #include <moppe/game/place_names.hh>
@@ -345,10 +346,14 @@ namespace moppe {
              std::string_view (walk) == "supper") &&
             logic ().m_doing == Doing::on_foot ()) {
           // Levelled, then normalized as a vector of the world.
-          Vec3 level = displacement_value (spawn - at);
-          level[1] = 0.0f;
-          const direction_t away = unit_direction (
-            length2 (level) > 1e-4f ? normalized (level) : Vec3 (1, 0, 0));
+          const plan_displacement_t level =
+            moppe::plan (spawn) - moppe::plan (at);
+          const direction_t away =
+            length2 (plan_value (level)) > 1e-4f
+              ? unit_direction (normalized (Vec3 (meters_value (x_of (level)),
+                                                  0.0f,
+                                                  meters_value (z_of (level)))))
+              : unit_direction (Vec3 (1, 0, 0));
           const plan_position_t stand =
             moppe::plan (at + quantity_cast<isq::position_vector> (
                                 along (away, 4.0f * u::m)));
@@ -488,283 +493,19 @@ namespace moppe {
         m_trunk_field,
         m_spawn_position,
         static_cast<std::uint32_t> (recipe ().seed ().value));
-      if (demo_name && std::string_view (demo_name) == "fire_truck") {
-        // Stage a dramatic live firefighting scene right ahead of the truck.
-        const mov::Car& truck = session ().fire_truck ();
-        const position_t ahead =
-          truck.position () + quantity_cast<isq::position_vector> (
-                                along (truck.forward (), 28.0f * u::m));
-        m_wildfire.clear ();
-        m_wildfire.ignite_near (
-          world_ground (), m_trunk_field, ahead, 24.0f * u::m, 6);
-        auto& ft = logic ().m_equip.fire_truck;
-        ft.lights_on = true;
-        ft.spraying = true;
-        ft.cannon_yaw = 0.0f * u::rad;
-        ft.cannon_pitch = 0.16f * inclination[u::rad];
-        if (!m_wildfire.trees ().empty ()) {
-          const displacement_t to = quantity_cast<isq::displacement> (
-            m_wildfire.trees ().front ().root - truck.position ());
-          const direction_t fwd = truck.forward ();
-          const direction_t left = truck.left ();
-          const meters_t along_f =
-            (static_cast<float> (displacement_value (to)[0]) *
-               static_cast<float> (direction_value (fwd)[0]) +
-             static_cast<float> (displacement_value (to)[2]) *
-               static_cast<float> (direction_value (fwd)[2])) *
-            u::m;
-          const meters_t along_l =
-            (static_cast<float> (displacement_value (to)[0]) *
-               static_cast<float> (direction_value (left)[0]) +
-             static_cast<float> (displacement_value (to)[2]) *
-               static_cast<float> (direction_value (left)[2])) *
-            u::m;
-          const meters_t horiz =
-            std::max (4.0f * u::m, libm::hypot (along_f, along_l));
-          const meters_t dy =
-            (static_cast<float> (displacement_value (to)[1]) + 2.8f - 2.95f) *
-            u::m;
-          const seconds_t flight = horiz / (33.0f * (u::m / u::s));
-          const meters_t drop = 0.5f * 9.81f * seconds_value (flight) *
-                                seconds_value (flight) * u::m;
-          ft.cannon_yaw =
-            -libm::atan2 (along_l, std::max (1.0f * u::m, along_f));
-          ft.cannon_pitch = radians_value (libm::atan2 (dy + drop, horiz)) *
-                            inclination[u::rad];
-        }
-        session ().set_mode (Doing::driving (Machine::fire_truck));
-        logic ().m_cam_mode = CAM_CHASE;
-      }
-      if (demo_name && (std::string_view (demo_name) == "fire_hose" ||
-                        std::string_view (demo_name) == "pogo_hose")) {
-        const bool on_pogo = std::string_view (demo_name) == "pogo_hose";
-        const mov::Car& truck = session ().fire_truck ();
-        const position_t reel = session ().fire_hose_reel ();
-        const direction_t back = -truck.forward ();
-        const direction_t left = truck.left ();
-        const position_t stand_raw =
-          reel + quantity_cast<isq::position_vector> (
-                   along (back, 7.5f * u::m) + along (left, 3.0f * u::m));
-        const plan_position_t stand_plan = plan (stand_raw);
-        const position_t stand = terrain::at_elevation (
-          stand_plan, world_ground ().elevation (stand_plan) + 0.08f * u::m);
-        const position_t fire_spot =
-          stand + quantity_cast<isq::position_vector> (
-                    along (back, 16.0f * u::m) + along (left, 4.0f * u::m));
-        m_wildfire.clear ();
-        m_wildfire.ignite_near (
-          world_ground (), m_trunk_field, fire_spot, 28.0f * u::m, 6);
-        direction_t face = back;
-        if (!m_wildfire.trees ().empty ()) {
-          const displacement_t to = quantity_cast<isq::displacement> (
-            m_wildfire.trees ().front ().root - stand);
-          const displacement_t level = displacement (Vec3 (
-            displacement_value (to)[0], 0.0f, displacement_value (to)[2]));
-          if (level.magnitude () > 0.01f * u::m)
-            face = direction_of (level);
-        }
-        session ().set_mode (Doing::on_foot ());
-        session ().walker ().spawn (stand, face);
-        if (on_pogo) {
-          mount_pogo (session ());
-          session ().pogo ().add_velocity (velocity (Vec3 (0.0f, 8.5f, 0.0f)));
-        }
-        logic ().m_fire_hose = true;
-        logic ().m_fire_hose_spraying = true;
-        logic ().m_fire_hose_aim = face;
-        logic ().m_equip.fire_truck.lights_on = true;
-        logic ().m_cam_mode = CAM_CHASE;
-        session ().settle_camera (surface ());
-      }
-      if (demo_name && std::string_view (demo_name) == "snowmobile") {
-        session ().set_mode (Doing::driving (Machine::snowmobile));
-        logic ().m_cam_mode = CAM_CHASE;
-      }
-      if (demo_name && (std::string_view (demo_name) == "pickup" ||
-                        std::string_view (demo_name) == "pickup_jeep")) {
-        session ().set_mode (Doing::driving (Machine::pickup));
-        if (std::string_view (demo_name) == "pickup_jeep") {
-          const position_t behind = session ().pickup ().point (
-            displacement (Vec3 (0.0f, 0.0f, -4.5f)));
-          session ().jeep ().place (behind, session ().pickup ().forward ());
-          load_jeep_in_pickup (session ());
-        }
-        logic ().m_cam_mode = CAM_CHASE;
-      }
-      if (demo_name && std::string_view (demo_name) == "harvester") {
-        session ().set_mode (Doing::driving (Machine::harvester));
-        const mov::Car& h = session ().harvester ();
-        auto& hv = logic ().m_equip.harvester;
-        hv.lights_on = true;
-        hv.cutting = false;
-        hv.crane_yaw = 0.22f * u::rad;
-        hv.boom_pitch = 0.16f * u::rad;
-        hv.stick_pitch = 0.10f * u::rad;
-        // Stage a freshly felled tree held in the grapple claws, 3 stacked cut
-        // logs cradled on the rear timber bunk, and a fresh cut stump ahead!
-        hv.held_tree = CarriedTree {
-          .length = 5.2f * u::m,
-          .radius = 0.22f * u::m,
-          .species = 2,
-        };
-        hv.bunk_logs = {
-          { .length = 4.6f * u::m, .radius = 0.18f * u::m, .species = 2 },
-          { .length = 4.6f * u::m, .radius = 0.18f * u::m, .species = 1 },
-          { .length = 4.6f * u::m, .radius = 0.17f * u::m, .species = 0 },
-        };
-        const position_t stump_spot =
-          h.point (displacement (Vec3 (1.2f, 0.0f, 5.4f)));
-        const plan_position_t sp = plan (stump_spot);
-        hv.stumps.push_back (CutStump {
-          .root = at_height (
-            sp,
-            terrain::surface_elevation_value (world_ground ().elevation (sp)) *
-              u::m),
-          .radius = 0.24f * u::m,
-          .species = 2,
-        });
-        logic ().m_cam_mode = CAM_CHASE;
-      }
-      if (demo_name && std::string_view (demo_name) == "rally_car") {
-        session ().set_mode (Doing::driving (Machine::rally_car));
-        logic ().m_equip.rally_car.lights_on = true;
-        logic ().m_equip.rally_car.turbo = true;
-        logic ().m_cam_mode = CAM_CHASE;
-      }
-      if (demo_name && std::string_view (demo_name) == "water_filter") {
-        session ().start_on_foot ();
-        const plan_position_t spot = world_ground ().open_near (
-          plan (m_spawn_position), 2.0f * u::m, 1.0f * u::m, 12.0f * u::m);
-        const meters_t gy =
-          terrain::surface_elevation_value (world_ground ().elevation (spot)) *
-          u::m;
-        session ().walker ().spawn (at_height (spot, gy + 0.05f * u::m),
-                                    world_ground ().trail_heading ());
-        Canteen& c = logic ().m_canteen;
-        c.state = Canteen::State::filtering;
-        c.filter_started = logic ().m_total_time - 1.6 * si::second;
-        c.filter_progress = 0.58f * proportion[one];
-        c.note = Canteen::Note::filtering_started;
-        c.note_time = logic ().m_total_time;
-        logic ().m_cam_mode = CAM_FRONT;
-        session ().settle_camera (surface ());
-      }
-      if (demo_name && std::string_view (demo_name) == "f5_foot") {
-        session ().start_on_foot ();
-        logic ().m_cam_mode = CAM_HELMET;
-        logic ().m_look_pitch = -0.95f * inclination[u::rad];
-        session ().settle_camera (surface ());
-      }
-      if (demo_name && std::string_view (demo_name) == "f5_pickup") {
-        session ().set_mode (Doing::driving (Machine::pickup));
-        logic ().m_cam_mode = CAM_HELMET;
-        logic ().m_look_pitch = -0.55f * inclination[u::rad];
-        session ().settle_camera (surface ());
-      }
-      // A demo already at the wheel of a machine just parked follows it.
-      if (logic ().m_doing != Doing::on_foot () &&
-          logic ().m_doing != Doing::driving (Machine::bike))
-        session ().settle_camera (surface ());
-      if (boat_demo || jet_ski_demo) {
-        session ().set_mode (boat_demo ? Doing::driving (Machine::boat)
-                                       : Doing::driving (Machine::jet_ski));
-        logic ().m_cam_mode = CAM_CHASE;
-        session ().settle_camera (surface ());
-      }
+      stage_demo (
+        {
+          .session = session (),
+          .ground = world_ground (),
+          .trunks = m_trunk_field,
+          .wildfire = m_wildfire,
+          .heli_bucket = m_heli_bucket,
+          .spawn_position = m_spawn_position,
+          .boat_demo = boat_demo,
+          .jet_ski_demo = jet_ski_demo,
+        },
+        demo_name ? std::string_view (demo_name) : std::string_view {});
       game::stage_rescue (session (), world_ground ());
-      // MOPPE_DEMO=helicopter: the autopilot takes it up instead, hooks
-      // the jeep, parked beside it, on its line, and flies it off.
-      if (const char* demo = moppe::environment ("MOPPE_DEMO");
-          demo && std::string_view (demo) == "helicopter") {
-        const mov::Helicopter& heli = session ().helicopter ();
-        session ().jeep ().place (
-          heli.point (displacement (Vec3 (6.0f, 0.0f, 0.0f))), heli.forward ());
-        session ().set_mode (Doing::driving (Machine::helicopter));
-        logic ().m_cam_mode = CAM_CHASE;
-      }
-      if (const char* demo = moppe::environment ("MOPPE_DEMO");
-          demo && (std::string_view (demo) == "heli_scoop" ||
-                   std::string_view (demo) == "heli_water")) {
-        const bool scooping = std::string_view (demo) == "heli_scoop";
-        mov::Helicopter& heli = session ().helicopter ();
-        const WorldGround wg = world_ground ();
-        position_t hover_at = heli.position ();
-        direction_t heading = heli.forward ();
-        if (scooping) {
-          // Find deep open water near the boat's mooring so the slung Bambi
-          // bucket dips directly into the lake/fjord and kicks up spray.
-          const mov::Boat& boat = session ().boat ();
-          plan_position_t best_wp = plan (boat.position ());
-          meters_t best_depth =
-            wg.water_depth (best_wp).numerical_value_in (u::m) * u::m;
-          for (int k = 0; k < 16; ++k) {
-            const radians_t ang =
-              (static_cast<float> (k) / 16.0f * PI2) * u::rad;
-            const plan_position_t cand =
-              plan_position (meters_value (x_of (plan (boat.position ()))) +
-                               35.0f * libm::cos (ang),
-                             meters_value (z_of (plan (boat.position ()))) +
-                               35.0f * libm::sin (ang));
-            const meters_t d =
-              wg.water_depth (cand).numerical_value_in (u::m) * u::m;
-            if (d > best_depth && !wg.frozen_water (cand)) {
-              best_depth = d;
-              best_wp = cand;
-            }
-          }
-          const meters_t water_y =
-            terrain::surface_elevation_value (wg.still_water (best_wp)) * u::m;
-          hover_at = position (Vec3 (meters_value (x_of (best_wp)),
-                                     meters_value (water_y + 7.45f * u::m),
-                                     meters_value (z_of (best_wp))));
-          heading = boat.forward ();
-        } else {
-          // Fly straight over the blazing forest stand near the trailhead,
-          // dropping a torrential curtain of water directly onto the flames.
-          position_t fire_center =
-            heli.position () + quantity_cast<isq::position_vector> (
-                                 along (heli.forward (), 34.0f * u::m));
-          if (!m_wildfire.trees ().empty ()) {
-            fire_center = m_wildfire.trees ().front ().root;
-          } else {
-            m_wildfire.ignite_near (
-              wg, m_trunk_field, fire_center, 40.0f * u::m, 8);
-            if (!m_wildfire.trees ().empty ())
-              fire_center = m_wildfire.trees ().front ().root;
-          }
-          const plan_position_t fp = plan (fire_center);
-          const meters_t ground_y =
-            terrain::surface_elevation_value (wg.elevation (fp)) * u::m;
-          const position_t approach =
-            position (Vec3 (meters_value (x_of (fp)),
-                            meters_value (ground_y + 21.0f * u::m),
-                            meters_value (z_of (fp)))) -
-            quantity_cast<isq::position_vector> (along (heading, 5.0f * u::m));
-          hover_at = approach;
-        }
-        heli.place (hover_at, heading);
-        mov::Helicopter::State hs = heli.state ();
-        hs.body.position = position_value (hover_at);
-        hs.body.linear_velocity = scooping ? direction_value (heading) * 3.5f
-                                           : direction_value (heading) * 6.0f;
-        hs.rotor = 1.0f * proportion[one];
-        hs.parked = false;
-        hs.grounded = false;
-        hs.asleep = false;
-        heli.restore (hs);
-        const position_t hook = heli.point (sling_hook ());
-        const proportion_t init_fill =
-          (scooping ? 0.35f : 1.0f) * proportion[one];
-        m_heli_bucket.place (hook, heli.velocity (), init_fill, !scooping);
-        logic ().m_heli_bucket = true;
-        logic ().m_heli_bucket_fill = init_fill;
-        logic ().m_heli_bucket_dumping = !scooping;
-        logic ().m_heli_bucket_scooping = scooping;
-        logic ().m_heli_bucket_pos = m_heli_bucket.position_of_bucket ();
-        session ().set_mode (Doing::driving (Machine::helicopter));
-        logic ().m_cam_mode = CAM_CHASE;
-        session ().settle_camera (surface ());
-      }
       m_walk.stage (script_stage ());
       // MOPPE_MAP=whole|near: the map unfolded from the start, for a
       // capture of it.

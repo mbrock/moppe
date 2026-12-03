@@ -510,11 +510,12 @@ namespace moppe::game {
               << " runs, " << posts << " posts";
     if (longest) {
       const terrain::Guardrail::Post& end = longest->posts.front ();
-      const Vec2 at = plan_value (terrain::wrap (end.at, period));
-      const Vec2& out = plan_value (end.out);
-      std::cerr << "; the longest begins at " << at.x () << ' '
-                << terrain::surface_elevation_value (end.rail) << ' ' << at.z ()
-                << " facing out " << out.x () << ' ' << out.z ();
+      const plan_position_t at = terrain::wrap (end.at, period);
+      std::cerr << "; the longest begins at " << meters_value (x_of (at)) << ' '
+                << terrain::surface_elevation_value (end.rail) << ' '
+                << meters_value (z_of (at)) << " facing out "
+                << plan_value (end.out).x () << ' '
+                << plan_value (end.out).z ();
     }
     std::cerr << '\n';
     if (m_build) {

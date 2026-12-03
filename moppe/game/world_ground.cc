@@ -55,8 +55,9 @@ namespace moppe::game {
     const proportion_t rise =
       quantity_cast<proportion> ((height - world.water_level) / relief);
     const map::SurfaceNormal normal = map::ground_normal_at (surface (), where);
-    const Vec3& n = normal.numerical_value_ref_in (one);
-    const proportion_t lee = (-0.80f * n[2] + 0.60f * n[0]) * part;
+    const proportion_t lee = (-0.80f * normal.numerical_value_ref_in (one)[2] +
+                              0.60f * normal.numerical_value_ref_in (one)[0]) *
+                             part;
     const proportion_t shelter = quantity_cast<proportion> (
       generated.reading<map::deposition_cover> (where));
     const map::SnowSupport support =
@@ -158,11 +159,12 @@ namespace moppe::game {
     if (points.size () < 2)
       return unit_direction (Vec3 (0, 0, 1));
     // Levelled, then normalized as a vector of the world.
-    Vec3 level =
-      displacement_value (trail_point (points[1]) - trail_point (points[0]));
-    level[1] = 0.0f;
-    return unit_direction (length2 (level) > 1e-5f ? normalized (level)
-                                                   : Vec3 (0, 0, 1));
+    const plan_displacement_t level = points[1] - points[0];
+    return unit_direction (length2 (plan_value (level)) > 1e-5f
+                             ? normalized (Vec3 (meters_value (x_of (level)),
+                                                 0.0f,
+                                                 meters_value (z_of (level))))
+                             : Vec3 (0, 0, 1));
   }
 
   PlaceGround WorldGround::place_ground () const {
