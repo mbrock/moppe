@@ -1,0 +1,440 @@
+#!/usr/bin/env python3
+"""Memory-footprint parser and ratchet for Moppe (MOPPE_MEMORY_REPORT=1).
+
+Parses memory telemetry emitted by moppe/game/memory_report.hh,
+moppe/nhal/metal/metal_device.mm, moppe/game/generated_world.cc,
+moppe/nhal/renderer/nhal_renderer_capture.cc, and world-fingerprint
+(MOPPE_FINGERPRINT_COST=1), either from a saved log (--log FILE) or by
+running a quick headless small-world check (--run).
+
+The ratchet: `--check` compares every measured metric in the selected
+profile against tools/memory-baseline.json and fails when memory grows
+past the baseline plus headroom (default: max(5%, 16 MiB)). When a
+change reduces memory, run `--update` and commit tools/memory-baseline.json
+to lower the ceiling.
+"""
+
+import argparse
+import json
+import os
+import pathlib
+import re
+import shlex
+import subprocess
+import sys
+
+
+DEFAULT_ROOT = pathlib.Path(__file__).resolve().parent.parent
+BASELINE = "tools/memory-baseline.json"
+DEFAULT_PROFILE = "small-world-cache"
+MIB = 1024.0 * 1024.0
+
+PHASE_RE = re.compile(
+    r"moppe:\s+mem\s+\[([^\]]+)\]:\s+"
+    r"(\d+(?:\.\d+)?)\s+MiB\s+"
+    r"\(peak\s+(\d+(?:\.\d+)?)\s+MiB"
+    r"(?:,\s+int\s+(\d+(?:\.\d+)?),\s+reuse\s+(\d+(?:\.\d+)?),\s+"
+    r"ext\s+(\d+(?:\.\d+)?))?\)"
+)
+CAPTURE_RE = re.compile(
+    r"moppe:\s+memory at capture:\s+"
+    r"rss=(\d+)\s+footprint=(\d+)\s+buffers=(\d+)\s+"
+    r"textures=(\d+)\s+metal=(\d+)\s+bytes"
+)
+COVER_RE = re.compile(r"moppe:\s+runtime ground cover\s+(\d+)\s+bytes")
+CULL_RE = re.compile(
+    r"moppe:\s+forest cull lanes:\s+"
+    r"trees=(\d+)\s+camera=(\d+)\s+near=(\d+)\s+far=(\d+)"
+)
+FINGERPRINT_RE = re.compile(
+    r"^([A-Za-z0-9 _.-]+?)\s+(\d+\.\d+)\s+s\s+(\d+)\s+MB now\s+(\d+)\s+MB peak$"
+)
+
+
+def parse_log(text):
+  """Parse MOPPE_MEMORY_REPORT=1 (and fingerprint cost) lines into a report."""
+  phases = {}
+  phase_order = []
+  capture = None
+  ground_cover_mib = None
+  forest_cull = None
+  last_current = None
+  peak_mib = 0.0
+
+  for raw_line in text.splitlines():
+    line = raw_line.strip()
+    if not line:
+      continue
+
+    match = PHASE_RE.search(line)
+    if match:
+      label = match.group(1)
+      current = float(match.group(2))
+      peak = float(match.group(3))
+      entry = {
+          "current_mib": round(current, 2),
+          "peak_mib": round(peak, 2),
+      }
+      if match.group(4) is not None:
+        entry["internal_mib"] = round(float(match.group(4)), 2)
+        entry["reusable_mib"] = round(float(match.group(5)), 2)
+        entry["external_mib"] = round(float(match.group(6)), 2)
+      if label not in phases:
+        phase_order.append(label)
+        phases[label] = entry
+      else:
+        # Keep the highest watermark if a phase fires more than once.
+        prev = phases[label]
+        prev["current_mib"] = max(prev["current_mib"], entry["current_mib"])
+        prev["peak_mib"] = max(prev["peak_mib"], entry["peak_mib"])
+        for key in ("internal_mib", "reusable_mib", "external_mib"):
+          if key in entry:
+            prev[key] = max(prev.get(key, 0.0), entry[key])
+      last_current = current
+      peak_mib = max(peak_mib, current, peak)
+      continue
+
+    match = CAPTURE_RE.search(line)
+    if match:
+      capture = {
+          "rss_mib": round(int(match.group(1)) / MIB, 2),
+          "footprint_mib": round(int(match.group(2)) / MIB, 2),
+          "buffers_mib": round(int(match.group(3)) / MIB, 2),
+          "textures_mib": round(int(match.group(4)) / MIB, 2),
+          "metal_mib": round(int(match.group(5)) / MIB, 2),
+      }
+      peak_mib = max(peak_mib, capture["footprint_mib"])
+      if last_current is None:
+        last_current = capture["footprint_mib"]
+      continue
+
+    match = COVER_RE.search(line)
+    if match:
+      ground_cover_mib = round(int(match.group(1)) / MIB, 3)
+      continue
+
+    match = CULL_RE.search(line)
+    if match:
+      forest_cull = {
+          "trees": int(match.group(1)),
+          "camera": int(match.group(2)),
+          "near": int(match.group(3)),
+          "far": int(match.group(4)),
+      }
+      continue
+
+    match = FINGERPRINT_RE.match(line)
+    if match:
+      label = "fingerprint." + match.group(1).strip().replace(" ", "_")
+      current = float(match.group(3))
+      peak = float(match.group(4))
+      if label not in phases:
+        phase_order.append(label)
+        phases[label] = {
+            "current_mib": round(current, 2),
+            "peak_mib": round(peak, 2),
+        }
+      else:
+        phases[label]["current_mib"] = max(phases[label]["current_mib"], current)
+        phases[label]["peak_mib"] = max(phases[label]["peak_mib"], peak)
+      last_current = current
+      peak_mib = max(peak_mib, current, peak)
+
+  overall = {}
+  if peak_mib > 0.0 or last_current is not None:
+    overall["peak_mib"] = round(peak_mib, 2)
+    if last_current is not None:
+      overall["final_mib"] = round(last_current, 2)
+  if ground_cover_mib is not None:
+    overall["runtime_ground_cover_mib"] = ground_cover_mib
+
+  report = {
+      "overall": overall,
+      "phases": {label: phases[label] for label in phase_order},
+  }
+  if capture is not None:
+    report["capture"] = capture
+  if forest_cull is not None:
+    report["forest_cull"] = forest_cull
+  return report
+
+
+def run_probe(root, command):
+  """Run a command with MOPPE_MEMORY_REPORT=1 and return combined output."""
+  env = os.environ.copy()
+  env["MOPPE_MEMORY_REPORT"] = "1"
+  env.setdefault("MOPPE_FINGERPRINT_COST", "1")
+  proc = subprocess.run(
+      command,
+      cwd=str(root),
+      env=env,
+      stdout=subprocess.PIPE,
+      stderr=subprocess.STDOUT,
+      text=True,
+      check=False,
+  )
+  if proc.returncode != 0:
+    print(proc.stdout, file=sys.stderr)
+    raise SystemExit(
+        f"command exited with status {proc.returncode}: "
+        + " ".join(shlex.quote(arg) for arg in command)
+    )
+  return proc.stdout
+
+
+def default_probe_command(root, build_dir, test_filter):
+  tests = root / build_dir / "moppe-tests"
+  if not tests.is_file():
+    raise SystemExit(
+        f"no test binary at {tests}; build it with "
+        f"`cmake --build {build_dir} --target moppe-tests` or pass --log FILE"
+    )
+  return [str(tests), test_filter]
+
+
+def format_table(title, headers, rows):
+  widths = [len(h) for h in headers]
+  for row in rows:
+    for i, cell in enumerate(row):
+      widths[i] = max(widths[i], len(cell))
+  out = []
+  if title:
+    out.append(f"### {title}")
+  out.append("| " + " | ".join(
+      f"{h:<{widths[i]}}" if i == 0 else f"{h:>{widths[i]}}"
+      for i, h in enumerate(headers)
+  ) + " |")
+  out.append("|" + "|".join(
+      "-" * (widths[i] + 2) if i == 0 else "-" * (widths[i] + 1) + ":"
+      for i in range(len(headers))
+  ) + "|")
+  for row in rows:
+    out.append("| " + " | ".join(
+        f"{cell:<{widths[i]}}" if i == 0 else f"{cell:>{widths[i]}}"
+        for i, cell in enumerate(row)
+    ) + " |")
+  return "\n".join(out)
+
+
+def print_report(report):
+  overall = report.get("overall", {})
+  if overall:
+    rows = [[key, f"{value:.2f}"] for key, value in overall.items()]
+    print(format_table("Summary", ["Metric", "MiB"], rows))
+  phases = report.get("phases", {})
+  if phases:
+    print()
+    rows = []
+    for label, stats in phases.items():
+      rows.append([
+          label,
+          f"{stats['current_mib']:.1f}",
+          f"{stats['peak_mib']:.1f}",
+          f"{stats['internal_mib']:.1f}" if "internal_mib" in stats else "—",
+          f"{stats['reusable_mib']:.1f}" if "reusable_mib" in stats else "—",
+          f"{stats['external_mib']:.1f}" if "external_mib" in stats else "—",
+      ])
+    print(format_table(
+        "Phases",
+        ["Phase", "Current MiB", "Peak MiB", "Internal", "Reusable", "External"],
+        rows,
+    ))
+  capture = report.get("capture")
+  if capture:
+    print()
+    rows = [[key, f"{value:.2f}"] for key, value in capture.items()]
+    print(format_table("Capture", ["Counter", "MiB"], rows))
+  if not overall and not phases and not capture:
+    print("No MOPPE_MEMORY_REPORT=1 lines found in input.", file=sys.stderr)
+
+
+def baseline_path(root):
+  return pathlib.Path(root) / BASELINE
+
+
+def load_baseline(root):
+  path = baseline_path(root)
+  if not path.is_file():
+    return {
+        "comment": (
+            "Memory-footprint ratchet for tools/memory-report --check. "
+            "Regenerate a profile with tools/memory-report --update."
+        ),
+        "profiles": {},
+    }
+  return json.loads(path.read_text())
+
+
+def write_baseline(root, profile, report, description=None):
+  data = load_baseline(root)
+  profiles = data.setdefault("profiles", {})
+  entry = {}
+  if description:
+    entry["description"] = description
+  elif profile in profiles and "description" in profiles[profile]:
+    entry["description"] = profiles[profile]["description"]
+  entry["overall"] = report.get("overall", {})
+  if report.get("capture"):
+    entry["capture"] = report["capture"]
+  if report.get("phases"):
+    entry["phases"] = {
+        label: {
+            "current_mib": stats["current_mib"],
+            "peak_mib": stats["peak_mib"],
+        }
+        for label, stats in report["phases"].items()
+    }
+  profiles[profile] = entry
+  path = baseline_path(root)
+  path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+  return path
+
+
+def allowed_limit(baseline_mib, tolerance_pct, tolerance_mib):
+  return baseline_mib + max(tolerance_mib, baseline_mib * tolerance_pct / 100.0)
+
+
+def check_report(root, profile, report, tolerance_pct, tolerance_mib):
+  path = baseline_path(root)
+  if not path.is_file():
+    print(f"no baseline at {BASELINE}; run tools/memory-report --update",
+          file=sys.stderr)
+    return 1
+  data = json.loads(path.read_text())
+  profiles = data.get("profiles", {})
+  if profile not in profiles:
+    known = ", ".join(sorted(profiles)) or "(none)"
+    print(f"profile {profile!r} not in {BASELINE}; known: {known}",
+          file=sys.stderr)
+    return 1
+
+  expected = profiles[profile]
+  failures = []
+  notes = []
+  checked = 0
+
+  def compare(name, now, held):
+    nonlocal checked
+    checked += 1
+    limit = allowed_limit(held, tolerance_pct, tolerance_mib)
+    if now > limit + 1e-9:
+      failures.append(
+          f"{name}: grew from {held:.2f} MiB to {now:.2f} MiB "
+          f"({now - held:+.2f} MiB, limit {limit:.2f} MiB)"
+      )
+    elif held - now > max(tolerance_mib, held * tolerance_pct / 100.0):
+      notes.append(
+          f"{name}: improved from {held:.2f} MiB to {now:.2f} MiB "
+          f"({now - held:+.2f} MiB) — consider running --update"
+      )
+
+  for key, held in sorted(expected.get("overall", {}).items()):
+    if key in report.get("overall", {}):
+      compare(f"overall.{key}", report["overall"][key], held)
+  for key, held in sorted(expected.get("capture", {}).items()):
+    if key in report.get("capture", {}):
+      compare(f"capture.{key}", report["capture"][key], held)
+  for label, held_phase in sorted(expected.get("phases", {}).items()):
+    measured = report.get("phases", {}).get(label)
+    if not measured:
+      notes.append(f"phase [{label}]: in baseline but absent from this run")
+      continue
+    compare(f"phase[{label}].current_mib",
+            measured["current_mib"], held_phase["current_mib"])
+    compare(f"phase[{label}].peak_mib",
+            measured["peak_mib"], held_phase["peak_mib"])
+
+  if checked == 0:
+    print(f"FAIL no overlapping metrics found for profile {profile!r}.",
+          file=sys.stderr)
+    return 1
+
+  for note in notes:
+    print(f"note: {note}")
+  if failures:
+    for failure in failures:
+      print(f"FAIL {failure}")
+    print(
+        f"Reduce allocations, or if the new budget is intentional, run "
+        f"tools/memory-report --profile {profile} --update and commit {BASELINE}."
+    )
+    return 1
+  print(
+      f"Memory-footprint ratchet holds for {profile!r}: "
+      f"{checked} metrics within {BASELINE} "
+      f"(tolerance max({tolerance_pct:.1f}%, {tolerance_mib:.1f} MiB))."
+  )
+  return 0
+
+
+def main():
+  parser = argparse.ArgumentParser(
+      description=__doc__.split("\n")[0],
+      formatter_class=argparse.RawDescriptionHelpFormatter,
+  )
+  parser.add_argument("--root", type=pathlib.Path, default=DEFAULT_ROOT,
+                      help="repository root (default: this one)")
+  parser.add_argument("--profile", default=DEFAULT_PROFILE,
+                      help=f"baseline profile name (default: {DEFAULT_PROFILE})")
+  parser.add_argument("--description", default=None,
+                      help="optional description stored with --update")
+
+  source = parser.add_mutually_exclusive_group()
+  source.add_argument("--log", metavar="FILE",
+                      help="parse MOPPE_MEMORY_REPORT=1 output from FILE (or '-')")
+  source.add_argument("--run", action="store_true",
+                      help="run the headless small-world core probe (default if no --log)")
+  source.add_argument("--run-cmd", metavar="CMD",
+                      help="shell-quoted command to run with MOPPE_MEMORY_REPORT=1")
+
+  parser.add_argument("--build-dir", default="build",
+                      help="CMake build directory for --run (default: build)")
+  parser.add_argument("--test-filter", default="world_cache",
+                      help="moppe-tests filter for --run (default: world_cache)")
+  parser.add_argument("--tolerance-pct", type=float, default=5.0,
+                      help="allowed percentage growth above baseline (default: 5.0)")
+  parser.add_argument("--tolerance-mib", type=float, default=16.0,
+                      help="allowed fixed MiB headroom above baseline (default: 16.0)")
+
+  mode = parser.add_mutually_exclusive_group()
+  mode.add_argument("--check", action="store_true",
+                    help=f"fail if measured memory exceeds {BASELINE}")
+  mode.add_argument("--update", action="store_true",
+                    help=f"rewrite the selected profile in {BASELINE}")
+  mode.add_argument("--json", action="store_true",
+                    help="print the parsed memory report as JSON")
+
+  args = parser.parse_args()
+
+  if args.log is not None:
+    if args.log == "-":
+      text = sys.stdin.read()
+    else:
+      text = pathlib.Path(args.log).read_text(errors="replace")
+  elif args.run_cmd is not None:
+    text = run_probe(args.root, shlex.split(args.run_cmd))
+  else:
+    cmd = default_probe_command(args.root, args.build_dir, args.test_filter)
+    text = run_probe(args.root, cmd)
+
+  report = parse_log(text)
+  if args.update:
+    if not report["overall"] and not report["phases"] and not report.get("capture"):
+      print("refusing to write empty baseline: no memory telemetry parsed",
+            file=sys.stderr)
+      return 1
+    path = write_baseline(args.root, args.profile, report, args.description)
+    print(f"wrote profile {args.profile!r} to {path}")
+    return 0
+  if args.check:
+    return check_report(
+        args.root, args.profile, report, args.tolerance_pct, args.tolerance_mib)
+  if args.json:
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    return 0
+  print_report(report)
+  return 0
+
+
+if __name__ == "__main__":
+  sys.exit(main())

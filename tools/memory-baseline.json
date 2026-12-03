@@ -1,0 +1,58 @@
+{
+  "comment": "Memory-footprint ratchet for tools/memory-report --check. Regenerate a profile with tools/memory-report --update.",
+  "profiles": {
+    "small-world-cache": {
+      "description": "Quick headless world_cache + runtime ground cover check (moppe-tests world_cache)",
+      "overall": {
+        "peak_mib": 5.0,
+        "final_mib": 5.0,
+        "runtime_ground_cover_mib": 0.004
+      },
+      "phases": {
+        "cache.start": {
+          "current_mib": 5.0,
+          "peak_mib": 5.0
+        },
+        "cache.surface": {
+          "current_mib": 5.0,
+          "peak_mib": 5.0
+        },
+        "cache.flood": {
+          "current_mib": 5.0,
+          "peak_mib": 5.0
+        },
+        "cache.drainage": {
+          "current_mib": 5.0,
+          "peak_mib": 5.0
+        },
+        "cache.water": {
+          "current_mib": 5.0,
+          "peak_mib": 5.0
+        },
+        "cache.readings": {
+          "current_mib": 5.0,
+          "peak_mib": 5.0
+        },
+        "cache.trail-use": {
+          "current_mib": 5.0,
+          "peak_mib": 5.0
+        }
+      }
+    },
+    "steady-10km": {
+      "description": "10 km 4096^2 cached load & steady play (docs/world-memory.md, 16 GiB M2 Pro, seed 123)",
+      "overall": {
+        "peak_mib": 5622.0,
+        "final_mib": 1720.0,
+        "runtime_ground_cover_mib": 64.0
+      },
+      "capture": {
+        "rss_mib": 221.8,
+        "footprint_mib": 1720.32,
+        "buffers_mib": 446.2,
+        "textures_mib": 590.7,
+        "metal_mib": 1085.44
+      }
+    }
+  }
+}
