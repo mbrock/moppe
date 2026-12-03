@@ -39,6 +39,51 @@ allocator reclamation at the transition to play. In a separate 1,500-frame
 run the footprint still measured 4.41 GiB. Frame count and measurement
 method matter when comparing a loading peak with settled play.
 
+## Large-allocation reclamation and play cache loading (`4e0f1aa2`)
+
+A follow-up pass on Nov 30, 2026 (`4e0f1aa2`) addressed the remaining
+allocator retention and loading peak so memory returns to the OS immediately
+without waiting for macOS memory pressure:
+
+* **`spatial::LargeAllocator` / `spatial::LargeVector`**
+  (`moppe/spatial/large_allocator.hh`): allocations at or above 2 MiB go
+  straight to `mmap`/`munmap` on POSIX (`VirtualAlloc`/`VirtualFree` on
+  Windows), so multi-megabyte `spatial::Bundle` columns and scratch buffers
+  never sit permanently cached inside `DefaultMallocZone` (`xzone_malloc`).
+* **Zero-copy streaming Arrow I/O** (`moppe/spatial/bundle_storage.hh`):
+  `read_bundle_file` maps Arrow IPC streams read-only with `MADV_SEQUENTIAL`,
+  decodes column-major directly into `Bundle::unallocated` via zero-copy
+  `ArrowArrayView`, supports `column_mask` skipping of unneeded columns, and
+  streams plain-column writes without duplicating multi-GiB bundles in heap.
+* **`WorldCacheLoadMode::Play` and `trim_for_play()`**
+  (`moppe/game/world_cache.{hh,cc}`, `moppe/game/generated_world.cc`): when
+  `forest-plan.bin` is present, play cache loading skips flood/drainage and
+  trail-use hydrology bundles, earthwork deltas, unused surface-history
+  columns, and five generation-only readings columns; fresh generation drops
+  the same fields immediately after saving the cache.
+* **Activation ordering** (`moppe/game/game_world.cc`): `finish_loading`
+  finishes boulders, mushrooms, map painting, and terrain upload before
+  releasing build fields into compact play grids (`enter_play_fields()`),
+  moves `ForestPlan` via `take_forest_plan()`, appends place colliders with
+  `TrunkField::append_trunks`, and stores mushroom trunk lookups in a flat
+  sorted `LargeVector` instead of a hash map.
+
+Measured on the 4096² seed 123 play world (Apple M5 macOS, tag `0xc5872efd`):
+
+| Measurement | Before | After | Change |
+|---|---:|---:|---:|
+| Cached load peak footprint | 6,803 MiB (7.14 GB) | 3,463 MiB (3.63 GB) | −49% |
+| Cached load steady-state footprint | 5.80 GB | 1.83 GB | −68% |
+| Cached load steady-state RSS | 4.45 GB | 1.47 GB | −67% |
+| Cached load time (world ready) | 8.28 s | 3.55 s | −57% |
+| Fresh gen (`land-v14`) peak footprint | 6,957 MiB | 4,923 MiB (5.16 GB) | −29% |
+| Fresh gen (`land-v14`) steady-state footprint | 5.88 GB | 2.29 GB | −61% |
+
+Peak and steady-state RAM dropped 50–70% on cached loads, with cached load
+time more than halved. `tests/spatial/bundle_storage_test.cc` and
+`tests/game/generated_world_test.cc` cover `LargeAllocator`, `column_mask`
+reads, and `WorldCacheLoadMode::Play`.
+
 ## What stays in play
 
 * The 64 MiB float elevation field stays at its original address. Wheel, foot,
@@ -115,11 +160,12 @@ and odd-size area filter have numerical fixtures.
 
 ## Reproducing measurements
 
-On macOS, `MOPPE_MEMORY_REPORT=1` logs Mach process RSS and physical footprint,
-Metal resident buffer and texture allocations, total device allocation, and
-the camera and shadow classification lanes on screenshot. Use `detail` for
-resource labels and sizes above 8 MiB. Use the same cached world, opening,
-clock, drawable and frame count for each executable.
+On macOS, `MOPPE_MEMORY_REPORT=1` logs phase-by-phase Mach process RSS and
+physical footprint (`moppe/game/memory_report.hh`) through world loading and
+activation, along with resident Metal buffer and texture allocations, total
+device allocation, and camera and shadow classification lanes on screenshot.
+Use `detail` for resource labels and sizes above 8 MiB. Use the same cached
+world, opening, clock, drawable and frame count for each executable.
 
 ```sh
 MOPPE_MEMORY_REPORT=1 MOPPE_CLOCK=12 MOPPE_OPENING=none \

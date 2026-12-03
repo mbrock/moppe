@@ -36,29 +36,34 @@ program-editing boundary.
 ## Running-game replay
 
 `game::GameSession` owns mutable running state against one completed world.
-Its copyable `game::GameState` checkpoint intentionally excludes generated
-terrain, resident resources, renderer history, and asynchronous loading. Each
-system that participates exposes a plain `state()` / `restore()` pair.
+Its copyable `game::GameState` checkpoint (`moppe/game/game_state.hh`)
+intentionally excludes generated terrain, resident resources, renderer
+history, and asynchronous loading. Each system that participates exposes a
+plain `state()` / `restore()` pair, and `GameLogicState` carries the
+renderer-free logical fields — including vehicle equipment (`FleetEquip` in
+`moppe/game/vehicle_equip.hh`), `m_hose_spray_armed`, `m_felled_trees`, and
+`m_customization` — so checkpoints and multiplayer sync share one source of
+truth.
 
 `advance_game_session(world, surface, session, input, seconds_t, trunks)`
-is the ordinary fixed-step seam. Its arguments name the completed-world values
-simulation reads without coupling it to `GeneratedWorld`; the application
-still selects input,
-advances weather during paused modes, and realizes platform effects. The
-central playable branch of `MoppeGame::tick` is only that delegation.
+is the ordinary fixed-step seam for core movement and play state. Its
+arguments name the completed-world values simulation reads without coupling
+it to `GeneratedWorld`. Vehicle-mounted and carried equipment (fire hose,
+fire truck water cannon, wildfire spread, harvester crane and tree felling,
+rally turbo, and helicopter water bucket) steps through the renderer-free
+`step_vehicle_equipment(...)` seam in `moppe/game/equipment_step.{hh,cc}`,
+returning an `EquipmentStepResult` of newly felled trees and extinguished
+outbreaks for the application shell to mirror in the renderer. `MoppeGame`
+selects input, advances weather during paused modes, stages `MOPPE_DEMO`
+presets via `moppe/game/demo_staging.{hh,cc}`, and realizes platform
+effects.
 
 `tests/game/game_state_test.cc` owns the restoration contracts for vehicle,
-camera, walker, glider, stars, dust, independent `GameState` copying,
-same-world `GameSession` checkpoint replacement, and an adapter-recorded input
-tape replayed through that public advance operation.
-
-`GraphicsBenchmarkReplay` materializes distinct prelude and replay tapes and
-describes the pre-step epoch, Gray-code partition mask, logical frame, and
-measurement flag. `MoppeGame` owns the session checkpoint, renderer-history
-reset, graphics-mask application, and GPU-drain lifecycle around that
-renderer-free schedule; benchmark state therefore does not enter ordinary
-simulation. `graphics_benchmark_replay_reuses_the_public_session_tape` drives
-the schedule through `advance_game_session` against one completed world.
+camera, walker, glider, stars, dust, vehicle equipment (`FleetEquip`, felled
+trees, harvester felling/bunk transitions via `step_vehicle_equipment`),
+independent `GameState` copying, same-world `GameSession` checkpoint
+replacement, and an adapter-recorded input tape replayed through
+`advance_game_session`.
 
 ## Frame presentation
 
@@ -91,9 +96,11 @@ HUD and overlay snapshots, and flare-sightline readings.
 
 The established ownership direction is expressed by source directories,
 namespaces, and includes rather than a matching graph of static libraries.
-CMake composes those source groups into one `moppe-engine` library (the
-generated models, which are data, in `moppe-models`) that each terminal
-executable links, compiled in unity batches of a few sources:
+CMake composes those source groups into one `moppe-engine` static library
+that each terminal executable links, compiled in unity batches of a few
+sources; all 29 exported Blender models (vehicles, animals, buildings, and
+the rigged hiker) live as compressed Arrow IPC bundles under `data/models/`
+loaded at runtime rather than compiled C++ arrays:
 
 ```mermaid
 flowchart LR
@@ -105,56 +112,56 @@ flowchart LR
   scene["scene sources"] --> simulation
   scene --> render
   app["application sources"] --> scene
-  desktop["moppe"] --> app
-  desktop --> mac["macOS and Metal sources"]
-  phone["moppe-ios"] --> app
-  phone --> ios["iOS and Metal sources"]
+  desktop["moppe (SDL3: macOS / Linux / Windows / WebGPU)"] --> app
+  desktop --> nhal["NHAL renderer + device"]
+  mobile["moppe-ios / moppe-tvos / moppe-xbox"] --> app
+  mobile --> nhal
 ```
 
-Spatial headers expose mp-units vocabulary but do not own a translation unit.
-Terrain owns reusable finite algorithms; world sources add the authoritative
-surface bundle, direct construction, `GeneratedWorld`, and water-capture
-selection. Simulation owns `GameSession` and its movers. Its dependency on the
-render abstraction is currently real: session-owned Stars retain meshes and
-both Stars and Dust expose their presentation operations.
+Spatial headers expose mp-units vocabulary and Arrow bundle storage without
+owning a translation unit. Terrain owns reusable finite algorithms; world
+sources add the authoritative surface bundle, direct construction,
+`GeneratedWorld`, and water-capture selection. Simulation owns `GameSession`
+and its movers. Its dependency on the render abstraction is currently real:
+session-owned Stars retain meshes and both Stars and Dust expose their
+presentation operations.
 
-Scene sources compose `FrameView` and its focused world, actor, water, effect,
-and overlay presentation. They may use Apple-common asset and glyph services,
-but do not own an OS event loop or Metal backend. Application sources hold the
+Scene sources compose `FrameView`, `step_vehicle_equipment`, `stage_demo`,
+and the focused world, actor, water, effect, and overlay presentation without
+owning an OS event loop or GPU backend. Application sources hold the
 host-service callers `Terrain` and `WorldLoading`; terminal apps add
-`main.cc` and exactly one selected platform implementation. Terrain-only
-command-line tools compile only the terrain and world source groups.
+`main.cc`, the NHAL renderer, and one selected platform device. Terrain-only
+command-line tools link `moppe-engine` without any GPU host.
 
-An edit recompiles one batch (about nine seconds for a game source on sixteen
-cores; five without unity batches) and relinks, and the models never
-recompile unless they are re-exported.
+An edit recompiles one unity batch (about nine seconds for a game source on
+sixteen cores; five without unity batches) and relinks.
 
-## Metal frame encoding
+## NHAL frame encoding
 
-`MetalRenderer` is a private backend facade, not a second renderer API or a
-generic render graph. It retains four concrete ownership values:
-`MetalTerrainResources` for one completed world's terrain, shadow, and
-terrain-presentation textures; `MetalWaterResources` for the matching ocean,
-standing-water, and flow state; `MetalFrameTargets` for resizeable scene,
-ping-pong, feedback, bloom, probe, and exposure targets; and
-`MetalFrameEncoding` for one drawable command-buffer submission.
+`moppe/nhal/renderer/` implements the single game-shaped `render::Renderer`
+interface over `moppe::nhal::Device` (`docs/nhal.md`), shared across Metal 4
+(macOS, iOS, tvOS), Vulkan (Linux, Windows), Direct3D 12 (Xbox), and WebGPU
+(browser). All world shaders are authored once in Luv's Lisp
+(`moppe/nhal/renderer/shaders/world.lisp`) and lowered by `luv-shaderc` to
+MSL, SPIR-V, DXIL, and WGSL (`WorldShaders` in
+`moppe/nhal/renderer/nhal_renderer.hh`).
 
-The Terrain, Water, Scene, Post, and HUD operations take explicit borrows of
-those values. Terrain, Water, and Scene intentionally encode through the same
-lazy scene render encoder, so their names do not create independent clears,
-resolves, or depth histories. Post closes that common encoder before its
-ping-pong sequence, and HUD performs the final composite even for an empty
-2D list. The fixed order remains game-shaped; no generic scheduling framework
-is introduced.
+The renderer is split by feature into focused translation units
+(`nhal_renderer_frame.cc`, `_shadow.cc`, `_terrain.cc`, `_forest.cc`,
+`_boulders.cc`, `_grass.cc`, `_water.cc`, `_scene.cc`, `_post.cc`, and
+`_capture.cc`) sharing one internal state (`nhal_renderer_impl.hh`). Terrain,
+forest, boulders, grass, water, and actor passes encode into the same
+reversed-Z scene pass in fixed game order before temporal resolve, occlusion,
+shafts, bloom, tonemapping, and the Slug-rendered 2D HUD. No generic render
+graph or scheduling framework is introduced.
 
-The command-buffer lifecycle remains outside individual passes. The facade
-owns drawable acquisition, in-flight stream selection, timestamp-span labels,
-benchmark completion, ready-world Metal capture, screenshots, commit, and
-temporal-target reset. A move across these ownership boundaries must preserve
-the existing `GpuPass` timing names, capture-after-ready-world window, and
-benchmark sample completion contract. `./build/moppe-testbed` and an `MOPPE_METAL_CAPTURE`
-trace are the integration checks for this seam; portable unit tests alone do
-not exercise the Metal backend.
+Frame submission, drawable acquisition, per-pass GPU timings
+(`MOPPE_NHAL_TIMINGS=1`), temporal-history reset, and screenshot/capture
+hooks stay in the frame orchestration layer (`nhal_renderer_frame.cc`,
+`nhal_renderer_capture.cc`). `./build/nhal-demo --capture`,
+`./build/moppe-testbed`, and `tools/metal-profile` (`docs/metal-shader-profiling.md`)
+are the integration checks for this seam; portable unit tests alone do not
+exercise the GPU backends.
 
 ## Completed-world smoke path
 

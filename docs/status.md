@@ -1,74 +1,90 @@
 # Current status
 
-Moppe is a motorcycle game in generated worlds and the repository's main
-product. Its active engine grows one periodic landscape from a seed, analyzes
-water, ecology, and trails over that landscape, starts a mutable riding
-session, and presents each frame through Metal or WebGPU.
+Moppe is a Nordic open-world riding, driving, and exploration game in
+generated 10 km periodic worlds and the repository's main product. Its engine
+grows one periodic landscape from a seed, analyzes water, ecology, roads,
+trails, and places over that landscape, runs a mutable session over Box3D
+physics, and presents each frame through one NHAL renderer (`docs/nhal.md`)
+across Metal 4 (macOS, iOS, tvOS), Vulkan (Linux, Steam Deck, Windows),
+Direct3D 12 (Xbox Series), and WebGPU (browser).
 
-The game is working and its world model is explicit. The consolidation that
-made it so is complete; current work is the
-[living-world track](../planning/tracks/living-world/README.md), which spends
-the fields the generator already computes on what the ground, the plants, and
-the water are allowed to say about themselves.
+The game is working across desktop, mobile, console, and web, and its world
+model and simulation seams are explicit. Current work spans living-world
+geology, water, and grass fidelity, 10 km large-world memory and streaming
+(`docs/world-memory.md`, `docs/large-world.md`), multiplayer synchronization,
+and keeping the application shell cleanly separated from renderer-free
+simulation seams.
 
 ## What exists
 
-- Direct finite terrain construction: geology, stream-power evolution, and
-  trail formation over one `terrain::TerrainDomain`.
-- Typed `SurfaceGeometry`, `SurfaceReadings`, and `WaterSheets` bundles.
-- Standing-water, lake, drainage, fractional-channel, river, trail, moisture,
-  geology, and ecology analyses.
-- One completed `GeneratedWorld`, one mutable `GameSession`, and one immutable
+- Direct finite terrain construction: lithology, glacial carving, stream-power
+  and hillslope evolution, depositional landforms, and trail and road
+  formation (with bridges, guardrails, and fingerposts) over one
+  `terrain::TerrainDomain`.
+- Bit-identical CPU reference world generation across platforms (`moppe::cr::`,
+  `-ffp-contract=off`, `docs/determinism.md`) and bit-deterministic Metal
+  terrain evolution on Apple Silicon, with published canonical `land-v14`
+  bakes.
+- Typed `SurfaceGeometry`, `SurfaceReadings`, and `WaterSheets` bundles backed
+  by `spatial::LargeAllocator` and zero-copy streaming Arrow IPC
+  (`WorldCacheLoadMode::Play`, compact play grids, cutting 10 km 4096² peak
+  and steady-state RAM by ~50–70%; `docs/world-memory.md`).
+- Standing-water, lake, drainage, fractional-channel, river, trail, road,
+  moisture, geology, and ecology analyses.
+- One completed `GeneratedWorld`, one mutable `GameSession` with copyable
+  `GameState` checkpoints and renderer-free `step_vehicle_equipment` and
+  `stage_demo` seams (`docs/refactoring-seams.md`), and one immutable
   `FrameView` per visible frame.
-- A game-shaped renderer with the full Metal presentation on Apple platforms
-  and a playable lower-cost WebGPU backend.
-- Motorcycle, walking, hang-glider, generated trail circuit, cinematic
-  tour, forests, rivers, lakes, atmosphere, and post-processing.
-- Deterministic captures, graphics replay benchmarks, source analysis, typed
-  Arrow bundle persistence, and 207 focused tests.
+- One game-shaped renderer over NHAL (`moppe/nhal/renderer/`), authoring all
+  world shaders once in Luv (`world.lisp`, lowered by `luv-shaderc` to MSL,
+  SPIR-V, DXIL, and WGSL): reversed-Z jittered scene rendering, temporal
+  resolve, shadow cascades, GPU-culled instanced forest/boulders/grass,
+  optical water, bloom, tonemapping, and Slug vector text.
+- Full vehicle fleet and on-foot play: walking, motorcycle, jeep, tractor and
+  trailer, caddy, mountain bike, Long John cargo bike, boat, jet ski,
+  snowmobile, hang-glider, parachute, pogo stick, helicopter (vehicle sling
+  and firefighting water bucket), fire truck (water cannon, handheld fire
+  hose, spreading wildfires), 4x4 pickup (carrying the jeep), 6-wheel forest
+  harvester (hydraulic crane, tree felling, log hauling), rally car (turbo and
+  light pod), and scheduled rural bus circuit.
+- Startup avatar creator and live vehicle customizer, camp/foraging/fishing
+  and three-step water-filter canteen, farms/sanctuaries/landings with
+  3-tier-LOD wildlife and livestock, map teleportation, and multiplayer
+  (protocol v27 syncing fleet, vehicle equipment, firefighting effects, felled
+  trees, and customization).
+- All 29 Blender models (vehicles, animals, buildings, and the rigged hiker)
+  stored as ZSTD-compressed Arrow IPC bundles under `data/models/`,
+  deterministic captures, typed-quantity ratchet (`tools/units-report`), and
+  584 focused unit tests.
 
 ## Current work
 
-[RFC-0003](../planning/rfcs/0003-a-world-that-reads-as-alive.md) is the active
-campaign: spend what the generator already knows before adding more simulation.
-Its finding was that the engine computed far more than it showed, and the first
-six items bore that out — material bands that compared a metre elevation to a
-normalized threshold, a tree line fixed at 145 m on a world with 500 m of
-relief, a moisture field with no slope term, and an erosion law with no
-hillslope regime at all, which is why every hillside combed.
+Active campaigns build on the consolidated engine:
 
-Those are done. The ground now grades against its own relief, tree habitat
-reads a topographic wetness index, the forest mosaic answers to the ground
-instead of overruling it, the wind runs on three clocks, and the river surface
-no longer breathes in unison.
-
-The near-ground material now uses the authoritative terrain normal directly.
-Its character comes from broad material zones and actual terrain geometry, not
-a fragment-stage micro-normal. The metre-scale geometry of
-[RFC-008](../plan/rfc-008-geology-conditioned-tessellation.md) is untouched.
-Horizontal water is now one clipped field: running alignments paint levels
-and current into the same `WaterSheets` value as seas and lakes, exact
-per-cell shoreline geometry joins bends and confluences, and only vertical
-nickpoints remain explicit waterfall curtains. Current-aligned shading and a
-fine-to-channel-detail handoff make the distinction visible without retaining
-the old reach ribbons. Its Metal material now treats reflectance and
-transmission as one optical budget: physical Fresnel and a GGX sun lobe own the
-surface, RGB extinction exposes or absorbs the lit bed by depth, and absorbed
-light supplies the water body. Stable close-bed stones and a signed-water
-riparian grass response make that transparency belong to the shore instead of
-ending at an unrelated turf edge. Shallow running water now substitutes a
-restrained bank-and-canopy environment at grazing angles, because the cheap
-sky environment alone made shaded channels into bright blue-white ribbons;
-open standing water keeps the sky response. The photographed dirt source is
-also pre-integrated before lighting, and compacted-path aggregate and relief
-retire by wavelength instead of surviving into one-pixel EDR glimmer. Still
-open are true scene reflection/refraction, richer plunge-pool spray, the
-rider's local-lake underwater state, and lakes in the browser.
+- **Living world & landforms**
+  ([RFC-0003](../planning/rfcs/0003-a-world-that-reads-as-alive.md),
+  [RFC-0005](../planning/rfcs/0005-depositional-landforms.md),
+  [RFC-0006](../planning/rfcs/0006-a-continuous-grass-medium.md)): relief-
+  graded materials, topographic-wetness tree habitat, three-clock wind,
+  unified clipped `WaterSheets` with physical Fresnel/GGX and RGB bed
+  extinction, close-bed river stones, continuous grass, and ongoing channel
+  and road-earthwork polish.
+- **Large-world memory and streaming** (`docs/world-memory.md`,
+  `docs/large-world.md`): `LargeAllocator` / `LargeVector`, zero-copy mmap
+  Arrow reads with `column_mask`, `WorldCacheLoadMode::Play`, tiled GPU forest
+  culling, and next-step experiments toward larger world extents.
+- **Cross-platform NHAL & multiplayer**: keeping Metal 4, Vulkan, Direct3D 12,
+  and WebGPU rendering aligned from one Luv shader source, packaging signed
+  macOS, Linux/Steam Deck, Windows, Xbox, and browser builds, and expanding
+  co-op synchronization across vehicles, equipment, and world interactions.
+- **Simulation seams & asset hygiene**: keeping `GameState` complete across
+  new systems, moving game-shell blocks out into renderer-free helpers
+  (`equipment_step`, `demo_staging`), and retiring compiled model arrays in
+  favor of compressed Arrow bundles.
 
 The corrugation investigation is written up in
 [hillslopes and channels](hillslopes-and-channels.md), negative results
-included; where the water's GPU cost actually sits, and two optimizations
-that measured as nothing, are recorded in
+included; where the water's GPU cost sits is recorded in
 [renderer design](renderer-design.md).
 
 ## Completed consolidation
@@ -89,16 +105,14 @@ remains the history of the ownership work. It is not an active backlog.
 
 ## Deliberate gaps
 
-- The generated world is deterministic for supported fixed inputs and
-  toolchains, not promised bit-identical across every machine and compiler.
 - `GameState` replays a session on one world; it does not capture world
   generation, loading, window state, or renderer history.
-- WebGPU has a deliberately cheaper presentation than Metal. Android remains
-  unimplemented.
-- Water-body identity is a first-class per-world domain, but not yet a
-  persistent identity across regeneration, split, merge, or evolving levels.
-- Roads, settlements, enduring player traces, and evolving inhabited places
-  remain later design work.
+- Browser builds run single-threaded from baked land with a lower-cost WebGPU
+  presentation. Android remains unimplemented.
+- True scene water reflection/refraction, richer plunge-pool spray, and
+  persistent water-body identity across regeneration remain open.
+- Enduring player traces beyond a session and evolving inhabited places remain
+  later design work.
 
 ## Workshops
 
@@ -116,21 +130,22 @@ only when a current Moppe consumer makes the smaller mechanism worthwhile.
 The normal local checks are:
 
 ```sh
-make
-make test
-make web
-make check-format
-make plan
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build --target moppe moppe-tests
+ctest --test-dir build --output-on-failure
+./tools/format
+./tools/units-report --check
 ```
 
-A short real world-generation and renderer handoff uses:
+For browser builds (`make web`) and short real-world or renderer captures:
 
 ```sh
+./build/nhal-demo --capture /tmp/nhal.png --frames 30
 MOPPE_TERRAIN_PROFILE=smoke tools/capture-game /tmp/moppe-smoke.png
 ```
 
-Feature-targeted water captures and the graphics benchmark provide the
-stronger visual and performance acceptance paths described in `AGENTS.md`.
+Feature-targeted captures and `tools/metal-profile` provide the visual and
+GPU performance acceptance paths described in `AGENTS.md`.
 
 ## History
 
