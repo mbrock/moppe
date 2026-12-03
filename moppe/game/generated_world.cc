@@ -13,7 +13,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <exception>
 #include <iostream>
+#include <optional>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -66,13 +68,31 @@ namespace moppe::game {
     if (!cache || params.sea_level !=
                     terrain::surface_elevation_point (recipe.water_datum ()))
       return terrain::analyze_trail_network (geometry, params);
-    const terrain::DrainageGraph dry_drainage =
-      terrain::analyze_drainage (geometry);
-    terrain::FloodField flood =
-      terrain::analyze_standing_water (geometry, params.sea_level);
+    std::optional<terrain::DrainageGraph> dry_drainage;
+    std::optional<terrain::FloodField> flood;
+    if (parallel_width () > 1) {
+      std::exception_ptr flood_error;
+      {
+        std::jthread flood_worker ([&] {
+          try {
+            flood.emplace (
+              terrain::analyze_standing_water (geometry, params.sea_level));
+          } catch (...) {
+            flood_error = std::current_exception ();
+          }
+        });
+        dry_drainage.emplace (terrain::analyze_drainage (geometry));
+      }
+      if (flood_error)
+        std::rethrow_exception (flood_error);
+    } else {
+      dry_drainage.emplace (terrain::analyze_drainage (geometry));
+      flood.emplace (
+        terrain::analyze_standing_water (geometry, params.sea_level));
+    }
     terrain::TrailNetwork trails =
-      terrain::analyze_trail_network (geometry, params, dry_drainage, flood);
-    cache->standing_water = std::move (flood);
+      terrain::analyze_trail_network (geometry, params, *dry_drainage, *flood);
+    cache->standing_water = std::move (*flood);
     return trails;
   }
 
