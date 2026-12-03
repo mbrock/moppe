@@ -6312,13 +6312,54 @@
     (* cell (max (+ 0.25 (* 0.75 (smoothstep 40.0 64.0 cells)))
                  (/ cells 192.0)))))
 
+;;; On coarse LODs (stride > 1) a dry vertex may lie several cells inland past
+;;; the 1-cell signed shoreline ring, where WATER-LEVELS stores ground height.
+;;; Clamping such a dry vertex down to the lowest wet neighbor on the same
+;;; coarse step keeps shore triangles flat at water level instead of lifting
+;;; them up adjacent cliffs and hillsides.
+(define-shader-abstraction coarse-shore-level (heights sheet grid extent
+                                               stride fallback)
+  `(let* ((csl-best ,fallback)
+          (csl-n0 (+ ,grid (vec2 (- 0.0 ,stride) 0.0)))
+          (csl-w0 (swizzle (sheet-at ,sheet csl-n0 ,extent) :x))
+          (csl-h0 (height-at ,heights csl-n0 ,extent))
+          (csl-best (if (> csl-w0 csl-h0) (min csl-best csl-w0) csl-best))
+          (csl-n1 (+ ,grid (vec2 ,stride 0.0)))
+          (csl-w1 (swizzle (sheet-at ,sheet csl-n1 ,extent) :x))
+          (csl-h1 (height-at ,heights csl-n1 ,extent))
+          (csl-best (if (> csl-w1 csl-h1) (min csl-best csl-w1) csl-best))
+          (csl-n2 (+ ,grid (vec2 0.0 (- 0.0 ,stride))))
+          (csl-w2 (swizzle (sheet-at ,sheet csl-n2 ,extent) :x))
+          (csl-h2 (height-at ,heights csl-n2 ,extent))
+          (csl-best (if (> csl-w2 csl-h2) (min csl-best csl-w2) csl-best))
+          (csl-n3 (+ ,grid (vec2 0.0 ,stride)))
+          (csl-w3 (swizzle (sheet-at ,sheet csl-n3 ,extent) :x))
+          (csl-h3 (height-at ,heights csl-n3 ,extent))
+          (csl-best (if (> csl-w3 csl-h3) (min csl-best csl-w3) csl-best))
+          (csl-n4 (+ ,grid (vec2 (- 0.0 ,stride) (- 0.0 ,stride))))
+          (csl-w4 (swizzle (sheet-at ,sheet csl-n4 ,extent) :x))
+          (csl-h4 (height-at ,heights csl-n4 ,extent))
+          (csl-best (if (> csl-w4 csl-h4) (min csl-best csl-w4) csl-best))
+          (csl-n5 (+ ,grid (vec2 ,stride (- 0.0 ,stride))))
+          (csl-w5 (swizzle (sheet-at ,sheet csl-n5 ,extent) :x))
+          (csl-h5 (height-at ,heights csl-n5 ,extent))
+          (csl-best (if (> csl-w5 csl-h5) (min csl-best csl-w5) csl-best))
+          (csl-n6 (+ ,grid (vec2 (- 0.0 ,stride) ,stride)))
+          (csl-w6 (swizzle (sheet-at ,sheet csl-n6 ,extent) :x))
+          (csl-h6 (height-at ,heights csl-n6 ,extent))
+          (csl-best (if (> csl-w6 csl-h6) (min csl-best csl-w6) csl-best))
+          (csl-n7 (+ ,grid (vec2 ,stride ,stride)))
+          (csl-w7 (swizzle (sheet-at ,sheet csl-n7 ,extent) :x))
+          (csl-h7 (height-at ,heights csl-n7 ,extent)))
+     (if (> csl-w7 csl-h7) (min csl-best csl-w7) csl-best)))
+
 (define-shader water-vertex
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index)
               (instance-index :uint :built-in :instance-index))
      :outputs ((clip-position :vec4 :built-in :position)
                (world :vec3 :location 0)
-               (depth :float :location 1)
+               (still-y :float :location 1)
                (swell :float :location 2)
                (here :vec4 :location 3)
                (rest :vec2 :location 4)
@@ -6341,7 +6382,11 @@
          (extent (swizzle size :xy))
          (ground (height-between heights grid extent))
          (sheet (sheet-between water-levels grid extent))
-         (water (swizzle sheet :x))
+         (raw-water (swizzle sheet :x))
+         (water (only-where (and (<= raw-water ground) (> stride 1.0))
+                    raw-water
+                  (coarse-shore-level heights water-levels grid extent
+                                      stride raw-water)))
          (xz (+ (* grid (vec2 (swizzle scale :x) (swizzle scale :z)))
                 (swizzle patch :zw)))
          (still (vec3 (swizzle xz :x) (* water (swizzle scale :y))
@@ -6374,7 +6419,7 @@
          (current (* view-proj (vec4 position 1.0))))
     (set-output clip-position (clip current (swizzle temporal :zw)))
     (set-output world level)
-    (set-output depth deep)
+    (set-output still-y (swizzle still :y))
     (set-output swell (swizzle sheet :y))
     (set-output here current)
     (set-output rest xz)
@@ -6527,7 +6572,7 @@
 (define-shader water-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
-              (depth :float :location 1)
+              (still-y :float :location 1)
               (swell :float :location 2)
               (here :vec4 :location 3)
               (rest :vec2 :location 4)
@@ -6540,6 +6585,7 @@
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (sea :uniform-block :binding 3 :members #.*sea*)
+                 (heights :texture-2d :binding 0)
                  (horizon-a :texture-2d :binding 5)
                  (horizon-b :texture-2d :binding 6)
                  (shadow-map :depth-texture-2d :binding 8)
@@ -6568,9 +6614,18 @@
                    (swizzle temporal :y)))
          (footprint (/ (* distance pixel)
                        (sqrt (max (abs (swizzle view :y)) 0.02))))
-         ;; The current, and where it came from a few metres upstream.
+         ;; True water depth and sheet height at full terrain resolution, so
+         ;; coarse-LOD shore triangles never paint ghost water or lapping
+         ;; foam over dry hillsides or above a lower body of water.
          (cell (vec2 (swizzle scale :x) (swizzle scale :z)))
          (extent (swizzle size :xy))
+         (rest-grid (/ rest cell))
+         (true-ground (height-between heights rest-grid extent))
+         (true-sheet (sheet-between water-levels rest-grid extent))
+         (true-water-y (* (swizzle true-sheet :x) (swizzle scale :y)))
+         (depth (- true-water-y (* true-ground (swizzle scale :y))))
+         (above-sheet (- still-y true-water-y))
+         ;; The current, and where it came from a few metres upstream.
          (uv (/ (+ (/ xz cell) (vec2 0.5 0.5)) extent))
          (moving (swizzle (sample-level flow linear-repeat uv 0.0) :xyz))
          (stream (swizzle moving :xy))
@@ -7258,8 +7313,9 @@
                                       (swizzle current :y))
                                 interval))
                     lag))
-         (then (* previous-view-proj (vec4 before 1.0))))
-    (when (< depth 0.004)
+         (then (* previous-view-proj (vec4 before 1.0)))
+         (sheet-limit (mix 0.35 2.5 running)))
+    (when (or (< depth 0.004) (> above-sheet sheet-limit))
       (discard))
     (set-output color (vec4 (* hazy alpha) alpha))
     (set-output motion (- (clip-uv then) (clip-uv here)))))
