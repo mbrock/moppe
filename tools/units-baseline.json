@@ -26,12 +26,12 @@
       "escapes": 208
     },
     "Forest & flora": {
-      "share": 88.7,
+      "share": 90.7,
       "files": 11,
-      "typed": 532,
-      "raw_float": 35,
-      "raw_vector": 33,
-      "escapes": 213
+      "typed": 987,
+      "raw_float": 63,
+      "raw_vector": 38,
+      "escapes": 427
     },
     "Foundations (math & units)": {
       "share": 60.4,
@@ -42,25 +42,25 @@
       "escapes": 61
     },
     "Game logic": {
-      "share": 87.5,
-      "files": 70,
-      "typed": 3259,
-      "raw_float": 234,
+      "share": 87.6,
+      "files": 71,
+      "typed": 3285,
+      "raw_float": 235,
       "raw_vector": 231,
-      "escapes": 1746
+      "escapes": 1761
     },
     "HUD & map": {
-      "share": 84.2,
+      "share": 85.4,
       "files": 8,
-      "typed": 838,
-      "raw_float": 141,
+      "typed": 941,
+      "raw_float": 145,
       "raw_vector": 16,
-      "escapes": 247
+      "escapes": 258
     },
     "Places & camp": {
       "share": 91.5,
       "files": 12,
-      "typed": 840,
+      "typed": 842,
       "raw_float": 32,
       "raw_vector": 46,
       "escapes": 237
@@ -76,50 +76,50 @@
     "Renderer & render glue": {
       "share": 79.9,
       "files": 78,
-      "typed": 1869,
+      "typed": 1878,
       "raw_float": 297,
-      "raw_vector": 172,
-      "escapes": 1098
+      "raw_vector": 174,
+      "escapes": 1099
     },
     "Rivers, water & sediment": {
       "share": 98.6,
       "files": 19,
-      "typed": 1315,
+      "typed": 1329,
       "raw_float": 14,
       "raw_vector": 5,
-      "escapes": 360
+      "escapes": 367
     },
     "Roads & trails": {
-      "share": 84.4,
+      "share": 84.7,
       "files": 10,
-      "typed": 1230,
-      "raw_float": 165,
+      "typed": 1269,
+      "raw_float": 166,
       "raw_vector": 63,
       "escapes": 136
     },
     "Terrain & world generation": {
-      "share": 91.4,
-      "files": 49,
-      "typed": 1927,
-      "raw_float": 138,
-      "raw_vector": 43,
-      "escapes": 495
+      "share": 91.8,
+      "files": 51,
+      "typed": 2051,
+      "raw_float": 140,
+      "raw_vector": 44,
+      "escapes": 546
     },
     "Tests": {
-      "share": 48.9,
+      "share": 49.7,
       "files": 92,
-      "typed": 1010,
-      "raw_float": 848,
-      "raw_vector": 206,
-      "escapes": 1639
+      "typed": 1046,
+      "raw_float": 850,
+      "raw_vector": 207,
+      "escapes": 1652
     },
     "Vehicles & on-foot body": {
       "share": 79.1,
       "files": 52,
-      "typed": 2548,
+      "typed": 2555,
       "raw_float": 226,
       "raw_vector": 448,
-      "escapes": 813
+      "escapes": 814
     }
   }
 }

@@ -93,8 +93,32 @@ namespace moppe::game {
       return m_sheet.period;
     }
 
+    terrain::ElevationChange highest_above_sea () const noexcept {
+      return m_sheet.highest_above_sea;
+    }
+
+    // Crisp local high-resolution sheet around the subject for large worlds.
+    const render::Texture* local_picture () const noexcept {
+      return m_local_texture.get ();
+    }
+
+    plan_position_t local_center () const noexcept {
+      return m_local_center;
+    }
+
+    meters_t local_span () const noexcept {
+      return m_local_span;
+    }
+
     // Takes a painted sheet and uploads its picture.
     void set (render::Renderer& renderer, ReliefMap sheet);
+
+    // Uploads a crisp local regional sheet centered at `center` covering
+    // `span`.
+    void set_local (render::Renderer& renderer,
+                    ReliefMap sheet,
+                    plan_position_t center,
+                    meters_t span);
 
     // Stores sheet metadata without uploading a GPU texture (for headless
     // tests of coordinate picking).
@@ -135,6 +159,9 @@ namespace moppe::game {
     View m_view = View::Closed;
     ReliefMap m_sheet;
     render::TexturePtr m_texture;
+    render::TexturePtr m_local_texture;
+    plan_position_t m_local_center = plan_position (0.0f, 0.0f);
+    meters_t m_local_span = 0.0f * u::m;
   };
 }
 

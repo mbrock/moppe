@@ -430,10 +430,29 @@ namespace moppe::game {
     sheet.rgba.clear ();
     sheet.rgba.shrink_to_fit ();
     m_sheet = std::move (sheet);
+    m_local_texture.reset ();
+    m_local_span = 0.0f * u::m;
+  }
+
+  void MapSheet::set_local (render::Renderer& renderer,
+                            ReliefMap sheet,
+                            plan_position_t center,
+                            meters_t span) {
+    render::TextureDesc desc;
+    desc.width = sheet.size;
+    desc.height = sheet.size;
+    desc.format = render::TextureFormat::RGBA8;
+    desc.filter = render::TextureFilter::Mipmap;
+    desc.wrap = render::TextureWrap::Clamp;
+    m_local_texture = renderer.create_texture (desc, sheet.rgba.data ());
+    m_local_center = center;
+    m_local_span = span;
   }
 
   void MapSheet::forget () {
     m_texture.reset ();
+    m_local_texture.reset ();
+    m_local_span = 0.0f * u::m;
     m_sheet = {};
   }
 
@@ -559,40 +578,77 @@ namespace moppe::game {
          paper_x + side + 2.0f * pad,
          paper_y + side + pad + footer);
 
-    // The painted sheet. It tiles, so the near view may cross its edge.
-    // Its texture coordinates count laps of the world.
+    // The painted sheet. Prefer the crisp local regional texture in Near view
+    // when it covers the whole frame; otherwise tile the whole-world sheet.
     set_ink (dl, sheet_white, solid);
-    dl.set_texture (m_texture.get ());
-    const float u0 = ratio (west / period_x),
-                u1 = ratio ((west + span) / period_x);
-    const float v0 = ratio (north / period_z),
-                v1 = ratio ((north + span_z) / period_z);
-    // One quad to each copy of the picture in view, since the sampler
-    // does not repeat it.
-    dl.begin (render::Prim::Quads);
-    for (float tile_v = std::floor (v0); tile_v < v1; tile_v += 1.0f)
-      for (float tile_u = std::floor (u0); tile_u < u1; tile_u += 1.0f) {
-        const float ua = std::max (u0, tile_u);
-        const float ub = std::min (u1, tile_u + 1.0f);
-        const float va = std::max (v0, tile_v);
-        const float vb = std::min (v1, tile_v + 1.0f);
-        if (ub <= ua || vb <= va)
-          continue;
-        const points_t xa = map_x + (ua - u0) / (u1 - u0) * side;
-        const points_t xb = map_x + (ub - u0) / (u1 - u0) * side;
-        const points_t ya = map_y + (va - v0) / (v1 - v0) * side;
-        const points_t yb = map_y + (vb - v0) / (v1 - v0) * side;
-        dl.uv (ua - tile_u, va - tile_v);
-        vertex (dl, xa, ya);
-        dl.uv (ub - tile_u, va - tile_v);
-        vertex (dl, xb, ya);
-        dl.uv (ub - tile_u, vb - tile_v);
-        vertex (dl, xb, yb);
-        dl.uv (ua - tile_u, vb - tile_v);
-        vertex (dl, xa, yb);
-      }
-    dl.end ();
-    dl.set_texture (nullptr);
+    const meters_t near_cx = west + 0.5f * span;
+    const meters_t near_cz = north + 0.5f * span_z;
+    const meters_t local_dx =
+      sheet_delta (near_cx - x_of (m_local_center), period_x);
+    const meters_t local_dz =
+      sheet_delta (near_cz - z_of (m_local_center), period_z);
+    const bool use_local =
+      near && m_local_texture && m_local_span > 0.0f * u::m &&
+      mp_units::abs (local_dx) + 0.5f * span <= 0.5f * m_local_span &&
+      mp_units::abs (local_dz) + 0.5f * span_z <= 0.5f * m_local_span;
+    if (use_local) {
+      dl.set_texture (m_local_texture.get ());
+      const proportion_t lu0 =
+        (0.5f + ratio ((local_dx - 0.5f * span) / m_local_span)) *
+        proportion[one];
+      const proportion_t lu1 =
+        (0.5f + ratio ((local_dx + 0.5f * span) / m_local_span)) *
+        proportion[one];
+      const proportion_t lv0 =
+        (0.5f + ratio ((local_dz - 0.5f * span_z) / m_local_span)) *
+        proportion[one];
+      const proportion_t lv1 =
+        (0.5f + ratio ((local_dz + 0.5f * span_z) / m_local_span)) *
+        proportion[one];
+      dl.begin (render::Prim::Quads);
+      dl.uv (ratio (lu0), ratio (lv0));
+      vertex (dl, map_x, map_y);
+      dl.uv (ratio (lu1), ratio (lv0));
+      vertex (dl, map_x + side, map_y);
+      dl.uv (ratio (lu1), ratio (lv1));
+      vertex (dl, map_x + side, map_y + side);
+      dl.uv (ratio (lu0), ratio (lv1));
+      vertex (dl, map_x, map_y + side);
+      dl.end ();
+      dl.set_texture (nullptr);
+    } else {
+      dl.set_texture (m_texture.get ());
+      const float u0 = ratio (west / period_x),
+                  u1 = ratio ((west + span) / period_x);
+      const float v0 = ratio (north / period_z),
+                  v1 = ratio ((north + span_z) / period_z);
+      // One quad to each copy of the picture in view, since the sampler
+      // does not repeat it.
+      dl.begin (render::Prim::Quads);
+      for (float tile_v = std::floor (v0); tile_v < v1; tile_v += 1.0f)
+        for (float tile_u = std::floor (u0); tile_u < u1; tile_u += 1.0f) {
+          const float ua = std::max (u0, tile_u);
+          const float ub = std::min (u1, tile_u + 1.0f);
+          const float va = std::max (v0, tile_v);
+          const float vb = std::min (v1, tile_v + 1.0f);
+          if (ub <= ua || vb <= va)
+            continue;
+          const points_t xa = map_x + (ua - u0) / (u1 - u0) * side;
+          const points_t xb = map_x + (ub - u0) / (u1 - u0) * side;
+          const points_t ya = map_y + (va - v0) / (v1 - v0) * side;
+          const points_t yb = map_y + (vb - v0) / (v1 - v0) * side;
+          dl.uv (ua - tile_u, va - tile_v);
+          vertex (dl, xa, ya);
+          dl.uv (ub - tile_u, va - tile_v);
+          vertex (dl, xb, ya);
+          dl.uv (ub - tile_u, vb - tile_v);
+          vertex (dl, xb, yb);
+          dl.uv (ua - tile_u, vb - tile_v);
+          vertex (dl, xa, yb);
+        }
+      dl.end ();
+      dl.set_texture (nullptr);
+    }
 
     // The neatline, and a tick where each kilometre line meets it.
     const points_t neat = 1.2f * u::pt;

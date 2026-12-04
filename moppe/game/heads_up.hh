@@ -148,6 +148,12 @@ namespace moppe::game {
                     const FrameView& frame,
                     const HudWorld& w) const;
 
+    // Keeps a crisp local regional relief texture centered near `subject` on
+    // large worlds (> 15 km) so the minimap and zoomed map stay sharp.
+    void update_local_map (render::Renderer& r,
+                           const HudWorld& w,
+                           plan_position_t subject);
+
     void draw_trail_map (const HudWorld& w,
                          render::DrawList& dl,
                          points_t width,

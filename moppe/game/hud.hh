@@ -216,6 +216,11 @@ namespace moppe {
       // quarters. No picture, no chart.
       struct Chart {
         const render::Texture* picture = nullptr;
+        // Optional crisp local sheet around `local_center` covering
+        // `local_span`, preferred over the whole-world picture on large worlds.
+        const render::Texture* local_picture = nullptr;
+        plan_position_t local_center = plan_position (0.0f, 0.0f);
+        meters_t local_span = 0.0f * u::m;
         // The picture's period on the ground, and the world's +X and +Z
         // run across and down it (north is -Z, at the top).
         plan_extent_t period = Vec2 (0.0f, 0.0f) * spatial_extent[si::metre];

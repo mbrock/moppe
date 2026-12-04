@@ -879,6 +879,16 @@ if(MOPPE_BUILD_DEVELOPER_TOOLS AND NOT MOPPE_MOBILE_APPLE)
     ${MOPPE_WORLD_SOURCES}
   )
   moppe_configure_code_target(river-census)
+
+  # High-resolution shaded topographic map exporter (tools/export-map).
+  add_executable(map-export EXCLUDE_FROM_ALL
+    moppe/game/map_export.cc
+    moppe/game/relief_map.cc
+    moppe/game/place_names.cc
+    ${MOPPE_TERRAIN_SOURCES}
+    ${MOPPE_WORLD_SOURCES}
+  )
+  moppe_configure_code_target(map-export)
 endif()
 
 # Tests are configured for IDEs and CTest, but excluded from the default build.

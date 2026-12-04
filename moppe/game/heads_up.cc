@@ -13,6 +13,7 @@
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/heads_up.hh>
 #include <moppe/game/opening_director.hh>
+#include <moppe/mov/box3d_vec.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
 
@@ -1209,6 +1210,65 @@ namespace moppe::game {
     return marks;
   }
 
+  void HeadsUp::update_local_map (render::Renderer& r,
+                                  const HudWorld& w,
+                                  plan_position_t subject) {
+    if (!map.painted ())
+      return;
+    const plan_extent_t period = map.period ();
+    const meters_t period_x = plan_value (period).x () * u::m;
+    const meters_t period_z = plan_value (period).z () * u::m;
+    constexpr meters_t large_world_threshold = 15000.0f * u::m;
+    if (std::max (period_x, period_z) <= large_world_threshold)
+      return;
+
+    constexpr meters_t local_span = 2800.0f * u::m;
+    constexpr meters_t recenter_limit = 350.0f * u::m;
+    const auto wrap_delta = [] (meters_t d, meters_t p) {
+      d -= p * std::floor ((d / p).numerical_value_in (one));
+      if (d > 0.5f * p)
+        d -= p;
+      return d;
+    };
+    const bool needs_bake =
+      !map.local_picture () || map.local_span () <= 0.0f * u::m ||
+      mp_units::abs (wrap_delta (x_of (subject) - x_of (map.local_center ()),
+                                 period_x)) > recenter_limit ||
+      mp_units::abs (wrap_delta (z_of (subject) - z_of (map.local_center ()),
+                                 period_z)) > recenter_limit;
+    if (!needs_bake)
+      return;
+
+    MOPPE_PROFILE_ZONE ("hud.update_local_map");
+#ifdef __EMSCRIPTEN__
+    constexpr int local_size = 512;
+#else
+    constexpr int local_size = 768;
+#endif
+    const terrain::FineTerrainCache* fine =
+      mov::attached_refinement (w.world.surface ());
+    const terrain::WaterView water = w.world.water_view ();
+    const auto forest_sampler = [&w] (plan_position_t at) {
+      return w.world.reading<map::forest_cover> (at_height (at, 0.0f * u::m));
+    };
+    map.set_local (r,
+                   paint_relief_region (w.world.surface (),
+                                        forest_sampler,
+                                        water,
+                                        w.world.rivers (),
+                                        w.world.trails (),
+                                        w.world.roads (),
+                                        terrain::surface_elevation_point (
+                                          w.world.params ().water_level),
+                                        subject,
+                                        local_span,
+                                        local_size,
+                                        map.highest_above_sea (),
+                                        fine),
+                   subject,
+                   local_span);
+  }
+
   void HeadsUp::add_chart (HudState& state,
                            const FrameView& frame,
                            const HudWorld& w) const {
@@ -1216,6 +1276,9 @@ namespace moppe::game {
       return;
     HudState::Chart& chart = state.chart;
     chart.picture = map.picture ();
+    chart.local_picture = map.local_picture ();
+    chart.local_center = map.local_center ();
+    chart.local_span = map.local_span ();
     chart.period = map.period ();
     chart.subject = plan (frame.hud.subject_position);
     // Ahead is where the camera looks; looking down or up, its top
@@ -1465,6 +1528,7 @@ namespace moppe::game {
       w.company.add_readings (hud_state, w.session);
       add_waymarks (hud_state, w, frame, width, height);
       add_bus_board (w, frame, width, height);
+      update_local_map (r, w, plan (frame.hud.subject_position));
       add_chart (hud_state, frame, w);
       hud.draw (dl, text, hud_state, width, height);
       if (hud.diagnostics ())

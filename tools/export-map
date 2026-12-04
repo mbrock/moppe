@@ -1,0 +1,394 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# dependencies = ["pillow"]
+# ///
+"""Render high-resolution shaded topographic map PNGs of Moppe worlds.
+
+Examples:
+  tools/export-map out.png --world-size 80 --seed 7 --size 4096
+  tools/export-map out.png --world-size 160 --seed 123 --resolution 2048 --size 4096
+  tools/export-map detail.png --world-size 80 --seed 7 --region 32000,48000,6000 --size 2048
+  tools/export-map raw.png --world-size 10 --seed 123 --raw --size 4096
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+Image.MAX_IMAGE_PIXELS = None
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+FONT_REGULAR = REPO_ROOT / "fonts" / "Geomini-Regular.ttf"
+FONT_SEMIBOLD = REPO_ROOT / "fonts" / "Geomini-SemiBold.ttf"
+
+PAPER = (244, 240, 228)
+INK = (28, 26, 24)
+MUTED = (95, 90, 82)
+SUMMIT_INK = (44, 28, 18)
+SANCTUARY_INK = (142, 32, 42)
+PLACE_INK = (34, 32, 30)
+QUIET_INK = (98, 86, 112)
+HALO = (248, 245, 236, 210)
+
+
+def load_font(path: Path, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    try:
+        return ImageFont.truetype(str(path), size)
+    except OSError:
+        return ImageFont.load_default()
+
+
+def wrap_delta(delta: float, period: float) -> float:
+    d = delta - period * math.floor(delta / period)
+    if d > 0.5 * period:
+        d -= period
+    return d
+
+
+def pick_grid_step(span_m: float, regional: bool) -> float:
+    if regional:
+        if span_m <= 1600.0:
+            return 500.0
+        if span_m <= 6000.0:
+            return 1000.0
+        if span_m <= 16000.0:
+            return 2000.0
+        return 5000.0
+    if span_m > 85000.0:
+        return 10000.0
+    if span_m > 35000.0:
+        return 5000.0
+    if span_m > 15000.0:
+        return 2000.0
+    return 1000.0
+
+
+def pick_scale_bar(span_m: float) -> tuple[float, str]:
+    target = span_m * 0.16
+    for metres, label in [
+        (250, "250 m"),
+        (500, "500 m"),
+        (1000, "1 km"),
+        (2000, "2 km"),
+        (5000, "5 km"),
+        (10000, "10 km"),
+        (20000, "20 km"),
+        (25000, "25 km"),
+    ]:
+        if metres >= target * 0.7:
+            return float(metres), label
+    return 25000.0, "25 km"
+
+
+def draw_halo_text(
+    overlay: ImageDraw.ImageDraw,
+    pos: tuple[float, float],
+    text: str,
+    font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+    fill: tuple[int, int, int],
+    halo_r: int,
+    anchor: str = "lm",
+) -> None:
+    x, y = pos
+    for ox in range(-halo_r, halo_r + 1):
+        for oy in range(-halo_r, halo_r + 1):
+            if ox * ox + oy * oy <= halo_r * halo_r:
+                overlay.text((x + ox, y + oy), text, font=font, fill=HALO, anchor=anchor)
+    overlay.text((x, y), text, font=font, fill=(*fill, 255), anchor=anchor)
+
+
+def rects_overlap(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> bool:
+    return not (a[2] < b[0] or a[0] > b[2] or a[3] < b[1] or a[1] > b[3])
+
+
+def render_poster(
+    sheet: Image.Image,
+    meta: dict,
+    title_override: str | None,
+    labels: bool,
+) -> Image.Image:
+    size = sheet.width
+    scale = size / 2048.0
+    pad = int(round(88 * scale))
+    footer = int(round(126 * scale))
+    canvas_w = size + 2 * pad
+    canvas_h = size + pad + footer
+
+    poster = Image.new("RGB", (canvas_w, canvas_h), PAPER)
+    poster.paste(sheet, (pad, pad))
+
+    period_x = float(meta["period_x"])
+    period_z = float(meta["period_z"])
+    regional = bool(meta.get("regional", False))
+    if regional:
+        cx, cz = meta["region_center"]
+        span_x = float(meta["region_span"])
+        span_z = span_x
+        west = float(cx) - 0.5 * span_x
+        north = float(cz) - 0.5 * span_z
+    else:
+        span_x = period_x
+        span_z = period_z
+        west = 0.0
+        north = 0.0
+
+    def world_to_px(wx: float, wz: float) -> tuple[float, float] | None:
+        if regional:
+            dx = wrap_delta(wx - (west + 0.5 * span_x), period_x) + 0.5 * span_x
+            dz = wrap_delta(wz - (north + 0.5 * span_z), period_z) + 0.5 * span_z
+        else:
+            dx = wx - period_x * math.floor(wx / period_x)
+            dz = wz - period_z * math.floor(wz / period_z)
+        if dx < 0.0 or dx > span_x or dz < 0.0 or dz > span_z:
+            return None
+        return pad + (dx / span_x) * size, pad + (dz / span_z) * size
+
+    # Overlay alpha layer for crisp text halos on top of the map.
+    overlay_img = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+    ov = ImageDraw.Draw(overlay_img)
+
+    if labels:
+        placed_boxes: list[tuple[float, float, float, float]] = []
+        margin = 16.0 * scale
+        halo_r = max(1, int(round(2.0 * scale)))
+        f_place = load_font(FONT_SEMIBOLD, max(12, int(round(22 * scale))))
+        f_summit = load_font(FONT_REGULAR, max(11, int(round(18 * scale))))
+
+        # Summits: crisp small triangle + height in metres.
+        summits = meta.get("summits", [])
+        max_summits = 18 if not regional else 12
+        drawn_summits = 0
+        for s in summits:
+            if drawn_summits >= max_summits:
+                break
+            pt = world_to_px(float(s["x"]), float(s["z"]))
+            if pt is None:
+                continue
+            sx, sy = pt
+            if sx < pad + margin or sx > pad + size - margin or sy < pad + margin or sy > pad + size - margin:
+                continue
+            label = f"{int(round(float(s['height'])))} m"
+            lx = sx + 9 * scale
+            anchor = "lm"
+            bbox = ov.textbbox((lx, sy), label, font=f_summit, anchor=anchor)
+            if bbox[2] > pad + size - margin:
+                anchor = "rm"
+                lx = sx - 9 * scale
+                bbox = ov.textbbox((lx, sy), label, font=f_summit, anchor=anchor)
+            padded = (bbox[0] - 8 * scale, bbox[1] - 6 * scale, bbox[2] + 8 * scale, bbox[3] + 6 * scale)
+            if any(rects_overlap(padded, b) for b in placed_boxes):
+                continue
+            r = 5.5 * scale
+            tri = [(sx, sy - r), (sx - 0.87 * r, sy + 0.55 * r), (sx + 0.87 * r, sy + 0.55 * r)]
+            ov.polygon(tri, fill=(*SUMMIT_INK, 235), outline=(248, 245, 236, 220))
+            draw_halo_text(ov, (lx, sy), label, f_summit, SUMMIT_INK, halo_r, anchor)
+            placed_boxes.append(padded)
+            drawn_summits += 1
+
+        # Named Swedish places from Moppe's road network.
+        places = meta.get("places", [])
+        kind_priority = {
+            "sanctuary": 0,
+            "trailhead": 1,
+            "landing": 2,
+            "outlet": 3,
+            "mine": 4,
+            "quarry": 5,
+            "farmstead": 6,
+            "shieling": 7,
+        }
+        ordered_places = sorted(
+            [p for p in places if p.get("name")],
+            key=lambda p: (kind_priority.get(p.get("kind", ""), 9), p.get("abandoned", False)),
+        )
+        max_places = 36 if not regional else 20
+        drawn_places = 0
+        for p in ordered_places:
+            if drawn_places >= max_places:
+                break
+            pt = world_to_px(float(p["x"]), float(p["z"]))
+            if pt is None:
+                continue
+            px, py = pt
+            if px < pad + margin or px > pad + size - margin or py < pad + margin or py > pad + size - margin:
+                continue
+            name = str(p["name"])
+            kind = p.get("kind", "")
+            abandoned = bool(p.get("abandoned", False))
+            ink = SANCTUARY_INK if kind == "sanctuary" else (QUIET_INK if abandoned else PLACE_INK)
+            lx = px + 10 * scale
+            ly = py - 2 * scale
+            bbox = ov.textbbox((lx, ly), name, font=f_place, anchor="lm")
+            if bbox[2] > pad + size - margin:
+                anchor = "rm"
+                lx = px - 10 * scale
+                bbox = ov.textbbox((lx, ly), name, font=f_place, anchor=anchor)
+            else:
+                anchor = "lm"
+            padded = (bbox[0] - 10 * scale, bbox[1] - 7 * scale, bbox[2] + 10 * scale, bbox[3] + 7 * scale)
+            if any(rects_overlap(padded, b) for b in placed_boxes):
+                continue
+            dot_r = 4.2 * scale
+            ov.ellipse((px - dot_r, py - dot_r, px + dot_r, py + dot_r), fill=(*ink, 240), outline=(248, 245, 236, 235), width=max(1, int(round(1.5 * scale))))
+            draw_halo_text(ov, (lx, ly), name, f_place, ink, halo_r, anchor)
+            placed_boxes.append(padded)
+            drawn_places += 1
+
+    poster = Image.alpha_composite(poster.convert("RGBA"), overlay_img).convert("RGB")
+    draw = ImageDraw.Draw(poster)
+
+    # Neatline and double outer frame.
+    lw_neat = max(2, int(round(2.4 * scale)))
+    lw_outer = max(1, int(round(1.2 * scale)))
+    draw.rectangle([pad, pad, pad + size, pad + size], outline=INK, width=lw_neat)
+    outer_gap = int(round(10 * scale))
+    draw.rectangle(
+        [pad - outer_gap, pad - outer_gap, pad + size + outer_gap, pad + size + outer_gap],
+        outline=MUTED,
+        width=lw_outer,
+    )
+
+    # Kilometre grid ticks and labels on all four borders.
+    grid_step = pick_grid_step(max(span_x, span_z), regional)
+    f_tick = load_font(FONT_REGULAR, max(11, int(round(18 * scale))))
+    tick_len = int(round(10 * scale))
+
+    first_x = math.ceil(west / grid_step) * grid_step
+    x_val = first_x
+    while x_val <= west + span_x + 1e-3:
+        u = (x_val - west) / span_x
+        if 0.015 < u < 0.985:
+            sx = pad + u * size
+            draw.line([(sx, pad - outer_gap), (sx, pad - outer_gap - tick_len)], fill=INK, width=lw_outer)
+            draw.line([(sx, pad + size + outer_gap), (sx, pad + size + outer_gap + tick_len)], fill=INK, width=lw_outer)
+            lbl = f"{x_val / 1000.0:.1f}" if grid_step < 1000.0 else f"{int(round(x_val / 1000.0))}"
+            draw.text((sx, pad - outer_gap - tick_len - 4 * scale), lbl, font=f_tick, fill=MUTED, anchor="mb")
+        x_val += grid_step
+
+    first_z = math.ceil(north / grid_step) * grid_step
+    z_val = first_z
+    while z_val <= north + span_z + 1e-3:
+        v = (z_val - north) / span_z
+        if 0.015 < v < 0.985:
+            sy = pad + v * size
+            draw.line([(pad - outer_gap, sy), (pad - outer_gap - tick_len, sy)], fill=INK, width=lw_outer)
+            draw.line([(pad + size + outer_gap, sy), (pad + size + outer_gap + tick_len, sy)], fill=INK, width=lw_outer)
+            lbl = f"{z_val / 1000.0:.1f}" if grid_step < 1000.0 else f"{int(round(z_val / 1000.0))}"
+            draw.text((pad - outer_gap - tick_len - 6 * scale, sy), lbl, font=f_tick, fill=MUTED, anchor="rm")
+        z_val += grid_step
+
+    # Footer: title, subtitle, elevation stats, scale bar, north mark.
+    f_title = load_font(FONT_SEMIBOLD, max(16, int(round(32 * scale))))
+    f_sub = load_font(FONT_REGULAR, max(12, int(round(20 * scale))))
+    world_km = period_x / 1000.0
+    km_str = f"{world_km:.1f}" if abs(world_km - round(world_km)) > 0.05 else f"{int(round(world_km))}"
+    title = title_override or f"MOPPE  ·  SEED {meta['seed']}  ·  {km_str} × {km_str} KM"
+    if regional:
+        title += f"  (DETAIL {span_x / 1000.0:.1f} KM)"
+    subtitle = (
+        f"GRID {meta['resolution']} × {meta['resolution']}  ·  "
+        f"CONTOURS {int(round(float(meta['contour_interval'])))} M  ·  "
+        f"HIGHEST {int(round(float(meta['highest_above_sea'])))} M  ·  "
+        f"GRID LINES {grid_step / 1000.0:g} KM"
+    )
+    footer_y = pad + size + outer_gap + int(round(26 * scale))
+    draw.text((pad, footer_y), title, font=f_title, fill=INK, anchor="lt")
+    draw.text((pad, footer_y + int(round(40 * scale))), subtitle, font=f_sub, fill=MUTED, anchor="lt")
+
+    # Graphical scale bar on the right of the footer.
+    bar_m, bar_label = pick_scale_bar(span_x)
+    bar_px = (bar_m / span_x) * size
+    bar_x1 = pad + size - int(round(58 * scale))
+    bar_x0 = bar_x1 - bar_px
+    bar_y = footer_y + int(round(34 * scale))
+    bar_h = max(4, int(round(8 * scale)))
+    segs = 4
+    for i in range(segs):
+        sx0 = bar_x0 + (bar_px * i) / segs
+        sx1 = bar_x0 + (bar_px * (i + 1)) / segs
+        fill = INK if i % 2 == 0 else PAPER
+        draw.rectangle([sx0, bar_y, sx1, bar_y + bar_h], fill=fill, outline=INK, width=lw_outer)
+    draw.text((bar_x0, bar_y - 6 * scale), "0", font=f_tick, fill=INK, anchor="lb")
+    draw.text((bar_x1, bar_y - 6 * scale), bar_label, font=f_tick, fill=INK, anchor="rb")
+
+    # Subtle North arrow beside scale bar.
+    nx = pad + size - int(round(18 * scale))
+    ny = bar_y + bar_h * 0.5
+    nr = 18 * scale
+    draw.polygon([(nx, ny - nr), (nx - 6 * scale, ny + nr * 0.6), (nx, ny + nr * 0.25)], fill=INK)
+    draw.polygon([(nx, ny - nr), (nx + 6 * scale, ny + nr * 0.6), (nx, ny + nr * 0.25)], outline=INK, fill=PAPER)
+    draw.text((nx, ny - nr - 4 * scale), "N", font=f_tick, fill=INK, anchor="mb")
+
+    return poster
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Export high-resolution shaded topographic map PNGs.")
+    parser.add_argument("output", type=Path, help="Output PNG path")
+    parser.add_argument("--world-size", type=float, default=10.0, help="World size in km (2.5..160)")
+    parser.add_argument("--seed", type=int, default=123, help="World seed")
+    parser.add_argument("--resolution", type=int, default=4096, help="Terrain samples per side")
+    parser.add_argument("--profile", default="play", choices=["play", "fast", "smoke", "research"])
+    parser.add_argument("--size", type=int, default=4096, help="Map pixel width/height (256..8192)")
+    parser.add_argument("--region", default=None, help="Optional zoomed square CX,CZ,SPAN in metres")
+    parser.add_argument("--cache-dir", type=Path, default=None, help="World cache directory")
+    parser.add_argument("--cache-path", type=Path, default=None, help="Explicit world cache folder")
+    parser.add_argument("--raw", action="store_true", help="Write borderless raw map without poster frame")
+    parser.add_argument("--no-labels", action="store_true", help="Omit place names and summit heights")
+    parser.add_argument("--title", default=None, help="Custom poster title")
+    parser.add_argument("--build-dir", type=Path, default=REPO_ROOT / "build")
+    args = parser.parse_args()
+
+    exe = args.build_dir / "map-export"
+    if not exe.exists():
+        print("export-map: building map-export target...", file=sys.stderr)
+        subprocess.run(
+            ["cmake", "--build", str(args.build_dir), "--target", "map-export"],
+            check=True,
+        )
+
+    with tempfile.TemporaryDirectory(prefix="moppe-map-") as tmp:
+        ppm_path = Path(tmp) / "map.ppm"
+        meta_path = Path(tmp) / "map.json"
+        cmd = [
+            str(exe),
+            "--out", str(ppm_path),
+            "--meta", str(meta_path),
+            "--world-size", str(args.world_size),
+            "--seed", str(args.seed),
+            "--resolution", str(args.resolution),
+            "--profile", args.profile,
+            "--size", str(args.size),
+        ]
+        if args.region:
+            cmd += ["--region", args.region]
+        if args.cache_dir:
+            cmd += ["--cache-dir", str(args.cache_dir)]
+        if args.cache_path:
+            cmd += ["--cache-path", str(args.cache_path)]
+
+        subprocess.run(cmd, check=True)
+        sheet = Image.open(ppm_path).convert("RGB")
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+
+        if args.raw:
+            out_img = sheet
+        else:
+            out_img = render_poster(sheet, meta, args.title, labels=not args.no_labels)
+
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        out_img.save(args.output, format="PNG", optimize=True)
+        print(f"export-map: saved {out_img.width}x{out_img.height} PNG -> {args.output}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -3,11 +3,14 @@
 
 #include <moppe/map/surface.hh>
 #include <moppe/terrain/drainage.hh>
+#include <moppe/terrain/fine_terrain_cache.hh>
 #include <moppe/terrain/roads.hh>
 #include <moppe/terrain/trail.hh>
+#include <moppe/terrain/water_view.hh>
 #include <moppe/terrain/watercourse.hh>
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace moppe::game {
@@ -51,6 +54,24 @@ namespace moppe::game {
                     const terrain::RoadNetwork& roads,
                     terrain::SurfaceElevation sea_level,
                     int size);
+
+  // Paints a crisp local square sheet covering `[center - span/2, center +
+  // span/2]` at `size` pixels square, sampling refined fine terrain when
+  // available and smooth bicubic relief otherwise. Works both at startup and
+  // during play via compact `WaterView` and `forest_sampler`.
+  [[nodiscard]] ReliefMap paint_relief_region (
+    const map::SurfaceGeometry& surface,
+    const std::function<map::ForestCover (plan_position_t)>& forest_sampler,
+    const terrain::WaterView& water,
+    const terrain::RiverNetwork& rivers,
+    const terrain::TrailNetwork& trails,
+    const terrain::RoadNetwork& roads,
+    terrain::SurfaceElevation sea_level,
+    plan_position_t center,
+    meters_t span,
+    int size,
+    terrain::ElevationChange highest_above_sea,
+    const terrain::FineTerrainCache* fine_terrain = nullptr);
 }
 
 #endif

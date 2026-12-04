@@ -1723,11 +1723,29 @@ namespace moppe {
                             scale };
       };
 
-      // The picture, as rings of cells cut at the sheet's seams.
+      // The picture, as rings of cells cut at the sheet's seams. On large
+      // worlds, prefer the crisp local regional sheet when it covers the disc.
       hud_state (dl);
+      const auto wrap_chart_delta = [] (meters_t delta, meters_t period) {
+        meters_t d =
+          delta -
+          period * std::floor ((delta / period).numerical_value_in (one));
+        if (d > 0.5f * period)
+          d -= period;
+        return d;
+      };
+      const meters_t local_dcx = wrap_chart_delta (
+        x_of (chart.subject) - x_of (chart.local_center), period_x);
+      const meters_t local_dcz = wrap_chart_delta (
+        z_of (chart.subject) - z_of (chart.local_center), period_z);
+      const bool use_local =
+        chart.local_picture && chart.local_span > 0.0f * u::m &&
+        std::max (mp_units::abs (local_dcx), mp_units::abs (local_dcz)) +
+            m_chart_reach * 1.02f <=
+          0.5f * chart.local_span;
       const proportion_t light =
         0.62f * proportion[one] + 0.38f * clamp01 (chart.daylight);
-      dl.set_texture (chart.picture);
+      dl.set_texture (use_local ? chart.local_picture : chart.picture);
       dl.color (light.numerical_value_in (one) *
                   (0.90f + 0.10f * chart.daylight.numerical_value_in (one)),
                 light.numerical_value_in (one) *
@@ -1750,12 +1768,24 @@ namespace moppe {
           (plan_value (right).x () * sx - plan_value (ahead).x () * sy) / scale;
         const meters_t dz =
           (plan_value (right).z () * sx - plan_value (ahead).z () * sy) / scale;
-        return ChartCorner {
-          points_value (cx + sx),
-          points_value (cy + sy),
-          ((x_of (chart.subject) + dx) / period_x).numerical_value_in (one),
-          ((z_of (chart.subject) + dz) / period_z).numerical_value_in (one)
-        };
+        const proportion_t u =
+          (use_local
+             ? 0.5f +
+                 ((local_dcx + dx) / chart.local_span).numerical_value_in (one)
+             : ((x_of (chart.subject) + dx) / period_x)
+                 .numerical_value_in (one)) *
+          proportion[one];
+        const proportion_t v =
+          (use_local
+             ? 0.5f +
+                 ((local_dcz + dz) / chart.local_span).numerical_value_in (one)
+             : ((z_of (chart.subject) + dz) / period_z)
+                 .numerical_value_in (one)) *
+          proportion[one];
+        return ChartCorner { points_value (cx + sx),
+                             points_value (cy + sy),
+                             u.numerical_value_in (one),
+                             v.numerical_value_in (one) };
       };
       for (int ring = 0; ring < rings; ++ring) {
         const points_t inner = edge * ring / rings;
