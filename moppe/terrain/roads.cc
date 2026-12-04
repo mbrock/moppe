@@ -1,6 +1,7 @@
 #include <moppe/terrain/roads.hh>
 
 #include <moppe/correct_math.hh>
+#include <moppe/environment.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/torus.hh>
@@ -8,8 +9,10 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <iostream>
 #include <limits>
 #include <numbers>
 
@@ -254,6 +257,12 @@ namespace moppe::terrain {
       { -1, 2 },
       { -1, -2 },
     } };
+    // For each step k with displacement (dx, dy), opposite_step[k] is the step
+    // with (-dx, -dy). Used by backward searches to read the exact directed
+    // forward price mover.price[prev * steps.size() + k].
+    constexpr std::array<std::size_t, steps.size ()> opposite_step {
+      1, 0, 3, 2, 7, 6, 5, 4, 10, 11, 8, 9, 14, 15, 12, 13,
+    };
 
     Lattice read_lattice (const TerrainDomain& domain,
                           std::span<const SurfaceElevation> elevations,
@@ -267,17 +276,20 @@ namespace moppe::terrain {
       const meters_t source_x = domain.spacing_x ();
       const meters_t source_z = domain.spacing_z ();
       constexpr meters_t spacing = 20.0f * u::m;
+      // Keep the planning lattice within 2048 cells per side so 80+ km worlds
+      // stay within fixed memory (~4M nodes) while 10–40 km stay at 20 m.
+      constexpr int max_lattice_side = 2048;
       Lattice lattice;
       lattice.width =
         std::clamp (static_cast<int> (std::round (
                       static_cast<float> (source_width * source_x / spacing))),
                     std::min (8, source_width),
-                    source_width);
+                    std::min (source_width, max_lattice_side));
       lattice.height =
         std::clamp (static_cast<int> (std::round (
                       static_cast<float> (source_height * source_z / spacing))),
                     std::min (8, source_height),
-                    source_height);
+                    std::min (source_height, max_lattice_side));
       lattice.spacing_x = source_width * source_x / lattice.width;
       lattice.spacing_z = source_height * source_z / lattice.height;
       const std::size_t count =
@@ -640,8 +652,11 @@ namespace moppe::terrain {
                            meters_t run) {
       const auto [dx, dy] = steps[k];
       const std::size_t next = lattice.step_node (x, y, dx, dy);
-      meters_t step = mover.step (
-        lattice, node, next, run, lattice.earthwork[node * steps.size () + k]);
+      const meters_t ew =
+        mover.kind == Mover::Kind::Cart && !lattice.earthwork.empty ()
+          ? lattice.earthwork[node * steps.size () + k]
+          : 0.0f * u::m;
+      meters_t step = mover.step (lattice, node, next, run, ew);
       // A knight's move passes over two cells on its way: both must be
       // passable too, or it would cut the corner of a mire or a lake.
       if (step < unreachable && (std::abs (dx) == 2 || std::abs (dy) == 2)) {
@@ -804,6 +819,184 @@ namespace moppe::terrain {
       return std::move (scratch.result);
     }
 
+    // Backward single- or multi-seed Dijkstra using exact directed forward edge
+    // costs mover.price[prev * steps.size() + k], stopping as soon as any node
+    // with ways[node] == Built is popped. Since no optimal path from Built to a
+    // seed passes through another Built node, the reuse discount never applies
+    // on interior steps and this finds the exact same shortest path as a
+    // forward multi-source search from all Built nodes — while touching only a
+    // local disk around the seeds instead of flooding the entire road network.
+    // Returns the path ordered from the winning seed to the reached Built node
+    // (empty if unreachable).
+    std::vector<std::size_t> search_back_to_built (
+      SearchScratch& scratch,
+      const Lattice& lattice,
+      const std::vector<std::uint8_t>& ways,
+      std::span<const std::pair<std::size_t, meters_t>> seeds,
+      const Mover& mover) {
+      const int w = lattice.width;
+      const int h = lattice.height;
+      const std::uint8_t* way_data = ways.data ();
+      std::array<std::ptrdiff_t, steps.size ()> back_offsets;
+      for (std::size_t k = 0; k < steps.size (); ++k) {
+        const auto [dx, dy] = steps[opposite_step[k]];
+        back_offsets[k] = static_cast<std::ptrdiff_t> (dy) * w + dx;
+      }
+
+      scratch.reset ();
+      Search& result = scratch.result;
+      std::vector<std::uint32_t>& touched = scratch.touched;
+      MinHeap& open = scratch.open;
+      for (const auto& [seed, init_cost] : seeds) {
+        if (init_cost < result.cost[seed]) {
+          if (!(result.cost[seed] < unreachable))
+            touched.push_back (static_cast<std::uint32_t> (seed));
+          result.cost[seed] = init_cost;
+          result.from[seed] = static_cast<std::uint32_t> (seed);
+          open.push ({ init_cost, static_cast<std::uint32_t> (seed) });
+        }
+      }
+
+      std::size_t reached_built = lattice.size ();
+      const meters_t* prices = mover.price.data ();
+      const auto relax = [&] (std::uint32_t node,
+                              meters_t cost,
+                              std::size_t prev,
+                              std::size_t k) {
+        const meters_t step = prices[prev * steps.size () + k];
+        if (!(step < unreachable))
+          return;
+        const meters_t total = cost + step;
+        if (total < result.cost[prev]) {
+          if (!(result.cost[prev] < unreachable))
+            touched.push_back (static_cast<std::uint32_t> (prev));
+          result.cost[prev] = total;
+          result.from[prev] = node;
+          open.push ({ total, static_cast<std::uint32_t> (prev) });
+        }
+      };
+
+      while (!open.empty ()) {
+        const auto [cost, node] = open.pop ();
+        if (cost > result.cost[node])
+          continue;
+        if (way_data[node] == Built) {
+          reached_built = node;
+          break;
+        }
+        const int y = static_cast<int> (node) / w;
+        const int x = static_cast<int> (node) - y * w;
+        if (x >= 2 && x < w - 2 && y >= 2 && y < h - 2) {
+          const auto base_node = static_cast<std::ptrdiff_t> (node);
+          for (std::size_t k = 0; k < steps.size (); ++k)
+            relax (node,
+                   cost,
+                   static_cast<std::size_t> (base_node + back_offsets[k]),
+                   k);
+        } else {
+          for (std::size_t k = 0; k < steps.size (); ++k) {
+            const auto [bdx, bdy] = steps[opposite_step[k]];
+            relax (node, cost, lattice.step_node (x, y, bdx, bdy), k);
+          }
+        }
+      }
+
+      if (reached_built == lattice.size ())
+        return {};
+      std::vector<std::size_t> path;
+      std::size_t cur = reached_built;
+      path.push_back (cur);
+      while (result.from[cur] != cur) {
+        cur = result.from[cur];
+        path.push_back (cur);
+      }
+      std::ranges::reverse (path);
+      return path;
+    }
+
+    // Forward fresh-terrain Dijkstra from a single origin confined to nodes
+    // within Euclidean torus distance `max_radius` of `origin`. Any path whose
+    // total length is < max_radius can never leave that disk (triangle
+    // inequality).
+    template <typename Stop>
+    void search_into_disk (SearchScratch& scratch,
+                           const Lattice& lattice,
+                           std::size_t origin,
+                           meters_t max_radius,
+                           const Mover& mover,
+                           Stop&& stop) {
+      const int w = lattice.width;
+      const int h = lattice.height;
+      const int ox = lattice.x (origin);
+      const int oy = lattice.y (origin);
+      const meters_t sx = lattice.spacing_x;
+      const meters_t sz = lattice.spacing_z;
+      const square_meters_t r2 = max_radius * max_radius;
+      const int max_dx = static_cast<int> (std::ceil (
+        static_cast<float> (max_radius / std::max (sx, 1e-3f * u::m))));
+      const int max_dy = static_cast<int> (std::ceil (
+        static_cast<float> (max_radius / std::max (sz, 1e-3f * u::m))));
+      std::array<std::ptrdiff_t, steps.size ()> offsets;
+      for (std::size_t k = 0; k < steps.size (); ++k)
+        offsets[k] =
+          static_cast<std::ptrdiff_t> (steps[k][1]) * w + steps[k][0];
+
+      scratch.reset ();
+      Search& result = scratch.result;
+      std::vector<std::uint32_t>& touched = scratch.touched;
+      MinHeap& open = scratch.open;
+      touched.push_back (static_cast<std::uint32_t> (origin));
+      result.cost[origin] = 0.0f * u::m;
+      result.from[origin] = static_cast<std::uint32_t> (origin);
+      open.push ({ 0.0f * u::m, static_cast<std::uint32_t> (origin) });
+
+      const auto inside = [&] (int nx, int ny) {
+        const int dx = lattice.delta (ox, nx, w);
+        if (std::abs (dx) > max_dx)
+          return false;
+        const int dy = lattice.delta (oy, ny, h);
+        if (std::abs (dy) > max_dy)
+          return false;
+        const meters_t fx = dx * sx;
+        const meters_t fz = dy * sz;
+        return fx * fx + fz * fz < r2;
+      };
+
+      while (!open.empty ()) {
+        const auto [cost, node] = open.pop ();
+        if (cost > result.cost[node])
+          continue;
+        if (stop (cost, node))
+          break;
+        const int y = static_cast<int> (node) / w;
+        const int x = static_cast<int> (node) - y * w;
+        const meters_t* price_row =
+          mover.price.data () + static_cast<std::size_t> (node) * steps.size ();
+        const bool interior = x >= 2 && x < w - 2 && y >= 2 && y < h - 2;
+        for (std::size_t k = 0; k < steps.size (); ++k) {
+          const meters_t base = price_row[k];
+          if (!(base < unreachable))
+            continue;
+          const std::size_t next =
+            interior ? static_cast<std::size_t> (
+                         static_cast<std::ptrdiff_t> (node) + offsets[k])
+                     : lattice.step_node (x, y, steps[k][0], steps[k][1]);
+          const int ny = static_cast<int> (next) / w;
+          const int nx = static_cast<int> (next) - ny * w;
+          if (!inside (nx, ny))
+            continue;
+          const meters_t reached = cost + base;
+          if (reached < result.cost[next]) {
+            if (!(result.cost[next] < unreachable))
+              touched.push_back (static_cast<std::uint32_t> (next));
+            result.cost[next] = reached;
+            result.from[next] = node;
+            open.push ({ reached, static_cast<std::uint32_t> (next) });
+          }
+        }
+      }
+    }
+
     // From a reached node back to the source the search came from.
     std::vector<std::size_t> trace (const Search& found, std::size_t node) {
       std::vector<std::size_t> path { node };
@@ -814,8 +1007,25 @@ namespace moppe::terrain {
       return path;
     }
 
+    // Scale factor relative to the reference 10 km x 10 km (100 km^2) world:
+    // 1.0 up to 100 km^2, growing as sqrt(area / 100 km^2) (= side / 10 km) on
+    // larger continents so place counts scale linearly with side length rather
+    // than exploding quadratically.
+    scale_factor_t world_scale (const Lattice& lattice) {
+      const square_meters_t area =
+        lattice.width * lattice.spacing_x * lattice.height * lattice.spacing_z;
+      const auto ratio = area / (100.0f * square_kilometre);
+      return (ratio > 1.0f * one ? std::sqrt (static_cast<float> (ratio))
+                                 : 1.0f) *
+             scale_factor[one];
+    }
+
+    scale_factor_t spacing_factor (scale_factor_t scale) {
+      return std::sqrt (static_cast<float> (scale)) * scale_factor[one];
+    }
+
     // The cheapest way once round the world from `source` back to it, the
-    // way round `axis` (0 across x, 1 across z) and back: a search over two
+    // way round `axis` (0 across x, 1 across z) and back: an A* search over two
     // copies of the lattice joined end to end round that axis, where a step
     // over the seam passes from one copy to the other, from the source on
     // the first to the source on the second. Its nodes in order, the source
@@ -833,6 +1043,39 @@ namespace moppe::terrain {
       const bool is_cart = mover.kind == Mover::Kind::Cart;
       const proportion_t reuse = mover.reuse;
       const std::uint8_t* way_data = ways.data ();
+      const int sx = lattice.x (source);
+      const int sy = lattice.y (source);
+      const meters_t spx = lattice.spacing_x;
+      const meters_t spz = lattice.spacing_z;
+      std::size_t reused_nodes = 0;
+      for (std::size_t i = 0; i < size && reused_nodes <= 1; ++i)
+        if (is_cart ? way_data[i] == Built : way_data[i] != None)
+          ++reused_nodes;
+      const meters_t max_step_run =
+        std::max (hypot (plan_displacement (2.0f * spx, spz)),
+                  hypot (plan_displacement (spx, 2.0f * spz)));
+      const proportion_t h_scale =
+        reused_nodes <= 1 ? 1.0f * proportion[one] : reuse;
+      const meters_t h_margin =
+        reused_nodes <= 1 ? 2.0f * max_step_run : 0.0f * u::m;
+      const auto heuristic = [&] (int nx, int ny, std::size_t lap) -> meters_t {
+        const meters_t dx_t = std::abs (lattice.delta (nx, sx, w)) * spx;
+        const meters_t dy_t = std::abs (lattice.delta (ny, sy, h)) * spz;
+        meters_t dist = 0.0f * u::m;
+        if (lap == 1) {
+          dist = hypot (plan_displacement (dx_t, dy_t));
+        } else if (axis == 0) {
+          const meters_t dx_need =
+            std::min (nx + (w - sx), (w - nx) + sx) * spx;
+          dist = hypot (plan_displacement (dx_need, dy_t));
+        } else {
+          const meters_t dy_need =
+            std::min (ny + (h - sy), (h - ny) + sy) * spz;
+          dist = hypot (plan_displacement (dx_t, dy_need));
+        }
+        return std::max (0.0f * u::m, meters_t (dist * h_scale) - h_margin);
+      };
+
       std::array<std::ptrdiff_t, steps.size ()> offsets;
       for (std::size_t k = 0; k < steps.size (); ++k)
         offsets[k] =
@@ -840,14 +1083,67 @@ namespace moppe::terrain {
 
       std::vector<meters_t> cost (2 * size, unreachable);
       std::vector<std::uint32_t> from (2 * size);
-      MinHeap open;
+      struct AStarEntry {
+        meters_t f;
+        meters_t g;
+        std::uint32_t node;
+        bool operator< (const AStarEntry& other) const {
+          if (f != other.f)
+            return f < other.f;
+          if (g != other.g)
+            return g < other.g;
+          return node < other.node;
+        }
+      };
+      std::vector<AStarEntry> open;
       open.reserve (std::min<std::size_t> (size, 65536));
+      const auto push = [&] (AStarEntry item) {
+        std::size_t i = open.size ();
+        open.push_back (item);
+        while (i > 0) {
+          const std::size_t parent = (i - 1) >> 2;
+          if (!(item < open[parent]))
+            break;
+          open[i] = open[parent];
+          i = parent;
+        }
+        open[i] = item;
+      };
+      const auto pop = [&] () -> AStarEntry {
+        const AStarEntry top = open[0];
+        const AStarEntry last = open.back ();
+        open.pop_back ();
+        const std::size_t n = open.size ();
+        if (n > 0) {
+          std::size_t i = 0;
+          for (;;) {
+            const std::size_t first = (i << 2) + 1;
+            if (first >= n)
+              break;
+            std::size_t best = first;
+            const std::size_t end = std::min (first + 4, n);
+            for (std::size_t c = first + 1; c < end; ++c)
+              if (open[c] < open[best])
+                best = c;
+            if (!(open[best] < last))
+              break;
+            open[i] = open[best];
+            i = best;
+          }
+          open[i] = last;
+        }
+        return top;
+      };
+
       const std::size_t target = source + size;
       cost[source] = 0.0f * u::m;
       from[source] = static_cast<std::uint32_t> (source);
-      open.push ({ 0.0f * u::m, static_cast<std::uint32_t> (source) });
+      push ({ heuristic (sx, sy, 0),
+              0.0f * u::m,
+              static_cast<std::uint32_t> (source) });
       while (!open.empty ()) {
-        const auto [reached_cost, lifted] = open.pop ();
+        const auto [f_cost, reached_cost, lifted] = pop ();
+        (void)f_cost;
         if (reached_cost > cost[lifted])
           continue;
         if (lifted == target)
@@ -864,6 +1160,7 @@ namespace moppe::terrain {
           if (!(base < unreachable))
             continue;
           std::size_t base_next;
+          std::size_t next_lap = lap;
           std::size_t next;
           if (interior) {
             base_next = static_cast<std::size_t> (
@@ -872,8 +1169,8 @@ namespace moppe::terrain {
           } else {
             const int along = axis == 0 ? x + steps[k][0] : y + steps[k][1];
             base_next = lattice.step_node (x, y, steps[k][0], steps[k][1]);
-            next = base_next +
-                   size * ((along < 0 || along >= period) ? 1 - lap : lap);
+            next_lap = (along < 0 || along >= period) ? 1 - lap : lap;
+            next = base_next + size * next_lap;
           }
           const std::uint8_t way = way_data[base_next];
           const bool reused = is_cart ? way == Built : way != None;
@@ -882,7 +1179,11 @@ namespace moppe::terrain {
           if (reached < cost[next]) {
             cost[next] = reached;
             from[next] = lifted;
-            open.push ({ reached, static_cast<std::uint32_t> (next) });
+            const int ny = static_cast<int> (base_next) / w;
+            const int nx = static_cast<int> (base_next) - ny * w;
+            push ({ reached + heuristic (nx, ny, next_lap),
+                    reached,
+                    static_cast<std::uint32_t> (next) });
           }
         }
       }
@@ -1123,12 +1424,15 @@ namespace moppe::terrain {
 
     std::vector<Sanctuary> site_sanctuaries (const Lattice& lattice,
                                              SurfaceElevation sea_level) {
-      // The highest node of each 200 m block, and those blocks higher than
-      // every other within a kilometre: the summits.
-      const int block =
-        std::max (1,
-                  static_cast<int> (std::lround (
-                    static_cast<float> (200.0f * u::m / lattice.spacing_x))));
+      const scale_factor_t scale = world_scale (lattice);
+      const scale_factor_t spacing_scale = spacing_factor (scale);
+      // The highest node of each 200 m block (widening gently on >10 km
+      // worlds), and those blocks higher than every other within five blocks:
+      // the summits.
+      const int block = std::max (
+        1,
+        static_cast<int> (std::lround (static_cast<float> (
+          meters_t (200.0f * u::m * spacing_scale) / lattice.spacing_x))));
       const int across = std::max (1, lattice.width / block);
       const int down = std::max (1, lattice.height / block);
       std::vector<std::size_t> tops (static_cast<std::size_t> (across) * down,
@@ -1220,7 +1524,11 @@ namespace moppe::terrain {
         lattice.width * lattice.spacing_x * lattice.height * lattice.spacing_z;
       const std::size_t limit = static_cast<std::size_t> (std::max (
         2.0f,
-        std::round (static_cast<float> (area / square_kilometre / 12.0f))));
+        std::round (area <= 100.0f * square_kilometre
+                      ? static_cast<float> (area / square_kilometre / 12.0f)
+                      : static_cast<float> (8.0f * scale))));
+      const meters_t min_apart = meters_t (1400.0f * u::m * spacing_scale);
+      const meters_t sight_reach = meters_t (6000.0f * u::m * spacing_scale);
       constexpr proportion_t alone = 0.35f * proportion[one];
       std::vector<Sanctuary> kept;
       std::vector<bool> taken (sites.size (), false);
@@ -1236,10 +1544,10 @@ namespace moppe::terrain {
           bool answered = kept.empty ();
           for (const Sanctuary& other : kept) {
             const meters_t apart = lattice.distance (site.node, other.node);
-            crowded = crowded || apart < 1400.0f * u::m;
+            crowded = crowded || apart < min_apart;
             answered =
               answered ||
-              (apart < 6000.0f * u::m &&
+              (apart < sight_reach &&
                sees (lattice, site.node, 4.0f * u::m, other.node, 4.0f * u::m));
           }
           const scale_factor_t worth = quantity_cast<scale_factor> (
@@ -1310,10 +1618,19 @@ namespace moppe::terrain {
       const square_meters_t node_area = lattice.spacing_x * lattice.spacing_z;
       const square_meters_t world_area =
         static_cast<float> (lattice.size ()) * node_area;
+      const scale_factor_t scale = world_scale (lattice);
       const std::size_t limit = static_cast<std::size_t> (
         std::max (2.0f,
-                  std::round (static_cast<float> (world_area /
-                                                  square_kilometre / 10.0f))));
+                  std::round (world_area <= 100.0f * square_kilometre
+                                ? static_cast<float> (world_area /
+                                                      square_kilometre / 10.0f)
+                                : static_cast<float> (10.0f * scale))));
+      // On worlds larger than 10 km, space lake outlets out so adjacent
+      // flood-basin puddles never pile multiple hamlets on the same shore.
+      const meters_t min_apart =
+        world_area > 100.0f * square_kilometre
+          ? meters_t (400.0f * u::m * spacing_factor (scale))
+          : 0.0f * u::m;
       std::vector<std::size_t> outlets;
       for (const Lake& lake : lakes) {
         if (outlets.size () >= limit)
@@ -1322,8 +1639,20 @@ namespace moppe::terrain {
           static_cast<float> (lake.cells) * node_area;
         if (lake.outlet_area >= 0.0f * u::m * u::m &&
             (area >= 4.0e4f * u::m * u::m ||
-             (area >= 8.0e3f * u::m * u::m && lake.outlet_area >= river_area)))
-          outlets.push_back (lake.outlet);
+             (area >= 8.0e3f * u::m * u::m &&
+              lake.outlet_area >= river_area))) {
+          bool crowded = false;
+          for (const std::size_t kept : outlets) {
+            if (kept == lake.outlet ||
+                (min_apart > 0.0f * u::m &&
+                 lattice.distance (kept, lake.outlet) < min_apart)) {
+              crowded = true;
+              break;
+            }
+          }
+          if (!crowded)
+            outlets.push_back (lake.outlet);
+        }
       }
       return outlets;
     }
@@ -2126,13 +2455,35 @@ namespace moppe::terrain {
                           SurfaceElevation sea_level,
                           std::uint32_t seed) {
     MOPPE_PROFILE_ZONE ("plan_roads");
-    const Lattice lattice = read_lattice (
+    const bool log_timings =
+      moppe::environment ("MOPPE_ROAD_TIMINGS") != nullptr;
+    using Clock = std::chrono::steady_clock;
+    auto stage_start = Clock::now ();
+    const auto log_stage = [&] (const char* name, std::size_t extra = 0) {
+      if (!log_timings)
+        return;
+      const auto now = Clock::now ();
+      const double s =
+        std::chrono::duration<double> (now - stage_start).count ();
+      stage_start = now;
+      std::cerr << "moppe: plan_roads[" << name << "]: " << s << "s";
+      if (extra > 0)
+        std::cerr << " (n=" << extra << ")";
+      std::cerr << std::endl;
+    };
+    Lattice lattice = read_lattice (
       domain, elevations, flood, drainage, ground, river_area, sea_level);
+    log_stage ("read_lattice", lattice.size ());
     Planner planner {
       lattice, std::vector<std::uint8_t> (lattice.size (), None), {}, {}
     };
     const Mover cart { lattice, Mover::Kind::Cart, 0.3f * proportion[one] };
+    // Earthwork is only read when pricing cart steps; drop it before building
+    // the walker and running searches so peak RAM stays tight on large worlds.
+    lattice.earthwork.clear ();
+    lattice.earthwork.shrink_to_fit ();
     const Mover walker { lattice, Mover::Kind::Walker, 0.5f * proportion[one] };
+    log_stage ("movers");
 
     // The trailhead roots the network.
     std::size_t trailhead =
@@ -2208,27 +2559,35 @@ namespace moppe::terrain {
         planner.network.places.push_back (
           planner.place (RoadPlace::Kind::Landing, best));
     }
+    log_stage ("landing+round");
 
     SearchScratch road_scratch (lattice.size ());
-    for (const std::size_t outlet : lake_outlets (lattice, river_area)) {
-      search_into (
-        road_scratch,
-        lattice,
-        &planner.ways,
-        planner.built (),
-        cart,
-        [&] (meters_t, std::uint32_t node) { return node == outlet; });
-      if (planner.connect (outlet, road_scratch.result))
+    const auto outlets = lake_outlets (lattice, river_area);
+    log_stage ("find_outlets", outlets.size ());
+    for (const std::size_t outlet : outlets) {
+      const std::array<std::pair<std::size_t, meters_t>, 1> seed { {
+        { outlet, 0.0f * u::m },
+      } };
+      const std::vector<std::size_t> path =
+        search_back_to_built (road_scratch, lattice, planner.ways, seed, cart);
+      if (!path.empty ()) {
+        planner.lay (path, Road::Kind::Road);
         planner.network.places.push_back (
           planner.place (RoadPlace::Kind::LakeOutlet, outlet));
+      }
     }
+    log_stage ("connect_outlets", outlets.size ());
 
     // Each sanctuary is reached by a road to the foot of its climb and a
     // footpath up: the foot is where building road on stops paying for
     // itself against walking.
     std::vector<std::size_t> sanctuaries;
+    std::vector<std::size_t> sanctuary_feet;
     SearchScratch foot_scratch (lattice.size ());
-    for (const Sanctuary& site : site_sanctuaries (lattice, sea_level)) {
+    std::vector<std::pair<std::size_t, meters_t>> foot_seeds;
+    const auto sanctuary_sites = site_sanctuaries (lattice, sea_level);
+    log_stage ("site_sanctuaries", sanctuary_sites.size ());
+    for (const Sanctuary& site : sanctuary_sites) {
       meters_t built_bound = unreachable;
       search_into (foot_scratch,
                    lattice,
@@ -2243,55 +2602,45 @@ namespace moppe::terrain {
                      return false;
                    });
       const Search& on_foot = foot_scratch.result;
-      std::size_t foot = lattice.size ();
-      meters_t best = unreachable;
-      search_into (road_scratch,
-                   lattice,
-                   &planner.ways,
-                   planner.built (),
-                   cart,
-                   [&] (meters_t cost, std::uint32_t node) {
-                     if (cost > best)
-                       return true;
-                     if (on_foot.cost[node] < unreachable) {
-                       const meters_t total = cost + 3.0f * on_foot.cost[node];
-                       if (total < best || (total == best && node < foot)) {
-                         best = total;
-                         foot = node;
-                       }
-                     }
-                     return false;
-                   });
-      if (foot == lattice.size ())
+      foot_seeds.clear ();
+      foot_seeds.reserve (foot_scratch.touched.size ());
+      for (const std::uint32_t node : foot_scratch.touched)
+        if (on_foot.cost[node] < unreachable)
+          foot_seeds.push_back ({ node, 3.0f * on_foot.cost[node] });
+      const std::vector<std::size_t> road_path = search_back_to_built (
+        road_scratch, lattice, planner.ways, foot_seeds, cart);
+      if (road_path.empty ())
         continue;
-      planner.connect (foot, road_scratch.result);
+      const std::size_t foot = road_path.front ();
+      planner.lay (road_path, Road::Kind::Road);
       std::vector<std::size_t> climb = trace (on_foot, foot);
       if (climb.size () >= 2)
         planner.lay (climb, Road::Kind::Footpath);
       sanctuaries.push_back (planner.network.places.size ());
+      sanctuary_feet.push_back (foot);
       planner.network.places.push_back (
         planner.place (RoadPlace::Kind::Sanctuary, site.node));
     }
+    log_stage ("connect_sanctuaries", sanctuaries.size ());
 
     // A tree of roads makes long ways round between neighbours. Where the
     // network's way between two places near each other is more than twice
     // as long as a road straight between them would be, build that road,
     // a few times over, the worst first (Emilien et al. 2012's cycles).
+    const scale_factor_t scale = world_scale (lattice);
+    const scale_factor_t spacing_scale = spacing_factor (scale);
+    const meters_t shortcut_pair_reach =
+      std::min (12000.0f * u::m, meters_t (5000.0f * u::m * spacing_scale));
+    const meters_t shortcut_direct_limit =
+      std::min (11000.0f * u::m, meters_t (4500.0f * u::m * spacing_scale));
     std::vector<std::size_t> ends;
+    ends.reserve (planner.network.places.size ());
+    std::size_t sanctuary_cursor = 0;
     for (const RoadPlace& place : planner.network.places) {
       std::size_t node = node_at (lattice, place.at);
-      if (place.kind == RoadPlace::Kind::Sanctuary) {
-        // A sanctuary's road ends at its foot: the nearest built node.
-        std::size_t best = node;
-        meters_t nearest = unreachable;
-        for (std::size_t other = 0; other < lattice.size (); ++other)
-          if (planner.ways[other] == Built &&
-              lattice.distance (node, other) < nearest) {
-            nearest = lattice.distance (node, other);
-            best = other;
-          }
-        node = best;
-      }
+      if (place.kind == RoadPlace::Kind::Sanctuary &&
+          sanctuary_cursor < sanctuary_feet.size ())
+        node = sanctuary_feet[sanctuary_cursor++];
       ends.push_back (node);
     }
     struct DirectCandidate {
@@ -2318,7 +2667,8 @@ namespace moppe::terrain {
             if (j == i || ends[j] == ends[i] ||
                 torus_distance (lattice,
                                 planner.network.places[i],
-                                planner.network.places[j]) > 5000.0f * u::m)
+                                planner.network.places[j]) >
+                  shortcut_pair_reach)
               continue;
             near_js.push_back (j);
             if (!target_mask[ends[j]]) {
@@ -2328,19 +2678,19 @@ namespace moppe::terrain {
           }
           if (remaining == 0)
             continue;
-          search_into (scratch,
-                       lattice,
-                       nullptr,
-                       { ends[i] },
-                       cart,
-                       [&] (meters_t, std::uint32_t node) {
-                         if (target_mask[node]) {
-                           target_mask[node] = 0;
-                           if (--remaining == 0)
-                             return true;
-                         }
-                         return false;
-                       });
+          search_into_disk (scratch,
+                            lattice,
+                            ends[i],
+                            shortcut_direct_limit,
+                            cart,
+                            [&] (meters_t, std::uint32_t node) {
+                              if (target_mask[node]) {
+                                target_mask[node] = 0;
+                                if (--remaining == 0)
+                                  return true;
+                              }
+                              return false;
+                            });
           for (const std::size_t j : near_js)
             target_mask[ends[j]] = 0;
           const Search& fresh = scratch.result;
@@ -2349,12 +2699,13 @@ namespace moppe::terrain {
               continue;
             std::vector<std::size_t> path = trace (fresh, ends[j]);
             const meters_t direct = path_length (lattice, path);
-            if (direct < 4500.0f * u::m)
+            if (direct < shortcut_direct_limit)
               direct_candidates[i].push_back ({ j, direct, std::move (path) });
           }
         }
       });
     }
+    log_stage ("direct_candidates", ends.size ());
     const auto runs = step_runs (lattice);
     const int lattice_w = lattice.width;
     const int lattice_h = lattice.height;
@@ -2370,6 +2721,7 @@ namespace moppe::terrain {
       std::vector<Shortcut> best (ends.size ());
       parallel_for (ends.size (), 1, [&] (std::size_t begin, std::size_t end) {
         std::vector<meters_t> along_cost (lattice.size (), unreachable);
+        std::vector<std::uint8_t> target_mask (lattice.size (), 0);
         std::vector<std::uint32_t> touched;
         MinHeap open;
         for (std::size_t i = begin; i < end; ++i) {
@@ -2379,6 +2731,14 @@ namespace moppe::terrain {
             along_cost[node] = unreachable;
           touched.clear ();
           open.data.clear ();
+          std::size_t remaining = 0;
+          for (const DirectCandidate& candidate : direct_candidates[i]) {
+            const std::size_t target = ends[candidate.j];
+            if (!target_mask[target]) {
+              target_mask[target] = 1;
+              ++remaining;
+            }
+          }
           along_cost[ends[i]] = 0.0f * u::m;
           touched.push_back (static_cast<std::uint32_t> (ends[i]));
           open.push ({ 0.0f * u::m, static_cast<std::uint32_t> (ends[i]) });
@@ -2386,6 +2746,11 @@ namespace moppe::terrain {
             const auto [cost, node] = open.pop ();
             if (cost > along_cost[node])
               continue;
+            if (target_mask[node]) {
+              target_mask[node] = 0;
+              if (--remaining == 0)
+                break;
+            }
             const int y = static_cast<int> (node) / lattice_w;
             const int x = static_cast<int> (node) - y * lattice_w;
             const bool interior =
@@ -2411,6 +2776,7 @@ namespace moppe::terrain {
             }
           }
           for (const DirectCandidate& candidate : direct_candidates[i]) {
+            target_mask[ends[candidate.j]] = 0;
             const meters_t travelled = along_cost[ends[candidate.j]];
             const scale_factor_t ratio = quantity_cast<scale_factor> (
               travelled / std::max (candidate.direct, 1.0f * u::m));
@@ -2427,12 +2793,14 @@ namespace moppe::terrain {
         break;
       planner.lay (worst->path, Road::Kind::Road);
     }
+    log_stage ("cycle_closing");
 
+    const meters_t sight_reach = meters_t (6000.0f * u::m * spacing_scale);
     for (std::size_t a = 0; a < sanctuaries.size (); ++a)
       for (std::size_t b = a + 1; b < sanctuaries.size (); ++b) {
         const RoadPlace& one = planner.network.places[sanctuaries[a]];
         const RoadPlace& two = planner.network.places[sanctuaries[b]];
-        if (torus_distance (lattice, one, two) < 6000.0f * u::m &&
+        if (torus_distance (lattice, one, two) < sight_reach &&
             sees (lattice,
                   node_at (lattice, one.at),
                   4.0f * u::m,
@@ -2468,85 +2836,137 @@ namespace moppe::terrain {
     std::vector<RoadPlace>& places = planner.network.places;
     std::vector<Road>& roads = planner.network.roads;
     constexpr age_t never = infinite * years;
-    std::vector<bool> lived_on (roads.size (), false);
-    std::vector<age_t> last_used (roads.size (), never);
-    Search along { std::vector<meters_t> (lattice.size (), unreachable),
-                   std::vector<std::uint32_t> (lattice.size ()) };
-    std::vector<std::uint32_t> touched;
-    MinHeap open;
-    for (std::size_t i = 0; i < places.size (); ++i) {
-      const std::size_t from = node_at (lattice, places[i].at);
-      for (const std::uint32_t node : touched)
-        along.cost[node] = unreachable;
-      touched.clear ();
-      open.data.clear ();
-      along.cost[from] = 0.0f * u::m;
-      along.from[from] = static_cast<std::uint32_t> (from);
-      touched.push_back (static_cast<std::uint32_t> (from));
-      open.push ({ 0.0f * u::m, static_cast<std::uint32_t> (from) });
-      while (!open.empty ()) {
-        const auto [cost, node] = open.pop ();
-        if (cost > along.cost[node])
-          continue;
-        const int y = static_cast<int> (node) / lattice_w;
-        const int x = static_cast<int> (node) - y * lattice_w;
-        const bool interior =
-          x >= 2 && x < lattice_w - 2 && y >= 2 && y < lattice_h - 2;
-        for (std::size_t k = 0; k < steps.size (); ++k) {
-          const std::size_t next =
-            interior
-              ? static_cast<std::size_t> (static_cast<std::ptrdiff_t> (node) +
-                                          lattice_offsets[k])
-              : lattice.step_node (x, y, steps[k][0], steps[k][1]);
-          if (planner.ways[next] == None)
-            continue;
-          // A footpath is slower: its length counts twice.
-          const meters_t reached =
-            cost + (planner.ways[next] == Path ? 2.0f : 1.0f) *
-                     (lattice_w > 4 && lattice_h > 4
-                        ? runs[k]
-                        : lattice.distance (node, next));
-          if (reached < along.cost[next]) {
-            if (!(along.cost[next] < unreachable))
-              touched.push_back (static_cast<std::uint32_t> (next));
-            along.cost[next] = reached;
-            along.from[next] = node;
-            open.push ({ reached, static_cast<std::uint32_t> (next) });
+    std::vector<std::size_t> place_nodes (places.size ());
+    for (std::size_t i = 0; i < places.size (); ++i)
+      place_nodes[i] = node_at (lattice, places[i].at);
+    std::vector<std::size_t> unheld_roads;
+    for (std::size_t r = 0; r < roads.size (); ++r)
+      if (!held_alone[r])
+        unheld_roads.push_back (r);
+    struct TrafficAccum {
+      std::vector<std::uint32_t> traffic;
+      std::vector<age_t> age;
+      std::vector<bool> lived_on;
+      std::vector<age_t> last_used;
+    };
+    const std::size_t traffic_workers =
+      std::min (parallel_width (), std::max<std::size_t> (1, places.size ()));
+    std::vector<TrafficAccum> accums (traffic_workers);
+    for (TrafficAccum& acc : accums) {
+      acc.traffic.assign (roads.size (), 0);
+      acc.age.assign (roads.size (), 0.0f * years);
+      acc.lived_on.assign (roads.size (), false);
+      acc.last_used.assign (roads.size (), never);
+    }
+    std::atomic<std::size_t> next_place { 0 };
+    parallel_for (traffic_workers, 1, [&] (std::size_t worker, std::size_t) {
+      TrafficAccum& acc = accums[worker];
+      Search along { std::vector<meters_t> (lattice.size (), unreachable),
+                     std::vector<std::uint32_t> (lattice.size ()) };
+      std::vector<std::uint8_t> target_mask (lattice.size (), 0);
+      std::vector<std::uint32_t> touched;
+      std::vector<bool> taken (roads.size (), false);
+      MinHeap open;
+      for (;;) {
+        const std::size_t i =
+          next_place.fetch_add (1, std::memory_order_relaxed);
+        if (i + 1 >= places.size ())
+          break;
+        const std::size_t from = place_nodes[i];
+        for (const std::uint32_t node : touched)
+          along.cost[node] = unreachable;
+        touched.clear ();
+        open.data.clear ();
+        std::size_t remaining = 0;
+        for (std::size_t j = i + 1; j < places.size (); ++j) {
+          const std::size_t to = place_nodes[j];
+          if (!target_mask[to]) {
+            target_mask[to] = 1;
+            ++remaining;
           }
         }
-      }
-      for (std::size_t j = i + 1; j < places.size (); ++j) {
-        const std::size_t to = node_at (lattice, places[j].at);
-        if (!(along.cost[to] < unreachable))
-          continue;
-        const age_t since = std::min (places[i].founded, places[j].founded);
-        const bool alive = places[i].abandoned == 0.0f * years &&
-                           places[j].abandoned == 0.0f * years;
-        const age_t ended = std::max (places[i].abandoned, places[j].abandoned);
-        const std::vector<std::size_t> path = trace (along, to);
-        std::vector<bool> taken (roads.size (), false);
-        for (const std::size_t node : path)
-          if (holder[node] < roads.size ())
-            taken[holder[node]] = true;
-        // A short way between two others may hold no node alone; a
-        // journey through all its nodes goes along it.
-        for (std::size_t r = 0; r < roads.size (); ++r)
-          if (!held_alone[r])
+        along.cost[from] = 0.0f * u::m;
+        along.from[from] = static_cast<std::uint32_t> (from);
+        touched.push_back (static_cast<std::uint32_t> (from));
+        open.push ({ 0.0f * u::m, static_cast<std::uint32_t> (from) });
+        while (!open.empty ()) {
+          const auto [cost, node] = open.pop ();
+          if (cost > along.cost[node])
+            continue;
+          if (target_mask[node]) {
+            target_mask[node] = 0;
+            if (--remaining == 0)
+              break;
+          }
+          const int y = static_cast<int> (node) / lattice_w;
+          const int x = static_cast<int> (node) - y * lattice_w;
+          const bool interior =
+            x >= 2 && x < lattice_w - 2 && y >= 2 && y < lattice_h - 2;
+          for (std::size_t k = 0; k < steps.size (); ++k) {
+            const std::size_t next =
+              interior
+                ? static_cast<std::size_t> (static_cast<std::ptrdiff_t> (node) +
+                                            lattice_offsets[k])
+                : lattice.step_node (x, y, steps[k][0], steps[k][1]);
+            if (planner.ways[next] == None)
+              continue;
+            // A footpath is slower: its length counts twice.
+            const meters_t reached =
+              cost + (planner.ways[next] == Path ? 2.0f : 1.0f) *
+                       (lattice_w > 4 && lattice_h > 4
+                          ? runs[k]
+                          : lattice.distance (node, next));
+            if (reached < along.cost[next]) {
+              if (!(along.cost[next] < unreachable))
+                touched.push_back (static_cast<std::uint32_t> (next));
+              along.cost[next] = reached;
+              along.from[next] = node;
+              open.push ({ reached, static_cast<std::uint32_t> (next) });
+            }
+          }
+        }
+        for (std::size_t j = i + 1; j < places.size (); ++j) {
+          const std::size_t to = place_nodes[j];
+          target_mask[to] = 0;
+          if (!(along.cost[to] < unreachable))
+            continue;
+          const age_t since = std::min (places[i].founded, places[j].founded);
+          const bool alive = places[i].abandoned == 0.0f * years &&
+                             places[j].abandoned == 0.0f * years;
+          const age_t ended =
+            std::max (places[i].abandoned, places[j].abandoned);
+          const std::vector<std::size_t> path = trace (along, to);
+          std::ranges::fill (taken, false);
+          for (const std::size_t node : path)
+            if (holder[node] < roads.size ())
+              taken[holder[node]] = true;
+          // A short way between two others may hold no node alone; a
+          // journey through all its nodes goes along it.
+          for (const std::size_t r : unheld_roads)
             taken[r] = std::ranges::all_of (
               planner.road_nodes[r], [&] (std::size_t node) {
                 return std::ranges::find (path, node) != path.end ();
               });
-        for (std::size_t r = 0; r < roads.size (); ++r) {
-          if (!taken[r])
-            continue;
-          Road& road = roads[r];
-          ++road.traffic;
-          road.age = std::max (road.age, since);
-          lived_on[r] = lived_on[r] || alive;
-          last_used[r] = std::min (last_used[r], ended);
+          for (std::size_t r = 0; r < roads.size (); ++r) {
+            if (!taken[r])
+              continue;
+            ++acc.traffic[r];
+            acc.age[r] = std::max (acc.age[r], since);
+            acc.lived_on[r] = acc.lived_on[r] || alive;
+            acc.last_used[r] = std::min (acc.last_used[r], ended);
+          }
         }
       }
-    }
+    });
+    std::vector<bool> lived_on (roads.size (), false);
+    std::vector<age_t> last_used (roads.size (), never);
+    for (const TrafficAccum& acc : accums)
+      for (std::size_t r = 0; r < roads.size (); ++r) {
+        roads[r].traffic += acc.traffic[r];
+        roads[r].age = std::max (roads[r].age, acc.age[r]);
+        lived_on[r] = lived_on[r] || acc.lived_on[r];
+        last_used[r] = std::min (last_used[r], acc.last_used[r]);
+      }
     for (std::size_t road = 0; road < roads.size (); ++road)
       roads[road].abandoned = lived_on[road] || !(last_used[road] < never)
                                 ? 0.0f * years
@@ -2568,7 +2988,9 @@ namespace moppe::terrain {
                             static_cast<int> (domain.height ()),
                             domain.spacing_x (),
                             domain.spacing_z () };
+    log_stage ("traffic_history", places.size ());
     finish_lines (lattice, fine, planner.network.places, planner.network.roads);
+    log_stage ("finish_lines", roads.size ());
     return std::move (planner.network);
   }
 }

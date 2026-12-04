@@ -167,14 +167,16 @@ namespace moppe::terrain {
                             plan_extent_t period,
                             const RoadFormation& formation)
       : m_formation (formation), m_period (period),
-        m_buckets_x (std::max (1,
-                               static_cast<int> (std::ceil (
-                                 (plan_value (period).x () * u::m / bucket)
-                                   .numerical_value_in (one))))),
-        m_buckets_z (std::max (1,
-                               static_cast<int> (std::ceil (
-                                 (plan_value (period).z () * u::m / bucket)
-                                   .numerical_value_in (one))))) {
+        m_buckets_x (std::clamp (static_cast<int> (std::ceil (
+                                   (plan_value (period).x () * u::m / bucket)
+                                     .numerical_value_in (one))),
+                                 1,
+                                 2048)),
+        m_buckets_z (std::clamp (static_cast<int> (std::ceil (
+                                   (plan_value (period).z () * u::m / bucket)
+                                     .numerical_value_in (one))),
+                                 1,
+                                 2048)) {
     // Each segment begins inside the period, and its end follows it
     // across the seam.
     std::vector<std::vector<std::uint32_t>> buckets (

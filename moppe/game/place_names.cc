@@ -86,6 +86,26 @@ namespace moppe::game {
       }
       return std::string (stem) + std::string (ending);
     }
+    constexpr std::array<std::string_view, 8> name_qualifiers {
+      " Norra", " Södra", " Östra", " Västra",
+      " Övre",  " Nedre", " Nya",   " Gamla",
+    };
+
+    std::string disambiguate_name (std::string base,
+                                   std::span<const std::string> taken) {
+      if (std::ranges::find (taken, base) == taken.end ())
+        return base;
+      for (const std::string_view suffix : name_qualifiers) {
+        std::string candidate = base + std::string (suffix);
+        if (std::ranges::find (taken, candidate) == taken.end ())
+          return candidate;
+      }
+      for (std::size_t n = 2;; ++n) {
+        std::string candidate = base + " " + std::to_string (n);
+        if (std::ranges::find (taken, candidate) == taken.end ())
+          return candidate;
+      }
+    }
   }
 
   std::vector<std::string> name_places (const terrain::RoadNetwork& network,
@@ -97,15 +117,18 @@ namespace moppe::game {
       const auto kind = static_cast<std::uint64_t> (place.kind);
       const std::uint64_t index = counted[kind]++;
       // Rolled again, further along the same stream, until it is the only
-      // place so called.
+      // place so called (falling back to regional qualifiers if the base pool
+      // is exhausted on huge worlds).
       std::uint64_t roll = name_mix (
         name_mix (static_cast<std::uint64_t> (seed) * 4 + kind) + index);
       std::string name = name_roll_name (place.kind, roll);
-      while (std::ranges::find (names, name) != names.end ()) {
+      for (int tries = 0;
+           tries < 64 && std::ranges::find (names, name) != names.end ();
+           ++tries) {
         roll = name_mix (roll);
         name = name_roll_name (place.kind, roll);
       }
-      names.push_back (std::move (name));
+      names.push_back (disambiguate_name (std::move (name), names));
     }
     return names;
   }
@@ -124,10 +147,12 @@ namespace moppe::game {
                                : name_pick (name_stop_endings, second));
     };
     std::string name = roll_name (roll);
-    while (std::ranges::find (taken, name) != taken.end ()) {
+    for (int tries = 0;
+         tries < 64 && std::ranges::find (taken, name) != taken.end ();
+         ++tries) {
       roll = name_mix (roll);
       name = roll_name (roll);
     }
-    return name;
+    return disambiguate_name (std::move (name), taken);
   }
 }
