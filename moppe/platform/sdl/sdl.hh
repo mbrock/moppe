@@ -6,7 +6,7 @@
 // every platform SDL3 carries; only the NHAL device differs.
 
 #include <moppe/nhal/nhal.hh>
-#include <moppe/nhal/renderer/nhal_renderer.hh>
+#include <moppe/renderer/nhal_renderer.hh>
 
 #include <cstdint>
 #include <memory>

@@ -1,7 +1,7 @@
 // The boulders: their records, the icosahedra they are shaped from, and
 // the cull that counts each into its class's indirect draw.
 
-#include <moppe/nhal/renderer/nhal_renderer_impl.hh>
+#include <moppe/renderer/nhal_renderer_impl.hh>
 
 namespace moppe::nhal {
   namespace detail {

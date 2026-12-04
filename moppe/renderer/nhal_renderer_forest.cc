@@ -3,9 +3,9 @@
 // for the camera and the sun, the trunks and crowns drawn from those, and
 // the leaves drifting down where the crowns have turned.
 
-#include <moppe/nhal/renderer/nhal_renderer_impl.hh>
 #include <moppe/parallel.hh>
 #include <moppe/render/tree_archetypes.hh>
+#include <moppe/renderer/nhal_renderer_impl.hh>
 #include <moppe/terrain/torus.hh>
 
 namespace moppe::nhal {

@@ -1,0 +1,540 @@
+;;; The NHAL renderer's shaders: moppe's world drawn through NHAL, written
+;;; in Luv's language and lowered by luv-shaderc to MSL and HLSL.
+;;;
+;;; Every world program reads the frame block at buffer binding 0.  The
+;;; game's matrices are Metal's clip convention (y up, depth 0..1, reversed
+;;; Z), while the language writes clip positions y-down, so CLIP turns one
+;;; into the other.  Scene programs write colour and screen motion (last
+;;; frame's place minus this frame's, in texture coordinates, unjittered)
+;;; for the temporal resolve.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *frame*
+    '((view-proj :mat4)            ; world to clip, unjittered
+      (previous-view-proj :mat4)   ; last frame's, for motion
+      (camera-position :vec4)      ; w: seconds
+      (sun-direction :vec4)        ; toward the sun; w: cloud cover
+      (sun-diffuse :vec4)
+      (sun-specular :vec4)
+      (ambient :vec4)
+      (fog-color :vec4)            ; w: fog scale
+      (relief :vec4)               ; sea level, land relief, previous time,
+                                   ; valley mist
+      (view-right :vec4)           ; right * tan(fov x / 2), for view rays
+      (view-up :vec4)              ; up * tan(fov y / 2)
+      (view-forward :vec4)
+      (temporal :vec4)             ; scene width, height, jitter x, y (NDC)
+      (temporal-blend :vec4)       ; new frame's weight, 0, output size
+      (scene-extent :vec4)         ; active/cap UV scale xy, inv cap size zw
+      (sun-view :mat4)             ; world to the near cascade's clip
+      (shadow :vec4)               ; strength, a cascade's texel size, and
+                                   ; per metre of light depth: near, far
+      (sun-view-far :mat4)         ; world to the far cascade's clip
+      ;; `sun-direction` is the key light, which at night is the moon.
+      ;; These are the sky itself.
+      (sky-sun :vec4)              ; toward the sun; w: the stars' turn
+      (sky-moon :vec4)             ; toward the moon; w: its light, 0..1
+      (sky-pole :vec4)             ; the celestial pole
+      (lamp :vec4)                 ; a fire's place; w: its reach, metres
+      (lamp-color :vec4)           ; its colour at full strength
+      (world-gi :vec4))))          ; inv period xz; have gi; have closure
+
+;;; -- shared ---------------------------------------------------------------
+
+(define-shader-function ndc-uv (ndc)
+  (vec2 (+ (* (swizzle ndc :x) 0.5) 0.5) (- 0.5 (* (swizzle ndc :y) 0.5))))
+
+(define-shader-function clip-uv (clip)
+  (ndc-uv (vec2 (/ (swizzle clip :x) (swizzle clip :w))
+                (/ (swizzle clip :y) (swizzle clip :w)))))
+
+;;; Where an unjittered clip position was drawn on this frame's jittered
+;;; scene, for reading back what the scene drew there.
+(define-shader-function scene-uv (clip jitter)
+  (ndc-uv (+ (vec2 (/ (swizzle clip :x) (swizzle clip :w))
+                   (/ (swizzle clip :y) (swizzle clip :w)))
+             jitter)))
+
+;;; A Metal-convention clip position, jittered for temporal upscaling, in
+;;; the language's y-down convention.
+(define-shader-function clip (position jitter)
+  (vec4 (+ (swizzle position :x) (* (swizzle jitter :x) (swizzle position :w)))
+        (* -1.0 (+ (swizzle position :y)
+                   (* (swizzle jitter :y) (swizzle position :w))))
+        (swizzle position :z)
+        (swizzle position :w)))
+
+(define-shader-function srgb (c)
+  (vec3 (expt (swizzle c :x) 2.2) (expt (swizzle c :y) 2.2)
+        (expt (swizzle c :z) 2.2)))
+
+(define-shader-function distance-fog (distance scale)
+  (clamp (- 1.0 (exp (* -1.0 (expt (* distance scale) 1.5)))) 0.0 1.0))
+
+;;; Keep expensive expressions inside the chosen arm on every backend.
+(define-shader-abstraction only-where (test zero body)
+  `(if ,test ,body ,zero))
+
+;;; High ground rises above the valley haze.
+(define-shader-function relief-haze (fog altitude sea-level land-relief)
+  (* fog (mix 1.0 0.58 (smoothstep 0.36 0.82
+                                   (/ (- altitude sea-level)
+                                      (max land-relief 1.0))))))
+
+(define-shader-function hemisphere-lobes (ambient normal overcast)
+  (* ambient (mix (mix (srgb (vec3 0.92 0.74 0.58)) (srgb (vec3 0.72 0.70 0.66))
+                       overcast)
+                  (mix (srgb (vec3 0.74 0.92 1.12)) (srgb (vec3 0.90 0.92 0.94))
+                       overcast)
+                  (+ 0.5 (* 0.5 (swizzle (normalize normal) :y))))))
+
+;;; The sky's light from above and the ground's from below, under a clear
+;;; sky; HEMISPHERE-LOBES greys it as the cloud closes over.
+(define-shader-function hemisphere-light (ambient normal)
+  (hemisphere-lobes ambient normal 0.0))
+
+;;; -- world global illumination and terrain horizons -----------------------
+;;;
+;;; A periodic 1024x1024 GPU-baked terrain GI field: SKY-GI carries the
+;;; unoccluded sky's bent normal (x, z as signed bytes), cosine-weighted
+;;; sky visibility (z), and mean horizon sine (w); HORIZON-A and HORIZON-B
+;;; carry the terrain horizon sine along eight azimuths (0..315 deg).
+
+(define-shader-function decode-signed-gi (m)
+  (/ (- (* 255.0 m) 128.0) 127.0))
+
+;;; Abramowitz-Stegun acos(s) on [0, 1], portable without trig intrinsics.
+(define-shader-function acos-unit (s)
+  (* (sqrt (max (- 1.0 s) 0.0))
+     (+ 1.5707963 (* s (+ -0.2145988 (* s (+ 0.0889789 (* s -0.0501743))))))))
+
+;;; Terrain horizon sine along the horizontal direction of DIR, interpolated
+;;; cleanly between the two bracketing 45-degree azimuths without atan2.
+(define-shader-function horizon-at (ha hb dir)
+  (let* ((hl (sqrt (+ (* (swizzle dir :x) (swizzle dir :x))
+                      (* (swizzle dir :z) (swizzle dir :z))))))
+    (if (< hl 0.0001)
+        0.0
+        (let* ((hx (/ (swizzle dir :x) hl))
+               (hz (/ (swizzle dir :z) hl))
+               (c 0.70710678)
+               (d0 (vec4 hx (* c (+ hx hz)) hz (* c (- hz hx))))
+               (cut (vec4 0.707106 0.707106 0.707106 0.707106))
+               (wa (max (- d0 cut) (vec4 0.0 0.0 0.0 0.0)))
+               (wb (max (- (* -1.0 d0) cut) (vec4 0.0 0.0 0.0 0.0)))
+               (total (+ (dot wa (vec4 1.0 1.0 1.0 1.0))
+                         (dot wb (vec4 1.0 1.0 1.0 1.0)))))
+          (/ (+ (dot wa ha) (dot wb hb)) (max total 0.0001))))))
+
+;;; Long-range terrain self-shadowing from the horizon profile: 1 when the
+;;; sun stands clear of every ridge in its azimuth, 0 behind a mountain,
+;;; with a soft solar-disc penumbra.  BIAS lifts elevated points (crowns).
+(define-shader-function horizon-sun-visibility (ha hb dir have-gi bias)
+  (let* ((h (max (- (horizon-at ha hb dir) bias) 0.0))
+         (lit (smoothstep (- h 0.022) (+ h 0.036) (swizzle dir :y))))
+    (mix 1.0 lit have-gi)))
+
+;;; Combined sky openness from the baked terrain+canopy sky visibility
+;;; (weighted toward the bright horizon band under clear sky), lifted toward
+;;; pure terrain sky visibility for elevated treetops (CROWN-LIFT).
+(define-shader-function world-sky-open (gi-sample canopy-density have-gi
+                                        have-closure overcast crown-lift)
+  (let* ((total-vis (mix 1.0 (swizzle gi-sample :z) have-gi))
+         (terr-vis (mix 1.0 (swizzle gi-sample :w) have-gi))
+         (active-vis (mix total-vis terr-vis crown-lift))
+         (rms-sin (sqrt (max (- 1.0 active-vis) 0.0)))
+         (vis-clear (clamp (* active-vis (- 1.0 (* 0.55 rms-sin))) 0.0 1.0))
+         (vis-eff (mix vis-clear active-vis overcast))
+         ;; Subtle local sub-texel crown darkening where trees stand directly
+         ;; overhead, faded out for exposed upper crowns.
+         (local (mix 1.0 (- 1.0 (* 0.25 canopy-density have-closure))
+                     (- 1.0 crown-lift))))
+    (* vis-eff local)))
+
+;;; Broad ground linear albedo estimate by altitude, for shaders that do
+;;; not bind the terrain material cache.
+(define-shader-function default-bounce-albedo (world relief)
+  (let* ((rise (/ (- (swizzle world :y) (swizzle relief :x))
+                  (max (swizzle relief :y) 1.0)))
+         (snow (smoothstep 0.54 0.78 rise)))
+    (mix (srgb (vec3 0.44 0.44 0.28)) (srgb (vec3 0.88 0.91 0.96)) snow)))
+
+;;; Unified indirect illumination: directional sky light bent away from
+;;; terrain ridges and forest walls, sunlit bounce off opposite valley walls,
+;;; local ground-to-underside bounce, and directional species/autumn-tinted
+;;; canopy bounce (golden birch vs cool spruce).  SHADE-FILL tints only the
+;;; sky lobe so warm sunlight bounce stays warm inside cool sky shadows.
+(define-shader-function world-sky-indirect (ambient sun-diffuse sun sky-sun
+                                            overcast world-normal gi-sample
+                                            canopy-density canopy-warmth
+                                            have-gi have-closure horizon-lit
+                                            opp-horizon bounce-albedo direct
+                                            crown-lift)
+  (let* ((bx (* (decode-signed-gi (swizzle gi-sample :x)) have-gi))
+         (bz (* (decode-signed-gi (swizzle gi-sample :y)) have-gi))
+         (by (sqrt (max (- 1.0 (+ (* bx bx) (* bz bz))) 0.0)))
+         (bent (normalize (vec3 bx by bz)))
+         (total-vis (mix 1.0 (swizzle gi-sample :z) have-gi))
+         (terr-vis (mix 1.0 (swizzle gi-sample :w) have-gi))
+         (active-vis (mix total-vis terr-vis crown-lift))
+         ;; Clear sky luminance concentrates near the horizon, so ridges and
+         ;; tall tree lines block more sky light on clear days than under
+         ;; zenith-bright overcast.
+         (rms-sin (sqrt (max (- 1.0 active-vis) 0.0)))
+         (vis-clear (clamp (* active-vis (- 1.0 (* 0.55 rms-sin))) 0.0 1.0))
+         (sky-base (mix vis-clear active-vis overcast))
+         (canopy (* canopy-density have-closure))
+         (local-canopy (mix 1.0 (- 1.0 (* 0.25 canopy)) (- 1.0 crown-lift)))
+         (sky-open (* sky-base local-canopy))
+         (sky-dir (normalize (mix world-normal bent
+                                  (clamp (- 1.0 sky-open) 0.0 0.84))))
+         ;; Warmer open sky toward the sun's half of the dome, cooler cobalt
+         ;; opposite; flattens to neutral grey under cloud.
+         (solar (clamp (+ 0.5 (* 0.5 (dot sky-dir sky-sun))) 0.0 1.0))
+         (sky-tint (mix (mix (vec3 0.88 0.95 1.12) (vec3 1.16 1.05 0.88) solar)
+                        (vec3 1.0 1.0 1.0) overcast))
+         (fill (mix (mix (vec3 0.88 0.95 1.07) (vec3 0.97 0.98 0.99) overcast)
+                    (vec3 1.0 1.0 1.0) direct))
+         (sky-fill (* (hemisphere-lobes ambient sky-dir overcast)
+                      sky-tint fill (mix 0.18 1.0 sky-open)))
+         ;; Single-bounce sunlight off surrounding valley walls (pure terrain
+         ;; occlusion plus opposite-ridge horizon).
+         (daylight (smoothstep -0.04 0.14 (swizzle sun :y)))
+         (terr-rms (sqrt (max (- 1.0 terr-vis) 0.0)))
+         (terr-eff (mix (clamp (* terr-vis (- 1.0 (* 0.55 terr-rms))) 0.0 1.0)
+                        terr-vis overcast))
+         (terrain-occ (clamp (- 1.0 terr-eff) 0.0 1.0))
+         (wall-n (normalize (vec3 (swizzle bent :x) 0.42 (swizzle bent :z))))
+         (wall-lit (clamp (+ (* 0.85 (max (dot wall-n sun) 0.0))
+                             (* 0.15 daylight))
+                          0.0 1.0))
+         (opp-wall (max (* terrain-occ wall-lit)
+                        (* opp-horizon have-gi daylight 0.85)))
+         (clear (- 1.0 (* 0.65 overcast)))
+         (valley-bounce (* sun-diffuse bounce-albedo
+                           (* opp-wall clear 0.72)))
+         ;; Sunlit ground underneath lifts downward-facing surfaces when the
+         ;; ground itself is not in mountain or dense canopy shade.
+         (downward (clamp (- 0.44 (* 0.56 (swizzle world-normal :y))) 0.0 1.0))
+         (ground-bounce (* sun-diffuse bounce-albedo
+                           (* downward (smoothstep 0.0 0.45 (swizzle sun :y))
+                              horizon-lit (mix 0.22 1.0 direct)
+                              (mix 1.0 0.35 canopy) clear 0.36)))
+         ;; Directional canopy bounce: combines lateral forest-edge occlusion
+         ;; (TERR-VIS - ACTIVE-VIS) with overhead canopy density, tinted from
+         ;; deep pine-olive under spruce to warm amber-gold beside turned
+         ;; birch groves.  Porous crowns transmit ~30% light even backlit.
+         (canopy-occ (clamp (- terr-vis active-vis) 0.0 1.0))
+         (canopy-share (clamp (+ (* canopy-occ 1.45)
+                                 (* canopy (- 1.0 crown-lift) 0.32))
+                              0.0 1.0))
+         (tree-wall-n (normalize (vec3 (swizzle bent :x) 0.35
+                                       (swizzle bent :z))))
+         (tree-sun (+ 0.30 (* 0.70 (max (dot tree-wall-n sun) 0.0))))
+         (foliage-albedo (mix (vec3 0.18 0.28 0.11) (vec3 0.62 0.40 0.10)
+                              canopy-warmth))
+         (canopy-bounce (* sun-diffuse foliage-albedo
+                           (* canopy-share tree-sun horizon-lit daylight
+                              clear 0.62))))
+    (+ sky-fill valley-bounce ground-bounce canopy-bounce)))
+
+;;; Samples the RGBA8 canopy sheet at UV and 20 m into the blocking forest
+;;; wall (-BENT), returning (closure, optical-density, autumn-warmth).
+(define-shader-abstraction read-canopy-wall (canopy sampler uv gi-sample
+                                             world-gi)
+  `(let* ((cw-here (sample-level ,canopy ,sampler ,uv 0.0))
+          (cw-bx (* (decode-signed-gi (swizzle ,gi-sample :x))
+                    (swizzle ,world-gi :z)))
+          (cw-bz (* (decode-signed-gi (swizzle ,gi-sample :y))
+                    (swizzle ,world-gi :z)))
+          (cw-wall (sample-level ,canopy ,sampler
+                                 (- ,uv (* (vec2 cw-bx cw-bz) 20.0
+                                           (swizzle ,world-gi :xy)))
+                                 0.0)))
+     (vec3 (swizzle cw-here :x)
+           (swizzle cw-here :z)
+           (max (swizzle cw-here :w) (swizzle cw-wall :w)))))
+
+;;; A fire's light on a surface: falling off with the square of the
+;;; distance and gone at its reach, wrapped a little round the form so a
+;;; trunk or a face is not cut in half.  Nothing shadows it.
+(define-shader-function lamp-light (lamp lamp-color world normal)
+  (let* ((to (- (swizzle lamp :xyz) world))
+         (d2 (dot to to))
+         (reach (max (swizzle lamp :w) 0.001))
+         (within (clamp (- 1.0 (/ d2 (* reach reach))) 0.0 1.0))
+         (facing (clamp (/ (+ (dot normal (/ to (sqrt (max d2 0.0001)))) 0.3)
+                           1.3)
+                        0.0 1.0)))
+    (* (swizzle lamp-color :xyz)
+       (* within within facing (/ 1.0 (+ 1.0 (* 0.5 d2)))
+          (step 0.001 (swizzle lamp :w))))))
+
+;;; Haze warmed toward the sun and faintly blue away from it.
+(define-shader-function warmed-fog (fog-color view sun)
+  (let* ((daylight (smoothstep -0.08 0.18 (swizzle sun :y)))
+         (golden (* daylight (- 1.0 (smoothstep 0.15 0.65 (swizzle sun :y)))))
+         (toward (max (dot view sun) 0.0))
+         (horizon (expt (max (- 1.0 (abs (swizzle view :y))) 0.0) 3.0))
+         (sun-color (mix (srgb (vec3 1.0 0.96 0.84)) (srgb (vec3 1.0 0.58 0.28))
+                         golden))
+         (away (max (* -1.0 (dot view sun)) 0.0))
+         (base (* fog-color (mix (vec3 1.0 1.0 1.0) (vec3 0.95 0.98 1.05)
+                                 (* 0.45 (* away daylight))))))
+    (+ base (* sun-color
+               (* daylight
+                  (+ (* (expt toward 5.0) (+ 0.05 (* 0.14 horizon)))
+                     (* (expt toward 24.0) (+ 0.04 (* 0.10 golden)))))))))
+
+;;; The haze over a point at a distance, coloured for the view direction.
+;;; Haze toward the warmed fog, then the authored valley mist: it lies in
+;;; the low ground, below about two fifths of the land's relief, and thickens
+;;; with the distance a ray travels through it.
+(define-shader-function hazed (color world camera fog-color sun relief)
+  (let* ((rel (- world camera))
+         (distance (sqrt (dot rel rel)))
+         (fog (relief-haze (distance-fog distance (swizzle fog-color :w))
+                           (swizzle world :y) (swizzle relief :x)
+                           (swizzle relief :y)))
+         (fogged (mix color
+                      (warmed-fog (swizzle fog-color :xyz)
+                                  (/ rel (max distance 0.0001)) sun)
+                      (smoothstep 0.0 0.9 fog)))
+         (low (- 1.0 (smoothstep 0.10 0.42
+                                 (/ (- (* 0.5 (+ (swizzle world :y)
+                                                 (swizzle camera :y)))
+                                       (swizzle relief :x))
+                                    (max (swizzle relief :y) 1.0)))))
+         (mist (* (swizzle relief :w) low
+                  (- 1.0 (exp (/ (* -1.0 distance) 32.0)))))
+         ;; Soft sunlit valley mist pooling gently over distant lowland lakes
+         ;; while high mountain air stays crystal clear.
+         (daylight (smoothstep -0.05 0.22 (swizzle sun :y)))
+         (valley-low (- 1.0 (smoothstep 0.05 0.34
+                                        (/ (- (swizzle world :y)
+                                              (swizzle relief :x))
+                                           (max (swizzle relief :y) 1.0)))))
+         (valley-mist (* 0.24 daylight valley-low
+                         (smoothstep 550.0 2600.0 distance)))
+         (total-mist (clamp (max (* 0.92 mist) valley-mist) 0.0 0.92)))
+    (mix fogged (* (swizzle fog-color :xyz) 1.18) total-mist)))
+
+;;; Where a world point falls in the sun's shadow map: (u, v, depth).  The
+;;; light matrix is Metal's clip convention, y up.
+(define-shader-function sun-map-coordinate (sun-view world)
+  (let* ((l (* sun-view (vec4 world 1.0))))
+    (vec3 (+ (* (swizzle l :x) 0.5) 0.5) (- 0.5 (* (swizzle l :y) 0.5))
+          (swizzle l :z))))
+
+;;; How that place moves with a step along a direction: the sun's view is
+;;; orthographic, so a ray's places in the map lie along a line.
+(define-shader-function sun-map-direction (sun-view direction)
+  (let* ((l (* sun-view (vec4 direction 0.0))))
+    (vec3 (* (swizzle l :x) 0.5) (* (swizzle l :y) -0.5) (swizzle l :z))))
+
+;;; 1 inside the map, 0 beyond it, where the sun is unshadowed.
+(define-shader-function inside-sun-map (at)
+  (* (step 0.0 (swizzle at :x)) (step (swizzle at :x) 1.0)
+     (step 0.0 (swizzle at :y)) (step (swizzle at :y) 1.0)
+     (step 0.0 (swizzle at :z)) (step (swizzle at :z) 1.0)))
+
+;;; The sun's shadow lives in two cascades side by side in one atlas: the
+;;; near one, sharp, over the camera's neighbourhood on the left half, and
+;;; the far one, coarse, reaching out to the haze on the right.  A point
+;;; reads the near cascade inside it and the far one beyond, stippled
+;;; across a band so the change of resolution has no seam, and the far
+;;; one fades out toward its edge so no line marks where shadows end.
+
+(define-shader-function shadow-dither (world)
+  (fract (* (sin (dot (floor (* world 3.0)) (vec3 12.9898 78.233 37.719)))
+            43758.5453)))
+
+;;; How far from a cascade's centre a point falls: 0 there, 1 at its edge.
+(define-shader-function cascade-edge (at)
+  (* 2.0 (max (abs (- (swizzle at :x) 0.5)) (abs (- (swizzle at :y) 0.5)))))
+
+(define-shader-struct sun-place (at :vec4) (trust :float))
+
+;;; Where WORLD falls in the atlas, biased BIAS metres toward the sun:
+;;; (u, v, depth, which), which 1 for the near cascade and 0 for the far;
+;;; and how much of the shadow to trust there, 0 where neither sees.
+;;; NEAR-AT and FAR-AT are its places in the two cascades' maps.
+(define-shader-function sun-cascade-at (near-at far-at world bias shadow)
+  (let* ((near-weight (* (- 1.0 (smoothstep 0.86 0.96 (cascade-edge near-at)))
+                         (inside-sun-map near-at)))
+         (near (step (shadow-dither world) near-weight))
+         ;; A far depth scale of zero says the far cascade is off.
+         (far-weight (* (- 1.0 (smoothstep 0.75 0.97 (cascade-edge far-at)))
+                        (inside-sun-map far-at)
+                        (step 0.0000001 (swizzle shadow :w))))
+         (at (mix far-at near-at near))
+         ;; The far cascade's texels are metres wide: its bias grows with
+         ;; them.
+         (depth-bias (mix (* (+ bias 3.0) (swizzle shadow :w))
+                          (* bias (swizzle shadow :z)) near)))
+    (make-sun-place
+     :at (vec4 (* 0.5 (+ (swizzle at :x) (- 1.0 near))) (swizzle at :y)
+               (- (swizzle at :z) depth-bias) near)
+     :trust (* (swizzle shadow :x) (mix far-weight 1.0 near)))))
+
+(define-shader-function sun-cascade (world bias near-view far-view shadow)
+  (sun-cascade-at (sun-map-coordinate near-view world)
+                  (sun-map-coordinate far-view world) world bias shadow))
+
+;;; One comparison tap DX, DY texels from a place.  A cascade fills half
+;;; the atlas's width, so its texels are half as wide in u.
+(define-shader-function sun-tap-at (place dx dy texel)
+  (let* ((at (sun-place-at place)))
+    (vec3 (+ (swizzle at :x) (* 0.5 dx texel)) (+ (swizzle at :y) (* dy texel))
+          (swizzle at :z))))
+
+(define-shader-abstraction shadow-tap (map compare place dx dy)
+  `(let* ((tap (sun-tap-at ,place ,dx ,dy (swizzle shadow :y))))
+     (sample-compare ,map ,compare (swizzle tap :xy) (swizzle tap :z))))
+
+;;; The fraction of the sun reaching WORLD: four comparison taps SPREAD
+;;; texels apart, already eased to fully lit by the shadow's strength and
+;;; wherever no cascade reaches.  BIAS is in metres along the light.
+(define-shader-abstraction sun-lit (map compare world bias spread)
+  `(let* ((sun-place (sun-cascade ,world ,bias sun-view sun-view-far shadow))
+          (sun-spread ,spread)
+          (sun-taps (* 0.25 (+ (shadow-tap ,map ,compare sun-place
+                                           (* -1.0 sun-spread)
+                                           (* -1.0 sun-spread))
+                               (shadow-tap ,map ,compare sun-place
+                                           sun-spread (* -1.0 sun-spread))
+                               (shadow-tap ,map ,compare sun-place
+                                           (* -1.0 sun-spread) sun-spread)
+                               (shadow-tap ,map ,compare sun-place
+                                           sun-spread sun-spread)))))
+     (mix 1.0 sun-taps (sun-place-trust sun-place))))
+
+;;; As SUN-LIT, returning (lit, cascade-trust) so distant canopy attenuation
+;;; can hand off cleanly where the shadow cascades end.
+(define-shader-abstraction sun-lit-with-trust (map compare world bias spread)
+  `(let* ((sun-place (sun-cascade ,world ,bias sun-view sun-view-far shadow))
+          (sun-spread ,spread)
+          (sun-taps (* 0.25 (+ (shadow-tap ,map ,compare sun-place
+                                           (* -1.0 sun-spread)
+                                           (* -1.0 sun-spread))
+                               (shadow-tap ,map ,compare sun-place
+                                           sun-spread (* -1.0 sun-spread))
+                               (shadow-tap ,map ,compare sun-place
+                                           (* -1.0 sun-spread) sun-spread)
+                               (shadow-tap ,map ,compare sun-place
+                                           sun-spread sun-spread))))
+          (sun-trust (sun-place-trust sun-place)))
+     (vec2 (mix 1.0 sun-taps sun-trust) sun-trust)))
+
+;;; As SUN-LIT, from a single tap.
+(define-shader-abstraction sun-lit-once (map compare world bias)
+  `(let* ((sun-place (sun-cascade ,world ,bias sun-view sun-view-far shadow)))
+     (mix 1.0 (shadow-tap ,map ,compare sun-place 0.0 0.0)
+          (sun-place-trust sun-place))))
+
+;;; As SUN-LIT-ONCE, for marches that read it many times and know where
+;;; each step falls in the two cascades' maps.
+(define-shader-abstraction sun-lit-once-at (map compare near-at far-at world
+                                            bias)
+  `(let* ((sun-place (sun-cascade-at ,near-at ,far-at ,world ,bias shadow)))
+     (mix 1.0 (shadow-tap ,map ,compare sun-place 0.0 0.0)
+          (sun-place-trust sun-place))))
+
+;;; -- noise ----------------------------------------------------------------
+
+(define-shader-function hash12 (p)
+  (fract (* (sin (dot p (vec2 127.1 311.7))) 43758.5453)))
+
+(define-shader-function tree-mix (value)
+  (let* ((a (* (logxor value (shift-right value (uint 16))) (uint #x7feb352d)))
+         (b (* (logxor a (shift-right a (uint 15))) (uint #x846ca68b))))
+    (logxor b (shift-right b (uint 16)))))
+
+(define-shader-function tree-hash (seed lane)
+  (/ (float (logand (tree-mix (logxor seed (* lane (uint #x9e3779b9))))
+                    (uint #x00ffffff)))
+     16777216.0))
+
+;;; The cell of the window's INDEXth tile, row by row.
+(define-shader-function window-cell (window index)
+  (let* ((side (uint (swizzle window :z))))
+    (+ (swizzle window :xy)
+       (vec2 (float (mod index side)) (float (/ index side))))))
+
+(define-shader-function plant-hash (cell lane)
+  (/ (float (logand (tree-mix (logxor (* (swizzle cell :x) (uint #x9e3779b9))
+                                      (* (swizzle cell :y) (uint #x85ebca6b))
+                                      (* lane (uint #xc2b2ae35))))
+                    (uint #x00ffffff)))
+     16777216.0))
+
+;;; A world cell's lattice identity; two's-complement wrap keeps negative
+;;; cells well defined.
+(define-shader-function cell-identity (cell)
+  (uvec2 (uint (int (swizzle cell :x))) (uint (int (swizzle cell :y)))))
+
+(define-shader-function value-noise (p)
+  (let* ((i (floor p))
+         (f (fract p))
+         (u (* f (* f (- (vec2 3.0 3.0) (* f 2.0)))))
+         (a (hash12 i))
+         (b (hash12 (+ i (vec2 1.0 0.0))))
+         (c (hash12 (+ i (vec2 0.0 1.0))))
+         (d (hash12 (+ i (vec2 1.0 1.0)))))
+    (mix (mix a b (swizzle u :x)) (mix c d (swizzle u :x)) (swizzle u :y))))
+
+;;; Value noise with its gradient, quintic-smoothed.
+(define-shader-function value-noise-gradient (p)
+  (let* ((i (floor p))
+         (f (fract p))
+         (u (* f f f (+ (* f (- (* f 6.0) (vec2 15.0 15.0)))
+                        (vec2 10.0 10.0))))
+         (du (* f f (+ (* f (- f (vec2 2.0 2.0))) (vec2 1.0 1.0)) 30.0))
+         (a (hash12 i))
+         (b (hash12 (+ i (vec2 1.0 0.0))))
+         (c (hash12 (+ i (vec2 0.0 1.0))))
+         (d (hash12 (+ i (vec2 1.0 1.0))))
+         (k1 (- b a))
+         (k2 (- c a))
+         (k3 (+ (- a b c) d)))
+    (vec3 (+ a (* k1 (swizzle u :x)) (* k2 (swizzle u :y))
+             (* k3 (swizzle u :x) (swizzle u :y)))
+          (* (swizzle du :x) (+ k1 (* k3 (swizzle u :y))))
+          (* (swizzle du :y) (+ k2 (* k3 (swizzle u :x)))))))
+
+;;; A material boundary cut from a coarse field: a narrow blend, never
+;;; narrower than a pixel of the field's own rate of change.
+(define-shader-function band (value threshold)
+  (let* ((width (max (+ (abs (derivative-x value)) (abs (derivative-y value)))
+                     0.04)))
+    (smoothstep (- threshold width) (+ threshold width) value)))
+
+(define-shader-function fullscreen-corner (index)
+  (vec2 (if (= index 1.0) 3.0 -1.0)
+        (if (= index 2.0) 3.0 -1.0)))
+
+(define-shader-function cross3 (a b)
+  (- (* (swizzle a :yzx) (swizzle b :zxy)) (* (swizzle a :zxy) (swizzle b :yzx))))
+
+;;; -- the sun's shadow -----------------------------------------------------
+;;;
+;;; A 2048-texel depth map over the 160 metres around the rider, rendered
+;;; each frame in the sun's orthographic view (conventional depth, nearer
+;;; is smaller): the terrain at native detail and the trees, each species at
+;;; its coarsest tier with a smaller, porous crown.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *caster*
+    '((light-view :mat4)           ; world to the sun's clip
+      (focus :vec4))))             ; the map's centre; w: seconds
+
+(define-shader shadow-clear-vertex
+    (:stage :vertex
+     :inputs ((vertex-index :uint :built-in :vertex-index))
+     :outputs ((clip-position :vec4 :built-in :position)))
+  (set-output clip-position
+              (vec4 (fullscreen-corner (float vertex-index)) 1.0 1.0)))
+
+(define-shader-program shadow-clear
+  :vertex shadow-clear-vertex)
+

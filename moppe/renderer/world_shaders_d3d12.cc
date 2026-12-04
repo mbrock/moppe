@@ -2,7 +2,7 @@
 // world.lisp into byte-array headers in the build directory. CMake generates
 // the includes (world_stages_hlsl.inc) and the program list
 // (world_programs.def) from world.lisp.
-#include <moppe/nhal/renderer/nhal_renderer.hh>
+#include <moppe/renderer/nhal_renderer.hh>
 
 #include <world_stages_hlsl.inc>
 

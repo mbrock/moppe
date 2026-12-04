@@ -4,7 +4,7 @@
 // scene's generic drawing are in the nhal_renderer_*.cc files beside this
 // one.
 
-#include <moppe/nhal/renderer/nhal_renderer_impl.hh>
+#include <moppe/renderer/nhal_renderer_impl.hh>
 
 #include <bit>
 #include <cmath>

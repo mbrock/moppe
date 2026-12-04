@@ -1,6 +1,6 @@
 #include <moppe/game/forest.hh>
 #include <moppe/map/surface.hh>
-#include <moppe/nhal/renderer/forest_grid.hh>
+#include <moppe/renderer/forest_grid.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/surface_fixture.hh>

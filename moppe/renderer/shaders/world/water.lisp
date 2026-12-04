@@ -1,0 +1,1345 @@
+;;; -- water ------------------------------------------------------------------
+;;;
+;;; Sea, lakes, and running rivers are one water sheet (RG32F on the terrain
+;;; grid: the surface in the heights' units, and the swell's amplitude),
+;;; drawn over the terrain's own chunks with each vertex lifted to the water
+;;; instead of the ground, so they share the terrain's levels of detail.
+;;; Beside it lies the current (RGBA16F: metres a second along x and z, and
+;;; then up), which the rivers carry and still water lacks.  It is the
+;;; water's own pace (terrain/watercourse.hh): quick over a sill, slow
+;;; through a pool, quicker in the deep middle than along the banks.
+;;;
+;;; The surface's detail rides the current by flow mapping: two copies of
+;;; the ripple field, each dragged downstream for one cycle and snapped back
+;;; while the other is at its strongest, so the pattern streams without ever
+;;; tearing apart.  How fast the water descends is the head it sheds, which
+;;; is what breaks it: rapids roughen the water and churn up foam, which
+;;; drifts on below them.  Still water has the wind's ripples, and both lap
+;;; at the shore.  The open sea also heaves under waves that move the
+;;; surface itself (SEA-OFFSET, from terrain/sea_waves.hh, which the boat
+;;; and the wading walker read too), whose crests break white in the
+;;; shallows.
+;;;
+;;; Before the water is drawn the opaque scene's colour and depth are copied
+;;; out (SCENE-COPY), so the water can look through itself and into its own
+;;; reflection.  The bed is seen through the ripples, bent a little, and
+;;; dimmed channel by channel over the distance the view travels under
+;;; water, which also scatters its own green.  The reflection marches the
+;;; mirrored ray across the copied depth to find the banks, trees, and hills
+;;; on screen, and falls back on the sky.  Foam is lit like the ground.  The
+;;; water's motion is the current's, so the temporal resolve follows the
+;;; streaming pattern.
+
+(define-shader-abstraction sheet-at (sheet cell size)
+  `(swizzle (texel-load ,sheet (uvec2 (wrap ,cell ,size))) :xy))
+
+;;; Both lanes of the water sheet, bilinear inside a source cell.
+(define-shader-abstraction sheet-between (sheet grid size)
+  `(let* ((between-size ,size)
+          (between-grid ,grid)
+          (between-cell (floor between-grid))
+          (between-f (fract between-grid)))
+     (mix (mix (sheet-at ,sheet between-cell between-size)
+               (sheet-at ,sheet (+ between-cell (vec2 1.0 0.0)) between-size)
+               (swizzle between-f :x))
+          (mix (sheet-at ,sheet (+ between-cell (vec2 0.0 1.0)) between-size)
+               (sheet-at ,sheet (+ between-cell (vec2 1.0 1.0)) between-size)
+               (swizzle between-f :x))
+          (swizzle between-f :y))))
+
+;;; The water level's rise across a sample, x and z, in the heights' units.
+(define-shader-abstraction sheet-rise (sheet cell size)
+  `(vec2 (- (swizzle (sheet-at ,sheet (+ ,cell (vec2 1.0 0.0)) ,size) :x)
+            (swizzle (sheet-at ,sheet (- ,cell (vec2 1.0 0.0)) ,size) :x))
+         (- (swizzle (sheet-at ,sheet (+ ,cell (vec2 0.0 1.0)) ,size) :x)
+            (swizzle (sheet-at ,sheet (- ,cell (vec2 0.0 1.0)) ,size) :x))))
+
+;;; The sea's waves (terrain/sea_waves.hh, which owns them and hands this
+;;; block over each frame, and from which what floats reads the same
+;;; surface): a few long-crested Gerstner trains running before the wind.
+;;; Each train is its wavenumber along x and z, its amplitude, and its phase
+;;; now; and its pace in radians a second, how far it carries the water to
+;;; and fro, its wavelength, and its wavenumber.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *sea*
+    '((sea-train-0 :vec4) (sea-pace-0 :vec4)
+      (sea-train-1 :vec4) (sea-pace-1 :vec4)
+      (sea-train-2 :vec4) (sea-pace-2 :vec4)
+      (sea-train-3 :vec4) (sea-pace-3 :vec4)
+      (sea-train-4 :vec4) (sea-pace-4 :vec4)
+      (sea-train-5 :vec4) (sea-pace-5 :vec4)))
+  (defparameter *sea-lanes*
+    '((sea-train-0 sea-pace-0) (sea-train-1 sea-pace-1)
+      (sea-train-2 sea-pace-2) (sea-train-3 sea-pace-3)
+      (sea-train-4 sea-pace-4) (sea-train-5 sea-pace-5))))
+
+;;; How much of the full sea's waves a place carries: the sheet's wave lane
+;;; (the sea one, a lake a tenth, a river none) squared, dying away over
+;;; the last four metres of depth (sea_wave_scale).
+(define-shader-function sea-share (lane depth)
+  (* lane lane (smoothstep 0.0 4.0 depth)))
+
+;;; One train's displacement of the water resting at XZ, LATER seconds on,
+;;; faded out where the mesh's vertices, SPACING metres apart, would alias
+;;; it.
+(define-shader-function sea-train-offset (xz train pace later spacing)
+  (let* ((theta (+ (dot (swizzle train :xy) xz) (swizzle train :w)
+                   (* -1.0 (swizzle pace :x) later)))
+         (along (/ (swizzle train :xy) (swizzle pace :w)))
+         (resolved (smoothstep 4.5 9.0 (/ (swizzle pace :z) spacing)))
+         (to-and-fro (* (swizzle pace :y) resolved (cos theta))))
+    (vec3 (* to-and-fro (swizzle along :x))
+          (* (swizzle train :z) resolved (sin theta))
+          (* to-and-fro (swizzle along :y)))))
+
+(define-shader-abstraction sea-offset (xz later spacing)
+  `(+ ,@(loop for (train pace) in *sea-lanes*
+              collect `(sea-train-offset ,xz ,train ,pace ,later ,spacing))))
+
+;;; One train's part of the surface's shape at XZ, where it rests: its
+;;; slope along x and z, the crests' sharpening, and its height, faded to
+;;; nothing where a pixel of FOOTPRINT metres no longer resolves it.
+(define-shader-function sea-train-shape (xz train pace footprint)
+  (let* ((theta (+ (dot (swizzle train :xy) xz) (swizzle train :w)))
+         (resolved (- 1.0 (smoothstep 0.25 0.6 (/ footprint
+                                                   (swizzle pace :z)))))
+         (c (* (cos theta) resolved))
+         (s (* (sin theta) resolved)))
+    (vec4 (* (swizzle train :z) (swizzle train :x) c)
+          (* (swizzle train :z) (swizzle train :y) c)
+          (* (swizzle pace :w) (swizzle pace :y) s)
+          (* (swizzle train :z) s))))
+
+(define-shader-abstraction sea-shape (xz footprint)
+  `(+ ,@(loop for (train pace) in *sea-lanes*
+              collect `(sea-train-shape ,xz ,train ,pace ,footprint))))
+
+(define-shader-abstraction sea-height ()
+  `(+ ,@(loop for (train pace) in *sea-lanes*
+              collect `(swizzle ,train :z))))
+
+;;; How far apart the water's vertices stand DISTANCE metres from the
+;;; camera, on a grid of CELL metres: a quarter cell near it, a cell from
+;;; some sixty cells out, and from there the step doubling with the
+;;; distance as the terrain's levels of detail do (game/terrain.cc).
+(define-shader-function sea-spacing (distance cell)
+  (let* ((cells (/ distance cell)))
+    (* cell (max (+ 0.25 (* 0.75 (smoothstep 40.0 64.0 cells)))
+                 (/ cells 192.0)))))
+
+;;; On coarse LODs (stride > 1) a dry vertex may lie several cells inland past
+;;; the 1-cell signed shoreline ring, where WATER-LEVELS stores ground height.
+;;; Clamping such a dry vertex down to the lowest wet neighbor on the same
+;;; coarse step keeps shore triangles flat at water level instead of lifting
+;;; them up adjacent cliffs and hillsides.
+(define-shader-abstraction coarse-shore-level (heights sheet grid extent
+                                               stride fallback)
+  `(let* ((csl-best ,fallback)
+          (csl-n0 (+ ,grid (vec2 (- 0.0 ,stride) 0.0)))
+          (csl-w0 (swizzle (sheet-at ,sheet csl-n0 ,extent) :x))
+          (csl-h0 (height-at ,heights csl-n0 ,extent))
+          (csl-best (if (> csl-w0 csl-h0) (min csl-best csl-w0) csl-best))
+          (csl-n1 (+ ,grid (vec2 ,stride 0.0)))
+          (csl-w1 (swizzle (sheet-at ,sheet csl-n1 ,extent) :x))
+          (csl-h1 (height-at ,heights csl-n1 ,extent))
+          (csl-best (if (> csl-w1 csl-h1) (min csl-best csl-w1) csl-best))
+          (csl-n2 (+ ,grid (vec2 0.0 (- 0.0 ,stride))))
+          (csl-w2 (swizzle (sheet-at ,sheet csl-n2 ,extent) :x))
+          (csl-h2 (height-at ,heights csl-n2 ,extent))
+          (csl-best (if (> csl-w2 csl-h2) (min csl-best csl-w2) csl-best))
+          (csl-n3 (+ ,grid (vec2 0.0 ,stride)))
+          (csl-w3 (swizzle (sheet-at ,sheet csl-n3 ,extent) :x))
+          (csl-h3 (height-at ,heights csl-n3 ,extent))
+          (csl-best (if (> csl-w3 csl-h3) (min csl-best csl-w3) csl-best))
+          (csl-n4 (+ ,grid (vec2 (- 0.0 ,stride) (- 0.0 ,stride))))
+          (csl-w4 (swizzle (sheet-at ,sheet csl-n4 ,extent) :x))
+          (csl-h4 (height-at ,heights csl-n4 ,extent))
+          (csl-best (if (> csl-w4 csl-h4) (min csl-best csl-w4) csl-best))
+          (csl-n5 (+ ,grid (vec2 ,stride (- 0.0 ,stride))))
+          (csl-w5 (swizzle (sheet-at ,sheet csl-n5 ,extent) :x))
+          (csl-h5 (height-at ,heights csl-n5 ,extent))
+          (csl-best (if (> csl-w5 csl-h5) (min csl-best csl-w5) csl-best))
+          (csl-n6 (+ ,grid (vec2 (- 0.0 ,stride) ,stride)))
+          (csl-w6 (swizzle (sheet-at ,sheet csl-n6 ,extent) :x))
+          (csl-h6 (height-at ,heights csl-n6 ,extent))
+          (csl-best (if (> csl-w6 csl-h6) (min csl-best csl-w6) csl-best))
+          (csl-n7 (+ ,grid (vec2 ,stride ,stride)))
+          (csl-w7 (swizzle (sheet-at ,sheet csl-n7 ,extent) :x))
+          (csl-h7 (height-at ,heights csl-n7 ,extent)))
+     (if (> csl-w7 csl-h7) (min csl-best csl-w7) csl-best)))
+
+(define-shader water-vertex
+    (:stage :vertex
+     :inputs ((vertex-index :uint :built-in :vertex-index)
+              (instance-index :uint :built-in :instance-index))
+     :outputs ((clip-position :vec4 :built-in :position)
+               (world :vec3 :location 0)
+               (still-y :float :location 1)
+               (swell :float :location 2)
+               (here :vec4 :location 3)
+               (rest :vec2 :location 4)
+               (waves :float :location 5)
+               (lag :vec3 :location 6))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (terrain :uniform-block :binding 1 :members #.*terrain*)
+                 (chunk :uniform-block :binding 2 :members #.*chunk*)
+                 (sea :uniform-block :binding 3 :members #.*sea*)
+                 (patches :storage-buffer :binding 4 :element :vec4)
+                 (heights :texture-2d :binding 0)
+                 (water-levels :texture-2d :binding 11)))
+  (let* ((row-length (uint (swizzle placement :w)))
+         (stride (swizzle placement :z))
+         (patch (buffer-element patches instance-index))
+         (grid (+ (swizzle patch :xy)
+                  (* (vec2 (float (mod vertex-index row-length))
+                           (float (/ vertex-index row-length)))
+                     stride)))
+         (extent (swizzle size :xy))
+         (ground (height-between heights grid extent))
+         (sheet (sheet-between water-levels grid extent))
+         (raw-water (swizzle sheet :x))
+         (water (only-where (and (<= raw-water ground) (> stride 1.0))
+                    raw-water
+                  (coarse-shore-level heights water-levels grid extent
+                                      stride raw-water)))
+         (xz (+ (* grid (vec2 (swizzle scale :x) (swizzle scale :z)))
+                (swizzle patch :zw)))
+         (still (vec3 (swizzle xz :x) (* water (swizzle scale :y))
+                      (swizzle xz :y)))
+         (deep (* (- water ground) (swizzle scale :y)))
+         ;; The waves carry the water resting here up and down and to and
+         ;; fro, as far as the vertices can follow them; where the camera
+         ;; was a frame ago the same water stood displaced by the waves of
+         ;; then.
+         (share (sea-share (swizzle sheet :y) deep))
+         (from-camera (- xz (swizzle camera-position :xz)))
+         (spacing (sea-spacing (sqrt (dot from-camera from-camera))
+                               (swizzle scale :x)))
+         (interval (clamp (- (swizzle camera-position :w) (swizzle relief :z))
+                          0.0 0.1))
+         (moved (only-where (> share 0.0) (vec3 0.0 0.0 0.0)
+                  (* (sea-offset xz 0.0 spacing) share)))
+         (moved-then (only-where (> share 0.0) (vec3 0.0 0.0 0.0)
+                       (* (sea-offset xz (- 0.0 interval) spacing) share)))
+         (level (+ still moved))
+         ;; Dry ground carries the sheet at its own height.  Sunk below it,
+         ;; there the sheet fails the depth test before any shading, rather
+         ;; than tying with the terrain and discarding after; the sinking
+         ;; grows with distance, where the terrain's levels of detail part
+         ;; from the sheet's.
+         (dry (<= water ground))
+         (to-eye (- (swizzle camera-position :xyz) level))
+         (sink (if dry (+ 0.05 (* 0.003 (sqrt (dot to-eye to-eye)))) 0.0))
+         (position (- level (vec3 0.0 sink 0.0)))
+         (current (* view-proj (vec4 position 1.0))))
+    (set-output clip-position (clip current (swizzle temporal :zw)))
+    (set-output world level)
+    (set-output still-y (swizzle still :y))
+    (set-output swell (swizzle sheet :y))
+    (set-output here current)
+    (set-output rest xz)
+    (set-output waves share)
+    (set-output lag (- moved-then moved))))
+
+;;; Value noise and its gradient over an integer hash, which stays exact
+;;; kilometres from the origin, where a sine hash grows coarse.
+(define-shader-function wave-noise (p lane)
+  (let* ((i (floor p))
+         (f (fract p))
+         (u (* f f f (+ (* f (- (* f 6.0) (vec2 15.0 15.0)))
+                        (vec2 10.0 10.0))))
+         (du (* f f (+ (* f (- f (vec2 2.0 2.0))) (vec2 1.0 1.0)) 30.0))
+         (a (plant-hash (cell-identity i) lane))
+         (b (plant-hash (cell-identity (+ i (vec2 1.0 0.0))) lane))
+         (c (plant-hash (cell-identity (+ i (vec2 0.0 1.0))) lane))
+         (d (plant-hash (cell-identity (+ i (vec2 1.0 1.0))) lane))
+         (k1 (- b a))
+         (k2 (- c a))
+         (k3 (+ (- a b c) d)))
+    (vec3 (+ a (* k1 (swizzle u :x)) (* k2 (swizzle u :y))
+             (* k3 (swizzle u :x) (swizzle u :y)))
+          (* (swizzle du :x) (+ k1 (* k3 (swizzle u :y))))
+          (* (swizzle du :y) (+ k2 (* k3 (swizzle u :x)))))))
+
+;;; One octave of ripples: the slope of noise at FREQUENCY cycles a metre,
+;;; its lattice turned by the angle whose cosine and sine are C and S so
+;;; the octaves never line up.  Its height falls as its frequency rises, so
+;;; every octave is equally steep.  XY is the resolved slope; Z keeps the
+;;; slope variance retired by filtering, rather than making distant water
+;;; optically flat.  Quintic value noise over independent uniform corners
+;;; has E[|gradient|^2] = 1810/4851; scaling a slope by R keeps R^2 of it.
+(define-shader-function ripple-octave (xz frequency c s lane footprint)
+  (let* ((turned (vec2 (- (* c (swizzle xz :x)) (* s (swizzle xz :y)))
+                       (+ (* s (swizzle xz :x)) (* c (swizzle xz :y)))))
+         (g (swizzle (wave-noise (* turned frequency) lane) :yz))
+         (resolved (- 1.0 (smoothstep 0.25 0.6 (* frequency footprint)))))
+    (vec3 (* (+ (* c (swizzle g :x)) (* s (swizzle g :y))) resolved)
+          (* (- (* c (swizzle g :y)) (* s (swizzle g :x))) resolved)
+          (* 0.373119 (+ (* c c) (* s s))
+             (- 1.0 (* resolved resolved))))))
+
+;;; Independent slopes add; their variances take the square of the weight.
+;;; The flow phases' contrast correction therefore keeps the same variance
+;;; budget as one phase, even halfway through their crossfade.
+(define-shader-function ripple-weight (ripple weight)
+  (* ripple (vec3 weight weight (* weight weight))))
+
+;;; A running surface: slow boils a few metres across under a finer chop
+;;; that CHOP, the rapids, sharpens.
+(define-shader-function river-ripples (xz chop footprint)
+  (+ (ripple-weight
+       (ripple-octave xz 0.32 0.80 0.60 (uint 11) footprint) 0.55)
+     (ripple-weight
+       (ripple-octave xz 0.85 0.28 0.96 (uint 12) footprint)
+       (+ 0.40 (* 0.25 chop)))
+     (ripple-weight
+       (ripple-octave xz 2.10 -0.70 0.71 (uint 13) footprint)
+       (+ 0.28 (* 0.45 chop)))
+     (ripple-weight
+       (ripple-octave xz 4.90 0.96 -0.28 (uint 14) footprint)
+       (+ 0.16 (* 0.50 chop)))))
+
+;;; The broken white of the foam: noise, 0 to 1, whose middle contours are
+;;; the lace that foam first gathers along (X).  The broad noise also makes
+;;; a low billow: Y its height, ZW its analytic gradient, filtered to flat
+;;; before it becomes subpixel.  Coverage has its own mean-coverage fade.
+(define-shader-function foam-pattern (xz footprint)
+  (let* ((broad (wave-noise (* xz 1.5) (uint 21)))
+         (fine (wave-noise (* xz 3.8) (uint 22)))
+         (froth (wave-noise (* xz 7.8) (uint 23)))
+         (resolved (- 1.0 (smoothstep 0.25 0.6 (* 1.3 footprint)))))
+    (vec4 (+ (* 0.48 (swizzle broad :x))
+             (* 0.32 (swizzle fine :x))
+             (* 0.20 (swizzle froth :x)))
+          (+ 0.5 (* resolved (- (swizzle broad :x) 0.5)))
+          (* (swizzle broad :yz) (* 1.3 resolved)))))
+
+;;; How much of a place foam covers, from how much the water there sheds
+;;; (SOURCE) and the foam's noise: organic aerated froth along middle contours
+;;; first, then blotches over its higher half that join into white water
+;;; still holed and streaked with dark.  AGE is this flow copy's phase, not
+;;; stored history: its holes open as it ages, and it resets at zero weight.
+(define-shader-function foam-cover (source pattern age)
+  (let* ((amount (* source (- 1.0 (* 0.3 age))))
+         (lace (- 1.0 (abs (- (* 2.0 pattern) 1.0))))
+         (laced (smoothstep (- 0.96 (* 0.42 amount)) (- 1.12 (* 0.40 amount))
+                            lace))
+         (threshold (- 0.80 (* 0.40 amount)))
+         (blotched (* (smoothstep threshold (+ threshold 0.16) pattern)
+                      (smoothstep 0.32 0.58 amount))))
+    (* (max laced blotched) (mix 0.55 0.95 amount))))
+
+;;; White water drawn out along the current, at a heading of ANGLE radians.
+;;; Turning the world's coordinates by an angle that varies from place to
+;;; place would shear the pattern apart kilometres from the origin, so it is
+;;; laid down at eight fixed headings around the half turn and the two
+;;; either side of the current's blended.
+(define-shader-function streak-at (xz bin)
+  (let* ((angle (* bin 0.3926991))
+         (c (cos angle))
+         (s (sin angle))
+         (along (+ (* c (swizzle xz :x)) (* s (swizzle xz :y))))
+         (across (- (* c (swizzle xz :y)) (* s (swizzle xz :x))))
+         (lane (+ (uint 51) (mod (uint bin) (uint 8)))))
+    (+ (* 0.5 (swizzle (wave-noise (vec2 (* along 0.22) (* across 2.2)) lane)
+                       :x))
+       (* 0.3 (swizzle (wave-noise (vec2 (* along 0.6) (* across 5.5))
+                                   (+ lane (uint 8)))
+                       :x))
+       (* 0.2 (swizzle (wave-noise (vec2 (* along 1.7) (* across 13.0))
+                                   (+ lane (uint 16)))
+                       :x)))))
+
+;;; The heading of a direction in the plane, in radians: a polynomial
+;;; arctangent, good to a few thousandths of a radian.
+(define-shader-function heading-of (d)
+  (let* ((ax (abs (swizzle d :x)))
+         (ay (abs (swizzle d :y)))
+         (a (/ (min ax ay) (max (max ax ay) 1e-6)))
+         (q (* a a))
+         (r (+ a (* a q (+ -0.327622764
+                           (* q (+ 0.15931422 (* q -0.0464964749)))))))
+         (octant (if (> ay ax) (- 1.5707963 r) r))
+         (half (if (< (swizzle d :x) 0.0) (- 3.1415927 octant) octant)))
+    (if (< (swizzle d :y) 0.0) (- 0.0 half) half)))
+
+(define-shader-function streaks (xz angle)
+  (let* ((bins (/ (- angle (* 3.1415927 (floor (/ angle 3.1415927))))
+                 0.3926991))
+         (first (floor bins)))
+    (mix (streak-at xz first) (streak-at xz (+ first 1.0))
+         (- bins first))))
+
+;;; How broken the water is that descends DESCENT metres a second: a riffle
+;;; from six centimetres, a cascade at half a metre.
+(define-shader-function rapid (descent)
+  (smoothstep 0.06 0.5 descent))
+
+;;; How hard it churns: its rapids, and the plunge below a fall.
+(define-shader-function churn (descent)
+  (+ (* 0.85 (rapid descent)) (smoothstep 0.9 2.6 descent)))
+
+;;; The same attenuation looking into the water or out from within it:
+;;; red goes first, leaving peaty green; silt and aeration shorten the view.
+(define-shader-function water-extinction (running rapids)
+  (* (vec3 0.42 0.17 0.24) (+ (mix 1.0 1.7 running) (* 3.0 rapids))))
+
+(define-shader water-fragment
+    (:stage :fragment
+     :inputs ((world :vec3 :location 0)
+              (still-y :float :location 1)
+              (swell :float :location 2)
+              (here :vec4 :location 3)
+              (rest :vec2 :location 4)
+              (waves :float :location 5)
+              (lag :vec3 :location 6)
+              (front :bool :built-in :front-facing)
+              (fragment :vec4 :built-in :frag-coord))
+     :outputs ((color :vec4 :location 0)
+               (motion :vec2 :location 1))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (terrain :uniform-block :binding 1 :members #.*terrain*)
+                 (sea :uniform-block :binding 3 :members #.*sea*)
+                 (heights :texture-2d :binding 0)
+                 (horizon-a :texture-2d :binding 5)
+                 (horizon-b :texture-2d :binding 6)
+                 (shadow-map :depth-texture-2d :binding 8)
+                 (closure :texture-2d :binding 9)
+                 (sky-gi :texture-2d :binding 10)
+                 (water-levels :texture-2d :binding 11)
+                 (flow :texture-2d :binding 12)
+                 (beneath :texture-2d :binding 13)
+                 (beneath-depth :texture-2d :binding 14)
+                 (shore-surf :texture-2d :binding 15)
+                 (linear-clamp :sampler :binding 0)
+                 (linear-repeat :sampler :binding 1)
+                 (nearest-clamp :sampler :binding 2)
+                 (shadow-compare :sampler :binding 3)))
+  (let* ((eye (swizzle camera-position :xyz))
+         (time (swizzle camera-position :w))
+         (xz (swizzle world :xz))
+         (to-eye (- eye world))
+         (distance (sqrt (dot to-eye to-eye)))
+         (view (/ to-eye (max distance 0.001)))
+         (light (swizzle sun-direction :xyz))
+         ;; How many metres of water one pixel spans here, longer when the
+         ;; view grazes the surface.
+         (pixel (/ (* 2.0 (sqrt (dot (swizzle view-up :xyz)
+                                     (swizzle view-up :xyz))))
+                   (swizzle temporal :y)))
+         (footprint (/ (* distance pixel)
+                       (sqrt (max (abs (swizzle view :y)) 0.02))))
+         ;; True water depth and sheet height at full terrain resolution, so
+         ;; coarse-LOD shore triangles never paint ghost water or lapping
+         ;; foam over dry hillsides or above a lower body of water.
+         (cell (vec2 (swizzle scale :x) (swizzle scale :z)))
+         (extent (swizzle size :xy))
+         (rest-grid (/ rest cell))
+         (true-ground (height-between heights rest-grid extent))
+         (true-sheet (sheet-between water-levels rest-grid extent))
+         (true-water-y (* (swizzle true-sheet :x) (swizzle scale :y)))
+         (depth (- true-water-y (* true-ground (swizzle scale :y))))
+         (above-sheet (- still-y true-water-y))
+         ;; The current, and where it came from a few metres upstream.
+         (uv (/ (+ (/ xz cell) (vec2 0.5 0.5)) extent))
+         (moving (swizzle (sample-level flow linear-repeat uv 0.0) :xyz))
+         (stream (swizzle moving :xy))
+         (speed (sqrt (dot stream stream)))
+         (descent (max (- 0.0 (swizzle moving :z)) 0.0))
+         (downstream (/ stream (max speed 0.001)))
+         (upstream-near (- 0.0 (swizzle (sample-level flow linear-repeat
+                                                      (- uv
+                                                         (/ (* downstream 5.0)
+                                                            (* cell extent)))
+                                                      0.0)
+                                        :z)))
+         (upstream-far (- 0.0 (swizzle (sample-level flow linear-repeat
+                                                     (- uv
+                                                        (/ (* downstream 13.0)
+                                                           (* cell extent)))
+                                                     0.0)
+                                       :z)))
+         ;; Water with any current to speak of is the river's: its ripples
+         ;; are the current's, not the wind's, which would send them one
+         ;; way across every pool whichever way the river ran.
+         (running (smoothstep 0.02 0.12 speed))
+         (lively (smoothstep 0.15 0.9 speed))
+         ;; Still alpine lakes above the freezing altitude lock into solid
+         ;; glacial lake ice (blankis) with pressure cracks and wind-blown
+         ;; snow patches.
+         (water-rise (/ (- (swizzle world :y) (swizzle relief :x))
+                        (max 1.0 (swizzle relief :y))))
+         (frozen (* (smoothstep 0.58 0.70 water-rise) (- 1.0 running)))
+         ;; The pace the eye is shown.  A pool creeps at centimetres a
+         ;; second, which the ripples' short cycle would show as nothing at
+         ;; all, so the pattern never drifts slower than a stroll; faster
+         ;; water moves at its own pace.  The current already runs as the
+         ;; root of the depth at each sample; between samples the last of
+         ;; the shallows lags a little.
+         (current (* downstream (max speed 0.3)
+                     (mix 0.6 1.0 (smoothstep 0.02 0.25 depth))))
+         (rapids (rapid descent))
+         ;; Flow mapping.  Each copy's cycle starts at a place's own time,
+         ;; so no two reaches pulse together, and jumps to fresh noise when
+         ;; it snaps back unseen.
+         (cycle 1.15)
+         (stagger (swizzle (wave-noise (* xz 0.06) (uint 31)) :x))
+         (age (+ (/ time cycle) stagger))
+         (phase-a (fract age))
+         (phase-b (fract (+ age 0.5)))
+         (weight-a (- 1.0 (abs (- (* 2.0 phase-a) 1.0))))
+         (weight-b (- 1.0 weight-a))
+         (contrast (/ 1.0 (sqrt (+ (* weight-a weight-a)
+                                   (* weight-b weight-b)))))
+         (drift (* current cycle))
+         (at-a (+ (- xz (* drift (- phase-a 0.5)))
+                  (* (vec2 7.31 3.17) (floor age))))
+         (at-b (+ (- xz (* drift (- phase-b 0.5)))
+                  (* (vec2 4.13 8.29) (floor (+ age 0.5)))))
+         (flowing (only-where (> running 0.0) (vec3 0.0 0.0 0.0)
+                    (ripple-weight
+                      (+ (ripple-weight (river-ripples at-a rapids footprint)
+                                         weight-a)
+                         (ripple-weight (river-ripples at-b rapids footprint)
+                                         weight-b))
+                      contrast)))
+         ;; Still water: the wind's ripples, two trains crossing.
+         (wind (vec2 0.43 0.21))
+         ;; Gusts roughen the water in drifting patches, between slicks.
+         (gusts (mix 0.12 1.6
+                     (smoothstep 0.3 0.75
+                                 (swizzle (wave-noise (- (* xz 0.011)
+                                                         (* wind
+                                                            (* 0.004 time)))
+                                                      (uint 45))
+                                          :x))))
+         (still
+           (only-where (< running 1.0) (vec3 0.0 0.0 0.0)
+             (+ (ripple-octave (- xz (* wind time)) 1.10 0.80 0.60
+                               (uint 41) footprint)
+                (ripple-weight
+                  (ripple-octave (+ xz (* (vec2 0.17 -0.36) time))
+                                 2.70 -0.40 0.92 (uint 42) footprint) 0.7)
+                (ripple-weight
+                  (ripple-octave (- xz (* wind (* 1.6 time))) 6.0
+                                 0.20 0.98 (uint 43) footprint) 0.4))))
+         ;; The sea's waves under them: their slope where the water at this
+         ;; fragment rests, steepened toward the sharpened crests, and how
+         ;; near a crest it lies, -1 in a trough to 1 on one.
+         (shape (only-where (> swell 0.0) (vec4 0.0 0.0 0.0 0.0)
+                  (sea-shape rest footprint)))
+         (crest (/ (swizzle shape :w) (sea-height)))
+         (heave (/ (* (swizzle shape :xy) waves)
+                   (max (- 1.0 (* (swizzle shape :z) waves)) 0.3)))
+         ;; Down a cascade the sheet itself slopes: central differences at
+         ;; the cell's corners, bilinear between them so the slope turns
+         ;; smoothly from cell to cell.
+         (grid (/ xz cell))
+         (tilt
+           (only-where (> descent 0.15) (vec2 0.0 0.0)
+             (let* ((corner (floor grid))
+                    (within (fract grid))
+                    (rise (mix (mix (sheet-rise water-levels corner extent)
+                                    (sheet-rise water-levels
+                                                (+ corner (vec2 1.0 0.0))
+                                                extent)
+                                    (swizzle within :x))
+                               (mix (sheet-rise water-levels
+                                                (+ corner (vec2 0.0 1.0))
+                                                extent)
+                                    (sheet-rise water-levels
+                                                (+ corner (vec2 1.0 1.0))
+                                                extent)
+                                    (swizzle within :x))
+                               (swizzle within :y)))
+                    (gradient (/ (* rise (swizzle scale :y)) (* 2.0 cell)))
+                    (steepness (sqrt (dot gradient gradient))))
+               (* gradient (/ (min steepness 1.5)
+                              (max steepness 0.0001))))))
+         ;; A slow reach is nearly glass; a quick one is lively before it
+         ;; ever breaks.
+         (wind-strength (+ (* 0.03 gusts) (* 0.10 swell)))
+         (flow-strength (+ (mix 0.05 0.15 lively) (* 0.30 rapids)))
+         (ripples (+ (ripple-weight still (* wind-strength (- 1.0 running)))
+                     (ripple-weight flowing (* flow-strength running))))
+         ;; Long fronts follow the depth-timed coast, not one wind bearing
+         ;; through every bay. This is a small normal ripple and a foam
+         ;; source, never a second displacement/buoyancy model.
+         (coast (shore-field xz))
+         (coast-mask (sqrt (dot (swizzle coast :zw) (swizzle coast :zw))))
+         (coast-gate (* coast-mask (smoothstep 0.8 0.97 swell)
+                        (- 1.0 running)))
+         (coast-wave (shore-cycle (swizzle coast :x) time))
+         (coast-slope (* (swizzle coast :zw)
+                         (* 0.065 (smoothstep 0.8 0.97 swell)
+                            (- 1.0 running)
+                            (- 1.0 (smoothstep 1.5 8.0 depth))
+                            (sin (* 1.208305 (+ time (swizzle coast :x)))))))
+         (slope (* (+ (swizzle ripples :xy) coast-slope) (- 1.0 frozen)))
+         (n (normalize (vec3 (* -1.0 (+ (swizzle slope :x) (swizzle tilt :x)
+                                        (swizzle heave :x)))
+                             1.0
+                             (* -1.0 (+ (swizzle slope :y)
+                                        (swizzle tilt :y)
+                                        (swizzle heave :y))))))
+         ;; A locally linear normal has this variance over a square pixel.
+         ;; Take derivatives here, after the conditional ripple/tilt work
+         ;; has rejoined, never inside a divergent flow or reflection loop.
+         (normal-dx (derivative-x n))
+         (normal-dy (derivative-y n))
+         (normal-variance (* 0.0833333 (+ (dot normal-dx normal-dx)
+                                         (dot normal-dy normal-dy))))
+         ;; Convert isotropic XZ slope variance to angular normal variance;
+         ;; a tilted cascade turns less for the same added ripple slope.
+         (up2 (* (swizzle n :y) (swizzle n :y)))
+         (ripple-variance (* (swizzle ripples :z) 0.5 up2 (+ 1.0 up2)))
+         ;; The sun's shadow and mountain horizons fall across water alike.
+         (gi-uv (* xz (swizzle world-gi :xy)))
+         (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
+         (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
+         (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
+         (h-lit (horizon-sun-visibility ha hb light (swizzle world-gi :z) 0.0))
+         (canopy-here (* (sample-level closure linear-repeat gi-uv 0.0)
+                         (swizzle world-gi :w)))
+         (closure-here (swizzle canopy-here :z))
+         (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
+         (sky-open (world-sky-open gi-sample closure-here
+                                   (swizzle world-gi :z)
+                                   (swizzle world-gi :w) overcast 0.0))
+         (lit (* (sun-lit-once shadow-map shadow-compare world 1.0) h-lit))
+         (visibility (mix 0.08 1.0 lit))
+         (sun-light (* (swizzle sun-diffuse :xyz) visibility))
+         (sky-light (* (swizzle ambient :xyz) (mix 0.35 1.0 sky-open)))
+         ;; Ripples too fine to resolve still roughen the water: at a
+         ;; grazing angle their facets turn toward the eye, so gusts darken
+         ;; a distant lake between its bright slicks.
+         (roughness (mix wind-strength flow-strength running))
+         (unresolved (* (smoothstep 0.1 0.9 footprint)
+                        (clamp (* roughness 7.0) 0.0 1.0)))
+         ;; This fragment's place on the copied scene, and its depth there
+         ;; (reversed: the nearer, the larger).
+         (screen (/ (swizzle fragment :xy) (swizzle temporal :xy)))
+         (surface-z (/ (swizzle here :z) (swizzle here :w)))
+         (facing (mix (max (dot n view) 0.0)
+                      (max (dot n view) 0.28) unresolved))
+         (fresnel (+ 0.02 (* 0.98 (expt (max (- 1.0 facing) 0.0) 5.0))))
+         (reflected (- (* 2.0 (if front facing (dot n view)) n) view))
+         ;; Under the sheet the reflected ray goes back into the water.
+         ;; Reuse the guarded scene march for nearby submerged banks; the
+         ;; skyward clamp belongs only to the surface seen from above.
+         (mirrored (normalize
+                     (if front
+                         (vec3 (swizzle reflected :x)
+                               (max (swizzle reflected :y) 0.002)
+                               (swizzle reflected :z))
+                         reflected)))
+         ;; Off screen, the sky above the terrain horizon, and surrounding
+         ;; mountains, shore tree lines, or stream banks below it.
+         (sky (water-sky mirrored (swizzle sky-sun :xyz)
+                         (swizzle fog-color :xyz)
+                         (swizzle sun-direction :w) (swizzle relief :w)))
+         (ref-horizon (* (horizon-at ha hb mirrored) (swizzle world-gi :z)))
+         (ref-xz (vec2 (swizzle mirrored :x) (swizzle mirrored :z)))
+         (ref-hl (max (sqrt (dot ref-xz ref-xz)) 0.0001))
+         (ref-dir (/ ref-xz ref-hl))
+         (tc-near (* (sample-level closure linear-repeat
+                                   (+ gi-uv (* ref-dir 28.0
+                                               (swizzle world-gi :xy)))
+                                   0.0)
+                     (swizzle world-gi :w)))
+         (tc-far (* (sample-level closure linear-repeat
+                                  (+ gi-uv (* ref-dir 85.0
+                                              (swizzle world-gi :xy)))
+                                  0.0)
+                    (swizzle world-gi :w)))
+         (th-near (* (swizzle tc-near :y) 48.0))
+         (th-far (* (swizzle tc-far :y) 48.0))
+         (ts-near (* (/ th-near (sqrt (+ (* th-near th-near) 784.0)))
+                     (swizzle tc-near :z)))
+         (ts-far (* (/ th-far (sqrt (+ (* th-far th-far) 7225.0)))
+                    (swizzle tc-far :z)))
+         (tree-sin (max ts-near ts-far))
+         (tree-warmth (if (>= ts-near ts-far) (swizzle tc-near :w)
+                          (swizzle tc-far :w)))
+         (tree-horizon (min (+ ref-horizon tree-sin) 0.98))
+         (hill-hit (* (- 1.0 (smoothstep (- ref-horizon 0.03)
+                                         (+ ref-horizon 0.04)
+                                         (swizzle mirrored :y)))
+                      (smoothstep 0.015 0.06 ref-horizon)))
+         (tree-hit (* (- 1.0 (smoothstep (- tree-horizon 0.04)
+                                         (+ tree-horizon 0.05)
+                                         (swizzle mirrored :y)))
+                      (smoothstep 0.04 0.18 tree-sin)))
+         (hill-facing (clamp (+ 0.35 (* -0.65 (dot ref-dir
+                                                   (vec2 (swizzle light :x)
+                                                         (swizzle light :z)))))
+                             0.0 1.0))
+         (hill-albedo (mix (srgb (vec3 0.14 0.19 0.11))
+                           (srgb (vec3 0.26 0.29 0.22))
+                           (smoothstep 0.08 0.35 ref-horizon)))
+         (tree-albedo (mix (srgb (vec3 0.09 0.16 0.07))
+                           (srgb (vec3 0.42 0.27 0.08))
+                           tree-warmth))
+         (hill-radiance (* hill-albedo
+                           (+ sky-light
+                              (* (swizzle sun-diffuse :xyz) hill-facing
+                                 (max (swizzle light :y) 0.0) 0.55))))
+         (tree-radiance (* tree-albedo
+                           (+ sky-light
+                              (* (swizzle sun-diffuse :xyz) hill-facing
+                                 (smoothstep -0.02 0.25 (swizzle light :y))
+                                 0.65))))
+         (bank (* (srgb (vec3 0.13 0.17 0.09))
+                  (+ sky-light (* sun-light
+                                  (* 0.6 (max (swizzle light :y) 0.0))))))
+         (banked (max (* (- 1.0 (smoothstep 0.0 (mix 0.06 0.25 running)
+                                            (swizzle mirrored :y)))
+                         (mix 0.22 0.60 running))
+                      (* 0.70 closure-here
+                         (- 1.0 (smoothstep 0.0 0.45 (swizzle mirrored :y))))))
+         (beyond (mix (mix (mix sky hill-radiance hill-hit)
+                           tree-radiance tree-hit)
+                      bank banked))
+         ;; On screen: march the mirrored ray out in strides that double,
+         ;; from a stride as fine as the water's distance allows out past
+         ;; three kilometres, until it passes behind the scene,
+         ;; then halve the last stride down onto the surface it met.
+         ;; Looking steeply down the water reflects too little to be worth
+         ;; the march.
+         (worth (smoothstep 0.035 0.06 fresnel))
+         (dither (plant-hash (cell-identity (swizzle fragment :xy)) (uint 71)))
+         (scene-uv-scale (swizzle scene-extent :xy))
+         (scene-uv-max (- (vec2 1.0 1.0) (/ (vec2 0.5 0.5) (swizzle temporal :xy))))
+         (march
+           (counted-fold (i (if (> worth 0.0) (uint 14) (uint 0))
+                          state (vec3 0.0 0.0 0.0)
+                          :until (> (swizzle state :z) 0.5))
+             (let* ((reach (* (max 0.4 (* 0.012 distance))
+                              (expt 2.0 (+ (float i) dither))))
+                    (c (* view-proj (vec4 (+ world (* mirrored reach)) 1.0)))
+                    (w (max (swizzle c :w) 0.0001))
+                    (at (scene-uv c (swizzle temporal :zw)))
+                    (off (or (<= (swizzle c :w) 0.0)
+                             (> (max (abs (- (swizzle at :x) 0.5))
+                                     (abs (- (swizzle at :y) 0.5)))
+                                0.5)))
+                    (ray-z (/ (swizzle c :z) w))
+                    (scene-z (swizzle (sample-level beneath-depth nearest-clamp
+                                                    (* (clamp at (vec2 0.0 0.0)
+                                                              scene-uv-max)
+                                                       scene-uv-scale)
+                                                    0.0)
+                                      :x))
+                    (gap (* w (- 1.0 (/ ray-z (max scene-z 1e-7)))))
+                    (hit (and (> scene-z ray-z)
+                              (< gap (max (* 0.6 reach) 0.3)))))
+               (if off
+                   (vec3 (swizzle state :x) reach 2.0)
+                   (if hit
+                       (vec3 (swizzle state :x) reach 1.0)
+                       (vec3 reach reach 0.0))))))
+         (found (if (and (> (swizzle march :z) 0.5)
+                         (< (swizzle march :z) 1.5))
+                    1.0 0.0))
+         (bracket
+           (counted-fold (j (uint 5) span (swizzle march :xy))
+             (let* ((middle (* 0.5 (+ (swizzle span :x) (swizzle span :y))))
+                    (c (* view-proj (vec4 (+ world (* mirrored middle)) 1.0)))
+                    (at (scene-uv c (swizzle temporal :zw)))
+                    (ray-z (/ (swizzle c :z) (max (swizzle c :w) 0.0001)))
+                    (scene-z (swizzle (sample-level beneath-depth nearest-clamp
+                                                    (* (clamp at (vec2 0.0 0.0)
+                                                              scene-uv-max)
+                                                       scene-uv-scale)
+                                                    0.0)
+                                      :x)))
+               (if (> scene-z ray-z)
+                   (vec2 (swizzle span :x) middle)
+                   (vec2 middle (swizzle span :y))))))
+         (met (scene-uv (* view-proj
+                           (vec4 (+ world (* mirrored (swizzle bracket :y)))
+                                 1.0))
+                        (swizzle temporal :zw)))
+         (border (min (min (swizzle met :x) (- 1.0 (swizzle met :x)))
+                      (min (swizzle met :y) (- 1.0 (swizzle met :y)))))
+         (trust (* found worth (smoothstep 0.0 0.07 border)))
+         (seen (swizzle (sample-level beneath linear-clamp
+                                      (* (clamp met (vec2 0.0 0.0) scene-uv-max)
+                                         scene-uv-scale)
+                                      0.0)
+                        :xyz))
+         (reflection (mix beyond seen trust))
+         ;; Through the water: the bed a little displaced by the ripples
+         ;; (unless that would show something standing in front of the
+         ;; water), and the distance the view travels down to it, from the
+         ;; ratio of the two depths along one ray.
+         (bend (* slope (* 0.05 (min depth 1.5)) (/ 8.0 (+ distance 8.0))))
+         (bent (+ screen bend))
+         (bent-z (swizzle (sample-level beneath-depth nearest-clamp
+                                        (* (clamp bent (vec2 0.0 0.0)
+                                                  scene-uv-max)
+                                           scene-uv-scale)
+                                        0.0)
+                          :x))
+         (under (if (< bent-z surface-z) bent screen))
+         (under-tex (* (clamp under (vec2 0.0 0.0) scene-uv-max)
+                       scene-uv-scale))
+         (bed-z (swizzle (sample-level beneath-depth nearest-clamp under-tex
+                                       0.0)
+                         :x))
+         (ground (swizzle (sample-level beneath linear-clamp under-tex 0.0)
+                          :xyz))
+         (below (clamp (* distance (- (/ surface-z (max bed-z 1e-7)) 1.0))
+                       0.0 80.0))
+         ;; Whatever the ground above water grows, under it lies wet silt
+         ;; and stones: darker, and nearly colourless but for a peaty brown.
+         (grey (dot ground (vec3 0.2126 0.7152 0.0722)))
+         (bed (* (mix (vec3 grey grey grey) ground 0.3)
+                 (srgb (vec3 0.78 0.70 0.56))))
+         ;; Light reaches the bed down through the water before it rises
+         ;; back along the view.  Clear water takes red first and blue
+         ;; after, leaving a peaty green; a river's silt and most of all
+         ;; white water take more.
+         (sunk (* below (abs (swizzle view :y))))
+         (path (+ below (/ sunk (max (swizzle light :y) 0.3))))
+         (extinction (water-extinction running rapids))
+         (through (exp (* extinction (- 0.0 below))))
+         (lit-through (exp (* extinction (- 0.0 path))))
+         (tint (mix (srgb (vec3 0.05 0.10 0.075)) (srgb (vec3 0.09 0.12 0.08))
+                    running))
+         (body (* (mix tint (srgb (vec3 0.30 0.36 0.34)) (* 0.6 rapids))
+                  (+ sky-light (* sun-light (max (swizzle light :y) 0.0)))))
+         (scattered (* body (- (vec3 1.0 1.0 1.0) through)))
+         ;; For the power lobe cos(theta)^P, small-angle total variance is
+         ;; 2/P.  Add both the resolved pixel's normal spread and the slopes
+         ;; retired by filtering, not the old distance-only width.  Keep
+         ;; the same normalized power lobe below, with its new exponent in
+         ;; the peak too; broadening must spread light, not add it.
+         (half-way (normalize (+ light view)))
+         (base-shine (mix 700.0 160.0 (max rapids (* 0.5 swell))))
+         (shine (/ 2.0 (+ (/ 2.0 base-shine)
+                          (min (+ normal-variance ripple-variance) 0.18))))
+         (glint-fresnel (+ 0.02 (* 0.98 (expt (max (- 1.0 (max (dot half-way
+                                                               view)
+                                                          0.0))
+                                                   0.0)
+                                              5.0))))
+         (glint (* sun-light glint-fresnel
+                   (* (/ (+ shine 8.0) 25.0)
+                      (expt (max (dot n half-way) 0.0) shine))
+                   (smoothstep 0.0 0.1 (swizzle light :y))))
+         (surface-light (+ (* fresnel reflection)
+                           (* (- 1.0 fresnel) scattered)
+                           glint))
+         ;; Foam: the rapids' churn, and what it shed upstream drifting on;
+         ;; a fringe where a current runs over the shallows; where still
+         ;; water laps a shore, on the sea as each crest comes in; the
+         ;; sea's crests breaking as they run into the shallows; and the odd
+         ;; whitecap out on the open sea.
+         ;; Weight upstream rapid foam by running current so foam fades
+         ;; organically when a river enters a calm lake instead of snapping
+         ;; off along a sharp flow-grid cell boundary.
+         (trail (* running
+                   (max (* 0.75 (churn upstream-near))
+                        (* 0.45 (churn upstream-far)))))
+         (fringe (* (- 1.0 (smoothstep 0.01 0.07 depth))
+                    (smoothstep 0.25 0.7 speed) 0.3))
+         (open-sea (* swell swell))
+         (shore-crest (mix crest (swizzle coast-wave :x) coast-gate))
+         (reach (+ 0.07 (* 0.06 (mix (sin (+ (* time 1.1) (* 9.0 stagger)))
+                                     shore-crest open-sea))
+                   (* 0.12 open-sea (max shore-crest 0.0))))
+         (lap (* (- 1.0 (smoothstep 0.01 reach depth)) (- 1.0 running)
+                 (+ 0.3 (* 0.4 swell))))
+         (surf (* open-sea (- 1.0 running)
+                  (- 1.0 (smoothstep 0.4 3.0 depth))
+                  (smoothstep 0.1 0.7 shore-crest) 0.75))
+         (whitecap (* open-sea (smoothstep 0.6 0.95 crest) 0.35))
+         (source (* (clamp (max (max (max (churn descent) trail)
+                                     (max fringe lap))
+                                (max surf whitecap))
+                           0.0 0.82)
+                    (- 1.0 frozen)))
+         ;; Fast water draws its foam out into streaks along the current.
+         (heading (heading-of downstream))
+         (drawn (smoothstep 0.8 2.4 speed))
+         (crisp (- 1.0 (smoothstep 0.3 1.2 footprint)))
+         ;; Erode each flow copy before blending coverage, so its lace
+         ;; opens rather than merely dimming.  Keep the billow belonging to
+         ;; the covered part; an uncovered copy must not shade its creases.
+         (foam-detail
+           (only-where (and (> source 0.002) (> crisp 0.0))
+               (vec4 0.0 0.5 0.0 0.0)
+             (let* ((a (foam-pattern at-a footprint))
+                    (b (foam-pattern at-b footprint))
+                    (pattern-a (mix (swizzle a :x) (streaks at-a heading)
+                                    drawn))
+                    (pattern-b (mix (swizzle b :x) (streaks at-b heading)
+                                    drawn))
+                    (cover-a (* weight-a
+                                (foam-cover source pattern-a phase-a)))
+                    (cover-b (* weight-b
+                                (foam-cover source pattern-b phase-b)))
+                    (covered (+ cover-a cover-b))
+                    (form (/ (+ (* cover-a (swizzle a :yzw))
+                                (* cover-b (swizzle b :yzw)))
+                             (max covered 0.0001))))
+               (vec4 covered form))))
+         ;; Any current carries specks of foam and bubbles, gathered into
+         ;; drifting rafts, which show which way it runs.  Specks keep a
+         ;; longer cycle than the ripples, so each drifts metres before it
+         ;; fades.
+         (specks
+           (only-where (and (> running 0.0) (> crisp 0.0)) 0.0
+             (let* ((speck-age (+ (/ time 3.7) stagger))
+                    (speck-phase-a (fract speck-age))
+                    (speck-phase-b (fract (+ speck-age 0.5)))
+                    (speck-weight-a (- 1.0 (abs (- (* 2.0 speck-phase-a)
+                                                   1.0))))
+                    (carried (* current 3.7))
+                    (speck-at-a (+ (- xz (* carried (- speck-phase-a 0.5)))
+                                   (* (vec2 5.17 2.93) (floor speck-age))))
+                    (speck-at-b (+ (- xz (* carried (- speck-phase-b 0.5)))
+                                   (* (vec2 3.71 6.43)
+                                      (floor (+ speck-age 0.5)))))
+                    (speck-a (* (smoothstep 0.62 0.80
+                                            (swizzle (wave-noise
+                                                      (* speck-at-a 0.09)
+                                                      (uint 81))
+                                                     :x))
+                                (smoothstep 0.84 0.88
+                                            (swizzle (wave-noise
+                                                      (* speck-at-a 3.5)
+                                                      (uint 82))
+                                                     :x))))
+                    (speck-b (* (smoothstep 0.62 0.80
+                                            (swizzle (wave-noise
+                                                      (* speck-at-b 0.09)
+                                                      (uint 81))
+                                                     :x))
+                                (smoothstep 0.84 0.88
+                                            (swizzle (wave-noise
+                                                      (* speck-at-b 3.5)
+                                                      (uint 82))
+                                                     :x)))))
+               (* (+ (* speck-weight-a speck-a)
+                     (* (- 1.0 speck-weight-a) speck-b))
+                  0.45 running crisp))))
+         ;; Coverage says where the bubbles are; optical thickness says
+         ;; how much water still shows through them.  The two phase ages
+         ;; average to 1/2 under their weights, leaving 0.85 of the source.
+         ;; Unresolved lace becomes its mean, never a solid white contour.
+         (foam-coverage (max (mix (* 0.51 source)
+                                  (swizzle foam-detail :x) crisp) specks))
+         (foam-amount (max (* 0.85 source) (* 0.5 specks)))
+         (foam-dense (smoothstep 0.18 0.60 foam-amount))
+         (billow (mix 0.5 (swizzle foam-detail :y) crisp))
+         (foam-thickness (* (+ 0.35 (* 7.0 foam-amount foam-amount))
+                             (mix 0.85 1.15 billow)))
+         (foam (* foam-coverage (- 1.0 (exp (- 0.0 foam-thickness)))))
+         ;; A few centimetres of relief, only on thick foam, and a little
+         ;; shade in the hollows.  Its analytic gradient remains legal
+         ;; inside the flow branch and dies away with the footprint.
+         (foam-slope (* (swizzle foam-detail :zw) 0.06 foam-dense crisp))
+         (foam-normal (normalize (- n (vec3 (swizzle foam-slope :x) 0.0
+                                            (swizzle foam-slope :y)))))
+         (foam-crease (- 1.0 (* 0.14 foam-dense crisp
+                                (- 1.0 (smoothstep 0.2 0.65 billow)))))
+         ;; Thin lace takes the water's green/peat tint and transmits the
+         ;; shaded water beneath; dense whitewater is diffuse, not emissive.
+         (foam-albedo (* (srgb (vec3 0.86 0.89 0.88))
+                         (mix (mix (vec3 0.62 0.82 0.75)
+                                    (vec3 0.72 0.80 0.60) running)
+                              (vec3 1.0 1.0 1.0) foam-dense)))
+         (foam-color (* foam-albedo foam-crease
+                        (+ (* sky-light 1.1)
+                           (* sun-light (max (+ (* 0.6 (swizzle light :y))
+                                                (* 0.4 (dot foam-normal light)))
+                                             0.0)))))
+         (whole (+ (* foam foam-color) (* (- 1.0 foam) surface-light)))
+         ;; Haze over the surface as over any other; the bed seen through it
+         ;; is already hazed for its own distance, and only dimmed here.
+         (haze (hazed (vec3 0.0 0.0 0.0) world eye fog-color
+                      (swizzle sky-sun :xyz) relief))
+         (clear (- (hazed (vec3 1.0 1.0 1.0) world eye fog-color
+                          (swizzle sky-sun :xyz) relief)
+                   haze))
+         (hazy (+ haze (* whole clear)
+                  (* bed lit-through clear
+                     (* (- 1.0 foam) (- 1.0 fresnel)))))
+         ;; Frozen alpine lake ice (blankis): electric glacial turquoise clear
+         ;; ice revealing submerged stones in the shallows, mirror-sharp sky
+         ;; and peak reflections, 3D parallax pressure cracks (sprickor), and
+         ;; crisp fractured white-rimmed shelf ice (isflak) hugging the shore.
+         (ice-hazy
+           (only-where (> frozen 0.005) hazy
+             (let* ((wx (vec2 0.86 0.51))
+                    (wz (vec2 -0.51 0.86))
+                    (u-wind (dot xz wx))
+                    (v-wind (dot xz wz))
+                    ;; Internal cloudy turquoise ice strata & trapped air bubbles.
+                    (cloud-a (swizzle (wave-noise (* xz 0.055) (uint 51)) :x))
+                    (cloud-b (swizzle (wave-noise (* xz 0.19) (uint 52)) :x))
+                    (ice-cloud (clamp (+ (* 0.62 cloud-a) (* 0.38 cloud-b))
+                                      0.0 1.0))
+                    ;; Domain-warped fine crystalline pressure cracks on the top
+                    ;; surface and parallax-shifted deeper inside the ice sheet.
+                    (warp (vec2 (swizzle (wave-noise (* xz 0.08) (uint 53)) :x)
+                                (swizzle (wave-noise (* xz 0.08) (uint 54)) :x)))
+                    (c-uv (+ (* xz 0.18) (* warp 0.52)))
+                    (c-uv2 (+ (* (vec2 (+ (* 0.72 (swizzle xz :x))
+                                          (* -0.69 (swizzle xz :y)))
+                                       (+ (* 0.69 (swizzle xz :x))
+                                          (* 0.72 (swizzle xz :y))))
+                                 0.40)
+                              (* warp 0.42)))
+                    (crack-fade (- 1.0 (smoothstep 0.25 1.5 footprint)))
+                    (crack-a (- 1.0 (smoothstep 0.002 0.011
+                                                (abs (- (swizzle (wave-noise c-uv (uint 55)) :x)
+                                                        0.5)))))
+                    (crack-b (- 1.0 (smoothstep 0.002 0.009
+                                                (abs (- (swizzle (wave-noise c-uv2 (uint 56)) :x)
+                                                        0.5)))))
+                    (surface-crack (* (max crack-a (* 0.72 crack-b)) crack-fade))
+                    (inner-shift (* (swizzle view :xz)
+                                    (/ 0.22 (max (abs (swizzle view :y)) 0.25))))
+                    (inner-uv (+ (* (- xz inner-shift) 0.18) (* warp 0.52)))
+                    (inner-crack (* (- 1.0 (smoothstep 0.003 0.022
+                                                       (abs (- (swizzle (wave-noise inner-uv (uint 55)) :x)
+                                                               0.5))))
+                                    crack-fade 0.72))
+                    ;; Narrow broken shore shelf-ice plates (isflak) hugging
+                    ;; only the very shallowest edge (< 0.42 m), leaving clear
+                    ;; luminous turquoise mirror ice reaching almost to shore.
+                    (plate-a (swizzle (wave-noise
+                                       (vec2 (* u-wind 0.045) (* v-wind 0.095))
+                                       (uint 57)) :x))
+                    (plate-b (swizzle (wave-noise
+                                       (vec2 (* u-wind 0.16) (* v-wind 0.28))
+                                       (uint 58)) :x))
+                    (plate-noise (+ (* 0.62 plate-a) (* 0.38 plate-b)))
+                    (shelf-zone (- 1.0 (smoothstep 0.03 0.42 depth)))
+                    (shelf-field (+ (* 0.56 shelf-zone) (* 0.62 plate-noise)))
+                    (shelf-plate (smoothstep 0.78 0.84 shelf-field))
+                    (shelf-rim (* (smoothstep 0.72 0.80 shelf-field)
+                                  (- 1.0 (smoothstep 0.82 0.89 shelf-field))))
+                    ;; Crisp wind-blown frost streaks over the ice sheet, never
+                    ;; blanketing the turquoise mirror core.
+                    (wind-snow (* (smoothstep 0.80 0.90 plate-noise)
+                                  (smoothstep 0.10 0.45 depth) 0.75))
+                    (snow-on-ice (clamp (max shelf-plate wind-snow) 0.0 1.0))
+                    ;; Glassy flat mirror normal on clear ice; wind-carved snow
+                    ;; sastrugi relief on snow-crusted shelf plates so they
+                    ;; blend seamlessly with the surrounding snowbank.
+                    (ice-ripple (* (swizzle (wave-noise (* xz 0.55) (uint 59)) :yz)
+                                   0.004
+                                   (- 1.0 (smoothstep 0.3 1.4 footprint))))
+                    (plate-slope (* (sastrugi-slope xz footprint) snow-on-ice 0.75))
+                    (ice-slope (+ (* ice-ripple (- 1.0 snow-on-ice)) plate-slope))
+                    (ice-n (normalize (vec3 (* -1.0 (swizzle ice-slope :x))
+                                            1.0
+                                            (* -1.0 (swizzle ice-slope :y)))))
+                    (ice-fresnel (+ 0.06 (* 0.92 (expt (max (- 1.0 (max (dot ice-n view) 0.0)) 0.0) 4.0))))
+                    ;; Crystal-clear glacial aquamarine/turquoise ice body:
+                    ;; shallow cobbles glow emerald-turquoise right through the
+                    ;; ice while deep centers turn rich Nordic sapphire-teal.
+                    (glacial-through (exp (* (vec3 -0.45 -0.09 -0.08)
+                                             (min below 14.0))))
+                    (bed-glow (* ground glacial-through
+                                 (srgb (vec3 0.52 0.98 1.0)) 1.35))
+                    (deep-share (smoothstep 0.18 2.6 depth))
+                    (shallow-ice (srgb (vec3 0.06 0.72 0.80)))
+                    (deep-ice (mix (srgb (vec3 0.02 0.22 0.40))
+                                   (srgb (vec3 0.06 0.52 0.72))
+                                   ice-cloud))
+                    (ice-base (mix shallow-ice deep-ice deep-share))
+                    (ice-cracked (mix ice-base (srgb (vec3 0.34 0.90 1.0))
+                                      inner-crack))
+                    (ice-albedo (mix ice-cracked (srgb (vec3 0.96 0.99 1.0))
+                                     (clamp (max surface-crack (* 0.95 shelf-rim))
+                                            0.0 1.0)))
+                    (ice-sun-dot (max (dot ice-n light) 0.0))
+                    (ice-fill (+ (* sky-light (vec3 0.86 0.98 1.16))
+                                 (* sun-light (+ 0.18 (* 1.18 ice-sun-dot)))))
+                    ;; Crisp glassy sun highlight + mirror-bright peak/sky reflection.
+                    (ice-half (normalize (+ light view)))
+                    (ice-spec (* sun-light (+ 0.08 (* 0.92 ice-fresnel))
+                                 (* 4.0 (expt (max (dot ice-n ice-half) 0.0) 160.0))
+                                 (- 1.0 (* 0.92 snow-on-ice))
+                                 (smoothstep 0.0 0.08 (swizzle light :y))))
+                    (transmitted-ice (+ (* ice-albedo ice-fill
+                                           (- 1.0 (* 0.48 (- 1.0 deep-share))))
+                                        (* bed-glow (- 1.0 deep-share) 0.78)))
+                    (bare-ice-lit (+ (* transmitted-ice (- 1.0 (* 0.65 ice-fresnel)))
+                                     (* reflection (+ 0.12 (* 0.86 ice-fresnel)))
+                                     ice-spec))
+                    ;; Crisp HDR sunlit snow-crusted ice plates match alpine snow
+                    ;; with cool sky-blue lee shadows and bright white crests.
+                    (snow-wrap (clamp (/ (+ (dot ice-n light) 0.12) 1.12) 0.0 1.0))
+                    (snow-patch-lit (* (srgb (vec3 0.95 0.98 1.0))
+                                       (+ (* sky-light (vec3 0.72 0.90 1.24) 1.12)
+                                          (* sun-light (* 1.72 snow-wrap)))))
+                    (ice-surface (mix bare-ice-lit snow-patch-lit snow-on-ice)))
+               (+ haze (* ice-surface clear)))))
+         (top-hazy (mix hazy ice-hazy frozen))
+         ;; From below, Snell's window admits the sky. Beyond its critical
+         ;; angle the surface reflects the dark water, not the sky's
+         ;; upside-down horizon. Nearby opaque objects retain the guarded
+         ;; screen-space refraction; this is not a second scene render.
+         ;; Use the drawn face, not altitude: looking uphill at a sloping
+         ;; river can see its top even though that fragment is above the eye.
+         (underside
+           (only-where (not front) (vec3 0.0 0.0 0.0)
+             (let* ((incidence (clamp (- 0.0 (dot n view)) 0.0 1.0))
+                    (sine2 (* 1.777778 (- 1.0 (* incidence incidence))))
+                    (window (- 1.0 (smoothstep 0.97 1.03 sine2)))
+                    (outward (normalize
+                               (+ (* 1.333333 (- (* -1.0 view)
+                                                  (* n incidence)))
+                                  (* n (sqrt (max (- 1.0 sine2) 0.0))))))
+                    (sky (water-sky outward (swizzle sky-sun :xyz)
+                                     (swizzle fog-color :xyz)
+                                     (swizzle sun-direction :w)
+                                     (swizzle relief :w)))
+                    (above (mix sky ground (step 0.000001 bed-z)))
+                    (transmitted (* above
+                                    (- 1.0 (* 0.7 (expt (- 1.0 incidence)
+                                                        5.0)))))
+                    (water-body (* (mix (vec3 0.025 0.07 0.05)
+                                        (vec3 0.04 0.065 0.035) running)
+                                    (+ sky-light (* sun-light 0.4))))
+                    (return-through
+                      (exp (* extinction
+                              (- 0.0 (min (swizzle bracket :y) 80.0)))))
+                    (returned (+ (* seen return-through)
+                                 (* water-body (- (vec3 1.0 1.0 1.0)
+                                                  return-through))))
+                    (inside (mix water-body returned trust)))
+               (* (mix inside transmitted window)
+                  (- 1.0 (* 0.65 foam))))))
+         (hazy (if front top-hazy underside))
+         ;; The waterline: feather the edge softly over a few centimetres so
+         ;; frozen ice shelves meet sloped snowbanks without a hard grid edge.
+         (alpha (mix (smoothstep 0.004 0.05 depth)
+                     (smoothstep 0.005 0.09 depth) frozen))
+         ;; The pattern last frame lay upstream by the current's drift.
+         (interval (clamp (- time (swizzle relief :z)) 0.0 0.1))
+         (before (+ (- world (* (vec3 (swizzle current :x) 0.0
+                                      (swizzle current :y))
+                                interval))
+                    lag))
+         (then (* previous-view-proj (vec4 before 1.0)))
+         (sheet-limit (mix 0.35 2.5 running)))
+    (when (or (< depth 0.004) (> above-sheet sheet-limit))
+      (discard))
+    (set-output color (vec4 (* hazy alpha) alpha))
+    (set-output motion (- (clip-uv then) (clip-uv here)))))
+
+(define-shader-program water
+  :vertex water-vertex
+  :fragment water-fragment)
+
+;;; -- waterfalls -------------------------------------------------------------
+;;;
+;;; A nickpoint's curtain (game/waterfall_surface.cc): the water sheet cannot
+;;; hold a vertical fall, so each is a draped mesh streamed like a draw list,
+;;; whose uv runs across the fall (0 to 1) and down it in metres, its colour's
+;;; green the water's depth and its alpha the curtain's edges.  The water
+;;; leaves the lip at the river's pace and gravity speeds it, so the pattern
+;;; is laid out not by distance but by the time the water has been falling:
+;;; streaks lengthen as they drop, and break into spray at the foot.
+
+;;; Seconds a drop has fallen to come DOWN metres from a lip it left at
+;;; START metres a second.
+(define-shader-function fall-time (down start)
+  (/ (- (sqrt (+ (* start start) (* 19.62 (max down 0.0)))) start) 9.81))
+
+(define-shader waterfall-fragment
+    (:stage :fragment
+     :inputs ((world :vec3 :location 0)
+              (surface-normal :vec3 :location 1)
+              (uv :vec2 :location 2)
+              (tint :vec4 :location 3)
+              (shading :vec4 :location 4)
+              (here :vec4 :location 5)
+              (then :vec4 :location 6))
+     :outputs ((color :vec4 :location 0)
+               (motion :vec2 :location 1))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (shadow-map :depth-texture-2d :binding 8)
+                 (shadow-compare :sampler :binding 3)))
+  (let* ((eye (swizzle camera-position :xyz))
+         (time (swizzle camera-position :w))
+         (light (swizzle sun-direction :xyz))
+         (to-eye (- eye world))
+         (distance (sqrt (dot to-eye to-eye)))
+         (view (/ to-eye (max distance 0.001)))
+         (n (normalize (+ surface-normal (vec3 0.0 0.00001 0.0))))
+         (facing (if (< (dot n view) 0.0) (* -1.0 n) n))
+         (across (swizzle uv :x))
+         (down (swizzle uv :y))
+         (falling (fall-time down 2.0))
+         ;; Columns a few tens of centimetres wide, long in time.
+         (column (* across 26.0))
+         (streak (+ (* 0.6 (swizzle (wave-noise (vec2 column
+                                                      (* (- falling time) 2.2))
+                                                (uint 61))
+                                    :x))
+                    (* 0.4 (swizzle (wave-noise (vec2 (* column 2.7)
+                                                      (* (- falling time) 5.0))
+                                                (uint 62))
+                                    :x))))
+         ;; Lower down the sheet tears and thins into spray.
+         (torn (smoothstep 0.6 2.4 falling))
+         (body (mix (smoothstep 0.25 0.7 streak)
+                    (* 0.7 (smoothstep 0.4 0.8 streak))
+                    torn))
+         (edge (swizzle tint :w))
+         (cover (* edge (mix 0.45 0.92 body)))
+         (lit (sun-lit-once shadow-map shadow-compare world 1.0))
+         (visibility (mix 0.25 1.0 lit))
+         ;; Aerated water scatters nearly white; light through the sheet
+         ;; from behind glows where it thins.
+         (front (max (dot facing light) 0.0))
+         (behind (* (max (- 0.0 (dot facing light)) 0.0) (- 1.0 body)))
+         (sun-light (* (swizzle sun-diffuse :xyz) visibility))
+         (white (srgb (vec3 0.88 0.91 0.92)))
+         (shaded (* white (+ (* (swizzle ambient :xyz) 1.15)
+                             (* sun-light (+ (* 0.75 front) (* 0.35 behind)
+                                             0.15)))
+                    (+ 0.72 (* 0.36 streak))))
+         (hazy (hazed shaded world eye fog-color (swizzle sky-sun :xyz)
+                      relief)))
+    (when (< cover 0.01)
+      (discard))
+    (set-output color (vec4 hazy cover))
+    (set-output motion (- (clip-uv then) (clip-uv here)))))
+
+(define-shader-program waterfall
+  :vertex uber-vertex
+  :fragment waterfall-fragment)
+
+;;; -- inside local water ----------------------------------------------------
+;;;
+;;; The surface is transparent and does not write scene depth. Grade the
+;;; opaque ray only as far as it travels under water, rather than fogging
+;;; the sky behind the interface as if it lay kilometres below the sea.
+;;; All of this precedes temporal resolve, including the near-plane split.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *submersion*
+    '((surface :vec4))))           ; local camera level, near, far, 0
+
+;;; Level and depth at a world point. Invert the same six Gerstner trains
+;;; as the CPU query; fresh water uses its own sheet, not the sea datum.
+;;; The near-plane query is only needed while the lens crosses the surface.
+(define-shader-abstraction local-water (xz)
+  `(let* ((at ,xz)
+          (grid (/ at (vec2 (swizzle scale :x) (swizzle scale :z))))
+          (extent (swizzle size :xy))
+          (sheet (sheet-between water-levels grid extent))
+          (level (* (swizzle sheet :x) (swizzle scale :y)))
+          (depth (- level (* (height-between bottom-heights grid extent)
+                             (swizzle scale :y))))
+          (share (sea-share (swizzle sheet :y) depth))
+          (rest (counted-fold (i (if (> share 0.0) (uint 6) (uint 0))
+                                rest at)
+                  (- at (* (swizzle (sea-offset rest 0.0 0.01) :xz)
+                            share))))
+          (height (only-where (> share 0.0) 0.0
+                    (* (swizzle (sea-offset rest 0.0 0.01) :y) share))))
+     (vec2 (+ level height) (+ depth height))))
+
+(define-shader underwater-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (terrain :uniform-block :binding 1 :members #.*terrain*)
+                 (submersion :uniform-block :binding 2
+                             :members #.*submersion*)
+                 (sea :uniform-block :binding 3 :members #.*sea*)
+                 (image :texture-2d :binding 0)
+                 (scene-depth :depth-texture-2d :binding 1)
+                 (bottom-heights :texture-2d :binding 2)
+                 (water-levels :texture-2d :binding 11)
+                 (flow :texture-2d :binding 12)
+                 (linear-clamp :sampler :binding 0)
+                 (linear-repeat :sampler :binding 1)
+                 (nearest-clamp :sampler :binding 2)))
+  (let* ((eye (swizzle camera-position :xyz))
+         (forward (swizzle view-forward :xyz))
+         ;; Undo the scene's NDC jitter, as the sky's view ray does.
+         (looking (- (vec2 (- (* 2.0 (swizzle uv :x)) 1.0)
+                            (- 1.0 (* 2.0 (swizzle uv :y))))
+                      (swizzle temporal :zw)))
+         (ray (normalize (+ forward
+                             (* (swizzle view-right :xyz)
+                                (swizzle looking :x))
+                             (* (swizzle view-up :xyz)
+                                (swizzle looking :y)))))
+         (along (max (dot ray forward) 0.01))
+         (near (swizzle surface :y))
+         (far (swizzle surface :z))
+         (camera-depth (- (swizzle surface :x) (swizzle eye :y)))
+         (lens (+ eye (* ray (/ near along))))
+         (lens-water
+           (only-where (< (abs camera-depth) 1.5)
+               (vec2 (swizzle surface :x) 1.0)
+             (local-water (swizzle lens :xz))))
+         (lens-depth (- (swizzle lens-water :x) (swizzle lens :y)))
+         (wet (* (smoothstep -0.025 0.025 lens-depth)
+                  (smoothstep 0.0 0.025 (swizzle lens-water :y))))
+         (tex-uv (* uv (swizzle scene-extent :xy)))
+         (z (swizzle (sample-level scene-depth nearest-clamp tex-uv 0.0) :x))
+         (distance (min 80.0 (/ (view-depth z near far) along)))
+         ;; One refinement of the upward exit against the local, wavy
+         ;; sheet. A downward ray ends at opaque geometry (or extinction),
+         ;; not at the far-plane depth of an absent surface fragment.
+         (exit-distance
+           (only-where (> (swizzle ray :y) 0.02) 80.0
+             (let* ((first (clamp (/ camera-depth (swizzle ray :y))
+                                  0.0 80.0))
+                    (at (+ eye (* ray first)))
+                    (water (local-water (swizzle at :xz))))
+               (clamp (/ (- (swizzle water :x) (swizzle eye :y))
+                          (swizzle ray :y))
+                       0.0 80.0))))
+         (entry (max 0.0 (/ (- 0.0 camera-depth)
+                            (max (- 0.0 (swizzle ray :y)) 0.001))))
+         (path (max 0.0 (- (min distance exit-distance) entry)))
+         (field-uv (/ (+ (/ (swizzle lens :xz)
+                            (vec2 (swizzle scale :x) (swizzle scale :z)))
+                         (vec2 0.5 0.5))
+                      (swizzle size :xy)))
+         (moving (swizzle (sample-level flow linear-repeat field-uv 0.0)
+                           :xyz))
+         (speed (sqrt (dot (swizzle moving :xy) (swizzle moving :xy))))
+         (running (smoothstep 0.02 0.12 speed))
+         (rapids (rapid (max (- 0.0 (swizzle moving :z)) 0.0)))
+         (through (exp (* (water-extinction running rapids) (- 0.0 path))))
+         (light (swizzle sun-direction :xyz))
+         (down-light (exp (/ (* -0.12 (max camera-depth 0.0))
+                             (max (swizzle light :y) 0.3))))
+         ;; A restrained forward-scattering lobe (HG, g = 0.35) gives the
+         ;; murk a direction toward the light rather than a flat green
+         ;; screen. Ambient remains isotropic; this also follows the moon.
+         (phase (+ 0.5 (* 0.5 (/ 0.8775
+                                  (expt (max 0.4225
+                                             (- 1.1225 (* 0.7 (dot ray light))))
+                                         1.5)))))
+         (scatter (* (mix (vec3 0.015 0.055 0.035)
+                            (vec3 0.025 0.06 0.026) running)
+                      (+ (* (swizzle ambient :xyz) 1.4)
+                         (* (swizzle sun-diffuse :xyz) down-light phase
+                            (max (swizzle light :y) 0.0)))))
+         (seen (swizzle (sample-level image linear-clamp tex-uv 0.0) :xyz))
+         (submerged (+ (* seen through)
+                        (* scatter (- (vec3 1.0 1.0 1.0) through)))))
+    (set-output color (vec4 (mix seen submerged wet) 1.0))))
+
+(define-shader-program underwater
+  :vertex present-vertex
+  :fragment underwater-fragment)
+

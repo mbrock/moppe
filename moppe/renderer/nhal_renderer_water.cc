@@ -2,8 +2,8 @@
 // the sea's waves, the opaque scene copied out for it to read, the water
 // sheet over the terrain's wet chunks, and the waterfalls' curtains.
 
-#include <moppe/nhal/renderer/field_texture.hh>
-#include <moppe/nhal/renderer/nhal_renderer_impl.hh>
+#include <moppe/renderer/field_texture.hh>
+#include <moppe/renderer/nhal_renderer_impl.hh>
 
 namespace moppe::nhal {
   namespace detail {

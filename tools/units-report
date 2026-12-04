@@ -61,7 +61,7 @@ BASELINE = "tools/units-baseline.json"
 GENERATED = (
     "moppe/game/*_model.cc",
     "moppe/game/*_model.hh",
-    "moppe/nhal/renderer/world_shaders_*.cc",
+    "moppe/renderer/world_shaders_*.cc",
 )
 
 # Boundaries: raw floats are the storage format here, with typed values
@@ -69,9 +69,11 @@ GENERATED = (
 # this list before adding to it: a boundary is a place the campaign
 # deliberately leaves raw, not a place it has not reached yet.
 BOUNDARIES = (
-    # GPU hardware layer, its devices and demo, and the renderer's
-    # uniform structs that mirror the shaders' layouts lane for lane.
+    # GPU hardware layer, its devices and demo.
     ("NHAL GPU layer", ("moppe/nhal/*",)),
+    # NHAL-backed core and world renderer whose uniform structs mirror
+    # the shaders' layouts lane for lane.
+    ("NHAL renderer", ("moppe/renderer/*",)),
     # Packed Metal terrain fields and uniforms at the GPU storage boundary.
     ("Metal terrain compute", ("moppe/terrain/metal/*",)),
     # Column-major float matrices handed straight to the GPU, and the

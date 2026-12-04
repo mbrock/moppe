@@ -1,7 +1,7 @@
 // What is taken of a finished frame: screenshots, written as small
 // uncompressed PNGs, and frames handed to a sink (the video recorder).
 
-#include <moppe/nhal/renderer/nhal_renderer_impl.hh>
+#include <moppe/renderer/nhal_renderer_impl.hh>
 
 namespace moppe::nhal {
   namespace detail {

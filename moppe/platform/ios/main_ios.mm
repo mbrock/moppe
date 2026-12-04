@@ -14,8 +14,8 @@
 #import <UIKit/UIKit.h>
 
 #include <moppe/nhal/metal/metal_device.hh>
-#include <moppe/nhal/renderer/nhal_renderer.hh>
 #include <moppe/platform/platform.hh>
+#include <moppe/renderer/nhal_renderer.hh>
 #include <moppe/terrain/stream_power_evolution.hh>
 
 #include <algorithm>

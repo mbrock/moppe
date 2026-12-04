@@ -3,7 +3,7 @@
 // generates the arrays (world_stages_spirv.inc) and the program list
 // (world_programs.def) from world.lisp. The modules are words, so their
 // bytes are word-aligned.
-#include <moppe/nhal/renderer/nhal_renderer.hh>
+#include <moppe/renderer/nhal_renderer.hh>
 
 #include <cstddef>
 #include <cstdint>

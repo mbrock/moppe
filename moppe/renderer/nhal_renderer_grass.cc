@@ -1,7 +1,7 @@
 // The undergrowth: the sward canopy's patches and the grass tiles around
 // the camera, culled into indirect draws, and the blades drawn from them.
 
-#include <moppe/nhal/renderer/nhal_renderer_impl.hh>
+#include <moppe/renderer/nhal_renderer_impl.hh>
 
 namespace moppe::nhal {
   namespace detail {

@@ -601,17 +601,35 @@ endif()
 
 set(MOPPE_NHAL_WORLD ${CMAKE_CURRENT_BINARY_DIR}/nhal-world)
 set(MOPPE_NHAL_WORLD_SOURCE
-  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/nhal/renderer/shaders/world.lisp)
-# The world programs are the define-shader-program forms of world.lisp,
-# which is the one list of them: a form with a :compute stage is a compute
-# program, one with a :fragment stage is drawn, and one with only a :vertex
-# stage is a shadow caster. Everything that must name every program (the
-# stages luv-shaderc lowers, the embedded code, and the renderer's
-# WorldShaders) is generated from it, so adding a program means writing it
-# there and the pipeline that uses it in its feature's nhal_renderer_*.cc.
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world.lisp)
+set(MOPPE_NHAL_WORLD_SHADER_MODULES
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/shared.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/sky.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/scene.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/hzb.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/text.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/core/post.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/terrain-snow.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/terrain.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/gi.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/forest.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/grass.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/boulders.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/water.lisp)
+# The world programs are the define-shader-program forms across the renderer's
+# core/ and world/ Lisp shader modules (loaded by world.lisp): a form with a
+# :compute stage is a compute program, one with a :fragment stage is drawn,
+# and one with only a :vertex stage is a shadow caster. Everything that must
+# name every program (the stages luv-shaderc lowers, the embedded code, and
+# the renderer's WorldShaders) is generated from them.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-  ${MOPPE_NHAL_WORLD_SOURCE})
-file(READ ${MOPPE_NHAL_WORLD_SOURCE} MOPPE_NHAL_WORLD_LISP)
+  ${MOPPE_NHAL_WORLD_SOURCE} ${MOPPE_NHAL_WORLD_SHADER_MODULES})
+set(MOPPE_NHAL_WORLD_LISP "")
+foreach(shader_mod IN LISTS MOPPE_NHAL_WORLD_SOURCE
+    MOPPE_NHAL_WORLD_SHADER_MODULES)
+  file(READ ${shader_mod} shader_mod_text)
+  string(APPEND MOPPE_NHAL_WORLD_LISP "\n${shader_mod_text}")
+endforeach()
 string(REGEX MATCHALL "\n\\(define-shader-program [^)]*\\)" MOPPE_NHAL_WORLD_FORMS
   "${MOPPE_NHAL_WORLD_LISP}")
 string(REGEX MATCHALL "\\(define-shader-program " MOPPE_NHAL_WORLD_STARTS
@@ -752,8 +770,8 @@ function(moppe_lower_world_shaders language extension outputs)
       COMMAND ${MOPPE_LUV_SHADERC_COMMAND} --out ${MOPPE_NHAL_WORLD}
         --target ${language} ${MOPPE_NHAL_WORLD_SOURCE}
       DEPENDS ${MOPPE_NHAL_WORLD_SOURCE} ${MOPPE_LUV_SHADERC}
-        ${CMAKE_CURRENT_SOURCE_DIR}/moppe/nhal/renderer/shaders/terrain-snow.lisp
-      COMMENT "Lowering the NHAL renderer's Lisp shaders to ${language}"
+        ${MOPPE_NHAL_WORLD_SHADER_MODULES}
+      COMMENT "Lowering the renderer's Lisp shaders to ${language}"
       VERBATIM)
     add_custom_target(moppe_nhal_world_${language} DEPENDS ${written})
   endif()
@@ -761,17 +779,17 @@ function(moppe_lower_world_shaders language extension outputs)
 endfunction()
 
 set(MOPPE_NHAL_RENDERER_SOURCES
-  moppe/nhal/renderer/nhal_renderer.cc
-  moppe/nhal/renderer/nhal_renderer_boulders.cc
-  moppe/nhal/renderer/nhal_renderer_capture.cc
-  moppe/nhal/renderer/nhal_renderer_forest.cc
-  moppe/nhal/renderer/nhal_renderer_frame.cc
-  moppe/nhal/renderer/nhal_renderer_grass.cc
-  moppe/nhal/renderer/nhal_renderer_post.cc
-  moppe/nhal/renderer/nhal_renderer_scene.cc
-  moppe/nhal/renderer/nhal_renderer_shadow.cc
-  moppe/nhal/renderer/nhal_renderer_terrain.cc
-  moppe/nhal/renderer/nhal_renderer_water.cc
+  moppe/renderer/nhal_renderer.cc
+  moppe/renderer/nhal_renderer_boulders.cc
+  moppe/renderer/nhal_renderer_capture.cc
+  moppe/renderer/nhal_renderer_forest.cc
+  moppe/renderer/nhal_renderer_frame.cc
+  moppe/renderer/nhal_renderer_grass.cc
+  moppe/renderer/nhal_renderer_post.cc
+  moppe/renderer/nhal_renderer_scene.cc
+  moppe/renderer/nhal_renderer_shadow.cc
+  moppe/renderer/nhal_renderer_terrain.cc
+  moppe/renderer/nhal_renderer_water.cc
 )
 
 # Adds the NHAL renderer to TARGET, with its world programs embedded in
@@ -989,7 +1007,7 @@ if(APPLE AND MOPPE_IOS)
   target_compile_definitions(moppe-ios PRIVATE MOPPE_PHONE_WORLD)
   moppe_configure_apple_target(moppe-ios)
   moppe_add_nhal_renderer(moppe-ios msl metal
-    moppe/nhal/renderer/world_shaders_metal.cc)
+    moppe/renderer/world_shaders_metal.cc)
   set_source_files_properties(moppe/nhal/metal/metal_device.mm
     moppe/platform/ios/main_ios.mm
     TARGET_DIRECTORY moppe-ios PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
@@ -1040,7 +1058,7 @@ if(APPLE AND MOPPE_TVOS)
   target_link_libraries(moppe-tvos PRIVATE moppe-engine)
   moppe_configure_apple_target(moppe-tvos)
   moppe_add_nhal_renderer(moppe-tvos msl metal
-    moppe/nhal/renderer/world_shaders_metal.cc)
+    moppe/renderer/world_shaders_metal.cc)
   set_source_files_properties(moppe/nhal/metal/metal_device.mm
     moppe/platform/tvos/main_tvos.mm
     TARGET_DIRECTORY moppe-tvos PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
@@ -1138,12 +1156,12 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
       moppe/nhal/webgpu/webgpu_device.cc
       moppe/platform/sdl/device_webgpu.cc)
     set(MOPPE_SDL_SHADERS wgsl wgsl
-      moppe/nhal/renderer/world_shaders_webgpu.cc)
+      moppe/renderer/world_shaders_webgpu.cc)
   elseif(APPLE)
     set(MOPPE_SDL_DEVICE
       moppe/nhal/metal/metal_device.mm
       moppe/platform/sdl/device_metal.mm)
-    set(MOPPE_SDL_SHADERS msl metal moppe/nhal/renderer/world_shaders_metal.cc)
+    set(MOPPE_SDL_SHADERS msl metal moppe/renderer/world_shaders_metal.cc)
   else()
     if(MOPPE_VULKAN_DYNAMIC)
       find_package(VulkanHeaders CONFIG REQUIRED)
@@ -1155,7 +1173,7 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
       moppe/nhal/vulkan/vulkan_device.cc
       moppe/platform/sdl/device_vulkan.cc)
     set(MOPPE_SDL_SHADERS spirv spv
-      moppe/nhal/renderer/world_shaders_vulkan.cc)
+      moppe/renderer/world_shaders_vulkan.cc)
   endif()
 
   # The game and the optional demo must use the same Vulkan dispatch model.
@@ -1594,7 +1612,7 @@ if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
       ${MOPPE_APPLICATION_SOURCES}
       moppe/nhal/d3d12/d3d12_device.cc
       ${MOPPE_NHAL_RENDERER_SOURCES}
-      moppe/nhal/renderer/world_shaders_d3d12.cc
+      moppe/renderer/world_shaders_d3d12.cc
       moppe/platform/sdl/host.cc
       moppe/platform/sdl/device_d3d12.cc
       moppe/platform/uwp/platform_uwp.cc
@@ -1612,13 +1630,13 @@ if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
       moppe/game/main.cc
       moppe/nhal/d3d12/d3d12_device.cc
       ${MOPPE_NHAL_RENDERER_SOURCES}
-      moppe/nhal/renderer/world_shaders_d3d12.cc
+      moppe/renderer/world_shaders_d3d12.cc
       moppe/platform/sdl/host.cc
       moppe/platform/sdl/device_d3d12.cc
       moppe/platform/uwp/platform_uwp.cc
       moppe/platform/uwp/main_uwp.cc
       PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
-    set_source_files_properties(moppe/nhal/renderer/world_shaders_d3d12.cc
+    set_source_files_properties(moppe/renderer/world_shaders_d3d12.cc
       PROPERTIES OBJECT_DEPENDS "${MOPPE_XBOX_DXIL}")
     set_source_files_properties(${MOPPE_NHAL_RENDERER_SOURCES}
       PROPERTIES OBJECT_DEPENDS "${MOPPE_XBOX_LOWERED}")

@@ -1,0 +1,893 @@
+;;; -- temporal resolve and presentation ------------------------------------
+
+;;; As in the NHAL demo: follow the nearest surface's motion back into the
+;;; history, fetch it through a Catmull-Rom filter, clamp it to this frame's
+;;; neighbourhood in YCoCg, and blend.
+
+(define-shader-function scene-texel (centre dx dy size)
+  (uvec2 (clamp (+ centre (vec2 dx dy)) (vec2 0.0 0.0)
+                (- size (vec2 1.0 1.0)))))
+
+(define-shader-function rgb-to-ycocg (rgb)
+  (vec3 (+ (* (swizzle rgb :x) 0.25) (* (swizzle rgb :y) 0.5)
+           (* (swizzle rgb :z) 0.25))
+        (* 0.5 (- (swizzle rgb :x) (swizzle rgb :z)))
+        (+ (* (swizzle rgb :x) -0.25) (* (swizzle rgb :y) 0.5)
+           (* (swizzle rgb :z) -0.25))))
+
+(define-shader-function ycocg-to-rgb (value)
+  (vec3 (- (+ (swizzle value :x) (swizzle value :y)) (swizzle value :z))
+        (+ (swizzle value :x) (swizzle value :z))
+        (- (- (swizzle value :x) (swizzle value :y)) (swizzle value :z))))
+
+(define-shader-abstraction neighbourhood (extreme scene centre size)
+  (let ((taps (loop for dy in '(-1.0 0.0 1.0)
+                    append (loop for dx in '(-1.0 0.0 1.0)
+                                 collect `(rgb-to-ycocg
+                                           (swizzle
+                                            (texel-load ,scene
+                                                        (scene-texel ,centre
+                                                                     ,dx ,dy
+                                                                     ,size))
+                                            :rgb))))))
+    (reduce (lambda (a b) `(,extreme ,a ,b)) taps)))
+
+(define-shader-function motion-tap (motion depth)
+  (vec3 (swizzle motion :x) (swizzle motion :y) (swizzle depth :x)))
+
+(define-shader-function nearer (a b)
+  (mix a b (step (swizzle a :z) (swizzle b :z))))
+
+(define-shader-abstraction nearest-motion (motion depth centre size)
+  (let ((taps (loop for dy in '(-1.0 0.0 1.0)
+                    append (loop for dx in '(-1.0 0.0 1.0)
+                                 collect `(motion-tap
+                                           (texel-load ,motion
+                                                       (scene-texel ,centre
+                                                                    ,dx ,dy
+                                                                    ,size))
+                                           (texel-load ,depth
+                                                       (scene-texel ,centre
+                                                                    ,dx ,dy
+                                                                    ,size)))))))
+    (reduce (lambda (a b) `(nearer ,a ,b)) taps)))
+
+(define-shader-abstraction catmull-rom-taps (texture sampler w0 w12 w3 at0 at12 at3)
+  (flet ((tap (x y wx wy)
+           `(* (swizzle (sample ,texture ,sampler
+                                (vec2 (swizzle ,x :x) (swizzle ,y :y)))
+                        :rgb)
+               (* (swizzle ,wx :x) (swizzle ,wy :y)))))
+    `(/ (+ ,(tap at12 at0 w12 w0) ,(tap at0 at12 w0 w12)
+           ,(tap at12 at12 w12 w12) ,(tap at3 at12 w3 w12)
+           ,(tap at12 at3 w12 w3))
+        (+ (* (swizzle ,w12 :x) (swizzle ,w0 :y))
+           (* (swizzle ,w0 :x) (swizzle ,w12 :y))
+           (* (swizzle ,w12 :x) (swizzle ,w12 :y))
+           (* (swizzle ,w3 :x) (swizzle ,w12 :y))
+           (* (swizzle ,w12 :x) (swizzle ,w3 :y))))))
+
+;;; The history's clamp and the motion it follows belong to the scene texel
+;;; an output pixel falls in, and the resolve draws four output pixels or
+;;; more to each: gathered there, the nine taps of colour, motion, and depth
+;;; were taken four times over.  So the neighbourhood is gathered once a
+;;; scene texel, into two targets: the low and high YCoCg bounds, with the
+;;; nearest surface's motion in their fourth lanes, x and y.
+(define-shader neighbourhood-fragment
+    (:stage :fragment
+     :inputs ((ndc :vec2 :location 0)
+              (pixel :vec4 :built-in :frag-coord))
+     :outputs ((low :vec4 :location 0)
+               (high :vec4 :location 1))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (scene :texture-2d :binding 0)
+                 (scene-motion :texture-2d :binding 1)
+                 (scene-depth :depth-texture-2d :binding 2)))
+  (let* ((size (swizzle temporal :xy))
+         (centre (floor (swizzle pixel :xy)))
+         (motion (nearest-motion scene-motion scene-depth centre size)))
+    (set-output low (vec4 (neighbourhood min scene centre size)
+                          (swizzle motion :x)))
+    (set-output high (vec4 (neighbourhood max scene centre size)
+                           (swizzle motion :y)))))
+
+(define-shader resolve-vertex
+    (:stage :vertex
+     :inputs ((vertex-index :uint :built-in :vertex-index))
+     :outputs ((clip-position :vec4 :built-in :position)
+               (ndc :vec2 :location 0)))
+  (let* ((corner (fullscreen-corner (float vertex-index))))
+    (set-output clip-position
+                (vec4 (swizzle corner :x) (* -1.0 (swizzle corner :y))
+                      0.0 1.0))
+    (set-output ndc corner)))
+
+(define-shader resolve-fragment
+    (:stage :fragment
+     :inputs ((ndc :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (scene :texture-2d :binding 0)
+                 (bounds-low :texture-2d :binding 1)
+                 (bounds-high :texture-2d :binding 2)
+                 (history :texture-2d :binding 3)
+                 (linear-clamp :sampler :binding 0)))
+  (let* ((size (swizzle temporal :xy))
+         (here (ndc-uv (+ ndc (swizzle temporal :zw))))
+         (centre (scene-texel (floor (* here size)) 0.0 0.0 size))
+         (half-tex (/ (vec2 0.5 0.5) size))
+         (fresh-uv (* (clamp here half-tex (- (vec2 1.0 1.0) half-tex))
+                      (swizzle scene-extent :xy)))
+         (fresh (swizzle (sample scene linear-clamp fresh-uv) :rgb))
+         (below (texel-load bounds-low centre))
+         (above (texel-load bounds-high centre))
+         (low (swizzle below :xyz))
+         (high (swizzle above :xyz))
+         ;; temporal-blend y set ignores motion: a renderer probe.
+         (motion (* (vec2 (swizzle below :w) (swizzle above :w))
+                    (- 1.0 (swizzle temporal-blend :y))))
+         (then-uv (+ (ndc-uv ndc) motion))
+         (inside (* (step 0.0 (swizzle then-uv :x))
+                    (step (swizzle then-uv :x) 1.0)
+                    (step 0.0 (swizzle then-uv :y))
+                    (step (swizzle then-uv :y) 1.0)))
+         (output-size (swizzle temporal-blend :zw))
+         (position (* then-uv output-size))
+         (middle (+ (floor (- position (vec2 0.5 0.5))) (vec2 0.5 0.5)))
+         (f (- position middle))
+         (w0 (* f (+ (vec2 -0.5 -0.5) (* f (- (vec2 1.0 1.0) (* f 0.5))))))
+         (w1 (+ (vec2 1.0 1.0) (* f (* f (+ (vec2 -2.5 -2.5) (* f 1.5))))))
+         (w2 (* f (+ (vec2 0.5 0.5) (* f (- (vec2 2.0 2.0) (* f 1.5))))))
+         (w3 (* f (* f (- (* f 0.5) (vec2 0.5 0.5)))))
+         (w12 (+ w1 w2))
+         (at0 (/ (- middle (vec2 1.0 1.0)) output-size))
+         (at3 (/ (+ middle (vec2 2.0 2.0)) output-size))
+         (at12 (/ (+ middle (/ w2 w12)) output-size))
+         (remembered (ycocg-to-rgb
+                      (clamp (rgb-to-ycocg
+                              (catmull-rom-taps history linear-clamp
+                                                w0 w12 w3 at0 at12 at3))
+                             low high)))
+         (speed (clamp (* (sqrt (dot motion motion)) 48.0) 0.0 1.0))
+         ;; Where nothing moves, a frame's sample at an edge differs from
+         ;; the history by about half the edge's contrast, so the share it
+         ;; is given is how far the picture there steps each frame.  Half
+         ;; the share for a pixel still to within a quarter of one leaves
+         ;; still edges calm; anything moving takes the whole of it.
+         (moved (* motion output-size))
+         (fresh-share (if (> (swizzle temporal-blend :x) 0.5)
+                          1.0
+                          (* (swizzle temporal-blend :x)
+                             (mix 0.5 1.0
+                                  (smoothstep 0.05 0.25
+                                              (sqrt (dot moved moved)))))))
+         (weight (max (- 1.0 (* (- 1.0 fresh-share)
+                                (- 1.0 (* speed 0.35))))
+                      (- 1.0 inside))))
+    (set-output color (vec4 (mix remembered fresh weight) 1.0))))
+
+(define-shader-program resolve
+  :vertex resolve-vertex
+  :fragment resolve-fragment)
+
+(define-shader-program neighbourhood
+  :vertex resolve-vertex
+  :fragment neighbourhood-fragment)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *present*
+    '((grade :vec4)                ; exposure bias, 1 when the drawable is
+                                   ; 8-bit, seconds, bloom strength
+      (sun-glare :vec4))))         ; the sun's uv, its visibility, aspect
+
+;;; Auto-exposure, on the GPU alone: 256 wide taps of the resolved image,
+;;; log-averaged, ease the stored exposure toward mid-grey -- clamped to
+;;; about a stop either way so night stays night, and faster down than up,
+;;; like eyes.  As MetalRenderer::update_exposure, without the readback.
+(define-shader exposure-compute
+    (:stage :compute
+     :workgroup-size (256 1 1)
+     :inputs ((local :uint :built-in :local-invocation-index))
+     :shared ((brightness :float 256))
+     :resources ((image :texture-2d :binding 0)
+                 (linear-clamp :sampler :binding 0)
+                 (exposure :storage-buffer :binding 1 :element :float
+                           :access :read-write)))
+  (let* ((cell (vec2 (float (mod local (uint 16))) (float (/ local (uint 16)))))
+         (uv (/ (+ cell (vec2 0.5 0.5)) 16.0))
+         (o (vec2 0.008 0.014))
+         (c (* 0.2 (+ (swizzle (sample-level image linear-clamp uv 0.0) :rgb)
+                      (swizzle (sample-level image linear-clamp (+ uv o) 0.0)
+                               :rgb)
+                      (swizzle (sample-level image linear-clamp (- uv o) 0.0)
+                               :rgb)
+                      (swizzle (sample-level image linear-clamp
+                                             (+ uv (vec2 (swizzle o :x)
+                                                         (* -1.0 (swizzle o :y))))
+                                             0.0)
+                               :rgb)
+                      (swizzle (sample-level image linear-clamp
+                                             (+ uv (vec2 (* -1.0 (swizzle o :x))
+                                                         (swizzle o :y)))
+                                             0.0)
+                               :rgb))))
+         (luminance (dot c (vec3 0.2126 0.7152 0.0722))))
+    (set-shared-element brightness local (log (max luminance 0.0001)))
+    (workgroup-barrier)
+    (when (= local (uint 0))
+      (let* ((sum (counted-fold (index (uint 256) total 0.0)
+                    (+ total (shared-element brightness index))))
+             (average (exp (/ sum 256.0)))
+             (old (buffer-element exposure (uint 0)))
+             ;; Keep sunlit snowfields genuinely HDR-bright white (floor 1.05
+             ;; prevents snow metering down to mid-grey) while forests and
+             ;; night adapt freely.
+             (target (clamp (/ 0.25 average) 1.05 2.15))
+             (rate (if (< target old) 0.10 0.04)))
+        (when (> average 0.00015)
+          (set-buffer-element exposure (uint 0)
+                              (+ old (* (- target old) rate))))))))
+
+(define-shader-program exposure
+  :compute exposure-compute)
+
+(define-shader present-vertex
+    (:stage :vertex
+     :inputs ((vertex-index :uint :built-in :vertex-index))
+     :outputs ((clip-position :vec4 :built-in :position)
+               (uv :vec2 :location 0)))
+  (let* ((corner (fullscreen-corner (float vertex-index))))
+    (set-output clip-position
+                (vec4 (swizzle corner :x) (* -1.0 (swizzle corner :y))
+                      0.0 1.0))
+    (set-output uv (ndc-uv corner))))
+
+;;; -- the scene beneath the water ---------------------------------------------
+;;;
+;;; The opaque scene's colour and depth, copied out before the water is drawn
+;;; over them so the water can read both.
+
+(define-shader scene-copy-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0)
+              (pixel :vec4 :built-in :frag-coord))
+     :outputs ((color :vec4 :location 0)
+               (depth :vec4 :location 1))
+     :resources ((scene :texture-2d :binding 0)
+                 (scene-depth :depth-texture-2d :binding 1)))
+  (let* ((at (uvec2 (floor (swizzle pixel :xy))))
+         (z (swizzle (texel-load scene-depth at) :x)))
+    (set-output color (texel-load scene at))
+    (set-output depth (vec4 z 0.0 0.0 1.0))))
+
+(define-shader-program scene-copy
+  :vertex present-vertex
+  :fragment scene-copy-fragment)
+
+;;; Bloom, as post.metal's: the exposed scene's bright parts at a quarter of
+;;; the drawable's size, softened by a separable nine-tap Gaussian taken in
+;;; five linear samples, then added before the tonemap.
+(define-shader bloom-bright-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((present :uniform-block :binding 0 :members #.*present*)
+                 (exposure :storage-buffer :binding 1 :element :float)
+                 (image :texture-2d :binding 0)
+                 (linear-clamp :sampler :binding 0)))
+  (let* ((c (* (swizzle (sample image linear-clamp uv) :rgb)
+               (* (buffer-element exposure (uint 0)) (swizzle grade :x))))
+         (luma (dot c (vec3 0.2126 0.7152 0.0722)))
+         (excess (max (- luma 1.35) 0.0))
+         (knee (* (smoothstep 1.20 2.60 luma) (/ excess (+ excess 0.80)))))
+    (set-output color (vec4 (* c knee 1.35) 1.0))))
+
+(define-shader-program bloom-bright
+  :vertex present-vertex
+  :fragment bloom-bright-fragment)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *blur*
+    '((direction :vec4))))         ; texel step x, y
+
+(define-shader bloom-blur-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((blur :uniform-block :binding 0 :members #.*blur*)
+                 (source :texture-2d :binding 0)
+                 (linear-clamp :sampler :binding 0)))
+  (let* ((step (swizzle direction :xy))
+         (near (* step 1.3846154))
+         (far (* step 3.2307692))
+         (c (+ (* (swizzle (sample source linear-clamp uv) :rgb) 0.227027)
+               (* (+ (swizzle (sample source linear-clamp (+ uv near)) :rgb)
+                     (swizzle (sample source linear-clamp (- uv near)) :rgb))
+                  0.3162162)
+               (* (+ (swizzle (sample source linear-clamp (+ uv far)) :rgb)
+                     (swizzle (sample source linear-clamp (- uv far)) :rgb))
+                  0.0702700))))
+    (set-output color (vec4 c 1.0))))
+
+(define-shader-program bloom-blur
+  :vertex present-vertex
+  :fragment bloom-blur-fragment)
+
+;;; -- ambient occlusion and sun shafts --------------------------------------
+;;;
+;;; As post.metal's, over the jittered scene's depth, so both go into the
+;;; scene's own colour before the temporal resolve: the occlusion's last
+;;; blur multiplies it in and the shafts add to it.  Applied after the
+;;; resolve, as they once were, they sat half a scene texel off the picture
+;;; they shaded, a different half each frame, and their edges, computed
+;;; afresh from each frame's samples, were never accumulated: the hiker's
+;;; outline and the sward shimmered with them.  The camera basis has
+;;; the frustum's half-extents folded into its right and up spans, so a
+;;; pixel's view ray needs no matrix inverse.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *post*
+    '((eye :vec4)                  ; camera position
+      (ray-forward :vec4)
+      (ray-right :vec4)            ; right * tan(fov / 2) * aspect
+      (ray-up :vec4)               ; up * tan(fov / 2)
+      (occlusion :vec4)            ; radius m, strength, near m, far m
+      (shafts :vec4)               ; reach m, extinction / m, steps, 0
+      (shaft-color :vec4)          ; linear sun colour times strength
+      (blur :vec4)                 ; texel step x, y; active half size zw
+      (scene-extent :vec4))))      ; active/cap UV scale xy, inv cap size zw
+
+(define-shader-function view-ray (uv forward right up)
+  (normalize (+ forward (* right (- (* 2.0 (swizzle uv :x)) 1.0))
+                (* up (- 1.0 (* 2.0 (swizzle uv :y)))))))
+
+;;; Reversed-Z perspective: near maps to 1, far to 0.
+(define-shader-function view-depth (z near far)
+  (/ (* near far) (+ (* z (- far near)) near)))
+
+(define-shader-function depth-position (uv z eye forward right up near far)
+  (let* ((ray (view-ray uv forward right up)))
+    (+ eye (* ray (/ (view-depth z near far) (dot ray forward))))))
+
+(define-shader-function interleaved-noise (pixel)
+  (fract (* 52.9829189 (fract (+ (* 0.06711056 (swizzle pixel :x))
+                                 (* 0.00583715 (swizzle pixel :y)))))))
+
+;;; Alchemy-style obscurance over a jittered spiral of depth taps: crevices,
+;;; trunk bases, and the floor of the sward darken by how much nearby
+;;; geometry leans over them.
+(define-shader-abstraction depth-tangent (at-uv step)
+  `(let* ((minus-uv (- ,at-uv ,step))
+          (plus-uv (+ ,at-uv ,step))
+          (zm (swizzle (sample scene-depth nearest-clamp
+                               (* (clamp minus-uv (vec2 0.0 0.0) uv-max)
+                                  uv-scale))
+                       :x))
+          (zp (swizzle (sample scene-depth nearest-clamp
+                               (* (clamp plus-uv (vec2 0.0 0.0) uv-max)
+                                  uv-scale))
+                       :x))
+          (dm (abs (- (view-depth zm near far) depth)))
+          (dp (abs (- (view-depth zp near far) depth)))
+          (ahead (<= dp dm))
+          (at (if ahead plus-uv minus-uv))
+          (sample-z (if (> (min dm dp) radius) z (if ahead zp zm)))
+          (p (depth-position at sample-z camera forward right up near far)))
+     (if ahead (- p position) (- position p))))
+
+(define-shader gtao-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0)
+              (pixel :vec4 :built-in :frag-coord))
+     :outputs ((color :vec4 :location 0))
+     :resources ((post :uniform-block :binding 0 :members #.*post*)
+                 (scene-depth :depth-texture-2d :binding 0)
+                 (nearest-clamp :sampler :binding 2)))
+  (let* ((forward (swizzle ray-forward :xyz))
+         (right (swizzle ray-right :xyz))
+         (up (swizzle ray-up :xyz))
+         (camera (swizzle eye :xyz))
+         (near (swizzle occlusion :z))
+         (far (swizzle occlusion :w))
+         (uv-scale (swizzle scene-extent :xy))
+         (uv-max (- (vec2 1.0 1.0) (* (swizzle blur :xy) 0.5)))
+         ;; Snap to the exact centre of full-res texel (2*hx, 2*hy): the half-res
+         ;; texel centre falls directly on the boundary between two full-res
+         ;; depth texels, which otherwise makes depth-tangent collapse to zero.
+         (sample-uv (* (+ (* (floor (swizzle pixel :xy)) 2.0)
+                          (vec2 0.5 0.5))
+                       (swizzle blur :xy)))
+         (z (swizzle (sample scene-depth nearest-clamp
+                             (* (clamp sample-uv (vec2 0.0 0.0) uv-max)
+                                uv-scale))
+                     :x))
+         (depth (view-depth z near far))
+         ;; Skip the sky completely; every horizon pixel otherwise runs the
+         ;; tangent reconstruction and all ten spiral taps for nothing.
+         (ao
+           (only-where (> z 0.000001) 1.0
+             (let* ((position (depth-position sample-uv z camera forward right
+                                              up near far))
+                    ;; Close to the eye the radius would span most of the frame,
+                    ;; its taps each a cache miss of their own; it shrinks there
+                    ;; to a twelfth of the frame's height, and the obscurance
+                    ;; with it.
+                    (reach-up (/ (swizzle occlusion :x)
+                                 (* 2.0 depth (sqrt (dot up up)))))
+                    (radius (* (swizzle occlusion :x)
+                               (min 1.0 (/ 0.083 reach-up))))
+                    (dx (depth-tangent sample-uv (vec2 (swizzle blur :x) 0.0)))
+                    (dy (depth-tangent sample-uv (vec2 0.0 (swizzle blur :y))))
+                    (face (cross3 dx dy))
+                    (normal (normalize (if (> (dot face forward) 0.0)
+                                           (* -1.0 face) face)))
+                    (uv-radius (* (/ radius (* 2.0 depth))
+                                  (vec2 (/ 1.0 (sqrt (dot right right)))
+                                        (/ 1.0 (sqrt (dot up up))))))
+                    (jitter (interleaved-noise (swizzle pixel :xy)))
+                    (bias (+ 0.02 (* 0.002 depth)))
+                    (obscurance
+                      (counted-fold (i (uint 10) total 0.0)
+                        (let* ((angle (* 6.2831853
+                                         (+ jitter (* (float i) 0.618034))))
+                               (r-jitter (fract (+ jitter
+                                                   (* (float i) 0.7548776))))
+                               (reach (expt (/ (+ (float i) 0.25
+                                                  (* 0.75 r-jitter))
+                                               10.0)
+                                            0.7))
+                               (tap-uv (+ sample-uv
+                                          (* (vec2 (cos angle) (sin angle))
+                                             (* uv-radius reach))))
+                               (tap-z (swizzle (sample scene-depth nearest-clamp
+                                                       (* (clamp tap-uv
+                                                                 (vec2 0.0 0.0)
+                                                                 uv-max)
+                                                          uv-scale))
+                                               :x))
+                               (tap (depth-position tap-uv tap-z camera forward
+                                                    right up near far))
+                               (to-tap (- tap position))
+                               (lean (/ (* (max 0.0 (- (dot to-tap normal)
+                                                       bias))
+                                           radius)
+                                        (max (dot to-tap to-tap) 0.01))))
+                          (+ total (if (> tap-z 0.000001)
+                                       (* lean (- 1.0 (smoothstep
+                                                       (* 0.25 radius radius)
+                                                       (* radius radius)
+                                                       (dot to-tap to-tap))))
+                                       0.0))))))
+               (clamp (- 1.0 (/ (* (swizzle occlusion :y) obscurance) 10.0))
+                      0.0 1.0)))))
+    ;; Carry linear depth in the green channel so the full-res bilateral
+    ;; upsample reads depth alongside occlusion in one tap.
+    (set-output color (vec4 ao depth 0.0 1.0))))
+
+(define-shader-program gtao
+  :vertex present-vertex
+  :fragment gtao-fragment)
+
+;;; Depth-aware 3x3 joint-bilateral blur and upsample of half-resolution
+;;; occlusion directly into the full-resolution scene colour (premultiplied
+;;; darkening).  Merging the bilateral filter into the apply pass avoids two
+;;; extra half-res render passes and full-pipeline barriers.
+(define-shader gtao-apply-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0)
+              (pixel :vec4 :built-in :frag-coord))
+     :outputs ((color :vec4 :location 0))
+     :resources ((post :uniform-block :binding 0 :members #.*post*)
+                 (occluded :texture-2d :binding 0)
+                 (scene-depth :depth-texture-2d :binding 1)
+                 (nearest-clamp :sampler :binding 2)))
+  (let* ((z (swizzle (sample-level scene-depth nearest-clamp
+                                   (* (swizzle pixel :xy)
+                                      (swizzle scene-extent :zw))
+                                   0.0)
+                     :x))
+         (ao
+           (only-where (> z 0.000001) 1.0
+             (let* ((near (swizzle occlusion :z))
+                    (far (swizzle occlusion :w))
+                    (centre (view-depth z near far))
+                    (inv-c (/ 1.0 (max centre 0.001)))
+                    (inv-half (swizzle blur :xy))
+                    (half-max (- (swizzle blur :zw) (vec2 0.5 0.5)))
+                    ;; Each half-res texel (hx, hy) sits at full-res pixel
+                    ;; (2*hx, 2*hy), so full-res pixel (fx, fy) maps to
+                    ;; (fx / 2, fy / 2) in half-res index space.
+                    (pos (* (- (swizzle pixel :xy) (vec2 0.5 0.5)) 0.5))
+                    (cell (floor (+ pos (vec2 0.5 0.5))))
+                    (off (- pos cell))
+                    ;; Carry (weighted ao, weight sum, closest rel depth,
+                    ;; closest ao) across the 3x3 half-res neighbourhood.
+                    (acc
+                      (counted-fold (k (uint 9) state
+                                     (vec4 0.0 0.0 1.0e9 1.0))
+                        (let* ((dx (- (float (mod k (uint 3))) 1.0))
+                               (dy (- (float (/ k (uint 3))) 1.0))
+                               (at (* (clamp (+ cell (vec2 (+ dx 0.5)
+                                                           (+ dy 0.5)))
+                                             (vec2 0.5 0.5) half-max)
+                                      inv-half))
+                               (tap (swizzle (sample-level occluded
+                                                           nearest-clamp at 0.0)
+                                             :xy))
+                               (delta (- (vec2 dx dy) off))
+                               (spatial (/ 1.0 (+ 1.0 (* 1.5
+                                                         (dot delta delta)))))
+                               (rel (* (abs (- (swizzle tap :y) centre)) inv-c))
+                               (same (clamp (- 1.0 (* 8.0 rel)) 0.0 1.0))
+                               (w (* spatial same))
+                               (closer (< rel (swizzle state :z))))
+                          (vec4 (+ (swizzle state :x) (* w (swizzle tap :x)))
+                                (+ (swizzle state :y) w)
+                                (if closer rel (swizzle state :z))
+                                (if closer (swizzle tap :x)
+                                    (swizzle state :w)))))))
+               (if (> (swizzle acc :y) 0.001)
+                   (/ (swizzle acc :x) (swizzle acc :y))
+                   (swizzle acc :w))))))
+    (set-output color (vec4 0.0 0.0 0.0 (- 1.0 ao)))))
+
+(define-shader-program gtao-apply
+  :vertex present-vertex
+  :fragment gtao-apply-fragment)
+
+;;; Sun shafts: march each view ray through the sun's shadow map and gather
+;;; forward-scattered sunlight over its lit spans, stopping at the first
+;;; surface; a Henyey-Greenstein lobe keeps the beams about the sun.  A
+;;; step's clip position and its places in the sun's maps lie along lines
+;;; from the eye, so the matrices are applied once a pixel, not once a step,
+;;; and the light's extinction is a product carried along the march.  Runs at
+;;; half scene resolution and carries linear depth in alpha for a bilateral
+;;; upsample into the scene colour.
+(define-shader shafts-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0)
+              (pixel :vec4 :built-in :frag-coord))
+     :outputs ((color :vec4 :location 0))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (post :uniform-block :binding 1 :members #.*post*)
+                 (scene-depth :depth-texture-2d :binding 0)
+                 (shadow-map :depth-texture-2d :binding 8)
+                 (nearest-clamp :sampler :binding 2)
+                 (shadow-compare :sampler :binding 3)))
+  (let* ((sample-uv (* (+ (* (floor (swizzle pixel :xy)) 2.0) (vec2 0.5 0.5))
+                       (swizzle blur :xy)))
+         (ray (view-ray sample-uv (swizzle ray-forward :xyz)
+                        (swizzle ray-right :xyz) (swizzle ray-up :xyz)))
+         (camera (swizzle eye :xyz))
+         (uv-max (- (vec2 1.0 1.0) (* (swizzle blur :xy) 0.5)))
+         (surface (swizzle (sample scene-depth nearest-clamp
+                                   (* (clamp sample-uv (vec2 0.0 0.0) uv-max)
+                                      (swizzle scene-extent :xy)))
+                           :x))
+         (depth (view-depth surface (swizzle occlusion :z)
+                            (swizzle occlusion :w)))
+         (jitter (interleaved-noise (swizzle pixel :xy)))
+         (steps (swizzle shafts :z))
+         (dt (/ (swizzle shafts :x) steps))
+         (sigma (swizzle shafts :y))
+         (clip-eye (* view-proj (vec4 camera 1.0)))
+         (clip-ray (* view-proj (vec4 ray 0.0)))
+         (near-eye (sun-map-coordinate sun-view camera))
+         (near-ray (sun-map-direction sun-view ray))
+         (far-eye (sun-map-coordinate sun-view-far camera))
+         (far-ray (sun-map-direction sun-view-far ray))
+         (fading (exp (* -1.0 sigma dt)))
+         ;; The light gathered, whether the march has ended, and how much
+         ;; of the light at this step reaches the eye.
+         (march
+           (counted-fold (i (uint steps) state
+                          (vec3 0.0 0.0 (exp (* -1.0 sigma jitter dt)))
+                          :until (> (swizzle state :y) 0.5))
+             (let* ((distance (* (+ (float i) jitter) dt))
+                    (c (+ clip-eye (* clip-ray distance)))
+                    (beyond (or (<= (swizzle c :w) 0.0)
+                                (< (/ (swizzle c :z) (swizzle c :w)) surface)))
+                    (lit (sun-lit-once-at shadow-map shadow-compare
+                                          (+ near-eye (* near-ray distance))
+                                          (+ far-eye (* far-ray distance))
+                                          (+ camera (* ray distance)) 1.86)))
+               (if beyond (vec3 (swizzle state :x) 1.0 (swizzle state :z))
+                   (vec3 (+ (swizzle state :x) (* lit (swizzle state :z)))
+                         0.0 (* (swizzle state :z) fading))))))
+         (scatter (* (swizzle march :x) sigma dt))
+         (mu (dot ray (normalize (swizzle sun-direction :xyz))))
+         (g 0.60)
+         (phase (/ (- 1.0 (* g g))
+                   (* 4.0 3.14159265
+                      (expt (- (+ 1.0 (* g g)) (* 2.0 g mu)) 1.5)))))
+    (set-output color (vec4 (* (swizzle shaft-color :xyz) (* phase scatter))
+                            depth))))
+
+(define-shader-program shafts
+  :vertex present-vertex
+  :fragment shafts-fragment)
+
+;;; Depth-aware 2x2 joint-bilateral upsample of half-resolution sun shafts into
+;;; the full-resolution scene colour (additive).
+(define-shader shafts-apply-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0)
+              (pixel :vec4 :built-in :frag-coord))
+     :outputs ((color :vec4 :location 0))
+     :resources ((post :uniform-block :binding 0 :members #.*post*)
+                 (scattered :texture-2d :binding 0)
+                 (scene-depth :depth-texture-2d :binding 1)
+                 (nearest-clamp :sampler :binding 2)))
+  (let* ((near (swizzle occlusion :z))
+         (far (swizzle occlusion :w))
+         (z (swizzle (sample-level scene-depth nearest-clamp
+                                   (* (swizzle pixel :xy)
+                                      (swizzle scene-extent :zw))
+                                   0.0)
+                     :x))
+         (centre (view-depth z near far))
+         (inv-half (swizzle blur :xy))
+         (half-max (- (swizzle blur :zw) (vec2 0.5 0.5)))
+         (pos (* (- (swizzle pixel :xy) (vec2 0.5 0.5)) 0.5))
+         (base (floor pos))
+         (f (- pos base))
+         (fx (swizzle f :x))
+         (fy (swizzle f :y))
+         (t00 (sample-level scattered nearest-clamp
+                            (* (clamp (+ base (vec2 0.5 0.5))
+                                      (vec2 0.5 0.5) half-max)
+                               inv-half)
+                            0.0))
+         (t10 (sample-level scattered nearest-clamp
+                            (* (clamp (+ base (vec2 1.5 0.5))
+                                      (vec2 0.5 0.5) half-max)
+                               inv-half)
+                            0.0))
+         (t01 (sample-level scattered nearest-clamp
+                            (* (clamp (+ base (vec2 0.5 1.5))
+                                      (vec2 0.5 0.5) half-max)
+                               inv-half)
+                            0.0))
+         (t11 (sample-level scattered nearest-clamp
+                            (* (clamp (+ base (vec2 1.5 1.5))
+                                      (vec2 0.5 0.5) half-max)
+                               inv-half)
+                            0.0))
+         (inv-c (/ 1.0 (max centre 0.001)))
+         (r00 (* (abs (- (swizzle t00 :w) centre)) inv-c))
+         (r10 (* (abs (- (swizzle t10 :w) centre)) inv-c))
+         (r01 (* (abs (- (swizzle t01 :w) centre)) inv-c))
+         (r11 (* (abs (- (swizzle t11 :w) centre)) inv-c))
+         (w00 (* (- 1.0 fx) (- 1.0 fy) (clamp (- 1.0 (* 8.0 r00)) 0.0 1.0)))
+         (w10 (* fx (- 1.0 fy) (clamp (- 1.0 (* 8.0 r10)) 0.0 1.0)))
+         (w01 (* (- 1.0 fx) fy (clamp (- 1.0 (* 8.0 r01)) 0.0 1.0)))
+         (w11 (* fx fy (clamp (- 1.0 (* 8.0 r11)) 0.0 1.0)))
+         (wsum (+ (+ w00 w10) (+ w01 w11)))
+         (vsum (+ (+ (* w00 (swizzle t00 :xyz)) (* w10 (swizzle t10 :xyz)))
+                  (+ (* w01 (swizzle t01 :xyz)) (* w11 (swizzle t11 :xyz)))))
+         (best-r0 (if (<= r00 r10) r00 r10))
+         (best-v0 (if (<= r00 r10) (swizzle t00 :xyz) (swizzle t10 :xyz)))
+         (best-r1 (if (<= r01 r11) r01 r11))
+         (best-v1 (if (<= r01 r11) (swizzle t01 :xyz) (swizzle t11 :xyz)))
+         (fallback (if (<= best-r0 best-r1) best-v0 best-v1))
+         (light (if (> wsum 0.001) (/ vsum wsum) fallback)))
+    (set-output color (vec4 light 1.0))))
+
+(define-shader-program shafts-apply
+  :vertex present-vertex
+  :fragment shafts-apply-fragment)
+
+;;; -- motion blur -------------------------------------------------------------
+;;;
+;;; The resolved image smeared along the scene's own motion, so the world
+;;; streaks past what the camera follows.  Each pixel averages taps spread
+;;; over the streak of the scene texel it falls in -- its motion scaled to a
+;;; share of the frame and capped -- taking as many as the streak is long,
+;;; none where it barely moves, which leaves the followed machine and its
+;;; rider sharp.  A tap on something nearer than the pixel counts only if
+;;; its own streak reaches back over the pixel, so a sharp foreground is not
+;;; dragged out over the background moving behind it, while the ground,
+;;; whose nearer parts move faster, still blurs evenly.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *smear*
+    '((streak :vec4))))            ; share of a frame's motion, longest
+                                   ; streak in output pixels, most taps,
+                                   ; output pixels a tap
+
+(define-shader motion-blur-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0)
+              (pixel :vec4 :built-in :frag-coord))
+     :outputs ((color :vec4 :location 0))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (smear :uniform-block :binding 1 :members #.*smear*)
+                 (image :texture-2d :binding 0)
+                 (scene-motion :texture-2d :binding 1)
+                 (scene-depth :depth-texture-2d :binding 2)
+                 (linear-clamp :sampler :binding 0)))
+  (let* ((scene-size (swizzle temporal :xy))
+         (output-size (swizzle temporal-blend :zw))
+         (share (swizzle streak :x))
+         (longest (swizzle streak :y))
+         ;; The jittered scene drew what lies at uv this far over.
+         (jittered (* (swizzle temporal :zw) (vec2 0.5 -0.5)))
+         (centre (scene-texel (floor (* (+ uv jittered) scene-size)) 0.0 0.0
+                              scene-size))
+         (depth (max (swizzle (texel-load scene-depth centre) :x) 1e-7))
+         (motion (* (swizzle (texel-load scene-motion centre) :xy)
+                    (* output-size share)))
+         (extent (sqrt (dot motion motion)))
+         (reach (min extent longest))
+         (span (* motion (/ reach (max extent 0.0001))))
+         (taps (uint (clamp (floor (/ reach (swizzle streak :w)))
+                            0.0 (swizzle streak :z))))
+         (offset (interleaved-noise (swizzle pixel :xy)))
+         (here (swizzle (sample-level image linear-clamp uv 0.0) :rgb))
+         (gathered
+           (counted-fold (i taps sum (vec4 here 1.0))
+             (let* ((along (- (/ (+ (float i) offset) (float taps)) 0.5))
+                    (at (+ uv (/ (* span along) output-size)))
+                    (texel (scene-texel (floor (* (+ at jittered) scene-size))
+                                        0.0 0.0 scene-size))
+                    (tap-motion (* (swizzle (texel-load scene-motion texel)
+                                            :xy)
+                                   (* output-size share)))
+                    (tap-reach (min (sqrt (dot tap-motion tap-motion))
+                                    longest))
+                    (nearer (smoothstep 1.02 1.1
+                                        (/ (swizzle (texel-load scene-depth
+                                                                texel)
+                                                    :x)
+                                           depth)))
+                    (covers (clamp (+ (- (* 0.5 tap-reach)
+                                         (* (abs along) reach))
+                                      1.0)
+                                   0.0 1.0))
+                    (weight (mix 1.0 covers nearer)))
+               (+ sum (vec4 (* (swizzle (sample-level image linear-clamp at
+                                                      0.0)
+                                        :rgb)
+                               weight)
+                            weight))))))
+    (set-output color (vec4 (/ (swizzle gathered :xyz) (swizzle gathered :w))
+                            1.0))))
+
+(define-shader-program motion-blur
+  :vertex present-vertex
+  :fragment motion-blur-fragment)
+
+;;; Cinematic AgX-inspired HDR filmic tonemap: insets bright primaries toward
+;;; clean neutral white before an S-curve shoulder, then restores crisp cool
+;;; blues, turquoises, and autumn golds without magenta highlight skew or
+;;; muddy cream snow.
+(define-shader-function agx-curve (x)
+  (let* ((x2 (* x x))
+         (x4 (* x2 x2)))
+    (+ (* 15.5 (* x4 x2))
+       (* -40.14 (* x4 x))
+       (* 31.96 x4)
+       (* -6.868 (* x2 x))
+       (* 0.4298 x2)
+       (* 0.1191 x)
+       (vec3 -0.00232 -0.00232 -0.00232))))
+
+(define-shader-function aces (x)
+  (let* ((safe (max (* x 1.45) (vec3 1e-6 1e-6 1e-6)))
+         ;; Inset matrix (Troy Sobotka AgX) pulls bright saturated HDR hues
+         ;; cleanly toward pure white as intensity rises.
+         (in-r (+ (* 0.84247906 (swizzle safe :x))
+                  (* 0.07843360 (swizzle safe :y))
+                  (* 0.07922375 (swizzle safe :z))))
+         (in-g (+ (* 0.04232824 (swizzle safe :x))
+                  (* 0.87846864 (swizzle safe :y))
+                  (* 0.07916613 (swizzle safe :z))))
+         (in-b (+ (* 0.04237565 (swizzle safe :x))
+                  (* 0.07843360 (swizzle safe :y))
+                  (* 0.87914297 (swizzle safe :z))))
+         (inset (max (vec3 in-r in-g in-b) (vec3 1e-6 1e-6 1e-6)))
+         ;; Log2 encoding spanning -11.25..+3.25 EV (14.5 stops of HDR):
+         ;; keeps deep shadows crisp while sunlit snow & clouds land near
+         ;; dazzling neutral white.
+         (logged (clamp (/ (- (* (log inset) 1.44269504)
+                              (vec3 -11.25 -11.25 -11.25))
+                           14.5)
+                        (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)))
+         (curved (clamp (agx-curve logged)
+                        (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)))
+         ;; Outset matrix restores vivid sky cobalt, glacier teal, and gold.
+         (out-r (+ (* 1.19687900 (swizzle curved :x))
+                   (* -0.09802088 (swizzle curved :y))
+                   (* -0.09902974 (swizzle curved :z))))
+         (out-g (+ (* -0.05289685 (swizzle curved :x))
+                   (* 1.15190313 (swizzle curved :y))
+                   (* -0.09896118 (swizzle curved :z))))
+         (out-b (+ (* -0.05297163 (swizzle curved :x))
+                   (* -0.09804345 (swizzle curved :y))
+                   (* 1.15107367 (swizzle curved :z))))
+         (outset (clamp (vec3 out-r out-g out-b)
+                        (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)))
+         ;; Blender AgX Punchy Look (power 1.34 + clean chroma 1.24): turns
+         ;; flat AgX base film into crisp cinematic contrast with deep shadows,
+         ;; vivid sky/ice hues, and pure bright white highlights.
+         (punchy (vec3 (expt (swizzle outset :x) 1.34)
+                       (expt (swizzle outset :y) 1.34)
+                       (expt (swizzle outset :z) 1.34)))
+         (p-luma (dot punchy (vec3 0.2126 0.7152 0.0722)))
+         (sat (clamp (mix (vec3 p-luma p-luma p-luma) punchy 1.24)
+                     (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0))))
+    ;; Decode from display-encoded AgX Punchy back to linear so present's
+    ;; gamma-encode preserves exact contrast.
+    (vec3 (expt (swizzle sat :x) 2.2)
+          (expt (swizzle sat :y) 2.2)
+          (expt (swizzle sat :z) 2.2))))
+
+(define-shader-function gamma-encode (c)
+  (vec3 (expt (swizzle c :x) 0.4545454) (expt (swizzle c :y) 0.4545454)
+        (expt (swizzle c :z) 0.4545454)))
+
+;;; Present: snow-aware adapted HDR exposure, soft HDR bloom, AgX filmic
+;;; tonemapping, crisp Nordic cool-shadow / clean-white-highlight punch,
+;;; vibrance, subtle animated grain, and light vignette.
+(define-shader present-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0))
+     :outputs ((color :vec4 :location 0))
+     :resources ((present :uniform-block :binding 0 :members #.*present*)
+                 (exposure :storage-buffer :binding 1 :element :float)
+                 (image :texture-2d :binding 0)
+                 (bloom :texture-2d :binding 1)
+                 (linear-clamp :sampler :binding 0)))
+  (let* ((adapted (* (buffer-element exposure (uint 0)) (swizzle grade :x)))
+         (lit (swizzle (sample image linear-clamp uv) :rgb))
+         ;; A crisp solar halo when looking directly toward the sun.
+         (from-sun (* (- uv (swizzle sun-glare :xy))
+                      (vec2 (swizzle sun-glare :w) 1.0)))
+         (veil (* (vec3 1.0 0.94 0.82)
+                  (* (exp (* -3.2 (sqrt (dot from-sun from-sun)))) 0.16
+                     (swizzle sun-glare :z))))
+         (exposed (+ (* lit adapted) (* veil adapted)))
+         ;; The bright pass saw the exposed scene, so HDR bloom adds cleanly
+         ;; in the same linear units before AgX tonemapping.
+         (glowing (if (> (swizzle grade :w) 0.0)
+                      (+ exposed (* (swizzle (sample bloom linear-clamp uv)
+                                             :rgb)
+                                    (* 0.52 (swizzle grade :w))))
+                      exposed))
+         (display (gamma-encode (aces glowing)))
+         ;; Clean Nordic cool shadow depth without warming bright snow highlights.
+         (grade-luma (dot display (vec3 0.2126 0.7152 0.0722)))
+         (toned (clamp (+ display
+                          (* (vec3 -0.010 0.002 0.018)
+                             (- 1.0 (smoothstep 0.06 0.42 grade-luma))))
+                       (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0)))
+         (luma (dot toned (vec3 0.2126 0.7152 0.0722)))
+         (high (max (swizzle toned :x) (max (swizzle toned :y)
+                                            (swizzle toned :z))))
+         (low (min (swizzle toned :x) (min (swizzle toned :y)
+                                           (swizzle toned :z))))
+         (vibrant (mix (vec3 luma luma luma) toned
+                       (+ 1.04 (* 0.12 (- 1.0 (- high low))))))
+         (time (swizzle grade :z))
+         (pixel (* uv (vec2 1920.0 1080.0)))
+         (grain-at (- (+ pixel (vec2 (* time 173.0) (* time 251.0)))
+                      (* (floor (/ (+ pixel (vec2 (* time 173.0)
+                                                  (* time 251.0)))
+                                   1024.0))
+                         1024.0)))
+         (grain (fract (* (sin (dot grain-at (vec2 12.9898 78.233)))
+                          43758.5453)))
+         (speck (* (- grain 0.5)
+                   (* 0.016 (- 1.0 (* 0.70 (dot vibrant
+                                                (vec3 0.2126 0.7152 0.0722)))))))
+         (grained (+ vibrant (vec3 speck speck speck)))
+         (centred (* (- uv (vec2 0.5 0.5)) (vec2 1.0 0.72)))
+         (vignette (- 1.0 (* 0.08 (smoothstep 0.24 0.74
+                                              (dot centred centred)))))
+         (final (clamp (* grained vignette) (vec3 0.0 0.0 0.0)
+                       (vec3 1.0 1.0 1.0))))
+    (set-output color (vec4 (mix (srgb final) final (swizzle grade :y)) 1.0))))
+
+(define-shader-program present
+  :vertex present-vertex
+  :fragment present-fragment)

@@ -5,11 +5,11 @@
 // the drawable is its pixels.
 
 #include <moppe/environment.hh>
-#include <moppe/nhal/renderer/nhal_renderer.hh>
 #include <moppe/platform/frame_clock.hh>
 #include <moppe/platform/input.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/platform/sdl/sdl.hh>
+#include <moppe/renderer/nhal_renderer.hh>
 
 #include <algorithm>
 #include <atomic>

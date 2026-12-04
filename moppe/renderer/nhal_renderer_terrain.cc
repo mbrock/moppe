@@ -2,9 +2,9 @@
 // segments, and its chunks drawn at the levels the game's culling chose,
 // with the road ribbons laid again over them near the camera.
 
-#include <moppe/nhal/renderer/field_texture.hh>
-#include <moppe/nhal/renderer/nhal_renderer_impl.hh>
 #include <moppe/parallel.hh>
+#include <moppe/renderer/field_texture.hh>
+#include <moppe/renderer/nhal_renderer_impl.hh>
 #include <moppe/terrain/torus.hh>
 
 namespace moppe::nhal {

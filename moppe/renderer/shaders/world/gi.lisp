@@ -1,0 +1,147 @@
+;;; -- terrain GI and horizon bake ------------------------------------------
+;;;
+;;; Runs once per world load (and when the forest updates) over the periodic
+;;; heightfield and RGBA8 canopy raster, marching 48 geometric steps along
+;;; eight azimuths (0..315 deg) to bake:
+;;;   sky-gi:    RG bent normal xz (terrain + porous canopy),
+;;;              B  total sky visibility (terrain + porous canopy),
+;;;              A  pure bare-earth sky visibility (for upper tree crowns)
+;;;   horizon-a: bare-earth horizon sines for azimuths 0..3 (0..135 deg)
+;;;   horizon-b: bare-earth horizon sines for azimuths 4..7 (180..315 deg)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *gi-bake*
+    '((dims :vec4)                 ; extent x, extent z, scale x, scale z
+      (params :vec4)               ; height scale, r start, r ratio, gi size
+      (canopy :vec4))))            ; max canopy height m, have canopy, 0, 0
+
+(define-shader-function bent-weight-h (s)
+  (let* ((c (sqrt (max (- 1.0 (* s s)) 0.0))))
+    (* 0.5 (- (acos-unit s) (* s c)))))
+
+;;; Dual bare-earth + porous-canopy sweep along one azimuth DIR-XZ, returning
+;;; (terr-sin, eff-sin, final-dist).  TERR-SIN is opaque bare earth; EFF-SIN
+;;; adds Beer-Lambert angular canopy attenuation from tree heights and
+;;; species optical densities so forest walls bend sky light and cast soft
+;;; lateral shade without turning individual trees into solid rock cliffs.
+(define-shader-abstraction horizon-sweep (heights canopy-tex sampler uv grid
+                                          extent inv-scale inv-period h0
+                                          height-scale max-canopy have-canopy
+                                          dir-xz r-start r-ratio)
+  `(counted-fold (k (uint 48) state (vec3 0.0 0.0 ,r-start))
+     (let* ((terr-sin (swizzle state :x))
+            (eff-sin (swizzle state :y))
+            (dist (swizzle state :z))
+            (at (floor (+ ,grid (* ,dir-xz (* dist ,inv-scale))
+                          (vec2 0.5 0.5))))
+            (h-terr (* (height-at ,heights at ,extent) ,height-scale))
+            (dh-terr (- h-terr ,h0))
+            (s-terr (clamp (/ dh-terr
+                              (sqrt (+ (* dh-terr dh-terr) (* dist dist))))
+                           0.0 1.0))
+            (next-terr (max terr-sin s-terr))
+            (c-uv (+ ,uv (* ,dir-xz (* dist ,inv-period))))
+            (c-tex (sample-level ,canopy-tex ,sampler c-uv 0.0))
+            (c-h (* (swizzle c-tex :y) ,max-canopy ,have-canopy))
+            (c-dens (* (swizzle c-tex :z) ,have-canopy))
+            (dh-top (- (+ h-terr c-h) ,h0))
+            (s-top (clamp (/ dh-top
+                             (sqrt (+ (* dh-top dh-top) (* dist dist))))
+                          0.0 1.0))
+            (step-len (min (* dist (- ,r-ratio 1.0)) 24.0))
+            (alpha (- 1.0 (exp (* -1.0 (* c-dens (/ step-len 14.0))))))
+            (base-eff (max eff-sin next-terr))
+            (next-eff (if (> s-top base-eff)
+                          (mix base-eff s-top alpha)
+                          base-eff)))
+       (vec3 next-terr next-eff (* dist ,r-ratio)))))
+
+(define-shader terrain-gi-bake-vertex
+    (:stage :vertex
+     :inputs ((vertex-index :uint :built-in :vertex-index))
+     :outputs ((clip-position :vec4 :built-in :position)))
+  (let* ((corner (fullscreen-corner (float vertex-index))))
+    (set-output clip-position (vec4 (swizzle corner :x) (swizzle corner :y)
+                                    0.0 1.0))))
+
+(define-shader terrain-gi-bake-fragment
+    (:stage :fragment
+     :inputs ((pixel :vec4 :built-in :frag-coord))
+     :outputs ((sky-gi :vec4 :location 0)
+               (horizon-a :vec4 :location 1)
+               (horizon-b :vec4 :location 2))
+     :resources ((gi-bake :uniform-block :binding 0 :members #.*gi-bake*)
+                 (heights :texture-2d :binding 0)
+                 (canopy-tex :texture-2d :binding 1)
+                 (linear-repeat :sampler :binding 1)))
+  (let* ((extent (swizzle dims :xy))
+         (inv-scale (/ (vec2 1.0 1.0) (swizzle dims :zw)))
+         (inv-period (/ (vec2 1.0 1.0) (* extent (swizzle dims :zw))))
+         (height-scale (swizzle params :x))
+         (r-start (swizzle params :y))
+         (r-ratio (swizzle params :z))
+         (max-canopy (swizzle canopy :x))
+         (have-canopy (swizzle canopy :y))
+         (uv (/ (swizzle pixel :xy) (swizzle params :w)))
+         (grid (* uv extent))
+         (h0 (* (height-between heights grid extent) height-scale))
+         (c 0.70710678)
+         (r0 (horizon-sweep heights canopy-tex linear-repeat uv grid extent
+                            inv-scale inv-period h0 height-scale max-canopy
+                            have-canopy (vec2 1.0 0.0) r-start r-ratio))
+         (r1 (horizon-sweep heights canopy-tex linear-repeat uv grid extent
+                            inv-scale inv-period h0 height-scale max-canopy
+                            have-canopy (vec2 c c) r-start r-ratio))
+         (r2 (horizon-sweep heights canopy-tex linear-repeat uv grid extent
+                            inv-scale inv-period h0 height-scale max-canopy
+                            have-canopy (vec2 0.0 1.0) r-start r-ratio))
+         (r3 (horizon-sweep heights canopy-tex linear-repeat uv grid extent
+                            inv-scale inv-period h0 height-scale max-canopy
+                            have-canopy (vec2 (* -1.0 c) c) r-start r-ratio))
+         (r4 (horizon-sweep heights canopy-tex linear-repeat uv grid extent
+                            inv-scale inv-period h0 height-scale max-canopy
+                            have-canopy (vec2 -1.0 0.0) r-start r-ratio))
+         (r5 (horizon-sweep heights canopy-tex linear-repeat uv grid extent
+                            inv-scale inv-period h0 height-scale max-canopy
+                            have-canopy (vec2 (* -1.0 c) (* -1.0 c))
+                            r-start r-ratio))
+         (r6 (horizon-sweep heights canopy-tex linear-repeat uv grid extent
+                            inv-scale inv-period h0 height-scale max-canopy
+                            have-canopy (vec2 0.0 -1.0) r-start r-ratio))
+         (r7 (horizon-sweep heights canopy-tex linear-repeat uv grid extent
+                            inv-scale inv-period h0 height-scale max-canopy
+                            have-canopy (vec2 c (* -1.0 c)) r-start r-ratio))
+         (t0 (swizzle r0 :x)) (t1 (swizzle r1 :x))
+         (t2 (swizzle r2 :x)) (t3 (swizzle r3 :x))
+         (t4 (swizzle r4 :x)) (t5 (swizzle r5 :x))
+         (t6 (swizzle r6 :x)) (t7 (swizzle r7 :x))
+         (e0 (swizzle r0 :y)) (e1 (swizzle r1 :y))
+         (e2 (swizzle r2 :y)) (e3 (swizzle r3 :y))
+         (e4 (swizzle r4 :y)) (e5 (swizzle r5 :y))
+         (e6 (swizzle r6 :y)) (e7 (swizzle r7 :y))
+         (terr-vis (* 0.125 (+ (- 1.0 (* t0 t0)) (- 1.0 (* t1 t1))
+                               (- 1.0 (* t2 t2)) (- 1.0 (* t3 t3))
+                               (- 1.0 (* t4 t4)) (- 1.0 (* t5 t5))
+                               (- 1.0 (* t6 t6)) (- 1.0 (* t7 t7)))))
+         (total-vis (* 0.125 (+ (- 1.0 (* e0 e0)) (- 1.0 (* e1 e1))
+                                (- 1.0 (* e2 e2)) (- 1.0 (* e3 e3))
+                                (- 1.0 (* e4 e4)) (- 1.0 (* e5 e5))
+                                (- 1.0 (* e6 e6)) (- 1.0 (* e7 e7)))))
+         (w0 (bent-weight-h e0)) (w1 (bent-weight-h e1))
+         (w2 (bent-weight-h e2)) (w3 (bent-weight-h e3))
+         (w4 (bent-weight-h e4)) (w5 (bent-weight-h e5))
+         (w6 (bent-weight-h e6)) (w7 (bent-weight-h e7))
+         (bx (+ (- w0 w4) (* c (+ (- w1 w3) (- w7 w5)))))
+         (bz (+ (- w2 w6) (* c (- (+ w1 w3) (+ w5 w7)))))
+         (by (max (* 4.0 total-vis) 0.001))
+         (bent (normalize (vec3 bx by bz))))
+    (set-output sky-gi (vec4 (encode-signed-byte (swizzle bent :x))
+                             (encode-signed-byte (swizzle bent :z))
+                             total-vis terr-vis))
+    (set-output horizon-a (vec4 t0 t1 t2 t3))
+    (set-output horizon-b (vec4 t4 t5 t6 t7))))
+
+(define-shader-program terrain-gi-bake
+  :vertex terrain-gi-bake-vertex
+  :fragment terrain-gi-bake-fragment)
+

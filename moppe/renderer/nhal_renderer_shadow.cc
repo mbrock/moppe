@@ -1,7 +1,7 @@
 // The sun's shadow: two cascades in one atlas, their casters (terrain,
 // trees, boulders, and the meshes lent to them), and local shadows.
 
-#include <moppe/nhal/renderer/nhal_renderer_impl.hh>
+#include <moppe/renderer/nhal_renderer_impl.hh>
 
 namespace moppe::nhal {
   namespace detail {

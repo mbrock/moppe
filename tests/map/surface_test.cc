@@ -1,6 +1,6 @@
 #include <moppe/gfx/signal.hh>
 #include <moppe/map/surface.hh>
-#include <moppe/nhal/renderer/field_texture.hh>
+#include <moppe/renderer/field_texture.hh>
 #include <moppe/terrain/lithology.hh>
 
 #include <moppe/game/surface_presentation.hh>

@@ -1,0 +1,326 @@
+;;; -- HUD text -------------------------------------------------------------
+;;;
+;;; Glyphs and vector shapes by Slug, from moppe's glyph quads
+;;; (render::GlyphQuad, six vec4 rows) and its curve and band buffers
+;;; (render/slug.hh).  The per-pixel band walk is Luv's: LUV.SLUG's band
+;;; steps fold each sorted band's curves into a coverage, a weight, and
+;;; whether the walk may stop.
+
+(define-shader-function quad-corner (vertex-index)
+  (let* ((i (float vertex-index)))
+    (vec2 (if (= i 1.0) 1.0 (if (= i 4.0) 1.0 (if (= i 5.0) 1.0 0.0)))
+          (if (= i 2.0) 1.0 (if (= i 3.0) 1.0 (if (= i 5.0) 1.0 0.0))))))
+
+(define-shader slug-text-vertex
+    (:stage :vertex
+     :inputs ((vertex-index :uint :built-in :vertex-index)
+              (instance-index :uint :built-in :instance-index))
+     :outputs ((clip-position :vec4 :built-in :position)
+               (em :vec2 :location 0)
+               (bounds :vec4 :location 1 :interpolation :flat)
+               (ink :vec4 :location 2 :interpolation :flat)
+               (glyph :vec4 :location 3 :interpolation :flat))
+     :resources ((hud :uniform-block :binding 0 :members #.*hud*)
+                 (quads :storage-buffer :binding 1 :element :vec4)))
+  (let* ((row (* instance-index (uint 6.0)))
+         (origin (buffer-element quads row))
+         (axis-x (swizzle (buffer-element quads (+ row (uint 1.0))) :xy))
+         (axis-y (swizzle (buffer-element quads (+ row (uint 2.0))) :xy))
+         (glyph-bounds (buffer-element quads (+ row (uint 3.0))))
+         (color (buffer-element quads (+ row (uint 4.0))))
+         (words (buffer-element quads (+ row (uint 5.0))))
+         (corner (quad-corner vertex-index))
+         (filter-pixels (max (swizzle origin :w) 1.0))
+         ;; Grow the quad past the outline by half the filter and a little
+         ;; more, in em along each axis, so every pixel the filter can
+         ;; touch is drawn.
+         (pixels-per-point (max (swizzle output :y) 0.001))
+         (pixels-per-em (max (* (vec2 (sqrt (dot axis-x axis-x))
+                                      (sqrt (dot axis-y axis-y)))
+                                pixels-per-point)
+                             (vec2 0.001 0.001)))
+         (dilation (/ (vec2 (+ (* 0.5 filter-pixels) 0.75)
+                            (+ (* 0.5 filter-pixels) 0.75))
+                      pixels-per-em))
+         (low (- (swizzle glyph-bounds :xy) dilation))
+         (at (+ low (* (- (+ (swizzle glyph-bounds :zw) dilation) low)
+                       corner)))
+         (point (+ (swizzle origin :xy) (* axis-x (swizzle at :x))
+                   (* axis-y (swizzle at :y)))))
+    (set-output clip-position
+                (clip (* projection (vec4 point 0.0 1.0)) (vec2 0.0 0.0)))
+    (set-output em at)
+    (set-output bounds glyph-bounds)
+    (set-output ink color)
+    (set-output glyph (vec4 (float (bit-cast :uint (swizzle words :x)))
+                            (float (bit-cast :uint (swizzle words :y)))
+                            (float (bit-cast :uint (swizzle words :z)))
+                            filter-pixels))))
+
+(define-shader-function slug-band-of (value low high count)
+  (let* ((span (- high low))
+         (band (if (> span 0.0) (floor (* (/ (- value low) span) count)) 0.0)))
+    (uint (clamp band 0.0 (- count 1.0)))))
+
+;;; A glyph's coverage at EM: pick the sample's horizontal and vertical
+;;; band, walk each band's sorted curves until one lies wholly behind it,
+;;; and combine the two rays.  GLYPH is the band offset, the two band
+;;; counts, and the filter's width in pixels.
+(define-shader-abstraction slug-coverage (em bounds glyph curves bands)
+  `(let* ((one (uint 1.0))
+          (two (uint 2.0))
+          (base (uint (swizzle ,glyph :x)))
+          ;; An empty glyph (a space) has no bands to walk.
+          (drawn (and (>= (swizzle ,glyph :y) 1.0)
+                      (>= (swizzle ,glyph :z) 1.0)))
+          (rows (max (swizzle ,glyph :y) 1.0))
+          (columns (max (swizzle ,glyph :z) 1.0))
+          (pixels-per-em (/ (luv.slug::slug-pixels-per-em ,em)
+                            (swizzle ,glyph :w)))
+          (row (slug-band-of (swizzle ,em :y) (swizzle ,bounds :y)
+                             (swizzle ,bounds :w) rows))
+          (column (+ (uint rows)
+                     (slug-band-of (swizzle ,em :x) (swizzle ,bounds :x)
+                                   (swizzle ,bounds :z) columns)))
+          (row-count (if drawn
+                         (min (buffer-element ,bands (+ base (* two row)))
+                              (uint 1024))
+                         (uint 0)))
+          (row-list (buffer-element ,bands (+ base (* two row) one)))
+          (column-count (if drawn
+                            (min (buffer-element ,bands
+                                                 (+ base (* two column)))
+                                 (uint 1024))
+                            (uint 0)))
+          (column-list (buffer-element ,bands (+ base (* two column) one)))
+          (horizontal
+            (counted-fold
+                (index row-count state (vec3 0.0 0.0 0.0)
+                 :until (luv.slug::slug-band-done-p state))
+              (let* ((texel (buffer-element ,bands (+ row-list index))))
+                (luv.slug::slug-horizontal-band-step
+                 state (buffer-element ,curves texel)
+                 (buffer-element ,curves (+ texel one)) ,em pixels-per-em))))
+          (vertical
+            (counted-fold
+                (index column-count state (vec3 0.0 0.0 0.0)
+                 :until (luv.slug::slug-band-done-p state))
+              (let* ((texel (buffer-element ,bands (+ column-list index))))
+                (luv.slug::slug-vertical-band-step
+                 state (buffer-element ,curves texel)
+                 (buffer-element ,curves (+ texel one)) ,em pixels-per-em)))))
+     (luv.slug::slug-combine-band-coverage
+      (swizzle horizontal :x) (swizzle horizontal :y)
+      (swizzle vertical :x) (swizzle vertical :y))))
+
+(define-shader slug-text-fragment
+    (:stage :fragment
+     :inputs ((em :vec2 :location 0)
+              (bounds :vec4 :location 1 :interpolation :flat)
+              (ink :vec4 :location 2 :interpolation :flat)
+              (glyph :vec4 :location 3 :interpolation :flat))
+     :outputs ((color :vec4 :location 0))
+     :resources ((hud :uniform-block :binding 0 :members #.*hud*)
+                 (curves :storage-buffer :binding 2 :element :vec4)
+                 (bands :storage-buffer :binding 3 :element :uint)))
+  (let* ((coverage (slug-coverage em bounds glyph curves bands))
+         (rgb (swizzle ink :xyz)))
+    (set-output color (vec4 (mix rgb (srgb rgb) (swizzle output :x))
+                            (* (swizzle ink :w) coverage)))))
+
+(define-shader-program slug-text
+  :vertex slug-text-vertex
+  :fragment slug-text-fragment)
+
+;;; -- text in the world ----------------------------------------------------
+;;;
+;;; Lettering on surfaces in the world (the fingerposts' boards), as Luv's
+;;; world glyphs (luft/render/world-text-shaders.lisp): each glyph quad
+;;; (render::GlyphQuad, its origin and axes in world metres) is one quad
+;;; whose fragments resolve Slug's bands exactly, so the letters stay sharp
+;;; at any distance and angle.  It is drawn into the scene after the
+;;; surface it lies on, depth-tested but not written, and like static
+;;; geometry carries the frame's jitter and writes its motion, so the
+;;; temporal resolve does not smear it.  The ink is paint, lit and hazed as
+;;; the uber program lights a matte surface.
+;;;
+;;; A quad whose fourth glyph word is 1 is a label standing at a point
+;;; instead (TextList::stand): its origin is the point, its axes and
+;;; offset (the axes' w) measure the screen in heights of it, y up, so it
+;;; faces the camera and keeps its size at any distance; its ink is light,
+;;; neither lit nor hazed.
+
+;;; The on-screen length in pixels between two projected points.
+(define-shader-function screen-pixels (from to size)
+  (let* ((d (* (- (/ (swizzle to :xy) (swizzle to :w))
+                  (/ (swizzle from :xy) (swizzle from :w)))
+               (* 0.5 size))))
+    (sqrt (dot d d))))
+
+(define-shader-function cross-product (a b)
+  (vec3 (- (* (swizzle a :y) (swizzle b :z)) (* (swizzle a :z) (swizzle b :y)))
+        (- (* (swizzle a :z) (swizzle b :x)) (* (swizzle a :x) (swizzle b :z)))
+        (- (* (swizzle a :x) (swizzle b :y))
+           (* (swizzle a :y) (swizzle b :x)))))
+
+;;; A clip position moved by NDC, as far on screen at any depth.
+(define-shader-function clip-offset (clip ndc)
+  (+ clip (vec4 (* ndc (swizzle clip :w)) 0.0 0.0)))
+
+(define-shader world-text-vertex
+    (:stage :vertex
+     :inputs ((vertex-index :uint :built-in :vertex-index)
+              (instance-index :uint :built-in :instance-index))
+     :outputs ((clip-position :vec4 :built-in :position)
+               (world :vec3 :location 0)
+               (em :vec2 :location 1)
+               (bounds :vec4 :location 2 :interpolation :flat)
+               (ink :vec4 :location 3 :interpolation :flat)
+               (glyph :vec4 :location 4 :interpolation :flat)
+               (facing :vec4 :location 5 :interpolation :flat)
+               (here :vec4 :location 6)
+               (then :vec4 :location 7))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (quads :storage-buffer :binding 1 :element :vec4)))
+  (let* ((row (* instance-index (uint 6.0)))
+         (origin-row (buffer-element quads row))
+         (origin (swizzle origin-row :xyz))
+         (axis-x-row (buffer-element quads (+ row (uint 1.0))))
+         (axis-y-row (buffer-element quads (+ row (uint 2.0))))
+         (axis-x (swizzle axis-x-row :xyz))
+         (axis-y (swizzle axis-y-row :xyz))
+         (glyph-bounds (buffer-element quads (+ row (uint 3.0))))
+         (color (buffer-element quads (+ row (uint 4.0))))
+         (words (buffer-element quads (+ row (uint 5.0))))
+         (standing (step 0.5 (float (bit-cast :uint (swizzle words :w)))))
+         (filter-pixels (max (swizzle origin-row :w) 1.0))
+         (low (swizzle glyph-bounds :xy))
+         (span (max (- (swizzle glyph-bounds :zw) low) (vec2 0.0001 0.0001)))
+         (size (swizzle temporal :xy))
+         ;; Dynamic dilation: the outline's edges as they land on screen
+         ;; say how many pixels an em is along each axis, and the quad grows
+         ;; past the outline by a fixed number of pixels at whatever size it
+         ;; is drawn.  Never by more than an em, should an edge fall behind
+         ;; the eye.
+         (corner-low (+ origin (* axis-x (swizzle low :x))
+                        (* axis-y (swizzle low :y))))
+         (low-clip (* view-proj (vec4 corner-low 1.0)))
+         (x-clip (* view-proj (vec4 (+ corner-low
+                                       (* axis-x (swizzle span :x)))
+                                    1.0)))
+         (y-clip (* view-proj (vec4 (+ corner-low
+                                       (* axis-y (swizzle span :y)))
+                                    1.0)))
+         (lying-per-em
+           (/ (vec2 (screen-pixels low-clip x-clip size)
+                    (screen-pixels low-clip y-clip size))
+              span))
+         ;; A label's axes are in screen heights already.
+         (standing-per-em
+           (* (vec2 (sqrt (dot (swizzle axis-x :xy) (swizzle axis-x :xy)))
+                    (sqrt (dot (swizzle axis-y :xy) (swizzle axis-y :xy))))
+              (swizzle size :y)))
+         (pixels-per-em
+           (max (if (> standing 0.5) standing-per-em lying-per-em)
+                (vec2 0.001 0.001)))
+         (reach (* luv.slug::slug-dilation-pixels filter-pixels))
+         (dilation (min (/ (vec2 reach reach) pixels-per-em) (vec2 1.0 1.0)))
+         (at (+ (- low dilation)
+                (* (+ span (* 2.0 dilation)) (quad-corner vertex-index))))
+         (lying (+ origin (* axis-x (swizzle at :x))
+                   (* axis-y (swizzle at :y))))
+         (position (if (> standing 0.5) origin lying))
+         ;; Where a label's corner falls on screen from its point, in NDC.
+         (screen (+ (vec2 (swizzle axis-x-row :w) (swizzle axis-y-row :w))
+                    (* (swizzle axis-x :xy) (swizzle at :x))
+                    (* (swizzle axis-y :xy) (swizzle at :y))))
+         (ndc (* screen (* 2.0 (vec2 (/ (swizzle size :y)
+                                        (max (swizzle size :x) 1.0))
+                                     1.0))))
+         (point-clip (* view-proj (vec4 position 1.0)))
+         (point-then (* previous-view-proj (vec4 position 1.0)))
+         (current (if (> standing 0.5) (clip-offset point-clip ndc) point-clip))
+         (before (if (> standing 0.5) (clip-offset point-then ndc) point-then)))
+    (set-output clip-position (clip current (swizzle temporal :zw)))
+    (set-output world position)
+    (set-output em at)
+    (set-output bounds glyph-bounds)
+    (set-output ink color)
+    (set-output glyph (vec4 (float (bit-cast :uint (swizzle words :x)))
+                            (float (bit-cast :uint (swizzle words :y)))
+                            (float (bit-cast :uint (swizzle words :z)))
+                            filter-pixels))
+    (set-output facing (vec4 (cross-product axis-x axis-y) standing))
+    (set-output here current)
+    (set-output then before)))
+
+(define-shader world-text-fragment
+    (:stage :fragment
+     :inputs ((world :vec3 :location 0)
+              (em :vec2 :location 1)
+              (bounds :vec4 :location 2 :interpolation :flat)
+              (ink :vec4 :location 3 :interpolation :flat)
+              (glyph :vec4 :location 4 :interpolation :flat)
+              (facing :vec4 :location 5 :interpolation :flat)
+              (here :vec4 :location 6)
+              (then :vec4 :location 7))
+     :outputs ((color :vec4 :location 0)
+               (motion :vec2 :location 1))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (curves :storage-buffer :binding 2 :element :vec4)
+                 (bands :storage-buffer :binding 3 :element :uint)
+                 (shadow-map :depth-texture-2d :binding 8)
+                 (closure :texture-2d :binding 9)
+                 (sky-gi :texture-2d :binding 10)
+                 (horizon-a :texture-2d :binding 11)
+                 (horizon-b :texture-2d :binding 12)
+                 (linear-repeat :sampler :binding 1)
+                 (shadow-compare :sampler :binding 3)))
+  (let* ((coverage (slug-coverage em bounds glyph curves bands))
+         (alpha (* (swizzle ink :w) coverage))
+         (camera (swizzle camera-position :xyz))
+         (eye (normalize (- camera world)))
+         ;; Lettering is seen from the side it lies on, whichever way its
+         ;; axes wind.
+         (face (normalize (+ (swizzle facing :xyz) (vec3 0.0 0.00001 0.0))))
+         (n (* face (- (* 2.0 (step 0.0 (dot face eye))) 1.0)))
+         (sun (swizzle sun-direction :xyz))
+         (gi-uv (* (swizzle world :xz) (swizzle world-gi :xy)))
+         (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
+         (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
+         (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
+         (h-lit (horizon-sun-visibility ha hb sun (swizzle world-gi :z) 0.015))
+         (opp-h (horizon-at ha hb (* -1.0 sun)))
+         (canopy-info (read-canopy-wall closure linear-repeat gi-uv gi-sample
+                                        world-gi))
+         (direct (* (sun-lit shadow-map shadow-compare world 0.15 0.5) h-lit))
+         (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
+         (indirect (world-sky-indirect (swizzle ambient :xyz)
+                                       (swizzle sun-diffuse :xyz) sun
+                                       (swizzle sky-sun :xyz) overcast n
+                                       gi-sample (swizzle canopy-info :y)
+                                       (swizzle canopy-info :z)
+                                       (swizzle world-gi :z)
+                                       (swizzle world-gi :w) h-lit opp-h
+                                       (default-bounce-albedo world relief)
+                                       direct 0.0))
+         (light (+ indirect
+                   (* (swizzle sun-diffuse :xyz) direct
+                      (clamp (dot n sun) 0.0 1.0))
+                   (lamp-light lamp lamp-color world n)))
+         (paint (srgb (swizzle ink :xyz)))
+         (lit (hazed (* paint light) world camera
+                     fog-color (swizzle sky-sun :xyz) relief))
+         ;; A label is light, a little over the scene's white so the tone
+         ;; curve keeps its colour.
+         (shaded (mix lit (* paint 1.8) (swizzle facing :w))))
+    ;; Where a quad covers nothing it leaves the scene's motion alone.
+    (when (< alpha 0.002)
+      (discard))
+    (set-output color (vec4 (* shaded alpha) alpha))
+    (set-output motion (- (clip-uv then) (clip-uv here)))))
+
+(define-shader-program world-text
+  :vertex world-text-vertex
+  :fragment world-text-fragment)
+

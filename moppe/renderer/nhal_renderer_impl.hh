@@ -14,8 +14,8 @@
 #ifndef MOPPE_NHAL_RENDERER_IMPL_HH
 #define MOPPE_NHAL_RENDERER_IMPL_HH
 
-#include <moppe/nhal/renderer/forest_grid.hh>
-#include <moppe/nhal/renderer/nhal_renderer.hh>
+#include <moppe/renderer/forest_grid.hh>
+#include <moppe/renderer/nhal_renderer.hh>
 
 #include <moppe/environment.hh>
 #include <moppe/parallel.hh>

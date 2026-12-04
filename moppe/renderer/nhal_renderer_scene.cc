@@ -2,7 +2,7 @@
 // through the uber pipelines, and the lettering in the world. Each
 // feature's own drawing is in its nhal_renderer_*.cc.
 
-#include <moppe/nhal/renderer/nhal_renderer_impl.hh>
+#include <moppe/renderer/nhal_renderer_impl.hh>
 
 namespace moppe::nhal {
   namespace detail {

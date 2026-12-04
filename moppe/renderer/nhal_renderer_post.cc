@@ -2,7 +2,7 @@
 // before the resolve, then underwater, motion blur, the sun's glare, and
 // bloom over the resolved image.
 
-#include <moppe/nhal/renderer/nhal_renderer_impl.hh>
+#include <moppe/renderer/nhal_renderer_impl.hh>
 
 namespace moppe::nhal {
   namespace detail {

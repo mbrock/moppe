@@ -2,7 +2,7 @@
 // targets, the scene pass opened and closed, the temporal resolve, the
 // tonemap and the HUD, and the end of the frame with its timings.
 
-#include <moppe/nhal/renderer/nhal_renderer_impl.hh>
+#include <moppe/renderer/nhal_renderer_impl.hh>
 
 namespace moppe::nhal {
   namespace detail {
