@@ -11,7 +11,15 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
+// windef.h's old calling-convention and pointer words collide with ordinary
+// names (mp-units' si::pascal, terrain's near and far).
+#undef near
+#undef far
+#undef pascal
 #elif (defined(__APPLE__) || defined(__linux__) || defined(__unix__)) &&       \
   !defined(__EMSCRIPTEN__)
 #include <sys/mman.h>
@@ -76,7 +84,7 @@ namespace moppe::spatial {
     void deallocate (T* pointer, std::size_t count) noexcept {
       if (!pointer)
         return;
-      const std::size_t bytes = count * sizeof (T);
+      [[maybe_unused]] const std::size_t bytes = count * sizeof (T);
 #if defined(MOPPE_SPATIAL_USE_MMAP)
       if (bytes >= large_allocation_threshold) {
         munmap (pointer, bytes);
@@ -89,9 +97,9 @@ namespace moppe::spatial {
       }
 #endif
       if constexpr (alignof (T) > __STDCPP_DEFAULT_NEW_ALIGNMENT__)
-        ::operator delete (pointer, bytes, std::align_val_t (alignof (T)));
+        ::operator delete (pointer, std::align_val_t (alignof (T)));
       else
-        ::operator delete (pointer, bytes);
+        ::operator delete (pointer);
     }
 
     template <typename U>
