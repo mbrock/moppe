@@ -553,10 +553,6 @@ namespace moppe::game {
     release (spatial::get<map::trail_influence> (m_trails.use));
     release (spatial::get<map::home_base_influence> (m_trails.use));
     release (spatial::get<terrain::soil_wetness> (m_build->readings));
-    release (spatial::get<map::tree_habitat> (m_build->readings));
-    release (spatial::get<map::spruce_abundance> (m_build->readings));
-    release (spatial::get<map::pine_abundance> (m_build->readings));
-    release (spatial::get<map::birch_abundance> (m_build->readings));
   }
 
   void GeneratedWorld::enter_play_fields () {
@@ -604,8 +600,21 @@ namespace moppe::game {
           grid.assign (d, column);
           release (column);
         } else {
+          // Macro forest-ecology channels vary smoothly over tens of metres;
+          // packing them at quarter resolution (1024^2 on a 4096^2 world)
+          // keeps runtime ground cover flat (~60 MiB) at all world sizes.
+          constexpr bool macro_forest =
+            Q::quantity_spec == map::tree_habitat ||
+            Q::quantity_spec == map::home_base_influence ||
+            Q::quantity_spec == map::spruce_abundance ||
+            Q::quantity_spec == map::pine_abundance ||
+            Q::quantity_spec == map::birch_abundance ||
+            Q::quantity_spec == map::stand_recovery ||
+            Q::quantity_spec == map::burn_recency;
+          const uint8_t shift =
+            (macro_forest && d.width () >= 256 && d.height () >= 256) ? 2 : 0;
           auto& column = spatial::get<Q::quantity_spec> (m_build->readings);
-          grid.assign (d, column);
+          grid.assign (d, column, shift);
           release (column);
         }
       };

@@ -1,4 +1,5 @@
 #include <moppe/game/forest.hh>
+#include <moppe/game/generated_world.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/renderer/world/forest_grid.hh>
 
@@ -12,6 +13,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <unordered_set>
 #include <vector>
 
 static_assert (std::same_as<decltype (moppe::game::ForestSite {}.position),
@@ -298,4 +300,170 @@ MOPPE_TEST (forest_tiles_include_visible_trees_across_periodic_seams) {
         Mat4::ortho (-span, span, -span, span, -5000, 5000) * sun, eye, true);
     }
   }
+}
+
+MOPPE_TEST (streaming_forest_grid_culls_and_evicts_sparse_tiles) {
+  using namespace moppe;
+  using Grid = nhal::detail::ForestGrid;
+  constexpr meters_t period = 2048.0f * u::m;
+  Grid grid;
+  grid.init_streaming (
+    Vec3 (meters_value (period), 0.0f, meters_value (period)), 16, 16);
+
+  const std::array<Grid::Block, 2> near_blocks { { { 512u, 64u },
+                                                   { 1024u, 17u } } };
+  const std::array<Grid::Block, 1> far_blocks { { { 2048u, 32u } } };
+  grid.set_tile (0, 0, near_blocks, 81u, 10.0f, 35.0f, 22.0f, 5.0f);
+  grid.set_tile (8, 8, far_blocks, 32u, 10.0f, 35.0f, 22.0f, 5.0f);
+  MOPPE_CHECK (grid.resident_tile_count () == 2u);
+  MOPPE_CHECK (grid.resident_tree_count () == 113u);
+
+  const Vec3 eye (64.0f, 25.0f, 64.0f);
+  const Mat4 view =
+    Mat4::perspective_reversed (64.0f * u::deg, 1.6f, 0.1f, 5000.0f) *
+    Mat4::look_at (eye, eye + Vec3 (1.0f, 0.0f, 1.0f), Vec3 (0.0f, 1.0f, 0.0f));
+  const auto visible = grid.visible_blocks (view, eye, 1080.0f, false);
+  MOPPE_CHECK (visible.size () >= 2u);
+  MOPPE_CHECK (std::ranges::find (visible, Grid::Block { 512u, 64u }) !=
+               visible.end ());
+  MOPPE_CHECK (std::ranges::find (visible, Grid::Block { 1024u, 17u }) !=
+               visible.end ());
+
+  grid.evict_tile (0, 0);
+  MOPPE_CHECK (grid.resident_tile_count () == 1u);
+  MOPPE_CHECK (grid.resident_tree_count () == 32u);
+  const auto after_evict = grid.visible_blocks (view, eye, 1080.0f, false);
+  MOPPE_CHECK (std::ranges::find (after_evict, Grid::Block { 512u, 64u }) ==
+               after_evict.end ());
+}
+
+MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
+  using namespace moppe;
+  constexpr meters_t period = 256.0f * u::m;
+  const auto extent = spatial_extent_in_metres (
+    Vec3 (meters_value (period), 200.0f, meters_value (period)));
+  map::SurfaceGeometry surface (terrain::TerrainDomain (33, 33, extent));
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (surface),
+                     terrain::surface_elevation_point (80.0f * u::m));
+  map::rebuild_geometry (surface);
+  map::SurfaceReadings readings = test::complete_readings (
+    surface,
+    { .moisture = test::uniform_moisture (surface.domain (), 0.45f),
+      .seed = 0x42424242U });
+  std::ranges::fill (spatial::get<map::forest_cover> (readings),
+                     0.85f * map::forest_cover[one]);
+  terrain::WaterSheets water = test::dry_water (surface);
+  terrain::FloodField flood { .surface = terrain::FloodSurface::unallocated (
+                                surface.domain ()) };
+  terrain::LakeCensus lakes;
+  terrain::DrainageGraph drainage {
+    .readings = terrain::DrainageReadings::unallocated (surface.domain ())
+  };
+  terrain::RiverNetwork rivers;
+  terrain::TrailNetwork trails { .domain = surface.domain (),
+                                 .use = terrain::TrailUseMap::unallocated (
+                                   surface.domain ()) };
+  terrain::RoadNetwork roads;
+  game::ForestPlan empty_plan;
+  empty_plan.period = extent;
+  game::WorldParams params;
+  params.map_size = extent;
+  params.resolution = 33;
+  params.water_level = 20.0f * u::m;
+  terrain::WorldRecipe recipe =
+    terrain::make_world_recipe (extent,
+                                33,
+                                terrain::Seed { 77 },
+                                20.0f * u::m,
+                                terrain::TerrainGenerationProfile::Fast);
+  game::GeneratedWorld generated (params,
+                                  recipe,
+                                  std::move (surface),
+                                  game::Hydrology (std::move (flood),
+                                                   std::move (lakes),
+                                                   std::move (drainage),
+                                                   std::move (rivers)),
+                                  std::move (water),
+                                  std::move (trails),
+                                  std::move (readings),
+                                  std::move (roads),
+                                  std::move (empty_plan));
+  generated.enter_play_fields ();
+
+  const game::GlobalStandRasters stand =
+    game::synthesize_global_stand (generated, 0x13572468U);
+  MOPPE_CHECK (stand.closure_size >= 256u);
+  MOPPE_CHECK (stand.closure_rgba.size () ==
+               std::size_t (stand.closure_size) * stand.closure_size * 4u);
+  MOPPE_CHECK (stand.litter.size () ==
+               std::size_t (stand.litter_size) * stand.litter_size);
+  MOPPE_CHECK (std::ranges::any_of (stand.closure_rgba,
+                                    [] (std::uint8_t b) { return b > 0; }));
+
+  const game::ForestStreamContext ctx {
+    .generated = &generated,
+    .places = nullptr,
+    .fine_terrain = nullptr,
+    .seed = 0x13572468U,
+    .spacing = 5.0f * u::m,
+  };
+  const std::unordered_set<std::uint32_t> no_felled;
+  std::vector<render::ForestInstance> all_trees;
+  std::unordered_set<std::uint32_t> seen_ids;
+  mov::TrunkField trunk_field;
+  trunk_field.set_trunks ({}, plan_extent (period, period));
+
+  for (int tz = 0; tz < 2; ++tz) {
+    for (int tx = 0; tx < 2; ++tx) {
+      std::vector<render::ForestInstance> first;
+      std::vector<render::ForestInstance> second;
+      std::vector<mov::Trunk> trunks;
+      game::plan_forest_tile (
+        ctx, stand.autumn, 2, 2, tx, tz, no_felled, first, &trunks);
+      game::plan_forest_tile (
+        ctx, stand.autumn, 2, 2, tx, tz, no_felled, second);
+      MOPPE_CHECK (first.size () == second.size ());
+      MOPPE_CHECK (first.size () == trunks.size ());
+      for (std::size_t i = 0; i < first.size (); ++i) {
+        MOPPE_CHECK (first[i].id != 0u);
+        MOPPE_CHECK (first[i].id == second[i].id);
+        MOPPE_CHECK (first[i].seed == second[i].seed);
+        MOPPE_CHECK (seen_ids.insert (first[i].id).second);
+        MOPPE_CHECK (trunks[i].tree_index == first[i].id);
+      }
+      const auto key =
+        (static_cast<std::uint64_t> (static_cast<std::uint32_t> (tx)) << 32) |
+        static_cast<std::uint32_t> (tz);
+      trunk_field.set_tile_trunks (key, trunks);
+      all_trees.insert (all_trees.end (), first.begin (), first.end ());
+    }
+  }
+  MOPPE_CHECK (all_trees.size () > 300u);
+  MOPPE_CHECK (trunk_field.trunk_count () == all_trees.size ());
+
+  // Hard-core separation holds across tile boundaries and periodic seams.
+  const square_meters_t min_sep_sq = (2.0f * u::m) * (2.0f * u::m);
+  for (std::size_t i = 0; i < all_trees.size (); ++i) {
+    const plan_position_t a = plan (all_trees[i].root);
+    for (std::size_t j = i + 1; j < all_trees.size (); ++j) {
+      const plan_position_t b = plan (all_trees[j].root);
+      const meters_t dx =
+        terrain::minimum_image_delta (x_of (a) - x_of (b), period);
+      const meters_t dz =
+        terrain::minimum_image_delta (z_of (a) - z_of (b), period);
+      MOPPE_CHECK (dx * dx + dz * dz >= min_sep_sq - 1e-3f * u::m * u::m);
+    }
+  }
+
+  // Felling removes a tree from TrunkField and prevents reload resurrection.
+  const std::uint32_t target_id = all_trees.front ().id;
+  MOPPE_CHECK (trunk_field.remove_tree (target_id));
+  MOPPE_CHECK (trunk_field.trunk_count () == all_trees.size () - 1u);
+  const std::unordered_set<std::uint32_t> felled { target_id };
+  std::vector<render::ForestInstance> reloaded;
+  game::plan_forest_tile (ctx, stand.autumn, 2, 2, 0, 0, felled, reloaded);
+  MOPPE_CHECK (std::ranges::none_of (
+    reloaded, [target_id] (const render::ForestInstance& t) {
+      return t.id == target_id;
+    }));
 }

@@ -69,9 +69,7 @@ namespace moppe::nhal::world {
     m_leaves = device.create_render_pipeline (leaves);
   }
 
-  bool
-  ForestPass::set_forest (const render::ForestSetup& setup,
-                          std::span<const render::ForestInstance> instances) {
+  void ForestPass::destroy_forest_buffers () {
     Device& device = m_frame.device ();
     for (Buffer* b : { &m_records,
                        &m_classified,
@@ -86,11 +84,328 @@ namespace moppe::nhal::world {
                        &m_shadow_arguments[1] })
       if (*b)
         device.destroy (*b), *b = {};
-    m_count = std::uint32_t (instances.size ());
+    m_count = 0;
     m_capacity = {};
     m_scratch_capacity = 0;
     m_slot_of_instance.clear ();
+    m_slot_of_tree_id.clear ();
     m_pending_removals.clear ();
+    m_pending_uploads.clear ();
+    m_tile_allocations.clear ();
+    m_free_blocks.clear ();
+    m_retired_blocks.clear ();
+    m_pool_blocks = 0;
+    m_pool_full_logged = false;
+  }
+
+  void ForestPass::ensure_draw_resources () {
+    Device& device = m_frame.device ();
+    if (!m_candidates)
+      m_candidates = device.create_buffer ({ .size = 4 * forest_classes,
+                                             .usage = buffer_storage_write,
+                                             .label = "forest class starts" });
+    if (!m_arguments)
+      m_arguments = device.create_buffer (
+        { .size = forest_classes * sizeof (DrawIndexedIndirectArgs),
+          .usage = buffer_storage_write | buffer_indirect,
+          .label = "forest draws" });
+    for (std::size_t cascade = 0; cascade < 2; ++cascade) {
+      if (!m_shadow_candidates[cascade])
+        m_shadow_candidates[cascade] =
+          device.create_buffer ({ .size = 4 * forest_classes,
+                                  .usage = buffer_storage_write,
+                                  .label = "shadow tree class starts" });
+      if (!m_shadow_arguments[cascade])
+        m_shadow_arguments[cascade] = device.create_buffer (
+          { .size = forest_classes * sizeof (DrawIndexedIndirectArgs),
+            .usage = buffer_storage_write | buffer_indirect,
+            .label = "shadow tree draws" });
+    }
+    if (!m_indices) {
+      static_assert (forest_species == render::forest_species_count);
+      const render::TreeArchetypeLibrary lib =
+        render::build_tree_archetypes (forest_variants, forest_tiers);
+      for (std::uint32_t c = 0; c < forest_classes; ++c) {
+        m_class_first[c] = lib.slices[c].first_index;
+        m_class_count[c] = lib.slices[c].index_count;
+      }
+      m_vertices = device.create_buffer (
+        { .size = lib.vertices.size () * sizeof (render::TreeArchetypeVertex),
+          .label = "forest archetypes" },
+        std::as_bytes (std::span (lib.vertices)));
+      m_indices = device.create_buffer (
+        { .size = lib.indices.size () * 2, .label = "forest topology" },
+        std::as_bytes (std::span (lib.indices)));
+    }
+  }
+
+  float ForestPass::sample_stand_closure (const Vec3& root,
+                                          float fallback) const {
+    if (m_closure_r.empty () || m_closure_size == 0 ||
+        m_stand_inverse_period[0] <= 0.0f || m_stand_inverse_period[1] <= 0.0f)
+      return fallback;
+    const float size = float (m_closure_size);
+    float gx = root[0] * m_stand_inverse_period[0] * size - 0.5f;
+    float gz = root[2] * m_stand_inverse_period[1] * size - 0.5f;
+    gx -= std::floor (gx / size) * size;
+    gz -= std::floor (gz / size) * size;
+    const auto x0 = std::uint32_t (gx) % m_closure_size;
+    const auto z0 = std::uint32_t (gz) % m_closure_size;
+    const std::uint32_t x1 = (x0 + 1) % m_closure_size;
+    const std::uint32_t z1 = (z0 + 1) % m_closure_size;
+    const float fx = gx - std::floor (gx);
+    const float fz = gz - std::floor (gz);
+    const auto at = [&] (std::uint32_t x, std::uint32_t z) {
+      return float (m_closure_r[std::size_t (z) * m_closure_size + x]) / 255.0f;
+    };
+    const float a = at (x0, z0) * (1.0f - fx) + at (x1, z0) * fx;
+    const float b = at (x0, z1) * (1.0f - fx) + at (x1, z1) * fx;
+    return a * (1.0f - fz) + b * fz;
+  }
+
+  bool ForestPass::set_stand (const render::ForestStandSetup& setup) {
+    Device& device = m_frame.device ();
+    for (Texture* t : { &m_closure, &m_litter })
+      if (*t)
+        device.destroy (*t), *t = {};
+    m_closure_r.clear ();
+    m_closure_size = 0;
+    m_stand_inverse_period = { 0, 0 };
+    const Vec3 period = extent_value (setup.period);
+    if (period[0] <= 0.0f || period[2] <= 0.0f)
+      return true;
+    if (setup.closure_size &&
+        setup.closure_rgba.size () ==
+          std::size_t (setup.closure_size) * setup.closure_size * 4) {
+      m_closure = device.create_texture ({ setup.closure_size,
+                                           setup.closure_size,
+                                           Format::rgba8_unorm,
+                                           usage_sampled,
+                                           1,
+                                           "canopy closure" });
+      device.write_texture (m_closure, std::as_bytes (setup.closure_rgba));
+      const std::size_t count =
+        std::size_t (setup.closure_size) * setup.closure_size;
+      m_closure_r.resize (count);
+      for (std::size_t i = 0; i < count; ++i)
+        m_closure_r[i] = setup.closure_rgba[i * 4];
+      m_closure_size = setup.closure_size;
+    }
+    if (setup.litter_size &&
+        setup.litter.size () ==
+          std::size_t (setup.litter_size) * setup.litter_size) {
+      m_litter = device.create_texture ({ setup.litter_size,
+                                          setup.litter_size,
+                                          Format::r8_unorm,
+                                          usage_sampled,
+                                          1,
+                                          "fallen leaves" });
+      device.write_texture (m_litter, std::as_bytes (setup.litter));
+    }
+    m_stand_inverse_period = { 1.0f / period[0], 1.0f / period[2] };
+    return true;
+  }
+
+  void ForestPass::begin_forest_tiles (spatial_extent_t period,
+                                       int tiles_x,
+                                       int tiles_z) {
+    Device& device = m_frame.device ();
+    destroy_forest_buffers ();
+    m_streaming = true;
+    const Vec3 p = extent_value (period);
+    m_grid.init_streaming (p, tiles_x, tiles_z);
+    if (p[0] <= 0.0f || p[2] <= 0.0f)
+      return;
+    // Fixed upper bound: 8192 blocks * 64 trees * 64 B = 32 MiB VRAM across
+    // any world extent (10 km, 40 km, 100 km+). Small test worlds size down.
+    constexpr std::uint32_t max_pool_blocks = 8192u;
+    const double area_km2 = (double (p[0]) * double (p[2])) / 1e6;
+    const auto estimated =
+      std::uint32_t (std::ceil (std::max (1.0, area_km2) * 400.0));
+    m_pool_blocks = std::clamp (estimated, 256u, max_pool_blocks);
+    m_records =
+      device.create_buffer ({ .size = std::uint64_t (m_pool_blocks) * 64u * 64u,
+                              .label = "forest records pool" });
+    m_free_blocks.resize (m_pool_blocks);
+    for (std::uint32_t i = 0; i < m_pool_blocks; ++i)
+      m_free_blocks[i] = m_pool_blocks - 1u - i;
+    ensure_draw_resources ();
+  }
+
+  void ForestPass::set_forest_tile (
+    int tx, int tz, std::span<const render::ForestInstance> instances) {
+    if (!m_streaming || !m_records)
+      return;
+    const auto& dims = m_grid.dimensions ();
+    const int wx = terrain::wrap_index (tx, dims[0]);
+    const int wz = terrain::wrap_index (tz, dims[1]);
+    evict_forest_tile (wx, wz);
+    if (instances.empty ())
+      return;
+    const std::uint32_t count = std::uint32_t (instances.size ());
+    const std::uint32_t blocks_needed = (count + 63u) / 64u;
+    if (m_free_blocks.size () < blocks_needed) {
+      if (!m_pool_full_logged) {
+        m_pool_full_logged = true;
+        std::fprintf (stderr,
+                      "moppe: forest pool full (%u blocks); deferring tile\n",
+                      m_pool_blocks);
+      }
+      return;
+    }
+    PendingTileUpload upload;
+    upload.key = tile_key (wx, wz);
+    upload.tx = wx;
+    upload.tz = wz;
+    upload.count = count;
+    upload.low = std::numeric_limits<float>::max ();
+    upload.high = -upload.low;
+    upload.blocks.resize (blocks_needed);
+    for (std::uint32_t b = 0; b < blocks_needed; ++b) {
+      upload.blocks[b] = m_free_blocks.back ();
+      m_free_blocks.pop_back ();
+    }
+    upload.tree_ids.resize (count);
+    upload.rows.resize (std::size_t (count) * 4u);
+    auto bits = [] (std::uint32_t u) { return std::bit_cast<float> (u); };
+    for (std::uint32_t i = 0; i < count; ++i) {
+      const auto& tree = instances[i];
+      const Vec3 root = position_value (tree.root);
+      const Vec3 up = tree.ground_normal.numerical_value_in (mp_units::one);
+      const float height = meters_value (tree.height);
+      const float crown = meters_value (tree.crown_radius);
+      const float cover = tree.canopy_cover.numerical_value_in (mp_units::one);
+      const float stand = sample_stand_closure (root, cover);
+      const float centre = root[1] + 0.52f * height;
+      upload.low = std::min (upload.low, centre);
+      upload.high = std::max (upload.high, centre);
+      upload.bound = std::max (upload.bound, 0.55f * height + 1.4f * crown);
+      upload.crown = std::max (upload.crown, crown);
+      const std::uint32_t id = tree.id ? tree.id : tree.seed;
+      upload.tree_ids[i] = id;
+      std::array<float, 4>* dst = upload.rows.data () + std::size_t (i) * 4u;
+      dst[0] = { root[0], root[1], root[2], height };
+      dst[1] = { up[0], up[1], up[2], crown };
+      dst[2] = { cover,
+                 tree.moisture.numerical_value_in (mp_units::one),
+                 stand,
+                 tree.autumn.numerical_value_in (mp_units::one) };
+      dst[3] = { bits (tree.seed),
+                 bits (std::uint32_t (tree.species)),
+                 bits (std::uint32_t (tree.age)),
+                 bits (id) };
+    }
+    m_pending_uploads.push_back (std::move (upload));
+  }
+
+  void ForestPass::evict_forest_tile (int tx, int tz) {
+    if (!m_streaming)
+      return;
+    const auto& dims = m_grid.dimensions ();
+    const int wx = terrain::wrap_index (tx, dims[0]);
+    const int wz = terrain::wrap_index (tz, dims[1]);
+    const std::uint64_t key = tile_key (wx, wz);
+    for (auto it = m_pending_uploads.begin (); it != m_pending_uploads.end ();
+         ++it) {
+      if (it->key == key) {
+        for (const std::uint32_t block : it->blocks)
+          m_free_blocks.push_back (block);
+        m_pending_uploads.erase (it);
+        break;
+      }
+    }
+    const auto alloc = m_tile_allocations.find (key);
+    if (alloc == m_tile_allocations.end ())
+      return;
+    for (const std::uint32_t id : alloc->second.tree_ids)
+      m_slot_of_tree_id.erase (id);
+    // Keep retired blocks untouched until every in-flight frame finishes.
+    const std::uint64_t ready = m_frame_serial + 4u;
+    for (const std::uint32_t block : alloc->second.blocks)
+      m_retired_blocks.push_back ({ ready, block });
+    m_tile_allocations.erase (alloc);
+    m_grid.evict_tile (wx, wz);
+    m_count = m_grid.resident_tree_count ();
+  }
+
+  bool ForestPass::begin_frame () {
+    ++m_frame_serial;
+    while (!m_retired_blocks.empty () &&
+           m_retired_blocks.front ().ready_frame <= m_frame_serial) {
+      m_free_blocks.push_back (m_retired_blocks.front ().block);
+      m_retired_blocks.pop_front ();
+    }
+    bool uploaded = false;
+    if (m_streaming && m_records && !m_pending_uploads.empty ()) {
+      Device& device = m_frame.device ();
+      // Cap transient arena usage well inside the 16 MiB per-frame arena.
+      constexpr std::size_t max_bytes_per_frame = 8u << 20;
+      std::size_t bytes_sent = 0;
+      while (!m_pending_uploads.empty ()) {
+        const std::size_t tile_bytes =
+          m_pending_uploads.front ().rows.size () * 16u;
+        if (bytes_sent > 0 && bytes_sent + tile_bytes > max_bytes_per_frame)
+          break;
+        PendingTileUpload upload = std::move (m_pending_uploads.front ());
+        m_pending_uploads.pop_front ();
+        bytes_sent += tile_bytes;
+
+        std::vector<detail::ForestGrid::Block> ranges;
+        ranges.reserve (upload.blocks.size ());
+        std::uint32_t offset = 0;
+        std::size_t b = 0;
+        while (b < upload.blocks.size ()) {
+          const std::uint32_t run_start_block = upload.blocks[b];
+          const std::uint32_t run_first_tree = offset;
+          std::uint32_t run_trees = 0;
+          while (b < upload.blocks.size ()) {
+            const std::uint32_t blk = upload.blocks[b];
+            const std::uint32_t n = std::min (64u, upload.count - offset);
+            ranges.push_back ({ blk * 64u, n });
+            for (std::uint32_t k = 0; k < n; ++k)
+              m_slot_of_tree_id[upload.tree_ids[offset + k]] = blk * 64u + k;
+            offset += n;
+            run_trees += n;
+            ++b;
+            // Coalesce consecutive full blocks into one copy_to_buffer call.
+            if (n < 64u || b >= upload.blocks.size () ||
+                upload.blocks[b] != blk + 1u)
+              break;
+          }
+          const std::span<const std::array<float, 4>> slice (
+            upload.rows.data () + std::size_t (run_first_tree) * 4u,
+            std::size_t (run_trees) * 4u);
+          device.copy_to_buffer (m_records,
+                                 std::uint64_t (run_start_block) * 64u * 64u,
+                                 device.upload (slice),
+                                 Stage::compute);
+        }
+        m_grid.set_tile (upload.tx,
+                         upload.tz,
+                         ranges,
+                         upload.count,
+                         upload.low,
+                         upload.high,
+                         upload.bound,
+                         upload.crown);
+        m_tile_allocations[upload.key] = { std::move (upload.blocks),
+                                           std::move (upload.tree_ids) };
+        uploaded = true;
+      }
+      m_count = m_grid.resident_tree_count ();
+    }
+    return uploaded;
+  }
+
+  bool
+  ForestPass::set_forest (const render::ForestSetup& setup,
+                          std::span<const render::ForestInstance> instances) {
+    Device& device = m_frame.device ();
+    destroy_forest_buffers ();
+    m_streaming = false;
+    m_closure_r.clear ();
+    m_closure_size = 0;
+    m_count = std::uint32_t (instances.size ());
     const Vec3 forest_period = extent_value (setup.period);
     bool stand_updated = false;
     const std::vector<float> closure =
@@ -133,47 +448,37 @@ namespace moppe::nhal::world {
     m_records = device.create_buffer (
       { .size = rows.size () * 16, .label = "forest records" },
       std::as_bytes (std::span (rows)));
-    m_candidates = device.create_buffer ({ .size = 4 * forest_classes,
-                                           .usage = buffer_storage_write,
-                                           .label = "forest class starts" });
-    m_arguments = device.create_buffer (
-      { .size = forest_classes * sizeof (DrawIndexedIndirectArgs),
-        .usage = buffer_storage_write | buffer_indirect,
-        .label = "forest draws" });
-    for (std::size_t cascade = 0; cascade < 2; ++cascade) {
-      m_shadow_candidates[cascade] =
-        device.create_buffer ({ .size = 4 * forest_classes,
-                                .usage = buffer_storage_write,
-                                .label = "shadow tree class starts" });
-      m_shadow_arguments[cascade] = device.create_buffer (
-        { .size = forest_classes * sizeof (DrawIndexedIndirectArgs),
-          .usage = buffer_storage_write | buffer_indirect,
-          .label = "shadow tree draws" });
-    }
-
-    if (!m_indices) {
-      static_assert (forest_species == render::forest_species_count);
-      const render::TreeArchetypeLibrary lib =
-        render::build_tree_archetypes (forest_variants, forest_tiers);
-      for (std::uint32_t c = 0; c < forest_classes; ++c) {
-        m_class_first[c] = lib.slices[c].first_index;
-        m_class_count[c] = lib.slices[c].index_count;
-      }
-      m_vertices = device.create_buffer (
-        { .size = lib.vertices.size () * sizeof (render::TreeArchetypeVertex),
-          .label = "forest archetypes" },
-        std::as_bytes (std::span (lib.vertices)));
-      m_indices = device.create_buffer (
-        { .size = lib.indices.size () * 2, .label = "forest topology" },
-        std::as_bytes (std::span (lib.indices)));
-    }
+    ensure_draw_resources ();
     return stand_updated;
   }
 
-  bool ForestPass::remove_forest_tree (std::uint32_t instance_index) {
-    if (instance_index >= m_slot_of_instance.size ())
+  bool ForestPass::remove_forest_tree (std::uint32_t tree_id) {
+    if (m_streaming) {
+      bool removed = false;
+      const auto found = m_slot_of_tree_id.find (tree_id);
+      if (found != m_slot_of_tree_id.end ()) {
+        m_pending_removals.push_back (found->second);
+        m_slot_of_tree_id.erase (found);
+        removed = true;
+      }
+      for (PendingTileUpload& upload : m_pending_uploads) {
+        for (std::uint32_t i = 0; i < upload.tree_ids.size (); ++i) {
+          if (upload.tree_ids[i] == tree_id) {
+            std::array<float, 4>* dst =
+              upload.rows.data () + std::size_t (i) * 4u;
+            dst[0] = { 0.0f, -100000.0f, 0.0f, 0.0f };
+            dst[1] = { 0.0f, 1.0f, 0.0f, 0.0f };
+            dst[2] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            dst[3] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            removed = true;
+          }
+        }
+      }
+      return removed;
+    }
+    if (tree_id >= m_slot_of_instance.size ())
       return false;
-    m_pending_removals.push_back (m_slot_of_instance[instance_index]);
+    m_pending_removals.push_back (m_slot_of_instance[tree_id]);
     return true;
   }
 

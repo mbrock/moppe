@@ -82,16 +82,19 @@ namespace moppe::game {
   }
 
   void WorldPlaces::build (render::Renderer* renderer,
-                           const WorldGround& ground) {
+                           const WorldGround& ground,
+                           const TrunkGatherer& gather_trunks) {
     MOPPE_PROFILE_ZONE ("startup.build_places");
     const PlaceGround placed = ground.place_ground ();
     place_camps (
       layout,
       ground.generated.roads (),
       placed,
-      [&ground] (const position_t& near) -> std::optional<position_t> {
+      [&ground,
+       &gather_trunks] (const position_t& near) -> std::optional<position_t> {
         const std::vector<mov::Trunk> trunks =
-          ground.trunks.gather (near, 90.0f * u::m);
+          gather_trunks ? gather_trunks (near, 90.0f * u::m)
+                        : ground.trunks.gather (near, 90.0f * u::m);
         const std::optional<HammockSite> site = nearest_hammock_site (
           trunks, near, ground.elevation_field (), 0.6f * u::m);
         if (!site)

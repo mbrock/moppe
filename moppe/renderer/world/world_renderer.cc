@@ -79,8 +79,31 @@ namespace moppe::nhal::world {
     }
   }
 
-  void WorldRenderer::remove_forest_tree (std::uint32_t instance_index) {
-    if (m_forest.remove_forest_tree (instance_index))
+  void WorldRenderer::set_forest_stand (const render::ForestStandSetup& setup) {
+    if (m_forest.set_stand (setup)) {
+      m_terrain.mark_gi_dirty ();
+      m_terrain.mark_cache_dirty ();
+    }
+  }
+
+  void WorldRenderer::begin_forest_tiles (spatial_extent_t period,
+                                          int tiles_x,
+                                          int tiles_z) {
+    m_shadow.invalidate_far_cache ();
+    m_forest.begin_forest_tiles (period, tiles_x, tiles_z);
+  }
+
+  void WorldRenderer::set_forest_tile (
+    int tx, int tz, std::span<const render::ForestInstance> instances) {
+    m_forest.set_forest_tile (tx, tz, instances);
+  }
+
+  void WorldRenderer::evict_forest_tile (int tx, int tz) {
+    m_forest.evict_forest_tile (tx, tz);
+  }
+
+  void WorldRenderer::remove_forest_tree (std::uint32_t tree_id) {
+    if (m_forest.remove_forest_tree (tree_id))
       m_shadow.invalidate_far_cache ();
   }
 
@@ -146,6 +169,7 @@ namespace moppe::nhal::world {
     m_post.update_half_dimensions ();
     m_terrain.clear_chunks ();
     m_terrain.flush_fine_tiles ();
+    m_forest.begin_frame ();
     m_terrain.update_gi (m_forest.closure ());
     m_frame.set_world_lighting (m_terrain.world_lighting (m_forest.closure ()));
     m_terrain.update_cache (m_forest.stand_info (), m_water.water_info ());

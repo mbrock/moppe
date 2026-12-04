@@ -314,8 +314,9 @@ namespace moppe {
           m_trunk_field,
           equip_systems,
           demo_env ? std::string_view (demo_env) : std::string_view {});
-        if (m_renderer) {
-          for (const std::uint32_t tid : equip_result.felled_trees)
+        for (const std::uint32_t tid : equip_result.felled_trees) {
+          m_forest.mark_felled (tid);
+          if (m_renderer)
             m_renderer->remove_forest_tree (tid);
         }
         m_fire_notice_age += dt;

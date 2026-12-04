@@ -171,9 +171,11 @@ namespace moppe {
         m_mushrooms, world, &m_trunk_field, &felled, &m_wildfire, &period);
       if (m_wildfire.take_extinguished_notice ())
         m_fire_notice_age = 0.0f * u::s;
-      if (m_renderer)
-        for (const std::uint32_t tid : felled)
+      for (const std::uint32_t tid : felled) {
+        m_forest.mark_felled (tid);
+        if (m_renderer)
           m_renderer->remove_forest_tree (tid);
+      }
       if (!met.empty ())
         make_room (met);
       m_company.follow (session (),

@@ -193,6 +193,19 @@ namespace moppe::game {
       });
     }
 
+    template <auto Field>
+    auto reading_at_cell (terrain::TerrainIndex site) const {
+      if (m_build) {
+        const std::size_t index = m_surface.domain ().offset (site);
+        if constexpr (Field == map::snow_support)
+          return spatial::get<Field> (m_surface)[index];
+        else
+          return spatial::get<Field> (m_build->readings)[index];
+      }
+      const auto value = m_cover[PlayFields::spec_index<Field>].at (site);
+      return (value / 255.f) * Field[one];
+    }
+
     const terrain::TrailNetwork& trails () const noexcept {
       return m_trails;
     }
@@ -247,8 +260,8 @@ namespace moppe::game {
     std::vector<terrain::WaterBody> m_runtime_bodies;
     std::vector<std::uint8_t> m_coarse_drainage_log2;
     std::optional<terrain::RuntimeWater> m_runtime_water;
-    // The first five lanes feed wheel and snow physics. The other six
-    // supply animals as they choose new pasture during play.
+    // The first five lanes feed wheel and snow physics. The rest supply
+    // animals choosing pasture and tile-local streaming forest generation.
     using PlayFields = spatial::Bundle<terrain::TerrainDomain,
                                        map::TrailInfluence,
                                        map::ErosionExposure,
@@ -260,7 +273,14 @@ namespace moppe::game {
                                        map::DwarfBirchAbundance,
                                        map::MountainBirchAbundance,
                                        map::LichenAbundance,
-                                       map::SphagnumAbundance>;
+                                       map::SphagnumAbundance,
+                                       map::TreeHabitat,
+                                       map::HomeBaseInfluence,
+                                       map::SpruceAbundance,
+                                       map::PineAbundance,
+                                       map::BirchAbundance,
+                                       map::StandRecovery,
+                                       map::BurnRecency>;
     std::array<CoverGrid, PlayFields::column_count> m_cover;
     terrain::TrailNetwork m_trails;
     terrain::RoadNetwork m_roads;

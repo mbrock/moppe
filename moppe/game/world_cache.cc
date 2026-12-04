@@ -876,17 +876,11 @@ namespace moppe::game {
                    terrain::sediment_thickness,
                    map::eroded_surface_material,
                    map::deposited_surface_material> ();
-    // When forest-plan.bin is already cached, play activation never reads
-    // soil_wetness, tree_habitat, or spruce/pine/birch abundances (320 MiB
-    // at 4096^2). If the plan is missing or stale, readings.arrows is reloaded
-    // in full below so the forest can be re-planted.
+    // Play activation packs tree_habitat and species abundances into compact
+    // CoverGrids for tile-local forest streaming, so only soil_wetness is
+    // skipped here.
     constexpr std::uint64_t play_readings_mask =
-      mask_without<map::SurfaceReadings,
-                   terrain::soil_wetness,
-                   map::tree_habitat,
-                   map::spruce_abundance,
-                   map::pine_abundance,
-                   map::birch_abundance> ();
+      mask_without<map::SurfaceReadings, terrain::soil_wetness> ();
 
     const std::uint32_t forest_seed = recipe.seed ().value ^ 0xa34c91e5U;
     const std::string forest_path =

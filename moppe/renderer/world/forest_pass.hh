@@ -13,7 +13,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 namespace moppe::nhal::world {
@@ -45,8 +47,26 @@ namespace moppe::nhal::world {
     bool set_forest (const render::ForestSetup& setup,
                      std::span<const render::ForestInstance> instances);
 
+    // Uploads decoupled global stand rasters (closure + litter) once per world.
+    bool set_stand (const render::ForestStandSetup& setup);
+
+    // Initializes the fixed-budget GPU block pool for per-tile streaming.
+    void begin_forest_tiles (spatial_extent_t period, int tiles_x, int tiles_z);
+
+    // Stages one periodic forest tile into the streaming block pool.
+    void set_forest_tile (int tx,
+                          int tz,
+                          std::span<const render::ForestInstance> instances);
+
+    // Releases a resident or pending forest tile and retires its pool blocks.
+    void evict_forest_tile (int tx, int tz);
+
+    // Reclaims retired GPU blocks and flushes staged tile uploads inside the
+    // active frame's command buffer. Returns true when any tile upload landed.
+    bool begin_frame ();
+
     // Returns true when an instance slot was queued for removal.
-    bool remove_forest_tree (std::uint32_t instance_index);
+    bool remove_forest_tree (std::uint32_t tree_id);
 
     ForestCullJob prepare_cull (const Mat4& view,
                                 const Vec3& eye,
@@ -72,11 +92,45 @@ namespace moppe::nhal::world {
     void log_cull_lanes () const;
 
   private:
+    static std::uint64_t tile_key (int x, int z) {
+      return (static_cast<std::uint64_t> (static_cast<std::uint32_t> (x))
+              << 32) |
+             static_cast<std::uint32_t> (z);
+    }
+
+    void ensure_draw_resources ();
+    void destroy_forest_buffers ();
+    float sample_stand_closure (const Vec3& root, float fallback) const;
+
     std::vector<float>
     spread_stand (const render::ForestSetup& setup,
                   std::span<const render::ForestInstance> instances,
                   const Vec3& period,
                   bool& stand_updated);
+
+    struct TileAllocation {
+      std::vector<std::uint32_t> blocks;
+      std::vector<std::uint32_t> tree_ids;
+    };
+
+    struct PendingTileUpload {
+      std::uint64_t key = 0;
+      int tx = 0;
+      int tz = 0;
+      std::uint32_t count = 0;
+      float low = 0.0f;
+      float high = 0.0f;
+      float bound = 0.0f;
+      float crown = 0.0f;
+      std::vector<std::uint32_t> blocks;
+      std::vector<std::uint32_t> tree_ids;
+      std::vector<std::array<float, 4>> rows;
+    };
+
+    struct RetiredBlock {
+      std::uint64_t ready_frame = 0;
+      std::uint32_t block = 0;
+    };
 
     core::FrameContext& m_frame;
     core::ShadowPass& m_shadow;
@@ -98,9 +152,20 @@ namespace moppe::nhal::world {
       m_shadow_arguments;
     std::array<Transient, 2> m_shadow_block;
     Texture m_closure, m_litter;
+    std::vector<std::uint8_t> m_closure_r;
+    std::uint32_t m_closure_size = 0;
     std::array<float, 2> m_stand_inverse_period {};
     std::vector<std::uint32_t> m_slot_of_instance;
+    std::unordered_map<std::uint32_t, std::uint32_t> m_slot_of_tree_id;
     std::vector<std::uint32_t> m_pending_removals;
+    bool m_streaming = false;
+    bool m_pool_full_logged = false;
+    std::uint32_t m_pool_blocks = 0;
+    std::uint64_t m_frame_serial = 0;
+    std::vector<std::uint32_t> m_free_blocks;
+    std::deque<RetiredBlock> m_retired_blocks;
+    std::unordered_map<std::uint64_t, TileAllocation> m_tile_allocations;
+    std::deque<PendingTileUpload> m_pending_uploads;
   };
 }
 

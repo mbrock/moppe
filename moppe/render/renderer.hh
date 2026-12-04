@@ -282,6 +282,8 @@ namespace moppe {
       // How far the leaves have turned: 0 summer green, 1 full autumn.
       proportion_t autumn {};
       std::uint32_t seed = 0;
+      // Stable collision-free identity for felling and streaming sync.
+      std::uint32_t id = 0;
       ForestSpecies species = ForestSpecies::Broadleaf;
       ForestAge age = ForestAge::Mature;
     };
@@ -290,6 +292,20 @@ namespace moppe {
       spatial_extent_t period {};
       // Cover of fallen leaves over one world period, a square lattice of
       // litter_size texels per side; empty when nothing has turned.
+      std::span<const std::uint8_t> litter {};
+      std::uint32_t litter_size = 0;
+    };
+
+    // Global stand-scale rasters synthesized once per world from surface
+    // readings so horizon GI, far canopy darkening, and leaf litter stay
+    // invariant while individual trees stream per tile.
+    struct ForestStandSetup {
+      spatial_extent_t period {};
+      // RGBA8: R blurred closure, G crown top / 48 m, B optical density,
+      // A autumn warmth.
+      std::span<const std::uint8_t> closure_rgba {};
+      std::uint32_t closure_size = 0;
+      // R8 fallen leaf carpet.
       std::span<const std::uint8_t> litter {};
       std::uint32_t litter_size = 0;
     };
@@ -471,10 +487,39 @@ namespace moppe {
         (void)instances;
       }
 
-      // Removes one standing tree (by its original index into set_forest) from
-      // the GPU forest and shadow cascades (e.g. felled by the forest machine).
-      virtual void remove_forest_tree (std::uint32_t instance_index) {
-        (void)instance_index;
+      // Uploads decoupled global stand rasters (closure + litter) once at
+      // world activation so streaming forest tiles never re-bake GI/cache.
+      virtual void set_forest_stand (const ForestStandSetup& setup) {
+        (void)setup;
+      }
+
+      // Initializes the fixed-budget GPU block pool for per-tile streaming.
+      virtual void
+      begin_forest_tiles (spatial_extent_t period, int tiles_x, int tiles_z) {
+        (void)period;
+        (void)tiles_x;
+        (void)tiles_z;
+      }
+
+      // Uploads or replaces one periodic forest tile in the streaming pool.
+      virtual void set_forest_tile (int tx,
+                                    int tz,
+                                    std::span<const ForestInstance> instances) {
+        (void)tx;
+        (void)tz;
+        (void)instances;
+      }
+
+      // Releases a resident forest tile and retires its GPU pool blocks.
+      virtual void evict_forest_tile (int tx, int tz) {
+        (void)tx;
+        (void)tz;
+      }
+
+      // Removes one standing tree (by its index in set_forest, or its stable
+      // ForestInstance::id in streaming mode) from the GPU forest and shadows.
+      virtual void remove_forest_tree (std::uint32_t tree_id) {
+        (void)tree_id;
       }
 
       // Stable rocks cross once when a finished world is activated, like the

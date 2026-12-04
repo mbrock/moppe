@@ -55,6 +55,11 @@ namespace moppe {
           .valid_mask = win.valid_mask,
         });
       }
+      m_forest.update_streaming (r,
+                                 frame.camera.position,
+                                 session ().subject_position (),
+                                 m_trunk_field,
+                                 teleport_cut);
 
       const bool captured =
         m_capture.before_frame (r,

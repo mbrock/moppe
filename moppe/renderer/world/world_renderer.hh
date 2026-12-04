@@ -46,7 +46,16 @@ namespace moppe::nhal::world {
     void
     set_forest (const render::ForestSetup& setup,
                 std::span<const render::ForestInstance> instances) override;
-    void remove_forest_tree (std::uint32_t instance_index) override;
+    void set_forest_stand (const render::ForestStandSetup& setup) override;
+    void begin_forest_tiles (spatial_extent_t period,
+                             int tiles_x,
+                             int tiles_z) override;
+    void set_forest_tile (
+      int tx,
+      int tz,
+      std::span<const render::ForestInstance> instances) override;
+    void evict_forest_tile (int tx, int tz) override;
+    void remove_forest_tree (std::uint32_t tree_id) override;
     void set_roads (const RoadSetup& setup) override;
     void set_snow_relief (plan_position_t origin,
                           meters_t span,

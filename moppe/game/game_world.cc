@@ -251,65 +251,81 @@ namespace moppe {
     }
 
     void MoppeGame::move_spawn_to_forest () {
-      // The fullest 40-metre cell of the forest plan's conifers.
-      const ForestPlan& plan = generated_world ().forest ();
+      // The fullest 40-metre cell of spruce cover across the world.
+      const terrain::TerrainDomain& domain = surface ().domain ();
       constexpr meters_t cell = 40.0f * u::m;
-      // Whole cells along a span.
       const auto cells = [&] (meters_t span) {
         return static_cast<int> ((span / cell).numerical_value_in (one));
       };
-      const int nx = std::max (1, cells (extent_value (plan.period)[0] * u::m));
-      const int nz = std::max (1, cells (extent_value (plan.period)[2] * u::m));
-      std::vector<int> conifers (static_cast<std::size_t> (nx) * nz, 0);
-      for (const ForestSite& site : plan.sites) {
-        if (site.form != ForestForm::Conifer)
-          continue;
-        const plan_position_t at = moppe::plan (site.position);
-        const int x = std::clamp (cells (x_of (at)), 0, nx - 1);
-        const int z = std::clamp (cells (z_of (at)), 0, nz - 1);
-        ++conifers[static_cast<std::size_t> (z) * nx + x];
+      const int nx = std::max (1, cells (domain.period_x ()));
+      const int nz = std::max (1, cells (domain.period_z ()));
+      const GeneratedWorld& gen = generated_world ();
+      const terrain::WaterView water = gen.water_view ();
+      const auto& elev_col =
+        spatial::get<terrain::surface_elevation> (surface ());
+      proportion_t best_score = -1.0f * proportion[one];
+      int best_x = nx / 2;
+      int best_z = nz / 2;
+      for (int cz = 0; cz < nz; ++cz) {
+        const meters_t z = (static_cast<float> (cz) + 0.5f) * cell;
+        const std::size_t rz =
+          static_cast<std::size_t> (
+            (z / domain.spacing_z ()).numerical_value_in (one)) %
+          domain.height ();
+        for (int cx = 0; cx < nx; ++cx) {
+          const meters_t x = (static_cast<float> (cx) + 0.5f) * cell;
+          const std::size_t rx =
+            static_cast<std::size_t> (
+              (x / domain.spacing_x ()).numerical_value_in (one)) %
+            domain.width ();
+          const terrain::TerrainIndex site { rx, rz };
+          const position_t pos =
+            position (Vec3 (meters_value (x), 0.0f, meters_value (z)));
+          const terrain::SurfaceElevation ground =
+            elev_col[domain.offset (site)];
+          if (water.sample<terrain::surface_elevation> (pos) >
+              ground + 0.02f * terrain::surface_elevation[u::m])
+            continue;
+          const proportion_t score =
+            gen.reading_at_cell<map::forest_cover> (site).numerical_value_in (
+              one) *
+            gen.reading_at_cell<map::spruce_abundance> (site)
+              .numerical_value_in (one) *
+            proportion[one];
+          if (score > best_score) {
+            best_score = score;
+            best_x = cx;
+            best_z = cz;
+          }
+        }
       }
-      const auto densest =
-        std::max_element (conifers.begin (), conifers.end ()) -
-        conifers.begin ();
       const plan_position_t spot =
-        plan_position ((static_cast<float> (densest % nx) + 0.5f) * cell,
-                       (static_cast<float> (densest / nx) + 0.5f) * cell);
+        plan_position ((static_cast<float> (best_x) + 0.5f) * cell,
+                       (static_cast<float> (best_z) + 0.5f) * cell);
       m_spawn_position = terrain::at_elevation (
         spot, world_ground ().elevation (spot) + 1.2f * u::m);
       session ().bike ().reset (position_value (m_spawn_position));
       std::cerr << "forest demo: densest conifer stand at "
-                << position_value (m_spawn_position) << " ("
-                << conifers[densest] << " spruce in 40 m)\n";
+                << position_value (m_spawn_position) << " (score "
+                << best_score.numerical_value_in (one) << ")\n";
     }
 
     void MoppeGame::grow_global_forest () {
       MOPPE_PROFILE_ZONE ("startup.build_global_forest");
-      // Nothing grows where the places stand, nor on a road.
-      ForestPlan plan = m_generated_world->take_forest_plan ();
-      const WorldGround ground = world_ground ();
-      const std::size_t count = plan.sites.size ();
-      std::vector<std::uint8_t> keep (count);
-      parallel_for (count, 4096, [&] (std::size_t begin, std::size_t end) {
-        for (std::size_t i = begin; i < end; ++i) {
-          const ForestSite& site = plan.sites[i];
-          keep[i] =
-            !(cleared (m_places.layout, site.position) ||
-              ground.on_road (moppe::plan (site.position), 0.6f * u::m, true));
-        }
-      });
-      std::size_t kept = 0;
-      for (std::size_t i = 0; i < count; ++i) {
-        if (keep[i]) {
-          if (kept != i)
-            plan.sites[kept] = std::move (plan.sites[i]);
-          ++kept;
-        }
-      }
-      plan.sites.resize (kept);
-      m_forest.rebuild (*m_renderer, plan);
-      std::cerr << "global forest: " << m_forest.tree_count ()
-                << " canopy representatives, "
+      // Release any pre-baked global ForestPlan sites (only kept for
+      // mushrooms until Stage B3 streams them too).
+      (void)m_generated_world->take_forest_plan ();
+      const ForestStreamContext ctx {
+        .generated = m_generated_world.get (),
+        .places = &m_places.layout,
+        .fine_terrain = m_fine_terrain.get (),
+        .seed = recipe ().seed ().value ^ 0xa34c91e5U,
+        .spacing = 5.0f * u::m,
+      };
+      m_forest.begin_streaming (
+        *m_renderer, ctx, m_spawn_position, m_trunk_field);
+      std::cerr << "streaming forest: " << m_forest.tree_count ()
+                << " resident trees, "
                 << m_forest.resident_bytes () / (1024 * 1024)
                 << " MB resident\n";
     }
@@ -412,18 +428,14 @@ namespace moppe {
         return;
       }
       std::vector<mov::Trunk> obstacles;
-      obstacles.reserve (m_forest.tree_count () +
-                         m_boulders.colliders ().size ());
-      obstacles.insert (obstacles.end (),
-                        m_forest.trunks ().begin (),
-                        m_forest.trunks ().end ());
+      obstacles.reserve (m_boulders.colliders ().size ());
       obstacles.insert (obstacles.end (),
                         m_boulders.colliders ().begin (),
                         m_boulders.colliders ().end ());
-      const spatial_extent_t& period = generated_world ().forest ().period;
-      m_trunk_field.set_trunks (std::move (obstacles),
-                                plan_extent (extent_value (period)[0] * u::m,
-                                             extent_value (period)[2] * u::m));
+      const terrain::TerrainDomain& domain = surface ().domain ();
+      m_trunk_field.set_trunks (
+        std::move (obstacles),
+        plan_extent (domain.period_x (), domain.period_z ()));
       if (m_trunk_field.trunk_count ())
         std::cerr << "moppe: obstacle colliders: "
                   << m_trunk_field.trunk_count ()
@@ -505,13 +517,15 @@ namespace moppe {
       log_memory_phase ("activate.after_upload_terrain");
       m_generated_world->enter_play_fields ();
       log_memory_phase ("activate.after_enter_play_fields");
+      settle_obstacles (false);
+      m_boulders.release_colliders ();
       grow_global_forest ();
       log_memory_phase ("activate.forest");
-      settle_obstacles (false);
-      m_forest.release_trunks ();
-      m_boulders.release_colliders ();
-      log_memory_phase ("activate.obstacles_1");
-      m_places.build (m_renderer, world_ground ());
+      m_places.build (m_renderer,
+                      world_ground (),
+                      [this] (const position_t& near, meters_t reach) {
+                        return m_forest.gather_trunks (near, reach);
+                      });
       if (m_renderer)
         settle_obstacles (true);
       log_memory_phase ("activate.places_and_obstacles");

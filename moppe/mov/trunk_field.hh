@@ -72,6 +72,14 @@ namespace moppe {
       // Appends additional obstacles into the existing cell index.
       void append_trunks (std::span<const Trunk> extra);
 
+      // Replaces or installs one streamed tile's trunks (identified by an
+      // arbitrary caller tile key) and refreshes any resident Box3D cells.
+      void set_tile_trunks (std::uint64_t tile_key,
+                            std::span<const Trunk> trunks);
+
+      // Evicts one streamed tile's trunks and refreshes resident Box3D cells.
+      void evict_tile_trunks (std::uint64_t tile_key);
+
       // Removes a harvested tree's trunk collider by its `tree_index` and
       // refreshes any resident cell containing it. Returns true if removed.
       bool remove_tree (std::uint32_t tree_index);

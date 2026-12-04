@@ -38,10 +38,24 @@ namespace moppe {
     }
 
     struct TrunkField::Impl {
+      struct TileCellBucket {
+        std::uint64_t tile_key = 0;
+        std::vector<Trunk> trunks;
+      };
+
       b3WorldId world = b3_nullWorldId;
       std::vector<Trunk> trunks;
-      // Wrapped cell -> indices of the trunks rooted in it.
+      // Wrapped cell -> indices of static trunks rooted in it.
       std::unordered_map<std::int64_t, std::vector<std::uint32_t>> cells;
+      // Wrapped cell -> streamed tile buckets rooted in it.
+      std::unordered_map<std::int64_t, std::vector<TileCellBucket>> tile_cells;
+      // Streamed tile key -> wrapped cell keys touched by that tile.
+      std::unordered_map<std::uint64_t, std::vector<std::int64_t>>
+        tile_footprint;
+      // Harvestable tree_index -> (tile_key, wrapped cell key) for O(1) remove.
+      std::unordered_map<std::uint32_t, std::pair<std::uint64_t, std::int64_t>>
+        dynamic_tree_cell;
+      std::size_t dynamic_trunk_count = 0;
       // Unwrapped cell around the focus -> its static body.
       std::unordered_map<std::int64_t, b3BodyId> resident;
       int cells_x = 1, cells_z = 1;
@@ -69,11 +83,27 @@ namespace moppe {
           std::floor ((coordinate / size).numerical_value_in (one)));
       }
 
+      std::int64_t wrapped_cell_key (const Trunk& trunk) const {
+        const plan_position_t root = plan (trunk.root);
+        int x = cell_index (x_of (root), cell_x);
+        int z = cell_index (z_of (root), cell_z);
+        if (wraps) {
+          x = wrap (x, cells_x);
+          z = wrap (z, cells_z);
+        }
+        return cell_key (x, z);
+      }
+
       void make_resident (int x, int z) {
         const int wx = wraps ? wrap (x, cells_x) : x;
         const int wz = wraps ? wrap (z, cells_z) : z;
-        const auto found = cells.find (cell_key (wx, wz));
-        if (found == cells.end ())
+        const std::int64_t wkey = cell_key (wx, wz);
+        const auto found = cells.find (wkey);
+        const auto dyn = tile_cells.find (wkey);
+        const bool has_static =
+          found != cells.end () && !found->second.empty ();
+        const bool has_dyn = dyn != tile_cells.end () && !dyn->second.empty ();
+        if (!has_static && !has_dyn)
           return;
         // The body sits at the unwrapped copy's offset, so its shapes keep the
         // trunks' canonical coordinates.
@@ -84,15 +114,73 @@ namespace moppe {
                               meters_value ((z - wz) * cell_z) };
         const b3BodyId body = b3CreateBody (world, &body_def);
         b3ShapeDef shape_def = b3DefaultShapeDef ();
-        for (const std::uint32_t index : found->second) {
-          const Trunk& trunk = trunks[index];
+        const auto add_capsule = [&] (const Trunk& trunk) {
           b3Capsule capsule;
           capsule.center1 = to_b3 (position_value (trunk.point (trunk.radius)));
           capsule.center2 = to_b3 (position_value (trunk.point (trunk.height)));
           capsule.radius = meters_value (trunk.radius);
           b3CreateCapsuleShape (body, &shape_def, &capsule);
-        }
+        };
+        if (has_static)
+          for (const std::uint32_t index : found->second)
+            add_capsule (trunks[index]);
+        if (has_dyn)
+          for (const TileCellBucket& bucket : dyn->second)
+            for (const Trunk& trunk : bucket.trunks)
+              add_capsule (trunk);
         resident.emplace (cell_key (x, z), body);
+      }
+
+      void refresh_wrapped_cells (std::span<const std::int64_t> touched) {
+        if (touched.empty () || resident.empty ())
+          return;
+        std::vector<std::pair<int, int>> refresh;
+        for (const auto& [key, body] : resident) {
+          const int rx = static_cast<int> (key >> 32);
+          const int rz = static_cast<int> (static_cast<std::int32_t> (key));
+          const int wx = wraps ? wrap (rx, cells_x) : rx;
+          const int wz = wraps ? wrap (rz, cells_z) : rz;
+          const std::int64_t wkey = cell_key (wx, wz);
+          if (std::ranges::find (touched, wkey) != touched.end ())
+            refresh.emplace_back (rx, rz);
+        }
+        for (const auto& [rx, rz] : refresh) {
+          const std::int64_t key = cell_key (rx, rz);
+          const auto it = resident.find (key);
+          if (it != resident.end ()) {
+            b3DestroyBody (it->second);
+            resident.erase (it);
+          }
+          make_resident (rx, rz);
+        }
+      }
+
+      void remove_tile_buckets (std::uint64_t tile_key,
+                                std::vector<std::int64_t>& touched) {
+        const auto fp = tile_footprint.find (tile_key);
+        if (fp == tile_footprint.end ())
+          return;
+        for (const std::int64_t wkey : fp->second) {
+          touched.push_back (wkey);
+          const auto cit = tile_cells.find (wkey);
+          if (cit == tile_cells.end ())
+            continue;
+          auto& buckets = cit->second;
+          for (auto bit = buckets.begin (); bit != buckets.end ();) {
+            if (bit->tile_key == tile_key) {
+              dynamic_trunk_count -= bit->trunks.size ();
+              for (const Trunk& tr : bit->trunks)
+                if (tr.tree_index != Trunk::no_tree)
+                  dynamic_tree_cell.erase (tr.tree_index);
+              bit = buckets.erase (bit);
+            } else {
+              ++bit;
+            }
+          }
+          if (buckets.empty ())
+            tile_cells.erase (cit);
+        }
+        tile_footprint.erase (fp);
       }
     };
 
@@ -104,6 +192,10 @@ namespace moppe {
       Impl& m = *m_impl;
       m.clear_resident ();
       m.cells.clear ();
+      m.tile_cells.clear ();
+      m.tile_footprint.clear ();
+      m.dynamic_tree_cell.clear ();
+      m.dynamic_trunk_count = 0;
       m.trunks = std::move (trunks);
       const meters_t period_x = plan_value (period).x () * u::m;
       const meters_t period_z = plan_value (period).z () * u::m;
@@ -151,10 +243,74 @@ namespace moppe {
       }
     }
 
+    void TrunkField::set_tile_trunks (std::uint64_t tile_key,
+                                      std::span<const Trunk> tile_trunks) {
+      Impl& m = *m_impl;
+      std::vector<std::int64_t> touched;
+      m.remove_tile_buckets (tile_key, touched);
+      if (!tile_trunks.empty ()) {
+        std::unordered_map<std::int64_t, std::vector<Trunk>> grouped;
+        for (const Trunk& tr : tile_trunks) {
+          const std::int64_t wkey = m.wrapped_cell_key (tr);
+          grouped[wkey].push_back (tr);
+          if (tr.tree_index != Trunk::no_tree)
+            m.dynamic_tree_cell[tr.tree_index] = { tile_key, wkey };
+        }
+        std::vector<std::int64_t> footprint;
+        footprint.reserve (grouped.size ());
+        for (auto& [wkey, list] : grouped) {
+          m.dynamic_trunk_count += list.size ();
+          footprint.push_back (wkey);
+          touched.push_back (wkey);
+          m.tile_cells[wkey].push_back ({ tile_key, std::move (list) });
+        }
+        m.tile_footprint.emplace (tile_key, std::move (footprint));
+      }
+      std::ranges::sort (touched);
+      touched.erase (std::unique (touched.begin (), touched.end ()),
+                     touched.end ());
+      m.refresh_wrapped_cells (touched);
+    }
+
+    void TrunkField::evict_tile_trunks (std::uint64_t tile_key) {
+      Impl& m = *m_impl;
+      std::vector<std::int64_t> touched;
+      m.remove_tile_buckets (tile_key, touched);
+      m.refresh_wrapped_cells (touched);
+    }
+
     bool TrunkField::remove_tree (std::uint32_t tree_index) {
       if (tree_index == Trunk::no_tree)
         return false;
       Impl& m = *m_impl;
+      if (const auto dyn = m.dynamic_tree_cell.find (tree_index);
+          dyn != m.dynamic_tree_cell.end ()) {
+        const std::uint64_t tile_key = dyn->second.first;
+        const std::int64_t wkey = dyn->second.second;
+        m.dynamic_tree_cell.erase (dyn);
+        bool removed = false;
+        if (const auto cit = m.tile_cells.find (wkey);
+            cit != m.tile_cells.end ()) {
+          for (auto& bucket : cit->second) {
+            if (bucket.tile_key != tile_key)
+              continue;
+            const std::size_t before = bucket.trunks.size ();
+            std::erase_if (bucket.trunks, [tree_index] (const Trunk& tr) {
+              return tr.tree_index == tree_index;
+            });
+            if (bucket.trunks.size () < before) {
+              m.dynamic_trunk_count -= (before - bucket.trunks.size ());
+              removed = true;
+            }
+            break;
+          }
+        }
+        if (removed) {
+          const std::array<std::int64_t, 1> one_cell { wkey };
+          m.refresh_wrapped_cells (one_cell);
+        }
+        return removed;
+      }
       std::size_t slot = m.trunks.size ();
       if (tree_index < m.trunks.size () &&
           m.trunks[tree_index].tree_index == tree_index) {
@@ -208,7 +364,7 @@ namespace moppe {
 
     void TrunkField::focus (const position_t& centre) {
       Impl& m = *m_impl;
-      if (m.trunks.empty ())
+      if (m.trunks.empty () && m.dynamic_trunk_count == 0)
         return;
       const plan_position_t at = plan (centre);
       const int cx = m.cell_index (x_of (at), m.cell_x);
@@ -271,7 +427,7 @@ namespace moppe {
                                            meters_t reach) const {
       const Impl& m = *m_impl;
       std::vector<Trunk> gathered;
-      if (m.trunks.empty ())
+      if (m.trunks.empty () && m.dynamic_trunk_count == 0)
         return gathered;
       const plan_position_t at = plan (centre);
       const int x0 = m.cell_index (x_of (at) - reach, m.cell_x);
@@ -282,17 +438,29 @@ namespace moppe {
         for (int x = x0; x <= x1; ++x) {
           const int wx = m.wraps ? wrap (x, m.cells_x) : x;
           const int wz = m.wraps ? wrap (z, m.cells_z) : z;
-          const auto found = m.cells.find (cell_key (wx, wz));
-          if (found == m.cells.end ())
+          const std::int64_t wkey = cell_key (wx, wz);
+          const auto found = m.cells.find (wkey);
+          const auto dyn = m.tile_cells.find (wkey);
+          if (found == m.cells.end () && dyn == m.tile_cells.end ())
             continue;
           const displacement_t offset =
             displacement (Vec3 (meters_value ((x - wx) * m.cell_x),
                                 0.0f,
                                 meters_value ((z - wz) * m.cell_z)));
-          for (const std::uint32_t index : found->second) {
-            Trunk trunk = m.trunks[index];
-            trunk.root += quantity_cast<isq::position_vector> (offset);
-            gathered.push_back (trunk);
+          if (found != m.cells.end ()) {
+            for (const std::uint32_t index : found->second) {
+              Trunk trunk = m.trunks[index];
+              trunk.root += quantity_cast<isq::position_vector> (offset);
+              gathered.push_back (trunk);
+            }
+          }
+          if (dyn != m.tile_cells.end ()) {
+            for (const auto& bucket : dyn->second) {
+              for (Trunk trunk : bucket.trunks) {
+                trunk.root += quantity_cast<isq::position_vector> (offset);
+                gathered.push_back (trunk);
+              }
+            }
           }
         }
       return gathered;
@@ -405,7 +573,7 @@ namespace moppe {
     }
 
     std::size_t TrunkField::trunk_count () const noexcept {
-      return m_impl->trunks.size ();
+      return m_impl->trunks.size () + m_impl->dynamic_trunk_count;
     }
 
     std::size_t TrunkField::resident_cells () const noexcept {

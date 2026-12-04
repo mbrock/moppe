@@ -17,6 +17,7 @@
 #include <moppe/game/world_ground.hh>
 
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <vector>
@@ -34,8 +35,14 @@ namespace moppe::game {
                std::span<const std::string> names);
 
     // Once the trees stand: the camps among them, and, with a renderer,
-    // the built things with their colliders.
-    void build (render::Renderer* renderer, const WorldGround& ground);
+    // the built things with their colliders. When `gather_trunks` is supplied,
+    // distant camps query trunks on demand instead of requiring a whole-world
+    // resident TrunkField.
+    using TrunkGatherer =
+      std::function<std::vector<mov::Trunk> (const position_t&, meters_t)>;
+    void build (render::Renderer* renderer,
+                const WorldGround& ground,
+                const TrunkGatherer& gather_trunks = {});
 
     // The barns of the farms still lived in, in the plan's order.
     std::vector<const Building*> kept_barns () const;

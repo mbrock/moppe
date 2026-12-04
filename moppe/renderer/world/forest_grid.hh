@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <limits>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 namespace moppe::nhal::detail {
@@ -28,6 +29,9 @@ namespace moppe::nhal::detail {
     std::vector<std::uint32_t>
     build (std::span<const render::ForestInstance> instances,
            const Vec3& forest_period) {
+      m_streaming = false;
+      m_sparse_tiles.clear ();
+      m_resident_trees = 0;
       m_period = { forest_period[0], forest_period[2] };
       m_max_bound = m_max_crown = 0;
       m_low = std::numeric_limits<float>::max ();
@@ -79,7 +83,90 @@ namespace moppe::nhal::detail {
       std::vector<std::uint32_t> order (instances.size ());
       for (std::uint32_t i = 0; i < instances.size (); ++i)
         order[cursor[tile_of (instances[i])]++] = i;
+      m_resident_trees = std::uint32_t (instances.size ());
       return order;
+    }
+
+    void init_streaming (const Vec3& forest_period, int tiles_x, int tiles_z) {
+      m_streaming = true;
+      m_period = { forest_period[0], forest_period[2] };
+      m_dimensions = { std::max (1, tiles_x), std::max (1, tiles_z) };
+      m_tiles.clear ();
+      m_sparse_tiles.clear ();
+      m_max_bound = m_max_crown = 0;
+      m_low = std::numeric_limits<float>::max ();
+      m_high = -m_low;
+      m_resident_trees = 0;
+    }
+
+    const std::array<int, 2>& dimensions () const {
+      return m_dimensions;
+    }
+
+    std::uint32_t resident_tree_count () const {
+      return m_resident_trees;
+    }
+
+    std::size_t resident_tile_count () const {
+      return m_streaming ? m_sparse_tiles.size () : m_tiles.size ();
+    }
+
+    void set_tile (int tx,
+                   int tz,
+                   std::span<const Block> blocks,
+                   std::uint32_t count,
+                   float low,
+                   float high,
+                   float bound,
+                   float crown) {
+      if (!m_streaming)
+        return;
+      const int wx = terrain::wrap_index (tx, m_dimensions[0]);
+      const int wz = terrain::wrap_index (tz, m_dimensions[1]);
+      const std::uint64_t key = tile_key (wx, wz);
+      const auto existing = m_sparse_tiles.find (key);
+      bool replaced = false;
+      if (existing != m_sparse_tiles.end ()) {
+        m_resident_trees -= existing->second.count;
+        replaced = true;
+      }
+      if (!count || blocks.empty ()) {
+        if (replaced) {
+          m_sparse_tiles.erase (existing);
+          recompute_bounds ();
+        }
+        return;
+      }
+      Tile tile;
+      tile.count = count;
+      tile.blocks.assign (blocks.begin (), blocks.end ());
+      tile.low = low;
+      tile.high = high;
+      tile.bound = bound;
+      tile.crown = crown;
+      m_sparse_tiles[key] = std::move (tile);
+      m_resident_trees += count;
+      if (replaced) {
+        recompute_bounds ();
+      } else {
+        m_low = std::min (m_low, low);
+        m_high = std::max (m_high, high);
+        m_max_bound = std::max (m_max_bound, bound);
+        m_max_crown = std::max (m_max_crown, crown);
+      }
+    }
+
+    void evict_tile (int tx, int tz) {
+      if (!m_streaming)
+        return;
+      const int wx = terrain::wrap_index (tx, m_dimensions[0]);
+      const int wz = terrain::wrap_index (tz, m_dimensions[1]);
+      const auto existing = m_sparse_tiles.find (tile_key (wx, wz));
+      if (existing == m_sparse_tiles.end ())
+        return;
+      m_resident_trees -= existing->second.count;
+      m_sparse_tiles.erase (existing);
+      recompute_bounds ();
     }
 
     std::vector<Block> visible_blocks (const Mat4& view,
@@ -93,7 +180,7 @@ namespace moppe::nhal::detail {
         return view.element (r) * p[0] + view.element (4 + r) * p[1] +
                view.element (8 + r) * p[2] + view.element (12 + r);
       };
-      if (m_tiles.empty ())
+      if (m_streaming ? m_sparse_tiles.empty () : m_tiles.empty ())
         return {};
       const float rx = row_length (view, 0), ry = row_length (view, 1),
                   rw = row_length (view, 3);
@@ -145,9 +232,19 @@ namespace moppe::nhal::detail {
         const int z = terrain::wrap_index (start[1] + j, m_dimensions[1]);
         for (int i = 0; i < span[0]; ++i) {
           const int x = terrain::wrap_index (start[0] + i, m_dimensions[0]);
-          const auto& tile = m_tiles[x + z * m_dimensions[0]];
-          if (!tile.count)
+          const Tile* tile_ptr = nullptr;
+          if (m_streaming) {
+            const auto found = m_sparse_tiles.find (tile_key (x, z));
+            if (found != m_sparse_tiles.end () && found->second.count)
+              tile_ptr = &found->second;
+          } else {
+            const auto& dense = m_tiles[x + z * m_dimensions[0]];
+            if (dense.count)
+              tile_ptr = &dense;
+          }
+          if (!tile_ptr)
             continue;
+          const auto& tile = *tile_ptr;
           const Vec3 centre (
             terrain::nearest_image ((x + .5f) * step[0], eye[0], m_period[0]),
             (tile.low + tile.high) * .5f,
@@ -187,23 +284,52 @@ namespace moppe::nhal::detail {
                 continue;
             }
           }
-          for (std::uint32_t n = 0; n < tile.count; n += 64)
-            blocks.push_back (
-              { tile.first + n, std::min (64u, tile.count - n) });
+          if (m_streaming) {
+            blocks.insert (
+              blocks.end (), tile.blocks.begin (), tile.blocks.end ());
+          } else {
+            for (std::uint32_t n = 0; n < tile.count; n += 64)
+              blocks.push_back (
+                { tile.first + n, std::min (64u, tile.count - n) });
+          }
         }
       }
       return blocks;
     }
 
   private:
+    static std::uint64_t tile_key (int x, int z) {
+      return (static_cast<std::uint64_t> (static_cast<std::uint32_t> (x))
+              << 32) |
+             static_cast<std::uint32_t> (z);
+    }
+
+    void recompute_bounds () {
+      m_max_bound = m_max_crown = 0;
+      m_low = std::numeric_limits<float>::max ();
+      m_high = -m_low;
+      for (const auto& [key, tile] : m_sparse_tiles) {
+        if (!tile.count)
+          continue;
+        m_low = std::min (m_low, tile.low);
+        m_high = std::max (m_high, tile.high);
+        m_max_bound = std::max (m_max_bound, tile.bound);
+        m_max_crown = std::max (m_max_crown, tile.crown);
+      }
+    }
+
     struct Tile {
       std::uint32_t first = 0, count = 0;
+      std::vector<Block> blocks;
       float low = std::numeric_limits<float>::max (), high = -low;
       float bound = 0, crown = 0;
     };
+    bool m_streaming = false;
     std::array<float, 2> m_period {};
     std::array<int, 2> m_dimensions {};
     std::vector<Tile> m_tiles;
+    std::unordered_map<std::uint64_t, Tile> m_sparse_tiles;
+    std::uint32_t m_resident_trees = 0;
     float m_max_crown = 0, m_max_bound = 0;
     float m_low = 0, m_high = 0;
   };

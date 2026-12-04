@@ -7,15 +7,70 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
+namespace moppe::terrain {
+  class FineTerrainCache;
+}
+
 namespace moppe::game {
+  class GeneratedWorld;
+  struct PlacesPlan;
+
   // How tall a planned tree stands.
   meters_t tree_height (const ForestSite& site) noexcept;
 
-  // Presentation owner for the global population. The game keeps typed sites;
-  // the renderer keeps compact GPU instances and decides projected detail.
-  // No complete tree mesh is retained on the CPU.
+  // Elevation band over which broadleaves turn to autumn colour.
+  struct AutumnBand {
+    meters_t low = 0.0f * u::m;
+    meters_t span = 1.0f * u::m;
+    std::uint32_t width_laps = 1;
+  };
+
+  // Global stand rasters synthesized directly from surface readings once at
+  // world activation so GI and distant canopy shading cover the whole world
+  // regardless of which forest tiles are currently streamed in.
+  struct GlobalStandRasters {
+    std::vector<std::uint8_t> closure_rgba;
+    std::uint32_t closure_size = 0;
+    std::vector<std::uint8_t> litter;
+    std::uint32_t litter_size = 0;
+    AutumnBand autumn {};
+  };
+
+  // Inputs for tile-local deterministic forest generation.
+  struct ForestStreamContext {
+    const GeneratedWorld* generated = nullptr;
+    const PlacesPlan* places = nullptr;
+    const terrain::FineTerrainCache* fine_terrain = nullptr;
+    std::uint32_t seed = 0;
+    meters_t spacing = 5.0f * u::m;
+  };
+
+  // Synthesize the global 1024^2 canopy closure & leaf litter sheets plus
+  // analytic autumn elevation quantiles directly from world fields.
+  [[nodiscard]] GlobalStandRasters
+  synthesize_global_stand (const GeneratedWorld& generated,
+                           std::uint32_t seed,
+                           const PlacesPlan* places = nullptr);
+
+  // Plan and present one periodic forest tile deterministically using
+  // micro-cell hashed proposals and 1-hop local Matérn-II thinning.
+  // Output instances carry collision-free `id`s and exclude any felled IDs.
+  void plan_forest_tile (const ForestStreamContext& ctx,
+                         const AutumnBand& autumn,
+                         int tiles_x,
+                         int tiles_z,
+                         int tx,
+                         int tz,
+                         const std::unordered_set<std::uint32_t>& felled_ids,
+                         std::vector<render::ForestInstance>& out_instances,
+                         std::vector<mov::Trunk>* out_trunks = nullptr);
+
+  // Presentation owner for the forest. Supports both whole-world rebuilds (for
+  // small test fixtures) and extent-agnostic per-tile streaming.
   class ForestLandscape {
   public:
     void rebuild (render::Renderer& renderer,
@@ -24,7 +79,38 @@ namespace moppe::game {
                   const terrain::WaterSheets& water,
                   std::uint32_t seed);
     void rebuild (render::Renderer& renderer, const ForestPlan& plan);
+
+    // Initialize streaming mode: synthesizes global stand rasters once, sets
+    // up the fixed-budget GPU block pool, and primes tiles around `focus`.
+    void begin_streaming (render::Renderer& renderer,
+                          const ForestStreamContext& ctx,
+                          const position_t& focus,
+                          mov::TrunkField& trunk_field);
+
+    // Advance tile streaming around `visual_focus` (camera) and
+    // `physics_focus` (player/vehicle), evicting far tiles, loading near tiles
+    // within a per-frame budget, and re-snapping tiles when fine terrain
+    // refines under them.
+    void update_streaming (render::Renderer& renderer,
+                           const position_t& visual_focus,
+                           const position_t& physics_focus,
+                           mov::TrunkField& trunk_field,
+                           bool teleport_cut = false);
+
+    // Record a felled tree's stable ID so evicted/reloaded tiles never
+    // resurrect it.
+    void mark_felled (std::uint32_t tree_id);
+
+    // Query trunks within `reach` of `centre` anywhere on the torus,
+    // generating uncached tiles on demand without retaining them.
+    [[nodiscard]] std::vector<mov::Trunk>
+    gather_trunks (const position_t& centre, meters_t reach) const;
+
     void draw (render::Renderer& renderer) const;
+
+    bool streaming () const noexcept {
+      return m_streaming;
+    }
 
     std::size_t tree_count () const noexcept {
       return m_tree_count;
@@ -34,7 +120,7 @@ namespace moppe::game {
       return m_resident_bytes;
     }
 
-    // Trunk colliders matching the presented trees.
+    // Trunk colliders matching the presented trees (non-streaming path).
     const spatial::LargeVector<mov::Trunk>& trunks () const noexcept {
       return m_trunks;
     }
@@ -49,6 +135,32 @@ namespace moppe::game {
     proportion_t litter_at (const plan_position_t& at) const;
 
   private:
+    struct ResidentTile {
+      std::uint32_t tree_count = 0;
+      bool fine_snapped = false;
+    };
+
+    static std::uint64_t tile_key (int tx, int tz) noexcept {
+      return (static_cast<std::uint64_t> (static_cast<std::uint32_t> (tx))
+              << 32) |
+             static_cast<std::uint32_t> (tz);
+    }
+
+    static std::uint64_t trunk_tile_key (int tx, int tz) noexcept {
+      return tile_key (tx, tz);
+    }
+
+    bool tile_is_fine (int tx, int tz) const;
+
+    bool m_streaming = false;
+    ForestStreamContext m_ctx {};
+    AutumnBand m_autumn {};
+    int m_tiles_x = 0;
+    int m_tiles_z = 0;
+    std::uint64_t m_fine_terrain_revision = 0;
+    std::unordered_map<std::uint64_t, ResidentTile> m_resident_tiles;
+    std::unordered_set<std::uint64_t> m_physics_tiles;
+    std::unordered_set<std::uint32_t> m_felled_ids;
     std::size_t m_tree_count = 0;
     std::size_t m_resident_bytes = 0;
     spatial::LargeVector<mov::Trunk> m_trunks;
