@@ -40,9 +40,9 @@ int main (int argc, char** argv) {
   using namespace moppe::terrain;
 
   try {
-    if (argc < 2 || argc > 5)
-      throw std::invalid_argument (
-        "usage: land-bake OUTPUT_DIRECTORY [RESOLUTION [PROFILE [SEED]]]");
+    if (argc < 2 || argc > 6)
+      throw std::invalid_argument ("usage: land-bake OUTPUT_DIRECTORY "
+                                   "[RESOLUTION [PROFILE [SEED [KM]]]]");
     const std::filesystem::path output = argv[1];
     const int resolution =
       argc > 2 ? std::stoi (argv[2]) : game::WorldParams {}.resolution;
@@ -50,8 +50,14 @@ int main (int argc, char** argv) {
       parse_profile (argc > 3 ? argv[3] : "play");
     const std::uint32_t seed =
       argc > 4 ? static_cast<std::uint32_t> (std::stoul (argv[4])) : 123;
-    // The game's default extent and datum.
-    const WorldRecipe recipe = make_world_recipe (game::WorldParams {}.map_size,
+    // The game's default extent and datum, or `--world-size KM`'s extent.
+    spatial_extent_t extent = game::WorldParams {}.map_size;
+    if (argc > 5) {
+      const float across = std::stof (argv[5]) * 1000.0f;
+      extent = spatial_extent_in_metres (
+        Vec3 (across, extent_value (extent)[1], across));
+    }
+    const WorldRecipe recipe = make_world_recipe (extent,
                                                   resolution,
                                                   Seed { seed },
                                                   50.0f * u::m,
