@@ -29,7 +29,9 @@ and builds the `moppe` target into `build-web/moppe.html` with its `.js`,
 13 MB, 7.5 compressed). The face is cut down for the page to what the
 game draws (`tools/subset-font`: Latin, its punctuation, and its
 kerning, 83 KB a face where each whole is 140 KB), by `pyftsubset` from
-PATH or from Nix; without either the page carries the whole faces. The four files are the whole page, and any server of static
+PATH or from Nix; without either the page carries the whole faces. Beside
+them, `moppe-refine-worker.js` and `.wasm` are the Web Workers that refine
+fine terrain (below). The six files are the whole page, and any server of static
 files serves them; it should compress the `.data` too, which a server may
 not by itself, it being of no type it knows.
 
@@ -75,6 +77,19 @@ a few frames after it is asked, so the loading screen is up first; the
 screen then stands still for the nine seconds the world takes, and the
 browser may call the page unresponsive if it is clicked meanwhile.
 `parallel_for` and the generators find one hardware thread and start none.
+
+One piece of play does want another thread: fine terrain. A world whose
+samples lie more than 3 m apart (the page's 1024-sample 10 km world, and
+every larger one) refines 625 m tiles to a quarter of their spacing around
+the player as it moves (`moppe/terrain/fine_terrain_cache.*`), and a tile
+takes about a tenth of a second of WebAssembly. So the page starts up to four Web
+Workers (`moppe-refine-worker.js`), sends each the coarse heights once, and
+hands each one tile at a time, nearest first; the page installs what they
+send back between frames. Workers need no shared memory, so they work on
+any host. The workers and the page run the same code, built alike, so a
+tile is the same whoever refines it. `?MOPPE_REFINE_WORKERS=0`, or a
+worker that does not answer within three seconds, has the page refine a
+tile a frame itself, which stalls play while the window fills.
 
 ## The world
 
@@ -178,7 +193,7 @@ Two places build and publish `master` as it moves, each on its own.
 **moppe.swa.sh.** On the web host a timer (`tools/web-host/moppe-web.timer`
 and `.service`) runs `tools/publish-web` from a checkout every minute. When
 origin's master has moved, the script checks it out, bakes the land in the
-flake's shell, builds with the host's Emscripten, copies the four files
+flake's shell, builds with the host's Emscripten, copies the six files
 into a new folder under `/var/www/moppe/releases/`, and then replaces the
 small homepage (`tools/web-index.html`) that redirects to the latest
 release, so a visit finds the newest build while a loaded one never mixes
@@ -193,7 +208,7 @@ in the checkout builds and publishes at once.
 
 **GitHub Pages.** `.github/workflows/pages.yml` does the same on GitHub's
 runners at each push to master: Nix for luv-shaderc and the land's
-compiler, a pinned emsdk, `make web`, and the four files as the site, the
+compiler, a pinned emsdk, `make web`, and the six files as the site, the
 page as `index.html`. The baked land is kept between runs until the
 terrain's code changes, and handed to `make web` as `WEB_LAND`, which
 skips the baker. A run from nothing takes five minutes.

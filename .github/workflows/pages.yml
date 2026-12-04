@@ -105,7 +105,8 @@ jobs:
         run: |
           mkdir site
           cp build-web/moppe.js build-web/moppe.wasm build-web/moppe.data \
-            site/
+            build-web/moppe-refine-worker.js \
+            build-web/moppe-refine-worker.wasm site/
           cp build-web/moppe.html site/index.html
 
       - uses: actions/upload-pages-artifact@v3

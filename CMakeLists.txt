@@ -1363,6 +1363,25 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
     add_executable(moppe
       moppe/game/main.cc
       ${MOPPE_APPLICATION_SOURCES})
+    # build-web/moppe-refine-worker.js and .wasm: the Web Workers that
+    # refine fine terrain tiles off the page's one thread
+    # (moppe/terrain/fine_terrain_cache.cc holds both sides).
+    add_executable(moppe-refine-worker
+      moppe/map/surface.cc
+      ${MOPPE_TERRAIN_SOURCES})
+    moppe_configure_code_target(moppe-refine-worker)
+    target_compile_definitions(moppe-refine-worker PRIVATE
+      MOPPE_REFINE_WORKER=1)
+    target_link_options(moppe-refine-worker PRIVATE
+      -sBUILD_AS_WORKER=1
+      -sENVIRONMENT=worker
+      --no-entry
+      -sEXPORTED_FUNCTIONS=_moppe_refine_setup,_moppe_refine_tile
+      -sALLOW_MEMORY_GROWTH=1
+      -sMAXIMUM_MEMORY=4294967296
+      -g0 --profiling-funcs)
+    set_target_properties(moppe-refine-worker PROPERTIES SUFFIX ".js")
+    add_dependencies(moppe moppe-refine-worker)
   else()
     add_executable(moppe
       moppe/game/main.cc

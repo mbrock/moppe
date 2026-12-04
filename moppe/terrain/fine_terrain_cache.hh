@@ -102,6 +102,17 @@ namespace moppe::terrain {
       return m_coarse_domain;
     }
 
+    // Refines tile (tx, tz) of the coarse torus; `parameters` as the cache
+    // holds them (factor and pinned edges set). The worker and the web
+    // page's own Web Workers call this alike, so every tile is the same.
+    static std::vector<SurfaceElevation>
+    refine_tile_at (const TerrainDomain& coarse_domain,
+                    std::span<const SurfaceElevation> coarse_heights,
+                    const TileRefinementParameters& parameters,
+                    std::span<const std::uint8_t> coarse_drainage_log2,
+                    int tx,
+                    int tz);
+
   private:
     struct Slot {
       int tx = -1;
@@ -153,6 +164,23 @@ namespace moppe::terrain {
     bool m_stop = false;
 #ifndef __EMSCRIPTEN__
     std::thread m_worker;
+#else
+    // The page has one thread, so tiles are refined in Web Workers
+    // (moppe-refine-worker.js), one tile each at a time, and their results
+    // installed when the page's loop delivers them.
+    struct WebWorker {
+      int handle = 0;
+      bool ready = false;
+      bool busy = false;
+      int tx = -1;
+      int tz = -1;
+    };
+    std::vector<WebWorker> m_web_workers;
+    double m_web_workers_started = 0.0;
+    void start_web_workers ();
+    bool dispatch_to_web_workers ();
+    static void on_web_worker_ready (char* data, int size, void* arg);
+    static void on_web_worker_tile (char* data, int size, void* arg);
 #endif
   };
 }

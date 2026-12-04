@@ -57,7 +57,8 @@ upload="$site/releases/.$release.uploading"
 rm -rf "$upload"
 mkdir "$upload"
 cp build-web/moppe.html build-web/moppe.js build-web/moppe.wasm \
-  build-web/moppe.data "$upload/"
+  build-web/moppe.data build-web/moppe-refine-worker.js \
+  build-web/moppe-refine-worker.wasm "$upload/"
 # A release never changes, so it is compressed once, as hard as each
 # encoding goes, beside the files (.br, .zst, .gz); the server sends
 # whichever the browser takes (tools/web-host/Caddyfile).
@@ -70,7 +71,8 @@ if ! command -v brotli > /dev/null || ! command -v zstd > /dev/null; then
   compress=(nix shell nixpkgs#brotli nixpkgs#zstd --command "${compress[@]}")
 fi
 "${compress[@]}" "$upload"/moppe.html "$upload"/moppe.js "$upload"/moppe.wasm \
-  "$upload"/moppe.data
+  "$upload"/moppe.data "$upload"/moppe-refine-worker.js \
+  "$upload"/moppe-refine-worker.wasm
 mv "$upload" "$site/releases/$release"
 sed "s|__MOPPE_RELEASE__|$release|g" tools/web-index.html \
   > "$site/.index-$release.html"

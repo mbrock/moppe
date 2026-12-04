@@ -389,7 +389,7 @@ staged passes:
 1. **Two-tier fine terrain streaming (`moppe/terrain/fine_terrain_cache.{hh,cc}`,
    `moppe/renderer/world/terrain_pass.*`, `shaders/world/{terrain,water,grass}.lisp`):**
    An 8 × 8 toroidal window of 64² coarse → 256² fine (4×) tiles refined on a
-   background worker thread (single-tile synchronous fallback on Emscripten)
+   background worker thread (Web Workers on Emscripten, docs/web.md)
    into a lazily allocated 2048² R32F GPU atlas (16 MiB CPU + 16 MiB GPU).
    Activates automatically whenever coarse cell spacing exceeds 3.0 m
    (`MOPPE_FINE_TERRAIN=1/0` overrides), keeping 10 km at native 2.44 m while

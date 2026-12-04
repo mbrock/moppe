@@ -1,5 +1,6 @@
 // On-demand background fine terrain tile cache.
 
+#include <moppe/environment.hh>
 #include <moppe/parallel.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
 #include <moppe/terrain/torus.hh>
@@ -7,6 +8,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <optional>
+#include <string_view>
+#include <type_traits>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 namespace moppe::terrain {
   namespace {
@@ -20,6 +28,61 @@ namespace moppe::terrain {
         d -= count;
       return d;
     }
+
+#ifdef __EMSCRIPTEN__
+    // What the page sends each Web Worker once: the coarse torus and the
+    // parameters, followed by the heights and the drainage codes.
+    struct WebSetup {
+      std::int32_t worker = 0;
+      std::uint32_t width = 0;
+      std::uint32_t height = 0;
+      float spacing_x = 0.0f;
+      float spacing_z = 0.0f;
+      std::uint32_t drainage_size = 0;
+      TileRefinementParameters parameters;
+    };
+    static_assert (std::is_trivially_copyable_v<TileRefinementParameters>);
+    static_assert (sizeof (SurfaceElevation) == sizeof (float));
+
+    // A tile asked for, and the head of the reply before its heights.
+    struct WebJob {
+      std::int32_t tx = 0;
+      std::int32_t tz = 0;
+    };
+
+#endif
+#if defined(__EMSCRIPTEN__) && defined(MOPPE_REFINE_WORKER)
+    // The coarse torus as a Web Worker holds it.
+    struct WebWorkerState {
+      TerrainDomain domain;
+      std::vector<SurfaceElevation> heights;
+      TileRefinementParameters parameters;
+      std::vector<std::uint8_t> drainage;
+    };
+    std::optional<WebWorkerState> web_worker_state;
+#endif
+  }
+
+  std::vector<SurfaceElevation> FineTerrainCache::refine_tile_at (
+    const TerrainDomain& coarse_domain,
+    std::span<const SurfaceElevation> coarse_heights,
+    const TileRefinementParameters& parameters,
+    std::span<const std::uint8_t> coarse_drainage_log2,
+    int tx,
+    int tz) {
+    const TileBounds bounds {
+      .origin_x = static_cast<std::size_t> (tx) * tile_coarse,
+      .origin_z = static_cast<std::size_t> (tz) * tile_coarse,
+      .coarse_width = tile_coarse,
+      .coarse_height = tile_coarse,
+    };
+    TileRefinementResult res = refine_tile (coarse_domain,
+                                            coarse_heights,
+                                            bounds,
+                                            parameters,
+                                            {},
+                                            coarse_drainage_log2);
+    return std::move (res.heights);
   }
 
   FineTerrainCache::FineTerrainCache (
@@ -51,6 +114,11 @@ namespace moppe::terrain {
 #ifndef __EMSCRIPTEN__
     if (m_active)
       m_worker = std::thread ([this] { worker_loop (); });
+#else
+    // MOPPE_REFINE_WORKERS=0 refines on the page's own thread instead.
+    const char* workers = moppe::environment ("MOPPE_REFINE_WORKERS");
+    if (m_active && !(workers && std::string_view (workers) == "0"))
+      start_web_workers ();
 #endif
   }
 
@@ -64,6 +132,10 @@ namespace moppe::terrain {
 #ifndef __EMSCRIPTEN__
     if (m_worker.joinable ())
       m_worker.join ();
+#else
+    // A destroyed worker's replies are dropped, never delivered to `this`.
+    for (const WebWorker& worker : m_web_workers)
+      emscripten_destroy_worker (worker.handle);
 #endif
   }
 
@@ -83,19 +155,12 @@ namespace moppe::terrain {
 
   std::vector<SurfaceElevation> FineTerrainCache::refine_one (int tx,
                                                               int tz) const {
-    const TileBounds bounds {
-      .origin_x = static_cast<std::size_t> (tx) * tile_coarse,
-      .origin_z = static_cast<std::size_t> (tz) * tile_coarse,
-      .coarse_width = tile_coarse,
-      .coarse_height = tile_coarse,
-    };
-    TileRefinementResult res = refine_tile (m_coarse_domain,
-                                            m_coarse_heights,
-                                            bounds,
-                                            m_parameters,
-                                            {},
-                                            m_coarse_drainage_log2);
-    return std::move (res.heights);
+    return refine_tile_at (m_coarse_domain,
+                           m_coarse_heights,
+                           m_parameters,
+                           m_coarse_drainage_log2,
+                           tx,
+                           tz);
   }
 
   void FineTerrainCache::install_tile_locked (
@@ -295,6 +360,15 @@ namespace moppe::terrain {
 #ifdef __EMSCRIPTEN__
     if (!m_active)
       return;
+    // Workers take the tiles once one has said it is ready; until then, or
+    // if none answers within a few seconds (a page without the worker's
+    // script), the page refines a tile a frame itself.
+    if (!m_web_workers.empty ()) {
+      if (dispatch_to_web_workers ())
+        return;
+      if (emscripten_get_now () - m_web_workers_started < 3000.0)
+        return;
+    }
     PendingJob job {};
     {
       std::lock_guard<std::mutex> qlock (m_queue_mutex);
@@ -308,6 +382,131 @@ namespace moppe::terrain {
     install_tile_locked (job.tx, job.tz, std::move (heights));
 #endif
   }
+
+#ifdef __EMSCRIPTEN__
+  void FineTerrainCache::start_web_workers () {
+    const int cores =
+      EM_ASM_INT ({ return (navigator.hardwareConcurrency | 0) || 4; });
+    const int count = std::clamp (cores - 1, 1, 4);
+    WebSetup setup;
+    setup.width = static_cast<std::uint32_t> (m_coarse_domain.width ());
+    setup.height = static_cast<std::uint32_t> (m_coarse_domain.height ());
+    setup.spacing_x = meters_value (m_coarse_domain.spacing_x ());
+    setup.spacing_z = meters_value (m_coarse_domain.spacing_z ());
+    setup.drainage_size =
+      static_cast<std::uint32_t> (m_coarse_drainage_log2.size ());
+    setup.parameters = m_parameters;
+    const std::size_t heights_bytes =
+      m_coarse_heights.size () * sizeof (SurfaceElevation);
+    std::vector<char> message (sizeof setup + heights_bytes +
+                               m_coarse_drainage_log2.size ());
+    std::memcpy (message.data () + sizeof setup,
+                 m_coarse_heights.data (),
+                 heights_bytes);
+    if (!m_coarse_drainage_log2.empty ())
+      std::memcpy (message.data () + sizeof setup + heights_bytes,
+                   m_coarse_drainage_log2.data (),
+                   m_coarse_drainage_log2.size ());
+    for (int i = 0; i < count; ++i) {
+      WebWorker worker;
+      worker.handle = emscripten_create_worker ("moppe-refine-worker.js");
+      setup.worker = i;
+      std::memcpy (message.data (), &setup, sizeof setup);
+      emscripten_call_worker (worker.handle,
+                              "moppe_refine_setup",
+                              message.data (),
+                              static_cast<int> (message.size ()),
+                              on_web_worker_ready,
+                              this);
+      m_web_workers.push_back (worker);
+    }
+    m_web_workers_started = emscripten_get_now ();
+  }
+
+  void FineTerrainCache::on_web_worker_ready (char* data, int size, void* arg) {
+    auto* cache = static_cast<FineTerrainCache*> (arg);
+    std::int32_t index = -1;
+    if (size >= static_cast<int> (sizeof index))
+      std::memcpy (&index, data, sizeof index);
+    if (index >= 0 && index < static_cast<int> (cache->m_web_workers.size ()))
+      cache->m_web_workers[static_cast<std::size_t> (index)].ready = true;
+    cache->dispatch_to_web_workers ();
+  }
+
+  void FineTerrainCache::on_web_worker_tile (char* data, int size, void* arg) {
+    auto* cache = static_cast<FineTerrainCache*> (arg);
+    WebJob job;
+    if (size < static_cast<int> (sizeof job))
+      return;
+    std::memcpy (&job, data, sizeof job);
+    for (WebWorker& worker : cache->m_web_workers)
+      if (worker.busy && worker.tx == job.tx && worker.tz == job.tz)
+        worker.busy = false;
+    {
+      std::lock_guard<std::mutex> qlock (cache->m_queue_mutex);
+      --cache->m_in_flight;
+    }
+    const std::size_t cells = tile_fine * tile_fine;
+    if (static_cast<std::size_t> (size) ==
+        sizeof job + cells * sizeof (SurfaceElevation)) {
+      std::vector<SurfaceElevation> heights (cells);
+      std::memcpy (heights.data (),
+                   data + sizeof job,
+                   cells * sizeof (SurfaceElevation));
+      std::unique_lock<std::shared_mutex> slock (cache->m_slots_mutex);
+      cache->install_tile_locked (job.tx, job.tz, std::move (heights));
+    }
+    // Keep the workers fed between frames too.
+    cache->dispatch_to_web_workers ();
+  }
+
+  // Hands the nearest wanted tiles to idle ready workers; says whether any
+  // worker is ready at all.
+  bool FineTerrainCache::dispatch_to_web_workers () {
+    bool any_ready = false;
+    for (WebWorker& worker : m_web_workers) {
+      if (!worker.ready)
+        continue;
+      any_ready = true;
+      if (worker.busy)
+        continue;
+      PendingJob job {};
+      bool have = false;
+      {
+        std::lock_guard<std::mutex> qlock (m_queue_mutex);
+        std::shared_lock<std::shared_mutex> slock (m_slots_mutex);
+        while (!have && !m_queue.empty ()) {
+          job = m_queue.back ();
+          m_queue.pop_back ();
+          const Slot& slot =
+            m_slots[static_cast<std::size_t> (slot_index_for (job.tx, job.tz))];
+          const bool done =
+            slot.valid && slot.tx == job.tx && slot.tz == job.tz;
+          const bool taken = std::ranges::any_of (
+            m_web_workers, [&] (const WebWorker& other) {
+              return other.busy && other.tx == job.tx && other.tz == job.tz;
+            });
+          have = in_window_locked (job.tx, job.tz) && !done && !taken;
+        }
+        if (have)
+          ++m_in_flight;
+      }
+      if (!have)
+        break;
+      worker.busy = true;
+      worker.tx = job.tx;
+      worker.tz = job.tz;
+      WebJob message { job.tx, job.tz };
+      emscripten_call_worker (worker.handle,
+                              "moppe_refine_tile",
+                              reinterpret_cast<char*> (&message),
+                              sizeof message,
+                              on_web_worker_tile,
+                              this);
+    }
+    return any_ready;
+  }
+#endif
 
   bool FineTerrainCache::pop_ready_gpu_tile (ReadyTile& out) {
     if (!m_active)
@@ -461,3 +660,65 @@ namespace moppe::terrain {
            terrain_normal[one];
   }
 }
+
+#if defined(__EMSCRIPTEN__) && defined(MOPPE_REFINE_WORKER)
+// The Web Worker's side (moppe-refine-worker.js, built with
+// BUILD_AS_WORKER from this file and the terrain sources): it keeps the
+// coarse torus it is sent and refines the tiles it is asked for.
+extern "C" {
+EMSCRIPTEN_KEEPALIVE void moppe_refine_setup (char* data, int size) {
+  using namespace moppe::terrain;
+  WebSetup setup;
+  std::memcpy (&setup, data, sizeof setup);
+  const std::size_t cells =
+    static_cast<std::size_t> (setup.width) * setup.height;
+  const std::size_t heights_bytes = cells * sizeof (SurfaceElevation);
+  if (static_cast<std::size_t> (size) !=
+      sizeof setup + heights_bytes + setup.drainage_size)
+    return;
+  std::vector<SurfaceElevation> heights (cells);
+  std::memcpy (heights.data (), data + sizeof setup, heights_bytes);
+  std::vector<std::uint8_t> drainage (setup.drainage_size);
+  if (!drainage.empty ())
+    std::memcpy (drainage.data (),
+                 data + sizeof setup + heights_bytes,
+                 drainage.size ());
+  web_worker_state.emplace (WebWorkerState {
+    .domain = TerrainDomain (setup.width,
+                             setup.height,
+                             setup.spacing_x * moppe::u::m,
+                             setup.spacing_z * moppe::u::m),
+    .heights = std::move (heights),
+    .parameters = setup.parameters,
+    .drainage = std::move (drainage),
+  });
+  emscripten_worker_respond (reinterpret_cast<char*> (&setup.worker),
+                             sizeof setup.worker);
+}
+
+EMSCRIPTEN_KEEPALIVE void moppe_refine_tile (char* data, int size) {
+  using namespace moppe::terrain;
+  WebJob job;
+  if (!web_worker_state || size != static_cast<int> (sizeof job)) {
+    emscripten_worker_respond (data, size);
+    return;
+  }
+  std::memcpy (&job, data, sizeof job);
+  const WebWorkerState& state = *web_worker_state;
+  const std::vector<SurfaceElevation> heights =
+    FineTerrainCache::refine_tile_at (state.domain,
+                                      state.heights,
+                                      state.parameters,
+                                      state.drainage,
+                                      job.tx,
+                                      job.tz);
+  std::vector<char> reply (sizeof job +
+                           heights.size () * sizeof (SurfaceElevation));
+  std::memcpy (reply.data (), &job, sizeof job);
+  std::memcpy (reply.data () + sizeof job,
+               heights.data (),
+               heights.size () * sizeof (SurfaceElevation));
+  emscripten_worker_respond (reply.data (), static_cast<int> (reply.size ()));
+}
+}
+#endif
