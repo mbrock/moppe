@@ -28,9 +28,11 @@ namespace moppe {
 
     MoppeGame::~MoppeGame () {
       if (m_generated_world) {
+        mov::attach_refinement (m_generated_world->surface (), nullptr);
         mov::attach_ice (m_generated_world->surface (), {});
         mov::attach_roads (m_generated_world->surface (), nullptr);
       }
+      m_fine_terrain.reset ();
     }
 
     void MoppeGame::setup (render::Renderer& r, int, int) {

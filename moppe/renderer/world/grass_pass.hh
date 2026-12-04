@@ -51,7 +51,8 @@ namespace moppe::nhal::world {
                      const TerrainWaterInfo& water);
     void draw_blades (const render::UndergrowthParams& params,
                       TerrainPass& terrain,
-                      const TerrainStandInfo& stand);
+                      const TerrainStandInfo& stand,
+                      const TerrainWaterInfo& water);
 
     core::FrameContext& m_frame;
 

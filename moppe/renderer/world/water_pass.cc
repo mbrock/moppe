@@ -231,6 +231,7 @@ namespace moppe::nhal::world {
     device.set_uniforms (1, terrain.terrain_block (stand, water_info ()));
     device.set_uniforms (3, sea_block (seconds_value (params.time)));
     device.set_texture (0, terrain.heights ());
+    device.set_texture (2, terrain.fine_heights ());
     device.set_texture (8, m_shadow.map ());
     m_frame.bind_world_gi (10, 5, 6, 9);
     device.set_texture (11, m_levels);
@@ -306,6 +307,7 @@ namespace moppe::nhal::world {
     device.set_texture (0, m_frame.scene_color ());
     device.set_texture (1, m_frame.scene_depth ());
     device.set_texture (2, terrain.heights ());
+    device.set_texture (3, terrain.fine_heights ());
     device.set_texture (11, m_levels);
     device.set_texture (12, m_flow ? m_flow : m_still);
     device.draw (3);

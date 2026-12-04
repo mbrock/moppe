@@ -4,6 +4,7 @@
 #include <moppe/gfx/math.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/rigid_bike.hh>
+#include <moppe/terrain/fine_terrain_cache.hh>
 
 #include <algorithm>
 #include <array>
@@ -304,6 +305,16 @@ namespace moppe::mov {
                         { 1.0f, 0.0f, 0.0f } };
     return b3NormalizeQuat (b3MakeQuatFromMatrix (&m));
   }
+
+  // Streamed fine terrain refinement: when attached to `surface`, ground
+  // heights and normals read from refined 4x tiles wherever resident before
+  // layering roads and lake ice on top. Null detaches.
+  void attach_refinement (const map::SurfaceGeometry& surface,
+                          const terrain::FineTerrainCache* cache);
+
+  // The fine terrain cache attached to `surface`, or null.
+  const terrain::FineTerrainCache*
+  attached_refinement (const map::SurfaceGeometry& surface);
 
   // The built roads (terrain/roads.hh) stand over the height field's
   // samples, and every body's footing reads them: the session attaches its

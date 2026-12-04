@@ -65,6 +65,15 @@ namespace moppe::nhal::world {
                           int side,
                           std::span<const std::uint8_t> pixels);
 
+    void
+    set_fine_terrain_window (const render::Renderer::FineTerrainWindow& window);
+    void upload_fine_terrain_tile (
+      int slot_x,
+      int slot_z,
+      int tile_side,
+      std::span<const terrain::SurfaceElevation> heights);
+    void flush_fine_tiles ();
+
     void clear_chunks ();
     void mark_gi_dirty ();
     void mark_cache_dirty ();
@@ -101,6 +110,9 @@ namespace moppe::nhal::world {
     }
     Texture heights () const {
       return m_heights;
+    }
+    Texture fine_heights () const {
+      return m_fine_heights ? m_fine_heights : m_heights;
     }
     Texture normals () const {
       return m_normals;
@@ -156,10 +168,19 @@ namespace moppe::nhal::world {
     core::ShadowPass& m_shadow;
 
     Pipeline m_draw, m_draw_live, m_ribbon, m_ribbon_live, m_cache_bake,
-      m_gi_bake, m_shadow_pipeline;
+      m_gi_bake, m_shadow_pipeline, m_fine_blit;
     render::TerrainParams m_params {};
     bool m_have = false;
-    Texture m_heights, m_normals, m_detail;
+    Texture m_heights, m_normals, m_detail, m_fine_heights;
+    bool m_fine_initialized = false;
+    render::Renderer::FineTerrainWindow m_fine_window {};
+    struct PendingFineTile {
+      int slot_x = 0;
+      int slot_z = 0;
+      int tile_side = 0;
+      std::vector<float> heights;
+    };
+    std::vector<PendingFineTile> m_pending_fine_tiles;
     // Periodic 1024x1024 GPU-baked terrain + porous-canopy GI:
     // sky_gi: RG bent normal xz (signed byte), B total sky visibility
     // (terrain + canopy), A bare-earth sky visibility; horizon_a/b: 8

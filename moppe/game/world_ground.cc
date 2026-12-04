@@ -1,6 +1,7 @@
 #include <moppe/game/walker.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/mov/box3d_vec.hh>
 #include <moppe/terrain/readings.hh>
 
 #include <cmath>
@@ -13,6 +14,10 @@ namespace moppe::game {
 
   terrain::SurfaceElevation
   WorldGround::elevation (const plan_position_t& at) const {
+    if (const auto* fine = mov::attached_refinement (surface ())) {
+      if (const auto refined = fine->sample_height (at))
+        return *refined;
+    }
     return spatial::sample<terrain::surface_elevation> (
       surface (), at_height (at, 0.0f * u::m));
   }

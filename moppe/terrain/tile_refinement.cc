@@ -1,4 +1,5 @@
 #include <moppe/correct_math.hh>
+#include <moppe/environment.hh>
 #include <moppe/terrain/tile_refinement.hh>
 
 #include <moppe/gfx/signal.hh>
@@ -9,6 +10,7 @@
 #include <cstdint>
 #include <numeric>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 namespace moppe::terrain {
@@ -239,18 +241,61 @@ namespace moppe::terrain {
       quantity_cast<isq::length> (worst_residual));
   }
 
+  bool wants_fine_terrain_refinement (const TerrainDomain& coarse_domain) {
+    const char* env = moppe::environment ("MOPPE_FINE_TERRAIN");
+    if (env && *env) {
+      const std::string_view v (env);
+      if (v == "0")
+        return false;
+      if (v == "1")
+        return true;
+    }
+    return std::max (coarse_domain.spacing_x (), coarse_domain.spacing_z ()) >
+           3.0f * u::m;
+  }
+
+  std::uint8_t encode_coarse_drainage_log2 (square_meters_t area,
+                                            square_meters_t coarse_cell_area) {
+    if (area <= coarse_cell_area || coarse_cell_area <= 0.0f * u::m2)
+      return 0;
+    const ScaleF64 ratio = quantity_cast<scale_factor> (
+      mp_units::value_cast<double> (area / coarse_cell_area));
+    if (!(ratio > 1.0 * scale_factor[one]))
+      return 0;
+    const ScaleF64 scaled =
+      std::log2 (ratio.numerical_value_in (one)) * 10.0 * scale_factor[one];
+    return static_cast<std::uint8_t> (
+      std::clamp (std::lround (scaled.numerical_value_in (one)), 1l, 255l));
+  }
+
+  square_meters_t
+  decode_coarse_drainage_log2 (std::uint8_t code,
+                               square_meters_t coarse_cell_area) {
+    if (code == 0)
+      return coarse_cell_area;
+    const ScaleF64 mult =
+      cr::pow (2.0, static_cast<double> (code) * 0.1) * scale_factor[one];
+    return static_cast<float> (mult.numerical_value_in (one)) *
+           coarse_cell_area;
+  }
+
   TileRefinementResult
   refine_tile (const TerrainDomain& coarse_domain,
                std::span<const SurfaceElevation> coarse_heights,
                const TileBounds& bounds,
                const TileRefinementParameters& parameters,
-               std::span<const square_meters_t> coarse_contributing_area) {
+               std::span<const square_meters_t> coarse_contributing_area,
+               std::span<const std::uint8_t> coarse_drainage_log2) {
     validate_tile_inputs (
       coarse_domain, coarse_heights, bounds, parameters.factor);
     if (!coarse_contributing_area.empty () &&
         coarse_contributing_area.size () != coarse_domain.size ())
       throw std::invalid_argument (
         "coarse contributing area does not match coarse domain");
+    if (!coarse_drainage_log2.empty () &&
+        coarse_drainage_log2.size () != coarse_domain.size ())
+      throw std::invalid_argument (
+        "coarse drainage log2 does not match coarse domain");
 
     const std::size_t factor = parameters.factor;
     const std::size_t fine_w = bounds.coarse_width * factor;
@@ -359,7 +404,7 @@ namespace moppe::terrain {
     // drainage field, routed into the lowest fine perimeter cell of each
     // border coarse cell so entering rivers carry their global catchment.
     std::vector<square_meters_t> perimeter_inflow (count, 0.0f * u::m2);
-    if (!coarse_contributing_area.empty ()) {
+    if (!coarse_contributing_area.empty () || !coarse_drainage_log2.empty ()) {
       for (std::size_t bz = 0; bz < bounds.coarse_height; ++bz)
         for (std::size_t bx = 0; bx < bounds.coarse_width; ++bx) {
           const bool border_coarse = bx == 0 || bz == 0 ||
@@ -371,8 +416,12 @@ namespace moppe::terrain {
             (bounds.origin_x + bx) % coarse_domain.width ();
           const std::size_t cz =
             (bounds.origin_z + bz) % coarse_domain.height ();
+          const std::size_t coarse_idx = cz * coarse_domain.width () + cx;
           const square_meters_t coarse_area =
-            coarse_contributing_area[cz * coarse_domain.width () + cx];
+            !coarse_contributing_area.empty ()
+              ? coarse_contributing_area[coarse_idx]
+              : decode_coarse_drainage_log2 (coarse_drainage_log2[coarse_idx],
+                                             coarse_cell_area);
           if (coarse_area <= coarse_cell_area)
             continue;
           std::size_t lowest_cell = count;

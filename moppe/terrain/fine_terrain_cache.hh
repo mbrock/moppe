@@ -1,0 +1,156 @@
+// On-demand background fine terrain tile cache: maintains an 8x8 toroidal
+// window of 4x-refined 256x256 height tiles around the player/camera,
+// derived deterministically from the always-resident coarse torus via
+// refine_tile() and shared between physics and the renderer.
+#ifndef MOPPE_TERRAIN_FINE_TERRAIN_CACHE_HH
+#define MOPPE_TERRAIN_FINE_TERRAIN_CACHE_HH
+
+#include <moppe/terrain/tile_refinement.hh>
+
+#include <array>
+#include <atomic>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <optional>
+#include <shared_mutex>
+#include <span>
+#include <thread>
+#include <vector>
+
+namespace moppe::terrain {
+  class FineTerrainCache {
+  public:
+    static constexpr std::size_t tile_coarse = 64;
+    static constexpr std::size_t factor = 4;
+    static constexpr std::size_t tile_fine = tile_coarse * factor; // 256
+    static constexpr int window_tiles = 8;
+    static constexpr int slot_count = window_tiles * window_tiles; // 64
+
+    struct WindowState {
+      int origin_tx = 0;
+      int origin_tz = 0;
+      int tiles_x = 0;
+      int tiles_z = 0;
+      int tile_coarse_cells = static_cast<int> (tile_coarse);
+      int window_side = 0; // 0 when inactive
+      // Four 16-bit row masks (rows 0..1, 2..3, 4..5, 6..7) indexing slot
+      // (slot_z * 8 + slot_x) so shaders test validity without float bit-casts.
+      std::array<std::uint16_t, 4> valid_mask {};
+      std::uint64_t revision = 0;
+    };
+
+    struct ReadyTile {
+      int tx = 0;
+      int tz = 0;
+      int slot_x = 0;
+      int slot_z = 0;
+      std::vector<SurfaceElevation> heights;
+    };
+
+    // `coarse_heights` and `coarse_drainage_log2` must outlive the cache.
+    FineTerrainCache (TerrainDomain coarse_domain,
+                      std::span<const SurfaceElevation> coarse_heights,
+                      TileRefinementParameters parameters,
+                      std::span<const std::uint8_t> coarse_drainage_log2 = {});
+    ~FineTerrainCache ();
+
+    FineTerrainCache (const FineTerrainCache&) = delete;
+    FineTerrainCache& operator= (const FineTerrainCache&) = delete;
+
+    bool active () const noexcept {
+      return m_active;
+    }
+
+    // Synchronously refines a (2*half_span+1)^2 neighbourhood centered on `at`
+    // in parallel so spawn/teleport frames start with sharp near-field detail.
+    void prime_around (plan_position_t at, int half_span = 1);
+
+    // Advances the 8x8 toroidal window to center on `at`, evicts out-of-window
+    // tiles (deletion), and queues missing tiles nearest-first on the worker.
+    void update_focus (plan_position_t at);
+
+    // Pops one newly completed tile for GPU upload; returns false when none
+    // are waiting. On single-threaded builds (Emscripten), synchronously
+    // refines at most one queued tile per call.
+    bool pop_ready_gpu_tile (ReadyTile& out);
+
+    // Waits until all currently queued tiles have finished refining (tests).
+    void wait_idle ();
+
+    WindowState window_state () const;
+
+    // Centroid-aligned bilinear elevation over the fine tile window when all
+    // 4 bilinear corner texels sit in valid refined tiles; nullopt otherwise.
+    std::optional<SurfaceElevation> sample_height (plan_position_t at) const;
+
+    // 4-tap central-difference unit normal over the fine tile window when the
+    // stencil sits in valid refined tiles; nullopt otherwise.
+    std::optional<TerrainNormal> sample_normal (plan_position_t at) const;
+
+    // Monotonic revision bumped whenever a tile enters or leaves the window.
+    std::uint64_t revision () const noexcept {
+      return m_revision.load (std::memory_order_acquire);
+    }
+
+    const TerrainDomain& coarse_domain () const noexcept {
+      return m_coarse_domain;
+    }
+
+  private:
+    struct Slot {
+      int tx = -1;
+      int tz = -1;
+      bool valid = false;
+      bool gpu_pending = false;
+      std::vector<SurfaceElevation> heights;
+    };
+
+    struct PendingJob {
+      int tx = 0;
+      int tz = 0;
+      std::uint64_t generation = 0;
+    };
+
+    bool in_window_locked (int tx, int tz) const noexcept;
+    int slot_index_for (int tx, int tz) const noexcept;
+    std::vector<SurfaceElevation> refine_one (int tx, int tz) const;
+    void install_tile_locked (int tx,
+                              int tz,
+                              std::vector<SurfaceElevation>&& heights);
+    void rebuild_queue_locked (int cam_tx, int cam_tz);
+    void worker_loop ();
+
+    TerrainDomain m_coarse_domain;
+    std::span<const SurfaceElevation> m_coarse_heights;
+    TileRefinementParameters m_parameters;
+    std::span<const std::uint8_t> m_coarse_drainage_log2;
+
+    int m_tiles_x = 0;
+    int m_tiles_z = 0;
+    int m_window_x = 0;
+    int m_window_z = 0;
+    bool m_active = false;
+
+    mutable std::shared_mutex m_slots_mutex;
+    int m_origin_tx = 0;
+    int m_origin_tz = 0;
+    bool m_has_origin = false;
+    std::array<Slot, slot_count> m_slots {};
+    std::atomic<std::uint64_t> m_revision { 0 };
+
+    std::mutex m_queue_mutex;
+    std::condition_variable m_queue_cv;
+    std::condition_variable m_idle_cv;
+    std::vector<PendingJob> m_queue;
+    std::uint64_t m_generation = 0;
+    int m_in_flight = 0;
+    bool m_stop = false;
+#ifndef __EMSCRIPTEN__
+    std::thread m_worker;
+#endif
+  };
+}
+
+#endif

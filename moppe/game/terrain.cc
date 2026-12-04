@@ -4,6 +4,7 @@
 #include <moppe/profile.hh>
 #include <moppe/terrain/readings.hh>
 #include <moppe/terrain/sea_waves.hh>
+#include <moppe/terrain/tile_refinement.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -207,11 +208,15 @@ namespace moppe {
           // Amplitude and depth interpolate separately. Omitting the
           // shallow-water damping bounds their product between samples
           // too, where it can exceed either sample's displaced height.
+          const meters_t fine_pad =
+            terrain::wants_fine_terrain_refinement (surface.domain ())
+              ? 6.0f * u::m
+              : 0.0f * u::m;
           terrain::SurfaceElevation ymin = highest, ymax = lowest;
           for (int k = 0; k < PATCHES * PATCHES; ++k) {
             const meters_t wave = wet[k] ? waves[k] : 0.0f * u::m;
-            c.patch_ymin[k] -= wave;
-            c.patch_ymax[k] += wave;
+            c.patch_ymin[k] -= wave + fine_pad;
+            c.patch_ymax[k] += wave + fine_pad;
             ymin = std::min (ymin, c.patch_ymin[k]);
             ymax = std::max (ymax, c.patch_ymax[k]);
             c.wave_reach =

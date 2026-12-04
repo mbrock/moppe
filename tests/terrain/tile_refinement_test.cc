@@ -1,7 +1,9 @@
 #include <moppe/correct_math.hh>
 #include <moppe/environment.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/mov/box3d_vec.hh>
 #include <moppe/terrain/drainage.hh>
+#include <moppe/terrain/fine_terrain_cache.hh>
 #include <moppe/terrain/flood.hh>
 #include <moppe/terrain/tile_refinement.hh>
 #include <moppe/terrain/world_recipe.hh>
@@ -419,4 +421,115 @@ MOPPE_TEST (tile_refinement_experiment_2_ground_truth_fidelity) {
   MOPPE_CHECK (refined_rmse < bicubic_rmse);
   MOPPE_CHECK (refined_rmse < 1.0f * u::m);
   MOPPE_CHECK (channel_offset < 5.0f * u::m);
+}
+
+MOPPE_TEST (fine_terrain_cache_streams_and_reloads) {
+  // 1024 x 1024 coarse grid (16 x 16 tiles of 64x64 coarse -> 256x256 fine)
+  // at 10 m spacing (~10.24 km torus), larger than the 8x8 toroidal window
+  // so moving focus forces genuine eviction and deterministic reload.
+  constexpr std::size_t coarse_n = 1024;
+  const meters_t spacing = 10.0f * u::m;
+  const TerrainDomain coarse_domain (coarse_n, coarse_n, spacing, spacing);
+  MOPPE_CHECK (wants_fine_terrain_refinement (coarse_domain));
+
+  const TerrainDomain fine_10km (
+    4096, 4096, 2.44140625f * u::m, 2.44140625f * u::m);
+  if (!environment ("MOPPE_FINE_TERRAIN"))
+    MOPPE_CHECK (!wants_fine_terrain_refinement (fine_10km));
+
+  map::SurfaceGeometry surface (coarse_domain);
+  auto& hcol = spatial::get<surface_elevation> (surface);
+  const radians_t two_pi = 2.0f * std::numbers::pi_v<float> * u::rad;
+  for (std::size_t z = 0; z < coarse_n; ++z)
+    for (std::size_t x = 0; x < coarse_n; ++x) {
+      const proportion_t fx = (float (x) / float (coarse_n)) * proportion[one];
+      const proportion_t fz = (float (z) / float (coarse_n)) * proportion[one];
+      const meters_t h =
+        (120.0f +
+         45.0f * cr::sin ((two_pi * 3.0f * fx).numerical_value_in (u::rad)) *
+           cr::cos ((two_pi * 2.0f * fz).numerical_value_in (u::rad)) +
+         18.0f *
+           cr::sin (
+             (two_pi * (7.0f * fx + 5.0f * fz)).numerical_value_in (u::rad))) *
+        u::m;
+      hcol[z * coarse_n + x] = surface_elevation_point (h);
+    }
+
+  // Test compact log2 drainage encoding round-trip.
+  const square_meters_t cell_area = coarse_domain.cell_area ();
+  const std::uint8_t c1 = encode_coarse_drainage_log2 (cell_area, cell_area);
+  MOPPE_CHECK (c1 == 0);
+  const std::uint8_t c1000 =
+    encode_coarse_drainage_log2 (1024.0f * cell_area, cell_area);
+  const square_meters_t dec1000 =
+    decode_coarse_drainage_log2 (c1000, cell_area);
+  MOPPE_CHECK (mp_units::abs (dec1000 - 1024.0f * cell_area) <
+               80.0f * cell_area);
+
+  TileRefinementParameters params;
+  params.steps = iteration_count (3);
+  FineTerrainCache cache (coarse_domain, hcol, params);
+  MOPPE_CHECK (cache.active ());
+
+  const plan_position_t focus_a = plan_position (320.0f * u::m, 320.0f * u::m);
+  cache.prime_around (focus_a, 1);
+
+  // Drain all ready tiles from prime_around (3x3 = 9 tiles) and verify
+  // window valid mask marks them active.
+  FineTerrainCache::ReadyTile ready;
+  int uploaded = 0;
+  std::vector<SurfaceElevation> tile00_first;
+  while (cache.pop_ready_gpu_tile (ready)) {
+    ++uploaded;
+    if (ready.tx == 0 && ready.tz == 0)
+      tile00_first = ready.heights;
+  }
+  MOPPE_CHECK (uploaded >= 9);
+  MOPPE_CHECK (tile00_first.size () ==
+               FineTerrainCache::tile_fine * FineTerrainCache::tile_fine);
+  const auto win_a = cache.window_state ();
+  MOPPE_CHECK (win_a.window_side == FineTerrainCache::window_tiles);
+  const int set_bits =
+    std::popcount (win_a.valid_mask[0]) + std::popcount (win_a.valid_mask[1]) +
+    std::popcount (win_a.valid_mask[2]) + std::popcount (win_a.valid_mask[3]);
+  MOPPE_CHECK (set_bits >= 9);
+
+  // Verify exact centroid-aligned sample_height matches tile (0, 0) texels
+  // and matches mov::ground_height / mov::ground_normal when attached.
+  const plan_position_t probe = plan_position (205.0f * u::m, 185.0f * u::m);
+  const auto sampled_a = cache.sample_height (probe);
+  MOPPE_CHECK (sampled_a.has_value ());
+  const auto normal_a = cache.sample_normal (probe);
+  MOPPE_CHECK (normal_a.has_value ());
+  MOPPE_CHECK (std::abs (length (normal_a->numerical_value_in (one)) - 1.0f) <
+               1e-4f);
+
+  mov::attach_refinement (surface, &cache);
+  const SurfaceElevation phys_h = surface_elevation_point (
+    mov::ground_height (surface, 205.0f, 185.0f) * u::m);
+  const TerrainNormal phys_n =
+    mov::ground_normal (surface, 205.0f, 185.0f) * terrain_normal[one];
+  mov::attach_refinement (surface, nullptr);
+  MOPPE_CHECK (mp_units::abs (quantity_cast<isq::length> (
+                 phys_h - *sampled_a)) < 1e-4f * u::m);
+  MOPPE_CHECK (length (phys_n.numerical_value_in (one) -
+                       normal_a->numerical_value_in (one)) < 1e-4f);
+
+  // Move focus half a torus away to evict tile (0, 0), then return and verify
+  // bit-identical reload.
+  const plan_position_t far_away =
+    plan_position (5120.0f * u::m, 5120.0f * u::m);
+  cache.update_focus (far_away);
+  MOPPE_CHECK (!cache.sample_height (probe).has_value ());
+
+  cache.prime_around (focus_a, 1);
+  std::vector<SurfaceElevation> tile00_reloaded;
+  while (cache.pop_ready_gpu_tile (ready)) {
+    if (ready.tx == 0 && ready.tz == 0)
+      tile00_reloaded = ready.heights;
+  }
+  MOPPE_CHECK (tile00_reloaded == tile00_first);
+  const auto sampled_reloaded = cache.sample_height (probe);
+  MOPPE_CHECK (sampled_reloaded.has_value ());
+  MOPPE_CHECK (*sampled_reloaded == *sampled_a);
 }

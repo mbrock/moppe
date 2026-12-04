@@ -354,6 +354,7 @@ set(MOPPE_TERRAIN_SOURCES
   moppe/terrain/waterline.cc
   moppe/terrain/sediment_transport.cc
   moppe/terrain/stream_power_evolution.cc
+  moppe/terrain/fine_terrain_cache.cc
   moppe/terrain/tile_refinement.cc
   moppe/terrain/trail.cc
   moppe/terrain/roads.cc

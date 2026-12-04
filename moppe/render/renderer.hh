@@ -413,6 +413,29 @@ namespace moppe {
                                     int,
                                     std::span<const std::uint8_t>) {}
 
+      // Toroidal 8x8 window of 4x-refined fine height tiles (256x256 R32F
+      // each) layered over the coarse terrain grid near the camera.
+      struct FineTerrainWindow {
+        int origin_tx = 0;
+        int origin_tz = 0;
+        int tile_coarse_cells = 64;
+        int window_side = 0; // 0 disables fine terrain lookup
+        std::array<std::uint16_t, 4> valid_mask {};
+      };
+      virtual void set_fine_terrain_window (const FineTerrainWindow& window) {
+        (void)window;
+      }
+      virtual void upload_fine_terrain_tile (
+        int slot_x,
+        int slot_z,
+        int tile_side,
+        std::span<const terrain::SurfaceElevation> heights) {
+        (void)slot_x;
+        (void)slot_z;
+        (void)tile_side;
+        (void)heights;
+      }
+
       // The built roads exactly (terrain::RoadSurface), for the near ground:
       // its segment rows and bucket index as RoadSurface lays them out, the
       // bucket grid's size (it divides the world's period evenly), and the

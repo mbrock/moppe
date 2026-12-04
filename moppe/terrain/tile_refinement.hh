@@ -5,6 +5,7 @@
 #include <moppe/terrain/lithology.hh>
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <vector>
 
@@ -74,15 +75,33 @@ namespace moppe::terrain {
                             bool pin_edges,
                             std::span<SurfaceElevation> fine_heights);
 
+  // Whether a coarse world domain should enable on-demand fine terrain tile
+  // refinement (Option A: coarse spacing > 3 m, or forced via
+  // MOPPE_FINE_TERRAIN=1 / disabled via MOPPE_FINE_TERRAIN=0).
+  bool wants_fine_terrain_refinement (const TerrainDomain& coarse_domain);
+
+  // Encodes coarse contributing area relative to `coarse_cell_area` as a
+  // 1-byte log2 code (0 = <= 1x cell area, step = 2^0.1 ≈ 7.2% up to 2^25.5x).
+  std::uint8_t encode_coarse_drainage_log2 (square_meters_t area,
+                                            square_meters_t coarse_cell_area);
+
+  // Decodes a 1-byte log2 coarse contributing area code back to square metres.
+  square_meters_t
+  decode_coarse_drainage_log2 (std::uint8_t code,
+                               square_meters_t coarse_cell_area);
+
   // Refines one coarse tile to fine resolution using bicubic initialization,
   // coarse-seeded upstream inflow, short constrained stream-power incision and
   // hillslope creep, pinned perimeter seams, and exact honesty projection.
+  // Accepts either exact coarse contributing areas or compact 1-byte log2
+  // codes (when `coarse_contributing_area` is empty).
   TileRefinementResult
   refine_tile (const TerrainDomain& coarse_domain,
                std::span<const SurfaceElevation> coarse_heights,
                const TileBounds& bounds,
                const TileRefinementParameters& parameters = {},
-               std::span<const square_meters_t> coarse_contributing_area = {});
+               std::span<const square_meters_t> coarse_contributing_area = {},
+               std::span<const std::uint8_t> coarse_drainage_log2 = {});
 }
 
 #endif

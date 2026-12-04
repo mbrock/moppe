@@ -111,6 +111,17 @@ namespace moppe::nhal::world {
     terrain_caster.label = "terrain shadow";
     m_shadow_pipeline = device.create_render_pipeline (terrain_caster);
 
+    RenderPipelineDesc fine_blit;
+    fine_blit.program = &shaders::fine_tile_blit::program;
+    fine_blit.vertex = s.fine_tile_blit[0];
+    fine_blit.fragment = s.fine_tile_blit[1];
+    fine_blit.color_count = 1;
+    fine_blit.color_formats[0] = Format::r32_float;
+    fine_blit.cull = Cull::none;
+    fine_blit.depth_write = false;
+    fine_blit.label = "fine terrain tile blit";
+    m_fine_blit = device.create_render_pipeline (fine_blit);
+
     const render::GroundDetail detail = render::make_ground_detail ();
     constexpr auto side = render::GroundDetail::size;
     const TextureDesc sheet { side,
@@ -139,6 +150,13 @@ namespace moppe::nhal::world {
     Device& device = m_frame.device ();
     m_params = params;
     m_snow_window = {};
+    m_fine_window = {};
+    m_pending_fine_tiles.clear ();
+    if (m_fine_heights) {
+      device.destroy (m_fine_heights);
+      m_fine_heights = {};
+    }
+    m_fine_initialized = false;
     const std::uint32_t w = params.width, h = params.height;
     for (Texture* t : { &m_heights, &m_normals })
       if (*t)
@@ -316,6 +334,83 @@ namespace moppe::nhal::world {
                       meters_value (z_of (origin)),
                       1.0f / meters_value (span),
                       meters_value (depth) };
+  }
+
+  void TerrainPass::set_fine_terrain_window (
+    const render::Renderer::FineTerrainWindow& window) {
+    m_fine_window = window;
+  }
+
+  void TerrainPass::upload_fine_terrain_tile (
+    int slot_x,
+    int slot_z,
+    int tile_side,
+    std::span<const terrain::SurfaceElevation> heights) {
+    if (tile_side <= 0 || heights.empty ())
+      return;
+    static_assert (sizeof (terrain::SurfaceElevation) == sizeof (float));
+    PendingFineTile tile;
+    tile.slot_x = slot_x;
+    tile.slot_z = slot_z;
+    tile.tile_side = tile_side;
+    tile.heights.resize (heights.size ());
+    for (std::size_t i = 0; i < heights.size (); ++i)
+      tile.heights[i] = terrain::surface_elevation_value (heights[i]);
+    m_pending_fine_tiles.push_back (std::move (tile));
+  }
+
+  void TerrainPass::flush_fine_tiles () {
+    if (m_pending_fine_tiles.empty ())
+      return;
+    Device& device = m_frame.device ();
+    const std::uint32_t tile_side =
+      static_cast<std::uint32_t> (m_pending_fine_tiles.front ().tile_side);
+    const std::uint32_t window_side =
+      static_cast<std::uint32_t> (std::max (m_fine_window.window_side, 8));
+    const std::uint32_t atlas_side = tile_side * window_side;
+    if (!m_fine_heights) {
+      m_fine_heights =
+        device.create_texture ({ atlas_side,
+                                 atlas_side,
+                                 Format::r32_float,
+                                 usage_render_target | usage_sampled,
+                                 1,
+                                 "fine terrain heights" });
+      m_fine_initialized = false;
+    }
+
+    RenderPassDesc pass;
+    pass.label = "fine terrain tile upload";
+    pass.color_count = 1;
+    pass.colors[0] = { m_fine_heights,
+                       m_fine_initialized ? Load::load : Load::clear,
+                       Store::store,
+                       { 0, 0, 0, 0 } };
+    pass.waits[0] = { Stage::vertex | Stage::fragment | Stage::compute,
+                      Stage::fragment };
+    pass.wait_count = 1;
+    device.begin_render_pass (pass);
+    device.set_viewport (0.0f, 0.0f, float (atlas_side), float (atlas_side));
+    device.set_pipeline (m_fine_blit);
+    for (const PendingFineTile& tile : m_pending_fine_tiles) {
+      shaders::fine_tile_blit::Blit blit {};
+      blit.rect = { float (tile.slot_x * tile.tile_side),
+                    float (tile.slot_z * tile.tile_side),
+                    float (tile.tile_side),
+                    float (atlas_side) };
+      device.set_uniforms (0, blit);
+      device.set_buffer (1,
+                         device.upload (std::span<const float> (tile.heights)));
+      device.draw (6);
+    }
+    device.end_render_pass ();
+    m_fine_initialized = true;
+    m_pending_fine_tiles.clear ();
+    // Refresh the camera-local material cache rings so macro normals, slopes,
+    // cliffs, and snow accumulation pick up the newly refined tile detail,
+    // without touching the global 1024x1024 map or horizon GI.
+    for (CacheLevel& lvl : m_cache_levels)
+      lvl.valid = false;
   }
 
   void TerrainPass::set_roads (const render::Renderer::RoadSetup& setup) {
@@ -647,6 +742,7 @@ namespace moppe::nhal::world {
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, terrain_block (stand, water));
     bind_ground_textures (stand);
+    device.set_texture (2, fine_heights ());
     bind_roads ();
     device.set_buffer (
       5, device.upload (std::span<const std::array<float, 4>> (strips)));
@@ -699,6 +795,7 @@ namespace moppe::nhal::world {
     device.set_buffer (0, caster_block);
     device.set_uniforms (1, terrain_block (stand, water));
     device.set_texture (0, m_heights);
+    device.set_texture (2, fine_heights ());
     const auto& t = m_params;
     const int chunks_x = t.width / chunk_cells;
     const int chunks_z = t.height / chunk_cells;
@@ -745,6 +842,7 @@ namespace moppe::nhal::world {
     device.set_uniforms (5, terrain_cache_block ());
     device.set_texture (0, m_heights);
     device.set_texture (1, m_normals);
+    device.set_texture (2, fine_heights ());
     device.set_texture (3, m_detail);
     device.set_texture (4, m_cache_atlas[0]);
     device.set_texture (5, m_cache_atlas[1]);
@@ -955,6 +1053,16 @@ namespace moppe::nhal::world {
       std::clamp (m_frame.params ().rain.numerical_value_in (one), 0.0f, 1.0f),
       0
     };
+    const bool fine_ready = m_fine_heights && m_fine_window.window_side > 0;
+    terrain.fine_window = { float (m_fine_window.origin_tx),
+                            float (m_fine_window.origin_tz),
+                            float (m_fine_window.tile_coarse_cells),
+                            fine_ready ? float (m_fine_window.window_side)
+                                       : 0.0f };
+    terrain.fine_mask = { float (m_fine_window.valid_mask[0]),
+                          float (m_fine_window.valid_mask[1]),
+                          float (m_fine_window.valid_mask[2]),
+                          float (m_fine_window.valid_mask[3]) };
     return terrain;
   }
 

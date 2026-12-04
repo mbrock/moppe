@@ -1,4 +1,5 @@
 #include <moppe/game/world_cache.hh>
+#include <moppe/terrain/tile_refinement.hh>
 
 #include <moppe/game/land.hh>
 #include <moppe/game/memory_report.hh>
@@ -950,6 +951,8 @@ namespace moppe::game {
       if (topology_ok)
         roads_ok = read_roads (topology, roads, cells);
     });
+    const bool load_coarse_drainage =
+      play_only && terrain::wants_fine_terrain_refinement (domain);
     if (!play_only) {
       load_tasks.emplace_back ([&] {
         flood_surface = read_field<terrain::FloodSurface> (
@@ -962,6 +965,14 @@ namespace moppe::game {
       load_tasks.emplace_back ([&] {
         trail_use = read_field<terrain::TrailUseMap> (
           file_in (directory, "trail-use.arrows"), domain);
+      });
+    } else if (load_coarse_drainage) {
+      load_tasks.emplace_back ([&] {
+        constexpr std::uint64_t area_only_mask =
+          std::uint64_t { 1 }
+          << terrain::DrainageReadings::spec_index<terrain::contributing_area>;
+        drainage_readings = read_field<terrain::DrainageReadings> (
+          file_in (directory, "drainage.arrows"), domain, area_only_mask);
       });
     }
     load_tasks.emplace_back ([&] {
@@ -983,6 +994,8 @@ namespace moppe::game {
         return rejected ("drainage.arrows");
       drainage.readings = std::move (*drainage_readings);
       log_memory_phase ("cache.drainage");
+    } else if (load_coarse_drainage && drainage_readings) {
+      drainage.readings = std::move (*drainage_readings);
     }
 
     if (!water)

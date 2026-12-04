@@ -43,6 +43,7 @@
 #include <moppe/game/wildfire.hh>
 #include <moppe/game/world_loading.hh>
 #include <moppe/game/world_places.hh>
+#include <moppe/terrain/fine_terrain_cache.hh>
 
 #include <atomic>
 
@@ -321,6 +322,7 @@ namespace moppe {
       WaterfallSurface m_waterfall_surface;
       BridgeSurface m_bridges;
       Terrain m_terrain;
+      std::unique_ptr<terrain::FineTerrainCache> m_fine_terrain;
       meters_t m_land_relief = 1.0f * u::m;
       SnowPack::Key m_snow_origin {};
       std::uint64_t m_snow_revision {};

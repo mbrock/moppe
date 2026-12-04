@@ -28,8 +28,33 @@ namespace moppe {
       m_wildfire.light_scene (frame, frame.lighting.time, places_period ());
       // A cut is a new view: the temporal history of the last one would
       // only smear into it.
-      if (m_opening.take_cut () || std::exchange (m_teleport_cut, false))
+      const bool teleport_cut = std::exchange (m_teleport_cut, false);
+      if (m_opening.take_cut () || teleport_cut)
         r.reset_temporal_state ();
+      if (m_fine_terrain) {
+        if (teleport_cut)
+          m_fine_terrain->prime_around (plan (frame.camera.position), 1);
+        else
+          m_fine_terrain->update_focus (plan (frame.camera.position));
+        terrain::FineTerrainCache::ReadyTile ready;
+        const int budget = teleport_cut ? 9 : 2;
+        for (int i = 0;
+             i < budget && m_fine_terrain->pop_ready_gpu_tile (ready);
+             ++i)
+          r.upload_fine_terrain_tile (
+            ready.slot_x,
+            ready.slot_z,
+            static_cast<int> (terrain::FineTerrainCache::tile_fine),
+            ready.heights);
+        const auto win = m_fine_terrain->window_state ();
+        r.set_fine_terrain_window ({
+          .origin_tx = win.origin_tx,
+          .origin_tz = win.origin_tz,
+          .tile_coarse_cells = win.tile_coarse_cells,
+          .window_side = win.window_side,
+          .valid_mask = win.valid_mask,
+        });
+      }
 
       const bool captured =
         m_capture.before_frame (r,

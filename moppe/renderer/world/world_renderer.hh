@@ -53,6 +53,12 @@ namespace moppe::nhal::world {
                           meters_t depth,
                           int side,
                           std::span<const std::uint8_t> pixels) override;
+    void set_fine_terrain_window (const FineTerrainWindow& window) override;
+    void upload_fine_terrain_tile (
+      int slot_x,
+      int slot_z,
+      int tile_side,
+      std::span<const terrain::SurfaceElevation> heights) override;
     void
     set_boulders (const render::BoulderSetup& setup,
                   std::span<const render::BoulderInstance> instances) override;

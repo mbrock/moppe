@@ -96,6 +96,19 @@ namespace moppe::nhal::world {
     m_terrain.set_snow_relief (origin, span, depth, side, pixels);
   }
 
+  void
+  WorldRenderer::set_fine_terrain_window (const FineTerrainWindow& window) {
+    m_terrain.set_fine_terrain_window (window);
+  }
+
+  void WorldRenderer::upload_fine_terrain_tile (
+    int slot_x,
+    int slot_z,
+    int tile_side,
+    std::span<const terrain::SurfaceElevation> heights) {
+    m_terrain.upload_fine_terrain_tile (slot_x, slot_z, tile_side, heights);
+  }
+
   void WorldRenderer::set_boulders (
     const render::BoulderSetup& setup,
     std::span<const render::BoulderInstance> instances) {
@@ -132,6 +145,7 @@ namespace moppe::nhal::world {
 
     m_post.update_half_dimensions ();
     m_terrain.clear_chunks ();
+    m_terrain.flush_fine_tiles ();
     m_terrain.update_gi (m_forest.closure ());
     m_frame.set_world_lighting (m_terrain.world_lighting (m_forest.closure ()));
     m_terrain.update_cache (m_forest.stand_info (), m_water.water_info ());

@@ -8,6 +8,7 @@
 #include <moppe/terrain/moisture.hh>
 #include <moppe/terrain/readings.hh>
 #include <moppe/terrain/river.hh>
+#include <moppe/terrain/tile_refinement.hh>
 #include <moppe/terrain/waterline.hh>
 
 #include <algorithm>
@@ -510,6 +511,27 @@ namespace moppe::game {
     install (readings, std::move (disturbance));
   }
 
+  void GeneratedWorld::capture_coarse_drainage () {
+    if (!m_coarse_drainage_log2.empty () || !m_build || !m_build->hydrology)
+      return;
+    const terrain::TerrainDomain& domain = m_surface.domain ();
+    if (!terrain::wants_fine_terrain_refinement (domain))
+      return;
+    const auto& drainage =
+      std::get<terrain::DrainageGraph> (*m_build->hydrology);
+    const auto areas = drainage.contributing_areas ();
+    if (areas.size () != domain.size ())
+      return;
+    const square_meters_t cell_area = domain.cell_area ();
+    m_coarse_drainage_log2.resize (areas.size ());
+    parallel_for (
+      areas.size (), 16384, [&] (std::size_t begin, std::size_t end) {
+        for (std::size_t i = begin; i < end; ++i)
+          m_coarse_drainage_log2[i] =
+            terrain::encode_coarse_drainage_log2 (areas[i], cell_area);
+      });
+  }
+
   void GeneratedWorld::trim_for_play () {
     if (!m_build)
       return;
@@ -517,6 +539,7 @@ namespace moppe::game {
       std::remove_reference_t<decltype (column)> ().swap (column);
     };
     if (m_build->hydrology) {
+      capture_coarse_drainage ();
       const auto bodies = lake_census ().water_bodies ();
       m_runtime_bodies.assign (bodies.begin (), bodies.end ());
       m_runtime_rivers =
@@ -543,6 +566,7 @@ namespace moppe::game {
       std::remove_reference_t<decltype (column)> ().swap (column);
     };
     if (m_build->hydrology) {
+      capture_coarse_drainage ();
       const auto bodies = lake_census ().water_bodies ();
       m_runtime_bodies.assign (bodies.begin (), bodies.end ());
       m_runtime_rivers =

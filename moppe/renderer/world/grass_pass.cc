@@ -204,6 +204,7 @@ namespace moppe::nhal::world {
     terrain.bind_roads (5);
     device.set_texture (0, terrain.heights ());
     device.set_texture (1, terrain.normals ());
+    device.set_texture (2, terrain.fine_heights ());
     device.set_texture (6, terrain.landscape ());
     device.set_texture (7, terrain.ground ());
     device.set_texture (
@@ -249,7 +250,7 @@ namespace moppe::nhal::world {
     // The canopy first: translucent, it blends over the ground it sits on,
     // and the blades it hands over to stand in it.
     draw_sward (terrain, stand, water);
-    draw_blades (params, terrain, stand);
+    draw_blades (params, terrain, stand, water);
   }
 
   void GrassPass::draw_sward (TerrainPass& terrain,
@@ -271,7 +272,8 @@ namespace moppe::nhal::world {
 
   void GrassPass::draw_blades (const render::UndergrowthParams& params,
                                TerrainPass& terrain,
-                               const TerrainStandInfo& stand) {
+                               const TerrainStandInfo& stand,
+                               const TerrainWaterInfo& water) {
     Device& device = m_frame.device ();
     shaders::grass::Grass grass = m_block;
     grass.interaction =
@@ -281,7 +283,9 @@ namespace moppe::nhal::world {
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, grass);
     device.set_buffer (2, m_tiles);
+    device.set_uniforms (4, terrain.terrain_block (stand, water));
     terrain.bind_ground_textures (stand);
+    device.set_texture (2, terrain.fine_heights ());
     m_frame.bind_world_gi (13, 14, 15);
     const float tiles = grass.window[2] * grass.window[2];
     for (std::uint32_t c = 0; c < grass_classes; ++c) {

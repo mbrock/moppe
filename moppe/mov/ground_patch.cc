@@ -9,10 +9,33 @@
 
 namespace moppe::mov {
   namespace {
+    const map::SurfaceGeometry* refinement_surface = nullptr;
+    const terrain::FineTerrainCache* the_refinement = nullptr;
     const map::SurfaceGeometry* roads_surface = nullptr;
     const terrain::RoadSurface* the_roads = nullptr;
     const map::SurfaceGeometry* ice_surface = nullptr;
     IceHeightFn the_ice {};
+
+    terrain::SurfaceElevation
+    base_elevation (const map::SurfaceGeometry& surface, plan_position_t at) {
+      if (&surface == refinement_surface && the_refinement) {
+        if (const auto refined = the_refinement->sample_height (at))
+          return *refined;
+      }
+      return spatial::sample<terrain::surface_elevation> (
+        surface, at_height (at, 0.f * u::m));
+    }
+  }
+
+  void attach_refinement (const map::SurfaceGeometry& surface,
+                          const terrain::FineTerrainCache* cache) {
+    refinement_surface = cache ? &surface : nullptr;
+    the_refinement = cache;
+  }
+
+  const terrain::FineTerrainCache*
+  attached_refinement (const map::SurfaceGeometry& surface) {
+    return &surface == refinement_surface ? the_refinement : nullptr;
   }
 
   void attach_roads (const map::SurfaceGeometry& surface,
@@ -37,17 +60,13 @@ namespace moppe::mov {
     if (&surface != ice_surface || !the_ice)
       return false;
     const plan_position_t pt = plan (at);
-    const terrain::SurfaceElevation field =
-      spatial::sample<terrain::surface_elevation> (surface,
-                                                   at_height (pt, 0.f * u::m));
+    const terrain::SurfaceElevation field = base_elevation (surface, pt);
     return the_ice (pt) > field;
   }
 
   float ground_height (const map::SurfaceGeometry& surface, float x, float z) {
     const plan_position_t at = moppe::plan_position (x, z);
-    const terrain::SurfaceElevation field =
-      spatial::sample<terrain::surface_elevation> (surface,
-                                                   at_height (at, 0.f * u::m));
+    const terrain::SurfaceElevation field = base_elevation (surface, at);
     terrain::SurfaceElevation h =
       &surface == roads_surface ? the_roads->ground (at, field) : field;
     if (&surface == ice_surface && the_ice) {
@@ -60,10 +79,9 @@ namespace moppe::mov {
 
   Vec3 ground_normal (const map::SurfaceGeometry& surface, float x, float z) {
     const position_t at = moppe::position (Vec3 (x, 0, z));
+    const plan_position_t pt = plan (at);
     if (&surface == ice_surface && the_ice) {
-      const plan_position_t pt = plan (at);
-      const terrain::SurfaceElevation field =
-        spatial::sample<terrain::surface_elevation> (surface, at);
+      const terrain::SurfaceElevation field = base_elevation (surface, pt);
       if (the_ice (pt) > field)
         return Vec3 (0, 1, 0);
     }
@@ -73,10 +91,8 @@ namespace moppe::mov {
       bool formed = false;
       const auto height = [&] (meters_t dx, meters_t dz) {
         const plan_position_t near =
-          moppe::plan_position (x_of (plan (at)) + dx, z_of (plan (at)) + dz);
-        const terrain::SurfaceElevation field =
-          spatial::sample<terrain::surface_elevation> (
-            surface, at_height (near, 0.f * u::m));
+          moppe::plan_position (x_of (pt) + dx, z_of (pt) + dz);
+        const terrain::SurfaceElevation field = base_elevation (surface, near);
         const terrain::SurfaceElevation bed = the_roads->ground (near, field);
         formed |= bed != field;
         return bed;
@@ -90,6 +106,10 @@ namespace moppe::mov {
           Vec3 ((across / (2.f * step)).numerical_value_in (one),
                 1.f,
                 (along / (2.f * step)).numerical_value_in (one)));
+    }
+    if (&surface == refinement_surface && the_refinement) {
+      if (const auto refined = the_refinement->sample_normal (pt))
+        return refined->numerical_value_in (one);
     }
     const auto normal =
       map::ground_normal_at (surface, at).numerical_value_in (one);
@@ -159,6 +179,9 @@ namespace moppe::mov {
     const int n = m_params.samples;
     m_column = column;
     m_row = row;
+    m_refinement_revision = &m_surface == refinement_surface && the_refinement
+                              ? the_refinement->revision ()
+                              : 0;
     std::vector<float> heights (n * n);
     float lowest = 1e30f, highest = -1e30f;
     for (int j = 0; j < n; ++j)
@@ -352,7 +375,11 @@ namespace moppe::mov {
                                        margin.numerical_value_in (one) * m_dx);
     const meters_t limit_z = std::min (m_params.recentre_distance,
                                        margin.numerical_value_in (one) * m_dz);
-    if (abs (x_of (off)) < limit_x && abs (z_of (off)) < limit_z)
+    const std::uint64_t rev = &m_surface == refinement_surface && the_refinement
+                                ? the_refinement->revision ()
+                                : 0;
+    if (rev == m_refinement_revision && abs (x_of (off)) < limit_x &&
+        abs (z_of (off)) < limit_z)
       return;
     int column = 0, row = 0;
     origin_for (p, column, row);

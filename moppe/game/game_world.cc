@@ -95,6 +95,9 @@ namespace moppe {
       // Keep the outgoing session and world alive until the new session has
       // bound to the completed world. The session owns every direct
       // terrain/surface borrower, so it must retire before its old world.
+      if (m_generated_world)
+        mov::attach_refinement (m_generated_world->surface (), nullptr);
+      m_fine_terrain.reset ();
       std::unique_ptr<GeneratedWorld> retired_world =
         std::move (m_generated_world);
       std::unique_ptr<GameSession> retired_session = std::move (m_session);
@@ -104,8 +107,28 @@ namespace moppe {
         surface (), terrain::surface_elevation_point (world ().water_level));
       m_snow_revision = 0;
       m_recipe = m_generated_world->recipe ();
-      // Before the session places anything: its bodies stand on the
-      // roads and on frozen high-elevation lake ice.
+      // Before the session places anything: its bodies stand on the refined
+      // surface (when active), on roads, and on frozen high-elevation lake ice.
+      m_generated_world->capture_coarse_drainage ();
+      if (terrain::wants_fine_terrain_refinement (surface ().domain ())) {
+        terrain::TileRefinementParameters refine_params;
+        const auto& evo = m_recipe.evolution ();
+        refine_params.reference_incision_rate = evo.reference_incision_rate;
+        refine_params.reference_area = evo.reference_area;
+        refine_params.area_exponent = evo.area_exponent;
+        refine_params.sea_level =
+          terrain::surface_elevation_point (m_recipe.water_datum ());
+        refine_params.lithology = evo.lithology;
+        m_fine_terrain = std::make_unique<terrain::FineTerrainCache> (
+          surface ().domain (),
+          spatial::get<terrain::surface_elevation> (surface ()),
+          refine_params,
+          m_generated_world->coarse_drainage_log2 ());
+        if (m_fine_terrain->active ())
+          mov::attach_refinement (surface (), m_fine_terrain.get ());
+        else
+          m_fine_terrain.reset ();
+      }
       mov::attach_roads (surface (), &m_generated_world->road_surface ());
       {
         const GeneratedWorld* gen = m_generated_world.get ();
@@ -459,6 +482,26 @@ namespace moppe {
       log_memory_phase ("activate.after_paint_map");
       log_memory_phase ("activate.before_upload_terrain");
       upload_world_terrain (r);
+      if (m_fine_terrain) {
+        m_fine_terrain->prime_around (plan (m_spawn_position), 1);
+        terrain::FineTerrainCache::ReadyTile ready;
+        while (m_fine_terrain->pop_ready_gpu_tile (ready))
+          r.upload_fine_terrain_tile (
+            ready.slot_x,
+            ready.slot_z,
+            static_cast<int> (terrain::FineTerrainCache::tile_fine),
+            ready.heights);
+        const auto win = m_fine_terrain->window_state ();
+        r.set_fine_terrain_window ({
+          .origin_tx = win.origin_tx,
+          .origin_tz = win.origin_tz,
+          .tile_coarse_cells = win.tile_coarse_cells,
+          .window_side = win.window_side,
+          .valid_mask = win.valid_mask,
+        });
+      } else {
+        r.set_fine_terrain_window ({});
+      }
       log_memory_phase ("activate.after_upload_terrain");
       m_generated_world->enter_play_fields ();
       log_memory_phase ("activate.after_enter_play_fields");

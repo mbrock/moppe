@@ -87,6 +87,7 @@ namespace moppe::mov {
     b3BodyId m_obstacles = b3_nullBodyId;
     b3HeightFieldData* m_height_field = nullptr;
     int m_column = 0, m_row = 0;
+    std::uint64_t m_refinement_revision = 0;
   };
 }
 

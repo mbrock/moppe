@@ -14,7 +14,9 @@
       (roads :vec4)                ; 0, buckets x, z, have roads
       (road-shape :vec4)           ; half width, shoulder, crown, blend
       (road-batter :vec4)          ; cut slope, fill slope, rain 0..1, 0
-      (snow-window :vec4))))       ; origin x,z, inverse span, relief metres
+      (snow-window :vec4)          ; origin x,z, inverse span, relief metres
+      (fine-window :vec4)          ; origin tx, tz, tile coarse (64), window (8 or 0)
+      (fine-mask :vec4))))         ; four 16-bit row masks for slots (sz*8+sx)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *chunk*
@@ -67,11 +69,143 @@
 (define-shader-function field-uv (xz lattice)
   (/ (* xz (swizzle lattice :xy)) (swizzle lattice :w)))
 
+;;; Whether coarse tile (TX, TZ) is inside the active toroidal fine window and
+;;; holds a refined tile.  MASK packs two 8-bit rows per float lane (0..65535).
+(define-shader-function fine-slot-valid (tx tz extent fine-win mask)
+  (let* ((wside (swizzle fine-win :w))
+         (tiles (/ extent (max (swizzle fine-win :z) 1.0)))
+         (rx (wrap (- tx (swizzle fine-win :x)) (swizzle tiles :x)))
+         (rz (wrap (- tz (swizzle fine-win :y)) (swizzle tiles :y)))
+         (inside (and (> wside 0.5) (< rx wside) (< rz wside)))
+         (sx (uint (wrap tx wside)))
+         (sz (uint (wrap tz wside)))
+         (word (if (< sz (uint 2))
+                   (uint (swizzle mask :x))
+                   (if (< sz (uint 4))
+                       (uint (swizzle mask :y))
+                       (if (< sz (uint 6))
+                           (uint (swizzle mask :z))
+                           (uint (swizzle mask :w))))))
+         (bit (+ (* (mod sz (uint 2)) (uint 8)) sx)))
+    (and inside (> (logand (shift-right word bit) (uint 1)) (uint 0)))))
+
+;;; Bilinear height from the streamed 4x fine height atlas when all four
+;;; bilinear corner texels sit inside valid refined tiles, falling back to the
+;;; coarse height grid otherwise.  Aligned with sample_coarse_bicubic's
+;;; centroid offset (fine = 4 * grid + 1.5).
+(define-shader-abstraction ground-height-between (heights fine-heights grid
+                                                  size)
+  `(let* ((ghb-size ,size)
+          (ghb-grid ,grid)
+          (ghb-wside (swizzle fine-window :w)))
+     (if (> ghb-wside 0.5)
+         (let* ((ghb-tile-fine (* (swizzle fine-window :z) 4.0))
+                (ghb-fine-extent (* ghb-size 4.0))
+                (ghb-fine (wrap (+ (* ghb-grid 4.0) (vec2 1.5 1.5))
+                                ghb-fine-extent))
+                (ghb-f0 (floor ghb-fine))
+                (ghb-frac (fract ghb-fine))
+                (ghb-f1 (wrap (+ ghb-f0 (vec2 1.0 1.0)) ghb-fine-extent))
+                (ghb-tx0 (floor (/ (swizzle ghb-f0 :x) ghb-tile-fine)))
+                (ghb-tz0 (floor (/ (swizzle ghb-f0 :y) ghb-tile-fine)))
+                (ghb-tx1 (floor (/ (swizzle ghb-f1 :x) ghb-tile-fine)))
+                (ghb-tz1 (floor (/ (swizzle ghb-f1 :y) ghb-tile-fine)))
+                (ghb-ok (and (fine-slot-valid ghb-tx0 ghb-tz0 ghb-size
+                                              fine-window fine-mask)
+                             (fine-slot-valid ghb-tx1 ghb-tz0 ghb-size
+                                              fine-window fine-mask)
+                             (fine-slot-valid ghb-tx0 ghb-tz1 ghb-size
+                                              fine-window fine-mask)
+                             (fine-slot-valid ghb-tx1 ghb-tz1 ghb-size
+                                              fine-window fine-mask))))
+           (if ghb-ok
+               (let* ((ghb-atlas (* ghb-wside ghb-tile-fine))
+                      (ghb-ax0 (uint (wrap (swizzle ghb-f0 :x) ghb-atlas)))
+                      (ghb-az0 (uint (wrap (swizzle ghb-f0 :y) ghb-atlas)))
+                      (ghb-ax1 (uint (wrap (swizzle ghb-f1 :x) ghb-atlas)))
+                      (ghb-az1 (uint (wrap (swizzle ghb-f1 :y) ghb-atlas)))
+                      (ghb-h00 (swizzle (texel-load ,fine-heights
+                                                    (uvec2 ghb-ax0 ghb-az0))
+                                        :x))
+                      (ghb-h10 (swizzle (texel-load ,fine-heights
+                                                    (uvec2 ghb-ax1 ghb-az0))
+                                        :x))
+                      (ghb-h01 (swizzle (texel-load ,fine-heights
+                                                    (uvec2 ghb-ax0 ghb-az1))
+                                        :x))
+                      (ghb-h11 (swizzle (texel-load ,fine-heights
+                                                    (uvec2 ghb-ax1 ghb-az1))
+                                        :x)))
+                 (mix (mix ghb-h00 ghb-h10 (swizzle ghb-frac :x))
+                      (mix ghb-h01 ghb-h11 (swizzle ghb-frac :x))
+                      (swizzle ghb-frac :y)))
+               (height-between ,heights ghb-grid ghb-size)))
+         (height-between ,heights ghb-grid ghb-size))))
+
+;;; Surface unit normal from the 4x fine height atlas via central differences
+;;; when all four stencil taps lie inside valid refined tiles, falling back to
+;;; the coarse normal texture otherwise.
+(define-shader-abstraction ground-normal-at (heights fine-heights normals
+                                             sampler grid size)
+  `(let* ((gna-size ,size)
+          (gna-grid ,grid)
+          (gna-wside (swizzle fine-window :w)))
+     (if (> gna-wside 0.5)
+         (let* ((gna-tile-fine (* (swizzle fine-window :z) 4.0))
+                (gna-fine-extent (* gna-size 4.0))
+                (gna-fm (wrap (+ (* (- gna-grid (vec2 0.25 0.25)) 4.0)
+                                 (vec2 1.5 1.5))
+                              gna-fine-extent))
+                (gna-fp (wrap (+ (* (+ gna-grid (vec2 0.25 0.25)) 4.0)
+                                 (vec2 1.5 1.5))
+                              gna-fine-extent))
+                (gna-tx0 (floor (/ (swizzle gna-fm :x) gna-tile-fine)))
+                (gna-tz0 (floor (/ (swizzle gna-fm :y) gna-tile-fine)))
+                (gna-tx1 (floor (/ (swizzle gna-fp :x) gna-tile-fine)))
+                (gna-tz1 (floor (/ (swizzle gna-fp :y) gna-tile-fine)))
+                (gna-ok (and (fine-slot-valid gna-tx0 gna-tz0 gna-size
+                                              fine-window fine-mask)
+                             (fine-slot-valid gna-tx1 gna-tz0 gna-size
+                                              fine-window fine-mask)
+                             (fine-slot-valid gna-tx0 gna-tz1 gna-size
+                                              fine-window fine-mask)
+                             (fine-slot-valid gna-tx1 gna-tz1 gna-size
+                                              fine-window fine-mask))))
+           (if gna-ok
+               (let* ((gna-hx0 (ground-height-between
+                                ,heights ,fine-heights
+                                (- gna-grid (vec2 0.25 0.0)) gna-size))
+                      (gna-hx1 (ground-height-between
+                                ,heights ,fine-heights
+                                (+ gna-grid (vec2 0.25 0.0)) gna-size))
+                      (gna-hz0 (ground-height-between
+                                ,heights ,fine-heights
+                                (- gna-grid (vec2 0.0 0.25)) gna-size))
+                      (gna-hz1 (ground-height-between
+                                ,heights ,fine-heights
+                                (+ gna-grid (vec2 0.0 0.25)) gna-size))
+                      (gna-dhdx (/ (* (- gna-hx1 gna-hx0) (swizzle scale :y))
+                                   (* 0.5 (swizzle scale :x))))
+                      (gna-dhdz (/ (* (- gna-hz1 gna-hz0) (swizzle scale :y))
+                                   (* 0.5 (swizzle scale :z)))))
+                 (normalize (vec3 (* -1.0 gna-dhdx) 1.0 (* -1.0 gna-dhdz))))
+               (normal-at ,normals ,sampler gna-grid gna-size)))
+         (normal-at ,normals ,sampler gna-grid gna-size))))
+
 ;;; The ground's height under a world point, bilinear between samples.
 (define-shader-abstraction sample-ground (heights xz lattice)
   `(* (height-between ,heights
                       (* ,xz (swizzle ,lattice :xy))
                       (vec2 (swizzle ,lattice :w) (swizzle ,lattice :w)))
+      (swizzle ,lattice :z)))
+
+;;; The ground's height under a world point, using the streamed fine atlas when
+;;; resident.
+(define-shader-abstraction sample-ground-fine (heights fine-heights xz lattice)
+  `(* (ground-height-between ,heights ,fine-heights
+                             (* ,xz (swizzle ,lattice :xy))
+                             (vec2 (swizzle ,lattice :w)
+                                   (swizzle ,lattice :w)))
       (swizzle ,lattice :z)))
 
 ;;; -- the roads ------------------------------------------------------------
@@ -226,7 +360,130 @@
     (* found (- 1.0 footpath)
        (- 1.0 (smoothstep tread (+ tread (swizzle shape :w)) (abs across))))))
 
+(define-shader-abstraction terrain-vertex-body (use-fine)
+  `(let* ((row-length (uint (swizzle placement :w)))
+          (stride (swizzle placement :z))
+          (grid (+ (swizzle placement :xy)
+                   (* (vec2 (float (mod vertex-index row-length))
+                            (float (/ vertex-index row-length)))
+                      stride)))
+          (extent (swizzle size :xy))
+          (field-height (if (< stride 1.0)
+                          ,(if use-fine
+                               `(ground-height-between heights fine-heights grid
+                                                       extent)
+                               `(height-between heights grid extent))
+                          (height-at heights grid extent)))
+          (own-normal ,(if use-fine
+                           `(if (< stride 1.0)
+                                (ground-normal-at heights fine-heights normals
+                                                  linear-repeat grid extent)
+                                (normal-at normals linear-repeat grid extent))
+                           `(normal-at normals linear-repeat grid extent)))
+          ;; The parent level's lattice cell and this vertex's place in it.
+          (parent (swizzle morph :z))
+          (cell (* (floor (/ grid parent)) parent))
+          (f (clamp (/ (- grid cell) parent) (vec2 0.0 0.0) (vec2 1.0 1.0)))
+          (ground-xz (+ (* grid (vec2 (swizzle scale :x) (swizzle scale :z)))
+                        (swizzle offset :xz)))
+          ;; In the near field, finer than the height field's samples, the
+          ;; built roads stand at their own exact heights.
+          (road-found (road-nearest road-segments road-index ground-xz
+                                    (< stride 1.0)))
+          (road (road-point road-segments road-index ground-xz road-found))
+          (road-weight (road-hold (road-point-found road)
+                                  (road-point-footpath road)
+                                  (road-point-across road) road-shape))
+          (from-camera (- ground-xz (swizzle camera-position :xz)))
+          ;; Where the road ribbon is laid over the tread the ground lies
+          ;; five centimetres under it, so that the ribbon, which is the
+          ;; surface there, never meets the ground's coarser facets: the
+          ;; middle of the tread, where the ribbon is never broken off, as
+          ;; far out as the ribbons are drawn.
+          (road-sink (* 0.05 road-weight
+                        (- 1.0 (smoothstep (- (swizzle road-shape :x) 1.0)
+                                           (- (swizzle road-shape :x) 0.4)
+                                           (abs (road-point-across road))))
+                        (- 1.0 (smoothstep 70.0 95.0
+                                           (sqrt (dot from-camera
+                                                      from-camera))))))
+          (own-height (mix field-height
+                           (/ (- (road-tread-height (road-point-centre road)
+                                                    (road-point-across road)
+                                                    road-shape)
+                                 road-sink)
+                              (swizzle scale :y))
+                           road-weight))
+          (morphing (* (step stride (- parent 0.001))
+                       (step (swizzle morph :x) (- (swizzle morph :y) 0.001))))
+          (blend (* morphing
+                    (smoothstep (swizzle morph :x) (swizzle morph :y)
+                                (sqrt (dot from-camera from-camera)))))
+          ;; Parent samples only contribute inside the geomorph band.
+          (h-parent (if (> blend 0.0)
+                        (on-lattice
+                          (height-at heights cell extent)
+                          (height-at heights (+ cell (vec2 parent 0.0)) extent)
+                          (height-at heights (+ cell (vec2 0.0 parent)) extent)
+                          (height-at heights (+ cell (vec2 parent parent)) extent)
+                          f)
+                        own-height))
+          (n-parent (if (> blend 0.0)
+                        (on-lattice
+                          (normal-at normals linear-repeat cell extent)
+                          (normal-at normals linear-repeat
+                                     (+ cell (vec2 parent 0.0)) extent)
+                          (normal-at normals linear-repeat
+                                     (+ cell (vec2 0.0 parent)) extent)
+                          (normal-at normals linear-repeat
+                                     (+ cell (vec2 parent parent)) extent)
+                          f)
+                        own-normal))
+          (height (mix own-height h-parent blend))
+          (normal (mix own-normal n-parent blend))
+          (elevation (* height (swizzle scale :y)))
+          (rise (/ (- elevation (swizzle relief :x)) (max 1.0 (swizzle relief :y))))
+          (mantle (only-where (> rise 0.50) 0.0
+                    (let* ((floor (sample-level ground linear-repeat
+                                                (/ (+ grid (vec2 0.5 0.5)) extent) 0.0)))
+                      (* (settled-powder rise normal floor)
+                         (swizzle (drift-profile ground-xz) :x)))))
+          (press (powder-height ground-xz))
+          (position (vec3 (swizzle ground-xz :x)
+                          (+ elevation (* (+ mantle press) (- 1.0 road-weight)))
+                          (swizzle ground-xz :y)))
+          (point (vec4 position 1.0))
+          (current (* view-proj point)))
+     (set-output clip-position (clip current (swizzle temporal :zw)))
+     (set-output world position)
+     (set-output surface-normal normal)
+     (set-output field-uv (/ grid extent))
+     (set-output here current)
+     (set-output then (* previous-view-proj point))))
+
 (define-shader terrain-vertex
+    (:stage :vertex
+     :inputs ((vertex-index :uint :built-in :vertex-index))
+     :outputs ((clip-position :vec4 :built-in :position)
+               (world :vec3 :location 0)
+               (surface-normal :vec3 :location 1)
+               (field-uv :vec2 :location 2)
+               (here :vec4 :location 3)
+               (then :vec4 :location 4))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (terrain :uniform-block :binding 1 :members #.*terrain*)
+                 (chunk :uniform-block :binding 2 :members #.*chunk*)
+                 (road-segments :storage-buffer :binding 3 :element :vec4)
+                 (road-index :storage-buffer :binding 4 :element :uint)
+                 (heights :texture-2d :binding 0)
+                 (normals :texture-2d :binding 1)
+                 (fine-heights :texture-2d :binding 2)
+                 (ground :texture-2d :binding 7)
+                 (snow-pack :texture-2d :binding 13)
+                 (linear-repeat :sampler :binding 1)))
+  (terrain-vertex-body t))
+
+(define-shader terrain-live-vertex
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index))
      :outputs ((clip-position :vec4 :built-in :position)
@@ -245,97 +502,7 @@
                  (ground :texture-2d :binding 7)
                  (snow-pack :texture-2d :binding 13)
                  (linear-repeat :sampler :binding 1)))
-  (let* ((row-length (uint (swizzle placement :w)))
-         (stride (swizzle placement :z))
-         (grid (+ (swizzle placement :xy)
-                  (* (vec2 (float (mod vertex-index row-length))
-                           (float (/ vertex-index row-length)))
-                     stride)))
-         (extent (swizzle size :xy))
-         (field-height (if (< stride 1.0)
-                         (height-between heights grid extent)
-                         (height-at heights grid extent)))
-         (own-normal (normal-at normals linear-repeat grid extent))
-         ;; The parent level's lattice cell and this vertex's place in it.
-         (parent (swizzle morph :z))
-         (cell (* (floor (/ grid parent)) parent))
-         (f (clamp (/ (- grid cell) parent) (vec2 0.0 0.0) (vec2 1.0 1.0)))
-         (ground-xz (+ (* grid (vec2 (swizzle scale :x) (swizzle scale :z)))
-                       (swizzle offset :xz)))
-         ;; In the near field, finer than the height field's samples, the
-         ;; built roads stand at their own exact heights.
-         (road-found (road-nearest road-segments road-index ground-xz
-                                   (< stride 1.0)))
-         (road (road-point road-segments road-index ground-xz road-found))
-         (road-weight (road-hold (road-point-found road)
-                                 (road-point-footpath road)
-                                 (road-point-across road) road-shape))
-         (from-camera (- ground-xz (swizzle camera-position :xz)))
-         ;; Where the road ribbon is laid over the tread the ground lies
-         ;; five centimetres under it, so that the ribbon, which is the
-         ;; surface there, never meets the ground's coarser facets: the
-         ;; middle of the tread, where the ribbon is never broken off, as
-         ;; far out as the ribbons are drawn.
-         (road-sink (* 0.05 road-weight
-                       (- 1.0 (smoothstep (- (swizzle road-shape :x) 1.0)
-                                          (- (swizzle road-shape :x) 0.4)
-                                          (abs (road-point-across road))))
-                       (- 1.0 (smoothstep 70.0 95.0
-                                          (sqrt (dot from-camera
-                                                     from-camera))))))
-         (own-height (mix field-height
-                          (/ (- (road-tread-height (road-point-centre road)
-                                                   (road-point-across road)
-                                                   road-shape)
-                                road-sink)
-                             (swizzle scale :y))
-                          road-weight))
-         (morphing (* (step stride (- parent 0.001))
-                      (step (swizzle morph :x) (- (swizzle morph :y) 0.001))))
-         (blend (* morphing
-                   (smoothstep (swizzle morph :x) (swizzle morph :y)
-                               (sqrt (dot from-camera from-camera)))))
-         ;; Parent samples only contribute inside the geomorph band.
-         (h-parent (if (> blend 0.0)
-                       (on-lattice
-                         (height-at heights cell extent)
-                         (height-at heights (+ cell (vec2 parent 0.0)) extent)
-                         (height-at heights (+ cell (vec2 0.0 parent)) extent)
-                         (height-at heights (+ cell (vec2 parent parent)) extent)
-                         f)
-                       own-height))
-         (n-parent (if (> blend 0.0)
-                       (on-lattice
-                         (normal-at normals linear-repeat cell extent)
-                         (normal-at normals linear-repeat
-                                    (+ cell (vec2 parent 0.0)) extent)
-                         (normal-at normals linear-repeat
-                                    (+ cell (vec2 0.0 parent)) extent)
-                         (normal-at normals linear-repeat
-                                    (+ cell (vec2 parent parent)) extent)
-                         f)
-                       own-normal))
-         (height (mix own-height h-parent blend))
-         (normal (mix own-normal n-parent blend))
-         (elevation (* height (swizzle scale :y)))
-         (rise (/ (- elevation (swizzle relief :x)) (max 1.0 (swizzle relief :y))))
-         (mantle (only-where (> rise 0.50) 0.0
-                   (let* ((floor (sample-level ground linear-repeat
-                                               (/ (+ grid (vec2 0.5 0.5)) extent) 0.0)))
-                     (* (settled-powder rise normal floor)
-                        (swizzle (drift-profile ground-xz) :x)))))
-         (press (powder-height ground-xz))
-         (position (vec3 (swizzle ground-xz :x)
-                         (+ elevation (* (+ mantle press) (- 1.0 road-weight)))
-                         (swizzle ground-xz :y)))
-         (point (vec4 position 1.0))
-         (current (* view-proj point)))
-    (set-output clip-position (clip current (swizzle temporal :zw)))
-    (set-output world position)
-    (set-output surface-normal normal)
-    (set-output field-uv (/ grid extent))
-    (set-output here current)
-    (set-output then (* previous-view-proj point))))
+  (terrain-vertex-body nil))
 
 ;;; -- the stand ------------------------------------------------------------
 ;;;
@@ -1361,10 +1528,20 @@
           ;; Lit and classified from the full-resolution normal, never the
           ;; lattice's, which changes with the level of detail; over a
           ;; road's tread, the road's own.
-          (field-normal (normalize
-                         (unpack-normal
-                          (swizzle (sample normals linear-repeat field-at)
-                                   :xy))))
+          (field-normal ,(if snap-height
+                             `(if (> (swizzle window :z) 0.0)
+                                  (ground-normal-at heights fine-heights normals
+                                                    linear-repeat
+                                                    (* ,field-uv extent) extent)
+                                  (normalize
+                                   (unpack-normal
+                                    (swizzle (sample normals linear-repeat
+                                                     field-at)
+                                             :xy))))
+                             `(normalize
+                               (unpack-normal
+                                (swizzle (sample normals linear-repeat field-at)
+                                         :xy)))))
           (normal (normalize (mix field-normal road-normal road-flat)))
           (have-fields (swizzle fields :x))
           (land (mix (vec4 0.5 0.0 0.0 0.0)
@@ -1810,6 +1987,7 @@
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (heights :texture-2d :binding 0)
                  (normals :texture-2d :binding 1)
+                 (fine-heights :texture-2d :binding 2)
                  (detail :texture-2d :binding 3)
                  (more-plants :texture-2d :binding 4)
                  (plants :texture-2d :binding 5)
@@ -1834,7 +2012,10 @@
                              span))
                        (* ring-uv period)))
          (baked-uv (/ baked-xz period))
-         (baked-y (* (height-between heights (* baked-uv extent) extent)
+         (baked-y (* (if (> span 0.0)
+                         (ground-height-between heights fine-heights
+                                                (* baked-uv extent) extent)
+                         (height-between heights (* baked-uv extent) extent))
                      (swizzle scale :y)))
          (dry (eval-dry-ground baked-xz baked-y baked-uv (swizzle slot :w)
                                (swizzle window :w) t))
@@ -1927,7 +2108,7 @@
   (shade-ground-live))
 
 (define-shader-program terrain-live
-  :vertex terrain-vertex
+  :vertex terrain-live-vertex
   :fragment terrain-live-fragment)
 
 ;;; -- the road ribbon --------------------------------------------------------
@@ -2112,19 +2293,62 @@
      :resources ((caster :uniform-block :binding 0 :members #.*caster*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (chunk :uniform-block :binding 2 :members #.*chunk*)
-                 (heights :texture-2d :binding 0)))
+                 (heights :texture-2d :binding 0)
+                 (fine-heights :texture-2d :binding 2)))
   (let* ((row-length (uint (swizzle placement :w)))
+         (stride (swizzle placement :z))
          (grid (+ (swizzle placement :xy)
                   (* (vec2 (float (mod vertex-index row-length))
                            (float (/ vertex-index row-length)))
-                     (swizzle placement :z))))
+                     stride)))
          (ground-xz (+ (* grid (vec2 (swizzle scale :x) (swizzle scale :z)))
                        (swizzle offset :xz)))
-         (height (height-at heights grid (swizzle size :xy)))
+         (extent (swizzle size :xy))
+         (height (if (<= stride 1.0)
+                     (ground-height-between heights fine-heights grid extent)
+                     (height-at heights grid extent)))
          (point (vec4 (swizzle ground-xz :x) (* height (swizzle scale :y))
                       (swizzle ground-xz :y) 1.0)))
     (set-output clip-position (clip (* light-view point) (vec2 0.0 0.0)))))
 
 (define-shader-program terrain-shadow
   :vertex terrain-shadow-vertex)
+
+;;; Blit one 256x256 refined fine height tile into its toroidal slot inside the
+;;; 2048x2048 R32F fine-heights atlas (zero CPU/GPU shared-texture hazard).
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *fine-blit*
+    '((rect :vec4)))) ; slot_px_x, slot_px_y, tile_side, atlas_side
+
+(define-shader fine-tile-blit-vertex
+    (:stage :vertex
+     :inputs ((vertex-index :uint :built-in :vertex-index))
+     :outputs ((clip-position :vec4 :built-in :position))
+     :resources ((blit :uniform-block :binding 0 :members #.*fine-blit*)))
+  (let* ((right (or (= vertex-index (uint 1)) (= vertex-index (uint 3))
+                    (= vertex-index (uint 4))))
+         (bottom (or (= vertex-index (uint 2)) (= vertex-index (uint 4))
+                     (= vertex-index (uint 5))))
+         (px (+ (swizzle rect :x) (if right (swizzle rect :z) 0.0)))
+         (py (+ (swizzle rect :y) (if bottom (swizzle rect :z) 0.0)))
+         (inv (/ 2.0 (swizzle rect :w)))
+         (nx (- (* px inv) 1.0))
+         (ny (- (* py inv) 1.0)))
+    (set-output clip-position (vec4 nx ny 0.0 1.0))))
+
+(define-shader fine-tile-blit-fragment
+    (:stage :fragment
+     :inputs ((pixel :vec4 :built-in :frag-coord))
+     :outputs ((color :vec4 :location 0))
+     :resources ((blit :uniform-block :binding 0 :members #.*fine-blit*)
+                 (samples :storage-buffer :binding 1 :element :float)))
+  (let* ((lx (- (uint (floor (swizzle pixel :x))) (uint (swizzle rect :x))))
+         (lz (- (uint (floor (swizzle pixel :y))) (uint (swizzle rect :y))))
+         (side (uint (swizzle rect :z)))
+         (h (buffer-element samples (+ (* lz side) lx))))
+    (set-output color (vec4 h 0.0 0.0 1.0))))
+
+(define-shader-program fine-tile-blit
+  :vertex fine-tile-blit-vertex
+  :fragment fine-tile-blit-fragment)
 

@@ -206,6 +206,12 @@ namespace moppe::game {
       return m_road_surface;
     }
 
+    void capture_coarse_drainage ();
+
+    const std::vector<std::uint8_t>& coarse_drainage_log2 () const noexcept {
+      return m_coarse_drainage_log2;
+    }
+
     const ForestPlan& forest () const noexcept {
       return m_forest;
     }
@@ -239,6 +245,7 @@ namespace moppe::game {
     std::optional<BuildFields> m_build;
     terrain::RiverNetwork m_runtime_rivers;
     std::vector<terrain::WaterBody> m_runtime_bodies;
+    std::vector<std::uint8_t> m_coarse_drainage_log2;
     std::optional<terrain::RuntimeWater> m_runtime_water;
     // The first five lanes feed wheel and snow physics. The other six
     // supply animals as they choose new pasture during play.
