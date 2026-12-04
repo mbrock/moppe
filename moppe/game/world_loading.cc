@@ -442,11 +442,18 @@ namespace moppe::game {
       disturb_surface (surface, recipe, water, roads, readings, &build_cache);
       log_memory_phase ("gen.disturb_surface");
 
-      state.report ("Planting the forests",
-                    "Choosing the persistent trees across the landscape");
-      ForestPlan forest = plan_global_forest (
-        surface, readings, water, recipe.seed ().value ^ 0xa34c91e5U);
-      log_memory_phase ("gen.forest_plan");
+      ForestPlan forest;
+      forest.period = spatial_extent_in_metres (
+        Vec3 (meters_value (surface.domain ().period_x ()),
+              0.0f,
+              meters_value (surface.domain ().period_z ())));
+      if (cache_load_mode != WorldCacheLoadMode::Play) {
+        state.report ("Planting the forests",
+                      "Choosing the persistent trees across the landscape");
+        forest = plan_global_forest (
+          surface, readings, water, recipe.seed ().value ^ 0xa34c91e5U);
+        log_memory_phase ("gen.forest_plan");
+      }
 
       std::unique_ptr<GeneratedWorld> world =
         std::make_unique<GeneratedWorld> (job.params,

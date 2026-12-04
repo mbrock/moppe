@@ -1,11 +1,17 @@
 #include <moppe/correct_math.hh>
 #include <moppe/game/boulders.hh>
+#include <moppe/game/generated_world.hh>
+#include <moppe/game/places.hh>
 #include <moppe/game/river_stones.hh>
 
 #include <moppe/gfx/signal.hh>
+#include <moppe/parallel.hh>
 #include <moppe/profile.hh>
+#include <moppe/terrain/fine_terrain_cache.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -545,6 +551,10 @@ namespace moppe::game {
   void BoulderLandscape::rebuild (render::Renderer& renderer,
                                   const BoulderPlan& plan) {
     MOPPE_PROFILE_ZONE ("BoulderLandscape::rebuild");
+    m_streaming = false;
+    m_resident_tiles.clear ();
+    m_physics_tiles.clear ();
+    m_river_tiles.clear ();
     std::vector<render::BoulderInstance> instances;
     instances.reserve (plan.sites.size ());
     m_colliders.clear ();
@@ -565,8 +575,774 @@ namespace moppe::game {
               << m_colliders.size () << " solid" << std::endl;
   }
 
+  namespace {
+    constexpr meters_t boulder_tile_target = 128.0f * u::m;
+    constexpr meters_t boulder_visual_load_radius = 768.0f * u::m;
+    constexpr meters_t boulder_visual_evict_radius = 1024.0f * u::m;
+    constexpr meters_t boulder_physics_load_radius = 384.0f * u::m;
+    constexpr meters_t boulder_physics_evict_radius = 512.0f * u::m;
+    constexpr meters_t boulder_teleport_prime_radius = 512.0f * u::m;
+
+    int boulder_tile_delta (int a, int b, int period) {
+      int d = a - b;
+      if (d > period / 2)
+        d -= period;
+      if (d < -period / 2)
+        d += period;
+      return d;
+    }
+
+    terrain::SurfaceElevation
+    stream_boulder_elevation (const map::SurfaceGeometry& surface,
+                              const terrain::FineTerrainCache* fine,
+                              const plan_position_t& at) {
+      if (fine) {
+        if (const auto h = fine->sample_height (at))
+          return *h;
+      }
+      return spatial::sample<terrain::surface_elevation> (surface,
+                                                          stone_probe (at));
+    }
+
+    terrain::TerrainNormal
+    stream_boulder_normal (const map::SurfaceGeometry& surface,
+                           const terrain::FineTerrainCache* fine,
+                           const plan_position_t& at) {
+      if (fine) {
+        if (const auto n = fine->sample_normal (at))
+          return *n;
+      }
+      const terrain::TerrainDomain& domain = surface.domain ();
+      const meters_t sx = domain.spacing_x ();
+      const meters_t sz = domain.spacing_z ();
+      const auto h = [&] (meters_t px, meters_t pz) {
+        return spatial::sample<terrain::surface_elevation> (
+          surface, stone_probe (plan_position (px, pz)));
+      };
+      const meters_t x = x_of (at);
+      const meters_t z = z_of (at);
+      const grade_t dx = quantity_cast<grade> (
+        quantity_cast<isq::length> (h (x + sx, z) - h (x - sx, z)) /
+        (2.0f * sx));
+      const grade_t dz = quantity_cast<grade> (
+        quantity_cast<isq::length> (h (x, z + sz) - h (x, z - sz)) /
+        (2.0f * sz));
+      const Vec3 n = normalized (Vec3 (
+        -dx.numerical_value_in (one), 1.0f, -dz.numerical_value_in (one)));
+      return n * terrain::terrain_normal[one];
+    }
+
+    terrain::WaterlineDistance
+    sample_waterline (const GeneratedWorld& generated,
+                      const plan_position_t& at) {
+      const terrain::TerrainDomain& domain = generated.surface ().domain ();
+      return spatial::sample_field (
+        domain, stone_probe (at), [&] (terrain::TerrainIndex site) {
+          return generated.waterline_at_cell (site);
+        });
+    }
+  }
+
+  void BoulderLandscape::set_river_stones (RiverStones river,
+                                           spatial_extent_t period) {
+    m_river_tiles.clear ();
+    m_period = period;
+    const meters_t width = extent_value (period)[0] * u::m;
+    const meters_t depth = extent_value (period)[2] * u::m;
+    if (width <= 0.0f * u::m || depth <= 0.0f * u::m)
+      return;
+    m_tiles_x =
+      std::max (1,
+                static_cast<int> (std::ceil (
+                  (width / boulder_tile_target).numerical_value_in (one))));
+    m_tiles_z =
+      std::max (1,
+                static_cast<int> (std::ceil (
+                  (depth / boulder_tile_target).numerical_value_in (one))));
+    const meters_t tile_w = width / static_cast<float> (m_tiles_x);
+    const meters_t tile_d = depth / static_cast<float> (m_tiles_z);
+    for (BoulderSite& site : river.sites) {
+      const plan_position_t at = plan (site.centre);
+      const int tx =
+        terrain::wrap_index (static_cast<int> (std::floor (
+                               (x_of (at) / tile_w).numerical_value_in (one))),
+                             m_tiles_x);
+      const int tz =
+        terrain::wrap_index (static_cast<int> (std::floor (
+                               (z_of (at) / tile_d).numerical_value_in (one))),
+                             m_tiles_z);
+      m_river_tiles[tile_key (tx, tz)].push_back (site);
+    }
+  }
+
+  bool BoulderLandscape::tile_is_fine (int tx, int tz) const {
+    if (!m_ctx.fine_terrain || m_tiles_x <= 0 || m_tiles_z <= 0)
+      return false;
+    const meters_t width = extent_value (m_period)[0] * u::m;
+    const meters_t depth = extent_value (m_period)[2] * u::m;
+    const plan_position_t centre =
+      plan_position ((static_cast<float> (tx) + 0.5f) *
+                       (width / static_cast<float> (m_tiles_x)),
+                     (static_cast<float> (tz) + 0.5f) *
+                       (depth / static_cast<float> (m_tiles_z)));
+    return m_ctx.fine_terrain->sample_height (centre).has_value ();
+  }
+
+  void BoulderLandscape::plan_tile (
+    int tx,
+    int tz,
+    std::vector<render::BoulderInstance>& out_instances,
+    std::vector<mov::Trunk>* out_colliders) const {
+    out_instances.clear ();
+    if (out_colliders)
+      out_colliders->clear ();
+    if (!m_ctx.generated || m_tiles_x <= 0 || m_tiles_z <= 0 ||
+        m_ctx.land_relief <= 0.0f * u::m)
+      return;
+    const GeneratedWorld& generated = *m_ctx.generated;
+    const map::SurfaceGeometry& surface = generated.surface ();
+    const terrain::TerrainDomain& domain = surface.domain ();
+    const terrain::WaterView water = generated.water_view ();
+    const meters_t width = domain.period_x ();
+    const meters_t depth = domain.period_z ();
+    if (width <= 0.0f * u::m || depth <= 0.0f * u::m)
+      return;
+
+    const int wx_tile = terrain::wrap_index (tx, m_tiles_x);
+    const int wz_tile = terrain::wrap_index (tz, m_tiles_z);
+    const meters_t tile_w = width / static_cast<float> (m_tiles_x);
+    const meters_t tile_d = depth / static_cast<float> (m_tiles_z);
+    const meters_t x_lo = static_cast<float> (wx_tile) * tile_w;
+    const meters_t x_hi = static_cast<float> (wx_tile + 1) * tile_w;
+    const meters_t z_lo = static_cast<float> (wz_tile) * tile_d;
+    const meters_t z_hi = static_cast<float> (wz_tile + 1) * tile_d;
+
+    // Local 8 m dilation of running water covering only this tile + halo.
+    const int d_w = static_cast<int> (domain.width ());
+    const int d_h = static_cast<int> (domain.height ());
+    const int reach =
+      std::max (1,
+                static_cast<int> (std::ceil (
+                  8.0f / domain.spacing_x ().numerical_value_in (u::m))));
+    const int pad = reach + 3;
+    const int cx0 = static_cast<int> (std::floor (
+                      (x_lo / domain.spacing_x ()).numerical_value_in (one))) -
+                    pad;
+    const int cx1 = static_cast<int> (std::ceil (
+                      (x_hi / domain.spacing_x ()).numerical_value_in (one))) +
+                    pad;
+    const int cz0 = static_cast<int> (std::floor (
+                      (z_lo / domain.spacing_z ()).numerical_value_in (one))) -
+                    pad;
+    const int cz1 = static_cast<int> (std::ceil (
+                      (z_hi / domain.spacing_z ()).numerical_value_in (one))) +
+                    pad;
+    const int span_x = std::max (1, cx1 - cx0 + 1);
+    const int span_z = std::max (1, cz1 - cz0 + 1);
+    const auto& ground_col = spatial::get<terrain::surface_elevation> (surface);
+    std::vector<std::uint8_t> running (
+      static_cast<std::size_t> (span_x) * span_z, 0);
+    for (int gz = 0; gz < span_z; ++gz) {
+      const int wz_cell = terrain::wrap_index (cz0 + gz, d_h);
+      const meters_t pz = static_cast<float> (wz_cell) * domain.spacing_z ();
+      for (int gx = 0; gx < span_x; ++gx) {
+        const int wx_cell = terrain::wrap_index (cx0 + gx, d_w);
+        const meters_t px = static_cast<float> (wx_cell) * domain.spacing_x ();
+        const terrain::SurfaceElevation g =
+          ground_col[static_cast<std::size_t> (wz_cell) * d_w + wx_cell];
+        const position_t probe = stone_probe (plan_position (px, pz));
+        const terrain::SurfaceElevation wl =
+          water.sample<terrain::surface_elevation> (probe);
+        if (wl <= g)
+          continue;
+        const Vec3 flow =
+          water.sample<terrain::water_velocity> (probe).numerical_value_in (
+            u::m / u::s);
+        if (flow[0] * flow[0] + flow[2] * flow[2] > 0.03f * 0.03f)
+          running[static_cast<std::size_t> (gz) * span_x + gx] = 1;
+      }
+    }
+    std::vector<std::uint8_t> rows_dilated (running.size (), 0);
+    std::vector<std::uint8_t> near_running (running.size (), 0);
+    for (int gz = 0; gz < span_z; ++gz)
+      for (int gx = 0; gx < span_x; ++gx)
+        if (running[static_cast<std::size_t> (gz) * span_x + gx])
+          for (int dx = std::max (0, gx - reach);
+               dx <= std::min (span_x - 1, gx + reach);
+               ++dx)
+            rows_dilated[static_cast<std::size_t> (gz) * span_x + dx] = 1;
+    for (int gz = 0; gz < span_z; ++gz)
+      for (int gx = 0; gx < span_x; ++gx)
+        if (rows_dilated[static_cast<std::size_t> (gz) * span_x + gx])
+          for (int dz = std::max (0, gz - reach);
+               dz <= std::min (span_z - 1, gz + reach);
+               ++dz)
+            near_running[static_cast<std::size_t> (dz) * span_x + gx] = 1;
+
+    const auto by_running = [&] (const plan_position_t& at) {
+      const int rx = static_cast<int> (std::lround (
+        (x_of (at) / domain.spacing_x ()).numerical_value_in (one)));
+      const int rz = static_cast<int> (std::lround (
+        (z_of (at) / domain.spacing_z ()).numerical_value_in (one)));
+      const int lx = rx - cx0;
+      const int lz = rz - cz0;
+      if (lx < 0 || lx >= span_x || lz < 0 || lz >= span_z)
+        return false;
+      return near_running[static_cast<std::size_t> (lz) * span_x + lx] != 0;
+    };
+
+    const auto read_ground = [&] (const plan_position_t& at) -> StoneGround {
+      const position_t where = stone_probe (at);
+      const terrain::SurfaceElevation elev =
+        stream_boulder_elevation (surface, m_ctx.fine_terrain, at);
+      const terrain::SurfaceElevation wl =
+        water.sample<terrain::surface_elevation> (where);
+      return {
+        .elevation = elev,
+        .normal = stream_boulder_normal (surface, m_ctx.fine_terrain, at),
+        .erosion = generated.reading<map::erosion_exposure> (where),
+        .deposition = generated.reading<map::deposition_cover> (where),
+        .forest = generated.reading<map::forest_cover> (where),
+        .moisture = generated.reading<map::surface_moisture> (where),
+        .trail = generated.reading<map::trail_influence> (where),
+        .home = generated.reading<map::home_base_influence> (where),
+        .waterline = sample_waterline (generated, at),
+        .water_depth = wl - elev,
+        .by_running_water = by_running (at),
+      };
+    };
+
+    const auto uphill_steepness = [&] (const StoneGround& ground,
+                                       const plan_position_t& at) {
+      const Vec3& normal = ground.normal.numerical_value_ref_in (one);
+      const float across = cr::hypot (normal[0], normal[2]);
+      if (across < 1e-3f)
+        return steepness_of (ground.normal);
+      constexpr meters_t reach_up = 12.0f * u::m;
+      const plan_direction_t uphill =
+        plan_unit_direction (Vec2 (-normal[0] / across, -normal[2] / across));
+      return steepness_of (stream_boulder_normal (
+        surface, m_ctx.fine_terrain, at + along (uphill, reach_up)));
+    };
+
+    const auto footprint_at = [&] (const StoneGround& ground,
+                                   const plan_position_t& at,
+                                   meters_t radius,
+                                   radians_t turn) -> StoneFootprint {
+      terrain::ElevationChange lowest = ground.elevation.delta_from_zero ();
+      terrain::ElevationChange sum = lowest;
+      terrain::ElevationChange deepest = ground.water_depth;
+      for (int k = 0; k < 4; ++k) {
+        const radians_t angle =
+          turn + 0.25f * boulder_tau * static_cast<float> (k);
+        const plan_position_t rim =
+          at +
+          plan_displacement (0.85f * radius * cr::cos (radians_value (angle)),
+                             0.85f * radius * cr::sin (radians_value (angle)));
+        if (generated.reading<map::trail_influence> (stone_probe (rim)) >
+            boulder_trail_tread)
+          return { .settled = {}, .clear = false };
+        const terrain::SurfaceElevation rim_elev =
+          stream_boulder_elevation (surface, m_ctx.fine_terrain, rim);
+        const terrain::ElevationChange height = rim_elev.delta_from_zero ();
+        lowest = std::min (lowest, height);
+        sum += height;
+        const terrain::SurfaceElevation rim_wl =
+          water.sample<terrain::surface_elevation> (stone_probe (rim));
+        deepest = std::max (deepest, rim_wl - rim_elev);
+      }
+      return { .settled =
+                 terrain::SurfaceElevation (0.5f * (lowest + 0.2f * sum)),
+               .clear = stone_breaks_water (radius, deepest) };
+    };
+
+    const terrain::RoadSurface& roads = generated.road_surface ();
+    const terrain::RoadFormation& road_form = roads.formation ();
+    const auto accept_site = [&] (const BoulderSite& site) {
+      if (!site.solid) {
+        if (m_ctx.places && cleared (*m_ctx.places, site.centre))
+          return;
+        const terrain::RoadSample road = roads.nearest (plan (site.centre));
+        if (road.found && road.kind == terrain::Road::Kind::Road &&
+            !road.bridge &&
+            abs (road.across) <
+              road_form.half_width + road_form.shoulder + site.radius)
+          return;
+      }
+      out_instances.push_back ({
+        .centre = site.centre,
+        .ground_normal = site.normal,
+        .radius = site.radius,
+        .moisture = site.moisture,
+        .seed = site.seed,
+      });
+      if (out_colliders &&
+          (site.solid || site.radius >= boulder_collider_radius))
+        out_colliders->push_back (boulder_collider (site));
+    };
+
+    // Full Nordic boulder spacing at every world extent.
+    const auto cells_count = [] (meters_t extent) {
+      return std::max<std::uint32_t> (
+        1,
+        static_cast<std::uint32_t> (std::round (
+          (extent / boulder_cell_spacing).numerical_value_in (one))));
+    };
+    const std::uint32_t cells_x = cells_count (width);
+    const std::uint32_t cells_z = cells_count (depth);
+    const meters_t cell_x = width / static_cast<float> (cells_x);
+    const meters_t cell_z = depth / static_cast<float> (cells_z);
+    const auto laps = [] (meters_t extent, meters_t patch) {
+      return std::max<std::uint32_t> (
+        1,
+        static_cast<std::uint32_t> (
+          std::round ((extent / patch).numerical_value_in (one))));
+    };
+    const std::uint32_t broad_laps = laps (width, 180.0f * u::m);
+    const std::uint32_t fine_laps = laps (width, 45.0f * u::m);
+    const auto wrapped = [] (meters_t along, meters_t period) {
+      return std::fmod (meters_value (along), meters_value (period)) * u::m;
+    };
+    const auto owns_point = [&] (const plan_position_t& at) {
+      const auto axis_tile = [] (meters_t coord, meters_t period, int count) {
+        if (count <= 1)
+          return 0;
+        const float w = terrain::wrap_coordinate (meters_value (coord),
+                                                  meters_value (period));
+        return std::min (count - 1,
+                         int (w / meters_value (period) * float (count)));
+      };
+      return axis_tile (x_of (at), width, m_tiles_x) == wx_tile &&
+             axis_tile (z_of (at), depth, m_tiles_z) == wz_tile;
+    };
+
+    const int ix_begin =
+      static_cast<int> (std::floor ((x_lo / cell_x).numerical_value_in (one)));
+    const int ix_end =
+      static_cast<int> (std::ceil ((x_hi / cell_x).numerical_value_in (one)));
+    const int iz_begin =
+      static_cast<int> (std::floor ((z_lo / cell_z).numerical_value_in (one)));
+    const int iz_end =
+      static_cast<int> (std::ceil ((z_hi / cell_z).numerical_value_in (one)));
+
+    for (int iz_raw = iz_begin; iz_raw < iz_end; ++iz_raw) {
+      const auto iz = static_cast<std::uint32_t> (
+        terrain::wrap_index (iz_raw, int (cells_z)));
+      for (int ix_raw = ix_begin; ix_raw < ix_end; ++ix_raw) {
+        const auto ix = static_cast<std::uint32_t> (
+          terrain::wrap_index (ix_raw, int (cells_x)));
+        const std::uint32_t identity = lattice_hash (ix, iz, m_ctx.seed);
+        const probability_t odds = hash_lane (identity, 2) * probability[one];
+        if (odds >= boulder_cell_odds)
+          continue;
+        const plan_position_t at = plan_position (
+          (static_cast<float> (ix) + hash_lane (identity, 0)) * cell_x,
+          (static_cast<float> (iz) + hash_lane (identity, 1)) * cell_z);
+        if (!owns_point (at))
+          continue;
+        const proportion_t along_x = x_of (at) / width;
+        const proportion_t along_z = z_of (at) / depth;
+        const noise_signal_t grouping =
+          0.6f * periodic_noise (
+                   along_x, along_z, broad_laps, m_ctx.seed ^ 0x60b1u) +
+          0.4f *
+            periodic_noise (along_x, along_z, fine_laps, m_ctx.seed ^ 0x7c3au);
+        const scale_factor_t cluster =
+          0.12f * scale_factor[one] +
+          quantity_cast<scale_factor> (quantity_cast<dimensionless> (
+            1.6f * band (0.30f * noise_signal[one],
+                         0.75f * noise_signal[one],
+                         grouping)));
+        const scale_factor_t whole = 1.0f * scale_factor[one];
+        if (odds >= quantity_cast<probability> (boulder_cell_odds *
+                                                std::min (whole, cluster)))
+          continue;
+
+        const StoneGround ground = read_ground (at);
+        if (ground.elevation < m_ctx.sea_level ||
+            ground.home > 0.02f * proportion[one] ||
+            ground.trail > boulder_trail_tread ||
+            ground.water_depth > 0.6f * u::m)
+          continue;
+        const Rockiness rock = stone_rockiness (
+          ground,
+          uphill_steepness (ground, at),
+          quantity_cast<proportion> (
+            meters_t (ground.elevation - m_ctx.sea_level) / m_ctx.land_relief));
+        if (odds >=
+            quantity_cast<probability> (
+              boulder_cell_odds * std::min (whole,
+                                            quantity_cast<scale_factor> (
+                                              quantity_cast<dimensionless> (
+                                                rock.total * cluster)))))
+          continue;
+
+        const meters_t radius = stone_radius (identity, rock);
+        const StoneFootprint footprint = footprint_at (
+          ground, at, radius, boulder_tau * hash_lane (identity, 3));
+        if (!footprint.clear)
+          continue;
+        accept_site (
+          stone_site (at,
+                      stone_centre_height (footprint.settled, radius),
+                      ground,
+                      radius,
+                      identity));
+
+        if (radius < 0.6f * u::m)
+          continue;
+        const int satellites = static_cast<int> (
+          hash_lane (identity, 7) * 3.99f *
+          std::min (1.0f, (radius / (1.2f * u::m)).numerical_value_in (one)));
+        for (int k = 0; k < satellites; ++k) {
+          const std::uint32_t child =
+            lattice_hash (identity,
+                          static_cast<std::uint32_t> (k + 1),
+                          m_ctx.seed ^ 0x5a7e111u);
+          const meters_t small =
+            radius * (0.18f + 0.27f * hash_lane (child, 0));
+          const radians_t angle = boulder_tau * hash_lane (child, 1);
+          const meters_t reach_sat = 0.95f * radius + 0.6f * small;
+          const plan_position_t beside_at = plan_position (
+            wrapped (x_of (at) + reach_sat * cr::cos (radians_value (angle)) +
+                       width,
+                     width),
+            wrapped (z_of (at) + reach_sat * cr::sin (radians_value (angle)) +
+                       depth,
+                     depth));
+          const StoneGround beside = read_ground (beside_at);
+          if (beside.elevation < m_ctx.sea_level ||
+              beside.home > 0.02f * proportion[one] ||
+              beside.trail > boulder_trail_tread)
+            continue;
+          const StoneFootprint under = footprint_at (
+            beside, beside_at, small, boulder_tau * hash_lane (child, 2));
+          if (!under.clear)
+            continue;
+          accept_site (stone_site (beside_at,
+                                   stone_centre_height (under.settled, small),
+                                   beside,
+                                   small,
+                                   child));
+        }
+      }
+    }
+
+    if (const auto river_it = m_river_tiles.find (tile_key (wx_tile, wz_tile));
+        river_it != m_river_tiles.end ()) {
+      for (const BoulderSite& site : river_it->second)
+        accept_site (site);
+    }
+  }
+
+  void BoulderLandscape::begin_streaming (render::Renderer& renderer,
+                                          const BoulderStreamContext& ctx,
+                                          const position_t& focus,
+                                          mov::TrunkField& trunk_field) {
+    MOPPE_PROFILE_ZONE ("BoulderLandscape::begin_streaming");
+    m_streaming = true;
+    m_ctx = ctx;
+    m_resident_tiles.clear ();
+    m_physics_tiles.clear ();
+    m_colliders.clear ();
+    m_boulder_count = 0;
+    if (!ctx.generated)
+      return;
+    const terrain::TerrainDomain& domain = ctx.generated->surface ().domain ();
+    const meters_t width = domain.period_x ();
+    const meters_t depth = domain.period_z ();
+    m_period = spatial_extent_in_metres (
+      Vec3 (meters_value (width), 0.0f, meters_value (depth)));
+    m_tiles_x =
+      std::max (1,
+                static_cast<int> (std::ceil (
+                  (width / boulder_tile_target).numerical_value_in (one))));
+    m_tiles_z =
+      std::max (1,
+                static_cast<int> (std::ceil (
+                  (depth / boulder_tile_target).numerical_value_in (one))));
+    renderer.begin_boulder_tiles (m_period, m_tiles_x, m_tiles_z);
+
+    const meters_t tile_w = width / static_cast<float> (m_tiles_x);
+    const meters_t tile_d = depth / static_cast<float> (m_tiles_z);
+    const plan_position_t at = plan (focus);
+    const int cx =
+      terrain::wrap_index (static_cast<int> (std::floor (
+                             (x_of (at) / tile_w).numerical_value_in (one))),
+                           m_tiles_x);
+    const int cz =
+      terrain::wrap_index (static_cast<int> (std::floor (
+                             (z_of (at) / tile_d).numerical_value_in (one))),
+                           m_tiles_z);
+    const int rx = std::min (
+      m_tiles_x / 2,
+      static_cast<int> (std::ceil (
+        (boulder_visual_load_radius / tile_w).numerical_value_in (one))));
+    const int rz = std::min (
+      m_tiles_z / 2,
+      static_cast<int> (std::ceil (
+        (boulder_visual_load_radius / tile_d).numerical_value_in (one))));
+    const square_meters_t vis_r2 =
+      boulder_visual_load_radius * boulder_visual_load_radius;
+    const square_meters_t phys_r2 =
+      boulder_physics_load_radius * boulder_physics_load_radius;
+
+    struct Job {
+      int wx = 0;
+      int wz = 0;
+      bool want_physics = false;
+      square_meters_t dist2 {};
+    };
+    std::vector<Job> jobs;
+    std::unordered_set<std::uint64_t> seen;
+    for (int dz = -rz; dz <= rz; ++dz) {
+      for (int dx = -rx; dx <= rx; ++dx) {
+        const int wx = terrain::wrap_index (cx + dx, m_tiles_x);
+        const int wz = terrain::wrap_index (cz + dz, m_tiles_z);
+        if (!seen.insert (tile_key (wx, wz)).second)
+          continue;
+        const meters_t ox = static_cast<float> (dx) * tile_w;
+        const meters_t oz = static_cast<float> (dz) * tile_d;
+        const square_meters_t d2 = ox * ox + oz * oz;
+        if (d2 > vis_r2)
+          continue;
+        jobs.push_back ({ wx, wz, d2 <= phys_r2, d2 });
+      }
+    }
+    std::ranges::sort (
+      jobs, [] (const Job& a, const Job& b) { return a.dist2 < b.dist2; });
+
+    std::vector<std::vector<render::BoulderInstance>> tile_insts (jobs.size ());
+    std::vector<std::vector<mov::Trunk>> tile_colls (jobs.size ());
+    parallel_for (jobs.size (), 1, [&] (std::size_t begin, std::size_t end) {
+      for (std::size_t i = begin; i < end; ++i)
+        plan_tile (jobs[i].wx,
+                   jobs[i].wz,
+                   tile_insts[i],
+                   jobs[i].want_physics ? &tile_colls[i] : nullptr);
+    });
+    for (std::size_t i = 0; i < jobs.size (); ++i) {
+      const Job& job = jobs[i];
+      const std::uint64_t key = tile_key (job.wx, job.wz);
+      renderer.set_boulder_tile (job.wx, job.wz, tile_insts[i]);
+      const auto n = static_cast<std::uint32_t> (tile_insts[i].size ());
+      m_resident_tiles[key] = { n, tile_is_fine (job.wx, job.wz) };
+      m_boulder_count += n;
+      if (job.want_physics) {
+        trunk_field.set_tile_trunks (trunk_tile_key (job.wx, job.wz),
+                                     tile_colls[i]);
+        m_physics_tiles.insert (key);
+      }
+    }
+    std::cerr << "moppe: streaming boulders: primed "
+              << m_resident_tiles.size () << " tiles (" << m_boulder_count
+              << " rocks, " << m_physics_tiles.size () << " physics tiles)\n";
+  }
+
+  void BoulderLandscape::update_streaming (render::Renderer& renderer,
+                                           const position_t& visual_focus,
+                                           const position_t& physics_focus,
+                                           mov::TrunkField& trunk_field,
+                                           bool teleport_cut) {
+    if (!m_streaming || !m_ctx.generated || m_tiles_x <= 0 || m_tiles_z <= 0)
+      return;
+    const meters_t width = extent_value (m_period)[0] * u::m;
+    const meters_t depth = extent_value (m_period)[2] * u::m;
+    const meters_t tile_w = width / static_cast<float> (m_tiles_x);
+    const meters_t tile_d = depth / static_cast<float> (m_tiles_z);
+    const auto tile_coord = [&] (const position_t& pos) -> std::pair<int, int> {
+      const plan_position_t at = plan (pos);
+      const int x =
+        terrain::wrap_index (static_cast<int> (std::floor (
+                               (x_of (at) / tile_w).numerical_value_in (one))),
+                             m_tiles_x);
+      const int z =
+        terrain::wrap_index (static_cast<int> (std::floor (
+                               (z_of (at) / tile_d).numerical_value_in (one))),
+                             m_tiles_z);
+      return { x, z };
+    };
+    const auto [vcx, vcz] = tile_coord (visual_focus);
+    const auto [pcx, pcz] = tile_coord (physics_focus);
+    const auto dist2_from = [&] (int wx, int wz, int cx, int cz) {
+      const meters_t dx =
+        static_cast<float> (boulder_tile_delta (wx, cx, m_tiles_x)) * tile_w;
+      const meters_t dz =
+        static_cast<float> (boulder_tile_delta (wz, cz, m_tiles_z)) * tile_d;
+      return dx * dx + dz * dz;
+    };
+    const square_meters_t vis_evict_r2 =
+      boulder_visual_evict_radius * boulder_visual_evict_radius;
+    const square_meters_t phys_evict_r2 =
+      boulder_physics_evict_radius * boulder_physics_evict_radius;
+
+    for (auto it = m_resident_tiles.begin (); it != m_resident_tiles.end ();) {
+      const int wx = static_cast<int> (it->first >> 32);
+      const int wz = static_cast<int> (static_cast<std::uint32_t> (it->first));
+      if (dist2_from (wx, wz, vcx, vcz) > vis_evict_r2) {
+        m_boulder_count -= it->second.rock_count;
+        renderer.evict_boulder_tile (wx, wz);
+        it = m_resident_tiles.erase (it);
+      } else {
+        ++it;
+      }
+    }
+    for (auto it = m_physics_tiles.begin (); it != m_physics_tiles.end ();) {
+      const int wx = static_cast<int> (*it >> 32);
+      const int wz = static_cast<int> (static_cast<std::uint32_t> (*it));
+      if (dist2_from (wx, wz, pcx, pcz) > phys_evict_r2) {
+        trunk_field.evict_tile_trunks (trunk_tile_key (wx, wz));
+        it = m_physics_tiles.erase (it);
+      } else {
+        ++it;
+      }
+    }
+
+    struct StreamJob {
+      int wx = 0;
+      int wz = 0;
+      bool need_visual = false;
+      bool need_physics = false;
+      square_meters_t dist2 {};
+    };
+    std::unordered_map<std::uint64_t, std::size_t> job_index;
+    std::vector<StreamJob> jobs;
+    const auto add_job = [&] (int wx,
+                              int wz,
+                              bool need_visual,
+                              bool need_physics,
+                              square_meters_t d2) {
+      const std::uint64_t key = tile_key (wx, wz);
+      const auto [it, inserted] = job_index.emplace (key, jobs.size ());
+      if (inserted) {
+        jobs.push_back ({ wx, wz, need_visual, need_physics, d2 });
+      } else {
+        StreamJob& job = jobs[it->second];
+        job.need_visual = job.need_visual || need_visual;
+        job.need_physics = job.need_physics || need_physics;
+        job.dist2 = std::min (job.dist2, d2);
+      }
+    };
+
+    const int vrx = std::min (
+      m_tiles_x / 2,
+      static_cast<int> (std::ceil (
+        (boulder_visual_load_radius / tile_w).numerical_value_in (one))));
+    const int vrz = std::min (
+      m_tiles_z / 2,
+      static_cast<int> (std::ceil (
+        (boulder_visual_load_radius / tile_d).numerical_value_in (one))));
+    const square_meters_t vis_load_r2 =
+      boulder_visual_load_radius * boulder_visual_load_radius;
+    const square_meters_t tele_r2 =
+      boulder_teleport_prime_radius * boulder_teleport_prime_radius;
+    for (int dz = -vrz; dz <= vrz; ++dz) {
+      for (int dx = -vrx; dx <= vrx; ++dx) {
+        const meters_t ox = static_cast<float> (dx) * tile_w;
+        const meters_t oz = static_cast<float> (dz) * tile_d;
+        const square_meters_t d2 = ox * ox + oz * oz;
+        if (d2 > vis_load_r2)
+          continue;
+        const int wx = terrain::wrap_index (vcx + dx, m_tiles_x);
+        const int wz = terrain::wrap_index (vcz + dz, m_tiles_z);
+        const std::uint64_t key = tile_key (wx, wz);
+        const auto res = m_resident_tiles.find (key);
+        const bool is_fine = m_ctx.fine_terrain && tile_is_fine (wx, wz);
+        if (res == m_resident_tiles.end () ||
+            (is_fine && !res->second.fine_snapped))
+          add_job (wx, wz, true, false, d2);
+      }
+    }
+
+    const int prx = std::min (
+      m_tiles_x / 2,
+      static_cast<int> (std::ceil (
+        (boulder_physics_load_radius / tile_w).numerical_value_in (one))));
+    const int prz = std::min (
+      m_tiles_z / 2,
+      static_cast<int> (std::ceil (
+        (boulder_physics_load_radius / tile_d).numerical_value_in (one))));
+    const square_meters_t phys_load_r2 =
+      boulder_physics_load_radius * boulder_physics_load_radius;
+    for (int dz = -prz; dz <= prz; ++dz) {
+      for (int dx = -prx; dx <= prx; ++dx) {
+        const meters_t ox = static_cast<float> (dx) * tile_w;
+        const meters_t oz = static_cast<float> (dz) * tile_d;
+        const square_meters_t d2 = ox * ox + oz * oz;
+        if (d2 > phys_load_r2)
+          continue;
+        const int wx = terrain::wrap_index (pcx + dx, m_tiles_x);
+        const int wz = terrain::wrap_index (pcz + dz, m_tiles_z);
+        const std::uint64_t key = tile_key (wx, wz);
+        const auto res = m_resident_tiles.find (key);
+        const bool is_fine = m_ctx.fine_terrain && tile_is_fine (wx, wz);
+        if (!m_physics_tiles.contains (key) ||
+            (res != m_resident_tiles.end () && is_fine &&
+             !res->second.fine_snapped))
+          add_job (wx, wz, false, true, d2);
+      }
+    }
+    if (jobs.empty ())
+      return;
+
+    std::ranges::sort (jobs, [] (const StreamJob& a, const StreamJob& b) {
+      if (a.need_physics != b.need_physics)
+        return a.need_physics > b.need_physics;
+      return a.dist2 < b.dist2;
+    });
+    std::size_t run_count = 0;
+    constexpr std::size_t normal_budget = 12;
+    for (std::size_t i = 0; i < jobs.size (); ++i) {
+      const bool urgent =
+        jobs[i].need_physics || (teleport_cut && jobs[i].dist2 <= tele_r2);
+      if (urgent || run_count < normal_budget)
+        run_count = i + 1;
+      else
+        break;
+    }
+    jobs.resize (run_count);
+
+    std::vector<std::vector<render::BoulderInstance>> tile_insts (jobs.size ());
+    std::vector<std::vector<mov::Trunk>> tile_colls (jobs.size ());
+    if (jobs.size () >= 4) {
+      parallel_for (jobs.size (), 1, [&] (std::size_t begin, std::size_t end) {
+        for (std::size_t i = begin; i < end; ++i)
+          plan_tile (jobs[i].wx,
+                     jobs[i].wz,
+                     tile_insts[i],
+                     jobs[i].need_physics ? &tile_colls[i] : nullptr);
+      });
+    } else {
+      for (std::size_t i = 0; i < jobs.size (); ++i)
+        plan_tile (jobs[i].wx,
+                   jobs[i].wz,
+                   tile_insts[i],
+                   jobs[i].need_physics ? &tile_colls[i] : nullptr);
+    }
+
+    for (std::size_t i = 0; i < jobs.size (); ++i) {
+      const StreamJob& job = jobs[i];
+      const std::uint64_t key = tile_key (job.wx, job.wz);
+      const bool is_fine = tile_is_fine (job.wx, job.wz);
+      if (job.need_visual) {
+        if (const auto prev = m_resident_tiles.find (key);
+            prev != m_resident_tiles.end ())
+          m_boulder_count -= prev->second.rock_count;
+        renderer.set_boulder_tile (job.wx, job.wz, tile_insts[i]);
+        const auto n = static_cast<std::uint32_t> (tile_insts[i].size ());
+        m_resident_tiles[key] = { n, is_fine };
+        m_boulder_count += n;
+      }
+      if (job.need_physics) {
+        trunk_field.set_tile_trunks (trunk_tile_key (job.wx, job.wz),
+                                     tile_colls[i]);
+        m_physics_tiles.insert (key);
+      }
+    }
+  }
+
   void BoulderLandscape::draw (render::Renderer& renderer) const {
-    if (m_boulder_count)
+    if (m_boulder_count || m_streaming)
       renderer.draw_boulders ();
   }
 }

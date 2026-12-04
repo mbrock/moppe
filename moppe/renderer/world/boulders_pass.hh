@@ -5,12 +5,18 @@
 
 #include <moppe/renderer/core/shadow_pass.hh>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <span>
+#include <unordered_map>
+#include <vector>
 
 namespace moppe::nhal::world {
   struct RockCullJob {
     Transient uniforms {};
+    Transient ranges {};
     Buffer candidates {};
     Buffer arguments {};
     std::uint32_t groups = 0;
@@ -25,6 +31,14 @@ namespace moppe::nhal::world {
     void set_boulders (const render::BoulderSetup& setup,
                        std::span<const render::BoulderInstance> instances);
 
+    void
+    begin_boulder_tiles (spatial_extent_t period, int tiles_x, int tiles_z);
+    void set_boulder_tile (int tx,
+                           int tz,
+                           std::span<const render::BoulderInstance> instances);
+    void evict_boulder_tile (int tx, int tz);
+    void begin_frame ();
+
     RockCullJob
     prepare_cull (const Mat4& view, const Vec3& eye, float height, bool shadow);
     void dispatch_cull (const RockCullJob& job);
@@ -37,6 +51,33 @@ namespace moppe::nhal::world {
     }
 
   private:
+    static std::uint64_t tile_key (int x, int z) {
+      return (static_cast<std::uint64_t> (static_cast<std::uint32_t> (x))
+              << 32) |
+             static_cast<std::uint32_t> (z);
+    }
+
+    void destroy_boulder_buffers ();
+    void ensure_topology ();
+
+    struct TileAllocation {
+      std::uint32_t count = 0;
+      std::vector<std::uint32_t> blocks;
+      std::vector<std::array<std::uint32_t, 2>> ranges;
+    };
+
+    struct PendingTileUpload {
+      std::uint64_t key = 0;
+      std::uint32_t count = 0;
+      std::vector<std::uint32_t> blocks;
+      std::vector<std::array<float, 4>> rows;
+    };
+
+    struct RetiredBlock {
+      std::uint64_t ready_frame = 0;
+      std::uint32_t block = 0;
+    };
+
     core::FrameContext& m_frame;
     core::ShadowPass& m_shadow;
 
@@ -44,8 +85,18 @@ namespace moppe::nhal::world {
     Buffer m_records, m_candidates, m_arguments, m_shadow_candidates,
       m_shadow_arguments, m_corners, m_faces, m_indices;
     std::uint32_t m_count = 0;
+    std::uint32_t m_class_capacity = 0;
     float m_period[2] {};
+    std::array<int, 2> m_dimensions {};
     Transient m_block, m_shadow_block;
+    bool m_streaming = false;
+    bool m_pool_full_logged = false;
+    std::uint32_t m_pool_blocks = 0;
+    std::uint64_t m_frame_serial = 0;
+    std::vector<std::uint32_t> m_free_blocks;
+    std::deque<RetiredBlock> m_retired_blocks;
+    std::unordered_map<std::uint64_t, TileAllocation> m_tile_allocations;
+    std::deque<PendingTileUpload> m_pending_uploads;
   };
 }
 

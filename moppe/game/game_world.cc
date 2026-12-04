@@ -8,6 +8,7 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/memory_report.hh>
 #include <moppe/game/place_names.hh>
+#include <moppe/game/river_stones.hh>
 #include <moppe/game/seed_memory.hh>
 #include <moppe/game/surface_presentation.hh>
 #include <moppe/game/water_presentation.hh>
@@ -332,60 +333,54 @@ namespace moppe {
 
     void MoppeGame::scatter_boulders () {
       MOPPE_PROFILE_ZONE ("startup.scatter_boulders");
-      const meters_t sea_level = world ().water_level;
-      // The land's own relief over the sea, never under a metre.
-      const meters_t relief = terrain::measure_climatic_relief (
-        surface (), terrain::surface_elevation_point (sea_level));
       const auto start = std::chrono::steady_clock::now ();
-      BoulderPlan plan =
-        plan_boulders (surface (),
-                       generated_world ().readings (),
-                       generated_world ().water_surface (),
-                       generated_world ().rivers (),
-                       recipe ().seed ().value ^ 0x6b0d1e55U,
-                       terrain::surface_elevation_point (sea_level),
-                       relief);
-      std::cerr << "moppe: boulder plan: "
+      RiverStones river =
+        plan_river_stones (surface (),
+                           generated_world ().readings (),
+                           generated_world ().water_surface (),
+                           generated_world ().rivers (),
+                           (recipe ().seed ().value ^ 0x6b0d1e55U) ^ 0x51e7u);
+      std::cerr << "moppe: river stones: " << river.sites.size () << " in "
                 << std::chrono::duration_cast<std::chrono::milliseconds> (
                      std::chrono::steady_clock::now () - start)
                      .count ()
                 << " ms" << std::endl;
-      // Loose rock is cleared from where the places stand and off the
-      // roads; the stones laid across running water stay, under the
-      // bridges too.
-      std::erase_if (plan.sites, [this] (const BoulderSite& site) {
-        return !site.solid &&
-               (cleared (m_places.layout, site.centre) ||
-                world_ground ().on_road (
-                  moppe::plan (site.centre), site.radius, false));
-      });
-      m_boulders.rebuild (*m_renderer, plan);
       // Where to cross a river dry-shod, for whoever wants to find one.
       const position_t spawn = m_spawn_position;
       const auto nearest = std::ranges::min_element (
-        plan.crossings, {}, [&] (const StoneCrossing& crossing) {
+        river.crossings, {}, [&] (const StoneCrossing& crossing) {
           return plan_distance (crossing.from, spawn);
         });
-      if (nearest != plan.crossings.end ()) {
+      if (nearest != river.crossings.end ()) {
         const plan_position_t at = moppe::plan (nearest->from);
-        std::cerr << "moppe: stepping stones: " << plan.crossings.size ()
+        std::cerr << "moppe: stepping stones: " << river.crossings.size ()
                   << " crossings, the nearest "
                   << meters_value (plan_distance (nearest->from, spawn))
                   << " m from the spawn, at " << meters_value (x_of (at)) << ' '
                   << meters_value (z_of (at)) << std::endl;
       }
+      const terrain::TerrainDomain& domain = surface ().domain ();
+      m_boulders.set_river_stones (
+        std::move (river),
+        spatial_extent_in_metres (Vec3 (meters_value (domain.period_x ()),
+                                        0.0f,
+                                        meters_value (domain.period_z ()))));
     }
 
     void MoppeGame::grow_mushrooms () {
       MOPPE_PROFILE_ZONE ("startup.grow_mushrooms");
-      m_mushrooms.rebuild (
-        plan_mushrooms (generated_world ().forest (),
-                        surface (),
-                        generated_world ().readings (),
-                        generated_world ().water_surface (),
-                        recipe ().seed ().value ^ 0x3c5f00d5U,
-                        world ().water_level,
-                        m_home_base_position));
+      const ForestStreamContext forest_ctx {
+        .generated = m_generated_world.get (),
+        .places = &m_places.layout,
+        .fine_terrain = m_fine_terrain.get (),
+        .seed = recipe ().seed ().value ^ 0xa34c91e5U,
+        .spacing = 5.0f * u::m,
+      };
+      m_mushrooms.begin_streaming (forest_ctx,
+                                   recipe ().seed ().value ^ 0x3c5f00d5U,
+                                   world ().water_level,
+                                   m_home_base_position,
+                                   m_spawn_position);
       if (const auto first =
             m_mushrooms.nearest (m_spawn_position, 400.0f * u::m)) {
         const position_t at = m_mushrooms.base_near (*first, m_spawn_position);
@@ -474,8 +469,6 @@ namespace moppe {
       // overlap multi-GiB build columns with the GPU forest and obstacles.
       scatter_boulders ();
       log_memory_phase ("activate.boulders");
-      grow_mushrooms ();
-      log_memory_phase ("activate.mushrooms");
       const char* opening_choice = moppe::environment ("MOPPE_OPENING");
       const bool flight_opening =
         opening_choice && (std::string_view (opening_choice) == "flight" ||
@@ -518,9 +511,23 @@ namespace moppe {
       m_generated_world->enter_play_fields ();
       log_memory_phase ("activate.after_enter_play_fields");
       settle_obstacles (false);
-      m_boulders.release_colliders ();
       grow_global_forest ();
       log_memory_phase ("activate.forest");
+      {
+        const meters_t sea_level = world ().water_level;
+        const BoulderStreamContext boulder_ctx {
+          .generated = m_generated_world.get (),
+          .places = &m_places.layout,
+          .fine_terrain = m_fine_terrain.get (),
+          .seed = recipe ().seed ().value ^ 0x6b0d1e55U,
+          .sea_level = terrain::surface_elevation_point (sea_level),
+          .land_relief = std::max (m_land_relief, 1.0f * u::m),
+        };
+        m_boulders.begin_streaming (
+          *m_renderer, boulder_ctx, m_spawn_position, m_trunk_field);
+      }
+      grow_mushrooms ();
+      log_memory_phase ("activate.mushrooms");
       m_places.build (m_renderer,
                       world_ground (),
                       [this] (const position_t& near, meters_t reach) {

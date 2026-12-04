@@ -574,7 +574,8 @@ namespace moppe::game {
     [&]<typename Domain, typename... Field> (
       std::type_identity<spatial::Bundle<Domain, Field...>>) {
       auto drop_if_unused = [&]<typename Q> () {
-        if constexpr (!PlayFields::contains<Q::quantity_spec>)
+        if constexpr (!PlayFields::contains<Q::quantity_spec> &&
+                      Q::quantity_spec != terrain::waterline_distance)
           release (spatial::get<Q::quantity_spec> (m_build->readings));
       };
       (drop_if_unused.template operator()<Field> (), ...);
@@ -626,8 +627,23 @@ namespace moppe::game {
           tasks[i]();
       });
     }(std::type_identity<PlayFields> {});
+    {
+      auto& wl = spatial::get<terrain::waterline_distance> (m_build->readings);
+      if (!wl.empty ()) {
+        std::vector<proportion_t> norm (wl.size ());
+        parallel_for (wl.size (), 16384, [&] (size_t begin, size_t end) {
+          for (size_t i = begin; i < end; ++i)
+            norm[i] =
+              std::clamp (
+                (wl[i] / (8.0f * u::m)).numerical_value_in (one), 0.0f, 1.0f) *
+              proportion[one];
+        });
+        m_waterline_cover.assign (d, norm);
+        release (wl);
+      }
+    }
     if (environment ("MOPPE_MEMORY_REPORT")) {
-      size_t bytes = 0;
+      size_t bytes = m_waterline_cover.storage_bytes ();
       for (const auto& grid : m_cover)
         bytes += grid.storage_bytes ();
       std::cerr << "moppe: runtime ground cover " << bytes << " bytes\n";

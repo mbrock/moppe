@@ -430,7 +430,11 @@ MOPPE_TEST (world_cache_play_load_trim_and_take_forest_plan) {
     spatial::get<terrain::soil_wetness> (play->readings ()).empty ());
   MOPPE_CHECK (play->world_tag () == expected_tag);
   MOPPE_CHECK (play->water_bodies ().size () == expected_bodies);
-  MOPPE_CHECK (play->forest ().sites.size () == expected_forest_sites);
+  // Play mode streams trees per tile from PlayFields instead of loading a
+  // monolithic forest-plan.bin.
+  MOPPE_CHECK (play->forest ().sites.empty ());
+  MOPPE_CHECK (play->forest ().period ==
+               spatial_extent_in_metres (Vec3 (640, 0, 640)));
   MOPPE_CHECK_NEAR (
     (play->reading<map::surface_moisture> (probe) - expected_moisture)
       .numerical_value_in (one),
@@ -440,16 +444,15 @@ MOPPE_TEST (world_cache_play_load_trim_and_take_forest_plan) {
   play->enter_play_fields ();
   MOPPE_CHECK (
     spatial::get<terrain::terrain_normal> (play->surface ()).empty ());
-  MOPPE_CHECK (play->forest ().sites.size () == expected_forest_sites);
   MOPPE_CHECK (
     std::abs ((play->reading<map::trail_influence> (probe) - expected_trail)
                 .numerical_value_in (one)) <= 0.5f / 255.f + 1e-6f);
 
-  const game::ForestPlan moved = play->take_forest_plan ();
+  const game::ForestPlan moved = fresh->take_forest_plan ();
   MOPPE_CHECK (moved.sites.size () == expected_forest_sites);
   MOPPE_CHECK (moved.period == spatial_extent_in_metres (Vec3 (640, 0, 640)));
-  MOPPE_CHECK (play->forest ().sites.empty ());
-  MOPPE_CHECK (play->forest ().period == moved.period);
+  MOPPE_CHECK (fresh->forest ().sites.empty ());
+  MOPPE_CHECK (fresh->forest ().period == moved.period);
 
   std::filesystem::remove_all (dir);
 }

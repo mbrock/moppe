@@ -408,16 +408,48 @@ namespace moppe::game {
         dl.end ();
         m_bridges.push_back ({ renderer.create_mesh (dl), centre });
       }
-    add_guardrails (renderer, road_surface);
+    add_guardrails (road_surface);
   }
 
-  void BridgeSurface::add_guardrails (render::Renderer& renderer,
-                                      const terrain::RoadSurface& roads) {
-    // Galvanized steel weathered dull, the posts a little darker.
+  void BridgeSurface::add_guardrails (const terrain::RoadSurface& roads) {
+    m_road_surface = &roads;
+    m_guardrail_chunks.clear ();
+    constexpr std::size_t spans_a_mesh = 40;
+    std::uint32_t seed = 0x67726c73U;
+    const auto& runs = roads.guardrails ();
+    for (std::size_t r = 0; r < runs.size (); ++r) {
+      const std::size_t n = runs[r].posts.size ();
+      for (std::size_t first = 0; first + 1 < n; first += spans_a_mesh) {
+        const std::size_t last = std::min (n - 1, first + spans_a_mesh);
+        m_guardrail_chunks.push_back ({
+          .run_index = r,
+          .first = first,
+          .last = last,
+          .seed = seed,
+          .centre = into_period (runs[r].posts[first].at, m_period),
+        });
+        const std::size_t spans = last - first;
+        const std::size_t posts = last - (first == 0 ? 0 : first + 1) + 1;
+        seed += static_cast<std::uint32_t> (spans + posts);
+      }
+    }
+  }
+
+  render::MeshPtr
+  BridgeSurface::build_guardrail_chunk (render::Renderer& renderer,
+                                        const GuardrailChunk& chunk) const {
+    if (!m_road_surface ||
+        chunk.run_index >= m_road_surface->guardrails ().size ())
+      return {};
+    const terrain::Guardrail& run =
+      m_road_surface->guardrails ()[chunk.run_index];
+    const std::size_t n = run.posts.size ();
+    const std::size_t first = chunk.first;
+    const std::size_t last = chunk.last;
+    std::uint32_t seed = chunk.seed;
+
     constexpr DisplayColor steel { 0.60f, 0.62f, 0.63f };
     constexpr DisplayColor post_steel { 0.48f, 0.50f, 0.51f };
-    // The W-beam's section, bottom to top: its height over its middle,
-    // and how far it stands out toward the road from the posts' line.
     struct Fold {
       meters_t rise;
       meters_t out;
@@ -428,10 +460,7 @@ namespace moppe::game {
       { 0.045f * u::m, 0.083f * u::m },  { 0.105f * u::m, 0.083f * u::m },
       { 0.155f * u::m, 0.0f * u::m },
     };
-    constexpr std::size_t spans_a_mesh = 40;
     const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
-    // The beam from one line point to the next, both faces: the road's
-    // side bulging toward it, the back a sheet's thickness behind.
     const auto beam_span = [&] (render::DrawList& dl,
                                 const displacement_t& a,
                                 const direction_t& oa,
@@ -439,12 +468,10 @@ namespace moppe::game {
                                 const direction_t& ob,
                                 scale_factor_t shade) {
       dl.color (scale_display (steel, shade));
-      // Toward the road, twice over (not a unit vector).
       const Vec3 toward = -(direction_value (oa) + direction_value (ob));
       for (std::size_t j = 0; j + 1 < std::size (section); ++j) {
         const auto [h0, d0] = section[j];
         const auto [h1, d1] = section[j + 1];
-        // The facet's own normal in the section, toward the road.
         const direction_t facing = unit_direction (
           normalized (toward * meters_value (h1 - h0) -
                       direction_value (up) * meters_value (d1 - d0) * 2.0f));
@@ -463,111 +490,98 @@ namespace moppe::game {
               -facing);
       }
     };
-    std::uint32_t seed = 0x67726c73U;
-    for (const terrain::Guardrail& run : roads.guardrails ()) {
-      const std::size_t n = run.posts.size ();
-      // The posts are raw storage (roads.hh): each becomes a point of the
-      // mesh, its plan offset from `origin` at the beam's height, and the
-      // way away from the road.
-      const auto line = [&] (std::size_t i, const plan_position_t& origin) {
-        const terrain::Guardrail::Post& p = run.posts[i];
-        const Vec2& at = plan_value (p.at);
-        const Vec2& o = plan_value (origin);
-        return displacement (Vec3 (at.x () - o.x (),
-                                   terrain::surface_elevation_value (p.rail),
-                                   at.z () - o.z ()));
-      };
-      const auto out = [&] (std::size_t i) {
-        const Vec2& o = plan_value (run.posts[i].out);
-        return unit_direction (Vec3 (o.x (), 0.0f, o.z ()));
-      };
-      for (std::size_t first = 0; first + 1 < n; first += spans_a_mesh) {
-        const std::size_t last = std::min (n - 1, first + spans_a_mesh);
-        const plan_position_t origin = run.posts[first].at;
-        render::DrawList dl;
-        dl.lit (true);
-        dl.fogged (true);
-        dl.material (0.75f * proportion[one],
-                     0.45f * proportion[one],
-                     0.0f * proportion[one],
-                     0.0f * proportion[one]);
-        dl.begin (render::Prim::Triangles);
-        for (std::size_t i = first + 1; i <= last; ++i)
-          beam_span (dl,
-                     line (i - 1, origin),
-                     out (i - 1),
-                     line (i, origin),
-                     out (i),
-                     shade_of (0.9f, 0.12f, jitter (++seed)));
-        // The ends turn down into the ground and away from the road, so
-        // that nothing meets a beam's end square on.
-        for (const std::size_t end : { std::size_t (0), n - 1 }) {
-          if (end < first || end > last)
-            continue;
-          const std::size_t inner = end == 0 ? 1 : n - 2;
-          const displacement_t p = line (end, origin);
-          const direction_t o = out (end);
-          const Vec3 back = displacement_value (p - line (inner, origin));
-          const direction_t away =
-            unit_direction (normalized (Vec3 (back[0], 0.0f, back[2])));
-          const meters_t buried =
-            terrain::surface_elevation_value (run.posts[end].foot) * u::m -
-            0.12f * u::m;
-          const meters_t p_y = displacement_value (p)[1] * u::m;
-          const displacement_t mid = p + along (away, 2.0f * u::m) +
-                                     along (o, 0.15f * u::m) +
-                                     along (up, 0.6f * (buried - p_y));
-          const Vec3 reach = displacement_value (p + along (away, 4.0f * u::m) +
-                                                 along (o, 0.45f * u::m));
-          const displacement_t tip =
-            displacement (Vec3 (reach[0], meters_value (buried), reach[2]));
-          beam_span (dl, p, o, mid, o, 0.92f * scale_factor[one]);
-          beam_span (dl, mid, o, tip, o, 0.92f * scale_factor[one]);
-        }
-        // The posts behind the beam on spacers, down into the ground.
-        const std::size_t first_post = first == 0 ? 0 : first + 1;
-        for (std::size_t i = first_post; i <= last; ++i) {
-          const displacement_t p = line (i, origin);
-          const direction_t o = out (i);
-          const direction_t t =
-            unit_direction (cross (direction_value (up), direction_value (o)));
-          const meters_t foot =
-            terrain::surface_elevation_value (run.posts[i].foot) * u::m -
-            0.4f * u::m;
-          const meters_t top = displacement_value (p)[1] * u::m + 0.12f * u::m;
-          const Vec3 base = displacement_value (p + along (o, 0.17f * u::m));
-          box (dl,
-               displacement (
-                 Vec3 (base[0], meters_value (0.5f * (foot + top)), base[2])),
-               o,
-               t,
-               up,
-               0.05f * u::m,
-               0.06f * u::m,
-               0.5f * (top - foot),
-               post_steel,
-               shade_of (0.9f, 0.15f, jitter (++seed)));
-          box (dl,
-               p + along (o, 0.065f * u::m),
-               o,
-               t,
-               up,
-               0.055f * u::m,
-               0.04f * u::m,
-               0.1f * u::m,
-               post_steel,
-               0.8f * scale_factor[one]);
-        }
-        dl.end ();
-        m_bridges.push_back ({ renderer.create_mesh (dl),
-                               into_period (origin, m_period),
-                               900.0f * u::m });
-      }
+    const auto line = [&] (std::size_t i, const plan_position_t& origin) {
+      const terrain::Guardrail::Post& p = run.posts[i];
+      const Vec2& at = plan_value (p.at);
+      const Vec2& o = plan_value (origin);
+      return displacement (Vec3 (at.x () - o.x (),
+                                 terrain::surface_elevation_value (p.rail),
+                                 at.z () - o.z ()));
+    };
+    const auto out = [&] (std::size_t i) {
+      const Vec2& o = plan_value (run.posts[i].out);
+      return unit_direction (Vec3 (o.x (), 0.0f, o.z ()));
+    };
+    const plan_position_t origin = run.posts[first].at;
+    render::DrawList dl;
+    dl.lit (true);
+    dl.fogged (true);
+    dl.material (0.75f * proportion[one],
+                 0.45f * proportion[one],
+                 0.0f * proportion[one],
+                 0.0f * proportion[one]);
+    dl.begin (render::Prim::Triangles);
+    for (std::size_t i = first + 1; i <= last; ++i)
+      beam_span (dl,
+                 line (i - 1, origin),
+                 out (i - 1),
+                 line (i, origin),
+                 out (i),
+                 shade_of (0.9f, 0.12f, jitter (++seed)));
+    for (const std::size_t end : { std::size_t (0), n - 1 }) {
+      if (end < first || end > last)
+        continue;
+      const std::size_t inner = end == 0 ? 1 : n - 2;
+      const displacement_t p = line (end, origin);
+      const direction_t o = out (end);
+      const Vec3 back = displacement_value (p - line (inner, origin));
+      const direction_t away =
+        unit_direction (normalized (Vec3 (back[0], 0.0f, back[2])));
+      const meters_t buried =
+        terrain::surface_elevation_value (run.posts[end].foot) * u::m -
+        0.12f * u::m;
+      const meters_t p_y = displacement_value (p)[1] * u::m;
+      const displacement_t mid = p + along (away, 2.0f * u::m) +
+                                 along (o, 0.15f * u::m) +
+                                 along (up, 0.6f * (buried - p_y));
+      const Vec3 reach = displacement_value (p + along (away, 4.0f * u::m) +
+                                             along (o, 0.45f * u::m));
+      const displacement_t tip =
+        displacement (Vec3 (reach[0], meters_value (buried), reach[2]));
+      beam_span (dl, p, o, mid, o, 0.92f * scale_factor[one]);
+      beam_span (dl, mid, o, tip, o, 0.92f * scale_factor[one]);
     }
+    const std::size_t first_post = first == 0 ? 0 : first + 1;
+    for (std::size_t i = first_post; i <= last; ++i) {
+      const displacement_t p = line (i, origin);
+      const direction_t o = out (i);
+      const direction_t t =
+        unit_direction (cross (direction_value (up), direction_value (o)));
+      const meters_t foot =
+        terrain::surface_elevation_value (run.posts[i].foot) * u::m -
+        0.4f * u::m;
+      const meters_t top = displacement_value (p)[1] * u::m + 0.12f * u::m;
+      const Vec3 base = displacement_value (p + along (o, 0.17f * u::m));
+      box (dl,
+           displacement (
+             Vec3 (base[0], meters_value (0.5f * (foot + top)), base[2])),
+           o,
+           t,
+           up,
+           0.05f * u::m,
+           0.06f * u::m,
+           0.5f * (top - foot),
+           post_steel,
+           shade_of (0.9f, 0.15f, jitter (++seed)));
+      box (dl,
+           p + along (o, 0.065f * u::m),
+           o,
+           t,
+           up,
+           0.055f * u::m,
+           0.04f * u::m,
+           0.1f * u::m,
+           post_steel,
+           0.8f * scale_factor[one]);
+    }
+    dl.end ();
+    return renderer.create_mesh (dl);
   }
 
   void BridgeSurface::clear () {
     m_bridges.clear ();
+    m_guardrail_chunks.clear ();
+    m_road_surface = nullptr;
   }
 
   void BridgeSurface::draw (render::Renderer& renderer,
@@ -589,6 +603,32 @@ namespace moppe::game {
         *bridge.mesh,
         Mat4::translation (position_value (at_height (image, 0.0f * u::m))),
         0);
+    }
+    constexpr meters_t guardrail_load_reach = 950.0f * u::m;
+    constexpr meters_t guardrail_evict_reach = 1200.0f * u::m;
+    for (const GuardrailChunk& chunk : m_guardrail_chunks) {
+      const Vec2& centre = plan_value (chunk.centre);
+      const plan_position_t image = plan_position (
+        centre.x () +
+          terrain::whole_periods (eye[0] - centre.x (), period.x ()),
+        centre.z () +
+          terrain::whole_periods (eye[2] - centre.z (), period.z ()));
+      const Vec2& at = plan_value (image);
+      const meters_t dist =
+        std::hypot (at.x () - eye[0], at.z () - eye[2]) * u::m;
+      if (dist > guardrail_evict_reach) {
+        chunk.mesh.reset ();
+        continue;
+      }
+      if (dist > guardrail_load_reach)
+        continue;
+      if (!chunk.mesh)
+        chunk.mesh = build_guardrail_chunk (renderer, chunk);
+      if (chunk.mesh)
+        renderer.draw_mesh (
+          *chunk.mesh,
+          Mat4::translation (position_value (at_height (image, 0.0f * u::m))),
+          0);
     }
   }
 }

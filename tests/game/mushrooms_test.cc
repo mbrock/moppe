@@ -1,7 +1,11 @@
+#include <moppe/game/boulders.hh>
+#include <moppe/game/generated_world.hh>
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/scan.hh>
+#include <moppe/map/surface.hh>
 
 #include <tests/recording_renderer.hh>
+#include <tests/surface_fixture.hh>
 #include <tests/test.hh>
 
 using namespace moppe;
@@ -221,4 +225,113 @@ MOPPE_TEST (the_scan_groups_mushrooms_and_lights_them_as_the_ring_passes) {
   MOPPE_CHECK (scan.shown (lone, play_time (52.0) + scan_lit + scan_fade) ==
                0.0f * proportion[one]);
   MOPPE_CHECK (!scan.showing (play_time (50.0 + 60.0)));
+}
+
+MOPPE_TEST (streaming_mushrooms_and_boulders_preserve_picks_across_eviction) {
+  constexpr meters_t period = 2048.0f * u::m;
+  const auto extent = spatial_extent_in_metres (
+    Vec3 (meters_value (period), 200.0f, meters_value (period)));
+  map::SurfaceGeometry surface (terrain::TerrainDomain (65, 65, extent));
+  auto& elev = spatial::get<terrain::surface_elevation> (surface);
+  for (std::size_t z = 0; z < 65; ++z)
+    for (std::size_t x = 0; x < 65; ++x) {
+      const meters_t ridge =
+        80.0f * u::m + 25.0f * u::m * std::sin (static_cast<float> (x) * 0.3f) *
+                         std::cos (static_cast<float> (z) * 0.3f);
+      elev[z * 65 + x] = terrain::surface_elevation_point (ridge);
+    }
+  map::rebuild_geometry (surface);
+  map::SurfaceReadings readings = test::complete_readings (
+    surface,
+    { .moisture = test::uniform_moisture (surface.domain (), 0.45f),
+      .seed = 0x51515151U });
+  std::ranges::fill (spatial::get<map::forest_cover> (readings),
+                     0.75f * map::forest_cover[one]);
+  std::ranges::fill (spatial::get<map::erosion_exposure> (readings),
+                     0.65f * map::erosion_exposure[one]);
+  terrain::WaterSheets water = test::dry_water (surface);
+  terrain::FloodField flood { .surface = terrain::FloodSurface::unallocated (
+                                surface.domain ()) };
+  terrain::LakeCensus lakes;
+  terrain::DrainageGraph drainage {
+    .readings = terrain::DrainageReadings::unallocated (surface.domain ())
+  };
+  terrain::RiverNetwork rivers;
+  terrain::TrailNetwork trails { .domain = surface.domain (),
+                                 .use = terrain::TrailUseMap::unallocated (
+                                   surface.domain ()) };
+  terrain::RoadNetwork roads;
+  ForestPlan empty_plan;
+  empty_plan.period = extent;
+  WorldParams params;
+  params.map_size = extent;
+  params.resolution = 65;
+  params.water_level = 20.0f * u::m;
+  terrain::WorldRecipe recipe =
+    terrain::make_world_recipe (extent,
+                                65,
+                                terrain::Seed { 88 },
+                                20.0f * u::m,
+                                terrain::TerrainGenerationProfile::Fast);
+  GeneratedWorld generated (params,
+                            recipe,
+                            std::move (surface),
+                            Hydrology (std::move (flood),
+                                       std::move (lakes),
+                                       std::move (drainage),
+                                       std::move (rivers)),
+                            std::move (water),
+                            std::move (trails),
+                            std::move (readings),
+                            std::move (roads),
+                            std::move (empty_plan));
+  generated.enter_play_fields ();
+
+  const position_t origin = position (Vec3 (128.0f, 80.0f, 128.0f));
+  const position_t far_away = position (Vec3 (1152.0f, 80.0f, 1152.0f));
+
+  // Lazy MushroomPatch streams around focus, keeps picked site metadata when
+  // its tile evicts, and keeps picked mushrooms absent on reload.
+  const ForestStreamContext forest_ctx {
+    .generated = &generated,
+    .places = nullptr,
+    .fine_terrain = nullptr,
+    .seed = 0x11223344U,
+    .spacing = 5.0f * u::m,
+  };
+  MushroomPatch patch;
+  patch.begin_streaming (forest_ctx, 0x55667788U, 20.0f * u::m, origin, origin);
+  MOPPE_CHECK (patch.streaming ());
+  const auto first = patch.nearest (origin, 250.0f * u::m);
+  MOPPE_CHECK (first.has_value ());
+  const MushroomKind picked_kind = patch.site (*first).kind;
+  Basket basket;
+  basket.picked.push_back (*first);
+  patch.follow (basket);
+  patch.update_streaming (far_away);
+  MOPPE_CHECK (patch.has_site (*first));
+  MOPPE_CHECK (patch.site (*first).kind == picked_kind);
+  patch.update_streaming (origin);
+  const auto again = patch.nearest (origin, 250.0f * u::m);
+  MOPPE_CHECK (!again.has_value () || *again != *first);
+
+  // Streaming BoulderLandscape primes tiles + physics colliders and updates
+  // cleanly across movement.
+  test::RecordingRenderer renderer;
+  mov::TrunkField trunks;
+  trunks.set_trunks ({}, plan_extent (period, period));
+  const BoulderStreamContext boulder_ctx {
+    .generated = &generated,
+    .places = nullptr,
+    .fine_terrain = nullptr,
+    .seed = 0x99aabbccU,
+    .sea_level = terrain::surface_elevation_point (20.0f * u::m),
+    .land_relief = 120.0f * u::m,
+  };
+  BoulderLandscape boulders;
+  boulders.begin_streaming (renderer, boulder_ctx, origin, trunks);
+  MOPPE_CHECK (boulders.streaming ());
+  MOPPE_CHECK (boulders.boulder_count () > 0u);
+  boulders.update_streaming (renderer, far_away, far_away, trunks, true);
+  MOPPE_CHECK (boulders.boulder_count () > 0u);
 }

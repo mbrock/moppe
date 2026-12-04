@@ -1,8 +1,10 @@
+#include <moppe/game/generated_world.hh>
 #include <moppe/game/mushrooms.hh>
 
 #include <moppe/gfx/signal.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
+#include <moppe/terrain/fine_terrain_cache.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -625,16 +627,46 @@ namespace moppe::game {
     return found == m_meshes.end () ? nullptr : &found->second;
   }
 
+  bool MushroomPatch::has_site (std::uint32_t index) const noexcept {
+    if (!m_streaming)
+      return index < m_plan.sites.size ();
+    return m_resident_sites.contains (index) || m_picked_sites.contains (index);
+  }
+
+  const MushroomSite& MushroomPatch::site (std::uint32_t index) const {
+    if (!m_streaming)
+      return m_plan.sites[index];
+    if (const auto it = m_resident_sites.find (index);
+        it != m_resident_sites.end ())
+      return it->second;
+    if (const auto it = m_picked_sites.find (index);
+        it != m_picked_sites.end ())
+      return it->second;
+    static const MushroomSite fallback {};
+    return fallback;
+  }
+
+  bool MushroomPatch::is_picked (std::uint32_t index) const {
+    if (!m_streaming)
+      return index < m_picked.size () && m_picked[index];
+    return m_picked_ids.contains (index);
+  }
+
   position_t MushroomPatch::base_near (std::uint32_t index,
                                        const position_t& reference) const {
     const Vec3& period = extent_value (m_plan.period);
-    return m_plan.sites[index].base.point_for (
+    return site (index).base.point_for (
       terrain::world_origin,
       reference,
       plan_extent (period[0] * u::m, period[2] * u::m));
   }
 
   void MushroomPatch::rebuild (MushroomPlan plan) {
+    m_streaming = false;
+    m_loaded_forest_tiles.clear ();
+    m_resident_sites.clear ();
+    m_picked_sites.clear ();
+    m_picked_ids.clear ();
     m_plan = std::move (plan);
     m_picked.assign (m_plan.sites.size (), false);
     m_followed.clear ();
@@ -662,6 +694,285 @@ namespace moppe::game {
     }
   }
 
+  void MushroomPatch::load_forest_tile (int wx, int wz) {
+    if (!m_forest_ctx.generated || m_forest_tiles_x <= 0 ||
+        m_forest_tiles_z <= 0)
+      return;
+    const std::uint64_t fkey =
+      (static_cast<std::uint64_t> (static_cast<std::uint32_t> (wx)) << 32) |
+      static_cast<std::uint32_t> (wz);
+    if (m_loaded_forest_tiles.contains (fkey))
+      return;
+
+    const GeneratedWorld& generated = *m_forest_ctx.generated;
+    const map::SurfaceGeometry& surface = generated.surface ();
+    const terrain::WaterView water = generated.water_view ();
+    const terrain::SurfaceElevation sea =
+      terrain::surface_elevation_point (m_sea_level);
+    const Vec3& extent = extent_value (m_plan.period);
+    const plan_extent_t period =
+      plan_extent (extent[0] * u::m, extent[2] * u::m);
+
+    static const std::unordered_set<std::uint32_t> empty_felled;
+    static const AutumnBand dummy_autumn {};
+    std::vector<render::ForestInstance> trees;
+    plan_forest_tile (m_forest_ctx,
+                      dummy_autumn,
+                      m_forest_tiles_x,
+                      m_forest_tiles_z,
+                      wx,
+                      wz,
+                      empty_felled,
+                      trees);
+
+    const auto clear_of_trunks = [&] (const plan_position_t& spot) {
+      for (const render::ForestInstance& tr : trees) {
+        const plan_position_t at = moppe::plan (tr.root);
+        const meters_t dx = terrain::minimum_image_delta (
+          x_of (at) - x_of (spot), extent[0] * u::m);
+        const meters_t dz = terrain::minimum_image_delta (
+          z_of (at) - z_of (spot), extent[2] * u::m);
+        if (dx * dx + dz * dz < trunk_clearance * trunk_clearance)
+          return false;
+      }
+      return true;
+    };
+
+    std::vector<std::uint32_t> ids;
+    for (const render::ForestInstance& tree : trees) {
+      if (tree.age == ForestAge::Sapling)
+        continue;
+      const std::uint32_t identity =
+        lattice_hash (tree.seed, 0x6d75u, m_stream_seed);
+      const plan_position_t at = moppe::plan (tree.root);
+      const meters_t dx_th = terrain::minimum_image_delta (
+        x_of (at) - x_of (moppe::plan (m_trailhead)), extent[0] * u::m);
+      const meters_t dz_th = terrain::minimum_image_delta (
+        z_of (at) - z_of (moppe::plan (m_trailhead)), extent[2] * u::m);
+      const meters_t from_trailhead = libm::hypot (dx_th, dz_th);
+      const proportion_t far_from_trailhead =
+        1.0f * proportion[one] -
+        band (0.4f * trailhead_reach, trailhead_reach, from_trailhead);
+      const probability_t odds = quantity_cast<probability> (
+        host_odds *
+        (1.0f * scale_factor[one] +
+         quantity_cast<scale_factor> (
+           (trailhead_bonus - 1.0f * scale_factor[one]) * far_from_trailhead)));
+      if (hash_lane (identity, 0) * probability[one] >= odds)
+        continue;
+
+      const MushroomKind kind =
+        kind_for (tree.species, hash_lane (identity, 1) * probability[one]);
+      const int members = std::min (
+        15, group_size (kind, hash_lane (identity, 2) * proportion[one]));
+      const radians_t middle = mushroom_tau * hash_lane (identity, 3);
+      const radians_t spread = (0.6f + 1.6f * hash_lane (identity, 4)) * u::rad;
+      const meters_t distance = (1.3f + 2.2f * hash_lane (identity, 5)) * u::m;
+      const scale_factor_t group_scale =
+        (0.8f + 0.4f * hash_lane (identity, 6)) * scale_factor[one];
+      for (int k = 0; k < members; ++k) {
+        const std::uint32_t one_seed =
+          lattice_hash (identity,
+                        static_cast<std::uint32_t> (k + 1),
+                        m_stream_seed ^ 0x5b0e7u);
+        const float place =
+          members > 1 ? static_cast<float> (k) / (members - 1) - 0.5f : 0.0f;
+        const radians_t angle =
+          middle + spread * place +
+          0.25f * (hash_lane (one_seed, 0) - 0.5f) * u::rad;
+        const meters_t reach =
+          distance + 0.7f * (hash_lane (one_seed, 1) - 0.5f) * u::m;
+        const plan_position_t spot =
+          terrain::wrap (at + plan_displacement (reach * libm::cos (angle),
+                                                 reach * libm::sin (angle)),
+                         period);
+        if (!clear_of_trunks (spot))
+          continue;
+        const position_t where = at_height (spot, 0.0f * u::m);
+        terrain::SurfaceElevation ground =
+          spatial::sample<terrain::surface_elevation> (surface, where);
+        if (m_forest_ctx.fine_terrain) {
+          if (const auto fine_h =
+                m_forest_ctx.fine_terrain->sample_height (spot))
+            ground = *fine_h;
+        }
+        const terrain::SurfaceElevation level =
+          water.sample<terrain::surface_elevation> (where);
+        if (ground < sea || level > ground ||
+            generated.reading<map::trail_influence> (where) >
+              mushroom_trail_tread ||
+            generated.reading<map::home_base_influence> (where) >
+              mushroom_home_base_clearing)
+          continue;
+        std::uint32_t mid =
+          (tree.id << 4u) | static_cast<std::uint32_t> (k & 15);
+        if (mid == UINT32_MAX)
+          mid -= 1u;
+        MushroomSite s;
+        s.kind = kind;
+        s.seed = one_seed;
+        s.scale = group_scale * (0.7f + 0.55f * hash_lane (one_seed, 2));
+        s.yaw = quantity_cast<heading> (mushroom_tau * hash_lane (one_seed, 3));
+        s.lean = 0.18f * hash_lane (one_seed, 4) * inclination[u::rad];
+        s.lean_toward =
+          quantity_cast<heading> (mushroom_tau * hash_lane (one_seed, 5));
+        s.base = terrain::at_elevation (spot, ground - 0.01f * u::m)
+                   .point_for (terrain::torus_origin, period);
+        m_resident_sites[mid] = s;
+        const terrain::torus_plan_position_t tp = terrain::plan (s.base);
+        const std::uint64_t mkey =
+          tile_key (tile_x (terrain::x_of (tp)), tile_z (terrain::z_of (tp)));
+        m_tiles[mkey].push_back (mid);
+        if (const auto mesh = m_meshes.find (mkey); mesh != m_meshes.end ())
+          mesh->second.dirty = true;
+        ids.push_back (mid);
+      }
+    }
+    m_loaded_forest_tiles.emplace (fkey, std::move (ids));
+  }
+
+  void MushroomPatch::evict_forest_tile (int wx, int wz) {
+    const std::uint64_t fkey =
+      (static_cast<std::uint64_t> (static_cast<std::uint32_t> (wx)) << 32) |
+      static_cast<std::uint32_t> (wz);
+    const auto it = m_loaded_forest_tiles.find (fkey);
+    if (it == m_loaded_forest_tiles.end ())
+      return;
+    for (const std::uint32_t mid : it->second) {
+      if (const auto sit = m_resident_sites.find (mid);
+          sit != m_resident_sites.end ()) {
+        const terrain::torus_plan_position_t tp =
+          terrain::plan (sit->second.base);
+        const std::uint64_t mkey =
+          tile_key (tile_x (terrain::x_of (tp)), tile_z (terrain::z_of (tp)));
+        if (const auto tit = m_tiles.find (mkey); tit != m_tiles.end ()) {
+          std::erase (tit->second, mid);
+          if (tit->second.empty ())
+            m_tiles.erase (tit);
+        }
+        if (const auto mesh = m_meshes.find (mkey); mesh != m_meshes.end ())
+          mesh->second.dirty = true;
+        m_resident_sites.erase (sit);
+      }
+    }
+    m_loaded_forest_tiles.erase (it);
+  }
+
+  void MushroomPatch::begin_streaming (const ForestStreamContext& forest_ctx,
+                                       std::uint32_t seed,
+                                       meters_t sea_level,
+                                       const position_t& trailhead,
+                                       const position_t& focus) {
+    MOPPE_PROFILE_ZONE ("MushroomPatch::begin_streaming");
+    m_streaming = true;
+    m_forest_ctx = forest_ctx;
+    m_stream_seed = seed;
+    m_sea_level = sea_level;
+    m_trailhead = trailhead;
+    m_plan = {};
+    m_picked.clear ();
+    m_followed.clear ();
+    m_tiles.clear ();
+    m_meshes.clear ();
+    m_loaded_forest_tiles.clear ();
+    m_resident_sites.clear ();
+    m_picked_sites.clear ();
+    m_picked_ids.clear ();
+    if (!forest_ctx.generated)
+      return;
+    const terrain::TerrainDomain& domain =
+      forest_ctx.generated->surface ().domain ();
+    const meters_t width = domain.period_x ();
+    const meters_t depth = domain.period_z ();
+    m_plan.period = spatial_extent_in_metres (
+      Vec3 (meters_value (width), 0.0f, meters_value (depth)));
+    const auto fit = [] (meters_t period, meters_t& size, int& count) {
+      count =
+        period > 0.0f * u::m
+          ? std::max (1,
+                      static_cast<int> (std::ceil (meters_value (period) /
+                                                   meters_value (tile_metres))))
+          : 0;
+      size = count > 0 ? period / static_cast<float> (count) : tile_metres;
+    };
+    fit (width, m_tile_x, m_tiles_x);
+    fit (depth, m_tile_z, m_tiles_z);
+    m_forest_tiles_x =
+      std::max (1,
+                static_cast<int> (std::ceil (
+                  (width / (128.0f * u::m)).numerical_value_in (one))));
+    m_forest_tiles_z =
+      std::max (1,
+                static_cast<int> (std::ceil (
+                  (depth / (128.0f * u::m)).numerical_value_in (one))));
+    update_streaming (focus);
+  }
+
+  void MushroomPatch::update_streaming (const position_t& focus) {
+    if (!m_streaming || !m_forest_ctx.generated || m_forest_tiles_x <= 0 ||
+        m_forest_tiles_z <= 0)
+      return;
+    const meters_t width = extent_value (m_plan.period)[0] * u::m;
+    const meters_t depth = extent_value (m_plan.period)[2] * u::m;
+    const meters_t tile_w = width / static_cast<float> (m_forest_tiles_x);
+    const meters_t tile_d = depth / static_cast<float> (m_forest_tiles_z);
+    const plan_position_t at = plan (focus);
+    const int cx =
+      terrain::wrap_index (static_cast<int> (std::floor (
+                             (x_of (at) / tile_w).numerical_value_in (one))),
+                           m_forest_tiles_x);
+    const int cz =
+      terrain::wrap_index (static_cast<int> (std::floor (
+                             (z_of (at) / tile_d).numerical_value_in (one))),
+                           m_forest_tiles_z);
+
+    constexpr meters_t load_radius = 256.0f * u::m;
+    constexpr meters_t evict_radius = 384.0f * u::m;
+    const square_meters_t load_r2 = load_radius * load_radius;
+    const square_meters_t evict_r2 = evict_radius * evict_radius;
+    const auto pdelta = [] (int a, int b, int n) {
+      int d = a - b;
+      if (d > n / 2)
+        d -= n;
+      if (d < -n / 2)
+        d += n;
+      return d;
+    };
+
+    std::vector<std::pair<int, int>> to_evict;
+    for (const auto& [key, ids] : m_loaded_forest_tiles) {
+      const int wx = static_cast<int> (key >> 32);
+      const int wz = static_cast<int> (static_cast<std::uint32_t> (key));
+      const meters_t dx =
+        static_cast<float> (pdelta (wx, cx, m_forest_tiles_x)) * tile_w;
+      const meters_t dz =
+        static_cast<float> (pdelta (wz, cz, m_forest_tiles_z)) * tile_d;
+      if (dx * dx + dz * dz > evict_r2)
+        to_evict.emplace_back (wx, wz);
+    }
+    for (const auto& [wx, wz] : to_evict)
+      evict_forest_tile (wx, wz);
+
+    const int rx =
+      std::min (m_forest_tiles_x / 2,
+                static_cast<int> (
+                  std::ceil ((load_radius / tile_w).numerical_value_in (one))));
+    const int rz =
+      std::min (m_forest_tiles_z / 2,
+                static_cast<int> (
+                  std::ceil ((load_radius / tile_d).numerical_value_in (one))));
+    for (int dz = -rz; dz <= rz; ++dz) {
+      for (int dx = -rx; dx <= rx; ++dx) {
+        const meters_t ox = static_cast<float> (dx) * tile_w;
+        const meters_t oz = static_cast<float> (dz) * tile_d;
+        if (ox * ox + oz * oz > load_r2)
+          continue;
+        load_forest_tile (terrain::wrap_index (cx + dx, m_forest_tiles_x),
+                          terrain::wrap_index (cz + dz, m_forest_tiles_z));
+      }
+    }
+  }
+
   std::optional<std::uint32_t>
   MushroomPatch::within_reach (const position_t& feet,
                                const direction_t& heading) const {
@@ -679,7 +990,7 @@ namespace moppe::game {
         if (found == m_tiles.end ())
           continue;
         for (const std::uint32_t index : found->second) {
-          if (m_picked[index])
+          if (is_picked (index))
             continue;
           const Vec3 offset =
             position_value (base_near (index, feet)) - position_value (feet);
@@ -727,7 +1038,7 @@ namespace moppe::game {
         if (found == m_tiles.end ())
           continue;
         for (const std::uint32_t index : found->second) {
-          if (m_picked[index] ||
+          if (is_picked (index) ||
               std::find (skip.begin (), skip.end (), index) != skip.end ())
             continue;
           const plan_displacement_t off = plan (base_near (index, at)) - from;
@@ -758,7 +1069,7 @@ namespace moppe::game {
           continue;
         for (const std::uint32_t index : tile->second) {
           const plan_displacement_t off = plan (base_near (index, at)) - from;
-          if (!m_picked[index] &&
+          if (!is_picked (index) &&
               libm::hypot (x_of (off), z_of (off)) <= within)
             found.push_back (index);
         }
@@ -767,6 +1078,17 @@ namespace moppe::game {
   }
 
   void MushroomPatch::take (std::uint32_t index) {
+    if (m_streaming) {
+      if (!m_picked_ids.insert (index).second)
+        return;
+      if (const auto it = m_resident_sites.find (index);
+          it != m_resident_sites.end ()) {
+        m_picked_sites[index] = it->second;
+        if (TileMesh* tile = mesh_at (it->second.base))
+          tile->dirty = true;
+      }
+      return;
+    }
     if (index >= m_picked.size () || m_picked[index])
       return;
     m_picked[index] = true;
@@ -780,17 +1102,37 @@ namespace moppe::game {
         !std::equal (m_followed.begin (), m_followed.end (), picked.begin ())) {
       // Another basket came back, as when a checkpoint is restored:
       // everything grows again first.
-      for (std::uint32_t i = 0; i < m_picked.size (); ++i)
-        if (m_picked[i]) {
-          m_picked[i] = false;
-          if (TileMesh* tile = mesh_at (m_plan.sites[i].base))
-            tile->dirty = true;
+      if (m_streaming) {
+        for (const std::uint32_t id : m_followed) {
+          m_picked_ids.erase (id);
+          if (const auto it = m_resident_sites.find (id);
+              it != m_resident_sites.end ())
+            if (TileMesh* tile = mesh_at (it->second.base))
+              tile->dirty = true;
         }
+      } else {
+        for (std::uint32_t i = 0; i < m_picked.size (); ++i)
+          if (m_picked[i]) {
+            m_picked[i] = false;
+            if (TileMesh* tile = mesh_at (m_plan.sites[i].base))
+              tile->dirty = true;
+          }
+      }
       m_followed.clear ();
     }
     for (std::size_t i = m_followed.size (); i < picked.size (); ++i) {
       const std::uint32_t index = picked[i];
       m_followed.push_back (index);
+      if (m_streaming) {
+        m_picked_ids.insert (index);
+        if (const auto it = m_resident_sites.find (index);
+            it != m_resident_sites.end ()) {
+          m_picked_sites[index] = it->second;
+          if (TileMesh* tile = mesh_at (it->second.base))
+            tile->dirty = true;
+        }
+        continue;
+      }
       if (index >= m_picked.size ())
         continue;
       m_picked[index] = true;
@@ -849,8 +1191,8 @@ namespace moppe::game {
           list.fogged (true);
           list.begin (render::Prim::Triangles);
           for (const std::uint32_t index : found->second)
-            if (!m_picked[index])
-              draw_mushroom (list, m_plan.sites[index]);
+            if (!is_picked (index))
+              draw_mushroom (list, site (index));
           list.end ();
           tile.mesh = list.empty () ? nullptr : renderer.create_mesh (list);
           tile.dirty = false;

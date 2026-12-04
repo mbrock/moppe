@@ -9,9 +9,18 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
+namespace moppe::terrain {
+  class FineTerrainCache;
+}
+
 namespace moppe::game {
+  class GeneratedWorld;
+  struct PlacesPlan;
+  struct RiverStones;
   // One loose stone lying on the ground. The body is a faceted lump of
   // horizontal radius `radius` and vertical half-height
   // boulder_squash * radius, already settled into the ground: `centre` is
@@ -62,12 +71,46 @@ namespace moppe::game {
                                            terrain::SurfaceElevation sea_level,
                                            meters_t land_relief);
 
-  // Presentation owner for the planned rocks: compact renderer instances
-  // and the colliders for the rocks large enough to stop a bike.
+  // Inputs for tile-local streaming boulder generation.
+  struct BoulderStreamContext {
+    const GeneratedWorld* generated = nullptr;
+    const PlacesPlan* places = nullptr;
+    const terrain::FineTerrainCache* fine_terrain = nullptr;
+    std::uint32_t seed = 0;
+    terrain::SurfaceElevation sea_level {};
+    meters_t land_relief = 1.0f * u::m;
+  };
+
+  // Presentation owner for rocks: supports both whole-world rebuilds (for
+  // small test fixtures) and extent-agnostic per-tile streaming.
   class BoulderLandscape {
   public:
     void rebuild (render::Renderer& renderer, const BoulderPlan& plan);
+
+    // Bucket pre-planned river-channel stones into 128 m tiles before play
+    // fields drop full hydrology/water columns.
+    void set_river_stones (RiverStones river, spatial_extent_t period);
+
+    // Initialize streaming mode: allocates the fixed GPU pool and primes
+    // boulder tiles around `focus`.
+    void begin_streaming (render::Renderer& renderer,
+                          const BoulderStreamContext& ctx,
+                          const position_t& focus,
+                          mov::TrunkField& trunk_field);
+
+    // Advance boulder tile streaming around camera (`visual_focus`) and
+    // player/vehicle (`physics_focus`).
+    void update_streaming (render::Renderer& renderer,
+                           const position_t& visual_focus,
+                           const position_t& physics_focus,
+                           mov::TrunkField& trunk_field,
+                           bool teleport_cut = false);
+
     void draw (render::Renderer& renderer) const;
+
+    bool streaming () const noexcept {
+      return m_streaming;
+    }
 
     std::size_t boulder_count () const noexcept {
       return m_boulder_count;
@@ -85,6 +128,35 @@ namespace moppe::game {
     }
 
   private:
+    struct ResidentTile {
+      std::uint32_t rock_count = 0;
+      bool fine_snapped = false;
+    };
+
+    static std::uint64_t tile_key (int tx, int tz) noexcept {
+      return (static_cast<std::uint64_t> (static_cast<std::uint32_t> (tx))
+              << 32) |
+             static_cast<std::uint32_t> (tz);
+    }
+
+    static std::uint64_t trunk_tile_key (int tx, int tz) noexcept {
+      return (std::uint64_t { 1 } << 62) | tile_key (tx, tz);
+    }
+
+    bool tile_is_fine (int tx, int tz) const;
+    void plan_tile (int tx,
+                    int tz,
+                    std::vector<render::BoulderInstance>& out_instances,
+                    std::vector<mov::Trunk>* out_colliders) const;
+
+    bool m_streaming = false;
+    BoulderStreamContext m_ctx {};
+    spatial_extent_t m_period {};
+    int m_tiles_x = 0;
+    int m_tiles_z = 0;
+    std::unordered_map<std::uint64_t, std::vector<BoulderSite>> m_river_tiles;
+    std::unordered_map<std::uint64_t, ResidentTile> m_resident_tiles;
+    std::unordered_set<std::uint64_t> m_physics_tiles;
     std::size_t m_boulder_count = 0;
     std::vector<mov::Trunk> m_colliders;
   };

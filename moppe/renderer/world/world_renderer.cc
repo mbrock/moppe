@@ -138,6 +138,21 @@ namespace moppe::nhal::world {
     m_boulders.set_boulders (setup, instances);
   }
 
+  void WorldRenderer::begin_boulder_tiles (spatial_extent_t period,
+                                           int tiles_x,
+                                           int tiles_z) {
+    m_boulders.begin_boulder_tiles (period, tiles_x, tiles_z);
+  }
+
+  void WorldRenderer::set_boulder_tile (
+    int tx, int tz, std::span<const render::BoulderInstance> instances) {
+    m_boulders.set_boulder_tile (tx, tz, instances);
+  }
+
+  void WorldRenderer::evict_boulder_tile (int tx, int tz) {
+    m_boulders.evict_boulder_tile (tx, tz);
+  }
+
   void WorldRenderer::set_terrain_materials (
     const render::TexturePixels& landscape,
     const render::TexturePixels& ground,
@@ -170,6 +185,7 @@ namespace moppe::nhal::world {
     m_terrain.clear_chunks ();
     m_terrain.flush_fine_tiles ();
     m_forest.begin_frame ();
+    m_boulders.begin_frame ();
     m_terrain.update_gi (m_forest.closure ());
     m_frame.set_world_lighting (m_terrain.world_lighting (m_forest.closure ()));
     m_terrain.update_cache (m_forest.stand_info (), m_water.water_info ());

@@ -2,9 +2,13 @@
 // the cull that counts each into its class's indirect draw.
 
 #include <moppe/renderer/world/boulders_pass.hh>
+#include <moppe/terrain/torus.hh>
 
+#include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
@@ -53,9 +57,7 @@ namespace moppe::nhal::world {
       { &shaders::boulder_cull::program, s.boulder_cull, "boulder culling" });
   }
 
-  void BouldersPass::set_boulders (
-    const render::BoulderSetup& setup,
-    std::span<const render::BoulderInstance> instances) {
+  void BouldersPass::destroy_boulder_buffers () {
     Device& device = m_frame.device ();
     for (Buffer* b : { &m_records,
                        &m_candidates,
@@ -64,6 +66,224 @@ namespace moppe::nhal::world {
                        &m_shadow_arguments })
       if (*b)
         device.destroy (*b), *b = {};
+    m_count = 0;
+    m_class_capacity = 0;
+    m_pool_blocks = 0;
+    m_pool_full_logged = false;
+    m_free_blocks.clear ();
+    m_retired_blocks.clear ();
+    m_tile_allocations.clear ();
+    m_pending_uploads.clear ();
+  }
+
+  void BouldersPass::ensure_topology () {
+    if (m_indices)
+      return;
+    Device& device = m_frame.device ();
+    std::vector<std::array<float, 4>> corners;
+    for (const auto& c : icosahedron)
+      corners.push_back ({ c[0], c[1], c[2], 0 });
+    m_corners = device.create_buffer (
+      { .size = corners.size () * 16, .label = "icosahedron" },
+      std::as_bytes (std::span (corners)));
+    m_faces = device.create_buffer (
+      { .size = sizeof icosahedron_faces, .label = "icosahedron faces" },
+      std::as_bytes (std::span (icosahedron_faces)));
+    // Coarse: the faces themselves. Fine: four triangles a face, over
+    // its corners (slots 0-2) and edge midpoints (slots 3-5).
+    std::vector<std::uint16_t> indices (std::begin (icosahedron_faces),
+                                        std::end (icosahedron_faces));
+    constexpr std::uint16_t quarters[12] = {
+      0, 3, 5, 3, 1, 4, 5, 4, 2, 3, 4, 5
+    };
+    for (std::uint16_t face = 0; face < 20; ++face)
+      for (std::uint16_t slot : quarters)
+        indices.push_back (std::uint16_t (face * 6 + slot));
+    m_indices = device.create_buffer (
+      { .size = indices.size () * 2, .label = "boulder topology" },
+      std::as_bytes (std::span (indices)));
+  }
+
+  void BouldersPass::begin_boulder_tiles (spatial_extent_t period,
+                                          int tiles_x,
+                                          int tiles_z) {
+    Device& device = m_frame.device ();
+    destroy_boulder_buffers ();
+    m_streaming = true;
+    const Vec3 p = extent_value (period);
+    m_period[0] = p[0];
+    m_period[1] = p[2];
+    m_dimensions = { std::max (1, tiles_x), std::max (1, tiles_z) };
+    if (p[0] <= 0.0f || p[2] <= 0.0f)
+      return;
+    // Fixed upper bound: 2048 blocks * 64 rocks * 48 B = 6 MiB VRAM across any
+    // world extent.
+    constexpr std::uint32_t max_pool_blocks = 2048u;
+    const double area_km2 = (double (p[0]) * double (p[2])) / 1e6;
+    const auto estimated =
+      std::uint32_t (std::ceil (std::max (1.0, area_km2) * 160.0));
+    m_pool_blocks = std::clamp (estimated, 128u, max_pool_blocks);
+    m_class_capacity = m_pool_blocks * 64u;
+    m_records =
+      device.create_buffer ({ .size = std::uint64_t (m_pool_blocks) * 64u * 48u,
+                              .label = "boulder records pool" });
+    auto candidates = [&] (std::uint32_t classes, const char* label) {
+      return device.create_buffer (
+        { .size = std::uint64_t (classes) * m_class_capacity * 8u,
+          .usage = buffer_storage_write,
+          .label = label });
+    };
+    auto arguments = [&] (const char* label) {
+      return device.create_buffer (
+        { .size = 2 * sizeof (DrawIndexedIndirectArgs),
+          .usage = buffer_storage_write | buffer_indirect,
+          .label = label });
+    };
+    m_candidates = candidates (2, "boulder candidates");
+    m_arguments = arguments ("boulder draws");
+    m_shadow_candidates = candidates (1, "shadow boulder candidates");
+    m_shadow_arguments = arguments ("shadow boulder draws");
+    m_free_blocks.resize (m_pool_blocks);
+    for (std::uint32_t i = 0; i < m_pool_blocks; ++i)
+      m_free_blocks[i] = m_pool_blocks - 1u - i;
+    ensure_topology ();
+  }
+
+  void BouldersPass::set_boulder_tile (
+    int tx, int tz, std::span<const render::BoulderInstance> instances) {
+    if (!m_streaming || !m_records)
+      return;
+    const int wx = terrain::wrap_index (tx, m_dimensions[0]);
+    const int wz = terrain::wrap_index (tz, m_dimensions[1]);
+    evict_boulder_tile (wx, wz);
+    if (instances.empty ())
+      return;
+    std::vector<std::array<float, 4>> rows;
+    rows.reserve (instances.size () * 3u);
+    for (const render::BoulderInstance& rock : instances) {
+      const float radius = rock.radius.numerical_value_in (u::m);
+      if (!(radius > 0.0f))
+        continue;
+      const Vec3 centre = position_value (rock.centre);
+      const Vec3 up = rock.ground_normal.numerical_value_in (mp_units::one);
+      rows.push_back ({ centre[0], centre[1], centre[2], radius });
+      rows.push_back ({ up[0],
+                        up[1],
+                        up[2],
+                        rock.moisture.numerical_value_in (mp_units::one) });
+      rows.push_back ({ std::bit_cast<float> (rock.seed), 0, 0, 0 });
+    }
+    const auto count = std::uint32_t (rows.size () / 3u);
+    if (!count)
+      return;
+    const std::uint32_t blocks_needed = (count + 63u) / 64u;
+    if (m_free_blocks.size () < blocks_needed) {
+      if (!m_pool_full_logged) {
+        m_pool_full_logged = true;
+        std::fprintf (stderr,
+                      "moppe: boulder pool full (%u blocks); deferring tile\n",
+                      m_pool_blocks);
+      }
+      return;
+    }
+    PendingTileUpload upload;
+    upload.key = tile_key (wx, wz);
+    upload.count = count;
+    upload.blocks.resize (blocks_needed);
+    for (std::uint32_t b = 0; b < blocks_needed; ++b) {
+      upload.blocks[b] = m_free_blocks.back ();
+      m_free_blocks.pop_back ();
+    }
+    upload.rows = std::move (rows);
+    m_pending_uploads.push_back (std::move (upload));
+  }
+
+  void BouldersPass::evict_boulder_tile (int tx, int tz) {
+    if (!m_streaming)
+      return;
+    const int wx = terrain::wrap_index (tx, m_dimensions[0]);
+    const int wz = terrain::wrap_index (tz, m_dimensions[1]);
+    const std::uint64_t key = tile_key (wx, wz);
+    for (auto it = m_pending_uploads.begin (); it != m_pending_uploads.end ();
+         ++it) {
+      if (it->key == key) {
+        for (const std::uint32_t block : it->blocks)
+          m_free_blocks.push_back (block);
+        m_pending_uploads.erase (it);
+        break;
+      }
+    }
+    const auto alloc = m_tile_allocations.find (key);
+    if (alloc == m_tile_allocations.end ())
+      return;
+    m_count -= alloc->second.count;
+    const std::uint64_t ready = m_frame_serial + 4u;
+    for (const std::uint32_t block : alloc->second.blocks)
+      m_retired_blocks.push_back ({ ready, block });
+    m_tile_allocations.erase (alloc);
+  }
+
+  void BouldersPass::begin_frame () {
+    ++m_frame_serial;
+    while (!m_retired_blocks.empty () &&
+           m_retired_blocks.front ().ready_frame <= m_frame_serial) {
+      m_free_blocks.push_back (m_retired_blocks.front ().block);
+      m_retired_blocks.pop_front ();
+    }
+    if (!m_streaming || !m_records || m_pending_uploads.empty ())
+      return;
+    Device& device = m_frame.device ();
+    constexpr std::size_t max_bytes_per_frame = 4u << 20;
+    std::size_t bytes_sent = 0;
+    while (!m_pending_uploads.empty ()) {
+      const std::size_t tile_bytes =
+        m_pending_uploads.front ().rows.size () * 16u;
+      if (bytes_sent > 0 && bytes_sent + tile_bytes > max_bytes_per_frame)
+        break;
+      PendingTileUpload upload = std::move (m_pending_uploads.front ());
+      m_pending_uploads.pop_front ();
+      bytes_sent += tile_bytes;
+
+      std::vector<std::array<std::uint32_t, 2>> ranges;
+      ranges.reserve (upload.blocks.size ());
+      std::uint32_t offset = 0;
+      std::size_t b = 0;
+      while (b < upload.blocks.size ()) {
+        const std::uint32_t run_start_block = upload.blocks[b];
+        const std::uint32_t run_first_rock = offset;
+        std::uint32_t run_rocks = 0;
+        while (b < upload.blocks.size ()) {
+          const std::uint32_t blk = upload.blocks[b];
+          const std::uint32_t n = std::min (64u, upload.count - offset);
+          ranges.push_back ({ blk * 64u, n });
+          offset += n;
+          run_rocks += n;
+          ++b;
+          if (n < 64u || b >= upload.blocks.size () ||
+              upload.blocks[b] != blk + 1u)
+            break;
+        }
+        const std::span<const std::array<float, 4>> slice (
+          upload.rows.data () + std::size_t (run_first_rock) * 3u,
+          std::size_t (run_rocks) * 3u);
+        device.copy_to_buffer (m_records,
+                               std::uint64_t (run_start_block) * 64u * 48u,
+                               device.upload (slice),
+                               Stage::compute);
+      }
+      m_count += upload.count;
+      m_tile_allocations[upload.key] = { upload.count,
+                                         std::move (upload.blocks),
+                                         std::move (ranges) };
+    }
+  }
+
+  void BouldersPass::set_boulders (
+    const render::BoulderSetup& setup,
+    std::span<const render::BoulderInstance> instances) {
+    Device& device = m_frame.device ();
+    destroy_boulder_buffers ();
+    m_streaming = false;
     std::vector<std::array<float, 4>> rows;
     rows.reserve (instances.size () * 3);
     for (const render::BoulderInstance& rock : instances) {
@@ -80,6 +300,7 @@ namespace moppe::nhal::world {
       rows.push_back ({ std::bit_cast<float> (rock.seed), 0, 0, 0 });
     }
     m_count = std::uint32_t (rows.size () / 3);
+    m_class_capacity = m_count;
     if (!m_count)
       return;
     m_records = device.create_buffer (
@@ -104,30 +325,7 @@ namespace moppe::nhal::world {
     const Vec3 period = extent_value (setup.period);
     m_period[0] = period[0];
     m_period[1] = period[2];
-
-    if (!m_indices) {
-      std::vector<std::array<float, 4>> corners;
-      for (const auto& c : icosahedron)
-        corners.push_back ({ c[0], c[1], c[2], 0 });
-      m_corners = device.create_buffer (
-        { .size = corners.size () * 16, .label = "icosahedron" },
-        std::as_bytes (std::span (corners)));
-      m_faces = device.create_buffer (
-        { .size = sizeof icosahedron_faces, .label = "icosahedron faces" },
-        std::as_bytes (std::span (icosahedron_faces)));
-      // Coarse: the faces themselves. Fine: four triangles a face, over
-      // its corners (slots 0-2) and edge midpoints (slots 3-5).
-      std::vector<std::uint16_t> indices (std::begin (icosahedron_faces),
-                                          std::end (icosahedron_faces));
-      constexpr std::uint16_t quarters[12] = { 0, 3, 5, 3, 1, 4,
-                                               5, 4, 2, 3, 4, 5 };
-      for (std::uint16_t face = 0; face < 20; ++face)
-        for (std::uint16_t slot : quarters)
-          indices.push_back (std::uint16_t (face * 6 + slot));
-      m_indices = device.create_buffer (
-        { .size = indices.size () * 2, .label = "boulder topology" },
-        std::as_bytes (std::span (indices)));
-    }
+    ensure_topology ();
   }
 
   RockCullJob BouldersPass::prepare_cull (const Mat4& view,
@@ -142,13 +340,13 @@ namespace moppe::nhal::world {
     block.view = core::matrix (view);
     block.eye = core::lanes (eye);
     block.world = {
-      m_period[0], m_period[1], float (m_count), float (m_count)
+      m_period[0], m_period[1], float (m_count), float (m_class_capacity)
     };
     block.cull = { core::row_length (view, 0),
                    core::row_length (view, 1),
                    core::row_length (view, 3),
                    height };
-    block.mode = { shadow ? 1.0f : 0.0f, 0, 0, 0 };
+    block.mode = { shadow ? 1.0f : 0.0f, m_streaming ? 1.0f : 0.0f, 0, 0 };
     Transient& uniforms = shadow ? m_shadow_block : m_block;
     uniforms = device.allocate (sizeof block);
     std::memcpy (uniforms.data, &block, sizeof block);
@@ -161,10 +359,25 @@ namespace moppe::nhal::world {
       0,
       device.upload (std::span<const DrawIndexedIndirectArgs> (reset)),
       cull_wait);
+    if (m_streaming) {
+      std::vector<std::array<std::uint32_t, 2>> blocks;
+      blocks.reserve (m_tile_allocations.size () * 4u);
+      for (const auto& [key, alloc] : m_tile_allocations)
+        blocks.insert (
+          blocks.end (), alloc.ranges.begin (), alloc.ranges.end ());
+      if (blocks.empty ())
+        return job;
+      job.ranges =
+        device.upload (std::span<const std::array<std::uint32_t, 2>> (blocks));
+      job.groups = std::uint32_t (blocks.size ());
+    } else {
+      const std::array<std::uint32_t, 2> dummy { 0u, 0u };
+      job.ranges = device.upload (std::span<const std::uint32_t> (dummy));
+      job.groups = (m_count + 63) / 64;
+    }
     job.uniforms = uniforms;
     job.candidates = shadow ? m_shadow_candidates : m_candidates;
     job.arguments = arguments;
-    job.groups = (m_count + 63) / 64;
     job.shadow = shadow;
     job.active = true;
     return job;
@@ -180,6 +393,7 @@ namespace moppe::nhal::world {
     device.set_uniforms (
       5, m_frame.hzb_block<shaders::boulder_cull::HzbInfo> (!job.shadow));
     device.set_buffer (6, m_frame.hzb_pyramid ());
+    device.set_buffer (7, job.ranges);
     device.dispatch (job.groups);
   }
 
@@ -200,7 +414,7 @@ namespace moppe::nhal::world {
     m_frame.bind_world_gi (10, 11, 12, 9);
     for (std::uint32_t fine = 0; fine < 2; ++fine) {
       shaders::boulders::Draw draw {};
-      draw.class_ = { float (fine * m_count), float (fine), 0, 0 };
+      draw.class_ = { float (fine * m_class_capacity), float (fine), 0, 0 };
       device.set_uniforms (2, draw);
       device.draw_indexed_indirect (m_indices,
                                     IndexType::uint16,

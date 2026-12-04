@@ -530,6 +530,29 @@ namespace moppe {
         (void)instances;
       }
 
+      // Initializes the fixed-budget GPU block pool for per-tile boulder
+      // streaming.
+      virtual void
+      begin_boulder_tiles (spatial_extent_t period, int tiles_x, int tiles_z) {
+        (void)period;
+        (void)tiles_x;
+        (void)tiles_z;
+      }
+
+      // Uploads or replaces one periodic boulder tile in the streaming pool.
+      virtual void set_boulder_tile (
+        int tx, int tz, std::span<const BoulderInstance> instances) {
+        (void)tx;
+        (void)tz;
+        (void)instances;
+      }
+
+      // Releases a resident boulder tile and retires its GPU pool blocks.
+      virtual void evict_boulder_tile (int tx, int tz) {
+        (void)tx;
+        (void)tz;
+      }
+
       // -- frame -------------------------------------------------------
       virtual bool begin_frame (const FrameParams& params) = 0;
       // Encode before the first scene draw. Backends without a dynamic local

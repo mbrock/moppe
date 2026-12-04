@@ -279,13 +279,16 @@ namespace moppe::game {
     if (theirs.pick_count < peer.picks.size ())
       peer.picks.clear ();
     constexpr std::uint32_t unknown = UINT32_MAX;
-    if (theirs.pick_count > mushrooms.mushroom_count ())
+    const std::size_t max_picks =
+      mushrooms.streaming () ? 65536u : mushrooms.mushroom_count ();
+    if (theirs.pick_count > max_picks)
       return;
     peer.picks.resize (theirs.pick_count, unknown);
     for (std::size_t i = 0; i < theirs.picks.size (); ++i) {
       const std::size_t ordinal = theirs.picks_from + i;
       const std::uint32_t index = theirs.picks[i];
-      if (ordinal >= peer.picks.size () || index >= mushrooms.mushroom_count ())
+      if (ordinal >= peer.picks.size () ||
+          (!mushrooms.streaming () && index >= mushrooms.mushroom_count ()))
         continue;
       peer.picks[ordinal] = index;
       mushrooms.take (index);
@@ -744,12 +747,12 @@ namespace moppe::game {
 
       basket.clear ();
       for (std::size_t i = theirs.pick_used; i < peer.picks.size (); ++i)
-        if (peer.picks[i] < mushrooms.mushroom_count ())
+        if (mushrooms.has_site (peer.picks[i]))
           basket.push_back (mushrooms.site (peer.picks[i]));
       pan.clear ();
       if (theirs.pan_on) {
         for (int i = 0; i < theirs.pan_count; ++i)
-          if (theirs.pan_mushrooms[i] < mushrooms.mushroom_count ())
+          if (mushrooms.has_site (theirs.pan_mushrooms[i]))
             pan.push_back (mushrooms.site (theirs.pan_mushrooms[i]));
       }
 

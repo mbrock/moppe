@@ -2,6 +2,7 @@
 #define MOPPE_GAME_MUSHROOMS_HH
 
 #include <moppe/game/basket.hh>
+#include <moppe/game/forest.hh>
 #include <moppe/game/forest_plan.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/render/draw.hh>
@@ -13,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace moppe::game {
@@ -75,12 +77,29 @@ namespace moppe::game {
   public:
     void rebuild (MushroomPlan plan);
 
+    // Initialize lazy per-tile streaming from tile-local forest trees,
+    // priming around `focus` so spawn and foraging scripts find mushrooms
+    // immediately without retaining whole-world mushroom vectors.
+    void begin_streaming (const ForestStreamContext& forest_ctx,
+                          std::uint32_t seed,
+                          meters_t sea_level,
+                          const position_t& trailhead,
+                          const position_t& focus);
+
+    // Stream mushroom tiles in around `focus` and evict distant tiles while
+    // retaining metadata for any picked mushrooms in `m_picked_sites`.
+    void update_streaming (const position_t& focus);
+
+    bool streaming () const noexcept {
+      return m_streaming;
+    }
+
     std::size_t mushroom_count () const noexcept {
-      return m_plan.sites.size ();
+      return m_streaming ? m_resident_sites.size () : m_plan.sites.size ();
     }
-    const MushroomSite& site (std::uint32_t index) const {
-      return m_plan.sites[index];
-    }
+
+    bool has_site (std::uint32_t index) const noexcept;
+    const MushroomSite& site (std::uint32_t index) const;
 
     // The mushroom a walker standing at `feet` and facing `heading` would
     // reach for, if any lies within arm's reach and unpicked.
@@ -125,6 +144,22 @@ namespace moppe::game {
     int tile_z (meters_t z) const;
     TileMesh* mesh_at (const terrain::torus_position_t& at);
 
+    bool is_picked (std::uint32_t index) const;
+    void load_forest_tile (int wx, int wz);
+    void evict_forest_tile (int wx, int wz);
+
+    bool m_streaming = false;
+    ForestStreamContext m_forest_ctx {};
+    std::uint32_t m_stream_seed = 0;
+    meters_t m_sea_level = 0.0f * u::m;
+    position_t m_trailhead {};
+    int m_forest_tiles_x = 0;
+    int m_forest_tiles_z = 0;
+    std::unordered_map<std::uint64_t, std::vector<std::uint32_t>>
+      m_loaded_forest_tiles;
+    std::unordered_map<std::uint32_t, MushroomSite> m_resident_sites;
+    std::unordered_map<std::uint32_t, MushroomSite> m_picked_sites;
+    std::unordered_set<std::uint32_t> m_picked_ids;
     MushroomPlan m_plan;
     // The tiles' size and how many there are to the world (none counted
     // when the plan does not wrap).

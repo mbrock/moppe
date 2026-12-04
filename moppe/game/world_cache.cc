@@ -969,10 +969,12 @@ namespace moppe::game {
           file_in (directory, "drainage.arrows"), domain, area_only_mask);
       });
     }
-    load_tasks.emplace_back ([&] {
-      forest =
-        try_load_forest_plan (forest_path, forest_seed, forest_period (domain));
-    });
+    if (!play_only) {
+      load_tasks.emplace_back ([&] {
+        forest = try_load_forest_plan (
+          forest_path, forest_seed, forest_period (domain));
+      });
+    }
     run_tasks_parallel (load_tasks);
 
     if (!surface)
@@ -996,13 +998,6 @@ namespace moppe::game {
       return rejected ("water.arrows");
     log_memory_phase ("cache.water");
 
-    if (play_only && !forest) {
-      // Release the masked readings before reloading the full bundle so old
-      // and new columns do not overlap in memory.
-      readings.reset ();
-      readings = read_field<map::SurfaceReadings> (
-        file_in (directory, "readings.arrows"), domain);
-    }
     if (!readings)
       return rejected ("readings.arrows");
     log_memory_phase ("cache.readings");
@@ -1020,15 +1015,21 @@ namespace moppe::game {
       return rejected ("topology.bin roads");
 
     if (!forest) {
-      // The plan is cheap beside the evolved surface it reads: an outdated
-      // plan is re-planted from the cached fields instead of discarding the
-      // whole world.
-      forest = plan_global_forest (*surface, *readings, *water, forest_seed);
-      try {
-        save_forest_plan (*forest, forest_seed, forest_path);
-      } catch (const std::exception& error) {
-        std::cerr << "moppe: could not refresh the cached forest plan: "
-                  << error.what () << std::endl;
+      if (play_only) {
+        // Play mode streams trees per tile from PlayFields CoverGrids.
+        forest.emplace ();
+        forest->period = forest_period (domain);
+      } else {
+        // The plan is cheap beside the evolved surface it reads: an outdated
+        // plan is re-planted from the cached fields instead of discarding the
+        // whole world.
+        forest = plan_global_forest (*surface, *readings, *water, forest_seed);
+        try {
+          save_forest_plan (*forest, forest_seed, forest_path);
+        } catch (const std::exception& error) {
+          std::cerr << "moppe: could not refresh the cached forest plan: "
+                    << error.what () << std::endl;
+        }
       }
     }
 
@@ -1077,9 +1078,10 @@ namespace moppe::game {
       [&] { save_bundle (drainage.readings, partial ("drainage.arrows")); },
       [&] { save_bundle (world.trails ().use, partial ("trail-use.arrows")); },
       [&] {
-        save_forest_plan (world.forest (),
-                          world.recipe ().seed ().value ^ 0xa34c91e5U,
-                          partial ("forest-plan.bin").string ());
+        if (!world.forest ().sites.empty ())
+          save_forest_plan (world.forest (),
+                            world.recipe ().seed ().value ^ 0xa34c91e5U,
+                            partial ("forest-plan.bin").string ());
       },
     };
     run_tasks_parallel (save_tasks);

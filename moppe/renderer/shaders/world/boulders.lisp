@@ -21,9 +21,17 @@
                  (arguments :storage-buffer :binding 4 :element :uint
                             :access :read-write)
                  (hzb-info :uniform-block :binding 5 :members #.*hzb-cull*)
-                 (hzb :storage-buffer :binding 6 :element :float)))
-  (let* ((index (swizzle invocation :x)))
-    (when (< index (uint (swizzle world :z)))
+                 (hzb :storage-buffer :binding 6 :element :float)
+                 (blocks :storage-buffer :binding 7 :element :uint)))
+  (let* ((lane (swizzle invocation :x))
+         (pooled (> (swizzle mode :y) 0.5))
+         (block (* (/ lane (uint 64)) (uint 2)))
+         (item (mod lane (uint 64)))
+         (active (if pooled
+                     (< item (buffer-element blocks (+ block (uint 1))))
+                     (< lane (uint (swizzle world :z)))))
+         (index (if pooled (+ (buffer-element blocks block) item) lane)))
+    (when active
       (let* ((rock (buffer-element rocks (* index (uint 3))))
              (radius (swizzle rock :w))
              (centre-of (swizzle eye :xyz))

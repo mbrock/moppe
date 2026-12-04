@@ -34,9 +34,20 @@ namespace moppe::game {
       // How far off it is still drawn.
       meters_t reach = 2500.0f * u::m;
     };
-    void add_guardrails (render::Renderer& renderer,
-                         const terrain::RoadSurface& roads);
+    struct GuardrailChunk {
+      std::size_t run_index = 0;
+      std::size_t first = 0;
+      std::size_t last = 0;
+      std::uint32_t seed = 0;
+      plan_position_t centre {};
+      mutable render::MeshPtr mesh;
+    };
+    void add_guardrails (const terrain::RoadSurface& roads);
+    render::MeshPtr build_guardrail_chunk (render::Renderer& renderer,
+                                           const GuardrailChunk& chunk) const;
     std::vector<Bridge> m_bridges;
+    std::vector<GuardrailChunk> m_guardrail_chunks;
+    const terrain::RoadSurface* m_road_surface = nullptr;
     plan_extent_t m_period = plan_extent (0.0f * u::m, 0.0f * u::m);
   };
 }

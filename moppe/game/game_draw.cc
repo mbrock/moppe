@@ -231,13 +231,14 @@ namespace moppe {
       const Basket& basket = logic ().m_basket;
       m_basket_contents.clear ();
       for (std::size_t i = basket.used; i < basket.picked.size (); ++i)
-        m_basket_contents.push_back (m_mushrooms.site (basket.picked[i]));
+        if (m_mushrooms.has_site (basket.picked[i]))
+          m_basket_contents.push_back (m_mushrooms.site (basket.picked[i]));
       const Camp& camp = logic ().m_camp;
       const play_time_t now = logic ().m_total_time;
       m_pan_contents.clear ();
       if (camp.pan.on) {
         for (int i = 0; i < camp.pan.count; ++i)
-          if (camp.pan.mushrooms[i] < m_mushrooms.mushroom_count ())
+          if (m_mushrooms.has_site (camp.pan.mushrooms[i]))
             m_pan_contents.push_back (m_mushrooms.site (camp.pan.mushrooms[i]));
       }
 

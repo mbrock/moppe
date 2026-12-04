@@ -71,6 +71,14 @@ namespace moppe::nhal::world {
     void
     set_boulders (const render::BoulderSetup& setup,
                   std::span<const render::BoulderInstance> instances) override;
+    void begin_boulder_tiles (spatial_extent_t period,
+                              int tiles_x,
+                              int tiles_z) override;
+    void set_boulder_tile (
+      int tx,
+      int tz,
+      std::span<const render::BoulderInstance> instances) override;
+    void evict_boulder_tile (int tx, int tz) override;
     void set_terrain_materials (const render::TexturePixels& landscape,
                                 const render::TexturePixels& ground,
                                 const render::TexturePixels& plants,

@@ -206,6 +206,16 @@ namespace moppe::game {
       return (value / 255.f) * Field[one];
     }
 
+    terrain::WaterlineDistance
+    waterline_at_cell (terrain::TerrainIndex site) const {
+      if (m_build)
+        return spatial::get<terrain::waterline_distance> (
+          m_build->readings)[m_surface.domain ().offset (site)];
+      const auto value = m_waterline_cover.at (site);
+      return (static_cast<float> (value) / 255.0f) * 8.0f *
+             terrain::waterline_distance[u::m];
+    }
+
     const terrain::TrailNetwork& trails () const noexcept {
       return m_trails;
     }
@@ -282,6 +292,7 @@ namespace moppe::game {
                                        map::StandRecovery,
                                        map::BurnRecency>;
     std::array<CoverGrid, PlayFields::column_count> m_cover;
+    CoverGrid m_waterline_cover;
     terrain::TrailNetwork m_trails;
     terrain::RoadNetwork m_roads;
     terrain::RoadSurface m_road_surface;
