@@ -1,0 +1,419 @@
+// Moppe's world renderer over NHAL: wires the core engine passes with
+// Moppe's terrain, forest, boulders, grass, and water passes.
+
+#include <moppe/renderer/world/world_renderer.hh>
+
+#include <array>
+#include <iostream>
+
+namespace moppe::nhal::world {
+  WorldRenderer::WorldRenderer (std::unique_ptr<Device> device,
+                                const WorldShaders& shaders,
+                                float scale)
+      : m_frame (std::move (device), shaders, scale), m_shadow (m_frame),
+        m_scene (m_frame, m_shadow), m_post (m_frame, m_shadow),
+        m_capture (m_frame), m_terrain (m_frame, m_shadow),
+        m_forest (m_frame, m_shadow), m_boulders (m_frame, m_shadow),
+        m_grass (m_frame), m_water (m_frame, m_shadow) {
+    std::cerr << "moppe: NHAL renderer on " << m_frame.device ().info ().backend
+              << " (" << m_frame.device ().info ().adapter << ")" << std::endl;
+  }
+
+  WorldRenderer::~WorldRenderer () {
+    m_frame.device ().wait_idle ();
+  }
+
+  render::TexturePtr
+  WorldRenderer::create_texture (const render::TextureDesc& desc,
+                                 const void* pixels) {
+    return core::create_texture (m_frame.device (), desc, pixels);
+  }
+
+  render::MeshPtr
+  WorldRenderer::create_mesh (const render::DrawList& recorded) {
+    return core::create_mesh (m_frame.device (), recorded);
+  }
+
+  render::GlyphSetPtr
+  WorldRenderer::create_glyph_set (const render::SlugGlyphData& data) {
+    return core::create_glyph_set (m_frame.device (), data);
+  }
+
+  render::WorldTextPtr
+  WorldRenderer::create_world_text (const render::TextList& text) {
+    return core::create_world_text (m_frame.device (), text);
+  }
+
+  void WorldRenderer::set_terrain (
+    const render::TerrainParams& params,
+    std::span<const terrain::SurfaceElevation> heights,
+    std::span<const terrain::TerrainNormal> normals) {
+    m_shadow.invalidate_far_cache ();
+    m_terrain.set_terrain (params, heights, normals);
+  }
+
+  void WorldRenderer::set_sward_texture (render::TexturePtr grain) {
+    m_grass.set_sward_texture (std::move (grain));
+  }
+
+  void WorldRenderer::set_ocean (const render::OceanSetup& setup,
+                                 const render::TexturePixels& levels) {
+    m_water.set_ocean (setup, levels);
+  }
+
+  void WorldRenderer::set_water_flow (const render::TexturePixels& flow) {
+    m_water.set_water_flow (flow);
+  }
+
+  void WorldRenderer::set_shore_surf (const render::TexturePixels& surf) {
+    m_water.set_shore_surf (surf);
+  }
+
+  void WorldRenderer::set_forest (
+    const render::ForestSetup& setup,
+    std::span<const render::ForestInstance> instances) {
+    m_shadow.invalidate_far_cache ();
+    if (m_forest.set_forest (setup, instances)) {
+      m_terrain.mark_gi_dirty ();
+      m_terrain.mark_cache_dirty ();
+    }
+  }
+
+  void WorldRenderer::remove_forest_tree (std::uint32_t instance_index) {
+    if (m_forest.remove_forest_tree (instance_index))
+      m_shadow.invalidate_far_cache ();
+  }
+
+  void WorldRenderer::set_roads (const RoadSetup& setup) {
+    m_terrain.set_roads (setup);
+  }
+
+  void WorldRenderer::set_snow_relief (plan_position_t origin,
+                                       meters_t span,
+                                       meters_t depth,
+                                       int side,
+                                       std::span<const std::uint8_t> pixels) {
+    m_terrain.set_snow_relief (origin, span, depth, side, pixels);
+  }
+
+  void WorldRenderer::set_boulders (
+    const render::BoulderSetup& setup,
+    std::span<const render::BoulderInstance> instances) {
+    m_boulders.set_boulders (setup, instances);
+  }
+
+  void WorldRenderer::set_terrain_materials (
+    const render::TexturePixels& landscape,
+    const render::TexturePixels& ground,
+    const render::TexturePixels& plants,
+    const render::TexturePixels& more_plants,
+    const render::TexturePixels& scars,
+    const render::TexturePixels& bedrock) {
+    m_terrain.set_terrain_materials (
+      landscape, ground, plants, more_plants, scars, bedrock);
+  }
+
+  void WorldRenderer::offer_platform_drawable (void* drawable) {
+    m_frame.offer_platform_drawable (drawable);
+  }
+
+  bool WorldRenderer::begin_frame (const render::FrameParams& params) {
+    const core::WorldLighting lighting =
+      m_terrain.world_lighting (m_forest.closure ());
+    if (!m_frame.begin_frame (
+          params,
+          lighting,
+          [this] { m_post.on_drawable_resize (); },
+          [this] {
+            m_post.on_scene_resize ();
+            m_water.on_scene_resize ();
+          }))
+      return false;
+
+    m_post.update_half_dimensions ();
+    m_terrain.clear_chunks ();
+    m_terrain.update_gi (m_forest.closure ());
+    m_frame.set_world_lighting (m_terrain.world_lighting (m_forest.closure ()));
+    m_terrain.update_cache (m_forest.stand_info (), m_water.water_info ());
+
+    const Mat4& view_proj = m_frame.scene_view_proj ();
+    const Vec3& camera = m_frame.scene_eye ();
+    const float scene_h = float (m_frame.scene_height ());
+    const ForestCullJob trees =
+      m_forest.prepare_cull (view_proj, camera, scene_h, false);
+    const GrassCullJob grass =
+      m_grass.prepare_cull (view_proj, params, m_terrain, m_forest);
+    const RockCullJob rocks =
+      m_boulders.prepare_cull (view_proj, camera, scene_h, false);
+    if (trees.active || grass.active || rocks.active) {
+      Device& device = m_frame.device ();
+      constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
+      device.begin_compute_pass ("visibility culling", cull_wait, true);
+      if (trees.active)
+        m_forest.dispatch_cull_pass (trees, 0);
+      if (grass.active)
+        m_grass.dispatch_wave0 (
+          grass, m_terrain, m_forest, m_water.water_info ());
+      if (rocks.active)
+        m_boulders.dispatch_cull (rocks);
+      if (trees.active || grass.active) {
+        device.compute_barrier ();
+        if (trees.active)
+          m_forest.dispatch_cull_pass (trees, 1);
+        if (grass.active)
+          m_grass.dispatch_wave1 (grass);
+      }
+      if (trees.active) {
+        device.compute_barrier ();
+        m_forest.dispatch_cull_pass (trees, 2);
+      }
+      device.end_compute_pass ();
+    }
+    return true;
+  }
+
+  void WorldRenderer::begin_shadow_casters () {
+    m_shadow.begin_shadow_casters ();
+  }
+
+  void WorldRenderer::end_shadow_casters () {
+    m_shadow.end_shadow_casters ();
+  }
+
+  void
+  WorldRenderer::render_local_shadow (const render::LocalShadowParams& params) {
+    if (!m_terrain.have () || m_frame.scene_open () ||
+        m_frame.scene_closed ()) {
+      m_shadow.clear_casters ();
+      return;
+    }
+    using Shadow = render::LocalShadowParams;
+    const bool trees = m_forest.has_trees ();
+    const bool rocks = m_boulders.has_boulders ();
+    const bool refresh = m_shadow.needs_far_refresh (params);
+    const std::size_t cascades = refresh ? 2 : 1;
+
+    std::array<ForestCullJob, 2> tree_jobs {};
+    for (std::size_t c = 0; c < cascades; ++c) {
+      const render::ShadowCascade& cascade = params.cascades[c];
+      if (trees)
+        tree_jobs[c] = m_forest.prepare_cull (cascade.light_view_proj,
+                                              position_value (cascade.focus),
+                                              1.0f,
+                                              true,
+                                              c);
+    }
+    const render::ShadowCascade& near = params.cascades[Shadow::near];
+    const RockCullJob rock_job =
+      rocks ? m_boulders.prepare_cull (
+                near.light_view_proj, position_value (near.focus), 1.0f, true)
+            : RockCullJob {};
+    if (tree_jobs[0].active || tree_jobs[1].active || rock_job.active) {
+      Device& device = m_frame.device ();
+      constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
+      device.begin_compute_pass ("shadow culling", cull_wait, true);
+      if (tree_jobs[0].active)
+        m_forest.dispatch_cull_pass (tree_jobs[0], 0);
+      if (rock_job.active)
+        m_boulders.dispatch_cull (rock_job);
+      if (tree_jobs[0].active) {
+        device.compute_barrier ();
+        m_forest.dispatch_cull_pass (tree_jobs[0], 1);
+        device.compute_barrier ();
+        m_forest.dispatch_cull_pass (tree_jobs[0], 2);
+      }
+      if (tree_jobs[1].active) {
+        if (tree_jobs[0].active)
+          device.compute_barrier ();
+        m_forest.dispatch_cull_pass (tree_jobs[1], 0);
+        device.compute_barrier ();
+        m_forest.dispatch_cull_pass (tree_jobs[1], 1);
+        device.compute_barrier ();
+        m_forest.dispatch_cull_pass (tree_jobs[1], 2);
+      }
+      device.end_compute_pass ();
+    }
+
+    const TerrainStandInfo stand = m_forest.stand_info ();
+    const TerrainWaterInfo water = m_water.water_info ();
+    m_shadow.render_cascades (
+      params,
+      m_terrain.params ().shadow_strength,
+      refresh,
+      [&] (const render::ShadowCascade& cascade,
+           std::size_t index,
+           const Transient& caster_block) {
+        m_terrain.draw_shadow_cascade (
+          cascade, index, caster_block, stand, water);
+        if (trees)
+          m_forest.draw_shadow_cascade (index, caster_block);
+        if (index == Shadow::near)
+          m_shadow.draw_mesh_casters (caster_block, cascade.light_view_proj);
+        if (rocks && index == Shadow::near)
+          m_boulders.draw_shadow_cascade (caster_block);
+      });
+  }
+
+  void WorldRenderer::draw_terrain (const render::ChunkDraw* chunks,
+                                    int count) {
+    m_terrain.draw_terrain (
+      chunks, count, m_forest.stand_info (), m_water.water_info ());
+  }
+
+  void WorldRenderer::draw_forest () {
+    m_forest.draw_forest ();
+  }
+
+  void
+  WorldRenderer::draw_undergrowth (const render::UndergrowthParams& params) {
+    m_grass.draw_undergrowth (
+      params, m_terrain, m_forest.stand_info (), m_water.water_info ());
+  }
+
+  void WorldRenderer::draw_boulders () {
+    m_boulders.draw_boulders (m_terrain.ground ());
+  }
+
+  void WorldRenderer::draw_sky (const render::SkyParams& params) {
+    m_scene.draw_sky (params);
+  }
+
+  void WorldRenderer::draw_ocean (const render::OceanParams& params) {
+    m_water.draw_ocean (params, m_terrain, m_forest.stand_info ());
+  }
+
+  void WorldRenderer::draw_falling_leaves () {
+    m_forest.draw_falling_leaves (m_terrain);
+  }
+
+  void WorldRenderer::draw_waterfalls (const render::Mesh& mesh,
+                                       const Mat4& model) {
+    m_water.draw_waterfalls (mesh, model, m_scene);
+  }
+
+  void WorldRenderer::draw_list (const render::DrawList& list,
+                                 std::uint64_t motion_id) {
+    m_scene.draw_list (list, motion_id);
+  }
+
+  void WorldRenderer::draw_world_text (const render::WorldText& text) {
+    m_scene.draw_world_text (text);
+  }
+
+  void WorldRenderer::draw_world_labels (const render::TextList& text) {
+    m_scene.draw_world_labels (text);
+  }
+
+  bool WorldRenderer::in_scene (position_t centre, meters_t radius) const {
+    return m_scene.in_scene (centre, radius);
+  }
+
+  float WorldRenderer::scene_focal_pixels () const {
+    return m_scene.scene_focal_pixels ();
+  }
+
+  void WorldRenderer::draw_model_glass () {
+    m_scene.draw_model_glass ();
+  }
+
+  void WorldRenderer::draw_mesh (const render::Mesh& mesh,
+                                 const Mat4& model,
+                                 std::uint64_t motion_id) {
+    m_scene.draw_mesh (mesh, model, motion_id);
+  }
+
+  void WorldRenderer::close_scene () {
+    m_frame.close_scene ([this] { m_scene.flush_deferred_scene_draws (); });
+  }
+
+  void WorldRenderer::open_present () {
+    m_frame.open_present ([this] { m_scene.flush_deferred_scene_draws (); },
+                          m_post.sun_glare (),
+                          [this] (const shaders::present::Present& present) {
+                            return m_post.bloom (present);
+                          },
+                          m_post.bloom_texture ());
+  }
+
+  void WorldRenderer::reconstruct_scene () {
+    m_frame.reconstruct_scene (
+      [this] { m_scene.flush_deferred_scene_draws (); });
+  }
+
+  void WorldRenderer::apply_gtao (const render::GtaoParams& params) {
+    m_post.apply_gtao (params);
+  }
+
+  void
+  WorldRenderer::apply_light_shafts (const render::LightShaftParams& params) {
+    m_post.apply_light_shafts (params, [this] { close_scene (); });
+  }
+
+  void
+  WorldRenderer::apply_underwater (const render::UnderwaterParams& params) {
+    m_water.apply_underwater (
+      params, m_terrain, m_forest.stand_info (), [this] { close_scene (); });
+  }
+
+  void WorldRenderer::apply_motion_blur (float strength) {
+    m_post.apply_motion_blur (strength, [this] { reconstruct_scene (); });
+  }
+
+  void WorldRenderer::draw_hud_text (const render::TextList& text) {
+    m_scene.draw_hud_text (text);
+  }
+
+  void WorldRenderer::draw_hud (const render::DrawList& list) {
+    m_scene.draw_hud (list, [this] { open_present (); });
+  }
+
+  void WorldRenderer::request_screenshot (const std::string& path) {
+    m_forest.log_cull_lanes ();
+    m_capture.request_screenshot (path);
+  }
+
+  void WorldRenderer::request_frame (
+    std::function<void (const render::FramePixels&)> sink) {
+    m_capture.request_frame (std::move (sink));
+  }
+
+  void WorldRenderer::end_frame () {
+    open_present ();
+    m_frame.device ().end_render_pass ();
+    m_capture.end_device_frame ();
+    m_scene.advance_motion_history ();
+    m_frame.report_timings ();
+  }
+
+  void WorldRenderer::reset_temporal_state () {
+    m_frame.reset_temporal_state ();
+  }
+
+  void WorldRenderer::set_aspect_limit (float maximum) {
+    m_frame.set_aspect_limit (maximum);
+  }
+
+  render::Viewport WorldRenderer::viewport_pixels () const {
+    return m_frame.viewport_pixels ();
+  }
+
+  int WorldRenderer::width_pts () const {
+    return m_frame.width_pts ();
+  }
+
+  int WorldRenderer::height_pts () const {
+    return m_frame.height_pts ();
+  }
+
+  float WorldRenderer::scale_factor () const {
+    return m_frame.scale_factor ();
+  }
+}
+
+namespace moppe::nhal {
+  std::unique_ptr<render::Renderer> create_renderer (
+    std::unique_ptr<Device> device, const WorldShaders& shaders, float scale) {
+    return std::make_unique<world::WorldRenderer> (
+      std::move (device), shaders, scale);
+  }
+}

@@ -6,7 +6,7 @@
 ;;; roughness, clear coat, and sheen above a flag that it is a material).
 ;;; The rows below are the layout's one statement: CMake reads them into
 ;;; the header whose static_asserts hold render::Vertex to them
-;;; (nhal_renderer.cc), so a field moved on one side stops the build.
+;;; (renderer/core/resources.cc), so a field moved on one side stops the build.
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *streamed-vertex*
     '((:stride 11)

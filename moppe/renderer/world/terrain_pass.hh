@@ -1,0 +1,202 @@
+// Terrain pass: height and normal textures, material sheets, sastrugi snow
+// relief ring, toroidal ground+road material cache, GPU-baked horizon GI,
+// chunk strip drawing, road ribbons, and terrain shadow casting.
+#ifndef MOPPE_RENDERER_WORLD_TERRAIN_PASS_HH
+#define MOPPE_RENDERER_WORLD_TERRAIN_PASS_HH
+
+#include <moppe/renderer/core/shadow_pass.hh>
+
+#include <array>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace moppe::nhal::world {
+  // The terrain's chunk levels, as the game's culling chooses them: a step
+  // of source samples per rendered cell and vertices per chunk row.
+  constexpr int chunk_cells = render::terrain_chunk_cells;
+  constexpr int lod_count = int (render::TerrainLod::Count);
+  constexpr float lod_step[lod_count] = { 0.25f, 1.0f, 2.0f, 4.0f, 8.0f };
+  constexpr int lod_verts[lod_count] = { chunk_cells * 4 + 1,
+                                         chunk_cells + 1,
+                                         chunk_cells / 2 + 1,
+                                         chunk_cells / 4 + 1,
+                                         chunk_cells / 8 + 1 };
+
+  inline int patch_verts (int lod) {
+    return (lod_verts[lod] - 1) * render::terrain_patch_cells / chunk_cells + 1;
+  }
+
+  // Stand rasters supplied by ForestPass for terrain shading and GI baking.
+  struct TerrainStandInfo {
+    Texture closure {};
+    Texture litter {};
+    std::array<float, 2> inverse_period {};
+  };
+
+  // Water rasters supplied by WaterPass for terrain shoreline shading.
+  struct TerrainWaterInfo {
+    Texture levels {};
+    Texture shore_surf {};
+    Texture still {};
+    std::array<float, 2> shore_size {};
+  };
+
+  class TerrainPass {
+  public:
+    TerrainPass (core::FrameContext& frame, core::ShadowPass& shadow);
+
+    void set_terrain (const render::TerrainParams& params,
+                      std::span<const terrain::SurfaceElevation> heights,
+                      std::span<const terrain::TerrainNormal> normals);
+
+    void set_terrain_materials (const render::TexturePixels& landscape,
+                                const render::TexturePixels& ground,
+                                const render::TexturePixels& plants,
+                                const render::TexturePixels& more_plants,
+                                const render::TexturePixels& scars,
+                                const render::TexturePixels& bedrock);
+
+    void set_roads (const render::Renderer::RoadSetup& setup);
+
+    void set_snow_relief (plan_position_t origin,
+                          meters_t span,
+                          meters_t depth,
+                          int side,
+                          std::span<const std::uint8_t> pixels);
+
+    void clear_chunks ();
+    void mark_gi_dirty ();
+    void mark_cache_dirty ();
+
+    void update_gi (Texture canopy_closure);
+    void update_cache (const TerrainStandInfo& stand,
+                       const TerrainWaterInfo& water);
+
+    void draw_terrain (const render::ChunkDraw* chunks,
+                       int count,
+                       const TerrainStandInfo& stand,
+                       const TerrainWaterInfo& water);
+
+    void draw_shadow_cascade (const render::ShadowCascade& cascade,
+                              std::size_t index,
+                              const Transient& caster_block,
+                              const TerrainStandInfo& stand,
+                              const TerrainWaterInfo& water);
+
+    void bind_roads (int first = 3);
+    void bind_ground_textures (const TerrainStandInfo& stand);
+
+    shaders::terrain::Terrain
+    terrain_block (const TerrainStandInfo& stand,
+                   const TerrainWaterInfo& water) const;
+
+    core::WorldLighting world_lighting (Texture canopy_closure) const;
+
+    bool have () const {
+      return m_have;
+    }
+    const render::TerrainParams& params () const {
+      return m_params;
+    }
+    Texture heights () const {
+      return m_heights;
+    }
+    Texture normals () const {
+      return m_normals;
+    }
+    Texture landscape () const {
+      return m_landscape;
+    }
+    Texture ground () const {
+      return m_ground;
+    }
+    Texture plants () const {
+      return m_plants;
+    }
+    Texture more_plants () const {
+      return m_more_plants;
+    }
+    Texture scars () const {
+      return m_scars;
+    }
+    Texture bedrock () const {
+      return m_bedrock;
+    }
+    const std::vector<render::ChunkDraw>& chunks () const {
+      return m_chunks;
+    }
+    Buffer patch_indices (int lod) const {
+      return m_patch_indices[lod];
+    }
+    std::uint32_t patch_index_count (int lod) const {
+      return m_patch_index_count[lod];
+    }
+
+  private:
+    struct CacheLevel {
+      std::int64_t ix = 0, iz = 0;
+      float origin_x = 0.0f, origin_z = 0.0f;
+      bool valid = false;
+    };
+
+    bool use_terrain_cache () const;
+    void ensure_terrain_cache ();
+    void ensure_terrain_gi ();
+    void bind_ground (const TerrainStandInfo& stand,
+                      const TerrainWaterInfo& water);
+    void bind_ground_cached (const TerrainStandInfo& stand,
+                             const TerrainWaterInfo& water);
+    shaders::terrain::Cache terrain_cache_block () const;
+    void draw_chunks ();
+    void draw_road_ribbons (const TerrainStandInfo& stand,
+                            const TerrainWaterInfo& water);
+
+    core::FrameContext& m_frame;
+    core::ShadowPass& m_shadow;
+
+    Pipeline m_draw, m_draw_live, m_ribbon, m_ribbon_live, m_cache_bake,
+      m_gi_bake, m_shadow_pipeline;
+    render::TerrainParams m_params {};
+    bool m_have = false;
+    Texture m_heights, m_normals, m_detail;
+    // Periodic 1024x1024 GPU-baked terrain + porous-canopy GI:
+    // sky_gi: RG bent normal xz (signed byte), B total sky visibility
+    // (terrain + canopy), A bare-earth sky visibility; horizon_a/b: 8
+    // bare-earth azimuth horizon sines (0..315 deg).
+    Texture m_sky_gi, m_horizon_a, m_horizon_b;
+    bool m_gi_dirty = false;
+    // Four-attachment 1024x2048 world-space dry ground+road material cache:
+    // [0] RGBA8 albedo+rough, [1] RGBA8 dry slope+snow/flute,
+    // [2] RGBA8 macro normal+wet/puddle, [3] RGBA8 grain+canopy.
+    std::array<Texture, 4> m_cache_atlas {};
+    std::array<CacheLevel, 4> m_cache_levels {};
+    bool m_cache_global_valid = false;
+    bool m_cache_dirty = true;
+    // Ring of snow-relief textures (frames_in_flight + 1) so CPU updates
+    // never overwrite shared memory while the GPU still samples an earlier
+    // frame's shifted snow window.
+    std::vector<Texture> m_snow;
+    std::uint32_t m_snow_slot = 0;
+    std::uint32_t m_snow_side = 0;
+    std::array<float, 4> m_snow_window {};
+    Texture m_landscape, m_ground, m_plants, m_more_plants, m_scars, m_bedrock;
+    Buffer m_chunk_indices[lod_count], m_patch_indices[lod_count];
+    std::uint32_t m_chunk_index_count[lod_count] {};
+    std::uint32_t m_patch_index_count[lod_count] {};
+    std::vector<render::ChunkDraw> m_chunks;
+    render::Renderer::RoadSetup m_road_setup {};
+    Buffer m_road_rows, m_road_index, m_no_roads;
+    // The segments' rows and bucket index on the CPU too, to gather only
+    // those near the camera for one instanced road-ribbon draw.
+    std::vector<std::array<float, 4>> m_road_segments;
+    std::vector<std::uint32_t> m_road_buckets;
+    std::vector<std::uint32_t> m_ribbon_seen;
+    std::uint32_t m_ribbon_stamp = 0;
+    std::vector<std::array<float, 4>> m_ribbon_instances;
+    Buffer m_ribbon_indices;
+    std::uint32_t m_ribbon_index_count = 0;
+  };
+}
+
+#endif

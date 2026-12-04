@@ -1,0 +1,79 @@
+// Generic 3D scene and HUD drawing: sky, rain, draw lists and baked meshes
+// through cached uber pipelines, deferred glass, world-space Slug lettering,
+// and HUD quads + Slug text.
+#ifndef MOPPE_RENDERER_CORE_SCENE_PASS_HH
+#define MOPPE_RENDERER_CORE_SCENE_PASS_HH
+
+#include <moppe/renderer/core/shadow_pass.hh>
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <span>
+#include <unordered_map>
+#include <vector>
+
+namespace moppe::nhal::core {
+  class ScenePass {
+  public:
+    ScenePass (FrameContext& frame, ShadowPass& shadow);
+
+    void draw_sky (const render::SkyParams& params);
+    void draw_list (const render::DrawList& list, std::uint64_t motion_id);
+    void draw_mesh (const render::Mesh& mesh,
+                    const Mat4& model,
+                    std::uint64_t motion_id);
+    void draw_model_glass ();
+    void flush_deferred_scene_draws ();
+
+    void draw_world_text (const render::WorldText& text);
+    void draw_world_labels (const render::TextList& text);
+
+    void draw_hud_text (const render::TextList& text);
+    void draw_hud (const render::DrawList& list,
+                   const std::function<void ()>& ensure_present);
+
+    bool in_scene (position_t centre, meters_t radius) const;
+    float scene_focal_pixels () const;
+
+    // Draws runs through their states' uber pipelines, or all of them
+    // through `program` when one is given. `streamed_before`, where given,
+    // holds each streamed vertex as it was last frame, for motion vectors.
+    void draw_runs (const Transient& streamed,
+                    const NhalMesh* mesh,
+                    std::span<const render::DrawList::Run> runs,
+                    const Mat4& model,
+                    const Mat4& previous,
+                    Pipeline program = {},
+                    const Transient* streamed_before = nullptr);
+
+    void advance_motion_history ();
+
+  private:
+    struct GlassRun {
+      Transient vertices, previous_vertices;
+      std::shared_ptr<const NhalMesh> mesh;
+      std::shared_ptr<const NhalTexture> texture;
+      render::DrawList::Run run;
+      Mat4 model, previous;
+    };
+
+    Pipeline uber (const render::DrawState& state);
+
+    FrameContext& m_frame;
+    ShadowPass& m_shadow;
+
+    Pipeline m_sky, m_rain, m_hud, m_slug_text, m_world_text,
+      m_world_labels_behind;
+    std::unordered_map<int, Pipeline> m_uber;
+
+    std::vector<GlassRun> m_glass;
+    render::TextList m_hud_text;
+    std::map<std::uint64_t, Mat4> m_previous_models, m_current_models;
+    std::map<std::uint64_t, std::vector<render::Vertex>> m_previous_vertices,
+      m_current_vertices;
+  };
+}
+
+#endif

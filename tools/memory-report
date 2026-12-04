@@ -3,7 +3,7 @@
 
 Parses memory telemetry emitted by moppe/game/memory_report.hh,
 moppe/nhal/metal/metal_device.mm, moppe/game/generated_world.cc,
-moppe/nhal/renderer/nhal_renderer_capture.cc, and world-fingerprint
+moppe/renderer/world/forest_pass.cc, and world-fingerprint
 (MOPPE_FINGERPRINT_COST=1), either from a saved log (--log FILE) or by
 running a quick headless small-world check (--run).
 

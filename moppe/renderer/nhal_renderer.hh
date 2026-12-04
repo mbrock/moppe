@@ -11,7 +11,7 @@
 
 namespace moppe::nhal {
   // Each world program's code, as luv-shaderc lowers
-  // moppe/nhal/renderer/shaders/world.lisp: a drawn program's vertex and
+  // moppe/renderer/shaders/world.lisp: a drawn program's vertex and
   // fragment stages, a shadow caster's vertex stage and an empty fragment
   // stage, or a compute program's one stage. The members are the programs
   // of world.lisp, in the order of the world_programs.def that CMake

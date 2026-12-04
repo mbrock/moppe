@@ -1,0 +1,133 @@
+// Moppe's world renderer over the reusable NHAL core: composes the core
+// frame/shadow/scene/post/capture passes with Moppe's terrain, forest,
+// boulders, grass, and water passes to implement render::Renderer.
+#ifndef MOPPE_RENDERER_WORLD_WORLD_RENDERER_HH
+#define MOPPE_RENDERER_WORLD_WORLD_RENDERER_HH
+
+#include <moppe/renderer/core/capture_pass.hh>
+#include <moppe/renderer/core/frame_context.hh>
+#include <moppe/renderer/core/post_pass.hh>
+#include <moppe/renderer/core/scene_pass.hh>
+#include <moppe/renderer/core/shadow_pass.hh>
+#include <moppe/renderer/world/boulders_pass.hh>
+#include <moppe/renderer/world/forest_pass.hh>
+#include <moppe/renderer/world/grass_pass.hh>
+#include <moppe/renderer/world/terrain_pass.hh>
+#include <moppe/renderer/world/water_pass.hh>
+
+namespace moppe::nhal::world {
+  class WorldRenderer final : public render::Renderer {
+  public:
+    WorldRenderer (std::unique_ptr<Device> device,
+                   const WorldShaders& shaders,
+                   float scale);
+    ~WorldRenderer () override;
+
+    // -- resources --------------------------------------------------------
+
+    render::TexturePtr create_texture (const render::TextureDesc& desc,
+                                       const void* pixels) override;
+    render::MeshPtr create_mesh (const render::DrawList& recorded) override;
+    render::GlyphSetPtr
+    create_glyph_set (const render::SlugGlyphData& data) override;
+    render::WorldTextPtr
+    create_world_text (const render::TextList& text) override;
+
+    // -- world setup ------------------------------------------------------
+
+    void set_terrain (const render::TerrainParams& params,
+                      std::span<const terrain::SurfaceElevation> heights,
+                      std::span<const terrain::TerrainNormal> normals) override;
+    void set_sward_texture (render::TexturePtr grain) override;
+    void set_ocean (const render::OceanSetup& setup,
+                    const render::TexturePixels& levels) override;
+    void set_water_flow (const render::TexturePixels& flow) override;
+    void set_shore_surf (const render::TexturePixels& surf) override;
+    void
+    set_forest (const render::ForestSetup& setup,
+                std::span<const render::ForestInstance> instances) override;
+    void remove_forest_tree (std::uint32_t instance_index) override;
+    void set_roads (const RoadSetup& setup) override;
+    void set_snow_relief (plan_position_t origin,
+                          meters_t span,
+                          meters_t depth,
+                          int side,
+                          std::span<const std::uint8_t> pixels) override;
+    void
+    set_boulders (const render::BoulderSetup& setup,
+                  std::span<const render::BoulderInstance> instances) override;
+    void set_terrain_materials (const render::TexturePixels& landscape,
+                                const render::TexturePixels& ground,
+                                const render::TexturePixels& plants,
+                                const render::TexturePixels& more_plants,
+                                const render::TexturePixels& scars,
+                                const render::TexturePixels& bedrock) override;
+
+    // -- frame ------------------------------------------------------------
+
+    void offer_platform_drawable (void* drawable) override;
+    bool begin_frame (const render::FrameParams& params) override;
+
+    void begin_shadow_casters () override;
+    void end_shadow_casters () override;
+    void render_local_shadow (const render::LocalShadowParams& params) override;
+
+    void draw_terrain (const render::ChunkDraw* chunks, int count) override;
+    void draw_forest () override;
+    void draw_undergrowth (const render::UndergrowthParams& params) override;
+    void draw_boulders () override;
+    void draw_sky (const render::SkyParams& params) override;
+    void draw_ocean (const render::OceanParams& params) override;
+    void draw_falling_leaves () override;
+    void draw_waterfalls (const render::Mesh& mesh, const Mat4& model) override;
+    void draw_list (const render::DrawList& list,
+                    std::uint64_t motion_id) override;
+    void draw_world_text (const render::WorldText& text) override;
+    void draw_world_labels (const render::TextList& text) override;
+    bool in_scene (position_t centre, meters_t radius) const override;
+    float scene_focal_pixels () const override;
+    void draw_model_glass () override;
+    void draw_mesh (const render::Mesh& mesh,
+                    const Mat4& model,
+                    std::uint64_t motion_id) override;
+
+    void reconstruct_scene () override;
+    void apply_gtao (const render::GtaoParams& params) override;
+    void apply_light_shafts (const render::LightShaftParams& params) override;
+    void apply_underwater (const render::UnderwaterParams& params) override;
+    void apply_motion_blur (float strength) override;
+    void draw_hud_text (const render::TextList& text) override;
+    void draw_hud (const render::DrawList& list) override;
+    void request_screenshot (const std::string& path) override;
+    void request_frame (
+      std::function<void (const render::FramePixels&)> sink) override;
+    void end_frame () override;
+
+    void reset_temporal_state () override;
+    void set_aspect_limit (float maximum) override;
+    render::Viewport viewport_pixels () const override;
+    int width_pts () const override;
+    int height_pts () const override;
+    float scale_factor () const override;
+
+  private:
+    void close_scene ();
+    void open_present ();
+
+    // Core engine passes (m_frame owns the NHAL device and is destroyed last).
+    core::FrameContext m_frame;
+    core::ShadowPass m_shadow;
+    core::ScenePass m_scene;
+    core::PostPass m_post;
+    core::CapturePass m_capture;
+
+    // Moppe world passes.
+    TerrainPass m_terrain;
+    ForestPass m_forest;
+    BouldersPass m_boulders;
+    GrassPass m_grass;
+    WaterPass m_water;
+  };
+}
+
+#endif

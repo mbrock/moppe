@@ -1,0 +1,315 @@
+// The water: its levels, current, and coastal surf on the terrain grid,
+// the sea's waves, the opaque scene copied out for it to read, the water
+// sheet over the terrain's wet chunks, waterfall curtains, and underwater
+// submersion shading.
+
+#include <moppe/renderer/world/field_texture.hh>
+#include <moppe/renderer/world/water_pass.hh>
+#include <moppe/terrain/sea_waves.hh>
+
+#include <algorithm>
+#include <cmath>
+#include <span>
+
+namespace moppe::nhal::world {
+  WaterPass::WaterPass (core::FrameContext& frame, core::ShadowPass& shadow)
+      : m_frame (frame), m_shadow (shadow) {
+    Device& device = m_frame.device ();
+    const WorldShaders& s = m_frame.shaders ();
+    const RenderPipelineDesc scene = core::scene_target ();
+
+    RenderPipelineDesc water = scene;
+    water.program = &shaders::water::program;
+    water.vertex = s.water[0];
+    water.fragment = s.water[1];
+    water.topology = Topology::triangle_strip;
+    water.blend[0] = Blend::premultiplied;
+    water.depth_write = false;
+    water.cull = Cull::none;
+    water.label = "water";
+    m_draw = device.create_render_pipeline (water);
+
+    RenderPipelineDesc waterfall = scene;
+    waterfall.program = &shaders::waterfall::program;
+    waterfall.vertex = s.waterfall[0];
+    waterfall.fragment = s.waterfall[1];
+    waterfall.blend[0] = Blend::alpha;
+    waterfall.depth_write = false;
+    waterfall.cull = Cull::none;
+    waterfall.label = "waterfalls";
+    m_waterfall = device.create_render_pipeline (waterfall);
+
+    RenderPipelineDesc copy;
+    copy.program = &shaders::scene_copy::program;
+    copy.vertex = s.scene_copy[0];
+    copy.fragment = s.scene_copy[1];
+    copy.color_count = 2;
+    copy.color_formats[0] = Format::rgba16_float;
+    copy.color_formats[1] = Format::r32_float;
+    m_scene_copy = device.create_render_pipeline (copy);
+
+    RenderPipelineDesc underwater;
+    underwater.program = &shaders::underwater::program;
+    underwater.vertex = s.underwater[0];
+    underwater.fragment = s.underwater[1];
+    underwater.color_formats[0] = Format::rgba16_float;
+    underwater.label = "underwater";
+    m_underwater = device.create_render_pipeline (underwater);
+
+    // No current at all, for water drawn before (or without) a flow.
+    const std::uint16_t still[4] = { 0, 0, 0, 0 };
+    m_still = device.create_texture (
+      { 1, 1, Format::rgba16_float, usage_sampled, 1, "still water" });
+    device.write_texture (m_still, std::as_bytes (std::span (still)));
+  }
+
+  void WaterPass::on_scene_resize () {
+    Device& device = m_frame.device ();
+    for (Texture t : { m_beneath, m_beneath_depth, m_submerged })
+      if (t)
+        device.destroy (t);
+    m_submerged = {};
+    m_beneath = device.create_texture ({ m_frame.scene_cap_w (),
+                                         m_frame.scene_cap_h (),
+                                         Format::rgba16_float,
+                                         usage_render_target | usage_sampled,
+                                         1,
+                                         "scene beneath water" });
+    m_beneath_depth =
+      device.create_texture ({ m_frame.scene_cap_w (),
+                               m_frame.scene_cap_h (),
+                               Format::r32_float,
+                               usage_render_target | usage_sampled,
+                               1,
+                               "scene depth beneath water" });
+  }
+
+  void WaterPass::set_ocean (const render::OceanSetup& setup,
+                             const render::TexturePixels& levels) {
+    Device& device = m_frame.device ();
+    if (m_levels)
+      device.destroy (m_levels);
+    m_levels = {};
+    m_wet_patches = setup.wet_patches;
+    if (levels.empty () || levels.format () != render::PixelFormat::rg32f)
+      return;
+    m_levels = device.create_texture ({ std::uint32_t (levels.width ()),
+                                        std::uint32_t (levels.height ()),
+                                        Format::rg32_float,
+                                        usage_sampled,
+                                        1,
+                                        "water levels" });
+    spatial::LargeVector<std::byte> bytes (levels.byte_size ());
+    levels.write_into (bytes.data ());
+    device.write_texture (m_levels, bytes);
+  }
+
+  void WaterPass::set_water_flow (const render::TexturePixels& flow) {
+    Device& device = m_frame.device ();
+    if (m_flow)
+      device.destroy (m_flow);
+    m_flow = {};
+    if (flow.empty () || flow.format () != render::PixelFormat::rgba16f)
+      return;
+    m_flow =
+      detail::field_texture (device, flow, Format::rgba16_float, "water flow");
+  }
+
+  void WaterPass::set_shore_surf (const render::TexturePixels& surf) {
+    Device& device = m_frame.device ();
+    if (m_shore_surf)
+      device.destroy (m_shore_surf);
+    m_shore_surf = {};
+    m_shore_size = {};
+    if (surf.empty () || surf.format () != render::PixelFormat::rgba16f)
+      return;
+    m_shore_size = { float (surf.width ()), float (surf.height ()) };
+    m_shore_surf = device.create_texture ({ std::uint32_t (surf.width ()),
+                                            std::uint32_t (surf.height ()),
+                                            Format::rgba16_float,
+                                            usage_sampled,
+                                            1,
+                                            "coastal surf" });
+    std::vector<std::byte> bytes (surf.byte_size ());
+    surf.write_into (bytes.data ());
+    device.write_texture (m_shore_surf, bytes);
+  }
+
+  TerrainWaterInfo WaterPass::water_info () const {
+    return { m_levels, m_shore_surf, m_still, m_shore_size };
+  }
+
+  shaders::water::Sea WaterPass::sea_block (double time) {
+    using namespace terrain;
+    shaders::water::Sea sea {};
+    std::array<float, 4>* lanes[][2] = {
+      { &sea.sea_train_0, &sea.sea_pace_0 },
+      { &sea.sea_train_1, &sea.sea_pace_1 },
+      { &sea.sea_train_2, &sea.sea_pace_2 },
+      { &sea.sea_train_3, &sea.sea_pace_3 },
+      { &sea.sea_train_4, &sea.sea_pace_4 },
+      { &sea.sea_train_5, &sea.sea_pace_5 },
+    };
+    static_assert (std::size (lanes) == sea_wave_trains.size ());
+    for (std::size_t i = 0; i < sea_wave_trains.size (); ++i) {
+      const SeaWaveTrain& t = sea_wave_trains[i];
+      const float heading = radians_value (sea_wind_heading + t.heading);
+      const float k = per_metre_value (sea_wave_number (t));
+      const float amplitude = meters_value (t.amplitude);
+      *lanes[i][0] = { k * std::cos (heading),
+                       k * std::sin (heading),
+                       amplitude,
+                       radians_value (sea_wave_phase (t, time)) };
+      *lanes[i][1] = { per_second_value (sea_wave_frequency (t)),
+                       amplitude * sea_wave_lean.numerical_value_in (one),
+                       meters_value (t.wavelength),
+                       k };
+    }
+    return sea;
+  }
+
+  void WaterPass::copy_beneath_water () {
+    m_frame.pause_scene ();
+    Device& device = m_frame.device ();
+    RenderPassDesc pass;
+    pass.label = "scene beneath water";
+    pass.color_count = 2;
+    pass.colors[0] = { m_beneath, Load::discard, Store::store };
+    pass.colors[1] = { m_beneath_depth, Load::discard, Store::store };
+    pass.waits[0] = { Stage::fragment, Stage::fragment };
+    pass.wait_count = 1;
+    device.begin_render_pass (pass);
+    device.set_viewport (0.0f,
+                         0.0f,
+                         float (m_frame.scene_width ()),
+                         float (m_frame.scene_height ()));
+    device.set_pipeline (m_scene_copy);
+    device.set_texture (0, m_frame.scene_color ());
+    device.set_texture (1, m_frame.scene_depth ());
+    device.draw (3);
+    device.end_render_pass ();
+    m_frame.open_scene ();
+  }
+
+  void WaterPass::collect_water_patches (const TerrainPass& terrain) {
+    constexpr int patch = render::terrain_patch_cells;
+    const int across = terrain.params ().width / patch;
+    const int down = terrain.params ().height / patch;
+    const bool masked = across > 0 && down > 0 &&
+                        m_wet_patches.size () == std::size_t (across) * down;
+    m_patches.clear ();
+    m_batches.clear ();
+    for (const render::ChunkDraw& c : terrain.chunks ()) {
+      const int lod = std::clamp (int (c.lod), 0, lod_count - 1);
+      for (int z = c.z0; z < c.z0 + c.cells; z += patch)
+        for (int x = c.x0; x < c.x0 + c.cells; x += patch) {
+          if (masked && !m_wet_patches[std::size_t (z / patch % down) * across +
+                                       x / patch % across])
+            continue;
+          // Keep the terrain list's order across translucent draws.
+          if (m_batches.empty () || m_batches.back ().lod != lod)
+            m_batches.push_back ({ lod, m_patches.size () });
+          m_patches.push_back (
+            { float (x), float (z), c.offset_x, c.offset_z });
+        }
+    }
+  }
+
+  void WaterPass::draw_ocean (const render::OceanParams& params,
+                              const TerrainPass& terrain,
+                              const TerrainStandInfo& stand) {
+    if (!terrain.have () || !m_levels || m_frame.scene_closed ())
+      return;
+    // A view of dry land needs neither the copy nor the pass's break.
+    collect_water_patches (terrain);
+    if (m_patches.empty ())
+      return;
+    copy_beneath_water ();
+    Device& device = m_frame.device ();
+    device.set_pipeline (m_draw);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_uniforms (1, terrain.terrain_block (stand, water_info ()));
+    device.set_uniforms (3, sea_block (seconds_value (params.time)));
+    device.set_texture (0, terrain.heights ());
+    device.set_texture (8, m_shadow.map ());
+    m_frame.bind_world_gi (10, 5, 6, 9);
+    device.set_texture (11, m_levels);
+    device.set_texture (12, m_flow ? m_flow : m_still);
+    device.set_texture (13, m_beneath);
+    device.set_texture (14, m_beneath_depth);
+    device.set_texture (15, m_shore_surf ? m_shore_surf : m_still);
+    const auto patches = std::span<const std::array<float, 4>> (m_patches);
+    for (std::size_t i = 0; i < m_batches.size (); ++i) {
+      const auto [lod, first] = m_batches[i];
+      const auto end =
+        i + 1 < m_batches.size () ? m_batches[i + 1].first : patches.size ();
+      shaders::water::Chunk chunk {};
+      chunk.placement = { 0, 0, lod_step[lod], float (patch_verts (lod)) };
+      device.set_uniforms (2, chunk);
+      device.set_buffer (4,
+                         device.upload (patches.subspan (first, end - first)));
+      device.draw_indexed (terrain.patch_indices (lod),
+                           IndexType::uint32,
+                           terrain.patch_index_count (lod),
+                           std::uint32_t (end - first));
+    }
+  }
+
+  void WaterPass::draw_waterfalls (const render::Mesh& mesh,
+                                   const Mat4& model,
+                                   core::ScenePass& scene) {
+    const auto& m = static_cast<const core::NhalMesh&> (mesh);
+    if (!m.vertices || m_frame.scene_closed ())
+      return;
+    m_frame.open_scene ();
+    scene.draw_runs ({}, &m, m.runs, model, model, m_waterfall);
+  }
+
+  void WaterPass::apply_underwater (const render::UnderwaterParams& params,
+                                    const TerrainPass& terrain,
+                                    const TerrainStandInfo& stand,
+                                    const std::function<void ()>& close_scene) {
+    if (m_frame.resolved () || !m_levels || !terrain.have ())
+      return;
+    if (close_scene)
+      close_scene ();
+    Device& device = m_frame.device ();
+    if (!m_submerged)
+      m_submerged =
+        device.create_texture ({ m_frame.scene_cap_w (),
+                                 m_frame.scene_cap_h (),
+                                 Format::rgba16_float,
+                                 usage_render_target | usage_sampled,
+                                 1,
+                                 "submerged scene" });
+    shaders::underwater::Submersion below {};
+    below.surface = { params.water_level.numerical_value_in (u::m),
+                      params.near_plane.numerical_value_in (u::m),
+                      params.far_plane.numerical_value_in (u::m),
+                      0 };
+    RenderPassDesc pass;
+    pass.label = "underwater";
+    pass.color_count = 1;
+    pass.colors[0] = { m_submerged, Load::discard, Store::store };
+    pass.waits[0] = { Stage::fragment, Stage::fragment };
+    pass.wait_count = 1;
+    device.begin_render_pass (pass);
+    device.set_viewport (0.0f,
+                         0.0f,
+                         float (m_frame.scene_width ()),
+                         float (m_frame.scene_height ()));
+    device.set_pipeline (m_underwater);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_uniforms (1, terrain.terrain_block (stand, water_info ()));
+    device.set_uniforms (2, below);
+    device.set_uniforms (3, sea_block (seconds_value (m_frame.params ().time)));
+    device.set_texture (0, m_frame.scene_color ());
+    device.set_texture (1, m_frame.scene_depth ());
+    device.set_texture (2, terrain.heights ());
+    device.set_texture (11, m_levels);
+    device.set_texture (12, m_flow ? m_flow : m_still);
+    device.draw (3);
+    device.end_render_pass ();
+    m_frame.swap_scene_color (m_submerged);
+  }
+}
