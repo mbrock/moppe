@@ -753,16 +753,21 @@ namespace moppe::terrain {
     // emulates its fma: a small direct-mapped memo of area^exponent.
     constexpr std::size_t pow_memo_size = 4096;
     std::vector<std::uint64_t> pow_memo_key (pow_memo_size, ~std::uint64_t {});
-    std::vector<double> pow_memo_value (pow_memo_size);
-    const double area_exponent =
-      static_cast<double> (parameters.area_exponent.numerical_value_in (one));
-    const auto area_power = [&] (double growth) {
-      const std::uint64_t bits = std::bit_cast<std::uint64_t> (growth);
+    std::vector<ScaleF64> pow_memo_value (pow_memo_size);
+    const ScaleF64 area_exponent =
+      static_cast<double> (parameters.area_exponent.numerical_value_in (one)) *
+      scale_factor[one];
+    const auto area_power = [&] (ScaleF64 growth) {
+      const std::uint64_t bits =
+        std::bit_cast<std::uint64_t> (growth.numerical_value_in (one));
       const std::size_t slot =
         ((bits * 0x9e3779b97f4a7c15ull) >> 52) & (pow_memo_size - 1);
       if (pow_memo_key[slot] != bits) {
         pow_memo_key[slot] = bits;
-        pow_memo_value[slot] = cr::pow (growth, area_exponent);
+        pow_memo_value[slot] =
+          cr::pow (growth.numerical_value_in (one),
+                   area_exponent.numerical_value_in (one)) *
+          scale_factor[one];
       }
       return pow_memo_value[slot];
     };
@@ -826,8 +831,8 @@ namespace moppe::terrain {
       // comparison sort's cost.
       for (std::size_t i = 0; i < count; ++i) {
         // + 0 folds -0 into +0, which compare equal.
-        const float h = surface_elevation_value (heights[i]) + 0.0f;
-        std::uint32_t bits = std::bit_cast<std::uint32_t> (h);
+        std::uint32_t bits = std::bit_cast<std::uint32_t> (
+          surface_elevation_value (heights[i]) + 0.0f);
         bits = (bits & 0x80000000u) ? ~bits : (bits | 0x80000000u);
         sort_key[i] = ~bits;
       }
@@ -865,7 +870,7 @@ namespace moppe::terrain {
           quantity_cast<scale_factor> (area[cell] / parameters.reference_area);
         const auto incision_velocity =
           static_cast<double> (erodibility[cell].numerical_value_in (one)) *
-          area_power (area_growth.numerical_value_in (one)) *
+          area_power (area_growth).numerical_value_in (one) *
           parameters.reference_incision_rate;
         const auto implicit_weight =
           dt * (incision_velocity / receiver_run[cell]);

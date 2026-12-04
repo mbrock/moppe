@@ -36,13 +36,17 @@ namespace moppe::terrain {
       std::int32_t worker = 0;
       std::uint32_t width = 0;
       std::uint32_t height = 0;
-      float spacing_x = 0.0f;
-      float spacing_z = 0.0f;
+      meters_t spacing_x = 0.0f * u::m;
+      meters_t spacing_z = 0.0f * u::m;
       std::uint32_t drainage_size = 0;
       TileRefinementParameters parameters;
     };
     static_assert (std::is_trivially_copyable_v<TileRefinementParameters>);
     static_assert (sizeof (SurfaceElevation) == sizeof (float));
+
+    seconds_f64_t web_clock () {
+      return emscripten_get_now () * si::milli<si::second>;
+    }
 
     // A tile asked for, and the head of the reply before its heights.
     struct WebJob {
@@ -366,7 +370,7 @@ namespace moppe::terrain {
     if (!m_web_workers.empty ()) {
       if (dispatch_to_web_workers ())
         return;
-      if (emscripten_get_now () - m_web_workers_started < 3000.0)
+      if (web_clock () - m_web_workers_started < 3.0 * si::second)
         return;
     }
     PendingJob job {};
@@ -391,8 +395,8 @@ namespace moppe::terrain {
     WebSetup setup;
     setup.width = static_cast<std::uint32_t> (m_coarse_domain.width ());
     setup.height = static_cast<std::uint32_t> (m_coarse_domain.height ());
-    setup.spacing_x = meters_value (m_coarse_domain.spacing_x ());
-    setup.spacing_z = meters_value (m_coarse_domain.spacing_z ());
+    setup.spacing_x = m_coarse_domain.spacing_x ();
+    setup.spacing_z = m_coarse_domain.spacing_z ();
     setup.drainage_size =
       static_cast<std::uint32_t> (m_coarse_drainage_log2.size ());
     setup.parameters = m_parameters;
@@ -420,7 +424,7 @@ namespace moppe::terrain {
                               this);
       m_web_workers.push_back (worker);
     }
-    m_web_workers_started = emscripten_get_now ();
+    m_web_workers_started = web_clock ();
   }
 
   void FineTerrainCache::on_web_worker_ready (char* data, int size, void* arg) {
@@ -686,8 +690,8 @@ EMSCRIPTEN_KEEPALIVE void moppe_refine_setup (char* data, int size) {
   web_worker_state.emplace (WebWorkerState {
     .domain = TerrainDomain (setup.width,
                              setup.height,
-                             setup.spacing_x * moppe::u::m,
-                             setup.spacing_z * moppe::u::m),
+                             setup.spacing_x,
+                             setup.spacing_z),
     .heights = std::move (heights),
     .parameters = setup.parameters,
     .drainage = std::move (drainage),

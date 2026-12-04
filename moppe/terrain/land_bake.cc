@@ -53,9 +53,10 @@ int main (int argc, char** argv) {
     // The game's default extent and datum, or `--world-size KM`'s extent.
     spatial_extent_t extent = game::WorldParams {}.map_size;
     if (argc > 5) {
-      const float across = std::stof (argv[5]) * 1000.0f;
-      extent = spatial_extent_in_metres (
-        Vec3 (across, extent_value (extent)[1], across));
+      const meters_t across = std::stof (argv[5]) * 1000.0f * u::m;
+      extent = spatial_extent_in_metres (Vec3 (meters_value (across),
+                                               extent_value (extent)[1],
+                                               meters_value (across)));
     }
     const WorldRecipe recipe = make_world_recipe (extent,
                                                   resolution,

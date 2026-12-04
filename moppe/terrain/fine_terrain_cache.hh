@@ -176,7 +176,7 @@ namespace moppe::terrain {
       int tz = -1;
     };
     std::vector<WebWorker> m_web_workers;
-    double m_web_workers_started = 0.0;
+    seconds_f64_t m_web_workers_started {};
     void start_web_workers ();
     bool dispatch_to_web_workers ();
     static void on_web_worker_ready (char* data, int size, void* arg);
