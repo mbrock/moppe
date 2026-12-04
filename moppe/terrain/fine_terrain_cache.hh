@@ -71,9 +71,13 @@ namespace moppe::terrain {
     // tiles (deletion), and queues missing tiles nearest-first on the worker.
     void update_focus (plan_position_t at);
 
+    // On single-threaded builds (Emscripten), refines the nearest queued
+    // tile on the calling thread; elsewhere the worker refines them and this
+    // does nothing. Call it once a frame.
+    void refine_queued ();
+
     // Pops one newly completed tile for GPU upload; returns false when none
-    // are waiting. On single-threaded builds (Emscripten), synchronously
-    // refines at most one queued tile per call.
+    // are waiting.
     bool pop_ready_gpu_tile (ReadyTile& out);
 
     // Waits until all currently queued tiles have finished refining (tests).

@@ -291,29 +291,27 @@ namespace moppe::terrain {
     }
   }
 
+  void FineTerrainCache::refine_queued () {
+#ifdef __EMSCRIPTEN__
+    if (!m_active)
+      return;
+    PendingJob job {};
+    {
+      std::lock_guard<std::mutex> qlock (m_queue_mutex);
+      if (m_queue.empty ())
+        return;
+      job = m_queue.back ();
+      m_queue.pop_back ();
+    }
+    auto heights = refine_one (job.tx, job.tz);
+    std::unique_lock<std::shared_mutex> slock (m_slots_mutex);
+    install_tile_locked (job.tx, job.tz, std::move (heights));
+#endif
+  }
+
   bool FineTerrainCache::pop_ready_gpu_tile (ReadyTile& out) {
     if (!m_active)
       return false;
-#ifdef __EMSCRIPTEN__
-    // Single-threaded browser build: refine one queued tile synchronously.
-    {
-      PendingJob job {};
-      bool have = false;
-      {
-        std::lock_guard<std::mutex> qlock (m_queue_mutex);
-        if (!m_queue.empty ()) {
-          job = m_queue.back ();
-          m_queue.pop_back ();
-          have = true;
-        }
-      }
-      if (have) {
-        auto heights = refine_one (job.tx, job.tz);
-        std::unique_lock<std::shared_mutex> slock (m_slots_mutex);
-        install_tile_locked (job.tx, job.tz, std::move (heights));
-      }
-    }
-#endif
     std::unique_lock<std::shared_mutex> slock (m_slots_mutex);
     for (int idx = 0; idx < slot_count; ++idx) {
       Slot& s = m_slots[static_cast<std::size_t> (idx)];
