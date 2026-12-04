@@ -176,69 +176,165 @@ namespace moppe::terrain {
       mp_units::value_cast<float> (quantity_cast<isq::length> (value)));
   }
 
+  static meters_t
+  project_honesty_smooth (const TerrainDomain& coarse_domain,
+                          std::span<const SurfaceElevation> coarse_heights,
+                          const TileBounds& bounds,
+                          std::size_t factor,
+                          bool pin_edges,
+                          std::span<SurfaceElevation> fine_heights,
+                          int max_iterations) {
+    validate_tile_inputs (coarse_domain, coarse_heights, bounds, factor);
+    const std::size_t cw = bounds.coarse_width;
+    const std::size_t ch = bounds.coarse_height;
+    const std::size_t fine_w = cw * factor;
+    const std::size_t fine_h = ch * factor;
+    if (fine_heights.size () != fine_w * fine_h)
+      throw std::invalid_argument ("fine tile heights do not match bounds");
+
+    const std::size_t block_cells = factor * factor;
+    const ScaleF64 inv_block =
+      (1.0 / static_cast<double> (block_cells)) * scale_factor[one];
+    const ScaleF64 inv_factor =
+      (1.0 / static_cast<double> (factor)) * scale_factor[one];
+
+    // Work in double precision so iterative smooth honesty projection
+    // eliminates piecewise-constant 4x4 block step creases while keeping
+    // every coarse cell's exact mean elevation and pinned tile borders.
+    std::vector<ElevationChangeF64> fine_m (fine_w * fine_h);
+    for (std::size_t i = 0; i < fine_m.size (); ++i)
+      fine_m[i] = ElevationF64 (fine_heights[i]).delta_from_zero ();
+
+    std::vector<ElevationChangeF64> targets (cw * ch);
+    std::vector<ScaleF64> free_gain (cw * ch, 1.0 * scale_factor[one]);
+    for (std::size_t bz = 0; bz < ch; ++bz) {
+      const std::size_t cz = (bounds.origin_z + bz) % coarse_domain.height ();
+      for (std::size_t bx = 0; bx < cw; ++bx) {
+        const std::size_t cx = (bounds.origin_x + bx) % coarse_domain.width ();
+        targets[bz * cw + bx] =
+          ElevationF64 (coarse_heights[cz * coarse_domain.width () + cx])
+            .delta_from_zero ();
+        if (pin_edges) {
+          std::size_t free_count = 0;
+          for (std::size_t dz = 0; dz < factor; ++dz)
+            for (std::size_t dx = 0; dx < factor; ++dx)
+              if (!is_edge_cell (
+                    bx * factor + dx, bz * factor + dz, fine_w, fine_h))
+                ++free_count;
+          free_gain[bz * cw + bx] = free_count > 0
+                                      ? (static_cast<double> (block_cells) /
+                                         static_cast<double> (free_count)) *
+                                          scale_factor[one]
+                                      : 0.0 * scale_factor[one];
+        }
+      }
+    }
+
+    std::vector<ElevationChangeF64> residual (cw * ch,
+                                              0.0 * surface_elevation[u::m]);
+    constexpr ScaleF64 omega = 0.95 * scale_factor[one];
+    constexpr ElevationChangeF64 tol = 1.0e-6 * surface_elevation[u::m];
+    for (int iter = 0; iter < max_iterations; ++iter) {
+      ElevationChangeF64 max_err = 0.0 * surface_elevation[u::m];
+      for (std::size_t bz = 0; bz < ch; ++bz)
+        for (std::size_t bx = 0; bx < cw; ++bx) {
+          ElevationChangeF64 sum = 0.0 * surface_elevation[u::m];
+          for (std::size_t dz = 0; dz < factor; ++dz) {
+            const std::size_t row = (bz * factor + dz) * fine_w + bx * factor;
+            for (std::size_t dx = 0; dx < factor; ++dx)
+              sum += fine_m[row + dx];
+          }
+          const ElevationChangeF64 err =
+            targets[bz * cw + bx] - sum * inv_block.numerical_value_in (one);
+          max_err = std::max (max_err, mp_units::abs (err));
+          residual[bz * cw + bx] =
+            err * free_gain[bz * cw + bx].numerical_value_in (one);
+        }
+      if (max_err < tol)
+        break;
+
+      const ScaleF64 max_u = static_cast<double> (cw - 1) * scale_factor[one];
+      const ScaleF64 max_v = static_cast<double> (ch - 1) * scale_factor[one];
+      for (std::size_t fz = 0; fz < fine_h; ++fz) {
+        const ScaleF64 v = std::clamp (((static_cast<double> (fz) + 0.5) *
+                                          inv_factor.numerical_value_in (one) -
+                                        0.5) *
+                                         scale_factor[one],
+                                       0.0 * scale_factor[one],
+                                       max_v);
+        const std::size_t z0 =
+          static_cast<std::size_t> (v.numerical_value_in (one));
+        const std::size_t z1 = std::min (z0 + 1, ch - 1);
+        const ProportionF64 tz =
+          (v.numerical_value_in (one) - static_cast<double> (z0)) *
+          proportion[one];
+        const std::size_t r0 = z0 * cw;
+        const std::size_t r1 = z1 * cw;
+        for (std::size_t fx = 0; fx < fine_w; ++fx) {
+          if (pin_edges && is_edge_cell (fx, fz, fine_w, fine_h))
+            continue;
+          const ScaleF64 u =
+            std::clamp (((static_cast<double> (fx) + 0.5) *
+                           inv_factor.numerical_value_in (one) -
+                         0.5) *
+                          scale_factor[one],
+                        0.0 * scale_factor[one],
+                        max_u);
+          const std::size_t x0 =
+            static_cast<std::size_t> (u.numerical_value_in (one));
+          const std::size_t x1 = std::min (x0 + 1, cw - 1);
+          const ProportionF64 tx =
+            (u.numerical_value_in (one) - static_cast<double> (x0)) *
+            proportion[one];
+          const ElevationChangeF64 a =
+            residual[r0 + x0] + (residual[r0 + x1] - residual[r0 + x0]) *
+                                  tx.numerical_value_in (one);
+          const ElevationChangeF64 b =
+            residual[r1 + x0] + (residual[r1 + x1] - residual[r1 + x0]) *
+                                  tx.numerical_value_in (one);
+          fine_m[fz * fine_w + fx] +=
+            (a + (b - a) * tz.numerical_value_in (one)) *
+            omega.numerical_value_in (one);
+        }
+      }
+    }
+
+    for (std::size_t i = 0; i < fine_m.size (); ++i)
+      fine_heights[i] = surface_elevation_point (
+        mp_units::value_cast<float> (quantity_cast<isq::length> (fine_m[i])));
+
+    ElevationChangeF64 worst_residual = 0.0 * surface_elevation[u::m];
+    for (std::size_t bz = 0; bz < ch; ++bz)
+      for (std::size_t bx = 0; bx < cw; ++bx) {
+        ElevationChangeF64 check_sum = 0.0 * surface_elevation[u::m];
+        for (std::size_t dz = 0; dz < factor; ++dz)
+          for (std::size_t dx = 0; dx < factor; ++dx)
+            check_sum +=
+              ElevationF64 (
+                fine_heights[(bz * factor + dz) * fine_w + bx * factor + dx])
+                .delta_from_zero ();
+        const ElevationChangeF64 block_mean =
+          check_sum * inv_block.numerical_value_in (one);
+        worst_residual = std::max (
+          worst_residual, mp_units::abs (block_mean - targets[bz * cw + bx]));
+      }
+    return mp_units::value_cast<float> (
+      quantity_cast<isq::length> (worst_residual));
+  }
+
   meters_t project_honesty (const TerrainDomain& coarse_domain,
                             std::span<const SurfaceElevation> coarse_heights,
                             const TileBounds& bounds,
                             std::size_t factor,
                             bool pin_edges,
                             std::span<SurfaceElevation> fine_heights) {
-    validate_tile_inputs (coarse_domain, coarse_heights, bounds, factor);
-    const std::size_t fine_w = bounds.coarse_width * factor;
-    const std::size_t fine_h = bounds.coarse_height * factor;
-    if (fine_heights.size () != fine_w * fine_h)
-      throw std::invalid_argument ("fine tile heights do not match bounds");
-
-    const std::size_t block_cells = factor * factor;
-    ElevationChangeF64 worst_residual = 0.0 * surface_elevation[u::m];
-    for (std::size_t bz = 0; bz < bounds.coarse_height; ++bz) {
-      const std::size_t cz = (bounds.origin_z + bz) % coarse_domain.height ();
-      for (std::size_t bx = 0; bx < bounds.coarse_width; ++bx) {
-        const std::size_t cx = (bounds.origin_x + bx) % coarse_domain.width ();
-        const ElevationChangeF64 target =
-          ElevationF64 (coarse_heights[cz * coarse_domain.width () + cx])
-            .delta_from_zero ();
-        ElevationChangeF64 sum = 0.0 * surface_elevation[u::m];
-        std::size_t free_count = 0;
-        for (std::size_t dz = 0; dz < factor; ++dz)
-          for (std::size_t dx = 0; dx < factor; ++dx) {
-            const std::size_t fx = bx * factor + dx;
-            const std::size_t fz = bz * factor + dz;
-            sum += fine_heights[fz * fine_w + fx].delta_from_zero ();
-            if (!pin_edges || !is_edge_cell (fx, fz, fine_w, fine_h))
-              ++free_count;
-          }
-        const ElevationChangeF64 delta_sum =
-          static_cast<double> (block_cells) * target - sum;
-        if (free_count > 0) {
-          const ElevationChangeF64 shift =
-            delta_sum / static_cast<double> (free_count);
-          for (std::size_t dz = 0; dz < factor; ++dz)
-            for (std::size_t dx = 0; dx < factor; ++dx) {
-              const std::size_t fx = bx * factor + dx;
-              const std::size_t fz = bz * factor + dz;
-              if (pin_edges && is_edge_cell (fx, fz, fine_w, fine_h))
-                continue;
-              const ElevationF64 updated =
-                ElevationF64 (fine_heights[fz * fine_w + fx]) + shift;
-              fine_heights[fz * fine_w + fx] =
-                mp_units::value_cast<float> (updated);
-            }
-        }
-        ElevationChangeF64 check_sum = 0.0 * surface_elevation[u::m];
-        for (std::size_t dz = 0; dz < factor; ++dz)
-          for (std::size_t dx = 0; dx < factor; ++dx) {
-            const std::size_t fx = bx * factor + dx;
-            const std::size_t fz = bz * factor + dz;
-            check_sum += fine_heights[fz * fine_w + fx].delta_from_zero ();
-          }
-        const ElevationChangeF64 block_mean =
-          check_sum / static_cast<double> (block_cells);
-        const ElevationChangeF64 residual = mp_units::abs (block_mean - target);
-        worst_residual = std::max (worst_residual, residual);
-      }
-    }
-    return mp_units::value_cast<float> (
-      quantity_cast<isq::length> (worst_residual));
+    return project_honesty_smooth (coarse_domain,
+                                   coarse_heights,
+                                   bounds,
+                                   factor,
+                                   pin_edges,
+                                   fine_heights,
+                                   32);
   }
 
   bool wants_fine_terrain_refinement (const TerrainDomain& coarse_domain) {
@@ -572,14 +668,15 @@ namespace moppe::terrain {
         heights.swap (next);
       }
 
-      // 2e. Enforce exact coarse-cell means after every settle step so fine
+      // 2e. Enforce smooth coarse-cell means after every settle step so fine
       // incision sharpens channels and ridges without drifting macro relief.
-      (void)project_honesty (coarse_domain,
-                             coarse_heights,
-                             bounds,
-                             factor,
-                             parameters.pin_edges,
-                             heights);
+      (void)project_honesty_smooth (coarse_domain,
+                                    coarse_heights,
+                                    bounds,
+                                    factor,
+                                    parameters.pin_edges,
+                                    heights,
+                                    10);
     }
 
     const meters_t max_honesty = project_honesty (coarse_domain,

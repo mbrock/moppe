@@ -20,18 +20,6 @@
         (+ (swizzle value :x) (swizzle value :z))
         (- (- (swizzle value :x) (swizzle value :y)) (swizzle value :z))))
 
-(define-shader-abstraction neighbourhood (extreme scene centre size)
-  (let ((taps (loop for dy in '(-1.0 0.0 1.0)
-                    append (loop for dx in '(-1.0 0.0 1.0)
-                                 collect `(rgb-to-ycocg
-                                           (swizzle
-                                            (texel-load ,scene
-                                                        (scene-texel ,centre
-                                                                     ,dx ,dy
-                                                                     ,size))
-                                            :rgb))))))
-    (reduce (lambda (a b) `(,extreme ,a ,b)) taps)))
-
 (define-shader-function motion-tap (motion depth)
   (vec3 (swizzle motion :x) (swizzle motion :y) (swizzle depth :x)))
 
@@ -85,11 +73,27 @@
                  (scene-depth :depth-texture-2d :binding 2)))
   (let* ((size (swizzle temporal :xy))
          (centre (floor (swizzle pixel :xy)))
-         (motion (nearest-motion scene-motion scene-depth centre size)))
-    (set-output low (vec4 (neighbourhood min scene centre size)
-                          (swizzle motion :x)))
-    (set-output high (vec4 (neighbourhood max scene centre size)
-                           (swizzle motion :y)))))
+         (motion (nearest-motion scene-motion scene-depth centre size))
+         (c0 (rgb-to-ycocg (swizzle (texel-load scene (scene-texel centre -1.0 -1.0 size)) :rgb)))
+         (c1 (rgb-to-ycocg (swizzle (texel-load scene (scene-texel centre  0.0 -1.0 size)) :rgb)))
+         (c2 (rgb-to-ycocg (swizzle (texel-load scene (scene-texel centre  1.0 -1.0 size)) :rgb)))
+         (c3 (rgb-to-ycocg (swizzle (texel-load scene (scene-texel centre -1.0  0.0 size)) :rgb)))
+         (c4 (rgb-to-ycocg (swizzle (texel-load scene (scene-texel centre  0.0  0.0 size)) :rgb)))
+         (c5 (rgb-to-ycocg (swizzle (texel-load scene (scene-texel centre  1.0  0.0 size)) :rgb)))
+         (c6 (rgb-to-ycocg (swizzle (texel-load scene (scene-texel centre -1.0  1.0 size)) :rgb)))
+         (c7 (rgb-to-ycocg (swizzle (texel-load scene (scene-texel centre  0.0  1.0 size)) :rgb)))
+         (c8 (rgb-to-ycocg (swizzle (texel-load scene (scene-texel centre  1.0  1.0 size)) :rgb)))
+         (cmin (min (min (min c0 c1) (min c2 c3)) (min (min c4 c5) (min (min c6 c7) c8))))
+         (cmax (max (max (max c0 c1) (max c2 c3)) (max (max c4 c5) (max (max c6 c7) c8))))
+         (m1 (* (+ (+ (+ c0 c1) (+ c2 c3)) (+ (+ c4 c5) (+ (+ c6 c7) c8))) 0.11111111))
+         (m2 (* (+ (+ (+ (* c0 c0) (* c1 c1)) (+ (* c2 c2) (* c3 c3)))
+                   (+ (+ (* c4 c4) (* c5 c5)) (+ (+ (* c6 c6) (* c7 c7)) (* c8 c8))))
+                0.11111111))
+         (sigma (sqrt (max (- m2 (* m1 m1)) (vec3 0.0 0.0 0.0))))
+         (lo (max cmin (- m1 (* sigma 1.25))))
+         (hi (min cmax (+ m1 (* sigma 1.25)))))
+    (set-output low (vec4 lo (swizzle motion :x)))
+    (set-output high (vec4 hi (swizzle motion :y)))))
 
 (define-shader resolve-vertex
     (:stage :vertex
@@ -148,12 +152,13 @@
                               (catmull-rom-taps history linear-clamp
                                                 w0 w12 w3 at0 at12 at3))
                              low high)))
-         (speed (clamp (* (sqrt (dot motion motion)) 48.0) 0.0 1.0))
+         (speed (clamp (* (sqrt (dot motion motion)) 36.0) 0.0 1.0))
          ;; Where nothing moves, a frame's sample at an edge differs from
          ;; the history by about half the edge's contrast, so the share it
          ;; is given is how far the picture there steps each frame.  Half
          ;; the share for a pixel still to within a quarter of one leaves
-         ;; still edges calm; anything moving takes the whole of it.
+         ;; still edges calm; fast motion rejects stale disoccluded history
+         ;; strongly so moving silhouettes and water glints stay crisp.
          (moved (* motion output-size))
          (fresh-share (if (> (swizzle temporal-blend :x) 0.5)
                           1.0
@@ -162,7 +167,7 @@
                                   (smoothstep 0.05 0.25
                                               (sqrt (dot moved moved)))))))
          (weight (max (- 1.0 (* (- 1.0 fresh-share)
-                                (- 1.0 (* speed 0.35))))
+                                (- 1.0 (* speed 0.88))))
                       (- 1.0 inside))))
     (set-output color (vec4 (mix remembered fresh weight) 1.0))))
 

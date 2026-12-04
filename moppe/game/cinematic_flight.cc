@@ -5,6 +5,7 @@
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
@@ -79,6 +80,33 @@ namespace moppe::game {
                spatial::sample<terrain::surface_elevation> (
                  surface, at_height (at, 0.0f * u::m))) *
              u::m;
+    }
+
+    // Conservative local terrain envelope around `at`, covering steep
+    // escarpment shoulders and fine-terrain ridge offsets on coarse grids.
+    meters_t flight_ground_envelope (const map::SurfaceGeometry& surface,
+                                     const plan_position_t& at) {
+      const meters_t spacing = std::max (surface.domain ().spacing_x (),
+                                         surface.domain ().spacing_z ());
+      const meters_t r =
+        std::clamp (0.65f * spacing, 6.0f * u::m, 52.0f * u::m);
+      meters_t highest = flight_ground (surface, at);
+      for (const auto& [dx, dz] :
+           std::array<std::pair<float, float>, 4> { { { 1.0f, 0.0f },
+                                                      { -1.0f, 0.0f },
+                                                      { 0.0f, 1.0f },
+                                                      { 0.0f, -1.0f } } }) {
+        const plan_position_t p =
+          plan_position (x_of (at) + r * dx, z_of (at) + r * dz);
+        highest = std::max (highest, flight_ground (surface, p));
+      }
+      const meters_t period =
+        std::max (surface.domain ().period_x (), surface.domain ().period_z ());
+      const meters_t fine_margin =
+        period >= 20000.0f * u::m && spacing > 10.0f * u::m
+          ? std::min (14.0f * u::m, 0.22f * spacing)
+          : 0.0f * u::m;
+      return highest + fine_margin;
     }
 
     // `from` eased toward `to` by `weight`.
@@ -363,10 +391,15 @@ namespace moppe::game {
       const speed_t scaled =
         low_altitude ? speed
                      : speed * flight_speed_scale.numerical_value_in (one);
+      const meters_t period =
+        std::max (surface.domain ().period_x (), surface.domain ().period_z ());
+      const meters_t large_canopy_pad =
+        period >= 20000.0f * u::m ? 18.0f * u::m : 0.0f * u::m;
       flight_set_height (
         position,
         std::max (flight_height_of (position),
-                  flight_ground (surface, moppe::plan (position)) + clearance));
+                  flight_ground_envelope (surface, moppe::plan (position)) +
+                    clearance + large_canopy_pad));
       plan.waypoints.push_back ({ .position = position,
                                   .subject = subject,
                                   .cruise_speed = scaled,
@@ -396,7 +429,7 @@ namespace moppe::game {
         // Soar swiftly and cleanly over the landscape between highlights.
         const meters_t linear_y = flight_height_of (point);
         const meters_t ground_cruise =
-          flight_ground (surface, moppe::plan (point)) + 125.0f * u::m;
+          flight_ground_envelope (surface, moppe::plan (point)) + 125.0f * u::m;
         flight_set_height (point, std::max (linear_y, ground_cruise));
         add_waypoint (plan,
                       surface,
@@ -777,20 +810,28 @@ namespace moppe::game {
                              flight_ground (surface, moppe::plan (subject)) +
                                5.5f * u::m);
           position_t eye = corridor[i];
+          const meters_t world_period = std::max (
+            surface.domain ().period_x (), surface.domain ().period_z ());
+          const bool large_world = world_period >= 20000.0f * u::m;
           const meters_t height_above =
-            entry ? 26.0f * u::m : (exit ? 34.0f * u::m : 9.0f * u::m);
-          flight_set_height (eye,
-                             flight_height_of (corridor[i]) + height_above);
-          add_waypoint (plan,
-                        surface,
-                        eye,
-                        subject,
-                        entry || exit ? 20.0f * u::m : 6.0f * u::m,
-                        entry
-                          ? 68.0f * u::m / u::s
-                          : (exit ? 98.0f * u::m / u::s : 46.0f * u::m / u::s),
-                        68.0f * u::deg,
-                        true);
+            entry ? (large_world ? 34.0f * u::m : 26.0f * u::m)
+                  : (exit ? (large_world ? 42.0f * u::m : 34.0f * u::m)
+                          : (large_world ? 24.0f * u::m : 9.0f * u::m));
+          flight_set_height (
+            eye,
+            flight_ground_envelope (surface, moppe::plan (corridor[i])) +
+              height_above);
+          add_waypoint (
+            plan,
+            surface,
+            eye,
+            subject,
+            entry || exit ? (large_world ? 28.0f * u::m : 20.0f * u::m)
+                          : (large_world ? 20.0f * u::m : 6.0f * u::m),
+            entry ? 68.0f * u::m / u::s
+                  : (exit ? 98.0f * u::m / u::s : 46.0f * u::m / u::s),
+            68.0f * u::deg,
+            true);
         }
 
         plan.landmarks.push_back (
@@ -2608,7 +2649,8 @@ namespace moppe::game {
     const position_t previous_position = m_position;
     m_position = current.position + flight_shift (m_manual_offset);
     const meters_t floor =
-      flight_ground (surface, moppe::plan (m_position)) + m_style.floor;
+      flight_ground_envelope (surface, moppe::plan (m_position)) +
+      m_style.floor;
     flight_set_height (m_position,
                        std::max (flight_height_of (m_position), floor));
     m_velocity = (m_position - previous_position) / dt;

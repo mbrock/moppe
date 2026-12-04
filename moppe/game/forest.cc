@@ -1449,6 +1449,54 @@ namespace moppe::game {
             Vec3 (c.x.numerical_value_in (u::m),
                   elevation.delta_from_zero ().numerical_value_in (u::m),
                   c.z.numerical_value_in (u::m)));
+          // Reject sites that turned too steep (sheer canyon cliffs) or sit
+          // in/beside an actual water body (where water_level stands above
+          // coarse ground) after fine refinement.
+          if (normal.numerical_value_in (one)[1] < 0.78f)
+            continue;
+          constexpr terrain::ElevationChange wet_eps =
+            0.02f * terrain::surface_elevation[u::m];
+          constexpr terrain::ElevationChange fine_wet_eps =
+            0.05f * terrain::surface_elevation[u::m];
+          constexpr terrain::ElevationChange shore_margin =
+            0.40f * terrain::surface_elevation[u::m];
+          constexpr meters_t root_check = 4.0f * u::m;
+          bool wet_site = false;
+          for (const auto& [ox, oz] :
+               std::array<std::pair<float, float>, 5> { { { 0.0f, 0.0f },
+                                                          { 1.0f, 0.0f },
+                                                          { -1.0f, 0.0f },
+                                                          { 0.0f, 1.0f },
+                                                          { 0.0f, -1.0f } } }) {
+            const meters_t px = c.x + root_check * ox;
+            const meters_t pz = c.z + root_check * oz;
+            const terrain::SurfaceElevation coarse_e =
+              PlayStencil (domain, px, pz).sample_elevation (surface);
+            terrain::SurfaceElevation fine_e = elevation;
+            if (ox != 0.0f || oz != 0.0f) {
+              const plan_position_t pspot = plan_position (px, pz);
+              if (ctx.fine_terrain) {
+                fine_e =
+                  ctx.fine_terrain->sample_height (pspot).value_or (coarse_e);
+              } else {
+                fine_e = coarse_e;
+              }
+            }
+            const position_t ppos =
+              position (Vec3 (px.numerical_value_in (u::m),
+                              0.0f,
+                              pz.numerical_value_in (u::m)));
+            const terrain::SurfaceElevation wlevel =
+              water.sample<terrain::surface_elevation> (ppos);
+            const bool body_here = wlevel - coarse_e > wet_eps;
+            if ((body_here && wlevel + shore_margin > fine_e) ||
+                wlevel - fine_e > fine_wet_eps) {
+              wet_site = true;
+              break;
+            }
+          }
+          if (wet_site)
+            continue;
           if (ctx.places && cleared (*ctx.places, pos))
             continue;
 

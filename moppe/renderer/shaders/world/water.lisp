@@ -468,12 +468,28 @@
          ;; way across every pool whichever way the river ran.
          (running (smoothstep 0.02 0.12 speed))
          (lively (smoothstep 0.15 0.9 speed))
+         ;; Geometric slope of the rendered water sheet itself: flat lakes and
+         ;; sea have ~0 slope, rivers a gentle grade, while perched coarse wet
+         ;; cells draped over steep hillsides or snow cliffs tilt sharply.
+         (w-dx (derivative-x world))
+         (w-dy (derivative-y world))
+         (w-hx (sqrt (+ (* (swizzle w-dx :x) (swizzle w-dx :x))
+                        (* (swizzle w-dx :z) (swizzle w-dx :z)))))
+         (w-hy (sqrt (+ (* (swizzle w-dy :x) (swizzle w-dy :x))
+                        (* (swizzle w-dy :z) (swizzle w-dy :z)))))
+         (sheet-slope (max (/ (abs (swizzle w-dx :y)) (max w-hx 0.001))
+                           (/ (abs (swizzle w-dy :y)) (max w-hy 0.001))))
          ;; Still alpine lakes above the freezing altitude lock into solid
          ;; glacial lake ice (blankis) with pressure cracks and wind-blown
-         ;; snow patches.
+         ;; snow patches.  Gate strictly to flat basins so steep alpine
+         ;; seepage or snow-slope cells never render as electric cyan fins.
          (water-rise (/ (- (swizzle world :y) (swizzle relief :x))
                         (max 1.0 (swizzle relief :y))))
-         (frozen (* (smoothstep 0.58 0.70 water-rise) (- 1.0 running)))
+         (flat-basin (- 1.0 (smoothstep 0.04 0.14 sheet-slope)))
+         (frozen (* (smoothstep 0.58 0.70 water-rise)
+                    (- 1.0 running)
+                    flat-basin
+                    (smoothstep 0.06 0.28 depth)))
          ;; The pace the eye is shown.  A pool creeps at centimetres a
          ;; second, which the ripples' short cycle would show as nothing at
          ;; all, so the pattern never drifts slower than a stroll; faster
@@ -482,7 +498,8 @@
          ;; the shallows lags a little.
          (current (* downstream (max speed 0.3)
                      (mix 0.6 1.0 (smoothstep 0.02 0.25 depth))))
-         (rapids (rapid descent))
+         (rapids (max (rapid descent)
+                      (* running (smoothstep 0.14 0.42 sheet-slope))))
          ;; Flow mapping.  Each copy's cycle starts at a place's own time,
          ;; so no two reaches pulse together, and jumps to fresh noise when
          ;; it snaps back unseen.
@@ -509,14 +526,25 @@
                       contrast)))
          ;; Still water: the wind's ripples, two trains crossing.
          (wind (vec2 0.43 0.21))
-         ;; Gusts roughen the water in drifting patches, between slicks.
-         (gusts (mix 0.12 1.6
-                     (smoothstep 0.3 0.75
-                                 (swizzle (wave-noise (- (* xz 0.011)
-                                                         (* wind
-                                                            (* 0.004 time)))
-                                                      (uint 45))
-                                          :x))))
+         ;; Multi-octave rotated gusts break up the open sea into organic
+         ;; wind-slicks and cat's-paws with zero world-XZ grid alignment.
+         (g-p0 (vec2 (+ (* 0.80 (swizzle xz :x)) (* -0.60 (swizzle xz :y)))
+                     (+ (* 0.60 (swizzle xz :x)) (* 0.80 (swizzle xz :y)))))
+         (g-p1 (vec2 (+ (* 0.58 (swizzle xz :x)) (* 0.81 (swizzle xz :y)))
+                     (+ (* -0.81 (swizzle xz :x)) (* 0.58 (swizzle xz :y)))))
+         (g-p2 (vec2 (+ (* 0.94 (swizzle xz :x)) (* -0.34 (swizzle xz :y)))
+                     (+ (* 0.34 (swizzle xz :x)) (* 0.94 (swizzle xz :y)))))
+         (g-n0 (swizzle (wave-noise (- (* g-p0 0.0062)
+                                       (* wind (* 0.003 time)))
+                                    (uint 45)) :x))
+         (g-n1 (swizzle (wave-noise (+ (* g-p1 0.0175)
+                                       (* (vec2 0.002 -0.003) time))
+                                    (uint 48)) :x))
+         (g-n2 (swizzle (wave-noise (- (* g-p2 0.0430)
+                                       (* wind (* 0.006 time)))
+                                    (uint 49)) :x))
+         (gust-fbm (+ (* 0.52 g-n0) (* 0.32 g-n1) (* 0.16 g-n2)))
+         (gusts (mix 0.38 1.22 (smoothstep 0.28 0.76 gust-fbm)))
          (still
            (only-where (< running 1.0) (vec3 0.0 0.0 0.0)
              (+ (ripple-octave (- xz (* wind time)) 1.10 0.80 0.60
@@ -533,8 +561,32 @@
          (shape (only-where (> swell 0.0) (vec4 0.0 0.0 0.0 0.0)
                   (sea-shape rest footprint)))
          (crest (/ (swizzle shape :w) (sea-height)))
-         (heave (/ (* (swizzle shape :xy) waves)
-                   (max (- 1.0 (* (swizzle shape :z) waves)) 0.3)))
+         ;; Broad non-periodic ocean swell normal at high-altitude / far
+         ;; footprints to break up the regular crossed-grid interference of
+         ;; the six periodic Gerstner trains and keep distant sun glints lively.
+         (macro-swell
+           (only-where (and (> swell 0.25) (> footprint 0.20)) (vec2 0.0 0.0)
+             (let* ((sw-p0 (vec2 (+ (* 0.83 (swizzle xz :x))
+                                    (* -0.56 (swizzle xz :y)))
+                                 (+ (* 0.56 (swizzle xz :x))
+                                    (* 0.83 (swizzle xz :y)))))
+                    (sw-p1 (vec2 (+ (* 0.48 (swizzle xz :x))
+                                    (* 0.88 (swizzle xz :y)))
+                                 (+ (* -0.88 (swizzle xz :x))
+                                    (* 0.48 (swizzle xz :y)))))
+                    (sw-a (swizzle (wave-noise (- (* sw-p0 0.024)
+                                                  (* wind (* 0.14 time)))
+                                               (uint 46)) :yz))
+                    (sw-b (swizzle (wave-noise (+ (* sw-p1 0.068)
+                                                  (* (vec2 0.11 -0.19) time))
+                                               (uint 47)) :yz))
+                    (sw-vis (* (smoothstep 0.20 1.4 footprint)
+                               (- 1.0 (smoothstep 12.0 42.0 footprint))
+                               swell)))
+               (* (+ (* sw-a 0.036) (* sw-b 0.028)) sw-vis))))
+         (heave (+ (/ (* (swizzle shape :xy) waves)
+                      (max (- 1.0 (* (swizzle shape :z) waves)) 0.3))
+                   macro-swell))
          ;; Down a cascade the sheet itself slopes: central differences at
          ;; the cell's corners, bilinear between them so the slope turns
          ;; smoothly from cell to cell.
@@ -816,13 +868,17 @@
          (scattered (* body (- (vec3 1.0 1.0 1.0) through)))
          ;; For the power lobe cos(theta)^P, small-angle total variance is
          ;; 2/P.  Add both the resolved pixel's normal spread and the slopes
-         ;; retired by filtering, not the old distance-only width.  Keep
-         ;; the same normalized power lobe below, with its new exponent in
-         ;; the peak too; broadening must spread light, not add it.
+         ;; retired by filtering, plus a coarse-footprint floor so distant
+         ;; inland water facets never explode into alternating black/white
+         ;; mirror triangles.
          (half-way (normalize (+ light view)))
-         (base-shine (mix 700.0 160.0 (max rapids (* 0.5 swell))))
+         (far-calm (smoothstep 0.6 6.0 footprint))
+         (base-shine (mix (mix 560.0 130.0 far-calm)
+                          150.0 (max rapids (* 0.5 swell))))
+         (facet-floor (* 0.008 far-calm (- 1.0 swell)))
          (shine (/ 2.0 (+ (/ 2.0 base-shine)
-                          (min (+ normal-variance ripple-variance) 0.18))))
+                          (min (+ normal-variance ripple-variance facet-floor)
+                               0.14))))
          (glint-fresnel (+ 0.02 (* 0.98 (expt (max (- 1.0 (max (dot half-way
                                                                view)
                                                           0.0))
@@ -1122,10 +1178,19 @@
                (* (mix inside transmitted window)
                   (- 1.0 (* 0.65 foam))))))
          (hazy (if front top-hazy underside))
-         ;; The waterline: feather the edge softly over a few centimetres so
-         ;; frozen ice shelves meet sloped snowbanks without a hard grid edge.
-         (alpha (mix (smoothstep 0.004 0.05 depth)
-                     (smoothstep 0.005 0.09 depth) frozen))
+         ;; The waterline: feather the edge softly using both analytic sheet
+         ;; depth and true scene-depth clearance so shorelines never cut hard
+         ;; binary lines, and suppress steep zero-flow perched water smears on
+         ;; dry cliffs and convex snow ridges.
+         (depth-alpha (mix (smoothstep 0.004 0.06 depth)
+                           (smoothstep 0.008 0.12 depth) frozen))
+         (scene-soft (if front
+                         (smoothstep 0.004 (mix 0.09 0.20 frozen) below)
+                         1.0))
+         (perched-cull (if (and (< swell 0.15) (< running 0.35))
+                           (- 1.0 (smoothstep 0.10 0.24 sheet-slope))
+                           1.0))
+         (alpha (* depth-alpha scene-soft perched-cull))
          ;; The pattern last frame lay upstream by the current's drift.
          (interval (clamp (- time (swizzle relief :z)) 0.0 0.1))
          (before (+ (- world (* (vec3 (swizzle current :x) 0.0
@@ -1133,8 +1198,8 @@
                                 interval))
                     lag))
          (then (* previous-view-proj (vec4 before 1.0)))
-         (sheet-limit (mix 0.35 2.5 running)))
-    (when (or (< depth 0.004) (> above-sheet sheet-limit))
+         (sheet-limit (mix 0.28 1.6 running)))
+    (when (or (< depth 0.004) (< alpha 0.008) (> above-sheet sheet-limit))
       (discard))
     (set-output color (vec4 (* hazy alpha) alpha))
     (set-output motion (- (clip-uv then) (clip-uv here)))))

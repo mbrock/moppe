@@ -26,8 +26,16 @@ namespace moppe::nhal::world {
     constexpr std::int64_t cache_scroll_step = 8;
     constexpr float cache_world_side = 1022.0f;
     constexpr std::array<float, 4> cache_level_spans {
-      16.0f, 64.0f, 256.0f, 1024.0f
+      20.0f, 100.0f, 600.0f, 3600.0f
     };
+
+    float cache_span_for (std::size_t level, float period_x, float period_z) {
+      const float base = cache_level_spans[level];
+      const float period_min = std::min (period_x, period_z);
+      if (period_min <= 0.0f)
+        return base;
+      return std::min (base, period_min * 0.48f);
+    }
     constexpr std::array<std::array<int, 2>, 4> cache_level_slots { {
       { 0, 0 },
       { 512, 0 },
@@ -633,7 +641,7 @@ namespace moppe::nhal::world {
 
     for (std::size_t i = 0; i < m_cache_levels.size (); ++i) {
       auto& lvl = m_cache_levels[i];
-      const float span = cache_level_spans[i];
+      const float span = cache_span_for (i, period_x, period_z);
       const float texel = span / float (cache_ring_side);
       const auto desired_ix = std::int64_t (
         std::floor (double (camera[0]) / texel - 0.5 * cache_ring_side));
@@ -752,9 +760,11 @@ namespace moppe::nhal::world {
 
   shaders::terrain::Cache TerrainPass::terrain_cache_block () const {
     shaders::terrain::Cache cache {};
+    const float period_x = float (m_params.width) * m_params.scale[0];
+    const float period_z = float (m_params.height) * m_params.scale[2];
     auto fill = [&] (std::size_t i) -> std::array<float, 4> {
       const auto& lvl = m_cache_levels[i];
-      const float span = cache_level_spans[i];
+      const float span = cache_span_for (i, period_x, period_z);
       return { lvl.origin_x, lvl.origin_z, span, 1.0f / span };
     };
     cache.level0 = fill (0);

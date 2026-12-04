@@ -178,11 +178,13 @@
                (scale (/ (* (swizzle cull :y) (swizzle cull :w)) distance))
                (crown-pixels (* crown scale)))
           ;; The far cascade's texels are a metre and a half: a sapling's
-          ;; crown is under one and casts nothing there.
+          ;; crown is under one and casts nothing there.  Outside the smooth
+          ;; streaming horizon (1860 m) trees have already scaled down to zero.
           (when (and inside
                      (or (and shadow (or (< (swizzle mode :x) 1.5)
                                          (> crown 1.2)))
-                         (and (>= crown-pixels 4.0)
+                         (and (>= crown-pixels 3.5)
+                              (< distance 1860.0)
                               (not (hzb-occluded centre
                                                  (max (* 0.58 height)
                                                       (* 1.35 crown))
@@ -233,18 +235,32 @@
                  (fell (= kind (uint 3)))
                  (tr (tree-frame-trunk-radius tf))
                  (to-eye (- root centre-of))
-                 (dist (sqrt (dot to-eye to-eye)))
+                 (dist (max (sqrt (dot to-eye to-eye)) 0.6))
                  (pixel (swizzle mode :z))
-                 (wide-r (max tr (* 0.40 dist pixel)))
-                 (trunk-kept (< (tree-hash seed (uint 330))
-                                (/ tr (max wide-r 0.0001))))
-                 (r-trunk (if shadow tr (if trunk-kept wide-r 0.0)))
+                 ;; Smooth distance & projected-size scale-in eliminates abrupt
+                 ;; rectangular tile pop-in waves along the streaming edge.
+                 (crown-px (/ (* (tree-frame-crown-radius tf)
+                                 (swizzle cull :y) (swizzle cull :w))
+                              dist))
+                 (tree-scale (if shadow 1.0
+                                 (* (- 1.0 (smoothstep 1420.0 1850.0 dist))
+                                    (smoothstep 3.5 7.5 crown-px))))
+                 ;; Keep trunks solid out to 280 m so upper crowns never float
+                 ;; detached; only apply stochastic thinning in the far field.
+                 (wide-r (max tr (* 0.36 dist pixel)))
+                 (trunk-kept (or (< dist 280.0)
+                                 (< (tree-hash seed (uint 330))
+                                    (/ tr (max wide-r 0.0001)))))
+                 (r-trunk (* tree-scale
+                             (if shadow tr (if trunk-kept wide-r 0.0))))
                  (closure-lift (if fell 0.0 (* 0.14 (tree-frame-closure tf)))))
             (set-buffer-element visible out
-                                (vec4 root (tree-frame-height tf)))
+                                (vec4 root (* (tree-frame-height tf)
+                                              tree-scale)))
             (set-buffer-element visible (+ out (uint 1))
                                 (vec4 (tree-frame-right tf)
-                                      (tree-frame-crown-radius tf)))
+                                      (* (tree-frame-crown-radius tf)
+                                         tree-scale)))
             (set-buffer-element visible (+ out (uint 2))
                                 (vec4 (tree-frame-up tf) r-trunk))
             (set-buffer-element visible (+ out (uint 3))
@@ -318,9 +334,9 @@
          (pine-bark (mix (vec3 0.36 0.30 0.26) (vec3 0.80 0.46 0.26)
                          (smoothstep 0.25 0.55 y-frac)))
          (fell-bark (vec3 (+ 0.80 (* 0.04 hue)) (+ 0.77 (* 0.03 hue)) 0.71))
-         (snag-wood (mix (vec3 0.11 0.10 0.09)
-                         (vec3 (+ 0.68 (* 0.05 hue)) (+ 0.66 (* 0.04 hue))
-                               (+ 0.62 (* 0.02 hue)))
+         (snag-wood (mix (vec3 0.14 0.13 0.12)
+                         (vec3 (+ 0.44 (* 0.04 hue)) (+ 0.42 (* 0.03 hue))
+                               (+ 0.39 (* 0.02 hue)))
                          (smoothstep 0.04 0.30 (+ y-frac (* 0.06 clump-var)))))
          (reach (+ reach-base (* 0.24 clump-var)))
          (turning (clamp (+ turn-base (* 0.34 clump-var)
@@ -464,7 +480,8 @@
               (crown-height :float :location 4)
               (kind :vec2 :location 5 :interpolation :flat)
               (here :vec4 :location 6)
-              (then :vec4 :location 7))
+              (then :vec4 :location 7)
+              (fragment :vec4 :built-in :frag-coord))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
@@ -482,7 +499,17 @@
          (eye (swizzle camera-position :xyz))
          (to-eye (- eye world-position))
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
-         (view (/ to-eye dist))
+         ;; Dissolve foliage/trunks smoothly with Interleaved Gradient Noise
+         ;; when the camera grazes near treetops so near-plane cuts never flash
+         ;; solid canopy slabs across the lens.
+         (lens-keep (smoothstep 2.2 10.5 dist))
+         (lens-px (floor (swizzle fragment :xy)))
+         (lens-dither (fract (* 52.9829189
+                                (fract (+ (* 0.06711056 (swizzle lens-px :x))
+                                          (* 0.00583715 (swizzle lens-px :y))))))))
+    (when (< lens-keep lens-dither)
+      (discard))
+    (let* ((view (/ to-eye dist))
          (light (swizzle sun-direction :xyz))
          ;; The vertex normal blends crown-wide dome and local cluster relief.
          (n (normalize surface-normal))
@@ -565,7 +592,7 @@
     (set-output color (vec4 (hazed (+ shaded glow) world-position eye fog-color
                                    (swizzle sky-sun :xyz) relief)
                             1.0))
-    (set-output motion (- (clip-uv then) (clip-uv here)))))
+    (set-output motion (- (clip-uv then) (clip-uv here))))))
 
 (define-shader-program forest
   :vertex forest-vertex

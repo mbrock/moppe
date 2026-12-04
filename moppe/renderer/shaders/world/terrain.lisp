@@ -89,15 +89,52 @@
          (bit (+ (* (mod sz (uint 2)) (uint 8)) sx)))
     (and inside (> (logand (shift-right word bit) (uint 1)) (uint 0)))))
 
+;;; Smooth 0..1 weight inside the active toroidal fine window AND against any
+;;; unrefined neighboring tile inside the window, tapering over 35% of a tile
+;;; width so fine tiles never snap against unready neighbors or coarse terrain.
+(define-shader-function fine-window-weight (grid extent fine-win mask)
+  (let* ((wside (swizzle fine-win :w))
+         (tile (max (swizzle fine-win :z) 1.0))
+         (tiles (/ extent tile))
+         (span (* wside tile))
+         (origin (* (swizzle fine-win :xy) tile))
+         (rel (wrap (- grid origin) extent))
+         (dx (min (swizzle rel :x) (- span (swizzle rel :x))))
+         (dz (min (swizzle rel :y) (- span (swizzle rel :y))))
+         (margin (max 4.0 (* 0.42 tile)))
+         (win-w (smoothstep 0.0 margin (min dx dz)))
+         (gwrap (wrap grid extent))
+         (tx (floor (/ (swizzle gwrap :x) tile)))
+         (tz (floor (/ (swizzle gwrap :y) tile)))
+         (lx (- (swizzle gwrap :x) (* tx tile)))
+         (lz (- (swizzle gwrap :y) (* tz tile)))
+         (nm (max 4.0 (* 0.35 tile)))
+         (tx-m (wrap (- tx 1.0) (swizzle tiles :x)))
+         (tx-p (wrap (+ tx 1.0) (swizzle tiles :x)))
+         (tz-m (wrap (- tz 1.0) (swizzle tiles :y)))
+         (tz-p (wrap (+ tz 1.0) (swizzle tiles :y)))
+         (wl (if (fine-slot-valid tx-m tz extent fine-win mask)
+                 1.0 (smoothstep 0.0 nm lx)))
+         (wr (if (fine-slot-valid tx-p tz extent fine-win mask)
+                 1.0 (smoothstep 0.0 nm (- tile lx))))
+         (wb (if (fine-slot-valid tx tz-m extent fine-win mask)
+                 1.0 (smoothstep 0.0 nm lz)))
+         (wt (if (fine-slot-valid tx tz-p extent fine-win mask)
+                 1.0 (smoothstep 0.0 nm (- tile lz)))))
+    (if (> wside 0.5)
+        (* win-w (min (min wl wr) (min wb wt)))
+        0.0)))
+
 ;;; Bilinear height from the streamed 4x fine height atlas when all four
-;;; bilinear corner texels sit inside valid refined tiles, falling back to the
-;;; coarse height grid otherwise.  Aligned with sample_coarse_bicubic's
-;;; centroid offset (fine = 4 * grid + 1.5).
+;;; bilinear corner texels sit inside valid refined tiles, blended smoothly
+;;; into the coarse height grid along the fine window's outer border.  Aligned
+;;; with sample_coarse_bicubic's centroid offset (fine = 4 * grid + 1.5).
 (define-shader-abstraction ground-height-between (heights fine-heights grid
                                                   size)
   `(let* ((ghb-size ,size)
           (ghb-grid ,grid)
-          (ghb-wside (swizzle fine-window :w)))
+          (ghb-wside (swizzle fine-window :w))
+          (ghb-coarse (height-between ,heights ghb-grid ghb-size)))
      (if (> ghb-wside 0.5)
          (let* ((ghb-tile-fine (* (swizzle fine-window :z) 4.0))
                 (ghb-fine-extent (* ghb-size 4.0))
@@ -135,21 +172,25 @@
                                         :x))
                       (ghb-h11 (swizzle (texel-load ,fine-heights
                                                     (uvec2 ghb-ax1 ghb-az1))
-                                        :x)))
-                 (mix (mix ghb-h00 ghb-h10 (swizzle ghb-frac :x))
-                      (mix ghb-h01 ghb-h11 (swizzle ghb-frac :x))
-                      (swizzle ghb-frac :y)))
-               (height-between ,heights ghb-grid ghb-size)))
-         (height-between ,heights ghb-grid ghb-size))))
+                                        :x))
+                      (ghb-fine-h (mix (mix ghb-h00 ghb-h10 (swizzle ghb-frac :x))
+                                       (mix ghb-h01 ghb-h11 (swizzle ghb-frac :x))
+                                       (swizzle ghb-frac :y)))
+                      (ghb-w (fine-window-weight ghb-grid ghb-size
+                                                 fine-window fine-mask)))
+                 (mix ghb-coarse ghb-fine-h ghb-w))
+               ghb-coarse))
+         ghb-coarse)))
 
 ;;; Surface unit normal from the 4x fine height atlas via central differences
-;;; when all four stencil taps lie inside valid refined tiles, falling back to
-;;; the coarse normal texture otherwise.
+;;; when all four stencil taps lie inside valid refined tiles, blended smoothly
+;;; into the coarse normal texture along the fine window's outer border.
 (define-shader-abstraction ground-normal-at (heights fine-heights normals
                                              sampler grid size)
   `(let* ((gna-size ,size)
           (gna-grid ,grid)
-          (gna-wside (swizzle fine-window :w)))
+          (gna-wside (swizzle fine-window :w))
+          (gna-coarse (normal-at ,normals ,sampler gna-grid gna-size)))
      (if (> gna-wside 0.5)
          (let* ((gna-tile-fine (* (swizzle fine-window :z) 4.0))
                 (gna-fine-extent (* gna-size 4.0))
@@ -187,10 +228,14 @@
                       (gna-dhdx (/ (* (- gna-hx1 gna-hx0) (swizzle scale :y))
                                    (* 0.5 (swizzle scale :x))))
                       (gna-dhdz (/ (* (- gna-hz1 gna-hz0) (swizzle scale :y))
-                                   (* 0.5 (swizzle scale :z)))))
-                 (normalize (vec3 (* -1.0 gna-dhdx) 1.0 (* -1.0 gna-dhdz))))
-               (normal-at ,normals ,sampler gna-grid gna-size)))
-         (normal-at ,normals ,sampler gna-grid gna-size))))
+                                   (* 0.5 (swizzle scale :z))))
+                      (gna-fine-n (normalize (vec3 (* -1.0 gna-dhdx) 1.0
+                                                   (* -1.0 gna-dhdz))))
+                      (gna-w (fine-window-weight gna-grid gna-size
+                                                 fine-window fine-mask)))
+                 (normalize (mix gna-coarse gna-fine-n gna-w)))
+               gna-coarse))
+         gna-coarse)))
 
 ;;; The ground's height under a world point, bilinear between samples.
 (define-shader-abstraction sample-ground (heights xz lattice)
@@ -550,6 +595,12 @@
     (sqrt (+ (* (first lattice) (first lattice))
              (* (second lattice) (second lattice))))))
 
+;;; Integer multiple of the 5 km reference lattice so ground grain and stones
+;;; keep their physical size in metres on 10..160 km worlds while keeping the
+;;; periodic torus seam shut.
+(define-shader-function detail-world-scale (extent)
+  (max 1.0 (floor (+ (/ extent 5000.0) 0.5))))
+
 (define-shader-function turn-uv (uv a b)
   (vec2 (- (* a (swizzle uv :x)) (* b (swizzle uv :y)))
         (+ (* b (swizzle uv :x)) (* a (swizzle uv :y)))))
@@ -561,9 +612,12 @@
         (tiles (detail-tiles (symbol-value lattice))))
     ;; The 512-texel tile stores several octaves in each channel. Sample
     ;; their filtered mean over the pixel's footprint at this scale.
-    `(sample-level ,sheet ,sampler (turn-uv ,uv ,a ,b)
-                   (* 1.442695 (log (max 1.0 (/ (* ,footprint ,(* tiles 512.0))
-                                                 ,extent)))))))
+    `(let* ((rd-scale (detail-world-scale ,extent)))
+       (sample-level ,sheet ,sampler (* (turn-uv ,uv ,a ,b) rd-scale)
+                     (* 1.442695
+                        (log (max 1.0 (/ (* ,footprint ,(* tiles 512.0)
+                                            rd-scale)
+                                         ,extent))))))))
 
 ;;; The relief's slope along the world's x and z at one root-mean-square a
 ;;; unit, from a read at that lattice step.
@@ -906,12 +960,13 @@
                       (mix (vec3 0.70 0.52 0.21) (vec3 0.58 0.34 0.15) grain)
                       (band (+ (swizzle stand :y) (* 0.60 edge)) 0.24)))
 
-         ;; A burn lies black for its first years, the char grey with
-         ;; ash where it lies thin.
+         ;; A burn lies dark charcoal-brown for its first years, with pale
+         ;; mineral ash and weathered char grain rather than pitch-black crush.
          (charred (mix leaves
-                       (mix (vec3 0.07 0.065 0.06) (vec3 0.30 0.29 0.27)
-                            (smoothstep 0.62 0.82 fleck))
-                       (band (+ (swizzle scars :z) (* 0.6 edge)) 0.55)))
+                       (mix (vec3 0.17 0.15 0.135) (vec3 0.34 0.32 0.29)
+                            (smoothstep 0.52 0.82 (+ (* 0.65 fleck)
+                                                     (* 0.35 grain))))
+                       (* 0.85 (band (+ (swizzle scars :z) (* 0.6 edge)) 0.55))))
          ;; Bilberry holds the half-shade under the conifers too.
          (understory (mix charred bilberry
                       (* 0.8 (band (+ bilberry-share (* 0.5 edge)) 0.30)
@@ -990,18 +1045,29 @@
 
          ;; Rock on faces too steep for soil: fractured, weathered gneiss on
          ;; basement slopes, and warm, subtly bedded pale limestone on
-         ;; escarpments (never loud uniform stripes).
-         (cliff (- 1.0 (band (+ up (* 0.20 edge)) 0.72)))
-         (gneiss-tone (+ (* 0.55 patch) (* 0.30 drift) (* 0.15 grain)))
+         ;; escarpments.  Use wall-projected (x+z, y) fractures so steep canyon
+         ;; faces stay crisp instead of stretching planar XZ detail vertically.
+         (cliff (- 1.0 (band (+ up (* 0.20 edge)) 0.76)))
+         (wall-uv (vec2 (* (+ (swizzle world :x) (swizzle world :z)) 0.085)
+                        (* (swizzle world :y) 0.14)))
+         (wall-broad (value-noise wall-uv))
+         (wall-crag (value-noise (* wall-uv (vec2 3.1 2.7))))
+         (wall-crack (- 1.0 (smoothstep 0.03 0.14
+                                        (abs (- (value-noise
+                                                  (vec2 (* (swizzle wall-uv :x) 2.2)
+                                                        (* (swizzle wall-uv :y) 0.9)))
+                                                0.5)))))
+         (gneiss-tone (+ (* 0.45 wall-broad) (* 0.30 wall-crag)
+                         (* 0.15 patch) (* 0.10 grain)))
          (foliation (sin (+ (* (swizzle world :y) 0.22)
                             (* (swizzle world :x) 0.09)
-                            (* 5.0 patch) (* 4.0 drift))))
+                            (* 4.0 wall-broad) (* 3.0 drift))))
          (gneiss-cliff
-          (mix (* (mix (vec3 0.35 0.35 0.36) (vec3 0.49 0.47 0.44)
+          (mix (* (mix (vec3 0.33 0.33 0.35) (vec3 0.50 0.48 0.45)
                        (smoothstep 0.20 0.85 gneiss-tone))
-                  (+ 0.92 (* 0.08 foliation) (* 0.10 (- grain 0.5))))
-               (vec3 0.22 0.21 0.20)
-               (* 0.55 opened-joint)))
+                  (+ 0.90 (* 0.08 foliation) (* 0.14 (- wall-crag 0.5))))
+               (vec3 0.20 0.19 0.19)
+               (max (* 0.50 opened-joint) (* 0.42 wall-crack))))
          (bed-phase (+ (* (swizzle world :y) 0.34) (* 4.5 drift)
                        (* 2.5 patch)))
          (bed-fine (+ (* (swizzle world :y) 0.95) (* 6.0 patch)
@@ -1716,11 +1782,29 @@
           (powder (dry-ground-powder ,dry))
           (snow-share (swizzle powder :x))
           (packed (* snow-share (smoothstep 0.0 0.13 (- 0.0 press))))
-          (albedo (* (srgb (max (dry-ground-path-ground ,dry)
-                                (vec3 0.0 0.0 0.0)))
-                     (mix (vec3 1.0 1.0 1.0) (vec3 0.55 0.74 0.94) packed)
-                     (- 1.0 (* wet (dry-ground-wet-darkening ,dry)))
-                     (- 1.0 (* 0.45 puddle))))
+          (albedo-base (* (srgb (max (dry-ground-path-ground ,dry)
+                                     (vec3 0.0 0.0 0.0)))
+                          (mix (vec3 1.0 1.0 1.0) (vec3 0.55 0.74 0.94) packed)
+                          (- 1.0 (* wet (dry-ground-wet-darkening ,dry)))
+                          (- 1.0 (* 0.45 puddle))))
+          ;; Beyond the 3D tree draw distance, blend forested slopes toward
+          ;; a textured autumn birch/spruce canopy tapestry so distant ridges
+          ;; match the 3D crowns instead of collapsing into bare brown soil.
+          (canopy-far-dist (smoothstep 420.0 1350.0 distance))
+          (canopy-cover (* canopy-far-dist
+                           (smoothstep 0.06 0.52 (dry-ground-canopy-density ,dry))
+                           (- 1.0 (* 0.85 snow-share))))
+          (crown-clump (+ (* 0.65 (value-noise (* xz 0.055)))
+                          (* 0.35 (value-noise (* xz 0.14)))))
+          (spruce-macro (srgb (vec3 0.16 0.28 0.13)))
+          (birch-macro (mix (srgb (vec3 0.82 0.61 0.18))
+                            (srgb (vec3 0.72 0.40 0.12))
+                            (smoothstep 0.25 0.80 crown-clump)))
+          (canopy-macro (* (mix spruce-macro birch-macro
+                                (clamp (* (dry-ground-canopy-warmth ,dry) 1.55)
+                                       0.0 1.0))
+                           (+ 0.75 (* 0.50 crown-clump))))
+          (albedo (mix albedo-base canopy-macro (* 0.84 canopy-cover)))
           ;; Still water lies flat; fine micro grain evaluates at the camera
           ;; pixel's true footprint using the cached aggregate/relief strength.
           (slope (* (+ (dry-ground-dry-slope ,dry)
@@ -1860,10 +1944,10 @@
                                                (swizzle level3 :w))
                             (cache-world-uv xz period))))))
           (blend
-            (if in0 (smoothstep 0.40 0.495 r0)
-                (if in1 (smoothstep 0.40 0.495 r1)
-                    (if in2 (smoothstep 0.40 0.495 r2)
-                        (if in3 (smoothstep 0.40 0.495 r3)
+            (if in0 (smoothstep 0.36 0.495 r0)
+                (if in1 (smoothstep 0.36 0.495 r1)
+                    (if in2 (smoothstep 0.34 0.495 r2)
+                        (if in3 (smoothstep 0.30 0.495 r3)
                             0.0)))))
           (uv-coarse
             (if (> blend 0.0)
