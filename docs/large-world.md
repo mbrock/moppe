@@ -381,6 +381,75 @@ What Experiment 2 showed (**Pass**):
   2.44 m ground truth by **18.3%** (`0.611 m` → `0.499 m`), and keeps main
   drainage channels aligned within **1.99 m** (less than one fine sample).
 
+### Track B streaming results (Experiments 7 & 8, 2026-12-04)
+
+Implemented the extent-agnostic two-tier streaming architecture across three
+staged passes:
+
+1. **Two-tier fine terrain streaming (`moppe/terrain/fine_terrain_cache.{hh,cc}`,
+   `moppe/renderer/world/terrain_pass.*`, `shaders/world/{terrain,water,grass}.lisp`):**
+   An 8 × 8 toroidal window of 64² coarse → 256² fine (4×) tiles refined on a
+   background worker thread (single-tile synchronous fallback on Emscripten)
+   into a lazily allocated 2048² R32F GPU atlas (16 MiB CPU + 16 MiB GPU).
+   Activates automatically whenever coarse cell spacing exceeds 3.0 m
+   (`MOPPE_FINE_TERRAIN=1/0` overrides), keeping 10 km at native 2.44 m while
+   automatically refining 20/40/80 km worlds to 1.22–4.88 m near the camera.
+   Physics (`mov::attach_refinement`, `GroundPatch` revision invalidation) and
+   GPU terrain, shadow, water, underwater, and grass shaders sample the exact
+   same resident fine heights.
+2. **Decoupled global stand rasters & streaming `ForestPass` (`moppe/game/forest.{hh,cc}`,
+   `moppe/renderer/world/forest_grid.hh`, `forest_pass.{hh,cc}`, `moppe/mov/trunk_field.{hh,cc}`):**
+   Global 1024² canopy closure and leaf litter rasters plus analytic autumn
+   elevation quantiles are synthesized once at activation (`set_forest_stand`)
+   directly from `GeneratedWorld` readings, keeping horizon GI and distant
+   canopy shading invariant as tiles stream. `ForestPass` uses a fixed-budget
+   (≤ 32 MiB) GPU block pool with frame-in-flight block retirement and budgeted
+   `copy_to_buffer` uploads (zero `forest.lisp` shader changes). Trees are
+   generated deterministically per 128 m tile via micro-cell hashed proposals
+   and 1-hop local Matérn-II thinning with collision-free `TreeId`s,
+   fine-terrain snapping, `FelledSet` persistence across eviction/reload and
+   multiplayer sync, and tile-owned `TrunkField` collider buckets.
+3. **Streaming boulders, lazy mushrooms & lazy guardrails (`moppe/game/boulders.{hh,cc}`,
+   `boulders_pass.{hh,cc}`, `shaders/world/boulders.lisp`, `moppe/game/mushrooms.{hh,cc}`,
+   `moppe/game/bridge_render.{hh,cc}`, `world_loading.cc`, `world_cache.cc`):**
+   `BouldersPass` streams through a fixed-budget (≤ 6 MiB) GPU block pool with
+   pooled block indirection in `boulders.lisp`; lattice boulders compute a
+   local 8 m running-water dilation per 128 m tile and stream solid colliders
+   into `TrunkField`. `MushroomPatch` generates lazily per tile with stable
+   `MushroomId`s and picked-site metadata preservation across eviction.
+   `BridgeSurface` builds guardrails lazily within 950 m and evicts past
+   1,200 m. Play mode skips eager `plan_global_forest` and `forest-plan.bin`.
+
+Measured on 16 GiB Apple M2 Pro (Metal 4, 4096², seed 123, `MOPPE_OPENING=none`,
+40 km with `MOPPE_NO_SCULPT=1` matching Experiment 1):
+
+| Measure (4096², seed 123, Metal 4) | 10 km (before) | 10 km (Track B) | 40 km (Exp 1, scaled pitch) | 40 km (Track B, full Nordic pitch) |
+| --- | ---: | ---: | ---: | ---: |
+| Terrain cell spacing near player | 2.44 m | 2.44 m | 9.77 m | **2.44 m** (auto 4× fine tiles) |
+| Forest / boulder pitch | 5 m / 6 m | 5 m / 6 m | widened ~3× | **5 m / 6 m** (full density) |
+| Cold start to play | 75.5 s | — | 317.8 s | **123.3 s** (2.58× faster) |
+| Cached load to play | 17.4 s | **4.68 s** | 22.2 s | **6.66 s** (3.3× faster) |
+| Runtime ground cover (`CoverGrid`s) | 64.0 MiB | 83.9 MiB | — | **81.0 MiB** (flat across 16× area) |
+| GPU buffers at capture | 446.2 MiB | **190.8 MiB** | — | **392.9 MiB** |
+| Metal alloc at capture | 1.06 GiB | 1.17 GiB | 1.65 GiB | **1.36 GiB** |
+| Resident forest trees / boulders | 1.17M / 324k | **97.0k / 5.7k** | 2.11M / scaled | **190.1k / 4.9k** |
+
+What Track B showed (**Pass**):
+
+- **Flat extent scaling for vegetation, clutter, and fine terrain:** Resident
+  trees, boulders, mushrooms, guardrails, `CoverGrid`s, and the 4× fine terrain
+  atlas stay strictly bounded in RAM and VRAM regardless of world extent while
+  restoring full Nordic 5 m tree / 6 m boulder density on 40 km worlds.
+- **On-demand refinement replaces multi-GB tile packs:** Re-refining a 256²
+  tile from the always-resident 4096² coarse torus + compact 1-byte log2
+  contributing area is bit-identical across reloads and multiplayer peers with
+  zero disk tile cache.
+- **Remaining O(extent) startup items for 80–160 km:** `plan_river_stones`
+  still walks all river metres eagerly at activation (3.13M stones in 2.18 s on
+  40 km, already bucketed per tile for GPU streaming); moving river stones and
+  distant `places` / waterfall meshes to lazy tile generation is the natural
+  next step for 80 km+ worlds.
+
 ## Risks and checks
 
 The main risk is not any single technique. It is that an agreed idea quietly
@@ -456,8 +525,10 @@ Paths are as of 25 November 2026.
   seen from the bike?
 - [ ] **Which reference is canonical?** Shared worlds are baked on the CPU
   today. A GPU-only bake is 200× faster and slightly different.
-- [ ] **Bake only, or refine on demand too?** One chosen world makes baking
-  enough. On-demand keeps seeds cheap to explore.
+- [x] **Bake only, or refine on demand too?** Resolved by Track B: on-demand
+  background tile refinement from the always-resident coarse torus gives
+  bit-identical 4× fine terrain with zero multi-GB tile packs and flat 32 MiB
+  (16 MiB CPU + 16 MiB GPU) memory.
 - [ ] **How is the home valley placed?** Chosen from what emerges, or seeded by
   the uplift map.
 - [ ] **Rain multiplier.** Honest physics at 40 km gives a small river. How much
