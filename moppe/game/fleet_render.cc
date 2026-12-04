@@ -11,6 +11,7 @@
 #include <moppe/game/mountain_bike_render.hh>
 #include <moppe/game/pickup_render.hh>
 #include <moppe/game/rally_car_render.hh>
+#include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/tractor_render.hh>
 #include <moppe/game/vehicle_render.hh>
 
@@ -21,8 +22,8 @@ namespace moppe::game {
       // Each machine's motion is told apart from every other's by Machine
       // and owner slot (0 = local, 1..N = companions).
       constexpr std::uint64_t local_motion_bases[machine_count] = {
-        0x1000, 0x5000, 0xA000, 0xC000, 0x8000, 0xD000, 0xF000,
-        0xD100, 0xD200, 0xD300, 0xD400, 0xD500, 0xD600, 0xD700,
+        0x1000, 0x5000, 0xA000, 0xC000, 0x8000, 0xD000, 0xF000, 0xD100, 0xD200,
+        0xD300, 0xD400, 0xD500, 0xD600, 0xD700, 0xD800, 0xD900, 0xDA00,
       };
 
       std::uint64_t motion_base_for (std::uint32_t owner_slot, std::size_t i) {
@@ -90,16 +91,37 @@ namespace moppe::game {
           render_pickup (s.r, s.dl, pose, riders, base);
         else if (machine == Machine::rally_car)
           render_rally_car (s, pose, who, base);
-        else
+        else if (machine == Machine::garbage_truck) {
+          static const GarbageTruckEquip parked_equip { .lights_on = false };
+          render_garbage_truck (s,
+                                pose,
+                                who,
+                                s.garbage_truck ? *s.garbage_truck
+                                                : parked_equip,
+                                base);
+        } else if (machine == Machine::timber_truck) {
+          static const TimberTruckEquip parked_equip { .lights_on = false };
+          render_timber_truck (s,
+                               pose,
+                               who,
+                               s.timber_truck ? *s.timber_truck : parked_equip,
+                               base);
+        } else
           render_jeep (s.r, s.dl, pose, riders, base);
       }
 
       // Its pilot and passenger sit behind tinted glass, not drawn.
       void draw (const FleetScene& s,
-                 Machine,
+                 Machine machine,
                  const HelicopterPose& pose,
-                 const Riders&,
+                 const Riders& who,
                  std::uint64_t base) {
+        if (machine == Machine::x_wing) {
+          static const XWingEquip parked_equip {};
+          render_x_wing (
+            s, pose, who, s.x_wing ? *s.x_wing : parked_equip, base);
+          return;
+        }
         render_helicopter (s.r, pose, base);
       }
 

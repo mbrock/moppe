@@ -9,6 +9,7 @@
 #include <moppe/game/parachute_render.hh>
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/rally_car_render.hh>
+#include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/vehicle_render.hh>
 #include <moppe/game/walker_render.hh>
 
@@ -51,6 +52,10 @@ namespace moppe::game {
           .surface = &surface,
           .fire_truck = player.equip ? &player.equip->fire_truck : nullptr,
           .harvester = player.equip ? &player.equip->harvester : nullptr,
+          .garbage_truck =
+            player.equip ? &player.equip->garbage_truck : nullptr,
+          .timber_truck = player.equip ? &player.equip->timber_truck : nullptr,
+          .x_wing = player.equip ? &player.equip->x_wing : nullptr,
           .vehicle_style = player.vehicle_style },
         *player.fleet,
         player.riders,
@@ -162,6 +167,21 @@ namespace moppe::game {
                                  player.equip->rally_car,
                                  frame.camera.position,
                                  frame.lighting.time);
+        render_garbage_truck_beacons (r,
+                                      player.fleet->garbage_truck,
+                                      player.equip->garbage_truck,
+                                      frame.camera.position,
+                                      frame.lighting.time);
+        render_timber_truck_beacons (r,
+                                     player.fleet->timber_truck,
+                                     player.equip->timber_truck,
+                                     frame.camera.position,
+                                     frame.lighting.time);
+        render_x_wing_glows (r,
+                             player.fleet->x_wing,
+                             player.equip->x_wing,
+                             frame.camera.position,
+                             frame.lighting.time);
       }
     }
     if (player.water_cannon) {

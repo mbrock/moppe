@@ -91,11 +91,18 @@ namespace moppe {
                                     world_ground (),
                                     m_customization.vehicle.starting_vehicle);
       if (action.finished) {
+        const bool was_startup = !m_rescue_cutscene_played;
         m_customizer.finish (session (), world_ground (), m_customization);
         logic ().m_customization = m_customization;
         sync_pointer_capture ();
         m_live_input.clear ();
         m_teleport_cut = true;
+        const char* cs = moppe::environment ("MOPPE_CUTSCENE");
+        const bool suppressed = cs && (std::string_view (cs) == "0" ||
+                                       std::string_view (cs) == "off" ||
+                                       std::string_view (cs) == "none");
+        if (was_startup && !suppressed && m_places.base.garage.valid)
+          start_rescue_cutscene ();
       }
     }
 
@@ -244,6 +251,65 @@ namespace moppe {
         return;
       }
 
+      // Cozy gentle chimney smoke from the little house at the trailhead.
+      if (m_places.base.house.valid) {
+        m_chimney_smoke_clock += dt;
+        if (m_chimney_smoke_clock >= 0.45f * u::s) {
+          m_chimney_smoke_clock = 0.0f * u::s;
+          Dust::Style wisp;
+          wisp.size = 0.46f * u::m;
+          wisp.lifetime = 3.2f * u::s;
+          wisp.downward_acceleration =
+            -0.55f * isq::acceleration[u::m / pow<2> (u::s)];
+          wisp.spread = 0.35f * one;
+          const direction_t wind = m_wildfire.wind_direction (total_time);
+          session ().dust ().emit (
+            m_places.base.house.chimney_top,
+            velocity (direction_value (wind) * 0.9f + Vec3 (0.0f, 1.0f, 0.0f)),
+            1,
+            DisplayColor (0.86f, 0.87f, 0.89f),
+            wisp);
+        }
+      }
+
+      if (m_rescue_cutscene.active ()) {
+        m_trunk_field.focus (session ().fire_truck ().position ());
+        EquipmentSystems equip_systems {
+          .wildfire = m_wildfire,
+          .water_cannon = m_water_cannon,
+          .fire_hose = m_fire_hose,
+          .heli_bucket = m_heli_bucket,
+        };
+        const bool ended = m_rescue_cutscene.step (
+          dt, session (), world_ground (), m_trunk_field, equip_systems);
+        m_garage_door_open = m_rescue_cutscene.door_open ();
+        if (ended)
+          m_teleport_cut = true;
+        update_frame_flare ();
+        return;
+      }
+
+      // Auto-open the garage's roll-up bay door when the player or fire truck
+      // approaches it in live play!
+      if (m_places.base.garage.valid) {
+        const auto near_garage = [&] (const position_t& p) {
+          const plan_displacement_t d =
+            plan (p) - plan (m_places.base.garage.at);
+          return dot (d, d) < (22.0f * u::m) * (22.0f * u::m);
+        };
+        const float target =
+          (near_garage (session ().subject_position ()) ||
+           near_garage (session ().fire_truck ().position ()))
+            ? 1.0f
+            : 0.0f;
+        const float cur = m_garage_door_open.numerical_value_in (one);
+        const float rate = seconds_value (dt) * 0.9f;
+        const float next =
+          cur < target ? std::min (target, cur + rate)
+                       : std::max (target, cur - rate * 0.6f);
+        m_garage_door_open = next * proportion[one];
+      }
+
       m_trunk_field.focus (session ().subject_position ());
       static const char* walk_script = moppe::environment ("MOPPE_WALK");
       // A walk script drives (the bump script drives the jeep too, and
@@ -323,6 +389,59 @@ namespace moppe {
         if (equip_result.wildfire_extinguished) {
           m_fire_notice_age = 0.0f * u::s;
           std::cerr << "moppe: wildfire: forest fire extinguished!\n";
+        }
+      }
+
+      // Live gameplay: while driving a truck/car toward a burning wildfire, a
+      // nearby tree beside the path can crack and fall ahead of you (ready for
+      // the forest machine to come pick up!).
+      m_drive_fall_cooldown =
+        std::max (0.0f * u::s, m_drive_fall_cooldown - dt);
+      if (m_drive_fall_cooldown <= 0.0f * u::s &&
+          m_wildfire.active_count () > 0 &&
+          logic ().m_equip.harvester.fallen_trees.empty ()) {
+        const std::optional<Machine> driven = driven_machine (logic ().m_doing);
+        if (driven && (*driven == Machine::fire_truck ||
+                       *driven == Machine::jeep ||
+                       *driven == Machine::pickup ||
+                       *driven == Machine::garbage_truck ||
+                       *driven == Machine::timber_truck)) {
+          const speed_t spd =
+            session ().subject_speed_kmh () / (3.6f * one) * (u::m / u::s) /
+            (u::km / u::h);
+          const position_t pos = session ().subject_position ();
+          const direction_t fwd = session ().subject_heading ();
+          if (spd > 5.0f * (u::m / u::s)) {
+            bool fire_ahead = false;
+            for (const BurningTree& bt : m_wildfire.trees ()) {
+              if (bt.intensity <= 0.1f * proportion[one])
+                continue;
+              const displacement_t to =
+                quantity_cast<isq::displacement> (bt.root - pos);
+              const meters_t dist = to.magnitude ();
+              if (dist > 18.0f * u::m && dist < 68.0f * u::m &&
+                  dot (direction_value (direction_of (to)),
+                       direction_value (fwd)) > 0.45f) {
+                fire_ahead = true;
+                break;
+              }
+            }
+            if (fire_ahead) {
+              const Vec3& fv = direction_value (fwd);
+              const direction_t left = unit_direction (Vec3 (fv[2], 0.0f, -fv[0]));
+              const position_t root =
+                pos + quantity_cast<isq::position_vector> (
+                        along (fwd, 20.0f * u::m) + along (left, 5.2f * u::m));
+              spawn_falling_tree (logic ().m_equip.harvester,
+                                  world_ground (),
+                                  root,
+                                  -left,
+                                  11.2f * u::m,
+                                  0.24f * u::m,
+                                  0);
+              m_drive_fall_cooldown = 45.0f * u::s;
+            }
+          }
         }
       }
 
@@ -451,10 +570,28 @@ namespace moppe {
         return;
       }
 
+      if (m_rescue_cutscene.active ()) {
+        if ((k == Key::Space || k == Key::Escape || k == Key::Enter) && down) {
+          m_rescue_cutscene.finish (
+            session (), world_ground (), m_trunk_field, m_wildfire);
+          m_garage_door_open = 1.0f * proportion[one];
+          m_teleport_cut = true;
+          m_live_input.clear ();
+        }
+        return;
+      }
+
       if (m_customizer.open ()) {
         const CustomizerScreen::Action action =
           m_customizer.handle_key (k, down, m_customization);
         apply_customizer_action (action);
+        return;
+      }
+
+      // 5 replays the 5-act Fire Rescue cutscene anytime during play!
+      if (k == Key::Five && down && !m_heads_up.multiplayer_open &&
+          !m_heads_up.cheat_open && !m_heads_up.map.open ()) {
+        start_rescue_cutscene ();
         return;
       }
 
@@ -638,7 +775,15 @@ namespace moppe {
         .sky = m_sky.sky (),
         .water = generated_world ().water_view (),
       };
-      if (m_customizer.open () && !cinematic) {
+      if (m_rescue_cutscene.active ()) {
+        if (const std::optional<FrameCameraReading> c =
+              m_rescue_cutscene.camera (session (), world_ground ())) {
+          input.selected_camera = *c;
+          input.scene = FrameSceneMode::Gameplay;
+          input.reveal_player = true;
+          input.capture_field_of_view = c->field_of_view;
+        }
+      } else if (m_customizer.open () && !cinematic) {
         input.selected_camera =
           m_customizer.camera (session (), world_ground (), m_customization);
         input.scene = FrameSceneMode::Gameplay;
@@ -667,6 +812,27 @@ namespace moppe {
       m_live_input.clear ();
       // The opening has already arrived where play takes up the view.
       session ().settle_camera (surface ());
+    }
+
+    void MoppeGame::start_rescue_cutscene () {
+      if (!m_ready)
+        return;
+      m_rescue_cutscene_played = true;
+      m_opening.stop ();
+      m_way_back.stop ();
+      m_heads_up.cheat_open = false;
+      m_heads_up.multiplayer_open = false;
+      m_heads_up.map.show (MapSheet::View::Closed);
+      m_live_input.clear ();
+      m_rescue_cutscene.start (session (),
+                               m_places.base,
+                               world_ground (),
+                               m_trunk_field,
+                               m_wildfire,
+                               m_water_cannon);
+      m_garage_door_open = m_rescue_cutscene.door_open ();
+      sync_pointer_capture ();
+      m_teleport_cut = true;
     }
 
     void MoppeGame::take_way_back () {
@@ -720,6 +886,8 @@ namespace moppe {
 
     void MoppeGame::regenerate_world () {
       m_customizer.abort (session ());
+      m_rescue_cutscene.stop ();
+      m_rescue_cutscene_played = false;
       close_multiplayer_menu ();
       m_company.forget ();
       m_way_back.stop ();

@@ -1,0 +1,53 @@
+#ifndef MOPPE_GAME_SPECIAL_VEHICLES_RENDER_HH
+#define MOPPE_GAME_SPECIAL_VEHICLES_RENDER_HH
+
+// Procedural PBR renderers for the Garbage Truck (sopbil), Swedish Timber Truck
+// (timmerbil), and brick-built LEGO X-Wing Starfighter.
+
+#include <moppe/game/fleet_render.hh>
+#include <moppe/game/vehicle_equip.hh>
+#include <moppe/gfx/math.hh>
+#include <moppe/render/draw.hh>
+#include <moppe/render/renderer.hh>
+
+#include <cstdint>
+
+namespace moppe::game {
+  void render_garbage_truck (const FleetScene& scene,
+                             const CarPose& pose,
+                             const Riders& who,
+                             const GarbageTruckEquip& equip,
+                             std::uint64_t base);
+
+  void render_garbage_truck_beacons (render::Renderer& renderer,
+                                     const CarPose& pose,
+                                     const GarbageTruckEquip& equip,
+                                     const position_t& camera,
+                                     seconds_t time);
+
+  void render_timber_truck (const FleetScene& scene,
+                            const CarPose& pose,
+                            const Riders& who,
+                            const TimberTruckEquip& equip,
+                            std::uint64_t base);
+
+  void render_timber_truck_beacons (render::Renderer& renderer,
+                                    const CarPose& pose,
+                                    const TimberTruckEquip& equip,
+                                    const position_t& camera,
+                                    seconds_t time);
+
+  void render_x_wing (const FleetScene& scene,
+                      const HelicopterPose& pose,
+                      const Riders& who,
+                      const XWingEquip& equip,
+                      std::uint64_t base);
+
+  void render_x_wing_glows (render::Renderer& renderer,
+                            const HelicopterPose& pose,
+                            const XWingEquip& equip,
+                            const position_t& camera,
+                            seconds_t time);
+}
+
+#endif

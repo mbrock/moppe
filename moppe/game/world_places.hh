@@ -14,6 +14,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/hens.hh>
 #include <moppe/game/places.hh>
+#include <moppe/game/trailhead_base.hh>
 #include <moppe/game/world_ground.hh>
 
 #include <cstdint>
@@ -32,7 +33,8 @@ namespace moppe::game {
     void plan (const WorldGround& ground,
                GameSession& session,
                std::uint32_t world_seed,
-               std::span<const std::string> names);
+               std::span<const std::string> names,
+               const position_t& spawn);
 
     // Once the trees stand: the camps among them, and, with a renderer,
     // the built things with their colliders. When `gather_trunks` is supplied,
@@ -84,6 +86,9 @@ namespace moppe::game {
     void light_barn (FrameView& frame) const;
 
     PlacesPlan layout;
+    // The trailhead station: fire garage, walkable little house, and helipad.
+    TrailheadBasePlan base;
+    TrailheadBaseLandscape base_landscape;
     // The barns' nest boxes (the eggs in them are the logic's m_nests).
     std::vector<Nest> nests;
     PlacesLandscape landscape;

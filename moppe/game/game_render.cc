@@ -29,7 +29,8 @@ namespace moppe {
       // A cut is a new view: the temporal history of the last one would
       // only smear into it.
       const bool teleport_cut = std::exchange (m_teleport_cut, false);
-      if (m_opening.take_cut () || teleport_cut)
+      if (m_opening.take_cut () || m_rescue_cutscene.take_cut () ||
+          teleport_cut)
         r.reset_temporal_state ();
       if (m_fine_terrain) {
         if (teleport_cut)

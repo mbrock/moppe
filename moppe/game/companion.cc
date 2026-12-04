@@ -455,7 +455,7 @@ namespace moppe::game {
 
   void merge_fleet_poses (FleetPoses& target,
                           const FleetPoses& incoming,
-                          std::uint16_t mask) {
+                          std::uint32_t mask) {
     for_each_machine_across (
       [mask] (Machine m, auto& dst, const auto& src) {
         if (mask & (1u << static_cast<unsigned> (m)))
@@ -467,13 +467,19 @@ namespace moppe::game {
 
   void merge_fleet_equip (FleetEquip& target,
                           const FleetEquip& incoming,
-                          std::uint16_t mask) {
+                          std::uint32_t mask) {
     if (mask & (1u << static_cast<unsigned> (Machine::fire_truck)))
       target.fire_truck = incoming.fire_truck;
     if (mask & (1u << static_cast<unsigned> (Machine::harvester)))
       target.harvester = incoming.harvester;
     if (mask & (1u << static_cast<unsigned> (Machine::rally_car)))
       target.rally_car = incoming.rally_car;
+    if (mask & (1u << static_cast<unsigned> (Machine::garbage_truck)))
+      target.garbage_truck = incoming.garbage_truck;
+    if (mask & (1u << static_cast<unsigned> (Machine::timber_truck)))
+      target.timber_truck = incoming.timber_truck;
+    if (mask & (1u << static_cast<unsigned> (Machine::x_wing)))
+      target.x_wing = incoming.x_wing;
   }
 
   void rebase_snapshot (CompanionSnapshot& snapshot,

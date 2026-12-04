@@ -294,6 +294,44 @@ namespace moppe::game {
         }
         equip.tree_in_reach = best_tree.has_value () && !equip.held_tree;
 
+        // Also check whether a freshly fallen tree lies within crane reach so
+        // the forest machine can grapple and clear fallen trees too!
+        std::optional<std::size_t> best_fallen;
+        meters_t best_fallen_dist = 10.5f * u::m;
+        radians_t best_fallen_yaw = 0.0f * u::rad;
+        if (!equip.held_tree) {
+          for (std::size_t i = 0; i < equip.fallen_trees.size (); ++i) {
+            const FallenTree& ft = equip.fallen_trees[i];
+            if (ft.picked_up || !ft.landed)
+              continue;
+            const position_t mid =
+              ft.root + quantity_cast<isq::position_vector> (
+                          along (ft.fall_dir, ft.length * 0.42f));
+            const displacement_t delta =
+              quantity_cast<isq::displacement> (mid - crane_origin);
+            const meters_t along_f =
+              (static_cast<float> (displacement_value (delta)[0]) *
+                 static_cast<float> (direction_value (fwd)[0]) +
+               static_cast<float> (displacement_value (delta)[2]) *
+                 static_cast<float> (direction_value (fwd)[2])) *
+              u::m;
+            const meters_t along_l =
+              (static_cast<float> (displacement_value (delta)[0]) *
+                 static_cast<float> (direction_value (left)[0]) +
+               static_cast<float> (displacement_value (delta)[2]) *
+                 static_cast<float> (direction_value (left)[2])) *
+              u::m;
+            const meters_t dist = libm::hypot (along_f, along_l);
+            if (dist < best_fallen_dist) {
+              best_fallen_dist = dist;
+              best_fallen = i;
+              best_fallen_yaw =
+                -libm::atan2 (along_l, std::max (0.8f * u::m, along_f));
+            }
+          }
+        }
+        equip.fallen_in_reach = best_fallen.has_value ();
+
         // Fresh E press while carrying a tree loads it onto the rear log bunk
         // (or drops it on the ground when the bunk is full). Also handled via
         // affordances.cc in live play; kept here for standalone callers.
@@ -313,6 +351,26 @@ namespace moppe::game {
           equip.held_tree.reset ();
           equip.cutting = false;
           equip.cut_progress = 0.0f * proportion[one];
+        } else if (!equip.held_tree && best_fallen &&
+                   (input.use || input.use_held)) {
+          FallenTree& ft = equip.fallen_trees[*best_fallen];
+          ft.picked_up = true;
+          equip.held_tree = CarriedTree {
+            .length = std::clamp (ft.length * 0.45f, 4.4f * u::m, 6.0f * u::m),
+            .radius = std::clamp (ft.radius, 0.16f * u::m, 0.28f * u::m),
+            .species = ft.species,
+          };
+          equip.crane_yaw =
+            std::clamp (best_fallen_yaw, -1.15f * u::rad, 1.15f * u::rad);
+          const position_t mid =
+            ft.root + quantity_cast<isq::position_vector> (
+                        along (ft.fall_dir, ft.length * 0.42f));
+          session.dust ().emit (mid,
+                                velocity (Vec3 (0.0f, 2.8f, 0.0f)),
+                                10,
+                                DisplayColor (0.86f, 0.72f, 0.40f));
+          equip.cutting = false;
+          equip.fallen_in_reach = false;
         } else if (!equip.held_tree && !input.use &&
                    (input.use_held || harvester_demo)) {
           equip.cutting = true;
@@ -400,6 +458,7 @@ namespace moppe::game {
       } else {
         equip.cutting = false;
         equip.tree_in_reach = false;
+        equip.fallen_in_reach = false;
         equip.cut_progress = 0.0f * proportion[one];
         equip.target_tree.reset ();
         equip.boom_pitch +=
@@ -444,6 +503,143 @@ namespace moppe::game {
       }
     }
 
+    void step_garbage_truck (GameSession& session,
+                             const InputFrame& input,
+                             seconds_t dt) {
+      GameLogicState& state = session.logic ();
+      GarbageTruckEquip& equip = state.m_equip.garbage_truck;
+      const bool driving =
+        state.m_doing == Doing::driving (Machine::garbage_truck);
+      if (driving && input.use_held)
+        equip.compacting = true;
+      if (equip.compacting) {
+        const float next =
+          equip.compactor_phase.numerical_value_in (one) +
+          seconds_value (dt) * 0.65f;
+        if (next >= 1.0f) {
+          equip.compactor_phase = 0.0f * proportion[one];
+          equip.compacting = driving && input.use_held;
+          session.dust ().emit (
+            session.garbage_truck ().point (
+              displacement (Vec3 (0.0f, 1.55f, -3.1f))),
+            velocity (Vec3 (0.0f, 1.4f, 0.0f)),
+            5,
+            DisplayColor (0.62f, 0.60f, 0.54f));
+        } else {
+          equip.compactor_phase = next * proportion[one];
+        }
+      } else {
+        const float cur = equip.compactor_phase.numerical_value_in (one);
+        equip.compactor_phase =
+          std::max (0.0f, cur - seconds_value (dt) * 1.2f) * proportion[one];
+      }
+    }
+
+    void step_timber_truck (GameSession& session,
+                            const InputFrame& input,
+                            seconds_t dt,
+                            seconds_t total_time) {
+      GameLogicState& state = session.logic ();
+      TimberTruckEquip& equip = state.m_equip.timber_truck;
+      const bool driving =
+        state.m_doing == Doing::driving (Machine::timber_truck);
+      const blend_weight_t ease = smoothing_alpha (4.5f / u::s, dt);
+      const float alpha = ease.numerical_value_in (one);
+      equip.crane_active = driving && input.use_held;
+      const radians_t target_yaw =
+        equip.crane_active
+          ? (0.95f * std::sin (seconds_value (total_time) * 2.2f)) * u::rad
+          : 0.0f * u::rad;
+      const radians_t target_pitch =
+        equip.crane_active ? -0.42f * u::rad : 0.0f * u::rad;
+      equip.crane_yaw += (target_yaw - equip.crane_yaw) * alpha;
+      equip.boom_pitch += (target_pitch - equip.boom_pitch) * alpha;
+
+      // Scoop any nearby landed fallen tree straight onto the timmerbil deck!
+      if (equip.crane_active && equip.log_count < TimberTruckEquip::max_logs) {
+        const position_t rear =
+          session.timber_truck ().point (displacement (Vec3 (0.0f, 1.2f, -4.5f)));
+        for (FallenTree& ft : state.m_equip.harvester.fallen_trees) {
+          if (ft.picked_up || !ft.landed)
+            continue;
+          const position_t mid =
+            ft.root + quantity_cast<isq::position_vector> (
+                        along (ft.fall_dir, ft.length * 0.4f));
+          const displacement_t d = quantity_cast<isq::displacement> (mid - rear);
+          if (d.magnitude () < 9.5f * u::m) {
+            ft.picked_up = true;
+            ++equip.log_count;
+            session.dust ().emit (mid,
+                                  velocity (Vec3 (0.0f, 2.2f, 0.0f)),
+                                  8,
+                                  DisplayColor (0.86f, 0.72f, 0.40f));
+            break;
+          }
+        }
+      }
+    }
+
+    void step_x_wing (GameSession& session,
+                      const InputFrame& input,
+                      seconds_t dt) {
+      GameLogicState& state = session.logic ();
+      XWingEquip& equip = state.m_equip.x_wing;
+      const mov::Helicopter& xwing = session.x_wing ();
+      const bool flying = state.m_doing == Doing::driving (Machine::x_wing);
+
+      // Automatically split the 4 LEGO S-foils into X attack position in flight
+      // or whenever toggled with R!
+      const bool want_open =
+        equip.attack_position || (flying && !xwing.grounded ()) ||
+        xwing.rotor () > 0.65f * proportion[one];
+      const float target_open = want_open ? 1.0f : 0.0f;
+      const float cur = equip.wings_open.numerical_value_in (one);
+      const blend_weight_t ease = smoothing_alpha (3.6f / u::s, dt);
+      equip.wings_open =
+        (cur + (target_open - cur) * ease.numerical_value_in (one)) *
+        proportion[one];
+
+      equip.fire_cooldown = std::max (0.0f * u::s, equip.fire_cooldown - dt);
+      if (flying && input.use_held && equip.fire_cooldown <= 0.0f * u::s) {
+        equip.fire_cooldown = 0.22f * u::s;
+        equip.attack_position = true;
+        const float open = equip.wings_open.numerical_value_in (one);
+        const float wing_y = 0.28f + 1.08f * open;
+        const direction_t fwd = xwing.forward ();
+        const velocity_t bolt_vel =
+          xwing.velocity () + velocity (direction_value (fwd) * 115.0f);
+        static constexpr std::array<std::pair<float, float>, 4> tips { {
+          { 4.2f, 1.0f },
+          { 4.2f, -1.0f },
+          { -4.2f, 1.0f },
+          { -4.2f, -1.0f },
+        } };
+        for (const auto [tx, ysgn] : tips) {
+          const position_t muzzle = xwing.point (
+            displacement (Vec3 (tx, 1.12f + ysgn * wing_y, 1.85f)));
+          equip.bolts.push_back (LaserBolt {
+            .position = muzzle,
+            .velocity = bolt_vel,
+            .age = 0.0f * u::s,
+            .lifetime = 1.3f * u::s,
+          });
+        }
+        if (equip.bolts.size () > 64)
+          equip.bolts.erase (equip.bolts.begin (),
+                             equip.bolts.begin () +
+                               static_cast<std::ptrdiff_t> (equip.bolts.size () - 64));
+      }
+
+      for (LaserBolt& b : equip.bolts) {
+        b.age += dt;
+        b.position = b.position + quantity_cast<isq::position_vector> (
+                                    b.velocity * dt);
+      }
+      std::erase_if (equip.bolts, [] (const LaserBolt& b) {
+        return b.age >= b.lifetime;
+      });
+    }
+
     void step_heli_bucket (GameSession& session,
                            seconds_t dt,
                            seconds_t total_time,
@@ -474,6 +670,89 @@ namespace moppe::game {
     }
   }
 
+  void spawn_falling_tree (HarvesterEquip& equip,
+                           const WorldGround& ground,
+                           const position_t& root,
+                           const direction_t& fall_dir,
+                           meters_t length,
+                           meters_t radius,
+                           std::uint8_t species) {
+    const plan_position_t rp = plan (root);
+    const meters_t ry =
+      terrain::surface_elevation_value (ground.elevation (rp)) * u::m;
+    const position_t grounded_root = at_height (rp, ry);
+    Vec3 flat (direction_value (fall_dir)[0], 0.0f, direction_value (fall_dir)[2]);
+    const direction_t dir =
+      length2 (flat) > 1e-4f ? unit_direction (normalized (flat))
+                             : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+    const position_t tip_ground =
+      grounded_root + quantity_cast<isq::position_vector> (along (dir, length));
+    const meters_t tip_y =
+      terrain::surface_elevation_value (ground.elevation (plan (tip_ground))) *
+      u::m;
+    const meters_t dy = tip_y - ry;
+    const radians_t rest = std::clamp (
+      (1.56f - std::atan2 (meters_value (dy), meters_value (length))) * u::rad,
+      1.15f * u::rad,
+      1.82f * u::rad);
+    equip.stumps.push_back (CutStump {
+      .root = grounded_root,
+      .radius = radius,
+      .species = species,
+    });
+    if (equip.stumps.size () > 128)
+      equip.stumps.erase (equip.stumps.begin ());
+    equip.fallen_trees.push_back (FallenTree {
+      .root = grounded_root,
+      .fall_dir = dir,
+      .length = length,
+      .radius = radius,
+      .tilt = 0.04f * u::rad,
+      .rest_tilt = rest,
+      .tilt_rate = 0.18f * u::rad / u::s,
+      .species = species,
+      .landed = false,
+      .picked_up = false,
+    });
+    if (equip.fallen_trees.size () > 16)
+      equip.fallen_trees.erase (equip.fallen_trees.begin ());
+  }
+
+  void step_fallen_trees (GameSession& session,
+                          seconds_t dt,
+                          const WorldGround&) {
+    HarvesterEquip& equip = session.logic ().m_equip.harvester;
+    for (FallenTree& tree : equip.fallen_trees) {
+      if (tree.picked_up || tree.landed)
+        continue;
+      const float accel = 1.05f + 2.35f * libm::sin (tree.tilt);
+      tree.tilt_rate += (accel * seconds_value (dt)) * (u::rad / u::s);
+      tree.tilt += tree.tilt_rate * dt;
+      if (tree.tilt >= tree.rest_tilt) {
+        tree.tilt = tree.rest_tilt;
+        tree.tilt_rate = 0.0f * u::rad / u::s;
+        tree.landed = true;
+        // Dramatic impact cloud of forest dust & pine needles along the trunk!
+        for (int k = 1; k <= 4; ++k) {
+          const meters_t dist = tree.length * (0.22f * static_cast<float> (k));
+          const position_t pt =
+            tree.root + quantity_cast<isq::position_vector> (
+                          along (tree.fall_dir, dist)) +
+            quantity_cast<isq::position_vector> (
+              displacement (Vec3 (0.0f, 0.35f, 0.0f)));
+          session.dust ().emit (pt,
+                                velocity (Vec3 (0.0f, 2.4f, 0.0f)),
+                                6,
+                                k >= 3 ? DisplayColor (0.18f, 0.34f, 0.16f)
+                                       : DisplayColor (0.52f, 0.44f, 0.34f));
+        }
+      }
+    }
+    std::erase_if (equip.fallen_trees, [] (const FallenTree& t) {
+      return t.picked_up;
+    });
+  }
+
   EquipmentStepResult step_vehicle_equipment (GameSession& session,
                                               const InputFrame& input,
                                               bool was_holding_hose,
@@ -496,6 +775,7 @@ namespace moppe::game {
     systems.wildfire.step (dt, total_time, ground, trunk_field);
     systems.water_cannon.step (
       dt, total_time, water_source, ground, systems.wildfire);
+    step_fallen_trees (session, dt, ground);
     step_harvester (session,
                     input,
                     dt,
@@ -505,6 +785,9 @@ namespace moppe::game {
                     demo_mode,
                     result.felled_trees);
     step_rally_car (session, input, dt, demo_mode);
+    step_garbage_truck (session, input, dt);
+    step_timber_truck (session, input, dt, total_time);
+    step_x_wing (session, input, dt);
     step_heli_bucket (session, dt, total_time, ground, systems);
     result.wildfire_extinguished = systems.wildfire.take_extinguished_notice ();
     return result;

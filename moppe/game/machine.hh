@@ -25,9 +25,12 @@ namespace moppe::game {
     fire_truck,
     pickup,
     harvester,
-    rally_car
+    rally_car,
+    garbage_truck,
+    timber_truck,
+    x_wing
   };
-  inline constexpr int machine_count = 14;
+  inline constexpr int machine_count = 17;
 
   // One of a machine's spheres, in its frame: x to the left, y up, z
   // forward, from the point its position() names.

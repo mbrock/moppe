@@ -461,6 +461,9 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/harvester_render.cc
   moppe/game/pickup_render.cc
   moppe/game/rally_car_render.cc
+  moppe/game/special_vehicles_render.cc
+  moppe/game/trailhead_base.cc
+  moppe/game/rescue_cutscene.cc
   moppe/game/pogo_render.cc
   moppe/game/water_cannon.cc
   moppe/game/wildfire.cc
@@ -965,6 +968,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/fishing_test.cc
     tests/game/companion_test.cc
     tests/game/wildfire_test.cc
+    tests/game/rescue_base_test.cc
     tests/game/rescue_test.cc
     tests/game/daylight_test.cc
     tests/game/weather_test.cc

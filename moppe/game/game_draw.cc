@@ -127,6 +127,7 @@ namespace moppe {
                   &logic ().m_equip.fire_truck,
                   &logic ().m_equip.harvester);
       m_places.landscape.cast_shadows (r, frame.camera.position);
+      m_places.base_landscape.cast_shadows (r, frame.camera.position);
       m_places.bus_view.cast_shadows (
         r, m_places.bus, bus_time (logic ()), frame.camera.position);
       render_animals (r,
@@ -289,6 +290,12 @@ namespace moppe {
                    local_player);
 
       m_places.draw (r, m_world_dl, frame, logic ());
+      m_places.base_landscape.draw_dynamic (
+        m_world_dl,
+        frame.camera.position,
+        m_garage_door_open,
+        m_wildfire.wind_direction (frame.lighting.time),
+        frame.lighting.time);
       // Who rides the buses: this player, and the other, whose buses
       // keep the same time (Companionship::keep_time).
       std::vector<BusRider> bus_riders;
@@ -460,6 +467,58 @@ namespace moppe {
             undergrowth.bare_half_z = 2.75f * u::m;
           }
         }
+      const auto clear_bare_rect =
+        [&] (const position_t& b_at,
+             const direction_t& b_fwd,
+             meters_t hx,
+             meters_t hz,
+             bool yard,
+             meters_t yard_margin = 0.0f * u::m) {
+          Vec3 at = position_value (b_at);
+          at[0] += terrain::whole_periods (
+            eye[0] - at[0], plan_value (m_places.layout.period).x ());
+          at[2] += terrain::whole_periods (
+            eye[2] - at[2], plan_value (m_places.layout.period).z ());
+          const meters_t d = std::hypot (at[0] - eye[0], at[2] - eye[2]) * u::m;
+          if (d >= nearest[yard])
+            return;
+          nearest[yard] = d;
+          Vec3 f = direction_value (b_fwd);
+          f[1] = 0.0f;
+          f = length2 (f) > 1e-6f ? normalized (f) : Vec3 (0.0f, 0.0f, 1.0f);
+          const direction_t along = unit_direction (Vec3 (f[2], 0.0f, -f[0]));
+          if (yard) {
+            undergrowth.yard_centre = position (at + f * 0.95f);
+            undergrowth.yard_along = along;
+            undergrowth.yard_half_x = hx;
+            undergrowth.yard_half_z = hz;
+            undergrowth.yard_margin = yard_margin;
+          } else {
+            undergrowth.bare_centre = position (at);
+            undergrowth.bare_along = along;
+            undergrowth.bare_half_x = hx;
+            undergrowth.bare_half_z = hz;
+          }
+        };
+      if (m_places.base.garage.valid)
+        clear_bare_rect (m_places.base.garage.at,
+                         m_places.base.garage.forward,
+                         garage_half_width + 0.5f * u::m,
+                         garage_half_depth + 3.8f * u::m,
+                         true,
+                         7.5f * u::m);
+      if (m_places.base.house.valid)
+        clear_bare_rect (m_places.base.house.building.at,
+                         m_places.base.house.building.forward,
+                         3.75f * u::m,
+                         2.75f * u::m,
+                         false);
+      if (m_places.base.helipad.valid)
+        clear_bare_rect (m_places.base.helipad.at,
+                         m_places.base.helipad.forward,
+                         m_places.base.helipad.radius + 0.4f * u::m,
+                         m_places.base.helipad.radius + 0.4f * u::m,
+                         false);
       r.draw_undergrowth (undergrowth);
     }
 
@@ -525,6 +584,12 @@ namespace moppe {
                                             logic ().m_beacon_burn,
                                             frame.lighting.daylight,
                                             frame.lighting.time);
+      m_places.base_landscape.draw_glows (
+        r,
+        frame.camera.position,
+        frame.lighting.daylight,
+        frame.lighting.time,
+        m_rescue_cutscene.active () || m_wildfire.active_count () > 0);
       draw_player_glows (
         r,
         frame,

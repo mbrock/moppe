@@ -16,13 +16,17 @@ namespace moppe::game {
   void WorldPlaces::plan (const WorldGround& ground,
                           GameSession& session,
                           std::uint32_t world_seed,
-                          std::span<const std::string> names) {
+                          std::span<const std::string> names,
+                          const position_t& spawn) {
     MOPPE_PROFILE_ZONE ("startup.plan_places");
     m_seed = world_seed;
     layout = {};
     layout = plan_places (ground.generated.roads (),
                           ground.place_ground (),
                           static_cast<std::uint32_t> (world_seed) ^ 0x91ace5u);
+    base = plan_trailhead_base (
+      ground.place_ground (), spawn, ground.trail_heading ());
+    append_base_clearings (base, layout);
     // The bus's stops, kept clear of trees and rocks.
     bus = plan_bus_line (ground.generated.roads (),
                          names,
@@ -74,6 +78,8 @@ namespace moppe::game {
                            .floor = floor,
                            .ceiling = ceiling });
       }
+    const std::vector<ChaseCamera::Room> compound_rooms = base_rooms (base);
+    rooms.insert (rooms.end (), compound_rooms.begin (), compound_rooms.end ());
     session.set_rooms (std::move (rooms), layout.period);
     session.logic ().m_their_beacons.assign (session.logic ().m_beacons.size (),
                                              Beacon {});
@@ -109,6 +115,7 @@ namespace moppe::game {
     if (!renderer)
       return;
     landscape.rebuild (*renderer, layout, placed);
+    base_landscape.rebuild (*renderer, base, placed);
     bus_view.rebuild (*renderer, bus, layout.period);
   }
 
@@ -160,10 +167,13 @@ namespace moppe::game {
     return {
       .ground =
         [ground, this] (plan_position_t p) {
-          const terrain::SurfaceElevation height = ground.elevation (p);
+          terrain::SurfaceElevation height = ground.elevation (p);
           if (const std::optional<terrain::SurfaceElevation> floor =
                 floor_at (layout, p))
-            return std::max (*floor, height);
+            height = std::max (*floor, height);
+          if (const std::optional<terrain::SurfaceElevation> bfloor =
+                base_floor_at (base, p))
+            height = std::max (*bfloor, height);
           return height;
         },
       .dry =
@@ -318,6 +328,7 @@ namespace moppe::game {
                           const GameLogicState& logic) {
     const position_t& camera = frame.camera.position;
     landscape.draw (r, camera, frame.lighting.time, 0x10000);
+    base_landscape.draw (r, camera, 0x18000);
     landscape.draw_beacons (dl, camera, logic.m_beacon_burn);
     const Camp& camp = logic.m_camp;
     constexpr meters_t near = 200.0f * u::m;

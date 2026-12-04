@@ -391,6 +391,7 @@ namespace moppe {
     void MoppeGame::settle_obstacles (bool with_places) {
       if (with_places) {
         m_trunk_field.append_trunks (m_places.landscape.colliders ());
+        m_trunk_field.append_trunks (m_places.base_landscape.colliders ());
         m_trunk_field.append_trunks (bus_stop_colliders (m_places.bus));
         return;
       }
@@ -434,7 +435,8 @@ namespace moppe {
       m_places.plan (world_ground (),
                      session (),
                      static_cast<std::uint32_t> (recipe ().seed ().value),
-                     m_place_names);
+                     m_place_names,
+                     m_spawn_position);
       log_memory_phase ("activate.places_plan");
       // Finish every reader of the full build-time fields (readings, water
       // sheets, normals, hydrology) before entering play fields so we do not
@@ -533,6 +535,9 @@ namespace moppe {
       m_parking.park_pickup (parking_lot ());
       m_parking.park_harvester (parking_lot ());
       m_parking.park_rally_car (parking_lot ());
+      m_parking.park_garbage_truck (parking_lot ());
+      m_parking.park_timber_truck (parking_lot ());
+      m_parking.park_x_wing (parking_lot ());
       m_water_cannon.clear ();
       m_fire_hose.clear ();
       m_heli_bucket.clear ();
@@ -635,8 +640,16 @@ namespace moppe {
         m_company.outfit = m_customization.avatar.nearest_outfit ();
       }
 
-      if (forced_customizer ||
-          (!posed && !automated && !opening_none && !disabled_customizer)) {
+      const char* cutscene_env = moppe::environment ("MOPPE_CUTSCENE");
+      const bool forced_cutscene =
+        cutscene_env && (std::string_view (cutscene_env) == "fire" ||
+                         std::string_view (cutscene_env) == "rescue" ||
+                         std::string_view (cutscene_env) == "1");
+      if (forced_cutscene) {
+        start_rescue_cutscene ();
+      } else if (forced_customizer ||
+                 (!posed && !automated && !opening_none &&
+                  !disabled_customizer)) {
         const CustomizerScreen::Tab initial_tab =
           (customizer_env && std::string_view (customizer_env) == "vehicle")
             ? CustomizerScreen::Tab::Vehicle

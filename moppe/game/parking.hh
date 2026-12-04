@@ -9,6 +9,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/input_frame.hh>
 #include <moppe/game/places.hh>
+#include <moppe/game/trailhead_base.hh>
 #include <moppe/game/world_ground.hh>
 
 #include <cstddef>
@@ -26,6 +27,7 @@ namespace moppe::game {
     const PlacesPlan& places;
     const mov::TrunkField& trunks;
     position_t spawn;
+    const TrailheadBasePlan* base = nullptr;
   };
 
   class Parking {
@@ -79,6 +81,9 @@ namespace moppe::game {
     void park_pickup (const ParkingLot& lot) const;
     void park_harvester (const ParkingLot& lot) const;
     void park_rally_car (const ParkingLot& lot) const;
+    void park_garbage_truck (const ParkingLot& lot) const;
+    void park_timber_truck (const ParkingLot& lot) const;
+    void park_x_wing (const ParkingLot& lot) const;
 
     // The mountainbike is left at the top of the trail's nearest climb,
     // the highest point of it within a kilometre or so, off the tread and

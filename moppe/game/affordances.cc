@@ -280,6 +280,36 @@ namespace moppe::game {
                             .prompted = false,
                             .machine = Machine::rally_car });
         }
+        if (doing == Doing::driving (Machine::garbage_truck)) {
+          list.push_back ({ .verb = Verb::garbage_compact,
+                            .button = Button::use,
+                            .prompted = false,
+                            .machine = Machine::garbage_truck });
+          list.push_back ({ .verb = Verb::toggle_lights,
+                            .button = Button::hammock,
+                            .prompted = false,
+                            .machine = Machine::garbage_truck });
+        }
+        if (doing == Doing::driving (Machine::timber_truck)) {
+          list.push_back ({ .verb = Verb::timber_crane,
+                            .button = Button::use,
+                            .prompted = false,
+                            .machine = Machine::timber_truck });
+          list.push_back ({ .verb = Verb::toggle_lights,
+                            .button = Button::hammock,
+                            .prompted = false,
+                            .machine = Machine::timber_truck });
+        }
+        if (doing == Doing::driving (Machine::x_wing)) {
+          list.push_back ({ .verb = Verb::x_wing_fire,
+                            .button = Button::use,
+                            .prompted = false,
+                            .machine = Machine::x_wing });
+          list.push_back ({ .verb = Verb::x_wing_foils,
+                            .button = Button::hammock,
+                            .prompted = false,
+                            .machine = Machine::x_wing });
+        }
         if (session.can_deploy_glider (terrain)) {
           list.push_back (
             { .verb = Verb::deploy_glider, .button = Button::use });
@@ -499,8 +529,15 @@ namespace moppe::game {
     case Verb::water_cannon:
     case Verb::harvester_cut:
     case Verb::rally_turbo:
+    case Verb::garbage_compact:
+    case Verb::timber_crane:
+    case Verb::x_wing_fire:
       // Continuous hold actions driven by InputFrame::use_held in
       // step_vehicle_equipment.
+      return;
+    case Verb::x_wing_foils:
+      session.logic ().m_equip.x_wing.attack_position =
+        !session.logic ().m_equip.x_wing.attack_position;
       return;
     case Verb::toggle_lights:
       switch (a.machine) {
@@ -515,6 +552,14 @@ namespace moppe::game {
       case Machine::rally_car:
         session.logic ().m_equip.rally_car.lights_on =
           !session.logic ().m_equip.rally_car.lights_on;
+        return;
+      case Machine::garbage_truck:
+        session.logic ().m_equip.garbage_truck.lights_on =
+          !session.logic ().m_equip.garbage_truck.lights_on;
+        return;
+      case Machine::timber_truck:
+        session.logic ().m_equip.timber_truck.lights_on =
+          !session.logic ().m_equip.timber_truck.lights_on;
         return;
       default:
         return;

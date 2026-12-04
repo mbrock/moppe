@@ -469,6 +469,49 @@ namespace moppe {
           wheel (-7.2f, -2.8f, 3.1f, 1.7f);
           wheel (7.2f, -2.8f, 3.1f, 1.7f);
           break;
+        case Mark::GarbageTruck:
+          // Forward cab + tall compactor box + sloped rear hopper.
+          polygon ({ { -12, -1 },
+                     { 12, -1 },
+                     { 12, 8.2f },
+                     { 5.5f, 8.2f },
+                     { 5.5f, 9.2f },
+                     { -9.5f, 9.2f },
+                     { -13, 3.0f },
+                     { -12, -1 } });
+          wheel (-7.5f, -3.0f, 3.4f, 1.8f);
+          wheel (7.8f, -3.0f, 3.4f, 1.8f);
+          break;
+        case Mark::TimberTruck:
+          // Logging cab + flatbed with vertical timber stakes & logs + rear
+          // crane arm.
+          polygon ({ { -12, -1 },
+                     { 12, -1 },
+                     { 12, 8.8f },
+                     { 5.5f, 8.8f },
+                     { 5.5f, 2.0f },
+                     { -12, 2.0f } });
+          stroke ({ -10, 2.0f }, { -10, 8.5f }, 1.6f);
+          stroke ({ -4, 2.0f }, { -4, 8.5f }, 1.6f);
+          stroke ({ 2, 2.0f }, { 2, 8.5f }, 1.6f);
+          stroke ({ -10, 5.2f }, { 3, 5.2f }, 3.2f);
+          wheel (-7.5f, -3.0f, 3.4f, 1.8f);
+          wheel (7.8f, -3.0f, 3.4f, 1.8f);
+          break;
+        case Mark::XWing:
+          // Brick-built X-Wing starfighter silhouette: sleek nose, cockpit,
+          // X-foils, and wingtip laser cannons.
+          polygon ({ { -9, -1.5f },
+                     { 14, -0.5f },
+                     { 14, 1.2f },
+                     { 3, 3.2f },
+                     { -2, 3.2f },
+                     { -9, 2.2f } });
+          stroke ({ -7, 1.5f }, { -11, 8.5f }, 2.2f);
+          stroke ({ -7, -0.8f }, { -11, -7.8f }, 2.2f);
+          stroke ({ -11, 8.5f }, { -3, 8.5f }, 1.3f);
+          stroke ({ -11, -7.8f }, { -3, -7.8f }, 1.3f);
+          break;
         case Mark::JetSki:
           // A short deep hull with a raked bow, the cowl rising to the
           // bars, and the saddle behind it.

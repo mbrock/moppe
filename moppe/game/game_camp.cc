@@ -45,6 +45,8 @@ namespace moppe {
                .rally_car = &logic ().m_equip.rally_car,
                .customizer = &m_customizer,
                .customization = &m_customization,
+               .rescue_cutscene = &m_rescue_cutscene,
+               .base = &m_places.base,
                .fire_notice_age = m_fire_notice_age };
     }
 

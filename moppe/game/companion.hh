@@ -34,8 +34,8 @@ namespace moppe::game {
   // Front eight seats of the bus (bus_model::seat_01..seat_08).
   inline constexpr std::size_t bus_passenger_seats = 8;
   // Bitmask covering every machine in FleetPoses.
-  inline constexpr std::uint16_t all_machines_mask =
-    static_cast<std::uint16_t> ((1u << machine_count) - 1u);
+  inline constexpr std::uint32_t all_machines_mask =
+    (1u << machine_count) - 1u;
 
   // A link's clock (companion_link.hh): seconds since it opened, in
   // double so long sessions keep their steps. Each machine keeps its
@@ -110,7 +110,7 @@ namespace moppe::game {
     // Which machines in `fleet` this packet carries; steady-state packets
     // pack active and round-robin machines to stay well below MTU, and the
     // link reassembles the full fleet on receipt.
-    std::uint16_t fleet_mask = all_machines_mask;
+    std::uint32_t fleet_mask = all_machines_mask;
     // Their machines, wherever they stand, and them on or in the one
     // they drive.
     FleetPoses fleet {};
@@ -223,12 +223,12 @@ namespace moppe::game {
   // `target`.
   void merge_fleet_poses (FleetPoses& target,
                           const FleetPoses& incoming,
-                          std::uint16_t mask);
+                          std::uint32_t mask);
 
   // Copies equipment for machines whose bits are set in `mask`.
   void merge_fleet_equip (FleetEquip& target,
                           const FleetEquip& incoming,
-                          std::uint16_t mask);
+                          std::uint32_t mask);
 
   // Shifts every world position in `snapshot` into the torus copy nearest
   // `near`, keeping coupled parts (trailer, hammock ends, rope, rod) intact.

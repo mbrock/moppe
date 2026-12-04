@@ -224,6 +224,10 @@ namespace moppe::game {
               session.logic ().m_doing != Doing::driving (Machine::pickup) &&
               session.logic ().m_doing != Doing::driving (Machine::harvester) &&
               session.logic ().m_doing != Doing::driving (Machine::rally_car) &&
+              session.logic ().m_doing !=
+                Doing::driving (Machine::garbage_truck) &&
+              session.logic ().m_doing !=
+                Doing::driving (Machine::timber_truck) &&
               session.logic ().m_doing != Doing::driving (Machine::boat) &&
               fmod (total_time, 11.0f * u::s) <
                 (demo_glides ? 3.5f : 1.35f) * u::s

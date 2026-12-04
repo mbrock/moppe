@@ -731,6 +731,35 @@ namespace moppe::game {
             ground.dust_color);
       }
       rally.update (dt, level_at (rally.position ()));
+      auto& garbage = session.fleet ().garbage_truck;
+      const bool driving_garbage =
+        logic.m_doing == Doing::driving (Machine::garbage_truck);
+      garbage.set_trunks (trunks);
+      garbage.set_parked (!driving_garbage && !hauled (Machine::garbage_truck));
+      garbage.set_slung (logic.m_sling.hooked &&
+                         logic.m_sling.load == Machine::garbage_truck);
+      if (driving_garbage)
+        logic.m_odometer += length (velocity_value (garbage.velocity ())) *
+                            seconds_value (elapsed) * u::m;
+      garbage.update (dt, level_at (garbage.position ()));
+      auto& timber = session.fleet ().timber_truck;
+      const bool driving_timber =
+        logic.m_doing == Doing::driving (Machine::timber_truck);
+      timber.set_trunks (trunks);
+      timber.set_parked (!driving_timber && !hauled (Machine::timber_truck));
+      timber.set_slung (logic.m_sling.hooked &&
+                        logic.m_sling.load == Machine::timber_truck);
+      if (driving_timber)
+        logic.m_odometer += length (velocity_value (timber.velocity ())) *
+                            seconds_value (elapsed) * u::m;
+      timber.update (dt, level_at (timber.position ()));
+      mov::Helicopter& xwing = session.x_wing ();
+      xwing.set_trunks (trunks);
+      xwing.set_parked (logic.m_doing != Doing::driving (Machine::x_wing));
+      xwing.update (dt, level_at (xwing.position ()));
+      if (logic.m_doing == Doing::driving (Machine::x_wing))
+        logic.m_odometer += length (velocity_value (xwing.velocity ())) *
+                            seconds_value (elapsed) * u::m;
       session.boat ().set_trunks (trunks);
       advance_boat (world, surface, session, water, elapsed);
       session.jet_ski ().set_trunks (trunks);

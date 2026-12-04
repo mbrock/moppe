@@ -32,6 +32,7 @@
 #include <moppe/game/moppe_game.hh>
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/rally_car_render.hh>
+#include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/scan.hh>
 #include <moppe/game/simulation_clock.hh>
 #include <moppe/game/sky_clock.hh>
@@ -144,7 +145,8 @@ namespace moppe {
                  world_ground (),
                  m_places.layout,
                  m_trunk_field,
-                 m_spawn_position };
+                 m_spawn_position,
+                 &m_places.base };
       }
 
       // MOPPE_DEMO=forest: park the bike in the forest's densest conifer
@@ -276,6 +278,7 @@ namespace moppe {
       }
 
       void leave_cinematic ();
+      void start_rescue_cutscene ();
 
       // G: the way back to the road by the nearest bus stop
       // (way_back.hh).
@@ -316,6 +319,11 @@ namespace moppe {
       bool m_skip_cinematic_requested = false;
       // The opening (opening_director.hh).
       OpeningDirector m_opening;
+      RescueCutscene m_rescue_cutscene;
+      bool m_rescue_cutscene_played = false;
+      proportion_t m_garage_door_open = 1.0f * proportion[one];
+      seconds_t m_chimney_smoke_clock = 0.0f * u::s;
+      seconds_t m_drive_fall_cooldown = 12.0f * u::s;
       WayBack m_way_back;
       InputFrameAdapter m_live_input;
       SimulationClock m_simulation_clock;

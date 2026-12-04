@@ -135,6 +135,24 @@ namespace moppe::game {
     const mov::Car& rally_car () const noexcept {
       return m_fleet.rally_car;
     }
+    mov::Car& garbage_truck () noexcept {
+      return m_fleet.garbage_truck;
+    }
+    const mov::Car& garbage_truck () const noexcept {
+      return m_fleet.garbage_truck;
+    }
+    mov::Car& timber_truck () noexcept {
+      return m_fleet.timber_truck;
+    }
+    const mov::Car& timber_truck () const noexcept {
+      return m_fleet.timber_truck;
+    }
+    mov::Helicopter& x_wing () noexcept {
+      return m_fleet.x_wing;
+    }
+    const mov::Helicopter& x_wing () const noexcept {
+      return m_fleet.x_wing;
+    }
 
     mov::Helicopter& helicopter () noexcept {
       return m_fleet.helicopter;

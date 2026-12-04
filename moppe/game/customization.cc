@@ -335,6 +335,12 @@ namespace moppe::game {
         return "Boat";
       case Machine::jet_ski:
         return "Jet Ski";
+      case Machine::garbage_truck:
+        return "Garbage Truck";
+      case Machine::timber_truck:
+        return "Timber Truck";
+      case Machine::x_wing:
+        return "Lego X-Wing";
       }
       return "Vehicle";
     }

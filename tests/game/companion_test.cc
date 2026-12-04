@@ -112,8 +112,9 @@ MOPPE_TEST (a_companion_snapshot_survives_the_wire) {
   sent.bus_seat = 7;
 
   const std::vector<std::uint8_t> full_bytes = encode (sent);
-  // Even a full-fleet packet stays comfortably below a 1200 B safe UDP MTU.
-  MOPPE_CHECK (full_bytes.size () < 1200);
+  // Even an unsplit 17-machine snapshot stays below an Ethernet UDP payload
+  // (live full syncs split into two <1200 B half-fleet datagrams below).
+  MOPPE_CHECK (full_bytes.size () < 1400);
   const std::optional<CompanionSnapshot> got = decode (full_bytes);
   MOPPE_CHECK (got.has_value ());
   if (!got)
@@ -1463,9 +1464,8 @@ MOPPE_TEST (all_synced_payloads_round_trip_and_mtu_budget) {
   // Verify MTU budget (< 1,200 bytes) for CompanionLink's two half-fleet sync
   // chunks under realistic gameplay (mutually exclusive modes/tools cleared,
   // full rolling picks/felled/wildfire windows + equipment + customization).
-  constexpr std::uint16_t half_a = 0x007Fu;
-  constexpr std::uint16_t half_b =
-    static_cast<std::uint16_t> (all_machines_mask & ~half_a);
+  constexpr std::uint32_t half_a = 0x00FFu;
+  constexpr std::uint32_t half_b = all_machines_mask & ~half_a;
   CompanionSnapshot playable = full;
   playable.glider.reset ();
   playable.pogo.reset ();
@@ -1608,7 +1608,7 @@ MOPPE_TEST (corrupt_snapshot_fields_and_oversized_counts_are_refused) {
     MOPPE_CHECK (!decode (bad_mode));
 
     std::vector<std::uint8_t> bad_mask = good_bytes;
-    bad_mask[75] |= 0x80u;
+    bad_mask[77] |= 0x80u;
     MOPPE_CHECK (!decode (bad_mask));
   }
 

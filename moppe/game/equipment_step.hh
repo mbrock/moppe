@@ -32,6 +32,21 @@ namespace moppe::game {
     bool wildfire_extinguished = false;
   };
 
+  // Spawns a tipping forest tree at `root` falling toward `fall_dir` (and
+  // leaves a fresh stump at `root`).
+  void spawn_falling_tree (HarvesterEquip& equip,
+                           const WorldGround& ground,
+                           const position_t& root,
+                           const direction_t& fall_dir,
+                           meters_t length = 11.5f * u::m,
+                           meters_t radius = 0.24f * u::m,
+                           std::uint8_t species = 0);
+
+  // Advances falling-tree tipping physics and emits impact dust/foliage bursts.
+  void step_fallen_trees (GameSession& session,
+                          seconds_t dt,
+                          const WorldGround& ground);
+
   EquipmentStepResult step_vehicle_equipment (GameSession& session,
                                               const InputFrame& input,
                                               bool was_holding_hose,

@@ -443,6 +443,37 @@ namespace moppe::game {
                          bark_color_for (log.species),
                          cut_wood);
     }
+    // Whole falling or freshly fallen forest trees with lush layered crowns!
+    for (const FallenTree& tree : equip.fallen_trees) {
+      if (tree.picked_up)
+        continue;
+      const float c = libm::cos (tree.tilt);
+      const float s = libm::sin (tree.tilt);
+      const direction_t stem = unit_direction (normalized (
+        Vec3 (0.0f, c, 0.0f) + direction_value (tree.fall_dir) * s));
+      const position_t butt =
+        position (position_value (tree.root) + Vec3 (0.0f, 0.36f, 0.0f));
+      const position_t tip =
+        butt + quantity_cast<isq::position_vector> (along (stem, tree.length));
+      emit_log_cylinder (dl,
+                         butt,
+                         tip,
+                         tree.radius,
+                         tree.radius * 0.22f,
+                         bark_color_for (tree.species),
+                         cut_wood);
+      if (tree.species != 4) {
+        const DisplayColor foliage = foliage_color_for (tree.species);
+        for (int tier = 0; tier < 4; ++tier) {
+          const float frac = 0.44f + static_cast<float> (tier) * 0.17f;
+          const meters_t crown_r =
+            (1.65f - static_cast<float> (tier) * 0.28f) * u::m;
+          const position_t pt = butt + quantity_cast<isq::position_vector> (
+                                         along (stem, tree.length * frac));
+          emit_crown_tuft (dl, pt, stem, crown_r, foliage);
+        }
+      }
+    }
   }
 
   void render_harvester_beacons (render::Renderer& renderer,

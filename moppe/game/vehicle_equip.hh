@@ -53,6 +53,21 @@ namespace moppe::game {
     std::uint8_t species = 0;
   };
 
+  // A whole forest tree tipping over and lying across the ground (with bark
+  // trunk and layered foliage boughs) until the forest machine clears it.
+  struct FallenTree {
+    position_t root {};
+    direction_t fall_dir = unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+    meters_t length = 11.0f * u::m;
+    meters_t radius = 0.24f * u::m;
+    radians_t tilt = 0.0f * u::rad;
+    radians_t rest_tilt = 1.54f * u::rad;
+    radians_per_second_t tilt_rate = 0.0f * u::rad / u::s;
+    std::uint8_t species = 0;
+    bool landed = false;
+    bool picked_up = false;
+  };
+
   // Crane articulation, saw cutting, grappled tree, stacked timber bunk, and
   // work-light state of the forest machine (skogsmaskin).
   struct HarvesterEquip {
@@ -64,12 +79,14 @@ namespace moppe::game {
     bool cutting = false;
     bool lights_on = true;
     bool tree_in_reach = false;
+    bool fallen_in_reach = false;
     proportion_t cut_progress = 0.0f * proportion[one];
     std::optional<std::uint32_t> target_tree;
     std::optional<CarriedTree> held_tree;
     std::vector<CarriedTree> bunk_logs;
     std::vector<CutStump> stumps;
     std::vector<GroundLog> ground_logs;
+    std::vector<FallenTree> fallen_trees;
   };
 
   // Quad rally light-pod and turbo anti-lag state of the forest rally car.
@@ -78,11 +95,49 @@ namespace moppe::game {
     bool turbo = false;
   };
 
+  // Rear hydraulic compactor and amber warning beacons of the garbage truck.
+  struct GarbageTruckEquip {
+    bool lights_on = true;
+    bool compacting = false;
+    proportion_t compactor_phase = 0.0f * proportion[one];
+  };
+
+  // Rear hydraulic timber crane and log load of the Swedish timber truck
+  // (timmerbil).
+  struct TimberTruckEquip {
+    static constexpr std::size_t max_logs = 10;
+    bool lights_on = true;
+    bool crane_active = false;
+    radians_t crane_yaw = 0.0f * u::rad;
+    radians_t boom_pitch = 0.0f * u::rad;
+    std::size_t log_count = 7;
+  };
+
+  // One glowing red laser bolt fired from the LEGO X-Wing's wingtip cannons.
+  struct LaserBolt {
+    position_t position {};
+    velocity_t velocity {};
+    seconds_t age = 0.0f * u::s;
+    seconds_t lifetime = 1.4f * u::s;
+  };
+
+  // S-foil wing opening, thruster glow, and laser fire state of the brick-built
+  // LEGO X-Wing Starfighter.
+  struct XWingEquip {
+    proportion_t wings_open = 0.0f * proportion[one];
+    bool attack_position = false;
+    seconds_t fire_cooldown = 0.0f * u::s;
+    std::vector<LaserBolt> bolts;
+  };
+
   // All mutable per-fleet equipment state carried alongside FleetPoses.
   struct FleetEquip {
     FireTruckEquip fire_truck {};
     HarvesterEquip harvester {};
     RallyCarEquip rally_car {};
+    GarbageTruckEquip garbage_truck {};
+    TimberTruckEquip timber_truck {};
+    XWingEquip x_wing {};
   };
 }
 

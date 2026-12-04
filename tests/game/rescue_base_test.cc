@@ -1,0 +1,285 @@
+#include <moppe/game/equipment_step.hh>
+#include <moppe/game/game_session.hh>
+#include <moppe/game/rescue_cutscene.hh>
+#include <moppe/game/trailhead_base.hh>
+#include <moppe/map/surface.hh>
+
+#include <tests/recording_renderer.hh>
+#include <tests/test.hh>
+
+#include <cmath>
+
+using namespace moppe;
+using namespace moppe::game;
+
+namespace {
+  PlaceGround rescue_test_place_ground () {
+    return {
+      .ground =
+        [] (plan_position_t) {
+          return terrain::surface_elevation_point (80.0f * u::m);
+        },
+      .water =
+        [] (plan_position_t) {
+          return terrain::surface_elevation_point (50.0f * u::m);
+        },
+      .sea = [] (plan_position_t) { return true; },
+      .current =
+        [] (plan_position_t) {
+          return Vec3 (0.0f, 0.0f, 0.0f) * terrain::water_velocity[u::m / u::s];
+        },
+      .forest =
+        [] (plan_position_t) {
+          return 0.7f * map::forest_cover[one];
+        },
+      .sea_level = terrain::surface_elevation_point (50.0f * u::m),
+      .period = plan_extent (2000.0f * u::m, 2000.0f * u::m),
+    };
+  }
+
+  struct RescueBaseFixture {
+    WorldParams params;
+    GeneratedWorld generated;
+    mov::TrunkField trunks;
+
+    RescueBaseFixture ()
+        : params (make_params ()), generated (make_world (params)) {
+      const plan_extent_t period =
+        plan_extent (generated.surface ().domain ().period_x (),
+                     generated.surface ().domain ().period_z ());
+      trunks.set_trunks ({}, period);
+    }
+
+    WorldGround ground () const {
+      return {
+        .world = params,
+        .generated = generated,
+        .trunks = trunks,
+        .land_relief = 100.0f * u::m,
+      };
+    }
+
+  private:
+    static WorldParams make_params () {
+      WorldParams p;
+      p.resolution = 32;
+      p.map_size = spatial_extent_in_metres (Vec3 (640, 640, 640));
+      p.water_level = 50.0f * u::m;
+      return p;
+    }
+
+    static GeneratedWorld make_world (const WorldParams& p) {
+      const terrain::WorldRecipe recipe =
+        terrain::make_world_recipe (p.map_size,
+                                    p.resolution,
+                                    terrain::Seed { 42u },
+                                    p.water_level,
+                                    terrain::TerrainGenerationProfile::Smoke);
+      const terrain::TerrainDomain domain (
+        p.resolution, p.resolution, p.map_size);
+      map::SurfaceGeometry surface (domain);
+      std::ranges::fill (spatial::get<terrain::surface_elevation> (surface),
+                         terrain::surface_elevation_point (80.0f * u::m));
+      map::rebuild_geometry (surface);
+      terrain::WaterSheets water (domain);
+      std::ranges::fill (spatial::get<terrain::surface_elevation> (water),
+                         terrain::surface_elevation_point (50.0f * u::m));
+      map::SurfaceReadings readings (domain);
+      terrain::TrailNetwork trails { .domain = domain,
+                                     .use = terrain::TrailUseMap (domain) };
+      Hydrology hydro { terrain::FloodField {
+                          .surface = terrain::FloodSurface (domain) },
+                        terrain::LakeCensus {},
+                        terrain::DrainageGraph {
+                          .readings = terrain::DrainageReadings (domain) },
+                        terrain::RiverNetwork {} };
+      return GeneratedWorld (p,
+                             recipe,
+                             std::move (surface),
+                             std::move (hydro),
+                             std::move (water),
+                             std::move (trails),
+                             std::move (readings),
+                             terrain::RoadNetwork {},
+                             ForestPlan {});
+    }
+  };
+}
+
+MOPPE_TEST (trailhead_base_plans_garage_little_house_and_helipad_with_clearings) {
+  const PlaceGround pg = rescue_test_place_ground ();
+  const position_t spawn = position (Vec3 (400.0f, 80.0f, 400.0f));
+  const direction_t heading = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+
+  const TrailheadBasePlan base = plan_trailhead_base (pg, spawn, heading);
+  MOPPE_CHECK (base.garage.valid);
+  MOPPE_CHECK (base.house.valid);
+  MOPPE_CHECK (base.helipad.valid);
+  MOPPE_CHECK (base.has_harvester_spot);
+
+  // Garage, little house, and helipad stay clearly separated.
+  const auto flat = [] (const position_t& a, const position_t& b) {
+    const plan_displacement_t d = plan (a) - plan (b);
+    return meters_value (hypot (x_of (d), z_of (d)));
+  };
+  MOPPE_CHECK (flat (base.garage.at, base.house.building.at) >= 17.5f);
+  MOPPE_CHECK (flat (base.garage.at, base.helipad.at) >= 21.5f);
+  MOPPE_CHECK (flat (base.house.building.at, base.helipad.at) >= 19.5f);
+
+  // Clearings cover all three structures and the drive lane.
+  PlacesPlan places;
+  places.period = pg.period;
+  append_base_clearings (base, places);
+  MOPPE_CHECK (cleared (places, base.garage.at));
+  MOPPE_CHECK (cleared (places, base.house.building.at));
+  MOPPE_CHECK (cleared (places, base.helipad.at));
+
+  // Walkable floor heights exist inside garage, little house, and on helipad.
+  MOPPE_CHECK (base_floor_at (base, plan (base.garage.at)).has_value ());
+  MOPPE_CHECK (base_floor_at (base, plan (base.house.building.at)).has_value ());
+  MOPPE_CHECK (base_floor_at (base, plan (base.helipad.at)).has_value ());
+  MOPPE_CHECK (base_rooms (base).size () == 2u);
+
+  // Baked geometry and colliders build cleanly without crashing.
+  test::RecordingRenderer rr;
+  TrailheadBaseLandscape landscape;
+  landscape.rebuild (rr, base, pg);
+  MOPPE_CHECK (!landscape.colliders ().empty ());
+  render::DrawList dl;
+  landscape.draw (rr, spawn, 0x18000);
+  landscape.draw_dynamic (dl,
+                          spawn,
+                          0.5f * proportion[one],
+                          unit_direction (Vec3 (1.0f, 0.0f, 0.0f)),
+                          1.0f * u::s);
+  MOPPE_CHECK (!dl.empty ());
+  landscape.draw_glows (rr, spawn, 0.3f * proportion[one], 1.0f * u::s, true);
+}
+
+MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
+  RescueBaseFixture fx;
+  GameSession session (fx.params, fx.generated.surface ());
+  const WorldGround wg = fx.ground ();
+  const position_t spawn = position (Vec3 (250.0f, 80.0f, 250.0f));
+  const TrailheadBasePlan base = plan_trailhead_base (
+    wg.place_ground (), spawn, unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
+
+  session.fire_truck ().place (base.garage.bay_spot, base.garage.forward);
+  session.helicopter ().place (base.helipad.at, base.helipad.forward);
+  session.harvester ().place (base.harvester_spot, base.harvester_forward);
+  session.garbage_truck ().place (spawn, unit_direction (Vec3 (1.0f, 0.0f, 0.0f)));
+  session.timber_truck ().place (spawn, unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
+  session.x_wing ().place (spawn, unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
+
+  // Fire truck parks inside the garage bay; helicopter parks on the helipad!
+  const auto flat = [] (const position_t& a, const position_t& b) {
+    const plan_displacement_t d = plan (a) - plan (b);
+    return meters_value (hypot (x_of (d), z_of (d)));
+  };
+  MOPPE_CHECK (flat (session.fire_truck ().position (), base.garage.bay_spot) <
+               1.0f);
+  MOPPE_CHECK (flat (session.helicopter ().position (), base.helipad.at) < 1.0f);
+
+  // Exercise falling tree physics and harvester grabbing a fallen tree.
+  WildfireSystem wildfire;
+  WaterCannon cannon;
+  FireHose hose;
+  HeliBucket bucket;
+  EquipmentSystems sys { wildfire, cannon, hose, bucket };
+
+  HarvesterEquip& hv = session.logic ().m_equip.harvester;
+  const position_t tree_root =
+    session.harvester ().point (displacement (Vec3 (0.0f, 0.0f, 4.5f)));
+  spawn_falling_tree (hv, wg, tree_root, session.harvester ().left ());
+  MOPPE_CHECK (hv.fallen_trees.size () == 1u);
+  for (int i = 0; i < 240; ++i)
+    step_fallen_trees (session, 0.016f * u::s, wg);
+  MOPPE_CHECK (hv.fallen_trees.size () == 1u && hv.fallen_trees[0].landed);
+
+  // Drive harvester & press E to pick up the fallen tree!
+  session.set_mode (Doing::driving (Machine::harvester));
+  InputFrame grab {};
+  grab.use = true;
+  grab.use_held = true;
+  step_vehicle_equipment (
+    session, grab, false, 0.016f * u::s, wg, fx.trunks, sys);
+  MOPPE_CHECK (hv.held_tree.has_value ());
+
+  // Exercise LEGO X-Wing S-foils and laser cannon fire!
+  session.set_mode (Doing::driving (Machine::x_wing));
+  InputFrame fire {};
+  fire.use_held = true;
+  for (int i = 0; i < 30; ++i)
+    step_vehicle_equipment (
+      session, fire, false, 0.016f * u::s, wg, fx.trunks, sys);
+  MOPPE_CHECK (session.logic ().m_equip.x_wing.attack_position);
+  MOPPE_CHECK (session.logic ().m_equip.x_wing.wings_open >
+               0.5f * proportion[one]);
+  MOPPE_CHECK (!session.logic ().m_equip.x_wing.bolts.empty ());
+
+  // Exercise Garbage Truck compactor & Timber Truck crane!
+  session.set_mode (Doing::driving (Machine::garbage_truck));
+  step_vehicle_equipment (
+    session, fire, false, 0.25f * u::s, wg, fx.trunks, sys);
+  MOPPE_CHECK (session.logic ().m_equip.garbage_truck.compactor_phase >
+               0.05f * proportion[one]);
+
+  session.set_mode (Doing::driving (Machine::timber_truck));
+  step_vehicle_equipment (
+    session, fire, false, 0.25f * u::s, wg, fx.trunks, sys);
+  MOPPE_CHECK (session.logic ().m_equip.timber_truck.crane_active);
+}
+
+MOPPE_TEST (rescue_cutscene_plays_all_five_acts_and_extinguishes_fire) {
+  RescueBaseFixture fx;
+  GameSession session (fx.params, fx.generated.surface ());
+  const WorldGround wg = fx.ground ();
+  const position_t spawn = position (Vec3 (250.0f, 80.0f, 250.0f));
+  const TrailheadBasePlan base = plan_trailhead_base (
+    wg.place_ground (), spawn, unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
+
+  WildfireSystem wildfire;
+  WaterCannon cannon;
+  FireHose hose;
+  HeliBucket bucket;
+  EquipmentSystems sys { wildfire, cannon, hose, bucket };
+
+  RescueCutscene cutscene;
+  cutscene.start (session, base, wg, fx.trunks, wildfire, cannon);
+  MOPPE_CHECK (cutscene.active ());
+  MOPPE_CHECK (cutscene.act () == RescueCutscene::Act::FireSpreads);
+  MOPPE_CHECK (wildfire.active_count () >= 1u);
+
+  bool saw_rollout = false;
+  bool saw_tree_fall = false;
+  bool saw_harvester = false;
+  bool saw_extinguish = false;
+  bool saw_door_open = false;
+  bool saw_spraying = false;
+  bool finished = false;
+
+  for (int i = 0; i < 2400 && !finished; ++i) {
+    session.logic ().m_total_time += 0.016f * u::s;
+    finished = cutscene.step (0.016f * u::s, session, wg, fx.trunks, sys);
+    saw_rollout |= cutscene.act () == RescueCutscene::Act::GarageRollout;
+    saw_tree_fall |= cutscene.act () == RescueCutscene::Act::DriveAndTreeFall &&
+                     !session.logic ().m_equip.harvester.fallen_trees.empty ();
+    saw_harvester |= cutscene.act () == RescueCutscene::Act::HarvesterClears;
+    saw_extinguish |= cutscene.act () == RescueCutscene::Act::ExtinguishFire;
+    saw_door_open |= cutscene.door_open () > 0.9f * proportion[one];
+    saw_spraying |= session.logic ().m_equip.fire_truck.spraying;
+    if (cutscene.active ())
+      MOPPE_CHECK (cutscene.camera (session, wg).has_value ());
+  }
+
+  MOPPE_CHECK (saw_rollout);
+  MOPPE_CHECK (saw_door_open);
+  MOPPE_CHECK (saw_tree_fall);
+  MOPPE_CHECK (saw_harvester);
+  MOPPE_CHECK (saw_extinguish);
+  MOPPE_CHECK (saw_spraying);
+  MOPPE_CHECK (finished);
+  MOPPE_CHECK (!cutscene.active ());
+  // Harvester loaded the cleared fallen tree onto its timber bunk!
+  MOPPE_CHECK (!session.logic ().m_equip.harvester.bunk_logs.empty ());
+}

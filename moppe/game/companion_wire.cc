@@ -111,6 +111,12 @@ namespace moppe::game {
         Doing::riding_along (Machine::harvester),
         Doing::driving (Machine::rally_car),
         Doing::riding_along (Machine::rally_car),
+        Doing::driving (Machine::garbage_truck),
+        Doing::riding_along (Machine::garbage_truck),
+        Doing::driving (Machine::timber_truck),
+        Doing::riding_along (Machine::timber_truck),
+        Doing::driving (Machine::x_wing),
+        Doing::riding_along (Machine::x_wing),
       };
 
       std::uint8_t doing_byte (Doing doing) {
@@ -396,7 +402,7 @@ namespace moppe::game {
         io.fields (ski.steer, ski.lean, ski.rpm, ski.velocity);
       }
 
-      void visit_fleet_equip (auto& io, auto& equip, std::uint16_t mask) {
+      void visit_fleet_equip (auto& io, auto& equip, std::uint32_t mask) {
         if (mask & (1u << static_cast<unsigned> (Machine::fire_truck))) {
           auto& ft = equip.fire_truck;
           io.fixed_i16_div (ft.cannon_yaw, equip_angle_scale);
@@ -553,7 +559,7 @@ namespace moppe::game {
           io.check (s.bus_seat < bus_passenger_seats);
 
         std::uint32_t flags = 0;
-        std::uint16_t mask = 0;
+        std::uint32_t mask = 0;
         if constexpr (io.is_writer) {
           flags = pack_flags (s);
           mask = s.fleet_mask & all_machines_mask;

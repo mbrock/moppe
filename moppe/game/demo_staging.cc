@@ -275,6 +275,20 @@ namespace moppe::game {
       logic.m_equip.rally_car.lights_on = true;
       logic.m_equip.rally_car.turbo = true;
       logic.m_cam_mode = CAM_CHASE;
+    } else if (demo == "garbage_truck") {
+      session.set_mode (Doing::driving (Machine::garbage_truck));
+      logic.m_equip.garbage_truck.lights_on = true;
+      logic.m_equip.garbage_truck.compacting = true;
+      logic.m_cam_mode = CAM_CHASE;
+    } else if (demo == "timber_truck") {
+      session.set_mode (Doing::driving (Machine::timber_truck));
+      logic.m_equip.timber_truck.lights_on = true;
+      logic.m_cam_mode = CAM_CHASE;
+    } else if (demo == "x_wing") {
+      session.set_mode (Doing::driving (Machine::x_wing));
+      logic.m_equip.x_wing.attack_position = true;
+      logic.m_equip.x_wing.wings_open = 1.0f * proportion[one];
+      logic.m_cam_mode = CAM_CHASE;
     } else if (demo == "water_filter") {
       stage_water_filter (stage);
     } else if (demo == "f5_foot") {

@@ -102,7 +102,9 @@ namespace moppe::game {
             mode == Doing::driving (Machine::fire_truck) ||
             mode == Doing::driving (Machine::pickup) ||
             mode == Doing::driving (Machine::harvester) ||
-            mode == Doing::driving (Machine::rally_car)))
+            mode == Doing::driving (Machine::rally_car) ||
+            mode == Doing::driving (Machine::garbage_truck) ||
+            mode == Doing::driving (Machine::timber_truck)))
         return none;
       if (bike && !session.ridden_bike ().grounded ())
         return none;
@@ -257,7 +259,9 @@ namespace moppe::game {
       // The helicopter climbs on what boosts the bike and descends on
       // what runs on foot (or the held deploy key, a controller's A).
       const proportion_t climb = input.boost;
-      const bool descend = input.run || input.use_held;
+      const bool is_x_wing =
+        session.logic ().m_doing == Doing::driving (Machine::x_wing);
+      const bool descend = input.run || (!is_x_wing && input.use_held);
       const bool space_edge =
         input.boost > 0.1f * proportion[one] &&
         session.logic ().m_controls.boost <= 0.1f * proportion[one];
@@ -488,6 +492,9 @@ namespace moppe::game {
           .pickup = mov::Car (surface, mov::pickup_rig),
           .harvester = mov::Car (surface, mov::harvester_rig),
           .rally_car = mov::Car (surface, mov::rally_car_rig),
+          .garbage_truck = mov::Car (surface, mov::fire_truck_rig),
+          .timber_truck = mov::Car (surface, mov::fire_truck_rig),
+          .x_wing = mov::Helicopter (surface),
         },
         m_glider (surface), m_parachute (surface),
         m_camera (18 * u::deg, 6.5f * u::m) {}

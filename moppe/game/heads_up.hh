@@ -26,6 +26,8 @@ namespace moppe::game {
   class GameSession;
   class GeneratedWorld;
   class OpeningDirector;
+  class RescueCutscene;
+  struct TrailheadBasePlan;
   struct PlayerCustomization;
   struct SkyReading;
 
@@ -50,6 +52,8 @@ namespace moppe::game {
     const RallyCarEquip* rally_car = nullptr;
     const CustomizerScreen* customizer = nullptr;
     const PlayerCustomization* customization = nullptr;
+    const RescueCutscene* rescue_cutscene = nullptr;
+    const TrailheadBasePlan* base = nullptr;
     seconds_t fire_notice_age = 100.0f * u::s;
   };
 

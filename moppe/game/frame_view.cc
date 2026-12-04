@@ -631,12 +631,15 @@ namespace moppe::game {
       case Machine::caddy:
       case Machine::fire_truck:
       case Machine::pickup:
+      case Machine::garbage_truck:
+      case Machine::timber_truck:
         ramp = { 80.0f, 140.0f, 0.6f };
         break;
       case Machine::rally_car:
         ramp = { 95.0f, 175.0f, 0.72f };
         break;
       case Machine::helicopter:
+      case Machine::x_wing:
       case Machine::tractor:
       case Machine::harvester:
         return 0.0f * proportion[one];

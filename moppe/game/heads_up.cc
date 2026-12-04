@@ -13,6 +13,8 @@
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/heads_up.hh>
 #include <moppe/game/opening_director.hh>
+#include <moppe/game/rescue_cutscene.hh>
+#include <moppe/game/trailhead_base.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
@@ -228,10 +230,16 @@ namespace moppe::game {
           on = w.harvester->lights_on;
         else if (a.machine == Machine::rally_car && w.rally_car)
           on = w.rally_car->lights_on;
+        else if (a.machine == Machine::garbage_truck)
+          on = w.session.logic ().m_equip.garbage_truck.lights_on;
+        else if (a.machine == Machine::timber_truck)
+          on = w.session.logic ().m_equip.timber_truck.lights_on;
         return same (on ? "Lights off" : "Lights on");
       }
       case Verb::harvester_cut:
-        return { "Cut tree", "Cut tree" };
+        return w.harvester && w.harvester->fallen_in_reach
+                 ? Words { "Grab fallen tree", "Grab fallen tree" }
+                 : Words { "Cut tree", "Cut tree" };
       case Verb::harvester_load: {
         const std::size_t logs =
           w.harvester ? w.harvester->bunk_logs.size () : 0u;
@@ -243,6 +251,16 @@ namespace moppe::game {
                                                            : "Unload rack");
       case Verb::rally_turbo:
         return { "Turbo", "Turbo" };
+      case Verb::garbage_compact:
+        return { "Run compactor", "Compactor" };
+      case Verb::timber_crane:
+        return { "Timber crane", "Timber crane" };
+      case Verb::x_wing_fire:
+        return { "Fire lasers", "Fire lasers" };
+      case Verb::x_wing_foils:
+        return same (w.session.logic ().m_equip.x_wing.attack_position
+                       ? "Close S-foils"
+                       : "Lock S-foils");
       case Verb::haul:
         // The boat and the jet ski are dragged the other way, back into
         // the water.
@@ -369,6 +387,30 @@ namespace moppe::game {
         m_prompts.unkeyed = "Turbo boost";
         state.prompt_key = Button::use;
       }
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if (!state.prompt_keyed &&
+               w.session.logic ().m_doing ==
+                 Doing::driving (Machine::garbage_truck)) {
+      m_prompts.keyed = "Hold to run compactor  (R: beacons)";
+      m_prompts.unkeyed = "Compactor";
+      state.prompt_key = Button::use;
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if (!state.prompt_keyed &&
+               w.session.logic ().m_doing ==
+                 Doing::driving (Machine::timber_truck)) {
+      m_prompts.keyed = "Hold for timber crane  (R: beacons)";
+      m_prompts.unkeyed = "Timber crane";
+      state.prompt_key = Button::use;
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if (!state.prompt_keyed &&
+               w.session.logic ().m_doing == Doing::driving (Machine::x_wing)) {
+      m_prompts.keyed =
+        "Hold to fire lasers  (Space: climb, Shift: descend, R: S-foils)";
+      m_prompts.unkeyed = "Fire lasers";
+      state.prompt_key = Button::use;
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
     } else if (!state.prompt_keyed && w.session.holding_fire_hose ()) {
@@ -1151,6 +1193,24 @@ namespace moppe::game {
           .position = on_map (w.session.fleet ().rally_car.position ()),
           .colour = DisplayColor (0.08f, 0.30f, 0.82f),
           .name = "rally car" });
+    if (mode != Doing::driving (Machine::garbage_truck))
+      marks.push_back (
+        { .kind = Mark::Kind::Jeep,
+          .position = on_map (w.session.fleet ().garbage_truck.position ()),
+          .colour = DisplayColor (0.14f, 0.56f, 0.24f),
+          .name = "garbage truck" });
+    if (mode != Doing::driving (Machine::timber_truck))
+      marks.push_back (
+        { .kind = Mark::Kind::Jeep,
+          .position = on_map (w.session.fleet ().timber_truck.position ()),
+          .colour = DisplayColor (0.14f, 0.30f, 0.58f),
+          .name = "timber truck" });
+    if (mode != Doing::driving (Machine::x_wing))
+      marks.push_back (
+        { .kind = Mark::Kind::Jeep,
+          .position = on_map (w.session.fleet ().x_wing.position ()),
+          .colour = DisplayColor (0.86f, 0.14f, 0.14f),
+          .name = "Lego X-Wing" });
     const Camp& camp = w.session.logic ().m_camp;
     if (camp.hung || camp.fire)
       marks.push_back (
@@ -1511,6 +1571,8 @@ namespace moppe::game {
             opacity[one],
           width,
           height);
+    } else if (w.rescue_cutscene && w.rescue_cutscene->active ()) {
+      w.rescue_cutscene->draw_overlay (hud, dl, text, width, height);
     } else if (visibility.game_hud && w.customizer && w.customizer->open () &&
                w.customization) {
       w.customizer->draw (hud, dl, text, width, height, *w.customization);

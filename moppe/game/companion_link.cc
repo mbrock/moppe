@@ -176,7 +176,7 @@ namespace moppe::game {
       FleetPoses last_fleet {};
       FleetEquip last_equip {};
       std::optional<PlayerCustomization> last_customization;
-      std::uint16_t seen_fleet_mask = 0;
+      std::uint32_t seen_fleet_mask = 0;
     };
 
     std::unique_ptr<PeerTransport> transport;
@@ -238,44 +238,38 @@ namespace moppe::game {
       return false;
     }
 
-    std::uint16_t choose_fleet_mask (const CompanionSnapshot& snapshot,
+    std::uint32_t choose_fleet_mask (const CompanionSnapshot& snapshot,
                                      bool force_full) {
       if (force_full || !has_last_sent || full_sync_needed > 0) {
         if (full_sync_needed > 0)
           --full_sync_needed;
         return all_machines_mask;
       }
-      std::uint16_t mask = 0;
+      std::uint32_t mask = 0;
       if (const std::optional<Machine> driven = driven_machine (snapshot.mode))
-        mask |=
-          static_cast<std::uint16_t> (1u << static_cast<unsigned> (*driven));
+        mask |= (1u << static_cast<unsigned> (*driven));
       if (snapshot.sling_hooked)
-        mask |= static_cast<std::uint16_t> (
-          1u << static_cast<unsigned> (snapshot.sling_load));
+        mask |= (1u << static_cast<unsigned> (snapshot.sling_load));
       for_each_machine_across (
         [&] (Machine m, const auto& now_pose, const auto& prev_pose) {
           if (link_impl::pose_changed (now_pose, prev_pose))
-            mask |=
-              static_cast<std::uint16_t> (1u << static_cast<unsigned> (m));
+            mask |= (1u << static_cast<unsigned> (m));
         },
         snapshot.fleet,
         last_sent_fleet);
       if (link_impl::equip_changed (snapshot.equip.fire_truck,
                                     last_sent_equip.fire_truck))
-        mask |= static_cast<std::uint16_t> (
-          1u << static_cast<unsigned> (Machine::fire_truck));
+        mask |= (1u << static_cast<unsigned> (Machine::fire_truck));
       if (link_impl::equip_changed (snapshot.equip.harvester,
                                     last_sent_equip.harvester))
-        mask |= static_cast<std::uint16_t> (
-          1u << static_cast<unsigned> (Machine::harvester));
+        mask |= (1u << static_cast<unsigned> (Machine::harvester));
       if (link_impl::equip_changed (snapshot.equip.rally_car,
                                     last_sent_equip.rally_car))
-        mask |= static_cast<std::uint16_t> (
-          1u << static_cast<unsigned> (Machine::rally_car));
+        mask |= (1u << static_cast<unsigned> (Machine::rally_car));
       // Always refresh two parked machines round-robin so every machine
       // stays fresh across packet loss within ~0.16 s.
       for (int step = 0; step < 2; ++step) {
-        mask |= static_cast<std::uint16_t> (1u << parked_cursor);
+        mask |= (1u << parked_cursor);
         parked_cursor = (parked_cursor + 1) % machine_count;
       }
       return mask;
@@ -373,7 +367,7 @@ namespace moppe::game {
       (!state.transport->named_endpoint ().has_value () || !active);
 
     const bool send_full = !active || should_call || !state.introduced.empty ();
-    const std::uint16_t chosen_mask =
+    const std::uint32_t chosen_mask =
       state.choose_fleet_mask (snapshot, send_full);
 
     // Send customization on full syncs, on change, or at a ~1 Hz heartbeat so
@@ -461,9 +455,8 @@ namespace moppe::game {
     // the wire stays well below the 1,200-byte UDP MTU even with full picks,
     // felled trees, equipment, and customization.
     if (chosen_mask == all_machines_mask) {
-      constexpr std::uint16_t half_a = 0x007Fu;
-      constexpr std::uint16_t half_b =
-        static_cast<std::uint16_t> (all_machines_mask & ~half_a);
+      constexpr std::uint32_t half_a = 0x00FFu;
+      constexpr std::uint32_t half_b = all_machines_mask & ~half_a;
       CompanionSnapshot first = snapshot;
       first.sequence = state.sequence++;
       first.fleet_mask = half_a;
