@@ -1,15 +1,19 @@
 #include <moppe/correct_math.hh>
+#include <moppe/game/generated_world.hh>
 #include <moppe/game/river_stones.hh>
 
 #include <moppe/gfx/signal.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/river.hh>
 #include <moppe/terrain/torus.hh>
+#include <moppe/terrain/water_view.hh>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace moppe::game {
@@ -91,42 +95,79 @@ namespace moppe::game {
       return -current.numerical_value_ref_in (u::m / u::s)[1] * (u::m / u::s);
     }
 
-    // The ground and the water over it, read at any place.
+    // The ground and the water over it, read at any place: either directly
+    // from full build-time bundles or from play-time GeneratedWorld fields.
     class RiverGround {
     public:
       RiverGround (const map::SurfaceGeometry& surface,
                    const map::SurfaceReadings& readings,
                    const terrain::WaterSheets& water)
-          : m_surface (surface), m_readings (readings), m_water (water),
+          : m_surface (&surface), m_readings (&readings), m_water (&water),
             m_period (plan_extent (surface.domain ().period_x (),
                                    surface.domain ().period_z ())) {}
 
+      explicit RiverGround (const GeneratedWorld& generated)
+          : m_surface (&generated.surface ()), m_generated (&generated),
+            m_water_view (generated.water_view ()),
+            m_period (
+              plan_extent (generated.surface ().domain ().period_x (),
+                           generated.surface ().domain ().period_z ())) {}
+
       terrain::SurfaceElevation ground (const plan_position_t& at) const {
-        return spatial::sample<terrain::surface_elevation> (m_surface,
+        return spatial::sample<terrain::surface_elevation> (*m_surface,
                                                             river_probe (at));
       }
       terrain::SurfaceElevation level (const plan_position_t& at) const {
-        return spatial::sample<terrain::surface_elevation> (m_water,
-                                                            river_probe (at));
+        if (m_water)
+          return spatial::sample<terrain::surface_elevation> (*m_water,
+                                                              river_probe (at));
+        return m_water_view->sample<terrain::surface_elevation> (
+          river_probe (at));
       }
       terrain::ElevationChange depth (const plan_position_t& at) const {
         return level (at) - ground (at);
       }
       speed_t speed (const plan_position_t& at) const {
+        if (m_water)
+          return plan_speed (spatial::sample<terrain::water_velocity> (
+            *m_water, river_probe (at)));
         return plan_speed (
-          spatial::sample<terrain::water_velocity> (m_water, river_probe (at)));
+          m_water_view->sample<terrain::water_velocity> (river_probe (at)));
       }
       terrain::TerrainNormal normal (const plan_position_t& at) const {
-        return spatial::sample<terrain::terrain_normal> (m_surface,
-                                                         river_probe (at));
+        if (m_water)
+          return spatial::sample<terrain::terrain_normal> (*m_surface,
+                                                           river_probe (at));
+        const terrain::TerrainDomain& domain = m_surface->domain ();
+        const meters_t sx = domain.spacing_x ();
+        const meters_t sz = domain.spacing_z ();
+        const meters_t x = x_of (at);
+        const meters_t z = z_of (at);
+        const grade_t dx = quantity_cast<grade> (
+          quantity_cast<isq::length> (ground (plan_position (x + sx, z)) -
+                                      ground (plan_position (x - sx, z))) /
+          (2.0f * sx));
+        const grade_t dz = quantity_cast<grade> (
+          quantity_cast<isq::length> (ground (plan_position (x, z + sz)) -
+                                      ground (plan_position (x, z - sz))) /
+          (2.0f * sz));
+        return normalized (Vec3 (-dx.numerical_value_in (one),
+                                 1.0f,
+                                 -dz.numerical_value_in (one))) *
+               terrain::terrain_normal[one];
       }
       terrain::TrailInfluence trail (const plan_position_t& at) const {
-        return spatial::sample<map::trail_influence> (m_readings,
-                                                      river_probe (at));
+        if (m_readings)
+          return spatial::sample<map::trail_influence> (*m_readings,
+                                                        river_probe (at));
+        return m_generated->reading<map::trail_influence> (river_probe (at));
       }
       terrain::HomeBaseInfluence home (const plan_position_t& at) const {
-        return spatial::sample<map::home_base_influence> (m_readings,
-                                                          river_probe (at));
+        if (m_readings)
+          return spatial::sample<map::home_base_influence> (*m_readings,
+                                                            river_probe (at));
+        return m_generated->reading<map::home_base_influence> (
+          river_probe (at));
       }
       plan_position_t wrap (const plan_position_t& at) const {
         return terrain::wrap (at, m_period);
@@ -135,12 +176,89 @@ namespace moppe::game {
       plan_displacement_t apart (const plan_displacement_t& d) const {
         return terrain::minimum_image (d, m_period);
       }
+      plan_extent_t period () const noexcept {
+        return m_period;
+      }
 
     private:
-      const map::SurfaceGeometry& m_surface;
-      const map::SurfaceReadings& m_readings;
-      const terrain::WaterSheets& m_water;
+      const map::SurfaceGeometry* m_surface = nullptr;
+      const map::SurfaceReadings* m_readings = nullptr;
+      const terrain::WaterSheets* m_water = nullptr;
+      const GeneratedWorld* m_generated = nullptr;
+      std::optional<terrain::WaterView> m_water_view;
       plan_extent_t m_period;
+    };
+
+    // Periodic 2D spatial hash for O(1) stepping-stone minimum-spacing checks,
+    // replacing the O(C^2) linear scan over accepted crossings.
+    class CrossingGrid {
+    public:
+      explicit CrossingGrid (plan_extent_t period)
+          : m_cells_x (
+              std::max (1,
+                        static_cast<int> (std::floor (
+                          (plan_value (period).x () * u::m / stepping_spacing)
+                            .numerical_value_in (one))))),
+            m_cells_z (
+              std::max (1,
+                        static_cast<int> (std::floor (
+                          (plan_value (period).z () * u::m / stepping_spacing)
+                            .numerical_value_in (one))))),
+            m_cell_x (plan_value (period).x () * u::m /
+                      static_cast<float> (m_cells_x)),
+            m_cell_z (plan_value (period).z () * u::m /
+                      static_cast<float> (m_cells_z)) {}
+
+      bool near_any (const RiverGround& ground,
+                     const plan_position_t& at) const {
+        const auto [cx, cz] = cell_of (ground.wrap (at));
+        const square_meters_t limit2 = stepping_spacing * stepping_spacing;
+        for (int dz = -1; dz <= 1; ++dz) {
+          const int nz = terrain::wrap_index (cz + dz, m_cells_z);
+          for (int dx = -1; dx <= 1; ++dx) {
+            const int nx = terrain::wrap_index (cx + dx, m_cells_x);
+            const auto it = m_buckets.find (key (nx, nz));
+            if (it == m_buckets.end ())
+              continue;
+            for (const plan_position_t& other : it->second) {
+              const plan_displacement_t d = ground.apart (at - other);
+              if (x_of (d) * x_of (d) + z_of (d) * z_of (d) < limit2)
+                return true;
+            }
+          }
+        }
+        return false;
+      }
+
+      void insert (const RiverGround& ground, const plan_position_t& at) {
+        const auto [cx, cz] = cell_of (ground.wrap (at));
+        m_buckets[key (cx, cz)].push_back (at);
+      }
+
+    private:
+      static std::uint64_t key (int cx, int cz) noexcept {
+        return (static_cast<std::uint64_t> (static_cast<std::uint32_t> (cx))
+                << 32) |
+               static_cast<std::uint32_t> (cz);
+      }
+
+      std::pair<int, int> cell_of (const plan_position_t& wrapped) const {
+        const int cx = terrain::wrap_index (
+          static_cast<int> (
+            std::floor ((x_of (wrapped) / m_cell_x).numerical_value_in (one))),
+          m_cells_x);
+        const int cz = terrain::wrap_index (
+          static_cast<int> (
+            std::floor ((z_of (wrapped) / m_cell_z).numerical_value_in (one))),
+          m_cells_z);
+        return { cx, cz };
+      }
+
+      int m_cells_x = 1;
+      int m_cells_z = 1;
+      meters_t m_cell_x {};
+      meters_t m_cell_z {};
+      std::unordered_map<std::uint64_t, std::vector<plan_position_t>> m_buckets;
     };
 
     // A metre of river: where its centreline runs and what the water there
@@ -1050,18 +1168,11 @@ namespace moppe::game {
       std::ranges::stable_sort (candidates, [] (const auto& a, const auto& b) {
         return a.score > b.score;
       });
-      std::vector<plan_position_t> crossed;
+      CrossingGrid crossed (ground.period ());
       for (const CrossingSite& candidate : candidates) {
         std::vector<RiverSection>& sections = surveys[candidate.reach];
         const RiverSection& section = sections[candidate.index];
-        const bool near =
-          std::ranges::any_of (crossed, [&] (const plan_position_t& at) {
-            const plan_displacement_t d =
-              ground.apart (section.centreline - at);
-            return x_of (d) * x_of (d) + z_of (d) * z_of (d) <
-                   stepping_spacing * stepping_spacing;
-          });
-        if (near)
+        if (crossed.near_any (ground, section.centreline))
           continue;
         StoneLayer layer (ground, laid[candidate.reach]);
         if (!lay_stepping_stones (
@@ -1071,7 +1182,7 @@ namespace moppe::game {
                             static_cast<std::uint32_t> (candidate.index),
                             0x5e9u)))
           continue;
-        crossed.push_back (section.centreline);
+        crossed.insert (ground, section.centreline);
         // Keep the way clear for a couple of metres up and down stream.
         const auto clear = static_cast<std::size_t> (
           (2.0f * u::m / river_step).numerical_value_in (one));
@@ -1103,6 +1214,86 @@ namespace moppe::game {
       stones.crossings.insert (stones.crossings.end (),
                                reach.crossings.begin (),
                                reach.crossings.end ());
+    }
+    return stones;
+  }
+
+  RiverStones
+  plan_river_stones_for_reaches (const GeneratedWorld& generated,
+                                 std::uint32_t seed,
+                                 std::span<const std::uint32_t> reach_ids) {
+    RiverStones stones;
+    if (reach_ids.empty ())
+      return stones;
+    const terrain::RiverNetwork& rivers = generated.rivers ();
+    const std::size_t reach_count = rivers.reaches.size ();
+    const RiverGround ground (generated);
+    const auto reach_identity = [seed] (std::size_t r) {
+      return lattice_hash (static_cast<std::uint32_t> (r), 0x7e1u, seed);
+    };
+
+    // Survey only the requested reaches plus any unique downstream reaches
+    // needed for confluence bars.
+    std::unordered_map<std::uint32_t, std::vector<RiverSection>> surveys;
+    surveys.reserve (reach_ids.size () * 2);
+    for (const std::uint32_t r : reach_ids) {
+      if (r >= reach_count)
+        continue;
+      if (!surveys.contains (r))
+        surveys.emplace (r, survey_reach (rivers.reaches[r], ground));
+      const terrain::RiverReachId below = rivers.reaches[r].downstream_reach;
+      if (below != terrain::RiverReach::no_id && below.value < reach_count &&
+          !surveys.contains (below.value))
+        surveys.emplace (below.value,
+                         survey_reach (rivers.reaches[below.value], ground));
+    }
+
+    std::vector<CrossingSite> candidates;
+    for (const std::uint32_t r : reach_ids) {
+      if (r >= reach_count)
+        continue;
+      find_crossings (ground, surveys[r], r, reach_identity (r), candidates);
+    }
+    std::ranges::stable_sort (candidates, [] (const auto& a, const auto& b) {
+      return a.score > b.score;
+    });
+    CrossingGrid crossed (ground.period ());
+    StoneLayer layer (ground, stones);
+    for (const CrossingSite& candidate : candidates) {
+      std::vector<RiverSection>& sections =
+        surveys[static_cast<std::uint32_t> (candidate.reach)];
+      const RiverSection& section = sections[candidate.index];
+      if (crossed.near_any (ground, section.centreline))
+        continue;
+      if (!lay_stepping_stones (
+            layer,
+            section,
+            lattice_hash (reach_identity (candidate.reach),
+                          static_cast<std::uint32_t> (candidate.index),
+                          0x5e9u)))
+        continue;
+      crossed.insert (ground, section.centreline);
+      const auto clear = static_cast<std::size_t> (
+        (2.0f * u::m / river_step).numerical_value_in (one));
+      for (std::size_t i = candidate.index > clear ? candidate.index - clear
+                                                   : 0;
+           i <= std::min (sections.size () - 1, candidate.index + clear);
+           ++i)
+        sections[i].crossing = true;
+    }
+
+    for (const std::uint32_t r : reach_ids) {
+      if (r >= reach_count)
+        continue;
+      const std::vector<RiverSection>& sections = surveys[r];
+      lay_steps (layer, sections, reach_identity (r));
+      lay_bed (layer, sections, reach_identity (r));
+      lay_bars (layer, sections, reach_identity (r));
+      lay_great_rocks (layer, sections, reach_identity (r));
+      const terrain::RiverReachId below = rivers.reaches[r].downstream_reach;
+      if (below != terrain::RiverReach::no_id && below.value < reach_count)
+        lay_confluence_bar (
+          layer, sections, surveys[below.value], reach_identity (r));
     }
     return stones;
   }

@@ -155,6 +155,8 @@ namespace moppe::game {
     int m_tiles_x = 0;
     int m_tiles_z = 0;
     std::unordered_map<std::uint64_t, std::vector<BoulderSite>> m_river_tiles;
+    std::unordered_map<std::uint64_t, std::vector<std::uint32_t>>
+      m_tile_reaches;
     std::unordered_map<std::uint64_t, ResidentTile> m_resident_tiles;
     std::unordered_set<std::uint64_t> m_physics_tiles;
     std::size_t m_boulder_count = 0;

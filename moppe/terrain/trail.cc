@@ -532,17 +532,20 @@ namespace moppe::terrain {
       const int source_width = static_cast<int> (source.width ());
       const int source_height = static_cast<int> (source.height ());
       constexpr meters_t planning_spacing = 16.0f * u::m;
+      // Keep the trail planning grid within 2048 cells per side so 40–160 km
+      // worlds stay within bounded memory while 10–20 km stay at 16 m.
+      constexpr int max_planning_side = 2048;
       const int width = std::clamp (static_cast<int> (std::round (in_one (
                                       static_cast<float> (source_width) *
                                       source.spacing_x () / planning_spacing))),
                                     std::min (8, source_width),
-                                    source_width);
+                                    std::min (source_width, max_planning_side));
       const int height =
         std::clamp (static_cast<int> (std::round (
                       in_one (static_cast<float> (source_height) *
                               source.spacing_z () / planning_spacing))),
                     std::min (8, source_height),
-                    source_height);
+                    std::min (source_height, max_planning_side));
       const std::size_t node_count = static_cast<std::size_t> (width) * height;
       PlanningGrid grid {
         .domain = domain,
@@ -1153,7 +1156,7 @@ namespace moppe::terrain {
             std::numeric_limits<std::uint32_t>::max ())
           throw std::overflow_error (
             "planning grid exceeds 32-bit state space");
-        heap.reserve (node_count / 4);
+        heap.reserve (std::min<std::size_t> (node_count / 4, 65536));
       }
 
       std::uint32_t next_node_generation () {
@@ -1870,7 +1873,7 @@ namespace moppe::terrain {
       throw std::invalid_argument (
         "trail network readings do not match terrain");
 
-    const PlanningGrid planner =
+    PlanningGrid planner =
       planning_grid (grid, elevations, drainage, flood, parameters);
     std::optional<CoarseCircuitPlan> chosen;
     std::vector<CellIndex> chosen_cells;
@@ -1884,8 +1887,18 @@ namespace moppe::terrain {
     std::vector<SiteExploration> site_results (sites.size ());
     const std::size_t planner_nodes =
       static_cast<std::size_t> (planner.width) * planner.height;
+    // Bound concurrent SearchWorkspaces to ~1 GiB total so 40–160 km worlds
+    // never spike multi-gigabyte per-thread state tables while 10 km keeps
+    // full thread width.
+    const std::size_t bytes_per_workspace =
+      planner_nodes * (static_cast<std::size_t> (states_per_node) *
+                         sizeof (SearchWorkspace::State) +
+                       sizeof (SearchWorkspace::NodeCache) + 4);
+    constexpr std::size_t workspace_budget = std::size_t { 1024 } * 1024 * 1024;
+    const std::size_t memory_threads = std::max<std::size_t> (
+      1, workspace_budget / std::max<std::size_t> (1, bytes_per_workspace));
     const std::size_t site_threads =
-      std::min (parallel_width (), sites.size ());
+      std::min ({ parallel_width (), sites.size (), memory_threads });
     const auto run_site = [&] (std::size_t index, SearchWorkspace& workspace) {
       try {
         site_results[index].expedition =
@@ -1983,6 +1996,19 @@ namespace moppe::terrain {
                                         source_cell (far),
                                         source_cell (right) },
                      .circuit = std::move (chosen_cells) };
+
+    // Release the planning lattice and its edge table before allocating the
+    // full-resolution trail influence and earthwork fields.
+    planner.edges.clear ();
+    planner.edges.shrink_to_fit ();
+    planner.node_elevation.clear ();
+    planner.node_elevation.shrink_to_fit ();
+    planner.node_wet.clear ();
+    planner.node_wet.shrink_to_fit ();
+    planner.node_valley_term.clear ();
+    planner.node_valley_term.shrink_to_fit ();
+    planner.node_chart_edge.clear ();
+    planner.node_chart_edge.shrink_to_fit ();
 
     spatial::LargeVector<TrailInfluence> influence (
       count, 0.0f * trail_influence[one]);

@@ -646,6 +646,7 @@ namespace moppe::game {
   void BoulderLandscape::set_river_stones (RiverStones river,
                                            spatial_extent_t period) {
     m_river_tiles.clear ();
+    m_tile_reaches.clear ();
     m_period = period;
     const meters_t width = extent_value (period)[0] * u::m;
     const meters_t depth = extent_value (period)[2] * u::m;
@@ -1032,6 +1033,14 @@ namespace moppe::game {
         river_it != m_river_tiles.end ()) {
       for (const BoulderSite& site : river_it->second)
         accept_site (site);
+    } else if (const auto reaches_it =
+                 m_tile_reaches.find (tile_key (wx_tile, wz_tile));
+               reaches_it != m_tile_reaches.end ()) {
+      const RiverStones tile_river = plan_river_stones_for_reaches (
+        generated, m_ctx.seed ^ 0x51e7u, reaches_it->second);
+      for (const BoulderSite& site : tile_river.sites)
+        if (owns_point (plan (site.centre)))
+          accept_site (site);
     }
   }
 
@@ -1042,6 +1051,7 @@ namespace moppe::game {
     MOPPE_PROFILE_ZONE ("BoulderLandscape::begin_streaming");
     m_streaming = true;
     m_ctx = ctx;
+    m_tile_reaches.clear ();
     m_resident_tiles.clear ();
     m_physics_tiles.clear ();
     m_colliders.clear ();
@@ -1061,10 +1071,46 @@ namespace moppe::game {
       std::max (1,
                 static_cast<int> (std::ceil (
                   (depth / boulder_tile_target).numerical_value_in (one))));
-    renderer.begin_boulder_tiles (m_period, m_tiles_x, m_tiles_z);
-
     const meters_t tile_w = width / static_cast<float> (m_tiles_x);
     const meters_t tile_d = depth / static_cast<float> (m_tiles_z);
+    if (m_river_tiles.empty ()) {
+      constexpr meters_t reach_margin = 36.0f * u::m;
+      const auto& reaches = ctx.generated->rivers ().reaches;
+      for (std::size_t r = 0; r < reaches.size (); ++r) {
+        const auto& pts = reaches[r].alignment.points;
+        if (pts.size () < 2)
+          continue;
+        const auto rid = static_cast<std::uint32_t> (r);
+        for (std::size_t i = 1; i < pts.size (); ++i) {
+          const plan_position_t a = pts[i - 1].place;
+          const plan_position_t b = pts[i].place;
+          const meters_t x0 = std::min (x_of (a), x_of (b)) - reach_margin;
+          const meters_t x1 = std::max (x_of (a), x_of (b)) + reach_margin;
+          const meters_t z0 = std::min (z_of (a), z_of (b)) - reach_margin;
+          const meters_t z1 = std::max (z_of (a), z_of (b)) + reach_margin;
+          const int tx0 = static_cast<int> (
+            std::floor ((x0 / tile_w).numerical_value_in (one)));
+          const int tx1 = std::min (tx0 + m_tiles_x - 1,
+                                    static_cast<int> (std::floor (
+                                      (x1 / tile_w).numerical_value_in (one))));
+          const int tz0 = static_cast<int> (
+            std::floor ((z0 / tile_d).numerical_value_in (one)));
+          const int tz1 = std::min (tz0 + m_tiles_z - 1,
+                                    static_cast<int> (std::floor (
+                                      (z1 / tile_d).numerical_value_in (one))));
+          for (int tz = tz0; tz <= tz1; ++tz) {
+            const int wz = terrain::wrap_index (tz, m_tiles_z);
+            for (int tx = tx0; tx <= tx1; ++tx) {
+              const int wx = terrain::wrap_index (tx, m_tiles_x);
+              auto& bucket = m_tile_reaches[tile_key (wx, wz)];
+              if (bucket.empty () || bucket.back () != rid)
+                bucket.push_back (rid);
+            }
+          }
+        }
+      }
+    }
+    renderer.begin_boulder_tiles (m_period, m_tiles_x, m_tiles_z);
     const plan_position_t at = plan (focus);
     const int cx =
       terrain::wrap_index (static_cast<int> (std::floor (

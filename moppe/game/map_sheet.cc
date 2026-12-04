@@ -607,10 +607,20 @@ namespace moppe::game {
       1, static_cast<int> (std::lround (ratio (period_x / kilometre))));
     const int down_km = std::max (
       1, static_cast<int> (std::lround (ratio (period_z / kilometre))));
+    int tick_step_km = 1;
+    for (const int step_km : { 1, 2, 5, 10, 20 }) {
+      tick_step_km = step_km;
+      if (static_cast<float> (step_km) * kilometre * scale >= 24.0f * u::pt)
+        break;
+    }
     const TextStyle figure = style (9.5f * u::pt, map_ink);
-    for (int k = static_cast<int> (std::ceil (ratio (west / kilometre)));
+    const int first_kx =
+      static_cast<int> (std::ceil (
+        ratio (west / (static_cast<float> (tick_step_km) * kilometre)))) *
+      tick_step_km;
+    for (int k = first_kx;
          static_cast<float> (k) * 1000.0f * u::m <= west + span;
-         ++k) {
+         k += tick_step_km) {
       const points_t x =
         map_x + (static_cast<float> (k) * 1000.0f * u::m - west) * scale;
       if (x < map_x + 8.0f * u::pt || x > map_x + side - 8.0f * u::pt)
@@ -625,9 +635,13 @@ namespace moppe::game {
                     figure,
                     TextAlign::Center);
     }
-    for (int k = static_cast<int> (std::ceil (ratio (north / kilometre)));
+    const int first_kz =
+      static_cast<int> (std::ceil (
+        ratio (north / (static_cast<float> (tick_step_km) * kilometre)))) *
+      tick_step_km;
+    for (int k = first_kz;
          static_cast<float> (k) * 1000.0f * u::m <= north + span_z;
-         ++k) {
+         k += tick_step_km) {
       const points_t y =
         map_y + (static_cast<float> (k) * 1000.0f * u::m - north) * scale;
       if (y < map_y + 8.0f * u::pt || y > map_y + side - 8.0f * u::pt)
@@ -922,9 +936,10 @@ namespace moppe::game {
                 style (10.0f * u::pt, map_ink));
 
     // The scale: two lengths of a round number, the first halved.
-    const meters_t nice[] = { 50.0f * u::m,  100.0f * u::m, 200.0f * u::m,
-                              250.0f * u::m, 500.0f * u::m, 1000.0f * u::m,
-                              2000.0f * u::m };
+    const meters_t nice[] = { 50.0f * u::m,   100.0f * u::m,  200.0f * u::m,
+                              250.0f * u::m,  500.0f * u::m,  1000.0f * u::m,
+                              2000.0f * u::m, 5000.0f * u::m, 10000.0f * u::m,
+                              20000.0f * u::m };
     meters_t unit = nice[0];
     for (const meters_t candidate : nice)
       if (2.0f * candidate <= 0.30f * span)

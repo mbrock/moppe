@@ -333,38 +333,10 @@ namespace moppe {
 
     void MoppeGame::scatter_boulders () {
       MOPPE_PROFILE_ZONE ("startup.scatter_boulders");
-      const auto start = std::chrono::steady_clock::now ();
-      RiverStones river =
-        plan_river_stones (surface (),
-                           generated_world ().readings (),
-                           generated_world ().water_surface (),
-                           generated_world ().rivers (),
-                           (recipe ().seed ().value ^ 0x6b0d1e55U) ^ 0x51e7u);
-      std::cerr << "moppe: river stones: " << river.sites.size () << " in "
-                << std::chrono::duration_cast<std::chrono::milliseconds> (
-                     std::chrono::steady_clock::now () - start)
-                     .count ()
-                << " ms" << std::endl;
-      // Where to cross a river dry-shod, for whoever wants to find one.
-      const position_t spawn = m_spawn_position;
-      const auto nearest = std::ranges::min_element (
-        river.crossings, {}, [&] (const StoneCrossing& crossing) {
-          return plan_distance (crossing.from, spawn);
-        });
-      if (nearest != river.crossings.end ()) {
-        const plan_position_t at = moppe::plan (nearest->from);
-        std::cerr << "moppe: stepping stones: " << river.crossings.size ()
-                  << " crossings, the nearest "
-                  << meters_value (plan_distance (nearest->from, spawn))
-                  << " m from the spawn, at " << meters_value (x_of (at)) << ' '
-                  << meters_value (z_of (at)) << std::endl;
-      }
-      const terrain::TerrainDomain& domain = surface ().domain ();
-      m_boulders.set_river_stones (
-        std::move (river),
-        spatial_extent_in_metres (Vec3 (meters_value (domain.period_x ()),
-                                        0.0f,
-                                        meters_value (domain.period_z ()))));
+      // River stones now stream lazily per boulder tile from play-time river
+      // reaches inside BoulderLandscape::begin_streaming, avoiding eager
+      // multi-million-stone continental planning at startup.
+      m_boulders.set_river_stones ({}, spatial_extent_in_metres (Vec3 ()));
     }
 
     void MoppeGame::grow_mushrooms () {

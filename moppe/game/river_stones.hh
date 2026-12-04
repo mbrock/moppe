@@ -5,9 +5,11 @@
 #include <moppe/terrain/drainage.hh>
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace moppe::game {
+  class GeneratedWorld;
   using BedFineness = quantity<terrain::bed_grain_fineness[one], float>;
   using StrandHeight = quantity<terrain::strand_height[one], float>;
 
@@ -87,6 +89,14 @@ namespace moppe::game {
                      const terrain::WaterSheets& water,
                      const terrain::RiverNetwork& rivers,
                      std::uint32_t seed);
+
+  // Plans river stones for only the listed river reaches using play-time
+  // fields (surface elevation, runtime water view, and packed cover maps),
+  // enabling tile-local streaming without whole-continent stone pre-planning.
+  [[nodiscard]] RiverStones
+  plan_river_stones_for_reaches (const GeneratedWorld& generated,
+                                 std::uint32_t seed,
+                                 std::span<const std::uint32_t> reach_ids);
 }
 
 #endif

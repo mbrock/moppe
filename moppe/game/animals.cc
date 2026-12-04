@@ -434,7 +434,16 @@ namespace moppe::game {
     // hold a group of whichever kind its ground suits best -- moose and
     // roe deer more often near the trailhead, so that the first walk
     // meets some -- and the reindeer keep to the highest of the fell.
-    constexpr meters_t cell = 280.0f * u::m;
+    constexpr meters_t base_cell = 280.0f * u::m;
+    constexpr square_meters_t reference_area = 1.0e8f * u::m * u::m;
+    const square_meters_t world_area =
+      (plan_value (world).x () * u::m) * (plan_value (world).z () * u::m);
+    const scale_factor_t cell_scale =
+      world_area > reference_area
+        ? std::pow (static_cast<float> (world_area / reference_area), 0.25f) *
+            scale_factor[one]
+        : 1.0f * scale_factor[one];
+    const meters_t cell = meters_t (base_cell * cell_scale);
     const int nx = std::max (
       1, static_cast<int> (plan_value (world).x () / meters_value (cell)));
     const int nz = std::max (
