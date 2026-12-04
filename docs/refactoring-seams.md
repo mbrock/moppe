@@ -138,27 +138,33 @@ sixteen cores; five without unity batches) and relinks.
 
 ## NHAL frame encoding
 
-`moppe/nhal/renderer/` implements the single game-shaped `render::Renderer`
-interface over `moppe::nhal::Device` (`docs/nhal.md`), shared across Metal 4
-(macOS, iOS, tvOS), Vulkan (Linux, Windows), Direct3D 12 (Xbox), and WebGPU
-(browser). All world shaders are authored once in Luv's Lisp
-(`moppe/nhal/renderer/shaders/world.lisp`) and lowered by `luv-shaderc` to
-MSL, SPIR-V, DXIL, and WGSL (`WorldShaders` in
-`moppe/nhal/renderer/nhal_renderer.hh`).
+`moppe/renderer/` implements the single game-shaped `render::Renderer`
+interface over the pure GPU HAL in `moppe/nhal/` (`docs/nhal.md`), shared
+across Metal 4 (macOS, iOS, tvOS), Vulkan (Linux, Windows), Direct3D 12
+(Xbox), and WebGPU (browser). All shaders are authored once in Luv's Lisp
+(`moppe/renderer/shaders/core/*.lisp` and `shaders/world/*.lisp`, loaded by
+`shaders/world.lisp`) and lowered by `luv-shaderc` to MSL, SPIR-V, DXIL,
+and WGSL (`WorldShaders` in `moppe/renderer/nhal_renderer.hh`).
 
-The renderer is split by feature into focused translation units
-(`nhal_renderer_frame.cc`, `_shadow.cc`, `_terrain.cc`, `_forest.cc`,
-`_boulders.cc`, `_grass.cc`, `_water.cc`, `_scene.cc`, `_post.cc`, and
-`_capture.cc`) sharing one internal state (`nhal_renderer_impl.hh`). Terrain,
-forest, boulders, grass, water, and actor passes encode into the same
-reversed-Z scene pass in fixed game order before temporal resolve, occlusion,
-shafts, bloom, tonemapping, and the Slug-rendered 2D HUD. No generic render
-graph or scheduling framework is introduced.
+The renderer is split into two strictly layered halves (`world/` → `core/`
+→ `nhal/`):
+
+- **Core (`moppe/renderer/core/`)**: `FrameContext`, `ShadowPass`,
+  `ScenePass`, `PostPass`, `CapturePass`, and shared GPU resources, with
+  zero dependencies on Moppe's world passes or `moppe/terrain/`.
+- **World (`moppe/renderer/world/`)**: `TerrainPass`, `ForestPass`,
+  `BouldersPass`, `GrassPass`, `WaterPass`, and `WorldRenderer` composing
+  both layers to implement `render::Renderer`.
+
+Terrain, forest, boulders, grass, water, and actor passes encode into the
+same reversed-Z scene pass in fixed game order before temporal resolve,
+occlusion, shafts, bloom, tonemapping, and the Slug-rendered 2D HUD. No
+generic render graph or scheduling framework is introduced.
 
 Frame submission, drawable acquisition, per-pass GPU timings
 (`MOPPE_NHAL_TIMINGS=1`), temporal-history reset, and screenshot/capture
-hooks stay in the frame orchestration layer (`nhal_renderer_frame.cc`,
-`nhal_renderer_capture.cc`). `./build/nhal-demo --capture`,
+hooks stay in the core frame and capture passes (`core/frame_context.cc`,
+`core/capture_pass.cc`). `./build/nhal-demo --capture`,
 `./build/moppe-testbed`, and `tools/metal-profile` (`docs/metal-shader-profiling.md`)
 are the integration checks for this seam; portable unit tests alone do not
 exercise the GPU backends.

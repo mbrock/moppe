@@ -15,21 +15,38 @@ its pipelines from.
 
 ## The renderer
 
-`moppe/nhal/renderer/` implements the game's `render::Renderer` over NHAL
-on every platform. Its programs live in one Lisp file, `shaders/world.lisp`,
+`moppe/renderer/` implements the game's `render::Renderer` over the pure
+GPU HAL in `moppe/nhal/` on every platform. It is split into two strictly
+layered halves (`world/` → `core/` → `nhal/`):
+
+- **Core (`moppe/renderer/core/`, `shaders/core/`)**: reusable 3D engine
+  core with zero dependency on Moppe's terrain or world features —
+  `FrameContext` (dynamic resolution, scene/history targets, HZB pyramid,
+  temporal resolve, exposure, present), `ShadowPass` (two-cascade shadow
+  atlas and mesh casters), `ScenePass` (sky, rain, uber draw-list/mesh
+  rendering, deferred glass, Slug world & HUD text), `PostPass` (GTAO,
+  light shafts, bloom, motion blur), and `CapturePass` (PNG screenshots
+  and video frame readback).
+- **World (`moppe/renderer/world/`, `shaders/world/`)**: Moppe's Nordic
+  landscape passes (`TerrainPass`, `ForestPass`, `GrassPass`,
+  `BouldersPass`, `WaterPass`) composed by `WorldRenderer` to implement
+  `render::Renderer`.
+
+Its shaders are authored in Luv's Lisp across `shaders/core/*.lisp` and
+`shaders/world/*.lisp`, assembled by the manifest `shaders/world.lisp`,
 which CMake lowers into `build/nhal-world/` (`moppe_lower_world_shaders`)
 and embeds in each backend's form (`world_shaders_metal.cc`,
 `world_shaders_vulkan.cc`, `world_shaders_webgpu.cc`, by `#embed`;
 `world_shaders_d3d12.cc`, from DXC's headers). The Lisp is also the one list of
-the programs: CMake reads its `define-shader-program` forms and generates the
-stages to lower, the stage code each backend embeds, `WorldShaders`
-(`world_programs.def`), and the reflection headers
-(`world_reflection.hh`), so a new program is written in `world.lisp` and its
-pipeline in `nhal_renderer_pipelines.cc`, and nothing else names it. The
+the programs: CMake reads its `define-shader-program` forms across all
+shader modules and generates the stages to lower, the stage code each
+backend embeds, `WorldShaders` (`world_programs.def`), and the reflection
+headers (`world_reflection.hh`), so a new program is written in its Lisp
+module and its pipeline in its pass class, and nothing else names it. The
 layouts the C++ side must match are Lisp tables too: the streamed vertex's
 words (`*streamed-vertex*`, held to `render::Vertex` by `static_assert`s in
-`nhal_renderer.cc`) and the forest classes' detail steps (`*tree-steps*`,
-which `TreeTopology` reads), each emitted as a header into `build/nhal-world/`.
+`core/resources.cc`) and the forest classes' detail steps (`*tree-steps*`,
+which `ForestPass` reads), each emitted as a header into `build/nhal-world/`.
 A frame draws the scene into a
 half-size RGBA16F colour, RG16F motion, and reversed-Z depth, jittered;
 resolves it temporally into a drawable-size history; then tonemaps into the

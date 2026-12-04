@@ -404,7 +404,7 @@ build, test, and change the code; read this when working on a feature.
   capture, and a recording never shed any: their pictures must not
   follow the machine's speed. `MOPPE_NHAL_TIMINGS=1` reports the
   scene's size with the passes.
-- The forest is the trunk forest (`moppe/nhal/renderer/shaders/world.lisp`):
+- The forest is the trunk forest (`moppe/renderer/shaders/world/forest.lisp`):
   tiered spruce and birch with leaf clumps on branches, at mature-stand
   heights with long clear trunks in closed stands. Autumn reaches the
   uplands first: birch there turns, crown tops first and clump by

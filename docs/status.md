@@ -35,11 +35,13 @@ simulation seams.
   `GameState` checkpoints and renderer-free `step_vehicle_equipment` and
   `stage_demo` seams (`docs/refactoring-seams.md`), and one immutable
   `FrameView` per visible frame.
-- One game-shaped renderer over NHAL (`moppe/nhal/renderer/`), authoring all
-  world shaders once in Luv (`world.lisp`, lowered by `luv-shaderc` to MSL,
-  SPIR-V, DXIL, and WGSL): reversed-Z jittered scene rendering, temporal
-  resolve, shadow cascades, GPU-culled instanced forest/boulders/grass,
-  optical water, bloom, tonemapping, and Slug vector text.
+- One game-shaped renderer (`moppe/renderer/`, layered into reusable
+  `core/` and Moppe-specific `world/` passes) over the pure NHAL GPU HAL
+  (`moppe/nhal/`), authoring all shaders once in Luv (`shaders/core/*.lisp`
+  and `shaders/world/*.lisp`, lowered by `luv-shaderc` to MSL, SPIR-V,
+  DXIL, and WGSL): reversed-Z jittered scene rendering, temporal resolve,
+  shadow cascades, GPU-culled instanced forest/boulders/grass, optical
+  water, bloom, tonemapping, and Slug vector text.
 - Full vehicle fleet and on-foot play: walking, motorcycle, jeep, tractor and
   trailer, caddy, mountain bike, Long John cargo bike, boat, jet ski,
   snowmobile, hang-glider, parachute, pogo stick, helicopter (vehicle sling

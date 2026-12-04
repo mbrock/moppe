@@ -200,9 +200,11 @@
   and fogged (`Renderer::draw_world_text`).
 - `moppe/render/` — the game-shaped renderer API (DrawList immediate mode,
   MeshBuilder-baked meshes, the Renderer interface); no GPU API types.
-  `moppe/nhal/renderer/` implements it over NHAL (`moppe/nhal/`), the one
-  renderer on every platform, with its shaders in Luv's Lisp
-  (`moppe/nhal/renderer/shaders/world.lisp`) lowered by luv-shaderc to MSL,
+  `moppe/renderer/` implements it over the pure GPU HAL in `moppe/nhal/`,
+  layered into a reusable engine core (`moppe/renderer/core/`, `shaders/core/`)
+  and Moppe's world passes (`moppe/renderer/world/`, `shaders/world/`), with
+  its shaders authored in Luv's Lisp (`moppe/renderer/shaders/world.lisp`
+  loading the `core/` and `world/` modules) and lowered by luv-shaderc to MSL,
   HLSL, SPIR-V, and WGSL.
 - `moppe/platform/` — the Game interface, input, assets, speech. `sdl/` is
   the desktop host (macOS and Linux) and the browser's: an SDL3 window, its
