@@ -514,8 +514,12 @@ namespace moppe::terrain {
     std::vector<std::vector<SurfaceElevation>> reach_still (
       rivers.reaches.size ());
     std::vector<std::vector<Section>> reach_sections (rivers.reaches.size ());
+    const meters_t max_section_step =
+      std::max (grid.period_x (), grid.period_z ()) > 40000.0f * u::m
+        ? 4.0f * u::m
+        : 1.0f * u::m;
     const meters_t section_step = std::clamp (
-      0.4f * std::min (spacing_x, spacing_z), 0.5f * u::m, 1.0f * u::m);
+      0.4f * std::min (spacing_x, spacing_z), 0.5f * u::m, max_section_step);
     // Half the five metres a visible river begins at (river.hh).
     const int thread_samples =
       std::max (1,

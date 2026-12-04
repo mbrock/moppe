@@ -142,7 +142,7 @@ MOPPE_TEST (launch_rejects_malformed_command_lines) {
   MOPPE_CHECK (rejects ({ "--graphics-quality" }));
   MOPPE_CHECK (rejects ({ "--graphics-quality", "medium" }));
   MOPPE_CHECK (rejects ({ "--render-scale", "1.1" }));
-  MOPPE_CHECK (rejects ({ "--world-size", "120" }));
+  MOPPE_CHECK (rejects ({ "--world-size", "200" }));
   MOPPE_CHECK (rejects ({ "--terrain-resolution", "1024.5" }));
   MOPPE_CHECK (rejects ({ "--terrain-resolution", "64" }));
   MOPPE_CHECK (rejects ({ "--screenshot" }));

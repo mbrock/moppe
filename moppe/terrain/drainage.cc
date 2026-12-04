@@ -138,11 +138,20 @@ namespace moppe::terrain {
       // corners. Sampling below source-cell spacing makes the visible banks
       // independent of the terrain lattice.
       constexpr float tangent_scale = 0.34f;
+      const float max_period =
+        std::max (grid.period_x ().numerical_value_in (moppe::u::m),
+                  grid.period_z ().numerical_value_in (moppe::u::m));
+      const float max_sample_spacing =
+        max_period > 40000.0f
+          ? 0.4f *
+              std::min ((grid.spacing_x ()).numerical_value_in (moppe::u::m),
+                        (grid.spacing_z ()).numerical_value_in (moppe::u::m))
+          : 2.0f;
       const float sample_spacing = std::clamp (
         0.4f * std::min ((grid.spacing_x ()).numerical_value_in (moppe::u::m),
                          (grid.spacing_z ()).numerical_value_in (moppe::u::m)),
         0.75f,
-        2.0f);
+        std::max (2.0f, max_sample_spacing));
       for (std::size_t segment = 0; segment + 1 < raw.size (); ++segment) {
         const RiverAlignmentPoint& a = raw[segment];
         const RiverAlignmentPoint& b = raw[segment + 1];

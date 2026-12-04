@@ -161,7 +161,7 @@ namespace moppe::game {
         1,
         "<KM>",
         "Make the world this many kilometres across (default 10, range 2.5 to "
-        "80).",
+        "160).",
         [] (LaunchOptions& options,
             const char* const* values,
             std::string& error) {
@@ -169,7 +169,7 @@ namespace moppe::game {
           if (!parse_quantity_option (values[0],
                                       "--world-size",
                                       2.5f * u::km,
-                                      80.0f * u::km,
+                                      160.0f * u::km,
                                       across,
                                       error))
             return false;
