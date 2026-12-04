@@ -431,11 +431,15 @@
          (rise (clamp y-frac 0.0 1.0))
          (bend (* 0.28 (* rise rise)))
          (flutter (* (swizzle v2 :z) 0.28))
-         (current (+ point (wind-offset point bend flutter
-                                        (swizzle camera-position :w))))
-         (previous (+ point (wind-offset point bend flutter
-                                         (swizzle relief :z))))
-         (here-clip (* view-proj (vec4 current 1.0))))
+         (sway-now (wind-offset point bend flutter
+                                (swizzle camera-position :w)))
+         (sway-prev (wind-offset point bend flutter (swizzle relief :z)))
+         (current (+ point sway-now))
+         (current-rel (+ (- root (swizzle camera-position :xyz))
+                         local sway-now))
+         (prev-rel (+ (- root (swizzle previous-camera-position :xyz))
+                      local sway-prev))
+         (here-clip (* view-proj (vec4 current-rel 1.0))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
     (set-output world-position current)
     (set-output surface-normal n-world)
@@ -451,7 +455,7 @@
                                1.0
                                (if (= tree-kind (uint 2)) 2.0 0.0))))
     (set-output here here-clip)
-    (set-output then (* previous-view-proj (vec4 previous 1.0)))))
+    (set-output then (* previous-view-proj (vec4 prev-rel 1.0)))))
 
 ;;; Bark: value noise stretched along the trunk -- deep vertical furrows on
 ;;; a spruce, dark horizontal lenticels on pale birch.
@@ -640,11 +644,12 @@
                    (* forward (* (swizzle v0 :z) r-scale))))
          (point (+ root local))
          (rise (clamp y-frac 0.0 1.0))
-         (swayed (+ point (wind-offset point (* 0.28 (* rise rise))
-                                       (* (swizzle v2 :z) 0.28)
-                                       (swizzle focus :w)))))
+         (sway (wind-offset point (* 0.28 (* rise rise))
+                            (* (swizzle v2 :z) 0.28)
+                            (swizzle focus :w)))
+         (swayed-rel (+ (- root (swizzle focus :xyz)) local sway)))
     (set-output clip-position
-                (clip (* light-view (vec4 swayed 1.0)) (vec2 0.0 0.0)))))
+                (clip (* light-view (vec4 swayed-rel 1.0)) (vec2 0.0 0.0)))))
 
 (define-shader-program forest-shadow
   :vertex forest-shadow-vertex)
@@ -682,9 +687,11 @@
          (conifer (= kind (uint 1)))
          (pine (= kind (uint 2)))
          (fell (= kind (uint 3)))
-         (base (* top (if conifer 0.12 (if pine 0.56 (if fell 0.14 0.44)))))
-         (waist (mix base top (if conifer 0.15 0.5)))
-         (radius (* crown-radius (if conifer 1.05 1.0)))
+         (snag (= kind (uint 4)))
+         (base (* top (if snag 0.04
+                          (if conifer 0.12 (if pine 0.56 (if fell 0.14 0.44))))))
+         (waist (mix base top (if snag 0.45 (if conifer 0.15 0.5))))
+         (radius (* crown-radius (if snag 0.12 (if conifer 1.05 1.0))))
          (corner (float (- vertex-index (uint 2))))
          (turn (* corner 1.0471976))
          (ring (* radius (+ (* (cos turn) right)
@@ -692,9 +699,9 @@
          (along (if (= vertex-index (uint 0)) top
                     (if (= vertex-index (uint 1)) base waist)))
          (out (if (< vertex-index (uint 2)) (vec3 0.0 0.0 0.0) ring))
-         (point (+ root (* along up) out)))
+         (point-rel (+ (- root (swizzle focus :xyz)) (* along up) out)))
     (set-output clip-position
-                (clip (* light-view (vec4 point 1.0)) (vec2 0.0 0.0)))))
+                (clip (* light-view (vec4 point-rel 1.0)) (vec2 0.0 0.0)))))
 
 (define-shader-program forest-far-shadow
   :vertex forest-far-shadow-vertex)
@@ -817,7 +824,8 @@
          (point (leaf-corner now corner scale))
          (previous (leaf-corner before corner scale))
          (amber (plant-hash id (uint 9)))
-         (here-clip (* view-proj (vec4 point 1.0))))
+         (here-clip (* view-proj
+                       (vec4 (- point (swizzle camera-position :xyz)) 1.0))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
     (set-output world-position point)
     (set-output leaf-normal (normalize (cross3 (falling-leaf-across now)
@@ -825,7 +833,10 @@
     (set-output albedo (srgb (mix (vec3 0.95 0.74 0.22) (vec3 0.90 0.46 0.13)
                                   (* amber amber))))
     (set-output here here-clip)
-    (set-output then (* previous-view-proj (vec4 previous 1.0)))))
+    (set-output then
+                (* previous-view-proj
+                   (vec4 (- previous (swizzle previous-camera-position :xyz))
+                         1.0)))))
 
 (define-shader leaves-fragment
     (:stage :fragment

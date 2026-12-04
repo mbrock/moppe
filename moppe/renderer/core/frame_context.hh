@@ -79,8 +79,10 @@ namespace moppe::nhal::core {
         run_bloom,
       Texture bloom_fallback);
 
-    void set_sun_shadow (const Mat4& near_view,
-                         const Mat4& far_view,
+    void set_sun_shadow (const Mat4& near_focus_view,
+                         const Vec3& near_focus,
+                         const Mat4& far_focus_view,
+                         const Vec3& far_focus,
                          float strength,
                          float near_per_metre,
                          float far_per_metre);
@@ -112,8 +114,16 @@ namespace moppe::nhal::core {
     const Mat4& scene_view_proj () const {
       return m_scene_view_proj;
     }
+    const Mat4& scene_view_proj_rel () const {
+      return m_scene_view_proj_rel;
+    }
     const Vec3& scene_eye () const {
       return m_scene_eye;
+    }
+    Vec3 previous_camera () const {
+      return { m_frame_values.previous_camera_position[0],
+               m_frame_values.previous_camera_position[1],
+               m_frame_values.previous_camera_position[2] };
     }
     std::uint32_t frame_index () const {
       return m_frame;
@@ -233,9 +243,11 @@ namespace moppe::nhal::core {
     render::FrameParams m_params {};
     FrameBlock m_frame_values {};
     Transient m_frame_block;
-    Mat4 m_previous_view_proj;
+    Mat4 m_previous_view_proj_rel;
     Mat4 m_scene_view_proj;
+    Mat4 m_scene_view_proj_rel;
     Vec3 m_scene_eye;
+    Vec3 m_previous_camera;
     HzbState m_hzb;
     float m_previous_time = 0;
     std::uint32_t m_frame = 0;

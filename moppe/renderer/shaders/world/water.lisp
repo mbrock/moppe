@@ -233,7 +233,8 @@
          (to-eye (- (swizzle camera-position :xyz) level))
          (sink (if dry (+ 0.05 (* 0.003 (sqrt (dot to-eye to-eye)))) 0.0))
          (position (- level (vec3 0.0 sink 0.0)))
-         (current (* view-proj (vec4 position 1.0))))
+         (current (* view-proj
+                     (vec4 (- position (swizzle camera-position :xyz)) 1.0))))
     (set-output clip-position (clip current (swizzle temporal :zw)))
     (set-output world level)
     (set-output still-y (swizzle still :y))
@@ -766,13 +767,15 @@
          (dither (plant-hash (cell-identity (swizzle fragment :xy)) (uint 71)))
          (scene-uv-scale (swizzle scene-extent :xy))
          (scene-uv-max (- (vec2 1.0 1.0) (/ (vec2 0.5 0.5) (swizzle temporal :xy))))
+         (world-rel (- world (swizzle camera-position :xyz)))
          (march
            (counted-fold (i (if (> worth 0.0) (uint 14) (uint 0))
                           state (vec3 0.0 0.0 0.0)
                           :until (> (swizzle state :z) 0.5))
              (let* ((reach (* (max 0.4 (* 0.012 distance))
                               (expt 2.0 (+ (float i) dither))))
-                    (c (* view-proj (vec4 (+ world (* mirrored reach)) 1.0)))
+                    (c (* view-proj
+                          (vec4 (+ world-rel (* mirrored reach)) 1.0)))
                     (w (max (swizzle c :w) 0.0001))
                     (at (scene-uv c (swizzle temporal :zw)))
                     (off (or (<= (swizzle c :w) 0.0)
@@ -800,7 +803,8 @@
          (bracket
            (counted-fold (j (uint 5) span (swizzle march :xy))
              (let* ((middle (* 0.5 (+ (swizzle span :x) (swizzle span :y))))
-                    (c (* view-proj (vec4 (+ world (* mirrored middle)) 1.0)))
+                    (c (* view-proj
+                          (vec4 (+ world-rel (* mirrored middle)) 1.0)))
                     (at (scene-uv c (swizzle temporal :zw)))
                     (ray-z (/ (swizzle c :z) (max (swizzle c :w) 0.0001)))
                     (scene-z (swizzle (sample-level beneath-depth nearest-clamp
@@ -813,7 +817,7 @@
                    (vec2 (swizzle span :x) middle)
                    (vec2 middle (swizzle span :y))))))
          (met (scene-uv (* view-proj
-                           (vec4 (+ world (* mirrored (swizzle bracket :y)))
+                           (vec4 (+ world-rel (* mirrored (swizzle bracket :y)))
                                  1.0))
                         (swizzle temporal :zw)))
          (border (min (min (swizzle met :x) (- 1.0 (swizzle met :x)))
@@ -1197,7 +1201,9 @@
                                       (swizzle current :y))
                                 interval))
                     lag))
-         (then (* previous-view-proj (vec4 before 1.0)))
+         (then (* previous-view-proj
+                  (vec4 (- before (swizzle previous-camera-position :xyz))
+                        1.0)))
          (sheet-limit (mix 0.28 1.6 running)))
     (when (or (< depth 0.004) (< alpha 0.008) (> above-sheet sheet-limit))
       (discard))

@@ -103,7 +103,7 @@ namespace moppe::nhal::core {
       }
       const render::ShadowCascade& cascade = params.cascades[c];
       shaders::mesh_shadow::Caster caster {};
-      caster.light_view = matrix (cascade.light_view_proj);
+      caster.light_view = matrix (cascade.focus_light_view_proj);
       caster.focus = lanes (position_value (cascade.focus),
                             seconds_value (m_frame.params ().time));
       const Transient caster_block = device.allocate (sizeof caster);
@@ -126,24 +126,31 @@ namespace moppe::nhal::core {
       return 1.0f / (7.75f * cascade.radius.numerical_value_in (u::m));
     };
     const render::ShadowCascade& near = params.cascades[Shadow::near];
-    m_frame.set_sun_shadow (near.light_view_proj,
-                            m_cached_far->light_view_proj,
+    m_frame.set_sun_shadow (near.focus_light_view_proj,
+                            position_value (near.focus),
+                            m_cached_far->focus_light_view_proj,
+                            position_value (m_cached_far->focus),
                             shadow_strength,
                             per_metre (near),
                             per_metre (*m_cached_far));
   }
 
   void ShadowPass::draw_mesh_casters (const Transient& caster_block,
-                                      const Mat4& light) {
+                                      const Mat4& focus_light,
+                                      const Vec3& focus) {
     if (m_casters.empty ())
       return;
     Device& device = m_frame.device ();
     device.set_pipeline (m_mesh);
     for (const Caster& c : m_casters) {
-      if (!c.mesh->bounds.visible (light * c.model))
+      Mat4 rel_model = c.model;
+      rel_model.set (3, 0, c.model.at (3, 0) - focus[0]);
+      rel_model.set (3, 1, c.model.at (3, 1) - focus[1]);
+      rel_model.set (3, 2, c.model.at (3, 2) - focus[2]);
+      if (!c.mesh->bounds.visible (focus_light * rel_model))
         continue;
       shaders::mesh_shadow::Draw draw {};
-      draw.model = matrix (c.model);
+      draw.model = matrix (rel_model);
       draw.previous_model = draw.model;
       const Transient block = device.allocate (sizeof draw);
       std::memcpy (block.data, &draw, sizeof draw);

@@ -192,6 +192,11 @@ namespace moppe::nhal::core {
     m_scene_open = m_scene_begun = m_scene_closed = m_resolved = m_presented =
       false;
     const Mat4 view_proj = params.proj * params.view;
+    Mat4 view_rot = params.view;
+    view_rot.set (3, 0, 0.0f);
+    view_rot.set (3, 1, 0.0f);
+    view_rot.set (3, 2, 0.0f);
+    const Mat4 view_proj_rel = params.proj * view_rot;
     const Vec3& camera = position_value (params.camera_pos);
     const Vec3& sun_dir = direction_value (params.sun_dir);
     const Vec3& sky_sun_dir = direction_value (params.sky_sun_dir);
@@ -199,8 +204,12 @@ namespace moppe::nhal::core {
     // A restarted history restarts the jitter sequence too, so a frame's
     // jitter does not hang on how many frames (the loading screen's among
     // them) came before the cut.
-    if (m_restart)
-      m_previous_view_proj = view_proj, m_previous_time = time, m_frame = 0;
+    if (m_restart) {
+      m_previous_view_proj_rel = view_proj_rel;
+      m_previous_camera = camera;
+      m_previous_time = time;
+      m_frame = 0;
+    }
     const float tan_x = 1.0f / params.proj.at (0, 0);
     const float tan_y = 1.0f / params.proj.at (1, 1);
     const auto& jitter = temporal_jitter[m_frame++ % temporal_jitter.size ()];
@@ -208,9 +217,10 @@ namespace moppe::nhal::core {
     m_frame_reset = m_restart;
 
     FrameBlock frame {};
-    frame.view_proj = matrix (view_proj);
-    frame.previous_view_proj = matrix (m_previous_view_proj);
+    frame.view_proj = matrix (view_proj_rel);
+    frame.previous_view_proj = matrix (m_previous_view_proj_rel);
     frame.camera_position = lanes (camera, time);
+    frame.previous_camera_position = lanes (m_previous_camera, m_previous_time);
     frame.sun_direction =
       lanes (sun_dir, params.cloud_cover.numerical_value_in (one));
     frame.sun_diffuse = linear (params.sun_diffuse);
@@ -251,8 +261,10 @@ namespace moppe::nhal::core {
     upload_frame ();
 
     m_scene_view_proj = view_proj;
+    m_scene_view_proj_rel = view_proj_rel;
     m_scene_eye = camera;
-    m_previous_view_proj = view_proj;
+    m_previous_view_proj_rel = view_proj_rel;
+    m_previous_camera = camera;
     m_previous_time = time;
     m_restart = false;
     return true;
@@ -429,13 +441,22 @@ namespace moppe::nhal::core {
     m_presented = true;
   }
 
-  void FrameContext::set_sun_shadow (const Mat4& near_view,
-                                     const Mat4& far_view,
+  void FrameContext::set_sun_shadow (const Mat4& near_focus_view,
+                                     const Vec3& near_focus,
+                                     const Mat4& far_focus_view,
+                                     const Vec3& far_focus,
                                      float strength,
                                      float near_per_metre,
                                      float far_per_metre) {
-    m_frame_values.sun_view = matrix (near_view);
-    m_frame_values.sun_view_far = matrix (far_view);
+    // Convert focus-relative shadow matrices into camera-relative coordinates
+    // using exact small deltas (camera - focus is < 700 m even in 160+ km
+    // worlds), eliminating float32 cancellation on sun shadow lookups.
+    const Mat4 near_cam =
+      near_focus_view * Mat4::translation (m_scene_eye - near_focus);
+    const Mat4 far_cam =
+      far_focus_view * Mat4::translation (m_scene_eye - far_focus);
+    m_frame_values.sun_view = matrix (near_cam);
+    m_frame_values.sun_view_far = matrix (far_cam);
     m_frame_values.shadow = {
       strength, 1.0f / shadow_size, near_per_metre, far_per_metre
     };
@@ -556,11 +577,11 @@ namespace moppe::nhal::core {
     }
     m_device->end_compute_pass ();
 
-    m_hzb.view_proj = m_scene_view_proj;
+    m_hzb.view_proj = m_scene_view_proj_rel;
     m_hzb.eye = m_scene_eye;
-    m_hzb.cull = { row_length (m_scene_view_proj, 0),
-                   row_length (m_scene_view_proj, 1),
-                   row_length (m_scene_view_proj, 3),
+    m_hzb.cull = { row_length (m_scene_view_proj_rel, 0),
+                   row_length (m_scene_view_proj_rel, 1),
+                   row_length (m_scene_view_proj_rel, 3),
                    0.0f };
     m_hzb.valid = true;
   }

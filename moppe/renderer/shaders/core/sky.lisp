@@ -446,7 +446,7 @@
          (width (max 0.004 (* distance 0.0011)))
          (point (+ (if at-tail tail head) (* across (* width side))))
          (previous (- point (* velocity (- time (swizzle relief :z)))))
-         (here-clip (* view-proj (vec4 point 1.0)))
+         (here-clip (* view-proj (vec4 (- point eye) 1.0)))
          (near-fade (smoothstep 0.6 3.0 distance))
          (far-fade (- 1.0 (smoothstep 14.0 22.0 distance)))
          (light (+ (* (swizzle ambient :xyz) 1.4)
@@ -455,7 +455,10 @@
     (set-output shade (vec4 light (* (swizzle rain :x) 0.22 near-fade far-fade
                                      (if at-tail 0.15 1.0))))
     (set-output here here-clip)
-    (set-output then (* previous-view-proj (vec4 previous 1.0)))))
+    (set-output then
+                (* previous-view-proj
+                   (vec4 (- previous (swizzle previous-camera-position :xyz))
+                         1.0)))))
 
 (define-shader rain-fragment
     (:stage :fragment

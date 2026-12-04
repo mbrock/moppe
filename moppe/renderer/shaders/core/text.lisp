@@ -202,13 +202,15 @@
          ;; past the outline by a fixed number of pixels at whatever size it
          ;; is drawn.  Never by more than an em, should an edge fall behind
          ;; the eye.
+         (eye (swizzle camera-position :xyz))
          (corner-low (+ origin (* axis-x (swizzle low :x))
                         (* axis-y (swizzle low :y))))
-         (low-clip (* view-proj (vec4 corner-low 1.0)))
-         (x-clip (* view-proj (vec4 (+ corner-low
+         (corner-rel (- corner-low eye))
+         (low-clip (* view-proj (vec4 corner-rel 1.0)))
+         (x-clip (* view-proj (vec4 (+ corner-rel
                                        (* axis-x (swizzle span :x)))
                                     1.0)))
-         (y-clip (* view-proj (vec4 (+ corner-low
+         (y-clip (* view-proj (vec4 (+ corner-rel
                                        (* axis-y (swizzle span :y)))
                                     1.0)))
          (lying-per-em
@@ -237,8 +239,11 @@
          (ndc (* screen (* 2.0 (vec2 (/ (swizzle size :y)
                                         (max (swizzle size :x) 1.0))
                                      1.0))))
-         (point-clip (* view-proj (vec4 position 1.0)))
-         (point-then (* previous-view-proj (vec4 position 1.0)))
+         (point-clip (* view-proj (vec4 (- position eye) 1.0)))
+         (point-then (* previous-view-proj
+                        (vec4 (- position
+                                 (swizzle previous-camera-position :xyz))
+                              1.0)))
          (current (if (> standing 0.5) (clip-offset point-clip ndc) point-clip))
          (before (if (> standing 0.5) (clip-offset point-then ndc) point-then)))
     (set-output clip-position (clip current (swizzle temporal :zw)))

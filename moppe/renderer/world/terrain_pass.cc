@@ -819,9 +819,12 @@ namespace moppe::nhal::world {
     const int reach_x = int (std::ceil (reach / chunk_width)) + 1;
     const int reach_z = int (std::ceil (reach / chunk_depth)) + 1;
     auto floor_div = [] (int v, int d) { return v / d - (v % d < 0 ? 1 : 0); };
+    const bool large_world = std::max (t.scale[0], t.scale[2]) > 3.0f;
     const int lod = int (index == render::LocalShadowParams::near
-                           ? render::TerrainLod::Native
-                           : render::TerrainLod::Stride2);
+                           ? (large_world ? render::TerrainLod::Subdivided
+                                          : render::TerrainLod::Native)
+                           : (large_world ? render::TerrainLod::Native
+                                          : render::TerrainLod::Stride2));
     for (int z = centre_z - reach_z; z <= centre_z + reach_z; ++z)
       for (int x = centre_x - reach_x; x <= centre_x + reach_x; ++x) {
         const float dx = (x + 0.5f) * chunk_width - focus[0];

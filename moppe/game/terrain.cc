@@ -325,11 +325,15 @@ namespace moppe {
         };
         const Vec3 centre (narrowed (0), narrowed (1), narrowed (2));
 
-        const Vec3 light_position = centre + sun_dir * (reach * 4.0f);
+        const Vec3 light_offset = sun_dir * (reach * 4.0f);
+        const Vec3 light_position = centre + light_offset;
         const Mat4 view = Mat4::look_at (light_position, centre, light_up);
+        const Mat4 focus_view =
+          Mat4::look_at (light_offset, Vec3 (0.0f, 0.0f, 0.0f), light_up);
         const Mat4 projection = Mat4::ortho (
           -reach, reach, -reach, reach, reach * 0.25f, reach * 8.0f);
         return { .light_view_proj = projection * view,
+                 .focus_light_view_proj = projection * focus_view,
                  .focus = position (centre),
                  .radius = radius };
       }

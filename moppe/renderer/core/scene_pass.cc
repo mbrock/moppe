@@ -123,7 +123,13 @@ namespace moppe::nhal::core {
       m_shadow.record_caster (&m, model);
       return;
     }
-    if (!m.wind && !m.bounds.visible (m_frame.scene_view_proj () * model))
+    Mat4 rel_model = model;
+    const Vec3& eye = m_frame.scene_eye ();
+    rel_model.set (3, 0, model.at (3, 0) - eye[0]);
+    rel_model.set (3, 1, model.at (3, 1) - eye[1]);
+    rel_model.set (3, 2, model.at (3, 2) - eye[2]);
+    if (!m.wind &&
+        !m.bounds.visible (m_frame.scene_view_proj_rel () * rel_model))
       return;
     m_frame.open_scene ();
     Mat4 previous = model;
@@ -330,8 +336,18 @@ namespace moppe::nhal::core {
                              const Transient* streamed_before) {
     Device& device = m_frame.device ();
     shaders::uber::Draw draw {};
-    draw.model = matrix (model);
-    draw.previous_model = matrix (previous);
+    const Vec3& eye = m_frame.scene_eye ();
+    const Vec3 prev_eye = m_frame.previous_camera ();
+    Mat4 model_rel = model;
+    model_rel.set (3, 0, model.at (3, 0) - eye[0]);
+    model_rel.set (3, 1, model.at (3, 1) - eye[1]);
+    model_rel.set (3, 2, model.at (3, 2) - eye[2]);
+    Mat4 previous_rel = previous;
+    previous_rel.set (3, 0, previous.at (3, 0) - prev_eye[0]);
+    previous_rel.set (3, 1, previous.at (3, 1) - prev_eye[1]);
+    previous_rel.set (3, 2, previous.at (3, 2) - prev_eye[2]);
+    draw.model = matrix (model_rel);
+    draw.previous_model = matrix (previous_rel);
     // The normal matrix: the inverse transpose of the model's 3x3.
     float m[3][3];
     for (int c = 0; c < 3; ++c)

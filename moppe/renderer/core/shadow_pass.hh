@@ -45,7 +45,9 @@ namespace moppe::nhal::core {
 
     // The lent meshes' opaque runs: what is blended or glows lets the sun
     // through.
-    void draw_mesh_casters (const Transient& caster_block, const Mat4& light);
+    void draw_mesh_casters (const Transient& caster_block,
+                            const Mat4& focus_light,
+                            const Vec3& focus);
 
   private:
     struct Caster {

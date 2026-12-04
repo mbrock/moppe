@@ -10,9 +10,10 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *frame*
-    '((view-proj :mat4)            ; world to clip, unjittered
-      (previous-view-proj :mat4)   ; last frame's, for motion
+    '((view-proj :mat4)            ; camera-relative to clip, unjittered
+      (previous-view-proj :mat4)   ; last frame's camera-relative, for motion
       (camera-position :vec4)      ; w: seconds
+      (previous-camera-position :vec4) ; last frame's eye; w: previous seconds
       (sun-direction :vec4)        ; toward the sun; w: cloud cover
       (sun-diffuse :vec4)
       (sun-specular :vec4)
@@ -345,9 +346,23 @@
 ;;; across a band so the change of resolution has no seam, and the far
 ;;; one fades out toward its edge so no line marks where shadows end.
 
+(define-shader-function tree-mix (value)
+  (let* ((a (* (logxor value (shift-right value (uint 16))) (uint #x7feb352d)))
+         (b (* (logxor a (shift-right a (uint 15))) (uint #x846ca68b))))
+    (logxor b (shift-right b (uint 16)))))
+
+;;; Integer-hashed world-locked dither strictly inside (0, 1) so large world
+;;; coordinates never overflow float32 trig and near-weight == 0 can never
+;;; select the near cascade.
 (define-shader-function shadow-dither (world)
-  (fract (* (sin (dot (floor (* world 3.0)) (vec3 12.9898 78.233 37.719)))
-            43758.5453)))
+  (let* ((p (floor (* world 3.0)))
+         (ix (uint (int (swizzle p :x))))
+         (iy (uint (int (swizzle p :y))))
+         (iz (uint (int (swizzle p :z))))
+         (h (tree-mix (logxor (* ix (uint #x9e3779b9))
+                              (* iy (uint #x85ebca6b))
+                              (* iz (uint #xc2b2ae35))))))
+    (/ (+ (float (logand h (uint #x00ffffff))) 0.5) 16777216.0)))
 
 ;;; How far from a cascade's centre a point falls: 0 there, 1 at its edge.
 (define-shader-function cascade-edge (at)
@@ -362,24 +377,25 @@
 (define-shader-function sun-cascade-at (near-at far-at world bias shadow)
   (let* ((near-weight (* (- 1.0 (smoothstep 0.86 0.96 (cascade-edge near-at)))
                          (inside-sun-map near-at)))
-         (near (step (shadow-dither world) near-weight))
+         (near (if (> near-weight (shadow-dither world)) 1.0 0.0))
          ;; A far depth scale of zero says the far cascade is off.
          (far-weight (* (- 1.0 (smoothstep 0.75 0.97 (cascade-edge far-at)))
                         (inside-sun-map far-at)
                         (step 0.0000001 (swizzle shadow :w))))
          (at (mix far-at near-at near))
-         ;; The far cascade's texels are metres wide: its bias grows with
-         ;; them.
-         (depth-bias (mix (* (+ bias 3.0) (swizzle shadow :w))
+         ;; The far cascade's texels are 10x wider than the near cascade's, so
+         ;; give it extra slope-scaled bias against acne on steep snow slopes.
+         (depth-bias (mix (* (+ (* bias 1.5) 0.5) (swizzle shadow :w))
                           (* bias (swizzle shadow :z)) near)))
     (make-sun-place
      :at (vec4 (* 0.5 (+ (swizzle at :x) (- 1.0 near))) (swizzle at :y)
                (- (swizzle at :z) depth-bias) near)
      :trust (* (swizzle shadow :x) (mix far-weight 1.0 near)))))
 
-(define-shader-function sun-cascade (world bias near-view far-view shadow)
-  (sun-cascade-at (sun-map-coordinate near-view world)
-                  (sun-map-coordinate far-view world) world bias shadow))
+(define-shader-function sun-cascade (world eye bias near-view far-view shadow)
+  (let* ((rel (- world eye)))
+    (sun-cascade-at (sun-map-coordinate near-view rel)
+                    (sun-map-coordinate far-view rel) world bias shadow)))
 
 ;;; One comparison tap DX, DY texels from a place.  A cascade fills half
 ;;; the atlas's width, so its texels are half as wide in u.
@@ -396,7 +412,8 @@
 ;;; texels apart, already eased to fully lit by the shadow's strength and
 ;;; wherever no cascade reaches.  BIAS is in metres along the light.
 (define-shader-abstraction sun-lit (map compare world bias spread)
-  `(let* ((sun-place (sun-cascade ,world ,bias sun-view sun-view-far shadow))
+  `(let* ((sun-place (sun-cascade ,world (swizzle camera-position :xyz) ,bias
+                                  sun-view sun-view-far shadow))
           (sun-spread ,spread)
           (sun-taps (* 0.25 (+ (shadow-tap ,map ,compare sun-place
                                            (* -1.0 sun-spread)
@@ -412,7 +429,8 @@
 ;;; As SUN-LIT, returning (lit, cascade-trust) so distant canopy attenuation
 ;;; can hand off cleanly where the shadow cascades end.
 (define-shader-abstraction sun-lit-with-trust (map compare world bias spread)
-  `(let* ((sun-place (sun-cascade ,world ,bias sun-view sun-view-far shadow))
+  `(let* ((sun-place (sun-cascade ,world (swizzle camera-position :xyz) ,bias
+                                  sun-view sun-view-far shadow))
           (sun-spread ,spread)
           (sun-taps (* 0.25 (+ (shadow-tap ,map ,compare sun-place
                                            (* -1.0 sun-spread)
@@ -428,7 +446,8 @@
 
 ;;; As SUN-LIT, from a single tap.
 (define-shader-abstraction sun-lit-once (map compare world bias)
-  `(let* ((sun-place (sun-cascade ,world ,bias sun-view sun-view-far shadow)))
+  `(let* ((sun-place (sun-cascade ,world (swizzle camera-position :xyz) ,bias
+                                  sun-view sun-view-far shadow)))
      (mix 1.0 (shadow-tap ,map ,compare sun-place 0.0 0.0)
           (sun-place-trust sun-place))))
 
@@ -442,13 +461,14 @@
 
 ;;; -- noise ----------------------------------------------------------------
 
+;;; Integer-hashed 2D lattice noise: immune to float32 trig overflow at
+;;; 100+ km world coordinates where sin(dot(p, ...)) collapses to bands.
 (define-shader-function hash12 (p)
-  (fract (* (sin (dot p (vec2 127.1 311.7))) 43758.5453)))
-
-(define-shader-function tree-mix (value)
-  (let* ((a (* (logxor value (shift-right value (uint 16))) (uint #x7feb352d)))
-         (b (* (logxor a (shift-right a (uint 15))) (uint #x846ca68b))))
-    (logxor b (shift-right b (uint 16)))))
+  (let* ((ix (uint (int (floor (swizzle p :x)))))
+         (iy (uint (int (floor (swizzle p :y)))))
+         (h (tree-mix (logxor (* ix (uint #x9e3779b9))
+                              (* iy (uint #x85ebca6b))))))
+    (/ (float (logand h (uint #x00ffffff))) 16777216.0)))
 
 (define-shader-function tree-hash (seed lane)
   (/ (float (logand (tree-mix (logxor seed (* lane (uint #x9e3779b9))))

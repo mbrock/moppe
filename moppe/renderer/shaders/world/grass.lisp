@@ -275,8 +275,11 @@
              (horizontal (sqrt (dot across across)))
              (reach (swizzle habitat :x))
              (height (sample-ground-fine heights fine-heights centre lattice))
-             (clip (* view-proj (vec4 (swizzle centre :x) (+ height 0.5)
-                                      (swizzle centre :y) 1.0)))
+             (clip (* view-proj
+                      (vec4 (- (vec3 (swizzle centre :x) (+ height 0.5)
+                                     (swizzle centre :y))
+                               eye)
+                            1.0)))
              (w (swizzle clip :w))
              (margin (+ (* 1.25 w) (* 2.0 tile)))
              (inside (and (< horizontal (+ reach (* 0.75 tile)))
@@ -673,7 +676,8 @@
                                     resolved)
                                tint)))
          (alive (and (< shoot shoots) (> presence 0.001)))
-         (here-clip (* view-proj (vec4 current 1.0))))
+         (here-clip (* view-proj
+                       (vec4 (- current (swizzle camera-position :xyz)) 1.0))))
     (set-output clip-position
                 (if alive (clip here-clip (swizzle temporal :zw))
                     (vec4 0.0 0.0 2.0 1.0)))
@@ -687,7 +691,10 @@
     (set-output petals (if ling (* 0.8 (smoothstep 0.55 1.0 t0)) petal))
     (set-output blade (if flower 0.0 1.0))
     (set-output here here-clip)
-    (set-output then (* previous-view-proj (vec4 previous 1.0)))))
+    (set-output then
+                (* previous-view-proj
+                   (vec4 (- previous (swizzle previous-camera-position :xyz))
+                         1.0)))))
 
 (define-shader grass-fragment
     (:stage :fragment
@@ -873,8 +880,11 @@
          (radius (+ (* 0.72 patch) 0.6))
          (across (- centre (swizzle camera-position :xz)))
          (height (sample-ground heights centre lattice))
-         (clip (* view-proj (vec4 (swizzle centre :x) (+ height 0.3)
-                                  (swizzle centre :y) 1.0)))
+         (clip (* view-proj
+                  (vec4 (- (vec3 (swizzle centre :x) (+ height 0.3)
+                                 (swizzle centre :y))
+                           (swizzle camera-position :xyz))
+                        1.0)))
          (w (swizzle clip :w))
          (visible (and (< index cells)
                        (< (sqrt (dot across across))
@@ -1011,7 +1021,8 @@
          (previous (+ ground-point
                       (vec3 (* (swizzle previous-axis :x) lift 0.24) lift
                             (* (swizzle previous-axis :z) lift 0.24))))
-         (here-clip (* view-proj (vec4 current 1.0))))
+         (here-clip (* view-proj
+                       (vec4 (- current (swizzle camera-position :xyz)) 1.0))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
     (set-output world-position current)
     (set-output ground-position ground-point)
@@ -1026,7 +1037,10 @@
                              (grass-medium-forest-cover grass-here) lift))
     (set-output density-fraction weight)
     (set-output here here-clip)
-    (set-output then (* previous-view-proj (vec4 previous 1.0)))))
+    (set-output then
+                (* previous-view-proj
+                   (vec4 (- previous (swizzle previous-camera-position :xyz))
+                         1.0)))))
 
 ;;; The mean projected leaf area along a ray through a clump, its grazing
 ;;; path capped by the clump's finite width.

@@ -217,7 +217,8 @@
          (seed (boulder-shape-seed b))
          (hue (- (tree-hash seed (uint 30)) 0.5))
          (value (+ 0.86 (* 0.24 (tree-hash seed (uint 31)))))
-         (here-clip (* view-proj (vec4 point 1.0))))
+         (here-clip (* view-proj
+                       (vec4 (- point (swizzle camera-position :xyz)) 1.0))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
     (set-output world-position point)
     (set-output albedo (srgb (* (vec3 (+ 0.56 (* 0.07 hue)) 0.54
@@ -228,7 +229,10 @@
     (set-output rise (+ (* (swizzle p :y) (swizzle (boulder-shape-stretch b) :y))
                         0.4))
     (set-output here here-clip)
-    (set-output then (* previous-view-proj (vec4 point 1.0)))))
+    (set-output then
+                (* previous-view-proj
+                   (vec4 (- point (swizzle previous-camera-position :xyz))
+                         1.0)))))
 
 (define-shader boulders-fragment
     (:stage :fragment
@@ -340,8 +344,9 @@
                                       (swizzle focus :xyz)))))
     (set-output clip-position
                 (clip (* light-view
-                         (vec4 (boulder-world b (rock-corner corners b
-                                                             vertex-index))
+                         (vec4 (- (boulder-world b (rock-corner corners b
+                                                                vertex-index))
+                                  (swizzle focus :xyz))
                                1.0))
                       (vec2 0.0 0.0)))))
 

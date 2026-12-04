@@ -108,6 +108,7 @@ namespace moppe {
     // the focus as a position point and the reach as a length quantity.
     struct ShadowCascade {
       Mat4 light_view_proj;
+      Mat4 focus_light_view_proj;
       position_t focus;
       meters_t radius = 160.0f * u::m;
     };

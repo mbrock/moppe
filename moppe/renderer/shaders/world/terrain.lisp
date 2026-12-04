@@ -497,14 +497,17 @@
           (position (vec3 (swizzle ground-xz :x)
                           (+ elevation (* (+ mantle press) (- 1.0 road-weight)))
                           (swizzle ground-xz :y)))
-          (point (vec4 position 1.0))
-          (current (* view-proj point)))
+          (current (* view-proj
+                      (vec4 (- position (swizzle camera-position :xyz)) 1.0))))
      (set-output clip-position (clip current (swizzle temporal :zw)))
      (set-output world position)
      (set-output surface-normal normal)
      (set-output field-uv (/ grid extent))
      (set-output here current)
-     (set-output then (* previous-view-proj point))))
+     (set-output then
+                 (* previous-view-proj
+                    (vec4 (- position (swizzle previous-camera-position :xyz))
+                          1.0)))))
 
 (define-shader terrain-vertex
     (:stage :vertex
@@ -1828,12 +1831,15 @@
                                             (+ facing 0.35))
                                          -0.75 0.90))))
           (sastrugi-lit (snow-self-shadow xz ,footprint snow-share sun packed))
-          ;; The sun's shadow: a slope-scaled bias against acne on raking
-          ;; ground, combined with long-range mountain horizons and distant
-          ;; canopy closure where the cascades end.
+          ;; The sun's shadow: normal-offset + slope-scaled bias against acne
+          ;; on raking slopes and steep snow bowls, combined with long-range
+          ;; mountain horizons and distant canopy closure where cascades end.
+          (ndotl-sun (max (dot normal sun) 0.0))
+          (shadow-world (+ world
+                           (* normal (+ 0.12 (* 0.45 (- 1.0 ndotl-sun))))))
           (shadow-sample (sun-lit-with-trust
-                           shadow-map shadow-compare world
-                           (+ 0.75 (* 3.1 (- 1.0 (max (dot normal sun) 0.0))))
+                           shadow-map shadow-compare shadow-world
+                           (+ 0.75 (* 3.1 (- 1.0 ndotl-sun)))
                            1.0))
           (taps (swizzle shadow-sample :x))
           (shadow-trust (swizzle shadow-sample :y))
@@ -2283,14 +2289,17 @@
                                                road-across road-shape)
                             relief)
                          (swizzle xz :y)))
-         (point (vec4 position 1.0))
-         (current (* view-proj point)))
+         (current (* view-proj
+                     (vec4 (- position (swizzle camera-position :xyz)) 1.0))))
     (set-output clip-position (clip current (swizzle temporal :zw)))
     (set-output world position)
     (set-output surface-normal (vec3 0.0 1.0 0.0))
     (set-output field-uv (/ xz period))
     (set-output here current)
-    (set-output then (* previous-view-proj point))
+    (set-output then
+                (* previous-view-proj
+                   (vec4 (- position (swizzle previous-camera-position :xyz))
+                         1.0)))
     (set-output lift (mix -1.0 relief built))))
 
 (define-shader road-ribbon-fragment
@@ -2391,9 +2400,12 @@
          (height (if (<= stride 1.0)
                      (ground-height-between heights fine-heights grid extent)
                      (height-at heights grid extent)))
-         (point (vec4 (swizzle ground-xz :x) (* height (swizzle scale :y))
-                      (swizzle ground-xz :y) 1.0)))
-    (set-output clip-position (clip (* light-view point) (vec2 0.0 0.0)))))
+         (point (vec3 (swizzle ground-xz :x) (* height (swizzle scale :y))
+                      (swizzle ground-xz :y))))
+    (set-output clip-position
+                (clip (* light-view
+                         (vec4 (- point (swizzle focus :xyz)) 1.0))
+                      (vec2 0.0 0.0)))))
 
 (define-shader-program terrain-shadow
   :vertex terrain-shadow-vertex)
