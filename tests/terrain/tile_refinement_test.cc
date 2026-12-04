@@ -203,6 +203,48 @@ MOPPE_TEST (tile_refinement_preserves_linear_ramp_with_zero_phase_shift) {
   }
 }
 
+MOPPE_TEST (tile_refinement_stays_bounded_and_spike_free_on_sheer_cliff) {
+  constexpr std::size_t coarse_n = 32;
+  constexpr std::size_t factor = 4;
+  constexpr meters_t spacing = 78.125f * u::m;
+  const TerrainDomain coarse_domain (coarse_n, coarse_n, spacing, spacing);
+  std::vector<SurfaceElevation> coarse_h (coarse_domain.size ());
+  for (std::size_t z = 0; z < coarse_n; ++z)
+    for (std::size_t x = 0; x < coarse_n; ++x) {
+      // Sheer 260 m escarpment & deep slot canyon running right into a tile
+      // corner to stress-test honesty projection against egg-carton spikes.
+      const bool high_plateau = x < 16 && z < 16;
+      const bool canyon = x == 15 || z == 15;
+      const float h = canyon ? 100.0f : (high_plateau ? 360.0f : 100.0f);
+      coarse_h[z * coarse_n + x] = surface_elevation_point (h * u::m);
+    }
+
+  TileRefinementParameters params;
+  params.factor = factor;
+  params.steps = iteration_count (4);
+  params.pin_edges = true;
+  const TileBounds bounds { 0, 0, 16, 16 };
+  const TileRefinementResult tile =
+    refine_tile (coarse_domain, coarse_h, bounds, params);
+
+  MOPPE_CHECK (tile.max_honesty_error < 1e-4f * u::m);
+  MOPPE_CHECK (tile.max_edge_pin_error < 1e-5f * u::m);
+  const std::size_t fine_n = bounds.coarse_width * factor;
+  for (std::size_t z = 0; z < fine_n; ++z)
+    for (std::size_t x = 0; x < fine_n; ++x) {
+      const float m = surface_elevation_value (tile.heights[z * fine_n + x]);
+      MOPPE_CHECK (std::isfinite (m));
+      // Pinned tile-corner cells on a 260 m sheer double escarpment have an
+      // exact mathematical lower bound of ~435 m on the 9 free cells to keep
+      // the 16-cell mean at 360 m; interior cells stay tightly inside the
+      // local 3x3 relief envelope [79.2, 380.8].
+      MOPPE_CHECK (m >= 75.0f && m <= 440.0f);
+      if (x >= factor && z >= factor && x + factor < fine_n &&
+          z + factor < fine_n)
+        MOPPE_CHECK (m >= 75.0f && m <= 385.0f);
+    }
+}
+
 MOPPE_TEST (tile_refinement_experiment_2_ground_truth_fidelity) {
   // Large-World Experiment 2 (docs/large-world.md):
   // Generate a fine-resolution 625 m x 625 m patch at 2.44140625 m spacing
