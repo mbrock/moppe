@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <numeric>
@@ -538,7 +539,7 @@ namespace moppe::terrain {
     if (!(ratio > 1.0 * scale_factor[one]))
       return 0;
     const ScaleF64 scaled =
-      std::log2 (ratio.numerical_value_in (one)) * 10.0 * scale_factor[one];
+      cr::log2 (ratio.numerical_value_in (one)) * 10.0 * scale_factor[one];
     return static_cast<std::uint8_t> (
       std::clamp (std::lround (scaled.numerical_value_in (one)), 1l, 255l));
   }
@@ -745,6 +746,26 @@ namespace moppe::terrain {
     }
 
     std::vector<std::uint32_t> order (count);
+    std::vector<std::uint32_t> sort_scratch (count);
+    std::vector<std::uint32_t> sort_key (count);
+    // Areas repeat across cells (every headwater cell has one cell's), and
+    // the correctly rounded pow is dear, the more so in WebAssembly, which
+    // emulates its fma: a small direct-mapped memo of area^exponent.
+    constexpr std::size_t pow_memo_size = 4096;
+    std::vector<std::uint64_t> pow_memo_key (pow_memo_size, ~std::uint64_t {});
+    std::vector<double> pow_memo_value (pow_memo_size);
+    const double area_exponent =
+      static_cast<double> (parameters.area_exponent.numerical_value_in (one));
+    const auto area_power = [&] (double growth) {
+      const std::uint64_t bits = std::bit_cast<std::uint64_t> (growth);
+      const std::size_t slot =
+        ((bits * 0x9e3779b97f4a7c15ull) >> 52) & (pow_memo_size - 1);
+      if (pow_memo_key[slot] != bits) {
+        pow_memo_key[slot] = bits;
+        pow_memo_value[slot] = cr::pow (growth, area_exponent);
+      }
+      return pow_memo_value[slot];
+    };
     std::vector<std::int32_t> receiver (count, -1);
     std::vector<meters_t> receiver_run (count, fine_dx);
     std::vector<square_meters_t> area (count, fine_cell_area);
@@ -800,14 +821,27 @@ namespace moppe::terrain {
         }
 
       // 2b. Accumulate upstream contributing area from highest to lowest.
+      // Highest first, ties by index: a stable radix sort of the indices
+      // by descending height gives that order, at a fraction of a
+      // comparison sort's cost.
+      for (std::size_t i = 0; i < count; ++i) {
+        // + 0 folds -0 into +0, which compare equal.
+        const float h = surface_elevation_value (heights[i]) + 0.0f;
+        std::uint32_t bits = std::bit_cast<std::uint32_t> (h);
+        bits = (bits & 0x80000000u) ? ~bits : (bits | 0x80000000u);
+        sort_key[i] = ~bits;
+      }
       std::iota (order.begin (), order.end (), 0u);
-      std::sort (order.begin (),
-                 order.end (),
-                 [&heights] (std::uint32_t a, std::uint32_t b) {
-                   if (heights[a] != heights[b])
-                     return heights[a] > heights[b];
-                   return a < b;
-                 });
+      for (int shift = 0; shift < 32; shift += 8) {
+        std::array<std::uint32_t, 257> start {};
+        for (const std::uint32_t cell : order)
+          ++start[((sort_key[cell] >> shift) & 0xffu) + 1];
+        for (std::size_t b = 1; b < start.size (); ++b)
+          start[b] += start[b - 1];
+        for (const std::uint32_t cell : order)
+          sort_scratch[start[(sort_key[cell] >> shift) & 0xffu]++] = cell;
+        order.swap (sort_scratch);
+      }
       for (std::size_t i = 0; i < count; ++i)
         area[i] = fine_cell_area + perimeter_inflow[i];
       for (const std::uint32_t cell : order) {
@@ -831,9 +865,7 @@ namespace moppe::terrain {
           quantity_cast<scale_factor> (area[cell] / parameters.reference_area);
         const auto incision_velocity =
           static_cast<double> (erodibility[cell].numerical_value_in (one)) *
-          cr::pow (area_growth.numerical_value_in (one),
-                   static_cast<double> (
-                     parameters.area_exponent.numerical_value_in (one))) *
+          area_power (area_growth.numerical_value_in (one)) *
           parameters.reference_incision_rate;
         const auto implicit_weight =
           dt * (incision_velocity / receiver_run[cell]);
