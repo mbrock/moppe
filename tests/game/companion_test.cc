@@ -1669,3 +1669,105 @@ MOPPE_TEST (corrupt_snapshot_fields_and_oversized_counts_are_refused) {
     MOPPE_CHECK (!decode (bad_cnt));
   }
 }
+
+MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
+  CompanionSnapshot src = companion_test_walker (12.0f, 3.0);
+  src.walker.reset ();
+  const std::uint32_t special_mask =
+    (1u << static_cast<unsigned> (Machine::garbage_truck)) |
+    (1u << static_cast<unsigned> (Machine::timber_truck)) |
+    (1u << static_cast<unsigned> (Machine::x_wing)) |
+    (1u << static_cast<unsigned> (Machine::plane)) |
+    (1u << static_cast<unsigned> (Machine::monster_truck)) |
+    (1u << static_cast<unsigned> (Machine::ice_cream_truck)) |
+    (1u << static_cast<unsigned> (Machine::ufo));
+  src.fleet_mask = special_mask;
+
+  src.equip.garbage_truck = {
+    .lights_on = false,
+    .compacting = true,
+    .compactor_phase = 0.65f * proportion[one],
+  };
+  src.equip.timber_truck = {
+    .lights_on = true,
+    .crane_active = true,
+    .crane_yaw = 0.42f * u::rad,
+    .boom_pitch = -0.31f * u::rad,
+    .log_count = 9,
+  };
+  src.equip.x_wing.attack_position = true;
+  src.equip.x_wing.wings_open = 0.88f * proportion[one];
+  src.equip.plane.lights_on = false;
+  src.equip.plane.smoke_on = true;
+  src.equip.plane.prop_angle = 2.3f * u::rad;
+  src.equip.plane.prop_blur = 0.77f * proportion[one];
+  src.equip.monster_truck = { .lights_on = false, .nitro = true };
+  src.equip.ice_cream_truck.lights_on = true;
+  src.equip.ice_cream_truck.party_on = true;
+  src.equip.ice_cream_truck.cone_spin = 1.9f * u::rad;
+  src.equip.ufo.lights_on = false;
+  src.equip.ufo.beam_on = true;
+  src.equip.ufo.rim_angle = 4.1f * u::rad;
+  src.equip.ufo.beam_power = 0.92f * proportion[one];
+
+  const std::vector<std::uint8_t> bytes = encode (src);
+  const std::optional<CompanionSnapshot> decoded = decode (bytes);
+  MOPPE_CHECK (decoded.has_value ());
+  if (!decoded)
+    return;
+
+  FleetEquip merged {};
+  merge_fleet_equip (merged, decoded->equip, decoded->fleet_mask);
+
+  MOPPE_CHECK (!merged.garbage_truck.lights_on);
+  MOPPE_CHECK (merged.garbage_truck.compacting);
+  MOPPE_CHECK_NEAR (
+    merged.garbage_truck.compactor_phase.numerical_value_in (one),
+    0.65f,
+    1e-4f);
+
+  MOPPE_CHECK (merged.timber_truck.lights_on);
+  MOPPE_CHECK (merged.timber_truck.crane_active);
+  MOPPE_CHECK_NEAR (
+    radians_value (merged.timber_truck.crane_yaw), 0.42f, 1e-3f);
+  MOPPE_CHECK_NEAR (
+    radians_value (merged.timber_truck.boom_pitch), -0.31f, 1e-3f);
+  MOPPE_CHECK (merged.timber_truck.log_count == 9u);
+
+  MOPPE_CHECK (merged.x_wing.attack_position);
+  MOPPE_CHECK_NEAR (
+    merged.x_wing.wings_open.numerical_value_in (one), 0.88f, 1e-4f);
+
+  MOPPE_CHECK (!merged.plane.lights_on);
+  MOPPE_CHECK (merged.plane.smoke_on);
+  MOPPE_CHECK_NEAR (radians_value (merged.plane.prop_angle), 2.3f, 1e-4f);
+  MOPPE_CHECK_NEAR (
+    merged.plane.prop_blur.numerical_value_in (one), 0.77f, 1e-4f);
+
+  MOPPE_CHECK (!merged.monster_truck.lights_on);
+  MOPPE_CHECK (merged.monster_truck.nitro);
+
+  MOPPE_CHECK (merged.ice_cream_truck.lights_on);
+  MOPPE_CHECK (merged.ice_cream_truck.party_on);
+  MOPPE_CHECK_NEAR (
+    radians_value (merged.ice_cream_truck.cone_spin), 1.9f, 1e-4f);
+
+  MOPPE_CHECK (!merged.ufo.lights_on);
+  MOPPE_CHECK (merged.ufo.beam_on);
+  MOPPE_CHECK_NEAR (radians_value (merged.ufo.rim_angle), 4.1f, 1e-4f);
+  MOPPE_CHECK_NEAR (
+    merged.ufo.beam_power.numerical_value_in (one), 0.92f, 1e-4f);
+
+  // Oversized timber truck log count is refused on decode.
+  CompanionSnapshot timber_only = companion_test_walker (1.0f, 1.0);
+  timber_only.walker.reset ();
+  timber_only.fleet_mask = 1u << static_cast<unsigned> (Machine::timber_truck);
+  timber_only.equip.timber_truck.log_count = 5;
+  std::vector<std::uint8_t> bad_logs = encode (timber_only);
+  // log_count sits right before beacons(4) + picks_hdr(13) = 17 bytes.
+  const std::size_t log_pos = bad_logs.size () - 17 - 1;
+  MOPPE_CHECK (bad_logs[log_pos] == 5u);
+  bad_logs[log_pos] =
+    static_cast<std::uint8_t> (TimberTruckEquip::max_logs + 1);
+  MOPPE_CHECK (!decode (bad_logs).has_value ());
+}

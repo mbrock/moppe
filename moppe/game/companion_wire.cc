@@ -17,7 +17,7 @@ namespace moppe::game {
 
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
-      constexpr std::uint8_t wire_version = 29;
+      constexpr std::uint8_t wire_version = 30;
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -452,6 +452,54 @@ namespace moppe::game {
         if (mask & (1u << static_cast<unsigned> (Machine::rally_car))) {
           auto& rc = equip.rally_car;
           io.bit_flags (rc.lights_on, rc.turbo);
+        }
+        if (mask & (1u << static_cast<unsigned> (Machine::garbage_truck))) {
+          auto& gt = equip.garbage_truck;
+          io.bit_flags (gt.lights_on, gt.compacting);
+          io.clamped (gt.compactor_phase, unit_lo, unit_hi);
+        }
+        if (mask & (1u << static_cast<unsigned> (Machine::timber_truck))) {
+          auto& tt = equip.timber_truck;
+          io.bit_flags (tt.lights_on, tt.crane_active);
+          io.fixed_i16_div (tt.crane_yaw, equip_angle_scale);
+          io.fixed_i16_div (tt.boom_pitch, equip_angle_scale);
+          std::uint8_t logs = 0;
+          if constexpr (io.is_writer)
+            logs = static_cast<std::uint8_t> (
+              std::min (tt.log_count, TimberTruckEquip::max_logs));
+          io.field (logs);
+          if constexpr (io.is_reader) {
+            io.check (logs <= TimberTruckEquip::max_logs);
+            if (!io.good ())
+              return;
+            tt.log_count = logs;
+          }
+        }
+        if (mask & (1u << static_cast<unsigned> (Machine::x_wing))) {
+          auto& xw = equip.x_wing;
+          io.bit_flags (xw.attack_position);
+          io.clamped (xw.wings_open, unit_lo, unit_hi);
+        }
+        if (mask & (1u << static_cast<unsigned> (Machine::plane))) {
+          auto& pl = equip.plane;
+          io.bit_flags (pl.lights_on, pl.smoke_on);
+          io.field (pl.prop_angle);
+          io.clamped (pl.prop_blur, unit_lo, unit_hi);
+        }
+        if (mask & (1u << static_cast<unsigned> (Machine::monster_truck))) {
+          auto& mt = equip.monster_truck;
+          io.bit_flags (mt.lights_on, mt.nitro);
+        }
+        if (mask & (1u << static_cast<unsigned> (Machine::ice_cream_truck))) {
+          auto& ic = equip.ice_cream_truck;
+          io.bit_flags (ic.lights_on, ic.party_on);
+          io.field (ic.cone_spin);
+        }
+        if (mask & (1u << static_cast<unsigned> (Machine::ufo))) {
+          auto& ufo = equip.ufo;
+          io.bit_flags (ufo.lights_on, ufo.beam_on);
+          io.field (ufo.rim_angle);
+          io.clamped (ufo.beam_power, unit_lo, unit_hi);
         }
       }
 
