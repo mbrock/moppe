@@ -17,40 +17,40 @@ namespace moppe::game {
       return x ^ (x >> 31);
     }
 
-    // A number in [0, 1) for this seed, index, and question.
-    double roll (std::uint64_t seed, std::uint64_t index, std::uint64_t what) {
-      return double (mix_bits (seed ^ mix_bits (index * 8 + what)) >> 11) *
-             0x1.0p-53;
-    }
-
     using clock_hours_t = quantity<si::hour, double>;
+    using roll_t = quantity<proportion[one], double>;
+    using weight_t = quantity<blend_weight[one], double>;
     constexpr clock_hours_t weather_day = 24.0 * si::hour;
+
+    // A number in [0, 1) for this seed, index, and question.
+    roll_t roll (std::uint64_t seed, std::uint64_t index, std::uint64_t what) {
+      return (double (mix_bits (seed ^ mix_bits (index * 8 + what)) >> 11) *
+              0x1.0p-53) *
+             proportion[one];
+    }
 
     // How long a spell of each kind lasts, at least and at most.
     struct Span {
       clock_hours_t least, most;
     };
-    constexpr Span hours (double least, double most) {
-      return { least * si::hour, most * si::hour };
-    }
     Span span_of (SkyKind kind) {
       switch (kind) {
       case SkyKind::clear:
-        return hours (4.0, 10.0);
+        return { 4.0 * si::hour, 10.0 * si::hour };
       case SkyKind::fair:
-        return hours (4.0, 9.0);
+        return { 4.0 * si::hour, 9.0 * si::hour };
       case SkyKind::overcast:
-        return hours (3.0, 7.0);
+        return { 3.0 * si::hour, 7.0 * si::hour };
       case SkyKind::mist:
-        return hours (3.0, 4.5);
+        return { 3.0 * si::hour, 4.5 * si::hour };
       case SkyKind::drizzle:
-        return hours (3.0, 5.0);
+        return { 3.0 * si::hour, 5.0 * si::hour };
       case SkyKind::rain:
-        return hours (3.0, 4.5);
+        return { 3.0 * si::hour, 4.5 * si::hour };
       case SkyKind::storm:
-        return hours (3.0, 3.5);
+        return { 3.0 * si::hour, 3.5 * si::hour };
       }
-      return hours (4.0, 8.0);
+      return { 4.0 * si::hour, 8.0 * si::hour };
     }
 
     // How long the sky takes to turn into a spell of this kind.
@@ -68,83 +68,73 @@ namespace moppe::game {
     // What follows a spell, weighed by the hour the next begins at:
     // rain comes only out of an overcast, thunder mostly by night, and
     // mist mostly toward dawn after a clear night.
-    SkyKind next_kind (SkyKind kind, clock_hours_t clock, double dice) {
+    SkyKind next_kind (SkyKind kind, clock_hours_t clock, roll_t dice) {
       const bool night = clock >= 19.0 * si::hour || clock < 4.0 * si::hour;
       const bool dawn = clock >= 2.0 * si::hour && clock < 7.5 * si::hour;
-      std::array<double, 7> weight {};
-      auto set = [&] (SkyKind to, double w) { weight[std::size_t (to)] = w; };
+      std::array<weight_t, 7> weight {};
+      auto set = [&] (SkyKind to, weight_t w) { weight[std::size_t (to)] = w; };
+      constexpr auto bw = blend_weight[one];
       switch (kind) {
       case SkyKind::clear:
-        set (SkyKind::clear, 3.0);
-        set (SkyKind::fair, 5.0);
-        set (SkyKind::mist, dawn ? 4.0 : 0.0);
+        set (SkyKind::clear, 3.0 * bw);
+        set (SkyKind::fair, 5.0 * bw);
+        set (SkyKind::mist, (dawn ? 4.0 : 0.0) * bw);
         break;
       case SkyKind::fair:
-        set (SkyKind::clear, 4.0);
-        set (SkyKind::fair, 2.5);
-        set (SkyKind::overcast, 3.0);
-        set (SkyKind::mist, dawn ? 1.5 : 0.0);
+        set (SkyKind::clear, 4.0 * bw);
+        set (SkyKind::fair, 2.5 * bw);
+        set (SkyKind::overcast, 3.0 * bw);
+        set (SkyKind::mist, (dawn ? 1.5 : 0.0) * bw);
         break;
       case SkyKind::overcast:
-        set (SkyKind::fair, 4.0);
-        set (SkyKind::overcast, 1.2);
-        set (SkyKind::mist, dawn ? 1.5 : 0.3);
-        set (SkyKind::drizzle, 1.6);
-        set (SkyKind::rain, night ? 1.6 : 0.9);
+        set (SkyKind::fair, 4.0 * bw);
+        set (SkyKind::overcast, 1.2 * bw);
+        set (SkyKind::mist, (dawn ? 1.5 : 0.3) * bw);
+        set (SkyKind::drizzle, 1.6 * bw);
+        set (SkyKind::rain, (night ? 1.6 : 0.9) * bw);
         break;
       case SkyKind::mist:
-        set (SkyKind::clear, 3.0);
-        set (SkyKind::fair, 3.0);
-        set (SkyKind::overcast, 1.0);
-        set (SkyKind::drizzle, 0.5);
+        set (SkyKind::clear, 3.0 * bw);
+        set (SkyKind::fair, 3.0 * bw);
+        set (SkyKind::overcast, 1.0 * bw);
+        set (SkyKind::drizzle, 0.5 * bw);
         break;
       case SkyKind::drizzle:
-        set (SkyKind::overcast, 3.0);
-        set (SkyKind::drizzle, 0.5);
-        set (SkyKind::rain, 0.7);
-        set (SkyKind::mist, 1.0);
+        set (SkyKind::overcast, 3.0 * bw);
+        set (SkyKind::drizzle, 0.5 * bw);
+        set (SkyKind::rain, 0.7 * bw);
+        set (SkyKind::mist, 1.0 * bw);
         break;
       case SkyKind::rain:
-        set (SkyKind::overcast, 3.0);
-        set (SkyKind::drizzle, 1.0);
-        set (SkyKind::storm, night ? 4.0 : 0.4);
+        set (SkyKind::overcast, 3.0 * bw);
+        set (SkyKind::drizzle, 1.0 * bw);
+        set (SkyKind::storm, (night ? 4.0 : 0.4) * bw);
         break;
       case SkyKind::storm:
         // A storm clears the air.
-        set (SkyKind::rain, 1.0);
-        set (SkyKind::overcast, 1.5);
-        set (SkyKind::fair, 2.0);
+        set (SkyKind::rain, 1.0 * bw);
+        set (SkyKind::overcast, 1.5 * bw);
+        set (SkyKind::fair, 2.0 * bw);
         break;
       }
-      double total = 0.0;
-      for (double w : weight)
+      weight_t total = 0.0 * bw;
+      for (weight_t w : weight)
         total += w;
-      double left = dice * total;
+      weight_t left = dice.numerical_value_in (one) * total;
       for (std::size_t i = 0; i < weight.size (); ++i) {
         left -= weight[i];
-        if (left < 0.0 && weight[i] > 0.0)
+        if (left < 0.0 * bw && weight[i] > 0.0 * bw)
           return SkyKind (i);
       }
       return SkyKind::fair;
     }
 
-    blend_weight_t smooth (float t) {
-      t = std::clamp (t, 0.0f, 1.0f);
-      return t * t * (3.0f - 2.0f * t) * blend_weight[one];
-    }
-
-    // The settings of a kind of sky, named by what each means.
-    constexpr cloud_cover_t cover (float x) {
-      return x * cloud_cover[one];
-    }
-    constexpr scale_factor_t times (float x) {
-      return x * scale_factor[one];
-    }
-    constexpr blend_weight_t greyed (float x) {
-      return x * blend_weight[one];
-    }
-    constexpr proportion_t share (float x) {
-      return x * proportion[one];
+    blend_weight_t smooth (proportion_t progress) {
+      const proportion_t t =
+        std::clamp (progress, 0.0f * proportion[one], 1.0f * proportion[one]);
+      return (t * t * (3.0f * proportion[one] - 2.0f * t))
+               .numerical_value_in (one) *
+             blend_weight[one];
     }
   }
 
@@ -160,77 +150,84 @@ namespace moppe::game {
   }
 
   Weather weather_of (SkyKind kind) {
+    constexpr auto cc = cloud_cover[one];
+    constexpr auto sf = scale_factor[one];
+    constexpr auto bw = blend_weight[one];
+    constexpr auto pr = proportion[one];
     switch (kind) {
     case SkyKind::clear:
-      return { .cloud_floor = cover (0.0f), .cloud_ceiling = cover (0.3f) };
+      return { .cloud_floor = 0.0f * cc, .cloud_ceiling = 0.3f * cc };
     case SkyKind::fair:
-      return { .cloud_floor = cover (0.2f), .cloud_ceiling = cover (0.72f) };
+      return { .cloud_floor = 0.2f * cc, .cloud_ceiling = 0.72f * cc };
     case SkyKind::overcast:
-      return { .cloud_floor = cover (0.82f),
-               .fog_density = times (1.5f),
+      return { .cloud_floor = 0.82f * cc,
+               .fog_density = 1.5f * sf,
                .fog_tint = { 0.72f, 0.75f, 0.78f },
-               .fog_tint_amount = greyed (0.5f),
-               .sunlight = times (0.45f),
-               .skylight = times (1.6f) };
+               .fog_tint_amount = 0.5f * bw,
+               .sunlight = 0.45f * sf,
+               .skylight = 1.6f * sf };
     case SkyKind::mist:
-      return { .cloud_floor = cover (0.72f),
-               .fog_density = times (2.6f),
+      return { .cloud_floor = 0.72f * cc,
+               .fog_density = 2.6f * sf,
                .fog_tint = { 0.74f, 0.78f, 0.79f },
-               .fog_tint_amount = greyed (0.7f),
-               .sunlight = times (0.5f),
-               .skylight = times (1.7f),
-               .mist = share (1.0f) };
+               .fog_tint_amount = 0.7f * bw,
+               .sunlight = 0.5f * sf,
+               .skylight = 1.7f * sf,
+               .mist = 1.0f * pr };
     case SkyKind::drizzle:
-      return { .cloud_floor = cover (0.94f),
-               .fog_density = times (2.2f),
+      return { .cloud_floor = 0.94f * cc,
+               .fog_density = 2.2f * sf,
                .fog_tint = { 0.64f, 0.68f, 0.70f },
-               .fog_tint_amount = greyed (0.85f),
-               .sunlight = times (0.25f),
-               .skylight = times (1.9f),
-               .mist = share (0.6f),
-               .rain = times (1.0f) };
+               .fog_tint_amount = 0.85f * bw,
+               .sunlight = 0.25f * sf,
+               .skylight = 1.9f * sf,
+               .mist = 0.6f * pr,
+               .rain = 1.0f * sf };
     case SkyKind::rain:
-      return { .cloud_floor = cover (0.97f),
-               .fog_density = times (2.7f),
+      return { .cloud_floor = 0.97f * cc,
+               .fog_density = 2.7f * sf,
                .fog_tint = { 0.55f, 0.59f, 0.62f },
-               .fog_tint_amount = greyed (0.9f),
-               .sunlight = times (0.14f),
-               .skylight = times (1.75f),
-               .mist = share (0.5f),
-               .rain = times (1.8f) };
+               .fog_tint_amount = 0.9f * bw,
+               .sunlight = 0.14f * sf,
+               .skylight = 1.75f * sf,
+               .mist = 0.5f * pr,
+               .rain = 1.8f * sf };
     case SkyKind::storm:
-      return { .cloud_floor = cover (1.0f),
-               .fog_density = times (2.5f),
+      return { .cloud_floor = 1.0f * cc,
+               .fog_density = 2.5f * sf,
                .fog_tint = { 0.34f, 0.37f, 0.42f },
-               .fog_tint_amount = greyed (0.95f),
-               .sunlight = times (0.05f),
-               .skylight = times (1.25f),
-               .mist = share (0.3f),
-               .rain = times (2.5f),
-               .lightning = share (1.0f) };
+               .fog_tint_amount = 0.95f * bw,
+               .sunlight = 0.05f * sf,
+               .skylight = 1.25f * sf,
+               .mist = 0.3f * pr,
+               .rain = 2.5f * sf,
+               .lightning = 1.0f * pr };
     }
     return {};
   }
 
   Weather
   mix_weather (const Weather& a, const Weather& b, blend_weight_t weight) {
-    const float t = weight.numerical_value_in (one);
-    auto lerp = [t] (auto x, auto y) { return x + (y - x) * t; };
-    return { .cloud_floor = lerp (a.cloud_floor, b.cloud_floor),
-             .cloud_ceiling = lerp (a.cloud_ceiling, b.cloud_ceiling),
-             .fog_density = lerp (a.fog_density, b.fog_density),
-             // A tint only matters as far as it is applied, so blend it
-             // by how much each side applies.
-             .fog_tint = mix_display (
-               a.fog_tint_amount > greyed (0.0f) ? a.fog_tint : b.fog_tint,
-               b.fog_tint_amount > greyed (0.0f) ? b.fog_tint : a.fog_tint,
-               t * blend_weight[one]),
-             .fog_tint_amount = lerp (a.fog_tint_amount, b.fog_tint_amount),
-             .sunlight = lerp (a.sunlight, b.sunlight),
-             .skylight = lerp (a.skylight, b.skylight),
-             .mist = lerp (a.mist, b.mist),
-             .rain = lerp (a.rain, b.rain),
-             .lightning = lerp (a.lightning, b.lightning) };
+    auto lerp = [weight] (auto x, auto y) {
+      return x + (y - x) * weight.numerical_value_in (one);
+    };
+    return {
+      .cloud_floor = lerp (a.cloud_floor, b.cloud_floor),
+      .cloud_ceiling = lerp (a.cloud_ceiling, b.cloud_ceiling),
+      .fog_density = lerp (a.fog_density, b.fog_density),
+      // A tint only matters as far as it is applied, so blend it
+      // by how much each side applies.
+      .fog_tint = mix_display (
+        a.fog_tint_amount > 0.0f * blend_weight[one] ? a.fog_tint : b.fog_tint,
+        b.fog_tint_amount > 0.0f * blend_weight[one] ? b.fog_tint : a.fog_tint,
+        weight),
+      .fog_tint_amount = lerp (a.fog_tint_amount, b.fog_tint_amount),
+      .sunlight = lerp (a.sunlight, b.sunlight),
+      .skylight = lerp (a.skylight, b.skylight),
+      .mist = lerp (a.mist, b.mist),
+      .rain = lerp (a.rain, b.rain),
+      .lightning = lerp (a.lightning, b.lightning)
+    };
   }
 
   // The first spell is fair and lasts the first morning, which the
@@ -251,8 +248,9 @@ namespace moppe::game {
       const std::size_t i = m_spells.size () - 1;
       const Spell& last = m_spells.back ();
       const Span span = span_of (last.kind);
-      const clock_time_t start = last.start + span.least +
-                                 (span.most - span.least) * roll (m_seed, i, 1);
+      const clock_time_t start =
+        last.start + span.least +
+        (span.most - span.least) * roll (m_seed, i, 1).numerical_value_in (one);
       m_spells.push_back (
         { start,
           next_kind (last.kind,
@@ -280,39 +278,58 @@ namespace moppe::game {
     const blend_weight_t t =
       smooth (float (((std::max (hours, clock_time (0.0)) - now.start) /
                       change_hours (now.kind))
-                       .numerical_value_in (one)));
+                       .numerical_value_in (one)) *
+              proportion[one]);
     return mix_weather (weather_of (m_spells[i - 1].kind), to, t);
   }
 
-  proportion_t lightning_flash (proportion_t lightning_q, play_time_t now) {
-    const float lightning = lightning_q.numerical_value_in (one);
-    const double seconds = seconds_into_play (now);
-    if (lightning <= 0.01f)
-      return share (0.0f);
+  proportion_t lightning_flash (proportion_t lightning, play_time_t now) {
+    if (lightning <= 0.01f * proportion[one])
+      return 0.0f * proportion[one];
+    const duration_t elapsed = now - play_began;
     // At most one strike in each second and a half, more of them the
     // fiercer the storm: some one every nine seconds at its height.
-    constexpr double slot_seconds = 1.5;
-    const double slot = std::floor (seconds / slot_seconds);
-    const std::uint64_t index = std::uint64_t (std::int64_t (slot));
+    constexpr duration_t slot_seconds = 1.5 * si::second;
+    const std::int64_t slot = static_cast<std::int64_t> (
+      std::floor ((elapsed / slot_seconds).numerical_value_in (one)));
+    const std::uint64_t index = static_cast<std::uint64_t> (slot);
     constexpr std::uint64_t seed = 0x7b0a5e11ull;
-    if (roll (seed, index, 0) > 0.16 * lightning)
-      return share (0.0f);
-    const double since =
-      seconds - (slot * slot_seconds + 0.6 * roll (seed, index, 1));
-    if (since < 0.0)
-      return share (0.0f);
+    if (roll (seed, index, 0) >
+        0.16 * double (lightning.numerical_value_in (one)) * proportion[one])
+      return 0.0f * proportion[one];
+    const duration_t since =
+      elapsed -
+      (static_cast<double> (slot) * slot_seconds +
+       0.6 * si::second * roll (seed, index, 1).numerical_value_in (one));
+    if (since < 0.0 * si::second)
+      return 0.0f * proportion[one];
     // A stroke flickers: a first flash and a return or two after it.
-    const double strength = 0.3 + 0.7 * roll (seed, index, 2);
-    const std::array<double, 3> at { 0.0,
-                                     0.06 + 0.06 * roll (seed, index, 3),
-                                     0.2 + 0.15 * roll (seed, index, 4) };
-    const std::array<double, 3> bright {
-      1.0, 0.55, roll (seed, index, 5) > 0.45 ? 0.8 : 0.0
+    const roll_t strength =
+      (0.3 + 0.7 * roll (seed, index, 2).numerical_value_in (one)) *
+      proportion[one];
+    const std::array<duration_t, 3> at {
+      0.0 * si::second,
+      (0.06 + 0.06 * roll (seed, index, 3).numerical_value_in (one)) *
+        si::second,
+      (0.2 + 0.15 * roll (seed, index, 4).numerical_value_in (one)) *
+        si::second,
     };
-    double flash = 0.0;
+    const std::array<roll_t, 3> bright {
+      1.0 * proportion[one],
+      0.55 * proportion[one],
+      (roll (seed, index, 5) > 0.45 * proportion[one] ? 0.8 : 0.0) *
+        proportion[one],
+    };
+    constexpr auto decay_rate = 16.0 / si::second;
+    roll_t flash = 0.0 * proportion[one];
     for (std::size_t k = 0; k < at.size (); ++k)
       if (since >= at[k])
-        flash += bright[k] * std::exp (-(since - at[k]) * 16.0);
-    return share (float (std::min (1.0, strength * flash)));
+        flash +=
+          bright[k] *
+          std::exp (-((since - at[k]) * decay_rate).numerical_value_in (one));
+    return float (std::min (1.0,
+                            strength.numerical_value_in (one) *
+                              flash.numerical_value_in (one))) *
+           proportion[one];
   }
 }

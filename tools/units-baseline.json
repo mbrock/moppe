@@ -2,9 +2,9 @@
   "comment": "Typed-quantity ratchet for tools/units-report --check. Regenerate with tools/units-report --update.",
   "areas": {
     "Checkpoints & caches": {
-      "share": 99.1,
+      "share": 99.2,
       "files": 5,
-      "typed": 116,
+      "typed": 117,
       "raw_float": 1,
       "raw_vector": 0,
       "escapes": 17
@@ -42,12 +42,12 @@
       "escapes": 61
     },
     "Game logic": {
-      "share": 89.0,
-      "files": 73,
-      "typed": 3914,
-      "raw_float": 247,
-      "raw_vector": 235,
-      "escapes": 1981
+      "share": 89.2,
+      "files": 74,
+      "typed": 3741,
+      "raw_float": 219,
+      "raw_vector": 236,
+      "escapes": 1900
     },
     "HUD & map": {
       "share": 85.4,
@@ -74,12 +74,12 @@
       "escapes": 7
     },
     "Renderer & render glue": {
-      "share": 82.0,
-      "files": 80,
-      "typed": 2183,
+      "share": 83.2,
+      "files": 83,
+      "typed": 2377,
       "raw_float": 299,
-      "raw_vector": 179,
-      "escapes": 1211
+      "raw_vector": 181,
+      "escapes": 1291
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -111,7 +111,7 @@
       "typed": 1062,
       "raw_float": 850,
       "raw_vector": 207,
-      "escapes": 1656
+      "escapes": 1659
     },
     "Vehicles & on-foot body": {
       "share": 79.7,
