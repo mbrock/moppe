@@ -149,6 +149,38 @@ namespace moppe::game {
     std::vector<PlaneSmokePuff> smoke;
   };
 
+  // Nitro flame exhaust boost and neon roll-bar lights of the Monster Truck.
+  struct MonsterTruckEquip {
+    bool lights_on = true;
+    bool nitro = false;
+  };
+
+  // One colorful sparkle puff popped from the Ice Cream Truck's roof cone.
+  struct ConfettiSpark {
+    position_t position {};
+    velocity_t velocity {};
+    seconds_t age = 0.0f * u::s;
+    seconds_t lifetime = 1.6f * u::s;
+    std::uint8_t color_index = 0;
+  };
+
+  // Roof cone party sparkles and fairy lights of the Ice Cream Truck.
+  struct IceCreamTruckEquip {
+    bool lights_on = true;
+    bool party_on = false;
+    radians_t cone_spin = 0.0f * u::rad;
+    seconds_t spark_timer = 0.0f * u::s;
+    std::vector<ConfettiSpark> sparks;
+  };
+
+  // Rim spin, neon disco lights, and glowing tractor beam of the Flying Saucer.
+  struct UfoEquip {
+    radians_t rim_angle = 0.0f * u::rad;
+    bool lights_on = true;
+    bool beam_on = false;
+    proportion_t beam_power = 0.0f * proportion[one];
+  };
+
   // All mutable per-fleet equipment state carried alongside FleetPoses.
   struct FleetEquip {
     FireTruckEquip fire_truck {};
@@ -158,6 +190,9 @@ namespace moppe::game {
     TimberTruckEquip timber_truck {};
     XWingEquip x_wing {};
     PlaneEquip plane {};
+    MonsterTruckEquip monster_truck {};
+    IceCreamTruckEquip ice_cream_truck {};
+    UfoEquip ufo {};
   };
 }
 

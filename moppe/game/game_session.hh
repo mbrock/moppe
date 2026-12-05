@@ -159,6 +159,24 @@ namespace moppe::game {
     const mov::Helicopter& plane () const noexcept {
       return m_fleet.plane;
     }
+    mov::Car& monster_truck () noexcept {
+      return m_fleet.monster_truck;
+    }
+    const mov::Car& monster_truck () const noexcept {
+      return m_fleet.monster_truck;
+    }
+    mov::Car& ice_cream_truck () noexcept {
+      return m_fleet.ice_cream_truck;
+    }
+    const mov::Car& ice_cream_truck () const noexcept {
+      return m_fleet.ice_cream_truck;
+    }
+    mov::Helicopter& ufo () noexcept {
+      return m_fleet.ufo;
+    }
+    const mov::Helicopter& ufo () const noexcept {
+      return m_fleet.ufo;
+    }
 
     mov::Helicopter& helicopter () noexcept {
       return m_fleet.helicopter;

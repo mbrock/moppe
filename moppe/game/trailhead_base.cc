@@ -1505,6 +1505,15 @@ namespace moppe::game {
     if (base.has_x_wing_spot &&
         flat_dist (at, base.x_wing_spot) < 6.0f * u::m + margin)
       return false;
+    if (base.has_monster_spot &&
+        flat_dist (at, base.monster_spot) < 5.5f * u::m + margin)
+      return false;
+    if (base.has_ice_cream_spot &&
+        flat_dist (at, base.ice_cream_spot) < 5.0f * u::m + margin)
+      return false;
+    if (base.has_ufo_spot &&
+        flat_dist (at, base.ufo_spot) < 6.0f * u::m + margin)
+      return false;
     return true;
   }
 
@@ -1975,6 +1984,66 @@ namespace moppe::game {
       plan.x_wing_spot = at;
       plan.x_wing_forward = dir;
       plan.has_x_wing_spot = true;
+      avoid.push_back ({ at, 14.5f * u::m });
+    }
+
+    {
+      const position_t anchor =
+        ahead (ahead (spawn, left, 22.0f * u::m), fwd, 26.0f * u::m);
+      const auto [at, dir] = pick_open_pad (ground,
+                                            spawn,
+                                            anchor,
+                                            drive_start,
+                                            drive_end,
+                                            runway_start,
+                                            runway_end,
+                                            avoid,
+                                            4.8f * u::m,
+                                            16.0f * u::m,
+                                            62.0f * u::m);
+      plan.monster_spot = at;
+      plan.monster_forward = dir;
+      plan.has_monster_spot = true;
+      avoid.push_back ({ at, 14.0f * u::m });
+    }
+
+    {
+      const position_t anchor =
+        ahead (ahead (spawn, -left, 24.0f * u::m), fwd, 24.0f * u::m);
+      const auto [at, dir] = pick_open_pad (ground,
+                                            spawn,
+                                            anchor,
+                                            drive_start,
+                                            drive_end,
+                                            runway_start,
+                                            runway_end,
+                                            avoid,
+                                            4.4f * u::m,
+                                            15.0f * u::m,
+                                            62.0f * u::m);
+      plan.ice_cream_spot = at;
+      plan.ice_cream_forward = dir;
+      plan.has_ice_cream_spot = true;
+      avoid.push_back ({ at, 14.0f * u::m });
+    }
+
+    {
+      const position_t anchor =
+        ahead (ahead (spawn, left, 10.0f * u::m), -fwd, 32.0f * u::m);
+      const auto [at, dir] = pick_open_pad (ground,
+                                            spawn,
+                                            anchor,
+                                            drive_start,
+                                            drive_end,
+                                            runway_start,
+                                            runway_end,
+                                            avoid,
+                                            5.5f * u::m,
+                                            20.0f * u::m,
+                                            68.0f * u::m);
+      plan.ufo_spot = at;
+      plan.ufo_forward = dir;
+      plan.has_ufo_spot = true;
     }
 
     std::cerr << "moppe: base: garage at "
@@ -2045,6 +2114,12 @@ namespace moppe::game {
       places.clearings.push_back ({ base.timber_spot, 9.0f * u::m });
     if (base.has_x_wing_spot)
       places.clearings.push_back ({ base.x_wing_spot, 10.5f * u::m });
+    if (base.has_monster_spot)
+      places.clearings.push_back ({ base.monster_spot, 9.0f * u::m });
+    if (base.has_ice_cream_spot)
+      places.clearings.push_back ({ base.ice_cream_spot, 9.0f * u::m });
+    if (base.has_ufo_spot)
+      places.clearings.push_back ({ base.ufo_spot, 10.5f * u::m });
   }
 
   std::optional<terrain::SurfaceElevation>

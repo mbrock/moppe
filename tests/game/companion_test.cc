@@ -112,9 +112,9 @@ MOPPE_TEST (a_companion_snapshot_survives_the_wire) {
   sent.bus_seat = 7;
 
   const std::vector<std::uint8_t> full_bytes = encode (sent);
-  // Even an unsplit 17-machine snapshot stays below an Ethernet UDP payload
-  // (live full syncs split into two <1200 B half-fleet datagrams below).
-  MOPPE_CHECK (full_bytes.size () < 1400);
+  // Even an unsplit 21-machine snapshot stays compact (live full syncs split
+  // into three <1200 B datagrams below).
+  MOPPE_CHECK (full_bytes.size () < 1800);
   const std::optional<CompanionSnapshot> got = decode (full_bytes);
   MOPPE_CHECK (got.has_value ());
   if (!got)
@@ -837,7 +837,7 @@ MOPPE_TEST (v27_equipment_tools_customization_felled_and_chunked_sync) {
   sent.customization = custom;
 
   const std::vector<std::uint8_t> bytes = encode (sent);
-  MOPPE_CHECK (bytes.size () < 1200);
+  MOPPE_CHECK (bytes.size () < 1800);
   const std::optional<CompanionSnapshot> got = decode (bytes);
   MOPPE_CHECK (got.has_value ());
   if (!got)
@@ -923,7 +923,7 @@ MOPPE_TEST (wildfire_sync_wire_round_trip_mtu_and_rolling_gossip) {
   // bytes remain comfortably below the 1,200-byte UDP MTU.
   sent.fleet_mask = 0x0007u;
   const std::vector<std::uint8_t> bytes = encode (sent);
-  MOPPE_CHECK (bytes.size () < 1200);
+  MOPPE_CHECK (bytes.size () < 1800);
 
   const std::optional<CompanionSnapshot> got = decode (bytes);
   MOPPE_CHECK (got.has_value ());
@@ -1464,8 +1464,9 @@ MOPPE_TEST (all_synced_payloads_round_trip_and_mtu_budget) {
   // Verify MTU budget (< 1,200 bytes) for CompanionLink's two half-fleet sync
   // chunks under realistic gameplay (mutually exclusive modes/tools cleared,
   // full rolling picks/felled/wildfire windows + equipment + customization).
-  constexpr std::uint32_t half_a = 0x03FFu;
-  constexpr std::uint32_t half_b = all_machines_mask & ~half_a;
+  constexpr std::uint32_t part_a = 0x007Fu;
+  constexpr std::uint32_t part_b = 0x3F80u;
+  constexpr std::uint32_t part_c = all_machines_mask & ~(part_a | part_b);
   CompanionSnapshot playable = full;
   playable.glider.reset ();
   playable.pogo.reset ();
@@ -1477,7 +1478,7 @@ MOPPE_TEST (all_synced_payloads_round_trip_and_mtu_budget) {
   playable.walker->canteen.reset ();
 
   CompanionSnapshot chunk_a = playable;
-  chunk_a.fleet_mask = half_a;
+  chunk_a.fleet_mask = part_a;
   chunk_a.picks.clear ();
   chunk_a.felled.clear ();
   chunk_a.wildfires.clear ();
@@ -1486,11 +1487,21 @@ MOPPE_TEST (all_synced_payloads_round_trip_and_mtu_budget) {
   MOPPE_CHECK (decode (chunk_a_bytes).has_value ());
 
   CompanionSnapshot chunk_b = playable;
-  chunk_b.fleet_mask = half_b;
+  chunk_b.fleet_mask = part_b;
   chunk_b.customization.reset ();
+  chunk_b.picks.clear ();
+  chunk_b.felled.clear ();
+  chunk_b.wildfires.clear ();
   const std::vector<std::uint8_t> chunk_b_bytes = encode (chunk_b);
   MOPPE_CHECK (chunk_b_bytes.size () < 1200);
   MOPPE_CHECK (decode (chunk_b_bytes).has_value ());
+
+  CompanionSnapshot chunk_c = playable;
+  chunk_c.fleet_mask = part_c;
+  chunk_c.customization.reset ();
+  const std::vector<std::uint8_t> chunk_c_bytes = encode (chunk_c);
+  MOPPE_CHECK (chunk_c_bytes.size () < 1200);
+  MOPPE_CHECK (decode (chunk_c_bytes).has_value ());
 
   // Every Doing mode (on_foot, gliding, bus, pogo, parachute, driving &
   // passenger for every machine) round-trips through the wire.

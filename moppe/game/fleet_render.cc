@@ -106,6 +106,22 @@ namespace moppe::game {
                                who,
                                s.timber_truck ? *s.timber_truck : parked_equip,
                                base);
+        } else if (machine == Machine::monster_truck) {
+          static const MonsterTruckEquip parked_equip { .lights_on = false };
+          render_monster_truck (
+            s,
+            pose,
+            who,
+            s.monster_truck ? *s.monster_truck : parked_equip,
+            base);
+        } else if (machine == Machine::ice_cream_truck) {
+          static const IceCreamTruckEquip parked_equip { .lights_on = false };
+          render_ice_cream_truck (
+            s,
+            pose,
+            who,
+            s.ice_cream_truck ? *s.ice_cream_truck : parked_equip,
+            base);
         } else
           render_jeep (s.r, s.dl, pose, riders, base);
       }
@@ -125,6 +141,11 @@ namespace moppe::game {
         if (machine == Machine::plane) {
           static const PlaneEquip parked_equip {};
           render_plane (s, pose, who, s.plane ? *s.plane : parked_equip, base);
+          return;
+        }
+        if (machine == Machine::ufo) {
+          static const UfoEquip parked_equip {};
+          render_ufo (s, pose, who, s.ufo ? *s.ufo : parked_equip, base);
           return;
         }
         render_helicopter (s.r, pose, base);

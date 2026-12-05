@@ -343,6 +343,12 @@ namespace moppe::game {
         return "Lego X-Wing";
       case Machine::plane:
         return "Plane";
+      case Machine::monster_truck:
+        return "Monster Truck";
+      case Machine::ice_cream_truck:
+        return "Ice Cream Truck";
+      case Machine::ufo:
+        return "UFO";
       }
       return "Vehicle";
     }

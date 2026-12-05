@@ -119,6 +119,12 @@ namespace moppe::game {
         Doing::riding_along (Machine::x_wing),
         Doing::driving (Machine::plane),
         Doing::riding_along (Machine::plane),
+        Doing::driving (Machine::monster_truck),
+        Doing::riding_along (Machine::monster_truck),
+        Doing::driving (Machine::ice_cream_truck),
+        Doing::riding_along (Machine::ice_cream_truck),
+        Doing::driving (Machine::ufo),
+        Doing::riding_along (Machine::ufo),
       };
 
       std::uint8_t doing_byte (Doing doing) {

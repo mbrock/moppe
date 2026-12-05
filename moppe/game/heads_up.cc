@@ -263,6 +263,12 @@ namespace moppe::game {
                        : "Lock S-foils");
       case Verb::plane_smoke:
         return { "Skywriting smoke", "Sky smoke" };
+      case Verb::monster_nitro:
+        return { "Nitro flames", "Nitro" };
+      case Verb::ice_cream_party:
+        return { "Ice cream party", "Party" };
+      case Verb::ufo_beam:
+        return { "Tractor beam", "Tractor beam" };
       case Verb::haul:
         // The boat and the jet ski are dragged the other way, back into
         // the water.
@@ -420,6 +426,30 @@ namespace moppe::game {
       m_prompts.keyed =
         "Hold for sky smoke  (Space: climb, Shift: descend, R: lights)";
       m_prompts.unkeyed = "Sky smoke";
+      state.prompt_key = Button::use;
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if (!state.prompt_keyed &&
+               w.session.logic ().m_doing ==
+                 Doing::driving (Machine::monster_truck)) {
+      m_prompts.keyed = "Hold for nitro flames  (R: floodlights)";
+      m_prompts.unkeyed = "Nitro flames";
+      state.prompt_key = Button::use;
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if (!state.prompt_keyed &&
+               w.session.logic ().m_doing ==
+                 Doing::driving (Machine::ice_cream_truck)) {
+      m_prompts.keyed = "Hold for confetti party  (R: fairy lights)";
+      m_prompts.unkeyed = "Party confetti";
+      state.prompt_key = Button::use;
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if (!state.prompt_keyed &&
+               w.session.logic ().m_doing == Doing::driving (Machine::ufo)) {
+      m_prompts.keyed =
+        "Hold for tractor beam  (Space: climb, Shift: descend, R: disco)";
+      m_prompts.unkeyed = "Tractor beam";
       state.prompt_key = Button::use;
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
@@ -1227,6 +1257,24 @@ namespace moppe::game {
           .position = on_map (w.session.fleet ().plane.position ()),
           .colour = DisplayColor (0.94f, 0.24f, 0.18f),
           .name = "plane" });
+    if (mode != Doing::driving (Machine::monster_truck))
+      marks.push_back (
+        { .kind = Mark::Kind::Jeep,
+          .position = on_map (w.session.fleet ().monster_truck.position ()),
+          .colour = DisplayColor (0.58f, 0.18f, 0.88f),
+          .name = "monster truck" });
+    if (mode != Doing::driving (Machine::ice_cream_truck))
+      marks.push_back (
+        { .kind = Mark::Kind::Jeep,
+          .position = on_map (w.session.fleet ().ice_cream_truck.position ()),
+          .colour = DisplayColor (0.96f, 0.44f, 0.64f),
+          .name = "ice cream truck" });
+    if (mode != Doing::driving (Machine::ufo))
+      marks.push_back (
+        { .kind = Mark::Kind::Jeep,
+          .position = on_map (w.session.fleet ().ufo.position ()),
+          .colour = DisplayColor (0.14f, 0.92f, 0.82f),
+          .name = "UFO" });
     const Camp& camp = w.session.logic ().m_camp;
     if (camp.hung || camp.fire)
       marks.push_back (

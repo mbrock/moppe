@@ -320,6 +320,36 @@ namespace moppe::game {
                             .prompted = false,
                             .machine = Machine::plane });
         }
+        if (doing == Doing::driving (Machine::monster_truck)) {
+          list.push_back ({ .verb = Verb::monster_nitro,
+                            .button = Button::use,
+                            .prompted = false,
+                            .machine = Machine::monster_truck });
+          list.push_back ({ .verb = Verb::toggle_lights,
+                            .button = Button::hammock,
+                            .prompted = false,
+                            .machine = Machine::monster_truck });
+        }
+        if (doing == Doing::driving (Machine::ice_cream_truck)) {
+          list.push_back ({ .verb = Verb::ice_cream_party,
+                            .button = Button::use,
+                            .prompted = false,
+                            .machine = Machine::ice_cream_truck });
+          list.push_back ({ .verb = Verb::toggle_lights,
+                            .button = Button::hammock,
+                            .prompted = false,
+                            .machine = Machine::ice_cream_truck });
+        }
+        if (doing == Doing::driving (Machine::ufo)) {
+          list.push_back ({ .verb = Verb::ufo_beam,
+                            .button = Button::use,
+                            .prompted = false,
+                            .machine = Machine::ufo });
+          list.push_back ({ .verb = Verb::toggle_lights,
+                            .button = Button::hammock,
+                            .prompted = false,
+                            .machine = Machine::ufo });
+        }
         if (session.can_deploy_glider (terrain)) {
           list.push_back (
             { .verb = Verb::deploy_glider, .button = Button::use });
@@ -543,6 +573,9 @@ namespace moppe::game {
     case Verb::timber_crane:
     case Verb::x_wing_fire:
     case Verb::plane_smoke:
+    case Verb::monster_nitro:
+    case Verb::ice_cream_party:
+    case Verb::ufo_beam:
       // Continuous hold actions driven by InputFrame::use_held in
       // step_vehicle_equipment.
       return;
@@ -575,6 +608,18 @@ namespace moppe::game {
       case Machine::plane:
         session.logic ().m_equip.plane.lights_on =
           !session.logic ().m_equip.plane.lights_on;
+        return;
+      case Machine::monster_truck:
+        session.logic ().m_equip.monster_truck.lights_on =
+          !session.logic ().m_equip.monster_truck.lights_on;
+        return;
+      case Machine::ice_cream_truck:
+        session.logic ().m_equip.ice_cream_truck.lights_on =
+          !session.logic ().m_equip.ice_cream_truck.lights_on;
+        return;
+      case Machine::ufo:
+        session.logic ().m_equip.ufo.lights_on =
+          !session.logic ().m_equip.ufo.lights_on;
         return;
       default:
         return;

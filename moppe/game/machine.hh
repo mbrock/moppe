@@ -29,9 +29,12 @@ namespace moppe::game {
     garbage_truck,
     timber_truck,
     x_wing,
-    plane
+    plane,
+    monster_truck,
+    ice_cream_truck,
+    ufo
   };
-  inline constexpr int machine_count = 18;
+  inline constexpr int machine_count = 21;
 
   // One of a machine's spheres, in its frame: x to the left, y up, z
   // forward, from the point its position() names.

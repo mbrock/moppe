@@ -526,6 +526,42 @@ namespace moppe {
           stroke ({ 12.2f, -4.0f }, { 12.2f, 7.0f }, 1.6f);
           wheel (3.5f, -3.5f, 2.8f, 1.4f);
           break;
+        case Mark::MonsterTruck:
+          // Tall lifted pickup cab riding on two giant oversized wheels!
+          polygon ({ { -11, 2.0f },
+                     { 11, 2.0f },
+                     { 11, 6.2f },
+                     { 5, 6.2f },
+                     { 3.5f, 9.6f },
+                     { -4.5f, 9.6f },
+                     { -5.5f, 6.2f },
+                     { -11, 6.2f } });
+          wheel (-7.0f, -2.6f, 5.2f, 2.4f);
+          wheel (7.0f, -2.6f, 5.2f, 2.4f);
+          break;
+        case Mark::IceCreamTruck:
+          // Boxy ice cream van topped with a giant cone silhouette!
+          polygon ({ { -11, -1.0f },
+                     { 11, -1.0f },
+                     { 11, 6.2f },
+                     { -11, 6.2f } });
+          polygon ({ { -2.2f, 6.2f }, { 2.2f, 6.2f }, { 0.0f, 12.2f } });
+          wheel (-6.8f, -3.0f, 3.2f, 1.6f);
+          wheel (6.8f, -3.0f, 3.2f, 1.6f);
+          break;
+        case Mark::Ufo:
+          // Classic flying saucer disc with glass dome on top!
+          polygon ({ { -13, 0.0f },
+                     { -6, 3.2f },
+                     { 6, 3.2f },
+                     { 13, 0.0f },
+                     { 6, -3.0f },
+                     { -6, -3.0f } });
+          polygon ({ { -5.5f, 3.2f },
+                     { -3.2f, 7.6f },
+                     { 3.2f, 7.6f },
+                     { 5.5f, 3.2f } });
+          break;
         case Mark::JetSki:
           // A short deep hull with a raked bow, the cowl rising to the
           // bars, and the saddle behind it.

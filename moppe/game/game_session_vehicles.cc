@@ -767,6 +767,36 @@ namespace moppe::game {
       if (logic.m_doing == Doing::driving (Machine::plane))
         logic.m_odometer += length (velocity_value (plane.velocity ())) *
                             seconds_value (elapsed) * u::m;
+      auto& monster = session.fleet ().monster_truck;
+      const bool driving_monster =
+        logic.m_doing == Doing::driving (Machine::monster_truck);
+      monster.set_trunks (trunks);
+      monster.set_parked (!driving_monster && !hauled (Machine::monster_truck));
+      monster.set_slung (logic.m_sling.hooked &&
+                         logic.m_sling.load == Machine::monster_truck);
+      if (driving_monster)
+        logic.m_odometer += length (velocity_value (monster.velocity ())) *
+                            seconds_value (elapsed) * u::m;
+      monster.update (dt, level_at (monster.position ()));
+      auto& ice_cream = session.fleet ().ice_cream_truck;
+      const bool driving_ice_cream =
+        logic.m_doing == Doing::driving (Machine::ice_cream_truck);
+      ice_cream.set_trunks (trunks);
+      ice_cream.set_parked (!driving_ice_cream &&
+                            !hauled (Machine::ice_cream_truck));
+      ice_cream.set_slung (logic.m_sling.hooked &&
+                           logic.m_sling.load == Machine::ice_cream_truck);
+      if (driving_ice_cream)
+        logic.m_odometer += length (velocity_value (ice_cream.velocity ())) *
+                            seconds_value (elapsed) * u::m;
+      ice_cream.update (dt, level_at (ice_cream.position ()));
+      mov::Helicopter& ufo = session.ufo ();
+      ufo.set_trunks (trunks);
+      ufo.set_parked (logic.m_doing != Doing::driving (Machine::ufo));
+      ufo.update (dt, level_at (ufo.position ()));
+      if (logic.m_doing == Doing::driving (Machine::ufo))
+        logic.m_odometer += length (velocity_value (ufo.velocity ())) *
+                            seconds_value (elapsed) * u::m;
       session.boat ().set_trunks (trunks);
       advance_boat (world, surface, session, water, elapsed);
       session.jet_ski ().set_trunks (trunks);

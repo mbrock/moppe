@@ -482,6 +482,12 @@ namespace moppe::game {
       target.x_wing = incoming.x_wing;
     if (mask & (1u << static_cast<unsigned> (Machine::plane)))
       target.plane = incoming.plane;
+    if (mask & (1u << static_cast<unsigned> (Machine::monster_truck)))
+      target.monster_truck = incoming.monster_truck;
+    if (mask & (1u << static_cast<unsigned> (Machine::ice_cream_truck)))
+      target.ice_cream_truck = incoming.ice_cream_truck;
+    if (mask & (1u << static_cast<unsigned> (Machine::ufo)))
+      target.ufo = incoming.ufo;
   }
 
   void rebase_snapshot (CompanionSnapshot& snapshot,

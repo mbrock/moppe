@@ -261,7 +261,8 @@ namespace moppe::game {
       const proportion_t climb = input.boost;
       const bool use_is_equip =
         session.logic ().m_doing == Doing::driving (Machine::x_wing) ||
-        session.logic ().m_doing == Doing::driving (Machine::plane);
+        session.logic ().m_doing == Doing::driving (Machine::plane) ||
+        session.logic ().m_doing == Doing::driving (Machine::ufo);
       const bool descend = input.run || (!use_is_equip && input.use_held);
       const bool space_edge =
         input.boost > 0.1f * proportion[one] &&
@@ -497,6 +498,9 @@ namespace moppe::game {
           .timber_truck = mov::Car (surface, mov::fire_truck_rig),
           .x_wing = mov::Helicopter (surface),
           .plane = mov::Helicopter (surface),
+          .monster_truck = mov::Car (surface, mov::fire_truck_rig),
+          .ice_cream_truck = mov::Car (surface, mov::pickup_rig),
+          .ufo = mov::Helicopter (surface),
         },
         m_glider (surface), m_parachute (surface),
         m_camera (18 * u::deg, 6.5f * u::m) {}

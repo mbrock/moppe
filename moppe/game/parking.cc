@@ -737,6 +737,9 @@ namespace moppe::game {
            lot.session.timber_truck ().position (),
            lot.session.x_wing ().position (),
            lot.session.plane ().position (),
+           lot.session.monster_truck ().position (),
+           lot.session.ice_cream_truck ().position (),
+           lot.session.ufo ().position (),
            lot.session.long_john ().position (),
            lot.session.mountain_bike ().position () }) {
       const plan_displacement_t apart = plan (other) - plan (at);
@@ -1018,6 +1021,80 @@ namespace moppe::game {
       lot, seed, 5.5f * u::m, 1.0f * u::m, 85.0f * u::m);
     lot.session.plane ().place (at, facing);
     report_parked (lot, "plane", at, "ready by the garage");
+  }
+
+  void Parking::park_monster_truck (const ParkingLot& lot) const {
+    lot.session.monster_truck ().set_trunks (&lot.trunks);
+    if (lot.base && lot.base->has_monster_spot &&
+        length2 (displacement_value (m_aside)) < 1e-4f) {
+      lot.session.monster_truck ().place (lot.base->monster_spot,
+                                          lot.base->monster_forward);
+      report_parked (lot,
+                     "monster truck",
+                     lot.base->monster_spot,
+                     "staged in the trailhead yard");
+      return;
+    }
+    const auto [heading, side] = bike_frame (lot);
+    const direction_t facing = toward (heading, side, -0.4f);
+    const position_t seed =
+      moved (moved (moved (lot.session.bike ().position (),
+                           along (side, 22.0f * u::m)),
+                    along (heading, 24.0f * u::m)),
+             m_aside);
+    const position_t at = open_ground_clear_of_base (
+      lot, seed, 4.4f * u::m, 0.9f * u::m, 80.0f * u::m);
+    lot.session.monster_truck ().place (at, facing);
+    report_parked (lot, "monster truck", at, "ready to crush");
+  }
+
+  void Parking::park_ice_cream_truck (const ParkingLot& lot) const {
+    lot.session.ice_cream_truck ().set_trunks (&lot.trunks);
+    if (lot.base && lot.base->has_ice_cream_spot &&
+        length2 (displacement_value (m_aside)) < 1e-4f) {
+      lot.session.ice_cream_truck ().place (lot.base->ice_cream_spot,
+                                            lot.base->ice_cream_forward);
+      report_parked (lot,
+                     "ice cream truck",
+                     lot.base->ice_cream_spot,
+                     "serving in the trailhead yard");
+      return;
+    }
+    const auto [heading, side] = bike_frame (lot);
+    const direction_t facing = toward (heading, -side, 0.3f);
+    const position_t seed =
+      moved (moved (moved (lot.session.bike ().position (),
+                           along (side, -24.0f * u::m)),
+                    along (heading, 22.0f * u::m)),
+             m_aside);
+    const position_t at = open_ground_clear_of_base (
+      lot, seed, 4.0f * u::m, 0.9f * u::m, 80.0f * u::m);
+    lot.session.ice_cream_truck ().place (at, facing);
+    report_parked (lot, "ice cream truck", at, "parked near the trailhead");
+  }
+
+  void Parking::park_ufo (const ParkingLot& lot) const {
+    lot.session.ufo ().set_trunks (&lot.trunks);
+    if (lot.base && lot.base->has_ufo_spot &&
+        length2 (displacement_value (m_aside)) < 1e-4f) {
+      lot.session.ufo ().place (lot.base->ufo_spot, lot.base->ufo_forward);
+      report_parked (lot,
+                     "UFO",
+                     lot.base->ufo_spot,
+                     "landed in its clearing");
+      return;
+    }
+    const auto [heading, side] = bike_frame (lot);
+    const direction_t facing = toward (heading, side, 0.25f);
+    const position_t seed =
+      moved (moved (moved (lot.session.bike ().position (),
+                           along (side, 10.0f * u::m)),
+                    along (heading, -32.0f * u::m)),
+             m_aside);
+    const position_t at = open_ground_clear_of_base (
+      lot, seed, 5.2f * u::m, 1.0f * u::m, 90.0f * u::m);
+    lot.session.ufo ().place (at, facing);
+    report_parked (lot, "UFO", at, "hovered in from orbit");
   }
 
   void Parking::park_caddy (const ParkingLot& lot) const {

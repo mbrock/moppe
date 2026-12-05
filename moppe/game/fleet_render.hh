@@ -31,6 +31,9 @@ namespace moppe::game {
   struct TimberTruckEquip;
   struct XWingEquip;
   struct PlaneEquip;
+  struct MonsterTruckEquip;
+  struct IceCreamTruckEquip;
+  struct UfoEquip;
   struct VehicleCustomization;
 
   // Where a fleet is drawn: the renderer and the draw list, the time
@@ -50,6 +53,9 @@ namespace moppe::game {
     const TimberTruckEquip* timber_truck = nullptr;
     const XWingEquip* x_wing = nullptr;
     const PlaneEquip* plane = nullptr;
+    const MonsterTruckEquip* monster_truck = nullptr;
+    const IceCreamTruckEquip* ice_cream_truck = nullptr;
+    const UfoEquip* ufo = nullptr;
     const VehicleCustomization* vehicle_style = nullptr;
   };
 

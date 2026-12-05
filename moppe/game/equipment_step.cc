@@ -695,6 +695,94 @@ namespace moppe::game {
       });
     }
 
+    void step_monster_truck (GameSession& session,
+                             const InputFrame& input,
+                             seconds_t dt) {
+      GameLogicState& state = session.logic ();
+      MonsterTruckEquip& equip = state.m_equip.monster_truck;
+      mov::Car& truck = session.monster_truck ();
+      const bool driving =
+        state.m_doing == Doing::driving (Machine::monster_truck);
+      equip.nitro = driving && input.use_held;
+      if (equip.nitro) {
+        const direction_t fwd = truck.forward ();
+        const impulse_t kick =
+          impulse (direction_value (fwd) * (36000.0f * seconds_value (dt)));
+        truck.push (truck.position (), kick);
+      }
+    }
+
+    void step_ice_cream_truck (GameSession& session,
+                               const InputFrame& input,
+                               seconds_t dt,
+                               seconds_t total_time) {
+      GameLogicState& state = session.logic ();
+      IceCreamTruckEquip& equip = state.m_equip.ice_cream_truck;
+      const mov::Car& van = session.ice_cream_truck ();
+      const bool driving =
+        state.m_doing == Doing::driving (Machine::ice_cream_truck);
+      equip.party_on = driving && input.use_held;
+      const radians_per_second_t cone_rate =
+        (equip.party_on ? 5.2f : 1.1f) * (u::rad / u::s);
+      equip.cone_spin += cone_rate * dt;
+
+      equip.spark_timer = std::max (0.0f * u::s, equip.spark_timer - dt);
+      if (equip.party_on && equip.spark_timer <= 0.0f * u::s) {
+        equip.spark_timer = 0.06f * u::s;
+        const position_t top =
+          van.point (displacement (Vec3 (0.0f, 4.55f, -0.35f)));
+        for (int k = 0; k < 3; ++k) {
+          const radians_t a =
+            (seconds_value (total_time) * 7.3f + static_cast<float> (k) * 2.09f) *
+            u::rad;
+          equip.sparks.push_back (ConfettiSpark {
+            .position = top,
+            .velocity = velocity (
+              Vec3 (3.2f * libm::cos (a), 4.6f, 3.2f * libm::sin (a))),
+            .age = 0.0f * u::s,
+            .lifetime = 1.5f * u::s,
+            .color_index = static_cast<std::uint8_t> (
+              (equip.sparks.size () + static_cast<std::size_t> (k)) % 5),
+          });
+        }
+        if (equip.sparks.size () > 64)
+          equip.sparks.erase (
+            equip.sparks.begin (),
+            equip.sparks.begin () +
+              static_cast<std::ptrdiff_t> (equip.sparks.size () - 64));
+      }
+      for (ConfettiSpark& sp : equip.sparks) {
+        sp.age += dt;
+        sp.velocity = sp.velocity + velocity (Vec3 (0.0f, -5.2f * seconds_value (dt), 0.0f));
+        sp.position =
+          sp.position + quantity_cast<isq::position_vector> (sp.velocity * dt);
+      }
+      std::erase_if (equip.sparks, [] (const ConfettiSpark& sp) {
+        return sp.age >= sp.lifetime;
+      });
+    }
+
+    void step_ufo (GameSession& session,
+                   const InputFrame& input,
+                   seconds_t dt) {
+      GameLogicState& state = session.logic ();
+      UfoEquip& equip = state.m_equip.ufo;
+      const bool flying = state.m_doing == Doing::driving (Machine::ufo);
+      equip.beam_on = flying && input.use_held;
+      const radians_per_second_t rim_rate =
+        (equip.beam_on ? 5.5f : (flying ? 2.6f : 0.8f)) * (u::rad / u::s);
+      equip.rim_angle += rim_rate * dt;
+      const proportion_t target =
+        (equip.beam_on ? 1.0f : 0.0f) * proportion[one];
+      const blend_weight_t ease = smoothing_alpha (5.5f / u::s, dt);
+      equip.beam_power =
+        (equip.beam_power.numerical_value_in (one) +
+         (target.numerical_value_in (one) -
+          equip.beam_power.numerical_value_in (one)) *
+           ease.numerical_value_in (one)) *
+        proportion[one];
+    }
+
     void step_heli_bucket (GameSession& session,
                            seconds_t dt,
                            seconds_t total_time,
@@ -844,6 +932,9 @@ namespace moppe::game {
     step_timber_truck (session, input, dt, total_time);
     step_x_wing (session, input, dt);
     step_plane (session, input, dt);
+    step_monster_truck (session, input, dt);
+    step_ice_cream_truck (session, input, dt, total_time);
+    step_ufo (session, input, dt);
     step_heli_bucket (session, dt, total_time, ground, systems);
     result.wildfire_extinguished = systems.wildfire.take_extinguished_notice ();
     return result;

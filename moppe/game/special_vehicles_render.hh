@@ -60,6 +60,42 @@ namespace moppe::game {
                            const PlaneEquip& equip,
                            const position_t& camera,
                            seconds_t time);
+
+  void render_monster_truck (const FleetScene& scene,
+                             const CarPose& pose,
+                             const Riders& who,
+                             const MonsterTruckEquip& equip,
+                             std::uint64_t base);
+
+  void render_monster_truck_glows (render::Renderer& renderer,
+                                   const CarPose& pose,
+                                   const MonsterTruckEquip& equip,
+                                   const position_t& camera,
+                                   seconds_t time);
+
+  void render_ice_cream_truck (const FleetScene& scene,
+                               const CarPose& pose,
+                               const Riders& who,
+                               const IceCreamTruckEquip& equip,
+                               std::uint64_t base);
+
+  void render_ice_cream_truck_glows (render::Renderer& renderer,
+                                     const CarPose& pose,
+                                     const IceCreamTruckEquip& equip,
+                                     const position_t& camera,
+                                     seconds_t time);
+
+  void render_ufo (const FleetScene& scene,
+                   const HelicopterPose& pose,
+                   const Riders& who,
+                   const UfoEquip& equip,
+                   std::uint64_t base);
+
+  void render_ufo_glows (render::Renderer& renderer,
+                         const HelicopterPose& pose,
+                         const UfoEquip& equip,
+                         const position_t& camera,
+                         seconds_t time);
 }
 
 #endif

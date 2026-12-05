@@ -57,6 +57,11 @@ namespace moppe::game {
           .timber_truck = player.equip ? &player.equip->timber_truck : nullptr,
           .x_wing = player.equip ? &player.equip->x_wing : nullptr,
           .plane = player.equip ? &player.equip->plane : nullptr,
+          .monster_truck =
+            player.equip ? &player.equip->monster_truck : nullptr,
+          .ice_cream_truck =
+            player.equip ? &player.equip->ice_cream_truck : nullptr,
+          .ufo = player.equip ? &player.equip->ufo : nullptr,
           .vehicle_style = player.vehicle_style },
         *player.fleet,
         player.riders,
@@ -188,6 +193,21 @@ namespace moppe::game {
                             player.equip->plane,
                             frame.camera.position,
                             frame.lighting.time);
+        render_monster_truck_glows (r,
+                                    player.fleet->monster_truck,
+                                    player.equip->monster_truck,
+                                    frame.camera.position,
+                                    frame.lighting.time);
+        render_ice_cream_truck_glows (r,
+                                      player.fleet->ice_cream_truck,
+                                      player.equip->ice_cream_truck,
+                                      frame.camera.position,
+                                      frame.lighting.time);
+        render_ufo_glows (r,
+                          player.fleet->ufo,
+                          player.equip->ufo,
+                          frame.camera.position,
+                          frame.lighting.time);
       }
     }
     if (player.water_cannon) {

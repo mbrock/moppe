@@ -633,6 +633,8 @@ namespace moppe::game {
       case Machine::pickup:
       case Machine::garbage_truck:
       case Machine::timber_truck:
+      case Machine::monster_truck:
+      case Machine::ice_cream_truck:
         ramp = { 80.0f, 140.0f, 0.6f };
         break;
       case Machine::rally_car:
@@ -641,6 +643,7 @@ namespace moppe::game {
       case Machine::helicopter:
       case Machine::x_wing:
       case Machine::plane:
+      case Machine::ufo:
       case Machine::tractor:
       case Machine::harvester:
         return 0.0f * proportion[one];

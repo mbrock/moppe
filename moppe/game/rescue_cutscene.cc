@@ -165,6 +165,8 @@ namespace moppe::game {
       nudge_clear (session.rally_car (), 28.0f * u::m);
       nudge_clear (session.garbage_truck (), 34.0f * u::m);
       nudge_clear (session.timber_truck (), 40.0f * u::m);
+      nudge_clear (session.monster_truck (), 46.0f * u::m);
+      nudge_clear (session.ice_cream_truck (), 52.0f * u::m);
     }
 
     // Place the fire truck neatly inside the garage bay (facing out), with the

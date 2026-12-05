@@ -83,6 +83,15 @@ namespace moppe::game {
     position_t x_wing_spot {};
     direction_t x_wing_forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
     bool has_x_wing_spot = false;
+    position_t monster_spot {};
+    direction_t monster_forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    bool has_monster_spot = false;
+    position_t ice_cream_spot {};
+    direction_t ice_cream_forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    bool has_ice_cream_spot = false;
+    position_t ufo_spot {};
+    direction_t ufo_forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    bool has_ufo_spot = false;
     plan_extent_t period = plan_extent (0.0f * u::m, 0.0f * u::m);
   };
 

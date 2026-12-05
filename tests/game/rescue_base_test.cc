@@ -246,6 +246,30 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
       session, fire, false, 0.05f * u::s, wg, fx.trunks, sys);
   MOPPE_CHECK (session.logic ().m_equip.plane.prop_angle > 1.0f * u::rad);
   MOPPE_CHECK (!session.logic ().m_equip.plane.smoke.empty ());
+
+  // Exercise Monster Truck nitro, Ice Cream Truck confetti, and UFO beam!
+  session.monster_truck ().place (base.monster_spot, base.monster_forward);
+  session.ice_cream_truck ().place (
+    base.ice_cream_spot, base.ice_cream_forward);
+  session.ufo ().place (base.ufo_spot, base.ufo_forward);
+
+  session.set_mode (Doing::driving (Machine::monster_truck));
+  step_vehicle_equipment (
+    session, fire, false, 0.05f * u::s, wg, fx.trunks, sys);
+  MOPPE_CHECK (session.logic ().m_equip.monster_truck.nitro);
+
+  session.set_mode (Doing::driving (Machine::ice_cream_truck));
+  for (int i = 0; i < 6; ++i)
+    step_vehicle_equipment (
+      session, fire, false, 0.05f * u::s, wg, fx.trunks, sys);
+  MOPPE_CHECK (!session.logic ().m_equip.ice_cream_truck.sparks.empty ());
+
+  session.set_mode (Doing::driving (Machine::ufo));
+  for (int i = 0; i < 10; ++i)
+    step_vehicle_equipment (
+      session, fire, false, 0.05f * u::s, wg, fx.trunks, sys);
+  MOPPE_CHECK (session.logic ().m_equip.ufo.beam_power >
+               0.5f * proportion[one]);
 }
 
 MOPPE_TEST (rescue_cutscene_plays_all_five_acts_and_extinguishes_fire) {

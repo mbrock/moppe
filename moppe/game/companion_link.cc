@@ -451,22 +451,32 @@ namespace moppe::game {
         state.transport->broadcast (bytes);
     };
 
-    // Split full-fleet syncs into two half-fleet datagrams so every packet on
+    // Split full-fleet syncs into three balanced datagrams so every packet on
     // the wire stays well below the 1,200-byte UDP MTU even with full picks,
     // felled trees, equipment, and customization.
     if (chosen_mask == all_machines_mask) {
-      constexpr std::uint32_t half_a = 0x03FFu;
-      constexpr std::uint32_t half_b = all_machines_mask & ~half_a;
+      constexpr std::uint32_t part_a = 0x007Fu;
+      constexpr std::uint32_t part_b = 0x3F80u;
+      constexpr std::uint32_t part_c = all_machines_mask & ~(part_a | part_b);
       CompanionSnapshot first = snapshot;
       first.sequence = state.sequence++;
-      first.fleet_mask = half_a;
+      first.fleet_mask = part_a;
       first.picks.clear ();
       first.felled.clear ();
       first.wildfires.clear ();
       transmit (encode (first));
 
+      CompanionSnapshot second = snapshot;
+      second.sequence = state.sequence++;
+      second.fleet_mask = part_b;
+      second.customization.reset ();
+      second.picks.clear ();
+      second.felled.clear ();
+      second.wildfires.clear ();
+      transmit (encode (second));
+
       snapshot.sequence = state.sequence++;
-      snapshot.fleet_mask = half_b;
+      snapshot.fleet_mask = part_c;
       snapshot.customization.reset ();
       transmit (encode (snapshot));
     } else {
