@@ -359,6 +359,10 @@ namespace moppe {
                               generated_world ().water_view (),
                               strangers,
                               &around);
+      if (m_parking.launch_stored_boat (parking_lot ())) {
+        session ().settle_camera (surface ());
+        m_teleport_cut = true;
+      }
       if (advance.say_ouchies)
         platform::say ("Ouchies. That hurts.");
 

@@ -213,6 +213,7 @@ namespace moppe::game {
       case Machine::monster_truck:
       case Machine::ice_cream_truck:
       case Machine::ufo:
+      case Machine::spaceship:
         return 9.2f * u::m;
       case Machine::pickup:
       case Machine::rally_car:
@@ -240,6 +241,7 @@ namespace moppe::game {
       case Machine::monster_truck:
       case Machine::ice_cream_truck:
       case Machine::ufo:
+      case Machine::spaceship:
         return 3.5f * u::m;
       case Machine::pickup:
       case Machine::rally_car:
@@ -440,13 +442,19 @@ namespace moppe::game {
     m_open = false;
     m_dragging = false;
 
-    // Keep the chosen vehicle staged right beside the player so they can step
-    // straight into it (or return to driving it if reopened mid-game).
+    const Machine chosen = customization.vehicle.starting_vehicle;
+    if (m_startup) {
+      // Return the preview model to its bay and start beside its door.
+      restore_staged (session);
+      session.set_mode (Doing::driving (chosen));
+      step_out (session, chosen);
+      session.clear_controls ();
+      session.settle_camera (ground.generated.surface ());
+      return;
+    }
     m_staged_machine.reset ();
     m_saved_state = std::monostate {};
-
-    const Machine chosen = customization.vehicle.starting_vehicle;
-    if (!m_startup && m_had_previous_vehicle && chosen == m_initial_vehicle) {
+    if (m_had_previous_vehicle && chosen == m_initial_vehicle) {
       session.set_mode (Doing::driving (chosen));
     } else {
       session.set_mode (Doing::on_foot ());

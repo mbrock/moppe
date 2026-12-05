@@ -178,7 +178,9 @@ namespace moppe {
           XWing = 1u << static_cast<unsigned> (Machine::x_wing),
           Plane = 1u << static_cast<unsigned> (Machine::plane),
           MonsterTruck = 1u << static_cast<unsigned> (Machine::monster_truck),
-          IceCreamTruck = 1u << static_cast<unsigned> (Machine::ice_cream_truck),
+          IceCreamTruck = 1u
+                          << static_cast<unsigned> (Machine::ice_cream_truck),
+          Spaceship = 1u << static_cast<unsigned> (Machine::spaceship),
           Ufo = 1u << static_cast<unsigned> (Machine::ufo),
           Vehicles = (1u << machine_count) - 1,
           CompanionBase = 1u << machine_count,

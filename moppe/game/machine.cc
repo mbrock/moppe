@@ -70,6 +70,12 @@ namespace moppe::game {
         { local (0.0f, 0.35f, 0.3f), 0.5f * u::m },
         { local (0.0f, 0.4f, 1.15f), 0.4f * u::m },
       };
+      const Bumper shuttle_bumpers[] = {
+        { local (0, 1.15f, 2.4f), 0.7f * u::m },
+        { local (0, 1.25f, 0), 1.2f * u::m },
+        { local (1.7f, 1.25f, -2.0f), 0.85f * u::m },
+        { local (-1.7f, 1.25f, -2.0f), 0.85f * u::m },
+      };
       const Bumper helicopter_bumpers[] = {
         { local (0.0f, 1.3f, 0.3f), 1.25f * u::m },
         { local (0.0f, 1.7f, -2.4f), 0.5f * u::m },
@@ -794,6 +800,33 @@ namespace moppe::game {
         .capture_camera = { .aim_height = 1.25f * u::m,
                             .distance = 10.2f * u::m,
                             .eye_lift = 0.9f * u::m } },
+      { .name = "the survey shuttle",
+        .take = "Fly the survey shuttle",
+        .at_hand = "Survey shuttle within reach",
+        .leave = "Leave shuttle",
+        .thumb = "Climb",
+        .medium = Medium::air,
+        .reach = 5.2f * u::m,
+        .step_out = local (2.5f, 0.1f, 1.4f),
+        .view = { .eye = local (0, 2.23f, 0.72f),
+                  .pivot_height = 1.3f * u::m,
+                  .distance = 12.0f * u::m,
+                  .nearest = 5.0f * u::m },
+        .shadow_radius = 4.3f * u::m,
+        .mark_height = 3.5f * u::m,
+        .driver_mark = 3.0f * u::m,
+        .bumpers = shuttle_bumpers,
+        .centre = local (0, 1.25f, -0.2f),
+        .front_tie = local (0, 1, 3.2f),
+        .back_tie = local (0, 1, -2.9f),
+        .ring = local (0, 2.0f, -0.7f),
+        .legs = { local (1, 1, 1),
+                  local (-1, 1, 1),
+                  local (1.7f, 1, -2),
+                  local (-1.7f, 1, -2) },
+        .capture_camera = { .aim_height = 1.2f * u::m,
+                            .distance = 11.5f * u::m,
+                            .eye_lift = 1.6f * u::m } },
     };
     return kinds[static_cast<int> (machine)];
   }

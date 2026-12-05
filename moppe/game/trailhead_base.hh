@@ -8,6 +8,7 @@
 // lights, and windsock (where the helicopter stands).
 
 #include <moppe/game/chase_camera.hh>
+#include <moppe/game/machine.hh>
 #include <moppe/game/places.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/math.hh>
@@ -63,8 +64,18 @@ namespace moppe::game {
     bool valid = false;
   };
 
+  struct FleetDepot {
+    position_t centre {};
+    direction_t forward = unit_direction (Vec3 (0, 0, 1));
+    std::array<position_t, machine_count> parking {};
+    std::array<direction_t, machine_count> heading {};
+    position_t launch_pad {};
+    bool valid = false;
+  };
+
   struct TrailheadBasePlan {
     GaragePlan garage;
+    FleetDepot depot;
     LittleHousePlan house;
     HelipadPlan helipad;
     RunwayPlan runway;
@@ -120,7 +131,8 @@ namespace moppe::game {
   [[nodiscard]] TrailheadBasePlan
   plan_trailhead_base (const PlaceGround& ground,
                        const position_t& spawn,
-                       const direction_t& trail_heading);
+                       const direction_t& trail_heading,
+                       const terrain::ElevationField& water_sheet = {});
 
   // Registers tree/boulder clearings for the compound and driveway corridor in
   // `places.clearings` before forest and boulder streaming begins.

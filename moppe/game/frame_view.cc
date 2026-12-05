@@ -644,6 +644,7 @@ namespace moppe::game {
       case Machine::x_wing:
       case Machine::plane:
       case Machine::ufo:
+      case Machine::spaceship:
       case Machine::tractor:
       case Machine::harvester:
         return 0.0f * proportion[one];

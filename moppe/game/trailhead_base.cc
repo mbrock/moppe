@@ -428,8 +428,281 @@ namespace moppe::game {
         dl.vertex (position_value (shift (center, -r_vec + u_vec)));
       }
 
-      // Builds the baked Swedish fire-station garage shell + interior fittings
-      // + sloped driveway apron in the garage's local frame.
+      constexpr meters_t depot_half_width = 43.5f * u::m;
+      constexpr meters_t depot_half_depth = 12.5f * u::m;
+
+      meters_t depot_bay_x (std::size_t col) {
+        // Eight six-metre bays, followed by three thirteen-metre bays.
+        return -depot_half_width +
+               (col < 8 ? 3.0f + 6.0f * col : 54.5f + 13.0f * (col - 8)) * u::m;
+      }
+
+      void record_depot (render::DrawList& dl,
+                         const FleetDepot& depot,
+                         std::vector<mov::Trunk>& colliders,
+                         const PlaceGround& ground) {
+        const DisplayColor slate (0.25f, 0.32f, 0.35f);
+        const DisplayColor red (0.56f, 0.18f, 0.12f);
+        const DisplayColor steel (0.47f, 0.51f, 0.51f);
+        const DisplayColor cream (0.90f, 0.86f, 0.72f);
+        // Planning precedes the fine terrain tiles. Anchor baked geometry
+        // to the same ground sample used to place the wheels and skids.
+        const auto anchor = [&] (const position_t& p) {
+          return terrain::at_elevation (plan (p), ground.ground (plan (p)));
+        };
+        const auto frame =
+          structure_frame (anchor (depot.centre), depot.forward);
+        auto high = ground.ground (plan (depot.centre));
+        for (int i = 0; i < machine_count; ++i)
+          if (static_cast<Machine> (i) != Machine::spaceship)
+            high = std::max (high, ground.ground (plan (depot.parking[i])));
+        const meters_t roof =
+          6.6f * u::m + quantity_cast<isq::height> (
+                          high - ground.ground (plan (depot.centre)));
+        dl.push ();
+        dl.mult (frame);
+        dl.material (0.38f, 0.56f, 0.12f);
+        // A ground-following concrete apron keeps the wheels on the
+        // physical terrain, even when the station stands on a gentle slope.
+        const auto vertex_on_slab =
+          [&] (meters_t x, meters_t z, meters_t lift) {
+            const auto at = position (frame.transform_point (
+              Vec3 (meters_value (x), 0, meters_value (z))));
+            const meters_t y = quantity_cast<isq::height> (
+              ground.ground (plan (at)) - ground.ground (plan (depot.centre)));
+            emit_vertex (dl, x, y + lift, z);
+          };
+        emit_normal (dl, world_up);
+        dl.begin (render::Prim::Quads);
+        for (meters_t x = -44.0f * u::m; x < 44.0f * u::m; x += 2.0f * u::m)
+          for (meters_t z = -16.0f * u::m; z < 16.0f * u::m; z += 2.0f * u::m) {
+            dl.color (DisplayColor (0.50f, 0.50f, 0.48f));
+            vertex_on_slab (x, z, 0.05f * u::m);
+            vertex_on_slab (x, z + 2.0f * u::m, 0.05f * u::m);
+            vertex_on_slab (x + 2.0f * u::m, z + 2.0f * u::m, 0.05f * u::m);
+            vertex_on_slab (x + 2.0f * u::m, z, 0.05f * u::m);
+          }
+        for (int bay = 1; bay < 11; ++bay) {
+          const meters_t x =
+            (-43.5f + (bay <= 8 ? 6.0f * bay : 48.0f + 13.0f * (bay - 8))) *
+            u::m;
+          dl.color (cream);
+          for (meters_t z = -14.0f * u::m; z < 14.0f * u::m; z += 1.0f * u::m) {
+            vertex_on_slab (x, z, 0.065f * u::m);
+            vertex_on_slab (x, z + 1.0f * u::m, 0.065f * u::m);
+            vertex_on_slab (x + 0.12f * u::m, z + 1.0f * u::m, 0.065f * u::m);
+            vertex_on_slab (x + 0.12f * u::m, z, 0.065f * u::m);
+          }
+        }
+        dl.end ();
+        // A continuous clerestory admits daylight along the central aisle.
+        for (int sign : { -1, 1 }) {
+          const int side = sign;
+          dl.push ();
+          dl.translate (0, meters_value (roof), side * 6.9f);
+          dl.rotate (side * 0.082f * u::rad, Vec3 (1, 0, 0));
+          emit_box (dl,
+                    -depot_half_width,
+                    0.0f * u::m,
+                    -5.95f * u::m,
+                    depot_half_width,
+                    0.16f * u::m,
+                    5.95f * u::m,
+                    slate);
+          dl.pop ();
+          const auto z = side * depot_half_depth;
+          emit_box (dl,
+                    -depot_half_width,
+                    roof - 0.84f * u::m,
+                    z - 0.10f * u::m,
+                    depot_half_width,
+                    roof - 0.42f * u::m,
+                    z + 0.10f * u::m,
+                    red);
+        }
+        emit_box (dl,
+                  -depot_half_width,
+                  roof + 0.98f * u::m,
+                  -1.6f * u::m,
+                  depot_half_width,
+                  roof + 1.12f * u::m,
+                  1.6f * u::m,
+                  cream);
+        for (int i = 0; i <= 11; ++i) {
+          const auto x = -depot_half_width +
+                         (i < 9 ? i * 6.0f : 48.0f + (i - 8) * 13.0f) * u::m;
+          for (int sign : { -1, 1 }) {
+            const auto z = static_cast<float> (sign) * depot_half_depth;
+            const auto at = position (frame.transform_point (
+              Vec3 (meters_value (x), 0, meters_value (z))));
+            const auto h = ground.ground (plan (at));
+            const meters_t bottom = quantity_cast<isq::height> (
+              h - ground.ground (plan (depot.centre)));
+            emit_box (dl,
+                      x - 0.12f * u::m,
+                      bottom - 0.20f * u::m,
+                      z - 0.12f * u::m,
+                      x + 0.12f * u::m,
+                      roof,
+                      z + 0.12f * u::m,
+                      steel);
+            mov::Trunk post;
+            post.root = terrain::at_elevation (plan (at), h);
+            post.axis = world_up;
+            post.height = roof - bottom;
+            post.radius = 0.18f * u::m;
+            colliders.push_back (post);
+          }
+          emit_box (dl,
+                    x - 0.10f * u::m,
+                    roof - 0.70f * u::m,
+                    -depot_half_depth,
+                    x + 0.10f * u::m,
+                    roof - 0.44f * u::m,
+                    depot_half_depth,
+                    red);
+          for (int sign : { -1, 1 }) {
+            const auto z = static_cast<float> (sign) * 1.12f * u::m;
+            emit_box (dl,
+                      x - 0.08f * u::m,
+                      roof - 0.48f * u::m,
+                      z - 0.08f * u::m,
+                      x + 0.08f * u::m,
+                      roof + 1.0f * u::m,
+                      z + 0.08f * u::m,
+                      steel);
+          }
+        }
+        // Gable ends enclose the shed while both long sides stay open
+        // for independent pull-out. High windows light the last bay.
+        for (const int side : { -1, 1 }) {
+          const meters_t x = static_cast<float> (side) * depot_half_width;
+          for (int panel = -12; panel < 12; ++panel) {
+            const auto z = static_cast<float> (panel) * u::m;
+            const auto at = position (frame.transform_point (
+              Vec3 (meters_value (x), 0, meters_value (z))));
+            const meters_t foot = quantity_cast<isq::height> (
+              ground.ground (plan (at)) - ground.ground (plan (depot.centre)));
+            emit_box (dl,
+                      x - 0.075f * u::m,
+                      foot - 0.3f * u::m,
+                      z,
+                      x + 0.075f * u::m,
+                      roof - 2.4f * u::m,
+                      z + 0.99f * u::m,
+                      red);
+            if (panel % 4 == 0)
+              emit_box (dl,
+                        x - 0.10f * u::m,
+                        roof - 2.4f * u::m,
+                        z,
+                        x + 0.10f * u::m,
+                        roof - 0.4f * u::m,
+                        z + 0.10f * u::m,
+                        cream);
+            mov::Trunk wall;
+            wall.root =
+              terrain::at_elevation (plan (at), ground.ground (plan (at)));
+            wall.axis = world_up;
+            wall.radius = 0.52f * u::m;
+            wall.height = roof - foot;
+            colliders.push_back (wall);
+          }
+        }
+        dl.pop ();
+
+        // Separate open-sky launch apron, with a service gantry set
+        // clear of the shuttle's wing and three access platforms.
+        const auto pad =
+          structure_frame (anchor (depot.launch_pad), depot.forward);
+        dl.push ();
+        dl.mult (pad);
+        const auto surface_y = [&] (meters_t x, meters_t z) {
+          const auto p = position (
+            pad.transform_point (Vec3 (meters_value (x), 0, meters_value (z))));
+          return quantity_cast<isq::height> (
+            ground.ground (plan (p)) - ground.ground (plan (depot.launch_pad)));
+        };
+        // Follow the ground under the skids and at the edge of the pad.
+        emit_normal (dl, world_up);
+        dl.begin (render::Prim::Quads);
+        for (int x = -8; x < 8; ++x)
+          for (int z = -8; z < 8; ++z) {
+            const auto edge =
+              std::max (std::abs (x + 0.5f), std::abs (z + 0.5f));
+            dl.color (edge == 6.5f ? cream : slate);
+            for (const auto& [dx, dz] :
+                 { std::pair { 0, 0 }, { 0, 1 }, { 1, 1 }, { 1, 0 } })
+              emit_vertex (dl,
+                           (x + dx) * u::m,
+                           surface_y ((x + dx) * u::m, (z + dz) * u::m) +
+                             0.045f * u::m,
+                           (z + dz) * u::m);
+          }
+        dl.end ();
+        for (meters_t x : { 6.2f * u::m, 7.8f * u::m })
+          for (meters_t z : { -3.2f * u::m, -1.3f * u::m }) {
+            const auto base = surface_y (x, z);
+            emit_box (dl,
+                      x - 0.10f * u::m,
+                      base - 0.2f * u::m,
+                      z - 0.10f * u::m,
+                      x + 0.10f * u::m,
+                      10.4f * u::m,
+                      z + 0.10f * u::m,
+                      steel);
+            mov::Trunk leg;
+            leg.root = position (pad.transform_point (
+              Vec3 (meters_value (x), meters_value (base), meters_value (z))));
+            leg.axis = world_up;
+            leg.radius = 0.15f * u::m;
+            leg.height = 10.4f * u::m - base;
+            colliders.push_back (leg);
+          }
+        // Lattice bracing between tower columns and an access ladder.
+        for (int level = 0; level < 5; ++level) {
+          for (int sign : { -1, 1 }) {
+            dl.push ();
+            dl.translate (7.0f, 0.9f + 1.95f * level, -3.2f);
+            dl.rotate (sign * 0.68f * u::rad, axis_z);
+            dl.scale (0.075f, 2.48f, 0.075f);
+            dl.color (steel);
+            dl.cube (1.0f);
+            dl.pop ();
+          }
+        }
+        for (int rung = 1; rung < 31; ++rung) {
+          const meters_t y = 0.32f * rung * u::m;
+          emit_box (dl,
+                    6.17f * u::m,
+                    y,
+                    -2.72f * u::m,
+                    6.23f * u::m,
+                    y + 0.04f * u::m,
+                    -2.18f * u::m,
+                    steel);
+        }
+        for (const meters_t z : { -2.72f * u::m, -2.18f * u::m })
+          emit_box (dl,
+                    6.17f * u::m,
+                    m0,
+                    z,
+                    6.23f * u::m,
+                    10.1f * u::m,
+                    z + 0.04f * u::m,
+                    steel);
+        for (const meters_t y : { 3.0f * u::m, 6.4f * u::m, 9.8f * u::m })
+          emit_box (dl,
+                    5.1f * u::m,
+                    y,
+                    -3.6f * u::m,
+                    8.2f * u::m,
+                    y + 0.3f * u::m,
+                    -0.9f * u::m,
+                    red);
+        dl.pop ();
+      }
+
       void record_garage (render::DrawList& dl, const GaragePlan& g) {
         const meters_t hw = garage_half_width;
         const meters_t hd = garage_half_depth;
@@ -1471,6 +1744,10 @@ namespace moppe::game {
                                 const position_t& at,
                                 meters_t margin) {
     using namespace trailhead_parts;
+    if (base.depot.valid &&
+        (flat_dist (at, base.depot.centre) < 48.0f * u::m + margin ||
+         flat_dist (at, base.depot.launch_pad) < 12.0f * u::m + margin))
+      return false;
     if (base.garage.valid) {
       if (flat_dist (at, base.garage.at) < 9.5f * u::m + margin)
         return false;
@@ -1517,9 +1794,11 @@ namespace moppe::game {
     return true;
   }
 
-  TrailheadBasePlan plan_trailhead_base (const PlaceGround& ground,
-                                         const position_t& spawn,
-                                         const direction_t& trail_heading) {
+  TrailheadBasePlan
+  plan_trailhead_base (const PlaceGround& ground,
+                       const position_t& spawn,
+                       const direction_t& trail_heading,
+                       const terrain::ElevationField& water_sheet) {
     using namespace trailhead_parts;
     TrailheadBasePlan plan;
     plan.period = ground.period;
@@ -2046,6 +2325,86 @@ namespace moppe::game {
       plan.has_ufo_spot = true;
     }
 
+    // Two rows open onto opposite aprons. Aircraft share the broad end
+    // bays, with clearance for the rotor and the bush plane's wingtips.
+    constexpr std::array front { Machine::bike,          Machine::mountain_bike,
+                                 Machine::long_john,     Machine::caddy,
+                                 Machine::rally_car,     Machine::pickup,
+                                 Machine::monster_truck, Machine::garbage_truck,
+                                 Machine::harvester,     Machine::x_wing,
+                                 Machine::helicopter };
+    constexpr std::array rear { Machine::jet_ski,    Machine::boat,
+                                Machine::jeep,       Machine::snowmobile,
+                                Machine::tractor,    Machine::ice_cream_truck,
+                                Machine::fire_truck, Machine::timber_truck,
+                                Machine::ufo,        Machine::plane };
+    auto& depot = plan.depot;
+    depot.forward = fwd;
+    // Search outside the existing station and runway for the shortest
+    // dry, level walk to a footprint large enough for both rows.
+    const auto site = [&] (meters_t radius,
+                           const position_t& avoid_site,
+                           meters_t separation) {
+      meters_t best = 1e9f * u::m;
+      position_t chosen = spawn;
+      for (int ring = 1; ring <= 9; ++ring) {
+        for (int i = 0; i < 24; ++i) {
+          const auto angle = tau * (static_cast<float> (i) / 24);
+          const auto dir =
+            unit_direction (Vec3 (libm::cos (angle), 0, libm::sin (angle)));
+          const meters_t dist = radius + (16.0f * ring) * u::m;
+          const auto p = ahead (spawn, dir, dist);
+          if (flat_dist (p, avoid_site) < separation)
+            continue;
+          meters_t cost = dist * 0.06f + footprint_relief (ground, p, radius);
+          // Check both aprons and the aisle, including the interior of
+          // the footprint, where a shallow stream could cross the bays.
+          for (int col = -8; col <= 8; ++col)
+            for (int row = -2; row <= 2; ++row) {
+              const auto sample = ahead (ahead (p, left, radius * col * 0.115f),
+                                         fwd,
+                                         radius * row * 0.16f);
+              const auto pt = moppe::plan (sample);
+              const auto field = ground.ground (pt);
+              const auto wet = ground.water (pt) - field;
+              // At coarse resolutions the refined ground can dip below
+              // a sheet sample that was dry on the source heightfield.
+              if (wet > -0.5f * u::m ||
+                  (water_sheet && water_sheet (pt) > field + 0.01f * u::m))
+                cost += 50.0f * u::m;
+              if (ground.roads && ground.roads->ground (pt, field) != field)
+                cost += 30.0f * u::m;
+            }
+          if (!dry_footprint (ground, p, radius, 0.5f * u::m))
+            cost += 100.0f * u::m;
+          if (!clear_of_trailhead_base (plan, p, radius))
+            cost += 1000.0f * u::m;
+          if (cost < best) {
+            best = cost;
+            chosen = terrain::at_elevation (moppe::plan (p),
+                                            ground.ground (moppe::plan (p)));
+          }
+        }
+      }
+      return chosen;
+    };
+    depot.centre = site (48.0f * u::m, spawn, 50.0f * u::m);
+    depot.launch_pad = site (12.0f * u::m, depot.centre, 70.0f * u::m);
+    for (std::size_t col = 0; col < front.size (); ++col) {
+      const auto x = depot_bay_x (col);
+      for (int row = 0; row < 2; ++row) {
+        if (row && col >= rear.size ())
+          continue;
+        const auto i = static_cast<std::size_t> (row ? rear[col] : front[col]);
+        const auto dir = row ? -fwd : fwd;
+        const auto p = ahead (ahead (depot.centre, left, x), dir, 5.5f * u::m);
+        const auto h = ground.ground (moppe::plan (p));
+        depot.parking[i] = terrain::at_elevation (moppe::plan (p), h);
+        depot.heading[i] = dir;
+      }
+    }
+    depot.valid = true;
+
     std::cerr << "moppe: base: garage at "
               << std::lround (position_value (plan.garage.at)[0]) << ", "
               << std::lround (position_value (plan.garage.at)[2])
@@ -2065,6 +2424,12 @@ namespace moppe::game {
   void append_base_clearings (const TrailheadBasePlan& base,
                               PlacesPlan& places) {
     using namespace trailhead_parts;
+    if (base.depot.valid) {
+      for (int i = 0; i < machine_count; ++i)
+        if (static_cast<Machine> (i) != Machine::spaceship)
+          places.clearings.push_back ({ base.depot.parking[i], 15.0f * u::m });
+      places.clearings.push_back ({ base.depot.launch_pad, 15.0f * u::m });
+    }
     if (base.garage.valid) {
       places.clearings.push_back ({ base.garage.at, 13.5f * u::m });
       places.clearings.push_back (
@@ -2219,7 +2584,7 @@ namespace moppe::game {
 
   void TrailheadBaseLandscape::rebuild (render::Renderer& renderer,
                                         const TrailheadBasePlan& plan,
-                                        const PlaceGround&) {
+                                        const PlaceGround& ground) {
     using namespace trailhead_parts;
     clear ();
     m_plan = plan;
@@ -2240,6 +2605,11 @@ namespace moppe::game {
       record_garage (dl, m_plan.garage);
       dl.pop ();
       dl.state (render::DrawState ());
+      if (plan.depot.valid) {
+        record_lit (dl);
+        record_depot (dl, plan.depot, m_colliders, ground);
+        dl.state (render::DrawState ());
+      }
       m_garage_mesh = renderer.create_mesh (dl);
       add_garage_colliders (m_plan.garage, m_colliders);
     }

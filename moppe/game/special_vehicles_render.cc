@@ -84,6 +84,44 @@ namespace moppe::game {
         dl.end ();
       }
 
+      displacement_t panel_point (meters_t x, meters_t y, meters_t z) {
+        return along (axis_x, x) + along (world_up, y) + along (axis_z, z);
+      }
+
+      // Loft between two convex cross sections, ordered counterclockwise
+      // when viewed from the positive X end. Coordinates are mesh-local.
+      template <std::size_t N>
+      void section_mesh (render::DrawList& dl,
+                         const std::array<displacement_t, N>& left,
+                         const std::array<displacement_t, N>& right,
+                         DisplayColor color) {
+        dl.color (color);
+        dl.begin (render::Prim::Quads);
+        for (std::size_t i = 0; i < N; ++i) {
+          const auto j = (i + 1) % N;
+          dl.normal (
+            normalized (cross (displacement_value (left[j] - left[i]),
+                               displacement_value (right[i] - left[i]))));
+          dl.vertex (left[i]);
+          dl.vertex (left[j]);
+          dl.vertex (right[j]);
+          dl.vertex (right[i]);
+        }
+        dl.end ();
+        dl.begin (render::Prim::Triangles);
+        for (std::size_t i = 1; i + 1 < N; ++i) {
+          emit_normal (dl, -axis_x);
+          dl.vertex (left[0]);
+          dl.vertex (left[i + 1]);
+          dl.vertex (left[i]);
+          emit_normal (dl, axis_x);
+          dl.vertex (right[0]);
+          dl.vertex (right[i]);
+          dl.vertex (right[i + 1]);
+        }
+        dl.end ();
+      }
+
       // Cylinder along the Y axis centered at `(cx, cz)` from `y0` to `y1`.
       void emit_cyl_y (render::DrawList& dl,
                        meters_t cx,
@@ -94,32 +132,40 @@ namespace moppe::game {
                        meters_t r1,
                        int sides,
                        DisplayColor color) {
+        const grade_t slope = quantity_cast<grade> ((r0 - r1) / (y1 - y0));
         dl.color (color);
         dl.begin (render::Prim::Quads);
         for (int i = 0; i < sides; ++i) {
           const radians_t a0 = tau * (static_cast<float> (i) / sides);
           const radians_t a1 = tau * (static_cast<float> (i + 1) / sides);
-          const direction_t n0 =
-            unit_direction (Vec3 (libm::cos (a0), 0.0f, libm::sin (a0)));
-          const direction_t n1 =
-            unit_direction (Vec3 (libm::cos (a1), 0.0f, libm::sin (a1)));
+          const direction_t n0 = unit_direction (normalized (Vec3 (
+            libm::cos (a0), slope.numerical_value_in (one), libm::sin (a0))));
+          const direction_t n1 = unit_direction (normalized (Vec3 (
+            libm::cos (a1), slope.numerical_value_in (one), libm::sin (a1))));
           emit_normal (dl, n0);
           emit_vertex (dl, cx + r0 * libm::cos (a0), y0, cz + r0 * libm::sin (a0));
+          emit_vertex (
+            dl, cx + r1 * libm::cos (a0), y1, cz + r1 * libm::sin (a0));
           emit_normal (dl, n1);
-          emit_vertex (dl, cx + r0 * libm::cos (a1), y0, cz + r0 * libm::sin (a1));
           emit_vertex (dl, cx + r1 * libm::cos (a1), y1, cz + r1 * libm::sin (a1));
-          emit_normal (dl, n0);
-          emit_vertex (dl, cx + r1 * libm::cos (a0), y1, cz + r1 * libm::sin (a0));
+          emit_vertex (
+            dl, cx + r0 * libm::cos (a1), y0, cz + r0 * libm::sin (a1));
         }
         dl.end ();
         dl.begin (render::Prim::Triangles);
-        emit_normal (dl, world_up);
         for (int i = 0; i < sides; ++i) {
           const radians_t a0 = tau * (static_cast<float> (i) / sides);
           const radians_t a1 = tau * (static_cast<float> (i + 1) / sides);
+          emit_normal (dl, world_up);
           emit_vertex (dl, cx, y1, cz);
           emit_vertex (dl, cx + r1 * libm::cos (a1), y1, cz + r1 * libm::sin (a1));
           emit_vertex (dl, cx + r1 * libm::cos (a0), y1, cz + r1 * libm::sin (a0));
+          emit_normal (dl, -world_up);
+          emit_vertex (dl, cx, y0, cz);
+          emit_vertex (
+            dl, cx + r0 * libm::cos (a0), y0, cz + r0 * libm::sin (a0));
+          emit_vertex (
+            dl, cx + r0 * libm::cos (a1), y0, cz + r0 * libm::sin (a1));
         }
         dl.end ();
       }
@@ -487,23 +533,28 @@ namespace moppe::game {
                   0.45f * u::m,
                   cab_white);
 
-        // Sloped rear compactor tailgate hopper housing
-        emit_box (dl,
-                  -1.12f * u::m,
-                  0.86f * u::m,
-                  -3.22f * u::m,
-                  1.12f * u::m,
-                  2.46f * u::m,
-                  -2.24f * u::m,
-                  body_green_dark);
-        emit_box (dl,
-                  -1.00f * u::m,
-                  1.10f * u::m,
-                  -3.28f * u::m,
-                  1.00f * u::m,
-                  2.15f * u::m,
-                  -3.14f * u::m,
-                  chassis_dark);
+        // A deep loading throat between two pressed-steel cheek plates.
+        const auto cheek = [] (meters_t x) {
+          return std::array { panel_point (x, 0.86f * u::m, -3.32f * u::m),
+                              panel_point (x, 1.14f * u::m, -3.36f * u::m),
+                              panel_point (x, 2.46f * u::m, -2.72f * u::m),
+                              panel_point (x, 2.56f * u::m, -2.18f * u::m),
+                              panel_point (x, 0.86f * u::m, -2.18f * u::m) };
+        };
+        section_mesh (
+          dl, cheek (-1.12f * u::m), cheek (-0.97f * u::m), body_green_dark);
+        section_mesh (
+          dl, cheek (0.97f * u::m), cheek (1.12f * u::m), body_green_dark);
+        const auto hopper_floor = [] (meters_t x) {
+          return std::array { panel_point (x, 0.86f * u::m, -3.32f * u::m),
+                              panel_point (x, 0.99f * u::m, -3.32f * u::m),
+                              panel_point (x, 1.34f * u::m, -2.20f * u::m),
+                              panel_point (x, 0.86f * u::m, -2.20f * u::m) };
+        };
+        section_mesh (dl,
+                      hopper_floor (-0.98f * u::m),
+                      hopper_floor (0.98f * u::m),
+                      chassis_dark);
         emit_box (dl,
                   0.82f * u::m,
                   0.66f * u::m,
@@ -774,6 +825,23 @@ namespace moppe::game {
                     stake_red);
           for (const int side : { -1, 1 }) {
             const meters_t sx = static_cast<float> (side) * 1.08f * u::m;
+            // The stake sockets transfer the load into the crossmember.
+            emit_box (dl,
+                      sx - 0.115f * u::m,
+                      0.88f * u::m,
+                      bz - 0.11f * u::m,
+                      sx + 0.115f * u::m,
+                      1.24f * u::m,
+                      bz + 0.11f * u::m,
+                      chassis_dark);
+            emit_box (dl,
+                      sx - 0.072f * u::m,
+                      2.53f * u::m,
+                      bz - 0.072f * u::m,
+                      sx + 0.072f * u::m,
+                      2.61f * u::m,
+                      bz + 0.072f * u::m,
+                      cab_stripe);
             emit_box (dl,
                       sx - 0.065f * u::m,
                       0.88f * u::m,
@@ -1218,6 +1286,31 @@ namespace moppe::game {
                       lego_dgrey,
                       lego_red);
 
+          // Fluted engine jacket and crossed intake splitter, built
+          // into the moving foil in the same frame as the nacelle.
+          for (int rib = 0; rib < 4; ++rib) {
+            const meters_t z = (-1.70f + 0.19f * rib) * u::m;
+            emit_cyl_z (w,
+                        ex,
+                        0.06f * u::m,
+                        z,
+                        z + 0.07f * u::m,
+                        0.32f * u::m,
+                        0.32f * u::m,
+                        12,
+                        lego_dgrey,
+                        lego_dgrey);
+          }
+          for (int bar = 0; bar < 2; ++bar) {
+            w.push ();
+            w.translate (meters_value (ex), 0.06f, 0.65f);
+            w.rotate ((bar ? 0.78f : -0.78f) * u::rad, axis_z);
+            w.scale (0.49f, 0.045f, 0.045f);
+            w.color (lego_lgrey);
+            w.cube (1.0f);
+            w.pop ();
+          }
+
           const meters_t cx = static_cast<float> (side) * 3.48f * u::m;
           emit_lego_brick (w,
                            cx - 0.14f * u::m,
@@ -1431,46 +1524,36 @@ namespace moppe::game {
                     8,
                     pilot_orange);
 
-        // High-mounted broad bush-plane wings (9.8 m wingspan!) with vivid red
-        // & yellow wingtip stripes and navigation lights!
-        emit_box (dl,
-                  -4.90f * u::m,
-                  1.84f * u::m,
-                  -0.32f * u::m,
-                  4.90f * u::m,
-                  2.04f * u::m,
-                  1.22f * u::m,
-                  body_white);
-        // Leading-edge wing bevel strip
-        emit_box (dl,
-                  -4.82f * u::m,
-                  1.87f * u::m,
-                  1.22f * u::m,
-                  4.82f * u::m,
-                  2.01f * u::m,
-                  1.36f * u::m,
-                  body_white);
+        // The wing thickens behind the leading edge and tapers to a
+        // narrow trailing edge. The painted bands share section vertices.
+        const auto airfoil = [] (meters_t x) {
+          const scale_factor_t tip =
+            quantity_cast<scale_factor> (abs (x) / (4.92f * u::m));
+          const meters_t y =
+            (1.94f + 0.035f * tip.numerical_value_in (one)) * u::m;
+          const meters_t chord =
+            (1.0f - 0.21f * tip.numerical_value_in (one)) * u::m;
+          return std::array {
+            panel_point (x, y, 0.50f * u::m + 0.86f * chord),
+            panel_point (x, y - 0.055f * chord, 0.50f * u::m + 0.68f * chord),
+            panel_point (x, y - 0.085f * chord, 0.50f * u::m + 0.25f * chord),
+            panel_point (x, y - 0.045f * chord, 0.50f * u::m - 0.90f * chord),
+            panel_point (x, y + 0.045f * chord, 0.50f * u::m - 0.50f * chord),
+            panel_point (x, y + 0.12f * chord, 0.50f * u::m + 0.27f * chord),
+            panel_point (x, y + 0.07f * chord, 0.50f * u::m + 0.72f * chord)
+          };
+        };
+        section_mesh (
+          dl, airfoil (-3.30f * u::m), airfoil (3.30f * u::m), body_white);
         for (const int side : { -1, 1 }) {
-          const meters_t xa = side > 0 ? 3.70f * u::m : -4.92f * u::m;
-          const meters_t xb = side > 0 ? 4.92f * u::m : -3.70f * u::m;
-          emit_box (dl,
-                    xa,
-                    1.83f * u::m,
-                    -0.34f * u::m,
-                    xb,
-                    2.055f * u::m,
-                    1.32f * u::m,
-                    nordic_red);
-          const meters_t ya = side > 0 ? 3.30f * u::m : -3.70f * u::m;
-          const meters_t yb = side > 0 ? 3.70f * u::m : -3.30f * u::m;
-          emit_box (dl,
-                    ya,
-                    1.835f * u::m,
-                    -0.33f * u::m,
-                    yb,
-                    2.05f * u::m,
-                    1.28f * u::m,
-                    sunny_yellow);
+          const auto band = [&] (meters_t a, meters_t b, DisplayColor paint) {
+            section_mesh (dl,
+                          airfoil (std::min (side * a, side * b)),
+                          airfoil (std::max (side * a, side * b)),
+                          paint);
+          };
+          band (3.30f * u::m, 3.70f * u::m, sunny_yellow);
+          band (3.70f * u::m, 4.92f * u::m, nordic_red);
           // Wingtip navigation light pod (+X port = red, -X starboard = green)
           const meters_t tx = static_cast<float> (side) * 4.96f * u::m;
           emit_box (dl,
@@ -1723,14 +1806,26 @@ namespace moppe::game {
 
         // Tall lifted tubular suspension frame & neon-cyan shock struts!
         dl.material (0.38f, 0.34f, 0.25f);
-        emit_box (dl,
-                  -0.78f * u::m,
-                  0.62f * u::m,
-                  -2.35f * u::m,
-                  0.78f * u::m,
-                  1.18f * u::m,
-                  2.35f * u::m,
-                  chassis_dark);
+        for (const int side : { -1, 1 }) {
+          const meters_t x = 0.72f * side * u::m;
+          for (const meters_t y : { 0.80f * u::m, 1.22f * u::m }) {
+            dl.push ();
+            dl.translate (panel_point (x, y, m0));
+            dl.scale (0.12f, 0.12f, 4.52f);
+            dl.color (chassis_dark);
+            dl.cube (1.0f);
+            dl.pop ();
+          }
+          for (int bay = 0; bay < 6; ++bay) {
+            dl.push ();
+            dl.translate (
+              panel_point (x, 1.01f * u::m, (-1.875f + 0.75f * bay) * u::m));
+            dl.rotate ((bay % 2 ? 0.51f : -0.51f) * u::rad, axis_x);
+            dl.scale (0.085f, 0.085f, 0.86f);
+            dl.cube (1.0f);
+            dl.pop ();
+          }
+        }
         // Heavy axle beams & bright cyan monster coilover shocks
         for (const meters_t az : { -1.65f * u::m, 1.65f * u::m }) {
           emit_box (dl,
@@ -1747,10 +1842,19 @@ namespace moppe::game {
                         sx,
                         az,
                         0.66f * u::m,
+                        1.30f * u::m,
+                        0.046f * u::m,
+                        0.046f * u::m,
+                        10,
+                        chrome);
+            emit_cyl_y (dl,
+                        sx,
+                        az,
+                        0.92f * u::m,
                         1.32f * u::m,
-                        0.09f * u::m,
-                        0.09f * u::m,
-                        8,
+                        0.084f * u::m,
+                        0.084f * u::m,
+                        12,
                         neon_cyan);
           }
         }
@@ -2068,18 +2172,50 @@ namespace moppe::game {
             side > 0 ? 1.06f * u::m : -1.52f * u::m;
           const meters_t ax1 =
             side > 0 ? 1.52f * u::m : -1.06f * u::m;
+          dl.push ();
+          dl.translate (meters_value (sx), 2.40f, 0);
+          dl.rotate (-0.23f * side * u::rad, axis_z);
+          const meters_t edge = (side > 0 ? ax1 : ax0) - sx;
           for (int k = 0; k < 6; ++k) {
-            const meters_t az0 =
-              -1.80f * u::m + static_cast<float> (k) * 0.40f * u::m;
+            const meters_t z = (-1.80f + 0.40f * k) * u::m;
+            const auto cloth = k % 2 == 0 ? hot_pink : vanilla_cream;
             emit_box (dl,
-                      ax0,
-                      2.28f * u::m,
-                      az0,
-                      ax1,
-                      2.42f * u::m,
-                      az0 + 0.40f * u::m,
-                      k % 2 == 0 ? hot_pink : vanilla_cream);
+                      ax0 - sx,
+                      -0.035f * u::m,
+                      z,
+                      ax1 - sx,
+                      m0,
+                      z + 0.40f * u::m,
+                      cloth);
+            emit_box (dl,
+                      edge - 0.012f * u::m,
+                      -0.14f * u::m,
+                      z,
+                      edge + 0.012f * u::m,
+                      m0,
+                      z + 0.40f * u::m,
+                      cloth);
           }
+          dl.pop ();
+          // Sliding sash rails and the meeting stile above the shelf.
+          dl.material (0.65f, 0.32f, 0.15f);
+          for (const meters_t y : { 1.65f * u::m, 2.26f * u::m })
+            emit_box (dl,
+                      sx - 0.05f * u::m,
+                      y,
+                      -1.75f * u::m,
+                      sx + 0.05f * u::m,
+                      y + 0.035f * u::m,
+                      0.55f * u::m,
+                      chrome);
+          emit_box (dl,
+                    sx - 0.05f * u::m,
+                    1.66f * u::m,
+                    -0.61f * u::m,
+                    sx + 0.05f * u::m,
+                    2.28f * u::m,
+                    -0.56f * u::m,
+                    chrome);
           // Serving counter shelf
           emit_box (dl,
                     side > 0 ? 1.06f * u::m : -1.28f * u::m,
@@ -2292,34 +2428,40 @@ namespace moppe::game {
                     1.25f * u::m,
                     16,
                     neon_cyan);
-        // Classic tapered metallic saucer lower & upper decks!
-        emit_cyl_y (hull,
-                    m0,
-                    m0,
-                    0.62f * u::m,
-                    1.02f * u::m,
-                    1.45f * u::m,
-                    3.25f * u::m,
-                    16,
-                    silver_mid);
-        emit_cyl_y (hull,
-                    m0,
-                    m0,
-                    1.02f * u::m,
-                    1.18f * u::m,
-                    3.25f * u::m,
-                    3.32f * u::m,
-                    16,
-                    hull_dark);
-        emit_cyl_y (hull,
-                    m0,
-                    m0,
-                    1.18f * u::m,
-                    1.62f * u::m,
-                    3.25f * u::m,
-                    1.62f * u::m,
-                    16,
-                    silver_bright);
+        // Shallow formed shell around a recessed equatorial belt.
+        const auto deck = [&] (meters_t y0,
+                               meters_t y1,
+                               meters_t r0,
+                               meters_t r1,
+                               DisplayColor finish) {
+          emit_cyl_y (hull, m0, m0, y0, y1, r0, r1, 48, finish);
+        };
+        deck (
+          0.62f * u::m, 0.75f * u::m, 1.45f * u::m, 2.34f * u::m, silver_mid);
+        deck (
+          0.75f * u::m, 0.96f * u::m, 2.34f * u::m, 3.20f * u::m, silver_mid);
+        deck (0.96f * u::m,
+              1.02f * u::m,
+              3.20f * u::m,
+              3.34f * u::m,
+              silver_bright);
+        deck (
+          1.02f * u::m, 1.15f * u::m, 3.26f * u::m, 3.26f * u::m, hull_dark);
+        deck (1.15f * u::m,
+              1.20f * u::m,
+              3.34f * u::m,
+              3.27f * u::m,
+              silver_bright);
+        deck (1.20f * u::m,
+              1.44f * u::m,
+              3.27f * u::m,
+              2.62f * u::m,
+              silver_bright);
+        deck (1.44f * u::m,
+              1.62f * u::m,
+              2.62f * u::m,
+              1.62f * u::m,
+              silver_bright);
 
         // Cute bright-green alien pilot sitting in the cockpit + dome collar!
         hull.material (0.15f, 0.30f, 0.45f);

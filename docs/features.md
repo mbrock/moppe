@@ -4,6 +4,12 @@ The tour of what the game does, with the switches that stage each feature
 for captures and recordings. AGENTS.md carries only what an agent needs to
 build, test, and change the code; read this when working on a feature.
 
+- The trailhead fleet garage holds 21 vehicles in two rows of outward-facing
+  bays. Walk up and press `F` to take one out. Boarding the boat or jet ski
+  launches it at its mooring. The survey shuttle has its own marked launchpad
+  and service tower. Find **launch site** on the map, board with `F`, steer
+  with the movement keys, climb with `Space`, and descend with `Shift`.
+  `MOPPE_DEMO=spaceship` starts in its pilot seat.
 - Game controller: left stick drives and steers; right stick looks around
   (on foot it turns the hiker, riding, driving, or gliding it swings the
   view about the way ahead, which it comes back round to once let be and

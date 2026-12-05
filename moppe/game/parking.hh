@@ -87,6 +87,9 @@ namespace moppe::game {
     void park_plane (const ParkingLot& lot) const;
     void park_monster_truck (const ParkingLot& lot) const;
     void park_ice_cream_truck (const ParkingLot& lot) const;
+    void park_spaceship (const ParkingLot& lot) const;
+    void fill_depot (const ParkingLot& lot);
+    bool launch_stored_boat (const ParkingLot& lot);
     void park_ufo (const ParkingLot& lot) const;
 
     // The mountainbike is left at the top of the trail's nearest climb,
@@ -154,6 +157,13 @@ namespace moppe::game {
                                const char* name,
                                const position_t& at,
                                const char* where);
+
+    struct Slip {
+      position_t bay;
+      position_t berth;
+      direction_t forward;
+    };
+    std::array<std::optional<Slip>, 2> m_dry_slips {};
 
     // The shore the boat was left at, when it was.
     std::optional<position_t> m_mooring;

@@ -549,6 +549,18 @@ namespace moppe {
           wheel (-6.8f, -3.0f, 3.2f, 1.6f);
           wheel (6.8f, -3.0f, 3.2f, 1.6f);
           break;
+        case Mark::Spaceship:
+          polygon ({ { 0, 12 },
+                     { 3, 5 },
+                     { 12, -6 },
+                     { 10, -8 },
+                     { 3, -5 },
+                     { 0, -7 },
+                     { -3, -5 },
+                     { -10, -8 },
+                     { -12, -6 },
+                     { -3, 5 } });
+          break;
         case Mark::Ufo:
           // Classic flying saucer disc with glass dome on top!
           polygon ({ { -13, 0.0f },

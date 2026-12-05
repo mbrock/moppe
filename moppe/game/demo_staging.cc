@@ -304,6 +304,9 @@ namespace moppe::game {
       logic.m_equip.ice_cream_truck.lights_on = true;
       logic.m_equip.ice_cream_truck.party_on = true;
       logic.m_cam_mode = CAM_CHASE;
+    } else if (demo == "spaceship") {
+      session.set_mode (Doing::driving (Machine::spaceship));
+      logic.m_cam_mode = CAM_CHASE;
     } else if (demo == "ufo") {
       session.set_mode (Doing::driving (Machine::ufo));
       logic.m_equip.ufo.lights_on = true;

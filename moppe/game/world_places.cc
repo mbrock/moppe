@@ -24,8 +24,16 @@ namespace moppe::game {
     layout = plan_places (ground.generated.roads (),
                           ground.place_ground (),
                           static_cast<std::uint32_t> (world_seed) ^ 0x91ace5u);
+    const terrain::WaterView sheet = ground.generated.water_view ();
     base = plan_trailhead_base (
-      ground.place_ground (), spawn, ground.trail_heading ());
+      ground.place_ground (),
+      spawn,
+      ground.trail_heading (),
+      [sheet, &ground] (plan_position_t at) {
+        return sheet ? sheet.sample<terrain::surface_elevation> (
+                         at_height (at, 0.0f * u::m))
+                     : ground.still_water (at);
+      });
     append_base_clearings (base, layout);
     // The bus's stops, kept clear of trees and rocks.
     bus = plan_bus_line (ground.generated.roads (),

@@ -1,5 +1,6 @@
 #include <moppe/game/equipment_step.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/parking.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/map/surface.hh>
@@ -160,6 +161,51 @@ MOPPE_TEST (trailhead_base_plans_garage_little_house_and_helipad_with_clearings)
                           1.0f * u::s);
   MOPPE_CHECK (!dl.empty ());
   landscape.draw_glows (rr, spawn, 0.3f * proportion[one], 1.0f * u::s, true);
+}
+
+MOPPE_TEST (fleet_garage_has_separate_bays_and_shuttle_launch_pad) {
+  RescueBaseFixture fx;
+  GameSession session (fx.params, fx.generated.surface ());
+  const auto ground = fx.ground ();
+  const auto spawn = position (Vec3 (250, 80, 250));
+  const auto base = plan_trailhead_base (
+    ground.place_ground (), spawn, unit_direction (Vec3 (0, 0, 1)));
+  PlacesPlan places;
+  Parking garage;
+  const ParkingLot lot { session, ground, places, fx.trunks, spawn, &base };
+  garage.park_spaceship (lot);
+  garage.fill_depot (lot);
+  std::vector<plan_position_t> occupied;
+  for_each_machine (session.fleet (), [&] (Machine m, const auto& vehicle) {
+    const auto at = plan (vehicle.position ());
+    if (m == Machine::spaceship) {
+      MOPPE_CHECK (length (at - plan (base.depot.launch_pad)) < 0.1f * u::m);
+      MOPPE_CHECK (length (at - plan (base.depot.centre)) >= 70.0f * u::m);
+      return;
+    }
+    const auto i = static_cast<std::size_t> (m);
+    MOPPE_CHECK (length (at - plan (base.depot.parking[i])) < 0.5f * u::m);
+    MOPPE_CHECK (length (at - plan (base.depot.centre)) < 44.0f * u::m);
+    for (const auto& other : occupied)
+      MOPPE_CHECK (length (at - other) >= 5.5f * u::m);
+    occupied.push_back (at);
+  });
+  MOPPE_CHECK (occupied.size () == machine_count - 1);
+
+  session.set_mode (Doing::driving (Machine::spaceship));
+  InputFrame climb {};
+  climb.boost = 1.0f * proportion[one];
+  const auto& shuttle = session.fleet ().spaceship;
+  const auto takeoff = shuttle.position ();
+  for (int tick = 0; tick < 360; ++tick)
+    advance_game_session (fx.params,
+                          fx.generated.surface (),
+                          session,
+                          climb,
+                          (1.0f / 60.0f) * u::s,
+                          &fx.trunks);
+  MOPPE_CHECK (position_value (shuttle.position ())[1] >
+               position_value (takeoff)[1] + 1.0f);
 }
 
 MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {

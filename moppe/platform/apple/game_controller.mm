@@ -1,8 +1,8 @@
-#import <GameController/GameController.h>
-
 #include <moppe/platform/apple/game_controller.hh>
 #include <moppe/platform/input.hh>
 #include <moppe/platform/platform.hh>
+
+#import <GameController/GameController.h>
 
 #include <iostream>
 

@@ -8,19 +8,19 @@
 
 namespace moppe::game::rally_car_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "rally_car", 0u,    2068u,
-                                           0u,          3388u, false };
-  inline constexpr model_mesh::Mesh column { "rally_car", 2068u, 20u,
-                                             3388u,       36u,   false };
-  inline constexpr model_mesh::Mesh glass { "rally_car", 2088u, 32u,
-                                            3424u,       16u,   false };
-  inline constexpr model_mesh::Mesh seats { "rally_car", 2120u, 144u,
-                                            3440u,       264u,  false };
+  inline constexpr model_mesh::Mesh body { "rally_car", 0u,    2468u,
+                                           0u,          3260u, false };
+  inline constexpr model_mesh::Mesh column { "rally_car", 2468u, 20u,
+                                             3260u,       36u,   false };
+  inline constexpr model_mesh::Mesh glass { "rally_car", 2488u, 32u,
+                                            3296u,       16u,   false };
+  inline constexpr model_mesh::Mesh seats { "rally_car", 2520u, 144u,
+                                            3312u,       264u,  false };
   inline constexpr model_mesh::Mesh steering_wheel {
-    "rally_car", 2264u, 236u, 3704u, 448u, false
+    "rally_car", 2664u, 236u, 3576u, 448u, false
   };
-  inline constexpr model_mesh::Mesh wheel { "rally_car", 2500u, 1048u,
-                                            4152u,       1884u, false };
+  inline constexpr model_mesh::Mesh wheel { "rally_car", 2900u, 1244u,
+                                            4024u,       1964u, false };
 
   // Points in model space.
   inline const Vec3 exhaust_l (0.46f, -0.03f, -2.11f);

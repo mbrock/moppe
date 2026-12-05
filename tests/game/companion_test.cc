@@ -112,7 +112,7 @@ MOPPE_TEST (a_companion_snapshot_survives_the_wire) {
   sent.bus_seat = 7;
 
   const std::vector<std::uint8_t> full_bytes = encode (sent);
-  // Even an unsplit 21-machine snapshot stays compact (live full syncs split
+  // Even an unsplit full-fleet snapshot stays compact (live full syncs split
   // into three <1200 B datagrams below).
   MOPPE_CHECK (full_bytes.size () < 1800);
   const std::optional<CompanionSnapshot> got = decode (full_bytes);

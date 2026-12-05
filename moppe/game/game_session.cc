@@ -501,6 +501,7 @@ namespace moppe::game {
           .monster_truck = mov::Car (surface, mov::fire_truck_rig),
           .ice_cream_truck = mov::Car (surface, mov::pickup_rig),
           .ufo = mov::Helicopter (surface),
+          .spaceship = mov::Helicopter (surface),
         },
         m_glider (surface), m_parachute (surface),
         m_camera (18 * u::deg, 6.5f * u::m) {}

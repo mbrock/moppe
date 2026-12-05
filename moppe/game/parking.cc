@@ -1097,6 +1097,73 @@ namespace moppe::game {
     report_parked (lot, "UFO", at, "hovered in from orbit");
   }
 
+  void Parking::park_spaceship (const ParkingLot& lot) const {
+    auto& shuttle = lot.session.fleet ().spaceship;
+    shuttle.set_trunks (&lot.trunks);
+    if (lot.base && lot.base->depot.valid) {
+      auto at = lot.base->depot.launch_pad;
+      if (length2 (displacement_value (m_aside)) > 1e-4f)
+        at = open_ground_clear_of_base (
+          lot, moved (at, m_aside), 5.0f * u::m, 1.0f * u::m);
+      shuttle.place (at, lot.base->depot.forward);
+    }
+  }
+
+  void Parking::fill_depot (const ParkingLot& lot) {
+    m_dry_slips = {};
+    if (!lot.base || !lot.base->depot.valid)
+      return;
+    const auto& depot = lot.base->depot;
+    for_each_machine (lot.session.fleet (), [&] (Machine m, auto& vehicle) {
+      if (m == Machine::spaceship)
+        return;
+      const auto i = static_cast<std::size_t> (m);
+      const auto& at = depot.parking[i];
+      const auto dir = depot.heading[i];
+      vehicle.set_trunks (&lot.trunks);
+      if constexpr (requires { vehicle.set_heading (direction_value (dir)); }) {
+        const auto& rig = m == Machine::mountain_bike ? mov::mountain_bike_rig
+                          : m == Machine::long_john   ? mov::long_john_rig
+                                                      : mov::trail90_rig;
+        vehicle.set_heading (direction_value (dir));
+        vehicle.reset (position_value (
+          on_wheels (lot.ground, plan (at), rig.ride_height ())));
+      } else if constexpr (requires { vehicle.place (at, dir); }) {
+        vehicle.place (at, dir);
+      } else {
+        const auto berth = vehicle.position ();
+        if (m_mooring)
+          m_dry_slips[m == Machine::boat ? 0 : 1] =
+            Slip { at, berth, vehicle.forward () };
+        vehicle.place (at, dir, afloat_level (lot.ground, plan (at)));
+      }
+    });
+  }
+
+  bool Parking::launch_stored_boat (const ParkingLot& lot) {
+    const auto driven = driven_machine (lot.session.logic ().m_doing);
+    if (driven != Machine::boat && driven != Machine::jet_ski)
+      return false;
+    auto& slip = m_dry_slips[driven == Machine::boat ? 0 : 1];
+    if (!slip)
+      return false;
+    const auto launch = [&] (auto& craft) {
+      const auto offset = terrain::torus_offset (
+        plan (slip->bay), plan (craft.position ()), lot.ground.period ());
+      if (length (offset) > 5.0f * u::m)
+        return false;
+      craft.place (slip->berth,
+                   slip->forward,
+                   afloat_level (lot.ground, plan (slip->berth)));
+      return true;
+    };
+    const bool moved = driven == Machine::boat
+                         ? launch (lot.session.boat ())
+                         : launch (lot.session.jet_ski ());
+    slip.reset ();
+    return moved;
+  }
+
   void Parking::park_caddy (const ParkingLot& lot) const {
     // Off the helicopter's line.
     lot.session.logic ().m_sling = {};

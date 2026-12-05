@@ -17,7 +17,7 @@ namespace moppe::game {
 
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
-      constexpr std::uint8_t wire_version = 28;
+      constexpr std::uint8_t wire_version = 29;
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -125,6 +125,8 @@ namespace moppe::game {
         Doing::riding_along (Machine::ice_cream_truck),
         Doing::driving (Machine::ufo),
         Doing::riding_along (Machine::ufo),
+        Doing::driving (Machine::spaceship),
+        Doing::riding_along (Machine::spaceship),
       };
 
       std::uint8_t doing_byte (Doing doing) {

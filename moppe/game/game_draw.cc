@@ -537,6 +537,17 @@ namespace moppe {
                          std::min (rw.length * 0.5f, 36.0f * u::m),
                          false);
       }
+      if (m_places.base.depot.valid) {
+        const auto& depot = m_places.base.depot;
+        clear_bare_rect (depot.centre,
+                         depot.forward,
+                         44.0f * u::m,
+                         17.0f * u::m,
+                         true,
+                         1.0f * u::m);
+        clear_bare_rect (
+          depot.launch_pad, depot.forward, 8.5f * u::m, 8.5f * u::m, false);
+      }
       r.draw_undergrowth (undergrowth);
     }
 

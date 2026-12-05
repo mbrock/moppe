@@ -199,7 +199,7 @@ def build():
                  point=f"exhaust_{tag}")
 
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    bpy.ops.wm.save_as_mainfile(filepath=OUT)
+    bpy.ops.wm.save_as_mainfile(filepath=OUT, compress=True)
     print(f"wrote {OUT}")
 
 
@@ -288,24 +288,27 @@ def body(coll, m):
              m["blue_dark"], levels=0, bevel=0.015)
 
         for z_ax, tag in ((AXLE, "f"), (-AXLE, "r")):
-            # Squared flared fender top shelf + front/rear legs framing the tyre.
-            part(b, f"flare_top_{tag}_{s}",
-                 slab(V(((W_BODY + 0.06) * s, 0.40, z_ax)),
-                      (0.08, 0.065, 0.46)),
-                 m["rally_blue"], levels=0, bevel=0.015)
-            part(b, f"flare_front_{tag}_{s}",
-                 slab(V(((W_BODY + 0.055) * s, 0.17, z_ax + 0.44)),
-                      (0.075, 0.21, 0.08)),
-                 m["rally_blue"], levels=0, bevel=0.015)
-            part(b, f"flare_back_{tag}_{s}",
-                 slab(V(((W_BODY + 0.055) * s, 0.17, z_ax - 0.44)),
-                      (0.075, 0.21, 0.08)),
-                 m["rally_blue"], levels=0, bevel=0.015)
-            # Dark rubber wheel-arch liner trim lip.
-            part(b, f"arch_lip_{tag}_{s}",
-                 slab(V(((W_FLARE + 0.005) * s, 0.365, z_ax)),
-                      (0.018, 0.022, 0.44)),
-                 m["charcoal"], levels=0)
+            # Pressed arch with an outboard return lip. Each station
+            # shares its edge with the next around the tyre opening.
+            arch = Cage()
+            for i in range(13):
+                angle = math.radians(-12 + 204 * i / 12)
+                for width, radius in ((0.81, 0.455), (W_FLARE, 0.420),
+                                      (W_FLARE, 0.375), (0.81, 0.375)):
+                    arch.verts.append(V((width * s, radius * math.sin(angle),
+                                         z_ax + radius * math.cos(angle))))
+                if i:
+                    for j in range(4):
+                        k = (j + 1) % 4
+                        face = [4*i-4+j, 4*i-4+k, 4*i+k, 4*i+j]
+                        arch.faces.append(face if s == 1 else face[::-1])
+            arch.faces.extend(([0, 3, 2, 1], [48, 49, 50, 51]))
+            def inside_arch(point):
+                radial = V((0, point.y, point.z - z_ax)).normalized()
+                return V((0.875 * s, 0, z_ax)) + radial * 0.402
+            arch.orient(inside_arch)
+            part(b, f"flare_{tag}_{s}", arch, m["rally_blue"],
+                 levels=0, smooth=False)
             # Bold RED rally mudflap hanging cleanly behind every wheel!
             part(b, f"mudflap_{tag}_{s}",
                  slab(V((TRACK * s, -0.10, z_ax - 0.42)),
@@ -322,6 +325,16 @@ def body(coll, m):
         part(b, f"door_plate_{s}",
              slab(V(((W_BODY + 0.014) * s, 0.20, 0.06)), (0.008, 0.16, 0.22)),
              m["white"], levels=0)
+
+        # A competition seven, facing the reader on either door.
+        for n, profile in enumerate((
+            [(0.306, 0.15), (0.306, -0.035), (0.266, -0.035), (0.266, 0.15)],
+            [(0.278, -0.035), (0.278, 0.020), (0.086, 0.115), (0.086, 0.057)],
+        )):
+            profile = [(y, 0.06 + s * (z - 0.06)) for y, z in profile]
+            x = s * (W_BODY + 0.024)
+            part(b, f"number_{s}_{n}", prism_x(profile, x - 0.001, x + 0.001),
+                 m["charcoal"], levels=0, smooth=False)
 
     # 4. Aggressive Rally Front Fascia: matte grille, splitter, headlights,
     #    red tow hook, hood turbo scoop, AND the iconic Quad Rally Light Pod!
@@ -543,8 +556,8 @@ def wheel(coll, m):
     part(w, "rim_barrel",
          loft([(V((-half_w + 0.02, 0, 0)), r_rim + 0.005, r_rim + 0.005),
                (V((half_w - 0.02, 0, 0)), r_rim + 0.005, r_rim + 0.005)],
-              UP, sides=20),
-         m["rally_gold"], levels=0)
+              UP, sides=28, close=(False, False)),
+         m["gold_dark"], levels=0)
     part(w, "rim_lip",
          torus(V((-half_w + 0.028, 0, 0)), RIGHT, UP, r_rim,
                (0.016, 0.016), 20, 8),
@@ -553,7 +566,7 @@ def wheel(coll, m):
          loft([(V((-0.02, 0, 0)), r_rim - 0.02, r_rim - 0.02),
                (V((0.06, 0, 0)), r_rim - 0.02, r_rim - 0.02)],
               UP, sides=16),
-         m["gold_dark"], levels=0)
+         m["steel"], levels=0)
     # 10 iconic crisp rally spokes!
     spokes = []
     for i in range(10):
@@ -565,7 +578,15 @@ def wheel(coll, m):
             slab(V((-0.065, 0.0, 0.0)) + rad * 0.115,
                  (0.022, 0.085, 0.014), axes=(RIGHT, rad, tan)))
     part(w, "spokes", merge(*spokes), m["rally_gold"], levels=0)
-    # Center lock nut & hub boss.
+    for i in range(5):
+        a = 2 * math.pi * i / 5
+        y, z = 0.039 * math.cos(a), 0.039 * math.sin(a)
+        part(w, f"wheel_nut_{i}",
+             loft([(V((-0.125, y, z)), 0.011, 0.011),
+                   (V((-0.110, y, z)), 0.011, 0.011)], UP, sides=6),
+             m["steel"], levels=0, smooth=False)
+    # Centre boss.
+
     part(w, "hub_cap",
          loft([(V((-0.115, 0, 0)), 0.052, 0.052),
                (V((0.02, 0, 0)), 0.058, 0.058)],

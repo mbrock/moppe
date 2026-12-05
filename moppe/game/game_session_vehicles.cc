@@ -797,6 +797,14 @@ namespace moppe::game {
       if (logic.m_doing == Doing::driving (Machine::ufo))
         logic.m_odometer += length (velocity_value (ufo.velocity ())) *
                             seconds_value (elapsed) * u::m;
+      auto& shuttle = session.fleet ().spaceship;
+      shuttle.set_trunks (trunks);
+      const bool flying = logic.m_doing == Doing::driving (Machine::spaceship);
+      shuttle.set_parked (!flying);
+      shuttle.update (dt, level_at (shuttle.position ()));
+      if (flying)
+        logic.m_odometer += length (velocity_value (shuttle.velocity ())) *
+                            seconds_value (elapsed) * u::m;
       session.boat ().set_trunks (trunks);
       advance_boat (world, surface, session, water, elapsed);
       session.jet_ski ().set_trunks (trunks);

@@ -11,6 +11,7 @@
 #include <moppe/game/mountain_bike_render.hh>
 #include <moppe/game/pickup_render.hh>
 #include <moppe/game/rally_car_render.hh>
+#include <moppe/game/spaceship_model.hh>
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/tractor_render.hh>
 #include <moppe/game/vehicle_render.hh>
@@ -22,15 +23,16 @@ namespace moppe::game {
       // Each machine's motion is told apart from every other's by Machine
       // and owner slot (0 = local, 1..N = companions).
       constexpr std::uint64_t local_motion_bases[machine_count] = {
-        0x1000, 0x5000, 0xA000, 0xC000, 0x8000, 0xD000, 0xF000, 0xD100, 0xD200,
-        0xD300, 0xD400, 0xD500, 0xD600, 0xD700, 0xD800, 0xD900, 0xDA00,
+        0x1000, 0x5000, 0xA000, 0xC000, 0x8000, 0xD000, 0xF000, 0xD100,
+        0xD200, 0xD300, 0xD400, 0xD500, 0xD600, 0xD700, 0xD800, 0xD900,
+        0xDA00, 0xDB00, 0xDC00, 0xDD00, 0xDE00, 0xDF00,
       };
 
       std::uint64_t motion_base_for (std::uint32_t owner_slot, std::size_t i) {
         if (owner_slot == 0)
           return local_motion_bases[i];
         return 0x10000ULL +
-               static_cast<std::uint64_t> (owner_slot) * 0x1000ULL +
+               static_cast<std::uint64_t> (owner_slot) * 0x2000ULL +
                static_cast<std::uint64_t> (i) * 0x100ULL;
       }
 
@@ -132,6 +134,17 @@ namespace moppe::game {
                  const HelicopterPose& pose,
                  const Riders& who,
                  std::uint64_t base) {
+        if (machine == Machine::spaceship) {
+          const auto& hull = model_mesh::styled_cache<render::MeshPtr> (
+            model_mesh::active_vehicle_style (), [&] (const VehiclePaint* p) {
+              return model_mesh::bake_body (s.r, spaceship_model::body, p);
+            });
+          s.r.draw_mesh (
+            *hull,
+            model_mesh::body_frame (pose.position, pose.forward, pose.up),
+            base + 1);
+          return;
+        }
         if (machine == Machine::x_wing) {
           static const XWingEquip parked_equip {};
           render_x_wing (

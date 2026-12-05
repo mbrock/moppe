@@ -432,6 +432,8 @@ namespace moppe {
       prepare_world_water ();
       prepare_world_surface ();
       place_stars_and_player ();
+      if (m_fine_terrain)
+        m_fine_terrain->prime_around (plan (m_spawn_position), 1);
       m_places.plan (world_ground (),
                      session (),
                      static_cast<std::uint32_t> (recipe ().seed ().value),
@@ -462,7 +464,6 @@ namespace moppe {
       log_memory_phase ("activate.before_upload_terrain");
       upload_world_terrain (r);
       if (m_fine_terrain) {
-        m_fine_terrain->prime_around (plan (m_spawn_position), 1);
         terrain::FineTerrainCache::ReadyTile ready;
         while (m_fine_terrain->pop_ready_gpu_tile (ready))
           r.upload_fine_terrain_tile (
@@ -512,11 +513,6 @@ namespace moppe {
       log_memory_phase ("activate.places_and_obstacles");
       m_places.let_out_animals (
         world_ground (), session (), m_home_base_position, m_spawn_position);
-      m_parking.park_jeep (parking_lot ());
-      m_parking.park_tractor (parking_lot ());
-      m_parking.park_mountain_bike (parking_lot ());
-      m_parking.park_long_john (parking_lot ());
-      m_parking.park_helicopter (parking_lot ());
       // MOPPE_DEMO=boat: the autopilot takes the boat out instead, and
       // MOPPE_WALK=boat-fish takes it out to fish.
       const char* demo_name = moppe::environment ("MOPPE_DEMO");
@@ -529,19 +525,44 @@ namespace moppe {
       const bool jet_ski_demo =
         demo_name && std::string_view (demo_name) == "jet_ski";
       m_parking.park_jet_ski (parking_lot (), jet_ski_demo);
-      m_parking.park_caddy (parking_lot ());
-      m_parking.park_snowmobile (parking_lot ());
-      m_parking.park_fire_truck (parking_lot ());
-      m_parking.park_pickup (parking_lot ());
-      m_parking.park_harvester (parking_lot ());
-      m_parking.park_rally_car (parking_lot ());
-      m_parking.park_garbage_truck (parking_lot ());
-      m_parking.park_timber_truck (parking_lot ());
-      m_parking.park_x_wing (parking_lot ());
-      m_parking.park_plane (parking_lot ());
-      m_parking.park_monster_truck (parking_lot ());
-      m_parking.park_ice_cream_truck (parking_lot ());
-      m_parking.park_ufo (parking_lot ());
+      m_parking.park_spaceship (parking_lot ());
+      // Named demos and walks set up their own scenes, including open water.
+      if ((!demo_name || std::string_view (demo_name) == "spaceship") &&
+          !walk_name) {
+        m_parking.fill_depot (parking_lot ());
+        const auto& depot = m_places.base.depot;
+        // Look along the aisle from the bike end, with both rows in view.
+        const auto side = unit_direction (
+          cross (Vec3 (0, 1, 0), direction_value (depot.forward)));
+        const auto entrance =
+          plan (depot.centre) - plan (along (side, 39.5f * u::m));
+        session ().set_mode (Doing::on_foot ());
+        session ().walker ().spawn (
+          terrain::at_elevation (
+            entrance, world_ground ().elevation (entrance) + 0.1f * u::m),
+          side);
+        session ().start_on_foot ();
+        session ().settle_camera (surface ());
+      } else {
+        m_parking.park_jeep (parking_lot ());
+        m_parking.park_tractor (parking_lot ());
+        m_parking.park_mountain_bike (parking_lot ());
+        m_parking.park_long_john (parking_lot ());
+        m_parking.park_helicopter (parking_lot ());
+        m_parking.park_caddy (parking_lot ());
+        m_parking.park_snowmobile (parking_lot ());
+        m_parking.park_fire_truck (parking_lot ());
+        m_parking.park_pickup (parking_lot ());
+        m_parking.park_harvester (parking_lot ());
+        m_parking.park_rally_car (parking_lot ());
+        m_parking.park_garbage_truck (parking_lot ());
+        m_parking.park_timber_truck (parking_lot ());
+        m_parking.park_x_wing (parking_lot ());
+        m_parking.park_plane (parking_lot ());
+        m_parking.park_monster_truck (parking_lot ());
+        m_parking.park_ice_cream_truck (parking_lot ());
+        m_parking.park_ufo (parking_lot ());
+      }
       m_water_cannon.clear ();
       m_fire_hose.clear ();
       m_heli_bucket.clear ();

@@ -1269,6 +1269,12 @@ namespace moppe::game {
           .position = on_map (w.session.fleet ().ice_cream_truck.position ()),
           .colour = DisplayColor (0.96f, 0.44f, 0.64f),
           .name = "ice cream truck" });
+    if (mode != Doing::driving (Machine::spaceship))
+      marks.push_back (
+        { .kind = Mark::Kind::Jeep,
+          .position = on_map (w.session.fleet ().spaceship.position ()),
+          .colour = DisplayColor (0.95f, 0.53f, 0.18f),
+          .name = "survey shuttle" });
     if (mode != Doing::driving (Machine::ufo))
       marks.push_back (
         { .kind = Mark::Kind::Jeep,
@@ -1303,6 +1309,16 @@ namespace moppe::game {
                        .position = on_map (w.home_base),
                        .colour = place_kind (Place::Trailhead).ink,
                        .name = "trailhead" });
+    if (w.base && w.base->depot.valid) {
+      marks.push_back ({ .kind = Mark::Kind::Place,
+                         .position = on_map (w.base->depot.centre),
+                         .colour = DisplayColor (0.76f, 0.33f, 0.21f),
+                         .name = "fleet garage" });
+      marks.push_back ({ .kind = Mark::Kind::Place,
+                         .position = on_map (w.base->depot.launch_pad),
+                         .colour = DisplayColor (0.94f, 0.56f, 0.16f),
+                         .name = "launch site" });
+    }
     // The road network's places, by name; last, so drawn under the
     // rest.
     const terrain::RoadNetwork& roads = w.world.roads ();

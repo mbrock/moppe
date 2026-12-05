@@ -160,6 +160,7 @@ namespace moppe {
       m_parking.park_monster_truck (parking_lot ());
       m_parking.park_ice_cream_truck (parking_lot ());
       m_parking.park_ufo (parking_lot ());
+      m_parking.park_spaceship (parking_lot ());
       if (!beside)
         return;
       session ().walker ().spawn (moppe::position (place + side * 1.8f),
