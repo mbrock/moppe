@@ -29,15 +29,12 @@
 (define-shader-abstraction nearest-motion (motion depth centre size)
   (let ((taps (loop for dy in '(-1.0 0.0 1.0)
                     append (loop for dx in '(-1.0 0.0 1.0)
-                                 collect `(motion-tap
-                                           (texel-load ,motion
-                                                       (scene-texel ,centre
-                                                                    ,dx ,dy
-                                                                    ,size))
-                                           (texel-load ,depth
-                                                       (scene-texel ,centre
-                                                                    ,dx ,dy
-                                                                    ,size)))))))
+                                 collect `(let* ((texel (scene-texel ,centre
+                                                                     ,dx ,dy
+                                                                     ,size)))
+                                            (motion-tap
+                                             (texel-load ,motion texel)
+                                             (texel-load ,depth texel)))))))
     (reduce (lambda (a b) `(nearer ,a ,b)) taps)))
 
 (define-shader-abstraction catmull-rom-taps (texture sampler w0 w12 w3 at0 at12 at3)

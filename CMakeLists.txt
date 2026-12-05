@@ -378,6 +378,7 @@ else()
   set(MOPPE_LUV_SHADERC_COMMAND
     nix run "${CMAKE_CURRENT_SOURCE_DIR}#luv-shaderc" --)
 endif()
+list(APPEND MOPPE_LUV_SHADERC_COMMAND --compact)
 
 # Portable GPU terrain orogeny (moppe/terrain/shaders/orogeny.lisp), lowered
 # by luv-shaderc to MSL (Apple), SPIR-V (Linux/Windows Vulkan), or HLSL/DXIL
