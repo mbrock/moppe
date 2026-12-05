@@ -411,3 +411,56 @@ MOPPE_TEST (hillslope_catchments_are_left_to_creep) {
   MOPPE_CHECK_NEAR (
     surface_elevation_value (evolve (100000.0f).heights[1]), 100.0f, 1e-6f);
 }
+
+MOPPE_TEST (cpu_glacial_sia_conserves_mass_and_erodes_alpine_massif) {
+  constexpr std::size_t side = 48;
+  const TerrainDomain domain (side, side, 250.0f * u::m, 250.0f * u::m);
+  std::vector<float> raw_heights (domain.size (), 40.0f);
+  for (std::size_t z = 0; z < side; ++z) {
+    for (std::size_t x = 0; x < side; ++x) {
+      const float dx =
+        (static_cast<float> (x) - 0.5f * static_cast<float> (side)) / 10.0f;
+      const float dz =
+        (static_cast<float> (z) - 0.5f * static_cast<float> (side)) / 10.0f;
+      const float r2 = dx * dx + dz * dz;
+      const float mountain = 920.0f * std::exp (-0.65f * r2);
+      // Pre-existing valley notch running east from the summit to focus ice.
+      const float valley =
+        dx > 0.0f ? 85.0f * std::exp (-0.35f * r2) * std::exp (-dz * dz * 3.5f)
+                  : 0.0f;
+      raw_heights[z * side + x] = 40.0f + mountain - valley;
+    }
+  }
+  const ElevationMap terrain = make_elevation_map (domain, raw_heights);
+  const auto uplift = uniform_uplift (domain.size (), 0.0f);
+
+  StreamPowerEvolution params;
+  params.duration = 200000.0f * moppe::astronomy::Julian_year;
+  params.time_step = 50000.0f * moppe::astronomy::Julian_year;
+  params.uplift_duration = 0.0f * moppe::astronomy::Julian_year;
+  params.sea_level = surface_elevation_point (50.0f * u::m);
+  params.glaciation.enabled = true;
+  params.glaciation.start_time = 50000.0f * moppe::astronomy::Julian_year;
+  params.glaciation.end_time = 150000.0f * moppe::astronomy::Julian_year;
+  params.glaciation.max_ice_grid = 48;
+
+  const auto glac_a = evolve_stream_power (terrain, uplift, params);
+  const auto glac_b = evolve_stream_power (terrain, uplift, params);
+
+  StreamPowerEvolution plain_params = params;
+  plain_params.glaciation.enabled = false;
+  const auto plain = evolve_stream_power (terrain, uplift, plain_params);
+
+  MOPPE_CHECK (glac_a.heights == glac_b.heights);
+  MOPPE_CHECK (glac_a.heights != plain.heights);
+  MOPPE_CHECK (glac_a.report.eroded_volume > plain.report.eroded_volume);
+
+  const cubic_meters_f64_t net_change =
+    glac_a.report.raised_volume - glac_a.report.lowered_volume;
+  const cubic_meters_f64_t ledger_error =
+    mp_units::abs (net_change + glac_a.report.exported_sediment_volume -
+                   glac_a.report.tectonic_uplift_volume);
+  MOPPE_CHECK (mp_units::abs (glac_a.report.sediment_balance_residual) <
+               1e-4 * glac_a.report.eroded_volume);
+  MOPPE_CHECK (ledger_error < 1e-4 * glac_a.report.eroded_volume);
+}

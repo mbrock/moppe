@@ -97,6 +97,7 @@ namespace moppe::terrain {
           p.channel_persistence >= 1 * one)
         throw std::invalid_argument (
           "invalid stream-power evolution parameters");
+      validate_glacial_evolution (p.glaciation);
     }
 
     // The unit of the discrete time axis. Dividing a step size by it turns
@@ -269,6 +270,8 @@ namespace moppe::terrain {
                                                     SedimentVolume::zero ());
     std::vector<SedimentVolume> available_cover (count,
                                                  SedimentVolume::zero ());
+    GlacialIceState glacial_state {};
+    std::vector<SedimentVolume> glacial_melt_supply;
 
     for (IterationCount step = 0 * one; step < steps; step += one_iteration) {
       MOPPE_PROFILE_NAMED_ZONE (geological_step, "orogeny.geological_step");
@@ -281,6 +284,43 @@ namespace moppe::terrain {
         std::clamp (uplift_remaining, julian_years_f64_t::zero (), dt);
       const julian_years_f64_t remaining_uplift_after =
         std::max (uplift_remaining, julian_years_f64_t::zero ());
+
+      const bool glacial_active =
+        glacial_step_active (parameters.glaciation, elapsed);
+      if (glacial_active) {
+        MOPPE_PROFILE_ZONE ("orogeny.glacial_sia");
+        std::vector<std::uint8_t> ocean_mask (count, 0);
+        for (const std::uint32_t cell :
+             ocean_component (grid, current_heights, parameters.sea_level))
+          ocean_mask[cell] = 1;
+        const GlacialStepReport glacial =
+          run_glacial_step_cpu (grid,
+                                current_heights,
+                                mobile_sediment,
+                                eroded_thickness,
+                                deposited_thickness,
+                                ocean_mask,
+                                uplift_rate,
+                                elapsed,
+                                dt,
+                                remaining_uplift_after,
+                                parameters.sea_level,
+                                parameters.lithology,
+                                parameters.glaciation,
+                                glacial_state,
+                                glacial_melt_supply);
+        eroded_volume +=
+          (stream_sediment_volume_value (glacial.eroded) +
+           stream_sediment_volume_value (glacial.smoothed_transferred)) *
+          stream_cubic_metre;
+        deposited_volume +=
+          (stream_sediment_volume_value (glacial.till_deposited) +
+           stream_sediment_volume_value (glacial.smoothed_transferred)) *
+          stream_cubic_metre;
+      } else if (!glacial_melt_supply.empty ()) {
+        glacial_melt_supply.clear ();
+        glacial_state.ice_thickness.clear ();
+      }
 
       const FloodField flood =
         analyze_standing_water (current, parameters.sea_level);
@@ -477,16 +517,18 @@ namespace moppe::terrain {
             spatial::get<fractional_contributing_area> (drainage),
             maximum_deposition,
             parameters.valley_deposition);
-        SedimentRoutingResult routed =
-          route_sediment (drainage.domain (),
-                          potential_detachment,
-                          transport_capacity,
-                          maximum_deposition,
-                          flood.ocean,
-                          available_cover,
-                          census.membership ().values (),
-                          standing_storage.body_capacity,
-                          standing_storage.ocean_mouth_capacity);
+        SedimentRoutingResult routed = route_sediment (
+          drainage.domain (),
+          potential_detachment,
+          transport_capacity,
+          maximum_deposition,
+          flood.ocean,
+          available_cover,
+          census.membership ().values (),
+          standing_storage.body_capacity,
+          standing_storage.ocean_mouth_capacity,
+          glacial_active ? std::span<const SedimentVolume> (glacial_melt_supply)
+                         : std::span<const SedimentVolume> {});
 
         for (std::size_t cell = 0; cell < count; ++cell) {
           const double detached_m =
@@ -578,6 +620,29 @@ namespace moppe::terrain {
       IterationCount step_sweeps = 0 * one;
       {
         MOPPE_PROFILE_ZONE ("orogeny.route_hillslope_sediment");
+        std::vector<proportion_t> rock_mobility;
+        if (parameters.lithology.enabled &&
+            parameters.lithology.limestone_thickness > 0.0f * u::m) {
+          rock_mobility.resize (count, 1.0f * proportion[one]);
+          for (std::size_t cell = 0; cell < count; ++cell) {
+            if (boundary[cell])
+              continue;
+            const auto lap = grid.lap_position (grid.index (cell));
+            const double rock_uplift_factor = static_cast<double> (
+              parameters.lithology.uplift_factor_at (lap).numerical_value_in (
+                one));
+            const meters_f64_t bed_m =
+              mp_units::isq::height (next_heights[cell].delta_from_zero ()) -
+              meters_f64_t (mobile_sediment[cell]) +
+              remaining_uplift_after * (rock_uplift_factor * uplift_rate[cell]);
+            const SurfaceElevation rock_elevation =
+              surface_elevation_point (mp_units::value_cast<float> (bed_m));
+            rock_mobility[cell] =
+              parameters.lithology
+                .sample (lap, rock_elevation, mobile_sediment[cell])
+                .hillslope_mobility;
+          }
+        }
         HillslopeTransportResult hillslope = route_hillslope_sediment (
           grid,
           next_heights,
@@ -586,7 +651,8 @@ namespace moppe::terrain {
           dt,
           parameters.diffusivity,
           parameters.critical_hillslope_gradient,
-          parameters.maximum_hillslope_diffusivity_multiplier);
+          parameters.maximum_hillslope_diffusivity_multiplier,
+          rock_mobility);
         step_sweeps = hillslope.sweeps;
         next_heights.assign (hillslope.heights.begin (),
                              hillslope.heights.end ());

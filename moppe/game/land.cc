@@ -46,6 +46,17 @@ namespace moppe::game {
           << '-'
           << bits (evolution.maximum_hillslope_diffusivity_multiplier
                      .numerical_value_in (mp_units::one));
+      if (evolution.glaciation.enabled) {
+        key << "-g1-"
+            << bits (evolution.glaciation.start_time.numerical_value_in (
+                 moppe::astronomy::Julian_year))
+            << '-'
+            << bits (evolution.glaciation.end_time.numerical_value_in (
+                 moppe::astronomy::Julian_year))
+            << '-'
+            << bits (evolution.glaciation.erosion_rate.numerical_value_in (
+                 u::m / moppe::astronomy::Julian_year));
+      }
       return key.str ();
     }
 

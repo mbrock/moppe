@@ -285,8 +285,13 @@ namespace moppe::map {
       const char* value = moppe::environment (name);
       return value && *value && std::string_view (value) != "0";
     };
+    const terrain::TerrainDomain& domain = surface.domain ();
+    const bool macro_world =
+      std::max (domain.period_x (), domain.period_z ()) > 10000.0f * u::m;
     const bool skip_all = env_enabled ("MOPPE_NO_SCULPT");
-    const bool skip_glacial = skip_all || env_enabled ("MOPPE_NO_GLACIAL");
+    const bool skip_glacial =
+      skip_all || env_enabled ("MOPPE_NO_GLACIAL") ||
+      (macro_world && !env_enabled ("MOPPE_FORCE_GLACIAL_SCULPT"));
     const bool skip_channels = skip_all || env_enabled ("MOPPE_NO_CHANNELS");
     // First analyze pre-glacial drainage and carve Scandinavian glacial
     // U-troughs (grading the main stem smoothly from highlands to sea while
@@ -364,7 +369,6 @@ namespace moppe::map {
       terrain::visible_river_minimum_area ());
     terrain::ChannelFormationResult result = terrain::form_channels (
       surface, flood, lakes, drainage, rivers, parameters);
-    const terrain::TerrainDomain& domain = surface.domain ();
     for (const terrain::TerrainIndex site : spatial::sites (surface)) {
       const std::size_t offset = domain.offset (site);
       const meters_t change =
@@ -436,9 +440,15 @@ namespace moppe::map {
   form_terrain_trails (SurfaceGeometry& surface,
                        const terrain::TrailFormation& parameters) {
     MOPPE_PROFILE_ZONE ("terrain.form_trails");
+    const terrain::TerrainDomain& domain = surface.domain ();
+    // On macro worlds (> 10 km), coarse lattice spacing is wider than a
+    // footpath and the regional road network already provides formed ways;
+    // keep the trailhead and painted path without bulldozing a multi-cell
+    // terrace into the coarse elevation field.
+    if (std::max (domain.period_x (), domain.period_z ()) > 10000.0f * u::m)
+      return terrain::analyze_trail_network (surface, parameters);
     terrain::TrailFormationResult result =
       terrain::form_trails (surface, parameters);
-    const terrain::TerrainDomain& domain = surface.domain ();
     for (const terrain::TerrainIndex site : spatial::sites (surface)) {
       const SurfaceElevation formed = result.heights[domain.offset (site)];
       auto& elevation =

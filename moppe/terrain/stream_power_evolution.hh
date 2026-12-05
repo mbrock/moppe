@@ -3,6 +3,7 @@
 
 #include <moppe/terrain/domain.hh>
 #include <moppe/terrain/fractional_drainage.hh>
+#include <moppe/terrain/glacial_process.hh>
 #include <moppe/terrain/lithology.hh>
 #include <moppe/terrain/sediment_transport.hh>
 
@@ -66,6 +67,10 @@ namespace moppe::terrain {
     // by default so idealized synthetic evolution tests stay uniform; enabled
     // by WorldRecipe for generated worlds.
     Lithology lithology {};
+    // Coupled 2D Shallow-Ice Approximation (SIA) glacial erosion and till /
+    // glaciofluvial meltwater transport. Off by default so legacy <= 10 km
+    // worlds and idealized fluvial tests stay bit-identical.
+    GlacialEvolution glaciation {};
   };
 
   struct StreamPowerEvolutionReport {

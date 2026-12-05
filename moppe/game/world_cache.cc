@@ -133,6 +133,19 @@ namespace moppe::game {
               recipe.evolution ()
                 .maximum_hillslope_diffusivity_multiplier.numerical_value_in (
                   mp_units::one));
+    if (recipe.evolution ().glaciation.enabled) {
+      name << "-glaciation-"
+           << bits (
+                recipe.evolution ().glaciation.start_time.numerical_value_in (
+                  moppe::astronomy::Julian_year))
+           << '-'
+           << bits (recipe.evolution ().glaciation.end_time.numerical_value_in (
+                moppe::astronomy::Julian_year))
+           << '-'
+           << bits (
+                recipe.evolution ().glaciation.erosion_rate.numerical_value_in (
+                  u::m / moppe::astronomy::Julian_year));
+    }
     return name.str ();
   }
 

@@ -13,17 +13,25 @@
       (spacing :vec4)   ; dx, dz, dt, uplift_dt
       (model-a :vec4)   ; remaining_uplift_dt, sea, incision, reference_area
       (model-b :vec4)   ; exponent, channel_area, concentration, max_deposit
-      (creep-p :vec4))) ; diffusion, critical, multiplier, 0
+      (creep-p :vec4))) ; diffusion, critical, multiplier, lith_mobility_on
 
   (defparameter *orogeny-lith*
     '((lith-a :vec4)    ; bit-cast uint enabled, unconformity_base, shale_thick, trans
       (lith-b :vec4)    ; bedding_wl, bedding_contrast, limestone_k, shale_k
-      (lith-c :vec4)    ; gneiss_k, granite_k, cover_scale, 0
+      (lith-c :vec4)    ; gneiss_k, granite_k, cover_scale, limestone_thick
       (fold-0 :vec4) (fold-1 :vec4) (fold-2 :vec4)
       (fold-3 :vec4) (fold-4 :vec4) (fold-5 :vec4)
       (f0-line :vec4) (f0-shape :vec4) (f0-warp-a :vec4) (f0-warp-b :vec4) (f0-mod :vec4)
       (f1-line :vec4) (f1-shape :vec4) (f1-warp-a :vec4) (f1-warp-b :vec4) (f1-mod :vec4)
-      (f2-line :vec4) (f2-shape :vec4) (f2-warp-a :vec4) (f2-warp-b :vec4) (f2-mod :vec4))))
+      (f2-line :vec4) (f2-shape :vec4) (f2-warp-a :vec4) (f2-warp-b :vec4) (f2-mod :vec4)))
+
+  (defparameter *orogeny-ice*
+    '((ice-dims :vec4)    ; bit-cast uints: fine_w, fine_h, coarse_w, coarse_h
+      (ice-grid :vec4)    ; dx_fine, dz_fine, dx_coarse, dz_coarse
+      (ice-clim :vec4)    ; sea, ela_base, aspect_shift, gamma_mb
+      (ice-flow :vec4)    ; dt_ice, d_cap, a_def, a_slide
+      (ice-erode :vec4)   ; k_g, dt_geol, till_share, rem_uplift_dt
+      (ice-misc :vec4)))) ; max_till, b_acc_max, b_abl_max, pass_mode
 
 (define-shader-struct orogeny-budget
   (exported :float)
@@ -852,9 +860,15 @@
               (above-shale (- above-unconf (swizzle lith-a :z)))
               (trans (swizzle lith-a :w))
               (above-basement (det-smoothstep (- 0.0 trans) trans above-unconf))
-              (limestone-share (det-smoothstep (- 0.0 trans) trans above-shale))
-              (basement-share (- 1.0 above-basement))
-              (shale-share (max 0.0 (- above-basement limestone-share)))
+              (raw-limestone (det-smoothstep (- 0.0 trans) trans above-shale))
+              (limestone-thick (swizzle lith-c :w))
+              (nappe-share (if (> limestone-thick 0.0)
+                               (det-smoothstep (- 0.0 trans) trans
+                                               (- above-shale limestone-thick))
+                               0.0))
+              (limestone-share (max 0.0 (- raw-limestone nappe-share)))
+              (basement-share (min 1.0 (+ (- 1.0 above-basement) nappe-share)))
+              (shale-share (max 0.0 (- above-basement raw-limestone)))
               (bedding (+ 1.0 (* (swizzle lith-b :y)
                                  (det-sin (/ (* two-pi (max 0.0 above-shale))
                                              (swizzle lith-b :x))))))
@@ -971,6 +985,7 @@
              (uplift-dt (swizzle spacing :w))
              (max-deposit (swizzle model-b :w))
              (lith-on (/= (bit-cast :uint (swizzle lith-a :x)) (uint 0)))
+             (glacial-melt (> (swizzle creep-p :w) 0.5))
              (start-off (buffer-element meta (+ (meta-start-base) lvl)))
              (chain (buffer-element ends (+ start-off tid)))
              (chain-end (swizzle chain :y)))
@@ -984,7 +999,7 @@
                    (spill-i (swizzle fl :y))
                    (hi (buffer-element h i))
                    (m (buffer-element material i)))
-              (let-vars ((incoming 0.0) (j fi))
+              (let-vars ((incoming (if glacial-melt (swizzle fl :x) 0.0)) (j fi))
                 (while (/= j (u-none))
                   (set-var incoming (+ incoming (swizzle (buffer-element flow j) :x)))
                   (set-var j (swizzle (buffer-element topo j) :w)))
@@ -1042,17 +1057,56 @@
 (define-shader-program orogeny-transport
   :compute orogeny-transport-compute)
 
-;;; -- 21. creep ------------------------------------------------------------
+;;; -- 21. mobility & 22. creep ---------------------------------------------
+
+(define-shader orogeny-mobility-compute
+    (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
+     :inputs ((gid :uvec3 :built-in :global-invocation-id))
+     :resources ((params :uniform-block :binding 0 :members #.*orogeny-params*)
+                 (lith :uniform-block :binding 1 :members #.*orogeny-lith*)
+                 (h :storage-buffer :binding 2 :element :float)
+                 (uplift :storage-buffer :binding 3 :element :float)
+                 (material :storage-buffer :binding 4 :element :vec4)
+                 (mob :storage-buffer :binding 5 :element :float
+                      :access :read-write)))
+  (let* ((i (swizzle gid :x))
+         (width (bit-cast :uint (swizzle grid :x)))
+         (height-n (bit-cast :uint (swizzle grid :y)))
+         (count (bit-cast :uint (swizzle grid :z)))
+         (rem-uplift-dt (swizzle model-a :x))
+         (lith-on (/= (bit-cast :uint (swizzle lith-a :x)) (uint 0))))
+    (when (< i count)
+      (if (and lith-on (> (swizzle lith-c :w) 0.0))
+          (let* ((hi (buffer-element h i))
+                 (u (/ (float (rem i width)) (float width)))
+                 (v (/ (float (/ i width)) (float height-n)))
+                 (fis (sample-fissure-from-uniforms u v))
+                 (eff-uplift (* (buffer-element uplift i) (swizzle fis :y)))
+                 (cover (swizzle (buffer-element material i) :x))
+                 (z-rock (+ (- hi cover) (* rem-uplift-dt eff-uplift)))
+                 (rock-k (sample-erodibility-from-uniforms
+                          u v z-rock cover (swizzle fis :x)))
+                 (base-m (clamp (+ 0.45 (* 0.35 rock-k)) 0.45 1.0))
+                 (m (det-mix base-m 1.0 (det-smoothstep 0.2 2.0 cover))))
+            (set-buffer-element mob i m))
+          (set-buffer-element mob i 1.0)))))
+
+(define-shader-program orogeny-mobility
+  :compute orogeny-mobility-compute)
 
 (define-shader-abstraction creep-neighbor-step
-    (dx dz d-m i width height hi h ocean diffusion critical multiplier)
+    (dx dz d-m i width height hi h ocean mob mi use-mob
+        diffusion critical multiplier)
   `(let* ((j (periodic-neighbor ,i (int ,dx) (int ,dz) ,width ,height)))
      (when (not (cell-is-ocean ,ocean j))
        (let* ((dh (- (buffer-element ,h j) ,hi))
               (gain (det-mix 1.0 ,multiplier
                              (det-smoothstep 0.5 1.0
                                              (/ (abs dh) (* ,d-m ,critical)))))
-              (change (/ (* (* ,diffusion gain) dh) (* ,d-m ,d-m))))
+              (base-change (/ (* (* ,diffusion gain) dh) (* ,d-m ,d-m)))
+              (change (if ,use-mob
+                          (* base-change (* 0.5 (+ ,mi (buffer-element ,mob j))))
+                          base-change)))
          (set-var cut (+ cut (max 0.0 (- 0.0 change))))
          (set-var fill (+ fill (max 0.0 change)))))))
 
@@ -1065,7 +1119,8 @@
                       :access :read-write)
                  (ocean :storage-buffer :binding 3 :element :uint)
                  (material :storage-buffer :binding 4 :element :vec4
-                           :access :read-write)))
+                           :access :read-write)
+                 (mob :storage-buffer :binding 5 :element :float)))
   (let* ((i (swizzle gid :x))
          (width (bit-cast :uint (swizzle grid :x)))
          (height-n (bit-cast :uint (swizzle grid :y)))
@@ -1074,19 +1129,21 @@
          (dz-m (swizzle spacing :y))
          (diffusion (swizzle creep-p :x))
          (critical (swizzle creep-p :y))
-         (multiplier (swizzle creep-p :z)))
+         (multiplier (swizzle creep-p :z))
+         (use-mob (> (swizzle creep-p :w) 0.5)))
     (when (< i count)
-      (let* ((hi (buffer-element h i)))
+      (let* ((hi (buffer-element h i))
+             (mi (if use-mob (buffer-element mob i) 1.0)))
         (let-vars ((cut 0.0) (fill 0.0))
           (when (not (cell-is-ocean ocean i))
-            (creep-neighbor-step 1 0 dx-m i width height-n hi h ocean
-                                 diffusion critical multiplier)
-            (creep-neighbor-step 0 1 dz-m i width height-n hi h ocean
-                                 diffusion critical multiplier)
-            (creep-neighbor-step -1 0 dx-m i width height-n hi h ocean
-                                 diffusion critical multiplier)
-            (creep-neighbor-step 0 -1 dz-m i width height-n hi h ocean
-                                 diffusion critical multiplier))
+            (creep-neighbor-step 1 0 dx-m i width height-n hi h ocean mob mi
+                                 use-mob diffusion critical multiplier)
+            (creep-neighbor-step 0 1 dz-m i width height-n hi h ocean mob mi
+                                 use-mob diffusion critical multiplier)
+            (creep-neighbor-step -1 0 dx-m i width height-n hi h ocean mob mi
+                                 use-mob diffusion critical multiplier)
+            (creep-neighbor-step 0 -1 dz-m i width height-n hi h ocean mob mi
+                                 use-mob diffusion critical multiplier))
           (set-buffer-element dst i (- (+ hi fill) cut))
           (let* ((m (buffer-element material i)))
             (set-buffer-element
@@ -1098,3 +1155,579 @@
 
 (define-shader-program orogeny-creep
   :compute orogeny-creep-compute)
+
+;;; -- 23..32. coupled 2D SIA glacial erosion & meltwater handoff -----------
+
+(define-shader-function wrap-coord (coord size)
+  (let* ((n (int size))
+         (c (if (< coord (int 0))
+                (+ coord n)
+                (if (>= coord n) (- coord n) coord))))
+    (uint c)))
+
+(define-shader-function sia-face-flux
+    (ha hb sa sb sa-m sa-p sb-m sb-p d-main d-cross d-cap a-def a-slide)
+  (let* ((hf (* 0.5 (+ ha hb)))
+         (has-ice (if (>= sa sb) (> ha 1.0e-3) (> hb 1.0e-3))))
+    (if (not has-ice)
+        0.0
+        (let* ((dh-main (/ (- sb sa) d-main))
+               (dh-cross (/ (* 0.25 (+ (- sa-p sa-m) (- sb-p sb-m))) d-cross))
+               (s (min 1.0 (sqrt (+ (* dh-main dh-main) (* dh-cross dh-cross)))))
+               (warm (* (det-smoothstep 22.0 90.0 hf)
+                        (det-smoothstep 1.4 9.0 (* hf s))))
+               (hf2 (* hf hf))
+               (hf3 (* hf2 hf))
+               (hf5 (* hf3 hf2))
+               (raw-d (+ (* (* a-def hf5) (* s s))
+                         (* (* (* a-slide warm) hf3) s)))
+               (eff-d (min d-cap raw-d)))
+          (* (- 0.0 eff-d) dh-main)))))
+
+(define-shader orogeny-ice-downsample-compute
+    (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
+     :inputs ((gid :uvec3 :built-in :global-invocation-id))
+     :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
+                 (h :storage-buffer :binding 1 :element :float)
+                 (g-z :storage-buffer :binding 2 :element :float
+                      :access :read-write)))
+  (let* ((c (swizzle gid :x))
+         (fine-w (bit-cast :uint (swizzle ice-dims :x)))
+         (fine-h (bit-cast :uint (swizzle ice-dims :y)))
+         (gx (bit-cast :uint (swizzle ice-dims :z)))
+         (gz (bit-cast :uint (swizzle ice-dims :w)))
+         (coarse-n (* gx gz)))
+    (when (< c coarse-n)
+      (let* ((bx (/ fine-w gx))
+             (bz (/ fine-h gz))
+             (cx (rem c gx))
+             (cz (/ c gx))
+             (inv-block (/ 1.0 (float (* bx bz)))))
+        (let-vars ((sum 0.0) (dz-i (uint 0)))
+          (while (< dz-i bz)
+            (let* ((row (+ (* (+ (* cz bz) dz-i) fine-w) (* cx bx))))
+              (let-vars ((dx-i (uint 0)))
+                (while (< dx-i bx)
+                  (set-var sum (+ sum (buffer-element h (+ row dx-i))))
+                  (set-var dx-i (+ dx-i (uint 1))))))
+            (set-var dz-i (+ dz-i (uint 1))))
+          (set-buffer-element g-z c (* sum inv-block)))))))
+
+(define-shader-program orogeny-ice-downsample
+  :compute orogeny-ice-downsample-compute)
+
+(define-shader orogeny-ice-ela-compute
+    (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
+     :inputs ((gid :uvec3 :built-in :global-invocation-id))
+     :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
+                 (g-z :storage-buffer :binding 1 :element :float)
+                 (g-ela :storage-buffer :binding 2 :element :float
+                        :access :read-write)))
+  (let* ((c (swizzle gid :x))
+         (gx (bit-cast :uint (swizzle ice-dims :z)))
+         (gz (bit-cast :uint (swizzle ice-dims :w)))
+         (coarse-n (* gx gz)))
+    (when (< c coarse-n)
+      (let* ((dx-c (swizzle ice-grid :z))
+             (dz-c (swizzle ice-grid :w))
+             (ela-base (swizzle ice-clim :y))
+             (aspect-shift (swizzle ice-clim :z))
+             (i-xm (periodic-neighbor c (int -1) (int 0) gx gz))
+             (i-xp (periodic-neighbor c (int 1) (int 0) gx gz))
+             (i-zm (periodic-neighbor c (int 0) (int -1) gx gz))
+             (i-zp (periodic-neighbor c (int 0) (int 1) gx gz))
+             (dz-dx (/ (- (buffer-element g-z i-xp) (buffer-element g-z i-xm))
+                       (* 2.0 dx-c)))
+             (dz-dz (/ (- (buffer-element g-z i-zp) (buffer-element g-z i-zm))
+                       (* 2.0 dz-c)))
+             (inv-n (/ 1.0 (sqrt (+ 1.0 (+ (* dz-dx dz-dx) (* dz-dz dz-dz))))))
+             (warm-aspect (+ (* -0.50 (* (- 0.0 dz-dx) inv-n))
+                             (* 0.8660254 (* (- 0.0 dz-dz) inv-n)))))
+        (set-buffer-element g-ela c (+ ela-base (* aspect-shift warm-aspect)))))))
+
+(define-shader-program orogeny-ice-ela
+  :compute orogeny-ice-ela-compute)
+
+(define-shader orogeny-ice-step-compute
+    (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
+     :inputs ((gid :uvec3 :built-in :global-invocation-id))
+     :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
+                 (g-z :storage-buffer :binding 1 :element :float)
+                 (g-ela :storage-buffer :binding 2 :element :float)
+                 (h-in :storage-buffer :binding 3 :element :float)
+                 (h-out :storage-buffer :binding 4 :element :float
+                        :access :read-write)))
+  (let* ((c (swizzle gid :x))
+         (gx (bit-cast :uint (swizzle ice-dims :z)))
+         (gz (bit-cast :uint (swizzle ice-dims :w)))
+         (coarse-n (* gx gz)))
+    (when (< c coarse-n)
+      (let* ((dx-c (swizzle ice-grid :z))
+             (dz-c (swizzle ice-grid :w))
+             (sea (swizzle ice-clim :x))
+             (gamma-mb (swizzle ice-clim :w))
+             (dt-ice (swizzle ice-flow :x))
+             (d-cap (swizzle ice-flow :y))
+             (a-def (swizzle ice-flow :z))
+             (a-slide (swizzle ice-flow :w))
+             (b-acc-max (swizzle ice-misc :y))
+             (b-abl-max (swizzle ice-misc :z))
+             (zc (buffer-element g-z c))
+             (hc (buffer-element h-in c))
+             (ela (buffer-element g-ela c))
+             (h-clim (+ zc (* 0.25 hc)))
+             (b0 (clamp (* gamma-mb (- h-clim ela)) (- 0.0 b-abl-max) b-acc-max))
+             (h-float (* 1.12 (max 0.0 (- sea zc))))
+             (b (if (and (< zc sea) (< hc h-float)) -25.0 b0))
+             (i-xm (periodic-neighbor c (int -1) (int 0) gx gz))
+             (i-xp (periodic-neighbor c (int 1) (int 0) gx gz))
+             (i-zm (periodic-neighbor c (int 0) (int -1) gx gz))
+             (i-zp (periodic-neighbor c (int 0) (int 1) gx gz))
+             (i-xm-zm (periodic-neighbor c (int -1) (int -1) gx gz))
+             (i-xm-zp (periodic-neighbor c (int -1) (int 1) gx gz))
+             (i-xp-zm (periodic-neighbor c (int 1) (int -1) gx gz))
+             (i-xp-zp (periodic-neighbor c (int 1) (int 1) gx gz))
+             (h-xm (buffer-element h-in i-xm))
+             (h-xp (buffer-element h-in i-xp))
+             (h-zm (buffer-element h-in i-zm))
+             (h-zp (buffer-element h-in i-zp))
+             (sc (+ zc hc))
+             (s-xm (+ (buffer-element g-z i-xm) h-xm))
+             (s-xp (+ (buffer-element g-z i-xp) h-xp))
+             (s-zm (+ (buffer-element g-z i-zm) h-zm))
+             (s-zp (+ (buffer-element g-z i-zp) h-zp))
+             (s-xm-zm (+ (buffer-element g-z i-xm-zm) (buffer-element h-in i-xm-zm)))
+             (s-xm-zp (+ (buffer-element g-z i-xm-zp) (buffer-element h-in i-xm-zp)))
+             (s-xp-zm (+ (buffer-element g-z i-xp-zm) (buffer-element h-in i-xp-zm)))
+             (s-xp-zp (+ (buffer-element g-z i-xp-zp) (buffer-element h-in i-xp-zp)))
+             (qx-r (sia-face-flux hc h-xp sc s-xp s-zm s-zp s-xp-zm s-xp-zp
+                                  dx-c dz-c d-cap a-def a-slide))
+             (qx-l (sia-face-flux h-xm hc s-xm sc s-xm-zm s-xm-zp s-zm s-zp
+                                  dx-c dz-c d-cap a-def a-slide))
+             (qz-d (sia-face-flux hc h-zp sc s-zp s-xm s-xp s-xm-zp s-xp-zp
+                                  dz-c dx-c d-cap a-def a-slide))
+             (qz-u (sia-face-flux h-zm hc s-zm sc s-xm-zm s-xp-zm s-xm s-xp
+                                  dz-c dx-c d-cap a-def a-slide))
+             (div-q (+ (/ (- qx-r qx-l) dx-c) (/ (- qz-d qz-u) dz-c))))
+        (set-buffer-element h-out c (max 0.0 (+ hc (* dt-ice (- b div-q)))))))))
+
+(define-shader-program orogeny-ice-step
+  :compute orogeny-ice-step-compute)
+
+(define-shader orogeny-ice-surface-compute
+    (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
+     :inputs ((gid :uvec3 :built-in :global-invocation-id))
+     :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
+                 (g-z :storage-buffer :binding 1 :element :float)
+                 (g-ela :storage-buffer :binding 2 :element :float)
+                 (g-h :storage-buffer :binding 3 :element :float)
+                 (g-surf :storage-buffer :binding 4 :element :vec4
+                         :access :read-write)
+                 (g-vel :storage-buffer :binding 5 :element :vec4
+                        :access :read-write)))
+  (let* ((c (swizzle gid :x))
+         (gx (bit-cast :uint (swizzle ice-dims :z)))
+         (gz (bit-cast :uint (swizzle ice-dims :w)))
+         (coarse-n (* gx gz)))
+    (when (< c coarse-n)
+      (let* ((dx-c (swizzle ice-grid :z))
+             (dz-c (swizzle ice-grid :w))
+             (sea (swizzle ice-clim :x))
+             (gamma-mb (swizzle ice-clim :w))
+             (b-acc-max (swizzle ice-misc :y))
+             (b-abl-max (swizzle ice-misc :z))
+             (zc (buffer-element g-z c))
+             (hc (buffer-element g-h c))
+             (ela (buffer-element g-ela c))
+             (sc (+ zc hc))
+             (i-xm (periodic-neighbor c (int -1) (int 0) gx gz))
+             (i-xp (periodic-neighbor c (int 1) (int 0) gx gz))
+             (i-zm (periodic-neighbor c (int 0) (int -1) gx gz))
+             (i-zp (periodic-neighbor c (int 0) (int 1) gx gz))
+             (s-xm (+ (buffer-element g-z i-xm) (buffer-element g-h i-xm)))
+             (s-xp (+ (buffer-element g-z i-xp) (buffer-element g-h i-xp)))
+             (s-zm (+ (buffer-element g-z i-zm) (buffer-element g-h i-zm)))
+             (s-zp (+ (buffer-element g-z i-zp) (buffer-element g-h i-zp)))
+             (dhx (/ (- s-xp s-xm) (* 2.0 dx-c)))
+             (dhz (/ (- s-zp s-zm) (* 2.0 dz-c)))
+             (grad (sqrt (+ (* dhx dhx) (* dhz dhz))))
+             (s-h (min 0.65 grad))
+             (ice-cov (det-smoothstep 2.0 20.0 hc))
+             (b-now (clamp (* gamma-mb (- (+ zc (* 0.25 hc)) ela))
+                           (- 0.0 b-abl-max) b-acc-max))
+             (ablation-w (det-smoothstep -0.1 -2.2 b-now))
+             (margin-w (- 1.0 (det-smoothstep 5.0 40.0 hc)))
+             (melt-on (det-smoothstep 0.0 -0.4 b-now))
+             (dep-frac (if (< zc (- sea 40.0))
+                           0.0
+                           (clamp (+ (* 0.12 ablation-w)
+                                     (* (* 0.18 margin-w) melt-on))
+                                  0.0 0.45)))
+             (vel-mag (+ grad 1.0e-8))
+             (ux (/ (- 0.0 dhx) vel-mag))
+             (uz (/ (- 0.0 dhz) vel-mag))
+             (w-px (max 0.0 ux))
+             (w-mx (max 0.0 (- 0.0 ux)))
+             (w-pz (max 0.0 uz))
+             (w-mz (max 0.0 (- 0.0 uz)))
+             (w-sum (max 1.0e-8 (+ (+ (+ w-px w-mx) w-pz) w-mz)))
+             (move (* (det-smoothstep 2.0 22.0 hc) 0.72))
+             (scale (/ move w-sum)))
+        (set-buffer-element g-surf c (vec4 sc s-h ice-cov dep-frac))
+        (set-buffer-element g-vel c
+                            (vec4 (* w-px scale) (* w-mx scale)
+                                  (* w-pz scale) (* w-mz scale)))))))
+
+(define-shader-program orogeny-ice-surface
+  :compute orogeny-ice-surface-compute)
+
+(define-shader-abstraction sample-coarse-bilinear-float
+    (buf fx fz fine-w fine-h gx gz)
+  `(let* ((bx (/ (float ,fine-w) (float ,gx)))
+          (bz (/ (float ,fine-h) (float ,gz)))
+          (ux (- (/ (+ (float ,fx) 0.5) bx) 0.5))
+          (uz (- (/ (+ (float ,fz) 0.5) bz) 0.5))
+          (x0f (floor ux))
+          (z0f (floor uz))
+          (tx (- ux x0f))
+          (tz (- uz z0f))
+          (x0 (int x0f))
+          (z0 (int z0f))
+          (ix0 (wrap-coord x0 ,gx))
+          (ix1 (wrap-coord (+ x0 (int 1)) ,gx))
+          (iz0 (wrap-coord z0 ,gz))
+          (iz1 (wrap-coord (+ z0 (int 1)) ,gz))
+          (v00 (buffer-element ,buf (+ (* iz0 ,gx) ix0)))
+          (v10 (buffer-element ,buf (+ (* iz0 ,gx) ix1)))
+          (v01 (buffer-element ,buf (+ (* iz1 ,gx) ix0)))
+          (v11 (buffer-element ,buf (+ (* iz1 ,gx) ix1)))
+          (top (det-mix v00 v10 tx))
+          (bot (det-mix v01 v11 tx)))
+     (det-mix top bot tz)))
+
+(define-shader orogeny-ice-erode-compute
+    (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
+     :inputs ((gid :uvec3 :built-in :global-invocation-id))
+     :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
+                 (lith :uniform-block :binding 1 :members #.*orogeny-lith*)
+                 (g-surf :storage-buffer :binding 2 :element :vec4)
+                 (ocean :storage-buffer :binding 3 :element :uint)
+                 (uplift :storage-buffer :binding 4 :element :float)
+                 (h :storage-buffer :binding 5 :element :float
+                    :access :read-write)
+                 (material :storage-buffer :binding 6 :element :vec4
+                           :access :read-write)
+                 (g-cut :storage-buffer :binding 7 :element :float
+                        :access :read-write)
+                 (g-weight :storage-buffer :binding 8 :element :float
+                           :access :read-write)))
+  (let* ((i (swizzle gid :x))
+         (fine-w (bit-cast :uint (swizzle ice-dims :x)))
+         (fine-h (bit-cast :uint (swizzle ice-dims :y)))
+         (gx (bit-cast :uint (swizzle ice-dims :z)))
+         (gz (bit-cast :uint (swizzle ice-dims :w)))
+         (count (* fine-w fine-h)))
+    (when (< i count)
+      (let* ((fx (rem i fine-w))
+             (fz (/ i fine-w))
+             (bx (/ (float fine-w) (float gx)))
+             (bz (/ (float fine-h) (float gz)))
+             (ux (- (/ (+ (float fx) 0.5) bx) 0.5))
+             (uz (- (/ (+ (float fz) 0.5) bz) 0.5))
+             (x0f (floor ux))
+             (z0f (floor uz))
+             (tx (- ux x0f))
+             (tz (- uz z0f))
+             (x0 (int x0f))
+             (z0 (int z0f))
+             (ix0 (wrap-coord x0 gx))
+             (ix1 (wrap-coord (+ x0 (int 1)) gx))
+             (iz0 (wrap-coord z0 gz))
+             (iz1 (wrap-coord (+ z0 (int 1)) gz))
+             (s00 (buffer-element g-surf (+ (* iz0 gx) ix0)))
+             (s10 (buffer-element g-surf (+ (* iz0 gx) ix1)))
+             (s01 (buffer-element g-surf (+ (* iz1 gx) ix0)))
+             (s11 (buffer-element g-surf (+ (* iz1 gx) ix1)))
+             (h-surf (det-mix (det-mix (swizzle s00 :x) (swizzle s10 :x) tx)
+                              (det-mix (swizzle s01 :x) (swizzle s11 :x) tx) tz))
+             (s-fine (det-mix (det-mix (swizzle s00 :y) (swizzle s10 :y) tx)
+                              (det-mix (swizzle s01 :y) (swizzle s11 :y) tx) tz))
+             (ice-cov (det-mix (det-mix (swizzle s00 :z) (swizzle s10 :z) tx)
+                               (det-mix (swizzle s01 :z) (swizzle s11 :z) tx) tz))
+             (sea (swizzle ice-clim :x))
+             (ela-base (swizzle ice-clim :y))
+             (k-g (swizzle ice-erode :x))
+             (dt-geol (swizzle ice-erode :y))
+             (rem-uplift-dt (swizzle ice-erode :w))
+             (lith-on (/= (bit-cast :uint (swizzle lith-a :x)) (uint 0)))
+             (hi (buffer-element h i))
+             (m (buffer-element material i))
+             (is-oc (cell-is-ocean ocean i))
+             (h-fine (* (max 0.0 (- h-surf hi)) ice-cov))
+             (tau (* h-fine s-fine))
+             (w-warm (* (det-smoothstep 20.0 85.0 h-fine)
+                        (det-smoothstep 1.5 9.0 tau)))
+             (glac-k (if (and lith-on (and (> w-warm 0.0) (not is-oc)))
+                         (let* ((u (/ (float fx) (float fine-w)))
+                                (v (/ (float fz) (float fine-h)))
+                                (fis (sample-fissure-from-uniforms u v))
+                                (eff-u (* (buffer-element uplift i) (swizzle fis :y)))
+                                (cover (swizzle m :x))
+                                (z-rock (+ (- hi cover) (* rem-uplift-dt eff-u)))
+                                (rk (sample-erodibility-from-uniforms
+                                     u v z-rock cover (swizzle fis :x))))
+                           (clamp (sqrt (max 0.0 rk)) 0.55 1.60))
+                         1.0))
+             (cut (if (and (not is-oc)
+                           (and (>= hi (- sea 160.0))
+                                (and (> w-warm 0.0) (> tau 1.0e-6))))
+                      (let* ((rate (* (* (* k-g glac-k) w-warm)
+                                      (det-pow (/ tau 14.0) 1.35))))
+                        (min (* rate dt-geol) (* 0.30 h-fine)))
+                      0.0))
+             (post-h (- hi cut))
+             (trough-w (* (det-smoothstep 32.0 100.0 h-fine) w-warm))
+             (weight (if (> trough-w 0.0)
+                         trough-w
+                         (if (and (not is-oc)
+                                  (and (< h-fine 12.0) (> post-h (- ela-base 80.0))))
+                             -1.0
+                             0.0))))
+        (set-buffer-element h i post-h)
+        (set-buffer-element
+         material i
+         (vec4 (max 0.0 (- (swizzle m :x) cut))
+               (+ (swizzle m :y) cut)
+               (swizzle m :z)
+               (swizzle m :w)))
+        (set-buffer-element g-cut i cut)
+        (set-buffer-element g-weight i weight)))))
+
+(define-shader-program orogeny-ice-erode
+  :compute orogeny-ice-erode-compute)
+
+(define-shader orogeny-ice-debris-gather-compute
+    (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
+     :inputs ((gid :uvec3 :built-in :global-invocation-id))
+     :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
+                 (g-cut :storage-buffer :binding 1 :element :float)
+                 (g-debris :storage-buffer :binding 2 :element :float
+                           :access :read-write)
+                 (g-dep :storage-buffer :binding 3 :element :float
+                        :access :read-write)))
+  (let* ((c (swizzle gid :x))
+         (fine-w (bit-cast :uint (swizzle ice-dims :x)))
+         (fine-h (bit-cast :uint (swizzle ice-dims :y)))
+         (gx (bit-cast :uint (swizzle ice-dims :z)))
+         (gz (bit-cast :uint (swizzle ice-dims :w)))
+         (coarse-n (* gx gz)))
+    (when (< c coarse-n)
+      (let* ((bx (/ fine-w gx))
+             (bz (/ fine-h gz))
+             (cx (rem c gx))
+             (cz (/ c gx))
+             (till-share (swizzle ice-erode :z))
+             (scale (/ till-share (float (* bx bz)))))
+        (let-vars ((sum 0.0) (dz-i (uint 0)))
+          (while (< dz-i bz)
+            (let* ((row (+ (* (+ (* cz bz) dz-i) fine-w) (* cx bx))))
+              (let-vars ((dx-i (uint 0)))
+                (while (< dx-i bx)
+                  (set-var sum (+ sum (buffer-element g-cut (+ row dx-i))))
+                  (set-var dx-i (+ dx-i (uint 1))))))
+            (set-var dz-i (+ dz-i (uint 1))))
+          (set-buffer-element g-debris c (* sum scale))
+          (set-buffer-element g-dep c 0.0))))))
+
+(define-shader-program orogeny-ice-debris-gather
+  :compute orogeny-ice-debris-gather-compute)
+
+(define-shader orogeny-ice-advect-debris-compute
+    (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
+     :inputs ((gid :uvec3 :built-in :global-invocation-id))
+     :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
+                 (g-surf :storage-buffer :binding 1 :element :vec4)
+                 (g-vel :storage-buffer :binding 2 :element :vec4)
+                 (debris-in :storage-buffer :binding 3 :element :float)
+                 (debris-out :storage-buffer :binding 4 :element :float
+                             :access :read-write)
+                 (g-dep :storage-buffer :binding 5 :element :float
+                        :access :read-write)))
+  (let* ((c (swizzle gid :x))
+         (gx (bit-cast :uint (swizzle ice-dims :z)))
+         (gz (bit-cast :uint (swizzle ice-dims :w)))
+         (coarse-n (* gx gz)))
+    (when (< c coarse-n)
+      (let* ((max-till (swizzle ice-misc :x))
+             (i-xm (periodic-neighbor c (int -1) (int 0) gx gz))
+             (i-xp (periodic-neighbor c (int 1) (int 0) gx gz))
+             (i-zm (periodic-neighbor c (int 0) (int -1) gx gz))
+             (i-zp (periodic-neighbor c (int 0) (int 1) gx gz))
+             (dc (buffer-element debris-in c))
+             (vc (buffer-element g-vel c))
+             (out-f (+ (+ (+ (swizzle vc :x) (swizzle vc :y))
+                          (swizzle vc :z))
+                       (swizzle vc :w)))
+             (inflow (+ (+ (+ (* (buffer-element debris-in i-xm)
+                                 (swizzle (buffer-element g-vel i-xm) :x))
+                              (* (buffer-element debris-in i-xp)
+                                 (swizzle (buffer-element g-vel i-xp) :y)))
+                           (* (buffer-element debris-in i-zm)
+                              (swizzle (buffer-element g-vel i-zm) :z)))
+                        (* (buffer-element debris-in i-zp)
+                           (swizzle (buffer-element g-vel i-zp) :w))))
+             (adv (+ (- dc (* dc out-f)) inflow))
+             (dep-c (buffer-element g-dep c))
+             (dep-f (swizzle (buffer-element g-surf c) :w))
+             (room (max 0.0 (- max-till dep-c)))
+             (dep-now (min (* adv dep-f) room)))
+        (set-buffer-element g-dep c (+ dep-c dep-now))
+        (set-buffer-element debris-out c (- adv dep-now))))))
+
+(define-shader-program orogeny-ice-advect-debris
+  :compute orogeny-ice-advect-debris-compute)
+
+(define-shader orogeny-ice-apply-till-compute
+    (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
+     :inputs ((gid :uvec3 :built-in :global-invocation-id))
+     :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
+                 (g-dep :storage-buffer :binding 1 :element :float)
+                 (g-debris :storage-buffer :binding 2 :element :float)
+                 (g-cut :storage-buffer :binding 3 :element :float)
+                 (ocean :storage-buffer :binding 4 :element :uint)
+                 (h :storage-buffer :binding 5 :element :float
+                    :access :read-write)
+                 (material :storage-buffer :binding 6 :element :vec4
+                           :access :read-write)
+                 (g-melt :storage-buffer :binding 7 :element :float
+                         :access :read-write)))
+  (let* ((i (swizzle gid :x))
+         (fine-w (bit-cast :uint (swizzle ice-dims :x)))
+         (fine-h (bit-cast :uint (swizzle ice-dims :y)))
+         (gx (bit-cast :uint (swizzle ice-dims :z)))
+         (gz (bit-cast :uint (swizzle ice-dims :w)))
+         (count (* fine-w fine-h)))
+    (when (< i count)
+      (let* ((fx (rem i fine-w))
+             (fz (/ i fine-w))
+             (sea (swizzle ice-clim :x))
+             (till-share (swizzle ice-erode :z))
+             (dep-fine (sample-coarse-bilinear-float g-dep fx fz fine-w fine-h gx gz))
+             (rem-fine (sample-coarse-bilinear-float g-debris fx fz fine-w fine-h gx gz))
+             (hi (buffer-element h i))
+             (is-oc (cell-is-ocean ocean i))
+             (dep-applied (if is-oc
+                              (min dep-fine (max 0.0 (- sea hi)))
+                              dep-fine))
+             (dep-overflow (- dep-fine dep-applied))
+             (melt (+ (+ (* (- 1.0 till-share) (buffer-element g-cut i))
+                         rem-fine)
+                      dep-overflow))
+             (m (buffer-element material i)))
+        (set-buffer-element h i (+ hi dep-applied))
+        (set-buffer-element
+         material i
+         (vec4 (+ (swizzle m :x) dep-applied)
+               (swizzle m :y)
+               (+ (swizzle m :z) dep-applied)
+               (swizzle m :w)))
+        (set-buffer-element g-melt i melt)))))
+
+(define-shader-program orogeny-ice-apply-till
+  :compute orogeny-ice-apply-till-compute)
+
+(define-shader-abstraction ice-smooth-neighbor-step
+    (dx dz d-m i width height hi h-in ocean g-weight mi sea periglacial)
+  `(let* ((j (periodic-neighbor ,i (int ,dx) (int ,dz) ,width ,height)))
+     (when (not (cell-is-ocean ,ocean j))
+       (let* ((hj (buffer-element ,h-in j))
+              (dh (- hj ,hi))
+              (mj (buffer-element ,g-weight j))
+              (d-sq (* ,d-m ,d-m))
+              (change
+               (if ,periglacial
+                   (if (and (or (< ,mi -0.5) (< mj -0.5))
+                            (and (> ,hi ,sea) (> hj ,sea)))
+                       (* (* (min 0.09 (/ 80.0 d-sq))
+                             (det-smoothstep 0.35 0.78 (/ (abs dh) ,d-m)))
+                          dh)
+                       0.0)
+                   (* (* (min 0.16 (/ 180.0 d-sq))
+                         (* 0.5 (+ (max 0.0 ,mi) (max 0.0 mj))))
+                      dh))))
+         (set-var cut (+ cut (max 0.0 (- 0.0 change))))
+         (set-var fill (+ fill (max 0.0 change)))))))
+
+(define-shader orogeny-ice-smooth-compute
+    (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
+     :inputs ((gid :uvec3 :built-in :global-invocation-id))
+     :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
+                 (h-in :storage-buffer :binding 1 :element :float)
+                 (h-out :storage-buffer :binding 2 :element :float
+                        :access :read-write)
+                 (ocean :storage-buffer :binding 3 :element :uint)
+                 (material :storage-buffer :binding 4 :element :vec4
+                           :access :read-write)
+                 (g-weight :storage-buffer :binding 5 :element :float)))
+  (let* ((i (swizzle gid :x))
+         (fine-w (bit-cast :uint (swizzle ice-dims :x)))
+         (fine-h (bit-cast :uint (swizzle ice-dims :y)))
+         (count (* fine-w fine-h))
+         (dx-m (swizzle ice-grid :x))
+         (dz-m (swizzle ice-grid :y))
+         (sea (swizzle ice-clim :x))
+         (periglacial (> (swizzle ice-misc :w) 0.5)))
+    (when (< i count)
+      (let* ((hi (buffer-element h-in i))
+             (mi (buffer-element g-weight i)))
+        (let-vars ((cut 0.0) (fill 0.0))
+          (when (not (cell-is-ocean ocean i))
+            (ice-smooth-neighbor-step 1 0 dx-m i fine-w fine-h hi h-in ocean
+                                      g-weight mi sea periglacial)
+            (ice-smooth-neighbor-step 0 1 dz-m i fine-w fine-h hi h-in ocean
+                                      g-weight mi sea periglacial)
+            (ice-smooth-neighbor-step -1 0 dx-m i fine-w fine-h hi h-in ocean
+                                      g-weight mi sea periglacial)
+            (ice-smooth-neighbor-step 0 -1 dz-m i fine-w fine-h hi h-in ocean
+                                      g-weight mi sea periglacial))
+          (set-buffer-element h-out i (- (+ hi fill) cut))
+          (let* ((m (buffer-element material i)))
+            (set-buffer-element
+             material i
+             (vec4 (+ (max 0.0 (- (swizzle m :x) cut)) fill)
+                   (+ (swizzle m :y) cut)
+                   (+ (swizzle m :z) fill)
+                   (swizzle m :w)))))))))
+
+(define-shader-program orogeny-ice-smooth
+  :compute orogeny-ice-smooth-compute)
+
+(define-shader orogeny-inject-melt-compute
+    (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
+     :inputs ((gid :uvec3 :built-in :global-invocation-id))
+     :resources ((params :uniform-block :binding 0 :members #.*orogeny-params*)
+                 (ocean :storage-buffer :binding 1 :element :uint)
+                 (g-melt :storage-buffer :binding 2 :element :float)
+                 (flow :storage-buffer :binding 3 :element :vec4
+                       :access :read-write)
+                 (budget :storage-buffer :binding 4 :element orogeny-budget
+                         :access :read-write)))
+  (let* ((i (swizzle gid :x))
+         (count (bit-cast :uint (swizzle grid :z))))
+    (when (< i count)
+      (let* ((melt (buffer-element g-melt i))
+             (fl (buffer-element flow i)))
+        (if (cell-is-ocean ocean i)
+            (let* ((b-old (buffer-element budget i)))
+              (set-buffer-element
+               budget i
+               (make-orogeny-budget
+                :exported (+ (orogeny-budget-exported b-old) melt)
+                :drained (orogeny-budget-drained b-old)))
+              (set-buffer-element
+               flow i (vec4 0.0 (swizzle fl :y) (swizzle fl :z) (swizzle fl :w))))
+            (set-buffer-element
+             flow i (vec4 melt (swizzle fl :y) (swizzle fl :z) (swizzle fl :w))))))))
+
+(define-shader-program orogeny-inject-melt
+  :compute orogeny-inject-melt-compute)

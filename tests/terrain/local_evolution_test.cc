@@ -202,3 +202,47 @@ MOPPE_TEST (gpu_evolution_is_bit_deterministic) {
   MOPPE_CHECK (a == expected_fast);
   MOPPE_CHECK (mg == expected_multigrid);
 }
+
+MOPPE_TEST (gpu_macro_glaciation_conserves_volume_and_is_deterministic) {
+  if (!gpu_evolution_available ())
+    return;
+  const auto extent = spatial_extent_in_metres (Vec3 (40000, 320, 40000));
+  const auto recipe = make_world_recipe (
+    extent, 256, { 123u }, 50 * u::m, TerrainGenerationProfile::Research);
+  MOPPE_CHECK (recipe.evolution ().glaciation.enabled);
+
+  auto run = [&] (const StreamPowerEvolution& model) {
+    map::SurfaceGeometry surface (TerrainDomain (256, 256, extent));
+    const auto uplift =
+      map::initialize_terrain (surface, recipe.seed (), recipe.water_datum ());
+    const auto initial = spatial::get<surface_elevation> (surface);
+    const auto budget =
+      evolve_local (surface, uplift, model, EvolutionBackend::Gpu);
+    const auto& heights = spatial::get<surface_elevation> (surface);
+    meters_f64_t change_m = 0.0 * u::m;
+    for (std::size_t i = 0; i < heights.size (); ++i)
+      change_m += meters_f64_t (surface_elevation_value (heights[i]) * u::m) -
+                  meters_f64_t (surface_elevation_value (initial[i]) * u::m);
+    const cubic_meters_f64_t change = change_m * surface.domain ().cell_area ();
+    return std::tuple { hash_surface_land (surface), budget, change };
+  };
+
+  const auto [hash_a, budget_a, change_a] = run (recipe.evolution ());
+  const auto [hash_b, budget_b, change_b] = run (recipe.evolution ());
+  StreamPowerEvolution unglaciated = recipe.evolution ();
+  unglaciated.glaciation.enabled = false;
+  const auto [hash_plain, budget_plain, change_plain] = run (unglaciated);
+
+  MOPPE_CHECK (hash_a == hash_b);
+  MOPPE_CHECK (hash_a != hash_plain);
+  MOPPE_CHECK (budget_a.drainage_area_error.value () == 0 * u::m * u::m);
+  MOPPE_CHECK (budget_a.exported_sediment > 0 * u::m * u::m * u::m);
+  MOPPE_CHECK (abs (budget_a.balance_error) < 1e-5 * budget_a.tectonic_uplift);
+  MOPPE_CHECK (
+    abs (change_a + budget_a.exported_sediment - budget_a.tectonic_uplift) <
+    1e-5 * budget_a.tectonic_uplift);
+  (void)budget_b;
+  (void)change_b;
+  (void)budget_plain;
+  (void)change_plain;
+}

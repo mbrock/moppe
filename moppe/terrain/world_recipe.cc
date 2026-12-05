@@ -1,4 +1,7 @@
+#include <moppe/correct_math.hh>
 #include <moppe/terrain/world_recipe.hh>
+
+#include <cmath>
 
 namespace moppe::terrain {
   std::string_view profile_id (TerrainGenerationProfile profile) noexcept {
@@ -63,23 +66,42 @@ namespace moppe::terrain {
       std::max (extent_value (extent)[0], extent_value (extent)[2]) * u::m;
     const scale_factor_t span_scale =
       quantity_cast<scale_factor> (largest_span / (10000.0f * u::m));
+    const bool macro_world = span_scale > 1.0f * scale_factor[one];
     const scale_factor_t diffusivity_scale =
-      span_scale > 1.0f * scale_factor[one]
-        ? std::min (span_scale.numerical_value_in (one) *
-                      span_scale.numerical_value_in (one) * 0.85f,
-                    24.0f) *
+      macro_world
+        ? std::min (1.0f +
+                      2.4f * cr::log2 (span_scale.numerical_value_in (one)),
+                    12.0f) *
             scale_factor[one]
         : 1.0f * scale_factor[one];
     m_evolution.diffusivity =
       0.0001f * diffusivity_scale.numerical_value_in (one) *
       mp_units::si::metre * mp_units::si::metre / moppe::astronomy::Julian_year;
-    if (!channel_initiation_area && span_scale > 1.0f * scale_factor[one]) {
-      // Modest hillslope headwater threshold on macro worlds (> 10 km):
-      // keeps alpine ridges sharp while avoiding dense single-cell rilling.
-      const scale_factor_t extra =
-        (span_scale.numerical_value_in (one) - 1.0f) * scale_factor[one];
-      m_evolution.channel_initiation_area =
-        8000.0f * extra.numerical_value_in (one) * u::m * u::m;
+    if (macro_world) {
+      if (!channel_initiation_area) {
+        // Modest headwater threshold keeps 40–160 km alpine ridges crisp and
+        // finely dissected without melting high massifs into pillows.
+        const scale_factor_t root_span =
+          std::sqrt (span_scale.numerical_value_in (one)) * scale_factor[one];
+        m_evolution.channel_initiation_area =
+          5000.0f * std::max (0.6f, root_span.numerical_value_in (one) - 0.3f) *
+          u::m * u::m;
+      }
+      // Nonlinear critical-slope mass wasting (Roering et al. 1999) sheds
+      // over-steepened rock walls into concave talus aprons while leaving
+      // gentle ridges and vidda plateaus crisp.
+      if (!critical_hillslope_gradient)
+        m_evolution.critical_hillslope_gradient = 0.72f * proportion[one];
+      if (!maximum_hillslope_multiplier)
+        m_evolution.maximum_hillslope_diffusivity_multiplier =
+          4.0f * proportion[one];
+      // Coupled 2D SIA Pleistocene glaciation during the late orogeny,
+      // followed by post-glacial Holocene fluvial relaxation.
+      if (duration >= 1000000.0f * year) {
+        m_evolution.glaciation.enabled = true;
+        m_evolution.glaciation.start_time = 0.70f * duration;
+        m_evolution.glaciation.end_time = 0.90f * duration;
+      }
     }
     m_evolution.sea_level = surface_elevation_point (water_datum);
     m_evolution.lithology = make_lithology (seed,

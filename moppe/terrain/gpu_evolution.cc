@@ -4,6 +4,7 @@
 #include <moppe/terrain/gpu_evolution.hh>
 
 #include <moppe/terrain/flood.hh>
+#include <moppe/terrain/glacial_process.hh>
 
 #include <orogeny_reflection.hh>
 
@@ -39,6 +40,7 @@ namespace moppe::terrain {
 
     using Params = shaders::orogeny_incise::Params;
     using Lith = shaders::orogeny_incise::Lith;
+    using IceParams = shaders::orogeny_ice_downsample::Ice;
     using Budget = shaders::orogeny_receivers::OrogenyBudget;
     using PackedVec4 = std::array<float, 4>;
 
@@ -75,7 +77,7 @@ namespace moppe::terrain {
       g.lith_c = { lith.gneiss_erodibility.numerical_value_in (one),
                    lith.granite_erodibility.numerical_value_in (one),
                    meters_value (lith.cover_scale),
-                   0.0f };
+                   meters_value (lith.limestone_thickness) };
       std::array<PackedVec4*, 6> folds { &g.fold_0, &g.fold_1, &g.fold_2,
                                          &g.fold_3, &g.fold_4, &g.fold_5 };
       for (std::size_t k = 0; k < lith.fold_waves.size (); ++k) {
@@ -221,7 +223,8 @@ namespace moppe::terrain {
                                        Level& land,
                                        const StreamPowerEvolution& model,
                                        std::uint32_t first_step,
-                                       std::uint32_t steps) {
+                                       std::uint32_t steps,
+                                       GlacialIceState& glacial_state) {
       const auto& d = land.domain;
       const std::uint32_t n = static_cast<std::uint32_t> (d.size ());
       const std::uint64_t bytes = std::uint64_t (n) * sizeof (float);
@@ -338,6 +341,46 @@ namespace moppe::terrain {
       const auto critical = model.critical_hillslope_gradient;
       const auto multiplier = model.maximum_hillslope_diffusivity_multiplier;
 
+      bool level_has_glacial = false;
+      for (std::uint32_t s = first_step; s < first_step + steps; ++s) {
+        if (glacial_step_active (model.glaciation,
+                                 static_cast<double> (s) *
+                                   julian_years_f64_t (dt))) {
+          level_has_glacial = true;
+          break;
+        }
+      }
+
+      GlacialGrid ice_grid {};
+      std::uint32_t coarse_n = 0;
+      Buffer g_z {}, g_ela {}, g_h_a {}, g_h_b {}, g_surf {}, g_vel {},
+        g_debris_a {}, g_debris_b {}, g_dep {};
+      if (level_has_glacial) {
+        ice_grid = glacial_ice_grid (d, model.glaciation.max_ice_grid);
+        coarse_n = ice_grid.width * ice_grid.height;
+        const std::uint64_t coarse_bytes =
+          std::uint64_t (coarse_n) * sizeof (float);
+        static_assert (sizeof (meters_t) == sizeof (float));
+        std::vector<meters_t> initial_ice (coarse_n, 0.0f * u::m);
+        if (glacial_state.width == ice_grid.width &&
+            glacial_state.height == ice_grid.height &&
+            glacial_state.ice_thickness.size () == coarse_n) {
+          initial_ice = glacial_state.ice_thickness;
+        }
+        g_z = make_buf (coarse_bytes, rw, "orogeny.g_z");
+        g_ela = make_buf (coarse_bytes, rw, "orogeny.g_ela");
+        g_h_a = make_buf (coarse_bytes,
+                          rw,
+                          "orogeny.g_h_a",
+                          std::as_bytes (std::span (initial_ice)));
+        g_h_b = make_buf (coarse_bytes, rw, "orogeny.g_h_b");
+        g_surf = make_buf (4 * coarse_bytes, rw, "orogeny.g_surf");
+        g_vel = make_buf (4 * coarse_bytes, rw, "orogeny.g_vel");
+        g_debris_a = make_buf (coarse_bytes, rw, "orogeny.g_debris_a");
+        g_debris_b = make_buf (coarse_bytes, rw, "orogeny.g_debris_b");
+        g_dep = make_buf (coarse_bytes, rw, "orogeny.g_dep");
+      }
+
       gpu.flush_resources ();
 
       for (std::uint32_t s = first_step; s < first_step + steps; ++s) {
@@ -350,6 +393,57 @@ namespace moppe::terrain {
         const julian_years_t remaining_uplift_dt =
           std::max (uplift_rem, 0.0f * year);
         const meters_t max_deposit = step_dt * model.maximum_deposition_rate;
+        const bool glacial_active =
+          level_has_glacial &&
+          glacial_step_active (model.glaciation,
+                               julian_years_f64_t (elapsed_time));
+
+        IceParams ip {};
+        if (glacial_active) {
+          const GlacialSubsteps schedule = glacial_sia_schedule (ice_grid);
+          ip.ice_dims = { u32_bits (std::uint32_t (d.width ())),
+                          u32_bits (std::uint32_t (d.height ())),
+                          u32_bits (ice_grid.width),
+                          u32_bits (ice_grid.height) };
+          ip.ice_grid = { meters_value (dx),
+                          meters_value (dz),
+                          meters_value (ice_grid.dx),
+                          meters_value (ice_grid.dz) };
+          ip.ice_clim = { surface_elevation_value (sea),
+                          surface_elevation_value (sea),
+                          meters_value (model.glaciation.aspect_ela_shift),
+                          0.0065f };
+          ip.ice_flow = { schedule.dt_ice.numerical_value_in (year),
+                          schedule.diffusivity_cap.numerical_value_in (
+                            square_metre / year),
+                          3.0e-5f,
+                          4.2e-3f };
+          ip.ice_erode = {
+            model.glaciation.erosion_rate.numerical_value_in (u::m / year),
+            step_dt.numerical_value_in (year),
+            model.glaciation.till_retention.numerical_value_in (one),
+            remaining_uplift_dt.numerical_value_in (year)
+          };
+          ip.ice_misc = { 12.0f, 1.5f, 8.0f, 0.0f };
+
+          if (!glacial_state.relief) {
+            if (!gpu.begin_frame ())
+              throw std::runtime_error ("NHAL: compute frame unavailable");
+            gpu.begin_compute_pass ("orogeny.glacial_relief");
+            gpu.set_pipeline (pipe.orogeny_ice_downsample);
+            gpu.set_uniforms (0, ip);
+            gpu.set_buffer (1, h);
+            gpu.set_buffer (2, g_z);
+            gpu.dispatch (groups_for (coarse_n, group_size));
+            gpu.end_compute_pass ();
+            gpu.end_frame ();
+
+            std::vector<SurfaceElevation> z_coarse (coarse_n, sea);
+            gpu.read_buffer (
+              g_z, 0, std::as_writable_bytes (std::span (z_coarse)));
+            glacial_state.relief = measure_glacial_relief (z_coarse, sea);
+          }
+        }
 
         Params p {};
         p.grid = { u32_bits (std::uint32_t (d.width ())),
@@ -383,6 +477,95 @@ namespace moppe::terrain {
           gpu.upload (std::span<const Lith> (&packed_lith, 1));
 
         gpu.begin_compute_pass ("orogeny");
+
+        bool glacial_melt_ready = false;
+        if (glacial_active && glacial_state.relief &&
+            *glacial_state.relief > 1.0f * u::m) {
+          const proportion_t ela_share = glacial_ela_share (
+            model.glaciation, julian_years_f64_t (elapsed_time));
+          const meters_t ela_base =
+            surface_elevation_value (sea) * u::m +
+            ela_share.numerical_value_in (one) * (*glacial_state.relief);
+          ip.ice_clim[1] = meters_value (ela_base);
+          IceParams ip_peri = ip;
+          ip_peri.ice_misc[3] = 1.0f;
+          const Transient ip_slice =
+            gpu.upload (std::span<const IceParams> (&ip, 1));
+          const Transient ip_peri_slice =
+            gpu.upload (std::span<const IceParams> (&ip_peri, 1));
+
+          auto run_ice = [&] (Pipeline pl,
+                              Transient ubuf,
+                              std::initializer_list<Buffer> args,
+                              std::uint32_t count) {
+            gpu.set_pipeline (pl);
+            gpu.set_buffer (0, ubuf);
+            std::uint32_t binding = 1;
+            for (Buffer arg : args)
+              gpu.set_buffer (binding++, arg);
+            gpu.dispatch (groups_for (count, group_size));
+          };
+
+          const GlacialSubsteps schedule = glacial_sia_schedule (ice_grid);
+          run_ice (pipe.orogeny_ice_downsample, ip_slice, { h, g_z }, coarse_n);
+          run_ice (pipe.orogeny_ice_ela, ip_slice, { g_z, g_ela }, coarse_n);
+          for (std::uint32_t sub = 0; sub < schedule.substeps; ++sub) {
+            run_ice (pipe.orogeny_ice_step,
+                     ip_slice,
+                     { g_z, g_ela, g_h_a, g_h_b },
+                     coarse_n);
+            std::swap (g_h_a, g_h_b);
+          }
+          run_ice (pipe.orogeny_ice_surface,
+                   ip_slice,
+                   { g_z, g_ela, g_h_a, g_surf, g_vel },
+                   coarse_n);
+
+          gpu.set_pipeline (pipe.orogeny_ice_erode);
+          gpu.set_buffer (0, ip_slice);
+          gpu.set_buffer (1, lith_slice);
+          gpu.set_buffer (2, g_surf);
+          gpu.set_buffer (3, ocean);
+          gpu.set_buffer (4, uplift);
+          gpu.set_buffer (5, h);
+          gpu.set_buffer (6, material);
+          gpu.set_buffer (7, best);
+          gpu.set_buffer (8, merge);
+          gpu.dispatch (groups_for (n, group_size));
+
+          run_ice (pipe.orogeny_ice_debris_gather,
+                   ip_slice,
+                   { best, g_debris_a, g_dep },
+                   coarse_n);
+          for (std::uint32_t sub = 0; sub < 120u; ++sub) {
+            run_ice (pipe.orogeny_ice_advect_debris,
+                     ip_slice,
+                     { g_surf, g_vel, g_debris_a, g_debris_b, g_dep },
+                     coarse_n);
+            std::swap (g_debris_a, g_debris_b);
+          }
+
+          run_ice (pipe.orogeny_ice_apply_till,
+                   ip_slice,
+                   { g_dep, g_debris_a, best, ocean, h, material, temp },
+                   n);
+
+          for (std::uint32_t pass = 0; pass < 6u; ++pass) {
+            run_ice (pipe.orogeny_ice_smooth,
+                     ip_slice,
+                     { h, first, ocean, material, merge },
+                     n);
+            std::swap (h, first);
+          }
+          for (std::uint32_t pass = 0; pass < 4u; ++pass) {
+            run_ice (pipe.orogeny_ice_smooth,
+                     ip_peri_slice,
+                     { h, first, ocean, material, merge },
+                     n);
+            std::swap (h, first);
+          }
+          glacial_melt_ready = true;
+        }
 
         auto run = [&] (Pipeline pl,
                         std::initializer_list<Buffer> args,
@@ -502,22 +685,45 @@ namespace moppe::terrain {
                        { topo, up, ends, meta, h, uplift, material, flow },
                        k - 1);
 
+        if (glacial_melt_ready) {
+          run (pipe.orogeny_inject_melt, { ocean, temp, flow, budget }, n);
+          p.creep_p[3] = 1.0f;
+        } else {
+          p.creep_p[3] = 0.0f;
+        }
+
         for (std::uint32_t k = 0; k < levels; ++k)
           sparse_lith (pipe.orogeny_transport,
                        { topo, ends, meta, flow, h, uplift, material, budget },
                        k);
 
+        const bool use_lith_mobility =
+          model.lithology.enabled &&
+          model.lithology.limestone_thickness > 0.0f * u::m;
         const square_meters_t diffusion = step_dt * model.diffusivity;
         const auto stability = 2.0f * diffusion *
                                multiplier.numerical_value_in (one) *
                                (1.0f / (dx * dx) + 1.0f / (dz * dz));
         const std::uint32_t sweeps = static_cast<std::uint32_t> (
           std::ceil (stability.numerical_value_in (one)));
-        if (sweeps)
+        if (sweeps) {
           p.creep_p[0] = (diffusion / static_cast<float> (sweeps))
                            .numerical_value_in (square_metre);
+          p.creep_p[3] = use_lith_mobility ? 1.0f : 0.0f;
+          if (use_lith_mobility) {
+            p.grid[2] = u32_bits (n);
+            gpu.set_pipeline (pipe.orogeny_mobility);
+            gpu.set_uniforms (0, p);
+            gpu.set_buffer (1, lith_slice);
+            gpu.set_buffer (2, h);
+            gpu.set_buffer (3, uplift);
+            gpu.set_buffer (4, material);
+            gpu.set_buffer (5, best);
+            gpu.dispatch (groups_for (n, group_size));
+          }
+        }
         for (std::uint32_t k = 0; k < sweeps; ++k) {
-          run (pipe.orogeny_creep, { h, temp, ocean, material }, n);
+          run (pipe.orogeny_creep, { h, temp, ocean, material, best }, n);
           std::swap (h, temp);
         }
 
@@ -532,6 +738,19 @@ namespace moppe::terrain {
                        std::as_writable_bytes (std::span (&invalid, 1)));
       if (invalid)
         throw std::runtime_error ("incomplete GPU drainage forest");
+
+      if (level_has_glacial &&
+          glacial_step_active (model.glaciation,
+                               static_cast<double> (first_step + steps) *
+                                 julian_years_f64_t (dt))) {
+        glacial_state.width = ice_grid.width;
+        glacial_state.height = ice_grid.height;
+        glacial_state.ice_thickness.assign (coarse_n, 0.0f * u::m);
+        gpu.read_buffer (
+          g_h_a,
+          0,
+          std::as_writable_bytes (std::span (glacial_state.ice_thickness)));
+      }
 
       // Release scratch buffers before allocating host readback buffers so
       // peak memory stays low on 4096^2 unified-memory devices.
@@ -640,13 +859,14 @@ namespace moppe::terrain {
 
     std::uint32_t elapsed = 0;
     LocalEvolutionBudget result {};
+    GlacialIceState glacial_state {};
     for (std::size_t l = pyramid.size (); l-- > 0;) {
       const std::uint32_t remaining = total - elapsed;
       const std::uint32_t steps =
         l ? std::min (remaining - std::uint32_t (l), (remaining + 1u) / 2u)
           : remaining;
-      const auto budget =
-        evolve_level (device, pipelines, pyramid[l], model, elapsed, steps);
+      const auto budget = evolve_level (
+        device, pipelines, pyramid[l], model, elapsed, steps, glacial_state);
       elapsed += steps;
       result.tectonic_uplift += budget.tectonic_uplift;
       result.exported_sediment += budget.exported_sediment;

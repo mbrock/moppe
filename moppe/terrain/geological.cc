@@ -37,13 +37,17 @@ namespace moppe::terrain {
     constexpr NoiseShape ordinary_plains_shape { 12, 4, 2, 0.5f };
     constexpr NoiseShape ordinary_mountain_shape { 4, 6, 2, 0.55f };
 
-    // Macro tectonic noise shapes for very large worlds (> 10 km): wavelengths
-    // grow with the torus so a 20-40 km world holds broad continents, basins,
-    // and multi-kilometre ranges instead of repeating 5 km hills.
-    constexpr NoiseShape macro_warp_shape { 2, 4, 2, 0.5f };
-    constexpr NoiseShape macro_continent_shape { 2, 5, 2, 0.5f };
-    constexpr NoiseShape macro_plains_shape { 8, 4, 2, 0.5f };
-    constexpr NoiseShape macro_mountain_shape { 4, 6, 2, 0.55f };
+    // Macro tectonic noise shapes for very large worlds (> 10 km): full
+    // spectral reach up to the 256-entry periodic lattice, combining
+    // incommensurate (2 and 3 cycle) warped tectonic plates so 20–160 km worlds
+    // form organic multi-range mountain belts, rolling foreland basins, and
+    // deeply indented coastal bays with zero periodic striping.
+    constexpr NoiseShape macro_warp_shape { 2, 5, 2, 0.52f };
+    constexpr NoiseShape macro_continent_a_shape { 2, 7, 2, 0.52f };
+    constexpr NoiseShape macro_continent_b_shape { 3, 6, 2, 0.50f };
+    constexpr NoiseShape macro_plains_shape { 6, 5, 2, 0.52f };
+    constexpr NoiseShape macro_mountain_a_shape { 2, 7, 2, 0.56f };
+    constexpr NoiseShape macro_mountain_b_shape { 3, 6, 2, 0.55f };
 
     // A wider world holds more country rather than the same country
     // stretched: each shape keeps its length on the ground, to the nearest
@@ -62,47 +66,47 @@ namespace moppe::terrain {
       return shape;
     }
 
-    // Minimum-image signed offset on a unit periodic lap in [-0.5, 0.5].
-    proportion_t wrap_lap_delta (proportion_t delta) {
-      const float raw = delta.numerical_value_in (one);
-      return (raw - std::floor (raw + 0.5f)) * proportion[one];
-    }
-
-    struct MacroMassif {
-      proportion_t center_u = 0.25f * proportion[one];
-      proportion_t center_v = 0.25f * proportion[one];
-      proportion_t cos_angle = 1.0f * proportion[one];
-      proportion_t sin_angle = 0.0f * proportion[one];
-      proportion_t radius_along = 0.34f * proportion[one];
-      proportion_t radius_across = 0.21f * proportion[one];
+    // Scale-aware macro tectonic calibration for 20–160 km worlds.
+    struct MacroTectonics {
       scale_factor_t peak_boost = 1.0f * scale_factor[one];
+      scale_factor_t shield_boost = 1.0f * scale_factor[one];
+      proportion_t warp_reach = 0.18f * proportion[one];
+      proportion_t ridge_warp_reach = 0.06f * proportion[one];
+      proportion_t phase_u = 0.0f * proportion[one];
+      proportion_t phase_v = 0.0f * proportion[one];
+      proportion_t macro_complexity = 0.0f * proportion[one];
     };
 
-    MacroMassif make_macro_massif (Seed seed, meters_t period) {
+    MacroTectonics make_macro_tectonics (Seed seed, meters_t period) {
       std::mt19937 rng (seed.value ^ 0x51a9d0e3u);
       const auto unit = [&rng] {
         return static_cast<float> (rng () >> 8) * (1.0f / 16777216.0f);
       };
-      const radians_t angle =
-        unit () * 2.0f * std::numbers::pi_v<float> * u::rad;
       const scale_factor_t extent_ratio =
         quantity_cast<scale_factor> (period / legacy_maximum_period);
-      // Grow peak tectonic uplift smoothly from ~1.5x at 20 km to ~2.4x at
-      // 40 km so a broad tectonic range rises ~1,000 m over the sea while
-      // foothills and foreland valleys grade gently over tens of kilometres.
-      const proportion_t growth =
-        std::clamp (
-          (extent_ratio.numerical_value_in (one) - 1.0f) / 3.0f, 0.0f, 1.5f) *
-        proportion[one];
+      const float ratio_v =
+        std::max (1.0f, extent_ratio.numerical_value_in (one));
+      const float log2_ratio = cr::log2 (ratio_v);
+      // Smoothly grow peak relief from ~1,100 m (20 km) to ~1,550 m (40 km),
+      // ~1,850 m (80 km), and ~2,150 m (160 km) while keeping foreland plains
+      // low enough for long, gently graded navigable rivers.
+      const scale_factor_t peak_boost =
+        (1.45f + 0.65f * log2_ratio) * scale_factor[one];
+      const scale_factor_t shield_boost =
+        (0.58f + 0.12f * log2_ratio) * scale_factor[one];
+      // Larger worlds (>= 80 km) shift slightly more weight into the 3-cycle
+      // plate mode so 160 km holds richer multi-range country rather than a
+      // rubber-stretched 40 km world.
+      const proportion_t complexity =
+        std::clamp ((log2_ratio - 1.0f) / 3.0f, 0.0f, 1.0f) * proportion[one];
       return {
-        .center_u = unit () * proportion[one],
-        .center_v = unit () * proportion[one],
-        .cos_angle = cr::cos (radians_value (angle)) * proportion[one],
-        .sin_angle = cr::sin (radians_value (angle)) * proportion[one],
-        .radius_along = 0.36f * proportion[one],
-        .radius_across = 0.22f * proportion[one],
-        .peak_boost =
-          (0.85f + 1.35f * growth.numerical_value_in (one)) * scale_factor[one],
+        .peak_boost = peak_boost,
+        .shield_boost = shield_boost,
+        .warp_reach = 0.19f * proportion[one],
+        .ridge_warp_reach = 0.055f * proportion[one],
+        .phase_u = unit () * proportion[one],
+        .phase_v = unit () * proportion[one],
+        .macro_complexity = complexity,
       };
     }
 
@@ -144,7 +148,7 @@ namespace moppe::terrain {
     const meters_t period =
       std::max (result.domain ().period_x (), result.domain ().period_z ());
     const bool macro_world = period > legacy_maximum_period;
-    const MacroMassif massif = make_macro_massif (seeds.ridge, period);
+    const MacroTectonics tectonics = make_macro_tectonics (seeds.ridge, period);
     // Only a wider world: a narrower one, as the tests and laboratories
     // make them, is the ordinary country in small. In quarters, so a
     // period that does not divide evenly by its samples still counts as
@@ -159,17 +163,17 @@ namespace moppe::terrain {
     const NoiseShape warp_shape =
       macro_world ? macro_warp_shape : across (ordinary_warp_shape, scale);
     const NoiseShape continent_noise_shape =
-      macro_world ? macro_continent_shape
+      macro_world ? macro_continent_a_shape
                   : across (ordinary_continent_shape, scale);
     const NoiseShape plains_shape =
       macro_world ? macro_plains_shape : across (ordinary_plains_shape, scale);
     const NoiseShape mountain_shape =
-      macro_world ? macro_mountain_shape
+      macro_world ? macro_mountain_a_shape
                   : across (ordinary_mountain_shape, scale);
     // The warp reaches as far over the ground as it ever did.
     const proportion_t warp_reach =
-      (macro_world ? 0.13f : 0.15f / scale.numerical_value_in (one)) *
-      proportion[one];
+      macro_world ? tectonics.warp_reach
+                  : (0.15f / scale.numerical_value_in (one)) * proportion[one];
     // The share of the lap one sample spans, across and down.
     const proportion_t inv_width =
       1.0f / static_cast<float> (width) * proportion[one];
@@ -236,97 +240,138 @@ namespace moppe::terrain {
               smoothstep (0.0f, 1.0f, combined.numerical_value_in (one)) *
               uplift_weight[one];
           } else {
-            // Broad tectonic mountain belt, stepping down through warped
-            // foothills into long tilted river valleys and a wide antipodal
-            // coastal/fjord sea basin.
-            const proportion_t du = wrap_lap_delta (warped_x - massif.center_u);
-            const proportion_t dv = wrap_lap_delta (warped_y - massif.center_v);
-            const proportion_t along =
-              (du.numerical_value_in (one) *
-                 massif.cos_angle.numerical_value_in (one) +
-               dv.numerical_value_in (one) *
-                 massif.sin_angle.numerical_value_in (one)) *
+            // Pure 2D warped multi-plate tectonics (no plane waves or ovals):
+            // combine incommensurate 2-cycle and 3-cycle domain-warped
+            // continental plates with a second-stage warped ridged suture so
+            // sinuous mountain chains, high cols, rolling shield hills, long
+            // low-gradient foreland river basins, and deeply indented bays /
+            // archipelagos emerge organically at every extent from 20–160 km.
+            const proportion_t comp = tectonics.macro_complexity;
+            const proportion_t shift_u =
+              (warped_x.numerical_value_in (one) +
+               tectonics.phase_u.numerical_value_in (one)) *
               proportion[one];
-            const proportion_t across =
-              (-du.numerical_value_in (one) *
-                 massif.sin_angle.numerical_value_in (one) +
-               dv.numerical_value_in (one) *
-                 massif.cos_angle.numerical_value_in (one)) *
+            const proportion_t shift_v =
+              (warped_y.numerical_value_in (one) +
+               tectonics.phase_v.numerical_value_in (one)) *
               proportion[one];
-            const scale_factor_t range_r =
-              cr::hypot (
-                (along / massif.radius_along).numerical_value_in (one),
-                (across / massif.radius_across).numerical_value_in (one)) *
-              scale_factor[one];
-            const proportion_t range_bell =
-              smoothstep (1.0f, 0.0f, range_r.numerical_value_in (one)) *
+            const proportion_t cont_a =
+              continent.numerical_value_in (one) * proportion[one];
+            const proportion_t cont_b =
+              folded (
+                base.fbm (on_lattice (shift_u, macro_continent_b_shape.cycles),
+                          on_lattice (shift_v, macro_continent_b_shape.cycles),
+                          macro_continent_b_shape)) *
               proportion[one];
-            // A broad outer foothill apron and a multi-peaked inner massif
-            // sculpted by the warped continent and ridged mountain fields.
-            const proportion_t ridge_val =
+            const blend_weight_t w_b =
+              (0.30f + 0.28f * comp.numerical_value_in (one)) *
+              blend_weight[one];
+            const proportion_t plate =
+              ((1.0f - w_b.numerical_value_in (one)) *
+                 cont_a.numerical_value_in (one) +
+               w_b.numerical_value_in (one) * cont_b.numerical_value_in (one)) *
+              proportion[one];
+
+            // Secondary finer domain warp gives branching range sutures and
+            // serrated alpine ridges without affecting the broad sea/land
+            // shape.
+            const noise_signal_t rwx =
+              warp.fbm (on_lattice (warped_x, 3) + 27.4f,
+                        on_lattice (warped_y, 3) + 51.2f,
+                        { 3, 4, 2, 0.5f });
+            const noise_signal_t rwy =
+              warp.fbm (on_lattice (warped_x, 3) + 63.8f,
+                        on_lattice (warped_y, 3) + 19.6f,
+                        { 3, 4, 2, 0.5f });
+            const proportion_t ridge_x =
+              warped (tectonics.ridge_warp_reach, rwx, warped_x);
+            const proportion_t ridge_y =
+              warped (tectonics.ridge_warp_reach, rwy, warped_y);
+
+            const proportion_t ridge_a =
               std::clamp (mountains.numerical_value_in (one), 0.0f, 1.0f) *
               proportion[one];
-            const proportion_t inner_massif =
-              smoothstep (
-                0.28f,
-                0.92f,
-                range_bell.numerical_value_in (one) *
-                  (0.65f + 0.55f * continent.numerical_value_in (one))) *
+            const proportion_t ridge_b =
+              std::clamp (
+                ridge
+                  .ridged (
+                    on_lattice (ridge_x, macro_mountain_b_shape.cycles) + 17.3f,
+                    on_lattice (ridge_y, macro_mountain_b_shape.cycles) + 41.9f,
+                    macro_mountain_b_shape)
+                  .numerical_value_in (one),
+                0.0f,
+                1.0f) *
+              proportion[one];
+            const blend_weight_t ridge_w =
+              (0.35f + 0.25f * comp.numerical_value_in (one)) *
+              blend_weight[one];
+            const proportion_t ridge_mix =
+              ((1.0f - ridge_w.numerical_value_in (one)) *
+                 ridge_a.numerical_value_in (one) +
+               ridge_w.numerical_value_in (one) *
+                 ridge_b.numerical_value_in (one)) *
               proportion[one];
 
-            const proportion_t bu = wrap_lap_delta (
-              warped_x - (massif.center_u + 0.5f * proportion[one]));
-            const proportion_t bv = wrap_lap_delta (
-              warped_y - (massif.center_v + 0.5f * proportion[one]));
-            const scale_factor_t basin_r =
-              cr::hypot (bu.numerical_value_in (one) / 0.30f,
-                         bv.numerical_value_in (one) / 0.26f) *
-              scale_factor[one];
-            const proportion_t basin =
-              smoothstep (1.0f, 0.0f, basin_r.numerical_value_in (one)) *
-              proportion[one];
-
-            const ContinentShape shaped_continent =
-              std::clamp (continent.numerical_value_in (one) +
-                            0.28f * range_bell.numerical_value_in (one) -
-                            0.34f * basin.numerical_value_in (one),
+            // Perlin fBm clusters around 0.5 with ~0.09 std dev; expand its
+            // contrast around 0.5 so ~20–26% of the torus sits below
+            // coastline (0.40) as deeply indented seas, bays, and archipelagos
+            // while ~74–80% forms a connected landmass with huge basins.
+            const proportion_t shaped_land =
+              std::clamp (0.485f +
+                            1.95f * (plate.numerical_value_in (one) - 0.5f) +
+                            0.08f * (ridge_mix.numerical_value_in (one) - 0.5f),
                           0.0f,
                           1.0f) *
-              continent_shape[one];
-            continent = shaped_continent;
+              proportion[one];
+            continent =
+              shaped_land.numerical_value_in (one) * continent_shape[one];
 
-            const proportion_t regional_mask =
-              smoothstep (
-                0.42f, 0.82f, shaped_continent.numerical_value_in (one)) *
-              proportion[one];
-            // Foreland rises smoothly from sea level (no coastal escarpment)
-            // through wooded hills and secondary ridges toward the main
-            // tectonic mountain belt, so trunk valleys run gently to the sea.
-            const proportion_t above_coast =
-              smoothstep (
-                0.36f, 0.78f, shaped_continent.numerical_value_in (one)) *
-              proportion[one];
-            const UpliftWeight foreland =
-              (0.28f * above_coast.numerical_value_in (one) +
-               0.26f * range_bell.numerical_value_in (one) *
-                 above_coast.numerical_value_in (one) +
-               0.14f * plains.numerical_value_in (one) *
-                 above_coast.numerical_value_in (one) *
-                 (1.0f - inner_massif.numerical_value_in (one)) +
-               0.48f * ridge_val.numerical_value_in (one) *
-                 regional_mask.numerical_value_in (one)) *
+            // Convex Fennoscandian hypsometry:
+            //   - Coastal & lowland foreland (50..~220 m): gentle tilted shield
+            //     with rolling boreal hills and broad navigable river valleys.
+            //   - Piedmont & plateau belt (~220..650 m): secondary ranges,
+            //     limestone tablelands, and dissected uplands.
+            //   - Sinuous alpine mountain belts (~650..2,200 m): multi-peaked
+            //     ranges rising along the highest tectonic culminations.
+            const blend_weight_t above_coast =
+              smoothstep (0.39f, 0.58f, shaped_land.numerical_value_in (one)) *
+              blend_weight[one];
+            const blend_weight_t foothill_mask =
+              smoothstep (0.52f, 0.76f, shaped_land.numerical_value_in (one)) *
+              blend_weight[one];
+            const blend_weight_t alpine_raw =
+              smoothstep (0.58f, 0.90f, shaped_land.numerical_value_in (one)) *
+              blend_weight[one];
+            const blend_weight_t alpine_mask =
+              (alpine_raw.numerical_value_in (one) *
+               alpine_raw.numerical_value_in (one)) *
+              blend_weight[one];
+            const proportion_t plains_val =
+              plains.numerical_value_in (one) * proportion[one];
+
+            const UpliftWeight shield_uplift =
+              (above_coast.numerical_value_in (one) *
+               tectonics.shield_boost.numerical_value_in (one) *
+               (0.08f + 0.24f * plains_val.numerical_value_in (one) +
+                0.26f * foothill_mask.numerical_value_in (one) *
+                  ridge_mix.numerical_value_in (one))) *
               uplift_weight[one];
-            const UpliftWeight massif_core =
-              (inner_massif.numerical_value_in (one) *
-               massif.peak_boost.numerical_value_in (one) *
-               (0.40f + 0.90f * ridge_val.numerical_value_in (one))) *
+            const UpliftWeight foothill_uplift =
+              (foothill_mask.numerical_value_in (one) *
+               tectonics.peak_boost.numerical_value_in (one) *
+               (0.08f + 0.26f * ridge_mix.numerical_value_in (one) *
+                          ridge_mix.numerical_value_in (one))) *
               uplift_weight[one];
+            const UpliftWeight alpine_uplift =
+              (alpine_mask.numerical_value_in (one) *
+               tectonics.peak_boost.numerical_value_in (one) *
+               (0.28f + 1.05f * ridge_mix.numerical_value_in (one))) *
+              uplift_weight[one];
+
             continent_column[offset] = continent;
             uplift_column[offset] =
-              std::max (0.0f,
-                        foreland.numerical_value_in (one) +
-                          massif_core.numerical_value_in (one)) *
-              uplift_weight[one];
+              std::max (0.0f * uplift_weight[one],
+                        shield_uplift + foothill_uplift + alpine_uplift);
           }
         }
         const std::size_t completed =

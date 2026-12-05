@@ -209,17 +209,42 @@ namespace moppe::terrain {
     result.cover_scale = 2.0f * u::m;
 
     // On worlds wider than 10 km, scale structural fold and regional fault
-    // wavelengths with the torus so fracture corridors form sweeping fjord and
-    // mountain valleys rather than repeating as a tight grid. Worlds <= 10 km
-    // keep macro_scale = 1 exactly.
+    // wavelengths smoothly with the torus while keeping fracture corridors
+    // geologically sharp and bounding the Cambro-Silurian sedimentary sheet
+    // beneath Caledonian crystalline alpine thrust nappes. Worlds <= 10 km
+    // keep every parameter bit-identical.
     const meters_t largest_period = std::max (result.period_x, result.period_z);
-    const scale_factor_t macro_scale =
-      (largest_period > 10000.0f * u::m
-         ? cr::pow (meters_value (largest_period) / 10000.0f, 0.82f)
-         : 1.0f) *
+    const bool macro_world = largest_period > 10000.0f * u::m;
+    const scale_factor_t extent_ratio =
+      quantity_cast<scale_factor> (largest_period / (10000.0f * u::m));
+    const scale_factor_t fold_scale =
+      (macro_world ? cr::pow (extent_ratio.numerical_value_in (one), 0.72f)
+                   : 1.0f) *
+      scale_factor[one];
+    const scale_factor_t fissure_spacing_scale =
+      (macro_world ? cr::pow (extent_ratio.numerical_value_in (one), 0.55f)
+                   : 1.0f) *
+      scale_factor[one];
+    const scale_factor_t fissure_width_scale =
+      (macro_world ? cr::pow (extent_ratio.numerical_value_in (one), 0.35f)
+                   : 1.0f) *
       scale_factor[one];
     const proportion_t macro_soften =
-      (largest_period > 10000.0f * u::m ? 0.55f : 1.0f) * proportion[one];
+      (macro_world ? 0.52f : 1.0f) * proportion[one];
+    // On macro worlds with 1,000–2,000+ m of tectonic uplift, subtracting
+    // uplift along fracture planes stamps narrow railroad-track canyons across
+    // mountain peaks; let fissures act honestly through bedrock erodibility
+    // contrast so water and glaciers excavate structural valleys where they
+    // actually flow.
+    const proportion_t macro_sag_scale =
+      (macro_world ? 0.0f : 1.0f) * proportion[one];
+
+    if (macro_world) {
+      result.unconformity_base = sea_level + 120.0f * u::m;
+      result.shale_thickness = 32.0f * u::m;
+      result.limestone_thickness = 150.0f * u::m;
+      result.transition_half_width = 10.0f * u::m;
+    }
 
     // Broad, coherent regional dip and gentle dome folding so limestone caps
     // read as continuous tablelands and cuestas rather than broken noise.
@@ -227,6 +252,8 @@ namespace moppe::terrain {
       6800.0f * u::m, 4800.0f * u::m, 3400.0f * u::m,
       2500.0f * u::m, 1750.0f * u::m, 1250.0f * u::m,
     };
+    const scale_factor_t amp_scale =
+      (macro_world ? 1.65f : 1.0f) * scale_factor[one];
     constexpr std::array<meters_t, 6> fold_amplitudes {
       22.0f * u::m, 15.0f * u::m, 10.5f * u::m,
       7.5f * u::m,  4.5f * u::m,  3.0f * u::m,
@@ -238,7 +265,7 @@ namespace moppe::terrain {
         fold_base_angle + static_cast<float> (k) * 1.13f * u::rad +
         uniform_between (rng, -0.25f * u::rad, 0.25f * u::rad);
       const meters_t target_wave =
-        fold_wavelengths[k] * macro_scale.numerical_value_in (one);
+        fold_wavelengths[k] * fold_scale.numerical_value_in (one);
       const WaveVector wave =
         periodic_wave (azimuth, target_wave, result.period_x, result.period_z);
       // Preserve regional bedding dip angle on small domains where the
@@ -248,7 +275,8 @@ namespace moppe::terrain {
       result.fold_waves[k] = {
         .cycles_x = wave.nx,
         .cycles_z = wave.nz,
-        .amplitude = fold_amplitudes[k] * dip_scale.numerical_value_in (one),
+        .amplitude = fold_amplitudes[k] * amp_scale.numerical_value_in (one) *
+                     dip_scale.numerical_value_in (one),
         .phase = uniform_between (rng, 0.0f * u::rad, two_pi_rad),
       };
     }
@@ -272,16 +300,16 @@ namespace moppe::terrain {
                                               cross_azimuth };
     const std::array<meters_t, 3> spacings {
       uniform_between (rng, 2500.0f * u::m, 3100.0f * u::m) *
-        macro_scale.numerical_value_in (one),
+        fissure_spacing_scale.numerical_value_in (one),
       uniform_between (rng, 2800.0f * u::m, 3500.0f * u::m) *
-        macro_scale.numerical_value_in (one),
+        fissure_spacing_scale.numerical_value_in (one),
       uniform_between (rng, 1500.0f * u::m, 1900.0f * u::m) *
-        macro_scale.numerical_value_in (one),
+        fissure_spacing_scale.numerical_value_in (one),
     };
     const std::array<meters_t, 3> half_widths {
-      80.0f * u::m * macro_scale.numerical_value_in (one),
-      70.0f * u::m * macro_scale.numerical_value_in (one),
-      48.0f * u::m * macro_scale.numerical_value_in (one),
+      80.0f * u::m * fissure_width_scale.numerical_value_in (one),
+      70.0f * u::m * fissure_width_scale.numerical_value_in (one),
+      48.0f * u::m * fissure_width_scale.numerical_value_in (one),
     };
     const auto scaled_boost = [macro_soften] (float raw) {
       return (1.0f + (raw - 1.0f) * macro_soften.numerical_value_in (one)) *
@@ -293,9 +321,9 @@ namespace moppe::terrain {
       scaled_boost (2.40f),
     };
     const std::array<proportion_t, 3> suppressions {
-      0.21f * macro_soften,
-      0.17f * macro_soften,
-      0.08f * macro_soften,
+      0.21f * macro_sag_scale,
+      0.17f * macro_sag_scale,
+      0.08f * macro_sag_scale,
     };
     const std::array<proportion_t, 3> mod_depths {
       0.65f * proportion[one],
@@ -310,22 +338,28 @@ namespace moppe::terrain {
       const WaveVector wa = periodic_wave (
         perp + uniform_between (rng, -0.35f * u::rad, 0.35f * u::rad),
         uniform_between (rng, 3400.0f * u::m, 4800.0f * u::m) *
-          macro_scale.numerical_value_in (one),
+          fissure_spacing_scale.numerical_value_in (one),
         result.period_x,
         result.period_z);
       const WaveVector wb = periodic_wave (
         perp + uniform_between (rng, 0.45f * u::rad, 1.05f * u::rad),
         uniform_between (rng, 1800.0f * u::m, 2600.0f * u::m) *
-          macro_scale.numerical_value_in (one),
+          fissure_spacing_scale.numerical_value_in (one),
         result.period_x,
         result.period_z);
       const WaveVector mod = periodic_wave (
         perp + uniform_between (rng, -0.25f * u::rad, 0.25f * u::rad),
         uniform_between (rng, 2400.0f * u::m, 3800.0f * u::m) *
-          macro_scale.numerical_value_in (one),
+          fissure_spacing_scale.numerical_value_in (one),
         result.period_x,
         result.period_z);
 
+      const radians_t warp_a =
+        (macro_world ? (f < 2 ? 0.68f : 0.45f) : (f < 2 ? 0.42f : 0.30f)) *
+        u::rad;
+      const radians_t warp_b =
+        (macro_world ? (f < 2 ? 0.32f : 0.22f) : (f < 2 ? 0.20f : 0.15f)) *
+        u::rad;
       result.fissures[f] = {
         .cycles_x = line.nx,
         .cycles_z = line.nz,
@@ -333,8 +367,8 @@ namespace moppe::terrain {
         .spacing = line.wavelength,
         .half_width = half_widths[f],
         .boost = boosts[f],
-        .warp_amplitude_a = (f < 2 ? 0.42f : 0.30f) * u::rad,
-        .warp_amplitude_b = (f < 2 ? 0.20f : 0.15f) * u::rad,
+        .warp_amplitude_a = warp_a,
+        .warp_amplitude_b = warp_b,
         .warp_a_x = wa.nx,
         .warp_a_z = wa.nz,
         .warp_a_phase = uniform_between (rng, 0.0f * u::rad, two_pi_rad),
@@ -377,11 +411,20 @@ namespace moppe::terrain {
 
     const proportion_t above_basement =
       ramp_metres (-transition_half_width, transition_half_width, above_unconf);
-    const proportion_t limestone_share =
+    const proportion_t raw_limestone =
       ramp_metres (-transition_half_width, transition_half_width, above_shale);
-    const proportion_t basement_share = whole - above_basement;
+    const proportion_t nappe_share =
+      limestone_thickness > 0.0f * u::m
+        ? ramp_metres (-transition_half_width,
+                       transition_half_width,
+                       above_shale - limestone_thickness)
+        : none_part;
+    const proportion_t limestone_share =
+      std::max (none_part, raw_limestone - nappe_share);
+    const proportion_t basement_share =
+      std::min (whole, (whole - above_basement) + nappe_share);
     const proportion_t shale_share =
-      std::max (none_part, above_basement - limestone_share);
+      std::max (none_part, above_basement - raw_limestone);
 
     // Subtle rhythmic bedding inside thick limestone yields horizontal ledges.
     const radians_t bed_angle =
@@ -419,12 +462,18 @@ namespace moppe::terrain {
       (cover_floor - bedrock_k) * cover_blend.numerical_value_in (one);
 
     // Hillslope creep stays <= 1.0 so explicit stability bounds stay exact:
-    // hard granite and limestone hold steeper cliff faces; soft shale and
-    // fissure corridors relax into aprons.
-    const proportion_t mobility = std::clamp (
+    // hard granite and limestone hold steeper cliff faces; soft shale,
+    // fissure corridors, and thick alluvial/glacial cover relax into aprons
+    // and level valley floors.
+    const proportion_t base_mobility = std::clamp (
       (0.45f + 0.35f * effective_k.numerical_value_in (one)) * proportion[one],
       0.45f * proportion[one],
       whole);
+    const proportion_t alluvial_blend =
+      ramp_metres (0.2f * u::m, 2.0f * u::m, meters_t (cover));
+    const proportion_t mobility =
+      base_mobility +
+      (whole - base_mobility) * alluvial_blend.numerical_value_in (one);
     const proportion_t dome_exposed =
       std::clamp ((unconf.dome.numerical_value_in (one) *
                    basement_share.numerical_value_in (one)) *

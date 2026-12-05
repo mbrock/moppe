@@ -450,6 +450,58 @@ What Track B showed (**Pass**):
   distant `places` / waterfall meshes to lazy tile generation is the natural
   next step for 80 km+ worlds.
 
+### Experiment 9 results (2026-12-05): emergent tectonics, stratigraphy, and 2D SIA glaciation
+
+Replaced the transcendental post-hoc glacial sculpting (`glacial.cc`) and
+coarse starter-trail bulldozing on macro worlds (`> 10 km`) with mass-conserving
+emergent processes inside orogeny, keeping all `<= 10 km` legacy worlds
+bit-identical (`world-fingerprint 257`, `land_version`, and pinned Metal
+hashes unchanged):
+
+- **Multi-plate macro tectonics (`moppe/terrain/geological.cc`):** Replaced
+  the single oval `MacroMassif` + antipodal sea basin with warped incommensurate
+  multi-plate tectonics (2-cycle + 3-cycle domain-warped fBm and second-stage
+  warped ridged sutures with convex Fennoscandian hypsometry), yielding
+  indented fjords, bays, archipelagos (~76–78% dry land), rolling lowlands,
+  and multi-peaked alpine chains across 40–160 km.
+- **Finite Cambro-Silurian cover & crystalline alpine nappes
+  (`moppe/terrain/lithology.{hh,cc}`, `moppe/terrain/shaders/orogeny.lisp`):**
+  Bounded the sedimentary limestone layer (`150 m` above a `32 m` shale band)
+  beneath Caledonian crystalline basement nappes on `> 10 km` worlds, retired
+  macro fissure `uplift_suppression` trenches in favour of pure erodibility
+  corridors, and coupled lithology + loose-sediment `hillslope_mobility`
+  conservatively into CPU and GPU hillslope creep alongside nonlinear
+  critical-slope mass wasting (`critical_hillslope_gradient = 0.72`, `4×`).
+- **Coupled 2D Shallow-Ice Approximation (SIA) glaciation
+  (`moppe/terrain/glacial_process.{hh,cc}`, `orogeny.lisp`, `gpu_evolution.cc`,
+  `stream_power_evolution.cc`):** Active during `70%–90%` of evolution across
+  cirque onset (`ELA = 0.62`), valley maximum (`0.42`), and recessional alpine
+  (`0.56`) stages on a periodic `<= 512²` ice grid (15 MiB VRAM, persistent
+  across multigrid levels), followed by post-glacial fluvial relaxation.
+  Warm-based sliding abrasion/quarrying (`h * S`), lithology modulation,
+  physical-scale conservative lateral U-trough smoothing and periglacial
+  nunatak frost-shattering, conservative upwind basal till (`18%`, sum-preserving
+  bilinear upsampling), and coupled glaciofluvial meltwater washload (`82%`,
+  routed straight through `orogeny-transport` / `route_sediment`) conserve
+  total mass to `~1e-9` relative error.
+- **Post-hoc retirement & river continuity (`moppe/map/surface.cc`,
+  `moppe/terrain/drainage.cc`):** Retired `sculpt_glacial_valleys` and coarse
+  starter-trail bulldozing on `> 10 km` worlds; macro river alignments now
+  keep the D8 catchment floor and monotonic reach discharge on flat glacial
+  troughs and alluvial plains.
+
+| Measure (4096², seed 123, Metal 4) | 40 km | 160 km |
+| --- | ---: | ---: |
+| Cell spacing | 9.77 m | 39.06 m |
+| GPU orogeny time (incl. 2D SIA) | 9.94 s | 9.51 s |
+| Dry land | 75.78% | 77.63% |
+| Elevation p10 / p50 / p90 / p99 / max (sea 50 m) | 56 / 123 / 325 / 730 / 1,196 m | 61 / 136 / 412 / 1,165 / 1,831 m |
+| Mean slope | 8.13° | 3.41° |
+| Largest coastal basin / main stem | 127.7 km² / 27.2 km | 3,095.1 km² / 61.1 km |
+| Main-stem grade (full / lower half) | 1.21% / 0.28% | 0.08% / 0.03% |
+| Global volume balance error / uplift | `-406 m³ / 147e9 m³` (`2.7e-9`) | `+5,925 m³ / 3,171e9 m³` (`1.9e-9`) |
+| Full 40 km cached game world | 33 places, 70.6 km bus loop, 0 flooded road points, 128 waterfalls, 100% alpine snowfield | — |
+
 ## Risks and checks
 
 The main risk is not any single technique. It is that an agreed idea quietly

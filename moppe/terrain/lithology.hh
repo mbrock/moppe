@@ -91,6 +91,11 @@ namespace moppe::terrain {
     SurfaceElevation unconformity_base =
       surface_elevation_point (148.0f * u::m);
     meters_t shale_thickness = 26.0f * u::m;
+    // Finite thickness of the limestone caprock above the shale; zero keeps
+    // the legacy unbounded caprock (<= 10 km worlds), while positive values
+    // transition above the Caledonian sole thrust back into hard crystalline
+    // alpine nappe rock (gneiss and granite/amphibolite domes).
+    meters_t limestone_thickness = 0.0f * u::m;
     meters_t transition_half_width = 3.5f * u::m;
     meters_t bedding_wavelength = 14.0f * u::m;
     proportion_t bedding_contrast = 0.22f * proportion[mp_units::one];

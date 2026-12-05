@@ -220,3 +220,41 @@ MOPPE_TEST (lithology_hard_caprock_resists_incision_more_than_soft_shale) {
   MOPPE_CHECK (shale_run.report.eroded_volume >
                2.0 * limestone_run.report.eroded_volume);
 }
+
+MOPPE_TEST (lithology_macro_world_caps_limestone_under_crystalline_nappes) {
+  const Lithology lith =
+    make_lithology (Seed { 123 },
+                    40000.0f * u::m,
+                    40000.0f * u::m,
+                    surface_elevation_point (50.0f * u::m));
+  MOPPE_CHECK (lith.limestone_thickness > 0.0f * u::m);
+  for (const FissureFamily& f : lith.fissures)
+    MOPPE_CHECK (f.uplift_suppression == 0.0f * proportion[one]);
+
+  const TerrainDomain::LapPosition site { 0.31f * proportion[one],
+                                          0.47f * proportion[one] };
+  const LithologySample low_basement =
+    lith.sample (site,
+                 surface_elevation_point (60.0f * u::m),
+                 0.0f * sediment_thickness[u::m]);
+  const LithologySample mid_limestone =
+    lith.sample (site,
+                 surface_elevation_point (260.0f * u::m),
+                 0.0f * sediment_thickness[u::m]);
+  const LithologySample high_nappe =
+    lith.sample (site,
+                 surface_elevation_point (900.0f * u::m),
+                 0.0f * sediment_thickness[u::m]);
+  const LithologySample covered_nappe =
+    lith.sample (site,
+                 surface_elevation_point (900.0f * u::m),
+                 3.0f * sediment_thickness[u::m]);
+
+  MOPPE_CHECK (low_basement.basement > 0.9f * proportion[one]);
+  MOPPE_CHECK (mid_limestone.limestone > 0.9f * proportion[one]);
+  MOPPE_CHECK (high_nappe.basement > 0.9f * proportion[one]);
+  MOPPE_CHECK (high_nappe.limestone < 0.05f * proportion[one]);
+  MOPPE_CHECK (covered_nappe.hillslope_mobility >
+               high_nappe.hillslope_mobility);
+  MOPPE_CHECK (covered_nappe.hillslope_mobility <= 1.0f * proportion[one]);
+}

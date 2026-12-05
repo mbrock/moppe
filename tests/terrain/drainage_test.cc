@@ -381,3 +381,44 @@ MOPPE_TEST (waterfall_selection_clusters_adjacent_steep_steps) {
     (rivers.waterfalls[0].drop).numerical_value_in (moppe::u::m), 2.4f, 1e-6f);
   MOPPE_CHECK (rivers.waterfalls[1].lip_cell == 4);
 }
+
+MOPPE_TEST (macro_world_river_alignment_keeps_d8_floor_and_monotonic_area) {
+  constexpr std::size_t width = 32;
+  constexpr std::size_t height = 32;
+  const TerrainDomain grid (width, height, 500.0f * u::m, 500.0f * u::m);
+  std::vector<float> heights (width * height, 50.0f);
+  for (std::size_t y = 0; y < height; ++y) {
+    for (std::size_t x = 0; x < width; ++x) {
+      // Gentle east-sloping broad valley floor between steep side walls,
+      // emptying into an ocean column at x = width - 1.
+      const float wall =
+        std::max (0.0f, std::fabs (static_cast<float> (y) - 16.0f) - 4.0f) *
+        8.0f;
+      const float slope =
+        x + 1 == width ? -5.0f : (static_cast<float> (width - 1 - x)) * 0.6f;
+      heights[y * width + x] = 50.0f + slope + wall;
+    }
+  }
+  const ElevationMap terrain = make_elevation_map (grid, heights);
+  const FloodField flood =
+    analyze_standing_water (terrain, surface_elevation_point (50.0f * u::m));
+  const LakeCensus census = census_lakes (flood);
+  const DrainageGraph wet = analyze_wet_drainage (flood, census);
+  const FractionalDrainage channels =
+    analyze_fractional_drainage (flood, census);
+  const square_meters_t minimum_area = 2.0e6f * u::m * u::m;
+  const RiverNetwork rivers =
+    extract_river_network (flood, census, wet, channels, minimum_area);
+
+  MOPPE_CHECK (!rivers.reaches.empty ());
+  for (const RiverReach& reach : rivers.reaches) {
+    MOPPE_CHECK (!reach.alignment.points.empty ());
+    MOPPE_CHECK (reach.alignment.points.front ().contributing_area >=
+                 wet.contributing_area_at (reach.cells.front ()));
+    square_meters_t prev = 0.0f * u::m * u::m;
+    for (const RiverAlignmentPoint& pt : reach.alignment.points) {
+      MOPPE_CHECK (pt.contributing_area + 1e-2f * u::m * u::m >= prev);
+      prev = pt.contributing_area;
+    }
+  }
+}

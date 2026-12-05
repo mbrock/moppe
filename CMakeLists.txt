@@ -350,6 +350,7 @@ set(MOPPE_TERRAIN_SOURCES
   moppe/terrain/river.cc
   moppe/terrain/channel.cc
   moppe/terrain/glacial.cc
+  moppe/terrain/glacial_process.cc
   moppe/terrain/flood.cc
   moppe/terrain/waterline.cc
   moppe/terrain/sediment_transport.cc

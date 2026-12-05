@@ -94,7 +94,8 @@ namespace moppe::terrain {
                   std::span<const SedimentVolume> available_cover = {},
                   std::span<const WaterBodyId> water_body = {},
                   std::span<const SedimentVolume> body_storage_capacity = {},
-                  std::span<const SedimentVolume> ocean_mouth_capacity = {});
+                  std::span<const SedimentVolume> ocean_mouth_capacity = {},
+                  std::span<const SedimentVolume> external_supply = {});
 
   struct LateralDepositionResult {
     std::vector<SedimentVolume> deposited;
@@ -164,7 +165,8 @@ namespace moppe::terrain {
     square_meters_per_julian_year_t diffusivity,
     proportion_t critical_gradient = 1.0f * proportion[mp_units::one],
     proportion_t maximum_diffusivity_multiplier = 1.0f *
-                                                  proportion[mp_units::one]);
+                                                  proportion[mp_units::one],
+    std::span<const proportion_t> mobility = {});
 }
 
 #endif

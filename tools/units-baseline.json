@@ -7,7 +7,7 @@
       "typed": 117,
       "raw_float": 1,
       "raw_vector": 0,
-      "escapes": 17
+      "escapes": 20
     },
     "Companion / multiplayer": {
       "share": 84.2,
@@ -84,10 +84,10 @@
     "Rivers, water & sediment": {
       "share": 98.6,
       "files": 19,
-      "typed": 1329,
+      "typed": 1337,
       "raw_float": 14,
       "raw_vector": 5,
-      "escapes": 367
+      "escapes": 370
     },
     "Roads & trails": {
       "share": 90.5,
@@ -98,20 +98,20 @@
       "escapes": 200
     },
     "Terrain & world generation": {
-      "share": 91.9,
-      "files": 56,
-      "typed": 2108,
-      "raw_float": 141,
+      "share": 92.7,
+      "files": 58,
+      "typed": 2369,
+      "raw_float": 143,
       "raw_vector": 44,
-      "escapes": 595
+      "escapes": 730
     },
     "Tests": {
-      "share": 50.1,
+      "share": 50.2,
       "files": 93,
-      "typed": 1062,
-      "raw_float": 850,
+      "typed": 1073,
+      "raw_float": 859,
       "raw_vector": 207,
-      "escapes": 1668
+      "escapes": 1670
     },
     "Vehicles & on-foot body": {
       "share": 82.3,

@@ -320,12 +320,22 @@ namespace moppe::terrain {
           }
           const bool terminating = terminating_water_cell (cell);
           const bool pooled = !terminating && water_cell (cell);
+          const bool macro_world =
+            std::max (period_x, period_z) > 10000.0f * u::m;
           // Fractional contributing area varies smoothly along a reach where
           // the all-or-nothing receiver accumulation steps, so widths from
-          // it taper instead of popping between cells.
-          const square_meters_t area =
-            channels.empty () ? drainage.contributing_area_at (cell)
-                              : square_meters_t (channels.area[cell]);
+          // it taper instead of popping between cells. On macro worlds, flat
+          // glacial troughs and alluvial plains can disperse D-infinity flow
+          // laterally, so keep the D8 catchment floor and monotonic reach
+          // discharge to prevent mid-valley river pinching.
+          const square_meters_t d8_area = drainage.contributing_area_at (cell);
+          square_meters_t area =
+            channels.empty () ? d8_area : square_meters_t (channels.area[cell]);
+          if (macro_world) {
+            area = std::max (area, d8_area);
+            if (!raw.empty ())
+              area = std::max (area, raw.back ().contributing_area);
+          }
           raw.push_back (
             { .place = plan_position (x, z),
               .contributing_area = area,

@@ -204,7 +204,8 @@ namespace moppe::terrain {
       std::span<const SedimentVolume> available_cover,
       std::span<const WaterBodyId> water_body,
       std::span<const SedimentVolume> body_storage_capacity,
-      std::span<const SedimentVolume> ocean_mouth_capacity) {
+      std::span<const SedimentVolume> ocean_mouth_capacity,
+      std::span<const SedimentVolume> external_supply) {
       const std::size_t count = flow.size ();
       if (potential_detachment.size () != count ||
           transport_capacity.size () != count ||
@@ -214,6 +215,9 @@ namespace moppe::terrain {
       if (!available_cover.empty () && available_cover.size () != count)
         throw std::invalid_argument (
           "sediment cover does not match drainage domain");
+      if (!external_supply.empty () && external_supply.size () != count)
+        throw std::invalid_argument (
+          "external sediment supply does not match drainage domain");
       if ((!water_body.empty () && water_body.size () != count) ||
           (!ocean_mouth_capacity.empty () &&
            ocean_mouth_capacity.size () != count))
@@ -250,11 +254,15 @@ namespace moppe::terrain {
         const SedimentVolume ocean_storage = ocean_mouth_capacity.empty ()
                                                ? SedimentVolume::zero ()
                                                : ocean_mouth_capacity[cell];
+        const SedimentVolume external = external_supply.empty ()
+                                          ? SedimentVolume::zero ()
+                                          : external_supply[cell];
         if (!finite_non_negative (potential_detachment[cell]) ||
             !finite_non_negative (transport_capacity[cell]) ||
             !finite_non_negative (maximum_deposition[cell]) ||
             !finite_non_negative (cover) ||
-            !finite_non_negative (ocean_storage))
+            !finite_non_negative (ocean_storage) ||
+            !finite_non_negative (external))
           throw std::invalid_argument (
             "sediment volumes must be finite and non-negative");
         if (!water_body.empty () && water_body[cell] != no_water_body &&
@@ -385,7 +393,8 @@ namespace moppe::terrain {
                   std::span<const SedimentVolume> available_cover,
                   std::span<const WaterBodyId> water_body,
                   std::span<const SedimentVolume> body_storage_capacity,
-                  std::span<const SedimentVolume> ocean_mouth_capacity) {
+                  std::span<const SedimentVolume> ocean_mouth_capacity,
+                  std::span<const SedimentVolume> external_supply) {
     validate_sediment_routing (flow,
                                potential_detachment,
                                transport_capacity,
@@ -394,10 +403,18 @@ namespace moppe::terrain {
                                available_cover,
                                water_body,
                                body_storage_capacity,
-                               ocean_mouth_capacity);
+                               ocean_mouth_capacity,
+                               external_supply);
 
     const std::size_t count = flow.size ();
     std::vector<SedimentVolume> incoming (count, SedimentVolume::zero ());
+    SedimentVolume external_supply_total = SedimentVolume::zero ();
+    if (!external_supply.empty ()) {
+      for (std::size_t cell = 0; cell < count; ++cell) {
+        incoming[cell] = external_supply[cell];
+        external_supply_total += external_supply[cell];
+      }
+    }
     SedimentRoutingResult result {
       .detached = std::vector<SedimentVolume> (count, SedimentVolume::zero ()),
       .entrained_cover =
@@ -505,10 +522,10 @@ namespace moppe::terrain {
     result.bedrock_detached_total = bedrock_detached_total;
     result.deposited_total = deposited_total;
     result.exported_to_ocean = exported_total;
-    result.balance_residual =
-      (detached_total - deposited_total - exported_total)
-        .numerical_value_in (cubic_metre) *
-      cubic_metre;
+    result.balance_residual = (detached_total + external_supply_total -
+                               deposited_total - exported_total)
+                                .numerical_value_in (cubic_metre) *
+                              cubic_metre;
     return result;
   }
 
@@ -963,7 +980,8 @@ namespace moppe::terrain {
                             julian_years_f64_t duration,
                             square_meters_per_julian_year_t diffusivity,
                             proportion_t critical_gradient,
-                            proportion_t maximum_diffusivity_multiplier) {
+                            proportion_t maximum_diffusivity_multiplier,
+                            std::span<const proportion_t> mobility) {
     validate_hillslope_transport (domain,
                                   elevations,
                                   sediment,
@@ -972,6 +990,9 @@ namespace moppe::terrain {
                                   diffusivity,
                                   critical_gradient,
                                   maximum_diffusivity_multiplier);
+    const bool has_mobility = !mobility.empty ();
+    if (has_mobility && mobility.size () != domain.size ())
+      throw std::invalid_argument ("hillslope mobility does not match domain");
 
     const std::size_t count = domain.size ();
     HillslopeTransportResult result {
@@ -1032,8 +1053,16 @@ namespace moppe::terrain {
       const DiffusivityMultiplier local_multiplier =
         hillslope_diffusivity_multiplier (
           gradient, critical_gradient, maximum_diffusivity_multiplier);
+      const DiffusivityMultiplier face_mobility =
+        (has_mobility
+           ? 0.5 *
+               (static_cast<double> (mobility[first].numerical_value_in (one)) +
+                static_cast<double> (mobility[second].numerical_value_in (one)))
+           : 1.0) *
+        scale_factor[one];
       const WorkingArea conductance =
-        (local_multiplier.numerical_value_in (one) * diffusivity *
+        (face_mobility.numerical_value_in (one) *
+         local_multiplier.numerical_value_in (one) * diffusivity *
          sweep_duration * face_width / run)
           .numerical_value_in (u::m * u::m) *
         (u::m * u::m);
