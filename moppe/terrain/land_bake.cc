@@ -58,11 +58,8 @@ int main (int argc, char** argv) {
                                                extent_value (extent)[1],
                                                meters_value (across)));
     }
-    const WorldRecipe recipe = make_world_recipe (extent,
-                                                  resolution,
-                                                  Seed { seed },
-                                                  50.0f * u::m,
-                                                  profile);
+    const WorldRecipe recipe = make_world_recipe (
+      extent, resolution, Seed { seed }, 50.0f * u::m, profile);
     map::SurfaceGeometry surface (
       TerrainDomain (static_cast<std::size_t> (resolution),
                      static_cast<std::size_t> (resolution),

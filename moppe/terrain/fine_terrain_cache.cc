@@ -404,9 +404,8 @@ namespace moppe::terrain {
       m_coarse_heights.size () * sizeof (SurfaceElevation);
     std::vector<char> message (sizeof setup + heights_bytes +
                                m_coarse_drainage_log2.size ());
-    std::memcpy (message.data () + sizeof setup,
-                 m_coarse_heights.data (),
-                 heights_bytes);
+    std::memcpy (
+      message.data () + sizeof setup, m_coarse_heights.data (), heights_bytes);
     if (!m_coarse_drainage_log2.empty ())
       std::memcpy (message.data () + sizeof setup + heights_bytes,
                    m_coarse_drainage_log2.data (),
@@ -454,9 +453,8 @@ namespace moppe::terrain {
     if (static_cast<std::size_t> (size) ==
         sizeof job + cells * sizeof (SurfaceElevation)) {
       std::vector<SurfaceElevation> heights (cells);
-      std::memcpy (heights.data (),
-                   data + sizeof job,
-                   cells * sizeof (SurfaceElevation));
+      std::memcpy (
+        heights.data (), data + sizeof job, cells * sizeof (SurfaceElevation));
       std::unique_lock<std::shared_mutex> slock (cache->m_slots_mutex);
       cache->install_tile_locked (job.tx, job.tz, std::move (heights));
     }
@@ -486,8 +484,8 @@ namespace moppe::terrain {
             m_slots[static_cast<std::size_t> (slot_index_for (job.tx, job.tz))];
           const bool done =
             slot.valid && slot.tx == job.tx && slot.tz == job.tz;
-          const bool taken = std::ranges::any_of (
-            m_web_workers, [&] (const WebWorker& other) {
+          const bool taken =
+            std::ranges::any_of (m_web_workers, [&] (const WebWorker& other) {
               return other.busy && other.tx == job.tx && other.tz == job.tz;
             });
           have = in_window_locked (job.tx, job.tz) && !done && !taken;
@@ -684,14 +682,11 @@ EMSCRIPTEN_KEEPALIVE void moppe_refine_setup (char* data, int size) {
   std::memcpy (heights.data (), data + sizeof setup, heights_bytes);
   std::vector<std::uint8_t> drainage (setup.drainage_size);
   if (!drainage.empty ())
-    std::memcpy (drainage.data (),
-                 data + sizeof setup + heights_bytes,
-                 drainage.size ());
+    std::memcpy (
+      drainage.data (), data + sizeof setup + heights_bytes, drainage.size ());
   web_worker_state.emplace (WebWorkerState {
-    .domain = TerrainDomain (setup.width,
-                             setup.height,
-                             setup.spacing_x,
-                             setup.spacing_z),
+    .domain = TerrainDomain (
+      setup.width, setup.height, setup.spacing_x, setup.spacing_z),
     .heights = std::move (heights),
     .parameters = setup.parameters,
     .drainage = std::move (drainage),
