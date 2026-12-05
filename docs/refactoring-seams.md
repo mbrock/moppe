@@ -41,9 +41,9 @@ intentionally excludes generated terrain, resident resources, renderer
 history, and asynchronous loading. Each system that participates exposes a
 plain `state()` / `restore()` pair, and `GameLogicState` carries the
 renderer-free logical fields — including vehicle equipment (`FleetEquip` in
-`moppe/game/vehicle_equip.hh`), `m_hose_spray_armed`, `m_felled_trees`, and
-`m_customization` — so checkpoints and multiplayer sync share one source of
-truth.
+`moppe/game/vehicle_equip.hh`), `m_hose_spray_armed`, `m_felled_trees`,
+`m_customization`, and `m_garage_door_open` — so checkpoints and multiplayer
+sync share one source of truth.
 
 `advance_game_session(world, surface, session, input, seconds_t, trunks)`
 is the ordinary fixed-step seam for core movement and play state. Its
@@ -76,8 +76,9 @@ scene graph and owns no renderer or platform type.
 
 The view intentionally carries two camera readings: the unshaken body and
 culling direction used for terrain and forest selection, plus the shaken view
-basis in `FrameEnv` used by billboards. `FrameHud` and `FrameOverlay` freeze
-every gameplay-HUD, trail-map, and cinematic-prompt value alongside those
+basis in `FrameEnv` used by billboards. `FrameHud`, `FrameOverlay`,
+`garage_door_open`, and `base_alarm_active` freeze every gameplay-HUD,
+trail-map, trailhead-station, and cinematic-prompt value alongside those
 camera and mover readings.
 
 After application-state selection and capture requests, `MoppeGame::render`

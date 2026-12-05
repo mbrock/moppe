@@ -141,12 +141,8 @@ namespace moppe {
       }
 
       ParkingLot parking_lot () {
-        return { session (),
-                 world_ground (),
-                 m_places.layout,
-                 m_trunk_field,
-                 m_spawn_position,
-                 &m_places.base };
+        return { session (),    world_ground (),  m_places.layout,
+                 m_trunk_field, m_spawn_position, &m_places.base };
       }
 
       // MOPPE_DEMO=forest: park the bike in the forest's densest conifer
@@ -321,7 +317,6 @@ namespace moppe {
       OpeningDirector m_opening;
       RescueCutscene m_rescue_cutscene;
       bool m_rescue_cutscene_played = false;
-      proportion_t m_garage_door_open = 1.0f * proportion[one];
       seconds_t m_chimney_smoke_clock = 0.0f * u::s;
       seconds_t m_drive_fall_cooldown = 12.0f * u::s;
       WayBack m_way_back;

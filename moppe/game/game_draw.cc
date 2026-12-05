@@ -98,10 +98,13 @@ namespace moppe {
     // The ground the animals stand on: the land, or a floor built on it.
     terrain::ElevationField MoppeGame::animal_ground () const {
       return [this] (plan_position_t at) {
-        const terrain::SurfaceElevation ground = world_ground ().elevation (at);
+        terrain::SurfaceElevation ground = world_ground ().elevation (at);
         if (const std::optional<terrain::SurfaceElevation> floor =
               floor_at (m_places.layout, at))
-          return std::max (*floor, ground);
+          ground = std::max (*floor, ground);
+        if (const std::optional<terrain::SurfaceElevation> floor =
+              base_floor_at (m_places.base, at))
+          ground = std::max (*floor, ground);
         return ground;
       };
     }
@@ -293,7 +296,7 @@ namespace moppe {
       m_places.base_landscape.draw_dynamic (
         m_world_dl,
         frame.camera.position,
-        m_garage_door_open,
+        frame.garage_door_open,
         m_wildfire.wind_direction (frame.lighting.time),
         frame.lighting.time);
       // Who rides the buses: this player, and the other, whose buses
@@ -467,39 +470,38 @@ namespace moppe {
             undergrowth.bare_half_z = 2.75f * u::m;
           }
         }
-      const auto clear_bare_rect =
-        [&] (const position_t& b_at,
-             const direction_t& b_fwd,
-             meters_t hx,
-             meters_t hz,
-             bool yard,
-             meters_t yard_margin = 0.0f * u::m) {
-          Vec3 at = position_value (b_at);
-          at[0] += terrain::whole_periods (
-            eye[0] - at[0], plan_value (m_places.layout.period).x ());
-          at[2] += terrain::whole_periods (
-            eye[2] - at[2], plan_value (m_places.layout.period).z ());
-          const meters_t d = std::hypot (at[0] - eye[0], at[2] - eye[2]) * u::m;
-          if (d >= nearest[yard])
-            return;
-          nearest[yard] = d;
-          Vec3 f = direction_value (b_fwd);
-          f[1] = 0.0f;
-          f = length2 (f) > 1e-6f ? normalized (f) : Vec3 (0.0f, 0.0f, 1.0f);
-          const direction_t along = unit_direction (Vec3 (f[2], 0.0f, -f[0]));
-          if (yard) {
-            undergrowth.yard_centre = position (at + f * 0.95f);
-            undergrowth.yard_along = along;
-            undergrowth.yard_half_x = hx;
-            undergrowth.yard_half_z = hz;
-            undergrowth.yard_margin = yard_margin;
-          } else {
-            undergrowth.bare_centre = position (at);
-            undergrowth.bare_along = along;
-            undergrowth.bare_half_x = hx;
-            undergrowth.bare_half_z = hz;
-          }
-        };
+      const auto clear_bare_rect = [&] (const position_t& b_at,
+                                        const direction_t& b_fwd,
+                                        meters_t hx,
+                                        meters_t hz,
+                                        bool yard,
+                                        meters_t yard_margin = 0.0f * u::m) {
+        Vec3 at = position_value (b_at);
+        at[0] += terrain::whole_periods (
+          eye[0] - at[0], plan_value (m_places.layout.period).x ());
+        at[2] += terrain::whole_periods (
+          eye[2] - at[2], plan_value (m_places.layout.period).z ());
+        const meters_t d = std::hypot (at[0] - eye[0], at[2] - eye[2]) * u::m;
+        if (d >= nearest[yard])
+          return;
+        nearest[yard] = d;
+        Vec3 f = direction_value (b_fwd);
+        f[1] = 0.0f;
+        f = length2 (f) > 1e-6f ? normalized (f) : Vec3 (0.0f, 0.0f, 1.0f);
+        const direction_t along = unit_direction (Vec3 (f[2], 0.0f, -f[0]));
+        if (yard) {
+          undergrowth.yard_centre = position (at + f * 0.95f);
+          undergrowth.yard_along = along;
+          undergrowth.yard_half_x = hx;
+          undergrowth.yard_half_z = hz;
+          undergrowth.yard_margin = yard_margin;
+        } else {
+          undergrowth.bare_centre = position (at);
+          undergrowth.bare_along = along;
+          undergrowth.bare_half_x = hx;
+          undergrowth.bare_half_z = hz;
+        }
+      };
       if (m_places.base.garage.valid)
         clear_bare_rect (m_places.base.garage.at,
                          m_places.base.garage.forward,
@@ -525,12 +527,12 @@ namespace moppe {
         const position_t rw_start = terrain::nearest_image (
           rw.start, frame.camera.position, m_places.layout.period);
         const Vec3 to_eye = eye - position_value (rw_start);
-        const float along_m = std::clamp (
-          to_eye[0] * rw_f[0] + to_eye[2] * rw_f[2],
-          0.0f,
-          meters_value (rw.length));
-        const position_t rw_mid = position (
-          position_value (rw.start) + rw_f * along_m);
+        const float along_m =
+          std::clamp (to_eye[0] * rw_f[0] + to_eye[2] * rw_f[2],
+                      0.0f,
+                      meters_value (rw.length));
+        const position_t rw_mid =
+          position (position_value (rw.start) + rw_f * along_m);
         clear_bare_rect (rw_mid,
                          rw.forward,
                          rw.half_width + 0.6f * u::m,
@@ -613,12 +615,11 @@ namespace moppe {
                                             logic ().m_beacon_burn,
                                             frame.lighting.daylight,
                                             frame.lighting.time);
-      m_places.base_landscape.draw_glows (
-        r,
-        frame.camera.position,
-        frame.lighting.daylight,
-        frame.lighting.time,
-        m_rescue_cutscene.active () || m_wildfire.active_count () > 0);
+      m_places.base_landscape.draw_glows (r,
+                                          frame.camera.position,
+                                          frame.lighting.daylight,
+                                          frame.lighting.time,
+                                          frame.base_alarm_active);
       draw_player_glows (
         r,
         frame,

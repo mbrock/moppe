@@ -282,7 +282,7 @@ namespace moppe {
         };
         const bool ended = m_rescue_cutscene.step (
           dt, session (), world_ground (), m_trunk_field, equip_systems);
-        m_garage_door_open = m_rescue_cutscene.door_open ();
+        logic ().m_garage_door_open = m_rescue_cutscene.door_open ();
         if (ended)
           m_teleport_cut = true;
         update_frame_flare ();
@@ -297,17 +297,16 @@ namespace moppe {
             plan (p) - plan (m_places.base.garage.at);
           return dot (d, d) < (22.0f * u::m) * (22.0f * u::m);
         };
-        const float target =
+        const proportion_t target =
           (near_garage (session ().subject_position ()) ||
            near_garage (session ().fire_truck ().position ()))
-            ? 1.0f
-            : 0.0f;
-        const float cur = m_garage_door_open.numerical_value_in (one);
-        const float rate = seconds_value (dt) * 0.9f;
-        const float next =
-          cur < target ? std::min (target, cur + rate)
-                       : std::max (target, cur - rate * 0.6f);
-        m_garage_door_open = next * proportion[one];
+            ? 1.0f * proportion[one]
+            : 0.0f * proportion[one];
+        const proportion_t cur = logic ().m_garage_door_open;
+        const proportion_t rate = (seconds_value (dt) * 0.9f) * proportion[one];
+        logic ().m_garage_door_open = cur < target
+                                        ? std::min (target, cur + rate)
+                                        : std::max (target, cur - rate * 0.6f);
       }
 
       m_trunk_field.focus (session ().subject_position ());
@@ -405,14 +404,12 @@ namespace moppe {
           m_wildfire.active_count () > 0 &&
           logic ().m_equip.harvester.fallen_trees.empty ()) {
         const std::optional<Machine> driven = driven_machine (logic ().m_doing);
-        if (driven && (*driven == Machine::fire_truck ||
-                       *driven == Machine::jeep ||
-                       *driven == Machine::pickup ||
-                       *driven == Machine::garbage_truck ||
-                       *driven == Machine::timber_truck)) {
-          const speed_t spd =
-            session ().subject_speed_kmh () / (3.6f * one) * (u::m / u::s) /
-            (u::km / u::h);
+        if (driven &&
+            (*driven == Machine::fire_truck || *driven == Machine::jeep ||
+             *driven == Machine::pickup || *driven == Machine::garbage_truck ||
+             *driven == Machine::timber_truck)) {
+          const speed_t spd = session ().subject_speed_kmh () / (3.6f * one) *
+                              (u::m / u::s) / (u::km / u::h);
           const position_t pos = session ().subject_position ();
           const direction_t fwd = session ().subject_heading ();
           if (spd > 5.0f * (u::m / u::s)) {
@@ -432,7 +429,8 @@ namespace moppe {
             }
             if (fire_ahead) {
               const Vec3& fv = direction_value (fwd);
-              const direction_t left = unit_direction (Vec3 (fv[2], 0.0f, -fv[0]));
+              const direction_t left =
+                unit_direction (Vec3 (fv[2], 0.0f, -fv[0]));
               const position_t root =
                 pos + quantity_cast<isq::position_vector> (
                         along (fwd, 20.0f * u::m) + along (left, 5.2f * u::m));
@@ -578,7 +576,7 @@ namespace moppe {
         if ((k == Key::Space || k == Key::Escape || k == Key::Enter) && down) {
           m_rescue_cutscene.finish (
             session (), world_ground (), m_trunk_field, m_wildfire);
-          m_garage_door_open = 1.0f * proportion[one];
+          logic ().m_garage_door_open = 1.0f * proportion[one];
           m_teleport_cut = true;
           m_live_input.clear ();
         }
@@ -778,6 +776,8 @@ namespace moppe {
           !cinematic ? m_capture_camera.lens () : std::nullopt,
         .sky = m_sky.sky (),
         .water = generated_world ().water_view (),
+        .base_alarm_active =
+          m_rescue_cutscene.active () || m_wildfire.active_count () > 0,
       };
       if (m_rescue_cutscene.active ()) {
         if (const std::optional<FrameCameraReading> c =
@@ -834,7 +834,7 @@ namespace moppe {
                                m_trunk_field,
                                m_wildfire,
                                m_water_cannon);
-      m_garage_door_open = m_rescue_cutscene.door_open ();
+      logic ().m_garage_door_open = m_rescue_cutscene.door_open ();
       sync_pointer_capture ();
       m_teleport_cut = true;
     }

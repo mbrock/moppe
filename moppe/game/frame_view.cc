@@ -584,6 +584,8 @@ namespace moppe::game {
         proportion[one];
     }
 
+    result.garage_door_open = logic.m_garage_door_open;
+    result.base_alarm_active = input.base_alarm_active;
     result.visibility = visibility_for (input, result);
     return result;
   }

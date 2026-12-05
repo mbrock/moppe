@@ -414,6 +414,9 @@ namespace moppe::game {
     // surface too, and when water is hidden; absent over dry ground. The
     // camera's height gives the depth below it.
     std::optional<terrain::SurfaceElevation> camera_water_level;
+    // Frozen trailhead fire-station bay door opening and alarm light state.
+    proportion_t garage_door_open = 1.0f * proportion[one];
+    bool base_alarm_active = false;
   };
 
   struct FrameViewInput {
@@ -436,6 +439,8 @@ namespace moppe::game {
     std::optional<SkyReading> sky;
     // The local water field; absent, only sea above local ground is wet.
     terrain::WaterView water = nullptr;
+    // True while the trailhead fire station alarm should flash.
+    bool base_alarm_active = false;
   };
 
   // Shared pure art-direction readings.  The application can update its

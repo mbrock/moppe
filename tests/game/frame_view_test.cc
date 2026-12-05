@@ -680,3 +680,15 @@ MOPPE_TEST (motion_blur_follows_the_speed_that_feels_fast_in_each_vehicle) {
                      kmh (200.0f)) == 0.0f);
   MOPPE_CHECK (motion_blur_for (game::Doing::gliding (), kmh (150.0f)) == 0.0f);
 }
+
+MOPPE_TEST (frame_view_freezes_trailhead_base_door_and_alarm_state) {
+  FrameFixture fixture;
+  fixture.running ().logic ().m_garage_door_open = 0.25f * proportion[one];
+  game::FrameViewInput input = gameplay_input (fixture);
+  input.base_alarm_active = true;
+  const game::FrameView frame = game::compose_frame_view (input);
+  fixture.running ().logic ().m_garage_door_open = 0.95f * proportion[one];
+  MOPPE_CHECK_NEAR (
+    frame.garage_door_open.numerical_value_in (one), 0.25f, 1e-6f);
+  MOPPE_CHECK (frame.base_alarm_active);
+}

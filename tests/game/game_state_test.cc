@@ -1446,11 +1446,21 @@ MOPPE_TEST (vehicle_equipment_and_felled_trees_round_trip_through_game_state) {
   MOPPE_CHECK (!session.logic ().m_equip.harvester.held_tree.has_value ());
   MOPPE_CHECK (session.logic ().m_equip.harvester.bunk_logs.size () == 1);
 
-  // Customize avatar, fire truck aim, and rally car state, then checkpoint
-  // and restore through GameState.
+  // Customize avatar, fire truck aim, rally car, special fleet equipment, and
+  // trailhead garage door state, then checkpoint and restore through GameState.
   session.logic ().m_equip.fire_truck.cannon_yaw = 0.75f * u::rad;
   session.logic ().m_equip.fire_truck.lights_on = false;
   session.logic ().m_equip.rally_car.turbo = true;
+  session.logic ().m_equip.garbage_truck.compacting = true;
+  session.logic ().m_equip.garbage_truck.compactor_phase =
+    0.45f * proportion[one];
+  session.logic ().m_equip.timber_truck.log_count = 3;
+  session.logic ().m_equip.x_wing.attack_position = true;
+  session.logic ().m_equip.plane.smoke_on = true;
+  session.logic ().m_equip.monster_truck.nitro = true;
+  session.logic ().m_equip.ice_cream_truck.party_on = true;
+  session.logic ().m_equip.ufo.beam_on = true;
+  session.logic ().m_garage_door_open = 0.35f * proportion[one];
   session.logic ().m_customization.avatar.jacket = 3;
   session.logic ()
     .m_customization.vehicle
@@ -1459,6 +1469,7 @@ MOPPE_TEST (vehicle_equipment_and_felled_trees_round_trip_through_game_state) {
 
   const game::GameState saved = session.state ();
   session.logic ().m_equip = game::FleetEquip {};
+  session.logic ().m_garage_door_open = 1.0f * proportion[one];
   session.logic ().m_felled_trees.clear ();
   session.logic ().m_customization = game::PlayerCustomization {};
 
@@ -1472,6 +1483,20 @@ MOPPE_TEST (vehicle_equipment_and_felled_trees_round_trip_through_game_state) {
     1e-6f);
   MOPPE_CHECK (!session.logic ().m_equip.fire_truck.lights_on);
   MOPPE_CHECK (session.logic ().m_equip.rally_car.turbo);
+  MOPPE_CHECK (session.logic ().m_equip.garbage_truck.compacting);
+  MOPPE_CHECK_NEAR (
+    session.logic ().m_equip.garbage_truck.compactor_phase.numerical_value_in (
+      one),
+    0.45f,
+    1e-6f);
+  MOPPE_CHECK (session.logic ().m_equip.timber_truck.log_count == 3);
+  MOPPE_CHECK (session.logic ().m_equip.x_wing.attack_position);
+  MOPPE_CHECK (session.logic ().m_equip.plane.smoke_on);
+  MOPPE_CHECK (session.logic ().m_equip.monster_truck.nitro);
+  MOPPE_CHECK (session.logic ().m_equip.ice_cream_truck.party_on);
+  MOPPE_CHECK (session.logic ().m_equip.ufo.beam_on);
+  MOPPE_CHECK_NEAR (
+    session.logic ().m_garage_door_open.numerical_value_in (one), 0.35f, 1e-6f);
   MOPPE_CHECK (session.logic ().m_customization.avatar.jacket == 3);
   MOPPE_CHECK (session.logic ()
                  .m_customization.vehicle
