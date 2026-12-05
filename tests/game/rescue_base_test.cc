@@ -29,10 +29,7 @@ namespace {
         [] (plan_position_t) {
           return Vec3 (0.0f, 0.0f, 0.0f) * terrain::water_velocity[u::m / u::s];
         },
-      .forest =
-        [] (plan_position_t) {
-          return 0.7f * map::forest_cover[one];
-        },
+      .forest = [] (plan_position_t) { return 0.7f * map::forest_cover[one]; },
       .sea_level = terrain::surface_elevation_point (50.0f * u::m),
       .period = plan_extent (2000.0f * u::m, 2000.0f * u::m),
     };
@@ -107,7 +104,8 @@ namespace {
   };
 }
 
-MOPPE_TEST (trailhead_base_plans_garage_little_house_and_helipad_with_clearings) {
+MOPPE_TEST (
+  trailhead_base_plans_garage_little_house_and_helipad_with_clearings) {
   const PlaceGround pg = rescue_test_place_ground ();
   const position_t spawn = position (Vec3 (400.0f, 80.0f, 400.0f));
   const direction_t heading = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
@@ -142,9 +140,11 @@ MOPPE_TEST (trailhead_base_plans_garage_little_house_and_helipad_with_clearings)
   // Walkable/drivable floor heights exist inside garage, little house, on
   // helipad, and along the asphalt runway!
   MOPPE_CHECK (base_floor_at (base, plan (base.garage.at)).has_value ());
-  MOPPE_CHECK (base_floor_at (base, plan (base.house.building.at)).has_value ());
+  MOPPE_CHECK (
+    base_floor_at (base, plan (base.house.building.at)).has_value ());
   MOPPE_CHECK (base_floor_at (base, plan (base.helipad.at)).has_value ());
-  MOPPE_CHECK (base_floor_at (base, plan (base.runway.plane_spot)).has_value ());
+  MOPPE_CHECK (
+    base_floor_at (base, plan (base.runway.plane_spot)).has_value ());
   MOPPE_CHECK (base_rooms (base).size () == 2u);
 
   // Baked geometry and colliders build cleanly without crashing.
@@ -219,8 +219,10 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
   session.fire_truck ().place (base.garage.bay_spot, base.garage.forward);
   session.helicopter ().place (base.helipad.at, base.helipad.forward);
   session.harvester ().place (base.harvester_spot, base.harvester_forward);
-  session.garbage_truck ().place (spawn, unit_direction (Vec3 (1.0f, 0.0f, 0.0f)));
-  session.timber_truck ().place (spawn, unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
+  session.garbage_truck ().place (spawn,
+                                  unit_direction (Vec3 (1.0f, 0.0f, 0.0f)));
+  session.timber_truck ().place (spawn,
+                                 unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
   session.x_wing ().place (spawn, unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
   session.plane ().place (base.runway.plane_spot, base.runway.forward);
 
@@ -232,7 +234,8 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
   };
   MOPPE_CHECK (flat (session.fire_truck ().position (), base.garage.bay_spot) <
                1.0f);
-  MOPPE_CHECK (flat (session.helicopter ().position (), base.helipad.at) < 1.0f);
+  MOPPE_CHECK (flat (session.helicopter ().position (), base.helipad.at) <
+               1.0f);
   MOPPE_CHECK (flat (session.plane ().position (), base.runway.plane_spot) <
                1.0f);
 
@@ -295,8 +298,8 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
 
   // Exercise Monster Truck nitro, Ice Cream Truck confetti, and UFO beam!
   session.monster_truck ().place (base.monster_spot, base.monster_forward);
-  session.ice_cream_truck ().place (
-    base.ice_cream_spot, base.ice_cream_forward);
+  session.ice_cream_truck ().place (base.ice_cream_spot,
+                                    base.ice_cream_forward);
   session.ufo ().place (base.ufo_spot, base.ufo_forward);
 
   session.set_mode (Doing::driving (Machine::monster_truck));

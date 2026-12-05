@@ -513,18 +513,16 @@ namespace moppe::game {
       if (driving && input.use_held)
         equip.compacting = true;
       if (equip.compacting) {
-        const float next =
-          equip.compactor_phase.numerical_value_in (one) +
-          seconds_value (dt) * 0.65f;
+        const float next = equip.compactor_phase.numerical_value_in (one) +
+                           seconds_value (dt) * 0.65f;
         if (next >= 1.0f) {
           equip.compactor_phase = 0.0f * proportion[one];
           equip.compacting = driving && input.use_held;
-          session.dust ().emit (
-            session.garbage_truck ().point (
-              displacement (Vec3 (0.0f, 1.55f, -3.1f))),
-            velocity (Vec3 (0.0f, 1.4f, 0.0f)),
-            5,
-            DisplayColor (0.62f, 0.60f, 0.54f));
+          session.dust ().emit (session.garbage_truck ().point (
+                                  displacement (Vec3 (0.0f, 1.55f, -3.1f))),
+                                velocity (Vec3 (0.0f, 1.4f, 0.0f)),
+                                5,
+                                DisplayColor (0.62f, 0.60f, 0.54f));
         } else {
           equip.compactor_phase = next * proportion[one];
         }
@@ -557,15 +555,16 @@ namespace moppe::game {
 
       // Scoop any nearby landed fallen tree straight onto the timmerbil deck!
       if (equip.crane_active && equip.log_count < TimberTruckEquip::max_logs) {
-        const position_t rear =
-          session.timber_truck ().point (displacement (Vec3 (0.0f, 1.2f, -4.5f)));
+        const position_t rear = session.timber_truck ().point (
+          displacement (Vec3 (0.0f, 1.2f, -4.5f)));
         for (FallenTree& ft : state.m_equip.harvester.fallen_trees) {
           if (ft.picked_up || !ft.landed)
             continue;
           const position_t mid =
             ft.root + quantity_cast<isq::position_vector> (
                         along (ft.fall_dir, ft.length * 0.4f));
-          const displacement_t d = quantity_cast<isq::displacement> (mid - rear);
+          const displacement_t d =
+            quantity_cast<isq::displacement> (mid - rear);
           if (d.magnitude () < 9.5f * u::m) {
             ft.picked_up = true;
             ++equip.log_count;
@@ -579,9 +578,8 @@ namespace moppe::game {
       }
     }
 
-    void step_x_wing (GameSession& session,
-                      const InputFrame& input,
-                      seconds_t dt) {
+    void
+    step_x_wing (GameSession& session, const InputFrame& input, seconds_t dt) {
       GameLogicState& state = session.logic ();
       XWingEquip& equip = state.m_equip.x_wing;
       const mov::Helicopter& xwing = session.x_wing ();
@@ -589,9 +587,9 @@ namespace moppe::game {
 
       // Automatically split the 4 LEGO S-foils into X attack position in flight
       // or whenever toggled with R!
-      const bool want_open =
-        equip.attack_position || (flying && !xwing.grounded ()) ||
-        xwing.rotor () > 0.65f * proportion[one];
+      const bool want_open = equip.attack_position ||
+                             (flying && !xwing.grounded ()) ||
+                             xwing.rotor () > 0.65f * proportion[one];
       const float target_open = want_open ? 1.0f : 0.0f;
       const float cur = equip.wings_open.numerical_value_in (one);
       const blend_weight_t ease = smoothing_alpha (3.6f / u::s, dt);
@@ -625,24 +623,23 @@ namespace moppe::game {
           });
         }
         if (equip.bolts.size () > 64)
-          equip.bolts.erase (equip.bolts.begin (),
-                             equip.bolts.begin () +
-                               static_cast<std::ptrdiff_t> (equip.bolts.size () - 64));
+          equip.bolts.erase (
+            equip.bolts.begin (),
+            equip.bolts.begin () +
+              static_cast<std::ptrdiff_t> (equip.bolts.size () - 64));
       }
 
       for (LaserBolt& b : equip.bolts) {
         b.age += dt;
-        b.position = b.position + quantity_cast<isq::position_vector> (
-                                    b.velocity * dt);
+        b.position =
+          b.position + quantity_cast<isq::position_vector> (b.velocity * dt);
       }
-      std::erase_if (equip.bolts, [] (const LaserBolt& b) {
-        return b.age >= b.lifetime;
-      });
+      std::erase_if (equip.bolts,
+                     [] (const LaserBolt& b) { return b.age >= b.lifetime; });
     }
 
-    void step_plane (GameSession& session,
-                     const InputFrame& input,
-                     seconds_t dt) {
+    void
+    step_plane (GameSession& session, const InputFrame& input, seconds_t dt) {
       GameLogicState& state = session.logic ();
       PlaneEquip& equip = state.m_equip.plane;
       const mov::Helicopter& plane = session.plane ();
@@ -656,12 +653,11 @@ namespace moppe::game {
         0.0f * proportion[one],
         1.0f * proportion[one]);
       const blend_weight_t ease = smoothing_alpha (4.0f / u::s, dt);
-      equip.prop_blur =
-        (equip.prop_blur.numerical_value_in (one) +
-         (throttle.numerical_value_in (one) -
-          equip.prop_blur.numerical_value_in (one)) *
-           ease.numerical_value_in (one)) *
-        proportion[one];
+      equip.prop_blur = (equip.prop_blur.numerical_value_in (one) +
+                         (throttle.numerical_value_in (one) -
+                          equip.prop_blur.numerical_value_in (one)) *
+                           ease.numerical_value_in (one)) *
+                        proportion[one];
       const radians_per_second_t spin =
         (equip.prop_blur.numerical_value_in (one) * 34.0f) * (u::rad / u::s);
       equip.prop_angle += spin * dt;
@@ -687,8 +683,8 @@ namespace moppe::game {
       }
       for (PlaneSmokePuff& p : equip.smoke) {
         p.age += dt;
-        p.position = p.position + quantity_cast<isq::position_vector> (
-                                    p.velocity * dt);
+        p.position =
+          p.position + quantity_cast<isq::position_vector> (p.velocity * dt);
       }
       std::erase_if (equip.smoke, [] (const PlaneSmokePuff& p) {
         return p.age >= p.lifetime;
@@ -732,9 +728,9 @@ namespace moppe::game {
         const position_t top =
           van.point (displacement (Vec3 (0.0f, 4.55f, -0.35f)));
         for (int k = 0; k < 3; ++k) {
-          const radians_t a =
-            (seconds_value (total_time) * 7.3f + static_cast<float> (k) * 2.09f) *
-            u::rad;
+          const radians_t a = (seconds_value (total_time) * 7.3f +
+                               static_cast<float> (k) * 2.09f) *
+                              u::rad;
           equip.sparks.push_back (ConfettiSpark {
             .position = top,
             .velocity = velocity (
@@ -753,7 +749,8 @@ namespace moppe::game {
       }
       for (ConfettiSpark& sp : equip.sparks) {
         sp.age += dt;
-        sp.velocity = sp.velocity + velocity (Vec3 (0.0f, -5.2f * seconds_value (dt), 0.0f));
+        sp.velocity = sp.velocity +
+                      velocity (Vec3 (0.0f, -5.2f * seconds_value (dt), 0.0f));
         sp.position =
           sp.position + quantity_cast<isq::position_vector> (sp.velocity * dt);
       }
@@ -762,9 +759,8 @@ namespace moppe::game {
       });
     }
 
-    void step_ufo (GameSession& session,
-                   const InputFrame& input,
-                   seconds_t dt) {
+    void
+    step_ufo (GameSession& session, const InputFrame& input, seconds_t dt) {
       GameLogicState& state = session.logic ();
       UfoEquip& equip = state.m_equip.ufo;
       const bool flying = state.m_doing == Doing::driving (Machine::ufo);
@@ -775,12 +771,11 @@ namespace moppe::game {
       const proportion_t target =
         (equip.beam_on ? 1.0f : 0.0f) * proportion[one];
       const blend_weight_t ease = smoothing_alpha (5.5f / u::s, dt);
-      equip.beam_power =
-        (equip.beam_power.numerical_value_in (one) +
-         (target.numerical_value_in (one) -
-          equip.beam_power.numerical_value_in (one)) *
-           ease.numerical_value_in (one)) *
-        proportion[one];
+      equip.beam_power = (equip.beam_power.numerical_value_in (one) +
+                          (target.numerical_value_in (one) -
+                           equip.beam_power.numerical_value_in (one)) *
+                            ease.numerical_value_in (one)) *
+                         proportion[one];
     }
 
     void step_heli_bucket (GameSession& session,
@@ -824,10 +819,11 @@ namespace moppe::game {
     const meters_t ry =
       terrain::surface_elevation_value (ground.elevation (rp)) * u::m;
     const position_t grounded_root = at_height (rp, ry);
-    Vec3 flat (direction_value (fall_dir)[0], 0.0f, direction_value (fall_dir)[2]);
-    const direction_t dir =
-      length2 (flat) > 1e-4f ? unit_direction (normalized (flat))
-                             : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+    Vec3 flat (
+      direction_value (fall_dir)[0], 0.0f, direction_value (fall_dir)[2]);
+    const direction_t dir = length2 (flat) > 1e-4f
+                              ? unit_direction (normalized (flat))
+                              : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
     const position_t tip_ground =
       grounded_root + quantity_cast<isq::position_vector> (along (dir, length));
     const meters_t tip_y =
@@ -861,9 +857,8 @@ namespace moppe::game {
       equip.fallen_trees.erase (equip.fallen_trees.begin ());
   }
 
-  void step_fallen_trees (GameSession& session,
-                          seconds_t dt,
-                          const WorldGround&) {
+  void
+  step_fallen_trees (GameSession& session, seconds_t dt, const WorldGround&) {
     HarvesterEquip& equip = session.logic ().m_equip.harvester;
     for (FallenTree& tree : equip.fallen_trees) {
       if (tree.picked_up || tree.landed)
@@ -879,8 +874,8 @@ namespace moppe::game {
         for (int k = 1; k <= 4; ++k) {
           const meters_t dist = tree.length * (0.22f * static_cast<float> (k));
           const position_t pt =
-            tree.root + quantity_cast<isq::position_vector> (
-                          along (tree.fall_dir, dist)) +
+            tree.root +
+            quantity_cast<isq::position_vector> (along (tree.fall_dir, dist)) +
             quantity_cast<isq::position_vector> (
               displacement (Vec3 (0.0f, 0.35f, 0.0f)));
           session.dust ().emit (pt,
@@ -891,9 +886,8 @@ namespace moppe::game {
         }
       }
     }
-    std::erase_if (equip.fallen_trees, [] (const FallenTree& t) {
-      return t.picked_up;
-    });
+    std::erase_if (equip.fallen_trees,
+                   [] (const FallenTree& t) { return t.picked_up; });
   }
 
   EquipmentStepResult step_vehicle_equipment (GameSession& session,

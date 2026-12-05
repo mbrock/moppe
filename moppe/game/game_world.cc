@@ -672,9 +672,8 @@ namespace moppe {
                          std::string_view (cutscene_env) == "1");
       if (forced_cutscene) {
         start_rescue_cutscene ();
-      } else if (forced_customizer ||
-                 (!posed && !automated && !opening_none &&
-                  !disabled_customizer)) {
+      } else if (forced_customizer || (!posed && !automated && !opening_none &&
+                                       !disabled_customizer)) {
         const CustomizerScreen::Tab initial_tab =
           (customizer_env && std::string_view (customizer_env) == "vehicle")
             ? CustomizerScreen::Tab::Vehicle

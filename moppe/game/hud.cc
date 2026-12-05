@@ -521,7 +521,8 @@ namespace moppe {
                      { 3, 5.2f },
                      { -5, 4.0f },
                      { -12, 2.5f } });
-          polygon ({ { -12, 2.0f }, { -8, 2.0f }, { -11, 8.8f }, { -13, 8.8f } });
+          polygon (
+            { { -12, 2.0f }, { -8, 2.0f }, { -11, 8.8f }, { -13, 8.8f } });
           stroke ({ -3, 5.8f }, { 8, 5.8f }, 2.2f);
           stroke ({ 12.2f, -4.0f }, { 12.2f, 7.0f }, 1.6f);
           wheel (3.5f, -3.5f, 2.8f, 1.4f);
@@ -541,10 +542,8 @@ namespace moppe {
           break;
         case Mark::IceCreamTruck:
           // Boxy ice cream van topped with a giant cone silhouette!
-          polygon ({ { -11, -1.0f },
-                     { 11, -1.0f },
-                     { 11, 6.2f },
-                     { -11, 6.2f } });
+          polygon (
+            { { -11, -1.0f }, { 11, -1.0f }, { 11, 6.2f }, { -11, 6.2f } });
           polygon ({ { -2.2f, 6.2f }, { 2.2f, 6.2f }, { 0.0f, 12.2f } });
           wheel (-6.8f, -3.0f, 3.2f, 1.6f);
           wheel (6.8f, -3.0f, 3.2f, 1.6f);

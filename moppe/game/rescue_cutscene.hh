@@ -93,8 +93,8 @@ namespace moppe::game {
                EquipmentSystems& systems);
 
     // Current cinematic camera reading while active.
-    std::optional<FrameCameraReading>
-    camera (const GameSession& session, const WorldGround& ground) const;
+    std::optional<FrameCameraReading> camera (const GameSession& session,
+                                              const WorldGround& ground) const;
 
     // Subtle letterbox bars, story caption, and skip hint drawn over the frame.
     void draw_overlay (const Hud& hud,

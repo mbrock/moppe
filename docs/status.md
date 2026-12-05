@@ -22,9 +22,10 @@ simulation seams.
   formation (with bridges, guardrails, and fingerposts) over one
   `terrain::TerrainDomain`.
 - Bit-identical CPU reference world generation across platforms (`moppe::cr::`,
-  `-ffp-contract=off`, `docs/determinism.md`) and bit-deterministic Metal
-  terrain evolution on Apple Silicon, with published canonical `land-v14`
-  bakes.
+  `-ffp-contract=off`, `docs/determinism.md`) and portable bit-deterministic
+  GPU terrain evolution (`moppe/terrain/shaders/orogeny.lisp` lowered by
+  `luv-shaderc` over NHAL compute on Metal 4, Vulkan 1.3, and Direct3D 12),
+  with published canonical `land-v14` bakes.
 - Typed `SurfaceGeometry`, `SurfaceReadings`, and `WaterSheets` bundles backed
   by `spatial::LargeAllocator` and zero-copy streaming Arrow IPC
   (`WorldCacheLoadMode::Play`, compact play grids, cutting 10 km 4096² peak
@@ -42,22 +43,27 @@ simulation seams.
   DXIL, and WGSL): reversed-Z jittered scene rendering, temporal resolve,
   shadow cascades, GPU-culled instanced forest/boulders/grass, optical
   water, bloom, tonemapping, and Slug vector text.
-- Full vehicle fleet and on-foot play: walking, motorcycle, jeep, tractor and
-  trailer, caddy, mountain bike, Long John cargo bike, boat, jet ski,
-  snowmobile, hang-glider, parachute, pogo stick, helicopter (vehicle sling
-  and firefighting water bucket), fire truck (water cannon, handheld fire
-  hose, spreading wildfires), 4x4 pickup (carrying the jeep), 6-wheel forest
-  harvester (hydraulic crane, tree felling, log hauling), rally car (turbo and
-  light pod), and scheduled rural bus circuit.
+- Full 22-machine vehicle fleet and on-foot play: walking, motorcycle, jeep,
+  tractor and trailer, caddy, mountain bike, Long John cargo bike, boat, jet
+  ski, snowmobile, hang-glider, parachute, pogo stick, helicopter (vehicle
+  sling and firefighting water bucket), fire truck (water cannon, handheld
+  fire hose, spreading wildfires), 4x4 pickup (carrying the jeep), 6-wheel
+  forest harvester (hydraulic crane, tree felling, log hauling), rally car
+  (turbo and light pod), garbage truck (hydraulic compactor), Swedish timber
+  truck, brick-built X-Wing starfighter, bush propeller plane (with asphalt
+  runway), monster truck, ice cream truck, flying saucer UFO, survey shuttle
+  (with launchpad), and scheduled rural bus circuit, staged around a
+  trailhead base with a fire station garage, walkable Swedish cottage,
+  helipad, runway, fleet depot, and five-act Fire Rescue cutscene.
 - Startup avatar creator and live vehicle customizer, camp/foraging/fishing
   and three-step water-filter canteen, farms/sanctuaries/landings with
   3-tier-LOD wildlife and livestock, map teleportation, and multiplayer
   (protocol v28 syncing fleet, vehicle equipment, firefighting effects,
   convergent wildfire CRDT state, felled trees, and customization).
-- All 29 Blender models (vehicles, animals, buildings, and the rigged hiker)
+- All 30 Blender models (vehicles, animals, buildings, and the rigged hiker)
   stored as ZSTD-compressed Arrow IPC bundles under `data/models/`,
   deterministic captures, typed-quantity (`tools/units-report`) and
-  memory-footprint (`tools/memory-report`) ratchets, and 602 focused unit
+  memory-footprint (`tools/memory-report`) ratchets, and 614+ focused unit
   tests.
 
 ## Current work

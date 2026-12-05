@@ -8,7 +8,8 @@
 
 namespace moppe::game::spaceship_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "spaceship", 0u, 604u, 0u, 1124u, false };
+  inline constexpr model_mesh::Mesh body { "spaceship", 0u,    604u,
+                                           0u,          1124u, false };
 
   // Points in model space.
 }

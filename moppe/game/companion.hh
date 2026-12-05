@@ -34,8 +34,7 @@ namespace moppe::game {
   // Front eight seats of the bus (bus_model::seat_01..seat_08).
   inline constexpr std::size_t bus_passenger_seats = 8;
   // Bitmask covering every machine in FleetPoses.
-  inline constexpr std::uint32_t all_machines_mask =
-    (1u << machine_count) - 1u;
+  inline constexpr std::uint32_t all_machines_mask = (1u << machine_count) - 1u;
 
   // A link's clock (companion_link.hh): seconds since it opened, in
   // double so long sessions keep their steps. Each machine keeps its

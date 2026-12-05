@@ -347,18 +347,16 @@ namespace moppe::render {
       for (int i = 0; i < 8; ++i) {
         const proportion_t t = birch_trunk_ts[i];
         const scale_factor_t taper =
-          i == 0
-            ? 2.05f * scale_factor[one]
-            : (i == 1
-                 ? 1.24f * scale_factor[one]
-                 : interpolate (1.04f * scale_factor[one],
-                                0.14f * scale_factor[one],
-                                share_power (t, 0.84f).numerical_value_in (one) *
-                                  blend_weight[one]));
-        const proportion_t flare = i == 0
-                                     ? 0.44f * proportion[one]
-                                     : (i == 1 ? 0.16f * proportion[one]
-                                               : zero_share);
+          i == 0 ? 2.05f * scale_factor[one]
+                 : (i == 1 ? 1.24f * scale_factor[one]
+                           : interpolate (
+                               1.04f * scale_factor[one],
+                               0.14f * scale_factor[one],
+                               share_power (t, 0.84f).numerical_value_in (one) *
+                                 blend_weight[one]));
+        const proportion_t flare =
+          i == 0 ? 0.44f * proportion[one]
+                 : (i == 1 ? 0.16f * proportion[one] : zero_share);
         trunk.nodes.push_back (
           { trunk_at (t),
             r0 * taper.numerical_value_in (one),
@@ -444,9 +442,9 @@ namespace moppe::render {
           interpolate_point (attach, tip, 0.70f * blend_weight[one]),
           along (dir, reach * 0.08f) +
             make_displacement (0.0f * u::m, rise_m * 0.10f, 0.0f * u::m));
-        const position_t end =
-          offset_point (interpolate_point (attach, tip, 0.96f * blend_weight[one]),
-                        make_displacement (0.0f * u::m, -rise_m * 0.06f, 0.0f * u::m));
+        const position_t end = offset_point (
+          interpolate_point (attach, tip, 0.96f * blend_weight[one]),
+          make_displacement (0.0f * u::m, -rise_m * 0.06f, 0.0f * u::m));
         branch.nodes = {
           { root_anchor,
             r0 * interpolate (
@@ -467,15 +465,17 @@ namespace moppe::render {
         };
         bp.stems.push_back (std::move (branch));
 
-        // Secondary forked birch twig visible through airy crown gaps at hero LOD.
+        // Secondary forked birch twig visible through airy crown gaps at hero
+        // LOD.
         const heading_t fork_az =
-          az + quantity_cast<heading> (
-                 ((i & 1) == 0 ? 1.0f : -1.0f) *
-                 rng.range (0.48f * u::rad, 0.85f * u::rad));
+          az +
+          quantity_cast<heading> (((i & 1) == 0 ? 1.0f : -1.0f) *
+                                  rng.range (0.48f * u::rad, 0.85f * u::rad));
         const direction_t fork_dir = horizontal_direction (fork_az);
         const meters_t fork_len =
-          reach * rng.range (0.42f * scale_factor[one], 0.65f * scale_factor[one])
-                    .numerical_value_in (one);
+          reach *
+          rng.range (0.42f * scale_factor[one], 0.65f * scale_factor[one])
+            .numerical_value_in (one);
         const position_t fork_mid = offset_point (
           mid1,
           along (fork_dir, fork_len * 0.55f) +
@@ -610,18 +610,16 @@ namespace moppe::render {
       for (int i = 0; i < 8; ++i) {
         const proportion_t t = spruce_trunk_ts[i];
         const scale_factor_t taper =
-          i == 0
-            ? 2.15f * scale_factor[one]
-            : (i == 1
-                 ? 1.28f * scale_factor[one]
-                 : interpolate (1.04f * scale_factor[one],
-                                0.08f * scale_factor[one],
-                                share_power (t, 0.90f).numerical_value_in (one) *
-                                  blend_weight[one]));
-        const proportion_t flare = i == 0
-                                     ? 0.50f * proportion[one]
-                                     : (i == 1 ? 0.22f * proportion[one]
-                                               : zero_share);
+          i == 0 ? 2.15f * scale_factor[one]
+                 : (i == 1 ? 1.28f * scale_factor[one]
+                           : interpolate (
+                               1.04f * scale_factor[one],
+                               0.08f * scale_factor[one],
+                               share_power (t, 0.90f).numerical_value_in (one) *
+                                 blend_weight[one]));
+        const proportion_t flare =
+          i == 0 ? 0.50f * proportion[one]
+                 : (i == 1 ? 0.22f * proportion[one] : zero_share);
         trunk.nodes.push_back (
           { make_point (
               0.0f * u::m,
@@ -784,7 +782,8 @@ namespace moppe::render {
       bp.puff_boosts = { 1.28f * scale_factor[one],
                          1.06f * scale_factor[one],
                          unit_scale };
-      bp.frond_counts = { 11, std::min (std::size_t (26), main_frond_count),
+      bp.frond_counts = { 11,
+                          std::min (std::size_t (26), main_frond_count),
                           bp.fronds.size () };
       bp.frond_width_boosts = { 1.72f * scale_factor[one],
                                 1.24f * scale_factor[one],
@@ -846,18 +845,16 @@ namespace moppe::render {
       for (int i = 0; i < 8; ++i) {
         const proportion_t t = pine_trunk_ts[i];
         const scale_factor_t taper =
-          i == 0
-            ? 1.98f * scale_factor[one]
-            : (i == 1
-                 ? 1.24f * scale_factor[one]
-                 : interpolate (1.05f * scale_factor[one],
-                                0.28f * scale_factor[one],
-                                share_power (t, 0.82f).numerical_value_in (one) *
-                                  blend_weight[one]));
-        const proportion_t flare = i == 0
-                                     ? 0.40f * proportion[one]
-                                     : (i == 1 ? 0.16f * proportion[one]
-                                               : zero_share);
+          i == 0 ? 1.98f * scale_factor[one]
+                 : (i == 1 ? 1.24f * scale_factor[one]
+                           : interpolate (
+                               1.05f * scale_factor[one],
+                               0.28f * scale_factor[one],
+                               share_power (t, 0.82f).numerical_value_in (one) *
+                                 blend_weight[one]));
+        const proportion_t flare =
+          i == 0 ? 0.40f * proportion[one]
+                 : (i == 1 ? 0.16f * proportion[one] : zero_share);
         trunk.nodes.push_back (
           { trunk_at (t),
             r0 * taper.numerical_value_in (one),
@@ -934,9 +931,9 @@ namespace moppe::render {
           make_point (position_value (attach)[0] * 0.20f * u::m,
                       height_of (attach),
                       position_value (attach)[2] * 0.20f * u::m);
-        const position_t knee2 =
-          offset_point (interpolate_point (elbow, tip, 0.55f * blend_weight[one]),
-                        make_displacement (0.0f * u::m, lift * 0.14f, 0.0f * u::m));
+        const position_t knee2 = offset_point (
+          interpolate_point (elbow, tip, 0.55f * blend_weight[one]),
+          make_displacement (0.0f * u::m, lift * 0.14f, 0.0f * u::m));
         branch.nodes = {
           { root_anchor,
             r0 * interpolate (
@@ -961,13 +958,14 @@ namespace moppe::render {
 
         // Forked Scots pine sub-bough carrying lateral umbrella foliage.
         const heading_t fork_az =
-          az + quantity_cast<heading> (
-                 ((i & 1) == 0 ? 1.0f : -1.0f) *
-                 rng.range (0.45f * u::rad, 0.80f * u::rad));
+          az +
+          quantity_cast<heading> (((i & 1) == 0 ? 1.0f : -1.0f) *
+                                  rng.range (0.45f * u::rad, 0.80f * u::rad));
         const direction_t fork_dir = horizontal_direction (fork_az);
         const meters_t fork_len =
-          reach * rng.range (0.38f * scale_factor[one], 0.58f * scale_factor[one])
-                    .numerical_value_in (one);
+          reach *
+          rng.range (0.38f * scale_factor[one], 0.58f * scale_factor[one])
+            .numerical_value_in (one);
         const position_t fork_mid = offset_point (
           elbow,
           along (fork_dir, fork_len * 0.52f) +
@@ -1769,9 +1767,10 @@ namespace moppe::render {
         std::array<position_t, 42> pts {};
         std::array<displacement_t, 42> accum_n {};
         for (std::size_t i = 0; i < vert_count; ++i) {
-          pts[i] =
-            offset_point (pf.centre, displace_unit (direction_value (sub_u[i])));
-          accum_n[i] = make_displacement (0.0f * u::m, 0.0f * u::m, 0.0f * u::m);
+          pts[i] = offset_point (pf.centre,
+                                 displace_unit (direction_value (sub_u[i])));
+          accum_n[i] =
+            make_displacement (0.0f * u::m, 0.0f * u::m, 0.0f * u::m);
         }
         for (std::size_t fi = 0; fi < face_count; ++fi) {
           const auto& f = sub_f[fi];
@@ -1881,7 +1880,8 @@ namespace moppe::render {
               (float (s) / float (stations + 1)) * proportion[one];
             const position_t c = spine (t);
             const proportion_t env =
-              sin (share_power (t, 0.66f).numerical_value_in (one) * half_turn) *
+              sin (share_power (t, 0.66f).numerical_value_in (one) *
+                   half_turn) *
               proportion[one];
             const scale_factor_t r_ser =
               (1.0f + 0.22f * sin (float (s) * 2.55f * u::rad + seed_phase)) *
@@ -1903,38 +1903,33 @@ namespace moppe::render {
               fr.droop * (0.16f * env.numerical_value_in (one));
 
             rings.push_back (
-              { emit_v (
-                  offset_point (c,
-                                along (up, th * ridge.numerical_value_in (one))),
+              { emit_v (offset_point (
+                          c, along (up, th * ridge.numerical_value_in (one))),
                         safe_direction (uv * 0.88f + dv * 0.42f),
                         t),
-                emit_v (
-                  offset_point (c,
-                                along (side, w_r * 0.60f) +
-                                  along (up, th * 0.24f)),
-                  safe_direction (sv * 0.54f + uv * 0.70f + dv * 0.36f),
-                  t),
-                emit_v (
-                  offset_point (c,
-                                along (side, w_r) +
-                                  along (up, -th * 0.34f - curtain)),
-                  safe_direction (sv * 0.86f + uv * 0.12f + dv * 0.32f),
-                  t),
+                emit_v (offset_point (c,
+                                      along (side, w_r * 0.60f) +
+                                        along (up, th * 0.24f)),
+                        safe_direction (sv * 0.54f + uv * 0.70f + dv * 0.36f),
+                        t),
+                emit_v (offset_point (c,
+                                      along (side, w_r) +
+                                        along (up, -th * 0.34f - curtain)),
+                        safe_direction (sv * 0.86f + uv * 0.12f + dv * 0.32f),
+                        t),
                 emit_v (offset_point (c, along (up, -th * 0.64f)),
                         safe_direction (uv * -0.88f + dv * 0.28f),
                         t),
-                emit_v (
-                  offset_point (c,
-                                along (side, -w_l) +
-                                  along (up, -th * 0.34f - curtain)),
-                  safe_direction (sv * -0.86f + uv * 0.12f + dv * 0.32f),
-                  t),
-                emit_v (
-                  offset_point (c,
-                                along (side, -w_l * 0.60f) +
-                                  along (up, th * 0.24f)),
-                  safe_direction (sv * -0.54f + uv * 0.70f + dv * 0.36f),
-                  t) });
+                emit_v (offset_point (c,
+                                      along (side, -w_l) +
+                                        along (up, -th * 0.34f - curtain)),
+                        safe_direction (sv * -0.86f + uv * 0.12f + dv * 0.32f),
+                        t),
+                emit_v (offset_point (c,
+                                      along (side, -w_l * 0.60f) +
+                                        along (up, th * 0.24f)),
+                        safe_direction (sv * -0.54f + uv * 0.70f + dv * 0.36f),
+                        t) });
           }
 
           const std::uint16_t tip_v =
@@ -1963,9 +1958,9 @@ namespace moppe::render {
             }
           }
           const auto& last = rings.back ();
-          const position_t ce = spine (
-            ((float (stations) + 0.5f) / float (stations + 1)) *
-            proportion[one]);
+          const position_t ce =
+            spine (((float (stations) + 0.5f) / float (stations + 1)) *
+                   proportion[one]);
           for (int k = 0; k < 6; ++k) {
             const int kn = (k + 1) % 6;
             tri (last[k],

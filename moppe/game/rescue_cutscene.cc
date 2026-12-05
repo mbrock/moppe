@@ -65,9 +65,9 @@ namespace moppe::game {
           e[1] = meters_value (min_y);
         const position_t eye = position (e);
         const Vec3 look = position_value (target) - e;
-        const direction_t fwd =
-          length2 (look) > 1e-6f ? unit_direction (normalized (look))
-                                 : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+        const direction_t fwd = length2 (look) > 1e-6f
+                                  ? unit_direction (normalized (look))
+                                  : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
         return {
           .position = eye,
           .forward = fwd,
@@ -115,8 +115,7 @@ namespace moppe::game {
 
     m_fire_origin = grounded (ground, ahead (m_garage_at, m_dir, 49.0f * u::m));
     m_fall_center = grounded (ground, ahead (m_garage_at, m_dir, 29.0f * u::m));
-    m_fall_root = grounded (
-      ground, ahead (m_fall_center, m_left, 5.6f * u::m));
+    m_fall_root = grounded (ground, ahead (m_fall_center, m_left, 5.6f * u::m));
     m_truck_stop = grounded (ground, ahead (m_garage_at, m_dir, 21.0f * u::m));
     m_truck_fight = grounded (ground, ahead (m_garage_at, m_dir, 34.5f * u::m));
 
@@ -125,7 +124,8 @@ namespace moppe::game {
     else
       m_harvester_start = grounded (
         ground,
-        ahead (ahead (m_garage_at, -m_left, 13.0f * u::m), m_dir, 14.0f * u::m));
+        ahead (
+          ahead (m_garage_at, -m_left, 13.0f * u::m), m_dir, 14.0f * u::m));
 
     // Harvester pulls up beside the fallen trunk facing diagonally toward it.
     m_harvester_work = grounded (
@@ -133,29 +133,28 @@ namespace moppe::game {
       ahead (ahead (m_fall_center, -m_left, 3.8f * u::m), -m_dir, 3.6f * u::m));
     m_harvester_aside = grounded (
       ground,
-      ahead (ahead (m_fall_center, -m_left, 10.5f * u::m), -m_dir, 5.5f * u::m));
+      ahead (
+        ahead (m_fall_center, -m_left, 10.5f * u::m), -m_dir, 5.5f * u::m));
 
     // Ensure no parked bystander vehicle ever blocks the garage driveway lane!
     {
       const position_t lane_end = ahead (m_garage_at, m_dir, 46.0f * u::m);
       const auto nudge_clear = [&] (mov::Car& car, meters_t lateral_slot) {
         const plan_displacement_t ab = plan (lane_end) - plan (m_garage_at);
-        const plan_displacement_t ap = plan (car.position ()) - plan (m_garage_at);
+        const plan_displacement_t ap =
+          plan (car.position ()) - plan (m_garage_at);
         const square_meters_t ab2 = dot (ab, ab);
         if (ab2 < 1e-4f * u::m * u::m)
           return;
-        const proportion_t t = std::clamp (
-          proportion_t (dot (ap, ab) / ab2),
-          0.0f * proportion[one],
-          1.0f * proportion[one]);
-        const meters_t dist =
-          length (ap - ab * t.numerical_value_in (one));
+        const proportion_t t = std::clamp (proportion_t (dot (ap, ab) / ab2),
+                                           0.0f * proportion[one],
+                                           1.0f * proportion[one]);
+        const meters_t dist = length (ap - ab * t.numerical_value_in (one));
         if (dist < 8.5f * u::m) {
           const position_t safe = grounded (
             ground,
-            ahead (ahead (m_garage_at, -m_left, lateral_slot),
-                   -m_dir,
-                   8.0f * u::m));
+            ahead (
+              ahead (m_garage_at, -m_left, lateral_slot), -m_dir, 8.0f * u::m));
           car.place (safe, m_dir);
           car.set_parked (true);
         }
@@ -182,8 +181,8 @@ namespace moppe::game {
     session.clear_controls ();
 
     // Stage the forest machine (harvester) beside the yard facing the lane.
-    const direction_t hv_face = level_dir (
-      position_value (m_harvester_work) - position_value (m_harvester_start));
+    const direction_t hv_face = level_dir (position_value (m_harvester_work) -
+                                           position_value (m_harvester_start));
     session.harvester ().set_trunks (&trunks);
     session.harvester ().place (m_harvester_start, hv_face);
     session.harvester ().set_parked (true);
@@ -280,15 +279,14 @@ namespace moppe::game {
     const float desired_angle =
       reverse ? std::atan2 (along_l, std::max (0.5f, -along_f))
               : std::atan2 (-along_l, std::max (0.5f, along_f));
-    const float turn =
-      std::clamp (desired_angle * 1.45f, -1.0f, 1.0f) * (reverse ? -1.0f : 1.0f);
-    const float speed_lim = meters_value (dist) < 6.0f
-                              ? speed_value (max_speed) *
-                                  std::max (0.28f, meters_value (dist) / 6.0f)
-                              : speed_value (max_speed);
+    const float turn = std::clamp (desired_angle * 1.45f, -1.0f, 1.0f) *
+                       (reverse ? -1.0f : 1.0f);
+    const float speed_lim =
+      meters_value (dist) < 6.0f
+        ? speed_value (max_speed) * std::max (0.28f, meters_value (dist) / 6.0f)
+        : speed_value (max_speed);
     const bool too_fast = speed_value (spd) > speed_lim;
-    const float throttle =
-      too_fast ? 0.0f : (reverse ? -0.58f : 0.78f);
+    const float throttle = too_fast ? 0.0f : (reverse ? -0.58f : 0.78f);
 
     car.set_parked (false);
     car.set_turn (turn * control_signal[one]);
@@ -321,13 +319,11 @@ namespace moppe::game {
       m_caption = "A fire spreads in the woods!";
       // Spread the fire across nearby trees every ~1 second so the blaze grows
       // visibly on screen!
-      const int stage =
-        static_cast<int> (seconds_value (m_elapsed) / 1.0f);
+      const int stage = static_cast<int> (seconds_value (m_elapsed) / 1.0f);
       if (stage > m_spread_stage && stage <= 4) {
         m_spread_stage = stage;
         const meters_t rad = (8.0f + static_cast<float> (stage) * 4.5f) * u::m;
-        systems.wildfire.ignite_near (
-          ground, trunks, m_fire_origin, rad, 2);
+        systems.wildfire.ignite_near (ground, trunks, m_fire_origin, rad, 2);
       }
       truck.set_parked (true);
       harvester.set_parked (true);
@@ -337,8 +333,7 @@ namespace moppe::game {
       ft.lights_on = true;
       const float local_t = seconds_value (m_elapsed - t_rollout);
       // Roll up the garage door smoothly over 1.25 seconds!
-      m_door_open =
-        std::clamp (local_t / 1.25f, 0.0f, 1.0f) * proportion[one];
+      m_door_open = std::clamp (local_t / 1.25f, 0.0f, 1.0f) * proportion[one];
       if (local_t > 0.75f) {
         drive_car_toward (truck, m_truck_stop, 6.2f * (u::m / u::s));
       } else {
@@ -351,13 +346,8 @@ namespace moppe::game {
       ft.lights_on = true;
       if (m_elapsed >= t_tree_crack && !m_tree_spawned) {
         m_tree_spawned = true;
-        spawn_falling_tree (hv,
-                            ground,
-                            m_fall_root,
-                            -m_left,
-                            11.6f * u::m,
-                            0.26f * u::m,
-                            0);
+        spawn_falling_tree (
+          hv, ground, m_fall_root, -m_left, 11.6f * u::m, 0.26f * u::m, 0);
         m_caption = "Watch out — a tree falls across the road!";
       } else if (!m_tree_spawned) {
         m_caption = "Driving to the fire...";
@@ -476,8 +466,7 @@ namespace moppe::game {
           u::m;
         const meters_t horiz =
           std::max (4.0f * u::m, libm::hypot (along_f, along_l));
-        const meters_t dy =
-          (displacement_value (to)[1] + 2.4f - 2.95f) * u::m;
+        const meters_t dy = (displacement_value (to)[1] + 2.4f - 2.95f) * u::m;
         const seconds_t flight = horiz / (33.0f * (u::m / u::s));
         const meters_t drop =
           0.5f * 9.81f * seconds_value (flight) * seconds_value (flight) * u::m;
@@ -489,11 +478,11 @@ namespace moppe::game {
         // Ensure a satisfying, visible extinguishment sweep with billowing
         // steam before the cutscene concludes.
         if (m_elapsed >= t_extinguish + 2.6f * u::s) {
-          systems.wildfire.douse (
-            target_tree->root,
-            5.5f * u::m,
-            (0.45f * seconds_value (dt)) * proportion[one],
-            ground.period ());
+          systems.wildfire.douse (target_tree->root,
+                                  5.5f * u::m,
+                                  (0.45f * seconds_value (dt)) *
+                                    proportion[one],
+                                  ground.period ());
         }
       } else if (m_elapsed >= t_extinguish + 2.0f * u::s) {
         ft.spraying = false;
@@ -520,7 +509,8 @@ namespace moppe::game {
     WaterSource ws;
     ws.spraying = ft.spraying;
     if (ws.spraying)
-      ws.nozzle = fire_truck_nozzle_pose (poses (session.fleet ()).fire_truck, ft);
+      ws.nozzle =
+        fire_truck_nozzle_pose (poses (session.fleet ()).fire_truck, ft);
     ws.carrier_velocity = truck.velocity ();
     ws.muzzle_speed = WaterCannon::muzzle_speed;
     ws.stream_scale = 1.0f * scale_factor[one];
@@ -541,37 +531,34 @@ namespace moppe::game {
 
     switch (m_act) {
     case Act::FireSpreads: {
-      const float u =
-        std::clamp (seconds_value (m_elapsed) / seconds_value (t_rollout),
-                    0.0f,
-                    1.0f);
+      const float u = std::clamp (
+        seconds_value (m_elapsed) / seconds_value (t_rollout), 0.0f, 1.0f);
       // Unobstructed establishing shot from inside the cleared drive corridor
       // pushing smoothly toward the spreading woodland blaze!
-      const position_t eye = grounded (
-        ground,
-        ahead (ahead (m_garage_at, m_dir, (26.0f + 4.5f * u) * u::m),
-               m_left,
-               (1.8f - 1.1f * u) * u::m),
-        (3.8f + 1.4f * u) * u::m);
+      const position_t eye =
+        grounded (ground,
+                  ahead (ahead (m_garage_at, m_dir, (26.0f + 4.5f * u) * u::m),
+                         m_left,
+                         (1.8f - 1.1f * u) * u::m),
+                  (3.8f + 1.4f * u) * u::m);
       const position_t target =
         position (position_value (m_fire_origin) + Vec3 (0.0f, 3.6f, 0.0f));
       return make_cam (ground, eye, target, 52.0f * u::deg);
     }
 
     case Act::GarageRollout: {
-      const float u = std::clamp (
-        seconds_value (m_elapsed - t_rollout) /
-          seconds_value (t_drive_fall - t_rollout),
-        0.0f,
-        1.0f);
+      const float u = std::clamp (seconds_value (m_elapsed - t_rollout) /
+                                    seconds_value (t_drive_fall - t_rollout),
+                                  0.0f,
+                                  1.0f);
       // Heroic 3/4 shot facing the garage bay as the door rises and the fire
       // truck rolls straight out!
-      const position_t eye = grounded (
-        ground,
-        ahead (ahead (m_garage_at, m_dir, (17.5f + 2.5f * u) * u::m),
-               -m_left,
-               (9.5f - 1.5f * u) * u::m),
-        (3.0f + 0.5f * u) * u::m);
+      const position_t eye =
+        grounded (ground,
+                  ahead (ahead (m_garage_at, m_dir, (17.5f + 2.5f * u) * u::m),
+                         -m_left,
+                         (9.5f - 1.5f * u) * u::m),
+                  (3.0f + 0.5f * u) * u::m);
       const position_t target = position (
         position_value (truck.position ()) * 0.65f +
         position_value (m_garage_at) * 0.35f + Vec3 (0.0f, 1.8f, 0.0f));
@@ -585,42 +572,39 @@ namespace moppe::game {
       const direction_t tleft = left_of (tfwd);
       const position_t eye = grounded (
         ground,
-        ahead (ahead (truck.position (), -tfwd, 10.8f * u::m),
-               tleft,
-               2.4f * u::m),
+        ahead (
+          ahead (truck.position (), -tfwd, 10.8f * u::m), tleft, 2.4f * u::m),
         4.4f * u::m);
-      const position_t target = position (
-        position_value (truck.position ()) + direction_value (tfwd) * 11.0f +
-        Vec3 (0.0f, 2.2f, 0.0f));
+      const position_t target =
+        position (position_value (truck.position ()) +
+                  direction_value (tfwd) * 11.0f + Vec3 (0.0f, 2.2f, 0.0f));
       return make_cam (ground, eye, target, 56.0f * u::deg);
     }
 
     case Act::HarvesterClears: {
-      const float u = std::clamp (
-        seconds_value (m_elapsed - t_harvester) /
-          seconds_value (t_extinguish - t_harvester),
-        0.0f,
-        1.0f);
+      const float u = std::clamp (seconds_value (m_elapsed - t_harvester) /
+                                    seconds_value (t_extinguish - t_harvester),
+                                  0.0f,
+                                  1.0f);
       // Clear corridor shot looking across the fallen trunk at the arriving
       // forest machine swinging its crane, with the fire truck behind it!
       const position_t focus = position (
         position_value (harvester.position ()) * 0.55f +
         position_value (m_fall_center) * 0.45f + Vec3 (0.0f, 1.7f, 0.0f));
-      const position_t eye = grounded (
-        ground,
-        ahead (ahead (m_fall_center, m_dir, (7.0f - 1.2f * u) * u::m),
-               m_left,
-               (2.6f - 0.5f * u) * u::m),
-        (4.3f + 0.5f * u) * u::m);
+      const position_t eye =
+        grounded (ground,
+                  ahead (ahead (m_fall_center, m_dir, (7.0f - 1.2f * u) * u::m),
+                         m_left,
+                         (2.6f - 0.5f * u) * u::m),
+                  (4.3f + 0.5f * u) * u::m);
       return make_cam (ground, eye, focus, 50.0f * u::deg);
     }
 
     case Act::ExtinguishFire: {
-      const float u = std::clamp (
-        seconds_value (m_elapsed - t_extinguish) /
-          seconds_value (t_end - t_extinguish),
-        0.0f,
-        1.0f);
+      const float u = std::clamp (seconds_value (m_elapsed - t_extinguish) /
+                                    seconds_value (t_end - t_extinguish),
+                                  0.0f,
+                                  1.0f);
       // Sweeping heroic action shot framing the red fire truck, arcing water
       // cannon jet, and billowing steam over the flames!
       const position_t mid = position (

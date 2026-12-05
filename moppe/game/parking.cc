@@ -68,11 +68,13 @@ namespace moppe::game {
                                           meters_t search = 30.0f * u::m) {
       const position_t direct =
         open_ground_near (lot.ground, want, room, relief, search);
-      if (!lot.base || clear_of_trailhead_base (*lot.base, direct, room + 2.5f * u::m))
+      if (!lot.base ||
+          clear_of_trailhead_base (*lot.base, direct, room + 2.5f * u::m))
         return direct;
       for (meters_t r = 10.0f * u::m; r <= 70.0f * u::m; r += 6.0f * u::m) {
         for (int k = 0; k < 16; ++k) {
-          const radians_t a = (6.2831853f * static_cast<float> (k) / 16.0f) * u::rad;
+          const radians_t a =
+            (6.2831853f * static_cast<float> (k) / 16.0f) * u::rad;
           const position_t cand = moved (
             want,
             along (unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a))),
@@ -81,8 +83,8 @@ namespace moppe::game {
             continue;
           if (!lot.ground.open (plan (cand), room, relief))
             continue;
-          return terrain::at_elevation (
-            plan (cand), lot.ground.elevation (plan (cand)));
+          return terrain::at_elevation (plan (cand),
+                                        lot.ground.elevation (plan (cand)));
         }
       }
       return direct;
@@ -819,13 +821,13 @@ namespace moppe::game {
       report_parked (lot, "jeep", at, "beside a road");
       return;
     }
-    const position_t at = open_ground_clear_of_base (
-      lot,
-      moved (moved (lot.session.bike ().position (),
-                    along (side, -14.0f * u::m)),
-             along (heading, -8.0f * u::m)),
-      2.6f * u::m,
-      0.7f * u::m);
+    const position_t at =
+      open_ground_clear_of_base (lot,
+                                 moved (moved (lot.session.bike ().position (),
+                                               along (side, -14.0f * u::m)),
+                                        along (heading, -8.0f * u::m)),
+                                 2.6f * u::m,
+                                 0.7f * u::m);
     lot.session.jeep ().place (at, toward (heading, side, 0.35f));
     report_parked (lot, "jeep", at, "beside the bike (no road near)");
   }
@@ -834,14 +836,14 @@ namespace moppe::game {
     const auto [heading, side] = bike_frame (lot);
     lot.session.tractor ().set_trunks (&lot.trunks);
     const direction_t facing = toward (-side, heading, -0.6f);
-    const position_t clearing = open_ground_clear_of_base (
-      lot,
-      moved (moved (lot.session.bike ().position (),
-                    along (side, -17.0f * u::m)),
-             along (heading, 15.0f * u::m)),
-      3.4f * u::m,
-      0.8f * u::m,
-      40.0f * u::m);
+    const position_t clearing =
+      open_ground_clear_of_base (lot,
+                                 moved (moved (lot.session.bike ().position (),
+                                               along (side, -17.0f * u::m)),
+                                        along (heading, 15.0f * u::m)),
+                                 3.4f * u::m,
+                                 0.8f * u::m,
+                                 40.0f * u::m);
     const position_t at = moved (clearing, along (facing, 1.7f * u::m));
     lot.session.tractor ().place (at, facing);
     report_parked (lot, "tractor", at, "at the trailhead with its trailer");
@@ -929,10 +931,8 @@ namespace moppe::game {
         length2 (displacement_value (m_aside)) < 1e-4f) {
       lot.session.garbage_truck ().place (lot.base->garbage_spot,
                                           lot.base->garbage_forward);
-      report_parked (lot,
-                     "garbage truck",
-                     lot.base->garbage_spot,
-                     "in the trailhead yard");
+      report_parked (
+        lot, "garbage truck", lot.base->garbage_spot, "in the trailhead yard");
       return;
     }
     const auto [heading, side] = bike_frame (lot);
@@ -1078,10 +1078,7 @@ namespace moppe::game {
     if (lot.base && lot.base->has_ufo_spot &&
         length2 (displacement_value (m_aside)) < 1e-4f) {
       lot.session.ufo ().place (lot.base->ufo_spot, lot.base->ufo_forward);
-      report_parked (lot,
-                     "UFO",
-                     lot.base->ufo_spot,
-                     "landed in its clearing");
+      report_parked (lot, "UFO", lot.base->ufo_spot, "landed in its clearing");
       return;
     }
     const auto [heading, side] = bike_frame (lot);
@@ -1376,10 +1373,11 @@ namespace moppe::game {
                                  std::span<const position_t> avoid) const {
     const position_t centre = lot.spawn;
     if (lot.base && lot.base->helipad.valid &&
-        clear_of_avoid (lot.ground, lot.base->helipad.at, avoid, 14.0f * u::m)) {
-      const position_t on_pad =
-        position (position_value (lot.base->helipad.at) +
-                  Vec3 (0.0f, meters_value (lot.base->helipad.deck_height), 0.0f));
+        clear_of_avoid (
+          lot.ground, lot.base->helipad.at, avoid, 14.0f * u::m)) {
+      const position_t on_pad = position (
+        position_value (lot.base->helipad.at) +
+        Vec3 (0.0f, meters_value (lot.base->helipad.deck_height), 0.0f));
       lot.session.helicopter ().set_trunks (&lot.trunks);
       lot.session.helicopter ().place (on_pad, lot.base->helipad.forward);
       report_parked (lot, "helicopter", on_pad, "on the helipad");
