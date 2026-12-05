@@ -72,7 +72,7 @@ namespace moppe::nhal::world {
       int slot_z,
       int tile_side,
       std::span<const terrain::SurfaceElevation> heights);
-    void flush_fine_tiles ();
+    bool flush_fine_tiles ();
 
     void clear_chunks ();
     void mark_gi_dirty ();

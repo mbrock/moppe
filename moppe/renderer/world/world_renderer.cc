@@ -183,7 +183,9 @@ namespace moppe::nhal::world {
 
     m_post.update_half_dimensions ();
     m_terrain.clear_chunks ();
-    m_terrain.flush_fine_tiles ();
+    const bool fine_flushed = m_terrain.flush_fine_tiles ();
+    if (fine_flushed)
+      m_frame.wait_fragment_before_vertex ();
     m_forest.begin_frame ();
     m_boulders.begin_frame ();
     m_terrain.update_gi (m_forest.closure ());
@@ -201,7 +203,8 @@ namespace moppe::nhal::world {
       m_boulders.prepare_cull (view_proj, camera, scene_h, false);
     if (trees.active || grass.active || rocks.active) {
       Device& device = m_frame.device ();
-      constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
+      const Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy |
+                              (fine_flushed ? Stage::fragment : Stage::none);
       device.begin_compute_pass ("visibility culling", cull_wait, true);
       if (trees.active)
         m_forest.dispatch_cull_pass (trees, 0);

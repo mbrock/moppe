@@ -90,7 +90,7 @@ namespace moppe::nhal::core {
     pass.depth = {
       m_map, refresh ? Load::clear : Load::load, Store::store, 1.0f
     };
-    pass.waits[0] = { Stage::compute | Stage::copy, Stage::vertex };
+    pass.waits[0] = { m_frame.vertex_wait_stages (), Stage::vertex };
     pass.waits[1] = { Stage::fragment, Stage::fragment };
     pass.wait_count = 2;
     device.begin_render_pass (pass);

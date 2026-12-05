@@ -39,7 +39,7 @@ namespace moppe {
           m_fine_terrain->update_focus (plan (frame.camera.position));
         m_fine_terrain->refine_queued ();
         terrain::FineTerrainCache::ReadyTile ready;
-        const int budget = teleport_cut ? 9 : 2;
+        const int budget = teleport_cut ? 9 : 4;
         for (int i = 0;
              i < budget && m_fine_terrain->pop_ready_gpu_tile (ready);
              ++i)

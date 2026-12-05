@@ -93,6 +93,13 @@ namespace moppe::nhal::core {
 
     void reset_temporal_state ();
     void set_aspect_limit (float maximum);
+    void wait_fragment_before_vertex () {
+      m_wait_fragment_before_vertex = true;
+    }
+    Stage vertex_wait_stages () const {
+      return Stage::compute | Stage::copy |
+             (m_wait_fragment_before_vertex ? Stage::fragment : Stage::none);
+    }
 
     render::Viewport viewport_pixels () const;
     int width_pts () const;
@@ -257,6 +264,7 @@ namespace moppe::nhal::core {
     bool m_restart = true;
     bool m_scene_open = false, m_scene_begun = false, m_scene_closed = false,
          m_resolved = false, m_presented = false;
+    bool m_wait_fragment_before_vertex = false;
 
     std::map<std::string, double> m_timing_sums;
     int m_timing_frames = 0;

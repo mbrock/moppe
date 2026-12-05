@@ -464,8 +464,14 @@ namespace moppe {
       log_memory_phase ("activate.before_upload_terrain");
       upload_world_terrain (r);
       if (m_fine_terrain) {
+        // Cap initial GPU uploads to the primed 3x3 centre so the worker
+        // thread cannot drain all 64 tiles (~16 MiB) into one NHAL frame arena;
+        // remaining ready tiles stream in over the next few frames.
+        constexpr int initial_budget = 9;
         terrain::FineTerrainCache::ReadyTile ready;
-        while (m_fine_terrain->pop_ready_gpu_tile (ready))
+        for (int i = 0;
+             i < initial_budget && m_fine_terrain->pop_ready_gpu_tile (ready);
+             ++i)
           r.upload_fine_terrain_tile (
             ready.slot_x,
             ready.slot_z,

@@ -191,6 +191,7 @@ namespace moppe::nhal::core {
     m_params = params;
     m_scene_open = m_scene_begun = m_scene_closed = m_resolved = m_presented =
       false;
+    m_wait_fragment_before_vertex = false;
     const Mat4 view_proj = params.proj * params.view;
     Mat4 view_rot = params.view;
     view_rot.set (3, 0, 0.0f);
@@ -288,7 +289,7 @@ namespace moppe::nhal::core {
     if (!m_scene_begun) {
       // Vertex reads compute-culled draws; fragment reads sun shadow and
       // material cache, so scene vertices can overlap the shadow pass.
-      pass.waits[0] = { Stage::compute | Stage::copy, Stage::vertex };
+      pass.waits[0] = { vertex_wait_stages (), Stage::vertex };
       pass.waits[1] = { Stage::fragment, Stage::fragment };
       pass.wait_count = 2;
     } else {

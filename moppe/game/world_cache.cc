@@ -134,17 +134,19 @@ namespace moppe::game {
                 .maximum_hillslope_diffusivity_multiplier.numerical_value_in (
                   mp_units::one));
     if (recipe.evolution ().glaciation.enabled) {
-      name << "-glaciation-"
-           << bits (
-                recipe.evolution ().glaciation.start_time.numerical_value_in (
-                  moppe::astronomy::Julian_year))
-           << '-'
-           << bits (recipe.evolution ().glaciation.end_time.numerical_value_in (
-                moppe::astronomy::Julian_year))
-           << '-'
-           << bits (
-                recipe.evolution ().glaciation.erosion_rate.numerical_value_in (
-                  u::m / moppe::astronomy::Julian_year));
+      std::uint32_t hash = 2166136261u;
+      auto mix = [&] (std::uint32_t v) {
+        hash ^= v;
+        hash *= 16777619u;
+      };
+      mix (bits (recipe.evolution ().glaciation.start_time.numerical_value_in (
+        moppe::astronomy::Julian_year)));
+      mix (bits (recipe.evolution ().glaciation.end_time.numerical_value_in (
+        moppe::astronomy::Julian_year)));
+      mix (
+        bits (recipe.evolution ().glaciation.erosion_rate.numerical_value_in (
+          u::m / moppe::astronomy::Julian_year)));
+      name << "-g" << hash;
     }
     return name.str ();
   }

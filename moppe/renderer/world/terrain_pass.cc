@@ -34,7 +34,15 @@ namespace moppe::nhal::world {
       const float period_min = std::min (period_x, period_z);
       if (period_min <= 0.0f)
         return base;
-      return std::min (base, period_min * 0.48f);
+      float span = base;
+      if (period_min >= 20000.0f && level >= 1) {
+        // Stretch outer rings gently on 20..160 km worlds so distant peaks
+        // stay sharp out to 4..9 km while ring 0 keeps 3.9 cm/texel near feet.
+        const float macro = std::sqrt (period_min / 10000.0f);
+        constexpr std::array<float, 4> growth { 1.0f, 0.12f, 0.65f, 1.35f };
+        span = base * (1.0f + growth[level] * (macro - 1.0f));
+      }
+      return std::min (span, period_min * 0.48f);
     }
     constexpr std::array<std::array<int, 2>, 4> cache_level_slots { {
       { 0, 0 },
@@ -367,9 +375,9 @@ namespace moppe::nhal::world {
     m_pending_fine_tiles.push_back (std::move (tile));
   }
 
-  void TerrainPass::flush_fine_tiles () {
+  bool TerrainPass::flush_fine_tiles () {
     if (m_pending_fine_tiles.empty ())
-      return;
+      return false;
     Device& device = m_frame.device ();
     const std::uint32_t tile_side =
       static_cast<std::uint32_t> (m_pending_fine_tiles.front ().tile_side);
@@ -387,6 +395,12 @@ namespace moppe::nhal::world {
       m_fine_initialized = false;
     }
 
+    // Pace uploads within the 16 MiB NHAL frame arena (each 256x256 R32F tile
+    // uses 256 KiB; 12 tiles = 3 MiB, leaving ample room for scene uniforms).
+    constexpr std::size_t max_tiles_per_frame = 12;
+    const std::size_t batch =
+      std::min (m_pending_fine_tiles.size (), max_tiles_per_frame);
+
     RenderPassDesc pass;
     pass.label = "fine terrain tile upload";
     pass.color_count = 1;
@@ -400,7 +414,8 @@ namespace moppe::nhal::world {
     device.begin_render_pass (pass);
     device.set_viewport (0.0f, 0.0f, float (atlas_side), float (atlas_side));
     device.set_pipeline (m_fine_blit);
-    for (const PendingFineTile& tile : m_pending_fine_tiles) {
+    for (std::size_t i = 0; i < batch; ++i) {
+      const PendingFineTile& tile = m_pending_fine_tiles[i];
       shaders::fine_tile_blit::Blit blit {};
       blit.rect = { float (tile.slot_x * tile.tile_side),
                     float (tile.slot_z * tile.tile_side),
@@ -413,12 +428,15 @@ namespace moppe::nhal::world {
     }
     device.end_render_pass ();
     m_fine_initialized = true;
-    m_pending_fine_tiles.clear ();
+    m_pending_fine_tiles.erase (m_pending_fine_tiles.begin (),
+                                m_pending_fine_tiles.begin () +
+                                  static_cast<std::ptrdiff_t> (batch));
     // Refresh the camera-local material cache rings so macro normals, slopes,
     // cliffs, and snow accumulation pick up the newly refined tile detail,
     // without touching the global 1024x1024 map or horizon GI.
     for (CacheLevel& lvl : m_cache_levels)
       lvl.valid = false;
+    return true;
   }
 
   void TerrainPass::set_roads (const render::Renderer::RoadSetup& setup) {
@@ -1072,10 +1090,20 @@ namespace moppe::nhal::world {
                             float (m_fine_window.tile_coarse_cells),
                             fine_ready ? float (m_fine_window.window_side)
                                        : 0.0f };
-    terrain.fine_mask = { float (m_fine_window.valid_mask[0]),
-                          float (m_fine_window.valid_mask[1]),
-                          float (m_fine_window.valid_mask[2]),
-                          float (m_fine_window.valid_mask[3]) };
+    auto valid_mask = m_fine_window.valid_mask;
+    for (const PendingFineTile& pending : m_pending_fine_tiles) {
+      if (pending.slot_x >= 0 && pending.slot_x < 8 && pending.slot_z >= 0 &&
+          pending.slot_z < 8) {
+        const std::size_t word = static_cast<std::size_t> (pending.slot_z / 2);
+        const unsigned bit =
+          static_cast<unsigned> ((pending.slot_z % 2) * 8 + pending.slot_x);
+        valid_mask[word] &= static_cast<std::uint16_t> (~(1u << bit));
+      }
+    }
+    terrain.fine_mask = { float (valid_mask[0]),
+                          float (valid_mask[1]),
+                          float (valid_mask[2]),
+                          float (valid_mask[3]) };
     return terrain;
   }
 

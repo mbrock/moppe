@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <string_view>
 #include <type_traits>
@@ -514,19 +515,32 @@ namespace moppe::terrain {
     if (!m_active)
       return false;
     std::unique_lock<std::shared_mutex> slock (m_slots_mutex);
+    const int center_tx = wrap_tile (m_origin_tx + m_window_x / 2, m_tiles_x);
+    const int center_tz = wrap_tile (m_origin_tz + m_window_z / 2, m_tiles_z);
+    int best_idx = -1;
+    int best_dist2 = std::numeric_limits<int>::max ();
     for (int idx = 0; idx < slot_count; ++idx) {
-      Slot& s = m_slots[static_cast<std::size_t> (idx)];
+      const Slot& s = m_slots[static_cast<std::size_t> (idx)];
       if (!s.valid || !s.gpu_pending)
         continue;
-      s.gpu_pending = false;
-      out.tx = s.tx;
-      out.tz = s.tz;
-      out.slot_x = idx % window_tiles;
-      out.slot_z = idx / window_tiles;
-      out.heights = s.heights;
-      return true;
+      const int dx = toroidal_delta (s.tx, center_tx, m_tiles_x);
+      const int dz = toroidal_delta (s.tz, center_tz, m_tiles_z);
+      const int dist2 = dx * dx + dz * dz;
+      if (dist2 < best_dist2) {
+        best_dist2 = dist2;
+        best_idx = idx;
+      }
     }
-    return false;
+    if (best_idx < 0)
+      return false;
+    Slot& s = m_slots[static_cast<std::size_t> (best_idx)];
+    s.gpu_pending = false;
+    out.tx = s.tx;
+    out.tz = s.tz;
+    out.slot_x = best_idx % window_tiles;
+    out.slot_z = best_idx / window_tiles;
+    out.heights = s.heights;
+    return true;
   }
 
   void FineTerrainCache::wait_idle () {

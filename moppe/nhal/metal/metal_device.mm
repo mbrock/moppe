@@ -221,7 +221,11 @@ namespace moppe::nhal {
       }
 
       ~MetalDevice () override {
-        wait_idle ();
+        try {
+          wait_idle ();
+        } catch (const std::exception& e) {
+          std::cerr << "NHAL: Metal shutdown: " << e.what () << "\n";
+        } catch (...) {}
 #if !TARGET_OS_SIMULATOR
         if (m_temporal_scaler) {
           m_temporal_scaler.colorTexture = nil;
@@ -969,6 +973,7 @@ namespace moppe::nhal {
         const id<MTL4CommandBuffer> commands[] = { m_commands };
         [m_queue commit:commands count:1 options:options];
         [m_queue signalEvent:m_event value:m_serial];
+        m_submitted = m_serial;
         if (m_drawable) {
           [m_queue signalDrawable:m_drawable];
           [m_drawable present];
@@ -992,9 +997,10 @@ namespace moppe::nhal {
 
       void wait_idle () override {
         @autoreleasepool {
-          if (m_serial) {
+          if (m_submitted) {
             const uint64_t timeout_ms = m_layer ? 5000 : 60000;
-            if (![m_event waitUntilSignaledValue:m_serial timeoutMS:timeout_ms])
+            if (![m_event waitUntilSignaledValue:m_submitted
+                                       timeoutMS:timeout_ms])
               throw std::runtime_error (
                 "NHAL: timed out waiting for Metal GPU");
           }
@@ -1332,6 +1338,7 @@ namespace moppe::nhal {
       Retirement<id> m_retired_objects;
 
       std::uint64_t m_serial = 0;
+      std::uint64_t m_submitted = 0;
       // Shared with presented handlers, which may outlive the device.
       std::shared_ptr<PresentationClock> m_presentation =
         std::make_shared<PresentationClock> ();

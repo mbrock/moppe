@@ -208,6 +208,7 @@ namespace {
                                                   opt.profile);
     const std::string base_name = game::world_cache_name (recipe, {});
     const std::vector<std::filesystem::path> candidates = {
+      opt.cache_dir / (base_name + ".gpu-v2"),
       opt.cache_dir / (base_name + ".metal-v2"),
       opt.cache_dir / base_name,
       opt.cache_dir / (base_name + ".metal-v1"),
