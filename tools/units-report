@@ -74,8 +74,6 @@ BOUNDARIES = (
     # NHAL-backed core and world renderer whose uniform structs mirror
     # the shaders' layouts lane for lane.
     ("NHAL renderer", ("moppe/renderer/*",)),
-    # Packed Metal terrain fields and uniforms at the GPU storage boundary.
-    ("Metal terrain compute", ("moppe/terrain/metal/*",)),
     # Column-major float matrices handed straight to the GPU, and the
     # renderer API's plain vertex and colour types.
     ("Matrices & render types",

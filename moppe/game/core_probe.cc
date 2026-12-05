@@ -122,8 +122,9 @@ namespace moppe::game {
         report << std::fixed << std::setprecision (1) << "  steps "
                << sorted.size () << ", mean "
                << reported (sum / static_cast<double> (sorted.size ()))
-               << " us, p50 " << at (0.5) << " us, p95 " << at (0.95)
-               << " us, p99 " << at (0.99) << " us, max "
+               << " us, p50 " << at (0.5 * probability[one]) << " us, p95 "
+               << at (0.95 * probability[one]) << " us, p99 "
+               << at (0.99 * probability[one]) << " us, max "
                << reported (sorted.back ()) << " us\n";
       }
     };
@@ -304,11 +305,13 @@ namespace moppe::game {
           const seconds_t t = static_cast<float> (step) * dt;
           const float clock_s = seconds_value (t);
           InputFrame input;
-          input.drive = t > 0.5f * si::second ? 1.0f : 0.0f;
+          input.drive =
+            (t > 0.5f * si::second ? 1.0f : 0.0f) * control_signal[one];
           input.run = t > 3.0f * si::second;
           input.boost =
-            std::fmod (clock_s, 2.5f) < 0.1f && t > 4.0f * si::second ? 1.0f
-                                                                      : 0.0f;
+            (std::fmod (clock_s, 2.5f) < 0.1f && t > 4.0f * si::second ? 1.0f
+                                                                       : 0.0f) *
+            proportion[one];
           // A gentle swing of the head, in radians this tick.
           const radians_per_second_t yaw_rate =
             0.25f * std::sin (clock_s * 0.35f) * u::rad / u::s;
@@ -354,9 +357,10 @@ namespace moppe::game {
         for (std::uint64_t step = 0; step < steps; ++step) {
           const float clock_s = seconds_value (static_cast<float> (step) * dt);
           InputFrame input {
-            .turn = 0.35f * std::sin (clock_s * 0.25f),
-            .drive = 1.0f,
-            .boost = std::fmod (clock_s, 11.0f) < 1.35f ? 1.0f : 0.0f,
+            .turn = (0.35f * std::sin (clock_s * 0.25f)) * control_signal[one],
+            .drive = 1.0f * control_signal[one],
+            .boost = (std::fmod (clock_s, 11.0f) < 1.35f ? 1.0f : 0.0f) *
+                     proportion[one],
           };
           const clock::time_point before = clock::now ();
           const position_t at = subject_at (session);
@@ -375,10 +379,11 @@ namespace moppe::game {
               position (probe + Vec3 (0, meters_value (height), 0)),
               reach);
             if (contact.hit) {
-              input.turn = dot (direction_value (contact.normal),
-                                direction_value (right)) >= 0.0f
-                             ? 1.0f
-                             : -1.0f;
+              input.turn = (dot (direction_value (contact.normal),
+                                 direction_value (right)) >= 0.0f
+                              ? 1.0f
+                              : -1.0f) *
+                           control_signal[one];
               break;
             }
           }
