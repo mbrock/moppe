@@ -438,6 +438,11 @@ namespace moppe::nhal {
         return m_buffers[buffer].contents.get ();
       }
 
+      void read_buffer (Buffer, std::uint64_t, std::span<std::byte>) override {
+        throw std::runtime_error (
+          "NHAL: WebGPU does not support synchronous buffer readback");
+      }
+
       Texture create_texture (const TextureDesc& desc) override {
         TextureRow row;
         row.desc = desc;

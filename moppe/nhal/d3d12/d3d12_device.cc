@@ -251,8 +251,10 @@ namespace moppe::nhal {
         check (m_device->CreateFence (
                  0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS (&m_setup_fence)),
                "setup fence");
-        watched_fence = m_fence.Get ();
-        watched_device = m_device.Get ();
+        if (window) {
+          watched_fence = m_fence.Get ();
+          watched_device = m_device.Get ();
+        }
         m_event = CreateEventExW (nullptr, nullptr, 0, EVENT_ALL_ACCESS);
 
         for (std::uint32_t i = 0; i < frames_in_flight; ++i) {
@@ -385,27 +387,31 @@ namespace moppe::nhal {
                                nullptr);
           m_adapter = name;
         }
-        DXGI_SWAP_CHAIN_DESC1 desc {};
-        desc.Width = width;
-        desc.Height = height;
-        desc.Format = dxgi_format (surface_format);
-        desc.SampleDesc.Count = 1;
-        desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        desc.BufferCount = frames_in_flight;
-        desc.Scaling = DXGI_SCALING_STRETCH;
-        desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-        ComPtr<IDXGISwapChain1> swapchain;
-        check (factory->CreateSwapChainForCoreWindow (
-                 m_queue.Get (), window, &desc, nullptr, &swapchain),
-               "swapchain");
-        check (swapchain.As (&m_swapchain), "IDXGISwapChain3");
-        adopt_backbuffers ();
+        if (window) {
+          DXGI_SWAP_CHAIN_DESC1 desc {};
+          desc.Width = width;
+          desc.Height = height;
+          desc.Format = dxgi_format (surface_format);
+          desc.SampleDesc.Count = 1;
+          desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+          desc.BufferCount = frames_in_flight;
+          desc.Scaling = DXGI_SCALING_STRETCH;
+          desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+          ComPtr<IDXGISwapChain1> swapchain;
+          check (factory->CreateSwapChainForCoreWindow (
+                   m_queue.Get (), window, &desc, nullptr, &swapchain),
+                 "swapchain");
+          check (swapchain.As (&m_swapchain), "IDXGISwapChain3");
+          adopt_backbuffers ();
+        }
       }
 
       ~D3D12Device () override {
         wait_idle ();
-        watched_fence = nullptr;
-        watched_device = nullptr;
+        if (m_swapchain) {
+          watched_fence = nullptr;
+          watched_device = nullptr;
+        }
         if (m_event)
           CloseHandle (m_event);
       }
@@ -460,6 +466,42 @@ namespace moppe::nhal {
 
       void* contents (Buffer buffer) override {
         return m_buffers[buffer].mapped;
+      }
+
+      void read_buffer (Buffer source,
+                        std::uint64_t offset,
+                        std::span<std::byte> destination) override {
+        wait_idle ();
+        if (destination.empty ())
+          return;
+        const D3DBuffer& b = m_buffers[source];
+        if (b.mapped) {
+          std::memcpy (destination.data (),
+                       static_cast<const std::byte*> (b.mapped) + offset,
+                       destination.size ());
+          return;
+        }
+        const auto readback = heap (D3D12_HEAP_TYPE_READBACK);
+        const auto desc = buffer_desc (destination.size ());
+        ComPtr<ID3D12Resource> staging;
+        check (
+          m_device->CreateCommittedResource (&readback,
+                                             D3D12_HEAP_FLAG_NONE,
+                                             &desc,
+                                             D3D12_RESOURCE_STATE_COPY_DEST,
+                                             nullptr,
+                                             IID_PPV_ARGS (&staging)),
+          "readback buffer");
+        begin_setup ();
+        m_setup->CopyBufferRegion (
+          staging.Get (), 0, b.resource.Get (), offset, destination.size ());
+        finish_setup ();
+        const D3D12_RANGE range { 0, destination.size () };
+        void* mapped = nullptr;
+        check (staging->Map (0, &range, &mapped), "map readback");
+        std::memcpy (destination.data (), mapped, destination.size ());
+        const D3D12_RANGE written { 0, 0 };
+        staging->Unmap (0, &written);
       }
 
       Texture create_texture (const TextureDesc& desc) override {
@@ -682,7 +724,7 @@ namespace moppe::nhal {
       }
 
       void resize_surface (std::uint32_t width, std::uint32_t height) override {
-        if (width == m_width && height == m_height)
+        if (!m_swapchain || (width == m_width && height == m_height))
           return;
         wait_idle ();
         for (Texture t : m_backbuffers) {
@@ -720,8 +762,11 @@ namespace moppe::nhal {
         m_ring_end = m_ring_next + ring_descriptors / frames_in_flight;
         ID3D12DescriptorHeap* heaps[] = { m_ring.Get () };
         m_list->SetDescriptorHeaps (1, heaps);
-        m_current_backbuffer =
-          m_backbuffers[m_swapchain->GetCurrentBackBufferIndex ()];
+        if (m_swapchain)
+          m_current_backbuffer =
+            m_backbuffers[m_swapchain->GetCurrentBackBufferIndex ()];
+        else
+          m_current_backbuffer = {};
         step ("recording");
         FrameTiming& timing = m_timing[slot];
         timing.serial = m_serial;
@@ -959,10 +1004,12 @@ namespace moppe::nhal {
       }
 
       void end_frame () override {
-        D3DTexture& back = m_textures[m_current_backbuffer];
-        if (m_capture_request)
-          encode_capture (back);
-        transition (m_list.Get (), back, D3D12_RESOURCE_STATE_PRESENT);
+        if (m_swapchain) {
+          D3DTexture& back = m_textures[m_current_backbuffer];
+          if (m_capture_request)
+            encode_capture (back);
+          transition (m_list.Get (), back, D3D12_RESOURCE_STATE_PRESENT);
+        }
         if (const std::uint32_t count = m_timing[m_slot].count)
           m_list->ResolveQueryData (m_timestamps.Get (),
                                     D3D12_QUERY_TYPE_TIMESTAMP,
@@ -975,9 +1022,11 @@ namespace moppe::nhal {
         ID3D12CommandList* lists[] = { m_list.Get () };
         step ("end_frame: executing");
         m_queue->ExecuteCommandLists (1, lists);
-        step ("end_frame: presenting");
-        check (m_swapchain->Present (1, 0), "Present");
-        observe_presentation ();
+        if (m_swapchain) {
+          step ("end_frame: presenting");
+          check (m_swapchain->Present (1, 0), "Present");
+          observe_presentation ();
+        }
         step ("end_frame: signalling");
         check (m_queue->Signal (m_fence.Get (), m_serial), "Signal");
         step ("between frames");

@@ -137,8 +137,8 @@ namespace moppe::nhal {
     public:
       MetalDevice (CAMetalLayer* layer, Format surface_format)
           : m_layer (layer), m_surface_format (surface_format) {
-        m_device =
-          layer.device ? layer.device : MTLCreateSystemDefaultDevice ();
+        m_device = (layer && layer.device) ? layer.device
+                                           : MTLCreateSystemDefaultDevice ();
         if (!m_device)
           throw std::runtime_error ("NHAL: no Metal device");
         m_queue = [m_device newMTL4CommandQueue];
@@ -158,20 +158,22 @@ namespace moppe::nhal {
           throw std::runtime_error ("NHAL: residency set: " + describe (error));
         [m_queue addResidencySet:m_residency];
 
-        layer.device = m_device;
-        layer.pixelFormat = pixel_format (surface_format);
-        // Captures copy the drawable, so it cannot be framebuffer-only.
-        layer.framebufferOnly = NO;
-        if (surface_format == Format::rgba16_float) {
-          CGColorSpaceRef linear =
-            CGColorSpaceCreateWithName (kCGColorSpaceExtendedLinearSRGB);
-          layer.colorspace = linear;
-          CGColorSpaceRelease (linear);
+        if (layer) {
+          layer.device = m_device;
+          layer.pixelFormat = pixel_format (surface_format);
+          // Captures copy the drawable, so it cannot be framebuffer-only.
+          layer.framebufferOnly = NO;
+          if (surface_format == Format::rgba16_float) {
+            CGColorSpaceRef linear =
+              CGColorSpaceCreateWithName (kCGColorSpaceExtendedLinearSRGB);
+            layer.colorspace = linear;
+            CGColorSpaceRelease (linear);
 #if !TARGET_OS_IPHONE
-          layer.wantsExtendedDynamicRangeContent = YES;
+            layer.wantsExtendedDynamicRangeContent = YES;
 #endif
+          }
+          [m_queue addResidencySet:layer.residencySet];
         }
-        [m_queue addResidencySet:layer.residencySet];
 
         for (std::uint32_t i = 0; i < frames_in_flight; ++i) {
           m_allocators[i] = [m_device newCommandAllocator];
@@ -214,7 +216,8 @@ namespace moppe::nhal {
                                                               error:&error];
 
         m_backbuffer = m_textures.insert<Texture> (MetalTexture {});
-        init_temporal_scaler ();
+        if (m_layer)
+          init_temporal_scaler ();
       }
 
       ~MetalDevice () override {
@@ -255,6 +258,17 @@ namespace moppe::nhal {
 
       void* contents (Buffer buffer) override {
         return m_buffers[buffer].buffer.contents;
+      }
+
+      void read_buffer (Buffer source,
+                        std::uint64_t offset,
+                        std::span<std::byte> destination) override {
+        wait_idle ();
+        if (destination.empty ())
+          return;
+        const auto* bytes =
+          static_cast<const std::byte*> (m_buffers[source].buffer.contents);
+        std::memcpy (destination.data (), bytes + offset, destination.size ());
       }
 
       Texture create_texture (const TextureDesc& desc) override {
@@ -373,21 +387,24 @@ namespace moppe::nhal {
 
       Pipeline
       create_compute_pipeline (const ComputePipelineDesc& desc) override {
-        const Program& program = *desc.program;
-        NSError* error = nil;
-        MetalPipeline pipeline;
-        pipeline.compute = [m_device
-          newComputePipelineStateWithFunction:function (desc.compute.msl,
-                                                        program.compute_entry)
-                                        error:&error];
-        if (!pipeline.compute)
-          throw std::runtime_error (std::string ("NHAL: compute pipeline ") +
-                                    program.name + ": " + describe (error));
-        pipeline.threads =
-          MTLSizeMake (std::max (1u, program.workgroup_size[0]),
-                       std::max (1u, program.workgroup_size[1]),
-                       std::max (1u, program.workgroup_size[2]));
-        return m_pipelines.insert<Pipeline> (pipeline);
+        @autoreleasepool {
+          const Program& program = *desc.program;
+          NSError* error = nil;
+          MetalPipeline pipeline;
+          pipeline.compute = [m_device
+            newComputePipelineStateWithFunction:function (desc.compute.msl,
+                                                          program.compute_entry,
+                                                          program.precise_math)
+                                          error:&error];
+          if (!pipeline.compute)
+            throw std::runtime_error (std::string ("NHAL: compute pipeline ") +
+                                      program.name + ": " + describe (error));
+          pipeline.threads =
+            MTLSizeMake (std::max (1u, program.workgroup_size[0]),
+                         std::max (1u, program.workgroup_size[1]),
+                         std::max (1u, program.workgroup_size[2]));
+          return m_pipelines.insert<Pipeline> (pipeline);
+        }
       }
 
       void destroy (Buffer buffer) override {
@@ -417,36 +434,43 @@ namespace moppe::nhal {
         return m_surface_format;
       }
       std::uint32_t surface_width () const override {
-        return static_cast<std::uint32_t> (m_layer.drawableSize.width);
+        return m_layer ? static_cast<std::uint32_t> (m_layer.drawableSize.width)
+                       : 0;
       }
       std::uint32_t surface_height () const override {
-        return static_cast<std::uint32_t> (m_layer.drawableSize.height);
+        return m_layer
+                 ? static_cast<std::uint32_t> (m_layer.drawableSize.height)
+                 : 0;
       }
       void resize_surface (std::uint32_t width, std::uint32_t height) override {
-        m_layer.drawableSize = CGSizeMake (width, height);
+        if (m_layer)
+          m_layer.drawableSize = CGSizeMake (width, height);
       }
 
       bool begin_frame () override {
         const std::uint64_t next = m_serial + 1;
+        const uint64_t timeout_ms = m_layer ? 2000 : 60000;
         if (next > frames_in_flight &&
             ![m_event waitUntilSignaledValue:next - frames_in_flight
-                                   timeoutMS:2000])
+                                   timeoutMS:timeout_ms])
           throw std::runtime_error ("NHAL: timed out waiting for a frame");
         collect ();
 
-        m_drawable = m_offered ? m_offered : [m_layer nextDrawable];
-        m_offered = nil;
-        if (!m_drawable)
-          return false;
-        m_textures[m_backbuffer].texture = m_drawable.texture;
-        m_textures[m_backbuffer].desc = {
-          static_cast<std::uint32_t> (m_drawable.texture.width),
-          static_cast<std::uint32_t> (m_drawable.texture.height),
-          m_surface_format,
-          usage_render_target,
-          1,
-          "backbuffer"
-        };
+        if (m_layer) {
+          m_drawable = m_offered ? m_offered : [m_layer nextDrawable];
+          m_offered = nil;
+          if (!m_drawable)
+            return false;
+          m_textures[m_backbuffer].texture = m_drawable.texture;
+          m_textures[m_backbuffer].desc = {
+            static_cast<std::uint32_t> (m_drawable.texture.width),
+            static_cast<std::uint32_t> (m_drawable.texture.height),
+            m_surface_format,
+            usage_render_target,
+            1,
+            "backbuffer"
+          };
+        }
 
         m_serial = next;
         m_fx_fence_signaled = false;
@@ -920,29 +944,35 @@ namespace moppe::nhal {
         [m_commands endCommandBuffer];
         // When the drawable appears, on Core Animation's media clock, which
         // the steady clock is read against as the report arrives.
-        const std::uint64_t serial = m_serial;
-        std::shared_ptr<PresentationClock> clock = m_presentation;
-        [m_drawable addPresentedHandler:^(id<MTLDrawable> drawable) {
-          const CFTimeInterval at = drawable.presentedTime;
-          if (at > 0)
-            clock->presented (serial,
-                              at + (steady_seconds () - CACurrentMediaTime ()));
-        }];
+        if (m_drawable) {
+          const std::uint64_t serial = m_serial;
+          std::shared_ptr<PresentationClock> clock = m_presentation;
+          [m_drawable addPresentedHandler:^(id<MTLDrawable> drawable) {
+            const CFTimeInterval at = drawable.presentedTime;
+            if (at > 0)
+              clock->presented (
+                serial, at + (steady_seconds () - CACurrentMediaTime ()));
+          }];
+        }
         commit_residency ();
-        [m_queue waitForDrawable:m_drawable];
+        if (m_drawable)
+          [m_queue waitForDrawable:m_drawable];
+        const std::uint64_t commit_serial = m_serial;
         MTL4CommitOptions* options = [[MTL4CommitOptions alloc] init];
         [options addFeedbackHandler:^(id<MTL4CommitFeedback> feedback) {
           if (feedback.error)
             NSLog (@"NHAL: Metal 4 submission %llu failed after %.1f ms: %@",
-                   serial,
+                   commit_serial,
                    (feedback.GPUEndTime - feedback.GPUStartTime) * 1000,
                    feedback.error);
         }];
         const id<MTL4CommandBuffer> commands[] = { m_commands };
         [m_queue commit:commands count:1 options:options];
         [m_queue signalEvent:m_event value:m_serial];
-        [m_queue signalDrawable:m_drawable];
-        [m_drawable present];
+        if (m_drawable) {
+          [m_queue signalDrawable:m_drawable];
+          [m_drawable present];
+        }
         m_drawable = nil;
         m_commands = nil;
         m_textures[m_backbuffer].texture = nil;
@@ -961,9 +991,15 @@ namespace moppe::nhal {
       }
 
       void wait_idle () override {
-        if (m_serial)
-          [m_event waitUntilSignaledValue:m_serial timeoutMS:5000];
-        collect ();
+        @autoreleasepool {
+          if (m_serial) {
+            const uint64_t timeout_ms = m_layer ? 5000 : 60000;
+            if (![m_event waitUntilSignaledValue:m_serial timeoutMS:timeout_ms])
+              throw std::runtime_error (
+                "NHAL: timed out waiting for Metal GPU");
+          }
+          collect ();
+        }
       }
 
     private:
@@ -1078,17 +1114,27 @@ namespace moppe::nhal {
         m_captures.push_back (std::move (pending));
       }
 
-      id<MTLFunction> function (std::string_view source, const char* entry) {
-        const std::string key (source);
+      id<MTLFunction> function (std::string_view source,
+                                const char* entry,
+                                bool precise_math = false) {
+        std::string key;
+        key.reserve (source.size () + 2);
+        key.append (precise_math ? "P:" : "D:");
+        key.append (source);
         __strong id<MTLLibrary>& library = m_libraries[key];
         if (!library) {
           MTLCompileOptions* options = [[MTLCompileOptions alloc] init];
           options.languageVersion = MTLLanguageVersion4_0;
+          if (precise_math) {
+            options.mathMode = MTLMathModeSafe;
+            options.mathFloatingPointFunctions =
+              MTLMathFloatingPointFunctionsPrecise;
+          }
           NSError* error = nil;
           library =
             [m_device newLibraryWithSource:[[NSString alloc]
-                                             initWithBytes:key.data ()
-                                                    length:key.size ()
+                                             initWithBytes:source.data ()
+                                                    length:source.size ()
                                                   encoding:NSUTF8StringEncoding]
                                    options:options
                                      error:&error];

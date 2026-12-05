@@ -297,6 +297,31 @@ namespace moppe::nhal {
         return m_buffers[buffer].mapped;
       }
 
+      void read_buffer (Buffer source,
+                        std::uint64_t offset,
+                        std::span<std::byte> destination) override {
+        wait_idle ();
+        if (destination.empty ())
+          return;
+        const VkBufferRow& row = m_buffers[source];
+        if (row.mapped) {
+          std::memcpy (destination.data (),
+                       static_cast<const std::byte*> (row.mapped) + offset,
+                       destination.size ());
+          return;
+        }
+        VkBufferRow staging =
+          make_buffer (std::max<std::size_t> (destination.size (), 16),
+                       VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                       Placement::readback);
+        VkCommandBuffer cb = begin_setup ();
+        const VkBufferCopy region { offset, 0, destination.size () };
+        vkCmdCopyBuffer (cb, row.buffer, staging.buffer, 1, &region);
+        finish_setup ();
+        std::memcpy (destination.data (), staging.mapped, destination.size ());
+        release (staging);
+      }
+
       Texture create_texture (const TextureDesc& desc) override {
         VkTextureRow t;
         t.desc = desc;

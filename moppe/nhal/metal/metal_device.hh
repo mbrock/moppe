@@ -11,7 +11,8 @@
 namespace moppe::nhal {
   // The layer's drawable size is the surface size; the host keeps it in
   // step with the view (or calls resize_surface). The surface format is
-  // bgra8_unorm or rgba16_float (extended linear sRGB, for EDR).
+  // bgra8_unorm or rgba16_float (extended linear sRGB, for EDR). Pass a nil
+  // layer for a headless compute device.
   std::unique_ptr<Device> create_metal_device (CAMetalLayer* layer,
                                                Format surface_format);
 

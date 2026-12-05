@@ -352,6 +352,11 @@ namespace moppe::nhal {
                                   std::span<const std::byte> initial = {}) = 0;
     // Upload buffers only: the CPU address, valid for the buffer's life.
     virtual void* contents (Buffer buffer) = 0;
+    // Waits for submitted work to finish, then copies bytes from any buffer
+    // back to CPU memory. Not supported on WebGPU's single-threaded host.
+    virtual void read_buffer (Buffer source,
+                              std::uint64_t offset,
+                              std::span<std::byte> destination) = 0;
     virtual Texture create_texture (const TextureDesc& desc) = 0;
     // Replaces one whole mip level; rows are tightly packed unless
     // row_bytes says otherwise. Completes before the next frame's work.

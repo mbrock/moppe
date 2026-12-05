@@ -10,9 +10,9 @@
 struct IUnknown;
 
 namespace moppe::nhal {
-  // `window` is the CoreWindow as IUnknown. The swapchain is the given
-  // size, which need not match the window: on Xbox a 3840x2160 swapchain
-  // reaches the TV natively from a 1920x1080 window.
+  // `window` is the CoreWindow as IUnknown (nullptr for headless compute).
+  // The swapchain is the given size, which need not match the window: on Xbox
+  // a 3840x2160 swapchain reaches the TV natively from a 1920x1080 window.
   std::unique_ptr<Device> create_d3d12_device (IUnknown* window,
                                                std::uint32_t width,
                                                std::uint32_t height,
