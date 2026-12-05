@@ -153,6 +153,12 @@ namespace moppe::game {
     const mov::Helicopter& x_wing () const noexcept {
       return m_fleet.x_wing;
     }
+    mov::Helicopter& plane () noexcept {
+      return m_fleet.plane;
+    }
+    const mov::Helicopter& plane () const noexcept {
+      return m_fleet.plane;
+    }
 
     mov::Helicopter& helicopter () noexcept {
       return m_fleet.helicopter;

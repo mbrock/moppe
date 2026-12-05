@@ -1259,6 +1259,441 @@ namespace moppe::game {
           .wing_right = bake_wing (-1),
         };
       }
+
+      // ------------------------------------------------------------------
+      // 4. SCANDINAVIAN PROPELLER BUSH PLANE (Flygplan)
+      // ------------------------------------------------------------------
+      struct PlaneMeshes {
+        render::MeshPtr body;
+        render::MeshPtr propeller;
+      };
+
+      PlaneMeshes bake_plane (render::Renderer& r) {
+        const DisplayColor body_white (0.95f, 0.94f, 0.91f);
+        const DisplayColor nordic_red (0.82f, 0.14f, 0.12f);
+        const DisplayColor sunny_yellow (0.96f, 0.78f, 0.12f);
+        const DisplayColor cowling_dark (0.17f, 0.18f, 0.21f);
+        const DisplayColor glass_tint (0.14f, 0.24f, 0.32f);
+        const DisplayColor tire_black (0.11f, 0.11f, 0.12f);
+        const DisplayColor rim_silver (0.80f, 0.82f, 0.85f);
+        const DisplayColor nav_red (0.95f, 0.16f, 0.12f);
+        const DisplayColor nav_green (0.18f, 0.90f, 0.36f);
+        const DisplayColor lamp_warm (0.99f, 0.95f, 0.80f);
+        const DisplayColor pilot_orange (0.94f, 0.44f, 0.08f);
+
+        render::DrawState solid;
+        solid.cull = false;
+
+        render::DrawList dl;
+        dl.state (solid);
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.14f, 0.28f, 0.48f);
+
+        // Sleek cabin fuselage (+Z forward, sitting cleanly on tundra wheels
+        // touching y = 0).
+        emit_box (dl,
+                  -0.66f * u::m,
+                  0.82f * u::m,
+                  -0.75f * u::m,
+                  0.66f * u::m,
+                  1.88f * u::m,
+                  1.42f * u::m,
+                  body_white);
+        // Red lower belly + crisp racing cheatline along fuselage sides!
+        emit_box (dl,
+                  -0.68f * u::m,
+                  0.76f * u::m,
+                  -0.78f * u::m,
+                  0.68f * u::m,
+                  1.16f * u::m,
+                  1.44f * u::m,
+                  nordic_red);
+        emit_box (dl,
+                  -0.69f * u::m,
+                  1.16f * u::m,
+                  -0.76f * u::m,
+                  0.69f * u::m,
+                  1.24f * u::m,
+                  1.44f * u::m,
+                  sunny_yellow);
+
+        // Tapered forward engine nose cowling (+Z) with dark intake grille
+        // and landing headlight!
+        emit_box (dl,
+                  -0.54f * u::m,
+                  0.84f * u::m,
+                  1.42f * u::m,
+                  0.54f * u::m,
+                  1.62f * u::m,
+                  2.45f * u::m,
+                  nordic_red);
+        emit_box (dl,
+                  -0.46f * u::m,
+                  0.92f * u::m,
+                  2.45f * u::m,
+                  0.46f * u::m,
+                  1.54f * u::m,
+                  2.92f * u::m,
+                  sunny_yellow);
+        emit_box (dl,
+                  -0.36f * u::m,
+                  0.96f * u::m,
+                  2.90f * u::m,
+                  0.36f * u::m,
+                  1.22f * u::m,
+                  2.98f * u::m,
+                  cowling_dark);
+        // Bright warm landing lamp under the nose cowling
+        emit_cyl_z (dl,
+                    m0,
+                    0.88f * u::m,
+                    2.46f * u::m,
+                    2.68f * u::m,
+                    0.11f * u::m,
+                    0.11f * u::m,
+                    8,
+                    cowling_dark,
+                    lamp_warm);
+
+        // Tapered rear tailcone fuselage (-Z)
+        emit_box (dl,
+                  -0.52f * u::m,
+                  0.86f * u::m,
+                  -2.15f * u::m,
+                  0.52f * u::m,
+                  1.66f * u::m,
+                  -0.75f * u::m,
+                  body_white);
+        emit_box (dl,
+                  -0.54f * u::m,
+                  0.86f * u::m,
+                  -2.15f * u::m,
+                  0.54f * u::m,
+                  1.16f * u::m,
+                  -0.75f * u::m,
+                  nordic_red);
+        emit_box (dl,
+                  -0.34f * u::m,
+                  0.94f * u::m,
+                  -3.55f * u::m,
+                  0.34f * u::m,
+                  1.46f * u::m,
+                  -2.15f * u::m,
+                  body_white);
+        emit_box (dl,
+                  -0.36f * u::m,
+                  0.94f * u::m,
+                  -3.55f * u::m,
+                  0.36f * u::m,
+                  1.14f * u::m,
+                  -2.15f * u::m,
+                  nordic_red);
+        emit_box (dl,
+                  -0.18f * u::m,
+                  1.02f * u::m,
+                  -4.25f * u::m,
+                  0.18f * u::m,
+                  1.34f * u::m,
+                  -3.55f * u::m,
+                  nordic_red);
+
+        // Panoramic tinted cockpit windshield + side windows + pilot inside!
+        dl.material (0.08f, 0.12f, 0.78f);
+        emit_box (dl,
+                  -0.58f * u::m,
+                  1.34f * u::m,
+                  1.38f * u::m,
+                  0.58f * u::m,
+                  1.82f * u::m,
+                  1.52f * u::m,
+                  glass_tint);
+        for (const int side : { -1, 1 }) {
+          const meters_t sx = static_cast<float> (side) * 0.65f * u::m;
+          emit_box (dl,
+                    sx - 0.03f * u::m,
+                    1.34f * u::m,
+                    -0.35f * u::m,
+                    sx + 0.03f * u::m,
+                    1.80f * u::m,
+                    1.20f * u::m,
+                    glass_tint);
+        }
+        // Pilot helmet visible inside the front cabin!
+        dl.material (0.14f, 0.28f, 0.48f);
+        emit_cyl_y (dl,
+                    m0,
+                    0.55f * u::m,
+                    1.42f * u::m,
+                    1.74f * u::m,
+                    0.18f * u::m,
+                    0.17f * u::m,
+                    8,
+                    pilot_orange);
+
+        // High-mounted broad bush-plane wings (9.8 m wingspan!) with vivid red
+        // & yellow wingtip stripes and navigation lights!
+        emit_box (dl,
+                  -4.90f * u::m,
+                  1.84f * u::m,
+                  -0.32f * u::m,
+                  4.90f * u::m,
+                  2.04f * u::m,
+                  1.22f * u::m,
+                  body_white);
+        // Leading-edge wing bevel strip
+        emit_box (dl,
+                  -4.82f * u::m,
+                  1.87f * u::m,
+                  1.22f * u::m,
+                  4.82f * u::m,
+                  2.01f * u::m,
+                  1.36f * u::m,
+                  body_white);
+        for (const int side : { -1, 1 }) {
+          const meters_t xa = side > 0 ? 3.70f * u::m : -4.92f * u::m;
+          const meters_t xb = side > 0 ? 4.92f * u::m : -3.70f * u::m;
+          emit_box (dl,
+                    xa,
+                    1.83f * u::m,
+                    -0.34f * u::m,
+                    xb,
+                    2.055f * u::m,
+                    1.32f * u::m,
+                    nordic_red);
+          const meters_t ya = side > 0 ? 3.30f * u::m : -3.70f * u::m;
+          const meters_t yb = side > 0 ? 3.70f * u::m : -3.30f * u::m;
+          emit_box (dl,
+                    ya,
+                    1.835f * u::m,
+                    -0.33f * u::m,
+                    yb,
+                    2.05f * u::m,
+                    1.28f * u::m,
+                    sunny_yellow);
+          // Wingtip navigation light pod (+X port = red, -X starboard = green)
+          const meters_t tx = static_cast<float> (side) * 4.96f * u::m;
+          emit_box (dl,
+                    tx - 0.08f * u::m,
+                    1.88f * u::m,
+                    0.55f * u::m,
+                    tx + 0.08f * u::m,
+                    2.02f * u::m,
+                    0.95f * u::m,
+                    side > 0 ? nav_red : nav_green);
+
+          // Angled wing V-strut bracing each high wing down to the lower
+          // fuselage!
+          dl.material (0.35f, 0.36f, 0.25f);
+          dl.color (cowling_dark);
+          dl.begin (render::Prim::Quads);
+          const meters_t s_top = static_cast<float> (side) * 2.45f * u::m;
+          const meters_t s_bot = static_cast<float> (side) * 0.64f * u::m;
+          emit_normal (dl, axis_z);
+          emit_vertex (dl, s_bot, 0.84f * u::m, 0.38f * u::m);
+          emit_vertex (dl, s_top, 1.84f * u::m, 0.38f * u::m);
+          emit_vertex (dl, s_top, 1.84f * u::m, 0.52f * u::m);
+          emit_vertex (dl, s_bot, 0.84f * u::m, 0.52f * u::m);
+          dl.end ();
+          dl.material (0.14f, 0.28f, 0.48f);
+        }
+
+        // Classic swept vertical tailfin + horizontal stabilizer + rudder!
+        emit_box (dl,
+                  -1.78f * u::m,
+                  1.22f * u::m,
+                  -4.22f * u::m,
+                  1.78f * u::m,
+                  1.34f * u::m,
+                  -3.36f * u::m,
+                  body_white);
+        emit_box (dl,
+                  -1.80f * u::m,
+                  1.21f * u::m,
+                  -4.24f * u::m,
+                  -1.30f * u::m,
+                  1.35f * u::m,
+                  -3.36f * u::m,
+                  nordic_red);
+        emit_box (dl,
+                  1.30f * u::m,
+                  1.21f * u::m,
+                  -4.24f * u::m,
+                  1.80f * u::m,
+                  1.35f * u::m,
+                  -3.36f * u::m,
+                  nordic_red);
+        // Vertical fin
+        emit_box (dl,
+                  -0.08f * u::m,
+                  1.34f * u::m,
+                  -4.28f * u::m,
+                  0.08f * u::m,
+                  2.68f * u::m,
+                  -3.32f * u::m,
+                  nordic_red);
+        emit_box (dl,
+                  -0.09f * u::m,
+                  2.12f * u::m,
+                  -4.29f * u::m,
+                  0.09f * u::m,
+                  2.32f * u::m,
+                  -3.34f * u::m,
+                  sunny_yellow);
+        emit_box (dl,
+                  -0.09f * u::m,
+                  1.86f * u::m,
+                  -4.29f * u::m,
+                  0.09f * u::m,
+                  2.12f * u::m,
+                  -3.34f * u::m,
+                  body_white);
+
+        // Chunky bush-plane landing gear: two wide-stance struts + big black
+        // tundra tires (touching y = 0) + steerable tailwheel!
+        dl.material (0.30f, 0.65f, 0.08f);
+        for (const int side : { -1, 1 }) {
+          const meters_t wx = static_cast<float> (side) * 1.18f * u::m;
+          const meters_t sx_in = static_cast<float> (side) * 0.56f * u::m;
+          // Gear leg strut
+          emit_box (dl,
+                    std::min (sx_in, wx) - 0.05f * u::m,
+                    0.34f * u::m,
+                    0.72f * u::m,
+                    std::max (sx_in, wx) + 0.05f * u::m,
+                    0.46f * u::m,
+                    0.88f * u::m,
+                    cowling_dark);
+          emit_box (dl,
+                    sx_in - 0.06f * u::m,
+                    0.38f * u::m,
+                    0.72f * u::m,
+                    sx_in + 0.06f * u::m,
+                    0.86f * u::m,
+                    0.88f * u::m,
+                    cowling_dark);
+          // Big round black bush tundra tire centered at y = 0.36 m, r = 0.36 m
+          const int sides = 12;
+          const meters_t cy = 0.36f * u::m;
+          const meters_t cz = 0.80f * u::m;
+          const meters_t tr = 0.36f * u::m;
+          const meters_t tw = 0.16f * u::m;
+          dl.color (tire_black);
+          dl.begin (render::Prim::Quads);
+          for (int k = 0; k < sides; ++k) {
+            const radians_t a0 = tau * (static_cast<float> (k) / sides);
+            const radians_t a1 = tau * (static_cast<float> (k + 1) / sides);
+            const direction_t n0 =
+              unit_direction (Vec3 (0.0f, libm::cos (a0), libm::sin (a0)));
+            emit_normal (dl, n0);
+            emit_vertex (
+              dl, wx - tw, cy + tr * libm::cos (a0), cz + tr * libm::sin (a0));
+            emit_vertex (
+              dl, wx + tw, cy + tr * libm::cos (a0), cz + tr * libm::sin (a0));
+            emit_vertex (
+              dl, wx + tw, cy + tr * libm::cos (a1), cz + tr * libm::sin (a1));
+            emit_vertex (
+              dl, wx - tw, cy + tr * libm::cos (a1), cz + tr * libm::sin (a1));
+          }
+          dl.end ();
+          // Side tire sidewalls + silver wheel hubs
+          for (const int face : { -1, 1 }) {
+            const meters_t fx = wx + static_cast<float> (face) * tw;
+            dl.color (tire_black);
+            dl.begin (render::Prim::Triangles);
+            emit_normal (dl, face > 0 ? axis_x : -axis_x);
+            for (int k = 0; k < sides; ++k) {
+              const radians_t a0 = tau * (static_cast<float> (k) / sides);
+              const radians_t a1 = tau * (static_cast<float> (k + 1) / sides);
+              emit_vertex (dl, fx, cy, cz);
+              emit_vertex (dl, fx, cy + tr * libm::cos (a0), cz + tr * libm::sin (a0));
+              emit_vertex (dl, fx, cy + tr * libm::cos (a1), cz + tr * libm::sin (a1));
+            }
+            dl.end ();
+            const meters_t hx = wx + static_cast<float> (face) * (tw + 0.01f * u::m);
+            dl.color (rim_silver);
+            dl.begin (render::Prim::Triangles);
+            emit_normal (dl, face > 0 ? axis_x : -axis_x);
+            for (int k = 0; k < sides; ++k) {
+              const radians_t a0 = tau * (static_cast<float> (k) / sides);
+              const radians_t a1 = tau * (static_cast<float> (k + 1) / sides);
+              emit_vertex (dl, hx, cy, cz);
+              emit_vertex (
+                dl, hx, cy + 0.17f * u::m * libm::cos (a0), cz + 0.17f * u::m * libm::sin (a0));
+              emit_vertex (
+                dl, hx, cy + 0.17f * u::m * libm::cos (a1), cz + 0.17f * u::m * libm::sin (a1));
+            }
+            dl.end ();
+          }
+        }
+        // Tailwheel strut + small tailwheel at the back (-Z)
+        emit_box (dl,
+                  -0.05f * u::m,
+                  0.16f * u::m,
+                  -3.75f * u::m,
+                  0.05f * u::m,
+                  1.04f * u::m,
+                  -3.62f * u::m,
+                  cowling_dark);
+        emit_box (dl,
+                  -0.09f * u::m,
+                  m0,
+                  -3.84f * u::m,
+                  0.09f * u::m,
+                  0.24f * u::m,
+                  -3.56f * u::m,
+                  tire_black);
+        dl.state (render::DrawState ());
+
+        // Spinning 2-blade propeller + yellow nose spinner cone (pivoted at
+        // `(0, 1.24, 2.94)`).
+        render::DrawList prop;
+        prop.state (solid);
+        prop.lit (true);
+        prop.fogged (true);
+        prop.material (0.28f, 0.25f, 0.45f);
+        emit_cyl_z (prop,
+                    m0,
+                    m0,
+                    m0,
+                    0.34f * u::m,
+                    0.22f * u::m,
+                    0.04f * u::m,
+                    10,
+                    sunny_yellow,
+                    sunny_yellow);
+        // Two long carbon-dark blades with bright yellow safety tips!
+        emit_box (prop,
+                  -0.11f * u::m,
+                  -1.08f * u::m,
+                  0.06f * u::m,
+                  0.11f * u::m,
+                  1.08f * u::m,
+                  0.13f * u::m,
+                  cowling_dark);
+        emit_box (prop,
+                  -0.115f * u::m,
+                  0.86f * u::m,
+                  0.055f * u::m,
+                  0.115f * u::m,
+                  1.10f * u::m,
+                  0.135f * u::m,
+                  sunny_yellow);
+        emit_box (prop,
+                  -0.115f * u::m,
+                  -1.10f * u::m,
+                  0.055f * u::m,
+                  0.115f * u::m,
+                  -0.86f * u::m,
+                  0.135f * u::m,
+                  sunny_yellow);
+        prop.state (render::DrawState ());
+
+        return {
+          .body = r.create_mesh (dl),
+          .propeller = r.create_mesh (prop),
+        };
+      }
     }
   }
 
@@ -1575,6 +2010,114 @@ namespace moppe::game {
                    DisplayColor (1.0f, 0.14f, 0.10f),
                    0.92f * proportion[one]);
       }
+    }
+
+    dl.end ();
+    if (!dl.empty ())
+      renderer.draw_list (dl);
+  }
+
+  void render_plane (const FleetScene& scene,
+                     const HelicopterPose& pose,
+                     const Riders&,
+                     const PlaneEquip& equip,
+                     std::uint64_t base) {
+    using namespace special_vehicle_parts;
+    static const render::Renderer* cached_r = nullptr;
+    static PlaneMeshes meshes;
+    if (cached_r != &scene.r || !meshes.body) {
+      meshes = bake_plane (scene.r);
+      cached_r = &scene.r;
+    }
+    const Mat4 frame = body_frame_for (pose);
+    scene.r.draw_mesh (*meshes.body, frame, base + 1);
+
+    // Spinning front nose propeller!
+    const Mat4 prop_xf =
+      frame * Mat4::translation (Vec3 (0.0f, 1.24f, 2.94f)) *
+      Mat4::rotation (equip.prop_angle, Vec3 (0.0f, 0.0f, 1.0f));
+    scene.r.draw_mesh (*meshes.propeller, prop_xf, base + 2);
+  }
+
+  void render_plane_glows (render::Renderer& renderer,
+                           const HelicopterPose& pose,
+                           const PlaneEquip& equip,
+                           const position_t& camera,
+                           seconds_t time) {
+    using namespace special_vehicle_parts;
+    if (!equip.lights_on && equip.smoke.empty () &&
+        equip.prop_blur < 0.05f * proportion[one])
+      return;
+
+    const Mat4 frame = body_frame_for (pose);
+    render::DrawList dl;
+    render::DrawState glow;
+    glow.blend = true;
+    glow.additive = true;
+    glow.depth_test = true;
+    glow.depth_write = false;
+    glow.cull = false;
+    dl.state (glow);
+    dl.lit (false);
+    dl.fogged (true);
+    dl.set_texture (glow_disc (renderer));
+    dl.begin (render::Prim::Quads);
+
+    if (equip.lights_on) {
+      const proportion_t strobe =
+        std::pow (0.5f + 0.5f * std::sin (seconds_value (time) * 8.0f), 4.0f) *
+        proportion[one];
+      // Port (+X) red & starboard (-X) green wingtip aviation lights + warm
+      // nose landing lamp + tailfin anti-collision beacon!
+      emit_halo (dl,
+                 camera,
+                 position (frame.transform_point (Vec3 (4.98f, 1.95f, 0.78f))),
+                 (0.45f + 0.35f * strobe.numerical_value_in (one)) * u::m,
+                 DisplayColor (1.0f, 0.16f, 0.12f),
+                 (0.42f + 0.48f * strobe.numerical_value_in (one)) *
+                   proportion[one]);
+      emit_halo (dl,
+                 camera,
+                 position (frame.transform_point (Vec3 (-4.98f, 1.95f, 0.78f))),
+                 (0.45f + 0.35f * strobe.numerical_value_in (one)) * u::m,
+                 DisplayColor (0.18f, 1.0f, 0.42f),
+                 (0.42f + 0.48f * strobe.numerical_value_in (one)) *
+                   proportion[one]);
+      emit_halo (dl,
+                 camera,
+                 position (frame.transform_point (Vec3 (0.0f, 0.88f, 2.74f))),
+                 0.72f * u::m,
+                 DisplayColor (1.0f, 0.94f, 0.76f),
+                 0.62f * proportion[one]);
+      emit_halo (dl,
+                 camera,
+                 position (frame.transform_point (Vec3 (0.0f, 2.72f, -3.78f))),
+                 (0.38f + 0.36f * strobe.numerical_value_in (one)) * u::m,
+                 DisplayColor (1.0f, 0.24f, 0.14f),
+                 (0.30f + 0.55f * strobe.numerical_value_in (one)) *
+                   proportion[one]);
+    }
+
+    // Soft spinning propeller disc sheen when the engine is revved up.
+    if (equip.prop_blur >= 0.05f * proportion[one]) {
+      emit_halo (dl,
+                 camera,
+                 position (frame.transform_point (Vec3 (0.0f, 1.24f, 3.04f))),
+                 1.12f * u::m,
+                 DisplayColor (0.88f, 0.88f, 0.85f),
+                 (0.18f * equip.prop_blur.numerical_value_in (one)) *
+                   proportion[one]);
+    }
+
+    // Billowing bright white skywriting smoke puffs trailing behind the plane!
+    for (const PlaneSmokePuff& p : equip.smoke) {
+      const proportion_t life = std::clamp (
+        proportion_t (p.age / p.lifetime), p0, p1);
+      const meters_t rad =
+        (0.55f + 1.65f * life.numerical_value_in (one)) * u::m;
+      const proportion_t alpha =
+        (0.52f * (1.0f - life.numerical_value_in (one))) * proportion[one];
+      emit_halo (dl, camera, p.position, rad, DisplayColor (0.96f, 0.97f, 1.0f), alpha);
     }
 
     dl.end ();

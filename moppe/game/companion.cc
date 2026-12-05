@@ -480,6 +480,8 @@ namespace moppe::game {
       target.timber_truck = incoming.timber_truck;
     if (mask & (1u << static_cast<unsigned> (Machine::x_wing)))
       target.x_wing = incoming.x_wing;
+    if (mask & (1u << static_cast<unsigned> (Machine::plane)))
+      target.plane = incoming.plane;
   }
 
   void rebase_snapshot (CompanionSnapshot& snapshot,

@@ -519,6 +519,24 @@ namespace moppe {
                          m_places.base.helipad.radius + 0.4f * u::m,
                          m_places.base.helipad.radius + 0.4f * u::m,
                          false);
+      if (m_places.base.runway.valid) {
+        const RunwayPlan& rw = m_places.base.runway;
+        const Vec3 rw_f = direction_value (rw.forward);
+        const position_t rw_start = terrain::nearest_image (
+          rw.start, frame.camera.position, m_places.layout.period);
+        const Vec3 to_eye = eye - position_value (rw_start);
+        const float along_m = std::clamp (
+          to_eye[0] * rw_f[0] + to_eye[2] * rw_f[2],
+          0.0f,
+          meters_value (rw.length));
+        const position_t rw_mid = position (
+          position_value (rw.start) + rw_f * along_m);
+        clear_bare_rect (rw_mid,
+                         rw.forward,
+                         rw.half_width + 0.6f * u::m,
+                         std::min (rw.length * 0.5f, 36.0f * u::m),
+                         false);
+      }
       r.draw_undergrowth (undergrowth);
     }
 

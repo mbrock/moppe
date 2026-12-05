@@ -130,6 +130,25 @@ namespace moppe::game {
     std::vector<LaserBolt> bolts;
   };
 
+  // One billowing skywriting smoke puff trailing behind the bush plane.
+  struct PlaneSmokePuff {
+    position_t position {};
+    velocity_t velocity {};
+    seconds_t age = 0.0f * u::s;
+    seconds_t lifetime = 3.2f * u::s;
+  };
+
+  // Propeller spin, landing/nav lights, and skywriting smoke trail state of
+  // the bush propeller plane parked by the garage runway.
+  struct PlaneEquip {
+    radians_t prop_angle = 0.0f * u::rad;
+    proportion_t prop_blur = 0.0f * proportion[one];
+    bool lights_on = true;
+    bool smoke_on = false;
+    seconds_t smoke_timer = 0.0f * u::s;
+    std::vector<PlaneSmokePuff> smoke;
+  };
+
   // All mutable per-fleet equipment state carried alongside FleetPoses.
   struct FleetEquip {
     FireTruckEquip fire_truck {};
@@ -138,6 +157,7 @@ namespace moppe::game {
     GarbageTruckEquip garbage_truck {};
     TimberTruckEquip timber_truck {};
     XWingEquip x_wing {};
+    PlaneEquip plane {};
   };
 }
 

@@ -289,6 +289,11 @@ namespace moppe::game {
       logic.m_equip.x_wing.attack_position = true;
       logic.m_equip.x_wing.wings_open = 1.0f * proportion[one];
       logic.m_cam_mode = CAM_CHASE;
+    } else if (demo == "plane") {
+      session.set_mode (Doing::driving (Machine::plane));
+      logic.m_equip.plane.lights_on = true;
+      logic.m_equip.plane.prop_blur = 0.7f * proportion[one];
+      logic.m_cam_mode = CAM_CHASE;
     } else if (demo == "water_filter") {
       stage_water_filter (stage);
     } else if (demo == "f5_foot") {

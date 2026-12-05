@@ -122,6 +122,11 @@ namespace moppe::game {
             s, pose, who, s.x_wing ? *s.x_wing : parked_equip, base);
           return;
         }
+        if (machine == Machine::plane) {
+          static const PlaneEquip parked_equip {};
+          render_plane (s, pose, who, s.plane ? *s.plane : parked_equip, base);
+          return;
+        }
         render_helicopter (s.r, pose, base);
       }
 

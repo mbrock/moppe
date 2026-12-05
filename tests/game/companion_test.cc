@@ -1464,7 +1464,7 @@ MOPPE_TEST (all_synced_payloads_round_trip_and_mtu_budget) {
   // Verify MTU budget (< 1,200 bytes) for CompanionLink's two half-fleet sync
   // chunks under realistic gameplay (mutually exclusive modes/tools cleared,
   // full rolling picks/felled/wildfire windows + equipment + customization).
-  constexpr std::uint32_t half_a = 0x00FFu;
+  constexpr std::uint32_t half_a = 0x03FFu;
   constexpr std::uint32_t half_b = all_machines_mask & ~half_a;
   CompanionSnapshot playable = full;
   playable.glider.reset ();

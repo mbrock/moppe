@@ -341,6 +341,8 @@ namespace moppe::game {
         return "Timber Truck";
       case Machine::x_wing:
         return "Lego X-Wing";
+      case Machine::plane:
+        return "Plane";
       }
       return "Vehicle";
     }

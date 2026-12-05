@@ -56,6 +56,7 @@ namespace moppe::game {
             player.equip ? &player.equip->garbage_truck : nullptr,
           .timber_truck = player.equip ? &player.equip->timber_truck : nullptr,
           .x_wing = player.equip ? &player.equip->x_wing : nullptr,
+          .plane = player.equip ? &player.equip->plane : nullptr,
           .vehicle_style = player.vehicle_style },
         *player.fleet,
         player.riders,
@@ -182,6 +183,11 @@ namespace moppe::game {
                              player.equip->x_wing,
                              frame.camera.position,
                              frame.lighting.time);
+        render_plane_glows (r,
+                            player.fleet->plane,
+                            player.equip->plane,
+                            frame.camera.position,
+                            frame.lighting.time);
       }
     }
     if (player.water_cannon) {

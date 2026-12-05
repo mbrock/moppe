@@ -512,6 +512,20 @@ namespace moppe {
           stroke ({ -11, 8.5f }, { -3, 8.5f }, 1.3f);
           stroke ({ -11, -7.8f }, { -3, -7.8f }, 1.3f);
           break;
+        case Mark::Plane:
+          // High-wing bush propeller plane silhouette: fuselage, tailfin,
+          // high wing, nose propeller, and tundra wheel.
+          polygon ({ { -12, 0.5f },
+                     { 11, 0.0f },
+                     { 11, 3.4f },
+                     { 3, 5.2f },
+                     { -5, 4.0f },
+                     { -12, 2.5f } });
+          polygon ({ { -12, 2.0f }, { -8, 2.0f }, { -11, 8.8f }, { -13, 8.8f } });
+          stroke ({ -3, 5.8f }, { 8, 5.8f }, 2.2f);
+          stroke ({ 12.2f, -4.0f }, { 12.2f, 7.0f }, 1.6f);
+          wheel (3.5f, -3.5f, 2.8f, 1.4f);
+          break;
         case Mark::JetSki:
           // A short deep hull with a raked bow, the cowl rising to the
           // bars, and the saddle behind it.

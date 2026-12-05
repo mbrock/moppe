@@ -115,9 +115,11 @@ MOPPE_TEST (trailhead_base_plans_garage_little_house_and_helipad_with_clearings)
   MOPPE_CHECK (base.garage.valid);
   MOPPE_CHECK (base.house.valid);
   MOPPE_CHECK (base.helipad.valid);
+  MOPPE_CHECK (base.runway.valid);
   MOPPE_CHECK (base.has_harvester_spot);
 
-  // Garage, little house, and helipad stay clearly separated.
+  // Garage, little house, and helipad stay clearly separated, and the runway
+  // sits right beside the garage!
   const auto flat = [] (const position_t& a, const position_t& b) {
     const plan_displacement_t d = plan (a) - plan (b);
     return meters_value (hypot (x_of (d), z_of (d)));
@@ -125,19 +127,23 @@ MOPPE_TEST (trailhead_base_plans_garage_little_house_and_helipad_with_clearings)
   MOPPE_CHECK (flat (base.garage.at, base.house.building.at) >= 17.5f);
   MOPPE_CHECK (flat (base.garage.at, base.helipad.at) >= 21.5f);
   MOPPE_CHECK (flat (base.house.building.at, base.helipad.at) >= 19.5f);
+  MOPPE_CHECK (flat (base.garage.at, base.runway.start) <= 26.0f);
 
-  // Clearings cover all three structures and the drive lane.
+  // Clearings cover all structures, the drive lane, and the runway.
   PlacesPlan places;
   places.period = pg.period;
   append_base_clearings (base, places);
   MOPPE_CHECK (cleared (places, base.garage.at));
   MOPPE_CHECK (cleared (places, base.house.building.at));
   MOPPE_CHECK (cleared (places, base.helipad.at));
+  MOPPE_CHECK (cleared (places, base.runway.plane_spot));
 
-  // Walkable floor heights exist inside garage, little house, and on helipad.
+  // Walkable/drivable floor heights exist inside garage, little house, on
+  // helipad, and along the asphalt runway!
   MOPPE_CHECK (base_floor_at (base, plan (base.garage.at)).has_value ());
   MOPPE_CHECK (base_floor_at (base, plan (base.house.building.at)).has_value ());
   MOPPE_CHECK (base_floor_at (base, plan (base.helipad.at)).has_value ());
+  MOPPE_CHECK (base_floor_at (base, plan (base.runway.plane_spot)).has_value ());
   MOPPE_CHECK (base_rooms (base).size () == 2u);
 
   // Baked geometry and colliders build cleanly without crashing.
@@ -170,8 +176,10 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
   session.garbage_truck ().place (spawn, unit_direction (Vec3 (1.0f, 0.0f, 0.0f)));
   session.timber_truck ().place (spawn, unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
   session.x_wing ().place (spawn, unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
+  session.plane ().place (base.runway.plane_spot, base.runway.forward);
 
-  // Fire truck parks inside the garage bay; helicopter parks on the helipad!
+  // Fire truck parks inside the garage bay; helicopter parks on the helipad;
+  // plane parks on the runway beside the garage!
   const auto flat = [] (const position_t& a, const position_t& b) {
     const plan_displacement_t d = plan (a) - plan (b);
     return meters_value (hypot (x_of (d), z_of (d)));
@@ -179,6 +187,8 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
   MOPPE_CHECK (flat (session.fire_truck ().position (), base.garage.bay_spot) <
                1.0f);
   MOPPE_CHECK (flat (session.helicopter ().position (), base.helipad.at) < 1.0f);
+  MOPPE_CHECK (flat (session.plane ().position (), base.runway.plane_spot) <
+               1.0f);
 
   // Exercise falling tree physics and harvester grabbing a fallen tree.
   WildfireSystem wildfire;
@@ -228,6 +238,14 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
   step_vehicle_equipment (
     session, fire, false, 0.25f * u::s, wg, fx.trunks, sys);
   MOPPE_CHECK (session.logic ().m_equip.timber_truck.crane_active);
+
+  // Exercise Propeller Plane spinning prop & skywriting smoke!
+  session.set_mode (Doing::driving (Machine::plane));
+  for (int i = 0; i < 15; ++i)
+    step_vehicle_equipment (
+      session, fire, false, 0.05f * u::s, wg, fx.trunks, sys);
+  MOPPE_CHECK (session.logic ().m_equip.plane.prop_angle > 1.0f * u::rad);
+  MOPPE_CHECK (!session.logic ().m_equip.plane.smoke.empty ());
 }
 
 MOPPE_TEST (rescue_cutscene_plays_all_five_acts_and_extinguishes_fire) {

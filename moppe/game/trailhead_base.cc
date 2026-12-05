@@ -1172,14 +1172,242 @@ namespace moppe::game {
         out.push_back (mast);
       }
 
+      meters_t runway_elevation_at (const RunwayPlan& rw, meters_t z) {
+        constexpr std::size_t n = RunwayPlan::stations - 1;
+        const proportion_t u = std::clamp (
+          proportion_t (z / rw.length), p0, p1);
+        const scale_factor_t scaled =
+          (u.numerical_value_in (one) * static_cast<float> (n)) *
+          scale_factor[one];
+        const std::size_t idx = std::min<std::size_t> (
+          n - 1, static_cast<std::size_t> (scaled.numerical_value_in (one)));
+        const proportion_t frac =
+          (scaled.numerical_value_in (one) - static_cast<float> (idx)) *
+          proportion[one];
+        return rw.profile[idx] +
+               (rw.profile[idx + 1] - rw.profile[idx]) *
+                 frac.numerical_value_in (one);
+      }
+
+      // Emits a sloped quad strip on the runway deck between stations `z0..z1`.
+      void emit_runway_strip (render::DrawList& dl,
+                              meters_t x0,
+                              meters_t x1,
+                              meters_t z0,
+                              meters_t z1,
+                              meters_t y0,
+                              meters_t y1,
+                              DisplayColor color) {
+        dl.color (color);
+        dl.begin (render::Prim::Quads);
+        emit_normal (dl, world_up);
+        emit_vertex (dl, x0, y0, z0);
+        emit_vertex (dl, x1, y0, z0);
+        emit_vertex (dl, x1, y1, z1);
+        emit_vertex (dl, x0, y1, z1);
+        dl.end ();
+      }
+
+      // Builds the baked asphalt airstrip runway beside the garage: smoothed
+      // terrain-hugging deck, deep stone curb skirt, white threshold piano
+      // keys at both ends, edge stripes, dashed centerline, yellow taxiway
+      // lead-in toward the garage, and runway edge/threshold light posts!
+      void record_runway (render::DrawList& dl, const RunwayPlan& rw) {
+        const meters_t base_y = position_value (rw.start)[1] * u::m;
+        const meters_t hw = rw.half_width;
+        const meters_t curb_w = 0.45f * u::m;
+        constexpr std::size_t segs = RunwayPlan::stations - 1;
+        const meters_t step = rw.length / static_cast<float> (segs);
+
+        const DisplayColor asphalt (0.21f, 0.22f, 0.24f);
+        const DisplayColor curb_stone (0.42f, 0.43f, 0.44f);
+        const DisplayColor shoulder (0.56f, 0.57f, 0.55f);
+        const DisplayColor paint_white (0.95f, 0.95f, 0.92f);
+        const DisplayColor taxi_yellow (0.95f, 0.77f, 0.12f);
+        const DisplayColor dark_steel (0.16f, 0.17f, 0.20f);
+        const DisplayColor lamp_green (0.22f, 0.92f, 0.42f);
+        const DisplayColor lamp_white (0.98f, 0.96f, 0.84f);
+        const DisplayColor lamp_red (0.92f, 0.18f, 0.14f);
+
+        const auto local_y = [&] (meters_t z) -> meters_t {
+          return runway_elevation_at (rw, z) - base_y;
+        };
+
+        dl.material (0.0f, 0.86f, 0.0f);
+        for (std::size_t i = 0; i < segs; ++i) {
+          const meters_t z0 = static_cast<float> (i) * step;
+          const meters_t z1 = static_cast<float> (i + 1) * step;
+          const meters_t y0 = rw.profile[i] - base_y;
+          const meters_t y1 = rw.profile[i + 1] - base_y;
+          const meters_t bot0 = y0 - 2.4f * u::m;
+          const meters_t bot1 = y1 - 2.4f * u::m;
+
+          // Main dark asphalt top deck + concrete shoulder strips.
+          emit_runway_strip (dl, -hw, hw, z0, z1, y0, y1, asphalt);
+          emit_runway_strip (
+            dl, hw, hw + curb_w, z0, z1, y0 - 0.02f * u::m, y1 - 0.02f * u::m, shoulder);
+          emit_runway_strip (dl,
+                             -hw - curb_w,
+                             -hw,
+                             z0,
+                             z1,
+                             y0 - 0.02f * u::m,
+                             y1 - 0.02f * u::m,
+                             shoulder);
+
+          // Deep concrete side foundation skirts so slopes never undercut.
+          dl.color (curb_stone);
+          dl.begin (render::Prim::Quads);
+          emit_normal (dl, axis_x);
+          emit_vertex (dl, hw + curb_w, bot0, z0);
+          emit_vertex (dl, hw + curb_w, bot1, z1);
+          emit_vertex (dl, hw + curb_w, y1 - 0.02f * u::m, z1);
+          emit_vertex (dl, hw + curb_w, y0 - 0.02f * u::m, z0);
+          emit_normal (dl, -axis_x);
+          emit_vertex (dl, -hw - curb_w, bot1, z1);
+          emit_vertex (dl, -hw - curb_w, bot0, z0);
+          emit_vertex (dl, -hw - curb_w, y0 - 0.02f * u::m, z0);
+          emit_vertex (dl, -hw - curb_w, y1 - 0.02f * u::m, z1);
+          dl.end ();
+
+          // Crisp white side edge lines along the full runway length.
+          const meters_t py0 = y0 + 0.015f * u::m;
+          const meters_t py1 = y1 + 0.015f * u::m;
+          emit_runway_strip (
+            dl, hw - 0.56f * u::m, hw - 0.34f * u::m, z0, z1, py0, py1, paint_white);
+          emit_runway_strip (
+            dl, -hw + 0.34f * u::m, -hw + 0.56f * u::m, z0, z1, py0, py1, paint_white);
+        }
+
+        // Front and rear end skirts closing the runway slab cleanly.
+        {
+          const meters_t y_start = rw.profile.front () - base_y;
+          const meters_t y_end = rw.profile.back () - base_y;
+          dl.color (curb_stone);
+          dl.begin (render::Prim::Quads);
+          emit_normal (dl, -axis_z);
+          emit_vertex (dl, -hw - curb_w, y_start - 2.4f * u::m, m0);
+          emit_vertex (dl, hw + curb_w, y_start - 2.4f * u::m, m0);
+          emit_vertex (dl, hw + curb_w, y_start, m0);
+          emit_vertex (dl, -hw - curb_w, y_start, m0);
+          emit_normal (dl, axis_z);
+          emit_vertex (dl, hw + curb_w, y_end - 2.4f * u::m, rw.length);
+          emit_vertex (dl, -hw - curb_w, y_end - 2.4f * u::m, rw.length);
+          emit_vertex (dl, -hw - curb_w, y_end, rw.length);
+          emit_vertex (dl, hw + curb_w, y_end, rw.length);
+          dl.end ();
+        }
+
+        // Bold white threshold "piano key" stripes at both ends of the runway!
+        const auto emit_threshold = [&] (meters_t z_a, meters_t z_b) {
+          const meters_t ya = local_y (z_a) + 0.018f * u::m;
+          const meters_t yb = local_y (z_b) + 0.018f * u::m;
+          for (int k = -3; k <= 2; ++k) {
+            const meters_t x0 =
+              (static_cast<float> (k) * 1.25f + 0.25f) * u::m;
+            emit_runway_strip (
+              dl, x0, x0 + 0.72f * u::m, z_a, z_b, ya, yb, paint_white);
+          }
+        };
+        emit_threshold (1.6f * u::m, 5.4f * u::m);
+        emit_threshold (rw.length - 5.4f * u::m, rw.length - 1.6f * u::m);
+
+        // Crisp dashed white centerline running straight down the airstrip!
+        for (meters_t z = 9.0f * u::m; z + 3.8f * u::m <= rw.length - 8.5f * u::m;
+             z += 7.0f * u::m) {
+          const meters_t z1 = z + 3.8f * u::m;
+          emit_runway_strip (dl,
+                             -0.18f * u::m,
+                             0.18f * u::m,
+                             z,
+                             z1,
+                             local_y (z) + 0.018f * u::m,
+                             local_y (z1) + 0.018f * u::m,
+                             paint_white);
+        }
+
+        // Short asphalt + yellow-stripe taxiway connector apron on the garage
+        // side of the runway (`z = 5..14 m`) linking right toward the garage!
+        {
+          const meters_t tz0 = 5.5f * u::m;
+          const meters_t tz1 = 13.5f * u::m;
+          const meters_t ty0 = local_y (tz0);
+          const meters_t ty1 = local_y (tz1);
+          const meters_t tx_in =
+            rw.taxiway_side > 0 ? hw : -hw - 4.2f * u::m;
+          const meters_t tx_out =
+            rw.taxiway_side > 0 ? hw + 4.2f * u::m : -hw;
+          emit_box (dl,
+                    tx_in,
+                    std::min (ty0, ty1) - 1.8f * u::m,
+                    tz0,
+                    tx_out,
+                    0.5f * (ty0 + ty1) - 0.01f * u::m,
+                    tz1,
+                    asphalt);
+          emit_box (dl,
+                    tx_in,
+                    0.5f * (ty0 + ty1) + 0.008f * u::m,
+                    9.35f * u::m,
+                    tx_out,
+                    0.5f * (ty0 + ty1) + 0.022f * u::m,
+                    9.65f * u::m,
+                    taxi_yellow);
+        }
+
+        // Runway edge light bollards along both sides: green threshold lights
+        // at start, crisp white edge lights down the strip, red at the far end!
+        dl.material (0.35f, 0.30f, 0.25f);
+        constexpr int posts = 7;
+        for (int i = 0; i < posts; ++i) {
+          const meters_t z =
+            0.8f * u::m +
+            (rw.length - 1.6f * u::m) *
+              (static_cast<float> (i) / static_cast<float> (posts - 1));
+          const meters_t y = local_y (z);
+          const DisplayColor bulb = i == 0         ? lamp_green
+                                    : i == posts - 1 ? lamp_red
+                                                     : lamp_white;
+          for (const int side : { -1, 1 }) {
+            // Leave the garage taxiway opening clear of bollards.
+            if (i == 1 && side == rw.taxiway_side)
+              continue;
+            const meters_t lx =
+              static_cast<float> (side) * (hw + 0.65f * u::m);
+            emit_prism (dl,
+                        lx,
+                        z,
+                        y - 0.25f * u::m,
+                        y + 0.28f * u::m,
+                        0.10f * u::m,
+                        8,
+                        0.0f * u::rad,
+                        dark_steel,
+                        dark_steel);
+            emit_prism (dl,
+                        lx,
+                        z,
+                        y + 0.28f * u::m,
+                        y + 0.44f * u::m,
+                        0.085f * u::m,
+                        8,
+                        0.0f * u::rad,
+                        bulb,
+                        bulb);
+          }
+        }
+      }
+
       // Finds an open, gentle, dry pad near the compound avoiding every
-      // existing landmark, drive corridor, and already-claimed staging pad.
+      // existing landmark, drive corridor, runway, and claimed staging pad.
       std::pair<position_t, direction_t>
       pick_open_pad (const PlaceGround& ground,
                      const position_t& spawn,
                      const position_t& anchor,
                      const position_t& drive_start,
                      const position_t& drive_end,
+                     const position_t& runway_start,
+                     const position_t& runway_end,
                      const std::vector<std::pair<position_t, meters_t>>& avoid,
                      meters_t foot_radius,
                      meters_t min_from_spawn,
@@ -1199,6 +1427,9 @@ namespace moppe::game {
             if (from_spawn < min_from_spawn || from_spawn > max_from_spawn)
               continue;
             if (point_to_segment_dist (cand_raw, drive_start, drive_end) <
+                13.5f * u::m)
+              continue;
+            if (point_to_segment_dist (cand_raw, runway_start, runway_end) <
                 13.5f * u::m)
               continue;
             bool ok = true;
@@ -1255,6 +1486,13 @@ namespace moppe::game {
     if (base.helipad.valid &&
         flat_dist (at, base.helipad.at) < base.helipad.radius + 3.0f * u::m + margin)
       return false;
+    if (base.runway.valid) {
+      const position_t rw_end =
+        ahead (base.runway.start, base.runway.forward, base.runway.length);
+      if (point_to_segment_dist (at, base.runway.start, rw_end) <
+          base.runway.half_width + 3.5f * u::m + margin)
+        return false;
+    }
     if (base.has_harvester_spot &&
         flat_dist (at, base.harvester_spot) < 5.0f * u::m + margin)
       return false;
@@ -1353,6 +1591,161 @@ namespace moppe::game {
     const position_t drive_end =
       ahead (plan.garage.at, plan.garage.forward, 56.0f * u::m);
 
+    // 1b. Place a 68 m Asphalt Runway right beside the Garage (with the
+    // propeller plane parked right by the garage end facing down the strip!).
+    {
+      const direction_t g_fwd = plan.garage.forward;
+      const direction_t g_left = left_of (g_fwd);
+      constexpr meters_t rw_len = 68.0f * u::m;
+      constexpr meters_t rw_hw = 4.8f * u::m;
+
+      meters_t best_score = 1e9f * u::m;
+      position_t best_start = ahead (
+        ahead (plan.garage.at, g_left, 15.5f * u::m), -g_fwd, 4.0f * u::m);
+      direction_t best_dir = -g_fwd;
+      bool found = false;
+
+      for (const int side : { 1, -1 }) {
+        for (const meters_t lat : { 14.5f * u::m, 17.5f * u::m }) {
+          for (const meters_t shift_z :
+               { -6.0f * u::m, 0.0f * u::m, 4.0f * u::m }) {
+            const position_t cand_start_raw = ahead (
+              ahead (plan.garage.at, g_left, static_cast<float> (side) * lat),
+              g_fwd,
+              shift_z);
+            if (flat_dist (cand_start_raw, spawn) < 9.5f * u::m)
+              continue;
+            for (int b = 0; b < 12; ++b) {
+              const radians_t ba = tau * (static_cast<float> (b) / 12.0f);
+              const direction_t dir = unit_direction (
+                Vec3 (libm::cos (ba), 0.0f, libm::sin (ba)));
+              const position_t cand_end = ahead (cand_start_raw, dir, rw_len);
+              // Runway must stay well clear of the garage and its forward
+              // fire-truck drive corridor along its whole length!
+              if (point_to_segment_dist (plan.garage.at, cand_start_raw, cand_end) <
+                  11.5f * u::m)
+                continue;
+              if (point_to_segment_dist (spawn, cand_start_raw, cand_end) <
+                  9.0f * u::m)
+                continue;
+              bool clear_drive = true;
+              for (int s = 0; s <= 12; ++s) {
+                const position_t p = ahead (
+                  cand_start_raw, dir, rw_len * (static_cast<float> (s) / 12.0f));
+                if (point_to_segment_dist (p, drive_start, drive_end) <
+                    11.5f * u::m) {
+                  clear_drive = false;
+                  break;
+                }
+              }
+              if (!clear_drive)
+                continue;
+
+              // Evaluate dryness, longitudinal smoothness, and cross-slope.
+              const direction_t r_left = left_of (dir);
+              meters_t cost = m0;
+              bool dry = true;
+              terrain::SurfaceElevation prev =
+                ground.ground (moppe::plan (cand_start_raw));
+              for (int s = 0; s <= 12; ++s) {
+                const position_t p = ahead (
+                  cand_start_raw, dir, rw_len * (static_cast<float> (s) / 12.0f));
+                if (!dry_footprint (ground, p, rw_hw, 0.8f * u::m)) {
+                  dry = false;
+                  break;
+                }
+                const terrain::SurfaceElevation hc =
+                  ground.ground (moppe::plan (p));
+                const terrain::SurfaceElevation hl =
+                  ground.ground (moppe::plan (ahead (p, r_left, rw_hw)));
+                const terrain::SurfaceElevation hr =
+                  ground.ground (moppe::plan (ahead (p, -r_left, rw_hw)));
+                const meters_t cross =
+                  abs (quantity_cast<isq::height> (hl - hr));
+                cost += cross * 3.5f;
+                if (s > 0) {
+                  const meters_t dy =
+                    abs (quantity_cast<isq::height> (hc - prev));
+                  if (dy > 1.2f * u::m)
+                    cost += (dy - 1.2f * u::m) * 28.0f;
+                  cost += dy * 1.5f;
+                }
+                prev = hc;
+              }
+              if (!dry)
+                continue;
+              // Gently favor putting the start close to the garage.
+              cost += flat_dist (cand_start_raw, plan.garage.at) * 0.25f;
+              if (cost < best_score) {
+                best_score = cost;
+                best_start = cand_start_raw;
+                best_dir = dir;
+                found = true;
+              }
+            }
+          }
+        }
+      }
+
+      plan.runway.start = terrain::at_elevation (
+        moppe::plan (best_start), ground.ground (moppe::plan (best_start)));
+      plan.runway.forward = best_dir;
+      plan.runway.length = rw_len;
+      plan.runway.half_width = rw_hw;
+      plan.runway.deck_height = 0.14f * u::m;
+
+      // Determine which side of the runway faces the garage for the taxiway.
+      const direction_t rw_left = left_of (best_dir);
+      const displacement_t to_gar = quantity_cast<isq::displacement> (
+        plan.garage.at - plan.runway.start);
+      const meters_t lat_gar =
+        (displacement_value (to_gar)[0] * direction_value (rw_left)[0] +
+         displacement_value (to_gar)[2] * direction_value (rw_left)[2]) *
+        u::m;
+      plan.runway.taxiway_side = lat_gar >= m0 ? 1 : -1;
+
+      // Sample and smooth the 25 runway deck elevations so the asphalt conforms
+      // cleanly to gentle hills without floating or burying under terrain!
+      constexpr std::size_t N = RunwayPlan::stations;
+      std::array<meters_t, N> floor_min {};
+      for (std::size_t i = 0; i < N; ++i) {
+        const meters_t z =
+          rw_len * (static_cast<float> (i) / static_cast<float> (N - 1));
+        const position_t p = ahead (plan.runway.start, best_dir, z);
+        const terrain::SurfaceElevation hc = ground.ground (moppe::plan (p));
+        const terrain::SurfaceElevation hl =
+          ground.ground (moppe::plan (ahead (p, rw_left, rw_hw)));
+        const terrain::SurfaceElevation hr =
+          ground.ground (moppe::plan (ahead (p, -rw_left, rw_hw)));
+        const terrain::SurfaceElevation top = std::max ({ hc, hl, hr });
+        const meters_t y = terrain::surface_elevation_value (top) * u::m;
+        floor_min[i] = y + 0.08f * u::m;
+        plan.runway.profile[i] = y + plan.runway.deck_height;
+      }
+      for (int pass = 0; pass < 4; ++pass) {
+        std::array<meters_t, N> next = plan.runway.profile;
+        for (std::size_t i = 1; i + 1 < N; ++i) {
+          const meters_t avg =
+            0.25f * plan.runway.profile[i - 1] +
+            0.50f * plan.runway.profile[i] +
+            0.25f * plan.runway.profile[i + 1];
+          next[i] = std::max (avg, floor_min[i]);
+        }
+        plan.runway.profile = next;
+      }
+
+      const meters_t spot_z = 9.0f * u::m;
+      const position_t spot_xz = ahead (plan.runway.start, best_dir, spot_z);
+      plan.runway.plane_spot = at_height (
+        moppe::plan (spot_xz), runway_elevation_at (plan.runway, spot_z));
+      plan.runway.valid = true;
+      (void)found;
+    }
+
+    const position_t runway_start = plan.runway.start;
+    const position_t runway_end =
+      ahead (plan.runway.start, plan.runway.forward, plan.runway.length);
+
     // 2. Place the Little House across the trailhead yard from the garage,
     // facing inward toward the yard & garage.
     {
@@ -1377,6 +1770,9 @@ namespace moppe::game {
           if (flat_dist (cand_raw, plan.garage.at) < 18.0f * u::m)
             continue;
           if (point_to_segment_dist (cand_raw, drive_start, drive_end) <
+              13.5f * u::m)
+            continue;
+          if (point_to_segment_dist (cand_raw, runway_start, runway_end) <
               13.5f * u::m)
             continue;
           const position_t cand = terrain::at_elevation (
@@ -1431,6 +1827,9 @@ namespace moppe::game {
           if (point_to_segment_dist (cand_raw, drive_start, drive_end) <
               16.5f * u::m)
             continue;
+          if (point_to_segment_dist (cand_raw, runway_start, runway_end) <
+              15.5f * u::m)
+            continue;
           const position_t cand = terrain::at_elevation (
             moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
           if (!dry_footprint (ground, cand, 6.2f * u::m, 1.2f * u::m))
@@ -1482,7 +1881,9 @@ namespace moppe::game {
               along_d);
             if (flat_dist (cand_raw, plan.house.building.at) < 12.0f * u::m ||
                 flat_dist (cand_raw, plan.helipad.at) < 14.0f * u::m ||
-                flat_dist (cand_raw, spawn) < 9.0f * u::m)
+                flat_dist (cand_raw, spawn) < 9.0f * u::m ||
+                point_to_segment_dist (cand_raw, runway_start, runway_end) <
+                  12.5f * u::m)
               continue;
             const position_t cand = terrain::at_elevation (
               moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
@@ -1525,6 +1926,8 @@ namespace moppe::game {
                                             anchor,
                                             drive_start,
                                             drive_end,
+                                            runway_start,
+                                            runway_end,
                                             avoid,
                                             4.5f * u::m,
                                             13.0f * u::m,
@@ -1543,6 +1946,8 @@ namespace moppe::game {
                                             anchor,
                                             drive_start,
                                             drive_end,
+                                            runway_start,
+                                            runway_end,
                                             avoid,
                                             4.5f * u::m,
                                             15.0f * u::m,
@@ -1561,6 +1966,8 @@ namespace moppe::game {
                                             anchor,
                                             drive_start,
                                             drive_end,
+                                            runway_start,
+                                            runway_end,
                                             avoid,
                                             5.6f * u::m,
                                             18.0f * u::m,
@@ -1573,6 +1980,9 @@ namespace moppe::game {
     std::cerr << "moppe: base: garage at "
               << std::lround (position_value (plan.garage.at)[0]) << ", "
               << std::lround (position_value (plan.garage.at)[2])
+              << "; runway at "
+              << std::lround (position_value (plan.runway.start)[0]) << ", "
+              << std::lround (position_value (plan.runway.start)[2])
               << "; little house at "
               << std::lround (position_value (plan.house.building.at)[0])
               << ", "
@@ -1609,6 +2019,15 @@ namespace moppe::game {
       places.clearings.push_back ({ base.house.building.at, 10.5f * u::m });
     if (base.helipad.valid)
       places.clearings.push_back ({ base.helipad.at, 14.5f * u::m });
+    if (base.runway.valid) {
+      // Clear trees and boulders along the entire runway plus approach and
+      // takeoff climb-out corridors at both ends!
+      for (meters_t d = -8.0f * u::m; d <= base.runway.length + 22.0f * u::m;
+           d += 8.0f * u::m) {
+        places.clearings.push_back (
+          { ahead (base.runway.start, base.runway.forward, d), 9.5f * u::m });
+      }
+    }
     if (base.has_harvester_spot) {
       places.clearings.push_back ({ base.harvester_spot, 8.0f * u::m });
       if (base.garage.valid) {
@@ -1639,7 +2058,7 @@ namespace moppe::game {
     const auto local_of = [&] (const position_t& origin,
                                const direction_t& forward) {
       const plan_displacement_t d =
-        terrain::torus_offset (at, plan (origin), base.period);
+        terrain::torus_offset (plan (origin), at, base.period);
       const direction_t f = level_dir (direction_value (forward));
       const direction_t l = left_of (f);
       const meters_t lx =
@@ -1676,6 +2095,14 @@ namespace moppe::game {
         raise (terrain::surface_elevation_point (
           position_value (base.helipad.at)[1] * u::m +
           base.helipad.deck_height));
+      }
+    }
+    if (base.runway.valid) {
+      const auto [lx, lz] = local_of (base.runway.start, base.runway.forward);
+      if (abs (lx) <= base.runway.half_width + 0.45f * u::m && lz >= m0 &&
+          lz <= base.runway.length) {
+        raise (terrain::surface_elevation_point (
+          runway_elevation_at (base.runway, lz)));
       }
     }
     return out;
@@ -1783,6 +2210,17 @@ namespace moppe::game {
       m_helipad_mesh = renderer.create_mesh (dl);
       add_helipad_colliders (m_plan.helipad, m_colliders);
     }
+
+    if (m_plan.runway.valid) {
+      render::DrawList dl;
+      record_lit (dl);
+      dl.push ();
+      dl.mult (structure_frame (m_plan.runway.start, m_plan.runway.forward));
+      record_runway (dl, m_plan.runway);
+      dl.pop ();
+      dl.state (render::DrawState ());
+      m_runway_mesh = renderer.create_mesh (dl);
+    }
   }
 
   void TrailheadBaseLandscape::draw (render::Renderer& renderer,
@@ -1832,6 +2270,17 @@ namespace moppe::game {
           Mat4::translation (displacement_value (
             quantity_cast<isq::displacement> (at - m_plan.helipad.at))),
           motion_base + 4);
+      }
+    }
+
+    if (m_runway_mesh && m_plan.runway.valid) {
+      const position_t at = near_copy (m_plan.runway.start, camera);
+      if (flat_dist (at, camera) <= reach) {
+        renderer.draw_mesh (
+          *m_runway_mesh,
+          Mat4::translation (displacement_value (
+            quantity_cast<isq::displacement> (at - m_plan.runway.start))),
+          motion_base + 5);
       }
     }
   }
@@ -2107,6 +2556,44 @@ namespace moppe::game {
                    DisplayColor (1.0f, 0.78f, 0.40f),
                    (0.25f + 0.55f * dusk.numerical_value_in (one)) *
                      proportion[one]);
+      }
+    }
+
+    // 4. Runway aviation edge lights (green threshold, warm white edges, red
+    // far end).
+    if (m_plan.runway.valid) {
+      const position_t at = near_copy (m_plan.runway.start, camera);
+      if (flat_dist (at, camera) < 700.0f * u::m) {
+        const Mat4 frame = structure_frame (at, m_plan.runway.forward);
+        const meters_t base_y = position_value (m_plan.runway.start)[1] * u::m;
+        const meters_t hw = m_plan.runway.half_width + 0.65f * u::m;
+        constexpr int posts = 7;
+        for (int i = 0; i < posts; ++i) {
+          const meters_t z =
+            0.8f * u::m +
+            (m_plan.runway.length - 1.6f * u::m) *
+              (static_cast<float> (i) / static_cast<float> (posts - 1));
+          const meters_t ly =
+            runway_elevation_at (m_plan.runway, z) - base_y + 0.38f * u::m;
+          const DisplayColor col =
+            i == 0           ? DisplayColor (0.24f, 1.0f, 0.46f)
+            : i == posts - 1 ? DisplayColor (1.0f, 0.22f, 0.14f)
+                             : DisplayColor (1.0f, 0.94f, 0.72f);
+          for (const int side : { -1, 1 }) {
+            if (i == 1 && side == m_plan.runway.taxiway_side)
+              continue;
+            const meters_t lx = static_cast<float> (side) * hw;
+            const position_t p = position (frame.transform_point (
+              Vec3 (meters_value (lx), meters_value (ly), meters_value (z))));
+            emit_halo (dl,
+                       camera,
+                       p,
+                       (0.42f + 0.34f * dusk.numerical_value_in (one)) * u::m,
+                       col,
+                       (0.24f + 0.44f * dusk.numerical_value_in (one)) *
+                         proportion[one]);
+          }
+        }
       }
     }
 

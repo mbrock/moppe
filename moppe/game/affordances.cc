@@ -310,6 +310,16 @@ namespace moppe::game {
                             .prompted = false,
                             .machine = Machine::x_wing });
         }
+        if (doing == Doing::driving (Machine::plane)) {
+          list.push_back ({ .verb = Verb::plane_smoke,
+                            .button = Button::use,
+                            .prompted = false,
+                            .machine = Machine::plane });
+          list.push_back ({ .verb = Verb::toggle_lights,
+                            .button = Button::hammock,
+                            .prompted = false,
+                            .machine = Machine::plane });
+        }
         if (session.can_deploy_glider (terrain)) {
           list.push_back (
             { .verb = Verb::deploy_glider, .button = Button::use });
@@ -532,6 +542,7 @@ namespace moppe::game {
     case Verb::garbage_compact:
     case Verb::timber_crane:
     case Verb::x_wing_fire:
+    case Verb::plane_smoke:
       // Continuous hold actions driven by InputFrame::use_held in
       // step_vehicle_equipment.
       return;
@@ -560,6 +571,10 @@ namespace moppe::game {
       case Machine::timber_truck:
         session.logic ().m_equip.timber_truck.lights_on =
           !session.logic ().m_equip.timber_truck.lights_on;
+        return;
+      case Machine::plane:
+        session.logic ().m_equip.plane.lights_on =
+          !session.logic ().m_equip.plane.lights_on;
         return;
       default:
         return;

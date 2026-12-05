@@ -48,6 +48,18 @@ namespace moppe::game {
                             const XWingEquip& equip,
                             const position_t& camera,
                             seconds_t time);
+
+  void render_plane (const FleetScene& scene,
+                     const HelicopterPose& pose,
+                     const Riders& who,
+                     const PlaneEquip& equip,
+                     std::uint64_t base);
+
+  void render_plane_glows (render::Renderer& renderer,
+                           const HelicopterPose& pose,
+                           const PlaneEquip& equip,
+                           const position_t& camera,
+                           seconds_t time);
 }
 
 #endif

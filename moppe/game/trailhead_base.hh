@@ -47,10 +47,27 @@ namespace moppe::game {
     bool valid = false;
   };
 
+  struct RunwayPlan {
+    static constexpr std::size_t stations = 25;
+    position_t start {};
+    direction_t forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    meters_t length = 68.0f * u::m;
+    meters_t half_width = 4.8f * u::m;
+    meters_t deck_height = 0.14f * u::m;
+    // +1 if the garage sits on the +left side of the runway, -1 on the right.
+    int taxiway_side = 1;
+    // Smoothed world-Y asphalt deck elevations at stations 0..24 along length.
+    std::array<meters_t, stations> profile {};
+    // Where the propeller plane parks beside the garage, lined up for takeoff.
+    position_t plane_spot {};
+    bool valid = false;
+  };
+
   struct TrailheadBasePlan {
     GaragePlan garage;
     LittleHousePlan house;
     HelipadPlan helipad;
+    RunwayPlan runway;
     // Where the forest machine (harvester) stands staged beside the compound.
     position_t harvester_spot {};
     direction_t harvester_forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
@@ -121,6 +138,7 @@ namespace moppe::game {
     void clear () {
       m_garage_mesh.reset ();
       m_helipad_mesh.reset ();
+      m_runway_mesh.reset ();
       m_house_yard_mesh.reset ();
       for (auto& m : m_house_tiers)
         m.reset ();
@@ -167,6 +185,7 @@ namespace moppe::game {
     TrailheadBasePlan m_plan;
     render::MeshPtr m_garage_mesh;
     render::MeshPtr m_helipad_mesh;
+    render::MeshPtr m_runway_mesh;
     render::MeshPtr m_house_yard_mesh;
     std::array<render::MeshPtr, 3> m_house_tiers;
     std::vector<mov::Trunk> m_colliders;

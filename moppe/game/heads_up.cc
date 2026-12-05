@@ -261,6 +261,8 @@ namespace moppe::game {
         return same (w.session.logic ().m_equip.x_wing.attack_position
                        ? "Close S-foils"
                        : "Lock S-foils");
+      case Verb::plane_smoke:
+        return { "Skywriting smoke", "Sky smoke" };
       case Verb::haul:
         // The boat and the jet ski are dragged the other way, back into
         // the water.
@@ -410,6 +412,14 @@ namespace moppe::game {
       m_prompts.keyed =
         "Hold to fire lasers  (Space: climb, Shift: descend, R: S-foils)";
       m_prompts.unkeyed = "Fire lasers";
+      state.prompt_key = Button::use;
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if (!state.prompt_keyed &&
+               w.session.logic ().m_doing == Doing::driving (Machine::plane)) {
+      m_prompts.keyed =
+        "Hold for sky smoke  (Space: climb, Shift: descend, R: lights)";
+      m_prompts.unkeyed = "Sky smoke";
       state.prompt_key = Button::use;
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
@@ -1211,6 +1221,12 @@ namespace moppe::game {
           .position = on_map (w.session.fleet ().x_wing.position ()),
           .colour = DisplayColor (0.86f, 0.14f, 0.14f),
           .name = "Lego X-Wing" });
+    if (mode != Doing::driving (Machine::plane))
+      marks.push_back (
+        { .kind = Mark::Kind::Jeep,
+          .position = on_map (w.session.fleet ().plane.position ()),
+          .colour = DisplayColor (0.94f, 0.24f, 0.18f),
+          .name = "plane" });
     const Camp& camp = w.session.logic ().m_camp;
     if (camp.hung || camp.fire)
       marks.push_back (

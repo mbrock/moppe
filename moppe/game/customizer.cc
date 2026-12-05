@@ -209,6 +209,7 @@ namespace moppe::game {
       case Machine::garbage_truck:
       case Machine::timber_truck:
       case Machine::x_wing:
+      case Machine::plane:
         return 9.2f * u::m;
       case Machine::pickup:
       case Machine::rally_car:
@@ -232,6 +233,7 @@ namespace moppe::game {
       case Machine::garbage_truck:
       case Machine::timber_truck:
       case Machine::x_wing:
+      case Machine::plane:
         return 3.5f * u::m;
       case Machine::pickup:
       case Machine::rally_car:

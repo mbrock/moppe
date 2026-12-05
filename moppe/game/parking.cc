@@ -736,6 +736,7 @@ namespace moppe::game {
            lot.session.garbage_truck ().position (),
            lot.session.timber_truck ().position (),
            lot.session.x_wing ().position (),
+           lot.session.plane ().position (),
            lot.session.long_john ().position (),
            lot.session.mountain_bike ().position () }) {
       const plan_displacement_t apart = plan (other) - plan (at);
@@ -992,6 +993,31 @@ namespace moppe::game {
       lot, seed, 5.2f * u::m, 1.0f * u::m, 85.0f * u::m);
     lot.session.x_wing ().place (at, facing);
     report_parked (lot, "Lego X-Wing", at, "ready for takeoff");
+  }
+
+  void Parking::park_plane (const ParkingLot& lot) const {
+    lot.session.plane ().set_trunks (&lot.trunks);
+    if (lot.base && lot.base->runway.valid &&
+        length2 (displacement_value (m_aside)) < 1e-4f) {
+      lot.session.plane ().place (lot.base->runway.plane_spot,
+                                  lot.base->runway.forward);
+      report_parked (lot,
+                     "plane",
+                     lot.base->runway.plane_spot,
+                     "on the runway beside the garage");
+      return;
+    }
+    const auto [heading, side] = bike_frame (lot);
+    const direction_t facing = toward (heading, side, 0.2f);
+    const position_t seed =
+      moved (moved (moved (lot.session.bike ().position (),
+                           along (side, 18.0f * u::m)),
+                    along (heading, 10.0f * u::m)),
+             m_aside);
+    const position_t at = open_ground_clear_of_base (
+      lot, seed, 5.5f * u::m, 1.0f * u::m, 85.0f * u::m);
+    lot.session.plane ().place (at, facing);
+    report_parked (lot, "plane", at, "ready by the garage");
   }
 
   void Parking::park_caddy (const ParkingLot& lot) const {

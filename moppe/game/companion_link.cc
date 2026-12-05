@@ -455,7 +455,7 @@ namespace moppe::game {
     // the wire stays well below the 1,200-byte UDP MTU even with full picks,
     // felled trees, equipment, and customization.
     if (chosen_mask == all_machines_mask) {
-      constexpr std::uint32_t half_a = 0x00FFu;
+      constexpr std::uint32_t half_a = 0x03FFu;
       constexpr std::uint32_t half_b = all_machines_mask & ~half_a;
       CompanionSnapshot first = snapshot;
       first.sequence = state.sequence++;

@@ -259,9 +259,10 @@ namespace moppe::game {
       // The helicopter climbs on what boosts the bike and descends on
       // what runs on foot (or the held deploy key, a controller's A).
       const proportion_t climb = input.boost;
-      const bool is_x_wing =
-        session.logic ().m_doing == Doing::driving (Machine::x_wing);
-      const bool descend = input.run || (!is_x_wing && input.use_held);
+      const bool use_is_equip =
+        session.logic ().m_doing == Doing::driving (Machine::x_wing) ||
+        session.logic ().m_doing == Doing::driving (Machine::plane);
+      const bool descend = input.run || (!use_is_equip && input.use_held);
       const bool space_edge =
         input.boost > 0.1f * proportion[one] &&
         session.logic ().m_controls.boost <= 0.1f * proportion[one];
@@ -495,6 +496,7 @@ namespace moppe::game {
           .garbage_truck = mov::Car (surface, mov::fire_truck_rig),
           .timber_truck = mov::Car (surface, mov::fire_truck_rig),
           .x_wing = mov::Helicopter (surface),
+          .plane = mov::Helicopter (surface),
         },
         m_glider (surface), m_parachute (surface),
         m_camera (18 * u::deg, 6.5f * u::m) {}

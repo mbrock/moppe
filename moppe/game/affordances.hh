@@ -71,6 +71,7 @@ namespace moppe::game {
       timber_crane,
       x_wing_fire,
       x_wing_foils,
+      plane_smoke,
       haul,
       ride_along,
       take,

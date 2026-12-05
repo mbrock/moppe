@@ -640,6 +640,7 @@ namespace moppe::game {
         break;
       case Machine::helicopter:
       case Machine::x_wing:
+      case Machine::plane:
       case Machine::tractor:
       case Machine::harvester:
         return 0.0f * proportion[one];

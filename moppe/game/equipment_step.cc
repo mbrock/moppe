@@ -640,6 +640,61 @@ namespace moppe::game {
       });
     }
 
+    void step_plane (GameSession& session,
+                     const InputFrame& input,
+                     seconds_t dt) {
+      GameLogicState& state = session.logic ();
+      PlaneEquip& equip = state.m_equip.plane;
+      const mov::Helicopter& plane = session.plane ();
+      const bool flying = state.m_doing == Doing::driving (Machine::plane);
+
+      // Spin the nose propeller fast whenever piloted or moving!
+      const speed_t spd = plane.velocity ().magnitude ();
+      const proportion_t throttle = std::clamp (
+        (flying ? (plane.grounded () ? 0.55f : 1.0f) : 0.0f) * proportion[one] +
+          proportion_t (spd / (22.0f * (u::m / u::s))) * 0.45f,
+        0.0f * proportion[one],
+        1.0f * proportion[one]);
+      const blend_weight_t ease = smoothing_alpha (4.0f / u::s, dt);
+      equip.prop_blur =
+        (equip.prop_blur.numerical_value_in (one) +
+         (throttle.numerical_value_in (one) -
+          equip.prop_blur.numerical_value_in (one)) *
+           ease.numerical_value_in (one)) *
+        proportion[one];
+      const radians_per_second_t spin =
+        (equip.prop_blur.numerical_value_in (one) * 34.0f) * (u::rad / u::s);
+      equip.prop_angle += spin * dt;
+
+      // Hold E to trail bright white skywriting smoke behind the tail!
+      equip.smoke_on = flying && input.use_held;
+      equip.smoke_timer = std::max (0.0f * u::s, equip.smoke_timer - dt);
+      if (equip.smoke_on && equip.smoke_timer <= 0.0f * u::s) {
+        equip.smoke_timer = 0.055f * u::s;
+        const position_t tail =
+          plane.point (displacement (Vec3 (0.0f, 1.15f, -4.35f)));
+        equip.smoke.push_back (PlaneSmokePuff {
+          .position = tail,
+          .velocity = velocity (Vec3 (0.0f, 0.35f, 0.0f)),
+          .age = 0.0f * u::s,
+          .lifetime = 3.2f * u::s,
+        });
+        if (equip.smoke.size () > 72)
+          equip.smoke.erase (
+            equip.smoke.begin (),
+            equip.smoke.begin () +
+              static_cast<std::ptrdiff_t> (equip.smoke.size () - 72));
+      }
+      for (PlaneSmokePuff& p : equip.smoke) {
+        p.age += dt;
+        p.position = p.position + quantity_cast<isq::position_vector> (
+                                    p.velocity * dt);
+      }
+      std::erase_if (equip.smoke, [] (const PlaneSmokePuff& p) {
+        return p.age >= p.lifetime;
+      });
+    }
+
     void step_heli_bucket (GameSession& session,
                            seconds_t dt,
                            seconds_t total_time,
@@ -788,6 +843,7 @@ namespace moppe::game {
     step_garbage_truck (session, input, dt);
     step_timber_truck (session, input, dt, total_time);
     step_x_wing (session, input, dt);
+    step_plane (session, input, dt);
     step_heli_bucket (session, dt, total_time, ground, systems);
     result.wildfire_extinguished = systems.wildfire.take_extinguished_notice ();
     return result;

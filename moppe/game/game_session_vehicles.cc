@@ -760,6 +760,13 @@ namespace moppe::game {
       if (logic.m_doing == Doing::driving (Machine::x_wing))
         logic.m_odometer += length (velocity_value (xwing.velocity ())) *
                             seconds_value (elapsed) * u::m;
+      mov::Helicopter& plane = session.plane ();
+      plane.set_trunks (trunks);
+      plane.set_parked (logic.m_doing != Doing::driving (Machine::plane));
+      plane.update (dt, level_at (plane.position ()));
+      if (logic.m_doing == Doing::driving (Machine::plane))
+        logic.m_odometer += length (velocity_value (plane.velocity ())) *
+                            seconds_value (elapsed) * u::m;
       session.boat ().set_trunks (trunks);
       advance_boat (world, surface, session, water, elapsed);
       session.jet_ski ().set_trunks (trunks);

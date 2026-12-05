@@ -176,6 +176,7 @@ namespace moppe {
           GarbageTruck = 1u << static_cast<unsigned> (Machine::garbage_truck),
           TimberTruck = 1u << static_cast<unsigned> (Machine::timber_truck),
           XWing = 1u << static_cast<unsigned> (Machine::x_wing),
+          Plane = 1u << static_cast<unsigned> (Machine::plane),
           Vehicles = (1u << machine_count) - 1,
           CompanionBase = 1u << machine_count,
           CompanionMask = ((1u << max_companions) - 1u) << machine_count,
