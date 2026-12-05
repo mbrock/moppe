@@ -550,14 +550,14 @@ namespace moppe::terrain {
                    { g_dep, g_debris_a, best, ocean, h, material, temp },
                    n);
 
-          for (std::uint32_t pass = 0; pass < 6u; ++pass) {
+          for (std::uint32_t pass = 0; pass < 8u; ++pass) {
             run_ice (pipe.orogeny_ice_smooth,
                      ip_slice,
                      { h, first, ocean, material, merge },
                      n);
             std::swap (h, first);
           }
-          for (std::uint32_t pass = 0; pass < 4u; ++pass) {
+          for (std::uint32_t pass = 0; pass < 8u; ++pass) {
             run_ice (pipe.orogeny_ice_smooth,
                      ip_peri_slice,
                      { h, first, ocean, material, merge },
@@ -701,8 +701,19 @@ namespace moppe::terrain {
           model.lithology.enabled &&
           model.lithology.limestone_thickness > 0.0f * u::m;
         const square_meters_t diffusion = step_dt * model.diffusivity;
+        // Bound the tangent derivative of slope * multiplier(slope) across the
+        // smoothstep ramp, matching route_hillslope_sediment(). When
+        // multiplier == 1 (linear creep on <= 10 km worlds) this is identical
+        // to the original linear stability formula.
+        const auto excess_multiplier = multiplier - 1.0f * proportion[one];
+        const auto stability_multiplier =
+          1.0f * proportion[one] + 4.0f * excess_multiplier;
+        const auto safety = multiplier > 1.0f * proportion[one]
+                              ? (1.0f / 0.75f) * scale_factor[one]
+                              : 1.0f * scale_factor[one];
         const auto stability = 2.0f * diffusion *
-                               multiplier.numerical_value_in (one) *
+                               stability_multiplier.numerical_value_in (one) *
+                               safety.numerical_value_in (one) *
                                (1.0f / (dx * dx) + 1.0f / (dz * dz));
         const std::uint32_t sweeps = static_cast<std::uint32_t> (
           std::ceil (stability.numerical_value_in (one)));

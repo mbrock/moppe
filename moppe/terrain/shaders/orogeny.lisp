@@ -1648,11 +1648,11 @@
                (if ,periglacial
                    (if (and (or (< ,mi -0.5) (< mj -0.5))
                             (and (> ,hi ,sea) (> hj ,sea)))
-                       (* (* (min 0.09 (/ 80.0 d-sq))
+                       (* (* (min 0.045 (/ 40.0 d-sq))
                              (det-smoothstep 0.35 0.78 (/ (abs dh) ,d-m)))
                           dh)
                        0.0)
-                   (* (* (min 0.16 (/ 180.0 d-sq))
+                   (* (* (min 0.11 (/ 135.0 d-sq))
                          (* 0.5 (+ (max 0.0 ,mi) (max 0.0 mj))))
                       dh))))
          (set-var cut (+ cut (max 0.0 (- 0.0 change))))

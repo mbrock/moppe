@@ -22,8 +22,8 @@ namespace moppe::terrain {
     constexpr meters_t calving_shelf_cutoff = 160.0f * u::m;
     constexpr meters_t maximum_step_till = 12.0f * u::m;
     constexpr std::uint32_t debris_advection_substeps = 120u;
-    constexpr std::uint32_t trough_smoothing_passes = 6u;
-    constexpr std::uint32_t periglacial_shatter_passes = 4u;
+    constexpr std::uint32_t trough_smoothing_passes = 8u;
+    constexpr std::uint32_t periglacial_shatter_passes = 8u;
 
     using InverseSquareMetresF64 =
       mp_units::quantity<one / (u::m * u::m), double>;
@@ -894,8 +894,8 @@ namespace moppe::terrain {
                     std::max (0.0f, smooth_mask[j].numerical_value_in (one)) *
                     blend_weight[one];
                   const proportion_t trough_c =
-                    std::min (0.16f,
-                              (180.0f * glacial_square_metre / d_sq)
+                    std::min (0.11f,
+                              (135.0f * glacial_square_metre / d_sq)
                                 .numerical_value_in (one)) *
                     proportion[one];
                   change = (trough_c.numerical_value_in (one) * 0.5f *
@@ -910,8 +910,8 @@ namespace moppe::terrain {
                       (mp_units::abs (dh) / d_m).numerical_value_in (one) *
                       terrain_slope[one];
                     const proportion_t peri_c =
-                      std::min (0.09f,
-                                (80.0f * glacial_square_metre / d_sq)
+                      std::min (0.045f,
+                                (40.0f * glacial_square_metre / d_sq)
                                   .numerical_value_in (one)) *
                       proportion[one];
                     change = (peri_c.numerical_value_in (one) *
