@@ -336,23 +336,35 @@ namespace moppe::render {
       trunk.cap_top = true;
       trunk.ring_phase = rng.range (0.0f * u::rad, tau);
       trunk.buttress_lobes =
-        rng.range (3.0f * scale_factor[one], 5.5f * scale_factor[one]);
+        rng.range (4.0f * scale_factor[one], 6.0f * scale_factor[one]);
       trunk.jag_seed = 0x101u + variant;
-      for (int i = 0; i < 6; ++i) {
-        const proportion_t t = (float (i) / 5.0f) * proportion[one];
+      static constexpr std::array<proportion_t, 8> birch_trunk_ts {
+        0.0f * proportion[one],  0.06f * proportion[one],
+        0.16f * proportion[one], 0.30f * proportion[one],
+        0.46f * proportion[one], 0.64f * proportion[one],
+        0.82f * proportion[one], 1.0f * proportion[one]
+      };
+      for (int i = 0; i < 8; ++i) {
+        const proportion_t t = birch_trunk_ts[i];
         const scale_factor_t taper =
           i == 0
-            ? 1.85f * scale_factor[one]
-            : interpolate (1.06f * scale_factor[one],
-                           0.16f * scale_factor[one],
-                           share_power (t, 0.85f).numerical_value_in (one) *
-                             blend_weight[one]);
+            ? 2.05f * scale_factor[one]
+            : (i == 1
+                 ? 1.24f * scale_factor[one]
+                 : interpolate (1.04f * scale_factor[one],
+                                0.14f * scale_factor[one],
+                                share_power (t, 0.84f).numerical_value_in (one) *
+                                  blend_weight[one]));
+        const proportion_t flare = i == 0
+                                     ? 0.44f * proportion[one]
+                                     : (i == 1 ? 0.16f * proportion[one]
+                                               : zero_share);
         trunk.nodes.push_back (
           { trunk_at (t),
             r0 * taper.numerical_value_in (one),
             (t.numerical_value_in (one) * t.numerical_value_in (one) * 0.25f) *
               proportion[one],
-            i == 0 ? 0.35f * proportion[one] : zero_share,
+            flare,
             0.0f * u::m });
       }
       bp.stems.push_back (std::move (trunk));
@@ -363,16 +375,16 @@ namespace moppe::render {
         heading_t azimuth;
         proportion_t seed;
       };
-      constexpr int limb_count = 6;
+      constexpr int limb_count = 7;
       std::vector<SubCrown> limbs;
       const heading_t base_az = rng.next_heading ();
 
       // Apex tuft anchors the top of the crown in all LODs.
       bp.puffs.push_back ({ make_point (0.0f * u::m, H * 0.90f, 0.0f * u::m),
-                            R * 0.36f,
-                            H * 0.11f,
                             R * 0.34f,
-                            0.32f * proportion[one],
+                            H * 0.105f,
+                            R * 0.32f,
+                            0.38f * proportion[one],
                             rng.next_share (),
                             0.92f * proportion[one] });
 
@@ -387,14 +399,14 @@ namespace moppe::render {
                                   rng.range (-0.28f * u::rad, 0.28f * u::rad));
         const direction_t dir = horizontal_direction (az);
         const proportion_t attach_t = interpolate (
-          0.48f * proportion[one], 0.84f * proportion[one], w_frac);
+          0.44f * proportion[one], 0.84f * proportion[one], w_frac);
         const position_t attach = trunk_at (attach_t);
         const float env = cr::pow (
           sin ((0.14f + 0.78f * frac.numerical_value_in (one)) * half_turn),
           0.7f);
         const meters_t reach =
           R * (env *
-               rng.range (0.42f * scale_factor[one], 0.82f * scale_factor[one])
+               rng.range (0.44f * scale_factor[one], 0.84f * scale_factor[one])
                  .numerical_value_in (one));
         const meters_t rise_m =
           H * interpolate (0.12f * proportion[one],
@@ -408,7 +420,7 @@ namespace moppe::render {
           position_value (attach)[2] * u::m + direction_value (dir)[2] * reach);
         const meters_t sub_r =
           R *
-          interpolate (0.36f * proportion[one], 0.26f * proportion[one], w_frac)
+          interpolate (0.34f * proportion[one], 0.24f * proportion[one], w_frac)
             .numerical_value_in (one) *
           rng.range (0.88f * scale_factor[one], 1.16f * scale_factor[one])
             .numerical_value_in (one);
@@ -424,37 +436,76 @@ namespace moppe::render {
           make_point (position_value (attach)[0] * 0.25f * u::m,
                       height_of (attach),
                       position_value (attach)[2] * 0.25f * u::m);
-        const position_t mid = offset_point (
-          interpolate_point (attach, tip, 0.52f * blend_weight[one]),
+        const position_t mid1 = offset_point (
+          interpolate_point (attach, tip, 0.36f * blend_weight[one]),
+          along (dir, reach * 0.05f) +
+            make_displacement (0.0f * u::m, rise_m * 0.14f, 0.0f * u::m));
+        const position_t mid2 = offset_point (
+          interpolate_point (attach, tip, 0.70f * blend_weight[one]),
           along (dir, reach * 0.08f) +
-            make_displacement (0.0f * u::m, rise_m * 0.12f, 0.0f * u::m));
+            make_displacement (0.0f * u::m, rise_m * 0.10f, 0.0f * u::m));
         const position_t end =
-          interpolate_point (attach, tip, 0.88f * blend_weight[one]);
+          offset_point (interpolate_point (attach, tip, 0.96f * blend_weight[one]),
+                        make_displacement (0.0f * u::m, -rise_m * 0.06f, 0.0f * u::m));
         branch.nodes = {
           { root_anchor,
             r0 * interpolate (
-                   0.42f * scale_factor[one], 0.26f * scale_factor[one], w_frac)
+                   0.44f * scale_factor[one], 0.26f * scale_factor[one], w_frac)
                    .numerical_value_in (one),
             0.12f * proportion[one] },
-          { mid,
+          { mid1,
             r0 * interpolate (
-                   0.24f * scale_factor[one], 0.14f * scale_factor[one], w_frac)
+                   0.30f * scale_factor[one], 0.18f * scale_factor[one], w_frac)
                    .numerical_value_in (one),
-            0.24f * proportion[one] },
-          { end, r0 * 0.08f, 0.36f * proportion[one] },
+            0.20f * proportion[one] },
+          { mid2,
+            r0 * interpolate (
+                   0.18f * scale_factor[one], 0.11f * scale_factor[one], w_frac)
+                   .numerical_value_in (one),
+            0.28f * proportion[one] },
+          { end, r0 * 0.065f, 0.38f * proportion[one] },
         };
         bp.stems.push_back (std::move (branch));
+
+        // Secondary forked birch twig visible through airy crown gaps at hero LOD.
+        const heading_t fork_az =
+          az + quantity_cast<heading> (
+                 ((i & 1) == 0 ? 1.0f : -1.0f) *
+                 rng.range (0.48f * u::rad, 0.85f * u::rad));
+        const direction_t fork_dir = horizontal_direction (fork_az);
+        const meters_t fork_len =
+          reach * rng.range (0.42f * scale_factor[one], 0.65f * scale_factor[one])
+                    .numerical_value_in (one);
+        const position_t fork_mid = offset_point (
+          mid1,
+          along (fork_dir, fork_len * 0.55f) +
+            make_displacement (0.0f * u::m, rise_m * 0.22f, 0.0f * u::m));
+        const position_t fork_tip = offset_point (
+          mid1,
+          along (fork_dir, fork_len) +
+            make_displacement (0.0f * u::m, rise_m * 0.06f, 0.0f * u::m));
+        StemSpec twig {};
+        twig.part = TreePart::branch;
+        twig.radial = RadialFrame::crown_radius;
+        twig.min_tier = 2;
+        twig.ring_phase = rng.range (0.0f * u::rad, tau);
+        twig.nodes = {
+          { mid1, r0 * 0.17f, 0.22f * proportion[one] },
+          { fork_mid, r0 * 0.10f, 0.32f * proportion[one] },
+          { fork_tip, r0 * 0.045f, 0.44f * proportion[one] },
+        };
+        bp.stems.push_back (std::move (twig));
 
         bp.puffs.push_back (
           { tip,
             sub_r,
             sub_r *
-              rng.range (0.95f * scale_factor[one], 1.25f * scale_factor[one])
+              rng.range (0.98f * scale_factor[one], 1.30f * scale_factor[one])
                 .numerical_value_in (one),
             sub_r *
-              rng.range (0.85f * scale_factor[one], 1.12f * scale_factor[one])
+              rng.range (0.84f * scale_factor[one], 1.12f * scale_factor[one])
                 .numerical_value_in (one),
-            0.32f * proportion[one],
+            0.40f * proportion[one],
             seed,
             interpolate (
               0.45f * proportion[one], 0.95f * proportion[one], w_frac) });
@@ -470,26 +521,26 @@ namespace moppe::render {
           const direction_t dir = horizontal_direction (sub_az);
           const meters_t out =
             sc.radius *
-            rng.range (0.42f * scale_factor[one], 1.02f * scale_factor[one])
+            rng.range (0.44f * scale_factor[one], 1.06f * scale_factor[one])
               .numerical_value_in (one);
           const meters_t dy =
-            sc.radius * (round >= 3 ? rng.range (-0.78f * scale_factor[one],
-                                                 -0.10f * scale_factor[one])
+            sc.radius * (round >= 3 ? rng.range (-0.86f * scale_factor[one],
+                                                 -0.12f * scale_factor[one])
                                     : rng.range (-0.24f * scale_factor[one],
                                                  0.54f * scale_factor[one]))
                           .numerical_value_in (one);
           const position_t p =
             offset_point (make_point (position_value (sc.tip)[0] * u::m,
                                       std::clamp (height_of (sc.tip) + dy,
-                                                  bp.crown_y0 * 0.92f,
+                                                  bp.crown_y0 * 0.90f,
                                                   H * 0.98f),
                                       position_value (sc.tip)[2] * u::m),
                           along (dir, out));
           const meters_t rad =
-            sc.radius * (round >= 3 ? rng.range (0.38f * scale_factor[one],
-                                                 0.58f * scale_factor[one])
-                                    : rng.range (0.46f * scale_factor[one],
-                                                 0.70f * scale_factor[one]))
+            sc.radius * (round >= 3 ? rng.range (0.36f * scale_factor[one],
+                                                 0.56f * scale_factor[one])
+                                    : rng.range (0.44f * scale_factor[one],
+                                                 0.66f * scale_factor[one]))
                           .numerical_value_in (one);
           const proportion_t dist_share = share_of (
             length_of (displacement_between (bp.crown_core, p)), R * 1.15f);
@@ -504,12 +555,12 @@ namespace moppe::render {
             { p,
               rad,
               rad *
-                rng.range (0.88f * scale_factor[one], 1.24f * scale_factor[one])
+                rng.range (0.90f * scale_factor[one], 1.28f * scale_factor[one])
                   .numerical_value_in (one),
               rad *
-                rng.range (0.82f * scale_factor[one], 1.14f * scale_factor[one])
+                rng.range (0.80f * scale_factor[one], 1.14f * scale_factor[one])
                   .numerical_value_in (one),
-              0.32f * proportion[one],
+              0.42f * proportion[one],
               seed,
               interpolate (0.55f * proportion[one],
                            whole_share,
@@ -518,10 +569,10 @@ namespace moppe::render {
         }
       }
 
-      bp.puff_counts = { 5, 12, bp.puffs.size () };
+      bp.puff_counts = { 6, 15, bp.puffs.size () };
       bp.puff_boosts = { 1.54f * scale_factor[one],
-                         1.22f * scale_factor[one],
-                         0.92f * scale_factor[one] };
+                         1.18f * scale_factor[one],
+                         0.88f * scale_factor[one] };
       populate_occluders (bp);
       return bp;
     }
@@ -548,37 +599,54 @@ namespace moppe::render {
       trunk.cap_top = true;
       trunk.ring_phase = rng.range (0.0f * u::rad, tau);
       trunk.buttress_lobes =
-        rng.range (3.5f * scale_factor[one], 5.5f * scale_factor[one]);
+        rng.range (4.0f * scale_factor[one], 6.0f * scale_factor[one]);
       trunk.jag_seed = 0x202u + variant;
-      for (int i = 0; i < 5; ++i) {
-        const proportion_t t = (float (i) / 4.0f) * proportion[one];
-        const float tf = t.numerical_value_in (one);
+      static constexpr std::array<proportion_t, 8> spruce_trunk_ts {
+        0.0f * proportion[one],  0.06f * proportion[one],
+        0.16f * proportion[one], 0.30f * proportion[one],
+        0.48f * proportion[one], 0.66f * proportion[one],
+        0.84f * proportion[one], 1.0f * proportion[one]
+      };
+      for (int i = 0; i < 8; ++i) {
+        const proportion_t t = spruce_trunk_ts[i];
         const scale_factor_t taper =
           i == 0
-            ? 1.95f * scale_factor[one]
-            : interpolate (1.05f * scale_factor[one],
-                           0.09f * scale_factor[one],
-                           share_power (t, 0.90f).numerical_value_in (one) *
-                             blend_weight[one]);
+            ? 2.15f * scale_factor[one]
+            : (i == 1
+                 ? 1.28f * scale_factor[one]
+                 : interpolate (1.04f * scale_factor[one],
+                                0.08f * scale_factor[one],
+                                share_power (t, 0.90f).numerical_value_in (one) *
+                                  blend_weight[one]));
+        const proportion_t flare = i == 0
+                                     ? 0.50f * proportion[one]
+                                     : (i == 1 ? 0.22f * proportion[one]
+                                               : zero_share);
         trunk.nodes.push_back (
           { make_point (
               0.0f * u::m,
-              interpolate (-0.025f * H, 0.94f * H, tf * blend_weight[one]),
+              interpolate (-0.025f * H,
+                           0.95f * H,
+                           t.numerical_value_in (one) * blend_weight[one]),
               0.0f * u::m),
             r0 * taper.numerical_value_in (one),
-            (tf * tf * 0.18f) * proportion[one],
-            i == 0 ? 0.45f * proportion[one] : zero_share,
+            (t.numerical_value_in (one) * t.numerical_value_in (one) * 0.18f) *
+              proportion[one],
+            flare,
             0.0f * u::m });
       }
       bp.stems.push_back (std::move (trunk));
 
-      // Eight spiral whorls ordered by spoke round so coarsest LODs sketch
+      // Eleven spiral whorls ordered by spoke round so coarsest LODs sketch
       // the full spruce spire symmetrically before filling interior spokes.
-      constexpr int whorls = 8;
+      constexpr int whorls = 11;
       const heading_t base_az = rng.next_heading ();
-      for (int round = 0; round < 5; ++round) {
+      std::vector<SpruceFrondSpec> sub_fronds;
+      sub_fronds.reserve (16);
+      int woody_branches = 0;
+      for (int round = 0; round < 6; ++round) {
         for (int wh = 0; wh < whorls; ++wh) {
-          const int max_spokes = wh >= 6 ? 3 : (wh >= 4 ? 4 : 5);
+          const int max_spokes = wh >= 8 ? 4 : (wh >= 4 ? 5 : 6);
           if (round >= max_spokes)
             continue;
           const proportion_t wf =
@@ -587,18 +655,18 @@ namespace moppe::render {
             wf.numerical_value_in (one) * blend_weight[one];
           const meters_t y =
             interpolate (bp.crown_y0,
-                         H * 0.89f,
+                         H * 0.885f,
                          share_power (wf, 0.94f).numerical_value_in (one) *
                            blend_weight[one]) +
-            rng.range (-0.018f * H, 0.018f * H);
+            rng.range (-0.015f * H, 0.015f * H);
           const heading_t az =
             base_az + quantity_cast<heading> (
                         float (wh) * 1.18f * u::rad +
                         tau * (float (round) / float (max_spokes)) +
                         rng.range (-0.22f * u::rad, 0.22f * u::rad));
           const float spire =
-            cr::pow (1.0f - 0.82f * wf.numerical_value_in (one), 1.15f) *
-            (wh == 0 ? 0.86f : (wh == 1 ? 1.04f : 1.0f));
+            cr::pow (1.0f - 0.84f * wf.numerical_value_in (one), 1.12f) *
+            (wh == 0 ? 0.88f : (wh == 1 ? 1.05f : 1.0f));
           const meters_t len =
             R * spire *
             rng.range (0.86f * scale_factor[one], 1.14f * scale_factor[one])
@@ -606,54 +674,123 @@ namespace moppe::render {
           const meters_t width =
             len *
             interpolate (
-              0.34f * scale_factor[one], 0.44f * scale_factor[one], w_wf)
+              0.30f * scale_factor[one], 0.40f * scale_factor[one], w_wf)
               .numerical_value_in (one) *
-            rng.range (0.88f * scale_factor[one], 1.15f * scale_factor[one])
+            rng.range (0.86f * scale_factor[one], 1.15f * scale_factor[one])
               .numerical_value_in (one);
           const meters_t thickness =
-            interpolate (0.58f * u::m, 0.28f * u::m, w_wf) *
+            interpolate (0.50f * u::m, 0.22f * u::m, w_wf) *
             (meters_value (H) / 24.0f) *
             rng.range (0.85f * scale_factor[one], 1.15f * scale_factor[one])
               .numerical_value_in (one);
-          const meters_t droop = len * interpolate (0.36f * scale_factor[one],
-                                                    0.08f * scale_factor[one],
+          const meters_t droop = len * interpolate (0.40f * scale_factor[one],
+                                                    0.09f * scale_factor[one],
                                                     w_wf)
                                          .numerical_value_in (one);
-          const meters_t upturn = len * interpolate (0.20f * scale_factor[one],
+          const meters_t upturn = len * interpolate (0.22f * scale_factor[one],
                                                      0.14f * scale_factor[one],
                                                      w_wf)
                                           .numerical_value_in (one);
-          bp.fronds.push_back ({ make_point (0.0f * u::m, y, 0.0f * u::m),
-                                 az,
-                                 len,
-                                 width,
-                                 thickness,
-                                 droop,
-                                 upturn,
-                                 rng.next_share (),
-                                 interpolate (0.30f * proportion[one],
-                                              0.85f * proportion[one],
-                                              w_wf) });
+          const proportion_t seed = rng.next_share ();
+          const proportion_t flut = interpolate (
+            0.30f * proportion[one], 0.85f * proportion[one], w_wf);
+          const position_t attach = make_point (0.0f * u::m, y, 0.0f * u::m);
+          bp.fronds.push_back (
+            { attach, az, len, width, thickness, droop, upturn, seed, flut });
+
+          // Woody lower bough stems peek beneath the lowest drooping whorls.
+          if (wh < 3 && round < 4 && woody_branches < 10) {
+            ++woody_branches;
+            const direction_t dir = horizontal_direction (az);
+            const position_t mid = offset_point (
+              attach,
+              along (dir, len * 0.42f) +
+                make_displacement (0.0f * u::m, -droop * 0.56f, 0.0f * u::m));
+            const position_t tip = offset_point (
+              attach,
+              along (dir, len * 0.72f) +
+                make_displacement (0.0f * u::m, -droop * 0.68f, 0.0f * u::m));
+            StemSpec limb {};
+            limb.part = TreePart::branch;
+            limb.radial = RadialFrame::crown_radius;
+            limb.min_tier = 2;
+            limb.ring_phase = rng.range (0.0f * u::rad, tau);
+            limb.nodes = {
+              { attach, r0 * 0.26f, 0.08f * proportion[one] },
+              { mid, r0 * 0.15f, 0.18f * proportion[one] },
+              { tip, r0 * 0.06f, 0.28f * proportion[one] },
+            };
+            bp.stems.push_back (std::move (limb));
+          }
+
+          // Lateral weeping sub-shoots branch off lower and mid hero boughs.
+          if (wh < 6 && round < 3 && sub_fronds.size () < 16) {
+            const bool right_side = ((wh + round) & 1) == 0;
+            const direction_t dir = horizontal_direction (az);
+            const position_t sub_attach = offset_point (
+              attach,
+              along (dir, len * 0.44f) +
+                make_displacement (0.0f * u::m, -droop * 0.42f, 0.0f * u::m));
+            const radians_t side_turn =
+              (right_side ? 1.0f : -1.0f) *
+              rng.range (0.48f * u::rad, 0.72f * u::rad);
+            const heading_t sub_az = az + quantity_cast<heading> (side_turn);
+            const proportion_t sub_seed = clamp_share (
+              (seed.numerical_value_in (one) + (right_side ? 0.08f : -0.08f)) *
+                proportion[one],
+              zero_share,
+              whole_share);
+            sub_fronds.push_back ({ sub_attach,
+                                    sub_az,
+                                    len * 0.52f,
+                                    width * 0.72f,
+                                    thickness * 0.76f,
+                                    droop * 0.58f,
+                                    upturn * 0.52f,
+                                    sub_seed,
+                                    flut });
+          }
         }
       }
 
-      // Narrow feathery leader spire capping the top of the spruce.
-      bp.puffs.push_back ({ make_point (0.0f * u::m, H * 0.93f, 0.0f * u::m),
-                            R * 0.22f,
-                            H * 0.09f,
-                            R * 0.22f,
-                            0.12f * proportion[one],
-                            rng.next_share (),
-                            0.88f * proportion[one] });
+      const std::size_t main_frond_count = bp.fronds.size ();
+      for (const SpruceFrondSpec& sf : sub_fronds)
+        bp.fronds.push_back (sf);
 
-      bp.puff_counts = { 1, 1, 1 };
-      bp.puff_boosts = { 1.25f * scale_factor[one], unit_scale, unit_scale };
-      bp.frond_counts = { 9, 20, bp.fronds.size () };
+      // Three stacked narrow feathery leader tufts form a crisp spruce spire.
+      bp.puffs.push_back ({ make_point (0.0f * u::m, H * 0.905f, 0.0f * u::m),
+                            R * 0.23f,
+                            H * 0.068f,
+                            R * 0.23f,
+                            0.20f * proportion[one],
+                            rng.next_share (),
+                            0.84f * proportion[one] });
+      bp.puffs.push_back ({ make_point (0.0f * u::m, H * 0.945f, 0.0f * u::m),
+                            R * 0.15f,
+                            H * 0.056f,
+                            R * 0.15f,
+                            0.14f * proportion[one],
+                            rng.next_share (),
+                            0.90f * proportion[one] });
+      bp.puffs.push_back ({ make_point (0.0f * u::m, H * 0.976f, 0.0f * u::m),
+                            R * 0.085f,
+                            H * 0.044f,
+                            R * 0.085f,
+                            0.08f * proportion[one],
+                            rng.next_share (),
+                            0.96f * proportion[one] });
+
+      bp.puff_counts = { 1, 2, bp.puffs.size () };
+      bp.puff_boosts = { 1.28f * scale_factor[one],
+                         1.06f * scale_factor[one],
+                         unit_scale };
+      bp.frond_counts = { 11, std::min (std::size_t (26), main_frond_count),
+                          bp.fronds.size () };
       bp.frond_width_boosts = { 1.72f * scale_factor[one],
-                                1.26f * scale_factor[one],
+                                1.24f * scale_factor[one],
                                 unit_scale };
       bp.frond_thick_boosts = { 1.48f * scale_factor[one],
-                                1.20f * scale_factor[one],
+                                1.18f * scale_factor[one],
                                 unit_scale };
       populate_occluders (bp);
       return bp;
@@ -698,23 +835,36 @@ namespace moppe::render {
       trunk.cap_top = true;
       trunk.ring_phase = rng.range (0.0f * u::rad, tau);
       trunk.buttress_lobes =
-        rng.range (3.0f * scale_factor[one], 5.0f * scale_factor[one]);
+        rng.range (4.0f * scale_factor[one], 6.0f * scale_factor[one]);
       trunk.jag_seed = 0x303u + variant;
-      for (int i = 0; i < 6; ++i) {
-        const proportion_t t = (float (i) / 5.0f) * proportion[one];
-        const float tf = t.numerical_value_in (one);
+      static constexpr std::array<proportion_t, 8> pine_trunk_ts {
+        0.0f * proportion[one],  0.06f * proportion[one],
+        0.16f * proportion[one], 0.30f * proportion[one],
+        0.46f * proportion[one], 0.64f * proportion[one],
+        0.82f * proportion[one], 1.0f * proportion[one]
+      };
+      for (int i = 0; i < 8; ++i) {
+        const proportion_t t = pine_trunk_ts[i];
         const scale_factor_t taper =
           i == 0
-            ? 1.80f * scale_factor[one]
-            : interpolate (1.06f * scale_factor[one],
-                           0.30f * scale_factor[one],
-                           share_power (t, 0.82f).numerical_value_in (one) *
-                             blend_weight[one]);
-        trunk.nodes.push_back ({ trunk_at (t),
-                                 r0 * taper.numerical_value_in (one),
-                                 (tf * tf * 0.24f) * proportion[one],
-                                 i == 0 ? 0.32f * proportion[one] : zero_share,
-                                 0.0f * u::m });
+            ? 1.98f * scale_factor[one]
+            : (i == 1
+                 ? 1.24f * scale_factor[one]
+                 : interpolate (1.05f * scale_factor[one],
+                                0.28f * scale_factor[one],
+                                share_power (t, 0.82f).numerical_value_in (one) *
+                                  blend_weight[one]));
+        const proportion_t flare = i == 0
+                                     ? 0.40f * proportion[one]
+                                     : (i == 1 ? 0.16f * proportion[one]
+                                               : zero_share);
+        trunk.nodes.push_back (
+          { trunk_at (t),
+            r0 * taper.numerical_value_in (one),
+            (t.numerical_value_in (one) * t.numerical_value_in (one) * 0.24f) *
+              proportion[one],
+            flare,
+            0.0f * u::m });
       }
       bp.stems.push_back (std::move (trunk));
 
@@ -722,10 +872,10 @@ namespace moppe::render {
       bp.puffs.push_back ({ make_point (rng.range (-0.12f * R, 0.12f * R),
                                         H * 0.91f,
                                         rng.range (-0.12f * R, 0.12f * R)),
-                            R * 0.46f,
-                            R * 0.28f,
-                            R * 0.42f,
-                            0.08f * proportion[one],
+                            R * 0.48f,
+                            R * 0.25f,
+                            R * 0.44f,
+                            0.06f * proportion[one],
                             rng.next_share (),
                             0.82f * proportion[one] });
 
@@ -735,7 +885,7 @@ namespace moppe::render {
         meters_t pad_radius;
         proportion_t seed;
       };
-      constexpr int limb_count = 5;
+      constexpr int limb_count = 6;
       std::vector<LimbInfo> limbs;
       const heading_t base_az = rng.next_heading ();
       for (int i = 0; i < limb_count; ++i) {
@@ -749,20 +899,20 @@ namespace moppe::render {
                                   rng.range (-0.30f * u::rad, 0.30f * u::rad));
         const direction_t dir = horizontal_direction (az);
         const proportion_t attach_t = interpolate (
-          0.68f * proportion[one], 0.96f * proportion[one], w_frac);
+          0.66f * proportion[one], 0.96f * proportion[one], w_frac);
         const position_t attach = trunk_at (attach_t);
         const meters_t reach =
-          R * rng.range (0.58f * scale_factor[one], 0.92f * scale_factor[one])
+          R * rng.range (0.58f * scale_factor[one], 0.94f * scale_factor[one])
                 .numerical_value_in (one);
         const meters_t lift =
           H * rng.range (0.06f * proportion[one], 0.16f * proportion[one])
                 .numerical_value_in (one);
         const position_t elbow =
           offset_point (attach,
-                        along (dir, reach * 0.52f) +
+                        along (dir, reach * 0.48f) +
                           make_displacement (
                             0.0f * u::m,
-                            lift * 0.35f - rng.range (0.0f * u::m, 0.025f * H),
+                            lift * 0.30f - rng.range (0.0f * u::m, 0.025f * H),
                             0.0f * u::m));
         const position_t tip = offset_point (
           make_point (position_value (attach)[0] * u::m,
@@ -784,6 +934,9 @@ namespace moppe::render {
           make_point (position_value (attach)[0] * 0.20f * u::m,
                       height_of (attach),
                       position_value (attach)[2] * 0.20f * u::m);
+        const position_t knee2 =
+          offset_point (interpolate_point (elbow, tip, 0.55f * blend_weight[one]),
+                        make_displacement (0.0f * u::m, lift * 0.14f, 0.0f * u::m));
         branch.nodes = {
           { root_anchor,
             r0 * interpolate (
@@ -792,26 +945,60 @@ namespace moppe::render {
             0.16f * proportion[one] },
           { elbow,
             r0 * interpolate (
-                   0.34f * scale_factor[one], 0.20f * scale_factor[one], w_frac)
+                   0.34f * scale_factor[one], 0.21f * scale_factor[one], w_frac)
                    .numerical_value_in (one),
-            0.26f * proportion[one] },
-          { interpolate_point (elbow, tip, 0.85f * blend_weight[one]),
-            r0 * 0.12f,
+            0.24f * proportion[one] },
+          { knee2,
+            r0 * interpolate (
+                   0.22f * scale_factor[one], 0.14f * scale_factor[one], w_frac)
+                   .numerical_value_in (one),
+            0.30f * proportion[one] },
+          { interpolate_point (elbow, tip, 0.90f * blend_weight[one]),
+            r0 * 0.10f,
             0.36f * proportion[one] },
         };
         bp.stems.push_back (std::move (branch));
+
+        // Forked Scots pine sub-bough carrying lateral umbrella foliage.
+        const heading_t fork_az =
+          az + quantity_cast<heading> (
+                 ((i & 1) == 0 ? 1.0f : -1.0f) *
+                 rng.range (0.45f * u::rad, 0.80f * u::rad));
+        const direction_t fork_dir = horizontal_direction (fork_az);
+        const meters_t fork_len =
+          reach * rng.range (0.38f * scale_factor[one], 0.58f * scale_factor[one])
+                    .numerical_value_in (one);
+        const position_t fork_mid = offset_point (
+          elbow,
+          along (fork_dir, fork_len * 0.52f) +
+            make_displacement (0.0f * u::m, lift * 0.18f, 0.0f * u::m));
+        const position_t fork_tip = offset_point (
+          elbow,
+          along (fork_dir, fork_len) +
+            make_displacement (0.0f * u::m, lift * 0.34f, 0.0f * u::m));
+        StemSpec sub_bough {};
+        sub_bough.part = TreePart::branch;
+        sub_bough.radial = RadialFrame::crown_radius;
+        sub_bough.min_tier = 2;
+        sub_bough.ring_phase = rng.range (0.0f * u::rad, tau);
+        sub_bough.nodes = {
+          { elbow, r0 * 0.22f, 0.24f * proportion[one] },
+          { fork_mid, r0 * 0.14f, 0.30f * proportion[one] },
+          { fork_tip, r0 * 0.075f, 0.38f * proportion[one] },
+        };
+        bp.stems.push_back (std::move (sub_bough));
 
         bp.puffs.push_back (
           { offset_point (
               tip, make_displacement (0.0f * u::m, pad_r * 0.22f, 0.0f * u::m)),
             pad_r,
             pad_r *
-              rng.range (0.56f * scale_factor[one], 0.70f * scale_factor[one])
+              rng.range (0.48f * scale_factor[one], 0.62f * scale_factor[one])
                 .numerical_value_in (one),
             pad_r *
               rng.range (0.86f * scale_factor[one], 1.12f * scale_factor[one])
                 .numerical_value_in (one),
-            0.08f * proportion[one],
+            0.06f * proportion[one],
             seed,
             interpolate (
               0.55f * proportion[one], 0.90f * proportion[one], w_frac) });
@@ -832,10 +1019,10 @@ namespace moppe::render {
                                                      0.84f * scale_factor[one]))
                               .numerical_value_in (one);
           const meters_t dy =
-            li.pad_radius * (round >= 3 ? rng.range (0.18f * scale_factor[one],
-                                                     0.48f * scale_factor[one])
-                                        : rng.range (-0.12f * scale_factor[one],
-                                                     0.36f * scale_factor[one]))
+            li.pad_radius * (round >= 3 ? rng.range (0.16f * scale_factor[one],
+                                                     0.44f * scale_factor[one])
+                                        : rng.range (-0.10f * scale_factor[one],
+                                                     0.32f * scale_factor[one]))
                               .numerical_value_in (one);
           const position_t p = offset_point (
             make_point (
@@ -844,10 +1031,10 @@ namespace moppe::render {
               position_value (li.tip)[2] * u::m),
             along (dir, out));
           const meters_t rad =
-            li.pad_radius * (round >= 3 ? rng.range (0.40f * scale_factor[one],
-                                                     0.62f * scale_factor[one])
-                                        : rng.range (0.48f * scale_factor[one],
-                                                     0.74f * scale_factor[one]))
+            li.pad_radius * (round >= 3 ? rng.range (0.38f * scale_factor[one],
+                                                     0.58f * scale_factor[one])
+                                        : rng.range (0.46f * scale_factor[one],
+                                                     0.70f * scale_factor[one]))
                               .numerical_value_in (one);
           const proportion_t h_share =
             share_of (height_of (p) - bp.crown_y0, bp.crown_y1 - bp.crown_y0);
@@ -862,12 +1049,12 @@ namespace moppe::render {
             { p,
               rad,
               rad *
-                rng.range (0.54f * scale_factor[one], 0.70f * scale_factor[one])
+                rng.range (0.46f * scale_factor[one], 0.62f * scale_factor[one])
                   .numerical_value_in (one),
               rad *
                 rng.range (0.84f * scale_factor[one], 1.12f * scale_factor[one])
                   .numerical_value_in (one),
-              0.08f * proportion[one],
+              0.06f * proportion[one],
               seed,
               interpolate (0.50f * proportion[one],
                            0.92f * proportion[one],
@@ -876,10 +1063,10 @@ namespace moppe::render {
         }
       }
 
-      bp.puff_counts = { 5, 11, bp.puffs.size () };
+      bp.puff_counts = { 6, 14, bp.puffs.size () };
       bp.puff_boosts = { 1.54f * scale_factor[one],
-                         1.22f * scale_factor[one],
-                         0.92f * scale_factor[one] };
+                         1.18f * scale_factor[one],
+                         0.88f * scale_factor[one] };
       populate_occluders (bp);
       return bp;
     }
@@ -1320,8 +1507,8 @@ namespace moppe::render {
         }
 
         const int sides = stem.part == TreePart::trunk
-                            ? (detail == 2 ? 7 : (detail == 1 ? 5 : 3))
-                            : (detail == 2 ? 4 : 3);
+                            ? (detail == 2 ? 9 : (detail == 1 ? 5 : 4))
+                            : (detail == 2 ? 5 : 3);
         const int n = int (nodes.size ());
         std::vector<std::uint16_t> rings;
         rings.reserve (std::size_t (n) * sides);
@@ -1454,21 +1641,26 @@ namespace moppe::render {
         const float cy = cos (yaw), sy = sin (yaw);
         const float cp = cos (pitch), sp = sin (pitch);
 
-        auto emit_unit = [&] (const Vec3& u) {
+        auto displace_unit = [&] (const Vec3& u) -> displacement_t {
           const Vec3 r1 (u[0], u[1] * cp - u[2] * sp, u[1] * sp + u[2] * cp);
           const Vec3 d (
             r1[0] * cy - r1[2] * sy, r1[1], r1[0] * sy + r1[2] * cy);
           const radians_t ang = cr::atan2 (d[2], d[0]) * u::rad;
           const float bump =
-            1.0f + 0.17f * sin (3.0f * ang + p1) +
+            1.0f + 0.16f * sin (3.0f * ang + p1) +
             0.12f * cos (2.0f * d[1] * half_turn + p2) +
-            0.08f * sin (5.0f * ang + (d[1] * 3.0f) * u::rad + p1);
+            0.09f * sin (5.0f * ang + (d[1] * 3.2f) * u::rad + p1) +
+            0.055f * cos (7.0f * ang - (d[1] * 4.5f) * u::rad + p2);
           const meters_t y_scale =
             d[1] < 0.0f
-              ? ry * (1.0f + pf.droop.numerical_value_in (one) * 0.35f)
+              ? ry * (1.0f + pf.droop.numerical_value_in (one) * 0.38f)
               : ry;
-          const displacement_t off = make_displacement (
+          return make_displacement (
             rx * (d[0] * bump), y_scale * (d[1] * bump), rz * (d[2] * bump));
+        };
+
+        auto emit_unit = [&] (const Vec3& u) {
+          const displacement_t off = displace_unit (u);
           const position_t p = offset_point (pf.centre, off);
           const Vec3 ov = displacement_value (off);
           const direction_t local_n =
@@ -1478,7 +1670,7 @@ namespace moppe::render {
           const direction_t env_n =
             direction_of (displacement_between (bp.crown_core, p));
           const direction_t n =
-            blend_directions (local_n, env_n, 0.56f * blend_weight[one]);
+            blend_directions (local_n, env_n, 0.54f * blend_weight[one]);
           const proportion_t crown_h =
             share_of (height_of (p) - bp.crown_y0, bp.crown_y1 - bp.crown_y0);
           const proportion_t ao = volumetric_ao (p, n, bp, puff_index, true);
@@ -1528,21 +1720,113 @@ namespace moppe::render {
           { 3, 2, 6 },   { 3, 6, 8 },  { 3, 8, 9 },  { 4, 9, 5 },
           { 2, 4, 11 },  { 6, 2, 10 }, { 8, 6, 7 },  { 9, 8, 1 },
         };
-        std::array<std::uint16_t, 12> v {};
+
+        if (detail == 1) {
+          std::array<std::uint16_t, 12> v {};
+          for (std::size_t i = 0; i < 12; ++i)
+            v[i] = emit_unit (ico_v[i]);
+          for (const auto& f : ico_f)
+            tri (v[f[0]],
+                 v[f[1]],
+                 v[f[2]],
+                 centroid_offset (v[f[0]], v[f[1]], v[f[2]], pf.centre));
+          return;
+        }
+
+        // Hero tier: 1-level subdivided icosahedron (42 vertices, 80 faces)
+        // with area-weighted organic lobe normals blended with the crown dome.
+        std::array<direction_t, 42> sub_u {};
         for (std::size_t i = 0; i < 12; ++i)
-          v[i] = emit_unit (ico_v[i]);
-        for (const auto& f : ico_f)
+          sub_u[i] = safe_direction (ico_v[i]);
+        std::array<std::uint16_t, 144> edge_mid {};
+        edge_mid.fill (0xffffu);
+        std::size_t vert_count = 12;
+        auto midpoint = [&] (int i0, int i1) -> int {
+          const int lo = std::min (i0, i1);
+          const int hi = std::max (i0, i1);
+          const std::size_t key = std::size_t (lo) * 12u + std::size_t (hi);
+          if (edge_mid[key] != 0xffffu)
+            return int (edge_mid[key]);
+          const int idx = int (vert_count++);
+          sub_u[idx] = safe_direction (direction_value (sub_u[lo]) +
+                                       direction_value (sub_u[hi]));
+          edge_mid[key] = std::uint16_t (idx);
+          return idx;
+        };
+
+        std::array<std::array<int, 3>, 80> sub_f {};
+        std::size_t face_count = 0;
+        for (const auto& f : ico_f) {
+          const int m01 = midpoint (f[0], f[1]);
+          const int m12 = midpoint (f[1], f[2]);
+          const int m20 = midpoint (f[2], f[0]);
+          sub_f[face_count++] = { f[0], m01, m20 };
+          sub_f[face_count++] = { f[1], m12, m01 };
+          sub_f[face_count++] = { f[2], m20, m12 };
+          sub_f[face_count++] = { m01, m12, m20 };
+        }
+
+        std::array<position_t, 42> pts {};
+        std::array<displacement_t, 42> accum_n {};
+        for (std::size_t i = 0; i < vert_count; ++i) {
+          pts[i] =
+            offset_point (pf.centre, displace_unit (direction_value (sub_u[i])));
+          accum_n[i] = make_displacement (0.0f * u::m, 0.0f * u::m, 0.0f * u::m);
+        }
+        for (std::size_t fi = 0; fi < face_count; ++fi) {
+          const auto& f = sub_f[fi];
+          const displacement_t ab = displacement_between (pts[f[0]], pts[f[1]]);
+          const displacement_t ac = displacement_between (pts[f[0]], pts[f[2]]);
+          displacement_t g = displacement (
+            cross (displacement_value (ab), displacement_value (ac)));
+          const displacement_t cent =
+            (displacement_between (pf.centre, pts[f[0]]) +
+             displacement_between (pf.centre, pts[f[1]]) +
+             displacement_between (pf.centre, pts[f[2]])) *
+            (1.0f / 3.0f);
+          if (dot (displacement_value (g), displacement_value (cent)) < 0.0f)
+            g = g * -1.0f;
+          accum_n[f[0]] = accum_n[f[0]] + g;
+          accum_n[f[1]] = accum_n[f[1]] + g;
+          accum_n[f[2]] = accum_n[f[2]] + g;
+        }
+
+        std::array<std::uint16_t, 42> v {};
+        for (std::size_t i = 0; i < vert_count; ++i) {
+          const direction_t local_n =
+            safe_direction (displacement_value (accum_n[i]));
+          const direction_t env_n =
+            direction_of (displacement_between (bp.crown_core, pts[i]));
+          const direction_t n =
+            blend_directions (local_n, env_n, 0.46f * blend_weight[one]);
+          const proportion_t crown_h = share_of (
+            height_of (pts[i]) - bp.crown_y0, bp.crown_y1 - bp.crown_y0);
+          const proportion_t ao =
+            volumetric_ao (pts[i], n, bp, puff_index, true);
+          v[i] = emit (pts[i],
+                       n,
+                       ao,
+                       cs,
+                       crown_h,
+                       pf.flutter,
+                       TreePart::foliage,
+                       RadialFrame::crown_radius);
+        }
+        for (std::size_t fi = 0; fi < face_count; ++fi) {
+          const auto& f = sub_f[fi];
           tri (v[f[0]],
                v[f[1]],
                v[f[2]],
                centroid_offset (v[f[0]], v[f[1]], v[f[2]], pf.centre));
+        }
       }
 
       void emit_spruce_frond (const SpruceFrondSpec& fr,
                               std::size_t owner_tag,
                               scale_factor_t width_boost,
                               scale_factor_t thick_boost,
-                              int stations) {
+                              int stations,
+                              bool rich_section) {
         const direction_t dir = horizontal_direction (fr.azimuth);
         const Vec3 dv = direction_value (dir);
         const direction_t side = unit_direction (Vec3 (-dv[2], 0.0f, dv[0]));
@@ -1584,6 +1868,113 @@ namespace moppe::render {
 
         const std::uint16_t root_v =
           emit_v (spine (zero_share), unit_direction (dv * -1.0f), zero_share);
+        const Vec3 sv = direction_value (side);
+        const Vec3 uv = direction_value (up);
+        const radians_t seed_phase =
+          fr.clump_seed.numerical_value_in (one) * tau;
+
+        if (rich_section) {
+          std::vector<std::array<std::uint16_t, 6>> rings;
+          rings.reserve (stations);
+          for (int s = 1; s <= stations; ++s) {
+            const proportion_t t =
+              (float (s) / float (stations + 1)) * proportion[one];
+            const position_t c = spine (t);
+            const proportion_t env =
+              sin (share_power (t, 0.66f).numerical_value_in (one) * half_turn) *
+              proportion[one];
+            const scale_factor_t r_ser =
+              (1.0f + 0.22f * sin (float (s) * 2.55f * u::rad + seed_phase)) *
+              scale_factor[one];
+            const scale_factor_t l_ser =
+              (1.0f + 0.22f * sin (float (s) * 2.55f * u::rad + seed_phase +
+                                   1.7f * u::rad)) *
+              scale_factor[one];
+            const scale_factor_t ridge =
+              (0.78f + 0.16f * cos (float (s) * 2.1f * u::rad + seed_phase)) *
+              scale_factor[one];
+            const meters_t w_base =
+              width * (0.34f + 0.78f * env.numerical_value_in (one));
+            const meters_t w_r = w_base * r_ser.numerical_value_in (one);
+            const meters_t w_l = w_base * l_ser.numerical_value_in (one);
+            const meters_t th =
+              thickness * (0.42f + 0.64f * env.numerical_value_in (one));
+            const meters_t curtain =
+              fr.droop * (0.16f * env.numerical_value_in (one));
+
+            rings.push_back (
+              { emit_v (
+                  offset_point (c,
+                                along (up, th * ridge.numerical_value_in (one))),
+                        safe_direction (uv * 0.88f + dv * 0.42f),
+                        t),
+                emit_v (
+                  offset_point (c,
+                                along (side, w_r * 0.60f) +
+                                  along (up, th * 0.24f)),
+                  safe_direction (sv * 0.54f + uv * 0.70f + dv * 0.36f),
+                  t),
+                emit_v (
+                  offset_point (c,
+                                along (side, w_r) +
+                                  along (up, -th * 0.34f - curtain)),
+                  safe_direction (sv * 0.86f + uv * 0.12f + dv * 0.32f),
+                  t),
+                emit_v (offset_point (c, along (up, -th * 0.64f)),
+                        safe_direction (uv * -0.88f + dv * 0.28f),
+                        t),
+                emit_v (
+                  offset_point (c,
+                                along (side, -w_l) +
+                                  along (up, -th * 0.34f - curtain)),
+                  safe_direction (sv * -0.86f + uv * 0.12f + dv * 0.32f),
+                  t),
+                emit_v (
+                  offset_point (c,
+                                along (side, -w_l * 0.60f) +
+                                  along (up, th * 0.24f)),
+                  safe_direction (sv * -0.54f + uv * 0.70f + dv * 0.36f),
+                  t) });
+          }
+
+          const std::uint16_t tip_v =
+            emit_v (spine (whole_share),
+                    safe_direction (dv * 0.75f + Vec3 (0.0f, 0.66f, 0.0f)),
+                    whole_share);
+
+          const position_t c0 =
+            spine ((0.5f / float (stations + 1)) * proportion[one]);
+          for (int k = 0; k < 6; ++k) {
+            const int kn = (k + 1) % 6;
+            tri (root_v,
+                 rings[0][kn],
+                 rings[0][k],
+                 centroid_offset (root_v, rings[0][kn], rings[0][k], c0));
+          }
+          for (int s = 0; s + 1 < stations; ++s) {
+            const position_t cm = spine (
+              ((float (s) + 1.5f) / float (stations + 1)) * proportion[one]);
+            for (int k = 0; k < 6; ++k) {
+              const int kn = (k + 1) % 6;
+              const std::uint16_t a = rings[s][k], b = rings[s][kn];
+              const std::uint16_t c = rings[s + 1][k], d = rings[s + 1][kn];
+              tri (a, b, c, centroid_offset (a, b, c, cm));
+              tri (b, d, c, centroid_offset (b, d, c, cm));
+            }
+          }
+          const auto& last = rings.back ();
+          const position_t ce = spine (
+            ((float (stations) + 0.5f) / float (stations + 1)) *
+            proportion[one]);
+          for (int k = 0; k < 6; ++k) {
+            const int kn = (k + 1) % 6;
+            tri (last[k],
+                 last[kn],
+                 tip_v,
+                 centroid_offset (last[k], last[kn], tip_v, ce));
+          }
+          return;
+        }
 
         std::vector<std::array<std::uint16_t, 4>> rings;
         rings.reserve (stations);
@@ -1595,17 +1986,13 @@ namespace moppe::render {
             sin (share_power (t, 0.68f).numerical_value_in (one) * half_turn) *
             proportion[one];
           const scale_factor_t scallop =
-            (1.0f +
-             0.18f * sin (float (s) * 2.4f * u::rad +
-                          fr.clump_seed.numerical_value_in (one) * tau)) *
+            (1.0f + 0.18f * sin (float (s) * 2.4f * u::rad + seed_phase)) *
             scale_factor[one];
           const meters_t w =
             width * ((0.35f + 0.78f * env.numerical_value_in (one)) *
                      scallop.numerical_value_in (one));
           const meters_t th =
             thickness * (0.45f + 0.65f * env.numerical_value_in (one));
-          const Vec3 sv = direction_value (side);
-          const Vec3 uv = direction_value (up);
 
           rings.push_back (
             { emit_v (offset_point (c, along (up, th * 0.85f)),
@@ -1675,13 +2062,15 @@ namespace moppe::render {
 
         const std::size_t keep_fronds =
           std::min (bp.frond_counts[detail], bp.fronds.size ());
-        const int stations = detail == 2 ? 3 : (detail == 1 ? 2 : 1);
+        const int stations = detail == 2 ? 5 : (detail == 1 ? 2 : 1);
+        const bool rich_section = (detail == 2);
         for (std::size_t i = 0; i < keep_fronds; ++i)
           emit_spruce_frond (bp.fronds[i],
                              bp.puffs.size () + i,
                              bp.frond_width_boosts[detail],
                              bp.frond_thick_boosts[detail],
-                             stations);
+                             stations,
+                             rich_section);
       }
     };
   }
@@ -1722,8 +2111,8 @@ namespace moppe::render {
     TreeArchetypeLibrary lib;
     lib.variants = variants;
     lib.tiers = tiers;
-    lib.vertices.reserve (12000);
-    lib.indices.reserve (64000);
+    lib.vertices.reserve (36000);
+    lib.indices.reserve (190000);
     lib.slices.resize (std::size_t (forest_species_count) * variants * tiers);
 
     for (const ForestSpecies species : all_species) {
