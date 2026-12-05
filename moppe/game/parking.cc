@@ -19,11 +19,6 @@ namespace moppe::game {
       return at + quantity_cast<isq::position_vector> (by);
     }
 
-    // How high `at` stands.
-    meters_t y_of (const position_t& at) {
-      return position_value (at)[1] * u::m;
-    }
-
     // `way` on the level, or `otherwise` where it stands near upright.
     direction_t on_the_level (Vec3 way, const Vec3& otherwise) {
       way[1] = 0.0f;

@@ -38,17 +38,21 @@ namespace moppe::game {
     // also sends a point that rounds up to the period back to zero).
     plan_position_t post_wrap (const plan_position_t& at,
                                const plan_extent_t& period) {
-      const Vec2& p = plan_value (at);
-      const Vec2& n = plan_value (period);
-      return plan_position (p.x () - n.x () * std::floor (p.x () / n.x ()),
-                            p.z () - n.z () * std::floor (p.z () / n.z ()));
+      const meters_t px = x_of (at);
+      const meters_t pz = z_of (at);
+      const meters_t nx = x_of (period);
+      const meters_t nz = z_of (period);
+      return plan_position (
+        px - nx * std::floor ((px / nx).numerical_value_in (one)),
+        pz - nz * std::floor ((pz / nz).numerical_value_in (one)));
     }
 
     // How far a plan step reaches, as std::hypot measures it (which
     // rounds otherwise than cr::hypot).
     meters_t reach_of (const plan_displacement_t& step) {
-      const Vec2& d = plan_value (step);
-      return std::hypot (d.x (), d.z ()) * u::m;
+      return std::hypot (meters_value (x_of (step)),
+                         meters_value (z_of (step))) *
+             u::m;
     }
 
     struct PostLine {
@@ -97,38 +101,37 @@ namespace moppe::game {
     const auto point_at = [&] (const PostLine& line, float at) {
       const std::size_t i =
         std::min (static_cast<std::size_t> (at), line.points.size () - 2);
-      const float t = at - static_cast<float> (i);
-      const Vec2& p = plan_value (line.points[i]);
-      const Vec2 d = plan_value (
-        terrain::torus_offset (line.points[i], line.points[i + 1], period));
-      return post_wrap (
-        plan_position (p.x () + t * d.x (), p.z () + t * d.z ()), period);
+      const proportion_t t = (at - static_cast<float> (i)) * proportion[one];
+      const plan_displacement_t d =
+        terrain::torus_offset (line.points[i], line.points[i + 1], period);
+      return post_wrap (line.points[i] + d * t.numerical_value_in (one),
+                        period);
     };
     const auto metres_at = [&] (const PostLine& line, float at) {
       const std::size_t i =
         std::min (static_cast<std::size_t> (at), line.points.size () - 2);
-      const float t = at - static_cast<float> (i);
-      return line.along[i] + t * (line.along[i + 1] - line.along[i]);
+      const proportion_t t = (at - static_cast<float> (i)) * proportion[one];
+      return line.along[i] +
+             t.numerical_value_in (one) * (line.along[i + 1] - line.along[i]);
     };
     // The nearest point of a line to a point: its fractional index and
     // how far off it is.
     const auto nearest = [&] (const PostLine& line, const plan_position_t& at) {
       std::pair<float, meters_t> best { 0.0f, k_infinite };
       for (std::size_t i = 0; i + 1 < line.points.size (); ++i) {
-        const Vec2 a =
-          plan_value (terrain::torus_offset (line.points[i], at, period));
-        const Vec2 s = plan_value (
-          terrain::torus_offset (line.points[i], line.points[i + 1], period));
-        const float length2 = s.x () * s.x () + s.z () * s.z ();
-        const float t =
-          length2 > 0.0f
-            ? std::clamp (
-                (a.x () * s.x () + a.z () * s.z ()) / length2, 0.0f, 1.0f)
-            : 0.0f;
-        const meters_t off =
-          std::hypot (a.x () - t * s.x (), a.z () - t * s.z ()) * u::m;
+        const plan_displacement_t a =
+          terrain::torus_offset (line.points[i], at, period);
+        const plan_displacement_t s =
+          terrain::torus_offset (line.points[i], line.points[i + 1], period);
+        const square_meters_t len2 = dot (s, s);
+        const proportion_t t = len2 > 0.0f * u::m * u::m
+                                 ? std::clamp (proportion_t (dot (a, s) / len2),
+                                               0.0f * proportion[one],
+                                               1.0f * proportion[one])
+                                 : 0.0f * proportion[one];
+        const meters_t off = reach_of (a - s * t.numerical_value_in (one));
         if (off < best.second)
-          best = { static_cast<float> (i) + t, off };
+          best = { static_cast<float> (i) + t.numerical_value_in (one), off };
       }
       return best;
     };
@@ -246,11 +249,13 @@ namespace moppe::game {
             at += 0.25f * sign;
           }
           at = std::clamp (at, from, to);
-          const Vec2 d = plan_value (terrain::torus_offset (
-            point_at (line, start), point_at (line, at), period));
-          const float n = std::hypot (d.x (), d.z ());
-          return plan_unit_direction (n > 1e-4f ? Vec2 (d.x () / n, d.z () / n)
-                                                : Vec2 (1.0f, 0.0f));
+          const plan_displacement_t d = terrain::torus_offset (
+            point_at (line, start), point_at (line, at), period);
+          const meters_t n = reach_of (d);
+          return plan_unit_direction (
+            n > 1e-4f * u::m ? Vec2 ((x_of (d) / n).numerical_value_in (one),
+                                     (z_of (d) / n).numerical_value_in (one))
+                             : Vec2 (1.0f, 0.0f));
         };
         edge.a_way = heading (from, 1.0f);
         edge.b_way = heading (to, -1.0f);
@@ -340,8 +345,9 @@ namespace moppe::game {
       std::vector<radians_t> angles;
       for (const std::size_t e : ways) {
         const PostEdge& edge = edges[e];
-        const Vec2& way = plan_value (edge.a == n ? edge.a_way : edge.b_way);
-        angles.push_back (std::atan2 (way.z (), way.x ()) * u::rad);
+        const plan_direction_t way = edge.a == n ? edge.a_way : edge.b_way;
+        angles.push_back (
+          std::atan2 (plan_value (way).z (), plan_value (way).x ()) * u::rad);
       }
       std::ranges::sort (angles);
       radians_t widest = -1.0f * u::rad, middle = radians_t::zero ();
@@ -374,27 +380,27 @@ namespace moppe::game {
     // F5): an arrow, its tip a right-angled chevron, with a border inset
     // along its edge and letters whose capitals stand some 45% of its
     // height. Each is as long as its lettering wants.
-    constexpr float k_board_height = 0.25f;
-    constexpr float k_board_tip = 0.125f;
-    constexpr float k_board_thickness = 0.026f;
-    constexpr float k_board_step = 0.29f;
-    constexpr float k_post_half = 0.06f;
-    constexpr float k_post_top = 2.5f;
+    constexpr meters_t k_board_height = 0.25f * u::m;
+    constexpr meters_t k_board_tip = 0.125f * u::m;
+    constexpr meters_t k_board_thickness = 0.026f * u::m;
+    constexpr meters_t k_board_step = 0.29f * u::m;
+    constexpr meters_t k_post_half = 0.06f * u::m;
+    constexpr meters_t k_post_top = 2.5f * u::m;
     constexpr int k_most_boards = 6;
     // The lettering's em, the room it keeps from either end (the back of
     // the board reads the other way along it, so both ends are a tip's
     // and a margin's), and between the name and the distance.
-    constexpr float k_letter_em = 0.155f;
-    constexpr float k_margin = 0.055f;
-    constexpr float k_gap = 0.09f;
-    constexpr float k_shortest_board = 0.8f;
-    constexpr float k_longest_board = 2.0f;
+    constexpr meters_t k_letter_em = 0.155f * u::m;
+    constexpr meters_t k_margin = 0.055f * u::m;
+    constexpr meters_t k_gap = 0.09f * u::m;
+    constexpr meters_t k_shortest_board = 0.8f * u::m;
+    constexpr meters_t k_longest_board = 2.0f * u::m;
     // The paint stands this far proud of the face, so that it is never
     // behind it.
-    constexpr float k_paint_m = 0.002f;
+    constexpr meters_t k_paint_m = 0.002f * u::m;
     // The painted border's band, in from the board's edge.
-    constexpr float k_border_outer_m = 0.011f;
-    constexpr float k_border_inner_m = 0.024f;
+    constexpr meters_t k_border_outer_m = 0.011f * u::m;
+    constexpr meters_t k_border_inner_m = 0.024f * u::m;
 
     struct BoardPaint {
       DisplayColor board, letters, edge;
@@ -419,7 +425,7 @@ namespace moppe::game {
 
     render::TextStyle letter_style (const DisplayColor& ink) {
       render::TextStyle style;
-      style.size = k_letter_em;
+      style.size = meters_value (k_letter_em);
       style.red = ink.red;
       style.green = ink.green;
       style.blue = ink.blue;
@@ -428,15 +434,17 @@ namespace moppe::game {
 
     // How long a board must be to carry its name and distance, to a
     // twentieth of a metre, so that boards share their borders' shapes.
-    float board_length (const render::Font& font,
-                        const std::string& name,
-                        const std::string& distance) {
+    meters_t board_length (const render::Font& font,
+                           const std::string& name,
+                           const std::string& distance) {
       const render::TextStyle style = letter_style ({});
-      const float wanted = 2.0f * (k_board_tip + k_margin) +
-                           font.measure (name, style) + k_gap +
-                           font.measure (distance, style);
-      return std::clamp (
-        std::ceil (wanted * 20.0f) / 20.0f, k_shortest_board, k_longest_board);
+      const meters_t wanted = 2.0f * (k_board_tip + k_margin) +
+                              font.measure (name, style) * u::m + k_gap +
+                              font.measure (distance, style) * u::m;
+      return std::clamp (std::ceil (meters_value (wanted) * 20.0f) / 20.0f *
+                           u::m,
+                         k_shortest_board,
+                         k_longest_board);
     }
 
     // One face's lettering in its own plane, in millimetres along the
@@ -450,22 +458,26 @@ namespace moppe::game {
                        const std::string& name,
                        const std::string& distance,
                        const DisplayColor& ink,
-                       float length) {
+                       meters_t length) {
       render::TextStyle style = letter_style (ink);
       style.size *= 1000.0f;
-      const float pad = 1000.0f * (k_board_tip + k_margin);
-      const float room = 1000.0f * length - 2.0f * pad;
-      const float wanted = font.measure (name, style) + 1000.0f * k_gap +
-                           font.measure (distance, style);
+      const meters_t pad = k_board_tip + k_margin;
+      const meters_t room = length - 2.0f * pad;
+      const meters_t wanted = font.measure (name, style) * 0.001f * u::m +
+                              k_gap +
+                              font.measure (distance, style) * 0.001f * u::m;
       if (wanted > room)
-        style.size *= room / wanted;
-      length *= 1000.0f;
-      const float baseline =
-        0.5f * (1000.0f * k_board_height + font.cap_height (style.size));
-      font.draw (text, pad, baseline, name, style);
+        style.size *= (room / wanted).numerical_value_in (one);
+      const meters_t baseline =
+        0.5f * (k_board_height + font.cap_height (style.size) * 0.001f * u::m);
       font.draw (text,
-                 length - pad,
-                 baseline,
+                 pad.numerical_value_in (si::milli<si::metre>),
+                 baseline.numerical_value_in (si::milli<si::metre>),
+                 name,
+                 style);
+      font.draw (text,
+                 (length - pad).numerical_value_in (si::milli<si::metre>),
+                 baseline.numerical_value_in (si::milli<si::metre>),
                  distance,
                  style,
                  render::TextAlign::Right);
@@ -473,40 +485,55 @@ namespace moppe::game {
 
     // A board's edge, counterclockwise from the bottom corner at the
     // post, in metres out along the arm and up from its middle line.
-    std::array<render::OutlinePoint, 5> board_edge (float length) {
-      const float h = 0.5f * k_board_height;
-      const float shoulder = length - k_board_tip;
+    std::array<render::OutlinePoint, 5> board_edge (meters_t length) {
+      const meters_t h = 0.5f * k_board_height;
+      const meters_t shoulder = length - k_board_tip;
       return { {
-        { 0.0f, -h },
-        { shoulder, -h },
-        { length, 0.0f },
-        { shoulder, h },
-        { 0.0f, h },
+        { 0.0f, -meters_value (h) },
+        { meters_value (shoulder), -meters_value (h) },
+        { meters_value (length), 0.0f },
+        { meters_value (shoulder), meters_value (h) },
+        { 0.0f, meters_value (h) },
       } };
     }
 
     // The board's outline moved in by `inset`.
-    render::OutlineContour board_outline (float length, float inset) {
+    render::OutlineContour board_outline (meters_t length, meters_t inset) {
       const std::array<render::OutlinePoint, 5> edge = board_edge (length);
+      struct InsetLine {
+        meters_t px, py;
+        proportion_t dx, dy;
+      };
       // Each side moved inward, to its left, and its ends where it meets
       // its neighbours.
-      const auto side =
-        [&] (int k, float& px, float& py, float& dx, float& dy) {
-          const render::OutlinePoint a = edge[k], b = edge[(k + 1) % 5];
-          const float span = std::hypot (b.x - a.x, b.y - a.y);
-          dx = (b.x - a.x) / span;
-          dy = (b.y - a.y) / span;
-          px = a.x - dy * inset;
-          py = a.y + dx * inset;
-        };
+      const auto side = [&] (int k) -> InsetLine {
+        const render::OutlinePoint a = edge[k], b = edge[(k + 1) % 5];
+        const meters_t ax = a.x * u::m, ay = a.y * u::m;
+        const meters_t dx_m = (b.x - a.x) * u::m;
+        const meters_t dy_m = (b.y - a.y) * u::m;
+        const meters_t span = libm::hypot (dx_m, dy_m);
+        const proportion_t dx =
+          (dx_m / span).numerical_value_in (one) * proportion[one];
+        const proportion_t dy =
+          (dy_m / span).numerical_value_in (one) * proportion[one];
+        return { ax - inset * dy.numerical_value_in (one),
+                 ay + inset * dx.numerical_value_in (one),
+                 dx,
+                 dy };
+      };
       std::array<render::OutlinePoint, 5> corner;
       for (int k = 0; k < 5; ++k) {
-        float ax, ay, adx, ady, bx, by, bdx, bdy;
-        side ((k + 4) % 5, ax, ay, adx, ady);
-        side (k, bx, by, bdx, bdy);
-        const float t =
-          ((bx - ax) * bdy - (by - ay) * bdx) / (adx * bdy - ady * bdx);
-        corner[k] = { ax + adx * t, ay + ady * t };
+        const InsetLine a = side ((k + 4) % 5);
+        const InsetLine b = side (k);
+        const meters_t t =
+          ((b.px - a.px) * b.dy.numerical_value_in (one) -
+           (b.py - a.py) * b.dx.numerical_value_in (one)) /
+          (a.dx.numerical_value_in (one) * b.dy.numerical_value_in (one) -
+           a.dy.numerical_value_in (one) * b.dx.numerical_value_in (one));
+        corner[k] = {
+          meters_value (a.px + t * a.dx.numerical_value_in (one)),
+          meters_value (a.py + t * a.dy.numerical_value_in (one)),
+        };
       }
       render::OutlineContour contour;
       for (int k = 0; k < 5; ++k)
@@ -518,7 +545,7 @@ namespace moppe::game {
     // The painted border, a band round the board's edge, as one Slug
     // shape: the outline in, with a hole a little further in.
     render::SlugGlyph board_border (render::SlugAtlasBuilder& builder,
-                                    float length) {
+                                    meters_t length) {
       render::OutlineContour hole;
       for (const render::OutlineCurve& c :
            board_outline (length, k_border_inner_m) | std::views::reverse)
@@ -529,26 +556,31 @@ namespace moppe::game {
       return builder.add (contours);
     }
 
+    position_t shift (const position_t& at, const displacement_t& by) {
+      return at + quantity_cast<isq::position_vector> (by);
+    }
+
     void post_facet (render::DrawList& dl,
-                     const Vec3& normal,
-                     const Vec3& a,
-                     const Vec3& b,
-                     const Vec3& c) {
-      dl.normal (normal);
-      dl.vertex (a);
-      dl.vertex (b);
-      dl.vertex (c);
+                     const direction_t& normal,
+                     const position_t& a,
+                     const position_t& b,
+                     const position_t& c) {
+      dl.normal (direction_value (normal));
+      dl.vertex (position_value (a));
+      dl.vertex (position_value (b));
+      dl.vertex (position_value (c));
     }
 
     void post_quad (render::DrawList& dl,
-                    const Vec3& a,
-                    const Vec3& b,
-                    const Vec3& c,
-                    const Vec3& d) {
-      Vec3 n = cross (b - a, c - a);
-      if (length2 (n) < 1e-12f)
+                    const position_t& a,
+                    const position_t& b,
+                    const position_t& c,
+                    const position_t& d) {
+      const Vec3 raw = cross (position_value (b) - position_value (a),
+                              position_value (c) - position_value (a));
+      if (length2 (raw) < 1e-12f)
         return;
-      n = normalized (n);
+      const direction_t n = unit_direction (normalized (raw));
       post_facet (dl, n, a, b, c);
       post_facet (dl, n, a, c, d);
     }
@@ -567,11 +599,13 @@ namespace moppe::game {
       const Fingerpost::Board* board;
       int row;
       std::string name, distance;
-      float length = 0.0f;
-      Vec3 middle, along, face;
+      meters_t length = 0.0f * u::m;
+      position_t middle {};
+      direction_t along_dir = unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+      direction_t face = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
     };
     std::vector<Placed> placed;
-    const Vec3 up (0, 1, 0);
+    const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
     for (const Fingerpost& post : posts) {
       int row = 0;
       const position_t foot = terrain::at_elevation (post.at, ground (post.at));
@@ -586,13 +620,17 @@ namespace moppe::game {
           p.name = names[p.board->place];
           p.distance = fingerpost_distance (p.board->distance);
           p.length = board_length (font, p.name, p.distance);
-          p.along = lift (plan_value (arm.direction));
+          p.along_dir = unit_direction (lift (plan_value (arm.direction)));
           // To the left of the way the arm points: the face whose reader
           // sees the tip on the right.
-          p.face = Vec3 (-p.along[2], 0.0f, p.along[0]);
-          p.middle = position_value (foot) +
-                     up * (k_post_top - 0.2f -
-                           k_board_step * static_cast<float> (p.row));
+          p.face = unit_direction (Vec3 (-direction_value (p.along_dir)[2],
+                                         0.0f,
+                                         direction_value (p.along_dir)[0]));
+          p.middle =
+            shift (foot,
+                   along (up,
+                          k_post_top - 0.2f * u::m -
+                            k_board_step * static_cast<float> (p.row)));
           placed.push_back (std::move (p));
         }
     }
@@ -611,26 +649,29 @@ namespace moppe::game {
       const std::array<render::OutlinePoint, 5> edge = board_edge (p.length);
       // A point of the board, a metres out from the post and b up from
       // its middle line, on the side `side` of its middle plane.
-      const auto at = [&] (const render::OutlinePoint& e, float side) {
-        return p.middle + p.along * (k_post_half + e.x) + up * e.y +
-               p.face * (side * 0.5f * k_board_thickness);
+      const auto at = [&] (const render::OutlinePoint& e, int side) {
+        return shift (
+          p.middle,
+          along (p.along_dir, k_post_half + e.x * u::m) +
+            along (up, e.y * u::m) +
+            along (p.face,
+                   static_cast<float> (side) * 0.5f * k_board_thickness));
       };
       dl.color (paint.board, 1.0f);
-      for (const float side : { 1.0f, -1.0f }) {
-        dl.normal (p.face * side);
+      for (const int side : { 1, -1 }) {
+        dl.normal (direction_value (side > 0 ? p.face : -p.face));
         // A fan from the corner at the post, wound to face out.
         for (int k = 1; k + 1 < 5; ++k) {
-          dl.vertex (at (edge[0], side));
-          dl.vertex (at (edge[side > 0.0f ? k : k + 1], side));
-          dl.vertex (at (edge[side > 0.0f ? k + 1 : k], side));
+          dl.vertex (position_value (at (edge[0], side)));
+          dl.vertex (position_value (at (edge[side > 0 ? k : k + 1], side)));
+          dl.vertex (position_value (at (edge[side > 0 ? k + 1 : k], side)));
         }
       }
       dl.color (paint.edge, 1.0f);
       for (int k = 0; k < 5; ++k) {
         const render::OutlinePoint& a = edge[k];
         const render::OutlinePoint& b = edge[(k + 1) % 5];
-        post_quad (
-          dl, at (a, -1.0f), at (b, -1.0f), at (b, 1.0f), at (a, 1.0f));
+        post_quad (dl, at (a, -1), at (b, -1), at (b, 1), at (a, 1));
       }
     }
     dl.end ();
@@ -640,23 +681,32 @@ namespace moppe::game {
     // is one run.
     for (const Placed& p : placed) {
       const DisplayColor ink = board_paint (*p.arm).letters;
-      for (const float side : { 1.0f, -1.0f }) {
-        const Vec3 right = p.along * side;
-        const Vec3 surface =
-          p.middle + p.face * (side * (0.5f * k_board_thickness + k_paint_m));
-        const Vec3 corner =
-          surface +
-          p.along * (side > 0.0f ? k_post_half : k_post_half + p.length) +
-          up * (0.5f * k_board_height);
+      for (const int side : { 1, -1 }) {
+        const direction_t right = side > 0 ? p.along_dir : -p.along_dir;
+        const position_t surface =
+          shift (p.middle,
+                 along (p.face,
+                        static_cast<float> (side) *
+                          (0.5f * k_board_thickness + k_paint_m)));
+        const position_t corner = shift (
+          surface,
+          along (p.along_dir, side > 0 ? k_post_half : k_post_half + p.length) +
+            along (up, 0.5f * k_board_height));
         const std::size_t first = signs.lettering.quads ().size ();
         letter_board (signs.lettering, font, p.name, p.distance, ink, p.length);
-        signs.lettering.place (corner, right * 0.001f, up * 0.001f, first);
+        signs.lettering.place (position_value (corner),
+                               direction_value (right) * 0.001f,
+                               direction_value (up) * 0.001f,
+                               first);
       }
     }
     render::SlugAtlasBuilder shapes;
     std::map<int, render::SlugGlyph> borders;
+    const auto border_key = [] (meters_t len) {
+      return static_cast<int> (std::lround (meters_value (len) * 20.0f));
+    };
     for (const Placed& p : placed) {
-      const int key = static_cast<int> (std::lround (p.length * 20.0f));
+      const int key = border_key (p.length);
       if (!borders.contains (key))
         borders[key] = board_border (shapes, p.length);
     }
@@ -664,19 +714,21 @@ namespace moppe::game {
       renderer.create_glyph_set (shapes.data ());
     for (const Placed& p : placed) {
       const DisplayColor ink = board_paint (*p.arm).letters;
-      const render::SlugGlyph& border =
-        borders.at (static_cast<int> (std::lround (p.length * 20.0f)));
-      for (const float side : { 1.0f, -1.0f }) {
+      const render::SlugGlyph& border = borders.at (border_key (p.length));
+      for (const int side : { 1, -1 }) {
         // The outline's own frame on either face: out along the arm and
         // up, from the post.
-        const Vec3 origin =
-          p.middle + p.along * k_post_half +
-          p.face * (side * (0.5f * k_board_thickness + k_paint_m));
+        const position_t origin =
+          shift (p.middle,
+                 along (p.along_dir, k_post_half) +
+                   along (p.face,
+                          static_cast<float> (side) *
+                            (0.5f * k_board_thickness + k_paint_m)));
         render::GlyphQuad quad {};
         for (int i = 0; i < 3; ++i) {
-          quad.origin[i] = origin[i];
-          quad.axis_x[i] = p.along[i];
-          quad.axis_y[i] = up[i];
+          quad.origin[i] = position_value (origin)[i];
+          quad.axis_x[i] = direction_value (p.along_dir)[i];
+          quad.axis_y[i] = direction_value (up)[i];
         }
         quad.origin[3] = 1.0f;
         quad.bounds[0] = border.min_x;
@@ -699,33 +751,40 @@ namespace moppe::game {
     dl.color (0.43f, 0.37f, 0.29f, 1.0f);
     for (const Fingerpost& post : posts) {
       // Sunk a little into the ground.
-      const Vec3 foot = position_value (
-        terrain::at_elevation (post.at, ground (post.at) - 0.3f * u::m));
+      const position_t foot =
+        terrain::at_elevation (post.at, ground (post.at) - 0.3f * u::m);
       // Square to the first arm, as it would have been set.
-      const Vec3 e = post.arms.empty ()
-                       ? Vec3 (1, 0, 0)
-                       : lift (plan_value (post.arms.front ().direction));
-      const Vec3 f (-e[2], 0.0f, e[0]);
-      const float top = k_post_top + 0.3f;
-      const Vec3 corner[4] = {
-        (e + f) * k_post_half,
-        (f - e) * k_post_half,
-        (-e - f) * k_post_half,
-        (e - f) * k_post_half,
+      const direction_t e =
+        post.arms.empty ()
+          ? unit_direction (Vec3 (1.0f, 0.0f, 0.0f))
+          : unit_direction (lift (plan_value (post.arms.front ().direction)));
+      const direction_t f = unit_direction (
+        Vec3 (-direction_value (e)[2], 0.0f, direction_value (e)[0]));
+      const meters_t top = k_post_top + 0.3f * u::m;
+      const displacement_t corner[4] = {
+        along (e, k_post_half) + along (f, k_post_half),
+        along (f, k_post_half) - along (e, k_post_half),
+        -along (e, k_post_half) - along (f, k_post_half),
+        along (e, k_post_half) - along (f, k_post_half),
       };
+      const displacement_t to_top = along (up, top);
       for (int k = 0; k < 4; ++k) {
-        const Vec3& a = corner[k];
-        const Vec3& b = corner[(k + 1) % 4];
-        post_quad (
-          dl, foot + b, foot + a, foot + a + up * top, foot + b + up * top);
+        const displacement_t& a = corner[k];
+        const displacement_t& b = corner[(k + 1) % 4];
+        post_quad (dl,
+                   shift (foot, b),
+                   shift (foot, a),
+                   shift (foot, a + to_top),
+                   shift (foot, b + to_top));
       }
-      const Vec3 peak = foot + up * (top + 0.07f);
+      const position_t peak = shift (foot, along (up, top + 0.07f * u::m));
       for (int k = 0; k < 4; ++k) {
-        const Vec3 a = foot + up * top + corner[k] * 1.35f;
-        const Vec3 b = foot + up * top + corner[(k + 1) % 4] * 1.35f;
-        Vec3 n = cross (b - peak, a - peak);
+        const position_t a = shift (foot, to_top + corner[k] * 1.35f);
+        const position_t b = shift (foot, to_top + corner[(k + 1) % 4] * 1.35f);
+        const Vec3 n = cross (position_value (b) - position_value (peak),
+                              position_value (a) - position_value (peak));
         if (length2 (n) > 1e-12f)
-          post_facet (dl, normalized (n), peak, b, a);
+          post_facet (dl, unit_direction (normalized (n)), peak, b, a);
       }
     }
     dl.end ();
@@ -733,12 +792,14 @@ namespace moppe::game {
   }
 
   std::string fingerpost_distance (meters_t distance) {
-    const float metres = meters_value (distance);
-    if (metres < 1000.0f)
-      return std::to_string (
-               static_cast<int> (std::lround (metres / 10.0f) * 10)) +
+    if (distance < 1000.0f * u::m)
+      return std::to_string (static_cast<int> (
+               std::lround (
+                 (distance / (10.0f * u::m)).numerical_value_in (one)) *
+               10)) +
              " m";
-    const long tenths = std::lround (metres / 100.0f);
+    const long tenths =
+      std::lround ((distance / (100.0f * u::m)).numerical_value_in (one));
     return std::to_string (tenths / 10) + "," + std::to_string (tenths % 10);
   }
 

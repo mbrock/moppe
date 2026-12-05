@@ -47,30 +47,30 @@ namespace moppe {
       std::uniform_real_distribution<float> u (0.0f, 1.0f);
       m_period = plan_extent (surface.domain ().period_x (),
                               surface.domain ().period_z ());
-      const Vec2& size = plan_value (m_period);
+      const meters_t period_x = x_of (m_period);
+      const meters_t period_z = z_of (m_period);
       m_collected = 0;
 
       m_stars.clear ();
       while ((int)m_stars.size () < count) {
-        Vec3 at;
-        at[0] = size.x () * u (rng);
-        at[2] = size.z () * u (rng);
+        const plan_position_t spot =
+          plan_position (period_x * u (rng), period_z * u (rng));
 
         const meters_t ground =
           terrain::surface_elevation_value (
             spatial::sample<terrain::surface_elevation> (
-              surface, moppe::position (Vec3 (at[0], 0.0f, at[2])))) *
+              surface, at_height (spot, 0.0f * moppe::u::m))) *
           moppe::u::m;
         if (ground < params.water_level + 2.0f * moppe::u::m)
           continue; // land only
 
         // Every fourth star hangs high up: jump-jet territory
-        bool high = (m_stars.size () % 4 == 0);
+        const bool high = (m_stars.size () % 4 == 0);
         const meters_t lift =
           high ? (14.0f + 8.0f * u (rng)) * moppe::u::m : 2.5f * moppe::u::m;
-        at[1] = meters_value (ground + lift);
-        Star s { .home = moppe::position (at),
-                 .pos = moppe::position (at),
+        const position_t at = at_height (spot, ground + lift);
+        Star s { .home = at,
+                 .pos = at,
                  .phase = 360.0f * u (rng) * moppe::u::deg,
                  .respawn = 0.0f * moppe::u::s };
         m_stars.push_back (s);
@@ -80,10 +80,16 @@ namespace moppe {
     int Stars::update (const position_t& vehicle_at,
                        play_time_t,
                        seconds_t interval) {
-      const float dt = seconds_value (interval);
-      // The pull's arithmetic runs lane by lane on the plain metres.
-      const Vec3& vehicle_pos = position_value (vehicle_at);
-      const Vec2& period = plan_value (m_period);
+      const meters_t period_x = x_of (m_period);
+      const meters_t period_z = z_of (m_period);
+      const auto wrapped_delta = [&] (const position_t& star_at) {
+        const displacement_t raw =
+          quantity_cast<isq::displacement> (star_at - vehicle_at);
+        return displacement (
+          terrain::minimum_image_delta (x_of (raw), period_x),
+          y_of (raw),
+          terrain::minimum_image_delta (z_of (raw), period_z));
+      };
       int picked = 0;
       for (size_t i = 0; i < m_stars.size (); ++i) {
         Star& s = m_stars[i];
@@ -93,43 +99,47 @@ namespace moppe {
             s.pos = s.home;
           continue;
         }
-        Vec3& pos = position_value (s.pos);
-        Vec3 delta = pos - vehicle_pos;
-        delta[0] = terrain::minimum_image_delta (delta[0], period.x ());
-        delta[2] = terrain::minimum_image_delta (delta[2], period.z ());
-        const meters_t distance = length (delta) * u::m;
+        displacement_t delta = wrapped_delta (s.pos);
+        const meters_t distance = magnitude (delta);
         if (distance < 22.0f * u::m && distance > 0.001f * u::m) {
           // Once noticed, a star spirals into the rider. Attraction ramps up
           // smoothly at the edge and wins over the orbit near collection.
-          const float pull = 1.0f - meters_value (distance) / 22.0f;
-          const blend_weight_t alpha =
-            smoothing_alpha ((1.2f + 7.0f * pull * pull) / u::s, dt * u::s);
-          Vec3 tangent (-delta[2], 0, delta[0]);
-          if (length2 (tangent) > 0.0001f)
-            normalize (tangent);
-          const speed_t orbit = 4.5f * pull * (1.0f - pull) * (u::m / u::s);
-          pos -= delta * alpha.numerical_value_in (one);
-          pos += tangent * meters_value (orbit * interval);
-          s.phase += dt * (180.0f + 540.0f * pull) * u::deg;
-          delta = pos - vehicle_pos;
-          delta[0] = terrain::minimum_image_delta (delta[0], period.x ());
-          delta[2] = terrain::minimum_image_delta (delta[2], period.z ());
+          const proportion_t pull =
+            (1.0f - (distance / (22.0f * u::m)).numerical_value_in (one)) *
+            proportion[one];
+          const proportion_t one_p = 1.0f * proportion[one];
+          const blend_weight_t alpha = smoothing_alpha (
+            (1.2f + 7.0f * (pull * pull).numerical_value_in (one)) / u::s,
+            interval);
+          const displacement_t tangent_raw =
+            displacement (-z_of (delta), 0.0f * u::m, x_of (delta));
+          const meters_t tangent_len = magnitude (tangent_raw);
+          const displacement_t tangent_step =
+            tangent_len > 0.01f * u::m
+              ? along (direction_of (tangent_raw),
+                       4.5f * (pull * (one_p - pull)).numerical_value_in (one) *
+                         (u::m / u::s) * interval)
+              : displacement (Vec3 ());
+          s.pos = s.pos -
+                  quantity_cast<isq::position_vector> (
+                    delta * alpha.numerical_value_in (one)) +
+                  quantity_cast<isq::position_vector> (tangent_step);
+          s.phase +=
+            interval *
+            ((180.0f + 540.0f * pull.numerical_value_in (one)) * u::deg / u::s);
+          delta = wrapped_delta (s.pos);
         }
-        if (length2 (delta) < 3.0f * 3.0f) {
+        if (magnitude (delta) < 3.0f * u::m) {
           s.respawn = 60.0f * u::s; // comes back later
           ++m_collected;
           ++picked;
-          m_last_pos = position (vehicle_pos + delta);
+          m_last_pos = vehicle_at + quantity_cast<isq::position_vector> (delta);
         }
       }
       return picked;
     }
 
     void Stars::render (render::Renderer& r, const FrameEnv& env) {
-      const Vec3& cam = position_value (env.camera_pos);
-      const Vec2& period = plan_value (m_period);
-      const float time = seconds_value (env.time);
-
       // One shared ring-and-core mesh and one halo mesh, baked on the
       // first frame; each visible star is then just two draw calls.
       if (!m_body) {
@@ -156,34 +166,46 @@ namespace moppe {
         m_halo = r.create_mesh (dl);
       }
 
-      const Vec3 y_axis (0, 1, 0), x_axis (1, 0, 0);
+      const direction_t y_axis = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+      const direction_t x_axis = unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+      constexpr meters_t draw_range = 900.0f * u::m;
+      constexpr auto bob_rate = 2.0f * u::rad / u::s;
+      constexpr auto spin_y_rate = 150.0f * u::deg / u::s;
+      constexpr auto spin_x_rate = 95.0f * u::deg / u::s;
       for (size_t i = 0; i < m_stars.size (); ++i) {
         const Star& s = m_stars[i];
-        if (s.respawn > 0)
+        if (s.respawn > 0.0f * u::s)
           continue;
 
-        Vec3 position = position_value (s.pos);
-        const float phase = s.phase.numerical_value_in (u::deg);
-        position[0] = terrain::nearest_image (position[0], cam[0], period.x ());
-        position[2] = terrain::nearest_image (position[2], cam[2], period.z ());
-        const float dx = cam[0] - position[0], dz = cam[2] - position[2];
-        if (dx * dx + dz * dz > 900.0f * 900.0f)
+        const position_t star_at =
+          terrain::nearest_image (s.pos, env.camera_pos, m_period);
+        const plan_displacement_t to_cam =
+          plan (env.camera_pos) - plan (star_at);
+        if (dot (to_cam, to_cam) > draw_range * draw_range)
           continue;
 
-        const Mat4 place = Mat4::translation (
-          Vec3 (position[0],
-                position[1] + 0.35f * std::sin (time * 2.0f + phase),
-                position[2]));
+        const radians_t bob_phase =
+          env.time * bob_rate + s.phase.numerical_value_in (u::deg) * u::rad;
+        const position_t bobbed =
+          star_at +
+          quantity_cast<isq::position_vector> (displacement (
+            0.0f * u::m, 0.35f * u::m * libm::sin (bob_phase), 0.0f * u::m));
+        const Mat4 place = Mat4::translation (position_value (bobbed));
+        r.draw_mesh (*m_body,
+                     place *
+                       Mat4::rotation (env.time * spin_y_rate + s.phase,
+                                       direction_value (y_axis)) *
+                       Mat4::rotation (env.time * spin_x_rate + 0.7f * s.phase,
+                                       direction_value (x_axis)),
+                     0x100000 + i * 2);
+
+        const scale_factor_t pulse =
+          (1.0f + 0.15f * libm::sin (bob_phase)) * scale_factor[one];
+        const Vec3 pulse_vec (pulse.numerical_value_in (one),
+                              pulse.numerical_value_in (one),
+                              pulse.numerical_value_in (one));
         r.draw_mesh (
-          *m_body,
-          place * Mat4::rotation ((time * 150.0f + phase) * u::deg, y_axis) *
-            Mat4::rotation ((time * 95.0f + phase * 0.7f) * u::deg, x_axis),
-          0x100000 + i * 2);
-
-        const float pulse = 1.0f + 0.15f * std::sin (time * 2.0f + phase);
-        r.draw_mesh (*m_halo,
-                     place * Mat4::scaling (Vec3 (pulse, pulse, pulse)),
-                     0x100001 + i * 2);
+          *m_halo, place * Mat4::scaling (pulse_vec), 0x100001 + i * 2);
       }
     }
   }

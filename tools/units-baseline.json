@@ -34,20 +34,20 @@
       "escapes": 427
     },
     "Foundations (math & units)": {
-      "share": 60.4,
+      "share": 66.3,
       "files": 9,
-      "typed": 102,
+      "typed": 132,
       "raw_float": 40,
       "raw_vector": 27,
-      "escapes": 61
+      "escapes": 76
     },
     "Game logic": {
-      "share": 89.2,
+      "share": 90.0,
       "files": 74,
-      "typed": 3741,
-      "raw_float": 219,
-      "raw_vector": 236,
-      "escapes": 1900
+      "typed": 3783,
+      "raw_float": 197,
+      "raw_vector": 222,
+      "escapes": 1904
     },
     "HUD & map": {
       "share": 85.4,
@@ -90,12 +90,12 @@
       "escapes": 367
     },
     "Roads & trails": {
-      "share": 84.7,
+      "share": 90.5,
       "files": 10,
-      "typed": 1269,
-      "raw_float": 166,
-      "raw_vector": 63,
-      "escapes": 136
+      "typed": 1355,
+      "raw_float": 113,
+      "raw_vector": 29,
+      "escapes": 200
     },
     "Terrain & world generation": {
       "share": 91.9,
@@ -111,15 +111,15 @@
       "typed": 1062,
       "raw_float": 850,
       "raw_vector": 207,
-      "escapes": 1659
+      "escapes": 1668
     },
     "Vehicles & on-foot body": {
-      "share": 79.7,
+      "share": 82.3,
       "files": 54,
-      "typed": 2725,
-      "raw_float": 243,
-      "raw_vector": 453,
-      "escapes": 891
+      "typed": 2800,
+      "raw_float": 191,
+      "raw_vector": 410,
+      "escapes": 903
     }
   }
 }

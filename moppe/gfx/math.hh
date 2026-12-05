@@ -316,6 +316,11 @@ namespace moppe {
     return value * isq::displacement[si::metre];
   }
 
+  inline displacement_t displacement (meters_t x, meters_t y, meters_t z) {
+    return displacement (
+      Vec3 (meters_value (x), meters_value (y), meters_value (z)));
+  }
+
   inline const Vec3& displacement_value (const displacement_t& value) {
     return value.numerical_value_ref_in (si::metre);
   }
@@ -338,6 +343,11 @@ namespace moppe {
 
   inline velocity_t velocity (const Vec3& value) {
     return value * isq::velocity[si::metre / si::second];
+  }
+
+  inline velocity_t velocity (speed_t vx, speed_t vy, speed_t vz) {
+    return velocity (
+      Vec3 (speed_value (vx), speed_value (vy), speed_value (vz)));
   }
 
   inline spatial_extent_t spatial_extent_in_metres (const Vec3& value) {
@@ -474,7 +484,7 @@ namespace moppe {
     return value.numerical_value_ref_in (one);
   }
 
-  // Each lane as a length: east-west x and north-south z.
+  // Each lane as a length: east-west x, vertical y, and north-south z.
   inline meters_t x_of (const plan_position_t& at) {
     return plan_value (at).x () * si::metre;
   }
@@ -486,6 +496,39 @@ namespace moppe {
   }
   inline meters_t z_of (const plan_displacement_t& d) {
     return plan_value (d).z () * si::metre;
+  }
+  inline meters_t x_of (const plan_extent_t& e) {
+    return plan_value (e).x () * si::metre;
+  }
+  inline meters_t z_of (const plan_extent_t& e) {
+    return plan_value (e).z () * si::metre;
+  }
+  inline meters_t x_of (const position_t& at) {
+    return position_value (at)[0] * si::metre;
+  }
+  inline meters_t y_of (const position_t& at) {
+    return position_value (at)[1] * si::metre;
+  }
+  inline meters_t z_of (const position_t& at) {
+    return position_value (at)[2] * si::metre;
+  }
+  inline meters_t x_of (const displacement_t& d) {
+    return displacement_value (d)[0] * si::metre;
+  }
+  inline meters_t y_of (const displacement_t& d) {
+    return displacement_value (d)[1] * si::metre;
+  }
+  inline meters_t z_of (const displacement_t& d) {
+    return displacement_value (d)[2] * si::metre;
+  }
+  inline speed_t x_of (const velocity_t& v) {
+    return velocity_value (v)[0] * (si::metre / si::second);
+  }
+  inline speed_t y_of (const velocity_t& v) {
+    return velocity_value (v)[1] * (si::metre / si::second);
+  }
+  inline speed_t z_of (const velocity_t& v) {
+    return velocity_value (v)[2] * (si::metre / si::second);
   }
 
   // How far, as a length: sqrt (x * x + z * z), or cr::hypot (x, z) where
