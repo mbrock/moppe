@@ -119,6 +119,8 @@ namespace moppe::game {
   inline constexpr meters_t garage_wall_height = 4.0f * u::m;
   inline constexpr meters_t garage_bay_half_width = 2.25f * u::m;
   inline constexpr meters_t garage_bay_height = 3.65f * u::m;
+  inline constexpr meters_t depot_half_width = 43.5f * u::m;
+  inline constexpr meters_t depot_half_depth = 12.5f * u::m;
 
   // Frame matrix for any structure standing on `at` facing `forward` on the
   // level: +x to its left, +y up, +z forward.
@@ -138,6 +140,10 @@ namespace moppe::game {
   // `places.clearings` before forest and boulder streaming begins.
   void append_base_clearings (const TrailheadBasePlan& base,
                               PlacesPlan& places);
+
+  // Surface elevation along the runway's smoothed centerline profile at `z`
+  // metres from the start threshold.
+  [[nodiscard]] meters_t runway_elevation_at (const RunwayPlan& rw, meters_t z);
 
   // Walkable/drivable floor elevation inside the garage, inside the little
   // house, or atop the helipad deck.
