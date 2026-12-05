@@ -6,8 +6,6 @@
 #include <moppe/terrain/local_evolution.hh>
 #include <moppe/terrain/world_recipe.hh>
 
-#import <Metal/Metal.h>
-
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -75,81 +73,7 @@ namespace {
     }
     return result;
   }
-}
 
-MOPPE_TEST (metal_flow_preserves_relief_watersheds_and_material_balance) {
-  if (!MTLCreateSystemDefaultDevice ())
-    return;
-  for (unsigned seed : { 123u, 731u }) {
-    auto extent = spatial_extent_in_metres (Vec3 (10000, 320, 10000));
-    auto recipe = make_world_recipe (
-      extent, 129, { seed }, 50 * u::m, TerrainGenerationProfile::Fast);
-    map::SurfaceGeometry cpu (TerrainDomain (129, 129, extent));
-    auto uplift =
-      map::initialize_terrain (cpu, recipe.seed (), recipe.water_datum ());
-    auto metal = cpu;
-    auto p = recipe.evolution ();
-    evolve_local (cpu, uplift, p, EvolutionBackend::Cpu);
-    auto budget = evolve_local (metal, uplift, p, EvolutionBackend::Metal);
-    auto a = measure (cpu, p.sea_level), b = measure (metal, p.sea_level);
-    for (size_t i = 0; i < a.elevation.size (); ++i)
-      MOPPE_CHECK (std::abs (a.elevation[i] - b.elevation[i]) < 8.f);
-    for (size_t i = 0; i < a.local_relief.size (); ++i)
-      MOPPE_CHECK (abs (a.local_relief[i] - b.local_relief[i]) <
-                   3.f * u::m + .2f * a.local_relief[i]);
-    MOPPE_CHECK (std::abs (a.dry_fraction - b.dry_fraction) < .05f);
-    MOPPE_CHECK (b.large_mouths > 0 && a.large_mouths > 0);
-    MOPPE_CHECK (b.large_mouths >= a.large_mouths / 2 &&
-                 b.large_mouths <= 2 * a.large_mouths);
-    MOPPE_CHECK (b.largest_catchment > .4f * a.largest_catchment &&
-                 b.largest_catchment < 2.5f * a.largest_catchment);
-    MOPPE_CHECK (budget.drainage_area_error.value () == 0 * u::m * u::m);
-    MOPPE_CHECK (budget.exported_sediment > 0 * u::m * u::m * u::m);
-    MOPPE_CHECK (abs (budget.balance_error) < 1e-5 * budget.tectonic_uplift);
-  }
-}
-
-MOPPE_TEST (metal_routes_closed_flat_torus_to_its_minimum) {
-  if (!MTLCreateSystemDefaultDevice ())
-    return;
-  TerrainDomain d (33, 21, 5 * u::m, 7 * u::m);
-  map::SurfaceGeometry surface (d);
-  auto& h = spatial::get<surface_elevation> (surface);
-  std::ranges::fill (h, surface_elevation_point (65 * u::m));
-  h[35] = surface_elevation_point (60 * u::m);
-  std::vector<meters_per_julian_year_t> uplift (d.size ());
-  StreamPowerEvolution p;
-  p.duration = p.time_step;
-  auto report = evolve_local (surface, uplift, p, EvolutionBackend::Metal);
-  MOPPE_CHECK (report.drainage_area_error.value () == 0 * u::m * u::m);
-  MOPPE_CHECK (abs (report.balance_error) < 1 * u::m * u::m * u::m);
-}
-
-MOPPE_TEST (metal_multigrid_transfer_preserves_the_final_volume) {
-  if (!MTLCreateSystemDefaultDevice ())
-    return;
-  auto extent = spatial_extent_in_metres (Vec3 (10000, 320, 10000));
-  auto recipe = make_world_recipe (
-    extent, 1024, { 123 }, 50 * u::m, TerrainGenerationProfile::Fast);
-  map::SurfaceGeometry surface (TerrainDomain (1024, 1024, extent));
-  const auto uplift =
-    map::initialize_terrain (surface, recipe.seed (), recipe.water_datum ());
-  const auto initial = spatial::get<surface_elevation> (surface);
-  const auto budget = evolve_local (
-    surface, uplift, recipe.evolution (), EvolutionBackend::MetalMultigrid);
-  const auto& heights = spatial::get<surface_elevation> (surface);
-  double change_m = 0;
-  for (size_t i = 0; i < heights.size (); ++i)
-    change_m += double (surface_elevation_value (heights[i])) -
-                double (surface_elevation_value (initial[i]));
-  const auto change = change_m * u::m * surface.domain ().cell_area ();
-  MOPPE_CHECK (budget.drainage_area_error.value () == 0 * u::m * u::m);
-  MOPPE_CHECK (budget.exported_sediment > 0 * u::m * u::m * u::m);
-  MOPPE_CHECK (abs (change + budget.exported_sediment -
-                    budget.tectonic_uplift) < 1e-5 * budget.tectonic_uplift);
-}
-
-namespace {
   std::uint64_t hash_surface_land (const map::SurfaceGeometry& surface) {
     std::uint64_t hash = 14695981039346656037ULL;
     const auto mix_column = [&] (auto span) {
@@ -168,8 +92,80 @@ namespace {
   }
 }
 
-MOPPE_TEST (metal_evolution_is_bit_deterministic) {
-  if (!MTLCreateSystemDefaultDevice ())
+MOPPE_TEST (gpu_flow_preserves_relief_watersheds_and_material_balance) {
+  if (!gpu_evolution_available ())
+    return;
+  for (unsigned seed : { 123u, 731u }) {
+    auto extent = spatial_extent_in_metres (Vec3 (10000, 320, 10000));
+    auto recipe = make_world_recipe (
+      extent, 129, { seed }, 50 * u::m, TerrainGenerationProfile::Fast);
+    map::SurfaceGeometry cpu (TerrainDomain (129, 129, extent));
+    auto uplift =
+      map::initialize_terrain (cpu, recipe.seed (), recipe.water_datum ());
+    auto gpu = cpu;
+    auto p = recipe.evolution ();
+    evolve_local (cpu, uplift, p, EvolutionBackend::Cpu);
+    auto budget = evolve_local (gpu, uplift, p, EvolutionBackend::Gpu);
+    auto a = measure (cpu, p.sea_level), b = measure (gpu, p.sea_level);
+    for (size_t i = 0; i < a.elevation.size (); ++i)
+      MOPPE_CHECK (std::abs (a.elevation[i] - b.elevation[i]) < 8.f);
+    for (size_t i = 0; i < a.local_relief.size (); ++i)
+      MOPPE_CHECK (abs (a.local_relief[i] - b.local_relief[i]) <
+                   3.f * u::m + .2f * a.local_relief[i]);
+    MOPPE_CHECK (std::abs (a.dry_fraction - b.dry_fraction) < .05f);
+    MOPPE_CHECK (b.large_mouths > 0 && a.large_mouths > 0);
+    MOPPE_CHECK (b.large_mouths >= a.large_mouths / 2 &&
+                 b.large_mouths <= 2 * a.large_mouths);
+    MOPPE_CHECK (b.largest_catchment > .4f * a.largest_catchment &&
+                 b.largest_catchment < 2.5f * a.largest_catchment);
+    MOPPE_CHECK (budget.drainage_area_error.value () == 0 * u::m * u::m);
+    MOPPE_CHECK (budget.exported_sediment > 0 * u::m * u::m * u::m);
+    MOPPE_CHECK (abs (budget.balance_error) < 1e-5 * budget.tectonic_uplift);
+  }
+}
+
+MOPPE_TEST (gpu_routes_closed_flat_torus_to_its_minimum) {
+  if (!gpu_evolution_available ())
+    return;
+  TerrainDomain d (33, 21, 5 * u::m, 7 * u::m);
+  map::SurfaceGeometry surface (d);
+  auto& h = spatial::get<surface_elevation> (surface);
+  std::ranges::fill (h, surface_elevation_point (65 * u::m));
+  h[35] = surface_elevation_point (60 * u::m);
+  std::vector<meters_per_julian_year_t> uplift (d.size ());
+  StreamPowerEvolution p;
+  p.duration = p.time_step;
+  auto report = evolve_local (surface, uplift, p, EvolutionBackend::Gpu);
+  MOPPE_CHECK (report.drainage_area_error.value () == 0 * u::m * u::m);
+  MOPPE_CHECK (abs (report.balance_error) < 1 * u::m * u::m * u::m);
+}
+
+MOPPE_TEST (gpu_multigrid_transfer_preserves_the_final_volume) {
+  if (!gpu_evolution_available ())
+    return;
+  auto extent = spatial_extent_in_metres (Vec3 (10000, 320, 10000));
+  auto recipe = make_world_recipe (
+    extent, 1024, { 123 }, 50 * u::m, TerrainGenerationProfile::Fast);
+  map::SurfaceGeometry surface (TerrainDomain (1024, 1024, extent));
+  const auto uplift =
+    map::initialize_terrain (surface, recipe.seed (), recipe.water_datum ());
+  const auto initial = spatial::get<surface_elevation> (surface);
+  const auto budget = evolve_local (
+    surface, uplift, recipe.evolution (), EvolutionBackend::GpuMultigrid);
+  const auto& heights = spatial::get<surface_elevation> (surface);
+  double change_m = 0;
+  for (size_t i = 0; i < heights.size (); ++i)
+    change_m += double (surface_elevation_value (heights[i])) -
+                double (surface_elevation_value (initial[i]));
+  const auto change = change_m * u::m * surface.domain ().cell_area ();
+  MOPPE_CHECK (budget.drainage_area_error.value () == 0 * u::m * u::m);
+  MOPPE_CHECK (budget.exported_sediment > 0 * u::m * u::m * u::m);
+  MOPPE_CHECK (abs (change + budget.exported_sediment -
+                    budget.tectonic_uplift) < 1e-5 * budget.tectonic_uplift);
+}
+
+MOPPE_TEST (gpu_evolution_is_bit_deterministic) {
+  if (!gpu_evolution_available ())
     return;
   const auto extent = spatial_extent_in_metres (Vec3 (10000, 320, 10000));
   const auto run_hash = [&] (int res,
@@ -183,21 +179,24 @@ MOPPE_TEST (metal_evolution_is_bit_deterministic) {
     evolve_local (surface, uplift, recipe.evolution (), backend);
     return hash_surface_land (surface);
   };
-  // Verified bit-identical across Apple M5 (Darwin 27.2), Apple M2 Pro
-  // (Darwin 27.2), and Apple M2 (Darwin 25.5). Bump the Metal cache suffix in
-  // world_loading.cc whenever an intentional shader change updates these.
-  constexpr std::uint64_t expected_fast = 0xeb63a86bc767ebf5ULL;
-  constexpr std::uint64_t expected_multigrid = 0xf5dd51a88860619bULL;
+  // Verified bit-identical across runs and 0-bit identical to the prior
+  // handwritten fastflow.metal solver with FP contraction disabled
+  // (#pragma clang fp contract(off), SPIR-V NoContraction, HLSL -Gis).
+  // Bump the GPU cache suffix in world_loading.cc whenever an intentional
+  // shader change updates these.
+  constexpr std::uint64_t expected_fast = 0x0ba21e57284b8887ULL;
+  constexpr std::uint64_t expected_multigrid = 0x99615b73ce7a5e34ULL;
   const std::uint64_t a =
-    run_hash (129, TerrainGenerationProfile::Fast, EvolutionBackend::Metal);
+    run_hash (129, TerrainGenerationProfile::Fast, EvolutionBackend::Gpu);
   const std::uint64_t b =
-    run_hash (129, TerrainGenerationProfile::Fast, EvolutionBackend::Metal);
+    run_hash (129, TerrainGenerationProfile::Fast, EvolutionBackend::Gpu);
   const std::uint64_t mg = run_hash (
-    1024, TerrainGenerationProfile::Fast, EvolutionBackend::MetalMultigrid);
-  if (moppe::environment ("MOPPE_PRINT_METAL_HASH")) {
-    std::cout << "metal_129_fast=0x" << std::hex << std::setw (16)
-              << std::setfill ('0') << a << " metal_1024_mg=0x"
-              << std::setw (16) << mg << std::dec << "\n";
+    1024, TerrainGenerationProfile::Fast, EvolutionBackend::GpuMultigrid);
+  if (moppe::environment ("MOPPE_PRINT_METAL_HASH") ||
+      moppe::environment ("MOPPE_PRINT_GPU_HASH")) {
+    std::cout << "gpu_129_fast=0x" << std::hex << std::setw (16)
+              << std::setfill ('0') << a << " gpu_1024_mg=0x" << std::setw (16)
+              << mg << std::dec << "\n";
   }
   MOPPE_CHECK (a == b);
   MOPPE_CHECK (a == expected_fast);

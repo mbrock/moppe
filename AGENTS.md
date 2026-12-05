@@ -62,8 +62,10 @@
   `moppe::cr::` (correctly rounded CORE-MATH) instead of `std::sin`,
   `std::pow`, `std::hypot` and the like, and `Vec3`'s reductions are spelled
   out. `world-fingerprint` (a developer tool) hashes every stage so two
-  machines can be diffed line by line. Local Metal evolution is validated by
-  geomorphology and material balance. Use CPU bakes for shared assets.
+  machines can be diffed line by line. Local GPU evolution
+  (`moppe/terrain/shaders/orogeny.lisp` over NHAL compute) is validated by
+  geomorphology, material balance, and pinned deterministic hashes. Use CPU
+  bakes for shared assets.
 - Linux package and Steam Deck: `nix build .#moppe` (x86_64-linux) builds
   the game with its own Mesa Vulkan driver for hosts without NixOS's;
   docs/steam-deck.md installs it on a Deck (`nix profile install

@@ -2,9 +2,12 @@
 
 Desktop play covers 10,000 m on each side with 4096 periodic samples per side,
 or 2.4414 m between samples. The play recipe evolves through 40 steps of
-50,000 years. Uplift acts for the first 500,000 years. On macOS, local
-generation uses Metal. The CPU solver supplies the reference land, the
-finished worlds distributed by the baker, and the fallback on other devices.
+50,000 years. Uplift acts for the first 500,000 years. Local generation uses
+the portable GPU solver (`moppe/terrain/shaders/orogeny.lisp` lowered by
+`luv-shaderc` and run over NHAL compute on Metal 4, Vulkan 1.3, and Direct3D
+12). The CPU solver supplies the reference land, the finished worlds
+distributed by the baker, and the fallback on platforms without headless
+compute (such as WebGPU).
 
 ## Measurements on the 16 GiB M2 Pro
 
@@ -43,12 +46,13 @@ The CPU material balance discrepancy was −0.015 m³. The Metal errors
 were 5,062 and 4,186 m³ respectively, below
 0.00004% of the approximately 13.56 billion m³ of uplift in each run.
 
-**Full-resolution Metal is the macOS default.** It closely follows the
+**Full-resolution GPU is the desktop default.** It closely follows the
 CPU's typical local relief and upper elevation distribution. Multigrid
 saves another 5.19 seconds, but increases median local relief by 50% and
 makes sharp small ridges conspicuous. It remains available with
-`MOPPE_OROGENY=metal-multigrid`. These quality measurements cover one
-seed. The same lighting, scale and 1.25 km detail area are shown below.
+`MOPPE_OROGENY=gpu-multigrid` (or legacy `metal-multigrid`). These quality
+measurements cover one seed. The same lighting, scale and 1.25 km detail area
+are shown below.
 
 ![10 km hillshades with matched detail windows for CPU, Metal and multigrid](orogeny-10km.png)
 
@@ -84,13 +88,21 @@ Reproduce the 2048² measurement with `MOPPE_OROGENY=metal-multigrid` and
 play in 7.15 s, with 0.77 GiB allocated by Metal and a 2.51 GiB peak
 process physical footprint.
 
-## The Metal solver
+## The portable GPU solver
+
+All 21 compute kernels live in `moppe/terrain/shaders/orogeny.lisp`, lowered
+by `luv-shaderc` to MSL, SPIR-V, HLSL/DXIL, and validated WGSL with
+`:math-mode :precise`, and driven through `moppe/terrain/gpu_evolution.cc`
+over NHAL's headless compute device. Each kernel stays within 8 storage
+buffers, uses zero non-zero buffer offsets, separates indirect dispatch
+arguments from atomic counters, and compacts work lists in workgroup shared
+memory without wave/subgroup intrinsics.
 
 The backend boundary takes a typed surface, an uplift field and the same
 geological parameters as the CPU. It commits all four land fields after
 successful completion. A device error restores the CPU path on the original
 surface. A complete world or matching reference land from an asset takes
-precedence. Local CPU, Metal and Metal multigrid worlds have separate cache
+precedence. Local CPU, GPU and GPU multigrid worlds have separate cache
 keys. The SDL loading screen draws at five frames per second while its
 event loop continues to handle input.
 
@@ -152,7 +164,7 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DMOPPE_BUILD_DEVELOPER_TOOLS=ON
 cmake --build build --target terrain-orogeny-benchmark
 mkdir -p build/orogeny-10km
-for backend in cpu metal metal-multigrid; do
+for backend in cpu gpu gpu-multigrid; do
   /usr/bin/time -l build/terrain-orogeny-benchmark 4096 123 40 1 "$backend" \
     "build/orogeny-10km/$backend.f32" >"build/orogeny-10km/$backend.csv"
 done

@@ -326,10 +326,10 @@ int main (int argc, char** argv) {
     const std::string backend =
       positional.size () >= 5 ? std::string (positional[4]) : "cpu";
     EvolutionBackend mode = EvolutionBackend::Cpu;
-    if (backend == "metal")
-      mode = EvolutionBackend::Metal;
-    else if (backend == "metal-multigrid")
-      mode = EvolutionBackend::MetalMultigrid;
+    if (backend == "gpu" || backend == "metal")
+      mode = EvolutionBackend::Gpu;
+    else if (backend == "gpu-multigrid" || backend == "metal-multigrid")
+      mode = EvolutionBackend::GpuMultigrid;
     else if (backend != "cpu")
       throw std::invalid_argument ("unknown backend " + backend);
 

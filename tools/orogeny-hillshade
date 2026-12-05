@@ -102,9 +102,11 @@ def main():
     fig, axes = plt.subplots(2, 3, figsize=(12, 8.1), layout="constrained")
     print("backend,p10_m,p50_m,p90_m,p99_m,dry_percent,median_625m_relief_m,"
           "mean_slope_deg,largest_basin_km2,mouths_over_0.1km2")
-    for col, (backend, name) in enumerate([("cpu", "CPU reference"),
-                                            ("metal", "Metal"),
-                                            ("metal-multigrid", "Metal multigrid")]):
+    panels = [("cpu", "CPU reference"),
+              ("gpu" if (args.directory / "gpu.f32").exists() else "metal", "GPU"),
+              ("gpu-multigrid" if (args.directory / "gpu-multigrid.f32").exists()
+               else "metal-multigrid", "GPU multigrid")]
+    for col, (backend, name) in enumerate(panels):
         h = np.fromfile(args.directory / (backend + ".f32"), dtype=np.float32)
         n = int(np.sqrt(h.size))
         h = h.reshape(n, n)

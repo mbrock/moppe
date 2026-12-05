@@ -6,21 +6,29 @@
 #include <string_view>
 
 namespace moppe::terrain {
-#ifdef MOPPE_METAL_EVOLUTION
-  LocalEvolutionBudget evolve_metal (map::SurfaceGeometry&,
-                                     std::span<const meters_per_julian_year_t>,
-                                     const StreamPowerEvolution&,
-                                     bool multigrid);
+#ifdef MOPPE_GPU_EVOLUTION
+  LocalEvolutionBudget evolve_gpu (map::SurfaceGeometry&,
+                                   std::span<const meters_per_julian_year_t>,
+                                   const StreamPowerEvolution&,
+                                   bool multigrid);
 #endif
+
+  bool gpu_evolution_available () noexcept {
+#ifdef MOPPE_GPU_EVOLUTION
+    return true;
+#else
+    return false;
+#endif
+  }
 
   const char* backend_name (EvolutionBackend backend) {
     switch (backend) {
     case EvolutionBackend::Cpu:
       return "cpu";
-    case EvolutionBackend::Metal:
-      return "metal";
-    case EvolutionBackend::MetalMultigrid:
-      return "metal-multigrid";
+    case EvolutionBackend::Gpu:
+      return "gpu";
+    case EvolutionBackend::GpuMultigrid:
+      return "gpu-multigrid";
     }
     throw std::invalid_argument ("unknown evolution backend");
   }
@@ -28,15 +36,17 @@ namespace moppe::terrain {
   EvolutionBackend local_evolution_backend () {
     const char* choice = environment ("MOPPE_OROGENY");
     if (choice) {
-      for (auto backend : { EvolutionBackend::Cpu,
-                            EvolutionBackend::Metal,
-                            EvolutionBackend::MetalMultigrid })
-        if (std::string_view (choice) == backend_name (backend))
-          return backend;
+      const std::string_view name (choice);
+      if (name == "cpu")
+        return EvolutionBackend::Cpu;
+      if (name == "gpu" || name == "metal")
+        return EvolutionBackend::Gpu;
+      if (name == "gpu-multigrid" || name == "metal-multigrid")
+        return EvolutionBackend::GpuMultigrid;
       throw std::invalid_argument ("unknown MOPPE_OROGENY backend");
     }
-#ifdef MOPPE_METAL_EVOLUTION
-    return EvolutionBackend::Metal;
+#ifdef MOPPE_GPU_EVOLUTION
+    return EvolutionBackend::Gpu;
 #else
     return EvolutionBackend::Cpu;
 #endif
@@ -54,11 +64,11 @@ namespace moppe::terrain {
                report.sediment_balance_residual,
                std::nullopt };
     }
-#ifdef MOPPE_METAL_EVOLUTION
-    return evolve_metal (
-      surface, uplift, parameters, backend == EvolutionBackend::MetalMultigrid);
+#ifdef MOPPE_GPU_EVOLUTION
+    return evolve_gpu (
+      surface, uplift, parameters, backend == EvolutionBackend::GpuMultigrid);
 #else
-    throw std::runtime_error ("Metal evolution is unavailable on this host");
+    throw std::runtime_error ("GPU evolution is unavailable on this host");
 #endif
   }
 }

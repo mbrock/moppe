@@ -6,12 +6,13 @@
 #include <optional>
 
 namespace moppe::terrain {
-  enum class EvolutionBackend { Cpu, Metal, MetalMultigrid };
+  enum class EvolutionBackend { Cpu, Gpu, GpuMultigrid };
 
   // The baker and fingerprint always use the CPU reference. Local evolution
   // publishes the surface only after the entire accelerator job succeeds.
   EvolutionBackend local_evolution_backend ();
   const char* backend_name (EvolutionBackend backend);
+  bool gpu_evolution_available () noexcept;
 
   struct LocalEvolutionBudget {
     cubic_meters_f64_t tectonic_uplift {};

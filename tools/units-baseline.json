@@ -98,12 +98,12 @@
       "escapes": 136
     },
     "Terrain & world generation": {
-      "share": 91.8,
-      "files": 51,
-      "typed": 2066,
-      "raw_float": 140,
+      "share": 91.9,
+      "files": 56,
+      "typed": 2108,
+      "raw_float": 141,
       "raw_vector": 44,
-      "escapes": 551
+      "escapes": 595
     },
     "Tests": {
       "share": 50.1,

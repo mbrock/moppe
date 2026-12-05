@@ -99,23 +99,30 @@ builds target x86-64-v3 so CORE-MATH's exact arithmetic uses hardware FMA
 
 ## GPU acceptance and cross-GPU determinism
 
-`MOPPE_OROGENY=cpu|metal|metal-multigrid` selects the local solver on macOS.
-Metal uses single-receiver flow with saddle carving, while the CPU uses
-fractional D-infinity flow, so Metal and CPU produce different landscapes
-(cross-platform sessions still share CPU-baked land).
+`MOPPE_OROGENY=cpu|gpu|gpu-multigrid` (with `metal` and `metal-multigrid`
+accepted as aliases) selects the local solver on Metal 4, Vulkan 1.3, and
+Direct3D 12. The GPU solver uses single-receiver flow with saddle carving,
+while the CPU uses fractional D-infinity flow, so GPU and CPU produce
+different landscapes (cross-platform sessions still share CPU-baked land).
 
-Across Apple Silicon Macs, Metal evolution (`moppe/terrain/metal/fastflow.metal`,
-cache suffix `-v2`) is bit-identical: `evolution.mm` compiles the shader with
-`MTLMathModeSafe` and `MTLMathFloatingPointFunctionsPrecise` (no fast-math,
-FMA contraction, or approximate reciprocals), and `fastflow.metal` implements
-`sin`, `cos`, `log2`, `exp2`, `pow`, `smoothstep`, `mix`, and `distance_to`
-with pure IEEE-754 operations while breaking all graph ties deterministically.
-Verified bit-identical on 2026-11-29 across an Apple M5 (Darwin 27.2), an
-Apple M2 Pro (Darwin 27.2), and an Apple M2 (Darwin 25.5) at 129² Fast,
-1024² Multigrid, and 1024² Play; `tests/terrain/local_evolution_test.mm` pins
-the 129² Fast and 1024² Multigrid hashes.
+The portable GPU solver (`moppe/terrain/shaders/orogeny.lisp`, driven by
+`moppe/terrain/gpu_evolution.cc` over NHAL compute, cache suffix `.gpu-v2`)
+compiles all 21 kernels with `:math-mode :precise`:
+- **Metal 4**: `#pragma clang fp contract(off)` with `MTLMathModeSafe` and
+  `MTLMathFloatingPointFunctionsPrecise` (no fast-math, FMA contraction, or
+  approximate reciprocals).
+- **Vulkan 1.3**: SPIR-V `NoContraction` decoration on float arithmetic.
+- **Direct3D 12**: DXC `-Gis` IEEE strictness.
 
-The Metal tests compare two seeded landscapes with the CPU at the same extent,
+`orogeny.lisp` implements `sin`, `cos`, `log2`, `exp2`, `pow`, `smoothstep`,
+`mix`, and `cell-distance` with pure IEEE-754 operations while breaking all
+graph ties deterministically and compacting lists in workgroup shared memory
+without wave/subgroup intrinsics. It reproduces the prior handwritten
+`fastflow.metal` solver to zero differing bits when FP contraction is
+disabled; `tests/terrain/local_evolution_test.cc` pins the 129² Fast and
+1024² Multigrid hashes.
+
+The GPU tests compare two seeded landscapes with the CPU at the same extent,
 resolution and geological age. They compare elevation quantiles and local
 relief at the median and 90th percentile in roughly 625 m windows. They also
 check exposed land fraction, largest coastal catchment and the number of river

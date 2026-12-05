@@ -557,21 +557,20 @@ MOPPE_TEST (world_mismatch_explains_the_difference) {
   MOPPE_CHECK (ver_msg.find ("v13") != std::string::npos);
   MOPPE_CHECK (ver_msg.find ("v14") != std::string::npos);
 
-  WorldSummary theirs_metal = ours;
-  theirs_metal.tag = 460;
-  theirs_metal.backend = 2; // Metal
-  const std::string cpu_vs_metal = describe_world_mismatch (ours, theirs_metal);
-  MOPPE_CHECK (cpu_vs_metal.find ("metal") != std::string::npos);
-  MOPPE_CHECK (cpu_vs_metal.find ("cpu") != std::string::npos);
+  WorldSummary theirs_gpu = ours;
+  theirs_gpu.tag = 460;
+  theirs_gpu.backend = 2; // GPU
+  const std::string cpu_vs_gpu = describe_world_mismatch (ours, theirs_gpu);
+  MOPPE_CHECK (cpu_vs_gpu.find ("gpu") != std::string::npos);
+  MOPPE_CHECK (cpu_vs_gpu.find ("cpu") != std::string::npos);
 
-  const std::string metal_vs_cpu = describe_world_mismatch (theirs_metal, ours);
-  MOPPE_CHECK (metal_vs_cpu.find ("canonical cpu") != std::string::npos);
-  MOPPE_CHECK (metal_vs_cpu.find ("metal") != std::string::npos);
+  const std::string gpu_vs_cpu = describe_world_mismatch (theirs_gpu, ours);
+  MOPPE_CHECK (gpu_vs_cpu.find ("canonical cpu") != std::string::npos);
+  MOPPE_CHECK (gpu_vs_cpu.find ("gpu") != std::string::npos);
 
-  WorldSummary both_metal = theirs_metal;
-  both_metal.tag = 470;
-  const std::string gpu_drift =
-    describe_world_mismatch (theirs_metal, both_metal);
+  WorldSummary both_gpu = theirs_gpu;
+  both_gpu.tag = 470;
+  const std::string gpu_drift = describe_world_mismatch (theirs_gpu, both_gpu);
   MOPPE_CHECK (gpu_drift.find ("Both sides") != std::string::npos);
   MOPPE_CHECK (gpu_drift.find ("builds differ") != std::string::npos);
 

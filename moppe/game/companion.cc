@@ -350,20 +350,19 @@ namespace moppe::game {
       switch (static_cast<terrain::EvolutionBackend> (encoded - 1)) {
       case terrain::EvolutionBackend::Cpu:
         return "cpu";
-      case terrain::EvolutionBackend::Metal:
-        return "metal";
-      case terrain::EvolutionBackend::MetalMultigrid:
-        return "metal-multigrid";
+      case terrain::EvolutionBackend::Gpu:
+        return "gpu";
+      case terrain::EvolutionBackend::GpuMultigrid:
+        return "gpu-multigrid";
       }
       return "unknown";
     }
 
     bool summary_backend_is_gpu (std::uint8_t encoded) noexcept {
       return encoded ==
-               static_cast<std::uint8_t> (terrain::EvolutionBackend::Metal) +
-                 1 ||
+               static_cast<std::uint8_t> (terrain::EvolutionBackend::Gpu) + 1 ||
              encoded == static_cast<std::uint8_t> (
-                          terrain::EvolutionBackend::MetalMultigrid) +
+                          terrain::EvolutionBackend::GpuMultigrid) +
                           1;
     }
   }
