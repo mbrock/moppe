@@ -108,11 +108,11 @@
         "tracy": "tracy"
       },
       "locked": {
-        "lastModified": 1796498764,
-        "narHash": "sha256-m9rjixSK7QMWaMaeE5/HhmNdhyBcdRrhSzeGIxEBGEs=",
+        "lastModified": 1796501104,
+        "narHash": "sha256-Tq0flQXDsJH/hWg/jpktEIZb+5i+7liirAXDy3JpsXE=",
         "owner": "mbrock",
         "repo": "luv",
-        "rev": "7e926fa40afc6116773f32646a97abbf0e41c701",
+        "rev": "6d927788e736eaec99c0ddf0cff0e8d4197d7180",
         "type": "github"
       },
       "original": {
