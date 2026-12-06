@@ -127,6 +127,8 @@ namespace moppe::game {
         Doing::riding_along (Machine::ufo),
         Doing::driving (Machine::spaceship),
         Doing::riding_along (Machine::spaceship),
+        Doing::driving (Machine::nasa_shuttle),
+        Doing::riding_along (Machine::nasa_shuttle),
       };
 
       std::uint8_t doing_byte (Doing doing) {
@@ -500,6 +502,14 @@ namespace moppe::game {
           io.bit_flags (ufo.lights_on, ufo.beam_on);
           io.field (ufo.rim_angle);
           io.clamped (ufo.beam_power, unit_lo, unit_hi);
+        }
+        if (mask & (1u << static_cast<unsigned> (Machine::nasa_shuttle))) {
+          auto& ns = equip.nasa_shuttle;
+          io.bit_flags (ns.bay_doors_open, ns.main_burn, ns.lights_on);
+          io.clamped (ns.bay_doors, unit_lo, unit_hi);
+          io.clamped (ns.gear_down, unit_lo, unit_hi);
+          io.clamped (ns.throttle, unit_lo, unit_hi);
+          io.clamped (ns.speedbrake, unit_lo, unit_hi);
         }
       }
 

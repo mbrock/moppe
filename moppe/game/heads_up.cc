@@ -269,6 +269,12 @@ namespace moppe::game {
         return { "Ice cream party", "Party" };
       case Verb::ufo_beam:
         return { "Tractor beam", "Tractor beam" };
+      case Verb::shuttle_burn:
+        return { "Main engines", "RS-25 burn" };
+      case Verb::shuttle_bay:
+        return same (w.session.logic ().m_equip.nasa_shuttle.bay_doors_open
+                       ? "Close payload bay"
+                       : "Open payload bay");
       case Verb::haul:
         // The boat and the jet ski are dragged the other way, back into
         // the water.
@@ -450,6 +456,21 @@ namespace moppe::game {
       m_prompts.keyed =
         "Hold for tractor beam  (Space: climb, Shift: descend, R: disco)";
       m_prompts.unkeyed = "Tractor beam";
+      state.prompt_key = Button::use;
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if (!state.prompt_keyed &&
+               w.session.logic ().m_doing ==
+                 Doing::driving (Machine::nasa_shuttle)) {
+      const bool bay_open =
+        w.session.logic ().m_equip.nasa_shuttle.bay_doors_open;
+      m_prompts.keyed =
+        bay_open
+          ? "Hold for RS-25 main engines  (Space: climb, Shift: descend, R: "
+            "close bay)"
+          : "Hold for RS-25 main engines  (Space: climb, Shift: descend, R: "
+            "payload bay)";
+      m_prompts.unkeyed = "RS-25 main engines";
       state.prompt_key = Button::use;
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
@@ -1281,6 +1302,12 @@ namespace moppe::game {
           .position = on_map (w.session.fleet ().ufo.position ()),
           .colour = DisplayColor (0.14f, 0.92f, 0.82f),
           .name = "UFO" });
+    if (mode != Doing::driving (Machine::nasa_shuttle))
+      marks.push_back (
+        { .kind = Mark::Kind::Jeep,
+          .position = on_map (w.session.fleet ().nasa_shuttle.position ()),
+          .colour = DisplayColor (0.10f, 0.34f, 0.78f),
+          .name = "NASA Space Shuttle" });
     const Camp& camp = w.session.logic ().m_camp;
     if (camp.hung || camp.fire)
       marks.push_back (
@@ -1318,6 +1345,10 @@ namespace moppe::game {
                          .position = on_map (w.base->depot.launch_pad),
                          .colour = DisplayColor (0.94f, 0.56f, 0.16f),
                          .name = "launch site" });
+      marks.push_back ({ .kind = Mark::Kind::Place,
+                         .position = on_map (w.base->depot.nasa_pad),
+                         .colour = DisplayColor (0.10f, 0.34f, 0.78f),
+                         .name = "NASA LC-39A" });
     }
     // The road network's places, by name; last, so drawn under the
     // rest.

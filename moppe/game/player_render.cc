@@ -62,6 +62,7 @@ namespace moppe::game {
           .ice_cream_truck =
             player.equip ? &player.equip->ice_cream_truck : nullptr,
           .ufo = player.equip ? &player.equip->ufo : nullptr,
+          .nasa_shuttle = player.equip ? &player.equip->nasa_shuttle : nullptr,
           .vehicle_style = player.vehicle_style },
         *player.fleet,
         player.riders,
@@ -208,6 +209,11 @@ namespace moppe::game {
                           player.equip->ufo,
                           frame.camera.position,
                           frame.lighting.time);
+        render_nasa_shuttle_glows (r,
+                                   player.fleet->nasa_shuttle,
+                                   player.equip->nasa_shuttle,
+                                   frame.camera.position,
+                                   frame.lighting.time);
       }
     }
     if (player.water_cannon) {

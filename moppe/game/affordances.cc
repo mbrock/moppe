@@ -350,6 +350,16 @@ namespace moppe::game {
                             .prompted = false,
                             .machine = Machine::ufo });
         }
+        if (doing == Doing::driving (Machine::nasa_shuttle)) {
+          list.push_back ({ .verb = Verb::shuttle_burn,
+                            .button = Button::use,
+                            .prompted = false,
+                            .machine = Machine::nasa_shuttle });
+          list.push_back ({ .verb = Verb::shuttle_bay,
+                            .button = Button::hammock,
+                            .prompted = false,
+                            .machine = Machine::nasa_shuttle });
+        }
         if (session.can_deploy_glider (terrain)) {
           list.push_back (
             { .verb = Verb::deploy_glider, .button = Button::use });
@@ -576,12 +586,17 @@ namespace moppe::game {
     case Verb::monster_nitro:
     case Verb::ice_cream_party:
     case Verb::ufo_beam:
+    case Verb::shuttle_burn:
       // Continuous hold actions driven by InputFrame::use_held in
       // step_vehicle_equipment.
       return;
     case Verb::x_wing_foils:
       session.logic ().m_equip.x_wing.attack_position =
         !session.logic ().m_equip.x_wing.attack_position;
+      return;
+    case Verb::shuttle_bay:
+      session.logic ().m_equip.nasa_shuttle.bay_doors_open =
+        !session.logic ().m_equip.nasa_shuttle.bay_doors_open;
       return;
     case Verb::toggle_lights:
       switch (a.machine) {

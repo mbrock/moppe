@@ -9,7 +9,15 @@ build, test, and change the code; read this when working on a feature.
   launches it at its mooring. The survey shuttle has its own marked launchpad
   and service tower. Find **launch site** on the map, board with `F`, steer
   with the movement keys, climb with `Space`, and descend with `Shift`.
-  `MOPPE_DEMO=spaceship` starts in its pilot seat.
+  `MOPPE_DEMO=spaceship` starts in its pilot seat. A realistic **NASA Space
+  Shuttle Orbiter** also stands at its own **NASA LC-39A** launch complex
+  (concrete flame-trench apron, orange-and-grey Fixed Service Structure gantry,
+  White Room crew-access arm, and four lightning masts). Hold `E` for full
+  RS-25 main engine burn with Mach-diamond exhaust plumes and launchpad deluge
+  steam, climb through the 3D clouds into the darkening stratosphere with
+  `Space`, toggle the clam-shell payload bay doors and Canadarm with `R`, and
+  descend with `Shift` (landing gear deploys automatically near the ground).
+  `MOPPE_DEMO=nasa_shuttle` starts on LC-39A ready for liftoff.
 - Game controller: left stick drives and steers; right stick looks around
   (on foot it turns the hiker, riding, driving, or gliding it swings the
   view about the way ahead, which it comes back round to once let be and

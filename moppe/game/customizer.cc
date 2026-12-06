@@ -215,6 +215,8 @@ namespace moppe::game {
       case Machine::ufo:
       case Machine::spaceship:
         return 9.2f * u::m;
+      case Machine::nasa_shuttle:
+        return 18.5f * u::m;
       case Machine::pickup:
       case Machine::rally_car:
       case Machine::jeep:
@@ -243,6 +245,8 @@ namespace moppe::game {
       case Machine::ufo:
       case Machine::spaceship:
         return 3.5f * u::m;
+      case Machine::nasa_shuttle:
+        return 5.8f * u::m;
       case Machine::pickup:
       case Machine::rally_car:
       case Machine::jeep:

@@ -39,6 +39,51 @@ namespace moppe::game {
     // The autopilot rides; the player may still look around.
     const radians_t look_yaw = input.look_yaw;
     const radians_t look_pitch = input.look_pitch;
+    static const bool has_remote =
+      moppe::environment ("MOPPE_CONTROL_FILE") != nullptr;
+    if (has_remote &&
+        session.logic ().m_doing == Doing::driving (Machine::nasa_shuttle))
+      return input;
+    static const bool demo_shuttle_pad = [] {
+      const char* name = moppe::environment ("MOPPE_DEMO");
+      return name && std::string_view (name) == "nasa_shuttle_pad";
+    }();
+    static const bool demo_shuttle_bay = [] {
+      const char* name = moppe::environment ("MOPPE_DEMO");
+      return name && std::string_view (name) == "nasa_shuttle_bay";
+    }();
+    if (session.logic ().m_doing == Doing::driving (Machine::nasa_shuttle)) {
+      if (demo_shuttle_pad)
+        return { .look_yaw = look_yaw, .look_pitch = look_pitch };
+      if (demo_shuttle_bay) {
+        const bool need_open =
+          !session.logic ().m_equip.nasa_shuttle.bay_doors_open;
+        return { .hang_hammock = need_open,
+                 .look_yaw = look_yaw,
+                 .look_pitch = look_pitch };
+      }
+      // MOPPE_DEMO=nasa_shuttle: pause briefly on LC-39A, ignite all three
+      // RS-25 main engines for a steep rocket climb through the 3D volumetric
+      // cloud deck into the stratosphere, then open the payload bay doors!
+      const seconds_t t = total_time;
+      const bool ignited = t >= 1.2f * u::s;
+      const bool pitching_over = t >= 3.0f * u::s;
+      const bool in_orbit = t >= 18.0f * u::s;
+      const bool open_bay_now =
+        in_orbit && !session.logic ().m_equip.nasa_shuttle.bay_doors_open;
+      return {
+        .turn = (pitching_over ? 0.28f * libm::sin ((t - 3.0f * u::s) *
+                                                    (0.20f * u::rad / u::s))
+                               : 0.0f) *
+                control_signal[one],
+        .drive = (pitching_over ? 1.0f : 0.0f) * control_signal[one],
+        .boost = (ignited ? 1.0f : 0.0f) * proportion[one],
+        .use_held = ignited,
+        .hang_hammock = open_bay_now,
+        .look_yaw = look_yaw,
+        .look_pitch = look_pitch,
+      };
+    }
     if (session.logic ().m_doing == Doing::driving (Machine::helicopter) &&
         (demo_heli_scoop || demo_heli_water)) {
       const position_t hp = session.helicopter ().position ();

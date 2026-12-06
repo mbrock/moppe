@@ -181,6 +181,37 @@ namespace moppe::game {
     proportion_t beam_power = 0.0f * proportion[one];
   };
 
+  // One billowing launchpad steam-suppression or high-altitude exhaust puff
+  // trailing behind the NASA Space Shuttle Orbiter.
+  struct ShuttlePlumePuff {
+    position_t position {};
+    velocity_t velocity {};
+    seconds_t age = 0.0f * u::s;
+    seconds_t lifetime = 2.8f * u::s;
+    meters_t start_radius = 0.9f * u::m;
+    meters_t end_radius = 4.6f * u::m;
+    bool steam = false;
+  };
+
+  // Articulated orbiter systems, main-engine throttle, RCS verniers, and plume
+  // particles of the realistic NASA Space Shuttle Orbiter.
+  struct NasaShuttleEquip {
+    bool bay_doors_open = false;
+    bool main_burn = false;
+    bool lights_on = true;
+    proportion_t bay_doors = 0.0f * proportion[one];
+    proportion_t gear_down = 1.0f * proportion[one];
+    proportion_t throttle = 0.0f * proportion[one];
+    proportion_t speedbrake = 0.0f * proportion[one];
+    radians_t elevon_pitch = 0.0f * u::rad;
+    radians_t elevon_roll = 0.0f * u::rad;
+    control_signal_t rcs_pitch = 0.0f * control_signal[one];
+    control_signal_t rcs_yaw = 0.0f * control_signal[one];
+    control_signal_t rcs_roll = 0.0f * control_signal[one];
+    seconds_t plume_timer = 0.0f * u::s;
+    std::vector<ShuttlePlumePuff> plume;
+  };
+
   // All mutable per-fleet equipment state carried alongside FleetPoses.
   struct FleetEquip {
     FireTruckEquip fire_truck {};
@@ -193,6 +224,7 @@ namespace moppe::game {
     MonsterTruckEquip monster_truck {};
     IceCreamTruckEquip ice_cream_truck {};
     UfoEquip ufo {};
+    NasaShuttleEquip nasa_shuttle {};
   };
 }
 

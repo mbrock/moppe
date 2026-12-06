@@ -177,6 +177,12 @@ namespace moppe::game {
     const mov::Helicopter& ufo () const noexcept {
       return m_fleet.ufo;
     }
+    mov::Helicopter& nasa_shuttle () noexcept {
+      return m_fleet.nasa_shuttle;
+    }
+    const mov::Helicopter& nasa_shuttle () const noexcept {
+      return m_fleet.nasa_shuttle;
+    }
 
     mov::Helicopter& helicopter () noexcept {
       return m_fleet.helicopter;

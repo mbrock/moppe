@@ -778,6 +778,215 @@ namespace moppe::game {
                          proportion[one];
     }
 
+    void step_nasa_shuttle (GameSession& session,
+                            const InputFrame& input,
+                            seconds_t dt,
+                            seconds_t total_time) {
+      GameLogicState& state = session.logic ();
+      NasaShuttleEquip& equip = state.m_equip.nasa_shuttle;
+      const mov::Helicopter& orbiter = session.nasa_shuttle ();
+      const bool flying =
+        state.m_doing == Doing::driving (Machine::nasa_shuttle);
+
+      const proportion_t spool = orbiter.rotor ();
+      const meters_t alt = orbiter.altitude ();
+      const velocity_t vel = orbiter.velocity ();
+      const speed_t speed = length (velocity_value (vel)) * u::m / u::s;
+      const speed_t fwd_speed =
+        dot (velocity_value (vel), direction_value (orbiter.forward ())) *
+        u::m / u::s;
+      const speed_t climb_speed = velocity_value (vel)[1] * u::m / u::s;
+
+      const bool burning = flying && input.use_held;
+      equip.main_burn = burning;
+      // Keep the orbiter's main engines active while climbing, cruising, or
+      // performing a full 104% RS-25 main engine burn.
+      const proportion_t climb_demand =
+        (flying
+           ? std::max (0.0f, state.m_controls.lift.numerical_value_in (one))
+           : 0.0f) *
+        proportion[one];
+      const proportion_t drive_demand =
+        (flying ? std::max (0.0f, state.m_controls.go.numerical_value_in (one))
+                : 0.0f) *
+        proportion[one];
+      const bool idle_on_pad = orbiter.grounded () && !burning &&
+                               climb_demand < 0.05f * proportion[one] &&
+                               drive_demand < 0.05f * proportion[one] &&
+                               speed < 2.0f * u::m / u::s;
+      const proportion_t target_throttle =
+        (!flying || idle_on_pad)
+          ? 0.0f * proportion[one]
+          : std::clamp (
+              burning ? 1.0f
+                      : 0.14f * spool.numerical_value_in (one) +
+                          0.44f * climb_demand.numerical_value_in (one) +
+                          0.38f * drive_demand.numerical_value_in (one) +
+                          0.16f * std::clamp (
+                                    speed_value (speed) / 90.0f, 0.0f, 1.0f),
+              0.0f,
+              1.0f) *
+              proportion[one];
+      const blend_weight_t th_ease = smoothing_alpha (5.2f / u::s, dt);
+      equip.throttle = (equip.throttle.numerical_value_in (one) +
+                        (target_throttle.numerical_value_in (one) -
+                         equip.throttle.numerical_value_in (one)) *
+                          th_ease.numerical_value_in (one)) *
+                       proportion[one];
+
+      // Automatic tricycle landing gear: extended when parked or within 26 m
+      // AGL, retracted cleanly flush inside the HRSI belly in flight.
+      const proportion_t target_gear =
+        ((!flying || orbiter.grounded () || alt < 26.0f * u::m) ? 1.0f : 0.0f) *
+        proportion[one];
+      const blend_weight_t gear_ease = smoothing_alpha (2.4f / u::s, dt);
+      equip.gear_down = (equip.gear_down.numerical_value_in (one) +
+                         (target_gear.numerical_value_in (one) -
+                          equip.gear_down.numerical_value_in (one)) *
+                           gear_ease.numerical_value_in (one)) *
+                        proportion[one];
+
+      // Clam-shell payload bay doors (toggled with R).
+      const proportion_t target_bay =
+        (equip.bay_doors_open ? 1.0f : 0.0f) * proportion[one];
+      const blend_weight_t bay_ease = smoothing_alpha (1.6f / u::s, dt);
+      equip.bay_doors = (equip.bay_doors.numerical_value_in (one) +
+                         (target_bay.numerical_value_in (one) -
+                          equip.bay_doors.numerical_value_in (one)) *
+                           bay_ease.numerical_value_in (one)) *
+                        proportion[one];
+
+      // Split rudder speedbrake opens on braking ('S') or final descent.
+      const bool braking =
+        flying && (state.m_controls.go < -0.1f * control_signal[one] ||
+                   (state.m_controls.lift < -0.1f * control_signal[one] &&
+                    fwd_speed > 18.0f * u::m / u::s));
+      const proportion_t target_brake =
+        (braking ? 1.0f : 0.0f) * proportion[one];
+      const blend_weight_t brake_ease = smoothing_alpha (4.5f / u::s, dt);
+      equip.speedbrake = (equip.speedbrake.numerical_value_in (one) +
+                          (target_brake.numerical_value_in (one) -
+                           equip.speedbrake.numerical_value_in (one)) *
+                            brake_ease.numerical_value_in (one)) *
+                         proportion[one];
+
+      // Elevon deflections and RCS vernier firing cues.
+      const control_signal_t ctrl_turn =
+        flying ? state.m_controls.turn : 0.0f * control_signal[one];
+      const control_signal_t ctrl_lift =
+        flying ? state.m_controls.lift : 0.0f * control_signal[one];
+      const radians_t target_epitch =
+        std::clamp (-0.28f * ctrl_lift.numerical_value_in (one) -
+                      0.14f * (burning ? 1.0f : 0.0f),
+                    -0.36f,
+                    0.36f) *
+        u::rad;
+      const radians_t target_eroll =
+        std::clamp (0.34f * ctrl_turn.numerical_value_in (one), -0.36f, 0.36f) *
+        u::rad;
+      const blend_weight_t surf_ease = smoothing_alpha (8.0f / u::s, dt);
+      equip.elevon_pitch =
+        (radians_value (equip.elevon_pitch) +
+         (radians_value (target_epitch) - radians_value (equip.elevon_pitch)) *
+           surf_ease.numerical_value_in (one)) *
+        u::rad;
+      equip.elevon_roll =
+        (radians_value (equip.elevon_roll) +
+         (radians_value (target_eroll) - radians_value (equip.elevon_roll)) *
+           surf_ease.numerical_value_in (one)) *
+        u::rad;
+      equip.rcs_pitch = ctrl_lift;
+      equip.rcs_yaw = ctrl_turn;
+      equip.rcs_roll =
+        (std::fabs (ctrl_turn.numerical_value_in (one)) > 0.12f &&
+         speed < 45.0f * u::m / u::s)
+          ? ctrl_turn
+          : 0.0f * control_signal[one];
+
+      // Subtle cockpit ignition vibration during full RS-25 main engine burn.
+      if (burning && alt < 120.0f * u::m) {
+        state.m_shake = std::max (state.m_shake, 0.11f * u::deg);
+        state.m_shake_time = 0.0f * u::s;
+      }
+
+      // Billowing white launchpad water-deluge steam clouds near the pad, and
+      // crisp high-altitude exhaust contrails when burning through the sky.
+      equip.plume_timer = std::max (0.0f * u::s, equip.plume_timer - dt);
+      const proportion_t th_now = equip.throttle;
+      const bool on_pad_steam = flying && th_now > 0.25f * proportion[one] &&
+                                alt < 38.0f * u::m &&
+                                (burning || climb_speed > 2.5f * u::m / u::s ||
+                                 climb_demand > 0.1f * proportion[one]);
+      const bool sky_contrail =
+        flying && (burning || (th_now > 0.50f * proportion[one] &&
+                               speed > 48.0f * u::m / u::s));
+      if ((on_pad_steam || sky_contrail) && equip.plume_timer <= 0.0f * u::s) {
+        equip.plume_timer = (on_pad_steam ? 0.032f : 0.042f) * u::s;
+        const direction_t fwd = orbiter.forward ();
+        const direction_t left = orbiter.left ();
+        const direction_t up = orbiter.up ();
+        const radians_t phase = (seconds_value (total_time) * 11.7f) * u::rad;
+        if (on_pad_steam) {
+          const position_t pad_hit =
+            orbiter.point (displacement (Vec3 (0.0f, 0.35f, -7.8f)));
+          for (int k = 0; k < 2; ++k) {
+            const radians_t a =
+              phase + static_cast<float> (k) * 3.14159f * u::rad;
+            const velocity_t spread = velocity (
+              direction_value (left) * (libm::cos (a) * 14.5f) -
+              direction_value (fwd) * (7.5f + 5.0f * libm::sin (a)) +
+              Vec3 (0.0f, 2.2f + 1.8f * std::fabs (libm::sin (a)), 0.0f));
+            equip.plume.push_back (ShuttlePlumePuff {
+              .position = pad_hit,
+              .velocity = spread,
+              .age = 0.0f * u::s,
+              .lifetime = 2.6f * u::s,
+              .start_radius = 1.6f * u::m,
+              .end_radius = 7.4f * u::m,
+              .steam = true,
+            });
+          }
+        } else {
+          const position_t tail =
+            orbiter.point (displacement (Vec3 (0.0f, 2.10f, -8.8f)));
+          const velocity_t jitter =
+            velocity (direction_value (left) * (libm::sin (phase) * 1.4f) +
+                      direction_value (up) * (libm::cos (phase) * 1.1f));
+          equip.plume.push_back (ShuttlePlumePuff {
+            .position = tail,
+            .velocity = velocity (velocity_value (vel) * 0.14f -
+                                  direction_value (fwd) * 18.0f +
+                                  velocity_value (jitter)),
+            .age = 0.0f * u::s,
+            .lifetime = (burning ? 3.4f : 2.1f) * u::s,
+            .start_radius = (burning ? 1.15f : 0.72f) * u::m,
+            .end_radius = (burning ? 5.6f : 3.2f) * u::m,
+            .steam = false,
+          });
+        }
+        if (equip.plume.size () > 96)
+          equip.plume.erase (
+            equip.plume.begin (),
+            equip.plume.begin () +
+              static_cast<std::ptrdiff_t> (equip.plume.size () - 96));
+      }
+      for (ShuttlePlumePuff& p : equip.plume) {
+        p.age += dt;
+        const damping_t drag = (p.steam ? 1.45f : 0.55f) / u::s;
+        const proportion_t keep =
+          std::max (0.0f, 1.0f - (drag * dt).numerical_value_in (one)) *
+          proportion[one];
+        p.velocity = velocity (
+          velocity_value (p.velocity) * keep.numerical_value_in (one) +
+          Vec3 (0.0f, (p.steam ? 1.6f : 0.35f) * seconds_value (dt), 0.0f));
+        p.position =
+          p.position + quantity_cast<isq::position_vector> (p.velocity * dt);
+      }
+      std::erase_if (equip.plume, [] (const ShuttlePlumePuff& p) {
+        return p.age >= p.lifetime;
+      });
+    }
+
     void step_heli_bucket (GameSession& session,
                            seconds_t dt,
                            seconds_t total_time,
@@ -929,6 +1138,7 @@ namespace moppe::game {
     step_monster_truck (session, input, dt);
     step_ice_cream_truck (session, input, dt, total_time);
     step_ufo (session, input, dt);
+    step_nasa_shuttle (session, input, dt, total_time);
     step_heli_bucket (session, dt, total_time, ground, systems);
     result.wildfire_extinguished = systems.wildfire.take_extinguished_notice ();
     return result;

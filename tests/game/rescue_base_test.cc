@@ -174,6 +174,7 @@ MOPPE_TEST (fleet_garage_has_separate_bays_and_shuttle_launch_pad) {
   Parking garage;
   const ParkingLot lot { session, ground, places, fx.trunks, spawn, &base };
   garage.park_spaceship (lot);
+  garage.park_nasa_shuttle (lot);
   garage.fill_depot (lot);
   std::vector<plan_position_t> occupied;
   for_each_machine (session.fleet (), [&] (Machine m, const auto& vehicle) {
@@ -183,6 +184,12 @@ MOPPE_TEST (fleet_garage_has_separate_bays_and_shuttle_launch_pad) {
       MOPPE_CHECK (length (at - plan (base.depot.centre)) >= 70.0f * u::m);
       return;
     }
+    if (m == Machine::nasa_shuttle) {
+      MOPPE_CHECK (length (at - plan (base.depot.nasa_pad)) < 0.1f * u::m);
+      MOPPE_CHECK (length (at - plan (base.depot.centre)) >= 74.0f * u::m);
+      MOPPE_CHECK (length (at - plan (base.depot.launch_pad)) >= 48.0f * u::m);
+      return;
+    }
     const auto i = static_cast<std::size_t> (m);
     MOPPE_CHECK (length (at - plan (base.depot.parking[i])) < 0.5f * u::m);
     MOPPE_CHECK (length (at - plan (base.depot.centre)) < 44.0f * u::m);
@@ -190,7 +197,41 @@ MOPPE_TEST (fleet_garage_has_separate_bays_and_shuttle_launch_pad) {
       MOPPE_CHECK (length (at - other) >= 5.5f * u::m);
     occupied.push_back (at);
   });
-  MOPPE_CHECK (occupied.size () == machine_count - 1);
+  MOPPE_CHECK (occupied.size () == machine_count - 2);
+
+  // Verify the realistic NASA Space Shuttle launches briskly under RS-25 main
+  // engine burn, retracts its landing gear, and opens its payload bay doors.
+  session.set_mode (Doing::driving (Machine::nasa_shuttle));
+  WildfireSystem wf;
+  WaterCannon wc;
+  FireHose fh;
+  HeliBucket hb;
+  EquipmentSystems eq_sys { wf, wc, fh, hb };
+  InputFrame launch {};
+  launch.boost = 1.0f * proportion[one];
+  launch.use_held = true;
+  launch.hang_hammock = true;
+  const auto& orbiter = session.nasa_shuttle ();
+  const auto pad_pos = orbiter.position ();
+  for (int tick = 0; tick < 240; ++tick) {
+    advance_game_session (fx.params,
+                          fx.generated.surface (),
+                          session,
+                          launch,
+                          (1.0f / 60.0f) * u::s,
+                          &fx.trunks);
+    step_vehicle_equipment (
+      session, launch, false, (1.0f / 60.0f) * u::s, ground, fx.trunks, eq_sys);
+    launch.hang_hammock = false;
+  }
+  MOPPE_CHECK (position_value (orbiter.position ())[1] >
+               position_value (pad_pos)[1] + 35.0f);
+  MOPPE_CHECK (session.logic ().m_equip.nasa_shuttle.bay_doors_open);
+  MOPPE_CHECK (session.logic ().m_equip.nasa_shuttle.bay_doors >
+               0.8f * proportion[one]);
+  MOPPE_CHECK (session.logic ().m_equip.nasa_shuttle.gear_down <
+               0.5f * proportion[one]);
+  MOPPE_CHECK (!session.logic ().m_equip.nasa_shuttle.plume.empty ());
 
   session.set_mode (Doing::driving (Machine::spaceship));
   InputFrame climb {};

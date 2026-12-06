@@ -182,6 +182,7 @@ namespace moppe {
                           << static_cast<unsigned> (Machine::ice_cream_truck),
           Spaceship = 1u << static_cast<unsigned> (Machine::spaceship),
           Ufo = 1u << static_cast<unsigned> (Machine::ufo),
+          NasaShuttle = 1u << static_cast<unsigned> (Machine::nasa_shuttle),
           Vehicles = (1u << machine_count) - 1,
           CompanionBase = 1u << machine_count,
           CompanionMask = ((1u << max_companions) - 1u) << machine_count,

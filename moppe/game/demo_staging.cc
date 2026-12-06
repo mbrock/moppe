@@ -307,6 +307,11 @@ namespace moppe::game {
     } else if (demo == "spaceship") {
       session.set_mode (Doing::driving (Machine::spaceship));
       logic.m_cam_mode = CAM_CHASE;
+    } else if (demo == "nasa_shuttle" || demo == "shuttle" ||
+               demo == "nasa_shuttle_pad" || demo == "nasa_shuttle_bay") {
+      session.set_mode (Doing::driving (Machine::nasa_shuttle));
+      logic.m_equip.nasa_shuttle.lights_on = true;
+      logic.m_cam_mode = CAM_CHASE;
     } else if (demo == "ufo") {
       session.set_mode (Doing::driving (Machine::ufo));
       logic.m_equip.ufo.lights_on = true;

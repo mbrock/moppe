@@ -487,6 +487,8 @@ namespace moppe::game {
       target.ice_cream_truck = incoming.ice_cream_truck;
     if (mask & (1u << static_cast<unsigned> (Machine::ufo)))
       target.ufo = incoming.ufo;
+    if (mask & (1u << static_cast<unsigned> (Machine::nasa_shuttle)))
+      target.nasa_shuttle = incoming.nasa_shuttle;
   }
 
   void rebase_snapshot (CompanionSnapshot& snapshot,

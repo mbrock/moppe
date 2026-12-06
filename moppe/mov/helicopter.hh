@@ -24,6 +24,10 @@ namespace moppe::mov {
   // Its frame is the world's: x to the pilot's left, y up, z forward,
   // with the origin under the mast, level with the bottom of the skids.
   // Lengths are metres, times seconds, and angles radians.
+  // Flight model used by Helicopter bodies: the default rotorcraft computer or
+  // the realistic delta-wing rocket/aerodynamic Space Shuttle Orbiter model.
+  enum class FlightProfile : std::uint8_t { helicopter, nasa_shuttle };
+
   class Helicopter {
   public:
     // models/helicopter.blend agrees.
@@ -43,6 +47,7 @@ namespace moppe::mov {
       control_signal_t drive {};
       control_signal_t turn {};
       control_signal_t lift {};
+      proportion_t boost {};
       force_t load_pull = force (Vec3 ());
       meters_t load_hang {};
       bool parked = true;
@@ -52,7 +57,8 @@ namespace moppe::mov {
       bool asleep = false;
     };
 
-    explicit Helicopter (const map::SurfaceGeometry& surface);
+    explicit Helicopter (const map::SurfaceGeometry& surface,
+                         FlightProfile profile = FlightProfile::helicopter);
     ~Helicopter ();
     Helicopter (const Helicopter&) = delete;
     Helicopter& operator= (const Helicopter&) = delete;
@@ -67,10 +73,13 @@ namespace moppe::mov {
     void set_trunks (const TrunkField* trunks);
 
     // Ahead (positive) or back, -1..1; turn right (positive) or left;
-    // climb (positive) or descend.
+    // climb (positive) or descend; optional main-engine rocket burn 0..1.
     void set_drive (control_signal_t drive);
     void set_turn (control_signal_t turn);
     void set_lift (control_signal_t lift);
+    void set_boost (proportion_t boost);
+    FlightProfile profile () const;
+    proportion_t boost () const;
     // No one at the controls: the rotor runs down.
     void set_parked (bool parked);
     // What hangs under it: the pull, newtons, of a line on its hook (the

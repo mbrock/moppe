@@ -633,6 +633,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/rally_car_render.cc
   moppe/game/work_trucks_render.cc
   moppe/game/aircraft_render.cc
+  moppe/game/nasa_shuttle_render.cc
   moppe/game/fun_trucks_render.cc
   moppe/game/trailhead_base.cc
   moppe/game/trailhead_base_render.cc

@@ -475,13 +475,16 @@ namespace moppe {
                                         meters_t hx,
                                         meters_t hz,
                                         bool yard,
-                                        meters_t yard_margin = 0.0f * u::m) {
+                                        meters_t yard_margin = 0.0f * u::m,
+                                        meters_t yard_shift = 0.95f * u::m) {
         Vec3 at = position_value (b_at);
         at[0] += terrain::whole_periods (
           eye[0] - at[0], plan_value (m_places.layout.period).x ());
         at[2] += terrain::whole_periods (
           eye[2] - at[2], plan_value (m_places.layout.period).z ());
-        const meters_t d = std::hypot (at[0] - eye[0], at[2] - eye[2]) * u::m;
+        const meters_t center_d =
+          std::hypot (at[0] - eye[0], at[2] - eye[2]) * u::m;
+        const meters_t d = std::max (0.0f * u::m, center_d - std::max (hx, hz));
         if (d >= nearest[yard])
           return;
         nearest[yard] = d;
@@ -490,7 +493,8 @@ namespace moppe {
         f = length2 (f) > 1e-6f ? normalized (f) : Vec3 (0.0f, 0.0f, 1.0f);
         const direction_t along = unit_direction (Vec3 (f[2], 0.0f, -f[0]));
         if (yard) {
-          undergrowth.yard_centre = position (at + f * 0.95f);
+          undergrowth.yard_centre =
+            position (at + f * meters_value (yard_shift));
           undergrowth.yard_along = along;
           undergrowth.yard_half_x = hx;
           undergrowth.yard_half_z = hz;
@@ -546,9 +550,17 @@ namespace moppe {
                          44.0f * u::m,
                          17.0f * u::m,
                          true,
-                         1.0f * u::m);
+                         1.0f * u::m,
+                         0.0f * u::m);
         clear_bare_rect (
           depot.launch_pad, depot.forward, 8.5f * u::m, 8.5f * u::m, false);
+        clear_bare_rect (depot.nasa_pad,
+                         depot.forward,
+                         11.4f * u::m,
+                         11.4f * u::m,
+                         true,
+                         1.8f * u::m,
+                         0.0f * u::m);
       }
       r.draw_undergrowth (undergrowth);
     }

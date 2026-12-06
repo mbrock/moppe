@@ -1680,7 +1680,8 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
     (1u << static_cast<unsigned> (Machine::plane)) |
     (1u << static_cast<unsigned> (Machine::monster_truck)) |
     (1u << static_cast<unsigned> (Machine::ice_cream_truck)) |
-    (1u << static_cast<unsigned> (Machine::ufo));
+    (1u << static_cast<unsigned> (Machine::ufo)) |
+    (1u << static_cast<unsigned> (Machine::nasa_shuttle));
   src.fleet_mask = special_mask;
 
   src.equip.garbage_truck = {
@@ -1709,6 +1710,13 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
   src.equip.ufo.beam_on = true;
   src.equip.ufo.rim_angle = 4.1f * u::rad;
   src.equip.ufo.beam_power = 0.92f * proportion[one];
+  src.equip.nasa_shuttle.bay_doors_open = true;
+  src.equip.nasa_shuttle.main_burn = true;
+  src.equip.nasa_shuttle.lights_on = false;
+  src.equip.nasa_shuttle.bay_doors = 0.78f * proportion[one];
+  src.equip.nasa_shuttle.gear_down = 0.12f * proportion[one];
+  src.equip.nasa_shuttle.throttle = 0.95f * proportion[one];
+  src.equip.nasa_shuttle.speedbrake = 0.44f * proportion[one];
 
   const std::vector<std::uint8_t> bytes = encode (src);
   const std::optional<CompanionSnapshot> decoded = decode (bytes);
@@ -1757,6 +1765,18 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
   MOPPE_CHECK_NEAR (radians_value (merged.ufo.rim_angle), 4.1f, 1e-4f);
   MOPPE_CHECK_NEAR (
     merged.ufo.beam_power.numerical_value_in (one), 0.92f, 1e-4f);
+
+  MOPPE_CHECK (merged.nasa_shuttle.bay_doors_open);
+  MOPPE_CHECK (merged.nasa_shuttle.main_burn);
+  MOPPE_CHECK (!merged.nasa_shuttle.lights_on);
+  MOPPE_CHECK_NEAR (
+    merged.nasa_shuttle.bay_doors.numerical_value_in (one), 0.78f, 1e-4f);
+  MOPPE_CHECK_NEAR (
+    merged.nasa_shuttle.gear_down.numerical_value_in (one), 0.12f, 1e-4f);
+  MOPPE_CHECK_NEAR (
+    merged.nasa_shuttle.throttle.numerical_value_in (one), 0.95f, 1e-4f);
+  MOPPE_CHECK_NEAR (
+    merged.nasa_shuttle.speedbrake.numerical_value_in (one), 0.44f, 1e-4f);
 
   // Oversized timber truck log count is refused on decode.
   CompanionSnapshot timber_only = companion_test_walker (1.0f, 1.0);

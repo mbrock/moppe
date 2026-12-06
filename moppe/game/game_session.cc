@@ -262,8 +262,14 @@ namespace moppe::game {
       const bool use_is_equip =
         session.logic ().m_doing == Doing::driving (Machine::x_wing) ||
         session.logic ().m_doing == Doing::driving (Machine::plane) ||
-        session.logic ().m_doing == Doing::driving (Machine::ufo);
+        session.logic ().m_doing == Doing::driving (Machine::ufo) ||
+        session.logic ().m_doing == Doing::driving (Machine::nasa_shuttle);
       const bool descend = input.run || (!use_is_equip && input.use_held);
+      const bool shuttle_burn =
+        session.logic ().m_doing == Doing::driving (Machine::nasa_shuttle) &&
+        input.use_held;
+      session.nasa_shuttle ().set_boost ((shuttle_burn ? 1.0f : 0.0f) *
+                                         proportion[one]);
       const bool space_edge =
         input.boost > 0.1f * proportion[one] &&
         session.logic ().m_controls.boost <= 0.1f * proportion[one];
@@ -502,6 +508,8 @@ namespace moppe::game {
           .ice_cream_truck = mov::Car (surface, mov::pickup_rig),
           .ufo = mov::Helicopter (surface),
           .spaceship = mov::Helicopter (surface),
+          .nasa_shuttle =
+            mov::Helicopter (surface, mov::FlightProfile::nasa_shuttle),
         },
         m_glider (surface), m_parachute (surface),
         m_camera (18 * u::deg, 6.5f * u::m) {}

@@ -805,6 +805,17 @@ namespace moppe::game {
       if (flying)
         logic.m_odometer += length (velocity_value (shuttle.velocity ())) *
                             seconds_value (elapsed) * u::m;
+      auto& orbiter = session.nasa_shuttle ();
+      orbiter.set_trunks (trunks);
+      const bool flying_orbiter =
+        logic.m_doing == Doing::driving (Machine::nasa_shuttle);
+      orbiter.set_parked (!flying_orbiter);
+      if (!flying_orbiter)
+        orbiter.set_boost (0.0f * proportion[one]);
+      orbiter.update (dt, level_at (orbiter.position ()));
+      if (flying_orbiter)
+        logic.m_odometer += length (velocity_value (orbiter.velocity ())) *
+                            seconds_value (elapsed) * u::m;
       session.boat ().set_trunks (trunks);
       advance_boat (world, surface, session, water, elapsed);
       session.jet_ski ().set_trunks (trunks);

@@ -349,6 +349,8 @@ namespace moppe::game {
         return "Ice Cream Truck";
       case Machine::spaceship:
         return "Survey Shuttle";
+      case Machine::nasa_shuttle:
+        return "NASA Space Shuttle";
       case Machine::ufo:
         return "UFO";
       }

@@ -25,7 +25,7 @@ namespace moppe::game {
       constexpr std::uint64_t local_motion_bases[machine_count] = {
         0x1000, 0x5000, 0xA000, 0xC000, 0x8000, 0xD000, 0xF000, 0xD100,
         0xD200, 0xD300, 0xD400, 0xD500, 0xD600, 0xD700, 0xD800, 0xD900,
-        0xDA00, 0xDB00, 0xDC00, 0xDD00, 0xDE00, 0xDF00,
+        0xDA00, 0xDB00, 0xDC00, 0xDD00, 0xDE00, 0xDF00, 0xE000,
       };
 
       std::uint64_t motion_base_for (std::uint32_t owner_slot, std::size_t i) {
@@ -134,6 +134,15 @@ namespace moppe::game {
                  const HelicopterPose& pose,
                  const Riders& who,
                  std::uint64_t base) {
+        if (machine == Machine::nasa_shuttle) {
+          static const NasaShuttleEquip parked_equip {};
+          render_nasa_shuttle (s,
+                               pose,
+                               who,
+                               s.nasa_shuttle ? *s.nasa_shuttle : parked_equip,
+                               base);
+          return;
+        }
         if (machine == Machine::spaceship) {
           const auto& hull = model_mesh::styled_cache<render::MeshPtr> (
             model_mesh::active_vehicle_style (), [&] (const VehiclePaint* p) {

@@ -249,7 +249,8 @@ namespace moppe::game {
           structure_frame (anchor (depot.centre), depot.forward);
         auto high = ground.ground (plan (depot.centre));
         for (int i = 0; i < machine_count; ++i)
-          if (static_cast<Machine> (i) != Machine::spaceship)
+          if (static_cast<Machine> (i) != Machine::spaceship &&
+              static_cast<Machine> (i) != Machine::nasa_shuttle)
             high = std::max (high, ground.ground (plan (depot.parking[i])));
         const meters_t roof =
           6.6f * u::m + quantity_cast<isq::height> (
@@ -495,6 +496,198 @@ namespace moppe::game {
                     y + 0.3f * u::m,
                     -0.9f * u::m,
                     red);
+        dl.pop ();
+
+        // Dedicated NASA Launch Complex 39A (LC-39A) apron: 22x22 m concrete
+        // blast pad with scorched flame trench, safety perimeter markings,
+        // 16.5 m NASA Fixed Service Structure (FSS) gantry tower with White
+        // Room crew-access swing arm, GOX vent arm, and four lightning masts.
+        const auto npad =
+          structure_frame (anchor (depot.nasa_pad), depot.forward);
+        dl.push ();
+        dl.mult (npad);
+        const auto nsurf_y = [&] (meters_t x, meters_t z) {
+          const auto p = position (npad.transform_point (
+            Vec3 (meters_value (x), 0, meters_value (z))));
+          return quantity_cast<isq::height> (
+            ground.ground (plan (p)) - ground.ground (plan (depot.nasa_pad)));
+        };
+        const DisplayColor nasa_orange (0.86f, 0.28f, 0.10f);
+        const DisplayColor hazard_yellow (0.92f, 0.74f, 0.16f);
+        const DisplayColor pad_concrete (0.56f, 0.55f, 0.52f);
+        const DisplayColor flame_char (0.14f, 0.15f, 0.16f);
+        const DisplayColor white_room (0.93f, 0.93f, 0.91f);
+        const DisplayColor tower_grey (0.36f, 0.39f, 0.43f);
+
+        emit_normal (dl, world_up);
+        dl.begin (render::Prim::Quads);
+        for (int x = -11; x < 11; ++x)
+          for (int z = -11; z < 11; ++z) {
+            const float cx = x + 0.5f;
+            const float cz = z + 0.5f;
+            const float edge = std::max (std::abs (cx), std::abs (cz));
+            const bool trench =
+              std::abs (cx) <= 2.2f && cz <= -3.5f && cz >= -10.5f;
+            const bool border = edge >= 9.4f && edge <= 10.6f;
+            const bool centerline =
+              !trench && std::abs (cx) <= 0.6f && cz >= -3.0f && cz <= 8.5f;
+            dl.color (trench       ? flame_char
+                      : border     ? hazard_yellow
+                      : centerline ? white_room
+                                   : pad_concrete);
+            for (const auto& [dx, dz] :
+                 { std::pair { 0, 0 }, { 0, 1 }, { 1, 1 }, { 1, 0 } })
+              emit_vertex (dl,
+                           (x + dx) * u::m,
+                           nsurf_y ((x + dx) * u::m, (z + dz) * u::m) +
+                             0.09f * u::m,
+                           (z + dz) * u::m);
+          }
+        dl.end ();
+        // Concrete perimeter plinth skirt anchoring the pad cleanly into sloped
+        // ground with zero gap or grass poke-through.
+        dl.color (tower_grey);
+        dl.begin (render::Prim::Quads);
+        for (int k = -11; k < 11; ++k) {
+          const auto skirt_seg = [&] (meters_t x0,
+                                      meters_t z0,
+                                      meters_t x1,
+                                      meters_t z1,
+                                      const direction_t& n) {
+            const meters_t y0 = nsurf_y (x0, z0);
+            const meters_t y1 = nsurf_y (x1, z1);
+            emit_normal (dl, n);
+            emit_vertex (dl, x0, y0 - 0.45f * u::m, z0);
+            emit_vertex (dl, x1, y1 - 0.45f * u::m, z1);
+            emit_vertex (dl, x1, y1 + 0.09f * u::m, z1);
+            emit_vertex (dl, x0, y0 + 0.09f * u::m, z0);
+          };
+          const meters_t a = static_cast<float> (k) * u::m;
+          const meters_t b = static_cast<float> (k + 1) * u::m;
+          skirt_seg (a, 11.0f * u::m, b, 11.0f * u::m, axis_z);
+          skirt_seg (b, -11.0f * u::m, a, -11.0f * u::m, -axis_z);
+          skirt_seg (11.0f * u::m, b, 11.0f * u::m, a, axis_x);
+          skirt_seg (-11.0f * u::m, a, -11.0f * u::m, b, -axis_x);
+        }
+        dl.end ();
+
+        // Fixed Service Structure (FSS) gantry tower clear of port wing (+X).
+        for (const meters_t x : { 7.6f * u::m, 10.2f * u::m })
+          for (const meters_t z : { -1.2f * u::m, 1.8f * u::m }) {
+            const auto base = nsurf_y (x, z);
+            emit_box (dl,
+                      x - 0.14f * u::m,
+                      base - 0.3f * u::m,
+                      z - 0.14f * u::m,
+                      x + 0.14f * u::m,
+                      16.6f * u::m,
+                      z + 0.14f * u::m,
+                      tower_grey);
+            mov::Trunk leg;
+            leg.root = position (npad.transform_point (
+              Vec3 (meters_value (x), meters_value (base), meters_value (z))));
+            leg.axis = world_up;
+            leg.radius = 0.22f * u::m;
+            leg.height = 16.6f * u::m - base;
+            colliders.push_back (leg);
+          }
+        // Central enclosed elevator core painted iconic NASA orange-red.
+        emit_box (dl,
+                  8.45f * u::m,
+                  nsurf_y (8.9f * u::m, 0.3f * u::m) - 0.2f * u::m,
+                  -0.25f * u::m,
+                  9.35f * u::m,
+                  16.2f * u::m,
+                  0.85f * u::m,
+                  nasa_orange);
+        // Six structural catwalk decks + cross-bracing on the FSS tower.
+        for (int lvl = 0; lvl < 6; ++lvl) {
+          const meters_t ly = (2.7f + 2.65f * static_cast<float> (lvl)) * u::m;
+          emit_box (dl,
+                    7.35f * u::m,
+                    ly,
+                    -1.45f * u::m,
+                    10.45f * u::m,
+                    ly + 0.24f * u::m,
+                    2.05f * u::m,
+                    lvl % 2 == 0 ? tower_grey : nasa_orange);
+          for (const int sign : { -1, 1 }) {
+            dl.push ();
+            dl.translate (8.9f, 1.4f + 2.65f * static_cast<float> (lvl), -1.2f);
+            dl.rotate (sign * 0.72f * u::rad, axis_z);
+            dl.scale (0.09f, 3.65f, 0.09f);
+            dl.color (tower_grey);
+            dl.cube (1.0f);
+            dl.pop ();
+          }
+        }
+        // Retracted Orbiter Crew Access Arm + iconic NASA "White Room" aimed
+        // toward the port crew hatch (parked safely clear of the wing!).
+        emit_box (dl,
+                  5.35f * u::m,
+                  2.65f * u::m,
+                  2.45f * u::m,
+                  7.85f * u::m,
+                  3.15f * u::m,
+                  3.20f * u::m,
+                  nasa_orange);
+        emit_box (dl,
+                  4.55f * u::m,
+                  2.50f * u::m,
+                  2.28f * u::m,
+                  5.40f * u::m,
+                  3.42f * u::m,
+                  3.38f * u::m,
+                  white_room);
+        // High Gaseous Oxygen (GOX) vent arm truss ("Beanie Cap" arm).
+        emit_box (dl,
+                  5.90f * u::m,
+                  10.45f * u::m,
+                  0.10f * u::m,
+                  7.90f * u::m,
+                  10.85f * u::m,
+                  0.60f * u::m,
+                  white_room);
+        // Tall lightning-arrester mast atop the FSS gantry tower.
+        emit_cyl_y (dl,
+                    8.90f * u::m,
+                    0.30f * u::m,
+                    16.50f * u::m,
+                    21.60f * u::m,
+                    0.16f * u::m,
+                    0.05f * u::m,
+                    8,
+                    white_room);
+        // Four perimeter lightning-arrester masts framing the launch pad.
+        for (const meters_t mx : { -10.3f * u::m, 10.3f * u::m })
+          for (const meters_t mz : { -10.3f * u::m, 10.3f * u::m }) {
+            const auto mb = nsurf_y (mx, mz);
+            emit_cyl_y (dl,
+                        mx,
+                        mz,
+                        mb - 0.2f * u::m,
+                        12.4f * u::m,
+                        0.15f * u::m,
+                        0.06f * u::m,
+                        8,
+                        white_room);
+            emit_cyl_y (dl,
+                        mx,
+                        mz,
+                        10.2f * u::m,
+                        11.6f * u::m,
+                        0.10f * u::m,
+                        0.08f * u::m,
+                        8,
+                        nasa_orange);
+            mov::Trunk mast;
+            mast.root = position (npad.transform_point (
+              Vec3 (meters_value (mx), meters_value (mb), meters_value (mz))));
+            mast.axis = world_up;
+            mast.radius = 0.20f * u::m;
+            mast.height = 12.4f * u::m - mb;
+            colliders.push_back (mast);
+          }
         dl.pop ();
       }
 
@@ -1908,6 +2101,32 @@ namespace moppe::game {
                          proportion[one]);
           }
         }
+      }
+    }
+
+    // 5. NASA LC-39A gantry lightning mast & perimeter red warning beacons.
+    if (m_plan.depot.valid) {
+      const position_t at = near_copy (m_plan.depot.nasa_pad, camera);
+      if (flat_dist (at, camera) < 1200.0f * u::m) {
+        const Mat4 frame = structure_frame (at, m_plan.depot.forward);
+        const float pulse =
+          0.55f + 0.45f * std::sin (seconds_value (time) * 3.8f);
+        const float dusk_f = dusk.numerical_value_in (one);
+        emit_halo (
+          dl,
+          camera,
+          position (frame.transform_point (Vec3 (8.90f, 21.75f, 0.30f))),
+          (0.75f + 0.55f * dusk_f) * u::m,
+          DisplayColor (1.0f, 0.18f, 0.10f),
+          (0.38f + 0.54f * dusk_f) * pulse * proportion[one]);
+        for (const float mx : { -10.3f, 10.3f })
+          for (const float mz : { -10.3f, 10.3f })
+            emit_halo (dl,
+                       camera,
+                       position (frame.transform_point (Vec3 (mx, 12.55f, mz))),
+                       (0.50f + 0.38f * dusk_f) * u::m,
+                       DisplayColor (1.0f, 0.20f, 0.12f),
+                       (0.30f + 0.48f * dusk_f) * pulse * proportion[one]);
       }
     }
 

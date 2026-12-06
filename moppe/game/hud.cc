@@ -560,6 +560,24 @@ namespace moppe {
                      { -12, -6 },
                      { -3, 5 } });
           break;
+        case Mark::NasaShuttle:
+          // Iconic NASA Space Shuttle double-delta orbiter silhouette.
+          polygon ({ { 0, 12.5f },
+                     { 2.2f, 9.5f },
+                     { 2.8f, 4.0f },
+                     { 4.5f, 0.5f },
+                     { 11.5f, -5.8f },
+                     { 11.5f, -7.8f },
+                     { 3.0f, -7.5f },
+                     { 2.2f, -9.8f },
+                     { -2.2f, -9.8f },
+                     { -3.0f, -7.5f },
+                     { -11.5f, -7.8f },
+                     { -11.5f, -5.8f },
+                     { -4.5f, 0.5f },
+                     { -2.8f, 4.0f },
+                     { -2.2f, 9.5f } });
+          break;
         case Mark::Ufo:
           // Classic flying saucer disc with glass dome on top!
           polygon ({ { -13, 0.0f },

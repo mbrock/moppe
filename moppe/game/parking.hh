@@ -88,6 +88,7 @@ namespace moppe::game {
     void park_monster_truck (const ParkingLot& lot) const;
     void park_ice_cream_truck (const ParkingLot& lot) const;
     void park_spaceship (const ParkingLot& lot) const;
+    void park_nasa_shuttle (const ParkingLot& lot) const;
     void fill_depot (const ParkingLot& lot);
     bool launch_stored_boat (const ParkingLot& lot);
     void park_ufo (const ParkingLot& lot) const;

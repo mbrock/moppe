@@ -75,6 +75,8 @@ namespace moppe::game {
       monster_nitro,
       ice_cream_party,
       ufo_beam,
+      shuttle_burn,
+      shuttle_bay,
       haul,
       ride_along,
       take,

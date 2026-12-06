@@ -45,15 +45,21 @@
 
 ;;; Cancellation-free curved-Earth ray-sphere distance (kilometres) from eye
 ;;; altitude Y-KM to an atmospheric shell at altitude H-KM (R_earth = 6371 km).
+;;; Works both climbing from below and descending into a shell from above.
 (define-shader-function shell-hit-km (y-km ray-y h-km)
   (let* ((r-earth 6371.0)
          (dh (- h-km y-km))
          (b (* (+ r-earth y-km) ray-y))
          (q (* dh (+ (* 2.0 r-earth) h-km y-km)))
-         (disc (sqrt (max (+ (* b b) q) 0.0))))
-    (if (>= b 0.0)
-        (/ (max q 0.0) (max (+ disc b) 0.0001))
-        (max (- disc b) 0.0))))
+         (d2 (+ (* b b) q))
+         (disc (sqrt (max d2 0.0))))
+    (if (>= dh 0.0)
+        (if (>= b 0.0)
+            (/ (max q 0.0) (max (+ disc b) 0.0001))
+            (max (- disc b) 0.0))
+        (if (and (< b 0.0) (> d2 0.0))
+            (/ (* -1.0 q) (max (- disc b) 0.0001))
+            0.0))))
 
 ;;; Henyey-Greenstein scattering phase and dual-lobe cloud phase (bright
 ;;; forward silver-lining peak + soft sunlit back-scatter lobe).
@@ -374,6 +380,8 @@
                             (* (swizzle view-up :xyz) (swizzle looking :y)))))
          (eye (swizzle camera-position :xyz))
          (eye-km (* eye 0.001))
+         (eye-y-km (swizzle eye-km :y))
+         (space-frac (smoothstep 1.25 3.55 eye-y-km))
          (sun (normalize (swizzle sky-sun :xyz)))
          (moon (normalize (swizzle sky-moon :xyz)))
          (moonlight (swizzle sky-moon :w))
@@ -384,20 +392,34 @@
          (golden (* daylight (- 1.0 (smoothstep 0.06 0.36 (swizzle sun :y)))))
          (overcast (smoothstep 0.72 0.98 cloudiness))
          (fog-rgb (swizzle fog-color :xyz))
-         ;; The stars turn about the pole with the hours; the clouds pass
-         ;; in front of them and of the moon.
+         ;; The stars turn about the pole with the hours; at stratospheric
+         ;; altitudes (> 1.25 km) the upper sky darkens toward orbital black
+         ;; with a glowing cyan atmospheric limb and daytime stars emerging.
          (stars-at (turned ray (normalize (swizzle sky-pole :xyz))
                            (swizzle sky-sun :w)))
-         (atmosphere-raw (+ (sky-atmosphere ray sun)
-                            (night-sky ray stars-at sun moon moonlight
-                                       daylight time)))
+         (atm-day (sky-atmosphere ray sun))
+         (limb (expt (max (- 1.0 (abs rise)) 0.0) 14.0))
+         (space-void (+ (srgb (vec3 0.0015 0.0030 0.010))
+                        (* (srgb (vec3 0.16 0.56 1.02))
+                           limb daylight 1.35)))
+         (atm-strat (mix atm-day space-void
+                         (* space-frac (smoothstep -0.03 0.22 rise))))
+         (star-daylight (* daylight
+                           (- 1.0 (* space-frac 0.99
+                                     (smoothstep -0.01 0.14 rise)))))
+         (stars-boost (+ 1.0 (* space-frac 0.95 (smoothstep 0.02 0.18 rise))))
+         (atmosphere-raw (+ atm-strat
+                            (* (night-sky ray stars-at sun moon moonlight
+                                          star-daylight time)
+                               stars-boost)))
          ;; Dampen blue sky smoothly under overcast/storm so horizon transitions
          ;; cleanly into brooding cloud decks without a bright clear-sky stripe.
          (overcast-bg (* fog-rgb (+ 0.74 (* 0.28 (clamp rise 0.0 1.0)))))
-         (atmosphere (mix atmosphere-raw overcast-bg (* overcast 0.82)))
+         (atmosphere (mix atmosphere-raw overcast-bg
+                          (* overcast 0.82 (- 1.0 (* space-frac 0.95)))))
          ;; High-altitude fibrous ice-crystal cirrus & mountain-wave lenticular
          ;; veil on an 8.5 km curved shell, catching late pink-gold sunset light.
-         (cirrus-t (shell-hit-km (swizzle eye-km :y) (max rise 0.015) 8.5))
+         (cirrus-t (shell-hit-km eye-y-km (max rise 0.015) 8.5))
          (cirrus-xz (+ (swizzle eye-km :xz)
                        (* (swizzle ray :xz) (min cirrus-t 95.0))))
          (c-uv1 (+ (* cirrus-xz (/ 1.0 34.0))
@@ -408,6 +430,7 @@
          (c-b (swizzle (sample-level cloud-weather linear-repeat c-uv2 0.0) :z))
          (cirrus-dens (* (smoothstep 0.24 0.82 (+ (* 0.68 c-a) (* 0.32 c-b)))
                          (smoothstep 0.02 0.22 rise)
+                         (- 1.0 space-frac)
                          (- 1.0 (* 0.85 overcast))
                          (+ 0.22 (* 0.24 cloudiness))))
          (toward (max (dot ray sun) 0.0))
@@ -420,25 +443,35 @@
                         (+ 0.06 (* 0.94 daylight))))
          (veiled (mix atmosphere cirrus-col (* cirrus-dens 0.68)))
          ;; Sun disc & atmospheric corona behind the volumetric cumulus deck.
+         ;; In near-space vacuum, broad atmospheric Mie glare fades leaving a
+         ;; crisp solar disc and tight corona against the black starfield.
          (sun-color (mix (srgb (vec3 1.0 0.96 0.84))
                          (srgb (vec3 1.0 0.56 0.26)) golden))
+         (atm-glare (- 1.0 (* space-frac 0.88)))
          (sky-with-sun
            (+ veiled
               (* sun-color
-                 (+ (* (expt toward 2400.0) 7.5)
-                    (* (expt toward 140.0) 0.85)
-                    (* (expt toward 14.0) (+ 0.10 (* 0.14 golden)) daylight))
-                 (- 1.0 (* 0.88 overcast)))))
+                 (+ (* (expt toward 2400.0) 8.5)
+                    (* (expt toward 140.0) (* 0.85 (+ 0.35 (* 0.65 atm-glare))))
+                    (* (expt toward 14.0) (+ 0.10 (* 0.14 golden)) daylight
+                       atm-glare))
+                 (- 1.0 (* 0.88 overcast (- 1.0 space-frac))))))
          ;; Curved-Earth 3D volumetric cloud ray-marcher across [1.35..3.35 km],
-         ;; TAA-jittered via uniform-stratum temporal-ign for silky banding-free
-         ;; accumulation.
-         (do-clouds (and (> rise -0.015) (> (+ cloudiness 0.08) 0.05)))
-         (t-enter (shell-hit-km (swizzle eye-km :y) (max rise 0.004) 1.35))
-         (t-exit (min (shell-hit-km (swizzle eye-km :y) (max rise 0.004) 3.35)
-                      52.0))
+         ;; visible climbing from below, flying inside, or looking down from
+         ;; the stratosphere above 3.35 km.
+         (above-clouds (> eye-y-km 3.35))
+         (looking-down (and above-clouds (< rise -0.012)))
+         (do-clouds (and (or (> rise -0.015) looking-down)
+                         (> (+ cloudiness 0.08) 0.05)))
+         (t-enter (if looking-down
+                      (shell-hit-km eye-y-km rise 3.35)
+                      (shell-hit-km eye-y-km (max rise 0.004) 1.35)))
+         (t-exit (if looking-down
+                     (min (shell-hit-km eye-y-km rise 1.35) 68.0)
+                     (min (shell-hit-km eye-y-km (max rise 0.004) 3.35) 52.0)))
          (t-span (max (- t-exit t-enter) 0.0))
          (steps (if (or (not do-clouds) (< t-span 0.05)) (uint 0)
-                    (if (< rise 0.26) (uint 36) (uint 32))))
+                    (if (< (abs rise) 0.26) (uint 36) (uint 32))))
          (dt (/ t-span (max (float steps) 1.0)))
          (jit (temporal-ign (floor (swizzle fragment :xy)) temporal))
          (light-dir (if (> daylight 0.02) sun moon))
@@ -481,19 +514,23 @@
          (horizon-fog (warmed-fog fog-rgb ray sun))
          (cloud-rgb (mix (* horizon-fog cloud-cov) (swizzle march :xyz)
                          aerial-keep))
-         (edge-fade (smoothstep -0.01 0.030 rise))
+         (edge-fade (if looking-down
+                        (smoothstep -0.012 -0.055 rise)
+                        (smoothstep -0.01 0.030 rise)))
          (cloud-alpha (* cloud-cov edge-fade))
          (clouded (+ (* sky-with-sun (- 1.0 cloud-alpha))
                      (* cloud-rgb edge-fade)))
          ;; Soft solar glare bleeding slightly around bright cloud breaks.
          (sun-halo (+ clouded
                       (* sun-color (* (expt toward 12.0) 0.11 daylight
+                                      atm-glare
                                       (+ 0.25 (* 0.75 cloud-t))
                                       (- 1.0 (* 0.75 overcast))))))
          ;; Horizon meets the exact fog colour the ground fades to, then our
          ;; analytical valley mist layer matches hazed() seamlessly.
          (fogged (mix sun-halo horizon-fog
-                      (expt (- 1.0 (clamp rise 0.0 1.0)) 6.5)))
+                      (* (expt (- 1.0 (clamp rise 0.0 1.0)) 6.5)
+                         (- 1.0 (* space-frac 0.92)))))
          (misted (mist-sky-blend fogged ray eye fog-color sun relief))
          (far (vec4 ray 0.0)))
     (set-output color (vec4 misted 1.0))

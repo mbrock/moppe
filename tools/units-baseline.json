@@ -42,12 +42,12 @@
       "escapes": 76
     },
     "Game logic": {
-      "share": 90.0,
+      "share": 90.1,
       "files": 74,
-      "typed": 3783,
+      "typed": 3821,
       "raw_float": 197,
       "raw_vector": 222,
-      "escapes": 1904
+      "escapes": 1955
     },
     "HUD & map": {
       "share": 85.4,
@@ -74,12 +74,12 @@
       "escapes": 7
     },
     "Renderer & render glue": {
-      "share": 83.2,
-      "files": 83,
-      "typed": 2377,
-      "raw_float": 299,
-      "raw_vector": 181,
-      "escapes": 1291
+      "share": 84.3,
+      "files": 84,
+      "typed": 2628,
+      "raw_float": 306,
+      "raw_vector": 183,
+      "escapes": 1365
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -100,7 +100,7 @@
     "Terrain & world generation": {
       "share": 92.7,
       "files": 58,
-      "typed": 2373,
+      "typed": 2378,
       "raw_float": 143,
       "raw_vector": 44,
       "escapes": 731
@@ -111,15 +111,15 @@
       "typed": 1081,
       "raw_float": 859,
       "raw_vector": 207,
-      "escapes": 1670
+      "escapes": 1676
     },
     "Vehicles & on-foot body": {
-      "share": 82.3,
+      "share": 82.8,
       "files": 54,
-      "typed": 2800,
+      "typed": 2909,
       "raw_float": 191,
-      "raw_vector": 410,
-      "escapes": 903
+      "raw_vector": 412,
+      "escapes": 946
     }
   }
 }

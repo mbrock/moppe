@@ -70,6 +70,7 @@ namespace moppe::game {
     std::array<position_t, machine_count> parking {};
     std::array<direction_t, machine_count> heading {};
     position_t launch_pad {};
+    position_t nasa_pad {};
     bool valid = false;
   };
 

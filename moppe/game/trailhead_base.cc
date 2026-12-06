@@ -230,7 +230,8 @@ namespace moppe::game {
     using namespace trailhead_plan_parts;
     if (base.depot.valid &&
         (flat_dist (at, base.depot.centre) < 48.0f * u::m + margin ||
-         flat_dist (at, base.depot.launch_pad) < 12.0f * u::m + margin))
+         flat_dist (at, base.depot.launch_pad) < 12.0f * u::m + margin ||
+         flat_dist (at, base.depot.nasa_pad) < 15.0f * u::m + margin))
       return false;
     if (base.garage.valid) {
       if (flat_dist (at, base.garage.at) < 9.5f * u::m + margin)
@@ -827,7 +828,9 @@ namespace moppe::game {
     // dry, level walk to a footprint large enough for both rows.
     const auto site = [&] (meters_t radius,
                            const position_t& avoid_site,
-                           meters_t separation) {
+                           meters_t separation,
+                           std::optional<position_t> avoid_extra = std::nullopt,
+                           meters_t extra_sep = 0.0f * u::m) {
       meters_t best = 1e9f * u::m;
       position_t chosen = spawn;
       for (int ring = 1; ring <= 9; ++ring) {
@@ -838,6 +841,8 @@ namespace moppe::game {
           const meters_t dist = radius + (16.0f * ring) * u::m;
           const auto p = ahead (spawn, dir, dist);
           if (flat_dist (p, avoid_site) < separation)
+            continue;
+          if (avoid_extra && flat_dist (p, *avoid_extra) < extra_sep)
             continue;
           meters_t cost = dist * 0.06f + footprint_relief (ground, p, radius);
           // Check both aprons and the aisle, including the interior of
@@ -873,6 +878,8 @@ namespace moppe::game {
     };
     depot.centre = site (48.0f * u::m, spawn, 50.0f * u::m);
     depot.launch_pad = site (12.0f * u::m, depot.centre, 70.0f * u::m);
+    depot.nasa_pad = site (
+      15.0f * u::m, depot.centre, 74.0f * u::m, depot.launch_pad, 48.0f * u::m);
     for (std::size_t col = 0; col < front.size (); ++col) {
       const auto x = depot_bay_x (col);
       for (int row = 0; row < 2; ++row) {
@@ -909,9 +916,17 @@ namespace moppe::game {
     using namespace trailhead_plan_parts;
     if (base.depot.valid) {
       for (int i = 0; i < machine_count; ++i)
-        if (static_cast<Machine> (i) != Machine::spaceship)
+        if (static_cast<Machine> (i) != Machine::spaceship &&
+            static_cast<Machine> (i) != Machine::nasa_shuttle)
           places.clearings.push_back ({ base.depot.parking[i], 15.0f * u::m });
       places.clearings.push_back ({ base.depot.launch_pad, 15.0f * u::m });
+      places.clearings.push_back ({ base.depot.nasa_pad, 36.0f * u::m });
+      places.clearings.push_back (
+        { ahead (base.depot.nasa_pad, base.depot.forward, 26.0f * u::m),
+          22.0f * u::m });
+      places.clearings.push_back (
+        { ahead (base.depot.nasa_pad, base.depot.forward, 48.0f * u::m),
+          20.0f * u::m });
     }
     if (base.garage.valid) {
       places.clearings.push_back ({ base.garage.at, 13.5f * u::m });

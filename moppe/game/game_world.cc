@@ -532,8 +532,11 @@ namespace moppe {
         demo_name && std::string_view (demo_name) == "jet_ski";
       m_parking.park_jet_ski (parking_lot (), jet_ski_demo);
       m_parking.park_spaceship (parking_lot ());
+      m_parking.park_nasa_shuttle (parking_lot ());
       // Named demos and walks set up their own scenes, including open water.
-      if ((!demo_name || std::string_view (demo_name) == "spaceship") &&
+      if ((!demo_name || std::string_view (demo_name) == "spaceship" ||
+           std::string_view (demo_name).starts_with ("nasa_shuttle") ||
+           std::string_view (demo_name) == "shuttle") &&
           !walk_name) {
         m_parking.fill_depot (parking_lot ());
         const auto& depot = m_places.base.depot;

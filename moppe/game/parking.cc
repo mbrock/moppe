@@ -1101,13 +1101,25 @@ namespace moppe::game {
     }
   }
 
+  void Parking::park_nasa_shuttle (const ParkingLot& lot) const {
+    auto& orbiter = lot.session.nasa_shuttle ();
+    orbiter.set_trunks (&lot.trunks);
+    if (lot.base && lot.base->depot.valid) {
+      auto at = lot.base->depot.nasa_pad;
+      if (length2 (displacement_value (m_aside)) > 1e-4f)
+        at = open_ground_clear_of_base (
+          lot, moved (at, m_aside), 9.0f * u::m, 1.0f * u::m);
+      orbiter.place (at, lot.base->depot.forward);
+    }
+  }
+
   void Parking::fill_depot (const ParkingLot& lot) {
     m_dry_slips = {};
     if (!lot.base || !lot.base->depot.valid)
       return;
     const auto& depot = lot.base->depot;
     for_each_machine (lot.session.fleet (), [&] (Machine m, auto& vehicle) {
-      if (m == Machine::spaceship)
+      if (m == Machine::spaceship || m == Machine::nasa_shuttle)
         return;
       const auto i = static_cast<std::size_t> (m);
       const auto& at = depot.parking[i];

@@ -79,6 +79,44 @@ namespace moppe::mov {
         displacement (Vec3 (-skid_x, 0.0f, -1.35f))
       };
 
+      // Scaled realistic NASA Space Shuttle Orbiter (~16.8 m long, 11.2 m
+      // span): tricycle landing gear contact points, weighty orbiter inertia,
+      // triple RS-25 main engine thrust, coordinated delta-wing banking, and
+      // barometric stratospheric drag falloff.
+      namespace shuttle {
+        constexpr kilograms_t mass = 12000.0f * u::kg;
+        constexpr kilogram_square_metres_t inertia[3] = {
+          42000.0f * u::kg * u::m2,
+          48000.0f * u::kg* u::m2,
+          22000.0f * u::kg* u::m2
+        };
+        const displacement_t mass_centre =
+          displacement (Vec3 (0.0f, 1.85f, -0.45f));
+        constexpr seconds_t spool_up = 1.8f * u::s;
+        constexpr seconds_t spool_down = 4.5f * u::s;
+        constexpr speed_t cruise_speed = 135.0f * u::m / u::s;
+        constexpr speed_t burn_speed = 240.0f * u::m / u::s;
+        constexpr speed_t back_speed = 12.0f * u::m / u::s;
+        constexpr speed_t climb_rate = 38.0f * u::m / u::s;
+        constexpr speed_t burn_climb_rate = 92.0f * u::m / u::s;
+        constexpr speed_t descent_rate = 26.0f * u::m / u::s;
+        constexpr damping_t speed_gain = 0.62f / u::s;
+        constexpr damping_t climb_gain = 1.95f / u::s;
+        constexpr radians_per_second_t yaw_hover = 1.15f * u::rad / u::s;
+        constexpr radians_per_second_t yaw_fast = 0.60f * u::rad / u::s;
+        constexpr frequency_t attitude_hertz = 0.72f * u::Hz;
+        constexpr damping_ratio_t attitude_damping = 0.92f * damping_ratio[one];
+        constexpr per_second_t yaw_gain = 3.6f / u::s;
+        constexpr auto sea_level_drag = 1.35f * u::kg / u::m;
+        constexpr meters_t scale_height = 8500.0f * u::m;
+        constexpr meters_t taxi_height = 2.4f * u::m;
+        const displacement_t gear_points[3] = {
+          displacement (Vec3 (0.0f, 0.0f, 5.15f)),
+          displacement (Vec3 (2.45f, 0.0f, -2.20f)),
+          displacement (Vec3 (-2.45f, 0.0f, -2.20f))
+        };
+      }
+
       // A vector quantity's length and the way it points.
       template <class Q>
       auto magnitude_of (const Q& q) {
@@ -93,14 +131,15 @@ namespace moppe::mov {
 
   struct Helicopter::Impl {
     const map::SurfaceGeometry& surface;
+    FlightProfile profile = FlightProfile::helicopter;
     GroundPatch patch;
     const TrunkField* trunks = nullptr;
     b3WorldId world = b3_nullWorldId;
     b3BodyId body = b3_nullBodyId;
     State kept;
 
-    explicit Impl (const map::SurfaceGeometry& surface)
-        : surface (surface),
+    explicit Impl (const map::SurfaceGeometry& surface, FlightProfile profile)
+        : surface (surface), profile (profile),
           patch (
             surface,
             { .ground_friction = 1.0f,
@@ -143,6 +182,30 @@ namespace moppe::mov {
       shape.baseMaterial.friction = 0.5f;
       shape.filter.categoryBits = heli_rig::body_bit;
       shape.filter.maskBits = heli_rig::ground_bit | heli_rig::trunk_bit;
+      if (profile == FlightProfile::nasa_shuttle) {
+        const b3BoxHull hull =
+          b3MakeOffsetBoxHull (1.50f, 1.35f, 6.20f, { 0.0f, 2.25f, 0.15f });
+        b3CreateHullShape (body, &shape, &hull.base);
+        const b3BoxHull wing =
+          b3MakeOffsetBoxHull (5.00f, 0.32f, 2.65f, { 0.0f, 1.55f, -2.10f });
+        b3CreateHullShape (body, &shape, &wing.base);
+        shape.baseMaterial.friction = 0.72f;
+        for (const displacement_t& gp : heli_rig::shuttle::gear_points) {
+          const Vec3 p = displacement_value (gp);
+          const b3Capsule wheel { { p[0], 0.08f, p[2] - 0.35f },
+                                  { p[0], 0.08f, p[2] + 0.35f },
+                                  0.08f };
+          b3CreateCapsuleShape (body, &shape, &wheel);
+        }
+        b3Body_SetMassData (body,
+                            body_mass (heli_rig::shuttle::mass,
+                                       heli_rig::shuttle::mass_centre,
+                                       { heli_rig::shuttle::inertia[0],
+                                         heli_rig::shuttle::inertia[1],
+                                         heli_rig::shuttle::inertia[2] }));
+        return;
+      }
+
       const b3BoxHull cabin =
         b3MakeOffsetBoxHull (0.75f, 0.70f, 1.30f, { 0.0f, 1.38f, 0.30f });
       b3CreateHullShape (body, &shape, &cabin.base);
@@ -203,6 +266,13 @@ namespace moppe::mov {
 
     meters_t altitude () const {
       meters_t least = 1e30f * u::m;
+      if (profile == FlightProfile::nasa_shuttle) {
+        for (const displacement_t& end : heli_rig::shuttle::gear_points) {
+          const position_t p = where (end);
+          least = std::min (least, height_of (p) - ground_under (surface, p));
+        }
+        return least;
+      }
       for (const displacement_t& end : heli_rig::skid_ends) {
         const position_t p = where (end);
         least = std::min (least, height_of (p) - ground_under (surface, p));
@@ -214,11 +284,20 @@ namespace moppe::mov {
       const b3Quat q = level_rotation (heading);
       const std::array<float, 4> rotation = array_of (q);
       meters_t highest = -1e30f * u::m;
-      for (const displacement_t& end : heli_rig::skid_ends) {
-        const position_t under =
-          at + quantity_cast<isq::position_vector> (
-                 displacement (rotated (rotation, displacement_value (end))));
-        highest = std::max (highest, ground_under (surface, under));
+      if (profile == FlightProfile::nasa_shuttle) {
+        for (const displacement_t& end : heli_rig::shuttle::gear_points) {
+          const position_t under =
+            at + quantity_cast<isq::position_vector> (
+                   displacement (rotated (rotation, displacement_value (end))));
+          highest = std::max (highest, ground_under (surface, under));
+        }
+      } else {
+        for (const displacement_t& end : heli_rig::skid_ends) {
+          const position_t under =
+            at + quantity_cast<isq::position_vector> (
+                   displacement (rotated (rotation, displacement_value (end))));
+          highest = std::max (highest, ground_under (surface, under));
+        }
       }
       Vec3 centre = position_value (at);
       centre[1] = meters_value (highest + 0.03f * u::m);
@@ -245,7 +324,261 @@ namespace moppe::mov {
       patch.recentre (world, trunks, s.body.position);
     }
 
+    void step_shuttle (seconds_t dt, meters_t water_level) {
+      using namespace heli_rig;
+      namespace sr = heli_rig::shuttle;
+      using angular_acceleration_t =
+        quantity<isq::angular_acceleration[u::rad / pow<2> (u::s)], Vec3>;
+      patch.recentre (world, trunks, from_b3 (b3Body_GetPosition (body)));
+
+      const proportion_t was = kept.rotor;
+      const proportion_t spool =
+        kept.parked
+          ? std::max (none,
+                      was - quantity_cast<proportion> (dt / sr::spool_down))
+          : std::min (whole,
+                      was + quantity_cast<proportion> (dt / sr::spool_up));
+      kept.rotor = spool;
+      kept.rotor_angle = 0.0f * u::rad;
+      kept.tail_angle = 0.0f * u::rad;
+
+      const direction_t local_up = unit_direction (Vec3 (0, 1, 0));
+      const direction_t local_fwd = unit_direction (Vec3 (0, 0, 1));
+      const direction_t up = facing (local_up);
+      const direction_t fwd = facing (local_fwd);
+      const velocity_t v = linear_velocity (body);
+      const angular_velocity_t w = angular_velocity (body);
+      const meters_t height = altitude ();
+      kept.grounded = height < 0.45f * u::m;
+
+      constexpr control_signal_t let_go = 0.0f * control_signal[one];
+      constexpr control_signal_t full = 1.0f * control_signal[one];
+      constexpr control_signal_t nudge = 0.05f * control_signal[one];
+      const control_signal_t drive =
+        kept.parked ? let_go : std::clamp (kept.drive, -full, full);
+      const control_signal_t turn =
+        kept.parked ? let_go : std::clamp (kept.turn, -full, full);
+      const control_signal_t lift =
+        kept.parked ? let_go : std::clamp (kept.lift, -full, full);
+      const proportion_t burn =
+        kept.parked ? none : std::clamp (kept.boost, none, whole);
+      const proportion_t authority = quantity_cast<proportion> (spool * spool);
+
+      const direction_t ahead = unit_direction (
+        length2 (Vec3 (
+          direction_value (fwd)[0], 0.0f, direction_value (fwd)[2])) > 1e-6f
+          ? normalized (
+              Vec3 (direction_value (fwd)[0], 0.0f, direction_value (fwd)[2]))
+          : Vec3 (0, 0, 1));
+      const direction_t left_level =
+        unit_direction (cross (Vec3 (0, 1, 0), direction_value (ahead)));
+      velocity_t across = v;
+      velocity_value (across)[1] = 0.0f;
+      const speed_t speed = magnitude_of (across);
+
+      const bool sitting = height < 1.25f * u::m && lift <= nudge &&
+                           abs (drive) < nudge && abs (turn) < nudge &&
+                           burn < 0.05f * proportion[one];
+      const newtons_t weight = sr::mass * standard_gravity;
+      force_t thrust_force = force (Vec3 ());
+      angular_acceleration_t angular =
+        Vec3 () * isq::angular_acceleration[u::rad / pow<2> (u::s)];
+
+      if (sitting || kept.parked) {
+        thrust_force = quantity_cast<isq::force> (
+          local_up *
+          newtons_t (quantity_cast<isq::force> (0.12f * weight * authority)));
+      } else {
+        // Main engine burn ('E') drives powerful rocket ascent and supersonic
+        // forward acceleration; Space climbs smoothly even without full burn.
+        const speed_t max_climb =
+          sr::climb_rate + (sr::burn_climb_rate - sr::climb_rate) *
+                             burn.numerical_value_in (one);
+        speed_t climb =
+          lift > let_go
+            ? speed_t (quantity_cast<isq::speed> (lift * max_climb))
+            : speed_t (quantity_cast<isq::speed> (lift * sr::descent_rate));
+        if (burn > 0.05f * proportion[one] && lift >= let_go)
+          climb = std::max (climb,
+                            speed_t (sr::burn_climb_rate * 0.42f *
+                                     burn.numerical_value_in (one)));
+        if (lift < let_go)
+          climb = std::max (
+            climb, speed_t (-(1.1f * u::m / u::s + 0.48f / u::s * height)));
+        if (lift >= let_go && height < 40.0f * u::m) {
+          const position_t at = body_position (body);
+          meters_t terrain = ground_under (surface, at);
+          for (const seconds_t ahead_by : { 0.8f * u::s, 1.8f * u::s })
+            terrain =
+              std::max (terrain,
+                        ground_under (surface,
+                                      at + quantity_cast<isq::position_vector> (
+                                             across * ahead_by)));
+          const meters_t wanted =
+            sr::taxi_height +
+            0.08f * u::s * std::min (speed, 60.0f * u::m / u::s);
+          const meters_t clear = height_of (at) - terrain;
+          if (clear < wanted)
+            climb = std::max (climb, speed_t ((wanted - clear) * 1.4f / u::s));
+        }
+
+        const speed_t climbing = velocity_value (v)[1] * u::m / u::s;
+        const metres_per_second_squared_t rise = std::clamp (
+          metres_per_second_squared_t (sr::climb_gain * (climb - climbing)),
+          -16.0f * u::m / pow<2> (u::s),
+          (28.0f + 38.0f * burn.numerical_value_in (one)) * u::m /
+            pow<2> (u::s));
+
+        const speed_t max_fwd =
+          sr::cruise_speed +
+          (sr::burn_speed - sr::cruise_speed) * burn.numerical_value_in (one);
+        const speed_t target_fwd =
+          drive > let_go
+            ? speed_t (quantity_cast<isq::speed> (drive * max_fwd))
+            : (burn > 0.05f * proportion[one] && drive >= -nudge
+                 ? speed_t (max_fwd * 0.78f * burn.numerical_value_in (one))
+                 : speed_t (
+                     quantity_cast<isq::speed> (drive * sr::back_speed)));
+        const damping_t accel_gain =
+          sr::speed_gain + (0.55f * burn.numerical_value_in (one)) / u::s;
+        acceleration_t push = quantity_cast<isq::acceleration> (
+          (quantity_cast<isq::velocity> (ahead * target_fwd) - across) *
+          accel_gain);
+        const metres_per_second_squared_t max_push =
+          (26.0f + 34.0f * burn.numerical_value_in (one)) * u::m /
+          pow<2> (u::s);
+        if (magnitude_of (push) > max_push)
+          push = quantity_cast<isq::acceleration> (way_of (push) * max_push);
+
+        thrust_force =
+          force (force_value (quantity_cast<isq::force> (push * sr::mass)) *
+                   authority.numerical_value_in (one) +
+                 Vec3 (0.0f,
+                       newtons_value (weight + sr::mass * rise) *
+                         authority.numerical_value_in (one),
+                       0.0f));
+
+        // Realistic delta-wing Space Shuttle attitude: nose-UP into rocket
+        // climbs and landing flares, graceful wing-bank into coordinated turns.
+        const control_signal_t climb_frac =
+          std::clamp (speed_value (climbing) / 42.0f, -0.55f, 1.0f) *
+          control_signal[one];
+        const proportion_t speed_frac =
+          std::clamp (speed_value (speed) / 85.0f, 0.0f, 1.0f) *
+          proportion[one];
+        const radians_t flare =
+          ((!kept.grounded && height < 22.0f * u::m &&
+            speed > 14.0f * u::m / u::s && lift <= nudge)
+             ? (1.0f - meters_value (height) / 22.0f) * 0.14f
+             : 0.0f) *
+          u::rad;
+        const radians_t pitch_rad =
+          std::clamp (
+            0.05f * speed_frac.numerical_value_in (one) +
+              0.44f * std::max (0.0f, climb_frac.numerical_value_in (one)) +
+              0.22f * std::min (0.0f, climb_frac.numerical_value_in (one)) +
+              0.18f * burn.numerical_value_in (one) + radians_value (flare),
+            -0.28f,
+            0.64f) *
+          u::rad;
+        const radians_t roll_rad =
+          std::clamp (turn.numerical_value_in (one) *
+                        (0.20f + 0.48f * speed_frac.numerical_value_in (one)),
+                      -0.68f,
+                      0.68f) *
+          u::rad;
+
+        const direction_t wanted_fwd = unit_direction (
+          normalized (direction_value (ahead) * libm::cos (pitch_rad) +
+                      Vec3 (0.0f, libm::sin (pitch_rad), 0.0f)));
+        const direction_t pitched_up = unit_direction (
+          normalized (Vec3 (0.0f, libm::cos (pitch_rad), 0.0f) -
+                      direction_value (ahead) * libm::sin (pitch_rad)));
+        const direction_t wanted_up = unit_direction (
+          normalized (direction_value (pitched_up) * libm::cos (roll_rad) -
+                      direction_value (left_level) * libm::sin (roll_rad)));
+
+        // Two-axis attitude restoration (align both up and nose pitch).
+        const per_second_t omega = 2.0f * PI * sr::attitude_hertz;
+        const angular_velocity_t spin_about_up =
+          quantity_cast<isq::angular_velocity> (local_up * dot (w, local_up));
+        const angular_velocity_t tilt_rate = w - spin_about_up;
+        const radians_per_second_t yaw_lim =
+          sr::yaw_hover * (1.0f - speed_frac.numerical_value_in (one)) +
+          sr::yaw_fast * speed_frac.numerical_value_in (one);
+        const radians_per_second_t yaw_now =
+          quantity_cast<isq::angular_velocity> (dot (w, local_up));
+        const radians_per_second_t yaw_target =
+          quantity_cast<isq::angular_velocity> (-turn * yaw_lim);
+        angular =
+          angular_acceleration_t (quantity_cast<isq::angular_acceleration> (
+            (cross (up, wanted_up) + 0.65f * cross (fwd, wanted_fwd)) *
+            (omega * omega) * u::rad)) -
+          angular_acceleration_t (quantity_cast<isq::angular_acceleration> (
+            tilt_rate * (2.0f * sr::attitude_damping * omega))) +
+          angular_acceleration_t (quantity_cast<isq::angular_acceleration> (
+            local_up * (sr::yaw_gain * (yaw_target - yaw_now))));
+        angular =
+          quantity_cast<isq::angular_acceleration> (angular * authority);
+      }
+
+      // Exponential stratospheric density falloff (scale height 8.5 km) so air
+      // thins realistically as the orbiter climbs above the clouds.
+      const meters_t alt_m =
+        std::max (0.0f * u::m, height_of (body_position (body)));
+      const proportion_t rho =
+        std::exp (-meters_value (alt_m) / meters_value (sr::scale_height)) *
+        proportion[one];
+      const proportion_t wet = std::clamp (
+        quantity_cast<proportion> (
+          (water_level - height_of (where (displacement (Vec3 (0, 1.0f, 0))))) /
+          (1.2f * u::m)),
+        none,
+        whole);
+      const quantity<u::kg / u::s, float> resistance =
+        sr::sea_level_drag * rho.numerical_value_in (one) * magnitude_of (v) +
+        quantity<u::kg / u::s, float> (
+          water_drag * quantity_cast<mp_units::dimensionless> (wet) * sr::mass);
+      const force_t drag = quantity_cast<isq::force> (v * -resistance);
+      apply_force_to_centre (body, thrust_force + drag);
+      const Vec3& spin =
+        angular.numerical_value_ref_in (u::rad / pow<2> (u::s));
+      if (length2 (spin) > 0.0f)
+        b3Body_ApplyTorque (
+          body,
+          torque_for (b3Body_GetRotation (body), spin, sr::inertia),
+          true);
+
+      b3World_Step (world, seconds_value (dt), substeps);
+
+      const velocity_t moving = linear_velocity (body);
+      const angular_velocity_t turning = angular_velocity (body);
+      const auto squared = [] (auto q) { return q * q; };
+      kept.overturned = direction_value (facing (local_up))[1] < 0.25f &&
+                            dot (moving, moving) < squared (2.0f * u::m / u::s)
+                          ? kept.overturned + dt
+                          : seconds_t {};
+      if (kept.overturned > 2.5f * u::s) {
+        place (where (displacement (Vec3 ())), axis (Vec3 (0, 0, 1)));
+        return;
+      }
+
+      const bool quiet =
+        dot (moving, moving) < squared (0.08f * u::m / u::s) &&
+        dot (turning, turning) < squared (0.08f * u::rad / u::s) &&
+        kept.grounded;
+      kept.still = kept.parked && kept.rotor <= proportion_t {} && quiet
+                     ? kept.still + dt
+                     : seconds_t {};
+      if (kept.still > 1.0f * u::s)
+        kept.asleep = true;
+    }
+
     void step (seconds_t dt, meters_t water_level) {
+      if (profile == FlightProfile::nasa_shuttle) {
+        step_shuttle (dt, water_level);
+        return;
+      }
       using namespace heli_rig;
       using angular_acceleration_t =
         quantity<isq::angular_acceleration[u::rad / pow<2> (u::s)], Vec3>;
@@ -465,8 +798,9 @@ namespace moppe::mov {
     }
   };
 
-  Helicopter::Helicopter (const map::SurfaceGeometry& surface)
-      : m_impl (std::make_unique<Impl> (surface)) {
+  Helicopter::Helicopter (const map::SurfaceGeometry& surface,
+                          FlightProfile profile)
+      : m_impl (std::make_unique<Impl> (surface, profile)) {
     m_impl->place (moppe::position (Vec3 ()), Vec3 (0, 0, 1));
   }
 
@@ -511,6 +845,18 @@ namespace moppe::mov {
 
   void Helicopter::set_lift (control_signal_t lift) {
     m_impl->kept.lift = lift;
+  }
+
+  void Helicopter::set_boost (proportion_t boost) {
+    m_impl->kept.boost = boost;
+  }
+
+  FlightProfile Helicopter::profile () const {
+    return m_impl->profile;
+  }
+
+  proportion_t Helicopter::boost () const {
+    return m_impl->kept.boost;
   }
 
   void Helicopter::set_load (const force_t& pull, meters_t hang) {
@@ -561,7 +907,9 @@ namespace moppe::mov {
   }
 
   kilograms_t Helicopter::mass () const {
-    return heli_rig::mass;
+    return m_impl->profile == FlightProfile::nasa_shuttle
+             ? heli_rig::shuttle::mass
+             : heli_rig::mass;
   }
 
   void Helicopter::push (position_t at, const impulse_t& impulse) {

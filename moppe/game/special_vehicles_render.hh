@@ -96,6 +96,18 @@ namespace moppe::game {
                          const UfoEquip& equip,
                          const position_t& camera,
                          seconds_t time);
+
+  void render_nasa_shuttle (const FleetScene& scene,
+                            const HelicopterPose& pose,
+                            const Riders& who,
+                            const NasaShuttleEquip& equip,
+                            std::uint64_t base);
+
+  void render_nasa_shuttle_glows (render::Renderer& renderer,
+                                  const HelicopterPose& pose,
+                                  const NasaShuttleEquip& equip,
+                                  const position_t& camera,
+                                  seconds_t time);
 }
 
 #endif

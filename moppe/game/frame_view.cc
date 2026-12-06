@@ -373,11 +373,17 @@ namespace moppe::game {
       (fog > 0.0f ? 3.0f / fog : std::numeric_limits<float>::infinity ()) *
       u::m;
     const meters_t default_far = render::camera_far_m * u::m;
-    result.camera.far_plane =
+    const meters_t altitude_far =
+      std::max (
+        0.0f, static_cast<float> (position_value (result.camera.position)[1])) *
+      4.5f * u::m;
+    const meters_t terrain_far =
       std::isfinite (meters_value (result.terrain_distance)) &&
           result.terrain_distance > default_far
         ? std::min (45000.0f * u::m, result.terrain_distance * 1.25f)
         : default_far;
+    result.camera.far_plane =
+      std::min (65000.0f * u::m, std::max (terrain_far, altitude_far));
     result.camera.projection =
       Mat4::perspective_reversed (result.camera.field_of_view,
                                   result.camera.aspect.numerical_value_in (one),
@@ -647,6 +653,7 @@ namespace moppe::game {
       case Machine::plane:
       case Machine::ufo:
       case Machine::spaceship:
+      case Machine::nasa_shuttle:
       case Machine::tractor:
       case Machine::harvester:
         return 0.0f * proportion[one];
