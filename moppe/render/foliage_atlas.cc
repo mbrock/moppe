@@ -1,0 +1,1052 @@
+#include <moppe/render/foliage_atlas.hh>
+
+#include <moppe/correct_math.hh>
+#include <moppe/gfx/math.hh>
+#include <moppe/parallel.hh>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace moppe::render {
+  namespace {
+    inline constexpr std::uint32_t atlas_grid = 4u;
+    inline constexpr std::uint32_t tile_side = 256u;
+    inline constexpr std::uint32_t atlas_side = atlas_grid * tile_side;
+    inline constexpr proportion_t zero_p = 0.0f * proportion[one];
+    inline constexpr proportion_t half_p = 0.5f * proportion[one];
+    inline constexpr proportion_t one_p = 1.0f * proportion[one];
+    inline constexpr scale_factor_t unit_s = 1.0f * scale_factor[one];
+    inline constexpr radians_t half_turn = PI * u::rad;
+
+    proportion_t clamp_p (float v) noexcept {
+      return std::clamp (v, 0.0f, 1.0f) * proportion[one];
+    }
+
+    proportion_t as_p (float v) noexcept {
+      return v * proportion[one];
+    }
+
+    scale_factor_t as_s (float v) noexcept {
+      return v * scale_factor[one];
+    }
+
+    float pval (proportion_t p) noexcept {
+      return p.numerical_value_in (one);
+    }
+
+    float sval (scale_factor_t s) noexcept {
+      return s.numerical_value_in (one);
+    }
+
+    proportion_t
+    mix_p (proportion_t a, proportion_t b, blend_weight_t w) noexcept {
+      const float t = w.numerical_value_in (one);
+      return (pval (a) + (pval (b) - pval (a)) * t) * proportion[one];
+    }
+
+    proportion_t
+    smooth_p (proportion_t lo, proportion_t hi, proportion_t x) noexcept {
+      const float span = std::max (pval (hi) - pval (lo), 1e-6f);
+      const float t = std::clamp ((pval (x) - pval (lo)) / span, 0.0f, 1.0f);
+      return (t * t * (3.0f - 2.0f * t)) * proportion[one];
+    }
+
+    std::uint8_t pack_u8 (proportion_t p) noexcept {
+      return std::uint8_t (
+        std::lround (255.0f * std::clamp (pval (p), 0.0f, 1.0f)));
+    }
+
+    struct AtlasPoint {
+      proportion_t u;
+      proportion_t v;
+    };
+
+    struct AtlasRng {
+      std::uint32_t m_state;
+
+      explicit AtlasRng (std::uint32_t seed)
+          : m_state (seed ? seed : 0x9e3779b9u) {}
+
+      std::uint32_t next_u32 () noexcept {
+        std::uint32_t z = (m_state += 0x9e3779b9u);
+        z = (z ^ (z >> 16)) * 0x85ebca6bu;
+        z = (z ^ (z >> 13)) * 0xc2b2ae35u;
+        return z ^ (z >> 16);
+      }
+
+      proportion_t next_share () noexcept {
+        return (float (next_u32 () & 0x00ffffffu) / 16777216.0f) *
+               proportion[one];
+      }
+
+      scale_factor_t range_s (scale_factor_t lo, scale_factor_t hi) noexcept {
+        const float t = pval (next_share ());
+        return (sval (lo) + (sval (hi) - sval (lo)) * t) * scale_factor[one];
+      }
+
+      proportion_t range_p (proportion_t lo, proportion_t hi) noexcept {
+        const float t = pval (next_share ());
+        return (pval (lo) + (pval (hi) - pval (lo)) * t) * proportion[one];
+      }
+
+      radians_t range_rad (radians_t lo, radians_t hi) noexcept {
+        return lo + (hi - lo) * pval (next_share ());
+      }
+    };
+
+    struct Texel {
+      proportion_t shade = 0.80f * proportion[one];
+      proportion_t hue = half_p;
+      proportion_t twig = zero_p;
+      proportion_t alpha = zero_p;
+      proportion_t nx = half_p;
+      proportion_t ny = half_p;
+      proportion_t ao = 0.85f * proportion[one];
+      proportion_t trans = 0.70f * proportion[one];
+    };
+
+    struct TileCanvas {
+      std::vector<Texel> px;
+
+      TileCanvas () : px (std::size_t (tile_side) * tile_side) {}
+
+      void blend_at (int x,
+                     int y,
+                     proportion_t cov,
+                     proportion_t shade,
+                     proportion_t hue,
+                     proportion_t twig,
+                     scale_factor_t tnx,
+                     scale_factor_t tny,
+                     proportion_t ao,
+                     proportion_t trans) noexcept {
+        if (x < 3 || x >= int (tile_side) - 3 || y < 3 ||
+            y >= int (tile_side) - 3)
+          return;
+        if (cov <= 1e-4f * proportion[one])
+          return;
+        Texel& dst = px[std::size_t (y) * tile_side + std::size_t (x)];
+        const proportion_t old_a = dst.alpha;
+        const proportion_t new_a =
+          clamp_p (pval (cov) + pval (old_a) * (1.0f - pval (cov)));
+        if (new_a <= 1e-5f * proportion[one])
+          return;
+        // Subtle contact darkening where a new leaf overlaps an older one.
+        const scale_factor_t contact =
+          as_s (1.0f - 0.14f * pval (cov) * pval (old_a));
+        const blend_weight_t w_new =
+          (pval (cov) / pval (new_a)) * blend_weight[one];
+        const proportion_t old_sh = clamp_p (pval (dst.shade) * sval (contact));
+        const proportion_t old_ao = clamp_p (pval (dst.ao) * sval (contact));
+        dst.shade = mix_p (old_sh, shade, w_new);
+        dst.hue = mix_p (dst.hue, hue, w_new);
+        dst.twig = mix_p (dst.twig, twig, w_new);
+        dst.nx = mix_p (dst.nx, clamp_p (0.5f + 0.5f * sval (tnx)), w_new);
+        dst.ny = mix_p (dst.ny, clamp_p (0.5f + 0.5f * sval (tny)), w_new);
+        dst.ao = mix_p (old_ao, ao, w_new);
+        dst.trans = mix_p (dst.trans, trans, w_new);
+        dst.alpha = new_a;
+      }
+
+      // Draw a tapered woody twig segment from a to b in normalized tile
+      // coords.
+      void draw_twig (AtlasPoint a,
+                      AtlasPoint b,
+                      proportion_t r0,
+                      proportion_t r1,
+                      proportion_t ao0,
+                      proportion_t ao1) noexcept {
+        const scale_factor_t dx = as_s (pval (b.u) - pval (a.u));
+        const scale_factor_t dy = as_s (pval (b.v) - pval (a.v));
+        const scale_factor_t len2 = as_s (
+          std::max (sval (dx) * sval (dx) + sval (dy) * sval (dy), 1e-7f));
+        const scale_factor_t inv_len = as_s (1.0f / std::sqrt (sval (len2)));
+        const scale_factor_t perp_x = as_s (-sval (dy) * sval (inv_len));
+        const scale_factor_t perp_y = as_s (sval (dx) * sval (inv_len));
+        const proportion_t max_r = std::max (r0, r1) + 0.008f * proportion[one];
+        const int min_x = std::max (
+          3,
+          int (std::floor ((pval (std::min (a.u, b.u)) - pval (max_r)) *
+                           float (tile_side))));
+        const int max_x = std::min (
+          int (tile_side) - 4,
+          int (std::ceil ((pval (std::max (a.u, b.u)) + pval (max_r)) *
+                          float (tile_side))));
+        const int min_y = std::max (
+          3,
+          int (std::floor ((pval (std::min (a.v, b.v)) - pval (max_r)) *
+                           float (tile_side))));
+        const int max_y = std::min (
+          int (tile_side) - 4,
+          int (std::ceil ((pval (std::max (a.v, b.v)) + pval (max_r)) *
+                          float (tile_side))));
+        const proportion_t aa = as_p (1.35f / float (tile_side));
+        for (int py = min_y; py <= max_y; ++py) {
+          const proportion_t v = as_p ((float (py) + 0.5f) / float (tile_side));
+          for (int pxi = min_x; pxi <= max_x; ++pxi) {
+            const proportion_t u =
+              as_p ((float (pxi) + 0.5f) / float (tile_side));
+            const proportion_t t =
+              clamp_p (((pval (u) - pval (a.u)) * sval (dx) +
+                        (pval (v) - pval (a.v)) * sval (dy)) /
+                       sval (len2));
+            const proportion_t rx =
+              as_p (pval (u) - (pval (a.u) + sval (dx) * pval (t)));
+            const proportion_t ry =
+              as_p (pval (v) - (pval (a.v) + sval (dy) * pval (t)));
+            const proportion_t dist = as_p (std::hypot (pval (rx), pval (ry)));
+            const blend_weight_t wt = pval (t) * blend_weight[one];
+            const proportion_t rad = mix_p (r0, r1, wt);
+            const proportion_t cov =
+              one_p - smooth_p (rad - aa, rad + aa, dist);
+            if (cov <= 1e-4f * proportion[one])
+              continue;
+            const scale_factor_t side = as_s (std::clamp (
+              (pval (rx) * sval (perp_x) + pval (ry) * sval (perp_y)) /
+                std::max (pval (rad), 1e-4f),
+              -1.0f,
+              1.0f));
+            const proportion_t cyl = as_p (
+              std::sqrt (std::max (0.0f, 1.0f - sval (side) * sval (side))));
+            const proportion_t ao = mix_p (ao0, ao1, wt);
+            blend_at (pxi,
+                      py,
+                      cov,
+                      clamp_p (0.48f + 0.34f * pval (cyl)),
+                      half_p,
+                      one_p,
+                      as_s (sval (perp_x) * sval (side) * 0.72f),
+                      as_s (sval (perp_y) * sval (side) * 0.72f),
+                      clamp_p (pval (ao) * (0.72f + 0.28f * pval (cyl))),
+                      zero_p);
+          }
+        }
+      }
+
+      // Draw a botanical ovate-serrated birch leaf with midrib & lateral veins.
+      void draw_birch_leaf (AtlasPoint origin,
+                            radians_t angle,
+                            proportion_t len,
+                            proportion_t width,
+                            proportion_t hue_shift,
+                            proportion_t ao,
+                            scale_factor_t tilt_x,
+                            scale_factor_t tilt_y,
+                            bool rounded) noexcept {
+        const scale_factor_t ca = as_s (cos (angle));
+        const scale_factor_t sa = as_s (sin (angle));
+        const proportion_t pad = std::max (len, width) * 1.18f;
+        const int min_x =
+          std::max (3,
+                    int (std::floor ((pval (origin.u) - pval (pad)) *
+                                     float (tile_side))));
+        const int max_x = std::min (
+          int (tile_side) - 4,
+          int (std::ceil ((pval (origin.u) + pval (pad)) * float (tile_side))));
+        const int min_y =
+          std::max (3,
+                    int (std::floor ((pval (origin.v) - pval (pad)) *
+                                     float (tile_side))));
+        const int max_y = std::min (
+          int (tile_side) - 4,
+          int (std::ceil ((pval (origin.v) + pval (pad)) * float (tile_side))));
+        const proportion_t aa = as_p (1.45f / float (tile_side));
+        for (int py = min_y; py <= max_y; ++py) {
+          const proportion_t v = as_p ((float (py) + 0.5f) / float (tile_side));
+          for (int pxi = min_x; pxi <= max_x; ++pxi) {
+            const proportion_t u =
+              as_p ((float (pxi) + 0.5f) / float (tile_side));
+            const scale_factor_t du = as_s (pval (u) - pval (origin.u));
+            const scale_factor_t dv = as_s (pval (v) - pval (origin.v));
+            const proportion_t al =
+              as_p (sval (du) * sval (ca) + sval (dv) * sval (sa));
+            const proportion_t ac =
+              as_p (-sval (du) * sval (sa) + sval (dv) * sval (ca));
+            if (pval (al) < -pval (len) * 0.14f ||
+                pval (al) > pval (len) * 1.05f ||
+                std::abs (pval (ac)) > pval (width) * 0.72f)
+              continue;
+            const scale_factor_t t_raw =
+              as_s (pval (al) / std::max (pval (len), 1e-4f));
+            if (sval (t_raw) < -0.08f || sval (t_raw) > 1.02f)
+              continue;
+            const proportion_t tc = clamp_p (sval (t_raw));
+            const scale_factor_t env = as_s (
+              rounded
+                ? cr::pow (std::max (0.0f, sin (pval (tc) * half_turn)),
+                           0.68f) *
+                    (1.06f - 0.24f * pval (tc))
+                : cr::pow (std::max (0.0f, pval (tc)), 0.52f) *
+                    cr::pow (std::max (0.0f, 1.0f - pval (tc)), 0.88f) * 2.52f);
+            const scale_factor_t teeth = as_s (
+              1.0f +
+              0.075f * sin ((pval (tc) * 24.0f) * u::rad) *
+                pval (smooth_p (as_p (0.14f), as_p (0.30f), tc)) *
+                (1.0f - pval (smooth_p (as_p (0.78f), as_p (0.98f), tc))));
+            const proportion_t half_w =
+              as_p (0.5f * pval (width) * sval (env) * sval (teeth));
+            const proportion_t sdf =
+              as_p (std::max (std::abs (pval (ac)) - pval (half_w),
+                              std::max (-pval (al), pval (al) - pval (len))));
+            const proportion_t cov =
+              one_p - smooth_p (as_p (-pval (aa)), aa, sdf);
+            if (cov <= 1e-4f * proportion[one])
+              continue;
+
+            const scale_factor_t cross_frac =
+              as_s (pval (ac) / std::max (pval (half_w), 1e-4f));
+            const proportion_t midrib =
+              one_p - smooth_p (zero_p,
+                                as_p (0.13f),
+                                as_p (std::abs (sval (cross_frac))));
+            const scale_factor_t vp =
+              as_s (pval (tc) * 5.6f - std::abs (sval (cross_frac)) * 1.5f);
+            const proportion_t vf = as_p (sval (vp) - std::floor (sval (vp)));
+            const proportion_t vein_line = clamp_p (
+              (1.0f - pval (smooth_p (zero_p,
+                                      as_p (0.16f),
+                                      as_p (std::abs (pval (vf) - 0.5f))))) *
+              pval (smooth_p (as_p (0.10f), as_p (0.25f), tc)) *
+              (1.0f - pval (smooth_p (as_p (0.80f), as_p (0.96f), tc))));
+            const proportion_t blade_shade = clamp_p (
+              (0.62f + 0.28f * pval (tc) +
+               0.14f * (1.0f - std::abs (sval (cross_frac)))) *
+              (1.0f - 0.16f * pval (midrib) - 0.08f * pval (vein_line)));
+            const scale_factor_t fold =
+              as_s (sval (cross_frac) >= 0.0f ? 0.36f : -0.36f);
+            const scale_factor_t lnx = as_s (std::clamp (
+              sval (tilt_x) + (-sval (sa) * sval (fold) +
+                               sval (ca) * (pval (tc) - 0.45f) * 0.28f),
+              -0.96f,
+              0.96f));
+            const scale_factor_t lny = as_s (std::clamp (
+              sval (tilt_y) + (sval (ca) * sval (fold) +
+                               sval (sa) * (pval (tc) - 0.45f) * 0.28f),
+              -0.96f,
+              0.96f));
+            const proportion_t leaf_ao = clamp_p (std::clamp (
+              pval (ao) * (0.80f + 0.20f * pval (tc)), 0.36f, 1.0f));
+            const proportion_t trans = clamp_p (std::clamp (
+              0.96f - 0.28f * pval (midrib) - 0.10f * pval (vein_line),
+              0.45f,
+              1.0f));
+            blend_at (pxi,
+                      py,
+                      cov,
+                      blade_shade,
+                      hue_shift,
+                      zero_p,
+                      lnx,
+                      lny,
+                      leaf_ao,
+                      trans);
+          }
+        }
+      }
+
+      // Draw a crisp slender conifer needle (spruce or pine).
+      void draw_needle (AtlasPoint origin,
+                        radians_t angle,
+                        proportion_t len,
+                        proportion_t half_w,
+                        proportion_t shade_base,
+                        proportion_t hue_shift,
+                        proportion_t ao,
+                        proportion_t trans) noexcept {
+        const scale_factor_t ca = as_s (cos (angle));
+        const scale_factor_t sa = as_s (sin (angle));
+        const proportion_t x1 = as_p (pval (origin.u) + sval (ca) * pval (len));
+        const proportion_t y1 = as_p (pval (origin.v) + sval (sa) * pval (len));
+        const proportion_t pad = half_w + 0.008f * proportion[one];
+        const int min_x = std::max (
+          3,
+          int (std::floor ((pval (std::min (origin.u, x1)) - pval (pad)) *
+                           float (tile_side))));
+        const int max_x = std::min (
+          int (tile_side) - 4,
+          int (std::ceil ((pval (std::max (origin.u, x1)) + pval (pad)) *
+                          float (tile_side))));
+        const int min_y = std::max (
+          3,
+          int (std::floor ((pval (std::min (origin.v, y1)) - pval (pad)) *
+                           float (tile_side))));
+        const int max_y = std::min (
+          int (tile_side) - 4,
+          int (std::ceil ((pval (std::max (origin.v, y1)) + pval (pad)) *
+                          float (tile_side))));
+        const proportion_t aa = as_p (1.25f / float (tile_side));
+        for (int py = min_y; py <= max_y; ++py) {
+          const proportion_t v = as_p ((float (py) + 0.5f) / float (tile_side));
+          for (int pxi = min_x; pxi <= max_x; ++pxi) {
+            const proportion_t u =
+              as_p ((float (pxi) + 0.5f) / float (tile_side));
+            const scale_factor_t du = as_s (pval (u) - pval (origin.u));
+            const scale_factor_t dv = as_s (pval (v) - pval (origin.v));
+            const proportion_t al =
+              as_p (sval (du) * sval (ca) + sval (dv) * sval (sa));
+            if (pval (al) < -pval (aa) || pval (al) > pval (len) + pval (aa))
+              continue;
+            const proportion_t ac =
+              as_p (-sval (du) * sval (sa) + sval (dv) * sval (ca));
+            const proportion_t t =
+              clamp_p (pval (al) / std::max (pval (len), 1e-4f));
+            const proportion_t r =
+              as_p (pval (half_w) * (1.0f - 0.72f * pval (t) * pval (t)));
+            const proportion_t cov = clamp_p (
+              (1.0f -
+               pval (smooth_p (r - aa, r + aa, as_p (std::abs (pval (ac)))))) *
+              (1.0f - pval (smooth_p (len - aa, len + aa, al))) *
+              pval (smooth_p (as_p (-pval (aa)), aa, al)));
+            if (cov <= 1e-4f * proportion[one])
+              continue;
+            const scale_factor_t side = as_s (
+              std::clamp (pval (ac) / std::max (pval (r), 1e-4f), -1.0f, 1.0f));
+            const scale_factor_t ridge =
+              as_s (1.0f - 0.35f * std::abs (sval (side)));
+            const scale_factor_t tip_lit = as_s (0.76f + 0.28f * pval (t));
+            const scale_factor_t lnx = as_s (
+              std::clamp (-sval (sa) * sval (side) * 0.55f + sval (ca) * 0.25f,
+                          -0.9f,
+                          0.9f));
+            const scale_factor_t lny = as_s (
+              std::clamp (sval (ca) * sval (side) * 0.55f + sval (sa) * 0.25f,
+                          -0.9f,
+                          0.9f));
+            blend_at (
+              pxi,
+              py,
+              cov,
+              clamp_p (pval (shade_base) * sval (tip_lit) * sval (ridge)),
+              clamp_p (pval (hue_shift) + 0.14f * pval (t)),
+              zero_p,
+              lnx,
+              lny,
+              clamp_p (pval (ao) * (0.78f + 0.22f * pval (t))),
+              clamp_p (pval (trans) * (0.75f + 0.25f * pval (t))));
+          }
+        }
+      }
+
+      void dilate_transparent (int passes) {
+        std::vector<Texel> next = px;
+        for (int pass = 0; pass < passes; ++pass) {
+          next = px;
+          for (int y = 1; y < int (tile_side) - 1; ++y) {
+            for (int x = 1; x < int (tile_side) - 1; ++x) {
+              const std::size_t idx =
+                std::size_t (y) * tile_side + std::size_t (x);
+              if (px[idx].alpha > 0.04f * proportion[one])
+                continue;
+              scale_factor_t w_sum = as_s (0.0f);
+              scale_factor_t sh = as_s (0.0f), hu = as_s (0.0f),
+                             tw = as_s (0.0f), nx = as_s (0.0f),
+                             ny = as_s (0.0f), ao = as_s (0.0f),
+                             tr = as_s (0.0f);
+              for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                  if (dx == 0 && dy == 0)
+                    continue;
+                  const Texel& nb =
+                    px[std::size_t (y + dy) * tile_side + std::size_t (x + dx)];
+                  if (nb.alpha > 0.04f * proportion[one]) {
+                    const float a = pval (nb.alpha);
+                    w_sum = as_s (sval (w_sum) + a);
+                    sh = as_s (sval (sh) + pval (nb.shade) * a);
+                    hu = as_s (sval (hu) + pval (nb.hue) * a);
+                    tw = as_s (sval (tw) + pval (nb.twig) * a);
+                    nx = as_s (sval (nx) + pval (nb.nx) * a);
+                    ny = as_s (sval (ny) + pval (nb.ny) * a);
+                    ao = as_s (sval (ao) + pval (nb.ao) * a);
+                    tr = as_s (sval (tr) + pval (nb.trans) * a);
+                  }
+                }
+              }
+              if (sval (w_sum) > 1e-4f) {
+                const scale_factor_t inv = as_s (1.0f / sval (w_sum));
+                Texel& dst = next[idx];
+                dst.shade = clamp_p (sval (sh) * sval (inv));
+                dst.hue = clamp_p (sval (hu) * sval (inv));
+                dst.twig = clamp_p (sval (tw) * sval (inv));
+                dst.nx = clamp_p (sval (nx) * sval (inv));
+                dst.ny = clamp_p (sval (ny) * sval (inv));
+                dst.ao = clamp_p (sval (ao) * sval (inv));
+                dst.trans = clamp_p (sval (tr) * sval (inv));
+                dst.alpha = 0.05f * proportion[one];
+              }
+            }
+          }
+          px.swap (next);
+        }
+        for (Texel& t : px)
+          if (t.alpha <= 0.051f * proportion[one])
+            t.alpha = zero_p;
+      }
+    };
+
+    void paint_birch_tile (TileCanvas& c, std::uint32_t variant, bool fell) {
+      AtlasRng rng ((fell ? 0x7401u : 0x7101u) + variant * 6971u);
+      const scale_factor_t bend =
+        as_s ((pval (rng.next_share ()) - 0.5f) * 0.16f);
+      const proportion_t base_x =
+        as_p (0.50f + (pval (rng.next_share ()) - 0.5f) * 0.06f);
+      auto main_pt = [&] (proportion_t t) -> AtlasPoint {
+        const float tf = pval (t);
+        return {
+          as_p (pval (base_x) + sval (bend) * sin (tf * half_turn) +
+                0.05f * sval (bend) * tf * tf),
+          as_p (0.05f + (fell ? 0.80f : 0.85f) * tf),
+        };
+      };
+
+      constexpr int segs = 6;
+      for (int i = 0; i < segs; ++i) {
+        const proportion_t t0 = as_p (float (i) / float (segs));
+        const proportion_t t1 = as_p (float (i + 1) / float (segs));
+        c.draw_twig (main_pt (t0),
+                     main_pt (t1),
+                     clamp_p (0.0085f * (1.0f - 0.62f * pval (t0))),
+                     clamp_p (0.0085f * (1.0f - 0.62f * pval (t1))),
+                     clamp_p (0.58f + 0.30f * pval (t0)),
+                     clamp_p (0.58f + 0.30f * pval (t1)));
+      }
+
+      struct LeafSite {
+        AtlasPoint pos;
+        radians_t ang;
+        proportion_t len;
+        proportion_t wid;
+        proportion_t ao;
+      };
+      std::vector<LeafSite> leaves;
+      leaves.reserve (64);
+
+      const int branches = fell ? 7 : 6;
+      for (int b = 0; b < branches; ++b) {
+        const proportion_t frac =
+          as_p (0.12f + 0.72f * (float (b) / float (branches - 1)));
+        const scale_factor_t side = as_s ((b & 1) == 0 ? 1.0f : -1.0f);
+        const AtlasPoint root = main_pt (frac);
+        const proportion_t reach =
+          as_p ((fell ? 0.25f : 0.30f) *
+                (0.68f + 0.44f * sin (pval (frac) * half_turn)) *
+                sval (rng.range_s (as_s (0.85f), as_s (1.15f))));
+        const radians_t b_ang =
+          (0.5f * PI -
+           sval (side) * (0.64f + 0.34f * pval (rng.next_share ()))) *
+          u::rad;
+        const AtlasPoint mid {
+          as_p (pval (root.u) + cos (b_ang) * pval (reach) * 0.55f),
+          as_p (pval (root.v) + sin (b_ang) * pval (reach) * 0.55f),
+        };
+        const radians_t tip_ang = b_ang - (sval (side) * 0.18f) * u::rad;
+        const AtlasPoint tip {
+          as_p (pval (mid.u) + cos (tip_ang) * pval (reach) * 0.50f),
+          as_p (pval (mid.v) + sin (tip_ang) * pval (reach) * 0.50f),
+        };
+        c.draw_twig (root,
+                     mid,
+                     clamp_p (0.0052f * (1.0f - 0.35f * pval (frac))),
+                     as_p (0.0034f),
+                     clamp_p (0.62f + 0.22f * pval (frac)),
+                     clamp_p (0.78f + 0.14f * pval (frac)));
+        c.draw_twig (mid,
+                     tip,
+                     as_p (0.0034f),
+                     as_p (0.0020f),
+                     clamp_p (0.78f + 0.14f * pval (frac)),
+                     as_p (0.90f));
+
+        const int count = fell ? 6 : 5;
+        for (int k = 0; k < count; ++k) {
+          const proportion_t u =
+            as_p (0.20f + 0.80f * (float (k) / float (count - 1)));
+          const blend_weight_t seg_w =
+            (pval (u) < 0.5f ? pval (u) * 2.0f : (pval (u) - 0.5f) * 2.0f) *
+            blend_weight[one];
+          const AtlasPoint lp = pval (u) < 0.5f
+                                  ? AtlasPoint { mix_p (root.u, mid.u, seg_w),
+                                                 mix_p (root.v, mid.v, seg_w) }
+                                  : AtlasPoint { mix_p (mid.u, tip.u, seg_w),
+                                                 mix_p (mid.v, tip.v, seg_w) };
+          const scale_factor_t lside = as_s ((k & 1) == 0 ? 1.0f : -1.0f);
+          const radians_t lang =
+            (pval (u) < 0.5f ? b_ang : tip_ang) +
+            (sval (lside) * (0.52f + 0.44f * pval (rng.next_share ())) +
+             (pval (rng.next_share ()) - 0.5f) * 0.34f) *
+              u::rad;
+          const proportion_t llen =
+            as_p ((fell ? 0.102f : 0.118f) *
+                  (0.76f + 0.48f * pval (rng.next_share ())) *
+                  (1.06f - 0.26f * pval (u)));
+          const proportion_t lwid = llen * (fell ? 0.84f : 0.72f);
+          const proportion_t dist_edge =
+            as_p (std::hypot (pval (lp.u) - 0.5f, pval (lp.v) - 0.48f));
+          const proportion_t ao = clamp_p (
+            std::clamp (0.48f + 0.92f * pval (dist_edge), 0.44f, 0.99f));
+          leaves.push_back ({ lp, lang, llen, lwid, ao });
+        }
+      }
+
+      const int stem_leaves = fell ? 11 : 9;
+      for (int k = 0; k < stem_leaves; ++k) {
+        const proportion_t t =
+          as_p (0.14f + 0.84f * (float (k) / float (stem_leaves - 1)));
+        const AtlasPoint pt = main_pt (t);
+        const scale_factor_t lside = as_s ((k & 1) == 0 ? 1.0f : -1.0f);
+        const radians_t lang =
+          (0.5f * PI +
+           (k == stem_leaves - 1
+              ? (pval (rng.next_share ()) - 0.5f) * 0.35f
+              : sval (lside) * (0.46f + 0.58f * pval (rng.next_share ())))) *
+          u::rad;
+        const proportion_t llen =
+          as_p ((fell ? 0.100f : 0.120f) *
+                (0.76f + 0.44f * pval (rng.next_share ())));
+        const proportion_t lwid = llen * (fell ? 0.84f : 0.72f);
+        leaves.push_back (
+          { pt, lang, llen, lwid, clamp_p (0.46f + 0.46f * pval (t)) });
+      }
+
+      std::stable_sort (
+        leaves.begin (),
+        leaves.end (),
+        [] (const LeafSite& a, const LeafSite& b) { return a.ao < b.ao; });
+      for (const LeafSite& lf : leaves) {
+        const proportion_t hue = clamp_p (
+          0.50f + (pval (rng.next_share ()) - 0.5f) * (fell ? 0.92f : 0.84f));
+        const scale_factor_t tx =
+          as_s ((pval (rng.next_share ()) - 0.5f) * 0.78f);
+        const scale_factor_t ty =
+          as_s ((pval (rng.next_share ()) - 0.5f) * 0.78f);
+        c.draw_birch_leaf (
+          lf.pos, lf.ang, lf.len, lf.wid, hue, lf.ao, tx, ty, fell);
+      }
+    }
+
+    void paint_spruce_tile (TileCanvas& c, std::uint32_t variant) {
+      AtlasRng rng (0x7201u + variant * 5867u);
+      const scale_factor_t bend =
+        as_s ((pval (rng.next_share ()) - 0.5f) * 0.08f);
+      auto spine_pt = [&] (proportion_t t) -> AtlasPoint {
+        return { as_p (0.50f + sval (bend) * sin (pval (t) * half_turn)),
+                 as_p (0.04f + 0.88f * pval (t)) };
+      };
+
+      auto paint_needle_shoot = [&] (AtlasPoint a,
+                                     AtlasPoint b,
+                                     proportion_t needle_len,
+                                     int pairs,
+                                     proportion_t ao_base,
+                                     proportion_t tip_freshness) {
+        const radians_t shoot_ang =
+          cr::atan2 (pval (b.v) - pval (a.v), pval (b.u) - pval (a.u)) * u::rad;
+        c.draw_twig (a,
+                     b,
+                     as_p (0.0052f),
+                     as_p (0.0020f),
+                     clamp_p (pval (ao_base) * 0.90f),
+                     clamp_p (pval (ao_base) + 0.12f));
+        for (int pass = 0; pass < 2; ++pass) {
+          for (int i = 0; i < pairs; ++i) {
+            const proportion_t t = as_p ((float (i) + 0.32f) / float (pairs));
+            const blend_weight_t wt = pval (t) * blend_weight[one];
+            const AtlasPoint s { mix_p (a.u, b.u, wt), mix_p (a.v, b.v, wt) };
+            const scale_factor_t taper =
+              as_s (1.08f - 0.52f * pval (t) * pval (t));
+            for (const scale_factor_t side : { as_s (-1.0f), unit_s }) {
+              const radians_t spread =
+                (0.50f + 0.44f * pval (rng.next_share ()) - 0.18f * pval (t)) *
+                u::rad;
+              const radians_t nang = shoot_ang + spread * sval (side);
+              const proportion_t nl =
+                as_p (pval (needle_len) * sval (taper) *
+                      (0.72f + 0.52f * pval (rng.next_share ())));
+              const proportion_t shade =
+                clamp_p ((pass == 0 ? 0.54f : 0.88f) +
+                         0.16f * pval (t) * pval (tip_freshness));
+              const proportion_t hue =
+                clamp_p (0.34f + 0.54f * pval (t) * pval (tip_freshness) +
+                         (pval (rng.next_share ()) - 0.5f) * 0.22f);
+              const proportion_t ao = clamp_p (
+                std::clamp (pval (ao_base) + (pass == 0 ? -0.04f : 0.16f) +
+                              0.18f * pval (t),
+                            0.38f,
+                            0.99f));
+              c.draw_needle (s,
+                             nang,
+                             nl,
+                             as_p (pass == 0 ? 0.0082f : 0.0068f),
+                             shade,
+                             hue,
+                             ao,
+                             as_p (0.54f));
+            }
+          }
+        }
+      };
+
+      constexpr int lat_pairs = 7;
+      for (int p = 0; p < lat_pairs; ++p) {
+        const proportion_t t =
+          as_p (0.09f + 0.77f * (float (p) / float (lat_pairs - 1)));
+        const AtlasPoint root = spine_pt (t);
+        const scale_factor_t env =
+          as_s (sin ((0.18f + 0.76f * pval (t)) * half_turn));
+        for (const scale_factor_t side : { as_s (-1.0f), unit_s }) {
+          const proportion_t len =
+            as_p ((0.15f + 0.28f * sval (env)) *
+                  (0.82f + 0.34f * pval (rng.next_share ())));
+          const radians_t ang =
+            (0.5f * PI -
+             sval (side) * (0.66f + 0.28f * (1.0f - pval (t)) +
+                            (pval (rng.next_share ()) - 0.5f) * 0.20f)) *
+            u::rad;
+          const AtlasPoint tip {
+            as_p (pval (root.u) + cos (ang) * pval (len)),
+            as_p (pval (root.v) + sin (ang) * pval (len)),
+          };
+          paint_needle_shoot (root,
+                              tip,
+                              as_p (0.064f * (0.82f + 0.28f * sval (env))),
+                              10,
+                              clamp_p (0.46f + 0.26f * pval (t)),
+                              clamp_p (0.75f + 0.25f * pval (t)));
+          if (p < 5) {
+            const AtlasPoint mid {
+              mix_p (root.u, tip.u, 0.50f * blend_weight[one]),
+              mix_p (root.v, tip.v, 0.50f * blend_weight[one])
+            };
+            const radians_t sub_ang = ang - (sval (side) * 0.48f) * u::rad;
+            const proportion_t slen = len * 0.46f;
+            const AtlasPoint stip {
+              as_p (pval (mid.u) + cos (sub_ang) * pval (slen)),
+              as_p (pval (mid.v) + sin (sub_ang) * pval (slen)),
+            };
+            paint_needle_shoot (mid,
+                                stip,
+                                as_p (0.052f),
+                                6,
+                                clamp_p (0.60f + 0.20f * pval (t)),
+                                as_p (0.92f));
+          }
+        }
+      }
+
+      paint_needle_shoot (spine_pt (zero_p),
+                          spine_pt (one_p),
+                          as_p (0.072f),
+                          20,
+                          as_p (0.48f),
+                          as_p (0.94f));
+    }
+
+    void paint_pine_tile (TileCanvas& c, std::uint32_t variant) {
+      AtlasRng rng (0x7301u + variant * 7541u);
+      const AtlasPoint base {
+        as_p (0.50f + (pval (rng.next_share ()) - 0.5f) * 0.08f),
+        as_p (0.05f),
+      };
+      const AtlasPoint fork {
+        as_p (pval (base.u) + (pval (rng.next_share ()) - 0.5f) * 0.10f),
+        as_p (0.26f + pval (rng.next_share ()) * 0.08f),
+      };
+      c.draw_twig (
+        base, fork, as_p (0.0135f), as_p (0.0095f), as_p (0.52f), as_p (0.62f));
+
+      struct Rosette {
+        AtlasPoint pos;
+        radians_t dir;
+        proportion_t radius;
+        proportion_t ao;
+      };
+      std::vector<Rosette> rosettes;
+      constexpr int forks = 7;
+      for (int i = 0; i < forks; ++i) {
+        const scale_factor_t u =
+          as_s ((float (i) + 0.5f) / float (forks) - 0.5f);
+        const radians_t ang = (0.5f * PI + sval (u) * 2.15f +
+                               (pval (rng.next_share ()) - 0.5f) * 0.24f) *
+                              u::rad;
+        const proportion_t reach =
+          as_p ((0.24f + 0.28f * (1.0f - std::abs (sval (u)))) *
+                (0.84f + 0.30f * pval (rng.next_share ())));
+        const AtlasPoint mid {
+          as_p (pval (fork.u) + cos (ang) * pval (reach) * 0.52f +
+                (pval (rng.next_share ()) - 0.5f) * 0.05f),
+          as_p (pval (fork.v) + sin (ang) * pval (reach) * 0.52f),
+        };
+        const AtlasPoint tip {
+          as_p (std::clamp (
+            pval (fork.u) + cos (ang) * pval (reach), 0.16f, 0.84f)),
+          as_p (std::clamp (
+            pval (fork.v) + sin (ang) * pval (reach), 0.22f, 0.84f)),
+        };
+        c.draw_twig (fork,
+                     mid,
+                     as_p (0.0085f),
+                     as_p (0.0058f),
+                     as_p (0.60f),
+                     as_p (0.72f));
+        c.draw_twig (
+          mid, tip, as_p (0.0058f), as_p (0.0040f), as_p (0.72f), as_p (0.84f));
+        rosettes.push_back (
+          { tip,
+            ang,
+            as_p (0.135f + 0.045f * pval (rng.next_share ())),
+            clamp_p (0.66f + 0.24f * (pval (tip.v) - 0.20f)) });
+        if ((i & 1) == 0) {
+          rosettes.push_back (
+            { mid,
+              ang + ((i == 2 ? 0.55f : -0.55f) * u::rad),
+              as_p (0.105f + 0.03f * pval (rng.next_share ())),
+              clamp_p (0.56f + 0.18f * (pval (mid.v) - 0.15f)) });
+        }
+      }
+
+      std::stable_sort (
+        rosettes.begin (),
+        rosettes.end (),
+        [] (const Rosette& a, const Rosette& b) { return a.ao < b.ao; });
+      for (const Rosette& r : rosettes) {
+        for (int layer = 0; layer < 2; ++layer) {
+          const int needles = layer == 0 ? 22 : 18;
+          for (int k = 0; k < needles; ++k) {
+            const scale_factor_t f =
+              as_s ((float (k) + 0.5f) / float (needles) - 0.5f);
+            const radians_t nang =
+              r.dir +
+              (sval (f) * 3.95f + (pval (rng.next_share ()) - 0.5f) * 0.24f) *
+                u::rad;
+            const proportion_t nl =
+              as_p (pval (r.radius) * (layer == 0 ? 0.88f : 1.04f) *
+                    (0.70f + 0.44f * pval (rng.next_share ())));
+            const proportion_t shade =
+              clamp_p ((layer == 0 ? 0.52f : 0.88f) +
+                       (pval (rng.next_share ()) - 0.5f) * 0.18f);
+            const proportion_t hue =
+              clamp_p ((layer == 0 ? 0.30f : 0.68f) +
+                       (pval (rng.next_share ()) - 0.5f) * 0.28f);
+            c.draw_needle (
+              r.pos,
+              nang,
+              nl,
+              as_p (layer == 0 ? 0.0080f : 0.0064f),
+              shade,
+              hue,
+              clamp_p (pval (r.ao) + (layer == 0 ? -0.10f : 0.10f)),
+              as_p (0.58f));
+          }
+        }
+      }
+    }
+
+    proportion_t tile_coverage (const std::vector<std::uint8_t>& rgba,
+                                std::uint32_t side,
+                                std::uint32_t tx,
+                                std::uint32_t ty,
+                                std::uint32_t tside,
+                                scale_factor_t scale,
+                                proportion_t cutoff) noexcept {
+      std::size_t passed = 0;
+      const std::size_t total = std::size_t (tside) * tside;
+      for (std::uint32_t y = 0; y < tside; ++y) {
+        const std::size_t row = std::size_t (ty * tside + y) * side;
+        for (std::uint32_t x = 0; x < tside; ++x) {
+          const std::size_t idx = (row + tx * tside + x) * 4u;
+          const proportion_t a =
+            clamp_p (float (rgba[idx + 3]) / 255.0f * sval (scale));
+          if (a >= cutoff)
+            ++passed;
+        }
+      }
+      return total > 0 ? as_p (float (passed) / float (total)) : zero_p;
+    }
+  }
+
+  std::uint32_t foliage_atlas_row (ForestSpecies species) noexcept {
+    switch (species) {
+    case ForestSpecies::Broadleaf:
+      return 0u;
+    case ForestSpecies::Conifer:
+      return 1u;
+    case ForestSpecies::Pine:
+      return 2u;
+    case ForestSpecies::FellBirch:
+      return 3u;
+    case ForestSpecies::Snag:
+      return 0u;
+    }
+    return 0u;
+  }
+
+  FoliageAtlas build_foliage_atlas () {
+    FoliageAtlas atlas {};
+    atlas.size = atlas_side;
+    atlas.tile_grid = atlas_grid;
+
+    std::uint32_t mips = 1u;
+    for (std::uint32_t s = atlas_side; s > 1u; s >>= 1u)
+      ++mips;
+    atlas.albedo_mips.resize (mips);
+    atlas.normal_mips.resize (mips);
+
+    const std::size_t texels = std::size_t (atlas_side) * atlas_side;
+    std::vector<std::uint8_t> alb0 (texels * 4u, 0u);
+    std::vector<std::uint8_t> nrm0 (texels * 4u, 128u);
+
+    constexpr std::uint32_t tile_count = atlas_grid * atlas_grid;
+    parallel_for (tile_count, 1u, [&] (std::size_t begin, std::size_t end) {
+      for (std::size_t tid = begin; tid < end; ++tid) {
+        const std::uint32_t ty = std::uint32_t (tid / atlas_grid);
+        const std::uint32_t tx = std::uint32_t (tid % atlas_grid);
+        TileCanvas canvas;
+        if (ty == 0u)
+          paint_birch_tile (canvas, tx, false);
+        else if (ty == 1u)
+          paint_spruce_tile (canvas, tx);
+        else if (ty == 2u)
+          paint_pine_tile (canvas, tx);
+        else
+          paint_birch_tile (canvas, tx, true);
+        canvas.dilate_transparent (10);
+
+        for (std::uint32_t y = 0; y < tile_side; ++y) {
+          const std::size_t dst_row =
+            std::size_t (ty * tile_side + y) * atlas_side;
+          const std::size_t src_row = std::size_t (y) * tile_side;
+          for (std::uint32_t x = 0; x < tile_side; ++x) {
+            const Texel& t = canvas.px[src_row + x];
+            const std::size_t dst = (dst_row + tx * tile_side + x) * 4u;
+            alb0[dst + 0] = pack_u8 (t.shade);
+            alb0[dst + 1] = pack_u8 (t.hue);
+            alb0[dst + 2] = pack_u8 (t.twig);
+            alb0[dst + 3] = pack_u8 (t.alpha);
+
+            nrm0[dst + 0] = pack_u8 (t.nx);
+            nrm0[dst + 1] = pack_u8 (t.ny);
+            nrm0[dst + 2] = pack_u8 (t.ao);
+            nrm0[dst + 3] = pack_u8 (t.trans);
+          }
+        }
+      }
+    });
+
+    constexpr proportion_t alpha_cutoff = 0.42f * proportion[one];
+    std::array<proportion_t, tile_count> base_cov {};
+    for (std::uint32_t ty = 0; ty < atlas_grid; ++ty)
+      for (std::uint32_t tx = 0; tx < atlas_grid; ++tx)
+        base_cov[ty * atlas_grid + tx] = tile_coverage (
+          alb0, atlas_side, tx, ty, tile_side, unit_s, alpha_cutoff);
+
+    atlas.albedo_mips[0] = std::move (alb0);
+    atlas.normal_mips[0] = std::move (nrm0);
+
+    std::uint32_t cur_side = atlas_side;
+    for (std::uint32_t lvl = 1u; lvl < mips; ++lvl) {
+      const std::uint32_t next_side = std::max (1u, cur_side >> 1u);
+      const auto& a_prev = atlas.albedo_mips[lvl - 1u];
+      const auto& n_prev = atlas.normal_mips[lvl - 1u];
+      std::vector<std::uint8_t> a_next (std::size_t (next_side) * next_side *
+                                        4u);
+      std::vector<std::uint8_t> n_next (std::size_t (next_side) * next_side *
+                                        4u);
+
+      for (std::uint32_t y = 0; y < next_side; ++y) {
+        const std::uint32_t y0 = y * 2u;
+        const std::uint32_t y1 = std::min (cur_side - 1u, y0 + 1u);
+        for (std::uint32_t x = 0; x < next_side; ++x) {
+          const std::uint32_t x0 = x * 2u;
+          const std::uint32_t x1 = std::min (cur_side - 1u, x0 + 1u);
+          const std::array<std::size_t, 4> k {
+            (std::size_t (y0) * cur_side + x0) * 4u,
+            (std::size_t (y0) * cur_side + x1) * 4u,
+            (std::size_t (y1) * cur_side + x0) * 4u,
+            (std::size_t (y1) * cur_side + x1) * 4u,
+          };
+          scale_factor_t a_sum = as_s (0.0f);
+          scale_factor_t w_sum = as_s (0.0f);
+          std::array<scale_factor_t, 3> a_acc { as_s (0.0f),
+                                                as_s (0.0f),
+                                                as_s (0.0f) };
+          std::array<scale_factor_t, 4> n_acc {
+            as_s (0.0f), as_s (0.0f), as_s (0.0f), as_s (0.0f)
+          };
+          for (const std::size_t idx : k) {
+            const proportion_t a = as_p (float (a_prev[idx + 3]) / 255.0f);
+            a_sum = as_s (sval (a_sum) + pval (a));
+            const scale_factor_t w = as_s (pval (a) > 0.01f ? pval (a) : 0.0f);
+            w_sum = as_s (sval (w_sum) + sval (w));
+            for (std::size_t c = 0; c < 3u; ++c)
+              a_acc[c] =
+                as_s (sval (a_acc[c]) + float (a_prev[idx + c]) * sval (w));
+            for (std::size_t c = 0; c < 4u; ++c)
+              n_acc[c] =
+                as_s (sval (n_acc[c]) + float (n_prev[idx + c]) * sval (w));
+          }
+          const std::size_t dst = (std::size_t (y) * next_side + x) * 4u;
+          if (sval (w_sum) > 1e-4f) {
+            const scale_factor_t inv = as_s (1.0f / sval (w_sum));
+            for (std::size_t c = 0; c < 3u; ++c)
+              a_next[dst + c] =
+                std::uint8_t (std::lround (sval (a_acc[c]) * sval (inv)));
+            for (std::size_t c = 0; c < 4u; ++c)
+              n_next[dst + c] =
+                std::uint8_t (std::lround (sval (n_acc[c]) * sval (inv)));
+          } else {
+            for (std::size_t c = 0; c < 3u; ++c)
+              a_next[dst + c] = std::uint8_t (
+                (unsigned (a_prev[k[0] + c]) + unsigned (a_prev[k[1] + c]) +
+                 unsigned (a_prev[k[2] + c]) + unsigned (a_prev[k[3] + c]) +
+                 2u) >>
+                2u);
+            for (std::size_t c = 0; c < 4u; ++c)
+              n_next[dst + c] = std::uint8_t (
+                (unsigned (n_prev[k[0] + c]) + unsigned (n_prev[k[1] + c]) +
+                 unsigned (n_prev[k[2] + c]) + unsigned (n_prev[k[3] + c]) +
+                 2u) >>
+                2u);
+          }
+          a_next[dst + 3] = pack_u8 (clamp_p (sval (a_sum) * 0.25f));
+        }
+      }
+
+      if (next_side >= atlas_grid * 4u) {
+        const std::uint32_t tside = next_side / atlas_grid;
+        for (std::uint32_t ty = 0; ty < atlas_grid; ++ty) {
+          for (std::uint32_t tx = 0; tx < atlas_grid; ++tx) {
+            const proportion_t target = base_cov[ty * atlas_grid + tx];
+            scale_factor_t lo = as_s (0.75f), hi = as_s (2.60f);
+            for (int it = 0; it < 9; ++it) {
+              const scale_factor_t mid = as_s (0.5f * (sval (lo) + sval (hi)));
+              const proportion_t cov = tile_coverage (
+                a_next, next_side, tx, ty, tside, mid, alpha_cutoff);
+              if (cov < target)
+                lo = mid;
+              else
+                hi = mid;
+            }
+            const scale_factor_t scale = as_s (0.5f * (sval (lo) + sval (hi)));
+            for (std::uint32_t y = 0; y < tside; ++y) {
+              const std::size_t row = std::size_t (ty * tside + y) * next_side;
+              for (std::uint32_t x = 0; x < tside; ++x) {
+                const std::size_t idx = (row + tx * tside + x) * 4u + 3u;
+                a_next[idx] = std::uint8_t (std::lround (
+                  std::min (255.0f, float (a_next[idx]) * sval (scale))));
+              }
+            }
+          }
+        }
+      }
+
+      atlas.albedo_mips[lvl] = std::move (a_next);
+      atlas.normal_mips[lvl] = std::move (n_next);
+      cur_side = next_side;
+    }
+
+    return atlas;
+  }
+}

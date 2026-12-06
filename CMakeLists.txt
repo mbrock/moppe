@@ -335,6 +335,7 @@ endif()
 
 set(MOPPE_RENDER_SOURCES
   moppe/render/draw.cc
+  moppe/render/foliage_atlas.cc
   moppe/render/ground_detail.cc
   moppe/render/slug.cc
   moppe/render/text.cc

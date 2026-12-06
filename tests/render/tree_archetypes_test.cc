@@ -1,3 +1,4 @@
+#include <moppe/render/foliage_atlas.hh>
 #include <moppe/render/tree_archetypes.hh>
 
 #include <tests/test.hh>
@@ -124,5 +125,38 @@ MOPPE_TEST (tree_archetypes_compute_volumetric_canopy_occlusion) {
     MOPPE_CHECK (min_ao < 0.72f * proportion[one]);
     MOPPE_CHECK (max_ao > 0.86f * proportion[one]);
     MOPPE_CHECK (max_ao - min_ao > 0.22f * proportion[one]);
+  }
+}
+
+MOPPE_TEST (foliage_atlas_is_deterministic_and_preserves_mip_coverage) {
+  const render::FoliageAtlas a = render::build_foliage_atlas ();
+  const render::FoliageAtlas b = render::build_foliage_atlas ();
+  MOPPE_CHECK (a.size == 1024u);
+  MOPPE_CHECK (a.tile_grid == 4u);
+  MOPPE_CHECK (a.albedo_mips.size () >= 9u);
+  MOPPE_CHECK (a.albedo_mips == b.albedo_mips);
+  MOPPE_CHECK (a.normal_mips == b.normal_mips);
+
+  // Every species row (birch, spruce, pine, fell birch) must have airy
+  // coverage between 20% and 82% at mip 0 and stay within 15% at mip 3.
+  auto row_cov = [&] (std::size_t lvl, std::uint32_t row) -> proportion_t {
+    const std::uint32_t side = a.size >> lvl;
+    const std::uint32_t tside = side / a.tile_grid;
+    std::size_t passed = 0;
+    const std::size_t total = std::size_t (tside) * side;
+    const auto& buf = a.albedo_mips[lvl];
+    for (std::uint32_t y = 0; y < tside; ++y) {
+      const std::size_t r = std::size_t (row * tside + y) * side;
+      for (std::uint32_t x = 0; x < side; ++x)
+        if (buf[(r + x) * 4u + 3u] >= 107u)
+          ++passed;
+    }
+    return (float (passed) / float (total)) * proportion[one];
+  };
+  for (std::uint32_t row = 0; row < 4u; ++row) {
+    const proportion_t c0 = row_cov (0, row);
+    const proportion_t c3 = row_cov (3, row);
+    MOPPE_CHECK (c0 > 0.20f * proportion[one] && c0 < 0.82f * proportion[one]);
+    MOPPE_CHECK (std::abs ((c3 - c0).numerical_value_in (one)) < 0.15f);
   }
 }

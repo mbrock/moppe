@@ -11,7 +11,12 @@
 namespace moppe::render {
   // Which structural tissue a vertex belongs to; packed into vertex metadata
   // for bark vs foliage shading and wind response.
-  enum class TreePart : std::uint8_t { trunk = 0, branch = 1, foliage = 2 };
+  enum class TreePart : std::uint8_t {
+    trunk = 0,
+    branch = 1,
+    foliage = 2,
+    foliage_card = 3,
+  };
 
   // Which horizontal length scales a vertex's x and z coordinates at draw
   // time: the trunk's girth (matching the physics collider) or the crown's
@@ -35,13 +40,15 @@ namespace moppe::render {
   // GPU storage-boundary vertex packed into three vec4 rows (48 bytes) for
   // direct vertex pulling across all NHAL backends:
   //   pos_scale : (x, y, z, radial_frame) -- y in height fractions; x,z in
-  //               trunk_radius units (0) or crown_radius units (1).
+  //               trunk_radius units (0) or crown_radius units (>= 1). For
+  //               foliage_card (part >= 2.5), w encodes 1.0 + clump_seed.
   //   norm_ao   : (nx, ny, nz, ao) -- local outward normal and volumetric
   //               canopy ambient occlusion in [0.34..1.0].
   //   uv_meta   : (u, v, flutter, part) -- for bark (part < 1.5), u is
   //               circumferential arc and v is stem height fraction; for
-  //               foliage (part >= 1.5), u is clump seed [0..1] and v is
-  //               crown height [0..1].
+  //               solid foliage (1.5 <= part < 2.5), u is clump seed [0..1]
+  //               and v is crown height [0..1]; for foliage_card (part >= 2.5),
+  //               (u, v) are coordinates into the 4x4 botanical foliage atlas.
   struct TreeArchetypeVertex {
     std::array<float, 4> pos_scale;
     std::array<float, 4> norm_ao;

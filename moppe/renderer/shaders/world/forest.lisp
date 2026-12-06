@@ -281,7 +281,7 @@
                    ;; TBDR Hidden Surface Removal.
                    (tier (if (> w-far 0.004)
                              (uint 0)
-                             (if (or (< distance 96.0) (>= measure 105.0))
+                             (if (or (< distance 135.0) (>= measure 76.0))
                                  (uint 3)
                                  (if (>= measure 32.0)
                                      (uint 2)
@@ -490,6 +490,7 @@
          (v1 (buffer-element archetypes (+ base (uint 1))))
          (v2 (buffer-element archetypes (+ base (uint 2))))
          (part (swizzle v2 :w))
+         (is-card (> part 2.5))
          (foliage (> part 1.5))
          (branch (and (> part 0.5) (not foliage)))
          (is-trunk (< (swizzle v0 :w) 0.5))
@@ -508,6 +509,10 @@
                                 (* up (swizzle v1 :y))
                                 (* forward (swizzle v1 :z)))))
          (rise (clamp y-frac 0.0 1.0))
+         (clump-seed (if is-card
+                         (clamp (- (swizzle v0 :w) 1.0) 0.0 1.0)
+                         (swizzle v2 :x)))
+         (crown-h (if is-card (smoothstep 0.25 0.96 rise) (swizzle v2 :y)))
          (bend (* 0.28 (* rise rise)))
          (flutter (* (swizzle v2 :z) 0.28))
          ;; Fade wind sway cleanly to zero before the 96 m opaque tier handoff
@@ -536,12 +541,14 @@
     (set-output world-position current)
     (set-output surface-normal n-world)
     (set-output albedo (srgb (tree-archetype-albedo
-                              tree-kind (swizzle v2 :x) (swizzle v2 :y) rise
+                              tree-kind clump-seed crown-h rise
                               foliage branch i4-alt i5)))
-    (set-output bark (vec2 (* (swizzle v2 :x) r-scale)
-                           (* y-frac height)))
+    (set-output bark (if is-card
+                         (swizzle v2 :xy)
+                         (vec2 (* (swizzle v2 :x) r-scale)
+                               (* y-frac height))))
     (set-output crown-height (swizzle v1 :w))
-    (set-output kind (vec2 (if foliage 1.0 0.0)
+    (set-output kind (vec2 (if is-card 2.0 (if foliage 1.0 0.0))
                            (if (or (= tree-kind (uint 1))
                                    (= tree-kind (uint 4)))
                                1.0
@@ -623,24 +630,36 @@
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (foliage-atlas :texture-2d :binding 6)
+                 (foliage-normal :texture-2d :binding 7)
                  (shadow-map :depth-texture-2d :binding 8)
                  (closure :texture-2d :binding 9)
                  (sky-gi :texture-2d :binding 10)
                  (horizon-a :texture-2d :binding 11)
                  (horizon-b :texture-2d :binding 12)
+                 (linear-clamp :sampler :binding 0)
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
-  (let* ((foliage (swizzle kind :x))
+  (let* ((kind-x (swizzle kind :x))
+         (is-card (if (> kind-x 1.5) 1.0 0.0))
+         (foliage (min kind-x 1.0))
          ;; Species: 0 birch/fell, 1 spruce/snag, 2 pine.
          (species-id (swizzle kind :y))
          (furrowed (min species-id 1.0))
          (is-pine (if (> species-id 1.5) 1.0 0.0))
          (is-spruce (if (and (> species-id 0.5) (< species-id 1.5)) 1.0 0.0))
          ;; Screen-space derivatives stay before any discard so quad lanes
-         ;; remain uniform; heavy cross/normalize only runs when rim cutout is
-         ;; active (< 92 m).
+         ;; remain uniform; explicit mip level keeps atlas sampling uniform
+         ;; across all backends while skipping texture reads on bark/far tiers.
          (dpdx (derivative-x world-position))
          (dpdy (derivative-y world-position))
+         (duv-dx (derivative-x bark))
+         (duv-dy (derivative-y bark))
+         (card-step (sqrt (max (dot duv-dx duv-dx) (dot duv-dy duv-dy))))
+         (card-lod (clamp (- (* 1.442695
+                                (log (max (* card-step 1024.0) 1.0)))
+                             0.35)
+                          0.0 6.0))
          (eye (swizzle camera-position :xyz))
          (to-eye (- eye world-position))
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
@@ -655,19 +674,24 @@
          (w-far (* (far-forest-handoff dist focal-scale)
                    (swizzle world-gi :w)))
          (lens-px (floor (swizzle fragment :xy)))
-         (lens-dither (temporal-ign lens-px temporal)))
+         (lens-dither (temporal-ign lens-px temporal))
+         (card-alb (only-where (> is-card 0.5) (vec4 1.0 0.5 0.0 1.0)
+                     (sample-level foliage-atlas linear-clamp bark card-lod)))
+         (card-nrm (only-where (> is-card 0.5) (vec4 0.5 0.5 1.0 1.0)
+                     (sample-level foliage-normal linear-clamp bark card-lod))))
     (when (or (< lens-keep lens-dither)
-              (and (> w-far 0.004) (>= lens-dither (- 1.0 w-far))))
+              (and (> w-far 0.004) (>= lens-dither (- 1.0 w-far)))
+              (and (> is-card 0.5) (< (swizzle card-alb :w) 0.42)))
       (discard))
     (let* ((view (/ to-eye dist))
            (n-macro (normalize surface-normal))
            ;; Anchor 3D leaf/needle micro-structure in unswayed tree-local
-           ;; metres so wind sway carries the leaves instead of swimming.
-           ;; Skip all 5 3D lattice noises beyond 120 m and on trunks.
+           ;; metres for solid foliage puffs; hero cards get crisp per-leaf
+           ;; detail directly from the botanical spray atlas.
            (near-fade (smoothstep 120.0 16.0 dist))
            (fine-fade (smoothstep 55.0 8.0 dist))
            (cut-fade (smoothstep 92.0 18.0 dist))
-           (do-leaf (and (> foliage 0.5) (> near-fade 0.01)))
+           (do-leaf (and (> foliage 0.5) (< is-card 0.5) (> near-fade 0.01)))
            (freq-xz (if (> is-spruce 0.5) 7.0 (if (> is-pine 0.5) 5.4 4.8)))
            (freq-y (if (> is-spruce 0.5) 9.4 (if (> is-pine 0.5) 6.6 5.6)))
            (fp1 (* local-pos (vec3 freq-xz freq-y freq-xz)))
@@ -680,11 +704,10 @@
            (leaf-mid (mix l0 (+ (* 0.52 l0) (* 0.48 l2)) fine-fade))
            (leaf-field (mix leaf-mid (+ (* 0.62 leaf-mid) (* 0.38 l3))
                             ultra-fade))
-           ;; Feather both the silhouette rim and selective interior leaf
-           ;; pockets on hero close-up crowns so birch, pine, and spruce puffs
-           ;; break into airy, lacy leaf clusters with sky glints and dark
-           ;; internal limbs peeking through, while relaxing smoothly at range.
-           (rim (only-where (and (> foliage 0.5) (> cut-fade 0.01)) 0.0
+           ;; Feather solid puff silhouettes only when not using hero cards.
+           (rim (only-where (and (> foliage 0.5) (< is-card 0.5)
+                                 (> cut-fade 0.01))
+                  0.0
                   (let* ((geo-cross (cross3 dpdx dpdy))
                          (geo-len (max (sqrt (dot geo-cross geo-cross))
                                        0.00001))
@@ -697,15 +720,31 @@
                                 (if (> is-pine 0.5) 0.16 0.23))
                             (+ 0.65 (* 0.35 crown-height)))))
       (when (and (> foliage 0.5)
+                 (< is-card 0.5)
                  (> cut-fade 0.01)
                  (< (+ (* leaf-field 0.76) 0.08)
                     (max (* rim cut-fade 0.90) interior-cut)))
         (discard))
       (let* ((light (swizzle sun-direction :xyz))
-             ;; Baked 3D volumetric crown ambient occlusion from the archetype.
-             (ao crown-height)
-             ;; 3D leaf/needle-spray normal perturbation from unswayed local
-             ;; noise, fading smoothly to the macro crown normal at distance.
+             ;; Baked 3D volumetric crown AO modulated by per-spray cluster AO
+             ;; on botanical cards.
+             (ao (if (> is-card 0.5)
+                     (* crown-height
+                        (mix 1.0 (swizzle card-nrm :z) (* 0.72 near-fade)))
+                     crown-height))
+             ;; Per-leaf/needle tangent normal relief on hero cards, or 3D
+             ;; lattice leaf bump on solid puffs.
+             (card-bump
+               (only-where (and (> is-card 0.5) (> near-fade 0.01))
+                 (vec3 0.0 0.0 0.0)
+                 (let* ((c-axis (if (< (abs (swizzle n-macro :y)) 0.94)
+                                    (vec3 0.0 1.0 0.0)
+                                    (vec3 1.0 0.0 0.0)))
+                        (c-t (normalize (cross3 c-axis n-macro)))
+                        (c-b (cross3 n-macro c-t))
+                        (cnx (* (- (swizzle card-nrm :x) 0.5) 2.0))
+                        (cny (* (- (swizzle card-nrm :y) 0.5) 2.0)))
+                   (* (+ (* c-t cnx) (* c-b cny)) (* 0.92 near-fade)))))
              (leaf-bump
                (only-where do-leaf (vec3 0.0 0.0 0.0)
                  (let* ((lx (lattice-noise (+ fp1 (vec3 0.22 0.0 0.0))))
@@ -733,20 +772,47 @@
                    (* (+ (* bark-t (swizzle bd :y))
                          (* bark-b (swizzle bd :z)))
                       (* 0.56 bark-fade)))))
-             (n (normalize (+ n-macro leaf-bump bark-bump)))
-             ;; Rich foliage dapple: dark inter-leaf pockets and sunlit outer
-             ;; shoot tips (fresher green tips on conifers, crisp dappled
-             ;; leaves on birches).
+             (n (normalize (+ n-macro card-bump leaf-bump bark-bump)))
+             ;; Botanical card leaf/needle colour variation + crisp dark twigs.
+             (twig-mask (if (> is-card 0.5)
+                            (* (swizzle card-alb :z)
+                               (smoothstep 88.0 14.0 dist))
+                            0.0))
+             (card-col
+               (only-where (> is-card 0.5) albedo
+                 (let* ((hue-t (swizzle card-alb :y))
+                        (leaf-tint
+                          (if (> furrowed 0.5)
+                              (mix (vec3 0.78 0.86 0.86)
+                                   (vec3 0.96 1.24 0.78) hue-t)
+                              (mix (vec3 0.80 1.14 0.74)
+                                   (vec3 1.28 0.76 0.42) hue-t)))
+                        (blade-shade
+                          (mix 1.0 (+ 0.48 (* 0.68 (swizzle card-alb :x)))
+                               near-fade))
+                        (twig-col
+                          (srgb (if (> is-pine 0.5) (vec3 0.46 0.28 0.17)
+                                    (if (> is-spruce 0.5) (vec3 0.21 0.19 0.14)
+                                        (vec3 0.22 0.19 0.16))))))
+                   (mix (* albedo leaf-tint blade-shade)
+                        (* twig-col (+ 0.62 (* 0.48 (swizzle card-alb :x))))
+                        twig-mask))))
+             ;; Rich foliage dapple on solid puffs: dark inter-leaf pockets and
+             ;; sunlit outer shoot tips.
              (gap-shade (smoothstep 0.12 0.88 leaf-field))
              (dapple (mix 1.0 (+ 0.62 (* 0.36 gap-shade) (* 0.26 l2)) near-fade))
              (tip-fresh (* furrowed (smoothstep 0.52 0.88 leaf-field)
                            (smoothstep 0.62 0.95 ao) near-fade))
-             (foliage-col (if (> near-fade 0.01)
-                              (mix (* albedo dapple)
-                                   (* albedo (+ dapple 0.14)
-                                      (vec3 0.96 1.12 0.86))
-                                   (* tip-fresh 0.45))
-                              albedo))
+             (puff-col (if (> near-fade 0.01)
+                           (mix (* albedo dapple)
+                                (* albedo (+ dapple 0.14)
+                                   (vec3 0.96 1.12 0.86))
+                                (* tip-fresh 0.45))
+                           albedo))
+             (foliage-col (if (> is-card 0.5) card-col puff-col))
+             (leaf-trans (if (> is-card 0.5)
+                             (* (swizzle card-nrm :w) (- 1.0 twig-mask))
+                             foliage))
              ;; Where the trunk meets the ground the light fails and the bark
              ;; changes: velvety moss climbs spruce & pine buttresses, and a
              ;; silver birch's pale papery bark gives way to a dark fissured
@@ -818,7 +884,7 @@
                                                    world-position n))))
              (accent (foliage-accent surface-lit sun-light
                                      (swizzle ambient :xyz) light view n
-                                     visibility ao foliage frost near-fade)))
+                                     visibility ao leaf-trans frost near-fade)))
         (set-output color (vec4 (hazed (+ shaded accent) world-position eye
                                        fog-color (swizzle sky-sun :xyz) relief)
                                 1.0))

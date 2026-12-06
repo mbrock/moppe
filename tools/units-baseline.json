@@ -74,12 +74,12 @@
       "escapes": 7
     },
     "Renderer & render glue": {
-      "share": 84.5,
-      "files": 84,
-      "typed": 2665,
-      "raw_float": 306,
-      "raw_vector": 183,
-      "escapes": 1395
+      "share": 85.6,
+      "files": 86,
+      "typed": 3018,
+      "raw_float": 323,
+      "raw_vector": 185,
+      "escapes": 1472
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -106,12 +106,12 @@
       "escapes": 731
     },
     "Tests": {
-      "share": 50.6,
+      "share": 50.7,
       "files": 94,
-      "typed": 1097,
+      "typed": 1099,
       "raw_float": 863,
       "raw_vector": 207,
-      "escapes": 1677
+      "escapes": 1678
     },
     "Vehicles & on-foot body": {
       "share": 82.8,

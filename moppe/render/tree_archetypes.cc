@@ -1,6 +1,7 @@
 #include <moppe/render/tree_archetypes.hh>
 
 #include <moppe/correct_math.hh>
+#include <moppe/render/foliage_atlas.hh>
 
 #include <algorithm>
 #include <array>
@@ -195,6 +196,7 @@ namespace moppe::render {
     };
 
     struct TreeBlueprint {
+      ForestSpecies species = ForestSpecies::Broadleaf;
       TreeSpeciesProfile profile;
       meters_t trunk_radius;
       position_t crown_core;
@@ -1399,19 +1401,28 @@ namespace moppe::render {
     }
 
     TreeBlueprint plan_species (ForestSpecies species, std::uint32_t variant) {
+      TreeBlueprint bp {};
       switch (species) {
       case ForestSpecies::Broadleaf:
-        return plan_birch (variant);
+        bp = plan_birch (variant);
+        break;
       case ForestSpecies::Conifer:
-        return plan_spruce (variant);
+        bp = plan_spruce (variant);
+        break;
       case ForestSpecies::Pine:
-        return plan_pine (variant);
+        bp = plan_pine (variant);
+        break;
       case ForestSpecies::FellBirch:
-        return plan_fell_birch (variant);
+        bp = plan_fell_birch (variant);
+        break;
       case ForestSpecies::Snag:
-        return plan_snag (variant);
+        bp = plan_snag (variant);
+        break;
+      default:
+        throw std::invalid_argument ("render: unknown ForestSpecies");
       }
-      throw std::invalid_argument ("render: unknown ForestSpecies");
+      bp.species = species;
+      return bp;
     }
 
     // -- Storey 2: Multi-LOD Mesh Emitter -----------------------------------
@@ -2045,6 +2056,431 @@ namespace moppe::render {
         }
       }
 
+      std::uint16_t emit_card_vertex (const position_t& p,
+                                      const direction_t& normal,
+                                      proportion_t ao,
+                                      proportion_t clump_seed,
+                                      proportion_t atlas_u,
+                                      proportion_t atlas_v,
+                                      proportion_t flutter) {
+        const std::size_t idx = lib.vertices.size ();
+        if (idx >= 65535u)
+          throw std::runtime_error ("render: tree archetype vertices > uint16");
+        const Vec3 pm = position_value (p);
+        const Vec3 nv = direction_value (normal);
+        const float r_m = meters_value (bp.profile.reference_crown_radius);
+        const float h_m = meters_value (bp.profile.reference_height);
+        TreeArchetypeVertex vert {};
+        // Encode clump_seed in pos_scale.w as [1.0 .. 2.0] so radial_frame
+        // stays >= 0.5 (crown_radius) while uv_meta.xy carries exact atlas UV.
+        vert.pos_scale = { pm[0] / r_m,
+                           pm[1] / h_m,
+                           pm[2] / r_m,
+                           1.0f + clump_seed.numerical_value_in (one) };
+        vert.norm_ao = { nv[0], nv[1], nv[2], ao.numerical_value_in (one) };
+        vert.uv_meta = { atlas_u.numerical_value_in (one),
+                         atlas_v.numerical_value_in (one),
+                         flutter.numerical_value_in (one),
+                         float (TreePart::foliage_card) };
+        lib.vertices.push_back (vert);
+        positions.push_back (p);
+        return std::uint16_t (idx);
+      }
+
+      // Emits one 6-vertex, 4-triangle gently V-cupped and arched botanical
+      // foliage spray card so it retains 3D volume from every viewing angle.
+      void emit_curved_card (const position_t& base,
+                             const direction_t& along_dir,
+                             const direction_t& across_dir,
+                             const direction_t& cup_dir,
+                             meters_t width,
+                             meters_t length,
+                             meters_t camber,
+                             meters_t droop,
+                             std::uint32_t tile_x,
+                             std::uint32_t tile_y,
+                             bool flip_u,
+                             proportion_t clump_seed,
+                             proportion_t flutter,
+                             std::size_t owner_tag,
+                             blend_weight_t env_weight) {
+        constexpr proportion_t inset = (2.0f / 1024.0f) * proportion[one];
+        const proportion_t u0_raw =
+          (float (tile_x) * 0.25f) * proportion[one] + inset;
+        const proportion_t u1_raw =
+          (float (tile_x + 1u) * 0.25f) * proportion[one] - inset;
+        const proportion_t u0 = flip_u ? u1_raw : u0_raw;
+        const proportion_t u1 = flip_u ? u0_raw : u1_raw;
+        const proportion_t um = (u0 + u1) * 0.5f;
+        const proportion_t v0 =
+          (float (tile_y) * 0.25f) * proportion[one] + inset;
+        const proportion_t v1 =
+          (float (tile_y + 1u) * 0.25f) * proportion[one] - inset;
+
+        const direction_t up_dir = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+        const meters_t half_w = width * 0.5f;
+        const auto make_v = [&] (scale_factor_t s,
+                                 proportion_t t,
+                                 proportion_t au,
+                                 proportion_t av) {
+          const float sf = s.numerical_value_in (one);
+          const float tf = t.numerical_value_in (one);
+          const meters_t arch = camber * (1.0f - 2.0f * std::abs (sf)) +
+                                camber * 0.45f * sin ((tf * PI) * u::rad);
+          const meters_t sag = -droop * (tf * tf);
+          const position_t p = offset_point (
+            base,
+            along (along_dir, length * tf) + along (across_dir, half_w * sf) +
+              along (cup_dir, arch) +
+              make_displacement (0.0f * u::m, sag, 0.0f * u::m));
+          const displacement_t env_disp =
+            displacement_between (bp.crown_core, p) +
+            along (up_dir, bp.profile.reference_crown_radius * 0.20f);
+          const direction_t env_n = direction_of (env_disp);
+          const direction_t wing_n = safe_direction (
+            direction_value (cup_dir) +
+            direction_value (across_dir) * (sf * 0.36f) +
+            direction_value (along_dir) * ((tf - 0.35f) * 0.24f));
+          const direction_t n = blend_directions (wing_n, env_n, env_weight);
+          const proportion_t ao = volumetric_ao (p, n, bp, owner_tag, true);
+          const proportion_t flut =
+            (flutter.numerical_value_in (one) * (0.45f + 0.55f * tf)) *
+            proportion[one];
+          return emit_card_vertex (p, n, ao, clump_seed, au, av, flut);
+        };
+
+        const std::uint16_t b0 =
+          make_v (-1.0f * scale_factor[one], 0.03f * proportion[one], u0, v0);
+        const std::uint16_t b1 =
+          make_v (0.0f * scale_factor[one], zero_share, um, v0);
+        const std::uint16_t b2 =
+          make_v (unit_scale, 0.03f * proportion[one], u1, v0);
+        const std::uint16_t t0 =
+          make_v (-1.0f * scale_factor[one], 0.96f * proportion[one], u0, v1);
+        const std::uint16_t t1 =
+          make_v (0.0f * scale_factor[one], whole_share, um, v1);
+        const std::uint16_t t2 =
+          make_v (unit_scale, 0.96f * proportion[one], u1, v1);
+
+        const displacement_t out = along (cup_dir, 1.0f * u::m);
+        tri (b0, b1, t0, out);
+        tri (b1, t1, t0, out);
+        tri (b1, b2, t1, out);
+        tri (b2, t2, t1, out);
+      }
+
+      // Replaces hero-tier broadleaf / pine / fell-birch / spruce-leader puff
+      // spheres with layered intersecting botanical leaf/needle-cluster sprays.
+      void emit_puff_cards (const FoliagePuffSpec& pf,
+                            std::size_t puff_index,
+                            scale_factor_t area_boost) {
+        const float boost = area_boost.numerical_value_in (one);
+        const meters_t rx = pf.rx * boost;
+        const meters_t ry = pf.ry * boost;
+        const meters_t rz = pf.rz * boost;
+        const std::uint32_t tile_y = foliage_atlas_row (bp.species);
+        const bool is_pine = bp.species == ForestSpecies::Pine;
+        const bool is_spruce = bp.species == ForestSpecies::Conifer;
+        const bool is_fell = bp.species == ForestSpecies::FellBirch;
+
+        const std::uint32_t seed_u =
+          0x91a3u ^ std::uint32_t (puff_index * 2654435761u) ^
+          std::uint32_t (pf.clump_seed.numerical_value_in (one) * 65535.0f) *
+            40503u;
+        Rng rng (seed_u);
+
+        const int cards =
+          is_spruce ? 4 : (is_fell ? 5 : (puff_index < 8u ? 6 : 4));
+        const displacement_t out_disp =
+          displacement_between (bp.crown_core, pf.centre);
+        const heading_t base_az =
+          (std::hypot (displacement_value (out_disp)[0],
+                       displacement_value (out_disp)[2]) > 0.05f
+             ? cr::atan2 (displacement_value (out_disp)[2],
+                          displacement_value (out_disp)[0])
+             : radians_value (rng.range (0.0f * u::rad, tau))) *
+          heading[u::rad];
+
+        for (int k = 0; k < cards; ++k) {
+          const heading_t az =
+            base_az + quantity_cast<heading> (
+                        tau * (float (k) / float (cards)) +
+                        rng.range (-0.34f * u::rad, 0.34f * u::rad));
+          const direction_t horiz = horizontal_direction (az);
+          const direction_t side0 = safe_direction (Vec3 (
+            -direction_value (horiz)[2], 0.0f, direction_value (horiz)[0]));
+          const direction_t up_dir = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+
+          radians_t pitch = 0.0f * u::rad;
+          if (is_spruce) {
+            // Pointed upright spire sprays for the spruce leader crown.
+            pitch = rng.range (0.95f * u::rad, 1.38f * u::rad);
+          } else if (is_pine) {
+            // Layered horizontal umbrella pads plus a couple angled tufts.
+            pitch = (k % 3 == 2) ? rng.range (0.58f * u::rad, 1.05f * u::rad)
+                                 : rng.range (0.08f * u::rad, 0.48f * u::rad);
+          } else if (is_fell) {
+            pitch = rng.range (-0.20f * u::rad, 0.85f * u::rad);
+          } else {
+            // Silver birch: graceful fan of upward, outward, and weeping
+            // sprays.
+            pitch = (k % 3 == 0) ? rng.range (0.45f * u::rad, 0.98f * u::rad)
+                                 : rng.range (-0.42f * u::rad, 0.42f * u::rad);
+          }
+          const scale_factor_t cp = cos (pitch) * scale_factor[one];
+          const scale_factor_t sp = sin (pitch) * scale_factor[one];
+          const direction_t along_dir = safe_direction (
+            direction_value (horiz) * cp.numerical_value_in (one) +
+            direction_value (up_dir) * sp.numerical_value_in (one));
+          const direction_t cup0 = safe_direction (
+            cross (direction_value (along_dir), direction_value (side0)));
+          const radians_t roll =
+            is_pine ? rng.range (-0.55f * u::rad, 0.55f * u::rad)
+                    : rng.range (-0.95f * u::rad, 0.95f * u::rad);
+          const scale_factor_t cr_r = cos (roll) * scale_factor[one];
+          const scale_factor_t sr_r = sin (roll) * scale_factor[one];
+          const direction_t across_dir = safe_direction (
+            direction_value (side0) * cr_r.numerical_value_in (one) +
+            direction_value (cup0) * sr_r.numerical_value_in (one));
+          const direction_t cup_dir = safe_direction (
+            direction_value (cup0) * cr_r.numerical_value_in (one) -
+            direction_value (side0) * sr_r.numerical_value_in (one));
+
+          const meters_t mean_xz = (rx + rz) * 0.5f;
+          const meters_t card_len =
+            (is_spruce ? ry * 2.15f
+                       : (is_pine ? mean_xz * 1.92f : (mean_xz + ry) * 1.02f)) *
+            rng.range (0.86f * scale_factor[one], 1.18f * scale_factor[one])
+              .numerical_value_in (one);
+          const meters_t card_wid =
+            (is_spruce ? mean_xz * 2.10f
+                       : (is_pine ? mean_xz * 2.05f : mean_xz * 1.98f)) *
+            rng.range (0.86f * scale_factor[one], 1.16f * scale_factor[one])
+              .numerical_value_in (one);
+          const meters_t jitter_r = mean_xz * 0.28f;
+          const meters_t jitter_y = ry * 0.28f;
+          const position_t base = offset_point (
+            pf.centre,
+            along (along_dir, card_len * -0.26f) +
+              along (horiz, rng.range (-jitter_r, jitter_r)) +
+              make_displacement (
+                0.0f * u::m, rng.range (-jitter_y, jitter_y), 0.0f * u::m));
+
+          const meters_t camber = card_wid * (is_pine ? 0.14f : 0.18f);
+          const meters_t droop =
+            is_pine
+              ? card_len * 0.05f
+              : (is_spruce
+                   ? 0.0f * u::m
+                   : card_len *
+                       (0.10f + 0.26f * pf.droop.numerical_value_in (one)));
+          const proportion_t seed_var = clamp_share (
+            (pf.clump_seed.numerical_value_in (one) +
+             rng.range (-0.09f * scale_factor[one], 0.09f * scale_factor[one])
+               .numerical_value_in (one)) *
+              proportion[one],
+            zero_share,
+            whole_share);
+          const std::uint32_t tile_x =
+            std::uint32_t ((puff_index + std::size_t (k)) & 3u);
+          const bool flip_u = (((puff_index ^ std::size_t (k)) & 1u) != 0u);
+          emit_curved_card (base,
+                            along_dir,
+                            across_dir,
+                            cup_dir,
+                            card_wid,
+                            card_len,
+                            camber,
+                            droop,
+                            tile_x,
+                            tile_y,
+                            flip_u,
+                            seed_var,
+                            pf.flutter,
+                            puff_index,
+                            (is_pine ? 0.72f : 0.68f) * blend_weight[one]);
+        }
+      }
+
+      // Replaces hero-tier solid spruce frond tubes with 3 layered sweeping
+      // comb-like botanical spruce bough cards (1 arched upper fan following
+      // the exact droop+upturn spine + 2 angled drooping side curtain sprays).
+      void emit_spruce_frond_cards (const SpruceFrondSpec& fr,
+                                    std::size_t frond_index,
+                                    std::size_t owner_tag,
+                                    scale_factor_t width_boost) {
+        const direction_t dir = horizontal_direction (fr.azimuth);
+        const direction_t side = unit_direction (
+          Vec3 (-direction_value (dir)[2], 0.0f, direction_value (dir)[0]));
+        const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+        const meters_t width =
+          fr.width * width_boost.numerical_value_in (one) * 2.55f;
+        const std::uint32_t tile_y = foliage_atlas_row (ForestSpecies::Conifer);
+        constexpr proportion_t inset = (2.0f / 1024.0f) * proportion[one];
+
+        auto spine = [&] (proportion_t t) -> position_t {
+          const proportion_t tc = clamp_share (t, zero_share, whole_share);
+          const meters_t dip =
+            -fr.droop *
+            sin (share_power (tc, 0.82f).numerical_value_in (one) * half_turn);
+          const meters_t lift =
+            fr.upturn * share_power (tc, 2.3f).numerical_value_in (one);
+          return offset_point (
+            fr.attach,
+            along (dir, fr.length * t.numerical_value_in (one)) +
+              along (up, dip + lift));
+        };
+
+        auto emit_spruce_v = [&] (const position_t& p,
+                                  const direction_t& local_n,
+                                  proportion_t t,
+                                  proportion_t au,
+                                  proportion_t av,
+                                  proportion_t seed_v) {
+          const displacement_t env_disp =
+            displacement_between (bp.crown_core, p) +
+            along (up, bp.profile.reference_crown_radius * 0.28f);
+          const direction_t env_n = direction_of (env_disp);
+          const direction_t n =
+            blend_directions (local_n, env_n, 0.62f * blend_weight[one]);
+          const proportion_t ao = volumetric_ao (p, n, bp, owner_tag, true);
+          const proportion_t flut =
+            (fr.flutter.numerical_value_in (one) *
+             (0.25f + 0.75f * t.numerical_value_in (one))) *
+            proportion[one];
+          return emit_card_vertex (p, n, ao, seed_v, au, av, flut);
+        };
+
+        // 1. Main sweeping 3x3 arched spruce bough pad following the exact
+        // droop-and-upturn spine (9 vertices, 8 triangles).
+        {
+          const std::uint32_t tx = std::uint32_t (frond_index & 3u);
+          const bool flip = (frond_index & 1u) != 0u;
+          const proportion_t u0_raw =
+            (float (tx) * 0.25f) * proportion[one] + inset;
+          const proportion_t u1_raw =
+            (float (tx + 1u) * 0.25f) * proportion[one] - inset;
+          const proportion_t u0 = flip ? u1_raw : u0_raw;
+          const proportion_t u1 = flip ? u0_raw : u1_raw;
+          const proportion_t um = (u0 + u1) * 0.5f;
+          const proportion_t v0 =
+            (float (tile_y) * 0.25f) * proportion[one] + inset;
+          const proportion_t v1 =
+            (float (tile_y + 1u) * 0.25f) * proportion[one] - inset;
+          const proportion_t vm = (v0 + v1) * 0.5f;
+
+          const std::array<proportion_t, 3> ts {
+            0.04f * proportion[one],
+            0.52f * proportion[one],
+            1.04f * proportion[one],
+          };
+          const std::array<proportion_t, 3> vs { v0, vm, v1 };
+          const std::array<scale_factor_t, 3> w_env {
+            0.78f * scale_factor[one],
+            1.12f * scale_factor[one],
+            0.88f * scale_factor[one],
+          };
+          std::array<std::array<std::uint16_t, 3>, 3> grid {};
+          for (int r = 0; r < 3; ++r) {
+            const position_t c = spine (ts[r]);
+            const meters_t hw =
+              width * 0.52f * w_env[r].numerical_value_in (one);
+            const meters_t arch = fr.thickness * (0.42f + 0.22f * (r == 1));
+            const meters_t edge_dip = -fr.thickness * 0.30f;
+            grid[r][0] = emit_spruce_v (
+              offset_point (c, along (side, -hw) + along (up, edge_dip)),
+              safe_direction (direction_value (side) * -0.52f +
+                              direction_value (up) * 0.78f +
+                              direction_value (dir) * 0.34f),
+              ts[r],
+              u0,
+              vs[r],
+              fr.clump_seed);
+            grid[r][1] =
+              emit_spruce_v (offset_point (c, along (up, arch)),
+                             safe_direction (direction_value (up) * 0.88f +
+                                             direction_value (dir) * 0.44f),
+                             ts[r],
+                             um,
+                             vs[r],
+                             fr.clump_seed);
+            grid[r][2] = emit_spruce_v (
+              offset_point (c, along (side, hw) + along (up, edge_dip)),
+              safe_direction (direction_value (side) * 0.52f +
+                              direction_value (up) * 0.78f +
+                              direction_value (dir) * 0.34f),
+              ts[r],
+              u1,
+              vs[r],
+              fr.clump_seed);
+          }
+          const displacement_t up_out = along (up, 1.0f * u::m);
+          for (int r = 0; r < 2; ++r) {
+            for (int col = 0; col < 2; ++col) {
+              const std::uint16_t a = grid[r][col];
+              const std::uint16_t b = grid[r][col + 1];
+              const std::uint16_t c = grid[r + 1][col];
+              const std::uint16_t d = grid[r + 1][col + 1];
+              tri (a, b, c, up_out);
+              tri (b, d, c, up_out);
+            }
+          }
+        }
+
+        // 2 & 3. Two angled drooping side curtain sprays giving full vertical
+        // thickness and ragged hanging shoots from side and low angles.
+        const position_t start = spine (0.14f * proportion[one]);
+        const position_t end = spine (0.98f * proportion[one]);
+        const displacement_t span = displacement_between (start, end);
+        const meters_t seg_len = length_of (span);
+        if (seg_len < 0.08f * u::m)
+          return;
+        const direction_t along_d = direction_of (span);
+        const direction_t cup_base = safe_direction (
+          cross (direction_value (along_d), direction_value (side)));
+        for (int wing = 0; wing < 2; ++wing) {
+          const scale_factor_t sign =
+            (wing == 0 ? 1.0f : -1.0f) * scale_factor[one];
+          const radians_t roll =
+            (sign.numerical_value_in (one) * 0.96f) * u::rad;
+          const scale_factor_t cr_r = cos (roll) * scale_factor[one];
+          const scale_factor_t sr_r = sin (roll) * scale_factor[one];
+          const direction_t across_d = safe_direction (
+            direction_value (side) * cr_r.numerical_value_in (one) +
+            direction_value (cup_base) * sr_r.numerical_value_in (one));
+          const direction_t cup_d = safe_direction (
+            direction_value (cup_base) * cr_r.numerical_value_in (one) -
+            direction_value (side) * sr_r.numerical_value_in (one));
+          const position_t wing_base = offset_point (
+            start,
+            along (side, width * (0.14f * sign.numerical_value_in (one))) +
+              along (up, -fr.thickness * 0.16f));
+          const std::uint32_t tx =
+            std::uint32_t ((frond_index + std::size_t (wing + 1)) & 3u);
+          const proportion_t seed_w =
+            clamp_share ((fr.clump_seed.numerical_value_in (one) +
+                          sign.numerical_value_in (one) * 0.05f) *
+                           proportion[one],
+                         zero_share,
+                         whole_share);
+          emit_curved_card (wing_base,
+                            along_d,
+                            across_d,
+                            cup_d,
+                            width * 0.78f,
+                            seg_len * 1.04f,
+                            fr.thickness * 0.28f,
+                            fr.droop * 0.26f,
+                            tx,
+                            tile_y,
+                            wing == 1,
+                            seed_w,
+                            fr.flutter,
+                            owner_tag,
+                            0.60f * blend_weight[one]);
+        }
+      }
+
       void emit_tier (int detail) {
         for (const StemSpec& stem : bp.stems)
           if (detail >= int (stem.min_tier))
@@ -2052,20 +2488,31 @@ namespace moppe::render {
 
         const std::size_t keep_puffs =
           std::min (bp.puff_counts[detail], bp.puffs.size ());
-        for (std::size_t i = 0; i < keep_puffs; ++i)
-          emit_puff (bp.puffs[i], i, bp.puff_boosts[detail], detail);
+        for (std::size_t i = 0; i < keep_puffs; ++i) {
+          if (detail == 2)
+            emit_puff_cards (bp.puffs[i], i, bp.puff_boosts[detail]);
+          else
+            emit_puff (bp.puffs[i], i, bp.puff_boosts[detail], detail);
+        }
 
         const std::size_t keep_fronds =
           std::min (bp.frond_counts[detail], bp.fronds.size ());
         const int stations = detail == 2 ? 5 : (detail == 1 ? 2 : 1);
         const bool rich_section = (detail == 2);
-        for (std::size_t i = 0; i < keep_fronds; ++i)
-          emit_spruce_frond (bp.fronds[i],
-                             bp.puffs.size () + i,
-                             bp.frond_width_boosts[detail],
-                             bp.frond_thick_boosts[detail],
-                             stations,
-                             rich_section);
+        for (std::size_t i = 0; i < keep_fronds; ++i) {
+          if (detail == 2)
+            emit_spruce_frond_cards (bp.fronds[i],
+                                     i,
+                                     bp.puffs.size () + i,
+                                     bp.frond_width_boosts[detail]);
+          else
+            emit_spruce_frond (bp.fronds[i],
+                               bp.puffs.size () + i,
+                               bp.frond_width_boosts[detail],
+                               bp.frond_thick_boosts[detail],
+                               stations,
+                               rich_section);
+        }
       }
     };
   }

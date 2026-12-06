@@ -105,6 +105,7 @@ namespace moppe::nhal::world {
 
     void ensure_draw_resources ();
     void ensure_crown_atlas ();
+    void ensure_foliage_atlas ();
     void destroy_forest_buffers ();
     float sample_stand_closure (const Vec3& root, float fallback) const;
     void upload_stand_textures (std::uint32_t size,
@@ -163,6 +164,7 @@ namespace moppe::nhal::world {
     std::array<Transient, 2> m_shadow_block;
     Texture m_closure, m_canopy_species, m_litter;
     Texture m_crown_tile_a, m_crown_tile_b;
+    Texture m_foliage_atlas, m_foliage_normal;
     std::vector<std::uint8_t> m_closure_r;
     std::uint32_t m_closure_size = 0;
     static constexpr std::uint32_t stand_grid_side = 64;

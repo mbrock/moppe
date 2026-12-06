@@ -5,6 +5,7 @@
 
 #include <moppe/environment.hh>
 #include <moppe/parallel.hh>
+#include <moppe/render/foliage_atlas.hh>
 #include <moppe/render/tree_archetypes.hh>
 #include <moppe/renderer/world/forest_pass.hh>
 #include <moppe/terrain/torus.hh>
@@ -27,6 +28,7 @@ namespace moppe::nhal::world {
     forest.program = &shaders::forest::program;
     forest.vertex = s.forest[0];
     forest.fragment = s.forest[1];
+    forest.cull = Cull::none;
     forest.label = "forest";
     m_draw = device.create_render_pipeline (forest);
 
@@ -90,6 +92,41 @@ namespace moppe::nhal::world {
     canopy_macro.label = "far canopy macro";
     m_canopy_macro = device.create_render_pipeline (canopy_macro);
     ensure_crown_atlas ();
+    ensure_foliage_atlas ();
+  }
+
+  void ForestPass::ensure_foliage_atlas () {
+    if (m_foliage_atlas && m_foliage_normal)
+      return;
+    Device& device = m_frame.device ();
+    const render::FoliageAtlas atlas = render::build_foliage_atlas ();
+    const std::uint32_t mips = std::uint32_t (atlas.albedo_mips.size ());
+    m_foliage_atlas = device.create_texture ({ atlas.size,
+                                               atlas.size,
+                                               Format::rgba8_unorm,
+                                               usage_sampled,
+                                               1,
+                                               "foliage spray atlas",
+                                               mips });
+    m_foliage_normal = device.create_texture ({ atlas.size,
+                                                atlas.size,
+                                                Format::rgba8_unorm,
+                                                usage_sampled,
+                                                1,
+                                                "foliage spray normals",
+                                                mips });
+    std::uint32_t side = atlas.size;
+    for (std::uint32_t lvl = 0; lvl < mips; ++lvl) {
+      device.write_texture (m_foliage_atlas,
+                            std::as_bytes (std::span (atlas.albedo_mips[lvl])),
+                            side * 4u,
+                            lvl);
+      device.write_texture (m_foliage_normal,
+                            std::as_bytes (std::span (atlas.normal_mips[lvl])),
+                            side * 4u,
+                            lvl);
+      side = std::max (1u, side >> 1u);
+    }
   }
 
   void ForestPass::ensure_crown_atlas () {
@@ -1512,6 +1549,8 @@ namespace moppe::nhal::world {
     draw_tier (1);
     device.set_pipeline (m_draw);
     bind_forest_common ();
+    device.set_texture (6, m_foliage_atlas);
+    device.set_texture (7, m_foliage_normal);
     draw_tier (3);
     draw_tier (0);
   }
