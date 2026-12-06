@@ -1,0 +1,49 @@
+#ifndef MOPPE_RENDER_FLOWER_MESHES_HH
+#define MOPPE_RENDER_FLOWER_MESHES_HH
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace moppe::render {
+  enum class FlowerSpecies : std::uint8_t {
+    OxeyeDaisy = 0,
+    Buttercup = 1,
+    Harebell = 2,
+    RedCampion = 3,
+    WoodAnemone = 4,
+  };
+
+  inline constexpr std::uint32_t flower_species_count = 5;
+
+  // GPU storage-boundary vertex packed into three vec4 rows (48 bytes) for
+  // direct vertex pulling across all NHAL backends:
+  //   pos_part   : (x, y, z, part) -- local metres relative to ground root;
+  //                part: 0=stem/leaf, 1=calyx/sepals, 2=petal, 3=disc/stamen
+  //   norm_ao    : (nx, ny, nz, ao) -- outward unit normal and botanical AO
+  //   color_flex : (r, g, b, flex) -- display-space RGB colour gradient and
+  //                wind-sway flexibility in [0..1]
+  struct FlowerVertex {
+    std::array<float, 4> pos_part;
+    std::array<float, 4> norm_ao;
+    std::array<float, 4> color_flex;
+  };
+  static_assert (sizeof (FlowerVertex) == 48);
+
+  struct FlowerMeshSlice {
+    std::uint32_t first_index = 0;
+    std::uint32_t index_count = 0;
+  };
+
+  struct FlowerMeshLibrary {
+    std::vector<FlowerVertex> vertices;
+    std::vector<std::uint32_t> indices;
+    std::array<FlowerMeshSlice, flower_species_count> slices {};
+  };
+
+  // Builds the deterministic, bit-identical library of true 3D botanical
+  // Nordic wildflower meshes once at startup.
+  FlowerMeshLibrary build_flower_meshes ();
+}
+
+#endif

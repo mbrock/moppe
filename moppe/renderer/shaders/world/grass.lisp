@@ -170,7 +170,7 @@
 ;;; drift lies and which species it is, and a finer noise shapes its edge.
 ;;; Petal tints are display-space.
 (define-shader-struct flower-drift
-  (presence :float) (tint :vec3) (head :float) (stem :float))
+  (presence :float) (tint :vec3) (head :float) (stem :float) (species :float))
 
 (define-shader-function read-flower-drift (xz moisture forest-cover leaf-area)
   (let* ((wander (value-noise (* xz 0.117)))
@@ -194,7 +194,9 @@
      :head (if (< choice 0.30) 0.026
                (if (< choice 0.56) 0.016 (if (< choice 0.80) 0.019 0.020)))
      :stem (if (< choice 0.30) 1.15
-               (if (< choice 0.56) 0.95 (if (< choice 0.80) 1.02 1.08))))))
+               (if (< choice 0.56) 0.95 (if (< choice 0.80) 1.02 1.08)))
+     :species (if (< choice 0.30) 0.0
+                  (if (< choice 0.56) 1.0 (if (< choice 0.80) 2.0 3.0))))))
 
 ;;; The chromaticity a drift keeps once its heads are too small to resolve.
 (define-shader-function flower-wash (tint)
@@ -514,7 +516,10 @@
          (drift (read-flower-drift root-xz wet canopy
                                    (* (grass-medium-leaf-area medium)
                                       (- 1.0 (grass-medium-heather medium)))))
+         ;; Near-field (< 19 m) flowers are rendered by the dedicated true 3D
+         ;; botanical flower pass (FLOWERS); grass-vertex keeps mid/far blooms.
          (flower (and (not fern)
+                      (> distance 19.0)
                       (< (plant-hash identity (uint 3))
                          (* 0.55 (flower-drift-presence drift)))))
          ;; Where heather holds the ground a shoot is a sprig of ling: stiff,
@@ -1394,4 +1399,395 @@
 (define-shader-program sward
   :vertex sward-vertex
   :fragment sward-fragment)
+
+;;; -- near-field true 3D botanical wildflowers -----------------------------
+;;;
+;;; Within 22 metres of the camera, meadow colonies (oxeye daisy, buttercup,
+;;; harebell, red campion) and dappled woodland clearings (wood anemone) are
+;;; culled on the GPU into five per-species indirect draws of sculpted 3D
+;;; multi-petal meshes (moppe/render/flower_meshes.cc) -- zero flat flower
+;;; quads anywhere in the near field.
+
+(define-shader flower-cull-compute
+    (:stage :compute
+     :workgroup-size (64 1 1)
+     :inputs ((invocation :uvec3 :built-in :global-invocation-id))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (grass :uniform-block :binding 1 :members #.*grass*)
+                 (instances :storage-buffer :binding 2 :element :vec4
+                            :access :read-write)
+                 (arguments :storage-buffer :binding 3 :element :uint
+                            :access :read-write)
+                 (terrain :uniform-block :binding 4 :members #.*terrain*)
+                 (road-segments :storage-buffer :binding 5 :element :vec4)
+                 (road-index :storage-buffer :binding 6 :element :uint)
+                 (heights :texture-2d :binding 0)
+                 (normals :texture-2d :binding 1)
+                 (fine-heights :texture-2d :binding 2)
+                 (landscape :texture-2d :binding 6)
+                 (ground :texture-2d :binding 7)
+                 (plants :texture-2d :binding 5)
+                 (more-plants :texture-2d :binding 4)
+                 (scars :texture-2d :binding 11)
+                 (bedrock :texture-2d :binding 12)
+                 (closure :texture-2d :binding 9)
+                 (litter :texture-2d :binding 10)
+                 (linear-repeat :sampler :binding 1)))
+  (let* ((index (swizzle invocation :x))
+         (side (uint (swizzle window :z)))
+         (total (* side side)))
+    (when (< index total)
+      (let* ((tile (swizzle window :w))
+             (cell (+ (swizzle window :xy)
+                      (vec2 (float (mod index side)) (float (/ index side)))))
+             (centre (* (+ cell (vec2 0.5 0.5)) tile))
+             (eye (swizzle camera-position :xyz))
+             (across (- centre (swizzle eye :xz)))
+             (horiz-dist (sqrt (dot across across)))
+             (max-reach (swizzle habitat :x)))
+        (when (< horiz-dist max-reach)
+          (let* ((h (sample-ground-fine heights fine-heights centre lattice))
+                 (world (vec3 (swizzle centre :x) (+ h 0.25)
+                              (swizzle centre :y)))
+                 (clip (* view-proj (vec4 (- world eye) 1.0)))
+                 (w (swizzle clip :w))
+                 (pad (+ (* 0.85 tile) 0.55)))
+            (when (and (> w (* -1.0 pad))
+                       (< (abs (swizzle clip :x)) (+ w (* pad 1.8)))
+                       (< (abs (swizzle clip :y)) (+ w (* pad 1.8))))
+              (let* ((uv (+ (field-uv centre lattice)
+                            (/ (vec2 0.5 0.5) (swizzle lattice :w))))
+                     (g-norm (normalize
+                              (unpack-normal
+                               (swizzle (sample-level normals linear-repeat
+                                                      uv 0.0)
+                                        :xy))))
+                     (land (sample-level landscape linear-repeat uv 0.0))
+                     (flr (sample-level ground linear-repeat uv 0.0))
+                     (rise (/ (- h (swizzle relief :x))
+                              (max (swizzle relief :y) 1.0)))
+                     (stand (read-stand closure litter linear-repeat centre
+                                        (swizzle stand-field :x)
+                                        (swizzle stand-field :yz)
+                                        (swizzle land :w)))
+                     (medium (read-grass-medium
+                              centre land flr (swizzle g-norm :y) rise
+                              (swizzle habitat :y) stand (vec2 0.5 0.5)
+                              (sample-level plants linear-repeat uv 0.0)
+                              (sample-level more-plants linear-repeat uv 0.0)
+                              (sample-level scars linear-repeat uv 0.0)
+                              (sample-level bedrock linear-repeat uv 0.0)))
+                     (road-found (road-nearest road-segments road-index
+                                               centre (< horiz-dist 400.0)))
+                     (faces (road-faces road-segments road-index centre h
+                                        road-found))
+                     (verge (road-verge road-segments road-index centre
+                                        road-found))
+                     (open (* (yard-cover centre bare bare-size yard yard-size)
+                              (- 1.0 (max (swizzle faces :x)
+                                          (swizzle faces :y)))
+                              (- 1.0 (swizzle verge :x))))
+                     (wet (grass-medium-moisture medium))
+                     (canopy (grass-medium-forest-cover medium))
+                     (leaf-area (grass-medium-leaf-area medium))
+                     (heather (grass-medium-heather medium))
+                     (drift (read-flower-drift centre wet canopy
+                                               (* leaf-area
+                                                  (- 1.0 heather))))
+                     ;; Woodland floor starflowers (wood anemones) colonize
+                     ;; dappled moist birch & spruce floors near roots.
+                     (anem-warp (+ centre
+                                   (* (vec2 5.3 -4.7)
+                                      (- (value-noise (* centre 0.14)) 0.5))))
+                     (anem-patch (smoothstep 0.52 0.78
+                                             (value-noise (* anem-warp 0.28))))
+                     (shore-ok (smoothstep 0.40 1.20
+                                           (shore-metres (swizzle flr :x))))
+                     (snow-here (snow-reach rise (swizzle flr :y) 0.0
+                                            (swizzle land :z) 0.0))
+                     (anem-pres (* anem-patch
+                                   (smoothstep 0.16 0.42 canopy)
+                                   (- 1.0 (smoothstep 0.78 0.96 canopy))
+                                   (smoothstep 0.14 0.36 wet)
+                                   (smoothstep 0.65 0.88 (swizzle g-norm :y))
+                                   (- 1.0 heather)
+                                   (- 1.0 snow-here)
+                                   shore-ok
+                                   (- 1.0 (smoothstep 0.45 0.62 rise))))
+                     (meadow-pres (* (flower-drift-presence drift)
+                                     (- 1.0 heather)))
+                     (use-anem (and (> anem-pres 0.14)
+                                    (> anem-pres (* meadow-pres 1.15))))
+                     (pres (* open (if use-anem anem-pres meadow-pres)))
+                     (sp (if use-anem (uint 4)
+                             (min (uint (+ (flower-drift-species drift) 0.5))
+                                  (uint 3))))
+                     (dist-fade (- 1.0 (smoothstep (- max-reach 4.5)
+                                                   max-reach horiz-dist))))
+                (when (and (> pres 0.08) (> dist-fade 0.02))
+                  (let* ((cid (cell-identity cell))
+                         (chance (* pres (if use-anem 0.95 1.15)))
+                         (f0 (uvec2 (* (swizzle cid :x) (uint 1597334677))
+                                    (* (swizzle cid :y) (uint 3812015801))))
+                         (f1 (uvec2 (+ (* (swizzle cid :x) (uint 1597334677))
+                                       (uint 374761393))
+                                    (+ (* (swizzle cid :y) (uint 3812015801))
+                                       (uint 668265263))))
+                         (f2 (uvec2 (+ (* (swizzle cid :x) (uint 1597334677))
+                                       (uint 749522786))
+                                    (+ (* (swizzle cid :y) (uint 3812015801))
+                                       (uint 1336530526))))
+                         (ok0 (< (plant-hash f0 (uint 1)) chance))
+                         (ok1 (< (plant-hash f1 (uint 1)) chance))
+                         (ok2 (< (plant-hash f2 (uint 1)) chance))
+                         (n0 (if ok0 (uint 1) (uint 0)))
+                         (n1 (if ok1 (uint 1) (uint 0)))
+                         (n2 (if ok2 (uint 1) (uint 0)))
+                         (n (+ n0 n1 n2))
+                         (arg-idx (+ (* sp (uint 5)) (uint 1))))
+                    (when (and (> n (uint 0))
+                               (< (buffer-element arguments arg-idx)
+                                  (uint 8188)))
+                      (let* ((base-slot (atomic-add arguments arg-idx n)))
+                        (when (and ok0 (< base-slot (uint 8192)))
+                          (let* ((pxz (+ (* cell tile)
+                                         (* (vec2 (+ 0.10 (* 0.80 (plant-hash f0 (uint 2))))
+                                                  (+ 0.10 (* 0.80 (plant-hash f0 (uint 3)))))
+                                            tile)))
+                                 (py (sample-ground-fine heights fine-heights
+                                                         pxz lattice))
+                                 (sz (* (+ 0.78 (* 0.52 (plant-hash f0 (uint 4))))
+                                        dist-fade))
+                                 (yaw (* 6.2831853 (plant-hash f0 (uint 5))))
+                                 (hv (plant-hash f0 (uint 6)))
+                                 (dst (* (+ (* sp (uint 8192)) base-slot)
+                                         (uint 2))))
+                            (set-buffer-element instances dst
+                                                (vec4 (swizzle pxz :x) py
+                                                      (swizzle pxz :y) sz))
+                            (set-buffer-element instances (+ dst (uint 1))
+                                                (vec4 yaw (swizzle g-norm :x)
+                                                      (swizzle g-norm :z) hv))))
+                        (when (and ok1 (< (+ base-slot n0) (uint 8192)))
+                          (let* ((pxz (+ (* cell tile)
+                                         (* (vec2 (+ 0.10 (* 0.80 (plant-hash f1 (uint 2))))
+                                                  (+ 0.10 (* 0.80 (plant-hash f1 (uint 3)))))
+                                            tile)))
+                                 (py (sample-ground-fine heights fine-heights
+                                                         pxz lattice))
+                                 (sz (* (+ 0.78 (* 0.52 (plant-hash f1 (uint 4))))
+                                        dist-fade))
+                                 (yaw (* 6.2831853 (plant-hash f1 (uint 5))))
+                                 (hv (plant-hash f1 (uint 6)))
+                                 (dst (* (+ (* sp (uint 8192)) (+ base-slot n0))
+                                         (uint 2))))
+                            (set-buffer-element instances dst
+                                                (vec4 (swizzle pxz :x) py
+                                                      (swizzle pxz :y) sz))
+                            (set-buffer-element instances (+ dst (uint 1))
+                                                (vec4 yaw (swizzle g-norm :x)
+                                                      (swizzle g-norm :z) hv))))
+                        (when (and ok2 (< (+ base-slot n0 n1) (uint 8192)))
+                          (let* ((pxz (+ (* cell tile)
+                                         (* (vec2 (+ 0.10 (* 0.80 (plant-hash f2 (uint 2))))
+                                                  (+ 0.10 (* 0.80 (plant-hash f2 (uint 3)))))
+                                            tile)))
+                                 (py (sample-ground-fine heights fine-heights
+                                                         pxz lattice))
+                                 (sz (* (+ 0.78 (* 0.52 (plant-hash f2 (uint 4))))
+                                        dist-fade))
+                                 (yaw (* 6.2831853 (plant-hash f2 (uint 5))))
+                                 (hv (plant-hash f2 (uint 6)))
+                                 (dst (* (+ (* sp (uint 8192))
+                                            (+ base-slot n0 n1))
+                                         (uint 2))))
+                            (set-buffer-element instances dst
+                                                (vec4 (swizzle pxz :x) py
+                                                      (swizzle pxz :y) sz))
+                            (set-buffer-element instances (+ dst (uint 1))
+                                                (vec4 yaw (swizzle g-norm :x)
+                                                      (swizzle g-norm :z) hv))))))))))))))))
+
+(define-shader-program flower-cull
+  :compute flower-cull-compute)
+
+(define-shader flower-vertex
+    (:stage :vertex
+     :inputs ((vertex-index :uint :built-in :vertex-index)
+              (instance-index :uint :built-in :instance-index))
+     :outputs ((clip-position :vec4 :built-in :position)
+               (world-position :vec3 :location 0)
+               (surface-normal :vec3 :location 1)
+               (albedo :vec3 :location 2)
+               (part-ao :vec2 :location 3)
+               (here :vec4 :location 4)
+               (then :vec4 :location 5))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (grass :uniform-block :binding 1 :members #.*grass*)
+                 (instances :storage-buffer :binding 2 :element :vec4)
+                 (draw :uniform-block :binding 3 :members #.*grass-class*)
+                 (meshes :storage-buffer :binding 5 :element :vec4)))
+  (let* ((sp (uint (+ (swizzle class :x) 0.5)))
+         (safe-inst (min instance-index (uint 8191)))
+         (inst (* (+ (* sp (uint 8192)) safe-inst) (uint 2)))
+         (i0 (buffer-element instances inst))
+         (i1 (buffer-element instances (+ inst (uint 1))))
+         (root (swizzle i0 :xyz))
+         (scale (swizzle i0 :w))
+         (yaw (swizzle i1 :x))
+         (gx (swizzle i1 :y))
+         (gz (swizzle i1 :z))
+         (hue-v (swizzle i1 :w))
+         (vbase (* vertex-index (uint 3)))
+         (v0 (buffer-element meshes vbase))
+         (v1 (buffer-element meshes (+ vbase (uint 1))))
+         (v2 (buffer-element meshes (+ vbase (uint 2))))
+         (lp (* (swizzle v0 :xyz) scale))
+         (part (swizzle v0 :w))
+         (ln (swizzle v1 :xyz))
+         (ao (swizzle v1 :w))
+         (col0 (swizzle v2 :xyz))
+         (flex (swizzle v2 :w))
+         (cy (cos yaw))
+         (sy (sin yaw))
+         (rx (- (* (swizzle lp :x) cy) (* (swizzle lp :z) sy)))
+         (rz (+ (* (swizzle lp :x) sy) (* (swizzle lp :z) cy)))
+         (rnx (- (* (swizzle ln :x) cy) (* (swizzle ln :z) sy)))
+         (rnz (+ (* (swizzle ln :x) sy) (* (swizzle ln :z) cy)))
+         ;; Gentle lean with terrain slope + organic individual tilt.
+         (ly (swizzle lp :y))
+         (lean-x (* (+ (* gx 0.28) (* (- hue-v 0.5) 0.16)) ly))
+         (lean-z (* (+ (* gz 0.28) (* (- (fract (* hue-v 7.13)) 0.5) 0.16)) ly))
+         (rest (+ root (vec3 (+ rx lean-x) ly (+ rz lean-z))))
+         ;; Mover footsteps part flowers smoothly just like grass blades.
+         (from-mover (- (swizzle root :xz) (swizzle interaction :xz)))
+         (mover-d (sqrt (dot from-mover from-mover)))
+         (m-rad (swizzle interaction :w))
+         (push (if (> m-rad 0.0)
+                   (* (- 1.0 (smoothstep (* 0.18 m-rad) m-rad mover-d)) flex)
+                   0.0))
+         (away (/ from-mover (max mover-d 0.08)))
+         (parted (+ rest (vec3 (* (swizzle away :x) 0.34 push)
+                               (* -0.45 ly push)
+                               (* (swizzle away :y) 0.34 push))))
+         (bend (* 0.42 flex))
+         (flutter (* 0.14 flex))
+         (current (+ parted (blade-sway parted root bend flutter
+                                        (swizzle camera-position :w))))
+         (previous (+ parted (blade-sway parted root bend flutter
+                                         (swizzle relief :z))))
+         (n-world (normalize (vec3 rnx (swizzle ln :y) rnz)))
+         ;; Subtle per-blossom colour & luminance variety.
+         (tint-var (if (> part 1.5)
+                       (vec3 (+ 0.94 (* 0.12 hue-v))
+                             (+ 0.95 (* 0.10 (fract (* hue-v 3.7))))
+                             (+ 0.93 (* 0.14 (fract (* hue-v 5.3)))))
+                       (vec3 (+ 0.92 (* 0.16 hue-v)) 1.0
+                             (+ 0.92 (* 0.14 (- 1.0 hue-v))))))
+         (here-clip (* view-proj
+                       (vec4 (- current (swizzle camera-position :xyz)) 1.0))))
+    (set-output clip-position (clip here-clip (swizzle temporal :zw)))
+    (set-output world-position current)
+    (set-output surface-normal n-world)
+    (set-output albedo (srgb (* col0 tint-var)))
+    (set-output part-ao (vec2 part ao))
+    (set-output here here-clip)
+    (set-output then
+                (* previous-view-proj
+                   (vec4 (- previous (swizzle previous-camera-position :xyz))
+                         1.0)))))
+
+(define-shader flower-fragment
+    (:stage :fragment
+     :inputs ((world-position :vec3 :location 0)
+              (surface-normal :vec3 :location 1)
+              (albedo :vec3 :location 2)
+              (part-ao :vec2 :location 3)
+              (here :vec4 :location 4)
+              (then :vec4 :location 5))
+     :outputs ((color :vec4 :location 0)
+               (motion :vec2 :location 1))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (grass :uniform-block :binding 1 :members #.*grass*)
+                 (shadow-map :depth-texture-2d :binding 8)
+                 (closure :texture-2d :binding 9)
+                 (sky-gi :texture-2d :binding 13)
+                 (horizon-a :texture-2d :binding 14)
+                 (horizon-b :texture-2d :binding 15)
+                 (linear-repeat :sampler :binding 1)
+                 (shadow-compare :sampler :binding 3)))
+  (let* ((eye (swizzle camera-position :xyz))
+         (to-frag (- world-position eye))
+         (dist (max (sqrt (dot to-frag to-frag)) 0.001))
+         (view (/ to-frag dist))
+         (to-eye (* -1.0 view))
+         (n0 (normalize surface-normal))
+         ;; Two-sided petals and hollow bells light cleanly from both sides.
+         (n (if (> (dot n0 view) 0.0) (* -1.0 n0) n0))
+         (l (swizzle sun-direction :xyz))
+         (part (swizzle part-ao :x))
+         (ao (swizzle part-ao :y))
+         (is-petal (and (> part 1.5) (< part 2.5)))
+         (is-disc (> part 2.5))
+         ;; Fine floret micro-grain on golden flower discs up close.
+         (disc-grain (if is-disc
+                         (+ 0.82 (* 0.34 (value-noise
+                                          (* (swizzle world-position :xz) 210.0))))
+                         1.0))
+         (base-col (* albedo disc-grain))
+         (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
+         (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
+         (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
+         (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
+         (h-lit (horizon-sun-visibility ha hb l (swizzle world-gi :z) 0.0))
+         (opp-h (horizon-at ha hb (* -1.0 l)))
+         (canopy-info (read-canopy-wall closure linear-repeat gi-uv gi-sample
+                                        world-gi))
+         (shadow-sample (sun-lit-with-trust shadow-map shadow-compare
+                                            world-position 0.65 0.5))
+         (cast (* (swizzle shadow-sample :x) h-lit))
+         (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
+         (sun-light (swizzle sun-diffuse :xyz))
+         (bounce-albedo (default-bounce-albedo world-position relief))
+         (sky (world-sky-indirect (swizzle ambient :xyz) sun-light l
+                                  (swizzle sky-sun :xyz) overcast n gi-sample
+                                  (swizzle canopy-info :y)
+                                  (swizzle canopy-info :z)
+                                  (swizzle world-gi :z)
+                                  (swizzle world-gi :w) h-lit opp-h
+                                  bounce-albedo cast 0.0))
+         ;; Soft wrapped diffuse on delicate translucent petals.
+         (ndotl (if is-petal
+                    (clamp (/ (+ (dot n l) 0.24) 1.24) 0.0 1.0)
+                    (clamp (dot n l) 0.0 1.0)))
+         ;; Silky backlit subsurface glow through thin flower petals!
+         (toward (clamp (dot view l) 0.0 1.0))
+         (back-n (clamp (/ (+ (dot (* -1.0 n) l) 0.35) 1.35) 0.0 1.0))
+         (sss (if is-petal
+                  (* (vec3 (sqrt (swizzle base-col :x))
+                           (sqrt (swizzle base-col :y))
+                           (sqrt (swizzle base-col :z)))
+                     sun-light
+                     (* cast ao (+ (* 0.58 (expt toward 2.4))
+                                   (* 0.24 back-n))))
+                  (vec3 0.0 0.0 0.0)))
+         ;; Delicate waxy sheen on cupped petals (buttercup & daisy highlights).
+         (half-v (normalize (+ l to-eye)))
+         (spec (if is-petal
+                   (* (swizzle sun-specular :xyz)
+                      (* cast ao 0.16
+                         (expt (clamp (dot n half-v) 0.0 1.0) 28.0)))
+                   (vec3 0.0 0.0 0.0)))
+         (lit (+ (* base-col (+ (* sky ao)
+                                (* sun-light (* ndotl cast ao))
+                                (lamp-light lamp lamp-color world-position n)))
+                 sss spec)))
+    (set-output color (vec4 (hazed lit world-position eye fog-color
+                                   (swizzle sky-sun :xyz) relief)
+                            1.0))
+    (set-output motion (- (clip-uv then) (clip-uv here)))))
+
+(define-shader-program flowers
+  :vertex flower-vertex
+  :fragment flower-fragment)
 

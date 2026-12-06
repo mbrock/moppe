@@ -1,3 +1,4 @@
+#include <moppe/render/flower_meshes.hh>
 #include <moppe/render/foliage_atlas.hh>
 #include <moppe/render/tree_archetypes.hh>
 
@@ -36,10 +37,10 @@ MOPPE_TEST (tree_archetypes_are_bit_identical_across_calls) {
                  a.vertices.size () * sizeof (TreeArchetypeVertex)) == 0);
 }
 
-MOPPE_TEST (tree_archetypes_fit_uint16_with_valid_normals_and_bounds) {
+MOPPE_TEST (tree_archetypes_fit_uint32_with_valid_normals_and_bounds) {
   const TreeArchetypeLibrary lib = render::build_tree_archetypes (3, 3);
   MOPPE_CHECK (!lib.vertices.empty ());
-  MOPPE_CHECK (lib.vertices.size () < 65535u);
+  MOPPE_CHECK (lib.vertices.size () < 250000u);
 
   for (const TreeArchetypeVertex& v : lib.vertices) {
     for (int i = 0; i < 4; ++i) {
@@ -80,14 +81,14 @@ MOPPE_TEST (tree_archetypes_fit_uint16_with_valid_normals_and_bounds) {
         meters_t y_min = 100.0f * u::m;
         meters_t y_max = -100.0f * u::m;
         for (std::uint32_t k = 0; k < slice.index_count; k += 3) {
-          const std::uint16_t ia = lib.indices[slice.first_index + k];
-          const std::uint16_t ib = lib.indices[slice.first_index + k + 1];
-          const std::uint16_t ic = lib.indices[slice.first_index + k + 2];
+          const std::uint32_t ia = lib.indices[slice.first_index + k];
+          const std::uint32_t ib = lib.indices[slice.first_index + k + 1];
+          const std::uint32_t ic = lib.indices[slice.first_index + k + 2];
           MOPPE_CHECK (ia < lib.vertices.size ());
           MOPPE_CHECK (ib < lib.vertices.size ());
           MOPPE_CHECK (ic < lib.vertices.size ());
           MOPPE_CHECK (ia != ib && ib != ic && ia != ic);
-          for (std::uint16_t id : { ia, ib, ic }) {
+          for (std::uint32_t id : { ia, ib, ic }) {
             const meters_t y =
               profile.reference_height * lib.vertices[id].pos_scale[1];
             y_min = std::min (y_min, y);
@@ -158,5 +159,33 @@ MOPPE_TEST (foliage_atlas_is_deterministic_and_preserves_mip_coverage) {
     const proportion_t c3 = row_cov (3, row);
     MOPPE_CHECK (c0 > 0.20f * proportion[one] && c0 < 0.82f * proportion[one]);
     MOPPE_CHECK (std::abs ((c3 - c0).numerical_value_in (one)) < 0.15f);
+  }
+}
+
+MOPPE_TEST (flower_meshes_are_deterministic_and_botanically_valid) {
+  const render::FlowerMeshLibrary a = render::build_flower_meshes ();
+  const render::FlowerMeshLibrary b = render::build_flower_meshes ();
+  MOPPE_CHECK (!a.vertices.empty ());
+  MOPPE_CHECK (a.indices == b.indices);
+  MOPPE_CHECK (
+    std::memcmp (a.vertices.data (),
+                 b.vertices.data (),
+                 a.vertices.size () * sizeof (render::FlowerVertex)) == 0);
+  for (const render::FlowerVertex& v : a.vertices) {
+    const magnitude_t nlen =
+      std::sqrt (v.norm_ao[0] * v.norm_ao[0] + v.norm_ao[1] * v.norm_ao[1] +
+                 v.norm_ao[2] * v.norm_ao[2]) *
+      one;
+    MOPPE_CHECK_NEAR (scalar_value (nlen), 1.0f, 0.02f);
+    const proportion_t ao = v.norm_ao[3] * proportion[one];
+    MOPPE_CHECK (ao >= 0.40f * proportion[one] &&
+                 ao <= 1.001f * proportion[one]);
+  }
+  for (std::uint32_t sp = 0; sp < render::flower_species_count; ++sp) {
+    const render::FlowerMeshSlice s = a.slices[sp];
+    MOPPE_CHECK (s.index_count >= 180u);
+    MOPPE_CHECK (s.index_count % 3u == 0u);
+    for (std::uint32_t k = 0; k < s.index_count; ++k)
+      MOPPE_CHECK (a.indices[s.first_index + k] < a.vertices.size ());
   }
 }

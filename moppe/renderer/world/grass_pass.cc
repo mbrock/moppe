@@ -38,6 +38,16 @@ namespace moppe::nhal::world {
       { &shaders::sward_patches::program, s.sward_patches, "sward patches" });
     m_tiles_pipeline = device.create_compute_pipeline (
       { &shaders::grass_tiles::program, s.grass_tiles, "grass tiles" });
+    m_flower_cull_pipeline = device.create_compute_pipeline (
+      { &shaders::flower_cull::program, s.flower_cull, "flower cull" });
+
+    RenderPipelineDesc flowers = grass;
+    flowers.program = &shaders::flowers::program;
+    flowers.vertex = s.flowers[0];
+    flowers.fragment = s.flowers[1];
+    flowers.cull = Cull::none;
+    flowers.label = "botanical flowers";
+    m_flowers = device.create_render_pipeline (flowers);
   }
 
   void GrassPass::set_sward_texture (render::TexturePtr grain) {
@@ -111,6 +121,28 @@ namespace moppe::nhal::world {
       m_sward_indices = device.create_buffer (
         { .size = grid.size () * 2, .label = "sward patch" },
         std::as_bytes (std::span (grid)));
+
+      const render::FlowerMeshLibrary flower_lib =
+        render::build_flower_meshes ();
+      m_flower_slices = flower_lib.slices;
+      m_flower_vertices = device.create_buffer (
+        { .size = flower_lib.vertices.size () * sizeof (render::FlowerVertex),
+          .label = "botanical flower vertices" },
+        std::as_bytes (std::span (flower_lib.vertices)));
+      m_flower_indices = device.create_buffer (
+        { .size = flower_lib.indices.size () * sizeof (std::uint32_t),
+          .label = "botanical flower indices" },
+        std::as_bytes (std::span (flower_lib.indices)));
+      m_flower_instances = device.create_buffer (
+        { .size = std::uint64_t (render::flower_species_count) *
+                  flower_species_max_instances * 32u,
+          .usage = buffer_storage_write,
+          .label = "botanical flower instances" });
+      m_flower_arguments =
+        device.create_buffer ({ .size = render::flower_species_count *
+                                        sizeof (DrawIndexedIndirectArgs),
+                                .usage = buffer_storage_write | buffer_indirect,
+                                .label = "botanical flower draws" });
     }
     const auto& t = terrain.params ();
     const Vec3& camera = position_value (params.camera_pos);
@@ -185,8 +217,42 @@ namespace moppe::nhal::world {
       device.upload (
         std::span<const DrawIndexedIndirectArgs> (&sward_reset, 1)),
       cull_wait);
+
+    constexpr meters_t flower_tile = 0.65f * u::m;
+    constexpr meters_t flower_reach = 22.0f * u::m;
+    shaders::grass::Grass flowers = grass;
+    flowers.window = {
+      std::floor ((camera[0] - meters_value (flower_reach)) /
+                  meters_value (flower_tile)),
+      std::floor ((camera[2] - meters_value (flower_reach)) /
+                  meters_value (flower_tile)),
+      float (flower_window_side),
+      meters_value (flower_tile),
+    };
+    flowers.habitat[0] = meters_value (flower_reach);
+    m_flower_block = flowers;
+
+    std::array<DrawIndexedIndirectArgs, render::flower_species_count>
+      flower_reset {};
+    for (std::uint32_t sp = 0; sp < render::flower_species_count; ++sp)
+      flower_reset[sp] = { m_flower_slices[sp].index_count,
+                           0,
+                           m_flower_slices[sp].first_index,
+                           0,
+                           0 };
+    device.copy_to_buffer (
+      m_flower_arguments,
+      0,
+      device.upload (std::span<const DrawIndexedIndirectArgs> (flower_reset)),
+      cull_wait);
+
     m_culled = true;
-    return { (side * side + 63) / 64, (patches * patches + 63) / 64, true };
+    constexpr std::uint32_t flower_cells =
+      flower_window_side * flower_window_side;
+    return { (side * side + 63) / 64,
+             (patches * patches + 63) / 64,
+             (flower_cells + 63) / 64,
+             true };
   }
 
   void GrassPass::dispatch_wave0 (const GrassCullJob& job,
@@ -225,6 +291,31 @@ namespace moppe::nhal::world {
     device.set_buffer (3, m_sward_arguments);
     device.set_texture (0, terrain.heights ());
     device.dispatch (job.sward_groups);
+
+    if (job.flower_groups > 0 && m_flower_instances && m_flower_arguments) {
+      device.set_pipeline (m_flower_cull_pipeline);
+      device.set_buffer (0, m_frame.frame_block ());
+      device.set_uniforms (1, m_flower_block);
+      device.set_buffer (2, m_flower_instances);
+      device.set_buffer (3, m_flower_arguments);
+      device.set_uniforms (4, terrain.terrain_block (stand, water));
+      terrain.bind_roads (5);
+      device.set_texture (0, terrain.heights ());
+      device.set_texture (1, terrain.normals ());
+      device.set_texture (2, terrain.fine_heights ());
+      device.set_texture (6, terrain.landscape ());
+      device.set_texture (7, terrain.ground ());
+      device.set_texture (
+        5, terrain.plants () ? terrain.plants () : m_frame.clear ());
+      device.set_texture (
+        4, terrain.more_plants () ? terrain.more_plants () : m_frame.clear ());
+      device.set_texture (
+        11, terrain.scars () ? terrain.scars () : m_frame.clear ());
+      device.set_texture (
+        12, terrain.bedrock () ? terrain.bedrock () : m_frame.clear ());
+      forest.bind_stand ();
+      device.dispatch (job.flower_groups);
+    }
   }
 
   void GrassPass::dispatch_wave1 (const GrassCullJob& job) {
@@ -251,6 +342,7 @@ namespace moppe::nhal::world {
     // and the blades it hands over to stand in it.
     draw_sward (terrain, stand, water);
     draw_blades (params, terrain, stand, water);
+    draw_flowers (params, terrain, stand);
   }
 
   void GrassPass::draw_sward (TerrainPass& terrain,
@@ -296,6 +388,34 @@ namespace moppe::nhal::world {
                                     IndexType::uint16,
                                     m_arguments,
                                     c * sizeof (DrawIndexedIndirectArgs));
+    }
+  }
+
+  void GrassPass::draw_flowers (const render::UndergrowthParams& params,
+                                TerrainPass& terrain,
+                                const TerrainStandInfo& stand) {
+    if (!m_flower_indices || !m_flower_instances || !m_flower_arguments)
+      return;
+    Device& device = m_frame.device ();
+    shaders::grass::Grass flowers = m_flower_block;
+    flowers.interaction =
+      core::lanes (position_value (params.interaction_position),
+                   meters_value (params.interaction_radius));
+    device.set_pipeline (m_flowers);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_uniforms (1, flowers);
+    device.set_buffer (2, m_flower_instances);
+    device.set_buffer (5, m_flower_vertices);
+    terrain.bind_ground_textures (stand);
+    m_frame.bind_world_gi (13, 14, 15);
+    for (std::uint32_t sp = 0; sp < render::flower_species_count; ++sp) {
+      shaders::flowers::Draw draw {};
+      draw.class_ = { float (sp), 0, 0, 0 };
+      device.set_uniforms (3, draw);
+      device.draw_indexed_indirect (m_flower_indices,
+                                    IndexType::uint32,
+                                    m_flower_arguments,
+                                    sp * sizeof (DrawIndexedIndirectArgs));
     }
   }
 }

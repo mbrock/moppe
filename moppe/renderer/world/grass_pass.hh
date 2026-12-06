@@ -3,6 +3,7 @@
 #ifndef MOPPE_RENDERER_WORLD_GRASS_PASS_HH
 #define MOPPE_RENDERER_WORLD_GRASS_PASS_HH
 
+#include <moppe/render/flower_meshes.hh>
 #include <moppe/renderer/core/frame_context.hh>
 #include <moppe/renderer/world/forest_pass.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
@@ -17,10 +18,14 @@ namespace moppe::nhal::world {
   constexpr std::uint32_t grass_classes = 6;
   // The canopy's 16-metre patches over twice its farthest reach.
   constexpr std::uint32_t sward_window_side = 160;
+  // Near-field 3D botanical wildflower window (72x72 cells of 0.65 m = ~23 m).
+  constexpr std::uint32_t flower_window_side = 72;
+  constexpr std::uint32_t flower_species_max_instances = 8192;
 
   struct GrassCullJob {
     std::uint32_t tile_groups = 0;
     std::uint32_t sward_groups = 0;
+    std::uint32_t flower_groups = 0;
     bool active = false;
   };
 
@@ -53,15 +58,23 @@ namespace moppe::nhal::world {
                       TerrainPass& terrain,
                       const TerrainStandInfo& stand,
                       const TerrainWaterInfo& water);
+    void draw_flowers (const render::UndergrowthParams& params,
+                       TerrainPass& terrain,
+                       const TerrainStandInfo& stand);
 
     core::FrameContext& m_frame;
 
     Pipeline m_blades, m_tiles_pipeline, m_sward, m_sward_cells_pipeline,
-      m_sward_patches_pipeline;
+      m_sward_patches_pipeline, m_flower_cull_pipeline, m_flowers;
     render::TexturePtr m_grain;
     Buffer m_sward_marks, m_sward_patches, m_sward_arguments, m_sward_indices;
     shaders::grass::Grass m_sward_block {};
     Buffer m_tiles, m_arguments, m_indices;
+    Buffer m_flower_instances, m_flower_arguments, m_flower_vertices,
+      m_flower_indices;
+    std::array<render::FlowerMeshSlice, render::flower_species_count>
+      m_flower_slices {};
+    shaders::grass::Grass m_flower_block {};
     render::UndergrowthParams m_params {};
     shaders::grass::Grass m_block {};
     bool m_wanted = false, m_culled = false;
