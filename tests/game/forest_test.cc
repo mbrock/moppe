@@ -395,10 +395,41 @@ MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
   MOPPE_CHECK (stand.closure_size >= 256u);
   MOPPE_CHECK (stand.closure_rgba.size () ==
                std::size_t (stand.closure_size) * stand.closure_size * 4u);
+  MOPPE_CHECK (stand.species_size == stand.closure_size);
+  MOPPE_CHECK (stand.species_rgba.size () ==
+               std::size_t (stand.species_size) * stand.species_size * 4u);
   MOPPE_CHECK (stand.litter.size () ==
                std::size_t (stand.litter_size) * stand.litter_size);
   MOPPE_CHECK (std::ranges::any_of (stand.closure_rgba,
                                     [] (std::uint8_t b) { return b > 0; }));
+  bool saw_broadleaf = false;
+  bool saw_autumn = false;
+  bool saw_dilated_peak = false;
+  for (std::size_t i = 0;
+       i < std::size_t (stand.species_size) * stand.species_size;
+       ++i) {
+    const std::uint8_t mean_h = stand.closure_rgba[i * 4 + 1];
+    const std::uint8_t dens = stand.closure_rgba[i * 4 + 2];
+    const std::uint8_t broadleaf = stand.species_rgba[i * 4 + 0];
+    const std::uint8_t pine = stand.species_rgba[i * 4 + 1];
+    const std::uint8_t autumn = stand.species_rgba[i * 4 + 2];
+    const std::uint8_t peak_h = stand.species_rgba[i * 4 + 3];
+    // Broadleaf + pine share cannot exceed 100% (within 2-LSB rounding).
+    MOPPE_CHECK (unsigned (broadleaf) + unsigned (pine) <= 257u);
+    if (dens > 10u) {
+      // Conservative 3x3 dilated peak height always encloses stand mean height.
+      MOPPE_CHECK (peak_h >= mean_h);
+      if (peak_h > mean_h)
+        saw_dilated_peak = true;
+    }
+    if (broadleaf > 16u)
+      saw_broadleaf = true;
+    if (autumn > 16u)
+      saw_autumn = true;
+  }
+  MOPPE_CHECK (saw_broadleaf);
+  MOPPE_CHECK (saw_autumn);
+  MOPPE_CHECK (saw_dilated_peak);
 
   const game::ForestStreamContext ctx {
     .generated = &generated,

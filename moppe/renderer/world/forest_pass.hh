@@ -76,6 +76,8 @@ namespace moppe::nhal::world {
     void dispatch_cull_pass (const ForestCullJob& job, int pass);
 
     void draw_forest ();
+    void draw_far_canopy (const TerrainPass& terrain,
+                          const TerrainWaterInfo& water);
     void draw_falling_leaves (const TerrainPass& terrain);
     void draw_shadow_cascade (std::size_t index, const Transient& caster_block);
 
@@ -99,8 +101,12 @@ namespace moppe::nhal::world {
     }
 
     void ensure_draw_resources ();
+    void ensure_crown_atlas ();
     void destroy_forest_buffers ();
     float sample_stand_closure (const Vec3& root, float fallback) const;
+    void upload_stand_textures (std::uint32_t size,
+                                std::span<const std::uint8_t> closure_rgba,
+                                std::span<const std::uint8_t> species_rgba);
 
     std::vector<float>
     spread_stand (const render::ForestSetup& setup,
@@ -140,7 +146,8 @@ namespace moppe::nhal::world {
     std::size_t m_scratch_capacity = 0;
     std::array<std::size_t, 3> m_capacity {}, m_lanes {};
 
-    Pipeline m_draw, m_cull, m_shadow_pipeline, m_far_shadow, m_leaves;
+    Pipeline m_draw, m_cull, m_shadow_pipeline, m_far_shadow, m_leaves,
+      m_canopy;
     Buffer m_far_indices;
     Buffer m_records, m_candidates, m_visible, m_arguments, m_vertices,
       m_indices;
@@ -151,9 +158,15 @@ namespace moppe::nhal::world {
     std::array<Buffer, 2> m_shadow_candidates, m_shadow_visible,
       m_shadow_arguments;
     std::array<Transient, 2> m_shadow_block;
-    Texture m_closure, m_litter;
+    Texture m_closure, m_canopy_species, m_litter;
+    Texture m_crown_tile_a, m_crown_tile_b;
     std::vector<std::uint8_t> m_closure_r;
     std::uint32_t m_closure_size = 0;
+    static constexpr std::uint32_t stand_grid_side = 64;
+    std::array<std::uint8_t, stand_grid_side * stand_grid_side>
+      m_stand_max_grid {};
+    bool m_has_far_canopy = false;
+    std::vector<std::pair<float, std::uint32_t>> m_canopy_order;
     std::array<float, 2> m_stand_inverse_period {};
     std::vector<std::uint32_t> m_slot_of_instance;
     std::unordered_map<std::uint32_t, std::uint32_t> m_slot_of_tree_id;

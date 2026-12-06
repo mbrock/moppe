@@ -306,6 +306,10 @@ namespace moppe {
       // A autumn warmth.
       std::span<const std::uint8_t> closure_rgba {};
       std::uint32_t closure_size = 0;
+      // RGBA8: R broadleaf share, G pine share, B pure autumn turn,
+      // A conservatively dilated peak crown envelope height / 48 m.
+      std::span<const std::uint8_t> species_rgba {};
+      std::uint32_t species_size = 0;
       // R8 fallen leaf carpet.
       std::span<const std::uint8_t> litter {};
       std::uint32_t litter_size = 0;

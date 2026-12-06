@@ -2157,26 +2157,14 @@
                          (mix 1.0 (swizzle grit-hit :z) dry-detail-w)
                          (mix 0.80 1.0 micro-ao)))
           (albedo-near (* albedo-rock micro-tone))
-          ;; Beyond the 3D tree draw distance, blend forested slopes toward
-          ;; a textured autumn birch/spruce canopy tapestry, and give open
-          ;; sub-alpine fell hills natural heather/lichen/scree patch texture.
-          (canopy-far-dist (smoothstep 420.0 1350.0 distance))
-          (canopy-cover (* canopy-far-dist
-                           (smoothstep 0.06 0.52 (dry-ground-canopy-density ,dry))
-                           (- 1.0 (* 0.85 snow-share))))
-          (crown-clump (+ (* 0.65 (value-noise (* xz 0.055)))
-                          (* 0.35 (value-noise (* xz 0.14)))))
-          (spruce-macro (srgb (vec3 0.16 0.28 0.13)))
-          (birch-macro (mix (srgb (vec3 0.82 0.61 0.18))
-                            (srgb (vec3 0.72 0.40 0.12))
-                            (smoothstep 0.25 0.80 crown-clump)))
-          (canopy-macro (* (mix spruce-macro birch-macro
-                                (clamp (* (dry-ground-canopy-warmth ,dry) 1.55)
-                                       0.0 1.0))
-                           (+ 0.75 (* 0.50 crown-clump))))
+          ;; Give open sub-alpine fell hills natural heather/lichen/scree patch
+          ;; texture at long range; forested slopes keep their true shaded
+          ;; forest floor so gaps in the 3D volumetric far-field canopy reveal
+          ;; genuine needle litter, moss, and fallen leaves beneath the crowns.
+          (canopy-mask (smoothstep 0.06 0.52 (dry-ground-canopy-density ,dry)))
           (fell-far (* (smoothstep 260.0 950.0 distance)
                        (- 1.0 (smoothstep 14.0 46.0 ,footprint))
-                       (- 1.0 canopy-cover)
+                       (- 1.0 canopy-mask)
                        (- 1.0 (* 0.85 snow-share))
                        (- 1.0 (* 0.75 steep))))
           (fell-mod (only-where (> fell-far 0.02) 1.0
@@ -2185,8 +2173,7 @@
                         (+ 1.0 (* fell-far
                                   (+ (* 0.26 (- f-lo 0.5))
                                      (* 0.22 (- f-hi 0.5))))))))
-          (albedo (mix (* albedo-near fell-mod) canopy-macro
-                       (* 0.84 canopy-cover)))
+          (albedo (* albedo-near fell-mod))
           ;; Still water lies flat; fine micro grain and close organic grit
           ;; evaluate at the camera pixel's true footprint, fading planar XZ
           ;; bump out on near-vertical cliffs where 3D triplanar rock owns

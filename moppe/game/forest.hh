@@ -35,6 +35,8 @@ namespace moppe::game {
   struct GlobalStandRasters {
     std::vector<std::uint8_t> closure_rgba;
     std::uint32_t closure_size = 0;
+    std::vector<std::uint8_t> species_rgba;
+    std::uint32_t species_size = 0;
     std::vector<std::uint8_t> litter;
     std::uint32_t litter_size = 0;
     AutumnBand autumn {};

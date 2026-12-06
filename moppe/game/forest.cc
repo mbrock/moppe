@@ -860,6 +860,10 @@ namespace moppe::game {
     std::vector<proportion_t> raw_height (texels, 0.0f * proportion[one]);
     std::vector<proportion_t> raw_density (texels, 0.0f * proportion[one]);
     std::vector<proportion_t> raw_warmth (texels, 0.0f * proportion[one]);
+    std::vector<proportion_t> raw_broadleaf (texels, 0.0f * proportion[one]);
+    std::vector<proportion_t> raw_pine (texels, 0.0f * proportion[one]);
+    std::vector<proportion_t> raw_autumn (texels, 0.0f * proportion[one]);
+    std::vector<proportion_t> raw_peak (texels, 0.0f * proportion[one]);
     std::vector<proportion_t> raw_litter (texels, 0.0f * proportion[one]);
 
     constexpr meters_t max_canopy_height = 48.0f * u::m;
@@ -1041,6 +1045,16 @@ namespace moppe::game {
                                  ? ((opt_birch + opt_fell) / opt_weight) *
                                      autumn_val.numerical_value_in (one)
                                  : 0.0f;
+          const proportion_t broadleaf_share =
+            (opt_weight > 1e-4f ? (opt_birch + opt_fell) / opt_weight : 0.0f) *
+            proportion[one];
+          const proportion_t pine_share =
+            (opt_weight > 1e-4f ? opt_pine / opt_weight : 0.0f) *
+            proportion[one];
+          // Emergent mature and ancient trees rise up to ~1.48x above the
+          // stand mean crown top; keep the bounding shell conservative.
+          const meters_t peak_height =
+            opt_depth > 0.015f ? top_height * 1.48f : 0.0f * u::m;
           const float litter_depth =
             0.35f * crown_depth * unrouted.numerical_value_in (one) *
             (w_birch + wf) * autumn_val.numerical_value_in (one);
@@ -1055,6 +1069,17 @@ namespace moppe::game {
             proportion[one];
           raw_density[idx] = (1.0f - cr::exp (-opt_depth)) * proportion[one];
           raw_warmth[idx] = std::clamp (warmth, 0.0f, 1.0f) * proportion[one];
+          raw_broadleaf[idx] = std::clamp (
+            broadleaf_share, 0.0f * proportion[one], 1.0f * proportion[one]);
+          raw_pine[idx] = std::clamp (
+            pine_share, 0.0f * proportion[one], 1.0f * proportion[one]);
+          raw_autumn[idx] = autumn_val;
+          raw_peak[idx] =
+            std::clamp (
+              (peak_height / max_canopy_height).numerical_value_in (one),
+              0.0f,
+              1.0f) *
+            proportion[one];
           raw_litter[idx] =
             (1.0f - cr::exp (-2.5f * litter_depth)) * proportion[one];
         }
@@ -1093,12 +1118,82 @@ namespace moppe::game {
     box_blur (raw_closure, 2);
     box_blur (raw_litter, 1);
 
+    // Dilate peak crown height by one 3x3 periodic neighbourhood so the lifted
+    // canopy bounding shell covers stand edges, lakeshores, and road walls
+    // conservatively without clipping emergent edge crowns. Also bleed species
+    // and autumn shares one texel into empty neighbours so bilinear edge
+    // filtering never turns shoreline birches falsely green.
+    std::vector<proportion_t> dilated_peak (texels, 0.0f * proportion[one]);
+    std::vector<proportion_t> edge_broadleaf = raw_broadleaf;
+    std::vector<proportion_t> edge_pine = raw_pine;
+    std::vector<proportion_t> edge_autumn = raw_autumn;
+    {
+      std::vector<proportion_t> peak_x (texels, 0.0f * proportion[one]);
+      parallel_for (size, 16, [&] (std::size_t begin, std::size_t end) {
+        for (std::size_t z = begin; z < end; ++z) {
+          const proportion_t* src = raw_peak.data () + z * size;
+          proportion_t* dst = peak_x.data () + z * size;
+          dst[0] = std::max ({ src[size - 1], src[0], src[1] });
+          for (std::uint32_t x = 1; x + 1 < size; ++x)
+            dst[x] = std::max ({ src[x - 1], src[x], src[x + 1] });
+          dst[size - 1] = std::max ({ src[size - 2], src[size - 1], src[0] });
+        }
+      });
+      parallel_for (size, 16, [&] (std::size_t begin, std::size_t end) {
+        for (std::size_t z = begin; z < end; ++z) {
+          const std::size_t zp = z == 0 ? size - 1 : z - 1;
+          const std::size_t zn = z + 1 == size ? 0 : z + 1;
+          const proportion_t* s0 = peak_x.data () + zp * size;
+          const proportion_t* s1 = peak_x.data () + z * size;
+          const proportion_t* s2 = peak_x.data () + zn * size;
+          proportion_t* dst = dilated_peak.data () + z * size;
+          for (std::uint32_t x = 0; x < size; ++x) {
+            dst[x] = std::max ({ s0[x], s1[x], s2[x] });
+            const std::size_t idx = z * size + x;
+            if (raw_density[idx] > 0.004f * proportion[one] ||
+                dst[x] <= 0.0f * proportion[one])
+              continue;
+            proportion_t w_sum = 0.0f * proportion[one];
+            proportion_t b_sum = 0.0f * proportion[one];
+            proportion_t p_sum = 0.0f * proportion[one];
+            proportion_t a_sum = 0.0f * proportion[one];
+            const std::size_t xp = x == 0 ? size - 1 : x - 1;
+            const std::size_t xn = x + 1 == size ? 0 : x + 1;
+            const std::array<std::size_t, 3> zs { zp, z, zn };
+            const std::array<std::size_t, 3> xs { xp, x, xn };
+            for (const std::size_t nz : zs) {
+              const std::size_t row_off = nz * size;
+              for (const std::size_t nx : xs) {
+                const std::size_t ni = row_off + nx;
+                const proportion_t w = raw_density[ni];
+                if (w <= 0.004f * proportion[one])
+                  continue;
+                w_sum += w;
+                b_sum += w.numerical_value_in (one) * raw_broadleaf[ni];
+                p_sum += w.numerical_value_in (one) * raw_pine[ni];
+                a_sum += w.numerical_value_in (one) * raw_autumn[ni];
+              }
+            }
+            if (w_sum > 1e-4f * proportion[one]) {
+              const magnitude_t inv_w =
+                (1.0f / w_sum.numerical_value_in (one)) * one;
+              edge_broadleaf[idx] = b_sum * inv_w;
+              edge_pine[idx] = p_sum * inv_w;
+              edge_autumn[idx] = a_sum * inv_w;
+            }
+          }
+        }
+      });
+    }
+
     auto pack = [] (proportion_t v) {
       return static_cast<std::uint8_t> (std::lround (
         255.0f * std::clamp (v.numerical_value_in (one), 0.0f, 1.0f)));
     };
     out.closure_size = size;
     out.closure_rgba.resize (texels * 4);
+    out.species_size = size;
+    out.species_rgba.resize (texels * 4);
     out.litter_size = size;
     out.litter.resize (texels);
     parallel_for (texels, 16384, [&] (std::size_t begin, std::size_t end) {
@@ -1107,6 +1202,10 @@ namespace moppe::game {
         out.closure_rgba[i * 4 + 1] = pack (raw_height[i]);
         out.closure_rgba[i * 4 + 2] = pack (raw_density[i]);
         out.closure_rgba[i * 4 + 3] = pack (raw_warmth[i]);
+        out.species_rgba[i * 4 + 0] = pack (edge_broadleaf[i]);
+        out.species_rgba[i * 4 + 1] = pack (edge_pine[i]);
+        out.species_rgba[i * 4 + 2] = pack (edge_autumn[i]);
+        out.species_rgba[i * 4 + 3] = pack (dilated_peak[i]);
         out.litter[i] = pack (raw_litter[i]);
       }
     });
@@ -1666,6 +1765,8 @@ namespace moppe::game {
       .period = m_period,
       .closure_rgba = stand.closure_rgba,
       .closure_size = stand.closure_size,
+      .species_rgba = stand.species_rgba,
+      .species_size = stand.species_size,
       .litter = m_litter,
       .litter_size = m_litter_size,
     });

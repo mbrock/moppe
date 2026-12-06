@@ -67,6 +67,368 @@ namespace moppe::nhal::world {
     leaves.cull = Cull::none;
     leaves.label = "falling leaves";
     m_leaves = device.create_render_pipeline (leaves);
+
+    RenderPipelineDesc canopy = scene;
+    canopy.program = &shaders::far_canopy::program;
+    canopy.vertex = s.far_canopy[0];
+    canopy.fragment = s.far_canopy[1];
+    canopy.topology = Topology::triangle_strip;
+    canopy.label = "far canopy";
+    m_canopy = device.create_render_pipeline (canopy);
+    ensure_crown_atlas ();
+  }
+
+  void ForestPass::ensure_crown_atlas () {
+    if (m_crown_tile_a && m_crown_tile_b)
+      return;
+    Device& device = m_frame.device ();
+    constexpr std::uint32_t side = 256;
+    constexpr float tile_m = 128.0f;
+    constexpr float inv_side = 1.0f / float (side);
+    constexpr float texel_m = tile_m * inv_side; // 0.5 m per texel
+    constexpr float max_h_norm = 1.45f;
+
+    // Deterministic splitmix32 PRNG for a bit-identical periodic 128 m forest
+    // tile (~400 organic Matern-II hard-core trees, ranked in blue-noise order
+    // so thinning at any stand density preserves even natural spacing).
+    std::uint32_t rng_state = 0x51a7c0deu;
+    auto next_u32 = [&] () {
+      std::uint32_t z = (rng_state += 0x9e3779b9u);
+      z = (z ^ (z >> 16)) * 0x85ebca6bu;
+      z = (z ^ (z >> 13)) * 0xc2b2ae35u;
+      return z ^ (z >> 16);
+    };
+    auto next_f = [&] () {
+      return float (next_u32 () & 0x00ffffffu) * (1.0f / 16777216.0f);
+    };
+    auto wrap_delta = [] (float d) {
+      if (d > 0.5f * tile_m)
+        d -= tile_m;
+      if (d < -0.5f * tile_m)
+        d += tile_m;
+      return d;
+    };
+
+    struct TileTree {
+      float x = 0.0f;
+      float z = 0.0f;
+      float h_scale = 1.0f;
+      float r_spruce = 3.8f;
+      float r_birch = 4.5f;
+      float phase = 0.0f;
+      float lobes = 4.0f;
+      float exist_rank = 0.0f;
+      float seed = 0.0f;
+    };
+
+    std::vector<TileTree> trees;
+    trees.reserve (460);
+    constexpr float min_sep = 3.45f;
+    constexpr float min_sep2 = min_sep * min_sep;
+    for (int attempt = 0; attempt < 9000 && trees.size () < 440; ++attempt) {
+      const float x = next_f () * tile_m;
+      const float z = next_f () * tile_m;
+      bool ok = true;
+      for (const TileTree& t : trees) {
+        const float dx = wrap_delta (x - t.x);
+        const float dz = wrap_delta (z - t.z);
+        if (dx * dx + dz * dz < min_sep2) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok)
+        continue;
+      const float age_u = next_f ();
+      const float h_scale = 0.68f + 0.72f * std::pow (age_u, 1.15f);
+      const float r_scale = 0.78f + 0.36f * std::sqrt (age_u);
+      trees.push_back ({
+        .x = x,
+        .z = z,
+        .h_scale = h_scale,
+        .r_spruce = 4.15f * r_scale,
+        .r_birch = 4.85f * r_scale,
+        .phase = next_f () * 6.2831853f,
+        .lobes = float (3 + int (next_u32 () % 3u)),
+        .exist_rank = 0.0f,
+        .seed = (float (trees.size () % 251u) + 0.5f) / 251.0f,
+      });
+    }
+
+    // Furthest-point blue-noise ranking so low-density woodlands keep an
+    // evenly distributed subset of surviving trees with zero clumping.
+    const std::size_t n_trees = trees.size ();
+    std::vector<float> min_d2 (n_trees, 1e12f);
+    std::vector<bool> picked (n_trees, false);
+    std::vector<TileTree> ordered;
+    ordered.reserve (n_trees);
+    std::size_t cur = 0;
+    for (std::size_t rank = 0; rank < n_trees; ++rank) {
+      picked[cur] = true;
+      TileTree chosen = trees[cur];
+      chosen.exist_rank = (float (rank) + 0.5f) / float (n_trees);
+      chosen.seed = next_f ();
+      ordered.push_back (chosen);
+      std::size_t best = 0;
+      float best_d2 = -1.0f;
+      for (std::size_t i = 0; i < n_trees; ++i) {
+        if (picked[i])
+          continue;
+        const float dx = wrap_delta (trees[i].x - chosen.x);
+        const float dz = wrap_delta (trees[i].z - chosen.z);
+        const float d2 = dx * dx + dz * dz;
+        if (d2 < min_d2[i])
+          min_d2[i] = d2;
+        if (min_d2[i] > best_d2) {
+          best_d2 = min_d2[i];
+          best = i;
+        }
+      }
+      cur = best;
+    }
+
+    // Rasterize periodic 256x256 crown heightfields (spruce spire + billowing
+    // multi-lobed birch dome), blue-noise rank, and per-tree identity seed.
+    constexpr std::size_t texels = std::size_t (side) * side;
+    std::vector<float> h_spruce (texels, 0.0f);
+    std::vector<float> h_birch (texels, 0.0f);
+    std::vector<float> h_blend (texels, 0.0f);
+    std::vector<float> exist_map (texels, 1.0f);
+    std::vector<float> seed_map (texels, 0.0f);
+
+    for (const TileTree& t : ordered) {
+      const float r_max = std::max (t.r_spruce, t.r_birch) * 1.24f;
+      const int reach = int (std::ceil (r_max / texel_m)) + 1;
+      const int cx = int (std::floor (t.x / texel_m));
+      const int cz = int (std::floor (t.z / texel_m));
+      for (int oz = -reach; oz <= reach; ++oz) {
+        const int wz = ((cz + oz) % int (side) + int (side)) % int (side);
+        const float pz = (float (wz) + 0.5f) * texel_m;
+        const float dz = wrap_delta (pz - t.z);
+        const std::size_t row = std::size_t (wz) * side;
+        for (int ox = -reach; ox <= reach; ++ox) {
+          const int wx = ((cx + ox) % int (side) + int (side)) % int (side);
+          const float px = (float (wx) + 0.5f) * texel_m;
+          const float dx = wrap_delta (px - t.x);
+          const float r = std::hypot (dx, dz);
+          if (r > r_max)
+            continue;
+          const float ang = std::atan2 (dz, dx);
+          const float lobe_s = 1.0f +
+                               0.13f * std::cos (t.lobes * ang + t.phase) +
+                               0.07f * std::sin (7.0f * ang - 2.0f * t.phase);
+          const float lobe_b = 1.0f +
+                               0.16f * std::cos (t.lobes * ang + t.phase) +
+                               0.08f * std::cos (5.0f * ang + 1.3f * t.phase);
+          const float rs = r / (t.r_spruce * lobe_s);
+          const float rb = r / (t.r_birch * lobe_b);
+          float hs = 0.0f;
+          if (rs < 1.0f) {
+            const float u = 1.0f - rs;
+            const float whorl =
+              0.045f * std::sin (u * 21.0f + t.phase) * u * (1.0f - u);
+            hs = t.h_scale * std::max (0.0f, std::pow (u, 0.90f) + whorl);
+          }
+          float hb = 0.0f;
+          if (rb < 1.0f) {
+            const float dome = std::sqrt (std::max (0.0f, 1.0f - rb * rb));
+            const float puff =
+              0.08f * std::cos (3.0f * ang + t.phase) * rb * dome +
+              0.05f * std::sin (6.0f * rb + 2.0f * ang);
+            hb =
+              t.h_scale * std::clamp (0.34f + 0.66f * dome + puff, 0.0f, 1.45f);
+          }
+          const float hm = 0.5f * (hs + hb);
+          if (hm <= 0.001f)
+            continue;
+          const std::size_t idx = row + std::size_t (wx);
+          // Earlier (lower exist_rank) trees keep intact silhouettes in sparse
+          // stands; taller emergent trees rise cleanly through dense canopy.
+          const bool empty = h_blend[idx] <= 0.001f;
+          const bool dominates = hm > h_blend[idx] + 0.14f;
+          if (empty || dominates) {
+            h_spruce[idx] = std::max (h_spruce[idx], hs);
+            h_birch[idx] = std::max (h_birch[idx], hb);
+            h_blend[idx] = std::max (h_blend[idx], hm);
+            exist_map[idx] = t.exist_rank;
+            seed_map[idx] = t.seed;
+          } else {
+            h_spruce[idx] = std::max (h_spruce[idx], hs);
+            h_birch[idx] = std::max (h_birch[idx], hb);
+          }
+        }
+      }
+    }
+
+    // Bake 3D outward crown normals and 8-azimuth periodic canopy horizon AO
+    // directly from the heightfield so every crown crevice carries true
+    // multi-tree ambient occlusion at zero runtime ALU cost.
+    std::vector<std::uint8_t> tile_a (texels * 4, 0);
+    std::vector<std::uint8_t> tile_b (texels * 4, 0);
+    auto pack = [] (float v) {
+      return std::uint8_t (std::lround (255.0f * std::clamp (v, 0.0f, 1.0f)));
+    };
+    constexpr std::array<std::array<float, 2>, 8> dirs { {
+      { 1.0f, 0.0f },
+      { 0.70710678f, 0.70710678f },
+      { 0.0f, 1.0f },
+      { -0.70710678f, 0.70710678f },
+      { -1.0f, 0.0f },
+      { -0.70710678f, -0.70710678f },
+      { 0.0f, -1.0f },
+      { 0.70710678f, -0.70710678f },
+    } };
+    constexpr float ref_height_m = 22.0f;
+    parallel_for (side, 8, [&] (std::size_t z_begin, std::size_t z_end) {
+      auto at_h = [&] (int x, int z) {
+        const std::size_t wx =
+          std::size_t (((x % int (side)) + int (side)) % int (side));
+        const std::size_t wz =
+          std::size_t (((z % int (side)) + int (side)) % int (side));
+        return h_blend[wz * side + wx];
+      };
+      for (std::size_t z = z_begin; z < z_end; ++z) {
+        for (std::uint32_t x = 0; x < side; ++x) {
+          const std::size_t idx = z * side + x;
+          const float h0 = h_blend[idx];
+          // Central-difference 3D outward crown normal (scaled gently so
+          // distant crowns catch soft botanical light without harsh faceting).
+          const float dhdx =
+            (at_h (int (x) + 1, int (z)) - at_h (int (x) - 1, int (z))) *
+            (0.5f * ref_height_m / (2.0f * texel_m));
+          const float dhdz =
+            (at_h (int (x), int (z) + 1) - at_h (int (x), int (z) - 1)) *
+            (0.5f * ref_height_m / (2.0f * texel_m));
+          const float inv_len =
+            1.0f / std::sqrt (dhdx * dhdx + dhdz * dhdz + 1.0f);
+          const float nx = -dhdx * inv_len;
+          const float nz = -dhdz * inv_len;
+
+          // 8-azimuth horizon AO across neighbouring crowns (1..10 m reach).
+          float sky_vis = 0.0f;
+          for (const auto& [dx, dz] : dirs) {
+            float max_sin = 0.0f;
+            for (int step = 1; step <= 6; ++step) {
+              const float dist_tex = float (step) * 3.0f;
+              const int sx = int (std::lround (float (x) + dx * dist_tex));
+              const int sz = int (std::lround (float (z) + dz * dist_tex));
+              const float dh = (at_h (sx, sz) - h0) * ref_height_m;
+              if (dh > 0.0f) {
+                const float dist_m = dist_tex * texel_m;
+                const float s = dh / std::hypot (dh, dist_m);
+                if (s > max_sin)
+                  max_sin = s;
+              }
+            }
+            sky_vis += 1.0f - max_sin * max_sin;
+          }
+          const float ao =
+            std::clamp (0.34f + 0.66f * (sky_vis * 0.125f), 0.34f, 1.0f);
+
+          // 3x3 smoothed height in tile_b.a for meso/macro continuity.
+          float h_sm = 0.0f;
+          for (int dz = -1; dz <= 1; ++dz)
+            for (int dx = -1; dx <= 1; ++dx)
+              h_sm += at_h (int (x) + dx, int (z) + dz);
+          h_sm /= 9.0f;
+
+          tile_a[idx * 4 + 0] = pack (h_spruce[idx] / max_h_norm);
+          tile_a[idx * 4 + 1] = pack (h_birch[idx] / max_h_norm);
+          tile_a[idx * 4 + 2] = pack (exist_map[idx]);
+          tile_a[idx * 4 + 3] = pack (seed_map[idx]);
+
+          tile_b[idx * 4 + 0] = pack (0.5f + 0.5f * nx);
+          tile_b[idx * 4 + 1] = pack (0.5f + 0.5f * nz);
+          tile_b[idx * 4 + 2] = pack (ao);
+          tile_b[idx * 4 + 3] = pack (h_sm / max_h_norm);
+        }
+      }
+    });
+
+    std::uint32_t mips = 1;
+    for (std::uint32_t s = side; s > 1; s >>= 1)
+      ++mips;
+    m_crown_tile_a = device.create_texture ({ side,
+                                              side,
+                                              Format::rgba8_unorm,
+                                              usage_sampled,
+                                              1,
+                                              "canopy crown heights",
+                                              mips });
+    m_crown_tile_b = device.create_texture ({ side,
+                                              side,
+                                              Format::rgba8_unorm,
+                                              usage_sampled,
+                                              1,
+                                              "canopy crown normals",
+                                              mips });
+    device.write_texture (
+      m_crown_tile_a, std::as_bytes (std::span (tile_a)), side * 4, 0);
+    device.write_texture (
+      m_crown_tile_b, std::as_bytes (std::span (tile_b)), side * 4, 0);
+
+    std::uint32_t cur_w = side;
+    std::vector<std::uint8_t> a_cur = std::move (tile_a);
+    std::vector<std::uint8_t> b_cur = std::move (tile_b);
+    for (std::uint32_t lvl = 1; lvl < mips; ++lvl) {
+      const std::uint32_t nw = std::max (1u, cur_w >> 1);
+      std::vector<std::uint8_t> a_next (std::size_t (nw) * nw * 4);
+      std::vector<std::uint8_t> b_next (std::size_t (nw) * nw * 4);
+      for (std::uint32_t z = 0; z < nw; ++z) {
+        const std::uint32_t z0 = z * 2;
+        const std::uint32_t z1 = std::min (cur_w - 1, z0 + 1);
+        for (std::uint32_t x = 0; x < nw; ++x) {
+          const std::uint32_t x0 = x * 2;
+          const std::uint32_t x1 = std::min (cur_w - 1, x0 + 1);
+          const std::array<std::size_t, 4> k {
+            (std::size_t (z0) * cur_w + x0) * 4,
+            (std::size_t (z0) * cur_w + x1) * 4,
+            (std::size_t (z1) * cur_w + x0) * 4,
+            (std::size_t (z1) * cur_w + x1) * 4,
+          };
+          const std::size_t dst = (std::size_t (z) * nw + x) * 4;
+          for (std::size_t c = 0; c < 4; ++c) {
+            const unsigned sa = a_cur[k[0] + c] + a_cur[k[1] + c] +
+                                a_cur[k[2] + c] + a_cur[k[3] + c];
+            const unsigned sb = b_cur[k[0] + c] + b_cur[k[1] + c] +
+                                b_cur[k[2] + c] + b_cur[k[3] + c];
+            a_next[dst + c] = std::uint8_t ((sa + 2u) >> 2);
+            b_next[dst + c] = std::uint8_t ((sb + 2u) >> 2);
+          }
+          // Preserve tallest silhouette envelope across mid mips so receding
+          // stand tops keep serrated spruce/birch silhouettes, and min-pool
+          // exist_rank (channel 2) so sparse woodland trees are never erased
+          // by empty gaps as mip level increases.
+          const std::uint8_t max_r =
+            std::max ({ a_cur[k[0]], a_cur[k[1]], a_cur[k[2]], a_cur[k[3]] });
+          const std::uint8_t max_g = std::max ({ a_cur[k[0] + 1],
+                                                 a_cur[k[1] + 1],
+                                                 a_cur[k[2] + 1],
+                                                 a_cur[k[3] + 1] });
+          const std::uint8_t min_z = std::min ({ a_cur[k[0] + 2],
+                                                 a_cur[k[1] + 2],
+                                                 a_cur[k[2] + 2],
+                                                 a_cur[k[3] + 2] });
+          const unsigned env_w = lvl <= 3 ? 5u : 4u;
+          const unsigned avg_w = 8u - env_w;
+          a_next[dst + 0] = std::uint8_t ((unsigned (a_next[dst + 0]) * avg_w +
+                                           unsigned (max_r) * env_w + 4u) >>
+                                          3);
+          a_next[dst + 1] = std::uint8_t ((unsigned (a_next[dst + 1]) * avg_w +
+                                           unsigned (max_g) * env_w + 4u) >>
+                                          3);
+          a_next[dst + 2] = std::uint8_t (
+            (unsigned (a_next[dst + 2]) + unsigned (min_z) * 3u + 2u) >> 2);
+        }
+      }
+      device.write_texture (
+        m_crown_tile_a, std::as_bytes (std::span (a_next)), nw * 4, lvl);
+      device.write_texture (
+        m_crown_tile_b, std::as_bytes (std::span (b_next)), nw * 4, lvl);
+      a_cur = std::move (a_next);
+      b_cur = std::move (b_next);
+      cur_w = nw;
+    }
   }
 
   void ForestPass::destroy_forest_buffers () {
@@ -163,13 +525,162 @@ namespace moppe::nhal::world {
     return a * (1.0f - fz) + b * fz;
   }
 
+  void ForestPass::upload_stand_textures (
+    std::uint32_t size,
+    std::span<const std::uint8_t> closure_rgba,
+    std::span<const std::uint8_t> species_rgba) {
+    Device& device = m_frame.device ();
+    for (Texture* t : { &m_closure, &m_canopy_species })
+      if (*t)
+        device.destroy (*t), *t = {};
+    m_stand_max_grid.fill (0);
+    m_has_far_canopy = false;
+    const std::size_t expected = std::size_t (size) * size * 4;
+    if (size == 0 || closure_rgba.size () != expected)
+      return;
+
+    std::vector<std::uint8_t> species_buf;
+    std::span<const std::uint8_t> species = species_rgba;
+    if (species.size () != expected) {
+      // Fallback when a legacy fixture supplies only closure_rgba.
+      species_buf.resize (expected, 0);
+      for (std::size_t i = 0; i < std::size_t (size) * size; ++i) {
+        const std::uint8_t h = closure_rgba[i * 4 + 1];
+        const std::uint8_t d = closure_rgba[i * 4 + 2];
+        const std::uint8_t w = closure_rgba[i * 4 + 3];
+        species_buf[i * 4 + 0] = w;
+        species_buf[i * 4 + 1] = 0;
+        species_buf[i * 4 + 2] = w > 0 ? 220 : 0;
+        species_buf[i * 4 + 3] =
+          d > 4 ? std::uint8_t (std::min<unsigned> (255u, (h * 3u) / 2u)) : 0;
+      }
+      species = species_buf;
+    }
+
+    // Build full mip chains for both textures: closure uses standard averages
+    // (density-weighted for height), while canopy_species density-weights RGB
+    // and MAX-pools alpha so coarse terrain chunks conservatively enclose
+    // every tall crown without clipping.
+    std::uint32_t mip_levels = 1;
+    for (std::uint32_t s = size; s > 1; s >>= 1)
+      ++mip_levels;
+
+    m_closure = device.create_texture ({ size,
+                                         size,
+                                         Format::rgba8_unorm,
+                                         usage_sampled,
+                                         1,
+                                         "canopy closure",
+                                         mip_levels });
+    m_canopy_species = device.create_texture ({ size,
+                                                size,
+                                                Format::rgba8_unorm,
+                                                usage_sampled,
+                                                1,
+                                                "canopy species",
+                                                mip_levels });
+
+    std::vector<std::uint8_t> c_cur (closure_rgba.begin (),
+                                     closure_rgba.end ());
+    std::vector<std::uint8_t> s_cur (species.begin (), species.end ());
+    device.write_texture (
+      m_closure, std::as_bytes (std::span (c_cur)), size * 4, 0);
+    device.write_texture (
+      m_canopy_species, std::as_bytes (std::span (s_cur)), size * 4, 0);
+
+    // Populate 64x64 conservative chunk mask from mip 0 species peak height.
+    for (std::uint32_t z = 0; z < size; ++z) {
+      const std::uint32_t gz = (z * stand_grid_side) / size;
+      const std::size_t row = std::size_t (z) * size;
+      for (std::uint32_t x = 0; x < size; ++x) {
+        const std::uint8_t peak = s_cur[(row + x) * 4 + 3];
+        if (!peak)
+          continue;
+        const std::uint32_t gx = (x * stand_grid_side) / size;
+        std::uint8_t& cell = m_stand_max_grid[gz * stand_grid_side + gx];
+        if (peak > cell)
+          cell = peak;
+        m_has_far_canopy = true;
+      }
+    }
+
+    std::uint32_t cur_w = size;
+    for (std::uint32_t level = 1; level < mip_levels; ++level) {
+      const std::uint32_t next_w = std::max (1u, cur_w >> 1);
+      std::vector<std::uint8_t> c_next (std::size_t (next_w) * next_w * 4);
+      std::vector<std::uint8_t> s_next (std::size_t (next_w) * next_w * 4);
+      for (std::uint32_t z = 0; z < next_w; ++z) {
+        const std::uint32_t z0 = std::min (cur_w - 1, z * 2);
+        const std::uint32_t z1 = std::min (cur_w - 1, z0 + 1);
+        for (std::uint32_t x = 0; x < next_w; ++x) {
+          const std::uint32_t x0 = std::min (cur_w - 1, x * 2);
+          const std::uint32_t x1 = std::min (cur_w - 1, x0 + 1);
+          const std::array<std::size_t, 4> idx {
+            (std::size_t (z0) * cur_w + x0) * 4,
+            (std::size_t (z0) * cur_w + x1) * 4,
+            (std::size_t (z1) * cur_w + x0) * 4,
+            (std::size_t (z1) * cur_w + x1) * 4,
+          };
+          unsigned c_r = 0, c_b = 0, c_a = 0, c_g_sum = 0, c_g_w = 0;
+          unsigned s_r_w = 0, s_g_w = 0, s_b_w = 0, s_w = 0;
+          unsigned s_r_u = 0, s_g_u = 0, s_b_u = 0;
+          std::uint8_t peak_max = 0;
+          for (const std::size_t k : idx) {
+            const unsigned d = c_cur[k + 2];
+            c_r += c_cur[k + 0];
+            c_b += d;
+            c_a += c_cur[k + 3];
+            c_g_sum += c_cur[k + 1] * d;
+            c_g_w += d;
+            s_r_w += s_cur[k + 0] * d;
+            s_g_w += s_cur[k + 1] * d;
+            s_b_w += s_cur[k + 2] * d;
+            s_w += d;
+            s_r_u += s_cur[k + 0];
+            s_g_u += s_cur[k + 1];
+            s_b_u += s_cur[k + 2];
+            if (s_cur[k + 3] > peak_max)
+              peak_max = s_cur[k + 3];
+          }
+          const std::size_t dst = (std::size_t (z) * next_w + x) * 4;
+          c_next[dst + 0] = std::uint8_t ((c_r + 2u) >> 2);
+          c_next[dst + 1] =
+            std::uint8_t (c_g_w > 0 ? (c_g_sum + c_g_w / 2u) / c_g_w : 0u);
+          c_next[dst + 2] = std::uint8_t ((c_b + 2u) >> 2);
+          c_next[dst + 3] = std::uint8_t ((c_a + 2u) >> 2);
+          if (s_w > 0) {
+            s_next[dst + 0] = std::uint8_t ((s_r_w + s_w / 2u) / s_w);
+            s_next[dst + 1] = std::uint8_t ((s_g_w + s_w / 2u) / s_w);
+            s_next[dst + 2] = std::uint8_t ((s_b_w + s_w / 2u) / s_w);
+          } else {
+            s_next[dst + 0] = std::uint8_t ((s_r_u + 2u) >> 2);
+            s_next[dst + 1] = std::uint8_t ((s_g_u + 2u) >> 2);
+            s_next[dst + 2] = std::uint8_t ((s_b_u + 2u) >> 2);
+          }
+          s_next[dst + 3] = peak_max;
+        }
+      }
+      device.write_texture (
+        m_closure, std::as_bytes (std::span (c_next)), next_w * 4, level);
+      device.write_texture (m_canopy_species,
+                            std::as_bytes (std::span (s_next)),
+                            next_w * 4,
+                            level);
+      c_cur = std::move (c_next);
+      s_cur = std::move (s_next);
+      cur_w = next_w;
+    }
+  }
+
   bool ForestPass::set_stand (const render::ForestStandSetup& setup) {
     Device& device = m_frame.device ();
-    for (Texture* t : { &m_closure, &m_litter })
+    for (Texture* t : { &m_closure, &m_canopy_species, &m_litter })
       if (*t)
         device.destroy (*t), *t = {};
     m_closure_r.clear ();
     m_closure_size = 0;
+    m_stand_max_grid.fill (0);
+    m_has_far_canopy = false;
     m_stand_inverse_period = { 0, 0 };
     const Vec3 period = extent_value (setup.period);
     if (period[0] <= 0.0f || period[2] <= 0.0f)
@@ -177,13 +688,11 @@ namespace moppe::nhal::world {
     if (setup.closure_size &&
         setup.closure_rgba.size () ==
           std::size_t (setup.closure_size) * setup.closure_size * 4) {
-      m_closure = device.create_texture ({ setup.closure_size,
-                                           setup.closure_size,
-                                           Format::rgba8_unorm,
-                                           usage_sampled,
-                                           1,
-                                           "canopy closure" });
-      device.write_texture (m_closure, std::as_bytes (setup.closure_rgba));
+      const std::span<const std::uint8_t> sp =
+        setup.species_size == setup.closure_size
+          ? setup.species_rgba
+          : std::span<const std::uint8_t> {};
+      upload_stand_textures (setup.closure_size, setup.closure_rgba, sp);
       const std::size_t count =
         std::size_t (setup.closure_size) * setup.closure_size;
       m_closure_r.resize (count);
@@ -488,9 +997,11 @@ namespace moppe::nhal::world {
                             const Vec3& period,
                             bool& stand_updated) {
     Device& device = m_frame.device ();
-    for (Texture* t : { &m_closure, &m_litter })
+    for (Texture* t : { &m_closure, &m_canopy_species, &m_litter })
       if (*t)
         device.destroy (*t), *t = {};
+    m_stand_max_grid.fill (0);
+    m_has_far_canopy = false;
     m_stand_inverse_period = { 0, 0 };
     if (instances.empty () || period[0] <= 0.0f || period[2] <= 0.0f)
       return {};
@@ -506,6 +1017,9 @@ namespace moppe::nhal::world {
     std::vector<float> opt_depth (depth.size (), 0.0f);
     std::vector<float> height_sum (depth.size (), 0.0f);
     std::vector<float> warmth_sum (depth.size (), 0.0f);
+    std::vector<float> broadleaf_sum (depth.size (), 0.0f);
+    std::vector<float> pine_sum (depth.size (), 0.0f);
+    std::vector<float> peak_height (depth.size (), 0.0f);
     const float max_step = std::max (step_x, step_z);
     const float min_step = std::min (step_x, step_z);
     const auto splat_tree = [&] (const render::ForestInstance& tree,
@@ -517,6 +1031,8 @@ namespace moppe::nhal::world {
       float species_opacity = 0.68f;
       float top_share = 0.90f;
       float warmth = 0.0f;
+      float is_broadleaf = 0.0f;
+      float is_pine = 0.0f;
       switch (tree.species) {
       case render::ForestSpecies::Conifer:
         species_opacity = 0.92f;
@@ -526,15 +1042,18 @@ namespace moppe::nhal::world {
         species_opacity = 0.68f;
         top_share = 0.90f;
         warmth = tree.autumn.numerical_value_in (one);
+        is_broadleaf = 1.0f;
         break;
       case render::ForestSpecies::Pine:
         species_opacity = 0.52f;
         top_share = 0.92f;
+        is_pine = 1.0f;
         break;
       case render::ForestSpecies::FellBirch:
         species_opacity = 0.45f;
         top_share = 0.82f;
         warmth = tree.autumn.numerical_value_in (one);
+        is_broadleaf = 1.0f;
         break;
       case render::ForestSpecies::Snag:
         species_opacity = 0.06f;
@@ -603,6 +1122,10 @@ namespace moppe::nhal::world {
           opt_depth[idx] += opt_w;
           height_sum[idx] += opt_w * crown_top;
           warmth_sum[idx] += opt_w * warmth;
+          broadleaf_sum[idx] += opt_w * is_broadleaf;
+          pine_sum[idx] += opt_w * is_pine;
+          if (crown_top > peak_height[idx])
+            peak_height[idx] = crown_top;
         }
       }
     };
@@ -730,6 +1253,7 @@ namespace moppe::nhal::world {
     // (0..48 m), B species-weighted optical density, A autumn warmth.
     constexpr float max_canopy_height = 48.0f;
     std::vector<std::uint8_t> bytes (blurred.size () * 4);
+    std::vector<std::uint8_t> species_bytes (blurred.size () * 4);
     auto pack = [] (float v) {
       return std::uint8_t (std::lround (255.0f * std::clamp (v, 0.0f, 1.0f)));
     };
@@ -741,15 +1265,26 @@ namespace moppe::nhal::world {
             od > 1e-4f ? (height_sum[i] / od) / max_canopy_height : 0.0f;
           const float dens = 1.0f - std::exp (-od);
           const float warm = od > 1e-4f ? warmth_sum[i] / od : 0.0f;
+          const float b_share = od > 1e-4f ? broadleaf_sum[i] / od : 0.0f;
+          const float p_share = od > 1e-4f ? pine_sum[i] / od : 0.0f;
+          const float aut =
+            broadleaf_sum[i] > 1e-4f ? warmth_sum[i] / broadleaf_sum[i] : 0.0f;
+          const float pk =
+            od > 0.015f
+              ? std::max (peak_height[i], h * max_canopy_height * 1.4f) /
+                  max_canopy_height
+              : 0.0f;
           bytes[i * 4 + 0] = pack (blurred[i]);
           bytes[i * 4 + 1] = pack (h);
           bytes[i * 4 + 2] = pack (dens);
           bytes[i * 4 + 3] = pack (warm);
+          species_bytes[i * 4 + 0] = pack (b_share);
+          species_bytes[i * 4 + 1] = pack (p_share);
+          species_bytes[i * 4 + 2] = pack (aut);
+          species_bytes[i * 4 + 3] = pack (pk);
         }
       });
-    m_closure = device.create_texture (
-      { size, size, Format::rgba8_unorm, usage_sampled, 1, "canopy closure" });
-    device.write_texture (m_closure, std::as_bytes (std::span (bytes)));
+    upload_stand_textures (size, bytes, species_bytes);
     if (setup.litter_size && !setup.litter.empty ()) {
       m_litter = device.create_texture ({ setup.litter_size,
                                           setup.litter_size,
@@ -852,8 +1387,14 @@ namespace moppe::nhal::world {
       device.upload (std::span<const DrawIndexedIndirectArgs> (reset)),
       cull_wait);
 
-    const auto blocks = m_grid.visible_blocks (
-      view, eye, height, shadow, moppe::environment ("MOPPE_FOREST_ALL_TILES"));
+    const float far_cap = (!shadow && m_canopy_species) ? 1690.0f : 0.0f;
+    const auto blocks =
+      m_grid.visible_blocks (view,
+                             eye,
+                             height,
+                             shadow,
+                             moppe::environment ("MOPPE_FOREST_ALL_TILES"),
+                             far_cap);
     const std::size_t v = shadow ? cascade + 1 : 0;
     m_lanes[v] = 64 * blocks.size ();
     // One output per active lane suffices even when all trees survive in
@@ -932,6 +1473,131 @@ namespace moppe::nhal::world {
                                     IndexType::uint16,
                                     m_arguments,
                                     c * sizeof (DrawIndexedIndirectArgs));
+    }
+  }
+
+  void ForestPass::draw_far_canopy (const TerrainPass& terrain,
+                                    const TerrainWaterInfo& water) {
+    if (!m_has_far_canopy || !m_closure || !m_canopy_species ||
+        !terrain.have () || terrain.chunks ().empty () ||
+        m_frame.scene_closed () || moppe::environment ("MOPPE_NO_FAR_CANOPY"))
+      return;
+    m_frame.open_scene ();
+    Device& device = m_frame.device ();
+    const TerrainStandInfo stand = stand_info ();
+    const auto& t = terrain.params ();
+    const Vec3 eye = m_frame.scene_eye ();
+    const auto& vu = m_frame.frame_values ().view_up;
+    const float vu_len = std::max (
+      std::sqrt (vu[0] * vu[0] + vu[1] * vu[1] + vu[2] * vu[2]), 1e-4f);
+    const float focal_scale = float (m_frame.scene_height ()) / vu_len;
+    // Match far-forest-handoff: below this 3D distance w_far is strictly 0.
+    const float handoff_start = std::min (1150.0f, (4.2f * focal_scale) / 7.2f);
+    const float near_skip = std::max (0.0f, handoff_start - 64.0f);
+    const float near_skip2 = near_skip * near_skip;
+    const float max_dy =
+      std::max (std::abs (eye[1] - t.sea_level),
+                std::abs (eye[1] - (t.sea_level + t.land_relief + 64.0f)));
+    const bool check_near = near_skip > 0.0f && max_dy < near_skip;
+    const float horiz_skip2 =
+      check_near ? std::max (0.0f, near_skip2 - max_dy * max_dy) : 0.0f;
+
+    auto chunk_has_forest = [&] (const render::ChunkDraw& c) {
+      const int gx0 = int ((std::uint32_t (c.x0) * stand_grid_side) /
+                           std::uint32_t (t.width));
+      const int gx1 = int (((std::uint32_t (c.x0) + c.cells) * stand_grid_side +
+                            std::uint32_t (t.width) - 1u) /
+                           std::uint32_t (t.width));
+      const int gz0 = int ((std::uint32_t (c.z0) * stand_grid_side) /
+                           std::uint32_t (t.height));
+      const int gz1 = int (((std::uint32_t (c.z0) + c.cells) * stand_grid_side +
+                            std::uint32_t (t.height) - 1u) /
+                           std::uint32_t (t.height));
+      for (int gz = gz0 - 1; gz <= gz1; ++gz) {
+        const std::uint32_t wz =
+          std::uint32_t (terrain::wrap_index (gz, int (stand_grid_side)));
+        const std::size_t row = std::size_t (wz) * stand_grid_side;
+        for (int gx = gx0 - 1; gx <= gx1; ++gx) {
+          const std::uint32_t wx =
+            std::uint32_t (terrain::wrap_index (gx, int (stand_grid_side)));
+          if (m_stand_max_grid[row + wx] > 0)
+            return true;
+        }
+      }
+      return false;
+    };
+
+    const auto& chunks = terrain.chunks ();
+    m_canopy_order.clear ();
+    m_canopy_order.reserve (chunks.size ());
+    for (std::uint32_t i = 0; i < std::uint32_t (chunks.size ()); ++i) {
+      const render::ChunkDraw& c = chunks[i];
+      if (!chunk_has_forest (c))
+        continue;
+      const float x0 = float (c.x0) * t.scale[0] + c.offset_x;
+      const float x1 = float (c.x0 + c.cells) * t.scale[0] + c.offset_x;
+      const float z0 = float (c.z0) * t.scale[2] + c.offset_z;
+      const float z1 = float (c.z0 + c.cells) * t.scale[2] + c.offset_z;
+      if (check_near) {
+        const float max_dx =
+          std::max (std::abs (x0 - eye[0]), std::abs (x1 - eye[0]));
+        const float max_dz =
+          std::max (std::abs (z0 - eye[2]), std::abs (z1 - eye[2]));
+        if (max_dx * max_dx + max_dz * max_dz < horiz_skip2)
+          continue;
+      }
+      const float near_dx = std::max ({ 0.0f, x0 - eye[0], eye[0] - x1 });
+      const float near_dz = std::max ({ 0.0f, z0 - eye[2], eye[2] - z1 });
+      m_canopy_order.emplace_back (near_dx * near_dx + near_dz * near_dz, i);
+    }
+    if (m_canopy_order.empty ())
+      return;
+    // Draw chunks strictly front-to-back so hardware early-Z rejects occluded
+    // distant hillsides behind nearer forested ridges.
+    std::ranges::sort (m_canopy_order, [] (const auto& a, const auto& b) {
+      return a.first < b.first;
+    });
+
+    static_assert (sizeof (shaders::terrain::Terrain) ==
+                   sizeof (shaders::far_canopy::Terrain));
+    device.set_pipeline (m_canopy);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_uniforms (1, terrain.terrain_block (stand, water));
+    device.set_texture (0, terrain.heights ());
+    device.set_texture (1, terrain.normals ());
+    device.set_texture (
+      2, terrain.ground () ? terrain.ground () : m_frame.clear ());
+    device.set_texture (
+      3, terrain.landscape () ? terrain.landscape () : m_frame.clear ());
+    device.set_texture (5, m_crown_tile_a);
+    device.set_texture (6, m_crown_tile_b);
+    device.set_texture (7, m_canopy_species);
+    device.set_texture (8, m_shadow.map ());
+    device.set_texture (9, m_closure);
+    m_frame.bind_world_gi (10, 11, 12);
+    device.set_texture (14, water.levels ? water.levels : m_frame.black ());
+
+    for (const auto& [dist2, idx] : m_canopy_order) {
+      (void)dist2;
+      const render::ChunkDraw& c = chunks[idx];
+      const int lod = std::clamp (int (c.lod), 0, lod_count - 1);
+      const bool patch = c.cells == render::terrain_patch_cells;
+      shaders::far_canopy::Chunk chunk {};
+      chunk.placement = { float (c.x0),
+                          float (c.z0),
+                          lod_step[lod],
+                          float (patch ? patch_verts (lod) : lod_verts[lod]) };
+      chunk.morph = { c.morph_start,
+                      c.morph_end,
+                      lod_step[std::min (lod + 1, lod_count - 1)],
+                      0 };
+      chunk.offset = { c.offset_x, 0, c.offset_z, 0 };
+      device.set_uniforms (2, chunk);
+      device.draw_indexed (patch ? terrain.patch_indices (lod)
+                                 : terrain.chunk_indices (lod),
+                           IndexType::uint32,
+                           patch ? terrain.patch_index_count (lod)
+                                 : terrain.chunk_index_count (lod));
     }
   }
 

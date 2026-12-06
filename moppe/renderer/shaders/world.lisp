@@ -19,6 +19,7 @@
 (load (merge-pathnames "world/terrain.lisp" *load-truename*))
 (load (merge-pathnames "world/gi.lisp" *load-truename*))
 (load (merge-pathnames "world/forest.lisp" *load-truename*))
+(load (merge-pathnames "world/far_canopy.lisp" *load-truename*))
 (load (merge-pathnames "world/grass.lisp" *load-truename*))
 (load (merge-pathnames "world/boulders.lisp" *load-truename*))
 (load (merge-pathnames "world/water.lisp" *load-truename*))

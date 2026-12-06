@@ -465,9 +465,12 @@ namespace moppe {
               [] (meters_t x, meters_t z, terrain::SurfaceElevation y) {
                 return terrain::at_elevation (plan_position (x, z), y);
               };
-            if (!frustum.admits (corner (x0, z0, c.ymin),
-                                 corner (x0 + chunk_x, z0 + chunk_z, c.ymax),
-                                 frustum_margin + c.wave_reach))
+            constexpr terrain::ElevationChange canopy_headroom =
+              42.0f * terrain::surface_elevation[u::m];
+            if (!frustum.admits (
+                  corner (x0, z0, c.ymin),
+                  corner (x0 + chunk_x, z0 + chunk_z, c.ymax + canopy_headroom),
+                  frustum_margin + c.wave_reach))
               continue;
 
             // Choose from the distance to the nearest point of the chunk,
@@ -491,10 +494,11 @@ namespace moppe {
                 const meters_t px0 = x0 + px * patch_x;
                 const meters_t pz0 = z0 + pz * patch_z;
                 const int k = pz * PATCHES + px;
-                if (!frustum.admits (
-                      corner (px0, pz0, c.patch_ymin[k]),
-                      corner (px0 + patch_x, pz0 + patch_z, c.patch_ymax[k]),
-                      frustum_margin + c.wave_reach))
+                if (!frustum.admits (corner (px0, pz0, c.patch_ymin[k]),
+                                     corner (px0 + patch_x,
+                                             pz0 + patch_z,
+                                             c.patch_ymax[k] + canopy_headroom),
+                                     frustum_margin + c.wave_reach))
                   continue;
                 emit (
                   c.x0 + px * PATCH,

@@ -173,7 +173,8 @@ namespace moppe::nhal::detail {
                                        const Vec3& eye,
                                        float height,
                                        bool shadow,
-                                       bool all_tiles = false) const {
+                                       bool all_tiles = false,
+                                       float max_distance = 0.0f) const {
       // Enumerate only tiles within the greatest possible pixel reach.
       // Orthographic shadow maps cover a finite box in all three axes.
       const auto clip = [&] (int r, const Vec3& p) {
@@ -185,7 +186,13 @@ namespace moppe::nhal::detail {
       const float rx = row_length (view, 0), ry = row_length (view, 1),
                   rw = row_length (view, 3);
       const float rz = row_length (view, 2);
-      const float radius = m_max_crown * ry * height / 4.f + m_max_bound + 1;
+      const auto crown_reach = [&] (float crown) {
+        return max_distance > 0.0f
+                 ? std::min (max_distance,
+                             std::max (crown, 4.3f) * ry * height / 3.0f)
+                 : crown * ry * height / 4.f;
+      };
+      const float radius = crown_reach (m_max_crown) + m_max_bound + 1;
       std::array<float, 2> reach { radius, radius };
       if (shadow) {
         const float depth_bound = (1 + std::abs (clip (0, eye))) / rx +
@@ -262,8 +269,7 @@ namespace moppe::nhal::detail {
               if (shadow)
                 return clip (2, p) >= -rz * radius &&
                        clip (2, p) <= w + (rw + rz) * radius;
-              return length (p - eye) <=
-                     radius + tile.crown * ry * height / 4.f;
+              return length (p - eye) <= radius + crown_reach (tile.crown);
             };
             // At an antipode different trees in one tile can choose
             // different nearest images. Test each possible image once.

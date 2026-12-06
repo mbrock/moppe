@@ -321,6 +321,7 @@ namespace moppe::nhal::world {
 
   void WorldRenderer::draw_forest () {
     m_forest.draw_forest ();
+    m_forest.draw_far_canopy (m_terrain, m_water.water_info ());
   }
 
   void

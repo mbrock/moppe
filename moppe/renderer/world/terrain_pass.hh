@@ -138,6 +138,12 @@ namespace moppe::nhal::world {
     const std::vector<render::ChunkDraw>& chunks () const {
       return m_chunks;
     }
+    Buffer chunk_indices (int lod) const {
+      return m_chunk_indices[lod];
+    }
+    std::uint32_t chunk_index_count (int lod) const {
+      return m_chunk_index_count[lod];
+    }
     Buffer patch_indices (int lod) const {
       return m_patch_indices[lod];
     }

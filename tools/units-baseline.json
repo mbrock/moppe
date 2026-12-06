@@ -26,12 +26,12 @@
       "escapes": 211
     },
     "Forest & flora": {
-      "share": 90.7,
+      "share": 90.9,
       "files": 11,
-      "typed": 987,
+      "typed": 1011,
       "raw_float": 63,
       "raw_vector": 38,
-      "escapes": 427
+      "escapes": 432
     },
     "Foundations (math & units)": {
       "share": 66.3,
@@ -100,7 +100,7 @@
     "Terrain & world generation": {
       "share": 92.7,
       "files": 58,
-      "typed": 2372,
+      "typed": 2373,
       "raw_float": 143,
       "raw_vector": 44,
       "escapes": 731

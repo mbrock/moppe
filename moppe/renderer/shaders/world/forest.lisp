@@ -61,6 +61,29 @@
                                 (max (swizzle period :y) 0.001))
                              0.5))))))
 
+;;; Focal pixel scale (2 * focal_px = scene_h / tan(fov_y / 2)), matching
+;;; forest-cull's cull.y * cull.w identically without extra uniforms.
+(define-shader-function frame-focal-scale (view-up temporal)
+  (let* ((u (swizzle view-up :xyz)))
+    (/ (swizzle temporal :y) (max (sqrt (dot u u)) 0.0001))))
+
+;;; Perceptual handoff weight from individual 3D botanical trees (0) to the
+;;; 3D volumetric far-field canopy (1).  Driven by a canonical 4.2 m crown's
+;;; projected scene width, with a smooth safety envelope strictly inside the
+;;; 1920 m tile streaming radius so no tile boundary ever pops.
+(define-shader-function far-forest-handoff (dist focal-scale)
+  (let* ((ref-crown-px (/ (* 4.2 focal-scale) (max dist 1.0)))
+         (w-px (- 1.0 (smoothstep 3.2 6.8 ref-crown-px)))
+         (w-dist (smoothstep 1150.0 1650.0 dist)))
+    (max w-px w-dist)))
+
+;;; Screen-space Interleaved Gradient Noise in [0, 1) for complementary
+;;; partition-of-unity dissolve between near 3D trees and far canopy.
+(define-shader-function screen-ign (px)
+  (fract (* 52.9829189
+            (fract (+ (* 0.06711056 (swizzle px :x))
+                      (* 0.00583715 (swizzle px :y)))))))
+
 ;;; One individual's local frame and proportions, transforming a pre-generated
 ;;; botanical archetype (tree_archetypes.cc) into the world with its own yaw,
 ;;; lean, height, crown width, trunk girth, and ecological state.
@@ -175,16 +198,19 @@
                                (+ w (* radius (swizzle cull :y))))))
                (offset (- centre centre-of))
                (distance (max (sqrt (dot offset offset)) 0.6))
-               (scale (/ (* (swizzle cull :y) (swizzle cull :w)) distance))
-               (crown-pixels (* crown scale)))
+               (focal-scale (* (swizzle cull :y) (swizzle cull :w)))
+               (scale (/ focal-scale distance))
+               (crown-pixels (* crown scale))
+               (w-far (far-forest-handoff distance focal-scale)))
           ;; The far cascade's texels are a metre and a half: a sapling's
-          ;; crown is under one and casts nothing there.  Outside the smooth
-          ;; streaming horizon (1860 m) trees have already scaled down to zero.
+          ;; crown is under one and casts nothing there.  Camera trees stay
+          ;; full-size until FAR-FOREST-HANDOFF completes their stochastic
+          ;; transfer to the 3D volumetric far-field canopy.
           (when (and inside
                      (or (and shadow (or (< (swizzle mode :x) 1.5)
                                          (> crown 1.2)))
-                         (and (>= crown-pixels 3.5)
-                              (< distance 1860.0)
+                         (and (< w-far 0.996)
+                              (>= crown-pixels 1.2)
                               (not (hzb-occluded centre
                                                  (max (* 0.58 height)
                                                       (* 1.35 crown))
@@ -237,30 +263,22 @@
                  (to-eye (- root centre-of))
                  (dist (max (sqrt (dot to-eye to-eye)) 0.6))
                  (pixel (swizzle mode :z))
-                 ;; Smooth distance & projected-size scale-in eliminates abrupt
-                 ;; rectangular tile pop-in waves along the streaming edge.
-                 (crown-px (/ (* (tree-frame-crown-radius tf)
-                                 (swizzle cull :y) (swizzle cull :w))
-                              dist))
-                 (tree-scale (if shadow 1.0
-                                 (* (- 1.0 (smoothstep 1420.0 1850.0 dist))
-                                    (smoothstep 3.5 7.5 crown-px))))
+                 ;; Keep 3D trees at true full height and crown radius right
+                 ;; through the stochastic handoff to the volumetric far canopy
+                 ;; (never shrinking crowns into miniature spikes).
                  ;; Keep trunks solid out to 280 m so upper crowns never float
                  ;; detached; only apply stochastic thinning in the far field.
                  (wide-r (max tr (* 0.36 dist pixel)))
                  (trunk-kept (or (< dist 280.0)
                                  (< (tree-hash seed (uint 330))
                                     (/ tr (max wide-r 0.0001)))))
-                 (r-trunk (* tree-scale
-                             (if shadow tr (if trunk-kept wide-r 0.0))))
+                 (r-trunk (if shadow tr (if trunk-kept wide-r 0.0)))
                  (closure-lift (if fell 0.0 (* 0.14 (tree-frame-closure tf)))))
             (set-buffer-element visible out
-                                (vec4 root (* (tree-frame-height tf)
-                                              tree-scale)))
+                                (vec4 root (tree-frame-height tf)))
             (set-buffer-element visible (+ out (uint 1))
                                 (vec4 (tree-frame-right tf)
-                                      (* (tree-frame-crown-radius tf)
-                                         tree-scale)))
+                                      (tree-frame-crown-radius tf)))
             (set-buffer-element visible (+ out (uint 2))
                                 (vec4 (tree-frame-up tf) r-trunk))
             (set-buffer-element visible (+ out (uint 3))
@@ -551,15 +569,18 @@
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
          ;; Dissolve foliage and trunks right at the camera lens with
          ;; Interleaved Gradient Noise so near-plane cuts never flash solid
-         ;; slabs, while keeping nearby trees fully solid when walking/driving.
+         ;; slabs, and dissolve cleanly into the volumetric far canopy across
+         ;; FAR-FOREST-HANDOFF as an exact complementary partition of unity.
          (lens-keep (if (> foliage 0.5)
                         (smoothstep 0.55 2.1 dist)
                         (smoothstep 0.25 0.85 dist)))
+         (focal-scale (frame-focal-scale view-up temporal))
+         (w-far (* (far-forest-handoff dist focal-scale)
+                   (swizzle world-gi :w)))
          (lens-px (floor (swizzle fragment :xy)))
-         (lens-dither (fract (* 52.9829189
-                                (fract (+ (* 0.06711056 (swizzle lens-px :x))
-                                          (* 0.00583715 (swizzle lens-px :y))))))))
-    (when (< lens-keep lens-dither)
+         (lens-dither (screen-ign lens-px)))
+    (when (or (< lens-keep lens-dither)
+              (and (> w-far 0.004) (>= lens-dither (- 1.0 w-far))))
       (discard))
     (let* ((view (/ to-eye dist))
            (n-macro (normalize surface-normal))
