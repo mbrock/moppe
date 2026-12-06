@@ -84,7 +84,9 @@ namespace moppe::game {
     // routing, self-flood refinement, and wet-road bridging.
     // Version 44 closes road.loop seam gaps and fixes cliff-rim watercourse
     // painting and road-nearest footpath erasure.
-    constexpr std::uint32_t CACHE_VERSION = 44;
+    // Version 45 enforces flush road-junction/crossing elevations and yields
+    // dead-end turning pads to hard junction pins.
+    constexpr std::uint32_t CACHE_VERSION = 45;
     // A finished world is derived from its land, so a change to what land a
     // recipe makes (LAND_VERSION) retires the finished worlds made from the
     // old land as surely as a change to their own layout does.

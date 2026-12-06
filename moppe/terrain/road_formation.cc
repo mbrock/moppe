@@ -236,11 +236,13 @@ namespace moppe::terrain {
     // bounds from above and below, which is the nearest such profile in
     // its worst point), eased over the vertical curves, held within the
     // cut and fill allowed, no lower than its floors, and through every
-    // pinned height.
+    // pinned height. Hard junction pins always win so intersecting roads
+    // never meet with a vertical cliff step.
     std::vector<SurfaceElevation>
     solve_profile (std::span<const meters_t> along,
                    std::span<const SurfaceElevation> ground,
                    std::span<const SurfaceElevation> pins,
+                   std::span<const SurfaceElevation> junction_pins,
                    std::span<const SurfaceElevation> floors,
                    const RoadFormation& parameters,
                    bool loop = false) {
@@ -282,19 +284,70 @@ namespace moppe::terrain {
       std::vector<SurfaceElevation> pin_lower (n, below_all);
       std::vector<SurfaceElevation> pin_upper (n, above_all);
       bool pinned = false;
-      for (std::size_t i = 0; i < n; ++i)
-        if (finite (pins[i])) {
+      bool has_junction = false;
+      for (std::size_t i = 0; i < n; ++i) {
+        if (finite (junction_pins[i])) {
+          pin_lower[i] = pin_upper[i] = junction_pins[i];
+          pinned = true;
+          has_junction = true;
+        } else if (finite (pins[i])) {
           const SurfaceElevation target = std::max (pins[i], least[i]);
           pin_lower[i] = pin_upper[i] = target;
           pinned = true;
         }
+      }
       if (pinned) {
         cones (along, pin_lower, pin_upper, grade, loop);
         for (std::size_t i = 0; i < n; ++i) {
           profile[i] = pin_lower[i] <= pin_upper[i]
                          ? std::clamp (profile[i], pin_lower[i], pin_upper[i])
                          : midpoint (pin_lower[i], pin_upper[i]);
-          profile[i] = std::max (profile[i], least[i]);
+          if (!finite (junction_pins[i]))
+            profile[i] = std::max (profile[i], least[i]);
+        }
+      }
+      // Guarantee exact junction height even when two hard pins conflict at
+      // maximum_grade: ramp smoothly at the minimum grade needed between
+      // junctions rather than slicing a cliff across an intersection.
+      if (has_junction) {
+        bool missed = false;
+        for (std::size_t i = 0; i < n; ++i)
+          if (finite (junction_pins[i]) &&
+              abs (profile[i] - junction_pins[i]) > 1e-3f * u::m) {
+            missed = true;
+            break;
+          }
+        if (missed) {
+          std::vector<std::size_t> jidx;
+          for (std::size_t i = 0; i < n; ++i)
+            if (finite (junction_pins[i]))
+              jidx.push_back (i);
+          grade_t jgrade = grade;
+          const meters_t total =
+            n >= 2 ? along.back () - along.front () : 0.0f * u::m;
+          for (std::size_t a = 0; a < jidx.size (); ++a)
+            for (std::size_t b = a + 1; b < jidx.size (); ++b) {
+              meters_t run = along[jidx[b]] - along[jidx[a]];
+              if (loop && total > 0.0f * u::m)
+                run = std::min (run, total - run);
+              if (run > 1e-3f * u::m) {
+                const meters_t drop = quantity_cast<isq::length> (
+                  abs (junction_pins[jidx[b]] - junction_pins[jidx[a]]));
+                const grade_t needed =
+                  quantity_cast<moppe::grade> (drop / run) +
+                  1e-3f * moppe::grade[one];
+                jgrade = std::max (jgrade, needed);
+              }
+            }
+          std::vector<SurfaceElevation> j_lower (n, below_all);
+          std::vector<SurfaceElevation> j_upper (n, above_all);
+          for (const std::size_t idx : jidx)
+            j_lower[idx] = j_upper[idx] = junction_pins[idx];
+          cones (along, j_lower, j_upper, jgrade, loop);
+          for (std::size_t i = 0; i < n; ++i)
+            profile[i] = j_lower[i] <= j_upper[i]
+                           ? std::clamp (profile[i], j_lower[i], j_upper[i])
+                           : midpoint (j_lower[i], j_upper[i]);
         }
       }
       if (loop && n >= 2)
@@ -316,28 +369,111 @@ namespace moppe::terrain {
              blend_weight[one];
     }
 
-    // An earlier road's tread height at the point of it nearest `at`, if
-    // it passes within `reach`.
-    SurfaceElevation height_on (const Road& road,
-                                plan_position_t at,
-                                plan_extent_t period,
-                                meters_t reach) {
-      meters_t best = far;
-      SurfaceElevation height = above_all;
-      for (std::size_t i = 1; i < road.points.size (); ++i) {
-        const plan_displacement_t start =
-          minimum_image (road.points[i - 1] - at, period);
-        const plan_displacement_t step = road.points[i] - road.points[i - 1];
-        const blend_weight_t t = nearest_along (start, step);
-        const meters_t distance =
-          hypot (start + step * t.numerical_value_in (one));
-        if (distance < best) {
-          best = distance;
-          height = lerp (road.heights[i - 1], road.heights[i], t);
+    // Torus-wrapped bucket grid indexing earlier solved roads so junction and
+    // crossing lookups stay O(1) even on 160 km networks.
+    struct EarlierRoadIndex {
+      struct SegmentRef {
+        std::uint32_t road = 0;
+        std::uint32_t seg = 0;
+      };
+
+      plan_extent_t period {};
+      meters_t step_x = 1.0f * u::m;
+      meters_t step_z = 1.0f * u::m;
+      meters_t pad = 16.0f * u::m;
+      int buckets_x = 1;
+      int buckets_z = 1;
+      std::vector<std::vector<SegmentRef>> buckets;
+
+      EarlierRoadIndex (plan_extent_t domain_period, meters_t search_pad)
+          : period (domain_period), pad (search_pad) {
+        const meters_t cell_target = std::max (32.0f * u::m, 2.0f * search_pad);
+        const meters_t px = x_of (period);
+        const meters_t pz = z_of (period);
+        buckets_x = std::clamp (static_cast<int> (std::ceil (
+                                  (px / cell_target).numerical_value_in (one))),
+                                1,
+                                256);
+        buckets_z = std::clamp (static_cast<int> (std::ceil (
+                                  (pz / cell_target).numerical_value_in (one))),
+                                1,
+                                256);
+        step_x = px / static_cast<float> (buckets_x);
+        step_z = pz / static_cast<float> (buckets_z);
+        buckets.resize (static_cast<std::size_t> (buckets_x) *
+                        static_cast<std::size_t> (buckets_z));
+      }
+
+      void add_road (std::uint32_t road_id, const Road& road) {
+        if (road.kind != Road::Kind::Road ||
+            road.heights.size () != road.points.size ())
+          return;
+        for (std::size_t i = 1; i < road.points.size (); ++i) {
+          const plan_position_t a = road.points[i - 1];
+          const plan_position_t b = road.points[i];
+          const int x0 = static_cast<int> (
+            std::floor (((std::min (x_of (a), x_of (b)) - pad) / step_x)
+                          .numerical_value_in (one)));
+          const int x1 =
+            std::min (x0 + buckets_x - 1,
+                      static_cast<int> (std::floor (
+                        ((std::max (x_of (a), x_of (b)) + pad) / step_x)
+                          .numerical_value_in (one))));
+          const int z0 = static_cast<int> (
+            std::floor (((std::min (z_of (a), z_of (b)) - pad) / step_z)
+                          .numerical_value_in (one)));
+          const int z1 =
+            std::min (z0 + buckets_z - 1,
+                      static_cast<int> (std::floor (
+                        ((std::max (z_of (a), z_of (b)) + pad) / step_z)
+                          .numerical_value_in (one))));
+          const SegmentRef ref { road_id, static_cast<std::uint32_t> (i) };
+          for (int bz = z0; bz <= z1; ++bz) {
+            const std::size_t row =
+              static_cast<std::size_t> (wrap_index (bz, buckets_z)) *
+              static_cast<std::size_t> (buckets_x);
+            for (int bx = x0; bx <= x1; ++bx) {
+              const std::size_t col =
+                static_cast<std::size_t> (wrap_index (bx, buckets_x));
+              buckets[row + col].push_back (ref);
+            }
+          }
         }
       }
-      return best <= reach ? height : above_all;
-    }
+
+      SurfaceElevation nearest_height (const RoadNetwork& network,
+                                       plan_position_t at,
+                                       meters_t reach) const {
+        const int bx =
+          wrap_index (static_cast<int> (std::floor (
+                        (x_of (at) / step_x).numerical_value_in (one))),
+                      buckets_x);
+        const int bz =
+          wrap_index (static_cast<int> (std::floor (
+                        (z_of (at) / step_z).numerical_value_in (one))),
+                      buckets_z);
+        const auto& list = buckets[static_cast<std::size_t> (bz) *
+                                     static_cast<std::size_t> (buckets_x) +
+                                   static_cast<std::size_t> (bx)];
+        meters_t best = far;
+        SurfaceElevation height = above_all;
+        for (const SegmentRef& ref : list) {
+          const Road& road = network.roads[ref.road];
+          const plan_displacement_t start =
+            minimum_image (road.points[ref.seg - 1] - at, period);
+          const plan_displacement_t step =
+            road.points[ref.seg] - road.points[ref.seg - 1];
+          const blend_weight_t t = nearest_along (start, step);
+          const meters_t distance =
+            hypot (start + step * t.numerical_value_in (one));
+          if (distance < best) {
+            best = distance;
+            height = lerp (road.heights[ref.seg - 1], road.heights[ref.seg], t);
+          }
+        }
+        return best <= reach ? height : above_all;
+      }
+    };
 
     // How near a road's line passes a point.
     meters_t
@@ -467,6 +603,13 @@ namespace moppe::terrain {
         claim_index[c.cell] = 0;
       claims.clear ();
       std::vector<std::vector<meters_t>> road_along (network.roads.size ());
+      const meters_t grid_spacing =
+        std::max (ground.spacing_x, ground.spacing_z);
+      const meters_t formation_width = std::max (tread, 1.01f * grid_spacing);
+      const meters_t end_junction_reach =
+        std::max (formation_width + 1.5f * u::m, 6.0f * u::m);
+      const meters_t cross_junction_reach = formation_width;
+      EarlierRoadIndex earlier_roads (period, end_junction_reach + 2.0f * u::m);
       // The profiles, in order.
       for (std::size_t r = 0; r < network.roads.size (); ++r) {
         Road& road = network.roads[r];
@@ -701,16 +844,21 @@ namespace moppe::terrain {
             { static_cast<std::uint32_t> (lowest), natural[lowest], diameter });
           i = j + 1;
         }
-        for (const std::size_t end : { std::size_t { 0 }, n - 1 })
-          for (std::size_t earlier = 0; earlier < r; ++earlier)
-            if (network.roads[earlier].kind == Road::Kind::Road) {
-              const SurfaceElevation height = height_on (
-                network.roads[earlier], road.points[end], period, 2.0f * u::m);
-              if (finite (height)) {
-                pins[end] = height;
-                break;
-              }
-            }
+        // Pin every endpoint junction and any interior crossing/overlap where
+        // this road enters an earlier built road's formation so intersecting
+        // roads meet flush with zero vertical cliff step.
+        std::vector<SurfaceElevation> junction_pins (n, above_all);
+        if (r > 0) {
+          for (std::size_t i = 0; i < n; ++i) {
+            const bool is_end = (i == 0 || i + 1 == n);
+            const meters_t reach =
+              is_end ? end_junction_reach : cross_junction_reach;
+            const SurfaceElevation height =
+              earlier_roads.nearest_height (network, road.points[i], reach);
+            if (finite (height))
+              junction_pins[i] = height;
+          }
+        }
         // The loop's ends are one point, sharing any pin.
         if (road.loop && n >= 2) {
           if (finite (pins[0]) && finite (pins[n - 1]))
@@ -719,6 +867,13 @@ namespace moppe::terrain {
             pins[n - 1] = pins[0];
           else if (finite (pins[n - 1]))
             pins[0] = pins[n - 1];
+          if (finite (junction_pins[0]) && finite (junction_pins[n - 1]))
+            junction_pins[0] = junction_pins[n - 1] =
+              midpoint (junction_pins[0], junction_pins[n - 1]);
+          else if (finite (junction_pins[0]))
+            junction_pins[n - 1] = junction_pins[0];
+          else if (finite (junction_pins[n - 1]))
+            junction_pins[0] = junction_pins[n - 1];
         }
         // The tread keeps a freeboard over standing water beside it too: a
         // lake a few metres off, behind a bank no higher than the road, is
@@ -770,33 +925,63 @@ namespace moppe::terrain {
           }
         }
         // A turning place is level, and so is the road for the pad's length
-        // before it.
-        for (const bool back : { false, true }) {
-          if (!turns[r][back ? 1 : 0] || n < 3)
-            continue;
-          const std::array<std::size_t, 3> last =
-            back ? std::array<std::size_t, 3> { n - 1, n - 2, n - 3 }
-                 : std::array<std::size_t, 3> { 0, 1, 2 };
-          SurfaceElevation level = below_all;
-          for (const std::size_t k : last)
-            if (finite (pins[k]))
-              level = std::max (level, pins[k]);
-          if (!finite (level)) {
-            level = SurfaceElevation ((natural[last[0]].delta_from_zero () +
-                                       natural[last[1]].delta_from_zero () +
-                                       natural[last[2]].delta_from_zero ()) /
-                                      3.0f);
-            for (const std::size_t k : last)
-              level = std::max (level, floors[k]);
+        // before it. Clamp its level into the feasible cone of the road's hard
+        // pins (junctions, bridges, culverts) so a high hillside dead end
+        // yields cleanly instead of pulling a road junction off its meeting
+        // road and slicing a vertical cliff across the intersection.
+        if ((turns[r][0] || turns[r][1]) && n >= 3) {
+          std::vector<SurfaceElevation> hard_lo (n, below_all);
+          std::vector<SurfaceElevation> hard_hi (n, above_all);
+          bool any_hard = false;
+          for (std::size_t i = 0; i < n; ++i) {
+            if (finite (junction_pins[i])) {
+              hard_lo[i] = hard_hi[i] = junction_pins[i];
+              any_hard = true;
+            } else if (finite (pins[i])) {
+              hard_lo[i] = hard_hi[i] = std::max (pins[i], floors[i]);
+              any_hard = true;
+            }
           }
-          for (const std::size_t k : last)
-            if (!finite (pins[k]))
-              pins[k] = level;
+          if (any_hard)
+            cones (
+              along, hard_lo, hard_hi, parameters.maximum_grade, road.loop);
+          for (const bool back : { false, true }) {
+            if (!turns[r][back ? 1 : 0])
+              continue;
+            const std::array<std::size_t, 3> last =
+              back ? std::array<std::size_t, 3> { n - 1, n - 2, n - 3 }
+                   : std::array<std::size_t, 3> { 0, 1, 2 };
+            SurfaceElevation level = below_all;
+            for (const std::size_t k : last)
+              if (finite (pins[k]))
+                level = std::max (level, pins[k]);
+            if (!finite (level)) {
+              level = SurfaceElevation ((natural[last[0]].delta_from_zero () +
+                                         natural[last[1]].delta_from_zero () +
+                                         natural[last[2]].delta_from_zero ()) /
+                                        3.0f);
+              for (const std::size_t k : last)
+                level = std::max (level, floors[k]);
+            }
+            if (any_hard) {
+              SurfaceElevation lo = below_all;
+              SurfaceElevation hi = above_all;
+              for (const std::size_t k : last) {
+                lo = std::max (lo, hard_lo[k]);
+                hi = std::min (hi, hard_hi[k]);
+              }
+              level = lo <= hi ? std::clamp (level, lo, hi) : midpoint (lo, hi);
+            }
+            for (const std::size_t k : last)
+              if (!finite (pins[k]) && !finite (junction_pins[k]))
+                pins[k] = level;
+          }
         }
         if (road.loop && n >= 2)
           floors[0] = floors[n - 1] = std::max (floors[0], floors[n - 1]);
-        road.heights =
-          solve_profile (along, natural, pins, floors, parameters, road.loop);
+        road.heights = solve_profile (
+          along, natural, pins, junction_pins, floors, parameters, road.loop);
+        earlier_roads.add_road (static_cast<std::uint32_t> (r), road);
         for (std::size_t i = 1; i < n; ++i) {
           ++result.points;
           if (abs (road.heights[i] - road.heights[i - 1]) >

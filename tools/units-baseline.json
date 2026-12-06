@@ -90,25 +90,25 @@
       "escapes": 370
     },
     "Roads & trails": {
-      "share": 90.5,
+      "share": 90.7,
       "files": 10,
-      "typed": 1355,
+      "typed": 1383,
       "raw_float": 113,
       "raw_vector": 29,
-      "escapes": 200
+      "escapes": 208
     },
     "Terrain & world generation": {
       "share": 92.7,
       "files": 58,
-      "typed": 2369,
+      "typed": 2372,
       "raw_float": 143,
       "raw_vector": 44,
-      "escapes": 730
+      "escapes": 731
     },
     "Tests": {
-      "share": 50.2,
+      "share": 50.3,
       "files": 93,
-      "typed": 1073,
+      "typed": 1081,
       "raw_float": 859,
       "raw_vector": 207,
       "escapes": 1670

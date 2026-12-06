@@ -985,3 +985,77 @@ MOPPE_TEST (road_surface_spatial_queries_find_local_bridges_and_guardrails) {
     MOPPE_CHECK (std::fabs (plan_value (post.at).z () - 800.0f) < 10.0f);
   }
 }
+
+// A steep hillside dead-end spur crossing one earlier road to join another
+// yields its turning pad cleanly instead of pulling its junction elevation
+// off either intersecting road and carving a vertical cliff across them.
+MOPPE_TEST (road_junctions_stay_flush_across_steep_spurs_and_crossings) {
+  constexpr std::size_t side = 128;
+  constexpr moppe::meters_t step = 4.0f * u::m;
+  constexpr moppe::meters_t valley = 50.0f * u::m;
+  constexpr moppe::meters_t hill_start = 260.0f * u::m;
+  constexpr moppe::grade_t hill_grade = 0.18f * moppe::grade[mp_units::one];
+  // Flat valley at 50 m for z <= 260, rising steeply at 18% toward south
+  // (z > 260) up to ~74 m at z = 392.
+  const TerrainDomain domain (side, side, step, step);
+  ElevationMap terrain (domain);
+  auto& terrain_heights = spatial::get<surface_elevation> (terrain);
+  for (std::size_t z = 0; z < side; ++z) {
+    const moppe::meters_t z_m = static_cast<float> (z) * step;
+    const moppe::meters_t rise = std::max<moppe::meters_t> (
+      0.0f * u::m,
+      quantity_cast<mp_units::isq::length> ((z_m - hill_start) * hill_grade));
+    const SurfaceElevation h = surface_elevation_point (valley + rise);
+    for (std::size_t x = 0; x < side; ++x)
+      terrain_heights[z * side + x] = h;
+  }
+  const FloodField flood =
+    analyze_standing_water (terrain, surface_elevation_point (0.0f * u::m));
+  const DrainageGraph drainage = analyze_drainage (terrain);
+
+  RoadNetwork network;
+  // Road 0: west-east road at z = 256 (elevation ~50 m).
+  Road east_west { .kind = Road::Kind::Road };
+  for (int x = 120; x <= 380; x += 4)
+    east_west.points.push_back (plan_position (static_cast<float> (x), 256.0f));
+  // Road 1: second west-east road at z = 248 (8 m north of Road 0, ~50 m).
+  Road parallel { .kind = Road::Kind::Road };
+  for (int x = 120; x <= 380; x += 4)
+    parallel.points.push_back (plan_position (static_cast<float> (x), 248.0f));
+  // Road 2: steep 144 m spur descending north from a dead-end turning pad on
+  // the 74 m hillside (z = 392) straight across Road 0 (z = 256) to end at
+  // Road 1 (z = 248).
+  Road spur { .kind = Road::Kind::Road };
+  for (int z = 392; z >= 248; z -= 4)
+    spur.points.push_back (plan_position (256.0f, static_cast<float> (z)));
+  network.roads = { east_west, parallel, spur };
+
+  RoadFormation parameters;
+  parameters.culvert_area = 1.0e12f * mp_units::si::metre * mp_units::si::metre;
+  parameters.bridge_area = 1.0e12f * mp_units::si::metre * mp_units::si::metre;
+  const RoadFormationResult built = form_roads (terrain.domain (),
+                                                elevations (terrain),
+                                                network,
+                                                flood,
+                                                drainage,
+                                                parameters);
+  const Road& r0 = network.roads[0];
+  const Road& r1 = network.roads[1];
+  const Road& r2 = network.roads[2];
+  // Crossing Road 0 at z = 256 (index 34) and ending on Road 1 at z = 248
+  // (index 36) both match the earlier roads to within a centimetre, with no
+  // vertical cliff pillar between z = 248 and z = 256.
+  const std::size_t cross_i = 34;
+  const std::size_t end_i = r2.points.size () - 1;
+  MOPPE_CHECK (abs (r2.heights[cross_i] - r0.heights[34]) < 0.02f * u::m);
+  MOPPE_CHECK (abs (r2.heights[end_i] - r1.heights[34]) < 0.02f * u::m);
+  MOPPE_CHECK (abs (r2.heights[cross_i + 1] - r0.heights[34]) < 0.10f * u::m);
+  // Formed ground across the whole junction block stays flush (no monolith).
+  for (std::size_t z = 61; z <= 65; ++z)
+    for (std::size_t x = 62; x <= 66; ++x)
+      MOPPE_CHECK (abs (built.heights[z * side + x] - elevation (50.0f)) <
+                   0.50f * u::m);
+  // Dead-end turning pad at z = 392 yielded to the 10% cone and stayed flat.
+  MOPPE_CHECK (abs (r2.heights[0] - r2.heights[2]) < 0.05f * u::m);
+  MOPPE_CHECK (built.steep_points == 0);
+}
