@@ -1869,7 +1869,7 @@ namespace moppe {
             m_chart_reach * 1.02f <=
           0.5f * chart.local_span;
       const proportion_t light =
-        0.62f * proportion[one] + 0.38f * clamp01 (chart.daylight);
+        0.72f * proportion[one] + 0.28f * clamp01 (chart.daylight);
       dl.set_texture (use_local ? chart.local_picture : chart.picture);
       dl.color (light.numerical_value_in (one) *
                   (0.90f + 0.10f * chart.daylight.numerical_value_in (one)),

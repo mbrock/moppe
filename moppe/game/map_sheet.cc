@@ -20,9 +20,13 @@ namespace moppe::game {
     // How many points of the sheet a metre of the country takes.
     using points_per_metre_t = quantity<display_point / si::metre, float>;
 
-    constexpr DisplayColor map_paper { 0.955f, 0.940f, 0.895f };
-    constexpr DisplayColor map_ink { 0.105f, 0.100f, 0.095f };
-    constexpr DisplayColor height_ink { 0.130f, 0.085f, 0.050f };
+    constexpr DisplayColor map_paper { 0.948f, 0.932f, 0.886f };
+    constexpr DisplayColor paper_trim { 0.720f, 0.690f, 0.620f };
+    constexpr DisplayColor map_ink { 0.115f, 0.110f, 0.105f };
+    constexpr DisplayColor muted_ink { 0.300f, 0.280f, 0.245f };
+    constexpr DisplayColor height_ink { 0.220f, 0.140f, 0.085f };
+    constexpr DisplayColor hydro_ink { 0.055f, 0.225f, 0.455f };
+    constexpr DisplayColor compass_north { 0.680f, 0.145f, 0.115f };
     constexpr DisplayColor sheet_white { 1.0f, 1.0f, 1.0f };
 
     const opacity_t solid = 1.0f * opacity[one];
@@ -136,8 +140,168 @@ namespace moppe::game {
       return s;
     }
 
-    // Words over the map, on a glow of map_paper so the line work under them
-    // does not run through the letters.
+    void ring (render::DrawList& dl,
+               points_t x,
+               points_t y,
+               points_t radius,
+               points_t width) {
+      const int sides = 32;
+      for (int side = 0; side < sides; ++side) {
+        const radians_t a = 2.0f * std::numbers::pi_v<float> *
+                            static_cast<float> (side) / sides * u::rad;
+        const radians_t b = 2.0f * std::numbers::pi_v<float> *
+                            static_cast<float> (side + 1) / sides * u::rad;
+        line (dl,
+              x + radius * std::cos (radians_value (a)),
+              y + radius * std::sin (radians_value (a)),
+              x + radius * std::cos (radians_value (b)),
+              y + radius * std::sin (radians_value (b)),
+              width);
+      }
+    }
+
+    // Draws one split-facet compass needle from `(cx, cy)` pointing along
+    // `angle` (0 = east, -pi/2 = north) with `tip` length and `waist` width.
+    void compass_needle (render::DrawList& dl,
+                         points_t cx,
+                         points_t cy,
+                         radians_t angle,
+                         points_t tip,
+                         points_t waist,
+                         DisplayColor dark_side,
+                         DisplayColor light_side) {
+      const float ca = std::cos (radians_value (angle));
+      const float sa = std::sin (radians_value (angle));
+      const float px = -sa;
+      const float py = ca;
+      const points_t tx = cx + tip * ca;
+      const points_t ty = cy + tip * sa;
+      const points_t lx = cx + waist * px;
+      const points_t ly = cy + waist * py;
+      const points_t rx = cx - waist * px;
+      const points_t ry = cy - waist * py;
+      set_ink (dl, dark_side, solid);
+      dl.begin (render::Prim::Triangles);
+      vertex (dl, cx, cy);
+      vertex (dl, tx, ty);
+      vertex (dl, lx, ly);
+      dl.end ();
+      set_ink (dl, light_side, solid);
+      dl.begin (render::Prim::Triangles);
+      vertex (dl, cx, cy);
+      vertex (dl, rx, ry);
+      vertex (dl, tx, ty);
+      dl.end ();
+      set_ink (dl, map_ink, 0.72f * opacity[one]);
+      line (dl, tx, ty, lx, ly, 0.65f * u::pt);
+      line (dl, tx, ty, rx, ry, 0.65f * u::pt);
+    }
+
+    // Engraved 8-point cartographic compass rose.
+    void draw_compass_rose (render::DrawList& dl,
+                            render::TextList& text,
+                            const render::Font* font,
+                            points_t cx,
+                            points_t cy,
+                            points_t radius) {
+      constexpr float pi = std::numbers::pi_v<float>;
+      const DisplayColor inter_dark { 0.360f, 0.340f, 0.310f };
+      const DisplayColor inter_light { 0.865f, 0.840f, 0.785f };
+      set_ink (dl, map_ink, 0.38f * opacity[one]);
+      ring (dl, cx, cy, 0.74f * radius, 0.70f * u::pt);
+      ring (dl, cx, cy, 0.62f * radius, 0.45f * u::pt);
+      // Intercardinal points (NE, SE, SW, NW) behind the cardinal star.
+      for (int k = 0; k < 4; ++k) {
+        const radians_t a =
+          (0.25f + 0.5f * static_cast<float> (k)) * pi * u::rad;
+        compass_needle (dl,
+                        cx,
+                        cy,
+                        a,
+                        0.68f * radius,
+                        0.15f * radius,
+                        inter_dark,
+                        inter_light);
+      }
+      // Cardinal star points (E, S, W, then prominent N).
+      for (int k = 0; k < 4; ++k) {
+        const radians_t a =
+          (-0.5f + 0.5f * static_cast<float> (k)) * pi * u::rad;
+        const bool north = k == 0;
+        compass_needle (dl,
+                        cx,
+                        cy,
+                        a,
+                        (north ? 1.08f : 0.92f) * radius,
+                        (north ? 0.24f : 0.20f) * radius,
+                        north ? compass_north : map_ink,
+                        map_paper);
+      }
+      set_ink (dl, map_ink, solid);
+      disc (dl, cx, cy, 1.4f * u::pt);
+      set_ink (dl, map_paper, solid);
+      disc (dl, cx, cy, 0.65f * u::pt);
+      if (font) {
+        const TextStyle n_style = style (8.0f * u::pt, map_ink);
+        const TextStyle c_style = style (6.6f * u::pt, muted_ink);
+        font->draw (text,
+                    points_value (cx),
+                    points_value (cy - 1.24f * radius),
+                    "N",
+                    n_style,
+                    TextAlign::Center);
+        font->draw (text,
+                    points_value (cx + 1.18f * radius),
+                    points_value (cy + 2.3f * u::pt),
+                    "E",
+                    c_style,
+                    TextAlign::Left);
+        font->draw (text,
+                    points_value (cx - 1.18f * radius),
+                    points_value (cy + 2.3f * u::pt),
+                    "W",
+                    c_style,
+                    TextAlign::Right);
+      }
+    }
+
+    // Standard cartographic representative fraction (e.g. "1 : 50 000") for a
+    // square map span printed at roughly 20 cm width.
+    std::string scale_fraction_words (meters_t span) {
+      const float raw = meters_value (span) / 0.20f;
+      constexpr int nice_rf[] = {
+        1000,  2500,   5000,   10000,  20000,  25000,
+        50000, 100000, 200000, 250000, 500000, 1000000
+      };
+      int best = nice_rf[0];
+      float best_err = std::fabs (std::log (raw / static_cast<float> (best)));
+      for (const int cand : nice_rf) {
+        const float err =
+          std::fabs (std::log (raw / static_cast<float> (cand)));
+        if (err < best_err) {
+          best_err = err;
+          best = cand;
+        }
+      }
+      const std::string digits = std::to_string (best);
+      std::string grouped;
+      for (std::size_t i = 0; i < digits.size (); ++i) {
+        if (i > 0 && (digits.size () - i) % 3 == 0)
+          grouped.push_back (' ');
+        grouped.push_back (digits[i]);
+      }
+      return "1 : " + grouped;
+    }
+
+    std::string grid_figure_words (int km, int period_km) {
+      const int wrapped = ((km % period_km) + period_km) % period_km;
+      if (period_km >= 10 && wrapped < 10)
+        return "0" + std::to_string (wrapped);
+      return std::to_string (wrapped);
+    }
+
+    // Words over the map, backed by a crisp cartographic paper halo so dark
+    // lettering reads effortlessly across sunlit snow, forest, and water.
     void label (render::TextList& text,
                 const render::Font& font,
                 points_t x,
@@ -145,14 +309,20 @@ namespace moppe::game {
                 const std::string& words,
                 const TextStyle& set,
                 TextAlign align = TextAlign::Left) {
-      const opacity_t glow_alpha = 0.85f * opacity[one];
-      TextStyle glow = set;
-      glow.red = map_paper.red;
-      glow.green = map_paper.green;
-      glow.blue = map_paper.blue;
-      glow.alpha = opacity_value (glow_alpha);
-      glow.softness = 5.0f;
-      font.draw (text, points_value (x), points_value (y), words, glow, align);
+      TextStyle outer = set;
+      outer.red = map_paper.red;
+      outer.green = map_paper.green;
+      outer.blue = map_paper.blue;
+      outer.alpha = 0.72f;
+      outer.softness = 4.6f;
+      font.draw (text, points_value (x), points_value (y), words, outer, align);
+      TextStyle core = set;
+      core.red = 0.985f;
+      core.green = 0.975f;
+      core.blue = 0.945f;
+      core.alpha = 0.96f;
+      core.softness = 2.0f;
+      font.draw (text, points_value (x), points_value (y), words, core, align);
       font.draw (text, points_value (x), points_value (y), words, set, align);
     }
 
@@ -557,26 +727,58 @@ namespace moppe::game {
     dl.lit (false);
     dl.fogged (false);
 
-    // The country dims behind the sheet, which casts a little shadow.
+    // The country dims behind the unfolded survey sheet, which lifts off the
+    // scene on a soft two-stage paper shadow.
     const DisplayColor black { 0.0f, 0.0f, 0.0f };
-    set_ink (dl, black, 0.42f * opacity[one]);
+    const points_t paper_r = paper_x + side + 2.0f * pad;
+    const points_t paper_b = paper_y + side + pad + footer;
+    set_ink (dl, black, 0.46f * opacity[one]);
     box (dl,
          -64.0f * u::pt,
          -64.0f * u::pt,
          width + 64.0f * u::pt,
          height + 64.0f * u::pt);
-    set_ink (dl, black, 0.30f * opacity[one]);
+    set_ink (dl, black, 0.18f * opacity[one]);
     box (dl,
-         paper_x + 3.0f * u::pt,
-         paper_y + 4.0f * u::pt,
-         paper_x + side + 2.0f * pad + 3.0f * u::pt,
-         paper_y + side + pad + footer + 4.0f * u::pt);
+         paper_x + 6.0f * u::pt,
+         paper_y + 8.0f * u::pt,
+         paper_r + 6.0f * u::pt,
+         paper_b + 8.0f * u::pt);
+    set_ink (dl, black, 0.28f * opacity[one]);
+    box (dl,
+         paper_x + 2.5f * u::pt,
+         paper_y + 3.5f * u::pt,
+         paper_r + 2.5f * u::pt,
+         paper_b + 3.5f * u::pt);
     set_ink (dl, map_paper, solid);
-    box (dl,
-         paper_x,
-         paper_y,
-         paper_x + side + 2.0f * pad,
-         paper_y + side + pad + footer);
+    box (dl, paper_x, paper_y, paper_r, paper_b);
+    // Archival paper edge trim rule.
+    const points_t trim_in = 3.0f * u::pt;
+    set_ink (dl, paper_trim, 0.70f * opacity[one]);
+    line (dl,
+          paper_x + trim_in,
+          paper_y + trim_in,
+          paper_r - trim_in,
+          paper_y + trim_in,
+          0.75f * u::pt);
+    line (dl,
+          paper_r - trim_in,
+          paper_y + trim_in,
+          paper_r - trim_in,
+          paper_b - trim_in,
+          0.75f * u::pt);
+    line (dl,
+          paper_r - trim_in,
+          paper_b - trim_in,
+          paper_x + trim_in,
+          paper_b - trim_in,
+          0.75f * u::pt);
+    line (dl,
+          paper_x + trim_in,
+          paper_b - trim_in,
+          paper_x + trim_in,
+          paper_y + trim_in,
+          0.75f * u::pt);
 
     // The painted sheet. Prefer the crisp local regional texture in Near view
     // when it covers the whole frame; otherwise tile the whole-world sheet.
@@ -650,15 +852,29 @@ namespace moppe::game {
       dl.set_texture (nullptr);
     }
 
-    // The neatline, and a tick where each kilometre line meets it.
-    const points_t neat = 1.2f * u::pt;
-    const points_t hair = 1.0f * u::pt;
-    const points_t tick = 4.0f * u::pt;
-    set_ink (dl, map_ink, solid);
-    line (dl, map_x, map_y, map_x + side, map_y, neat);
-    line (dl, map_x + side, map_y, map_x + side, map_y + side, neat);
-    line (dl, map_x + side, map_y + side, map_x, map_y + side, neat);
-    line (dl, map_x, map_y + side, map_x, map_y, neat);
+    // Ultra-subtle accordion fold creases across the unfolded field sheet.
+    const auto fold_v = [&] (points_t fx) {
+      set_ink (dl, black, 0.045f * opacity[one]);
+      box (dl, fx - 1.4f * u::pt, map_y, fx, map_y + side);
+      set_ink (dl, map_paper, 0.065f * opacity[one]);
+      box (dl, fx, map_y, fx + 1.2f * u::pt, map_y + side);
+    };
+    const auto fold_h = [&] (points_t fy) {
+      set_ink (dl, black, 0.042f * opacity[one]);
+      box (dl, map_x, fy - 1.3f * u::pt, map_x + side, fy);
+      set_ink (dl, map_paper, 0.060f * opacity[one]);
+      box (dl, map_x, fy, map_x + side, fy + 1.1f * u::pt);
+    };
+    fold_v (map_x + side * (1.0f / 3.0f));
+    fold_v (map_x + side * (2.0f / 3.0f));
+    fold_h (map_y + side * 0.5f);
+
+    // Classic graduated surveyor's border: inner neatline, outer frame,
+    // alternating dark/cream bar segments aligned to world grid intervals,
+    // and crisp easting/northing coordinate numerals along the margins.
+    const points_t neat = 1.0f * u::pt;
+    const points_t hair = 0.85f * u::pt;
+    const points_t border_w = 4.2f * u::pt;
     const int across_km = std::max (
       1, static_cast<int> (std::lround (ratio (period_x / kilometre))));
     const int down_km = std::max (
@@ -666,10 +882,82 @@ namespace moppe::game {
     int tick_step_km = 1;
     for (const int step_km : { 1, 2, 5, 10, 20 }) {
       tick_step_km = step_km;
-      if (static_cast<float> (step_km) * kilometre * scale >= 24.0f * u::pt)
+      if (static_cast<float> (step_km) * kilometre * scale >= 26.0f * u::pt)
         break;
     }
-    const TextStyle figure = style (9.5f * u::pt, map_ink);
+    const meters_t bar_step =
+      near ? 250.0f * u::m : static_cast<float> (tick_step_km) * kilometre;
+
+    // Graduated bars along top & bottom borders.
+    const int bx_start =
+      static_cast<int> (std::floor (ratio (west / bar_step)));
+    const int bx_end =
+      static_cast<int> (std::ceil (ratio ((west + span) / bar_step)));
+    for (int i = bx_start; i < bx_end; ++i) {
+      if ((i & 1) != 0)
+        continue;
+      const points_t xa =
+        std::clamp (map_x + (static_cast<float> (i) * bar_step - west) * scale,
+                    map_x,
+                    map_x + side);
+      const points_t xb = std::clamp (
+        map_x + (static_cast<float> (i + 1) * bar_step - west) * scale,
+        map_x,
+        map_x + side);
+      if (xb - xa < 0.5f * u::pt)
+        continue;
+      set_ink (dl, map_ink, 0.86f * opacity[one]);
+      box (dl, xa, map_y - border_w, xb, map_y);
+      box (dl, xa, map_y + side, xb, map_y + side + border_w);
+    }
+    // Graduated bars along left & right borders.
+    const int bz_start =
+      static_cast<int> (std::floor (ratio (north / bar_step)));
+    const int bz_end =
+      static_cast<int> (std::ceil (ratio ((north + span_z) / bar_step)));
+    for (int i = bz_start; i < bz_end; ++i) {
+      if ((i & 1) != 0)
+        continue;
+      const points_t ya =
+        std::clamp (map_y + (static_cast<float> (i) * bar_step - north) * scale,
+                    map_y,
+                    map_y + side);
+      const points_t yb = std::clamp (
+        map_y + (static_cast<float> (i + 1) * bar_step - north) * scale,
+        map_y,
+        map_y + side);
+      if (yb - ya < 0.5f * u::pt)
+        continue;
+      set_ink (dl, map_ink, 0.86f * opacity[one]);
+      box (dl, map_x - border_w, ya, map_x, yb);
+      box (dl, map_x + side, ya, map_x + side + border_w, yb);
+    }
+    // Corner anchor squares & double neatline rules.
+    set_ink (dl, map_ink, solid);
+    box (dl, map_x - border_w, map_y - border_w, map_x, map_y);
+    box (dl, map_x + side, map_y - border_w, map_x + side + border_w, map_y);
+    box (dl, map_x - border_w, map_y + side, map_x, map_y + side + border_w);
+    box (dl,
+         map_x + side,
+         map_y + side,
+         map_x + side + border_w,
+         map_y + side + border_w);
+    const auto frame_rect =
+      [&] (points_t x0, points_t y0, points_t x1, points_t y1, points_t w) {
+        line (dl, x0, y0, x1, y0, w);
+        line (dl, x1, y0, x1, y1, w);
+        line (dl, x1, y1, x0, y1, w);
+        line (dl, x0, y1, x0, y0, w);
+      };
+    frame_rect (map_x, map_y, map_x + side, map_y + side, neat);
+    frame_rect (map_x - border_w,
+                map_y - border_w,
+                map_x + side + border_w,
+                map_y + side + border_w,
+                neat);
+
+    const TextStyle figure = style (8.6f * u::pt, map_ink);
+    const points_t outer_tick = 2.6f * u::pt;
     const int first_kx =
       static_cast<int> (std::ceil (
         ratio (west / (static_cast<float> (tick_step_km) * kilometre)))) *
@@ -681,13 +969,18 @@ namespace moppe::game {
         map_x + (static_cast<float> (k) * 1000.0f * u::m - west) * scale;
       if (x < map_x + 8.0f * u::pt || x > map_x + side - 8.0f * u::pt)
         continue;
-      line (dl, x, map_y - tick, x, map_y, hair);
-      line (dl, x, map_y + side, x, map_y + side + tick, hair);
+      line (dl, x, map_y - border_w - outer_tick, x, map_y - border_w, hair);
+      line (dl,
+            x,
+            map_y + side + border_w,
+            x,
+            map_y + side + border_w + outer_tick,
+            hair);
       if (font)
         font->draw (text,
                     points_value (x),
-                    points_value (map_y - 8.0f * u::pt),
-                    std::to_string (((k % across_km) + across_km) % across_km),
+                    points_value (map_y - border_w - 5.2f * u::pt),
+                    grid_figure_words (k, across_km),
                     figure,
                     TextAlign::Center);
     }
@@ -702,18 +995,32 @@ namespace moppe::game {
         map_y + (static_cast<float> (k) * 1000.0f * u::m - north) * scale;
       if (y < map_y + 8.0f * u::pt || y > map_y + side - 8.0f * u::pt)
         continue;
-      line (dl, map_x - tick, y, map_x, y, hair);
-      line (dl, map_x + side, y, map_x + side + tick, y, hair);
-      if (font)
+      line (dl, map_x - border_w - outer_tick, y, map_x - border_w, y, hair);
+      line (dl,
+            map_x + side + border_w,
+            y,
+            map_x + side + border_w + outer_tick,
+            y,
+            hair);
+      if (font) {
+        const std::string num = grid_figure_words (k, down_km);
         font->draw (text,
-                    points_value (map_x - 8.0f * u::pt),
-                    points_value (y + 3.4f * u::pt),
-                    std::to_string (((k % down_km) + down_km) % down_km),
+                    points_value (map_x - border_w - 5.2f * u::pt),
+                    points_value (y + 3.0f * u::pt),
+                    num,
                     figure,
                     TextAlign::Right);
+        font->draw (text,
+                    points_value (map_x + side + border_w + 5.2f * u::pt),
+                    points_value (y + 3.0f * u::pt),
+                    num,
+                    figure,
+                    TextAlign::Left);
+      }
     }
 
-    // Tops: a dot now, their heights later, where the names leave room.
+    // Tops: crisp triangulation triangle + spot dot now, elevation numerals
+    // placed later wherever names leave room.
     struct Top {
       points_t x, y;
       std::string words;
@@ -728,21 +1035,36 @@ namespace moppe::game {
           x > map_x + side - 30.0f * u::pt || y < map_y + 10.0f * u::pt ||
           y > map_y + side - 6.0f * u::pt)
         continue;
+      const points_t tr = 3.0f * u::pt;
+      set_ink (dl, map_paper, 0.72f * opacity[one]);
+      disc (dl, x, y, 2.8f * u::pt);
       set_ink (dl, height_ink, solid);
-      disc (dl, x, y, 1.6f * u::pt);
+      line (dl, x, y - tr, x - 0.87f * tr, y + 0.55f * tr, 0.85f * u::pt);
+      line (dl,
+            x - 0.87f * tr,
+            y + 0.55f * tr,
+            x + 0.87f * tr,
+            y + 0.55f * tr,
+            0.85f * u::pt);
+      line (dl, x + 0.87f * tr, y + 0.55f * tr, x, y - tr, 0.85f * u::pt);
+      disc (dl, x, y + 0.1f * u::pt, 0.9f * u::pt);
       const int metres = static_cast<int> (
         std::lround (top.above_sea.numerical_value_in (u::m)));
       tops.push_back ({ x, y, std::to_string (metres) });
     }
 
-    // What is on the sheet, the most important drawn last so that
-    // nothing covers it; each symbol is kept as a box in points.
+    // What is on the sheet, the most important drawn last so that nothing
+    // covers it. Idle vehicles parked inside the trailhead fleet depot are
+    // omitted on Whole view and shown as tidy dots without a label stack in
+    // Near view (hovering reveals any machine's name).
     struct Placed {
       points_t x, y;
       const Mark* mark;
     };
     std::vector<Placed> placed;
     for (const Mark& mark : marks) {
+      if (!near && mark.at_depot)
+        continue;
       points_t x, y;
       if (place (terrain::plan (mark.position), x, y))
         placed.push_back ({ x, y, &mark });
@@ -750,22 +1072,22 @@ namespace moppe::game {
     std::ranges::stable_sort (placed, std::greater<> {}, [] (const Placed& p) {
       return rank (*p.mark);
     });
-    const points_t symbol_half = 7.0f * u::pt;
+    const points_t symbol_half = 6.5f * u::pt;
+    const scale_factor_t base_scale =
+      (near ? 0.95f : 0.88f) * scale_factor[one];
     std::vector<Box> symbols;
     for (const Placed& p : placed) {
-      symbol (dl, *p.mark, p.x, p.y, 1.0f * scale_factor[one]);
-      symbols.push_back ({ p.x - symbol_half,
-                           p.y - symbol_half,
-                           p.x + symbol_half,
-                           p.y + symbol_half });
+      const scale_factor_t s =
+        p.mark->at_depot ? 0.65f * scale_factor[one] : base_scale;
+      symbol (dl, *p.mark, p.x, p.y, s);
+      const points_t half = p.mark->at_depot ? 3.5f * u::pt : symbol_half;
+      symbols.push_back ({ p.x - half, p.y - half, p.x + half, p.y + half });
     }
     if (!font)
       return;
 
-    // Names. Marks whose symbols run together at this scale -- the
-    // machines at the trailhead, the boat and the Caddy at the landing --
-    // share one label listing them, each line led by its symbol, so the
-    // reader can tell which of the huddle is which.
+    // Names. Marks whose symbols run together at this scale share one compact
+    // label listing them (capped to keep the terrain clear).
     std::vector<std::vector<std::size_t>> groups;
     {
       std::vector<std::size_t> of (placed.size ());
@@ -776,9 +1098,12 @@ namespace moppe::game {
           i = of[i] = of[of[i]];
         return i;
       };
-      // A stop is named only near to; the whole sheet has too many.
+      // Stops are named only near to; depot-parked machines stay clean dots
+      // (their names appear on hover) so the trailhead never stacks 20 lines.
       const auto named = [near] (const Mark& mark) {
-        return mark.name[0] && (near || mark.kind != Mark::Kind::BusStop);
+        if (!mark.name[0] || mark.at_depot)
+          return false;
+        return near || mark.kind != Mark::Kind::BusStop;
       };
       for (std::size_t i = 0; i < placed.size (); ++i)
         for (std::size_t j = i + 1; j < placed.size (); ++j)
@@ -807,40 +1132,55 @@ namespace moppe::game {
     // leader line. A machine's name that can only go over another name
     // is left out: its symbol still shows.
     const auto words_of = [&] (const Mark& mark) {
-      // Places are named in the water's blue, sanctuaries in their own
-      // ink.
+      // Water places in hydrographic blue, sanctuaries in tracked burgundy,
+      // landmarks and machines in crisp charcoal.
       return mark.named ()
-               ? style (11.0f * u::pt,
+               ? style (10.5f * u::pt,
                         mark.place == terrain::RoadPlace::Kind::Sanctuary
                           ? mark.colour
-                          : DisplayColor (0.04f, 0.18f, 0.42f),
-                        0.04f * proportion[one])
-               : style (10.5f * u::pt, map_ink, 0.02f * proportion[one]);
+                          : hydro_ink,
+                        (mark.place == terrain::RoadPlace::Kind::Sanctuary
+                           ? 0.08f
+                           : 0.05f) *
+                          proportion[one])
+               : style (9.8f * u::pt, map_ink, 0.02f * proportion[one]);
     };
     const auto meets = [] (const Box& a, const Box& b) {
       return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
     };
-    const points_t inset = 2.0f * u::pt;
+    const points_t inset = 3.0f * u::pt;
     const Box sheet {
       map_x + inset, map_y + inset, map_x + side - inset, map_y + side - inset
     };
     const points_t edge = 1.0f * u::pt;
+    constexpr std::size_t max_group_lines = 5;
     // Placing a label is scored by what it covers; the cheapest wins.
     const float nowhere = 1e9f;
     std::vector<Box> set;
     for (const auto& group : groups) {
+      const bool clipped = group.size () > max_group_lines;
+      const std::size_t shown = clipped ? max_group_lines : group.size ();
+      const std::size_t extra = clipped ? group.size () - shown : 0;
+      const std::string extra_words =
+        clipped ? "+ " + std::to_string (extra) + " more" : std::string ();
+      const TextStyle extra_style = style (8.6f * u::pt, muted_ink);
       const bool list = group.size () > 1;
-      const points_t line_height = 12.5f * u::pt;
-      const points_t indent = list ? 12.0f * u::pt : 0.0f * u::pt;
+      const points_t line_height = 11.8f * u::pt;
+      const points_t indent = list ? 11.5f * u::pt : 0.0f * u::pt;
       points_t w = 0.0f * u::pt;
-      for (std::size_t i : group)
+      for (std::size_t idx = 0; idx < shown; ++idx) {
+        const std::size_t i = group[idx];
         w = std::max (
           w,
           font->measure (placed[i].mark->name, words_of (*placed[i].mark)) *
             u::pt);
+      }
+      if (clipped)
+        w = std::max (w, font->measure (extra_words, extra_style) * u::pt);
       w += indent;
+      const std::size_t line_count = shown + (clipped ? 1u : 0u);
       const points_t h =
-        line_height * static_cast<float> (group.size ()) - 1.0f * u::pt;
+        line_height * static_cast<float> (line_count) - 1.0f * u::pt;
       const points_t far = 1e9f * u::pt;
       const points_t reach = 5.0f * u::pt;
       Box around { far, far, -far, -far };
@@ -857,7 +1197,7 @@ namespace moppe::game {
       int ring_used = 0;
       for (int ring = 0; ring < 3; ++ring) {
         const points_t d =
-          3.0f * u::pt + 16.0f * static_cast<float> (ring) * u::pt;
+          3.5f * u::pt + 16.0f * static_cast<float> (ring) * u::pt;
         const points_t c = 0.7f * d + 1.0f * u::pt;
         const std::array<std::pair<points_t, points_t>, 8> corners { {
           { around[2] + d, cy - 0.5f * h },
@@ -914,24 +1254,24 @@ namespace moppe::game {
         const points_t r =
           0.5f * std::max (around[2] - around[0], around[3] - around[1]) +
           1.5f * u::pt;
-        set_ink (dl, map_paper, 0.8f * opacity[one]);
-        line (dl, cx + dx / n * r, cy + dy / n * r, lx, ly, 2.4f * u::pt);
-        set_ink (dl, map_ink, 0.75f * opacity[one]);
-        line (dl, cx + dx / n * r, cy + dy / n * r, lx, ly, 0.8f * u::pt);
+        set_ink (dl, map_paper, 0.85f * opacity[one]);
+        line (dl, cx + dx / n * r, cy + dy / n * r, lx, ly, 2.2f * u::pt);
+        set_ink (dl, map_ink, 0.78f * opacity[one]);
+        line (dl, cx + dx / n * r, cy + dy / n * r, lx, ly, 0.75f * u::pt);
       }
-      // Set toward the marks: flush right when the label is to their
-      // left.
+      // Set toward the marks: flush right when the label is to their left.
       const bool right = best[2] <= around[0] + 0.5f * u::pt;
-      points_t baseline = best[1] + 1.0f * u::pt + 9.0f * u::pt;
-      for (std::size_t i : group) {
+      points_t baseline = best[1] + 1.0f * u::pt + 8.6f * u::pt;
+      for (std::size_t idx = 0; idx < shown; ++idx) {
+        const std::size_t i = group[idx];
         const Mark& mark = *placed[i].mark;
         const TextStyle words = words_of (mark);
         if (list)
           symbol (dl,
                   mark,
-                  right ? best[2] - 5.5f * u::pt : best[0] + 5.5f * u::pt,
-                  baseline - 3.6f * u::pt,
-                  0.62f * scale_factor[one]);
+                  right ? best[2] - 5.2f * u::pt : best[0] + 5.2f * u::pt,
+                  baseline - 3.3f * u::pt,
+                  0.58f * scale_factor[one]);
         if (right)
           label (text,
                  *font,
@@ -949,14 +1289,31 @@ namespace moppe::game {
                  words);
         baseline += line_height;
       }
+      if (clipped) {
+        if (right)
+          label (text,
+                 *font,
+                 best[2] - 1.0f * u::pt - indent,
+                 baseline,
+                 extra_words,
+                 extra_style,
+                 TextAlign::Right);
+        else
+          label (text,
+                 *font,
+                 best[0] + 1.0f * u::pt + indent,
+                 baseline,
+                 extra_words,
+                 extra_style);
+      }
     }
 
     // The heights of tops, where they are clear of the names and marks.
     for (const Top& top : tops) {
       const Box box { top.x + 3.5f * u::pt,
-                      top.y - 6.5f * u::pt,
+                      top.y - 6.0f * u::pt,
                       top.x + 24.0f * u::pt,
-                      top.y + 5.0f * u::pt };
+                      top.y + 4.5f * u::pt };
       if (std::ranges::any_of (set,
                                [&] (const Box& b) { return meets (box, b); }) ||
           std::ranges::any_of (symbols,
@@ -965,97 +1322,161 @@ namespace moppe::game {
       label (text,
              *font,
              top.x + 4.5f * u::pt,
-             top.y + 3.4f * u::pt,
+             top.y + 3.0f * u::pt,
              top.words,
-             style (10.5f * u::pt, height_ink));
+             style (9.4f * u::pt, height_ink));
     }
 
-    // Under the map: what sheet this is, a scale, and north.
-    const points_t line_one = map_y + side + 24.0f * u::pt;
-    const points_t line_two = line_one + 17.0f * u::pt;
-    font->draw (text,
-                points_value (map_x),
-                points_value (line_one),
-                title,
-                style (15.0f * u::pt, map_ink, 0.14f * proportion[one]));
+    // ---- Survey sheet footer: title, colophon, legend, scale & compass ----
+    const points_t title_y = map_y + side + 20.5f * u::pt;
+    const points_t sub_y = map_y + side + 34.0f * u::pt;
+    const points_t leg_y = map_y + side + 47.0f * u::pt;
+    const TextStyle title_style =
+      style (13.6f * u::pt, map_ink, 0.13f * proportion[one]);
+    font->draw (
+      text, points_value (map_x), points_value (title_y), title, title_style);
+    const points_t title_w = font->measure (title, title_style) * u::pt;
+    const std::string sheet_tag = near ? "LOCAL SHEET" : "TOPOGRAPHIC SURVEY";
+    if (side >= 380.0f * u::pt)
+      font->draw (text,
+                  points_value (map_x + title_w + 10.0f * u::pt),
+                  points_value (title_y - 1.0f * u::pt),
+                  sheet_tag,
+                  style (7.8f * u::pt, muted_ink, 0.14f * proportion[one]));
+
     const std::string size_words =
       distance_words (period_x) == distance_words (period_z)
         ? std::to_string (across_km) + " × " + distance_words (period_z)
         : distance_words (period_x) + " × " + distance_words (period_z);
     font->draw (text,
                 points_value (map_x),
-                points_value (line_two),
+                points_value (sub_y),
                 size_words + "  ·  contours " +
                   std::to_string (static_cast<int> (
                     m_sheet.contour_interval.numerical_value_in (u::m))) +
                   " m  ·  right-click to teleport",
-                style (10.0f * u::pt, map_ink));
+                style (8.9f * u::pt, muted_ink));
 
-    // The scale: two lengths of a round number, the first halved.
+    // Compact horizontal map key in the lower-left footer margin.
+    if (side >= 420.0f * u::pt) {
+      points_t kx = map_x;
+      const points_t ky = leg_y - 2.6f * u::pt;
+      const TextStyle key_style = style (8.0f * u::pt, muted_ink);
+      const auto advance_key = [&] (const char* name) {
+        font->draw (
+          text, points_value (kx), points_value (leg_y), name, key_style);
+        kx += font->measure (name, key_style) * u::pt + 12.0f * u::pt;
+      };
+      // Road swatch.
+      set_ink (dl, DisplayColor (0.215f, 0.180f, 0.150f), solid);
+      line (dl, kx, ky, kx + 14.0f * u::pt, ky, 3.0f * u::pt);
+      set_ink (dl, DisplayColor (0.935f, 0.825f, 0.560f), solid);
+      line (dl, kx + 0.5f * u::pt, ky, kx + 13.5f * u::pt, ky, 1.8f * u::pt);
+      kx += 18.0f * u::pt;
+      advance_key ("Road");
+      // Trail swatch.
+      set_ink (dl, DisplayColor (0.805f, 0.145f, 0.115f), solid);
+      line (dl, kx, ky, kx + 4.5f * u::pt, ky, 1.5f * u::pt);
+      line (dl, kx + 7.5f * u::pt, ky, kx + 12.0f * u::pt, ky, 1.5f * u::pt);
+      kx += 16.0f * u::pt;
+      advance_key ("Trail");
+      // River swatch.
+      set_ink (dl, DisplayColor (0.125f, 0.385f, 0.700f), solid);
+      line (dl, kx, ky, kx + 12.0f * u::pt, ky, 1.6f * u::pt);
+      kx += 16.0f * u::pt;
+      advance_key ("River");
+      // Building swatch.
+      set_ink (dl, DisplayColor (0.440f, 0.165f, 0.120f), solid);
+      box (dl, kx, ky - 2.2f * u::pt, kx + 5.8f * u::pt, ky + 2.2f * u::pt);
+      kx += 9.5f * u::pt;
+      advance_key ("Building");
+      // Peak sanctuary swatch.
+      const points_t sx = kx + 3.0f * u::pt;
+      set_ink (dl, DisplayColor (0.560f, 0.120f, 0.160f), solid);
+      line (dl,
+            sx,
+            ky - 3.0f * u::pt,
+            sx - 2.8f * u::pt,
+            ky + 2.2f * u::pt,
+            1.0f * u::pt);
+      line (dl,
+            sx - 2.8f * u::pt,
+            ky + 2.2f * u::pt,
+            sx + 2.8f * u::pt,
+            ky + 2.2f * u::pt,
+            1.0f * u::pt);
+      line (dl,
+            sx + 2.8f * u::pt,
+            ky + 2.2f * u::pt,
+            sx,
+            ky - 3.0f * u::pt,
+            1.0f * u::pt);
+      kx += 9.5f * u::pt;
+      advance_key ("Peak");
+    }
+
+    // Checkerboard surveyor's scale bar + representative fraction.
     const meters_t nice[] = { 50.0f * u::m,   100.0f * u::m,  200.0f * u::m,
                               250.0f * u::m,  500.0f * u::m,  1000.0f * u::m,
                               2000.0f * u::m, 5000.0f * u::m, 10000.0f * u::m,
                               20000.0f * u::m };
     meters_t unit = nice[0];
     for (const meters_t candidate : nice)
-      if (2.0f * candidate <= 0.30f * span)
+      if (2.0f * candidate <= 0.27f * span)
         unit = candidate;
-    const points_t bar_right = map_x + side - 46.0f * u::pt;
+    const points_t rose_x = map_x + side - 18.0f * u::pt;
+    const points_t rose_y = map_y + side + 33.5f * u::pt;
+    const points_t bar_right = map_x + side - 66.0f * u::pt;
     const points_t bar_left = bar_right - 2.0f * unit * scale;
-    const points_t bar_y = line_one - 7.0f * u::pt;
-    const points_t bar_edge = 0.8f * u::pt;
+    const points_t bar_mid = bar_left + unit * scale;
+    const points_t bar_q = bar_left + 0.5f * unit * scale;
+    const points_t bar_y = map_y + side + 25.0f * u::pt;
+    const points_t bar_h = 4.4f * u::pt;
+    const points_t bar_half_y = bar_y + 0.5f * bar_h;
+    const points_t bar_edge = 0.75f * u::pt;
+
+    font->draw (text,
+                points_value (0.5f * (bar_left + bar_right)),
+                points_value (bar_y - 5.2f * u::pt),
+                "Scale  " + scale_fraction_words (span),
+                style (8.3f * u::pt, muted_ink, 0.04f * proportion[one]),
+                TextAlign::Center);
+
     set_ink (dl, map_ink, solid);
     box (dl,
          bar_left - bar_edge,
          bar_y - bar_edge,
          bar_right + bar_edge,
-         bar_y + 4.8f * u::pt);
+         bar_y + bar_h + bar_edge);
     set_ink (dl, map_paper, solid);
-    box (dl,
-         bar_left + 0.5f * unit * scale,
-         bar_y,
-         bar_left + unit * scale,
-         bar_y + 4.0f * u::pt);
-    box (dl,
-         bar_left + 1.5f * unit * scale,
-         bar_y,
-         bar_right,
-         bar_y + 4.0f * u::pt);
-    const TextStyle scale_figure = style (9.5f * u::pt, map_ink);
+    box (dl, bar_left, bar_y, bar_right, bar_y + bar_h);
+    // Alternating two-row checkerboard scale segments.
+    set_ink (dl, map_ink, solid);
+    box (dl, bar_left, bar_y, bar_q, bar_half_y);
+    box (dl, bar_q, bar_half_y, bar_mid, bar_y + bar_h);
+    box (dl, bar_mid, bar_y, bar_right, bar_half_y);
+    const TextStyle scale_figure = style (8.6f * u::pt, map_ink);
     font->draw (text,
                 points_value (bar_left),
-                points_value (line_two),
+                points_value (bar_y + bar_h + 11.5f * u::pt),
                 "0",
                 scale_figure,
                 TextAlign::Center);
     font->draw (text,
-                points_value (bar_left + unit * scale),
-                points_value (line_two),
+                points_value (bar_mid),
+                points_value (bar_y + bar_h + 11.5f * u::pt),
                 distance_words (unit),
                 scale_figure,
                 TextAlign::Center);
     font->draw (text,
                 points_value (bar_right),
-                points_value (line_two),
+                points_value (bar_y + bar_h + 11.5f * u::pt),
                 distance_words (2.0f * unit),
                 scale_figure,
                 TextAlign::Center);
 
-    const points_t north_x = map_x + side - 12.0f * u::pt;
-    set_ink (dl, map_ink, solid);
-    line (dl,
-          north_x,
-          line_two - 9.0f * u::pt,
-          north_x,
-          line_one - 10.0f * u::pt,
-          neat);
-    arrow (dl, north_x, line_one - 12.0f * u::pt, north_way, 7.0f * u::pt);
-    font->draw (text,
-                points_value (north_x),
-                points_value (line_two + 1.0f * u::pt),
-                "N",
-                style (10.0f * u::pt, map_ink),
-                TextAlign::Center);
+    // Engraved 8-point compass rose on the right.
+    draw_compass_rose (dl, text, font, rose_x, rose_y, 11.5f * u::pt);
 
     // Subtle cartographic target crosshair under the pointer when hovering
     // inside the map neatline.

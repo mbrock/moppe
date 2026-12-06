@@ -43,6 +43,21 @@ namespace moppe::game {
     terrain::ElevationChange highest_above_sea = 0.0f * u::m;
   };
 
+  // Optional built features (buildings, airstrip, launch pads, piers) drawn
+  // directly onto the relief sheet at scale.
+  struct MapStructures {
+    struct Footprint {
+      enum class Kind { Building, Runway, Pad, Pier };
+      plan_position_t center = plan_position (0.0f, 0.0f);
+      plan_direction_t forward = plan_unit_direction (Vec2 (0.0f, 1.0f));
+      meters_t half_width = 0.0f * u::m;
+      meters_t half_length = 0.0f * u::m;
+      Kind kind = Kind::Building;
+    };
+
+    std::vector<Footprint> footprints;
+  };
+
   // Paints the sheet `size` pixels square. The world is periodic, so the
   // picture tiles, and a view of it may be scrolled across its edge.
   [[nodiscard]] ReliefMap
@@ -53,7 +68,8 @@ namespace moppe::game {
                     const terrain::TrailNetwork& trails,
                     const terrain::RoadNetwork& roads,
                     terrain::SurfaceElevation sea_level,
-                    int size);
+                    int size,
+                    const MapStructures* structures = nullptr);
 
   // Paints a crisp local square sheet covering `[center - span/2, center +
   // span/2]` at `size` pixels square, sampling refined fine terrain when
@@ -71,7 +87,8 @@ namespace moppe::game {
     meters_t span,
     int size,
     terrain::ElevationChange highest_above_sea,
-    const terrain::FineTerrainCache* fine_terrain = nullptr);
+    const terrain::FineTerrainCache* fine_terrain = nullptr,
+    const MapStructures* structures = nullptr);
 }
 
 #endif

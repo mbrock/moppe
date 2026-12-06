@@ -53,6 +53,9 @@ namespace moppe::game {
       const char* name = "";
       // Which place, for a Place.
       terrain::RoadPlace::Kind place = terrain::RoadPlace::Kind::Trailhead;
+      // True when an idle parked machine sits inside the trailhead fleet depot;
+      // collapsed on Whole view and shown cleanly without a text stack in Near.
+      bool at_depot = false;
 
       // A place on the map rather than a thing, named in the sheet's
       // own lettering.

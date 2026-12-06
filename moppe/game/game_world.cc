@@ -459,7 +459,8 @@ namespace moppe {
       // The chart in the HUD's corner wants the map from the first frame of
       // play. Paint it before terrain upload so its temporary ink layers do
       // not overlap with Metal terrain texture staging.
-      m_heads_up.paint_map (r, generated_world ());
+      m_heads_up.paint_map (
+        r, generated_world (), &m_places.layout, &m_places.base);
       log_memory_phase ("activate.after_paint_map");
       log_memory_phase ("activate.before_upload_terrain");
       upload_world_terrain (r);

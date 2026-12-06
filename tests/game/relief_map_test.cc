@@ -149,3 +149,72 @@ MOPPE_TEST (relief_map_scales_stream_ink_threshold_on_macro_sheets) {
   MOPPE_CHECK (peak_blue_over_red (macro, 73) < 0);
   MOPPE_CHECK (peak_blue_over_red (macro, 188) > 40);
 }
+
+MOPPE_TEST (relief_map_paints_structure_footprints_deterministically) {
+  const meters_t side = 1000.0f * u::m;
+  const terrain::TerrainDomain domain (16, 16, side / 16.0f, side / 16.0f);
+  map::SurfaceGeometry surface (domain);
+  map::SurfaceReadings readings (domain);
+  const terrain::SurfaceElevation land =
+    terrain::surface_elevation_point (80.0f * u::m);
+  const terrain::SurfaceElevation sea =
+    terrain::surface_elevation_point (50.0f * u::m);
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (surface), land);
+  terrain::WaterSheets water (domain);
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (water), land);
+  terrain::RiverNetwork rivers;
+  terrain::TrailNetwork empty_trails { .domain = domain,
+                                       .use = terrain::TrailUseMap (domain) };
+
+  game::MapStructures structures;
+  structures.footprints.push_back ({
+    .center = plan_position (500.0f, 500.0f),
+    .forward = plan_unit_direction (Vec2 (0.0f, 1.0f)),
+    .half_width = 18.0f * u::m,
+    .half_length = 45.0f * u::m,
+    .kind = game::MapStructures::Footprint::Kind::Building,
+  });
+  structures.footprints.push_back ({
+    .center = plan_position (250.0f, 500.0f),
+    .forward = plan_unit_direction (Vec2 (1.0f, 0.0f)),
+    .half_width = 14.0f * u::m,
+    .half_length = 60.0f * u::m,
+    .kind = game::MapStructures::Footprint::Kind::Runway,
+  });
+
+  const game::ReliefMap plain = game::paint_relief_map (surface,
+                                                        readings,
+                                                        water,
+                                                        rivers,
+                                                        empty_trails,
+                                                        terrain::RoadNetwork {},
+                                                        sea,
+                                                        128);
+  const game::ReliefMap built = game::paint_relief_map (surface,
+                                                        readings,
+                                                        water,
+                                                        rivers,
+                                                        empty_trails,
+                                                        terrain::RoadNetwork {},
+                                                        sea,
+                                                        128,
+                                                        &structures);
+  const game::ReliefMap built_again =
+    game::paint_relief_map (surface,
+                            readings,
+                            water,
+                            rivers,
+                            empty_trails,
+                            terrain::RoadNetwork {},
+                            sea,
+                            128,
+                            &structures);
+  MOPPE_CHECK (built.rgba == built_again.rgba);
+  // The building at the centre paints its roof tint over the plain ground.
+  const std::size_t mid = (64u * 128u + 64u) * 4u;
+  MOPPE_CHECK (built.rgba[mid] != plain.rgba[mid] ||
+               built.rgba[mid + 1] != plain.rgba[mid + 1]);
+  // The tarmac runway west of centre darkens the ground there too.
+  const std::size_t rw = (64u * 128u + 32u) * 4u;
+  MOPPE_CHECK (built.rgba[rw + 1] < plain.rgba[rw + 1]);
+}

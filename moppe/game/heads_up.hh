@@ -73,7 +73,10 @@ namespace moppe::game {
 
     // Paints the map sheet of this world and uploads it: for the map
     // over the view (M) and the chart in the HUD's corner.
-    void paint_map (render::Renderer& r, const GeneratedWorld& world);
+    void paint_map (render::Renderer& r,
+                    const GeneratedWorld& world,
+                    const PlacesPlan* places = nullptr,
+                    const TrailheadBasePlan* base = nullptr);
 
     Hud hud;
     MapSheet map;

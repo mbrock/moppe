@@ -1126,7 +1126,116 @@ namespace moppe::game {
     state.reached_refused = basket.last_refused;
   }
 
-  void HeadsUp::paint_map (render::Renderer& r, const GeneratedWorld& world) {
+  namespace {
+    MapStructures collect_map_structures (const PlacesPlan* places,
+                                          const TrailheadBasePlan* base) {
+      MapStructures out;
+      const auto plan_dir = [] (direction_t d) {
+        const Vec3 v = direction_value (d);
+        const float n = std::hypot (v[0], v[2]);
+        return plan_unit_direction (n > 1e-5f ? Vec2 (v[0] / n, v[2] / n)
+                                              : Vec2 (0.0f, 1.0f));
+      };
+      const auto add_building = [&] (const Building& b) {
+        meters_t hw = 4.6f * u::m;
+        meters_t hl = 3.5f * u::m;
+        if (b.kind == Building::Kind::barn) {
+          hw = barn_inside_half_x + 0.5f * u::m;
+          hl = barn_inside_half_z + 0.5f * u::m;
+        } else if (b.kind == Building::Kind::mill) {
+          hw = 3.8f * u::m;
+          hl = 3.2f * u::m;
+        }
+        out.footprints.push_back ({
+          .center = plan (b.at),
+          .forward = plan_dir (b.forward),
+          .half_width = hw,
+          .half_length = hl,
+          .kind = MapStructures::Footprint::Kind::Building,
+        });
+      };
+      const auto add_jetty = [&] (const Jetty& j) {
+        if (j.length <= 0.0f * u::m)
+          return;
+        const plan_direction_t dir = plan_dir (j.out);
+        const plan_position_t mid =
+          plan (j.root) + along (dir, 0.5f * j.length);
+        out.footprints.push_back ({
+          .center = mid,
+          .forward = dir,
+          .half_width = std::max (j.half_width, 1.2f * u::m),
+          .half_length = 0.5f * j.length,
+          .kind = MapStructures::Footprint::Kind::Pier,
+        });
+      };
+      if (places) {
+        for (const Farm& farm : places->farms)
+          for (const Building& b : farm.buildings)
+            add_building (b);
+        if (places->landing)
+          add_jetty (places->landing->jetty);
+        for (const Jetty& stage : places->stages)
+          add_jetty (stage);
+      }
+      if (base) {
+        if (base->garage.valid)
+          out.footprints.push_back ({
+            .center = plan (base->garage.at),
+            .forward = plan_dir (base->garage.forward),
+            .half_width = garage_half_width,
+            .half_length = garage_half_depth,
+            .kind = MapStructures::Footprint::Kind::Building,
+          });
+        if (base->depot.valid) {
+          out.footprints.push_back ({
+            .center = plan (base->depot.centre),
+            .forward = plan_dir (base->depot.forward),
+            .half_width = depot_half_width,
+            .half_length = depot_half_depth,
+            .kind = MapStructures::Footprint::Kind::Building,
+          });
+          out.footprints.push_back ({
+            .center = plan (base->depot.launch_pad),
+            .half_width = 10.5f * u::m,
+            .half_length = 10.5f * u::m,
+            .kind = MapStructures::Footprint::Kind::Pad,
+          });
+          out.footprints.push_back ({
+            .center = plan (base->depot.nasa_pad),
+            .half_width = 14.5f * u::m,
+            .half_length = 14.5f * u::m,
+            .kind = MapStructures::Footprint::Kind::Pad,
+          });
+        }
+        if (base->house.valid)
+          add_building (base->house.building);
+        if (base->runway.valid) {
+          const plan_direction_t dir = plan_dir (base->runway.forward);
+          out.footprints.push_back ({
+            .center = plan (base->runway.start) +
+                      along (dir, 0.5f * base->runway.length),
+            .forward = dir,
+            .half_width = base->runway.half_width,
+            .half_length = 0.5f * base->runway.length,
+            .kind = MapStructures::Footprint::Kind::Runway,
+          });
+        }
+        if (base->helipad.valid)
+          out.footprints.push_back ({
+            .center = plan (base->helipad.at),
+            .half_width = base->helipad.radius,
+            .half_length = base->helipad.radius,
+            .kind = MapStructures::Footprint::Kind::Pad,
+          });
+      }
+      return out;
+    }
+  }
+
+  void HeadsUp::paint_map (render::Renderer& r,
+                           const GeneratedWorld& world,
+                           const PlacesPlan* places,
+                           const TrailheadBasePlan* base) {
     MOPPE_PROFILE_ZONE ("startup.paint_map");
 #ifdef __EMSCRIPTEN__
     // A browser's page has less to spare for one picture.
@@ -1135,6 +1244,7 @@ namespace moppe::game {
     const int limit = 4096;
 #endif
     const int size = std::min (limit, 2 * world.recipe ().resolution ());
+    const MapStructures structures = collect_map_structures (places, base);
     map.set (r,
              paint_relief_map (
                world.surface (),
@@ -1144,7 +1254,8 @@ namespace moppe::game {
                world.trails (),
                world.roads (),
                terrain::surface_elevation_point (world.params ().water_level),
-               size));
+               size,
+               &structures));
   }
 
   std::vector<MapSheet::Mark> HeadsUp::map_marks (const HudWorld& w) {
@@ -1152,6 +1263,20 @@ namespace moppe::game {
     const DisplayColor dark (0.09f, 0.09f, 0.10f);
     const auto on_map = [&] (const position_t& at) {
       return at.point_for (terrain::torus_origin, w.places.period);
+    };
+    const auto near_point =
+      [&] (const position_t& a, const position_t& b, meters_t limit) {
+        const plan_displacement_t d =
+          terrain::torus_offset (plan (a), plan (b), w.places.period);
+        return length (d) <= limit;
+      };
+    const auto parked_at_depot = [&] (const position_t& at) {
+      if (!w.base || !w.base->depot.valid)
+        return false;
+      return near_point (at, w.base->depot.centre, 115.0f * u::m) ||
+             near_point (at, w.home_base, 115.0f * u::m) ||
+             near_point (at, w.base->depot.launch_pad, 34.0f * u::m) ||
+             near_point (at, w.base->depot.nasa_pad, 34.0f * u::m);
     };
     std::vector<Mark> marks;
     const GameLogicState& logic = w.session.logic ();
@@ -1176,138 +1301,127 @@ namespace moppe::game {
           .colour = jacket_colour (peer.outfit, dark),
           .name = single_peer ? "companion" : outfit_name (peer.outfit) });
     }
+    const auto add_vehicle = [&] (Mark::Kind kind,
+                                  const position_t& pos,
+                                  DisplayColor colour,
+                                  const char* name) {
+      marks.push_back ({ .kind = kind,
+                         .position = on_map (pos),
+                         .colour = colour,
+                         .name = name,
+                         .at_depot = parked_at_depot (pos) });
+    };
     if (mode != Doing::driving (Machine::bike) && !w.session.can_drop_bike ())
-      marks.push_back ({ .kind = Mark::Kind::Bike,
-                         .position = on_map (w.session.bike ().position ()),
-                         .colour = dark,
-                         .name = "bike" });
+      add_vehicle (
+        Mark::Kind::Bike, w.session.bike ().position (), dark, "bike");
     if (mode != Doing::driving (Machine::jeep) && !w.session.jeep_in_pickup ())
-      marks.push_back ({ .kind = Mark::Kind::Jeep,
-                         .position = on_map (w.session.jeep ().position ()),
-                         .colour = dark,
-                         .name = "jeep" });
+      add_vehicle (
+        Mark::Kind::Jeep, w.session.jeep ().position (), dark, "jeep");
     if (mode != Doing::driving (Machine::tractor))
-      marks.push_back ({ .kind = Mark::Kind::Jeep,
-                         .position = on_map (w.session.tractor ().position ()),
-                         .colour = DisplayColor (0.70f, 0.12f, 0.08f),
-                         .name = "tractor" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.tractor ().position (),
+                   DisplayColor (0.70f, 0.12f, 0.08f),
+                   "tractor");
     if (mode != Doing::driving (Machine::caddy))
-      marks.push_back ({ .kind = Mark::Kind::Jeep,
-                         .position = on_map (w.session.caddy ().position ()),
-                         .colour = DisplayColor (0.22f, 0.50f, 0.45f),
-                         .name = "Caddy" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.caddy ().position (),
+                   DisplayColor (0.22f, 0.50f, 0.45f),
+                   "Caddy");
     if (mode != Doing::driving (Machine::mountain_bike))
-      marks.push_back (
-        { .kind = Mark::Kind::Bike,
-          .position = on_map (w.session.mountain_bike ().position ()),
-          .colour = DisplayColor (0.06f, 0.30f, 0.22f),
-          .name = "mountainbike" });
+      add_vehicle (Mark::Kind::Bike,
+                   w.session.mountain_bike ().position (),
+                   DisplayColor (0.06f, 0.30f, 0.22f),
+                   "mountainbike");
     if (mode != Doing::driving (Machine::long_john))
-      marks.push_back (
-        { .kind = Mark::Kind::Bike,
-          .position = on_map (w.session.long_john ().position ()),
-          .colour = DisplayColor (0.58f, 0.575f, 0.57f),
-          .name = "Long John" });
+      add_vehicle (Mark::Kind::Bike,
+                   w.session.long_john ().position (),
+                   DisplayColor (0.58f, 0.575f, 0.57f),
+                   "Long John");
     if (mode != Doing::driving (Machine::helicopter))
-      marks.push_back (
-        { .kind = Mark::Kind::Jeep,
-          .position = on_map (w.session.helicopter ().position ()),
-          .colour = DisplayColor (0.20f, 0.30f, 0.20f),
-          .name = "helicopter" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.helicopter ().position (),
+                   DisplayColor (0.20f, 0.30f, 0.20f),
+                   "helicopter");
     if (mode != Doing::driving (Machine::boat))
-      marks.push_back ({ .kind = Mark::Kind::Jeep,
-                         .position = on_map (w.session.boat ().position ()),
-                         .colour = DisplayColor (0.62f, 0.48f, 0.30f),
-                         .name = "boat" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.boat ().position (),
+                   DisplayColor (0.62f, 0.48f, 0.30f),
+                   "boat");
     if (mode != Doing::driving (Machine::jet_ski))
-      marks.push_back ({ .kind = Mark::Kind::Jeep,
-                         .position = on_map (w.session.jet_ski ().position ()),
-                         .colour = DisplayColor (0.04f, 0.56f, 0.58f),
-                         .name = "jet ski" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.jet_ski ().position (),
+                   DisplayColor (0.04f, 0.56f, 0.58f),
+                   "jet ski");
     if (mode != Doing::driving (Machine::snowmobile))
-      marks.push_back (
-        { .kind = Mark::Kind::Jeep,
-          .position = on_map (w.session.fleet ().snowmobile.position ()),
-          .colour = DisplayColor (0.82f, 0.27f, 0.09f),
-          .name = "snowmobile" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.fleet ().snowmobile.position (),
+                   DisplayColor (0.82f, 0.27f, 0.09f),
+                   "snowmobile");
     if (mode != Doing::driving (Machine::fire_truck))
-      marks.push_back (
-        { .kind = Mark::Kind::Jeep,
-          .position = on_map (w.session.fleet ().fire_truck.position ()),
-          .colour = DisplayColor (0.86f, 0.11f, 0.09f),
-          .name = "fire truck" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.fleet ().fire_truck.position (),
+                   DisplayColor (0.86f, 0.11f, 0.09f),
+                   "fire truck");
     if (mode != Doing::driving (Machine::pickup))
-      marks.push_back (
-        { .kind = Mark::Kind::Jeep,
-          .position = on_map (w.session.fleet ().pickup.position ()),
-          .colour = DisplayColor (0.10f, 0.36f, 0.78f),
-          .name = "pickup" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.fleet ().pickup.position (),
+                   DisplayColor (0.10f, 0.36f, 0.78f),
+                   "pickup");
     if (mode != Doing::driving (Machine::harvester))
-      marks.push_back (
-        { .kind = Mark::Kind::Jeep,
-          .position = on_map (w.session.fleet ().harvester.position ()),
-          .colour = DisplayColor (0.94f, 0.72f, 0.08f),
-          .name = "forest machine" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.fleet ().harvester.position (),
+                   DisplayColor (0.94f, 0.72f, 0.08f),
+                   "forest machine");
     if (mode != Doing::driving (Machine::rally_car))
-      marks.push_back (
-        { .kind = Mark::Kind::Jeep,
-          .position = on_map (w.session.fleet ().rally_car.position ()),
-          .colour = DisplayColor (0.08f, 0.30f, 0.82f),
-          .name = "rally car" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.fleet ().rally_car.position (),
+                   DisplayColor (0.08f, 0.30f, 0.82f),
+                   "rally car");
     if (mode != Doing::driving (Machine::garbage_truck))
-      marks.push_back (
-        { .kind = Mark::Kind::Jeep,
-          .position = on_map (w.session.fleet ().garbage_truck.position ()),
-          .colour = DisplayColor (0.14f, 0.56f, 0.24f),
-          .name = "garbage truck" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.fleet ().garbage_truck.position (),
+                   DisplayColor (0.14f, 0.56f, 0.24f),
+                   "garbage truck");
     if (mode != Doing::driving (Machine::timber_truck))
-      marks.push_back (
-        { .kind = Mark::Kind::Jeep,
-          .position = on_map (w.session.fleet ().timber_truck.position ()),
-          .colour = DisplayColor (0.14f, 0.30f, 0.58f),
-          .name = "timber truck" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.fleet ().timber_truck.position (),
+                   DisplayColor (0.14f, 0.30f, 0.58f),
+                   "timber truck");
     if (mode != Doing::driving (Machine::x_wing))
-      marks.push_back (
-        { .kind = Mark::Kind::Jeep,
-          .position = on_map (w.session.fleet ().x_wing.position ()),
-          .colour = DisplayColor (0.86f, 0.14f, 0.14f),
-          .name = "Lego X-Wing" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.fleet ().x_wing.position (),
+                   DisplayColor (0.86f, 0.14f, 0.14f),
+                   "Lego X-Wing");
     if (mode != Doing::driving (Machine::plane))
-      marks.push_back (
-        { .kind = Mark::Kind::Jeep,
-          .position = on_map (w.session.fleet ().plane.position ()),
-          .colour = DisplayColor (0.94f, 0.24f, 0.18f),
-          .name = "plane" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.fleet ().plane.position (),
+                   DisplayColor (0.94f, 0.24f, 0.18f),
+                   "plane");
     if (mode != Doing::driving (Machine::monster_truck))
-      marks.push_back (
-        { .kind = Mark::Kind::Jeep,
-          .position = on_map (w.session.fleet ().monster_truck.position ()),
-          .colour = DisplayColor (0.58f, 0.18f, 0.88f),
-          .name = "monster truck" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.fleet ().monster_truck.position (),
+                   DisplayColor (0.58f, 0.18f, 0.88f),
+                   "monster truck");
     if (mode != Doing::driving (Machine::ice_cream_truck))
-      marks.push_back (
-        { .kind = Mark::Kind::Jeep,
-          .position = on_map (w.session.fleet ().ice_cream_truck.position ()),
-          .colour = DisplayColor (0.96f, 0.44f, 0.64f),
-          .name = "ice cream truck" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.fleet ().ice_cream_truck.position (),
+                   DisplayColor (0.96f, 0.44f, 0.64f),
+                   "ice cream truck");
     if (mode != Doing::driving (Machine::spaceship))
-      marks.push_back (
-        { .kind = Mark::Kind::Jeep,
-          .position = on_map (w.session.fleet ().spaceship.position ()),
-          .colour = DisplayColor (0.95f, 0.53f, 0.18f),
-          .name = "survey shuttle" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.fleet ().spaceship.position (),
+                   DisplayColor (0.95f, 0.53f, 0.18f),
+                   "survey shuttle");
     if (mode != Doing::driving (Machine::ufo))
-      marks.push_back (
-        { .kind = Mark::Kind::Jeep,
-          .position = on_map (w.session.fleet ().ufo.position ()),
-          .colour = DisplayColor (0.14f, 0.92f, 0.82f),
-          .name = "UFO" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.fleet ().ufo.position (),
+                   DisplayColor (0.14f, 0.92f, 0.82f),
+                   "UFO");
     if (mode != Doing::driving (Machine::nasa_shuttle))
-      marks.push_back (
-        { .kind = Mark::Kind::Jeep,
-          .position = on_map (w.session.fleet ().nasa_shuttle.position ()),
-          .colour = DisplayColor (0.10f, 0.34f, 0.78f),
-          .name = "NASA Space Shuttle" });
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.fleet ().nasa_shuttle.position (),
+                   DisplayColor (0.10f, 0.34f, 0.78f),
+                   "NASA Space Shuttle");
     const Camp& camp = w.session.logic ().m_camp;
     if (camp.hung || camp.fire)
       marks.push_back (
@@ -1340,7 +1454,7 @@ namespace moppe::game {
       marks.push_back ({ .kind = Mark::Kind::Place,
                          .position = on_map (w.base->depot.centre),
                          .colour = DisplayColor (0.76f, 0.33f, 0.21f),
-                         .name = "fleet garage" });
+                         .name = "fleet depot" });
       marks.push_back ({ .kind = Mark::Kind::Place,
                          .position = on_map (w.base->depot.launch_pad),
                          .colour = DisplayColor (0.94f, 0.56f, 0.16f),
@@ -1422,6 +1536,7 @@ namespace moppe::game {
     const auto forest_sampler = [&w] (plan_position_t at) {
       return w.world.reading<map::forest_cover> (at_height (at, 0.0f * u::m));
     };
+    const MapStructures structures = collect_map_structures (&w.places, w.base);
     map.set_local (r,
                    paint_relief_region (w.world.surface (),
                                         forest_sampler,
@@ -1435,7 +1550,8 @@ namespace moppe::game {
                                         local_span,
                                         local_size,
                                         map.highest_above_sea (),
-                                        fine),
+                                        fine,
+                                        &structures),
                    subject,
                    local_span);
   }
@@ -1466,7 +1582,7 @@ namespace moppe::game {
     using Kind = MapSheet::Mark::Kind;
     using Pin = HudState::Chart::Pin;
     for (const MapSheet::Mark& mark : map_marks (w)) {
-      if (mark.kind == Kind::Walker ||
+      if (mark.kind == Kind::Walker || mark.at_depot ||
           chart.pin_count >= static_cast<int> (chart.pins.size ()))
         continue;
       Pin& pin = chart.pins[chart.pin_count++];
@@ -1497,6 +1613,7 @@ namespace moppe::game {
                   0);
     const points_t width = static_cast<float> (width_pts) * u::pt;
     const points_t height = static_cast<float> (height_pts) * u::pt;
+    const std::vector<MapSheet::Mark> marks = map_marks (w);
     std::optional<MapSheet::Hover> hover;
     if (map_pointer) {
       const points_t hx = map_pointer->first - safe_insets.left;
@@ -1511,19 +1628,64 @@ namespace moppe::game {
           u::m;
         const meters_t sea_y = w.ground.world.water_level;
         const bool frozen = w.ground.frozen_water (*picked);
-        const bool open_water = water_y - ground_y > 0.35f * u::m && !frozen;
+        const meters_t depth = water_y - ground_y;
+        const bool open_water = depth > 0.35f * u::m && !frozen;
         const int above_sea = static_cast<int> (
           std::lround (meters_value (std::max (ground_y, water_y) - sea_y)));
-        std::string note = open_water ? "water"
-                                      : (frozen ? "ice  " : "") +
-                                          std::to_string (above_sea) + " m";
+        const int depth_m =
+          std::max (1, static_cast<int> (std::lround (meters_value (depth))));
+
+        // Grid coordinates in kilometres modulo world period.
+        const meters_t px_m = plan_value (map.period ()).x () * u::m;
+        const meters_t pz_m = plan_value (map.period ()).z () * u::m;
+        const auto wrap_km = [] (meters_t v, meters_t p) {
+          if (p <= 0.0f * u::m)
+            return 0.0f;
+          const float m =
+            meters_value (v) -
+            meters_value (p) * std::floor (meters_value (v) / meters_value (p));
+          return m / 1000.0f;
+        };
+        char coord_buf[64];
+        std::snprintf (coord_buf,
+                       sizeof coord_buf,
+                       "E %.2f  N %.2f",
+                       wrap_km (x_of (*picked), px_m),
+                       wrap_km (z_of (*picked), pz_m));
+
+        // Identify the closest mark right under the pointer (including parked
+        // depot machines when inspecting the local sheet).
+        const meters_t hit_radius =
+          map.view () == MapSheet::View::Near ? 18.0f * u::m : 90.0f * u::m;
+        meters_t best_d = hit_radius;
+        const char* nearest_name = nullptr;
+        const position_t picked_pos = at_height (*picked, 0.0f * u::m);
+        for (const MapSheet::Mark& m : marks) {
+          if (!m.name || !m.name[0])
+            continue;
+          const position_t mp = m.position.point_for (
+            terrain::world_origin, picked_pos, map.period ());
+          const meters_t d = length (plan (mp) - *picked);
+          if (d < best_d) {
+            best_d = d;
+            nearest_name = m.name;
+          }
+        }
+
+        std::string elev =
+          open_water
+            ? "water  " + std::to_string (depth_m) + " m deep"
+            : (frozen ? "ice  " : "") + std::to_string (above_sea) + " m";
+        std::string note = nearest_name
+                             ? std::string (nearest_name) + "  \u00b7  " + elev
+                             : std::string (coord_buf) + "  \u00b7  " + elev;
         hover = MapSheet::Hover { .x = hx, .y = hy, .note = std::move (note) };
       }
     }
     map.draw (dl,
               text,
               hud.font (),
-              map_marks (w),
+              marks,
               "MOPPE  \u00b7  SEED " +
                 std::to_string (w.world.recipe ().seed ().value),
               width,
