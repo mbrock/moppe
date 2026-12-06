@@ -156,6 +156,13 @@ namespace moppe::render {
       proportion_t flutter = zero_share;
       proportion_t flare = zero_share;
       meters_t jag = 0.0f * u::m;
+      scale_factor_t fin_vertical = unit_scale;
+    };
+
+    struct CollarBulge {
+      position_t attach;
+      direction_t branch_dir;
+      meters_t branch_radius;
     };
 
     struct StemSpec {
@@ -163,9 +170,16 @@ namespace moppe::render {
       RadialFrame radial = RadialFrame::trunk_radius;
       std::uint8_t min_tier = 0;
       bool cap_top = false;
+      bool is_root = false;
+      bool has_collar = false;
       radians_t ring_phase = 0.0f * u::rad;
       scale_factor_t buttress_lobes = 4.0f * scale_factor[one];
       std::uint32_t jag_seed = 0;
+      position_t parent_axis_pt = origin_point ();
+      direction_t parent_axis_dir = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+      meters_t parent_radius = 0.0f * u::m;
+      scale_factor_t collar_flare = 0.88f * scale_factor[one];
+      std::vector<CollarBulge> bulges;
       std::vector<StemNode> nodes;
     };
 
@@ -218,6 +232,166 @@ namespace moppe::render {
                                                          unit_scale,
                                                          unit_scale };
     };
+
+    // Adds 5-6 sculptural 3D arching surface root buttresses aligned with the
+    // lower trunk's flutes, crawling across the soil and diving deep below y=0
+    // so roots grip sloped terrain naturally with zero floating tips.
+    void add_root_buttresses (TreeBlueprint& bp,
+                              Rng& rng,
+                              const position_t& root_origin,
+                              meters_t r0,
+                              int count,
+                              scale_factor_t spread_scale) {
+      const heading_t phase = rng.next_heading ();
+      const meters_t spread = r0 * spread_scale.numerical_value_in (one);
+      for (int i = 0; i < count; ++i) {
+        const heading_t az =
+          phase +
+          quantity_cast<heading> (tau * (float (i) / float (count)) +
+                                  rng.range (-0.24f * u::rad, 0.24f * u::rad));
+        const direction_t dir = horizontal_direction (az);
+        const direction_t side = safe_direction (
+          Vec3 (-direction_value (dir)[2], 0.0f, direction_value (dir)[0]));
+        const meters_t len =
+          spread *
+          rng.range (0.78f * scale_factor[one], 1.26f * scale_factor[one])
+            .numerical_value_in (one);
+        const meters_t start_y =
+          r0 * rng.range (4.0f * scale_factor[one], 6.2f * scale_factor[one])
+                 .numerical_value_in (one);
+        const meters_t wiggle =
+          len *
+          rng.range (-0.22f * scale_factor[one], 0.22f * scale_factor[one])
+            .numerical_value_in (one);
+
+        const position_t p0 = offset_point (
+          root_origin,
+          along (dir, r0 * 0.16f) +
+            make_displacement (0.0f * u::m, start_y, 0.0f * u::m));
+        const position_t p1 = offset_point (
+          root_origin,
+          along (dir, r0 * 1.18f) +
+            make_displacement (0.0f * u::m, start_y * 0.42f, 0.0f * u::m));
+        const position_t p2 = offset_point (
+          root_origin,
+          along (dir, len * 0.36f) + along (side, wiggle * 0.35f) +
+            make_displacement (0.0f * u::m, r0 * 0.68f, 0.0f * u::m));
+        const position_t p3 = offset_point (
+          root_origin,
+          along (dir, len * 0.66f) + along (side, wiggle * 0.85f) +
+            make_displacement (0.0f * u::m, r0 * 0.24f, 0.0f * u::m));
+        const position_t p4 = offset_point (
+          root_origin,
+          along (dir, len * 0.89f) + along (side, wiggle * 0.55f) +
+            make_displacement (0.0f * u::m, -r0 * 0.35f, 0.0f * u::m));
+        const position_t p5 = offset_point (
+          root_origin,
+          along (dir, len * 1.08f) + along (side, wiggle * 0.25f) +
+            make_displacement (0.0f * u::m, -r0 * 1.90f, 0.0f * u::m));
+
+        StemSpec spur {};
+        spur.part = TreePart::trunk;
+        spur.radial = RadialFrame::trunk_radius;
+        spur.min_tier = 2;
+        spur.cap_top = true;
+        spur.is_root = true;
+        spur.has_collar = true;
+        spur.parent_axis_pt = root_origin;
+        spur.parent_axis_dir = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+        spur.parent_radius = r0;
+        spur.collar_flare = 0.52f * scale_factor[one];
+        spur.ring_phase = rng.range (0.0f * u::rad, tau);
+        spur.nodes = {
+          { p0,
+            r0 * 0.64f,
+            zero_share,
+            zero_share,
+            0.0f * u::m,
+            1.72f * scale_factor[one] },
+          { p1,
+            r0 * 0.54f,
+            zero_share,
+            zero_share,
+            0.0f * u::m,
+            1.56f * scale_factor[one] },
+          { p2,
+            r0 * 0.40f,
+            zero_share,
+            zero_share,
+            0.0f * u::m,
+            1.30f * scale_factor[one] },
+          { p3,
+            r0 * 0.27f,
+            zero_share,
+            zero_share,
+            0.0f * u::m,
+            0.98f * scale_factor[one] },
+          { p4,
+            r0 * 0.16f,
+            zero_share,
+            zero_share,
+            0.0f * u::m,
+            0.84f * scale_factor[one] },
+          { p5,
+            r0 * 0.08f,
+            zero_share,
+            zero_share,
+            0.0f * u::m,
+            0.80f * scale_factor[one] },
+        };
+        bp.stems.push_back (std::move (spur));
+
+        // Forked secondary surface rootlet off the 3 stoutest buttress spurs.
+        if (i < 3) {
+          const scale_factor_t fork_sign =
+            ((i & 1) == 0 ? 1.0f : -1.0f) * scale_factor[one];
+          const heading_t sub_az =
+            az +
+            quantity_cast<heading> (fork_sign.numerical_value_in (one) *
+                                    rng.range (0.48f * u::rad, 0.82f * u::rad));
+          const direction_t sub_dir = horizontal_direction (sub_az);
+          const meters_t sub_len = len * 0.48f;
+          StemSpec rootlet {};
+          rootlet.part = TreePart::trunk;
+          rootlet.radial = RadialFrame::trunk_radius;
+          rootlet.min_tier = 2;
+          rootlet.cap_top = true;
+          rootlet.is_root = true;
+          rootlet.has_collar = true;
+          rootlet.parent_axis_pt = p2;
+          rootlet.parent_axis_dir = dir;
+          rootlet.parent_radius = r0 * 0.38f;
+          rootlet.collar_flare = 0.65f * scale_factor[one];
+          rootlet.nodes = {
+            { p2,
+              r0 * 0.25f,
+              zero_share,
+              zero_share,
+              0.0f * u::m,
+              1.12f * scale_factor[one] },
+            { offset_point (
+                p2,
+                along (sub_dir, sub_len * 0.55f) +
+                  make_displacement (0.0f * u::m, -r0 * 0.25f, 0.0f * u::m)),
+              r0 * 0.15f,
+              zero_share,
+              zero_share,
+              0.0f * u::m,
+              0.92f * scale_factor[one] },
+            { offset_point (
+                p2,
+                along (sub_dir, sub_len) +
+                  make_displacement (0.0f * u::m, -r0 * 1.55f, 0.0f * u::m)),
+              r0 * 0.065f,
+              zero_share,
+              zero_share,
+              0.0f * u::m,
+              0.82f * scale_factor[one] },
+          };
+          bp.stems.push_back (std::move (rootlet));
+        }
+      }
+    }
 
     void populate_occluders (TreeBlueprint& bp) {
       bp.occluders.clear ();
@@ -368,6 +542,53 @@ namespace moppe::render {
             0.0f * u::m });
       }
       bp.stems.push_back (std::move (trunk));
+      add_root_buttresses (bp,
+                           rng,
+                           make_point (0.0f * u::m, 0.0f * u::m, 0.0f * u::m),
+                           r0,
+                           5,
+                           7.4f * scale_factor[one]);
+
+      // Upper Scots-pine crown fork: a strong ascending reddish-barked leader
+      // forks organically out of the trunk around 64% H with a collar bulge.
+      {
+        const proportion_t fork_t = 0.64f * proportion[one];
+        const position_t split = trunk_at (fork_t);
+        const heading_t fork_az = rng.next_heading ();
+        const direction_t fdir = horizontal_direction (fork_az);
+        const meters_t spread = R * 0.44f;
+        const position_t l1 = offset_point (
+          split,
+          along (fdir, spread * 0.42f) +
+            make_displacement (0.0f * u::m, H * 0.14f, 0.0f * u::m));
+        const position_t l2 = offset_point (
+          split,
+          along (fdir, spread * 0.85f) +
+            make_displacement (0.0f * u::m, H * 0.25f, 0.0f * u::m));
+        const position_t l3 = offset_point (
+          split,
+          along (fdir, spread * 1.05f) +
+            make_displacement (0.0f * u::m, H * 0.34f, 0.0f * u::m));
+        StemSpec leader {};
+        leader.part = TreePart::trunk;
+        leader.radial = RadialFrame::crown_radius;
+        leader.min_tier = 2;
+        leader.cap_top = true;
+        leader.has_collar = true;
+        leader.parent_axis_pt = split;
+        leader.parent_axis_dir = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+        leader.parent_radius = r0 * 0.44f;
+        leader.collar_flare = 0.72f * scale_factor[one];
+        leader.ring_phase = rng.range (0.0f * u::rad, tau);
+        leader.nodes = {
+          { split, r0 * 0.34f, 0.12f * proportion[one] },
+          { l1, r0 * 0.23f, 0.18f * proportion[one] },
+          { l2, r0 * 0.14f, 0.26f * proportion[one] },
+          { l3, r0 * 0.06f, 0.34f * proportion[one] },
+        };
+        bp.stems[0].bulges.push_back ({ split, fdir, r0 * 0.34f });
+        bp.stems.push_back (std::move (leader));
+      }
 
       struct SubCrown {
         position_t tip;
@@ -431,6 +652,18 @@ namespace moppe::render {
         branch.part = TreePart::branch;
         branch.radial = RadialFrame::crown_radius;
         branch.min_tier = 1;
+        branch.has_collar = true;
+        branch.parent_axis_pt = attach;
+        branch.parent_axis_dir = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+        const meters_t trunk_r_here =
+          r0 *
+          interpolate (1.04f * scale_factor[one],
+                       0.14f * scale_factor[one],
+                       share_power (attach_t, 0.84f).numerical_value_in (one) *
+                         blend_weight[one])
+            .numerical_value_in (one);
+        branch.parent_radius = trunk_r_here;
+        branch.collar_flare = 0.92f * scale_factor[one];
         branch.ring_phase = rng.range (0.0f * u::rad, tau);
         const position_t root_anchor =
           make_point (position_value (attach)[0] * 0.25f * u::m,
@@ -447,12 +680,12 @@ namespace moppe::render {
         const position_t end = offset_point (
           interpolate_point (attach, tip, 0.96f * blend_weight[one]),
           make_displacement (0.0f * u::m, -rise_m * 0.06f, 0.0f * u::m));
+        const meters_t limb_r0 = r0 * interpolate (0.44f * scale_factor[one],
+                                                   0.26f * scale_factor[one],
+                                                   w_frac)
+                                        .numerical_value_in (one);
         branch.nodes = {
-          { root_anchor,
-            r0 * interpolate (
-                   0.44f * scale_factor[one], 0.26f * scale_factor[one], w_frac)
-                   .numerical_value_in (one),
-            0.12f * proportion[one] },
+          { root_anchor, limb_r0, 0.12f * proportion[one] },
           { mid1,
             r0 * interpolate (
                    0.30f * scale_factor[one], 0.18f * scale_factor[one], w_frac)
@@ -465,10 +698,10 @@ namespace moppe::render {
             0.28f * proportion[one] },
           { end, r0 * 0.065f, 0.38f * proportion[one] },
         };
+        bp.stems[0].bulges.push_back ({ attach, dir, limb_r0 });
         bp.stems.push_back (std::move (branch));
 
-        // Secondary forked birch twig visible through airy crown gaps at hero
-        // LOD.
+        // Secondary forked birch twig with smooth spliced collar.
         const heading_t fork_az =
           az +
           quantity_cast<heading> (((i & 1) == 0 ? 1.0f : -1.0f) *
@@ -490,6 +723,12 @@ namespace moppe::render {
         twig.part = TreePart::branch;
         twig.radial = RadialFrame::crown_radius;
         twig.min_tier = 2;
+        twig.has_collar = true;
+        twig.parent_axis_pt = mid1;
+        twig.parent_axis_dir =
+          direction_of (displacement_between (root_anchor, mid2));
+        twig.parent_radius = limb_r0 * 0.65f;
+        twig.collar_flare = 0.72f * scale_factor[one];
         twig.ring_phase = rng.range (0.0f * u::rad, tau);
         twig.nodes = {
           { mid1, r0 * 0.17f, 0.22f * proportion[one] },
@@ -636,6 +875,13 @@ namespace moppe::render {
             0.0f * u::m });
       }
       bp.stems.push_back (std::move (trunk));
+      // Six wide shallow Nordic spruce root buttresses gripping the moss floor.
+      add_root_buttresses (bp,
+                           rng,
+                           make_point (0.0f * u::m, 0.0f * u::m, 0.0f * u::m),
+                           r0,
+                           6,
+                           8.6f * scale_factor[one]);
 
       // Eleven spiral whorls ordered by spoke round so coarsest LODs sketch
       // the full spruce spire symmetrically before filling interior spokes.
@@ -698,8 +944,9 @@ namespace moppe::render {
           bp.fronds.push_back (
             { attach, az, len, width, thickness, droop, upturn, seed, flut });
 
-          // Woody lower bough stems peek beneath the lowest drooping whorls.
-          if (wh < 3 && round < 4 && woody_branches < 10) {
+          // Woody lower bough stems with smooth trunk-collar splicing peek
+          // beneath the lowest drooping whorls.
+          if (wh < 4 && round < 4 && woody_branches < 14) {
             ++woody_branches;
             const direction_t dir = horizontal_direction (az);
             const position_t mid = offset_point (
@@ -714,12 +961,18 @@ namespace moppe::render {
             limb.part = TreePart::branch;
             limb.radial = RadialFrame::crown_radius;
             limb.min_tier = 2;
+            limb.has_collar = true;
+            limb.parent_axis_pt = attach;
+            limb.parent_axis_dir = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+            limb.parent_radius = r0 * 0.78f;
+            limb.collar_flare = 0.84f * scale_factor[one];
             limb.ring_phase = rng.range (0.0f * u::rad, tau);
             limb.nodes = {
               { attach, r0 * 0.26f, 0.08f * proportion[one] },
               { mid, r0 * 0.15f, 0.18f * proportion[one] },
               { tip, r0 * 0.06f, 0.28f * proportion[one] },
             };
+            bp.stems[0].bulges.push_back ({ attach, dir, r0 * 0.26f });
             bp.stems.push_back (std::move (limb));
           }
 
@@ -866,6 +1119,53 @@ namespace moppe::render {
             0.0f * u::m });
       }
       bp.stems.push_back (std::move (trunk));
+      add_root_buttresses (bp,
+                           rng,
+                           make_point (0.0f * u::m, 0.0f * u::m, 0.0f * u::m),
+                           r0,
+                           5,
+                           7.4f * scale_factor[one]);
+
+      // Upper Scots-pine crown fork: a strong ascending reddish-barked leader
+      // forks organically out of the trunk around 64% H with a collar bulge.
+      {
+        const proportion_t fork_t = 0.64f * proportion[one];
+        const position_t split = trunk_at (fork_t);
+        const heading_t fork_az = rng.next_heading ();
+        const direction_t fdir = horizontal_direction (fork_az);
+        const meters_t spread = R * 0.44f;
+        const position_t l1 = offset_point (
+          split,
+          along (fdir, spread * 0.42f) +
+            make_displacement (0.0f * u::m, H * 0.14f, 0.0f * u::m));
+        const position_t l2 = offset_point (
+          split,
+          along (fdir, spread * 0.85f) +
+            make_displacement (0.0f * u::m, H * 0.25f, 0.0f * u::m));
+        const position_t l3 = offset_point (
+          split,
+          along (fdir, spread * 1.05f) +
+            make_displacement (0.0f * u::m, H * 0.34f, 0.0f * u::m));
+        StemSpec leader {};
+        leader.part = TreePart::trunk;
+        leader.radial = RadialFrame::crown_radius;
+        leader.min_tier = 2;
+        leader.cap_top = true;
+        leader.has_collar = true;
+        leader.parent_axis_pt = split;
+        leader.parent_axis_dir = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+        leader.parent_radius = r0 * 0.44f;
+        leader.collar_flare = 0.72f * scale_factor[one];
+        leader.ring_phase = rng.range (0.0f * u::rad, tau);
+        leader.nodes = {
+          { split, r0 * 0.34f, 0.12f * proportion[one] },
+          { l1, r0 * 0.23f, 0.18f * proportion[one] },
+          { l2, r0 * 0.14f, 0.26f * proportion[one] },
+          { l3, r0 * 0.06f, 0.34f * proportion[one] },
+        };
+        bp.stems[0].bulges.push_back ({ split, fdir, r0 * 0.34f });
+        bp.stems.push_back (std::move (leader));
+      }
 
       // Broad billowing crown-top cloud cushion.
       bp.puffs.push_back ({ make_point (rng.range (-0.12f * R, 0.12f * R),
@@ -928,6 +1228,18 @@ namespace moppe::render {
         branch.part = TreePart::branch;
         branch.radial = RadialFrame::crown_radius;
         branch.min_tier = 1;
+        branch.has_collar = true;
+        branch.parent_axis_pt = attach;
+        branch.parent_axis_dir = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+        const meters_t trunk_r_here =
+          r0 *
+          interpolate (1.05f * scale_factor[one],
+                       0.28f * scale_factor[one],
+                       share_power (attach_t, 0.82f).numerical_value_in (one) *
+                         blend_weight[one])
+            .numerical_value_in (one);
+        branch.parent_radius = trunk_r_here;
+        branch.collar_flare = 0.98f * scale_factor[one];
         branch.ring_phase = rng.range (0.0f * u::rad, tau);
         const position_t root_anchor =
           make_point (position_value (attach)[0] * 0.20f * u::m,
@@ -936,12 +1248,12 @@ namespace moppe::render {
         const position_t knee2 = offset_point (
           interpolate_point (elbow, tip, 0.55f * blend_weight[one]),
           make_displacement (0.0f * u::m, lift * 0.14f, 0.0f * u::m));
+        const meters_t limb_r0 = r0 * interpolate (0.52f * scale_factor[one],
+                                                   0.34f * scale_factor[one],
+                                                   w_frac)
+                                        .numerical_value_in (one);
         branch.nodes = {
-          { root_anchor,
-            r0 * interpolate (
-                   0.52f * scale_factor[one], 0.34f * scale_factor[one], w_frac)
-                   .numerical_value_in (one),
-            0.16f * proportion[one] },
+          { root_anchor, limb_r0, 0.16f * proportion[one] },
           { elbow,
             r0 * interpolate (
                    0.34f * scale_factor[one], 0.21f * scale_factor[one], w_frac)
@@ -956,9 +1268,10 @@ namespace moppe::render {
             r0 * 0.10f,
             0.36f * proportion[one] },
         };
+        bp.stems[0].bulges.push_back ({ attach, dir, limb_r0 });
         bp.stems.push_back (std::move (branch));
 
-        // Forked Scots pine sub-bough carrying lateral umbrella foliage.
+        // Forked Scots pine sub-bough with smooth collared splice.
         const heading_t fork_az =
           az +
           quantity_cast<heading> (((i & 1) == 0 ? 1.0f : -1.0f) *
@@ -980,6 +1293,12 @@ namespace moppe::render {
         sub_bough.part = TreePart::branch;
         sub_bough.radial = RadialFrame::crown_radius;
         sub_bough.min_tier = 2;
+        sub_bough.has_collar = true;
+        sub_bough.parent_axis_pt = elbow;
+        sub_bough.parent_axis_dir =
+          direction_of (displacement_between (root_anchor, knee2));
+        sub_bough.parent_radius = limb_r0 * 0.64f;
+        sub_bough.collar_flare = 0.78f * scale_factor[one];
         sub_bough.ring_phase = rng.range (0.0f * u::rad, tau);
         sub_bough.nodes = {
           { elbow, r0 * 0.22f, 0.24f * proportion[one] },
@@ -1346,6 +1665,12 @@ namespace moppe::render {
                                  i == 5 ? H * 0.045f : 0.0f * u::m });
       }
       bp.stems.push_back (std::move (trunk));
+      add_root_buttresses (bp,
+                           rng,
+                           make_point (0.0f * u::m, 0.0f * u::m, 0.0f * u::m),
+                           r0,
+                           5,
+                           7.8f * scale_factor[one]);
 
       constexpr int stub_count = 7;
       const heading_t base_az = rng.next_heading ();
@@ -1436,7 +1761,7 @@ namespace moppe::render {
       const TreeBlueprint& bp;
       std::vector<position_t> positions;
 
-      std::uint16_t emit (const position_t& p,
+      std::uint32_t emit (const position_t& p,
                           const direction_t& normal,
                           proportion_t ao,
                           float u,
@@ -1445,8 +1770,6 @@ namespace moppe::render {
                           TreePart part,
                           RadialFrame radial) {
         const std::size_t idx = lib.vertices.size ();
-        if (idx >= 65535u)
-          throw std::runtime_error ("render: tree archetype vertices > uint16");
         const meters_t r_div = radial == RadialFrame::trunk_radius
                                  ? bp.trunk_radius
                                  : bp.profile.reference_crown_radius;
@@ -1466,12 +1789,12 @@ namespace moppe::render {
                          float (part) };
         lib.vertices.push_back (vert);
         positions.push_back (p);
-        return std::uint16_t (idx);
+        return std::uint32_t (idx);
       }
 
-      void tri (std::uint16_t a,
-                std::uint16_t b,
-                std::uint16_t c,
+      void tri (std::uint32_t a,
+                std::uint32_t b,
+                std::uint32_t c,
                 const displacement_t& outward) {
         const Vec3 pa = position_value (positions[a]);
         const Vec3 pb = position_value (positions[b]);
@@ -1486,9 +1809,9 @@ namespace moppe::render {
         lib.indices.push_back (c);
       }
 
-      displacement_t centroid_offset (std::uint16_t a,
-                                      std::uint16_t b,
-                                      std::uint16_t c,
+      displacement_t centroid_offset (std::uint32_t a,
+                                      std::uint32_t b,
+                                      std::uint32_t c,
                                       const position_t& ref) const {
         const Vec3 avg =
           (position_value (positions[a]) + position_value (positions[b]) +
@@ -1500,9 +1823,69 @@ namespace moppe::render {
       void emit_stem (const StemSpec& stem, int detail) {
         if (stem.nodes.size () < 2)
           return;
-        // Decimate rings cleanly for coarser LODs while keeping root & tip.
+
+        // Catmull-Rom cubic spline node evaluation so hero roots, trunks, and
+        // curved branches flow smoothly with zero polygonal elbows.
+        auto spline_node = [&] (std::size_t idx, blend_weight_t w) -> StemNode {
+          const std::size_t last = stem.nodes.size () - 1u;
+          const StemNode& p0 = stem.nodes[idx > 0u ? idx - 1u : 0u];
+          const StemNode& p1 = stem.nodes[idx];
+          const StemNode& p2 = stem.nodes[idx + 1u];
+          const StemNode& p3 = stem.nodes[idx + 2u <= last ? idx + 2u : last];
+          const blend_weight_t t2 =
+            (w.numerical_value_in (one) * w.numerical_value_in (one)) *
+            blend_weight[one];
+          const blend_weight_t t3 =
+            (t2.numerical_value_in (one) * w.numerical_value_in (one)) *
+            blend_weight[one];
+          const Vec3 v0 = position_value (p0.pos);
+          const Vec3 v1 = position_value (p1.pos);
+          const Vec3 v2 = position_value (p2.pos);
+          const Vec3 v3 = position_value (p3.pos);
+          const Vec3 pos_v =
+            (v1 * 2.0f + (v2 - v0) * w.numerical_value_in (one) +
+             (v0 * 2.0f - v1 * 5.0f + v2 * 4.0f - v3) *
+               t2.numerical_value_in (one) +
+             (v1 * 3.0f - v0 - v2 * 3.0f + v3) * t3.numerical_value_in (one)) *
+            0.5f;
+          return {
+            make_point (pos_v[0] * u::m, pos_v[1] * u::m, pos_v[2] * u::m),
+            interpolate (p1.radius, p2.radius, w),
+            interpolate (p1.flutter, p2.flutter, w),
+            interpolate (p1.flare, p2.flare, w),
+            interpolate (p1.jag, p2.jag, w),
+            interpolate (p1.fin_vertical, p2.fin_vertical, w),
+          };
+        };
+
+        // Subdivide hero trunks, roots, and collared branch crotches smoothly;
+        // decimate cleanly for coarser LODs while keeping root & tip.
         std::vector<StemNode> nodes;
-        if (detail == 2 || stem.nodes.size () <= 3) {
+        if (detail == 2) {
+          nodes.reserve (stem.nodes.size () * 3u + 4u);
+          for (std::size_t i = 0; i + 1 < stem.nodes.size (); ++i) {
+            nodes.push_back (stem.nodes[i]);
+            if (stem.is_root) {
+              // C1-smooth cubic root arches gripping the forest floor.
+              nodes.push_back (spline_node (i, 0.25f * blend_weight[one]));
+              nodes.push_back (spline_node (i, 0.50f * blend_weight[one]));
+              nodes.push_back (spline_node (i, 0.75f * blend_weight[one]));
+            } else if (i == 0 && stem.has_collar) {
+              // Dense anatomical collar fillet rings at the branch crotch.
+              nodes.push_back (spline_node (i, 0.08f * blend_weight[one]));
+              nodes.push_back (spline_node (i, 0.20f * blend_weight[one]));
+              nodes.push_back (spline_node (i, 0.38f * blend_weight[one]));
+              nodes.push_back (spline_node (i, 0.66f * blend_weight[one]));
+            } else if (stem.part == TreePart::trunk && i < 4u) {
+              // Smooth root-flare & lower-trunk rings for sculptural valleys.
+              nodes.push_back (spline_node (i, 0.35f * blend_weight[one]));
+              nodes.push_back (spline_node (i, 0.70f * blend_weight[one]));
+            } else {
+              nodes.push_back (spline_node (i, 0.50f * blend_weight[one]));
+            }
+          }
+          nodes.push_back (stem.nodes.back ());
+        } else if (stem.nodes.size () <= 3) {
           nodes = stem.nodes;
         } else if (detail == 1) {
           nodes.push_back (stem.nodes.front ());
@@ -1515,11 +1898,15 @@ namespace moppe::render {
           nodes.push_back (stem.nodes.back ());
         }
 
-        const int sides = stem.part == TreePart::trunk
-                            ? (detail == 2 ? 9 : (detail == 1 ? 5 : 4))
-                            : (detail == 2 ? 5 : 3);
+        const int sides =
+          detail == 2
+            ? (stem.is_root
+                 ? 12
+                 : (stem.part == TreePart::trunk ? (stem.has_collar ? 12 : 18)
+                                                 : (stem.has_collar ? 10 : 7)))
+            : (stem.part == TreePart::trunk ? (detail == 1 ? 5 : 4) : 3);
         const int n = int (nodes.size ());
-        std::vector<std::uint16_t> rings;
+        std::vector<std::uint32_t> rings;
         rings.reserve (std::size_t (n) * sides);
 
         direction_t tangent =
@@ -1541,8 +1928,14 @@ namespace moppe::render {
         const meters_t r_norm = stem.radial == RadialFrame::trunk_radius
                                   ? bp.trunk_radius
                                   : bp.profile.reference_crown_radius;
+        const meters_t base_r = std::max (nodes.front ().radius, 0.02f * u::m);
+        meters_t arc_along = 0.0f * u::m;
+        const direction_t up_dir = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
         for (int i = 0; i < n; ++i) {
           if (i > 0) {
+            arc_along =
+              arc_along +
+              length_of (displacement_between (nodes[i - 1].pos, nodes[i].pos));
             const displacement_t seg =
               i + 1 < n
                 ? displacement_between (nodes[i - 1].pos, nodes[i + 1].pos)
@@ -1555,6 +1948,13 @@ namespace moppe::render {
             v_axis = safe_direction (cross (t_vec, direction_value (u_axis)));
           }
           const StemNode& nd = nodes[i];
+          // Anatomical branch-collar decay along the first ~2.2 radii.
+          const scale_factor_t collar_env =
+            (detail == 2 && stem.has_collar)
+              ? cr::exp (-(meters_value (arc_along) /
+                           std::max (meters_value (base_r) * 1.45f, 0.03f))) *
+                  scale_factor[one]
+              : 0.0f * scale_factor[one];
           for (int s = 0; s < sides; ++s) {
             const radians_t ang =
               stem.ring_phase + tau * (float (s) / float (sides));
@@ -1566,24 +1966,116 @@ namespace moppe::render {
               const radians_t lobe_ang =
                 ang * stem.buttress_lobes.numerical_value_in (one) +
                 0.7f * u::rad;
-              const float flute = 0.5f + 0.5f * cos (lobe_ang);
-              r = r * (1.0f + nd.flare.numerical_value_in (one) * flute);
+              const scale_factor_t raw_wave =
+                (0.5f + 0.5f * cos (lobe_ang)) * scale_factor[one];
+              const scale_factor_t flute =
+                cr::pow (raw_wave.numerical_value_in (one),
+                         detail == 2 ? 1.45f : 1.0f) *
+                scale_factor[one];
+              r = r * (1.0f + nd.flare.numerical_value_in (one) *
+                                flute.numerical_value_in (one));
             }
-            position_t p = offset_point (nd.pos, along (radial, r));
+            // Subtle organic bark collar shoulder swelling on parent trunks
+            // wherever primary branches emerge.
+            if (detail == 2 && !stem.bulges.empty ()) {
+              for (const CollarBulge& b : stem.bulges) {
+                const meters_t dy = height_of (nd.pos) - height_of (b.attach);
+                const meters_t span =
+                  std::max (b.branch_radius * 2.6f, 0.14f * u::m);
+                const scale_factor_t yr =
+                  (meters_value (dy) / meters_value (span)) * scale_factor[one];
+                if (std::abs (yr.numerical_value_in (one)) > 2.4f)
+                  continue;
+                const scale_factor_t align =
+                  std::max (0.0f,
+                            dot (direction_value (radial),
+                                 direction_value (b.branch_dir))) *
+                  scale_factor[one];
+                if (align > 0.01f * scale_factor[one]) {
+                  const scale_factor_t g =
+                    cr::exp (-yr.numerical_value_in (one) *
+                             yr.numerical_value_in (one)) *
+                    cr::pow (align.numerical_value_in (one), 2.0f) *
+                    scale_factor[one];
+                  r =
+                    r + b.branch_radius * (0.34f * g.numerical_value_in (one));
+                }
+              }
+            }
+
+            // Anatomical branch-collar saddle flare + vertical bark ridge lip.
+            displacement_t offset_v = along (radial, r);
+            if (detail == 2 && stem.is_root && nd.fin_vertical != unit_scale) {
+              const scale_factor_t up_dot =
+                dot (direction_value (radial), direction_value (up_dir)) *
+                scale_factor[one];
+              if (up_dot > 0.0f * scale_factor[one]) {
+                const scale_factor_t fin_extra =
+                  (nd.fin_vertical.numerical_value_in (one) - 1.0f) *
+                  up_dot.numerical_value_in (one) *
+                  up_dot.numerical_value_in (one) * scale_factor[one];
+                offset_v =
+                  offset_v +
+                  along (up_dir, r * fin_extra.numerical_value_in (one));
+              }
+            }
+            if (collar_env > 0.01f * scale_factor[one]) {
+              const scale_factor_t pa_dot =
+                dot (direction_value (radial),
+                     direction_value (stem.parent_axis_dir)) *
+                scale_factor[one];
+              // Asymmetric collar: stronger lower shoulder & upper bark ridge.
+              const scale_factor_t ridge_bias =
+                (1.0f + 0.55f * std::abs (pa_dot.numerical_value_in (one)) +
+                 (pa_dot < 0.0f * scale_factor[one] ? 0.24f : 0.10f)) *
+                scale_factor[one];
+              const scale_factor_t flare_s =
+                (stem.collar_flare.numerical_value_in (one) *
+                 collar_env.numerical_value_in (one) *
+                 ridge_bias.numerical_value_in (one)) *
+                scale_factor[one];
+              offset_v = offset_v +
+                         along (radial, r * flare_s.numerical_value_in (one)) +
+                         along (stem.parent_axis_dir,
+                                r * (0.42f * flare_s.numerical_value_in (one) *
+                                     pa_dot.numerical_value_in (one)));
+            }
+
+            position_t p = offset_point (nd.pos, offset_v);
             if (nd.jag > 0.0f * u::m)
               p = offset_point (
                 p,
                 along (tangent,
                        nd.jag * jag_jitter[s].numerical_value_in (one)));
+
+            // Blend collar normals smoothly into the parent trunk normal so
+            // lighting flows seamlessly across the spliced crotch.
+            direction_t out_n = radial;
+            if (collar_env > 0.02f * scale_factor[one]) {
+              const displacement_t from_parent =
+                displacement_between (stem.parent_axis_pt, p);
+              const Vec3 fp = displacement_value (from_parent);
+              const Vec3 pd = direction_value (stem.parent_axis_dir);
+              const Vec3 perp = fp - pd * dot (fp, pd);
+              if (dot (perp, perp) > 1e-6f) {
+                const direction_t parent_n = safe_direction (perp);
+                const blend_weight_t nw =
+                  std::clamp (
+                    0.72f * collar_env.numerical_value_in (one), 0.0f, 0.78f) *
+                  blend_weight[one];
+                out_n = blend_directions (radial, parent_n, nw);
+              }
+            }
+
             const float bark_u =
               radians_value (ang) * (meters_value (nd.radius) /
                                      std::max (meters_value (r_norm), 1e-4f));
             const proportion_t bark_v =
               share_of (height_of (p), bp.profile.reference_height);
             const proportion_t ao =
-              volumetric_ao (p, radial, bp, std::size_t (-1), false);
+              volumetric_ao (p, out_n, bp, std::size_t (-1), false);
             rings.push_back (emit (p,
-                                   radial,
+                                   out_n,
                                    ao,
                                    bark_u,
                                    bark_v,
@@ -1598,10 +2090,10 @@ namespace moppe::render {
             nodes[i].pos, nodes[i + 1].pos, 0.5f * blend_weight[one]);
           for (int s = 0; s < sides; ++s) {
             const int sn = (s + 1) % sides;
-            const std::uint16_t a = rings[i * sides + s];
-            const std::uint16_t b = rings[i * sides + sn];
-            const std::uint16_t c = rings[(i + 1) * sides + s];
-            const std::uint16_t d = rings[(i + 1) * sides + sn];
+            const std::uint32_t a = rings[i * sides + s];
+            const std::uint32_t b = rings[i * sides + sn];
+            const std::uint32_t c = rings[(i + 1) * sides + s];
+            const std::uint32_t d = rings[(i + 1) * sides + sn];
             tri (a, c, b, centroid_offset (a, c, b, mid));
             tri (b, c, d, centroid_offset (b, c, d, mid));
           }
@@ -1615,7 +2107,7 @@ namespace moppe::render {
             share_of (height_of (tip_pos), bp.profile.reference_height);
           const proportion_t tip_ao =
             volumetric_ao (tip_pos, tangent, bp, std::size_t (-1), false);
-          const std::uint16_t tip = emit (tip_pos,
+          const std::uint32_t tip = emit (tip_pos,
                                           tangent,
                                           tip_ao,
                                           0.0f,
@@ -1702,7 +2194,7 @@ namespace moppe::render {
             { 0, 3, 2 }, { 0, 4, 3 }, { 0, 5, 4 }, { 0, 2, 5 },
             { 1, 2, 3 }, { 1, 3, 4 }, { 1, 4, 5 }, { 1, 5, 2 },
           };
-          std::array<std::uint16_t, 6> v {};
+          std::array<std::uint32_t, 6> v {};
           for (std::size_t i = 0; i < 6; ++i)
             v[i] = emit_unit (oct_v[i]);
           for (const auto& f : oct_f)
@@ -1731,7 +2223,7 @@ namespace moppe::render {
         };
 
         if (detail == 1) {
-          std::array<std::uint16_t, 12> v {};
+          std::array<std::uint32_t, 12> v {};
           for (std::size_t i = 0; i < 12; ++i)
             v[i] = emit_unit (ico_v[i]);
           for (const auto& f : ico_f)
@@ -1801,7 +2293,7 @@ namespace moppe::render {
           accum_n[f[2]] = accum_n[f[2]] + g;
         }
 
-        std::array<std::uint16_t, 42> v {};
+        std::array<std::uint32_t, 42> v {};
         for (std::size_t i = 0; i < vert_count; ++i) {
           const direction_t local_n =
             safe_direction (displacement_value (accum_n[i]));
@@ -1876,7 +2368,7 @@ namespace moppe::render {
                          RadialFrame::crown_radius);
           };
 
-        const std::uint16_t root_v =
+        const std::uint32_t root_v =
           emit_v (spine (zero_share), unit_direction (dv * -1.0f), zero_share);
         const Vec3 sv = direction_value (side);
         const Vec3 uv = direction_value (up);
@@ -1884,7 +2376,7 @@ namespace moppe::render {
           fr.clump_seed.numerical_value_in (one) * tau;
 
         if (rich_section) {
-          std::vector<std::array<std::uint16_t, 6>> rings;
+          std::vector<std::array<std::uint32_t, 6>> rings;
           rings.reserve (stations);
           for (int s = 1; s <= stations; ++s) {
             const proportion_t t =
@@ -1943,7 +2435,7 @@ namespace moppe::render {
                         t) });
           }
 
-          const std::uint16_t tip_v =
+          const std::uint32_t tip_v =
             emit_v (spine (whole_share),
                     safe_direction (dv * 0.75f + Vec3 (0.0f, 0.66f, 0.0f)),
                     whole_share);
@@ -1962,8 +2454,8 @@ namespace moppe::render {
               ((float (s) + 1.5f) / float (stations + 1)) * proportion[one]);
             for (int k = 0; k < 6; ++k) {
               const int kn = (k + 1) % 6;
-              const std::uint16_t a = rings[s][k], b = rings[s][kn];
-              const std::uint16_t c = rings[s + 1][k], d = rings[s + 1][kn];
+              const std::uint32_t a = rings[s][k], b = rings[s][kn];
+              const std::uint32_t c = rings[s + 1][k], d = rings[s + 1][kn];
               tri (a, b, c, centroid_offset (a, b, c, cm));
               tri (b, d, c, centroid_offset (b, d, c, cm));
             }
@@ -1982,7 +2474,7 @@ namespace moppe::render {
           return;
         }
 
-        std::vector<std::array<std::uint16_t, 4>> rings;
+        std::vector<std::array<std::uint32_t, 4>> rings;
         rings.reserve (stations);
         for (int s = 1; s <= stations; ++s) {
           const proportion_t t =
@@ -2037,8 +2529,8 @@ namespace moppe::render {
             ((float (s) + 1.5f) / float (stations + 1)) * proportion[one]);
           for (int k = 0; k < 4; ++k) {
             const int kn = (k + 1) % 4;
-            const std::uint16_t a = rings[s][k], b = rings[s][kn];
-            const std::uint16_t c = rings[s + 1][k], d = rings[s + 1][kn];
+            const std::uint32_t a = rings[s][k], b = rings[s][kn];
+            const std::uint32_t c = rings[s + 1][k], d = rings[s + 1][kn];
             tri (a, b, c, centroid_offset (a, b, c, cm));
             tri (b, d, c, centroid_offset (b, d, c, cm));
           }
@@ -2056,7 +2548,7 @@ namespace moppe::render {
         }
       }
 
-      std::uint16_t emit_card_vertex (const position_t& p,
+      std::uint32_t emit_card_vertex (const position_t& p,
                                       const direction_t& normal,
                                       proportion_t ao,
                                       proportion_t clump_seed,
@@ -2064,8 +2556,6 @@ namespace moppe::render {
                                       proportion_t atlas_v,
                                       proportion_t flutter) {
         const std::size_t idx = lib.vertices.size ();
-        if (idx >= 65535u)
-          throw std::runtime_error ("render: tree archetype vertices > uint16");
         const Vec3 pm = position_value (p);
         const Vec3 nv = direction_value (normal);
         const float r_m = meters_value (bp.profile.reference_crown_radius);
@@ -2084,7 +2574,7 @@ namespace moppe::render {
                          float (TreePart::foliage_card) };
         lib.vertices.push_back (vert);
         positions.push_back (p);
-        return std::uint16_t (idx);
+        return std::uint32_t (idx);
       }
 
       // Emits one 6-vertex, 4-triangle gently V-cupped and arched botanical
@@ -2149,17 +2639,17 @@ namespace moppe::render {
           return emit_card_vertex (p, n, ao, clump_seed, au, av, flut);
         };
 
-        const std::uint16_t b0 =
+        const std::uint32_t b0 =
           make_v (-1.0f * scale_factor[one], 0.03f * proportion[one], u0, v0);
-        const std::uint16_t b1 =
+        const std::uint32_t b1 =
           make_v (0.0f * scale_factor[one], zero_share, um, v0);
-        const std::uint16_t b2 =
+        const std::uint32_t b2 =
           make_v (unit_scale, 0.03f * proportion[one], u1, v0);
-        const std::uint16_t t0 =
+        const std::uint32_t t0 =
           make_v (-1.0f * scale_factor[one], 0.96f * proportion[one], u0, v1);
-        const std::uint16_t t1 =
+        const std::uint32_t t1 =
           make_v (0.0f * scale_factor[one], whole_share, um, v1);
-        const std::uint16_t t2 =
+        const std::uint32_t t2 =
           make_v (unit_scale, 0.96f * proportion[one], u1, v1);
 
         const displacement_t out = along (cup_dir, 1.0f * u::m);
@@ -2380,7 +2870,7 @@ namespace moppe::render {
             1.12f * scale_factor[one],
             0.88f * scale_factor[one],
           };
-          std::array<std::array<std::uint16_t, 3>, 3> grid {};
+          std::array<std::array<std::uint32_t, 3>, 3> grid {};
           for (int r = 0; r < 3; ++r) {
             const position_t c = spine (ts[r]);
             const meters_t hw =
@@ -2417,10 +2907,10 @@ namespace moppe::render {
           const displacement_t up_out = along (up, 1.0f * u::m);
           for (int r = 0; r < 2; ++r) {
             for (int col = 0; col < 2; ++col) {
-              const std::uint16_t a = grid[r][col];
-              const std::uint16_t b = grid[r][col + 1];
-              const std::uint16_t c = grid[r + 1][col];
-              const std::uint16_t d = grid[r + 1][col + 1];
+              const std::uint32_t a = grid[r][col];
+              const std::uint32_t b = grid[r][col + 1];
+              const std::uint32_t c = grid[r + 1][col];
+              const std::uint32_t d = grid[r + 1][col + 1];
               tri (a, b, c, up_out);
               tri (b, d, c, up_out);
             }

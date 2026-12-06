@@ -556,7 +556,8 @@ namespace moppe::nhal::world {
           .label = "forest archetypes" },
         std::as_bytes (std::span (lib.vertices)));
       m_indices = device.create_buffer (
-        { .size = lib.indices.size () * 2, .label = "forest topology" },
+        { .size = lib.indices.size () * sizeof (std::uint32_t),
+          .label = "forest topology" },
         std::as_bytes (std::span (lib.indices)));
     }
   }
@@ -1538,7 +1539,7 @@ namespace moppe::nhal::world {
         draw.class_ = { float (c), 0, 0, 0 };
         device.set_uniforms (2, draw);
         device.draw_indexed_indirect (m_indices,
-                                      IndexType::uint16,
+                                      IndexType::uint32,
                                       m_arguments,
                                       c * sizeof (DrawIndexedIndirectArgs));
       }
@@ -1739,7 +1740,7 @@ namespace moppe::nhal::world {
       draw.class_ = { float (cls), 0, 0, 0 };
       device.set_uniforms (2, draw);
       device.draw_indexed_indirect (far ? m_far_indices : m_indices,
-                                    IndexType::uint16,
+                                    far ? IndexType::uint16 : IndexType::uint32,
                                     m_shadow_arguments[index],
                                     cls * sizeof (DrawIndexedIndirectArgs));
     }

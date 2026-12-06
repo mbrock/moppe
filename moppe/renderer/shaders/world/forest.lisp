@@ -813,23 +813,48 @@
              (leaf-trans (if (> is-card 0.5)
                              (* (swizzle card-nrm :w) (- 1.0 twig-mask))
                              foliage))
-             ;; Where the trunk meets the ground the light fails and the bark
-             ;; changes: velvety moss climbs spruce & pine buttresses, and a
-             ;; silver birch's pale papery bark gives way to a dark fissured
-             ;; corky base.
+             ;; Where the trunk and spreading root buttresses meet the earth,
+             ;; dark humic contact occlusion anchors the roots while velvety
+             ;; Nordic moss climbs the upward-facing root ridges and shaded
+             ;; lower bark crevices of both conifers and birches.
              (surface
                (if (> foliage 0.5)
                    foliage-col
                    (let* ((moss-side (clamp (+ 0.55 (* -0.45 (dot n-macro light)))
                                             0.0 1.0))
-                          (moss-amt (* furrowed base (+ 0.45 (* 0.55 moss-side))))
-                          (birch-base (* (- 1.0 furrowed) base))
-                          (rooted (mix (mix albedo (srgb (vec3 0.21 0.19 0.17))
-                                            (* 0.84 birch-base))
-                                       (srgb (vec3 0.24 0.34 0.13))
-                                       (* 0.72 moss-amt))))
-                     (* rooted (swizzle bd :x)
-                        (mix 1.0 0.52 (* base base))))))
+                          (root-zone (- 1.0 (smoothstep -0.05 0.90
+                                                        (swizzle bark :y))))
+                          (root-top (smoothstep 0.05 0.62 (swizzle n-macro :y)))
+                          (moss-patch (smoothstep 0.30 0.72
+                                        (value-noise
+                                          (* (swizzle world-position :xz) 2.4))))
+                          (moss-grain (+ 0.84 (* 0.32 (value-noise
+                                                       (* (swizzle world-position :xz) 19.0)))))
+                          (trunk-moss (* furrowed base
+                                         (+ 0.45 (* 0.55 moss-side))))
+                          (root-moss (* root-zone
+                                        (max (* root-top 0.96)
+                                             (* 0.48 moss-side))
+                                        (+ 0.52 (* 0.48 moss-patch))))
+                          (moss-amt (clamp (max (* 0.74 trunk-moss)
+                                                (* 0.90 root-moss))
+                                           0.0 0.92))
+                          (birch-base (* (- 1.0 furrowed)
+                                         (max base (* root-zone 0.90))))
+                          (soil-contact (- 1.0 (smoothstep -0.04 0.10
+                                                           (swizzle bark :y))))
+                          (moss-col (* (mix (srgb (vec3 0.28 0.45 0.13))
+                                            (srgb (vec3 0.46 0.62 0.19))
+                                            (* root-top moss-patch))
+                                       moss-grain))
+                          (rooted (mix (mix albedo (srgb (vec3 0.28 0.25 0.22))
+                                            (* 0.80 birch-base))
+                                       moss-col moss-amt))
+                          (earth (mix rooted (srgb (vec3 0.16 0.13 0.10))
+                                      (* 0.26 soil-contact))))
+                     (* earth (mix (swizzle bd :x) 1.0 (* moss-amt 0.55))
+                        (mix 1.0 0.78 (max (* base base)
+                                           (* soil-contact 0.70)))))))
              ;; Crowns keep metres of light-depth margin so a crown does not
              ;; shadow itself solid; trunks stay precise.  Horizon shadowing gives
              ;; elevated crowns a small bias so sunlit treetops can catch rim sun
@@ -860,7 +885,7 @@
                       (* (clamp (/ (+ (dot n light) 0.32) 1.32) 0.0 1.0)
                          (mix 0.56 1.0 ao))
                       (clamp (dot n light) 0.0 1.0)))
-             (occlusion (if (> foliage 0.5) (mix 0.38 1.0 ao) (mix 0.66 0.92 ao)))
+             (occlusion (if (> foliage 0.5) (mix 0.38 1.0 ao) (mix 0.74 0.96 ao)))
              (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
              (indirect (world-sky-indirect (swizzle ambient :xyz)
                                            (swizzle sun-diffuse :xyz) light

@@ -63,7 +63,7 @@ namespace moppe::render {
 
   struct TreeArchetypeLibrary {
     std::vector<TreeArchetypeVertex> vertices;
-    std::vector<std::uint16_t> indices;
+    std::vector<std::uint32_t> indices;
     std::uint32_t variants = 0;
     std::uint32_t tiers = 0;
     // Indexed as (species * variants + variant) * tiers + tier, where tier 0
@@ -82,7 +82,7 @@ namespace moppe::render {
   // Builds the deterministic, bit-identical library of botanical tree
   // archetypes once at startup for all five ForestSpecies, `variants`
   // silhouettes each, across `tiers` coverage-conserving LODs. Every triangle
-  // has verified outward CCW winding and fits within 16-bit vertex indices.
+  // has verified outward CCW winding and uses 32-bit vertex indices.
   TreeArchetypeLibrary build_tree_archetypes (std::uint32_t variants,
                                               std::uint32_t tiers);
 }
