@@ -7,6 +7,7 @@
 #include <moppe/gfx/math.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/text.hh>
+#include <moppe/render/texture_mips.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <optional>
@@ -116,10 +117,15 @@ namespace moppe::game {
     // Takes a painted sheet and uploads its picture.
     void set (render::Renderer& renderer, ReliefMap sheet);
 
+    struct LocalPicture {
+      ReliefMap sheet;
+      render::RgbaMipChain mips;
+    };
+
     // Uploads a crisp local regional sheet centered at `center` covering
     // `span`.
     void set_local (render::Renderer& renderer,
-                    ReliefMap sheet,
+                    LocalPicture picture,
                     plan_position_t center,
                     meters_t span);
 

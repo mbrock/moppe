@@ -605,10 +605,12 @@ namespace moppe::game {
   }
 
   void MapSheet::set_local (render::Renderer& renderer,
-                            ReliefMap sheet,
+                            LocalPicture picture,
                             plan_position_t center,
                             meters_t span) {
+    const auto& sheet = picture.sheet;
     render::TextureDesc desc;
+    desc.mips = picture.mips;
     desc.width = sheet.size;
     desc.height = sheet.size;
     desc.format = render::TextureFormat::RGBA8;

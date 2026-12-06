@@ -1,14 +1,16 @@
 // Core GPU resource construction (textures, baked meshes, Slug glyph sets,
 // and placed world text) and mesh frustum bounds tests.
 
+#include <moppe/render/texture_mips.hh>
 #include <moppe/renderer/core/resources.hh>
 
 #include <streamed_vertex.hh>
 
+#include <algorithm>
 #include <bit>
-#include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <stdexcept>
 #include <string_view>
 #include <unordered_map>
 
@@ -50,65 +52,32 @@ namespace moppe::nhal::core {
     return true;
   }
 
-  // Box-filter in linear light. Fractional taps include both edges of
-  // odd-sized images. Alpha weights keep transparent colours out of RGB.
   void upload_rgba (Device& device,
                     Texture texture,
                     const TextureDesc& desc,
-                    std::span<const std::uint8_t> pixels) {
-    const bool srgb = desc.format == Format::rgba8_unorm_srgb;
-    static const auto linear_lut = [] {
-      std::array<float, 256> values {};
-      for (unsigned i = 0; i < values.size (); ++i) {
-        const float v = float (i) / 255.0f;
-        values[i] =
-          v <= 0.04045f ? v / 12.92f : std::pow ((v + 0.055f) / 1.055f, 2.4f);
-      }
-      return values;
-    }();
-    auto w = desc.width, h = desc.height;
-    std::vector<std::uint8_t> storage;
-    for (unsigned level = 0; level < desc.mip_levels; ++level) {
-      device.write_texture (texture, std::as_bytes (pixels), 0, level);
-      if (level + 1 == desc.mip_levels)
-        break;
-      const auto nw = std::max (1u, w / 2), nh = std::max (1u, h / 2);
-      std::vector<std::uint8_t> next (std::size_t (nw) * nh * 4);
-      for (unsigned y = 0; y < nh; ++y)
-        for (unsigned x = 0; x < nw; ++x) {
-          const double x0 = double (x) * w / nw, x1 = double (x + 1) * w / nw;
-          const double y0 = double (y) * h / nh, y1 = double (y + 1) * h / nh;
-          std::array<double, 4> sum {};
-          double weight = 0;
-          for (unsigned j = unsigned (y0); j < y1; ++j)
-            for (unsigned i = unsigned (x0); i < x1; ++i) {
-              const double area =
-                (std::min (x1, i + 1.0) - std::max (x0, double (i))) *
-                (std::min (y1, j + 1.0) - std::max (y0, double (j)));
-              const auto* src = pixels.data () + (std::size_t (j) * w + i) * 4;
-              // Linear data textures have four independent channels.
-              const double rgb_weight = srgb ? area * src[3] : area;
-              weight += rgb_weight;
-              for (unsigned c = 0; c < 3; ++c)
-                sum[c] +=
-                  rgb_weight * (srgb ? linear_lut[src[c]] : src[c] / 255.0);
-              sum[3] += area * src[3];
-            }
-          auto* dst = next.data () + (std::size_t (y) * nw + x) * 4;
-          for (unsigned c = 0; c < 3; ++c) {
-            double v = weight > 0 ? sum[c] / weight : 0;
-            if (srgb)
-              v = v <= 0.0031308 ? 12.92 * v
-                                 : 1.055 * std::pow (v, 1 / 2.4) - 0.055;
-            dst[c] = std::uint8_t (std::lround (255 * v));
-          }
-          dst[3] =
-            std::uint8_t (std::lround (sum[3] / ((x1 - x0) * (y1 - y0))));
-        }
-      w = nw;
-      h = nh;
-      storage = std::move (next);
-      pixels = storage;
+                    std::span<const std::uint8_t> pixels,
+                    std::span<const std::vector<std::uint8_t>> mips) {
+    device.write_texture (texture, std::as_bytes (pixels));
+    if (desc.mip_levels == 1)
+      return;
+    render::RgbaMipChain generated;
+    if (mips.empty ()) {
+      generated =
+        render::build_rgba_mips (desc.width,
+                                 desc.height,
+                                 pixels,
+                                 desc.format == Format::rgba8_unorm_srgb);
+      mips = generated;
+    }
+    if (mips.size () < desc.mip_levels - 1)
+      throw std::invalid_argument ("missing texture mip levels");
+    for (unsigned level = 1; level < desc.mip_levels; ++level) {
+      const auto width = std::max (1u, desc.width >> level);
+      const auto height = std::max (1u, desc.height >> level);
+      const std::span pixels_at_level (mips[level - 1]);
+      if (pixels_at_level.size () != std::size_t (width) * height * 4)
+        throw std::invalid_argument ("incorrect texture mip size");
+      device.write_texture (texture, std::as_bytes (pixels_at_level), 0, level);
     }
   }
 
@@ -129,15 +98,18 @@ namespace moppe::nhal::core {
                               levels };
     texture->handle = device.create_texture (image);
     const std::size_t texels = std::size_t (desc.width) * desc.height;
-    std::vector<std::uint8_t> rgba (texels * 4, 255);
     const auto* source = static_cast<const std::uint8_t*> (pixels);
-    if (source && desc.format == render::TextureFormat::RGB8) {
+    if (source && desc.format == render::TextureFormat::RGBA8) {
+      upload_rgba (
+        device, texture->handle, image, { source, texels * 4 }, desc.mips);
+      return texture;
+    }
+    std::vector<std::uint8_t> rgba (texels * 4, 255);
+    if (source) {
       for (std::size_t i = 0; i < texels; ++i)
         std::memcpy (&rgba[i * 4], &source[i * 3], 3);
-    } else if (source) {
-      std::memcpy (rgba.data (), source, rgba.size ());
     }
-    upload_rgba (device, texture->handle, image, rgba);
+    upload_rgba (device, texture->handle, image, rgba, desc.mips);
     return texture;
   }
 

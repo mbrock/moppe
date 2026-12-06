@@ -27,6 +27,7 @@ namespace moppe {
     }
 
     MoppeGame::~MoppeGame () {
+      m_heads_up.forget_map ();
       if (m_generated_world) {
         mov::attach_refinement (m_generated_world->surface (), nullptr);
         mov::attach_ice (m_generated_world->surface (), {});

@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <span>
+#include <vector>
 
 namespace moppe {
   namespace render {
@@ -113,6 +115,8 @@ namespace moppe {
       TextureFilter filter = TextureFilter::Linear;
       TextureWrap wrap = TextureWrap::Repeat;
       float max_anisotropy = 1.0f;
+      // Optional prefiltered RGBA levels, borrowed during create_texture.
+      std::span<const std::vector<std::uint8_t>> mips {};
     };
 
     // Opaque backend resources.

@@ -18,6 +18,7 @@
 #include <moppe/render/draw.hh>
 #include <moppe/render/text.hh>
 
+#include <future>
 #include <string>
 #include <vector>
 
@@ -78,6 +79,9 @@ namespace moppe::game {
                     const PlacesPlan* places = nullptr,
                     const TrailheadBasePlan* base = nullptr);
 
+    // Retire the local map painter before releasing its source world.
+    void forget_map ();
+
     Hud hud;
     MapSheet map;
     // Latest pointer position in display points (for the unfolded map's hover
@@ -100,6 +104,11 @@ namespace moppe::game {
     render::TextList text;
 
   private:
+#ifndef __EMSCRIPTEN__
+    std::future<MapSheet::LocalPicture> m_local_paint;
+    plan_position_t m_paint_center = plan_position (0.0f, 0.0f);
+#endif
+
     static HudState hud_state_for (const FrameHud& reading);
 
     // The basket's tally, and the last thing reached for.

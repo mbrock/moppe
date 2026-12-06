@@ -93,6 +93,7 @@ namespace moppe {
       if (!completed)
         throw std::logic_error ("no completed world to activate");
 
+      m_heads_up.forget_map ();
       // Keep the outgoing session and world alive until the new session has
       // bound to the completed world. The session owns every direct
       // terrain/surface borrower, so it must retire before its old world.
@@ -167,7 +168,6 @@ namespace moppe {
       m_session = std::make_unique<GameSession> (world (), surface ());
       retired_session.reset ();
       retired_world.reset ();
-      m_heads_up.map.forget ();
       m_place_names =
         name_places (m_generated_world->roads (),
                      static_cast<std::uint32_t> (m_recipe.seed ().value));

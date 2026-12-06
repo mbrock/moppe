@@ -171,7 +171,8 @@ namespace moppe::nhal::core {
   void upload_rgba (Device& device,
                     Texture texture,
                     const TextureDesc& desc,
-                    std::span<const std::uint8_t> pixels);
+                    std::span<const std::uint8_t> pixels,
+                    std::span<const std::vector<std::uint8_t>> mips = {});
 
   render::TexturePtr create_texture (Device& device,
                                      const render::TextureDesc& desc,

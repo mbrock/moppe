@@ -338,6 +338,7 @@ set(MOPPE_RENDER_SOURCES
   moppe/render/ground_detail.cc
   moppe/render/slug.cc
   moppe/render/text.cc
+  moppe/render/texture_mips.cc
   moppe/render/tree_archetypes.cc
   moppe/render/truetype.cc
 )

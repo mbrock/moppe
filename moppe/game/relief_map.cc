@@ -1158,7 +1158,8 @@ namespace moppe::game {
                                      : 1000.0f * u::m;
 
       const bool use_bicubic = metres < 0.95f * std::max (spacing_x, spacing_z);
-      const terrain::FineTerrainCache* fine = spec.fine_terrain;
+      const auto fine =
+        spec.fine_terrain ? spec.fine_terrain->snapshot () : nullptr;
       const meters_t step_m = use_bicubic
                                 ? std::max (metres, 0.25f * spacing_x)
                                 : 0.75f * std::max (metres, spacing_x);

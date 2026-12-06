@@ -75,9 +75,10 @@ BOUNDARIES = (
     # the shaders' layouts lane for lane.
     ("NHAL renderer", ("moppe/renderer/*",)),
     # Column-major float matrices handed straight to the GPU, and the
-    # renderer API's plain vertex and colour types.
+    # renderer API's plain vertex and colour types and RGBA8 mip filtering.
     ("Matrices & render types",
-     ("moppe/gfx/mat4.hh", "moppe/render/types.hh")),
+     ("moppe/gfx/mat4.hh", "moppe/render/types.hh",
+      "moppe/render/texture_mips.*")),
     # Glyph outlines, Slug's band and curve buffers, and text layout in
     # font units and points.
     ("Glyphs & text", ("moppe/render/slug.*", "moppe/render/truetype.*",

@@ -1495,6 +1495,14 @@ namespace moppe::game {
     return marks;
   }
 
+  void HeadsUp::forget_map () {
+#ifndef __EMSCRIPTEN__
+    // Releasing an async future joins the painter before its borrows expire.
+    m_local_paint = {};
+#endif
+    map.forget ();
+  }
+
   void HeadsUp::update_local_map (render::Renderer& r,
                                   const HudWorld& w,
                                   plan_position_t subject) {
@@ -1515,6 +1523,14 @@ namespace moppe::game {
         d -= p;
       return d;
     };
+#ifndef __EMSCRIPTEN__
+    if (m_local_paint.valid ()) {
+      if (m_local_paint.wait_for (std::chrono::seconds (0)) !=
+          std::future_status::ready)
+        return;
+      map.set_local (r, m_local_paint.get (), m_paint_center, local_span);
+    }
+#endif
     const bool needs_bake =
       !map.local_picture () || map.local_span () <= 0.0f * u::m ||
       mp_units::abs (wrap_delta (x_of (subject) - x_of (map.local_center ()),
@@ -1532,28 +1548,39 @@ namespace moppe::game {
 #endif
     const terrain::FineTerrainCache* fine =
       mov::attached_refinement (w.world.surface ());
-    const terrain::WaterView water = w.world.water_view ();
-    const auto forest_sampler = [&w] (plan_position_t at) {
-      return w.world.reading<map::forest_cover> (at_height (at, 0.0f * u::m));
+    auto paint = [&world = w.world,
+                  fine,
+                  subject,
+                  highest = map.highest_above_sea (),
+                  structures = collect_map_structures (&w.places, w.base),
+                  local_span] {
+      const auto forest = [&world] (plan_position_t at) {
+        return world.reading<map::forest_cover> (at_height (at, 0.0f * u::m));
+      };
+      ReliefMap sheet = paint_relief_region (
+        world.surface (),
+        forest,
+        world.water_view (),
+        world.rivers (),
+        world.trails (),
+        world.roads (),
+        terrain::surface_elevation_point (world.params ().water_level),
+        subject,
+        local_span,
+        local_size,
+        highest,
+        fine,
+        &structures);
+      auto mips =
+        render::build_rgba_mips (sheet.size, sheet.size, sheet.rgba, true);
+      return MapSheet::LocalPicture { std::move (sheet), std::move (mips) };
     };
-    const MapStructures structures = collect_map_structures (&w.places, w.base);
-    map.set_local (r,
-                   paint_relief_region (w.world.surface (),
-                                        forest_sampler,
-                                        water,
-                                        w.world.rivers (),
-                                        w.world.trails (),
-                                        w.world.roads (),
-                                        terrain::surface_elevation_point (
-                                          w.world.params ().water_level),
-                                        subject,
-                                        local_span,
-                                        local_size,
-                                        map.highest_above_sea (),
-                                        fine,
-                                        &structures),
-                   subject,
-                   local_span);
+#ifdef __EMSCRIPTEN__
+    map.set_local (r, paint (), subject, local_span);
+#else
+    m_paint_center = subject;
+    m_local_paint = std::async (std::launch::async, std::move (paint));
+#endif
   }
 
   void HeadsUp::add_chart (HudState& state,
