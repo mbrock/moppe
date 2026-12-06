@@ -37,6 +37,7 @@
 #include <moppe/game/scan.hh>
 #include <moppe/game/simulation_clock.hh>
 #include <moppe/game/sky_clock.hh>
+#include <moppe/game/studio_control.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/terrain.hh>
 #include <moppe/game/water_cannon.hh>
@@ -52,6 +53,8 @@
 namespace moppe {
   namespace game {
     class MoppeGame : public platform::Game {
+      friend class StudioControl;
+
     public:
       MoppeGame (const LaunchOptions& options, terrain::WorldRecipe recipe);
       ~MoppeGame () override;
@@ -377,6 +380,7 @@ namespace moppe {
 
       render::Renderer* m_renderer;
       FrameCapture m_capture;
+      StudioControl m_studio;
       // Whether V may start and stop in-game clip recording.
       bool m_record_key = false;
       // Whether L has handed the mouse back to the desktop during play.

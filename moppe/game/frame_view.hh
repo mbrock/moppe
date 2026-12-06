@@ -448,6 +448,11 @@ namespace moppe::game {
     bool reveal_player = false;
     // A capture camera's own lens, in place of play's.
     std::optional<degrees_t> capture_field_of_view;
+    // Live director studio overrides: clean HUD-free / player-free framing
+    // and explicit depth-of-field tuning.
+    std::optional<FrameDepthOfField> override_depth_of_field;
+    bool hide_hud = false;
+    bool hide_player = false;
     // The sky at this moment of the day; absent, the fixed sun at the
     // graphics settings' height.
     std::optional<SkyReading> sky;

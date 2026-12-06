@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Live programmable director & telemetry client for a running Moppe instance.
+
+Talks newline-delimited JSON over Moppe's local Unix domain socket
+(MOPPE_STUDIO, default /tmp/moppe-studio.sock) so you can inspect live
+topography, ecology, landmarks, and solar lighting, recompose cameras/sky/DoF,
+capture settled PNGs without restarting, and query exported tables with DuckDB.
+
+Examples:
+  tools/moppe-studio state
+  tools/moppe-studio find scenic --limit 8
+  tools/moppe-studio sky --clock 16.4 --mist 0.45 --clouds 0.25
+  tools/moppe-studio camera --at 1750 8750 --above 1.7 --heading 45 --pitch -4 --fov 56 --no-hud
+  tools/moppe-studio shot /tmp/composed.png
+  tools/moppe-studio sql "SELECT * FROM waterfalls ORDER BY drop_m DESC LIMIT 5"
+"""
+
+import argparse
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+
+
+def default_socket():
+  env = os.environ.get("MOPPE_STUDIO")
+  if env and env not in ("0", "1", "on", "off", "true", "false"):
+    return env
+  return "/tmp/moppe-studio.sock"
+
+
+def rpc(sock_path, payload, timeout=30.0):
+  with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+    s.settimeout(timeout)
+    s.connect(sock_path)
+    wire = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
+    s.sendall(wire)
+    chunks = []
+    while True:
+      data = s.recv(65536)
+      if not data:
+        break
+      chunks.append(data)
+      if b"\n" in data:
+        break
+  raw = b"".join(chunks).decode("utf-8", errors="replace").strip()
+  if not raw:
+    raise RuntimeError("empty response from moppe studio socket")
+  return json.loads(raw)
+
+
+def main():
+  parser = argparse.ArgumentParser(
+      prog="moppe-studio",
+      description="Live director, telemetry, and DuckDB client for Moppe",
+  )
+  parser.add_argument(
+      "--socket", default=default_socket(), help="Unix domain socket path"
+  )
+  parser.add_argument(
+      "--compact", action="store_true", help="Print compact single-line JSON"
+  )
+  sub = parser.add_subparsers(dest="subcmd", required=True)
+
+  sub.add_parser("ping", help="Check if Moppe is listening and world is ready")
+  sub.add_parser("state", help="Inspect live camera, player, sun, and site")
+  sub.add_parser("quit", help="Ask the running Moppe instance to exit")
+
+  p_sample = sub.add_parser(
+      "sample", help="Sample ground, water, ecology, and solar shadow at (x, z)"
+  )
+  p_sample.add_argument("x", type=float)
+  p_sample.add_argument("z", type=float)
+
+  p_grid = sub.add_parser("grid", help="Sample an NxN terrain & solar grid")
+  p_grid.add_argument("x", type=float)
+  p_grid.add_argument("z", type=float)
+  p_grid.add_argument("--span", type=float, default=400.0)
+  p_grid.add_argument("--samples", type=int, default=11)
+
+  p_find = sub.add_parser(
+      "find", help="Find scenic spots, places, summits, waterfalls, or rivers"
+  )
+  p_find.add_argument(
+      "kind",
+      nargs="?",
+      default="scenic",
+      choices=["scenic", "places", "summits", "waterfalls", "rivers"],
+  )
+  p_find.add_argument("--near", nargs=2, type=float, metavar=("X", "Z"))
+  p_find.add_argument("--limit", type=int, default=12)
+
+  p_sky = sub.add_parser("sky", help="Adjust clock hour, weather, mist, clouds")
+  p_sky.add_argument("--clock", type=float, help="Hour of day 0..24")
+  p_sky.add_argument(
+      "--weather",
+      choices=["clear", "fair", "mist", "overcast", "rain", "storm", "auto"],
+  )
+  p_sky.add_argument("--mist", type=float)
+  p_sky.add_argument("--clouds", type=float)
+  p_sky.add_argument("--rain", type=float)
+  p_sky.add_argument("--freeze", dest="freeze", action="store_true", default=True)
+  p_sky.add_argument("--no-freeze", dest="freeze", action="store_false")
+  p_sky.add_argument("--clear-overrides", action="store_true")
+
+  p_cam = sub.add_parser("camera", help="Compose live director camera or mode")
+  p_cam.add_argument("--eye", nargs=3, type=float, metavar=("X", "Y", "Z"))
+  p_cam.add_argument("--at", nargs=2, type=float, metavar=("X", "Z"))
+  p_cam.add_argument("--above", type=float, help="Metres above ground/water")
+  p_cam.add_argument("--target", nargs=3, type=float, metavar=("X", "Y", "Z"))
+  p_cam.add_argument("--target-xz", nargs=2, type=float, metavar=("X", "Z"))
+  p_cam.add_argument("--heading", type=float, help="Heading degrees (0=+Z, 90=+X)")
+  p_cam.add_argument("--pitch", type=float, help="Pitch degrees (-88..+88)")
+  p_cam.add_argument("--fov", type=float, help="Vertical FOV degrees")
+  p_cam.add_argument("--hud", dest="hide_hud", action="store_false", default=None)
+  p_cam.add_argument("--no-hud", dest="hide_hud", action="store_true")
+  p_cam.add_argument(
+      "--player", dest="hide_player", action="store_false", default=None
+  )
+  p_cam.add_argument("--no-player", dest="hide_player", action="store_true")
+  p_cam.add_argument("--dof-focus", type=float)
+  p_cam.add_argument("--dof-blur", type=float)
+  p_cam.add_argument("--dof-near", type=float)
+  p_cam.add_argument("--dof-far", type=float)
+  p_cam.add_argument("--clear-dof", action="store_true")
+  p_cam.add_argument(
+      "--mode",
+      choices=["fpv", "chase", "front", "map_whole", "map_near", "map_closed"],
+  )
+  p_cam.add_argument("--release", action="store_true")
+
+  p_tp = sub.add_parser("teleport", help="Teleport walker on foot to (x, z)")
+  p_tp.add_argument("x", type=float)
+  p_tp.add_argument("z", type=float)
+  p_tp.add_argument("--heading", type=float)
+  p_tp.add_argument("--pitch", type=float)
+
+  p_shot = sub.add_parser("shot", help="Capture settled frame to PNG")
+  p_shot.add_argument("path")
+  p_shot.add_argument("--settle", type=int, default=8)
+
+  p_exp = sub.add_parser(
+      "export", help="Export live world tables (JSONL + CSV) for DuckDB"
+  )
+  p_exp.add_argument("dir", nargs="?", default="/tmp/moppe-world-export")
+  p_exp.add_argument("--grid-x", type=float)
+  p_exp.add_argument("--grid-z", type=float)
+  p_exp.add_argument("--grid-span", type=float)
+  p_exp.add_argument("--grid-samples", type=int, default=65)
+
+  p_sql = sub.add_parser(
+      "sql", help="Query live exported world tables with DuckDB"
+  )
+  p_sql.add_argument("query", help="SQL query using places, summits, waterfalls, terrain_grid")
+  p_sql.add_argument("--dir", default="/tmp/moppe-world-export")
+  p_sql.add_argument("--refresh", action="store_true", help="Re-export before querying")
+  p_sql.add_argument("--grid-samples", type=int, default=65)
+
+  p_raw = sub.add_parser("raw", help="Send a raw JSON request")
+  p_raw.add_argument("json_str")
+
+  args = parser.parse_args()
+
+  if args.subcmd == "sql":
+    if not shutil.which("duckdb"):
+      print("error: duckdb CLI not found on PATH (brew install duckdb)", file=sys.stderr)
+      sys.exit(2)
+    grid_csv = os.path.join(args.dir, "terrain_grid.csv")
+    if args.refresh or not os.path.exists(grid_csv):
+      res = rpc(
+          args.socket,
+          {"cmd": "export", "dir": args.dir, "grid_samples": args.grid_samples},
+      )
+      if not res.get("ok"):
+        print(json.dumps(res, indent=2), file=sys.stderr)
+        sys.exit(1)
+    d = args.dir.replace("'", "''")
+    setup_sql = (
+        f"CREATE VIEW places AS SELECT * FROM read_json_auto('{d}/places.jsonl');"
+        f"CREATE VIEW summits AS SELECT * FROM read_json_auto('{d}/summits.jsonl');"
+        f"CREATE VIEW waterfalls AS SELECT * FROM read_json_auto('{d}/waterfalls.jsonl');"
+        f"CREATE VIEW terrain_grid AS SELECT * FROM read_csv_auto('{d}/terrain_grid.csv');"
+    )
+    proc = subprocess.run(["duckdb", "-c", setup_sql + args.query])
+    sys.exit(proc.returncode)
+
+  if args.subcmd == "raw":
+    payload = json.loads(args.json_str)
+  elif args.subcmd in ("ping", "state", "quit"):
+    payload = {"cmd": args.subcmd}
+  elif args.subcmd == "sample":
+    payload = {"cmd": "sample", "x": args.x, "z": args.z}
+  elif args.subcmd == "grid":
+    payload = {
+        "cmd": "grid",
+        "x": args.x,
+        "z": args.z,
+        "span": args.span,
+        "samples": args.samples,
+    }
+  elif args.subcmd == "find":
+    payload = {"cmd": "find", "kind": args.kind, "limit": args.limit}
+    if args.near:
+      payload["near_x"] = args.near[0]
+      payload["near_z"] = args.near[1]
+  elif args.subcmd == "sky":
+    payload = {"cmd": "sky", "freeze": args.freeze}
+    if args.clock is not None:
+      payload["clock_hour"] = args.clock
+    if args.weather is not None:
+      payload["weather"] = args.weather
+    if args.mist is not None:
+      payload["mist"] = args.mist
+    if args.clouds is not None:
+      payload["clouds"] = args.clouds
+    if args.rain is not None:
+      payload["rain"] = args.rain
+    if args.clear_overrides:
+      payload["clear_overrides"] = True
+  elif args.subcmd == "camera":
+    payload = {"cmd": "camera"}
+    if args.release:
+      payload["release"] = True
+    if args.mode:
+      payload["mode"] = args.mode
+    if args.eye:
+      payload["eye_x"], payload["eye_y"], payload["eye_z"] = args.eye
+    if args.at:
+      payload["eye_x"], payload["eye_z"] = args.at
+    if args.above is not None:
+      payload["above_ground"] = args.above
+    if args.target:
+      payload["target_x"], payload["target_y"], payload["target_z"] = args.target
+    if args.target_xz:
+      payload["target_x"], payload["target_z"] = args.target_xz
+    if args.heading is not None:
+      payload["heading_deg"] = args.heading
+    if args.pitch is not None:
+      payload["pitch_deg"] = args.pitch
+    if args.fov is not None:
+      payload["fov_deg"] = args.fov
+    if args.hide_hud is not None:
+      payload["hide_hud"] = args.hide_hud
+    if args.hide_player is not None:
+      payload["hide_player"] = args.hide_player
+    if args.dof_focus is not None:
+      payload["dof_focus_m"] = args.dof_focus
+    if args.dof_blur is not None:
+      payload["dof_blur_pt"] = args.dof_blur
+    if args.dof_near is not None:
+      payload["dof_near"] = args.dof_near
+    if args.dof_far is not None:
+      payload["dof_far"] = args.dof_far
+    if args.clear_dof:
+      payload["clear_dof"] = True
+  elif args.subcmd == "teleport":
+    payload = {"cmd": "teleport", "x": args.x, "z": args.z}
+    if args.heading is not None:
+      payload["heading_deg"] = args.heading
+    if args.pitch is not None:
+      payload["pitch_deg"] = args.pitch
+  elif args.subcmd == "shot":
+    payload = {"cmd": "shot", "path": os.path.abspath(args.path), "settle": args.settle}
+  elif args.subcmd == "export":
+    payload = {
+        "cmd": "export",
+        "dir": os.path.abspath(args.dir),
+        "grid_samples": args.grid_samples,
+    }
+    if args.grid_x is not None:
+      payload["grid_x"] = args.grid_x
+    if args.grid_z is not None:
+      payload["grid_z"] = args.grid_z
+    if args.grid_span is not None:
+      payload["grid_span"] = args.grid_span
+
+  res = rpc(args.socket, payload)
+  if args.compact:
+    print(json.dumps(res, separators=(",", ":")))
+  else:
+    print(json.dumps(res, indent=2))
+  if not res.get("ok", False):
+    sys.exit(1)
+
+
+if __name__ == "__main__":
+  main()

@@ -142,6 +142,10 @@ namespace moppe::game {
       return m_sheet.highest_above_sea;
     }
 
+    const std::vector<ReliefMap::Summit>& summits () const noexcept {
+      return m_sheet.summits;
+    }
+
     // Crisp local high-resolution sheet around the subject for large worlds.
     const render::Texture* local_picture () const noexcept {
       return m_local_texture.get ();

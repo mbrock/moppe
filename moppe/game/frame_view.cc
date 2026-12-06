@@ -55,8 +55,8 @@ namespace moppe::game {
         view.motion_blur_amount > 0.01f * proportion[one];
       visibility.vehicle_effects = input.graphics.vehicle_effects;
       visibility.star_effects = input.graphics.star_effects;
-      visibility.game_hud = !cinematic;
-      visibility.cinematic_hud = cinematic;
+      visibility.game_hud = !cinematic && !input.hide_hud;
+      visibility.cinematic_hud = cinematic && !input.hide_hud;
       return visibility;
     }
 
@@ -530,7 +530,8 @@ namespace moppe::game {
     result.actors.active_mode = logic.m_doing;
     result.actors.camera_mode = logic.m_cam_mode;
     result.actors.helmet_camera =
-      logic.m_cam_mode == CAM_HELMET && !input.reveal_player;
+      input.hide_player ||
+      (logic.m_cam_mode == CAM_HELMET && !input.reveal_player);
 
     const kilometres_per_hour_t speed = input.session.subject_speed_kmh ();
     FrameHud& hud = result.hud;
@@ -587,12 +588,15 @@ namespace moppe::game {
       length (position_value (result.camera.position) -
               position_value (hud.subject_position)) *
       u::m;
-    result.depth_of_field = cinematic ? FrameDepthOfField {}
-                                      : depth_of_field_for (logic.m_doing,
-                                                            logic.m_cam_mode,
-                                                            speed,
-                                                            subject_distance,
-                                                            logic.m_look_pitch);
+    result.depth_of_field =
+      input.override_depth_of_field
+        ? *input.override_depth_of_field
+        : (cinematic ? FrameDepthOfField {}
+                     : depth_of_field_for (logic.m_doing,
+                                           logic.m_cam_mode,
+                                           speed,
+                                           subject_distance,
+                                           logic.m_look_pitch));
     result.motion_blur_amount = cinematic
                                   ? input.cinematic_motion_blur
                                   : motion_blur_for (logic.m_doing, speed);

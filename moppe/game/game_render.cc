@@ -10,6 +10,7 @@ namespace moppe {
     void MoppeGame::render (render::Renderer& r) {
       MOPPE_PROFILE_FRAME ();
       MOPPE_PROFILE_ZONE ("MoppeGame::render");
+      m_studio.poll (*this);
       if (!m_ready) {
         render_loading (r);
         return;
@@ -67,7 +68,9 @@ namespace moppe {
                                    session ().subject_position (),
                                    m_trunk_field,
                                    teleport_cut);
-      m_mushrooms.update_streaming (session ().subject_position (),
+      m_mushrooms.update_streaming (m_studio.camera_active ()
+                                      ? frame.camera.position
+                                      : session ().subject_position (),
                                     teleport_cut);
 
       const bool captured =
@@ -77,6 +80,7 @@ namespace moppe {
                                   seconds_into_play (logic ().m_total_time))),
                                 m_sky.sky ().sun_height,
                                 m_opening.active ());
+      m_studio.before_frame (r);
       render::FrameParams params = frame_params_for (frame);
       const SnowPack& snow = logic ().m_snow;
       auto corner = SnowPack::tile_at (plan (frame.camera.position));
@@ -115,6 +119,7 @@ namespace moppe {
       m_heads_up.draw (r, hud_world (), m_opening, frame);
 
       r.end_frame ();
+      m_studio.on_frame_presented (*this);
       m_capture.after_frame (captured);
     }
 

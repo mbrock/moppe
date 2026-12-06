@@ -57,6 +57,7 @@ namespace moppe {
         MOPPE_PROFILE_ZONE ("startup.dispatch_world_generation");
         m_loading.start (world (), recipe ());
       }
+      m_studio.start (m_capture.keeping_pace ());
     }
 
     void MoppeGame::sync_pointer_capture () const {
@@ -287,6 +288,7 @@ namespace moppe {
     }
 
     void MoppeGame::tick (seconds_t interval) {
+      m_studio.poll (*this);
       if (!m_ready) {
         m_simulation_clock.reset ();
         return;
@@ -900,7 +902,7 @@ namespace moppe {
         .position = session ().camera ().position (),
         .forward = session ().camera ().forward (),
         .view = session ().camera ().view_matrix (),
-        .field_of_view = 70.0f * u::deg,
+        .field_of_view = 66.0f * u::deg,
       };
       const bool cinematic = m_opening.active ();
       if (const std::optional<FrameCameraReading> shot = m_opening.camera ()) {
@@ -948,6 +950,7 @@ namespace moppe {
         input.reveal_player = true;
         input.capture_field_of_view = std::nullopt;
       }
+      m_studio.apply_view (input);
       return input;
     }
 

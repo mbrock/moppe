@@ -109,7 +109,8 @@ AREAS = (
         "moppe/terrain/*_bake.cc", "moppe/terrain/world_fingerprint.cc",
         "moppe/terrain/orogeny_benchmark.cc", "moppe/terrain/benchmark_memory.hh",
         "moppe/terrain/river_census.cc", "moppe/terrain/trail_soak.cc",
-        "moppe/game/testbed.cc", "moppe/game/core_probe.*")),
+        "moppe/game/testbed.cc", "moppe/game/core_probe.*",
+        "moppe/game/studio_control.*")),
     ("Tests", ("tests/*",)),
     ("Checkpoints & caches", (
         "moppe/game/game_state*", "moppe/game/world_cache*",

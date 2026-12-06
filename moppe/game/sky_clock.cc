@@ -66,10 +66,16 @@ namespace moppe::game {
        0.3f * std::pow (std::sin (phase (0.0008f / si::second)), 2.0f) +
        std::sin (phase (0.02f / si::second)) * 0.05f) *
       cloud_cover[one];
-    const Weather weather = read_weather (logic);
+    Weather weather = read_weather (logic);
+    if (m_mist_override)
+      weather.mist = *m_mist_override;
+    if (m_rain_override)
+      weather.rain = *m_rain_override;
     logic.m_weather = weather;
     cloudiness =
       std::clamp (cloudiness, weather.cloud_floor, weather.cloud_ceiling);
+    if (m_clouds_override)
+      cloudiness = *m_clouds_override;
     logic.m_cloudiness = cloudiness;
 
     // Fog stays mostly sky-blue. Directional warmth is added in the
@@ -101,6 +107,29 @@ namespace moppe::game {
                 << " h" << std::endl;
     }
     return m_weather_timeline->at (logic.m_day_hours);
+  }
+
+  void
+  SkyClock::set_clock_hour (GameLogicState& logic, hours_t hour, bool freeze) {
+    logic.m_day_hours = clock_time (hour.numerical_value_in (si::hour));
+    m_day.turning = true;
+    if (freeze)
+      m_day.pace = day_pace_t {};
+    else if (m_day.pace <= day_pace_t {})
+      m_day.pace = (24.0 / (60.0 * 48.0)) * (si::hour / si::second);
+    read_sky (logic);
+  }
+
+  void SkyClock::set_weather_override (std::optional<SkyKind> kind) {
+    m_held_sky = kind;
+  }
+
+  void SkyClock::set_atmosphere_override (std::optional<proportion_t> mist,
+                                          std::optional<cloud_cover_t> clouds,
+                                          std::optional<scale_factor_t> rain) {
+    m_mist_override = mist;
+    m_clouds_override = clouds;
+    m_rain_override = rain;
   }
 
   void SkyClock::read_sky (const GameLogicState& logic) {

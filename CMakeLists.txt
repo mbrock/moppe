@@ -711,6 +711,7 @@ set(MOPPE_APPLICATION_SOURCES
   moppe/game/parking.cc
   moppe/game/player_render.cc
   moppe/game/sky_clock.cc
+  moppe/game/studio_control.cc
   moppe/game/walk_scripts.cc
   moppe/game/world_places.cc
   moppe/platform/input.cc
