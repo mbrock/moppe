@@ -352,6 +352,21 @@ MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
       .seed = 0x42424242U });
   std::ranges::fill (spatial::get<map::forest_cover> (readings),
                      0.85f * map::forest_cover[one]);
+  // Equal numbers of mature pine and fell birch have very different crowns.
+  std::ranges::fill (spatial::get<map::spruce_abundance> (readings),
+                     0.0f * map::spruce_abundance[one]);
+  std::ranges::fill (spatial::get<map::pine_abundance> (readings),
+                     0.5f * map::pine_abundance[one]);
+  std::ranges::fill (spatial::get<map::birch_abundance> (readings),
+                     0.0f * map::birch_abundance[one]);
+  std::ranges::fill (spatial::get<map::mountain_birch_abundance> (readings),
+                     0.5f * map::mountain_birch_abundance[one]);
+  std::ranges::fill (spatial::get<map::sphagnum_abundance> (readings),
+                     0.0f * map::sphagnum_abundance[one]);
+  std::ranges::fill (spatial::get<map::burn_recency> (readings),
+                     0.0f * map::burn_recency[one]);
+  std::ranges::fill (spatial::get<map::stand_recovery> (readings),
+                     1.0f * map::stand_recovery[one]);
   terrain::WaterSheets water = test::dry_water (surface);
   terrain::FloodField flood { .surface = terrain::FloodSurface::unallocated (
                                 surface.domain ()) };
@@ -471,6 +486,27 @@ MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
   }
   MOPPE_CHECK (all_trees.size () > 300u);
   MOPPE_CHECK (trunk_field.trunk_count () == all_trees.size ());
+
+  // The aerial mixture should match the visible area of the individual
+  // crowns, including the wider pine silhouette and species opacity.
+  square_meters_t birch_area = 0.0f * u::m * u::m;
+  square_meters_t pine_area = birch_area;
+  for (const auto& tree : all_trees) {
+    const auto area = tree.crown_radius * tree.crown_radius;
+    if (tree.species == render::ForestSpecies::FellBirch)
+      birch_area += area * 0.45f;
+    else {
+      MOPPE_CHECK (tree.species == render::ForestSpecies::Pine);
+      pine_area += area * 1.22f * 1.22f * 0.52f;
+    }
+  }
+  double broadleaf_sum = 0;
+  for (std::size_t i = 0; i < stand.species_rgba.size (); i += 4)
+    broadleaf_sum += stand.species_rgba[i] / 255.0;
+  const auto stand_share = broadleaf_sum / (stand.species_rgba.size () / 4);
+  const auto tree_share =
+    (birch_area / (birch_area + pine_area)).numerical_value_in (one);
+  MOPPE_CHECK (std::abs (stand_share - tree_share) < 0.05);
 
   // Hard-core separation holds across tile boundaries and periodic seams.
   const square_meters_t min_sep_sq = (2.0f * u::m) * (2.0f * u::m);

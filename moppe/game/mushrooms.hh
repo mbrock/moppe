@@ -88,7 +88,7 @@ namespace moppe::game {
 
     // Stream mushroom tiles in around `focus` and evict distant tiles while
     // retaining metadata for any picked mushrooms in `m_picked_sites`.
-    void update_streaming (const position_t& focus);
+    void update_streaming (const position_t& focus, bool prime = false);
 
     bool streaming () const noexcept {
       return m_streaming;

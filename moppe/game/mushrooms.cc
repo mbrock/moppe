@@ -14,6 +14,12 @@
 
 namespace moppe::game {
   namespace {
+    std::uint64_t packed_tile_key (int x, int z) {
+      return (static_cast<std::uint64_t> (static_cast<std::uint32_t> (x))
+              << 32) |
+             static_cast<std::uint32_t> (z);
+    }
+
     constexpr radians_t mushroom_tau = 6.2831853f * u::rad;
     // Mushrooms are drawn larger than life, so a child walking through the
     // woods spots them over the moss and the long grass as an eager
@@ -605,8 +611,7 @@ namespace moppe::game {
       x = terrain::wrap_index (x, m_tiles_x);
     if (m_tiles_z > 0)
       z = terrain::wrap_index (z, m_tiles_z);
-    return (static_cast<std::uint64_t> (static_cast<std::uint32_t> (x)) << 32) |
-           static_cast<std::uint32_t> (z);
+    return packed_tile_key (x, z);
   }
 
   int MushroomPatch::tile_x (meters_t x) const {
@@ -698,9 +703,7 @@ namespace moppe::game {
     if (!m_forest_ctx.generated || m_forest_tiles_x <= 0 ||
         m_forest_tiles_z <= 0)
       return;
-    const std::uint64_t fkey =
-      (static_cast<std::uint64_t> (static_cast<std::uint32_t> (wx)) << 32) |
-      static_cast<std::uint32_t> (wz);
+    const auto fkey = packed_tile_key (wx, wz);
     if (m_loaded_forest_tiles.contains (fkey))
       return;
 
@@ -832,9 +835,7 @@ namespace moppe::game {
   }
 
   void MushroomPatch::evict_forest_tile (int wx, int wz) {
-    const std::uint64_t fkey =
-      (static_cast<std::uint64_t> (static_cast<std::uint32_t> (wx)) << 32) |
-      static_cast<std::uint32_t> (wz);
+    const auto fkey = packed_tile_key (wx, wz);
     const auto it = m_loaded_forest_tiles.find (fkey);
     if (it == m_loaded_forest_tiles.end ())
       return;
@@ -905,10 +906,10 @@ namespace moppe::game {
       std::max (1,
                 static_cast<int> (std::ceil (
                   (depth / (128.0f * u::m)).numerical_value_in (one))));
-    update_streaming (focus);
+    update_streaming (focus, true);
   }
 
-  void MushroomPatch::update_streaming (const position_t& focus) {
+  void MushroomPatch::update_streaming (const position_t& focus, bool prime) {
     if (!m_streaming || !m_forest_ctx.generated || m_forest_tiles_x <= 0 ||
         m_forest_tiles_z <= 0)
       return;
@@ -961,16 +962,33 @@ namespace moppe::game {
       std::min (m_forest_tiles_z / 2,
                 static_cast<int> (
                   std::ceil ((load_radius / tile_d).numerical_value_in (one))));
+    // Mushroom placement replans every host tree in a tile. On a normal
+    // crossing these tiles are still outside picking and drawing range.
+    // Bring the nearest missing one in each frame, priming the whole ring
+    // only at spawn and on an explicit teleport.
+    std::optional<std::pair<int, int>> nearest;
+    auto nearest_d2 = load_r2;
     for (int dz = -rz; dz <= rz; ++dz) {
       for (int dx = -rx; dx <= rx; ++dx) {
         const meters_t ox = static_cast<float> (dx) * tile_w;
         const meters_t oz = static_cast<float> (dz) * tile_d;
-        if (ox * ox + oz * oz > load_r2)
+        const auto d2 = ox * ox + oz * oz;
+        if (d2 > nearest_d2)
           continue;
-        load_forest_tile (terrain::wrap_index (cx + dx, m_forest_tiles_x),
-                          terrain::wrap_index (cz + dz, m_forest_tiles_z));
+        const int wx = terrain::wrap_index (cx + dx, m_forest_tiles_x);
+        const int wz = terrain::wrap_index (cz + dz, m_forest_tiles_z);
+        if (m_loaded_forest_tiles.contains (packed_tile_key (wx, wz)))
+          continue;
+        if (prime) {
+          load_forest_tile (wx, wz);
+        } else {
+          nearest = { wx, wz };
+          nearest_d2 = d2;
+        }
       }
     }
+    if (nearest)
+      load_forest_tile (nearest->first, nearest->second);
   }
 
   std::optional<std::uint32_t>

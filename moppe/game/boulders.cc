@@ -1356,15 +1356,19 @@ namespace moppe::game {
         return a.need_physics > b.need_physics;
       return a.dist2 < b.dist2;
     });
+    // Colliders in the focus tile and its neighbours must be ready now.
+    // The outer collision ring is lookahead; spread it across frames along
+    // with visual tiles. Teleports still prime the full collision ring.
+    const square_meters_t adjacent_r2 = tile_w * tile_w + tile_d * tile_d;
     std::size_t run_count = 0;
-    constexpr std::size_t normal_budget = 4;
-    for (std::size_t i = 0; i < jobs.size (); ++i) {
+    constexpr std::size_t normal_budget = 2;
+    for (const StreamJob& job : jobs) {
       const bool urgent =
-        jobs[i].need_physics || (teleport_cut && jobs[i].dist2 <= tele_r2);
-      if (urgent || run_count < normal_budget)
-        run_count = i + 1;
-      else
+        job.need_physics && (teleport_cut || job.dist2 <= adjacent_r2);
+      if (run_count >= normal_budget && !urgent &&
+          !(teleport_cut && job.dist2 <= tele_r2))
         break;
+      ++run_count;
     }
     jobs.resize (run_count);
 

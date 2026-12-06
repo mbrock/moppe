@@ -67,7 +67,8 @@ namespace moppe {
                                    session ().subject_position (),
                                    m_trunk_field,
                                    teleport_cut);
-      m_mushrooms.update_streaming (session ().subject_position ());
+      m_mushrooms.update_streaming (session ().subject_position (),
+                                    teleport_cut);
 
       const bool captured =
         m_capture.before_frame (r,

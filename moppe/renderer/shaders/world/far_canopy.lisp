@@ -57,6 +57,12 @@
           (ac-cov (mix ac-meso-cov ac-alive ,fine-w)))
      (* ac-h-raw ac-cov)))
 
+;;; Density stores the optical coverage when looking straight down. Account
+;;; for the longer path through crowns towards the horizon. The resolved
+;;; crown atlas uses the same 1.8 fill scale.
+(define-shader-function stand-coverage (density view-cos)
+  (- 1.0 (expt (max (- 1.0 density) 0.0) (/ 1.8 (sqrt view-cos)))))
+
 ;;; Distant macro canopy albedo: 3-point linear autumn quadrature + 3-octave
 ;;; band-limited ecological grove tapestry with exact upper-crown brightness
 ;;; and autumn warmth parity to forest.lisp.
@@ -168,6 +174,7 @@
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (chunk :uniform-block :binding 2 :members #.*chunk*)
                  (heights :texture-2d :binding 0)
+                 (fine-heights :texture-2d :binding 4)
                  (canopy-species :texture-2d :binding 7)
                  (closure :texture-2d :binding 9)
                  (linear-repeat :sampler :binding 1)))
@@ -179,7 +186,7 @@
                      stride)))
          (extent (swizzle size :xy))
          (own-height (if (< stride 1.0)
-                         (height-between heights grid extent)
+                         (ground-height-between heights fine-heights grid extent)
                          (height-at heights grid extent)))
          (parent (swizzle morph :z))
          (cell (* (floor (/ grid parent)) parent))
@@ -292,8 +299,9 @@
            ;; Ray-march only where individual crowns & mid-far silhouettes
            ;; resolve (< 3.0 m/px, ~0.66..2.6 km at 1080p); beyond that,
            ;; FAR-CANOPY-MACRO draws raised mountain canopy at ~11x lower cost.
-           (use-march (< px-m 3.0))
            (march-w (- 1.0 (smoothstep 2.1 3.0 px-m)))
+           (use-march (< (temporal-ign (+ px (vec2 13.0 47.0)) temporal)
+                         march-w))
            ;; Allow shallow grazing rays (e.g. -6 deg from a high glider or
            ;; ridge) enough travel to descend all the way from the peak canopy
            ;; shell into the tree crowns and forest floor.
@@ -418,11 +426,11 @@
              (pine-sh (swizzle sp-tex :y))
              (autumn-val (swizzle sp-tex :z))
              (view-cos (max (abs (dot view g-norm)) 0.18))
-             (opt-cov (- 1.0 (exp (/ (* -4.4 local-dens) (sqrt view-cos)))))
+             (opt-cov (stand-coverage local-dens view-cos))
              (cov-dither (temporal-ign (+ px (vec2 53.0 19.0)) temporal)))
         (when (or (<= local-dens 0.035)
                   (and use-march (<= (- (swizzle p-hit :y) w-hit) 0.0))
-                  (and (not use-march) (< opt-cov (* 0.52 cov-dither))))
+                  (and (not use-march) (< opt-cov cov-dither)))
           (discard))
         (let* ((tile-uv (crown-tile-uv hit-xz))
                (tile-px (uvec2 (wrap (floor (* tile-uv 256.0))
@@ -584,12 +592,12 @@
          (slope-ok (smoothstep 0.72 0.82 (swizzle g-norm :y)))
          (local-dens (* (swizzle c-tex :z) shore-ok road-ok slope-ok))
          (view-cos (max (abs (dot view g-norm)) 0.18))
-         (opt-cov (- 1.0 (exp (/ (* -4.4 local-dens) (sqrt view-cos)))))
+         (opt-cov (stand-coverage local-dens view-cos))
          (px (floor (swizzle fragment :xy)))
          (cov-dither (temporal-ign (+ px (vec2 53.0 19.0)) temporal)))
     (when (or (< entry-lift 0.25)
               (<= local-dens 0.035)
-              (< opt-cov (* 0.52 cov-dither)))
+              (< opt-cov cov-dither))
       (discard))
     (let* ((crown-mip (clamp (* 1.442695 (log (max (* px-m 0.90) 1.0)))
                              0.0 5.0))

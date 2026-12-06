@@ -22,20 +22,30 @@ namespace moppe::game {
   namespace {
     using LeafAreaIndex =
       mp_units::quantity<leaf_area_index[mp_units::one], float>;
+    constexpr meters_t spruce_height = 15.0f * u::m;
+    constexpr meters_t pine_height = 14.0f * u::m;
+    constexpr meters_t birch_height = 13.4f * u::m;
+    constexpr scale_factor_t fell_shrink = 0.30f * scale_factor[one];
+
+    constexpr scale_factor_t crown_width (ForestForm form) {
+      return (form == ForestForm::FellBirch ? 0.34f : 0.19f) *
+             scale_factor[one];
+    }
   }
 
   // The forest stands at the height of a mature stand -- most conifers 20
   // to 35 metres.
   meters_t tree_height (const ForestSite& site) noexcept {
-    const meters_t species = site.form == ForestForm::Conifer ? 15.0f * u::m
-                             : site.form == ForestForm::Snag  ? 15.0f * u::m
-                             : site.form == ForestForm::Pine  ? 14.0f * u::m
-                                                              : 13.4f * u::m;
     // Cover and moisture both favour a taller stand.
     const scale_factor_t vigour =
       (0.82f + 0.30f * site.cover.numerical_value_in (one) +
        0.26f * site.moisture.numerical_value_in (one)) *
       scale_factor[one];
+    const meters_t species =
+      site.form == ForestForm::Pine ? pine_height
+      : site.form == ForestForm::Broadleaf || site.form == ForestForm::FellBirch
+        ? birch_height
+        : spruce_height;
     return 1.5f * site.size.numerical_value_in (one) * species *
            vigour.numerical_value_in (one);
   }
@@ -129,14 +139,12 @@ namespace moppe::game {
       // lifted on clear trunks.
       const meters_t height = tree_height (site);
       // A fell birch spreads as wide as it stands tall.
-      const scale_factor_t crown_share =
-        (site.form == ForestForm::FellBirch ? 0.34f : 0.19f) *
-        scale_factor[one];
       return {
         .root = site.position,
         .ground_normal = site.normal,
         .height = height,
-        .crown_radius = crown_share.numerical_value_in (one) * height,
+        .crown_radius =
+          crown_width (site.form).numerical_value_in (one) * height,
         .canopy_cover = site.cover,
         .moisture = site.moisture,
         .seed = site.seed,
@@ -928,6 +936,7 @@ namespace moppe::game {
                           habitat.numerical_value_in (one) *
                           unrouted.numerical_value_in (one) * proportion[one];
           }
+          const bool pioneer = pioneer_pop > pop && pioneer_pop >= open_pop;
           pop = std::max ({ pop, open_pop, pioneer_pop });
           const bool burnt = burn > 1e-6f * map::burn_recency[one];
           const proportion_t snag_pop =
@@ -972,7 +981,7 @@ namespace moppe::game {
                                            0.55f * map::forest_cover[one],
                                            cover);
           const float birch_shift =
-            pioneer_pop > pop * 0.99f
+            pioneer
               ? 1.0f
               : std::clamp (
                   0.03f +
@@ -984,6 +993,10 @@ namespace moppe::game {
                   1.0f);
           w_birch += w_spruce * birch_shift;
           w_spruce *= (1.0f - birch_shift);
+          if (pioneer) {
+            w_birch += w_pine;
+            w_pine = 0.0f;
+          }
 
           const float live_share =
             pop.numerical_value_in (one) /
@@ -1003,19 +1016,46 @@ namespace moppe::game {
                          .numerical_value_in (one));
           const float vigour = 0.82f + 0.30f * cover.numerical_value_in (one) +
                                0.26f * moisture.numerical_value_in (one);
-          const meters_t h_spruce =
-            21.5f * u::m * vigour * (1.0f - 0.6f * w_fell) * rec_shrink * 0.86f;
-          const meters_t h_pine =
-            20.0f * u::m * vigour *
+          // From above it is the area of each crown that contributes colour.
+          // Use the same height and radius ratios as the streamed instances,
+          // including the spreading fell birches and the stunted bog pines.
+          const meters_t spruce_size = spruce_height * (1.0f - 0.6f * w_fell);
+          const meters_t pine_size =
+            pine_height *
             std::lerp (1.0f, 0.28f, bog.numerical_value_in (one)) *
-            (1.0f - 0.4f * w_fell) * rec_shrink * 0.92f;
-          const meters_t h_birch = 19.0f * u::m * vigour * rec_shrink * 0.90f;
-          const meters_t h_fell = 6.2f * u::m * vigour * rec_shrink * 0.82f;
+            (1.0f - 0.4f * w_fell);
+          constexpr meters_t fell_size =
+            birch_height * fell_shrink.numerical_value_in (one);
+          const scale_factor_t growth =
+            1.5f * vigour * rec_shrink * scale_factor[one];
+          const meters_t h_spruce =
+            spruce_size * growth.numerical_value_in (one) * 0.86f;
+          const meters_t h_pine =
+            pine_size * growth.numerical_value_in (one) * 0.92f;
+          const meters_t h_birch =
+            birch_height * growth.numerical_value_in (one) * 0.90f;
+          const meters_t h_fell =
+            fell_size * growth.numerical_value_in (one) * 0.82f;
 
-          const float opt_spruce = w_spruce * 0.92f;
-          const float opt_pine = w_pine * 0.52f;
-          const float opt_birch = w_birch * 0.68f;
-          const float opt_fell = wf * 0.45f;
+          const auto relative_area = [] (meters_t size, ForestForm form) {
+            constexpr meters_t reference =
+              spruce_height *
+              crown_width (ForestForm::Conifer).numerical_value_in (one);
+            const meters_t radius =
+              size * crown_width (form).numerical_value_in (one);
+            const auto ratio = (radius / reference).numerical_value_in (one);
+            return ratio * ratio;
+          };
+          const float opt_spruce =
+            w_spruce * 0.92f * relative_area (spruce_size, ForestForm::Conifer);
+          const float opt_pine =
+            w_pine * 0.52f *
+            relative_area (1.22f * pine_size, ForestForm::Pine);
+          const float opt_birch =
+            w_birch * 0.68f *
+            relative_area (birch_height, ForestForm::Broadleaf);
+          const float opt_fell =
+            wf * 0.45f * relative_area (fell_size, ForestForm::FellBirch);
           const float opt_snag = snag_share * 0.06f;
           const float opt_weight =
             opt_spruce + opt_pine + opt_birch + opt_fell + opt_snag;
@@ -1033,14 +1073,16 @@ namespace moppe::game {
           const noise_signal_t autumn_grove = periodic_noise (
             x / width, z / depth, out.autumn.width_laps, 0xa07ae1u);
           const proportion_t autumn_val =
-            std::clamp (0.28f +
-                          0.78f * ((elev_m - out.autumn.low) / out.autumn.span)
-                                    .numerical_value_in (one) +
-                          0.50f *
-                            (autumn_grove.numerical_value_in (one) - 0.5f),
-                        0.0f,
-                        1.0f) *
-            proportion[one];
+            band (0.0f * proportion[one],
+                  1.0f * proportion[one],
+                  std::clamp (
+                    0.28f +
+                      0.78f * ((elev_m - out.autumn.low) / out.autumn.span)
+                                .numerical_value_in (one) +
+                      0.50f * (autumn_grove.numerical_value_in (one) - 0.5f),
+                    0.0f,
+                    1.0f) *
+                    proportion[one]);
           const float warmth = opt_weight > 1e-4f
                                  ? ((opt_birch + opt_fell) / opt_weight) *
                                      autumn_val.numerical_value_in (one)
@@ -1673,7 +1715,7 @@ namespace moppe::game {
               proportion[one];
             scale_factor_t shrink = 1.0f * scale_factor[one];
             if (form == ForestForm::FellBirch)
-              shrink = 0.30f * scale_factor[one];
+              shrink = fell_shrink;
             else if (form == ForestForm::Conifer)
               shrink = (1.0f - 0.6f * fell_share.numerical_value_in (one)) *
                        scale_factor[one];
@@ -2041,18 +2083,19 @@ namespace moppe::game {
       return a.dist2 < b.dist2;
     });
 
-    // Always satisfy immediate physics tiles and (on teleport) the inner
-    // teleport ring; cap distant visual streaming to 4 tiles/frame so fast
-    // survey-shuttle flights never hitch the main thread.
+    // Colliders in the focus tile and its neighbours must be ready now.
+    // The outer collision ring is lookahead; spread it across frames along
+    // with visual tiles. Teleports still prime the full collision ring.
+    const square_meters_t adjacent_r2 = tile_w * tile_w + tile_d * tile_d;
     std::size_t run_count = 0;
-    constexpr std::size_t normal_budget = 4;
-    for (std::size_t i = 0; i < jobs.size (); ++i) {
+    constexpr std::size_t normal_budget = 2;
+    for (const StreamJob& job : jobs) {
       const bool urgent =
-        jobs[i].need_physics || (teleport_cut && jobs[i].dist2 <= tele_r2);
-      if (urgent || run_count < normal_budget)
-        run_count = i + 1;
-      else
+        job.need_physics && (teleport_cut || job.dist2 <= adjacent_r2);
+      if (run_count >= normal_budget && !urgent &&
+          !(teleport_cut && job.dist2 <= tele_r2))
         break;
+      ++run_count;
     }
     jobs.resize (run_count);
 

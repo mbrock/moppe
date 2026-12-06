@@ -1618,11 +1618,10 @@ namespace moppe::nhal::world {
       for (const auto& [dist2, idx] : list) {
         (void)dist2;
         const render::ChunkDraw& c = chunks[idx];
-        const int base_lod = std::clamp (int (c.lod), 0, lod_count - 1);
+        // Ground and canopy must morph on the same triangles: a coarser
+        // shell can pass below the ground and reveal entire strips at once.
+        const int lod = std::clamp (int (c.lod), 0, lod_count - 1);
         const bool patch = c.cells == render::terrain_patch_cells;
-        // One LOD coarser for the smooth canopy bounding shell cuts tiny
-        // triangle 2x2 quad helper-lane waste up to 4x without clipping crowns.
-        const int lod = std::min (base_lod + 1, lod_count - 1);
         shaders::far_canopy::Chunk chunk {};
         chunk.placement = { float (c.x0),
                             float (c.z0),
@@ -1657,6 +1656,7 @@ namespace moppe::nhal::world {
       device.set_texture (5, m_crown_tile_a);
       device.set_texture (6, m_crown_tile_b);
       device.set_texture (7, m_canopy_species);
+      device.set_texture (4, terrain.fine_heights ());
       device.set_texture (8, m_shadow.map ());
       device.set_texture (9, m_closure);
       m_frame.bind_world_gi (10, 11, 12);
@@ -1675,6 +1675,7 @@ namespace moppe::nhal::world {
         3, terrain.landscape () ? terrain.landscape () : m_frame.clear ());
       device.set_texture (6, m_crown_tile_b);
       device.set_texture (7, m_canopy_species);
+      device.set_texture (4, terrain.fine_heights ());
       device.set_texture (9, m_closure);
       m_frame.bind_world_gi (10, 11, 12);
       emit_chunks (m_canopy_macro_order);
