@@ -755,8 +755,34 @@
   (* (- (* lane 2.0) 1.0) 8.0))
 
 (define-shader-function turf-colour (lush grazed)
-  (mix (mix (vec3 0.50 0.46 0.20) (vec3 0.28 0.41 0.14) lush)
-       (vec3 0.48 0.47 0.21) (* 0.5 grazed)))
+  (mix (mix (vec3 0.46 0.41 0.19) (vec3 0.23 0.34 0.125) lush)
+       (vec3 0.44 0.42 0.20) (* 0.5 grazed)))
+
+;;; Crisp individual fallen autumn leaves on two rotated cellular lattices
+;;; (golden birch, amber, and copper-russet flecks).  Returns rgb = leaf tint
+;;; (display space), a = leaf coverage mask.
+(define-shader-function fallen-leaf-layer (xz scale lane)
+  (let* ((p (* xz scale))
+         (cell (floor p))
+         (f (- (fract p) (vec2 0.5 0.5)))
+         (id (cell-identity cell))
+         (ox (* 0.32 (- (plant-hash id lane) 0.5)))
+         (oz (* 0.32 (- (plant-hash id (+ lane (uint 1))) 0.5)))
+         (ang (* 6.2831853 (plant-hash id (+ lane (uint 2)))))
+         (ca (cos ang))
+         (sa (sin ang))
+         (d (- f (vec2 ox oz)))
+         (lx (+ (* ca (swizzle d :x)) (* sa (swizzle d :y))))
+         (ly (- (* ca (swizzle d :y)) (* sa (swizzle d :x))))
+         (r2 (+ (* lx lx 2.6) (* ly ly 7.5)))
+         (shape (- 1.0 (smoothstep 0.045 0.105 r2)))
+         (present (step 0.38 (plant-hash id (+ lane (uint 3)))))
+         (hue (plant-hash id (+ lane (uint 4))))
+         (tint (mix (mix (vec3 0.80 0.58 0.16) (vec3 0.72 0.34 0.11)
+                         (smoothstep 0.20 0.75 hue))
+                    (vec3 0.50 0.23 0.10)
+                    (smoothstep 0.72 0.98 hue))))
+    (vec4 tint (* shape present))))
 
 (define-shader-function shade-fill (visibility overcast)
   (mix (mix (vec3 0.88 0.95 1.07) (vec3 0.97 0.98 0.99) overcast)
@@ -794,9 +820,9 @@
          (pebble (swizzle micro :w))
          (block (swizzle meso :w))
          (pebble-tone (stone-tone pebble))
-         (pebble-hue (mix (mix (vec3 0.27 0.28 0.30) (vec3 0.50 0.45 0.40)
+         (pebble-hue (mix (mix (vec3 0.31 0.29 0.26) (vec3 0.52 0.46 0.38)
                                (smoothstep 0.0 0.55 pebble-tone))
-                          (vec3 0.65 0.62 0.55)
+                          (vec3 0.66 0.61 0.52)
                           (smoothstep 0.45 1.0 pebble-tone)))
          (cobbles (mix (vec3 0.20 0.19 0.18)
                        (* pebble-hue (mix 0.90 1.08 grain))
@@ -1002,19 +1028,40 @@
                        0.55))
          (upland (mix opened scree barren))
 
-         ;; Under closed canopy: needle litter, and moss where it is damp.
-         (litter (mix (* (mix (vec3 0.31 0.25 0.16) (vec3 0.23 0.29 0.13)
-                              (band (+ fleck (* 0.30 (- moisture 0.5)))
-                                    0.56))
+         ;; Under closed canopy: needle litter, and velvety moss where damp.
+         (litter (mix (* (mix (vec3 0.33 0.25 0.15) (vec3 0.21 0.29 0.12)
+                              (band (+ fleck (* 0.35 (- moisture 0.45)))
+                                    0.52))
                          (- 1.0 (* 0.26 sprig)))
-                      (vec3 0.50 0.40 0.24) (* 0.6 tuft)))
-         (litter-cover (band (+ (swizzle stand :x) (* 0.6 edge)) 0.68))
+                      (vec3 0.52 0.40 0.23) (* 0.6 tuft)))
+         (litter-cover (band (+ (swizzle stand :x) (* 0.6 edge)) 0.66))
          (forest-floor (mix upland litter litter-cover))
-         ;; Fallen birch leaves carpet the ground beneath turned groves.
+         ;; Fallen birch leaves carpet the ground beneath turned groves,
+         ;; with individual crisp golden/amber/russet leaf flecks on top.
+         (leaf-a (fallen-leaf-layer (swizzle world :xz) 3.4 (uint 41)))
+         (leaf-b (fallen-leaf-layer
+                   (vec2 (+ (* 0.80 (swizzle world :x))
+                            (* -0.60 (swizzle world :z)))
+                         (+ (* 0.60 (swizzle world :x))
+                            (* 0.80 (swizzle world :z))))
+                   5.2 (uint 53)))
+         (leaf-fleck-w (clamp (+ (swizzle leaf-a :w)
+                                 (* 0.85 (swizzle leaf-b :w)))
+                              0.0 1.0))
+         (leaf-fleck-col (if (> (swizzle leaf-a :w) (swizzle leaf-b :w))
+                             (swizzle leaf-a :xyz)
+                             (swizzle leaf-b :xyz)))
          (leaves-cover (band (+ (swizzle stand :y) (* 0.60 edge)) 0.24))
-         (leaves (mix forest-floor
-                      (mix (vec3 0.70 0.52 0.21) (vec3 0.58 0.34 0.15) grain)
-                      leaves-cover))
+         (leaves-wash (mix forest-floor
+                           (mix (vec3 0.66 0.47 0.18) (vec3 0.54 0.31 0.13)
+                                grain)
+                           (* 0.72 leaves-cover)))
+         (leaves (mix leaves-wash leaf-fleck-col
+                      (* leaf-fleck-w
+                         (clamp (+ (* 0.92 (smoothstep 0.04 0.38
+                                                       (swizzle stand :y)))
+                                   (* 0.35 (swizzle stand :x)))
+                                0.0 0.92))))
 
          ;; A burn lies dark charcoal-brown for its first years, with pale
          ;; mineral ash and weathered char grain rather than pitch-black crush.
@@ -1109,8 +1156,16 @@
          (sand-bed (band (+ (swizzle land :z) (* 0.5 edge)
                             (- 1.0 (smoothstep 1.0 3.0 above-sea)))
                          0.42))
-         (beach (mix cobbles (mix sand pale-pebble (* 0.7 pebbled)) sand-bed))
-         (bed (mix beach (vec3 0.33 0.32 0.26)
+         ;; Warm earthy bank loam + moss on low river margins so streams meet
+         ;; living woodland banks rather than cold grey stone aprons.
+         (bank-earth (mix (vec3 0.36 0.28 0.20) (vec3 0.22 0.29 0.13)
+                          (smoothstep 0.38 0.72 (+ fleck (* 0.35 moisture)))))
+         (bank-margin (* (- 1.0 sunk)
+                         (smoothstep -0.05 1.8 shore)
+                         (- 1.0 (smoothstep 1.8 3.6 shore))))
+         (beach (mix (mix cobbles bank-earth (* 0.52 bank-margin))
+                     (mix sand pale-pebble (* 0.7 pebbled)) sand-bed))
+         (bed (mix beach (vec3 0.33 0.30 0.23)
                    (smoothstep 2.0 7.0 (- (* 2.0 edge) shore))))
          (strand-band (band strand 0.5))
          (shoreline (mix gravel bed strand-band))
@@ -1163,13 +1218,22 @@
          (cliff-rock (mix gneiss-cliff limestone-cliff (swizzle more :w)))
          (rocky (mix shoreline cliff-rock cliff))
 
-         (trodden (mix rocky
-                       ;; Warm enough to stay earth under the sky's blue
-                       ;; where trees shade it.
-                       (mix (vec3 0.56 0.45 0.30)
-                            (* pale-pebble (vec3 1.06 1.0 0.86))
-                            (* 0.8 pebbled))
-                       (band (+ (swizzle floor :z) (* 0.12 edge)) 0.87)))
+         (trail-w (band (+ (swizzle floor :z) (* 0.12 edge)) 0.87))
+         (trail-earth (mix (mix (vec3 0.44 0.34 0.22) (vec3 0.35 0.26 0.17)
+                                (smoothstep 0.25 0.75 fleck))
+                           (* pale-pebble (vec3 1.04 0.96 0.82))
+                           (* 0.45 pebbled)))
+         (trodden-raw (mix rocky trail-earth trail-w))
+         ;; Scatter crisp fallen autumn leaves onto trails and damp riverbanks
+         ;; beneath wooded canopies so footpaths feel woven into the forest.
+         (trail-leaves (* leaf-fleck-w
+                          (max trail-w (* 0.75 bank-margin))
+                          (- 1.0 sunk) (- 1.0 cliff)
+                          (clamp (+ (* 0.95 (smoothstep 0.03 0.32
+                                                        (swizzle stand :y)))
+                                    (* 0.45 (swizzle stand :x)))
+                                 0.0 0.88)))
+         (trodden (mix trodden-raw leaf-fleck-col (* 0.85 trail-leaves)))
 
          ;; Snow lies where the ground is level enough to hold it, deeper
          ;; the higher it is and in wind-sheltered leeward cirques and
@@ -1795,7 +1859,19 @@
                                    (smoothstep 0.92 0.6
                                                (ground-surface-rough surface)))
                               0.4 tread-share))
-          (puddle-pot (* paved-tread (smoothstep 0.3 0.7 (swizzle look :w))))
+          ;; Shallow rain & damp-earth puddles collect on paved treads, worn
+          ;; forest trails, and moist riverbanks.
+          (trail-hollow (* (max (smoothstep 0.72 0.92 (swizzle floor-fields :z))
+                                (* (smoothstep 0.35 0.72 (swizzle land :x))
+                                   (- 1.0 (smoothstep 0.4 3.5
+                                                      (shore-metres
+                                                        (swizzle floor-fields
+                                                                 :x))))))
+                           (smoothstep 0.88 0.97 (swizzle normal :y))
+                           (smoothstep 0.62 0.84 (+ (* 0.65 (swizzle meso :x))
+                                                    (* 0.35 (swizzle macro :x))))))
+          (puddle-pot (max (* paved-tread (smoothstep 0.3 0.7 (swizzle look :w)))
+                           (* 0.72 trail-hollow)))
           ;; Separate the fine micro-detail slope strength from the macro/meso
           ;; relief and asphalt cracks so screen fragments can evaluate micro
           ;; grain at the live camera pixel's anisotropic footprint.
@@ -2027,7 +2103,9 @@
           (normal (dry-ground-normal ,dry))
           (sun (swizzle sun-direction :xyz))
           (rain (swizzle road-batter :z))
-          (puddle (* rain (dry-ground-puddle-pot ,dry)))
+          ;; Even in fair weather, damp forest trails and low banks hold small
+          ;; reflective hollows; rain fills them further.
+          (puddle (* (max rain 0.42) (dry-ground-puddle-pot ,dry)))
           ;; The sea leaves a dark film on its low shore. Its footprint is
           ;; coarse, so actual elevation confines it to the last half metre
           ;; above water, and the original sheet excludes nearby freshwater.

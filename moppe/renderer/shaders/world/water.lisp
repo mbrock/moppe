@@ -613,11 +613,13 @@
                     (steepness (sqrt (dot gradient gradient))))
                (* gradient (/ (min steepness 1.5)
                               (max steepness 0.0001))))))
-         ;; A slow reach is nearly glass; a quick one is lively before it
-         ;; ever breaks.
-         (wind-strength (+ (* 0.03 gusts) (* 0.10 swell)))
-         (flow-strength (+ (mix 0.05 0.15 lively) (* 0.30 rapids)))
-         (ripples (+ (ripple-weight still (* wind-strength (- 1.0 running)))
+         ;; A gentle breeze ripples even calm river pools so autumn canopy
+         ;; reflections shimmer in horizontal golden streaks; fast reaches
+         ;; grow livelier before they break.
+         (wind-strength (+ 0.015 (* 0.038 gusts) (* 0.10 swell)))
+         (flow-strength (+ (mix 0.072 0.165 lively) (* 0.30 rapids)))
+         (ripples (+ (ripple-weight still (* wind-strength
+                                             (- 1.0 (* 0.65 running))))
                      (ripple-weight flowing (* flow-strength running))))
          ;; Long fronts follow the depth-timed coast, not one wind bearing
          ;; through every bay. This is a small normal ripple and a foam
@@ -851,11 +853,11 @@
                           :xyz))
          (below (clamp (* distance (- (/ surface-z (max bed-z 1e-7)) 1.0))
                        0.0 80.0))
-         ;; Whatever the ground above water grows, under it lies wet silt
-         ;; and stones: darker, and nearly colourless but for a peaty brown.
+         ;; Whatever the ground above water grows, under it lies warm wet silt
+         ;; and river stones visible softly through shallow clear margins.
          (grey (dot ground (vec3 0.2126 0.7152 0.0722)))
-         (bed (* (mix (vec3 grey grey grey) ground 0.3)
-                 (srgb (vec3 0.78 0.70 0.56))))
+         (bed (* (mix (vec3 grey grey grey) ground 0.42)
+                 (srgb (vec3 0.84 0.75 0.59))))
          ;; Light reaches the bed down through the water before it rises
          ;; back along the view.  Clear water takes red first and blue
          ;; after, leaving a peaty green; a river's silt and most of all

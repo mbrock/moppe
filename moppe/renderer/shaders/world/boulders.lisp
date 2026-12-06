@@ -262,24 +262,57 @@
                                           (derivative-y world-position))))
          (n (if (< (dot facet-normal view) 0.0) (* -1.0 facet-normal)
                 facet-normal))
-         ;; Each facet is its own shade of the stone; lichen crusts the dry
-         ;; tops and moss the damp ones, in patches on the upward faces.
+         ;; Each facet carries tactile granite grain; velvety Nordic cushion
+         ;; moss blankets damp upward-facing caps, while riverside boulders
+         ;; pick up a dark glossy wet collar near their base.
          (facet (hash12 (+ (floor (* (swizzle n :xz) 7.0))
                            (vec2 (floor (* (swizzle n :y) 5.0))
                                  (floor (* (swizzle n :y) 5.0))))))
          (patches (value-noise (+ (* (swizzle world-position :xz) 1.7)
                                   (vec2 (* (swizzle world-position :y) 0.9)
                                         (* (swizzle world-position :y) 0.9)))))
-         (growth (* (smoothstep 0.55 0.90 (swizzle n :y))
-                    (smoothstep 0.45 0.75 (- (+ patches (* 0.35 moisture))
-                                             0.10))))
-         (crust (mix (srgb (vec3 0.64 0.63 0.52)) (srgb (vec3 0.30 0.38 0.16))
-                     (smoothstep 0.30 0.65 moisture)))
+         (moss-fine (value-noise (+ (* (swizzle world-position :xz) 5.4)
+                                    (vec2 (* (swizzle world-position :y) 3.1)
+                                          (* (swizzle world-position :y) 2.3)))))
+         (grain (value-noise (+ (* (swizzle world-position :xz) 9.5)
+                                (vec2 (* (swizzle world-position :y) 7.2)
+                                      (* (swizzle world-position :y) 5.8)))))
+         (damp (smoothstep 0.18 0.62 moisture))
+         (moss-mask (* (smoothstep 0.28 0.74 (swizzle n :y))
+                       (smoothstep 0.30 0.66
+                                   (+ (* 0.68 patches) (* 0.32 moss-fine)
+                                      (* 0.42 damp) -0.10))))
+         (lichen-mask (* (smoothstep 0.48 0.86 (swizzle n :y))
+                         (- 1.0 damp)
+                         (smoothstep 0.52 0.78 patches)))
+         ;; Velvety two-tone forest moss: deep cool spruce-moss in hollows and
+         ;; sunlit golden-olive tips on upper tufts.
+         (moss-col (mix (srgb (vec3 0.16 0.25 0.08))
+                        (srgb (vec3 0.34 0.43 0.13))
+                        (smoothstep 0.25 0.82
+                                    (+ (* 0.6 moss-fine)
+                                       (* 0.4 (swizzle n :y))))))
+         (lichen-col (srgb (vec3 0.64 0.63 0.52)))
+         (stone-base (* albedo (+ 0.84 (* 0.18 facet) (* 0.14 (- grain 0.5)))))
+         (wet-collar (* (smoothstep 0.40 0.78 moisture)
+                        (- 1.0 (smoothstep 0.08 0.42 rise))))
          ;; The soil darkens and the light fails where stone meets ground.
          (contact (smoothstep -0.05 0.40 rise))
-         (surface (* (mix (* albedo (+ 0.88 (* 0.22 facet))) crust
-                          (* 0.55 growth))
+         (rock-crusted (mix (mix stone-base lichen-col (* 0.50 lichen-mask))
+                            moss-col (* 0.88 moss-mask)))
+         (surface (* rock-crusted
+                     (mix 1.0 0.58 (* wet-collar (- 1.0 (* 0.75 moss-mask))))
                      (mix 0.55 1.0 contact)))
+         ;; Subtle micro-relief normal perturbation: crisp grit on exposed
+         ;; rock, soft cushioned domes on moss caps.
+         (gnx (- (value-noise (+ (* (swizzle world-position :xz) 9.5)
+                                 (vec2 0.22 0.0)))
+                 grain))
+         (gnz (- (value-noise (+ (* (swizzle world-position :xz) 9.5)
+                                 (vec2 0.0 0.22)))
+                 grain))
+         (bump-w (mix 0.26 0.38 moss-mask))
+         (n (normalize (+ n (* (vec3 gnx 0.0 gnz) bump-w))))
          ;; Snow softens the crown; leave the cleaved sides dark beneath
          ;; an irregular lip, not one flat white triangle per rock face.
          (round (normalize (swizzle crown :xyz)))
@@ -310,11 +343,23 @@
                                        (default-bounce-albedo world-position
                                                               relief)
                                        lit 0.0))
-         (shaded (* surface
-                    (+ (* sun-light (* (clamp (dot n light) 0.0 1.0)
-                                       visibility 0.95))
-                       (* indirect (mix 0.55 0.95 contact))
-                       (lamp-light lamp lamp-color world-position n)))))
+         ;; Glossy wet highlight on the damp riverside collar, plus soft
+         ;; backlit fuzz on sunlit moss edges.
+         (half-v (normalize (+ light view)))
+         (wet-spec (* (swizzle sun-specular :xyz)
+                      (expt (max (dot n half-v) 0.0) 48.0)
+                      wet-collar (- 1.0 moss-mask) (- 1.0 cap)
+                      visibility 0.42))
+         (moss-sheen (* sun-light moss-col
+                        (expt (clamp (- 1.0 (max (dot n view) 0.0)) 0.0 1.0)
+                              2.5)
+                        moss-mask (- 1.0 cap) visibility 0.24))
+         (shaded (+ (* surface
+                       (+ (* sun-light (* (clamp (dot n light) 0.0 1.0)
+                                          visibility 0.95))
+                          (* indirect (mix 0.55 0.95 contact))
+                          (lamp-light lamp lamp-color world-position n)))
+                    wet-spec moss-sheen)))
     (set-output color (vec4 (hazed shaded world-position eye fog-color
                                    (swizzle sky-sun :xyz) relief)
                             1.0))

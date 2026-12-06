@@ -120,14 +120,15 @@
                       (+ 0.04 (* 0.05 near-fade))
                       (expt (clamp (dot n half-v) 0.0 1.0) 18.0))))
          (back-dot (clamp (dot (* -1.0 to-eye) light) 0.0 1.0))
-         (glow-tint (mix (vec3 1.16 1.08 0.72) (vec3 1.32 0.92 0.48) golden))
+         (wrap-back (clamp (/ (+ (dot (* -1.0 n) light) 0.35) 1.35) 0.0 1.0))
+         (glow-tint (mix (vec3 1.18 1.08 0.68) (vec3 1.38 0.90 0.44) golden))
          (glow (* surface glow-tint sun-light
                   (* foliage visibility ao (- 1.0 (* 0.65 frost))
-                     (+ 0.46 (* 0.24 golden))
-                     (expt back-dot 3.0))))
-         (sun-rim (* surface (vec3 1.24 0.86 0.44) sun-light
-                     (* foliage visibility ao golden grazing 0.34
-                        (smoothstep 0.05 0.65 (swizzle n :y)))))
+                     (+ (* (+ 0.56 (* 0.34 golden)) (expt back-dot 2.6))
+                        (* (+ 0.14 (* 0.16 golden)) wrap-back)))))
+         (sun-rim (* surface (vec3 1.28 0.88 0.44) sun-light
+                     (* foliage visibility ao (+ 0.22 (* 0.38 golden)) grazing
+                        (smoothstep 0.02 0.65 (swizzle n :y)))))
          (sky-rim (* surface ambient (vec3 0.75 0.92 1.22)
                      (* foliage ao grazing 0.26 up-face))))
     (+ sheen glow sun-rim sky-rim)))
@@ -667,12 +668,17 @@
            (fp1 (* local-pos (vec3 freq-xz freq-y freq-xz)))
            (l0 (only-where do-leaf 0.5 (lattice-noise fp1)))
            (l2 (only-where (and do-leaf (> fine-fade 0.01)) 0.5
-                 (lattice-noise (* fp1 2.3))))
-           (leaf-field (mix l0 (+ (* 0.54 l0) (* 0.46 l2)) fine-fade))
-           ;; Feather the thin outer grazing silhouette rim of every puff and
-           ;; spruce frond using the true geometric edge angle so sub-clumps
-           ;; silhouette into crisp leaves & needles while crown interiors stay
-           ;; 100% solid and distant crowns stay calm under TAA.
+                 (lattice-noise (* fp1 2.4))))
+           (ultra-fade (smoothstep 22.0 4.0 dist))
+           (l3 (only-where (and do-leaf (> ultra-fade 0.01)) 0.5
+                 (lattice-noise (* fp1 5.2))))
+           (leaf-mid (mix l0 (+ (* 0.52 l0) (* 0.48 l2)) fine-fade))
+           (leaf-field (mix leaf-mid (+ (* 0.62 leaf-mid) (* 0.38 l3))
+                            ultra-fade))
+           ;; Feather both the silhouette rim and selective interior leaf
+           ;; pockets on hero close-up crowns so birch, pine, and spruce puffs
+           ;; break into airy, lacy leaf clusters with sky glints and dark
+           ;; internal limbs peeking through, while relaxing smoothly at range.
            (rim (only-where (and (> foliage 0.5) (> cut-fade 0.01)) 0.0
                   (let* ((geo-cross (cross3 dpdx dpdy))
                          (geo-len (max (sqrt (dot geo-cross geo-cross))
@@ -680,10 +686,15 @@
                          (facet-normal (/ geo-cross geo-len))
                          (edge-dot (min (abs (dot n-macro view))
                                         (abs (dot facet-normal view)))))
-                    (expt (clamp (- 1.0 edge-dot) 0.0 1.0) 2.2)))))
+                    (expt (clamp (- 1.0 edge-dot) 0.0 1.0) 1.65))))
+           (interior-cut (* cut-fade fine-fade
+                            (if (> is-spruce 0.5) 0.09
+                                (if (> is-pine 0.5) 0.16 0.23))
+                            (+ 0.65 (* 0.35 crown-height)))))
       (when (and (> foliage 0.5)
                  (> cut-fade 0.01)
-                 (< (+ (* leaf-field 0.72) 0.16) (* rim cut-fade 0.90)))
+                 (< (+ (* leaf-field 0.76) 0.08)
+                    (max (* rim cut-fade 0.90) interior-cut)))
         (discard))
       (let* ((light (swizzle sun-direction :xyz))
              ;; Baked 3D volumetric crown ambient occlusion from the archetype.
