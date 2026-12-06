@@ -747,8 +747,16 @@ namespace moppe {
         });
 
       // Reconstruction consumes the scene's colour, depth, and motion;
-      // motion blur operates on its full-size result.
+      // depth of field and motion blur operate on its full-size result.
       r.reconstruct_scene ();
+      if (visibility.depth_of_field)
+        r.apply_depth_of_field ({
+          .focus_distance = frame.depth_of_field.focus_distance,
+          .max_blur = frame.depth_of_field.max_blur,
+          .near_strength = frame.depth_of_field.near_strength,
+          .far_strength = frame.depth_of_field.far_strength,
+          .far_plane = frame.camera.far_plane,
+        });
       if (visibility.motion_blur)
         r.apply_motion_blur (frame.motion_blur_amount.numerical_value_in (one));
     }

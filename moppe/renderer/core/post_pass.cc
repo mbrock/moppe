@@ -24,6 +24,12 @@ namespace moppe::nhal::core {
     blur.fragment = s.bloom_blur[1];
     m_bloom_blur = device.create_render_pipeline (blur);
 
+    RenderPipelineDesc dof = bright;
+    dof.program = &shaders::depth_of_field::program;
+    dof.vertex = s.depth_of_field[0];
+    dof.fragment = s.depth_of_field[1];
+    m_depth_of_field = device.create_render_pipeline (dof);
+
     RenderPipelineDesc smear = bright;
     smear.program = &shaders::motion_blur::program;
     smear.vertex = s.motion_blur[0];
@@ -62,10 +68,11 @@ namespace moppe::nhal::core {
 
   void PostPass::on_drawable_resize () {
     Device& device = m_frame.device ();
-    for (Texture t : { m_blurred, m_bloom[0], m_bloom[1] })
+    for (Texture t : { m_dof_image, m_blurred, m_bloom[0], m_bloom[1] })
       if (t)
         device.destroy (t);
     // Made when a frame first blurs.
+    m_dof_image = {};
     m_blurred = {};
     m_bloom_width = std::max (1u, m_frame.width () / 4);
     m_bloom_height = std::max (1u, m_frame.height () / 4);
@@ -247,6 +254,53 @@ namespace moppe::nhal::core {
     device.set_texture (1, m_frame.scene_depth ());
     device.draw (3);
     device.end_render_pass ();
+  }
+
+  void PostPass::apply_depth_of_field (
+    const render::DepthOfFieldParams& params,
+    const std::function<void ()>& reconstruct_scene) {
+    const float max_blur_px =
+      points_value (params.max_blur) * m_frame.scale_factor ();
+    const float near_s = params.near_strength.numerical_value_in (one);
+    const float far_s = params.far_strength.numerical_value_in (one);
+    if (max_blur_px <= 0.35f || (near_s <= 0.005f && far_s <= 0.005f))
+      return;
+    if (reconstruct_scene)
+      reconstruct_scene ();
+    Device& device = m_frame.device ();
+    if (!m_dof_image)
+      m_dof_image =
+        device.create_texture ({ m_frame.width (),
+                                 m_frame.height (),
+                                 Format::rgba16_float,
+                                 usage_render_target | usage_sampled,
+                                 1,
+                                 "depth of field" });
+    shaders::depth_of_field::Dof dof {};
+    dof.lens = { std::max (params.focus_distance.numerical_value_in (u::m),
+                           0.5f),
+                 std::min (max_blur_px, 0.025f * float (m_frame.height ())),
+                 params.near_plane.numerical_value_in (u::m),
+                 params.far_plane.numerical_value_in (u::m) };
+    dof.curve = { std::clamp (near_s, 0.0f, 1.0f),
+                  std::clamp (far_s, 0.0f, 1.0f),
+                  1.0f / float (std::max (m_frame.width (), 1u)),
+                  1.0f / float (std::max (m_frame.height (), 1u)) };
+    RenderPassDesc desc;
+    desc.label = "depth of field";
+    desc.color_count = 1;
+    desc.colors[0] = { m_dof_image, Load::discard, Store::store };
+    desc.waits[0] = { Stage::fragment | Stage::compute, Stage::fragment };
+    desc.wait_count = 1;
+    device.begin_render_pass (desc);
+    device.set_pipeline (m_depth_of_field);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_uniforms (1, dof);
+    device.set_texture (0, m_frame.image ());
+    device.set_texture (1, m_frame.scene_depth ());
+    device.draw (3);
+    device.end_render_pass ();
+    m_frame.set_image (m_dof_image);
   }
 
   void PostPass::apply_motion_blur (

@@ -24,6 +24,7 @@ namespace moppe::game {
     settings.ocean = false;
     settings.vehicle_effects = false;
     settings.star_effects = false;
+    settings.depth_of_field = false;
     settings.motion_blur = false;
     settings.bloom = false;
     settings.auto_exposure = false;
@@ -41,6 +42,7 @@ namespace moppe::game {
     // 540p scene.
     settings.scene_scale = 0.5f * scale_factor[one];
     settings.terrain_shadows = false;
+    settings.depth_of_field = false;
     settings.motion_blur = false;
     settings.bloom = false;
     settings.auto_exposure = false;

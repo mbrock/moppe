@@ -365,7 +365,7 @@ MOPPE_TEST (frame_view_uses_a_narrow_typed_chase_lens) {
 
   const game::FrameView chase = game::compose_frame_view (input);
   MOPPE_CHECK_NEAR (
-    chase.camera.field_of_view.numerical_value_in (u::deg), 80.0f, 1e-6f);
+    chase.camera.field_of_view.numerical_value_in (u::deg), 69.5f, 1e-6f);
 
   fixture.running ().logic ().m_fov_k = 1.0f * blend_weight[one];
   const game::FrameView fast = game::compose_frame_view (input);
@@ -650,7 +650,7 @@ MOPPE_TEST (motion_blur_follows_the_speed_that_feels_fast_in_each_vehicle) {
   const auto kmh = [] (float value) {
     return value * si::kilo<si::metre> / si::hour;
   };
-  // The boat on the plane streaks; a jeep or the motocross as fast does not.
+  // The boat on the plane streaks; a jeep or motocross at low speed does not.
   MOPPE_CHECK (motion_blur_for (game::Doing::driving (game::Machine::boat),
                                 kmh (26.0f)) > 0.3f * proportion[one]);
   MOPPE_CHECK (motion_blur_for (game::Doing::driving (game::Machine::boat),
@@ -661,24 +661,54 @@ MOPPE_TEST (motion_blur_follows_the_speed_that_feels_fast_in_each_vehicle) {
                                 kmh (26.0f)) == 0.0f);
   // The jet ski idles along sharp and streaks flat out.
   MOPPE_CHECK (motion_blur_for (game::Doing::driving (game::Machine::jet_ski),
-                                kmh (26.0f)) == 0.0f);
+                                kmh (20.0f)) == 0.0f);
   MOPPE_CHECK (motion_blur_for (game::Doing::driving (game::Machine::jet_ski),
                                 kmh (60.0f)) > 0.8f * proportion[one]);
-  // The motocross cruises sharp and streaks on a boost.
+  // The motocross and cars streak once moving briskly, and more at top speed.
   MOPPE_CHECK (motion_blur_for (game::Doing::driving (game::Machine::bike),
-                                kmh (100.0f)) == 0.0f);
-  MOPPE_CHECK (motion_blur_for (game::Doing::driving (game::Machine::bike),
-                                kmh (150.0f)) > 0.3f * proportion[one]);
-  // Faster streaks longer.
+                                kmh (85.0f)) > 0.3f * proportion[one]);
+  MOPPE_CHECK (motion_blur_for (game::Doing::driving (game::Machine::jeep),
+                                kmh (85.0f)) > 0.3f * proportion[one]);
   MOPPE_CHECK (
-    motion_blur_for (game::Doing::driving (game::Machine::bike), kmh (140.0f)) >
-    motion_blur_for (game::Doing::driving (game::Machine::bike), kmh (120.0f)));
-  // None on foot or in the air, however fast.
+    motion_blur_for (game::Doing::driving (game::Machine::bike), kmh (120.0f)) >
+    motion_blur_for (game::Doing::driving (game::Machine::bike), kmh (70.0f)));
+  // None on foot; high-speed flight gets a subtle pass.
   MOPPE_CHECK (motion_blur_for (game::Doing::on_foot (), kmh (30.0f)) == 0.0f);
   MOPPE_CHECK (
     motion_blur_for (game::Doing::driving (game::Machine::helicopter),
-                     kmh (200.0f)) == 0.0f);
-  MOPPE_CHECK (motion_blur_for (game::Doing::gliding (), kmh (150.0f)) == 0.0f);
+                     kmh (200.0f)) > 0.3f * proportion[one]);
+  MOPPE_CHECK (motion_blur_for (game::Doing::gliding (), kmh (150.0f)) >
+               0.3f * proportion[one]);
+}
+
+MOPPE_TEST (depth_of_field_shifts_from_intimate_on_foot_to_hyperfocal_driving) {
+  const game::FrameDepthOfField foot =
+    game::depth_of_field_for (game::Doing::on_foot (),
+                              game::CAM_CHASE,
+                              5.0f * (u::km / u::h),
+                              4.0f * u::m,
+                              0.0f * inclination[u::rad]);
+  MOPPE_CHECK (foot.max_blur > 2.5f * u::pt);
+  MOPPE_CHECK (foot.far_strength > 0.5f * proportion[one]);
+  MOPPE_CHECK (foot.focus_distance > 4.0f * u::m);
+
+  const game::FrameDepthOfField fast_drive =
+    game::depth_of_field_for (game::Doing::driving (game::Machine::rally_car),
+                              game::CAM_CHASE,
+                              95.0f * (u::km / u::h),
+                              5.0f * u::m,
+                              0.0f * inclination[u::rad]);
+  MOPPE_CHECK (fast_drive.focus_distance > foot.focus_distance * 2.0f);
+  MOPPE_CHECK (fast_drive.far_strength == 0.0f * proportion[one]);
+  MOPPE_CHECK (fast_drive.near_strength > 0.3f * proportion[one]);
+
+  const game::FrameDepthOfField flying =
+    game::depth_of_field_for (game::Doing::driving (game::Machine::helicopter),
+                              game::CAM_CHASE,
+                              120.0f * (u::km / u::h),
+                              12.0f * u::m,
+                              0.0f * inclination[u::rad]);
+  MOPPE_CHECK (flying.max_blur == 0.0f * u::pt);
 }
 
 MOPPE_TEST (frame_view_freezes_trailhead_base_door_and_alarm_state) {

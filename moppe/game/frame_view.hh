@@ -21,7 +21,9 @@ namespace moppe::game {
 
   // The following cameras' vertical field of view, at rest; speed widens
   // it a little.
-  inline constexpr degrees_t CHASE_FIELD_OF_VIEW = 78.0f * u::deg;
+  // The chase camera's resting lens on foot (~35 mm natural perspective);
+  // mounting a vehicle and accelerating widens it smoothly for speed.
+  inline constexpr degrees_t CHASE_FIELD_OF_VIEW = 64.0f * u::deg;
 
   // A camera has already been selected by the application before composing a
   // frame.  Keeping its view matrix here preserves cinematics' banked camera
@@ -326,6 +328,7 @@ namespace moppe::game {
     bool undergrowth = true;
     bool ocean = true;
     bool underwater = false;
+    bool depth_of_field = false;
     bool motion_blur = false;
     bool vehicle_effects = true;
     bool star_effects = true;
@@ -384,6 +387,13 @@ namespace moppe::game {
     DisplayColor lamp_color {};
   };
 
+  struct FrameDepthOfField {
+    meters_t focus_distance = 10.0f * u::m;
+    points_t max_blur = 0.0f * u::pt;
+    proportion_t near_strength = 0.0f * proportion[one];
+    proportion_t far_strength = 0.0f * proportion[one];
+  };
+
   struct FrameGraphics {
     scale_factor_t scene_scale = 1.0f * scale_factor[one];
     scale_factor_t render_scale_override = 0.0f * scale_factor[one];
@@ -410,6 +420,8 @@ namespace moppe::game {
     FrameOverlay overlay {};
     FrameVisibility visibility {};
     meters_t terrain_distance = 0.0f * u::m;
+    // Velocity-responsive photographic depth of field for the resolved frame.
+    FrameDepthOfField depth_of_field {};
     // How long the motion blur draws streaks, a share of a frame's motion.
     proportion_t motion_blur_amount = 0.0f * proportion[one];
     // Water at the final camera's x,z, including waves. Present above the
@@ -482,13 +494,16 @@ namespace moppe::game {
   // camera's, the eyes', or the following camera's, widening with speed.
   degrees_t gameplay_field_of_view (const FrameViewInput& input);
 
+  // Velocity-responsive depth of field: gentle photographic background
+  // separation on foot, transitioning to hyperfocal forward focus at speed.
+  FrameDepthOfField depth_of_field_for (Doing mode,
+                                        CamMode cam_mode,
+                                        kilometres_per_hour_t speed,
+                                        meters_t subject_distance,
+                                        inclination_t look_pitch);
+
   // How long the motion blur draws the world's streaks, as a share of a
-  // frame's motion, for a player getting about in `mode` at `kmh`. Each
-  // way of getting about blurs from the speed that feels fast in it: the
-  // boat as it comes up onto the plane, the jet ski past the speed it
-  // cruises at, the Trail 90 only past what it reaches unboosted. On foot and
-  // in the air there is none: the ground is far off from a wing or a cabin, so
-  // what streaks there is the camera's turning, not speed.
+  // frame's motion, for a player getting about in `mode` at `kmh`.
   proportion_t motion_blur_for (Doing mode, kilometres_per_hour_t speed);
 
   // The raw, unsmoothed sight line toward the sun.  The game updates its

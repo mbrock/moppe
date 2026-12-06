@@ -47,7 +47,7 @@
       "typed": 3981,
       "raw_float": 199,
       "raw_vector": 222,
-      "escapes": 2044
+      "escapes": 2045
     },
     "HUD & map": {
       "share": 87.4,
@@ -74,12 +74,12 @@
       "escapes": 7
     },
     "Renderer & render glue": {
-      "share": 84.4,
+      "share": 84.5,
       "files": 84,
-      "typed": 2644,
+      "typed": 2665,
       "raw_float": 306,
       "raw_vector": 183,
-      "escapes": 1384
+      "escapes": 1395
     },
     "Rivers, water & sediment": {
       "share": 98.6,

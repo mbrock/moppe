@@ -10,7 +10,9 @@
 
 namespace moppe::game {
   namespace {
-    constexpr degrees_t CHASE_SPEED_WIDENING = 8.0f * u::deg;
+    // Chase lens opens from 64 deg on foot to 70 deg parked/slow driving and
+    // up to 86 deg flat out.
+    constexpr degrees_t CHASE_SPEED_WIDENING = 22.0f * u::deg;
     // Keep the historical art-direction calculations bit-for-bit aligned
     // with the game loop while moving them behind the presentation seam.
     constexpr float ART_PI = 3.14159f;
@@ -43,6 +45,11 @@ namespace moppe::game {
         visibility.ocean && view.camera_water_level &&
         position_value (view.camera.position)[1] <
           terrain::surface_elevation_value (*view.camera_water_level);
+      visibility.depth_of_field =
+        input.graphics.depth_of_field && !visibility.underwater &&
+        view.depth_of_field.max_blur > 0.35f * u::pt &&
+        (view.depth_of_field.near_strength > 0.01f * proportion[one] ||
+         view.depth_of_field.far_strength > 0.01f * proportion[one]);
       visibility.motion_blur =
         input.graphics.motion_blur &&
         view.motion_blur_amount > 0.01f * proportion[one];
@@ -576,6 +583,16 @@ namespace moppe::game {
     const Vec3& facing = direction_value (hud.subject_heading);
     hud.heading = std::atan2 (facing[0], facing[2]) * moppe::heading[u::rad];
 
+    const meters_t subject_distance =
+      length (position_value (result.camera.position) -
+              position_value (hud.subject_position)) *
+      u::m;
+    result.depth_of_field = cinematic ? FrameDepthOfField {}
+                                      : depth_of_field_for (logic.m_doing,
+                                                            logic.m_cam_mode,
+                                                            speed,
+                                                            subject_distance,
+                                                            logic.m_look_pitch);
     result.motion_blur_amount = cinematic
                                   ? input.cinematic_motion_blur
                                   : motion_blur_for (logic.m_doing, speed);
@@ -597,6 +614,76 @@ namespace moppe::game {
     return result;
   }
 
+  FrameDepthOfField depth_of_field_for (Doing mode,
+                                        CamMode cam_mode,
+                                        kilometres_per_hour_t speed,
+                                        meters_t subject_distance,
+                                        inclination_t look_pitch) {
+    const proportion_t look_up =
+      std::clamp (
+        (look_pitch.numerical_value_in (u::rad) + 0.10f) / 0.45f, 0.0f, 1.0f) *
+      proportion[one];
+    FrameDepthOfField out {};
+
+    if (mode.way == Doing::Way::foot) {
+      if (cam_mode == CAM_HELMET) {
+        out.focus_distance =
+          8.5f * u::m + 7.5f * u::m * look_up.numerical_value_in (one);
+        out.max_blur = 2.0f * u::pt;
+        out.near_strength = 0.25f * proportion[one];
+        out.far_strength = 0.42f * proportion[one];
+        return out;
+      }
+      const meters_t base_focus =
+        std::clamp (subject_distance * 1.55f, 5.5f * u::m, 14.0f * u::m);
+      out.focus_distance =
+        base_focus + 7.0f * u::m * look_up.numerical_value_in (one);
+      out.max_blur = 2.8f * u::pt;
+      out.near_strength = 0.45f * proportion[one];
+      out.far_strength = 0.62f * proportion[one];
+      return out;
+    }
+
+    if (mode.way == Doing::Way::glider || mode.way == Doing::Way::parachute)
+      return out;
+
+    if (mode.way == Doing::Way::driving) {
+      switch (mode.machine) {
+      case Machine::helicopter:
+      case Machine::x_wing:
+      case Machine::plane:
+      case Machine::ufo:
+      case Machine::spaceship:
+      case Machine::nasa_shuttle:
+        return out;
+      default:
+        break;
+      }
+    }
+
+    // Ground/water vehicles: intimate focus when parked or creeping along a
+    // trail, smoothly racking forward to a crisp hyperfocal horizon at speed
+    // while preserving subtle near-foreground kinetic feathering.
+    const proportion_t pace =
+      std::clamp (
+        (speed.numerical_value_in (si::kilo<si::metre> / si::hour) - 12.0f) /
+          60.0f,
+        0.0f,
+        1.0f) *
+      proportion[one];
+    const meters_t parked_focus =
+      std::clamp (subject_distance * 1.65f, 6.0f * u::m, 14.0f * u::m);
+    out.focus_distance = parked_focus +
+                         22.0f * u::m * pace.numerical_value_in (one) +
+                         5.0f * u::m * look_up.numerical_value_in (one);
+    out.max_blur = 2.8f * u::pt - 0.6f * u::pt * pace.numerical_value_in (one);
+    out.near_strength =
+      (0.40f + 0.15f * pace.numerical_value_in (one)) * proportion[one];
+    out.far_strength =
+      0.52f * (1.0f - pace.numerical_value_in (one)) * proportion[one];
+    return out;
+  }
+
   proportion_t motion_blur_for (Doing mode, kilometres_per_hour_t speed) {
     const float kmh = speed.numerical_value_in (si::kilo<si::metre> / si::hour);
     // From the speed it begins at to the speed at which it is whole, and
@@ -607,34 +694,36 @@ namespace moppe::game {
     Ramp ramp {};
     switch (mode.way) {
     case Doing::Way::foot:
-    case Doing::Way::glider:
     case Doing::Way::parachute:
       return 0.0f * proportion[one];
+    case Doing::Way::glider:
+      ramp = { 65.0f, 145.0f, 0.45f };
+      break;
     case Doing::Way::pogo:
-      ramp = { 45.0f, 75.0f, 0.55f };
+      ramp = { 32.0f, 65.0f, 0.58f };
       break;
     case Doing::Way::passenger:
     case Doing::Way::bus:
-      ramp = { 80.0f, 140.0f, 0.6f };
+      ramp = { 45.0f, 105.0f, 0.62f };
       break;
     case Doing::Way::driving:
       switch (mode.machine) {
       case Machine::boat:
         // It planes at some 26 km/h, flat out on still water.
-        ramp = { 15.0f, 26.0f, 1.0f };
+        ramp = { 15.0f, 26.0f, 0.90f };
         break;
       case Machine::jet_ski:
       case Machine::snowmobile:
-        // Some 60 km/h flat out on still water, low over it.
-        ramp = { 35.0f, 60.0f, 0.9f };
+        // Low and fast over water or snow.
+        ramp = { 26.0f, 58.0f, 0.88f };
         break;
       case Machine::bike:
-        // 60 to 105 km/h unboosted; a boost carries it to 150.
-        ramp = { 110.0f, 150.0f, 0.8f };
+        // Engaging speed feel during lively riding (45-105 km/h) and boost.
+        ramp = { 45.0f, 120.0f, 0.80f };
         break;
       case Machine::mountain_bike:
       case Machine::long_john:
-        ramp = { 40.0f, 70.0f, 0.6f };
+        ramp = { 22.0f, 52.0f, 0.62f };
         break;
       case Machine::jeep:
       case Machine::caddy:
@@ -644,10 +733,14 @@ namespace moppe::game {
       case Machine::timber_truck:
       case Machine::monster_truck:
       case Machine::ice_cream_truck:
-        ramp = { 80.0f, 140.0f, 0.6f };
+        ramp = { 42.0f, 105.0f, 0.68f };
         break;
       case Machine::rally_car:
-        ramp = { 95.0f, 175.0f, 0.72f };
+        ramp = { 48.0f, 130.0f, 0.82f };
+        break;
+      case Machine::tractor:
+      case Machine::harvester:
+        ramp = { 28.0f, 55.0f, 0.42f };
         break;
       case Machine::helicopter:
       case Machine::x_wing:
@@ -655,9 +748,8 @@ namespace moppe::game {
       case Machine::ufo:
       case Machine::spaceship:
       case Machine::nasa_shuttle:
-      case Machine::tractor:
-      case Machine::harvester:
-        return 0.0f * proportion[one];
+        ramp = { 80.0f, 210.0f, 0.48f };
+        break;
       }
       break;
     }

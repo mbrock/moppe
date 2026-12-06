@@ -167,6 +167,16 @@ namespace moppe {
       meters_t far_plane = camera_far_m * u::m;
     };
 
+    // Photographic depth of field over the temporally resolved HDR scene.
+    struct DepthOfFieldParams {
+      meters_t focus_distance = 10.0f * u::m;
+      points_t max_blur = 0.0f * u::pt;
+      proportion_t near_strength = 0.0f * proportion[one];
+      proportion_t far_strength = 0.0f * proportion[one];
+      meters_t near_plane = camera_near_m * u::m;
+      meters_t far_plane = camera_far_m * u::m;
+    };
+
     // World-change-time terrain setup.  Heights/normals are the same
     // arrays the CPU-side physics samples, so sim and render cannot
     // diverge.
@@ -633,6 +643,9 @@ namespace moppe {
       // waterline and the scene share the same jittered depth samples.
       virtual void apply_underwater (const UnderwaterParams&) = 0;
       // Post effects; call after reconstruction and before draw_hud.
+      virtual void apply_depth_of_field (const DepthOfFieldParams& params) {
+        (void)params;
+      }
       virtual void apply_motion_blur (float strength) = 0;
       // Slug text and vector shapes for this frame's HUD, in the same point
       // coordinates. Call before draw_hud, which paints them over its list.

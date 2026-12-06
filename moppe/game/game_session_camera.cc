@@ -276,19 +276,25 @@ namespace moppe::game {
                    dt);
       session.follow_camera (surface, dt);
 
-      // Speed widens the field of view a touch.
-      const kilometres_per_hour_t kmh = logic.m_doing != Doing::on_foot ()
-                                          ? session.subject_speed_kmh ()
-                                          : 0.0f * (u::km / u::h);
+      // Perspective responds smoothly to pace and travel mode: grounded 64 deg
+      // on foot (opening a touch while sprinting), widening smoothly from
+      // 70 deg when mounting a vehicle up to 86 deg at high velocity.
+      const kilometres_per_hour_t kmh = session.subject_speed_kmh ();
       const blend_weight_t fov_target =
-        std::min (
-          1.0f,
-          std::max (0.0f,
-                    (kmh.numerical_value_in (u::km / u::h) - 70.0f) / 180.0f)) *
+        (logic.m_doing == Doing::on_foot ()
+           ? std::clamp ((kmh.numerical_value_in (u::km / u::h) - 8.0f) / 22.0f,
+                         0.0f,
+                         1.0f) *
+               0.12f
+           : 0.27f + std::clamp (
+                       (kmh.numerical_value_in (u::km / u::h) - 18.0f) / 135.0f,
+                       0.0f,
+                       1.0f) *
+                       0.73f) *
         blend_weight[one];
       logic.m_fov_k +=
         (fov_target - logic.m_fov_k) *
-        smoothing_alpha (5.0f / u::s, dt).numerical_value_in (one);
+        smoothing_alpha (4.5f / u::s, dt).numerical_value_in (one);
     }
   }
 }

@@ -415,6 +415,11 @@ namespace moppe::nhal::world {
       params, m_terrain, m_forest.stand_info (), [this] { close_scene (); });
   }
 
+  void WorldRenderer::apply_depth_of_field (
+    const render::DepthOfFieldParams& params) {
+    m_post.apply_depth_of_field (params, [this] { reconstruct_scene (); });
+  }
+
   void WorldRenderer::apply_motion_blur (float strength) {
     m_post.apply_motion_blur (strength, [this] { reconstruct_scene (); });
   }

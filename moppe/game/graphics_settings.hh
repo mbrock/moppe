@@ -29,6 +29,7 @@ namespace moppe::game {
     bool ocean = true;
     bool vehicle_effects = true;
     bool star_effects = true;
+    bool depth_of_field = true;
     bool motion_blur = true;
     bool bloom = true;
     bool auto_exposure = true;

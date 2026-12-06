@@ -596,10 +596,12 @@
                                 (< (/ (swizzle c :z) (swizzle c :w)) surface)))
                     (sample-pos (+ camera (* ray distance)))
                     (h-norm (max (/ (- (swizzle sample-pos :y) y0) scale-h) 0.0))
-                    ;; Valley mist amplifies crepuscular sunbeams inside low
-                    ;; wooded basins while leaving alpine peaks crisp.
-                    (mist-density (+ 1.0 (* weather-mist 2.1
-                                            (exp (* -1.0 (min h-norm 18.0))))))
+                    ;; Valley and river-basin mist amplifies crepuscular
+                    ;; sunbeams inside low wooded hollows even on fair
+                    ;; afternoons while leaving alpine peaks crystal-clear.
+                    (basin-mist (* (+ 0.42 (* weather-mist 2.2))
+                                   (exp (* -1.0 (min h-norm 18.0)))))
+                    (mist-density (+ 1.0 basin-mist))
                     (step-sigma (* sigma mist-density))
                     (fading (exp (* -1.0 step-sigma dt)))
                     (lit (sun-lit-once-at shadow-map shadow-compare
@@ -613,15 +615,16 @@
          (scatter (* (swizzle march :x) sigma dt))
          (sun-dir (normalize (swizzle sun-direction :xyz)))
          (mu (dot ray sun-dir))
-         (g1 0.68)
-         (g2 0.24)
+         (g1 0.64)
+         (g2 0.22)
          (p1 (/ (- 1.0 (* g1 g1))
                 (* 12.5663706 (expt (- (+ 1.0 (* g1 g1)) (* 2.0 g1 mu)) 1.5))))
          (p2 (/ (- 1.0 (* g2 g2))
                 (* 12.5663706 (expt (- (+ 1.0 (* g2 g2)) (* 2.0 g2 mu)) 1.5))))
-         (phase (+ (* 0.72 p1) (* 0.28 p2)))
-         (golden (- 1.0 (smoothstep 0.08 0.36 (swizzle sun-dir :y))))
-         (shaft-tint (mix (vec3 1.0 1.0 1.0) (vec3 1.18 0.86 0.60) golden)))
+         (phase (+ (* 0.70 p1) (* 0.30 p2)))
+         (golden (- 1.0 (smoothstep 0.08 0.42 (swizzle sun-dir :y))))
+         (shaft-tint (* (mix (vec3 1.0 0.99 0.96) (vec3 1.24 0.88 0.58) golden)
+                        (+ 1.0 (* 0.48 golden)))))
     (set-output color (vec4 (* (swizzle shaft-color :xyz) shaft-tint
                                (* phase scatter))
                             depth))))
@@ -779,6 +782,116 @@
 (define-shader-program motion-blur
   :vertex present-vertex
   :fragment motion-blur-fragment)
+
+;;; -- cinematic depth of field -----------------------------------------------
+;;;
+;;; Single-pass 16-tap Vogel golden-angle bokeh gather over the resolved HDR
+;;; image.  A sharp deadband around the focus plane keeps the player and path
+;;; crisp, while far background foliage and close foreground edges soften with
+;;; highlight-preserving discs and depth-tested anti-bleed weighting so sharp
+;;; silhouettes never pick up halos from blurred backgrounds.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *dof*
+    '((lens :vec4)                 ; focus m, max blur px, near m, far m
+      (curve :vec4))))             ; near strength, far strength, inv w, inv h
+
+(define-shader-function dof-radius-near (depth focus max-r near-s)
+  (let* ((near-edge (* focus 0.68))
+         (delta (clamp (/ (- near-edge depth) (max depth 0.45)) 0.0 1.0)))
+    (* max-r near-s delta)))
+
+(define-shader-function dof-radius-far (depth focus max-r far-s)
+  (let* ((far-edge (* focus 1.85))
+         (delta (clamp (/ (- depth far-edge) (+ depth (* focus 2.6)))
+                       0.0 1.0)))
+    (* max-r far-s delta)))
+
+(define-shader depth-of-field-fragment
+    (:stage :fragment
+     :inputs ((uv :vec2 :location 0)
+              (pixel :vec4 :built-in :frag-coord))
+     :outputs ((color :vec4 :location 0))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (dof :uniform-block :binding 1 :members #.*dof*)
+                 (image :texture-2d :binding 0)
+                 (scene-depth :depth-texture-2d :binding 1)
+                 (linear-clamp :sampler :binding 0)))
+  (let* ((focus (swizzle lens :x))
+         (max-r (swizzle lens :y))
+         (near-p (swizzle lens :z))
+         (far-p (swizzle lens :w))
+         (near-s (swizzle curve :x))
+         (far-s (swizzle curve :y))
+         (inv-size (swizzle curve :zw))
+         (scene-size (swizzle temporal :xy))
+         (jittered (* (swizzle temporal :zw) (vec2 0.5 -0.5)))
+         (centre-tex (scene-texel (floor (* (+ uv jittered) scene-size))
+                                  0.0 0.0 scene-size))
+         (centre-z (swizzle (texel-load scene-depth centre-tex) :x))
+         (centre-d (if (> centre-z 1e-6)
+                       (view-depth centre-z near-p far-p)
+                       far-p))
+         (c-near (dof-radius-near centre-d focus max-r near-s))
+         (c-far (dof-radius-far centre-d focus max-r far-s))
+         (centre-r (max c-near c-far))
+         (here (swizzle (sample-level image linear-clamp uv 0.0) :rgb))
+         (probe-r (max centre-r (min (* max-r near-s 0.55) 6.0)))
+         (focused
+           (only-where (and (> max-r 0.35) (> probe-r 0.35)) here
+             (let* ((rot (* 6.2831853 (interleaved-noise (swizzle pixel :xy))))
+                    (margin (max 0.45 (* centre-d 0.08)))
+                    (accum
+                      (counted-fold (i (uint 16) sum (vec4 here 1.0))
+                        (let* ((fi (float i))
+                               (rad-n (sqrt (/ (+ fi 0.5) 16.0)))
+                               (rad-px (* rad-n probe-r))
+                               (ang (+ rot (* fi 2.3999632)))
+                               (tap-uv (clamp (+ uv (* (vec2 (cos ang) (sin ang))
+                                                       (* rad-px inv-size)))
+                                              (vec2 0.0 0.0) (vec2 1.0 1.0)))
+                               (tap-tex (scene-texel
+                                          (floor (* (+ tap-uv jittered)
+                                                    scene-size))
+                                          0.0 0.0 scene-size))
+                               (tap-z (swizzle (texel-load scene-depth tap-tex)
+                                               :x))
+                               (tap-d (if (> tap-z 1e-6)
+                                          (view-depth tap-z near-p far-p)
+                                          far-p))
+                               (t-near (dof-radius-near tap-d focus max-r
+                                                        near-s))
+                               (t-far (dof-radius-far tap-d focus max-r far-s))
+                               ;; Near blurred foreground gently feathers over
+                               ;; what lies behind it; background gather only
+                               ;; pulls samples behind or near the centre plane
+                               ;; so sharp silhouettes stay razor-clean.
+                               (near-hit (* (step rad-px (+ t-near 0.35))
+                                            (smoothstep 0.35 1.2 t-near)
+                                            (step tap-d (- centre-d 0.12))))
+                               (far-hit (* (step rad-px (+ centre-r 0.35))
+                                           (smoothstep 0.35 1.2 centre-r)
+                                           (smoothstep (- centre-d margin)
+                                                       (+ centre-d (* 0.25 margin))
+                                                       tap-d)
+                                           (smoothstep 0.20 1.0
+                                                       (max t-far c-near))))
+                               (base-w (max (* near-hit 0.85) far-hit))
+                               (tap-rgb (swizzle (sample-level image linear-clamp
+                                                               tap-uv 0.0)
+                                                 :rgb))
+                               ;; Preserve crisp golden bokeh highlights.
+                               (lum (dot tap-rgb (vec3 0.2126 0.7152 0.0722)))
+                               (bokeh (+ 1.0 (* 0.42 (smoothstep 0.85 2.4 lum)
+                                                rad-n)))
+                               (w (* base-w bokeh)))
+                          (+ sum (vec4 (* tap-rgb w) w))))))
+               (/ (swizzle accum :xyz) (swizzle accum :w))))))
+    (set-output color (vec4 focused 1.0))))
+
+(define-shader-program depth-of-field
+  :vertex present-vertex
+  :fragment depth-of-field-fragment)
 
 ;;; Cinematic AgX-inspired HDR filmic tonemap: insets bright primaries toward
 ;;; clean neutral white before an S-curve shoulder, then restores crisp cool

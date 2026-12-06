@@ -29,6 +29,11 @@ namespace moppe::nhal::core {
     void apply_light_shafts (const render::LightShaftParams& params,
                              const std::function<void ()>& close_scene);
 
+    // Photographic depth of field over the resolved HDR scene into a separate
+    // target so temporal history stays sharp.
+    void apply_depth_of_field (const render::DepthOfFieldParams& params,
+                               const std::function<void ()>& reconstruct_scene);
+
     // The resolved image smeared along the scene's motion into a target of
     // its own, which the present pass then shows: the history stays sharp.
     void apply_motion_blur (float strength,
@@ -56,7 +61,7 @@ namespace moppe::nhal::core {
     ShadowPass& m_shadow;
 
     Pipeline m_gtao, m_gtao_apply, m_shafts, m_shafts_apply;
-    Pipeline m_bloom_bright, m_bloom_blur, m_motion_blur;
+    Pipeline m_bloom_bright, m_bloom_blur, m_depth_of_field, m_motion_blur;
     shaders::gtao::Post m_block {};
     Texture m_ao;
     Texture m_shafts_half;
@@ -64,6 +69,7 @@ namespace moppe::nhal::core {
     std::uint32_t m_half_cap_w = 1, m_half_cap_h = 1;
     Texture m_bloom[2];
     std::uint32_t m_bloom_width = 1, m_bloom_height = 1;
+    Texture m_dof_image;
     Texture m_blurred;
   };
 }

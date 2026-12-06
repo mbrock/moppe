@@ -118,6 +118,8 @@ namespace moppe::nhal::world {
     void apply_gtao (const render::GtaoParams& params) override;
     void apply_light_shafts (const render::LightShaftParams& params) override;
     void apply_underwater (const render::UnderwaterParams& params) override;
+    void
+    apply_depth_of_field (const render::DepthOfFieldParams& params) override;
     void apply_motion_blur (float strength) override;
     void draw_hud_text (const render::TextList& text) override;
     void draw_hud_curves (const render::CurveList& curves) override;
