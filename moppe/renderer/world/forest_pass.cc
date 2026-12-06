@@ -160,8 +160,8 @@ namespace moppe::nhal::world {
         .x = x,
         .z = z,
         .h_scale = h_scale,
-        .r_spruce = 4.15f * r_scale,
-        .r_birch = 4.85f * r_scale,
+        .r_spruce = 4.55f * r_scale,
+        .r_birch = 5.45f * r_scale,
         .phase = next_f () * 6.2831853f,
         .lobes = float (3 + int (next_u32 () % 3u)),
         .exist_rank = 0.0f,
@@ -240,17 +240,20 @@ namespace moppe::nhal::world {
           if (rs < 1.0f) {
             const float u = 1.0f - rs;
             const float whorl =
-              0.045f * std::sin (u * 21.0f + t.phase) * u * (1.0f - u);
-            hs = t.h_scale * std::max (0.0f, std::pow (u, 0.90f) + whorl);
+              0.065f * std::sin (u * 23.0f + t.phase) * u * (1.0f - u);
+            hs = t.h_scale * std::max (0.0f, std::pow (u, 0.82f) + whorl);
           }
           float hb = 0.0f;
           if (rb < 1.0f) {
             const float dome = std::sqrt (std::max (0.0f, 1.0f - rb * rb));
             const float puff =
-              0.08f * std::cos (3.0f * ang + t.phase) * rb * dome +
-              0.05f * std::sin (6.0f * rb + 2.0f * ang);
-            hb =
-              t.h_scale * std::clamp (0.34f + 0.66f * dome + puff, 0.0f, 1.45f);
+              0.11f * std::cos (3.0f * ang + t.phase) * rb * dome +
+              0.07f * std::sin (5.0f * rb + 2.0f * ang - t.phase);
+            // Smooth billowing rolloff down to the shaded canopy gap (no hard
+            // cylindrical side cliff that stretches into vertical streaks).
+            const float shoulder =
+              0.14f * std::pow (dome, 0.45f) + 0.86f * dome;
+            hb = t.h_scale * std::clamp (shoulder + puff, 0.0f, 1.45f);
           }
           const float hm = 0.5f * (hs + hb);
           if (hm <= 0.001f)
@@ -305,24 +308,25 @@ namespace moppe::nhal::world {
         for (std::uint32_t x = 0; x < side; ++x) {
           const std::size_t idx = z * side + x;
           const float h0 = h_blend[idx];
-          // Central-difference 3D outward crown normal (scaled gently so
-          // distant crowns catch soft botanical light without harsh faceting).
+          // Central-difference 3D outward crown normal so sunlit crown flanks
+          // separate cleanly from shaded inter-crown troughs.
           const float dhdx =
             (at_h (int (x) + 1, int (z)) - at_h (int (x) - 1, int (z))) *
-            (0.5f * ref_height_m / (2.0f * texel_m));
+            (0.68f * ref_height_m / (2.0f * texel_m));
           const float dhdz =
             (at_h (int (x), int (z) + 1) - at_h (int (x), int (z) - 1)) *
-            (0.5f * ref_height_m / (2.0f * texel_m));
+            (0.68f * ref_height_m / (2.0f * texel_m));
           const float inv_len =
             1.0f / std::sqrt (dhdx * dhdx + dhdz * dhdz + 1.0f);
           const float nx = -dhdx * inv_len;
           const float nz = -dhdz * inv_len;
 
-          // 8-azimuth horizon AO across neighbouring crowns (1..10 m reach).
+          // 8-azimuth horizon AO across neighbouring crowns (1..12 m reach)
+          // for deep, velvety inter-crown shadow pockets.
           float sky_vis = 0.0f;
           for (const auto& [dx, dz] : dirs) {
             float max_sin = 0.0f;
-            for (int step = 1; step <= 6; ++step) {
+            for (int step = 1; step <= 7; ++step) {
               const float dist_tex = float (step) * 3.0f;
               const int sx = int (std::lround (float (x) + dx * dist_tex));
               const int sz = int (std::lround (float (z) + dz * dist_tex));
@@ -337,7 +341,7 @@ namespace moppe::nhal::world {
             sky_vis += 1.0f - max_sin * max_sin;
           }
           const float ao =
-            std::clamp (0.34f + 0.66f * (sky_vis * 0.125f), 0.34f, 1.0f);
+            std::clamp (0.18f + 0.82f * (sky_vis * 0.125f), 0.18f, 1.0f);
 
           // 3x3 smoothed height in tile_b.a for meso/macro continuity.
           float h_sm = 0.0f;

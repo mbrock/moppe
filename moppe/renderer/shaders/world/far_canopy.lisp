@@ -49,7 +49,7 @@
   `(let* ((ac-uv (crown-tile-uv ,xz))
           (ac-t (sample-level ,crown-tile-a ,linear-repeat ac-uv ,crown-mip))
           (ac-h-raw (* (mix (swizzle ac-t :x) (swizzle ac-t :y) ,birch-sh)
-                       (* ,mean-h 1.45)))
+                       (* ,mean-h 1.24)))
           (ac-fill (clamp (* ,dens 1.80) 0.0 1.06))
           (ac-alive (smoothstep (- (swizzle ac-t :z) 0.06)
                                 (+ (swizzle ac-t :z) 0.06) ac-fill))
@@ -61,7 +61,7 @@
 ;;; band-limited ecological grove tapestry with exact upper-crown brightness
 ;;; and autumn warmth parity to forest.lisp.
 (define-shader-function canopy-macro-albedo (xz moisture autumn-val birch-share
-                                             pine-share crown-frac px-m)
+                                             pine-share crown-frac ruska px-m)
   (let* ((spruce-share (clamp (- 1.0 (+ birch-share pine-share)) 0.0 1.0))
          (g-45 (value-noise (+ (* xz 0.022) (vec2 7.3 19.1))))
          (g-120 (value-noise (+ (* xz 0.0085) (vec2 31.4 5.7))))
@@ -69,10 +69,10 @@
          (w45 (resolved 0.022 px-m))
          (w120 (resolved 0.0085 px-m))
          (w260 (resolved 0.0038 px-m))
-         (grove-var (+ (* (- g-45 0.5) 0.64 w45)
-                       (* (- g-120 0.5) 0.56 w120)
-                       (* (- g-260 0.5) 0.42 w260)))
-         (mix-swing (* grove-var 0.65 birch-share (- 1.0 birch-share)))
+         (grove-var (+ (* (- g-45 0.5) 0.68 w45)
+                       (* (- g-120 0.5) 0.60 w120)
+                       (* (- g-260 0.5) 0.46 w260)))
+         (mix-swing (* grove-var 0.78 birch-share (- 1.0 birch-share)))
          (b-eff (clamp (+ birch-share mix-swing) 0.0 1.0))
          (rem (max (- 1.0 b-eff) 0.0))
          (ev-sum (max (+ spruce-share pine-share) 0.001))
@@ -80,12 +80,12 @@
          (s-eff (* rem (/ spruce-share ev-sum)))
          (shade-m (+ 0.89 (* 0.12 crown-frac)))
          (green-m (vec3 0.40 (+ 0.58 (* 0.05 moisture)) 0.21))
-         (turn-m (+ (* 1.15 autumn-val)
-                    (* 0.30 (- crown-frac 0.45))
-                    (* 0.28 grove-var) -0.05))
-         (b-lo (birch-linear-sample green-m (- turn-m 0.20) 0.66 shade-m))
-         (b-mid (birch-linear-sample green-m turn-m 0.84 shade-m))
-         (b-hi (birch-linear-sample green-m (+ turn-m 0.20) 1.08 shade-m))
+         (turn-m (+ (* 1.15 autumn-val) ruska
+                    (* 0.30 (- crown-frac 0.42))
+                    (* 0.30 grove-var) -0.04))
+         (b-lo (birch-linear-sample green-m (- turn-m 0.20) 0.68 shade-m))
+         (b-mid (birch-linear-sample green-m turn-m 0.86 shade-m))
+         (b-hi (birch-linear-sample green-m (+ turn-m 0.22) 1.10 shade-m))
          (e-birch (* (+ b-lo b-mid b-hi) 0.3333333))
          (tip-m (* (smoothstep 0.55 0.95 crown-frac) 0.16))
          (sp-base (vec3 0.17 (+ 0.34 (* 0.06 moisture)) 0.19))
@@ -98,15 +98,15 @@
                       (* (srgb (* pn-base (+ shade-m 0.08)))
                          (vec3 0.96 1.12 0.86))
                       tip-m))
-         (tone (+ 1.0 (* 0.24 grove-var))))
+         (tone (+ 1.0 (* 0.28 grove-var))))
     (* (+ (* e-spruce s-eff) (* e-pine p-eff) (* e-birch b-eff)) tone)))
 
 ;;; Exact zeroth-moment canopy albedo matching forest.lisp's species palettes:
 ;;; per-tree stochastic colours when fine crowns resolve, smoothly blending to
 ;;; CANOPY-MACRO-ALBEDO as crowns shrink below pixel scale.
 (define-shader-function canopy-albedo (xz moisture autumn-val birch-share
-                                       pine-share raw-seed crown-frac fine-w
-                                       px-m)
+                                       pine-share raw-seed crown-frac ruska
+                                       fine-w px-m)
   (let* ((tile-h (crown-tile-hash xz))
          (seed (fract (+ raw-seed tile-h)))
          (fine-col
@@ -115,10 +115,14 @@
                     (u1 (fract (* seed 29.317)))
                     (u2 (fract (* seed 53.191)))
                     (u3 (fract (* seed 89.473)))
+                    ;; Subtle sub-clump autumn variety within each wide dome so
+                    ;; mid-range birch crowns show warm golden-amber mottling.
+                    (clump-n (- (value-noise (* xz 0.24)) 0.5))
                     (hue (- u0 0.5))
                     (shade-base (- 0.92 (* 0.06 u1)))
-                    (reach (+ 0.58 (* 0.62 (expt u2 1.8))))
-                    (turn-base (+ (* 1.15 autumn-val) (* 0.45 (- u3 0.5)) -0.08))
+                    (reach (+ 0.60 (* 0.62 (expt u2 1.75)) (* 0.18 clump-n)))
+                    (turn-base (+ (* 1.15 autumn-val) ruska
+                                  (* 0.45 (- u3 0.5)) (* 0.26 clump-n) -0.06))
                     (needle (vec3 (+ 0.17 (* 0.05 hue))
                                   (+ 0.34 (* 0.06 moisture))
                                   (+ 0.19 (* 0.02 hue))))
@@ -128,7 +132,7 @@
                     (green (vec3 (+ 0.40 (* 0.08 hue))
                                  (+ 0.58 (* 0.05 moisture))
                                  0.21))
-                    (turning (clamp (+ turn-base (* 0.30 (- crown-frac 0.45)))
+                    (turning (clamp (+ turn-base (* 0.30 (- crown-frac 0.42)))
                                     0.0 1.0))
                     (ripe (* turning reach))
                     (leaf (mix green (autumn-leaf ripe)
@@ -137,7 +141,7 @@
                     (is-pine (and (not is-birch)
                                   (< seed (+ birch-share pine-share))))
                     (base (if is-birch leaf (if is-pine pine-needle needle)))
-                    (shade (+ shade-base (* 0.12 crown-frac)))
+                    (shade (+ shade-base (* 0.12 crown-frac) (* 0.10 clump-n)))
                     (tip (* (if is-birch 0.0 1.0)
                             (smoothstep 0.55 0.95 crown-frac) 0.18)))
                (mix (srgb (* base shade))
@@ -146,7 +150,7 @@
          (macro-col
            (only-where (< fine-w 0.99) (vec3 0.0 0.0 0.0)
              (canopy-macro-albedo xz moisture autumn-val birch-share
-                                  pine-share crown-frac px-m))))
+                                  pine-share crown-frac ruska px-m))))
     (mix macro-col fine-col fine-w)))
 
 ;;; Shared vertex stage for both FAR-CANOPY and FAR-CANOPY-MACRO: lifts
@@ -262,7 +266,7 @@
          (focal-scale (frame-focal-scale view-up temporal))
          (w-far (far-forest-handoff dist focal-scale))
          (px (floor (swizzle fragment :xy)))
-         (dither (screen-ign px)))
+         (dither (temporal-ign px temporal)))
     ;; Exact complement of forest-fragment's retire dither.
     (when (or (< entry-lift 0.25)
               (< w-far 0.004)
@@ -319,8 +323,8 @@
                       (if (< px-m 1.9) (uint 6) (uint 4))))
            (inv-steps (/ 1.0 (max (float steps) 1.0)))
            (du inv-steps)
-           (ray-jit (screen-ign (+ px (vec2 17.0 31.0))))
-           (u0 (* du (+ 0.08 (* 0.84 ray-jit))))
+           (ray-jit (temporal-ign (+ px (vec2 17.0 31.0)) temporal))
+           (u0 (* du (+ 0.15 (* 0.70 ray-jit))))
            ;; Coarse march: check crown intersection BEFORE rejecting ground
            ;; crossings so grazing steps through tall trees still hit cleanly,
            ;; while early-skipping crown-tile-a whenever above stand max height.
@@ -340,7 +344,7 @@
                       (mean-h (* (swizzle ct :y) 48.0)))
                  (if (and (> dens 0.025)
                           (> mean-h 0.8)
-                          (<= h-rel (* mean-h 1.48)))
+                          (<= h-rel (* mean-h 1.28)))
                      (let* ((c-top (sample-atlas-top pxz crown-tile-a
                                                      linear-repeat mean-h dens
                                                      march-birch crown-mip
@@ -415,7 +419,7 @@
              (autumn-val (swizzle sp-tex :z))
              (view-cos (max (abs (dot view g-norm)) 0.18))
              (opt-cov (- 1.0 (exp (/ (* -4.4 local-dens) (sqrt view-cos)))))
-             (cov-dither (screen-ign (+ px (vec2 53.0 19.0)))))
+             (cov-dither (temporal-ign (+ px (vec2 53.0 19.0)) temporal)))
         (when (or (<= local-dens 0.035)
                   (and use-march (<= (- (swizzle p-hit :y) w-hit) 0.0))
                   (and (not use-march) (< opt-cov (* 0.52 cov-dither))))
@@ -425,27 +429,32 @@
                                      (vec2 256.0 256.0))))
                (raw-seed (swizzle (texel-load crown-tile-a tile-px) :w))
                (tb (sample-level crown-tile-b linear-repeat tile-uv crown-mip))
-               (n-boost (+ 1.0 (* 0.42 (min crown-mip 2.5))))
-               (nx (clamp (* (- (swizzle tb :x) 0.5) 2.0 n-boost) -0.88 0.88))
-               (nz (clamp (* (- (swizzle tb :y) 0.5) 2.0 n-boost) -0.88 0.88))
+               (n-boost (+ 1.0 (* 0.45 (min crown-mip 2.5))))
+               (nx (clamp (* (- (swizzle tb :x) 0.5) 2.0 n-boost) -0.90 0.90))
+               (nz (clamp (* (- (swizzle tb :y) 0.5) 2.0 n-boost) -0.90 0.90))
                (ny (sqrt (max (- 1.0 (+ (* nx nx) (* nz nz))) 0.12)))
-               (relief-w (clamp (+ (* 0.82 fine-w)
-                                   (* 0.46 (- 1.0 (smoothstep 4.0 16.0 px-m))))
-                                0.20 0.90))
+               (relief-w (clamp (+ (* 0.86 fine-w)
+                                   (* 0.52 (- 1.0 (smoothstep 4.0 24.0 px-m))))
+                                0.24 0.92))
                (n (normalize (mix g-norm (vec3 nx ny nz) relief-w)))
                (h-rel-march (max (- (swizzle p-hit :y) floor-h) 0.0))
-               (cf-march (clamp (/ h-rel-march (max (* mean-h 1.12) 1.0))
+               (cf-march (clamp (/ h-rel-march (max (* mean-h 1.02) 1.0))
                                 0.0 1.0))
-               (cf-macro (clamp (+ 0.54 (* 0.44 (swizzle tb :w))) 0.42 0.96))
+               (cf-macro (clamp (+ 0.56 (* 0.42 (swizzle tb :w))) 0.44 0.96))
                (crown-frac (mix cf-macro cf-march march-w))
+               ;; Aerial hits on upper domes show the ripest gold/amber crown
+               ;; tops rather than olive understory skirts.
+               (cf-color (mix 0.44 0.96 (expt crown-frac 0.65)))
+               (ruska (foliage-ruska-shift p-hit relief))
                (moisture (swizzle (sample-level landscape linear-repeat
                                                 hit-fuv 0.0) :x))
                (surface (canopy-albedo hit-xz moisture autumn-val birch-sh
-                                       pine-sh raw-seed crown-frac fine-w px-m))
+                                       pine-sh raw-seed cf-color ruska fine-w
+                                       px-m))
                (light (swizzle sun-direction :xyz))
                (to-eye (* -1.0 view))
                ;; Fast 1-tap L1-cached 3D volumetric sun self-shadowing (paired
-               ;; with baked 8-azimuth horizon AO in crown-tile-b.z).
+               ;; with deepened 8-azimuth horizon AO in crown-tile-b.z).
                (s-scale (+ 1.0 (* 0.07 px-m)))
                (sh-occ
                  (only-where (and use-march (> (swizzle light :y) 0.02)) 0.0
@@ -457,15 +466,18 @@
                                                   fine-w))
                           (pen1 (max (- (+ floor-h q1-h) (swizzle q1 :y)) 0.0))
                           (flank (- 1.0 (* 0.62 crown-frac))))
-                     (* local-dens flank (* pen1 0.16)))))
-               (self-lit (clamp (exp (* -1.0 sh-occ)) 0.44 1.0))
+                     (* local-dens flank (* pen1 0.18)))))
+               (self-lit (clamp (exp (* -1.0 sh-occ)) 0.36 1.0))
                (cos-phase (dot to-eye light))
                (hotspot (mix 0.84 1.12 (smoothstep -0.35 0.90 cos-phase)))
-               (canopy-self (mix hotspot self-lit (* 0.85 march-w)))
-               (baked-ao (mix 0.68 1.0 (swizzle tb :z)))
-               (ao (clamp (* (mix 0.46 1.0 (expt crown-frac 0.52))
-                             (mix 1.0 baked-ao (+ 0.55 (* 0.45 fine-w))))
-                          0.38 1.0))
+               (canopy-self (mix hotspot self-lit (* 0.88 march-w)))
+               ;; Steep vertical darkening into shaded inter-crown troughs plus
+               ;; deepened baked crevice AO eliminates flat vertical streaks.
+               (baked-ao (mix 0.46 1.0 (swizzle tb :z)))
+               (vert-ao (mix 0.28 1.0 (expt crown-frac 0.78)))
+               (ao (clamp (* vert-ao
+                             (mix 1.0 baked-ao (+ 0.62 (* 0.38 fine-w))))
+                          0.24 1.0))
                (gi-uv (* hit-xz (swizzle world-gi :xy)))
                (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
                (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
@@ -481,9 +493,9 @@
                                 1.0))
                (lit (* cascade-lit h-lit canopy-self))
                (visibility (mix 0.05 1.0 lit))
-               (sun (* (clamp (/ (+ (dot n light) 0.32) 1.32) 0.0 1.0)
-                       (mix 0.56 1.0 ao)))
-               (occlusion (mix 0.38 1.0 ao))
+               (sun (* (clamp (/ (+ (dot n light) 0.24) 1.24) 0.0 1.0)
+                       (mix 0.48 1.0 ao)))
+               (occlusion (mix 0.32 1.0 ao))
                (crown-lift (* ao 0.85))
                (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
                (indirect (world-sky-indirect (swizzle ambient :xyz)
@@ -496,21 +508,22 @@
                                              (default-bounce-albedo p-hit relief)
                                              lit crown-lift))
                (sun-light (swizzle sun-diffuse :xyz))
-               (shaded (* surface (+ (* sun-light (* sun visibility 0.98))
-                                     (* indirect occlusion))))
-               (half-v (normalize (+ light to-eye)))
-               (sheen (* sun-light
-                         (* visibility ao 0.042
-                            (expt (clamp (dot n half-v) 0.0 1.0) 18.0))))
-               (glow (* surface (vec3 1.16 1.08 0.72) sun-light
-                        (* visibility ao 0.46
-                           (expt (clamp (dot view light) 0.0 1.0) 3.2))))
+               (frost (crown-frost p-hit n ao relief))
+               (surface-lit (mix surface (srgb (vec3 0.93 0.96 0.99)) frost))
+               (shaded (* surface-lit (+ (* sun-light (* sun visibility
+                                                         (+ 0.98 (* 0.32 frost))))
+                                         (* indirect occlusion
+                                            (mix (vec3 1.0 1.0 1.0)
+                                                 (vec3 0.88 0.96 1.12) frost)))))
+               (accent (foliage-accent surface-lit sun-light
+                                       (swizzle ambient :xyz) light to-eye n
+                                       visibility ao 1.0 frost 0.0))
                (here-clip (* view-proj (vec4 (- p-hit eye) 1.0)))
                (then-clip (* previous-view-proj
                              (vec4 (- p-hit
                                       (swizzle previous-camera-position :xyz))
                                    1.0))))
-          (set-output color (vec4 (hazed (+ shaded sheen glow) p-hit eye
+          (set-output color (vec4 (hazed (+ shaded accent) p-hit eye
                                          fog-color (swizzle sky-sun :xyz)
                                          relief)
                                   1.0))
@@ -573,7 +586,7 @@
          (view-cos (max (abs (dot view g-norm)) 0.18))
          (opt-cov (- 1.0 (exp (/ (* -4.4 local-dens) (sqrt view-cos)))))
          (px (floor (swizzle fragment :xy)))
-         (cov-dither (screen-ign (+ px (vec2 53.0 19.0)))))
+         (cov-dither (temporal-ign (+ px (vec2 53.0 19.0)) temporal)))
     (when (or (< entry-lift 0.25)
               (<= local-dens 0.035)
               (< opt-cov (* 0.52 cov-dither)))
@@ -586,26 +599,28 @@
            (autumn-val (swizzle sp-tex :z))
            (tb (sample-level crown-tile-b linear-repeat (crown-tile-uv hit-xz)
                              crown-mip))
-           (n-boost (+ 1.0 (* 0.42 (min crown-mip 2.5))))
-           (nx (clamp (* (- (swizzle tb :x) 0.5) 2.0 n-boost) -0.88 0.88))
-           (nz (clamp (* (- (swizzle tb :y) 0.5) 2.0 n-boost) -0.88 0.88))
+           (n-boost (+ 1.0 (* 0.45 (min crown-mip 2.5))))
+           (nx (clamp (* (- (swizzle tb :x) 0.5) 2.0 n-boost) -0.90 0.90))
+           (nz (clamp (* (- (swizzle tb :y) 0.5) 2.0 n-boost) -0.90 0.90))
            (ny (sqrt (max (- 1.0 (+ (* nx nx) (* nz nz))) 0.12)))
-           (relief-w (clamp (* 0.46 (- 1.0 (smoothstep 4.0 16.0 px-m)))
-                            0.20 0.46))
+           (relief-w (clamp (* 0.52 (- 1.0 (smoothstep 4.0 24.0 px-m)))
+                            0.24 0.52))
            (n (normalize (mix g-norm (vec3 nx ny nz) relief-w)))
-           (crown-frac (clamp (+ 0.54 (* 0.44 (swizzle tb :w))) 0.42 0.96))
+           (crown-frac (clamp (+ 0.56 (* 0.42 (swizzle tb :w))) 0.44 0.96))
+           (cf-color (mix 0.44 0.96 (expt crown-frac 0.65)))
+           (ruska (foliage-ruska-shift entry-pos relief))
            (moisture (swizzle (sample-level landscape linear-repeat hit-fuv 0.0)
                               :x))
            (surface (canopy-macro-albedo hit-xz moisture autumn-val birch-sh
-                                         pine-sh crown-frac px-m))
+                                         pine-sh cf-color ruska px-m))
            (light (swizzle sun-direction :xyz))
            (to-eye (* -1.0 view))
            (cos-phase (dot to-eye light))
            (hotspot (mix 0.84 1.12 (smoothstep -0.35 0.90 cos-phase)))
-           (baked-ao (mix 0.68 1.0 (swizzle tb :z)))
-           (ao (clamp (* (mix 0.46 1.0 (expt crown-frac 0.52))
-                         (mix 1.0 baked-ao 0.55))
-                      0.38 1.0))
+           (baked-ao (mix 0.46 1.0 (swizzle tb :z)))
+           (ao (clamp (* (mix 0.28 1.0 (expt crown-frac 0.78))
+                         (mix 1.0 baked-ao 0.62))
+                      0.24 1.0))
            (gi-uv (* hit-xz (swizzle world-gi :xy)))
            (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
            (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
@@ -617,9 +632,9 @@
                                           gi-sample world-gi))
            (lit (* h-lit hotspot))
            (visibility (mix 0.05 1.0 lit))
-           (sun (* (clamp (/ (+ (dot n light) 0.32) 1.32) 0.0 1.0)
-                   (mix 0.56 1.0 ao)))
-           (occlusion (mix 0.38 1.0 ao))
+           (sun (* (clamp (/ (+ (dot n light) 0.24) 1.24) 0.0 1.0)
+                   (mix 0.48 1.0 ao)))
+           (occlusion (mix 0.32 1.0 ao))
            (crown-lift (* ao 0.85))
            (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
            (indirect (world-sky-indirect (swizzle ambient :xyz)
@@ -632,21 +647,21 @@
                                          (default-bounce-albedo entry-pos relief)
                                          lit crown-lift))
            (sun-light (swizzle sun-diffuse :xyz))
-           (shaded (* surface (+ (* sun-light (* sun visibility 0.98))
-                                 (* indirect occlusion))))
-           (half-v (normalize (+ light to-eye)))
-           (sheen (* sun-light
-                     (* visibility ao 0.042
-                        (expt (clamp (dot n half-v) 0.0 1.0) 18.0))))
-           (glow (* surface (vec3 1.16 1.08 0.72) sun-light
-                    (* visibility ao 0.46
-                       (expt (clamp (dot view light) 0.0 1.0) 3.2))))
+           (frost (crown-frost entry-pos n ao relief))
+           (surface-lit (mix surface (srgb (vec3 0.93 0.96 0.99)) frost))
+           (shaded (* surface-lit (+ (* sun-light (* sun visibility
+                                                     (+ 0.98 (* 0.32 frost))))
+                                     (* indirect occlusion
+                                        (mix (vec3 1.0 1.0 1.0)
+                                             (vec3 0.88 0.96 1.12) frost)))))
+           (accent (foliage-accent surface-lit sun-light (swizzle ambient :xyz)
+                                   light to-eye n visibility ao 1.0 frost 0.0))
            (here-clip (* view-proj (vec4 (- entry-pos eye) 1.0)))
            (then-clip (* previous-view-proj
                          (vec4 (- entry-pos
                                   (swizzle previous-camera-position :xyz))
                                1.0))))
-      (set-output color (vec4 (hazed (+ shaded sheen glow) entry-pos eye
+      (set-output color (vec4 (hazed (+ shaded accent) entry-pos eye
                                      fog-color (swizzle sky-sun :xyz) relief)
                               1.0))
       (set-output motion (- (clip-uv then-clip) (clip-uv here-clip))))))

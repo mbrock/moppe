@@ -85,12 +85,66 @@
          (w-dist (smoothstep 660.0 1020.0 dist)))
     (max w-px w-dist)))
 
-;;; Screen-space Interleaved Gradient Noise in [0, 1) for complementary
-;;; partition-of-unity dissolve between near 3D trees and far canopy.
+;;; Screen-space Interleaved Gradient Noise in [0, 1) and its TAA-jittered
+;;; temporal counterpart so complementary dissolves between near 3D trees and
+;;; far canopy resolve cleanly without static stippling in mist.
 (define-shader-function screen-ign (px)
   (fract (* 52.9829189
             (fract (+ (* 0.06711056 (swizzle px :x))
                       (* 0.00583715 (swizzle px :y)))))))
+
+(define-shader-function temporal-ign (px temporal)
+  (let* ((j (* (swizzle temporal :zw) (swizzle temporal :xy)))
+         (phase (fract (+ (* (swizzle j :x) 37.17)
+                          (* (swizzle j :y) 73.91)))))
+    (fract (+ (screen-ign px) phase))))
+
+;;; Subalpine autumn treeline (Lapland ruska): high mountain birches below
+;;; the snowline ripen deeper into warm copper-amber and russet.
+(define-shader-function foliage-ruska-shift (world relief)
+  (let* ((rise (/ (- (swizzle world :y) (swizzle relief :x))
+                  (max (swizzle relief :y) 1.0))))
+    (* 0.18 (smoothstep 0.44 0.68 rise))))
+
+;;; Early-autumn alpine rime and snow dusting strictly at the climatic snowline
+;;; (matching terrain-snow.lisp's 0.63..0.79 snow-reach), catching only the
+;;; upward-facing upper crown boughs of trees actually standing beside snow.
+(define-shader-function crown-frost (world normal ao relief)
+  (let* ((rise (/ (- (swizzle world :y) (swizzle relief :x))
+                  (max (swizzle relief :y) 1.0)))
+         (alt (smoothstep 0.68 0.86 rise))
+         (up-face (smoothstep 0.34 0.82 (swizzle normal :y)))
+         (top-catch (smoothstep 0.55 0.92 ao)))
+    (* alt up-face top-catch 0.45)))
+
+;;; Shared foliage optical finish across 3D trees and far canopy: waxy cuticle
+;;; sheen, warm backlit leaf transmission (amplified at golden hour), grazing
+;;; low-sun amber crown rim, and cool sky silhouette rim for dusk separation.
+(define-shader-function foliage-accent (surface sun-light ambient light to-eye
+                                        n visibility ao foliage frost
+                                        near-fade)
+  (let* ((half-v (normalize (+ light to-eye)))
+         (daylight (smoothstep -0.04 0.16 (swizzle light :y)))
+         (golden (* daylight (- 1.0 (smoothstep 0.12 0.48
+                                                (swizzle light :y)))))
+         (grazing (expt (clamp (- 1.0 (abs (dot n to-eye))) 0.0 1.0) 2.6))
+         (up-face (smoothstep -0.10 0.65 (swizzle n :y)))
+         (sheen (* sun-light
+                   (* foliage visibility ao (- 1.0 (* 0.5 frost))
+                      (+ 0.04 (* 0.05 near-fade))
+                      (expt (clamp (dot n half-v) 0.0 1.0) 18.0))))
+         (back-dot (clamp (dot (* -1.0 to-eye) light) 0.0 1.0))
+         (glow-tint (mix (vec3 1.16 1.08 0.72) (vec3 1.32 0.92 0.48) golden))
+         (glow (* surface glow-tint sun-light
+                  (* foliage visibility ao (- 1.0 (* 0.65 frost))
+                     (+ 0.46 (* 0.24 golden))
+                     (expt back-dot 3.0))))
+         (sun-rim (* surface (vec3 1.24 0.86 0.44) sun-light
+                     (* foliage visibility ao golden grazing 0.34
+                        (smoothstep 0.05 0.65 (swizzle n :y)))))
+         (sky-rim (* surface ambient (vec3 0.75 0.92 1.22)
+                     (* foliage ao grazing 0.26 up-face))))
+    (+ sheen glow sun-rim sky-rim)))
 
 ;;; One individual's local frame and proportions, transforming a pre-generated
 ;;; botanical archetype (tree_archetypes.cc) into the world with its own yaw,
@@ -487,13 +541,16 @@
                          local sway-now))
          (prev-rel (+ (- root (swizzle previous-camera-position :xyz))
                       local sway-prev))
-         (here-clip (* view-proj (vec4 current-rel 1.0))))
+         (here-clip (* view-proj (vec4 current-rel 1.0)))
+         (ruska (foliage-ruska-shift point relief))
+         (i4-alt (vec4 (+ (swizzle i4 :x) ruska) (swizzle i4 :y)
+                       (swizzle i4 :z) (swizzle i4 :w))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
     (set-output world-position current)
     (set-output surface-normal n-world)
     (set-output albedo (srgb (tree-archetype-albedo
                               tree-kind (swizzle v2 :x) (swizzle v2 :y) rise
-                              foliage branch i4 i5)))
+                              foliage branch i4-alt i5)))
     (set-output bark (vec2 (* (swizzle v2 :x) r-scale)
                            (* y-frac height)))
     (set-output crown-height (swizzle v1 :w))
@@ -606,7 +663,7 @@
          (w-far (* (far-forest-handoff dist focal-scale)
                    (swizzle world-gi :w)))
          (lens-px (floor (swizzle fragment :xy)))
-         (lens-dither (screen-ign lens-px)))
+         (lens-dither (temporal-ign lens-px temporal)))
     (when (or (< lens-keep lens-dither)
               (and (> w-far 0.004) (>= lens-dither (- 1.0 w-far))))
       (discard))
@@ -748,22 +805,19 @@
                                                                   relief)
                                            lit crown-lift))
              (sun-light (swizzle sun-diffuse :xyz))
-             (shaded (* surface (+ (* sun-light (* sun visibility 0.98))
-                                   (* indirect occlusion)
-                                   (lamp-light lamp lamp-color world-position
-                                               n))))
-             ;; Subtle waxy cuticle sheen on sunlit leaves and needles.
-             (half-v (normalize (+ light view)))
-             (sheen (* sun-light
-                       (* foliage visibility ao
-                          (+ 0.04 (* 0.05 near-fade))
-                          (expt (clamp (dot n half-v) 0.0 1.0) 18.0))))
-             ;; Against the sun, outer needles and leaves glow with warm
-             ;; transmitted light; deep shaded interiors stay cool.
-             (glow (* surface (vec3 1.16 1.08 0.72) sun-light
-                      (* foliage visibility ao 0.46
-                         (expt (clamp (dot (* -1.0 view) light) 0.0 1.0) 3.2)))))
-        (set-output color (vec4 (hazed (+ shaded sheen glow) world-position eye
+             (frost (* foliage (crown-frost world-position n ao relief)))
+             (surface-lit (mix surface (srgb (vec3 0.93 0.96 0.99)) frost))
+             (shaded (* surface-lit (+ (* sun-light (* sun visibility
+                                                       (+ 0.98 (* 0.32 frost))))
+                                       (* indirect occlusion
+                                          (mix (vec3 1.0 1.0 1.0)
+                                               (vec3 0.88 0.96 1.12) frost))
+                                       (lamp-light lamp lamp-color
+                                                   world-position n))))
+             (accent (foliage-accent surface-lit sun-light
+                                     (swizzle ambient :xyz) light view n
+                                     visibility ao foliage frost near-fade)))
+        (set-output color (vec4 (hazed (+ shaded accent) world-position eye
                                        fog-color (swizzle sky-sun :xyz) relief)
                                 1.0))
         (set-output motion (- (clip-uv then) (clip-uv here)))))))
@@ -836,13 +890,16 @@
          (rise (clamp y-frac 0.0 1.0))
          (current-rel (+ (- root (swizzle camera-position :xyz)) local))
          (prev-rel (+ (- root (swizzle previous-camera-position :xyz)) local))
-         (here-clip (* view-proj (vec4 current-rel 1.0))))
+         (here-clip (* view-proj (vec4 current-rel 1.0)))
+         (ruska (foliage-ruska-shift point relief))
+         (i4-alt (vec4 (+ (swizzle i4 :x) ruska) (swizzle i4 :y)
+                       (swizzle i4 :z) (swizzle i4 :w))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
     (set-output world-position point)
     (set-output surface-normal n-world)
     (set-output albedo (srgb (tree-archetype-albedo
                               tree-kind (swizzle v2 :x) (swizzle v2 :y) rise
-                              foliage branch i4 i5)))
+                              foliage branch i4-alt i5)))
     (set-output crown-height (swizzle v1 :w))
     (set-output foliage-flag (if foliage 1.0 0.0))
     (set-output here here-clip)
@@ -907,16 +964,16 @@
                                                               relief)
                                        lit crown-lift))
          (sun-light (swizzle sun-diffuse :xyz))
-         (shaded (* albedo (+ (* sun-light (* sun visibility 0.98))
-                              (* indirect occlusion))))
-         (half-v (normalize (+ light view)))
-         (sheen (* sun-light
-                   (* foliage visibility ao 0.04
-                      (expt (clamp (dot n half-v) 0.0 1.0) 18.0))))
-         (glow (* albedo (vec3 1.16 1.08 0.72) sun-light
-                  (* foliage visibility ao 0.46
-                     (expt (clamp (dot (* -1.0 view) light) 0.0 1.0) 3.2)))))
-    (set-output color (vec4 (hazed (+ shaded sheen glow) world-position eye
+         (frost (* foliage (crown-frost world-position n ao relief)))
+         (surface-lit (mix albedo (srgb (vec3 0.93 0.96 0.99)) frost))
+         (shaded (* surface-lit (+ (* sun-light (* sun visibility
+                                                   (+ 0.98 (* 0.32 frost))))
+                                   (* indirect occlusion
+                                      (mix (vec3 1.0 1.0 1.0)
+                                           (vec3 0.88 0.96 1.12) frost)))))
+         (accent (foliage-accent surface-lit sun-light (swizzle ambient :xyz)
+                                 light view n visibility ao foliage frost 0.0)))
+    (set-output color (vec4 (hazed (+ shaded accent) world-position eye
                                    fog-color (swizzle sky-sun :xyz) relief)
                             1.0))
     (set-output motion (- (clip-uv then) (clip-uv here)))))

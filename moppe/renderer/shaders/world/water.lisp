@@ -734,8 +734,8 @@
          (hill-albedo (mix (srgb (vec3 0.14 0.19 0.11))
                            (srgb (vec3 0.26 0.29 0.22))
                            (smoothstep 0.08 0.35 ref-horizon)))
-         (tree-albedo (mix (srgb (vec3 0.09 0.16 0.07))
-                           (srgb (vec3 0.42 0.27 0.08))
+         (tree-albedo (mix (srgb (vec3 0.10 0.19 0.09))
+                           (srgb (vec3 0.56 0.38 0.11))
                            tree-warmth))
          (hill-radiance (* hill-albedo
                            (+ sky-light
@@ -1205,7 +1205,10 @@
                   (vec4 (- before (swizzle previous-camera-position :xyz))
                         1.0)))
          (sheet-limit (mix 0.28 1.6 running)))
-    (when (or (< depth 0.004) (< alpha 0.008) (> above-sheet sheet-limit))
+    (when (or (< depth 0.004) (< alpha 0.008) (> above-sheet sheet-limit)
+              (and (not front)
+                   (or (> (- (swizzle eye :y) (swizzle world :y)) 2.0)
+                       (> distance 120.0))))
       (discard))
     (set-output color (vec4 (* hazy alpha) alpha))
     (set-output motion (- (clip-uv then) (clip-uv here)))))
