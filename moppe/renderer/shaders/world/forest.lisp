@@ -580,22 +580,27 @@
                              (* (+ 0.72 (* 0.34 plates))
                                 (+ 0.86 (* 0.22 furrows)))
                              (* pine-upper 0.55)))
-         ;; Silver birch: white papery bark with dark horizontal lenticels,
-         ;; knothole scars, and fine horizontal peeling bands.
-         (lent-g (value-noise-gradient (vec2 (* (swizzle bark :x) 3.6)
-                                             (* (swizzle bark :y) 6.5))))
-         (lenticel (smoothstep 0.66 0.80 (swizzle lent-g :x)))
-         (peel (smoothstep 0.58 0.74
-                           (value-noise (vec2 (* (swizzle bark :x) 2.2)
-                                              (* (swizzle bark :y) 2.8)))))
-         (scar (smoothstep 0.79 0.91
-                           (value-noise (vec2 (* (swizzle bark :x) 1.3)
-                                              (* (swizzle bark :y) 0.65)))))
-         (birch-upper (* (- 1.0 (* 0.84 (max lenticel scar)))
-                         (- 1.0 (* 0.10 peel))
-                         (+ 0.92 (* 0.08 fine))))
-         (birch-dx (+ (* (swizzle lent-g :y) 0.18) (* (swizzle fine-g :y) 0.10)))
-         (birch-dy (+ (* (swizzle lent-g :z) 0.42) (* (swizzle fine-g :z) 0.12)))
+         ;; Silver birch: creamy papery bark with fine dark horizontal
+         ;; lenticel dashes, subtle horizontal papery grain, and rare dark
+         ;; diamond branch scars (never oversized cow-spots).
+         (lent-g (value-noise-gradient (vec2 (* (swizzle bark :x) 2.2)
+                                             (* (swizzle bark :y) 24.0))))
+         (lent-fine (value-noise (vec2 (* (swizzle bark :x) 5.8)
+                                       (* (swizzle bark :y) 48.0))))
+         (lenticel (max (smoothstep 0.72 0.86 (swizzle lent-g :x))
+                        (* 0.65 (smoothstep 0.76 0.90 lent-fine))))
+         (peel (smoothstep 0.52 0.76
+                           (value-noise (vec2 (* (swizzle bark :x) 1.6)
+                                              (* (swizzle bark :y) 10.5)))))
+         (scar (* (smoothstep 0.82 0.93
+                              (value-noise (vec2 (* (swizzle bark :x) 2.6)
+                                                 (* (swizzle bark :y) 2.1))))
+                  (smoothstep 0.35 0.70 lent-fine)))
+         (birch-upper (* (- 1.0 (* 0.76 (max lenticel (* 0.88 scar))))
+                         (- 1.0 (* 0.08 peel))
+                         (+ 0.91 (* 0.09 fine))))
+         (birch-dx (+ (* (swizzle lent-g :y) 0.14) (* (swizzle fine-g :y) 0.12)))
+         (birch-dy (+ (* (swizzle lent-g :z) 0.34) (* (swizzle fine-g :z) 0.16)))
          ;; Transition lower birch trunk into dark rugged fissured base bark.
          (rough (max furrowed base-fissure))
          (shade (mix birch-upper (mix deep-shade conifer-shade furrowed) rough))

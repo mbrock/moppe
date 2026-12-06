@@ -67,11 +67,11 @@
          (variation (+ 0.88 (* 0.24 (smoothstep 0.18 0.72 clump))))
          (snow (snow-reach rise (swizzle floor :y) 0.0 (swizzle land :z) 0.0))
          (alpine (- 1.0 (smoothstep 0.50 0.67 rise)))
-         ;; Overhanging sedges and ferns root right up to the damp riverbank,
-         ;; while open-meadow grass steps back cleanly from wet gravel strands.
+         ;; Overhanging sedges and ferns root right along dry damp riverbanks,
+         ;; strictly above the waterline so nothing grows submerged in shallows.
          (shore-m (shore-metres (swizzle floor :x)))
-         (riparian (* (smoothstep -0.02 0.55 shore-m)
-                      (- 1.0 (smoothstep 1.8 4.4 (+ shore-m
+         (riparian (* (smoothstep 0.35 1.15 shore-m)
+                      (- 1.0 (smoothstep 2.0 4.6 (+ shore-m
                                                     (* 1.4 (- clump 0.5)))))
                       standable cleared alpine (- 1.0 snow)))
          (ashore (max (smoothstep 1.0 2.4 (+ shore-m (* 1.6 (- clump 0.5))))

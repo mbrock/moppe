@@ -609,7 +609,7 @@ namespace moppe::game {
   void GameSession::start_on_foot () {
     if (m_logic.m_doing == Doing::driving (Machine::bike))
       step_out (*this, Machine::bike);
-    m_logic.m_cam_mode = CAM_CHASE;
+    m_logic.m_cam_mode = m_logic.m_foot_cam;
     m_logic.m_look_pitch = 0.0f * inclination[u::rad];
     m_logic.m_fp_eye = m_walker.eye_position ();
     m_camera.reset ();
