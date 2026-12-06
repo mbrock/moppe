@@ -594,7 +594,7 @@ namespace moppe::game {
 
     terrain::SurfaceElevation
     stream_boulder_elevation (const map::SurfaceGeometry& surface,
-                              const terrain::FineTerrainCache* fine,
+                              const terrain::FineTerrainCache::Snapshot* fine,
                               const plan_position_t& at) {
       if (fine) {
         if (const auto h = fine->sample_height (at))
@@ -606,7 +606,7 @@ namespace moppe::game {
 
     terrain::TerrainNormal
     stream_boulder_normal (const map::SurfaceGeometry& surface,
-                           const terrain::FineTerrainCache* fine,
+                           const terrain::FineTerrainCache::Snapshot* fine,
                            const plan_position_t& at) {
       if (fine) {
         if (const auto n = fine->sample_normal (at))
@@ -676,8 +676,11 @@ namespace moppe::game {
     }
   }
 
-  bool BoulderLandscape::tile_is_fine (int tx, int tz) const {
-    if (!m_ctx.fine_terrain || m_tiles_x <= 0 || m_tiles_z <= 0)
+  bool BoulderLandscape::tile_is_fine (
+    int tx,
+    int tz,
+    const terrain::FineTerrainCache::Snapshot* fine_snap) const {
+    if ((!fine_snap && !m_ctx.fine_terrain) || m_tiles_x <= 0 || m_tiles_z <= 0)
       return false;
     const meters_t width = extent_value (m_period)[0] * u::m;
     const meters_t depth = extent_value (m_period)[2] * u::m;
@@ -686,6 +689,8 @@ namespace moppe::game {
                        (width / static_cast<float> (m_tiles_x)),
                      (static_cast<float> (tz) + 0.5f) *
                        (depth / static_cast<float> (m_tiles_z)));
+    if (fine_snap)
+      return fine_snap->sample_height (centre).has_value ();
     return m_ctx.fine_terrain->sample_height (centre).has_value ();
   }
 
@@ -693,13 +698,19 @@ namespace moppe::game {
     int tx,
     int tz,
     std::vector<render::BoulderInstance>& out_instances,
-    std::vector<mov::Trunk>* out_colliders) const {
+    std::vector<mov::Trunk>* out_colliders,
+    const terrain::FineTerrainCache::Snapshot* fine_snap) const {
     out_instances.clear ();
     if (out_colliders)
       out_colliders->clear ();
     if (!m_ctx.generated || m_tiles_x <= 0 || m_tiles_z <= 0 ||
         m_ctx.land_relief <= 0.0f * u::m)
       return;
+    const auto owned_snap = (!fine_snap && m_ctx.fine_terrain)
+                              ? m_ctx.fine_terrain->snapshot ()
+                              : nullptr;
+    const terrain::FineTerrainCache::Snapshot* fine =
+      fine_snap ? fine_snap : owned_snap.get ();
     const GeneratedWorld& generated = *m_ctx.generated;
     const map::SurfaceGeometry& surface = generated.surface ();
     const terrain::TerrainDomain& domain = surface.domain ();
@@ -795,12 +806,12 @@ namespace moppe::game {
     const auto read_ground = [&] (const plan_position_t& at) -> StoneGround {
       const position_t where = stone_probe (at);
       const terrain::SurfaceElevation elev =
-        stream_boulder_elevation (surface, m_ctx.fine_terrain, at);
+        stream_boulder_elevation (surface, fine, at);
       const terrain::SurfaceElevation wl =
         water.sample<terrain::surface_elevation> (where);
       return {
         .elevation = elev,
-        .normal = stream_boulder_normal (surface, m_ctx.fine_terrain, at),
+        .normal = stream_boulder_normal (surface, fine, at),
         .erosion = generated.reading<map::erosion_exposure> (where),
         .deposition = generated.reading<map::deposition_cover> (where),
         .forest = generated.reading<map::forest_cover> (where),
@@ -822,8 +833,8 @@ namespace moppe::game {
       constexpr meters_t reach_up = 12.0f * u::m;
       const plan_direction_t uphill =
         plan_unit_direction (Vec2 (-normal[0] / across, -normal[2] / across));
-      return steepness_of (stream_boulder_normal (
-        surface, m_ctx.fine_terrain, at + along (uphill, reach_up)));
+      return steepness_of (
+        stream_boulder_normal (surface, fine, at + along (uphill, reach_up)));
     };
 
     const auto footprint_at = [&] (const StoneGround& ground,
@@ -844,7 +855,7 @@ namespace moppe::game {
             boulder_trail_tread)
           return { .settled = {}, .clear = false };
         const terrain::SurfaceElevation rim_elev =
-          stream_boulder_elevation (surface, m_ctx.fine_terrain, rim);
+          stream_boulder_elevation (surface, fine, rim);
         const terrain::ElevationChange height = rim_elev.delta_from_zero ();
         lowest = std::min (lowest, height);
         sum += height;
@@ -1158,6 +1169,8 @@ namespace moppe::game {
     std::ranges::sort (
       jobs, [] (const Job& a, const Job& b) { return a.dist2 < b.dist2; });
 
+    const auto fine_snap =
+      m_ctx.fine_terrain ? m_ctx.fine_terrain->snapshot () : nullptr;
     std::vector<std::vector<render::BoulderInstance>> tile_insts (jobs.size ());
     std::vector<std::vector<mov::Trunk>> tile_colls (jobs.size ());
     parallel_for (jobs.size (), 1, [&] (std::size_t begin, std::size_t end) {
@@ -1165,14 +1178,17 @@ namespace moppe::game {
         plan_tile (jobs[i].wx,
                    jobs[i].wz,
                    tile_insts[i],
-                   jobs[i].want_physics ? &tile_colls[i] : nullptr);
+                   jobs[i].want_physics ? &tile_colls[i] : nullptr,
+                   fine_snap.get ());
     });
     for (std::size_t i = 0; i < jobs.size (); ++i) {
       const Job& job = jobs[i];
       const std::uint64_t key = tile_key (job.wx, job.wz);
       renderer.set_boulder_tile (job.wx, job.wz, tile_insts[i]);
       const auto n = static_cast<std::uint32_t> (tile_insts[i].size ());
-      m_resident_tiles[key] = { n, tile_is_fine (job.wx, job.wz) };
+      m_resident_tiles[key] = {
+        n, tile_is_fine (job.wx, job.wz, fine_snap.get ())
+      };
       m_boulder_count += n;
       if (job.want_physics) {
         trunk_field.set_tile_trunks (trunk_tile_key (job.wx, job.wz),
@@ -1278,6 +1294,8 @@ namespace moppe::game {
       m_tiles_z / 2,
       static_cast<int> (std::ceil (
         (boulder_visual_load_radius / tile_d).numerical_value_in (one))));
+    const auto fine_snap =
+      m_ctx.fine_terrain ? m_ctx.fine_terrain->snapshot () : nullptr;
     const square_meters_t vis_load_r2 =
       boulder_visual_load_radius * boulder_visual_load_radius;
     const square_meters_t tele_r2 =
@@ -1293,7 +1311,8 @@ namespace moppe::game {
         const int wz = terrain::wrap_index (vcz + dz, m_tiles_z);
         const std::uint64_t key = tile_key (wx, wz);
         const auto res = m_resident_tiles.find (key);
-        const bool is_fine = m_ctx.fine_terrain && tile_is_fine (wx, wz);
+        const bool is_fine =
+          fine_snap && tile_is_fine (wx, wz, fine_snap.get ());
         if (res == m_resident_tiles.end () ||
             (is_fine && !res->second.fine_snapped))
           add_job (wx, wz, true, false, d2);
@@ -1321,7 +1340,8 @@ namespace moppe::game {
         const int wz = terrain::wrap_index (pcz + dz, m_tiles_z);
         const std::uint64_t key = tile_key (wx, wz);
         const auto res = m_resident_tiles.find (key);
-        const bool is_fine = m_ctx.fine_terrain && tile_is_fine (wx, wz);
+        const bool is_fine =
+          fine_snap && tile_is_fine (wx, wz, fine_snap.get ());
         if (!m_physics_tiles.contains (key) ||
             (res != m_resident_tiles.end () && is_fine &&
              !res->second.fine_snapped))
@@ -1337,7 +1357,7 @@ namespace moppe::game {
       return a.dist2 < b.dist2;
     });
     std::size_t run_count = 0;
-    constexpr std::size_t normal_budget = 12;
+    constexpr std::size_t normal_budget = 4;
     for (std::size_t i = 0; i < jobs.size (); ++i) {
       const bool urgent =
         jobs[i].need_physics || (teleport_cut && jobs[i].dist2 <= tele_r2);
@@ -1350,26 +1370,29 @@ namespace moppe::game {
 
     std::vector<std::vector<render::BoulderInstance>> tile_insts (jobs.size ());
     std::vector<std::vector<mov::Trunk>> tile_colls (jobs.size ());
-    if (jobs.size () >= 4) {
+    if (jobs.size () >= 2) {
       parallel_for (jobs.size (), 1, [&] (std::size_t begin, std::size_t end) {
         for (std::size_t i = begin; i < end; ++i)
           plan_tile (jobs[i].wx,
                      jobs[i].wz,
                      tile_insts[i],
-                     jobs[i].need_physics ? &tile_colls[i] : nullptr);
+                     jobs[i].need_physics ? &tile_colls[i] : nullptr,
+                     fine_snap.get ());
       });
     } else {
       for (std::size_t i = 0; i < jobs.size (); ++i)
         plan_tile (jobs[i].wx,
                    jobs[i].wz,
                    tile_insts[i],
-                   jobs[i].need_physics ? &tile_colls[i] : nullptr);
+                   jobs[i].need_physics ? &tile_colls[i] : nullptr,
+                   fine_snap.get ());
     }
 
     for (std::size_t i = 0; i < jobs.size (); ++i) {
       const StreamJob& job = jobs[i];
       const std::uint64_t key = tile_key (job.wx, job.wz);
-      const bool is_fine = tile_is_fine (job.wx, job.wz);
+      const bool is_fine =
+        fine_snap && tile_is_fine (job.wx, job.wz, fine_snap.get ());
       if (job.need_visual) {
         if (const auto prev = m_resident_tiles.find (key);
             prev != m_resident_tiles.end ())

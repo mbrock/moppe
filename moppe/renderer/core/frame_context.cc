@@ -543,7 +543,7 @@ namespace moppe::nhal::core {
 
   void FrameContext::build_hzb () {
     if (!m_scene_begun || !use_hzb () || !m_hzb.pyramid ||
-        m_scene_width > 2560 || m_scene_height > 1280) {
+        m_scene_width > 4096 || m_scene_height > 2560) {
       m_hzb.valid = false;
       return;
     }

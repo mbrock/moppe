@@ -147,7 +147,7 @@ namespace moppe::nhal::world {
     std::array<std::size_t, 3> m_capacity {}, m_lanes {};
 
     Pipeline m_draw, m_cull, m_shadow_pipeline, m_far_shadow, m_leaves,
-      m_canopy;
+      m_canopy, m_canopy_macro;
     Buffer m_far_indices;
     Buffer m_records, m_candidates, m_visible, m_arguments, m_vertices,
       m_indices;
@@ -166,7 +166,8 @@ namespace moppe::nhal::world {
     std::array<std::uint8_t, stand_grid_side * stand_grid_side>
       m_stand_max_grid {};
     bool m_has_far_canopy = false;
-    std::vector<std::pair<float, std::uint32_t>> m_canopy_order;
+    std::vector<std::pair<float, std::uint32_t>> m_canopy_order,
+      m_canopy_macro_order;
     std::array<float, 2> m_stand_inverse_period {};
     std::vector<std::uint32_t> m_slot_of_instance;
     std::unordered_map<std::uint32_t, std::uint32_t> m_slot_of_tree_id;

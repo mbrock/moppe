@@ -70,11 +70,11 @@
 ;;; Perceptual handoff weight from individual 3D botanical trees (0) to the
 ;;; 3D volumetric far-field canopy (1).  Driven by a canonical 4.2 m crown's
 ;;; projected scene width, with a smooth safety envelope strictly inside the
-;;; 1920 m tile streaming radius so no tile boundary ever pops.
+;;; 1344 m tile streaming radius so no tile boundary ever pops.
 (define-shader-function far-forest-handoff (dist focal-scale)
   (let* ((ref-crown-px (/ (* 4.2 focal-scale) (max dist 1.0)))
-         (w-px (- 1.0 (smoothstep 3.2 6.8 ref-crown-px)))
-         (w-dist (smoothstep 1150.0 1650.0 dist)))
+         (w-px (- 1.0 (smoothstep 4.0 8.0 ref-crown-px)))
+         (w-dist (smoothstep 780.0 1150.0 dist)))
     (max w-px w-dist)))
 
 ;;; Screen-space Interleaved Gradient Noise in [0, 1) for complementary
@@ -210,7 +210,7 @@
                      (or (and shadow (or (< (swizzle mode :x) 1.5)
                                          (> crown 1.2)))
                          (and (< w-far 0.996)
-                              (>= crown-pixels 1.2)
+                              (>= crown-pixels 2.6)
                               (not (hzb-occluded centre
                                                  (max (* 0.58 height)
                                                       (* 1.35 crown))
@@ -558,12 +558,11 @@
          (furrowed (min species-id 1.0))
          (is-pine (if (> species-id 1.5) 1.0 0.0))
          (is-spruce (if (and (> species-id 0.5) (< species-id 1.5)) 1.0 0.0))
-         ;; True geometric triangle normal (computed before any discard so
-         ;; screen-space derivatives remain uniform across every 2x2 quad).
-         (geo-cross (cross3 (derivative-x world-position)
-                            (derivative-y world-position)))
-         (geo-len (max (sqrt (dot geo-cross geo-cross)) 0.00001))
-         (facet-normal (/ geo-cross geo-len))
+         ;; Screen-space derivatives stay before any discard so quad lanes
+         ;; remain uniform; heavy cross/normalize only runs when rim cutout is
+         ;; active (< 92 m).
+         (dpdx (derivative-x world-position))
+         (dpdy (derivative-y world-position))
          (eye (swizzle camera-position :xyz))
          (to-eye (- eye world-position))
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
@@ -586,22 +585,30 @@
            (n-macro (normalize surface-normal))
            ;; Anchor 3D leaf/needle micro-structure in unswayed tree-local
            ;; metres so wind sway carries the leaves instead of swimming.
+           ;; Skip all 5 3D lattice noises beyond 120 m and on trunks.
            (near-fade (smoothstep 120.0 16.0 dist))
            (fine-fade (smoothstep 55.0 8.0 dist))
            (cut-fade (smoothstep 92.0 18.0 dist))
+           (do-leaf (and (> foliage 0.5) (> near-fade 0.01)))
            (freq-xz (if (> is-spruce 0.5) 7.0 (if (> is-pine 0.5) 5.4 4.8)))
            (freq-y (if (> is-spruce 0.5) 9.4 (if (> is-pine 0.5) 6.6 5.6)))
            (fp1 (* local-pos (vec3 freq-xz freq-y freq-xz)))
-           (l0 (lattice-noise fp1))
-           (l2 (lattice-noise (* fp1 2.3)))
+           (l0 (only-where do-leaf 0.5 (lattice-noise fp1)))
+           (l2 (only-where (and do-leaf (> fine-fade 0.01)) 0.5
+                 (lattice-noise (* fp1 2.3))))
            (leaf-field (mix l0 (+ (* 0.54 l0) (* 0.46 l2)) fine-fade))
            ;; Feather the thin outer grazing silhouette rim of every puff and
            ;; spruce frond using the true geometric edge angle so sub-clumps
            ;; silhouette into crisp leaves & needles while crown interiors stay
            ;; 100% solid and distant crowns stay calm under TAA.
-           (edge-dot (min (abs (dot n-macro view))
-                          (abs (dot facet-normal view))))
-           (rim (expt (clamp (- 1.0 edge-dot) 0.0 1.0) 2.2)))
+           (rim (only-where (and (> foliage 0.5) (> cut-fade 0.01)) 0.0
+                  (let* ((geo-cross (cross3 dpdx dpdy))
+                         (geo-len (max (sqrt (dot geo-cross geo-cross))
+                                       0.00001))
+                         (facet-normal (/ geo-cross geo-len))
+                         (edge-dot (min (abs (dot n-macro view))
+                                        (abs (dot facet-normal view)))))
+                    (expt (clamp (- 1.0 edge-dot) 0.0 1.0) 2.2)))))
       (when (and (> foliage 0.5)
                  (> cut-fade 0.01)
                  (< (+ (* leaf-field 0.72) 0.16) (* rim cut-fade 0.90)))
@@ -611,26 +618,33 @@
              (ao crown-height)
              ;; 3D leaf/needle-spray normal perturbation from unswayed local
              ;; noise, fading smoothly to the macro crown normal at distance.
-             (lx (lattice-noise (+ fp1 (vec3 0.22 0.0 0.0))))
-             (ly (lattice-noise (+ fp1 (vec3 0.0 0.22 0.0))))
-             (lz (lattice-noise (+ fp1 (vec3 0.0 0.0 0.22))))
-             (leaf-bump (* (vec3 (+ (- l0 lx) (* 0.28 (- l2 0.5) fine-fade))
-                                 (+ (* (- l0 ly) 0.85) (* 0.42 (- l2 0.5)))
-                                 (+ (- l0 lz) (* 0.28 (- 0.5 l2) fine-fade)))
-                           (* (if (> furrowed 0.5) 2.15 1.85)
-                              near-fade foliage)))
-             ;; Multi-scale bark relief + normal perturbation for trunks/limbs.
+             (leaf-bump
+               (only-where do-leaf (vec3 0.0 0.0 0.0)
+                 (let* ((lx (lattice-noise (+ fp1 (vec3 0.22 0.0 0.0))))
+                        (ly (lattice-noise (+ fp1 (vec3 0.0 0.22 0.0))))
+                        (lz (lattice-noise (+ fp1 (vec3 0.0 0.0 0.22)))))
+                   (* (vec3 (+ (- l0 lx) (* 0.28 (- l2 0.5) fine-fade))
+                            (+ (* (- l0 ly) 0.85) (* 0.42 (- l2 0.5)))
+                            (+ (- l0 lz) (* 0.28 (- 0.5 l2) fine-fade)))
+                      (* (if (> furrowed 0.5) 2.15 1.85) near-fade)))))
+             ;; Multi-scale bark relief + normal perturbation for trunks/limbs
+             ;; only (never evaluated on foliage pixels!).
              (base (- 1.0 (smoothstep -0.1 1.75 (swizzle bark :y))))
              (bark-fade (smoothstep 60.0 6.0 dist))
-             (bd (bark-detail bark furrowed is-pine (* base (- 1.0 furrowed))))
-             (bark-axis (if (< (abs (swizzle n-macro :y)) 0.94)
-                            (vec3 0.0 1.0 0.0)
-                            (vec3 1.0 0.0 0.0)))
-             (bark-t (normalize (cross3 bark-axis n-macro)))
-             (bark-b (cross3 n-macro bark-t))
-             (bark-bump (* (+ (* bark-t (swizzle bd :y))
-                              (* bark-b (swizzle bd :z)))
-                           (* 0.56 bark-fade (- 1.0 foliage))))
+             (bd (only-where (< foliage 0.5) (vec3 1.0 0.0 0.0)
+                   (bark-detail bark furrowed is-pine
+                                (* base (- 1.0 furrowed)))))
+             (bark-bump
+               (only-where (and (< foliage 0.5) (> bark-fade 0.01))
+                 (vec3 0.0 0.0 0.0)
+                 (let* ((bark-axis (if (< (abs (swizzle n-macro :y)) 0.94)
+                                       (vec3 0.0 1.0 0.0)
+                                       (vec3 1.0 0.0 0.0)))
+                        (bark-t (normalize (cross3 bark-axis n-macro)))
+                        (bark-b (cross3 n-macro bark-t)))
+                   (* (+ (* bark-t (swizzle bd :y))
+                         (* bark-b (swizzle bd :z)))
+                      (* 0.56 bark-fade)))))
              (n (normalize (+ n-macro leaf-bump bark-bump)))
              ;; Rich foliage dapple: dark inter-leaf pockets and sunlit outer
              ;; shoot tips (fresher green tips on conifers, crisp dappled
@@ -639,23 +653,29 @@
              (dapple (mix 1.0 (+ 0.62 (* 0.36 gap-shade) (* 0.26 l2)) near-fade))
              (tip-fresh (* furrowed (smoothstep 0.52 0.88 leaf-field)
                            (smoothstep 0.62 0.95 ao) near-fade))
-             (foliage-col (mix (* albedo dapple)
-                               (* albedo (+ dapple 0.14) (vec3 0.96 1.12 0.86))
-                               (* tip-fresh 0.45)))
+             (foliage-col (if (> near-fade 0.01)
+                              (mix (* albedo dapple)
+                                   (* albedo (+ dapple 0.14)
+                                      (vec3 0.96 1.12 0.86))
+                                   (* tip-fresh 0.45))
+                              albedo))
              ;; Where the trunk meets the ground the light fails and the bark
              ;; changes: velvety moss climbs spruce & pine buttresses, and a
              ;; silver birch's pale papery bark gives way to a dark fissured
              ;; corky base.
-             (moss-side (clamp (+ 0.55 (* -0.45 (dot n-macro light))) 0.0 1.0))
-             (moss-amt (* furrowed base (+ 0.45 (* 0.55 moss-side))))
-             (birch-base (* (- 1.0 furrowed) base))
-             (rooted (mix (mix albedo (srgb (vec3 0.21 0.19 0.17))
-                               (* 0.84 birch-base))
-                          (srgb (vec3 0.24 0.34 0.13))
-                          (* 0.72 moss-amt)))
-             (surface (if (> foliage 0.5) foliage-col
-                          (* rooted (swizzle bd :x)
-                             (mix 1.0 0.52 (* base base)))))
+             (surface
+               (if (> foliage 0.5)
+                   foliage-col
+                   (let* ((moss-side (clamp (+ 0.55 (* -0.45 (dot n-macro light)))
+                                            0.0 1.0))
+                          (moss-amt (* furrowed base (+ 0.45 (* 0.55 moss-side))))
+                          (birch-base (* (- 1.0 furrowed) base))
+                          (rooted (mix (mix albedo (srgb (vec3 0.21 0.19 0.17))
+                                            (* 0.84 birch-base))
+                                       (srgb (vec3 0.24 0.34 0.13))
+                                       (* 0.72 moss-amt))))
+                     (* rooted (swizzle bd :x)
+                        (mix 1.0 0.52 (* base base))))))
              ;; Crowns keep metres of light-depth margin so a crown does not
              ;; shadow itself solid; trunks stay precise.  Horizon shadowing gives
              ;; elevated crowns a small bias so sunlit treetops can catch rim sun
@@ -672,9 +692,13 @@
              ;; Upper crowns rise above the forest floor's canopy horizon; trunks
              ;; and shaded lower boughs sit inside the stand's full canopy shade.
              (crown-lift (* foliage ao 0.85))
-             (lit (* (sun-lit shadow-map shadow-compare world-position
-                              (if (> foliage 0.5) 1.5 0.35) 0.5)
-                     h-lit))
+             (shadow-bias (if (> foliage 0.5) 1.5 0.35))
+             (cascade-lit (if (< dist 150.0)
+                              (sun-lit shadow-map shadow-compare world-position
+                                       shadow-bias 0.5)
+                              (sun-lit-once shadow-map shadow-compare
+                                            world-position shadow-bias)))
+             (lit (* cascade-lit h-lit))
              (visibility (mix 0.05 1.0 lit))
              ;; Foliage wraps the light a little: a crown is porous, while deep
              ;; interiors carry cool volumetric shade.

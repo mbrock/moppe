@@ -12,6 +12,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
@@ -20,13 +21,48 @@
 #include <vector>
 
 namespace moppe::terrain {
-  class FineTerrainCache {
-  public:
+  // Immutable lock-free read view of the 8x8 fine terrain window. Acquired
+  // once per streaming tick so parallel forest/boulder tile planners query
+  // thousands of heights and normals with zero mutex contention.
+  struct FineTerrainSnapshot {
     static constexpr std::size_t tile_coarse = 64;
     static constexpr std::size_t factor = 4;
     static constexpr std::size_t tile_fine = tile_coarse * factor; // 256
     static constexpr int window_tiles = 8;
     static constexpr int slot_count = window_tiles * window_tiles; // 64
+
+    struct SlotView {
+      int tx = -1;
+      int tz = -1;
+      std::shared_ptr<const std::vector<SurfaceElevation>> heights;
+    };
+
+    explicit FineTerrainSnapshot (TerrainDomain domain)
+        : coarse_domain (domain) {}
+
+    TerrainDomain coarse_domain;
+    int tiles_x = 0;
+    int tiles_z = 0;
+    int window_x = 0;
+    int window_z = 0;
+    int origin_tx = 0;
+    int origin_tz = 0;
+    bool has_origin = false;
+    std::array<SlotView, slot_count> slots {};
+
+    bool in_window (int tx, int tz) const noexcept;
+    std::optional<SurfaceElevation> sample_height (plan_position_t at) const;
+    std::optional<TerrainNormal> sample_normal (plan_position_t at) const;
+  };
+
+  class FineTerrainCache {
+  public:
+    static constexpr std::size_t tile_coarse = FineTerrainSnapshot::tile_coarse;
+    static constexpr std::size_t factor = FineTerrainSnapshot::factor;
+    static constexpr std::size_t tile_fine = FineTerrainSnapshot::tile_fine;
+    static constexpr int window_tiles = FineTerrainSnapshot::window_tiles;
+    static constexpr int slot_count = FineTerrainSnapshot::slot_count;
+    using Snapshot = FineTerrainSnapshot;
 
     struct WindowState {
       int origin_tx = 0;
@@ -85,6 +121,9 @@ namespace moppe::terrain {
 
     WindowState window_state () const;
 
+    // Acquire a lock-free immutable snapshot of the current tile window.
+    std::shared_ptr<const Snapshot> snapshot () const;
+
     // Centroid-aligned bilinear elevation over the fine tile window when all
     // 4 bilinear corner texels sit in valid refined tiles; nullopt otherwise.
     std::optional<SurfaceElevation> sample_height (plan_position_t at) const;
@@ -119,7 +158,7 @@ namespace moppe::terrain {
       int tz = -1;
       bool valid = false;
       bool gpu_pending = false;
-      std::vector<SurfaceElevation> heights;
+      std::shared_ptr<const std::vector<SurfaceElevation>> heights;
     };
 
     struct PendingJob {
@@ -130,6 +169,7 @@ namespace moppe::terrain {
 
     bool in_window_locked (int tx, int tz) const noexcept;
     int slot_index_for (int tx, int tz) const noexcept;
+    void publish_snapshot_locked ();
     std::vector<SurfaceElevation> refine_one (int tx, int tz) const;
     void install_tile_locked (int tx,
                               int tz,
@@ -153,6 +193,7 @@ namespace moppe::terrain {
     int m_origin_tz = 0;
     bool m_has_origin = false;
     std::array<Slot, slot_count> m_slots {};
+    std::shared_ptr<const Snapshot> m_snapshot;
     std::atomic<std::uint64_t> m_revision { 0 };
 
     std::mutex m_queue_mutex;

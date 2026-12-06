@@ -51,10 +51,10 @@
                               (if (= m (uint 7)) (uint 2)
                                   (uint 1))))))))))
 
-(define-shader-abstraction hzb-min-block (depth sx0 sx1 sy0 sy1)
+(define-shader-abstraction hzb-min-fixed (depth sx0 sx1 sy0 sy1 nx ny)
   (let ((acc '1.0))
-    (dotimes (oy 5)
-      (dotimes (ox 5)
+    (dotimes (oy ny)
+      (dotimes (ox nx)
         (setf acc `(min ,acc
                         (swizzle
                          (texel-load ,depth
@@ -62,6 +62,21 @@
                                             (min (+ ,sy0 (uint ,oy)) ,sy1)))
                          :x)))))
     acc))
+
+(define-shader-abstraction hzb-min-block (depth sx0 sx1 sy0 sy1 sw sh)
+  `(if (and (<= ,sw (uint 2560)) (<= ,sh (uint 1280)))
+       (hzb-min-fixed ,depth ,sx0 ,sx1 ,sy0 ,sy1 5 5)
+       (if (and (<= ,sw (uint 4096)) (<= ,sh (uint 1280)))
+           (hzb-min-fixed ,depth ,sx0 ,sx1 ,sy0 ,sy1 8 5)
+           (let* ((nx (min (+ (- ,sx1 ,sx0) (uint 1)) (uint 10)))
+                  (ny (min (+ (- ,sy1 ,sy0) (uint 1)) (uint 10))))
+             (counted-fold (oy ny row-min 1.0)
+               (let* ((y (min (+ ,sy0 oy) ,sy1)))
+                 (counted-fold (ox nx cur-min row-min)
+                   (min cur-min
+                        (swizzle
+                         (texel-load ,depth (uvec2 (min (+ ,sx0 ox) ,sx1) y))
+                         :x)))))))))
 
 (define-shader hzb-build-compute
     (:stage :compute
@@ -84,7 +99,7 @@
                        (max sx0 (if (> rx1 (uint 0)) (- rx1 (uint 1)) (uint 0)))))
              (sy1 (min (- sh (uint 1))
                        (max sy0 (if (> ry1 (uint 0)) (- ry1 (uint 1)) (uint 0)))))
-             (d (hzb-min-block scene-depth sx0 sx1 sy0 sy1)))
+             (d (hzb-min-block scene-depth sx0 sx1 sy0 sy1 sw sh)))
         (set-buffer-element hzb (+ (* y (uint 512)) x) d)))))
 
 (define-shader-program hzb-build

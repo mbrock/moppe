@@ -13,6 +13,7 @@
 
 namespace moppe::terrain {
   class FineTerrainCache;
+  struct FineTerrainSnapshot;
 }
 
 namespace moppe::game {
@@ -61,15 +62,17 @@ namespace moppe::game {
   // Plan and present one periodic forest tile deterministically using
   // micro-cell hashed proposals and 1-hop local Matérn-II thinning.
   // Output instances carry collision-free `id`s and exclude any felled IDs.
-  void plan_forest_tile (const ForestStreamContext& ctx,
-                         const AutumnBand& autumn,
-                         int tiles_x,
-                         int tiles_z,
-                         int tx,
-                         int tz,
-                         const std::unordered_set<std::uint32_t>& felled_ids,
-                         std::vector<render::ForestInstance>& out_instances,
-                         std::vector<mov::Trunk>* out_trunks = nullptr);
+  void
+  plan_forest_tile (const ForestStreamContext& ctx,
+                    const AutumnBand& autumn,
+                    int tiles_x,
+                    int tiles_z,
+                    int tx,
+                    int tz,
+                    const std::unordered_set<std::uint32_t>& felled_ids,
+                    std::vector<render::ForestInstance>& out_instances,
+                    std::vector<mov::Trunk>* out_trunks = nullptr,
+                    const terrain::FineTerrainSnapshot* fine_snap = nullptr);
 
   // Presentation owner for the forest. Supports both whole-world rebuilds (for
   // small test fixtures) and extent-agnostic per-tile streaming.
@@ -152,7 +155,10 @@ namespace moppe::game {
       return tile_key (tx, tz);
     }
 
-    bool tile_is_fine (int tx, int tz) const;
+    bool tile_is_fine (
+      int tx,
+      int tz,
+      const terrain::FineTerrainSnapshot* fine_snap = nullptr) const;
 
     bool m_streaming = false;
     ForestStreamContext m_ctx {};

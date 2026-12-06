@@ -189,7 +189,7 @@ namespace moppe::nhal::detail {
       const auto crown_reach = [&] (float crown) {
         return max_distance > 0.0f
                  ? std::min (max_distance,
-                             std::max (crown, 4.3f) * ry * height / 3.0f)
+                             std::max (crown, 4.3f) * ry * height / 4.2f)
                  : crown * ry * height / 4.f;
       };
       const float radius = crown_reach (m_max_crown) + m_max_bound + 1;

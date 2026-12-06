@@ -75,6 +75,13 @@ namespace moppe::nhal::world {
     canopy.topology = Topology::triangle_strip;
     canopy.label = "far canopy";
     m_canopy = device.create_render_pipeline (canopy);
+
+    RenderPipelineDesc canopy_macro = canopy;
+    canopy_macro.program = &shaders::far_canopy_macro::program;
+    canopy_macro.vertex = s.far_canopy_macro[0];
+    canopy_macro.fragment = s.far_canopy_macro[1];
+    canopy_macro.label = "far canopy macro";
+    m_canopy_macro = device.create_render_pipeline (canopy_macro);
     ensure_crown_atlas ();
   }
 
@@ -1387,7 +1394,7 @@ namespace moppe::nhal::world {
       device.upload (std::span<const DrawIndexedIndirectArgs> (reset)),
       cull_wait);
 
-    const float far_cap = (!shadow && m_canopy_species) ? 1690.0f : 0.0f;
+    const float far_cap = (!shadow && m_canopy_species) ? 1200.0f : 0.0f;
     const auto blocks =
       m_grid.visible_blocks (view,
                              eye,
@@ -1465,14 +1472,19 @@ namespace moppe::nhal::world {
     device.set_buffer (5, m_vertices);
     device.set_texture (8, m_shadow.map ());
     m_frame.bind_world_gi (10, 11, 12, 9);
-    for (std::uint32_t c = 0; c < forest_classes; ++c) {
-      shaders::forest::Draw draw {};
-      draw.class_ = { float (c), 0, 0, 0 };
-      device.set_uniforms (2, draw);
-      device.draw_indexed_indirect (m_indices,
-                                    IndexType::uint16,
-                                    m_arguments,
-                                    c * sizeof (DrawIndexedIndirectArgs));
+    // Draw nearest tiers first (tier 2 -> tier 1 -> tier 0) so foreground
+    // crowns populate depth before mid/far trees, maximizing early-Z rejection.
+    for (int t = int (forest_tiers) - 1; t >= 0; --t) {
+      for (std::uint32_t s = 0; s < forest_shadow_classes; ++s) {
+        const std::uint32_t c = s * forest_tiers + std::uint32_t (t);
+        shaders::forest::Draw draw {};
+        draw.class_ = { float (c), 0, 0, 0 };
+        device.set_uniforms (2, draw);
+        device.draw_indexed_indirect (m_indices,
+                                      IndexType::uint16,
+                                      m_arguments,
+                                      c * sizeof (DrawIndexedIndirectArgs));
+      }
     }
   }
 
@@ -1492,7 +1504,7 @@ namespace moppe::nhal::world {
       std::sqrt (vu[0] * vu[0] + vu[1] * vu[1] + vu[2] * vu[2]), 1e-4f);
     const float focal_scale = float (m_frame.scene_height ()) / vu_len;
     // Match far-forest-handoff: below this 3D distance w_far is strictly 0.
-    const float handoff_start = std::min (1150.0f, (4.2f * focal_scale) / 7.2f);
+    const float handoff_start = std::min (780.0f, (4.2f * focal_scale) / 8.2f);
     const float near_skip = std::max (0.0f, handoff_start - 64.0f);
     const float near_skip2 = near_skip * near_skip;
     const float max_dy =
@@ -1501,6 +1513,10 @@ namespace moppe::nhal::world {
     const bool check_near = near_skip > 0.0f && max_dy < near_skip;
     const float horiz_skip2 =
       check_near ? std::max (0.0f, near_skip2 - max_dy * max_dy) : 0.0f;
+    // Chunks whose nearest horizontal corner already sits strictly past
+    // px-m = 4.8 m use the zero-march FAR-CANOPY-MACRO pipeline.
+    const float macro_start = 2.4f * focal_scale + 48.0f;
+    const float macro_start2 = macro_start * macro_start;
 
     auto chunk_has_forest = [&] (const render::ChunkDraw& c) {
       const int gx0 = int ((std::uint32_t (c.x0) * stand_grid_side) /
@@ -1529,7 +1545,9 @@ namespace moppe::nhal::world {
 
     const auto& chunks = terrain.chunks ();
     m_canopy_order.clear ();
+    m_canopy_macro_order.clear ();
     m_canopy_order.reserve (chunks.size ());
+    m_canopy_macro_order.reserve (chunks.size ());
     for (std::uint32_t i = 0; i < std::uint32_t (chunks.size ()); ++i) {
       const render::ChunkDraw& c = chunks[i];
       if (!chunk_has_forest (c))
@@ -1548,56 +1566,87 @@ namespace moppe::nhal::world {
       }
       const float near_dx = std::max ({ 0.0f, x0 - eye[0], eye[0] - x1 });
       const float near_dz = std::max ({ 0.0f, z0 - eye[2], eye[2] - z1 });
-      m_canopy_order.emplace_back (near_dx * near_dx + near_dz * near_dz, i);
+      const float near_d2 = near_dx * near_dx + near_dz * near_dz;
+      if (near_d2 >= macro_start2)
+        m_canopy_macro_order.emplace_back (near_d2, i);
+      else
+        m_canopy_order.emplace_back (near_d2, i);
     }
-    if (m_canopy_order.empty ())
+    if (m_canopy_order.empty () && m_canopy_macro_order.empty ())
       return;
-    // Draw chunks strictly front-to-back so hardware early-Z rejects occluded
-    // distant hillsides behind nearer forested ridges.
-    std::ranges::sort (m_canopy_order, [] (const auto& a, const auto& b) {
+    // Draw chunks strictly front-to-back within each tier so hardware early-Z
+    // rejects occluded distant hillsides behind nearer forested ridges.
+    auto by_near = [] (const auto& a, const auto& b) {
       return a.first < b.first;
-    });
+    };
+    std::ranges::sort (m_canopy_order, by_near);
+    std::ranges::sort (m_canopy_macro_order, by_near);
 
     static_assert (sizeof (shaders::terrain::Terrain) ==
                    sizeof (shaders::far_canopy::Terrain));
-    device.set_pipeline (m_canopy);
-    device.set_buffer (0, m_frame.frame_block ());
-    device.set_uniforms (1, terrain.terrain_block (stand, water));
-    device.set_texture (0, terrain.heights ());
-    device.set_texture (1, terrain.normals ());
-    device.set_texture (
-      2, terrain.ground () ? terrain.ground () : m_frame.clear ());
-    device.set_texture (
-      3, terrain.landscape () ? terrain.landscape () : m_frame.clear ());
-    device.set_texture (5, m_crown_tile_a);
-    device.set_texture (6, m_crown_tile_b);
-    device.set_texture (7, m_canopy_species);
-    device.set_texture (8, m_shadow.map ());
-    device.set_texture (9, m_closure);
-    m_frame.bind_world_gi (10, 11, 12);
-    device.set_texture (14, water.levels ? water.levels : m_frame.black ());
+    static_assert (sizeof (shaders::far_canopy::Chunk) ==
+                   sizeof (shaders::far_canopy_macro::Chunk));
+    auto emit_chunks = [&] (const auto& list) {
+      for (const auto& [dist2, idx] : list) {
+        (void)dist2;
+        const render::ChunkDraw& c = chunks[idx];
+        const int lod = std::clamp (int (c.lod), 0, lod_count - 1);
+        const bool patch = c.cells == render::terrain_patch_cells;
+        shaders::far_canopy::Chunk chunk {};
+        chunk.placement = { float (c.x0),
+                            float (c.z0),
+                            lod_step[lod],
+                            float (patch ? patch_verts (lod)
+                                         : lod_verts[lod]) };
+        chunk.morph = { c.morph_start,
+                        c.morph_end,
+                        lod_step[std::min (lod + 1, lod_count - 1)],
+                        0 };
+        chunk.offset = { c.offset_x, 0, c.offset_z, 0 };
+        device.set_uniforms (2, chunk);
+        device.draw_indexed (patch ? terrain.patch_indices (lod)
+                                   : terrain.chunk_indices (lod),
+                             IndexType::uint32,
+                             patch ? terrain.patch_index_count (lod)
+                                   : terrain.chunk_index_count (lod));
+      }
+    };
 
-    for (const auto& [dist2, idx] : m_canopy_order) {
-      (void)dist2;
-      const render::ChunkDraw& c = chunks[idx];
-      const int lod = std::clamp (int (c.lod), 0, lod_count - 1);
-      const bool patch = c.cells == render::terrain_patch_cells;
-      shaders::far_canopy::Chunk chunk {};
-      chunk.placement = { float (c.x0),
-                          float (c.z0),
-                          lod_step[lod],
-                          float (patch ? patch_verts (lod) : lod_verts[lod]) };
-      chunk.morph = { c.morph_start,
-                      c.morph_end,
-                      lod_step[std::min (lod + 1, lod_count - 1)],
-                      0 };
-      chunk.offset = { c.offset_x, 0, c.offset_z, 0 };
-      device.set_uniforms (2, chunk);
-      device.draw_indexed (patch ? terrain.patch_indices (lod)
-                                 : terrain.chunk_indices (lod),
-                           IndexType::uint32,
-                           patch ? terrain.patch_index_count (lod)
-                                 : terrain.chunk_index_count (lod));
+    const auto terrain_uniforms = terrain.terrain_block (stand, water);
+    if (!m_canopy_order.empty ()) {
+      device.set_pipeline (m_canopy);
+      device.set_buffer (0, m_frame.frame_block ());
+      device.set_uniforms (1, terrain_uniforms);
+      device.set_texture (0, terrain.heights ());
+      device.set_texture (1, terrain.normals ());
+      device.set_texture (
+        2, terrain.ground () ? terrain.ground () : m_frame.clear ());
+      device.set_texture (
+        3, terrain.landscape () ? terrain.landscape () : m_frame.clear ());
+      device.set_texture (5, m_crown_tile_a);
+      device.set_texture (6, m_crown_tile_b);
+      device.set_texture (7, m_canopy_species);
+      device.set_texture (8, m_shadow.map ());
+      device.set_texture (9, m_closure);
+      m_frame.bind_world_gi (10, 11, 12);
+      device.set_texture (14, water.levels ? water.levels : m_frame.black ());
+      emit_chunks (m_canopy_order);
+    }
+    if (!m_canopy_macro_order.empty ()) {
+      device.set_pipeline (m_canopy_macro);
+      device.set_buffer (0, m_frame.frame_block ());
+      device.set_uniforms (1, terrain_uniforms);
+      device.set_texture (0, terrain.heights ());
+      device.set_texture (1, terrain.normals ());
+      device.set_texture (
+        2, terrain.ground () ? terrain.ground () : m_frame.clear ());
+      device.set_texture (
+        3, terrain.landscape () ? terrain.landscape () : m_frame.clear ());
+      device.set_texture (6, m_crown_tile_b);
+      device.set_texture (7, m_canopy_species);
+      device.set_texture (9, m_closure);
+      m_frame.bind_world_gi (10, 11, 12);
+      emit_chunks (m_canopy_macro_order);
     }
   }
 

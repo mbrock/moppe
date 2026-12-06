@@ -168,6 +168,24 @@ namespace moppe::terrain {
                            tz);
   }
 
+  void FineTerrainCache::publish_snapshot_locked () {
+    auto snap = std::make_shared<Snapshot> (m_coarse_domain);
+    snap->tiles_x = m_tiles_x;
+    snap->tiles_z = m_tiles_z;
+    snap->window_x = m_window_x;
+    snap->window_z = m_window_z;
+    snap->origin_tx = m_origin_tx;
+    snap->origin_tz = m_origin_tz;
+    snap->has_origin = m_has_origin;
+    for (int i = 0; i < slot_count; ++i) {
+      const Slot& s = m_slots[static_cast<std::size_t> (i)];
+      if (s.valid && s.heights) {
+        snap->slots[static_cast<std::size_t> (i)] = { s.tx, s.tz, s.heights };
+      }
+    }
+    m_snapshot = std::move (snap);
+  }
+
   void FineTerrainCache::install_tile_locked (
     int tx, int tz, std::vector<SurfaceElevation>&& heights) {
     if (!in_window_locked (tx, tz))
@@ -175,9 +193,11 @@ namespace moppe::terrain {
     Slot& slot = m_slots[static_cast<std::size_t> (slot_index_for (tx, tz))];
     slot.tx = tx;
     slot.tz = tz;
-    slot.heights = std::move (heights);
+    slot.heights = std::make_shared<const std::vector<SurfaceElevation>> (
+      std::move (heights));
     slot.valid = true;
     slot.gpu_pending = true;
+    publish_snapshot_locked ();
     m_revision.fetch_add (1, std::memory_order_release);
   }
 
@@ -213,9 +233,10 @@ namespace moppe::terrain {
             s.valid = false;
             s.gpu_pending = false;
             s.tx = s.tz = -1;
-            std::vector<SurfaceElevation> ().swap (s.heights);
+            s.heights.reset ();
           }
         }
+        publish_snapshot_locked ();
       }
       const int rx_lim = std::min (half_span, m_window_x / 2);
       const int rz_lim = std::min (half_span, m_window_z / 2);
@@ -281,10 +302,11 @@ namespace moppe::terrain {
             s.valid = false;
             s.gpu_pending = false;
             s.tx = s.tz = -1;
-            std::vector<SurfaceElevation> ().swap (s.heights);
+            s.heights.reset ();
             evicted = true;
           }
         }
+        publish_snapshot_locked ();
         if (evicted)
           m_revision.fetch_add (1, std::memory_order_release);
       }
@@ -539,7 +561,7 @@ namespace moppe::terrain {
     out.tz = s.tz;
     out.slot_x = best_idx % window_tiles;
     out.slot_z = best_idx / window_tiles;
-    out.heights = s.heights;
+    out.heights = s.heights ? *s.heights : std::vector<SurfaceElevation> {};
     return true;
   }
 
@@ -577,24 +599,31 @@ namespace moppe::terrain {
     return state;
   }
 
+  bool FineTerrainCache::Snapshot::in_window (int tx, int tz) const noexcept {
+    if (!has_origin)
+      return false;
+    const int rx = wrap_tile (tx - origin_tx, tiles_x);
+    const int rz = wrap_tile (tz - origin_tz, tiles_z);
+    return rx < window_x && rz < window_z;
+  }
+
   std::optional<SurfaceElevation>
-  FineTerrainCache::sample_height (plan_position_t at) const {
-    if (!m_active)
+  FineTerrainCache::Snapshot::sample_height (plan_position_t at) const {
+    if (!has_origin)
       return std::nullopt;
     using GridCoord = mp_units::quantity<scale_factor[one], double>;
     const GridCoord gx =
       static_cast<double> (
-        (x_of (at) / m_coarse_domain.spacing_x ()).numerical_value_in (one)) *
+        (x_of (at) / coarse_domain.spacing_x ()).numerical_value_in (one)) *
       scale_factor[one];
     const GridCoord gz =
       static_cast<double> (
-        (z_of (at) / m_coarse_domain.spacing_z ()).numerical_value_in (one)) *
+        (z_of (at) / coarse_domain.spacing_z ()).numerical_value_in (one)) *
       scale_factor[one];
     const GridCoord fine_w =
-      static_cast<double> (m_coarse_domain.width () * factor) *
-      scale_factor[one];
+      static_cast<double> (coarse_domain.width () * factor) * scale_factor[one];
     const GridCoord fine_h =
-      static_cast<double> (m_coarse_domain.height () * factor) *
+      static_cast<double> (coarse_domain.height () * factor) *
       scale_factor[one];
     // Align with sample_coarse_bicubic's centroid offset:
     // coarse_u = cx + (sub - 1.5) / 4  <=>  fine = 4 * coarse_u + 1.5
@@ -613,27 +642,25 @@ namespace moppe::terrain {
       static_cast<float> (fz.numerical_value_in (one) -
                           static_cast<double> (z0)) *
       proportion[one];
-    const int fw = static_cast<int> (m_coarse_domain.width () * factor);
-    const int fh = static_cast<int> (m_coarse_domain.height () * factor);
+    const int fw = static_cast<int> (coarse_domain.width () * factor);
+    const int fh = static_cast<int> (coarse_domain.height () * factor);
     const int x1 = (x0 + 1) % fw;
     const int z1 = (z0 + 1) % fh;
 
-    std::shared_lock<std::shared_mutex> slock (m_slots_mutex);
-    if (!m_has_origin)
-      return std::nullopt;
     auto tap = [&] (int ix, int iz, SurfaceElevation& out) -> bool {
       const int tile_x = ix / static_cast<int> (tile_fine);
       const int tile_z = iz / static_cast<int> (tile_fine);
-      if (!in_window_locked (tile_x, tile_z))
+      if (!in_window (tile_x, tile_z))
         return false;
-      const Slot& s =
-        m_slots[static_cast<std::size_t> (slot_index_for (tile_x, tile_z))];
-      if (!s.valid || s.tx != tile_x || s.tz != tile_z)
+      const int idx = (tile_z & (window_tiles - 1)) * window_tiles +
+                      (tile_x & (window_tiles - 1));
+      const SlotView& s = slots[static_cast<std::size_t> (idx)];
+      if (!s.heights || s.tx != tile_x || s.tz != tile_z)
         return false;
       const int lx = ix % static_cast<int> (tile_fine);
       const int lz = iz % static_cast<int> (tile_fine);
-      out = s.heights[static_cast<std::size_t> (lz) * tile_fine +
-                      static_cast<std::size_t> (lx)];
+      out = (*s.heights)[static_cast<std::size_t> (lz) * tile_fine +
+                         static_cast<std::size_t> (lx)];
       return true;
     };
 
@@ -649,13 +676,13 @@ namespace moppe::terrain {
   }
 
   std::optional<TerrainNormal>
-  FineTerrainCache::sample_normal (plan_position_t at) const {
-    if (!m_active)
+  FineTerrainCache::Snapshot::sample_normal (plan_position_t at) const {
+    if (!has_origin)
       return std::nullopt;
     const meters_t step_x =
-      m_coarse_domain.spacing_x () / static_cast<float> (factor);
+      coarse_domain.spacing_x () / static_cast<float> (factor);
     const meters_t step_z =
-      m_coarse_domain.spacing_z () / static_cast<float> (factor);
+      coarse_domain.spacing_z () / static_cast<float> (factor);
     const auto hx0 =
       sample_height (plan_position (x_of (at) - step_x, z_of (at)));
     const auto hx1 =
@@ -674,6 +701,26 @@ namespace moppe::terrain {
                              1.0f,
                              -dhdz.numerical_value_in (one))) *
            terrain_normal[one];
+  }
+
+  std::shared_ptr<const FineTerrainCache::Snapshot>
+  FineTerrainCache::snapshot () const {
+    if (!m_active)
+      return nullptr;
+    std::shared_lock<std::shared_mutex> slock (m_slots_mutex);
+    return m_snapshot;
+  }
+
+  std::optional<SurfaceElevation>
+  FineTerrainCache::sample_height (plan_position_t at) const {
+    const auto snap = snapshot ();
+    return snap ? snap->sample_height (at) : std::nullopt;
+  }
+
+  std::optional<TerrainNormal>
+  FineTerrainCache::sample_normal (plan_position_t at) const {
+    const auto snap = snapshot ();
+    return snap ? snap->sample_normal (at) : std::nullopt;
   }
 }
 

@@ -15,6 +15,7 @@
 
 namespace moppe::terrain {
   class FineTerrainCache;
+  struct FineTerrainSnapshot;
 }
 
 namespace moppe::game {
@@ -143,11 +144,16 @@ namespace moppe::game {
       return (std::uint64_t { 1 } << 62) | tile_key (tx, tz);
     }
 
-    bool tile_is_fine (int tx, int tz) const;
-    void plan_tile (int tx,
-                    int tz,
-                    std::vector<render::BoulderInstance>& out_instances,
-                    std::vector<mov::Trunk>* out_colliders) const;
+    bool tile_is_fine (
+      int tx,
+      int tz,
+      const terrain::FineTerrainSnapshot* fine_snap = nullptr) const;
+    void
+    plan_tile (int tx,
+               int tz,
+               std::vector<render::BoulderInstance>& out_instances,
+               std::vector<mov::Trunk>* out_colliders,
+               const terrain::FineTerrainSnapshot* fine_snap = nullptr) const;
 
     bool m_streaming = false;
     BoulderStreamContext m_ctx {};
