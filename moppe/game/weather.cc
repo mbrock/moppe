@@ -167,12 +167,13 @@ namespace moppe::game {
                .sunlight = 0.45f * sf,
                .skylight = 1.6f * sf };
     case SkyKind::mist:
-      return { .cloud_floor = 0.72f * cc,
-               .fog_density = 2.6f * sf,
-               .fog_tint = { 0.74f, 0.78f, 0.79f },
-               .fog_tint_amount = 0.7f * bw,
-               .sunlight = 0.5f * sf,
-               .skylight = 1.7f * sf,
+      return { .cloud_floor = 0.35f * cc,
+               .cloud_ceiling = 0.72f * cc,
+               .fog_density = 1.55f * sf,
+               .fog_tint = { 0.78f, 0.82f, 0.86f },
+               .fog_tint_amount = 0.42f * bw,
+               .sunlight = 0.78f * sf,
+               .skylight = 1.45f * sf,
                .mist = 1.0f * pr };
     case SkyKind::drizzle:
       return { .cloud_floor = 0.94f * cc,

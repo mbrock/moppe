@@ -568,10 +568,15 @@
                            :x))
          (depth (view-depth surface (swizzle occlusion :z)
                             (swizzle occlusion :w)))
-         (jitter (interleaved-noise (swizzle pixel :xy)))
+         (jitter (temporal-ign (floor (swizzle pixel :xy)) temporal))
          (steps (swizzle shafts :z))
          (dt (/ (swizzle shafts :x) steps))
          (sigma (swizzle shafts :y))
+         (sea (swizzle relief :x))
+         (land-relief (max (swizzle relief :y) 1.0))
+         (weather-mist (swizzle relief :w))
+         (y0 (+ sea (* 0.03 land-relief)))
+         (scale-h (clamp (* land-relief 0.145) 38.0 95.0))
          (cam-rel (- camera (swizzle camera-position :xyz)))
          (clip-eye (* view-proj (vec4 cam-rel 1.0)))
          (clip-ray (* view-proj (vec4 ray 0.0)))
@@ -579,7 +584,6 @@
          (near-ray (sun-map-direction sun-view ray))
          (far-eye (sun-map-coordinate sun-view-far cam-rel))
          (far-ray (sun-map-direction sun-view-far ray))
-         (fading (exp (* -1.0 sigma dt)))
          ;; The light gathered, whether the march has ended, and how much
          ;; of the light at this step reaches the eye.
          (march
@@ -590,20 +594,36 @@
                     (c (+ clip-eye (* clip-ray distance)))
                     (beyond (or (<= (swizzle c :w) 0.0)
                                 (< (/ (swizzle c :z) (swizzle c :w)) surface)))
+                    (sample-pos (+ camera (* ray distance)))
+                    (h-norm (max (/ (- (swizzle sample-pos :y) y0) scale-h) 0.0))
+                    ;; Valley mist amplifies crepuscular sunbeams inside low
+                    ;; wooded basins while leaving alpine peaks crisp.
+                    (mist-density (+ 1.0 (* weather-mist 2.1
+                                            (exp (* -1.0 (min h-norm 18.0))))))
+                    (step-sigma (* sigma mist-density))
+                    (fading (exp (* -1.0 step-sigma dt)))
                     (lit (sun-lit-once-at shadow-map shadow-compare
                                           (+ near-eye (* near-ray distance))
                                           (+ far-eye (* far-ray distance))
-                                          (+ camera (* ray distance)) 1.86)))
+                                          sample-pos 1.86)))
                (if beyond (vec3 (swizzle state :x) 1.0 (swizzle state :z))
-                   (vec3 (+ (swizzle state :x) (* lit (swizzle state :z)))
+                   (vec3 (+ (swizzle state :x)
+                            (* lit mist-density (swizzle state :z)))
                          0.0 (* (swizzle state :z) fading))))))
          (scatter (* (swizzle march :x) sigma dt))
-         (mu (dot ray (normalize (swizzle sun-direction :xyz))))
-         (g 0.60)
-         (phase (/ (- 1.0 (* g g))
-                   (* 4.0 3.14159265
-                      (expt (- (+ 1.0 (* g g)) (* 2.0 g mu)) 1.5)))))
-    (set-output color (vec4 (* (swizzle shaft-color :xyz) (* phase scatter))
+         (sun-dir (normalize (swizzle sun-direction :xyz)))
+         (mu (dot ray sun-dir))
+         (g1 0.68)
+         (g2 0.24)
+         (p1 (/ (- 1.0 (* g1 g1))
+                (* 12.5663706 (expt (- (+ 1.0 (* g1 g1)) (* 2.0 g1 mu)) 1.5))))
+         (p2 (/ (- 1.0 (* g2 g2))
+                (* 12.5663706 (expt (- (+ 1.0 (* g2 g2)) (* 2.0 g2 mu)) 1.5))))
+         (phase (+ (* 0.72 p1) (* 0.28 p2)))
+         (golden (- 1.0 (smoothstep 0.08 0.36 (swizzle sun-dir :y))))
+         (shaft-tint (mix (vec3 1.0 1.0 1.0) (vec3 1.18 0.86 0.60) golden)))
+    (set-output color (vec4 (* (swizzle shaft-color :xyz) shaft-tint
+                               (* phase scatter))
                             depth))))
 
 (define-shader-program shafts

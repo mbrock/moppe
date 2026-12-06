@@ -85,20 +85,6 @@
          (w-dist (smoothstep 660.0 1020.0 dist)))
     (max w-px w-dist)))
 
-;;; Screen-space Interleaved Gradient Noise in [0, 1) and its TAA-jittered
-;;; temporal counterpart so complementary dissolves between near 3D trees and
-;;; far canopy resolve cleanly without static stippling in mist.
-(define-shader-function screen-ign (px)
-  (fract (* 52.9829189
-            (fract (+ (* 0.06711056 (swizzle px :x))
-                      (* 0.00583715 (swizzle px :y)))))))
-
-(define-shader-function temporal-ign (px temporal)
-  (let* ((j (* (swizzle temporal :zw) (swizzle temporal :xy)))
-         (phase (fract (+ (* (swizzle j :x) 37.17)
-                          (* (swizzle j :y) 73.91)))))
-    (fract (+ (screen-ign px) phase))))
-
 ;;; Subalpine autumn treeline (Lapland ruska): high mountain birches below
 ;;; the snowline ripen deeper into warm copper-amber and russet.
 (define-shader-function foliage-ruska-shift (world relief)

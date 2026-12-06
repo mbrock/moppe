@@ -69,6 +69,22 @@
   (vec3 (expt (swizzle c :x) 2.2) (expt (swizzle c :y) 2.2)
         (expt (swizzle c :z) 2.2)))
 
+;;; Screen-space Interleaved Gradient Noise in [0, 1) and its TAA-jittered
+;;; temporal counterpart driven by the frame's Halton jitter so volumetric ray
+;;; marches and complementary dissolves accumulate smoothly without stippling.
+(define-shader-function screen-ign (px)
+  (fract (* 52.9829189
+            (fract (+ (* 0.06711056 (swizzle px :x))
+                      (* 0.00583715 (swizzle px :y)))))))
+
+(define-shader-function temporal-ign (px temporal)
+  ;; temporal.z * temporal.x equals 2 * jitter_x, whose 8-frame sequence visits
+  ;; {-7,-5,-3,-1,+1,+3,+5,+7}/8 exactly once each; mapping to [0, 1) yields 8
+  ;; uniform strata {1,3,5,7,9,11,13,15}/16 so TAA cancels spatial IGN cleanly.
+  (let* ((jx (* (swizzle temporal :z) (swizzle temporal :x)))
+         (phase (fract (+ (* jx 0.5) 0.5))))
+    (fract (+ (screen-ign px) phase))))
+
 (define-shader-function distance-fog (distance scale)
   (clamp (- 1.0 (exp (* -1.0 (expt (* distance scale) 1.5)))) 0.0 1.0))
 
@@ -274,51 +290,160 @@
 ;;; Haze warmed toward the sun and faintly blue away from it.
 (define-shader-function warmed-fog (fog-color view sun)
   (let* ((daylight (smoothstep -0.08 0.18 (swizzle sun :y)))
-         (golden (* daylight (- 1.0 (smoothstep 0.15 0.65 (swizzle sun :y)))))
+         (golden (* daylight (- 1.0 (smoothstep 0.10 0.52 (swizzle sun :y)))))
          (toward (max (dot view sun) 0.0))
          (horizon (expt (max (- 1.0 (abs (swizzle view :y))) 0.0) 3.0))
-         (sun-color (mix (srgb (vec3 1.0 0.96 0.84)) (srgb (vec3 1.0 0.58 0.28))
+         (sun-color (mix (srgb (vec3 1.0 0.96 0.84)) (srgb (vec3 1.0 0.56 0.26))
                          golden))
          (away (max (* -1.0 (dot view sun)) 0.0))
-         (base (* fog-color (mix (vec3 1.0 1.0 1.0) (vec3 0.95 0.98 1.05)
+         (base (* fog-color (mix (vec3 1.0 1.0 1.0) (vec3 0.94 0.98 1.06)
                                  (* 0.45 (* away daylight))))))
     (+ base (* sun-color
                (* daylight
-                  (+ (* (expt toward 5.0) (+ 0.05 (* 0.14 horizon)))
-                     (* (expt toward 24.0) (+ 0.04 (* 0.10 golden)))))))))
+                  (+ (* (expt toward 5.0) (+ 0.06 (* 0.18 golden)))
+                     (* (expt toward 24.0) (+ 0.04 (* 0.14 golden))))
+                  (+ 0.35 (* 0.65 horizon)))))))
 
-;;; The haze over a point at a distance, coloured for the view direction.
-;;; Haze toward the warmed fog, then the authored valley mist: it lies in
-;;; the low ground, below about two fifths of the land's relief, and thickens
-;;; with the distance a ray travels through it.
+;;; Pure-arithmetic 2D value noise for organic wind-drifted valley mist banks
+;;; and tendrils (shared by terrain haze and sky horizon mist).
+(define-shader-function mist-hash2 (p)
+  (let* ((p3 (fract (* (vec3 (swizzle p :x) (swizzle p :y) (swizzle p :x))
+                       0.1031)))
+         (s (dot p3 (+ (swizzle p3 :yzx) (vec3 33.33 33.33 33.33))))
+         (q (+ p3 (vec3 s s s))))
+    (fract (* (+ (swizzle q :x) (swizzle q :y)) (swizzle q :z)))))
+
+(define-shader-function mist-noise2 (p)
+  (let* ((i (floor p))
+         (f0 (fract p))
+         (f (* f0 (* f0 (- (vec2 3.0 3.0) (* f0 2.0)))))
+         (a (mist-hash2 i))
+         (b (mist-hash2 (+ i (vec2 1.0 0.0))))
+         (c (mist-hash2 (+ i (vec2 0.0 1.0))))
+         (d (mist-hash2 (+ i (vec2 1.0 1.0)))))
+    (mix (mix a b (swizzle f :x)) (mix c d (swizzle f :x)) (swizzle f :y))))
+
+;;; Two-octave slow-drifting domain-warped mist banks (~520 m pools warped into
+;;; ~140 m wind-sheared curtains) so valley mist parts and billows naturally.
+(define-shader-function mist-banks (xz time)
+  (let* ((drift-a (* (vec2 1.1 0.45) time))
+         (drift-b (* (vec2 2.2 -0.80) time))
+         (n-pool (mist-noise2 (* (+ xz drift-a) 0.0019)))
+         (warp (vec2 (* (- n-pool 0.5) 1.15) (* (- n-pool 0.5) 0.55)))
+         (n-wisp (mist-noise2 (+ (* (+ xz drift-b) 0.0072) warp)))
+         (raw (+ (* 0.60 n-pool) (* 0.40 n-wisp)))
+         (shaped (smoothstep 0.18 0.84 raw)))
+    (clamp (+ 0.22 (* 1.56 shaped)) 0.20 1.78)))
+
+;;; Exact overflow-safe analytical integral of exp(-h) along a ray between
+;;; non-negative scaled heights HC and HW: (exp(-hc) - exp(-hw)) / (hw - hc).
+(define-shader-function mist-height-integral (hc hw)
+  (let* ((dh (- hw hc))
+         (ehc (exp (* -1.0 (min hc 24.0))))
+         (ehw (exp (* -1.0 (min hw 24.0)))))
+    (if (> (abs dh) 0.002)
+        (/ (- ehc ehw) dh)
+        (exp (* -0.5 (min (+ hc hw) 48.0))))))
+
+;;; Physically lit luminous valley mist radiance: anisotropic dual-lobe solar
+;;; Mie glow toward low sun, velvety cool Nordic blue-slate opposite the sun,
+;;; sunlit mist crests vs cool shadowed valley depths, and quiet night mist.
+(define-shader-function mist-inscatter (fog-color view sun crest)
+  (let* ((daylight (smoothstep -0.08 0.16 (swizzle sun :y)))
+         (golden (* daylight (- 1.0 (smoothstep 0.06 0.38 (swizzle sun :y)))))
+         (toward (max (dot view sun) 0.0))
+         (away (max (* -1.0 (dot view sun)) 0.0))
+         ;; Cool Nordic glacial-blue shadow side, luminous warm-neutral crest.
+         (cool-tint (mix (vec3 1.0 1.0 1.0) (vec3 0.86 0.94 1.10)
+                         (* away daylight 0.65)))
+         (crest-lift (mix 0.90 1.16 (clamp crest 0.0 1.0)))
+         (base (* fog-color cool-tint (mix 0.88 crest-lift daylight)))
+         ;; Dual-lobe solar Mie forward scatter: blazing apricot/gold at dawn
+         ;; and sunset, crisp luminous silver-cream by midday.
+         (mie-tint (mix (srgb (vec3 1.0 0.97 0.90))
+                        (srgb (vec3 1.0 0.60 0.28))
+                        golden))
+         (mie (+ (* (expt toward 3.0) (+ 0.16 (* 0.44 golden)))
+                 (* (expt toward 16.0) (+ 0.16 (* 0.62 golden))))))
+    (+ base (* mie-tint (* daylight mie (+ 0.45 (* 0.55 crest)))))))
+
+;;; The haze over a point at a distance, coloured for the view direction,
+;;; followed by analytically height-integrated drifting valley mist so high
+;;; alpine ridges soar crisp above luminous pooling valley fog seas.
 (define-shader-function hazed (color world camera fog-color sun relief)
   (let* ((rel (- world camera))
          (distance (sqrt (dot rel rel)))
+         (view (/ rel (max distance 0.0001)))
+         (sea (swizzle relief :x))
+         (land-relief (max (swizzle relief :y) 1.0))
+         (time (swizzle relief :z))
+         (weather-mist (swizzle relief :w))
          (fog (relief-haze (distance-fog distance (swizzle fog-color :w))
-                           (swizzle world :y) (swizzle relief :x)
-                           (swizzle relief :y)))
-         (fogged (mix color
-                      (warmed-fog (swizzle fog-color :xyz)
-                                  (/ rel (max distance 0.0001)) sun)
+                           (swizzle world :y) sea land-relief))
+         (fogged (mix color (warmed-fog (swizzle fog-color :xyz) view sun)
                       (smoothstep 0.0 0.9 fog)))
-         (low (- 1.0 (smoothstep 0.10 0.42
-                                 (/ (- (* 0.5 (+ (swizzle world :y)
-                                                 (swizzle camera :y)))
-                                       (swizzle relief :x))
-                                    (max (swizzle relief :y) 1.0)))))
-         (mist (* (swizzle relief :w) low
-                  (- 1.0 (exp (/ (* -1.0 distance) 32.0)))))
-         ;; Soft sunlit valley mist pooling gently over distant lowland lakes
-         ;; while high mountain air stays crystal clear.
-         (daylight (smoothstep -0.05 0.22 (swizzle sun :y)))
-         (valley-low (- 1.0 (smoothstep 0.05 0.34
-                                        (/ (- (swizzle world :y)
-                                              (swizzle relief :x))
-                                           (max (swizzle relief :y) 1.0)))))
-         (valley-mist (* 0.24 daylight valley-low
-                         (smoothstep 550.0 2600.0 distance)))
-         (total-mist (clamp (max (* 0.92 mist) valley-mist) 0.0 0.92)))
-    (mix fogged (* (swizzle fog-color :xyz) 1.18) total-mist)))
+         ;; Analytical exponential valley mist anchored to basin floor.
+         (y0 (+ sea (* 0.03 land-relief)))
+         (scale-h (clamp (* land-relief 0.145) 38.0 95.0))
+         (hc (max (/ (- (swizzle camera :y) y0) scale-h) 0.0))
+         (hw (max (/ (- (swizzle world :y) y0) scale-h) 0.0))
+         (h-int (mist-height-integral hc hw))
+         ;; Natural dawn/golden-hour lowland lake vapor even on clear/fair days,
+         ;; plus delicate pooling river-basin mist ribbons in authored mist.
+         (daylight (smoothstep -0.04 0.16 (swizzle sun :y)))
+         (dawn-boost (- 1.0 (* 0.62 (smoothstep 0.14 0.45 (swizzle sun :y)))))
+         (h-int-low (mist-height-integral (* hc 1.55) (* hw 1.55)))
+         (h-int-basin (mist-height-integral (* hc 2.35) (* hw 2.35)))
+         (vapor-base (* 0.00028 daylight (+ 0.42 (* 0.95 dawn-boost))
+                        (smoothstep 260.0 1100.0 distance) h-int-low distance))
+         (weather-tau (* weather-mist 0.0040 distance h-int))
+         (basin-tau (* weather-mist 0.0055 distance h-int-basin))
+         (raw-tau (+ weather-tau basin-tau vapor-base))
+         ;; Sample slow-drifting world-space mist banks near the valley segment
+         ;; only when the ray actually traverses meaningful mist optical depth.
+         (sample-t (clamp (/ (max hc 0.25) (+ hc hw 0.5)) 0.20 0.85))
+         (sample-xz (mix (swizzle camera :xz) (swizzle world :xz) sample-t))
+         (banks (only-where (> raw-tau 0.008) 1.0 (mist-banks sample-xz time)))
+         (ribbons (smoothstep 0.62 1.35 banks))
+         (tau-weather (+ (* weather-tau banks) (* basin-tau ribbons)))
+         (tau-vapor (* vapor-base (+ 0.50 (* 0.50 banks))))
+         (mist-weather (clamp (- 1.0 (exp (* -1.0 tau-weather))) 0.0 0.94))
+         (mist-vapor (clamp (- 1.0 (exp (* -1.0 tau-vapor))) 0.0 0.36))
+         (total-mist (clamp (max mist-weather mist-vapor) 0.0 0.94))
+         (crest (smoothstep 0.0 1.8 (+ (min hc hw) (* 0.45 (abs (- hw hc))))))
+         (mist-col (only-where (> total-mist 0.004) (swizzle fog-color :xyz)
+                     (mist-inscatter (swizzle fog-color :xyz) view sun crest))))
+    (mix fogged mist-col total-mist)))
+
+;;; Matching analytical valley mist layer for sky horizon rays so misty valleys
+;;; dissolve seamlessly into the sky with identical Mie scatter and height falloff.
+(define-shader-function mist-sky-blend (color ray eye fog-color sun relief)
+  (let* ((sea (swizzle relief :x))
+         (land-relief (max (swizzle relief :y) 1.0))
+         (weather-mist (swizzle relief :w))
+         (y0 (+ sea (* 0.03 land-relief)))
+         (scale-h (clamp (* land-relief 0.145) 38.0 95.0))
+         (hc (max (/ (- (swizzle eye :y) y0) scale-h) 0.0))
+         (ehc (exp (* -1.0 (min hc 24.0))))
+         (rise (max (swizzle ray :y) 0.0))
+         ;; Ray-integral to infinity through exp(-(y - y0) / scale_h):
+         ;; path length inside layer is scale_h / max(sin_elev, 0.035).
+         (sky-path (/ scale-h (max rise 0.035)))
+         (weather-tau (* weather-mist 0.0042 sky-path ehc
+                         (- 1.0 (smoothstep 0.04 0.34 rise))))
+         (daylight (smoothstep -0.04 0.16 (swizzle sun :y)))
+         (dawn-boost (- 1.0 (* 0.62 (smoothstep 0.14 0.45 (swizzle sun :y)))))
+         (vapor-tau (* 0.00024 daylight (+ 0.42 (* 0.95 dawn-boost))
+                       (/ (* scale-h 0.68) (max rise 0.035))
+                       (exp (* -1.45 (min hc 16.0)))
+                       (- 1.0 (smoothstep 0.02 0.20 rise))))
+         (mist-w (clamp (- 1.0 (exp (* -1.0 weather-tau))) 0.0 0.94))
+         (vapor-w (clamp (- 1.0 (exp (* -1.0 vapor-tau))) 0.0 0.36))
+         (total (clamp (max mist-w vapor-w) 0.0 0.94))
+         (crest (smoothstep 0.0 0.14 rise))
+         (mist-col (only-where (> total 0.004) (swizzle fog-color :xyz)
+                     (mist-inscatter (swizzle fog-color :xyz) ray sun crest))))
+    (mix color mist-col total)))
 
 ;;; Where a world point falls in the sun's shadow map: (u, v, depth).  The
 ;;; light matrix is Metal's clip convention, y up.
