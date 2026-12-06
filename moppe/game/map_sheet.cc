@@ -300,8 +300,8 @@ namespace moppe::game {
       return std::to_string (wrapped);
     }
 
-    // Words over the map, backed by a crisp cartographic paper halo so dark
-    // lettering reads effortlessly across sunlit snow, forest, and water.
+    // Words over the map, backed by a crisp archival parchment knockout halo
+    // so dark lettering reads effortlessly across hills, forest, and water.
     void label (render::TextList& text,
                 const render::Font& font,
                 points_t x,
@@ -313,15 +313,15 @@ namespace moppe::game {
       outer.red = map_paper.red;
       outer.green = map_paper.green;
       outer.blue = map_paper.blue;
-      outer.alpha = 0.72f;
-      outer.softness = 4.6f;
+      outer.alpha = 0.86f;
+      outer.softness = 2.8f;
       font.draw (text, points_value (x), points_value (y), words, outer, align);
       TextStyle core = set;
-      core.red = 0.985f;
-      core.green = 0.975f;
-      core.blue = 0.945f;
-      core.alpha = 0.96f;
-      core.softness = 2.0f;
+      core.red = 0.992f;
+      core.green = 0.985f;
+      core.blue = 0.960f;
+      core.alpha = 0.98f;
+      core.softness = 1.45f;
       font.draw (text, points_value (x), points_value (y), words, core, align);
       font.draw (text, points_value (x), points_value (y), words, set, align);
     }
@@ -335,16 +335,18 @@ namespace moppe::game {
       switch (mark.kind) {
       case Mark::Kind::Walker:
         return 0;
-      case Mark::Kind::Companion:
+      case Mark::Kind::Waypoint:
         return 1;
+      case Mark::Kind::Companion:
+        return 2;
       case Mark::Kind::Place:
-        return mark.named () ? 2 : 3;
+        return mark.named () ? 3 : 4;
       case Mark::Kind::Camp:
-        return 4;
-      case Mark::Kind::BusStop:
-        return 6;
-      default:
         return 5;
+      case Mark::Kind::BusStop:
+        return 7;
+      default:
+        return 6;
       }
     }
 
@@ -374,6 +376,26 @@ namespace moppe::game {
                size + 4.0f * unit);
         set_ink (dl, mark.colour, solid);
         arrow (dl, x, y, facing, size);
+        break;
+      }
+      case Mark::Kind::Waypoint: {
+        // Surveyor target pin: crimson outer diamond with crisp gold core.
+        const points_t outer = 7.4f * unit;
+        const points_t inner = 5.4f * unit;
+        const auto diamond = [&] (points_t r) {
+          dl.begin (render::Prim::Quads);
+          vertex (dl, x, y - r);
+          vertex (dl, x + r, y);
+          vertex (dl, x, y + r);
+          vertex (dl, x - r, y);
+          dl.end ();
+        };
+        set_ink (dl, sheet_white, solid);
+        diamond (outer);
+        set_ink (dl, mark.colour, solid);
+        diamond (inner);
+        set_ink (dl, DisplayColor (0.99f, 0.90f, 0.45f), solid);
+        disc (dl, x, y, 2.0f * unit);
         break;
       }
       case Mark::Kind::Bike:
@@ -536,10 +558,18 @@ namespace moppe::game {
       bool near = false;
     };
 
+    meters_t wrap_mod (meters_t value, meters_t period) {
+      if (period <= 0.0f * u::m)
+        return value;
+      return value - period * std::floor (ratio (value / period));
+    }
+
     std::optional<SheetLayout>
     compute_layout (MapSheet::View view,
                     plan_extent_t period,
                     const std::optional<terrain::torus_plan_position_t>& middle,
+                    meters_t custom_span,
+                    const std::optional<plan_position_t>& custom_center,
                     points_t width,
                     points_t height) {
       const meters_t period_x = plan_value (period).x () * u::m;
@@ -559,14 +589,31 @@ namespace moppe::game {
         floor_points (0.5f * (height - (side + pad + footer)));
       const points_t map_x = paper_x + pad;
       const points_t map_y = paper_y + pad;
-      const bool near = view == MapSheet::View::Near && middle.has_value ();
-      const meters_t span =
-        near ? std::min (period_x, 1800.0f * u::m) : period_x;
+
+      const bool has_custom = custom_span > 0.0f * u::m;
+      const meters_t min_span = std::min (period_x, 500.0f * u::m);
+      const meters_t default_span =
+        view == MapSheet::View::Near && middle.has_value ()
+          ? std::min (period_x, 1800.0f * u::m)
+          : period_x;
+      const meters_t span = has_custom
+                              ? std::clamp (custom_span, min_span, period_x)
+                              : default_span;
+      const bool zoomed = span < 0.985f * period_x;
       const meters_t span_z = span * period_z / period_x;
-      const meters_t west =
-        near ? terrain::x_of (*middle) - 0.5f * span : 0.0f * u::m;
-      const meters_t north =
-        near ? terrain::z_of (*middle) - 0.5f * span_z : 0.0f * u::m;
+      meters_t cx = 0.5f * period_x;
+      meters_t cz = 0.5f * period_z;
+      if (zoomed) {
+        if (custom_center) {
+          cx = x_of (*custom_center);
+          cz = z_of (*custom_center);
+        } else if (middle) {
+          cx = terrain::x_of (*middle);
+          cz = terrain::z_of (*middle);
+        }
+      }
+      const meters_t west = zoomed ? cx - 0.5f * span : 0.0f * u::m;
+      const meters_t north = zoomed ? cz - 0.5f * span_z : 0.0f * u::m;
       const points_per_metre_t scale = side / span;
       return SheetLayout {
         .pad = pad,
@@ -583,7 +630,7 @@ namespace moppe::game {
         .west = west,
         .north = north,
         .scale = scale,
-        .near = near,
+        .near = zoomed,
       };
     }
   }
@@ -626,6 +673,112 @@ namespace moppe::game {
     m_local_texture.reset ();
     m_local_span = 0.0f * u::m;
     m_sheet = {};
+    reset_camera ();
+    m_waypoint.reset ();
+  }
+
+  void MapSheet::zoom_at (points_t x,
+                          points_t y,
+                          points_t width,
+                          points_t height,
+                          const position_t& reference,
+                          float wheel_delta) {
+    if (m_view == View::Closed || wheel_delta == 0.0f)
+      return;
+    const meters_t period_x = plan_value (m_sheet.period).x () * u::m;
+    const meters_t period_z = plan_value (m_sheet.period).z () * u::m;
+    if (period_x <= 0.0f * u::m || period_z <= 0.0f * u::m)
+      return;
+    const std::optional<terrain::torus_plan_position_t> middle (terrain::plan (
+      reference.point_for (terrain::torus_origin, m_sheet.period)));
+    const std::optional<plan_position_t> custom_c =
+      m_has_custom_center ? std::optional<plan_position_t> (m_custom_center)
+                          : std::nullopt;
+    const std::optional<SheetLayout> lay = compute_layout (
+      m_view, m_sheet.period, middle, m_custom_span, custom_c, width, height);
+    if (!lay)
+      return;
+    const float u_cur =
+      std::clamp (ratio ((x - lay->map_x) / lay->side), 0.0f, 1.0f);
+    const float v_cur =
+      std::clamp (ratio ((y - lay->map_y) / lay->side), 0.0f, 1.0f);
+    const meters_t anchor_x = lay->west + u_cur * lay->span;
+    const meters_t anchor_z = lay->north + v_cur * lay->span_z;
+
+    const float factor =
+      std::pow (0.82f, std::clamp (wheel_delta, -6.0f, 6.0f));
+    const meters_t min_span = std::min (period_x, 500.0f * u::m);
+    const meters_t next_span =
+      std::clamp (lay->span * factor, min_span, period_x);
+    if (next_span >= 0.985f * period_x) {
+      m_view = View::Whole;
+      reset_camera ();
+      return;
+    }
+    const meters_t next_span_z = next_span * period_z / period_x;
+    const meters_t next_west = anchor_x - u_cur * next_span;
+    const meters_t next_north = anchor_z - v_cur * next_span_z;
+    m_custom_span = next_span;
+    m_custom_center =
+      plan_position (wrap_mod (next_west + 0.5f * next_span, period_x),
+                     wrap_mod (next_north + 0.5f * next_span_z, period_z));
+    m_has_custom_center = true;
+  }
+
+  void MapSheet::pan_by (points_t dx,
+                         points_t dy,
+                         points_t width,
+                         points_t height,
+                         const position_t& reference) {
+    if (m_view == View::Closed)
+      return;
+    const meters_t period_x = plan_value (m_sheet.period).x () * u::m;
+    const meters_t period_z = plan_value (m_sheet.period).z () * u::m;
+    if (period_x <= 0.0f * u::m || period_z <= 0.0f * u::m)
+      return;
+    const std::optional<terrain::torus_plan_position_t> middle (terrain::plan (
+      reference.point_for (terrain::torus_origin, m_sheet.period)));
+    const std::optional<plan_position_t> custom_c =
+      m_has_custom_center ? std::optional<plan_position_t> (m_custom_center)
+                          : std::nullopt;
+    const std::optional<SheetLayout> lay = compute_layout (
+      m_view, m_sheet.period, middle, m_custom_span, custom_c, width, height);
+    if (!lay || !lay->near)
+      return;
+    const meters_t cx = lay->west + 0.5f * lay->span - dx / lay->scale;
+    const meters_t cz = lay->north + 0.5f * lay->span_z - dy / lay->scale;
+    m_custom_span = lay->span;
+    m_custom_center =
+      plan_position (wrap_mod (cx, period_x), wrap_mod (cz, period_z));
+    m_has_custom_center = true;
+  }
+
+  void MapSheet::toggle_waypoint (plan_position_t at, meters_t clear_radius) {
+    const meters_t period_x = plan_value (m_sheet.period).x () * u::m;
+    const meters_t period_z = plan_value (m_sheet.period).z () * u::m;
+    if (m_waypoint && period_x > 0.0f * u::m && period_z > 0.0f * u::m) {
+      const meters_t dx =
+        sheet_delta (x_of (at) - x_of (*m_waypoint), period_x);
+      const meters_t dz =
+        sheet_delta (z_of (at) - z_of (*m_waypoint), period_z);
+      if (hypot (dx, dz) <= clear_radius) {
+        m_waypoint.reset ();
+        return;
+      }
+    }
+    m_waypoint = at;
+  }
+
+  std::pair<plan_position_t, meters_t>
+  MapSheet::active_region (plan_position_t subject) const noexcept {
+    const meters_t period_x = plan_value (m_sheet.period).x () * u::m;
+    const meters_t default_span = m_view == View::Near
+                                    ? std::min (period_x, 1800.0f * u::m)
+                                    : 1800.0f * u::m;
+    if (m_view != View::Closed && m_custom_span > 0.0f * u::m &&
+        m_has_custom_center)
+      return { m_custom_center, m_custom_span };
+    return { subject, default_span };
   }
 
   std::optional<plan_position_t>
@@ -640,8 +793,11 @@ namespace moppe::game {
         ? std::optional<terrain::torus_plan_position_t> (terrain::plan (
             reference.point_for (terrain::torus_origin, m_sheet.period)))
         : std::nullopt;
-    const std::optional<SheetLayout> lay =
-      compute_layout (m_view, m_sheet.period, middle, width, height);
+    const std::optional<plan_position_t> custom_c =
+      m_has_custom_center ? std::optional<plan_position_t> (m_custom_center)
+                          : std::nullopt;
+    const std::optional<SheetLayout> lay = compute_layout (
+      m_view, m_sheet.period, middle, m_custom_span, custom_c, width, height);
     if (!lay)
       return std::nullopt;
     if (x < lay->map_x || x > lay->map_x + lay->side || y < lay->map_y ||
@@ -664,22 +820,22 @@ namespace moppe::game {
     return plan_position (target_x, target_z);
   }
 
-  void MapSheet::draw (render::DrawList& dl,
-                       render::TextList& text,
-                       const render::Font* font,
+  std::optional<MapViewTransform>
+  MapSheet::draw_base (render::DrawList& dl,
                        std::span<const Mark> marks,
-                       const std::string& title,
                        points_t width,
-                       points_t height,
-                       const std::optional<Hover>& hover) const {
+                       points_t height) const {
     const std::optional<terrain::torus_plan_position_t> middle =
       marks.empty () ? std::nullopt
                      : std::optional<terrain::torus_plan_position_t> (
                          terrain::plan (marks.front ().position));
-    const std::optional<SheetLayout> lay =
-      compute_layout (m_view, m_sheet.period, middle, width, height);
+    const std::optional<plan_position_t> custom_c =
+      m_has_custom_center ? std::optional<plan_position_t> (m_custom_center)
+                          : std::nullopt;
+    const std::optional<SheetLayout> lay = compute_layout (
+      m_view, m_sheet.period, middle, m_custom_span, custom_c, width, height);
     if (!m_texture || !lay)
-      return;
+      return std::nullopt;
     const points_t pad = lay->pad;
     const points_t footer = lay->footer;
     const points_t side = lay->side;
@@ -694,31 +850,6 @@ namespace moppe::game {
     const meters_t span_z = lay->span_z;
     const meters_t west = lay->west;
     const meters_t north = lay->north;
-    const points_per_metre_t scale = lay->scale;
-    const meters_t kilometre = 1000.0f * u::m;
-
-    // Where a place on the torus falls on the sheet, if it does.
-    const auto place = [&] (const terrain::torus_plan_position_t& at,
-                            points_t& x,
-                            points_t& y) {
-      meters_t dx, dz;
-      if (near) {
-        dx = sheet_delta (terrain::x_of (at) - (west + 0.5f * span), period_x) +
-             0.5f * span;
-        dz =
-          sheet_delta (terrain::z_of (at) - (north + 0.5f * span_z), period_z) +
-          0.5f * span_z;
-      } else {
-        dx = terrain::x_of (at) -
-             period_x * std::floor (ratio (terrain::x_of (at) / period_x));
-        dz = terrain::z_of (at) -
-             period_z * std::floor (ratio (terrain::z_of (at) / period_z));
-      }
-      x = map_x + dx * scale;
-      y = map_y + dz * scale;
-      return dx >= 0.0f * u::m && dx <= span && dz >= 0.0f * u::m &&
-             dz <= span_z;
-    };
 
     render::DrawState state;
     state.blend = true;
@@ -782,8 +913,8 @@ namespace moppe::game {
           paper_y + trim_in,
           0.75f * u::pt);
 
-    // The painted sheet. Prefer the crisp local regional texture in Near view
-    // when it covers the whole frame; otherwise tile the whole-world sheet.
+    // The painted shaded-relief sheet. Prefer the crisp local regional texture
+    // whenever zoomed in and it covers the whole frame.
     set_ink (dl, sheet_white, solid);
     const meters_t near_cx = west + 0.5f * span;
     const meters_t near_cz = north + 0.5f * span_z;
@@ -826,8 +957,6 @@ namespace moppe::game {
                   u1 = ratio ((west + span) / period_x);
       const float v0 = ratio (north / period_z),
                   v1 = ratio ((north + span_z) / period_z);
-      // One quad to each copy of the picture in view, since the sampler
-      // does not repeat it.
       dl.begin (render::Prim::Quads);
       for (float tile_v = std::floor (v0); tile_v < v1; tile_v += 1.0f)
         for (float tile_u = std::floor (u0); tile_u < u1; tile_u += 1.0f) {
@@ -856,20 +985,106 @@ namespace moppe::game {
 
     // Ultra-subtle accordion fold creases across the unfolded field sheet.
     const auto fold_v = [&] (points_t fx) {
-      set_ink (dl, black, 0.045f * opacity[one]);
-      box (dl, fx - 1.4f * u::pt, map_y, fx, map_y + side);
-      set_ink (dl, map_paper, 0.065f * opacity[one]);
-      box (dl, fx, map_y, fx + 1.2f * u::pt, map_y + side);
+      set_ink (dl, black, 0.032f * opacity[one]);
+      box (dl, fx - 1.3f * u::pt, map_y, fx, map_y + side);
+      set_ink (dl, map_paper, 0.048f * opacity[one]);
+      box (dl, fx, map_y, fx + 1.1f * u::pt, map_y + side);
     };
     const auto fold_h = [&] (points_t fy) {
-      set_ink (dl, black, 0.042f * opacity[one]);
-      box (dl, map_x, fy - 1.3f * u::pt, map_x + side, fy);
-      set_ink (dl, map_paper, 0.060f * opacity[one]);
-      box (dl, map_x, fy, map_x + side, fy + 1.1f * u::pt);
+      set_ink (dl, black, 0.030f * opacity[one]);
+      box (dl, map_x, fy - 1.2f * u::pt, map_x + side, fy);
+      set_ink (dl, map_paper, 0.045f * opacity[one]);
+      box (dl, map_x, fy, map_x + side, fy + 1.0f * u::pt);
     };
     fold_v (map_x + side * (1.0f / 3.0f));
     fold_v (map_x + side * (2.0f / 3.0f));
     fold_h (map_y + side * 0.5f);
+
+    return MapViewTransform {
+      .center = plan_position (near_cx, near_cz),
+      .period = m_sheet.period,
+      .span_x = span,
+      .span_z = span_z,
+      .screen_cx = map_x + 0.5f * side,
+      .screen_cy = map_y + 0.5f * side,
+      .right_x = lay->scale,
+      .right_z = 0.0f * (display_point / si::metre),
+      .down_x = 0.0f * (display_point / si::metre),
+      .down_z = lay->scale,
+      .scale = lay->scale,
+      .clip = render::CurveClip::rect (points_value (map_x),
+                                       points_value (map_y),
+                                       points_value (map_x + side),
+                                       points_value (map_y + side)),
+      .whole_world = !near,
+      .alpha = solid,
+    };
+  }
+
+  void MapSheet::draw_overlay (render::DrawList& dl,
+                               render::TextList& text,
+                               const render::Font* font,
+                               std::span<const Mark> marks,
+                               std::span<const ContourLabel> contour_labels,
+                               const std::string& title,
+                               points_t width,
+                               points_t height,
+                               const std::optional<Hover>& hover) const {
+    const std::optional<terrain::torus_plan_position_t> middle =
+      marks.empty () ? std::nullopt
+                     : std::optional<terrain::torus_plan_position_t> (
+                         terrain::plan (marks.front ().position));
+    const std::optional<plan_position_t> custom_c =
+      m_has_custom_center ? std::optional<plan_position_t> (m_custom_center)
+                          : std::nullopt;
+    const std::optional<SheetLayout> lay = compute_layout (
+      m_view, m_sheet.period, middle, m_custom_span, custom_c, width, height);
+    if (!m_texture || !lay)
+      return;
+    const points_t side = lay->side;
+    const points_t map_x = lay->map_x;
+    const points_t map_y = lay->map_y;
+    const meters_t period_x = lay->period_x;
+    const meters_t period_z = lay->period_z;
+    const bool near = lay->near;
+    const meters_t span = lay->span;
+    const meters_t span_z = lay->span_z;
+    const meters_t west = lay->west;
+    const meters_t north = lay->north;
+    const points_per_metre_t scale = lay->scale;
+    const meters_t kilometre = 1000.0f * u::m;
+
+    // Where a place on the torus falls on the sheet, if it does.
+    const auto place = [&] (const terrain::torus_plan_position_t& at,
+                            points_t& x,
+                            points_t& y) {
+      meters_t dx, dz;
+      if (near) {
+        dx = sheet_delta (terrain::x_of (at) - (west + 0.5f * span), period_x) +
+             0.5f * span;
+        dz =
+          sheet_delta (terrain::z_of (at) - (north + 0.5f * span_z), period_z) +
+          0.5f * span_z;
+      } else {
+        dx = terrain::x_of (at) -
+             period_x * std::floor (ratio (terrain::x_of (at) / period_x));
+        dz = terrain::z_of (at) -
+             period_z * std::floor (ratio (terrain::z_of (at) / period_z));
+      }
+      x = map_x + dx * scale;
+      y = map_y + dz * scale;
+      return dx >= 0.0f * u::m && dx <= span && dz >= 0.0f * u::m &&
+             dz <= span_z;
+    };
+
+    render::DrawState state;
+    state.blend = true;
+    state.depth_test = false;
+    state.depth_write = false;
+    state.cull = false;
+    dl.state (state);
+    dl.lit (false);
+    dl.fogged (false);
 
     // Classic graduated surveyor's border: inner neatline, outer frame,
     // alternating dark/cream bar segments aligned to world grid intervals,
@@ -884,11 +1099,13 @@ namespace moppe::game {
     int tick_step_km = 1;
     for (const int step_km : { 1, 2, 5, 10, 20 }) {
       tick_step_km = step_km;
-      if (static_cast<float> (step_km) * kilometre * scale >= 26.0f * u::pt)
+      if (static_cast<float> (step_km) * kilometre * scale >= 34.0f * u::pt)
         break;
     }
-    const meters_t bar_step =
-      near ? 250.0f * u::m : static_cast<float> (tick_step_km) * kilometre;
+    const meters_t bar_step = span <= 1400.0f * u::m ? 100.0f * u::m
+                              : span <= 4500.0f * u::m
+                                ? 250.0f * u::m
+                                : static_cast<float> (tick_step_km) * kilometre;
 
     // Graduated bars along top & bottom borders.
     const int bx_start =
@@ -1021,51 +1238,71 @@ namespace moppe::game {
       }
     }
 
-    // Tops: crisp triangulation triangle + spot dot now, elevation numerals
-    // placed later wherever names leave room.
+    // Prominent, well-spaced summits: `m_sheet.summits` is sorted
+    // highest-first, so enforcing screen-space separation keeps continental
+    // maps regal and automatically reveals regional crags as you zoom in.
     struct Top {
       points_t x, y;
       std::string words;
     };
     std::vector<Top> tops;
+    const points_t min_top_sep =
+      span > 20000.0f * u::m ? 46.0f * u::pt : 34.0f * u::pt;
+    const terrain::ElevationChange min_top_elev =
+      span > 20000.0f * u::m && m_sheet.highest_above_sea > 300.0f * u::m
+        ? 0.14f * m_sheet.highest_above_sea
+        : 0.0f * u::m;
+    const std::size_t max_tops = span > 20000.0f * u::m ? 28u : 36u;
     for (const ReliefMap::Summit& top : m_sheet.summits) {
+      if (tops.size () >= max_tops || top.above_sea < min_top_elev)
+        break;
       points_t x, y;
       if (!place (
             top.position.point_for (terrain::torus_plan_origin, m_sheet.period),
             x,
             y) ||
-          x > map_x + side - 30.0f * u::pt || y < map_y + 10.0f * u::pt ||
-          y > map_y + side - 6.0f * u::pt)
+          x < map_x + 12.0f * u::pt || x > map_x + side - 36.0f * u::pt ||
+          y < map_y + 12.0f * u::pt || y > map_y + side - 10.0f * u::pt)
         continue;
-      const points_t tr = 3.0f * u::pt;
-      set_ink (dl, map_paper, 0.72f * opacity[one]);
-      disc (dl, x, y, 2.8f * u::pt);
+      const bool too_close = std::ranges::any_of (tops, [&] (const Top& other) {
+        return hypot (x - other.x, y - other.y) < min_top_sep;
+      });
+      if (too_close)
+        continue;
+      const points_t tr = 3.2f * u::pt;
+      set_ink (dl, map_paper, 0.85f * opacity[one]);
+      disc (dl, x, y, 3.2f * u::pt);
       set_ink (dl, height_ink, solid);
-      line (dl, x, y - tr, x - 0.87f * tr, y + 0.55f * tr, 0.85f * u::pt);
+      line (dl, x, y - tr, x - 0.87f * tr, y + 0.55f * tr, 0.90f * u::pt);
       line (dl,
             x - 0.87f * tr,
             y + 0.55f * tr,
             x + 0.87f * tr,
             y + 0.55f * tr,
-            0.85f * u::pt);
-      line (dl, x + 0.87f * tr, y + 0.55f * tr, x, y - tr, 0.85f * u::pt);
-      disc (dl, x, y + 0.1f * u::pt, 0.9f * u::pt);
+            0.90f * u::pt);
+      line (dl, x + 0.87f * tr, y + 0.55f * tr, x, y - tr, 0.90f * u::pt);
+      disc (dl, x, y + 0.1f * u::pt, 0.95f * u::pt);
       const int metres = static_cast<int> (
         std::lround (top.above_sea.numerical_value_in (u::m)));
       tops.push_back ({ x, y, std::to_string (metres) });
     }
 
     // What is on the sheet, the most important drawn last so that nothing
-    // covers it. Idle vehicles parked inside the trailhead fleet depot are
-    // omitted on Whole view and shown as tidy dots without a label stack in
-    // Near view (hovering reveals any machine's name).
+    // covers it. Bus stops appear only when zoomed in (span <= 6 km) so
+    // continental maps stay calm and legible; idle depot machines collapse on
+    // wide views.
+    const bool show_stops = span <= 6000.0f * u::m;
+    const bool show_bus_names = span <= 5000.0f * u::m;
+    const bool show_depot_dots = span <= 4000.0f * u::m;
     struct Placed {
       points_t x, y;
       const Mark* mark;
     };
     std::vector<Placed> placed;
     for (const Mark& mark : marks) {
-      if (!near && mark.at_depot)
+      if (!show_depot_dots && mark.at_depot)
+        continue;
+      if (!show_stops && mark.kind == Mark::Kind::BusStop)
         continue;
       points_t x, y;
       if (place (terrain::plan (mark.position), x, y))
@@ -1074,13 +1311,16 @@ namespace moppe::game {
     std::ranges::stable_sort (placed, std::greater<> {}, [] (const Placed& p) {
       return rank (*p.mark);
     });
-    const points_t symbol_half = 6.5f * u::pt;
+    const points_t symbol_half = 6.8f * u::pt;
     const scale_factor_t base_scale =
-      (near ? 0.95f : 0.88f) * scale_factor[one];
+      (near ? 0.95f : 0.86f) * scale_factor[one];
     std::vector<Box> symbols;
     for (const Placed& p : placed) {
       const scale_factor_t s =
-        p.mark->at_depot ? 0.65f * scale_factor[one] : base_scale;
+        p.mark->at_depot ? 0.62f * scale_factor[one]
+                         : (p.mark->kind == Mark::Kind::Bus && !show_bus_names
+                              ? 0.72f * scale_factor[one]
+                              : base_scale);
       symbol (dl, *p.mark, p.x, p.y, s);
       const points_t half = p.mark->at_depot ? 3.5f * u::pt : symbol_half;
       symbols.push_back ({ p.x - half, p.y - half, p.x + half, p.y + half });
@@ -1100,22 +1340,24 @@ namespace moppe::game {
           i = of[i] = of[of[i]];
         return i;
       };
-      // Stops are named only near to; depot-parked machines stay clean dots
-      // (their names appear on hover) so the trailhead never stacks 20 lines.
-      const auto named = [near] (const Mark& mark) {
+      // Stops and moving buses are named only when zoomed in; depot-parked
+      // machines stay clean dots (hover reveals any machine's name).
+      const auto named = [show_stops, show_bus_names] (const Mark& mark) {
         if (!mark.name[0] || mark.at_depot)
           return false;
-        return near || mark.kind != Mark::Kind::BusStop;
+        if (mark.kind == Mark::Kind::BusStop && !show_stops)
+          return false;
+        if (mark.kind == Mark::Kind::Bus && !show_bus_names)
+          return false;
+        return true;
       };
       for (std::size_t i = 0; i < placed.size (); ++i)
         for (std::size_t j = i + 1; j < placed.size (); ++j)
           if (named (*placed[i].mark) && named (*placed[j].mark) &&
               hypot (placed[i].x - placed[j].x, placed[i].y - placed[j].y) <
-                10.0f * u::pt)
+                13.0f * u::pt)
             of[root (j)] = root (i);
       std::vector<std::size_t> slot (placed.size (), SIZE_MAX);
-      // Most important first: each group, and the groups in turn, from
-      // the end of `placed`.
       for (std::size_t i = placed.size (); i-- > 0;) {
         if (!named (*placed[i].mark))
           continue;
@@ -1128,14 +1370,9 @@ namespace moppe::game {
       }
     }
 
-    // Each label goes where it covers least, tried round its marks in
-    // the order a cartographer would -- beside them to the right, to the
-    // left, at the corners, above, below -- and then further out on a
-    // leader line. A machine's name that can only go over another name
-    // is left out: its symbol still shows.
     const auto words_of = [&] (const Mark& mark) {
-      // Water places in hydrographic blue, sanctuaries in tracked burgundy,
-      // landmarks and machines in crisp charcoal.
+      if (mark.kind == Mark::Kind::Waypoint)
+        return style (10.0f * u::pt, compass_north, 0.04f * proportion[one]);
       return mark.named ()
                ? style (10.5f * u::pt,
                         mark.place == terrain::RoadPlace::Kind::Sanctuary
@@ -1145,18 +1382,17 @@ namespace moppe::game {
                            ? 0.08f
                            : 0.05f) *
                           proportion[one])
-               : style (9.8f * u::pt, map_ink, 0.02f * proportion[one]);
+               : style (9.6f * u::pt, map_ink, 0.02f * proportion[one]);
     };
     const auto meets = [] (const Box& a, const Box& b) {
       return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
     };
-    const points_t inset = 3.0f * u::pt;
+    const points_t inset = 4.0f * u::pt;
     const Box sheet {
       map_x + inset, map_y + inset, map_x + side - inset, map_y + side - inset
     };
-    const points_t edge = 1.0f * u::pt;
+    const points_t edge = 1.5f * u::pt;
     constexpr std::size_t max_group_lines = 5;
-    // Placing a label is scored by what it covers; the cheapest wins.
     const float nowhere = 1e9f;
     std::vector<Box> set;
     for (const auto& group : groups) {
@@ -1167,7 +1403,7 @@ namespace moppe::game {
         clipped ? "+ " + std::to_string (extra) + " more" : std::string ();
       const TextStyle extra_style = style (8.6f * u::pt, muted_ink);
       const bool list = group.size () > 1;
-      const points_t line_height = 11.8f * u::pt;
+      const points_t line_height = 12.0f * u::pt;
       const points_t indent = list ? 11.5f * u::pt : 0.0f * u::pt;
       points_t w = 0.0f * u::pt;
       for (std::size_t idx = 0; idx < shown; ++idx) {
@@ -1184,7 +1420,7 @@ namespace moppe::game {
       const points_t h =
         line_height * static_cast<float> (line_count) - 1.0f * u::pt;
       const points_t far = 1e9f * u::pt;
-      const points_t reach = 5.0f * u::pt;
+      const points_t reach = 5.5f * u::pt;
       Box around { far, far, -far, -far };
       for (std::size_t i : group)
         around = { std::min (around[0], placed[i].x - reach),
@@ -1197,10 +1433,10 @@ namespace moppe::game {
       float cost = nowhere;
       Box best {};
       int ring_used = 0;
-      for (int ring = 0; ring < 3; ++ring) {
+      for (int ring = 0; ring < 4; ++ring) {
         const points_t d =
-          3.5f * u::pt + 16.0f * static_cast<float> (ring) * u::pt;
-        const points_t c = 0.7f * d + 1.0f * u::pt;
+          4.0f * u::pt + 16.0f * static_cast<float> (ring) * u::pt;
+        const points_t c = 0.72f * d + 1.0f * u::pt;
         const std::array<std::pair<points_t, points_t>, 8> corners { {
           { around[2] + d, cy - 0.5f * h },
           { around[0] - d - w, cy - 0.5f * h },
@@ -1229,11 +1465,11 @@ namespace moppe::game {
               here += 1000.0f;
           for (const Top& top : tops)
             if (meets (box,
-                       { top.x - 2.0f * u::pt,
-                         top.y - 2.0f * u::pt,
-                         top.x + 24.0f * u::pt,
-                         top.y + 5.0f * u::pt }))
-              here += 30.0f;
+                       { top.x - 4.0f * u::pt,
+                         top.y - 4.0f * u::pt,
+                         top.x + 26.0f * u::pt,
+                         top.y + 6.0f * u::pt }))
+              here += 35.0f;
           if (here < cost) {
             cost = here;
             best = box;
@@ -1241,14 +1477,12 @@ namespace moppe::game {
           }
         }
       }
-      if (cost >= nowhere ||
-          (cost >= 1000.0f && rank (*placed[group.front ()].mark) >= 4))
+      // Strictly avoid drawing any label over another placed label.
+      if (cost >= nowhere || cost >= 1000.0f)
         continue;
       set.push_back (best);
 
       if (ring_used > 0) {
-        // The leader: from the edge of the marks to the nearest point of
-        // the label.
         const points_t lx = std::clamp (cx, best[0], best[2]);
         const points_t ly = std::clamp (cy, best[1], best[3]);
         const points_t dx = lx - cx, dy = ly - cy;
@@ -1256,14 +1490,13 @@ namespace moppe::game {
         const points_t r =
           0.5f * std::max (around[2] - around[0], around[3] - around[1]) +
           1.5f * u::pt;
-        set_ink (dl, map_paper, 0.85f * opacity[one]);
+        set_ink (dl, map_paper, 0.88f * opacity[one]);
         line (dl, cx + dx / n * r, cy + dy / n * r, lx, ly, 2.2f * u::pt);
         set_ink (dl, map_ink, 0.78f * opacity[one]);
         line (dl, cx + dx / n * r, cy + dy / n * r, lx, ly, 0.75f * u::pt);
       }
-      // Set toward the marks: flush right when the label is to their left.
       const bool right = best[2] <= around[0] + 0.5f * u::pt;
-      points_t baseline = best[1] + 1.0f * u::pt + 8.6f * u::pt;
+      points_t baseline = best[1] + edge + 8.6f * u::pt;
       for (std::size_t idx = 0; idx < shown; ++idx) {
         const std::size_t i = group[idx];
         const Mark& mark = *placed[i].mark;
@@ -1277,25 +1510,21 @@ namespace moppe::game {
         if (right)
           label (text,
                  *font,
-                 best[2] - 1.0f * u::pt - indent,
+                 best[2] - edge - indent,
                  baseline,
                  mark.name,
                  words,
                  TextAlign::Right);
         else
-          label (text,
-                 *font,
-                 best[0] + 1.0f * u::pt + indent,
-                 baseline,
-                 mark.name,
-                 words);
+          label (
+            text, *font, best[0] + edge + indent, baseline, mark.name, words);
         baseline += line_height;
       }
       if (clipped) {
         if (right)
           label (text,
                  *font,
-                 best[2] - 1.0f * u::pt - indent,
+                 best[2] - edge - indent,
                  baseline,
                  extra_words,
                  extra_style,
@@ -1303,30 +1532,78 @@ namespace moppe::game {
         else
           label (text,
                  *font,
-                 best[0] + 1.0f * u::pt + indent,
+                 best[0] + edge + indent,
                  baseline,
                  extra_words,
                  extra_style);
       }
     }
 
-    // The heights of tops, where they are clear of the names and marks.
+    // Summit heights, strictly non-overlapping with place names, symbols, and
+    // each other.
+    const TextStyle top_style = style (9.2f * u::pt, height_ink);
     for (const Top& top : tops) {
+      const points_t tw = font->measure (top.words, top_style) * u::pt;
       const Box box { top.x + 3.5f * u::pt,
                       top.y - 6.0f * u::pt,
-                      top.x + 24.0f * u::pt,
+                      top.x + 6.0f * u::pt + tw,
                       top.y + 4.5f * u::pt };
-      if (std::ranges::any_of (set,
+      if (box[2] > sheet[2] ||
+          std::ranges::any_of (set,
                                [&] (const Box& b) { return meets (box, b); }) ||
           std::ranges::any_of (symbols,
                                [&] (const Box& b) { return meets (box, b); }))
         continue;
+      set.push_back (box);
       label (text,
              *font,
-             top.x + 4.5f * u::pt,
+             top.x + 4.8f * u::pt,
              top.y + 3.0f * u::pt,
              top.words,
-             style (9.4f * u::pt, height_ink));
+             top_style);
+    }
+
+    // Inline index-contour elevation numerals on zoomed topographic sheets.
+    if (!contour_labels.empty ()) {
+      const TextStyle cl_land =
+        style (7.8f * u::pt, DisplayColor (0.435f, 0.275f, 0.160f));
+      const TextStyle cl_snow =
+        style (7.8f * u::pt, DisplayColor (0.230f, 0.485f, 0.755f));
+      std::vector<std::pair<points_t, points_t>> placed_cl;
+      for (const ContourLabel& cl : contour_labels) {
+        if (placed_cl.size () >= 18)
+          break;
+        points_t x {}, y {};
+        if (!place (cl.position.point_for (terrain::torus_plan_origin,
+                                           m_sheet.period),
+                    x,
+                    y))
+          continue;
+        if (x < map_x + 24.0f * u::pt || x > map_x + side - 24.0f * u::pt ||
+            y < map_y + 18.0f * u::pt || y > map_y + side - 18.0f * u::pt)
+          continue;
+        const bool crowded =
+          std::ranges::any_of (placed_cl, [&] (const auto& p) {
+            return hypot (x - p.first, y - p.second) < 76.0f * u::pt;
+          });
+        if (crowded)
+          continue;
+        const std::string words = std::to_string (cl.metres);
+        const TextStyle& st = cl.on_snow ? cl_snow : cl_land;
+        const points_t tw = font->measure (words, st) * u::pt;
+        const Box box { x - 0.5f * tw - 3.0f * u::pt,
+                        y - 6.0f * u::pt,
+                        x + 0.5f * tw + 3.0f * u::pt,
+                        y + 5.0f * u::pt };
+        if (std::ranges::any_of (
+              set, [&] (const Box& b) { return meets (box, b); }) ||
+            std::ranges::any_of (symbols,
+                                 [&] (const Box& b) { return meets (box, b); }))
+          continue;
+        set.push_back (box);
+        placed_cl.emplace_back (x, y);
+        label (text, *font, x, y + 2.8f * u::pt, words, st, TextAlign::Center);
+      }
     }
 
     // ---- Survey sheet footer: title, colophon, legend, scale & compass ----
@@ -1346,6 +1623,8 @@ namespace moppe::game {
                   sheet_tag,
                   style (7.8f * u::pt, muted_ink, 0.14f * proportion[one]));
 
+    const terrain::ElevationChange shown_interval =
+      MapContourCache::interval_for_span (span, m_sheet.highest_above_sea);
     const std::string size_words =
       distance_words (period_x) == distance_words (period_z)
         ? std::to_string (across_km) + " × " + distance_words (period_z)
@@ -1355,9 +1634,9 @@ namespace moppe::game {
                 points_value (sub_y),
                 size_words + "  ·  contours " +
                   std::to_string (static_cast<int> (
-                    m_sheet.contour_interval.numerical_value_in (u::m))) +
-                  " m  ·  right-click to teleport",
-                style (8.9f * u::pt, muted_ink));
+                    shown_interval.numerical_value_in (u::m))) +
+                  " m  ·  scroll zoom · drag pan · right-click teleport",
+                style (8.7f * u::pt, muted_ink));
 
     // Compact horizontal map key in the lower-left footer margin.
     if (side >= 420.0f * u::pt) {
@@ -1370,31 +1649,31 @@ namespace moppe::game {
         kx += font->measure (name, key_style) * u::pt + 12.0f * u::pt;
       };
       // Road swatch.
-      set_ink (dl, DisplayColor (0.215f, 0.180f, 0.150f), solid);
+      set_ink (dl, DisplayColor (0.235f, 0.195f, 0.160f), solid);
       line (dl, kx, ky, kx + 14.0f * u::pt, ky, 3.0f * u::pt);
-      set_ink (dl, DisplayColor (0.935f, 0.825f, 0.560f), solid);
+      set_ink (dl, DisplayColor (0.985f, 0.885f, 0.615f), solid);
       line (dl, kx + 0.5f * u::pt, ky, kx + 13.5f * u::pt, ky, 1.8f * u::pt);
       kx += 18.0f * u::pt;
       advance_key ("Road");
       // Trail swatch.
-      set_ink (dl, DisplayColor (0.805f, 0.145f, 0.115f), solid);
+      set_ink (dl, DisplayColor (0.825f, 0.140f, 0.115f), solid);
       line (dl, kx, ky, kx + 4.5f * u::pt, ky, 1.5f * u::pt);
       line (dl, kx + 7.5f * u::pt, ky, kx + 12.0f * u::pt, ky, 1.5f * u::pt);
       kx += 16.0f * u::pt;
       advance_key ("Trail");
       // River swatch.
-      set_ink (dl, DisplayColor (0.125f, 0.385f, 0.700f), solid);
+      set_ink (dl, DisplayColor (0.150f, 0.495f, 0.835f), solid);
       line (dl, kx, ky, kx + 12.0f * u::pt, ky, 1.6f * u::pt);
       kx += 16.0f * u::pt;
       advance_key ("River");
       // Building swatch.
-      set_ink (dl, DisplayColor (0.440f, 0.165f, 0.120f), solid);
+      set_ink (dl, DisplayColor (0.535f, 0.185f, 0.135f), solid);
       box (dl, kx, ky - 2.2f * u::pt, kx + 5.8f * u::pt, ky + 2.2f * u::pt);
       kx += 9.5f * u::pt;
       advance_key ("Building");
       // Peak sanctuary swatch.
       const points_t sx = kx + 3.0f * u::pt;
-      set_ink (dl, DisplayColor (0.560f, 0.120f, 0.160f), solid);
+      set_ink (dl, DisplayColor (0.605f, 0.120f, 0.160f), solid);
       line (dl,
             sx,
             ky - 3.0f * u::pt,
@@ -1452,7 +1731,6 @@ namespace moppe::game {
          bar_y + bar_h + bar_edge);
     set_ink (dl, map_paper, solid);
     box (dl, bar_left, bar_y, bar_right, bar_y + bar_h);
-    // Alternating two-row checkerboard scale segments.
     set_ink (dl, map_ink, solid);
     box (dl, bar_left, bar_y, bar_q, bar_half_y);
     box (dl, bar_q, bar_half_y, bar_mid, bar_y + bar_h);
@@ -1480,38 +1758,56 @@ namespace moppe::game {
     // Engraved 8-point compass rose on the right.
     draw_compass_rose (dl, text, font, rose_x, rose_y, 11.5f * u::pt);
 
-    // Subtle cartographic target crosshair under the pointer when hovering
-    // inside the map neatline.
+    // Delicate cartographic target crosshair + archival parchment readout pill
+    // under the pointer when actively hovering inside the neatline.
     if (hover && hover->x >= map_x && hover->x <= map_x + side &&
         hover->y >= map_y && hover->y <= map_y + side) {
       const points_t hx = hover->x;
       const points_t hy = hover->y;
       const points_t gap = 4.5f * u::pt;
-      const points_t arm = 12.5f * u::pt;
-      const DisplayColor target_ink (0.76f, 0.14f, 0.10f);
-      set_ink (dl, map_paper, 0.85f * opacity[one]);
-      line (dl, hx - arm, hy, hx - gap, hy, 2.6f * u::pt);
-      line (dl, hx + gap, hy, hx + arm, hy, 2.6f * u::pt);
-      line (dl, hx, hy - arm, hx, hy - gap, 2.6f * u::pt);
-      line (dl, hx, hy + gap, hx, hy + arm, 2.6f * u::pt);
+      const points_t arm = 11.5f * u::pt;
+      const DisplayColor target_ink (0.72f, 0.14f, 0.11f);
+      set_ink (dl, map_paper, 0.88f * opacity[one]);
+      line (dl, hx - arm, hy, hx - gap, hy, 2.4f * u::pt);
+      line (dl, hx + gap, hy, hx + arm, hy, 2.4f * u::pt);
+      line (dl, hx, hy - arm, hx, hy - gap, 2.4f * u::pt);
+      line (dl, hx, hy + gap, hx, hy + arm, 2.4f * u::pt);
       set_ink (dl, target_ink, 0.95f * opacity[one]);
-      line (dl, hx - arm, hy, hx - gap, hy, 1.2f * u::pt);
-      line (dl, hx + gap, hy, hx + arm, hy, 1.2f * u::pt);
-      line (dl, hx, hy - arm, hx, hy - gap, 1.2f * u::pt);
-      line (dl, hx, hy + gap, hx, hy + arm, 1.2f * u::pt);
-      disc (dl, hx, hy, 1.8f * u::pt);
+      line (dl, hx - arm, hy, hx - gap, hy, 1.05f * u::pt);
+      line (dl, hx + gap, hy, hx + arm, hy, 1.05f * u::pt);
+      line (dl, hx, hy - arm, hx, hy - gap, 1.05f * u::pt);
+      line (dl, hx, hy + gap, hx, hy + arm, 1.05f * u::pt);
+      disc (dl, hx, hy, 1.5f * u::pt);
       if (font && !hover->note.empty ()) {
-        const bool flip_left = hx > map_x + side - 90.0f * u::pt;
-        const points_t lx = flip_left ? hx - 12.0f * u::pt : hx + 12.0f * u::pt;
-        const points_t ly =
-          hy < map_y + 22.0f * u::pt ? hy + 16.0f * u::pt : hy - 9.0f * u::pt;
-        label (text,
-               *font,
-               lx,
-               ly,
-               hover->note,
-               style (10.0f * u::pt, target_ink),
-               flip_left ? TextAlign::Right : TextAlign::Left);
+        const TextStyle pill_style = style (9.2f * u::pt, map_ink);
+        const points_t tw = font->measure (hover->note, pill_style) * u::pt;
+        const points_t pad_x = 7.0f * u::pt;
+        const points_t pill_h = 18.0f * u::pt;
+        const points_t pill_w = tw + 2.0f * pad_x;
+        const bool flip_left =
+          hx + 14.0f * u::pt + pill_w > map_x + side - 6.0f * u::pt;
+        const points_t px0 = flip_left ? std::max (map_x + 6.0f * u::pt,
+                                                   hx - 12.0f * u::pt - pill_w)
+                                       : hx + 12.0f * u::pt;
+        const points_t py0 = hy < map_y + 28.0f * u::pt
+                               ? hy + 10.0f * u::pt
+                               : hy - pill_h - 8.0f * u::pt;
+        set_ink (dl, map_ink, 0.22f * opacity[one]);
+        box (dl,
+             px0 + 1.5f * u::pt,
+             py0 + 2.0f * u::pt,
+             px0 + pill_w + 1.5f * u::pt,
+             py0 + pill_h + 2.0f * u::pt);
+        set_ink (dl, map_paper, 0.95f * opacity[one]);
+        box (dl, px0, py0, px0 + pill_w, py0 + pill_h);
+        set_ink (dl, paper_trim, 0.90f * opacity[one]);
+        frame_rect (px0, py0, px0 + pill_w, py0 + pill_h, 0.75f * u::pt);
+        font->draw (text,
+                    points_value (px0 + pad_x),
+                    points_value (py0 + 12.4f * u::pt),
+                    hover->note,
+                    pill_style,
+                    TextAlign::Left);
       }
     }
 
@@ -1519,5 +1815,18 @@ namespace moppe::game {
     dl.lit (true);
     dl.fogged (true);
     dl.color (1, 1, 1, 1);
+  }
+
+  void MapSheet::draw (render::DrawList& dl,
+                       render::TextList& text,
+                       const render::Font* font,
+                       std::span<const Mark> marks,
+                       const std::string& title,
+                       points_t width,
+                       points_t height,
+                       const std::optional<Hover>& hover) const {
+    if (!draw_base (dl, marks, width, height))
+      return;
+    draw_overlay (dl, text, font, marks, {}, title, width, height, hover);
   }
 }

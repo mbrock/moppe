@@ -120,6 +120,7 @@ namespace moppe::nhal::world {
     void apply_underwater (const render::UnderwaterParams& params) override;
     void apply_motion_blur (float strength) override;
     void draw_hud_text (const render::TextList& text) override;
+    void draw_hud_curves (const render::CurveList& curves) override;
     void draw_hud (const render::DrawList& list) override;
     void request_screenshot (const std::string& path) override;
     void request_frame (

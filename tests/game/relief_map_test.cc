@@ -1,11 +1,16 @@
 #include <moppe/game/generated_world.hh>
+#include <moppe/game/map_sheet.hh>
+#include <moppe/game/map_vectors.hh>
 #include <moppe/game/relief_map.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/render/texture_mips.hh>
 #include <moppe/terrain/river.hh>
 #include <moppe/terrain/world_recipe.hh>
 
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
+#include <cmath>
 #include <cstdint>
 
 using namespace moppe;
@@ -217,4 +222,152 @@ MOPPE_TEST (relief_map_paints_structure_footprints_deterministically) {
   // The tarmac runway west of centre darkens the ground there too.
   const std::size_t rw = (64u * 128u + 32u) * 4u;
   MOPPE_CHECK (built.rgba[rw + 1] < plain.rgba[rw + 1]);
+}
+
+MOPPE_TEST (map_contour_cache_extracts_analytic_beziers_on_hill) {
+  // Verify adaptive contour intervals across zoom spans.
+  MOPPE_CHECK (game::MapContourCache::interval_for_span (
+                 700.0f * u::m, 400.0f * u::m) == 5.0f * u::m);
+  MOPPE_CHECK (game::MapContourCache::interval_for_span (
+                 1800.0f * u::m, 400.0f * u::m) == 10.0f * u::m);
+  MOPPE_CHECK (game::MapContourCache::interval_for_span (
+                 5000.0f * u::m, 400.0f * u::m) == 20.0f * u::m);
+  MOPPE_CHECK (game::MapContourCache::interval_for_span (
+                 20000.0f * u::m, 1400.0f * u::m) == 25.0f * u::m);
+
+  // Smooth Gaussian hill rising 140 m above sea level with dry water sheet.
+  const meters_t side = 2000.0f * u::m;
+  const terrain::TerrainDomain domain (64, 64, side / 64.0f, side / 64.0f);
+  map::SurfaceGeometry surface (domain);
+  terrain::WaterSheets water (domain);
+  auto& elev = spatial::get<terrain::surface_elevation> (surface);
+  auto& w_elev = spatial::get<terrain::surface_elevation> (water);
+  const terrain::SurfaceElevation sea =
+    terrain::surface_elevation_point (50.0f * u::m);
+  for (std::size_t z = 0; z < 64; ++z) {
+    for (std::size_t x = 0; x < 64; ++x) {
+      const float dx = (static_cast<float> (x) - 32.0f) / 14.0f;
+      const float dz = (static_cast<float> (z) - 32.0f) / 14.0f;
+      const float h = 50.0f + 140.0f * std::exp (-(dx * dx + dz * dz));
+      const std::size_t idx = z * 64 + x;
+      elev[idx] = terrain::surface_elevation_point (h * u::m);
+      w_elev[idx] = elev[idx];
+    }
+  }
+  const terrain::WaterView water_view (&water);
+
+  game::MapViewTransform view {};
+  view.center = plan_position (1000.0f * u::m, 1000.0f * u::m);
+  view.period = plan_extent (side, side);
+  view.span_x = 1800.0f * u::m;
+  view.span_z = 1800.0f * u::m;
+  view.screen_cx = 400.0f * u::pt;
+  view.screen_cy = 400.0f * u::pt;
+  const auto scale = (600.0f * u::pt) / view.span_x;
+  view.right_x = scale;
+  view.down_z = scale;
+  view.scale = scale;
+  view.clip = render::CurveClip::rect (100.0f, 100.0f, 700.0f, 700.0f);
+
+  game::MapContourCache cache;
+  render::CurveList curves;
+  std::vector<game::ContourLabel> labels;
+  cache.emit (curves, labels, view, surface, water_view, sea, 140.0f * u::m);
+  MOPPE_CHECK (!curves.empty ());
+  MOPPE_CHECK (!labels.empty ());
+  // Re-emitting at the same view hits the cache and emits identical curves.
+  render::CurveList curves_cached;
+  std::vector<game::ContourLabel> labels_cached;
+  cache.emit (curves_cached,
+              labels_cached,
+              view,
+              surface,
+              water_view,
+              sea,
+              140.0f * u::m);
+  MOPPE_CHECK (curves_cached.size () == curves.size ());
+  MOPPE_CHECK (labels_cached.size () == labels.size ());
+}
+
+MOPPE_TEST (map_sheet_zoom_pan_and_waypoint_controls) {
+  test::RecordingRenderer renderer;
+  game::MapSheet sheet;
+  game::ReliefMap data;
+  data.size = 16;
+  data.rgba.assign (16u * 16u * 4u, 255u);
+  data.period = plan_extent (10000.0f * u::m, 10000.0f * u::m);
+  data.highest_above_sea = 300.0f * u::m;
+  sheet.set (renderer, std::move (data));
+  sheet.show (game::MapSheet::View::Whole);
+
+  const position_t ref = position (Vec3 (5000.0f, 0.0f, 5000.0f));
+  const points_t w = 1280.0f * u::pt;
+  const points_t h = 800.0f * u::pt;
+  const auto [c0, span0] =
+    sheet.active_region (plan_position (5000.0f * u::m, 5000.0f * u::m));
+  MOPPE_CHECK (span0 == 1800.0f * u::m);
+  (void)c0;
+
+  // Zooming in around screen centre reduces the active region span.
+  sheet.zoom_at (w * 0.5f, h * 0.5f, w, h, ref, 3.0f);
+  const auto [c1, span1] =
+    sheet.active_region (plan_position (5000.0f * u::m, 5000.0f * u::m));
+  MOPPE_CHECK (span1 < 10000.0f * u::m);
+  MOPPE_CHECK (span1 >= 500.0f * u::m);
+
+  // Panning shifts the active center smoothly.
+  sheet.pan_by (80.0f * u::pt, -40.0f * u::pt, w, h, ref);
+  const auto [c2, span2] =
+    sheet.active_region (plan_position (5000.0f * u::m, 5000.0f * u::m));
+  MOPPE_CHECK (span2 == span1);
+  MOPPE_CHECK (x_of (c2) != x_of (c1) || z_of (c2) != z_of (c1));
+
+  // Waypoint sets, moves on distant click, and clears on nearby click.
+  MOPPE_CHECK (!sheet.waypoint ().has_value ());
+  sheet.toggle_waypoint (plan_position (2000.0f * u::m, 3000.0f * u::m),
+                         150.0f * u::m);
+  MOPPE_CHECK (sheet.waypoint ().has_value ());
+  sheet.toggle_waypoint (plan_position (4000.0f * u::m, 3000.0f * u::m),
+                         150.0f * u::m);
+  MOPPE_CHECK (sheet.waypoint ().has_value ());
+  MOPPE_CHECK (x_of (*sheet.waypoint ()) == 4000.0f * u::m);
+  sheet.toggle_waypoint (plan_position (4050.0f * u::m, 3000.0f * u::m),
+                         150.0f * u::m);
+  MOPPE_CHECK (!sheet.waypoint ().has_value ());
+}
+
+MOPPE_TEST (texture_mips_srgb_lut_and_fast_even_path) {
+  // 4x4 checkerboard of black (0) and white (255): linear average is 0.5,
+  // which encodes in sRGB to ~188 (not linear 128).
+  std::vector<std::uint8_t> even_src (4u * 4u * 4u, 255u);
+  for (std::uint32_t y = 0; y < 4; ++y) {
+    for (std::uint32_t x = 0; x < 4; ++x) {
+      const std::uint8_t v = ((x + y) & 1u) ? 255u : 0u;
+      const std::size_t i = (y * 4u + x) * 4u;
+      even_src[i + 0] = v;
+      even_src[i + 1] = v;
+      even_src[i + 2] = v;
+      even_src[i + 3] = 255u;
+    }
+  }
+  const render::RgbaMipChain srgb_mips =
+    render::build_rgba_mips (4, 4, even_src, true);
+  MOPPE_CHECK (srgb_mips.size () == 2u);
+  MOPPE_CHECK (srgb_mips[0].size () == 2u * 2u * 4u);
+  MOPPE_CHECK (srgb_mips[1].size () == 1u * 1u * 4u);
+  MOPPE_CHECK (srgb_mips[0][0] >= 186u && srgb_mips[0][0] <= 190u);
+  MOPPE_CHECK (srgb_mips[1][0] >= 186u && srgb_mips[1][0] <= 190u);
+
+  const render::RgbaMipChain lin_mips =
+    render::build_rgba_mips (4, 4, even_src, false);
+  MOPPE_CHECK (lin_mips[0][0] >= 127u && lin_mips[0][0] <= 128u);
+
+  // Odd dimensions also produce a full mip chain cleanly.
+  std::vector<std::uint8_t> odd_src (5u * 3u * 4u, 200u);
+  const render::RgbaMipChain odd_mips =
+    render::build_rgba_mips (5, 3, odd_src, true);
+  MOPPE_CHECK (odd_mips.size () == 2u);
+  MOPPE_CHECK (odd_mips[0].size () == 2u * 1u * 4u);
+  MOPPE_CHECK (odd_mips[1].size () == 1u * 1u * 4u);
+  MOPPE_CHECK (odd_mips[0][0] >= 199u && odd_mips[0][0] <= 201u);
 }

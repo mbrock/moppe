@@ -660,6 +660,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/customizer.cc
   moppe/game/hud.cc
   moppe/game/map_sheet.cc
+  moppe/game/map_vectors.cc
   moppe/game/forest.cc
   moppe/game/boulders.cc
   moppe/game/river_stones.cc

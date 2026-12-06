@@ -87,6 +87,8 @@ namespace moppe::game {
     // Latest pointer position in display points (for the unfolded map's hover
     // target crosshair and right-click teleport).
     std::optional<std::pair<points_t, points_t>> map_pointer;
+    bool map_dragging = false;
+    points_t map_drag_travel = 0.0f * u::pt;
     // Esc in play has asked whether to quit (Hud::draw_quit_question).
     bool quit_asked = false;
     // ` in play has opened the cheat menu (Hud::draw_cheat_menu), with
@@ -102,12 +104,16 @@ namespace moppe::game {
     // too.
     render::DrawList dl;
     render::TextList text;
+    render::CurveList curves;
 
   private:
 #ifndef __EMSCRIPTEN__
     std::future<MapSheet::LocalPicture> m_local_paint;
     plan_position_t m_paint_center = plan_position (0.0f, 0.0f);
+    meters_t m_paint_span = 0.0f * u::m;
 #endif
+    MapContourCache m_contours;
+    MapStructures m_map_structures;
 
     static HudState hud_state_for (const FrameHud& reading);
 
@@ -159,7 +165,7 @@ namespace moppe::game {
                         points_t height);
 
     // What there is to find on the map, the walker first.
-    static std::vector<MapSheet::Mark> map_marks (const HudWorld& w);
+    std::vector<MapSheet::Mark> map_marks (const HudWorld& w) const;
 
     // The chart in the HUD's corner: the map sheet round the subject,
     // turned to the way the camera looks, with the marks on it.

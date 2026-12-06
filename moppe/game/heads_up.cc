@@ -19,6 +19,8 @@
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
 
+#include <numbers>
+
 namespace moppe::game {
   namespace {
     // Where the other player is: on foot, in the air, or in the machine
@@ -1244,7 +1246,16 @@ namespace moppe::game {
     const int limit = 4096;
 #endif
     const int size = std::min (limit, 2 * world.recipe ().resolution ());
-    const MapStructures structures = collect_map_structures (places, base);
+    m_map_structures = collect_map_structures (places, base);
+    m_contours.clear ();
+    // Analytic GPU Béziers draw roads, rivers, trails, sightlines, buildings,
+    // and grid at native display resolution; bake pure luminous relief, water,
+    // and whole-world contours into the base sheet.
+    const ReliefMapOptions base_opts {
+      .include_vectors = false,
+      .include_contours = true,
+      .include_grid = false,
+    };
     map.set (r,
              paint_relief_map (
                world.surface (),
@@ -1255,10 +1266,11 @@ namespace moppe::game {
                world.roads (),
                terrain::surface_elevation_point (world.params ().water_level),
                size,
-               &structures));
+               &m_map_structures,
+               base_opts));
   }
 
-  std::vector<MapSheet::Mark> HeadsUp::map_marks (const HudWorld& w) {
+  std::vector<MapSheet::Mark> HeadsUp::map_marks (const HudWorld& w) const {
     using Mark = MapSheet::Mark;
     const DisplayColor dark (0.09f, 0.09f, 0.10f);
     const auto on_map = [&] (const position_t& at) {
@@ -1286,6 +1298,12 @@ namespace moppe::game {
                        .heading = w.session.subject_heading (),
                        .colour = dark,
                        .name = "" });
+    if (const auto& wp = map.waypoint ()) {
+      marks.push_back ({ .kind = Mark::Kind::Waypoint,
+                         .position = on_map (at_height (*wp, 0.0f * u::m)),
+                         .colour = DisplayColor (0.76f, 0.14f, 0.11f),
+                         .name = "waypoint" });
+    }
     const std::uint64_t my_id = w.company.link ? w.company.link->player () : 0;
     const bool single_peer = w.company.peers.size () <= 1;
     for (const RemotePeer& peer : w.company.peers) {
@@ -1499,7 +1517,10 @@ namespace moppe::game {
 #ifndef __EMSCRIPTEN__
     // Releasing an async future joins the painter before its borrows expire.
     m_local_paint = {};
+    m_paint_span = 0.0f * u::m;
 #endif
+    m_contours.clear ();
+    m_map_structures = {};
     map.forget ();
   }
 
@@ -1511,12 +1532,16 @@ namespace moppe::game {
     const plan_extent_t period = map.period ();
     const meters_t period_x = plan_value (period).x () * u::m;
     const meters_t period_z = plan_value (period).z () * u::m;
+    const auto [focus_center, focus_span] = map.active_region (subject);
     constexpr meters_t large_world_threshold = 15000.0f * u::m;
-    if (std::max (period_x, period_z) <= large_world_threshold)
+    const bool zoomed_open =
+      map.open () && focus_span < 0.75f * std::min (period_x, period_z);
+    if (std::max (period_x, period_z) <= large_world_threshold && !zoomed_open)
       return;
 
-    constexpr meters_t local_span = 2800.0f * u::m;
-    constexpr meters_t recenter_limit = 350.0f * u::m;
+    const meters_t local_span =
+      std::clamp (focus_span * 1.55f, 1600.0f * u::m, 5600.0f * u::m);
+    const meters_t recenter_limit = 0.14f * local_span;
     const auto wrap_delta = [] (meters_t d, meters_t p) {
       d -= p * std::floor ((d / p).numerical_value_in (one));
       if (d > 0.5f * p)
@@ -1528,15 +1553,20 @@ namespace moppe::game {
       if (m_local_paint.wait_for (std::chrono::seconds (0)) !=
           std::future_status::ready)
         return;
-      map.set_local (r, m_local_paint.get (), m_paint_center, local_span);
+      map.set_local (r, m_local_paint.get (), m_paint_center, m_paint_span);
     }
 #endif
+    const bool span_mismatch = map.local_span () <= 0.0f * u::m ||
+                               map.local_span () < focus_span * 1.04f ||
+                               map.local_span () > local_span * 1.85f;
     const bool needs_bake =
-      !map.local_picture () || map.local_span () <= 0.0f * u::m ||
-      mp_units::abs (wrap_delta (x_of (subject) - x_of (map.local_center ()),
-                                 period_x)) > recenter_limit ||
-      mp_units::abs (wrap_delta (z_of (subject) - z_of (map.local_center ()),
-                                 period_z)) > recenter_limit;
+      !map.local_picture () || span_mismatch ||
+      mp_units::abs (wrap_delta (
+        x_of (focus_center) - x_of (map.local_center ()), period_x)) >
+        recenter_limit ||
+      mp_units::abs (wrap_delta (
+        z_of (focus_center) - z_of (map.local_center ()), period_z)) >
+        recenter_limit;
     if (!needs_bake)
       return;
 
@@ -1544,18 +1574,50 @@ namespace moppe::game {
 #ifdef __EMSCRIPTEN__
     constexpr int local_size = 512;
 #else
-    constexpr int local_size = 768;
+    constexpr int local_size = 1024;
 #endif
     const terrain::FineTerrainCache* fine =
       mov::attached_refinement (w.world.surface ());
     auto paint = [&world = w.world,
                   fine,
-                  subject,
+                  focus_center,
                   highest = map.highest_above_sea (),
-                  structures = collect_map_structures (&w.places, w.base),
                   local_span] {
       const auto forest = [&world] (plan_position_t at) {
         return world.reading<map::forest_cover> (at_height (at, 0.0f * u::m));
+      };
+      // Live ecological readings from resident PlayFields so zoomed sheets in
+      // 80x80 km worlds carry the same birch, spruce, bog, heather, lichen,
+      // pasture, and snowfield richness as the whole-world sheet.
+      const MapEcologySampler ecology = [&world] (plan_position_t at) {
+        const position_t p = at_height (at, 0.0f * u::m);
+        const auto share_of = [] (auto q) {
+          return q.numerical_value_in (one) * proportion[one];
+        };
+        return MapEcologySample {
+          .forest = world.reading<map::forest_cover> (p),
+          .spruce = share_of (world.reading<map::spruce_abundance> (p)),
+          .pine = share_of (world.reading<map::pine_abundance> (p)),
+          .birch = share_of (world.reading<map::birch_abundance> (p)),
+          .fell_birch =
+            share_of (world.reading<map::mountain_birch_abundance> (p)),
+          .dwarf_birch =
+            share_of (world.reading<map::dwarf_birch_abundance> (p)),
+          .sphagnum = share_of (world.reading<map::sphagnum_abundance> (p)),
+          .lichen = share_of (world.reading<map::lichen_abundance> (p)),
+          .grazing = share_of (world.reading<map::grazing_pressure> (p)),
+          .erosion = share_of (world.reading<map::erosion_exposure> (p)),
+          .wetness = share_of (world.reading<map::surface_moisture> (p)),
+          .snow_support = share_of (world.reading<map::snow_support> (p)),
+          .burn = share_of (world.reading<map::burn_recency> (p)),
+        };
+      };
+      // Pure luminous relief & water base: contours, rivers, roads, trails,
+      // and grid are rendered analytically on the GPU at Retina sharpness.
+      const ReliefMapOptions local_opts {
+        .include_vectors = false,
+        .include_contours = false,
+        .include_grid = false,
       };
       ReliefMap sheet = paint_relief_region (
         world.surface (),
@@ -1565,20 +1627,23 @@ namespace moppe::game {
         world.trails (),
         world.roads (),
         terrain::surface_elevation_point (world.params ().water_level),
-        subject,
+        focus_center,
         local_span,
         local_size,
         highest,
         fine,
-        &structures);
+        nullptr,
+        local_opts,
+        &ecology);
       auto mips =
         render::build_rgba_mips (sheet.size, sheet.size, sheet.rgba, true);
       return MapSheet::LocalPicture { std::move (sheet), std::move (mips) };
     };
 #ifdef __EMSCRIPTEN__
-    map.set_local (r, paint (), subject, local_span);
+    map.set_local (r, paint (), focus_center, local_span);
 #else
-    m_paint_center = subject;
+    m_paint_center = focus_center;
+    m_paint_span = local_span;
     m_local_paint = std::async (std::launch::async, std::move (paint));
 #endif
   }
@@ -1613,13 +1678,14 @@ namespace moppe::game {
           chart.pin_count >= static_cast<int> (chart.pins.size ()))
         continue;
       Pin& pin = chart.pins[chart.pin_count++];
-      pin.kind = mark.kind == Kind::Companion ? Pin::Kind::Companion
-                 : mark.kind == Kind::Bike    ? Pin::Kind::Bike
-                 : mark.kind == Kind::Camp    ? Pin::Kind::Camp
-                 : mark.kind == Kind::Place   ? Pin::Kind::Place
-                 : mark.kind == Kind::Bus     ? Pin::Kind::Bus
-                 : mark.kind == Kind::BusStop ? Pin::Kind::BusStop
-                                              : Pin::Kind::Machine;
+      pin.kind = mark.kind == Kind::Companion  ? Pin::Kind::Companion
+                 : mark.kind == Kind::Waypoint ? Pin::Kind::Camp
+                 : mark.kind == Kind::Bike     ? Pin::Kind::Bike
+                 : mark.kind == Kind::Camp     ? Pin::Kind::Camp
+                 : mark.kind == Kind::Place    ? Pin::Kind::Place
+                 : mark.kind == Kind::Bus      ? Pin::Kind::Bus
+                 : mark.kind == Kind::BusStop  ? Pin::Kind::BusStop
+                                               : Pin::Kind::Machine;
       pin.place = mark.place;
       pin.position = terrain::plan (mark.position);
       pin.colour = mark.colour;
@@ -1634,10 +1700,11 @@ namespace moppe::game {
       return;
     dl.clear ();
     text.clear ();
+    curves.clear ();
     const platform::Insets safe_insets = platform::safe_insets ();
-    dl.translate (safe_insets.left.numerical_value_in (display_point),
-                  safe_insets.top.numerical_value_in (display_point),
-                  0);
+    const float safe_x = safe_insets.left.numerical_value_in (display_point);
+    const float safe_y = safe_insets.top.numerical_value_in (display_point);
+    dl.translate (safe_x, safe_y, 0);
     const points_t width = static_cast<float> (width_pts) * u::pt;
     const points_t height = static_cast<float> (height_pts) * u::pt;
     const std::vector<MapSheet::Mark> marks = map_marks (w);
@@ -1680,10 +1747,43 @@ namespace moppe::game {
                        wrap_km (x_of (*picked), px_m),
                        wrap_km (z_of (*picked), pz_m));
 
+        // Distance & 8-wind compass bearing from the player.
+        const plan_displacement_t rel = terrain::torus_offset (
+          *picked, plan (w.session.subject_position ()), map.period ());
+        const meters_t dist = length (rel);
+        std::string dist_str;
+        if (dist >= 15.0f * u::m) {
+          static constexpr const char* winds[8] = { "N", "NE", "E", "SE",
+                                                    "S", "SW", "W", "NW" };
+          const float ang =
+            std::atan2 (meters_value (x_of (rel)), -meters_value (z_of (rel)));
+          const int sector =
+            static_cast<int> (std::floor (
+              (ang / (2.0f * std::numbers::pi_v<float>)+1.0f + 0.0625f) *
+              8.0f)) &
+            7;
+          char dbuf[48];
+          if (dist >= 1000.0f * u::m)
+            std::snprintf (dbuf,
+                           sizeof dbuf,
+                           "%.1f km %s",
+                           meters_value (dist) / 1000.0f,
+                           winds[sector]);
+          else
+            std::snprintf (dbuf,
+                           sizeof dbuf,
+                           "%d m %s",
+                           static_cast<int> (std::lround (meters_value (dist))),
+                           winds[sector]);
+          dist_str = dbuf;
+        }
+
         // Identify the closest mark right under the pointer (including parked
         // depot machines when inspecting the local sheet).
+        const auto [_, active_span] =
+          map.active_region (plan (w.session.subject_position ()));
         const meters_t hit_radius =
-          map.view () == MapSheet::View::Near ? 18.0f * u::m : 90.0f * u::m;
+          std::clamp (active_span * 0.011f, 12.0f * u::m, 450.0f * u::m);
         meters_t best_d = hit_radius;
         const char* nearest_name = nullptr;
         const position_t picked_pos = at_height (*picked, 0.0f * u::m);
@@ -1701,23 +1801,66 @@ namespace moppe::game {
 
         std::string elev =
           open_water
-            ? "water  " + std::to_string (depth_m) + " m deep"
-            : (frozen ? "ice  " : "") + std::to_string (above_sea) + " m";
+            ? "water " + std::to_string (depth_m) + " m deep"
+            : (frozen ? "ice " : "") + std::to_string (above_sea) + " m";
         std::string note = nearest_name
                              ? std::string (nearest_name) + "  \u00b7  " + elev
                              : std::string (coord_buf) + "  \u00b7  " + elev;
+        if (!dist_str.empty ())
+          note += "  \u00b7  " + dist_str;
         hover = MapSheet::Hover { .x = hx, .y = hy, .note = std::move (note) };
       }
     }
-    map.draw (dl,
-              text,
-              hud.font (),
-              marks,
-              "MOPPE  \u00b7  SEED " +
-                std::to_string (w.world.recipe ().seed ().value),
-              width,
-              height,
-              hover);
+
+    // Stage 1: Backdrop, archival paper, and luminous relief base texture.
+    const std::optional<MapViewTransform> view =
+      map.draw_base (dl, marks, width, height);
+    if (!view)
+      return;
+    r.draw_hud (dl);
+    dl.clear ();
+    dl.translate (safe_x, safe_y, 0);
+
+    // Stage 2: Analytic GPU quadratic Bézier contours, grid, rivers, roads,
+    // footpaths, dashed trail, and sanctuary sightlines.
+    std::vector<ContourLabel> contour_labels;
+    const terrain::FineTerrainCache* fine =
+      mov::attached_refinement (w.world.surface ());
+    m_contours.emit (
+      curves,
+      contour_labels,
+      *view,
+      w.world.surface (),
+      w.world.water_view (),
+      terrain::surface_elevation_point (w.world.params ().water_level),
+      map.highest_above_sea (),
+      fine);
+    emit_map_curves (
+      curves, *view, w.world.rivers (), w.world.trails (), w.world.roads ());
+    curves.translate (safe_x, safe_y);
+    r.draw_hud_curves (curves);
+
+    // Stage 3: Crisp scale-true structures, sanctuaries, neatline border,
+    // summits, contour figures, symbols, labels, footer, and compass rose.
+    render::DrawState st;
+    st.blend = true;
+    st.depth_test = false;
+    st.depth_write = false;
+    st.cull = false;
+    dl.state (st);
+    dl.lit (false);
+    dl.fogged (false);
+    draw_map_structures (dl, *view, &m_map_structures, w.world.roads ());
+    map.draw_overlay (dl,
+                      text,
+                      hud.font (),
+                      marks,
+                      contour_labels,
+                      "MOPPE  \u00b7  SEED " +
+                        std::to_string (w.world.recipe ().seed ().value),
+                      width,
+                      height,
+                      hover);
   }
 
   Hud::MultiplayerView HeadsUp::multiplayer_view (const HudWorld& w) const {
@@ -1899,6 +2042,28 @@ namespace moppe::game {
           hud.offer ("C", w.phone->open () ? "Close phone" : "Phone");
       }
       hud.draw (dl, text, hud_state, width, height);
+      if (!map.open ()) {
+        if (const auto& chart_view = hud.last_chart_view ()) {
+          // Layer analytic quadratic Bézier rivers, roads, footpaths, and
+          // trails directly over the circular minimap relief before the Slug
+          // compass bezel, pins, and player chevron are drawn on top.
+          r.draw_hud (dl);
+          dl.clear ();
+          dl.translate (
+            in_points (safe_insets.left), in_points (safe_insets.top), 0);
+          curves.clear ();
+          emit_map_curves (curves,
+                           *chart_view,
+                           w.world.rivers (),
+                           w.world.trails (),
+                           w.world.roads (),
+                           false,
+                           false);
+          curves.translate (in_points (safe_insets.left),
+                            in_points (safe_insets.top));
+          r.draw_hud_curves (curves);
+        }
+      }
       if (hud.diagnostics ())
         draw_trail_map (w,
                         dl,

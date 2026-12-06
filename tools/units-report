@@ -78,7 +78,7 @@ BOUNDARIES = (
     # renderer API's plain vertex and colour types and RGBA8 mip filtering.
     ("Matrices & render types",
      ("moppe/gfx/mat4.hh", "moppe/render/types.hh",
-      "moppe/render/texture_mips.*")),
+      "moppe/render/curves.hh", "moppe/render/texture_mips.*")),
     # Glyph outlines, Slug's band and curve buffers, and text layout in
     # font units and points.
     ("Glyphs & text", ("moppe/render/slug.*", "moppe/render/truetype.*",
@@ -147,7 +147,7 @@ AREAS = (
         "moppe/game/disturbance*")),
     ("HUD & map", (
         "moppe/game/hud*", "moppe/game/heads_up*", "moppe/game/relief_map*",
-        "moppe/game/map_sheet*")),
+        "moppe/game/map_sheet*", "moppe/game/map_vectors*")),
     ("Companion / multiplayer", (
         "moppe/game/companion*", "moppe/game/game_company.cc")),
     ("Terrain & world generation", (

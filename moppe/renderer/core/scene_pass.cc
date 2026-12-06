@@ -68,6 +68,13 @@ namespace moppe::nhal::core {
     text.fragment = s.slug_text[1];
     m_slug_text = device.create_render_pipeline (text);
 
+    RenderPipelineDesc bezier = hud;
+    bezier.program = &shaders::hud_bezier::program;
+    bezier.vertex = s.hud_bezier[0];
+    bezier.fragment = s.hud_bezier[1];
+    bezier.label = "hud bezier";
+    m_hud_bezier = device.create_render_pipeline (bezier);
+
     // Pre-warm the draw-list pipeline states used on every world frame so
     // the opening title screen does not stall compiling them lazily.
     for (const int key : { 28, 12, 23, 5, 21, 7 }) {
@@ -498,6 +505,36 @@ namespace moppe::nhal::core {
 
   void ScenePass::draw_hud_text (const render::TextList& text) {
     m_hud_text = text;
+  }
+
+  void
+  ScenePass::draw_hud_curves (const render::CurveList& curves,
+                              const std::function<void ()>& ensure_present) {
+    if (curves.empty ())
+      return;
+    if (ensure_present)
+      ensure_present ();
+    Device& device = m_frame.device ();
+    shaders::hud_bezier::Hud hud {};
+    hud.projection =
+      matrix (Mat4::hud_ortho (m_frame.width_pts (), m_frame.height_pts ()));
+    hud.output = { device.surface_format () == Format::rgba16_float ? 1.0f
+                                                                    : 0.0f,
+                   m_frame.scale_factor (),
+                   0,
+                   0 };
+    device.set_pipeline (m_hud_bezier);
+    device.set_uniforms (0, hud);
+    const auto& list = curves.curves ();
+    // Upload in batches of at most 8192 curves (768 KB) so large 80 km vector
+    // layers never exceed a backend's transient upload buffer slice.
+    constexpr std::size_t batch = 8192;
+    for (std::size_t first = 0; first < list.size (); first += batch) {
+      const std::size_t count = std::min (batch, list.size () - first);
+      device.set_buffer (
+        1, device.upload (std::span (list).subspan (first, count)));
+      device.draw (6, std::uint32_t (count));
+    }
   }
 
   void ScenePass::draw_hud (const render::DrawList& list,

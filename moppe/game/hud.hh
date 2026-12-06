@@ -6,6 +6,7 @@
 #include <moppe/game/companion.hh>
 #include <moppe/game/doing.hh>
 #include <moppe/game/game_clock.hh>
+#include <moppe/game/map_vectors.hh>
 #include <moppe/game/place_kind.hh>
 #include <moppe/game/rescue.hh>
 #include <moppe/gfx/math.hh>
@@ -318,6 +319,13 @@ namespace moppe {
                  points_t width,
                  points_t height);
 
+      // View transform of the corner minimap drawn in the most recent `draw`,
+      // for layering analytic quadratic Bézier roads, rivers, and trails
+      // inside its glass bezel.
+      const std::optional<MapViewTransform>& last_chart_view () const noexcept {
+        return m_last_chart_view;
+      }
+
       // "Sorry.  You are in great pain."  Covers the frame in black.
       void draw_game_over (render::DrawList& dl,
                            render::TextList& text,
@@ -514,6 +522,7 @@ namespace moppe {
       // widens with speed;
       opacity_t m_chart_alpha = 0.0f * opacity[one];
       meters_t m_chart_reach = 0.0f * u::m;
+      std::optional<MapViewTransform> m_last_chart_view;
       // The waymarks' markers, each a set of HudState::Waymark::who and
       // how far it has faded in: those of this frame come up and those
       // no longer drawn fade away, so that a group opens out or closes

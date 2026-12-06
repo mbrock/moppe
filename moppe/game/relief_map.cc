@@ -136,69 +136,69 @@ namespace moppe::game {
       return share (n0 + (n1 - n0) * ratio (z.t));
     }
 
-    // Natural sunlit Nordic aerial-topographic palette grounded in Moppe's
-    // ecology — bright, clear, and legible for both full survey sheets and
-    // the HUD compass chart.
-    constexpr DisplayColor valley_meadow { 0.695f, 0.740f, 0.515f };
-    constexpr DisplayColor pasture_meadow { 0.755f, 0.785f, 0.540f };
-    constexpr DisplayColor upland_heath { 0.715f, 0.675f, 0.540f };
-    constexpr DisplayColor alpine_fell { 0.695f, 0.665f, 0.610f };
-    constexpr DisplayColor summit_scree { 0.670f, 0.660f, 0.640f };
-    constexpr DisplayColor bog_peat { 0.625f, 0.595f, 0.425f };
-    constexpr DisplayColor bog_wet { 0.475f, 0.545f, 0.465f };
-    constexpr DisplayColor heather_moor { 0.635f, 0.535f, 0.460f };
-    constexpr DisplayColor lichen_fell { 0.805f, 0.815f, 0.745f };
-    constexpr DisplayColor limestone_pale { 0.815f, 0.800f, 0.750f };
-    constexpr DisplayColor burn_scar { 0.495f, 0.455f, 0.420f };
-    constexpr DisplayColor shore_sand { 0.835f, 0.795f, 0.680f };
-    constexpr DisplayColor wet_granite { 0.465f, 0.475f, 0.490f };
+    // Luminous Swiss/Nordic topographic palette (after Imhof & Lantmäteriet):
+    // airy, harmonious relief where contours, roads, rivers, and typography
+    // read effortlessly at every zoom level.
+    constexpr DisplayColor valley_meadow { 0.880f, 0.898f, 0.778f };
+    constexpr DisplayColor pasture_meadow { 0.910f, 0.922f, 0.800f };
+    constexpr DisplayColor upland_heath { 0.872f, 0.842f, 0.752f };
+    constexpr DisplayColor alpine_fell { 0.848f, 0.836f, 0.812f };
+    constexpr DisplayColor summit_scree { 0.815f, 0.810f, 0.802f };
+    constexpr DisplayColor bog_peat { 0.818f, 0.838f, 0.742f };
+    constexpr DisplayColor bog_wet { 0.742f, 0.822f, 0.788f };
+    constexpr DisplayColor heather_moor { 0.848f, 0.788f, 0.742f };
+    constexpr DisplayColor lichen_fell { 0.918f, 0.916f, 0.862f };
+    constexpr DisplayColor limestone_pale { 0.912f, 0.896f, 0.848f };
+    constexpr DisplayColor burn_scar { 0.755f, 0.725f, 0.695f };
+    constexpr DisplayColor shore_sand { 0.935f, 0.902f, 0.805f };
+    constexpr DisplayColor wet_granite { 0.720f, 0.725f, 0.735f };
 
-    // Boreal forest canopy species (matching 3D spruce, pine, autumn birch).
-    constexpr DisplayColor spruce_canopy { 0.295f, 0.445f, 0.310f };
-    constexpr DisplayColor pine_canopy { 0.380f, 0.520f, 0.335f };
-    constexpr DisplayColor birch_green { 0.480f, 0.590f, 0.340f };
-    constexpr DisplayColor birch_gold { 0.780f, 0.665f, 0.305f };
-    constexpr DisplayColor birch_amber { 0.735f, 0.515f, 0.265f };
-    constexpr DisplayColor fell_birch_tint { 0.655f, 0.550f, 0.320f };
+    // Boreal forest canopy wash (Nordic sage spruce/pine + golden-ochre birch).
+    constexpr DisplayColor spruce_canopy { 0.635f, 0.752f, 0.618f };
+    constexpr DisplayColor pine_canopy { 0.692f, 0.790f, 0.632f };
+    constexpr DisplayColor birch_green { 0.745f, 0.812f, 0.625f };
+    constexpr DisplayColor birch_gold { 0.868f, 0.806f, 0.560f };
+    constexpr DisplayColor birch_amber { 0.845f, 0.722f, 0.515f };
+    constexpr DisplayColor fell_birch_tint { 0.815f, 0.778f, 0.615f };
 
     // Exposed granite/limestone cliff and alpine snow inks.
-    constexpr DisplayColor granite_dark { 0.445f, 0.455f, 0.475f };
-    constexpr DisplayColor granite_light { 0.685f, 0.675f, 0.655f };
-    constexpr DisplayColor alpine_snow { 0.960f, 0.970f, 0.990f };
-    constexpr DisplayColor snow_shadow_ink { 0.600f, 0.730f, 0.890f };
+    constexpr DisplayColor granite_dark { 0.625f, 0.632f, 0.652f };
+    constexpr DisplayColor granite_light { 0.808f, 0.802f, 0.788f };
+    constexpr DisplayColor alpine_snow { 0.972f, 0.982f, 0.994f };
+    constexpr DisplayColor snow_shadow_ink { 0.725f, 0.830f, 0.935f };
     constexpr DisplayColor snow_light_ink { 1.000f, 1.000f, 1.000f };
 
-    // Bathymetric water inks (bright sunlit Nordic sea & glacial lakes).
-    constexpr DisplayColor sea_shoal { 0.515f, 0.755f, 0.785f };
-    constexpr DisplayColor sea_mid { 0.305f, 0.545f, 0.720f };
-    constexpr DisplayColor sea_deep { 0.195f, 0.385f, 0.585f };
-    constexpr DisplayColor lake_shoal { 0.470f, 0.690f, 0.755f };
-    constexpr DisplayColor lake_mid { 0.315f, 0.560f, 0.750f };
-    constexpr DisplayColor lake_deep { 0.220f, 0.435f, 0.640f };
-    constexpr DisplayColor shore_foam { 0.825f, 0.915f, 0.935f };
-    constexpr DisplayColor shore_ink { 0.135f, 0.325f, 0.525f };
-    constexpr DisplayColor river_bank_ink { 0.155f, 0.345f, 0.545f };
-    constexpr DisplayColor river_ink { 0.145f, 0.445f, 0.775f };
-    constexpr DisplayColor sounding_ink { 0.610f, 0.805f, 0.925f };
+    // Bathymetric water inks (serene Nordic hydrographic blue).
+    constexpr DisplayColor sea_shoal { 0.748f, 0.890f, 0.938f };
+    constexpr DisplayColor sea_mid { 0.578f, 0.792f, 0.895f };
+    constexpr DisplayColor sea_deep { 0.440f, 0.690f, 0.832f };
+    constexpr DisplayColor lake_shoal { 0.725f, 0.878f, 0.938f };
+    constexpr DisplayColor lake_mid { 0.570f, 0.788f, 0.898f };
+    constexpr DisplayColor lake_deep { 0.452f, 0.698f, 0.842f };
+    constexpr DisplayColor shore_foam { 0.910f, 0.960f, 0.975f };
+    constexpr DisplayColor shore_ink { 0.175f, 0.445f, 0.665f };
+    constexpr DisplayColor river_bank_ink { 0.165f, 0.415f, 0.640f };
+    constexpr DisplayColor river_ink { 0.155f, 0.495f, 0.820f };
+    constexpr DisplayColor sounding_ink { 0.340f, 0.595f, 0.775f };
 
-    // Cartographic line work & lighting inks.
-    constexpr DisplayColor contour_ink { 0.375f, 0.240f, 0.145f };
-    constexpr DisplayColor snow_contour_ink { 0.240f, 0.460f, 0.725f };
-    constexpr DisplayColor mire_hatch_ink { 0.295f, 0.455f, 0.560f };
-    constexpr DisplayColor grid_ink { 0.140f, 0.210f, 0.320f };
-    constexpr DisplayColor trail_halo_ink { 0.960f, 0.940f, 0.880f };
-    constexpr DisplayColor trail_ink { 0.830f, 0.145f, 0.115f };
-    constexpr DisplayColor road_casing_ink { 0.220f, 0.185f, 0.155f };
-    constexpr DisplayColor road_ink { 0.960f, 0.855f, 0.595f };
-    constexpr DisplayColor footpath_ink { 0.295f, 0.205f, 0.135f };
+    // Cartographic line work & Imhof hillshade lighting inks.
+    constexpr DisplayColor contour_ink { 0.465f, 0.315f, 0.195f };
+    constexpr DisplayColor snow_contour_ink { 0.275f, 0.525f, 0.780f };
+    constexpr DisplayColor mire_hatch_ink { 0.365f, 0.555f, 0.665f };
+    constexpr DisplayColor grid_ink { 0.180f, 0.295f, 0.435f };
+    constexpr DisplayColor trail_halo_ink { 0.975f, 0.960f, 0.915f };
+    constexpr DisplayColor trail_ink { 0.805f, 0.145f, 0.120f };
+    constexpr DisplayColor road_casing_ink { 0.245f, 0.205f, 0.170f };
+    constexpr DisplayColor road_ink { 0.975f, 0.875f, 0.620f };
+    constexpr DisplayColor footpath_ink { 0.320f, 0.225f, 0.150f };
     // Ways no longer used: grey-violet, apart from the brown contours.
-    constexpr DisplayColor old_way_ink { 0.385f, 0.335f, 0.470f };
-    constexpr DisplayColor sanctuary_halo_ink { 0.965f, 0.945f, 0.900f };
-    constexpr DisplayColor sanctuary_ink { 0.580f, 0.120f, 0.155f };
-    constexpr DisplayColor sightline_ink { 0.835f, 0.435f, 0.175f };
-    constexpr DisplayColor shadow_ink { 0.245f, 0.310f, 0.445f };
-    constexpr DisplayColor valley_ao_ink { 0.225f, 0.285f, 0.375f };
-    constexpr DisplayColor light_ink { 1.000f, 0.985f, 0.915f };
+    constexpr DisplayColor old_way_ink { 0.415f, 0.365f, 0.500f };
+    constexpr DisplayColor sanctuary_halo_ink { 0.975f, 0.960f, 0.920f };
+    constexpr DisplayColor sanctuary_ink { 0.595f, 0.125f, 0.165f };
+    constexpr DisplayColor sightline_ink { 0.815f, 0.435f, 0.185f };
+    constexpr DisplayColor shadow_ink { 0.385f, 0.445f, 0.565f };
+    constexpr DisplayColor valley_ao_ink { 0.365f, 0.425f, 0.520f };
+    constexpr DisplayColor light_ink { 1.000f, 0.992f, 0.935f };
 
     // Built structure footprints.
     constexpr DisplayColor tarmac_ink { 0.305f, 0.325f, 0.355f };
@@ -715,8 +715,10 @@ namespace moppe::game {
       const terrain::FineTerrainCache* fine_terrain = nullptr;
       const std::function<map::ForestCover (plan_position_t)>* forest_fn =
         nullptr;
+      const MapEcologySampler* ecology_fn = nullptr;
       const terrain::WaterView* water_view = nullptr;
       const MapStructures* structures = nullptr;
+      ReliefMapOptions options {};
     };
 
     ReliefMap paint_sheet_impl (const map::SurfaceGeometry& surface,
@@ -902,227 +904,235 @@ namespace moppe::game {
                            0.42f,
                            2.1f);
       };
-      parallel_for (5, 1, [&] (std::size_t begin, std::size_t end) {
-        for (std::size_t task = begin; task < end; ++task) {
-          if (task == 0) {
-            for (const terrain::RiverReach& reach : rivers.reaches) {
-              const auto& points = reach.alignment.points;
-              for (std::size_t i = 0; i + 1 < points.size (); ++i) {
-                if (points[i].contributing_area < ink_minimum_area &&
-                    points[i + 1].contributing_area < ink_minimum_area)
-                  continue;
-                const plan_position_t a = points[i].place;
-                const plan_displacement_t ab =
-                  wrap_delta (points[i + 1].place - a, period);
-                pixels_t ax {}, az {}, bx {}, bz {};
-                if (!segment_visible (a, ab, ax, az, bx, bz))
-                  continue;
-                const pixels_t ha = river_half (points[i].contributing_area);
-                const pixels_t hb =
-                  river_half (points[i + 1].contributing_area);
-                river_layer.stroke (ax, az, bx, bz, ha, hb);
-                if (points[i].contributing_area >= 4.0f * ink_minimum_area ||
-                    points[i + 1].contributing_area >= 4.0f * ink_minimum_area)
-                  river_bank_layer.stroke (
-                    ax, az, bx, bz, ha + 0.35f * pen, hb + 0.35f * pen);
-              }
-            }
-          } else if (task == 1) {
-            // The trail's circuit, closing on itself, in crisp red dashes.
-            const auto& points = trails.alignment.points;
-            pixels_t along = 0.0f * u::px;
-            for (std::size_t i = 0; i < points.size () && points.size () > 1;
-                 ++i) {
-              const plan_position_t& a = points[i];
-              const plan_position_t& b = points[(i + 1) % points.size ()];
-              const plan_displacement_t ab = wrap_delta (b - a, period);
-              pixels_t ax {}, az {}, bx {}, bz {};
-              if (segment_visible (a, ab, ax, az, bx, bz)) {
-                trail_halo_layer.stroke (ax,
-                                         az,
-                                         bx,
-                                         bz,
-                                         1.45f * pen,
-                                         1.45f * pen,
-                                         along,
-                                         6.8f * pen,
-                                         4.2f * pen);
-                trail_layer.stroke (ax,
-                                    az,
-                                    bx,
-                                    bz,
-                                    0.92f * pen,
-                                    0.92f * pen,
-                                    along,
-                                    6.8f * pen,
-                                    4.2f * pen);
-              }
-              along += hypot (delta_x_px (x_of (ab)), delta_z_px (z_of (ab)));
-            }
-          } else if (task == 2) {
-            // The planned roads: proportionate cased roads; footpaths in dots.
-            for (const terrain::Road& road : roads.roads) {
-              pixels_t along = 0.0f * u::px;
-              for (std::size_t i = 0; i + 1 < road.points.size (); ++i) {
-                const plan_position_t& a = road.points[i];
-                const plan_displacement_t ab =
-                  wrap_delta (road.points[i + 1] - a, period);
-                pixels_t ax {}, az {}, bx {}, bz {};
-                const bool vis = segment_visible (a, ab, ax, az, bx, bz);
-                if (vis) {
-                  const bool abandoned = road.abandoned > age_t {};
-                  if (road.kind == terrain::Road::Kind::Road && abandoned) {
-                    old_road_layer.stroke (ax,
-                                           az,
-                                           bx,
-                                           bz,
-                                           1.05f * pen,
-                                           1.05f * pen,
-                                           along,
-                                           6.5f * pen,
-                                           4.5f * pen);
-                  } else if (road.kind == terrain::Road::Kind::Road) {
-                    casing_layer.stroke (
-                      ax, az, bx, bz, 2.15f * pen, 2.15f * pen);
-                    road_layer.stroke (
-                      ax, az, bx, bz, 1.32f * pen, 1.32f * pen);
-                  } else if (abandoned) {
-                    old_footpath_layer.stroke (ax,
-                                               az,
-                                               bx,
-                                               bz,
-                                               0.85f * pen,
-                                               0.85f * pen,
-                                               along,
-                                               4.8f * pen,
-                                               4.2f * pen);
-                  } else {
-                    footpath_layer.stroke (ax,
-                                           az,
-                                           bx,
-                                           bz,
-                                           0.90f * pen,
-                                           0.90f * pen,
-                                           along,
-                                           2.5f * pen,
-                                           3.5f * pen);
-                  }
+      if (spec.options.include_vectors) {
+        parallel_for (5, 1, [&] (std::size_t begin, std::size_t end) {
+          for (std::size_t task = begin; task < end; ++task) {
+            if (task == 0) {
+              for (const terrain::RiverReach& reach : rivers.reaches) {
+                const auto& points = reach.alignment.points;
+                for (std::size_t i = 0; i + 1 < points.size (); ++i) {
+                  if (points[i].contributing_area < ink_minimum_area &&
+                      points[i + 1].contributing_area < ink_minimum_area)
+                    continue;
+                  const plan_position_t a = points[i].place;
+                  const plan_displacement_t ab =
+                    wrap_delta (points[i + 1].place - a, period);
+                  pixels_t ax {}, az {}, bx {}, bz {};
+                  if (!segment_visible (a, ab, ax, az, bx, bz))
+                    continue;
+                  const pixels_t ha = river_half (points[i].contributing_area);
+                  const pixels_t hb =
+                    river_half (points[i + 1].contributing_area);
+                  river_layer.stroke (ax, az, bx, bz, ha, hb);
+                  if (points[i].contributing_area >= 4.0f * ink_minimum_area ||
+                      points[i + 1].contributing_area >=
+                        4.0f * ink_minimum_area)
+                    river_bank_layer.stroke (
+                      ax, az, bx, bz, ha + 0.35f * pen, hb + 0.35f * pen);
                 }
-                along += hypot (delta_x_px (x_of (ab)), delta_z_px (z_of (ab)));
               }
-            }
-          } else if (task == 3) {
-            // Peak sanctuaries as refined surveyor triangles with subtle
-            // intervisibility sightlines.
-            for (const auto& [a, b] : roads.sightlines) {
-              const terrain::RoadPlace& one = roads.places[a];
-              const terrain::RoadPlace& two = roads.places[b];
-              const plan_displacement_t one_to_two =
-                wrap_delta (two.at - one.at, period);
-              pixels_t ax {}, az {}, bx {}, bz {};
-              if (!segment_visible (one.at, one_to_two, ax, az, bx, bz))
-                continue;
-              sightline_layer.stroke (ax,
+            } else if (task == 1) {
+              // The trail's circuit, closing on itself, in crisp red dashes.
+              const auto& points = trails.alignment.points;
+              pixels_t along = 0.0f * u::px;
+              for (std::size_t i = 0; i < points.size () && points.size () > 1;
+                   ++i) {
+                const plan_position_t& a = points[i];
+                const plan_position_t& b = points[(i + 1) % points.size ()];
+                const plan_displacement_t ab = wrap_delta (b - a, period);
+                pixels_t ax {}, az {}, bx {}, bz {};
+                if (segment_visible (a, ab, ax, az, bx, bz)) {
+                  trail_halo_layer.stroke (ax,
+                                           az,
+                                           bx,
+                                           bz,
+                                           1.45f * pen,
+                                           1.45f * pen,
+                                           along,
+                                           6.8f * pen,
+                                           4.2f * pen);
+                  trail_layer.stroke (ax,
                                       az,
                                       bx,
                                       bz,
-                                      0.65f * pen,
-                                      0.65f * pen,
-                                      0.0f * u::px,
-                                      8.0f * pen,
-                                      7.0f * pen);
-            }
-            for (const terrain::RoadPlace& place : roads.places) {
-              if (place.kind != terrain::RoadPlace::Kind::Sanctuary)
-                continue;
-              const pixels_t cx = across_world (x_of (place.at));
-              const pixels_t cz = down_world (z_of (place.at));
-              const pixels_t r = 7.4f * pen;
-              if (!ink_wrap &&
-                  (pixels_value (cx + r) < 0.0f ||
-                   pixels_value (cx - r) > static_cast<float> (size) ||
-                   pixels_value (cz + r) < 0.0f ||
-                   pixels_value (cz - r) > static_cast<float> (size)))
-                continue;
-              const pixels_t top_x = cx, top_z = cz - r;
-              const pixels_t left_x = cx - 0.87f * r, left_z = cz + 0.5f * r;
-              const pixels_t right_x = cx + 0.87f * r, right_z = cz + 0.5f * r;
-              const pixels_t hw = 1.75f * pen;
-              sanctuary_halo_layer.stroke (
-                top_x, top_z, left_x, left_z, hw, hw);
-              sanctuary_halo_layer.stroke (
-                left_x, left_z, right_x, right_z, hw, hw);
-              sanctuary_halo_layer.stroke (
-                right_x, right_z, top_x, top_z, hw, hw);
-              const pixels_t w = 1.10f * pen;
-              sanctuary_layer.stroke (top_x, top_z, left_x, left_z, w, w);
-              sanctuary_layer.stroke (left_x, left_z, right_x, right_z, w, w);
-              sanctuary_layer.stroke (right_x, right_z, top_x, top_z, w, w);
-              sanctuary_layer.stroke (cx, cz, cx, cz, 1.45f * pen, 1.45f * pen);
-            }
-          } else if (spec.structures && !spec.structures->footprints.empty ()) {
-            // Built infrastructure footprints: farmhouses, barns, mills,
-            // trailhead garages, piers, asphalt airstrip, and launch pads.
-            for (const MapStructures::Footprint& fp :
-                 spec.structures->footprints) {
-              const pixels_t cx = across_world (x_of (fp.center));
-              const pixels_t cz = down_world (z_of (fp.center));
-              const plan_direction_t fwd = fp.forward;
-              const pixels_t hw = pixels (fp.half_width / metres);
-              const pixels_t hl = pixels (fp.half_length / metres);
-              const pixels_t bound = std::max (hw, hl) + 4.0f * pen;
-              if (!ink_wrap &&
-                  (pixels_value (cx + bound) < 0.0f ||
-                   pixels_value (cx - bound) > static_cast<float> (size) ||
-                   pixels_value (cz + bound) < 0.0f ||
-                   pixels_value (cz - bound) > static_cast<float> (size)))
-                continue;
-              using Kind = MapStructures::Footprint::Kind;
-              switch (fp.kind) {
-              case Kind::Building: {
-                const pixels_t bhw = std::max (hw, 1.25f * pen);
-                const pixels_t bhl = std::max (hl, 1.45f * pen);
-                building_shadow_layer.fill_oriented_rect (
-                  cx + 0.75f * pen, cz + 0.85f * pen, fwd, bhw, bhl);
-                building_layer.fill_oriented_rect (cx, cz, fwd, bhw, bhl);
-                break;
+                                      0.92f * pen,
+                                      0.92f * pen,
+                                      along,
+                                      6.8f * pen,
+                                      4.2f * pen);
+                }
+                along += hypot (delta_x_px (x_of (ab)), delta_z_px (z_of (ab)));
               }
-              case Kind::Runway: {
-                const pixels_t rhw = std::max (hw, 1.55f * pen);
-                const pixels_t rhl = std::max (hl, 6.0f * pen);
-                tarmac_layer.fill_oriented_rect (cx, cz, fwd, rhw, rhl);
-                const pixels_t inset = std::min (rhl * 0.14f, 3.0f * pen);
-                const pixels_t line_hl = std::max (0.0f * u::px, rhl - inset);
-                marking_layer.stroke (cx - plan_value (fwd).x () * line_hl,
-                                      cz - plan_value (fwd).z () * line_hl,
-                                      cx + plan_value (fwd).x () * line_hl,
-                                      cz + plan_value (fwd).z () * line_hl,
-                                      0.38f * pen,
-                                      0.38f * pen,
-                                      0.0f * u::px,
-                                      3.2f * pen,
-                                      2.4f * pen);
-                break;
+            } else if (task == 2) {
+              // The planned roads: proportionate cased roads; footpaths in
+              // dots.
+              for (const terrain::Road& road : roads.roads) {
+                pixels_t along = 0.0f * u::px;
+                for (std::size_t i = 0; i + 1 < road.points.size (); ++i) {
+                  const plan_position_t& a = road.points[i];
+                  const plan_displacement_t ab =
+                    wrap_delta (road.points[i + 1] - a, period);
+                  pixels_t ax {}, az {}, bx {}, bz {};
+                  const bool vis = segment_visible (a, ab, ax, az, bx, bz);
+                  if (vis) {
+                    const bool abandoned = road.abandoned > age_t {};
+                    if (road.kind == terrain::Road::Kind::Road && abandoned) {
+                      old_road_layer.stroke (ax,
+                                             az,
+                                             bx,
+                                             bz,
+                                             1.05f * pen,
+                                             1.05f * pen,
+                                             along,
+                                             6.5f * pen,
+                                             4.5f * pen);
+                    } else if (road.kind == terrain::Road::Kind::Road) {
+                      casing_layer.stroke (
+                        ax, az, bx, bz, 2.15f * pen, 2.15f * pen);
+                      road_layer.stroke (
+                        ax, az, bx, bz, 1.32f * pen, 1.32f * pen);
+                    } else if (abandoned) {
+                      old_footpath_layer.stroke (ax,
+                                                 az,
+                                                 bx,
+                                                 bz,
+                                                 0.85f * pen,
+                                                 0.85f * pen,
+                                                 along,
+                                                 4.8f * pen,
+                                                 4.2f * pen);
+                    } else {
+                      footpath_layer.stroke (ax,
+                                             az,
+                                             bx,
+                                             bz,
+                                             0.90f * pen,
+                                             0.90f * pen,
+                                             along,
+                                             2.5f * pen,
+                                             3.5f * pen);
+                    }
+                  }
+                  along +=
+                    hypot (delta_x_px (x_of (ab)), delta_z_px (z_of (ab)));
+                }
               }
-              case Kind::Pad: {
-                const pixels_t pr = std::max (std::max (hw, hl), 2.1f * pen);
-                pad_layer.fill_disc (cx, cz, pr);
-                if (pr >= 2.8f * pen)
-                  marking_layer.fill_disc (
-                    cx, cz, pr * 0.76f, std::max (0.4f * pen, pr * 0.62f));
-                break;
+            } else if (task == 3) {
+              // Peak sanctuaries as refined surveyor triangles with subtle
+              // intervisibility sightlines.
+              for (const auto& [a, b] : roads.sightlines) {
+                const terrain::RoadPlace& one = roads.places[a];
+                const terrain::RoadPlace& two = roads.places[b];
+                const plan_displacement_t one_to_two =
+                  wrap_delta (two.at - one.at, period);
+                pixels_t ax {}, az {}, bx {}, bz {};
+                if (!segment_visible (one.at, one_to_two, ax, az, bx, bz))
+                  continue;
+                sightline_layer.stroke (ax,
+                                        az,
+                                        bx,
+                                        bz,
+                                        0.65f * pen,
+                                        0.65f * pen,
+                                        0.0f * u::px,
+                                        8.0f * pen,
+                                        7.0f * pen);
               }
-              case Kind::Pier: {
-                const pixels_t phw = std::max (hw, 0.75f * pen);
-                const pixels_t phl = std::max (hl, 1.8f * pen);
-                pier_layer.fill_oriented_rect (cx, cz, fwd, phw, phl);
-                break;
+              for (const terrain::RoadPlace& place : roads.places) {
+                if (place.kind != terrain::RoadPlace::Kind::Sanctuary)
+                  continue;
+                const pixels_t cx = across_world (x_of (place.at));
+                const pixels_t cz = down_world (z_of (place.at));
+                const pixels_t r = 7.4f * pen;
+                if (!ink_wrap &&
+                    (pixels_value (cx + r) < 0.0f ||
+                     pixels_value (cx - r) > static_cast<float> (size) ||
+                     pixels_value (cz + r) < 0.0f ||
+                     pixels_value (cz - r) > static_cast<float> (size)))
+                  continue;
+                const pixels_t top_x = cx, top_z = cz - r;
+                const pixels_t left_x = cx - 0.87f * r, left_z = cz + 0.5f * r;
+                const pixels_t right_x = cx + 0.87f * r,
+                               right_z = cz + 0.5f * r;
+                const pixels_t hw = 1.75f * pen;
+                sanctuary_halo_layer.stroke (
+                  top_x, top_z, left_x, left_z, hw, hw);
+                sanctuary_halo_layer.stroke (
+                  left_x, left_z, right_x, right_z, hw, hw);
+                sanctuary_halo_layer.stroke (
+                  right_x, right_z, top_x, top_z, hw, hw);
+                const pixels_t w = 1.10f * pen;
+                sanctuary_layer.stroke (top_x, top_z, left_x, left_z, w, w);
+                sanctuary_layer.stroke (left_x, left_z, right_x, right_z, w, w);
+                sanctuary_layer.stroke (right_x, right_z, top_x, top_z, w, w);
+                sanctuary_layer.stroke (
+                  cx, cz, cx, cz, 1.45f * pen, 1.45f * pen);
               }
+            } else if (spec.structures &&
+                       !spec.structures->footprints.empty ()) {
+              // Built infrastructure footprints: farmhouses, barns, mills,
+              // trailhead garages, piers, asphalt airstrip, and launch pads.
+              for (const MapStructures::Footprint& fp :
+                   spec.structures->footprints) {
+                const pixels_t cx = across_world (x_of (fp.center));
+                const pixels_t cz = down_world (z_of (fp.center));
+                const plan_direction_t fwd = fp.forward;
+                const pixels_t hw = pixels (fp.half_width / metres);
+                const pixels_t hl = pixels (fp.half_length / metres);
+                const pixels_t bound = std::max (hw, hl) + 4.0f * pen;
+                if (!ink_wrap &&
+                    (pixels_value (cx + bound) < 0.0f ||
+                     pixels_value (cx - bound) > static_cast<float> (size) ||
+                     pixels_value (cz + bound) < 0.0f ||
+                     pixels_value (cz - bound) > static_cast<float> (size)))
+                  continue;
+                using Kind = MapStructures::Footprint::Kind;
+                switch (fp.kind) {
+                case Kind::Building: {
+                  const pixels_t bhw = std::max (hw, 1.25f * pen);
+                  const pixels_t bhl = std::max (hl, 1.45f * pen);
+                  building_shadow_layer.fill_oriented_rect (
+                    cx + 0.75f * pen, cz + 0.85f * pen, fwd, bhw, bhl);
+                  building_layer.fill_oriented_rect (cx, cz, fwd, bhw, bhl);
+                  break;
+                }
+                case Kind::Runway: {
+                  const pixels_t rhw = std::max (hw, 1.55f * pen);
+                  const pixels_t rhl = std::max (hl, 6.0f * pen);
+                  tarmac_layer.fill_oriented_rect (cx, cz, fwd, rhw, rhl);
+                  const pixels_t inset = std::min (rhl * 0.14f, 3.0f * pen);
+                  const pixels_t line_hl = std::max (0.0f * u::px, rhl - inset);
+                  marking_layer.stroke (cx - plan_value (fwd).x () * line_hl,
+                                        cz - plan_value (fwd).z () * line_hl,
+                                        cx + plan_value (fwd).x () * line_hl,
+                                        cz + plan_value (fwd).z () * line_hl,
+                                        0.38f * pen,
+                                        0.38f * pen,
+                                        0.0f * u::px,
+                                        3.2f * pen,
+                                        2.4f * pen);
+                  break;
+                }
+                case Kind::Pad: {
+                  const pixels_t pr = std::max (std::max (hw, hl), 2.1f * pen);
+                  pad_layer.fill_disc (cx, cz, pr);
+                  if (pr >= 2.8f * pen)
+                    marking_layer.fill_disc (
+                      cx, cz, pr * 0.76f, std::max (0.4f * pen, pr * 0.62f));
+                  break;
+                }
+                case Kind::Pier: {
+                  const pixels_t phw = std::max (hw, 0.75f * pen);
+                  const pixels_t phl = std::max (hl, 1.8f * pen);
+                  pier_layer.fill_oriented_rect (cx, cz, fwd, phw, phl);
+                  break;
+                }
+                }
               }
             }
           }
-        }
-      });
+        });
+      }
 
       // Multidirectional Swiss/Imhof shaded relief combined with local
       // topographic openness and short-range directional NW cast shadows.
@@ -1175,10 +1185,13 @@ namespace moppe::game {
       const scale_factor_t wide_sz =
         ratio (wide_step_m / spacing_z) * scale_factor[one];
 
-      // 7-step NW cast-shadow raymarch offsets in lattice cells.
+      // 7-step NW cast-shadow raymarch offsets in lattice cells (fractional
+      // for smooth regional interpolation, integer for fast whole-world bake).
       struct ShadowTap {
         long dx = 0;
         long dz = 0;
+        float fdx = 0.0f;
+        float fdz = 0.0f;
         meters_t dist = 0.0f * u::m;
       };
       constexpr std::array<meters_t, 7> shadow_base_m {
@@ -1193,13 +1206,15 @@ namespace moppe::game {
         const meters_t dist_m = shadow_base_m[k] * ratio (shadow_scale);
         const meters_t off_x = -0.73f * dist_m;
         const meters_t off_z = -0.68f * dist_m;
-        const long dx =
-          static_cast<long> (std::lround (ratio (off_x / spacing_x)));
-        const long dz =
-          static_cast<long> (std::lround (ratio (off_z / spacing_z)));
-        const meters_t actual_m = hypot (static_cast<float> (dx) * spacing_x,
-                                         static_cast<float> (dz) * spacing_z);
-        shadow_taps[k] = { dx, dz, actual_m };
+        const float fdx = ratio (off_x / spacing_x);
+        const float fdz = ratio (off_z / spacing_z);
+        const long dx = static_cast<long> (std::lround (fdx));
+        const long dz = static_cast<long> (std::lround (fdz));
+        const meters_t actual_m =
+          use_bicubic ? hypot (off_x, off_z)
+                      : hypot (static_cast<float> (dx) * spacing_x,
+                               static_cast<float> (dz) * spacing_z);
+        shadow_taps[k] = { dx, dz, fdx, fdz, actual_m };
       }
 
       // Seamless periodic micro-noise cell counts (physically scaled in m).
@@ -1226,9 +1241,12 @@ namespace moppe::game {
 
       const std::size_t sheet_size = static_cast<std::size_t> (size);
       std::vector<meters_t> x_world (sheet_size);
+      std::vector<float> x_grid (sheet_size);
       std::vector<AxisTap> x_center (sheet_size);
       std::vector<AxisTap> x_east (sheet_size);
       std::vector<AxisTap> x_west (sheet_size);
+      std::vector<AxisTap> x_wide_e_tap (sheet_size);
+      std::vector<AxisTap> x_wide_w_tap (sheet_size);
       std::vector<std::size_t> x_wide_e (sheet_size);
       std::vector<std::size_t> x_wide_w (sheet_size);
       std::vector<NoiseAxis> x_crown (sheet_size);
@@ -1243,9 +1261,12 @@ namespace moppe::game {
         const scale_factor_t gx = ratio (x_m / spacing_x) * scale_factor[one];
         const std::size_t col = static_cast<std::size_t> (px);
         x_world[col] = x_m;
+        x_grid[col] = ratio (gx);
         x_center[col] = wrap_axis (ratio (gx), width);
         x_east[col] = wrap_axis (ratio (gx + sx), width);
         x_west[col] = wrap_axis (ratio (gx - sx), width);
+        x_wide_e_tap[col] = wrap_axis (ratio (gx + wide_sx), width);
+        x_wide_w_tap[col] = wrap_axis (ratio (gx - wide_sx), width);
         x_wide_e[col] = wrap_index (
           static_cast<long> (std::floor (ratio (gx + wide_sx))), width);
         x_wide_w[col] = wrap_index (
@@ -1263,7 +1284,8 @@ namespace moppe::game {
           noise_tap (ratio (ux) * static_cast<float> (macro_nx), macro_nx);
         x_ripple[col] =
           noise_tap (ratio (ux) * static_cast<float> (ripple_nx), ripple_nx);
-        grid_x[col] = grid (x_m, metres_x);
+        grid_x[col] =
+          spec.options.include_grid ? grid (x_m, metres_x) : weight (0.0f);
       }
 
       const auto sample_ground = [&] (meters_t xm,
@@ -1306,6 +1328,10 @@ namespace moppe::game {
             const AxisTap zc = wrap_axis (ratio (gz), height);
             const AxisTap zs = wrap_axis (ratio (gz + sz), height);
             const AxisTap zn = wrap_axis (ratio (gz - sz), height);
+            const AxisTap z_wide_s_tap =
+              wrap_axis (ratio (gz + wide_sz), height);
+            const AxisTap z_wide_n_tap =
+              wrap_axis (ratio (gz - wide_sz), height);
             const std::size_t z_wide_s = wrap_index (
               static_cast<long> (std::floor (ratio (gz + wide_sz))), height);
             const std::size_t z_wide_n = wrap_index (
@@ -1323,7 +1349,8 @@ namespace moppe::game {
               noise_tap (ratio (uz) * static_cast<float> (macro_nz), macro_nz);
             const NoiseAxis z_ripple = noise_tap (
               ratio (uz) * static_cast<float> (ripple_nz), ripple_nz);
-            const blend_weight_t grid_z = grid (z_m, metres_z);
+            const blend_weight_t grid_z =
+              spec.options.include_grid ? grid (z_m, metres_z) : weight (0.0f);
             const std::size_t row_base = py * sheet_size;
             const std::uint8_t* river_bank_row = river_bank_layer.row (py);
             const std::uint8_t* river_row = river_layer.row (py);
@@ -1344,13 +1371,19 @@ namespace moppe::game {
             const std::uint8_t* pier_row = pier_layer.row (py);
             const std::uint8_t* bld_shadow_row = building_shadow_layer.row (py);
             const std::uint8_t* building_row = building_layer.row (py);
-            // Pre-wrap shadow-ray row indices for this scanline.
+            // Pre-wrap shadow-ray row indices and smooth taps for this
+            // scanline.
             std::array<std::size_t, 7> shadow_rows {};
-            for (std::size_t k = 0; k < shadow_taps.size (); ++k)
+            std::array<AxisTap, 7> shadow_ztaps {};
+            for (std::size_t k = 0; k < shadow_taps.size (); ++k) {
               shadow_rows[k] =
                 wrap_index (static_cast<long> (zc.i0) + shadow_taps[k].dz,
                             height) *
                 width;
+              if (use_bicubic)
+                shadow_ztaps[k] =
+                  wrap_axis (ratio (gz) + shadow_taps[k].fdz, height);
+            }
             const std::size_t row_zc = zc.i0 * width;
             const std::size_t row_ws = z_wide_s * width;
             const std::size_t row_wn = z_wide_n * width;
@@ -1380,15 +1413,22 @@ namespace moppe::game {
               const ElevationChange above = h - sea_level;
 
               // Macro-scale gradient and local topographic openness from 4
-              // broader neighbours (zero extra pass overhead).
+              // broader neighbours (interpolated on regional sheets so coarse
+              // 20 m lattice squares never show through zoomed hills).
               const SurfaceElevation h_we =
-                elevation (ground.values[row_zc + x_wide_e[col]]);
+                use_bicubic
+                  ? elevation (ground.sample_at (x_wide_e_tap[col], zc))
+                  : elevation (ground.values[row_zc + x_wide_e[col]]);
               const SurfaceElevation h_ww =
-                elevation (ground.values[row_zc + x_wide_w[col]]);
+                use_bicubic
+                  ? elevation (ground.sample_at (x_wide_w_tap[col], zc))
+                  : elevation (ground.values[row_zc + x_wide_w[col]]);
               const SurfaceElevation h_ws =
-                elevation (ground.values[row_ws + xc.i0]);
+                use_bicubic ? elevation (ground.sample_at (xc, z_wide_s_tap))
+                            : elevation (ground.values[row_ws + xc.i0]);
               const SurfaceElevation h_wn =
-                elevation (ground.values[row_wn + xc.i0]);
+                use_bicubic ? elevation (ground.sample_at (xc, z_wide_n_tap))
+                            : elevation (ground.values[row_wn + xc.i0]);
               const grade_t dhdx_wide =
                 ratio ((h_we - h_ww) / (2.0f * wide_step_m)) * grade[one];
               const grade_t dhdz_wide =
@@ -1432,33 +1472,33 @@ namespace moppe::game {
               proportion_t limestone_a = share (0.0f);
               proportion_t erosion_a = share (0.0f);
               proportion_t bog_a = share (0.0f);
+              proportion_t eco_snow_sup = share (-1.0f);
+              map::ForestCover cover = 0.0f * map::forest_cover[one];
+              bool cover_ready = false;
 
               if (has_ecology) {
-                spruce_a = share (saturate (spruce_col.nearest_at (xc, zc)));
-                pine_a = share (saturate (pine_col.nearest_at (xc, zc)));
-                birch_a = share (saturate (birch_col.nearest_at (xc, zc)));
-                fell_birch_a =
-                  share (saturate (fell_birch_col.nearest_at (xc, zc)));
-                const proportion_t sphag =
-                  share (saturate (sphagnum_col.nearest_at (xc, zc)));
-                const proportion_t sedge =
-                  share (saturate (sedge_col.nearest_at (xc, zc)));
-                const proportion_t wet_s =
-                  share (saturate (wetness_col.nearest_at (xc, zc)));
+                const auto read_eco = [&] (const Lattice& lat) {
+                  return share (saturate (use_bicubic
+                                            ? lat.sample_at (xc, zc)
+                                            : lat.nearest_at (xc, zc)));
+                };
+                spruce_a = read_eco (spruce_col);
+                pine_a = read_eco (pine_col);
+                birch_a = read_eco (birch_col);
+                fell_birch_a = read_eco (fell_birch_col);
+                const proportion_t sphag = read_eco (sphagnum_col);
+                const proportion_t sedge = read_eco (sedge_col);
+                const proportion_t wet_s = read_eco (wetness_col);
                 bog_a = std::max (sphag, 0.72f * sedge);
-                const proportion_t heath = share (
-                  saturate (heather_col.nearest_at (xc, zc) +
-                            0.85f * dwarf_birch_col.nearest_at (xc, zc)));
-                const proportion_t lich =
-                  share (saturate (lichen_col.nearest_at (xc, zc)));
-                limestone_a =
-                  share (saturate (limestone_col.nearest_at (xc, zc)));
-                bedrock_a = share (saturate (bedrock_col.nearest_at (xc, zc)));
-                erosion_a = share (saturate (erosion_col.nearest_at (xc, zc)));
-                const proportion_t graze =
-                  share (saturate (grazing_col.nearest_at (xc, zc)));
-                const proportion_t burn =
-                  share (saturate (burn_col.nearest_at (xc, zc)));
+                const proportion_t heath =
+                  share (saturate (ratio (read_eco (heather_col)) +
+                                   0.85f * ratio (read_eco (dwarf_birch_col))));
+                const proportion_t lich = read_eco (lichen_col);
+                limestone_a = read_eco (limestone_col);
+                bedrock_a = read_eco (bedrock_col);
+                erosion_a = read_eco (erosion_col);
+                const proportion_t graze = read_eco (grazing_col);
+                const proportion_t burn = read_eco (burn_col);
 
                 if (graze > share (0.05f))
                   open =
@@ -1480,6 +1520,38 @@ namespace moppe::game {
                 }
                 if (burn > share (0.05f))
                   open = mix (open, burn_scar, weight (0.55f * ratio (burn)));
+              } else if (spec.ecology_fn) {
+                const MapEcologySample eco =
+                  (*spec.ecology_fn) (plan_position (x_m, z_m));
+                cover = eco.forest;
+                cover_ready = true;
+                spruce_a = eco.spruce;
+                pine_a = eco.pine;
+                birch_a = eco.birch;
+                fell_birch_a = eco.fell_birch;
+                bog_a = eco.sphagnum;
+                erosion_a = eco.erosion;
+                eco_snow_sup = eco.snow_support;
+                if (eco.grazing > share (0.05f))
+                  open = mix (
+                    open, pasture_meadow, weight (0.70f * ratio (eco.grazing)));
+                if (eco.dwarf_birch > share (0.05f))
+                  open = mix (open,
+                              heather_moor,
+                              weight (0.68f * ratio (eco.dwarf_birch)));
+                if (eco.lichen > share (0.05f))
+                  open = mix (
+                    open, lichen_fell, weight (0.68f * ratio (eco.lichen)));
+                if (bog_a > share (0.08f)) {
+                  const DisplayColor mire =
+                    mix (bog_peat,
+                         bog_wet,
+                         weight (saturate (0.65f * ratio (eco.wetness))));
+                  open = mix (open, mire, weight (0.78f * ratio (bog_a)));
+                }
+                if (eco.burn > share (0.05f))
+                  open =
+                    mix (open, burn_scar, weight (0.55f * ratio (eco.burn)));
               } else {
                 // Regional sheet fallback: organic elevation & noise species.
                 const proportion_t dec = share (saturate (
@@ -1491,38 +1563,37 @@ namespace moppe::game {
                   ratio (smooth (share (0.36f), share (0.64f), high)) * 0.6f);
               }
 
-              // Subtle natural earth mottling on open ground.
+              // Subtle paper-print earth tone variation on open ground.
               const scale_factor_t earth_grain =
-                (0.94f + 0.08f * ratio (stand_n) + 0.04f * ratio (crown_n)) *
+                (0.975f + 0.035f * ratio (stand_n) + 0.015f * ratio (crown_n)) *
                 scale_factor[one];
               open = scale_tint (open, earth_grain);
 
-              // Boreal forest canopy: species blend + sunlit tree-crown relief.
-              const map::ForestCover cover =
-                spec.forest_fn
-                  ? (*spec.forest_fn) (plan_position (x_m, z_m))
-                  : forest.sample_at (xc, zc) * map::forest_cover[one];
-              // Scallop forest borders organically with tree-crown noise.
+              // Boreal forest canopy: harmonious species wash + subtle grain.
+              if (!cover_ready)
+                cover = spec.forest_fn
+                          ? (*spec.forest_fn) (plan_position (x_m, z_m))
+                          : forest.sample_at (xc, zc) * map::forest_cover[one];
+              // Organic forest border modulation without gritty speckling.
               const proportion_t crown_edge = share (
-                saturate (ratio (cover) + 0.14f * (ratio (crown_n) - 0.5f)));
+                saturate (ratio (cover) + 0.08f * (ratio (crown_n) - 0.5f)));
               const blend_weight_t wooded =
-                smooth (share (0.18f), share (0.54f), crown_edge);
+                smooth (share (0.18f), share (0.56f), crown_edge);
 
               DisplayColor color = open;
               if (wooded > weight (0.002f)) {
-                // Autumn birch shifts between olive-green, golden yellow, and
-                // deep amber across stands and altitude (Lapland ruska).
+                // Autumn birch shifts gently between olive-sage and warm gold.
                 const proportion_t ripen = share (saturate (
-                  0.32f + 0.48f * ratio (stand_n) + 0.30f * ratio (high) +
-                  0.16f * (ratio (crown_n) - 0.5f)));
+                  0.32f + 0.45f * ratio (stand_n) + 0.28f * ratio (high) +
+                  0.10f * (ratio (crown_n) - 0.5f)));
                 DisplayColor birch_tint =
                   mix (birch_green,
                        birch_gold,
-                       weight (saturate (ratio (ripen) * 1.45f)));
+                       weight (saturate (ratio (ripen) * 1.35f)));
                 birch_tint =
                   mix (birch_tint,
                        birch_amber,
-                       weight (saturate ((ratio (ripen) - 0.58f) * 2.2f)));
+                       weight (saturate ((ratio (ripen) - 0.62f) * 1.8f)));
 
                 const blend_weight_t w_spruce =
                   weight (0.05f + 1.15f * ratio (spruce_a));
@@ -1548,18 +1619,17 @@ namespace moppe::game {
                                       fell_birch_tint.blue * ratio (w_fell)) /
                                        ratio (w_sum));
 
-                // Directional tree-crown micro-shadowing (NW lit crowns, SE
-                // inter-crown pockets) for crisp aerial realism.
+                // Delicate Swiss-print canopy grain (never fights typography).
                 const scale_factor_t crown_lift =
                   std::clamp (1.0f +
-                                (ratio (crown_n) - ratio (crown_se)) * 0.42f +
-                                (ratio (crown_n) - 0.5f) * 0.24f +
-                                (ratio (stand_n) - 0.5f) * 0.12f,
-                              0.78f,
-                              1.20f) *
+                                (ratio (crown_n) - ratio (crown_se)) * 0.14f +
+                                (ratio (crown_n) - 0.5f) * 0.06f +
+                                (ratio (stand_n) - 0.5f) * 0.06f,
+                              0.93f,
+                              1.06f) *
                   scale_factor[one];
                 canopy = scale_tint (canopy, crown_lift);
-                color = mix (open, canopy, 0.94f * wooded);
+                color = mix (open, canopy, 0.88f * wooded);
               }
 
               // Subtle Nordic wetland mire-tuft texture on open bogs.
@@ -1610,7 +1680,8 @@ namespace moppe::game {
 
               // ---- 3. Climatic alpine snowfields (matching 3D snowline) ----
               const proportion_t snow_sup =
-                snow_column_ready
+                eco_snow_sup >= share (0.0f) ? eco_snow_sup
+                : snow_column_ready
                   ? share (saturate (snow_support_col.sample_at (xc, zc)))
                   : share (ratio (smooth (share (0.54f), share (0.78f), high)));
               const proportion_t lee = share (saturate (
@@ -1715,17 +1786,23 @@ namespace moppe::game {
                   const ShadowTap& tap = shadow_taps[k];
                   if (tap.dist <= 1.0f * u::m)
                     continue;
-                  const std::size_t sx_idx =
-                    wrap_index (static_cast<long> (xc.i0) + tap.dx, width);
-                  const SurfaceElevation h_ray =
-                    elevation (ground.values[shadow_rows[k] + sx_idx]);
+                  SurfaceElevation h_ray = h;
+                  if (use_bicubic) {
+                    const AxisTap sxt =
+                      wrap_axis (x_grid[col] + tap.fdx, width);
+                    h_ray = elevation (ground.sample_at (sxt, shadow_ztaps[k]));
+                  } else {
+                    const std::size_t sx_idx =
+                      wrap_index (static_cast<long> (xc.i0) + tap.dx, width);
+                    h_ray = elevation (ground.values[shadow_rows[k] + sx_idx]);
+                  }
                   const grade_t excess =
                     ratio ((h_ray - h) / tap.dist) * grade[one] -
-                    0.40f * grade[one];
+                    0.42f * grade[one];
                   if (excess > max_excess)
                     max_excess = excess;
                 }
-                cast_shadow = weight (saturate (ratio (max_excess) * 2.6f));
+                cast_shadow = weight (saturate (ratio (max_excess) * 2.2f));
               }
 
               const DisplayColor shade_target =
@@ -1735,28 +1812,29 @@ namespace moppe::game {
               if (lit < 0.0f * scale_factor[one]) {
                 color = mix (color,
                              shade_target,
-                             weight (saturate (-0.54f * ratio (lit))));
+                             weight (saturate (-0.34f * ratio (lit))));
               } else {
                 const scale_factor_t direct =
-                  lit * (1.0f - 0.65f * ratio (cast_shadow));
+                  lit * (1.0f - 0.55f * ratio (cast_shadow));
                 color = mix (color,
                              light_target,
-                             weight (saturate (0.64f * ratio (direct))));
+                             weight (saturate (0.44f * ratio (direct))));
               }
               if (cast_shadow > weight (0.005f)) {
                 const blend_weight_t cs_strength = weight (
-                  (0.28f - 0.08f * ratio (snow_w)) * ratio (cast_shadow));
+                  (0.16f - 0.04f * ratio (snow_w)) * ratio (cast_shadow));
                 color = mix (color, shade_target, cs_strength);
               }
 
-              // Valley occlusion & crisp ridge highlight from local curvature.
+              // Subtle valley occlusion & crisp ridge highlight (Imhof
+              // clarity).
               if (openness < 0.0f * grade[one]) {
                 const blend_weight_t ao =
-                  weight (saturate (-ratio (openness) * 1.25f) * 0.18f);
+                  weight (saturate (-ratio (openness) * 1.15f) * 0.11f);
                 color = mix (color, valley_ao_ink, ao);
               } else if (openness > 0.02f * grade[one]) {
                 const blend_weight_t ridge = weight (
-                  saturate ((ratio (openness) - 0.02f) * 1.40f) * 0.18f);
+                  saturate ((ratio (openness) - 0.02f) * 1.25f) * 0.14f);
                 color = mix (color, light_target, ridge);
               }
 
@@ -1778,7 +1856,8 @@ namespace moppe::game {
               const terrain::slope_t steepness =
                 std::max (slope, 0.004f * terrain::terrain_slope[one]);
 
-              if (wet < 1.0f * blend_weight[one] && above > 0.5f * interval) {
+              if (spec.options.include_contours &&
+                  wet < 1.0f * blend_weight[one] && above > 0.5f * interval) {
                 const pixels_t between =
                   pixels (interval / (steepness * metres));
                 const blend_weight_t cliff_fade =
@@ -1786,12 +1865,12 @@ namespace moppe::game {
                                           0.92f * terrain::terrain_slope[one],
                                           slope);
                 const blend_weight_t fine_c =
-                  0.40f * ratio (cliff_fade) *
-                  line (above, interval, steepness, 0.28f * pen) *
-                  smooth (2.6f * pen, 5.4f * pen, between);
+                  0.32f * ratio (cliff_fade) *
+                  line (above, interval, steepness, 0.24f * pen) *
+                  smooth (2.8f * pen, 5.6f * pen, between);
                 const blend_weight_t heavy_c =
-                  0.68f * line (above, index_interval, steepness, 0.56f * pen) *
-                  smooth (0.75f * pen, 1.8f * pen, between);
+                  0.58f * line (above, index_interval, steepness, 0.48f * pen) *
+                  smooth (0.85f * pen, 2.0f * pen, between);
                 const DisplayColor c_ink =
                   mix (contour_ink, snow_contour_ink, snow_w);
                 color = mix (color, c_ink, std::max (fine_c, heavy_c));
@@ -1950,11 +2029,13 @@ namespace moppe::game {
                               const terrain::RoadNetwork& roads,
                               SurfaceElevation sea_level,
                               int size,
-                              const MapStructures* structures) {
+                              const MapStructures* structures,
+                              ReliefMapOptions options) {
     SheetSpec spec;
     spec.size = size;
     spec.regional = false;
     spec.structures = structures;
+    spec.options = options;
     return paint_sheet_impl (
       surface, &readings, &water, rivers, trails, roads, sea_level, spec);
   }
@@ -1972,7 +2053,9 @@ namespace moppe::game {
     int size,
     ElevationChange highest_above_sea,
     const terrain::FineTerrainCache* fine_terrain,
-    const MapStructures* structures) {
+    const MapStructures* structures,
+    ReliefMapOptions options,
+    const MapEcologySampler* ecology_sampler) {
     SheetSpec spec;
     spec.center = center;
     spec.span_x = span;
@@ -1982,8 +2065,10 @@ namespace moppe::game {
     spec.highest_above_sea = highest_above_sea;
     spec.fine_terrain = fine_terrain;
     spec.forest_fn = &forest_sampler;
+    spec.ecology_fn = ecology_sampler;
     spec.water_view = &water;
     spec.structures = structures;
+    spec.options = options;
     return paint_sheet_impl (
       surface, nullptr, nullptr, rivers, trails, roads, sea_level, spec);
   }

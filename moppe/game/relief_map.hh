@@ -58,6 +58,35 @@ namespace moppe::game {
     std::vector<Footprint> footprints;
   };
 
+  // What layers are baked into the relief raster. Offline exports and tests
+  // keep every layer baked; the interactive GPU map renders vectors, grid, and
+  // zoomed contours analytically as quadratic Béziers at native resolution.
+  struct ReliefMapOptions {
+    bool include_vectors = true;
+    bool include_contours = true;
+    bool include_grid = true;
+  };
+
+  // Compact ecological sample for regional high-resolution sheets painted from
+  // resident play fields after generation buffers are released.
+  struct MapEcologySample {
+    map::ForestCover forest = 0.0f * map::forest_cover[one];
+    proportion_t spruce = 0.0f * proportion[one];
+    proportion_t pine = 0.0f * proportion[one];
+    proportion_t birch = 0.0f * proportion[one];
+    proportion_t fell_birch = 0.0f * proportion[one];
+    proportion_t dwarf_birch = 0.0f * proportion[one];
+    proportion_t sphagnum = 0.0f * proportion[one];
+    proportion_t lichen = 0.0f * proportion[one];
+    proportion_t grazing = 0.0f * proportion[one];
+    proportion_t erosion = 0.0f * proportion[one];
+    proportion_t wetness = 0.0f * proportion[one];
+    proportion_t snow_support = 0.0f * proportion[one];
+    proportion_t burn = 0.0f * proportion[one];
+  };
+
+  using MapEcologySampler = std::function<MapEcologySample (plan_position_t)>;
+
   // Paints the sheet `size` pixels square. The world is periodic, so the
   // picture tiles, and a view of it may be scrolled across its edge.
   [[nodiscard]] ReliefMap
@@ -69,12 +98,13 @@ namespace moppe::game {
                     const terrain::RoadNetwork& roads,
                     terrain::SurfaceElevation sea_level,
                     int size,
-                    const MapStructures* structures = nullptr);
+                    const MapStructures* structures = nullptr,
+                    ReliefMapOptions options = {});
 
   // Paints a crisp local square sheet covering `[center - span/2, center +
   // span/2]` at `size` pixels square, sampling refined fine terrain when
   // available and smooth bicubic relief otherwise. Works both at startup and
-  // during play via compact `WaterView` and `forest_sampler`.
+  // during play via compact `WaterView` and `forest_sampler` or live ecology.
   [[nodiscard]] ReliefMap paint_relief_region (
     const map::SurfaceGeometry& surface,
     const std::function<map::ForestCover (plan_position_t)>& forest_sampler,
@@ -88,7 +118,9 @@ namespace moppe::game {
     int size,
     terrain::ElevationChange highest_above_sea,
     const terrain::FineTerrainCache* fine_terrain = nullptr,
-    const MapStructures* structures = nullptr);
+    const MapStructures* structures = nullptr,
+    ReliefMapOptions options = {},
+    const MapEcologySampler* ecology_sampler = nullptr);
 }
 
 #endif

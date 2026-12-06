@@ -1811,6 +1811,7 @@ namespace moppe {
       m_chart_reach = m_chart_reach > 0.0f * u::m
                         ? approach (m_chart_reach, reach, 0.8f / u::s, dt)
                         : reach;
+      m_last_chart_view.reset ();
       const opacity_t alpha = ease (m_chart_alpha);
       if (alpha <= unseen || !chart.picture || !m_font)
         return;
@@ -1834,6 +1835,23 @@ namespace moppe {
                                      n.numerical_value_in (one));
       const plan_direction_t right = plan_unit_direction (
         Vec2 (-plan_value (ahead).z (), plan_value (ahead).x ()));
+      m_last_chart_view = MapViewTransform {
+        .center = chart.subject,
+        .period = chart.period,
+        .span_x = 2.0f * m_chart_reach,
+        .span_z = 2.0f * m_chart_reach,
+        .screen_cx = cx,
+        .screen_cy = cy,
+        .right_x = plan_value (right).x () * scale,
+        .right_z = plan_value (right).z () * scale,
+        .down_x = -plan_value (ahead).x () * scale,
+        .down_z = -plan_value (ahead).z () * scale,
+        .scale = scale,
+        .clip = render::CurveClip::circle (
+          points_value (cx), points_value (cy), points_value (r)),
+        .whole_world = false,
+        .alpha = alpha,
+      };
       // A stretch of ground from the subject to the screen, from the
       // chart's middle (y down).
       struct OnScreen {

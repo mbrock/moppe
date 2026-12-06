@@ -1,0 +1,1340 @@
+#include <moppe/game/map_vectors.hh>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <numbers>
+#include <unordered_map>
+#include <utility>
+
+namespace moppe::game {
+  namespace map_vec {
+    using terrain::ElevationChange;
+    using terrain::SurfaceElevation;
+
+    // Cartographic inks tuned for the luminous Swiss/Nordic relief sheet.
+    constexpr DisplayColor grid_ink { 0.175f, 0.305f, 0.455f };
+    constexpr DisplayColor contour_sepia { 0.475f, 0.315f, 0.195f };
+    constexpr DisplayColor contour_index_sepia { 0.405f, 0.255f, 0.145f };
+    constexpr DisplayColor contour_snow { 0.255f, 0.515f, 0.785f };
+    constexpr DisplayColor river_bank_ink { 0.155f, 0.395f, 0.625f };
+    constexpr DisplayColor river_ink { 0.150f, 0.495f, 0.835f };
+    constexpr DisplayColor road_casing_ink { 0.235f, 0.195f, 0.160f };
+    constexpr DisplayColor road_fill_ink { 0.985f, 0.885f, 0.615f };
+    constexpr DisplayColor footpath_ink { 0.315f, 0.215f, 0.145f };
+    constexpr DisplayColor old_way_ink { 0.425f, 0.370f, 0.515f };
+    constexpr DisplayColor trail_halo_ink { 0.980f, 0.968f, 0.925f };
+    constexpr DisplayColor trail_ink { 0.825f, 0.140f, 0.115f };
+    constexpr DisplayColor sightline_ink { 0.790f, 0.420f, 0.175f };
+    constexpr DisplayColor sanctuary_halo_ink { 0.980f, 0.968f, 0.930f };
+    constexpr DisplayColor sanctuary_ink { 0.605f, 0.120f, 0.160f };
+    constexpr DisplayColor tarmac_ink { 0.315f, 0.335f, 0.365f };
+    constexpr DisplayColor concrete_pad_ink { 0.765f, 0.760f, 0.735f };
+    constexpr DisplayColor marking_ink { 0.975f, 0.970f, 0.950f };
+    constexpr DisplayColor building_shadow_ink { 0.135f, 0.150f, 0.185f };
+    constexpr DisplayColor building_roof_ink { 0.535f, 0.185f, 0.135f };
+    constexpr DisplayColor pier_ink { 0.415f, 0.300f, 0.200f };
+
+    template <Quantity Q>
+    float ratio (Q value) {
+      return value.numerical_value_in (one);
+    }
+
+    meters_t wrap_delta (meters_t delta, meters_t period) {
+      if (period <= 0.0f * u::m)
+        return delta;
+      delta -= period * std::floor (ratio (delta / period));
+      if (delta > 0.5f * period)
+        delta -= period;
+      return delta;
+    }
+
+    plan_displacement_t wrap_delta (const plan_displacement_t& d,
+                                    const plan_extent_t& period) {
+      const Vec2& lap = plan_value (period);
+      return plan_displacement (wrap_delta (x_of (d), lap.x () * u::m),
+                                wrap_delta (z_of (d), lap.z () * u::m));
+    }
+
+    struct ScreenPt {
+      points_t x {};
+      points_t y {};
+      points_t hw {};
+    };
+
+    ScreenPt project (const MapViewTransform& v,
+                      meters_t dx,
+                      meters_t dz,
+                      points_t hw = 0.0f * u::pt) {
+      return { v.screen_cx + dx * v.right_x + dz * v.right_z,
+               v.screen_cy + dx * v.down_x + dz * v.down_z,
+               hw };
+    }
+
+    points_t seg_length (const ScreenPt& a, const ScreenPt& b) {
+      return hypot (b.x - a.x, b.y - a.y);
+    }
+
+    // Approximate arc length of quadratic Bézier (a, b, c) via chord/hull
+    // Simpson blend (< 0.3% error on smooth cartographic curves).
+    points_t
+    bezier_length (const ScreenPt& a, const ScreenPt& b, const ScreenPt& c) {
+      const points_t chord = seg_length (a, c);
+      const points_t poly = seg_length (a, b) + seg_length (b, c);
+      return (chord + 2.0f * poly) * (1.0f / 3.0f);
+    }
+
+    // Smooths a screen-space polyline while keeping endpoints pinned (or
+    // wrapping smoothly when closed) so coarse lattice staircases melt into
+    // natural cartographic curves.
+    void smooth_screen_polyline (std::vector<ScreenPt>& pts,
+                                 bool closed,
+                                 int passes) {
+      const std::size_t n = pts.size ();
+      if (n < 3 || passes <= 0)
+        return;
+      std::vector<ScreenPt> tmp (n);
+      for (int pass = 0; pass < passes; ++pass) {
+        if (closed) {
+          for (std::size_t i = 0; i < n; ++i) {
+            const ScreenPt& prev = pts[(i + n - 1) % n];
+            const ScreenPt& cur = pts[i];
+            const ScreenPt& next = pts[(i + 1) % n];
+            tmp[i] = { 0.22f * prev.x + 0.56f * cur.x + 0.22f * next.x,
+                       0.22f * prev.y + 0.56f * cur.y + 0.22f * next.y,
+                       cur.hw };
+          }
+        } else {
+          tmp[0] = pts[0];
+          tmp[n - 1] = pts[n - 1];
+          for (std::size_t i = 1; i + 1 < n; ++i) {
+            const ScreenPt& prev = pts[i - 1];
+            const ScreenPt& cur = pts[i];
+            const ScreenPt& next = pts[i + 1];
+            tmp[i] = { 0.22f * prev.x + 0.56f * cur.x + 0.22f * next.x,
+                       0.22f * prev.y + 0.56f * cur.y + 0.22f * next.y,
+                       cur.hw };
+          }
+        }
+        pts.swap (tmp);
+      }
+    }
+
+    // Decimates screen-space vertices closer than `min_step`, preserving
+    // endpoints and smooth width transitions.
+    std::vector<ScreenPt> decimate_screen_polyline (
+      const std::vector<ScreenPt>& in, bool closed, points_t min_step) {
+      if (in.size () <= 2)
+        return in;
+      std::vector<ScreenPt> out;
+      out.reserve (in.size ());
+      out.push_back (in.front ());
+      const std::size_t last = closed ? in.size () : in.size () - 1;
+      for (std::size_t i = 1; i < last; ++i) {
+        if (seg_length (out.back (), in[i]) >= min_step)
+          out.push_back (in[i]);
+      }
+      if (!closed) {
+        if (out.size () >= 2 &&
+            seg_length (out.back (), in.back ()) < 0.35f * min_step)
+          out.back () = in.back ();
+        else
+          out.push_back (in.back ());
+      } else if (out.size () >= 3 &&
+                 seg_length (out.back (), out.front ()) < 0.4f * min_step) {
+        out.pop_back ();
+      }
+      return out;
+    }
+
+    // Emits a C1-continuous midpoint quadratic Bézier spline from a
+    // screen-space polyline into `out`, tracking running arc length for
+    // seamless dashing.
+    void emit_spline_curves (render::CurveList& out,
+                             const std::vector<ScreenPt>& pts,
+                             bool closed,
+                             DisplayColor fill,
+                             opacity_t fill_alpha,
+                             const render::CurveClip& clip,
+                             points_t width_add = 0.0f * u::pt,
+                             points_t dash_period = 0.0f * u::pt,
+                             points_t dash_on = 0.0f * u::pt,
+                             points_t dash_phase0 = 0.0f * u::pt,
+                             DisplayColor casing = {},
+                             opacity_t casing_alpha = 0.0f * opacity[one],
+                             points_t casing_extra = 0.0f * u::pt) {
+      const std::size_t n = pts.size ();
+      if (n < 2)
+        return;
+      const float fa = opacity_value (fill_alpha);
+      const float ca = opacity_value (casing_alpha);
+      const float dp = points_value (dash_period);
+      const float don = points_value (dash_on);
+      const float cex = points_value (casing_extra);
+      points_t along = dash_phase0;
+
+      if (n == 2) {
+        const ScreenPt& a = pts[0];
+        const ScreenPt& b = pts[1];
+        const points_t w0 = a.hw + width_add;
+        const points_t w1 = b.hw + width_add;
+        out.add_quadratic (points_value (a.x),
+                           points_value (a.y),
+                           0.5f * points_value (a.x + b.x),
+                           0.5f * points_value (a.y + b.y),
+                           points_value (b.x),
+                           points_value (b.y),
+                           points_value (w0),
+                           points_value (w1),
+                           fill,
+                           fa,
+                           clip,
+                           dp,
+                           don,
+                           points_value (along),
+                           casing,
+                           ca,
+                           cex);
+        return;
+      }
+
+      if (closed) {
+        for (std::size_t i = 0; i < n; ++i) {
+          const ScreenPt& prev = pts[(i + n - 1) % n];
+          const ScreenPt& cur = pts[i];
+          const ScreenPt& next = pts[(i + 1) % n];
+          const ScreenPt a { 0.5f * (prev.x + cur.x),
+                             0.5f * (prev.y + cur.y),
+                             0.5f * (prev.hw + cur.hw) };
+          const ScreenPt c { 0.5f * (cur.x + next.x),
+                             0.5f * (cur.y + next.y),
+                             0.5f * (cur.hw + next.hw) };
+          out.add_quadratic (points_value (a.x),
+                             points_value (a.y),
+                             points_value (cur.x),
+                             points_value (cur.y),
+                             points_value (c.x),
+                             points_value (c.y),
+                             points_value (a.hw + width_add),
+                             points_value (c.hw + width_add),
+                             fill,
+                             fa,
+                             clip,
+                             dp,
+                             don,
+                             points_value (along),
+                             casing,
+                             ca,
+                             cex);
+          along += bezier_length (a, cur, c);
+        }
+        return;
+      }
+
+      for (std::size_t i = 1; i + 1 < n; ++i) {
+        const ScreenPt& prev = pts[i - 1];
+        const ScreenPt& cur = pts[i];
+        const ScreenPt& next = pts[i + 1];
+        const ScreenPt a = i == 1 ? prev
+                                  : ScreenPt { 0.5f * (prev.x + cur.x),
+                                               0.5f * (prev.y + cur.y),
+                                               0.5f * (prev.hw + cur.hw) };
+        const ScreenPt c = i + 2 == n ? next
+                                      : ScreenPt { 0.5f * (cur.x + next.x),
+                                                   0.5f * (cur.y + next.y),
+                                                   0.5f * (cur.hw + next.hw) };
+        out.add_quadratic (points_value (a.x),
+                           points_value (a.y),
+                           points_value (cur.x),
+                           points_value (cur.y),
+                           points_value (c.x),
+                           points_value (c.y),
+                           points_value (a.hw + width_add),
+                           points_value (c.hw + width_add),
+                           fill,
+                           fa,
+                           clip,
+                           dp,
+                           don,
+                           points_value (along),
+                           casing,
+                           ca,
+                           cex);
+        along += bezier_length (a, cur, c);
+      }
+    }
+
+    // Projects a continuous world polyline onto the viewport, splitting across
+    // torus seams when `whole_world` is true or clipping cleanly to the local
+    // viewport bounds when zoomed in.
+    template <typename EmitFn>
+    void for_each_visible_run (const MapViewTransform& v,
+                               std::span<const plan_position_t> world_pts,
+                               std::span<const points_t> half_widths,
+                               bool closed,
+                               EmitFn&& emit_run) {
+      if (world_pts.size () < 2)
+        return;
+      const meters_t period_x = plan_value (v.period).x () * u::m;
+      const meters_t period_z = plan_value (v.period).z () * u::m;
+      const meters_t pad =
+        0.08f * std::max (v.span_x, v.span_z) + 120.0f * u::m;
+      const meters_t lim_x = 0.5f * v.span_x + pad;
+      const meters_t lim_z = 0.5f * v.span_z + pad;
+
+      const auto hw_at = [&] (std::size_t i) {
+        return i < half_widths.size () ? half_widths[i]
+               : half_widths.empty ()  ? 0.5f * u::pt
+                                       : half_widths.back ();
+      };
+
+      if (v.whole_world) {
+        // Unwrap continuously from point 0 placed inside [0, period).
+        std::vector<meters_t> ux (world_pts.size ());
+        std::vector<meters_t> uz (world_pts.size ());
+        const auto wrap0 = [] (meters_t val, meters_t p) {
+          return val - p * std::floor (ratio (val / p));
+        };
+        ux[0] = wrap0 (x_of (world_pts[0]), period_x);
+        uz[0] = wrap0 (z_of (world_pts[0]), period_z);
+        meters_t min_x = ux[0], max_x = ux[0];
+        meters_t min_z = uz[0], max_z = uz[0];
+        for (std::size_t i = 1; i < world_pts.size (); ++i) {
+          const plan_displacement_t d =
+            wrap_delta (world_pts[i] - world_pts[i - 1], v.period);
+          ux[i] = ux[i - 1] + x_of (d);
+          uz[i] = uz[i - 1] + z_of (d);
+          min_x = std::min (min_x, ux[i]);
+          max_x = std::max (max_x, ux[i]);
+          min_z = std::min (min_z, uz[i]);
+          max_z = std::max (max_z, uz[i]);
+        }
+        const int tx0 =
+          static_cast<int> (std::floor (ratio (min_x / period_x)));
+        const int tx1 =
+          static_cast<int> (std::floor (ratio (max_x / period_x)));
+        const int tz0 =
+          static_cast<int> (std::floor (ratio (min_z / period_z)));
+        const int tz1 =
+          static_cast<int> (std::floor (ratio (max_z / period_z)));
+        std::vector<ScreenPt> run;
+        run.reserve (world_pts.size () + (closed ? 1u : 0u));
+        for (int tz = tz0; tz <= tz1; ++tz) {
+          for (int tx = tx0; tx <= tx1; ++tx) {
+            const meters_t ox =
+              x_of (v.center) + static_cast<float> (tx) * period_x;
+            const meters_t oz =
+              z_of (v.center) + static_cast<float> (tz) * period_z;
+            run.clear ();
+            for (std::size_t i = 0; i < world_pts.size (); ++i)
+              run.push_back (project (v, ux[i] - ox, uz[i] - oz, hw_at (i)));
+            const bool loop_closed =
+              closed && tx0 == tx1 && tz0 == tz1 &&
+              hypot (ux.back () - ux.front (), uz.back () - uz.front ()) <
+                0.25f * std::min (period_x, period_z);
+            emit_run (run, loop_closed);
+          }
+        }
+        return;
+      }
+
+      // Zoomed / local view: emit maximal contiguous visible sub-runs.
+      const std::size_t count = world_pts.size ();
+      const std::size_t segs = closed ? count : count - 1;
+      std::vector<ScreenPt> run;
+      run.reserve (64);
+      auto flush = [&] (bool is_loop) {
+        if (run.size () >= 2)
+          emit_run (run, is_loop);
+        run.clear ();
+      };
+      bool all_inside = true;
+      for (std::size_t s = 0; s < segs; ++s) {
+        const std::size_t ia = s;
+        const std::size_t ib = (s + 1) % count;
+        const meters_t dax =
+          wrap_delta (x_of (world_pts[ia]) - x_of (v.center), period_x);
+        const meters_t daz =
+          wrap_delta (z_of (world_pts[ia]) - z_of (v.center), period_z);
+        const plan_displacement_t ab =
+          wrap_delta (world_pts[ib] - world_pts[ia], v.period);
+        const meters_t dbx = dax + x_of (ab);
+        const meters_t dbz = daz + z_of (ab);
+        const bool vis =
+          !((dax < -lim_x && dbx < -lim_x) || (dax > lim_x && dbx > lim_x) ||
+            (daz < -lim_z && dbz < -lim_z) || (daz > lim_z && dbz > lim_z));
+        if (!vis) {
+          all_inside = false;
+          flush (false);
+          continue;
+        }
+        if (run.empty ())
+          run.push_back (project (v, dax, daz, hw_at (ia)));
+        run.push_back (project (v, dbx, dbz, hw_at (ib)));
+      }
+      if (closed && all_inside && run.size () > 2) {
+        run.pop_back ();
+        flush (true);
+      } else {
+        flush (false);
+      }
+    }
+
+    // Smooth Catmull-Rom bicubic ground sample (mirrors relief_map.cc).
+    SurfaceElevation sample_bicubic (std::span<const SurfaceElevation> heights,
+                                     std::size_t width,
+                                     std::size_t height,
+                                     scale_factor_t gx_q,
+                                     scale_factor_t gz_q) {
+      auto wrap_i = [] (long i, std::size_t n) {
+        const long len = static_cast<long> (n);
+        i %= len;
+        if (i < 0)
+          i += len;
+        return static_cast<std::size_t> (i);
+      };
+      const scale_factor_t fx = std::floor (ratio (gx_q)) * scale_factor[one];
+      const scale_factor_t fz = std::floor (ratio (gz_q)) * scale_factor[one];
+      const blend_weight_t tx = ratio (gx_q - fx) * blend_weight[one];
+      const blend_weight_t tz = ratio (gz_q - fz) * blend_weight[one];
+      const long ix = static_cast<long> (ratio (fx));
+      const long iz = static_cast<long> (ratio (fz));
+      const std::size_t x0 = wrap_i (ix - 1, width);
+      const std::size_t x1 = wrap_i (ix, width);
+      const std::size_t x2 = wrap_i (ix + 1, width);
+      const std::size_t x3 = wrap_i (ix + 2, width);
+      const auto cr = [] (SurfaceElevation e0,
+                          SurfaceElevation e1,
+                          SurfaceElevation e2,
+                          SurfaceElevation e3,
+                          blend_weight_t w) {
+        const float p0 = terrain::surface_elevation_value (e0);
+        const float p1 = terrain::surface_elevation_value (e1);
+        const float p2 = terrain::surface_elevation_value (e2);
+        const float p3 = terrain::surface_elevation_value (e3);
+        const float t = ratio (w);
+        return terrain::surface_elevation_point (
+          0.5f *
+          ((2.0f * p1) + (-p0 + p2) * t +
+           (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t * t +
+           (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t * t * t) *
+          u::m);
+      };
+      const auto row_val = [&] (long r) {
+        const std::size_t row = wrap_i (r, height) * width;
+        return cr (heights[row + x0],
+                   heights[row + x1],
+                   heights[row + x2],
+                   heights[row + x3],
+                   tx);
+      };
+      return cr (
+        row_val (iz - 1), row_val (iz), row_val (iz + 1), row_val (iz + 2), tz);
+    }
+
+    // Marching-squares edge key uniquely identifying an interpolated vertex on
+    // a grid edge: horizontal edge (col, row, 0) or vertical edge (col, row,
+    // 1).
+    std::uint64_t edge_key (int col, int row, int dir) {
+      return (static_cast<std::uint64_t> (static_cast<std::uint32_t> (col))
+              << 33) |
+             (static_cast<std::uint64_t> (static_cast<std::uint32_t> (row))
+              << 1) |
+             static_cast<std::uint64_t> (dir & 1);
+    }
+
+    void draw_oriented_rect (render::DrawList& dl,
+                             points_t cx,
+                             points_t cy,
+                             const plan_direction_t& fwd,
+                             points_t hw,
+                             points_t hl) {
+      const float fx = plan_value (fwd).x ();
+      const float fy = plan_value (fwd).z ();
+      const float rx = -fy;
+      const float ry = fx;
+      dl.begin (render::Prim::Quads);
+      dl.vertex (points_value (cx + fx * hl + rx * hw),
+                 points_value (cy + fy * hl + ry * hw));
+      dl.vertex (points_value (cx + fx * hl - rx * hw),
+                 points_value (cy + fy * hl - ry * hw));
+      dl.vertex (points_value (cx - fx * hl - rx * hw),
+                 points_value (cy - fy * hl - ry * hw));
+      dl.vertex (points_value (cx - fx * hl + rx * hw),
+                 points_value (cy - fy * hl + ry * hw));
+      dl.end ();
+    }
+
+    void draw_disc (render::DrawList& dl,
+                    points_t cx,
+                    points_t cy,
+                    points_t radius,
+                    int sides = 20) {
+      dl.begin (render::Prim::Triangles);
+      for (int i = 0; i < sides; ++i) {
+        const radians_t a = 2.0f * std::numbers::pi_v<float> *
+                            static_cast<float> (i) / sides * u::rad;
+        const radians_t b = 2.0f * std::numbers::pi_v<float> *
+                            static_cast<float> (i + 1) / sides * u::rad;
+        dl.vertex (points_value (cx), points_value (cy));
+        dl.vertex (points_value (cx + radius * std::cos (radians_value (a))),
+                   points_value (cy + radius * std::sin (radians_value (a))));
+        dl.vertex (points_value (cx + radius * std::cos (radians_value (b))),
+                   points_value (cy + radius * std::sin (radians_value (b))));
+      }
+      dl.end ();
+    }
+
+    void draw_ring (render::DrawList& dl,
+                    points_t cx,
+                    points_t cy,
+                    points_t radius,
+                    points_t width,
+                    int sides = 24) {
+      for (int i = 0; i < sides; ++i) {
+        const radians_t a = 2.0f * std::numbers::pi_v<float> *
+                            static_cast<float> (i) / sides * u::rad;
+        const radians_t b = 2.0f * std::numbers::pi_v<float> *
+                            static_cast<float> (i + 1) / sides * u::rad;
+        dl.line (points_value (cx + radius * std::cos (radians_value (a))),
+                 points_value (cy + radius * std::sin (radians_value (a))),
+                 points_value (cx + radius * std::cos (radians_value (b))),
+                 points_value (cy + radius * std::sin (radians_value (b))),
+                 points_value (width));
+      }
+    }
+
+    bool inside_clip (const render::CurveClip& clip, points_t x, points_t y) {
+      if (clip.v[3] >= 0.0f)
+        return x >= clip.v[0] * u::pt && x <= clip.v[2] * u::pt &&
+               y >= clip.v[1] * u::pt && y <= clip.v[3] * u::pt;
+      const points_t dx = x - clip.v[0] * u::pt;
+      const points_t dy = y - clip.v[1] * u::pt;
+      return hypot (dx, dy) <= clip.v[2] * u::pt;
+    }
+  }
+
+  void MapContourCache::clear () noexcept {
+    m_span = 0.0f * u::m;
+    m_interval = 0.0f * u::m;
+    m_had_fine = false;
+    m_lines.clear ();
+    m_labels.clear ();
+  }
+
+  terrain::ElevationChange MapContourCache::interval_for_span (
+    meters_t span, terrain::ElevationChange highest_above_sea) {
+    if (span <= 950.0f * u::m)
+      return 5.0f * u::m;
+    if (span <= 3600.0f * u::m)
+      return 10.0f * u::m;
+    if (span <= 6500.0f * u::m)
+      return 20.0f * u::m;
+    if (highest_above_sea > 1100.0f * u::m)
+      return 25.0f * u::m;
+    if (highest_above_sea > 450.0f * u::m)
+      return 20.0f * u::m;
+    return 10.0f * u::m;
+  }
+
+  void MapContourCache::emit (render::CurveList& curves,
+                              std::vector<ContourLabel>& labels,
+                              const MapViewTransform& view,
+                              const map::SurfaceGeometry& surface,
+                              const terrain::WaterView& water,
+                              terrain::SurfaceElevation sea_level,
+                              terrain::ElevationChange highest_above_sea,
+                              const terrain::FineTerrainCache* fine_terrain) {
+    using namespace map_vec;
+    if (view.whole_world || view.span_x > 6500.0f * u::m ||
+        view.span_x <= 0.0f * u::m)
+      return;
+
+    const ElevationChange interval =
+      interval_for_span (view.span_x, highest_above_sea);
+    const auto fine = fine_terrain ? fine_terrain->snapshot () : nullptr;
+    const bool has_fine = fine != nullptr;
+
+    const meters_t drift =
+      m_span > 0.0f * u::m
+        ? hypot (wrap_delta (x_of (view.center) - x_of (m_center),
+                             plan_value (view.period).x () * u::m),
+                 wrap_delta (z_of (view.center) - z_of (m_center),
+                             plan_value (view.period).z () * u::m))
+        : 1e9f * u::m;
+    const bool need_extract =
+      m_span <= 0.0f * u::m || m_interval != interval ||
+      m_had_fine != has_fine || drift > 0.06f * view.span_x ||
+      mp_units::abs (view.span_x - m_span) > 0.06f * m_span;
+
+    if (need_extract) {
+      m_lines.clear ();
+      m_labels.clear ();
+      m_center = view.center;
+      m_span = view.span_x;
+      m_interval = interval;
+      m_had_fine = has_fine;
+
+      // Sample a 129x129 smooth height field covering 1.18x viewport span so
+      // small pans reuse the cache seamlessly without clipping edges.
+      constexpr int cells = 128;
+      constexpr int verts = cells + 1;
+      const meters_t extract_span = 1.18f * std::max (view.span_x, view.span_z);
+      const meters_t step = extract_span / static_cast<float> (cells);
+      const meters_t x0 = x_of (view.center) - 0.5f * extract_span;
+      const meters_t z0 = z_of (view.center) - 0.5f * extract_span;
+
+      const terrain::TerrainDomain& domain = surface.domain ();
+      const std::size_t width = domain.width ();
+      const std::size_t height = domain.height ();
+      const meters_t spacing_x = domain.spacing_x ();
+      const meters_t spacing_z = domain.spacing_z ();
+      const auto& ground = spatial::get<terrain::surface_elevation> (surface);
+      const ElevationChange relief =
+        std::max (ElevationChange (60.0f * u::m), highest_above_sea);
+
+      std::vector<ElevationChange> above (static_cast<std::size_t> (verts) *
+                                          verts);
+      std::vector<std::uint8_t> dry (static_cast<std::size_t> (verts) * verts,
+                                     1);
+      ElevationChange min_h = 1e9f * u::m;
+      ElevationChange max_h = -1e9f * u::m;
+
+      for (int r = 0; r < verts; ++r) {
+        const meters_t zm = z0 + static_cast<float> (r) * step;
+        const scale_factor_t gz = ratio (zm / spacing_z) * scale_factor[one];
+        for (int c = 0; c < verts; ++c) {
+          const meters_t xm = x0 + static_cast<float> (c) * step;
+          const plan_position_t at = plan_position (xm, zm);
+          SurfaceElevation hm = sea_level;
+          if (fine) {
+            if (const auto refined = fine->sample_height (at))
+              hm = *refined;
+            else
+              hm = sample_bicubic (ground,
+                                   width,
+                                   height,
+                                   ratio (xm / spacing_x) * scale_factor[one],
+                                   gz);
+          } else {
+            hm = sample_bicubic (ground,
+                                 width,
+                                 height,
+                                 ratio (xm / spacing_x) * scale_factor[one],
+                                 gz);
+          }
+          const ElevationChange ab = hm - sea_level;
+          const std::size_t idx =
+            static_cast<std::size_t> (r) * verts + static_cast<std::size_t> (c);
+          above[idx] = ab;
+          bool is_dry = ab > 0.25f * u::m;
+          if (is_dry && water) {
+            // Compare water elevation against the same coarse lattice ground
+            // that water lives on, never against fine-refined terrain (whose
+            // sub-cell detail can dip below coarse ground on dry hillsides).
+            const position_t pos3 = at_height (at, 0.0f * u::m);
+            const SurfaceElevation wl =
+              water.sample<terrain::surface_elevation> (pos3);
+            const SurfaceElevation coarse_h =
+              spatial::sample<terrain::surface_elevation> (surface, pos3);
+            if (wl - coarse_h > 0.18f * u::m)
+              is_dry = false;
+          }
+          dry[idx] = is_dry ? 1u : 0u;
+          if (is_dry) {
+            min_h = std::min (min_h, ab);
+            max_h = std::max (max_h, ab);
+          }
+        }
+      }
+
+      const int first_level =
+        std::max (1, static_cast<int> (std::ceil (ratio (min_h / interval))));
+      const int last_level =
+        static_cast<int> (std::floor (ratio (max_h / interval)));
+      const int max_levels = 96;
+      const int level_stride =
+        last_level - first_level > max_levels
+          ? std::max (1, (last_level - first_level) / max_levels)
+          : 1;
+
+      struct EdgePt {
+        plan_position_t pos;
+      };
+      std::unordered_map<std::uint64_t, std::size_t> key_to_node;
+      std::vector<EdgePt> nodes;
+      std::vector<std::array<int, 2>> adj;
+
+      for (int lvl = first_level; lvl <= last_level; lvl += level_stride) {
+        const ElevationChange iso = static_cast<float> (lvl) * interval;
+        const bool is_index = (lvl % 5) == 0;
+        const bool on_snow = iso > 0.64f * relief;
+
+        key_to_node.clear ();
+        nodes.clear ();
+        adj.clear ();
+
+        auto get_edge_node = [&] (int col,
+                                  int row,
+                                  int dir,
+                                  meters_t ax,
+                                  meters_t az,
+                                  ElevationChange va,
+                                  meters_t bx,
+                                  meters_t bz,
+                                  ElevationChange vb) -> int {
+          const std::uint64_t k = edge_key (col, row, dir);
+          const auto it = key_to_node.find (k);
+          if (it != key_to_node.end ())
+            return static_cast<int> (it->second);
+          const ElevationChange denom = vb - va;
+          const proportion_t t =
+            (mp_units::abs (denom) > 1e-6f * u::m
+               ? std::clamp (ratio ((iso - va) / denom), 0.02f, 0.98f)
+               : 0.5f) *
+            proportion[one];
+          const std::size_t id = nodes.size ();
+          nodes.push_back ({ plan_position (ax + (bx - ax) * ratio (t),
+                                            az + (bz - az) * ratio (t)) });
+          adj.push_back ({ -1, -1 });
+          key_to_node.emplace (k, id);
+          return static_cast<int> (id);
+        };
+
+        auto link_nodes = [&] (int a, int b) {
+          if (a == b)
+            return;
+          auto push = [&] (int u, int v) {
+            if (adj[u][0] < 0)
+              adj[u][0] = v;
+            else if (adj[u][1] < 0 && adj[u][0] != v)
+              adj[u][1] = v;
+          };
+          push (a, b);
+          push (b, a);
+        };
+
+        for (int r = 0; r < cells; ++r) {
+          const meters_t zr = z0 + static_cast<float> (r) * step;
+          const meters_t zr1 = zr + step;
+          const std::size_t row0 = static_cast<std::size_t> (r) * verts;
+          const std::size_t row1 = row0 + verts;
+          for (int c = 0; c < cells; ++c) {
+            const std::size_t i00 = row0 + static_cast<std::size_t> (c);
+            const std::size_t i10 = i00 + 1;
+            const std::size_t i01 = row1 + static_cast<std::size_t> (c);
+            const std::size_t i11 = i01 + 1;
+            if (!(dry[i00] | dry[i10] | dry[i01] | dry[i11]))
+              continue;
+            const ElevationChange v00 = above[i00];
+            const ElevationChange v10 = above[i10];
+            const ElevationChange v11 = above[i11];
+            const ElevationChange v01 = above[i01];
+            const int mask = ((v00 >= iso) ? 1 : 0) | ((v10 >= iso) ? 2 : 0) |
+                             ((v11 >= iso) ? 4 : 0) | ((v01 >= iso) ? 8 : 0);
+            if (mask == 0 || mask == 15)
+              continue;
+
+            const meters_t xc = x0 + static_cast<float> (c) * step;
+            const meters_t xc1 = xc + step;
+            auto top = [&] () {
+              return get_edge_node (c, r, 0, xc, zr, v00, xc1, zr, v10);
+            };
+            auto right = [&] () {
+              return get_edge_node (c + 1, r, 1, xc1, zr, v10, xc1, zr1, v11);
+            };
+            auto bottom = [&] () {
+              return get_edge_node (c, r + 1, 0, xc, zr1, v01, xc1, zr1, v11);
+            };
+            auto left = [&] () {
+              return get_edge_node (c, r, 1, xc, zr, v00, xc, zr1, v01);
+            };
+
+            switch (mask) {
+            case 1:
+            case 14:
+              link_nodes (left (), top ());
+              break;
+            case 2:
+            case 13:
+              link_nodes (top (), right ());
+              break;
+            case 3:
+            case 12:
+              link_nodes (left (), right ());
+              break;
+            case 4:
+            case 11:
+              link_nodes (right (), bottom ());
+              break;
+            case 5: {
+              const ElevationChange mid = 0.25f * (v00 + v10 + v11 + v01);
+              if (mid >= iso) {
+                link_nodes (left (), bottom ());
+                link_nodes (top (), right ());
+              } else {
+                link_nodes (left (), top ());
+                link_nodes (right (), bottom ());
+              }
+              break;
+            }
+            case 6:
+            case 9:
+              link_nodes (top (), bottom ());
+              break;
+            case 7:
+            case 8:
+              link_nodes (left (), bottom ());
+              break;
+            case 10: {
+              const ElevationChange mid = 0.25f * (v00 + v10 + v11 + v01);
+              if (mid >= iso) {
+                link_nodes (left (), top ());
+                link_nodes (right (), bottom ());
+              } else {
+                link_nodes (left (), bottom ());
+                link_nodes (top (), right ());
+              }
+              break;
+            }
+            default:
+              break;
+            }
+          }
+        }
+
+        // Trace connected chains (open endpoints first, then closed loops).
+        std::vector<std::uint8_t> visited (nodes.size (), 0);
+        const auto trace = [&] (int start, bool expect_closed) {
+          Polyline line;
+          line.metres =
+            static_cast<int> (std::lround (iso.numerical_value_in (u::m)));
+          line.index = is_index;
+          line.on_snow = on_snow;
+          line.closed = expect_closed;
+          int prev = -1;
+          int cur = start;
+          while (cur >= 0 && !visited[cur]) {
+            visited[cur] = 1;
+            line.points.push_back (nodes[cur].pos);
+            int next = -1;
+            if (adj[cur][0] >= 0 && adj[cur][0] != prev)
+              next = adj[cur][0];
+            else if (adj[cur][1] >= 0 && adj[cur][1] != prev)
+              next = adj[cur][1];
+            prev = cur;
+            cur = next;
+          }
+          if (line.points.size () >= 3) {
+            if (is_index && line.points.size () >= 18) {
+              const std::size_t mid = line.points.size () / 2;
+              m_labels.push_back ({ line.points[mid], line.metres, on_snow });
+            }
+            m_lines.push_back (std::move (line));
+          }
+        };
+
+        for (std::size_t i = 0; i < nodes.size (); ++i) {
+          if (!visited[i] && adj[i][0] >= 0 && adj[i][1] < 0)
+            trace (static_cast<int> (i), false);
+        }
+        for (std::size_t i = 0; i < nodes.size (); ++i) {
+          if (!visited[i] && adj[i][0] >= 0)
+            trace (static_cast<int> (i), true);
+        }
+      }
+    }
+
+    // Project cached contour polylines to analytic quadratic Bézier curves.
+    const points_t fine_hw = 0.34f * u::pt;
+    const points_t index_hw = 0.72f * u::pt;
+    const opacity_t fine_alpha = 0.56f * view.alpha;
+    const opacity_t index_alpha = 0.84f * view.alpha;
+
+    for (const Polyline& line : m_lines) {
+      const points_t hw = line.index ? index_hw : fine_hw;
+      const DisplayColor col = line.on_snow ? contour_snow
+                               : line.index ? contour_index_sepia
+                                            : contour_sepia;
+      const opacity_t alpha = line.index ? index_alpha : fine_alpha;
+      const std::array<points_t, 1> single_hw { hw };
+      for_each_visible_run (
+        view,
+        line.points,
+        single_hw,
+        line.closed,
+        [&] (std::vector<ScreenPt>& run, bool closed) {
+          std::vector<ScreenPt> simp =
+            decimate_screen_polyline (run, closed, 2.4f * u::pt);
+          smooth_screen_polyline (simp, closed, 1);
+          emit_spline_curves (curves, simp, closed, col, alpha, view.clip);
+        });
+    }
+
+    labels.insert (labels.end (), m_labels.begin (), m_labels.end ());
+  }
+
+  void emit_map_curves (render::CurveList& curves,
+                        const MapViewTransform& view,
+                        const terrain::RiverNetwork& rivers,
+                        const terrain::TrailNetwork& trails,
+                        const terrain::RoadNetwork& roads,
+                        bool include_grid,
+                        bool include_sightlines) {
+    using namespace map_vec;
+    const meters_t period_x = plan_value (view.period).x () * u::m;
+    const meters_t period_z = plan_value (view.period).z () * u::m;
+    if (period_x <= 0.0f * u::m || period_z <= 0.0f * u::m ||
+        view.span_x <= 0.0f * u::m)
+      return;
+
+    // Visual scale factor relative to a standard 1800 m local sheet so widths
+    // stay crisp and balanced across 600 m .. 80 km zoom levels.
+    const float zoom_t = std::clamp (
+      std::log2 (80000.0f / std::max (meters_value (view.span_x), 500.0f)) /
+        7.0f,
+      0.0f,
+      1.0f);
+    const points_t decimate_step = (1.6f - 0.4f * zoom_t) * u::pt;
+    const int river_smooth_passes = view.span_x <= 5000.0f * u::m    ? 4
+                                    : view.span_x <= 12000.0f * u::m ? 2
+                                                                     : 1;
+    const int way_smooth_passes = view.span_x <= 5000.0f * u::m ? 3 : 1;
+
+    // 1. Subtle coordinate grid hairlines (north-up survey sheet only).
+    if (include_grid) {
+      const meters_t kilometre = 1000.0f * u::m;
+      meters_t grid_step = kilometre;
+      if (view.span_x <= 1200.0f * u::m)
+        grid_step = 250.0f * u::m;
+      else if (view.span_x <= 2600.0f * u::m)
+        grid_step = 500.0f * u::m;
+      else if (view.span_x <= 14000.0f * u::m)
+        grid_step = 1000.0f * u::m;
+      else if (view.span_x <= 32000.0f * u::m)
+        grid_step = 2000.0f * u::m;
+      else if (view.span_x <= 60000.0f * u::m)
+        grid_step = 5000.0f * u::m;
+      else
+        grid_step = 10000.0f * u::m;
+
+      const meters_t west = x_of (view.center) - 0.5f * view.span_x;
+      const meters_t north = z_of (view.center) - 0.5f * view.span_z;
+      const float g_alpha = opacity_value (0.18f * view.alpha);
+      const float hw = 0.28f;
+
+      const int first_x =
+        static_cast<int> (std::ceil (ratio (west / grid_step)));
+      const int last_x = static_cast<int> (
+        std::floor (ratio ((west + view.span_x) / grid_step)));
+      for (int i = first_x; i <= last_x; ++i) {
+        const meters_t dx =
+          static_cast<float> (i) * grid_step - x_of (view.center);
+        const ScreenPt a = project (view, dx, -0.5f * view.span_z);
+        const ScreenPt b = project (view, dx, 0.5f * view.span_z);
+        curves.add_line (points_value (a.x),
+                         points_value (a.y),
+                         points_value (b.x),
+                         points_value (b.y),
+                         hw,
+                         grid_ink,
+                         g_alpha,
+                         view.clip);
+      }
+      const int first_z =
+        static_cast<int> (std::ceil (ratio (north / grid_step)));
+      const int last_z = static_cast<int> (
+        std::floor (ratio ((north + view.span_z) / grid_step)));
+      for (int i = first_z; i <= last_z; ++i) {
+        const meters_t dz =
+          static_cast<float> (i) * grid_step - z_of (view.center);
+        const ScreenPt a = project (view, -0.5f * view.span_x, dz);
+        const ScreenPt b = project (view, 0.5f * view.span_x, dz);
+        curves.add_line (points_value (a.x),
+                         points_value (a.y),
+                         points_value (b.x),
+                         points_value (b.y),
+                         hw,
+                         grid_ink,
+                         g_alpha,
+                         view.clip);
+      }
+    }
+
+    // 2. Rivers: tapered analytic quadratic Béziers with two-pass bank casing
+    // so every confluence blends seamlessly.
+    render::CurveList river_banks;
+    render::CurveList river_cores;
+    const square_meters_t least_area =
+      std::max (square_meters_t (1.0f * u::m2), rivers.minimum_area);
+    constexpr square_meters_t ordinary_area = 100.0e6f * u::m2;
+    const float area_scale =
+      std::max (0.65f, ratio ((view.span_x * view.span_z) / ordinary_area));
+    const square_meters_t min_area = least_area * area_scale;
+
+    const auto river_half = [&] (square_meters_t area) {
+      const float base = 0.55f + 0.65f * zoom_t;
+      const float extra = (0.26f + 0.34f * zoom_t) *
+                          std::log2 (std::max (1.0f, ratio (area / min_area)));
+      return std::clamp (base + extra, 0.50f, 3.6f) * u::pt;
+    };
+
+    std::vector<plan_position_t> reach_pts;
+    std::vector<points_t> reach_hw;
+    for (const terrain::RiverReach& reach : rivers.reaches) {
+      const auto& pts = reach.alignment.points;
+      if (pts.size () < 2)
+        continue;
+      reach_pts.clear ();
+      reach_hw.clear ();
+      bool any_above = false;
+      for (const auto& pt : pts) {
+        if (pt.contributing_area >= min_area)
+          any_above = true;
+      }
+      if (!any_above)
+        continue;
+
+      // Split reach into sub-runs that meet the area threshold.
+      std::size_t i = 0;
+      while (i < pts.size ()) {
+        while (i < pts.size () && pts[i].contributing_area < min_area)
+          ++i;
+        if (i >= pts.size ())
+          break;
+        reach_pts.clear ();
+        reach_hw.clear ();
+        if (i > 0) {
+          reach_pts.push_back (pts[i - 1].place);
+          reach_hw.push_back (river_half (pts[i - 1].contributing_area));
+        }
+        while (i < pts.size () && pts[i].contributing_area >= min_area) {
+          reach_pts.push_back (pts[i].place);
+          reach_hw.push_back (river_half (pts[i].contributing_area));
+          ++i;
+        }
+        if (reach_pts.size () < 2)
+          continue;
+        for_each_visible_run (
+          view,
+          reach_pts,
+          reach_hw,
+          false,
+          [&] (std::vector<ScreenPt>& run, bool closed) {
+            std::vector<ScreenPt> simp =
+              decimate_screen_polyline (run, closed, decimate_step);
+            smooth_screen_polyline (simp, closed, river_smooth_passes);
+            emit_spline_curves (river_banks,
+                                simp,
+                                closed,
+                                river_bank_ink,
+                                0.58f * view.alpha,
+                                view.clip,
+                                (0.35f + 0.18f * zoom_t) * u::pt);
+            emit_spline_curves (river_cores,
+                                simp,
+                                closed,
+                                river_ink,
+                                0.94f * view.alpha,
+                                view.clip);
+          });
+      }
+    }
+    curves.append (river_banks);
+    curves.append (river_cores);
+
+    // 3. Sanctuary intervisibility sightlines (delicate ochre dashes).
+    if (include_sightlines) {
+      for (const auto& [a_idx, b_idx] : roads.sightlines) {
+        const terrain::RoadPlace& pa = roads.places[a_idx];
+        const terrain::RoadPlace& pb = roads.places[b_idx];
+        const std::array<plan_position_t, 2> pair { pa.at, pb.at };
+        const std::array<points_t, 1> hw { 0.42f * u::pt };
+        for_each_visible_run (
+          view, pair, hw, false, [&] (std::vector<ScreenPt>& run, bool) {
+            emit_spline_curves (curves,
+                                run,
+                                false,
+                                sightline_ink,
+                                0.48f * view.alpha,
+                                view.clip,
+                                0.0f * u::pt,
+                                9.5f * u::pt,
+                                4.5f * u::pt);
+          });
+      }
+    }
+
+    // 4. Roads, footpaths, and abandoned ways (two-pass casing + fill so
+    // junctions and crossroads join cleanly with zero dark end-caps).
+    render::CurveList old_ways;
+    render::CurveList footpaths;
+    render::CurveList road_casings;
+    render::CurveList road_fills;
+    const points_t road_fill_hw = (0.78f + 0.72f * zoom_t) * u::pt;
+    const points_t road_case_hw = (1.32f + 0.96f * zoom_t) * u::pt;
+    const points_t footpath_hw = (0.50f + 0.28f * zoom_t) * u::pt;
+    const points_t old_road_hw = (0.65f + 0.35f * zoom_t) * u::pt;
+
+    for (const terrain::Road& road : roads.roads) {
+      if (road.points.size () < 2)
+        continue;
+      const bool abandoned = road.abandoned > age_t {};
+      const bool is_road = road.kind == terrain::Road::Kind::Road;
+      const std::array<points_t, 1> hw {
+        is_road ? (abandoned ? old_road_hw : road_fill_hw) : footpath_hw
+      };
+      for_each_visible_run (
+        view,
+        road.points,
+        hw,
+        false,
+        [&] (std::vector<ScreenPt>& run, bool closed) {
+          std::vector<ScreenPt> simp =
+            decimate_screen_polyline (run, closed, decimate_step);
+          smooth_screen_polyline (simp, closed, way_smooth_passes);
+          if (is_road && !abandoned) {
+            emit_spline_curves (road_casings,
+                                simp,
+                                closed,
+                                road_casing_ink,
+                                0.96f * view.alpha,
+                                view.clip,
+                                road_case_hw - road_fill_hw);
+            emit_spline_curves (road_fills,
+                                simp,
+                                closed,
+                                road_fill_ink,
+                                0.98f * view.alpha,
+                                view.clip);
+          } else if (is_road && abandoned) {
+            emit_spline_curves (old_ways,
+                                simp,
+                                closed,
+                                old_way_ink,
+                                0.80f * view.alpha,
+                                view.clip,
+                                0.0f * u::pt,
+                                8.0f * u::pt,
+                                4.5f * u::pt);
+          } else if (abandoned) {
+            emit_spline_curves (old_ways,
+                                simp,
+                                closed,
+                                old_way_ink,
+                                0.68f * view.alpha,
+                                view.clip,
+                                0.0f * u::pt,
+                                6.0f * u::pt,
+                                2.4f * u::pt);
+          } else {
+            // Crisp Nordic dotted footpath (round analytic dots along curve).
+            emit_spline_curves (footpaths,
+                                simp,
+                                closed,
+                                footpath_ink,
+                                0.86f * view.alpha,
+                                view.clip,
+                                0.0f * u::pt,
+                                (3.8f + 1.4f * zoom_t) * u::pt,
+                                0.35f * u::pt);
+          }
+        });
+    }
+    curves.append (old_ways);
+    curves.append (footpaths);
+    curves.append (road_casings);
+    curves.append (road_fills);
+
+    // 5. Walking trail circuit: two-pass parchment halo + crisp Swiss crimson
+    // dashes so adjacent Bézier joints never notch the red dashes.
+    if (trails.alignment.points.size () >= 2) {
+      render::CurveList trail_halos;
+      render::CurveList trail_cores;
+      const points_t trail_hw = (0.68f + 0.42f * zoom_t) * u::pt;
+      const points_t halo_extra = (0.38f + 0.18f * zoom_t) * u::pt;
+      const std::array<points_t, 1> hw { trail_hw };
+      const points_t dash_p = (8.8f + 4.4f * zoom_t) * u::pt;
+      const points_t dash_on = (4.8f + 2.4f * zoom_t) * u::pt;
+      for_each_visible_run (
+        view,
+        trails.alignment.points,
+        hw,
+        true,
+        [&] (std::vector<ScreenPt>& run, bool closed) {
+          std::vector<ScreenPt> simp =
+            decimate_screen_polyline (run, closed, decimate_step);
+          smooth_screen_polyline (simp, closed, way_smooth_passes);
+          emit_spline_curves (trail_halos,
+                              simp,
+                              closed,
+                              trail_halo_ink,
+                              0.82f * view.alpha,
+                              view.clip,
+                              halo_extra,
+                              dash_p,
+                              dash_on);
+          emit_spline_curves (trail_cores,
+                              simp,
+                              closed,
+                              trail_ink,
+                              0.96f * view.alpha,
+                              view.clip,
+                              0.0f * u::pt,
+                              dash_p,
+                              dash_on);
+        });
+      curves.append (trail_halos);
+      curves.append (trail_cores);
+    }
+  }
+
+  void draw_map_structures (render::DrawList& dl,
+                            const MapViewTransform& view,
+                            const MapStructures* structures,
+                            const terrain::RoadNetwork& roads) {
+    using namespace map_vec;
+    const meters_t period_x = plan_value (view.period).x () * u::m;
+    const meters_t period_z = plan_value (view.period).z () * u::m;
+    if (period_x <= 0.0f * u::m || period_z <= 0.0f * u::m ||
+        view.span_x <= 0.0f * u::m)
+      return;
+
+    const auto place_pt =
+      [&] (const plan_position_t& at, points_t& sx, points_t& sy) -> bool {
+      meters_t dx {}, dz {};
+      if (view.whole_world) {
+        dx = x_of (at) - period_x * std::floor (ratio (x_of (at) / period_x)) -
+             x_of (view.center);
+        dz = z_of (at) - period_z * std::floor (ratio (z_of (at) / period_z)) -
+             z_of (view.center);
+      } else {
+        dx = wrap_delta (x_of (at) - x_of (view.center), period_x);
+        dz = wrap_delta (z_of (at) - z_of (view.center), period_z);
+      }
+      const ScreenPt sp = project (view, dx, dz);
+      sx = sp.x;
+      sy = sp.y;
+      return inside_clip (view.clip, sx, sy);
+    };
+
+    const auto screen_dir = [&] (const plan_direction_t& fwd) {
+      const meters_t unit = 1.0f * u::m;
+      const points_t sx = plan_value (fwd).x () * unit * view.right_x +
+                          plan_value (fwd).z () * unit * view.right_z;
+      const points_t sy = plan_value (fwd).x () * unit * view.down_x +
+                          plan_value (fwd).z () * unit * view.down_z;
+      const points_t len = hypot (sx, sy);
+      return len > 1e-6f * u::pt
+               ? plan_unit_direction (Vec2 (ratio (sx / len), ratio (sy / len)))
+               : plan_unit_direction (Vec2 (0.0f, 1.0f));
+    };
+
+    const opacity_t a = view.alpha;
+
+    if (structures && !structures->footprints.empty ()) {
+      const bool show_small_buildings = view.span_x <= 18000.0f * u::m;
+      for (const MapStructures::Footprint& fp : structures->footprints) {
+        using Kind = MapStructures::Footprint::Kind;
+        if (!show_small_buildings && fp.kind == Kind::Building)
+          continue;
+        points_t cx {}, cy {};
+        if (!place_pt (fp.center, cx, cy))
+          continue;
+        const plan_direction_t dir = screen_dir (fp.forward);
+        const points_t hw = fp.half_width * view.scale;
+        const points_t hl = fp.half_length * view.scale;
+        switch (fp.kind) {
+        case Kind::Building: {
+          const points_t bhw = std::max (hw, 1.5f * u::pt);
+          const points_t bhl = std::max (hl, 1.8f * u::pt);
+          dl.color (building_shadow_ink, opacity_value (0.42f * a));
+          draw_oriented_rect (
+            dl, cx + 0.9f * u::pt, cy + 1.0f * u::pt, dir, bhw, bhl);
+          dl.color (building_roof_ink, opacity_value (0.96f * a));
+          draw_oriented_rect (dl, cx, cy, dir, bhw, bhl);
+          break;
+        }
+        case Kind::Runway: {
+          const points_t rhw = std::max (hw, 2.0f * u::pt);
+          const points_t rhl = std::max (hl, 6.5f * u::pt);
+          dl.color (tarmac_ink, opacity_value (0.96f * a));
+          draw_oriented_rect (dl, cx, cy, dir, rhw, rhl);
+          dl.color (marking_ink, opacity_value (0.88f * a));
+          const points_t line_hl = std::max (0.0f * u::pt, rhl - 1.8f * u::pt);
+          dl.line (points_value (cx - plan_value (dir).x () * line_hl),
+                   points_value (cy - plan_value (dir).z () * line_hl),
+                   points_value (cx + plan_value (dir).x () * line_hl),
+                   points_value (cy + plan_value (dir).z () * line_hl),
+                   0.65f);
+          break;
+        }
+        case Kind::Pad: {
+          const points_t pr = std::max (std::max (hw, hl), 2.4f * u::pt);
+          dl.color (concrete_pad_ink, opacity_value (0.95f * a));
+          draw_disc (dl, cx, cy, pr);
+          if (pr >= 3.0f * u::pt) {
+            dl.color (marking_ink, opacity_value (0.88f * a));
+            draw_ring (dl, cx, cy, pr * 0.68f, 0.75f * u::pt);
+          }
+          break;
+        }
+        case Kind::Pier: {
+          const points_t phw = std::max (hw, 1.0f * u::pt);
+          const points_t phl = std::max (hl, 2.2f * u::pt);
+          dl.color (pier_ink, opacity_value (0.95f * a));
+          draw_oriented_rect (dl, cx, cy, dir, phw, phl);
+          break;
+        }
+        }
+      }
+    }
+
+    // Crisp surveyor triangulation triangles for peak sanctuaries.
+    const points_t r = (view.span_x <= 4000.0f * u::m ? 5.6f : 4.6f) * u::pt;
+    for (const terrain::RoadPlace& place : roads.places) {
+      if (place.kind != terrain::RoadPlace::Kind::Sanctuary)
+        continue;
+      points_t cx {}, cy {};
+      if (!place_pt (place.at, cx, cy))
+        continue;
+      const points_t tx = cx, ty = cy - r;
+      const points_t lx = cx - 0.87f * r, ly = cy + 0.5f * r;
+      const points_t rx = cx + 0.87f * r, ry = cy + 0.5f * r;
+      dl.color (sanctuary_halo_ink, opacity_value (0.82f * a));
+      dl.line (points_value (tx),
+               points_value (ty),
+               points_value (lx),
+               points_value (ly),
+               2.8f);
+      dl.line (points_value (lx),
+               points_value (ly),
+               points_value (rx),
+               points_value (ry),
+               2.8f);
+      dl.line (points_value (rx),
+               points_value (ry),
+               points_value (tx),
+               points_value (ty),
+               2.8f);
+      dl.color (sanctuary_ink, opacity_value (0.98f * a));
+      dl.line (points_value (tx),
+               points_value (ty),
+               points_value (lx),
+               points_value (ly),
+               1.25f);
+      dl.line (points_value (lx),
+               points_value (ly),
+               points_value (rx),
+               points_value (ry),
+               1.25f);
+      dl.line (points_value (rx),
+               points_value (ry),
+               points_value (tx),
+               points_value (ty),
+               1.25f);
+      draw_disc (dl, cx, cy + 0.2f * u::pt, 1.35f * u::pt, 12);
+    }
+  }
+}

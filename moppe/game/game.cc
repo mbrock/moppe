@@ -111,7 +111,22 @@ namespace moppe {
 
     void
     MoppeGame::pointer_move (points_t x, points_t y, points_t dx, points_t dy) {
-      m_heads_up.map_pointer = std::pair { x, y };
+      if (m_ready && m_heads_up.map.open ()) {
+        m_heads_up.map_pointer = std::pair { x, y };
+        if (m_heads_up.map_dragging && m_renderer) {
+          m_heads_up.map_drag_travel += hypot (dx, dy);
+          const platform::Insets safe_insets = platform::safe_insets ();
+          const points_t width =
+            static_cast<float> (m_renderer->width_pts ()) * u::pt -
+            (safe_insets.left + safe_insets.right);
+          const points_t height =
+            static_cast<float> (m_renderer->height_pts ()) * u::pt -
+            (safe_insets.top + safe_insets.bottom);
+          m_heads_up.map.pan_by (
+            dx, dy, width, height, session ().subject_position ());
+        }
+        return;
+      }
       if (m_ready && m_customizer.open ()) {
         const platform::Insets safe_insets = platform::safe_insets ();
         m_customizer.handle_pointer_move (
@@ -127,9 +142,26 @@ namespace moppe {
         m_live_input.look (dx, dy);
     }
 
-    void MoppeGame::pointer_scroll (points_t,
-                                    points_t,
+    void MoppeGame::pointer_scroll (points_t x,
+                                    points_t y,
                                     platform::wheel_travel_t delta) {
+      if (m_ready && m_heads_up.map.open () && m_renderer) {
+        m_heads_up.map_pointer = std::pair { x, y };
+        const platform::Insets safe_insets = platform::safe_insets ();
+        const points_t width =
+          static_cast<float> (m_renderer->width_pts ()) * u::pt -
+          (safe_insets.left + safe_insets.right);
+        const points_t height =
+          static_cast<float> (m_renderer->height_pts ()) * u::pt -
+          (safe_insets.top + safe_insets.bottom);
+        m_heads_up.map.zoom_at (x - safe_insets.left,
+                                y - safe_insets.top,
+                                width,
+                                height,
+                                session ().subject_position (),
+                                delta.numerical_value_in (one));
+        return;
+      }
       if (m_ready && m_phone.open ())
         m_phone.handle_pointer_scroll (delta);
     }
@@ -138,7 +170,8 @@ namespace moppe {
                                     bool down,
                                     points_t x,
                                     points_t y) {
-      m_heads_up.map_pointer = std::pair { x, y };
+      if (m_ready && m_heads_up.map.open ())
+        m_heads_up.map_pointer = std::pair { x, y };
       if (m_ready && m_customizer.open () && m_renderer) {
         const platform::Insets safe_insets = platform::safe_insets ();
         const points_t width =
@@ -179,6 +212,39 @@ namespace moppe {
         if (!m_phone.open ()) {
           platform::set_text_input (false);
           sync_pointer_capture ();
+        }
+        return;
+      }
+      if (m_ready && !logic ().m_game_over && !m_opening.active () &&
+          m_renderer && m_heads_up.map.open () &&
+          button == platform::PointerButton::Primary) {
+        const platform::Insets safe_insets = platform::safe_insets ();
+        const points_t width =
+          static_cast<float> (m_renderer->width_pts ()) * u::pt -
+          (safe_insets.left + safe_insets.right);
+        const points_t height =
+          static_cast<float> (m_renderer->height_pts ()) * u::pt -
+          (safe_insets.top + safe_insets.bottom);
+        const points_t hx = x - safe_insets.left;
+        const points_t hy = y - safe_insets.top;
+        if (down) {
+          m_heads_up.map_dragging = true;
+          m_heads_up.map_drag_travel = 0.0f * u::pt;
+        } else {
+          const bool was_click = m_heads_up.map_dragging &&
+                                 m_heads_up.map_drag_travel < 6.0f * u::pt;
+          m_heads_up.map_dragging = false;
+          if (was_click) {
+            if (const std::optional<plan_position_t> picked =
+                  m_heads_up.map.pick (
+                    hx, hy, width, height, session ().subject_position ())) {
+              const auto [_, active_span] = m_heads_up.map.active_region (
+                plan (session ().subject_position ()));
+              const meters_t clear_r =
+                std::clamp (active_span * 0.022f, 20.0f * u::m, 900.0f * u::m);
+              m_heads_up.map.toggle_waypoint (*picked, clear_r);
+            }
+          }
         }
         return;
       }
@@ -786,12 +852,16 @@ namespace moppe {
       // it away too, and with it folded asks whether to quit.
       if (k == Key::M && down && m_ready) {
         m_heads_up.map.turn ();
+        m_heads_up.map_pointer.reset ();
+        m_heads_up.map_dragging = false;
         sync_pointer_capture ();
         return;
       }
       if (k == Key::Escape && down) {
         if (m_heads_up.map.open ()) {
           m_heads_up.map.show (MapSheet::View::Closed);
+          m_heads_up.map_pointer.reset ();
+          m_heads_up.map_dragging = false;
           sync_pointer_capture ();
         } else
           m_heads_up.quit_asked = true;

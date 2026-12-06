@@ -2,6 +2,7 @@
 #define MOPPE_GAME_MAP_SHEET_HH
 
 #include <moppe/color.hh>
+#include <moppe/game/map_vectors.hh>
 #include <moppe/game/place_kind.hh>
 #include <moppe/game/relief_map.hh>
 #include <moppe/gfx/math.hh>
@@ -35,6 +36,7 @@ namespace moppe::game {
       enum class Kind {
         Walker,
         Companion,
+        Waypoint,
         Bike,
         Jeep,
         Camp,
@@ -75,13 +77,52 @@ namespace moppe::game {
 
     void show (View view) noexcept {
       m_view = view;
+      reset_camera ();
     }
 
     void turn () noexcept {
       m_view = m_view == View::Closed  ? View::Whole
                : m_view == View::Whole ? View::Near
                                        : View::Closed;
+      reset_camera ();
     }
+
+    void reset_camera () noexcept {
+      m_custom_span = 0.0f * u::m;
+      m_has_custom_center = false;
+    }
+
+    // Zooms smoothly around screen point `(x, y)` (relative to safe area),
+    // keeping the world coordinate beneath the pointer stationary.
+    void zoom_at (points_t x,
+                  points_t y,
+                  points_t width,
+                  points_t height,
+                  const position_t& reference,
+                  float wheel_delta);
+
+    // Pans the unfolded sheet by `(dx, dy)` display points.
+    void pan_by (points_t dx,
+                 points_t dy,
+                 points_t width,
+                 points_t height,
+                 const position_t& reference);
+
+    // Sets a waypoint pin at `at`, or clears it if clicking near the current
+    // waypoint.
+    void toggle_waypoint (plan_position_t at, meters_t clear_radius);
+
+    void clear_waypoint () noexcept {
+      m_waypoint.reset ();
+    }
+
+    const std::optional<plan_position_t>& waypoint () const noexcept {
+      return m_waypoint;
+    }
+
+    // Current viewed center and span in metres (for streaming the local sheet).
+    std::pair<plan_position_t, meters_t>
+    active_region (plan_position_t subject) const noexcept;
 
     bool painted () const noexcept {
       return static_cast<bool> (m_texture);
@@ -148,12 +189,33 @@ namespace moppe::game {
                                          const position_t& reference) const;
 
     // Optional mouse hover target drawn on the unfolded sheet: screen position
-    // in HUD points and a short elevation/water label beside the crosshair.
+    // in HUD points and a short elevation/water/distance readout.
     struct Hover {
       points_t x {};
       points_t y {};
       std::string note;
     };
+
+    // Stage 1: backdrop, archival paper sheet, and shaded-relief base texture;
+    // returns the view transform so GPU analytic Bézier layers can draw cleanly
+    // above the relief and below the neatline, symbols, and typography.
+    std::optional<MapViewTransform> draw_base (render::DrawList& shapes,
+                                               std::span<const Mark> marks,
+                                               points_t width,
+                                               points_t height) const;
+
+    // Stage 2: graduated surveyor border, grid figures, summit elevations,
+    // inline contour figures, marks, labels, footer, scale bar, compass rose,
+    // and pointer readout.
+    void draw_overlay (render::DrawList& shapes,
+                       render::TextList& text,
+                       const render::Font* font,
+                       std::span<const Mark> marks,
+                       std::span<const ContourLabel> contour_labels,
+                       const std::string& title,
+                       points_t width,
+                       points_t height,
+                       const std::optional<Hover>& hover = std::nullopt) const;
 
     void draw (render::DrawList& shapes,
                render::TextList& text,
@@ -171,6 +233,11 @@ namespace moppe::game {
     render::TexturePtr m_local_texture;
     plan_position_t m_local_center = plan_position (0.0f, 0.0f);
     meters_t m_local_span = 0.0f * u::m;
+    // Custom interactive zoom/pan state (active when m_custom_span > 0).
+    meters_t m_custom_span = 0.0f * u::m;
+    plan_position_t m_custom_center = plan_position (0.0f, 0.0f);
+    bool m_has_custom_center = false;
+    std::optional<plan_position_t> m_waypoint;
   };
 }
 

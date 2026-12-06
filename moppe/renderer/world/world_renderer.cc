@@ -423,6 +423,10 @@ namespace moppe::nhal::world {
     m_scene.draw_hud_text (text);
   }
 
+  void WorldRenderer::draw_hud_curves (const render::CurveList& curves) {
+    m_scene.draw_hud_curves (curves, [this] { open_present (); });
+  }
+
   void WorldRenderer::draw_hud (const render::DrawList& list) {
     m_scene.draw_hud (list, [this] { open_present (); });
   }
