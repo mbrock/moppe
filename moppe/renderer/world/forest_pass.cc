@@ -30,6 +30,13 @@ namespace moppe::nhal::world {
     forest.label = "forest";
     m_draw = device.create_render_pipeline (forest);
 
+    RenderPipelineDesc forest_opaque = scene;
+    forest_opaque.program = &shaders::forest_opaque::program;
+    forest_opaque.vertex = s.forest_opaque[0];
+    forest_opaque.fragment = s.forest_opaque[1];
+    forest_opaque.label = "forest opaque";
+    m_draw_opaque = device.create_render_pipeline (forest_opaque);
+
     m_cull = device.create_compute_pipeline (
       { &shaders::forest_cull::program, s.forest_cull, "forest culling" });
 
@@ -494,9 +501,14 @@ namespace moppe::nhal::world {
       static_assert (forest_species == render::forest_species_count);
       const render::TreeArchetypeLibrary lib =
         render::build_tree_archetypes (forest_variants, forest_tiers);
-      for (std::uint32_t c = 0; c < forest_classes; ++c) {
-        m_class_first[c] = lib.slices[c].first_index;
-        m_class_count[c] = lib.slices[c].index_count;
+      for (std::uint32_t s = 0; s < forest_shadow_classes; ++s) {
+        for (std::uint32_t dt = 0; dt < forest_draw_tiers; ++dt) {
+          const std::uint32_t mesh_tier = dt == 0 ? 0u : dt - 1u;
+          const std::uint32_t c = s * forest_draw_tiers + dt;
+          const std::uint32_t slice = s * forest_tiers + mesh_tier;
+          m_class_first[c] = lib.slices[slice].first_index;
+          m_class_count[c] = lib.slices[slice].index_count;
+        }
       }
       m_vertices = device.create_buffer (
         { .size = lib.vertices.size () * sizeof (render::TreeArchetypeVertex),
@@ -1377,8 +1389,8 @@ namespace moppe::nhal::world {
 
     std::array<DrawIndexedIndirectArgs, forest_classes> reset {};
     for (std::uint32_t c = 0; c < forest_classes; ++c) {
-      // The shadow's classes are each species' tier 0.
-      const std::uint32_t topology = shadow ? c * forest_tiers : c;
+      // The shadow's classes are each species' mesh tier 0 (draw tier 0).
+      const std::uint32_t topology = shadow ? c * forest_draw_tiers : c;
       if (shadow && cascade == render::LocalShadowParams::far)
         reset[c] = { far_tree_indices, 0, 0, 0, 0 };
       else if (topology < forest_classes)
@@ -1394,7 +1406,7 @@ namespace moppe::nhal::world {
       device.upload (std::span<const DrawIndexedIndirectArgs> (reset)),
       cull_wait);
 
-    const float far_cap = (!shadow && m_canopy_species) ? 1200.0f : 0.0f;
+    const float far_cap = (!shadow && m_canopy_species) ? 1080.0f : 0.0f;
     const auto blocks =
       m_grid.visible_blocks (view,
                              eye,
@@ -1464,19 +1476,23 @@ namespace moppe::nhal::world {
       return;
     m_frame.open_scene ();
     Device& device = m_frame.device ();
-    device.set_pipeline (m_draw);
-    device.set_buffer (0, m_frame.frame_block ());
-    device.set_buffer (1, m_block);
-    device.set_buffer (3, m_visible);
-    device.set_buffer (4, m_candidates);
-    device.set_buffer (5, m_vertices);
-    device.set_texture (8, m_shadow.map ());
-    m_frame.bind_world_gi (10, 11, 12, 9);
-    // Draw nearest tiers first (tier 2 -> tier 1 -> tier 0) so foreground
-    // crowns populate depth before mid/far trees, maximizing early-Z rejection.
-    for (int t = int (forest_tiers) - 1; t >= 0; --t) {
+    // Draw opaque mid/far tiers (2 then 1, front-to-back) through the
+    // zero-discard FOREST-OPAQUE pipeline so Apple TBDR Hidden Surface Removal
+    // rejects hidden trees and occluded terrain across [96 m .. handoff_start],
+    // then draw tier 3 (near cutouts) and tier 0 (handoff dissolve) with the
+    // full FOREST pipeline.
+    auto bind_forest_common = [&] () {
+      device.set_buffer (0, m_frame.frame_block ());
+      device.set_buffer (1, m_block);
+      device.set_buffer (3, m_visible);
+      device.set_buffer (4, m_candidates);
+      device.set_buffer (5, m_vertices);
+      device.set_texture (8, m_shadow.map ());
+      m_frame.bind_world_gi (10, 11, 12, 9);
+    };
+    auto draw_tier = [&] (int t) {
       for (std::uint32_t s = 0; s < forest_shadow_classes; ++s) {
-        const std::uint32_t c = s * forest_tiers + std::uint32_t (t);
+        const std::uint32_t c = s * forest_draw_tiers + std::uint32_t (t);
         shaders::forest::Draw draw {};
         draw.class_ = { float (c), 0, 0, 0 };
         device.set_uniforms (2, draw);
@@ -1485,7 +1501,15 @@ namespace moppe::nhal::world {
                                       m_arguments,
                                       c * sizeof (DrawIndexedIndirectArgs));
       }
-    }
+    };
+    device.set_pipeline (m_draw_opaque);
+    bind_forest_common ();
+    draw_tier (2);
+    draw_tier (1);
+    device.set_pipeline (m_draw);
+    bind_forest_common ();
+    draw_tier (3);
+    draw_tier (0);
   }
 
   void ForestPass::draw_far_canopy (const TerrainPass& terrain,
@@ -1504,7 +1528,7 @@ namespace moppe::nhal::world {
       std::sqrt (vu[0] * vu[0] + vu[1] * vu[1] + vu[2] * vu[2]), 1e-4f);
     const float focal_scale = float (m_frame.scene_height ()) / vu_len;
     // Match far-forest-handoff: below this 3D distance w_far is strictly 0.
-    const float handoff_start = std::min (780.0f, (4.2f * focal_scale) / 8.2f);
+    const float handoff_start = std::min (660.0f, (4.2f * focal_scale) / 8.8f);
     const float near_skip = std::max (0.0f, handoff_start - 64.0f);
     const float near_skip2 = near_skip * near_skip;
     const float max_dy =
@@ -1514,8 +1538,8 @@ namespace moppe::nhal::world {
     const float horiz_skip2 =
       check_near ? std::max (0.0f, near_skip2 - max_dy * max_dy) : 0.0f;
     // Chunks whose nearest horizontal corner already sits strictly past
-    // px-m = 4.8 m use the zero-march FAR-CANOPY-MACRO pipeline.
-    const float macro_start = 2.4f * focal_scale + 48.0f;
+    // px-m = 3.0 m use the zero-march FAR-CANOPY-MACRO pipeline.
+    const float macro_start = 1.5f * focal_scale + 40.0f;
     const float macro_start2 = macro_start * macro_start;
 
     auto chunk_has_forest = [&] (const render::ChunkDraw& c) {
@@ -1590,8 +1614,11 @@ namespace moppe::nhal::world {
       for (const auto& [dist2, idx] : list) {
         (void)dist2;
         const render::ChunkDraw& c = chunks[idx];
-        const int lod = std::clamp (int (c.lod), 0, lod_count - 1);
+        const int base_lod = std::clamp (int (c.lod), 0, lod_count - 1);
         const bool patch = c.cells == render::terrain_patch_cells;
+        // One LOD coarser for the smooth canopy bounding shell cuts tiny
+        // triangle 2x2 quad helper-lane waste up to 4x without clipping crowns.
+        const int lod = std::min (base_lod + 1, lod_count - 1);
         shaders::far_canopy::Chunk chunk {};
         chunk.placement = { float (c.x0),
                             float (c.z0),

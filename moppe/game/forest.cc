@@ -551,8 +551,8 @@ namespace moppe::game {
       0.95f * scale_factor[one];
     constexpr scale_factor_t stream_exclusion_ratio = 0.40f * scale_factor[one];
     constexpr meters_t stream_tile_target = 128.0f * u::m;
-    constexpr meters_t visual_load_radius = 1344.0f * u::m;
-    constexpr meters_t visual_evict_radius = 1536.0f * u::m;
+    constexpr meters_t visual_load_radius = 1280.0f * u::m;
+    constexpr meters_t visual_evict_radius = 1472.0f * u::m;
     constexpr meters_t physics_load_radius = 384.0f * u::m;
     constexpr meters_t physics_evict_radius = 512.0f * u::m;
     constexpr meters_t spawn_physics_prime_radius = 900.0f * u::m;

@@ -5,11 +5,11 @@
 ;;; drawn front-to-back over the frustum-culled terrain chunks.
 ;;;
 ;;; Two companion pipelines share FAR-CANOPY-VERTEX for seamless borders:
-;;;   1. FAR-CANOPY (mid-far band, px-m < 4.8 m): L1-cached 256x256 Matern-II
-;;;      3D crown relief atlas ray-marcher (7/4 coarse + 2 binary steps) with a
+;;;   1. FAR-CANOPY (mid-far band, px-m < 3.0 m): L1-cached 256x256 Matern-II
+;;;      3D crown relief atlas ray-marcher (6/4 coarse + 2 binary steps) with a
 ;;;      3-point Lagrange quadratic ground curve (zero terrain fetches in loop)
 ;;;      and early-skip above stand height / below ground.
-;;;   2. FAR-CANOPY-MACRO (distant band, px-m >= 4.8 m out to 45 km): minimal
+;;;   2. FAR-CANOPY-MACRO (distant band, px-m >= 3.0 m out to 45 km): minimal
 ;;;      register footprint zero-march analytic canopy continuum (no heights,
 ;;;      shadow-map, crown-tile-a, or march loops) for high GPU occupancy on
 ;;;      wide aerial & 80 km vistas.
@@ -152,7 +152,7 @@
 ;;; Shared vertex stage for both FAR-CANOPY and FAR-CANOPY-MACRO: lifts
 ;;; geomorphed terrain chunks vertically to conservative peak canopy height in
 ;;; the ray-marched mid-far band, relaxing smoothly onto the true raised canopy
-;;; roof across px-m 4.0..4.8 m so adjacent tier chunks meet without a seam.
+;;; roof across px-m 2.3..3.0 m so adjacent tier chunks meet without a seam.
 (define-shader far-canopy-vertex
     (:stage :vertex
      :inputs ((vertex-index :uint :built-in :vertex-index))
@@ -219,7 +219,7 @@
          (px-m (/ (* 2.0 approx-d) (max focal-scale 1.0)))
          (shell-lift (+ peak-h (* 0.6 (smoothstep 0.0 2.0 peak-h))))
          (macro-lift (* mean-h 0.98 (smoothstep 0.03 0.22 dens-v)))
-         (lift (mix shell-lift macro-lift (smoothstep 4.0 4.8 px-m)))
+         (lift (mix shell-lift macro-lift (smoothstep 2.3 3.0 px-m)))
          (world (vec3 (swizzle ground-xz :x) (+ ground-y lift)
                       (swizzle ground-xz :y)))
          (here-clip (* view-proj (vec4 (- world eye) 1.0))))
@@ -228,7 +228,7 @@
     (set-output entry-ground ground-y)
     (set-output entry-lift lift)))
 
-;;; Mid-far fragment stage: L1-cached crown atlas ray-marcher (7/4 coarse +
+;;; Mid-far fragment stage: L1-cached crown atlas ray-marcher (6/4 coarse +
 ;;; 2 binary steps) with quadratic ridge-faithful ground interpolation and
 ;;; early-skip above stand height / below ground.
 (define-shader far-canopy-fragment
@@ -270,7 +270,7 @@
       (discard))
     (let* ((view (/ rel dist))
            (px-m (/ (* 2.0 dist) (max focal-scale 1.0)))
-           (fine-w (- 1.0 (smoothstep 1.9 4.4 px-m)))
+           (fine-w (- 1.0 (smoothstep 1.4 2.7 px-m)))
            (extent (swizzle size :xy))
            (inv-scale (vec2 (/ 1.0 (swizzle scale :x))
                             (/ 1.0 (swizzle scale :z))))
@@ -285,15 +285,18 @@
                              0.0 6.0))
            (crown-mip (clamp (* 1.442695 (log (max (* px-m 0.90) 1.0)))
                              0.0 5.0))
-           (use-march (< px-m 4.8))
-           (march-w (- 1.0 (smoothstep 3.6 4.8 px-m)))
+           ;; Ray-march only where individual crowns & mid-far silhouettes
+           ;; resolve (< 3.0 m/px, ~0.66..2.6 km at 1080p); beyond that,
+           ;; FAR-CANOPY-MACRO draws raised mountain canopy at ~11x lower cost.
+           (use-march (< px-m 3.0))
+           (march-w (- 1.0 (smoothstep 2.1 3.0 px-m)))
            ;; Allow shallow grazing rays (e.g. -6 deg from a high glider or
            ;; ridge) enough travel to descend all the way from the peak canopy
            ;; shell into the tree crowns and forest floor.
-           (down (max (* -1.0 (swizzle view :y)) 0.09))
+           (down (max (* -1.0 (swizzle view :y)) 0.10))
            (max-travel (clamp (/ (+ entry-lift 5.0) down)
                               (max (+ entry-lift 8.0) 44.0)
-                              220.0))
+                              180.0))
            ;; 3-point Lagrange quadratic terrain curve across [0, max-travel]:
            ;; ONLY 2 terrain height loads total for the entire ray!
            (g0 entry-ground)
@@ -302,14 +305,10 @@
            (end-xz (+ (swizzle entry-pos :xz)
                       (* (swizzle view :xz) max-travel)))
            (g1 (only-where use-march g0
-                 (* (height-at heights
-                               (floor (+ (* mid-xz inv-scale) (vec2 0.5 0.5)))
-                               extent)
+                 (* (height-between heights (* mid-xz inv-scale) extent)
                     height-scale)))
            (g2 (only-where use-march g0
-                 (* (height-at heights
-                               (floor (+ (* end-xz inv-scale) (vec2 0.5 0.5)))
-                               extent)
+                 (* (height-between heights (* end-xz inv-scale) extent)
                     height-scale)))
            (march-birch
              (only-where use-march 0.5
@@ -317,7 +316,7 @@
                                       (* mid-xz inv-period) stand-mip)
                         :x)))
            (steps (if (not use-march) (uint 0)
-                      (if (< px-m 2.6) (uint 7) (uint 5))))
+                      (if (< px-m 1.9) (uint 6) (uint 4))))
            (inv-steps (/ 1.0 (max (float steps) 1.0)))
            (du inv-steps)
            (ray-jit (screen-ign (+ px (vec2 17.0 31.0))))
@@ -445,25 +444,20 @@
                                        pine-sh raw-seed crown-frac fine-w px-m))
                (light (swizzle sun-direction :xyz))
                (to-eye (* -1.0 view))
+               ;; Fast 1-tap L1-cached 3D volumetric sun self-shadowing (paired
+               ;; with baked 8-azimuth horizon AO in crown-tile-b.z).
                (s-scale (+ 1.0 (* 0.07 px-m)))
                (sh-occ
                  (only-where (and use-march (> (swizzle light :y) 0.02)) 0.0
-                   (let* ((d1 (* s-scale 7.5))
-                          (d2 (* s-scale 18.0))
+                   (let* ((d1 (* s-scale 9.5))
                           (q1 (+ p-hit (* light d1)))
-                          (q2 (+ p-hit (* light d2)))
                           (q1-h (sample-atlas-top (swizzle q1 :xz) crown-tile-a
                                                   linear-repeat mean-h
                                                   local-dens birch-sh crown-mip
                                                   fine-w))
-                          (q2-h (sample-atlas-top (swizzle q2 :xz) crown-tile-a
-                                                  linear-repeat mean-h
-                                                  local-dens birch-sh crown-mip
-                                                  fine-w))
                           (pen1 (max (- (+ floor-h q1-h) (swizzle q1 :y)) 0.0))
-                          (pen2 (max (- (+ floor-h q2-h) (swizzle q2 :y)) 0.0))
                           (flank (- 1.0 (* 0.62 crown-frac))))
-                     (* local-dens flank (+ (* pen1 0.12) (* pen2 0.07))))))
+                     (* local-dens flank (* pen1 0.16)))))
                (self-lit (clamp (exp (* -1.0 sh-occ)) 0.44 1.0))
                (cos-phase (dot to-eye light))
                (hotspot (mix 0.84 1.12 (smoothstep -0.35 0.90 cos-phase)))
@@ -522,7 +516,7 @@
                                   1.0))
           (set-output motion (- (clip-uv then-clip) (clip-uv here-clip))))))))
 
-;;; Distant macro fragment stage (px-m >= 4.8 m out to 45 km): zero ray-march
+;;; Distant macro fragment stage (px-m >= 3.0 m out to 45 km): zero ray-march
 ;;; loops, zero heightfield / shadow-map / crown-tile-a fetches, minimal
 ;;; register pressure, and mathematically identical shading at the tier border.
 (define-shader far-canopy-macro-fragment

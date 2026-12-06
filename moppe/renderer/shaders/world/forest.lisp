@@ -49,6 +49,14 @@
 (define-shader-abstraction tree-tiers ()
   `(uint ,(first (tree-step :tree-tiers))))
 
+;;; Four camera draw tiers share the three archetype mesh LODs so opaque
+;;; distant trees (tier 1, mesh LOD 0, w-far <= 0.004) draw through
+;;; FOREST-OPAQUE alongside mid-range trees (tier 2, mesh LOD 1), while only
+;;; hero close-ups (tier 3, mesh LOD 2) and handoff-dissolving trees (tier 0,
+;;; mesh LOD 0, w-far > 0.004) pay for the full discard pipeline.
+(define-shader-abstraction forest-draw-tiers ()
+  `(uint ,(+ (first (tree-step :tree-tiers)) 1)))
+
 ;;; The world is periodic: each individual wraps toward the view.
 (define-shader-function tree-root (root period eye)
   (+ root (vec3 (* (swizzle period :x)
@@ -70,11 +78,11 @@
 ;;; Perceptual handoff weight from individual 3D botanical trees (0) to the
 ;;; 3D volumetric far-field canopy (1).  Driven by a canonical 4.2 m crown's
 ;;; projected scene width, with a smooth safety envelope strictly inside the
-;;; 1344 m tile streaming radius so no tile boundary ever pops.
+;;; 1280 m tile streaming radius so no tile boundary ever pops.
 (define-shader-function far-forest-handoff (dist focal-scale)
   (let* ((ref-crown-px (/ (* 4.2 focal-scale) (max dist 1.0)))
-         (w-px (- 1.0 (smoothstep 4.0 8.0 ref-crown-px)))
-         (w-dist (smoothstep 780.0 1150.0 dist)))
+         (w-px (- 1.0 (smoothstep 4.4 8.6 ref-crown-px)))
+         (w-dist (smoothstep 660.0 1020.0 dist)))
     (max w-px w-dist)))
 
 ;;; Screen-space Interleaved Gradient Noise in [0, 1) for complementary
@@ -138,12 +146,12 @@
 (define-shader-abstraction forest-class-count ()
   `(uint ,(* (first (tree-step :tree-species))
              (first (tree-step :tree-variants))
-             (first (tree-step :tree-tiers)))))
+             (+ (first (tree-step :tree-tiers)) 1))))
 
 (define-shader-abstraction forest-class-start (class)
   (loop with count = (* (first (tree-step :tree-species))
                         (first (tree-step :tree-variants))
-                        (first (tree-step :tree-tiers)))
+                        (+ (first (tree-step :tree-tiers)) 1))
         with start = '(uint 0)
         for i below (1- count)
         do (setf start `(+ ,start
@@ -225,10 +233,21 @@
                    (measure (* pixels (clamp (/ 22.5 (max height 1.0)) 1.0 3.5)))
                    (species (min kind (- (tree-species) (uint 1))))
                    (variant (mod seed (tree-variants)))
-                   (tier (uint (+ (step 32.0 measure) (step 105.0 measure))))
+                   ;; Draw tiers 1 (mesh LOD 0) and 2 (mesh LOD 1) are strictly
+                   ;; inside [96 m .. handoff_start], so they need neither
+                   ;; near-rim cutout nor far-canopy dissolve and draw through
+                   ;; the zero-discard FOREST-OPAQUE pipeline with full Apple
+                   ;; TBDR Hidden Surface Removal.
+                   (tier (if (> w-far 0.004)
+                             (uint 0)
+                             (if (or (< distance 96.0) (>= measure 105.0))
+                                 (uint 3)
+                                 (if (>= measure 32.0)
+                                     (uint 2)
+                                     (uint 1)))))
                    (slot-base (+ (* species (tree-variants)) variant))
                    (class (if shadow slot-base
-                              (+ (* slot-base (tree-tiers)) tier)))
+                              (+ (* slot-base (forest-draw-tiers)) tier)))
                    (slot (atomic-add arguments (+ (* class (uint 5)) (uint 1))
                                      (uint 1)))
                    (rank (+ (uint 1) (+ class (* slot (forest-class-count))))))
@@ -450,9 +469,19 @@
          (rise (clamp y-frac 0.0 1.0))
          (bend (* 0.28 (* rise rise)))
          (flutter (* (swizzle v2 :z) 0.28))
-         (sway-now (wind-offset point bend flutter
-                                (swizzle camera-position :w)))
-         (sway-prev (wind-offset point bend flutter (swizzle relief :z)))
+         ;; Fade wind sway cleanly to zero before the 96 m opaque tier handoff
+         ;; and skip all 8 trig calls uniformly for far-dissolve tier 0 trees.
+         (to-root (- root (swizzle camera-position :xyz)))
+         (wind-fade (smoothstep 96.0 72.0 (sqrt (dot to-root to-root))))
+         (sway-now (if (> wind-fade 0.001)
+                       (* (wind-offset point bend flutter
+                                       (swizzle camera-position :w))
+                          wind-fade)
+                       (vec3 0.0 0.0 0.0)))
+         (sway-prev (if (> wind-fade 0.001)
+                        (* (wind-offset point bend flutter (swizzle relief :z))
+                           wind-fade)
+                        (vec3 0.0 0.0 0.0)))
          (current (+ point sway-now))
          (current-rel (+ (- root (swizzle camera-position :xyz))
                          local sway-now))
@@ -742,6 +771,159 @@
 (define-shader-program forest
   :vertex forest-vertex
   :fragment forest-fragment)
+
+;;; Zero-discard mid-range forest pipeline (tier 1: strictly > 96 m and below
+;;; FAR-FOREST-HANDOFF).  Eliminates wind trig in vertex, eliminates discard,
+;;; derivatives, 3D lattice noise, and multi-tap PCF in fragment, enabling full
+;;; TBDR Hidden Surface Removal across overlapping trees AND underlying terrain.
+(define-shader forest-opaque-vertex
+    (:stage :vertex
+     :inputs ((vertex-index :uint :built-in :vertex-index)
+              (instance-index :uint :built-in :instance-index))
+     :outputs ((clip-position :vec4 :built-in :position)
+               (world-position :vec3 :location 0)
+               (surface-normal :vec3 :location 1)
+               (albedo :vec3 :location 2)
+               (crown-height :float :location 3)
+               (foliage-flag :float :location 4 :interpolation :flat)
+               (here :vec4 :location 5)
+               (then :vec4 :location 6))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (forest :uniform-block :binding 1 :members #.*forest*)
+                 (draw :uniform-block :binding 2 :members #.*forest-class*)
+                 (visible :storage-buffer :binding 3 :element :vec4)
+                 (candidates :storage-buffer :binding 4 :element :uint)
+                 (archetypes :storage-buffer :binding 5 :element :vec4)))
+  (let* ((slot (+ (buffer-element candidates (uint (swizzle class :x)))
+                  instance-index))
+         (inst (* slot (uint 6)))
+         (i0 (buffer-element visible inst))
+         (i1 (buffer-element visible (+ inst (uint 1))))
+         (i2 (buffer-element visible (+ inst (uint 2))))
+         (i3 (buffer-element visible (+ inst (uint 3))))
+         (i4 (buffer-element visible (+ inst (uint 4))))
+         (i5 (buffer-element visible (+ inst (uint 5))))
+         (root (swizzle i0 :xyz))
+         (height (swizzle i0 :w))
+         (right (swizzle i1 :xyz))
+         (crown-radius (swizzle i1 :w))
+         (up (swizzle i2 :xyz))
+         (r-trunk (swizzle i2 :w))
+         (forward (swizzle i3 :xyz))
+         (closure-lift (swizzle i3 :w))
+         (tree-kind (uint (+ (swizzle i4 :w) 0.5)))
+         (base (* vertex-index (uint 3)))
+         (v0 (buffer-element archetypes base))
+         (v1 (buffer-element archetypes (+ base (uint 1))))
+         (v2 (buffer-element archetypes (+ base (uint 2))))
+         (part (swizzle v2 :w))
+         (foliage (> part 1.5))
+         (branch (and (> part 0.5) (not foliage)))
+         (is-trunk (< (swizzle v0 :w) 0.5))
+         (py (swizzle v0 :y))
+         (y-pos (max py 0.0))
+         (y-frac (+ py (if (> part 0.5)
+                           (* (- 1.0 y-pos) y-pos closure-lift)
+                           0.0)))
+         (r-scale (if is-trunk r-trunk crown-radius))
+         (local (+ (* right (* (swizzle v0 :x) r-scale))
+                   (* up (* y-frac height))
+                   (* forward (* (swizzle v0 :z) r-scale))))
+         (point (+ root local))
+         (n-world (normalize (+ (* right (swizzle v1 :x))
+                                (* up (swizzle v1 :y))
+                                (* forward (swizzle v1 :z)))))
+         (rise (clamp y-frac 0.0 1.0))
+         (current-rel (+ (- root (swizzle camera-position :xyz)) local))
+         (prev-rel (+ (- root (swizzle previous-camera-position :xyz)) local))
+         (here-clip (* view-proj (vec4 current-rel 1.0))))
+    (set-output clip-position (clip here-clip (swizzle temporal :zw)))
+    (set-output world-position point)
+    (set-output surface-normal n-world)
+    (set-output albedo (srgb (tree-archetype-albedo
+                              tree-kind (swizzle v2 :x) (swizzle v2 :y) rise
+                              foliage branch i4 i5)))
+    (set-output crown-height (swizzle v1 :w))
+    (set-output foliage-flag (if foliage 1.0 0.0))
+    (set-output here here-clip)
+    (set-output then (* previous-view-proj (vec4 prev-rel 1.0)))))
+
+(define-shader forest-opaque-fragment
+    (:stage :fragment
+     :inputs ((world-position :vec3 :location 0)
+              (surface-normal :vec3 :location 1)
+              (albedo :vec3 :location 2)
+              (crown-height :float :location 3)
+              (foliage-flag :float :location 4 :interpolation :flat)
+              (here :vec4 :location 5)
+              (then :vec4 :location 6))
+     :outputs ((color :vec4 :location 0)
+               (motion :vec2 :location 1))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (shadow-map :depth-texture-2d :binding 8)
+                 (closure :texture-2d :binding 9)
+                 (sky-gi :texture-2d :binding 10)
+                 (horizon-a :texture-2d :binding 11)
+                 (horizon-b :texture-2d :binding 12)
+                 (linear-repeat :sampler :binding 1)
+                 (shadow-compare :sampler :binding 3)))
+  (let* ((foliage foliage-flag)
+         (eye (swizzle camera-position :xyz))
+         (to-eye (- eye world-position))
+         (dist (max (sqrt (dot to-eye to-eye)) 0.001))
+         (view (/ to-eye dist))
+         (n (normalize surface-normal))
+         (light (swizzle sun-direction :xyz))
+         (ao crown-height)
+         (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
+         (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
+         (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
+         (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
+         (h-lit (horizon-sun-visibility ha hb light (swizzle world-gi :z)
+                                        (if (> foliage 0.5) 0.045 0.015)))
+         (opp-h (horizon-at ha hb (* -1.0 light)))
+         (canopy-info (read-canopy-wall closure linear-repeat gi-uv gi-sample
+                                        world-gi))
+         (crown-lift (* foliage ao 0.85))
+         (shadow-bias (if (> foliage 0.5) 1.5 0.35))
+         (lit (* (sun-lit-once shadow-map shadow-compare world-position
+                               shadow-bias)
+                 h-lit))
+         (visibility (mix 0.05 1.0 lit))
+         (sun (if (> foliage 0.5)
+                  (* (clamp (/ (+ (dot n light) 0.32) 1.32) 0.0 1.0)
+                     (mix 0.56 1.0 ao))
+                  (clamp (dot n light) 0.0 1.0)))
+         (occlusion (if (> foliage 0.5) (mix 0.38 1.0 ao) (mix 0.66 0.92 ao)))
+         (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
+         (indirect (world-sky-indirect (swizzle ambient :xyz)
+                                       (swizzle sun-diffuse :xyz) light
+                                       (swizzle sky-sun :xyz) overcast n
+                                       gi-sample (swizzle canopy-info :y)
+                                       (swizzle canopy-info :z)
+                                       (swizzle world-gi :z)
+                                       (swizzle world-gi :w) h-lit opp-h
+                                       (default-bounce-albedo world-position
+                                                              relief)
+                                       lit crown-lift))
+         (sun-light (swizzle sun-diffuse :xyz))
+         (shaded (* albedo (+ (* sun-light (* sun visibility 0.98))
+                              (* indirect occlusion))))
+         (half-v (normalize (+ light view)))
+         (sheen (* sun-light
+                   (* foliage visibility ao 0.04
+                      (expt (clamp (dot n half-v) 0.0 1.0) 18.0))))
+         (glow (* albedo (vec3 1.16 1.08 0.72) sun-light
+                  (* foliage visibility ao 0.46
+                     (expt (clamp (dot (* -1.0 view) light) 0.0 1.0) 3.2)))))
+    (set-output color (vec4 (hazed (+ shaded sheen glow) world-position eye
+                                   fog-color (swizzle sky-sun :xyz) relief)
+                            1.0))
+    (set-output motion (- (clip-uv then) (clip-uv here)))))
+
+(define-shader-program forest-opaque
+  :vertex forest-opaque-vertex
+  :fragment forest-opaque-fragment)
 
 (define-shader forest-shadow-vertex
     (:stage :vertex

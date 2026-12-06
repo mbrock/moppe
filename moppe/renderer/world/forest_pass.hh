@@ -22,9 +22,12 @@ namespace moppe::nhal::world {
   constexpr std::uint32_t forest_species = tree_steps::species;
   constexpr std::uint32_t forest_variants = tree_steps::variants;
   constexpr std::uint32_t forest_tiers = tree_steps::tiers;
+  constexpr std::uint32_t forest_draw_tiers = forest_tiers + 1;
   constexpr std::uint32_t forest_shadow_classes =
     forest_species * forest_variants;
-  constexpr std::uint32_t forest_classes = forest_shadow_classes * forest_tiers;
+  constexpr std::uint32_t forest_classes =
+    forest_shadow_classes * forest_draw_tiers;
+  static_assert (forest_classes <= 64);
   // Indices of the far cascade's stand-in for a tree: a double cone.
   constexpr std::uint32_t far_tree_indices = 36;
 
@@ -146,8 +149,8 @@ namespace moppe::nhal::world {
     std::size_t m_scratch_capacity = 0;
     std::array<std::size_t, 3> m_capacity {}, m_lanes {};
 
-    Pipeline m_draw, m_cull, m_shadow_pipeline, m_far_shadow, m_leaves,
-      m_canopy, m_canopy_macro;
+    Pipeline m_draw, m_draw_opaque, m_cull, m_shadow_pipeline, m_far_shadow,
+      m_leaves, m_canopy, m_canopy_macro;
     Buffer m_far_indices;
     Buffer m_records, m_candidates, m_visible, m_arguments, m_vertices,
       m_indices;
