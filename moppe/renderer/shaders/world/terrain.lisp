@@ -747,8 +747,8 @@
   (powder :vec2)                   ; snow share, windward drift slope
   (relief :float)                  ; how steep its relief is, as a slope
   (rough :float)                   ; its roughness, as a Principled BSDF's
-  (extra-slope :vec2)              ; granite frost-joint bevels & sand ripples
-  (stone-mask :vec2))              ; x: pebble/cobble bed, y: alvar flagstones
+  (extra-slope :vec2)              ; granite/alvar joint bevels & sand ripples
+  (cobble-mask :float))            ; pebble/cobble bed micro-relief mask
 
 ;;; The shore lane as metres from the waterline, negative under water.
 (define-shader-function shore-metres (lane)
@@ -798,7 +798,7 @@
                                (smoothstep 0.0 0.55 pebble-tone))
                           (vec3 0.65 0.62 0.55)
                           (smoothstep 0.45 1.0 pebble-tone)))
-         (cobbles (mix (vec3 0.13 0.12 0.11)
+         (cobbles (mix (vec3 0.20 0.19 0.18)
                        (* pebble-hue (mix 0.90 1.08 grain))
                        (stone-face pebble)))
          (pebbled (* (stone-face pebble)
@@ -894,15 +894,60 @@
                       (- 1.0 (smoothstep 0.24 0.34
                                          (+ grain (* 0.6 (- fleck 0.5)))))))
          (bog (mix sphagnum (vec3 0.09 0.08 0.06) (* 0.9 bog-pool)))
-         ;; Alvar: limestone pavement split by dark grikes, with a skin of
-         ;; short dry turf in its hollows.
-         (pavement (mix (vec3 0.16 0.15 0.14)
-                        (* (mix (vec3 0.64 0.63 0.58) (vec3 0.80 0.79 0.73)
-                                (stone-tone block))
-                           (mix 0.93 1.05 grain))
-                        (stone-face block)))
-         (alvar (mix pavement (* (vec3 0.56 0.55 0.30) (- 1.0 (* 0.2 sprig)))
-                     (band (+ patch (* 0.6 (- fleck 0.5))) 0.58)))
+         ;; Alvar: broad, sun-bleached Ordovician limestone slabs ("clints")
+         ;; split by wandering orthogonal karst grikes where dry calcareous
+         ;; turf, thyme, and earth take root. Computed analytically in world
+         ;; metres so the flat slabs stay crisp without low-res mosaic tiling.
+         (ka-signed (- (fract (+ (* 0.36 (dot (swizzle world :xz)
+                                              (vec2 0.86 0.51)))
+                                 (* 0.28 patch) (* 0.10 fleck)))
+                       0.5))
+         (kb-signed (- (fract (+ (* 0.26 (dot (swizzle world :xz)
+                                              (vec2 -0.46 0.89)))
+                                 (* 0.32 drift) (* 0.12 fleck)))
+                       0.5))
+         (ka-dist (abs ka-signed))
+         (kb-dist (abs kb-signed))
+         (ka-open (smoothstep 0.28 0.68 fleck))
+         (kb-open (smoothstep 0.34 0.74 patch))
+         (alvar-grike (max (* (- 1.0 (smoothstep 0.014 0.052 ka-dist)) ka-open)
+                           (* (- 1.0 (smoothstep 0.012 0.044 kb-dist)) kb-open)))
+         (alvar-grike-halo
+           (max (* (- 1.0 (smoothstep 0.030 0.095 ka-dist)) ka-open)
+                (* (- 1.0 (smoothstep 0.024 0.082 kb-dist)) kb-open)))
+         (ka-bevel (* (- (* 2.0 (step 0.0 ka-signed)) 1.0)
+                      (smoothstep 0.012 0.036 ka-dist)
+                      (- 1.0 (smoothstep 0.036 0.080 ka-dist))
+                      ka-open 0.24))
+         (kb-bevel (* (- (* 2.0 (step 0.0 kb-signed)) 1.0)
+                      (smoothstep 0.010 0.032 kb-dist)
+                      (- 1.0 (smoothstep 0.032 0.072 kb-dist))
+                      kb-open 0.22))
+         (alvar-joint-raw (+ (* (vec2 0.86 0.51) ka-bevel)
+                             (* (vec2 -0.46 0.89) kb-bevel)))
+         (alvar-slab-base
+           (* (mix (vec3 0.62 0.61 0.56) (vec3 0.76 0.74 0.68)
+                   (smoothstep 0.22 0.78 (+ (* 0.55 patch) (* 0.30 drift)
+                                            (* 0.15 fleck))))
+              (mix 0.92 1.06 grain)))
+         (alvar-lichen (mix (mix alvar-slab-base (vec3 0.72 0.72 0.67)
+                                 (* 0.45 (smoothstep 0.58 0.80 fleck)))
+                            (vec3 0.65 0.57 0.34)
+                            (* 0.42 (smoothstep 0.82 0.94
+                                                (+ (* 0.65 fleck)
+                                                   (* 0.35 grain))))))
+         (alvar-turf-col (* (mix (vec3 0.48 0.49 0.26) (vec3 0.59 0.54 0.31)
+                                 (smoothstep 0.25 0.75 (+ (* 0.6 fleck)
+                                                          (* 0.4 grain))))
+                            (- 1.0 (* 0.18 sprig))))
+         (grike-fill (mix (vec3 0.38 0.36 0.28) alvar-turf-col
+                          (smoothstep 0.35 0.70 patch)))
+         (pavement (mix (* alvar-lichen (- 1.0 (* 0.12 alvar-grike-halo)))
+                        grike-fill (* 0.88 alvar-grike)))
+         (alvar-turf (band (+ patch (* 0.55 (- fleck 0.5))
+                              (* 0.18 (- grain 0.5)))
+                           0.48))
+         (alvar (mix pavement alvar-turf-col alvar-turf))
          ;; The spring fen: brown moss gone vivid green in the hard water,
          ;; sedge, the glossy leaves of marsh marigold, and the seep's
          ;; runnels, stained ochre where the spring's iron settles out.
@@ -918,6 +963,7 @@
                    (mix (vec3 0.16 0.15 0.10) (vec3 0.56 0.32 0.11)
                         (smoothstep 0.55 0.85 patch))
                    (* 0.6 runnel)))
+         (alvar-cover (band (+ alvar-share (* 0.5 edge)) 0.30))
          (field-cover
            (mix (mix (mix (mix (mix (mix (mix turf sedge
                                               (band (+ sedge-share
@@ -933,8 +979,7 @@
                           (band (+ lichen-share (* 0.5 edge)) 0.30))
                      bog
                      (band (+ sphagnum-share (* 0.5 edge)) 0.30))
-                alvar
-                (band (+ alvar-share (* 0.5 edge)) 0.30)))
+                alvar alvar-cover))
          (fen-cover (band (+ fen-share (* 0.5 edge)) 0.26))
          (field-layer (mix field-cover fen fen-cover))
          ;; Fireweed on the ground something opened: its leaves gone
@@ -963,12 +1008,13 @@
                                     0.56))
                          (- 1.0 (* 0.26 sprig)))
                       (vec3 0.50 0.40 0.24) (* 0.6 tuft)))
-         (forest-floor (mix upland litter
-                            (band (+ (swizzle stand :x) (* 0.6 edge)) 0.68)))
+         (litter-cover (band (+ (swizzle stand :x) (* 0.6 edge)) 0.68))
+         (forest-floor (mix upland litter litter-cover))
          ;; Fallen birch leaves carpet the ground beneath turned groves.
+         (leaves-cover (band (+ (swizzle stand :y) (* 0.60 edge)) 0.24))
          (leaves (mix forest-floor
                       (mix (vec3 0.70 0.52 0.21) (vec3 0.58 0.34 0.15) grain)
-                      (band (+ (swizzle stand :y) (* 0.60 edge)) 0.24)))
+                      leaves-cover))
 
          ;; A burn lies dark charcoal-brown for its first years, with pale
          ;; mineral ash and weathered char grain rather than pitch-black crush.
@@ -1160,8 +1206,13 @@
                                sand-ripple-w))
          (granite-joint-slope (* joint-slope bare-rock (- 1.0 cliff)
                                  (- 1.0 snow)))
-         (alvar-stones (* (band (+ alvar-share (* 0.5 edge)) 0.30)
-                          (- 1.0 cliff) (- 1.0 snow)))
+         ;; Only exposed bare limestone pavement gets karst grike bevels —
+         ;; never the turf, moss, fallen birch leaves, or soil covering it.
+         (alvar-exposed (* alvar-cover (- 1.0 alvar-turf) (- 1.0 fen-cover)
+                           (- 1.0 barren) (- 1.0 litter-cover)
+                           (- 1.0 leaves-cover) (- 1.0 bare-rock)
+                           (- 1.0 strand-band) (- 1.0 cliff) (- 1.0 snow)))
+         (alvar-joint-slope (* alvar-joint-raw alvar-exposed))
          ;; Only sandy shores and snow lie smooth; cobble beds stay tactile.
          (smooth (max snow sand-ripple-w))
          (granite-rough (mix (mix 0.60 0.76 grain) 0.90
@@ -1171,22 +1222,22 @@
      :albedo (* (mix snowy (* snowy (vec3 0.62 0.60 0.56)) swash)
                 (mix mottle 1.0 (max (* 0.65 smooth) (* 0.98 snow))))
      :relief (+ 0.15 (* 0.06 fell) (* 0.20 stony) (* 0.16 cobble-cover)
-                (* -0.09 smooth) (* 0.14 alvar-share) (* -0.08 bog-pool)
+                (* -0.09 smooth) (* -0.04 alvar-exposed) (* -0.08 bog-pool)
                 (* -0.02 bare-rock) (* -0.06 fen-cover))
      ;; Turf, litter, and soil scatter all they do not take in; rock is
      ;; crystalline yet broken by chalky lichen; fresh snow lies powdery,
      ;; and whatever water lies on wets it smooth.
-     :rough (mix (mix (mix (mix (mix (mix 0.95 0.78 stony)
+     :rough (mix (mix (mix (mix (mix (mix (mix 0.95 0.78 stony)
+                                          0.84 alvar-exposed)
                                      granite-rough bare-rock)
                                 0.60 snow)
                            0.22 (* swash (- 1.0 sunk)))
                       0.08 bog-pool)
                  0.12 (* runnel fen-cover))
-     :extra-slope (+ granite-joint-slope sand-ripple-slope)
-     :stone-mask (vec2 (clamp (+ cobble-cover (* 0.45 barren (- 1.0 cliff)
-                                                 (- 1.0 snow)))
-                              0.0 1.0)
-                       alvar-stones))))
+     :extra-slope (+ granite-joint-slope alvar-joint-slope sand-ripple-slope)
+     :cobble-mask (clamp (+ cobble-cover (* 0.45 barren (- 1.0 cliff)
+                                            (- 1.0 snow)))
+                         0.0 1.0))))
 
 ;;; How much of a pixel WIDTH metres across (half of it either side of D)
 ;;; a band EDGE metres either side of a line covers, D metres from it: a
@@ -1758,10 +1809,9 @@
                                     road-dir)
                                  (* (swizzle (asphalt-slope asphalt-here) :y)
                                     road-left)))
-          ;; Bake 3D cobble/scree/flagstone shoulder normals strictly where
-          ;; those stone layers actually lie (never on solid granite or turf).
-          (stone-m (ground-surface-stone-mask surface))
-          (cobble-w (* (swizzle stone-m :x) (- 1.0 road-flat)
+          ;; Bake 3D cobble/scree shoulder normals strictly where pebble/cobble
+          ;; beds actually lie (never on solid granite, alvar, or turf).
+          (cobble-w (* (ground-surface-cobble-mask surface) (- 1.0 road-flat)
                        (- 1.0 (smoothstep 0.03 0.18 ,footprint))))
           (cobble-slope
             (only-where (> cobble-w 0.01) (vec2 0.0 0.0)
@@ -1780,36 +1830,13 @@
                             (swizzle (sample-level detail linear-repeat
                                                    (+ uv0 (vec2 0.0 du)) lod)
                                      :w))))
-                (* (vec2 (- sfx sf0) (- sfz sf0)) 2.1 cobble-w))))
-          (alvar-w (* (swizzle stone-m :y) (- 1.0 road-flat)
-                      (- 1.0 (smoothstep 0.18 0.90 ,footprint))))
-          (alvar-slope
-            (only-where (> alvar-w 0.01) (vec2 0.0 0.0)
-              (let* ((ds (detail-world-scale metres))
-                     (uv0 (* (turn-uv ,field-uv 263.0 129.0) ds))
-                     (lod (* 1.442695
-                             (log (max 1.0 (/ (* ,footprint (* 292.93 512.0) ds)
-                                              metres)))))
-                     (step-m (/ 0.08 (max metres 1.0)))
-                     (dux (* (turn-uv (vec2 step-m 0.0) 263.0 129.0) ds))
-                     (duz (* (turn-uv (vec2 0.0 step-m) 263.0 129.0) ds))
-                     (sf0 (stone-face (swizzle meso :w)))
-                     (sfx (stone-face
-                            (swizzle (sample-level detail linear-repeat
-                                                   (+ uv0 dux) lod)
-                                     :w)))
-                     (sfz (stone-face
-                            (swizzle (sample-level detail linear-repeat
-                                                   (+ uv0 duz) lod)
-                                     :w))))
-                (* (vec2 (- sfx sf0) (- sfz sf0)) 1.5 alvar-w))))
+                (* (vec2 (- sfx sf0) (- sfz sf0)) 0.68 cobble-w))))
           (meso-slope (+ (* 0.95 (detail-slope meso *detail-meso*)
                             (ground-surface-relief surface)
                             (- 1.0 (* 0.6 road-flat)))
                          (* (ground-surface-extra-slope surface)
                             (- 1.0 road-flat))
-                         cobble-slope
-                         alvar-slope))
+                         cobble-slope))
           (dry-slope (mix meso-slope asphalt-base-slope paved-tread))
           (road-rough (mix 0.88 (asphalt-rough asphalt-here)
                            (road-point-paved road)))

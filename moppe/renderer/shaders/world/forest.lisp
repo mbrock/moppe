@@ -549,10 +549,12 @@
          (eye (swizzle camera-position :xyz))
          (to-eye (- eye world-position))
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
-         ;; Dissolve foliage/trunks smoothly with Interleaved Gradient Noise
-         ;; when the camera grazes near treetops so near-plane cuts never flash
-         ;; solid canopy slabs across the lens.
-         (lens-keep (smoothstep 2.2 10.5 dist))
+         ;; Dissolve foliage and trunks right at the camera lens with
+         ;; Interleaved Gradient Noise so near-plane cuts never flash solid
+         ;; slabs, while keeping nearby trees fully solid when walking/driving.
+         (lens-keep (if (> foliage 0.5)
+                        (smoothstep 0.55 2.1 dist)
+                        (smoothstep 0.25 0.85 dist)))
          (lens-px (floor (swizzle fragment :xy)))
          (lens-dither (fract (* 52.9829189
                                 (fract (+ (* 0.06711056 (swizzle lens-px :x))
