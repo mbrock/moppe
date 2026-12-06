@@ -31,6 +31,7 @@
 #include <moppe/game/input_frame_adapter.hh>
 #include <moppe/game/moppe_game.hh>
 #include <moppe/game/opening_director.hh>
+#include <moppe/game/phone.hh>
 #include <moppe/game/rally_car_render.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/scan.hh>
@@ -103,6 +104,9 @@ namespace moppe {
                            bool down,
                            points_t x,
                            points_t y) override;
+      void pointer_scroll (points_t x,
+                           points_t y,
+                           platform::wheel_travel_t delta) override;
 
       // The trodden trail tread is loose dirt; bare eroded faces are soil;
       // turf holds most of its dust and throws up clods of itself, and
@@ -204,6 +208,8 @@ namespace moppe {
       void connect_multiplayer (const std::string& target);
       void disconnect_multiplayer ();
       void close_multiplayer_menu ();
+      void close_phone ();
+      PhoneContext phone_context () const;
 
       // -- simulation --------------------------------------------------
 
@@ -366,6 +372,7 @@ namespace moppe {
 
       PlayerCustomization m_customization;
       CustomizerScreen m_customizer;
+      Phone m_phone;
       HeadsUp m_heads_up;
 
       render::Renderer* m_renderer;

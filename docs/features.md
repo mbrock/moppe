@@ -991,3 +991,16 @@ build, test, and change the code; read this when working on a feature.
   drift, breaking into foaming spray, glistening droplets, and billowing white
   steam on impact to cool and extinguish burning trees. `MOPPE_DEMO=fire_truck`
   stages a live firefighting scene ahead of the truck.
+- In-game smartphone (`moppe/game/phone.*`, `moppe/game/walker_render.cc`,
+  `moppe/game/companion_wire.cc`): press `C` during play (shown beside `[M] Map`
+  at the minimap) to pull out your smartphone and chat with your friend. When
+  connected to multiplayer friends (`J`), messages travel live over
+  `CompanionLink` (`chat_seq`/`chat_text` in `CompanionSnapshot`) and arrive as
+  frosted top-right notification banners with unread counts when tucked away.
+  In solo play, you chat with your context-aware trail buddy **Freja**, who
+  reacts to your vehicle (including the NASA Space Shuttle & LC-39A), altitude,
+  speed, weather, wildfires, basket/creel, and nearest named place. Supports
+  free UTF-8 typing (`Enter` to send, `Esc` to put away, mouse wheel or
+  `Up`/`Down` to scroll), one-click context-aware quick-reply chips, live
+  `Pin` location sharing, and a 3D handheld smartphone in the hiker's right
+  hand (`MOPPE_DEMO=phone`, `MOPPE_PHONE=open|chat|toast`).

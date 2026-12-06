@@ -1,6 +1,7 @@
 // The other players (companionship.hh) as this game meets them: each
 // frame's exchange, and making room beside senior peers when first met.
 
+#include <moppe/game/figure.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/land.hh>
 #include <moppe/game/world_cache.hh>
@@ -187,6 +188,17 @@ namespace moppe {
       }
       if (!met.empty ())
         make_room (met);
+      for (const PeerChatEvent& ev : m_company.take_chats ()) {
+        DisplayColor col (0.24f, 0.72f, 0.44f);
+        const auto names = figure::colour_names ();
+        for (std::size_t c = 0; c < names.size (); ++c)
+          if (std::string_view (names[c]) == "jacket") {
+            col = figure::outfit_colour (c, ev.outfit);
+            break;
+          }
+        m_phone.receive_peer_message (
+          outfit_name (ev.outfit), col, ev.text, m_sky.sky ().clock);
+      }
       m_company.follow (session (),
                         world,
                         world_ground (),
@@ -219,6 +231,15 @@ namespace moppe {
         platform::set_text_input (false);
       }
       m_heads_up.multiplayer_open = false;
+    }
+
+    void MoppeGame::close_phone () {
+      if (!m_phone.open ())
+        return;
+      m_phone.set_open (false, phone_context ());
+      if (!m_heads_up.multiplayer_editing)
+        platform::set_text_input (false);
+      sync_pointer_capture ();
     }
   }
 }

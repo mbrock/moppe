@@ -470,6 +470,139 @@ namespace moppe::game {
                   0.65f * proportion[one]);
       dl.plain ();
     }
+
+    // Sleek 3D smartphone held in the hiker's right hand when texting: dark
+    // titanium frame, camera island on the back, and glowing chat OLED front.
+    void draw_phone (render::DrawList& dl, const AvatarSkeleton& k) {
+      const direction_t fwd = k.chest_forward;
+      const direction_t up = k.chest_up;
+      // Tilt the phone back slightly so the screen faces the hiker's eyes.
+      const radians_t tilt = 0.48f * u::rad;
+      const direction_t face_n =
+        unit_direction (normalized (-direction_value (fwd) * libm::cos (tilt) +
+                                    direction_value (up) * libm::sin (tilt)));
+      const direction_t top_d =
+        unit_direction (normalized (direction_value (up) * libm::cos (tilt) +
+                                    direction_value (fwd) * libm::sin (tilt)));
+      const direction_t side_d = unit_direction (
+        normalized (cross (direction_value (top_d), direction_value (face_n))));
+
+      const position_t origin =
+        k.wrist[1] +
+        shift (along (top_d, 0.055f * u::m) + along (face_n, 0.015f * u::m));
+
+      const auto place_slab = [&] (meters_t ox,
+                                   meters_t oy,
+                                   meters_t oz,
+                                   meters_t sx,
+                                   meters_t sy,
+                                   meters_t sz,
+                                   DisplayColor col,
+                                   bool lit_surface) {
+        const position_t p =
+          origin +
+          shift (along (side_d, ox) + along (top_d, oy) + along (face_n, oz));
+        Mat4 basis = Mat4::identity ();
+        basis.set (0, 0, direction_value (side_d)[0]);
+        basis.set (0, 1, direction_value (side_d)[1]);
+        basis.set (0, 2, direction_value (side_d)[2]);
+        basis.set (1, 0, direction_value (top_d)[0]);
+        basis.set (1, 1, direction_value (top_d)[1]);
+        basis.set (1, 2, direction_value (top_d)[2]);
+        basis.set (2, 0, direction_value (face_n)[0]);
+        basis.set (2, 1, direction_value (face_n)[1]);
+        basis.set (2, 2, direction_value (face_n)[2]);
+        dl.lit (lit_surface);
+        dl.color (col);
+        dl.push ();
+        dl.translate (p);
+        dl.mult (basis);
+        dl.scale (meters_value (sx), meters_value (sy), meters_value (sz));
+        dl.cube (1.0f);
+        dl.pop ();
+      };
+
+      render::DrawState solid;
+      solid.cull = false;
+      dl.state (solid);
+      dl.fogged (true);
+      dl.material (0.72f * proportion[one],
+                   0.28f * proportion[one],
+                   0.55f * proportion[one],
+                   0.0f * proportion[one]);
+
+      // Dark titanium handset chassis.
+      place_slab (0.0f * u::m,
+                  0.0f * u::m,
+                  0.0f * u::m,
+                  0.086f * u::m,
+                  0.172f * u::m,
+                  0.011f * u::m,
+                  DisplayColor (0.12f, 0.14f, 0.18f),
+                  true);
+      // Camera bump & dual lenses on the back (-face_n) visible from behind!
+      place_slab (-0.018f * u::m,
+                  0.048f * u::m,
+                  -0.007f * u::m,
+                  0.034f * u::m,
+                  0.038f * u::m,
+                  0.005f * u::m,
+                  DisplayColor (0.07f, 0.08f, 0.11f),
+                  true);
+      place_slab (-0.024f * u::m,
+                  0.056f * u::m,
+                  -0.010f * u::m,
+                  0.011f * u::m,
+                  0.011f * u::m,
+                  0.003f * u::m,
+                  DisplayColor (0.16f, 0.24f, 0.36f),
+                  true);
+      place_slab (-0.024f * u::m,
+                  0.040f * u::m,
+                  -0.010f * u::m,
+                  0.011f * u::m,
+                  0.011f * u::m,
+                  0.003f * u::m,
+                  DisplayColor (0.16f, 0.24f, 0.36f),
+                  true);
+
+      // Softly glowing OLED display face with tiny chat bubble bars on front!
+      dl.plain ();
+      place_slab (0.0f * u::m,
+                  0.0f * u::m,
+                  0.0062f * u::m,
+                  0.076f * u::m,
+                  0.158f * u::m,
+                  0.0015f * u::m,
+                  DisplayColor (0.16f, 0.23f, 0.34f),
+                  false);
+      // Header bar + friend incoming bubble + outgoing blue bubble.
+      place_slab (0.0f * u::m,
+                  0.062f * u::m,
+                  0.0074f * u::m,
+                  0.070f * u::m,
+                  0.022f * u::m,
+                  0.001f * u::m,
+                  DisplayColor (0.24f, 0.80f, 0.54f),
+                  false);
+      place_slab (-0.010f * u::m,
+                  0.024f * u::m,
+                  0.0074f * u::m,
+                  0.046f * u::m,
+                  0.022f * u::m,
+                  0.001f * u::m,
+                  DisplayColor (0.78f, 0.84f, 0.92f),
+                  false);
+      place_slab (0.012f * u::m,
+                  -0.012f * u::m,
+                  0.0074f * u::m,
+                  0.044f * u::m,
+                  0.022f * u::m,
+                  0.001f * u::m,
+                  DisplayColor (0.20f, 0.62f, 1.0f),
+                  false);
+      dl.lit (true);
+    }
   }
 
   void render_walker (render::DrawList& draw,
@@ -495,6 +628,9 @@ namespace moppe::game {
         draw, k.wrist[0], walker.hose->aim, walker.hose->spraying);
     if (walker.canteen && !walker.swimming && !walker.hose)
       draw_canteen (draw, k, *walker.canteen, time);
+    if (walker.holding_phone && !walker.swimming && !walker.hose &&
+        !walker.rod && !walker.rope_end)
+      draw_phone (draw, k);
   }
 
   void render_basket (render::DrawList& draw,

@@ -49,6 +49,7 @@ namespace moppe {
       constexpr const char* fire_key = "RB";
       constexpr const char* pogo_key = "";
       constexpr const char* map_key = "";
+      constexpr const char* phone_key = "";
 #elif defined(__APPLE__) && TARGET_OS_IPHONE
       constexpr const char* deploy_key = "";
       constexpr const char* mount_key = "";
@@ -59,6 +60,7 @@ namespace moppe {
       constexpr const char* fire_key = "";
       constexpr const char* pogo_key = "";
       constexpr const char* map_key = "";
+      constexpr const char* phone_key = "";
 #else
       constexpr const char* deploy_key = "E";
       constexpr const char* mount_key = "F";
@@ -69,6 +71,7 @@ namespace moppe {
       constexpr const char* fire_key = "T";
       constexpr const char* pogo_key = "B";
       constexpr const char* map_key = "M";
+      constexpr const char* phone_key = "C";
 #endif
 
       // The gauge: a hairline arc of radius gauge_radius, open at the
@@ -2212,7 +2215,7 @@ namespace moppe {
                    alpha);
 
       // The key that unfolds the whole map, small against the bezel's
-      // lower outer side.
+      // lower outer side, with [C] Phone tucked cleanly right above it.
       if (*map_key && !m_host_offers) {
         TextStyle words = prompt_words (0.8f * alpha);
         words.size = 10.5f;
@@ -2220,14 +2223,31 @@ namespace moppe {
         const points_t diagonal = 0.72f * outer;
         const points_t x = aside ? cx - diagonal - 4.0f * u::pt - run
                                  : cx + diagonal + 4.0f * u::pt;
-        draw_keyed (text,
-                    x,
-                    cy + diagonal +
-                      0.5f * m_font->cap_height (words.size) * u::pt,
-                    map_key,
-                    "Map",
-                    words,
-                    0.8f * alpha);
+        const points_t map_y =
+          cy + diagonal + 0.5f * m_font->cap_height (words.size) * u::pt;
+        draw_keyed (text, x, map_y, map_key, "Map", words, 0.8f * alpha);
+        if (*phone_key) {
+          const std::string phone_label =
+            st.phone_unread > 0
+              ? "Phone (" + std::to_string (st.phone_unread) + ")"
+              : "Phone";
+          const opacity_t phone_alpha =
+            (st.phone_unread > 0 ? 0.98f : 0.8f) * alpha;
+          TextStyle pwords = prompt_words (phone_alpha);
+          pwords.size = 10.5f;
+          if (st.phone_unread > 0)
+            tint (pwords, DisplayColor (0.34f, 0.94f, 0.58f));
+          const points_t prun = keyed_width (phone_key, phone_label, pwords);
+          const points_t px = aside ? cx - diagonal - 4.0f * u::pt - prun
+                                    : cx + diagonal + 4.0f * u::pt;
+          draw_keyed (text,
+                      px,
+                      map_y - 20.0f * u::pt,
+                      phone_key,
+                      phone_label,
+                      pwords,
+                      phone_alpha);
+        }
       }
     }
 
@@ -2538,12 +2558,15 @@ namespace moppe {
         return;
 
       draw_chart (dl, text, st, dt, width, height);
-      draw_waymarks (text, st, dt, width, height);
-      draw_gauge (text, st, dt, width, height);
-      draw_basket (text, st, dt, width, height);
-      draw_canteen (dl, text, st, width, height);
+      if (!st.phone_open) {
+        draw_waymarks (text, st, dt, width, height);
+        draw_gauge (text, st, dt, width, height);
+        draw_basket (text, st, dt, width, height);
+        draw_canteen (dl, text, st, width, height);
+      }
       draw_clock (text, st, dt, width, height);
-      draw_prompts (text, st, dt, width, height);
+      if (!st.phone_open)
+        draw_prompts (text, st, dt, width, height);
       if (m_diagnostics)
         draw_diagnostics (dl, text, st, width, height);
     }

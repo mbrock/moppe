@@ -487,6 +487,33 @@ namespace moppe::game {
                          size::forearm,
                          chest_right * 0.55f - chest_up * 0.85f);
     }
+
+    // Checking the smartphone: raise the right hand smoothly in front of the
+    // upper chest and tilt the head gently down toward the glowing screen.
+    if (walker.holding_phone && !walker.swimming && !walker.hose &&
+        !walker.rod && !walker.rope_end) {
+      position_t hand =
+        position (position_value (k.chest) + chest_forward * 0.37f +
+                  chest_right * 0.04f + chest_up * 0.13f);
+      k.elbow[1] =
+        bend (k.shoulder[1],
+              hand,
+              size::upper_arm,
+              size::forearm,
+              chest_right * 0.55f - chest_up * 0.90f - chest_forward * 0.25f);
+      k.wrist[1] = hand;
+      const radians_t phone_nod = -0.26f * u::rad;
+      const direction_t look_fwd =
+        unit_direction (normalized (chest_forward * libm::cos (phone_nod) +
+                                    chest_up * libm::sin (phone_nod)));
+      const direction_t look_up =
+        unit_direction (normalized (chest_up * libm::cos (phone_nod) -
+                                    chest_forward * libm::sin (phone_nod)));
+      k.head_forward = look_fwd;
+      k.head_up = look_up;
+      k.head = position (neck + direction_value (look_up) * 0.15f +
+                         direction_value (look_fwd) * 0.015f);
+    }
     return k;
   }
 

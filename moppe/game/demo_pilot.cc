@@ -44,6 +44,12 @@ namespace moppe::game {
     if (has_remote &&
         session.logic ().m_doing == Doing::driving (Machine::nasa_shuttle))
       return input;
+    static const bool demo_phone = [] {
+      const char* name = moppe::environment ("MOPPE_DEMO");
+      return name && std::string_view (name) == "phone";
+    }();
+    if (demo_phone)
+      return { .look_yaw = look_yaw, .look_pitch = look_pitch };
     static const bool demo_shuttle_pad = [] {
       const char* name = moppe::environment ("MOPPE_DEMO");
       return name && std::string_view (name) == "nasa_shuttle_pad";

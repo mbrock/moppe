@@ -10,6 +10,7 @@
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/hud.hh>
 #include <moppe/game/map_sheet.hh>
+#include <moppe/game/phone.hh>
 #include <moppe/game/rally_car_render.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/game/wildfire.hh>
@@ -54,6 +55,8 @@ namespace moppe::game {
     const PlayerCustomization* customization = nullptr;
     const RescueCutscene* rescue_cutscene = nullptr;
     const TrailheadBasePlan* base = nullptr;
+    const Phone* phone = nullptr;
+    PhoneContext phone_context {};
     seconds_t fire_notice_age = 100.0f * u::s;
   };
 

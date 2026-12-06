@@ -510,6 +510,7 @@ namespace moppe::game {
                      .spraying = logic.m_fire_hose_spraying };
       result.actors.walker->canteen =
         canteen_pose (logic.m_canteen, logic.m_total_time);
+      result.actors.walker->holding_phone = logic.m_holding_phone;
     }
     if (result.actors.walker && input.session.hauling ())
       result.actors.walker->rope_end = input.session.rope_end ();

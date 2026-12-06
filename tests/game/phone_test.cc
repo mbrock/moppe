@@ -1,0 +1,113 @@
+#include <moppe/game/phone.hh>
+
+#include <tests/test.hh>
+
+namespace {
+  using namespace moppe;
+  using namespace moppe::game;
+
+  PhoneContext sample_context () {
+    PhoneContext ctx;
+    ctx.doing = Doing::driving (Machine::nasa_shuttle);
+    ctx.speed = 880.0f * (u::km / u::h);
+    ctx.altitude_agl = 3400.0f * u::m;
+    ctx.elevation_asl = 3550.0f * u::m;
+    ctx.nearest_place = "Vardberget";
+    ctx.place_distance = 435.0f * u::m;
+    ctx.dist_from_home = 5200.0f * u::m;
+    ctx.clock = 11.25f * u::h;
+    return ctx;
+  }
+}
+
+MOPPE_TEST (phone_solo_chat_typing_and_contextual_reply) {
+  Phone phone;
+  const PhoneContext ctx = sample_context ();
+
+  MOPPE_CHECK (!phone.open ());
+  phone.set_open (true, ctx);
+  MOPPE_CHECK (phone.open ());
+  MOPPE_CHECK (phone.messages ().size () == 1u);
+  MOPPE_CHECK (phone.messages ().front ().sender == "Freja");
+  MOPPE_CHECK (phone.unread_count () == 0);
+
+  phone.text_input ("Look at the stars!X");
+  phone.handle_key (platform::Key::Backspace, true, ctx);
+  MOPPE_CHECK (phone.draft () == "Look at the stars!");
+
+  const std::optional<PhoneSendEvent> ev =
+    phone.handle_key (platform::Key::Enter, true, ctx);
+  MOPPE_CHECK (!ev.has_value ());
+  MOPPE_CHECK (phone.draft ().empty ());
+  MOPPE_CHECK (phone.messages ().size () == 2u);
+  MOPPE_CHECK (phone.messages ().back ().from_self);
+  MOPPE_CHECK (phone.friend_typing ());
+
+  // Step past natural typing delay so Freja replies contextually.
+  for (int i = 0; i < 40; ++i)
+    phone.tick (0.1f * u::s, ctx);
+  MOPPE_CHECK (!phone.friend_typing ());
+  MOPPE_CHECK (phone.messages ().size () == 3u);
+  MOPPE_CHECK (phone.messages ().back ().sender == "Freja");
+  MOPPE_CHECK (phone.messages ().back ().text.find ("3.4 km") !=
+               std::string::npos);
+
+  // Sharing a live location pin formats nearest place, vehicle, speed & height.
+  phone.share_location (ctx);
+  MOPPE_CHECK (phone.messages ().back ().is_location);
+  MOPPE_CHECK (phone.messages ().back ().text.find ("Pin:") == 0u);
+  MOPPE_CHECK (phone.messages ().back ().text.find ("Vardberget") !=
+               std::string::npos);
+  for (int i = 0; i < 40; ++i)
+    phone.tick (0.1f * u::s, ctx);
+  MOPPE_CHECK (phone.messages ().back ().sender == "Freja");
+  MOPPE_CHECK (phone.messages ().back ().text.find ("orbit") !=
+               std::string::npos);
+
+  // Drawing the phone emits valid HUD geometry without requiring a font.
+  render::DrawList dl;
+  render::TextList text;
+  phone.draw (dl, text, nullptr, 1280.0f * u::pt, 720.0f * u::pt, ctx);
+  MOPPE_CHECK (!dl.vertices ().empty ());
+}
+
+MOPPE_TEST (phone_multiplayer_chat_and_unread_notifications) {
+  Phone phone;
+  PhoneContext ctx = sample_context ();
+  ctx.multiplayer_online = true;
+  ctx.peers.push_back (PhonePeerInfo {
+    .player = 99u,
+    .name = "Green jacket",
+    .jacket = DisplayColor (0.20f, 0.72f, 0.36f),
+    .doing = Doing::on_foot (),
+    .distance = 180.0f * u::m,
+  });
+
+  // Incoming message while closed increments unread counter and draws toast.
+  phone.receive_peer_message ("Green jacket",
+                              DisplayColor (0.20f, 0.72f, 0.36f),
+                              "Meet me by the launchpad!",
+                              10.5f * u::h);
+  MOPPE_CHECK (phone.unread_count () == 1);
+  phone.tick (0.35f * u::s, ctx);
+  render::DrawList toast_dl;
+  render::TextList toast_text;
+  phone.draw (
+    toast_dl, toast_text, nullptr, 1280.0f * u::pt, 720.0f * u::pt, ctx);
+  MOPPE_CHECK (!toast_dl.vertices ().empty ());
+
+  // Opening the phone clears unread count; sending emits a wire PhoneSendEvent
+  // and does not trigger solo Freja auto-replies while real peers are online.
+  phone.set_open (true, ctx);
+  MOPPE_CHECK (phone.unread_count () == 0);
+  const std::optional<PhoneSendEvent> sent =
+    phone.send_message ("On my way!", ctx);
+  MOPPE_CHECK (sent.has_value ());
+  MOPPE_CHECK (sent->seq == 1u);
+  MOPPE_CHECK (sent->text == "On my way!");
+  MOPPE_CHECK (!phone.friend_typing ());
+
+  // Escape closes the phone cleanly.
+  phone.handle_key (platform::Key::Escape, true, ctx);
+  MOPPE_CHECK (!phone.open ());
+}

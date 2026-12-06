@@ -604,6 +604,33 @@ namespace moppe {
         m_heads_up.map.show (std::string_view (map) == "near"
                                ? MapSheet::View::Near
                                : MapSheet::View::Whole);
+      // MOPPE_DEMO=phone or MOPPE_PHONE=open|chat|toast: stage the in-game
+      // smartphone for inspection captures.
+      const char* phone_env = moppe::environment ("MOPPE_PHONE");
+      const bool phone_demo =
+        demo_name && std::string_view (demo_name) == "phone";
+      if (phone_demo || phone_env) {
+        const std::string_view mode =
+          phone_env ? std::string_view (phone_env) : std::string_view ("chat");
+        const PhoneContext ctx = phone_context ();
+        if (mode == "toast") {
+          m_phone.receive_peer_message (
+            "Freja",
+            DisplayColor (0.20f, 0.76f, 0.48f),
+            "Hey! I see the NASA Space Shuttle on LC-39A -- ready to launch?",
+            ctx.clock);
+          m_phone.tick (0.5f * u::s, ctx);
+        } else {
+          m_phone.set_open (true, ctx);
+          logic ().m_holding_phone = true;
+          if (mode == "chat") {
+            m_phone.send_message ("Hey Freja! Ready for an adventure?", ctx);
+            m_phone.tick (2.0f * u::s, ctx);
+            m_phone.share_location (ctx);
+            m_phone.tick (2.0f * u::s, ctx);
+          }
+        }
+      }
       // The mouse looks around during play; M unfolds the map and frees it.
       sync_pointer_capture ();
       if (!flight_opening)

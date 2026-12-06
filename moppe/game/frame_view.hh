@@ -257,6 +257,8 @@ namespace moppe::game {
     std::optional<HosePose> hose;
     // Hydration: backcountry canteen and portable water filter.
     std::optional<CanteenPose> canteen;
+    // Holding and viewing the smartphone to chat with a friend.
+    bool holding_phone = false;
   };
 
   struct FrameActors {

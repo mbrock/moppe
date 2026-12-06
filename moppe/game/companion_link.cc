@@ -473,11 +473,15 @@ namespace moppe::game {
       second.picks.clear ();
       second.felled.clear ();
       second.wildfires.clear ();
+      second.chat_seq = 0;
+      second.chat_text.clear ();
       transmit (encode (second));
 
       snapshot.sequence = state.sequence++;
       snapshot.fleet_mask = part_c;
       snapshot.customization.reset ();
+      snapshot.chat_seq = 0;
+      snapshot.chat_text.clear ();
       transmit (encode (snapshot));
     } else {
       snapshot.sequence = state.sequence++;

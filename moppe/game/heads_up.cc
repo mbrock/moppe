@@ -1703,6 +1703,12 @@ namespace moppe::game {
       add_bus_board (w, frame, width, height);
       update_local_map (r, w, plan (frame.hud.subject_position));
       add_chart (hud_state, frame, w);
+      if (w.phone) {
+        hud_state.phone_open = w.phone->visible ();
+        hud_state.phone_unread = w.phone->unread_count ();
+        if (!map.open () && !quit_asked)
+          hud.offer ("C", w.phone->open () ? "Close phone" : "Phone");
+      }
       hud.draw (dl, text, hud_state, width, height);
       if (hud.diagnostics ())
         draw_trail_map (w,
@@ -1711,6 +1717,8 @@ namespace moppe::game {
                         height,
                         frame.hud.subject_position,
                         frame.hud.subject_heading);
+      if (w.phone && !map.open () && !quit_asked)
+        w.phone->draw (dl, text, hud.font (), width, height, w.phone_context);
       if (map.open ())
         draw_map (r, w, hud_width, hud_height);
       if (quit_asked)

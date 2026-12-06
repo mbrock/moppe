@@ -1791,3 +1791,25 @@ MOPPE_TEST (companion_wire_roundtrips_all_special_vehicle_equipment) {
     static_cast<std::uint8_t> (TimberTruckEquip::max_logs + 1);
   MOPPE_CHECK (!decode (bad_logs).has_value ());
 }
+
+MOPPE_TEST (companion_phone_chat_and_handheld_roundtrip) {
+  CompanionSnapshot snap = companion_test_walker (12.0f, 3.5);
+  snap.walker->holding_phone = true;
+  snap.chat_seq = 42;
+  snap.chat_text = "Hey! Meet me at LC-39A!";
+
+  const std::vector<std::uint8_t> bytes = encode (snap);
+  const std::optional<CompanionSnapshot> decoded = decode (bytes);
+  MOPPE_CHECK (decoded.has_value ());
+  MOPPE_CHECK (decoded->walker.has_value ());
+  MOPPE_CHECK (decoded->walker->holding_phone);
+  MOPPE_CHECK (decoded->chat_seq == 42u);
+  MOPPE_CHECK (decoded->chat_text == "Hey! Meet me at LC-39A!");
+
+  // Zero-length chat payload with has_chat set is rejected on decode.
+  std::vector<std::uint8_t> bad_chat = bytes;
+  const std::size_t len_pos = bad_chat.size () - snap.chat_text.size () - 1;
+  MOPPE_CHECK (bad_chat[len_pos] == snap.chat_text.size ());
+  bad_chat[len_pos] = 0u;
+  MOPPE_CHECK (!decode (bad_chat).has_value ());
+}

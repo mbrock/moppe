@@ -1,0 +1,204 @@
+#ifndef MOPPE_GAME_PHONE_HH
+#define MOPPE_GAME_PHONE_HH
+
+// In-game smartphone for chatting with your friend.
+//
+// Works seamlessly both in live multiplayer (sending and receiving UTF-8 chat
+// messages over CompanionLink to connected friends, tagged with each peer's
+// jacket colour) and in solo play (chatting with your context-aware trail
+// buddy Freja, who reacts to your vehicle, altitude, speed, weather, fires,
+// and nearest named place). Supports free keyboard typing, quick-reply chips,
+// one-click live location pins, smooth slide animation, and incoming-message
+// notification banners when tucked away.
+
+#include <moppe/color.hh>
+#include <moppe/game/doing.hh>
+#include <moppe/gfx/math.hh>
+#include <moppe/platform/platform.hh>
+#include <moppe/render/draw.hh>
+#include <moppe/render/text.hh>
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace moppe::game {
+  struct PhonePeerInfo {
+    std::uint64_t player = 0;
+    std::string name;
+    DisplayColor jacket { 0.24f, 0.72f, 0.42f };
+    Doing doing = Doing::on_foot ();
+    meters_t distance = 0.0f * u::m;
+  };
+
+  struct PhoneContext {
+    Doing doing = Doing::on_foot ();
+    kilometres_per_hour_t speed = 0.0f * (u::km / u::h);
+    meters_t altitude_agl = 0.0f * u::m;
+    meters_t elevation_asl = 0.0f * u::m;
+    std::string nearest_place;
+    meters_t place_distance = 0.0f * u::m;
+    meters_t dist_from_home = 0.0f * u::m;
+    hours_t clock = 10.5f * u::h;
+    proportion_t rain = 0.0f * proportion[one];
+    proportion_t cloudiness = 0.2f * proportion[one];
+    int basket_mushrooms = 0;
+    int basket_eggs = 0;
+    int fish_total = 0;
+    int wildfire_count = 0;
+    bool camping = false;
+    bool multiplayer_online = false;
+    DisplayColor self_jacket { 0.22f, 0.50f, 0.88f };
+    std::vector<PhonePeerInfo> peers;
+  };
+
+  struct PhoneMessage {
+    std::string sender;
+    std::string text;
+    DisplayColor avatar_color { 0.24f, 0.74f, 0.44f };
+    bool from_self = false;
+    bool is_location = false;
+    hours_t sent_clock = 10.5f * u::h;
+  };
+
+  struct PhoneSendEvent {
+    std::uint32_t seq = 0;
+    std::string text;
+  };
+
+  class Phone {
+  public:
+    static constexpr std::size_t max_draft_bytes = 112;
+    static constexpr std::size_t max_messages = 64;
+
+    bool open () const noexcept {
+      return m_open;
+    }
+
+    bool visible () const noexcept {
+      return m_open || m_slide > 0.01f * proportion[one];
+    }
+
+    int unread_count () const noexcept {
+      return m_unread;
+    }
+
+    bool friend_typing () const noexcept {
+      return m_friend_typing;
+    }
+
+    const std::string& draft () const noexcept {
+      return m_draft;
+    }
+
+    const std::vector<PhoneMessage>& messages () const noexcept {
+      return m_messages;
+    }
+
+    // Opens or puts away the phone; opening marks messages read and ensures
+    // your friend has greeted you when starting a solo conversation.
+    void set_open (bool open, const PhoneContext& ctx);
+    void toggle (const PhoneContext& ctx) {
+      set_open (!m_open, ctx);
+    }
+
+    // Advances slide/typing animations and delivers scheduled solo friend
+    // replies when their natural typing delay completes.
+    void tick (seconds_t dt, const PhoneContext& ctx);
+
+    // Sends a player message right away (from typed draft, quick-reply chip,
+    // or tests). Returns a PhoneSendEvent to broadcast when multiplayer peers
+    // or a link is active.
+    std::optional<PhoneSendEvent> send_message (std::string_view text,
+                                                const PhoneContext& ctx,
+                                                bool is_location = false);
+
+    // Formats and sends a live location + vehicle status pin bubble.
+    std::optional<PhoneSendEvent> share_location (const PhoneContext& ctx);
+
+    // Delivers a chat message received from a connected multiplayer friend.
+    void receive_peer_message (std::string sender,
+                               DisplayColor jacket_color,
+                               std::string text,
+                               hours_t clock);
+
+    // Handles UTF-8 typed characters while the phone is open.
+    void text_input (const char* utf8);
+
+    // Handles key presses while the phone is open (Enter sends, Backspace
+    // erases one UTF-8 codepoint, Up/Down scroll history, Esc puts phone
+    // away). Returns any outgoing message to transmit on the wire.
+    std::optional<PhoneSendEvent>
+    handle_key (platform::Key k, bool down, const PhoneContext& ctx);
+
+    void handle_pointer_move (points_t x, points_t y) noexcept;
+    void handle_pointer_scroll (platform::wheel_travel_t delta) noexcept;
+
+    // Handles mouse clicks on quick-reply pills, Pin button, Send button,
+    // Close button, or outside the handset to tuck it away.
+    std::optional<PhoneSendEvent>
+    handle_pointer_button (platform::PointerButton button,
+                           bool down,
+                           points_t x,
+                           points_t y,
+                           points_t width,
+                           points_t height,
+                           const PhoneContext& ctx);
+
+    // Draws the smartphone handset UI when open or sliding in/out, and draws
+    // the top-right incoming-message banner when closed.
+    void draw (render::DrawList& dl,
+               render::TextList& text,
+               const render::Font* font,
+               points_t width,
+               points_t height,
+               const PhoneContext& ctx) const;
+
+    // Returns 3 context-aware quick-reply labels for the current moment.
+    static std::array<std::string, 3> quick_replies (const PhoneContext& ctx);
+
+    // Formats a compact live location & vehicle pin string.
+    static std::string format_location_pin (const PhoneContext& ctx);
+
+    // Generates a lively, world-aware reply from your solo friend Freja.
+    static std::string build_friend_reply (std::string_view incoming,
+                                           const PhoneContext& ctx,
+                                           std::uint32_t turn_index);
+
+    // Resets transient draft/animation state when regenerating a world.
+    void reset_for_new_world ();
+
+  private:
+    void push_message (PhoneMessage msg);
+    void schedule_friend_reply (std::string_view player_text,
+                                const PhoneContext& ctx);
+    void ensure_greeting (const PhoneContext& ctx);
+
+    bool m_open = false;
+    bool m_greeted = false;
+    proportion_t m_slide = 0.0f * proportion[one];
+    seconds_t m_anim_clock = 0.0f * u::s;
+    std::string m_draft;
+    std::vector<PhoneMessage> m_messages;
+    int m_unread = 0;
+    points_t m_scroll = 0.0f * u::pt;
+    points_t m_pointer_x = -1000.0f * u::pt;
+    points_t m_pointer_y = -1000.0f * u::pt;
+    std::uint32_t m_next_seq = 1;
+    std::uint32_t m_reply_turn = 0;
+
+    bool m_friend_typing = false;
+    seconds_t m_reply_timer = 0.0f * u::s;
+    std::string m_pending_prompt;
+
+    seconds_t m_toast_age = 100.0f * u::s;
+    std::string m_toast_sender;
+    std::string m_toast_text;
+    DisplayColor m_toast_color { 0.24f, 0.74f, 0.44f };
+  };
+}
+
+#endif

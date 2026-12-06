@@ -102,6 +102,8 @@ namespace {
       return Key::Record;
     case SDLK_B:
       return Key::B;
+    case SDLK_C:
+      return Key::C;
     case SDLK_G:
       return Key::G;
     case SDLK_H:
@@ -506,7 +508,8 @@ namespace moppe::platform {
           if (k == Key::Unknown)
             break;
           if (text_input_active && down && k != Key::Enter &&
-              k != Key::Escape && k != Key::Backspace)
+              k != Key::Escape && k != Key::Backspace && k != Key::Up &&
+              k != Key::Down)
             break;
           if (down)
             m_held.keys.insert (k);

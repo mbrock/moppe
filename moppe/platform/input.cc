@@ -125,6 +125,7 @@ namespace moppe::platform {
       { "Restart", Key::Restart },
       { "E", Key::E },
       { "B", Key::B },
+      { "C", Key::C },
       { "G", Key::G },
       { "H", Key::H },
       { "J", Key::J },
@@ -180,6 +181,8 @@ namespace moppe::platform {
       return 'E';
     case Key::B:
       return 'B';
+    case Key::C:
+      return 'C';
     case Key::R:
       return 'R';
     case Key::T:

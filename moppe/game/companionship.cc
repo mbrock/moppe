@@ -233,6 +233,7 @@ namespace moppe::game {
         mine.walker->hose = HosePose { .aim = state.m_fire_hose_aim,
                                        .spraying = state.m_fire_hose_spraying };
       mine.walker->canteen = canteen_pose (state.m_canteen, state.m_total_time);
+      mine.walker->holding_phone = state.m_holding_phone;
     }
     if (state.m_doing == Doing::on_the_bus ()) {
       mine.bus = state.m_bus;
@@ -533,6 +534,14 @@ namespace moppe::game {
           period ? *period : plan_extent (0.0f * u::m, 0.0f * u::m);
         wildfire->merge_remote (theirs.wildfires, wrap, trunks);
       }
+      if (theirs.chat_seq > peer->last_chat_seq && !theirs.chat_text.empty ()) {
+        peer->last_chat_seq = theirs.chat_seq;
+        incoming_chats.push_back (PeerChatEvent {
+          .player = peer->player,
+          .outfit = peer->outfit,
+          .text = theirs.chat_text,
+        });
+      }
       peer->hours = theirs.day_hours;
       peer->last_play_time = theirs.play_time;
       peer->track.push (std::move (theirs), now);
@@ -696,6 +705,14 @@ namespace moppe::game {
 
     if (wildfire)
       mine.wildfires = wildfire->snapshot ();
+
+    if (outgoing_chat_hold > 0.0f * u::s && outgoing_chat_seq != 0 &&
+        !outgoing_chat_text.empty ()) {
+      mine.chat_seq = outgoing_chat_seq;
+      mine.chat_text = outgoing_chat_text;
+      outgoing_chat_hold =
+        std::max (0.0f * u::s, outgoing_chat_hold - interval);
+    }
 
     link->send (std::move (mine), pose_clock);
   }

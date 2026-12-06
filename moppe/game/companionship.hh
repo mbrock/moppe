@@ -34,6 +34,12 @@ namespace moppe::game {
   struct InputFrame;
   struct WorldGround;
 
+  struct PeerChatEvent {
+    std::uint64_t player = 0;
+    Outfit outfit = Outfit::green_jacket;
+    std::string text;
+  };
+
   struct RemotePeer {
     std::uint64_t player = 0;
     std::uint32_t slot = 1;
@@ -52,6 +58,7 @@ namespace moppe::game {
     SnowTrail snow {};
     clock_time_t hours = clock_time (-1.0);
     play_time_t last_play_time = play_time (0.0);
+    std::uint32_t last_chat_seq = 0;
     bool announced = false;
   };
 
@@ -67,7 +74,23 @@ namespace moppe::game {
       elsewhere = false;
       elsewhere_note.clear ();
       last_logged_elsewhere.clear ();
+      incoming_chats.clear ();
       outfit = Outfit::blue_jacket;
+    }
+
+    // Queues a phone chat message for transmission on outgoing companion
+    // snapshots (re-sent for a few seconds so UDP peers receive it reliably).
+    void send_chat (std::uint32_t seq, std::string text) {
+      outgoing_chat_seq = seq;
+      outgoing_chat_text = std::move (text);
+      outgoing_chat_hold = 4.5f * u::s;
+    }
+
+    // Drains chat messages received from connected friends since the last call.
+    std::vector<PeerChatEvent> take_chats () {
+      std::vector<PeerChatEvent> out = std::move (incoming_chats);
+      incoming_chats.clear ();
+      return out;
     }
 
     // Opens the link to other players (companion_link.hh), calling
@@ -194,6 +217,11 @@ namespace moppe::game {
     // The last thing told of other players, and when.
     std::string last_notice;
     link_time_t notice_at = link_time (0.0);
+    // Outgoing and incoming phone chat messages across the companion wire.
+    std::uint32_t outgoing_chat_seq = 0;
+    std::string outgoing_chat_text;
+    seconds_t outgoing_chat_hold = 0.0f * u::s;
+    std::vector<PeerChatEvent> incoming_chats;
   };
 }
 

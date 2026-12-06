@@ -320,6 +320,11 @@ namespace moppe::game {
       logic.m_cam_mode = CAM_CHASE;
     } else if (demo == "water_filter") {
       stage_water_filter (stage);
+    } else if (demo == "phone") {
+      session.start_on_foot ();
+      logic.m_cam_mode = CAM_CHASE;
+      logic.m_holding_phone = true;
+      session.settle_camera (stage.ground.surface ());
     } else if (demo == "f5_foot") {
       session.start_on_foot ();
       logic.m_cam_mode = CAM_HELMET;

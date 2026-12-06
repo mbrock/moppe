@@ -185,6 +185,8 @@ namespace moppe::game {
     PlayerCustomization m_customization {};
     // Trailhead fire-station roll-up bay door opening (0 = closed, 1 = open).
     proportion_t m_garage_door_open = 1.0f * proportion[one];
+    // Whether the player currently has their smartphone pulled out.
+    bool m_holding_phone = false;
   };
 
   // First replayable slice of a GameSession. Immutable world/resource

@@ -17,7 +17,7 @@ namespace moppe::game {
 
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
-      constexpr std::uint8_t wire_version = 30;
+      constexpr std::uint8_t wire_version = 31;
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -46,6 +46,8 @@ namespace moppe::game {
       constexpr std::uint32_t has_customization = 1u << 24;
       constexpr std::uint32_t has_felled = 1u << 25;
       constexpr std::uint32_t has_wildfires = 1u << 26;
+      constexpr std::uint32_t walker_holding_phone = 1u << 27;
+      constexpr std::uint32_t has_chat = 1u << 28;
 
       constexpr FixedScale q_scale (scale_factor_t enc, scale_factor_t dec) {
         return { enc, dec };
@@ -176,7 +178,9 @@ namespace moppe::game {
                bit (s.heli_bucket.has_value (), has_heli_bucket) |
                bit (s.customization.has_value (), has_customization) |
                bit (s.felled_count > 0 || !s.felled.empty (), has_felled) |
-               bit (!s.wildfires.empty (), has_wildfires);
+               bit (!s.wildfires.empty (), has_wildfires) |
+               bit (s.walker && s.walker->holding_phone, walker_holding_phone) |
+               bit (s.chat_seq != 0 && !s.chat_text.empty (), has_chat);
       }
 
       // ---- Symmetric declarative wire schemas (Protocol v28) ----
@@ -561,6 +565,7 @@ namespace moppe::game {
         if constexpr (io.is_reader) {
           w.grounded = (flags & walker_grounded) != 0;
           w.swimming = (flags & walker_swimming) != 0;
+          w.holding_phone = (flags & walker_holding_phone) != 0;
         }
         io.optional_if ((flags & walker_has_rope) != 0, w.rope_end);
         io.optional_if ((flags & walker_has_rod) != 0, w.rod, visit_rod);
@@ -708,6 +713,32 @@ namespace moppe::game {
         if (flags & has_wildfires)
           io.bounded_vector (
             s.wildfires, companion_wildfire_window, visit_wildfire_tree);
+        if (flags & has_chat) {
+          io.field (s.chat_seq);
+          if constexpr (io.is_writer) {
+            const std::size_t n =
+              std::min (s.chat_text.size (), companion_chat_limit);
+            const auto len = static_cast<std::uint8_t> (n);
+            io.field (len);
+            for (std::size_t i = 0; i < n; ++i) {
+              const auto byte = static_cast<std::uint8_t> (s.chat_text[i]);
+              io.field (byte);
+            }
+          } else {
+            std::uint8_t len = 0;
+            io.field (len);
+            if (!io.good () || len == 0 || len > companion_chat_limit) {
+              io.spoil ();
+              return;
+            }
+            s.chat_text.resize (len);
+            for (std::uint8_t i = 0; i < len; ++i) {
+              std::uint8_t byte = 0;
+              io.field (byte);
+              s.chat_text[i] = static_cast<char> (byte);
+            }
+          }
+        }
       };
     }
   }

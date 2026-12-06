@@ -60,12 +60,14 @@ namespace moppe {
 
     void MoppeGame::sync_pointer_capture () const {
       platform::set_pointer_captured (
-        !m_pointer_free && !m_heads_up.map.open () && !m_customizer.open ());
+        !m_pointer_free && !m_heads_up.map.open () && !m_customizer.open () &&
+        !m_phone.open ());
     }
 
     void MoppeGame::open_customizer (bool startup, CustomizerScreen::Tab tab) {
       if (!m_ready)
         return;
+      close_phone ();
       m_heads_up.cheat_open = false;
       m_heads_up.multiplayer_open = false;
       m_heads_up.map.show (MapSheet::View::Closed);
@@ -115,8 +117,20 @@ namespace moppe {
           x - safe_insets.left, y - safe_insets.top, dx, dy);
         return;
       }
+      if (m_ready && m_phone.open ()) {
+        const platform::Insets safe_insets = platform::safe_insets ();
+        m_phone.handle_pointer_move (x - safe_insets.left, y - safe_insets.top);
+        return;
+      }
       if (m_ready && !m_pointer_free && !m_heads_up.map.open ())
         m_live_input.look (dx, dy);
+    }
+
+    void MoppeGame::pointer_scroll (points_t,
+                                    points_t,
+                                    platform::wheel_travel_t delta) {
+      if (m_ready && m_phone.open ())
+        m_phone.handle_pointer_scroll (delta);
     }
 
     void MoppeGame::pointer_button (platform::PointerButton button,
@@ -141,6 +155,30 @@ namespace moppe {
                                               height,
                                               m_customization);
         apply_customizer_action (action);
+        return;
+      }
+      if (m_ready && m_phone.open () && m_renderer) {
+        const platform::Insets safe_insets = platform::safe_insets ();
+        const points_t width =
+          static_cast<float> (m_renderer->width_pts ()) * u::pt -
+          (safe_insets.left + safe_insets.right);
+        const points_t height =
+          static_cast<float> (m_renderer->height_pts ()) * u::pt -
+          (safe_insets.top + safe_insets.bottom);
+        const std::optional<PhoneSendEvent> sent =
+          m_phone.handle_pointer_button (button,
+                                         down,
+                                         x - safe_insets.left,
+                                         y - safe_insets.top,
+                                         width,
+                                         height,
+                                         phone_context ());
+        if (sent)
+          m_company.send_chat (sent->seq, sent->text);
+        if (!m_phone.open ()) {
+          platform::set_text_input (false);
+          sync_pointer_capture ();
+        }
         return;
       }
       if (!down || button != platform::PointerButton::Secondary || !m_ready ||
@@ -250,6 +288,9 @@ namespace moppe {
         update_frame_flare ();
         return;
       }
+
+      m_phone.tick (dt, phone_context ());
+      logic ().m_holding_phone = m_phone.visible ();
 
       // Cozy gentle chimney smoke from the little house at the trailhead.
       if (m_places.base.house.valid) {
@@ -498,6 +539,24 @@ namespace moppe {
         return;
       }
 
+      // While the smartphone is open for typing a chat message, route Enter,
+      // Backspace, Up/Down, and Esc to the phone and swallow game hotkeys.
+      if (m_phone.open ()) {
+        if (!down) {
+          m_live_input.key (k, down);
+          return;
+        }
+        const std::optional<PhoneSendEvent> sent =
+          m_phone.handle_key (k, down, phone_context ());
+        if (sent)
+          m_company.send_chat (sent->seq, sent->text);
+        if (!m_phone.open ()) {
+          platform::set_text_input (false);
+          sync_pointer_capture ();
+        }
+        return;
+      }
+
       // While typing an address or room in the multiplayer menu, swallow
       // regular hotkeys so characters never toggle diagnostics or capture.
       if (m_heads_up.multiplayer_open && m_heads_up.multiplayer_editing) {
@@ -601,6 +660,18 @@ namespace moppe {
       if (k == Key::Y && down && !m_heads_up.multiplayer_open &&
           !m_heads_up.cheat_open) {
         open_customizer (false);
+        return;
+      }
+
+      // C pulls out the smartphone to chat with your friend (solo trail buddy
+      // Freja or live connected multiplayer companions).
+      if (k == Key::C && down && !m_heads_up.multiplayer_open &&
+          !m_heads_up.cheat_open && !m_heads_up.map.open ()) {
+        m_phone.set_open (true, phone_context ());
+        logic ().m_holding_phone = true;
+        platform::set_text_input (true);
+        sync_pointer_capture ();
+        m_live_input.clear ();
         return;
       }
 
@@ -735,8 +806,13 @@ namespace moppe {
     }
 
     void MoppeGame::text_input (const char* utf8) {
-      if (!utf8 || !m_heads_up.multiplayer_open ||
-          !m_heads_up.multiplayer_editing)
+      if (!utf8)
+        return;
+      if (m_phone.open ()) {
+        m_phone.text_input (utf8);
+        return;
+      }
+      if (!m_heads_up.multiplayer_open || !m_heads_up.multiplayer_editing)
         return;
       for (const unsigned char* p =
              reinterpret_cast<const unsigned char*> (utf8);
@@ -826,6 +902,7 @@ namespace moppe {
       m_way_back.stop ();
       m_heads_up.cheat_open = false;
       m_heads_up.multiplayer_open = false;
+      close_phone ();
       m_heads_up.map.show (MapSheet::View::Closed);
       m_live_input.clear ();
       m_rescue_cutscene.start (session (),
@@ -892,6 +969,8 @@ namespace moppe {
       m_customizer.abort (session ());
       m_rescue_cutscene.stop ();
       m_rescue_cutscene_played = false;
+      close_phone ();
+      m_phone.reset_for_new_world ();
       close_multiplayer_menu ();
       m_company.forget ();
       m_way_back.stop ();

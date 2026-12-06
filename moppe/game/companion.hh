@@ -188,6 +188,10 @@ namespace moppe::game {
     // trees sent at ~2 Hz and immediately on douse/extinguish changes.
     std::vector<WildfireTreeSnapshot> wildfires;
 
+    // Phone chat message sent to connected friends (deduplicated by chat_seq).
+    std::uint32_t chat_seq = 0;
+    std::string chat_text;
+
     // Lying in the hammock rather than standing beside it.
     bool lying_down () const {
       return hung && mode == Doing::on_foot () &&
@@ -200,6 +204,7 @@ namespace moppe::game {
   inline constexpr std::size_t companion_pick_window = 32;
   inline constexpr std::size_t companion_felled_window = 4;
   inline constexpr std::size_t companion_wildfire_window = 12;
+  inline constexpr std::size_t companion_chat_limit = 120;
 
   // The part of `picked` that snapshot `sequence` carries: the latest
   // picks in every other one, and between them a window that walks the

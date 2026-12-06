@@ -270,6 +270,10 @@ namespace moppe {
       // ago it was said.
       const char* notice = nullptr;
       seconds_t notice_age = 100.0f * u::s;
+      // In-game smartphone state: suppresses bottom-right clutter while open
+      // and lights up an unread badge beside the minimap's [C] Phone keycap.
+      bool phone_open = false;
+      int phone_unread = 0;
     };
 
     // A box on the screen: left, top, right, bottom.
