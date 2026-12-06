@@ -11,6 +11,7 @@
 
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/gfx/mat4.hh>
+#include <moppe/gfx/signal.hh>
 
 #include <algorithm>
 #include <array>
@@ -1696,7 +1697,18 @@ namespace moppe::game {
           proportion[one];
         const DisplayColor col = p.steam ? DisplayColor (0.94f, 0.93f, 0.90f)
                                          : DisplayColor (0.92f, 0.95f, 0.99f);
-        emit_halo (steam_dl, camera, p.position, rad, col, alpha);
+        // The chase camera flies through this trail. A flat disc filling the
+        // view for one frame reads as a flash across the landscape.
+        const meters_t distance =
+          quantity_cast<isq::displacement> (camera - p.position).magnitude ();
+        const auto visibility = band (4.0f * rad, 12.0f * rad, distance) *
+                                band (0.0f * u::s, 0.18f * u::s, p.age);
+        emit_halo (steam_dl,
+                   camera,
+                   p.position,
+                   rad,
+                   col,
+                   alpha * visibility.numerical_value_in (one));
       }
       steam_dl.end ();
       if (!steam_dl.empty ())
