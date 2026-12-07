@@ -295,7 +295,12 @@
               (set-buffer-element classified lane rank))))))
     (when (and (> (swizzle mode :y) 0.5) (< (swizzle mode :y) 1.5)
                (< lane (forest-class-count)))
-      (set-buffer-element candidates lane (forest-class-start lane)))
+      (set-buffer-element candidates lane (forest-class-start lane))
+      (when (< (swizzle mode :x) 0.5)
+        (let* ((count (buffer-element arguments (+ (* lane (uint 5)) (uint 1))))
+               (ao-slot (+ (forest-class-count) lane)))
+          (set-buffer-element arguments (+ (* ao-slot (uint 5)) (uint 1))
+                              count))))
     (when (> (swizzle mode :y) 1.5)
       (let* ((mark (buffer-element classified lane)))
         (when (> mark (uint 0))
@@ -841,20 +846,24 @@
                                            0.0 0.92))
                           (birch-base (* (- 1.0 furrowed)
                                          (max base (* root-zone 0.90))))
-                          (soil-contact (- 1.0 (smoothstep -0.04 0.10
+                          (soil-contact (- 1.0 (smoothstep -0.05 0.22
                                                            (swizzle bark :y))))
-                          (moss-col (* (mix (srgb (vec3 0.28 0.45 0.13))
-                                            (srgb (vec3 0.46 0.62 0.19))
+                          (root-skirt (- 1.0 (smoothstep -0.04 0.72
+                                                         (swizzle bark :y))))
+                          (moss-col (* (mix (srgb (vec3 0.24 0.40 0.11))
+                                            (srgb (vec3 0.42 0.58 0.17))
                                             (* root-top moss-patch))
                                        moss-grain))
-                          (rooted (mix (mix albedo (srgb (vec3 0.28 0.25 0.22))
-                                            (* 0.80 birch-base))
+                          (rooted (mix (mix albedo (srgb (vec3 0.24 0.21 0.18))
+                                            (* 0.84 birch-base))
                                        moss-col moss-amt))
-                          (earth (mix rooted (srgb (vec3 0.16 0.13 0.10))
-                                      (* 0.26 soil-contact))))
-                     (* earth (mix (swizzle bd :x) 1.0 (* moss-amt 0.55))
-                        (mix 1.0 0.78 (max (* base base)
-                                           (* soil-contact 0.70)))))))
+                          (earth (mix rooted (srgb (vec3 0.12 0.10 0.07))
+                                      (* 0.42 soil-contact))))
+                     (* earth (mix (swizzle bd :x) 1.0 (* moss-amt 0.50))
+                        (mix 1.0 0.56 (max (* base base 0.75)
+                                           (max (* soil-contact 0.92)
+                                                (* root-skirt (- 1.0 root-top)
+                                                   0.65))))))))
              ;; Crowns keep metres of light-depth margin so a crown does not
              ;; shadow itself solid; trunks stay precise.  Horizon shadowing gives
              ;; elevated crowns a small bias so sunlit treetops can catch rim sun
@@ -880,12 +889,24 @@
              (lit (* cascade-lit h-lit))
              (visibility (mix 0.05 1.0 lit))
              ;; Foliage wraps the light a little: a crown is porous, while deep
-             ;; interiors carry cool volumetric shade.
+             ;; interiors carry cool volumetric shade.  On trunks and root
+             ;; buttresses, strong ground-contact crevice AO anchors the roots
+             ;; darkly into the mossy earth.
+             (root-ao-band (if (< foliage 0.5)
+                               (- 1.0 (smoothstep -0.04 0.70 (swizzle bark :y)))
+                               0.0))
+             (root-crevice (* root-ao-band
+                              (+ 0.48 (* 0.52 (- 1.0 (clamp (swizzle n-macro :y)
+                                                            0.0 1.0))))))
              (sun (if (> foliage 0.5)
                       (* (clamp (/ (+ (dot n light) 0.32) 1.32) 0.0 1.0)
                          (mix 0.56 1.0 ao))
-                      (clamp (dot n light) 0.0 1.0)))
-             (occlusion (if (> foliage 0.5) (mix 0.38 1.0 ao) (mix 0.74 0.96 ao)))
+                      (* (clamp (dot n light) 0.0 1.0)
+                         (- 1.0 (* 0.46 root-crevice)))))
+             (occlusion (if (> foliage 0.5)
+                            (mix 0.38 1.0 ao)
+                            (* (mix 0.66 0.96 ao)
+                               (- 1.0 (* 0.62 root-crevice)))))
              (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
              (indirect (world-sky-indirect (swizzle ambient :xyz)
                                            (swizzle sun-diffuse :xyz) light
@@ -918,6 +939,145 @@
 (define-shader-program forest
   :vertex forest-vertex
   :fragment forest-fragment)
+
+;;; -- tree-base ground contact ambient occlusion ----------------------------
+;;;
+;;; A 5x5 terrain-conforming grounding skirt beneath every visible hero and
+;;; mid-range tree: samples the exact fine/coarse terrain elevation so it hugs
+;;; sloped ground seamlessly and pools rich organic root-collar contact AO and
+;;; damp mossy-humus shade around and between each tree's spreading roots.
+
+(define-shader forest-root-ao-vertex
+    (:stage :vertex
+     :inputs ((vertex-index :uint :built-in :vertex-index)
+              (instance-index :uint :built-in :instance-index))
+     :outputs ((clip-position :vec4 :built-in :position)
+               (world-position :vec3 :location 0)
+               (local-uv :vec2 :location 1)
+               (tree-meta :vec3 :location 2 :interpolation :flat)
+               (here :vec4 :location 3)
+               (then :vec4 :location 4))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (terrain :uniform-block :binding 1 :members #.*terrain*)
+                 (draw :uniform-block :binding 2 :members #.*forest-class*)
+                 (visible :storage-buffer :binding 3 :element :vec4)
+                 (candidates :storage-buffer :binding 4 :element :uint)
+                 (heights :texture-2d :binding 0)
+                 (fine-heights :texture-2d :binding 2)))
+  (let* ((slot (+ (buffer-element candidates (uint (swizzle class :x)))
+                  instance-index))
+         (inst (* slot (uint 6)))
+         (i0 (buffer-element visible inst))
+         (i1 (buffer-element visible (+ inst (uint 1))))
+         (i2 (buffer-element visible (+ inst (uint 2))))
+         (i4 (buffer-element visible (+ inst (uint 4))))
+         (i5 (buffer-element visible (+ inst (uint 5))))
+         (root (swizzle i0 :xyz))
+         (crown-r (swizzle i1 :w))
+         (trunk-r (swizzle i2 :w))
+         (kind (swizzle i4 :w))
+         (hue-seed (swizzle i5 :w))
+         (ix (float (mod vertex-index (uint 5))))
+         (iz (float (/ vertex-index (uint 5))))
+         (u (- (* ix 0.5) 1.0))
+         (v (- (* iz 0.5) 1.0))
+         ;; Footprint spans the root plate plus a soft mossy canopy-base halo.
+         (snag-scale (if (> kind 3.5) 0.58 1.0))
+         (radius (* (clamp (max (* trunk-r 6.4) (* crown-r 0.64)) 1.35 3.80)
+                    snag-scale))
+         (xz (+ (swizzle root :xz) (* (vec2 u v) radius)))
+         (extent (swizzle size :xy))
+         (grid (/ xz (vec2 (swizzle scale :x) (swizzle scale :z))))
+         (ground-y (* (ground-height-between heights fine-heights grid extent)
+                      (swizzle scale :y)))
+         (eye (swizzle camera-position :xyz))
+         (to-eye (- eye (vec3 (swizzle xz :x) ground-y (swizzle xz :y))))
+         (dist (sqrt (dot to-eye to-eye)))
+         ;; Tiny slope/distance-safe lift above terrain so it sits cleanly over
+         ;; the ground while staying behind tree roots, trunks, and boulders.
+         (lift (+ 0.024 (* 0.0014 dist)))
+         (world (vec3 (swizzle xz :x) (+ ground-y lift) (swizzle xz :y)))
+         (here-clip (* view-proj (vec4 (- world eye) 1.0)))
+         (then-clip (* previous-view-proj
+                       (vec4 (- world (swizzle previous-camera-position :xyz))
+                             1.0))))
+    (set-output clip-position (clip here-clip (swizzle temporal :zw)))
+    (set-output world-position world)
+    (set-output local-uv (vec2 u v))
+    (set-output tree-meta (vec3 (/ (max trunk-r 0.08) (max radius 0.5))
+                                hue-seed kind))
+    (set-output here here-clip)
+    (set-output then then-clip)))
+
+(define-shader forest-root-ao-fragment
+    (:stage :fragment
+     :inputs ((world-position :vec3 :location 0)
+              (local-uv :vec2 :location 1)
+              (tree-meta :vec3 :location 2 :interpolation :flat)
+              (here :vec4 :location 3)
+              (then :vec4 :location 4))
+     :outputs ((color :vec4 :location 0)
+               (motion :vec2 :location 1))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)))
+  (let* ((r (sqrt (dot local-uv local-uv)))
+         (eye (swizzle camera-position :xyz))
+         (to-eye (- eye world-position))
+         (dist (sqrt (dot to-eye to-eye)))
+         (fade (smoothstep 128.0 74.0 dist)))
+    (when (or (>= r 0.995) (< fade 0.005))
+      (discard))
+    (let* ((xz (swizzle world-position :xz))
+           (trunk-frac (clamp (swizzle tree-meta :x) 0.04 0.35))
+           (seed-phase (* (swizzle tree-meta :y) 19.3))
+           (is-snag (if (> (swizzle tree-meta :z) 3.5) 1.0 0.0))
+           ;; Organic 5-to-6-lobe star modulation aligning contact AO pockets
+           ;; with the spreading root buttresses and mottled forest humus,
+           ;; evaluated with Chebyshev harmonics on rotated unit direction.
+           (dir (/ local-uv (max r 0.0001)))
+           (cs (cos seed-phase))
+           (sn (sin seed-phase))
+           (ux (- (* cs (swizzle dir :x)) (* sn (swizzle dir :y))))
+           (uy (+ (* sn (swizzle dir :x)) (* cs (swizzle dir :y))))
+           (ux2 (* ux ux))
+           (uy2 (* uy uy))
+           (cos3 (* ux (- (* 4.0 ux2) 3.0)))
+           (cos5 (* ux (+ (* 16.0 ux2 ux2) (* -20.0 ux2) 5.0)))
+           (sin3 (* uy (- 3.0 (* 4.0 uy2))))
+           (lobes (+ (* 0.56 cos5) (* 0.30 cos3) (* 0.14 sin3)))
+           (n-mid (value-noise (* xz 2.1)))
+           (n-fine (value-noise (* xz 7.8)))
+           (organic (+ 0.78 (* 0.24 lobes) (* 0.22 (- n-mid 0.5))
+                       (* 0.12 (- n-fine 0.5))))
+           ;; Tight dark root-collar crevice contact AO right around the trunk
+           ;; and tucked between spreading roots.
+           (collar-r (/ (max (- r (* trunk-frac 0.30)) 0.0)
+                        (max (* 0.40 organic) 0.14)))
+           (collar-ao (* (exp (* -1.35 collar-r collar-r))
+                         (- 1.0 (smoothstep 0.56 0.96 r))))
+           ;; Broader damp mossy-humus & crown-base shadow grounding pool.
+           (canopy-ao (* (- 1.0 (smoothstep 0.10 0.98 r))
+                         (+ 0.72 (* 0.28 n-mid))
+                         (- 1.0 (* 0.45 is-snag))))
+           ;; Soft atmospheric clear attenuation using the engine's fog curve
+           ;; so distant AO fades gracefully into mist and haze.
+           (atm-clear (- 1.0 (distance-fog dist (swizzle fog-color :w))))
+           (strength (* (clamp (+ (* 0.68 collar-ao) (* 0.28 canopy-ao))
+                               0.0 0.78)
+                        fade atm-clear))
+           ;; Deep damp forest-floor peat/moss shadow tint scaled by live
+           ;; ambient light so it darkens naturally day and night.
+           (humus (* (swizzle ambient :xyz)
+                     (mix (vec3 0.036 0.044 0.018)
+                          (vec3 0.016 0.018 0.010)
+                          (clamp (* collar-ao 1.3) 0.0 1.0)))))
+      (when (< strength 0.008)
+        (discard))
+      (set-output color (vec4 humus strength))
+      (set-output motion (- (clip-uv then) (clip-uv here))))))
+
+(define-shader-program forest-root-ao
+  :vertex forest-root-ao-vertex
+  :fragment forest-root-ao-fragment)
 
 ;;; Zero-discard mid-range forest pipeline (tier 1: strictly > 96 m and below
 ;;; FAR-FOREST-HANDOFF).  Eliminates wind trig in vertex, eliminates discard,

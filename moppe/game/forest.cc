@@ -687,6 +687,30 @@ namespace moppe::game {
       return n * terrain::terrain_normal[one];
     }
 
+    proportion_t
+    stream_soil_suitability (map::BedrockExposure bedrock,
+                             map::AlvarAbundance alvar,
+                             const terrain::TerrainNormal& normal) {
+      const proportion_t rock_clear =
+        1.0f * proportion[one] - band (0.08f * map::bedrock_exposure[one],
+                                       0.24f * map::bedrock_exposure[one],
+                                       bedrock);
+      const proportion_t alvar_clear =
+        1.0f * proportion[one] -
+        0.90f * band (0.26f * map::alvar_abundance[one],
+                      0.62f * map::alvar_abundance[one],
+                      alvar);
+      const proportion_t flat =
+        std::clamp (
+          static_cast<float> (normal.numerical_value_in (one)[1]), 0.0f, 1.0f) *
+        proportion[one];
+      const proportion_t slope_clear =
+        band (0.80f * proportion[one], 0.90f * proportion[one], flat);
+      return rock_clear.numerical_value_in (one) *
+             alvar_clear.numerical_value_in (one) *
+             slope_clear.numerical_value_in (one) * proportion[one];
+    }
+
     bool stream_roots_dry (const map::SurfaceGeometry& surface,
                            const terrain::WaterView& water,
                            meters_t x,
@@ -896,6 +920,12 @@ namespace moppe::game {
                          ground.delta_from_zero ().numerical_value_in (u::m),
                          z.numerical_value_in (u::m)))))
             continue;
+          const proportion_t substrate = stream_soil_suitability (
+            stencil.sample<map::bedrock_exposure> (generated),
+            stencil.sample<map::alvar_abundance> (generated),
+            sample_coarse_normal (surface, x, z));
+          if (substrate <= 0.01f * proportion[one])
+            continue;
           const map::ForestCover cover =
             stencil.sample<map::forest_cover> (generated);
           const map::PineAbundance pine =
@@ -916,11 +946,15 @@ namespace moppe::game {
             proportion[one];
           proportion_t pop = band (0.08f * map::forest_cover[one],
                                    0.62f * map::forest_cover[one],
-                                   cover);
+                                   cover)
+                               .numerical_value_in (one) *
+                             substrate.numerical_value_in (one) *
+                             proportion[one];
           const proportion_t open_pop =
             (0.34f * pine.numerical_value_in (one) +
              0.32f * fell.numerical_value_in (one)) *
-            unrouted.numerical_value_in (one) * proportion[one];
+            unrouted.numerical_value_in (one) *
+            substrate.numerical_value_in (one) * proportion[one];
           const proportion_t grove = stream_birch_grove (
             x, z, width, depth, grove_laps_x, grove_laps_z, seed);
           proportion_t pioneer_pop = 0.0f * proportion[one];
@@ -934,15 +968,18 @@ namespace moppe::game {
             pioneer_pop = 0.22f * grove.numerical_value_in (one) *
                           stream_wetness (moisture).numerical_value_in (one) *
                           habitat.numerical_value_in (one) *
-                          unrouted.numerical_value_in (one) * proportion[one];
+                          unrouted.numerical_value_in (one) *
+                          substrate.numerical_value_in (one) * proportion[one];
           }
           const bool pioneer = pioneer_pop > pop && pioneer_pop >= open_pop;
           pop = std::max ({ pop, open_pop, pioneer_pop });
           const bool burnt = burn > 1e-6f * map::burn_recency[one];
           const proportion_t snag_pop =
-            (burnt ? 0.42f *
-                       cr::exp (0.4f * cr::log (burn.numerical_value_in (one)))
-                   : 0.0f) *
+            (burnt
+               ? 0.42f *
+                   cr::exp (0.4f * cr::log (burn.numerical_value_in (one))) *
+                   substrate.numerical_value_in (one)
+               : 0.0f) *
             proportion[one];
           const proportion_t total_pop =
             std::min (pop + snag_pop, 1.0f * proportion[one]);
@@ -1375,11 +1412,20 @@ namespace moppe::game {
           const meters_t z =
             (static_cast<float> (wgz) + hash_lane (identity, 1)) * micro_d;
           const PlayStencil stencil (domain, x, z);
+          const proportion_t substrate = stream_soil_suitability (
+            stencil.sample<map::bedrock_exposure> (generated),
+            stencil.sample<map::alvar_abundance> (generated),
+            sample_coarse_normal (surface, x, z));
+          if (substrate <= 0.01f * proportion[one])
+            continue;
           const map::ForestCover cover =
             stencil.sample<map::forest_cover> (generated);
           proportion_t population = band (0.08f * map::forest_cover[one],
                                           0.62f * map::forest_cover[one],
-                                          cover);
+                                          cover)
+                                      .numerical_value_in (one) *
+                                    substrate.numerical_value_in (one) *
+                                    proportion[one];
           const map::PineAbundance pine =
             stencil.sample<map::pine_abundance> (generated);
           const map::MountainBirchAbundance fell =
@@ -1392,9 +1438,11 @@ namespace moppe::game {
                    : std::numeric_limits<float>::infinity ()) *
             age[astronomy::Julian_year];
           const proportion_t snag_population =
-            (burnt ? 0.42f * cr::exp ((-since_fire /
-                                       (30.0f * age[astronomy::Julian_year]))
-                                        .numerical_value_in (one))
+            (burnt ? 0.42f *
+                       cr::exp (
+                         (-since_fire / (30.0f * age[astronomy::Julian_year]))
+                           .numerical_value_in (one)) *
+                       substrate.numerical_value_in (one)
                    : 0.0f) *
             proportion[one];
           bool routes_loaded = false;
@@ -1418,7 +1466,7 @@ namespace moppe::game {
                  0.32f * fell.numerical_value_in (one)) *
                   std::clamp (
                     unrouted ().numerical_value_in (one), 0.0f, 1.0f) *
-                  proportion[one]
+                  substrate.numerical_value_in (one) * proportion[one]
               : 0.0f * proportion[one];
           const proportion_t upper_population = std::min (
             std::max (
@@ -1453,7 +1501,7 @@ namespace moppe::game {
               stream_wetness (moisture).numerical_value_in (one) *
               habitat.numerical_value_in (one) *
               std::clamp (open_route.numerical_value_in (one), 0.0f, 1.0f) *
-              proportion[one];
+              substrate.numerical_value_in (one) * proportion[one];
             pioneer = pioneer_population > population;
             population = std::max (population, pioneer_population);
           }

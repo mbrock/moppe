@@ -152,6 +152,28 @@ MOPPE_TEST (global_forest_keeps_its_roots_out_of_the_water) {
   }
 }
 
+MOPPE_TEST (global_forest_avoids_bare_bedrock_and_steep_cliffs) {
+  using namespace moppe;
+  constexpr float period = 160.0f;
+  map::SurfaceGeometry surface = map::SurfaceGeometry (terrain::TerrainDomain (
+    65, 65, spatial_extent_in_metres (Vec3 (period, 0, period))));
+  std::ranges::fill (
+    spatial::get<terrain::surface_elevation> (surface),
+    terrain::surface_elevation_point (0.42f * 180.0f * mp_units::si::metre));
+  map::rebuild_geometry (surface);
+  map::SurfaceReadings readings = test::complete_readings (surface);
+  std::ranges::fill (spatial::get<map::forest_cover> (readings),
+                     1.0f * map::forest_cover[mp_units::one]);
+  std::ranges::fill (spatial::get<map::pine_abundance> (readings),
+                     1.0f * map::pine_abundance[mp_units::one]);
+  // Expose bare granite bedrock across the entire surface.
+  std::ranges::fill (spatial::get<map::bedrock_exposure> (readings),
+                     0.65f * map::bedrock_exposure[mp_units::one]);
+  const game::ForestPlan bare_rock = game::plan_global_forest (
+    surface, readings, test::dry_water (surface), 0x96c41d2bU);
+  MOPPE_CHECK (bare_rock.sites.empty ());
+}
+
 MOPPE_TEST (baked_forest_plan_round_trips_and_rejects_bad_identity) {
   using namespace moppe;
   const std::filesystem::path path =

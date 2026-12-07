@@ -290,7 +290,9 @@ namespace moppe::game {
                                        map::PineAbundance,
                                        map::BirchAbundance,
                                        map::StandRecovery,
-                                       map::BurnRecency>;
+                                       map::BurnRecency,
+                                       map::BedrockExposure,
+                                       map::AlvarAbundance>;
     std::array<CoverGrid, PlayFields::column_count> m_cover;
     CoverGrid m_waterline_cover;
     terrain::TrailNetwork m_trails;

@@ -39,6 +39,40 @@ namespace moppe::nhal::world {
     forest_opaque.label = "forest opaque";
     m_draw_opaque = device.create_render_pipeline (forest_opaque);
 
+    RenderPipelineDesc root_ao = scene;
+    root_ao.program = &shaders::forest_root_ao::program;
+    root_ao.vertex = s.forest_root_ao[0];
+    root_ao.fragment = s.forest_root_ao[1];
+    root_ao.cull = Cull::none;
+    root_ao.depth_write = false;
+    root_ao.blend[0] = Blend::alpha;
+    root_ao.label = "forest root ao";
+    m_root_ao = device.create_render_pipeline (root_ao);
+
+    {
+      // 4x4 quads (5x5 vertices = 96 indices) conforming to ground height
+      // under each hero and mid-range tree for soft root-collar contact AO.
+      std::array<std::uint16_t, root_ao_indices> grid {};
+      std::size_t out = 0;
+      for (std::uint16_t gz = 0; gz < 4; ++gz) {
+        for (std::uint16_t gx = 0; gx < 4; ++gx) {
+          const std::uint16_t a = gz * 5 + gx;
+          const std::uint16_t b = a + 1;
+          const std::uint16_t c = a + 5;
+          const std::uint16_t d = c + 1;
+          grid[out++] = a;
+          grid[out++] = c;
+          grid[out++] = b;
+          grid[out++] = b;
+          grid[out++] = c;
+          grid[out++] = d;
+        }
+      }
+      m_root_ao_indices = device.create_buffer (
+        { .size = sizeof grid, .label = "forest root ao grid" },
+        std::as_bytes (std::span (grid)));
+    }
+
     m_cull = device.create_compute_pipeline (
       { &shaders::forest_cull::program, s.forest_cull, "forest culling" });
 
@@ -523,7 +557,7 @@ namespace moppe::nhal::world {
                                              .label = "forest class starts" });
     if (!m_arguments)
       m_arguments = device.create_buffer (
-        { .size = forest_classes * sizeof (DrawIndexedIndirectArgs),
+        { .size = 2 * forest_classes * sizeof (DrawIndexedIndirectArgs),
           .usage = buffer_storage_write | buffer_indirect,
           .label = "forest draws" });
     for (std::size_t cascade = 0; cascade < 2; ++cascade) {
@@ -1429,7 +1463,7 @@ namespace moppe::nhal::world {
     block = device.allocate (sizeof forest);
     std::memcpy (block.data, &forest, sizeof forest);
 
-    std::array<DrawIndexedIndirectArgs, forest_classes> reset {};
+    std::array<DrawIndexedIndirectArgs, 2 * forest_classes> reset {};
     for (std::uint32_t c = 0; c < forest_classes; ++c) {
       // The shadow's classes are each species' mesh tier 0 (draw tier 0).
       const std::uint32_t topology = shadow ? c * forest_draw_tiers : c;
@@ -1439,13 +1473,17 @@ namespace moppe::nhal::world {
         reset[c] = {
           m_class_count[topology], 0, m_class_first[topology], 0, 0
         };
+      reset[forest_classes + c] = { root_ao_indices, 0, 0, 0, 0 };
     }
     const Buffer arguments = shadow ? m_shadow_arguments[cascade] : m_arguments;
     constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
+    const std::size_t reset_count =
+      shadow ? forest_classes : 2 * forest_classes;
     device.copy_to_buffer (
       arguments,
       0,
-      device.upload (std::span<const DrawIndexedIndirectArgs> (reset)),
+      device.upload (
+        std::span<const DrawIndexedIndirectArgs> (reset.data (), reset_count)),
       cull_wait);
 
     const float far_cap = (!shadow && m_canopy_species) ? 1080.0f : 0.0f;
@@ -1513,7 +1551,8 @@ namespace moppe::nhal::world {
     device.dispatch (pass == 1 ? 1 : job.groups);
   }
 
-  void ForestPass::draw_forest () {
+  void ForestPass::draw_forest (const TerrainPass& terrain,
+                                const TerrainWaterInfo& water) {
     if (!m_count || !m_visible)
       return;
     m_frame.open_scene ();
@@ -1554,6 +1593,34 @@ namespace moppe::nhal::world {
     device.set_texture (7, m_foliage_normal);
     draw_tier (3);
     draw_tier (0);
+
+    // Terrain-conforming root-collar contact AO & mossy humus grounding skirt
+    // beneath near (tier 3) and mid-range (tier 2) trees, drawn after trunks
+    // and boulders write depth and before undergrowth grows out of the soil.
+    if (terrain.have () && m_root_ao && m_root_ao_indices) {
+      const shaders::terrain::Terrain tb =
+        terrain.terrain_block (stand_info (), water);
+      device.set_pipeline (m_root_ao);
+      device.set_buffer (0, m_frame.frame_block ());
+      device.set_uniforms (1, tb);
+      device.set_buffer (3, m_visible);
+      device.set_buffer (4, m_candidates);
+      device.set_texture (0, terrain.heights ());
+      device.set_texture (2, terrain.fine_heights ());
+      for (int t : { 3, 2 }) {
+        for (std::uint32_t s = 0; s < forest_shadow_classes; ++s) {
+          const std::uint32_t c = s * forest_draw_tiers + std::uint32_t (t);
+          shaders::forest_root_ao::Draw draw {};
+          draw.class_ = { float (c), 0, 0, 0 };
+          device.set_uniforms (2, draw);
+          device.draw_indexed_indirect (m_root_ao_indices,
+                                        IndexType::uint16,
+                                        m_arguments,
+                                        (forest_classes + c) *
+                                          sizeof (DrawIndexedIndirectArgs));
+        }
+      }
+    }
   }
 
   void ForestPass::draw_far_canopy (const TerrainPass& terrain,

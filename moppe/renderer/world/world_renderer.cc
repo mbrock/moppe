@@ -320,8 +320,9 @@ namespace moppe::nhal::world {
   }
 
   void WorldRenderer::draw_forest () {
-    m_forest.draw_forest ();
-    m_forest.draw_far_canopy (m_terrain, m_water.water_info ());
+    const TerrainWaterInfo water = m_water.water_info ();
+    m_forest.draw_forest (m_terrain, water);
+    m_forest.draw_far_canopy (m_terrain, water);
   }
 
   void

@@ -30,6 +30,8 @@ namespace moppe::nhal::world {
   static_assert (forest_classes <= 64);
   // Indices of the far cascade's stand-in for a tree: a double cone.
   constexpr std::uint32_t far_tree_indices = 36;
+  // Indices of the 5x5 terrain-conforming root-contact AO grounding skirt.
+  constexpr std::uint32_t root_ao_indices = 96;
 
   struct ForestCullJob {
     shaders::forest_cull::Forest forest {};
@@ -78,7 +80,8 @@ namespace moppe::nhal::world {
                                 std::size_t cascade = 0);
     void dispatch_cull_pass (const ForestCullJob& job, int pass);
 
-    void draw_forest ();
+    void draw_forest (const TerrainPass& terrain,
+                      const TerrainWaterInfo& water);
     void draw_far_canopy (const TerrainPass& terrain,
                           const TerrainWaterInfo& water);
     void draw_falling_leaves (const TerrainPass& terrain);
@@ -150,9 +153,9 @@ namespace moppe::nhal::world {
     std::size_t m_scratch_capacity = 0;
     std::array<std::size_t, 3> m_capacity {}, m_lanes {};
 
-    Pipeline m_draw, m_draw_opaque, m_cull, m_shadow_pipeline, m_far_shadow,
-      m_leaves, m_canopy, m_canopy_macro;
-    Buffer m_far_indices;
+    Pipeline m_draw, m_draw_opaque, m_root_ao, m_cull, m_shadow_pipeline,
+      m_far_shadow, m_leaves, m_canopy, m_canopy_macro;
+    Buffer m_far_indices, m_root_ao_indices;
     Buffer m_records, m_candidates, m_visible, m_arguments, m_vertices,
       m_indices;
     std::uint32_t m_count = 0;

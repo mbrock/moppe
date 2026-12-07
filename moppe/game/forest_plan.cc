@@ -369,8 +369,35 @@ namespace moppe::game {
     const auto& bog_col = spatial::get<map::sphagnum_abundance> (readings);
     const auto& recovery_col = spatial::get<map::stand_recovery> (readings);
     const auto& burn_col = spatial::get<map::burn_recency> (readings);
+    const auto& bedrock_col = spatial::get<map::bedrock_exposure> (readings);
+    const auto& alvar_col = spatial::get<map::alvar_abundance> (readings);
+    const auto& surface_normal_col =
+      spatial::get<terrain::terrain_normal> (surface);
     const terrain::TerrainDomain& readings_domain = readings.domain ();
+    const bool same_surface_readings = (domain == readings_domain);
     const bool same_water_domain = (domain == water.domain ());
+    const auto soil_suitability = [] (map::BedrockExposure bedrock,
+                                      map::AlvarAbundance alvar,
+                                      const terrain::TerrainNormal& normal) {
+      const proportion_t rock_clear =
+        1.0f * proportion[one] - band (0.08f * map::bedrock_exposure[one],
+                                       0.24f * map::bedrock_exposure[one],
+                                       bedrock);
+      const proportion_t alvar_clear =
+        1.0f * proportion[one] -
+        0.90f * band (0.26f * map::alvar_abundance[one],
+                      0.62f * map::alvar_abundance[one],
+                      alvar);
+      const proportion_t flat =
+        std::clamp (
+          static_cast<float> (normal.numerical_value_in (one)[1]), 0.0f, 1.0f) *
+        proportion[one];
+      const proportion_t slope_clear =
+        band (0.80f * proportion[one], 0.90f * proportion[one], flat);
+      return rock_clear.numerical_value_in (one) *
+             alvar_clear.numerical_value_in (one) *
+             slope_clear.numerical_value_in (one) * proportion[one];
+    };
     const std::uint32_t grove_laps_x = grove_laps (width, 200.0f * u::m);
     const std::uint32_t grove_laps_z = grove_laps (depth, 80.0f * u::m);
 
@@ -404,10 +431,23 @@ namespace moppe::game {
             const meters_t x = hash_lane (identity, 0) * width;
             const meters_t z = hash_lane (identity, 1) * depth;
             const BilinearStencil stencil (readings_domain, x, z);
+            const terrain::TerrainNormal ground_normal =
+              same_surface_readings
+                ? stencil.sample (surface_normal_col)
+                : BilinearStencil (domain, x, z).sample (surface_normal_col);
+            const proportion_t substrate =
+              soil_suitability (stencil.sample (bedrock_col),
+                                stencil.sample (alvar_col),
+                                ground_normal);
+            if (substrate <= 0.01f * proportion[one])
+              continue;
             const map::ForestCover cover = stencil.sample (cover_col);
             proportion_t population = band (0.08f * map::forest_cover[one],
                                             0.62f * map::forest_cover[one],
-                                            cover);
+                                            cover)
+                                        .numerical_value_in (one) *
+                                      substrate.numerical_value_in (one) *
+                                      proportion[one];
             // Pine and the fell birch stand open where they hold the ground --
             // over the lichen, on the bog, along the treeline -- so they come
             // up at a population of their own, low enough to ride between.
@@ -423,9 +463,11 @@ namespace moppe::game {
                      : std::numeric_limits<float>::infinity ()) *
               age[astronomy::Julian_year];
             const proportion_t snag_population =
-              (burnt ? 0.42f * cr::exp ((-since_fire /
-                                         (30.0f * age[astronomy::Julian_year]))
-                                          .numerical_value_in (one))
+              (burnt ? 0.42f *
+                         cr::exp (
+                           (-since_fire / (30.0f * age[astronomy::Julian_year]))
+                             .numerical_value_in (one)) *
+                         substrate.numerical_value_in (one)
                      : 0.0f) *
               proportion[one];
             // Away from the trails and the home base: what a route leaves open.
@@ -448,7 +490,7 @@ namespace moppe::game {
                    0.32f * fell.numerical_value_in (one)) *
                     std::clamp (
                       unrouted ().numerical_value_in (one), 0.0f, 1.0f) *
-                    proportion[one]
+                    substrate.numerical_value_in (one) * proportion[one]
                 : 0.0f * proportion[one];
             // Inside a birch grove, wet open ground adds at most 0.22 to
             // population before snags; reject early when even that ceiling
@@ -489,7 +531,7 @@ namespace moppe::game {
                 wetness (moisture).numerical_value_in (one) *
                 habitat.numerical_value_in (one) *
                 std::clamp (open_route.numerical_value_in (one), 0.0f, 1.0f) *
-                proportion[one];
+                substrate.numerical_value_in (one) * proportion[one];
               pioneer = pioneer_population > population;
               population = std::max (population, pioneer_population);
             }
@@ -653,9 +695,6 @@ namespace moppe::game {
     plan.sites.resize (accepted.size ());
     const auto& surface_elev_col =
       spatial::get<terrain::surface_elevation> (surface);
-    const auto& surface_normal_col =
-      spatial::get<terrain::terrain_normal> (surface);
-    const bool same_surface_readings = (domain == readings_domain);
     parallel_for (
       accepted.size (), 256, [&] (std::size_t begin, std::size_t end) {
         for (std::size_t i = begin; i < end; ++i) {
