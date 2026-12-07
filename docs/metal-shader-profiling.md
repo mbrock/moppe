@@ -140,6 +140,12 @@ and 12.58 and 12.75 ms after. The corresponding p95s were 14.19 and
 98.8% of recorded time at Medium. The isolated blade saving is repeatable.
 Whole-frame GPU time showed no consistent improvement in these runs.
 
+In the revised build, water surface and refraction copy together averaged
+0.10 ms on the last walking run, 0.36 ms on the flyover and 1.55 ms on
+the boat. Terrain averaged 3.06, 4.11 and 3.82 ms in those same breakdown
+runs. These are individual route measurements at the fixed 960×540 scene
+resolution.
+
 Re-exporting the same four recordings with the main scene intact gives this
 budget. Each column averages the two recording means, in milliseconds.
 
@@ -158,13 +164,49 @@ pairs, the M5's GPU-wide `GPUPH` residency counter spent 89% and 76% of
 active time in P9 or higher before compaction, versus 10% and 38% after.
 These four-second samples give a finer view than Instruments' Medium
 label. They support clock scaling as an explanation for the offsets.
-They do not measure energy or establish the clock for each individual pass.
+Each sample covers the full GPU over four seconds.
 
-In the revised build, water surface and refraction copy together averaged
-0.10 ms on the last walking run, 0.36 ms on the flyover and 1.55 ms on
-the boat. Terrain averaged 3.06, 4.11 and 3.82 ms in those same breakdown
-runs. These are individual route measurements at the fixed 960×540 scene
-resolution.
+### Batching terrain on the forest walk
+
+The cached terrain renderer combines consecutive chunks with the same mesh
+and morph band into one instanced draw. Each instance retains its grid
+origin and world offset. The far vertex shader samples the native height
+field directly. The near vertex shader evaluates road deformation only
+when the road index contains a candidate.
+
+At a fixed forest eye position (9544.89, 82.47, 1973.54), heading 117.49°,
+pitch 0°, the main scene went from 1,311 draws to 729. Of 2,073,600 output
+pixels, 22 differed, by at most one 8-bit channel level. On the moving walk,
+Instruments' median command-buffer encoder time was 3.64 ms in the control
+between two batched runs of 2.94 and 2.79 ms. This is CPU encoding time.
+
+Xcode 27.3 beta 2 replayed one frame from each build at that fixed eye
+position with Medium GPU state and overlapping execution. The pose has no
+depth of field. Four interleaved replays per build gave median main-scene
+vertex times of 4.99 ms before terrain batching and 4.79 ms after it.
+Fragment time went from 3.63 to 3.58 ms. Two replays of the same view
+before fern compaction measured 7.80 ms of main-scene vertex time. Across six
+replays per build, median elapsed whole-frame GPU time was 13.32 ms before
+the terrain change and 11.38 ms after it. The ranges overlapped
+(10.80–13.86 ms and 10.62–13.41 ms).
+
+On battery with the normal display sync, a final four-launch comparison
+in control, changed, changed, control order gave moving-walk medians of
+12.85, 12.59, 12.98 and 12.01 ms. Matching only frames that stayed in P7
+for their entire GPU interval (with a 5 ms margin at each end) gave
+12.63 ms in both builds, from 14 control and 45 changed frames.
+The live walk still has no repeatable whole-frame improvement. The
+repeatable savings are in draw submission and main-scene vertex time.
+
+This command reports the frame duration and the encoder timeline.
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode-beta.app/Contents/Developer \
+  gpudebug --oneshot -t frame.gputrace \
+  -c 'profile run --gpu-state medium --exec overlapping' \
+  -c 'go performance' -c 'info --all' -c 'go timeline/encoders' \
+  -c 'list --all'
+```
 
 ## Capture one frame
 

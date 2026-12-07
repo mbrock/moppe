@@ -408,66 +408,78 @@
     (* found (- 1.0 footpath)
        (- 1.0 (smoothstep tread (+ tread (swizzle shape :w)) (abs across))))))
 
-(define-shader-abstraction terrain-vertex-body (use-fine)
+;;; Unoccupied buckets and native-or-coarser draws use the field directly.
+(define-shader-abstraction terrain-road-height ()
+  `(let* ((road-found (road-nearest road-segments road-index ground-xz
+                                    (< stride 1.0))))
+     (if (>= (swizzle road-found :w) 0.0)
+         (let* ((road (road-point road-segments road-index ground-xz road-found))
+                ;; Scale road batter width to at least 1.45 terrain vertex steps so
+                ;; macro worlds (e.g. 80 km, 4.88 m near-field spacing) ramp smoothly
+                ;; up to the road shoulder instead of forming knife-edge walls.
+                (vertex-road-shape (vec4 (swizzle road-shape :xyz)
+                                         (max (swizzle road-shape :w)
+                                              (* 1.45 stride (swizzle scale :x)))))
+                (road-weight (road-hold (road-point-found road)
+                                        (road-point-footpath road)
+                                        (road-point-across road) vertex-road-shape))
+                ;; Where the road ribbon is laid over the tread the ground lies
+                ;; five centimetres under it, so that the ribbon, which is the
+                ;; surface there, never meets the ground's coarser facets: the
+                ;; middle of the tread, where the ribbon is never broken off, as
+                ;; far out as the ribbons are drawn.
+                (road-sink (* 0.05 road-weight
+                              (- 1.0 (smoothstep (- (swizzle road-shape :x) 1.0)
+                                                 (- (swizzle road-shape :x) 0.4)
+                                                 (abs (road-point-across road))))
+                              (- 1.0 (smoothstep 70.0 95.0
+                                                 (sqrt (dot from-camera
+                                                            from-camera))))))
+                (own-height (mix field-height
+                                 (/ (- (road-tread-height (road-point-centre road)
+                                                          (road-point-across road)
+                                                          road-shape)
+                                       road-sink)
+                                    (swizzle scale :y))
+                                 road-weight)))
+           (vec2 own-height road-weight))
+         (vec2 field-height 0.0))))
+
+(define-shader-abstraction terrain-vertex-body (level)
   `(let* ((row-length (uint (swizzle placement :w)))
           (stride (swizzle placement :z))
-          (grid (+ (swizzle placement :xy)
+          (origin ,(if (eq level :live)
+                       `(vec4 (swizzle placement :xy) (swizzle offset :xz))
+                       `(buffer-element chunk-origins instance-index)))
+          (grid (+ (swizzle origin :xy)
                    (* (vec2 (float (mod vertex-index row-length))
                             (float (/ vertex-index row-length)))
                       stride)))
           (extent (swizzle size :xy))
-          (field-height (if (< stride 1.0)
-                          ,(if use-fine
-                               `(ground-height-between heights fine-heights grid
-                                                       extent)
-                               `(height-between heights grid extent))
-                          (height-at heights grid extent)))
-          (own-normal ,(if use-fine
-                           `(if (< stride 1.0)
-                                (ground-normal-at heights fine-heights normals
-                                                  linear-repeat grid extent)
-                                (normal-at normals linear-repeat grid extent))
+          (field-height ,(case level
+                           (:far `(height-at heights grid extent))
+                           (:near `(ground-height-between heights fine-heights
+                                                         grid extent))
+                           (:live `(if (< stride 1.0)
+                                       (height-between heights grid extent)
+                                       (height-at heights grid extent)))))
+          (own-normal ,(if (eq level :near)
+                           `(ground-normal-at heights fine-heights normals
+                                              linear-repeat grid extent)
                            `(normal-at normals linear-repeat grid extent)))
           ;; The parent level's lattice cell and this vertex's place in it.
           (parent (swizzle morph :z))
           (cell (* (floor (/ grid parent)) parent))
           (f (clamp (/ (- grid cell) parent) (vec2 0.0 0.0) (vec2 1.0 1.0)))
           (ground-xz (+ (* grid (vec2 (swizzle scale :x) (swizzle scale :z)))
-                        (swizzle offset :xz)))
+                        (swizzle origin :zw)))
           ;; In the near field, finer than the height field's samples, the
           ;; built roads stand at their own exact heights.
-          (road-found (road-nearest road-segments road-index ground-xz
-                                    (< stride 1.0)))
-          (road (road-point road-segments road-index ground-xz road-found))
-          ;; Scale road batter width to at least 1.45 terrain vertex steps so
-          ;; macro worlds (e.g. 80 km, 4.88 m near-field spacing) ramp smoothly
-          ;; up to the road shoulder instead of forming knife-edge walls.
-          (vertex-road-shape (vec4 (swizzle road-shape :xyz)
-                                   (max (swizzle road-shape :w)
-                                        (* 1.45 stride (swizzle scale :x)))))
-          (road-weight (road-hold (road-point-found road)
-                                  (road-point-footpath road)
-                                  (road-point-across road) vertex-road-shape))
           (from-camera (- ground-xz (swizzle camera-position :xz)))
-          ;; Where the road ribbon is laid over the tread the ground lies
-          ;; five centimetres under it, so that the ribbon, which is the
-          ;; surface there, never meets the ground's coarser facets: the
-          ;; middle of the tread, where the ribbon is never broken off, as
-          ;; far out as the ribbons are drawn.
-          (road-sink (* 0.05 road-weight
-                        (- 1.0 (smoothstep (- (swizzle road-shape :x) 1.0)
-                                           (- (swizzle road-shape :x) 0.4)
-                                           (abs (road-point-across road))))
-                        (- 1.0 (smoothstep 70.0 95.0
-                                           (sqrt (dot from-camera
-                                                      from-camera))))))
-          (own-height (mix field-height
-                           (/ (- (road-tread-height (road-point-centre road)
-                                                    (road-point-across road)
-                                                    road-shape)
-                                 road-sink)
-                              (swizzle scale :y))
-                           road-weight))
+          (surface ,(if (eq level :far) `(vec2 field-height 0.0)
+                         `(terrain-road-height)))
+          (own-height (swizzle surface :x))
+          (road-weight (swizzle surface :y))
           (own-y (* own-height (swizzle scale :y)))
           (from-cam-3d (vec3 (swizzle from-camera :x)
                              (- own-y (swizzle camera-position :y))
@@ -524,7 +536,8 @@
 
 (define-shader terrain-vertex
     (:stage :vertex
-     :inputs ((vertex-index :uint :built-in :vertex-index))
+     :inputs ((vertex-index :uint :built-in :vertex-index)
+              (instance-index :uint :built-in :instance-index))
      :outputs ((clip-position :vec4 :built-in :position)
                (world :vec3 :location 0)
                (surface-normal :vec3 :location 1)
@@ -534,6 +547,7 @@
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (chunk :uniform-block :binding 2 :members #.*chunk*)
+                 (chunk-origins :storage-buffer :binding 6 :element :vec4)
                  (road-segments :storage-buffer :binding 3 :element :vec4)
                  (road-index :storage-buffer :binding 4 :element :uint)
                  (heights :texture-2d :binding 0)
@@ -542,7 +556,7 @@
                  (ground :texture-2d :binding 7)
                  (snow-pack :texture-2d :binding 13)
                  (linear-repeat :sampler :binding 1)))
-  (terrain-vertex-body t))
+  (terrain-vertex-body :near))
 
 (define-shader terrain-live-vertex
     (:stage :vertex
@@ -563,7 +577,28 @@
                  (ground :texture-2d :binding 7)
                  (snow-pack :texture-2d :binding 13)
                  (linear-repeat :sampler :binding 1)))
-  (terrain-vertex-body nil))
+  (terrain-vertex-body :live))
+
+(define-shader terrain-far-vertex
+    (:stage :vertex
+     :inputs ((vertex-index :uint :built-in :vertex-index)
+              (instance-index :uint :built-in :instance-index))
+     :outputs ((clip-position :vec4 :built-in :position)
+               (world :vec3 :location 0)
+               (surface-normal :vec3 :location 1)
+               (field-uv :vec2 :location 2)
+               (here :vec4 :location 3)
+               (then :vec4 :location 4))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (terrain :uniform-block :binding 1 :members #.*terrain*)
+                 (chunk :uniform-block :binding 2 :members #.*chunk*)
+                 (chunk-origins :storage-buffer :binding 6 :element :vec4)
+                 (heights :texture-2d :binding 0)
+                 (normals :texture-2d :binding 1)
+                 (ground :texture-2d :binding 7)
+                 (snow-pack :texture-2d :binding 13)
+                 (linear-repeat :sampler :binding 1)))
+  (terrain-vertex-body :far))
 
 ;;; -- the stand ------------------------------------------------------------
 ;;;
@@ -3095,7 +3130,7 @@
     (set-output motion (- (clip-uv then) (clip-uv here)))))
 
 (define-shader-program terrain-far
-  :vertex terrain-vertex
+  :vertex terrain-far-vertex
   :fragment terrain-far-fragment)
 
 (define-shader terrain-live-fragment

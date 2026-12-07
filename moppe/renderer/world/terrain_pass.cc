@@ -835,13 +835,13 @@ namespace moppe::nhal::world {
              m_chunks[split].lod == render::TerrainLod::Subdivided)
         ++split;
       auto emit_range = [&] (std::size_t begin, std::size_t end) {
-        for (std::size_t i = begin; i < end; ++i) {
-          const render::ChunkDraw& c = m_chunks[i];
+        while (begin < end) {
+          const render::ChunkDraw& c = m_chunks[begin];
           const int lod = std::clamp (int (c.lod), 0, lod_count - 1);
           const bool patch = c.cells == render::terrain_patch_cells;
           shaders::terrain::Chunk chunk {};
-          chunk.placement = { float (c.x0),
-                              float (c.z0),
+          chunk.placement = { 0.0f,
+                              0.0f,
                               lod_step[lod],
                               float (patch ? patch_verts (lod)
                                            : lod_verts[lod]) };
@@ -849,13 +849,26 @@ namespace moppe::nhal::world {
                           c.morph_end,
                           lod_step[std::min (lod + 1, lod_count - 1)],
                           0 };
-          chunk.offset = { c.offset_x, 0, c.offset_z, 0 };
+          // Consecutive chunks on the same grid share an indexed draw.
+          // Keep the front-to-back order and each chunk's period offset.
+          m_chunk_origins.clear ();
+          do {
+            const auto& next = m_chunks[begin++];
+            m_chunk_origins.push_back ({ float (next.x0), float (next.z0),
+                                         next.offset_x, next.offset_z });
+          } while (begin < end && m_chunks[begin].lod == c.lod &&
+                   m_chunks[begin].cells == c.cells &&
+                   m_chunks[begin].morph_start == c.morph_start &&
+                   m_chunks[begin].morph_end == c.morph_end);
+          const std::span<const std::array<float, 4>> origins (m_chunk_origins);
+          device.set_buffer (6, device.upload (origins));
           device.set_uniforms (2, chunk);
           device.draw_indexed (patch ? m_patch_indices[lod]
                                      : m_chunk_indices[lod],
                                IndexType::uint32,
                                patch ? m_patch_index_count[lod]
-                                     : m_chunk_index_count[lod]);
+                                     : m_chunk_index_count[lod],
+                               std::uint32_t (m_chunk_origins.size ()));
         }
       };
       if (split > 0) {

@@ -215,6 +215,7 @@ namespace moppe::nhal::world {
     std::uint32_t m_chunk_index_count[lod_count] {};
     std::uint32_t m_patch_index_count[lod_count] {};
     std::vector<render::ChunkDraw> m_chunks;
+    std::vector<std::array<float, 4>> m_chunk_origins;
     render::Renderer::RoadSetup m_road_setup {};
     Buffer m_road_rows, m_road_index, m_no_roads;
     // The segments' rows and bucket index on the CPU too, to gather only
