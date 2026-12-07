@@ -200,10 +200,10 @@
          (ground (ground-height-between heights fine-heights grid extent))
          (sheet (sheet-between water-levels grid extent))
          (raw-water (swizzle sheet :x))
-         (water (only-where (<= raw-water ground)
+         (water (only-where (and (<= raw-water ground) (> stride 1.0))
                     raw-water
                   (coarse-shore-level heights water-levels grid extent
-                                      (max stride 1.0) raw-water)))
+                                      stride raw-water)))
          (xz (+ (* grid (vec2 (swizzle scale :x) (swizzle scale :z)))
                 (swizzle patch :zw)))
          (still (vec3 (swizzle xz :x) (* water (swizzle scale :y))
@@ -1197,13 +1197,13 @@
          (scene-soft (if front
                          (smoothstep 0.004 (mix 0.09 0.20 frozen) below)
                          1.0))
-         ;; Respect gravity: standing lakes and slow pools must lie strictly
-         ;; horizontal; only water with genuine downstream current (or open-sea
-         ;; swell) may carry a tilted surface.
-         (max-water-slope (mix 0.045 0.55 stream-flow))
-         (perched-cull (if (< swell 0.15)
-                           (- 1.0 (smoothstep (* max-water-slope 0.40)
-                                              max-water-slope sheet-slope))
+         ;; Respect gravity without carving square grid holes out of deep lakes
+         ;; or river mouths: suppress only shallow, non-flowing perched smears
+         ;; creeping onto steep hillsides.
+         (shallow-smear (- 1.0 (smoothstep 0.14 0.48 depth)))
+         (perched-cull (if (and (< swell 0.15) (< running 0.35))
+                           (mix 1.0 (- 1.0 (smoothstep 0.10 0.24 sheet-slope))
+                                shallow-smear)
                            1.0))
          (alpha (* depth-alpha scene-soft perched-cull))
          ;; The pattern last frame lay upstream by the current's drift.

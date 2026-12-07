@@ -1327,15 +1327,44 @@ namespace moppe::terrain {
       std::vector<bool> wet (n, false);
       std::vector<SurfaceElevation> wet_level (n, below_all);
       bool any = false;
+      // Check both road vertices and intermediate samples every ~4 m along
+      // each segment so narrow rivers on macro-scale worlds (where vertices
+      // can sit 20-40 m apart) never slip between consecutive points.
+      constexpr meters_t wet_probe_step = 4.0f * u::m;
+      auto mark_wet = [&] (std::size_t idx, SurfaceElevation w) {
+        wet_level[idx] = std::max (wet_level[idx], w);
+        if (!bridged[idx] && w > road.heights[idx] - 0.10f * u::m) {
+          wet[idx] = true;
+          any = true;
+        }
+      };
       for (std::size_t i = 0; i < n; ++i) {
         const SurfaceElevation g = bed.at (road.points[i]);
         const SurfaceElevation w = sheet.at (road.points[i]);
-        if (w - g <= 0.02f * u::m)
+        if (w - g > 0.02f * u::m)
+          mark_wet (i, w);
+        if (i == 0)
           continue;
-        wet_level[i] = w;
-        if (!bridged[i] && w > road.heights[i] - 0.10f * u::m) {
-          wet[i] = true;
-          any = true;
+        const plan_displacement_t seg = road.points[i] - road.points[i - 1];
+        const meters_t len = hypot (seg);
+        const int steps = static_cast<int> (
+          std::ceil ((len / wet_probe_step).numerical_value_in (one)));
+        for (int s = 1; s < steps; ++s) {
+          const blend_weight_t frac =
+            (static_cast<float> (s) / static_cast<float> (steps)) *
+            blend_weight[one];
+          const plan_position_t mid =
+            road.points[i - 1] + seg * frac.numerical_value_in (one);
+          const SurfaceElevation mg = bed.at (mid);
+          const SurfaceElevation mw = sheet.at (mid);
+          if (mw - mg <= 0.02f * u::m)
+            continue;
+          const SurfaceElevation mh =
+            lerp (road.heights[i - 1], road.heights[i], frac);
+          if ((!bridged[i - 1] || !bridged[i]) && mw > mh - 0.10f * u::m) {
+            mark_wet (i - 1, mw);
+            mark_wet (i, mw);
+          }
         }
       }
       if (!any)
@@ -1367,17 +1396,28 @@ namespace moppe::terrain {
                                 meters_t (quantity_cast<isq::length> (
                                   wet_level[k] - road.heights[k])));
           }
-        // Expand to dry abutments on either side when spanning as a bridge.
+        // Expand outward until each abutment sits on dry ground (plus up to
+        // 12 m of ramp seating on fine-spaced roads) so bridges land cleanly
+        // on the banks without inflating macro-spaced crossings past
+        // longest_bridge.
+        constexpr meters_t ramp_reach = 12.0f * u::m;
+        const auto point_wet = [&] (std::size_t idx) {
+          return sheet.at (road.points[idx]) - bed.at (road.points[idx]) >
+                 0.02f * u::m;
+        };
         std::size_t a = i;
-        while (a > 0 && !bridged[a - 1] && i - a < 2)
+        while (a > 0 && !bridged[a - 1] && i - a < 2 &&
+               (point_wet (a) || along[i] - along[a - 1] <= ramp_reach))
           --a;
         std::size_t b = j;
-        while (b + 1 < n && !bridged[b + 1] && b - j < 2)
+        while (b + 1 < n && !bridged[b + 1] && b - j < 2 &&
+               (point_wet (b) || along[b + 1] - along[j] <= ramp_reach))
           ++b;
+        const bool bridge_worthy = deepest > 0.12f * u::m;
         const meters_t margin =
-          deepest > 0.25f * u::m ? parameters.clearance : parameters.freeboard;
+          bridge_worthy ? parameters.clearance : parameters.freeboard;
         const SurfaceElevation deck = peak_water + margin;
-        if (deepest > 0.25f * u::m && a > 0 && b + 1 < n &&
+        if (bridge_worthy && a > 0 && b + 1 < n &&
             along[b] - along[a] <= parameters.longest_bridge) {
           const SurfaceElevation from = std::max (deck, road.heights[a]);
           const SurfaceElevation to = std::max (deck, road.heights[b]);

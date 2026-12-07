@@ -436,9 +436,15 @@
           (road-found (road-nearest road-segments road-index ground-xz
                                     (< stride 1.0)))
           (road (road-point road-segments road-index ground-xz road-found))
+          ;; Scale road batter width to at least 1.45 terrain vertex steps so
+          ;; macro worlds (e.g. 80 km, 4.88 m near-field spacing) ramp smoothly
+          ;; up to the road shoulder instead of forming knife-edge walls.
+          (vertex-road-shape (vec4 (swizzle road-shape :xyz)
+                                   (max (swizzle road-shape :w)
+                                        (* 1.45 stride (swizzle scale :x)))))
           (road-weight (road-hold (road-point-found road)
                                   (road-point-footpath road)
-                                  (road-point-across road) road-shape))
+                                  (road-point-across road) vertex-road-shape))
           (from-camera (- ground-xz (swizzle camera-position :xz)))
           ;; Where the road ribbon is laid over the tread the ground lies
           ;; five centimetres under it, so that the ribbon, which is the
@@ -2892,10 +2898,14 @@
          (built (* (road-point-found road) (- 1.0 (road-point-footpath road))))
          (relief (road-relief (road-point-along road) road-across
                               (swizzle road-shape :x) (road-point-paved road)))
+         (tread-edge (+ (swizzle road-shape :x) (swizzle road-shape :y)))
+         (edge-tuck (* -0.045
+                       (smoothstep (- tread-edge 0.25) (+ tread-edge 0.35)
+                                   (abs road-across))))
          (position (vec3 (swizzle xz :x)
                          (+ (road-tread-height (road-point-centre road)
                                                road-across road-shape)
-                            relief)
+                            relief edge-tuck)
                          (swizzle xz :y)))
          (current (* view-proj
                      (vec4 (- position (swizzle camera-position :xyz)) 1.0))))
