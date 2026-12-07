@@ -103,6 +103,45 @@ took 9.4%. Water became a larger expense from the boat, while terrain
 still led the pass breakdown there. Run-to-run variation on this Mac is
 large enough to warrant paired repeats for smaller changes.
 
+### Compacting the forest fern draw
+
+The captured forest walk had 9,061 live undergrowth tiles. The old fern
+draw submitted 64 shoots on each of 4,594 candidate tiles. Reading the
+tile buffer and applying the existing LOD and placement hash identified
+2,592 occupied rosettes with 8,403 active fronds. Submitting five shoots
+per occupied rosette reduces the indices on this frame from 7,056,384 to
+311,040. A partial rosette still clips at the tile’s existing shoot limit.
+On a fresh walking capture, the GPU actually submitted 309,720 indices.
+All 2,581 emitted tile/clump IDs matched the original placement rule
+applied to that frame’s captured tiles, retaining its 8,364 active fronds.
+At a fixed forest pose, eight pixels out of 1920×1080 differed between
+builds, by one 8-bit channel level at most. A repeat on the new build
+differed at four pixels.
+
+On the M5, four interleaved launches of each build gave these medians of
+the 600-frame pass means. Each launch used the same forest walk and
+`--breakdown`. Visibility culling includes the new rosette selection.
+
+| GPU measurement | Before (ms) | After (ms) |
+| --- | ---: | ---: |
+| Undergrowth blades, including ferns | 3.59 | 1.86 |
+| Visibility culling | 0.18 | 0.27 |
+| Terrain | 2.52 | 3.07 |
+| Sum of timed passes | 12.52 | 12.62 |
+
+With the ordinary scene encoder, two four-second Instruments recordings
+per build gave median active GPU times of 12.61 and 12.67 ms before,
+and 12.58 and 12.75 ms after. The corresponding p95s were 14.19 and
+13.89 ms before, and 14.31 and 14.99 ms after. All four spent at least
+98.8% of recorded time at Medium. The isolated blade saving is repeatable.
+Whole-frame GPU time showed no consistent improvement in these runs.
+
+In the revised build, water surface and refraction copy together averaged
+0.10 ms on the last walking run, 0.36 ms on the flyover and 1.55 ms on
+the boat. Terrain averaged 3.06, 4.11 and 3.82 ms in those same breakdown
+runs. These are individual route measurements at the fixed 960×540 scene
+resolution.
+
 ## Capture one frame
 
 From the repository root on macOS, start a capture-enabled game. Pick the

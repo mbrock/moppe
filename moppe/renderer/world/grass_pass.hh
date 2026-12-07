@@ -15,7 +15,7 @@ namespace moppe::nhal::world {
   // 2 x 1.7 x the requested reach.
   constexpr std::uint32_t grass_window_side = 512;
   // A grass tile draws 1, 2, 4, 8, 16, 32, or all 64 of its shoots, plus one
-  // extra slot (class 7) for woodland/riparian fern cutout tiles.
+  // extra draw (class 7) for woodland/riparian fern rosettes.
   constexpr std::uint32_t grass_classes = 7;
   constexpr std::uint32_t grass_total_buckets = grass_classes + 1;
   // Max live tiles whose material & wind payload is cached in m_tile_data

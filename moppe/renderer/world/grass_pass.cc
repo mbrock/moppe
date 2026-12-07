@@ -78,10 +78,11 @@ namespace moppe::nhal::world {
     const std::uint32_t side = std::min (
       std::uint32_t (std::ceil (2.0f * reach / tile)), grass_window_side);
     if (!m_tiles) {
-      // A word a tile, and room in every class (plus ferns) for the window.
+      // Opaque draws index tiles. Each live tile can emit up to eleven
+      // five-frond rosettes to the final indirect draw.
+      constexpr auto entries = (grass_classes + 11) * grass_max_live_tiles;
       m_tiles = device.create_buffer (
-        { .size = std::uint64_t (grass_total_buckets) * grass_window_side *
-                  grass_window_side * 4,
+        { .size = entries * sizeof (std::uint32_t),
           .usage = buffer_storage_write,
           .label = "grass tiles" });
       m_tile_data = device.create_buffer (
@@ -215,7 +216,7 @@ namespace moppe::nhal::world {
     std::array<std::uint32_t, grass_total_buckets * 5 + 4> reset {};
     for (std::uint32_t c = 0; c < grass_classes; ++c)
       reset[c * 5] = (1u << c) * indices_per_shoot;
-    reset[grass_classes * 5] = shoots * indices_per_shoot;
+    reset[grass_classes * 5] = 5 * indices_per_shoot;
     constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
     device.copy_to_buffer (
       m_arguments,
@@ -397,10 +398,9 @@ namespace moppe::nhal::world {
     terrain.bind_ground_textures (stand);
     device.set_texture (2, terrain.fine_heights ());
     m_frame.bind_world_gi (13, 14, 15);
-    const float tiles = grass.window[2] * grass.window[2];
     for (std::uint32_t c = 0; c < grass_classes; ++c) {
       shaders::grass::Draw draw {};
-      draw.class_ = { float (c) * tiles, 0, 0, 0 };
+      draw.class_ = { float (c * grass_max_live_tiles), 0, 0, 0 };
       device.set_uniforms (3, draw);
       device.draw_indexed_indirect (m_indices,
                                     IndexType::uint16,
@@ -417,7 +417,8 @@ namespace moppe::nhal::world {
     device.set_texture (2, terrain.fine_heights ());
     m_frame.bind_world_gi (13, 14, 15);
     shaders::grass_fern::Draw fern_draw {};
-    fern_draw.class_ = { float (grass_classes) * tiles, 1.0f, 0, 0 };
+    fern_draw.class_ = { float (grass_classes * grass_max_live_tiles),
+                         1.0f, 0, 0 };
     device.set_uniforms (3, fern_draw);
     device.draw_indexed_indirect (
       m_indices,

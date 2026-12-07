@@ -287,6 +287,13 @@
                   0.24)))
     (vec2 surge eddy)))
 
+(define-shader-function fern-clump-id (id clump)
+  (uvec2 (+ (* (swizzle id :x) (uint 2654435761)) clump)
+         (+ (* (swizzle id :y) (uint 2246822519))
+            (* clump (uint 3266489917)))))
+
+(define-shader-abstraction grass-live-limit () '(uint 131072))
+
 (define-shader grass-tiles-compute
     (:stage :compute
      :workgroup-size (64 1 1)
@@ -401,7 +408,7 @@
                  (shoots (lod-shoots wanted identity)))
             (when (and (> wanted 0.0) (> shoots (uint 0)))
               (let* ((pool (atomic-add arguments (uint 40) (uint 1))))
-                (when (< pool (uint 131072))
+                (when (< pool (grass-live-limit))
                   (let* ((wet (grass-medium-moisture medium))
                          (canopy (grass-medium-forest-cover medium))
                          (riparian (grass-medium-riparian medium))
@@ -446,13 +453,22 @@
                            (slot (atomic-add arguments
                                              (+ (* class (uint 5)) (uint 1))
                                              (uint 1))))
-                      (set-buffer-element tiles (+ (* class side side) slot)
-                                          pool))
+                      (set-buffer-element tiles
+                        (+ (* class (grass-live-limit)) slot) pool))
                     (when (and (< horizontal 46.5) (> fern-site 0.01))
-                      (let* ((fslot (atomic-add arguments (uint 36) (uint 1))))
-                        (set-buffer-element tiles
-                                            (+ (* (uint 7) side side) fslot)
-                                            pool)))))))))))))
+                      ;; Each occupied six-shoot clump emits one rosette.
+                      ;; Pack its tile and clump in the instance word.
+                      (let-vars ((clump (uint 0)))
+                        (while (< (* clump (uint 6)) shoots)
+                          (when (< (plant-hash (fern-clump-id identity clump)
+                                               (uint 2))
+                                   (* 0.58 fern-site))
+                            (let* ((slot (atomic-add arguments (uint 36)
+                                                     (uint 1))))
+                              (set-buffer-element tiles
+                                (+ (* (uint 7) (grass-live-limit)) slot)
+                                (+ (* pool (uint 16)) clump))))
+                          (set-var clump (+ clump (uint 1))))))))))))))))
 
 (define-shader-program grass-tiles
   :compute grass-tiles-compute)
@@ -500,13 +516,15 @@
                  (tile-data :storage-buffer :binding 5 :element :vec4)
                  (heights :texture-2d :binding 0)
                  (fine-heights :texture-2d :binding 2)))
-  (let* ((pool (buffer-element tiles (+ (uint (swizzle class :x))
-                                        instance-index)))
+  (let* ((entry (buffer-element tiles (+ (uint (swizzle class :x))
+                                         instance-index)))
+         (fern-pass (> (swizzle class :y) 0.5))
+         (pool (if fern-pass (/ entry (uint 16)) entry))
          (base (* pool (uint 5)))
          (d0 (buffer-element tile-data base))
-         (fern-pass (> (swizzle class :y) 0.5))
          (shoots (uint (+ (swizzle d0 :z) 0.5)))
-         (shoot (/ vertex-index (uint 10))))
+         (shoot (+ (/ vertex-index (uint 10))
+                   (if fern-pass (* (mod entry (uint 16)) (uint 6)) (uint 0)))))
     (set-output clip-position (vec4 0.0 0.0 2.0 1.0))
     (set-output world-position (vec3 0.0 0.0 0.0))
     (set-output blade-normal (vec3 0.0 1.0 0.0))
@@ -518,10 +536,8 @@
     (set-output frond-uv (vec2 0.0 -1.0))
     (set-output here (vec4 0.0 0.0 0.0 1.0))
     (set-output then (vec4 0.0 0.0 0.0 1.0))
-    ;; Power-of-two draw buckets pad up to ~40% unused shoots per tile, and
-    ;; fern rosettes only occupy shoot mod 6 < 5; skip work immediately.
-    (when (and (< shoot shoots)
-               (or (not fern-pass) (< (mod shoot (uint 6)) (uint 5))))
+    ;; Opaque buckets and the final rosette can extend past the tile's LOD.
+    (when (< shoot shoots)
       (let* ((cell (swizzle d0 :xy))
              (clear (swizzle d0 :w))
              (d1 (buffer-element tile-data (+ base (uint 1))))
@@ -538,16 +554,14 @@
              (ground-normal (normalize (unpack-normal (swizzle d3 :yz))))
              (fern-site (swizzle d3 :w))
              (id (cell-identity cell))
-             (clump-id (uvec2 (+ (* (swizzle id :x) (uint 2654435761))
-                                 (/ shoot (uint 6)))
-                              (+ (* (swizzle id :y) (uint 2246822519))
-                                 (* (/ shoot (uint 6)) (uint 3266489917)))))
-             (fern (and (> fern-site 0.01)
-                        (< (mod shoot (uint 6)) (uint 5))
-                        (< (plant-hash clump-id (uint 2)) (* 0.58 fern-site)))))
-        ;; Opaque grass pass skips ferns; fern cutout pass skips non-ferns
-        ;; BEFORE any height texture fetches or blade math!
-        (when (if fern-pass fern (not fern))
+             (clump-id (fern-clump-id id (/ shoot (uint 6))))
+             (fern (or fern-pass
+                       (and (> fern-site 0.01)
+                            (< (mod shoot (uint 6)) (uint 5))
+                            (< (plant-hash clump-id (uint 2))
+                               (* 0.58 fern-site))))))
+        ;; Opaque grass skips shoots already assigned to a fern rosette.
+        (when (or fern-pass (not fern))
           (let* ((corner (mod vertex-index (uint 10)))
                  (section (float (/ corner (uint 2))))
                  (right-edge (if (= (mod corner (uint 2)) (uint 1)) 1.0 -1.0))
