@@ -60,6 +60,36 @@ MOPPE_TEST (helicopter_panes_share_a_late_run_and_keep_their_finish) {
   MOPPE_CHECK (pane.wind == 0);
 }
 
+// A farm assembly mixes textured cladding with ordinary painted trim.
+MOPPE_TEST (farm_relief_is_local_to_its_paint_and_ignores_world_placement) {
+  render::Texture tile;
+  const game::model_mesh::ReliefPaint paints[] {
+    { game::farm_model::paint_slate, &tile }
+  };
+  render::DrawList local, placed;
+  placed.translate (1500, 40, 2600);
+  placed.rotate (41.0f * u::deg, 0, 1, 0);
+  for (auto* list : { &local, &placed })
+    game::model_mesh::record (
+      *list, game::farm_model::house, false, nullptr, paints);
+  local.batch_static_materials ();
+  placed.batch_static_materials ();
+  MOPPE_CHECK (local.runs ().size () == 2);
+  MOPPE_CHECK (local.vertices ().size () ==
+               3 * game::farm_model::house.triangle_count);
+  bool found = false;
+  for (const auto& run : local.runs ()) {
+    for (auto i = run.first; i < run.first + run.count; ++i) {
+      const auto& v = local.vertices ()[i];
+      MOPPE_CHECK (v.flutter == (run.texture ? 255 : 0));
+      MOPPE_CHECK (v.u == placed.vertices ()[i].u);
+      MOPPE_CHECK (v.v == placed.vertices ()[i].v);
+      found |= run.texture == &tile && (v.u != 0 || v.v != 0);
+    }
+  }
+  MOPPE_CHECK (found);
+}
+
 MOPPE_TEST (exported_vehicles_carry_baked_ambient_occlusion) {
   render::DrawList dl;
   game::model_mesh::record (dl, game::bike_model::chassis);

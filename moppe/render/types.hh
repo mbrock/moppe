@@ -75,7 +75,7 @@ namespace moppe {
       // 0..255 lean with the gust on plain vertices; on material vertices
       // (surface.a & 128), baked ambient occlusion darkness (0 = open).
       uint8_t wind;
-      uint8_t flutter; // 0..255 shake of foliage, growing out from the stem
+      uint8_t flutter; // foliage shake, or 255 on a material with a relief tile
       Surface surface;
     };
     static_assert (sizeof (Vertex) == 44, "streamed vertex is 44 bytes");

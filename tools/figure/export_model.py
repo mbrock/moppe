@@ -389,6 +389,9 @@ def main():
             f'  inline constexpr model_mesh::Mesh {name} {{ "{model}", '
             f"{fv}u, {nv}u, {ft}u, {nt}u, {film_flag} }};"
         )
+    for index, (name, *_) in enumerate(palette):
+        if bpy.data.materials[name].get("moppe_named_paint"):
+            hh.append(f"  inline constexpr unsigned paint_{name} = {index};")
     hh += ["", "  // Points in model space."]
     for name, p in points:
         hh.append(f"  inline const Vec3 {name} ({', '.join(f(x) for x in p)});")

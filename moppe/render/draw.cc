@@ -32,6 +32,7 @@ namespace moppe {
       m_surface = Surface ();
       m_coat_roughness = 0;
       m_texture = 0;
+      m_relief = false;
       m_state = DrawState ();
       m_in_begin = false;
       m_prim_scratch.clear ();
@@ -188,8 +189,9 @@ namespace moppe {
       m_coat_roughness = 0;
       m_occlusion = 0;
     }
-    void DrawList::set_texture (const Texture* t) {
+    void DrawList::set_texture (const Texture* t, bool relief) {
       m_texture = t;
+      m_relief = t && relief;
     }
 
     void DrawList::normal (const Vec3& n) {
@@ -232,7 +234,7 @@ namespace moppe {
       v.lit = m_lit ? std::max<uint8_t> (m_worn, 1) : 0;
       v.fogged = (m_coat_roughness << 1) | unsigned (m_fogged);
       v.wind = (m_surface.a & 128) != 0 ? m_occlusion : m_wind;
-      v.flutter = m_flutter;
+      v.flutter = (m_surface.a & 128) ? (m_relief ? 255 : 0) : m_flutter;
       v.surface = m_surface;
       return v;
     }
@@ -278,6 +280,50 @@ namespace moppe {
         nr.first += base;
         m_runs.push_back (nr);
       }
+    }
+
+    void DrawList::batch_static_materials () {
+      assert (!m_in_begin);
+      if (m_runs.size () < 2)
+        return;
+
+      std::vector<std::vector<Run>> groups;
+      std::vector<Run> glass;
+      for (const Run& run : m_runs) {
+        if (run.state.glass) {
+          glass.push_back (run);
+          continue;
+        }
+        if (run.state.blend || run.state.additive || !run.state.depth_test ||
+            !run.state.depth_write)
+          return;
+        auto group =
+          std::find_if (groups.begin (), groups.end (), [&] (const auto& g) {
+            return run.state == g.front ().state &&
+                   run.texture == g.front ().texture;
+          });
+        if (group == groups.end ())
+          groups.push_back ({ run });
+        else
+          group->push_back (run);
+      }
+      groups.push_back (std::move (glass));
+      std::vector<Vertex> source = std::move (m_vertices);
+      m_vertices.clear ();
+      m_vertices.reserve (source.size ());
+      m_runs.clear ();
+      for (const auto& group : groups)
+        for (const Run& r : group) {
+          if (m_runs.empty () || m_runs.back ().state != r.state ||
+              m_runs.back ().texture != r.texture)
+            m_runs.push_back ({ r.state,
+                                r.texture,
+                                static_cast<uint32_t> (m_vertices.size ()),
+                                0 });
+          const auto first = source.begin () + r.first;
+          m_vertices.insert (m_vertices.end (), first, first + r.count);
+          m_runs.back ().count += r.count;
+        }
     }
 
     void DrawList::begin (Prim p) {

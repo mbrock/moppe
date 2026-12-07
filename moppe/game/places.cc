@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <iostream>
+#include <map>
 
 namespace moppe::game {
   namespace {
@@ -1820,50 +1821,56 @@ namespace moppe::game {
       dl.lit (true);
       dl.fogged (true);
     };
+    if (!plan.farms.empty ())
+      m_materials.load (renderer, false);
+    // Geometry and surface coordinates live in building space. Every
+    // occupied farm shares the three LODs, as do the surviving plinths.
+    using Tiers = std::array<render::MeshPtr, 3>;
+    std::map<std::pair<Building::Kind, bool>, Tiers> buildings;
+    Tiers wheels;
     for (const Farm& farm : plan.farms)
       for (const Building& b : farm.buildings) {
         const bool roofless = farm.ruined;
         const Mat4 frame = building_frame (b);
-        std::array<render::MeshPtr, 3> tiers;
-        for (int t = 0; t < 3; ++t) {
-          render::DrawList dl;
-          record_lit (dl);
-          dl.push ();
-          dl.mult (frame);
-          model_mesh::record (dl, building_mesh (b.kind, true, t));
-          if (!roofless)
-            model_mesh::record (dl, building_mesh (b.kind, false, t));
-          dl.pop ();
-          dl.state (render::DrawState ());
-          tiers[t] = renderer.create_mesh (dl);
+        auto& tiers = buildings[{ b.kind, roofless }];
+        if (!tiers.front ()) {
+          for (int t = 0; t < 3; ++t) {
+            render::DrawList dl;
+            record_lit (dl);
+            m_materials.record_farm (dl, building_mesh (b.kind, true, t));
+            if (!roofless)
+              m_materials.record_farm (dl, building_mesh (b.kind, false, t));
+            dl.batch_static_materials ();
+            tiers[t] = renderer.create_mesh (dl);
+          }
         }
         Piece piece;
-        piece.mesh = std::move (tiers[0]);
-        piece.coarser = { std::move (tiers[1]), std::move (tiers[2]) };
+        piece.frame = frame;
+        piece.mesh = tiers[0];
+        piece.coarser = { tiers[1], tiers[2] };
         piece.detail = building_detail;
         piece.origin = b.at;
         piece.reach = 3000.0f * u::m;
         m_pieces.push_back (std::move (piece));
         building_colliders (b, roofless, farm.kept, m_colliders);
         if (b.kind == Building::Kind::mill && !roofless) {
-          std::array<render::MeshPtr, 3> wheels;
-          for (int t = 0; t < 3; ++t) {
-            render::DrawList dl;
-            dl.lit (true);
-            dl.fogged (true);
-            model_mesh::record (dl, wheel_mesh (t));
-            wheels[t] = renderer.create_mesh (dl);
-          }
+          if (!wheels.front ())
+            for (int t = 0; t < 3; ++t) {
+              render::DrawList dl;
+              dl.lit (true);
+              dl.fogged (true);
+              model_mesh::record (dl, wheel_mesh (t));
+              wheels[t] = renderer.create_mesh (dl);
+            }
           Piece wheel;
-          wheel.mesh = std::move (wheels[0]);
-          wheel.coarser = { std::move (wheels[1]), std::move (wheels[2]) };
+          wheel.mesh = wheels[0];
+          wheel.coarser = { wheels[1], wheels[2] };
           wheel.detail = building_detail;
           wheel.origin =
             position (frame.transform_point (farm_model::mill_axle));
           wheel.reach = 1500.0f * u::m;
-          wheel.wheel = farm.kept;
+          wheel.wheel = true;
           wheel.turning = farm.kept;
-          wheel.axis = unit_direction (frame.transform_vector (Vec3 (1, 0, 0)));
           wheel.frame = frame;
           m_pieces.push_back (std::move (wheel));
         }
@@ -1895,24 +1902,22 @@ namespace moppe::game {
     for (const Piece& piece : m_pieces) {
       ++id;
       const position_t at = near_copy (piece.origin, camera);
-      if (distance2 (at, camera) > piece.reach * piece.reach)
+      const auto squared = distance2 (at, camera);
+      if (squared > piece.reach * piece.reach)
         continue;
       const displacement_t shift = offset (piece.origin, at);
-      const render::Mesh& mesh = tier (
-        piece, length (displacement_value (offset (camera, at))) * u::m, focal);
-      if (piece.frame) {
-        // The wheel, in its own frame about the axle, turning.
+      const meters_t distance = sqrt (squared);
+      const render::Mesh& mesh = tier (piece, distance, focal);
+      Mat4 model = Mat4::translation (displacement_value (shift));
+      if (piece.frame)
+        model = model * *piece.frame;
+      if (piece.wheel) {
         const radians_t angle =
           piece.turning ? wheel_turn * time : 0.4f * u::rad;
-        Mat4 frame = *piece.frame;
-        const Mat4 model = Mat4::translation (displacement_value (shift)) *
-                           frame * Mat4::translation (farm_model::mill_axle) *
-                           Mat4::rotation (angle, Vec3 (1, 0, 0));
-        renderer.draw_mesh (mesh, model, id);
-        continue;
+        model = model * Mat4::translation (farm_model::mill_axle) *
+                Mat4::rotation (angle, Vec3 (1, 0, 0));
       }
-      renderer.draw_mesh (
-        mesh, Mat4::translation (displacement_value (shift)), id);
+      renderer.draw_mesh (mesh, model, id);
     }
   }
 
@@ -1921,14 +1926,17 @@ namespace moppe::game {
     using namespace places_parts;
     for (const Piece& piece : m_pieces) {
       const position_t at = near_copy (piece.origin, camera);
-      if (piece.frame ||
+      if (piece.wheel ||
           distance2 (at, camera) > (160.0f * u::m) * (160.0f * u::m))
         continue;
       // The sun's near texels are some eight centimetres: a building
       // shades the ground by its massing alone.
-      renderer.draw_mesh (
-        piece.coarser[1] ? *piece.coarser[1] : *piece.mesh,
-        Mat4::translation (displacement_value (offset (piece.origin, at))));
+      Mat4 model =
+        Mat4::translation (displacement_value (offset (piece.origin, at)));
+      if (piece.frame)
+        model = model * *piece.frame;
+      renderer.draw_mesh (piece.coarser[1] ? *piece.coarser[1] : *piece.mesh,
+                          model);
     }
   }
 

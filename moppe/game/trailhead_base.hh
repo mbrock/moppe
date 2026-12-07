@@ -170,6 +170,7 @@ namespace moppe::game {
       m_house_yard_mesh.reset ();
       for (auto& m : m_house_tiers)
         m.reset ();
+      m_materials = {};
       m_colliders.clear ();
       m_plan = {};
     }
@@ -211,6 +212,7 @@ namespace moppe::game {
     position_t near_copy (const position_t& at, const position_t& camera) const;
 
     TrailheadBasePlan m_plan;
+    BuildingMaterials m_materials;
     render::MeshPtr m_garage_mesh;
     render::MeshPtr m_helipad_mesh;
     render::MeshPtr m_runway_mesh;

@@ -134,9 +134,6 @@ def prism(profile, z0, z1):
     for i in range(n):
         j = (i + 1) % n
         cage.faces.append([i, j, n + j, n + i])
-    centre = V((sum(x for x, _ in profile) / n, sum(y for _, y in profile) / n,
-                (z0 + z1) / 2))
-    cage.orient(lambda p: centre)
     return cage
 
 
@@ -209,21 +206,15 @@ def roof(asm, name, half_span, half_length, eave, ridge, thick, mat,
     """A pitched roof of two planes meeting at the ridge, which runs along
     z (or x), overhanging the walls by what `half_span` and `half_length`
     give beyond them."""
-    panels = []
-    for s in (-1, 1):
-        a = V((s * half_span, eave, 0))
-        b = V((0, ridge, 0))
-        down = (a - b).normalized()
-        normal = FORWARD.cross(down) * s
-        if normal.y < 0:
-            normal = -normal
-        centre = (a + b) / 2 + normal * (thick / 2)
-        panels.append(slab(centre, ((a - b).length / 2, thick / 2,
-                                    half_length),
-                           axes=(down, normal, FORWARD)))
-    cage = merge(*panels)
+    # A single folded shell, mitred at the ridge. Both slopes share the
+    # ridge vertices, including along the bevel.
+    rise = ridge - eave
+    lift = thick * math.hypot(half_span, rise) / half_span
+    cage = prism([(-half_span, eave), (0, ridge), (half_span, eave),
+                  (half_span, eave + lift), (0, ridge + lift),
+                  (-half_span, eave + lift)], -half_length, half_length)
     part(asm, name, turned(cage) if along_x else cage, mat, levels=0,
-         bevel=0.02, smooth=False)
+         bevel=0.015, smooth=False)
 
 
 def gable(asm, name, half_width, half_length, eave, ridge, mat,
@@ -269,19 +260,23 @@ def window(asm, name, centre, normal, size, m, tier):
          placed(frame_ring((w / 2 + border, h / 2 + border), (w / 2, h / 2),
                            -0.01, 0.09),
                 centre, side, UP, normal), m["white"], levels=0,
-         smooth=False)
+         bevel=0.012, smooth=False)
 
 
-def boards(asm, name, centre, normal, half, mat, count, gap=None):
+def boards(asm, name, centre, normal, half, mat, gap=None):
     """Vertical battens over a wall face, for the board-and-batten
     look; none across `gap`, a (low, high) span along the face's side."""
     side = UP.cross(normal).normalized()
+    # Eight boards in the 2.4 m material repeat. Centre the cover strips
+    # on the very same joints that survive in the filtered coarse mesh.
+    pitch = 0.30
+    limit = math.floor((half[0] - 0.04) / pitch)
     battens = []
-    for i in range(count):
-        t = -1 + 2 * (i + 0.5) / count
-        if gap and gap[0] - 0.05 < t * half[0] < gap[1] + 0.05:
+    for i in range(-limit, limit + 1):
+        offset = i * pitch
+        if gap and gap[0] - 0.05 < offset < gap[1] + 0.05:
             continue
-        battens.append(slab(centre + normal * 0.02 + side * (t * half[0]),
+        battens.append(slab(centre + normal * 0.02 + side * offset,
                             (0.03, half[1], 0.02),
                             axes=(side, UP, normal)))
     part(asm, name, merge(*battens), mat, levels=0, smooth=False)
@@ -290,7 +285,7 @@ def boards(asm, name, centre, normal, half, mat, count, gap=None):
 def stones(centre, half, rows, seed):
     """A plinth of coursed fieldstones: a box with stones standing a
     little proud of its faces."""
-    out = [slab(centre, half)]
+    out = []
     rnd = seed
     for face in (RIGHT, -RIGHT, FORWARD, -FORWARD):
         side = UP.cross(face).normalized()
@@ -305,11 +300,25 @@ def stones(centre, half, rows, seed):
                 t = -1 + 2 * (i + 0.5 + 0.3 * (r % 2)) / count
                 if abs(t) > 1:
                     continue
-                c = centre + face * (reach + 0.02) + side * (t * span)
+                # Split fieldstone, with a different arris and projection
+                # for each block. Bed the back of each stone in the mortar.
+                w = span / count * (0.85 + 0.1 * j)
+                h = half[1] / rows * (0.78 + 0.13 * j)
+                profile = [(-w, -0.65*h), (-0.78*w, -h), (0.71*w, -h),
+                           (w, -0.51*h), (0.96*w, 0.68*h), (0.62*w, h),
+                           (-0.74*w, 0.94*h), (-w, 0.53*h)]
+                c = centre + face * reach + side * (t * span)
                 c.y = y
-                out.append(slab(c, (span / count * (0.42 + 0.08 * j),
-                                    half[1] / rows * 0.42, 0.04),
-                                axes=(side, UP, face)))
+                stone = Cage()
+                for scale, depth in ((1.0, -0.02), (0.90, 0.04 + 0.04*j)):
+                    stone.verts.extend(V((x*scale, y*scale, depth))
+                                       for x, y in profile)
+                n = len(profile)
+                for k in range(n):
+                    q = (k + 1) % n
+                    stone.faces.append([k, q, n+q, n+k])
+                stone.faces.append(list(range(n, 2*n)))
+                out.append(placed(stone, c, side, UP, face))
     return merge(*out)
 
 
@@ -317,9 +326,10 @@ def plinth(asm, name, centre, half, rows, seed, mat, tier):
     """A plinth of coursed fieldstones near to; the plain box they are
     laid on from further off, where a stone's 4 cm and the joints between
     them are finer than a pixel."""
-    cage = stones(centre, half, rows, seed) if tier == NEAR else \
-        slab(centre, half)
-    part(asm, name, cage, mat, levels=0, smooth=False)
+    part(asm, name, slab(centre, half), mat, levels=0, smooth=False)
+    if tier == NEAR:
+        part(asm, name + "_fieldstone", stones(centre, half, rows, seed),
+             mat, levels=0, smooth=False)
 
 
 def mill(coll, m, suffix, tier):
@@ -332,14 +342,14 @@ def mill(coll, m, suffix, tier):
     part(b, "walls", slab(V((0, 2.3, 0)), (2.0, 1.3, 2.3)), m["grey_timber"],
          levels=0, smooth=False)
     if tier == NEAR:
-        for face, half, count in ((FORWARD, (2.0, 1.3), 12),
-                                  (-FORWARD, (2.0, 1.3), 12),
-                                  (RIGHT, (2.3, 1.3), 14),
-                                  (-RIGHT, (2.3, 1.3), 14)):
+        for face, half in ((FORWARD, (2.0, 1.3)),
+                                  (-FORWARD, (2.0, 1.3)),
+                                  (RIGHT, (2.3, 1.3)),
+                                  (-RIGHT, (2.3, 1.3))):
             reach = 2.3 if abs(face.z) > 0.5 else 2.0
             boards(b, f"battens{face.x:+.0f}{face.z:+.0f}",
                    V((0, 2.3, 0)) + face * reach, face, half,
-                   m["dark_timber"], count)
+                   m["dark_timber"])
     gable(b, "gable", 2.0, 2.3, 3.6, 5.3, m["grey_timber"])
     roof(b, "roof", 2.5, 2.75, 3.4, 5.45, 0.09, m["shingle"])
     # The ridge board stands 6 cm over the roof's apex, its foot sunk in
@@ -405,9 +415,17 @@ def house(coll, m, suffix, tier):
                m["stone"], tier)
         part(base, "chimney", slab(V((0.6, 3.1, -0.3)), (0.38, 2.9, 0.38)),
              m["stone_dark"], levels=0, bevel=0.02, smooth=False)
-        part(base, "chimney_cap",
-             slab(V((0.6, 6.05, -0.3)), (0.46, 0.06, 0.46)), m["slate"],
-             levels=0, smooth=False)
+        # The stack corbels outward below a projecting coping. Its flue
+        # has a recessed, soot-dark opening visible from the hillside.
+        part(base, "chimney_course", slab(V((0.6, 5.94, -0.3)),
+             (0.43, 0.065, 0.43)), m["stone"], levels=0,
+             bevel=0.018, smooth=False)
+        part(base, "chimney_cap", placed(
+            frame_ring((0.48, 0.48), (0.235, 0.235), -0.055, 0.075),
+            V((0.6, 6.05, -0.3)), RIGHT, -FORWARD, UP),
+            m["stone_dark"], levels=0, bevel=0.018, smooth=False)
+        part(base, "flue", slab(V((0.6, 6.012, -0.3)), (0.24, 0.008, 0.24)),
+             m["shadow"], levels=0, smooth=False)
 
     b = assembly("house" + suffix, coll, V((0, 0, 0)), mesh="house" + suffix)
     # The walls are 12 cm of boards round one room that can be walked
@@ -467,13 +485,13 @@ def house(coll, m, suffix, tier):
              m["white"], levels=0, smooth=False)
     gable(b, "gable", 2.5, 3.5, 3.1, 4.75, m["falu"], along_x=True)
     if tier == NEAR:
-        for face, half, count, reach in ((FORWARD, (3.5, 1.25), 22, 2.5),
-                                         (-FORWARD, (3.5, 1.25), 22, 2.5),
-                                         (RIGHT, (2.5, 1.25), 16, 3.5),
-                                         (-RIGHT, (2.5, 1.25), 16, 3.5)):
+        for face, half, reach in ((FORWARD, (3.5, 1.25), 2.5),
+                                         (-FORWARD, (3.5, 1.25), 2.5),
+                                         (RIGHT, (2.5, 1.25), 3.5),
+                                         (-RIGHT, (2.5, 1.25), 3.5)):
             boards(b, f"battens{face.x:+.0f}{face.z:+.0f}",
                    V((0, 1.85, 0)) + face * reach, face, half, m["falu"],
-                   count, gap=(-1.35, -0.45) if face == FORWARD else None)
+                   gap=(-1.35, -0.45) if face == FORWARD else None)
     if tier <= MID:
         # White corner boards 8 cm out of each wall, and the fascia under
         # the eaves 3 cm before the battens.
@@ -484,7 +502,7 @@ def house(coll, m, suffix, tier):
                                     (0.08, 1.27, 0.08)))
         corners.append(slab(V((0, 3.12, 2.52)), (3.55, 0.06, 0.05)))
         corners.append(slab(V((0, 3.12, -2.52)), (3.55, 0.06, 0.05)))
-        part(b, "corners", merge(*corners), m["white"], levels=0,
+        part(b, "corners", merge(*corners), m["white"], levels=0, bevel=0.014,
              smooth=False)
     roof(b, "roof", 3.0, 3.85, 2.95, 4.9, 0.1, m["slate"], along_x=True)
     part(b, "ridge", slab(V((0, 4.99, 0)), (3.9, 0.09, 0.1)), m["slate"],
@@ -513,6 +531,20 @@ def house(coll, m, suffix, tier):
                           axes=(RIGHT, (UP + FORWARD * 0.3).normalized(),
                                 (FORWARD - UP * 0.3).normalized())),
          m["slate"], levels=0, smooth=False)
+    if tier <= MID:
+        # The canopy bears on a pair of white timber brackets outside
+        # the jambs. Their diagonal struts cast a moving shadow on the siding.
+        brackets = []
+        for x in (-1.59, -0.21):
+            heel, tip = V((x, 2.27, 2.54)), V((x, 2.73, 3.17))
+            brace = (tip - heel).normalized()
+            brackets.extend([
+                slab(V((x, 2.53, 2.55)), (0.055, 0.34, 0.06)),
+                slab((heel + tip)/2, (0.046, 0.05, (tip - heel).length/2),
+                     axes=(RIGHT, brace.cross(RIGHT), brace)),
+            ])
+        part(b, "porch_brackets", merge(*brackets), m["white"], levels=0,
+             bevel=0.012, smooth=False)
     # The step a riser below the threshold, from the ground and into the
     # plinth.
     part(b, "step", merge(slab(V((-0.9, 0.11, 2.95)), (0.6, 0.31, 0.3)),
@@ -1049,14 +1081,14 @@ def barn(coll, m, suffix, tier):
          m["dark_timber"], levels=0, smooth=False)
 
     if tier == NEAR:
-        for face, half, count, reach, gap in (
-                (FORWARD, (hx, wh), 40, hz, (-door, door)),
-                (-FORWARD, (hx, wh), 40, hz, None),
-                (RIGHT, (hz, wh), 26, hx, None),
-                (-RIGHT, (hz, wh), 26, hx, None)):
+        for face, half, reach, gap in (
+                (FORWARD, (hx, wh), hz, (-door, door)),
+                (-FORWARD, (hx, wh), hz, None),
+                (RIGHT, (hz, wh), hx, None),
+                (-RIGHT, (hz, wh), hx, None)):
             boards(b, f"battens{face.x:+.0f}{face.z:+.0f}",
                    V((0, wy, 0)) + face * reach, face, half, m["falu"],
-                   count, gap=gap)
+                   gap=gap)
     if tier <= MID:
         # White corner boards, the fascia under the eaves, barge boards up
         # the gables, and a white frame round the doorway.
@@ -1082,7 +1114,8 @@ def barn(coll, m, suffix, tier):
                              (0.07, (door_top - fl) / 2 + 0.05, 0.045)))
         trim.append(slab(V((0, door_top + 0.07, hz + 0.03)),
                          (door + 0.14, 0.07, 0.045)))
-        part(b, "trim", merge(*trim), m["white"], levels=0, smooth=False)
+        part(b, "trim", merge(*trim), m["white"], levels=0, bevel=0.014,
+             smooth=False)
         # The hay door high in the left gable, white framed.
         part(b, "hay_door", slab(V((hx + 0.05, 5.0, 0)), (0.04, 0.6, 0.55)),
              m["dark_timber"], levels=0, smooth=False)
@@ -1220,6 +1253,9 @@ def build():
     scene.collection.children.link(coll)
     m = {name: material(name, c, **FINISH[name])
          for name, c in PALETTE.items()}
+    for name in ("falu", "grey_timber", "old_boards", "slate",
+                 "shingle", "stone", "stone_dark"):
+        m[name]["moppe_named_paint"] = True
     for suffix, tier in TIERS:
         mill(coll, m, suffix, tier)
         house(coll, m, suffix, tier)

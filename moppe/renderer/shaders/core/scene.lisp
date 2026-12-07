@@ -137,7 +137,7 @@
     ;; fourth lane carries as one more than its wear.
     (set-output shading (vec4 (min (* 255.0 (byte-of flags (uint 0.0))) 1.0)
                               (float (logand (shift-right flags (uint 8)) (uint 1)))
-                              flutter
+                              (- flutter (* is-material (byte-of flags (uint 24.0))))
                               (* (step 1.5 (* 255.0 (byte-of flags
                                                              (uint 0.0))))
                                  (+ 1.0 (/ (- (* 255.0 (byte-of flags
@@ -199,6 +199,18 @@
                               (* iz (uint #xc2b2ae35))))))
     (/ (float (logand h (uint #x00ffffff))) 16777216.0)))
 
+;;; Resolve the two mip-filtered slopes in the plane of this surface.
+;;; The normalized UV tangents keep the response independent of texel size
+;;; and work on mirrored faces as well as rotated building instances.
+(define-shader-function relief-normal (n slopes px py tx ty)
+  (let* ((hand (if (< (* (swizzle tx :x) (swizzle ty :y))
+                        (* (swizzle tx :y) (swizzle ty :x))) -1.0 1.0))
+         (tu (* hand (- (* px (swizzle ty :y)) (* py (swizzle tx :y)))))
+         (tv (* hand (- (* py (swizzle tx :x)) (* px (swizzle ty :x)))))
+         (du (/ tu (max (sqrt (dot tu tu)) 0.00000001)))
+         (dv (/ tv (max (sqrt (dot tv tv)) 0.00000001))))
+    (normalize (- (- n (* du (swizzle slopes :x))) (* dv (swizzle slopes :y))))))
+
 (define-shader uber-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
@@ -221,15 +233,25 @@
                  (horizon-b :texture-2d :binding 12)
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
-  (let* ((base (* tint (sample picture linear-repeat uv)))
-         (foliage (swizzle shading :z))
+  (let* ((texel (sample picture linear-repeat uv))
+         (relief-tile (< (swizzle shading :z) -0.5))
+         (base (* tint (if relief-tile (vec4 (swizzle texel :xxx) 1.0) texel)))
+         (foliage (max (swizzle shading :z) 0.0))
          ;; Translucent foliage becomes a stipple of opaque fragments, so
          ;; it needs no sorting and keeps its depth.
          (stippled (* (step 0.001 foliage) (step 0.999 (- 1.0 (swizzle base :w)))))
          (threshold (dither (floor (* world 24.0))))
          ;; Unlit geometry may carry no normal at all, and normalizing
          ;; zero is NaN, which survives even the unlit mix below.
-         (n (normalize (+ surface-normal (vec3 0.0 0.00001 0.0))))
+         (face-normal (normalize (+ surface-normal (vec3 0.0 0.00001 0.0))))
+         (px (derivative-x world))
+         (py (derivative-y world))
+         (tx (derivative-x uv))
+         (ty (derivative-y uv))
+         (n (if relief-tile
+                (relief-normal face-normal (* 3.0 (- (swizzle texel :yz) (vec2 0.5 0.5)))
+                               px py tx ty)
+                face-normal))
          (sun (swizzle sun-direction :xyz))
          (camera (swizzle camera-position :xyz))
          (eye (normalize (- camera world)))

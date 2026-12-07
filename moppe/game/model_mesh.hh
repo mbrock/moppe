@@ -75,13 +75,26 @@ namespace moppe::game::model_mesh {
     return custom;
   }
 
+  struct ReliefPaint {
+    unsigned paint;
+    const render::Texture* texture;
+  };
+
+  // Repeating material UVs in the assembly frame. The first coordinate
+  // follows the horizontal across a face, the second runs up its slope.
+  inline constexpr meters_t material_repeat = 2.4f * u::m;
+  void project_uv (render::DrawList& dl,
+                   const displacement_t& p,
+                   const direction_t& normal);
+
   // Appends the mesh's triangles to `dl` under its current transform.
   // `reversed` turns each face inside out (winding swapped, normals negated),
   // for panes seen from both sides.
   void record (render::DrawList& dl,
                const Mesh& mesh,
                bool reversed = false,
-               const PaintStyle* style = nullptr);
+               const PaintStyle* style = nullptr,
+               std::span<const ReliefPaint> textures = {});
 
   // The mesh recorded alone and retained by the renderer, to be replayed
   // with a model matrix. The machines and the animals bake their parts

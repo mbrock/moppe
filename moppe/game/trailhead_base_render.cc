@@ -112,8 +112,101 @@ namespace moppe::game {
         dl.end ();
       }
 
-      // Appends a pitched gable roof slope (two thick planes meeting at ridge
-      // `ridge_y` over eaves at `±half_w`, `eave_y`, spanning `z0..z1`).
+      // The same planar projection as the farm assemblies. Positions here
+      // are still in the structure's own metre frame, before placement.
+      template <std::size_t N>
+      void building_face (render::DrawList& dl,
+                          std::array<displacement_t, N> points,
+                          const direction_t& normal) {
+        if (dot (cross (displacement_value (points[1] - points[0]),
+                        displacement_value (points[2] - points[0])),
+                 direction_value (normal)) < 0.0f)
+          std::reverse (points.begin (), points.end ());
+        dl.normal (normal);
+        dl.begin (N == 3 ? render::Prim::Triangles : render::Prim::Quads);
+        for (const displacement_t& p : points) {
+          model_mesh::project_uv (dl, p, normal);
+          dl.vertex (p);
+        }
+        dl.end ();
+      }
+
+      void window_glass (render::DrawList& dl,
+                         std::array<displacement_t, 4> corners,
+                         const direction_t& normal) {
+        const auto opaque = dl.state ();
+        auto glass = opaque;
+        glass.glass = glass.blend = true;
+        glass.depth_write = false;
+        dl.state (glass);
+        dl.material (0.0f, 0.16f, 0.38f);
+        dl.color (DisplayColor (0.29f, 0.40f, 0.43f), 0.20f);
+        building_face (dl, corners, normal);
+        dl.state (opaque);
+      }
+
+      // Six flat faces with optional cut arrises. Every bevel joins the
+      // face boundary and its neighbours, including at the eight corners.
+      void building_box (render::DrawList& dl,
+                         meters_t x0,
+                         meters_t y0,
+                         meters_t z0,
+                         meters_t x1,
+                         meters_t y1,
+                         meters_t z1,
+                         DisplayColor color,
+                         const render::Texture* tile,
+                         meters_t bevel = m0) {
+        const std::array<meters_t, 3> low { x0, y0, z0 }, high { x1, y1, z1 };
+        const meters_t cut =
+          std::min (bevel, 0.45f * std::min ({ x1 - x0, y1 - y0, z1 - z0 }));
+        // Bits 0, 1 and 2 select the high X, Y and Z faces of a corner.
+        const auto sign = [] (int corner, int axis) {
+          return (corner & (1 << axis)) ? 1 : -1;
+        };
+        const auto point = [&] (int corner, int face) {
+          std::array<meters_t, 3> xyz;
+          for (int i = 0; i < 3; ++i) {
+            const int s = sign (corner, i);
+            xyz[i] = (s > 0 ? high[i] : low[i]) - (face == i ? m0 : s * cut);
+          }
+          return displacement (xyz[0], xyz[1], xyz[2]);
+        };
+        const std::array<direction_t, 3> axes { axis_x, world_up, axis_z };
+        dl.set_texture (tile, true);
+        dl.color (color);
+        for (int i = 0; i < 3; ++i) {
+          const int j = (i + 1) % 3, k = (i + 2) % 3;
+          for (int c = 0; c < 8; ++c) {
+            const int cj = c ^ (1 << j), ck = c ^ (1 << k);
+            const direction_t face = sign (c, i) * axes[i];
+            if (sign (c, j) < 0 && sign (c, k) < 0)
+              building_face<4> (dl,
+                                { point (c, i),
+                                  point (cj, i),
+                                  point (cj ^ (1 << k), i),
+                                  point (ck, i) },
+                                face);
+            if (cut == m0)
+              continue;
+            const auto edge = face + sign (c, j) * axes[j];
+            if (sign (c, k) < 0)
+              building_face<4> (
+                dl,
+                { point (c, i), point (ck, i), point (ck, j), point (c, j) },
+                unit_direction (normalized (direction_value (edge))));
+            if (i == 0)
+              building_face<3> (dl,
+                                { point (c, i), point (c, j), point (c, k) },
+                                unit_direction (normalized (direction_value (
+                                  edge + sign (c, k) * axes[k]))));
+          }
+        }
+        dl.set_texture (nullptr);
+      }
+
+      // A folded ridge and hem return at the eave. Each profile interval
+      // owns one strip of the roof. The pan seams are in the mipmapped tile.
       void emit_gable_roof (render::DrawList& dl,
                             meters_t half_w,
                             meters_t z0,
@@ -122,92 +215,63 @@ namespace moppe::game {
                             meters_t ridge_y,
                             meters_t thickness,
                             DisplayColor roof_color,
-                            DisplayColor trim_color) {
-        const meters_t rise = ridge_y - eave_y;
-        const meters_t slope_len = hypot (half_w, rise);
-
-        for (const int side : { 1, -1 }) {
-          const scale_factor_t sgn =
-            static_cast<float> (side) * scale_factor[one];
-          const meters_t x_eave = half_w * sgn.numerical_value_in (one);
-          const direction_t n_top = unit_direction (
-            Vec3 (sgn.numerical_value_in (one) *
-                    (meters_value (rise) / meters_value (slope_len)),
-                  meters_value (half_w) / meters_value (slope_len),
-                  0.0f));
-          const displacement_t off = along (n_top, thickness);
-          const meters_t ox = displacement_value (off)[0] * u::m;
-          const meters_t oy = displacement_value (off)[1] * u::m;
-          dl.color (roof_color);
-          dl.begin (render::Prim::Quads);
-          emit_normal (dl, n_top);
-          if (side > 0) {
-            emit_vertex (dl, ox, ridge_y + oy, z0);
-            emit_vertex (dl, ox, ridge_y + oy, z1);
-            emit_vertex (dl, x_eave + ox, eave_y + oy, z1);
-            emit_vertex (dl, x_eave + ox, eave_y + oy, z0);
-          } else {
-            emit_vertex (dl, x_eave + ox, eave_y + oy, z0);
-            emit_vertex (dl, x_eave + ox, eave_y + oy, z1);
-            emit_vertex (dl, ox, ridge_y + oy, z1);
-            emit_vertex (dl, ox, ridge_y + oy, z0);
+                            DisplayColor trim,
+                            const render::Texture* tile) {
+        const grade_t slope =
+          ((ridge_y - eave_y) / half_w).numerical_value_in (one) * grade[one];
+        const auto height = [&] (meters_t x) {
+          return ridge_y - x * slope.numerical_value_in (one);
+        };
+        const DisplayColor flashing (0.25f, 0.27f, 0.29f);
+        const std::array<std::pair<meters_t, meters_t>, 5> profile {
+          { { m0, thickness + 0.075f * u::m },
+            { 0.075f * u::m, thickness + 0.065f * u::m },
+            { 0.19f * u::m, thickness },
+            { half_w - 0.045f * u::m, thickness },
+            { half_w, thickness - 0.035f * u::m } }
+        };
+        const displacement_t run = along (axis_z, z1 - z0);
+        for (int side : { -1, 1 }) {
+          for (std::size_t i = 1; i < profile.size (); ++i) {
+            const auto [a, ta] = profile[i - 1];
+            const auto [b, tb] = profile[i];
+            const displacement_t p =
+              displacement (side * a, height (a) + ta, z0);
+            const displacement_t q =
+              displacement (side * b, height (b) + tb, z0);
+            const direction_t normal = direction_of (
+              displacement (side * (y_of (p) - y_of (q)), b - a, m0));
+            dl.color (i == 3 ? roof_color : flashing);
+            dl.set_texture (i == 3 ? tile : nullptr, true);
+            building_face<4> (dl, { p, q, q + run, p + run }, normal);
+            dl.set_texture (nullptr);
+            dl.color (trim);
+            for (int end : { -1, 1 }) {
+              const auto z = end > 0 ? z1 : z0;
+              building_face<4> (dl,
+                                { displacement (side * a, height (a), z),
+                                  displacement (side * b, height (b), z),
+                                  displacement (side * b, y_of (q), z),
+                                  displacement (side * a, y_of (p), z) },
+                                end * axis_z);
+            }
           }
-          emit_normal (dl, -n_top);
-          if (side > 0) {
-            emit_vertex (dl, x_eave, eave_y, z0);
-            emit_vertex (dl, x_eave, eave_y, z1);
-            emit_vertex (dl, m0, ridge_y, z1);
-            emit_vertex (dl, m0, ridge_y, z0);
-          } else {
-            emit_vertex (dl, m0, ridge_y, z0);
-            emit_vertex (dl, m0, ridge_y, z1);
-            emit_vertex (dl, x_eave, eave_y, z1);
-            emit_vertex (dl, x_eave, eave_y, z0);
-          }
-          dl.color (trim_color);
-          emit_normal (dl, side > 0 ? axis_x : -axis_x);
-          emit_vertex (dl, x_eave, eave_y, z0);
-          emit_vertex (dl, x_eave, eave_y, z1);
-          emit_vertex (dl, x_eave + ox, eave_y + oy, z1);
-          emit_vertex (dl, x_eave + ox, eave_y + oy, z0);
-          emit_normal (dl, axis_z);
-          emit_vertex (dl, m0, ridge_y, z1);
-          emit_vertex (dl, x_eave, eave_y, z1);
-          emit_vertex (dl, x_eave + ox, eave_y + oy, z1);
-          emit_vertex (dl, ox, ridge_y + oy, z1);
-          emit_normal (dl, -axis_z);
-          emit_vertex (dl, x_eave, eave_y, z0);
-          emit_vertex (dl, m0, ridge_y, z0);
-          emit_vertex (dl, ox, ridge_y + oy, z0);
-          emit_vertex (dl, x_eave + ox, eave_y + oy, z0);
-          dl.end ();
-
-          // Standing-seam metal ribs along the roof slope.
-          dl.color (DisplayColor (0.14f, 0.16f, 0.19f));
-          const displacement_t rib = along (n_top, thickness + 0.05f * u::m);
-          const meters_t rx = displacement_value (rib)[0] * u::m;
-          const meters_t ry = displacement_value (rib)[1] * u::m;
-          for (meters_t z = z0 + 0.45f * u::m; z < z1 - 0.35f * u::m;
-               z += 0.85f * u::m) {
-            dl.begin (render::Prim::Quads);
-            emit_normal (dl, n_top);
-            emit_vertex (dl, rx, ridge_y + ry, z - 0.03f * u::m);
-            emit_vertex (dl, rx, ridge_y + ry, z + 0.03f * u::m);
-            emit_vertex (dl, x_eave + rx, eave_y + ry, z + 0.03f * u::m);
-            emit_vertex (dl, x_eave + rx, eave_y + ry, z - 0.03f * u::m);
-            dl.end ();
-          }
+          dl.color (trim);
+          const meters_t lip = eave_y + profile.back ().second;
+          building_face<4> (dl,
+                            { displacement (side * half_w, eave_y, z0),
+                              displacement (side * half_w, eave_y, z1),
+                              displacement (side * half_w, lip, z1),
+                              displacement (side * half_w, lip, z0) },
+                            side * axis_x);
+          building_face<4> (dl,
+                            { displacement (m0, ridge_y, z0),
+                              displacement (m0, ridge_y, z1),
+                              displacement (side * half_w, eave_y, z1),
+                              displacement (side * half_w, eave_y, z0) },
+                            direction_of (displacement (
+                              side * (eave_y - ridge_y), -half_w, m0)));
         }
-
-        // Ridge cap bar.
-        emit_box (dl,
-                  -0.14f * u::m,
-                  ridge_y + 0.08f * u::m,
-                  z0 - 0.04f * u::m,
-                  0.14f * u::m,
-                  ridge_y + 0.24f * u::m,
-                  z1 + 0.04f * u::m,
-                  DisplayColor (0.15f, 0.17f, 0.20f));
       }
 
       // Appends a solid triangular gable wall at `z0..z1` spanning `-half_w` to
@@ -218,22 +282,24 @@ namespace moppe::game {
                            meters_t ridge_y,
                            meters_t z0,
                            meters_t z1,
-                           DisplayColor color) {
+                           DisplayColor color,
+                           const render::Texture* tile) {
         dl.color (color);
-        dl.begin (render::Prim::Triangles);
-        emit_normal (dl, axis_z);
-        emit_vertex (dl, -half_w, base_y, z1);
-        emit_vertex (dl, half_w, base_y, z1);
-        emit_vertex (dl, m0, ridge_y, z1);
-        emit_normal (dl, -axis_z);
-        emit_vertex (dl, half_w, base_y, z0);
-        emit_vertex (dl, -half_w, base_y, z0);
-        emit_vertex (dl, m0, ridge_y, z0);
-        dl.end ();
+        dl.set_texture (tile, true);
+        for (int side : { -1, 1 }) {
+          const meters_t z = side < 0 ? z0 : z1;
+          building_face<3> (dl,
+                            { displacement (-half_w, base_y, z),
+                              displacement (half_w, base_y, z),
+                              displacement (m0, ridge_y, z) },
+                            side * axis_z);
+        }
+        dl.set_texture (nullptr);
       }
 
       void record_depot (render::DrawList& dl,
                          const FleetDepot& depot,
+                         const BuildingMaterials& materials,
                          std::vector<mov::Trunk>& colliders,
                          const PlaceGround& ground) {
         const DisplayColor slate (0.25f, 0.32f, 0.35f);
@@ -260,70 +326,114 @@ namespace moppe::game {
         dl.material (0.38f, 0.56f, 0.12f);
         // A ground-following concrete apron keeps the wheels on the
         // physical terrain, even when the station stands on a gentle slope.
-        const auto vertex_on_slab =
-          [&] (meters_t x, meters_t z, meters_t lift) {
-            const auto at = position (frame.transform_point (
-              Vec3 (meters_value (x), 0, meters_value (z))));
-            const meters_t y = quantity_cast<isq::height> (
-              ground.ground (plan (at)) - ground.ground (plan (depot.centre)));
-            emit_vertex (dl, x, y + lift, z);
-          };
+        const auto vertex_on_slab = [&] (
+                                      meters_t x, meters_t z, meters_t lift) {
+          const auto at = position (frame.transform_point (
+            Vec3 (meters_value (x), 0, meters_value (z))));
+          const meters_t y = quantity_cast<isq::height> (
+            ground.ground (plan (at)) - ground.ground (plan (depot.centre)));
+          dl.uv (meters_value (x) / meters_value (model_mesh::material_repeat),
+                 meters_value (z) / meters_value (model_mesh::material_repeat));
+          emit_vertex (dl, x, y + lift, z);
+        };
+        // Cut the bay lines into the apron. Both colours share vertices
+        // on the same terrain profile, even across a convex patch of ground.
+        std::vector<meters_t> cuts;
+        for (int x = -44; x <= 44; x += 2)
+          cuts.push_back (x * u::m);
+        std::array<meters_t, 10> stripes;
+        for (int bay = 1; bay <= 10; ++bay) {
+          const meters_t x = -depot_half_width +
+                             (bay <= 8 ? 6 * bay : 48 + 13 * (bay - 8)) * u::m;
+          stripes[bay - 1] = x;
+          cuts.push_back (x);
+          cuts.push_back (x + 0.12f * u::m);
+        }
+        std::sort (cuts.begin (), cuts.end ());
+        dl.material (0.0f, 0.87f, 0.0f);
+        dl.set_texture (materials.aggregate.get (), true);
         emit_normal (dl, world_up);
         dl.begin (render::Prim::Quads);
-        for (meters_t x = -44.0f * u::m; x < 44.0f * u::m; x += 2.0f * u::m)
-          for (meters_t z = -16.0f * u::m; z < 16.0f * u::m; z += 2.0f * u::m) {
-            dl.color (DisplayColor (0.50f, 0.50f, 0.48f));
-            vertex_on_slab (x, z, 0.05f * u::m);
-            vertex_on_slab (x, z + 2.0f * u::m, 0.05f * u::m);
-            vertex_on_slab (x + 2.0f * u::m, z + 2.0f * u::m, 0.05f * u::m);
-            vertex_on_slab (x + 2.0f * u::m, z, 0.05f * u::m);
-          }
-        for (int bay = 1; bay < 11; ++bay) {
-          const meters_t x =
-            (-43.5f + (bay <= 8 ? 6.0f * bay : 48.0f + 13.0f * (bay - 8))) *
-            u::m;
-          dl.color (cream);
-          for (meters_t z = -14.0f * u::m; z < 14.0f * u::m; z += 1.0f * u::m) {
-            vertex_on_slab (x, z, 0.065f * u::m);
-            vertex_on_slab (x, z + 1.0f * u::m, 0.065f * u::m);
-            vertex_on_slab (x + 0.12f * u::m, z + 1.0f * u::m, 0.065f * u::m);
-            vertex_on_slab (x + 0.12f * u::m, z, 0.065f * u::m);
+        for (std::size_t i = 1; i < cuts.size (); ++i) {
+          const auto x0 = cuts[i - 1], x1 = cuts[i];
+          const bool line =
+            std::find (stripes.begin (), stripes.end (), x0) != stripes.end ();
+          for (int row = -16; row < 16; row += 2) {
+            dl.color (line && row >= -14 && row < 14
+                        ? cream
+                        : DisplayColor (0.50f, 0.50f, 0.48f));
+            const auto z = row * u::m, end = (row + 2) * u::m;
+            vertex_on_slab (x0, z, 0.05f * u::m);
+            vertex_on_slab (x0, end, 0.05f * u::m);
+            vertex_on_slab (x1, end, 0.05f * u::m);
+            vertex_on_slab (x1, z, 0.05f * u::m);
           }
         }
         dl.end ();
+        dl.set_texture (nullptr);
+        dl.material (0.38f, 0.56f, 0.12f);
         // A continuous clerestory admits daylight along the central aisle.
         for (int sign : { -1, 1 }) {
           const int side = sign;
           dl.push ();
           dl.translate (0, meters_value (roof), side * 6.9f);
           dl.rotate (side * 0.082f * u::rad, Vec3 (1, 0, 0));
-          emit_box (dl,
-                    -depot_half_width,
-                    0.0f * u::m,
-                    -5.95f * u::m,
-                    depot_half_width,
-                    0.16f * u::m,
-                    5.95f * u::m,
-                    slate);
+          building_box (dl,
+                        -depot_half_width,
+                        0.0f * u::m,
+                        -5.95f * u::m,
+                        depot_half_width,
+                        0.16f * u::m,
+                        5.95f * u::m,
+                        slate,
+                        materials.folded_sheet.get (),
+                        0.035f * u::m);
           dl.pop ();
           const auto z = side * depot_half_depth;
-          emit_box (dl,
-                    -depot_half_width,
-                    roof - 0.84f * u::m,
-                    z - 0.10f * u::m,
-                    depot_half_width,
-                    roof - 0.42f * u::m,
-                    z + 0.10f * u::m,
-                    red);
+          building_box (dl,
+                        -depot_half_width,
+                        roof - 0.84f * u::m,
+                        z - 0.10f * u::m,
+                        depot_half_width,
+                        roof - 0.42f * u::m,
+                        z + 0.10f * u::m,
+                        red,
+                        nullptr,
+                        0.018f * u::m);
         }
-        emit_box (dl,
-                  -depot_half_width,
-                  roof + 0.98f * u::m,
-                  -1.6f * u::m,
-                  depot_half_width,
-                  roof + 1.12f * u::m,
-                  1.6f * u::m,
-                  cream);
+        building_box (dl,
+                      -depot_half_width,
+                      roof + 0.98f * u::m,
+                      -1.6f * u::m,
+                      depot_half_width,
+                      roof + 1.12f * u::m,
+                      1.6f * u::m,
+                      cream,
+                      nullptr,
+                      0.018f * u::m);
+        // A ribbon of glazing sits on the upstand between the two
+        // roof pitches. The post line divides it into lights.
+        for (int side : { -1, 1 }) {
+          const meters_t z = side * 1.12f * u::m;
+          const meters_t sill = roof + 0.64f * u::m, head = roof + 0.99f * u::m;
+          building_box (dl,
+                        -depot_half_width,
+                        sill - 0.09f * u::m,
+                        z - 0.075f * u::m,
+                        depot_half_width,
+                        sill + 0.02f * u::m,
+                        z + 0.075f * u::m,
+                        steel,
+                        nullptr,
+                        0.01f * u::m);
+          window_glass (dl,
+                        { displacement (-depot_half_width, sill, z),
+                          displacement (depot_half_width, sill, z),
+                          displacement (depot_half_width, head, z),
+                          displacement (-depot_half_width, head, z) },
+                        side * axis_z);
+          dl.material (0.38f, 0.56f, 0.12f);
+        }
         for (int i = 0; i <= 11; ++i) {
           const auto x = -depot_half_width +
                          (i < 9 ? i * 6.0f : 48.0f + (i - 8) * 13.0f) * u::m;
@@ -334,14 +444,42 @@ namespace moppe::game {
             const auto h = ground.ground (plan (at));
             const meters_t bottom = quantity_cast<isq::height> (
               h - ground.ground (plan (depot.centre)));
-            emit_box (dl,
-                      x - 0.12f * u::m,
-                      bottom - 0.20f * u::m,
-                      z - 0.12f * u::m,
-                      x + 0.12f * u::m,
-                      roof,
-                      z + 0.12f * u::m,
-                      steel);
+            building_box (dl,
+                          x - 0.12f * u::m,
+                          bottom - 0.20f * u::m,
+                          z - 0.12f * u::m,
+                          x + 0.12f * u::m,
+                          roof - 0.45f * u::m,
+                          z + 0.12f * u::m,
+                          steel,
+                          nullptr,
+                          0.014f * u::m);
+            // Concrete post shoe and the haunch carrying the eave beam.
+            building_box (dl,
+                          x - 0.23f * u::m,
+                          bottom - 0.12f * u::m,
+                          z - 0.23f * u::m,
+                          x + 0.23f * u::m,
+                          bottom + 0.40f * u::m,
+                          z + 0.23f * u::m,
+                          steel,
+                          materials.aggregate.get (),
+                          0.035f * u::m);
+            dl.push ();
+            dl.translate (
+              meters_value (x), meters_value (roof) - 1.44f, meters_value (z));
+            dl.rotate (-sign * 0.78f * u::rad, Vec3 (1, 0, 0));
+            building_box (dl,
+                          -0.086f * u::m,
+                          m0,
+                          -0.09f * u::m,
+                          0.086f * u::m,
+                          1.28f * u::m,
+                          0.09f * u::m,
+                          red,
+                          nullptr,
+                          0.012f * u::m);
+            dl.pop ();
             mov::Trunk post;
             post.root = terrain::at_elevation (plan (at), h);
             post.axis = world_up;
@@ -349,24 +487,28 @@ namespace moppe::game {
             post.radius = 0.18f * u::m;
             colliders.push_back (post);
           }
-          emit_box (dl,
-                    x - 0.10f * u::m,
-                    roof - 0.70f * u::m,
-                    -depot_half_depth,
-                    x + 0.10f * u::m,
-                    roof - 0.44f * u::m,
-                    depot_half_depth,
-                    red);
+          building_box (dl,
+                        x - 0.10f * u::m,
+                        roof - 0.70f * u::m,
+                        -depot_half_depth,
+                        x + 0.10f * u::m,
+                        roof - 0.44f * u::m,
+                        depot_half_depth,
+                        red,
+                        nullptr,
+                        0.018f * u::m);
           for (int sign : { -1, 1 }) {
             const auto z = static_cast<float> (sign) * 1.12f * u::m;
-            emit_box (dl,
-                      x - 0.08f * u::m,
-                      roof - 0.48f * u::m,
-                      z - 0.08f * u::m,
-                      x + 0.08f * u::m,
-                      roof + 1.0f * u::m,
-                      z + 0.08f * u::m,
-                      steel);
+            building_box (dl,
+                          x - 0.08f * u::m,
+                          roof - 0.48f * u::m,
+                          z - 0.08f * u::m,
+                          x + 0.08f * u::m,
+                          roof + 1.0f * u::m,
+                          z + 0.08f * u::m,
+                          steel,
+                          nullptr,
+                          0.014f * u::m);
           }
         }
         // Gable ends enclose the shed while both long sides stay open
@@ -379,23 +521,26 @@ namespace moppe::game {
               Vec3 (meters_value (x), 0, meters_value (z))));
             const meters_t foot = quantity_cast<isq::height> (
               ground.ground (plan (at)) - ground.ground (plan (depot.centre)));
-            emit_box (dl,
-                      x - 0.075f * u::m,
-                      foot - 0.3f * u::m,
-                      z,
-                      x + 0.075f * u::m,
-                      roof - 2.4f * u::m,
-                      z + 0.99f * u::m,
-                      red);
+            building_box (dl,
+                          x - 0.075f * u::m,
+                          foot - 0.3f * u::m,
+                          z,
+                          x + 0.075f * u::m,
+                          roof - 2.4f * u::m,
+                          z + 1.0f * u::m,
+                          red,
+                          materials.boards.get ());
             if (panel % 4 == 0)
-              emit_box (dl,
-                        x - 0.10f * u::m,
-                        roof - 2.4f * u::m,
-                        z,
-                        x + 0.10f * u::m,
-                        roof - 0.4f * u::m,
-                        z + 0.10f * u::m,
-                        cream);
+              building_box (dl,
+                            x - 0.10f * u::m,
+                            roof - 2.4f * u::m,
+                            z,
+                            x + 0.10f * u::m,
+                            roof - 0.4f * u::m,
+                            z + 0.10f * u::m,
+                            cream,
+                            nullptr,
+                            0.018f * u::m);
             mov::Trunk wall;
             wall.root =
               terrain::at_elevation (plan (at), ground.ground (plan (at)));
@@ -691,7 +836,9 @@ namespace moppe::game {
         dl.pop ();
       }
 
-      void record_garage (render::DrawList& dl, const GaragePlan& g) {
+      void record_garage (render::DrawList& dl,
+                          const GaragePlan& g,
+                          const BuildingMaterials& materials) {
         const meters_t hw = garage_half_width;
         const meters_t hd = garage_half_depth;
         const meters_t wh = garage_wall_height;
@@ -711,56 +858,87 @@ namespace moppe::game {
         const DisplayColor wood_dark (0.28f, 0.20f, 0.14f);
         const DisplayColor hazard_yellow (0.92f, 0.72f, 0.12f);
         const DisplayColor dark_steel (0.16f, 0.17f, 0.19f);
-        const DisplayColor warm_glass (0.78f, 0.84f, 0.88f);
 
         // Deep stone/concrete foundation plinth reaching down so sloped terrain
         // never reveals a gap beneath the slab.
         dl.material (0.0f, 0.88f, 0.0f);
-        emit_box (dl,
-                  -hw - 0.25f * u::m,
-                  -2.4f * u::m,
-                  -hd - 0.25f * u::m,
-                  hw + 0.25f * u::m,
-                  fl,
-                  hd + 0.35f * u::m,
-                  plinth_stone);
-        // Smooth poured concrete interior floor slab.
-        emit_box (
-          dl, -hw, fl - 0.04f * u::m, -hd, hw, fl + 0.02f * u::m, hd, concrete);
-
-        // Concrete driveway apron out front (+Z) with a gentle wedge down into
-        // the ground.
-        emit_box (dl,
-                  -3.1f * u::m,
-                  -1.6f * u::m,
-                  hd,
-                  3.1f * u::m,
-                  fl + 0.01f * u::m,
-                  hd + 3.6f * u::m,
-                  concrete_dark);
-        dl.color (concrete_dark);
-        dl.begin (render::Prim::Quads);
-        emit_normal (dl, unit_direction (Vec3 (0.0f, 0.98f, 0.18f)));
-        emit_vertex (dl, -3.1f * u::m, fl + 0.01f * u::m, hd + 3.6f * u::m);
-        emit_vertex (dl, 3.1f * u::m, fl + 0.01f * u::m, hd + 3.6f * u::m);
-        emit_vertex (dl, 3.1f * u::m, -0.35f * u::m, hd + 6.2f * u::m);
-        emit_vertex (dl, -3.1f * u::m, -0.35f * u::m, hd + 6.2f * u::m);
-        dl.end ();
-
-        // Yellow painted parking bay guide stripes on the concrete floor.
-        for (const meters_t sx : { -1.65f * u::m, 1.65f * u::m })
-          emit_box (dl,
-                    sx - 0.08f * u::m,
-                    fl + 0.022f * u::m,
-                    -hd + 1.0f * u::m,
-                    sx + 0.08f * u::m,
-                    fl + 0.032f * u::m,
-                    hd + 2.8f * u::m,
-                    hazard_yellow);
+        building_box (dl,
+                      -hw - 0.25f * u::m,
+                      -2.4f * u::m,
+                      -hd - 0.25f * u::m,
+                      hw + 0.25f * u::m,
+                      fl - 0.045f * u::m,
+                      hd + 0.35f * u::m,
+                      plinth_stone,
+                      materials.aggregate.get (),
+                      0.035f * u::m);
+        // Stripes are part of the slab's top face. The same sections
+        // continue over the threshold and stop before the ramp breaks over.
+        const auto paving = [&] (meters_t width,
+                                 meters_t z0,
+                                 meters_t z1,
+                                 meters_t y0,
+                                 meters_t y1,
+                                 DisplayColor color,
+                                 bool striped) {
+          const std::array<meters_t, 6> xs { -width,        -1.73f * u::m,
+                                             -1.57f * u::m, 1.57f * u::m,
+                                             1.73f * u::m,  width };
+          const direction_t normal =
+            direction_of (displacement (m0, z1 - z0, y0 - y1));
+          dl.set_texture (materials.aggregate.get (), true);
+          for (int i = 0; i < 5; ++i) {
+            dl.color (striped && (i == 1 || i == 3) ? hazard_yellow : color);
+            building_face<4> (dl,
+                              { displacement (xs[i], y0, z0),
+                                displacement (xs[i], y1, z1),
+                                displacement (xs[i + 1], y1, z1),
+                                displacement (xs[i + 1], y0, z0) },
+                              normal);
+          }
+          dl.color (color);
+          for (int side : { -1, 1 }) {
+            const auto x = side * width, bottom = -1.6f * u::m;
+            building_face<4> (dl,
+                              { displacement (x, y0, z0),
+                                displacement (x, y1, z1),
+                                displacement (x, bottom, z1),
+                                displacement (x, bottom, z0) },
+                              side * axis_x);
+          }
+          dl.set_texture (nullptr);
+        };
+        const auto floor = fl + 0.02f * u::m;
+        paving (hw, -hd, -hd + 1.0f * u::m, floor, floor, concrete, false);
+        paving (hw, -hd + 1.0f * u::m, hd, floor, floor, concrete, true);
+        paving (
+          3.1f * u::m, hd, hd + 2.8f * u::m, floor, floor, concrete_dark, true);
+        paving (3.1f * u::m,
+                hd + 2.8f * u::m,
+                hd + 3.6f * u::m,
+                floor,
+                floor,
+                concrete_dark,
+                false);
+        paving (3.1f * u::m,
+                hd + 3.6f * u::m,
+                hd + 6.2f * u::m,
+                floor,
+                -0.35f * u::m,
+                concrete_dark,
+                false);
 
         // Exterior Falu-red walls + light interior lining.
         dl.material (0.0f, 0.78f, 0.0f);
-        emit_box (dl, -hw, fl, -hd, hw, wh, -hd + wt, falu_red);
+        building_box (dl,
+                      -hw,
+                      fl,
+                      -hd,
+                      hw,
+                      wh,
+                      -hd + wt,
+                      falu_red,
+                      materials.boards.get ());
         emit_box (dl,
                   -hw + wt,
                   fl,
@@ -769,99 +947,150 @@ namespace moppe::game {
                   wh - 0.1f * u::m,
                   -hd + wt + 0.04f * u::m,
                   inner_wall);
-        for (const int side : { 1, -1 }) {
-          const meters_t x0 = side > 0 ? hw - wt : -hw;
-          const meters_t x1 = side > 0 ? hw : -hw + wt;
-          emit_box (dl, x0, fl, -hd, x1, wh, hd, falu_red);
-          const meters_t ix0 = side > 0 ? hw - wt - 0.04f * u::m : -hw + wt;
-          const meters_t ix1 = side > 0 ? hw - wt : -hw + wt + 0.04f * u::m;
-          emit_box (
-            dl, ix0, fl, -hd + wt, ix1, wh - 0.1f * u::m, hd - wt, inner_wall);
-
-          // Two white-mullioned side windows per side wall.
-          for (const meters_t wz : { -2.2f * u::m, 1.8f * u::m }) {
-            const meters_t wx_out =
-              side > 0 ? hw + 0.02f * u::m : -hw - 0.08f * u::m;
-            emit_box (dl,
-                      wx_out,
-                      fl + 1.55f * u::m,
-                      wz - 0.75f * u::m,
-                      wx_out + 0.06f * u::m,
-                      fl + 2.75f * u::m,
-                      wz + 0.75f * u::m,
-                      trim_white);
-            dl.material (0.05f, 0.18f, 0.45f);
-            const meters_t gx =
-              side > 0 ? hw + 0.05f * u::m : -hw - 0.09f * u::m;
-            emit_box (dl,
-                      gx,
-                      fl + 1.66f * u::m,
-                      wz - 0.64f * u::m,
-                      gx + 0.04f * u::m,
-                      fl + 2.64f * u::m,
-                      wz + 0.64f * u::m,
-                      warm_glass);
+        // A window bay has a through opening in both skins, a recessed
+        // pane, a projecting head and drip sill, and divided lights.
+        for (int side : { -1, 1 }) {
+          dl.push ();
+          dl.translate (side * meters_value (hw), 0, 0);
+          dl.rotate (side * 90.0f * u::deg, Vec3 (0, 1, 0));
+          const auto wall = [&] (meters_t a,
+                                 meters_t b,
+                                 meters_t low,
+                                 meters_t high) {
+            building_box (
+              dl, a, low, -wt, b, high, m0, falu_red, materials.boards.get ());
+            emit_box (dl, a, low, -wt - 0.04f * u::m, b, high, -wt, inner_wall);
+          };
+          const auto sill = fl + 1.55f * u::m, head = fl + 2.75f * u::m;
+          const meters_t end = hd - wt;
+          wall (-end, end, fl, sill);
+          wall (-end, end, head, wh);
+          meters_t last = -end;
+          for (int bay = 0; bay < 2; ++bay) {
+            const meters_t center = (-2.0f + 4.0f * bay + side * 0.2f) * u::m;
+            const auto a = center - 0.78f * u::m, b = center + 0.78f * u::m;
+            wall (last, a, sill, head);
+            last = b;
+            const auto frame = [&] (meters_t x0,
+                                    meters_t x1,
+                                    meters_t y0,
+                                    meters_t y1,
+                                    meters_t nose) {
+              building_box (dl,
+                            x0,
+                            y0,
+                            -0.19f * u::m,
+                            x1,
+                            y1,
+                            nose,
+                            trim_white,
+                            nullptr,
+                            0.012f * u::m);
+            };
+            const meters_t rail = 0.085f * u::m;
+            frame (a - 0.06f * u::m,
+                   b + 0.06f * u::m,
+                   sill,
+                   sill + rail,
+                   0.13f * u::m);
+            frame (a - 0.03f * u::m,
+                   b + 0.03f * u::m,
+                   head - rail,
+                   head,
+                   0.07f * u::m);
+            frame (a, a + rail, sill + rail, head - rail, 0.045f * u::m);
+            frame (b - rail, b, sill + rail, head - rail, 0.045f * u::m);
+            const auto mid = (sill + head) * 0.5f, bar = 0.027f * u::m;
+            frame (center - bar,
+                   center + bar,
+                   sill + rail,
+                   head - rail,
+                   -0.038f * u::m);
+            frame (
+              a + rail, center - bar, mid - bar, mid + bar, -0.038f * u::m);
+            frame (
+              center + bar, b - rail, mid - bar, mid + bar, -0.038f * u::m);
+            const meters_t left = a + rail, right = b - rail;
+            const meters_t low = sill + rail, high = head - rail;
+            const meters_t recess = -0.13f * u::m;
+            window_glass (dl,
+                          { displacement (left, low, recess),
+                            displacement (right, low, recess),
+                            displacement (right, high, recess),
+                            displacement (left, high, recess) },
+                          axis_z);
             dl.material (0.0f, 0.78f, 0.0f);
-            emit_box (dl,
-                      gx - 0.01f * u::m,
-                      fl + 2.12f * u::m,
-                      wz - 0.66f * u::m,
-                      gx + 0.05f * u::m,
-                      fl + 2.18f * u::m,
-                      wz + 0.66f * u::m,
-                      trim_white);
-            emit_box (dl,
-                      gx - 0.01f * u::m,
-                      fl + 1.64f * u::m,
-                      wz - 0.03f * u::m,
-                      gx + 0.05f * u::m,
-                      fl + 2.66f * u::m,
-                      wz + 0.03f * u::m,
-                      trim_white);
           }
+          wall (last, end, sill, head);
+          dl.pop ();
         }
 
         // Front wall (+Z) piers flanking the wide roll-up bay door, plus header
         // lintel above the bay opening.
-        emit_box (dl, -hw, fl, hd - wt, -bhw, wh, hd, falu_red);
-        emit_box (dl, bhw, fl, hd - wt, hw, wh, hd, falu_red);
-        emit_box (dl, -bhw, bh, hd - wt, bhw, wh, hd, falu_red);
+        building_box (dl,
+                      -hw,
+                      fl,
+                      hd - wt,
+                      -bhw,
+                      wh,
+                      hd,
+                      falu_red,
+                      materials.boards.get ());
+        building_box (
+          dl, bhw, fl, hd - wt, hw, wh, hd, falu_red, materials.boards.get ());
+        building_box (dl,
+                      -bhw,
+                      bh,
+                      hd - wt,
+                      bhw,
+                      wh,
+                      hd,
+                      falu_red,
+                      materials.boards.get ());
 
         // White vertical corner boards & crisp bay doorway surround trim.
         for (const meters_t cx : { -hw - 0.04f * u::m, hw - 0.18f * u::m })
           for (const meters_t cz : { -hd - 0.04f * u::m, hd - 0.18f * u::m })
-            emit_box (dl,
-                      cx,
+            building_box (dl,
+                          cx,
+                          fl,
+                          cz,
+                          cx + 0.22f * u::m,
+                          wh + 0.05f * u::m,
+                          cz + 0.22f * u::m,
+                          trim_white,
+                          nullptr,
+                          0.018f * u::m);
+        building_box (dl,
+                      -bhw - 0.14f * u::m,
                       fl,
-                      cz,
-                      cx + 0.22f * u::m,
-                      wh + 0.05f * u::m,
-                      cz + 0.22f * u::m,
-                      trim_white);
-        emit_box (dl,
-                  -bhw - 0.14f * u::m,
-                  fl,
-                  hd - 0.30f * u::m,
-                  -bhw,
-                  bh + 0.12f * u::m,
-                  hd + 0.06f * u::m,
-                  trim_white);
-        emit_box (dl,
-                  bhw,
-                  fl,
-                  hd - 0.30f * u::m,
-                  bhw + 0.14f * u::m,
-                  bh + 0.12f * u::m,
-                  hd + 0.06f * u::m,
-                  trim_white);
-        emit_box (dl,
-                  -bhw - 0.14f * u::m,
-                  bh,
-                  hd - 0.30f * u::m,
-                  bhw + 0.14f * u::m,
-                  bh + 0.14f * u::m,
-                  hd + 0.08f * u::m,
-                  trim_white);
+                      hd - 0.30f * u::m,
+                      -bhw + 0.014f * u::m,
+                      bh - 0.014f * u::m,
+                      hd + 0.06f * u::m,
+                      trim_white,
+                      nullptr,
+                      0.018f * u::m);
+        building_box (dl,
+                      bhw - 0.014f * u::m,
+                      fl,
+                      hd - 0.30f * u::m,
+                      bhw + 0.14f * u::m,
+                      bh - 0.014f * u::m,
+                      hd + 0.06f * u::m,
+                      trim_white,
+                      nullptr,
+                      0.018f * u::m);
+        building_box (dl,
+                      -bhw - 0.14f * u::m,
+                      bh - 0.014f * u::m,
+                      hd - 0.30f * u::m,
+                      bhw + 0.14f * u::m,
+                      bh + 0.14f * u::m,
+                      hd + 0.08f * u::m,
+                      trim_white,
+                      nullptr,
+                      0.018f * u::m);
 
         // Safety bollards outside the doorway.
         for (const int side : { -1, 1 }) {
@@ -892,8 +1121,16 @@ namespace moppe::game {
         // Front & rear triangular gable walls up to ridge.
         dl.material (0.0f, 0.78f, 0.0f);
         const meters_t ridge_y = wh + 1.85f * u::m;
-        emit_gable_end (dl, hw, wh, ridge_y, hd - wt, hd, falu_red);
-        emit_gable_end (dl, hw, wh, ridge_y, -hd, -hd + wt, falu_red);
+        emit_gable_end (
+          dl, hw, wh, ridge_y, hd - wt, hd, falu_red, materials.boards.get ());
+        emit_gable_end (dl,
+                        hw,
+                        wh,
+                        ridge_y,
+                        -hd,
+                        -hd + wt,
+                        falu_red,
+                        materials.boards.get ());
 
         // Fire-station emblem plaque & overhead bay lamp above the bay door.
         dl.material (0.15f, 0.35f, 0.35f);
@@ -921,14 +1158,18 @@ namespace moppe::game {
                   wh + 0.80f * u::m,
                   hd + 0.14f * u::m,
                   trim_white);
-        emit_box (dl,
-                  -0.36f * u::m,
-                  wh + 0.52f * u::m,
-                  hd + 0.11f * u::m,
-                  0.36f * u::m,
-                  wh + 0.68f * u::m,
-                  hd + 0.14f * u::m,
-                  trim_white);
+        for (int side : { -1, 1 }) {
+          const auto a = side < 0 ? -0.36f * u::m : 0.11f * u::m;
+          const auto b = side < 0 ? -0.11f * u::m : 0.36f * u::m;
+          emit_box (dl,
+                    a,
+                    wh + 0.52f * u::m,
+                    hd + 0.11f * u::m,
+                    b,
+                    wh + 0.68f * u::m,
+                    hd + 0.14f * u::m,
+                    trim_white);
+        }
         emit_prism (dl,
                     m0,
                     hd + 0.16f * u::m,
@@ -986,7 +1227,47 @@ namespace moppe::game {
                          ridge_y,
                          0.16f * u::m,
                          roof_slate,
-                         trim_white);
+                         trim_white,
+                         materials.folded_sheet.get ());
+
+        // A folded eaves gutter with a downpipe against each rear corner.
+        // Leave the outlet below the shoe open against the foundation.
+        const auto gutter_y = wh - 0.17f * u::m;
+        dl.material (0.52f, 0.50f, 0.08f);
+        for (int side : { -1, 1 }) {
+          const auto outside = side * (hw + 0.55f * u::m);
+          const auto pipe = side * (hw + 0.12f * u::m), z = -hd + 0.45f * u::m;
+          building_box (dl,
+                        outside - 0.09f * u::m,
+                        gutter_y - 0.12f * u::m,
+                        -hd - 0.54f * u::m,
+                        outside + 0.09f * u::m,
+                        gutter_y,
+                        hd + 0.54f * u::m,
+                        dark_steel,
+                        nullptr,
+                        0.046f * u::m);
+          emit_cyl_y (dl,
+                      pipe,
+                      z,
+                      fl + 0.22f * u::m,
+                      gutter_y - 0.16f * u::m,
+                      0.064f * u::m,
+                      0.064f * u::m,
+                      10,
+                      dark_steel);
+          const auto a = std::min (pipe, outside), b = std::max (pipe, outside);
+          building_box (dl,
+                        a - 0.065f * u::m,
+                        gutter_y - 0.21f * u::m,
+                        z - 0.065f * u::m,
+                        b + 0.065f * u::m,
+                        gutter_y - 0.10f * u::m,
+                        z + 0.065f * u::m,
+                        dark_steel,
+                        nullptr,
+                        0.027f * u::m);
+        }
 
         // Interior rafters / tie beams.
         dl.material (0.0f, 0.82f, 0.0f);
@@ -1658,6 +1939,8 @@ namespace moppe::game {
     using namespace trailhead_render_parts;
     clear ();
     m_plan = plan;
+    if (plan.garage.valid || plan.house.valid)
+      m_materials.load (renderer, plan.garage.valid);
 
     const auto record_lit = [] (render::DrawList& dl) {
       render::DrawState solid;
@@ -1672,14 +1955,15 @@ namespace moppe::game {
       record_lit (dl);
       dl.push ();
       dl.mult (structure_frame (m_plan.garage.at, m_plan.garage.forward));
-      record_garage (dl, m_plan.garage);
+      record_garage (dl, m_plan.garage, m_materials);
       dl.pop ();
       dl.state (render::DrawState ());
       if (plan.depot.valid) {
         record_lit (dl);
-        record_depot (dl, plan.depot, m_colliders, ground);
+        record_depot (dl, plan.depot, m_materials, m_colliders, ground);
         dl.state (render::DrawState ());
       }
+      dl.batch_static_materials ();
       m_garage_mesh = renderer.create_mesh (dl);
       add_garage_colliders (m_plan.garage, m_colliders);
     }
@@ -1696,10 +1980,11 @@ namespace moppe::game {
         const model_mesh::Mesh& house_m = t == 0   ? farm_model::house
                                           : t == 1 ? farm_model::house_mid
                                                    : farm_model::house_far;
-        model_mesh::record (dl, base_m);
-        model_mesh::record (dl, house_m);
+        m_materials.record_farm (dl, base_m);
+        m_materials.record_farm (dl, house_m);
         dl.pop ();
         dl.state (render::DrawState ());
+        dl.batch_static_materials ();
         m_house_tiers[static_cast<std::size_t> (t)] = renderer.create_mesh (dl);
       }
       render::DrawList yard;

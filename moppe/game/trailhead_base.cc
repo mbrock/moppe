@@ -898,7 +898,9 @@ namespace moppe::game {
     std::cerr << "moppe: base: garage at "
               << std::lround (position_value (plan.garage.at)[0]) << ", "
               << std::lround (position_value (plan.garage.at)[2])
-              << "; runway at "
+              << "; depot at " << position_value (depot.centre)[0] << " "
+              << position_value (depot.centre)[1] << " "
+              << position_value (depot.centre)[2] << "; runway at "
               << std::lround (position_value (plan.runway.start)[0]) << ", "
               << std::lround (position_value (plan.runway.start)[2])
               << "; little house at "

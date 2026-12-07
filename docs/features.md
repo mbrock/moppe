@@ -18,6 +18,11 @@ build, test, and change the code; read this when working on a feature.
   `Space`, toggle the clam-shell payload bay doors and Canadarm with `R`, and
   descend with `Shift` (landing gear deploys automatically near the ground).
   `MOPPE_DEMO=nasa_shuttle` starts on LC-39A ready for liftoff.
+- Bay stripes are cut into the depot's concrete apron. The rescue garage
+  has recessed glazed windows, folded sheet roofing and gutters. Its siding
+  and the farms' timber, slate, shingles and stone use repeating albedo and
+  slope tiles. Both filter with distance. The tiles are authored in
+  `tools/figure/building_textures.py`.
 - Game controller: left stick drives and steers; right stick looks around
   (on foot it turns the hiker, riding, driving, or gliding it swings the
   view about the way ahead, which it comes back round to once let be and

@@ -14,6 +14,7 @@
 // Near each, where the trees allow, an old fire ring marks a good camp,
 // and a landing stage on the lake by the mill a place to fish from.
 
+#include <moppe/game/building_materials.hh>
 #include <moppe/game/game_clock.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/math.hh>
@@ -227,17 +228,16 @@ namespace moppe::game {
       meters_t detail = 0.0f * u::m;
       position_t origin {};
       meters_t reach = 0.0f * u::m;
-      // The mill's wheel, drawn in the mill's frame about its axle,
-      // turning while the mill is kept.
+      // Placement of a shared farm mesh. The wheel turns about its axle.
       std::optional<Mat4> frame;
       bool wheel = false;
       bool turning = false;
-      direction_t axis {};
     };
     position_t near_copy (const position_t& at, const position_t& camera) const;
     const render::Mesh&
     tier (const Piece& piece, meters_t distance, float focal) const;
 
+    BuildingMaterials m_materials;
     std::vector<Piece> m_pieces;
     std::vector<mov::Trunk> m_colliders;
     std::vector<position_t> m_beacons;

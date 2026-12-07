@@ -1,5 +1,5 @@
 #include <moppe/game/terrain.hh>
-#include <moppe/gfx/tga.hh>
+#include <moppe/game/tiled_texture.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/readings.hh>
@@ -9,9 +9,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
-#include <stdexcept>
-
-#include <moppe/platform/platform.hh>
 
 namespace moppe {
   namespace game {
@@ -72,24 +69,6 @@ namespace moppe {
         }
       };
 
-      render::TexturePtr load_tga (render::Renderer& r,
-                                   const std::string& rel) {
-        MOPPE_PROFILE_ZONE ("terrain.load_sward_texture");
-        tga_image::TGAImg img;
-        const std::string path = platform::asset_path (rel);
-        if (img.Load (const_cast<char*> (path.c_str ())) != IMG_OK)
-          throw std::runtime_error ("failed to load texture: " + path);
-
-        render::TextureDesc desc;
-        desc.width = img.GetWidth ();
-        desc.height = img.GetHeight ();
-        desc.format = img.GetBPP () == 32 ? render::TextureFormat::RGBA8
-                                          : render::TextureFormat::RGB8;
-        desc.filter = render::TextureFilter::Mipmap;
-        desc.wrap = render::TextureWrap::Repeat;
-        desc.max_anisotropy = 8.0f;
-        return r.create_texture (desc, img.GetImg ());
-      }
     }
 
     void Terrain::setup (render::Renderer& r,
@@ -126,7 +105,7 @@ namespace moppe {
       }
 
       if (!m_grass) {
-        m_grass = load_tga (r, "textures/grass3.tga");
+        m_grass = load_tiled_tga (r, "textures/grass3.tga");
         r.set_sward_texture (m_grass);
       }
 

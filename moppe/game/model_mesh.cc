@@ -173,10 +173,27 @@ namespace moppe::game::model_mesh {
     cache.model.reset ();
   }
 
+  void project_uv (render::DrawList& dl,
+                   const displacement_t& p,
+                   const direction_t& normal) {
+    const auto& n = direction_value (normal);
+    const auto flat = std::hypot (n[0], n[2]);
+    const direction_t across =
+      flat < 0.001f ? unit_direction (Vec3 (1, 0, 0))
+                    : unit_direction (Vec3 (n[2] / flat, 0, -n[0] / flat));
+    const direction_t up =
+      flat < 0.001f ? unit_direction (Vec3 (0, 0, 1))
+                    : unit_direction (cross (n, direction_value (across)));
+    const auto tile = displacement_value (p) / meters_value (material_repeat);
+    dl.uv (dot (direction_value (across), tile),
+           dot (direction_value (up), tile));
+  }
+
   void record (render::DrawList& dl,
                const Mesh& mesh,
                bool reversed,
-               const PaintStyle* style) {
+               const PaintStyle* style,
+               std::span<const ReliefPaint> textures) {
     ModelCache& cache = model_cache ();
     const std::lock_guard lock (cache.mutex);
     const LoadedModel& loaded =
@@ -393,6 +410,14 @@ namespace moppe::game::model_mesh {
       }
     }
 
+    std::vector<const render::Texture*> tiles;
+    if (!textures.empty ()) {
+      dl.set_texture (nullptr);
+      tiles.resize (loaded.paints.size ());
+      for (const auto& [paint, tile] : textures)
+        tiles.at (paint) = tile;
+    }
+    const render::Texture* bound = nullptr;
     for (const bool clear : { false, true }) {
       if (clear && !has_glass)
         break;
@@ -408,6 +433,12 @@ namespace moppe::game::model_mesh {
           throw std::out_of_range ("model triangle paint index out of range");
         if (has_glass && see_through (p) != clear)
           continue;
+        if (!tiles.empty () && bound != tiles[p]) {
+          dl.end ();
+          bound = tiles[p];
+          dl.set_texture (bound, true);
+          dl.begin (render::Prim::Triangles);
+        }
         dl.lit (unlits[p].numerical_value_in (one) == 0);
         const proportion_t transmission = transmissions[p];
         if (!resolved.empty ()) {
@@ -439,7 +470,13 @@ namespace moppe::game::model_mesh {
                                        ? -normals[v].numerical_value_in (one)
                                        : normals[v].numerical_value_in (one)));
           dl.occlusion (aos[v]);
-          if (film_uvs && wears) {
+          if (bound) {
+            project_uv (
+              dl,
+              displacement (positions[v].numerical_value_ref_in (u::m)),
+              unit_direction (normals[v].numerical_value_ref_in (one)));
+            dl.worn (-1.0f);
+          } else if (film_uvs && wears) {
             const auto& uv = (*film_uvs)[v].numerical_value_ref_in (u::m);
             dl.uv (uv[0], uv[1]);
             dl.worn ((*wears)[v].numerical_value_in (one));
@@ -452,6 +489,8 @@ namespace moppe::game::model_mesh {
       }
       dl.end ();
     }
+    if (!tiles.empty ())
+      dl.set_texture (nullptr);
     dl.state (before);
     dl.lit (true);
     dl.plain ();

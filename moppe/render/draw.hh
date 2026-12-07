@@ -76,7 +76,8 @@ namespace moppe {
       // Baked ambient visibility on material vertices: 1 fully open to
       // indirect sky light (the default), 0 deep in a crevice.
       void occlusion (proportion_t visibility);
-      void set_texture (const Texture* t);
+      // Relief tiles store a grey albedo in R and two signed slopes in GB.
+      void set_texture (const Texture* t, bool relief = false);
       // What subsequent lit vertices are made of; plain () goes back to
       // the draw list's own shading.
       void material (float metallic,
@@ -135,6 +136,10 @@ namespace moppe {
       // apply; adjacent compatible runs coalesce.
       void append (const DrawList& baked);
 
+      // For retained solids whose surfaces own their depth. Group opaque
+      // triangles by material, preserving the order of deferred glass.
+      void batch_static_materials ();
+
       // -- results -----------------------------------------------------
       const std::vector<Vertex>& vertices () const {
         return m_vertices;
@@ -173,6 +178,7 @@ namespace moppe {
       uint8_t m_occlusion = 0;
       Surface m_surface;
       const Texture* m_texture;
+      bool m_relief = false;
       DrawState m_state;
 
       Prim m_prim;

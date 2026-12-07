@@ -1,0 +1,75 @@
+"""Bake the 2.4 metre repeating albedo and slope tiles used on built structures.
+
+Run with uv run --with numpy --with pillow tools/figure/building_textures.py.
+The red channel tints the material paint. Green and blue hold slopes.
+Linear-light mipmaps filter fine laps, seams and grain.
+"""
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+OUT = Path(__file__).resolve().parents[2] / "textures"
+SIZE = 256
+v, u = (np.indices((SIZE, SIZE)) + 0.5) / SIZE
+rng = np.random.default_rng(8145)
+
+
+def noise(nx, ny, x=u, y=v):
+    grid = rng.uniform(-1, 1, (ny, nx))
+    ix, iy = np.floor(x * nx).astype(int), np.floor(y * ny).astype(int)
+    fx, fy = (x * nx) % 1, (y * ny) % 1
+    fx, fy = fx*fx*(3 - 2*fx), fy*fy*(3 - 2*fy)
+    def row(j):
+        return ((1 - fx) * grid[j % ny, ix % nx] +
+                fx * grid[j % ny, (ix + 1) % nx])
+    return row(iy) * (1 - fy) + row(iy + 1) * fy
+
+
+def save(name, value, height):
+    # Green and blue carry signed slopes. Encode them through sRGB so
+    # decoding and ordinary linear-light mip filtering average the slopes.
+    def slope(axis):
+        delta = np.roll(height, -1, axis) - np.roll(height, 1, axis)
+        linear = np.clip(0.5 + delta * SIZE / (2 * 2.4 * 3), 0, 1)
+        return 255 * np.where(linear < 0.0031308, 12.92 * linear,
+                              1.055 * linear**(1 / 2.4) - 0.055)
+    rgb = np.stack((value, slope(1), slope(0)), axis=-1)
+    image = Image.fromarray(np.uint8(np.clip(np.rint(rgb), 0, 255)))
+    image.save(OUT / (name + ".tga"))
+
+
+# Saw marks and fibres wander along the board. The edge of the lap stays
+# straight, and the pigment varies separately on each board.
+warp = u + 0.006 * noise(5, 3) + 0.003 * noise(13, 5)
+grain = 8 * noise(89, 5, warp) + 5 * noise(123, 13, warp)
+boards = rng.uniform(-9, 9, 8)[(u * 8).astype(int)]
+edge = (u * 8) % 1
+save("sawn-boards", 230 + boards + grain + 5 * noise(32, 3) -
+     36 * np.exp(-edge * 16) + 9 * np.exp(-(1-edge) * 12),
+     0.011 * edge - 0.005 * np.exp(-edge*18) + grain*0.00009)
+
+for name, across, courses in (("roof-slate", 7, 8), ("roof-shingle", 12, 9)):
+    # Break bond with a periodic row offset; stagger the irregular butt edges.
+    row = (v * courses).astype(int)
+    offsets = rng.uniform(-0.15, 0.15, courses) + (np.arange(courses) % 2)*0.5
+    x = u * across + offsets[row]
+    col = np.floor(x).astype(int) % across
+    tile = rng.uniform(-13, 13, (courses, across))[row, col]
+    edge = (v * courses) % 1
+    joint = x % 1
+    surface = grain if name == "roof-shingle" else 8*noise(35, 40)
+    save(name, 225 + tile + surface + 5*noise(8, 11) -
+         52*np.exp(-edge*11) - 25*np.exp(-joint*20) +
+         10*np.exp(-(1-edge)*16),
+         0.016*(1-edge) - 0.005*np.exp(-joint*20) + surface*0.00012)
+
+# The folded edge of each pan is narrow and less weathered. Keep the
+# deposit beside it broad enough to read when the seam itself disappears.
+seam = (u*4) % 1
+save("folded-sheet", 235 + 5*noise(8, 4) + 3*noise(38, 6) -
+     42*np.exp(-seam*28) + 17*np.exp(-(1-seam)*55),
+     0.030 * np.exp(-(np.minimum(seam, 1-seam)/0.042)**2))
+save("aggregate", 232 + 9*noise(7, 8) + 9*noise(28, 27) +
+     13*noise(114, 118) + rng.uniform(-7, 7, u.shape),
+     0.003*noise(75, 96) + 0.002*noise(29, 24))
