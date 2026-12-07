@@ -12,6 +12,8 @@
 (define-quantity-kind :area :dimension ((:length 2)))
 (define-quantity-kind :elevation-rate
   :dimension ((:length 1) (:duration -1)))
+(define-quantity-kind :diffusivity
+  :dimension ((:length 2) (:duration -1)))
 
 (define-unit :julian-year :reference :second :magnitude 31557600
   :quantity-kind :duration)
@@ -19,8 +21,11 @@
 (define-quantity :surface-elevation :kind :length :character :point)
 (define-quantity :grid-spacing :kind :length)
 (define-quantity :sediment-depth :kind :length)
+(define-quantity :ice-thickness :kind :length)
 (define-quantity :drainage-area :kind :area)
 (define-quantity :elevation-rate :kind :elevation-rate)
+(define-quantity :mass-balance-gradient :kind :frequency)
+(define-quantity :ice-diffusivity :kind :diffusivity)
 (define-quantity :terrain-grade :kind :dimensionless)
 (define-quantity :scaling-exponent :kind :dimensionless)
 (define-quantity :creep-multiplier :kind :dimensionless)
@@ -52,22 +57,78 @@
                     (:z :quantity :creep-multiplier :unit :one))))) ; w = lith_mobility_on / melt flag
 
   (defparameter *orogeny-lith*
-    '((lith-a :vec4)    ; bit-cast uint enabled, unconformity_base, shale_thick, trans
-      (lith-b :vec4)    ; bedding_wl, bedding_contrast, limestone_k, shale_k
-      (lith-c :vec4)    ; gneiss_k, granite_k, cover_scale, limestone_thick
-      (fold-0 :vec4) (fold-1 :vec4) (fold-2 :vec4)
-      (fold-3 :vec4) (fold-4 :vec4) (fold-5 :vec4)
-      (f0-line :vec4) (f0-shape :vec4) (f0-warp-a :vec4) (f0-warp-b :vec4) (f0-mod :vec4)
-      (f1-line :vec4) (f1-shape :vec4) (f1-warp-a :vec4) (f1-warp-b :vec4) (f1-mod :vec4)
-      (f2-line :vec4) (f2-shape :vec4) (f2-warp-a :vec4) (f2-warp-b :vec4) (f2-mod :vec4)))
+    `((lith-a :vec4    ; bit-cast uint enabled, unconformity_base, shale_thick, trans
+       :components ((:y :quantity :surface-elevation :unit :metre)
+                    (:z :quantity :sediment-depth :unit :metre)
+                    (:w :quantity :grid-spacing :unit :metre)))
+      (lith-b :vec4    ; bedding_wl, bedding_contrast, limestone_k, shale_k
+       :components ((:x :quantity :grid-spacing :unit :metre)
+                    (:y :quantity :proportion :unit :one)
+                    (:z :quantity :proportion :unit :one)
+                    (:w :quantity :proportion :unit :one)))
+      (lith-c :vec4    ; gneiss_k, granite_k, cover_scale, limestone_thick
+       :components ((:x :quantity :proportion :unit :one)
+                    (:y :quantity :proportion :unit :one)
+                    (:z :quantity :sediment-depth :unit :metre)
+                    (:w :quantity :sediment-depth :unit :metre)))
+      ,@(loop for k from 0 below 6
+              for fold = (intern (format nil "FOLD-~D" k))
+              collect `(,fold :vec4
+                        :components ((:z :quantity :sediment-depth :unit :metre)
+                                     (:w :quantity :angle :unit :radian))))
+      ,@(loop for k from 0 below 3
+              for line = (intern (format nil "F~D-LINE" k))
+              for shape = (intern (format nil "F~D-SHAPE" k))
+              for warp-a = (intern (format nil "F~D-WARP-A" k))
+              for warp-b = (intern (format nil "F~D-WARP-B" k))
+              for modv = (intern (format nil "F~D-MOD" k))
+              append
+              `((,line :vec4
+                 :components ((:z :quantity :angle :unit :radian)
+                              (:w :quantity :grid-spacing :unit :metre)))
+                (,shape :vec4
+                 :components ((:x :quantity :grid-spacing :unit :metre)
+                              (:y :quantity :proportion :unit :one)
+                              (:z :quantity :angle :unit :radian)
+                              (:w :quantity :angle :unit :radian)))
+                (,warp-a :vec4
+                 :components ((:z :quantity :angle :unit :radian)
+                              (:w :quantity :proportion :unit :one)))
+                (,warp-b :vec4
+                 :components ((:z :quantity :angle :unit :radian)
+                              (:w :quantity :angle :unit :radian)))
+                (,modv :vec4
+                 :components ((:z :quantity :proportion :unit :one)))))))
 
   (defparameter *orogeny-ice*
     '((ice-dims :vec4)    ; bit-cast uints: fine_w, fine_h, coarse_w, coarse_h
-      (ice-grid :vec4)    ; dx_fine, dz_fine, dx_coarse, dz_coarse
-      (ice-clim :vec4)    ; sea, ela_base, aspect_shift, gamma_mb
-      (ice-flow :vec4)    ; dt_ice, d_cap, a_def, a_slide
-      (ice-erode :vec4)   ; k_g, dt_geol, till_share, rem_uplift_dt
-      (ice-misc :vec4)))) ; max_till, b_acc_max, b_abl_max, pass_mode
+      (ice-grid :vec4     ; dx_fine, dz_fine, dx_coarse, dz_coarse
+       :components ((:x :quantity :grid-spacing :unit :metre)
+                    (:y :quantity :grid-spacing :unit :metre)
+                    (:z :quantity :grid-spacing :unit :metre)
+                    (:w :quantity :grid-spacing :unit :metre)))
+      (ice-clim :vec4     ; sea, ela_base, aspect_shift, gamma_mb
+       :components ((:x :quantity :surface-elevation :unit :metre)
+                    (:y :quantity :surface-elevation :unit :metre)
+                    (:z :quantity :grid-spacing :unit :metre)
+                    (:w :quantity :mass-balance-gradient
+                        :unit ((:julian-year -1)))))
+      (ice-flow :vec4     ; dt_ice, d_cap, a_def, a_slide
+       :components ((:x :quantity :duration :unit :julian-year)
+                    (:y :quantity :ice-diffusivity
+                        :unit ((:metre 2) (:julian-year -1)))))
+      (ice-erode :vec4    ; k_g, dt_geol, till_share, rem_uplift_dt
+       :components ((:x :quantity :elevation-rate
+                        :unit ((:metre 1) (:julian-year -1)))
+                    (:y :quantity :duration :unit :julian-year)
+                    (:z :quantity :proportion :unit :one)
+                    (:w :quantity :duration :unit :julian-year)))
+      (ice-misc :vec4     ; max_till, b_acc_max, b_abl_max, pass_mode
+       :components ((:x :quantity :sediment-depth :unit :metre)
+                    (:y :quantity :elevation-rate
+                        :unit ((:metre 1) (:julian-year -1)))
+                    (:z :quantity :elevation-rate
+                        :unit ((:metre 1) (:julian-year -1))))))))
 
 (define-shader-struct orogeny-budget
   (exported :float :quantity :sediment-depth :unit :metre)
@@ -824,35 +885,44 @@
 
 (define-shader-function eval-fissure-family (u v line shape warp-a warp-b modv)
   (let* ((two-pi 6.2831853071795864769)
-         (wa (det-sin (+ (* two-pi (+ (* (swizzle warp-a :x) u)
-                                      (* (swizzle warp-a :y) v)))
-                         (swizzle warp-a :z))))
-         (wb (det-sin (+ (* two-pi (+ (* (swizzle warp-b :x) u)
-                                      (* (swizzle warp-b :y) v)))
-                         (swizzle warp-b :z))))
-         (phase (+ (+ (+ (* two-pi (+ (* (swizzle line :x) u)
-                                      (* (swizzle line :y) v)))
-                         (swizzle line :z))
-                      (* (swizzle shape :z) wa))
-                   (* (swizzle shape :w) wb)))
+         (raw-line (representation line))
+         (raw-warp-a (representation warp-a))
+         (raw-warp-b (representation warp-b))
+         (raw-modv (representation modv))
+         (wa (det-sin (+ (* two-pi (+ (* (swizzle raw-warp-a :x) u)
+                                      (* (swizzle raw-warp-a :y) v)))
+                         (representation (swizzle warp-a :z)))))
+         (wb (det-sin (+ (* two-pi (+ (* (swizzle raw-warp-b :x) u)
+                                      (* (swizzle raw-warp-b :y) v)))
+                         (representation (swizzle warp-b :z)))))
+         (phase (+ (+ (+ (* two-pi (+ (* (swizzle raw-line :x) u)
+                                      (* (swizzle raw-line :y) v)))
+                         (representation (swizzle line :z)))
+                      (* (representation (swizzle shape :z)) wa))
+                   (* (representation (swizzle shape :w)) wb)))
          (cycles (/ phase two-pi))
          (frac (- cycles (floor cycles)))
-         (dist-m (* (min frac (- 1.0 frac)) (swizzle line :w)))
-         (core-band (det-smoothstep (swizzle shape :x) 0.0 dist-m))
-         (sag-band (det-smoothstep (* 2.1 (swizzle shape :x)) 0.0 dist-m))
-         (mod-a (+ 0.5 (* 0.5 (det-cos (+ (* two-pi (+ (* (swizzle modv :x) u)
-                                                       (* (swizzle modv :y) v)))
-                                          (swizzle warp-b :w))))))
-         (mod-b (+ 0.5 (* 0.5 (det-cos (+ (* two-pi (+ (+ (* (* 2.0 (swizzle modv :x)) u)
-                                                          (* (* 2.0 (swizzle modv :y)) v))
+         (dist-m (* (assume-quantity (min frac (- 1.0 frac)) :unit :one)
+                    (swizzle line :w)))
+         (zero-m (quantity 0.0 :quantity :grid-spacing :unit :metre))
+         (core-band (representation
+                     (det-smoothstep (swizzle shape :x) zero-m dist-m)))
+         (sag-band (representation
+                    (det-smoothstep (* 2.1 (swizzle shape :x)) zero-m dist-m)))
+         (mod-a (+ 0.5 (* 0.5 (det-cos (+ (* two-pi (+ (* (swizzle raw-modv :x) u)
+                                                       (* (swizzle raw-modv :y) v)))
+                                          (representation (swizzle warp-b :w)))))))
+         (mod-b (+ 0.5 (* 0.5 (det-cos (+ (* two-pi (+ (+ (* (* 2.0 (swizzle raw-modv :x)) u)
+                                                          (* (* 2.0 (swizzle raw-modv :y)) v))
                                                        0.37))
-                                          (swizzle warp-a :z))))))
+                                          (representation (swizzle warp-a :z)))))))
          (strike (+ (* 0.65 mod-a) (* 0.35 mod-b)))
-         (continuity (- 1.0 (* (swizzle warp-a :w) (- 1.0 (* strike strike)))))
+         (continuity (- 1.0 (* (representation (swizzle warp-a :w))
+                               (- 1.0 (* strike strike)))))
          (core (* (* core-band core-band) continuity))
          (sag (* (* sag-band sag-band) continuity)))
-    (vec2 (+ 1.0 (* (- (swizzle shape :y) 1.0) core))
-          (* (swizzle modv :z) sag))))
+    (vec2 (+ 1.0 (* (- (representation (swizzle shape :y)) 1.0) core))
+          (* (representation (swizzle modv :z)) sag))))
 
 (define-shader-abstraction sample-fissure-from-uniforms (u v)
   `(let* ((e0 (eval-fissure-family ,u ,v f0-line f0-shape f0-warp-a f0-warp-b f0-mod))
@@ -864,60 +934,106 @@
 
 (define-shader-abstraction sample-erodibility-from-uniforms
     (u v z-rock cover fissure-boost)
-  `(if (= (bit-cast :uint (swizzle lith-a :x)) (uint 0))
+  `(if (= (bit-cast :uint (swizzle (representation lith-a) :x)) (uint 0))
        1.0
        (let* ((two-pi 6.2831853071795864769)
               (w0 (* (swizzle fold-0 :z)
-                     (det-cos (+ (* two-pi (+ (* (swizzle fold-0 :x) ,u)
-                                              (* (swizzle fold-0 :y) ,v)))
-                                 (swizzle fold-0 :w)))))
+                     (assume-quantity
+                      (det-cos (+ (* two-pi (+ (* (swizzle (representation fold-0) :x) ,u)
+                                               (* (swizzle (representation fold-0) :y) ,v)))
+                                  (representation (swizzle fold-0 :w))))
+                      :unit :one)))
               (w1 (* (swizzle fold-1 :z)
-                     (det-cos (+ (* two-pi (+ (* (swizzle fold-1 :x) ,u)
-                                              (* (swizzle fold-1 :y) ,v)))
-                                 (swizzle fold-1 :w)))))
+                     (assume-quantity
+                      (det-cos (+ (* two-pi (+ (* (swizzle (representation fold-1) :x) ,u)
+                                               (* (swizzle (representation fold-1) :y) ,v)))
+                                  (representation (swizzle fold-1 :w))))
+                      :unit :one)))
               (w2 (* (swizzle fold-2 :z)
-                     (det-cos (+ (* two-pi (+ (* (swizzle fold-2 :x) ,u)
-                                              (* (swizzle fold-2 :y) ,v)))
-                                 (swizzle fold-2 :w)))))
+                     (assume-quantity
+                      (det-cos (+ (* two-pi (+ (* (swizzle (representation fold-2) :x) ,u)
+                                               (* (swizzle (representation fold-2) :y) ,v)))
+                                  (representation (swizzle fold-2 :w))))
+                      :unit :one)))
               (w3 (* (swizzle fold-3 :z)
-                     (det-cos (+ (* two-pi (+ (* (swizzle fold-3 :x) ,u)
-                                              (* (swizzle fold-3 :y) ,v)))
-                                 (swizzle fold-3 :w)))))
+                     (assume-quantity
+                      (det-cos (+ (* two-pi (+ (* (swizzle (representation fold-3) :x) ,u)
+                                               (* (swizzle (representation fold-3) :y) ,v)))
+                                  (representation (swizzle fold-3 :w))))
+                      :unit :one)))
               (w4 (* (swizzle fold-4 :z)
-                     (det-cos (+ (* two-pi (+ (* (swizzle fold-4 :x) ,u)
-                                              (* (swizzle fold-4 :y) ,v)))
-                                 (swizzle fold-4 :w)))))
+                     (assume-quantity
+                      (det-cos (+ (* two-pi (+ (* (swizzle (representation fold-4) :x) ,u)
+                                               (* (swizzle (representation fold-4) :y) ,v)))
+                                  (representation (swizzle fold-4 :w))))
+                      :unit :one)))
               (w5 (* (swizzle fold-5 :z)
-                     (det-cos (+ (* two-pi (+ (* (swizzle fold-5 :x) ,u)
-                                              (* (swizzle fold-5 :y) ,v)))
-                                 (swizzle fold-5 :w)))))
-              (dome0 (+ (+ (+ (+ 0.0 w0) w1) w2) w3))
+                     (assume-quantity
+                      (det-cos (+ (* two-pi (+ (* (swizzle (representation fold-5) :x) ,u)
+                                               (* (swizzle (representation fold-5) :y) ,v)))
+                                  (representation (swizzle fold-5 :w))))
+                      :unit :one)))
+              (zero-sed (quantity 0.0 :quantity :sediment-depth :unit :metre))
+              (dome0 (+ (+ (+ (+ zero-sed w0) w1) w2) w3))
               (sum (+ (+ dome0 w4) w5))
-              (dome (det-smoothstep 6.0 38.0 dome0))
-              (unconf (+ (swizzle lith-a :y) sum))
-              (above-unconf (- ,z-rock unconf))
-              (above-shale (- above-unconf (swizzle lith-a :z)))
-              (trans (swizzle lith-a :w))
-              (above-basement (det-smoothstep (- 0.0 trans) trans above-unconf))
-              (raw-limestone (det-smoothstep (- 0.0 trans) trans above-shale))
+              (dome (representation
+                     (det-smoothstep
+                      (quantity 6.0 :quantity :sediment-depth :unit :metre)
+                      (quantity 38.0 :quantity :sediment-depth :unit :metre)
+                      dome0)))
+              (unconf (+ (swizzle lith-a :y)
+                         (assume-quantity (representation sum)
+                                          :quantity :surface-elevation
+                                          :unit :metre :character :difference)))
+              (above-unconf (- (assume-quantity ,z-rock
+                                                :quantity :surface-elevation
+                                                :unit :metre)
+                               unconf))
+              (above-shale (- (assume-quantity (representation above-unconf)
+                                               :quantity :sediment-depth
+                                               :unit :metre)
+                              (swizzle lith-a :z)))
+              (trans (assume-quantity (representation (swizzle lith-a :w))
+                                      :quantity :sediment-depth :unit :metre))
+              (neg-trans (- zero-sed trans))
+              (above-basement
+                (representation
+                 (det-smoothstep
+                  neg-trans trans
+                  (assume-quantity (representation above-unconf)
+                                   :quantity :sediment-depth :unit :metre))))
+              (raw-limestone (representation
+                              (det-smoothstep neg-trans trans above-shale)))
               (limestone-thick (swizzle lith-c :w))
-              (nappe-share (if (> limestone-thick 0.0)
-                               (det-smoothstep (- 0.0 trans) trans
-                                               (- above-shale limestone-thick))
+              (nappe-share (if (> limestone-thick zero-sed)
+                               (representation
+                                (det-smoothstep neg-trans trans
+                                                (- above-shale limestone-thick)))
                                0.0))
               (limestone-share (max 0.0 (- raw-limestone nappe-share)))
               (basement-share (min 1.0 (+ (- 1.0 above-basement) nappe-share)))
               (shale-share (max 0.0 (- above-basement raw-limestone)))
-              (bedding (+ 1.0 (* (swizzle lith-b :y)
-                                 (det-sin (/ (* two-pi (max 0.0 above-shale))
-                                             (swizzle lith-b :x))))))
-              (basement-k (det-mix (swizzle lith-c :x) (swizzle lith-c :y) dome))
-              (limestone-k (* (swizzle lith-b :z) bedding))
+              (bedding (+ 1.0 (* (representation (swizzle lith-b :y))
+                                 (det-sin
+                                  (representation
+                                   (interpret
+                                    (/ (* two-pi (max zero-sed above-shale))
+                                       (swizzle lith-b :x))
+                                    :unit :one))))))
+              (basement-k (det-mix (representation (swizzle lith-c :x))
+                                   (representation (swizzle lith-c :y))
+                                   dome))
+              (limestone-k (* (representation (swizzle lith-b :z)) bedding))
               (stratum-k (+ (+ (* basement-share basement-k)
-                               (* shale-share (swizzle lith-b :w)))
+                               (* shale-share (representation (swizzle lith-b :w))))
                             (* limestone-share limestone-k)))
               (bedrock-k (* stratum-k ,fissure-boost))
-              (cover-blend (det-smoothstep 0.0 (swizzle lith-c :z) ,cover)))
+              (cover-blend
+                (representation
+                 (det-smoothstep zero-sed (swizzle lith-c :z)
+                                 (assume-quantity ,cover
+                                                  :quantity :sediment-depth
+                                                  :unit :metre)))))
          (det-mix bedrock-k (max bedrock-k 1.0) cover-blend))))
 
 ;;; -- 19. incise & 20. transport -------------------------------------------
@@ -957,7 +1073,7 @@
              (exponent (swizzle model-b :x))
              (channel-area (swizzle model-b :y))
              (concentration (swizzle model-b :z))
-             (lith-on (/= (bit-cast :uint (swizzle lith-a :x)) (uint 0)))
+             (lith-on (/= (bit-cast :uint (swizzle (representation lith-a) :x)) (uint 0)))
              (start-off (buffer-element meta (+ (meta-start-base) lvl)))
              (i0 (swizzle (buffer-element ends (+ start-off tid)) :y)))
         (let-vars ((i i0))
@@ -1083,7 +1199,7 @@
              (height-n (bit-cast :uint (swizzle grid :y)))
              (uplift-dt (swizzle spacing :w))
              (max-deposit (swizzle model-b :w))
-             (lith-on (/= (bit-cast :uint (swizzle lith-a :x)) (uint 0)))
+             (lith-on (/= (bit-cast :uint (swizzle (representation lith-a) :x)) (uint 0)))
              (glacial-melt (> (swizzle (representation creep-p) :w) 0.5))
              (start-off (buffer-element meta (+ (meta-start-base) lvl)))
              (chain (buffer-element ends (+ start-off tid)))
@@ -1226,9 +1342,10 @@
          (height-n (bit-cast :uint (swizzle grid :y)))
          (count (bit-cast :uint (swizzle grid :z)))
          (rem-uplift-dt (swizzle model-a :x))
-         (lith-on (/= (bit-cast :uint (swizzle lith-a :x)) (uint 0))))
+         (lith-on (/= (bit-cast :uint (swizzle (representation lith-a) :x)) (uint 0))))
     (when (< i count)
-      (if (and lith-on (> (swizzle lith-c :w) 0.0))
+      (if (and lith-on (> (swizzle lith-c :w)
+                          (quantity 0.0 :quantity :sediment-depth :unit :metre)))
           (let* ((hi (buffer-element h i))
                  (u (/ (float (rem i width)) (float width)))
                  (v (/ (float (/ i width)) (float height-n)))
@@ -1346,21 +1463,38 @@
 (define-shader-function sia-face-flux
     (ha hb sa sb sa-m sa-p sb-m sb-p d-main d-cross d-cap a-def a-slide)
   (let* ((hf (* 0.5 (+ ha hb)))
-         (has-ice (if (>= sa sb) (> ha 1.0e-3) (> hb 1.0e-3))))
+         (min-ice (quantity 1.0e-3 :quantity :ice-thickness :unit :metre))
+         (zero-q (quantity 0.0 :quantity :ice-diffusivity
+                               :unit ((:metre 2) (:julian-year -1))))
+         (has-ice (if (>= sa sb) (> ha min-ice) (> hb min-ice))))
     (if (not has-ice)
-        0.0
-        (let* ((dh-main (/ (- sb sa) d-main))
-               (dh-cross (/ (* 0.25 (+ (- sa-p sa-m) (- sb-p sb-m))) d-cross))
-               (s (min 1.0 (sqrt (+ (* dh-main dh-main) (* dh-cross dh-cross)))))
-               (warm (* (det-smoothstep 22.0 90.0 hf)
-                        (det-smoothstep 1.4 9.0 (* hf s))))
-               (hf2 (* hf hf))
-               (hf3 (* hf2 hf))
+        zero-q
+        (let* ((dh-main (interpret (/ (- sb sa) d-main) :unit :one))
+               (dh-cross
+                 (interpret (/ (* 0.25 (+ (- sa-p sa-m) (- sb-p sb-m))) d-cross)
+                            :unit :one))
+               (s (min (quantity 1.0 :unit :one)
+                       (sqrt (+ (* dh-main dh-main) (* dh-cross dh-cross)))))
+               (warm (* (det-smoothstep
+                         (quantity 22.0 :quantity :ice-thickness :unit :metre)
+                         (quantity 90.0 :quantity :ice-thickness :unit :metre)
+                         hf)
+                        (det-smoothstep
+                         (quantity 1.4 :quantity :ice-thickness :unit :metre)
+                         (quantity 9.0 :quantity :ice-thickness :unit :metre)
+                         (* hf s))))
+               (hf-raw (representation hf))
+               (s-raw (representation s))
+               (hf2 (* hf-raw hf-raw))
+               (hf3 (* hf2 hf-raw))
                (hf5 (* hf3 hf2))
-               (raw-d (+ (* (* a-def hf5) (* s s))
-                         (* (* (* a-slide warm) hf3) s)))
+               (raw-d (assume-quantity
+                       (+ (* (* a-def hf5) (* s-raw s-raw))
+                          (* (* (* a-slide (representation warm)) hf3) s-raw))
+                       :quantity :ice-diffusivity
+                       :unit ((:metre 2) (:julian-year -1))))
                (eff-d (min d-cap raw-d)))
-          (* (- 0.0 eff-d) dh-main)))))
+          (* (- zero-q eff-d) dh-main)))))
 
 (define-shader orogeny-ice-downsample-compute
     (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
@@ -1398,8 +1532,10 @@
     (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
      :inputs ((gid :uvec3 :built-in :global-invocation-id))
      :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
-                 (g-z :storage-buffer :binding 1 :element :float)
+                 (g-z :storage-buffer :binding 1 :element :float
+                      :element-quantity :surface-elevation :element-unit :metre)
                  (g-ela :storage-buffer :binding 2 :element :float
+                        :element-quantity :surface-elevation :element-unit :metre
                         :access :read-write)))
   (let* ((c (swizzle gid :x))
          (gx (bit-cast :uint (swizzle ice-dims :z)))
@@ -1414,14 +1550,23 @@
              (i-xp (periodic-neighbor c (int 1) (int 0) gx gz))
              (i-zm (periodic-neighbor c (int 0) (int -1) gx gz))
              (i-zp (periodic-neighbor c (int 0) (int 1) gx gz))
-             (dz-dx (/ (- (buffer-element g-z i-xp) (buffer-element g-z i-xm))
-                       (* 2.0 dx-c)))
-             (dz-dz (/ (- (buffer-element g-z i-zp) (buffer-element g-z i-zm))
-                       (* 2.0 dz-c)))
-             (inv-n (/ 1.0 (sqrt (+ 1.0 (+ (* dz-dx dz-dx) (* dz-dz dz-dz))))))
-             (warm-aspect (+ (* -0.50 (* (- 0.0 dz-dx) inv-n))
-                             (* 0.8660254 (* (- 0.0 dz-dz) inv-n)))))
-        (set-buffer-element g-ela c (+ ela-base (* aspect-shift warm-aspect)))))))
+             (dz-dx (interpret
+                     (/ (- (buffer-element g-z i-xp) (buffer-element g-z i-xm))
+                        (* 2.0 dx-c))
+                     :unit :one))
+             (dz-dz (interpret
+                     (/ (- (buffer-element g-z i-zp) (buffer-element g-z i-zm))
+                        (* 2.0 dz-c))
+                     :unit :one))
+             (one-u (quantity 1.0 :unit :one))
+             (zero-u (quantity 0.0 :unit :one))
+             (inv-n (/ one-u (sqrt (+ one-u (+ (* dz-dx dz-dx) (* dz-dz dz-dz))))))
+             (warm-aspect (+ (* -0.50 (* (- zero-u dz-dx) inv-n))
+                             (* 0.8660254 (* (- zero-u dz-dz) inv-n))))
+             (shift (assume-quantity (representation (* aspect-shift warm-aspect))
+                                     :quantity :surface-elevation
+                                     :unit :metre :character :difference)))
+        (set-buffer-element g-ela c (+ ela-base shift))))))
 
 (define-shader-program orogeny-ice-ela
   :compute orogeny-ice-ela-compute)
@@ -1430,10 +1575,14 @@
     (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
      :inputs ((gid :uvec3 :built-in :global-invocation-id))
      :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
-                 (g-z :storage-buffer :binding 1 :element :float)
-                 (g-ela :storage-buffer :binding 2 :element :float)
-                 (h-in :storage-buffer :binding 3 :element :float)
+                 (g-z :storage-buffer :binding 1 :element :float
+                      :element-quantity :surface-elevation :element-unit :metre)
+                 (g-ela :storage-buffer :binding 2 :element :float
+                        :element-quantity :surface-elevation :element-unit :metre)
+                 (h-in :storage-buffer :binding 3 :element :float
+                       :element-quantity :ice-thickness :element-unit :metre)
                  (h-out :storage-buffer :binding 4 :element :float
+                        :element-quantity :ice-thickness :element-unit :metre
                         :access :read-write)))
   (let* ((c (swizzle gid :x))
          (gx (bit-cast :uint (swizzle ice-dims :z)))
@@ -1446,17 +1595,32 @@
              (gamma-mb (swizzle ice-clim :w))
              (dt-ice (swizzle ice-flow :x))
              (d-cap (swizzle ice-flow :y))
-             (a-def (swizzle ice-flow :z))
-             (a-slide (swizzle ice-flow :w))
+             (a-def (swizzle (representation ice-flow) :z))
+             (a-slide (swizzle (representation ice-flow) :w))
              (b-acc-max (swizzle ice-misc :y))
              (b-abl-max (swizzle ice-misc :z))
+             (zero-ice (quantity 0.0 :quantity :ice-thickness :unit :metre))
+             (zero-dh (quantity 0.0 :quantity :surface-elevation
+                                    :unit :metre :character :difference))
+             (zero-rate (quantity 0.0 :quantity :elevation-rate
+                                      :unit ((:metre 1) (:julian-year -1))))
              (zc (buffer-element g-z c))
              (hc (buffer-element h-in c))
              (ela (buffer-element g-ela c))
-             (h-clim (+ zc (* 0.25 hc)))
-             (b0 (clamp (* gamma-mb (- h-clim ela)) (- 0.0 b-abl-max) b-acc-max))
-             (h-float (* 1.12 (max 0.0 (- sea zc))))
-             (b (if (and (< zc sea) (< hc h-float)) -25.0 b0))
+             (h-clim (+ zc (assume-quantity (representation (* 0.25 hc))
+                                            :quantity :surface-elevation
+                                            :unit :metre :character :difference)))
+             (b0 (clamp (interpret (* gamma-mb (- h-clim ela))
+                                   :quantity :elevation-rate
+                                   :unit ((:metre 1) (:julian-year -1)))
+                        (- zero-rate b-abl-max) b-acc-max))
+             (h-float (assume-quantity
+                       (representation (* 1.12 (max zero-dh (- sea zc))))
+                       :quantity :ice-thickness :unit :metre))
+             (b (if (and (< zc sea) (< hc h-float))
+                    (quantity -25.0 :quantity :elevation-rate
+                                    :unit ((:metre 1) (:julian-year -1)))
+                    b0))
              (i-xm (periodic-neighbor c (int -1) (int 0) gx gz))
              (i-xp (periodic-neighbor c (int 1) (int 0) gx gz))
              (i-zm (periodic-neighbor c (int 0) (int -1) gx gz))
@@ -1469,15 +1633,41 @@
              (h-xp (buffer-element h-in i-xp))
              (h-zm (buffer-element h-in i-zm))
              (h-zp (buffer-element h-in i-zp))
-             (sc (+ zc hc))
-             (s-xm (+ (buffer-element g-z i-xm) h-xm))
-             (s-xp (+ (buffer-element g-z i-xp) h-xp))
-             (s-zm (+ (buffer-element g-z i-zm) h-zm))
-             (s-zp (+ (buffer-element g-z i-zp) h-zp))
-             (s-xm-zm (+ (buffer-element g-z i-xm-zm) (buffer-element h-in i-xm-zm)))
-             (s-xm-zp (+ (buffer-element g-z i-xm-zp) (buffer-element h-in i-xm-zp)))
-             (s-xp-zm (+ (buffer-element g-z i-xp-zm) (buffer-element h-in i-xp-zm)))
-             (s-xp-zp (+ (buffer-element g-z i-xp-zp) (buffer-element h-in i-xp-zp)))
+             (sc (+ zc (assume-quantity (representation hc)
+                                        :quantity :surface-elevation
+                                        :unit :metre :character :difference)))
+             (s-xm (+ (buffer-element g-z i-xm)
+                      (assume-quantity (representation h-xm)
+                                       :quantity :surface-elevation
+                                       :unit :metre :character :difference)))
+             (s-xp (+ (buffer-element g-z i-xp)
+                      (assume-quantity (representation h-xp)
+                                       :quantity :surface-elevation
+                                       :unit :metre :character :difference)))
+             (s-zm (+ (buffer-element g-z i-zm)
+                      (assume-quantity (representation h-zm)
+                                       :quantity :surface-elevation
+                                       :unit :metre :character :difference)))
+             (s-zp (+ (buffer-element g-z i-zp)
+                      (assume-quantity (representation h-zp)
+                                       :quantity :surface-elevation
+                                       :unit :metre :character :difference)))
+             (s-xm-zm (+ (buffer-element g-z i-xm-zm)
+                         (assume-quantity (representation (buffer-element h-in i-xm-zm))
+                                          :quantity :surface-elevation
+                                          :unit :metre :character :difference)))
+             (s-xm-zp (+ (buffer-element g-z i-xm-zp)
+                         (assume-quantity (representation (buffer-element h-in i-xm-zp))
+                                          :quantity :surface-elevation
+                                          :unit :metre :character :difference)))
+             (s-xp-zm (+ (buffer-element g-z i-xp-zm)
+                         (assume-quantity (representation (buffer-element h-in i-xp-zm))
+                                          :quantity :surface-elevation
+                                          :unit :metre :character :difference)))
+             (s-xp-zp (+ (buffer-element g-z i-xp-zp)
+                         (assume-quantity (representation (buffer-element h-in i-xp-zp))
+                                          :quantity :surface-elevation
+                                          :unit :metre :character :difference)))
              (qx-r (sia-face-flux hc h-xp sc s-xp s-zm s-zp s-xp-zm s-xp-zp
                                   dx-c dz-c d-cap a-def a-slide))
              (qx-l (sia-face-flux h-xm hc s-xm sc s-xm-zm s-xm-zp s-zm s-zp
@@ -1486,8 +1676,12 @@
                                   dz-c dx-c d-cap a-def a-slide))
              (qz-u (sia-face-flux h-zm hc s-zm sc s-xm-zm s-xp-zm s-xm s-xp
                                   dz-c dx-c d-cap a-def a-slide))
-             (div-q (+ (/ (- qx-r qx-l) dx-c) (/ (- qz-d qz-u) dz-c))))
-        (set-buffer-element h-out c (max 0.0 (+ hc (* dt-ice (- b div-q)))))))))
+             (div-q (interpret (+ (/ (- qx-r qx-l) dx-c) (/ (- qz-d qz-u) dz-c))
+                               :quantity :elevation-rate
+                               :unit ((:metre 1) (:julian-year -1))))
+             (dh-step (interpret (* dt-ice (- b div-q))
+                                 :quantity :ice-thickness :unit :metre)))
+        (set-buffer-element h-out c (max zero-ice (+ hc dh-step)))))))
 
 (define-shader-program orogeny-ice-step
   :compute orogeny-ice-step-compute)
@@ -1496,9 +1690,12 @@
     (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
      :inputs ((gid :uvec3 :built-in :global-invocation-id))
      :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
-                 (g-z :storage-buffer :binding 1 :element :float)
-                 (g-ela :storage-buffer :binding 2 :element :float)
-                 (g-h :storage-buffer :binding 3 :element :float)
+                 (g-z :storage-buffer :binding 1 :element :float
+                      :element-quantity :surface-elevation :element-unit :metre)
+                 (g-ela :storage-buffer :binding 2 :element :float
+                        :element-quantity :surface-elevation :element-unit :metre)
+                 (g-h :storage-buffer :binding 3 :element :float
+                      :element-quantity :ice-thickness :element-unit :metre)
                  (g-surf :storage-buffer :binding 4 :element :vec4
                          :access :read-write)
                  (g-vel :storage-buffer :binding 5 :element :vec4
@@ -1514,29 +1711,80 @@
              (gamma-mb (swizzle ice-clim :w))
              (b-acc-max (swizzle ice-misc :y))
              (b-abl-max (swizzle ice-misc :z))
+             (zero-rate (quantity 0.0 :quantity :elevation-rate
+                                      :unit ((:metre 1) (:julian-year -1))))
              (zc (buffer-element g-z c))
              (hc (buffer-element g-h c))
              (ela (buffer-element g-ela c))
-             (sc (+ zc hc))
+             (sc (+ zc (assume-quantity (representation hc)
+                                        :quantity :surface-elevation
+                                        :unit :metre :character :difference)))
              (i-xm (periodic-neighbor c (int -1) (int 0) gx gz))
              (i-xp (periodic-neighbor c (int 1) (int 0) gx gz))
              (i-zm (periodic-neighbor c (int 0) (int -1) gx gz))
              (i-zp (periodic-neighbor c (int 0) (int 1) gx gz))
-             (s-xm (+ (buffer-element g-z i-xm) (buffer-element g-h i-xm)))
-             (s-xp (+ (buffer-element g-z i-xp) (buffer-element g-h i-xp)))
-             (s-zm (+ (buffer-element g-z i-zm) (buffer-element g-h i-zm)))
-             (s-zp (+ (buffer-element g-z i-zp) (buffer-element g-h i-zp)))
-             (dhx (/ (- s-xp s-xm) (* 2.0 dx-c)))
-             (dhz (/ (- s-zp s-zm) (* 2.0 dz-c)))
+             (s-xm (+ (buffer-element g-z i-xm)
+                      (assume-quantity (representation (buffer-element g-h i-xm))
+                                       :quantity :surface-elevation
+                                       :unit :metre :character :difference)))
+             (s-xp (+ (buffer-element g-z i-xp)
+                      (assume-quantity (representation (buffer-element g-h i-xp))
+                                       :quantity :surface-elevation
+                                       :unit :metre :character :difference)))
+             (s-zm (+ (buffer-element g-z i-zm)
+                      (assume-quantity (representation (buffer-element g-h i-zm))
+                                       :quantity :surface-elevation
+                                       :unit :metre :character :difference)))
+             (s-zp (+ (buffer-element g-z i-zp)
+                      (assume-quantity (representation (buffer-element g-h i-zp))
+                                       :quantity :surface-elevation
+                                       :unit :metre :character :difference)))
+             (dhx (representation (interpret (/ (- s-xp s-xm) (* 2.0 dx-c))
+                                             :unit :one)))
+             (dhz (representation (interpret (/ (- s-zp s-zm) (* 2.0 dz-c))
+                                             :unit :one)))
              (grad (sqrt (+ (* dhx dhx) (* dhz dhz))))
              (s-h (min 0.65 grad))
-             (ice-cov (det-smoothstep 2.0 20.0 hc))
-             (b-now (clamp (* gamma-mb (- (+ zc (* 0.25 hc)) ela))
-                           (- 0.0 b-abl-max) b-acc-max))
-             (ablation-w (det-smoothstep -0.1 -2.2 b-now))
-             (margin-w (- 1.0 (det-smoothstep 5.0 40.0 hc)))
-             (melt-on (det-smoothstep 0.0 -0.4 b-now))
-             (dep-frac (if (< zc (- sea 40.0))
+             (ice-cov (representation
+                       (det-smoothstep
+                        (quantity 2.0 :quantity :ice-thickness :unit :metre)
+                        (quantity 20.0 :quantity :ice-thickness :unit :metre)
+                        hc)))
+             (b-now (clamp (interpret
+                            (* gamma-mb
+                               (- (+ zc (assume-quantity
+                                         (representation (* 0.25 hc))
+                                         :quantity :surface-elevation
+                                         :unit :metre :character :difference))
+                                  ela))
+                            :quantity :elevation-rate
+                            :unit ((:metre 1) (:julian-year -1)))
+                           (- zero-rate b-abl-max) b-acc-max))
+             (ablation-w
+               (representation
+                (det-smoothstep
+                 (quantity -0.1 :quantity :elevation-rate
+                                :unit ((:metre 1) (:julian-year -1)))
+                 (quantity -2.2 :quantity :elevation-rate
+                                :unit ((:metre 1) (:julian-year -1)))
+                 b-now)))
+             (margin-w (- 1.0
+                          (representation
+                           (det-smoothstep
+                            (quantity 5.0 :quantity :ice-thickness :unit :metre)
+                            (quantity 40.0 :quantity :ice-thickness :unit :metre)
+                            hc))))
+             (melt-on
+               (representation
+                (det-smoothstep
+                 zero-rate
+                 (quantity -0.4 :quantity :elevation-rate
+                                :unit ((:metre 1) (:julian-year -1)))
+                 b-now)))
+             (dep-frac (if (< zc (- sea (quantity 40.0
+                                                  :quantity :surface-elevation
+                                                  :unit :metre
+                                                  :character :difference)))
                            0.0
                            (clamp (+ (* 0.12 ablation-w)
                                      (* (* 0.18 margin-w) melt-on))
@@ -1549,9 +1797,14 @@
              (w-pz (max 0.0 uz))
              (w-mz (max 0.0 (- 0.0 uz)))
              (w-sum (max 1.0e-8 (+ (+ (+ w-px w-mx) w-pz) w-mz)))
-             (move (* (det-smoothstep 2.0 22.0 hc) 0.72))
+             (move (* (representation
+                       (det-smoothstep
+                        (quantity 2.0 :quantity :ice-thickness :unit :metre)
+                        (quantity 22.0 :quantity :ice-thickness :unit :metre)
+                        hc))
+                      0.72))
              (scale (/ move w-sum)))
-        (set-buffer-element g-surf c (vec4 sc s-h ice-cov dep-frac))
+        (set-buffer-element g-surf c (vec4 (representation sc) s-h ice-cov dep-frac))
         (set-buffer-element g-vel c
                             (vec4 (* w-px scale) (* w-mx scale)
                                   (* w-pz scale) (* w-mz scale)))))))
@@ -1590,12 +1843,16 @@
                  (lith :uniform-block :binding 1 :members #.*orogeny-lith*)
                  (g-surf :storage-buffer :binding 2 :element :vec4)
                  (ocean :storage-buffer :binding 3 :element :uint)
-                 (uplift :storage-buffer :binding 4 :element :float)
+                 (uplift :storage-buffer :binding 4 :element :float
+                         :element-quantity :elevation-rate
+                         :element-unit ((:metre 1) (:julian-year -1)))
                  (h :storage-buffer :binding 5 :element :float
+                    :element-quantity :surface-elevation :element-unit :metre
                     :access :read-write)
                  (material :storage-buffer :binding 6 :element :vec4
                            :access :read-write)
                  (g-cut :storage-buffer :binding 7 :element :float
+                        :element-quantity :sediment-depth :element-unit :metre
                         :access :read-write)
                  (g-weight :storage-buffer :binding 8 :element :float
                            :access :read-write)))
@@ -1626,8 +1883,10 @@
              (s10 (buffer-element g-surf (+ (* iz0 gx) ix1)))
              (s01 (buffer-element g-surf (+ (* iz1 gx) ix0)))
              (s11 (buffer-element g-surf (+ (* iz1 gx) ix1)))
-             (h-surf (det-mix (det-mix (swizzle s00 :x) (swizzle s10 :x) tx)
-                              (det-mix (swizzle s01 :x) (swizzle s11 :x) tx) tz))
+             (h-surf (assume-quantity
+                      (det-mix (det-mix (swizzle s00 :x) (swizzle s10 :x) tx)
+                               (det-mix (swizzle s01 :x) (swizzle s11 :x) tx) tz)
+                      :quantity :surface-elevation :unit :metre))
              (s-fine (det-mix (det-mix (swizzle s00 :y) (swizzle s10 :y) tx)
                               (det-mix (swizzle s01 :y) (swizzle s11 :y) tx) tz))
              (ice-cov (det-mix (det-mix (swizzle s00 :z) (swizzle s10 :z) tx)
@@ -1637,45 +1896,95 @@
              (k-g (swizzle ice-erode :x))
              (dt-geol (swizzle ice-erode :y))
              (rem-uplift-dt (swizzle ice-erode :w))
-             (lith-on (/= (bit-cast :uint (swizzle lith-a :x)) (uint 0)))
+             (lith-on (/= (bit-cast :uint (swizzle (representation lith-a) :x))
+                          (uint 0)))
              (hi (buffer-element h i))
              (m (buffer-element material i))
              (is-oc (cell-is-ocean ocean i))
-             (h-fine (* (max 0.0 (- h-surf hi)) ice-cov))
-             (tau (* h-fine s-fine))
-             (w-warm (* (det-smoothstep 20.0 85.0 h-fine)
+             (zero-dh (quantity 0.0 :quantity :surface-elevation
+                                    :unit :metre :character :difference))
+             (h-fine (assume-quantity
+                      (representation
+                       (* (max zero-dh (- h-surf hi))
+                          (assume-quantity ice-cov :unit :one)))
+                      :quantity :ice-thickness :unit :metre))
+             (tau (* (representation h-fine) s-fine))
+             (w-warm (* (representation
+                         (det-smoothstep
+                          (quantity 20.0 :quantity :ice-thickness :unit :metre)
+                          (quantity 85.0 :quantity :ice-thickness :unit :metre)
+                          h-fine))
                         (det-smoothstep 1.5 9.0 tau)))
              (glac-k (if (and lith-on (and (> w-warm 0.0) (not is-oc)))
                          (let* ((u (/ (float fx) (float fine-w)))
                                 (v (/ (float fz) (float fine-h)))
                                 (fis (sample-fissure-from-uniforms u v))
-                                (eff-u (* (buffer-element uplift i) (swizzle fis :y)))
+                                (eff-u (* (buffer-element uplift i)
+                                          (assume-quantity (swizzle fis :y)
+                                                           :unit :one)))
                                 (cover (swizzle m :x))
-                                (z-rock (+ (- hi cover) (* rem-uplift-dt eff-u)))
+                                (z-rock (+ (- hi
+                                              (assume-quantity
+                                               cover
+                                               :quantity :surface-elevation
+                                               :unit :metre
+                                               :character :difference))
+                                           (interpret (* rem-uplift-dt eff-u)
+                                                      :quantity :surface-elevation
+                                                      :unit :metre
+                                                      :character :difference)))
                                 (rk (sample-erodibility-from-uniforms
-                                     u v z-rock cover (swizzle fis :x))))
+                                     u v (representation z-rock) cover
+                                     (swizzle fis :x))))
                            (clamp (sqrt (max 0.0 rk)) 0.55 1.60))
                          1.0))
+             (zero-sed (quantity 0.0 :quantity :sediment-depth :unit :metre))
              (cut (if (and (not is-oc)
-                           (and (>= hi (- sea 160.0))
+                           (and (>= hi (- sea (quantity 160.0
+                                                        :quantity :surface-elevation
+                                                        :unit :metre
+                                                        :character :difference)))
                                 (and (> w-warm 0.0) (> tau 1.0e-6))))
-                      (let* ((rate (* (* (* k-g glac-k) w-warm)
-                                      (det-pow (/ tau 14.0) 1.35))))
-                        (min (* rate dt-geol) (* 0.30 h-fine)))
-                      0.0))
-             (post-h (- hi cut))
-             (trough-w (* (det-smoothstep 32.0 100.0 h-fine) w-warm))
+                      (let* ((rate (* (* (* k-g (assume-quantity glac-k :unit :one))
+                                         (assume-quantity w-warm :unit :one))
+                                      (assume-quantity (det-pow (/ tau 14.0) 1.35)
+                                                       :unit :one)))
+                             (cut-m (interpret (* rate dt-geol)
+                                               :quantity :sediment-depth
+                                               :unit :metre))
+                             (cap-m (assume-quantity (representation (* 0.30 h-fine))
+                                                     :quantity :sediment-depth
+                                                     :unit :metre)))
+                        (min cut-m cap-m))
+                      zero-sed))
+             (post-h (- hi (assume-quantity (representation cut)
+                                            :quantity :surface-elevation
+                                            :unit :metre :character :difference)))
+             (trough-w (* (representation
+                           (det-smoothstep
+                            (quantity 32.0 :quantity :ice-thickness :unit :metre)
+                            (quantity 100.0 :quantity :ice-thickness :unit :metre)
+                            h-fine))
+                          w-warm))
              (weight (if (> trough-w 0.0)
                          trough-w
                          (if (and (not is-oc)
-                                  (and (< h-fine 12.0) (> post-h (- ela-base 80.0))))
+                                  (and (< h-fine
+                                          (quantity 12.0 :quantity :ice-thickness
+                                                         :unit :metre))
+                                       (> post-h
+                                          (- ela-base
+                                             (quantity 80.0
+                                                       :quantity :surface-elevation
+                                                       :unit :metre
+                                                       :character :difference)))))
                              -1.0
                              0.0))))
         (set-buffer-element h i post-h)
         (set-buffer-element
          material i
-         (vec4 (max 0.0 (- (swizzle m :x) cut))
-               (+ (swizzle m :y) cut)
+         (vec4 (max 0.0 (- (swizzle m :x) (representation cut)))
+               (+ (swizzle m :y) (representation cut))
                (swizzle m :z)
                (swizzle m :w)))
         (set-buffer-element g-cut i cut)
@@ -1688,10 +1997,13 @@
     (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
      :inputs ((gid :uvec3 :built-in :global-invocation-id))
      :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
-                 (g-cut :storage-buffer :binding 1 :element :float)
+                 (g-cut :storage-buffer :binding 1 :element :float
+                        :element-quantity :sediment-depth :element-unit :metre)
                  (g-debris :storage-buffer :binding 2 :element :float
+                           :element-quantity :sediment-depth :element-unit :metre
                            :access :read-write)
                  (g-dep :storage-buffer :binding 3 :element :float
+                        :element-quantity :sediment-depth :element-unit :metre
                         :access :read-write)))
   (let* ((c (swizzle gid :x))
          (fine-w (bit-cast :uint (swizzle ice-dims :x)))
@@ -1705,8 +2017,10 @@
              (cx (rem c gx))
              (cz (/ c gx))
              (till-share (swizzle ice-erode :z))
-             (scale (/ till-share (float (* bx bz)))))
-        (let-vars ((sum 0.0) (dz-i (uint 0)))
+             (scale (/ till-share
+                       (assume-quantity (float (* bx bz)) :unit :one)))
+             (zero-sed (quantity 0.0 :quantity :sediment-depth :unit :metre)))
+        (let-vars ((sum zero-sed) (dz-i (uint 0)))
           (while (< dz-i bz)
             (let* ((row (+ (* (+ (* cz bz) dz-i) fine-w) (* cx bx))))
               (let-vars ((dx-i (uint 0)))
@@ -1714,8 +2028,10 @@
                   (set-var sum (+ sum (buffer-element g-cut (+ row dx-i))))
                   (set-var dx-i (+ dx-i (uint 1))))))
             (set-var dz-i (+ dz-i (uint 1))))
-          (set-buffer-element g-debris c (* sum scale))
-          (set-buffer-element g-dep c 0.0))))))
+          (set-buffer-element g-debris c
+                              (interpret (* sum scale)
+                                         :quantity :sediment-depth :unit :metre))
+          (set-buffer-element g-dep c zero-sed))))))
 
 (define-shader-program orogeny-ice-debris-gather
   :compute orogeny-ice-debris-gather-compute)
@@ -1726,10 +2042,13 @@
      :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
                  (g-surf :storage-buffer :binding 1 :element :vec4)
                  (g-vel :storage-buffer :binding 2 :element :vec4)
-                 (debris-in :storage-buffer :binding 3 :element :float)
+                 (debris-in :storage-buffer :binding 3 :element :float
+                            :element-quantity :sediment-depth :element-unit :metre)
                  (debris-out :storage-buffer :binding 4 :element :float
+                             :element-quantity :sediment-depth :element-unit :metre
                              :access :read-write)
                  (g-dep :storage-buffer :binding 5 :element :float
+                        :element-quantity :sediment-depth :element-unit :metre
                         :access :read-write)))
   (let* ((c (swizzle gid :x))
          (gx (bit-cast :uint (swizzle ice-dims :z)))
@@ -1737,27 +2056,39 @@
          (coarse-n (* gx gz)))
     (when (< c coarse-n)
       (let* ((max-till (swizzle ice-misc :x))
+             (zero-sed (quantity 0.0 :quantity :sediment-depth :unit :metre))
              (i-xm (periodic-neighbor c (int -1) (int 0) gx gz))
              (i-xp (periodic-neighbor c (int 1) (int 0) gx gz))
              (i-zm (periodic-neighbor c (int 0) (int -1) gx gz))
              (i-zp (periodic-neighbor c (int 0) (int 1) gx gz))
              (dc (buffer-element debris-in c))
              (vc (buffer-element g-vel c))
-             (out-f (+ (+ (+ (swizzle vc :x) (swizzle vc :y))
-                          (swizzle vc :z))
-                       (swizzle vc :w)))
+             (out-f (assume-quantity
+                     (+ (+ (+ (swizzle vc :x) (swizzle vc :y))
+                           (swizzle vc :z))
+                        (swizzle vc :w))
+                     :unit :one))
              (inflow (+ (+ (+ (* (buffer-element debris-in i-xm)
-                                 (swizzle (buffer-element g-vel i-xm) :x))
+                                 (assume-quantity
+                                  (swizzle (buffer-element g-vel i-xm) :x)
+                                  :unit :one))
                               (* (buffer-element debris-in i-xp)
-                                 (swizzle (buffer-element g-vel i-xp) :y)))
+                                 (assume-quantity
+                                  (swizzle (buffer-element g-vel i-xp) :y)
+                                  :unit :one)))
                            (* (buffer-element debris-in i-zm)
-                              (swizzle (buffer-element g-vel i-zm) :z)))
+                              (assume-quantity
+                               (swizzle (buffer-element g-vel i-zm) :z)
+                               :unit :one)))
                         (* (buffer-element debris-in i-zp)
-                           (swizzle (buffer-element g-vel i-zp) :w))))
+                           (assume-quantity
+                            (swizzle (buffer-element g-vel i-zp) :w)
+                            :unit :one))))
              (adv (+ (- dc (* dc out-f)) inflow))
              (dep-c (buffer-element g-dep c))
-             (dep-f (swizzle (buffer-element g-surf c) :w))
-             (room (max 0.0 (- max-till dep-c)))
+             (dep-f (assume-quantity (swizzle (buffer-element g-surf c) :w)
+                                     :unit :one))
+             (room (max zero-sed (- max-till dep-c)))
              (dep-now (min (* adv dep-f) room)))
         (set-buffer-element g-dep c (+ dep-c dep-now))
         (set-buffer-element debris-out c (- adv dep-now))))))
@@ -1771,13 +2102,16 @@
      :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
                  (g-dep :storage-buffer :binding 1 :element :float)
                  (g-debris :storage-buffer :binding 2 :element :float)
-                 (g-cut :storage-buffer :binding 3 :element :float)
+                 (g-cut :storage-buffer :binding 3 :element :float
+                        :element-quantity :sediment-depth :element-unit :metre)
                  (ocean :storage-buffer :binding 4 :element :uint)
                  (h :storage-buffer :binding 5 :element :float
+                    :element-quantity :surface-elevation :element-unit :metre
                     :access :read-write)
                  (material :storage-buffer :binding 6 :element :vec4
                            :access :read-write)
                  (g-melt :storage-buffer :binding 7 :element :float
+                         :element-quantity :sediment-depth :element-unit :metre
                          :access :read-write)))
   (let* ((i (swizzle gid :x))
          (fine-w (bit-cast :uint (swizzle ice-dims :x)))
@@ -1790,24 +2124,41 @@
              (fz (/ i fine-w))
              (sea (swizzle ice-clim :x))
              (till-share (swizzle ice-erode :z))
-             (dep-fine (sample-coarse-bilinear-float g-dep fx fz fine-w fine-h gx gz))
-             (rem-fine (sample-coarse-bilinear-float g-debris fx fz fine-w fine-h gx gz))
+             (zero-sed (quantity 0.0 :quantity :sediment-depth :unit :metre))
+             (dep-fine (assume-quantity
+                        (sample-coarse-bilinear-float g-dep fx fz fine-w fine-h gx gz)
+                        :quantity :sediment-depth :unit :metre))
+             (rem-fine (assume-quantity
+                        (sample-coarse-bilinear-float g-debris fx fz fine-w fine-h gx gz)
+                        :quantity :sediment-depth :unit :metre))
              (hi (buffer-element h i))
              (is-oc (cell-is-ocean ocean i))
              (dep-applied (if is-oc
-                              (min dep-fine (max 0.0 (- sea hi)))
+                              (min dep-fine
+                                   (max zero-sed
+                                        (assume-quantity
+                                         (representation (- sea hi))
+                                         :quantity :sediment-depth :unit :metre)))
                               dep-fine))
              (dep-overflow (- dep-fine dep-applied))
-             (melt (+ (+ (* (- 1.0 till-share) (buffer-element g-cut i))
+             (melt (+ (+ (interpret
+                          (* (- (quantity 1.0 :quantity :proportion :unit :one)
+                                till-share)
+                             (buffer-element g-cut i))
+                          :quantity :sediment-depth :unit :metre)
                          rem-fine)
                       dep-overflow))
              (m (buffer-element material i)))
-        (set-buffer-element h i (+ hi dep-applied))
+        (set-buffer-element h i
+                            (+ hi (assume-quantity (representation dep-applied)
+                                                   :quantity :surface-elevation
+                                                   :unit :metre
+                                                   :character :difference)))
         (set-buffer-element
          material i
-         (vec4 (+ (swizzle m :x) dep-applied)
+         (vec4 (+ (swizzle m :x) (representation dep-applied))
                (swizzle m :y)
-               (+ (swizzle m :z) dep-applied)
+               (+ (swizzle m :z) (representation dep-applied))
                (swizzle m :w)))
         (set-buffer-element g-melt i melt)))))
 
@@ -1822,26 +2173,37 @@
               (dh (- hj ,hi))
               (mj (buffer-element ,g-weight j))
               (d-sq (* ,d-m ,d-m))
+              (zero-dh (quantity 0.0 :quantity :surface-elevation
+                                     :unit :metre :character :difference))
               (change
                (if ,periglacial
                    (if (and (or (< ,mi -0.5) (< mj -0.5))
                             (and (> ,hi ,sea) (> hj ,sea)))
-                       (* (* (min 0.045 (/ 40.0 d-sq))
-                             (det-smoothstep 0.35 0.78 (/ (abs dh) ,d-m)))
+                       (* (* (min (quantity 0.045 :unit :one)
+                                  (/ (quantity 40.0 :unit ((:metre 2))) d-sq))
+                             (det-smoothstep
+                              (quantity 0.35 :unit :one)
+                              (quantity 0.78 :unit :one)
+                              (/ (abs dh) ,d-m)))
                           dh)
-                       0.0)
-                   (* (* (min 0.11 (/ 135.0 d-sq))
-                         (* 0.5 (+ (max 0.0 ,mi) (max 0.0 mj))))
+                       zero-dh)
+                   (* (* (min (quantity 0.11 :unit :one)
+                              (/ (quantity 135.0 :unit ((:metre 2))) d-sq))
+                         (assume-quantity
+                          (* 0.5 (+ (max 0.0 ,mi) (max 0.0 mj)))
+                          :unit :one))
                       dh))))
-         (set-var cut (+ cut (max 0.0 (- 0.0 change))))
-         (set-var fill (+ fill (max 0.0 change)))))))
+         (set-var cut (+ cut (max zero-dh (- zero-dh change))))
+         (set-var fill (+ fill (max zero-dh change)))))))
 
 (define-shader orogeny-ice-smooth-compute
     (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
      :inputs ((gid :uvec3 :built-in :global-invocation-id))
      :resources ((ice :uniform-block :binding 0 :members #.*orogeny-ice*)
-                 (h-in :storage-buffer :binding 1 :element :float)
+                 (h-in :storage-buffer :binding 1 :element :float
+                       :element-quantity :surface-elevation :element-unit :metre)
                  (h-out :storage-buffer :binding 2 :element :float
+                        :element-quantity :surface-elevation :element-unit :metre
                         :access :read-write)
                  (ocean :storage-buffer :binding 3 :element :uint)
                  (material :storage-buffer :binding 4 :element :vec4
@@ -1854,11 +2216,14 @@
          (dx-m (swizzle ice-grid :x))
          (dz-m (swizzle ice-grid :y))
          (sea (swizzle ice-clim :x))
-         (periglacial (> (swizzle ice-misc :w) 0.5)))
+         (periglacial (> (swizzle (representation ice-misc) :w) 0.5)))
     (when (< i count)
       (let* ((hi (buffer-element h-in i))
              (mi (buffer-element g-weight i)))
-        (let-vars ((cut 0.0) (fill 0.0))
+        (let-vars ((cut (quantity 0.0 :quantity :surface-elevation
+                                      :unit :metre :character :difference))
+                   (fill (quantity 0.0 :quantity :surface-elevation
+                                       :unit :metre :character :difference)))
           (when (not (cell-is-ocean ocean i))
             (ice-smooth-neighbor-step 1 0 dx-m i fine-w fine-h hi h-in ocean
                                       g-weight mi sea periglacial)
@@ -1872,9 +2237,10 @@
           (let* ((m (buffer-element material i)))
             (set-buffer-element
              material i
-             (vec4 (+ (max 0.0 (- (swizzle m :x) cut)) fill)
-                   (+ (swizzle m :y) cut)
-                   (+ (swizzle m :z) fill)
+             (vec4 (+ (max 0.0 (- (swizzle m :x) (representation cut)))
+                      (representation fill))
+                   (+ (swizzle m :y) (representation cut))
+                   (+ (swizzle m :z) (representation fill))
                    (swizzle m :w)))))))))
 
 (define-shader-program orogeny-ice-smooth

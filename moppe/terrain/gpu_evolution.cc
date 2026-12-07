@@ -67,26 +67,26 @@ namespace moppe::terrain {
       Lith g {};
       if (!lith.enabled)
         return g;
-      g.lith_a = { u32_bits (1u),
-                   surface_elevation_value (lith.unconformity_base),
-                   meters_value (lith.shale_thickness),
-                   meters_value (lith.transition_half_width) };
-      g.lith_b = { meters_value (lith.bedding_wavelength),
-                   lith.bedding_contrast.numerical_value_in (one),
-                   lith.limestone_erodibility.numerical_value_in (one),
-                   lith.shale_erodibility.numerical_value_in (one) };
-      g.lith_c = { lith.gneiss_erodibility.numerical_value_in (one),
-                   lith.granite_erodibility.numerical_value_in (one),
-                   meters_value (lith.cover_scale),
-                   meters_value (lith.limestone_thickness) };
+      g.set_lith_a (u32_bits (1u),
+                    lith.unconformity_base,
+                    lith.shale_thickness,
+                    lith.transition_half_width);
+      g.set_lith_b (lith.bedding_wavelength,
+                    lith.bedding_contrast,
+                    lith.limestone_erodibility,
+                    lith.shale_erodibility);
+      g.set_lith_c (lith.gneiss_erodibility,
+                    lith.granite_erodibility,
+                    lith.cover_scale,
+                    lith.limestone_thickness);
       std::array<PackedVec4*, 6> folds { &g.fold_0, &g.fold_1, &g.fold_2,
                                          &g.fold_3, &g.fold_4, &g.fold_5 };
       for (std::size_t k = 0; k < lith.fold_waves.size (); ++k) {
         const FoldWave& w = lith.fold_waves[k];
-        *folds[k] = { static_cast<float> (w.cycles_x),
-                      static_cast<float> (w.cycles_z),
-                      meters_value (w.amplitude),
-                      radians_value (w.phase) };
+        *folds[k] = Lith::pack_fold_0 (static_cast<float> (w.cycles_x),
+                                       static_cast<float> (w.cycles_z),
+                                       w.amplitude,
+                                       w.phase);
       }
       struct FissureRefs {
         PackedVec4* line;
@@ -106,26 +106,23 @@ namespace moppe::terrain {
       for (std::size_t k = 0; k < lith.fissures.size (); ++k) {
         const FissureFamily& f = lith.fissures[k];
         const FissureRefs& dst = fissures[k];
-        *dst.line = { static_cast<float> (f.cycles_x),
-                      static_cast<float> (f.cycles_z),
-                      radians_value (f.phase),
-                      meters_value (f.spacing) };
-        *dst.shape = { meters_value (f.half_width),
-                       f.boost.numerical_value_in (one),
-                       radians_value (f.warp_amplitude_a),
-                       radians_value (f.warp_amplitude_b) };
-        *dst.warp_a = { static_cast<float> (f.warp_a_x),
-                        static_cast<float> (f.warp_a_z),
-                        radians_value (f.warp_a_phase),
-                        f.modulation_depth.numerical_value_in (one) };
-        *dst.warp_b = { static_cast<float> (f.warp_b_x),
-                        static_cast<float> (f.warp_b_z),
-                        radians_value (f.warp_b_phase),
-                        radians_value (f.modulation_phase) };
-        *dst.mod = { static_cast<float> (f.modulation_x),
-                     static_cast<float> (f.modulation_z),
-                     f.uplift_suppression.numerical_value_in (one),
-                     0.0f };
+        *dst.line = Lith::pack_f0_line (static_cast<float> (f.cycles_x),
+                                        static_cast<float> (f.cycles_z),
+                                        f.phase,
+                                        f.spacing);
+        *dst.shape = Lith::pack_f0_shape (
+          f.half_width, f.boost, f.warp_amplitude_a, f.warp_amplitude_b);
+        *dst.warp_a = Lith::pack_f0_warp_a (static_cast<float> (f.warp_a_x),
+                                            static_cast<float> (f.warp_a_z),
+                                            f.warp_a_phase,
+                                            f.modulation_depth);
+        *dst.warp_b = Lith::pack_f0_warp_b (static_cast<float> (f.warp_b_x),
+                                            static_cast<float> (f.warp_b_z),
+                                            f.warp_b_phase,
+                                            f.modulation_phase);
+        *dst.mod = Lith::pack_f0_mod (static_cast<float> (f.modulation_x),
+                                      static_cast<float> (f.modulation_z),
+                                      f.uplift_suppression);
       }
       return g;
     }
@@ -406,26 +403,19 @@ namespace moppe::terrain {
                           u32_bits (std::uint32_t (d.height ())),
                           u32_bits (ice_grid.width),
                           u32_bits (ice_grid.height) };
-          ip.ice_grid = { meters_value (dx),
-                          meters_value (dz),
-                          meters_value (ice_grid.dx),
-                          meters_value (ice_grid.dz) };
-          ip.ice_clim = { surface_elevation_value (sea),
-                          surface_elevation_value (sea),
-                          meters_value (model.glaciation.aspect_ela_shift),
-                          0.0065f };
-          ip.ice_flow = { schedule.dt_ice.numerical_value_in (year),
-                          schedule.diffusivity_cap.numerical_value_in (
-                            square_metre / year),
-                          3.0e-5f,
-                          4.2e-3f };
-          ip.ice_erode = {
-            model.glaciation.erosion_rate.numerical_value_in (u::m / year),
-            step_dt.numerical_value_in (year),
-            model.glaciation.till_retention.numerical_value_in (one),
-            remaining_uplift_dt.numerical_value_in (year)
-          };
-          ip.ice_misc = { 12.0f, 1.5f, 8.0f, 0.0f };
+          ip.set_ice_grid (dx, dz, ice_grid.dx, ice_grid.dz);
+          ip.set_ice_clim (sea,
+                           sea,
+                           model.glaciation.aspect_ela_shift,
+                           0.0065f * (one / year));
+          ip.set_ice_flow (
+            schedule.dt_ice, schedule.diffusivity_cap, 3.0e-5f, 4.2e-3f);
+          ip.set_ice_erode (model.glaciation.erosion_rate,
+                            step_dt,
+                            model.glaciation.till_retention,
+                            remaining_uplift_dt);
+          ip.set_ice_misc (
+            12.0f * u::m, 1.5f * u::m / year, 8.0f * u::m / year);
 
           if (!glacial_state.relief) {
             if (!gpu.begin_frame ())
@@ -472,12 +462,16 @@ namespace moppe::terrain {
             *glacial_state.relief > 1.0f * u::m) {
           const proportion_t ela_share = glacial_ela_share (
             model.glaciation, julian_years_f64_t (elapsed_time));
-          const meters_t ela_base =
-            surface_elevation_value (sea) * u::m +
-            ela_share.numerical_value_in (one) * (*glacial_state.relief);
-          ip.ice_clim[1] = meters_value (ela_base);
+          const SurfaceElevation ela_base =
+            sea + quantity_cast<surface_elevation> (
+                    ela_share.numerical_value_in (one) * (*glacial_state.relief));
+          ip.set_ice_clim (sea,
+                           ela_base,
+                           model.glaciation.aspect_ela_shift,
+                           0.0065f * (one / year));
           IceParams ip_peri = ip;
-          ip_peri.ice_misc[3] = 1.0f;
+          ip_peri.set_ice_misc (
+            12.0f * u::m, 1.5f * u::m / year, 8.0f * u::m / year, 1.0f);
           const Transient ip_slice =
             gpu.upload (std::span<const IceParams> (&ip, 1));
           const Transient ip_peri_slice =
