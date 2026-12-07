@@ -11,11 +11,11 @@
 #include <cstdint>
 
 namespace moppe::nhal::world {
-  // The most grass tiles a window side may hold: 0.6-metre tiles over
+  // The most grass tiles a window side may hold: 0.44-metre tiles over
   // 2 x 1.7 x the requested reach.
   constexpr std::uint32_t grass_window_side = 512;
-  // A grass tile draws 1, 2, 4, 8, 16, or all 32 of its shoots.
-  constexpr std::uint32_t grass_classes = 6;
+  // A grass tile draws 1, 2, 4, 8, 16, 32, or all 64 of its shoots.
+  constexpr std::uint32_t grass_classes = 7;
   // The canopy's 16-metre patches over twice its farthest reach.
   constexpr std::uint32_t sward_window_side = 160;
   // Near-field 3D botanical wildflower window (72x72 cells of 0.65 m = ~23 m).

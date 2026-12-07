@@ -63,8 +63,9 @@ namespace moppe::nhal::world {
         !terrain.ground ())
       return {};
     Device& device = m_frame.device ();
-    constexpr float tile = 0.60f;
-    constexpr std::uint32_t shoots = 32, indices_per_shoot = 18;
+    constexpr meters_t tile_m = 0.44f * u::m;
+    const float tile = meters_value (tile_m);
+    constexpr std::uint32_t shoots = 64, indices_per_shoot = 24;
     const float reach = std::max (meters_value (m_params.reach), 1.0f) * 1.7f;
     const std::uint32_t side = std::min (
       std::uint32_t (std::ceil (2.0f * reach / tile)), grass_window_side);
@@ -80,9 +81,10 @@ namespace moppe::nhal::world {
           .usage = buffer_storage_write | buffer_indirect,
           .label = "grass draw" });
       std::vector<std::uint16_t> indices;
+      indices.reserve (shoots * indices_per_shoot);
       for (std::uint32_t shoot = 0; shoot < shoots; ++shoot)
-        for (std::uint32_t quad = 0; quad < 3; ++quad) {
-          const std::uint16_t c = std::uint16_t (shoot * 8 + quad * 2);
+        for (std::uint32_t quad = 0; quad < 4; ++quad) {
+          const std::uint16_t c = std::uint16_t (shoot * 10 + quad * 2);
           indices.insert (indices.end (),
                           { c,
                             std::uint16_t (c + 1),
