@@ -1,6 +1,7 @@
 // Generic scene and HUD drawing: sky, rain, draw lists and meshes through
 // uber pipelines, deferred glass, world-space Slug text, and HUD overlay.
 
+#include <moppe/nhal/shader_units.hh>
 #include <moppe/parallel.hh>
 #include <moppe/renderer/core/scene_pass.hh>
 
@@ -448,7 +449,8 @@ namespace moppe::nhal::core {
       device.set_pipeline (m_rain);
       device.set_buffer (0, m_frame.frame_block ());
       shaders::rain::Weather weather {};
-      weather.rain = { std::clamp (rain, 0.0f, 1.0f), float (drops), 0, 0 };
+      weather.set_rain (std::clamp (rain, 0.0f, 1.0f) * proportion[one],
+                        float (drops));
       device.set_uniforms (1, weather);
       device.draw (6, drops);
     }

@@ -1430,8 +1430,9 @@
                              (* (swizzle view-up :xyz)
                                 (swizzle looking :y)))))
          (along (max (dot ray forward) 0.01))
-         (near (representation (swizzle surface :y)))
-         (far (representation (swizzle surface :z)))
+         (near-m (swizzle surface :y))
+         (far-m (swizzle surface :z))
+         (near (representation near-m))
          (water-y (swizzle surface :x))
          (camera-depth (representation
                         (- water-y
@@ -1447,7 +1448,8 @@
                   (smoothstep 0.0 0.025 (swizzle lens-water :y))))
          (tex-uv (* uv (swizzle scene-extent :xy)))
          (z (swizzle (sample-level scene-depth nearest-clamp tex-uv 0.0) :x))
-         (distance (min 80.0 (/ (view-depth z near far) along)))
+         (distance (min 80.0
+                        (/ (representation (view-depth z near-m far-m)) along)))
          ;; One refinement of the upward exit against the local, wavy
          ;; sheet. A downward ray ends at opaque geometry (or extinction),
          ;; not at the far-plane depth of an absent surface fragment.

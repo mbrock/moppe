@@ -333,8 +333,14 @@
       (ray-forward :vec4)
       (ray-right :vec4)            ; right * tan(fov / 2) * aspect
       (ray-up :vec4)               ; up * tan(fov / 2)
-      (occlusion :vec4)            ; radius m, strength, near m, far m
-      (shafts :vec4)               ; reach m, extinction / m, steps, 0
+      (occlusion :vec4             ; radius m, strength, near m, far m
+       :components ((:x :quantity :distance :unit :metre)
+                    (:y :quantity :proportion :unit :one)
+                    (:z :quantity :distance :unit :metre)
+                    (:w :quantity :distance :unit :metre)))
+      (shafts :vec4                ; reach m, extinction / m, steps, 0
+       :components ((:x :quantity :distance :unit :metre)
+                    (:y :quantity :extinction :unit ((:metre -1)))))
       (shaft-color :vec4)          ; linear sun colour times strength
       (blur :vec4)                 ; texel step x, y; active half size zw
       (scene-extent :vec4))))      ; active/cap UV scale xy, inv cap size zw
@@ -345,11 +351,14 @@
 
 ;;; Reversed-Z perspective: near maps to 1, far to 0.
 (define-shader-function view-depth (z near far)
-  (/ (* near far) (+ (* z (- far near)) near)))
+  (let* ((z-u (assume-quantity z :unit :one)))
+    (interpret (/ (* near far) (+ (* z-u (- far near)) near))
+               :quantity :distance :unit :metre)))
 
 (define-shader-function depth-position (uv z eye forward right up near far)
   (let* ((ray (view-ray uv forward right up)))
-    (+ eye (* ray (/ (view-depth z near far) (dot ray forward))))))
+    (+ eye (* ray (/ (representation (view-depth z near far))
+                     (dot ray forward))))))
 
 (define-shader-function interleaved-noise (pixel)
   (fract (* 52.9829189 (fract (+ (* 0.06711056 (swizzle pixel :x))
@@ -373,7 +382,7 @@
           (dp (abs (- (view-depth zp near far) depth)))
           (ahead (<= dp dm))
           (at (if ahead plus-uv minus-uv))
-          (sample-z (if (> (min dm dp) radius) z (if ahead zp zm)))
+          (sample-z (if (> (min dm dp) radius-m) z (if ahead zp zm)))
           (p (depth-position at sample-z camera forward right up near far)))
      (if ahead (- p position) (- position p))))
 
@@ -415,19 +424,23 @@
                     ;; to a twelfth of the frame's height, and the obscurance
                     ;; with it.
                     (reach-up (/ (swizzle occlusion :x)
-                                 (* 2.0 depth (sqrt (dot up up)))))
-                    (radius (* (swizzle occlusion :x)
-                               (min 1.0 (/ 0.083 reach-up))))
+                                 (* 2.0 depth
+                                    (assume-quantity (sqrt (dot up up))
+                                                     :unit :one))))
+                    (radius-m (* (swizzle occlusion :x)
+                                 (min (quantity 1.0 :unit :one)
+                                      (/ (quantity 0.083 :unit :one) reach-up))))
+                    (radius (representation radius-m))
                     (dx (depth-tangent sample-uv (vec2 (swizzle blur :x) 0.0)))
                     (dy (depth-tangent sample-uv (vec2 0.0 (swizzle blur :y))))
                     (face (cross3 dx dy))
                     (normal (normalize (if (> (dot face forward) 0.0)
                                            (* -1.0 face) face)))
-                    (uv-radius (* (/ radius (* 2.0 depth))
+                    (uv-radius (* (representation (/ radius-m (* 2.0 depth)))
                                   (vec2 (/ 1.0 (sqrt (dot right right)))
                                         (/ 1.0 (sqrt (dot up up))))))
                     (jitter (interleaved-noise (swizzle pixel :xy)))
-                    (bias (+ 0.02 (* 0.002 depth)))
+                    (bias (+ 0.02 (* 0.002 (representation depth))))
                     (obscurance
                       (counted-fold (i (uint 10) total 0.0)
                         (let* ((angle (* 6.2831853
@@ -460,11 +473,13 @@
                                                        (* radius radius)
                                                        (dot to-tap to-tap))))
                                        0.0))))))
-               (clamp (- 1.0 (/ (* (swizzle occlusion :y) obscurance) 10.0))
+               (clamp (- 1.0 (/ (* (representation (swizzle occlusion :y))
+                                   obscurance)
+                                10.0))
                       0.0 1.0)))))
     ;; Carry linear depth in the green channel so the full-res bilateral
     ;; upsample reads depth alongside occlusion in one tap.
-    (set-output color (vec4 ao depth 0.0 1.0))))
+    (set-output color (vec4 ao (representation depth) 0.0 1.0))))
 
 (define-shader-program gtao
   :vertex present-vertex
@@ -492,7 +507,7 @@
            (only-where (> z 0.000001) 1.0
              (let* ((near (swizzle occlusion :z))
                     (far (swizzle occlusion :w))
-                    (centre (view-depth z near far))
+                    (centre (representation (view-depth z near far)))
                     (inv-c (/ 1.0 (max centre 0.001)))
                     (inv-half (swizzle blur :xy))
                     (half-max (- (swizzle blur :zw) (vec2 0.5 0.5)))
@@ -566,11 +581,12 @@
                                    (* (clamp sample-uv (vec2 0.0 0.0) uv-max)
                                       (swizzle scene-extent :xy)))
                            :x))
-         (depth (view-depth surface (swizzle occlusion :z)
-                            (swizzle occlusion :w)))
+         (depth (representation
+                 (view-depth surface (swizzle occlusion :z)
+                             (swizzle occlusion :w))))
          (jitter (temporal-ign (floor (swizzle pixel :xy)) temporal))
-         (steps (swizzle shafts :z))
-         (dt (/ (swizzle shafts :x) steps))
+         (steps (swizzle (representation shafts) :z))
+         (dt (/ (swizzle shafts :x) (assume-quantity steps :unit :one)))
          (sigma (swizzle shafts :y))
          (sea (swizzle relief :x))
          (land-relief (max (swizzle relief :y) 1.0))
@@ -588,9 +604,13 @@
          ;; of the light at this step reaches the eye.
          (march
            (counted-fold (i (uint steps) state
-                          (vec3 0.0 0.0 (exp (* -1.0 sigma jitter dt)))
+                          (vec3 0.0 0.0
+                                (representation
+                                 (exp (* -1.0 sigma
+                                         (assume-quantity jitter :unit :one)
+                                         dt))))
                           :until (> (swizzle state :y) 0.5))
-             (let* ((distance (* (+ (float i) jitter) dt))
+             (let* ((distance (* (+ (float i) jitter) (representation dt)))
                     (c (+ clip-eye (* clip-ray distance)))
                     (beyond (or (<= (swizzle c :w) 0.0)
                                 (< (/ (swizzle c :z) (swizzle c :w)) surface)))
@@ -602,8 +622,9 @@
                     (basin-mist (* (+ 0.42 (* weather-mist 2.2))
                                    (exp (* -1.0 (min h-norm 18.0)))))
                     (mist-density (+ 1.0 basin-mist))
-                    (step-sigma (* sigma mist-density))
-                    (fading (exp (* -1.0 step-sigma dt)))
+                    (step-sigma (* sigma
+                                   (assume-quantity mist-density :unit :one)))
+                    (fading (representation (exp (* -1.0 step-sigma dt))))
                     (lit (sun-lit-once-at shadow-map shadow-compare
                                           (+ near-eye (* near-ray distance))
                                           (+ far-eye (* far-ray distance))
@@ -612,7 +633,9 @@
                    (vec3 (+ (swizzle state :x)
                             (* lit mist-density (swizzle state :z)))
                          0.0 (* (swizzle state :z) fading))))))
-         (scatter (* (swizzle march :x) sigma dt))
+         (scatter (representation
+                   (* (assume-quantity (swizzle march :x) :unit :one)
+                      sigma dt)))
          (sun-dir (normalize (swizzle sun-direction :xyz)))
          (mu (dot ray sun-dir))
          (g1 0.64)
@@ -651,7 +674,7 @@
                                       (swizzle scene-extent :zw))
                                    0.0)
                      :x))
-         (centre (view-depth z near far))
+         (centre (representation (view-depth z near far)))
          (inv-half (swizzle blur :xy))
          (half-max (- (swizzle blur :zw) (vec2 0.5 0.5)))
          (pos (* (- (swizzle pixel :xy) (vec2 0.5 0.5)) 0.5))
@@ -717,9 +740,10 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *smear*
-    '((streak :vec4))))            ; share of a frame's motion, longest
-                                   ; streak in output pixels, most taps,
-                                   ; output pixels a tap
+    '((streak :vec4                ; share of a frame's motion, longest
+       :components ((:x :quantity :proportion :unit :one)
+                    (:y :quantity :raster-length :unit :pixel)
+                    (:w :quantity :raster-length :unit :pixel)))))) ; z = most taps
 
 (define-shader motion-blur-fragment
     (:stage :fragment
@@ -734,8 +758,9 @@
                  (linear-clamp :sampler :binding 0)))
   (let* ((scene-size (swizzle temporal :xy))
          (output-size (swizzle temporal-blend :zw))
-         (share (swizzle streak :x))
-         (longest (swizzle streak :y))
+         (share (representation (swizzle streak :x)))
+         (longest-px (swizzle streak :y))
+         (longest (representation longest-px))
          ;; The jittered scene drew what lies at uv this far over.
          (jittered (* (swizzle temporal :zw) (vec2 0.5 -0.5)))
          (centre (scene-texel (floor (* (+ uv jittered) scene-size)) 0.0 0.0
@@ -743,11 +768,15 @@
          (depth (max (swizzle (texel-load scene-depth centre) :x) 1e-7))
          (motion (* (swizzle (texel-load scene-motion centre) :xy)
                     (* output-size share)))
-         (extent (sqrt (dot motion motion)))
-         (reach (min extent longest))
-         (span (* motion (/ reach (max extent 0.0001))))
-         (taps (uint (clamp (floor (/ reach (swizzle streak :w)))
-                            0.0 (swizzle streak :z))))
+         (extent-px (assume-quantity (sqrt (dot motion motion))
+                                     :quantity :raster-length :unit :pixel))
+         (reach-px (min extent-px longest-px))
+         (reach (representation reach-px))
+         (span (* motion (/ reach (max (representation extent-px) 0.0001))))
+         (taps (uint (clamp (floor (representation
+                                    (interpret (/ reach-px (swizzle streak :w))
+                                               :unit :one)))
+                            0.0 (swizzle (representation streak) :z))))
          (offset (interleaved-noise (swizzle pixel :xy)))
          (here (swizzle (sample-level image linear-clamp uv 0.0) :rgb))
          (gathered
@@ -793,19 +822,29 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *dof*
-    '((lens :vec4)                 ; focus m, max blur px, near m, far m
-      (curve :vec4))))             ; near strength, far strength, inv w, inv h
+    '((lens :vec4                  ; focus m, max blur px, near m, far m
+       :components ((:x :quantity :distance :unit :metre)
+                    (:y :quantity :blur-radius :unit :pixel)
+                    (:z :quantity :distance :unit :metre)
+                    (:w :quantity :distance :unit :metre)))
+      (curve :vec4                 ; near strength, far strength, inv w, inv h
+       :components ((:x :quantity :proportion :unit :one)
+                    (:y :quantity :proportion :unit :one))))))
 
 (define-shader-function dof-radius-near (depth focus max-r near-s)
   (let* ((near-edge (* focus 0.68))
-         (delta (clamp (/ (- near-edge depth) (max depth 0.45)) 0.0 1.0)))
-    (* max-r near-s delta)))
+         (floor-d (quantity 0.45 :quantity :distance :unit :metre))
+         (delta (clamp (/ (- near-edge depth) (max depth floor-d))
+                       (quantity 0.0 :unit :one)
+                       (quantity 1.0 :unit :one))))
+    (interpret (* max-r near-s delta) :quantity :blur-radius :unit :pixel)))
 
 (define-shader-function dof-radius-far (depth focus max-r far-s)
   (let* ((far-edge (* focus 1.85))
          (delta (clamp (/ (- depth far-edge) (+ depth (* focus 2.6)))
-                       0.0 1.0)))
-    (* max-r far-s delta)))
+                       (quantity 0.0 :unit :one)
+                       (quantity 1.0 :unit :one))))
+    (interpret (* max-r far-s delta) :quantity :blur-radius :unit :pixel)))
 
 (define-shader depth-of-field-fragment
     (:stage :fragment
@@ -823,7 +862,7 @@
          (far-p (swizzle lens :w))
          (near-s (swizzle curve :x))
          (far-s (swizzle curve :y))
-         (inv-size (swizzle curve :zw))
+         (inv-size (swizzle (representation curve) :zw))
          (scene-size (swizzle temporal :xy))
          (jittered (* (swizzle temporal :zw) (vec2 0.5 -0.5)))
          (centre-tex (scene-texel (floor (* (+ uv jittered) scene-size))
@@ -836,19 +875,34 @@
          (c-far (dof-radius-far centre-d focus max-r far-s))
          (centre-r (max c-near c-far))
          (here (swizzle (sample-level image linear-clamp uv 0.0) :rgb))
-         (probe-r (max centre-r (min (* max-r near-s 0.55) 6.0)))
+         (cap-px (quantity 6.0 :quantity :blur-radius :unit :pixel))
+         (min-px (quantity 0.35 :quantity :blur-radius :unit :pixel))
+         (probe-r (max centre-r
+                       (min (interpret (* max-r near-s 0.55)
+                                       :quantity :blur-radius :unit :pixel)
+                            cap-px)))
          (focused
-           (only-where (and (> max-r 0.35) (> probe-r 0.35)) here
+           (only-where (and (> max-r min-px) (> probe-r min-px)) here
              (let* ((rot (* 6.2831853 (interleaved-noise (swizzle pixel :xy))))
-                    (margin (max 0.45 (* centre-d 0.08)))
+                    (margin (max (quantity 0.45 :quantity :distance :unit :metre)
+                                 (* centre-d 0.08)))
+                    (pad-px (quantity 0.35 :quantity :blur-radius :unit :pixel))
+                    (soft-hi-px (quantity 1.2 :quantity :blur-radius :unit :pixel))
+                    (far-lo-px (quantity 0.20 :quantity :blur-radius :unit :pixel))
+                    (far-hi-px (quantity 1.0 :quantity :blur-radius :unit :pixel))
+                    (near-gap (quantity 0.12 :quantity :distance :unit :metre))
                     (accum
                       (counted-fold (i (uint 16) sum (vec4 here 1.0))
                         (let* ((fi (float i))
                                (rad-n (sqrt (/ (+ fi 0.5) 16.0)))
-                               (rad-px (* rad-n probe-r))
+                               (rad-px (interpret
+                                        (* (assume-quantity rad-n :unit :one)
+                                           probe-r)
+                                        :quantity :blur-radius :unit :pixel))
                                (ang (+ rot (* fi 2.3999632)))
                                (tap-uv (clamp (+ uv (* (vec2 (cos ang) (sin ang))
-                                                       (* rad-px inv-size)))
+                                                       (* (representation rad-px)
+                                                          inv-size)))
                                               (vec2 0.0 0.0) (vec2 1.0 1.0)))
                                (tap-tex (scene-texel
                                           (floor (* (+ tap-uv jittered)
@@ -866,16 +920,29 @@
                                ;; what lies behind it; background gather only
                                ;; pulls samples behind or near the centre plane
                                ;; so sharp silhouettes stay razor-clean.
-                               (near-hit (* (step rad-px (+ t-near 0.35))
-                                            (smoothstep 0.35 1.2 t-near)
-                                            (step tap-d (- centre-d 0.12))))
-                               (far-hit (* (step rad-px (+ centre-r 0.35))
-                                           (smoothstep 0.35 1.2 centre-r)
-                                           (smoothstep (- centre-d margin)
-                                                       (+ centre-d (* 0.25 margin))
-                                                       tap-d)
-                                           (smoothstep 0.20 1.0
-                                                       (max t-far c-near))))
+                               (near-hit
+                                 (representation
+                                  (* (assume-quantity
+                                      (step (representation rad-px)
+                                            (representation (+ t-near pad-px)))
+                                      :unit :one)
+                                     (smoothstep pad-px soft-hi-px t-near)
+                                     (assume-quantity
+                                      (step (representation tap-d)
+                                            (representation (- centre-d near-gap)))
+                                      :unit :one))))
+                               (far-hit
+                                 (representation
+                                  (* (assume-quantity
+                                      (step (representation rad-px)
+                                            (representation (+ centre-r pad-px)))
+                                      :unit :one)
+                                     (smoothstep pad-px soft-hi-px centre-r)
+                                     (smoothstep (- centre-d margin)
+                                                 (+ centre-d (* 0.25 margin))
+                                                 tap-d)
+                                     (smoothstep far-lo-px far-hi-px
+                                                 (max t-far c-near)))))
                                (base-w (max (* near-hit 0.85) far-hit))
                                (tap-rgb (swizzle (sample-level image linear-clamp
                                                                tap-uv 0.0)

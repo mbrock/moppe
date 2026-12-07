@@ -43,6 +43,8 @@ namespace moppe::nhal {
       else if constexpr (name == "newton") return mp_units::si::newton;
       else if constexpr (name == "pascal") return mp_units::si::pascal;
       else if constexpr (name == "watt") return mp_units::si::watt;
+      else if constexpr (name == "pixel") return moppe::pixel;
+      else if constexpr (name == "display-point") return moppe::display_point;
       else
         static_assert (Name.view ().empty () && false,
                        "Unknown shader unit name in ShaderQuantityCodec");

@@ -1,5 +1,6 @@
 // Core post-processing: GTAO, sun shafts, motion blur, sun glare, and bloom.
 
+#include <moppe/nhal/shader_units.hh>
 #include <moppe/renderer/core/post_pass.hh>
 
 #include <algorithm>
@@ -144,10 +145,8 @@ namespace moppe::nhal::core {
     Device& device = m_frame.device ();
     shaders::gtao::Post post = post_block (
       params.camera_pos, params.forward, params.right_span, params.up_span);
-    post.occlusion = { params.radius.numerical_value_in (u::m),
-                       params.strength.numerical_value_in (mp_units::one),
-                       params.near_plane.numerical_value_in (u::m),
-                       params.far_plane.numerical_value_in (u::m) };
+    post.set_occlusion (
+      params.radius, params.strength, params.near_plane, params.far_plane);
     post.blur = { 1.0f / float (m_frame.scene_width ()),
                   1.0f / float (m_frame.scene_height ()),
                   0,
@@ -202,9 +201,8 @@ namespace moppe::nhal::core {
     Device& device = m_frame.device ();
     shaders::gtao::Post post = post_block (
       params.camera_pos, params.forward, params.right_span, params.up_span);
-    post.shafts = {
-      params.max_distance.numerical_value_in (u::m), 0.011f, 24.0f, 0
-    };
+    post.set_shafts (
+      params.max_distance, 0.011f * isq::attenuation[one / u::m], 24.0f);
     post.blur = { 1.0f / float (m_frame.scene_width ()),
                   1.0f / float (m_frame.scene_height ()),
                   0,
@@ -259,11 +257,13 @@ namespace moppe::nhal::core {
   void PostPass::apply_depth_of_field (
     const render::DepthOfFieldParams& params,
     const std::function<void ()>& reconstruct_scene) {
-    const float max_blur_px =
-      points_value (params.max_blur) * m_frame.scale_factor ();
-    const float near_s = params.near_strength.numerical_value_in (one);
-    const float far_s = params.far_strength.numerical_value_in (one);
-    if (max_blur_px <= 0.35f || (near_s <= 0.005f && far_s <= 0.005f))
+    const pixels_t max_blur_px =
+      (points_value (params.max_blur) * m_frame.scale_factor ()) * u::px;
+    const proportion_t near_s = params.near_strength;
+    const proportion_t far_s = params.far_strength;
+    if (max_blur_px <= 0.35f * u::px ||
+        (near_s <= 0.005f * proportion[one] &&
+         far_s <= 0.005f * proportion[one]))
       return;
     if (reconstruct_scene)
       reconstruct_scene ();
@@ -277,15 +277,16 @@ namespace moppe::nhal::core {
                                  1,
                                  "depth of field" });
     shaders::depth_of_field::Dof dof {};
-    dof.lens = { std::max (params.focus_distance.numerical_value_in (u::m),
-                           0.5f),
-                 std::min (max_blur_px, 0.025f * float (m_frame.height ())),
-                 params.near_plane.numerical_value_in (u::m),
-                 params.far_plane.numerical_value_in (u::m) };
-    dof.curve = { std::clamp (near_s, 0.0f, 1.0f),
-                  std::clamp (far_s, 0.0f, 1.0f),
-                  1.0f / float (std::max (m_frame.width (), 1u)),
-                  1.0f / float (std::max (m_frame.height (), 1u)) };
+    dof.set_lens (
+      std::max (params.focus_distance, 0.5f * u::m),
+      std::min (max_blur_px, (0.025f * float (m_frame.height ())) * u::px),
+      params.near_plane,
+      params.far_plane);
+    dof.set_curve (
+      std::clamp (near_s, 0.0f * proportion[one], 1.0f * proportion[one]),
+      std::clamp (far_s, 0.0f * proportion[one], 1.0f * proportion[one]),
+      1.0f / float (std::max (m_frame.width (), 1u)),
+      1.0f / float (std::max (m_frame.height (), 1u)));
     RenderPassDesc desc;
     desc.label = "depth of field";
     desc.color_count = 1;
@@ -321,11 +322,11 @@ namespace moppe::nhal::core {
     // At most some three and a half hundredths of the frame's height, in
     // taps three output pixels apart.
     constexpr float most_taps = 12.0f;
-    const float longest = 0.035f * float (m_frame.height ());
-    smear.streak = { std::min (strength, 1.0f),
-                     longest,
-                     most_taps,
-                     std::max (longest / most_taps, 1.0f) };
+    const pixels_t longest = (0.035f * float (m_frame.height ())) * u::px;
+    smear.set_streak (std::min (strength, 1.0f) * proportion[one],
+                      longest,
+                      most_taps,
+                      std::max (longest / most_taps, 1.0f * u::px));
     RenderPassDesc desc;
     desc.label = "motion blur";
     desc.color_count = 1;

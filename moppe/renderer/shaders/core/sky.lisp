@@ -665,21 +665,31 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *rain*
-    '((rain :vec4))))              ; amount, drops, 0, 0
+    '((rain :vec4                  ; amount, drops, 0, 0
+       :components ((:x :quantity :proportion :unit :one))))))
 
 (define-shader-function drop-position (seed eye time)
-  (let* ((reach 22.0)
-         (span 18.0)
-         (anchor (vec2 (* (tree-hash seed (uint 1)) 2.0 reach)
-                       (* (tree-hash seed (uint 2)) 2.0 reach)))
-         (wrapped (- (fract (/ (- anchor (swizzle eye :xz)) (* 2.0 reach)))
-                     (vec2 0.5 0.5)))
-         (fall (fract (+ (/ (* time 7.0) span) (tree-hash seed (uint 3)))))
+  (let* ((reach (quantity 22.0 :unit :metre))
+         (span (quantity 18.0 :unit :metre))
+         (fall-speed (quantity 7.0 :unit ((:metre 1) (:second -1))))
+         (two-reach (* 2.0 reach))
+         (anchor (vec2 (* (assume-quantity (tree-hash seed (uint 1)) :unit :one)
+                          two-reach)
+                       (* (assume-quantity (tree-hash seed (uint 2)) :unit :one)
+                          two-reach)))
+         (eye-xz (swizzle eye :xz))
+         (wrapped (- (fract (/ (- anchor eye-xz) two-reach))
+                     (vec2 (quantity 0.5 :unit :one)
+                           (quantity 0.5 :unit :one))))
+         (fall (fract (+ (/ (* time fall-speed) span)
+                         (assume-quantity (tree-hash seed (uint 3)) :unit :one))))
          (drift (* fall span 0.17)))
-    (vec3 (+ (swizzle eye :x) (* (swizzle wrapped :x) 2.0 reach) drift)
-          (- (+ (swizzle eye :y) (* 0.45 span)) (* fall span))
-          (+ (swizzle eye :z) (* (swizzle wrapped :y) 2.0 reach)
-             (* drift 0.4)))))
+    (vec3 (representation (+ (swizzle eye :x)
+                             (* (swizzle wrapped :x) two-reach) drift))
+          (representation (- (+ (swizzle eye :y) (* 0.45 span)) (* fall span)))
+          (representation (+ (swizzle eye :z)
+                             (* (swizzle wrapped :y) two-reach)
+                             (* drift 0.4))))))
 
 (define-shader rain-vertex
     (:stage :vertex
@@ -693,29 +703,59 @@
                  (weather :uniform-block :binding 1 :members #.*rain*)))
   (let* ((seed (+ (* instance-index (uint 2654435761)) (uint 977)))
          (eye (swizzle camera-position :xyz))
-         (time (swizzle camera-position :w))
-         (head (drop-position seed eye time))
-         (velocity (vec3 1.19 -7.0 0.48))
-         (tail (- head (* velocity 0.055)))
+         (eye-m (assume-quantity eye :unit :metre))
+         (time-s (assume-quantity (swizzle camera-position :w)
+                                  :quantity :duration :unit :second))
+         (prev-s (assume-quantity (swizzle relief :z)
+                                  :quantity :duration :unit :second))
+         (head-raw (drop-position seed eye-m time-s))
+         (head (assume-quantity head-raw :quantity :world-position :unit :metre))
+         (velocity (assume-quantity (vec3 1.19 -7.0 0.48)
+                                    :quantity :velocity
+                                    :unit ((:metre 1) (:second -1))))
+         (streak-dt (quantity 0.055 :quantity :duration :unit :second))
+         (tail (- head
+                  (interpret (* velocity streak-dt)
+                             :quantity :world-position
+                             :unit :metre :character :difference)))
          (corner (mod vertex-index (uint 6)))
          (at-tail (or (= corner (uint 1)) (= corner (uint 2))
                       (= corner (uint 4))))
          (side (if (or (= corner (uint 2)) (= corner (uint 3))
                        (= corner (uint 4)))
                    1.0 -1.0))
-         (to-eye (- eye head))
-         (distance (sqrt (dot to-eye to-eye)))
-         (across (normalize (cross3 velocity to-eye)))
-         (width (max 0.004 (* distance 0.0011)))
-         (point (+ (if at-tail tail head) (* across (* width side))))
-         (previous (- point (* velocity (- time (swizzle relief :z)))))
+         (to-eye (- eye head-raw))
+         (distance (assume-quantity (sqrt (dot to-eye to-eye))
+                                    :quantity :distance :unit :metre))
+         (across (normalize (cross3 (representation velocity) to-eye)))
+         (width (max (quantity 0.004 :quantity :distance :unit :metre)
+                     (* distance 0.0011)))
+         (point-p (+ (if at-tail tail head)
+                     (assume-quantity (* across (* (representation width) side))
+                                      :quantity :world-position
+                                      :unit :metre :character :difference)))
+         (previous (representation
+                    (- point-p
+                       (interpret (* velocity (- time-s prev-s))
+                                  :quantity :world-position
+                                  :unit :metre :character :difference))))
+         (point (representation point-p))
          (here-clip (* view-proj (vec4 (- point eye) 1.0)))
-         (near-fade (smoothstep 0.6 3.0 distance))
-         (far-fade (- 1.0 (smoothstep 14.0 22.0 distance)))
+         (near-fade (representation
+                     (smoothstep (quantity 0.6 :quantity :distance :unit :metre)
+                                 (quantity 3.0 :quantity :distance :unit :metre)
+                                 distance)))
+         (far-fade (- 1.0
+                      (representation
+                       (smoothstep
+                        (quantity 14.0 :quantity :distance :unit :metre)
+                        (quantity 22.0 :quantity :distance :unit :metre)
+                        distance))))
          (light (+ (* (swizzle ambient :xyz) 1.4)
                    (* (swizzle sun-diffuse :xyz) 0.25))))
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
-    (set-output shade (vec4 light (* (swizzle rain :x) 0.22 near-fade far-fade
+    (set-output shade (vec4 light (* (representation (swizzle rain :x))
+                                     0.22 near-fade far-fade
                                      (if at-tail 0.15 1.0))))
     (set-output here here-clip)
     (set-output then
