@@ -7,6 +7,7 @@
 ;;; forest, grass, boulders, and water on top of core/.
 
 ;; -- Layer A: Core engine shaders ------------------------------------------
+(load (merge-pathnames "core/quantities.lisp" *load-truename*))
 (load (merge-pathnames "core/shared.lisp" *load-truename*))
 (load (merge-pathnames "core/sky.lisp" *load-truename*))
 (load (merge-pathnames "core/scene.lisp" *load-truename*))

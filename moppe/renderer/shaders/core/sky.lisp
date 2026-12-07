@@ -47,19 +47,26 @@
 ;;; altitude Y-KM to an atmospheric shell at altitude H-KM (R_earth = 6371 km).
 ;;; Works both climbing from below and descending into a shell from above.
 (define-shader-function shell-hit-km (y-km ray-y h-km)
-  (let* ((r-earth 6371.0)
+  (let* ((r-earth (quantity 6371.0 :quantity :distance :unit :kilometre))
+         (eps (quantity 0.0001 :quantity :distance :unit :kilometre))
+         (zero (quantity 0.0 :quantity :distance :unit :kilometre))
+         (zero2 (* zero zero))
+         (cos-zenith (assume-quantity ray-y :unit :one))
          (dh (- h-km y-km))
-         (b (* (+ r-earth y-km) ray-y))
+         (b (* (+ r-earth y-km) cos-zenith))
          (q (* dh (+ (* 2.0 r-earth) h-km y-km)))
          (d2 (+ (* b b) q))
-         (disc (sqrt (max d2 0.0))))
-    (if (>= dh 0.0)
-        (if (>= b 0.0)
-            (/ (max q 0.0) (max (+ disc b) 0.0001))
-            (max (- disc b) 0.0))
-        (if (and (< b 0.0) (> d2 0.0))
-            (/ (* -1.0 q) (max (- disc b) 0.0001))
-            0.0))))
+         (disc (interpret (sqrt (max d2 zero2))
+                          :quantity :distance :unit :kilometre)))
+    (if (>= dh zero)
+        (if (>= b zero)
+            (interpret (/ (max q zero2) (max (+ disc b) eps))
+                       :quantity :distance :unit :kilometre)
+            (max (- disc b) zero))
+        (if (and (< b zero) (> d2 zero2))
+            (interpret (/ (* -1.0 q) (max (- disc b) eps))
+                       :quantity :distance :unit :kilometre)
+            zero))))
 
 ;;; Henyey-Greenstein scattering phase and dual-lobe cloud phase (bright
 ;;; forward silver-lining peak + soft sunlit back-scatter lobe).
@@ -380,7 +387,11 @@
                             (* (swizzle view-up :xyz) (swizzle looking :y)))))
          (eye (swizzle camera-position :xyz))
          (eye-km (* eye 0.001))
-         (eye-y-km (swizzle eye-km :y))
+         (eye-y-km-q
+           (convert-unit
+            (assume-quantity (swizzle eye :y) :quantity :distance :unit :metre)
+            :unit :kilometre))
+         (eye-y-km (representation eye-y-km-q))
          (space-frac (smoothstep 1.25 3.55 eye-y-km))
          (sun (normalize (swizzle sky-sun :xyz)))
          (moon (normalize (swizzle sky-moon :xyz)))
@@ -419,7 +430,10 @@
                           (* overcast 0.82 (- 1.0 (* space-frac 0.95)))))
          ;; High-altitude fibrous ice-crystal cirrus & mountain-wave lenticular
          ;; veil on an 8.5 km curved shell, catching late pink-gold sunset light.
-         (cirrus-t (shell-hit-km eye-y-km (max rise 0.015) 8.5))
+         (cirrus-t
+           (representation
+            (shell-hit-km eye-y-km-q (max rise 0.015)
+                          (quantity 8.5 :quantity :distance :unit :kilometre))))
          (cirrus-xz (+ (swizzle eye-km :xz)
                        (* (swizzle ray :xz) (min cirrus-t 95.0))))
          (c-uv1 (+ (* cirrus-xz (/ 1.0 34.0))
@@ -463,12 +477,18 @@
          (looking-down (and above-clouds (< rise -0.012)))
          (do-clouds (and (or (> rise -0.015) looking-down)
                          (> (+ cloudiness 0.08) 0.05)))
-         (t-enter (if looking-down
-                      (shell-hit-km eye-y-km rise 3.35)
-                      (shell-hit-km eye-y-km (max rise 0.004) 1.35)))
-         (t-exit (if looking-down
-                     (min (shell-hit-km eye-y-km rise 1.35) 68.0)
-                     (min (shell-hit-km eye-y-km (max rise 0.004) 3.35) 52.0)))
+         (cloud-lo-km (quantity 1.35 :quantity :distance :unit :kilometre))
+         (cloud-hi-km (quantity 3.35 :quantity :distance :unit :kilometre))
+         (t-enter (representation
+                   (if looking-down
+                       (shell-hit-km eye-y-km-q rise cloud-hi-km)
+                       (shell-hit-km eye-y-km-q (max rise 0.004) cloud-lo-km))))
+         (t-exit (representation
+                  (if looking-down
+                      (min (shell-hit-km eye-y-km-q rise cloud-lo-km)
+                           (quantity 68.0 :quantity :distance :unit :kilometre))
+                      (min (shell-hit-km eye-y-km-q (max rise 0.004) cloud-hi-km)
+                           (quantity 52.0 :quantity :distance :unit :kilometre)))))
          (t-span (max (- t-exit t-enter) 0.0))
          (steps (if (or (not do-clouds) (< t-span 0.05)) (uint 0)
                     (if (< (abs rise) 0.26) (uint 36) (uint 32))))

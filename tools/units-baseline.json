@@ -103,12 +103,12 @@
       "typed": 2443,
       "raw_float": 143,
       "raw_vector": 45,
-      "escapes": 742
+      "escapes": 727
     },
     "Tests": {
-      "share": 51.5,
-      "files": 95,
-      "typed": 1137,
+      "share": 51.6,
+      "files": 96,
+      "typed": 1144,
       "raw_float": 864,
       "raw_vector": 207,
       "escapes": 1684

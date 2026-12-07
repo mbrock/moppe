@@ -3,6 +3,7 @@
 // moppe/terrain/shaders/orogeny.lisp on Metal 4, Vulkan 1.3, and Direct3D 12.
 #include <moppe/terrain/gpu_evolution.hh>
 
+#include <moppe/nhal/shader_units.hh>
 #include <moppe/terrain/flood.hh>
 #include <moppe/terrain/glacial_process.hh>
 
@@ -453,22 +454,10 @@ namespace moppe::terrain {
         p.slots = {
           u32_bits (0u), u32_bits (0u), u32_bits (0u), u32_bits (levels)
         };
-        p.spacing = { meters_value (dx),
-                      meters_value (dz),
-                      step_dt.numerical_value_in (year),
-                      uplift_dt.numerical_value_in (year) };
-        p.model_a = { remaining_uplift_dt.numerical_value_in (year),
-                      surface_elevation_value (sea),
-                      incision.numerical_value_in (u::m / year),
-                      reference_area.numerical_value_in (square_metre) };
-        p.model_b = { exponent.numerical_value_in (one),
-                      channel_area.numerical_value_in (square_metre),
-                      concentration.numerical_value_in (u::m / year),
-                      meters_value (max_deposit) };
-        p.creep_p = { 0.0f,
-                      critical.numerical_value_in (one),
-                      multiplier.numerical_value_in (one),
-                      0.0f };
+        p.set_spacing (dx, dz, step_dt, uplift_dt);
+        p.set_model_a (remaining_uplift_dt, sea, incision, reference_area);
+        p.set_model_b (exponent, channel_area, concentration, max_deposit);
+        p.set_creep_p (0.0f * square_metre, critical, multiplier);
 
         if (!gpu.begin_frame ())
           throw std::runtime_error ("NHAL: compute frame unavailable");
@@ -718,9 +707,10 @@ namespace moppe::terrain {
         const std::uint32_t sweeps = static_cast<std::uint32_t> (
           std::ceil (stability.numerical_value_in (one)));
         if (sweeps) {
-          p.creep_p[0] = (diffusion / static_cast<float> (sweeps))
-                           .numerical_value_in (square_metre);
-          p.creep_p[3] = use_lith_mobility ? 1.0f : 0.0f;
+          p.set_creep_p (diffusion / static_cast<float> (sweeps),
+                         critical,
+                         multiplier,
+                         use_lith_mobility ? 1.0f : 0.0f);
           if (use_lith_mobility) {
             p.grid[2] = u32_bits (n);
             gpu.set_pipeline (pipe.orogeny_mobility);

@@ -63,12 +63,19 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *sea*
-    '((sea-train-0 :vec4) (sea-pace-0 :vec4)
-      (sea-train-1 :vec4) (sea-pace-1 :vec4)
-      (sea-train-2 :vec4) (sea-pace-2 :vec4)
-      (sea-train-3 :vec4) (sea-pace-3 :vec4)
-      (sea-train-4 :vec4) (sea-pace-4 :vec4)
-      (sea-train-5 :vec4) (sea-pace-5 :vec4)))
+    (loop for i from 0 below 6
+          for train = (intern (format nil "SEA-TRAIN-~D" i))
+          for pace = (intern (format nil "SEA-PACE-~D" i))
+          append
+          `((,train :vec4
+             :components ((:xy :quantity :wave-vector :unit ((:metre -1)))
+                          (:z :quantity :wave-amplitude :unit :metre)
+                          (:w :quantity :angle :unit :radian)))
+            (,pace :vec4
+             :components ((:x :quantity :wave-frequency :unit ((:second -1)))
+                          (:y :quantity :wave-amplitude :unit :metre)
+                          (:z :quantity :wavelength :unit :metre)
+                          (:w :quantity :wave-number :unit ((:metre -1))))))))
   (defparameter *sea-lanes*
     '((sea-train-0 sea-pace-0) (sea-train-1 sea-pace-1)
       (sea-train-2 sea-pace-2) (sea-train-3 sea-pace-3)
@@ -78,15 +85,21 @@
 ;;; (the sea one, a lake a tenth, a river none) squared, dying away over
 ;;; the last four metres of depth (sea_wave_scale).
 (define-shader-function sea-share (lane depth)
-  (* lane lane (smoothstep 0.0 4.0 depth)))
+  (* lane lane
+     (representation
+      (smoothstep (quantity 0.0 :quantity :distance :unit :metre)
+                  (quantity 4.0 :quantity :distance :unit :metre)
+                  depth))))
 
 ;;; One train's displacement of the water resting at XZ, LATER seconds on,
 ;;; faded out where the mesh's vertices, SPACING metres apart, would alias
 ;;; it.
 (define-shader-function sea-train-offset (xz train pace later spacing)
-  (let* ((theta (+ (dot (swizzle train :xy) xz) (swizzle train :w)
-                   (* -1.0 (swizzle pace :x) later)))
-         (along (/ (swizzle train :xy) (swizzle pace :w)))
+  (let* ((k-vec (swizzle train :xy))
+         (theta (+ (radians-from-unitless (dot k-vec xz))
+                   (swizzle train :w)
+                   (radians-from-unitless (* -1.0 (swizzle pace :x) later))))
+         (along (/ k-vec (swizzle pace :w)))
          (resolved (smoothstep 4.5 9.0 (/ (swizzle pace :z) spacing)))
          (to-and-fro (* (swizzle pace :y) resolved (cos theta))))
     (vec3 (* to-and-fro (swizzle along :x))
@@ -101,15 +114,21 @@
 ;;; slope along x and z, the crests' sharpening, and its height, faded to
 ;;; nothing where a pixel of FOOTPRINT metres no longer resolves it.
 (define-shader-function sea-train-shape (xz train pace footprint)
-  (let* ((theta (+ (dot (swizzle train :xy) xz) (swizzle train :w)))
+  (let* ((k-vec (swizzle train :xy))
+         (theta (+ (radians-from-unitless (dot k-vec xz))
+                   (swizzle train :w)))
          (resolved (- 1.0 (smoothstep 0.25 0.6 (/ footprint
                                                    (swizzle pace :z)))))
          (c (* (cos theta) resolved))
          (s (* (sin theta) resolved)))
-    (vec4 (* (swizzle train :z) (swizzle train :x) c)
-          (* (swizzle train :z) (swizzle train :y) c)
-          (* (swizzle pace :w) (swizzle pace :y) s)
-          (* (swizzle train :z) s))))
+    (vec4 (representation (interpret (* (swizzle train :z) (swizzle k-vec :x) c)
+                                     :unit :one))
+          (representation (interpret (* (swizzle train :z) (swizzle k-vec :y) c)
+                                     :unit :one))
+          (representation (interpret (* (swizzle pace :w) (swizzle pace :y) s)
+                                     :unit :one))
+          (representation (interpret (* (swizzle train :z) s)
+                                     :quantity :wave-amplitude :unit :metre)))))
 
 (define-shader-abstraction sea-shape (xz footprint)
   `(+ ,@(loop for (train pace) in *sea-lanes*
@@ -213,16 +232,25 @@
          ;; fro, as far as the vertices can follow them; where the camera
          ;; was a frame ago the same water stood displaced by the waves of
          ;; then.
-         (share (sea-share (swizzle sheet :y) deep))
+         (share (sea-share (swizzle sheet :y)
+                           (assume-quantity deep :quantity :distance :unit :metre)))
          (from-camera (- xz (swizzle camera-position :xz)))
-         (spacing (sea-spacing (sqrt (dot from-camera from-camera))
-                               (swizzle scale :x)))
+         (xz-m (assume-quantity xz :quantity :plan-displacement :unit :metre))
+         (spacing (sea-spacing
+                   (assume-quantity (sqrt (dot from-camera from-camera))
+                                    :quantity :distance :unit :metre)
+                   (assume-quantity (swizzle scale :x)
+                                    :quantity :distance :unit :metre)))
          (interval (clamp (- (swizzle camera-position :w) (swizzle relief :z))
                           0.0 0.1))
+         (now-s (quantity 0.0 :quantity :duration :unit :second))
+         (then-s (assume-quantity (- 0.0 interval)
+                                  :quantity :duration :unit :second))
          (moved (only-where (> share 0.0) (vec3 0.0 0.0 0.0)
-                  (* (sea-offset xz 0.0 spacing) share)))
+                  (* (representation (sea-offset xz-m now-s spacing)) share)))
          (moved-then (only-where (> share 0.0) (vec3 0.0 0.0 0.0)
-                       (* (sea-offset xz (- 0.0 interval) spacing) share)))
+                       (* (representation (sea-offset xz-m then-s spacing))
+                          share)))
          (level (+ still moved))
          ;; Dry ground carries the sheet at its own height.  Sunk below it,
          ;; there the sheet fails the depth test before any shading, rather
@@ -564,8 +592,18 @@
          ;; fragment rests, steepened toward the sharpened crests, and how
          ;; near a crest it lies, -1 in a trough to 1 on one.
          (shape (only-where (> swell 0.0) (vec4 0.0 0.0 0.0 0.0)
-                  (sea-shape rest footprint)))
-         (crest (/ (swizzle shape :w) (sea-height)))
+                  (sea-shape (assume-quantity rest
+                                              :quantity :plan-displacement
+                                              :unit :metre)
+                             (assume-quantity footprint
+                                              :quantity :distance
+                                              :unit :metre))))
+         (crest (representation
+                 (interpret
+                  (/ (assume-quantity (swizzle shape :w)
+                                      :quantity :wave-amplitude :unit :metre)
+                     (sea-height))
+                  :unit :one)))
          ;; Broad non-periodic ocean swell normal at high-altitude / far
          ;; footprints to break up the regular crossed-grid interference of
          ;; the six periodic Gerstner trains and keep distant sun glints lively.
@@ -1317,7 +1355,10 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *submersion*
-    '((surface :vec4))))           ; local camera level, near, far, 0
+    '((surface :vec4
+       :components ((:x :quantity :height :unit :metre)
+                    (:y :quantity :distance :unit :metre)
+                    (:z :quantity :distance :unit :metre)))))) ; local camera level, near, far, 0
 
 ;;; Level and depth at a world point. Invert the same six Gerstner trains
 ;;; as the CPU query; fresh water uses its own sheet, not the sea datum.
@@ -1331,13 +1372,32 @@
           (depth (- level (* (ground-height-between bottom-heights fine-heights
                                                     grid extent)
                              (swizzle scale :y))))
-          (share (sea-share (swizzle sheet :y) depth))
+          (share (sea-share (swizzle sheet :y)
+                            (assume-quantity depth
+                                             :quantity :distance :unit :metre)))
           (rest (counted-fold (i (if (> share 0.0) (uint 6) (uint 0))
                                 rest at)
-                  (- at (* (swizzle (sea-offset rest 0.0 0.01) :xz)
-                            share))))
+                  (- at (* (swizzle
+                            (representation
+                             (sea-offset
+                              (assume-quantity rest
+                                               :quantity :plan-displacement
+                                               :unit :metre)
+                              (quantity 0.0 :quantity :duration :unit :second)
+                              (quantity 0.01 :quantity :distance :unit :metre)))
+                            :xz)
+                           share))))
           (height (only-where (> share 0.0) 0.0
-                    (* (swizzle (sea-offset rest 0.0 0.01) :y) share))))
+                    (* (swizzle
+                        (representation
+                         (sea-offset
+                          (assume-quantity rest
+                                           :quantity :plan-displacement
+                                           :unit :metre)
+                          (quantity 0.0 :quantity :duration :unit :second)
+                          (quantity 0.01 :quantity :distance :unit :metre)))
+                        :y)
+                       share))))
      (vec2 (+ level height) (+ depth height))))
 
 (define-shader underwater-fragment
@@ -1370,13 +1430,17 @@
                              (* (swizzle view-up :xyz)
                                 (swizzle looking :y)))))
          (along (max (dot ray forward) 0.01))
-         (near (swizzle surface :y))
-         (far (swizzle surface :z))
-         (camera-depth (- (swizzle surface :x) (swizzle eye :y)))
+         (near (representation (swizzle surface :y)))
+         (far (representation (swizzle surface :z)))
+         (water-y (swizzle surface :x))
+         (camera-depth (representation
+                        (- water-y
+                           (assume-quantity (swizzle eye :y)
+                                            :quantity :height :unit :metre))))
          (lens (+ eye (* ray (/ near along))))
          (lens-water
            (only-where (< (abs camera-depth) 1.5)
-               (vec2 (swizzle surface :x) 1.0)
+               (vec2 (representation water-y) 1.0)
              (local-water (swizzle lens :xz))))
          (lens-depth (- (swizzle lens-water :x) (swizzle lens :y)))
          (wet (* (smoothstep -0.025 0.025 lens-depth)

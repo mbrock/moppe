@@ -6,14 +6,50 @@
 ;;; offsets, keeps dispatch_args separate from atomic meta counters, and
 ;;; compacts lists in workgroup shared memory (no wave/subgroup intrinsics).
 
+;;; Geological semantic quantities mirroring moppe/quantities.hh and
+;;; moppe/terrain/domain.hh. Checked at shader compile time with zero runtime
+;;; cost so every IEEE-754 backend emits bit-identical terrain math.
+(define-quantity-kind :area :dimension ((:length 2)))
+(define-quantity-kind :elevation-rate
+  :dimension ((:length 1) (:duration -1)))
+
+(define-unit :julian-year :reference :second :magnitude 31557600
+  :quantity-kind :duration)
+
+(define-quantity :surface-elevation :kind :length :character :point)
+(define-quantity :grid-spacing :kind :length)
+(define-quantity :sediment-depth :kind :length)
+(define-quantity :drainage-area :kind :area)
+(define-quantity :elevation-rate :kind :elevation-rate)
+(define-quantity :terrain-grade :kind :dimensionless)
+(define-quantity :scaling-exponent :kind :dimensionless)
+(define-quantity :creep-multiplier :kind :dimensionless)
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *orogeny-params*
     '((grid :vec4)      ; bit-cast uints: width, height, count, step
       (slots :vec4)     ; bit-cast uints: level, from_slot, to_slot, levels
-      (spacing :vec4)   ; dx, dz, dt, uplift_dt
-      (model-a :vec4)   ; remaining_uplift_dt, sea, incision, reference_area
-      (model-b :vec4)   ; exponent, channel_area, concentration, max_deposit
-      (creep-p :vec4))) ; diffusion, critical, multiplier, lith_mobility_on
+      (spacing :vec4
+       :components ((:x :quantity :grid-spacing :unit :metre)
+                    (:y :quantity :grid-spacing :unit :metre)
+                    (:z :quantity :duration :unit :julian-year)
+                    (:w :quantity :duration :unit :julian-year)))
+      (model-a :vec4
+       :components ((:x :quantity :duration :unit :julian-year)
+                    (:y :quantity :surface-elevation :unit :metre)
+                    (:z :quantity :elevation-rate
+                        :unit ((:metre 1) (:julian-year -1)))
+                    (:w :quantity :drainage-area :unit ((:metre 2)))))
+      (model-b :vec4
+       :components ((:x :quantity :scaling-exponent :unit :one)
+                    (:y :quantity :drainage-area :unit ((:metre 2)))
+                    (:z :quantity :elevation-rate
+                        :unit ((:metre 1) (:julian-year -1)))
+                    (:w :quantity :sediment-depth :unit :metre)))
+      (creep-p :vec4
+       :components ((:x :quantity :drainage-area :unit ((:metre 2)))
+                    (:y :quantity :terrain-grade :unit :one)
+                    (:z :quantity :creep-multiplier :unit :one))))) ; w = lith_mobility_on / melt flag
 
   (defparameter *orogeny-lith*
     '((lith-a :vec4)    ; bit-cast uint enabled, unconformity_base, shale_thick, trans
@@ -34,7 +70,7 @@
       (ice-misc :vec4)))) ; max_till, b_acc_max, b_abl_max, pass_mode
 
 (define-shader-struct orogeny-budget
-  (exported :float)
+  (exported :float :quantity :sediment-depth :unit :metre)
   (drained :uint))
 
 ;;; -- grid, bitset, and deterministic IEEE-754 math helpers ----------------
@@ -58,7 +94,8 @@
       dx
       (if (= (rem i width) (rem j width))
           dz
-          (sqrt (+ (* dx dx) (* dz dz))))))
+          (interpret (sqrt (+ (* dx dx) (* dz dz)))
+                     :quantity :grid-spacing :unit :metre))))
 
 (define-shader-function edge-endpoint (edge width height)
   (let* ((cell (/ edge (uint 2))))
@@ -246,7 +283,8 @@
      :shared ((wg-count :uint 1)
               (wg-base :uint 1))
      :resources ((params :uniform-block :binding 0 :members #.*orogeny-params*)
-                 (h :storage-buffer :binding 1 :element :float)
+                 (h :storage-buffer :binding 1 :element :float
+                    :element-quantity :surface-elevation :element-unit :metre)
                  (ocean :storage-buffer :binding 2 :element :uint)
                  (parent :storage-buffer :binding 3 :element :uint
                          :access :read-write)
@@ -275,7 +313,7 @@
            (make-orogeny-budget
             :exported (orogeny-budget-exported b-old)
             :drained (if is-ocean (uint 1) (uint 0))))
-          (let-vars ((r i) (best 0.0))
+          (let-vars ((r i) (best (quantity 0.0 :unit :one)))
             (when (not is-ocean)
               (let* ((h0 (+ (+ (* i (uint 747796405))
                                (* step-n (uint 2891336453)))
@@ -286,7 +324,8 @@
                      (u (* (float (logand (logxor (ash h1 -22) h1)
                                           (uint #x3fffff)))
                            (/ 1.0 4194304.0)))
-                     (diag-scale (* (- 2.0 u) 0.70710678))
+                     (diag-scale (assume-quantity (* (- 2.0 u) 0.70710678)
+                                                  :unit :one))
                      (hi (buffer-element h i)))
                 (receiver-neighbor-step 0 1 0 i width height dx-m dz-m diag-scale hi h)
                 (receiver-neighbor-step 1 1 1 i width height dx-m dz-m diag-scale hi h)
@@ -894,8 +933,11 @@
                  (up :storage-buffer :binding 3 :element :uint)
                  (ends :storage-buffer :binding 4 :element :uvec2)
                  (meta :storage-buffer :binding 5 :element :uint)
-                 (h :storage-buffer :binding 6 :element :float)
-                 (uplift :storage-buffer :binding 7 :element :float)
+                 (h :storage-buffer :binding 6 :element :float
+                    :element-quantity :surface-elevation :element-unit :metre)
+                 (uplift :storage-buffer :binding 7 :element :float
+                         :element-quantity :elevation-rate
+                         :element-unit ((:metre 1) (:julian-year -1)))
                  (material :storage-buffer :binding 8 :element :vec4)
                  (flow :storage-buffer :binding 9 :element :vec4
                        :access :read-write)))
@@ -924,37 +966,91 @@
                    (j (swizzle ti :x))
                    (hi (buffer-element h i)))
               (if (= i j)
-                  (set-buffer-element flow i (vec4 hi (max hi sea) 0.0 0.0))
+                  (set-buffer-element
+                   flow i
+                   (vec4 (representation hi)
+                         (representation (max hi sea))
+                         0.0 0.0))
                   (let* ((fj (buffer-element flow j))
-                         (solved-j (swizzle fj :x))
-                         (spill-i (max hi (swizzle fj :y)))
+                         (solved-j (assume-quantity (swizzle fj :x)
+                                                    :quantity :surface-elevation
+                                                    :unit :metre))
+                         (spill-i (max hi
+                                       (assume-quantity
+                                        (swizzle fj :y)
+                                        :quantity :surface-elevation
+                                        :unit :metre)))
                          (u (/ (float (rem i width)) (float width)))
                          (v (/ (float (/ i width)) (float height-n)))
                          (fis (if lith-on
                                   (sample-fissure-from-uniforms u v)
                                   (vec2 1.0 1.0)))
-                         (eff-uplift (* (buffer-element uplift i)
-                                        (swizzle fis :y)))
-                         (raised (+ hi (* uplift-dt eff-uplift)))
+                         (eff-uplift
+                           (* (buffer-element uplift i)
+                              (assume-quantity (swizzle fis :y) :unit :one)))
+                         (raised
+                           (+ hi
+                              (interpret (* uplift-dt eff-uplift)
+                                         :quantity :surface-elevation
+                                         :unit :metre :character :difference)))
                          (run (cell-distance i j width dx-m dz-m))
-                         (ai (float (swizzle ti :y)))
-                         (a (* (* ai dx-m) dz-m))
-                         (share (det-smoothstep -1.0 1.0
-                                                (det-log2 (/ a channel-area))))
+                         (ai (assume-quantity (float (swizzle ti :y))
+                                              :unit :one))
+                         (a (interpret (* (* ai dx-m) dz-m)
+                                       :quantity :drainage-area
+                                       :unit ((:metre 2))))
+                         (share
+                           (assume-quantity
+                            (det-smoothstep
+                             -1.0 1.0
+                             (det-log2
+                              (representation
+                               (interpret (/ a channel-area) :unit :one))))
+                            :unit :one))
                          (cover (swizzle (buffer-element material i) :x))
-                         (z-rock (+ (- hi cover) (* rem-uplift-dt eff-uplift)))
-                         (rock-k (sample-erodibility-from-uniforms
-                                  u v z-rock cover (swizzle fis :x)))
-                         (w (/ (* (* (* (* (* dt incision) rock-k) share)
-                                     (det-pow (/ a ref-area) exponent))
-                                  1.0)
-                               run))
-                         (drop (max 0.0 (- raised solved-j)))
+                         (z-rock
+                           (+ (- hi
+                                 (assume-quantity cover
+                                                  :quantity :surface-elevation
+                                                  :unit :metre
+                                                  :character :difference))
+                              (interpret (* rem-uplift-dt eff-uplift)
+                                         :quantity :surface-elevation
+                                         :unit :metre :character :difference)))
+                         (rock-k
+                           (assume-quantity
+                            (sample-erodibility-from-uniforms
+                             u v (representation z-rock) cover (swizzle fis :x))
+                            :unit :one))
+                         (area-pow
+                           (assume-quantity
+                            (det-pow
+                             (representation
+                              (interpret (/ a ref-area) :unit :one))
+                             (representation exponent))
+                            :unit :one))
+                         (w (interpret
+                             (/ (* (* (* (* (* dt incision) rock-k) share)
+                                      area-pow)
+                                   1.0)
+                                run)
+                             :unit :one))
+                         (zero-dh
+                           (quantity 0.0 :quantity :surface-elevation
+                                         :unit :metre :character :difference))
+                         (drop (max zero-dh (- raised solved-j)))
                          (cut (* drop (/ w (+ 1.0 w))))
                          (solved-i (- raised cut))
                          (cap (/ (* (* (* (* concentration dt) ai) share) drop)
                                  run)))
-                    (set-buffer-element flow i (vec4 solved-i spill-i cut cap)))))
+                    (set-buffer-element
+                     flow i
+                     (vec4 (representation solved-i)
+                           (representation spill-i)
+                           (representation cut)
+                           (representation
+                            (interpret cap :quantity :sediment-depth
+                                           :unit :metre)))))))
             (set-var i (buffer-element up i))))))))
 
 (define-shader-program orogeny-incise
@@ -971,8 +1067,11 @@
                  (flow :storage-buffer :binding 5 :element :vec4
                        :access :read-write)
                  (h :storage-buffer :binding 6 :element :float
+                    :element-quantity :surface-elevation :element-unit :metre
                     :access :read-write)
-                 (uplift :storage-buffer :binding 7 :element :float)
+                 (uplift :storage-buffer :binding 7 :element :float
+                         :element-quantity :elevation-rate
+                         :element-unit ((:metre 1) (:julian-year -1)))
                  (material :storage-buffer :binding 8 :element :vec4
                            :access :read-write)
                  (budget :storage-buffer :binding 9 :element orogeny-budget
@@ -985,10 +1084,11 @@
              (uplift-dt (swizzle spacing :w))
              (max-deposit (swizzle model-b :w))
              (lith-on (/= (bit-cast :uint (swizzle lith-a :x)) (uint 0)))
-             (glacial-melt (> (swizzle creep-p :w) 0.5))
+             (glacial-melt (> (swizzle (representation creep-p) :w) 0.5))
              (start-off (buffer-element meta (+ (meta-start-base) lvl)))
              (chain (buffer-element ends (+ start-off tid)))
-             (chain-end (swizzle chain :y)))
+             (chain-end (swizzle chain :y))
+             (zero-sed (quantity 0.0 :quantity :sediment-depth :unit :metre)))
         (let-vars ((i (swizzle chain :x)))
           (while t
             (let* ((ti (buffer-element topo i))
@@ -996,22 +1096,43 @@
                    (ai (swizzle ti :y))
                    (fi (swizzle ti :z))
                    (fl (buffer-element flow i))
-                   (spill-i (swizzle fl :y))
+                   (spill-i (assume-quantity (swizzle fl :y)
+                                             :quantity :surface-elevation
+                                             :unit :metre))
                    (hi (buffer-element h i))
                    (m (buffer-element material i)))
-              (let-vars ((incoming (if glacial-melt (swizzle fl :x) 0.0)) (j fi))
+              (let-vars ((incoming
+                           (if glacial-melt
+                               (assume-quantity (swizzle fl :x)
+                                                :quantity :sediment-depth
+                                                :unit :metre)
+                               zero-sed))
+                         (j fi))
                 (while (/= j (u-none))
-                  (set-var incoming (+ incoming (swizzle (buffer-element flow j) :x)))
+                  (set-var incoming
+                           (+ incoming
+                              (assume-quantity
+                               (swizzle (buffer-element flow j) :x)
+                               :quantity :sediment-depth :unit :metre)))
                   (set-var j (swizzle (buffer-element topo j) :w)))
                 (if (= i pi)
-                    (let* ((fill (min incoming (min max-deposit (- spill-i hi))))
+                    (let* ((headroom
+                             (assume-quantity (representation (- spill-i hi))
+                                              :quantity :sediment-depth
+                                              :unit :metre))
+                           (fill (min incoming (min max-deposit headroom)))
+                           (fill-dh
+                             (assume-quantity (representation fill)
+                                              :quantity :surface-elevation
+                                              :unit :metre
+                                              :character :difference))
                            (b-old (buffer-element budget i)))
-                      (set-buffer-element h i (+ hi fill))
+                      (set-buffer-element h i (+ hi fill-dh))
                       (set-buffer-element
                        material i
-                       (vec4 (+ (swizzle m :x) fill)
+                       (vec4 (+ (swizzle m :x) (representation fill))
                              (swizzle m :y)
-                             (+ (swizzle m :z) fill)
+                             (+ (swizzle m :z) (representation fill))
                              (swizzle m :w)))
                       (set-buffer-element
                        budget i
@@ -1019,37 +1140,65 @@
                         :exported (+ (orogeny-budget-exported b-old)
                                      (- incoming fill))
                         :drained ai)))
-                    (let* ((depth (- spill-i hi))
-                           (submerged (> depth 0.0))
-                           (capacity (if submerged 0.0 (swizzle fl :w)))
+                    (let* ((depth (assume-quantity
+                                   (representation (- spill-i hi))
+                                   :quantity :sediment-depth :unit :metre))
+                           (submerged (> depth zero-sed))
+                           (capacity
+                             (if submerged
+                                 zero-sed
+                                 (assume-quantity (swizzle fl :w)
+                                                  :quantity :sediment-depth
+                                                  :unit :metre)))
                            (cut (if submerged
-                                    0.0
-                                    (min (swizzle fl :z)
-                                         (max 0.0 (- capacity incoming)))))
+                                    zero-sed
+                                    (min (assume-quantity
+                                          (swizzle fl :z)
+                                          :quantity :sediment-depth
+                                          :unit :metre)
+                                         (max zero-sed (- capacity incoming)))))
                            (room (if submerged
                                      (min depth max-deposit)
                                      max-deposit))
-                           (fill (min room (max 0.0 (- incoming capacity))))
-                           (ufactor (if lith-on
-                                        (let* ((u (/ (float (rem i width))
-                                                     (float width)))
-                                               (v (/ (float (/ i width))
-                                                     (float height-n))))
-                                          (swizzle (sample-fissure-from-uniforms u v) :y))
-                                        1.0))
-                           (rise (* (* uplift-dt (buffer-element uplift i))
-                                    ufactor)))
-                      (set-buffer-element h i (+ hi (+ (- rise cut) fill)))
+                           (fill (min room (max zero-sed (- incoming capacity))))
+                           (ufactor
+                             (if lith-on
+                                 (let* ((u (/ (float (rem i width))
+                                              (float width)))
+                                        (v (/ (float (/ i width))
+                                              (float height-n))))
+                                   (assume-quantity
+                                    (swizzle (sample-fissure-from-uniforms u v) :y)
+                                    :unit :one))
+                                 (quantity 1.0 :unit :one)))
+                           (rise (interpret
+                                  (* (* uplift-dt (buffer-element uplift i))
+                                     ufactor)
+                                  :quantity :surface-elevation
+                                  :unit :metre :character :difference))
+                           (cut-dh
+                             (assume-quantity (representation cut)
+                                              :quantity :surface-elevation
+                                              :unit :metre
+                                              :character :difference))
+                           (fill-dh
+                             (assume-quantity (representation fill)
+                                              :quantity :surface-elevation
+                                              :unit :metre
+                                              :character :difference)))
+                      (set-buffer-element h i (+ hi (+ (- rise cut-dh) fill-dh)))
                       (set-buffer-element
                        material i
-                       (vec4 (+ (max 0.0 (- (swizzle m :x) cut)) fill)
-                             (+ (swizzle m :y) cut)
-                             (+ (swizzle m :z) fill)
-                             (+ (swizzle m :w) rise)))
+                       (vec4 (+ (max 0.0 (- (swizzle m :x) (representation cut)))
+                                (representation fill))
+                             (+ (swizzle m :y) (representation cut))
+                             (+ (swizzle m :z) (representation fill))
+                             (+ (swizzle m :w) (representation rise))))
                       (set-buffer-element
                        flow i
-                       (vec4 (- (+ incoming cut) fill)
-                             spill-i (swizzle fl :z) (swizzle fl :w))))))
+                       (vec4 (representation (- (+ incoming cut) fill))
+                             (representation spill-i)
+                             (swizzle fl :z) (swizzle fl :w))))))
               (when (= i chain-end)
                 (break))
               (set-var i pi))))))))
@@ -1064,8 +1213,11 @@
      :inputs ((gid :uvec3 :built-in :global-invocation-id))
      :resources ((params :uniform-block :binding 0 :members #.*orogeny-params*)
                  (lith :uniform-block :binding 1 :members #.*orogeny-lith*)
-                 (h :storage-buffer :binding 2 :element :float)
-                 (uplift :storage-buffer :binding 3 :element :float)
+                 (h :storage-buffer :binding 2 :element :float
+                    :element-quantity :surface-elevation :element-unit :metre)
+                 (uplift :storage-buffer :binding 3 :element :float
+                         :element-quantity :elevation-rate
+                         :element-unit ((:metre 1) (:julian-year -1)))
                  (material :storage-buffer :binding 4 :element :vec4)
                  (mob :storage-buffer :binding 5 :element :float
                       :access :read-write)))
@@ -1081,11 +1233,19 @@
                  (u (/ (float (rem i width)) (float width)))
                  (v (/ (float (/ i width)) (float height-n)))
                  (fis (sample-fissure-from-uniforms u v))
-                 (eff-uplift (* (buffer-element uplift i) (swizzle fis :y)))
+                 (eff-uplift (* (buffer-element uplift i)
+                                (assume-quantity (swizzle fis :y) :unit :one)))
                  (cover (swizzle (buffer-element material i) :x))
-                 (z-rock (+ (- hi cover) (* rem-uplift-dt eff-uplift)))
+                 (z-rock (+ (- hi
+                               (assume-quantity cover
+                                                :quantity :surface-elevation
+                                                :unit :metre
+                                                :character :difference))
+                            (interpret (* rem-uplift-dt eff-uplift)
+                                       :quantity :surface-elevation
+                                       :unit :metre :character :difference)))
                  (rock-k (sample-erodibility-from-uniforms
-                          u v z-rock cover (swizzle fis :x)))
+                          u v (representation z-rock) cover (swizzle fis :x)))
                  (base-m (clamp (+ 0.45 (* 0.35 rock-k)) 0.45 1.0))
                  (m (det-mix base-m 1.0 (det-smoothstep 0.2 2.0 cover))))
             (set-buffer-element mob i m))
@@ -1100,22 +1260,36 @@
   `(let* ((j (periodic-neighbor ,i (int ,dx) (int ,dz) ,width ,height)))
      (when (not (cell-is-ocean ,ocean j))
        (let* ((dh (- (buffer-element ,h j) ,hi))
-              (gain (det-mix 1.0 ,multiplier
-                             (det-smoothstep 0.5 1.0
-                                             (/ (abs dh) (* ,d-m ,critical)))))
-              (base-change (/ (* (* ,diffusion gain) dh) (* ,d-m ,d-m)))
+              (gain (det-mix (quantity 1.0 :unit :one)
+                             (assume-quantity (representation ,multiplier)
+                                              :unit :one)
+                             (det-smoothstep
+                              (quantity 0.5 :unit :one)
+                              (quantity 1.0 :unit :one)
+                              (/ (abs dh) (* ,d-m ,critical)))))
+              (base-change
+                (interpret (/ (* (* ,diffusion gain) dh) (* ,d-m ,d-m))
+                           :quantity :surface-elevation
+                           :unit :metre :character :difference))
               (change (if ,use-mob
-                          (* base-change (* 0.5 (+ ,mi (buffer-element ,mob j))))
-                          base-change)))
-         (set-var cut (+ cut (max 0.0 (- 0.0 change))))
-         (set-var fill (+ fill (max 0.0 change)))))))
+                          (* base-change
+                             (assume-quantity
+                              (* 0.5 (+ ,mi (buffer-element ,mob j)))
+                              :unit :one))
+                          base-change))
+              (zero-dh (quantity 0.0 :quantity :surface-elevation
+                                     :unit :metre :character :difference)))
+         (set-var cut (+ cut (max zero-dh (- zero-dh change))))
+         (set-var fill (+ fill (max zero-dh change)))))))
 
 (define-shader orogeny-creep-compute
     (:stage :compute :workgroup-size (128 1 1) :math-mode :precise
      :inputs ((gid :uvec3 :built-in :global-invocation-id))
      :resources ((params :uniform-block :binding 0 :members #.*orogeny-params*)
-                 (h :storage-buffer :binding 1 :element :float)
+                 (h :storage-buffer :binding 1 :element :float
+                    :element-quantity :surface-elevation :element-unit :metre)
                  (dst :storage-buffer :binding 2 :element :float
+                      :element-quantity :surface-elevation :element-unit :metre
                       :access :read-write)
                  (ocean :storage-buffer :binding 3 :element :uint)
                  (material :storage-buffer :binding 4 :element :vec4
@@ -1130,11 +1304,14 @@
          (diffusion (swizzle creep-p :x))
          (critical (swizzle creep-p :y))
          (multiplier (swizzle creep-p :z))
-         (use-mob (> (swizzle creep-p :w) 0.5)))
+         (use-mob (> (swizzle (representation creep-p) :w) 0.5)))
     (when (< i count)
       (let* ((hi (buffer-element h i))
              (mi (if use-mob (buffer-element mob i) 1.0)))
-        (let-vars ((cut 0.0) (fill 0.0))
+        (let-vars ((cut (quantity 0.0 :quantity :surface-elevation
+                                      :unit :metre :character :difference))
+                   (fill (quantity 0.0 :quantity :surface-elevation
+                                       :unit :metre :character :difference)))
           (when (not (cell-is-ocean ocean i))
             (creep-neighbor-step 1 0 dx-m i width height-n hi h ocean mob mi
                                  use-mob diffusion critical multiplier)
@@ -1148,9 +1325,10 @@
           (let* ((m (buffer-element material i)))
             (set-buffer-element
              material i
-             (vec4 (+ (max 0.0 (- (swizzle m :x) cut)) fill)
-                   (+ (swizzle m :y) cut)
-                   (+ (swizzle m :z) fill)
+             (vec4 (+ (max 0.0 (- (swizzle m :x) (representation cut)))
+                      (representation fill))
+                   (+ (swizzle m :y) (representation cut))
+                   (+ (swizzle m :z) (representation fill))
                    (swizzle m :w)))))))))
 
 (define-shader-program orogeny-creep
@@ -1707,7 +1885,8 @@
      :inputs ((gid :uvec3 :built-in :global-invocation-id))
      :resources ((params :uniform-block :binding 0 :members #.*orogeny-params*)
                  (ocean :storage-buffer :binding 1 :element :uint)
-                 (g-melt :storage-buffer :binding 2 :element :float)
+                 (g-melt :storage-buffer :binding 2 :element :float
+                         :element-quantity :sediment-depth :element-unit :metre)
                  (flow :storage-buffer :binding 3 :element :vec4
                        :access :read-write)
                  (budget :storage-buffer :binding 4 :element orogeny-budget
@@ -1727,7 +1906,8 @@
               (set-buffer-element
                flow i (vec4 0.0 (swizzle fl :y) (swizzle fl :z) (swizzle fl :w))))
             (set-buffer-element
-             flow i (vec4 melt (swizzle fl :y) (swizzle fl :z) (swizzle fl :w))))))))
+             flow i (vec4 (representation melt)
+                          (swizzle fl :y) (swizzle fl :z) (swizzle fl :w))))))))
 
 (define-shader-program orogeny-inject-melt
   :compute orogeny-inject-melt-compute)

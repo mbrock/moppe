@@ -3,6 +3,7 @@
 // sheet over the terrain's wet chunks, waterfall curtains, and underwater
 // submersion shading.
 
+#include <moppe/nhal/shader_units.hh>
 #include <moppe/renderer/world/field_texture.hh>
 #include <moppe/renderer/world/water_pass.hh>
 #include <moppe/terrain/sea_waves.hh>
@@ -142,29 +143,28 @@ namespace moppe::nhal::world {
   shaders::water::Sea WaterPass::sea_block (double time) {
     using namespace terrain;
     shaders::water::Sea sea {};
-    std::array<float, 4>* lanes[][2] = {
-      { &sea.sea_train_0, &sea.sea_pace_0 },
-      { &sea.sea_train_1, &sea.sea_pace_1 },
-      { &sea.sea_train_2, &sea.sea_pace_2 },
-      { &sea.sea_train_3, &sea.sea_pace_3 },
-      { &sea.sea_train_4, &sea.sea_pace_4 },
-      { &sea.sea_train_5, &sea.sea_pace_5 },
+    auto pack_lane = [&] (const SeaWaveTrain& t,
+                          std::array<float, 4>& train_out,
+                          std::array<float, 4>& pace_out) {
+      const radians_t heading = sea_wind_heading + t.heading;
+      const per_metre_t k = sea_wave_number (t);
+      const std::array<per_metre_t, 2> k_vec {
+        k * libm::cos (heading),
+        k * libm::sin (heading),
+      };
+      const meters_t excursion =
+        quantity_cast<isq::length> (t.amplitude * sea_wave_lean);
+      train_out = shaders::water::Sea::pack_sea_train_0 (
+        k_vec, t.amplitude, sea_wave_phase (t, time));
+      pace_out = shaders::water::Sea::pack_sea_pace_0 (
+        sea_wave_frequency (t), excursion, t.wavelength, k);
     };
-    static_assert (std::size (lanes) == sea_wave_trains.size ());
-    for (std::size_t i = 0; i < sea_wave_trains.size (); ++i) {
-      const SeaWaveTrain& t = sea_wave_trains[i];
-      const float heading = radians_value (sea_wind_heading + t.heading);
-      const float k = per_metre_value (sea_wave_number (t));
-      const float amplitude = meters_value (t.amplitude);
-      *lanes[i][0] = { k * std::cos (heading),
-                       k * std::sin (heading),
-                       amplitude,
-                       radians_value (sea_wave_phase (t, time)) };
-      *lanes[i][1] = { per_second_value (sea_wave_frequency (t)),
-                       amplitude * sea_wave_lean.numerical_value_in (one),
-                       meters_value (t.wavelength),
-                       k };
-    }
+    pack_lane (sea_wave_trains[0], sea.sea_train_0, sea.sea_pace_0);
+    pack_lane (sea_wave_trains[1], sea.sea_train_1, sea.sea_pace_1);
+    pack_lane (sea_wave_trains[2], sea.sea_train_2, sea.sea_pace_2);
+    pack_lane (sea_wave_trains[3], sea.sea_train_3, sea.sea_pace_3);
+    pack_lane (sea_wave_trains[4], sea.sea_train_4, sea.sea_pace_4);
+    pack_lane (sea_wave_trains[5], sea.sea_train_5, sea.sea_pace_5);
     return sea;
   }
 
@@ -284,10 +284,8 @@ namespace moppe::nhal::world {
                                  1,
                                  "submerged scene" });
     shaders::underwater::Submersion below {};
-    below.surface = { params.water_level.numerical_value_in (u::m),
-                      params.near_plane.numerical_value_in (u::m),
-                      params.far_plane.numerical_value_in (u::m),
-                      0 };
+    below.set_surface (
+      params.water_level, params.near_plane, params.far_plane);
     RenderPassDesc pass;
     pass.label = "underwater";
     pass.color_count = 1;
