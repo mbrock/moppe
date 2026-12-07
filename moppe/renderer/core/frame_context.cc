@@ -22,6 +22,20 @@ namespace moppe::nhal::core {
     m_exposure_value = m_device->create_buffer (
       { .size = 4, .usage = buffer_storage_write, .label = "exposure" },
       std::as_bytes (std::span (&neutral, 1)));
+    {
+      const std::vector<float> open (cloud_shadow_cells * cloud_shadow_cells,
+                                     1.0f);
+      const std::uint32_t ring =
+        std::max (m_device->info ().frames_in_flight, 3u) + 1u;
+      for (std::uint32_t i = 0; i < ring; ++i)
+        m_cloud_shade.push_back (
+          m_device->create_buffer ({ .size = open.size () * sizeof (float),
+                                     .usage = buffer_storage_write,
+                                     .label = "cloud shade" },
+                                   std::as_bytes (std::span (open))));
+      if (const char* v = moppe::environment ("MOPPE_CLOUD_SHADOWS"))
+        m_cloud_shadows = std::string_view (v) != "0";
+    }
     const std::uint8_t white[4] = { 255, 255, 255, 255 };
     m_white = m_device->create_texture (
       { 1, 1, Format::rgba8_unorm, usage_sampled, 1, "white" });
@@ -38,6 +52,33 @@ namespace moppe::nhal::core {
     m_gi_open = m_device->create_texture (
       { 1, 1, Format::rgba8_unorm, usage_sampled, 1, "open sky gi" });
     m_device->write_texture (m_gi_open, std::as_bytes (std::span (gi_open)));
+  }
+
+  // Where the cloud-shadow grid lies on the cloud base: centred where the
+  // key light from the camera's height meets it, snapped to whole cells
+  // so the shade does not swim as the camera moves; and how much shadow
+  // to show. A sun near the horizon or under the clouds' own cover (an
+  // overcast, already dimmed) shows none.
+  std::array<float, 4> FrameContext::cloud_shadow_grid (
+    const Vec3& camera, const Vec3& key, float cloud_cover) const {
+    const float rise = std::max (key[1], 0.05f);
+    const float below = cloud_base_metres -
+                        std::clamp (float (camera[1]), 0.0f, cloud_base_metres);
+    const float centre_x = camera[0] + key[0] * below / rise;
+    const float centre_z = camera[2] + key[2] * below / rise;
+    const float cell = cloud_shadow_span_metres / float (cloud_shadow_cells);
+    const float half = 0.5f * cloud_shadow_span_metres;
+    const float corner_x = std::floor ((centre_x - half) / cell) * cell;
+    const float corner_z = std::floor ((centre_z - half) / cell) * cell;
+    const auto ease = [] (float a, float b, float x) {
+      const float t = std::clamp ((x - a) / (b - a), 0.0f, 1.0f);
+      return t * t * (3.0f - 2.0f * t);
+    };
+    const float strength = m_cloud_shadows
+                             ? ease (0.02f, 0.10f, key[1]) *
+                                 (1.0f - ease (0.62f, 0.92f, cloud_cover))
+                             : 0.0f;
+    return { corner_x, corner_z, 1.0f / cell, strength };
   }
 
   void FrameContext::make_pipelines () {
@@ -258,6 +299,9 @@ namespace moppe::nhal::core {
                         meters_value (params.lamp_reach));
     frame.lamp_color = linear (params.lamp_color);
     frame.world_gi = lighting.world_gi;
+    frame.cloud_shadow = cloud_shadow_grid (
+      camera, sun_dir, params.cloud_cover.numerical_value_in (one));
+    m_cloud_slot = (m_cloud_slot + 1u) % std::uint32_t (m_cloud_shade.size ());
     m_frame_values = frame;
     upload_frame ();
 

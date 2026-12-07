@@ -26,6 +26,8 @@ namespace moppe::nhal::core {
     sky.cull = Cull::none;
     sky.depth_write = false;
     m_sky = device.create_render_pipeline (sky);
+    m_cloud_shadow = device.create_compute_pipeline (
+      { &shaders::cloud_shadow::program, s.cloud_shadow, "cloud shadow" });
 
     RenderPipelineDesc rain = scene;
     rain.program = &shaders::rain::program;
@@ -353,6 +355,25 @@ namespace moppe::nhal::core {
                           0);
   }
 
+  void ScenePass::bake_cloud_shadow () {
+    if (!m_frame.shows_cloud_shadow ())
+      return;
+    ensure_cloud_textures ();
+    Device& device = m_frame.device ();
+    // Only the cloud textures' first upload comes before it this frame,
+    // and the frames that read this buffer last have finished
+    // (FrameContext's ring); the scene's first vertices wait for compute,
+    // so its fragments read the bake.
+    device.begin_compute_pass ("cloud shadow", Stage::copy);
+    device.set_pipeline (m_cloud_shadow);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_texture (0, m_cloud_shape);
+    device.set_texture (1, m_cloud_weather);
+    device.set_buffer (1, m_frame.cloud_shade ());
+    device.dispatch (cloud_shadow_cells / 8u, cloud_shadow_cells / 8u);
+    device.end_compute_pass ();
+  }
+
   void ScenePass::draw_sky (const render::SkyParams&) {
     ensure_cloud_textures ();
     m_frame.open_scene ();
@@ -465,6 +486,7 @@ namespace moppe::nhal::core {
     device.set_pipeline (m_world_text);
     device.set_buffer (0, m_frame.frame_block ());
     device.set_texture (8, m_shadow.map ());
+    m_frame.bind_cloud_shade (10);
     m_frame.bind_world_gi (10, 11, 12, 9);
     for (const NhalWorldText::Run& run : placed.runs) {
       const auto& glyphs = static_cast<const NhalGlyphSet&> (*run.glyphs);
@@ -490,6 +512,8 @@ namespace moppe::nhal::core {
       device.set_pipeline (behind ? m_world_labels_behind : m_world_text);
       device.set_buffer (0, m_frame.frame_block ());
       device.set_texture (8, m_shadow.map ());
+      m_frame.bind_cloud_shade (10);
+      m_frame.bind_cloud_shade (10);
       m_frame.bind_world_gi (10, 11, 12, 9);
       for (const render::TextList::Run& run : text.runs ()) {
         const auto* glyphs =
@@ -718,6 +742,8 @@ namespace moppe::nhal::core {
       device.set_buffer (2, block);
       device.set_texture (0, m_frame.texture_or_white (run.texture));
       device.set_texture (8, m_shadow.map ());
+      m_frame.bind_cloud_shade (10);
+      m_frame.bind_cloud_shade (10);
       m_frame.bind_world_gi (10, 11, 12, 9);
       if (mesh)
         device.draw_indexed (

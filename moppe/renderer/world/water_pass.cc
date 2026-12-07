@@ -235,6 +235,7 @@ namespace moppe::nhal::world {
     device.set_texture (0, terrain.heights ());
     device.set_texture (2, terrain.fine_heights ());
     device.set_texture (8, m_shadow.map ());
+    m_frame.bind_cloud_shade (10);
     m_frame.bind_world_gi (10, 5, 6, 9);
     device.set_texture (11, m_levels);
     device.set_texture (12, m_flow ? m_flow : m_still);

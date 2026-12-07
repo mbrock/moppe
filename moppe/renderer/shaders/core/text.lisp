@@ -275,6 +275,7 @@
                  (curves :storage-buffer :binding 2 :element :vec4)
                  (bands :storage-buffer :binding 3 :element :uint)
                  (shadow-map :depth-texture-2d :binding 8)
+                 (cloud-shade :storage-buffer :binding 10 :element :float)
                  (closure :texture-2d :binding 9)
                  (sky-gi :texture-2d :binding 10)
                  (horizon-a :texture-2d :binding 11)

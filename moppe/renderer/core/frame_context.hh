@@ -13,8 +13,15 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace moppe::nhal::core {
+  // The cloud-shadow grid's cells a side, its span on the cloud base, and
+  // the base's height (CLOUD-LIT and CLOUD-SHADOW-COMPUTE in the shaders).
+  inline constexpr std::uint32_t cloud_shadow_cells = 256;
+  inline constexpr float cloud_shadow_span_metres = 32000.0f;
+  inline constexpr float cloud_base_metres = 1350.0f;
+
   class FrameContext {
   public:
     FrameContext (std::unique_ptr<Device> device,
@@ -192,6 +199,18 @@ namespace moppe::nhal::core {
     Buffer exposure_value () const {
       return m_exposure_value;
     }
+    // The light the clouds let through to the ground, this frame's buffer
+    // of the ring (see CLOUD-LIT in shaders/core/shared.lisp), and whether
+    // the frame shows it, so it needs baking.
+    Buffer cloud_shade () const {
+      return m_cloud_shade[m_cloud_slot];
+    }
+    bool shows_cloud_shadow () const {
+      return m_frame_values.cloud_shadow[3] > 0.0f;
+    }
+    void bind_cloud_shade (std::uint32_t slot) {
+      m_device->set_buffer (slot, cloud_shade ());
+    }
     Buffer hzb_pyramid () const {
       return m_hzb.pyramid;
     }
@@ -219,6 +238,9 @@ namespace moppe::nhal::core {
     };
 
     void make_pipelines ();
+    std::array<float, 4> cloud_shadow_grid (const Vec3& camera,
+                                            const Vec3& key,
+                                            float cloud_cover) const;
     void upload_frame ();
     void build_hzb ();
     bool use_hzb () const;
@@ -238,6 +260,11 @@ namespace moppe::nhal::core {
 
     Pipeline m_exposure, m_resolve, m_neighbourhood, m_present;
     Buffer m_exposure_value;
+    // One cloud-shade buffer for each frame the GPU may still be reading,
+    // and one more, so a frame's bake never writes one in use.
+    std::vector<Buffer> m_cloud_shade;
+    std::uint32_t m_cloud_slot = 0;
+    bool m_cloud_shadows = true;
     // m_clear is zero in every lane; m_gi_open is unoccluded open-sky GI.
     Texture m_white, m_black, m_clear, m_gi_open;
 

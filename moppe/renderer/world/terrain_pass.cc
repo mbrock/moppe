@@ -957,6 +957,7 @@ namespace moppe::nhal::world {
     device.set_texture (6, m_cache_atlas[2]);
     device.set_texture (7, m_ground ? m_ground : m_frame.white ());
     device.set_texture (8, m_shadow.map ());
+    m_frame.bind_cloud_shade (10);
     device.set_texture (9, m_cache_atlas[3]);
     m_frame.bind_world_gi (10, 11, 12);
     device.set_texture (
@@ -992,6 +993,7 @@ namespace moppe::nhal::world {
     device.set_texture (11, m_scars ? m_scars : m_frame.clear ());
     device.set_texture (12, m_bedrock ? m_bedrock : m_frame.clear ());
     device.set_texture (8, m_shadow.map ());
+    m_frame.bind_cloud_shade (10);
     device.set_texture (9, stand.closure ? stand.closure : m_frame.clear ());
     device.set_texture (10, stand.litter ? stand.litter : m_frame.black ());
   }

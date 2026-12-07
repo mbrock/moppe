@@ -271,6 +271,7 @@
                (motion :vec2 :location 1))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (shadow-map :depth-texture-2d :binding 8)
+                 (cloud-shade :storage-buffer :binding 10 :element :float)
                  (closure :texture-2d :binding 9)
                  (sky-gi :texture-2d :binding 10)
                  (horizon-a :texture-2d :binding 11)

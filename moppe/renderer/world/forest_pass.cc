@@ -1600,6 +1600,7 @@ namespace moppe::nhal::world {
       device.set_buffer (4, m_candidates);
       device.set_buffer (5, m_vertices);
       device.set_texture (8, m_shadow.map ());
+      m_frame.bind_cloud_shade (10);
       m_frame.bind_world_gi (10, 11, 12, 9);
     };
     auto draw_tier = [&] (int t) {
@@ -1827,6 +1828,7 @@ namespace moppe::nhal::world {
       device.set_texture (7, m_canopy_species);
       device.set_texture (4, terrain.fine_heights ());
       device.set_texture (8, m_shadow.map ());
+      m_frame.bind_cloud_shade (10);
       device.set_texture (9, m_closure);
       m_frame.bind_world_gi (10, 11, 12);
       device.set_texture (14, water.levels ? water.levels : m_frame.black ());
@@ -1901,6 +1903,7 @@ namespace moppe::nhal::world {
     device.set_uniforms (1, leaves);
     device.set_texture (0, terrain.heights ());
     device.set_texture (8, m_shadow.map ());
+    m_frame.bind_cloud_shade (10);
     bind_stand ();
     m_frame.bind_world_gi (11, 12, 13);
     device.draw (6, side * side);

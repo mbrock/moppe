@@ -448,6 +448,7 @@ namespace moppe::nhal::world {
     device.set_buffer (6, m_faces);
     device.set_texture (7, terrain_ground ? terrain_ground : m_frame.white ());
     device.set_texture (8, m_shadow.map ());
+    m_frame.bind_cloud_shade (10);
     m_frame.bind_world_gi (10, 11, 12, 9);
     for (std::uint32_t fine = 0; fine < 2; ++fine) {
       shaders::boulders::Draw draw {};

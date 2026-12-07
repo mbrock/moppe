@@ -38,7 +38,11 @@
       (sky-pole :vec4)             ; the celestial pole
       (lamp :vec4)                 ; a fire's place; w: its reach, metres
       (lamp-color :vec4)           ; its colour at full strength
-      (world-gi :vec4))))          ; inv period xz; have gi; have closure
+      (world-gi :vec4)             ; inv period xz; have gi; have closure
+      ;; Where the clouds' shadow grid lies: the x and z of its corner on
+      ;; the cloud base, metres; its cells per metre; and how much of the
+      ;; shadow to show, 0 for none (see CLOUD-LIT).
+      (cloud-shadow :vec4))))
 
 ;;; -- shared ---------------------------------------------------------------
 
@@ -533,10 +537,66 @@
   `(let* ((tap (sun-tap-at ,place ,dx ,dy (swizzle shadow :y))))
      (sample-compare ,map ,compare (swizzle tap :xy) (swizzle tap :z))))
 
+;;; -- cloud shadows ------------------------------------------------------
+;;;
+;;; The cumulus deck's shadow on the land.  Each frame CLOUD-SHADOW-COMPUTE
+;;; (sky.lisp) marches the sky's own clouds along the key light from a
+;;; 256x256 grid of points on the cloud base and keeps the light that gets
+;;; through in CLOUD-SHADE, a buffer every sunlit program binds at 10.  A
+;;; place on the ground follows the light up to the cloud base and reads
+;;; the grid there, so the shade lands where the clouds overhead put it
+;;; and slides across the hills as they drift.
+
+;;; Where the key light from WORLD meets the cloud base, 1350 m up, in
+;;; metres.
+(define-shader-function cloud-base-entry (world key)
+  (let* ((rise (max (swizzle key :y) 0.05))
+         (below (max (- 1350.0 (swizzle world :y)) 0.0)))
+    (+ (swizzle world :xz) (* (swizzle key :xz) (/ below rise)))))
+
+;;; The fraction of the key light the clouds let through to WORLD, eased to
+;;; 1 toward the grid's edge and wherever the frame shows no cloud shadow.
+(define-shader-abstraction cloud-lit (world)
+  `(only-where (> (swizzle cloud-shadow :w) 0.0) 1.0
+     (let* ((cs-grid (- (* (- (cloud-base-entry ,world
+                                                (swizzle sun-direction :xyz))
+                              (swizzle cloud-shadow :xy))
+                           (swizzle cloud-shadow :z))
+                        (vec2 0.5 0.5)))
+            (cs-last 254.0)
+            (cs-cell (clamp (floor cs-grid) (vec2 0.0 0.0)
+                            (vec2 cs-last cs-last)))
+            (cs-f (clamp (- cs-grid cs-cell) (vec2 0.0 0.0) (vec2 1.0 1.0)))
+            (cs-i (+ (* (uint (int (swizzle cs-cell :y)))
+                        (uint 256))
+                     (uint (int (swizzle cs-cell :x)))))
+            (cs-a (buffer-element cloud-shade cs-i))
+            (cs-b (buffer-element cloud-shade (+ cs-i (uint 1))))
+            (cs-c (buffer-element cloud-shade
+                                  (+ cs-i (uint 256))))
+            (cs-d (buffer-element cloud-shade
+                                  (+ cs-i (uint 257))))
+            (cs-t (mix (mix cs-a cs-b (swizzle cs-f :x))
+                       (mix cs-c cs-d (swizzle cs-f :x))
+                       (swizzle cs-f :y)))
+            (cs-half 128.0)
+            (cs-edge (/ (max (abs (- (swizzle cs-grid :x) cs-half))
+                             (abs (- (swizzle cs-grid :y) cs-half)))
+                        cs-half))
+            (cs-show (* (swizzle cloud-shadow :w)
+                        (- 1.0 (smoothstep 0.82 0.98 cs-edge)))))
+       (mix 1.0 cs-t cs-show))))
+
 ;;; The fraction of the sun reaching WORLD: four comparison taps SPREAD
 ;;; texels apart, already eased to fully lit by the shadow's strength and
-;;; wherever no cascade reaches.  BIAS is in metres along the light.
+;;; wherever no cascade reaches, and dimmed under the clouds.  BIAS is in
+;;; metres along the light.
 (define-shader-abstraction sun-lit (map compare world bias spread)
+  `(* (cloud-lit ,world)
+      (sun-lit-cascades ,map ,compare ,world ,bias ,spread)))
+
+;;; As SUN-LIT, without the clouds.
+(define-shader-abstraction sun-lit-cascades (map compare world bias spread)
   `(let* ((sun-place (sun-cascade ,world (swizzle camera-position :xyz) ,bias
                                   sun-view sun-view-far shadow))
           (sun-spread ,spread)
@@ -567,14 +627,15 @@
                                (shadow-tap ,map ,compare sun-place
                                            sun-spread sun-spread))))
           (sun-trust (sun-place-trust sun-place)))
-     (vec2 (mix 1.0 sun-taps sun-trust) sun-trust)))
+     (vec2 (* (cloud-lit ,world) (mix 1.0 sun-taps sun-trust)) sun-trust)))
 
 ;;; As SUN-LIT, from a single tap.
 (define-shader-abstraction sun-lit-once (map compare world bias)
   `(let* ((sun-place (sun-cascade ,world (swizzle camera-position :xyz) ,bias
                                   sun-view sun-view-far shadow)))
-     (mix 1.0 (shadow-tap ,map ,compare sun-place 0.0 0.0)
-          (sun-place-trust sun-place))))
+     (* (cloud-lit ,world)
+        (mix 1.0 (shadow-tap ,map ,compare sun-place 0.0 0.0)
+             (sun-place-trust sun-place)))))
 
 ;;; As SUN-LIT-WITH-TRUST, from a single tap for far terrain and fine blades.
 (define-shader-abstraction sun-lit-once-with-trust (map compare world bias)
@@ -582,10 +643,11 @@
                                   sun-view sun-view-far shadow))
           (sun-trust (sun-place-trust sun-place))
           (sun-tap (shadow-tap ,map ,compare sun-place 0.0 0.0)))
-     (vec2 (mix 1.0 sun-tap sun-trust) sun-trust)))
+     (vec2 (* (cloud-lit ,world) (mix 1.0 sun-tap sun-trust)) sun-trust)))
 
 ;;; As SUN-LIT-ONCE, for marches that read it many times and know where
-;;; each step falls in the two cascades' maps.
+;;; each step falls in the two cascades' maps; without the clouds, which
+;;; the shafts' march does not bind.
 (define-shader-abstraction sun-lit-once-at (map compare near-at far-at world
                                             bias)
   `(let* ((sun-place (sun-cascade-at ,near-at ,far-at ,world ,bias shadow)))

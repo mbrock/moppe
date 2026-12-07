@@ -191,6 +191,7 @@ namespace moppe::nhal::world {
     m_terrain.update_gi (m_forest.closure ());
     m_frame.set_world_lighting (m_terrain.world_lighting (m_forest.closure ()));
     m_terrain.update_cache (m_forest.stand_info (), m_water.water_info ());
+    m_scene.bake_cloud_shadow ();
 
     const Mat4& view_proj = m_frame.scene_view_proj ();
     const Vec3& camera = m_frame.scene_eye ();

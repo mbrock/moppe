@@ -19,6 +19,9 @@ namespace moppe::nhal::core {
   public:
     ScenePass (FrameContext& frame, ShadowPass& shadow);
 
+    // Fills this frame's cloud-shade buffer from the clouds, before the
+    // scene draws anything the sun lights.
+    void bake_cloud_shadow ();
     void draw_sky (const render::SkyParams& params);
     void draw_list (const render::DrawList& list, std::uint64_t motion_id);
     void draw_mesh (const render::Mesh& mesh,
@@ -67,8 +70,8 @@ namespace moppe::nhal::core {
     FrameContext& m_frame;
     ShadowPass& m_shadow;
 
-    Pipeline m_sky, m_rain, m_hud, m_slug_text, m_hud_bezier, m_world_text,
-      m_world_labels_behind;
+    Pipeline m_sky, m_cloud_shadow, m_rain, m_hud, m_slug_text, m_hud_bezier,
+      m_world_text, m_world_labels_behind;
     Texture m_cloud_shape, m_cloud_weather;
     std::unordered_map<int, Pipeline> m_uber;
 

@@ -981,6 +981,17 @@ build, test, and change the code; read this when working on a feature.
   `MOPPE_WEATHER=clear|fair|overcast|mist|drizzle|rain|storm` holds one
   kind; a held sun keeps the drifting sky. The NHAL renderer draws the mist and the rain (1 a
   drizzle, more drops up to a downpour at 2.5).
+- Cloud shadows: the sky's cumulus deck shades the land, the trees, the
+  grass, the water, and everything else the sun lights, and the shade
+  drifts with the clouds. Each frame a compute pass (`cloud-shadow` in
+  `shaders/core/sky.lisp`, 0.006 ms on the M5) marches the sky's own
+  coarse cloud density along the sun from a 256x256 grid spanning 32 km
+  on the cloud base; `CLOUD-LIT` in `shaders/core/shared.lisp` follows
+  the sun up from a lit place to read it, inside every `SUN-LIT`. It
+  fades out as the sun sets and toward an overcast, whose sun is
+  already dimmed. `MOPPE_CLOUD_SHADOWS=0` turns it off for comparison;
+  a still from above in fair weather shows it best (`MOPPE_WEATHER=fair`,
+  a shot list with an eye some 500 m over the land).
 - Fire truck and forest fires (`moppe/game/fire_truck_render.*`,
   `models/fire_truck.blend` from `tools/figure/fire_truck.py`,
   `moppe/game/wildfire.*`, `moppe/game/water_cannon.*`): a 5.6-tonne 4x4

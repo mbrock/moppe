@@ -563,6 +563,63 @@
 (define-shader-program sky
   :vertex sky-vertex
   :fragment sky-fragment)
+;;; The clouds' shadow (CLOUD-LIT in shared.lisp): from each cell of a
+;;; 256x256 grid on the cloud base, march the key light up through the
+;;; deck with the sky's own coarse density and keep the light let through,
+;;; softened as the sky's clouds soften their own sunlit crowns by light
+;;; scattered on through them.
+(define-shader cloud-shadow-compute
+    (:stage :compute
+     :workgroup-size (8 8 1)
+     :inputs ((invocation :uvec3 :built-in :global-invocation-id))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (cloud-shape :texture-2d :binding 0)
+                 (cloud-weather :texture-2d :binding 1)
+                 (linear-clamp :sampler :binding 0)
+                 (linear-repeat :sampler :binding 1)
+                 (cloud-shade :storage-buffer :binding 1 :element :float
+                              :access :read-write)))
+  (let* ((x (swizzle invocation :x))
+         (y (swizzle invocation :y)))
+    (when (and (< x (uint 256)) (< y (uint 256)))
+      (let* ((cell (+ (vec2 (float x) (float y)) (vec2 0.5 0.5)))
+             (base-km (* (+ (swizzle cloud-shadow :xy)
+                            (/ cell (swizzle cloud-shadow :z)))
+                         0.001))
+             (key (normalize (swizzle sun-direction :xyz)))
+             (rise (max (swizzle key :y) 0.05))
+             (cloudiness (swizzle sun-direction :w))
+             (time (swizzle camera-position :w))
+             (overcast (smoothstep 0.72 0.98 cloudiness))
+             ;; Through the 2 km deck along the light, no farther than
+             ;; 12 km however low the sun.
+             (span (min (/ 2.0 rise) 12.0))
+             (dt (/ span 10.0))
+             (w-scale (/ 1.0 16.0))
+             (w-drift (vec2 (* time 0.0085) (* time 0.0036)))
+             (tau
+               (counted-fold (i (uint 10) acc 0.0)
+                 (let* ((p-km (+ (vec3 (swizzle base-km :x) 1.35
+                                       (swizzle base-km :y))
+                                 (* key (* (+ (float i) 0.5) dt))))
+                        (h-frac (clamp (/ (- (swizzle p-km :y) 1.35) 2.00)
+                                       0.0 1.0))
+                        (w-tex (sample-level cloud-weather linear-repeat
+                                             (+ (* (swizzle p-km :xz) w-scale)
+                                                w-drift)
+                                             0.0))
+                        (dens (eval-cloud-density p-km h-frac w-tex cloudiness
+                                                  time 0.0 cloud-shape
+                                                  linear-clamp nil)))
+                   (+ acc (* dens (mix 3.85 3.45 overcast) dt)))))
+             (through (/ (+ (exp (* -1.0 tau))
+                            (* 0.46 (exp (* -0.26 tau)))
+                            (* 0.13 (exp (* -0.07 tau))))
+                         1.59)))
+        (set-buffer-element cloud-shade (+ (* y (uint 256)) x) through)))))
+
+(define-shader-program cloud-shadow
+  :compute cloud-shadow-compute)
 
 ;;; The sky seen in the water: the sky program's atmosphere, haze, overcast,
 ;;; and valley mist, without the clouds' detail, which ripples would break.
