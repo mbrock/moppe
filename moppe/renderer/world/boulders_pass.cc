@@ -10,6 +10,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <utility>
 #include <vector>
 
 namespace moppe::nhal::world {
@@ -80,25 +82,59 @@ namespace moppe::nhal::world {
     if (m_indices)
       return;
     Device& device = m_frame.device ();
+    // Start from the 12 icosahedron unit-sphere corners (indices 0..11, used
+    // directly by coarse boulders and shadows), then subdivide twice into a
+    // shared 162-vertex, 320-triangle icosphere for sculpted near-field rocks.
     std::vector<std::array<float, 4>> corners;
+    corners.reserve (162);
     for (const auto& c : icosahedron)
-      corners.push_back ({ c[0], c[1], c[2], 0 });
+      corners.push_back ({ c[0], c[1], c[2], 0.0f });
+
+    std::vector<std::uint16_t> tris (std::begin (icosahedron_faces),
+                                     std::end (icosahedron_faces));
+    auto subdivide = [&] () {
+      std::map<std::pair<std::uint16_t, std::uint16_t>, std::uint16_t> mids;
+      auto midpoint = [&] (std::uint16_t a, std::uint16_t b) -> std::uint16_t {
+        const auto key = a < b ? std::pair { a, b } : std::pair { b, a };
+        if (const auto it = mids.find (key); it != mids.end ())
+          return it->second;
+        const auto& pa = corners[a];
+        const auto& pb = corners[b];
+        const direction_t dir =
+          unit_direction (Vec3 (pa[0] + pb[0], pa[1] + pb[1], pa[2] + pb[2]));
+        const Vec3 m = direction_value (dir);
+        const std::uint16_t idx = std::uint16_t (corners.size ());
+        corners.push_back ({ m[0], m[1], m[2], 0.0f });
+        mids.emplace (key, idx);
+        return idx;
+      };
+      std::vector<std::uint16_t> next;
+      next.reserve (tris.size () * 4u);
+      for (std::size_t i = 0; i < tris.size (); i += 3u) {
+        const std::uint16_t a = tris[i];
+        const std::uint16_t b = tris[i + 1u];
+        const std::uint16_t c = tris[i + 2u];
+        const std::uint16_t ab = midpoint (a, b);
+        const std::uint16_t bc = midpoint (b, c);
+        const std::uint16_t ca = midpoint (c, a);
+        next.insert (next.end (),
+                     { a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca });
+      }
+      tris = std::move (next);
+    };
+    subdivide ();
+    subdivide ();
+
     m_corners = device.create_buffer (
-      { .size = corners.size () * 16, .label = "icosahedron" },
+      { .size = corners.size () * 16, .label = "icosphere corners" },
       std::as_bytes (std::span (corners)));
     m_faces = device.create_buffer (
       { .size = sizeof icosahedron_faces, .label = "icosahedron faces" },
       std::as_bytes (std::span (icosahedron_faces)));
-    // Coarse: the faces themselves. Fine: four triangles a face, over
-    // its corners (slots 0-2) and edge midpoints (slots 3-5).
+    // Coarse: 20 faces (60 indices). Fine: 320 faces (960 indices).
     std::vector<std::uint16_t> indices (std::begin (icosahedron_faces),
                                         std::end (icosahedron_faces));
-    constexpr std::uint16_t quarters[12] = {
-      0, 3, 5, 3, 1, 4, 5, 4, 2, 3, 4, 5
-    };
-    for (std::uint16_t face = 0; face < 20; ++face)
-      for (std::uint16_t slot : quarters)
-        indices.push_back (std::uint16_t (face * 6 + slot));
+    indices.insert (indices.end (), tris.begin (), tris.end ());
     m_indices = device.create_buffer (
       { .size = indices.size () * 2, .label = "boulder topology" },
       std::as_bytes (std::span (indices)));
@@ -351,7 +387,7 @@ namespace moppe::nhal::world {
     uniforms = device.allocate (sizeof block);
     std::memcpy (uniforms.data, &block, sizeof block);
     const DrawIndexedIndirectArgs reset[2] = { { 60, 0, 0, 0, 0 },
-                                               { 240, 0, 60, 0, 0 } };
+                                               { 960, 0, 60, 0, 0 } };
     const Buffer arguments = shadow ? m_shadow_arguments : m_arguments;
     constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
     device.copy_to_buffer (
