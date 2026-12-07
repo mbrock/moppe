@@ -33,6 +33,7 @@ namespace moppe::game {
     const AvatarCustomization* avatar_style = nullptr;
     const VehicleCustomization* vehicle_style = nullptr;
     bool headless = false;
+    bool hide_walker = false;
 
     const FleetPoses* fleet = nullptr;
     FleetRiders riders {};

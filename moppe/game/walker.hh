@@ -22,8 +22,8 @@ namespace moppe {
     // walk played quickly.
     inline meters_t stride_cycle_length (speed_t speed) {
       constexpr speed_t still = 0.0f * (u::m / u::s);
-      return 1.10f * u::m + 0.23f * u::s * speed +
-             0.19f * u::s * std::max (still, speed - 3.6f * (u::m / u::s));
+      return 1.12f * u::m + 0.23f * u::s * speed +
+             0.15f * u::s * std::max (still, speed - 2.6f * (u::m / u::s));
     }
 
     // Turning on the spot, each gait cycle swings the body round this
@@ -95,9 +95,9 @@ namespace moppe {
     // keeps the facing, and counts out the stride the avatar animates.
     class Walker {
     public:
-      static constexpr speed_t walk_speed = 3.6f * u::m / u::s;
-      static constexpr speed_t run_speed = 8.5f * u::m / u::s;
-      static constexpr speed_t wade_speed = 2.0f * u::m / u::s; // knee deep
+      static constexpr speed_t walk_speed = 2.45f * u::m / u::s;
+      static constexpr speed_t run_speed = 5.4f * u::m / u::s;
+      static constexpr speed_t wade_speed = 1.55f * u::m / u::s; // knee deep
       static constexpr meters_t eye_height = 1.62f * u::m;
 
       enum class Swim { none, surface, submerged };

@@ -57,10 +57,10 @@ namespace moppe {
         0.1f * u::m, 0.3f * u::m, 0.5f * u::m, 1.0f * u::m, 1.5f * u::m
       };
       constexpr speed_t speeds[stages] = { Walker::run_speed,
-                                           3.0f * u::m / u::s,
+                                           2.2f * u::m / u::s,
                                            Walker::wade_speed,
-                                           1.2f * u::m / u::s,
-                                           0.8f * u::m / u::s };
+                                           1.0f * u::m / u::s,
+                                           0.7f * u::m / u::s };
       if (depth <= depths[0])
         return speeds[0];
       for (int k = 1; k < stages; ++k)
@@ -324,8 +324,8 @@ namespace moppe {
       if (!body.grounded)
         return 0.0f * u::m;
       const meters_t depth =
-        std::min (0.3f * u::m, 0.022f * u::s * body.landing_speed);
-      const auto t = (body.since_landing / (0.09f * u::s)).in (one);
+        std::min (0.32f * u::m, 0.026f * u::s * body.landing_speed);
+      const auto t = (body.since_landing / (0.11f * u::s)).in (one);
       return t > 8.0f * one ? 0.0f * u::m
                             : depth * t.numerical_value_in (one) *
                                 std::exp (1.0f - t.numerical_value_in (one));
@@ -337,9 +337,11 @@ namespace moppe {
                                 direction_value (m_facing) * 0.45f +
                                 Vec3 (0, 1.46f, 0));
       const mov::Character::State body = m_body.state ();
-      // A subtle bob, lowest as each foot strikes: a centimetre or two at
-      // a walk, a little more at a run, nothing standing or in the air.
+      // A subtle grounded human figure-8 gait: cushioned vertical heel-strike
+      // dip twice per cycle plus whisper-light lateral weight transfer between
+      // left and right footsteps, zero when standing or airborne.
       meters_t bob = 0.0f * u::m;
+      meters_t sway = 0.0f * u::m;
       if (body.grounded) {
         const proportion_t walking =
           std::min (1.0f,
@@ -351,16 +353,24 @@ namespace moppe {
                       0.0f,
                       1.0f) *
           proportion[one];
-        const meters_t amplitude =
-          0.018f * u::m * walking.numerical_value_in (one) +
-          0.014f * u::m * running.numerical_value_in (one);
-        bob =
-          -amplitude * std::cos (2.0f * PI2 * m_phase.numerical_value_in (one));
+        const radians_t cycle = PI2 * m_phase.numerical_value_in (one) * u::rad;
+        const meters_t v_amp =
+          0.013f * u::m * walking.numerical_value_in (one) +
+          0.017f * u::m * running.numerical_value_in (one);
+        const meters_t h_amp =
+          0.007f * u::m * walking.numerical_value_in (one) +
+          0.010f * u::m * running.numerical_value_in (one);
+        bob = -v_amp * std::cos (2.0f * radians_value (cycle));
+        sway = h_amp * std::sin (radians_value (cycle));
       }
+      const direction_t right = unit_direction (Vec3 (
+        direction_value (m_heading)[2], 0.0f, -direction_value (m_heading)[0]));
       const meters_t lift =
         body.step_offset + eye_height + bob - landing_dip ();
-      return position () + quantity_cast<isq::position_vector> (displacement (
-                             Vec3 (0.0f, meters_value (lift), 0.0f)));
+      return position () +
+             quantity_cast<isq::position_vector> (
+               along (right, sway) +
+               displacement (Vec3 (0.0f, meters_value (lift), 0.0f)));
     }
   }
 }

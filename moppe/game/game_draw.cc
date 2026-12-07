@@ -252,6 +252,7 @@ namespace moppe {
         .avatar_style = &m_customization.avatar,
         .vehicle_style = &m_customization.vehicle,
         .headless = helmet,
+        .hide_walker = helmet,
         .fleet = &actors.fleet,
         .riders = riders,
         .equip = &logic ().m_equip,

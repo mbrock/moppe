@@ -26,12 +26,12 @@
       "escapes": 363
     },
     "Forest & flora": {
-      "share": 91.0,
+      "share": 91.2,
       "files": 11,
-      "typed": 1024,
+      "typed": 1043,
       "raw_float": 63,
       "raw_vector": 38,
-      "escapes": 440
+      "escapes": 463
     },
     "Foundations (math & units)": {
       "share": 66.3,
@@ -108,18 +108,18 @@
     "Tests": {
       "share": 50.7,
       "files": 94,
-      "typed": 1101,
-      "raw_float": 863,
+      "typed": 1103,
+      "raw_float": 864,
       "raw_vector": 207,
       "escapes": 1679
     },
     "Vehicles & on-foot body": {
-      "share": 82.8,
+      "share": 82.9,
       "files": 54,
-      "typed": 2913,
+      "typed": 2917,
       "raw_float": 191,
       "raw_vector": 412,
-      "escapes": 949
+      "escapes": 955
     }
   }
 }

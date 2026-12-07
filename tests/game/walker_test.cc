@@ -171,7 +171,7 @@ MOPPE_TEST (walker_slides_around_a_trunk_instead_of_sticking) {
   game::Walker glancing;
   glancing.spawn (position (Vec3 (24, 5, 64.3f)), aim (1, 0, 0));
   glancing.set_walk (sig (1.0f));
-  walk_for (glancing, 3.0f, surface, world, &trunks);
+  walk_for (glancing, 4.2f, surface, world, &trunks);
   const Vec3 past = position_value (glancing.position ());
   MOPPE_CHECK (past[0] > 32.0f);
   MOPPE_CHECK (std::abs (past[2] - 64.0f) >
@@ -347,7 +347,7 @@ MOPPE_TEST (avatar_plants_its_stance_foot_while_walking) {
     game::pose_avatar (game::walker_pose (walker), 0.0f * u::s);
   MOPPE_CHECK (position_value (after.pelvis)[0] -
                  position_value (before.pelvis)[0] >
-               0.25f);
+               0.20f);
   MOPPE_CHECK_NEAR (position_value (after.ankle[0])[0],
                     position_value (before.ankle[0])[0],
                     0.02f);

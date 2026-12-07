@@ -10,11 +10,12 @@
 
 namespace moppe::mov {
   namespace {
-    // Toward the wish, with no input, and in the air.
+    // Toward the wish, with no input, and in the air: weighted human
+    // push-off and planted-foot deceleration rather than arcade snapping.
     constexpr metres_per_second_squared_t ground_acceleration =
-      40.0f * u::m / pow<2> (u::s);
+      14.5f * u::m / pow<2> (u::s);
     constexpr metres_per_second_squared_t ground_braking =
-      28.0f * u::m / pow<2> (u::s);
+      15.5f * u::m / pow<2> (u::s);
     constexpr metres_per_second_squared_t air_acceleration =
       7.0f * u::m / pow<2> (u::s);
     constexpr seconds_t coyote_time = 0.12f * u::s;
@@ -26,7 +27,7 @@ namespace moppe::mov {
     // predicts stepped onto or off something; the slope itself needs no
     // easing.
     constexpr meters_t step_snap = 0.04f * u::m;
-    constexpr damping_t step_ease = 16.0f / u::s;
+    constexpr damping_t step_ease = 12.0f / u::s;
 
     // The capsule's hemisphere centres above the feet.
     const displacement_t capsule_low = displacement (Vec3 (

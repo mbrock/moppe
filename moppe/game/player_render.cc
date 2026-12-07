@@ -109,7 +109,7 @@ namespace moppe::game {
       floor[1] = terrain::surface_elevation_value (
         ground.elevation (plan (position (floor))));
       render_basket_set_down (dl, position (floor), way, player.basket);
-    } else if (player.walker) {
+    } else if (player.walker && !player.hide_walker) {
       blob.draw (dl,
                  surface,
                  player.walker->position + quantity_cast<isq::position_vector> (

@@ -246,7 +246,7 @@ MOPPE_TEST (the_farmhouse_is_walked_into_through_its_door) {
     session.start_on_foot ();
     const Vec3 from = at + forward * 9.0f + left * aside;
     session.walker ().spawn (position (from), unit_direction (-forward));
-    for (int i = 0; i < 60 * 6; ++i)
+    for (int i = 0; i < 60 * 9; ++i)
       advance_game_session (world,
                             surface,
                             session,
@@ -333,7 +333,7 @@ MOPPE_TEST (the_barn_is_walked_into_up_its_ramp) {
     session.start_on_foot ();
     const Vec3 from = at + forward * 12.0f + left * aside;
     session.walker ().spawn (position (from), unit_direction (-forward));
-    for (int i = 0; i < 60 * 8; ++i)
+    for (int i = 0; i < 60 * 11; ++i)
       advance_game_session (world,
                             surface,
                             session,
