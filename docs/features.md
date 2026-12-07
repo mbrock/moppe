@@ -22,7 +22,11 @@ build, test, and change the code; read this when working on a feature.
   has recessed glazed windows, folded sheet roofing and gutters. Its siding
   and the farms' timber, slate, shingles and stone use repeating albedo and
   slope tiles. Both filter with distance. The tiles are authored in
-  `tools/figure/building_textures.py`.
+  `tools/figure/building_textures.py`. Farm walls, floors and eaves carry
+  baked ambient visibility, with a separate bake for roofless ruins. The
+  rescue garage and fleet depot trace their static geometry once on load.
+  Overcast light (`MOPPE_WEATHER=overcast`) makes the falloff from a
+  doorway into the building especially easy to see.
 - Game controller: left stick drives and steers; right stick looks around
   (on foot it turns the hiker, riding, driving, or gliding it swings the
   view about the way ahead, which it comes back round to once let be and

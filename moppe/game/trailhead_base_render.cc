@@ -117,17 +117,48 @@ namespace moppe::game {
       template <std::size_t N>
       void building_face (render::DrawList& dl,
                           std::array<displacement_t, N> points,
-                          const direction_t& normal) {
+                          const direction_t& normal,
+                          meters_t spacing = m0) {
         if (dot (cross (displacement_value (points[1] - points[0]),
                         displacement_value (points[2] - points[0])),
                  direction_value (normal)) < 0.0f)
           std::reverse (points.begin (), points.end ());
         dl.normal (normal);
         dl.begin (N == 3 ? render::Prim::Triangles : render::Prim::Quads);
-        for (const displacement_t& p : points) {
+        const auto vertex = [&] (const displacement_t& p) {
           model_mesh::project_uv (dl, p, normal);
           dl.vertex (p);
+        };
+        if constexpr (N == 4) {
+          if (spacing > m0) {
+            // All sampled faces are parallelograms. Retain the metre UVs
+            // while giving the occlusion under the eaves room to fall off.
+            const auto across = points[1] - points[0];
+            const auto down = points[3] - points[0];
+            const auto steps = [&] (const displacement_t& d) {
+              return std::max (
+                1,
+                static_cast<int> (std::ceil (length (displacement_value (d)) /
+                                             meters_value (spacing))));
+            };
+            const int nx = steps (across), ny = steps (down);
+            const auto at = [&] (int x, int y) {
+              return points[0] + across * (static_cast<float> (x) / nx) +
+                     down * (static_cast<float> (y) / ny);
+            };
+            for (int j = 0; j < ny; ++j)
+              for (int i = 0; i < nx; ++i) {
+                vertex (at (i, j));
+                vertex (at (i + 1, j));
+                vertex (at (i + 1, j + 1));
+                vertex (at (i, j + 1));
+              }
+            dl.end ();
+            return;
+          }
         }
+        for (const auto& p : points)
+          vertex (p);
         dl.end ();
       }
 
@@ -156,7 +187,8 @@ namespace moppe::game {
                          meters_t z1,
                          DisplayColor color,
                          const render::Texture* tile,
-                         meters_t bevel = m0) {
+                         meters_t bevel = m0,
+                         meters_t spacing = m0) {
         const std::array<meters_t, 3> low { x0, y0, z0 }, high { x1, y1, z1 };
         const meters_t cut =
           std::min (bevel, 0.45f * std::min ({ x1 - x0, y1 - y0, z1 - z0 }));
@@ -186,7 +218,8 @@ namespace moppe::game {
                                   point (cj, i),
                                   point (cj ^ (1 << k), i),
                                   point (ck, i) },
-                                face);
+                                face,
+                                spacing);
             if (cut == m0)
               continue;
             const auto edge = face + sign (c, j) * axes[j];
@@ -894,7 +927,8 @@ namespace moppe::game {
                                 displacement (xs[i], y1, z1),
                                 displacement (xs[i + 1], y1, z1),
                                 displacement (xs[i + 1], y0, z0) },
-                              normal);
+                              normal,
+                              0.6f * u::m);
           }
           dl.color (color);
           for (int side : { -1, 1 }) {
@@ -938,29 +972,51 @@ namespace moppe::game {
                       wh,
                       -hd + wt,
                       falu_red,
-                      materials.boards.get ());
-        emit_box (dl,
-                  -hw + wt,
-                  fl,
-                  -hd + wt,
-                  hw - wt,
-                  wh - 0.1f * u::m,
-                  -hd + wt + 0.04f * u::m,
-                  inner_wall);
+                      materials.boards.get (),
+                      m0,
+                      0.45f * u::m);
+        building_box (dl,
+                      -hw + wt,
+                      fl,
+                      -hd + wt,
+                      hw - wt,
+                      wh - 0.1f * u::m,
+                      -hd + wt + 0.04f * u::m,
+                      inner_wall,
+                      nullptr,
+                      m0,
+                      0.6f * u::m);
         // A window bay has a through opening in both skins, a recessed
         // pane, a projecting head and drip sill, and divided lights.
         for (int side : { -1, 1 }) {
           dl.push ();
           dl.translate (side * meters_value (hw), 0, 0);
           dl.rotate (side * 90.0f * u::deg, Vec3 (0, 1, 0));
-          const auto wall = [&] (meters_t a,
-                                 meters_t b,
-                                 meters_t low,
-                                 meters_t high) {
-            building_box (
-              dl, a, low, -wt, b, high, m0, falu_red, materials.boards.get ());
-            emit_box (dl, a, low, -wt - 0.04f * u::m, b, high, -wt, inner_wall);
-          };
+          const auto wall =
+            [&] (meters_t a, meters_t b, meters_t low, meters_t high) {
+              building_box (dl,
+                            a,
+                            low,
+                            -wt,
+                            b,
+                            high,
+                            m0,
+                            falu_red,
+                            materials.boards.get (),
+                            m0,
+                            0.45f * u::m);
+              building_box (dl,
+                            a,
+                            low,
+                            -wt - 0.04f * u::m,
+                            b,
+                            high,
+                            -wt,
+                            inner_wall,
+                            nullptr,
+                            m0,
+                            0.6f * u::m);
+            };
           const auto sill = fl + 1.55f * u::m, head = fl + 2.75f * u::m;
           const meters_t end = hd - wt;
           wall (-end, end, fl, sill);
@@ -1035,9 +1091,20 @@ namespace moppe::game {
                       wh,
                       hd,
                       falu_red,
-                      materials.boards.get ());
-        building_box (
-          dl, bhw, fl, hd - wt, hw, wh, hd, falu_red, materials.boards.get ());
+                      materials.boards.get (),
+                      m0,
+                      0.45f * u::m);
+        building_box (dl,
+                      bhw,
+                      fl,
+                      hd - wt,
+                      hw,
+                      wh,
+                      hd,
+                      falu_red,
+                      materials.boards.get (),
+                      m0,
+                      0.45f * u::m);
         building_box (dl,
                       -bhw,
                       bh,
@@ -1046,7 +1113,9 @@ namespace moppe::game {
                       wh,
                       hd,
                       falu_red,
-                      materials.boards.get ());
+                      materials.boards.get (),
+                      m0,
+                      0.45f * u::m);
 
         // White vertical corner boards & crisp bay doorway surround trim.
         for (const meters_t cx : { -hw - 0.04f * u::m, hw - 0.18f * u::m })
@@ -1963,6 +2032,7 @@ namespace moppe::game {
         record_depot (dl, plan.depot, m_materials, m_colliders, ground);
         dl.state (render::DrawState ());
       }
+      dl.bake_ambient_occlusion (16.0f * u::m);
       dl.batch_static_materials ();
       m_garage_mesh = renderer.create_mesh (dl);
       add_garage_colliders (m_plan.garage, m_colliders);

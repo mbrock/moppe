@@ -216,3 +216,51 @@ MOPPE_TEST (exported_animals_provide_coarser_lod_tiers) {
   }
   game::model_mesh::clear_cache ();
 }
+
+// Both the open hangar and the glazed clerestory use this retained-mesh
+// bake. The floor sees an opaque roof from below and sky through glass.
+MOPPE_TEST (static_ambient_bake_distinguishes_a_roof_from_glazing) {
+  for (bool glass : { false, true }) {
+    render::DrawList dl;
+    dl.material (0, 0.8f, 0);
+    dl.lit (true);
+    dl.normal (Vec3 (0, 1, 0));
+    dl.begin (render::Prim::Triangles);
+    dl.vertex (0, 0, 0);
+    dl.vertex (0.25f, 0, 0);
+    dl.vertex (0, 0, 0.25f);
+    dl.end ();
+    auto roof = dl.state ();
+    roof.glass = roof.blend = glass;
+    roof.depth_write = !glass;
+    dl.state (roof);
+    dl.begin (render::Prim::Quads);
+    dl.vertex (-4, 1, -4);
+    dl.vertex (-4, 1, 4);
+    dl.vertex (4, 1, 4);
+    dl.vertex (4, 1, -4);
+    dl.end ();
+    dl.bake_ambient_occlusion (8.0f * u::m);
+    MOPPE_CHECK (glass ? dl.vertices ().front ().wind == 0
+                       : dl.vertices ().front ().wind > 190);
+    MOPPE_CHECK (dl.vertices ().back ().wind == 0);
+  }
+}
+
+// The standing mill and its ruin have the same raised stone footing.
+// Removing the walls and roof must uncover its top, including at the far LOD.
+MOPPE_TEST (ruined_mill_footing_is_open_to_the_sky) {
+  const auto top_darkness = [] (const game::model_mesh::Mesh& mesh) {
+    render::DrawList dl;
+    game::model_mesh::record (dl, mesh);
+    int darkest = -1;
+    for (const auto& v : dl.vertices ())
+      if (v.ny > 0.99f && v.py > 0)
+        darkest = std::max (darkest, static_cast<int> (v.wind));
+    return darkest;
+  };
+  const int exposed = top_darkness (game::farm_model::mill_ruin_far);
+  const int covered = top_darkness (game::farm_model::mill_base_far);
+  MOPPE_CHECK (exposed >= 0 && exposed < 10);
+  MOPPE_CHECK (covered > exposed + 60);
+}

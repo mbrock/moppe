@@ -140,6 +140,10 @@ namespace moppe {
       // triangles by material, preserving the order of deferred glass.
       void batch_static_materials ();
 
+      // Trace local ambient visibility once on an opaque static assembly.
+      // The material's AO byte is interpolated by the ordinary scene pass.
+      void bake_ambient_occlusion (meters_t reach);
+
       // -- results -----------------------------------------------------
       const std::vector<Vertex>& vertices () const {
         return m_vertices;

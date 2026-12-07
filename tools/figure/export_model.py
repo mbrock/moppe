@@ -23,6 +23,7 @@ vertex domain. Every empty with a `moppe_point` property becomes a Vec3 of
 its location in model space.
 """
 
+from dataclasses import dataclass
 import math
 import os
 import sys
@@ -36,15 +37,12 @@ import pyarrow as pa
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 # Static, symmetric model-space assemblies that may occlude one another
-# during AO baking (chassis + seats + cage, or a building + its foundation).
+# during AO baking (chassis + seats + cage).
 # Spinning, articulated, removable, or single-instance mirrored parts
 # (wheels, rotors, doors, hardtop, animal limbs) occlude only against
 # themselves so they never carry asymmetric or rotating shadows.
 STATIC_ASSEMBLIES = {
     "body", "chassis", "frame", "hull", "cage", "seats", "glider",
-    "barn", "barn_base", "barn_mid", "barn_far", "barn_base_far",
-    "house", "house_base", "house_mid", "house_far", "house_base_far",
-    "mill", "mill_base", "mill_mid", "mill_far", "mill_base_far",
 }
 
 AO_RAYS = 64
@@ -107,7 +105,83 @@ def is_glass_key(paint_key):
     return props[TRANSMISSION_INDEX] > 0.5 and not unlit
 
 
-def export_mesh(empty, graph, palette):
+@dataclass
+class ReceiverGrid:
+    nu: int
+    nv: int
+    indices: list
+
+    def triangles(self, ao=None):
+        def index(x, y):
+            return self.indices[y * (self.nu + 1) + x]
+
+        def patch(x0, y0, x1, y1):
+            a, b = index(x0, y0), index(x1, y0)
+            c, d = index(x1, y1), index(x0, y1)
+            w, h = x1 - x0, y1 - y0
+            if ao is not None and (w > 1 or h > 1):
+                # The GPU interpolates each of the two triangles. Keep a
+                # subdivision only where that surface would miss the bake.
+                def error(x, y):
+                    u, v = (x - x0) / w, (y - y0) / h
+                    value = ((1-u)*ao[a] + (u-v)*ao[b] + v*ao[c]
+                             if u >= v else
+                             (1-v)*ao[a] + (v-u)*ao[d] + u*ao[c])
+                    return abs(ao[index(x, y)] - value)
+                if any(error(x, y) > 0.06 for y in range(y0, y1 + 1)
+                       for x in range(x0, x1 + 1)):
+                    if w >= h:
+                        mid = (x0 + x1) // 2
+                        yield from patch(x0, y0, mid, y1)
+                        yield from patch(mid, y0, x1, y1)
+                    else:
+                        mid = (y0 + y1) // 2
+                        yield from patch(x0, y0, x1, mid)
+                        yield from patch(x0, mid, x1, y1)
+                    return
+            yield a, b, c
+            yield a, c, d
+
+        if ao is None:
+            for j in range(self.nv):
+                for i in range(self.nu):
+                    yield from patch(i, j, i + 1, j + 1)
+        else:
+            yield from patch(0, 0, self.nu, self.nv)
+
+
+def sample_building_quad(corners, spacing, vertices, world_vertices,
+                         vertex_opaque):
+    """Sample broad flat receivers on a metric grid. Long thin battens get
+    just one strip across their width. All new vertices stay on the face."""
+    a, b, c, d = corners
+    p, q, r, s = [vertices[i][0] for i in corners]
+    if any(abs(x + z - y - w) > 0.001 for x, y, z, w in zip(p, q, r, s)):
+        return None
+    n = vertices[a][1]
+    if any(math.dist(vertices[i][1], n) > 0.001 for i in corners):
+        return None
+    nu = math.ceil(math.dist(p, q) / spacing)
+    nv = math.ceil(math.dist(p, s) / spacing)
+    if max(nu, nv) < 2 or min(nu, nv) == 0:
+        return None
+    grid = []
+    ends = {(0, 0): a, (nu, 0): b, (nu, nv): c, (0, nv): d}
+    for j in range(nv + 1):
+        for i in range(nu + 1):
+            idx = ends.get((i, j))
+            if idx is None:
+                pos = tuple(o + (u-o)*i/nu + (v-o)*j/nv
+                            for o, u, v in zip(p, q, s))
+                idx = len(vertices)
+                vertices.append((pos, n, None))
+                world_vertices.append((pos, n))
+                vertex_opaque.append(True)
+            grid.append(idx)
+    return ReceiverGrid(nu, nv, grid)
+
+
+def export_mesh(empty, graph, palette, grids, spacing=None):
     to_local = empty.matrix_world.inverted()
     vertices, index, triangles = [], {}, []
     world_vertices, opaque_tris = [], []
@@ -125,6 +199,8 @@ def export_mesh(empty, graph, palette):
         normals = mesh.corner_normals
         worn = mesh.attributes.get("wear")
         flat = mesh.uv_layers.get("film")
+        loops = {}
+        first_tri = {}
         for t in mesh.loop_triangles:
             mat = mesh.materials[t.material_index]
             key = (mat.name,
@@ -150,12 +226,35 @@ def export_mesh(empty, graph, palette):
                 if k not in index:
                     index[k] = len(vertices)
                     vertices.append((p, n, film))
-                    world_vertices.append(((wp.x, wp.y, wp.z),
-                                           (wn.x, wn.y, wn.z)))
+                    world_vertices.append((p, n) if spacing else
+                                          (tuple(wp), tuple(wn)))
                     vertex_opaque.append(not glass)
                 elif not glass:
                     vertex_opaque[index[k]] = True
                 corners.append(index[k])
+                if spacing:
+                    loops[loop] = index[k]
+            # Keep the original coarse triangles for ray intersections.
+            # Only the receiving surface needs additional shading samples.
+            if spacing and not glass and worn is None:
+                poly = mesh.polygons[t.polygon_index]
+                if poly.loop_total == 4:
+                    if t.polygon_index not in first_tri:
+                        first_tri[t.polygon_index] = corners
+                        continue
+                    quad = [loops[i] for i in poly.loop_indices]
+                    opaque_tris.extend((first_tri[t.polygon_index], corners))
+                    grid = sample_building_quad(quad, spacing, vertices,
+                                                world_vertices, vertex_opaque)
+                    paint = palette.index(key)
+                    if grid:
+                        grids[len(triangles)] = (grid, paint)
+                        faces = grid.triangles()
+                    else:
+                        # Keep Blender's diagonal for nonplanar quads.
+                        faces = (first_tri[t.polygon_index], corners)
+                    triangles.extend((*face, paint) for face in faces)
+                    continue
             triangles.append((*corners, palette.index(key)))
             if not glass:
                 opaque_tris.append(tuple(corners))
@@ -163,6 +262,24 @@ def export_mesh(empty, graph, palette):
     if len(vertices) > 65535:
         raise SystemExit(f"{empty.name}: too many vertices")
     return vertices, triangles, world_vertices, opaque_tris, vertex_opaque
+
+
+def simplify_receivers(vertices, triangles, ao, grids):
+    faces = []
+    i = 0
+    while i < len(triangles):
+        if i in grids:
+            grid, paint = grids[i]
+            faces.extend((*face, paint) for face in grid.triangles(ao))
+            i += 2 * grid.nu * grid.nv
+        else:
+            faces.append(triangles[i])
+            i += 1
+    used = sorted({v for a, b, c, _ in faces for v in (a, b, c)})
+    ids = {v: i for i, v in enumerate(used)}
+    return ([vertices[v] for v in used],
+            [(ids[a], ids[b], ids[c], paint) for a, b, c, paint in faces],
+            [ao[v] for v in used])
 
 
 def build_bvh(groups):
@@ -178,7 +295,7 @@ def build_bvh(groups):
     return BVHTree.FromPolygons(verts, polys)
 
 
-def bake_ao(world_vertices, triangles, vertex_opaque, bvh):
+def bake_ao(world_vertices, triangles, vertex_opaque, bvh, building=False):
     if bvh is None or not world_vertices:
         return [1.0] * len(world_vertices)
     xs = [wp[0] for wp, _ in world_vertices]
@@ -189,6 +306,9 @@ def bake_ao(world_vertices, triangles, vertex_opaque, bvh):
                      + (max(zs) - min(zs)) ** 2)
     max_dist = max(0.35, min(1.5, diag * 0.35))
     eps = max(0.0015, max_dist * 0.0025)
+    if building:
+        # A barn floor can be several metres from the roof that shelters it.
+        max_dist = 10.0
     inv_max = 1.0 / max_dist
     inv_rays = 1.0 / AO_RAYS
     ray_cast = bvh.ray_cast
@@ -273,7 +393,14 @@ def bake_ao(world_vertices, triangles, vertex_opaque, bvh):
                         dist = (dist + dist2) if dist2 is not None else None
                     else:
                         dist = None
-            if dist is not None:
+            if building:
+                # The ground returns some diffuse light. Include its near
+                # contact at the local foundation datum (game Y up).
+                ground_hit = -origin[1] / dy if dy < -0.0001 else max_dist
+                ground = 0.48 * max(0.0, 1.0 - max(ground_hit, 0.0) / 1.5)
+                blocked = 0.0 if dist is None else 1.0 - (dist * inv_max)**2
+                occ += max(ground, blocked)
+            elif dist is not None:
                 occ += 1.0 - dist * inv_max
         ao = max(0.0, min(1.0, 1.0 - occ * inv_rays))
         # Snap to 1/256 steps so Fixed16 stores exact 8-bit smoothness and
@@ -300,10 +427,19 @@ def main():
     graph = bpy.context.evaluated_depsgraph_get()
 
     palette, meshes = [], []
+    receiver_grids = {}
     for empty in sorted(bpy.data.objects, key=lambda o: o.name):
         if empty.type == "EMPTY" and "moppe_mesh" in empty:
-            meshes.append((empty["moppe_mesh"],
-                           *export_mesh(empty, graph, palette)))
+            name = empty["moppe_mesh"]
+            spacing = None
+            if model == "farm" and "wheel" not in name:
+                spacing = (2.5 if name.endswith("_far") else
+                           1.0 if name.endswith("_mid") else 0.48)
+            grids = {}
+            meshes.append((name, *export_mesh(empty, graph, palette, grids,
+                                              spacing)))
+            if spacing:
+                receiver_grids[name] = grids
     points = sorted((o["moppe_point"], game(o.matrix_world.translation))
                     for o in bpy.data.objects
                     if o.type == "EMPTY" and "moppe_point" in o)
@@ -313,6 +449,17 @@ def main():
         if name in STATIC_ASSEMBLIES
     ])
 
+    # The preview lays the buildings and LODs side by side. Assemble the
+    # actual inhabitants of each building frame for the bake. A roofless
+    # ruin shares the authored stonework but receives light from above.
+    farm_parts = {name: (wv, opaque) for name, _, _, wv, opaque, _ in meshes
+                  if name in receiver_grids}
+    for name, *data in list(meshes):
+        if name in farm_parts and "_base" in name:
+            ruin = name.replace("_base", "_ruin")
+            meshes.append((ruin, *data))
+            receiver_grids[ruin] = receiver_grids[name]
+
     all_positions, all_normals, all_ao = [], [], []
     all_film_uvs, all_wear = [], []
     all_corners, all_paints = [], []
@@ -320,9 +467,21 @@ def main():
     has_film = False
 
     for name, vertices, triangles, world_vertices, opaque_tris, vertex_opaque in meshes:
-        bvh = (static_bvh if name in STATIC_ASSEMBLIES
-               else build_bvh([(world_vertices, opaque_tris)]))
-        ao_values = bake_ao(world_vertices, triangles, vertex_opaque, bvh)
+        parts = [(world_vertices, opaque_tris)]
+        if name in farm_parts:
+            if "_base" in name:
+                parts.append(farm_parts[name.replace("_base", "")])
+            else:
+                base = name.split("_")[0] + "_base"
+                if name.endswith(("_mid", "_far")):
+                    base += "_far"
+                parts.append(farm_parts[base])
+        bvh = static_bvh if name in STATIC_ASSEMBLIES else build_bvh(parts)
+        ao_values = bake_ao(world_vertices, triangles, vertex_opaque, bvh,
+                            building=name in receiver_grids)
+        if name in receiver_grids:
+            vertices, triangles, ao_values = simplify_receivers(
+                vertices, triangles, ao_values, receiver_grids[name])
         first_vertex = len(all_positions)
         first_triangle = len(all_corners)
         for (p, n, film), ao in zip(vertices, ao_values):

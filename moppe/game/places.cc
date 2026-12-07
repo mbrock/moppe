@@ -14,6 +14,7 @@
 #include <cmath>
 #include <iostream>
 #include <map>
+#include <utility>
 
 namespace moppe::game {
   namespace {
@@ -1705,26 +1706,35 @@ namespace moppe::game {
             post (x, z);
       }
 
-      // A building's stone base or its timber, at tier 0 (near), 1, or 2
-      // (far); a base has no middle tier of its own.
-      const model_mesh::Mesh&
-      building_mesh (Building::Kind kind, bool base, int tier) {
+      struct BuildingMeshes {
+        std::array<model_mesh::Mesh, 3> walls;
+        std::array<model_mesh::Mesh, 2> footing, ruin;
+      };
+
+      const BuildingMeshes& building_meshes (Building::Kind kind) {
         using namespace farm_model;
+        static constexpr BuildingMeshes cottage {
+          { house, house_mid, house_far },
+          { house_base, house_base_far },
+          { house_ruin, house_ruin_far }
+        };
+        static constexpr BuildingMeshes byre { { barn, barn_mid, barn_far },
+                                               { barn_base, barn_base_far },
+                                               { barn_ruin, barn_ruin_far } };
+        static constexpr BuildingMeshes watermill {
+          { mill, mill_mid, mill_far },
+          { mill_base, mill_base_far },
+          { mill_ruin, mill_ruin_far }
+        };
         switch (kind) {
         case Building::Kind::mill:
-          if (base)
-            return tier == 0 ? mill_base : mill_base_far;
-          return tier == 0 ? mill : tier == 1 ? mill_mid : mill_far;
+          return watermill;
         case Building::Kind::house:
-          if (base)
-            return tier == 0 ? house_base : house_base_far;
-          return tier == 0 ? house : tier == 1 ? house_mid : house_far;
+          return cottage;
         case Building::Kind::barn:
-          break;
+          return byre;
         }
-        if (base)
-          return tier == 0 ? barn_base : barn_base_far;
-        return tier == 0 ? barn : tier == 1 ? barn_mid : barn_far;
+        std::unreachable ();
       }
 
       const model_mesh::Mesh& wheel_mesh (int tier) {
@@ -1834,12 +1844,14 @@ namespace moppe::game {
         const Mat4 frame = building_frame (b);
         auto& tiers = buildings[{ b.kind, roofless }];
         if (!tiers.front ()) {
+          const auto& meshes = building_meshes (b.kind);
+          const auto& footing = roofless ? meshes.ruin : meshes.footing;
           for (int t = 0; t < 3; ++t) {
             render::DrawList dl;
             record_lit (dl);
-            m_materials.record_farm (dl, building_mesh (b.kind, true, t));
+            m_materials.record_farm (dl, footing[t == 0 ? 0 : 1]);
             if (!roofless)
-              m_materials.record_farm (dl, building_mesh (b.kind, false, t));
+              m_materials.record_farm (dl, meshes.walls[t]);
             dl.batch_static_materials ();
             tiers[t] = renderer.create_mesh (dl);
           }
