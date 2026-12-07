@@ -86,7 +86,10 @@ namespace moppe::game {
     // painting and road-nearest footpath erasure.
     // Version 45 enforces flush road-junction/crossing elevations and yields
     // dead-end turning pads to hard junction pins.
-    constexpr std::uint32_t CACHE_VERSION = 45;
+    // Version 46 bounds steep mountain road earthwork, lifts low-clearance
+    // bridges to clear painted water, clamps unbanked running-water rims, and
+    // assigns spillway currents across steep sluggish drops.
+    constexpr std::uint32_t CACHE_VERSION = 46;
     // A finished world is derived from its land, so a change to what land a
     // recipe makes (LAND_VERSION) retires the finished worlds made from the
     // old land as surely as a change to their own layout does.

@@ -84,34 +84,34 @@
     "Rivers, water & sediment": {
       "share": 98.6,
       "files": 19,
-      "typed": 1337,
+      "typed": 1346,
       "raw_float": 14,
       "raw_vector": 5,
-      "escapes": 370
+      "escapes": 371
     },
     "Roads & trails": {
-      "share": 90.7,
+      "share": 90.9,
       "files": 10,
-      "typed": 1393,
-      "raw_float": 113,
+      "typed": 1432,
+      "raw_float": 115,
       "raw_vector": 29,
-      "escapes": 210
+      "escapes": 211
     },
     "Terrain & world generation": {
       "share": 92.9,
       "files": 60,
-      "typed": 2442,
+      "typed": 2443,
       "raw_float": 143,
       "raw_vector": 45,
       "escapes": 742
     },
     "Tests": {
-      "share": 51.1,
+      "share": 51.5,
       "files": 95,
-      "typed": 1117,
+      "typed": 1137,
       "raw_float": 864,
       "raw_vector": 207,
-      "escapes": 1683
+      "escapes": 1684
     },
     "Vehicles & on-foot body": {
       "share": 82.9,

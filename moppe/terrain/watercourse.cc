@@ -1130,6 +1130,120 @@ namespace moppe::terrain {
       }
     });
 
+    // Unbanked running water cannot stand metres deep beside a lower dry
+    // cell: where a river stamp overhangs a steep cross-slope or bench rim
+    // without a bank holding it in, clamp its surface to a thin bed-hugging
+    // film and ease adjacent running cells smoothly down to it.
+    {
+      MOPPE_PROFILE_ZONE ("watercourse.rim_clamp");
+      constexpr meters_t rim_film = 0.12f * u::m;
+      constexpr grade_t rim_fall = 0.12f * grade[one];
+      constexpr std::uint8_t rim_reach = 3;
+      const meters_t stride = std::min (spacing_x, spacing_z);
+      const meters_t step_rise = meters_t (rim_fall * stride);
+      const auto wet = [&] (std::size_t cell) {
+        return surface[cell] > elevations[cell] + wet_margin;
+      };
+      struct RimNode {
+        std::uint32_t cell;
+        SurfaceElevation level;
+      };
+      constexpr std::size_t rows_per_block = 64;
+      const std::size_t block_count =
+        (grid.height () + rows_per_block - 1) / rows_per_block;
+      std::vector<std::vector<RimNode>> block_seeds (block_count);
+      parallel_for (
+        block_count, 1, [&] (std::size_t b_begin, std::size_t b_end) {
+          for (std::size_t block = b_begin; block < b_end; ++block) {
+            const int z_begin = static_cast<int> (block * rows_per_block);
+            const int z_end = std::min (height, z_begin + 64);
+            auto& seeds = block_seeds[block];
+            for (int z = z_begin; z < z_end; ++z) {
+              const std::size_t row = static_cast<std::size_t> (z) * width;
+              const int z_prev = z > 0 ? z - 1 : height - 1;
+              const int z_next = z + 1 < height ? z + 1 : 0;
+              const std::size_t row_z[3] = {
+                static_cast<std::size_t> (z_prev) * width,
+                row,
+                static_cast<std::size_t> (z_next) * width
+              };
+              for (int x = 0; x < width; ++x) {
+                const std::size_t cell = row + static_cast<std::size_t> (x);
+                if (still[cell] || !wet (cell))
+                  continue;
+                const int x_prev = x > 0 ? x - 1 : width - 1;
+                const int x_next = x + 1 < width ? x + 1 : 0;
+                const int cols[3] = { x_prev, x, x_next };
+                SurfaceElevation lowest_dry = nowhere_still;
+                for (int dz = 0; dz < 3; ++dz)
+                  for (int dx = 0; dx < 3; ++dx) {
+                    if (dx == 1 && dz == 1)
+                      continue;
+                    const std::size_t near =
+                      row_z[dz] + static_cast<std::size_t> (cols[dx]);
+                    if (!wet (near) && elevations[near] < surface[cell])
+                      lowest_dry = std::min (lowest_dry, elevations[near]);
+                  }
+                if (!std::isfinite (surface_elevation_value (lowest_dry)))
+                  continue;
+                const SurfaceElevation ceiling =
+                  std::max (elevations[cell], lowest_dry) + rim_film;
+                if (ceiling < surface[cell])
+                  seeds.push_back (
+                    { static_cast<std::uint32_t> (cell), ceiling });
+              }
+            }
+          }
+        });
+
+      std::size_t seed_count = 0;
+      for (const auto& seeds : block_seeds)
+        seed_count += seeds.size ();
+      if (seed_count > 0) {
+        spatial::LargeVector<std::uint8_t> steps (count, 0);
+        spatial::LargeVector<RimNode> front;
+        front.reserve (seed_count * 4);
+        for (const auto& seeds : block_seeds)
+          for (const RimNode& node : seeds) {
+            surface[node.cell] = std::min (surface[node.cell], node.level);
+            steps[node.cell] = 1;
+            front.push_back (node);
+          }
+        for (std::size_t next = 0; next < front.size (); ++next) {
+          const RimNode node = front[next];
+          const std::uint8_t depth_step = steps[node.cell];
+          if (depth_step > rim_reach)
+            continue;
+          const std::uint8_t next_step =
+            static_cast<std::uint8_t> (depth_step + 1);
+          const meters_t rise = step_rise * static_cast<float> (depth_step);
+          const int z = static_cast<int> (node.cell / width);
+          const int x =
+            static_cast<int> (node.cell - static_cast<std::size_t> (z) * width);
+          const bool inside = x > 0 && x + 1 < width && z > 0 && z + 1 < height;
+          for (int dz = -1; dz <= 1; ++dz) {
+            const int nz = inside ? z + dz : wrap_index (z + dz, height);
+            const std::size_t nz_row = static_cast<std::size_t> (nz) * width;
+            for (int dx = -1; dx <= 1; ++dx) {
+              const int nx = inside ? x + dx : wrap_index (x + dx, width);
+              const std::size_t near = nz_row + static_cast<std::size_t> (nx);
+              if (still[near] || steps[near] || !wet (near))
+                continue;
+              const SurfaceElevation eased =
+                std::max (node.level, elevations[near] + rim_film) + rise;
+              if (eased >= surface[near])
+                continue;
+              steps[near] = next_step;
+              surface[near] = eased;
+              if (next_step <= rim_reach)
+                front.push_back (
+                  { static_cast<std::uint32_t> (near), node.level });
+            }
+          }
+        }
+      }
+    }
+
     // Beside still water a river's surface draws down to it: within a few
     // cells of a lake or the sea it stands no higher over that level than
     // an easy fall from there allows, so the two meet on a slope, not a
@@ -1249,10 +1363,11 @@ namespace moppe::terrain {
         Vec3 (speed_value (x), speed_value (y), speed_value (z)));
     };
     const velocity_t still_water = velocity (Vec3 (0.0f, 0.0f, 0.0f));
-    // Whether a velocity moves across the plan at all.
-    const auto crosses = [] (const velocity_t& velocity) {
+    // Horizontal speed across the plan, using correctly rounded hypot for
+    // cross-platform determinism.
+    const auto horizontal_speed = [] (const velocity_t& velocity) {
       const Vec3& value = velocity_value (velocity);
-      return value[0] != 0.0f || value[2] != 0.0f;
+      return cr::hypot (value[0], value[2]) * (u::m / u::s);
     };
 
     // The current: along the stamps' blended direction at the pace times
@@ -1312,9 +1427,11 @@ namespace moppe::terrain {
               };
               for (int x = 0; x < width; ++x) {
                 const std::size_t cell = row + static_cast<std::size_t> (x);
-                // Running water already descends its own grade; this is for
-                // water with no current to say so.
-                if (!wet (cell) || crosses (flow[cell]))
+                // Running water that already moves briskly keeps its own
+                // current; still or sluggish water above a steep drop gets
+                // gravity-driven spill speed.
+                if (!wet (cell) ||
+                    horizontal_speed (flow[cell]) >= 0.5f * (u::m / u::s))
                   continue;
                 const int x_prev = x > 0 ? x - 1 : width - 1;
                 const int x_next = x + 1 < width ? x + 1 : 0;
@@ -1396,9 +1513,10 @@ namespace moppe::terrain {
           if (falling >= 0.0f * u::m / u::s)
             continue;
           const std::size_t cell = touched[i];
-          // A current already there keeps its heading and takes the fall.
+          // A brisk current already there keeps its heading and takes the
+          // fall; sluggish or still water takes the spill vector itself.
           const velocity_t current = flow[cell];
-          if (crosses (current)) {
+          if (horizontal_speed (current) >= horizontal_speed (spill)) {
             const Vec3& across = velocity_value (current);
             flow[cell] = velocity_of (across[0] * (u::m / u::s),
                                       std::min (rising_of (current), falling),

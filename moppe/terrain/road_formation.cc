@@ -306,6 +306,113 @@ namespace moppe::terrain {
             profile[i] = std::max (profile[i], least[i]);
         }
       }
+      // Cap extreme mountain earthwork: when a sustained slope steeper than
+      // maximum_grade forces a towering fill (> 3.5 m) or deep chasm cut
+      // (> 11.5 m) that no embankment batter can reach, relax the grade
+      // locally just enough to stay inside a buildable earthwork envelope
+      // while preserving water floors, bridges, and flush junctions.
+      const meters_t hard_fill_limit =
+        std::max (parameters.maximum_fill + 1.0f * u::m, 3.5f * u::m);
+      const meters_t hard_cut_limit =
+        std::max (parameters.maximum_cut + 7.5f * u::m, 11.5f * u::m);
+      bool exceeds_envelope = false;
+      for (std::size_t i = 0; i < n; ++i) {
+        if (finite (pins[i]) || finite (junction_pins[i]))
+          continue;
+        const SurfaceElevation floor_i =
+          finite (floors[i]) ? floors[i] : below_all;
+        const SurfaceElevation env_hi =
+          std::max (ground[i] + hard_fill_limit, floor_i);
+        const SurfaceElevation env_lo =
+          std::max (ground[i] - hard_cut_limit, floor_i);
+        if (profile[i] > env_hi + 0.05f * u::m ||
+            profile[i] < env_lo - 0.05f * u::m) {
+          exceeds_envelope = true;
+          break;
+        }
+      }
+      if (exceeds_envelope) {
+        std::vector<SurfaceElevation> env_lo (n);
+        std::vector<SurfaceElevation> env_hi (n);
+        for (std::size_t i = 0; i < n; ++i) {
+          if (finite (junction_pins[i])) {
+            env_lo[i] = env_hi[i] = junction_pins[i];
+          } else if (finite (pins[i])) {
+            const SurfaceElevation target =
+              finite (floors[i]) ? std::max (pins[i], floors[i]) : pins[i];
+            env_lo[i] = env_hi[i] = target;
+          } else {
+            const SurfaceElevation floor_i =
+              finite (floors[i]) ? floors[i] : below_all;
+            env_lo[i] = std::max (ground[i] - hard_cut_limit, floor_i);
+            env_hi[i] = std::max (ground[i] + hard_fill_limit, floor_i);
+          }
+        }
+        constexpr std::array<float, 6> relaxed_grades { 0.14f, 0.18f, 0.22f,
+                                                        0.28f, 0.36f, 0.50f };
+        grade_t chosen_grade = grade;
+        std::vector<SurfaceElevation> r_lo;
+        std::vector<SurfaceElevation> r_hi;
+        for (const float cand_val : relaxed_grades) {
+          const grade_t cand = cand_val * moppe::grade[one];
+          if (cand <= grade)
+            continue;
+          r_lo = env_lo;
+          r_hi = env_hi;
+          cones (along, r_lo, r_hi, cand, loop);
+          chosen_grade = cand;
+          bool feasible = true;
+          for (std::size_t i = 0; i < n; ++i)
+            if (r_lo[i] > r_hi[i] + 0.05f * u::m) {
+              feasible = false;
+              break;
+            }
+          if (feasible)
+            break;
+        }
+        if (chosen_grade > grade) {
+          std::vector<SurfaceElevation> g_lo (ground.begin (), ground.end ());
+          std::vector<SurfaceElevation> g_hi (ground.begin (), ground.end ());
+          cones (along, g_lo, g_hi, chosen_grade, loop);
+          for (std::size_t i = 0; i < n; ++i)
+            profile[i] = midpoint (g_lo[i], g_hi[i]);
+          profile = ease_profile (
+            along, profile, 0.5f * parameters.vertical_curve, loop);
+          std::vector<SurfaceElevation> r_least (floors.begin (),
+                                                 floors.end ());
+          {
+            std::vector<SurfaceElevation> unbounded (n, above_all);
+            cones (along, r_least, unbounded, chosen_grade, loop);
+          }
+          for (std::size_t i = 0; i < n; ++i) {
+            profile[i] = std::clamp (profile[i],
+                                     std::min (r_lo[i], r_hi[i]),
+                                     std::max (r_lo[i], r_hi[i]));
+            if (!finite (junction_pins[i]))
+              profile[i] = std::max (profile[i], r_least[i]);
+          }
+          if (pinned) {
+            std::vector<SurfaceElevation> rp_lo (n, below_all);
+            std::vector<SurfaceElevation> rp_hi (n, above_all);
+            for (std::size_t i = 0; i < n; ++i) {
+              if (finite (junction_pins[i])) {
+                rp_lo[i] = rp_hi[i] = junction_pins[i];
+              } else if (finite (pins[i])) {
+                const SurfaceElevation target = std::max (pins[i], r_least[i]);
+                rp_lo[i] = rp_hi[i] = target;
+              }
+            }
+            cones (along, rp_lo, rp_hi, chosen_grade, loop);
+            for (std::size_t i = 0; i < n; ++i) {
+              profile[i] = rp_lo[i] <= rp_hi[i]
+                             ? std::clamp (profile[i], rp_lo[i], rp_hi[i])
+                             : midpoint (rp_lo[i], rp_hi[i]);
+              if (!finite (junction_pins[i]))
+                profile[i] = std::max (profile[i], r_least[i]);
+            }
+          }
+        }
+      }
       // Guarantee exact junction height even when two hard pins conflict at
       // maximum_grade: ramp smoothly at the minimum grade needed between
       // junctions rather than slicing a cliff across an intersection.
@@ -951,18 +1058,20 @@ namespace moppe::terrain {
             const std::array<std::size_t, 3> last =
               back ? std::array<std::size_t, 3> { n - 1, n - 2, n - 3 }
                    : std::array<std::size_t, 3> { 0, 1, 2 };
+            SurfaceElevation natural_level =
+              SurfaceElevation ((natural[last[0]].delta_from_zero () +
+                                 natural[last[1]].delta_from_zero () +
+                                 natural[last[2]].delta_from_zero ()) /
+                                3.0f);
+            SurfaceElevation floor_level = below_all;
+            for (const std::size_t k : last)
+              floor_level = std::max (floor_level, floors[k]);
             SurfaceElevation level = below_all;
             for (const std::size_t k : last)
               if (finite (pins[k]))
                 level = std::max (level, pins[k]);
-            if (!finite (level)) {
-              level = SurfaceElevation ((natural[last[0]].delta_from_zero () +
-                                         natural[last[1]].delta_from_zero () +
-                                         natural[last[2]].delta_from_zero ()) /
-                                        3.0f);
-              for (const std::size_t k : last)
-                level = std::max (level, floors[k]);
-            }
+            if (!finite (level))
+              level = std::max (natural_level, floor_level);
             if (any_hard) {
               SurfaceElevation lo = below_all;
               SurfaceElevation hi = above_all;
@@ -970,7 +1079,21 @@ namespace moppe::terrain {
                 lo = std::max (lo, hard_lo[k]);
                 hi = std::min (hi, hard_hi[k]);
               }
-              level = lo <= hi ? std::clamp (level, lo, hi) : midpoint (lo, hi);
+              SurfaceElevation clamped =
+                lo <= hi ? std::clamp (level, lo, hi) : midpoint (lo, hi);
+              // Keep the turning pad within buildable earthwork of its natural
+              // ground so a long mountain descent never lifts a dead-end pad
+              // tens of metres into the sky just to satisfy 10% from a far
+              // junction.
+              const meters_t pad_fill =
+                std::max (parameters.maximum_fill + 1.0f * u::m, 3.5f * u::m);
+              const meters_t pad_cut =
+                std::max (parameters.maximum_cut + 7.5f * u::m, 11.5f * u::m);
+              const SurfaceElevation min_pad =
+                std::max (natural_level - pad_cut, floor_level);
+              const SurfaceElevation max_pad =
+                std::max (natural_level + pad_fill, floor_level);
+              level = std::clamp (clamped, min_pad, max_pad);
             }
             for (const std::size_t k : last)
               if (!finite (pins[k]) && !finite (junction_pins[k]))
@@ -981,6 +1104,113 @@ namespace moppe::terrain {
           floors[0] = floors[n - 1] = std::max (floors[0], floors[n - 1]);
         road.heights = solve_profile (
           along, natural, pins, junction_pins, floors, parameters, road.loop);
+        // Promote deep stream/ravine crossings (too tall for a pipe culvert,
+        // or sailing > 3.5 m over a gorge) to real timber bridges so the road
+        // spans the canyon cleanly instead of erecting a sheer grass dam wall
+        // across the water.
+        {
+          constexpr meters_t culvert_bridge_drop = 2.4f * u::m;
+          constexpr meters_t dry_gorge_drop = 3.6f * u::m;
+          constexpr meters_t abutment_drop = 1.25f * u::m;
+          std::vector<bool> already_bridged (n, false);
+          for (const RoadBridge& b : road.bridges)
+            for (std::size_t k = b.first; k <= b.last && k < n; ++k)
+              already_bridged[k] = true;
+          const auto near_junction = [&] (std::size_t k) {
+            if (finite (junction_pins[k]))
+              return true;
+            if (r > 0 &&
+                finite (earlier_roads.nearest_height (
+                  network, road.points[k], cross_junction_reach + 6.0f * u::m)))
+              return true;
+            return false;
+          };
+          bool promoted = false;
+          for (std::size_t i = 1; i + 1 < n;) {
+            if (already_bridged[i] || near_junction (i)) {
+              ++i;
+              continue;
+            }
+            const meters_t clearance_i =
+              quantity_cast<isq::length> (road.heights[i] - natural[i]);
+            const bool wet_gorge =
+              clearance_i > culvert_bridge_drop && crosses_near (i);
+            const bool deep_gorge = clearance_i > dry_gorge_drop;
+            if (!wet_gorge && !deep_gorge) {
+              ++i;
+              continue;
+            }
+            std::size_t j = i;
+            while (j + 1 < n - 1 && !already_bridged[j + 1] &&
+                   !near_junction (j + 1)) {
+              const meters_t cl = quantity_cast<isq::length> (
+                road.heights[j + 1] - natural[j + 1]);
+              if ((cl > culvert_bridge_drop && crosses_near (j + 1)) ||
+                  cl > dry_gorge_drop)
+                ++j;
+              else
+                break;
+            }
+            std::size_t a = i;
+            while (a > 1 && !already_bridged[a - 1] && !near_junction (a - 1) &&
+                   quantity_cast<isq::length> (road.heights[a] - natural[a]) >
+                     abutment_drop &&
+                   along[j] - along[a - 1] <= parameters.longest_bridge)
+              --a;
+            std::size_t b = j;
+            while (b + 1 < n - 1 && !already_bridged[b + 1] &&
+                   !near_junction (b + 1) &&
+                   quantity_cast<isq::length> (road.heights[b] - natural[b]) >
+                     abutment_drop &&
+                   along[b + 1] - along[a] <= parameters.longest_bridge)
+              ++b;
+            if (a > 0 && b + 1 < n && b > a &&
+                along[b] - along[a] <= parameters.longest_bridge) {
+              road.bridges.push_back ({ static_cast<std::uint32_t> (a),
+                                        static_cast<std::uint32_t> (b) });
+              for (std::size_t k = a; k <= b; ++k)
+                already_bridged[k] = true;
+              ++result.bridges;
+              promoted = true;
+              i = b + 1;
+            } else {
+              i = j + 1;
+            }
+          }
+          if (promoted) {
+            std::ranges::sort (road.bridges, {}, &RoadBridge::first);
+            std::vector<RoadBridge> merged;
+            for (const RoadBridge& b : road.bridges) {
+              if (!merged.empty () && b.first <= merged.back ().last &&
+                  along[b.last] - along[merged.back ().first] <=
+                    parameters.longest_bridge)
+                merged.back ().last = std::max (merged.back ().last, b.last);
+              else
+                merged.push_back (b);
+            }
+            road.bridges = std::move (merged);
+            std::erase_if (road.culverts, [&] (const RoadCulvert& c) {
+              return std::ranges::any_of (
+                road.bridges, [&] (const RoadBridge& b) {
+                  return c.at >= b.first && c.at <= b.last;
+                });
+            });
+            for (const RoadBridge& b : road.bridges) {
+              const meters_t span = along[b.last] - along[b.first];
+              const SurfaceElevation from = road.heights[b.first];
+              const SurfaceElevation to = road.heights[b.last];
+              for (std::size_t k = b.first; k <= b.last; ++k) {
+                const blend_weight_t share =
+                  (span > 0.0f * u::m ? ((along[k] - along[b.first]) / span)
+                                          .numerical_value_in (one)
+                                      : 0.0f) *
+                  blend_weight[one];
+                road.heights[k] =
+                  std::max (road.heights[k], lerp (from, to, share));
+              }
+            }
+          }
+        }
         earlier_roads.add_road (static_cast<std::uint32_t> (r), road);
         for (std::size_t i = 1; i < n; ++i) {
           ++result.points;
@@ -999,8 +1229,8 @@ namespace moppe::terrain {
       const meters_t path_reach =
         std::max (parameters.footpath_half_width, 0.75f * spacing) +
         1.2f * u::m;
-      constexpr meters_t batter_reach = 24.0f * u::m;
-      constexpr meters_t blend = 4.0f * u::m;
+      const meters_t batter_reach = std::max (24.0f * u::m, 2.0f * spacing);
+      const meters_t blend = std::max (4.0f * u::m, 0.5f * spacing);
       // One line's claims: its points and their heights, whether it is
       // built, which of its points end a segment of a bridge's span, and
       // how far along it its culverts lie.
@@ -1326,10 +1556,13 @@ namespace moppe::terrain {
 
       std::vector<bool> wet (n, false);
       std::vector<SurfaceElevation> wet_level (n, below_all);
+      std::vector<SurfaceElevation> bridge_floor (n, below_all);
       bool any = false;
+      bool any_bridge_lift = false;
       // Check both road vertices and intermediate samples every ~4 m along
       // each segment so narrow rivers on macro-scale worlds (where vertices
-      // can sit 20-40 m apart) never slip between consecutive points.
+      // can sit 20-40 m apart) never slip between consecutive points. Also
+      // verify existing bridges clear the final painted water sheet.
       constexpr meters_t wet_probe_step = 4.0f * u::m;
       auto mark_wet = [&] (std::size_t idx, SurfaceElevation w) {
         wet_level[idx] = std::max (wet_level[idx], w);
@@ -1341,8 +1574,14 @@ namespace moppe::terrain {
       for (std::size_t i = 0; i < n; ++i) {
         const SurfaceElevation g = bed.at (road.points[i]);
         const SurfaceElevation w = sheet.at (road.points[i]);
-        if (w - g > 0.02f * u::m)
+        if (w - g > 0.02f * u::m) {
           mark_wet (i, w);
+          if (bridged[i] && road.heights[i] < w + 0.50f * u::m) {
+            bridge_floor[i] =
+              std::max (bridge_floor[i], w + parameters.clearance);
+            any_bridge_lift = true;
+          }
+        }
         if (i == 0)
           continue;
         const plan_displacement_t seg = road.points[i] - road.points[i - 1];
@@ -1364,13 +1603,18 @@ namespace moppe::terrain {
           if ((!bridged[i - 1] || !bridged[i]) && mw > mh - 0.10f * u::m) {
             mark_wet (i - 1, mw);
             mark_wet (i, mw);
+          } else if (bridged[i - 1] && bridged[i] && mh < mw + 0.50f * u::m) {
+            const SurfaceElevation needed = mw + parameters.clearance;
+            bridge_floor[i - 1] = std::max (bridge_floor[i - 1], needed);
+            bridge_floor[i] = std::max (bridge_floor[i], needed);
+            any_bridge_lift = true;
           }
         }
       }
-      if (!any)
+      if (!any && !any_bridge_lift)
         continue;
 
-      std::vector<SurfaceElevation> floors (n, below_all);
+      std::vector<SurfaceElevation> floors = bridge_floor;
       for (std::size_t i = 0; i < n;) {
         if (!wet[i]) {
           ++i;
@@ -1442,6 +1686,28 @@ namespace moppe::terrain {
         i = j + 1;
       }
 
+      // Merge overlapping bridges BEFORE propagating floors so every merged
+      // span's abutments sit at least as high as the highest water clearance
+      // needed anywhere under the deck.
+      std::ranges::sort (road.bridges, {}, &RoadBridge::first);
+      std::vector<RoadBridge> merged;
+      for (const RoadBridge& b : road.bridges) {
+        if (!merged.empty () && b.first <= merged.back ().last)
+          merged.back ().last = std::max (merged.back ().last, b.last);
+        else
+          merged.push_back (b);
+      }
+      road.bridges = std::move (merged);
+      for (const RoadBridge& b : road.bridges) {
+        SurfaceElevation peak_floor = below_all;
+        for (std::size_t k = b.first; k <= b.last; ++k)
+          peak_floor = std::max (peak_floor, floors[k]);
+        if (finite (peak_floor)) {
+          floors[b.first] = std::max (floors[b.first], peak_floor);
+          floors[b.last] = std::max (floors[b.last], peak_floor);
+        }
+      }
+
       // Propagate lifted heights smoothly along the road within maximum_grade.
       if (road.loop && n >= 2)
         floors[0] = floors[n - 1] = std::max (floors[0], floors[n - 1]);
@@ -1453,17 +1719,7 @@ namespace moppe::terrain {
         road.heights[0] = road.heights[n - 1] =
           std::max (road.heights[0], road.heights[n - 1]);
 
-      // Keep bridges sorted and non-overlapping, with linear decks between
-      // their abutments.
-      std::ranges::sort (road.bridges, {}, &RoadBridge::first);
-      std::vector<RoadBridge> merged;
-      for (const RoadBridge& b : road.bridges) {
-        if (!merged.empty () && b.first <= merged.back ().last)
-          merged.back ().last = std::max (merged.back ().last, b.last);
-        else
-          merged.push_back (b);
-      }
-      road.bridges = std::move (merged);
+      // Keep every bridge deck straight between its final abutments.
       for (const RoadBridge& b : road.bridges) {
         const meters_t span = along[b.last] - along[b.first];
         const SurfaceElevation from = road.heights[b.first];
