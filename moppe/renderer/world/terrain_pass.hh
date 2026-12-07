@@ -117,6 +117,9 @@ namespace moppe::nhal::world {
     Texture normals () const {
       return m_normals;
     }
+    Texture detail () const {
+      return m_detail;
+    }
     Texture landscape () const {
       return m_landscape;
     }
@@ -173,8 +176,8 @@ namespace moppe::nhal::world {
     core::FrameContext& m_frame;
     core::ShadowPass& m_shadow;
 
-    Pipeline m_draw, m_draw_live, m_ribbon, m_ribbon_live, m_cache_bake,
-      m_gi_bake, m_shadow_pipeline, m_fine_blit;
+    Pipeline m_draw, m_draw_far, m_draw_live, m_ribbon, m_ribbon_live,
+      m_cache_bake, m_gi_bake, m_shadow_pipeline, m_fine_blit;
     render::TerrainParams m_params {};
     bool m_have = false;
     Texture m_heights, m_normals, m_detail, m_fine_heights;

@@ -164,24 +164,29 @@
               (cd-base (cloud-remap01 (* cd-shape cd-h-grad) cd-floor 1.0)))
          ,(if detail
               `(only-where (> cd-base 0.004) 0.0
-                 (let* ((cd-ud (+ (* cd-u 3.25)
-                                  (vec3 (* ,time 0.036) (* ,time 0.008)
-                                        (* ,time -0.020))))
-                        (cd-sd (sample-cloud-volume ,cloud-shape ,linear-clamp
-                                                    cd-ud))
-                        ;; Wispy frayed bases transitioning to crisp cauliflower
-                        ;; turrets toward the sunlit upper crown; attenuated
-                        ;; smoothly with distance to prevent far-field aliasing.
-                        (cd-erode (mix (- 1.0 (swizzle cd-sd :w))
-                                       (- 1.0 (swizzle cd-sd :z))
-                                       (smoothstep 0.08 0.52 ,h-frac)))
-                        (cd-detail-w (mix 0.38 0.16
+                 (let* ((cd-detail-w (mix 0.38 0.16
                                           (smoothstep 8.0 34.0 ,dist-km)))
-                        (cd-sculpted (cloud-remap01
-                                       cd-base
-                                       (* cd-erode cd-detail-w
-                                          (- 1.0 (* 0.45 cd-base)))
-                                       1.0)))
+                        (cd-sculpted
+                          (only-where (< ,dist-km 30.0) cd-base
+                            (let* ((cd-ud (+ (* cd-u 3.25)
+                                             (vec3 (* ,time 0.036)
+                                                   (* ,time 0.008)
+                                                   (* ,time -0.020))))
+                                   (cd-sd (sample-cloud-volume ,cloud-shape
+                                                               ,linear-clamp
+                                                               cd-ud))
+                                   ;; Wispy frayed bases transitioning to crisp
+                                   ;; cauliflower turrets toward the sunlit upper
+                                   ;; crown; attenuated smoothly with distance.
+                                   (cd-erode (mix (- 1.0 (swizzle cd-sd :w))
+                                                  (- 1.0 (swizzle cd-sd :z))
+                                                  (smoothstep 0.08 0.52
+                                                              ,h-frac))))
+                              (cloud-remap01
+                                cd-base
+                                (* cd-erode cd-detail-w
+                                   (- 1.0 (* 0.45 cd-base)))
+                                1.0)))))
                    (clamp cd-sculpted 0.0 1.0)))
               `cd-base)))))
 
@@ -196,10 +201,9 @@
   `(let* ((cl-w-scale (/ 1.0 16.0))
           (cl-w-drift (vec2 (* ,time 0.0085) (* ,time 0.0036)))
           (cl-tau
-            (counted-fold (ls (uint 4) acc 0.0)
-              (let* ((cl-step (if (= ls (uint 0)) 0.12
-                                  (if (= ls (uint 1)) 0.32
-                                      (if (= ls (uint 2)) 0.68 1.25))))
+            (counted-fold (ls (uint 3) acc 0.0)
+              (let* ((cl-step (if (= ls (uint 0)) 0.14
+                                  (if (= ls (uint 1)) 0.44 1.10)))
                      (cl-q (+ ,p-km (* ,light-dir cl-step)))
                      (cl-qh (clamp (/ (- (swizzle cl-q :y) 1.35) 2.00) 0.0 1.0))
                      (cl-qw (sample-level ,cloud-weather ,linear-repeat
@@ -209,9 +213,8 @@
                      (cl-qd (eval-cloud-density cl-q cl-qh cl-qw ,cloudiness
                                                 ,time 0.0 ,cloud-shape
                                                 ,linear-clamp nil)))
-                (+ acc (* cl-qd (if (= ls (uint 0)) 0.26
-                                    (if (= ls (uint 1)) 0.42
-                                        (if (= ls (uint 2)) 0.68 0.96))))))))
+                (+ acc (* cl-qd (if (= ls (uint 0)) 0.34
+                                    (if (= ls (uint 1)) 0.58 1.24)))))))
           (cl-ext (mix 2.75 3.45 ,overcast))
           ;; Dual-octave multi-scattering approximation (Wrenninge/Frostbite):
           ;; crisp bright sunlit cumulus crowns + deeply sculpted undersides.
@@ -491,7 +494,7 @@
                            (quantity 52.0 :quantity :distance :unit :kilometre)))))
          (t-span (max (- t-exit t-enter) 0.0))
          (steps (if (or (not do-clouds) (< t-span 0.05)) (uint 0)
-                    (if (< (abs rise) 0.26) (uint 36) (uint 32))))
+                    (if (< (abs rise) 0.26) (uint 24) (uint 20))))
          (dt (/ t-span (max (float steps) 1.0)))
          (jit (temporal-ign (floor (swizzle fragment :xy)) temporal))
          (light-dir (if (> daylight 0.02) sun moon))
@@ -626,27 +629,35 @@
          (glint (* f-sun (* 3.14159265 (ggx n-dot-h a2)
                             (smith n-dot-l n-dot-v a2) n-dot-l)))
          (reflected (normalize (- (* (* 2.0 n-dot-v) n) eye)))
-         (sky-seen (water-sky reflected sky-dir fog cloud mist))
-         (blurred (mix sky-seen (hemisphere-lobes sky-light reflected
-                                                 (smoothstep 0.6 0.95 cloud))
-                       (smoothstep 0.02 0.5 rough)))
+         (hemi-sky (hemisphere-lobes sky-light reflected
+                                     (smoothstep 0.6 0.95 cloud)))
+         (need-mirror (or (< rough 0.5)
+                          (and (> coat 0.001) (< coat-rough 0.5))))
+         (sky-seen (only-where need-mirror hemi-sky
+                     (water-sky reflected sky-dir fog cloud mist)))
+         (blurred (mix sky-seen hemi-sky (smoothstep 0.02 0.5 rough)))
          (smooth (- 1.0 rough))
          (f-env (+ f0 (* (- (max (vec3 smooth smooth smooth) f0) f0)
                          grazing)))
          (body (* (* albedo (- 1.0 metallic)) diffuse-light
                   (- (vec3 1.0 1.0 1.0) f-env)))
          (mirror (* f-env blurred))
-         (fc (* coat (+ 0.04 (* (max 0.0 (- 0.96 coat-rough)) grazing))))
-         (rc (max 0.18 coat-rough))
-         (a2c (* rc rc rc rc))
-         (coat-sky (mix sky-seen (hemisphere-lobes sky-light reflected
-                                                   (smoothstep 0.6 0.95 cloud))
-                        (smoothstep 0.02 0.5 coat-rough)))
-         (coat-glint (* coat (* (+ 0.04 (* 0.96 schlick))
-                                (* 3.14159265 (ggx n-dot-h a2c)
-                                   (smith n-dot-l n-dot-v a2c) n-dot-l))))
-         (cloth (* sheen (* 0.35 (expt (max (- 1.0 n-dot-v) 0.0) 3.0))
-                   (mix albedo (vec3 1.0 1.0 1.0) 0.4) diffuse-light))
+         (has-coat (> coat 0.001))
+         (fc (if has-coat
+                 (* coat (+ 0.04 (* (max 0.0 (- 0.96 coat-rough)) grazing)))
+                 0.0))
+         (coat-sky (if has-coat
+                       (mix sky-seen hemi-sky (smoothstep 0.02 0.5 coat-rough))
+                       (vec3 0.0 0.0 0.0)))
+         (coat-glint (only-where has-coat 0.0
+                       (let* ((rc (max 0.18 coat-rough))
+                              (a2c (* rc rc rc rc)))
+                         (* coat (+ 0.04 (* 0.96 schlick))
+                            3.14159265 (ggx n-dot-h a2c)
+                            (smith n-dot-l n-dot-v a2c) n-dot-l))))
+         (cloth (only-where (> sheen 0.001) (vec3 0.0 0.0 0.0)
+                  (* sheen (* 0.35 (expt (max (- 1.0 n-dot-v) 0.0) 3.0))
+                     (mix albedo (vec3 1.0 1.0 1.0) 0.4) diffuse-light)))
          (base-light (+ (* body-opacity body) (* glint sun-light)))
          (reflection (* seen (+ (* mirror (- 1.0 fc)) (* fc coat-sky)))))
     (vec4 (+ (* base-light (- 1.0 fc)) (* coat-glint sun-light) cloth

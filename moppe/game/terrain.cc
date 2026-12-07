@@ -21,9 +21,9 @@ namespace moppe {
       // world units at setup.  Each end is also the point where the finer
       // level has completely morphed onto its parent surface.
       const float LOD_MORPH_START[LOD_COUNT - 1] = {
-        64.0f, 288.0f, 576.0f, 1152.0f
+        48.0f, 224.0f, 480.0f, 1024.0f
       };
-      const float LOD_END[LOD_COUNT - 1] = { 96.0f, 384.0f, 768.0f, 1536.0f };
+      const float LOD_END[LOD_COUNT - 1] = { 72.0f, 304.0f, 640.0f, 1408.0f };
 
       constexpr meters_t MAX_WAVE_HEIGHT = [] {
         meters_t height = 0.0f * u::m;
@@ -389,16 +389,27 @@ namespace moppe {
         draw.offset_z = meters_value (offset_z);
         m_draws.push_back (draw);
       };
-      // Horizontal distance from the camera to the nearest point of a
-      // world-space rectangle.
-      const auto nearest_to =
-        [&] (meters_t x0, meters_t z0, meters_t x1, meters_t z1) {
-          const meters_t dx =
-            std::max ({ 0.0f * u::m, x0 - x_of (eye), x_of (eye) - x1 });
-          const meters_t dz =
-            std::max ({ 0.0f * u::m, z0 - z_of (eye), z_of (eye) - z1 });
-          return sqrt (dx * dx + dz * dz);
-        };
+      // 3D distance from the camera to the nearest point of a chunk/patch
+      // bounding box so flying high above terrain uses coarser LODs beneath
+      // the aircraft while keeping shared edges strictly >= LOD_END[lod].
+      const terrain::SurfaceElevation eye_y =
+        terrain::surface_elevation_point (y_of (cam));
+      const auto nearest_to = [&] (meters_t x0,
+                                   meters_t z0,
+                                   meters_t x1,
+                                   meters_t z1,
+                                   terrain::SurfaceElevation ymin,
+                                   terrain::SurfaceElevation ymax) {
+        const meters_t dx =
+          std::max ({ 0.0f * u::m, x0 - x_of (eye), x_of (eye) - x1 });
+        const meters_t dz =
+          std::max ({ 0.0f * u::m, z0 - z_of (eye), z_of (eye) - z1 });
+        const meters_t dy =
+          std::max<meters_t> ({ 0.0f * u::m,
+                                quantity_cast<isq::length> (ymin - eye_y),
+                                quantity_cast<isq::length> (eye_y - ymax) });
+        return sqrt (dx * dx + dy * dy + dz * dz);
+      };
       // How many whole periods from `from` to `to`, rounded by `whole`.
       const auto tiles = [] (auto whole, meters_t span, meters_t period) {
         return static_cast<int> (
@@ -452,10 +463,10 @@ namespace moppe {
                   frustum_margin + c.wave_reach))
               continue;
 
-            // Choose from the distance to the nearest point of the chunk,
+            // Choose from the 3D distance to the nearest point of the chunk,
             // rather than its center.
-            const int lod =
-              lod_for (nearest_to (x0, z0, x0 + chunk_x, z0 + chunk_z));
+            const int lod = lod_for (nearest_to (
+              x0, z0, x0 + chunk_x, z0 + chunk_z, c.ymin, c.ymax));
             if (lod != (int)render::TerrainLod::Subdivided) {
               emit (c.x0, c.z0, CHUNK, lod, offset_x, offset_z);
               continue;
@@ -479,13 +490,17 @@ namespace moppe {
                                              c.patch_ymax[k] + canopy_headroom),
                                      frustum_margin + c.wave_reach))
                   continue;
-                emit (
-                  c.x0 + px * PATCH,
-                  c.z0 + pz * PATCH,
-                  PATCH,
-                  lod_for (nearest_to (px0, pz0, px0 + patch_x, pz0 + patch_z)),
-                  offset_x,
-                  offset_z);
+                emit (c.x0 + px * PATCH,
+                      c.z0 + pz * PATCH,
+                      PATCH,
+                      lod_for (nearest_to (px0,
+                                           pz0,
+                                           px0 + patch_x,
+                                           pz0 + patch_z,
+                                           c.patch_ymin[k],
+                                           c.patch_ymax[k])),
+                      offset_x,
+                      offset_z);
               }
           }
       }

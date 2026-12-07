@@ -868,21 +868,66 @@
          (centre-tex (scene-texel (floor (* (+ uv jittered) scene-size))
                                   0.0 0.0 scene-size))
          (centre-z (swizzle (texel-load scene-depth centre-tex) :x))
-         (centre-d (if (> centre-z 1e-6)
-                       (view-depth centre-z near-p far-p)
-                       far-p))
+         (is-sky (<= centre-z 1e-6))
+         (centre-d (if is-sky
+                       far-p
+                       (view-depth centre-z near-p far-p)))
          (c-near (dof-radius-near centre-d focus max-r near-s))
          (c-far (dof-radius-far centre-d focus max-r far-s))
          (centre-r (max c-near c-far))
+         ;; Uniform sky has no high-frequency detail to far-blur; only gather
+         ;; over sky if a near foreground silhouette can feather onto it.
+         (self-blur-r (if is-sky
+                          (quantity 0.0 :quantity :blur-radius :unit :pixel)
+                          centre-r))
          (here (swizzle (sample-level image linear-clamp uv 0.0) :rgb))
          (cap-px (quantity 6.0 :quantity :blur-radius :unit :pixel))
          (min-px (quantity 0.35 :quantity :blur-radius :unit :pixel))
-         (probe-r (max centre-r
-                       (min (interpret (* max-r near-s 0.55)
+         (near-probe-r (min (interpret (* max-r near-s 0.55)
                                        :quantity :blur-radius :unit :pixel)
-                            cap-px)))
+                            cap-px))
+         ;; Most of the screen is either in sharp focus or open sky: before
+         ;; entering the gather loop, probe 4 cardinal depth texels at
+         ;; near-probe-r so we only gather where a foreground object can
+         ;; actually feather onto this pixel.
+         (near-bleed-r
+           (if (and (> max-r min-px) (<= self-blur-r min-px)
+                    (> near-probe-r min-px))
+               (let* ((step-uv (* (representation near-probe-r) inv-size))
+                      (dx (vec2 (swizzle step-uv :x) 0.0))
+                      (dy (vec2 0.0 (swizzle step-uv :y)))
+                      (u0 (clamp (+ uv dx) (vec2 0.0 0.0) (vec2 1.0 1.0)))
+                      (u1 (clamp (- uv dx) (vec2 0.0 0.0) (vec2 1.0 1.0)))
+                      (u2 (clamp (+ uv dy) (vec2 0.0 0.0) (vec2 1.0 1.0)))
+                      (u3 (clamp (- uv dy) (vec2 0.0 0.0) (vec2 1.0 1.0)))
+                      (z0 (swizzle (texel-load scene-depth
+                                     (scene-texel (floor (* (+ u0 jittered)
+                                                            scene-size))
+                                                  0.0 0.0 scene-size)) :x))
+                      (z1 (swizzle (texel-load scene-depth
+                                     (scene-texel (floor (* (+ u1 jittered)
+                                                            scene-size))
+                                                  0.0 0.0 scene-size)) :x))
+                      (z2 (swizzle (texel-load scene-depth
+                                     (scene-texel (floor (* (+ u2 jittered)
+                                                            scene-size))
+                                                  0.0 0.0 scene-size)) :x))
+                      (z3 (swizzle (texel-load scene-depth
+                                     (scene-texel (floor (* (+ u3 jittered)
+                                                            scene-size))
+                                                  0.0 0.0 scene-size)) :x))
+                      ;; Reversed-Z: larger z is closer to the camera.
+                      (max-z (max (max z0 z1) (max z2 z3)))
+                      (min-d (if (> max-z 1e-6)
+                                 (view-depth max-z near-p far-p)
+                                 far-p)))
+                 (dof-radius-near min-d focus max-r near-s))
+               self-blur-r))
+         (probe-r (max self-blur-r near-probe-r))
          (focused
-           (only-where (and (> max-r min-px) (> probe-r min-px)) here
+           (only-where (and (> max-r min-px)
+                            (> (max self-blur-r near-bleed-r) min-px))
+             here
              (let* ((rot (* 6.2831853 (interleaved-noise (swizzle pixel :xy))))
                     (margin (max (quantity 0.45 :quantity :distance :unit :metre)
                                  (* centre-d 0.08)))
@@ -892,9 +937,9 @@
                     (far-hi-px (quantity 1.0 :quantity :blur-radius :unit :pixel))
                     (near-gap (quantity 0.12 :quantity :distance :unit :metre))
                     (accum
-                      (counted-fold (i (uint 16) sum (vec4 here 1.0))
+                      (counted-fold (i (uint 8) sum (vec4 here 1.0))
                         (let* ((fi (float i))
-                               (rad-n (sqrt (/ (+ fi 0.5) 16.0)))
+                               (rad-n (sqrt (/ (+ fi 0.5) 8.0)))
                                (rad-px (interpret
                                         (* (assume-quantity rad-n :unit :one)
                                            probe-r)
@@ -944,15 +989,23 @@
                                      (smoothstep far-lo-px far-hi-px
                                                  (max t-far c-near)))))
                                (base-w (max (* near-hit 0.85) far-hit))
-                               (tap-rgb (swizzle (sample-level image linear-clamp
-                                                               tap-uv 0.0)
-                                                 :rgb))
-                               ;; Preserve crisp golden bokeh highlights.
-                               (lum (dot tap-rgb (vec3 0.2126 0.7152 0.0722)))
-                               (bokeh (+ 1.0 (* 0.42 (smoothstep 0.85 2.4 lum)
-                                                rad-n)))
-                               (w (* base-w bokeh)))
-                          (+ sum (vec4 (* tap-rgb w) w))))))
+                               (tap-add
+                                 (only-where (> base-w 0.001)
+                                   (vec4 0.0 0.0 0.0 0.0)
+                                   (let* ((tap-rgb
+                                            (swizzle
+                                             (sample-level image linear-clamp
+                                                           tap-uv 0.0)
+                                             :rgb))
+                                          ;; Preserve crisp golden bokeh highlights.
+                                          (lum (dot tap-rgb
+                                                    (vec3 0.2126 0.7152 0.0722)))
+                                          (bokeh (+ 1.0 (* 0.42
+                                                           (smoothstep 0.85 2.4 lum)
+                                                           rad-n)))
+                                          (w (* base-w bokeh)))
+                                     (vec4 (* tap-rgb w) w)))))
+                          (+ sum tap-add)))))
                (/ (swizzle accum :xyz) (swizzle accum :w))))))
     (set-output color (vec4 focused 1.0))))
 
@@ -1019,11 +1072,9 @@
          (p-luma (dot punchy (vec3 0.2126 0.7152 0.0722)))
          (sat (clamp (mix (vec3 p-luma p-luma p-luma) punchy 1.24)
                      (vec3 0.0 0.0 0.0) (vec3 1.0 1.0 1.0))))
-    ;; Decode from display-encoded AgX Punchy back to linear so present's
-    ;; gamma-encode preserves exact contrast.
-    (vec3 (expt (swizzle sat :x) 2.2)
-          (expt (swizzle sat :y) 2.2)
-          (expt (swizzle sat :z) 2.2))))
+    ;; Already display-encoded from AgX Punchy, avoiding a redundant pow(2.2)
+    ;; followed immediately by pow(1/2.2) on every output pixel.
+    sat))
 
 (define-shader-function gamma-encode (c)
   (vec3 (expt (swizzle c :x) 0.4545454) (expt (swizzle c :y) 0.4545454)
@@ -1057,7 +1108,7 @@
                                              :rgb)
                                     (* 0.52 (swizzle grade :w))))
                       exposed))
-         (display (gamma-encode (aces glowing)))
+         (display (aces glowing))
          ;; Clean Nordic cool shadow depth without warming bright snow highlights.
          (grade-luma (dot display (vec3 0.2126 0.7152 0.0722)))
          (toned (clamp (+ display

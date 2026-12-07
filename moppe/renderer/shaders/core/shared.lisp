@@ -576,6 +576,14 @@
      (mix 1.0 (shadow-tap ,map ,compare sun-place 0.0 0.0)
           (sun-place-trust sun-place))))
 
+;;; As SUN-LIT-WITH-TRUST, from a single tap for far terrain and fine blades.
+(define-shader-abstraction sun-lit-once-with-trust (map compare world bias)
+  `(let* ((sun-place (sun-cascade ,world (swizzle camera-position :xyz) ,bias
+                                  sun-view sun-view-far shadow))
+          (sun-trust (sun-place-trust sun-place))
+          (sun-tap (shadow-tap ,map ,compare sun-place 0.0 0.0)))
+     (vec2 (mix 1.0 sun-tap sun-trust) sun-trust)))
+
 ;;; As SUN-LIT-ONCE, for marches that read it many times and know where
 ;;; each step falls in the two cascades' maps.
 (define-shader-abstraction sun-lit-once-at (map compare near-at far-at world

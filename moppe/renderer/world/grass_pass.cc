@@ -24,6 +24,13 @@ namespace moppe::nhal::world {
     grass.label = "grass";
     m_blades = device.create_render_pipeline (grass);
 
+    RenderPipelineDesc ferns = grass;
+    ferns.program = &shaders::grass_fern::program;
+    ferns.vertex = s.grass_fern[0];
+    ferns.fragment = s.grass_fern[1];
+    ferns.label = "grass ferns";
+    m_ferns = device.create_render_pipeline (ferns);
+
     RenderPipelineDesc sward = grass;
     sward.program = &shaders::sward::program;
     sward.vertex = s.sward[0];
@@ -71,14 +78,19 @@ namespace moppe::nhal::world {
     const std::uint32_t side = std::min (
       std::uint32_t (std::ceil (2.0f * reach / tile)), grass_window_side);
     if (!m_tiles) {
-      // A word a tile, and room in every class for the whole window.
+      // A word a tile, and room in every class (plus ferns) for the window.
       m_tiles = device.create_buffer (
-        { .size = std::uint64_t (grass_classes) * grass_window_side *
+        { .size = std::uint64_t (grass_total_buckets) * grass_window_side *
                   grass_window_side * 4,
           .usage = buffer_storage_write,
           .label = "grass tiles" });
+      m_tile_data = device.create_buffer (
+        { .size = std::uint64_t (grass_max_live_tiles) * 5 * 16,
+          .usage = buffer_storage_write,
+          .label = "grass tile data" });
+      // 8 indirect draw structs (40 uints) + 1 live-tile pool counter (padded).
       m_arguments = device.create_buffer (
-        { .size = grass_classes * sizeof (DrawIndexedIndirectArgs),
+        { .size = grass_total_buckets * sizeof (DrawIndexedIndirectArgs) + 16,
           .usage = buffer_storage_write | buffer_indirect,
           .label = "grass draw" });
       std::vector<std::uint16_t> indices;
@@ -200,14 +212,15 @@ namespace moppe::nhal::world {
     };
     m_sward_block = sward;
 
-    std::array<DrawIndexedIndirectArgs, grass_classes> reset {};
+    std::array<std::uint32_t, grass_total_buckets * 5 + 4> reset {};
     for (std::uint32_t c = 0; c < grass_classes; ++c)
-      reset[c] = { (1u << c) * indices_per_shoot, 0, 0, 0, 0 };
+      reset[c * 5] = (1u << c) * indices_per_shoot;
+    reset[grass_classes * 5] = shoots * indices_per_shoot;
     constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
     device.copy_to_buffer (
       m_arguments,
       0,
-      device.upload (std::span<const DrawIndexedIndirectArgs> (reset)),
+      device.upload (std::span<const std::uint32_t> (reset)),
       cull_wait);
     const DrawIndexedIndirectArgs sward_reset { 96, 0, 0, 0, 0 };
     device.copy_to_buffer (
@@ -267,9 +280,11 @@ namespace moppe::nhal::world {
     device.set_buffer (3, m_arguments);
     device.set_uniforms (4, terrain.terrain_block (stand, water));
     terrain.bind_roads (5);
+    device.set_buffer (7, m_tile_data);
     device.set_texture (0, terrain.heights ());
     device.set_texture (1, terrain.normals ());
     device.set_texture (2, terrain.fine_heights ());
+    device.set_texture (3, terrain.detail ());
     device.set_texture (6, terrain.landscape ());
     device.set_texture (7, terrain.ground ());
     device.set_texture (
@@ -339,8 +354,11 @@ namespace moppe::nhal::world {
     m_frame.open_scene ();
     // The canopy first: translucent, it blends over the ground it sits on,
     // and the blades it hands over to stand in it.
+    m_frame.split_scene_pass ("undergrowth: sward");
     draw_sward (terrain, stand, water);
+    m_frame.split_scene_pass ("undergrowth: blades");
     draw_blades (params, terrain, stand, water);
+    m_frame.split_scene_pass ("undergrowth: flowers");
     draw_flowers (params, terrain, stand);
   }
 
@@ -375,6 +393,7 @@ namespace moppe::nhal::world {
     device.set_uniforms (1, grass);
     device.set_buffer (2, m_tiles);
     device.set_uniforms (4, terrain.terrain_block (stand, water));
+    device.set_buffer (5, m_tile_data);
     terrain.bind_ground_textures (stand);
     device.set_texture (2, terrain.fine_heights ());
     m_frame.bind_world_gi (13, 14, 15);
@@ -388,6 +407,23 @@ namespace moppe::nhal::world {
                                     m_arguments,
                                     c * sizeof (DrawIndexedIndirectArgs));
     }
+    device.set_pipeline (m_ferns);
+    device.set_buffer (0, m_frame.frame_block ());
+    device.set_uniforms (1, grass);
+    device.set_buffer (2, m_tiles);
+    device.set_uniforms (4, terrain.terrain_block (stand, water));
+    device.set_buffer (5, m_tile_data);
+    terrain.bind_ground_textures (stand);
+    device.set_texture (2, terrain.fine_heights ());
+    m_frame.bind_world_gi (13, 14, 15);
+    shaders::grass_fern::Draw fern_draw {};
+    fern_draw.class_ = { float (grass_classes) * tiles, 1.0f, 0, 0 };
+    device.set_uniforms (3, fern_draw);
+    device.draw_indexed_indirect (
+      m_indices,
+      IndexType::uint16,
+      m_arguments,
+      grass_classes * sizeof (DrawIndexedIndirectArgs));
   }
 
   void GrassPass::draw_flowers (const render::UndergrowthParams& params,

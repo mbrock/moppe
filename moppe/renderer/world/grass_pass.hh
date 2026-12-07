@@ -14,8 +14,13 @@ namespace moppe::nhal::world {
   // The most grass tiles a window side may hold: 0.44-metre tiles over
   // 2 x 1.7 x the requested reach.
   constexpr std::uint32_t grass_window_side = 512;
-  // A grass tile draws 1, 2, 4, 8, 16, 32, or all 64 of its shoots.
+  // A grass tile draws 1, 2, 4, 8, 16, 32, or all 64 of its shoots, plus one
+  // extra slot (class 7) for woodland/riparian fern cutout tiles.
   constexpr std::uint32_t grass_classes = 7;
+  constexpr std::uint32_t grass_total_buckets = grass_classes + 1;
+  // Max live tiles whose material & wind payload is cached in m_tile_data
+  // (5 vec4s = 80 bytes per visible tile).
+  constexpr std::uint32_t grass_max_live_tiles = 131072;
   // The canopy's 16-metre patches over twice its farthest reach.
   constexpr std::uint32_t sward_window_side = 160;
   // Near-field 3D botanical wildflower window (72x72 cells of 0.65 m = ~23 m).
@@ -64,12 +69,13 @@ namespace moppe::nhal::world {
 
     core::FrameContext& m_frame;
 
-    Pipeline m_blades, m_tiles_pipeline, m_sward, m_sward_cells_pipeline,
-      m_sward_patches_pipeline, m_flower_cull_pipeline, m_flowers;
+    Pipeline m_blades, m_ferns, m_tiles_pipeline, m_sward,
+      m_sward_cells_pipeline, m_sward_patches_pipeline, m_flower_cull_pipeline,
+      m_flowers;
     render::TexturePtr m_grain;
     Buffer m_sward_marks, m_sward_patches, m_sward_arguments, m_sward_indices;
     shaders::grass::Grass m_sward_block {};
-    Buffer m_tiles, m_arguments, m_indices;
+    Buffer m_tiles, m_tile_data, m_arguments, m_indices;
     Buffer m_flower_instances, m_flower_arguments, m_flower_vertices,
       m_flower_indices;
     std::array<render::FlowerMeshSlice, render::flower_species_count>

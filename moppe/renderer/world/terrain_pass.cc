@@ -73,6 +73,13 @@ namespace moppe::nhal::world {
     terrain.topology = Topology::triangle_strip;
     m_draw = device.create_render_pipeline (terrain);
 
+    RenderPipelineDesc terrain_far = terrain;
+    terrain_far.program = &shaders::terrain_far::program;
+    terrain_far.vertex = s.terrain_far[0];
+    terrain_far.fragment = s.terrain_far[1];
+    terrain_far.label = "terrain far";
+    m_draw_far = device.create_render_pipeline (terrain_far);
+
     RenderPipelineDesc terrain_live = terrain;
     terrain_live.program = &shaders::terrain_live::program;
     terrain_live.vertex = s.terrain_live[0];
@@ -799,15 +806,73 @@ namespace moppe::nhal::world {
       return;
     m_frame.open_scene ();
     Device& device = m_frame.device ();
+    m_chunks.assign (chunks, chunks + count);
+    const Vec3 eye = m_frame.scene_eye ();
+    const auto& t = m_params;
+    const auto chunk_d2 = [&] (const render::ChunkDraw& c) {
+      const float x0 = float (c.x0) * t.scale[0] + c.offset_x;
+      const float x1 = float (c.x0 + c.cells) * t.scale[0] + c.offset_x;
+      const float z0 = float (c.z0) * t.scale[2] + c.offset_z;
+      const float z1 = float (c.z0 + c.cells) * t.scale[2] + c.offset_z;
+      const float dx = std::max ({ 0.0f, x0 - eye[0], eye[0] - x1 });
+      const float dz = std::max ({ 0.0f, z0 - eye[2], eye[2] - z1 });
+      return dx * dx + dz * dz;
+    };
+    // Partition into near (Subdivided, < 176 m in 3D) and far (Native+,
+    // >= 176 m in 3D including ground directly below high-flying aircraft),
+    // sorting each group strictly front-to-back for early-Z rejection.
+    std::ranges::sort (m_chunks, [&] (const render::ChunkDraw& a,
+                                      const render::ChunkDraw& b) {
+      const bool a_near = a.lod == render::TerrainLod::Subdivided;
+      const bool b_near = b.lod == render::TerrainLod::Subdivided;
+      if (a_near != b_near)
+        return a_near;
+      return chunk_d2 (a) < chunk_d2 (b);
+    });
     if (use_terrain_cache ()) {
-      device.set_pipeline (m_draw);
-      bind_ground_cached (stand, water);
+      std::size_t split = 0;
+      while (split < m_chunks.size () &&
+             m_chunks[split].lod == render::TerrainLod::Subdivided)
+        ++split;
+      auto emit_range = [&] (std::size_t begin, std::size_t end) {
+        for (std::size_t i = begin; i < end; ++i) {
+          const render::ChunkDraw& c = m_chunks[i];
+          const int lod = std::clamp (int (c.lod), 0, lod_count - 1);
+          const bool patch = c.cells == render::terrain_patch_cells;
+          shaders::terrain::Chunk chunk {};
+          chunk.placement = { float (c.x0),
+                              float (c.z0),
+                              lod_step[lod],
+                              float (patch ? patch_verts (lod)
+                                           : lod_verts[lod]) };
+          chunk.morph = { c.morph_start,
+                          c.morph_end,
+                          lod_step[std::min (lod + 1, lod_count - 1)],
+                          0 };
+          chunk.offset = { c.offset_x, 0, c.offset_z, 0 };
+          device.set_uniforms (2, chunk);
+          device.draw_indexed (patch ? m_patch_indices[lod]
+                                     : m_chunk_indices[lod],
+                               IndexType::uint32,
+                               patch ? m_patch_index_count[lod]
+                                     : m_chunk_index_count[lod]);
+        }
+      };
+      if (split > 0) {
+        device.set_pipeline (m_draw);
+        bind_ground_cached (stand, water);
+        emit_range (0, split);
+      }
+      if (split < m_chunks.size ()) {
+        device.set_pipeline (m_draw_far);
+        bind_ground_cached (stand, water);
+        emit_range (split, m_chunks.size ());
+      }
     } else {
       device.set_pipeline (m_draw_live);
       bind_ground (stand, water);
+      draw_chunks ();
     }
-    m_chunks.assign (chunks, chunks + count);
-    draw_chunks ();
     draw_road_ribbons (stand, water);
   }
 
