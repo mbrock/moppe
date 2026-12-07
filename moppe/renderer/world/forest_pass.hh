@@ -153,14 +153,17 @@ namespace moppe::nhal::world {
     std::size_t m_scratch_capacity = 0;
     std::array<std::size_t, 3> m_capacity {}, m_lanes {};
 
-    Pipeline m_draw, m_draw_opaque, m_root_ao, m_cull, m_shadow_pipeline,
-      m_far_shadow, m_leaves, m_canopy, m_canopy_macro;
+    Pipeline m_draw, m_draw_wood, m_draw_opaque, m_draw_handoff, m_root_ao,
+      m_cull, m_shadow_pipeline, m_far_shadow, m_leaves, m_canopy,
+      m_canopy_macro;
     Buffer m_far_indices, m_root_ao_indices;
     Buffer m_records, m_candidates, m_visible, m_arguments, m_vertices,
       m_indices;
     std::uint32_t m_count = 0;
     std::uint32_t m_class_first[forest_classes] {};
     std::uint32_t m_class_count[forest_classes] {};
+    std::uint32_t m_hero_card_first[forest_shadow_classes] {};
+    std::uint32_t m_hero_card_count[forest_shadow_classes] {};
     Transient m_block;
     std::array<Buffer, 2> m_shadow_candidates, m_shadow_visible,
       m_shadow_arguments;

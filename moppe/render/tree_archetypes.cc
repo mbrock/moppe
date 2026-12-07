@@ -1862,25 +1862,20 @@ namespace moppe::render {
         // decimate cleanly for coarser LODs while keeping root & tip.
         std::vector<StemNode> nodes;
         if (detail == 2) {
-          nodes.reserve (stem.nodes.size () * 3u + 4u);
+          nodes.reserve (stem.nodes.size () * 2u + 3u);
           for (std::size_t i = 0; i + 1 < stem.nodes.size (); ++i) {
             nodes.push_back (stem.nodes[i]);
             if (stem.is_root) {
-              // C1-smooth cubic root arches gripping the forest floor.
-              nodes.push_back (spline_node (i, 0.25f * blend_weight[one]));
+              // Smooth cubic root arches gripping the forest floor.
               nodes.push_back (spline_node (i, 0.50f * blend_weight[one]));
-              nodes.push_back (spline_node (i, 0.75f * blend_weight[one]));
             } else if (i == 0 && stem.has_collar) {
-              // Dense anatomical collar fillet rings at the branch crotch.
-              nodes.push_back (spline_node (i, 0.08f * blend_weight[one]));
-              nodes.push_back (spline_node (i, 0.20f * blend_weight[one]));
-              nodes.push_back (spline_node (i, 0.38f * blend_weight[one]));
-              nodes.push_back (spline_node (i, 0.66f * blend_weight[one]));
-            } else if (stem.part == TreePart::trunk && i < 4u) {
+              // Anatomical collar fillet rings at the branch crotch.
+              nodes.push_back (spline_node (i, 0.22f * blend_weight[one]));
+              nodes.push_back (spline_node (i, 0.55f * blend_weight[one]));
+            } else if (stem.part == TreePart::trunk && i < 3u) {
               // Smooth root-flare & lower-trunk rings for sculptural valleys.
-              nodes.push_back (spline_node (i, 0.35f * blend_weight[one]));
-              nodes.push_back (spline_node (i, 0.70f * blend_weight[one]));
-            } else {
+              nodes.push_back (spline_node (i, 0.50f * blend_weight[one]));
+            } else if (stem.has_collar && i < 2u) {
               nodes.push_back (spline_node (i, 0.50f * blend_weight[one]));
             }
           }
@@ -1901,9 +1896,9 @@ namespace moppe::render {
         const int sides =
           detail == 2
             ? (stem.is_root
-                 ? 12
-                 : (stem.part == TreePart::trunk ? (stem.has_collar ? 12 : 18)
-                                                 : (stem.has_collar ? 10 : 7)))
+                 ? 7
+                 : (stem.part == TreePart::trunk ? (stem.has_collar ? 9 : 12)
+                                                 : (stem.has_collar ? 7 : 5)))
             : (stem.part == TreePart::trunk ? (detail == 1 ? 5 : 4) : 3);
         const int n = int (nodes.size ());
         std::vector<std::uint32_t> rings;
@@ -2971,10 +2966,13 @@ namespace moppe::render {
         }
       }
 
-      void emit_tier (int detail) {
+      std::uint32_t emit_tier (int detail) {
+        const std::uint32_t start = std::uint32_t (lib.indices.size ());
         for (const StemSpec& stem : bp.stems)
           if (detail >= int (stem.min_tier))
             emit_stem (stem, detail);
+        const std::uint32_t wood_count =
+          std::uint32_t (lib.indices.size ()) - start;
 
         const std::size_t keep_puffs =
           std::min (bp.puff_counts[detail], bp.puffs.size ());
@@ -3003,6 +3001,7 @@ namespace moppe::render {
                                stations,
                                rich_section);
         }
+        return wood_count;
       }
     };
   }
@@ -3057,9 +3056,10 @@ namespace moppe::render {
           MeshEmitter emitter { lib, blueprint, {} };
           emitter.positions.resize (lib.vertices.size (), origin_point ());
           const int detail = tiers <= 1 ? 2 : int (t * 2u / (tiers - 1u));
-          emitter.emit_tier (detail);
+          const std::uint32_t wood_count = emitter.emit_tier (detail);
           lib.slices[cls] = { first,
-                              std::uint32_t (lib.indices.size ()) - first };
+                              std::uint32_t (lib.indices.size ()) - first,
+                              wood_count };
         }
       }
     }

@@ -286,7 +286,7 @@
                    ;; TBDR Hidden Surface Removal.
                    (tier (if (> w-far 0.004)
                              (uint 0)
-                             (if (or (< distance 135.0) (>= measure 76.0))
+                             (if (or (< distance 92.0) (>= measure 92.0))
                                  (uint 3)
                                  (if (>= measure 32.0)
                                      (uint 2)
@@ -305,7 +305,12 @@
         (let* ((count (buffer-element arguments (+ (* lane (uint 5)) (uint 1))))
                (ao-slot (+ (forest-class-count) lane)))
           (set-buffer-element arguments (+ (* ao-slot (uint 5)) (uint 1))
-                              count))))
+                              count)
+          (when (= (mod lane (forest-draw-tiers)) (uint 3))
+            (let* ((card-slot (+ (* (uint 2) (forest-class-count))
+                                 (/ lane (forest-draw-tiers)))))
+              (set-buffer-element arguments (+ (* card-slot (uint 5)) (uint 1))
+                                  count))))))
     (when (> (swizzle mode :y) 1.5)
       (let* ((mark (buffer-element classified lane)))
         (when (> mark (uint 0))
@@ -573,59 +578,198 @@
 ;;; birch bases, crisp papery horizontal lenticels and peeling strips on pale
 ;;; silver birch trunks.  Returns vec3(albedo-shade, dh/d-horiz, dh/d-vert).
 (define-shader-function bark-detail (bark furrowed pine base-fissure)
-  (let* ((furrow-g (value-noise-gradient (vec2 (* (swizzle bark :x) 11.0)
-                                               (* (swizzle bark :y) 1.05))))
-         (plate-g (value-noise-gradient (vec2 (* (swizzle bark :x) 3.8)
-                                              (* (swizzle bark :y) 0.42))))
+  (let* ((rough (max furrowed base-fissure))
          (fine-g (value-noise-gradient (vec2 (* (swizzle bark :x) 24.0)
                                              (* (swizzle bark :y) 4.2))))
-         (furrows (swizzle furrow-g :x))
-         (plates (swizzle plate-g :x))
          (fine (swizzle fine-g :x))
-         ;; Deep rough vertical fissures shared by conifers & dark birch base.
-         (deep-shade (* (+ 0.50 (* 0.52 furrows))
-                        (+ 0.78 (* 0.34 plates))
-                        (+ 0.90 (* 0.16 fine))))
-         (deep-dx (+ (* (swizzle furrow-g :y) 0.82)
-                     (* (swizzle plate-g :y) 0.40)
-                     (* (swizzle fine-g :y) 0.22)))
-         (deep-dy (+ (* (swizzle furrow-g :z) 0.30)
-                     (* (swizzle plate-g :z) 0.38)
-                     (* (swizzle fine-g :z) 0.16)))
-         ;; Scots pine upper bark breaks into warmer scaly papery plates.
-         (pine-upper (* pine (smoothstep 2.8 7.0 (swizzle bark :y))))
-         (conifer-shade (mix deep-shade
-                             (* (+ 0.72 (* 0.34 plates))
-                                (+ 0.86 (* 0.22 furrows)))
-                             (* pine-upper 0.55)))
-         ;; Silver birch: creamy papery bark with fine dark horizontal
-         ;; lenticel dashes, subtle horizontal papery grain, and rare dark
-         ;; diamond branch scars (never oversized cow-spots).
-         (lent-g (value-noise-gradient (vec2 (* (swizzle bark :x) 2.2)
-                                             (* (swizzle bark :y) 24.0))))
-         (lent-fine (value-noise (vec2 (* (swizzle bark :x) 5.8)
-                                       (* (swizzle bark :y) 48.0))))
-         (lenticel (max (smoothstep 0.72 0.86 (swizzle lent-g :x))
-                        (* 0.65 (smoothstep 0.76 0.90 lent-fine))))
-         (peel (smoothstep 0.52 0.76
-                           (value-noise (vec2 (* (swizzle bark :x) 1.6)
-                                              (* (swizzle bark :y) 10.5)))))
-         (scar (* (smoothstep 0.82 0.93
-                              (value-noise (vec2 (* (swizzle bark :x) 2.6)
-                                                 (* (swizzle bark :y) 2.1))))
-                  (smoothstep 0.35 0.70 lent-fine)))
-         (birch-upper (* (- 1.0 (* 0.76 (max lenticel (* 0.88 scar))))
-                         (- 1.0 (* 0.08 peel))
-                         (+ 0.91 (* 0.09 fine))))
-         (birch-dx (+ (* (swizzle lent-g :y) 0.14) (* (swizzle fine-g :y) 0.12)))
-         (birch-dy (+ (* (swizzle lent-g :z) 0.34) (* (swizzle fine-g :z) 0.16)))
-         ;; Transition lower birch trunk into dark rugged fissured base bark.
-         (rough (max furrowed base-fissure))
-         (shade (mix birch-upper (mix deep-shade conifer-shade furrowed) rough))
-         (dx (mix birch-dx deep-dx rough))
-         (dy (mix birch-dy deep-dy rough)))
-    (vec3 shade dx dy)))
+         (deep-pack
+           (only-where (> rough 0.01) (vec3 1.0 0.0 0.0)
+             (let* ((furrow-g (value-noise-gradient
+                               (vec2 (* (swizzle bark :x) 11.0)
+                                     (* (swizzle bark :y) 1.05))))
+                    (plate-g (value-noise-gradient
+                              (vec2 (* (swizzle bark :x) 3.8)
+                                    (* (swizzle bark :y) 0.42))))
+                    (furrows (swizzle furrow-g :x))
+                    (plates (swizzle plate-g :x))
+                    ;; Deep rough vertical fissures shared by conifers & dark
+                    ;; birch base.
+                    (deep-shade (* (+ 0.50 (* 0.52 furrows))
+                                   (+ 0.78 (* 0.34 plates))
+                                   (+ 0.90 (* 0.16 fine))))
+                    (deep-dx (+ (* (swizzle furrow-g :y) 0.82)
+                                (* (swizzle plate-g :y) 0.40)
+                                (* (swizzle fine-g :y) 0.22)))
+                    (deep-dy (+ (* (swizzle furrow-g :z) 0.30)
+                                (* (swizzle plate-g :z) 0.38)
+                                (* (swizzle fine-g :z) 0.16)))
+                    ;; Scots pine upper bark breaks into warmer scaly plates.
+                    (pine-upper (* pine (smoothstep 2.8 7.0 (swizzle bark :y))))
+                    (conifer-shade (mix deep-shade
+                                        (* (+ 0.72 (* 0.34 plates))
+                                           (+ 0.86 (* 0.22 furrows)))
+                                        (* pine-upper 0.55))))
+               (vec3 (mix deep-shade conifer-shade furrowed)
+                     deep-dx deep-dy))))
+         (birch-pack
+           (only-where (< rough 0.99) (vec3 1.0 0.0 0.0)
+             (let* ((lent-g (value-noise-gradient
+                             (vec2 (* (swizzle bark :x) 2.2)
+                                   (* (swizzle bark :y) 24.0))))
+                    (lent-fine (value-noise
+                                (vec2 (* (swizzle bark :x) 5.8)
+                                      (* (swizzle bark :y) 48.0))))
+                    (lenticel (max (smoothstep 0.72 0.86 (swizzle lent-g :x))
+                                   (* 0.65 (smoothstep 0.76 0.90 lent-fine))))
+                    (peel (smoothstep 0.52 0.76
+                                      (value-noise
+                                       (vec2 (* (swizzle bark :x) 1.6)
+                                             (* (swizzle bark :y) 10.5)))))
+                    (scar (* (smoothstep 0.82 0.93
+                                         (value-noise
+                                          (vec2 (* (swizzle bark :x) 2.6)
+                                                (* (swizzle bark :y) 2.1))))
+                             (smoothstep 0.35 0.70 lent-fine)))
+                    (birch-upper (* (- 1.0 (* 0.76 (max lenticel (* 0.88 scar))))
+                                    (- 1.0 (* 0.08 peel))
+                                    (+ 0.91 (* 0.09 fine))))
+                    (birch-dx (+ (* (swizzle lent-g :y) 0.14)
+                                 (* (swizzle fine-g :y) 0.12)))
+                    (birch-dy (+ (* (swizzle lent-g :z) 0.34)
+                                 (* (swizzle fine-g :z) 0.16))))
+               (vec3 birch-upper birch-dx birch-dy)))))
+    (mix birch-pack deep-pack rough)))
 
+;;; Hero solid wood (trunks, root buttresses, branches, twigs): backface culled
+;;; with zero discard so Apple TBDR Hidden Surface Removal and early-Z reject
+;;; occluded trunks and background foliage cards cleanly.
+(define-shader forest-wood-fragment
+    (:stage :fragment
+     :inputs ((world-position :vec3 :location 0)
+              (surface-normal :vec3 :location 1)
+              (albedo :vec3 :location 2)
+              (bark :vec2 :location 3)
+              (crown-height :float :location 4)
+              (kind :vec2 :location 5 :interpolation :flat)
+              (here :vec4 :location 6)
+              (then :vec4 :location 7)
+              (local-pos :vec3 :location 8))
+     :outputs ((color :vec4 :location 0)
+               (motion :vec2 :location 1))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (shadow-map :depth-texture-2d :binding 8)
+                 (closure :texture-2d :binding 9)
+                 (sky-gi :texture-2d :binding 10)
+                 (horizon-a :texture-2d :binding 11)
+                 (horizon-b :texture-2d :binding 12)
+                 (linear-repeat :sampler :binding 1)
+                 (shadow-compare :sampler :binding 3)))
+  (let* ((species-id (swizzle kind :y))
+         (furrowed (min species-id 1.0))
+         (is-pine (if (> species-id 1.5) 1.0 0.0))
+         (eye (swizzle camera-position :xyz))
+         (to-eye (- eye world-position))
+         (dist (max (sqrt (dot to-eye to-eye)) 0.001))
+         (n-macro (normalize surface-normal))
+         (light (swizzle sun-direction :xyz))
+         (ao crown-height)
+         (base (- 1.0 (smoothstep -0.1 1.75 (swizzle bark :y))))
+         (bark-fade (smoothstep 60.0 6.0 dist))
+         (bd (only-where (> bark-fade 0.01) (vec3 1.0 0.0 0.0)
+               (bark-detail bark furrowed is-pine
+                            (* base (- 1.0 furrowed)))))
+         (bark-bump
+           (only-where (> bark-fade 0.01) (vec3 0.0 0.0 0.0)
+             (let* ((bark-axis (if (< (abs (swizzle n-macro :y)) 0.94)
+                                   (vec3 0.0 1.0 0.0)
+                                   (vec3 1.0 0.0 0.0)))
+                    (bark-t (normalize (cross3 bark-axis n-macro)))
+                    (bark-b (cross3 n-macro bark-t)))
+               (* (+ (* bark-t (swizzle bd :y))
+                     (* bark-b (swizzle bd :z)))
+                  (* 0.56 bark-fade)))))
+         (n (normalize (+ n-macro bark-bump)))
+         (moss-side (clamp (+ 0.55 (* -0.45 (dot n-macro light))) 0.0 1.0))
+         (root-zone (- 1.0 (smoothstep -0.05 0.90 (swizzle bark :y))))
+         (root-top (smoothstep 0.05 0.62 (swizzle n-macro :y)))
+         (need-moss (and (> bark-fade 0.01) (or (> root-zone 0.01)
+                                                (> (* furrowed base) 0.01))))
+         (moss-patch (only-where need-moss 0.5
+                       (smoothstep 0.30 0.72
+                         (value-noise (* (swizzle world-position :xz) 2.4)))))
+         (moss-grain (only-where need-moss 1.0
+                       (+ 0.84 (* 0.32 (value-noise
+                                        (* (swizzle world-position :xz) 19.0))))))
+         (trunk-moss (* furrowed base (+ 0.45 (* 0.55 moss-side))))
+         (root-moss (* root-zone
+                       (max (* root-top 0.96) (* 0.48 moss-side))
+                       (+ 0.52 (* 0.48 moss-patch))))
+         (moss-amt (clamp (max (* 0.74 trunk-moss) (* 0.90 root-moss))
+                          0.0 0.92))
+         (birch-base (* (- 1.0 furrowed) (max base (* root-zone 0.90))))
+         (soil-contact (- 1.0 (smoothstep -0.05 0.22 (swizzle bark :y))))
+         (root-skirt (- 1.0 (smoothstep -0.04 0.72 (swizzle bark :y))))
+         (moss-col (* (mix (srgb (vec3 0.24 0.40 0.11))
+                           (srgb (vec3 0.42 0.58 0.17))
+                           (* root-top moss-patch))
+                      moss-grain))
+         (rooted (mix (mix albedo (srgb (vec3 0.24 0.21 0.18))
+                           (* 0.84 birch-base))
+                      moss-col moss-amt))
+         (earth (mix rooted (srgb (vec3 0.12 0.10 0.07)) (* 0.42 soil-contact)))
+         (surface (* earth (mix (swizzle bd :x) 1.0 (* moss-amt 0.50))
+                     (mix 1.0 0.56 (max (* base base 0.75)
+                                        (max (* soil-contact 0.92)
+                                             (* root-skirt (- 1.0 root-top)
+                                                0.65))))))
+         (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
+         (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
+         (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
+         (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
+         (h-lit (horizon-sun-visibility ha hb light (swizzle world-gi :z)
+                                        0.015))
+         (opp-h (horizon-at ha hb (* -1.0 light)))
+         (canopy-info (read-canopy-wall closure linear-repeat gi-uv gi-sample
+                                        world-gi))
+         (cascade-lit (if (< dist 65.0)
+                          (sun-lit shadow-map shadow-compare world-position
+                                   0.35 0.5)
+                          (sun-lit-once shadow-map shadow-compare
+                                        world-position 0.35)))
+         (lit (* cascade-lit h-lit))
+         (visibility (mix 0.05 1.0 lit))
+         (root-crevice (* root-skirt
+                          (+ 0.48 (* 0.52 (- 1.0 (clamp (swizzle n-macro :y)
+                                                        0.0 1.0))))))
+         (sun (* (clamp (dot n light) 0.0 1.0) (- 1.0 (* 0.46 root-crevice))))
+         (occlusion (* (mix 0.66 0.96 ao) (- 1.0 (* 0.62 root-crevice))))
+         (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
+         (indirect (world-sky-indirect (swizzle ambient :xyz)
+                                       (swizzle sun-diffuse :xyz) light
+                                       (swizzle sky-sun :xyz) overcast n
+                                       gi-sample (swizzle canopy-info :y)
+                                       (swizzle canopy-info :z)
+                                       (swizzle world-gi :z)
+                                       (swizzle world-gi :w) h-lit opp-h
+                                       (default-bounce-albedo world-position
+                                                              relief)
+                                       lit 0.0))
+         (sun-light (swizzle sun-diffuse :xyz))
+         (shaded (* surface (+ (* sun-light (* sun visibility 0.98))
+                               (* indirect occlusion)
+                               (lamp-light lamp lamp-color world-position n)))))
+    (set-output color (vec4 (hazed shaded world-position eye
+                                   fog-color (swizzle sky-sun :xyz) relief)
+                            1.0))
+    (set-output motion (- (clip-uv then) (clip-uv here)))))
+
+(define-shader-program forest-wood
+  :vertex forest-vertex
+  :fragment forest-wood-fragment)
+
+;;; Hero botanical foliage spray cards: alpha-tested immediately from the
+;;; albedo atlas before sampling the normal map, with zero bark/moss/3D-noise
+;;; register pressure.
 (define-shader forest-fragment
     (:stage :fragment
      :inputs ((world-position :vec3 :location 0)
@@ -651,19 +795,13 @@
                  (linear-clamp :sampler :binding 0)
                  (linear-repeat :sampler :binding 1)
                  (shadow-compare :sampler :binding 3)))
-  (let* ((kind-x (swizzle kind :x))
-         (is-card (if (> kind-x 1.5) 1.0 0.0))
-         (foliage (min kind-x 1.0))
-         ;; Species: 0 birch/fell, 1 spruce/snag, 2 pine.
-         (species-id (swizzle kind :y))
+  (let* ((species-id (swizzle kind :y))
          (furrowed (min species-id 1.0))
          (is-pine (if (> species-id 1.5) 1.0 0.0))
          (is-spruce (if (and (> species-id 0.5) (< species-id 1.5)) 1.0 0.0))
-         ;; Screen-space derivatives stay before any discard so quad lanes
-         ;; remain uniform; explicit mip level keeps atlas sampling uniform
-         ;; across all backends while skipping texture reads on bark/far tiers.
-         (dpdx (derivative-x world-position))
-         (dpdy (derivative-y world-position))
+         ;; Compute explicit atlas mip level before discard so quad derivatives
+         ;; stay uniform across all backends, and defer the normal-map fetch
+         ;; until after alpha cutout rejects empty card pixels.
          (duv-dx (derivative-x bark))
          (duv-dy (derivative-y bark))
          (card-step (sqrt (max (dot duv-dx duv-dx) (dot duv-dy duv-dy))))
@@ -674,273 +812,94 @@
          (eye (swizzle camera-position :xyz))
          (to-eye (- eye world-position))
          (dist (max (sqrt (dot to-eye to-eye)) 0.001))
-         ;; Dissolve foliage and trunks right at the camera lens with
-         ;; Interleaved Gradient Noise so near-plane cuts never flash solid
-         ;; slabs, and dissolve cleanly into the volumetric far canopy across
-         ;; FAR-FOREST-HANDOFF as an exact complementary partition of unity.
-         (lens-keep (if (> foliage 0.5)
-                        (smoothstep 0.55 2.1 dist)
-                        (smoothstep 0.25 0.85 dist)))
-         (focal-scale (frame-focal-scale view-up temporal))
-         (w-far (* (far-forest-handoff dist focal-scale)
-                   (swizzle world-gi :w)))
+         (lens-keep (smoothstep 0.55 2.1 dist))
          (lens-px (floor (swizzle fragment :xy)))
          (lens-dither (temporal-ign lens-px temporal))
-         (card-alb (only-where (> is-card 0.5) (vec4 1.0 0.5 0.0 1.0)
-                     (sample-level foliage-atlas linear-clamp bark card-lod)))
-         (card-nrm (only-where (> is-card 0.5) (vec4 0.5 0.5 1.0 1.0)
-                     (sample-level foliage-normal linear-clamp bark card-lod))))
-    (when (or (< lens-keep lens-dither)
-              (and (> w-far 0.004) (>= lens-dither (- 1.0 w-far)))
-              (and (> is-card 0.5) (< (swizzle card-alb :w) 0.42)))
+         (card-alb (sample-level foliage-atlas linear-clamp bark card-lod)))
+    (when (or (< lens-keep lens-dither) (< (swizzle card-alb :w) 0.42))
       (discard))
-    (let* ((view (/ to-eye dist))
+    (let* ((card-nrm (sample-level foliage-normal linear-clamp bark card-lod))
+           (view (/ to-eye dist))
            (n-macro (normalize surface-normal))
-           ;; Anchor 3D leaf/needle micro-structure in unswayed tree-local
-           ;; metres for solid foliage puffs; hero cards get crisp per-leaf
-           ;; detail directly from the botanical spray atlas.
            (near-fade (smoothstep 120.0 16.0 dist))
-           (fine-fade (smoothstep 55.0 8.0 dist))
-           (cut-fade (smoothstep 92.0 18.0 dist))
-           (do-leaf (and (> foliage 0.5) (< is-card 0.5) (> near-fade 0.01)))
-           (freq-xz (if (> is-spruce 0.5) 7.0 (if (> is-pine 0.5) 5.4 4.8)))
-           (freq-y (if (> is-spruce 0.5) 9.4 (if (> is-pine 0.5) 6.6 5.6)))
-           (fp1 (* local-pos (vec3 freq-xz freq-y freq-xz)))
-           (l0 (only-where do-leaf 0.5 (lattice-noise fp1)))
-           (l2 (only-where (and do-leaf (> fine-fade 0.01)) 0.5
-                 (lattice-noise (* fp1 2.4))))
-           (ultra-fade (smoothstep 22.0 4.0 dist))
-           (l3 (only-where (and do-leaf (> ultra-fade 0.01)) 0.5
-                 (lattice-noise (* fp1 5.2))))
-           (leaf-mid (mix l0 (+ (* 0.52 l0) (* 0.48 l2)) fine-fade))
-           (leaf-field (mix leaf-mid (+ (* 0.62 leaf-mid) (* 0.38 l3))
-                            ultra-fade))
-           ;; Feather solid puff silhouettes only when not using hero cards.
-           (rim (only-where (and (> foliage 0.5) (< is-card 0.5)
-                                 (> cut-fade 0.01))
-                  0.0
-                  (let* ((geo-cross (cross3 dpdx dpdy))
-                         (geo-len (max (sqrt (dot geo-cross geo-cross))
-                                       0.00001))
-                         (facet-normal (/ geo-cross geo-len))
-                         (edge-dot (min (abs (dot n-macro view))
-                                        (abs (dot facet-normal view)))))
-                    (expt (clamp (- 1.0 edge-dot) 0.0 1.0) 1.65))))
-           (interior-cut (* cut-fade fine-fade
-                            (if (> is-spruce 0.5) 0.09
-                                (if (> is-pine 0.5) 0.16 0.23))
-                            (+ 0.65 (* 0.35 crown-height)))))
-      (when (and (> foliage 0.5)
-                 (< is-card 0.5)
-                 (> cut-fade 0.01)
-                 (< (+ (* leaf-field 0.76) 0.08)
-                    (max (* rim cut-fade 0.90) interior-cut)))
-        (discard))
-      (let* ((light (swizzle sun-direction :xyz))
-             ;; Baked 3D volumetric crown AO modulated by per-spray cluster AO
-             ;; on botanical cards.
-             (ao (if (> is-card 0.5)
-                     (* crown-height
-                        (mix 1.0 (swizzle card-nrm :z) (* 0.72 near-fade)))
-                     crown-height))
-             ;; Per-leaf/needle tangent normal relief on hero cards, or 3D
-             ;; lattice leaf bump on solid puffs.
-             (card-bump
-               (only-where (and (> is-card 0.5) (> near-fade 0.01))
-                 (vec3 0.0 0.0 0.0)
-                 (let* ((c-axis (if (< (abs (swizzle n-macro :y)) 0.94)
-                                    (vec3 0.0 1.0 0.0)
-                                    (vec3 1.0 0.0 0.0)))
-                        (c-t (normalize (cross3 c-axis n-macro)))
-                        (c-b (cross3 n-macro c-t))
-                        (cnx (* (- (swizzle card-nrm :x) 0.5) 2.0))
-                        (cny (* (- (swizzle card-nrm :y) 0.5) 2.0)))
-                   (* (+ (* c-t cnx) (* c-b cny)) (* 0.92 near-fade)))))
-             (leaf-bump
-               (only-where do-leaf (vec3 0.0 0.0 0.0)
-                 (let* ((lx (lattice-noise (+ fp1 (vec3 0.22 0.0 0.0))))
-                        (ly (lattice-noise (+ fp1 (vec3 0.0 0.22 0.0))))
-                        (lz (lattice-noise (+ fp1 (vec3 0.0 0.0 0.22)))))
-                   (* (vec3 (+ (- l0 lx) (* 0.28 (- l2 0.5) fine-fade))
-                            (+ (* (- l0 ly) 0.85) (* 0.42 (- l2 0.5)))
-                            (+ (- l0 lz) (* 0.28 (- 0.5 l2) fine-fade)))
-                      (* (if (> furrowed 0.5) 2.15 1.85) near-fade)))))
-             ;; Multi-scale bark relief + normal perturbation for trunks/limbs
-             ;; only (never evaluated on foliage pixels!).
-             (base (- 1.0 (smoothstep -0.1 1.75 (swizzle bark :y))))
-             (bark-fade (smoothstep 60.0 6.0 dist))
-             (bd (only-where (< foliage 0.5) (vec3 1.0 0.0 0.0)
-                   (bark-detail bark furrowed is-pine
-                                (* base (- 1.0 furrowed)))))
-             (bark-bump
-               (only-where (and (< foliage 0.5) (> bark-fade 0.01))
-                 (vec3 0.0 0.0 0.0)
-                 (let* ((bark-axis (if (< (abs (swizzle n-macro :y)) 0.94)
-                                       (vec3 0.0 1.0 0.0)
-                                       (vec3 1.0 0.0 0.0)))
-                        (bark-t (normalize (cross3 bark-axis n-macro)))
-                        (bark-b (cross3 n-macro bark-t)))
-                   (* (+ (* bark-t (swizzle bd :y))
-                         (* bark-b (swizzle bd :z)))
-                      (* 0.56 bark-fade)))))
-             (n (normalize (+ n-macro card-bump leaf-bump bark-bump)))
-             ;; Botanical card leaf/needle colour variation + crisp dark twigs.
-             (twig-mask (if (> is-card 0.5)
-                            (* (swizzle card-alb :z)
-                               (smoothstep 88.0 14.0 dist))
-                            0.0))
-             (card-col
-               (only-where (> is-card 0.5) albedo
-                 (let* ((hue-t (swizzle card-alb :y))
-                        (leaf-tint
-                          (if (> furrowed 0.5)
-                              (mix (vec3 0.78 0.86 0.86)
-                                   (vec3 0.96 1.24 0.78) hue-t)
-                              (mix (vec3 0.80 1.14 0.74)
-                                   (vec3 1.28 0.76 0.42) hue-t)))
-                        (blade-shade
-                          (mix 1.0 (+ 0.48 (* 0.68 (swizzle card-alb :x)))
-                               near-fade))
-                        (twig-col
-                          (srgb (if (> is-pine 0.5) (vec3 0.46 0.28 0.17)
-                                    (if (> is-spruce 0.5) (vec3 0.21 0.19 0.14)
-                                        (vec3 0.22 0.19 0.16))))))
-                   (mix (* albedo leaf-tint blade-shade)
-                        (* twig-col (+ 0.62 (* 0.48 (swizzle card-alb :x))))
-                        twig-mask))))
-             ;; Rich foliage dapple on solid puffs: dark inter-leaf pockets and
-             ;; sunlit outer shoot tips.
-             (gap-shade (smoothstep 0.12 0.88 leaf-field))
-             (dapple (mix 1.0 (+ 0.62 (* 0.36 gap-shade) (* 0.26 l2)) near-fade))
-             (tip-fresh (* furrowed (smoothstep 0.52 0.88 leaf-field)
-                           (smoothstep 0.62 0.95 ao) near-fade))
-             (puff-col (if (> near-fade 0.01)
-                           (mix (* albedo dapple)
-                                (* albedo (+ dapple 0.14)
-                                   (vec3 0.96 1.12 0.86))
-                                (* tip-fresh 0.45))
-                           albedo))
-             (foliage-col (if (> is-card 0.5) card-col puff-col))
-             (leaf-trans (if (> is-card 0.5)
-                             (* (swizzle card-nrm :w) (- 1.0 twig-mask))
-                             foliage))
-             ;; Where the trunk and spreading root buttresses meet the earth,
-             ;; dark humic contact occlusion anchors the roots while velvety
-             ;; Nordic moss climbs the upward-facing root ridges and shaded
-             ;; lower bark crevices of both conifers and birches.
-             (surface
-               (if (> foliage 0.5)
-                   foliage-col
-                   (let* ((moss-side (clamp (+ 0.55 (* -0.45 (dot n-macro light)))
-                                            0.0 1.0))
-                          (root-zone (- 1.0 (smoothstep -0.05 0.90
-                                                        (swizzle bark :y))))
-                          (root-top (smoothstep 0.05 0.62 (swizzle n-macro :y)))
-                          (moss-patch (smoothstep 0.30 0.72
-                                        (value-noise
-                                          (* (swizzle world-position :xz) 2.4))))
-                          (moss-grain (+ 0.84 (* 0.32 (value-noise
-                                                       (* (swizzle world-position :xz) 19.0)))))
-                          (trunk-moss (* furrowed base
-                                         (+ 0.45 (* 0.55 moss-side))))
-                          (root-moss (* root-zone
-                                        (max (* root-top 0.96)
-                                             (* 0.48 moss-side))
-                                        (+ 0.52 (* 0.48 moss-patch))))
-                          (moss-amt (clamp (max (* 0.74 trunk-moss)
-                                                (* 0.90 root-moss))
-                                           0.0 0.92))
-                          (birch-base (* (- 1.0 furrowed)
-                                         (max base (* root-zone 0.90))))
-                          (soil-contact (- 1.0 (smoothstep -0.05 0.22
-                                                           (swizzle bark :y))))
-                          (root-skirt (- 1.0 (smoothstep -0.04 0.72
-                                                         (swizzle bark :y))))
-                          (moss-col (* (mix (srgb (vec3 0.24 0.40 0.11))
-                                            (srgb (vec3 0.42 0.58 0.17))
-                                            (* root-top moss-patch))
-                                       moss-grain))
-                          (rooted (mix (mix albedo (srgb (vec3 0.24 0.21 0.18))
-                                            (* 0.84 birch-base))
-                                       moss-col moss-amt))
-                          (earth (mix rooted (srgb (vec3 0.12 0.10 0.07))
-                                      (* 0.42 soil-contact))))
-                     (* earth (mix (swizzle bd :x) 1.0 (* moss-amt 0.50))
-                        (mix 1.0 0.56 (max (* base base 0.75)
-                                           (max (* soil-contact 0.92)
-                                                (* root-skirt (- 1.0 root-top)
-                                                   0.65))))))))
-             ;; Crowns keep metres of light-depth margin so a crown does not
-             ;; shadow itself solid; trunks stay precise.  Horizon shadowing gives
-             ;; elevated crowns a small bias so sunlit treetops can catch rim sun
-             ;; over shallow ridges while trunks sit in the valley's shade.
-             (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
-             (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
-             (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
-             (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
-             (h-lit (horizon-sun-visibility ha hb light (swizzle world-gi :z)
-                                            (if (> foliage 0.5) 0.045 0.015)))
-             (opp-h (horizon-at ha hb (* -1.0 light)))
-             (canopy-info (read-canopy-wall closure linear-repeat gi-uv gi-sample
-                                            world-gi))
-             ;; Upper crowns rise above the forest floor's canopy horizon; trunks
-             ;; and shaded lower boughs sit inside the stand's full canopy shade.
-             (crown-lift (* foliage ao 0.85))
-             (shadow-bias (if (> foliage 0.5) 1.5 0.35))
-             (cascade-lit (if (< dist 150.0)
-                              (sun-lit shadow-map shadow-compare world-position
-                                       shadow-bias 0.5)
-                              (sun-lit-once shadow-map shadow-compare
-                                            world-position shadow-bias)))
-             (lit (* cascade-lit h-lit))
-             (visibility (mix 0.05 1.0 lit))
-             ;; Foliage wraps the light a little: a crown is porous, while deep
-             ;; interiors carry cool volumetric shade.  On trunks and root
-             ;; buttresses, strong ground-contact crevice AO anchors the roots
-             ;; darkly into the mossy earth.
-             (root-ao-band (if (< foliage 0.5)
-                               (- 1.0 (smoothstep -0.04 0.70 (swizzle bark :y)))
-                               0.0))
-             (root-crevice (* root-ao-band
-                              (+ 0.48 (* 0.52 (- 1.0 (clamp (swizzle n-macro :y)
-                                                            0.0 1.0))))))
-             (sun (if (> foliage 0.5)
-                      (* (clamp (/ (+ (dot n light) 0.32) 1.32) 0.0 1.0)
-                         (mix 0.56 1.0 ao))
-                      (* (clamp (dot n light) 0.0 1.0)
-                         (- 1.0 (* 0.46 root-crevice)))))
-             (occlusion (if (> foliage 0.5)
-                            (mix 0.38 1.0 ao)
-                            (* (mix 0.66 0.96 ao)
-                               (- 1.0 (* 0.62 root-crevice)))))
-             (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
-             (indirect (world-sky-indirect (swizzle ambient :xyz)
-                                           (swizzle sun-diffuse :xyz) light
-                                           (swizzle sky-sun :xyz) overcast n
-                                           gi-sample (swizzle canopy-info :y)
-                                           (swizzle canopy-info :z)
-                                           (swizzle world-gi :z)
-                                           (swizzle world-gi :w) h-lit opp-h
-                                           (default-bounce-albedo world-position
-                                                                  relief)
-                                           lit crown-lift))
-             (sun-light (swizzle sun-diffuse :xyz))
-             (frost (* foliage (crown-frost world-position n ao relief)))
-             (surface-lit (mix surface (srgb (vec3 0.93 0.96 0.99)) frost))
-             (shaded (* surface-lit (+ (* sun-light (* sun visibility
-                                                       (+ 0.98 (* 0.32 frost))))
-                                       (* indirect occlusion
-                                          (mix (vec3 1.0 1.0 1.0)
-                                               (vec3 0.88 0.96 1.12) frost))
-                                       (lamp-light lamp lamp-color
-                                                   world-position n))))
-             (accent (foliage-accent surface-lit sun-light
-                                     (swizzle ambient :xyz) light view n
-                                     visibility ao leaf-trans frost near-fade)))
-        (set-output color (vec4 (hazed (+ shaded accent) world-position eye
-                                       fog-color (swizzle sky-sun :xyz) relief)
-                                1.0))
-        (set-output motion (- (clip-uv then) (clip-uv here)))))))
+           (light (swizzle sun-direction :xyz))
+           (ao (* crown-height
+                  (mix 1.0 (swizzle card-nrm :z) (* 0.72 near-fade))))
+           (card-bump
+             (only-where (> near-fade 0.01) (vec3 0.0 0.0 0.0)
+               (let* ((c-axis (if (< (abs (swizzle n-macro :y)) 0.94)
+                                  (vec3 0.0 1.0 0.0)
+                                  (vec3 1.0 0.0 0.0)))
+                      (c-t (normalize (cross3 c-axis n-macro)))
+                      (c-b (cross3 n-macro c-t))
+                      (cnx (* (- (swizzle card-nrm :x) 0.5) 2.0))
+                      (cny (* (- (swizzle card-nrm :y) 0.5) 2.0)))
+                 (* (+ (* c-t cnx) (* c-b cny)) (* 0.92 near-fade)))))
+           (n (normalize (+ n-macro card-bump)))
+           (twig-mask (* (swizzle card-alb :z) (smoothstep 88.0 14.0 dist)))
+           (hue-t (swizzle card-alb :y))
+           (leaf-tint
+             (if (> furrowed 0.5)
+                 (mix (vec3 0.78 0.86 0.86) (vec3 0.96 1.24 0.78) hue-t)
+                 (mix (vec3 0.80 1.14 0.74) (vec3 1.28 0.76 0.42) hue-t)))
+           (blade-shade (mix 1.0 (+ 0.48 (* 0.68 (swizzle card-alb :x)))
+                             near-fade))
+           (twig-col
+             (srgb (if (> is-pine 0.5) (vec3 0.46 0.28 0.17)
+                       (if (> is-spruce 0.5) (vec3 0.21 0.19 0.14)
+                           (vec3 0.22 0.19 0.16)))))
+           (surface (mix (* albedo leaf-tint blade-shade)
+                         (* twig-col (+ 0.62 (* 0.48 (swizzle card-alb :x))))
+                         twig-mask))
+           (leaf-trans (* (swizzle card-nrm :w) (- 1.0 twig-mask)))
+           (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
+           (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
+           (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
+           (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
+           (h-lit (horizon-sun-visibility ha hb light (swizzle world-gi :z)
+                                          0.045))
+           (opp-h (horizon-at ha hb (* -1.0 light)))
+           (canopy-info (read-canopy-wall closure linear-repeat gi-uv gi-sample
+                                          world-gi))
+           (crown-lift (* ao 0.85))
+           (cascade-lit (if (< dist 65.0)
+                            (sun-lit shadow-map shadow-compare world-position
+                                     1.5 0.5)
+                            (sun-lit-once shadow-map shadow-compare
+                                          world-position 1.5)))
+           (lit (* cascade-lit h-lit))
+           (visibility (mix 0.05 1.0 lit))
+           (sun (* (clamp (/ (+ (dot n light) 0.32) 1.32) 0.0 1.0)
+                   (mix 0.56 1.0 ao)))
+           (occlusion (mix 0.38 1.0 ao))
+           (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
+           (indirect (world-sky-indirect (swizzle ambient :xyz)
+                                         (swizzle sun-diffuse :xyz) light
+                                         (swizzle sky-sun :xyz) overcast n
+                                         gi-sample (swizzle canopy-info :y)
+                                         (swizzle canopy-info :z)
+                                         (swizzle world-gi :z)
+                                         (swizzle world-gi :w) h-lit opp-h
+                                         (default-bounce-albedo world-position
+                                                                relief)
+                                         lit crown-lift))
+           (sun-light (swizzle sun-diffuse :xyz))
+           (frost (crown-frost world-position n ao relief))
+           (surface-lit (mix surface (srgb (vec3 0.93 0.96 0.99)) frost))
+           (shaded (* surface-lit (+ (* sun-light (* sun visibility
+                                                     (+ 0.98 (* 0.32 frost))))
+                                     (* indirect occlusion
+                                        (mix (vec3 1.0 1.0 1.0)
+                                             (vec3 0.88 0.96 1.12) frost))
+                                     (lamp-light lamp lamp-color
+                                                 world-position n))))
+           (accent (foliage-accent surface-lit sun-light
+                                   (swizzle ambient :xyz) light view n
+                                   visibility ao leaf-trans frost near-fade)))
+      (set-output color (vec4 (hazed (+ shaded accent) world-position eye
+                                     fog-color (swizzle sky-sun :xyz) relief)
+                              1.0))
+      (set-output motion (- (clip-uv then) (clip-uv here))))))
 
 (define-shader-program forest
   :vertex forest-vertex
@@ -1240,6 +1199,95 @@
 (define-shader-program forest-opaque
   :vertex forest-opaque-vertex
   :fragment forest-opaque-fragment)
+
+;;; Tier 0 handoff trees dissolving into the volumetric far canopy: reuses
+;;; FOREST-OPAQUE-VERTEX (zero wind trig, backface culled) and adds only the
+;;; complementary stochastic dither to FOREST-OPAQUE-FRAGMENT.
+(define-shader forest-handoff-fragment
+    (:stage :fragment
+     :inputs ((world-position :vec3 :location 0)
+              (surface-normal :vec3 :location 1)
+              (albedo :vec3 :location 2)
+              (crown-height :float :location 3)
+              (foliage-flag :float :location 4 :interpolation :flat)
+              (here :vec4 :location 5)
+              (then :vec4 :location 6)
+              (fragment :vec4 :built-in :frag-coord))
+     :outputs ((color :vec4 :location 0)
+               (motion :vec2 :location 1))
+     :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (shadow-map :depth-texture-2d :binding 8)
+                 (closure :texture-2d :binding 9)
+                 (sky-gi :texture-2d :binding 10)
+                 (horizon-a :texture-2d :binding 11)
+                 (horizon-b :texture-2d :binding 12)
+                 (linear-repeat :sampler :binding 1)
+                 (shadow-compare :sampler :binding 3)))
+  (let* ((eye (swizzle camera-position :xyz))
+         (to-eye (- eye world-position))
+         (dist (max (sqrt (dot to-eye to-eye)) 0.001))
+         (focal-scale (frame-focal-scale view-up temporal))
+         (w-far (* (far-forest-handoff dist focal-scale)
+                   (swizzle world-gi :w)))
+         (lens-px (floor (swizzle fragment :xy)))
+         (lens-dither (temporal-ign lens-px temporal)))
+    (when (and (> w-far 0.004) (>= lens-dither (- 1.0 w-far)))
+      (discard))
+    (let* ((foliage foliage-flag)
+           (view (/ to-eye dist))
+           (n (normalize surface-normal))
+           (light (swizzle sun-direction :xyz))
+           (ao crown-height)
+           (gi-uv (* (swizzle world-position :xz) (swizzle world-gi :xy)))
+           (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
+           (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
+           (hb (sample-level horizon-b linear-repeat gi-uv 0.0))
+           (h-lit (horizon-sun-visibility ha hb light (swizzle world-gi :z)
+                                          (if (> foliage 0.5) 0.045 0.015)))
+           (opp-h (horizon-at ha hb (* -1.0 light)))
+           (canopy-info (read-canopy-wall closure linear-repeat gi-uv gi-sample
+                                          world-gi))
+           (crown-lift (* foliage ao 0.85))
+           (shadow-bias (if (> foliage 0.5) 1.5 0.35))
+           (lit (* (sun-lit-once shadow-map shadow-compare world-position
+                                 shadow-bias)
+                   h-lit))
+           (visibility (mix 0.05 1.0 lit))
+           (sun (if (> foliage 0.5)
+                    (* (clamp (/ (+ (dot n light) 0.32) 1.32) 0.0 1.0)
+                       (mix 0.56 1.0 ao))
+                    (clamp (dot n light) 0.0 1.0)))
+           (occlusion (if (> foliage 0.5) (mix 0.38 1.0 ao) (mix 0.66 0.92 ao)))
+           (overcast (smoothstep 0.6 0.95 (swizzle sun-direction :w)))
+           (indirect (world-sky-indirect (swizzle ambient :xyz)
+                                         (swizzle sun-diffuse :xyz) light
+                                         (swizzle sky-sun :xyz) overcast n
+                                         gi-sample (swizzle canopy-info :y)
+                                         (swizzle canopy-info :z)
+                                         (swizzle world-gi :z)
+                                         (swizzle world-gi :w) h-lit opp-h
+                                         (default-bounce-albedo world-position
+                                                                relief)
+                                         lit crown-lift))
+           (sun-light (swizzle sun-diffuse :xyz))
+           (frost (* foliage (crown-frost world-position n ao relief)))
+           (surface-lit (mix albedo (srgb (vec3 0.93 0.96 0.99)) frost))
+           (shaded (* surface-lit (+ (* sun-light (* sun visibility
+                                                     (+ 0.98 (* 0.32 frost))))
+                                     (* indirect occlusion
+                                        (mix (vec3 1.0 1.0 1.0)
+                                             (vec3 0.88 0.96 1.12) frost)))))
+           (accent (foliage-accent surface-lit sun-light (swizzle ambient :xyz)
+                                   light view n visibility ao foliage frost
+                                   0.0)))
+      (set-output color (vec4 (hazed (+ shaded accent) world-position eye
+                                     fog-color (swizzle sky-sun :xyz) relief)
+                              1.0))
+      (set-output motion (- (clip-uv then) (clip-uv here))))))
+
+(define-shader-program forest-handoff
+  :vertex forest-opaque-vertex
+  :fragment forest-handoff-fragment)
 
 (define-shader forest-shadow-vertex
     (:stage :vertex

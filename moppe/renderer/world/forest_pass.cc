@@ -30,8 +30,15 @@ namespace moppe::nhal::world {
     forest.vertex = s.forest[0];
     forest.fragment = s.forest[1];
     forest.cull = Cull::none;
-    forest.label = "forest";
+    forest.label = "forest cards";
     m_draw = device.create_render_pipeline (forest);
+
+    RenderPipelineDesc forest_wood = scene;
+    forest_wood.program = &shaders::forest_wood::program;
+    forest_wood.vertex = s.forest_wood[0];
+    forest_wood.fragment = s.forest_wood[1];
+    forest_wood.label = "forest wood";
+    m_draw_wood = device.create_render_pipeline (forest_wood);
 
     RenderPipelineDesc forest_opaque = scene;
     forest_opaque.program = &shaders::forest_opaque::program;
@@ -39,6 +46,13 @@ namespace moppe::nhal::world {
     forest_opaque.fragment = s.forest_opaque[1];
     forest_opaque.label = "forest opaque";
     m_draw_opaque = device.create_render_pipeline (forest_opaque);
+
+    RenderPipelineDesc forest_handoff = scene;
+    forest_handoff.program = &shaders::forest_handoff::program;
+    forest_handoff.vertex = s.forest_handoff[0];
+    forest_handoff.fragment = s.forest_handoff[1];
+    forest_handoff.label = "forest handoff";
+    m_draw_handoff = device.create_render_pipeline (forest_handoff);
 
     RenderPipelineDesc root_ao = scene;
     root_ao.program = &shaders::forest_root_ao::program;
@@ -556,9 +570,11 @@ namespace moppe::nhal::world {
       m_candidates = device.create_buffer ({ .size = 4 * forest_classes,
                                              .usage = buffer_storage_write,
                                              .label = "forest class starts" });
+    constexpr std::uint32_t camera_arg_slots =
+      2 * forest_classes + forest_shadow_classes;
     if (!m_arguments)
       m_arguments = device.create_buffer (
-        { .size = 2 * forest_classes * sizeof (DrawIndexedIndirectArgs),
+        { .size = camera_arg_slots * sizeof (DrawIndexedIndirectArgs),
           .usage = buffer_storage_write | buffer_indirect,
           .label = "forest draws" });
     for (std::size_t cascade = 0; cascade < 2; ++cascade) {
@@ -582,8 +598,15 @@ namespace moppe::nhal::world {
           const std::uint32_t mesh_tier = dt == 0 ? 0u : dt - 1u;
           const std::uint32_t c = s * forest_draw_tiers + dt;
           const std::uint32_t slice = s * forest_tiers + mesh_tier;
-          m_class_first[c] = lib.slices[slice].first_index;
-          m_class_count[c] = lib.slices[slice].index_count;
+          const auto& sl = lib.slices[slice];
+          m_class_first[c] = sl.first_index;
+          if (dt == 3) {
+            m_class_count[c] = sl.wood_index_count;
+            m_hero_card_first[s] = sl.first_index + sl.wood_index_count;
+            m_hero_card_count[s] = sl.index_count - sl.wood_index_count;
+          } else {
+            m_class_count[c] = sl.index_count;
+          }
         }
       }
       m_vertices = device.create_buffer (
@@ -1465,7 +1488,9 @@ namespace moppe::nhal::world {
     block = device.allocate (sizeof forest);
     std::memcpy (block.data, &forest, sizeof forest);
 
-    std::array<DrawIndexedIndirectArgs, 2 * forest_classes> reset {};
+    constexpr std::uint32_t camera_arg_slots =
+      2 * forest_classes + forest_shadow_classes;
+    std::array<DrawIndexedIndirectArgs, camera_arg_slots> reset {};
     for (std::uint32_t c = 0; c < forest_classes; ++c) {
       // The shadow's classes are each species' mesh tier 0 (draw tier 0).
       const std::uint32_t topology = shadow ? c * forest_draw_tiers : c;
@@ -1477,10 +1502,14 @@ namespace moppe::nhal::world {
         };
       reset[forest_classes + c] = { root_ao_indices, 0, 0, 0, 0 };
     }
+    for (std::uint32_t s = 0; s < forest_shadow_classes; ++s)
+      reset[2 * forest_classes + s] = {
+        m_hero_card_count[s], 0, m_hero_card_first[s], 0, 0
+      };
     const Buffer arguments = shadow ? m_shadow_arguments[cascade] : m_arguments;
     constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
     const std::size_t reset_count =
-      shadow ? forest_classes : 2 * forest_classes;
+      shadow ? forest_classes : camera_arg_slots;
     device.copy_to_buffer (
       arguments,
       0,
@@ -1585,21 +1614,52 @@ namespace moppe::nhal::world {
                                       c * sizeof (DrawIndexedIndirectArgs));
       }
     };
+    m_frame.split_scene_pass ("forest: tier 2 opaque");
     device.set_pipeline (m_draw_opaque);
     bind_forest_common ();
     draw_tier (2);
+    if (m_frame.split_scene_pass ("forest: tier 1 opaque")) {
+      device.set_pipeline (m_draw_opaque);
+      bind_forest_common ();
+    }
     draw_tier (1);
+    // Draw solid hero wood (trunks, root buttresses, branches, twigs) first
+    // with backface culling and zero discard so Apple TBDR HSR and early-Z
+    // reject hidden trunks and occluded foliage cards behind them.
+    m_frame.split_scene_pass ("forest: tier 3 wood");
+    device.set_pipeline (m_draw_wood);
+    bind_forest_common ();
+    draw_tier (3);
+    // Draw hero botanical foliage spray cards in their own lean card-only
+    // pass (no bark/moss/3D-noise code, normal map fetched after discard).
+    m_frame.split_scene_pass ("forest: tier 3 cards");
     device.set_pipeline (m_draw);
     bind_forest_common ();
     device.set_texture (6, m_foliage_atlas);
     device.set_texture (7, m_foliage_normal);
-    draw_tier (3);
+    for (std::uint32_t s = 0; s < forest_shadow_classes; ++s) {
+      if (m_hero_card_count[s] == 0)
+        continue;
+      const std::uint32_t c = s * forest_draw_tiers + 3u;
+      shaders::forest::Draw draw {};
+      draw.class_ = { float (c), 0, 0, 0 };
+      device.set_uniforms (2, draw);
+      device.draw_indexed_indirect (m_indices,
+                                    IndexType::uint32,
+                                    m_arguments,
+                                    (2 * forest_classes + s) *
+                                      sizeof (DrawIndexedIndirectArgs));
+    }
+    m_frame.split_scene_pass ("forest: tier 0 handoff");
+    device.set_pipeline (m_draw_handoff);
+    bind_forest_common ();
     draw_tier (0);
 
     // Terrain-conforming root-collar contact AO & mossy humus grounding skirt
     // beneath near (tier 3) and mid-range (tier 2) trees, drawn after trunks
     // and boulders write depth and before undergrowth grows out of the soil.
     if (terrain.have () && m_root_ao && m_root_ao_indices) {
+      m_frame.split_scene_pass ("forest: root ao");
       const shaders::terrain::Terrain tb =
         terrain.terrain_block (stand_info (), water);
       device.set_pipeline (m_root_ao);

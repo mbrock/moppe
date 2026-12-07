@@ -59,6 +59,10 @@ namespace moppe::render {
   struct TreeArchetypeSlice {
     std::uint32_t first_index = 0;
     std::uint32_t index_count = 0;
+    // Wood (trunk, root buttresses, branches, twigs) is emitted contiguously
+    // before foliage so hero solid wood can draw with backface culling and no
+    // discard while hero botanical cards draw in their own alpha-tested pass.
+    std::uint32_t wood_index_count = 0;
   };
 
   struct TreeArchetypeLibrary {
