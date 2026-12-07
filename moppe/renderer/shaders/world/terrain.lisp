@@ -1864,19 +1864,21 @@
                                    (smoothstep 0.92 0.6
                                                (ground-surface-rough surface)))
                               0.4 tread-share))
-          ;; Shallow rain & damp-earth puddles collect on paved treads, worn
-          ;; forest trails, and moist riverbanks.
+          ;; Shallow rain & damp-earth puddles only pool where ground is truly
+          ;; horizontal — water obeys gravity and never clings to sloped banks.
+          (level-ground (smoothstep 0.978 0.996 (swizzle normal :y)))
           (trail-hollow (* (max (smoothstep 0.72 0.92 (swizzle floor-fields :z))
                                 (* (smoothstep 0.35 0.72 (swizzle land :x))
                                    (- 1.0 (smoothstep 0.4 3.5
                                                       (shore-metres
                                                         (swizzle floor-fields
                                                                  :x))))))
-                           (smoothstep 0.88 0.97 (swizzle normal :y))
-                           (smoothstep 0.62 0.84 (+ (* 0.65 (swizzle meso :x))
+                           level-ground
+                           (smoothstep 0.66 0.86 (+ (* 0.65 (swizzle meso :x))
                                                     (* 0.35 (swizzle macro :x))))))
-          (puddle-pot (max (* paved-tread (smoothstep 0.3 0.7 (swizzle look :w)))
-                           (* 0.72 trail-hollow)))
+          (puddle-pot (* level-ground
+                         (max (* paved-tread (smoothstep 0.3 0.7 (swizzle look :w)))
+                              (* 0.65 trail-hollow))))
           ;; Separate the fine micro-detail slope strength from the macro/meso
           ;; relief and asphalt cracks so screen fragments can evaluate micro
           ;; grain at the live camera pixel's anisotropic footprint.
@@ -2166,9 +2168,9 @@
           (normal (dry-ground-normal ,dry))
           (sun (swizzle sun-direction :xyz))
           (rain (swizzle road-batter :z))
-          ;; Even in fair weather, damp forest trails and low banks hold small
-          ;; reflective hollows; rain fills them further.
-          (puddle (* (max rain 0.42) (dry-ground-puddle-pot ,dry)))
+          ;; Even in fair weather, only flat damp trail hollows hold subtle
+          ;; moisture; rain fills flat depressions naturally.
+          (puddle (* (max rain 0.14) (dry-ground-puddle-pot ,dry)))
           ;; The sea leaves a dark film on its low shore. Its footprint is
           ;; coarse, so actual elevation confines it to the last half metre
           ;; above water, and the original sheet excludes nearby freshwater.

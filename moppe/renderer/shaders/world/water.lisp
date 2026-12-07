@@ -200,10 +200,10 @@
          (ground (ground-height-between heights fine-heights grid extent))
          (sheet (sheet-between water-levels grid extent))
          (raw-water (swizzle sheet :x))
-         (water (only-where (and (<= raw-water ground) (> stride 1.0))
+         (water (only-where (<= raw-water ground)
                     raw-water
                   (coarse-shore-level heights water-levels grid extent
-                                      stride raw-water)))
+                                      (max stride 1.0) raw-water)))
          (xz (+ (* grid (vec2 (swizzle scale :x) (swizzle scale :z)))
                 (swizzle patch :zw)))
          (still (vec3 (swizzle xz :x) (* water (swizzle scale :y))
@@ -469,9 +469,10 @@
          ;; way across every pool whichever way the river ran.
          (running (smoothstep 0.02 0.12 speed))
          (lively (smoothstep 0.15 0.9 speed))
+         (stream-flow (smoothstep 0.30 0.95 speed))
          ;; Geometric slope of the rendered water sheet itself: flat lakes and
-         ;; sea have ~0 slope, rivers a gentle grade, while perched coarse wet
-         ;; cells draped over steep hillsides or snow cliffs tilt sharply.
+         ;; sea have ~0 slope, rivers a gentle grade, while perched wet cells
+         ;; draped over hillsides tilt noticeably and violate water's gravity.
          (w-dx (derivative-x world))
          (w-dy (derivative-y world))
          (w-hx (sqrt (+ (* (swizzle w-dx :x) (swizzle w-dx :x))
@@ -482,11 +483,11 @@
                            (/ (abs (swizzle w-dy :y)) (max w-hy 0.001))))
          ;; Still alpine lakes above the freezing altitude lock into solid
          ;; glacial lake ice (blankis) with pressure cracks and wind-blown
-         ;; snow patches.  Gate strictly to flat basins so steep alpine
-         ;; seepage or snow-slope cells never render as electric cyan fins.
+         ;; snow patches.  Gate strictly to truly level basins so steep alpine
+         ;; seepage or snow-slope cells never render as tilted cyan aprons.
          (water-rise (/ (- (swizzle world :y) (swizzle relief :x))
                         (max 1.0 (swizzle relief :y))))
-         (flat-basin (- 1.0 (smoothstep 0.04 0.14 sheet-slope)))
+         (flat-basin (- 1.0 (smoothstep 0.018 0.055 sheet-slope)))
          (frozen (* (smoothstep 0.58 0.70 water-rise)
                     (- 1.0 running)
                     flat-basin
@@ -499,8 +500,11 @@
          ;; the shallows lags a little.
          (current (* downstream (max speed 0.3)
                      (mix 0.6 1.0 (smoothstep 0.02 0.25 depth))))
+         ;; Any genuinely flowing stream descending a noticeable grade breaks
+         ;; into directional riffles and aerated rapids rather than looking
+         ;; like a tilted sheet of flat lake glass.
          (rapids (max (rapid descent)
-                      (* running (smoothstep 0.14 0.42 sheet-slope))))
+                      (* running (smoothstep 0.035 0.16 sheet-slope))))
          ;; Flow mapping.  Each copy's cycle starts at a place's own time,
          ;; so no two reaches pulse together, and jumps to fresh noise when
          ;; it snaps back unseen.
@@ -1193,8 +1197,13 @@
          (scene-soft (if front
                          (smoothstep 0.004 (mix 0.09 0.20 frozen) below)
                          1.0))
-         (perched-cull (if (and (< swell 0.15) (< running 0.35))
-                           (- 1.0 (smoothstep 0.10 0.24 sheet-slope))
+         ;; Respect gravity: standing lakes and slow pools must lie strictly
+         ;; horizontal; only water with genuine downstream current (or open-sea
+         ;; swell) may carry a tilted surface.
+         (max-water-slope (mix 0.045 0.55 stream-flow))
+         (perched-cull (if (< swell 0.15)
+                           (- 1.0 (smoothstep (* max-water-slope 0.40)
+                                              max-water-slope sheet-slope))
                            1.0))
          (alpha (* depth-alpha scene-soft perched-cull))
          ;; The pattern last frame lay upstream by the current's drift.
