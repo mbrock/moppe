@@ -158,6 +158,18 @@ def main():
   p_sql.add_argument("--refresh", action="store_true", help="Re-export before querying")
   p_sql.add_argument("--grid-samples", type=int, default=65)
 
+  p_audit = sub.add_parser(
+      "audit",
+      help="Audit road/water/bridge geometry across the live world and optionally photograph worst sites",
+  )
+  p_audit.add_argument("--limit", type=int, default=20)
+  p_audit.add_argument(
+      "--shoot-dir",
+      default=None,
+      help="Automatically fly camera to top N findings and save overview PNGs here",
+  )
+  p_audit.add_argument("--shoot-count", type=int, default=6)
+
   p_raw = sub.add_parser("raw", help="Send a raw JSON request")
   p_raw.add_argument("json_str")
 
@@ -185,6 +197,42 @@ def main():
     )
     proc = subprocess.run(["duckdb", "-c", setup_sql + args.query])
     sys.exit(proc.returncode)
+
+  if args.subcmd == "audit":
+    res = rpc(args.socket, {"cmd": "audit", "limit": args.limit})
+    if args.shoot_dir and res.get("ok"):
+      os.makedirs(args.shoot_dir, exist_ok=True)
+      shots = []
+      for idx, finding in enumerate(res.get("worst", [])[: args.shoot_count]):
+        fx, fz = finding["x"], finding["z"]
+        rpc(
+            args.socket,
+            {
+                "cmd": "camera",
+                "eye_x": fx + 28.0,
+                "eye_z": fz + 28.0,
+                "above_ground": 18.0,
+                "target_x": fx,
+                "target_z": fz,
+                "fov_deg": 60.0,
+                "hide_hud": True,
+                "hide_player": True,
+            },
+        )
+        out_path = os.path.abspath(
+            os.path.join(
+                args.shoot_dir,
+                f"{idx + 1:02d}_{finding['kind']}_{int(fx)}_{int(fz)}.png",
+            )
+        )
+        rpc(args.socket, {"cmd": "shot", "path": out_path, "settle": 8})
+        shots.append(out_path)
+      res["shots"] = shots
+    if args.compact:
+      print(json.dumps(res, separators=(",", ":")))
+    else:
+      print(json.dumps(res, indent=2))
+    sys.exit(0 if res.get("ok", False) else 1)
 
   if args.subcmd == "raw":
     payload = json.loads(args.json_str)

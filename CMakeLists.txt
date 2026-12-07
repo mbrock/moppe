@@ -680,6 +680,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/companion_link.cc
   moppe/game/companion_transport.cc
   moppe/game/video.cc
+  moppe/game/world_audit.cc
 )
 if(APPLE)
   list(APPEND MOPPE_SCENE_SOURCES moppe/game/companion_relay_apple.mm)
@@ -1132,6 +1133,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/simulation_clock_test.cc
     tests/game/chase_camera_test.cc
     tests/game/generated_world_test.cc
+    tests/game/world_audit_test.cc
     tests/game/waterfall_surface_test.cc
     tests/game/shore_surf_test.cc
     tests/game/forest_test.cc

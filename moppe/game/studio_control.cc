@@ -2,6 +2,7 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/place_kind.hh>
 #include <moppe/game/studio_control.hh>
+#include <moppe/game/world_audit.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -1411,6 +1412,42 @@ namespace moppe::game {
       os << "{\"ok\":true,\"dir\":" << json_escape (dir)
          << ",\"tables\":[\"places.jsonl\",\"summits.jsonl\","
             "\"waterfalls.jsonl\",\"terrain_grid.csv\"]}";
+      return os.str ();
+    }
+
+    if (cmd == "audit") {
+      const std::size_t limit = static_cast<std::size_t> (std::clamp (
+        static_cast<int> (get_num (req, "limit").value_or (25.0)), 1, 200));
+      const GeneratedWorld& world = game.generated_world ();
+      const AuditReport report = audit_world (
+        game.surface (), world.water_view (), world.roads (), limit);
+      std::ostringstream os;
+      os << std::fixed << std::setprecision (2);
+      os << "{\"ok\":true,\"total_defects\":" << report.total_defects ()
+         << ",\"road_samples_checked\":" << report.road_samples_checked
+         << ",\"water_cells_checked\":" << report.water_cells_checked
+         << ",\"counts\":{";
+      for (std::size_t k = 0; k < audit_kind_count; ++k) {
+        if (k > 0)
+          os << ",";
+        os << "\"" << audit_kind_name (static_cast<AuditKind> (k))
+           << "\":" << report.counts[k];
+      }
+      os << "},\"worst\":[";
+      for (std::size_t i = 0; i < report.worst.size (); ++i) {
+        if (i > 0)
+          os << ",";
+        const AuditFinding& f = report.worst[i];
+        os << "{\"kind\":\"" << audit_kind_name (f.kind)
+           << "\",\"x\":" << meters_value (x_of (f.at))
+           << ",\"z\":" << meters_value (z_of (f.at))
+           << ",\"severity_m\":" << meters_value (f.severity)
+           << ",\"ground_m\":" << meters_value (f.ground)
+           << ",\"water_m\":" << meters_value (f.water)
+           << ",\"road_m\":" << meters_value (f.road)
+           << ",\"road_index\":" << f.road_index << "}";
+      }
+      os << "]}";
       return os.str ();
     }
 

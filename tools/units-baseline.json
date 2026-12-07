@@ -23,7 +23,7 @@
       "typed": 637,
       "raw_float": 258,
       "raw_vector": 56,
-      "escapes": 363
+      "escapes": 369
     },
     "Forest & flora": {
       "share": 91.2,
@@ -92,26 +92,26 @@
     "Roads & trails": {
       "share": 90.7,
       "files": 10,
-      "typed": 1383,
+      "typed": 1393,
       "raw_float": 113,
       "raw_vector": 29,
-      "escapes": 208
+      "escapes": 210
     },
     "Terrain & world generation": {
-      "share": 92.7,
-      "files": 58,
-      "typed": 2378,
+      "share": 92.9,
+      "files": 60,
+      "typed": 2442,
       "raw_float": 143,
-      "raw_vector": 44,
-      "escapes": 731
+      "raw_vector": 45,
+      "escapes": 742
     },
     "Tests": {
-      "share": 50.7,
-      "files": 94,
-      "typed": 1103,
+      "share": 51.1,
+      "files": 95,
+      "typed": 1117,
       "raw_float": 864,
       "raw_vector": 207,
-      "escapes": 1679
+      "escapes": 1683
     },
     "Vehicles & on-foot body": {
       "share": 82.9,
