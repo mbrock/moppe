@@ -351,9 +351,7 @@ namespace moppe::nhal::world {
   }
 
   void WorldRenderer::draw_ocean (const render::OceanParams& params) {
-    m_frame.split_scene_pass ("scene: ocean");
     m_water.draw_ocean (params, m_terrain, m_forest.stand_info ());
-    m_frame.split_scene_pass ("scene: other");
   }
 
   void WorldRenderer::draw_falling_leaves () {

@@ -6,6 +6,103 @@ performance data, and prints the ranked shaders as JSON. With one argument
 it reads the embedded profile from an existing export. Both forms check
 that the complete shader table contains a positive cost.
 
+## Repeat the forest and water routes
+
+On macOS, build the RelWithDebInfo game and run these from the repository
+root. Each invocation takes a new output directory. The scenes are
+`flight` (the start of the 120-second drone tour), `walk` (a first-person
+walk through a spruce and birch stand), and `boat` (out over open water).
+
+```sh
+run=$(mktemp -d "${TMPDIR:-/tmp}/moppe-routes.XXXXXX")
+cmake --build build --target moppe
+for scene in flight walk boat; do
+  tools/metal-scene "$scene" "$run/$scene-live"
+  tools/metal-scene "$scene" "$run/$scene-system" --system-trace
+  tools/metal-scene "$scene" "$run/$scene-detail" --breakdown
+  tools/metal-scene "$scene" "$run/$scene-trace" --capture
+  tools/metal-profile --serial "$run/$scene-trace/frame.gputrace" \
+    "$run/$scene-trace/profiled.gputrace" > "$run/$scene-trace/shaders.json"
+done
+```
+
+The routes use seed 123, the 10 km world at 4,096 samples, fair weather
+at 11:00, a 960×540-point window, fixed 0.5 render scale and shader
+temporal resolve. On the 2× M5 screen that gives a 960×540 internal
+scene and 1920×1080 drawable. The simulation advances 1/60 s per drawn
+frame. The walk begins at map coordinates (9539.3, 1985.7), heading 180°.
+
+`game.log` records GPU pass timings in 120-frame blocks after world ready.
+`timings.json` averages reports two through six (600 frames). Use the
+ordinary run for total GPU pass time. The breakdown run starts separate
+encoders for terrain, tree tiers, undergrowth and water, which changes
+tile load/store and hidden-surface removal. The capture run records one
+layer frame after the third report, then saves a nearby view and its
+camera and sunlight in `view.png` and `view.json`.
+
+The system trace records four seconds with Xcode Instruments' Metal
+System Trace template. Open `gpu.trace` in Instruments to inspect the live
+timeline. The tool checks the exported GPU intervals for the Moppe PID and
+reports median and p95 active GPU milliseconds per frame in `timings.json`,
+alongside the share of recorded time in each GPU performance state.
+It merges overlapping vertex, fragment and compute intervals and drops the
+first and last numbered frame. This measures GPU occupancy during play.
+
+On the M5 with Xcode 27.2 (27B52), an overlapping replay crashed inside
+`APSTraceData::ProcessClique` during shader analysis. The same raw frame
+exported with 90 shader rows in medium-state serial execution. Use
+`--serial` to select Serial in Xcode's GPU profiler before collection.
+The same boat frame crashed in this function on two serial replays, and a
+fresh boat capture reproduced the crash. Both raw frames remained usable
+for inspection. A later serial replay of the previously successful flyover
+also crashed in shader analysis. The saved export still loaded its samples.
+The Instruments timing route runs independently of Xcode shader analysis.
+Serial execution separates pipeline stages and changes their timing.
+Use those samples to identify shaders, alongside the live pass timings.
+
+### December 7, 2026 measurements
+
+On yawl's 10-core M5, revision `183ab449` with the ocean timing label
+corrected, the first set of runs put the walk first in GPU cost. These four-second
+Instruments recordings use the ordinary scene encoder. GPU active time
+excludes gaps between a frame's GPU intervals.
+
+| Route | Interior frames | Median GPU active | p95 GPU active | Dominant GPU state |
+| --- | ---: | ---: | ---: | --- |
+| Drone over autumn birches | 311 | 7.62 ms | 10.42 ms | Medium, 67% |
+| Walk under spruce and birch | 258 | 11.04 ms | 12.35 ms | Maximum, 79% |
+| Boat looking across open water | 380 | 7.58 ms | 8.24 ms | Maximum, 99% |
+| Repeat boat route | 262 | 12.39 ms | 14.18 ms | Minimum, 70% |
+
+GPU state is the share of reported state-interval duration in Instruments'
+`gpu-performance-state-intervals` table. The boat repeat spent its remaining
+30% at Medium. The shift in GPU state across launches makes it important
+to check the state track before treating a timing change as a regression.
+
+Two separate breakdown launches per route give the following ranges of
+600-frame means, in milliseconds. Trees include the detail tiers, root
+shading and far canopy. Undergrowth includes the sward, blades and flowers.
+Water includes the water surface draws and the colour/depth copy for
+refraction. Waterfalls and boat wakes have separate draws.
+
+| Route | Terrain | Trees | Undergrowth | Sky | Water and copy |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Flyover | 2.50–3.44 | 1.38–1.78 | 0.35–0.54 | 0.90–1.21 | 0.23–0.29 |
+| Forest walk | 2.09–2.46 | 2.11–2.51 | 3.27–4.01 | 0.16–0.21 | 0.09–0.11 |
+| Boat | 2.43–3.34 | 0.85–1.08 | 0.40–0.50 | 0.48–0.69 | 1.05–1.34 |
+
+The blade draws alone took 3.62 ms in the second walking run. In the
+92-row walking replay, the main scene encoder took 8.26 ms in vertex work
+and 3.63 ms in fragment work. `grass_fern_vertex` and `grass_vertex` accounted
+for 14.7% and 11.8% of sampled shader cost. The water fragment had zero
+samples, although the water vertex still accounted for 2.7%. In the
+79-row flyover replay, the same stages took 2.75 ms and 4.26 ms. The
+near and far terrain vertex and fragment functions
+together accounted for 31.0% of sampled shader cost. The sky fragment
+took 9.4%. Water became a larger expense from the boat, while terrain
+still led the pass breakdown there. Run-to-run variation on this Mac is
+large enough to warrant paired repeats for smaller changes.
+
 ## Capture one frame
 
 From the repository root on macOS, start a capture-enabled game. Pick the

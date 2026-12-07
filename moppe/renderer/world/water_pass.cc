@@ -188,7 +188,9 @@ namespace moppe::nhal::world {
     device.set_texture (1, m_frame.scene_depth ());
     device.draw (3);
     device.end_render_pass ();
-    m_frame.open_scene ();
+    // The water draws use the scene encoder resumed after the copy.
+    if (!m_frame.split_scene_pass ("scene: ocean"))
+      m_frame.open_scene ();
   }
 
   void WaterPass::collect_water_patches (const TerrainPass& terrain) {
@@ -254,6 +256,7 @@ namespace moppe::nhal::world {
                            terrain.patch_index_count (lod),
                            std::uint32_t (end - first));
     }
+    m_frame.split_scene_pass ("scene: other");
   }
 
   void WaterPass::draw_waterfalls (const render::Mesh& mesh,

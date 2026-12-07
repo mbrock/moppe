@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Measure a Moppe route on the Mac and optionally capture a GPU trace."""
+
+import argparse
+from collections import defaultdict
+import json
+import math
+import os
+from pathlib import Path
+import re
+import socket
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+
+
+SCENES = {
+    "walk": dict(MOPPE_DEMO="forest", MOPPE_WALK="walk",
+                 MOPPE_WALK_CAMERA="eyes"),
+    "flight": dict(MOPPE_OPENING="flight", MOPPE_FLYOVER_SECONDS="120"),
+    "boat": dict(MOPPE_DEMO="boat"),
+}
+
+
+def studio(socket_path, **request):
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(30)
+        client.connect(str(socket_path))
+        client.sendall(json.dumps(request).encode() + b"\n")
+        with client.makefile() as stream:
+            reply = json.loads(stream.readline())
+    if not reply.get("ok"):
+        raise ValueError(f"studio {request['cmd']}: {reply}")
+    return reply
+
+
+def instrument_rows(trace, schema, names, scratch):
+    xml = scratch / (schema + ".xml")
+    subprocess.run(["xcrun", "xctrace", "export", str(trace), "--xpath",
+                    f'/trace-toc/run/data/table[@schema="{schema}"]',
+                    "--output", str(xml)], check=True, timeout=120)
+    tree = ET.parse(xml)
+    columns = [e.text for e in tree.findall(".//schema/col/mnemonic")]
+    indices = [columns.index(name) for name in names]
+    # Instruments interns repeated field values across rows in the XML.
+    by_id = {e.get("id"): e for e in tree.iter() if e.get("id")}
+    for row in tree.findall(".//row"):
+        fields = [row[i] for i in indices]
+        yield [by_id[e.get("ref")] if e.get("ref") else e for e in fields]
+
+
+def gpu_activity(trace, pid, scratch):
+    frames = defaultdict(list)
+    names = ("process", "event-depth", "state", "frame-number",
+             "start", "duration")
+    for process, depth, state, frame, start, duration in instrument_rows(
+            trace, "metal-gpu-intervals", names, scratch):
+        if (process.get("fmt") == f"moppe ({pid})" and depth.text == "0"
+                and state.text == "Active" and frame.text and int(frame.text)):
+            begin = int(start.text)
+            frames[int(frame.text)].append((begin, begin + int(duration.text)))
+    busy_ms = []
+    # Drop both recording edges. Union the channels within each frame so
+    # concurrent vertex, fragment and compute work counts once.
+    for frame in sorted(frames)[1:-1]:
+        covered_until = 0
+        busy_ns = 0
+        for start, end in sorted(frames[frame]):
+            busy_ns += max(0, end - max(start, covered_until))
+            covered_until = max(end, covered_until)
+        busy_ms.append(busy_ns / 1e6)
+    if not busy_ms or min(busy_ms) <= 0:
+        raise ValueError(f"no usable Moppe GPU frame intervals in {trace}")
+    durations = defaultdict(int)
+    for state, duration in instrument_rows(
+            trace, "gpu-performance-state-intervals",
+            ("gpu-performance-state", "duration"), scratch):
+        durations[state.text] += int(duration.text)
+    total = sum(durations.values())
+    return dict(frames=len(busy_ms), median_ms=statistics.median(busy_ms),
+                gpu_state_percent={k: 100 * v / total for k, v in
+                                   durations.items() if total},
+                p95_ms=sorted(busy_ms)[math.ceil(len(busy_ms) * .95) - 1])
+
+
+def measure(scene, out, capture, breakdown, system_trace, scratch):
+    game = (Path(__file__).resolve().parents[1] /
+            "build/moppe.app/Contents/MacOS/moppe")
+    control = scratch / "controls"
+    control.touch()
+    sock = scratch / "studio.sock"
+    # The video clock advances exactly one 60 Hz step per rendered frame
+    # with a control file. Quit before recording starts, avoiding readbacks.
+    env = dict(os.environ, MOPPE_OPENING="none",
+               MOPPE_CUSTOMIZER="off", MOPPE_CLOCK="11", MOPPE_DAY="0",
+               MOPPE_WEATHER="fair", MOPPE_TEMPORAL_RESOLVE="shader",
+               MOPPE_VIDEO=str(scratch / "late.mp4"), MOPPE_VIDEO_START="120",
+               MOPPE_CONTROL_FILE=str(control), MOPPE_STUDIO=str(sock),
+               MOPPE_NHAL_TIMINGS="1",
+               MOPPE_NHAL_SCENE_BREAKDOWN="1" if breakdown else "0")
+    for selector in ("MOPPE_DEMO", "MOPPE_WALK", "MOPPE_WALK_CAMERA"):
+        env.pop(selector, None)
+    env.update(SCENES[scene])
+    if capture:
+        env["MTL_CAPTURE_ENABLED"] = "1"
+    else:
+        env.pop("MTL_CAPTURE_ENABLED", None)
+    log = out / "game.log"
+    with log.open("w") as writer, log.open() as reader:
+        game_process = subprocess.Popen(
+            [str(game), "--seed", "123", "--world-size", "10",
+             "--terrain-resolution", "4096", "--windowed",
+             "--window-size", "960x540", "--render-scale", "0.5"],
+            env=env, stdout=writer,
+            stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 300
+            ready = False
+            blocks = 0
+            sums = defaultdict(float)
+            while blocks < 7:
+                position = reader.tell()
+                line = reader.readline()
+                if not line.endswith("\n"):
+                    reader.seek(position)
+                    if game_process.poll() is not None:
+                        raise ValueError(f"Moppe exited early. See {log}")
+                    if time.monotonic() >= deadline:
+                        raise ValueError(f"timed out waiting for Moppe: {log}")
+                    time.sleep(0.025)
+                    continue
+                if line.startswith("moppe: world ready "):
+                    if scene == "walk":
+                        studio(sock, cmd="teleport", x=9539.3, z=1985.7,
+                               heading_deg=180)
+                    ready = True
+                if not ready or not line.startswith("moppe: NHAL GPU ms:"):
+                    continue
+                blocks += 1
+                if system_trace and blocks == 1:
+                    with (out / "instruments.log").open("w") as trace_log:
+                        subprocess.run(
+                            ["xcrun", "xctrace", "record",
+                             "--template", "Metal System Trace",
+                             "--attach", str(game_process.pid),
+                             "--time-limit", "4s", "--output",
+                             str(out / "gpu.trace"), "--no-prompt"],
+                            stdout=trace_log, stderr=subprocess.STDOUT,
+                            check=True, timeout=120)
+                if 2 <= blocks <= 6:
+                    times = line.removeprefix("moppe: NHAL GPU ms: ")
+                    times = times.split(", the scene at", 1)[0]
+                    for label, value in re.findall(r"([^=]+)=([^ ]+)", times):
+                        sums[label.strip()] += float(value)
+                if capture and blocks == 3:
+                    frame = out / "frame.gputrace"
+                    with (out / "capture.log").open("w") as capture_log:
+                        subprocess.run(
+                            ["gpucapture", "start", "--pid",
+                             str(game_process.pid), "--count", "1",
+                             "--output", str(frame)],
+                            stdout=capture_log, stderr=subprocess.STDOUT,
+                            check=True, timeout=120)
+                    if not frame.is_dir():
+                        raise ValueError(f"missing {frame}. See capture.log")
+                    shot = studio(sock, cmd="shot", path=str(out / "view.png"),
+                                  settle=0)
+                    (out / "view.json").write_text(
+                        json.dumps(shot["state"], indent=2) + "\n")
+            studio(sock, cmd="quit")
+            if game_process.wait(timeout=30):
+                raise ValueError(f"Moppe failed. See {log}")
+            if sums["total"] <= 0:
+                raise ValueError(f"no positive GPU timings. See {log}")
+            report = dict(scene=scene, capture=capture, breakdown=breakdown,
+                          frames=600,
+                          mean_ms={k: v / 5 for k, v in sums.items()})
+            if system_trace:
+                report["instruments_gpu_active"] = gpu_activity(
+                    out / "gpu.trace", game_process.pid, scratch)
+            (out / "timings.json").write_text(
+                json.dumps(report, indent=2) + "\n")
+        finally:
+            if game_process.poll() is None:
+                game_process.terminate()
+                try:
+                    game_process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    game_process.kill()
+                    game_process.wait()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("scene", choices=SCENES)
+    parser.add_argument("output", type=Path, help="new run directory")
+    recording = parser.add_mutually_exclusive_group()
+    recording.add_argument("--capture", action="store_true",
+                           help="save a one-frame .gputrace and nearby view")
+    recording.add_argument("--system-trace", action="store_true",
+                           help="record four seconds with Metal System Trace")
+    parser.add_argument("--breakdown", action="store_true",
+                        help="split the scene encoder for subsystem timings")
+    args = parser.parse_args()
+    out = args.output.resolve()
+    out.mkdir(parents=True)
+    # Unix socket paths have a short platform limit.
+    with tempfile.TemporaryDirectory(prefix="moppe-", dir="/tmp") as tmp:
+        measure(args.scene, out, args.capture, args.breakdown,
+                args.system_trace, Path(tmp))
+    print(out)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        sys.exit(str(error))

@@ -31,13 +31,14 @@ var trackedApp: NSRunningApplication? = nil
 var trackedWindow: AXUIElement? = nil
 
 func checkAlive() {
-  if let app = trackedApp, app.isTerminated {
+  if let app = trackedApp,
+     app.isTerminated || (kill(app.processIdentifier, 0) != 0 && errno == ESRCH) {
     fail("Xcode exited or crashed while profiling")
   }
   if let app = trackedApp, let win = trackedWindow {
     let xcode = AXUIElementCreateApplication(app.processIdentifier)
-    let windows = attribute(xcode, "AXWindows") as? [AXUIElement] ?? []
-    if !windows.contains(where: { CFEqual($0, win) }) {
+    if let windows = attribute(xcode, "AXWindows") as? [AXUIElement],
+       !windows.contains(where: { CFEqual($0, win) }) {
       fail("Xcode trace window closed before export finished")
     }
   }
@@ -97,7 +98,9 @@ func goToFolderKey() -> CGKeyCode {
   }
 }
 
-guard CommandLine.arguments.count == 3 else {
+let serial = CommandLine.arguments.count == 4 &&
+             CommandLine.arguments[3] == "--serial"
+guard serial || CommandLine.arguments.count == 3 else {
   fail("run tools/metal-profile INPUT.gputrace OUTPUT.gputrace")
 }
 guard AXIsProcessTrusted() else {
@@ -133,9 +136,43 @@ func control(_ root: AXUIElement, _ key: String, _ label: String,
   wait(label, seconds: seconds) { find(root, key, label) }
 }
 
-check(control(window, "AXIdentifier", "profileCheckbox"))
+// A retry can reopen a document whose previous replay is still running.
+if let stop = find(window, "AXTitle", "Stop GPU workload"),
+   find(window, "AXRole", "AXSheet") == nil {
+  press(stop)
+}
+let profileBox = control(window, "AXIdentifier", "profileCheckbox")
+if serial {
+  // Automatic profiling starts in overlapping mode before the debugger
+  // exposes its execution-mode selector.
+  if attribute(profileBox, "AXValue") as? Int == 1 { press(profileBox) }
+  let _: Bool = wait("manual profiling") {
+    attribute(profileBox, "AXValue") as? Int == 0 ? true : nil
+  }
+} else {
+  check(profileBox)
+}
 press(control(window, "AXTitle", "Replay"))
 fputs("Profiling the frame in Xcode…\n", stderr)
+if serial {
+  let button = control(window, "AXIdentifier", "InducePerformanceStateButton",
+                       seconds: 60)
+  let _: Bool = wait("ready to profile", seconds: 60) {
+    attribute(button, "AXEnabled") as? Bool == true ? true : nil
+  }
+  app.activate()
+  press(button)
+  let options = control(window, "AXRole", "AXPopover")
+  if let mode = find(options, "AXValue", "Overlapping") {
+    press(mode)
+    press(control(mode, "AXTitle", "Serial"))
+  }
+  let _ = control(options, "AXValue", "Serial")
+  press(control(options, "AXTitle", "Profile"))
+  let _: Bool = wait("serial profile analysis", seconds: 180) {
+    attribute(button, "AXValue") as? Int == 2 ? true : nil
+  }
+}
 // The Summary replaces "Collecting/Analyzing performance data" with this
 // button when the profile is ready. Its Export opens the trace save panel.
 // Fail early if Xcode pops an error sheet or drops back to Replay.
