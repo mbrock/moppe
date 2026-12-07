@@ -52,26 +52,55 @@ def instrument_rows(trace, schema, names, scratch):
         yield [by_id[e.get("ref")] if e.get("ref") else e for e in fields]
 
 
+def active_ns(intervals):
+    covered_until = 0
+    busy = 0
+    for start, end in sorted(intervals):
+        busy += max(0, end - max(start, covered_until))
+        covered_until = max(end, covered_until)
+    return busy
+
+
 def gpu_activity(trace, pid, scratch):
     frames = defaultdict(list)
+    scene_vertex = defaultdict(list)
+    scene_fragment = defaultdict(list)
     names = ("process", "event-depth", "state", "frame-number",
-             "start", "duration")
-    for process, depth, state, frame, start, duration in instrument_rows(
-            trace, "metal-gpu-intervals", names, scratch):
-        if (process.get("fmt") == f"moppe ({pid})" and depth.text == "0"
-                and state.text == "Active" and frame.text and int(frame.text)):
-            begin = int(start.text)
-            frames[int(frame.text)].append((begin, begin + int(duration.text)))
+             "start", "duration", "event-label", "channel-name")
+    for process, depth, state, frame, start, duration, label, channel in (
+            instrument_rows(trace, "metal-gpu-intervals", names, scratch)):
+        if (process.get("fmt") != f"moppe ({pid})" or depth.text != "0"
+                or state.text != "Active"
+                or not frame.text or not int(frame.text)):
+            continue
+        key = int(frame.text)
+        begin = int(start.text)
+        interval = (begin, begin + int(duration.text))
+        frames[key].append(interval)
+        encoder = label.get("fmt", "").partition(":")[2].partition("  (")[0]
+        if encoder == "scene":
+            if channel.text == "Vertex":
+                scene_vertex[key].append(interval)
+            elif channel.text == "Fragment":
+                scene_fragment[key].append(interval)
+
     busy_ms = []
+    scene_budget = defaultdict(list)
     # Drop both recording edges. Union the channels within each frame so
     # concurrent vertex, fragment and compute work counts once.
     for frame in sorted(frames)[1:-1]:
-        covered_until = 0
-        busy_ns = 0
-        for start, end in sorted(frames[frame]):
-            busy_ns += max(0, end - max(start, covered_until))
-            covered_until = max(end, covered_until)
-        busy_ms.append(busy_ns / 1e6)
+        busy = active_ns(frames[frame])
+        busy_ms.append(busy / 1e6)
+        if scene_vertex or scene_fragment:
+            vertex = scene_vertex.get(frame, [])
+            fragment = scene_fragment.get(frame, [])
+            scene = active_ns(vertex + fragment)
+            v, f = active_ns(vertex), active_ns(fragment)
+            for name, ns in (("scene vertex only", scene - f),
+                             ("scene fragment only", scene - v),
+                             ("scene vertex/fragment overlap", v + f - scene),
+                             ("outside main scene", busy - scene)):
+                scene_budget[name].append(ns / 1e6)
     if not busy_ms or min(busy_ms) <= 0:
         raise ValueError(f"no usable Moppe GPU frame intervals in {trace}")
     durations = defaultdict(int)
@@ -80,10 +109,16 @@ def gpu_activity(trace, pid, scratch):
             ("gpu-performance-state", "duration"), scratch):
         durations[state.text] += int(duration.text)
     total = sum(durations.values())
-    return dict(frames=len(busy_ms), median_ms=statistics.median(busy_ms),
-                gpu_state_percent={k: 100 * v / total for k, v in
-                                   durations.items() if total},
-                p95_ms=sorted(busy_ms)[math.ceil(len(busy_ms) * .95) - 1])
+    report = dict(
+        frames=len(busy_ms), median_ms=statistics.median(busy_ms),
+        gpu_state_percent={k: 100 * v / total for k, v in durations.items()
+                           if total},
+        p95_ms=sorted(busy_ms)[math.ceil(len(busy_ms) * .95) - 1])
+    if scene_budget:
+        report["mean_active_ms"] = {
+            k: statistics.mean(v) for k, v in scene_budget.items()}
+        report["mean_active_ms"]["total"] = statistics.mean(busy_ms)
+    return report
 
 
 def measure(scene, out, capture, breakdown, system_trace, scratch):

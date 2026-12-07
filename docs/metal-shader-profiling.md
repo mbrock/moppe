@@ -49,7 +49,11 @@ timeline. The tool checks the exported GPU intervals for the Moppe PID and
 reports median and p95 active GPU milliseconds per frame in `timings.json`,
 alongside the share of recorded time in each GPU performance state.
 It merges overlapping vertex, fragment and compute intervals and drops the
-first and last numbered frame. This measures GPU occupancy during play.
+first and last numbered frame. For the ordinary scene encoder,
+`mean_active_ms` also partitions that time into main-scene vertex only,
+fragment only, their overlap, and time with neither stage active. Those
+four means add up to the whole-frame mean. Use them to locate a change
+seen in the whole-frame median.
 
 On this M5, Xcode 27.2 (27B52) repeatedly crashed inside
 `APSTraceData::ProcessClique` while analyzing the boat frame, including
@@ -135,6 +139,26 @@ and 12.58 and 12.75 ms after. The corresponding p95s were 14.19 and
 13.89 ms before, and 14.31 and 14.99 ms after. All four spent at least
 98.8% of recorded time at Medium. The isolated blade saving is repeatable.
 Whole-frame GPU time showed no consistent improvement in these runs.
+
+Re-exporting the same four recordings with the main scene intact gives this
+budget. Each column averages the two recording means, in milliseconds.
+
+| Active GPU time | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Main scene, vertex only | 6.71 | 5.56 | −1.16 |
+| Main scene, fragment only | 3.07 | 3.70 | +0.63 |
+| Other active time outside the main scene | 2.95 | 3.50 | +0.55 |
+| Whole frame | 12.73 | 12.76 | +0.02 |
+
+Main-scene vertex/fragment overlap averaged less than 0.001 ms.
+The sun-shadow pass and the resumed scene also ran longer after fern
+compaction. The split blade encoder and the ordinary main scene cover
+different work and allow different scheduling. In two further alternating
+pairs, the M5's GPU-wide `GPUPH` residency counter spent 89% and 76% of
+active time in P9 or higher before compaction, versus 10% and 38% after.
+These four-second samples give a finer view than Instruments' Medium
+label. They support clock scaling as an explanation for the offsets.
+They do not measure energy or establish the clock for each individual pass.
 
 In the revised build, water surface and refraction copy together averaged
 0.10 ms on the last walking run, 0.36 ms on the flyover and 1.55 ms on
