@@ -1,8 +1,11 @@
 # Profiling Moppe shaders on the M5
 
 `tools/metal-profile INPUT.gputrace OUTPUT.gputrace` opens a captured
-frame in Xcode, replays it with profiling enabled, exports it with its
-performance data, and prints the ranked shaders as JSON. With one argument
+frame in `/Applications/Xcode-beta.app`, profiles it in serial execution,
+chooses **File → Export…** with **Embed performance data** enabled, and
+prints the ranked shaders as JSON. Set `DEVELOPER_DIR` to another Xcode
+installation to override both the GUI and Swift toolchain for that command.
+Use `--overlapping` to request automatic overlapping replay. With one argument
 it reads the embedded profile from an existing export. Both forms check
 that the complete shader table contains a positive cost.
 
@@ -48,17 +51,14 @@ alongside the share of recorded time in each GPU performance state.
 It merges overlapping vertex, fragment and compute intervals and drops the
 first and last numbered frame. This measures GPU occupancy during play.
 
-On the M5 with Xcode 27.2 (27B52), an overlapping replay crashed inside
-`APSTraceData::ProcessClique` during shader analysis. The same raw frame
-exported with 90 shader rows in medium-state serial execution. Use
-`--serial` to select Serial in Xcode's GPU profiler before collection.
-The same boat frame crashed in this function on two serial replays, and a
-fresh boat capture reproduced the crash. Both raw frames remained usable
-for inspection. A later serial replay of the previously successful flyover
-also crashed in shader analysis. The saved export still loaded its samples.
-The Instruments timing route runs independently of Xcode shader analysis.
+On this M5, Xcode 27.2 (27B52) repeatedly crashed inside
+`APSTraceData::ProcessClique` while analyzing the boat frame, including
+with serial execution on macOS 27.3 RC. Xcode 27.3 beta 2 (27C5035i)
+profiled that same capture in three fresh launches. Each medium-state
+serial export contained 92 shader rows. The water fragment accounted
+for 16.2–16.9% of shader samples and the water vertex for 4.57–4.67%.
 Serial execution separates pipeline stages and changes their timing.
-Use those samples to identify shaders, alongside the live pass timings.
+Use these samples to identify shaders alongside the live pass timings.
 
 ### December 7, 2026 measurements
 
@@ -147,8 +147,8 @@ tools/metal-profile "$run/profiled.gputrace"
 
 The two-argument form uses Swift, an English-language Xcode, and a logged-in
 Mac desktop. Grant the terminal or agent that runs it **Accessibility**
-in System Settings → Privacy & Security. Keep Xcode in front for the save
-panel. The helper matches the input document URL, checks the profiling
+in System Settings → Privacy & Security. The helper matches the selected
+Xcode bundle and input document URL, checks the profiling
 checkboxes, waits for analysis and archive writing, then stops the Xcode
 replay. It expects a new output name in an existing directory. The
 one-argument form only needs Python 3 and Apple's `gpudebug` on a compatible
@@ -157,7 +157,7 @@ Mac. It uses a one-shot session and calls `profile load` to reuse the samples.
 **Manual fallback.** Open the raw trace in Xcode, select **Profile after
 replay**, and click **Replay**. In the Summary, wait for **Show Performance**
 and open it to check shader costs, sampled cores, GPU state, and execution
-mode. Choose **File → Export…** (the Summary's **Export** also works), check
+mode. Choose **File → Export…**, check
 **Embed performance data**, and save a new `.gputrace`. Check the box on
 each export. If automation stops on a changed control or a focus change,
 finish in that window, then run the one-argument command on the export.

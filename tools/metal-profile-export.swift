@@ -111,17 +111,25 @@ let input = URL(fileURLWithPath: CommandLine.arguments[1])
   .resolvingSymlinksInPath()
 let output = URL(fileURLWithPath: CommandLine.arguments[2]).standardizedFileURL
 let folder = output.deletingLastPathComponent().resolvingSymlinksInPath()
+guard let developer = ProcessInfo.processInfo.environment["DEVELOPER_DIR"] else {
+  fail("missing Xcode developer directory")
+}
+let bundle = URL(fileURLWithPath: developer).deletingLastPathComponent()
+  .deletingLastPathComponent().resolvingSymlinksInPath()
 let open = Process()
 open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-open.arguments = ["-a", "Xcode", input.path]
+open.arguments = ["-a", bundle.path, input.path]
 try open.run()
 open.waitUntilExit()
 guard open.terminationStatus == 0 else { fail("Xcode could not open the trace") }
 let app = wait("Xcode") {
   NSRunningApplication.runningApplications(withBundleIdentifier:
-    "com.apple.dt.Xcode").first
+    "com.apple.dt.Xcode").first {
+      $0.bundleURL?.resolvingSymlinksInPath().path == bundle.path
+    }
 }
 trackedApp = app
+fputs("Selected \(bundle.path), pid \(app.processIdentifier)\n", stderr)
 let xcode = AXUIElementCreateApplication(app.processIdentifier)
 let window = wait("input trace document", seconds: 60) {
   (attribute(xcode, "AXWindows") as? [AXUIElement])?.first { window in
@@ -174,7 +182,7 @@ if serial {
   }
 }
 // The Summary replaces "Collecting/Analyzing performance data" with this
-// button when the profile is ready. Its Export opens the trace save panel.
+// button when the profile is ready.
 // Fail early if Xcode pops an error sheet or drops back to Replay.
 var sawReplayGone = false
 let _: AXUIElement = wait("Show Performance", seconds: 180) {
@@ -193,7 +201,15 @@ let _: AXUIElement = wait("Show Performance", seconds: 180) {
   return nil
 }
 app.activate()
-press(control(window, "AXTitle", "Export"))
+AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+let _: Bool = wait("trace as main window") {
+  guard let main = attribute(xcode, "AXMainWindow") else { return nil }
+  return CFEqual(main, window) ? true : nil
+}
+let fileMenu = control(xcode, "AXTitle", "File")
+press(fileMenu)
+let menu = control(fileMenu, "AXRole", "AXMenu")
+press(control(menu, "AXTitle", "Export…"))
 let sheet = control(window, "AXIdentifier", "save-panel")
 if let expand = find(sheet, "AXIdentifier", "NS_OPEN_SAVE_DISCLOSURE_TRIANGLE"),
    attribute(expand, "AXValue") as? Int == 0 {
@@ -205,29 +221,27 @@ let name = control(sheet, "AXIdentifier", "saveAsNameTextField")
 let basename = output.deletingPathExtension().lastPathComponent
 setText(name, basename)
 
-// Only the two standard save-panel shortcuts need keyboard events.
-// Bring Xcode to front and verify the focused control before posting keys.
-func key(_ code: CGKeyCode, _ flags: CGEventFlags, in field: AXUIElement) {
-  app.activate()
-  AXUIElementSetAttributeValue(field, "AXFocused" as CFString, kCFBooleanTrue)
-  let _: Bool = wait("focused save panel field", seconds: 5) {
-    guard app.isActive,
-          let focus = attribute(xcode, "AXFocusedUIElement"),
-          CFEqual(focus, field) else { return nil }
-    return true
-  }
+// AppKit hosts the expanded file browser in a separate save-panel
+// service. The sheet and name field are proxies owned by Xcode, but the
+// splitter belongs to the process which handles Go to Folder and Return.
+var panelPID: pid_t = 0
+let splitter = control(sheet, "AXRole", "AXSplitter")
+guard AXUIElementGetPid(splitter, &panelPID) == .success, panelPID > 0 else {
+  fail("could not identify the save-panel process")
+}
+func key(_ code: CGKeyCode, _ flags: CGEventFlags) {
   for down in [true, false] {
     guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code,
                               keyDown: down) else { fail("no keyboard event") }
     event.flags = flags
-    event.post(tap: .cghidEventTap)
+    event.postToPid(panelPID)
   }
 }
 AXUIElementSetAttributeValue(name, "AXFocused" as CFString, kCFBooleanTrue)
-key(goToFolderKey(), [.maskCommand, .maskShift], in: name)
+key(goToFolderKey(), [.maskCommand, .maskShift])
 let path = control(sheet, "AXIdentifier", "PathTextField")
 setText(path, folder.path)
-key(CGKeyCode(kVK_Return), [], in: path)
+key(CGKeyCode(kVK_Return), [])
 let _: Bool = wait("destination folder") {
   guard find(sheet, "AXIdentifier", "GoToWindow") == nil,
         let location = find(sheet, "AXIdentifier", "where popup"),

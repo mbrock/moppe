@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -47,15 +48,18 @@ def shader_rows(trace):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--serial", action="store_true",
-                        help="profile with serial GPU execution in Xcode")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--serial", action="store_true",
+                      help="profile with serial GPU execution (default)")
+    mode.add_argument("--overlapping", action="store_true",
+                      help="use Xcode's automatic overlapping replay")
     parser.add_argument("trace", type=Path, help="input .gputrace bundle")
     parser.add_argument("export", type=Path, nargs="?",
                         help="new .gputrace to create through Xcode. Omit "
                              "to read embedded data from the input.")
     args = parser.parse_args()
-    if args.serial and not args.export:
-        parser.error("--serial needs a new Xcode export")
+    if (args.serial or args.overlapping) and not args.export:
+        parser.error("replay mode needs a new Xcode export")
     trace = args.trace.resolve()
     if trace.suffix != ".gputrace" or not trace.is_dir():
         parser.error("input must be an existing .gputrace directory")
@@ -67,11 +71,20 @@ def main():
             parser.error("choose a new .gputrace path outside the input "
                          "bundle, in an existing directory")
         helper = Path(__file__).resolve().with_name("metal-profile-export.swift")
+        developer = Path(os.environ.get(
+            "DEVELOPER_DIR", "/Applications/Xcode-beta.app/Contents/Developer"
+        )).resolve()
+        if developer.suffix == ".app":
+            developer = developer / "Contents" / "Developer"
+        if not (developer.is_dir() and developer.parent.name == "Contents"
+                and developer.parent.parent.suffix == ".app"):
+            parser.error("set DEVELOPER_DIR to an installed Xcode developer directory")
+        env = dict(os.environ, DEVELOPER_DIR=str(developer))
         command = ["xcrun", "swift", str(helper), str(trace), str(output)]
-        if args.serial:
+        if not args.overlapping:
             command.append("--serial")
         # Opening, profiling and archive writing have separate deadlines.
-        subprocess.run(command, check=True, timeout=660)
+        subprocess.run(command, check=True, timeout=660, env=env)
         trace = output
     print(json.dumps(shader_rows(trace), indent=2))
 
