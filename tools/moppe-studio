@@ -164,6 +164,11 @@ def main():
   )
   p_audit.add_argument("--limit", type=int, default=20)
   p_audit.add_argument(
+      "--kind",
+      default=None,
+      help="Filter findings to one kind (submerged_road, wet_turning_loop, road_cliff_step, bridge_low_clearance, sloping_still_water, perched_water_rim)",
+  )
+  p_audit.add_argument(
       "--shoot-dir",
       default=None,
       help="Automatically fly camera to top N findings and save overview PNGs here",
@@ -199,7 +204,10 @@ def main():
     sys.exit(proc.returncode)
 
   if args.subcmd == "audit":
-    res = rpc(args.socket, {"cmd": "audit", "limit": args.limit})
+    req = {"cmd": "audit", "limit": args.limit}
+    if args.kind:
+      req["kind"] = args.kind
+    res = rpc(args.socket, req)
     if args.shoot_dir and res.get("ok"):
       os.makedirs(args.shoot_dir, exist_ok=True)
       shots = []

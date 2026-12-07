@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -29,6 +30,7 @@ namespace moppe::game {
   constexpr std::size_t audit_kind_count = 6;
 
   std::string_view audit_kind_name (AuditKind kind) noexcept;
+  std::optional<AuditKind> parse_audit_kind (std::string_view name) noexcept;
 
   struct AuditFinding {
     AuditKind kind = AuditKind::submerged_road;
@@ -57,7 +59,8 @@ namespace moppe::game {
   AuditReport audit_world (const map::SurfaceGeometry& surface,
                            terrain::WaterView water,
                            const terrain::RoadNetwork& roads,
-                           std::size_t max_findings = 25);
+                           std::size_t max_findings = 25,
+                           std::optional<AuditKind> filter = std::nullopt);
 }
 
 #endif

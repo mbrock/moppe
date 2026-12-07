@@ -588,12 +588,20 @@ namespace moppe::game {
       const int cfd = ::accept (m_listen_fd, nullptr, nullptr);
       if (cfd < 0)
         break;
-      // Give the local client a short read timeout to deliver its one-line
-      // JSON.
+      // Accepted Unix sockets on macOS inherit O_NONBLOCK from m_listen_fd;
+      // switch the client socket to blocking with short timeouts so replies
+      // larger than the 8 KB socket buffer send in full without truncating.
+      const int flags = ::fcntl (cfd, F_GETFL, 0);
+      if (flags >= 0 && (flags & O_NONBLOCK) != 0)
+        ::fcntl (cfd, F_SETFL, flags & ~O_NONBLOCK);
       timeval tv {};
       tv.tv_sec = 0;
       tv.tv_usec = 250000;
       ::setsockopt (cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof (tv));
+      timeval stv {};
+      stv.tv_sec = 1;
+      stv.tv_usec = 0;
+      ::setsockopt (cfd, SOL_SOCKET, SO_SNDTIMEO, &stv, sizeof (stv));
       std::string line;
       char buf[1024];
       while (line.size () < 32768) {
@@ -1418,9 +1426,17 @@ namespace moppe::game {
     if (cmd == "audit") {
       const std::size_t limit = static_cast<std::size_t> (std::clamp (
         static_cast<int> (get_num (req, "limit").value_or (25.0)), 1, 200));
+      std::optional<AuditKind> filter;
+      if (const auto kind_name = get_str (req, "kind")) {
+        if (!kind_name->empty () && *kind_name != "all") {
+          filter = parse_audit_kind (*kind_name);
+          if (!filter)
+            return "{\"ok\":false,\"error\":\"unknown audit kind\"}";
+        }
+      }
       const GeneratedWorld& world = game.generated_world ();
       const AuditReport report = audit_world (
-        game.surface (), world.water_view (), world.roads (), limit);
+        game.surface (), world.water_view (), world.roads (), limit, filter);
       std::ostringstream os;
       os << std::fixed << std::setprecision (2);
       os << "{\"ok\":true,\"total_defects\":" << report.total_defects ()

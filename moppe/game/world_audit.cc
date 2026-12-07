@@ -85,10 +85,20 @@ namespace moppe::game {
     return "unknown";
   }
 
+  std::optional<AuditKind> parse_audit_kind (std::string_view name) noexcept {
+    for (std::size_t i = 0; i < audit_kind_count; ++i) {
+      const auto kind = static_cast<AuditKind> (i);
+      if (audit_kind_name (kind) == name)
+        return kind;
+    }
+    return std::nullopt;
+  }
+
   AuditReport audit_world (const map::SurfaceGeometry& surface,
                            terrain::WaterView water,
                            const terrain::RoadNetwork& roads,
-                           std::size_t max_findings) {
+                           std::size_t max_findings,
+                           std::optional<AuditKind> filter) {
     AuditReport report;
     const terrain::TerrainDomain& domain = surface.domain ();
     const meters_t period_x = domain.period_x ();
@@ -244,11 +254,14 @@ namespace moppe::game {
 
           const speed_t speed = flow_speed_at (water, at);
           const bool still_here = speed < still_flow_limit;
-          const std::array<std::pair<std::size_t, std::size_t>, 2> neighbors { {
+          const std::array<std::pair<std::size_t, std::size_t>, 4> neighbors { {
             { (x + 1) % w, z },
+            { (x + w - 1) % w, z },
             { x, (z + 1) % h },
+            { x, (z + h - 1) % h },
           } };
-          for (const auto& [nx, nz] : neighbors) {
+          for (std::size_t ni = 0; ni < neighbors.size (); ++ni) {
+            const auto& [nx, nz] = neighbors[ni];
             const meters_t ngh =
               terrain::surface_elevation_value (elevations[nz * w + nx]) * u::m;
             const plan_position_t nat =
@@ -256,7 +269,8 @@ namespace moppe::game {
                              static_cast<float> (nz) * domain.spacing_z ());
             const meters_t nwh = water_at (water, nat);
             if (nwh - ngh > wet_depth_margin) {
-              if (still_here && flow_speed_at (water, nat) < still_flow_limit) {
+              if ((ni == 0 || ni == 2) && still_here &&
+                  flow_speed_at (water, nat) < still_flow_limit) {
                 const meters_t delta = abs (wh - nwh);
                 if (delta > still_tilt_limit) {
                   record_finding (report,
@@ -270,22 +284,33 @@ namespace moppe::game {
                                   period_z);
                 }
               }
-            } else if (ngh < wh - perched_rim_margin) {
-              record_finding (report,
-                              { .kind = AuditKind::perched_water_rim,
-                                .at = at,
-                                .severity = wh - ngh,
-                                .ground = ngh,
-                                .water = wh,
-                                .road = gh },
-                              period_x,
-                              period_z);
+            } else {
+              // Unbanked overhang height: bounded by both the water depth on
+              // the wet cell and the height above the lower dry neighbor, so
+              // thin alpine brooks hugging steep cliffs are not confused with
+              // hovering water walls.
+              const meters_t perched = std::min (wh - gh, wh - ngh);
+              if (perched > perched_rim_margin) {
+                record_finding (report,
+                                { .kind = AuditKind::perched_water_rim,
+                                  .at = at,
+                                  .severity = perched,
+                                  .ground = ngh,
+                                  .water = wh,
+                                  .road = gh },
+                                period_x,
+                                period_z);
+              }
             }
           }
         }
       }
     }
 
+    if (filter) {
+      std::erase_if (report.worst,
+                     [&] (const AuditFinding& f) { return f.kind != *filter; });
+    }
     std::ranges::sort (report.worst,
                        [] (const AuditFinding& a, const AuditFinding& b) {
                          return a.severity > b.severity;
