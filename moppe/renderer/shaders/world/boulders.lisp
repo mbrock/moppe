@@ -29,14 +29,15 @@
          (item (mod lane (uint 64)))
          (active (if pooled
                      (< item (buffer-element blocks (+ block (uint 1))))
-                     (< lane (uint (swizzle world :z)))))
+                     (< lane (uint (swizzle (representation world) :z)))))
          (index (if pooled (+ (buffer-element blocks block) item) lane)))
     (when active
       (let* ((rock (buffer-element rocks (* index (uint 3))))
              (radius (swizzle rock :w))
-             (centre-of (swizzle eye :xyz))
+             (centre-of-p (swizzle eye :xyz))
+             (centre-of (representation centre-of-p))
              (centre (tree-root (swizzle rock :xyz) (swizzle world :xy)
-                                centre-of))
+                                centre-of-p))
              (bound (* 1.45 radius))
              (clip (* view (vec4 centre 1.0)))
              (w (swizzle clip :w))
@@ -59,7 +60,7 @@
                             (uint 0)))
                  (slot (atomic-add arguments (+ (* class (uint 5)) (uint 1))
                                    (uint 1)))
-                 (at (* (+ (* class (uint (swizzle world :w))) slot)
+                 (at (* (+ (* class (uint (swizzle (representation world) :w))) slot)
                         (uint 2))))
             (set-buffer-element candidates at index)
             (set-buffer-element candidates (+ at (uint 1))
@@ -194,7 +195,9 @@
          (ground (buffer-element rocks (+ row (uint 1))))
          (b (shape-boulder rock ground (buffer-element rocks (+ row (uint 2)))
                            (tree-root (swizzle rock :xyz) (swizzle world :xy)
-                                      (swizzle camera-position :xyz))))
+                                      (assume-quantity
+                                       (swizzle camera-position :xyz)
+                                       :quantity :world-position :unit :metre))))
          ;; Shared 2-level icosphere (162 vertices, 320 triangles) for fine
          ;; boulders; vertices 0..11 are the coarse icosahedron corners.
          (unit (normalize (swizzle (buffer-element corners vertex-index) :xyz)))
@@ -216,7 +219,8 @@
          (snow (only-where (> altitude 0.50) 0.0
                  (settled-powder altitude (swizzle ground :xyz)
                    (sample-level floor-sheet linear-repeat
-                                 (/ (swizzle rock :xz) (swizzle world :xy)) 0.0))))
+                                 (/ (swizzle rock :xz)
+                                    (representation (swizzle world :xy))) 0.0))))
          ;; Physical 3D velvety moss pillow lift on damp upward-facing caps!
          (moist (swizzle ground :w))
          (moss-patch (value-noise (+ (* (swizzle stone :xz) 1.45)
@@ -449,7 +453,9 @@
          (b (shape-boulder rock (buffer-element rocks (+ row (uint 1)))
                            (buffer-element rocks (+ row (uint 2)))
                            (tree-root (swizzle rock :xyz) (swizzle world :xy)
-                                      (swizzle focus :xyz)))))
+                                      (assume-quantity
+                                       (swizzle focus :xyz)
+                                       :quantity :world-position :unit :metre)))))
     (set-output clip-position
                 (clip (* light-view
                          (vec4 (- (boulder-world b (rock-corner corners b

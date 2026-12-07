@@ -26,9 +26,14 @@
       (interaction :vec4)          ; the mover's position, footprint radius
       (stand-field :vec4)          ; have stand, 1 / period x, z, 0
       (bare :vec4)                 ; a floor's middle x, z, its length's x, z
-      (bare-size :vec4)            ; its half length, half width, 0, 0
+      (bare-size :vec4             ; its half length, half width, 0, 0
+       :components ((:x :quantity :distance :unit :metre)
+                    (:y :quantity :distance :unit :metre)))
       (yard :vec4)                 ; a barn's floor, as BARE
-      (yard-size :vec4)))          ; as BARE-SIZE, and its trodden margin
+      (yard-size :vec4             ; as BARE-SIZE, and its trodden margin
+       :components ((:x :quantity :distance :unit :metre)
+                    (:y :quantity :distance :unit :metre)
+                    (:z :quantity :distance :unit :metre)))))
   (defparameter *grass-class*
     '((class :vec4))))             ; first record, 0, 0, 0
 
@@ -230,24 +235,40 @@
     (* (smoothstep (- threshold 0.52) (+ threshold 0.52) wanted)
        (smoothstep 0.0 0.52 wanted))))
 
-(define-shader-function pad-distance (xz frame half-size)
+(define-shader-function pad-local (xz frame)
   (let* ((d (- xz (swizzle frame :xy)))
-         (axis (swizzle frame :zw))
-         (local (vec2 (dot d axis)
-                      (- (* (swizzle d :y) (swizzle axis :x))
-                         (* (swizzle d :x) (swizzle axis :y))))))
-    (- (abs local) (swizzle half-size :xy))))
+         (axis (swizzle frame :zw)))
+    (vec2 (abs (dot d axis))
+          (abs (- (* (swizzle d :y) (swizzle axis :x))
+                  (* (swizzle d :x) (swizzle axis :y)))))))
 
 (define-shader-function yard-cover (xz house house-size barn barn-size)
-  (let* ((h (pad-distance xz house house-size))
-         (b (pad-distance xz barn barn-size))
-         (outside (max b (vec2 0.0 0.0)))
-         (margin (swizzle barn-size :z)))
-    (* (step 0.0 (max (swizzle h :x) (swizzle h :y)))
-       (step 0.0 (max (swizzle b :x) (swizzle b :y)))
-       (if (> margin 0.0)
-           (mix 0.12 1.0 (smoothstep 0.0 (max margin 0.001)
-                                      (sqrt (dot outside outside))))
+  (let* ((zero-m (quantity 0.0 :quantity :distance :unit :metre))
+         (eps-m (quantity 0.001 :quantity :distance :unit :metre))
+         (hl (pad-local xz house))
+         (hx (- (assume-quantity (swizzle hl :x)
+                                 :quantity :distance :unit :metre)
+                (swizzle house-size :x)))
+         (hy (- (assume-quantity (swizzle hl :y)
+                                 :quantity :distance :unit :metre)
+                (swizzle house-size :y)))
+         (bl (pad-local xz barn))
+         (bx (- (assume-quantity (swizzle bl :x)
+                                 :quantity :distance :unit :metre)
+                (swizzle barn-size :x)))
+         (by (- (assume-quantity (swizzle bl :y)
+                                 :quantity :distance :unit :metre)
+                (swizzle barn-size :y)))
+         (ox (max bx zero-m))
+         (oy (max by zero-m))
+         (margin (swizzle barn-size :z))
+         (outside-m (interpret (sqrt (+ (* ox ox) (* oy oy)))
+                               :quantity :distance :unit :metre)))
+    (* (step 0.0 (representation (max hx hy)))
+       (step 0.0 (representation (max bx by)))
+       (if (> margin zero-m)
+           (mix 0.12 1.0 (representation
+                          (smoothstep zero-m (max margin eps-m) outside-m)))
            1.0))))
 
 (define-shader grass-tiles-compute

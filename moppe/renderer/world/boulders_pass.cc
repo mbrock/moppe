@@ -1,6 +1,7 @@
 // The boulders: their records, the icosahedra they are shaped from, and
 // the cull that counts each into its class's indirect draw.
 
+#include <moppe/nhal/shader_units.hh>
 #include <moppe/renderer/world/boulders_pass.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -374,10 +375,10 @@ namespace moppe::nhal::world {
     Device& device = m_frame.device ();
     shaders::boulder_cull::Forest block {};
     block.view = core::matrix (view);
-    block.eye = core::lanes (eye);
-    block.world = {
-      m_period[0], m_period[1], float (m_count), float (m_class_capacity)
-    };
+    block.set_eye (position (eye));
+    block.set_world (std::array { m_period[0] * u::m, m_period[1] * u::m },
+                     float (m_count),
+                     float (m_class_capacity));
     block.cull = { core::row_length (view, 0),
                    core::row_length (view, 1),
                    core::row_length (view, 3),

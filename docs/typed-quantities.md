@@ -176,13 +176,70 @@ Typed: `period ()`, `elevation (plan)`, `still_water (plan)`,
 renderer) that called `std::sinf`/`std::hypotf` keeps its bits when it
 is typed. Pick the one the code already used.
 
+## Shaders and the C++ boundary
+
+Luv's shader compiler checks semantic quantities at compile time and erases
+them completely when lowering to MSL, HLSL, SPIR-V, and WGSL (zero GPU
+overhead, identical floating-point code).
+
+- **Shader vocabulary**: `moppe/renderer/shaders/core/quantities.lisp`
+  declares the renderer's shared kinds, units (`:pixel`, `:display-point`),
+  and quantities (`:world-position`, `:plan-position`, `:plan-extent`,
+  `:velocity`, `:blur-radius`, `:extinction`, `:wave-number`, ...). Compute
+  shaders with domain-specific units (e.g., `moppe/terrain/shaders/orogeny.lisp`,
+  using `:julian-year` and `:surface-elevation`) declare them at the top of
+  their module.
+- **Annotating uniforms and storage structs**:
+  - Whole members take `:quantity` and `:unit` (plus `:character :point` for
+    affine origins like elevations or world positions).
+  - Packed `vec4` uniforms annotate individual lanes or slices with
+    `:components`:
+    ```lisp
+    (lens :vec4
+     :components ((:x :quantity :distance :unit :metre)
+                  (:y :quantity :blur-radius :unit :pixel)
+                  (:z :quantity :distance :unit :metre)
+                  (:w :quantity :distance :unit :metre)))
+    ```
+    Undeclared lanes default to raw `float` (defaulting to `0.0f` in the
+    generated C++ packer).
+- **Generated C++ packers (`luv-shaderc`)**:
+  - Every uniform struct remains trivially copyable (`std::array<float, 4>`
+    fields) so GPU uploads stay a plain `memcpy`.
+  - For annotated members, `luv-shaderc` generates `pack_<member>(...)` and
+    `set_<member>(...)` (and `make(...)` on storage structs) constrained by
+    `ShaderScalarFor` / `ShaderVectorFor` (`moppe/nhal/reflection.hh`),
+    bridged to mp-units by `moppe/nhal/shader_units.hh`.
+  - Pass mp-units values directly — unit scaling (`m` → `km`, `deg` → `rad`)
+    happens at compile time, while raw floats, wrong dimensions (`pixels_t`
+    into metres), and wrong affine character (`meters_t` into a `:point`
+    lane like `SurfaceElevation` or `position_t`) fail to compile:
+    ```cpp
+    post.set_shafts (reach, extinction);        // meters_t, 1/m
+    ice.set_ice_clim (sea, ela, range, grad);   // SurfaceElevation, ..., 1/yr
+    forest.set_eye (position (eye));            // position_t (:point)
+    ```
+  - Include `<moppe/nhal/shader_units.hh>` in any C++ pass that calls the
+    generated packers.
+- **Shader-side rules of thumb**:
+  - Keep `:pixel`, `:display-point`, and `:metre` strictly separate.
+  - `(interpret expr :quantity :name :unit :u)` asserts the dimension/unit
+    of a derived expression (like `(* sigma dt)` being `:one` before `exp`,
+    or `(- x y)` naming an anonymous difference) without emitting code.
+  - Use `(representation x)` only at genuine untyped boundaries (texture
+    samples, hardware outputs, undeclared lanes).
+  - Named quantities never implicitly mix with anonymous ones in `+`, `-`,
+    `min`, `max`, or `if`; vector swizzles on a named vector quantity require
+    `:components` on its `define-quantity`.
+
 ## Where raw floats stay
 
 Only true storage and API boundaries, with typed values at their edges
 (`tools/units-report`'s `BOUNDARIES` table):
 
-- GPU layout: `moppe/nhal/`, uniform/vertex structs mirrored in Luv
-  shaders, `mat4.hh`, `render/types.hh`.
+- GPU layout: `moppe/nhal/`, `mat4.hh`, `render/types.hh`, and the raw
+  backing arrays of generated shader structs (prefer their generated
+  `set_*` / `pack_*` / `make` helpers whenever lanes are annotated).
 - Glyph outlines and font units: `render/slug.*`, `truetype.*`, `text.*`.
 - Box3D's API: `mov/box3d_vec.hh` (`to_b3`/`from_b3`).
 - The vector representations themselves: `gfx/vector.hh` (`Vec3`,

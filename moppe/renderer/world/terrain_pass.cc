@@ -4,6 +4,7 @@
 // again over them near the camera.
 
 #include <moppe/environment.hh>
+#include <moppe/nhal/shader_units.hh>
 #include <moppe/parallel.hh>
 #include <moppe/render/ground_detail.hh>
 #include <moppe/renderer/world/field_texture.hh>
@@ -346,10 +347,8 @@ namespace moppe::nhal::world {
       m_snow_slot = (m_snow_slot + 1u) % slots;
     }
     device.write_texture (m_snow[m_snow_slot], std::as_bytes (pixels));
-    m_snow_window = { meters_value (x_of (origin)),
-                      meters_value (z_of (origin)),
-                      1.0f / meters_value (span),
-                      meters_value (depth) };
+    m_snow_window = shaders::terrain::Terrain::pack_snow_window (
+      origin, 1.0f / span, depth);
   }
 
   void TerrainPass::set_fine_terrain_window (

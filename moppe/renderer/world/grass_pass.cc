@@ -1,6 +1,7 @@
 // The undergrowth: the sward canopy's patches and the grass tiles around
 // the camera, culled into indirect draws, and the blades drawn from them.
 
+#include <moppe/nhal/shader_units.hh>
 #include <moppe/renderer/world/grass_pass.hh>
 
 #include <algorithm>
@@ -170,17 +171,13 @@ namespace moppe::nhal::world {
     grass.bare = {
       bare_centre[0], bare_centre[2], bare_along[0], bare_along[2]
     };
-    grass.bare_size = { meters_value (sward_params.bare_half_x),
-                        meters_value (sward_params.bare_half_z),
-                        0.0f,
-                        0.0f };
+    grass.set_bare_size (sward_params.bare_half_x, sward_params.bare_half_z);
     grass.yard = {
       yard_centre[0], yard_centre[2], yard_along[0], yard_along[2]
     };
-    grass.yard_size = { meters_value (sward_params.yard_half_x),
-                        meters_value (sward_params.yard_half_z),
-                        meters_value (sward_params.yard_margin),
-                        0.0f };
+    grass.set_yard_size (sward_params.yard_half_x,
+                         sward_params.yard_half_z,
+                         sward_params.yard_margin);
     m_block = grass;
 
     // The canopy's reach follows the projected height of the whole sward,

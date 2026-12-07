@@ -4,6 +4,7 @@
 // the leaves drifting down where the crowns have turned.
 
 #include <moppe/environment.hh>
+#include <moppe/nhal/shader_units.hh>
 #include <moppe/parallel.hh>
 #include <moppe/render/foliage_atlas.hh>
 #include <moppe/render/tree_archetypes.hh>
@@ -1445,10 +1446,11 @@ namespace moppe::nhal::world {
     }
     shaders::forest_cull::Forest forest {};
     forest.view = core::matrix (view);
-    forest.eye = core::lanes (eye);
-    forest.world = {
-      m_grid.period ()[0], m_grid.period ()[1], float (m_count), float (m_count)
-    };
+    forest.set_eye (position (eye));
+    const auto& period = m_grid.period ();
+    forest.set_world (plan_extent (period[0] * u::m, period[1] * u::m),
+                      float (m_count),
+                      float (m_count));
     forest.cull = { core::row_length (view, 0),
                     core::row_length (view, 1),
                     core::row_length (view, 3),

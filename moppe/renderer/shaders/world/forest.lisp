@@ -19,8 +19,10 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *forest*
     '((view :mat4)                 ; world to the culling view's clip
-      (eye :vec4)                  ; the view's centre, toward which trees wrap
-      (world :vec4)                ; period x, period z, count, class capacity
+      (eye :vec4                   ; the view's centre, toward which trees wrap
+       :components ((:xyz :quantity :world-position :unit :metre)))
+      (world :vec4                 ; period x, period z, count, class capacity
+       :components ((:xy :quantity :plan-extent :unit :metre)))
       (cull :vec4)                 ; |row x|, |row y|, |row w|, scene height
       (mode :vec4)))               ; x: 1 for the sun's near cascade, 2
                                    ; for its far one
@@ -59,15 +61,17 @@
 
 ;;; The world is periodic: each individual wraps toward the view.
 (define-shader-function tree-root (root period eye)
-  (+ root (vec3 (* (swizzle period :x)
-                   (floor (+ (/ (- (swizzle eye :x) (swizzle root :x))
-                                (max (swizzle period :x) 0.001))
-                             0.5)))
-                0.0
-                (* (swizzle period :y)
-                   (floor (+ (/ (- (swizzle eye :z) (swizzle root :z))
-                                (max (swizzle period :y) 0.001))
-                             0.5))))))
+  (let* ((eps-x (quantity 0.001 :quantity :extent-x :unit :metre))
+         (eps-z (quantity 0.001 :quantity :extent-z :unit :metre))
+         (half (quantity 0.5 :unit :one))
+         (px (swizzle period :x))
+         (pz (swizzle period :y))
+         (root-p (assume-quantity root :quantity :world-position :unit :metre))
+         (dx (- (swizzle eye :x) (swizzle root-p :x)))
+         (dz (- (swizzle eye :z) (swizzle root-p :z)))
+         (shift-x (* px (floor (+ (/ dx (max px eps-x)) half))))
+         (shift-z (* pz (floor (+ (/ dz (max pz eps-z)) half)))))
+    (+ root (vec3 (representation shift-x) 0.0 (representation shift-z)))))
 
 ;;; Focal pixel scale (2 * focal_px = scene_h / tan(fov_y / 2)), matching
 ;;; forest-cull's cull.y * cull.w identically without extra uniforms.
@@ -233,9 +237,10 @@
                (kind (bit-cast :uint (swizzle id-row :y)))
                (shadow (> (swizzle mode :x) 0.5))
                (height (swizzle root-height :w))
-               (centre-of (swizzle eye :xyz))
+               (centre-of-p (swizzle eye :xyz))
+               (centre-of (representation centre-of-p))
                (root (tree-root (swizzle root-height :xyz) (swizzle world :xy)
-                                centre-of))
+                                centre-of-p))
                (centre (+ root (vec3 0.0 (* 0.52 height) 0.0)))
                (radius (+ (* 0.55 height) (* 1.4 crown)))
                (clip (* view (vec4 centre 1.0)))
@@ -316,9 +321,10 @@
                  (id-row (buffer-element trees (+ row (uint 3))))
                  (shadow (> (swizzle mode :x) 0.5))
                  (near-shadow (and shadow (< (swizzle mode :x) 1.5)))
-                 (centre-of (swizzle eye :xyz))
+                 (centre-of-p (swizzle eye :xyz))
+                 (centre-of (representation centre-of-p))
                  (root (tree-root (swizzle root-height :xyz) (swizzle world :xy)
-                                  centre-of))
+                                  centre-of-p))
                  (tf (make-tree-instance root-height up-radius ecology id-row
                                          root (if near-shadow 0.80 1.0)))
                  (kind (tree-frame-kind tf))

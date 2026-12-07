@@ -14,7 +14,10 @@
       (roads :vec4)                ; 0, buckets x, z, have roads
       (road-shape :vec4)           ; half width, shoulder, crown, blend
       (road-batter :vec4)          ; cut slope, fill slope, rain 0..1, 0
-      (snow-window :vec4)          ; origin x,z, inverse span, relief metres
+      (snow-window :vec4           ; origin x,z, inverse span, relief metres
+       :components ((:xy :quantity :plan-position :unit :metre)
+                    (:z :quantity :inverse-length :unit ((:metre -1)))
+                    (:w :quantity :distance :unit :metre)))
       (fine-window :vec4)          ; origin tx, tz, tile coarse (64), window (8 or 0)
       (fine-mask :vec4))))         ; four 16-bit row masks for slots (sz*8+sx)
 

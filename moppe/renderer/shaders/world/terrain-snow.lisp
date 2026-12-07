@@ -32,15 +32,26 @@
     (vec3 (+ 0.035 (* 0.14 crest crest)) (* 0.28 crest slope))))
 
 (define-shader-abstraction powder-height (xz)
-  `(let* ((uv (* (- ,xz (swizzle snow-window :xy)) (swizzle snow-window :z)))
+  `(let* ((inv-span (swizzle snow-window :z))
+          (uv (representation
+               (interpret
+                (* (- (assume-quantity ,xz :quantity :plan-position :unit :metre)
+                      (swizzle snow-window :xy))
+                   inv-span)
+                :unit :one)))
           (edge (abs (- uv (vec2 0.5 0.5))))
           (span (max (swizzle edge :x) (swizzle edge :y)))
           ;; Feather smoothly to zero across the outer 8% of the window so
           ;; tracks fade naturally instead of snapping off or spiking normals.
           (fade (- 1.0 (smoothstep 0.415 0.492 span))))
-     (only-where (and (> (swizzle snow-window :z) 0.0) (> fade 0.0)) 0.0
+     (only-where (and (> inv-span
+                         (quantity 0.0 :quantity :inverse-length
+                                       :unit ((:metre -1))))
+                      (> fade 0.0))
+         0.0
        (* (- (* (swizzle (sample-level snow-pack linear-repeat uv 0.0) :x)
-                 2.007874) 1.007874) (swizzle snow-window :w) fade))))
+                 2.007874) 1.007874)
+          (representation (swizzle snow-window :w)) fade))))
 
 ;;; Coverage before cliffs, water and trails cut into the snowfield.
 (define-shader-function snow-coverage (normal rise support shelter drift edge)
