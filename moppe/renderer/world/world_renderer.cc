@@ -315,36 +315,51 @@ namespace moppe::nhal::world {
 
   void WorldRenderer::draw_terrain (const render::ChunkDraw* chunks,
                                     int count) {
+    m_frame.split_scene_pass ("scene: terrain");
     m_terrain.draw_terrain (
       chunks, count, m_forest.stand_info (), m_water.water_info ());
+    m_frame.split_scene_pass ("scene: other");
   }
 
   void WorldRenderer::draw_forest () {
     const TerrainWaterInfo water = m_water.water_info ();
+    m_frame.split_scene_pass ("scene: forest");
     m_forest.draw_forest (m_terrain, water);
+    m_frame.split_scene_pass ("scene: far canopy");
     m_forest.draw_far_canopy (m_terrain, water);
+    m_frame.split_scene_pass ("scene: other");
   }
 
   void
   WorldRenderer::draw_undergrowth (const render::UndergrowthParams& params) {
+    m_frame.split_scene_pass ("scene: undergrowth");
     m_grass.draw_undergrowth (
       params, m_terrain, m_forest.stand_info (), m_water.water_info ());
+    m_frame.split_scene_pass ("scene: other");
   }
 
   void WorldRenderer::draw_boulders () {
+    m_frame.split_scene_pass ("scene: boulders");
     m_boulders.draw_boulders (m_terrain.ground ());
+    m_frame.split_scene_pass ("scene: other");
   }
 
   void WorldRenderer::draw_sky (const render::SkyParams& params) {
+    m_frame.split_scene_pass ("scene: sky");
     m_scene.draw_sky (params);
+    m_frame.split_scene_pass ("scene: other");
   }
 
   void WorldRenderer::draw_ocean (const render::OceanParams& params) {
+    m_frame.split_scene_pass ("scene: ocean");
     m_water.draw_ocean (params, m_terrain, m_forest.stand_info ());
+    m_frame.split_scene_pass ("scene: other");
   }
 
   void WorldRenderer::draw_falling_leaves () {
+    m_frame.split_scene_pass ("scene: leaves");
     m_forest.draw_falling_leaves (m_terrain);
+    m_frame.split_scene_pass ("scene: other");
   }
 
   void WorldRenderer::draw_waterfalls (const render::Mesh& mesh,

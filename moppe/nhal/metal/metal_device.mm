@@ -35,7 +35,7 @@ namespace moppe::nhal {
     constexpr NSUInteger max_textures = 32;
     constexpr NSUInteger storage_texture_base = 16;
     constexpr NSUInteger max_samplers = 4;
-    constexpr NSUInteger max_timestamps = 64;
+    constexpr NSUInteger max_timestamps = 128;
 
     std::string describe (NSError* error) {
       return error ? error.localizedDescription.UTF8String : "unknown error";

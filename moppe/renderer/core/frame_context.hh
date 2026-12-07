@@ -63,7 +63,10 @@ namespace moppe::nhal::core {
                       const std::function<void ()>& on_scene_resize);
 
     // Begins the frame's scene pass, or resumes it after a mid-scene break.
-    void open_scene ();
+    void open_scene (const char* label = nullptr);
+    // When MOPPE_NHAL_SCENE_BREAKDOWN=1 is set, splits the scene pass with a
+    // dedicated label so MOPPE_NHAL_TIMINGS=1 reports each subsystem's GPU ms.
+    bool split_scene_pass (const char* label);
     // Closes an open scene pass without marking the scene closed.
     void pause_scene ();
     // Flushes deferred scene draws, closes the scene pass, and builds HZB.

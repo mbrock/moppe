@@ -14,7 +14,7 @@ def shader_rows(trace):
         ["gpudebug", "--oneshot", "--json", "-t", str(trace),
          "-c", "profile load", "-c", "go performance/shaders",
          "-c", "list --all"],
-        capture_output=True, text=True, check=True,
+        capture_output=True, text=True, check=True, timeout=120,
     )
     table = None
     for line in result.stdout.splitlines():
@@ -64,7 +64,7 @@ def main():
                          "bundle, in an existing directory")
         helper = Path(__file__).resolve().with_name("metal-profile-export.swift")
         subprocess.run(["xcrun", "swift", str(helper), str(trace),
-                        str(output)], check=True)
+                        str(output)], check=True, timeout=360)
         trace = output
     print(json.dumps(shader_rows(trace), indent=2))
 
@@ -72,6 +72,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except subprocess.TimeoutExpired as error:
+        sys.exit(f"{error.cmd[0]} timed out after {error.timeout} s")
     except subprocess.CalledProcessError as error:
         sys.exit(error.stderr or f"{error.cmd[0]} exited {error.returncode}")
     except (OSError, ValueError, KeyError) as error:

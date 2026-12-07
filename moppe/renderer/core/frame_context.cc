@@ -271,11 +271,11 @@ namespace moppe::nhal::core {
     return true;
   }
 
-  void FrameContext::open_scene () {
+  void FrameContext::open_scene (const char* label) {
     if (m_scene_open || m_scene_closed)
       return;
     RenderPassDesc pass;
-    pass.label = m_scene_begun ? "scene, resumed" : "scene";
+    pass.label = label ? label : (m_scene_begun ? "scene, resumed" : "scene");
     pass.color_count = 2;
     const Load load = m_scene_begun ? Load::load : Load::clear;
     const auto& fog = m_params.clear_color;
@@ -300,6 +300,21 @@ namespace moppe::nhal::core {
     m_device->set_viewport (
       0.0f, 0.0f, float (m_scene_width), float (m_scene_height));
     m_scene_open = m_scene_begun = true;
+  }
+
+  bool FrameContext::split_scene_pass (const char* label) {
+    static const bool enabled = [] {
+      const char* v = moppe::environment ("MOPPE_NHAL_SCENE_BREAKDOWN");
+      return v && v[0] && v[0] != '0';
+    }();
+    if (!enabled || m_scene_closed)
+      return false;
+    if (m_scene_open) {
+      m_device->end_render_pass ();
+      m_scene_open = false;
+    }
+    open_scene (label);
+    return true;
   }
 
   void FrameContext::pause_scene () {

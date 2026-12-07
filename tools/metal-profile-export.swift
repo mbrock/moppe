@@ -27,9 +27,26 @@ func find(_ root: AXUIElement, _ key: String, _ value: String) -> AXUIElement? {
   return nil
 }
 
+var trackedApp: NSRunningApplication? = nil
+var trackedWindow: AXUIElement? = nil
+
+func checkAlive() {
+  if let app = trackedApp, app.isTerminated {
+    fail("Xcode exited or crashed while profiling")
+  }
+  if let app = trackedApp, let win = trackedWindow {
+    let xcode = AXUIElementCreateApplication(app.processIdentifier)
+    let windows = attribute(xcode, "AXWindows") as? [AXUIElement] ?? []
+    if !windows.contains(where: { CFEqual($0, win) }) {
+      fail("Xcode trace window closed before export finished")
+    }
+  }
+}
+
 func wait<T>(_ what: String, seconds: Double = 15, _ poll: () -> T?) -> T {
   let deadline = ProcessInfo.processInfo.systemUptime + seconds
   repeat {
+    checkAlive()
     if let result = poll() { return result }
     Thread.sleep(forTimeInterval: 0.35)
   } while ProcessInfo.processInfo.systemUptime < deadline
@@ -101,6 +118,7 @@ let app = wait("Xcode") {
   NSRunningApplication.runningApplications(withBundleIdentifier:
     "com.apple.dt.Xcode").first
 }
+trackedApp = app
 let xcode = AXUIElementCreateApplication(app.processIdentifier)
 let window = wait("input trace document", seconds: 60) {
   (attribute(xcode, "AXWindows") as? [AXUIElement])?.first { window in
@@ -109,6 +127,7 @@ let window = wait("input trace document", seconds: 60) {
     return url.resolvingSymlinksInPath().path == input.path
   }
 }
+trackedWindow = window
 func control(_ root: AXUIElement, _ key: String, _ label: String,
              seconds: Double = 15) -> AXUIElement {
   wait(label, seconds: seconds) { find(root, key, label) }
@@ -119,7 +138,24 @@ press(control(window, "AXTitle", "Replay"))
 fputs("Profiling the frame in Xcode…\n", stderr)
 // The Summary replaces "Collecting/Analyzing performance data" with this
 // button when the profile is ready. Its Export opens the trace save panel.
-_ = control(window, "AXDescription", "Show Performance", seconds: 300)
+// Fail early if Xcode pops an error sheet or drops back to Replay.
+var sawReplayGone = false
+let _: AXUIElement = wait("Show Performance", seconds: 180) {
+  if let perf = find(window, "AXDescription", "Show Performance") {
+    return perf
+  }
+  if let sheet = find(window, "AXRole", "AXSheet"),
+     attribute(sheet, "AXIdentifier") as? String != "save-panel" {
+    fail("Xcode displayed an error sheet while profiling")
+  }
+  if find(window, "AXTitle", "Replay") == nil {
+    sawReplayGone = true
+  } else if sawReplayGone {
+    fail("Xcode replay stopped before Show Performance appeared")
+  }
+  return nil
+}
+app.activate()
 press(control(window, "AXTitle", "Export"))
 let sheet = control(window, "AXIdentifier", "save-panel")
 if let expand = find(sheet, "AXIdentifier", "NS_OPEN_SAVE_DISCLOSURE_TRIANGLE"),
@@ -133,12 +169,15 @@ let basename = output.deletingPathExtension().lastPathComponent
 setText(name, basename)
 
 // Only the two standard save-panel shortcuts need keyboard events.
-// Check the focused Xcode control immediately before sending each one.
+// Bring Xcode to front and verify the focused control before posting keys.
 func key(_ code: CGKeyCode, _ flags: CGEventFlags, in field: AXUIElement) {
-  guard app.isActive,
-        let focus = attribute(xcode, "AXFocusedUIElement"),
-        CFEqual(focus, field) else {
-    fail("Xcode save panel lost focus. Finish the export there.")
+  app.activate()
+  AXUIElementSetAttributeValue(field, "AXFocused" as CFString, kCFBooleanTrue)
+  let _: Bool = wait("focused save panel field", seconds: 5) {
+    guard app.isActive,
+          let focus = attribute(xcode, "AXFocusedUIElement"),
+          CFEqual(focus, field) else { return nil }
+    return true
   }
   for down in [true, false] {
     guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code,
