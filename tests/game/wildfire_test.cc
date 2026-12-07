@@ -675,3 +675,121 @@ MOPPE_TEST (machine_kind_carries_snow_and_capture_camera_data) {
   MOPPE_CHECK (hv.capture_camera.distance >= 11.0f * u::m);
   MOPPE_CHECK (hv.capture_camera.aim_height >= 1.5f * u::m);
 }
+
+MOPPE_TEST (wildfire_seeds_multiple_outbreaks_and_escalates_each_day) {
+  // Build a larger wooded valley (2 km square) with scattered dry groves so
+  // initial seeding and multiple days of escalating outbreaks all find real
+  // forest stands to ignite.
+  WorldParams params;
+  params.resolution = 32;
+  params.map_size = spatial_extent_in_metres (Vec3 (2000, 2000, 2000));
+  params.water_level = 50.0f * u::m;
+  const terrain::WorldRecipe recipe =
+    terrain::make_world_recipe (params.map_size,
+                                params.resolution,
+                                terrain::Seed { 99u },
+                                params.water_level,
+                                terrain::TerrainGenerationProfile::Smoke);
+  const terrain::TerrainDomain domain (
+    params.resolution, params.resolution, params.map_size);
+  map::SurfaceGeometry surface (domain);
+  auto& elev = spatial::get<terrain::surface_elevation> (surface);
+  std::ranges::fill (elev, terrain::surface_elevation_point (80.0f * u::m));
+  map::rebuild_geometry (surface);
+  terrain::WaterSheets water (domain);
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (water),
+                     terrain::surface_elevation_point (50.0f * u::m));
+  map::SurfaceReadings readings (domain);
+  terrain::TrailNetwork trails { .domain = domain,
+                                 .use = terrain::TrailUseMap (domain) };
+  Hydrology hydro { terrain::FloodField {
+                      .surface = terrain::FloodSurface (domain) },
+                    terrain::LakeCensus {},
+                    terrain::DrainageGraph {
+                      .readings = terrain::DrainageReadings (domain) },
+                    terrain::RiverNetwork {} };
+  GeneratedWorld generated (params,
+                            recipe,
+                            std::move (surface),
+                            std::move (hydro),
+                            std::move (water),
+                            std::move (trails),
+                            std::move (readings),
+                            terrain::RoadNetwork {},
+                            ForestPlan {});
+
+  const plan_extent_t period =
+    plan_extent (generated.surface ().domain ().period_x (),
+                 generated.surface ().domain ().period_z ());
+  // Plant an even forest lattice across the 2 km valley (every 20 m).
+  std::vector<mov::Trunk> trees;
+  trees.reserve (100u * 100u);
+  for (int gz = 0; gz < 100; ++gz)
+    for (int gx = 0; gx < 100; ++gx)
+      trees.push_back ({
+        .root = position (Vec3 (gx * 20.0f + 10.0f, 80.0f, gz * 20.0f + 10.0f)),
+        .axis = unit_direction (Vec3 (0, 1, 0)),
+        .height = 15.0f * u::m,
+        .radius = 0.24f * u::m,
+        .clear = 3.2f * u::m,
+      });
+  mov::TrunkField trunks;
+  trunks.set_trunks (std::move (trees), period);
+
+  const WorldGround ground {
+    .world = params,
+    .generated = generated,
+    .trunks = trunks,
+    .land_relief = 100.0f * u::m,
+  };
+  const position_t spawn = position (Vec3 (1000.0f, 80.0f, 1000.0f));
+
+  // Verify daily outbreak count strictly increases day by day.
+  MOPPE_CHECK (WildfireSystem::daily_outbreak_count (0) == 0);
+  MOPPE_CHECK (WildfireSystem::daily_outbreak_count (1) <
+               WildfireSystem::daily_outbreak_count (2));
+  MOPPE_CHECK (WildfireSystem::daily_outbreak_count (2) <
+               WildfireSystem::daily_outbreak_count (3));
+
+  WildfireSystem fire;
+  fire.seed_outbreaks (ground, trunks, spawn, 42u, clock_time (9.0));
+  const std::size_t day0_clusters = fire.active_clusters (period).size ();
+  const std::size_t day0_trees = fire.active_count ();
+  MOPPE_CHECK (day0_clusters >= 4);
+  MOPPE_CHECK (day0_trees >= 18);
+
+  // Staying on day 0 does not ignite new daily fires.
+  MOPPE_CHECK (
+    fire.advance_day (clock_time (23.5), ground, trunks, spawn) == 0);
+  MOPPE_CHECK (fire.days_elapsed () == 0);
+
+  // Day 1 dawns: new forest fires erupt across the valley.
+  const std::size_t day1_new =
+    fire.advance_day (clock_time (25.0), ground, trunks, spawn);
+  MOPPE_CHECK (day1_new == WildfireSystem::daily_outbreak_count (1));
+  MOPPE_CHECK (fire.take_new_outbreaks_notice () == day1_new);
+  MOPPE_CHECK (fire.take_new_outbreaks_notice () == 0);
+  const std::size_t day1_trees = fire.active_count ();
+  MOPPE_CHECK (day1_trees > day0_trees);
+
+  // Day 2 dawns: even more forest fires break out than on day 1.
+  const std::size_t day2_new =
+    fire.advance_day (clock_time (49.0), ground, trunks, spawn);
+  MOPPE_CHECK (day2_new == WildfireSystem::daily_outbreak_count (2));
+  MOPPE_CHECK (day2_new > day1_new);
+  const std::size_t day2_trees = fire.active_count ();
+  MOPPE_CHECK (day2_trees > day1_trees);
+
+  // Day 3 dawns: still more forest fires than on day 2.
+  const std::size_t day3_new =
+    fire.advance_day (clock_time (73.0), ground, trunks, spawn);
+  MOPPE_CHECK (day3_new == WildfireSystem::daily_outbreak_count (3));
+  MOPPE_CHECK (day3_new > day2_new);
+  MOPPE_CHECK (fire.active_count () > day2_trees);
+  MOPPE_CHECK (fire.days_elapsed () == 3);
+
+  // Isolated clear() + ignite_near() disables automatic daily escalation.
+  fire.clear ();
+  MOPPE_CHECK (
+    fire.advance_day (clock_time (120.0), ground, trunks, spawn) == 0);
+}

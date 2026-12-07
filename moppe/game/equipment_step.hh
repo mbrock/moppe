@@ -30,6 +30,7 @@ namespace moppe::game {
     // Forest tree indices felled this step (for renderer removal).
     std::vector<std::uint32_t> felled_trees;
     bool wildfire_extinguished = false;
+    std::size_t new_wildfires = 0;
   };
 
   // Spawns a tipping forest tree at `root` falling toward `fall_dir` (and

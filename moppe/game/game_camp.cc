@@ -63,6 +63,8 @@ namespace moppe {
       ctx.basket_eggs = st.m_basket.eggs;
       ctx.fish_total = st.m_fishing.creel.kept ();
       ctx.wildfire_count = static_cast<int> (m_wildfire.active_count ());
+      ctx.wildfire_clusters = static_cast<int> (
+        m_wildfire.active_clusters (m_places.layout.period).size ());
       ctx.camping = st.m_camp.hung || hearth_laid (st.m_camp);
       ctx.multiplayer_online = m_company.link != nullptr;
       ctx.self_jacket = phone_jacket_colour (m_company.outfit);

@@ -1067,19 +1067,33 @@ namespace moppe::game {
       const meters_t reach = in_heli    ? 3500.0f * u::m
                              : in_truck ? 2500.0f * u::m
                                         : 450.0f * u::m;
+      struct FireMark {
+        position_t near;
+        meters_t dist;
+      };
+      std::vector<FireMark> marks;
       for (const WildfireCluster& c :
            w.wildfire->active_clusters (w.ground.period ())) {
         const position_t near = terrain::nearest_image (
           c.center, frame.camera.position, w.ground.period ());
-        if (length (plan (near) - plan (frame.camera.position)) > reach)
-          continue;
+        const meters_t d = length (plan (near) - plan (frame.camera.position));
+        if (d <= reach)
+          marks.push_back ({ near, d });
+      }
+      std::ranges::sort (
+        marks, [] (const FireMark& a, const FireMark& b) {
+          return a.dist < b.dist;
+        });
+      const std::size_t shown = std::min<std::size_t> (marks.size (), 8u);
+      for (std::size_t i = 0; i < shown; ++i) {
         add_waymark (state,
                      frame,
                      width,
                      height,
                      "forest fire",
                      HudState::Waymark::Wildfire,
-                     position (position_value (near) + Vec3 (0, 14.0f, 0)),
+                     position (position_value (marks[i].near) +
+                               Vec3 (0, 14.0f, 0)),
                      35.0f * u::m,
                      80.0f * u::m,
                      DisplayColor (1.0f, 0.48f, 0.14f),

@@ -49,6 +49,7 @@ namespace moppe::game {
     int basket_eggs = 0;
     int fish_total = 0;
     int wildfire_count = 0;
+    int wildfire_clusters = 0;
     bool camping = false;
     bool multiplayer_online = false;
     DisplayColor self_jacket { 0.22f, 0.50f, 0.88f };

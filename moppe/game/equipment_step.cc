@@ -1118,6 +1118,10 @@ namespace moppe::game {
                                                              ground,
                                                              systems,
                                                              demo_mode);
+    systems.wildfire.advance_day (session.logic ().m_day_hours,
+                                  ground,
+                                  trunk_field,
+                                  session.subject_position ());
     systems.wildfire.step (dt, total_time, ground, trunk_field);
     systems.water_cannon.step (
       dt, total_time, water_source, ground, systems.wildfire);
@@ -1141,6 +1145,7 @@ namespace moppe::game {
     step_nasa_shuttle (session, input, dt, total_time);
     step_heli_bucket (session, dt, total_time, ground, systems);
     result.wildfire_extinguished = systems.wildfire.take_extinguished_notice ();
+    result.new_wildfires = systems.wildfire.take_new_outbreaks_notice ();
     return result;
   }
 }

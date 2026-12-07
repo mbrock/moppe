@@ -584,7 +584,8 @@ namespace moppe {
         world_ground (),
         m_trunk_field,
         m_spawn_position,
-        static_cast<std::uint32_t> (recipe ().seed ().value));
+        static_cast<std::uint32_t> (recipe ().seed ().value),
+        logic ().m_day_hours);
       stage_demo (
         {
           .session = session (),

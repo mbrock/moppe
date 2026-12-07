@@ -502,8 +502,13 @@ namespace moppe::game {
                 : "Hey! I see the NASA Space Shuttle sitting on LC-39A! "
                   "Ready to fire the RS-25 engines?";
     } else if (ctx.wildfire_count > 0) {
-      greet = "Hey! I spotted smoke rising in the forest -- grab the fire "
-              "truck or helicopter if you want to help put it out!";
+      if (ctx.wildfire_clusters > 1)
+        greet = "Hey! I count " + std::to_string (ctx.wildfire_clusters) +
+                " forest fires burning across the valley -- and more break "
+                "out every day! Grab the fire truck or helicopter!";
+      else
+        greet = "Hey! I spotted smoke rising in the forest -- grab the fire "
+                "truck or helicopter if you want to help put it out!";
     } else if (ctx.rain > 0.25f * proportion[one]) {
       greet = "Hey! Rainy day out on the trails. Stay dry, or come find me "
               "by the campfire!";
@@ -847,10 +852,16 @@ namespace moppe::game {
 
     if (has_any (low,
                  { "fire", "smoke", "burn", "wildfire", "rescue", "hose" })) {
-      if (ctx.wildfire_count > 0)
+      if (ctx.wildfire_count > 0) {
+        if (ctx.wildfire_clusters > 1)
+          return "There are " + std::to_string (ctx.wildfire_clusters) +
+                 " forest fires burning right now, and more break out each "
+                 "new day! Grab the fire truck cannon (E), unwind the hose, "
+                 "or dip the helicopter bucket in a lake.";
         return "There's still an active forest fire burning! Grab the fire "
                "truck cannon (E), unwind the hose, or dip the helicopter "
                "bucket in a lake.";
+      }
       return "All clear on the fire front right now! You can always hit 5 to "
              "replay the fire rescue alarm.";
     }

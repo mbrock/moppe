@@ -503,6 +503,22 @@ namespace moppe {
           m_fire_notice_age = 0.0f * u::s;
           std::cerr << "moppe: wildfire: forest fire extinguished!\n";
         }
+        if (equip_result.new_wildfires > 0) {
+          const int active_fires = static_cast<int> (
+            m_wildfire.active_clusters (places_period ()).size ());
+          const std::string alert =
+            "Day " + std::to_string (m_wildfire.days_elapsed () + 1) + ": " +
+            std::to_string (equip_result.new_wildfires) +
+            (equip_result.new_wildfires == 1
+               ? " new forest fire broke out ("
+               : " new forest fires broke out (") +
+            std::to_string (active_fires) + " burning now)! Check M for the map.";
+          m_phone.receive_peer_message (
+            "Freja",
+            DisplayColor (0.24f, 0.74f, 0.44f),
+            alert,
+            m_sky.sky ().clock);
+        }
       }
 
       // Live gameplay: while driving a truck/car toward a burning wildfire, a
