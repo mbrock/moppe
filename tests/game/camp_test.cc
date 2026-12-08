@@ -1,8 +1,11 @@
 #include <moppe/game/camp.hh>
+#include <moppe/game/fishing.hh>
+#include <moppe/game/mushrooms.hh>
 
 #include <tests/test.hh>
 
 #include <cmath>
+#include <limits>
 #include <vector>
 
 using namespace moppe;
@@ -248,4 +251,41 @@ MOPPE_TEST (mushrooms_fry_then_keep_then_burn) {
   off.on = false;
   MOPPE_CHECK_NEAR (
     pan_cooked (off, play_time (120.0)).numerical_value_in (one), 0.0f, 1e-6f);
+}
+
+MOPPE_TEST (camp_fishing_and_mushrooms_guard_degenerate_inputs) {
+  // Degenerate zero-span hammock site and zero-length fish in pan stay finite.
+  HammockSite degenerate {};
+  render::DrawList dl;
+  draw_hammock (dl, degenerate, 0.5f * proportion[one], 0.0f * u::rad);
+  const AvatarSkeleton resting = pose_resting (
+    degenerate, 0.0f * u::rad, unit_direction (Vec3 (0, 1, 0)), 0.0f * u::s);
+  MOPPE_CHECK (std::isfinite (position_value (resting.pelvis)[1]));
+
+  Fish bad_fish {};
+  bad_fish.kind = static_cast<FishKind> (99);
+  bad_fish.length = -1.0f * u::m;
+  MOPPE_CHECK (fish_name (bad_fish.kind) != nullptr);
+  MOPPE_CHECK (play_seconds (bad_fish) > 0.0f * u::s);
+  draw_pan (dl,
+            position (Vec3 (0, 0, 0)),
+            0.0f * u::rad,
+            {},
+            0.5f * doneness[one],
+            &bad_fish,
+            0);
+
+  // Out-of-range mushroom kind and unloaded MushroomPatch queries stay safe.
+  MOPPE_CHECK (mushroom_name (static_cast<MushroomKind> (99)) != nullptr);
+  MushroomPatch empty_patch;
+  MOPPE_CHECK (!empty_patch
+                  .within_reach (position (Vec3 (0, 0, 0)),
+                                 unit_direction (Vec3 (0, 0, 1)))
+                  .has_value ());
+  MOPPE_CHECK (!empty_patch.nearest (position (Vec3 (0, 0, 0)), 10.0f * u::m)
+                  .has_value ());
+  MOPPE_CHECK (empty_patch
+                 .within (position (Vec3 (0, 0, 0)),
+                          std::numeric_limits<float>::quiet_NaN () * u::m)
+                 .empty ());
 }

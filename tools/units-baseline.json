@@ -31,7 +31,7 @@
       "typed": 1086,
       "raw_float": 46,
       "raw_vector": 12,
-      "escapes": 481
+      "escapes": 483
     },
     "Foundations (math & units)": {
       "share": 66.3,
@@ -60,7 +60,7 @@
     "Places & camp": {
       "share": 97.1,
       "files": 14,
-      "typed": 1040,
+      "typed": 1041,
       "raw_float": 20,
       "raw_vector": 11,
       "escapes": 305
@@ -95,7 +95,7 @@
       "typed": 1936,
       "raw_float": 111,
       "raw_vector": 18,
-      "escapes": 330
+      "escapes": 332
     },
     "Terrain & world generation": {
       "share": 92.9,
@@ -106,12 +106,12 @@
       "escapes": 699
     },
     "Tests": {
-      "share": 53.7,
+      "share": 53.8,
       "files": 97,
-      "typed": 1243,
+      "typed": 1244,
       "raw_float": 866,
       "raw_vector": 204,
-      "escapes": 1755
+      "escapes": 1758
     },
     "Vehicles & on-foot body": {
       "share": 88.7,

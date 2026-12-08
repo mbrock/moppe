@@ -40,7 +40,8 @@ namespace moppe::game {
         speed_t top;
         seconds_t gather;
 
-        explicit Run (meters_t metres) : d (metres) {
+        explicit Run (meters_t metres)
+            : d (std::max (meters_t::zero (), metres)) {
           top = std::min (BusLine::cruise, speed_t (sqrt (a * d)));
           gather =
             top > speed_t::zero () ? seconds_t (top / a) : seconds_t::zero ();
@@ -115,9 +116,11 @@ namespace moppe::game {
       m_along.clear ();
       return;
     }
+    const meters_t length = along;
+    for (BusStop& stop : m_stops)
+      stop.along = wrap_along (stop.along, length);
     std::ranges::sort (m_stops, {}, &BusStop::along);
     // The timetable: the first stop reached at the round's start.
-    const meters_t length = along;
     seconds_t t = seconds_t::zero ();
     for (std::size_t i = 0; i < m_stops.size (); ++i) {
       m_arrive.push_back (t);
@@ -138,7 +141,7 @@ namespace moppe::game {
   }
 
   position_t BusLine::point (meters_t along) const {
-    if (empty ())
+    if (empty () || !std::isfinite (meters_value (along)))
       return position (Vec3 ());
     const meters_t length = m_along.back ();
     const scale_factor_t laps =
@@ -181,11 +184,15 @@ namespace moppe::game {
   }
 
   seconds_t BusLine::phase (std::size_t k, play_time_t now) const {
+    if (m_buses == 0 || !(m_round > seconds_t::zero ()))
+      return seconds_t::zero ();
     const duration_t round =
       static_cast<double> (seconds_value (m_round)) * si::second;
     const duration_t offset =
       round * (static_cast<double> (k) / static_cast<double> (m_buses));
     const duration_t into = (now - play_began) + offset;
+    if (!std::isfinite (into.numerical_value_in (si::second)))
+      return seconds_t::zero ();
     const double laps = std::floor (into.numerical_value_in (si::second) /
                                     round.numerical_value_in (si::second));
     const duration_t rem = std::max (duration_t::zero (), into - laps * round);
@@ -484,8 +491,9 @@ namespace moppe::game {
         along[i] = along[i - 1] +
                    bus_parts::reach_of (loop.points[i] - loop.points[i - 1]);
       for (const terrain::RoadBridge& bridge : loop.bridges)
-        decks.push_back ({ along[bridge.first] - 15.0f * u::m,
-                           along[bridge.last] + 15.0f * u::m });
+        if (bridge.first < along.size () && bridge.last < along.size ())
+          decks.push_back ({ along[bridge.first] - 15.0f * u::m,
+                             along[bridge.last] + 15.0f * u::m });
     }
     const meters_t tread = ground.roads
                              ? ground.roads->formation ().half_width +
@@ -558,9 +566,16 @@ namespace moppe::game {
           want.rank > 0)
         continue;
       if (!claim (want.name)) {
-        do
+        for (int attempt = 0; attempt < 1024; ++attempt) {
           want.name = name_bus_stop (seed, rolled++, want.farm, taken);
-        while (!claim (want.name));
+          if (claim (want.name))
+            break;
+        }
+        if (want.name.empty () ||
+            std::ranges::find (taken, want.name) == taken.end ()) {
+          want.name = "Hållplats " + std::to_string (stops.size () + 1);
+          claim (want.name);
+        }
       }
       BusStop stop;
       stop.name = want.name;
@@ -717,12 +732,12 @@ namespace moppe::game {
                   std::size_t bus,
                   std::size_t seat) {
     GameLogicState& logic = session.logic ();
+    const std::optional<BusPose> pose = line.bus_at (bus, bus_time (logic));
+    if (!pose)
+      return;
     logic.m_bus = static_cast<std::uint8_t> (bus);
     logic.m_bus_seat = static_cast<std::uint8_t> (seat);
     logic.m_bus_alight = false;
-    const std::optional<BusPose> pose = bus_parts::ridden (session, line);
-    if (!pose)
-      return;
     session.clear_controls ();
     session.set_mode (Doing::on_the_bus ());
     bus_parts::take_seat (logic,

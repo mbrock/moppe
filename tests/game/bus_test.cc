@@ -434,4 +434,15 @@ MOPPE_TEST (bus_at_matches_where_and_headless_bus_rider_omits_head) {
     headless_dl, pose, model, Outfit::blue_jacket, nullptr, true);
   MOPPE_CHECK (!headless_dl.empty ());
   MOPPE_CHECK (headless_dl.vertices ().size () < full_dl.vertices ().size ());
+
+  // Stops beyond loop length wrap cleanly and NaN along returns finite origin.
+  BusStop wrapped;
+  wrapped.name = "Past";
+  wrapped.along = 1400.0f * u::m;
+  const BusLine wrapped_line (bus_test_loop (), { first, wrapped });
+  MOPPE_CHECK (std::isfinite (seconds_value (wrapped_line.round_trip ())));
+  MOPPE_CHECK (wrapped_line.round_trip () > seconds_t::zero ());
+  const position_t nan_pt =
+    wrapped_line.point (std::numeric_limits<float>::quiet_NaN () * u::m);
+  MOPPE_CHECK (std::isfinite (position_value (nan_pt)[0]));
 }

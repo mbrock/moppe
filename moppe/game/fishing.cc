@@ -222,7 +222,8 @@ namespace moppe::game {
     static_assert (std::size (fish_kinds) == fish_kind_count);
 
     const Look& look_of (FishKind kind) {
-      return fish_kinds[static_cast<std::size_t> (kind)].look;
+      const std::size_t i = static_cast<std::size_t> (kind);
+      return fish_kinds[i < std::size (fish_kinds) ? i : 0].look;
     }
 
     // Fried, a fish goes golden brown, and then black.
@@ -241,7 +242,11 @@ namespace moppe::game {
   }
 
   const char* fish_name (FishKind kind) {
-    return fishing_parts::fish_kinds[static_cast<std::size_t> (kind)].name;
+    const std::size_t i = static_cast<std::size_t> (kind);
+    return fishing_parts::fish_kinds[i < std::size (fishing_parts::fish_kinds)
+                                       ? i
+                                       : 0]
+      .name;
   }
 
   Fish fish_for (Waters waters, bool upland, std::uint32_t seed) {
@@ -310,7 +315,8 @@ namespace moppe::game {
 
   seconds_t play_seconds (const Fish& fish) {
     // A bigger fish fights longer: four seconds more a metre.
-    return 2.2f * u::s + 4.0f * u::s / u::m * fish.length;
+    return 2.2f * u::s +
+           4.0f * u::s / u::m * std::max (fish.length, 0.0f * u::m);
   }
 
   void cast_line (Line& line,

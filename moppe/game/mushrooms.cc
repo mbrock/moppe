@@ -406,7 +406,8 @@ namespace moppe::game {
     static_assert (std::size (mushroom_kinds) == mushroom_kind_count);
 
     const MushroomKindRow& row (MushroomKind kind) {
-      return mushroom_kinds[static_cast<std::size_t> (kind)];
+      const std::size_t i = static_cast<std::size_t> (kind);
+      return mushroom_kinds[i < std::size (mushroom_kinds) ? i : 0];
     }
 
     // Which kind a tree's group is, by the tree.
@@ -1052,6 +1053,9 @@ namespace moppe::game {
   std::optional<std::uint32_t>
   MushroomPatch::within_reach (const position_t& feet,
                                const direction_t& heading) const {
+    if (m_tiles.empty () || !(m_tile_x > 0.0f * u::m) ||
+        !(m_tile_z > 0.0f * u::m))
+      return std::nullopt;
     const direction_t facing = [&] {
       Vec3 flat = direction_value (heading);
       flat[1] = 0.0f;
@@ -1104,6 +1108,10 @@ namespace moppe::game {
   MushroomPatch::nearest (const position_t& at,
                           meters_t within,
                           std::span<const std::uint32_t> skip) const {
+    if (m_tiles.empty () || !(within > 0.0f * u::m) ||
+        !std::isfinite (meters_value (within)) || !(m_tile_x > 0.0f * u::m) ||
+        !(m_tile_z > 0.0f * u::m))
+      return std::nullopt;
     const plan_position_t from = plan (at);
     const int tx = tile_x (x_of (from));
     const int tz = tile_z (z_of (from));
@@ -1142,6 +1150,10 @@ namespace moppe::game {
 
   std::vector<std::uint32_t> MushroomPatch::within (const position_t& at,
                                                     meters_t within) const {
+    if (m_tiles.empty () || !(within > 0.0f * u::m) ||
+        !std::isfinite (meters_value (within)) || !(m_tile_x > 0.0f * u::m) ||
+        !(m_tile_z > 0.0f * u::m))
+      return {};
     const plan_position_t from = plan (at);
     const int tx = tile_x (x_of (from));
     const int tz = tile_z (z_of (from));
@@ -1239,7 +1251,8 @@ namespace moppe::game {
 
   void MushroomPatch::draw (render::Renderer& renderer,
                             const position_t& camera) {
-    if (m_tiles.empty ())
+    if (m_tiles.empty () || !(m_tile_x > 0.0f * u::m) ||
+        !(m_tile_z > 0.0f * u::m))
       return;
     const plan_position_t eye = plan (camera);
     const int tx = tile_x (x_of (eye));

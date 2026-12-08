@@ -174,13 +174,17 @@ namespace moppe::game {
       s.hang[0] = site.strap[0] + shift (along * site.girth[0]);
       s.hang[1] = site.strap[1] - shift (along * site.girth[1]);
       s.run = s.hang[1] - s.hang[0];
+      meters_t span = length_of (s.run);
+      if (span < 0.05f * u::m) {
+        span = 0.05f * u::m;
+        s.run = moppe::along (along, span);
+      }
       const direction_t axis = direction_of (s.run);
       const direction_t up = unit_of (square_off (world_up, axis));
       const direction_t side = quantity_cast<direction> (cross (axis, up));
       s.down = side * libm::sin (swing) - up * libm::cos (swing);
       s.up = -s.down;
       s.side = side * libm::cos (swing) + up * libm::sin (swing);
-      const meters_t span = length_of (s.run);
       s.sag = as_length (span * mix (empty_sag, loaded_sag, load));
       s.half_width = mix (0.34f * u::m, 0.54f * u::m, load);
       s.lift = mix (0.08f * u::m, 0.30f * u::m, load);
@@ -271,7 +275,10 @@ namespace moppe::game {
                const position_t& b,
                meters_t radius,
                int sides) {
-      const direction_t axis = direction_of (displacement_t (b - a));
+      const displacement_t delta (b - a);
+      if (sides <= 0 || length_of (delta) < 1e-6f * u::m)
+        return;
+      const direction_t axis = direction_of (delta);
       const auto level = cross (axis, world_up);
       const direction_t rim_x = length2 (level.numerical_value_in (one)) < 1e-6f
                                   ? unit_of (cross (axis, east))
@@ -660,7 +667,8 @@ namespace moppe::game {
     // The head rests back; it turns only part of the way after the eyes.
     hold.gaze = direction_value (unit_of (facing + unit_of (gaze) * 0.7f));
     hold.head_up = direction_value (s.tangent (at + 0.22f * proportion[one]));
-    const proportion_t cross_ankles = 0.86f * u::m / span;
+    const proportion_t cross_ankles =
+      0.86f * u::m / std::max (span, 0.5f * u::m);
     for (int i = 0; i < 2; ++i) {
       const float side = i == 0 ? -1.0f : 1.0f;
       hold.wrist[i] = hold.pelvis + shift (along (headward, 0.25f * u::m)) +
@@ -826,7 +834,7 @@ namespace moppe::game {
     const Vec3& out_v = direction_value (out);
     const direction_t across =
       unit_direction (Vec3 (-out_v[2], 0.0f, out_v[0]));
-    if (fish) {
+    if (fish && fish->length > 0.0f * u::m) {
       const meters_t drawn = 1.5f * fish->length;
       const scale_factor_t fit =
         std::min (1.0f * scale_factor[one],
