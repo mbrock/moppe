@@ -75,6 +75,10 @@ namespace moppe::game::figure {
   // The colour a paint of the model takes in an outfit.
   DisplayColor outfit_colour (std::size_t colour, Outfit outfit);
 
+  // The jacket paint of `outfit`, or `fallback` if the model has none.
+  DisplayColor jacket_colour (Outfit outfit,
+                              DisplayColor fallback = { 0.24f, 0.72f, 0.44f });
+
   // Temporarily overrides figure::draw on the current thread with a custom
   // avatar palette (used when drawing the local player, cleared for peers).
   struct ScopedAvatar {

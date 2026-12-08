@@ -557,25 +557,7 @@ namespace moppe {
         session ().start_on_foot ();
         session ().settle_camera (surface ());
       } else {
-        m_parking.park_jeep (parking_lot ());
-        m_parking.park_tractor (parking_lot ());
-        m_parking.park_mountain_bike (parking_lot ());
-        m_parking.park_long_john (parking_lot ());
-        m_parking.park_helicopter (parking_lot ());
-        m_parking.park_caddy (parking_lot ());
-        m_parking.park_snowmobile (parking_lot ());
-        m_parking.park_fire_truck (parking_lot ());
-        m_parking.park_pickup (parking_lot ());
-        m_parking.park_harvester (parking_lot ());
-        m_parking.park_rally_car (parking_lot ());
-        m_parking.park_garbage_truck (parking_lot ());
-        m_parking.park_timber_truck (parking_lot ());
-        m_parking.park_x_wing (parking_lot ());
-        m_parking.park_plane (parking_lot ());
-        m_parking.park_monster_truck (parking_lot ());
-        m_parking.park_ice_cream_truck (parking_lot ());
-        m_parking.park_ufo (parking_lot ());
-        m_parking.park_police_car (parking_lot ());
+        m_parking.park_land_and_air (parking_lot ());
       }
       m_water_cannon.clear ();
       m_fire_hose.clear ();

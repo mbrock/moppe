@@ -67,14 +67,6 @@ namespace moppe::game {
         });
     }
 
-    DisplayColor jacket_colour (Outfit outfit, const DisplayColor& fallback) {
-      const auto names = figure::colour_names ();
-      for (std::size_t c = 0; c < names.size (); ++c)
-        if (std::string_view (names[c]) == "jacket")
-          return figure::outfit_colour (c, outfit);
-      return fallback;
-    }
-
     bool sharing_ride_with (const GameLogicState& logic,
                             std::uint64_t my_id,
                             const RemotePeer& peer,
@@ -1036,8 +1028,10 @@ namespace moppe::game {
       const CompanionSnapshot& theirs = *peer.snapshot;
       const position_t at = whereabouts (theirs, true);
       // Vivid jacket colour so even young players spot a companion at a glance.
-      const DisplayColor jacket = mix_display (
-        jacket_colour (peer.outfit, pale), pale, 0.12f * blend_weight[one]);
+      const DisplayColor jacket =
+        mix_display (figure::jacket_colour (peer.outfit, pale),
+                     pale,
+                     0.12f * blend_weight[one]);
       const int before_count = state.waymark_count;
       add_waymark (state,
                    frame,
@@ -1389,7 +1383,7 @@ namespace moppe::game {
         { .kind = Mark::Kind::Companion,
           .position = on_map (at),
           .heading = whereabouts_heading (theirs),
-          .colour = jacket_colour (peer.outfit, dark),
+          .colour = figure::jacket_colour (peer.outfit, dark),
           .name = single_peer ? "companion" : outfit_name (peer.outfit) });
     }
     struct MachineMark {
@@ -1918,7 +1912,7 @@ namespace moppe::game {
     view.chosen = multiplayer_choice;
     view.input = multiplayer_input;
     const DisplayColor pale (0.85f, 0.85f, 0.85f);
-    view.self_jacket = jacket_colour (w.company.outfit, pale);
+    view.self_jacket = figure::jacket_colour (w.company.outfit, pale);
     view.self_name = outfit_name (w.company.outfit);
 
     const terrain::WorldRecipe& recipe = w.world.recipe ();
@@ -1948,7 +1942,7 @@ namespace moppe::game {
 
     for (const RemotePeer& peer : w.company.peers) {
       Hud::MultiplayerView::PeerLine line;
-      line.jacket = jacket_colour (peer.outfit, pale);
+      line.jacket = figure::jacket_colour (peer.outfit, pale);
       line.name = outfit_name (peer.outfit);
       line.address = peer.address;
       line.delay_ms = static_cast<int> (std::lround (

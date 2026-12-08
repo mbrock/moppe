@@ -100,29 +100,33 @@ namespace moppe {
         return;
 
       mov::Vehicle& bike = session ().bike ();
-      Vec3 heading = direction_value (bike.forward ());
-      heading[1] = 0.0f;
-      heading =
-        length2 (heading) > 1e-6f ? normalized (heading) : Vec3 (0, 0, 1);
-      const Vec3 side (heading[2], 0, -heading[0]);
-      const bool beside =
-        length2 (position_value (session ().walker ().position ()) -
-                 position_value (bike.position ())) < 6.0f * 6.0f;
+      const direction_t heading = [&] {
+        Vec3 raw = direction_value (bike.forward ());
+        raw[1] = 0.0f;
+        return unit_direction (length2 (raw) > 1e-6f ? normalized (raw)
+                                                     : Vec3 (0, 0, 1));
+      }();
+      const direction_t side = unit_direction (
+        Vec3 (direction_value (heading)[2], 0, -direction_value (heading)[0]));
+      const displacement_t walker_gap = quantity_cast<isq::displacement> (
+        session ().walker ().position () - bike.position ());
+      const bool beside = walker_gap.magnitude () < 6.0f * u::m;
 
       // Pick the first unoccupied lateral rank relative to m_initial_spawn
       // (-7m, +7m, -14m, +14m...) so arriving peers never step onto one
       // another even when they hear of senior peers across separate frames.
-      Vec3 place = position_value (m_initial_spawn);
+      position_t place = m_initial_spawn;
       for (int slot = senior_count; slot < senior_count + 16; ++slot) {
-        const float dir = (slot % 2 == 1) ? -1.0f : 1.0f;
+        const int dir = (slot % 2 == 1) ? -1 : 1;
         const meters_t shift =
-          dir * static_cast<float> ((slot + 1) / 2) * 7.0f * u::m;
-        const Vec3 candidate =
-          position_value (m_initial_spawn) + side * meters_value (shift);
+          static_cast<float> (dir * ((slot + 1) / 2)) * 7.0f * u::m;
+        const position_t candidate =
+          m_initial_spawn +
+          quantity_cast<isq::position_vector> (along (side, shift));
         const bool clear =
           std::ranges::all_of (peer_bikes, [&] (const position_t& other) {
-            const plan_displacement_t d = terrain::torus_offset (
-              plan (position (candidate)), plan (other), period);
+            const plan_displacement_t d =
+              terrain::torus_offset (plan (candidate), plan (other), period);
             return dot (d, d) > (5.0f * u::m) * (5.0f * u::m);
           });
         if (clear) {
@@ -130,44 +134,32 @@ namespace moppe {
           break;
         }
       }
-      place[1] = terrain::surface_elevation_value (
-                   world_ground ().elevation (plan (position (place)))) +
-                 1.2f;
-      bike.reset (place);
-      bike.set_heading (heading);
-      Vec3 aside = place - position_value (m_initial_spawn);
-      aside[1] = 0.0f;
-      m_parking.set_aside (moppe::displacement (aside));
-      m_spawn_position = position (place);
-      m_parking.park_jeep (parking_lot ());
-      m_parking.park_tractor (parking_lot ());
-      m_parking.park_mountain_bike (parking_lot ());
-      m_parking.park_long_john (parking_lot ());
-      m_parking.park_helicopter (parking_lot (), peer_helicopters);
+      place = at_height (plan (place),
+                         terrain::surface_elevation_value (
+                           world_ground ().elevation (plan (place))) *
+                             u::m +
+                           1.2f * u::m);
+      bike.reset (position_value (place));
+      bike.set_heading (direction_value (heading));
+      const displacement_t aside =
+        displacement (x_of (place) - x_of (m_initial_spawn),
+                      0.0f * u::m,
+                      z_of (place) - z_of (m_initial_spawn));
+      m_parking.set_aside (aside);
+      m_spawn_position = place;
+      const ParkingLot lot = parking_lot ();
+      m_parking.park_land_and_air (lot, peer_helicopters);
       if (logic ().m_doing != Doing::driving (Machine::boat))
-        m_parking.park_boat (parking_lot (), false, peer_boats);
+        m_parking.park_boat (lot, false, peer_boats);
       if (logic ().m_doing != Doing::driving (Machine::jet_ski))
-        m_parking.park_jet_ski (parking_lot (), false, peer_watercraft);
-      m_parking.park_caddy (parking_lot ());
-      m_parking.park_snowmobile (parking_lot ());
-      m_parking.park_fire_truck (parking_lot ());
-      m_parking.park_pickup (parking_lot ());
-      m_parking.park_harvester (parking_lot ());
-      m_parking.park_rally_car (parking_lot ());
-      m_parking.park_garbage_truck (parking_lot ());
-      m_parking.park_timber_truck (parking_lot ());
-      m_parking.park_x_wing (parking_lot ());
-      m_parking.park_plane (parking_lot ());
-      m_parking.park_monster_truck (parking_lot ());
-      m_parking.park_ice_cream_truck (parking_lot ());
-      m_parking.park_ufo (parking_lot ());
-      m_parking.park_spaceship (parking_lot ());
-      m_parking.park_nasa_shuttle (parking_lot ());
-      m_parking.park_police_car (parking_lot ());
+        m_parking.park_jet_ski (lot, false, peer_watercraft);
+      m_parking.park_spaceship (lot);
+      m_parking.park_nasa_shuttle (lot);
       if (!beside)
         return;
-      session ().walker ().spawn (moppe::position (place + side * 1.8f),
-                                  unit_direction (heading));
+      session ().walker ().spawn (
+        place + quantity_cast<isq::position_vector> (along (side, 1.8f * u::m)),
+        heading);
       logic ().m_fp_eye = session ().walker ().eye_position ();
       m_opening.reaim (session (), surface ());
     }
@@ -190,15 +182,10 @@ namespace moppe {
       if (!met.empty ())
         make_room (met);
       for (const PeerChatEvent& ev : m_company.take_chats ()) {
-        DisplayColor col (0.24f, 0.72f, 0.44f);
-        const auto names = figure::colour_names ();
-        for (std::size_t c = 0; c < names.size (); ++c)
-          if (std::string_view (names[c]) == "jacket") {
-            col = figure::outfit_colour (c, ev.outfit);
-            break;
-          }
-        m_phone.receive_peer_message (
-          outfit_name (ev.outfit), col, ev.text, m_sky.sky ().clock);
+        m_phone.receive_peer_message (outfit_name (ev.outfit),
+                                      figure::jacket_colour (ev.outfit),
+                                      ev.text,
+                                      m_sky.sky ().clock);
       }
       m_company.follow (session (),
                         world,

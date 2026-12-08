@@ -427,6 +427,14 @@ namespace moppe::game::figure {
     return colours ()[colour];
   }
 
+  DisplayColor jacket_colour (Outfit outfit, DisplayColor fallback) {
+    const auto names = colour_names ();
+    for (std::size_t c = 0; c < names.size (); ++c)
+      if (std::string_view (names[c]) == "jacket")
+        return outfit_colour (c, outfit);
+    return fallback;
+  }
+
   void draw (render::DrawList& dl, const AvatarSkeleton& k, Outfit outfit) {
     const auto base_colours = colours ();
     const auto names = colour_names ();

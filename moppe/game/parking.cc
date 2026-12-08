@@ -946,8 +946,7 @@ namespace moppe::game {
     };
     position_t at = open_ground_clear_of_base (
       lot, seed, 3.2f * u::m, 0.7f * u::m, 55.0f * u::m);
-    for (meters_t r = 6.0f * u::m;
-         !apart_from_fleet (at) && r <= 60.0f * u::m;
+    for (meters_t r = 6.0f * u::m; !apart_from_fleet (at) && r <= 60.0f * u::m;
          r += 6.0f * u::m)
       for (int k = 0; k < 16; ++k) {
         const radians_t a =
@@ -1160,6 +1159,30 @@ namespace moppe::game {
           lot, moved (at, m_aside), 9.0f * u::m, 1.0f * u::m);
       orbiter.place (at, lot.base->depot.forward);
     }
+  }
+
+  void Parking::park_land_and_air (
+    const ParkingLot& lot,
+    std::span<const position_t> avoid_helicopters) const {
+    park_jeep (lot);
+    park_tractor (lot);
+    park_mountain_bike (lot);
+    park_long_john (lot);
+    park_helicopter (lot, avoid_helicopters);
+    park_caddy (lot);
+    park_snowmobile (lot);
+    park_fire_truck (lot);
+    park_pickup (lot);
+    park_harvester (lot);
+    park_rally_car (lot);
+    park_garbage_truck (lot);
+    park_timber_truck (lot);
+    park_x_wing (lot);
+    park_plane (lot);
+    park_monster_truck (lot);
+    park_ice_cream_truck (lot);
+    park_ufo (lot);
+    park_police_car (lot);
   }
 
   void Parking::fill_depot (const ParkingLot& lot) {

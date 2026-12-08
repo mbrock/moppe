@@ -10,12 +10,12 @@
       "escapes": 29
     },
     "Companion / multiplayer": {
-      "share": 84.4,
+      "share": 86.2,
       "files": 12,
-      "typed": 244,
-      "raw_float": 9,
-      "raw_vector": 36,
-      "escapes": 122
+      "typed": 250,
+      "raw_float": 8,
+      "raw_vector": 32,
+      "escapes": 120
     },
     "Developer tools & site": {
       "share": 69.4,
@@ -114,9 +114,9 @@
       "escapes": 1713
     },
     "Vehicles & on-foot body": {
-      "share": 87.2,
+      "share": 87.3,
       "files": 54,
-      "typed": 3112,
+      "typed": 3114,
       "raw_float": 113,
       "raw_vector": 342,
       "escapes": 1028

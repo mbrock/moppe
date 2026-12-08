@@ -6,15 +6,6 @@
 
 namespace moppe {
   namespace game {
-    namespace {
-      DisplayColor phone_jacket_colour (Outfit outfit) {
-        const auto names = figure::colour_names ();
-        for (std::size_t c = 0; c < names.size (); ++c)
-          if (std::string_view (names[c]) == "jacket")
-            return figure::outfit_colour (c, outfit);
-        return DisplayColor (0.24f, 0.72f, 0.44f);
-      }
-    }
     Surroundings MoppeGame::surroundings (const AnimalGround* animals) const {
       return {
         .world = &world (),
@@ -67,7 +58,7 @@ namespace moppe {
         m_wildfire.active_clusters (m_places.layout.period).size ());
       ctx.camping = st.m_camp.hung || hearth_laid (st.m_camp);
       ctx.multiplayer_online = m_company.link != nullptr;
-      ctx.self_jacket = phone_jacket_colour (m_company.outfit);
+      ctx.self_jacket = figure::jacket_colour (m_company.outfit);
       const plan_extent_t period = m_places.layout.period;
       ctx.dist_from_home = length (
         terrain::torus_offset (here, plan (m_home_base_position), period));
@@ -112,7 +103,7 @@ namespace moppe {
         ctx.peers.push_back (PhonePeerInfo {
           .player = peer.player,
           .name = outfit_name (peer.outfit),
-          .jacket = phone_jacket_colour (peer.outfit),
+          .jacket = figure::jacket_colour (peer.outfit),
           .doing = theirs.mode,
           .distance =
             length (terrain::torus_offset (here, plan (peer_pos), period)),
