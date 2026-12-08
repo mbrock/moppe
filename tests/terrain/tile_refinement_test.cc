@@ -574,4 +574,20 @@ MOPPE_TEST (fine_terrain_cache_streams_and_reloads) {
   const auto sampled_reloaded = cache.sample_height (probe);
   MOPPE_CHECK (sampled_reloaded.has_value ());
   MOPPE_CHECK (*sampled_reloaded == *sampled_a);
+
+  // Seam-wrap and non-finite coordinates must stay in bounds: negative
+  // epsilon near the fine-grid centroid offset (-3.75 m = -1.5 fine cells)
+  // can round fx to fine_w after floor-modulo; NaN/Inf must return nullopt.
+  const plan_position_t seam_probe =
+    plan_position (-3.75f * u::m - 1e-6f * u::m, 185.0f * u::m);
+  const auto sampled_seam = cache.sample_height (seam_probe);
+  MOPPE_CHECK (sampled_seam.has_value ());
+  MOPPE_CHECK (
+    std::isfinite (sampled_seam->delta_from_zero ().numerical_value_in (u::m)));
+  const plan_position_t nan_probe = plan_position (
+    std::numeric_limits<float>::quiet_NaN () * u::m, 185.0f * u::m);
+  MOPPE_CHECK (!cache.sample_height (nan_probe).has_value ());
+  MOPPE_CHECK (!cache.sample_normal (nan_probe).has_value ());
+  cache.update_focus (nan_probe);
+  MOPPE_CHECK (cache.sample_height (probe).has_value ());
 }

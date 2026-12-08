@@ -182,7 +182,8 @@ namespace {
         return SDL_GetGamepadButton (m_pad, b);
       };
       auto axis = [&] (SDL_GamepadAxis a) {
-        return float (SDL_GetGamepadAxis (m_pad, a)) / 32767.0f;
+        return std::clamp (
+          float (SDL_GetGamepadAxis (m_pad, a)) / 32767.0f, -1.0f, 1.0f);
       };
       moppe::platform::GamepadReading r;
       r.left_x =
@@ -254,9 +255,12 @@ moppe_touch_stick (float steer, float drive, int held) {
   touch_stick_held = held != 0;
   if (!touched_game)
     return;
+  auto unit = [] (float v) {
+    return std::isfinite (v) ? std::clamp (v, -1.0f, 1.0f) : 0.0f;
+  };
   ControlState state;
-  state.steer = steer * moppe::control_signal[mp_units::one];
-  state.drive = drive * moppe::control_signal[mp_units::one];
+  state.steer = unit (steer) * moppe::control_signal[mp_units::one];
+  state.drive = unit (drive) * moppe::control_signal[mp_units::one];
   touched_game->controls (state);
 }
 
@@ -319,8 +323,9 @@ namespace moppe::platform {
             drawn = cap / density;
         auto device = sdl::create_device (
           m_window,
-          std::uint32_t (std::lround (pixels_wide * drawn)),
-          std::uint32_t (std::lround (pixels_high * drawn)));
+          std::uint32_t (std::max<long> (1, std::lround (pixels_wide * drawn))),
+          std::uint32_t (
+            std::max<long> (1, std::lround (pixels_high * drawn))));
         // The device may choose its own drawable (the Xbox's is 4K behind a
         // 1080p window); the HUD's points follow the window, and resizes
         // keep the device's ratio to the window's pixels. A browser's
@@ -440,7 +445,8 @@ namespace moppe::platform {
 
       void remember_pointer (float x, float y) {
         const render::Viewport view = m_renderer->viewport_pixels ();
-        const float scale = m_renderer->scale_factor ();
+        const float raw_scale = m_renderer->scale_factor ();
+        const float scale = raw_scale > 0.0f ? raw_scale : 1.0f;
         m_pointer_x = display_points (x - float (view.x) / scale);
         m_pointer_y = display_points (y - float (view.y) / scale);
       }
@@ -473,8 +479,10 @@ namespace moppe::platform {
           if (event.window.data1 <= 0 || event.window.data2 <= 0)
             break;
           m_device->resize_surface (
-            std::uint32_t (std::lround (event.window.data1 * m_oversample)),
-            std::uint32_t (std::lround (event.window.data2 * m_oversample)));
+            std::uint32_t (std::max<long> (
+              1, std::lround (event.window.data1 * m_oversample))),
+            std::uint32_t (std::max<long> (
+              1, std::lround (event.window.data2 * m_oversample))));
           size_view ();
           m_game.resize (m_renderer->width_pts (), m_renderer->height_pts ());
           break;

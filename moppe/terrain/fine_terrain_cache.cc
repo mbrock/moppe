@@ -208,6 +208,9 @@ namespace moppe::terrain {
       quantity_cast<scale_factor> (x_of (at) / m_coarse_domain.spacing_x ());
     const scale_factor_t gz =
       quantity_cast<scale_factor> (z_of (at) / m_coarse_domain.spacing_z ());
+    if (!std::isfinite (gx.numerical_value_in (one)) ||
+        !std::isfinite (gz.numerical_value_in (one)))
+      return;
     const int cam_tx = wrap_tile (
       static_cast<int> (std::floor (gx.numerical_value_in (one) /
                                     static_cast<float> (tile_coarse))),
@@ -275,6 +278,9 @@ namespace moppe::terrain {
       quantity_cast<scale_factor> (x_of (at) / m_coarse_domain.spacing_x ());
     const scale_factor_t gz =
       quantity_cast<scale_factor> (z_of (at) / m_coarse_domain.spacing_z ());
+    if (!std::isfinite (gx.numerical_value_in (one)) ||
+        !std::isfinite (gz.numerical_value_in (one)))
+      return;
     const int cam_tx = wrap_tile (
       static_cast<int> (std::floor (gx.numerical_value_in (one) /
                                     static_cast<float> (tile_coarse))),
@@ -630,20 +636,33 @@ namespace moppe::terrain {
     const GridCoord centroid = 0.5 * (factor - 1) * scale_factor[one];
     GridCoord fx = gx * static_cast<double> (factor) + centroid;
     GridCoord fz = gz * static_cast<double> (factor) + centroid;
+    if (!std::isfinite (fx.numerical_value_in (one)) ||
+        !std::isfinite (fz.numerical_value_in (one)))
+      return std::nullopt;
     fx -= fine_w * std::floor ((fx / fine_w).numerical_value_in (one));
     fz -= fine_h * std::floor ((fz / fine_h).numerical_value_in (one));
-    const int x0 = static_cast<int> (std::floor (fx.numerical_value_in (one)));
-    const int z0 = static_cast<int> (std::floor (fz.numerical_value_in (one)));
-    const proportion_t tx_frac =
-      static_cast<float> (fx.numerical_value_in (one) -
-                          static_cast<double> (x0)) *
-      proportion[one];
-    const proportion_t tz_frac =
-      static_cast<float> (fz.numerical_value_in (one) -
-                          static_cast<double> (z0)) *
-      proportion[one];
+    if (fx >= fine_w || fx < 0.0 * scale_factor[one])
+      fx = 0.0 * scale_factor[one];
+    if (fz >= fine_h || fz < 0.0 * scale_factor[one])
+      fz = 0.0 * scale_factor[one];
     const int fw = static_cast<int> (coarse_domain.width () * factor);
     const int fh = static_cast<int> (coarse_domain.height () * factor);
+    const int x0 = wrap_index (
+      static_cast<int> (std::floor (fx.numerical_value_in (one))), fw);
+    const int z0 = wrap_index (
+      static_cast<int> (std::floor (fz.numerical_value_in (one))), fh);
+    const proportion_t tx_frac =
+      std::clamp (static_cast<float> (fx.numerical_value_in (one) -
+                                      static_cast<double> (x0)),
+                  0.0f,
+                  1.0f) *
+      proportion[one];
+    const proportion_t tz_frac =
+      std::clamp (static_cast<float> (fz.numerical_value_in (one) -
+                                      static_cast<double> (z0)),
+                  0.0f,
+                  1.0f) *
+      proportion[one];
     const int x1 = (x0 + 1) % fw;
     const int z1 = (z0 + 1) % fh;
 

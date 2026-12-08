@@ -14,6 +14,7 @@
 #endif
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <deque>
@@ -154,12 +155,15 @@ namespace moppe::platform {
         fs::path (cache_path ("assets")) / MOPPE_EMBEDDED_ASSETS_ID;
       const fs::path path = folder / relative;
       std::error_code error;
-      if (fs::file_size (path, error) == found->original_size)
+      if (const auto existing = fs::file_size (path, error);
+          !error && existing == found->original_size)
         return path.string ();
+      error.clear ();
       if (!fs::exists (folder, error))
         for (const fs::directory_entry& old :
              fs::directory_iterator (folder.parent_path (), error))
           fs::remove_all (old.path (), error);
+      error.clear ();
       fs::create_directories (path.parent_path (), error);
       // A name of this process's own, so two games starting at once each
       // write whole files.
@@ -170,12 +174,14 @@ namespace moppe::platform {
       std::ofstream out (partial, std::ios::binary);
       out.write (bytes.data (), static_cast<std::streamsize> (bytes.size ()));
       out.close ();
+      error.clear ();
       if (out)
         fs::rename (partial, path, error);
       if (!out || error) {
         fs::remove (partial, error);
         std::error_code check;
-        if (fs::file_size (path, check) == found->original_size)
+        if (const auto existing = fs::file_size (path, check);
+            !check && existing == found->original_size)
           return path.string ();
         return {};
       }
@@ -315,7 +321,9 @@ namespace moppe::platform {
                       nullptr,
                       const_cast<char* const*> (argv),
                       environ) == 0)
-      std::thread ([child] { waitpid (child, nullptr, 0); }).detach ();
+      std::thread ([child] {
+        while (waitpid (child, nullptr, 0) < 0 && errno == EINTR) {}
+      }).detach ();
 #endif
   }
 
