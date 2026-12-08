@@ -421,6 +421,52 @@ namespace moppe::mov {
     .slung_vane = 1.8f / pow<2> (u::s),
   };
 
+  // The police car: a heavy AWD estate on road tyres, with a long wheelbase,
+  // a firm police-pack suspension, and plenty of power for a pursuit.
+  // models/police_car.blend's measures.
+  inline const CarRig police_car_rig {
+    .wheel_radius = 0.345f * u::m,
+    .front_track = 0.80f * u::m,
+    .rear_track = 0.80f * u::m,
+    .axle = 1.45f * u::m,
+    .seat = displacement (Vec3 (0.38f, 0.12f, -0.30f)),
+    .chassis_mass = 1750.0f * u::kg,
+    .inertia = { 3600.0f * u::kg * u::m2,
+                 3900.0f * u::kg * u::m2,
+                 820.0f * u::kg * u::m2 },
+    .mass_centre = displacement (Vec3 (0.0f, 0.18f, 0.0f)),
+    .wheel_mass = 24.0f * u::kg,
+    .wheel_inertia = 1.6f * u::kg * u::m2,
+    .fast_wheels = true,
+    // The body below the glass and the long estate greenhouse.
+    .boxes = { { { spatial_extent_in_metres (Vec3 (0.92f, 0.30f, 2.45f)),
+                   displacement (Vec3 (0.0f, 0.28f, -0.03f)) },
+                 { spatial_extent_in_metres (Vec3 (0.68f, 0.26f, 1.45f)),
+                   displacement (Vec3 (0.0f, 0.84f, -0.55f)) } } },
+    .box_count = 2,
+    .sag = 0.08f * u::m,
+    .bump = 0.13f * u::m,
+    .sprung_damping_ratio = 0.50f * damping_ratio[one],
+    .tyre_friction = 1.22f * isq::static_friction_coefficient[one],
+    .rolling_resistance = 0.013f * isq::rolling_resistance_factor[one],
+    .engine_force = 19500.0f * u::N,
+    .engine_power = 235000.0f * u::W,
+    .front_drive = false,
+    .brake_force = 26000.0f * u::N,
+    .front_brake_share = 0.60f * proportion[one],
+    .reverse_speed = 9.0f * u::m / u::s,
+    .reverse_share = 0.62f * proportion[one],
+    .engine_brake_torque = 70.0f * u::N * u::m,
+    .parking_torque = 6800.0f * u::N * u::m,
+    .free_rev_torque = 55.0f * u::N * u::m,
+    .full_lock = 0.56f * u::rad,
+    .lock_fade_speed = 26.0f * u::m / u::s,
+    .air_drag = 0.0011f / u::m,
+    .water_drag = 1.6f / u::s,
+    .slung_damping = 1.4f / u::s,
+    .slung_vane = 1.8f / pow<2> (u::s),
+  };
+
   // A car as a Box3D assemblage like the rigid bike: a chassis of boxes on
   // four sphere wheels, each on a wheel joint that springs it, spins it
   // for the engine and the brakes, and, at the front, steers it. It

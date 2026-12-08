@@ -2,6 +2,7 @@
 #include <moppe/game/harvester_model.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/pickup_model.hh>
+#include <moppe/game/police_car_model.hh>
 #include <moppe/game/rally_car_model.hh>
 #include <moppe/mov/car.hh>
 #include <moppe/mov/trunk_field.hh>
@@ -399,6 +400,41 @@ MOPPE_TEST (the_rally_car_matches_model_and_accelerates_in_awd) {
   rally.set_turn (0.7f * control_signal[one]);
   caddy_test_run (rally, 1.2f);
   MOPPE_CHECK (direction_value (rally.forward ())[0] < -0.35f);
+}
+
+MOPPE_TEST (the_police_car_matches_its_model_and_drives_level) {
+  namespace m = game::police_car_model;
+  const mov::CarRig& rig = mov::police_car_rig;
+  MOPPE_CHECK_NEAR (m::wheel_fl[0], meters_value (rig.front_track), 1e-4f);
+  MOPPE_CHECK_NEAR (m::wheel_fl[2], meters_value (rig.axle), 1e-4f);
+  MOPPE_CHECK_NEAR (m::wheel_rr[0], -meters_value (rig.rear_track), 1e-4f);
+  MOPPE_CHECK_NEAR (m::wheel_rr[2], -meters_value (rig.axle), 1e-4f);
+  for (int i = 0; i < 3; ++i)
+    MOPPE_CHECK_NEAR (m::seat_driver[i],
+                      displacement_value (rig.seat)[i],
+                      1e-4f);
+  MOPPE_CHECK_NEAR (m::seat_passenger[0],
+                    displacement_value (rig.passenger_seat ())[0],
+                    1e-4f);
+
+  const map::SurfaceGeometry ground =
+    caddy_test_ground ([] (float, float) { return 10.0f; });
+  mov::Car car (ground, rig);
+  car.place (position (Vec3 (100, 0, 100)), unit_direction (Vec3 (0, 0, 1)));
+  caddy_test_run (car, 4.0f);
+  MOPPE_CHECK (car.asleep ());
+  MOPPE_CHECK_NEAR (position_value (car.position ())[1],
+                    10.0f + meters_value (rig.wheel_radius),
+                    0.06f);
+
+  car.set_parked (false);
+  car.set_drive (1.0f * control_signal[one]);
+  caddy_test_run (car, 2.5f);
+  MOPPE_CHECK (length (velocity_value (car.velocity ())) > 16.0f);
+  MOPPE_CHECK (direction_value (car.up ())[1] > 0.98f);
+  car.set_turn (0.7f * control_signal[one]);
+  caddy_test_run (car, 1.2f);
+  MOPPE_CHECK (direction_value (car.forward ())[0] < -0.35f);
 }
 
 MOPPE_TEST (trunk_field_removes_felled_tree_collider_cleanly) {

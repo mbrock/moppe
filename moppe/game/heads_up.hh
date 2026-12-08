@@ -137,7 +137,7 @@ namespace moppe::game {
                              points_t width,
                              points_t height,
                              const char* name,
-                             unsigned who,
+                             std::uint64_t who,
                              const position_t& at,
                              meters_t near,
                              meters_t far,

@@ -275,6 +275,7 @@ namespace moppe::game {
               session.logic ().m_doing != Doing::driving (Machine::pickup) &&
               session.logic ().m_doing != Doing::driving (Machine::harvester) &&
               session.logic ().m_doing != Doing::driving (Machine::rally_car) &&
+              session.logic ().m_doing != Doing::driving (Machine::police_car) &&
               session.logic ().m_doing !=
                 Doing::driving (Machine::garbage_truck) &&
               session.logic ().m_doing !=

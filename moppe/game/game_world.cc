@@ -574,6 +574,7 @@ namespace moppe {
         m_parking.park_monster_truck (parking_lot ());
         m_parking.park_ice_cream_truck (parking_lot ());
         m_parking.park_ufo (parking_lot ());
+        m_parking.park_police_car (parking_lot ());
       }
       m_water_cannon.clear ();
       m_fire_hose.clear ();

@@ -21,6 +21,7 @@
 #include <moppe/game/mountain_bike_model.hh>
 #include <moppe/game/pickup_model.hh>
 #include <moppe/game/pig_model.hh>
+#include <moppe/game/police_car_model.hh>
 #include <moppe/game/rally_car_model.hh>
 #include <moppe/game/reindeer_model.hh>
 #include <moppe/game/roe_deer_model.hh>
@@ -122,7 +123,7 @@ MOPPE_TEST (boat_hull_loads_compressed_bundles_and_weathered_film) {
 }
 
 MOPPE_TEST (every_exported_model_loads_from_its_compressed_arrow_bundles) {
-  const std::array<const game::model_mesh::Mesh*, 29> samples {
+  const std::array<const game::model_mesh::Mesh*, 30> samples {
     &game::bike_model::chassis,
     &game::boat_model::hull,
     &game::bus_model::body,
@@ -144,6 +145,7 @@ MOPPE_TEST (every_exported_model_loads_from_its_compressed_arrow_bundles) {
     &game::mountain_bike_model::frame,
     &game::pickup_model::body,
     &game::pig_model::body,
+    &game::police_car_model::body,
     &game::rally_car_model::body,
     &game::reindeer_model::body,
     &game::roe_deer_model::body,

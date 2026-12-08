@@ -313,6 +313,8 @@ namespace moppe::game {
         return "Forest Machine";
       case Machine::rally_car:
         return "Rally Car";
+      case Machine::police_car:
+        return "Police Car";
       case Machine::bike:
         return "Trail Bike";
       case Machine::jeep:

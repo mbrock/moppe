@@ -819,7 +819,8 @@ namespace moppe::game {
                                  Machine::helicopter };
     constexpr std::array rear { Machine::jet_ski,    Machine::boat,
                                 Machine::jeep,       Machine::snowmobile,
-                                Machine::tractor,    Machine::ice_cream_truck,
+                                Machine::tractor,    Machine::police_car,
+                                Machine::ice_cream_truck,
                                 Machine::fire_truck, Machine::timber_truck,
                                 Machine::ufo,        Machine::plane };
     auto& depot = plan.depot;

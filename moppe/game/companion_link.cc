@@ -77,6 +77,10 @@ namespace moppe::game {
         return a.lights_on != b.lights_on || a.turbo != b.turbo;
       }
 
+      bool equip_changed (const PoliceCarEquip& a, const PoliceCarEquip& b) {
+        return a.lights_on != b.lights_on || a.beacons != b.beacons;
+      }
+
       bool customization_equal (const PlayerCustomization& a,
                                 const PlayerCustomization& b) {
         if (!(a.avatar == b.avatar))
@@ -266,6 +270,9 @@ namespace moppe::game {
       if (link_impl::equip_changed (snapshot.equip.rally_car,
                                     last_sent_equip.rally_car))
         mask |= (1u << static_cast<unsigned> (Machine::rally_car));
+      if (link_impl::equip_changed (snapshot.equip.police_car,
+                                    last_sent_equip.police_car))
+        mask |= (1u << static_cast<unsigned> (Machine::police_car));
       // Always refresh two parked machines round-robin so every machine
       // stays fresh across packet loss within ~0.16 s.
       for (int step = 0; step < 2; ++step) {
@@ -456,7 +463,7 @@ namespace moppe::game {
     // felled trees, equipment, and customization.
     if (chosen_mask == all_machines_mask) {
       constexpr std::uint32_t part_a = 0x007Fu;
-      constexpr std::uint32_t part_b = 0x3F80u;
+      constexpr std::uint32_t part_b = 0xFF80u;
       constexpr std::uint32_t part_c = all_machines_mask & ~(part_a | part_b);
       CompanionSnapshot first = snapshot;
       first.sequence = state.sequence++;

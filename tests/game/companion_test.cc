@@ -1464,7 +1464,7 @@ MOPPE_TEST (all_synced_payloads_round_trip_and_mtu_budget) {
   // chunks under realistic gameplay (mutually exclusive modes/tools cleared,
   // full rolling picks/felled/wildfire windows + equipment + customization).
   constexpr std::uint32_t part_a = 0x007Fu;
-  constexpr std::uint32_t part_b = 0x3F80u;
+  constexpr std::uint32_t part_b = 0xFF80u;
   constexpr std::uint32_t part_c = all_machines_mask & ~(part_a | part_b);
   CompanionSnapshot playable = full;
   playable.glider.reset ();

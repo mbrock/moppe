@@ -730,6 +730,7 @@ namespace moppe::game {
            lot.session.pickup ().position (),
            lot.session.harvester ().position (),
            lot.session.rally_car ().position (),
+           lot.session.police_car ().position (),
            lot.session.garbage_truck ().position (),
            lot.session.timber_truck ().position (),
            lot.session.x_wing ().position (),
@@ -918,6 +919,54 @@ namespace moppe::game {
       lot, seed, 3.0f * u::m, 0.7f * u::m, 55.0f * u::m);
     lot.session.rally_car ().place (at, facing);
     report_parked (lot, "rally car", at, "staged at the trailhead");
+  }
+
+  void Parking::park_police_car (const ParkingLot& lot) const {
+    const auto [heading, side] = bike_frame (lot);
+    lot.session.police_car ().set_trunks (&lot.trunks);
+    const direction_t facing = toward (heading, side, 0.35f);
+    const position_t seed =
+      moved (moved (moved (lot.session.bike ().position (),
+                           along (side, -10.0f * u::m)),
+                    along (heading, 6.0f * u::m)),
+             m_aside);
+    // The trailhead is crowded with the fleet: keep a car's length from
+    // every other machine as well as from the base.
+    const auto apart_from_fleet = [&lot] (const position_t& p) {
+      for (int i = 0; i < machine_count; ++i) {
+        const Machine m = static_cast<Machine> (i);
+        if (m == Machine::police_car)
+          continue;
+        const plan_displacement_t d =
+          plan (lot.session.machine_body (m).position) - plan (p);
+        if (dot (d, d) < (6.0f * u::m) * (6.0f * u::m))
+          return false;
+      }
+      return true;
+    };
+    position_t at = open_ground_clear_of_base (
+      lot, seed, 3.2f * u::m, 0.7f * u::m, 55.0f * u::m);
+    for (meters_t r = 6.0f * u::m;
+         !apart_from_fleet (at) && r <= 60.0f * u::m;
+         r += 6.0f * u::m)
+      for (int k = 0; k < 16; ++k) {
+        const radians_t a =
+          (6.2831853f * static_cast<float> (k) / 16.0f) * u::rad;
+        const position_t cand = moved (
+          seed,
+          along (unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a))),
+                 r));
+        if (!apart_from_fleet (cand) ||
+            !lot.ground.open (plan (cand), 3.2f * u::m, 0.7f * u::m) ||
+            (lot.base &&
+             !clear_of_trailhead_base (*lot.base, cand, 5.7f * u::m)))
+          continue;
+        at = terrain::at_elevation (plan (cand),
+                                    lot.ground.elevation (plan (cand)));
+        break;
+      }
+    lot.session.police_car ().place (at, facing);
+    report_parked (lot, "police car", at, "on patrol at the trailhead");
   }
 
   void Parking::park_garbage_truck (const ParkingLot& lot) const {

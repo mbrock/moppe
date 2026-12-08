@@ -236,6 +236,8 @@ namespace moppe::game {
           on = w.session.logic ().m_equip.garbage_truck.lights_on;
         else if (a.machine == Machine::timber_truck)
           on = w.session.logic ().m_equip.timber_truck.lights_on;
+        else if (a.machine == Machine::police_car)
+          on = w.session.logic ().m_equip.police_car.lights_on;
         return same (on ? "Lights off" : "Lights on");
       }
       case Verb::harvester_cut:
@@ -277,6 +279,10 @@ namespace moppe::game {
         return same (w.session.logic ().m_equip.nasa_shuttle.bay_doors_open
                        ? "Close payload bay"
                        : "Open payload bay");
+      case Verb::police_beacons:
+        return same (w.session.logic ().m_equip.police_car.beacons
+                       ? "Blue lights off"
+                       : "Blue lights on");
       case Verb::haul:
         // The boat and the jet ski are dragged the other way, back into
         // the water.
@@ -434,6 +440,16 @@ namespace moppe::game {
       m_prompts.keyed =
         "Hold for sky smoke  (Space: climb, Shift: descend, R: lights)";
       m_prompts.unkeyed = "Sky smoke";
+      state.prompt_key = Button::use;
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if (!state.prompt_keyed &&
+               w.session.logic ().m_doing ==
+                 Doing::driving (Machine::police_car)) {
+      const bool on = w.session.logic ().m_equip.police_car.beacons;
+      m_prompts.keyed =
+        on ? "Blue lights off  (R: headlights)" : "Blue lights  (R: headlights)";
+      m_prompts.unkeyed = on ? "Blue lights off" : "Blue lights";
       state.prompt_key = Button::use;
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
@@ -900,7 +916,7 @@ namespace moppe::game {
                              points_t width,
                              points_t height,
                              const char* name,
-                             unsigned who,
+                             std::uint64_t who,
                              const position_t& at,
                              meters_t near,
                              meters_t far,
@@ -1409,6 +1425,11 @@ namespace moppe::game {
                    w.session.fleet ().rally_car.position (),
                    DisplayColor (0.08f, 0.30f, 0.82f),
                    "rally car");
+    if (mode != Doing::driving (Machine::police_car))
+      add_vehicle (Mark::Kind::Jeep,
+                   w.session.fleet ().police_car.position (),
+                   DisplayColor (0.10f, 0.26f, 0.78f),
+                   "police car");
     if (mode != Doing::driving (Machine::garbage_truck))
       add_vehicle (Mark::Kind::Jeep,
                    w.session.fleet ().garbage_truck.position (),

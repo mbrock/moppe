@@ -34,10 +34,11 @@ namespace moppe::game {
     ice_cream_truck,
     ufo,
     spaceship,
-    nasa_shuttle
+    nasa_shuttle,
+    police_car
   };
   inline constexpr int machine_count =
-    static_cast<int> (Machine::nasa_shuttle) + 1;
+    static_cast<int> (Machine::police_car) + 1;
 
   // One of a machine's spheres, in its frame: x to the left, y up, z
   // forward, from the point its position() names.

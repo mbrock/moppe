@@ -77,6 +77,7 @@ namespace moppe::game {
       ufo_beam,
       shuttle_burn,
       shuttle_bay,
+      police_beacons,
       haul,
       ride_along,
       take,

@@ -8,6 +8,7 @@
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/parachute_render.hh>
 #include <moppe/game/pogo_render.hh>
+#include <moppe/game/police_car_render.hh>
 #include <moppe/game/rally_car_render.hh>
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/vehicle_render.hh>
@@ -174,6 +175,11 @@ namespace moppe::game {
                                  player.equip->rally_car,
                                  frame.camera.position,
                                  frame.lighting.time);
+        render_police_car_lights (r,
+                                  player.fleet->police_car,
+                                  player.equip->police_car,
+                                  frame.camera.position,
+                                  frame.lighting.time);
         render_garbage_truck_beacons (r,
                                       player.fleet->garbage_truck,
                                       player.equip->garbage_truck,

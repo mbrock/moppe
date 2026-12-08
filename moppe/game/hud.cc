@@ -472,6 +472,20 @@ namespace moppe {
           wheel (-7.2f, -2.8f, 3.1f, 1.7f);
           wheel (7.2f, -2.8f, 3.1f, 1.7f);
           break;
+        case Mark::PoliceCar:
+          // A long estate: sloped bonnet, raked windshield, the roof run
+          // straight back to an upright tailgate, and the light bar on top.
+          polygon ({ { -12.5f, -1 },
+                     { 12.5f, -1 },
+                     { 12.5f, 2.6f },
+                     { 5.5f, 3.6f },
+                     { 2.5f, 7.0f },
+                     { -11.5f, 7.0f },
+                     { -12.5f, 4.0f } });
+          stroke ({ -5.5f, 8.2f }, { -1.5f, 8.2f }, 1.8f);
+          wheel (-7.6f, -2.8f, 3.1f, 1.7f);
+          wheel (7.6f, -2.8f, 3.1f, 1.7f);
+          break;
         case Mark::GarbageTruck:
           // Forward cab + tall compactor box + sloped rear hopper.
           polygon ({ { -12, -1 },
@@ -745,13 +759,13 @@ namespace moppe {
     std::vector<unsigned>
     group_waymarks (std::span<const HudState::Waymark> marks,
                     const std::function<HudBox (unsigned)>& box,
-                    std::span<const unsigned> before) {
+                    std::span<const std::uint64_t> before) {
       std::vector<unsigned> groups;
       for (unsigned i = 0; i < marks.size () && i < 32; ++i)
         if (marks[i].alpha > unseen)
           groups.push_back (1u << i);
       const auto who = [&] (unsigned group) {
-        unsigned members = 0;
+        std::uint64_t members = 0;
         for (unsigned i = 0; i < marks.size (); ++i)
           if (group & (1u << i))
             members |= marks[i].who;
@@ -760,9 +774,9 @@ namespace moppe {
       // A gap that closes to a few points joins two markers; once
       // joined, they part only when a wider one opens.
       const auto gap = [&] (unsigned a, unsigned b) {
-        const unsigned p = who (a), q = who (b);
+        const std::uint64_t p = who (a), q = who (b);
         return std::ranges::any_of (
-                 before, [&] (unsigned g) { return (g & p) && (g & q); })
+                 before, [&] (std::uint64_t g) { return (g & p) && (g & q); })
                  ? 30.0f * u::pt
                  : 6.0f * u::pt;
       };
@@ -1570,22 +1584,22 @@ namespace moppe {
 
       // Group them, and fade each group's marker in and the markers of
       // groups that have come apart (or together) out.
-      std::vector<unsigned> before;
+      std::vector<std::uint64_t> before;
       for (const Marker& marker : m_markers)
         if (marker.live)
           before.push_back (marker.who);
       const auto who = [&] (unsigned group) {
-        unsigned members = 0;
+        std::uint64_t members = 0;
         for (unsigned i = 0; i < marks.size (); ++i)
           if (group & (1u << i))
             members |= marks[i].who;
         return members;
       };
-      std::vector<unsigned> live;
+      std::vector<std::uint64_t> live;
       for (unsigned group : group_waymarks (
              marks, [&] (unsigned g) { return arrange (g).box; }, before))
         live.push_back (who (group));
-      for (unsigned members : live)
+      for (std::uint64_t members : live)
         if (std::ranges::none_of (
               m_markers, [&] (const Marker& m) { return m.who == members; })) {
           // A group that has gained or lost a member takes over the

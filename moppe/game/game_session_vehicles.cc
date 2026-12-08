@@ -731,6 +731,17 @@ namespace moppe::game {
             ground.dust_color);
       }
       rally.update (dt, level_at (rally.position ()));
+      auto& police = session.fleet ().police_car;
+      const bool driving_police =
+        logic.m_doing == Doing::driving (Machine::police_car);
+      police.set_trunks (trunks);
+      police.set_parked (!driving_police && !hauled (Machine::police_car));
+      police.set_slung (logic.m_sling.hooked &&
+                        logic.m_sling.load == Machine::police_car);
+      if (driving_police)
+        logic.m_odometer += length (velocity_value (police.velocity ())) *
+                            seconds_value (elapsed) * u::m;
+      police.update (dt, level_at (police.position ()));
       auto& garbage = session.fleet ().garbage_truck;
       const bool driving_garbage =
         logic.m_doing == Doing::driving (Machine::garbage_truck);

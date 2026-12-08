@@ -219,6 +219,7 @@ namespace moppe::game {
         return 18.5f * u::m;
       case Machine::pickup:
       case Machine::rally_car:
+      case Machine::police_car:
       case Machine::jeep:
       case Machine::caddy:
         return 6.4f * u::m;
@@ -249,6 +250,7 @@ namespace moppe::game {
         return 5.8f * u::m;
       case Machine::pickup:
       case Machine::rally_car:
+      case Machine::police_car:
       case Machine::jeep:
       case Machine::caddy:
         return 2.5f * u::m;

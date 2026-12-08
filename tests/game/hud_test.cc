@@ -22,7 +22,7 @@ static_assert (addable<points_t, decltype (display_points (1.0f))>);
 namespace {
   using Mark = game::HudState::Waymark;
 
-  Mark at (unsigned who, float x, float y, bool in_view = true) {
+  Mark at (std::uint64_t who, float x, float y, bool in_view = true) {
     Mark mark;
     mark.who = who;
     mark.x = x * u::pt;
@@ -36,7 +36,7 @@ namespace {
   // and 30 wider for each further member, as a group's block widens
   // with what it lists.
   std::vector<unsigned> grouped (const std::vector<Mark>& marks,
-                                 std::vector<unsigned> before = {}) {
+                                 std::vector<std::uint64_t> before = {}) {
     auto groups = game::group_waymarks (
       marks,
       [&] (unsigned group) {

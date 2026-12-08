@@ -17,7 +17,7 @@ namespace moppe::game {
 
       // "MOPC", then the version of everything after it.
       constexpr std::uint32_t wire_magic = 0x43504f4dU;
-      constexpr std::uint8_t wire_version = 31;
+      constexpr std::uint8_t wire_version = 32;
 
       constexpr std::uint32_t has_glider = 1u << 0;
       constexpr std::uint32_t has_walker = 1u << 1;
@@ -131,6 +131,8 @@ namespace moppe::game {
         Doing::riding_along (Machine::spaceship),
         Doing::driving (Machine::nasa_shuttle),
         Doing::riding_along (Machine::nasa_shuttle),
+        Doing::driving (Machine::police_car),
+        Doing::riding_along (Machine::police_car),
       };
 
       std::uint8_t doing_byte (Doing doing) {
@@ -514,6 +516,10 @@ namespace moppe::game {
           io.clamped (ns.gear_down, unit_lo, unit_hi);
           io.clamped (ns.throttle, unit_lo, unit_hi);
           io.clamped (ns.speedbrake, unit_lo, unit_hi);
+        }
+        if (mask & (1u << static_cast<unsigned> (Machine::police_car))) {
+          auto& pc = equip.police_car;
+          io.bit_flags (pc.lights_on, pc.beacons);
         }
       }
 

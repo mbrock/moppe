@@ -16,6 +16,7 @@
 #include <moppe/terrain/torus.hh>
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -159,7 +160,7 @@ namespace moppe {
       struct Waymark {
         // Who it is: one bit each, so that a group is a set of them that
         // stays the same from frame to frame.
-        enum Who : unsigned {
+        enum Who : std::uint64_t {
           Bike = 1u << static_cast<unsigned> (Machine::bike),
           Jeep = 1u << static_cast<unsigned> (Machine::jeep),
           Tractor = 1u << static_cast<unsigned> (Machine::tractor),
@@ -184,26 +185,27 @@ namespace moppe {
           Spaceship = 1u << static_cast<unsigned> (Machine::spaceship),
           Ufo = 1u << static_cast<unsigned> (Machine::ufo),
           NasaShuttle = 1u << static_cast<unsigned> (Machine::nasa_shuttle),
-          Vehicles = (1u << machine_count) - 1,
-          CompanionBase = 1u << machine_count,
-          CompanionMask = ((1u << max_companions) - 1u) << machine_count,
+          PoliceCar = 1u << static_cast<unsigned> (Machine::police_car),
+          Vehicles = (1ull << machine_count) - 1,
+          CompanionBase = 1ull << machine_count,
+          CompanionMask = ((1ull << max_companions) - 1u) << machine_count,
           Companion = CompanionBase,
-          Place = 1u << (machine_count + max_companions),
-          Wildfire = 1u << (machine_count + max_companions + 1),
+          Place = 1ull << (machine_count + max_companions),
+          Wildfire = 1ull << (machine_count + max_companions + 1),
         };
         // The bit a machine's mark is.
         static constexpr unsigned of (Machine machine) noexcept {
           return 1u << static_cast<unsigned> (machine);
         }
         // The bit the `slot`-th companion's mark is.
-        static constexpr unsigned companion (std::size_t slot) noexcept {
+        static constexpr std::uint64_t companion (std::size_t slot) noexcept {
           return CompanionBase
                  << (slot < max_companions ? slot : max_companions - 1);
         }
-        unsigned who = 0;
+        std::uint64_t who = 0;
         // The machine's silhouette, if it is one.
         unsigned vehicles () const noexcept {
-          return who & Vehicles;
+          return static_cast<unsigned> (who & Vehicles);
         }
         // If this is a companion driving a machine, that machine's bit.
         unsigned riding = 0;
@@ -292,7 +294,7 @@ namespace moppe {
     std::vector<unsigned>
     group_waymarks (std::span<const HudState::Waymark> marks,
                     const std::function<HudBox (unsigned)>& box,
-                    std::span<const unsigned> before);
+                    std::span<const std::uint64_t> before);
 
     // The overlay keeps out of the way of the landscape.  In ordinary play
     // it is a single quiet speedometer -- a hairline arc with a riding
@@ -528,7 +530,7 @@ namespace moppe {
       // no longer drawn fade away, so that a group opens out or closes
       // up by crossing over rather than in a jump.
       struct Marker {
-        unsigned who;
+        std::uint64_t who;
         opacity_t alpha;
         bool live; // grouped so in the last frame
       };

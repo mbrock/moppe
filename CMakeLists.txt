@@ -638,6 +638,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/harvester_render.cc
   moppe/game/pickup_render.cc
   moppe/game/rally_car_render.cc
+  moppe/game/police_car_render.cc
   moppe/game/work_trucks_render.cc
   moppe/game/aircraft_render.cc
   moppe/game/nasa_shuttle_render.cc

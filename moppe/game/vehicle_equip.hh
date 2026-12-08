@@ -212,6 +212,13 @@ namespace moppe::game {
     std::vector<ShuttlePlumePuff> plume;
   };
 
+  // The police car's blue lights (blåljus: the roof bar and the grille
+  // strobes) and its headlights.
+  struct PoliceCarEquip {
+    bool lights_on = true;
+    bool beacons = false;
+  };
+
   // All mutable per-fleet equipment state carried alongside FleetPoses.
   struct FleetEquip {
     FireTruckEquip fire_truck {};
@@ -225,6 +232,7 @@ namespace moppe::game {
     IceCreamTruckEquip ice_cream_truck {};
     UfoEquip ufo {};
     NasaShuttleEquip nasa_shuttle {};
+    PoliceCarEquip police_car {};
   };
 }
 

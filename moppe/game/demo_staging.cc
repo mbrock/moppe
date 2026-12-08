@@ -275,6 +275,11 @@ namespace moppe::game {
       logic.m_equip.rally_car.lights_on = true;
       logic.m_equip.rally_car.turbo = true;
       logic.m_cam_mode = CAM_CHASE;
+    } else if (demo == "police_car") {
+      session.set_mode (Doing::driving (Machine::police_car));
+      logic.m_equip.police_car.lights_on = true;
+      logic.m_equip.police_car.beacons = true;
+      logic.m_cam_mode = CAM_CHASE;
     } else if (demo == "garbage_truck") {
       session.set_mode (Doing::driving (Machine::garbage_truck));
       logic.m_equip.garbage_truck.lights_on = true;

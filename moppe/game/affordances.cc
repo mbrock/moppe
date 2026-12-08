@@ -320,6 +320,16 @@ namespace moppe::game {
                             .prompted = false,
                             .machine = Machine::plane });
         }
+        if (doing == Doing::driving (Machine::police_car)) {
+          list.push_back ({ .verb = Verb::police_beacons,
+                            .button = Button::use,
+                            .prompted = false,
+                            .machine = Machine::police_car });
+          list.push_back ({ .verb = Verb::toggle_lights,
+                            .button = Button::hammock,
+                            .prompted = false,
+                            .machine = Machine::police_car });
+        }
         if (doing == Doing::driving (Machine::monster_truck)) {
           list.push_back ({ .verb = Verb::monster_nitro,
                             .button = Button::use,
@@ -598,6 +608,10 @@ namespace moppe::game {
       session.logic ().m_equip.nasa_shuttle.bay_doors_open =
         !session.logic ().m_equip.nasa_shuttle.bay_doors_open;
       return;
+    case Verb::police_beacons:
+      session.logic ().m_equip.police_car.beacons =
+        !session.logic ().m_equip.police_car.beacons;
+      return;
     case Verb::toggle_lights:
       switch (a.machine) {
       case Machine::fire_truck:
@@ -635,6 +649,10 @@ namespace moppe::game {
       case Machine::ufo:
         session.logic ().m_equip.ufo.lights_on =
           !session.logic ().m_equip.ufo.lights_on;
+        return;
+      case Machine::police_car:
+        session.logic ().m_equip.police_car.lights_on =
+          !session.logic ().m_equip.police_car.lights_on;
         return;
       default:
         return;

@@ -10,6 +10,7 @@
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/mountain_bike_render.hh>
 #include <moppe/game/pickup_render.hh>
+#include <moppe/game/police_car_render.hh>
 #include <moppe/game/rally_car_render.hh>
 #include <moppe/game/spaceship_model.hh>
 #include <moppe/game/special_vehicles_render.hh>
@@ -25,7 +26,7 @@ namespace moppe::game {
       constexpr std::uint64_t local_motion_bases[machine_count] = {
         0x1000, 0x5000, 0xA000, 0xC000, 0x8000, 0xD000, 0xF000, 0xD100,
         0xD200, 0xD300, 0xD400, 0xD500, 0xD600, 0xD700, 0xD800, 0xD900,
-        0xDA00, 0xDB00, 0xDC00, 0xDD00, 0xDE00, 0xDF00, 0xE000,
+        0xDA00, 0xDB00, 0xDC00, 0xDD00, 0xDE00, 0xDF00, 0xE000, 0xE100,
       };
 
       std::uint64_t motion_base_for (std::uint32_t owner_slot, std::size_t i) {
@@ -93,6 +94,8 @@ namespace moppe::game {
           render_pickup (s.r, s.dl, pose, riders, base);
         else if (machine == Machine::rally_car)
           render_rally_car (s, pose, who, base);
+        else if (machine == Machine::police_car)
+          render_police_car (s, pose, who, base);
         else if (machine == Machine::garbage_truck) {
           static const GarbageTruckEquip parked_equip { .lights_on = false };
           render_garbage_truck (s,

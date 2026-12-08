@@ -103,6 +103,7 @@ namespace moppe::game {
             mode == Doing::driving (Machine::pickup) ||
             mode == Doing::driving (Machine::harvester) ||
             mode == Doing::driving (Machine::rally_car) ||
+            mode == Doing::driving (Machine::police_car) ||
             mode == Doing::driving (Machine::garbage_truck) ||
             mode == Doing::driving (Machine::timber_truck)))
         return none;
@@ -510,6 +511,7 @@ namespace moppe::game {
           .spaceship = mov::Helicopter (surface),
           .nasa_shuttle =
             mov::Helicopter (surface, mov::FlightProfile::nasa_shuttle),
+          .police_car = mov::Car (surface, mov::police_car_rig),
         },
         m_glider (surface), m_parachute (surface),
         m_camera (18 * u::deg, 6.5f * u::m) {}

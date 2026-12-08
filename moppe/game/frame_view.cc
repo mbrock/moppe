@@ -740,6 +740,7 @@ namespace moppe::game {
         ramp = { 42.0f, 105.0f, 0.68f };
         break;
       case Machine::rally_car:
+      case Machine::police_car:
         ramp = { 48.0f, 130.0f, 0.82f };
         break;
       case Machine::tractor:

@@ -109,6 +109,11 @@ namespace moppe::game {
         { local (0.0f, 0.42f, 0.0f), 0.92f * u::m },
         { local (0.0f, 0.32f, -1.35f), 0.88f * u::m },
       };
+      const Bumper police_car_bumpers[] = {
+        { local (0.0f, 0.32f, 1.55f), 0.92f * u::m },
+        { local (0.0f, 0.50f, 0.0f), 0.98f * u::m },
+        { local (0.0f, 0.42f, -1.60f), 0.94f * u::m },
+      };
     }
   }
 
@@ -864,6 +869,39 @@ namespace moppe::game {
         .capture_camera = { .aim_height = 2.4f * u::m,
                             .distance = 21.0f * u::m,
                             .eye_lift = 3.2f * u::m } },
+      { .name = "the police car",
+        .take = "Drive the police car",
+        .at_hand = "Police car within reach",
+        .leave = "Step out",
+        .thumb = "Handbrake",
+        .reach = 4.6f * u::m,
+        .step_out = local (1.6f, 0.1f, -0.2f),
+        .view = { .eye = local (0.0f, 0.66f, 0.04f),
+                  .pivot_height = 1.25f * u::m,
+                  .distance = 8.0f * u::m,
+                  .nearest = 3.4f * u::m,
+                  .elevation = 14.5f * u::deg },
+        .passenger_seat = mov::police_car_rig.passenger_seat (),
+        .undergrowth_parting = 1.95f * u::m,
+        .shadow_radius = 3.5f * u::m,
+        .mark_height = 2.1f * u::m,
+        .driver_mark = 1.9f * u::m,
+        .bumpers = police_car_bumpers,
+        .centre = local (0.0f, 0.18f, 0.0f),
+        .front_tie = local (0.0f, 0.0f, 2.44f),
+        .back_tie = local (0.0f, 0.0f, -2.50f),
+        .ring = local (0.0f, 2.7f, 0.0f),
+        .legs = { local (0.84f, 0.56f, 1.70f),
+                  local (-0.84f, 0.56f, 1.70f),
+                  local (0.84f, 0.58f, -1.80f),
+                  local (-0.84f, 0.58f, -1.80f) },
+        .snow = { .track_half_width = mov::police_car_rig.rear_track,
+                  .rut_width = 0.16f * u::m,
+                  .rut_depth = 0.11f * u::m,
+                  .rear_axle_z = -1.45f * u::m,
+                  .tail_z = -2.20f * u::m },
+        .capture_camera = { .aim_height = 0.7f * u::m,
+                            .distance = 7.2f * u::m } },
     };
     return kinds[static_cast<int> (machine)];
   }
