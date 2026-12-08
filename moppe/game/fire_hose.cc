@@ -132,6 +132,8 @@ namespace moppe::game {
       reset_chain (reel_anchor, nozzle_tail, ground);
       return;
     }
+    if (dt <= 0.0f * u::s)
+      return;
     const seconds_t step_dt = std::clamp (dt, 0.001f * u::s, 0.033f * u::s);
     const scale_factor_t dt_s = seconds_value (step_dt) * scale_factor[one];
 
@@ -322,49 +324,59 @@ namespace moppe::game {
       }
     }
 
-    for (std::size_t i = 0; i + 1 < node_count; ++i) {
-      const position_t& p0 = smooth[i];
-      const position_t& p1 = smooth[i + 1];
+    std::array<scale_factor_t, sides> cos_ring {};
+    std::array<scale_factor_t, sides> sin_ring {};
+    for (int s = 0; s < sides; ++s) {
+      const radians_t a = step * static_cast<float> (s);
+      cos_ring[static_cast<std::size_t> (s)] =
+        libm::cos (a) * scale_factor[one];
+      sin_ring[static_cast<std::size_t> (s)] =
+        libm::sin (a) * scale_factor[one];
+    }
+
+    std::array<direction_t, sides> prev_n {};
+    std::array<position_t, sides> prev_v {};
+    std::array<direction_t, sides> cur_n {};
+    std::array<position_t, sides> cur_v {};
+    const auto fill_ring = [&] (std::size_t node,
+                                std::array<direction_t, sides>& normals,
+                                std::array<position_t, sides>& verts) {
+      const position_t& center = smooth[node];
+      const direction_t& u_axis = u_ring[node];
+      const direction_t& v_axis = v_ring[node];
       for (int s = 0; s < sides; ++s) {
-        const radians_t a0 = step * static_cast<float> (s);
-        const radians_t a1 = step * static_cast<float> (s + 1);
-        const scale_factor_t c0 = libm::cos (a0) * scale_factor[one];
-        const scale_factor_t s0 = libm::sin (a0) * scale_factor[one];
-        const scale_factor_t c1 = libm::cos (a1) * scale_factor[one];
-        const scale_factor_t s1 = libm::sin (a1) * scale_factor[one];
-
-        const direction_t n00 = unit_direction (
-          direction_value (u_ring[i]) * c0.numerical_value_in (one) +
-          direction_value (v_ring[i]) * s0.numerical_value_in (one));
-        const direction_t n01 = unit_direction (
-          direction_value (u_ring[i]) * c1.numerical_value_in (one) +
-          direction_value (v_ring[i]) * s1.numerical_value_in (one));
-        const direction_t n10 = unit_direction (
-          direction_value (u_ring[i + 1]) * c0.numerical_value_in (one) +
-          direction_value (v_ring[i + 1]) * s0.numerical_value_in (one));
-        const direction_t n11 = unit_direction (
-          direction_value (u_ring[i + 1]) * c1.numerical_value_in (one) +
-          direction_value (v_ring[i + 1]) * s1.numerical_value_in (one));
-
-        const position_t v00 = shift (p0, along (n00, hose_r));
-        const position_t v01 = shift (p0, along (n01, hose_r));
-        const position_t v10 = shift (p1, along (n10, hose_r));
-        const position_t v11 = shift (p1, along (n11, hose_r));
-
-        dl.normal (n00);
-        dl.vertex (v00);
-        dl.normal (n10);
-        dl.vertex (v10);
-        dl.normal (n11);
-        dl.vertex (v11);
-
-        dl.normal (n00);
-        dl.vertex (v00);
-        dl.normal (n11);
-        dl.vertex (v11);
-        dl.normal (n01);
-        dl.vertex (v01);
+        const std::size_t idx = static_cast<std::size_t> (s);
+        const direction_t n = unit_direction (
+          direction_value (u_axis) * cos_ring[idx].numerical_value_in (one) +
+          direction_value (v_axis) * sin_ring[idx].numerical_value_in (one));
+        normals[idx] = n;
+        verts[idx] = shift (center, along (n, hose_r));
       }
+    };
+
+    fill_ring (0, prev_n, prev_v);
+    for (std::size_t i = 0; i + 1 < node_count; ++i) {
+      fill_ring (i + 1, cur_n, cur_v);
+      for (int s = 0; s < sides; ++s) {
+        const std::size_t s0 = static_cast<std::size_t> (s);
+        const std::size_t s1 = static_cast<std::size_t> ((s + 1) % sides);
+
+        dl.normal (prev_n[s0]);
+        dl.vertex (prev_v[s0]);
+        dl.normal (cur_n[s0]);
+        dl.vertex (cur_v[s0]);
+        dl.normal (cur_n[s1]);
+        dl.vertex (cur_v[s1]);
+
+        dl.normal (prev_n[s0]);
+        dl.vertex (prev_v[s0]);
+        dl.normal (cur_n[s1]);
+        dl.vertex (cur_v[s1]);
+        dl.normal (prev_n[s1]);
+        dl.vertex (prev_v[s1]);
+      }
+      prev_n = cur_n;
+      prev_v = cur_v;
     }
     dl.end ();
 
@@ -524,8 +536,10 @@ namespace moppe::game {
       spraying
         ? shift (pivot, along (up, 0.055f * u::m) + along (fwd, -0.09f * u::m))
         : shift (pivot, along (up, 0.035f * u::m) + along (fwd, 0.09f * u::m));
-    for (const float side_s : { -1.0f, 1.0f }) {
-      const displacement_t lat = along (right, side_s * 0.044f * u::m);
+    for (const scale_factor_t side_s :
+         { -1.0f * scale_factor[one], 1.0f * scale_factor[one] }) {
+      const displacement_t lat =
+        along (right, side_s.numerical_value_in (one) * 0.044f * u::m);
       draw_tube_segment (dl,
                          shift (pivot, lat),
                          shift (lever_end, lat),

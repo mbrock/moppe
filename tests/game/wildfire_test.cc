@@ -908,4 +908,25 @@ MOPPE_TEST (
 
   fire.step (-1.0f * u::s, -5.0f * u::s, g, fix.trunks);
   MOPPE_CHECK (fire.trees ().front ().intensity == before_intensity);
+
+  // WaterCannon::aim and step must stay finite on non-positive and hitch dt.
+  FireTruckEquip equip;
+  equip.cannon_yaw = 0.25f * u::rad;
+  equip.cannon_pitch = 0.15f * inclination[u::rad];
+  WaterCannon::aim (
+    equip, 1.0f * u::rad, 0.5f * inclination[u::rad], -0.5f * u::s);
+  MOPPE_CHECK (equip.cannon_yaw == 0.25f * u::rad);
+  MOPPE_CHECK (equip.cannon_pitch == 0.15f * inclination[u::rad]);
+
+  WaterCannon cannon;
+  WaterSource src;
+  src.spraying = true;
+  src.nozzle = { .origin = position (Vec3 (100.0f, 82.0f, 100.0f)),
+                 .direction = unit_direction (Vec3 (0.0f, 0.3f, 1.0f)) };
+  cannon.step (0.0f * u::s, 0.0f * u::s, src, g, fire);
+  MOPPE_CHECK (cannon.packets ().empty ());
+  cannon.step (2.0f * u::s, 2.0f * u::s, src, g, fire);
+  MOPPE_CHECK (!cannon.packets ().empty ());
+  for (const WaterPacket& pkt : cannon.packets ())
+    MOPPE_CHECK (std::isfinite (position_value (pkt.position)[1]));
 }

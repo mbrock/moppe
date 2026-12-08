@@ -103,6 +103,8 @@ namespace moppe::game {
                          radians_t target_yaw,
                          inclination_t target_pitch,
                          seconds_t dt) {
+    if (dt <= 0.0f * u::s)
+      return;
     const inclination_t clamped_pitch = std::clamp (
       target_pitch, -0.22f * inclination[u::rad], 0.92f * inclination[u::rad]);
     const radians_t yaw_diff =
@@ -227,7 +229,10 @@ namespace moppe::game {
                           const WorldGround& ground,
                           WildfireSystem& wildfire) {
     using namespace water_cannon_parts;
-    const scale_factor_t dt_s = seconds_value (dt) * scale_factor[one];
+    if (dt <= 0.0f * u::s)
+      return;
+    const seconds_t step_dt = std::min (dt, 0.1f * u::s);
+    const scale_factor_t dt_s = seconds_value (step_dt) * scale_factor[one];
     const plan_extent_t period = ground.period ();
     const direction_t wind_dir = wildfire.wind_direction (time);
 
@@ -238,7 +243,7 @@ namespace moppe::game {
         m_emit_accum = emit_interval;
       }
       const NozzlePose& nozzle = source.nozzle;
-      m_emit_accum += dt;
+      m_emit_accum += step_dt;
       while (m_emit_accum >= emit_interval) {
         m_emit_accum -= emit_interval;
         if (m_packets.size () >= max_packets)
@@ -269,13 +274,14 @@ namespace moppe::game {
     std::size_t packet_write = 0;
     for (std::size_t read = 0; read < m_packets.size (); ++read) {
       WaterPacket& pkt = m_packets[read];
-      pkt.age += dt;
+      pkt.age += step_dt;
       if (pkt.age >= pkt.lifetime)
         continue;
       const speed_t spd =
         length (velocity_value (pkt.velocity)) * (u::m / u::s);
       const scale_factor_t drag =
-        (0.013f * speed_value (spd) * dt_s.numerical_value_in (one)) *
+        std::min (0.5f,
+                  0.013f * speed_value (spd) * dt_s.numerical_value_in (one)) *
         scale_factor[one];
       const velocity_t wind_gravity = velocity (
         Vec3 (static_cast<float> (direction_value (wind_dir)[0]) * 1.4f,
@@ -343,7 +349,7 @@ namespace moppe::game {
     std::size_t splash_write = 0;
     for (std::size_t read = 0; read < m_splashes.size (); ++read) {
       WaterSplash& s = m_splashes[read];
-      s.age += dt;
+      s.age += step_dt;
       if (s.age >= s.lifetime)
         continue;
       const scale_factor_t step_s = dt_s;
@@ -351,7 +357,7 @@ namespace moppe::game {
       if (s.droplet) {
         v = (v + velocity (Vec3 (
                    0.0f, -9.81f * step_s.numerical_value_in (one), 0.0f))) *
-            (1.0f - 0.55f * step_s.numerical_value_in (one));
+            (1.0f - std::min (0.95f, 0.55f * step_s.numerical_value_in (one)));
       } else if (s.steam) {
         v =
           (v +
@@ -360,11 +366,11 @@ namespace moppe::game {
                    1.5f,
                    static_cast<float> (direction_value (wind_dir)[2]) * 1.8f) *
              step_s.numerical_value_in (one))) *
-          (1.0f - 0.72f * step_s.numerical_value_in (one));
+          (1.0f - std::min (0.95f, 0.72f * step_s.numerical_value_in (one)));
       } else {
         v = (v + velocity (Vec3 (
                    0.0f, -1.1f * step_s.numerical_value_in (one), 0.0f))) *
-            (1.0f - 1.35f * step_s.numerical_value_in (one));
+            (1.0f - std::min (0.95f, 1.35f * step_s.numerical_value_in (one)));
       }
       s.position = shift (
         s.position,
@@ -599,6 +605,7 @@ namespace moppe::game {
     dl.end ();
     dl.set_texture (nullptr);
     dl.state (render::DrawState ());
-    renderer.draw_list (dl, 0x3400);
+    if (!dl.empty ())
+      renderer.draw_list (dl, 0x3400);
   }
 }

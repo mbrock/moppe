@@ -416,9 +416,21 @@ namespace moppe::game {
                                    WildfireSystem& wildfire) {
     using namespace heli_bucket_parts;
     HeliBucketStep out;
+    if (dt <= 0.0f * u::s) {
+      if (m_active) {
+        out.bucket_position = m_bucket_pos;
+        out.hang = deployed ? m_line_out + bridle_height + bucket_height * 0.5f
+                            : 0.0f * u::m;
+        out.fill = m_fill;
+        out.scooping = m_scooping;
+        out.dumping = m_dumping;
+      }
+      return out;
+    }
+    const seconds_t step_dt = std::min (dt, 0.1f * u::s);
     const plan_extent_t period = ground.period ();
     const direction_t wind_dir = wildfire.wind_direction (time);
-    const scale_factor_t dt_s = seconds_value (dt) * scale_factor[one];
+    const scale_factor_t dt_s = seconds_value (step_dt) * scale_factor[one];
 
     m_hook_pos = hook;
     m_deployed = deployed;
@@ -436,12 +448,13 @@ namespace moppe::game {
         m_bucket_vel = heli_velocity;
         m_bucket_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
       }
-      m_line_out = std::min (cable_length, m_line_out + reel_out_speed * dt);
+      m_line_out =
+        std::min (cable_length, m_line_out + reel_out_speed * step_dt);
     } else if (m_active) {
       m_dumping = false;
       m_scooping = false;
       m_fill = 0.0f * proportion[one];
-      m_line_out = std::max (0.0f * u::m, m_line_out - reel_in_speed * dt);
+      m_line_out = std::max (0.0f * u::m, m_line_out - reel_in_speed * step_dt);
       if (m_line_out <= 0.05f * u::m)
         m_active = false;
     }
@@ -449,10 +462,18 @@ namespace moppe::game {
     if (m_active) {
       const meters_t tether_len =
         m_line_out + bridle_height + bucket_height * 0.5f;
+      // Re-seat cleanly beneath the belly hook after a teleport or torus shift.
+      if (quantity_cast<isq::displacement> (m_bucket_pos - hook).magnitude () >
+          tether_len + 25.0f * u::m) {
+        m_bucket_pos = shift (
+          hook, displacement (Vec3 (0.0f, -meters_value (tether_len), 0.0f)));
+        m_bucket_vel = heli_velocity;
+        m_bucket_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+      }
       const kilograms_t total_mass =
         empty_mass +
         kilograms_t (quantity_cast<isq::mass> (water_capacity_mass * m_fill));
-      const seconds_t sub_dt = dt / static_cast<float> (physics_substeps);
+      const seconds_t sub_dt = step_dt / static_cast<float> (physics_substeps);
       const scale_factor_t sub_s = seconds_value (sub_dt) * scale_factor[one];
 
       bool dipped_this_step = false;
@@ -512,9 +533,11 @@ namespace moppe::game {
                             buoy.numerical_value_in (u::m / pow<2> (u::s)) *
                               sub_s.numerical_value_in (one),
                             0.0f));
-          const float water_damp =
-            std::min (0.90f, 5.2f * sub_s.numerical_value_in (one));
-          m_bucket_vel = m_bucket_vel * (1.0f - water_damp);
+          const proportion_t water_damp =
+            std::min (0.90f, 5.2f * sub_s.numerical_value_in (one)) *
+            proportion[one];
+          m_bucket_vel =
+            m_bucket_vel * (1.0f - water_damp.numerical_value_in (one));
         }
 
         // Advance position.
@@ -537,10 +560,11 @@ namespace moppe::game {
           Vec3 v = velocity_value (m_bucket_vel);
           if (v[1] < 0.0f)
             v[1] = 0.0f;
-          const float slide_damp =
-            std::min (0.95f, 6.0f * sub_s.numerical_value_in (one));
-          v[0] *= 1.0f - slide_damp;
-          v[2] *= 1.0f - slide_damp;
+          const proportion_t slide_damp =
+            std::min (0.95f, 6.0f * sub_s.numerical_value_in (one)) *
+            proportion[one];
+          v[0] *= 1.0f - slide_damp.numerical_value_in (one);
+          v[2] *= 1.0f - slide_damp.numerical_value_in (one);
           m_bucket_vel = velocity (v);
         }
 
@@ -595,10 +619,12 @@ namespace moppe::game {
       const direction_t cable_up = to_hook.magnitude () > 0.05f * u::m
                                      ? direction_of (to_hook)
                                      : unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
-      const float align_k =
-        std::min (1.0f, 8.0f * dt_s.numerical_value_in (one));
-      const Vec3 blended_up = direction_value (m_bucket_up) * (1.0f - align_k) +
-                              direction_value (cable_up) * align_k;
+      const proportion_t align_k =
+        std::min (1.0f, 8.0f * dt_s.numerical_value_in (one)) * proportion[one];
+      const Vec3 blended_up =
+        direction_value (m_bucket_up) *
+          (1.0f - align_k.numerical_value_in (one)) +
+        direction_value (cable_up) * align_k.numerical_value_in (one);
       m_bucket_up =
         unit_direction (length2 (blended_up) > 1e-6f ? normalized (blended_up)
                                                      : Vec3 (0.0f, 1.0f, 0.0f));
@@ -615,10 +641,10 @@ namespace moppe::game {
         if (m_fill < 1.0f * proportion[one]) {
           m_fill = std::min (
             1.0f * proportion[one],
-            m_fill + (seconds_value (dt) / seconds_value (fill_duration)) *
+            m_fill + (seconds_value (step_dt) / seconds_value (fill_duration)) *
                        proportion[one]);
         }
-        m_scoop_fx_accum += dt;
+        m_scoop_fx_accum += step_dt;
         while (m_scoop_fx_accum >= 0.045f * u::s) {
           m_scoop_fx_accum -= 0.045f * u::s;
           spawn_scoop_splash (scoop_surface_pos, m_bucket_vel);
@@ -630,7 +656,7 @@ namespace moppe::game {
       // Subtle trailing droplets dripping from a full bucket in flight.
       if (deployed && !m_scooping && !m_dumping &&
           m_fill > 0.15f * proportion[one]) {
-        m_drip_accum += dt;
+        m_drip_accum += step_dt;
         if (m_drip_accum >= 0.09f * u::s) {
           m_drip_accum = 0.0f * u::s;
           if (m_splashes.size () < max_splashes) {
@@ -663,13 +689,13 @@ namespace moppe::game {
         }
         m_fill = std::max (
           0.0f * proportion[one],
-          m_fill - (seconds_value (dt) / seconds_value (dump_duration)) *
+          m_fill - (seconds_value (step_dt) / seconds_value (dump_duration)) *
                      proportion[one]);
         const position_t valve =
           shift (m_bucket_pos, along (m_bucket_up, -bucket_height * 0.58f));
         direction_t side_a, side_b;
         build_basis (m_bucket_up, side_a, side_b);
-        m_emit_accum += dt;
+        m_emit_accum += step_dt;
         while (m_emit_accum >= drop_emit_interval) {
           m_emit_accum -= drop_emit_interval;
           const std::uint32_t seq_now = m_seq++;
@@ -738,7 +764,7 @@ namespace moppe::game {
     std::size_t drop_write = 0;
     for (std::size_t read = 0; read < m_drops.size (); ++read) {
       BucketWaterDrop& d = m_drops[read];
-      d.age += dt;
+      d.age += step_dt;
       if (d.age >= d.lifetime)
         continue;
       const speed_t spd = length (velocity_value (d.velocity)) * (u::m / u::s);
@@ -814,14 +840,14 @@ namespace moppe::game {
     std::size_t splash_write = 0;
     for (std::size_t read = 0; read < m_splashes.size (); ++read) {
       BucketWaterSplash& sp = m_splashes[read];
-      sp.age += dt;
+      sp.age += step_dt;
       if (sp.age >= sp.lifetime)
         continue;
       velocity_t v = sp.velocity;
       if (sp.droplet) {
         v = (v + velocity (
                    Vec3 (0.0f, -9.81f * dt_s.numerical_value_in (one), 0.0f))) *
-            (1.0f - 0.55f * dt_s.numerical_value_in (one));
+            (1.0f - std::min (0.95f, 0.55f * dt_s.numerical_value_in (one)));
       } else if (sp.steam) {
         v =
           (v +
@@ -830,11 +856,11 @@ namespace moppe::game {
                    1.8f,
                    static_cast<float> (direction_value (wind_dir)[2]) * 2.0f) *
              dt_s.numerical_value_in (one))) *
-          (1.0f - 0.68f * dt_s.numerical_value_in (one));
+          (1.0f - std::min (0.95f, 0.68f * dt_s.numerical_value_in (one)));
       } else {
         v = (v + velocity (
                    Vec3 (0.0f, -1.4f * dt_s.numerical_value_in (one), 0.0f))) *
-            (1.0f - 1.20f * dt_s.numerical_value_in (one));
+            (1.0f - std::min (0.95f, 1.20f * dt_s.numerical_value_in (one)));
       }
       sp.position = shift (
         sp.position,
@@ -1154,6 +1180,7 @@ namespace moppe::game {
     dl.end ();
     dl.set_texture (nullptr);
     dl.state (render::DrawState ());
-    renderer.draw_list (dl, 0x3410);
+    if (!dl.empty ())
+      renderer.draw_list (dl, 0x3410);
   }
 }
