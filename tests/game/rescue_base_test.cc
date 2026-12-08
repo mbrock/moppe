@@ -5,6 +5,7 @@
 #include <moppe/game/parking.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/trailhead_base.hh>
+#include <moppe/game/way_back.hh>
 #include <moppe/map/surface.hh>
 
 #include <tests/recording_renderer.hh>
@@ -670,4 +671,46 @@ MOPPE_TEST (monster_truck_nitro_only_pushes_when_grounded_and_below_cap) {
   MOPPE_CHECK_NEAR (speed_value (z_of (session.monster_truck ().velocity ())),
                     speed_value (before_vz),
                     1e-3f);
+}
+
+MOPPE_TEST (teleport_keeps_all_aircraft_hovering_when_airborne) {
+  RescueBaseFixture fx;
+  const map::SurfaceGeometry& surface = fx.generated.surface ();
+  GameSession session (fx.params, surface);
+  WorldGround ground { fx.params, fx.generated, fx.trunks };
+  const direction_t north = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+  const plan_position_t dest = plan_position (260.0f, 260.0f);
+  const meters_t dest_ground =
+    terrain::surface_elevation_value (ground.elevation (dest)) * u::m;
+
+  for (const Machine craft : { Machine::helicopter,
+                               Machine::x_wing,
+                               Machine::plane,
+                               Machine::ufo,
+                               Machine::spaceship,
+                               Machine::nasa_shuttle }) {
+    const position_t airborne = position (Vec3 (320.0f, 120.0f, 320.0f));
+    visit (session.fleet (), craft, [&] (Machine, auto& body) {
+      if constexpr (std::same_as<std::remove_cvref_t<decltype (body)>,
+                                 mov::Helicopter>) {
+        body.place (airborne, north);
+        mov::Helicopter::State s = body.state ();
+        s.body.position = position_value (airborne);
+        s.rotor = 1.0f * proportion[one];
+        s.grounded = false;
+        s.parked = false;
+        body.restore (s);
+      }
+    });
+    session.set_mode (Doing::driving (craft));
+    teleport_to (session, ground, dest);
+    MOPPE_CHECK (session.logic ().m_doing == Doing::driving (craft));
+    visit (session.fleet (), craft, [&] (Machine, const auto& body) {
+      if constexpr (std::same_as<std::remove_cvref_t<decltype (body)>,
+                                 mov::Helicopter>) {
+        MOPPE_CHECK (y_of (body.position ()) > dest_ground + 18.0f * u::m);
+        MOPPE_CHECK (body.rotor () > 0.9f * proportion[one]);
+      }
+    });
+  }
 }

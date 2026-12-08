@@ -489,25 +489,26 @@ namespace moppe::game {
                     std::span<const position_t> avoid) {
     const Doing doing = session.logic ().m_doing;
     if (const std::optional<Machine> machine = driven_machine (doing)) {
-      switch (*machine) {
-      case Machine::snowmobile:
-        if (const auto snow = snowfield_near (ground, from, avoid))
-          return snow;
-        break;
-      case Machine::boat:
-        if (const auto water = water_near (ground, from, 0.85f * u::m, avoid))
-          return water;
-        break;
-      case Machine::jet_ski:
-        if (const auto water = water_near (ground, from, 0.70f * u::m, avoid))
-          return water;
-        break;
-      case Machine::helicopter:
+      if (machine_kind (*machine).medium == Medium::air) {
         if (const auto pad = clearing_near (ground, from, avoid))
           return pad;
-        break;
-      default:
-        break;
+      } else {
+        switch (*machine) {
+        case Machine::snowmobile:
+          if (const auto snow = snowfield_near (ground, from, avoid))
+            return snow;
+          break;
+        case Machine::boat:
+          if (const auto water = water_near (ground, from, 0.85f * u::m, avoid))
+            return water;
+          break;
+        case Machine::jet_ski:
+          if (const auto water = water_near (ground, from, 0.70f * u::m, avoid))
+            return water;
+          break;
+        default:
+          break;
+        }
       }
     }
     if (const auto road = roadside_near (line, ground, from, avoid))
@@ -660,38 +661,45 @@ namespace moppe::game {
       }
       return;
     }
-    if (doing == Doing::driving (Machine::helicopter)) {
-      mov::Helicopter& heli = session.helicopter ();
-      const bool keep_air =
-        open_water || heli.altitude () > 2.0f * u::m || logic.m_heli_bucket;
-      if (keep_air) {
-        const position_t hover = at_height (target, top_y + 22.0f * u::m);
-        heli.place (hover, heading);
-        mov::Helicopter::State hs = heli.state ();
-        hs.body.position = position_value (hover);
-        hs.body.linear_velocity = Vec3 ();
-        hs.body.angular_velocity = Vec3 ();
-        hs.rotor = 1.0f * proportion[one];
-        hs.parked = false;
-        hs.grounded = false;
-        hs.asleep = false;
-        heli.restore (hs);
-        logic.m_trouble[static_cast<std::size_t> (Machine::helicopter)] =
-          Trouble { .anchor = hover };
-      } else {
-        const plan_position_t spot =
-          frozen
-            ? target
-            : ground.open_near (target, 4.5f * u::m, 1.4f * u::m, 22.0f * u::m);
-        const meters_t surf_y =
-          frozen
-            ? water_y
-            : terrain::surface_elevation_value (ground.elevation (spot)) * u::m;
-        const position_t at = at_height (spot, surf_y);
-        heli.place (at, heading);
-        logic.m_trouble[static_cast<std::size_t> (Machine::helicopter)] =
-          Trouble { .anchor = at };
-      }
+    if (const std::optional<Machine> driven = driven_machine (doing);
+        driven && machine_kind (*driven).medium == Medium::air) {
+      visit (session.fleet (), *driven, [&] (Machine m, auto& craft) {
+        if constexpr (std::same_as<std::remove_cvref_t<decltype (craft)>,
+                                   mov::Helicopter>) {
+          const bool keep_air =
+            open_water || craft.altitude () > 2.0f * u::m ||
+            (m == Machine::helicopter && logic.m_heli_bucket);
+          if (keep_air) {
+            const position_t hover = at_height (target, top_y + 22.0f * u::m);
+            craft.place (hover, heading);
+            mov::Helicopter::State hs = craft.state ();
+            hs.body.position = position_value (hover);
+            hs.body.linear_velocity = Vec3 ();
+            hs.body.angular_velocity = Vec3 ();
+            hs.rotor = 1.0f * proportion[one];
+            hs.parked = false;
+            hs.grounded = false;
+            hs.asleep = false;
+            craft.restore (hs);
+            logic.m_trouble[static_cast<std::size_t> (m)] =
+              Trouble { .anchor = hover };
+          } else {
+            const plan_position_t spot =
+              frozen ? target
+                     : ground.open_near (
+                         target, 4.5f * u::m, 1.4f * u::m, 22.0f * u::m);
+            const meters_t surf_y =
+              frozen
+                ? water_y
+                : terrain::surface_elevation_value (ground.elevation (spot)) *
+                    u::m;
+            const position_t at = at_height (spot, surf_y);
+            craft.place (at, heading);
+            logic.m_trouble[static_cast<std::size_t> (m)] =
+              Trouble { .anchor = at };
+          }
+        }
+      });
       return;
     }
     if (const std::optional<Machine> driven = driven_machine (doing)) {
