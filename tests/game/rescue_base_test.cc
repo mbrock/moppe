@@ -634,3 +634,40 @@ MOPPE_TEST (aircraft_camera_levels_ahead_and_demo_pilot_skips_car_brakes) {
     MOPPE_CHECK (car_drive.boost == 0.0f * proportion[one]);
   }
 }
+
+MOPPE_TEST (monster_truck_nitro_only_pushes_when_grounded_and_below_cap) {
+  RescueBaseFixture fx;
+  const map::SurfaceGeometry& surface = fx.generated.surface ();
+  GameSession session (fx.params, surface);
+  WorldGround ground { fx.params, fx.generated, fx.trunks };
+  WildfireSystem wildfire;
+  WaterCannon cannon;
+  FireHose hose;
+  HeliBucket bucket;
+  EquipmentSystems systems { wildfire, cannon, hose, bucket };
+  const direction_t north = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+  const position_t high = position (Vec3 (320.0f, 160.0f, 320.0f));
+
+  session.monster_truck ().place (high, north);
+  session.set_mode (Doing::driving (Machine::monster_truck));
+  // One tick so grounded() reflects being 80 m in the air.
+  advance_game_session (fx.params,
+                        surface,
+                        session,
+                        InputFrame {},
+                        0.016f * u::s,
+                        &fx.trunks,
+                        GroundCover {},
+                        terrain::WaterView {});
+  MOPPE_CHECK (!session.monster_truck ().grounded ());
+  const speed_t before_vz = z_of (session.monster_truck ().velocity ());
+  InputFrame nitro {};
+  nitro.use_held = true;
+  step_vehicle_equipment (
+    session, nitro, false, 0.016f * u::s, ground, fx.trunks, systems, {});
+  MOPPE_CHECK (session.logic ().m_equip.monster_truck.nitro);
+  // Airborne nitro must not add forward impulse.
+  MOPPE_CHECK_NEAR (speed_value (z_of (session.monster_truck ().velocity ())),
+                    speed_value (before_vz),
+                    1e-3f);
+}

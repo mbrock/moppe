@@ -17,6 +17,34 @@
 
 namespace moppe::game {
   namespace {
+    template <Quantity Q>
+    void approach (Q& value, Q target, damping_t rate, seconds_t dt) {
+      value +=
+        (target - value) * smoothing_alpha (rate, dt).numerical_value_in (one);
+    }
+
+    template <typename T>
+    void trim_oldest (std::vector<T>& items, std::size_t limit) {
+      if (items.size () > limit)
+        items.erase (items.begin (),
+                     items.begin () +
+                       static_cast<std::ptrdiff_t> (items.size () - limit));
+    }
+
+    meters_t horizontal_dot (const displacement_t& delta,
+                             const direction_t& way) {
+      const Vec3& d = displacement_value (delta);
+      const Vec3& w = direction_value (way);
+      return (d[0] * w[0] + d[2] * w[2]) * u::m;
+    }
+
+    direction_t horizontal_direction (const direction_t& way) {
+      const Vec3& w = direction_value (way);
+      const Vec3 flat (w[0], 0.0f, w[2]);
+      return length2 (flat) > 1e-4f ? unit_direction (normalized (flat))
+                                    : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+    }
+
     void drop_log_at (HarvesterEquip& equip,
                       const WorldGround& ground,
                       const position_t& where,
@@ -26,20 +54,14 @@ namespace moppe::game {
       const meters_t gy =
         terrain::surface_elevation_value (ground.elevation (spot)) * u::m;
       const meters_t rad = std::clamp (tree.radius, 0.14f * u::m, 0.26f * u::m);
-      const Vec3 flat (
-        direction_value (axis)[0], 0.0f, direction_value (axis)[2]);
-      const direction_t flat_axis =
-        length2 (flat) > 1e-4f ? unit_direction (normalized (flat))
-                               : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
       equip.ground_logs.push_back (GroundLog {
         .centre = at_height (spot, gy + rad),
-        .axis = flat_axis,
+        .axis = horizontal_direction (axis),
         .length = std::clamp (tree.length, 3.6f * u::m, 5.4f * u::m),
         .radius = rad,
         .species = tree.species,
       });
-      if (equip.ground_logs.size () > 64)
-        equip.ground_logs.erase (equip.ground_logs.begin ());
+      trim_oldest (equip.ground_logs, 64);
     }
 
     WaterSource step_firefighting_gear (GameSession& session,
@@ -117,17 +139,14 @@ namespace moppe::game {
             const displacement_t to_fire =
               quantity_cast<isq::displacement> (target - subject);
             const meters_t horiz = std::max (
-              3.0f * u::m,
-              libm::hypot (
-                static_cast<float> (displacement_value (to_fire)[0]) * u::m,
-                static_cast<float> (displacement_value (to_fire)[2]) * u::m));
+              3.0f * u::m, libm::hypot (x_of (to_fire), z_of (to_fire)));
             const seconds_t flight = horiz / (26.0f * (u::m / u::s));
-            const meters_t drop = 0.5f * 9.81f * seconds_value (flight) *
-                                  seconds_value (flight) * u::m;
-            const Vec3 raw_to = displacement_value (to_fire) +
-                                Vec3 (0.0f, meters_value (drop) - 1.15f, 0.0f);
-            if (length2 (raw_to) > 1e-4f)
-              aim_vec = normalized (raw_to);
+            const meters_t drop = 0.5f * standard_gravity * flight * flight;
+            const displacement_t raw_to =
+              to_fire +
+              displacement (0.0f * u::m, drop - 1.15f * u::m, 0.0f * u::m);
+            if (length2 (displacement_value (raw_to)) > 1e-4f)
+              aim_vec = normalized (displacement_value (raw_to));
           }
           const direction_t aim = unit_direction (
             length2 (aim_vec) > 1e-5f ? normalized (aim_vec)
@@ -193,26 +212,13 @@ namespace moppe::game {
               systems.wildfire.trees ().front ().root - truck.position ());
             const direction_t fwd = truck.forward ();
             const direction_t left = truck.left ();
-            const meters_t along_f =
-              (static_cast<float> (displacement_value (to)[0]) *
-                 static_cast<float> (direction_value (fwd)[0]) +
-               static_cast<float> (displacement_value (to)[2]) *
-                 static_cast<float> (direction_value (fwd)[2])) *
-              u::m;
-            const meters_t along_l =
-              (static_cast<float> (displacement_value (to)[0]) *
-                 static_cast<float> (direction_value (left)[0]) +
-               static_cast<float> (displacement_value (to)[2]) *
-                 static_cast<float> (direction_value (left)[2])) *
-              u::m;
+            const meters_t along_f = horizontal_dot (to, fwd);
+            const meters_t along_l = horizontal_dot (to, left);
             const meters_t horiz =
               std::max (4.0f * u::m, libm::hypot (along_f, along_l));
-            const meters_t dy =
-              (static_cast<float> (displacement_value (to)[1]) + 2.8f - 2.95f) *
-              u::m;
+            const meters_t dy = y_of (to) - 0.15f * u::m;
             const seconds_t flight = horiz / (33.0f * (u::m / u::s));
-            const meters_t drop = 0.5f * 9.81f * seconds_value (flight) *
-                                  seconds_value (flight) * u::m;
+            const meters_t drop = 0.5f * standard_gravity * flight * flight;
             target_yaw =
               -libm::atan2 (along_l, std::max (1.0f * u::m, along_f));
             target_pitch = radians_value (libm::atan2 (dy + drop, horiz)) *
@@ -245,8 +251,7 @@ namespace moppe::game {
       const bool in_harvester =
         state.m_doing == Doing::driving (Machine::harvester);
       const bool harvester_demo = demo_mode == "harvester";
-      const blend_weight_t ease = smoothing_alpha (4.8f / u::s, dt);
-      const float alpha = ease.numerical_value_in (one);
+      constexpr damping_t crane_rate = 4.8f / u::s;
       const mov::Car& harvester = session.harvester ();
       const CarPose hpose = poses (session.fleet ()).harvester;
 
@@ -269,18 +274,8 @@ namespace moppe::game {
             continue;
           const displacement_t delta =
             quantity_cast<isq::displacement> (tr.root - crane_origin);
-          const meters_t along_f =
-            (static_cast<float> (displacement_value (delta)[0]) *
-               static_cast<float> (direction_value (fwd)[0]) +
-             static_cast<float> (displacement_value (delta)[2]) *
-               static_cast<float> (direction_value (fwd)[2])) *
-            u::m;
-          const meters_t along_l =
-            (static_cast<float> (displacement_value (delta)[0]) *
-               static_cast<float> (direction_value (left)[0]) +
-             static_cast<float> (displacement_value (delta)[2]) *
-               static_cast<float> (direction_value (left)[2])) *
-            u::m;
+          const meters_t along_f = horizontal_dot (delta, fwd);
+          const meters_t along_l = horizontal_dot (delta, left);
           if (along_f < 1.2f * u::m)
             continue;
           const meters_t dist = libm::hypot (along_f, along_l);
@@ -312,18 +307,8 @@ namespace moppe::game {
                           along (ft.fall_dir, ft.length * 0.42f));
             const displacement_t delta =
               quantity_cast<isq::displacement> (mid - crane_origin);
-            const meters_t along_f =
-              (static_cast<float> (displacement_value (delta)[0]) *
-                 static_cast<float> (direction_value (fwd)[0]) +
-               static_cast<float> (displacement_value (delta)[2]) *
-                 static_cast<float> (direction_value (fwd)[2])) *
-              u::m;
-            const meters_t along_l =
-              (static_cast<float> (displacement_value (delta)[0]) *
-                 static_cast<float> (direction_value (left)[0]) +
-               static_cast<float> (displacement_value (delta)[2]) *
-                 static_cast<float> (direction_value (left)[2])) *
-              u::m;
+            const meters_t along_f = horizontal_dot (delta, fwd);
+            const meters_t along_l = horizontal_dot (delta, left);
             const meters_t dist = libm::hypot (along_f, along_l);
             if (dist < best_fallen_dist) {
               best_fallen_dist = dist;
@@ -403,8 +388,7 @@ namespace moppe::game {
               state.m_felled_trees.push_back (
                 FelledTree { .tree_index = tid, .stump = stump });
               equip.stumps.push_back (stump);
-              if (equip.stumps.size () > 128)
-                equip.stumps.erase (equip.stumps.begin ());
+              trim_oldest (equip.stumps, 128);
               equip.held_tree = CarriedTree {
                 .length = std::clamp (
                   best_tree->height * 0.32f, 4.0f * u::m, 6.0f * u::m),
@@ -448,15 +432,14 @@ namespace moppe::game {
         const radians_t target_stick = equip.cutting     ? -0.24f * u::rad
                                        : equip.held_tree ? 0.10f * u::rad
                                                          : 0.05f * u::rad;
-        equip.crane_yaw += (target_yaw - equip.crane_yaw) * alpha;
-        equip.boom_pitch += (target_boom - equip.boom_pitch) * alpha;
-        equip.stick_pitch += (target_stick - equip.stick_pitch) * alpha;
+        approach (equip.crane_yaw, target_yaw, crane_rate, dt);
+        approach (equip.boom_pitch, target_boom, crane_rate, dt);
+        approach (equip.stick_pitch, target_stick, crane_rate, dt);
         if (equip.cutting) {
-          const radians_t wobble =
-            0.08f * std::sin (seconds_value (total_time) * 18.0f) * u::rad;
-          equip.head_spin = wobble;
+          equip.head_spin =
+            0.08f * libm::sin (total_time * (18.0f * u::rad / u::s)) * u::rad;
         } else {
-          equip.head_spin *= (1.0f - alpha);
+          approach (equip.head_spin, 0.0f * u::rad, crane_rate, dt);
         }
       } else {
         equip.cutting = false;
@@ -464,11 +447,12 @@ namespace moppe::game {
         equip.fallen_in_reach = false;
         equip.cut_progress = 0.0f * proportion[one];
         equip.target_tree.reset ();
-        equip.boom_pitch +=
-          ((equip.held_tree ? 0.16f : 0.06f) * u::rad - equip.boom_pitch) *
-          alpha;
-        equip.stick_pitch += (0.04f * u::rad - equip.stick_pitch) * alpha;
-        equip.head_spin *= (1.0f - alpha);
+        approach (equip.boom_pitch,
+                  (equip.held_tree ? 0.16f : 0.06f) * u::rad,
+                  crane_rate,
+                  dt);
+        approach (equip.stick_pitch, 0.04f * u::rad, crane_rate, dt);
+        approach (equip.head_spin, 0.0f * u::rad, crane_rate, dt);
       }
     }
 
@@ -516,9 +500,10 @@ namespace moppe::game {
       if (driving && input.use_held)
         equip.compacting = true;
       if (equip.compacting) {
-        const float next = equip.compactor_phase.numerical_value_in (one) +
-                           seconds_value (dt) * 0.65f;
-        if (next >= 1.0f) {
+        const proportion_t next =
+          equip.compactor_phase +
+          (dt * (0.65f / u::s)).numerical_value_in (one) * proportion[one];
+        if (next >= 1.0f * proportion[one]) {
           equip.compactor_phase = 0.0f * proportion[one];
           equip.compacting = driving && input.use_held;
           session.dust ().emit (session.garbage_truck ().point (
@@ -527,12 +512,13 @@ namespace moppe::game {
                                 5,
                                 DisplayColor (0.62f, 0.60f, 0.54f));
         } else {
-          equip.compactor_phase = next * proportion[one];
+          equip.compactor_phase = next;
         }
       } else {
-        const float cur = equip.compactor_phase.numerical_value_in (one);
-        equip.compactor_phase =
-          std::max (0.0f, cur - seconds_value (dt) * 1.2f) * proportion[one];
+        equip.compactor_phase = std::max (
+          0.0f * proportion[one],
+          equip.compactor_phase -
+            (dt * (1.2f / u::s)).numerical_value_in (one) * proportion[one]);
       }
     }
 
@@ -544,17 +530,16 @@ namespace moppe::game {
       TimberTruckEquip& equip = state.m_equip.timber_truck;
       const bool driving =
         state.m_doing == Doing::driving (Machine::timber_truck);
-      const blend_weight_t ease = smoothing_alpha (4.5f / u::s, dt);
-      const float alpha = ease.numerical_value_in (one);
+      constexpr damping_t crane_rate = 4.5f / u::s;
       equip.crane_active = driving && input.use_held;
       const radians_t target_yaw =
         equip.crane_active
-          ? (0.95f * std::sin (seconds_value (total_time) * 2.2f)) * u::rad
+          ? 0.95f * libm::sin (total_time * (2.2f * u::rad / u::s)) * u::rad
           : 0.0f * u::rad;
       const radians_t target_pitch =
         equip.crane_active ? -0.42f * u::rad : 0.0f * u::rad;
-      equip.crane_yaw += (target_yaw - equip.crane_yaw) * alpha;
-      equip.boom_pitch += (target_pitch - equip.boom_pitch) * alpha;
+      approach (equip.crane_yaw, target_yaw, crane_rate, dt);
+      approach (equip.boom_pitch, target_pitch, crane_rate, dt);
 
       // Scoop any nearby landed fallen tree straight onto the timmerbil deck!
       if (equip.crane_active && equip.log_count < TimberTruckEquip::max_logs) {
@@ -593,12 +578,10 @@ namespace moppe::game {
       const bool want_open = equip.attack_position ||
                              (flying && !xwing.grounded ()) ||
                              xwing.rotor () > 0.65f * proportion[one];
-      const float target_open = want_open ? 1.0f : 0.0f;
-      const float cur = equip.wings_open.numerical_value_in (one);
-      const blend_weight_t ease = smoothing_alpha (3.6f / u::s, dt);
-      equip.wings_open =
-        (cur + (target_open - cur) * ease.numerical_value_in (one)) *
-        proportion[one];
+      approach (equip.wings_open,
+                (want_open ? 1.0f : 0.0f) * proportion[one],
+                3.6f / u::s,
+                dt);
 
       equip.fire_cooldown = std::max (0.0f * u::s, equip.fire_cooldown - dt);
       if (flying && input.use_held && equip.fire_cooldown <= 0.0f * u::s) {
@@ -616,11 +599,7 @@ namespace moppe::game {
             .lifetime = 1.3f * u::s,
           });
         }
-        if (equip.bolts.size () > 64)
-          equip.bolts.erase (
-            equip.bolts.begin (),
-            equip.bolts.begin () +
-              static_cast<std::ptrdiff_t> (equip.bolts.size () - 64));
+        trim_oldest (equip.bolts, 64);
       }
 
       for (LaserBolt& b : equip.bolts) {
@@ -646,12 +625,7 @@ namespace moppe::game {
           proportion_t (spd / (22.0f * (u::m / u::s))) * 0.45f,
         0.0f * proportion[one],
         1.0f * proportion[one]);
-      const blend_weight_t ease = smoothing_alpha (4.0f / u::s, dt);
-      equip.prop_blur = (equip.prop_blur.numerical_value_in (one) +
-                         (throttle.numerical_value_in (one) -
-                          equip.prop_blur.numerical_value_in (one)) *
-                           ease.numerical_value_in (one)) *
-                        proportion[one];
+      approach (equip.prop_blur, throttle, 4.0f / u::s, dt);
       const radians_per_second_t spin =
         (equip.prop_blur.numerical_value_in (one) * 34.0f) * (u::rad / u::s);
       equip.prop_angle += spin * dt;
@@ -668,11 +642,7 @@ namespace moppe::game {
           .age = 0.0f * u::s,
           .lifetime = 3.2f * u::s,
         });
-        if (equip.smoke.size () > 72)
-          equip.smoke.erase (
-            equip.smoke.begin (),
-            equip.smoke.begin () +
-              static_cast<std::ptrdiff_t> (equip.smoke.size () - 72));
+        trim_oldest (equip.smoke, 72);
       }
       for (PlaneSmokePuff& p : equip.smoke) {
         p.age += dt;
@@ -693,11 +663,21 @@ namespace moppe::game {
       const bool driving =
         state.m_doing == Doing::driving (Machine::monster_truck);
       equip.nitro = driving && input.use_held;
-      if (equip.nitro) {
-        const direction_t fwd = truck.forward ();
-        const impulse_t kick =
-          impulse (direction_value (fwd) * (36000.0f * seconds_value (dt)));
-        truck.push (truck.position (), kick);
+      if (equip.nitro && truck.grounded ()) {
+        const speed_t spd =
+          length (velocity_value (truck.velocity ())) * (u::m / u::s);
+        if (spd < 46.0f * (u::m / u::s)) {
+          const force_t thrust =
+            force (direction_value (truck.forward ()) * 36000.0f);
+          truck.push (truck.position (),
+                      quantity_cast<isq::impulse> (thrust * dt));
+        }
+        session.dust ().emit (
+          truck.point (displacement (Vec3 (0.0f, -0.35f, -2.15f))),
+          velocity (velocity_value (truck.velocity ()) * 0.15f -
+                    direction_value (truck.forward ()) * 4.2f),
+          2,
+          DisplayColor (0.58f, 0.50f, 0.40f));
       }
     }
 
@@ -734,11 +714,7 @@ namespace moppe::game {
               (equip.sparks.size () + static_cast<std::size_t> (k)) % 5),
           });
         }
-        if (equip.sparks.size () > 64)
-          equip.sparks.erase (
-            equip.sparks.begin (),
-            equip.sparks.begin () +
-              static_cast<std::ptrdiff_t> (equip.sparks.size () - 64));
+        trim_oldest (equip.sparks, 64);
       }
       for (ConfettiSpark& sp : equip.sparks) {
         sp.age += dt;
@@ -761,14 +737,10 @@ namespace moppe::game {
       const radians_per_second_t rim_rate =
         (equip.beam_on ? 5.5f : (flying ? 2.6f : 0.8f)) * (u::rad / u::s);
       equip.rim_angle += rim_rate * dt;
-      const proportion_t target =
-        (equip.beam_on ? 1.0f : 0.0f) * proportion[one];
-      const blend_weight_t ease = smoothing_alpha (5.5f / u::s, dt);
-      equip.beam_power = (equip.beam_power.numerical_value_in (one) +
-                          (target.numerical_value_in (one) -
-                           equip.beam_power.numerical_value_in (one)) *
-                            ease.numerical_value_in (one)) *
-                         proportion[one];
+      approach (equip.beam_power,
+                (equip.beam_on ? 1.0f : 0.0f) * proportion[one],
+                5.5f / u::s,
+                dt);
     }
 
     void step_nasa_shuttle (GameSession& session,
@@ -820,34 +792,19 @@ namespace moppe::game {
               0.0f,
               1.0f) *
               proportion[one];
-      const blend_weight_t th_ease = smoothing_alpha (5.2f / u::s, dt);
-      equip.throttle = (equip.throttle.numerical_value_in (one) +
-                        (target_throttle.numerical_value_in (one) -
-                         equip.throttle.numerical_value_in (one)) *
-                          th_ease.numerical_value_in (one)) *
-                       proportion[one];
+      approach (equip.throttle, target_throttle, 5.2f / u::s, dt);
 
       // Automatic tricycle landing gear: extended when parked or within 26 m
       // AGL, retracted cleanly flush inside the HRSI belly in flight.
       const proportion_t target_gear =
         ((!flying || orbiter.grounded () || alt < 26.0f * u::m) ? 1.0f : 0.0f) *
         proportion[one];
-      const blend_weight_t gear_ease = smoothing_alpha (2.4f / u::s, dt);
-      equip.gear_down = (equip.gear_down.numerical_value_in (one) +
-                         (target_gear.numerical_value_in (one) -
-                          equip.gear_down.numerical_value_in (one)) *
-                           gear_ease.numerical_value_in (one)) *
-                        proportion[one];
+      approach (equip.gear_down, target_gear, 2.4f / u::s, dt);
 
       // Clam-shell payload bay doors (toggled with R).
       const proportion_t target_bay =
         (equip.bay_doors_open ? 1.0f : 0.0f) * proportion[one];
-      const blend_weight_t bay_ease = smoothing_alpha (1.6f / u::s, dt);
-      equip.bay_doors = (equip.bay_doors.numerical_value_in (one) +
-                         (target_bay.numerical_value_in (one) -
-                          equip.bay_doors.numerical_value_in (one)) *
-                           bay_ease.numerical_value_in (one)) *
-                        proportion[one];
+      approach (equip.bay_doors, target_bay, 1.6f / u::s, dt);
 
       // Split rudder speedbrake opens on braking ('S') or final descent.
       const bool braking =
@@ -856,12 +813,7 @@ namespace moppe::game {
                     fwd_speed > 18.0f * u::m / u::s));
       const proportion_t target_brake =
         (braking ? 1.0f : 0.0f) * proportion[one];
-      const blend_weight_t brake_ease = smoothing_alpha (4.5f / u::s, dt);
-      equip.speedbrake = (equip.speedbrake.numerical_value_in (one) +
-                          (target_brake.numerical_value_in (one) -
-                           equip.speedbrake.numerical_value_in (one)) *
-                            brake_ease.numerical_value_in (one)) *
-                         proportion[one];
+      approach (equip.speedbrake, target_brake, 4.5f / u::s, dt);
 
       // Elevon deflections and RCS vernier firing cues.
       const control_signal_t ctrl_turn =
@@ -877,17 +829,8 @@ namespace moppe::game {
       const radians_t target_eroll =
         std::clamp (0.34f * ctrl_turn.numerical_value_in (one), -0.36f, 0.36f) *
         u::rad;
-      const blend_weight_t surf_ease = smoothing_alpha (8.0f / u::s, dt);
-      equip.elevon_pitch =
-        (radians_value (equip.elevon_pitch) +
-         (radians_value (target_epitch) - radians_value (equip.elevon_pitch)) *
-           surf_ease.numerical_value_in (one)) *
-        u::rad;
-      equip.elevon_roll =
-        (radians_value (equip.elevon_roll) +
-         (radians_value (target_eroll) - radians_value (equip.elevon_roll)) *
-           surf_ease.numerical_value_in (one)) *
-        u::rad;
+      approach (equip.elevon_pitch, target_epitch, 8.0f / u::s, dt);
+      approach (equip.elevon_roll, target_eroll, 8.0f / u::s, dt);
       equip.rcs_pitch = ctrl_lift;
       equip.rcs_yaw = ctrl_turn;
       equip.rcs_roll =
@@ -923,8 +866,7 @@ namespace moppe::game {
           const position_t pad_hit =
             orbiter.point (displacement (Vec3 (0.0f, 0.35f, -7.8f)));
           for (int k = 0; k < 2; ++k) {
-            const radians_t a =
-              phase + static_cast<float> (k) * 3.14159f * u::rad;
+            const radians_t a = phase + static_cast<float> (k) * PI * u::rad;
             const velocity_t spread = velocity (
               direction_value (left) * (libm::cos (a) * 14.5f) -
               direction_value (fwd) * (7.5f + 5.0f * libm::sin (a)) +
@@ -957,18 +899,12 @@ namespace moppe::game {
             .steam = false,
           });
         }
-        if (equip.plume.size () > 96)
-          equip.plume.erase (
-            equip.plume.begin (),
-            equip.plume.begin () +
-              static_cast<std::ptrdiff_t> (equip.plume.size () - 96));
+        trim_oldest (equip.plume, 96);
       }
       for (ShuttlePlumePuff& p : equip.plume) {
         p.age += dt;
         const damping_t drag = (p.steam ? 1.45f : 0.55f) / u::s;
-        const proportion_t keep =
-          std::max (0.0f, 1.0f - (drag * dt).numerical_value_in (one)) *
-          proportion[one];
+        const proportion_t keep = decay (drag, dt);
         p.velocity = velocity (
           velocity_value (p.velocity) * keep.numerical_value_in (one) +
           Vec3 (0.0f, (p.steam ? 1.6f : 0.35f) * seconds_value (dt), 0.0f));
@@ -1021,28 +957,23 @@ namespace moppe::game {
     const meters_t ry =
       terrain::surface_elevation_value (ground.elevation (rp)) * u::m;
     const position_t grounded_root = at_height (rp, ry);
-    Vec3 flat (
-      direction_value (fall_dir)[0], 0.0f, direction_value (fall_dir)[2]);
-    const direction_t dir = length2 (flat) > 1e-4f
-                              ? unit_direction (normalized (flat))
-                              : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+    const direction_t dir = horizontal_direction (fall_dir);
     const position_t tip_ground =
       grounded_root + quantity_cast<isq::position_vector> (along (dir, length));
     const meters_t tip_y =
       terrain::surface_elevation_value (ground.elevation (plan (tip_ground))) *
       u::m;
     const meters_t dy = tip_y - ry;
-    const radians_t rest = std::clamp (
-      (1.56f - std::atan2 (meters_value (dy), meters_value (length))) * u::rad,
-      1.15f * u::rad,
-      1.82f * u::rad);
+    const radians_t rest =
+      std::clamp (1.56f * u::rad - libm::atan2 (dy, length),
+                  1.15f * u::rad,
+                  1.82f * u::rad);
     equip.stumps.push_back (CutStump {
       .root = grounded_root,
       .radius = radius,
       .species = species,
     });
-    if (equip.stumps.size () > 128)
-      equip.stumps.erase (equip.stumps.begin ());
+    trim_oldest (equip.stumps, 128);
     equip.fallen_trees.push_back (FallenTree {
       .root = grounded_root,
       .fall_dir = dir,
@@ -1055,8 +986,7 @@ namespace moppe::game {
       .landed = false,
       .picked_up = false,
     });
-    if (equip.fallen_trees.size () > 16)
-      equip.fallen_trees.erase (equip.fallen_trees.begin ());
+    trim_oldest (equip.fallen_trees, 16);
   }
 
   void
@@ -1065,8 +995,10 @@ namespace moppe::game {
     for (FallenTree& tree : equip.fallen_trees) {
       if (tree.picked_up || tree.landed)
         continue;
-      const float accel = 1.05f + 2.35f * libm::sin (tree.tilt);
-      tree.tilt_rate += (accel * seconds_value (dt)) * (u::rad / u::s);
+      const radians_per_second_t delta_rate =
+        ((1.05f + 2.35f * libm::sin (tree.tilt)) * seconds_value (dt)) *
+        (u::rad / u::s);
+      tree.tilt_rate += delta_rate;
       tree.tilt += tree.tilt_rate * dt;
       if (tree.tilt >= tree.rest_tilt) {
         tree.tilt = tree.rest_tilt;
