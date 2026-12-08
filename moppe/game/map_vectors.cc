@@ -288,6 +288,8 @@ namespace moppe::game {
         return;
       const meters_t period_x = plan_value (v.period).x () * u::m;
       const meters_t period_z = plan_value (v.period).z () * u::m;
+      if (period_x <= 0.0f * u::m || period_z <= 0.0f * u::m)
+        return;
       const meters_t pad =
         0.08f * std::max (v.span_x, v.span_z) + 120.0f * u::m;
       const meters_t lim_x = 0.5f * v.span_x + pad;
@@ -360,6 +362,8 @@ namespace moppe::game {
         run.clear ();
       };
       bool all_inside = true;
+      meters_t last_bx {};
+      meters_t last_bz {};
       for (std::size_t s = 0; s < segs; ++s) {
         const std::size_t ia = s;
         const std::size_t ib = (s + 1) % count;
@@ -379,9 +383,18 @@ namespace moppe::game {
           flush (false);
           continue;
         }
+        // Flush across antipodal torus wrap discontinuities so slightly
+        // zoomed views never connect +0.5*period to -0.5*period with a streak.
+        if (!run.empty () && (abs (dax - last_bx) > 0.25f * period_x ||
+                              abs (daz - last_bz) > 0.25f * period_z)) {
+          all_inside = false;
+          flush (false);
+        }
         if (run.empty ())
           run.push_back (project (v, dax, daz, hw_at (ia)));
         run.push_back (project (v, dbx, dbz, hw_at (ib)));
+        last_bx = dbx;
+        last_bz = dbz;
       }
       if (closed && all_inside && run.size () > 2) {
         run.pop_back ();
@@ -529,6 +542,7 @@ namespace moppe::game {
     m_span = 0.0f * u::m;
     m_interval = 0.0f * u::m;
     m_had_fine = false;
+    m_fine_revision = 0;
     m_lines.clear ();
     m_labels.clear ();
   }
@@ -565,6 +579,7 @@ namespace moppe::game {
       interval_for_span (view.span_x, highest_above_sea);
     const auto fine = fine_terrain ? fine_terrain->snapshot () : nullptr;
     const bool has_fine = fine != nullptr;
+    const std::uint64_t fine_rev = fine_terrain ? fine_terrain->revision () : 0;
 
     const meters_t drift =
       m_span > 0.0f * u::m
@@ -575,16 +590,27 @@ namespace moppe::game {
         : 1e9f * u::m;
     const bool need_extract =
       m_span <= 0.0f * u::m || m_interval != interval ||
-      m_had_fine != has_fine || drift > 0.06f * view.span_x ||
+      m_had_fine != has_fine || (has_fine && m_fine_revision != fine_rev) ||
+      drift > 0.06f * view.span_x ||
       mp_units::abs (view.span_x - m_span) > 0.06f * m_span;
 
     if (need_extract) {
+      const terrain::TerrainDomain& domain = surface.domain ();
+      const std::size_t width = domain.width ();
+      const std::size_t height = domain.height ();
+      const meters_t spacing_x = domain.spacing_x ();
+      const meters_t spacing_z = domain.spacing_z ();
+      if (width == 0 || height == 0 || spacing_x <= 0.0f * u::m ||
+          spacing_z <= 0.0f * u::m)
+        return;
+
       m_lines.clear ();
       m_labels.clear ();
       m_center = view.center;
       m_span = view.span_x;
       m_interval = interval;
       m_had_fine = has_fine;
+      m_fine_revision = fine_rev;
 
       // Sample a 129x129 smooth height field covering 1.18x viewport span so
       // small pans reuse the cache seamlessly without clipping edges.
@@ -595,11 +621,6 @@ namespace moppe::game {
       const meters_t x0 = x_of (view.center) - 0.5f * extract_span;
       const meters_t z0 = z_of (view.center) - 0.5f * extract_span;
 
-      const terrain::TerrainDomain& domain = surface.domain ();
-      const std::size_t width = domain.width ();
-      const std::size_t height = domain.height ();
-      const meters_t spacing_x = domain.spacing_x ();
-      const meters_t spacing_z = domain.spacing_z ();
       const auto& ground = spatial::get<terrain::surface_elevation> (surface);
       const ElevationChange relief =
         std::max (ElevationChange (60.0f * u::m), highest_above_sea);
@@ -1057,6 +1078,8 @@ namespace moppe::game {
     // 3. Sanctuary intervisibility sightlines (delicate ochre dashes).
     if (include_sightlines) {
       for (const auto& [a_idx, b_idx] : roads.sightlines) {
+        if (a_idx >= roads.places.size () || b_idx >= roads.places.size ())
+          continue;
         const terrain::RoadPlace& pa = roads.places[a_idx];
         const terrain::RoadPlace& pb = roads.places[b_idx];
         const std::array<plan_position_t, 2> pair { pa.at, pb.at };
@@ -1105,13 +1128,12 @@ namespace moppe::game {
       const bool is_highway = road.tier == terrain::WayTier::Highway;
       const bool is_track = road.tier == terrain::WayTier::ForestTrack;
       const bool is_mountain_trail = road.tier == terrain::WayTier::Trail;
-      const points_t base_hw =
-        abandoned         ? (is_road ? old_road_hw : footpath_hw)
-        : is_highway      ? highway_fill_hw
-        : is_track        ? track_fill_hw
-        : is_road         ? road_fill_hw
-        : is_mountain_trail ? trail_hw
-                          : footpath_hw;
+      const points_t base_hw = abandoned ? (is_road ? old_road_hw : footpath_hw)
+                               : is_highway        ? highway_fill_hw
+                               : is_track          ? track_fill_hw
+                               : is_road           ? road_fill_hw
+                               : is_mountain_trail ? trail_hw
+                                                   : footpath_hw;
       const std::array<points_t, 1> hw { base_hw };
       for_each_visible_run (
         view,

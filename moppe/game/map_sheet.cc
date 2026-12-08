@@ -1,6 +1,7 @@
 #include <moppe/game/map_sheet.hh>
 
 #include <moppe/render/renderer.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <array>
@@ -64,11 +65,7 @@ namespace moppe::game {
     }
 
     meters_t sheet_delta (meters_t delta, meters_t period) {
-      if (delta > 0.5f * period)
-        delta -= period;
-      if (delta < -0.5f * period)
-        delta += period;
-      return delta;
+      return terrain::minimum_image_delta (delta, period);
     }
 
     void box (render::DrawList& dl,
@@ -532,16 +529,14 @@ namespace moppe::game {
     }
 
     std::string distance_words (meters_t metres) {
-      if (metres >= 1000.0f * u::m) {
-        const float km = ratio (metres / (1000.0f * u::m));
-        return (km == std::floor (km)
-                  ? std::to_string (static_cast<int> (km))
-                  : std::to_string (static_cast<int> (km)) + "." +
-                      std::to_string (
-                        static_cast<int> (std::lround (km * 10.0f)) % 10)) +
+      if (metres >= 995.0f * u::m) {
+        const long tenths = std::lround (ratio (metres / (100.0f * u::m)));
+        return (tenths % 10 == 0 ? std::to_string (tenths / 10)
+                                 : std::to_string (tenths / 10) + "." +
+                                     std::to_string (tenths % 10)) +
                " km";
       }
-      return std::to_string (static_cast<int> (meters_value (metres))) + " m";
+      return std::to_string (std::lround (meters_value (metres))) + " m";
     }
 
     struct SheetLayout {
@@ -640,6 +635,13 @@ namespace moppe::game {
   }
 
   void MapSheet::set (render::Renderer& renderer, ReliefMap sheet) {
+    const std::size_t expected =
+      sheet.size > 0 ? static_cast<std::size_t> (sheet.size) * sheet.size * 4u
+                     : 0u;
+    if (expected == 0u || sheet.rgba.size () < expected) {
+      forget ();
+      return;
+    }
     render::TextureDesc desc;
     desc.width = sheet.size;
     desc.height = sheet.size;
@@ -660,6 +662,15 @@ namespace moppe::game {
                             plan_position_t center,
                             meters_t span) {
     const auto& sheet = picture.sheet;
+    const std::size_t expected =
+      sheet.size > 0 ? static_cast<std::size_t> (sheet.size) * sheet.size * 4u
+                     : 0u;
+    if (expected == 0u || sheet.rgba.size () < expected ||
+        span <= 0.0f * u::m) {
+      m_local_texture.reset ();
+      m_local_span = 0.0f * u::m;
+      return;
+    }
     render::TextureDesc desc;
     desc.mips = picture.mips;
     desc.width = sheet.size;
@@ -687,7 +698,8 @@ namespace moppe::game {
                           points_t height,
                           const position_t& reference,
                           float wheel_delta) {
-    if (m_view == View::Closed || wheel_delta == 0.0f)
+    if (m_view == View::Closed || !std::isfinite (wheel_delta) ||
+        wheel_delta == 0.0f)
       return;
     const meters_t period_x = plan_value (m_sheet.period).x () * u::m;
     const meters_t period_z = plan_value (m_sheet.period).z () * u::m;
@@ -1003,6 +1015,11 @@ namespace moppe::game {
     fold_v (map_x + side * (1.0f / 3.0f));
     fold_v (map_x + side * (2.0f / 3.0f));
     fold_h (map_y + side * 0.5f);
+
+    dl.state (render::DrawState ());
+    dl.lit (true);
+    dl.fogged (true);
+    dl.color (1, 1, 1, 1);
 
     return MapViewTransform {
       .center = plan_position (near_cx, near_cz),

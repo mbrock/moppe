@@ -3,6 +3,7 @@
 #include <moppe/color.hh>
 #include <moppe/parallel.hh>
 #include <moppe/spatial/large_allocator.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <array>
@@ -89,6 +90,8 @@ namespace moppe::game {
     // How far `value` has come from `low` to `high`, eased at both ends.
     template <typename Low, typename High, typename Value>
     blend_weight_t smooth (Low low, High high, Value value) {
+      if (high == low)
+        return weight (value >= high ? 1.0f : 0.0f);
       const float t = saturate (ratio ((value - low) / (high - low)));
       return weight (t * t * (3.0f - 2.0f * t));
     }
@@ -312,11 +315,7 @@ namespace moppe::game {
     }
 
     meters_t wrap_delta (meters_t delta, meters_t period) {
-      if (delta > 0.5f * period)
-        delta -= period;
-      if (delta < -0.5f * period)
-        delta += period;
-      return delta;
+      return terrain::minimum_image_delta (delta, period);
     }
 
     plan_displacement_t wrap_delta (const plan_displacement_t& delta,

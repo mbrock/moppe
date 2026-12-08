@@ -290,7 +290,12 @@ MOPPE_TEST (map_contour_cache_extracts_analytic_beziers_on_hill) {
 }
 
 MOPPE_TEST (map_sheet_zoom_pan_and_waypoint_controls) {
-  test::RecordingRenderer renderer;
+  struct TextureRenderer : test::RecordingRenderer {
+    render::TexturePtr create_texture (const render::TextureDesc&,
+                                       const void*) override {
+      return std::make_shared<render::Texture> ();
+    }
+  } renderer;
   game::MapSheet sheet;
   game::ReliefMap data;
   data.size = 16;
@@ -334,6 +339,66 @@ MOPPE_TEST (map_sheet_zoom_pan_and_waypoint_controls) {
   sheet.toggle_waypoint (plan_position (4050.0f * u::m, 3000.0f * u::m),
                          150.0f * u::m);
   MOPPE_CHECK (!sheet.waypoint ().has_value ());
+
+  // Waypoint clearing must work across multi-lap torus offsets too.
+  sheet.toggle_waypoint (plan_position (4000.0f * u::m, 3000.0f * u::m),
+                         150.0f * u::m);
+  MOPPE_CHECK (sheet.waypoint ().has_value ());
+  sheet.toggle_waypoint (plan_position (24050.0f * u::m, -27000.0f * u::m),
+                         150.0f * u::m);
+  MOPPE_CHECK (!sheet.waypoint ().has_value ());
+
+  // draw_base must restore DrawList state cleanly on exit.
+  render::DrawList dl;
+  const auto view = sheet.draw_base (dl, {}, w, h);
+  MOPPE_CHECK (view.has_value ());
+  MOPPE_CHECK (!dl.state ().blend);
+  MOPPE_CHECK (dl.state ().depth_test);
+}
+
+MOPPE_TEST (map_vectors_break_antipodal_seam_and_guard_sightlines) {
+  const meters_t period = 10000.0f * u::m;
+  game::MapViewTransform view {};
+  view.center = plan_position (5000.0f * u::m, 5000.0f * u::m);
+  view.period = plan_extent (period, period);
+  // Slightly zoomed below the world period so both sides of the antipode
+  // (x = 0 / 10000) fall within the padded visibility window.
+  view.span_x = 9500.0f * u::m;
+  view.span_z = 9500.0f * u::m;
+  view.screen_cx = 400.0f * u::pt;
+  view.screen_cy = 400.0f * u::pt;
+  const auto scale = (600.0f * u::pt) / view.span_x;
+  view.right_x = scale;
+  view.down_z = scale;
+  view.scale = scale;
+  view.whole_world = false;
+  view.clip = render::CurveClip::rect (100.0f, 100.0f, 700.0f, 700.0f);
+
+  terrain::RoadNetwork roads;
+  terrain::Road seam_road;
+  seam_road.kind = terrain::Road::Kind::Road;
+  seam_road.points = {
+    plan_position (9850.0f * u::m, 5000.0f * u::m),
+    plan_position (9950.0f * u::m, 5000.0f * u::m),
+    plan_position (50.0f * u::m, 5000.0f * u::m),
+    plan_position (150.0f * u::m, 5000.0f * u::m),
+  };
+  roads.roads.push_back (std::move (seam_road));
+  // Out-of-bounds sightline index must be ignored cleanly.
+  roads.sightlines.emplace_back (0u, 99u);
+
+  const terrain::TerrainDomain domain (16, 16, period / 16.0f, period / 16.0f);
+  const terrain::RiverNetwork rivers {};
+  const terrain::TrailNetwork trails { .domain = domain,
+                                       .use = terrain::TrailUseMap (domain) };
+  render::CurveList curves;
+  game::emit_map_curves (curves, view, rivers, trails, roads, false, true);
+  MOPPE_CHECK (!curves.empty ());
+  for (const render::BezierCurve& c : curves.curves ()) {
+    const points_t span =
+      hypot ((c.p2w[0] - c.p01[0]) * u::pt, (c.p2w[1] - c.p01[1]) * u::pt);
+    MOPPE_CHECK (span < 120.0f * u::pt);
+  }
 }
 
 MOPPE_TEST (texture_mips_srgb_lut_and_fast_even_path) {

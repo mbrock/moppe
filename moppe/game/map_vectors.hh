@@ -82,6 +82,7 @@ namespace moppe::game {
     meters_t m_span = 0.0f * u::m;
     terrain::ElevationChange m_interval = 0.0f * u::m;
     bool m_had_fine = false;
+    std::uint64_t m_fine_revision = 0;
     std::vector<Polyline> m_lines;
     std::vector<ContourLabel> m_labels;
   };
