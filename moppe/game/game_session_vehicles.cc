@@ -48,9 +48,9 @@ namespace moppe::game {
           continue;
         const MachineBody body = session.machine_body (machine);
         Trouble& trouble = session_detail::trouble_of (logic, machine);
-        // The helicopter flies out of any hole.
+        // Flying machines lift out of any hole on their own.
         const control_signal_t throttle =
-          driven == machine && machine != Machine::helicopter
+          driven == machine && machine_kind (machine).medium != Medium::air
             ? logic.m_controls.go
             : 0.0f * control_signal[one];
         if (!strain (trouble, body.position, throttle, dt))
@@ -494,23 +494,83 @@ namespace moppe::game {
         return is_hauled (session, machine);
       };
 
+      struct SlideDust {
+        displacement_t offset;
+        speed_t threshold;
+        scale_factor_t rate;
+        scale_factor_t max_count;
+      };
+
+      const auto add_odometer = [&] (const velocity_t& vel) {
+        logic.m_odometer +=
+          length (velocity_value (vel)) * seconds_value (elapsed) * u::m;
+      };
+
+      const auto emit_slide_dust = [&] (const auto& body,
+                                        const SlideDust& spec) {
+        const speed_t slide = std::fabs (dot (velocity_value (body.velocity ()),
+                                              direction_value (body.left ()))) *
+                              (u::m / u::s);
+        if (body.grounded () && slide > spec.threshold)
+          session.dust ().emit (
+            body.point (spec.offset),
+            velocity (velocity_value (body.velocity ()) * 0.15f),
+            static_cast<int> (
+              std::round (std::min (spec.max_count.numerical_value_in (one),
+                                    speed_value (slide) *
+                                      spec.rate.numerical_value_in (one)) *
+                          ground.dust.numerical_value_in (one))),
+            ground.dust_color);
+      };
+
+      const auto step_car =
+        [&] (Machine machine,
+             mov::Car& car,
+             const std::optional<SlideDust>& slide = std::nullopt,
+             const std::optional<proportion_t>& snow = std::nullopt) -> bool {
+        const bool driving = logic.m_doing == Doing::driving (machine);
+        car.set_trunks (trunks);
+        car.set_parked (!driving && !hauled (machine));
+        car.set_slung (logic.m_sling.hooked && logic.m_sling.load == machine);
+        if (driving) {
+          add_odometer (car.velocity ());
+          if (slide)
+            emit_slide_dust (car, *slide);
+        }
+        if (snow)
+          car.update (dt, level_at (car.position ()), *snow);
+        else
+          car.update (dt, level_at (car.position ()));
+        return driving;
+      };
+
+      const auto step_aircraft = [&] (Machine machine,
+                                      mov::Helicopter& craft) -> bool {
+        const bool flying = logic.m_doing == Doing::driving (machine);
+        craft.set_trunks (trunks);
+        craft.set_parked (!flying);
+        if (!flying && machine == Machine::nasa_shuttle)
+          craft.set_boost (0.0f * proportion[one]);
+        craft.update (dt, level_at (craft.position ()));
+        if (flying)
+          add_odometer (craft.velocity ());
+        return flying;
+      };
+
       // The jeep stands braked wherever its driver left it, unless tucked into
       // the pickup's cargo bed where it rides rigidly along with the truck.
       mov::Car& jeep = session.jeep ();
-      if (!logic.m_jeep_in_pickup) {
-        jeep.set_trunks (trunks);
-        jeep.set_parked (logic.m_doing != Doing::driving (Machine::jeep) &&
-                         !hauled (Machine::jeep));
-        jeep.update (dt, level_at (jeep.position ()));
-      }
+      if (!logic.m_jeep_in_pickup)
+        step_car (Machine::jeep,
+                  jeep,
+                  SlideDust { .offset = displacement (Vec3 (0, -0.3f, -1.2f)),
+                              .threshold = 3.0f * (u::m / u::s),
+                              .rate = 0.25f * scale_factor[one],
+                              .max_count = 3.0f * scale_factor[one] });
+
       // The helicopter's rotor runs down once its pilot has stepped out.
       mov::Helicopter& heli = session.helicopter ();
-      heli.set_trunks (trunks);
-      heli.set_parked (logic.m_doing != Doing::driving (Machine::helicopter));
-      heli.update (dt, level_at (heli.position ()));
-      if (logic.m_doing == Doing::driving (Machine::helicopter)) {
-        logic.m_odometer += length (velocity_value (heli.velocity ())) *
-                            seconds_value (elapsed) * u::m;
+      if (step_aircraft (Machine::helicopter, heli)) {
         // Low over the ground, the downwash blows up what lies there.
         const meters_t height = heli.altitude ();
         if (heli.rotor () > 0.6f * one && height < 9.0f * u::m) {
@@ -530,8 +590,8 @@ namespace moppe::game {
               position_value (heli.position ()) +
               direction_value (out) * (2.0f + 2.0f * chance (logic.m_fx_rng)));
             position_value (under)[1] -= meters_value (height) - 0.2f;
-            const float under_y = position_value (under)[1];
-            const bool wet = under_y * u::m < level_at (under) + 0.3f * u::m;
+            const meters_t under_y = y_of (under);
+            const bool wet = under_y < level_at (under) + 0.3f * u::m;
             session.dust ().emit (
               under,
               velocity (direction_value (out) *
@@ -545,6 +605,7 @@ namespace moppe::game {
           }
         }
       }
+
       // The tractor too, and it smokes while someone sits at its wheel:
       // a puff from the stack now and then at idle, a stream under load.
       mov::Tractor& tractor = session.tractor ();
@@ -553,300 +614,133 @@ namespace moppe::game {
                           !hauled (Machine::tractor));
       tractor.update (dt, level_at (tractor.position ()));
       if (logic.m_doing == Doing::driving (Machine::tractor)) {
-        logic.m_odometer += length (velocity_value (tractor.velocity ())) *
-                            seconds_value (elapsed) * u::m;
+        add_odometer (tractor.velocity ());
         std::uniform_real_distribution<float> chance (0.0f, 1.0f);
-        const float throttle = tractor.throttle ().numerical_value_in (one);
-        if (chance (logic.m_fx_rng) < 0.12f + 0.5f * throttle) {
-          const float shade = 0.30f + 0.25f * chance (logic.m_fx_rng);
+        const proportion_t throttle =
+          tractor.throttle ().numerical_value_in (one) * proportion[one];
+        if (chance (logic.m_fx_rng) <
+            0.12f + 0.5f * throttle.numerical_value_in (one)) {
+          const proportion_t shade =
+            (0.30f + 0.25f * chance (logic.m_fx_rng)) * proportion[one];
+          const float s = shade.numerical_value_in (one);
           session.dust ().emit (
             tractor.exhaust (),
             velocity (velocity_value (tractor.velocity ()) * 0.6f +
                       direction_value (tractor.up ()) *
-                        (1.2f + 2.0f * throttle)),
+                        (1.2f + 2.0f * throttle.numerical_value_in (one))),
             1,
-            DisplayColor (shade, shade, shade * 1.02f));
+            DisplayColor (s, s, s * 1.02f));
         }
         // Spinning or sliding wheels throw up what they turn on.
-        const speed_t slide =
-          std::fabs (dot (velocity_value (tractor.velocity ()),
-                          direction_value (tractor.left ()))) *
-          (u::m / u::s);
-        if (tractor.grounded () && slide > 2.5f * (u::m / u::s))
-          session.dust ().emit (
-            tractor.point (displacement (Vec3 (0, 0.1f, -0.8f))),
-            velocity (velocity_value (tractor.velocity ()) * 0.15f),
-            static_cast<int> (
-              std::round (std::min (3.0f, speed_value (slide) * 0.3f) *
-                          ground.dust.numerical_value_in (one))),
-            ground.dust_color);
+        emit_slide_dust (
+          tractor,
+          SlideDust { .offset = displacement (Vec3 (0, 0.1f, -0.8f)),
+                      .threshold = 2.5f * (u::m / u::s),
+                      .rate = 0.30f * scale_factor[one],
+                      .max_count = 3.0f * scale_factor[one] });
       }
+
       // The Caddy as the jeep, with a breath of exhaust from under its
       // tail while it is driven: more as it pulls.
       mov::Car& caddy = session.caddy ();
-      caddy.set_trunks (trunks);
-      caddy.set_parked (logic.m_doing != Doing::driving (Machine::caddy) &&
-                        !hauled (Machine::caddy));
-      caddy.set_slung (logic.m_sling.hooked &&
-                       logic.m_sling.load == Machine::caddy);
-      caddy.update (dt, level_at (caddy.position ()));
-      if (logic.m_doing == Doing::driving (Machine::caddy)) {
-        logic.m_odometer += length (velocity_value (caddy.velocity ())) *
-                            seconds_value (elapsed) * u::m;
+      if (step_car (Machine::caddy,
+                    caddy,
+                    SlideDust { .offset = displacement (Vec3 (0, -0.2f, -1.3f)),
+                                .threshold = 3.0f * (u::m / u::s),
+                                .rate = 0.25f * scale_factor[one],
+                                .max_count = 3.0f * scale_factor[one] })) {
         std::uniform_real_distribution<float> chance (0.0f, 1.0f);
-        const float throttle = caddy.throttle ().numerical_value_in (one);
-        if (chance (logic.m_fx_rng) < 0.05f + 0.25f * throttle) {
-          const float shade = 0.62f + 0.2f * chance (logic.m_fx_rng);
+        const proportion_t throttle =
+          caddy.throttle ().numerical_value_in (one) * proportion[one];
+        if (chance (logic.m_fx_rng) <
+            0.05f + 0.25f * throttle.numerical_value_in (one)) {
+          const float s = 0.62f + 0.2f * chance (logic.m_fx_rng);
           session.dust ().emit (
             caddy.point (displacement (Vec3 (-0.45f, 0.05f, -2.33f))),
             velocity (velocity_value (caddy.velocity ()) * 0.5f -
                       direction_value (caddy.forward ()) * 0.8f +
                       Vec3 (0, 0.4f, 0)),
             1,
-            DisplayColor (shade, shade, shade * 1.03f));
+            DisplayColor (s, s, s * 1.03f));
         }
-        const speed_t slide =
-          std::fabs (dot (velocity_value (caddy.velocity ()),
-                          direction_value (caddy.left ()))) *
-          (u::m / u::s);
-        if (caddy.grounded () && slide > 3.0f * (u::m / u::s))
-          session.dust ().emit (
-            caddy.point (displacement (Vec3 (0, -0.2f, -1.3f))),
-            velocity (velocity_value (caddy.velocity ()) * 0.15f),
-            static_cast<int> (
-              std::round (std::min (3.0f, speed_value (slide) * 0.25f) *
-                          ground.dust.numerical_value_in (one))),
-            ground.dust_color);
       }
-      auto& sled = session.fleet ().snowmobile;
-      const bool riding_sled =
-        logic.m_doing == Doing::driving (Machine::snowmobile);
-      sled.set_trunks (trunks);
-      sled.set_parked (!riding_sled && !hauled (Machine::snowmobile));
-      sled.set_slung (logic.m_sling.hooked &&
-                      logic.m_sling.load == Machine::snowmobile);
-      if (riding_sled)
-        logic.m_odometer += length (velocity_value (sled.velocity ())) *
-                            seconds_value (elapsed) * u::m;
-      sled.update (dt, level_at (sled.position ()), ground.snow);
-      auto& truck = session.fleet ().fire_truck;
-      const bool driving_truck =
-        logic.m_doing == Doing::driving (Machine::fire_truck);
-      truck.set_trunks (trunks);
-      truck.set_parked (!driving_truck && !hauled (Machine::fire_truck));
-      truck.set_slung (logic.m_sling.hooked &&
-                       logic.m_sling.load == Machine::fire_truck);
-      if (driving_truck) {
-        logic.m_odometer += length (velocity_value (truck.velocity ())) *
-                            seconds_value (elapsed) * u::m;
-        const speed_t slide =
-          std::fabs (dot (velocity_value (truck.velocity ()),
-                          direction_value (truck.left ()))) *
-          (u::m / u::s);
-        if (truck.grounded () && slide > 2.8f * (u::m / u::s))
-          session.dust ().emit (
-            truck.point (displacement (Vec3 (0, -0.35f, -1.85f))),
-            velocity (velocity_value (truck.velocity ()) * 0.15f),
-            static_cast<int> (
-              std::round (std::min (4.0f, speed_value (slide) * 0.30f) *
-                          ground.dust.numerical_value_in (one))),
-            ground.dust_color);
-      }
-      truck.update (dt, level_at (truck.position ()));
+
+      step_car (Machine::snowmobile,
+                session.fleet ().snowmobile,
+                std::nullopt,
+                ground.snow);
+      step_car (Machine::fire_truck,
+                session.fleet ().fire_truck,
+                SlideDust { .offset = displacement (Vec3 (0, -0.35f, -1.85f)),
+                            .threshold = 2.8f * (u::m / u::s),
+                            .rate = 0.30f * scale_factor[one],
+                            .max_count = 4.0f * scale_factor[one] });
       auto& pickup = session.fleet ().pickup;
-      const bool driving_pickup =
-        logic.m_doing == Doing::driving (Machine::pickup);
-      pickup.set_trunks (trunks);
-      pickup.set_parked (!driving_pickup && !hauled (Machine::pickup));
-      pickup.set_slung (logic.m_sling.hooked &&
-                        logic.m_sling.load == Machine::pickup);
-      if (driving_pickup) {
-        logic.m_odometer += length (velocity_value (pickup.velocity ())) *
-                            seconds_value (elapsed) * u::m;
-        const speed_t slide =
-          std::fabs (dot (velocity_value (pickup.velocity ()),
-                          direction_value (pickup.left ()))) *
-          (u::m / u::s);
-        if (pickup.grounded () && slide > 2.5f * (u::m / u::s))
-          session.dust ().emit (
-            pickup.point (displacement (Vec3 (0, -0.32f, -1.48f))),
-            velocity (velocity_value (pickup.velocity ()) * 0.15f),
-            static_cast<int> (
-              std::round (std::min (4.0f, speed_value (slide) * 0.28f) *
-                          ground.dust.numerical_value_in (one))),
-            ground.dust_color);
-      }
-      pickup.update (dt, level_at (pickup.position ()));
+      step_car (Machine::pickup,
+                pickup,
+                SlideDust { .offset = displacement (Vec3 (0, -0.32f, -1.48f)),
+                            .threshold = 2.5f * (u::m / u::s),
+                            .rate = 0.28f * scale_factor[one],
+                            .max_count = 4.0f * scale_factor[one] });
       if (logic.m_jeep_in_pickup) {
         const plan_displacement_t delta =
           plan (pickup.position ()) - plan (jeep.position ());
         if (dot (delta, delta) > 0.04f * u::m2)
           jeep.shift (delta);
       }
-      auto& harvester = session.fleet ().harvester;
-      const bool driving_harvester =
-        logic.m_doing == Doing::driving (Machine::harvester);
-      harvester.set_trunks (trunks);
-      harvester.set_parked (!driving_harvester && !hauled (Machine::harvester));
-      harvester.set_slung (logic.m_sling.hooked &&
-                           logic.m_sling.load == Machine::harvester);
-      if (driving_harvester) {
-        logic.m_odometer += length (velocity_value (harvester.velocity ())) *
-                            seconds_value (elapsed) * u::m;
-        const speed_t slide =
-          std::fabs (dot (velocity_value (harvester.velocity ()),
-                          direction_value (harvester.left ()))) *
-          (u::m / u::s);
-        if (harvester.grounded () && slide > 2.2f * (u::m / u::s))
-          session.dust ().emit (
-            harvester.point (displacement (Vec3 (0, -0.52f, -1.72f))),
-            velocity (velocity_value (harvester.velocity ()) * 0.14f),
-            static_cast<int> (
-              std::round (std::min (5.0f, speed_value (slide) * 0.32f) *
-                          ground.dust.numerical_value_in (one))),
-            ground.dust_color);
-      }
-      harvester.update (dt, level_at (harvester.position ()));
-      auto& rally = session.fleet ().rally_car;
-      const bool driving_rally =
-        logic.m_doing == Doing::driving (Machine::rally_car);
-      rally.set_trunks (trunks);
-      rally.set_parked (!driving_rally && !hauled (Machine::rally_car));
-      rally.set_slung (logic.m_sling.hooked &&
-                       logic.m_sling.load == Machine::rally_car);
-      if (driving_rally) {
-        logic.m_odometer += length (velocity_value (rally.velocity ())) *
-                            seconds_value (elapsed) * u::m;
-        const speed_t slide =
-          std::fabs (dot (velocity_value (rally.velocity ()),
-                          direction_value (rally.left ()))) *
-          (u::m / u::s);
-        if (rally.grounded () && slide > 1.8f * (u::m / u::s))
-          session.dust ().emit (
-            rally.point (displacement (Vec3 (0, -0.26f, -1.32f))),
-            velocity (velocity_value (rally.velocity ()) * 0.18f),
-            static_cast<int> (
-              std::round (std::min (6.0f, speed_value (slide) * 0.42f) *
-                          ground.dust.numerical_value_in (one))),
-            ground.dust_color);
-      }
-      rally.update (dt, level_at (rally.position ()));
-      auto& police = session.fleet ().police_car;
-      const bool driving_police =
-        logic.m_doing == Doing::driving (Machine::police_car);
-      police.set_trunks (trunks);
-      police.set_parked (!driving_police && !hauled (Machine::police_car));
-      police.set_slung (logic.m_sling.hooked &&
-                        logic.m_sling.load == Machine::police_car);
-      if (driving_police)
-        logic.m_odometer += length (velocity_value (police.velocity ())) *
-                            seconds_value (elapsed) * u::m;
-      police.update (dt, level_at (police.position ()));
-      auto& garbage = session.fleet ().garbage_truck;
-      const bool driving_garbage =
-        logic.m_doing == Doing::driving (Machine::garbage_truck);
-      garbage.set_trunks (trunks);
-      garbage.set_parked (!driving_garbage && !hauled (Machine::garbage_truck));
-      garbage.set_slung (logic.m_sling.hooked &&
-                         logic.m_sling.load == Machine::garbage_truck);
-      if (driving_garbage)
-        logic.m_odometer += length (velocity_value (garbage.velocity ())) *
-                            seconds_value (elapsed) * u::m;
-      garbage.update (dt, level_at (garbage.position ()));
-      auto& timber = session.fleet ().timber_truck;
-      const bool driving_timber =
-        logic.m_doing == Doing::driving (Machine::timber_truck);
-      timber.set_trunks (trunks);
-      timber.set_parked (!driving_timber && !hauled (Machine::timber_truck));
-      timber.set_slung (logic.m_sling.hooked &&
-                        logic.m_sling.load == Machine::timber_truck);
-      if (driving_timber)
-        logic.m_odometer += length (velocity_value (timber.velocity ())) *
-                            seconds_value (elapsed) * u::m;
-      timber.update (dt, level_at (timber.position ()));
-      mov::Helicopter& xwing = session.x_wing ();
-      xwing.set_trunks (trunks);
-      xwing.set_parked (logic.m_doing != Doing::driving (Machine::x_wing));
-      xwing.update (dt, level_at (xwing.position ()));
-      if (logic.m_doing == Doing::driving (Machine::x_wing))
-        logic.m_odometer += length (velocity_value (xwing.velocity ())) *
-                            seconds_value (elapsed) * u::m;
-      mov::Helicopter& plane = session.plane ();
-      plane.set_trunks (trunks);
-      plane.set_parked (logic.m_doing != Doing::driving (Machine::plane));
-      plane.update (dt, level_at (plane.position ()));
-      if (logic.m_doing == Doing::driving (Machine::plane))
-        logic.m_odometer += length (velocity_value (plane.velocity ())) *
-                            seconds_value (elapsed) * u::m;
-      auto& monster = session.fleet ().monster_truck;
-      const bool driving_monster =
-        logic.m_doing == Doing::driving (Machine::monster_truck);
-      monster.set_trunks (trunks);
-      monster.set_parked (!driving_monster && !hauled (Machine::monster_truck));
-      monster.set_slung (logic.m_sling.hooked &&
-                         logic.m_sling.load == Machine::monster_truck);
-      if (driving_monster)
-        logic.m_odometer += length (velocity_value (monster.velocity ())) *
-                            seconds_value (elapsed) * u::m;
-      monster.update (dt, level_at (monster.position ()));
-      auto& ice_cream = session.fleet ().ice_cream_truck;
-      const bool driving_ice_cream =
-        logic.m_doing == Doing::driving (Machine::ice_cream_truck);
-      ice_cream.set_trunks (trunks);
-      ice_cream.set_parked (!driving_ice_cream &&
-                            !hauled (Machine::ice_cream_truck));
-      ice_cream.set_slung (logic.m_sling.hooked &&
-                           logic.m_sling.load == Machine::ice_cream_truck);
-      if (driving_ice_cream)
-        logic.m_odometer += length (velocity_value (ice_cream.velocity ())) *
-                            seconds_value (elapsed) * u::m;
-      ice_cream.update (dt, level_at (ice_cream.position ()));
-      mov::Helicopter& ufo = session.ufo ();
-      ufo.set_trunks (trunks);
-      ufo.set_parked (logic.m_doing != Doing::driving (Machine::ufo));
-      ufo.update (dt, level_at (ufo.position ()));
-      if (logic.m_doing == Doing::driving (Machine::ufo))
-        logic.m_odometer += length (velocity_value (ufo.velocity ())) *
-                            seconds_value (elapsed) * u::m;
-      auto& shuttle = session.fleet ().spaceship;
-      shuttle.set_trunks (trunks);
-      const bool flying = logic.m_doing == Doing::driving (Machine::spaceship);
-      shuttle.set_parked (!flying);
-      shuttle.update (dt, level_at (shuttle.position ()));
-      if (flying)
-        logic.m_odometer += length (velocity_value (shuttle.velocity ())) *
-                            seconds_value (elapsed) * u::m;
-      auto& orbiter = session.nasa_shuttle ();
-      orbiter.set_trunks (trunks);
-      const bool flying_orbiter =
-        logic.m_doing == Doing::driving (Machine::nasa_shuttle);
-      orbiter.set_parked (!flying_orbiter);
-      if (!flying_orbiter)
-        orbiter.set_boost (0.0f * proportion[one]);
-      orbiter.update (dt, level_at (orbiter.position ()));
-      if (flying_orbiter)
-        logic.m_odometer += length (velocity_value (orbiter.velocity ())) *
-                            seconds_value (elapsed) * u::m;
+      step_car (Machine::harvester,
+                session.fleet ().harvester,
+                SlideDust { .offset = displacement (Vec3 (0, -0.52f, -1.72f)),
+                            .threshold = 2.2f * (u::m / u::s),
+                            .rate = 0.32f * scale_factor[one],
+                            .max_count = 5.0f * scale_factor[one] });
+      step_car (Machine::rally_car,
+                session.fleet ().rally_car,
+                SlideDust { .offset = displacement (Vec3 (0, -0.26f, -1.32f)),
+                            .threshold = 1.8f * (u::m / u::s),
+                            .rate = 0.42f * scale_factor[one],
+                            .max_count = 6.0f * scale_factor[one] });
+      step_car (Machine::police_car,
+                session.fleet ().police_car,
+                SlideDust { .offset = displacement (Vec3 (0, -0.26f, -1.33f)),
+                            .threshold = 2.2f * (u::m / u::s),
+                            .rate = 0.35f * scale_factor[one],
+                            .max_count = 5.0f * scale_factor[one] });
+      step_car (Machine::garbage_truck,
+                session.fleet ().garbage_truck,
+                SlideDust { .offset = displacement (Vec3 (0, -0.35f, -1.85f)),
+                            .threshold = 2.8f * (u::m / u::s),
+                            .rate = 0.30f * scale_factor[one],
+                            .max_count = 4.0f * scale_factor[one] });
+      step_car (Machine::timber_truck,
+                session.fleet ().timber_truck,
+                SlideDust { .offset = displacement (Vec3 (0, -0.35f, -1.85f)),
+                            .threshold = 2.8f * (u::m / u::s),
+                            .rate = 0.30f * scale_factor[one],
+                            .max_count = 4.0f * scale_factor[one] });
+      step_car (Machine::monster_truck,
+                session.fleet ().monster_truck,
+                SlideDust { .offset = displacement (Vec3 (0, -0.55f, -1.85f)),
+                            .threshold = 2.4f * (u::m / u::s),
+                            .rate = 0.35f * scale_factor[one],
+                            .max_count = 5.0f * scale_factor[one] });
+      step_car (Machine::ice_cream_truck,
+                session.fleet ().ice_cream_truck,
+                SlideDust { .offset = displacement (Vec3 (0, -0.30f, -1.48f)),
+                            .threshold = 2.6f * (u::m / u::s),
+                            .rate = 0.28f * scale_factor[one],
+                            .max_count = 4.0f * scale_factor[one] });
+
+      step_aircraft (Machine::x_wing, session.x_wing ());
+      step_aircraft (Machine::plane, session.plane ());
+      step_aircraft (Machine::ufo, session.ufo ());
+      step_aircraft (Machine::spaceship, session.fleet ().spaceship);
+      step_aircraft (Machine::nasa_shuttle, session.nasa_shuttle ());
+
       session.boat ().set_trunks (trunks);
       advance_boat (world, surface, session, water, elapsed);
       session.jet_ski ().set_trunks (trunks);
       advance_jet_ski (world, surface, session, water, elapsed);
-      if (logic.m_doing == Doing::driving (Machine::jeep)) {
-        logic.m_odometer += length (velocity_value (jeep.velocity ())) *
-                            seconds_value (elapsed) * u::m;
-        // Sliding wheels throw up what they slide on.
-        const speed_t slide = std::fabs (dot (velocity_value (jeep.velocity ()),
-                                              direction_value (jeep.left ()))) *
-                              (u::m / u::s);
-        if (jeep.grounded () && slide > 3.0f * (u::m / u::s))
-          session.dust ().emit (
-            jeep.point (displacement (Vec3 (0, -0.3f, -1.2f))),
-            velocity (velocity_value (jeep.velocity ()) * 0.15f),
-            static_cast<int> (
-              std::round (std::min (3.0f, speed_value (slide) * 0.25f) *
-                          ground.dust.numerical_value_in (one))),
-            ground.dust_color);
-      }
 
       strain_machines (session, dt, ground);
       bump_machines (session, strangers, ground);

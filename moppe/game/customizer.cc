@@ -329,11 +329,10 @@ namespace moppe::game {
     const direction_t cam_right =
       unit_direction (cross (Vec3 (0, 1, 0), direction_value (m_showcase_fwd)));
     const meters_t side = vehicle_showcase_offset_right (machine);
-    const meters_t back =
-      (machine == Machine::fire_truck || machine == Machine::harvester ||
-       machine == Machine::helicopter)
-        ? 2.2f * u::m
-        : 1.4f * u::m;
+    const meters_t back = machine == Machine::nasa_shuttle ? 4.6f * u::m
+                          : vehicle_showcase_distance (machine) >= 9.0f * u::m
+                            ? 2.4f * u::m
+                            : 1.4f * u::m;
     const position_t ideal =
       m_hiker_pos +
       quantity_cast<isq::position_vector> (along (cam_right, side)) -

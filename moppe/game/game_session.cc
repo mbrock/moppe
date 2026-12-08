@@ -92,20 +92,13 @@ namespace moppe::game {
                         control_signal_t drive) {
       const RoadHelp none { turn, drive };
       const Doing mode = session.logic ().m_doing;
+      const std::optional<Machine> driven = driven_machine (mode);
       const bool bike =
         mode == Doing::driving (Machine::bike) || pedalled (mode);
       const terrain::RoadSurface* roads = mov::attached_roads (terrain);
-      if (!roads || drive < 0.0f ||
-          !(bike || mode == Doing::driving (Machine::jeep) ||
-            mode == Doing::driving (Machine::tractor) ||
-            mode == Doing::driving (Machine::caddy) ||
-            mode == Doing::driving (Machine::fire_truck) ||
-            mode == Doing::driving (Machine::pickup) ||
-            mode == Doing::driving (Machine::harvester) ||
-            mode == Doing::driving (Machine::rally_car) ||
-            mode == Doing::driving (Machine::police_car) ||
-            mode == Doing::driving (Machine::garbage_truck) ||
-            mode == Doing::driving (Machine::timber_truck)))
+      if (!roads || drive < 0.0f || !driven ||
+          machine_kind (*driven).medium != Medium::land ||
+          *driven == Machine::snowmobile)
         return none;
       if (bike && !session.ridden_bike ().grounded ())
         return none;

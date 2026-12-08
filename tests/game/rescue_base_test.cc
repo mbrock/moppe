@@ -479,3 +479,38 @@ MOPPE_TEST (cast_fleet_forwards_special_vehicle_equipment_into_shadow_pass) {
   // Five loaded timber logs plus the active garbage bin must cast shadows.
   MOPPE_CHECK (loaded_draws == parked_draws + 6u);
 }
+
+MOPPE_TEST (air_machines_never_trigger_ground_stuck_heave) {
+  RescueBaseFixture fx;
+  const map::SurfaceGeometry& surface = fx.generated.surface ();
+  GameSession session (fx.params, surface);
+  const position_t pad = position (Vec3 (320.0f, 80.0f, 320.0f));
+  const direction_t north = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+
+  for (const Machine craft : { Machine::helicopter,
+                               Machine::x_wing,
+                               Machine::plane,
+                               Machine::ufo,
+                               Machine::spaceship,
+                               Machine::nasa_shuttle }) {
+    visit (session.fleet (), craft, [&] (Machine, auto& body) {
+      if constexpr (requires { body.place (pad, north); })
+        body.place (pad, north);
+    });
+    session.set_mode (Doing::driving (craft));
+    session.logic ().m_trouble[static_cast<std::size_t> (craft)] = {};
+    InputFrame input {};
+    input.drive = 1.0f * control_signal[one];
+    for (int i = 0; i < 300; ++i)
+      advance_game_session (fx.params,
+                            surface,
+                            session,
+                            input,
+                            0.016f * u::s,
+                            &fx.trunks,
+                            GroundCover {},
+                            terrain::WaterView {});
+    MOPPE_CHECK (
+      session.logic ().m_trouble[static_cast<std::size_t> (craft)].heaves == 0);
+  }
+}
