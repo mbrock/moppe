@@ -473,6 +473,7 @@ namespace moppe::nhal::world {
 
   void WorldRenderer::reset_temporal_state () {
     m_frame.reset_temporal_state ();
+    m_scene.reset_motion_history ();
   }
 
   void WorldRenderer::set_aspect_limit (float maximum) {

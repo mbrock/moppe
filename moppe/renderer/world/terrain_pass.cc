@@ -417,17 +417,27 @@ namespace moppe::nhal::world {
     int slot_z,
     int tile_side,
     std::span<const terrain::SurfaceElevation> heights) {
-    if (tile_side <= 0 || heights.empty ())
+    if (tile_side <= 0 ||
+        heights.size () < std::size_t (tile_side) * std::size_t (tile_side))
       return;
     static_assert (sizeof (terrain::SurfaceElevation) == sizeof (float));
-    PendingFineTile tile;
-    tile.slot_x = slot_x;
-    tile.slot_z = slot_z;
-    tile.tile_side = tile_side;
-    tile.heights.resize (heights.size ());
+    PendingFineTile* target = nullptr;
+    for (PendingFineTile& queued : m_pending_fine_tiles) {
+      if (queued.slot_x == slot_x && queued.slot_z == slot_z) {
+        target = &queued;
+        break;
+      }
+    }
+    if (!target) {
+      m_pending_fine_tiles.emplace_back ();
+      target = &m_pending_fine_tiles.back ();
+      target->slot_x = slot_x;
+      target->slot_z = slot_z;
+    }
+    target->tile_side = tile_side;
+    target->heights.resize (heights.size ());
     for (std::size_t i = 0; i < heights.size (); ++i)
-      tile.heights[i] = terrain::surface_elevation_value (heights[i]);
-    m_pending_fine_tiles.push_back (std::move (tile));
+      target->heights[i] = terrain::surface_elevation_value (heights[i]);
   }
 
   bool TerrainPass::flush_fine_tiles () {
@@ -1104,6 +1114,8 @@ namespace moppe::nhal::world {
     const auto& t = m_params;
     const float period_x = t.width * t.scale[0];
     const float period_z = t.height * t.scale[2];
+    if (period_x <= 0.0f || period_z <= 0.0f)
+      return;
     // Well inside where the finest level begins to morph away.
     const float reach = meters_value (ribbon_reach (t.scale[0] * u::m));
     const Vec3 camera = position_value (m_frame.params ().camera_pos);
@@ -1142,6 +1154,9 @@ namespace moppe::nhal::world {
           row + std::size_t (terrain::wrap_index (bx, bx_count));
         const std::uint32_t offset = m_road_buckets[2 * slot];
         const std::uint32_t count = m_road_buckets[2 * slot + 1];
+        if (offset > m_road_buckets.size () ||
+            count > m_road_buckets.size () - offset)
+          continue;
         for (std::uint32_t k = 0; k < count; ++k) {
           const std::uint32_t s = m_road_buckets[offset + k];
           if (s >= segment_count || m_ribbon_seen[s] == stamp)

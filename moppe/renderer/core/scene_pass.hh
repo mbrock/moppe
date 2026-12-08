@@ -8,7 +8,6 @@
 
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <span>
 #include <unordered_map>
@@ -54,6 +53,7 @@ namespace moppe::nhal::core {
                     const Transient* streamed_before = nullptr);
 
     void advance_motion_history ();
+    void reset_motion_history ();
 
   private:
     struct GlassRun {
@@ -78,9 +78,9 @@ namespace moppe::nhal::core {
     std::vector<GlassRun> m_glass;
     std::vector<render::GlyphQuad> m_faint_labels;
     render::TextList m_hud_text;
-    std::map<std::uint64_t, Mat4> m_previous_models, m_current_models;
-    std::map<std::uint64_t, std::vector<render::Vertex>> m_previous_vertices,
-      m_current_vertices;
+    std::unordered_map<std::uint64_t, Mat4> m_previous_models, m_current_models;
+    std::unordered_map<std::uint64_t, std::vector<render::Vertex>>
+      m_previous_vertices, m_current_vertices;
   };
 }
 

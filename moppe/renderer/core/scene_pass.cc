@@ -758,4 +758,11 @@ namespace moppe::nhal::core {
     for (auto& [id, vertices] : m_current_vertices)
       vertices.clear ();
   }
+
+  void ScenePass::reset_motion_history () {
+    m_previous_models.clear ();
+    m_current_models.clear ();
+    m_previous_vertices.clear ();
+    m_current_vertices.clear ();
+  }
 }
