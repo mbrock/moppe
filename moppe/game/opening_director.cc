@@ -112,11 +112,12 @@ namespace moppe::game {
     }
     for (const OpeningShot& shot : reel->shots) {
       const Vec3& eye = position_value (shot.eye);
-      if (eye[1] < terrain::surface_elevation_value (
-                     ground.elevation (moppe::plan (shot.eye))) +
-                     0.2f) {
+      const float floor = terrain::surface_elevation_value (
+        ground.elevation (moppe::plan (shot.eye)));
+      if (eye[1] < floor + 0.2f) {
         std::cerr << "moppe: opening: shot " << shot.name
-                  << " stands underground in this world\n";
+                  << " stands underground in this world (the ground is at "
+                  << floor << " m)\n";
         return std::nullopt;
       }
       if (shot.sun &&
