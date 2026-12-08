@@ -78,9 +78,10 @@ namespace moppe::game {
         return true;
       }
 
-      meters_t footprint_relief (const PlaceGround& g,
-                                 const position_t& centre,
-                                 meters_t radius) {
+      std::pair<terrain::SurfaceElevation, terrain::SurfaceElevation>
+      footprint_heights (const PlaceGround& g,
+                         const position_t& centre,
+                         meters_t radius) {
         terrain::SurfaceElevation lo = g.ground (plan (centre));
         terrain::SurfaceElevation hi = lo;
         for (int ring = 1; ring <= 2; ++ring) {
@@ -95,7 +96,36 @@ namespace moppe::game {
             hi = std::max (hi, h);
           }
         }
+        return { lo, hi };
+      }
+
+      meters_t footprint_relief (const PlaceGround& g,
+                                 const position_t& centre,
+                                 meters_t radius) {
+        const auto [lo, hi] = footprint_heights (g, centre, radius);
         return quantity_cast<isq::height> (hi - lo);
+      }
+
+      bool helipad_clear_of_road (const PlaceGround& ground,
+                                  const position_t& at,
+                                  meters_t radius) {
+        if (!ground.roads)
+          return true;
+        // Eight overlapping probe discs cover the slab, fill and ramp toe.
+        // Querying from inside the footprint keeps even a wide road's
+        // centreline within RoadSurface's finite search distance.
+        for (int i = 0; i < 8; ++i) {
+          const auto a = tau * i / 8;
+          const auto dir =
+            unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
+          const auto road =
+            ground.roads->nearest (plan (ahead (at, dir, radius / 2)));
+          if (road.found && road.kind == terrain::Road::Kind::Road &&
+              abs (road.across) < road.half_width + road.shoulder +
+                                    terrain::RoadSurface::blend + radius * .6f)
+            return false;
+        }
+        return true;
       }
 
       // Evaluates a 55 m straight approach corridor out of the garage. Lower
@@ -580,14 +610,17 @@ namespace moppe::game {
     }
 
     // 3. Place the Helipad on the levellest dry open ground near the compound
-    // (26..72 m from spawn), well clear of the garage, house, and drive lane.
+    // and search farther out if the near sites overlap lanes or buildings.
     {
+      constexpr auto radius = 5.6f * u::m;
       meters_t best_score = 1e9f * u::m;
       position_t best_at =
         ahead (ahead (spawn, -left, 30.0f * u::m), -fwd, 14.0f * u::m);
       bool found = false;
 
-      for (meters_t r = 26.0f * u::m; r <= 72.0f * u::m; r += 6.0f * u::m) {
+      for (meters_t r = 26.0f * u::m;
+           r <= 132.0f * u::m && (!found || r <= 72.0f * u::m);
+           r += 6.0f * u::m) {
         const int around = std::max (
           12, static_cast<int> (6.2831853f * meters_value (r) / 8.0f));
         for (int k = 0; k < around; ++k) {
@@ -607,9 +640,10 @@ namespace moppe::game {
             continue;
           const position_t cand = terrain::at_elevation (
             moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
-          if (!dry_footprint (ground, cand, 6.2f * u::m, 1.2f * u::m))
+          if (!helipad_clear_of_road (ground, cand, radius + 1.9f * u::m) ||
+              !dry_footprint (ground, cand, 6.2f * u::m, 1.2f * u::m))
             continue;
-          const meters_t rel = footprint_relief (ground, cand, 5.6f * u::m);
+          const meters_t rel = footprint_relief (ground, cand, radius);
           const meters_t score = rel * 10.0f + abs (r - 38.0f * u::m) * 0.14f;
           if (score < best_score) {
             best_score = score;
@@ -626,8 +660,12 @@ namespace moppe::game {
       const direction_t from_spawn_dir =
         level_dir (position_value (best_at) - position_value (spawn));
       plan.helipad.forward = left_of (from_spawn_dir);
-      plan.helipad.radius = 5.6f * u::m;
-      plan.helipad.deck_height = 0.14f * u::m;
+      plan.helipad.radius = radius;
+      const auto high = footprint_heights (ground, best_at, radius).second;
+      plan.helipad.deck_height =
+        quantity_cast<isq::height> (high -
+                                    ground.ground (moppe::plan (best_at))) +
+        0.14f * u::m;
       const Mat4 pf = structure_frame (plan.helipad.at, plan.helipad.forward);
       plan.helipad.windsock_top = position (pf.transform_point (
         Vec3 (meters_value (plan.helipad.radius) + 0.45f,

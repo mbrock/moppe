@@ -163,6 +163,44 @@ MOPPE_TEST (
   landscape.draw_glows (rr, spawn, 0.3f * proportion[one], 1.0f * u::s, true);
 }
 
+MOPPE_TEST (helipad_keeps_its_ramp_and_fill_off_the_road_shoulder) {
+  auto ground = rescue_test_place_ground ();
+  const auto spawn = position (Vec3 (400, 80, 400));
+  const auto forward = unit_direction (Vec3 (0, 0, 1));
+  const auto original = plan_trailhead_base (ground, spawn, forward);
+  const auto z = z_of (original.helipad.at);
+  terrain::Road road { .kind = terrain::Road::Kind::Road };
+  for (int x = 180; x <= 620; x += 4) {
+    const auto at = plan_position (x * u::m, z);
+    road.points.push_back (at);
+    road.heights.push_back (ground.ground (at));
+  }
+  terrain::RoadNetwork network;
+  network.roads.push_back (std::move (road));
+  const terrain::RoadSurface surface (network, ground.period);
+  ground.roads = &surface;
+  const auto pad = plan_trailhead_base (ground, spawn, forward).helipad;
+  const auto lane = surface.nearest (plan (original.helipad.at));
+  MOPPE_CHECK (lane.found);
+  MOPPE_CHECK (abs (z_of (pad.at) - z) >
+               pad.radius + 1.65f * u::m + lane.half_width + lane.shoulder);
+}
+
+MOPPE_TEST (helipad_deck_clears_the_uphill_rim) {
+  auto ground = rescue_test_place_ground ();
+  ground.ground = [] (plan_position_t at) {
+    return terrain::surface_elevation_point (80.0f * u::m +
+                                             (x_of (at) - 400.0f * u::m) * .1f);
+  };
+  const auto base = plan_trailhead_base (
+    ground, position (Vec3 (400, 80, 400)), unit_direction (Vec3 (0, 0, 1)));
+  const auto& pad = base.helipad;
+  const auto rim = plan_position (x_of (pad.at) + pad.radius, z_of (pad.at));
+  const auto deck = base_floor_at (base, plan (pad.at));
+  MOPPE_CHECK (deck.has_value ());
+  MOPPE_CHECK (*deck > ground.ground (rim) + 0.13f * u::m);
+}
+
 MOPPE_TEST (fleet_garage_has_separate_bays_and_shuttle_launch_pad) {
   RescueBaseFixture fx;
   GameSession session (fx.params, fx.generated.surface ());
