@@ -139,13 +139,18 @@ namespace moppe {
                                     required);
 
       const Table head = table ("head");
+      const Table maxp = table ("maxp");
+      const Table hhea = table ("hhea");
+      const Table cmap = table ("cmap");
+      if (head.length < 54 || maxp.length < 6 || hhea.length < 36 ||
+          cmap.length < 4)
+        throw std::runtime_error ("Truncated TrueType required table");
       m_units_per_em = u16 (head.offset + 18);
       m_long_offsets = i16 (head.offset + 50) != 0;
       if (m_units_per_em <= 0)
         throw std::runtime_error ("TrueType font has no units per em");
-      m_glyph_count = u16 (table ("maxp").offset + 4);
+      m_glyph_count = u16 (maxp.offset + 4);
 
-      const Table hhea = table ("hhea");
       m_ascender = i16 (hhea.offset + 4);
       m_descender = i16 (hhea.offset + 6);
       m_line_gap = i16 (hhea.offset + 8);
@@ -158,8 +163,9 @@ namespace moppe {
       }
 
       // Prefer a full-repertoire Unicode subtable, then the BMP one.
-      const Table cmap = table ("cmap");
       const int subtables = u16 (cmap.offset + 2);
+      if (4u + 8u * std::size_t (subtables) > cmap.length)
+        throw std::runtime_error ("Truncated TrueType cmap directory");
       int best_rank = 0;
       for (int i = 0; i < subtables; ++i) {
         const std::size_t record = cmap.offset + 4 + 8 * i;
@@ -216,10 +222,14 @@ namespace moppe {
 
     std::uint16_t TrueTypeFont::glyph_index (char32_t codepoint) const {
       if (m_cmap_format == 12) {
-        const std::uint32_t groups = u32 (m_cmap + 12);
+        if (m_cmap + 16u > m_bytes.size ())
+          return 0;
+        const std::size_t max_groups = (m_bytes.size () - (m_cmap + 16u)) / 12u;
+        const std::uint32_t groups = static_cast<std::uint32_t> (
+          std::min<std::size_t> (u32 (m_cmap + 12), max_groups));
         std::uint32_t low = 0, high = groups;
         while (low < high) {
-          const std::uint32_t mid = (low + high) / 2;
+          const std::uint32_t mid = low + (high - low) / 2;
           const std::size_t group = m_cmap + 16 + 12 * std::size_t (mid);
           const std::uint32_t first = u32 (group);
           const std::uint32_t last = u32 (group + 4);
@@ -261,8 +271,12 @@ namespace moppe {
     int TrueTypeFont::advance_width (std::uint16_t glyph) const {
       if (m_horizontal_metrics == 0)
         return 0;
-      const int index = std::min<int> (glyph, m_horizontal_metrics - 1);
-      return u16 (table ("hmtx").offset + 4 * index);
+      const Table hmtx = table ("hmtx");
+      const std::size_t index =
+        std::min<std::size_t> (glyph, m_horizontal_metrics - 1);
+      if (4u * index + 2u > hmtx.length)
+        return 0;
+      return u16 (hmtx.offset + 4u * index);
     }
 
     int TrueTypeFont::left_side_bearing (std::uint16_t glyph) const {
@@ -540,7 +554,8 @@ namespace moppe {
       // rather than distances) is rare in modern fonts and is treated as
       // no offset.
       std::size_t at = begin + 10;
-      for (;;) {
+      for (int components = 0; at + 4 <= end && components < 256;
+           ++components) {
         const std::uint16_t flags = u16 (at);
         const std::uint16_t component = u16 (at + 2);
         at += 4;

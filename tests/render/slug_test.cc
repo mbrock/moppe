@@ -214,4 +214,33 @@ MOPPE_TEST (slug_rejects_open_contours_and_skips_blank_glyphs) {
     render::slug_coverage (builder.data (), malformed, { 0, 0 }, { 10, 10 }),
     0.0f,
     0.0f);
+
+  // Non-finite curve points are rejected; NaN queries and OOB band metadata
+  // return 0 cleanly without UB.
+  OutlineContour bad_curve = slug_rect (0.0f, 0.0f, 1.0f, 1.0f, false);
+  bad_curve[0].p2.x = std::numeric_limits<float>::quiet_NaN ();
+  bool bad_threw = false;
+  try {
+    builder.add (std::span<const OutlineContour> (&bad_curve, 1));
+  } catch (const std::invalid_argument&) {
+    bad_threw = true;
+  }
+  MOPPE_CHECK (bad_threw);
+
+  const OutlineContour square = slug_rect (0.0f, 0.0f, 1.0f, 1.0f, false);
+  const SlugGlyph valid =
+    builder.add (std::span<const OutlineContour> (&square, 1));
+  MOPPE_CHECK_NEAR (
+    render::slug_coverage (builder.data (),
+                           valid,
+                           { std::numeric_limits<float>::quiet_NaN (), 0.5f },
+                           { 10, 10 }),
+    0.0f,
+    0.0f);
+  SlugGlyph oob = valid;
+  oob.band_offset = 999999u;
+  MOPPE_CHECK_NEAR (
+    render::slug_coverage (builder.data (), oob, { 0.5f, 0.5f }, { 10, 10 }),
+    0.0f,
+    0.0f);
 }

@@ -13,7 +13,7 @@
 namespace moppe::render {
   void DrawList::bake_ambient_occlusion (meters_t reach) {
     MOPPE_PROFILE_ZONE ("startup.bake_structure_occlusion");
-    if (reach <= 0.0f * u::m)
+    if (!std::isfinite (meters_value (reach)) || reach <= 0.0f * u::m)
       return;
     const auto opaque = [] (const DrawState& state) {
       return state.depth_write && !state.glass && !state.blend &&
@@ -31,7 +31,9 @@ namespace moppe::render {
     for (const auto& run : m_runs) {
       if (!opaque (run.state))
         continue;
-      for (uint32_t i = run.first; i < run.first + run.count; i += 3) {
+      const std::size_t end = std::min (
+        m_vertices.size (), std::size_t (run.first) + std::size_t (run.count));
+      for (std::size_t i = run.first; i + 2 < end; i += 3) {
         const auto start = static_cast<int32_t> (points.size ());
         for (int j = 0; j < 3; ++j) {
           const Vertex& v = m_vertices[i + j];

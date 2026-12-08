@@ -41,7 +41,7 @@ namespace moppe {
     }
 
     void TextList::stand (const Vec3& at, float height_pts, std::size_t first) {
-      if (height_pts <= 0.0f)
+      if (!std::isfinite (height_pts) || height_pts <= 0.0f)
         return;
       // Screen heights, y up: the offset in the axes' spare w.
       const float k = 1.0f / height_pts;
@@ -202,6 +202,8 @@ namespace moppe {
     }
 
     float Font::measure (std::string_view utf8, const TextStyle& style) const {
+      if (!std::isfinite (style.size) || style.size <= 0.0f)
+        return 0.0f;
       const float em = style.size / m_face.units_per_em ();
       float width = 0.0f;
       const Entry* previous = nullptr;
@@ -225,7 +227,7 @@ namespace moppe {
                       std::string_view utf8,
                       const TextStyle& style,
                       TextAlign align) const {
-      if (!m_glyph_set)
+      if (!m_glyph_set || !std::isfinite (style.size) || style.size <= 0.0f)
         return x;
       if (align != TextAlign::Left) {
         const float width = measure (utf8, style);

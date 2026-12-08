@@ -193,4 +193,15 @@ MOPPE_TEST (utf8_decoding_handles_multibyte_and_malformed_input) {
                std::u32string (U"\uFFFD\uFFFD\uFFFD"));
   MOPPE_CHECK (render::decode_utf8 ("\xF4\x90\x80\x80") ==
                std::u32string (U"\uFFFD\uFFFD\uFFFD\uFFFD"));
+
+  // TextList::stand ignores NaN/non-positive heights without corrupting quads.
+  render::TextList list;
+  render::GlyphQuad quad {};
+  quad.origin[0] = 5.0f;
+  quad.origin[1] = 7.0f;
+  list.add (std::make_shared<render::GlyphSet> (), quad);
+  list.stand (Vec3 (1, 2, 3), std::numeric_limits<float>::quiet_NaN ());
+  list.stand (Vec3 (1, 2, 3), -4.0f);
+  MOPPE_CHECK_NEAR (list.quads ()[0].origin[0], 5.0f, 0.0f);
+  MOPPE_CHECK_NEAR (list.quads ()[0].origin[1], 7.0f, 0.0f);
 }

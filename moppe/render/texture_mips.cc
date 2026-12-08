@@ -33,6 +33,8 @@ namespace moppe::render {
         }
         return table;
       }();
+      if (!std::isfinite (v))
+        return 0;
       const float clamped = std::clamp (v, 0.0f, 1.0f);
       return lut[static_cast<unsigned> (clamped * float (lut_size) + 0.5f)];
     }
@@ -98,8 +100,8 @@ namespace moppe::render {
             const double y0 = double (y) * h / nh, y1 = double (y + 1) * h / nh;
             std::array<double, 4> sum {};
             double weight = 0;
-            for (unsigned j = unsigned (y0); j < y1; ++j)
-              for (unsigned i = unsigned (x0); i < x1; ++i) {
+            for (unsigned j = unsigned (y0); j < y1 && j < h; ++j)
+              for (unsigned i = unsigned (x0); i < x1 && i < w; ++i) {
                 const double area =
                   (std::min (x1, i + 1.0) - std::max (x0, double (i))) *
                   (std::min (y1, j + 1.0) - std::max (y0, double (j)));

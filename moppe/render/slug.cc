@@ -43,14 +43,20 @@ namespace moppe {
                                       float minimum,
                                       float maximum,
                                       int count) {
+        if (count <= 0)
+          return { 0, 0 };
         const float span = maximum - minimum;
-        if (!(span > 0.0f))
+        if (!(span > 0.0f) || !std::isfinite (span))
           return { 0, 0 };
         const float size = span / count;
-        const int low = static_cast<int> (std::floor (
-          (curve_min (curve, axis) - minimum - slug_band_epsilon) / size));
-        const int high = static_cast<int> (std::floor (
-          (curve_max (curve, axis) - minimum + slug_band_epsilon) / size));
+        const float lo = curve_min (curve, axis);
+        const float hi = curve_max (curve, axis);
+        if (!std::isfinite (lo) || !std::isfinite (hi))
+          return { 0, count - 1 };
+        const int low = static_cast<int> (
+          std::floor ((lo - minimum - slug_band_epsilon) / size));
+        const int high = static_cast<int> (
+          std::floor ((hi - minimum + slug_band_epsilon) / size));
         return { std::clamp (low, 0, count - 1),
                  std::clamp (high, 0, count - 1) };
       }
@@ -166,8 +172,13 @@ namespace moppe {
       std::vector<OutlineCurve> curves;
       for (const OutlineContour& contour : contours) {
         for (std::size_t i = 0; i < contour.size (); ++i) {
+          const OutlineCurve& cur = contour[i];
+          if (!std::isfinite (cur.p1.x) || !std::isfinite (cur.p1.y) ||
+              !std::isfinite (cur.p2.x) || !std::isfinite (cur.p2.y) ||
+              !std::isfinite (cur.p3.x) || !std::isfinite (cur.p3.y))
+            throw std::invalid_argument ("Slug curve has non-finite point");
           const OutlineCurve& next = contour[(i + 1) % contour.size ()];
-          if (!same_point (contour[i].p3, next.p1))
+          if (!same_point (cur.p3, next.p1))
             throw std::invalid_argument ("Slug contour is not closed");
         }
         curves.insert (curves.end (), contour.begin (), contour.end ());
@@ -263,14 +274,17 @@ namespace moppe {
                          OutlinePoint sample,
                          OutlinePoint pixels_per_em) {
       if (glyph.empty () || glyph.horizontal_bands == 0 ||
-          glyph.vertical_bands == 0)
+          glyph.vertical_bands == 0 || !std::isfinite (sample.x) ||
+          !std::isfinite (sample.y) || !std::isfinite (pixels_per_em.x) ||
+          !std::isfinite (pixels_per_em.y))
         return 0.0f;
 
       const auto band_index = [] (float value, float low, float high, int n) {
         const float span = high - low;
+        if (!(span > 0.0f) || !std::isfinite (span) || !std::isfinite (value))
+          return 0;
         const int band =
-          span > 0.0f ? static_cast<int> (std::floor ((value - low) / span * n))
-                      : 0;
+          static_cast<int> (std::floor ((value - low) / span * n));
         return std::clamp (band, 0, n - 1);
       };
       const int row =
@@ -280,13 +294,20 @@ namespace moppe {
 
       const auto traverse = [&] (int header, SlugAxis ray, float scale) {
         const SlugAxis cross = ray == SlugAxis::X ? SlugAxis::Y : SlugAxis::X;
-        const std::uint32_t count = data.bands[glyph.band_offset + 2 * header];
-        const std::uint32_t list =
-          data.bands[glyph.band_offset + 2 * header + 1];
+        const std::size_t slot =
+          std::size_t (glyph.band_offset) + 2u * std::size_t (header);
+        if (slot + 1u >= data.bands.size ())
+          return std::pair<float, float> { 0.0f, 0.0f };
+        const std::uint32_t count = data.bands[slot];
+        const std::uint32_t list = data.bands[slot + 1u];
+        if (list > data.bands.size () || count > data.bands.size () - list)
+          return std::pair<float, float> { 0.0f, 0.0f };
         float coverage = 0.0f;
         float weight = 0.0f;
         for (std::uint32_t i = 0; i < count; ++i) {
           const std::uint32_t texel = data.bands[list + i];
+          if (std::size_t (texel) + 1u >= data.curves.size ())
+            continue;
           const SlugCurveTexel& c = data.curves[texel];
           const SlugCurveTexel& n = data.curves[texel + 1];
           const OutlinePoint p1 { c.x1 - sample.x, c.y1 - sample.y };
