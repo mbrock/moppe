@@ -191,6 +191,7 @@ namespace moppe::nhal::world {
     std::deque<RetiredBlock> m_retired_blocks;
     std::unordered_map<std::uint64_t, TileAllocation> m_tile_allocations;
     std::deque<PendingTileUpload> m_pending_uploads;
+    std::vector<detail::ForestGrid::Block> m_cull_blocks, m_upload_ranges;
   };
 }
 

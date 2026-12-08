@@ -978,8 +978,8 @@ namespace moppe::nhal::world {
         m_pending_uploads.pop_front ();
         bytes_sent += tile_bytes;
 
-        std::vector<detail::ForestGrid::Block> ranges;
-        ranges.reserve (upload.blocks.size ());
+        m_upload_ranges.clear ();
+        m_upload_ranges.reserve (upload.blocks.size ());
         std::uint32_t offset = 0;
         std::size_t b = 0;
         while (b < upload.blocks.size ()) {
@@ -989,7 +989,7 @@ namespace moppe::nhal::world {
           while (b < upload.blocks.size ()) {
             const std::uint32_t blk = upload.blocks[b];
             const std::uint32_t n = std::min (64u, upload.count - offset);
-            ranges.push_back ({ blk * 64u, n });
+            m_upload_ranges.push_back ({ blk * 64u, n });
             for (std::uint32_t k = 0; k < n; ++k)
               m_slot_of_tree_id[upload.tree_ids[offset + k]] = blk * 64u + k;
             offset += n;
@@ -1010,7 +1010,7 @@ namespace moppe::nhal::world {
         }
         m_grid.set_tile (upload.tx,
                          upload.tz,
-                         ranges,
+                         m_upload_ranges,
                          upload.count,
                          upload.low,
                          upload.high,
@@ -1508,8 +1508,7 @@ namespace moppe::nhal::world {
       };
     const Buffer arguments = shadow ? m_shadow_arguments[cascade] : m_arguments;
     constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
-    const std::size_t reset_count =
-      shadow ? forest_classes : camera_arg_slots;
+    const std::size_t reset_count = shadow ? forest_classes : camera_arg_slots;
     device.copy_to_buffer (
       arguments,
       0,
@@ -1518,15 +1517,15 @@ namespace moppe::nhal::world {
       cull_wait);
 
     const float far_cap = (!shadow && m_canopy_species) ? 1080.0f : 0.0f;
-    const auto blocks =
-      m_grid.visible_blocks (view,
-                             eye,
-                             height,
-                             shadow,
-                             moppe::environment ("MOPPE_FOREST_ALL_TILES"),
-                             far_cap);
+    m_grid.visible_blocks (view,
+                           eye,
+                           height,
+                           shadow,
+                           m_cull_blocks,
+                           moppe::environment ("MOPPE_FOREST_ALL_TILES"),
+                           far_cap);
     const std::size_t v = shadow ? cascade + 1 : 0;
-    m_lanes[v] = 64 * blocks.size ();
+    m_lanes[v] = 64 * m_cull_blocks.size ();
     // One output per active lane suffices even when all trees survive in
     // one class. Grow in pages to avoid churn as the view moves.
     const std::size_t capacity =
@@ -1549,16 +1548,16 @@ namespace moppe::nhal::world {
     Buffer& visible = shadow ? m_shadow_visible[cascade] : m_visible;
     // Six vec4s (96 bytes) per compacted visible tree instance.
     reserve (visible, m_capacity[v], 96, "visible trees");
-    if (blocks.empty ())
+    if (m_cull_blocks.empty ())
       return job;
     reserve (m_classified, m_scratch_capacity, 4, "tree classification");
     job.forest = forest;
-    job.ranges =
-      device.upload (std::span<const std::array<std::uint32_t, 2>> (blocks));
+    job.ranges = device.upload (
+      std::span<const std::array<std::uint32_t, 2>> (m_cull_blocks));
     job.candidates = candidates;
     job.visible = visible;
     job.arguments = arguments;
-    job.groups = std::uint32_t (blocks.size ());
+    job.groups = std::uint32_t (m_cull_blocks.size ());
     job.active = true;
     return job;
   }

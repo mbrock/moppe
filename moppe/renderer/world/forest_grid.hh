@@ -169,12 +169,14 @@ namespace moppe::nhal::detail {
       recompute_bounds ();
     }
 
-    std::vector<Block> visible_blocks (const Mat4& view,
-                                       const Vec3& eye,
-                                       float height,
-                                       bool shadow,
-                                       bool all_tiles = false,
-                                       float max_distance = 0.0f) const {
+    void visible_blocks (const Mat4& view,
+                         const Vec3& eye,
+                         float height,
+                         bool shadow,
+                         std::vector<Block>& blocks,
+                         bool all_tiles = false,
+                         float max_distance = 0.0f) const {
+      blocks.clear ();
       // Enumerate only tiles within the greatest possible pixel reach.
       // Orthographic shadow maps cover a finite box in all three axes.
       const auto clip = [&] (int r, const Vec3& p) {
@@ -182,7 +184,7 @@ namespace moppe::nhal::detail {
                view.element (8 + r) * p[2] + view.element (12 + r);
       };
       if (m_streaming ? m_sparse_tiles.empty () : m_tiles.empty ())
-        return {};
+        return;
       const float rx = row_length (view, 0), ry = row_length (view, 1),
                   rw = row_length (view, 3);
       const float rz = row_length (view, 2);
@@ -234,7 +236,6 @@ namespace moppe::nhal::detail {
                         start[axis] + 1);
         }
       }
-      std::vector<Block> blocks;
       for (int j = 0; j < span[1]; ++j) {
         const int z = terrain::wrap_index (start[1] + j, m_dimensions[1]);
         for (int i = 0; i < span[0]; ++i) {
@@ -300,6 +301,17 @@ namespace moppe::nhal::detail {
           }
         }
       }
+    }
+
+    std::vector<Block> visible_blocks (const Mat4& view,
+                                       const Vec3& eye,
+                                       float height,
+                                       bool shadow,
+                                       bool all_tiles = false,
+                                       float max_distance = 0.0f) const {
+      std::vector<Block> blocks;
+      visible_blocks (
+        view, eye, height, shadow, blocks, all_tiles, max_distance);
       return blocks;
     }
 
