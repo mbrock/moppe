@@ -11,6 +11,7 @@
 #include <moppe/game/game_session.hh>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <random>
@@ -29,13 +30,40 @@ namespace moppe::game {
              u::m;
     }
 
+    position_t shift (const position_t& p, const displacement_t& d) {
+      return p + quantity_cast<isq::position_vector> (d);
+    }
+
+    square_meters_t plan_distance2 (const position_t& a, const position_t& b) {
+      const plan_displacement_t d = plan (a) - plan (b);
+      return x_of (d) * x_of (d) + z_of (d) * z_of (d);
+    }
+
+    meters_t plan_distance (const position_t& a, const position_t& b) {
+      const plan_displacement_t d = plan (a) - plan (b);
+      return libm::hypot (x_of (d), z_of (d));
+    }
+
+    speed_t horizontal_speed (const velocity_t& v) {
+      return libm::hypot (x_of (v), z_of (v));
+    }
+
+    std::optional<direction_t> flat_unit (const direction_t& dir) {
+      const displacement_t flat = displacement (
+        Vec3 (direction_value (dir)[0], 0.0f, direction_value (dir)[2]));
+      if (flat.magnitude () < 1e-3f * u::m)
+        return std::nullopt;
+      return direction_of (flat);
+    }
+
     void splash (GameSession& session,
                  const Surroundings& around,
                  const position_t& at,
                  int drops,
                  proportion_t vigour) {
-      const float shade =
-        0.25f + 0.65f * around.daylight.numerical_value_in (one);
+      const proportion_t shade =
+        0.25f * proportion[one] + 0.65f * around.daylight;
+      const float s = shade.numerical_value_in (one);
       Dust::Style spray;
       spray.size = 0.07f * u::m;
       spray.lifetime = 0.7f * u::s;
@@ -44,10 +72,10 @@ namespace moppe::game {
       spray.spread = (0.5f + 0.5f * vigour.numerical_value_in (one)) * one;
       spray.flake = true;
       session.dust ().emit (
-        moppe::position (position_value (at) + Vec3 (0, 0.03f, 0)),
+        shift (at, displacement (Vec3 (0, 0.03f, 0))),
         velocity (Vec3 (0, 1.2f + 1.4f * vigour.numerical_value_in (one), 0)),
         drops,
-        DisplayColor (shade, shade * 1.02f, shade),
+        DisplayColor (s, s * 1.02f, s),
         spray);
     }
 
@@ -100,12 +128,13 @@ namespace moppe::game {
       Pan& pan = camp.pan;
       if (!pan.on || now < pan.next_steam)
         return;
-      const float cooked = pan_cooked (pan, now).numerical_value_in (one);
-      pan.next_steam = now + (cooked > 1.2f ? 0.25 : 0.45) * si::second;
-      const float shade =
-        cooked > 1.2f
-          ? 0.18f
-          : 0.55f + 0.35f * around.daylight.numerical_value_in (one);
+      const doneness_t cooked = pan_cooked (pan, now);
+      const bool scorching = cooked > 1.2f * doneness[one];
+      pan.next_steam = now + (scorching ? 0.25 : 0.45) * si::second;
+      const proportion_t shade =
+        scorching ? 0.18f * proportion[one]
+                  : 0.55f * proportion[one] + 0.35f * around.daylight;
+      const float s = shade.numerical_value_in (one);
       Dust::Style steam;
       steam.size = 0.16f * u::m;
       steam.lifetime = 1.6f * u::s;
@@ -113,10 +142,10 @@ namespace moppe::game {
         -0.5f * isq::acceleration[u::m / pow<2> (u::s)];
       steam.spread = 0.25f * one;
       session.dust ().emit (
-        moppe::position (position_value (pan.place) + Vec3 (0, 0.08f, 0)),
+        shift (pan.place, displacement (Vec3 (0, 0.08f, 0))),
         velocity (Vec3 (0, 0.5f, 0)),
         1,
-        DisplayColor (shade, shade, shade),
+        DisplayColor (s, s, s),
         steam);
     }
 
@@ -154,22 +183,17 @@ namespace moppe::game {
         // however it comes about, takes it in.
         line.stand = from->at;
         const mov::Boat& boat = session.boat ();
-        velocity_t way =
+        const velocity_t way =
           boat.velocity () - current_at (around, boat.position ());
-        velocity_value (way)[1] = 0.0f;
-        Vec3 out = position_value (line.bobber) - position_value (from->at);
-        out[1] = 0.0f;
-        gone = length2 (velocity_value (way)) > 1.5f * 1.5f ||
-               length2 (out) > meters_value (longest_cast + 4.0f * u::m) *
-                                 meters_value (longest_cast + 4.0f * u::m) ||
+        const meters_t max_out = longest_cast + 4.0f * u::m;
+        gone = horizontal_speed (way) > 1.5f * (u::m / u::s) ||
+               plan_distance2 (line.bobber, from->at) > max_out * max_out ||
                (abs (input.drive) > 0.1f * control_signal[one] &&
                 (line.phase == Line::Phase::waiting ||
                  line.phase == Line::Phase::biting));
       } else {
-        Vec3 moved = position_value (from->at) - position_value (line.stand);
-        moved[1] = 0.0f;
-        gone = length2 (moved) >
-               meters_value (fishing_leash) * meters_value (fishing_leash);
+        gone =
+          plan_distance2 (from->at, line.stand) > fishing_leash * fishing_leash;
       }
       if (fast && gone) {
         if (line.phase == Line::Phase::playing) {
@@ -199,21 +223,18 @@ namespace moppe::game {
       if (line.phase == Line::Phase::waiting) {
         const proportion_t carried =
           (line.from_boat ? 0.9f : 0.45f) * proportion[one];
-        Vec3 next = position_value (line.bobber) +
-                    (current_at (around, line.bobber) * (carried * dt))
-                      .numerical_value_in (u::m);
-        Vec3 out = next - position_value (line.stand);
-        out[1] = 0.0f;
+        const position_t next =
+          shift (line.bobber,
+                 quantity_cast<isq::displacement> (
+                   current_at (around, line.bobber) * (carried * dt)));
         const meters_t level = water_surface_at (*around.world,
                                                  *around.surface,
                                                  around.water,
-                                                 position (next),
+                                                 next,
                                                  seconds_into_play (now));
-        if (level - ground_at (around, position (next)) > 0.2f * u::m &&
-            length (out) < meters_value (longest_cast + 2.5f * u::m)) {
-          next[1] = meters_value (level);
-          line.bobber = moppe::position (next);
-        }
+        if (level - ground_at (around, next) > 0.2f * u::m &&
+            plan_distance (next, line.stand) < longest_cast + 2.5f * u::m)
+          line.bobber = at_height (plan (next), level);
       }
 
       // The water answers: where the float lands, where it is taken
@@ -247,7 +268,10 @@ namespace moppe::game {
         return;
       std::uniform_real_distribution<float> unit (0.0f, 1.0f);
       std::mt19937& rng = logic.m_fx_rng;
-      const auto scatter = [&] (float reach) {
+      const auto scatter = [&] (meters_t reach) {
+        return (unit (rng) - 0.5f) * 2.0f * reach;
+      };
+      const auto scatter_speed = [&] (speed_t reach) {
         return (unit (rng) - 0.5f) * 2.0f * reach;
       };
       if (burn > 0.3f * proportion[one] && now >= camp.next_spark) {
@@ -260,10 +284,13 @@ namespace moppe::game {
         spark.spread = 0.5f * one;
         spark.additive = true;
         session.dust ().emit (
-          moppe::position (position_value (camp.hearth) +
-                           Vec3 (scatter (0.12f), 0.4f, scatter (0.12f))),
-          velocity (
-            Vec3 (scatter (0.5f), 1.3f + 1.4f * unit (rng), scatter (0.5f))),
+          shift (camp.hearth,
+                 displacement (Vec3 (meters_value (scatter (0.12f * u::m)),
+                                     0.4f,
+                                     meters_value (scatter (0.12f * u::m))))),
+          velocity (Vec3 (speed_value (scatter_speed (0.5f * (u::m / u::s))),
+                          1.3f + 1.4f * unit (rng),
+                          speed_value (scatter_speed (0.5f * (u::m / u::s))))),
           unit (rng) < 0.3f ? 2 : 1,
           DisplayColor (1.0f, 0.62f, 0.22f),
           spark);
@@ -271,8 +298,9 @@ namespace moppe::game {
       if (now >= camp.next_smoke) {
         camp.next_smoke = now + (smouldering ? 0.22 : 0.5) * si::second;
         // Smoke shows by the light there is to see it in.
-        const float shade =
-          0.06f + 0.36f * around.daylight.numerical_value_in (one);
+        const proportion_t shade =
+          0.06f * proportion[one] + 0.36f * around.daylight;
+        const float s = shade.numerical_value_in (one);
         Dust::Style smoke;
         smoke.size = 0.5f * u::m;
         smoke.lifetime = 4.0f * u::s;
@@ -280,10 +308,10 @@ namespace moppe::game {
           -0.35f * isq::acceleration[u::m / pow<2> (u::s)];
         smoke.spread = 0.45f * one;
         session.dust ().emit (
-          moppe::position (position_value (camp.hearth) + Vec3 (0, 0.9f, 0)),
+          shift (camp.hearth, displacement (Vec3 (0, 0.9f, 0))),
           velocity (Vec3 (0.35f, 0.7f, 0.12f)),
           1,
-          DisplayColor (shade * 1.06f, shade, shade * 0.95f),
+          DisplayColor (s * 1.06f, s, s * 0.95f),
           smoke);
       }
     }
@@ -394,23 +422,22 @@ namespace moppe::game {
   std::optional<position_t> hearth_ahead (const GameSession& session,
                                           const Surroundings& around) {
     const Walker& walker = session.walker ();
-    Vec3 ahead = direction_value (walker.heading ());
-    ahead[1] = 0.0f;
-    if (length2 (ahead) < 1e-6f)
+    const std::optional<direction_t> ahead = flat_unit (walker.heading ());
+    if (!ahead)
       return std::nullopt;
-    ahead = normalized (ahead);
-    position_t hearth =
-      position (position_value (walker.position ()) + ahead * 1.3f);
-    const meters_t ground = ground_at (around, hearth);
-    position_value (hearth)[1] = meters_value (ground);
+    const position_t ahead_spot =
+      shift (walker.position (), along (*ahead, 1.3f * u::m));
+    const meters_t ground = ground_at (around, ahead_spot);
     if (ground < around.world->water_level + 0.2f * u::m)
       return std::nullopt;
-    const Vec3 side (ahead[2], 0.0f, -ahead[0]);
-    for (const Vec3& off :
-         { ahead * 0.5f, ahead * -0.5f, side * 0.5f, side * -0.5f })
-      if (abs (ground_at (around,
-                          moppe::position (position_value (hearth) + off)) -
-               ground) > 0.22f * u::m)
+    const position_t hearth = at_height (plan (ahead_spot), ground);
+    const direction_t side = unit_direction (
+      Vec3 (direction_value (*ahead)[2], 0.0f, -direction_value (*ahead)[0]));
+    for (const displacement_t& off : { along (*ahead, 0.5f * u::m),
+                                       along (*ahead, -0.5f * u::m),
+                                       along (side, 0.5f * u::m),
+                                       along (side, -0.5f * u::m) })
+      if (abs (ground_at (around, shift (hearth, off)) - ground) > 0.22f * u::m)
         return std::nullopt;
     return hearth;
   }
@@ -424,26 +451,22 @@ namespace moppe::game {
     const Camp& camp = logic.m_camp;
     std::optional<position_t> found;
     square_meters_t nearest = 2.4f * 2.4f * u::m2;
-    const auto consider = [&] (const Vec3& hearth, float burn) {
-      Vec3 to = position_value (feet) - hearth;
-      to[1] = 0.0f;
-      if (burn > 0.5f && length2 (to) * u::m2 < nearest) {
-        nearest = length2 (to) * u::m2;
-        found = moppe::position (hearth);
+    const auto consider = [&] (const position_t& hearth, proportion_t burn) {
+      const square_meters_t dist2 = plan_distance2 (feet, hearth);
+      if (burn > 0.5f * proportion[one] && dist2 < nearest) {
+        nearest = dist2;
+        found = hearth;
       }
     };
-    consider (position_value (camp.hearth),
-              fire_burn (camp, logic.m_total_time).numerical_value_in (one));
+    consider (camp.hearth, fire_burn (camp, logic.m_total_time));
     for (const CompanionSnapshot& peer : around.companions)
       if (peer.hearth_laid)
-        consider (position_value (peer.hearth),
-                  peer.fire_burn.numerical_value_in (one));
+        consider (peer.hearth, peer.fire_burn);
     const PlacesPlan& places = places_of (around);
     for (std::size_t i = 0;
          i < places.sanctuaries.size () && i < logic.m_beacon_burn.size ();
          ++i)
-      consider (position_value (places.sanctuaries[i].hearth),
-                logic.m_beacon_burn[i].numerical_value_in (one));
+      consider (places.sanctuaries[i].hearth, logic.m_beacon_burn[i]);
     return found;
   }
 
@@ -452,10 +475,8 @@ namespace moppe::game {
     const Pan& pan = logic.m_camp.pan;
     if (!pan.on || logic.m_doing != Doing::on_foot () || logic.m_camp.resting)
       return false;
-    Vec3 to = position_value (session.walker ().position ()) -
-              position_value (pan.place);
-    to[1] = 0.0f;
-    return length2 (to) < meters_value (pan_reach) * meters_value (pan_reach);
+    return plan_distance2 (session.walker ().position (), pan.place) <
+           pan_reach * pan_reach;
   }
 
   Supper supper_at_hand (const GameSession& session,
@@ -464,11 +485,10 @@ namespace moppe::game {
     const Camp& camp = logic.m_camp;
     const Basket& basket = logic.m_basket;
     if (beside_pan (session)) {
-      const float cooked =
-        pan_cooked (camp.pan, logic.m_total_time).numerical_value_in (one);
-      return cooked < 1.0f   ? Supper::frying
-             : cooked > 1.4f ? Supper::eat_burnt
-                             : Supper::eat;
+      const doneness_t cooked = pan_cooked (camp.pan, logic.m_total_time);
+      return cooked < 1.0f * doneness[one]   ? Supper::frying
+             : cooked > 1.4f * doneness[one] ? Supper::eat_burnt
+                                             : Supper::eat;
     }
     if (!camp.pan.on &&
         (basket.used < basket.picked.size () || basket.eggs > 0 ||
@@ -547,29 +567,26 @@ namespace moppe::game {
     const std::optional<Angler> from = angler (session);
     if (!from || !around.water)
       return std::nullopt;
-    Vec3 ahead = direction_value (from->ahead);
-    ahead[1] = 0.0f;
-    if (length2 (ahead) < 1e-6f)
+    const std::optional<direction_t> ahead = flat_unit (from->ahead);
+    if (!ahead)
       return std::nullopt;
-    ahead = normalized (ahead);
     if (session.logic ().m_doing == Doing::driving (Machine::boat)) {
-      Vec3 bow = direction_value (session.boat ().forward ());
-      bow[1] = 0.0f;
-      if (length2 (bow) < 1e-6f || dot (ahead, normalized (bow)) < -0.17f)
+      const std::optional<direction_t> bow =
+        flat_unit (session.boat ().forward ());
+      if (!bow || dot (*ahead, *bow).numerical_value_in (one) < -0.17f)
         return std::nullopt;
     }
     const auto sheets = around.water;
     const meters_t sea = around.world->water_level;
     for (meters_t reach = longest_cast; reach >= shortest_cast;
          reach -= 0.5f * u::m) {
-      position_t at = moppe::position (position_value (from->at) +
-                                       ahead * meters_value (reach));
-      const meters_t ground = ground_at (around, at);
+      const position_t spot = shift (from->at, along (*ahead, reach));
+      const meters_t ground = ground_at (around, spot);
       const meters_t level =
-        still_water_at (*around.world, *around.surface, sheets, at);
+        still_water_at (*around.world, *around.surface, sheets, spot);
       if (level - ground < fishing_depth)
         continue;
-      position_value (at)[1] = meters_value (level);
+      const position_t at = at_height (plan (spot), level);
       FishingWater found { .aim = at, .upland = level > sea + 150.0f * u::m };
       const position_t where = at_height (plan (at), 0.0f * u::m);
       const meters_t sheet =
@@ -577,9 +594,10 @@ namespace moppe::game {
           sheets.sample<terrain::surface_elevation> (where)) *
         u::m;
       if (sheet > ground && sheet > sea + 0.05f * u::m)
-        found.waters = length (velocity_value (current_at (around, at))) > 0.15f
-                         ? Waters::running
-                         : Waters::still;
+        found.waters =
+          horizontal_speed (current_at (around, at)) > 0.15f * (u::m / u::s)
+            ? Waters::running
+            : Waters::still;
       else
         found.waters = Waters::sea;
       return found;
@@ -757,9 +775,13 @@ namespace moppe::game {
              basket.used < basket.picked.size ()) {
         const std::uint32_t index = basket.picked[basket.used++];
         pan.mushrooms[pan.count++] = index;
-        if (around.mushrooms && index < around.mushrooms->mushroom_count ())
-          --basket
+        if (around.mushrooms && around.mushrooms->has_site (index)) {
+          int& kind_count =
+            basket
               .count[static_cast<int> (around.mushrooms->site (index).kind)];
+          if (kind_count > 0)
+            --kind_count;
+        }
       }
       camp.pan = pan;
       break;
@@ -873,10 +895,8 @@ namespace moppe::game {
 
   bool beside_fire (const GameSession& session) {
     const Camp& camp = session.logic ().m_camp;
-    Vec3 to_fire = position_value (session.walker ().position ()) -
-                   position_value (camp.hearth);
-    to_fire[1] = 0.0f;
-    return camp.fire && length2 (to_fire) < 3.0f * 3.0f;
+    return camp.fire && plan_distance2 (session.walker ().position (),
+                                        camp.hearth) < 9.0f * u::m2;
   }
 
   void light_fire (GameSession& session, const position_t& hearth) {
@@ -913,7 +933,6 @@ namespace moppe::game {
         interval <= 0.0f * u::s)
       return;
     {
-      std::vector<Presence> presences;
       const position_t subject = session.subject_position ();
       velocity_t moving = velocity (Vec3 ());
       if (logic.m_last_subject)
@@ -923,23 +942,32 @@ namespace moppe::game {
       logic.m_last_subject = subject;
       if (length2 (velocity_value (moving)) > 60.0f * 60.0f)
         moving = velocity (Vec3 ());
-      presences.push_back ({ .position = subject,
-                             .velocity = moving,
-                             .machine = logic.m_doing != Doing::on_foot () });
-      for (const CompanionSnapshot& peer : around.companions) {
-        if (peer.walker) {
-          presences.push_back ({ .position = peer.walker->position,
-                                 .velocity = peer.walker->velocity });
-        } else if (const std::optional<Machine> driven =
-                     driven_machine (peer.mode)) {
-          visit (peer.fleet, *driven, [&] (Machine, const auto& pose) {
-            velocity_t vel = velocity (Vec3 ());
-            if constexpr (requires { pose.velocity; })
-              vel = pose.velocity;
-            presences.push_back (
-              { .position = pose.position, .velocity = vel, .machine = true });
-          });
+      const Presence self { .position = subject,
+                            .velocity = moving,
+                            .machine = logic.m_doing != Doing::on_foot () };
+      std::array<Presence, 1> solo { self };
+      std::vector<Presence> group;
+      std::span<const Presence> presences = solo;
+      if (!around.companions.empty ()) {
+        group.reserve (1 + around.companions.size ());
+        group.push_back (self);
+        for (const CompanionSnapshot& peer : around.companions) {
+          if (peer.walker) {
+            group.push_back ({ .position = peer.walker->position,
+                               .velocity = peer.walker->velocity });
+          } else if (const std::optional<Machine> driven =
+                       driven_machine (peer.mode)) {
+            visit (peer.fleet, *driven, [&] (Machine, const auto& pose) {
+              velocity_t vel = velocity (Vec3 ());
+              if constexpr (requires { pose.velocity; })
+                vel = pose.velocity;
+              group.push_back ({ .position = pose.position,
+                                 .velocity = vel,
+                                 .machine = true });
+            });
+          }
         }
+        presences = group;
       }
       const AnimalGround& ground = *around.animal_ground;
       session.animals ().step (ground,
