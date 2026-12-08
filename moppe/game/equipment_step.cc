@@ -3,6 +3,7 @@
 #include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/harvester_render.hh>
+#include <moppe/game/ice_cream_truck_model.hh>
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/sling.hh>
 #include <moppe/game/walker_render.hh>
@@ -726,7 +727,7 @@ namespace moppe::game {
       if (equip.party_on && equip.spark_timer <= 0.0f * u::s) {
         equip.spark_timer = 0.06f * u::s;
         const position_t top =
-          van.point (displacement (Vec3 (0.0f, 4.55f, -0.35f)));
+          van.point (displacement (ice_cream_truck_model::cone_top));
         for (int k = 0; k < 3; ++k) {
           const radians_t a = (seconds_value (total_time) * 7.3f +
                                static_cast<float> (k) * 2.09f) *

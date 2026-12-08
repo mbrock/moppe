@@ -368,6 +368,38 @@ def lettering(shell, body, size, depth, origin, along, up, mat,
                 for v in verts], faces, mat)
 
 
+def decal(shell, outline, place, mat, steps=3, outward=None):
+    """Lays the polygon `outline`, (u, v) pairs, onto a surface through
+    `place(u, v)`, each of its triangles cut `steps` times along a side so
+    that it follows the surface's curve; `outward(centre)` turns it."""
+    from mathutils import geometry
+    flat = [Vector((u, v, 0)) for u, v in outline]
+    verts, faces, index = [], [], {}
+
+    def vertex(p):
+        key = (round(p.x, 6), round(p.y, 6))
+        if key not in index:
+            index[key] = len(verts)
+            verts.append(place(p.x, p.y))
+        return index[key]
+
+    for a, b, c in geometry.tessellate_polygon([flat]):
+        pa, pb, pc = flat[a], flat[b], flat[c]
+        grid = {(i, j): vertex((pa * i + pb * j + pc * (steps - i - j)) /
+                               steps)
+                for i in range(steps + 1) for j in range(steps + 1 - i)}
+        for i in range(steps):
+            for j in range(steps - i):
+                faces.append([grid[i, j], grid[i + 1, j], grid[i, j + 1]])
+                if i + j + 1 < steps:
+                    faces.append([grid[i + 1, j], grid[i + 1, j + 1],
+                                  grid[i, j + 1]])
+    start = shell.mark()
+    shell.mesh(verts, faces, mat, smooth=True)
+    if outward:
+        shell.orient(start, outward)
+
+
 def box(shell, lo, hi, mat):
     """An axis-aligned box between the corners lo and hi."""
     start = shell.mark()

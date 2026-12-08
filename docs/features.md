@@ -26,6 +26,16 @@ build, test, and change the code; read this when working on a feature.
   on and off (the two domes on the red roof bar turn half a turn apart)
   and `R` the headlights. `MOPPE_DEMO=police_car` starts at its wheel with
   the blue lights on.
+- A monster truck (`tools/figure/monster_truck.py`, on the fire truck's
+  rig) and a glassbil, an ice cream van (`tools/figure/ice_cream_truck.py`,
+  on the pickup's), are lofted like the police car. The monster truck is
+  candy purple with flames, lifted on cyan coil-overs, with a roof bar of
+  four lamps, a cyan glow beneath it, and nitro (`Space`) roaring out of its
+  stacks. The van, mint and vanilla, serves from a hatch in either flank
+  under a striped awning; its fairy lights twinkle along the eaves, and
+  `Space` spins the soft-serve cone on its roof faster and pops confetti
+  from it. `MOPPE_DEMO=monster_truck` and `MOPPE_DEMO=ice_cream_truck`
+  start at their wheels; `MOPPE_RIDE_CAMERA=front` frames either.
 - Bay stripes are cut into the depot's concrete apron. The rescue garage
   has recessed glazed windows, folded sheet roofing and gutters. Its siding
   and the farms' timber, slate, shingles and stone use repeating albedo and
