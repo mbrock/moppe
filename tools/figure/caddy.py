@@ -52,7 +52,7 @@ from mathutils import Vector, geometry
 
 sys.path.insert(0, os.path.dirname(__file__))
 from shapes import (V, RIGHT, UP, FORWARD, assembly, blob,  # noqa: E402
-                    loft, merge, part, slab, torus, tube)
+                    finest, loft, merge, part, slab, torus, tube)
 from bodywork import (M, Shell, arch_samples, box, clamp,  # noqa: E402
                       end_samples, inset, lathe, lettering, loop_tube,
                       make_material, mirrored, plate, prism, rounded_rect,
@@ -86,6 +86,7 @@ X_HOUSE = 0.50      # the inner faces of the rear wheel housings
 RC = 0.10           # the cab's back corners, in plan
 SEAT = 0.36         # a front seat's distance from the centre line
 REGISTRATION = "GLF 179"
+FINE = finest(8.5)  # panel gaps and pinstripes, seen from 8.5 m
 
 FRONT_ARCH = (AXLE, 0.31, 0.35)     # centre, height of centre, radius
 REAR_ARCH = (-AXLE, 0.355, 0.37)
@@ -111,7 +112,10 @@ MATERIALS = {
     "hardtop": dict(colour=(0.91, 0.91, 0.88), roughness=0.32, coat=0.6),
     "black": dict(colour=(0.075, 0.075, 0.08), roughness=0.55),
     "rubber": dict(colour=(0.045, 0.045, 0.05), roughness=0.85),
-    "seam": dict(colour=(0.06, 0.08, 0.075), roughness=0.9),
+    # A panel gap at the chase camera's distance is the shadow in the
+    # groove between rounded panel edges more than the gap itself: the
+    # jade, darkened.
+    "seam": dict(colour=(0.13, 0.22, 0.20), roughness=0.9),
     "tyre": dict(colour=(0.075, 0.07, 0.07), roughness=0.92),
     "under": dict(colour=(0.10, 0.10, 0.10), roughness=0.9),
     "glass": dict(colour=(0.13, 0.17, 0.19), roughness=0.02,
@@ -547,13 +551,13 @@ def panel_lines(shell):
     for s in (1, -1):
         skin_strip(shell, s, [(Z_COWL + 0.003, h) for h in
                               (0.34, 0.45, 0.6, 0.75, 0.85, 0.94)],
-                   0.006, "seam")
+                   FINE, "seam")
         skin_strip(shell, s, [(Z_DOOR, h) for h in
                               (0.34, 0.45, 0.6, 0.75, 0.85, 0.948)],
-                   0.006, "seam")
+                   FINE, "seam")
         skin_strip(shell, s, [(z, 0.338) for z in
                               (Z_DOOR - 0.003, 0.2, 0.5, Z_COWL + 0.006)],
-                   0.006, "seam")
+                   FINE, "seam")
         # The bonnet's shut line along the wing's crest.
         start = shell.mark()
         zs = samples(Z_COWL + 0.01, Z_NOSE - 0.03, 0.04)
@@ -563,13 +567,14 @@ def panel_lines(shell):
             x = w - 0.071
             k = x / (w - 0.064)
             h = ht + 0.022 * (1 - k * k) + 0.002
-            rows.append([P(s * (x - 0.003), h, z), P(s * (x + 0.003), h, z)])
+            rows.append([P(s * (x - FINE / 2), h, z),
+                         P(s * (x + FINE / 2), h, z)])
         shell.grid(rows, "seam")
         shell.orient(start, lambda c: UP)
         # The black pinstripe under the waist crease, nose to tail.
-        skin_strip(shell, s, [(z, crease(z) - 0.011) for z in
+        skin_strip(shell, s, [(z, crease(z) - 0.016) for z in
                               samples(Z_TAIL + 0.03, Z_NOSE - 0.07, 0.1)],
-                   0.0065, "black", 0.002)
+                   FINE, "black", 0.002)
         # The stone guard on the leading edge of the rear arch: a black
         # strip round the lip, widest at the bottom.
         zc, hc, r = REAR_ARCH
@@ -588,7 +593,7 @@ def panel_lines(shell):
         shell.orient(start, lambda c, s=s: V((s, 0, 0)))
     # The fuel filler, on the right behind the door.
     loop = rounded_rect(-0.955, -0.805, 0.635, 0.775, 0.012, 3)
-    skin_strip(shell, -1, loop + [loop[0]], 0.005, "seam")
+    skin_strip(shell, -1, loop + [loop[0]], FINE, "seam")
 
 
 def lamps_and_grille(shell, body):
@@ -1011,7 +1016,7 @@ def hardtop(coll):
     for i, p in enumerate(rows):
         a, b = rows[max(0, i - 1)], rows[min(len(rows) - 1, i + 1)]
         t = (b - a).normalized()
-        n = V((-t.y, t.x, 0)) * 0.003
+        n = V((-t.y, t.x, 0)) * (FINE / 2)
         strip.append([P(p.x + n.x, p.y + n.y, p.z),
                       P(p.x - n.x, p.y - n.y, p.z)])
     start = shell.mark()

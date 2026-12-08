@@ -38,7 +38,7 @@ from mathutils import Vector, geometry
 
 sys.path.insert(0, os.path.dirname(__file__))
 from shapes import (V, RIGHT, UP, FORWARD, assembly, blob,  # noqa: E402
-                    loft, merge, part, slab, torus, tube)
+                    finest, loft, merge, part, slab, torus, tube)
 from bodywork import (M, Shell, arch_samples, box,  # noqa: E402
                       end_samples, inset, lathe, lettering, make_material,
                       mirrored, plate, prism, samples, smoothstep, sweep,
@@ -48,6 +48,8 @@ import bodywork  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "models", "police_car.blend")
 FONT = os.path.join(ROOT, "fonts", "Geomini-SemiBold.ttf")
+# Panel gaps and fine trim, at the chase camera\'s 8 m.
+FINE = finest(8.0)
 
 # Key dimensions, metres; heights above the ground.
 R = 0.3075          # the wheel's radius, 195/60 R15
@@ -107,7 +109,9 @@ MATERIALS = {
                  sheen=0.2),
     "black": dict(colour=(0.075, 0.075, 0.08), roughness=0.55),
     "rubber": dict(colour=(0.045, 0.045, 0.05), roughness=0.85),
-    "seam": dict(colour=(0.07, 0.075, 0.08), roughness=0.9),
+    # A panel gap at the chase camera's distance is the shadow in the
+    # groove between rounded panel edges more than the gap itself.
+    "seam": dict(colour=(0.24, 0.25, 0.27), roughness=0.9),
     "tyre": dict(colour=(0.075, 0.07, 0.07), roughness=0.92),
     "under": dict(colour=(0.10, 0.10, 0.10), roughness=0.9),
     "glass": dict(colour=(0.11, 0.14, 0.17), roughness=0.02,
@@ -591,9 +595,9 @@ def panel_lines(shell, body):
                                         0.895)),
                       (Z_B, (0.31, 0.42, 0.56, 0.68, 0.79, 0.86, 0.905)),
                       (Z_RQ, (0.44, 0.56, 0.68, 0.79, 0.86, 0.92))):
-            skin_strip(shell, s, [(z, h) for h in hs], 0.006, "seam")
+            skin_strip(shell, s, [(z, h) for h in hs], FINE, "seam")
         skin_strip(shell, s, [(z, 0.322) for z in
-                              (-0.955, -0.5, 0.0, 0.5, 0.95)], 0.006, "seam")
+                              (-0.955, -0.5, 0.0, 0.5, 0.95)], FINE, "seam")
         # The black rubbing strip along the doors, level with the
         # bumpers' own.
         skin_strip(shell, s, [(z, 0.48) for z in
@@ -619,20 +623,20 @@ def panel_lines(shell, body):
         # lid's along the quarter's.
         top_strip(shell, [(s * (half_width(z) - 0.074), z) for z in
                           samples(Z_COWL + 0.075, Z_NOSE - 0.03, 0.05)],
-                  0.006, "seam")
+                  FINE, "seam")
         top_strip(shell, [(s * (half_width(z) - 0.074), z) for z in
                           samples(Z_TAIL + 0.03, Z_DECK - 0.04, 0.05)],
-                  0.006, "seam")
+                  FINE, "seam")
     top_strip(shell, [(x, Z_COWL + 0.075) for x in
-                      (-0.80, -0.4, 0.0, 0.4, 0.80)], 0.006, "seam")
+                      (-0.80, -0.4, 0.0, 0.4, 0.80)], FINE, "seam")
     top_strip(shell, [(x, Z_DECK - 0.04) for x in
-                      (-0.80, -0.4, 0.0, 0.4, 0.80)], 0.006, "seam")
+                      (-0.80, -0.4, 0.0, 0.4, 0.80)], FINE, "seam")
     # The fuel filler, on the right quarter behind the rear door.
     loop = [(z, h) for z, h in
             [(-1.62 + 0.065 * math.cos(math.radians(a)),
               0.84 + 0.065 * math.sin(math.radians(a)))
              for a in range(0, 361, 20)]]
-    skin_strip(shell, -1, loop, 0.005, "seam")
+    skin_strip(shell, -1, loop, FINE, "seam")
 
 
 def livery(shell, body):
@@ -671,26 +675,26 @@ def livery(shell, body):
                     (cu + w * 0.5, cv + h * 0.55), (cu, cv + h * 1.1),
                     (cu - w * 0.5, cv + h * 0.55), (cu - w, cv + h)]
 
-        cu = -0.16
+        cu = -0.24
         flat(shield(cu, 1.14), "gold", 0.001)
         flat(shield(cu, 1.0), "blue", 0.0018)
         for du, dv in ((-0.022, 0.012), (0.022, 0.012), (0.0, -0.030)):
             flat(crown(cu + du, dv, 0.013), "gold", 0.0026)
         flat(crown(cu, 0.062, 0.042), "gold", 0.0018)
-        conformed(shell, "STOCKHOLM", 0.050, 0.0012,
-                  lambda u, v, d: place(u + 0.10, v + 0.02, d), "blue")
+        conformed(shell, "STOCKHOLM", 0.070, 0.0012,
+                  lambda u, v, d: place(u + 0.12, v + 0.02, d), "blue")
 
 
 def front_end(shell, body):
     zf = Z_NOSE
-    # The grille: a black panel, fine bars, a chrome surround, the
+    # The grille: a black panel, its bars, a chrome surround, the
     # diagonal, and the badge.
     box(shell, P(-0.27, 0.575, zf - 0.02), P(0.27, 0.765, zf + 0.006),
         "black")
-    for i in range(13):
-        x = -0.24 + 0.04 * i
-        box(shell, P(x - 0.004, 0.585, zf), P(x + 0.004, 0.755, zf + 0.012),
-            "trim")
+    for i in range(9):
+        x = -0.24 + 0.06 * i
+        box(shell, P(x - FINE / 2, 0.585, zf),
+            P(x + FINE / 2, 0.755, zf + 0.012), "trim")
     for lo, hi in (((-0.285, 0.755), (0.285, 0.775)),
                    ((-0.285, 0.565), (0.285, 0.585)),
                    ((-0.285, 0.565), (-0.265, 0.775)),
@@ -721,8 +725,8 @@ def front_end(shell, body):
         box(shell, P(min(x0, x1), 0.617, zf), P(max(x0, x1), 0.753,
                                                  zf + 0.016), "lens")
         xm = 0.47 * s
-        box(shell, P(xm - 0.004, 0.617, zf + 0.012),
-            P(xm + 0.004, 0.753, zf + 0.019), "chrome")
+        box(shell, P(xm - FINE / 2, 0.617, zf + 0.012),
+            P(xm + FINE / 2, 0.753, zf + 0.019), "chrome")
         box(shell, P(min(0.655 * s, 0.74 * s), 0.617, zf - 0.004),
             P(max(0.655 * s, 0.74 * s), 0.753, zf + 0.010), "amber")
         # Fog lamps in the bumper.
@@ -764,9 +768,10 @@ def rear_end(shell, body):
         shell.polygon(pts, "tail_light")
         shell.orient(start, lambda c, s=s: V((s, 0, 0)))
     # The boot lid's gap round the plate panel between the lamps.
-    for lo, hi in (((-0.49, 0.597), (0.49, 0.603)),
-                   ((-0.493, 0.6), (-0.487, 0.93)),
-                   ((0.487, 0.6), (0.493, 0.93))):
+    g = FINE / 2
+    for lo, hi in (((-0.49 - g, 0.6 - g), (0.49 + g, 0.6 + g)),
+                   ((-0.49 - g, 0.6), (-0.49 + g, 0.93)),
+                   ((0.49 - g, 0.6), (0.49 + g, 0.93))):
         box(shell, P(lo[0], lo[1], zt - 0.003), P(hi[0], hi[1], zt + 0.001),
             "seam")
     box(shell, P(-0.29, 0.645, zt - 0.004), P(0.29, 0.795, zt + 0.002),

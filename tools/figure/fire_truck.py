@@ -42,7 +42,8 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(__file__))
 from shapes import (V, RIGHT, UP, FORWARD, Cage, assembly, blob,  # noqa
-                    blender, loft, material, merge, part, slab, torus, tube)
+                    blender, finest, loft, material, merge, part, slab,
+                    torus, tube)
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "models", "fire_truck.blend")
@@ -869,13 +870,15 @@ def build_superstructure(b, m):
                  slab(V((s * (W_BODY + 0.014), ly, lz)),
                       (0.012, lhy, lhz)),
                  m["aluminum"], levels=0, bevel=0.004)
-            # Horizontal shutter slat ribs.
-            n_ribs = max(4, int(lhy * 10))
+            # Horizontal shutter slat ribs, no finer than the chase
+            # camera's 11.5 m holds still, and spaced to match.
+            n_ribs = max(3, int(lhy * 7))
+            rib = finest(11.5) / 2
             ribs = []
             for r_i in range(n_ribs):
                 ry = (ly - lhy + 0.08) + (2 * lhy - 0.16) * r_i / (n_ribs - 1)
                 ribs.append(slab(V((s * (W_BODY + 0.028), ry, lz)),
-                                 (0.005, 0.008, lhz - 0.02)))
+                                 (0.005, rib, lhz - 0.02)))
             part(b, f"locker_ribs_{ltag}_{s}", merge(*ribs), m["steel"],
                  levels=0)
             # Chrome horizontal lift-bar handle near bottom of shutter.

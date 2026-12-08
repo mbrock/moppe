@@ -17,6 +17,14 @@ UP = V((0, 1, 0))
 FORWARD = V((0, 0, 1))
 
 
+def finest(distance):
+    """The narrowest line worth drawing on a machine seen from its chase
+    camera `distance` metres away: one and a half 1080p pixels of a view
+    70 degrees tall, 2 mm a metre. A contrasting strip narrower than that,
+    a panel gap or a pinstripe, falls between pixels and crawls as the
+    camera moves."""
+    return 0.002 * distance
+
 def blender(g):
     """Game (x right, y up, z forward) to Blender (z up, facing -y)."""
     return V((g[0], -g[2], g[1]))

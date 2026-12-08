@@ -50,7 +50,8 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(__file__))
 from shapes import (V, RIGHT, UP, FORWARD, Cage, assembly, blender,  # noqa
-                    blob, loft, material, merge, part, slab, torus, tube)
+                    blob, finest, loft, material, merge, part, slab, torus,
+                    tube)
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "models", "bus.blend")
@@ -527,8 +528,10 @@ def line(skin, profile, mat, ends=True, door=True):
 
 
 def bright(h):
-    """A half-round bright strip's section."""
-    return [(h - 0.011, 0.001), (h, 0.009), (h + 0.011, 0.001)]
+    """A half-round bright strip's section, as wide as the finest line
+    the chase camera's 11.5 m holds still."""
+    half = finest(11.5) / 2 + 0.002
+    return [(h - half, 0.001), (h, 0.009), (h + half, 0.001)]
 
 
 # Building.
@@ -642,10 +645,11 @@ def windows(skin, panes):
                        V((s, 0, 0)))
             # The bar under the sliding lights.
             if z1 - z0 > 0.9:
-                skin.face([at(s, (z0, SLIDER - 0.011), 0.006),
-                           at(s, (z1, SLIDER - 0.011), 0.006),
-                           at(s, (z1, SLIDER + 0.011), 0.006),
-                           at(s, (z0, SLIDER + 0.011), 0.006)], "steel",
+                bar = finest(11.5) / 2 + 0.002
+                skin.face([at(s, (z0, SLIDER - bar), 0.006),
+                           at(s, (z1, SLIDER - bar), 0.006),
+                           at(s, (z1, SLIDER + bar), 0.006),
+                           at(s, (z0, SLIDER + bar), 0.006)], "steel",
                           V((s, 0, 0)))
 
     group = panes.group()
