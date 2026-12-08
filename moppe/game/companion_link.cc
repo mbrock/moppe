@@ -485,6 +485,8 @@ namespace moppe::game {
             !state.transport->shared_channel ()) {
           for (const PeerEndpoint& ep : intro_peers)
             if (!state.knows_endpoint (ep) &&
+                std::ranges::find (state.introduced, ep) ==
+                  state.introduced.end () &&
                 state.introduced.size () < max_companions)
               state.introduced.push_back (ep);
         }

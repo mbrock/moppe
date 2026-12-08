@@ -1917,3 +1917,41 @@ MOPPE_TEST (full_fleet_split_sync_preserves_chat_for_newcomer) {
   MOPPE_CHECK (arrived[0].chat_seq == 7);
   MOPPE_CHECK (arrived[0].chat_text == "hej fran berget");
 }
+
+MOPPE_TEST (companion_wire_and_seat_guards_handle_degenerate_inputs) {
+  // pack_scaled must clamp huge, infinite, and NaN inputs cleanly without UB.
+  MOPPE_CHECK (
+    wire::pack_scaled<std::int16_t> (std::numeric_limits<float>::quiet_NaN () *
+                                     scale_factor[one]) == 0);
+  MOPPE_CHECK (wire::pack_scaled<std::int16_t> (
+                 std::numeric_limits<float>::infinity () * scale_factor[one]) ==
+               0);
+  MOPPE_CHECK (wire::pack_scaled<std::int16_t> (1e12f * scale_factor[one]) ==
+               32767);
+  MOPPE_CHECK (wire::pack_scaled<std::int16_t> (-1e12f * scale_factor[one]) ==
+               -32767);
+  MOPPE_CHECK (wire::pack_scaled<std::uint8_t> (1e6f * scale_factor[one]) ==
+               255);
+
+  // Collinear vehicle forward and up must not produce a NaN passenger seat.
+  CompanionSnapshot vertical = companion_test_walker (0.0f, 1.0);
+  vertical.fleet.jeep.position = position (Vec3 (10, 20, 30));
+  vertical.fleet.jeep.forward = unit_direction (Vec3 (0, 1, 0));
+  vertical.fleet.jeep.up = unit_direction (Vec3 (0, 1, 0));
+  const position_t seat = passenger_seat (vertical, Machine::jeep);
+  MOPPE_CHECK (std::isfinite (meters_value (x_of (seat))) &&
+               std::isfinite (meters_value (y_of (seat))) &&
+               std::isfinite (meters_value (z_of (seat))));
+
+  // Microsecond burst between snapshots must not extrapolate to infinity.
+  CompanionTrack track;
+  track.push (companion_test_walker (0.0f, 1.000000), link_time (10.0));
+  track.push (companion_test_walker (0.5f, 1.000001), link_time (10.001));
+  const std::optional<CompanionSnapshot> ext =
+    track.advance (link_time (10.2), 0.016 * si::second);
+  MOPPE_CHECK (ext && ext->walker);
+  if (ext && ext->walker) {
+    const meters_t x = x_of (ext->walker->position);
+    MOPPE_CHECK (std::isfinite (meters_value (x)) && abs (x) < 100.0f * u::m);
+  }
+}

@@ -58,8 +58,14 @@ namespace moppe::game::wire {
     constexpr long hi = std::same_as<Int, std::int16_t>   ? 32767L
                         : std::same_as<Int, std::uint8_t> ? 255L
                                                           : 65535L;
+    const scale_factor_t clamped =
+      std::isfinite (scaled.numerical_value_in (one))
+        ? std::clamp (scaled,
+                      static_cast<float> (lo) * scale_factor[one],
+                      static_cast<float> (hi) * scale_factor[one])
+        : 0.0f * scale_factor[one];
     return static_cast<Int> (
-      std::clamp (std::lround (scaled.numerical_value_in (one)), lo, hi));
+      std::clamp (std::lround (clamped.numerical_value_in (one)), lo, hi));
   }
 
   // Symmetric little-endian wire encoder (`Writing == true`) and validated
@@ -303,7 +309,8 @@ namespace moppe::game::wire {
 
     void clamped_byte (ref_t<std::size_t> value, std::size_t count) {
       if constexpr (Writing)
-        put_raw (static_cast<std::uint8_t> (value));
+        put_raw (
+          static_cast<std::uint8_t> (std::min<std::size_t> (value, 255)));
       else
         value = count > 0
                   ? std::min<std::size_t> (get_raw<std::uint8_t> (), count - 1)

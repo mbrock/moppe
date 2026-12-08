@@ -29,12 +29,24 @@
 namespace moppe::game {
   namespace {
     namespace companionship_parts {
+      direction_t safe_left (const direction_t& up,
+                             const direction_t& forward) {
+        const direction_t raw = unit_direction (
+          cross (direction_value (up), direction_value (forward)));
+        if (length2 (direction_value (raw)) > 1e-6f)
+          return unit_direction (normalized (direction_value (raw)));
+        const direction_t fallback = unit_direction (
+          cross (Vec3 (0.0f, 1.0f, 0.0f), direction_value (forward)));
+        if (length2 (direction_value (fallback)) > 1e-6f)
+          return unit_direction (normalized (direction_value (fallback)));
+        return unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+      }
+
       position_t point_in_frame (const position_t& origin,
                                  const direction_t& forward,
                                  const direction_t& up,
                                  const displacement_t& local) {
-        const direction_t left = unit_direction (
-          normalized (cross (direction_value (up), direction_value (forward))));
+        const direction_t left = safe_left (up, forward);
         return origin +
                quantity_cast<isq::position_vector> (
                  along (left, x_of (local)) + along (up, y_of (local)) +
@@ -319,9 +331,8 @@ namespace moppe::game {
                            machine_kind (*seat).medium == Medium::water &&
                            host->mode != Doing::driving (*seat);
       if (!host || input.toggle_mount || aground) {
-        const direction_t left = unit_direction (
-          normalized (cross (direction_value (state.m_seat_up),
-                             direction_value (state.m_seat_heading))));
+        const direction_t left = companionship_parts::safe_left (
+          state.m_seat_up, state.m_seat_heading);
         const bool water = machine_kind (*seat).medium == Medium::water;
         session.walker ().spawn (
           state.m_seat_position - quantity_cast<isq::position_vector> (
@@ -477,6 +488,7 @@ namespace moppe::game {
     }
 
     bool roster_changed = false;
+    const std::size_t chats_before = incoming_chats.size ();
     for (CompanionSnapshot& theirs : arrived) {
       elsewhere = false;
       elsewhere_note.clear ();
@@ -557,8 +569,13 @@ namespace moppe::game {
       return true;
     });
 
-    if (roster_changed)
+    if (roster_changed) {
       recompute_outfits ();
+      for (std::size_t i = chats_before; i < incoming_chats.size (); ++i)
+        if (const std::optional<Outfit> assigned =
+              outfit_of (incoming_chats[i].player))
+          incoming_chats[i].outfit = *assigned;
+    }
 
     for (RemotePeer& peer : peers) {
       if (peer.track.present (now) && !peer.announced) {

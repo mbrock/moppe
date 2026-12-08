@@ -824,7 +824,8 @@ namespace moppe::game {
         m_offset = offset;
       else
         m_offset += (offset - m_offset) * offset_ease.numerical_value_in (one);
-      const duration_t gap = std::min (now - m_heard, longest_gap);
+      const duration_t gap =
+        std::clamp (now - m_heard, 0.0 * si::second, longest_gap);
       if (gap > m_gap)
         m_gap = gap;
       else if (gap > 1e-4 * si::second)
@@ -870,11 +871,11 @@ namespace moppe::game {
       carry_seconds *
       (1.0 -
        std::exp ((-(at - b.sent) / carry_seconds).numerical_value_in (one)));
+    const duration_t span = std::max (b.sent - a.sent, 0.01 * si::second);
     return blend (
       a,
       b,
-      static_cast<float> (
-        1.0 + (reach / (b.sent - a.sent)).numerical_value_in (one)) *
+      static_cast<float> (1.0 + (reach / span).numerical_value_in (one)) *
         blend_weight[one]);
   }
 
@@ -972,8 +973,16 @@ namespace moppe::game {
       displacement (Vec3 (0, 1, 0)));
     return visit (theirs.fleet, machine, [&] (Machine, const auto& pose) {
       const auto [heading, normal] = lie_of (pose);
-      const direction_t left = unit_direction (normalized (
-        cross (direction_value (normal), direction_value (heading))));
+      const direction_t raw_left = unit_direction (
+        cross (direction_value (normal), direction_value (heading)));
+      const direction_t fallback_left = unit_direction (
+        cross (Vec3 (0.0f, 1.0f, 0.0f), direction_value (heading)));
+      const direction_t left =
+        length2 (direction_value (raw_left)) > 1e-6f
+          ? unit_direction (normalized (direction_value (raw_left)))
+          : (length2 (direction_value (fallback_left)) > 1e-6f
+               ? unit_direction (normalized (direction_value (fallback_left)))
+               : unit_direction (Vec3 (1.0f, 0.0f, 0.0f)));
       return pose.position +
              quantity_cast<isq::position_vector> (along (left, x_of (seat)) +
                                                   along (normal, y_of (seat)) +
