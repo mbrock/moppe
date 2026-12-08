@@ -47,6 +47,23 @@
                (swizzle between-f :x))
           (swizzle between-f :y))))
 
+;;; Whether the sheet stands over the coarse ground at a sample.  Dry
+;;; samples carry the coarse ground's own height, so where the fine terrain
+;;; near the camera dips below the coarse one the sheet would stand over
+;;; dry hollows; water may show only beside a sample that is truly wet.
+(define-shader-abstraction sheet-wet (heights sheet cell size)
+  `(> (swizzle (sheet-at ,sheet ,cell ,size) :x)
+      (height-at ,heights ,cell ,size)))
+
+;;; Whether any corner of the source cell holding GRID is wet.
+(define-shader-abstraction wet-cell (heights sheet grid size)
+  `(let* ((wc-size ,size)
+          (wc-cell (floor ,grid)))
+     (or (or (sheet-wet ,heights ,sheet wc-cell wc-size)
+             (sheet-wet ,heights ,sheet (+ wc-cell (vec2 1.0 0.0)) wc-size))
+         (or (sheet-wet ,heights ,sheet (+ wc-cell (vec2 0.0 1.0)) wc-size)
+             (sheet-wet ,heights ,sheet (+ wc-cell (vec2 1.0 1.0)) wc-size)))))
+
 ;;; The water level's rise across a sample, x and z, in the heights' units.
 (define-shader-abstraction sheet-rise (sheet cell size)
   `(vec2 (- (swizzle (sheet-at ,sheet (+ ,cell (vec2 1.0 0.0)) ,size) :x)
@@ -257,7 +274,8 @@
          ;; than tying with the terrain and discarding after; the sinking
          ;; grows with distance, where the terrain's levels of detail part
          ;; from the sheet's.
-         (dry (<= water ground))
+         (dry (or (<= water ground)
+                  (not (wet-cell heights water-levels grid extent))))
          (to-eye (- (swizzle camera-position :xyz) level))
          (sink (if dry (+ 0.05 (* 0.003 (sqrt (dot to-eye to-eye)))) 0.0))
          (position (- level (vec3 0.0 sink 0.0)))
@@ -1256,6 +1274,7 @@
                         1.0)))
          (sheet-limit (mix 0.28 1.6 running)))
     (when (or (< depth 0.004) (< alpha 0.008) (> above-sheet sheet-limit)
+              (not (wet-cell heights water-levels rest-grid extent))
               (and (not front)
                    (or (> (- (swizzle eye :y) (swizzle world :y)) 2.0)
                        (> distance 120.0))))
