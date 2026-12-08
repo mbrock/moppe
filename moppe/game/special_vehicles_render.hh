@@ -10,6 +10,7 @@
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
 
+#include <array>
 #include <cstdint>
 
 namespace moppe::game {
@@ -36,6 +37,10 @@ namespace moppe::game {
                                     const TimberTruckEquip& equip,
                                     const position_t& camera,
                                     seconds_t time);
+
+  // Where the X-Wing's four cannons' muzzles are in its model space, with
+  // its S-foils `wings_open` of the way to attack position.
+  std::array<displacement_t, 4> x_wing_muzzles (proportion_t wings_open);
 
   void render_x_wing (const FleetScene& scene,
                       const HelicopterPose& pose,

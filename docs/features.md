@@ -39,6 +39,14 @@ build, test, and change the code; read this when working on a feature.
   `Space` spins the soft-serve cone on its roof faster and pops confetti
   from it. `MOPPE_DEMO=monster_truck` and `MOPPE_DEMO=ice_cream_truck`
   start at their wheels; `MOPPE_RIDE_CAMERA=front` frames either.
+- The fleet's other flying machines, all flown as `mov::Helicopter`, are
+  Blender models too: the Lego X-Wing (`tools/figure/x_wing.py`: bevelled
+  bricks with real studs, four S-foils exported apart and turned open
+  about their hinges, the cannons' muzzles and engines' nozzles as
+  points), the bush plane (`plane.py`, its fuselage lofted like the
+  police car's, a separate propeller), and the UFO (`ufo.py`, turned
+  from one profile, its ring of rim lamps a separate assembly).
+  `MOPPE_DEMO=x_wing`, `plane`, and `ufo` start at their controls.
 - Bay stripes are cut into the depot's concrete apron. The rescue garage
   has recessed glazed windows, folded sheet roofing and gutters. Its siding
   and the farms' timber, slate, shingles and stone use repeating albedo and

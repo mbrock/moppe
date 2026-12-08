@@ -4,8 +4,10 @@
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/game/ice_cream_truck_model.hh>
+#include <moppe/game/plane_model.hh>
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/sling.hh>
+#include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/walker_render.hh>
 
 #include <algorithm>
@@ -602,20 +604,11 @@ namespace moppe::game {
       if (flying && input.use_held && equip.fire_cooldown <= 0.0f * u::s) {
         equip.fire_cooldown = 0.22f * u::s;
         equip.attack_position = true;
-        const float open = equip.wings_open.numerical_value_in (one);
-        const float wing_y = 0.28f + 1.08f * open;
         const direction_t fwd = xwing.forward ();
         const velocity_t bolt_vel =
           xwing.velocity () + velocity (direction_value (fwd) * 115.0f);
-        static constexpr std::array<std::pair<float, float>, 4> tips { {
-          { 4.2f, 1.0f },
-          { 4.2f, -1.0f },
-          { -4.2f, 1.0f },
-          { -4.2f, -1.0f },
-        } };
-        for (const auto [tx, ysgn] : tips) {
-          const position_t muzzle = xwing.point (
-            displacement (Vec3 (tx, 1.12f + ysgn * wing_y, 1.85f)));
+        for (const displacement_t& tip : x_wing_muzzles (equip.wings_open)) {
+          const position_t muzzle = xwing.point (tip);
           equip.bolts.push_back (LaserBolt {
             .position = muzzle,
             .velocity = bolt_vel,
@@ -668,8 +661,7 @@ namespace moppe::game {
       equip.smoke_timer = std::max (0.0f * u::s, equip.smoke_timer - dt);
       if (equip.smoke_on && equip.smoke_timer <= 0.0f * u::s) {
         equip.smoke_timer = 0.055f * u::s;
-        const position_t tail =
-          plane.point (displacement (Vec3 (0.0f, 1.15f, -4.35f)));
+        const position_t tail = plane.point (displacement (plane_model::smoke));
         equip.smoke.push_back (PlaneSmokePuff {
           .position = tail,
           .velocity = velocity (Vec3 (0.0f, 0.35f, 0.0f)),
