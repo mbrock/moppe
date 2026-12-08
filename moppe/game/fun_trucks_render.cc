@@ -94,8 +94,8 @@ namespace moppe::game {
     if (!equip.lights_on && !equip.nitro)
       return;
     const Mat4 frame = body_frame_for (pose);
-    const auto at = [&frame] (const Vec3& p) {
-      return position (frame.transform_point (p));
+    const auto at = [&frame] (const displacement_t& p) {
+      return position (frame.transform_point (displacement_value (p)));
     };
     render::DrawList dl;
     dl.state (glow_state ());
@@ -105,22 +105,26 @@ namespace moppe::game {
     dl.begin (render::Prim::Quads);
 
     if (equip.lights_on) {
-      for (const Vec3& lamp :
-           { m::roof_lamp_0, m::roof_lamp_1, m::roof_lamp_2, m::roof_lamp_3 })
+      for (const displacement_t& lamp : { displacement (m::roof_lamp_0),
+                                          displacement (m::roof_lamp_1),
+                                          displacement (m::roof_lamp_2),
+                                          displacement (m::roof_lamp_3) })
         emit_halo (dl,
                    camera,
                    at (lamp),
                    0.55f * u::m,
                    DisplayColor (1.0f, 0.94f, 0.72f),
                    0.55f * proportion[one]);
-      for (const Vec3& head : { m::headlight_l, m::headlight_r })
+      for (const displacement_t& head :
+           { displacement (m::headlight_l), displacement (m::headlight_r) })
         emit_halo (dl,
                    camera,
                    at (head),
                    0.40f * u::m,
                    DisplayColor (1.0f, 0.96f, 0.82f),
                    0.40f * proportion[one]);
-      for (const Vec3& tail : { m::taillight_l, m::taillight_r })
+      for (const displacement_t& tail :
+           { displacement (m::taillight_l), displacement (m::taillight_r) })
         emit_halo (dl,
                    camera,
                    at (tail),
@@ -130,7 +134,7 @@ namespace moppe::game {
       // The cyan show glow under the lifted body.
       emit_halo (dl,
                  camera,
-                 at (m::underglow),
+                 at (displacement (m::underglow)),
                  1.65f * u::m,
                  DisplayColor (0.12f, 0.92f, 1.0f),
                  0.35f * proportion[one]);
@@ -141,18 +145,21 @@ namespace moppe::game {
       const scale_factor_t flicker =
         (0.84f + 0.16f * std::sin (seconds_value (time) * 34.0f)) *
         scale_factor[one];
-      for (const Vec3& stack : { m::exhaust_l, m::exhaust_r }) {
+      for (const displacement_t& stack :
+           { displacement (m::exhaust_l), displacement (m::exhaust_r) }) {
         for (int k = 0; k < 3; ++k) {
           const DisplayColor fc = k == 0   ? DisplayColor (0.35f, 0.72f, 1.0f)
                                   : k == 1 ? DisplayColor (1.0f, 0.56f, 0.10f)
                                            : DisplayColor (1.0f, 0.88f, 0.24f);
-          emit_halo (dl,
-                     camera,
-                     at (stack + Vec3 (0.0f, 0.12f + 0.40f * k, -0.04f * k)),
-                     (0.50f - 0.09f * static_cast<float> (k)) *
-                       flicker.numerical_value_in (one) * u::m,
-                     fc,
-                     0.85f * proportion[one]);
+          emit_halo (
+            dl,
+            camera,
+            at (displacement (displacement_value (stack) +
+                              Vec3 (0.0f, 0.12f + 0.40f * k, -0.04f * k))),
+            (0.50f - 0.09f * static_cast<float> (k)) *
+              flicker.numerical_value_in (one) * u::m,
+            fc,
+            0.85f * proportion[one]);
         }
       }
     }
@@ -197,8 +204,7 @@ namespace moppe::game {
     };
     const IceCreamTruckMeshes& meshes =
       model_mesh::styled_cache<IceCreamTruckMeshes> (
-        model_mesh::active_vehicle_style (),
-        [&r] (const VehiclePaint* style) {
+        model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
           return IceCreamTruckMeshes {
             .car =
               CarMeshes {
@@ -216,7 +222,8 @@ namespace moppe::game {
 
     // The giant cone turns on the roof.
     const Mat4 cone_xf =
-      mesh_primitives::body_frame_for (pose) * Mat4::translation (m::cone_base) *
+      mesh_primitives::body_frame_for (pose) *
+      Mat4::translation (m::cone_base) *
       Mat4::rotation (equip.cone_spin, Vec3 (0.0f, 1.0f, 0.0f));
     r.draw_mesh (*meshes.cone, cone_xf, base + 20);
   }
@@ -249,18 +256,24 @@ namespace moppe::game {
       // The fairy lights twinkle along both eaves, every third bulb of
       // the string's sixteen.
       for (int i = 0; i < 6; ++i) {
-        const float t = static_cast<float> (i * 3) / 15.0f;
-        const Vec3 left = m::fairy_front + (m::fairy_back - m::fairy_front) * t;
+        const proportion_t t =
+          (static_cast<float> (i * 3) / 15.0f) * proportion[one];
+        const displacement_t left =
+          displacement (m::fairy_front + (m::fairy_back - m::fairy_front) *
+                                           t.numerical_value_in (one));
         const proportion_t twinkle =
           (0.60f + 0.40f * std::sin (seconds_value (time) * 6.5f +
                                      static_cast<float> (i) * 1.4f)) *
           proportion[one];
-        for (const float side : { 1.0f, -1.0f }) {
+        for (const scale_factor_t side :
+             { 1.0f * scale_factor[one], -1.0f * scale_factor[one] }) {
           emit_halo (
             dl,
             camera,
-            position (frame.transform_point (
-              Vec3 (side * left[0], left[1] - 0.02f, left[2]))),
+            position (frame.transform_point (Vec3 (
+              side.numerical_value_in (one) * displacement_value (left)[0],
+              displacement_value (left)[1] - 0.02f,
+              displacement_value (left)[2]))),
             0.30f * u::m,
             pastel[static_cast<std::size_t> (i) % pastel.size ()],
             (0.55f * twinkle.numerical_value_in (one)) * proportion[one]);

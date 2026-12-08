@@ -132,8 +132,12 @@ namespace moppe::game {
     const Mat4 frame = car_frame (pose);
     if (equip.lights_on) {
       // Quad bonnet rally spotlight pods (warm high-intensity halogen glints).
-      for (const Vec3& pod : { m::pod_ll, m::pod_l, m::pod_r, m::pod_rr }) {
-        const position_t at = position (frame.transform_point (pod));
+      for (const displacement_t& pod : { displacement (m::pod_ll),
+                                         displacement (m::pod_l),
+                                         displacement (m::pod_r),
+                                         displacement (m::pod_rr) }) {
+        const position_t at =
+          position (frame.transform_point (displacement_value (pod)));
         emit_halo (dl,
                    camera,
                    at,
@@ -147,17 +151,19 @@ namespace moppe::game {
                    DisplayColor (1.0f, 0.88f, 0.56f),
                    0.18f * proportion[one]);
       }
-      for (const Vec3& head : { m::headlight_l, m::headlight_r })
+      for (const displacement_t& head :
+           { displacement (m::headlight_l), displacement (m::headlight_r) })
         emit_halo (dl,
                    camera,
-                   position (frame.transform_point (head)),
+                   position (frame.transform_point (displacement_value (head))),
                    0.42f * u::m,
                    DisplayColor (1.0f, 0.95f, 0.78f),
                    0.34f * proportion[one]);
-      for (const Vec3& tail : { m::taillight_l, m::taillight_r })
+      for (const displacement_t& tail :
+           { displacement (m::taillight_l), displacement (m::taillight_r) })
         emit_halo (dl,
                    camera,
-                   position (frame.transform_point (tail)),
+                   position (frame.transform_point (displacement_value (tail))),
                    0.34f * u::m,
                    DisplayColor (1.0f, 0.10f, 0.06f),
                    0.36f * proportion[one]);
@@ -166,24 +172,28 @@ namespace moppe::game {
     if (equip.turbo) {
       // Twin-exhaust turbo boost flame jet + anti-lag flicker!
       const float t = seconds_value (time);
-      const float pulse =
-        0.72f + 0.28f * std::sin (t * 48.0f) * std::cos (t * 29.0f);
+      const proportion_t pulse =
+        (0.72f + 0.28f * std::sin (t * 48.0f) * std::cos (t * 29.0f)) *
+        proportion[one];
       const direction_t back = -pose.forward;
-      for (const Vec3& pipe : { m::exhaust_l, m::exhaust_r }) {
-        const position_t mouth = position (frame.transform_point (pipe));
+      for (const displacement_t& pipe :
+           { displacement (m::exhaust_l), displacement (m::exhaust_r) }) {
+        const position_t mouth =
+          position (frame.transform_point (displacement_value (pipe)));
         const position_t plume =
-          mouth + quantity_cast<isq::position_vector> (
-                    along (back, (0.20f + 0.16f * pulse) * u::m));
+          mouth +
+          quantity_cast<isq::position_vector> (along (
+            back, (0.20f + 0.16f * pulse.numerical_value_in (one)) * u::m));
         emit_halo (dl,
                    camera,
                    mouth,
-                   (0.18f + 0.08f * pulse) * u::m,
+                   (0.18f + 0.08f * pulse.numerical_value_in (one)) * u::m,
                    DisplayColor (0.55f, 0.84f, 1.0f),
                    0.92f * proportion[one]);
         emit_halo (dl,
                    camera,
                    plume,
-                   (0.32f + 0.18f * pulse) * u::m,
+                   (0.32f + 0.18f * pulse.numerical_value_in (one)) * u::m,
                    DisplayColor (1.0f, 0.44f, 0.06f),
                    0.78f * proportion[one]);
       }
