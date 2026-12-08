@@ -39,6 +39,14 @@
 #include <spawn.h>
 #include <sys/wait.h>
 extern char** environ;
+#elif defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #endif
 
 // A browser page built without threads (docs/web.md) has only its own.
@@ -70,6 +78,19 @@ namespace moppe::platform {
       if (_NSGetExecutablePath (buffer, &size) == 0)
         return std::filesystem::path (buffer);
       return {};
+#elif defined(_WIN32)
+      std::wstring buffer (MAX_PATH, L'\0');
+      for (;;) {
+        const DWORD written = GetModuleFileNameW (
+          nullptr, buffer.data (), static_cast<DWORD> (buffer.size ()));
+        if (written == 0)
+          return {};
+        if (written < buffer.size ()) {
+          buffer.resize (written);
+          return std::filesystem::path (buffer);
+        }
+        buffer.resize (buffer.size () * 2);
+      }
 #else
       std::error_code error;
       return std::filesystem::read_symlink ("/proc/self/exe", error);
@@ -153,6 +174,9 @@ namespace moppe::platform {
         fs::rename (partial, path, error);
       if (!out || error) {
         fs::remove (partial, error);
+        std::error_code check;
+        if (fs::file_size (path, check) == found->original_size)
+          return path.string ();
         return {};
       }
       std::cerr << "moppe: unpacked the built-in " << relative << " to "
@@ -225,7 +249,8 @@ namespace moppe::platform {
       // Isolate cold and warm generation measurements from the player's cache.
       if (const char* path = moppe::environment ("MOPPE_CACHE_DIR");
           path && *path) {
-        std::filesystem::create_directories (path);
+        std::error_code ignored;
+        std::filesystem::create_directories (path, ignored);
         return std::string (path);
       }
       std::filesystem::path root;
@@ -282,7 +307,7 @@ namespace moppe::platform {
     std::cerr << "moppe: say: " << phrase << std::endl;
 #ifdef __APPLE__
     // The Mac speaks it, as it always has, without waiting for the voice.
-    const char* argv[] = { "say", phrase.c_str (), nullptr };
+    const char* argv[] = { "say", "--", phrase.c_str (), nullptr };
     pid_t child = 0;
     if (posix_spawnp (&child,
                       "say",
