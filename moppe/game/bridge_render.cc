@@ -126,8 +126,11 @@ namespace moppe::game {
         moppe::length (displacement_value (run)) * u::m, 1e-3f * u::m);
       const direction_t u =
         unit_direction (displacement_value (run) / meters_value (length));
+      const direction_t ref = std::abs (direction_value (u)[1]) < 0.99f
+                                ? unit_direction (Vec3 (0.0f, 1.0f, 0.0f))
+                                : unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
       const direction_t side = unit_direction (
-        normalized (cross (Vec3 (0.0f, 1.0f, 0.0f), direction_value (u))));
+        normalized (cross (direction_value (ref), direction_value (u))));
       const direction_t up =
         unit_direction (cross (direction_value (u), direction_value (side)));
       box (dl,
@@ -208,8 +211,11 @@ namespace moppe::game {
         const auto side_at = [&] (std::size_t k) {
           const position_t a = at (k > first ? k - 1 : k);
           const position_t b = at (k < last ? k + 1 : k);
-          const Vec2 d = plan_value (plan (b)) - plan_value (plan (a));
-          return unit_direction (normalized (Vec3 (-d.z (), 0.0f, d.x ())));
+          const plan_displacement_t d = plan (b) - plan (a);
+          if (dot (d, d) < 1e-8f * u::m * u::m)
+            return unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+          return unit_direction (normalized (
+            Vec3 (-meters_value (z_of (d)), 0.0f, meters_value (x_of (d)))));
         };
 
         render::DrawList dl;
@@ -231,6 +237,8 @@ namespace moppe::game {
                  u::m;
           return s;
         }();
+        if (span < 1e-3f * u::m)
+          continue;
         for (std::size_t k = first + 1; k <= last; ++k) {
           const displacement_t a = local (at (k - 1));
           const displacement_t b = local (at (k));
@@ -238,10 +246,15 @@ namespace moppe::game {
           const direction_t sb = side_at (k);
           const meters_t run =
             moppe::length (displacement_value (b - a)) * u::m;
-          const direction_t u = unit_direction (
-            displacement_value (b - a) / std::max (meters_value (run), 1e-3f));
-          const direction_t side = unit_direction (
-            normalized (cross (direction_value (u), direction_value (up))));
+          if (run < 1e-3f * u::m)
+            continue;
+          const direction_t u =
+            unit_direction (displacement_value (b - a) / meters_value (run));
+          const direction_t side =
+            std::abs (direction_value (u)[1]) < 0.99f
+              ? unit_direction (normalized (
+                  cross (direction_value (u), direction_value (up))))
+              : sa;
           const direction_t deck_up = unit_direction (
             cross (direction_value (side), direction_value (u)));
           // Planks across the way, a little more than a third of a metre
@@ -543,9 +556,15 @@ namespace moppe::game {
       const std::size_t inner = end == 0 ? 1 : n - 2;
       const displacement_t p = line (end, origin);
       const direction_t o = out (end);
-      const Vec3 back = displacement_value (p - line (inner, origin));
+      const displacement_t back = p - line (inner, origin);
+      const meters_t back_horiz = libm::hypot (x_of (back), z_of (back));
       const direction_t away =
-        unit_direction (normalized (Vec3 (back[0], 0.0f, back[2])));
+        back_horiz > 1e-4f * u::m
+          ? unit_direction (
+              Vec3 ((x_of (back) / back_horiz).numerical_value_in (one),
+                    0.0f,
+                    (z_of (back) / back_horiz).numerical_value_in (one)))
+          : unit_direction (cross (direction_value (up), direction_value (o)));
       const meters_t buried =
         terrain::surface_elevation_value (run.posts[end].foot) * u::m -
         0.12f * u::m;
@@ -605,18 +624,15 @@ namespace moppe::game {
 
   void BridgeSurface::draw (render::Renderer& renderer,
                             const position_t& camera) const {
-    const Vec3& eye = position_value (camera);
-    const Vec2& period = plan_value (m_period);
+    if (x_of (m_period) <= 0.0f * u::m || z_of (m_period) <= 0.0f * u::m)
+      return;
+    const plan_position_t eye = plan (camera);
     for (const Bridge& bridge : m_bridges) {
       // The mesh's image nearest the camera.
-      const Vec2& centre = plan_value (bridge.centre);
-      const plan_position_t image = plan_position (
-        centre.x () +
-          terrain::whole_periods (eye[0] - centre.x (), period.x ()),
-        centre.z () +
-          terrain::whole_periods (eye[2] - centre.z (), period.z ()));
-      const Vec2& at = plan_value (image);
-      if (std::hypot (at.x () - eye[0], at.z () - eye[2]) * u::m > bridge.reach)
+      const plan_position_t image =
+        terrain::nearest_image (bridge.centre, eye, m_period);
+      const plan_displacement_t d = image - eye;
+      if (dot (d, d) > bridge.reach * bridge.reach)
         continue;
       renderer.draw_mesh (
         *bridge.mesh,
@@ -625,21 +641,20 @@ namespace moppe::game {
     }
     constexpr meters_t guardrail_load_reach = 950.0f * u::m;
     constexpr meters_t guardrail_evict_reach = 1200.0f * u::m;
+    constexpr square_meters_t load_r2 =
+      guardrail_load_reach * guardrail_load_reach;
+    constexpr square_meters_t evict_r2 =
+      guardrail_evict_reach * guardrail_evict_reach;
     for (const GuardrailChunk& chunk : m_guardrail_chunks) {
-      const Vec2& centre = plan_value (chunk.centre);
-      const plan_position_t image = plan_position (
-        centre.x () +
-          terrain::whole_periods (eye[0] - centre.x (), period.x ()),
-        centre.z () +
-          terrain::whole_periods (eye[2] - centre.z (), period.z ()));
-      const Vec2& at = plan_value (image);
-      const meters_t dist =
-        std::hypot (at.x () - eye[0], at.z () - eye[2]) * u::m;
-      if (dist > guardrail_evict_reach) {
+      const plan_position_t image =
+        terrain::nearest_image (chunk.centre, eye, m_period);
+      const plan_displacement_t d = image - eye;
+      const square_meters_t d2 = dot (d, d);
+      if (d2 > evict_r2) {
         chunk.mesh.reset ();
         continue;
       }
-      if (dist > guardrail_load_reach)
+      if (d2 > load_r2)
         continue;
       if (!chunk.mesh)
         chunk.mesh = build_guardrail_chunk (renderer, chunk);

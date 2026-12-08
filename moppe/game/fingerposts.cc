@@ -99,6 +99,7 @@ namespace moppe::game {
       }
     }
     const auto point_at = [&] (const PostLine& line, float at) {
+      at = std::max (0.0f, at);
       const std::size_t i =
         std::min (static_cast<std::size_t> (at), line.points.size () - 2);
       const proportion_t t = (at - static_cast<float> (i)) * proportion[one];
@@ -108,6 +109,7 @@ namespace moppe::game {
                         period);
     };
     const auto metres_at = [&] (const PostLine& line, float at) {
+      at = std::max (0.0f, at);
       const std::size_t i =
         std::min (static_cast<std::size_t> (at), line.points.size () - 2);
       const proportion_t t = (at - static_cast<float> (i)) * proportion[one];
@@ -792,14 +794,13 @@ namespace moppe::game {
   }
 
   std::string fingerpost_distance (meters_t distance) {
-    if (distance < 1000.0f * u::m)
-      return std::to_string (static_cast<int> (
-               std::lround (
-                 (distance / (10.0f * u::m)).numerical_value_in (one)) *
-               10)) +
-             " m";
+    const meters_t non_negative = std::max (0.0f * u::m, distance);
+    const long tens =
+      std::lround ((non_negative / (10.0f * u::m)).numerical_value_in (one));
+    if (tens < 100)
+      return std::to_string (tens * 10) + " m";
     const long tenths =
-      std::lround ((distance / (100.0f * u::m)).numerical_value_in (one));
+      std::lround ((non_negative / (100.0f * u::m)).numerical_value_in (one));
     return std::to_string (tenths / 10) + "," + std::to_string (tenths % 10);
   }
 
@@ -823,6 +824,8 @@ namespace moppe::game {
     if ((!m_made || moved) && hud_font) {
       m_made = true;
       m_feet.clear ();
+      if (m_posts.empty ())
+        return;
       for (const Fingerpost& post : m_posts)
         m_feet.push_back (ground (post.at));
       if (!m_font)

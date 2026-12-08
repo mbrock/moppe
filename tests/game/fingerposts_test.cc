@@ -99,3 +99,11 @@ MOPPE_TEST (place_names_are_the_seeds_own_and_say_what_the_place_is) {
   network.places.push_back ({ RoadPlace::Kind::Sanctuary });
   MOPPE_CHECK (game::name_places (network, 123)[0] == names[0]);
 }
+
+MOPPE_TEST (fingerpost_distance_rounds_cleanly_across_the_kilometre_boundary) {
+  MOPPE_CHECK (game::fingerpost_distance (-15.0f * u::m) == "0 m");
+  MOPPE_CHECK (game::fingerpost_distance (344.0f * u::m) == "340 m");
+  MOPPE_CHECK (game::fingerpost_distance (994.0f * u::m) == "990 m");
+  MOPPE_CHECK (game::fingerpost_distance (996.0f * u::m) == "1,0");
+  MOPPE_CHECK (game::fingerpost_distance (1260.0f * u::m) == "1,3");
+}
