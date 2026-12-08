@@ -147,6 +147,8 @@ namespace moppe::nhal {
         if (!m_queue)
           throw std::runtime_error ("NHAL: Metal 4 is unavailable");
         m_event = [m_device newSharedEvent];
+        if (!m_event)
+          throw std::runtime_error ("NHAL: could not create Metal event");
         m_event.signaledValue = 0;
 
         NSError* error = nil;
@@ -182,6 +184,9 @@ namespace moppe::nhal {
           m_arena_buffers[i] =
             [m_device newBufferWithLength:arena_capacity
                                   options:MTLResourceStorageModeShared];
+          if (!m_allocators[i] || !m_arena_buffers[i])
+            throw std::runtime_error (
+              "NHAL: could not allocate Metal frame resources");
           m_arena_buffers[i].label =
             [NSString stringWithFormat:@"NHAL frame arena %u", i];
           [m_residency addAllocation:m_arena_buffers[i]];
@@ -272,8 +277,10 @@ namespace moppe::nhal {
         wait_idle ();
         if (destination.empty ())
           return;
-        const auto* bytes =
-          static_cast<const std::byte*> (m_buffers[source].buffer.contents);
+        id<MTLBuffer> buf = m_buffers[source].buffer;
+        if (offset > buf.length || destination.size () > buf.length - offset)
+          throw std::out_of_range ("NHAL: read_buffer out of bounds");
+        const auto* bytes = static_cast<const std::byte*> (buf.contents);
         std::memcpy (destination.data (), bytes + offset, destination.size ());
       }
 
@@ -312,13 +319,21 @@ namespace moppe::nhal {
                           std::uint32_t row_bytes,
                           std::uint32_t level) override {
         MetalTexture& t = m_textures[handle];
+        if (level >= t.desc.mip_levels)
+          throw std::out_of_range ("NHAL: texture mip level out of range");
         const auto width = std::max (1u, t.desc.width >> level);
         const auto height = std::max (1u, t.desc.height >> level);
         if (t.texture.storageMode != MTLStorageModeShared)
           throw std::invalid_argument (
             "NHAL: only sampled-only textures can be written");
+        const std::uint32_t min_row = width * bytes_per_pixel (t.desc.format);
         if (!row_bytes)
-          row_bytes = width * bytes_per_pixel (t.desc.format);
+          row_bytes = min_row;
+        const std::size_t needed =
+          std::size_t (row_bytes) * (height - 1) + min_row;
+        if (row_bytes < min_row || pixels.size () < needed)
+          throw std::invalid_argument (
+            "NHAL: texture upload span smaller than region");
         [t.texture replaceRegion:MTLRegionMake2D (0, 0, width, height)
                      mipmapLevel:level
                        withBytes:pixels.data ()
@@ -587,6 +602,8 @@ namespace moppe::nhal {
                                 beforeStages:MTLStageVertex | MTLStageFragment
                            visibilityOptions:MTL4VisibilityOptionDevice];
         }
+        m_pass_width = width;
+        m_pass_height = height;
         set_viewport (0, 0, float (width), float (height));
       }
 
@@ -701,6 +718,8 @@ namespace moppe::nhal {
         }
         [m_encoder endEncoding];
         m_encoder = nil;
+        m_pass_width = 0;
+        m_pass_height = 0;
         timestamp ();
       }
 
@@ -866,10 +885,17 @@ namespace moppe::nhal {
         const float sw = std::max (0.0f, width);
         const float sh = std::max (0.0f, height);
         [m_encoder setViewport:MTLViewport { x, y, sw, sh, 0, 1 }];
-        [m_encoder setScissorRect:MTLScissorRect { NSUInteger (sx),
-                                                   NSUInteger (sy),
-                                                   NSUInteger (sw),
-                                                   NSUInteger (sh) }];
+        NSUInteger sc_x = NSUInteger (sx);
+        NSUInteger sc_y = NSUInteger (sy);
+        NSUInteger sc_w = NSUInteger (sw);
+        NSUInteger sc_h = NSUInteger (sh);
+        if (m_pass_width > 0 && m_pass_height > 0) {
+          sc_x = std::min<NSUInteger> (sc_x, m_pass_width);
+          sc_y = std::min<NSUInteger> (sc_y, m_pass_height);
+          sc_w = std::min<NSUInteger> (sc_w, m_pass_width - sc_x);
+          sc_h = std::min<NSUInteger> (sc_h, m_pass_height - sc_y);
+        }
+        [m_encoder setScissorRect:MTLScissorRect { sc_x, sc_y, sc_w, sc_h }];
       }
 
       void draw (std::uint32_t vertex_count,
@@ -1050,16 +1076,23 @@ namespace moppe::nhal {
           timing.resolved = true;
           NSData* data =
             [timing.heap resolveCounterRange:NSMakeRange (0, timing.count)];
-          if (!data)
+          if (!data ||
+              data.length < timing.count * sizeof (MTL4TimestampHeapEntry) ||
+              !(m_ticks_per_ms > 0.0))
             continue;
           const auto* ticks =
             static_cast<const MTL4TimestampHeapEntry*> (data.bytes);
           m_pass_timings.clear ();
-          for (std::size_t i = 0; i + 1 < timing.count; i += 2)
-            m_pass_timings.push_back (
-              { timing.labels[i / 2],
-                double (ticks[i + 1].timestamp - ticks[i].timestamp) /
-                  m_ticks_per_ms });
+          for (std::size_t i = 0;
+               i + 1 < timing.count && i / 2 < timing.labels.size ();
+               i += 2) {
+            const double ms =
+              ticks[i + 1].timestamp >= ticks[i].timestamp
+                ? double (ticks[i + 1].timestamp - ticks[i].timestamp) /
+                    m_ticks_per_ms
+                : 0.0;
+            m_pass_timings.push_back ({ timing.labels[i / 2], ms });
+          }
         }
       }
 
@@ -1102,16 +1135,25 @@ namespace moppe::nhal {
           pending.capture.width * bytes_per_pixel (m_surface_format);
         const std::uint64_t size =
           std::uint64_t (pending.capture.row_bytes) * pending.capture.height;
+        if (size == 0) {
+          m_capture_request = nullptr;
+          return;
+        }
         pending.buffer =
           [m_device newBufferWithLength:size
                                 options:MTLResourceStorageModeShared];
+        if (!pending.buffer) {
+          m_capture_request = nullptr;
+          throw std::runtime_error ("NHAL: could not allocate capture buffer");
+        }
         make_resident (pending.buffer);
         id<MTL4ComputeCommandEncoder> copy = [m_commands computeCommandEncoder];
         if (m_fx_wait_copy) {
           [copy waitForFence:m_fx_fence beforeEncoderStages:MTLStageBlit];
           m_fx_wait_copy = false;
         }
-        [copy barrierAfterQueueStages:MTLStageVertex | MTLStageFragment
+        [copy barrierAfterQueueStages:MTLStageVertex | MTLStageFragment |
+                                      MTLStageDispatch
                          beforeStages:MTLStageBlit
                     visibilityOptions:MTL4VisibilityOptionDevice];
         [copy copyFromTexture:texture
@@ -1183,6 +1225,8 @@ namespace moppe::nhal {
           if (i == 3)
             d.compareFunction = MTLCompareFunctionLessEqual;
           m_samplers[i] = [m_device newSamplerStateWithDescriptor:d];
+          if (!m_samplers[i])
+            throw std::runtime_error ("NHAL: could not create Metal sampler");
           [m_vertex_table setSamplerState:m_samplers[i].gpuResourceID
                                   atIndex:i];
           [m_fragment_table setSamplerState:m_samplers[i].gpuResourceID
@@ -1242,12 +1286,16 @@ namespace moppe::nhal {
       }
 
       void bind_address (std::uint32_t binding, std::uint64_t address) {
+        if (binding >= max_buffers)
+          throw std::out_of_range ("NHAL: buffer binding out of range");
         [m_vertex_table setAddress:address atIndex:binding];
         [m_fragment_table setAddress:address atIndex:binding];
         [m_compute_table setAddress:address atIndex:binding];
       }
 
       void bind_texture (NSUInteger index, MTLResourceID id) {
+        if (index >= max_textures)
+          throw std::out_of_range ("NHAL: texture binding out of range");
         [m_vertex_table setTexture:id atIndex:index];
         [m_fragment_table setTexture:id atIndex:index];
         [m_compute_table setTexture:id atIndex:index];
@@ -1374,6 +1422,8 @@ namespace moppe::nhal {
       id<CAMetalDrawable> m_offered = nil;
       id<MTL4CommandBuffer> m_commands = nil;
       id<MTL4RenderCommandEncoder> m_encoder = nil;
+      std::uint32_t m_pass_width = 0;
+      std::uint32_t m_pass_height = 0;
       id<MTL4ComputeCommandEncoder> m_compute = nil;
       id<MTL4ComputeCommandEncoder> m_copy = nil;
       Stage m_copy_waited = Stage::none;

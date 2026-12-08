@@ -101,12 +101,18 @@ namespace moppe::nhal {
     std::uint64_t used = 0;
 
     bool fits (std::uint64_t size, std::uint64_t alignment) const {
-      const std::uint64_t at = (used + alignment - 1) & ~(alignment - 1);
-      return at + size <= capacity;
+      const std::uint64_t align = alignment > 1 ? alignment : 1;
+      const std::uint64_t mask = align - 1;
+      if (used > UINT64_MAX - mask)
+        return false;
+      const std::uint64_t at = (used + mask) & ~mask;
+      return at <= capacity && size <= capacity - at;
     }
 
     Transient allocate (std::uint64_t size, std::uint64_t alignment) {
-      const std::uint64_t at = (used + alignment - 1) & ~(alignment - 1);
+      const std::uint64_t align = alignment > 1 ? alignment : 1;
+      const std::uint64_t mask = align - 1;
+      const std::uint64_t at = (used + mask) & ~mask;
       used = at + size;
       return { data + at, gpu_address + at, size };
     }

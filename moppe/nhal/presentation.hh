@@ -30,6 +30,8 @@ namespace moppe::nhal {
     // The frame numbered `serial` appeared at `seconds` (steady clock).
     // Thread-safe: presentation reports may arrive on any thread.
     void presented (std::uint64_t serial, double seconds) {
+      if (!std::isfinite (seconds))
+        return;
       const std::lock_guard lock (m_mutex);
       if (m_count && serial <= m_seen[(m_next + size - 1) % size].serial)
         return;
@@ -41,7 +43,7 @@ namespace moppe::nhal {
     // The display's refresh period, when the platform states it.
     void set_refresh (double seconds) {
       const std::lock_guard lock (m_mutex);
-      m_refresh = seconds;
+      m_refresh = std::isfinite (seconds) && seconds > 0.0 ? seconds : 0.0;
     }
 
     // When frame `serial`, about to be built at `now`, is expected on
@@ -52,7 +54,7 @@ namespace moppe::nhal {
     // platform states the refresh.
     FrameTiming predict (std::uint64_t serial, double now) const {
       const std::lock_guard lock (m_mutex);
-      if (!m_count)
+      if (!m_count || !std::isfinite (now))
         return { 0, m_refresh, false };
       const Seen& last = m_seen[(m_next + size - 1) % size];
       double period = observed_period ();
