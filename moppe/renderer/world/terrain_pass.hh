@@ -102,6 +102,14 @@ namespace moppe::nhal::world {
 
     core::WorldLighting world_lighting (Texture canopy_closure) const;
 
+    // Where the refined tiles stand and which hold their heights, as the
+    // shaders' FINE-WINDOW and FINE-MASK read them.
+    struct FineLookup {
+      std::array<float, 4> window;
+      std::array<float, 4> mask;
+    };
+    FineLookup fine_lookup () const;
+
     bool have () const {
       return m_have;
     }

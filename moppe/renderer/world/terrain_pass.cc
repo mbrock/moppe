@@ -1235,12 +1235,19 @@ namespace moppe::nhal::world {
       std::clamp (m_frame.params ().rain.numerical_value_in (one), 0.0f, 1.0f),
       0
     };
+    const FineLookup fine = fine_lookup ();
+    terrain.fine_window = fine.window;
+    terrain.fine_mask = fine.mask;
+    return terrain;
+  }
+
+  TerrainPass::FineLookup TerrainPass::fine_lookup () const {
     const bool fine_ready = m_fine_heights && m_fine_window.window_side > 0;
-    terrain.fine_window = { float (m_fine_window.origin_tx),
-                            float (m_fine_window.origin_tz),
-                            float (m_fine_window.tile_coarse_cells),
-                            fine_ready ? float (m_fine_window.window_side)
-                                       : 0.0f };
+    FineLookup fine;
+    fine.window = { float (m_fine_window.origin_tx),
+                    float (m_fine_window.origin_tz),
+                    float (m_fine_window.tile_coarse_cells),
+                    fine_ready ? float (m_fine_window.window_side) : 0.0f };
     auto valid_mask = m_fine_window.valid_mask;
     for (const PendingFineTile& pending : m_pending_fine_tiles) {
       if (pending.slot_x >= 0 && pending.slot_x < 8 && pending.slot_z >= 0 &&
@@ -1251,11 +1258,11 @@ namespace moppe::nhal::world {
         valid_mask[word] &= static_cast<std::uint16_t> (~(1u << bit));
       }
     }
-    terrain.fine_mask = { float (valid_mask[0]),
-                          float (valid_mask[1]),
-                          float (valid_mask[2]),
-                          float (valid_mask[3]) };
-    return terrain;
+    fine.mask = { float (valid_mask[0]),
+                  float (valid_mask[1]),
+                  float (valid_mask[2]),
+                  float (valid_mask[3]) };
+    return fine;
   }
 
   core::WorldLighting

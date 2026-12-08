@@ -1411,7 +1411,9 @@
   (defparameter *leaves*
     '((window :vec4)               ; first cell x, z, cells per side, cell m
       (lattice :vec4)              ; 1/step x, 1/step z, height scale, samples
-      (stand-field :vec4))))       ; have litter, 1/period x, z, reach metres
+      (stand-field :vec4)          ; have litter, 1/period x, z, reach metres
+      (fine-window :vec4)          ; the terrain's, for the refined ground
+      (fine-mask :vec4))))
 
 (define-shader-struct falling-leaf
   (centre :vec3) (across :vec3) (along :vec3))
@@ -1468,6 +1470,7 @@
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (leaves :uniform-block :binding 1 :members #.*leaves*)
                  (heights :texture-2d :binding 0)
+                 (fine-heights :texture-2d :binding 2)
                  (litter :texture-2d :binding 10)
                  (linear-repeat :sampler :binding 1)))
   (let* ((side (uint (swizzle window :z)))
@@ -1494,16 +1497,18 @@
          (before-over (falling-leaf-centre before-flight))
          (now (make-falling-leaf
                :centre (+ now-over
-                          (vec3 0.0 (sample-ground heights (swizzle now-over :xz)
-                                                   lattice)
+                          (vec3 0.0 (sample-ground-fine heights fine-heights
+                                                        (swizzle now-over :xz)
+                                                        lattice)
                                 0.0))
                :across (falling-leaf-across now-flight)
                :along (falling-leaf-along now-flight)))
          (before (make-falling-leaf
                   :centre (+ before-over
-                             (vec3 0.0 (sample-ground heights
-                                                      (swizzle before-over :xz)
-                                                      lattice)
+                             (vec3 0.0 (sample-ground-fine heights fine-heights
+                                                           (swizzle before-over
+                                                                    :xz)
+                                                           lattice)
                                    0.0))
                   :across (falling-leaf-across before-flight)
                   :along (falling-leaf-along before-flight)))

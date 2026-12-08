@@ -1894,6 +1894,9 @@ namespace moppe::nhal::world {
     leaves.lattice = {
       1.0f / t.scale[0], 1.0f / t.scale[2], t.scale[1], float (t.width)
     };
+    const TerrainPass::FineLookup fine = terrain.fine_lookup ();
+    leaves.fine_window = fine.window;
+    leaves.fine_mask = fine.mask;
     leaves.stand_field = { 1.0f,
                            m_stand_inverse_period[0],
                            m_stand_inverse_period[1],
@@ -1902,6 +1905,7 @@ namespace moppe::nhal::world {
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, leaves);
     device.set_texture (0, terrain.heights ());
+    device.set_texture (2, terrain.fine_heights ());
     device.set_texture (8, m_shadow.map ());
     m_frame.bind_cloud_shade (10);
     bind_stand ();
