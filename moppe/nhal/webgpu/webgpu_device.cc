@@ -775,14 +775,16 @@ namespace moppe::nhal {
         wgpuRenderPassEncoderSetViewport (m_render, x, y, width, height, 0, 1);
         const auto left = std::uint32_t (std::max (x, 0.0f));
         const auto top = std::uint32_t (std::max (y, 0.0f));
+        const auto clamped_left = std::min (left, m_pass_width);
+        const auto clamped_top = std::min (top, m_pass_height);
         wgpuRenderPassEncoderSetScissorRect (
           m_render,
-          std::min (left, m_pass_width),
-          std::min (top, m_pass_height),
-          std::min (std::uint32_t (width),
-                    m_pass_width - std::min (left, m_pass_width)),
-          std::min (std::uint32_t (height),
-                    m_pass_height - std::min (top, m_pass_height)));
+          clamped_left,
+          clamped_top,
+          std::min (std::uint32_t (std::max (width, 0.0f)),
+                    m_pass_width - clamped_left),
+          std::min (std::uint32_t (std::max (height, 0.0f)),
+                    m_pass_height - clamped_top));
       }
 
       void draw (std::uint32_t vertex_count,
@@ -1534,12 +1536,27 @@ namespace moppe::nhal {
 
       // Hands over the captures whose readbacks have been mapped.
       void deliver_captures () {
+        std::vector<std::unique_ptr<PendingCapture>> finished;
         for (auto it = m_captures.begin (); it != m_captures.end ();) {
-          PendingCapture& pending = **it;
-          if (!pending.ready) {
+          if (!(*it)->ready) {
             ++it;
             continue;
           }
+          finished.push_back (std::move (*it));
+          it = m_captures.erase (it);
+        }
+        for (const std::unique_ptr<PendingCapture>& ptr : finished) {
+          PendingCapture& pending = *ptr;
+          struct BufferGuard {
+            WGPUBuffer readback;
+            bool mapped = false;
+            ~BufferGuard () {
+              if (mapped)
+                wgpuBufferUnmap (readback);
+              wgpuBufferDestroy (readback);
+              wgpuBufferRelease (readback);
+            }
+          } guard { pending.readback };
           const Capture& c = pending.capture;
           const auto* mapped =
             pending.failed
@@ -1549,6 +1566,7 @@ namespace moppe::nhal {
                   0,
                   std::size_t (pending.stride) * c.height));
           if (mapped) {
+            guard.mapped = true;
             std::vector<std::byte> pixels (std::size_t (c.row_bytes) *
                                            c.height);
             for (std::uint32_t y = 0; y < c.height; ++y)
@@ -1557,13 +1575,9 @@ namespace moppe::nhal {
                            c.row_bytes);
             pending.capture.pixels = pixels;
             pending.done (pending.capture);
-            wgpuBufferUnmap (pending.readback);
           } else {
             std::cerr << "NHAL: a capture's readback failed" << std::endl;
           }
-          wgpuBufferDestroy (pending.readback);
-          wgpuBufferRelease (pending.readback);
-          it = m_captures.erase (it);
         }
       }
 

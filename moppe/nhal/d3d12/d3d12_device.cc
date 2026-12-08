@@ -883,8 +883,12 @@ namespace moppe::nhal {
 
       void set_viewport (float x, float y, float width, float height) override {
         const D3D12_VIEWPORT viewport { x, y, width, height, 0, 1 };
+        const LONG left = LONG (std::max (x, 0.0f));
+        const LONG top = LONG (std::max (y, 0.0f));
+        const LONG right = LONG (std::max (x + width, 0.0f));
+        const LONG bottom = LONG (std::max (y + height, 0.0f));
         const D3D12_RECT scissor {
-          LONG (x), LONG (y), LONG (x + width), LONG (y + height)
+          left, top, std::max (left, right), std::max (top, bottom)
         };
         m_list->RSSetViewports (1, &viewport);
         m_list->RSSetScissorRects (1, &scissor);
@@ -1553,21 +1557,30 @@ namespace moppe::nhal {
             m_dsv_pool.free.push_back (r.dsv);
         });
         resolve_timings (completed);
+        std::vector<PendingCapture> finished;
         for (auto it = m_captures.begin (); it != m_captures.end ();) {
           if (it->serial > completed) {
             ++it;
             continue;
           }
+          finished.push_back (std::move (*it));
+          it = m_captures.erase (it);
+        }
+        for (PendingCapture& pending : finished) {
           void* mapped = nullptr;
           const std::size_t size =
-            std::size_t (it->capture.row_bytes) * it->capture.height;
-          if (SUCCEEDED (it->readback->Map (0, nullptr, &mapped))) {
-            it->capture.pixels = { static_cast<const std::byte*> (mapped),
-                                   size };
-            it->done (it->capture);
-            it->readback->Unmap (0, nullptr);
+            std::size_t (pending.capture.row_bytes) * pending.capture.height;
+          if (SUCCEEDED (pending.readback->Map (0, nullptr, &mapped))) {
+            struct UnmapGuard {
+              ID3D12Resource* resource;
+              ~UnmapGuard () {
+                resource->Unmap (0, nullptr);
+              }
+            } unmap_guard { pending.readback.Get () };
+            pending.capture.pixels = { static_cast<const std::byte*> (mapped),
+                                       size };
+            pending.done (pending.capture);
           }
-          it = m_captures.erase (it);
         }
       }
 

@@ -894,9 +894,11 @@ namespace moppe::nhal {
 
       void set_viewport (float x, float y, float width, float height) override {
         const VkViewport viewport { x, y, width, height, 0, 1 };
-        const VkRect2D scissor { { std::int32_t (x), std::int32_t (y) },
-                                 { std::uint32_t (width),
-                                   std::uint32_t (height) } };
+        const std::int32_t sx = std::int32_t (std::max (x, 0.0f));
+        const std::int32_t sy = std::int32_t (std::max (y, 0.0f));
+        const std::uint32_t sw = std::uint32_t (std::max (width, 0.0f));
+        const std::uint32_t sh = std::uint32_t (std::max (height, 0.0f));
+        const VkRect2D scissor { { sx, sy }, { sw, sh } };
         vkCmdSetViewport (m_cb, 0, 1, &viewport);
         vkCmdSetScissor (m_cb, 0, 1, &scissor);
       }
@@ -2254,18 +2256,28 @@ namespace moppe::nhal {
         const std::uint64_t done = completed ();
         m_retired.collect (done, [&] (Retired& r) { release (r); });
         resolve_timings (done);
+        std::vector<PendingCapture> finished;
         for (auto it = m_captures.begin (); it != m_captures.end ();) {
           if (it->serial > done) {
             ++it;
             continue;
           }
-          it->capture.pixels = {
-            static_cast<const std::byte*> (it->readback.mapped),
-            std::size_t (it->capture.row_bytes) * it->capture.height
-          };
-          it->done (it->capture);
-          release (it->readback);
+          finished.push_back (std::move (*it));
           it = m_captures.erase (it);
+        }
+        for (PendingCapture& pending : finished) {
+          struct ReleaseGuard {
+            VulkanDevice* device;
+            VkBufferRow& readback;
+            ~ReleaseGuard () {
+              device->release (readback);
+            }
+          } release_guard { this, pending.readback };
+          pending.capture.pixels = {
+            static_cast<const std::byte*> (pending.readback.mapped),
+            std::size_t (pending.capture.row_bytes) * pending.capture.height
+          };
+          pending.done (pending.capture);
         }
       }
 
