@@ -154,7 +154,7 @@ namespace moppe::game {
       rig.distance = view.distance;
       rig.nearest = view.nearest;
       rig.elevation = view.elevation;
-      if (machine != Machine::helicopter)
+      if (machine_kind (machine).medium != Medium::air)
         break;
       // Behind the way it heads, level, whatever its nose is doing.
       const plan_displacement_t flat =
@@ -166,6 +166,8 @@ namespace moppe::game {
                                               0.0f,
                                               direction_value (rig.ahead)[2])))
           : unit_direction (Vec3 (0, 0, 1));
+      if (machine != Machine::helicopter)
+        break;
       // Further off and lower, to see what hangs under it too.
       if (m_logic.m_sling.hooked) {
         rig.pivot = moppe::position (
@@ -197,7 +199,7 @@ namespace moppe::game {
       // (vestibulo-ocular reflex) while keeping heading turns crisp.
       direction_t gaze = rig.ahead;
       if (m_logic.m_doing.way == Doing::Way::driving &&
-          m_logic.m_doing.machine != Machine::helicopter) {
+          machine_kind (m_logic.m_doing.machine).medium != Medium::air) {
         const plan_displacement_t flat =
           plan_displacement (direction_value (rig.ahead)[0] * u::m,
                              direction_value (rig.ahead)[2] * u::m);

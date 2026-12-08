@@ -1189,6 +1189,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/render/text_test.cc
     tests/render/tree_archetypes_test.cc
     tests/render/viewport_test.cc
+    moppe/game/demo_pilot.cc
     moppe/game/parking.cc
   )
   target_link_libraries(moppe-tests PRIVATE moppe-engine)

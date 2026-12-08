@@ -90,14 +90,15 @@ namespace moppe::game {
         .look_pitch = look_pitch,
       };
     }
+    const std::optional<Machine> driven =
+      driven_machine (session.logic ().m_doing);
     if (session.logic ().m_doing == Doing::driving (Machine::helicopter) &&
         (demo_heli_scoop || demo_heli_water)) {
       const position_t hp = session.helicopter ().position ();
       const meters_t water_y =
         terrain::surface_elevation_value (ground.still_water (plan (hp))) *
         u::m;
-      const meters_t over_water =
-        static_cast<float> (position_value (hp)[1]) * u::m - water_y;
+      const meters_t over_water = y_of (hp) - water_y;
       input = {
         .turn = 0.0f * control_signal[one],
         .drive = (demo_heli_scoop ? 0.08f : 0.14f) * control_signal[one],
@@ -107,10 +108,9 @@ namespace moppe::game {
         .look_pitch = look_pitch,
         .run = demo_heli_scoop && over_water > 7.8f * u::m,
       };
-    } else if (session.logic ().m_doing ==
-               Doing::driving (Machine::helicopter)) {
-      // Spool up, climb out, hook what is under it, and cruise in
-      // long easy curves.
+    } else if (driven && machine_kind (*driven).medium == Medium::air) {
+      // Spool up, climb out, hook what is under the helicopter, and cruise
+      // in long easy curves.
       const seconds_t t = total_time;
       constexpr radians_per_second_t swing = 0.22f * u::rad / u::s;
       input = {
@@ -120,7 +120,8 @@ namespace moppe::game {
         .drive = (t > 8.0f * u::s ? 1.0f : 0.0f) * control_signal[one],
         .boost =
           (t > 4.0f * u::s && t < 9.0f * u::s ? 1.0f : 0.0f) * proportion[one],
-        .toggle_mount = !session.logic ().m_sling.hooked &&
+        .toggle_mount = *driven == Machine::helicopter &&
+                        !session.logic ().m_sling.hooked &&
                         session.hook_within_reach ().has_value (),
         .look_yaw = look_yaw,
         .look_pitch = look_pitch,
@@ -262,29 +263,17 @@ namespace moppe::game {
         .look_pitch = look_pitch,
       };
     } else {
+      // Boost drives the bike's jets, hops the mountain bike, and jumps on
+      // foot/pogo; on cars and tractors the same control is the brake.
+      const bool uses_boost = !driven || *driven == Machine::bike ||
+                              *driven == Machine::mountain_bike;
       input = {
         .turn = 0.35f * libm::sin (total_time * weave) * control_signal[one],
         .drive = 1.0f * control_signal[one],
-        .boost =
-          session.logic ().m_doing != Doing::driving (Machine::tractor) &&
-              session.logic ().m_doing != Doing::driving (Machine::caddy) &&
-              session.logic ().m_doing !=
-                Doing::driving (Machine::snowmobile) &&
-              session.logic ().m_doing !=
-                Doing::driving (Machine::fire_truck) &&
-              session.logic ().m_doing != Doing::driving (Machine::pickup) &&
-              session.logic ().m_doing != Doing::driving (Machine::harvester) &&
-              session.logic ().m_doing != Doing::driving (Machine::rally_car) &&
-              session.logic ().m_doing != Doing::driving (Machine::police_car) &&
-              session.logic ().m_doing !=
-                Doing::driving (Machine::garbage_truck) &&
-              session.logic ().m_doing !=
-                Doing::driving (Machine::timber_truck) &&
-              session.logic ().m_doing != Doing::driving (Machine::boat) &&
-              fmod (total_time, 11.0f * u::s) <
-                (demo_glides ? 3.5f : 1.35f) * u::s
-            ? 1.0f * proportion[one]
-            : 0.0f * proportion[one],
+        .boost = uses_boost && fmod (total_time, 11.0f * u::s) <
+                                 (demo_glides ? 3.5f : 1.35f) * u::s
+                   ? 1.0f * proportion[one]
+                   : 0.0f * proportion[one],
         // MOPPE_DEMO=glide opens the wing on the first leap high
         // enough to allow it.
         .use_held = demo_glides,
@@ -294,15 +283,21 @@ namespace moppe::game {
       // Look a few metres ahead; where a trunk stands in the way, steer
       // hard toward the side its contact pushes, so a ride through the
       // woods weaves between trees instead of stopping at the first.
-      const Vec3 at = position_value (session.subject_position ());
-      const Vec3 heading = direction_value (session.subject_heading ());
-      const Vec3 right = normalized (cross (heading, Vec3 (0, 1, 0)));
+      const position_t at = session.subject_position ();
+      const direction_t heading = session.subject_heading ();
+      const direction_t right = unit_direction (
+        normalized (cross (direction_value (heading), Vec3 (0, 1, 0))));
       for (const meters_t ahead : { 4.0f * u::m, 9.0f * u::m }) {
-        const Vec3 probe = at + heading * meters_value (ahead);
-        const mov::TrunkContact contact = ground.trunks.collide (
-          position (probe), position (probe + Vec3 (0, 1.5f, 0)), 1.8f * u::m);
+        const position_t probe =
+          at + quantity_cast<isq::position_vector> (along (heading, ahead));
+        const mov::TrunkContact contact =
+          ground.trunks.collide (probe,
+                                 probe + quantity_cast<isq::position_vector> (
+                                           displacement (Vec3 (0, 1.5f, 0))),
+                                 1.8f * u::m);
         if (contact.hit) {
-          input.turn = dot (direction_value (contact.normal), right) >= 0.0f
+          input.turn = dot (direction_value (contact.normal),
+                            direction_value (right)) >= 0.0f
                          ? 1.0f * control_signal[one]
                          : -1.0f * control_signal[one];
           break;

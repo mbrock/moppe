@@ -1,3 +1,4 @@
+#include <moppe/game/demo_pilot.hh>
 #include <moppe/game/equipment_step.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/game_session.hh>
@@ -567,4 +568,69 @@ MOPPE_TEST (all_air_machines_report_airborne_step_out_and_bailout_hop) {
   // one 16 ms gravity step).
   MOPPE_CHECK (velocity_value (session.walker ().velocity ())[1] >
                velocity_value (craft_vel)[1] + 1.0f);
+}
+
+MOPPE_TEST (aircraft_camera_levels_ahead_and_demo_pilot_skips_car_brakes) {
+  RescueBaseFixture fx;
+  const map::SurfaceGeometry& surface = fx.generated.surface ();
+  GameSession session (fx.params, surface);
+  const position_t pad = position (Vec3 (320.0f, 80.0f, 320.0f));
+  const direction_t north = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+
+  // Flying an X-Wing forward pitches its nose down, yet camera_rig().ahead
+  // stays horizontal just like the helicopter's.
+  session.x_wing ().place (pad, north);
+  session.set_mode (Doing::driving (Machine::x_wing));
+  for (int i = 0; i < 250; ++i)
+    advance_game_session (fx.params,
+                          surface,
+                          session,
+                          InputFrame {},
+                          0.016f * u::s,
+                          &fx.trunks,
+                          GroundCover {},
+                          terrain::WaterView {});
+  InputFrame forward {};
+  forward.drive = 1.0f * control_signal[one];
+  forward.boost = 0.5f * proportion[one];
+  for (int i = 0; i < 60; ++i)
+    advance_game_session (fx.params,
+                          surface,
+                          session,
+                          forward,
+                          0.016f * u::s,
+                          &fx.trunks,
+                          GroundCover {},
+                          terrain::WaterView {});
+  MOPPE_CHECK (std::abs (direction_value (session.x_wing ().forward ())[1]) >
+               0.02f);
+  MOPPE_CHECK (std::abs (direction_value (session.camera_rig ().ahead)[1]) <
+               1e-4f);
+
+  // DemoPilot climbs aircraft during the 4..9s window, boosts bikes during
+  // 0..1.35s, and never slams the brake (`boost`) on cars like the jeep,
+  // monster truck, or ice cream truck.
+  DemoPilot pilot;
+  Parking parking;
+  WorldGround ground { fx.params, fx.generated, fx.trunks };
+
+  session.set_mode (Doing::driving (Machine::x_wing));
+  const InputFrame xwing_climb = pilot.steer (
+    InputFrame {}, session, parking, ground, 6.0f * u::s, 0.016f * u::s);
+  MOPPE_CHECK (xwing_climb.boost > 0.5f * proportion[one]);
+
+  session.set_mode (Doing::driving (Machine::bike));
+  const InputFrame bike_boost = pilot.steer (
+    InputFrame {}, session, parking, ground, 0.5f * u::s, 0.016f * u::s);
+  MOPPE_CHECK (bike_boost.boost > 0.5f * proportion[one]);
+
+  for (const Machine car : { Machine::jeep,
+                             Machine::monster_truck,
+                             Machine::ice_cream_truck,
+                             Machine::police_car }) {
+    session.set_mode (Doing::driving (car));
+    const InputFrame car_drive = pilot.steer (
+      InputFrame {}, session, parking, ground, 0.5f * u::s, 0.016f * u::s);
+    MOPPE_CHECK (car_drive.boost == 0.0f * proportion[one]);
+  }
 }
