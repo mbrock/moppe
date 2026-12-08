@@ -115,6 +115,21 @@ MOPPE_TEST (machines_that_meet_are_knocked_apart_by_their_masses) {
                                tractor.mass.numerical_value_in (u::kg);
   MOPPE_CHECK (bike_change < -3.0f);
   MOPPE_CHECK (tractor_change > 0.0f && tractor_change < 0.5f);
+
+  // Large craft whose noses meet past 10 m centre-to-centre still bump,
+  // while a machine with NaN state bumps nothing.
+  game::MachineBody shuttle_a = jeep_at (Vec3 (0, 0, 0), Vec3 (0, 0, 2));
+  shuttle_a.machine = game::Machine::nasa_shuttle;
+  game::MachineBody shuttle_b = jeep_at (Vec3 (0, 0, 14.0f), Vec3 (0, 0, -2));
+  shuttle_b.machine = game::Machine::nasa_shuttle;
+  shuttle_b.forward = unit_direction (Vec3 (0, 0, -1));
+  MOPPE_CHECK (game::find_bumps (std::array { shuttle_a, shuttle_b }).size () ==
+               1u);
+
+  game::MachineBody broken = jeep_at (Vec3 (0, 0, 0), Vec3 (0, 0, 0));
+  position_value (broken.position)[0] =
+    std::numeric_limits<float>::quiet_NaN ();
+  MOPPE_CHECK (game::find_bumps (std::array { broken, bike }).empty ());
 }
 
 MOPPE_TEST (a_machine_that_gets_nowhere_on_the_throttle_is_stuck) {

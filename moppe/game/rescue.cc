@@ -58,58 +58,126 @@ namespace moppe::game {
         kilograms_t mass = 1.0f * u::kg;
       };
 
-      // A machine's bumpers, and those of what it tows.
-      std::vector<Placed> placed_bumpers (const MachineBody& body) {
-        std::vector<Placed> placed;
+      struct PlacedBody {
+        std::size_t begin = 0;
+        std::size_t end = 0;
+        meters_t reach {};
+        bool finite = false;
+      };
+
+      bool vec_finite (const Vec3& v) noexcept {
+        return std::isfinite (v[0]) && std::isfinite (v[1]) &&
+               std::isfinite (v[2]);
+      }
+
+      // Appends a machine's bumpers (and any towed trailer's bumpers) into
+      // `placed` once per call and computes a bounding sphere about
+      // `body.position`, rejecting any body whose state has gone NaN.
+      PlacedBody place_bumpers (const MachineBody& body,
+                                std::vector<Placed>& placed) {
+        PlacedBody out { .begin = placed.size (), .end = placed.size () };
+        if (!vec_finite (position_value (body.position)) ||
+            !vec_finite (velocity_value (body.velocity)) ||
+            !vec_finite (direction_value (body.forward)) ||
+            !vec_finite (direction_value (body.up)))
+          return out;
+
         const MachineKind& shape = machine_kind (body.machine);
+        const auto add = [&] (const position_t& centre,
+                              meters_t radius,
+                              kilograms_t mass) -> bool {
+          if (!vec_finite (position_value (centre)) ||
+              !std::isfinite (meters_value (radius)))
+            return false;
+          const meters_t extent =
+            quantity_cast<isq::displacement> (centre - body.position)
+              .magnitude () +
+            radius;
+          if (!std::isfinite (meters_value (extent)))
+            return false;
+          out.reach = std::max (out.reach, extent);
+          placed.push_back ({ centre, radius, mass });
+          return true;
+        };
+
         for (const Bumper& p :
              body.bumpers.empty () ? shape.bumpers : body.bumpers)
-          placed.push_back ({ body.point (p.centre), p.radius, body.mass });
-        if (!body.towing)
-          return placed;
-        const Vec3& forward = direction_value (body.towed_forward);
-        const Vec3& up = direction_value (body.towed_up);
-        const Vec3 left = normalized (cross (up, forward));
-        for (const Bumper& p : shape.towed_bumpers) {
-          const Vec3& c = displacement_value (p.centre);
-          placed.push_back (
-            { moppe::position (position_value (body.towed_position) +
-                               left * c[0] + up * c[1] + forward * c[2]),
-              p.radius,
-              body.towed_mass });
+          if (!add (body.point (p.centre), p.radius, body.mass)) {
+            placed.resize (out.begin);
+            return out;
+          }
+
+        if (body.towing) {
+          if (!vec_finite (position_value (body.towed_position)) ||
+              !vec_finite (direction_value (body.towed_forward)) ||
+              !vec_finite (direction_value (body.towed_up))) {
+            placed.resize (out.begin);
+            return out;
+          }
+          const direction_t left = unit_direction (
+            normalized (cross (direction_value (body.towed_up),
+                               direction_value (body.towed_forward))));
+          for (const Bumper& p : shape.towed_bumpers) {
+            const position_t centre =
+              body.towed_position +
+              quantity_cast<isq::position_vector> (
+                along (left, x_of (p.centre)) +
+                along (body.towed_up, y_of (p.centre)) +
+                along (body.towed_forward, z_of (p.centre)));
+            if (!add (centre, p.radius, body.towed_mass)) {
+              placed.resize (out.begin);
+              return out;
+            }
+          }
         }
-        return placed;
+
+        out.end = placed.size ();
+        out.finite = true;
+        return out;
       }
     }
   }
 
   std::vector<Bump> find_bumps (std::span<const MachineBody> bodies) {
     std::vector<Bump> found;
-    const int count = static_cast<int> (bodies.size ());
-    for (int i = 0; i < count; ++i)
-      for (int j = i + 1; j < count; ++j) {
-        const MachineBody& a = bodies[i];
+    const std::size_t count = bodies.size ();
+    std::vector<Placed> placed;
+    placed.reserve (count * 4u);
+    std::vector<PlacedBody> slices;
+    slices.reserve (count);
+    for (const MachineBody& body : bodies)
+      slices.push_back (place_bumpers (body, placed));
+
+    for (std::size_t i = 0; i < count; ++i) {
+      const PlacedBody& sa = slices[i];
+      if (!sa.finite)
+        continue;
+      const MachineBody& a = bodies[i];
+      for (std::size_t j = i + 1; j < count; ++j) {
+        const PlacedBody& sb = slices[j];
+        if (!sb.finite)
+          continue;
         const MachineBody& b = bodies[j];
         if (!a.ours && !b.ours)
           continue;
-        // Written so that a machine whose state has gone NaN meets
-        // nothing, instead of passing on its NaN to every other.
-        if (!(length2 (position_value (a.position) -
-                       position_value (b.position)) <= 10.0f * 10.0f))
+        const meters_t sum = sa.reach + sb.reach;
+        const displacement_t span =
+          quantity_cast<isq::displacement> (a.position - b.position);
+        if (!(dot (span, span) <= sum * sum))
           continue;
         // The deepest overlap of any two of their spheres.
         meters_t deepest {};
         kilograms_t mass_a = a.mass, mass_b = b.mass;
-        Vec3 normal;
+        direction_t normal = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
         position_t at {};
-        const std::vector<Placed> as = placed_bumpers (a);
-        const std::vector<Placed> bs = placed_bumpers (b);
-        for (const Placed& p : as)
-          for (const Placed& q : bs) {
-            const Vec3& pa = position_value (p.centre);
-            const Vec3& qb = position_value (q.centre);
-            const Vec3 apart = pa - qb;
-            const meters_t distance = length (apart) * u::m;
+        for (std::size_t pi = sa.begin; pi < sa.end; ++pi) {
+          const Placed& p = placed[pi];
+          for (std::size_t qi = sb.begin; qi < sb.end; ++qi) {
+            const Placed& q = placed[qi];
+            const displacement_t apart =
+              quantity_cast<isq::displacement> (p.centre - q.centre);
+            const meters_t distance =
+              length (displacement_value (apart)) * u::m;
             const meters_t overlap = p.radius + q.radius - distance;
             if (overlap <= deepest)
               continue;
@@ -117,22 +185,27 @@ namespace moppe::game {
             mass_a = p.mass;
             mass_b = q.mass;
             normal = distance > 1e-4f * u::m
-                       ? apart * (1.0f / meters_value (distance))
-                       : Vec3 (0.0f, 1.0f, 0.0f);
-            at = moppe::position (
-              qb + normal * meters_value (q.radius - 0.5f * overlap));
+                       ? unit_direction (displacement_value (apart) *
+                                         (1.0f / meters_value (distance)))
+                       : unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+            at = q.centre + quantity_cast<isq::position_vector> (
+                              along (normal, q.radius - 0.5f * overlap));
           }
+        }
         if (deepest <= 0.0f * u::m)
           continue;
-        normal[1] *= level_bias.numerical_value_in (one);
-        if (length2 (normal) < 1e-6f)
-          normal = Vec3 (0.0f, 0.0f, 1.0f);
-        normalize (normal);
+        const displacement_t biased = displacement (
+          direction_value (normal)[0] * u::m,
+          (direction_value (normal)[1] * level_bias.numerical_value_in (one)) *
+            u::m,
+          direction_value (normal)[2] * u::m);
+        normal = length2 (displacement_value (biased)) < 1e-6f
+                   ? unit_direction (Vec3 (0.0f, 0.0f, 1.0f))
+                   : unit_direction (normalized (displacement_value (biased)));
 
-        const speed_t closing =
-          dot (velocity_value (a.velocity) - velocity_value (b.velocity),
-               normal) *
-          u::m / u::s;
+        const speed_t closing = dot (velocity_value (a.velocity - b.velocity),
+                                     direction_value (normal)) *
+                                u::m / u::s;
         speed_t parting =
           std::min<speed_t> (deepest * overlap_rate, overlap_speed);
         if (closing < 0.0f * u::m / u::s)
@@ -144,14 +217,16 @@ namespace moppe::game {
           continue;
         const kilograms_t reduced = mass_a * mass_b / (mass_a + mass_b);
         // The momentum each takes, newton-seconds along the normal.
-        const float blow =
-          (reduced * (parting - closing)).numerical_value_in (u::N * u::s);
-        found.push_back ({ .a = i,
-                           .b = j,
-                           .at = at,
-                           .impulse = impulse (normal * blow),
-                           .speed = std::max (0.0f * u::m / u::s, -closing) });
+        const quantity<u::N * u::s, float> blow = reduced * (parting - closing);
+        found.push_back (
+          { .a = static_cast<int> (i),
+            .b = static_cast<int> (j),
+            .at = at,
+            .impulse = impulse (direction_value (normal) *
+                                blow.numerical_value_in (u::N * u::s)),
+            .speed = std::max (0.0f * u::m / u::s, -closing) });
       }
+    }
     return found;
   }
 
@@ -159,8 +234,9 @@ namespace moppe::game {
                position_t position,
                control_signal_t throttle,
                seconds_t dt) {
-    if (length2 (position_value (position) - position_value (trouble.anchor)) >
-        meters_value (free_distance) * meters_value (free_distance)) {
+    const displacement_t moved =
+      quantity_cast<isq::displacement> (position - trouble.anchor);
+    if (dot (moved, moved) > free_distance * free_distance) {
       trouble = { .anchor = position };
       return false;
     }
@@ -188,17 +264,24 @@ namespace moppe::game {
   velocity_t heave (const Trouble& trouble,
                     direction_t forward,
                     control_signal_t throttle) {
-    const Vec3& way = direction_value (forward);
-    Vec3 ahead (way[0], 0.0f, way[2]);
-    ahead = length2 (ahead) > 1e-6f ? normalized (ahead) : Vec3 (0, 0, 1);
-    const float n = static_cast<float> (trouble.heaves);
+    const plan_displacement_t flat = plan_displacement (
+      direction_value (forward)[0] * u::m, direction_value (forward)[2] * u::m);
+    const direction_t ahead =
+      hypot (flat) > 1e-3f * u::m
+        ? unit_direction (normalized (Vec3 (
+            direction_value (forward)[0], 0.0f, direction_value (forward)[2])))
+        : unit_direction (Vec3 (0, 0, 1));
+    const scale_factor_t n =
+      static_cast<float> (trouble.heaves) * scale_factor[one];
     const speed_t along = std::min<speed_t> (
-      2.0f * u::m / u::s + 0.6f * u::m / u::s * n, 5.5f * u::m / u::s);
+      2.0f * u::m / u::s + 0.6f * u::m / u::s * n.numerical_value_in (one),
+      5.5f * u::m / u::s);
     const speed_t lift = std::min<speed_t> (
-      1.8f * u::m / u::s + 0.4f * u::m / u::s * n, 4.0f * u::m / u::s);
+      1.8f * u::m / u::s + 0.4f * u::m / u::s * n.numerical_value_in (one),
+      4.0f * u::m / u::s);
     const speed_t signed_along =
       throttle < 0.0f * control_signal[one] ? -along : along;
-    return velocity (ahead * speed_value (signed_along) +
+    return velocity (direction_value (ahead) * speed_value (signed_along) +
                      Vec3 (0.0f, speed_value (lift), 0.0f));
   }
 
@@ -207,19 +290,21 @@ namespace moppe::game {
                         position_t feet,
                         velocity_t walker_velocity) {
     const position_t tie = body.point (haul.tie);
-    Vec3 out = position_value (feet) - position_value (tie);
-    out[1] = 0.0f;
-    const meters_t distance = length (out) * u::m;
+    const plan_displacement_t flat = plan (feet) - plan (tie);
+    const meters_t distance = hypot (flat);
     if (distance < 1e-4f * u::m)
       return {};
-    out *= 1.0f / meters_value (distance);
+    const direction_t out =
+      unit_direction (Vec3 ((x_of (flat) / distance).numerical_value_in (one),
+                            0.0f,
+                            (z_of (flat) / distance).numerical_value_in (one)));
     // Held short, the rope keeps the machine at its length: it pulls it
     // after a walker going away, and holds it off one coming nearer or
     // standing in its way, so that it never rolls over them.
     const meters_t stretch = distance - haul.rope;
     const speed_t closing =
-      dot (velocity_value (body.velocity) - velocity_value (walker_velocity),
-           out) *
+      dot (velocity_value (body.velocity - walker_velocity),
+           direction_value (out)) *
       u::m / u::s;
     const metres_per_second_squared_t pull =
       std::clamp<metres_per_second_squared_t> (
@@ -230,7 +315,8 @@ namespace moppe::game {
       proportion[one];
     // The rope's rates are accelerations; the machine's weight makes them
     // forces.
-    return { .pull = force (out * newtons_value (pull * body.mass)),
+    return { .pull =
+               force (direction_value (out) * newtons_value (pull * body.mass)),
              .lift = force (Vec3 (0.0f,
                                   newtons_value (quantity_cast<isq::force> (
                                     rope_lift * taut * body.mass)),
