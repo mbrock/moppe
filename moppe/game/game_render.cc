@@ -20,9 +20,11 @@ namespace moppe {
         return;
       }
 
-      const float aspect =
-        (float)r.width_pts () / std::max (1, r.height_pts ());
-      FrameView frame = compose_frame_view (frame_view_input (aspect));
+      const aspect_ratio_t aspect =
+        (static_cast<float> (r.width_pts ()) / std::max (1, r.height_pts ())) *
+        aspect_ratio[one];
+      FrameView frame =
+        compose_frame_view (frame_view_input (aspect.numerical_value_in (one)));
       m_company.light_fire (frame);
       m_places.light_beacons (frame, logic ().m_beacon_burn);
       m_places.light_barn (frame);
@@ -126,8 +128,8 @@ namespace moppe {
     }
 
     void MoppeGame::render_loading (render::Renderer& r) {
-      const float width = static_cast<float> (r.width_pts ());
-      const float height = static_cast<float> (r.height_pts ());
+      const points_t width = static_cast<float> (r.width_pts ()) * u::pt;
+      const points_t height = static_cast<float> (r.height_pts ()) * u::pt;
 
       // Take the finished world now, but run the heavy finishing work
       // after this frame is submitted, so the panel first shows what is
@@ -153,10 +155,11 @@ namespace moppe {
       fp.scene_megapixel_budget = m_graphics.scene_megapixel_budget;
       fp.view = Mat4::look_at (
         position_value (eye), position_value (target), Vec3 (0, 1, 0));
-      fp.proj = Mat4::perspective_reversed (64.0f * u::deg,
-                                            width / std::max (1.0f, height),
-                                            render::camera_near_m,
-                                            render::camera_far_m);
+      fp.proj = Mat4::perspective_reversed (
+        64.0f * u::deg,
+        (width / std::max (1.0f * u::pt, height)).numerical_value_in (one),
+        render::camera_near_m,
+        render::camera_far_m);
       fp.camera_pos = eye;
       const proportion_t loading_sun_height = 0.70f * proportion[one];
       fp.clear_color = horizon_color_for (loading_sun_height);
@@ -196,60 +199,72 @@ namespace moppe {
       // No panel: a soft dusk rises from the bottom edge behind a few
       // lines of type, and the sky stays the picture.
       if (m_heads_up.hud.font ()) {
-        const float scrim = std::min (height, 300.0f);
+        const points_t scrim = std::min (height, 300.0f * u::pt);
+        const auto pt = [] (points_t v) {
+          return v.numerical_value_in (u::pt);
+        };
         m_heads_up.dl.begin (render::Prim::Quads);
         m_heads_up.dl.color (0.0f, 0.02f, 0.03f, 0.0f);
-        m_heads_up.dl.vertex (0.0f, height - scrim);
-        m_heads_up.dl.vertex (width, height - scrim);
+        m_heads_up.dl.vertex (0.0f, pt (height - scrim));
+        m_heads_up.dl.vertex (pt (width), pt (height - scrim));
         m_heads_up.dl.color (0.0f, 0.02f, 0.03f, 0.42f);
-        m_heads_up.dl.vertex (width, height);
-        m_heads_up.dl.vertex (0.0f, height);
+        m_heads_up.dl.vertex (pt (width), pt (height));
+        m_heads_up.dl.vertex (0.0f, pt (height));
         m_heads_up.dl.end ();
 
-        const float left = 44.0f;
-        const float content_width = std::min (520.0f, width - 2.0f * left);
-        const float bottom = height - 44.0f;
-        const auto style = [] (float size, float alpha, float tracking) {
-          render::TextStyle s;
-          s.size = size;
-          s.red = s.green = s.blue = 0.96f;
-          s.alpha = alpha;
-          s.tracking = tracking;
-          s.tabular_figures = true;
-          return s;
-        };
+        const points_t left = 44.0f * u::pt;
+        const points_t content_width =
+          std::min (520.0f * u::pt, width - 2.0f * left);
+        const points_t bottom = height - 44.0f * u::pt;
+        const auto style =
+          [] (points_t size, opacity_t alpha, scale_factor_t tracking) {
+            render::TextStyle s;
+            s.size = size.numerical_value_in (u::pt);
+            s.red = s.green = s.blue = 0.96f;
+            s.alpha = alpha.numerical_value_in (one);
+            s.tracking = tracking.numerical_value_in (one);
+            s.tabular_figures = true;
+            return s;
+          };
 
         std::ostringstream eyebrow;
         eyebrow << "SEED " << loading.seed;
         m_heads_up.hud.draw_shaded (m_heads_up.text,
-                                    left * u::pt,
-                                    (bottom - 118.0f) * u::pt,
+                                    left,
+                                    bottom - 118.0f * u::pt,
                                     eyebrow.str (),
-                                    style (9.0f, 0.62f, 0.16f));
+                                    style (9.0f * u::pt,
+                                           0.62f * opacity[one],
+                                           0.16f * scale_factor[one]));
         m_heads_up.hud.draw_shaded (m_heads_up.text,
-                                    left * u::pt,
-                                    (bottom - 86.0f) * u::pt,
+                                    left,
+                                    bottom - 86.0f * u::pt,
                                     loading.title,
-                                    style (27.0f, 0.96f, 0.0f));
+                                    style (27.0f * u::pt,
+                                           0.96f * opacity[one],
+                                           0.0f * scale_factor[one]));
         m_heads_up.hud.draw_shaded (m_heads_up.text,
-                                    left * u::pt,
-                                    (bottom - 62.0f) * u::pt,
+                                    left,
+                                    bottom - 62.0f * u::pt,
                                     loading.detail,
-                                    style (14.0f, 0.74f, 0.01f));
+                                    style (14.0f * u::pt,
+                                           0.74f * opacity[one],
+                                           0.01f * scale_factor[one]));
 
         // The rail fills only with a real measurement; stages that cannot
         // measure themselves show their text and nothing else.
-        const auto fill_rect = [this] (float x, float y, float w, float h) {
-          m_heads_up.dl.begin (render::Prim::Quads);
-          m_heads_up.dl.vertex (x, y);
-          m_heads_up.dl.vertex (x + w, y);
-          m_heads_up.dl.vertex (x + w, y + h);
-          m_heads_up.dl.vertex (x, y + h);
-          m_heads_up.dl.end ();
-        };
-        const float rail_y = bottom - 44.0f;
+        const auto fill_rect =
+          [this, &pt] (points_t x, points_t y, points_t w, points_t h) {
+            m_heads_up.dl.begin (render::Prim::Quads);
+            m_heads_up.dl.vertex (pt (x), pt (y));
+            m_heads_up.dl.vertex (pt (x + w), pt (y));
+            m_heads_up.dl.vertex (pt (x + w), pt (y + h));
+            m_heads_up.dl.vertex (pt (x), pt (y + h));
+            m_heads_up.dl.end ();
+          };
+        const points_t rail_y = bottom - 44.0f * u::pt;
         m_heads_up.dl.color (0.96f, 0.96f, 0.96f, 0.16f);
-        fill_rect (left, rail_y, content_width, 1.0f);
+        fill_rect (left, rail_y, content_width, 1.0f * u::pt);
         if (loading.progress) {
           const proportion_t done = *loading.progress;
           m_heads_up.dl.color (0.96f, 0.96f, 0.96f, 0.78f);
@@ -257,23 +272,25 @@ namespace moppe {
                      rail_y,
                      content_width *
                        std::clamp (done.numerical_value_in (one), 0.0f, 1.0f),
-                     1.0f);
+                     1.0f * u::pt);
           std::ostringstream percent;
           percent << static_cast<int> (
                        std::lround (done.numerical_value_in (one) * 100.0f))
                   << '%';
           m_heads_up.hud.draw_shaded (m_heads_up.text,
-                                      (left + content_width) * u::pt,
-                                      (rail_y - 8.0f) * u::pt,
+                                      left + content_width,
+                                      rail_y - 8.0f * u::pt,
                                       percent.str (),
-                                      style (9.0f, 0.62f, 0.06f),
+                                      style (9.0f * u::pt,
+                                             0.62f * opacity[one],
+                                             0.06f * scale_factor[one]),
                                       render::TextAlign::Right);
         }
 
         const std::size_t history_end =
           loading.events.empty () ? 0 : loading.events.size () - 1;
         const std::size_t history_begin = history_end > 2 ? history_end - 2 : 0;
-        float line_y = bottom - 20.0f;
+        points_t line_y = bottom - 20.0f * u::pt;
         for (std::size_t i = history_begin; i < history_end; ++i) {
           const LoadingEvent& event = loading.events[i];
           std::ostringstream line;
@@ -281,11 +298,13 @@ namespace moppe {
                << event.elapsed.numerical_value_in (si::second) << " s   "
                << event.title;
           m_heads_up.hud.draw_shaded (m_heads_up.text,
-                                      left * u::pt,
-                                      line_y * u::pt,
+                                      left,
+                                      line_y,
                                       line.str (),
-                                      style (10.0f, 0.46f, 0.02f));
-          line_y += 16.0f;
+                                      style (10.0f * u::pt,
+                                             0.46f * opacity[one],
+                                             0.02f * scale_factor[one]));
+          line_y += 16.0f * u::pt;
         }
       }
 

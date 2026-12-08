@@ -22,7 +22,6 @@ namespace moppe::game::session_detail {
     mov::Vehicle& long_john = session.long_john ();
 
     const position_t subject = session.subject_position ();
-    const Vec3& vehicle_position = position_value (subject);
     // What follows is the ridden bike's: the motocross, or the pedalled
     // mountainbike, which has no engine to roost, smoke, or burn.
     mov::Vehicle& vehicle = session.ridden_bike ();
@@ -37,7 +36,7 @@ namespace moppe::game::session_detail {
       }
 
     const bool in_water =
-      vehicle_position[1] * u::m <
+      y_of (subject) <
       water_at (world, surface, water, logic, subject) + 0.3f * u::m;
     const bool driving =
       logic.m_doing == Doing::driving (Machine::bike) || pedalled;
@@ -51,22 +50,35 @@ namespace moppe::game::session_detail {
     bool clean_stunt_landing = false;
     int landed_trick_quarters = 0;
     if (driving && vehicle.airtime () > 0.0f * u::s) {
-      Vec3 heading = direction_value (vehicle.orientation ());
-      heading[1] = 0.0f;
-      if (length2 (heading) > 0.0001f)
-        normalize (heading);
-      else
-        heading = direction_value (logic.m_jump_last_heading);
+      const Vec3& raw_heading = direction_value (vehicle.orientation ());
+      const plan_displacement_t flat_heading =
+        plan_displacement (raw_heading[0] * u::m, raw_heading[2] * u::m);
+      const direction_t heading =
+        hypot (flat_heading) > 0.01f * u::m
+          ? unit_direction (
+              normalized (Vec3 (raw_heading[0], 0.0f, raw_heading[2])))
+          : logic.m_jump_last_heading;
 
       if (logic.m_jump_airtime > 0.0f * u::s) {
-        Vec3 previous = direction_value (logic.m_jump_last_heading);
-        previous[1] = 0.0f;
-        if (length2 (previous) > 0.0001f) {
-          normalize (previous);
-          const float sine = cross (previous, heading)[1];
-          const float cosine =
-            std::clamp (dot (previous, heading), -1.0f, 1.0f);
-          logic.m_jump_spin += std::atan2 (sine, cosine) * u::rad;
+        const Vec3& raw_prev = direction_value (logic.m_jump_last_heading);
+        const plan_displacement_t flat_prev =
+          plan_displacement (raw_prev[0] * u::m, raw_prev[2] * u::m);
+        if (hypot (flat_prev) > 0.01f * u::m) {
+          const direction_t previous =
+            unit_direction (normalized (Vec3 (raw_prev[0], 0.0f, raw_prev[2])));
+          const proportion_t sine =
+            static_cast<float> (cross (direction_value (previous),
+                                       direction_value (heading))[1]) *
+            proportion[one];
+          const proportion_t cosine =
+            std::clamp (
+              dot (direction_value (previous), direction_value (heading)),
+              -1.0f,
+              1.0f) *
+            proportion[one];
+          logic.m_jump_spin += std::atan2 (sine.numerical_value_in (one),
+                                           cosine.numerical_value_in (one)) *
+                               u::rad;
           logic.m_jump_peak_spin =
             std::max (logic.m_jump_peak_spin, abs (logic.m_jump_spin));
         }
@@ -74,44 +86,52 @@ namespace moppe::game::session_detail {
         logic.m_jump_spin = 0.0f * u::rad;
         logic.m_jump_peak_spin = 0.0f * u::rad;
       }
-      logic.m_jump_last_heading = unit_direction (heading);
+      logic.m_jump_last_heading = heading;
       logic.m_jump_airtime = vehicle.airtime ();
       logic.m_landed_age += elapsed;
     } else {
       if (driving && logic.m_jump_airtime >= 0.75f * u::s) {
         // Degrees as the scoring has always counted them: radians times
         // 180 over pi, in that order.
-        constexpr float pi = 3.14159265f;
+        constexpr radians_t half_turn = 3.14159265f * u::rad;
         const degrees_t spin =
-          radians_value (logic.m_jump_peak_spin) * 180.0f / pi * u::deg;
+          (logic.m_jump_peak_spin / half_turn).numerical_value_in (one) *
+          180.0f * u::deg;
         landed_trick_quarters =
           (int)std::floor ((spin.numerical_value_in (u::deg) + 10.0f) / 90.0f);
 
-        Vec3 horizontal_velocity = velocity_value (vehicle.velocity ());
-        horizontal_velocity[1] = 0.0f;
+        const Vec3& raw_vel = velocity_value (vehicle.velocity ());
+        const speed_t horiz_speed =
+          std::hypot (raw_vel[0], raw_vel[2]) * (u::m / u::s);
         proportion_t alignment = 1.0f * proportion[one];
-        if (length2 (horizontal_velocity) > 1.0f) {
-          normalize (horizontal_velocity);
+        if (horiz_speed > 1.0f * (u::m / u::s)) {
+          const direction_t horiz_dir =
+            unit_direction (Vec3 (raw_vel[0] / speed_value (horiz_speed),
+                                  0.0f,
+                                  raw_vel[2] / speed_value (horiz_speed)));
           alignment =
-            std::abs (dot (horizontal_velocity,
+            std::abs (dot (direction_value (horiz_dir),
                            direction_value (vehicle.orientation ()))) *
             proportion[one];
         }
         clean_stunt_landing =
           impact < 7.0f * (u::m / u::s) && alignment > 0.82f * proportion[one];
 
-        const float airtime = seconds_value (logic.m_jump_airtime);
-        const float air_points = 60.0f * airtime * airtime;
-        const float trick_points =
-          125.0f * landed_trick_quarters * landed_trick_quarters;
+        const seconds_t airtime = logic.m_jump_airtime;
+        const scale_factor_t air_points =
+          (60.0f * seconds_value (airtime) * seconds_value (airtime)) *
+          scale_factor[one];
+        const scale_factor_t trick_points =
+          (125.0f * landed_trick_quarters * landed_trick_quarters) *
+          scale_factor[one];
         const scale_factor_t landing_multiplier =
           (clean_stunt_landing ? 1.5f : 1.0f) * scale_factor[one];
         logic.m_landed_airtime = logic.m_jump_airtime;
         logic.m_landed_spin = spin;
         logic.m_landed_clean = clean_stunt_landing;
         logic.m_landed_points =
-          (int)std::round ((air_points + trick_points) *
-                           landing_multiplier.numerical_value_in (one));
+          (int)std::round (((air_points + trick_points) * landing_multiplier)
+                             .numerical_value_in (one));
         logic.m_score += logic.m_landed_points;
         logic.m_landed_age = 0.0f * u::s;
 
@@ -139,10 +159,9 @@ namespace moppe::game::session_detail {
        (logic.m_wheelie_m > 0.0f * u::m && !vehicle.front_down () &&
         vehicle.airtime () < 0.5f * u::s));
     if (riding_up) {
-      Vec3 ground_speed = velocity_value (vehicle.velocity ());
-      ground_speed[1] = 0.0f;
-      logic.m_wheelie_m +=
-        length (ground_speed) * seconds_value (elapsed) * u::m;
+      const Vec3& vel = velocity_value (vehicle.velocity ());
+      const speed_t ground_speed = std::hypot (vel[0], vel[2]) * (u::m / u::s);
+      logic.m_wheelie_m += ground_speed * elapsed;
       logic.m_wheelie_gap = 0.0f * u::s;
     } else if (logic.m_wheelie_m > 0.0f * u::m) {
       logic.m_wheelie_gap += elapsed;
@@ -165,19 +184,21 @@ namespace moppe::game::session_detail {
     const DisplayColor dust_color = ground.dust_color;
     const DisplayColor clod_color = ground.clod_color;
     // Loose ground gives up its dust; turf and litter hold most of theirs.
-    const auto loose = [&ground] (float count) {
+    const auto loose = [&ground] (scale_factor_t count) {
       return static_cast<int> (
-        std::round (count * ground.dust.numerical_value_in (one)));
+        std::round ((count * ground.dust).numerical_value_in (one)));
     };
     const DisplayColor spray_color (0.85f, 0.92f, 1.0f);
     const direction_t heading = session.subject_heading ();
-    const Vec3& forward = direction_value (heading);
-    const position_t rear_wheel = moppe::position (
-      vehicle_position -
-      forward * (logic.m_doing == Doing::driving (Machine::long_john) ? 0.95f
-                 : pedalled                                           ? 0.55f
-                                                                      : 0.61f) +
-      Vec3 (0, -0.25f, 0));
+    const meters_t rear_offset =
+      (logic.m_doing == Doing::driving (Machine::long_john) ? 0.95f
+       : pedalled                                           ? 0.55f
+                                                            : 0.61f) *
+      u::m;
+    const position_t rear_wheel =
+      subject -
+      quantity_cast<isq::position_vector> (along (heading, rear_offset)) +
+      quantity_cast<isq::position_vector> (displacement (Vec3 (0, -0.25f, 0)));
 
     if (clean_stunt_landing && landed_trick_quarters > 0) {
       Dust::Style trick_flash;
@@ -188,7 +209,7 @@ namespace moppe::game::session_detail {
       trick_flash.spread = 1.2f * one;
       trick_flash.additive = true;
       session.dust ().emit (
-        moppe::position (vehicle_position + Vec3 (0, 0.1f, 0)),
+        moppe::position (position_value (subject) + Vec3 (0, 0.1f, 0)),
         velocity (velocity_value (vehicle.velocity ()) * 0.15f +
                   Vec3 (0, 3, 0)),
         std::min (24, 8 + landed_trick_quarters * 4),
@@ -201,12 +222,14 @@ namespace moppe::game::session_detail {
     // sideways as the tail comes round.
     if (driving && vehicle.grounded () &&
         vehicle.drift_speed () > 6.0f * u::m / u::s) {
-      const float count =
-        std::min (4.0f, speed_value (vehicle.drift_speed ()) * 0.2f);
+      const scale_factor_t count =
+        std::min (4.0f, speed_value (vehicle.drift_speed ()) * 0.2f) *
+        scale_factor[one];
       session.dust ().emit (
         rear_wheel,
         velocity (velocity_value (vehicle.velocity ()) * 0.15f),
-        in_water ? (int)count : loose (count),
+        in_water ? static_cast<int> (count.numerical_value_in (one))
+                 : loose (count),
         in_water ? spray_color : dust_color);
     }
     const speed_t sliding =
@@ -214,9 +237,10 @@ namespace moppe::game::session_detail {
     if (driving && vehicle.grounded () &&
         vehicle.skid () > 0.3f * proportion[one] &&
         sliding > 1.5f * (u::m / u::s)) {
-      const float count =
-        std::min (3.0f, speed_value (sliding) * (pedalled ? 0.25f : 0.15f)) *
-        vehicle.skid ().numerical_value_in (one);
+      const scale_factor_t count =
+        (std::min (3.0f, speed_value (sliding) * (pedalled ? 0.25f : 0.15f)) *
+         vehicle.skid ().numerical_value_in (one)) *
+        scale_factor[one];
       Dust::Style spray;
       spray.size = (pedalled ? 0.22f : 0.35f) * u::m;
       spray.lifetime = 0.8f * u::s;
@@ -227,7 +251,10 @@ namespace moppe::game::session_detail {
         rear_wheel,
         velocity (velocity_value (vehicle.velocity ()) * 0.4f +
                   Vec3 (0, 0.6f, 0)),
-        std::max (1, in_water ? (int)std::round (count) : loose (count)),
+        std::max (1,
+                  in_water ? static_cast<int> (
+                               std::round (count.numerical_value_in (one)))
+                           : loose (count)),
         in_water ? spray_color : dust_color,
         spray);
     }
@@ -269,9 +296,13 @@ namespace moppe::game::session_detail {
         vehicle.thrust () > 0.6f * control_signal[one]) {
       const speed_t speed =
         length (velocity_value (vehicle.velocity ())) * (u::m / u::s);
-      const float slip = vehicle.thrust ().numerical_value_in (one) *
-                         (1.0f - std::min (1.0f, speed_value (speed) / 30.0f));
-      if (slip > 0.15f) {
+      const proportion_t slip =
+        (vehicle.thrust ().numerical_value_in (one) *
+         (1.0f - std::min (1.0f, speed_value (speed) / 30.0f))) *
+        proportion[one];
+      if (slip > 0.15f * proportion[one]) {
+        const scale_factor_t slip_s =
+          slip.numerical_value_in (one) * scale_factor[one];
         Dust::Style roost;
         roost.size = 0.16f * u::m;
         roost.flake = true;
@@ -279,12 +310,14 @@ namespace moppe::game::session_detail {
         roost.downward_acceleration =
           12.0f * isq::acceleration[u::m / pow<2> (u::s)];
         roost.spread = 0.5f * one;
-        session.dust ().emit (rear_wheel,
-                              velocity (forward * (-6.0f - 14.0f * slip) +
-                                        Vec3 (0, 3.5f + 3.0f * slip, 0)),
-                              1 + (int)(slip * 3.0f),
-                              clod_color,
-                              roost);
+        session.dust ().emit (
+          rear_wheel,
+          velocity (direction_value (heading) *
+                      (-6.0f - 14.0f * slip_s.numerical_value_in (one)) +
+                    Vec3 (0, 3.5f + 3.0f * slip_s.numerical_value_in (one), 0)),
+          1 + static_cast<int> (slip_s.numerical_value_in (one) * 3.0f),
+          clod_color,
+          roost);
       }
     }
 
@@ -297,11 +330,13 @@ namespace moppe::game::session_detail {
       const radians_t swing = quantity_cast<isq::angular_measure> (
         1.047f * u::rad * vehicle.boost_drive ());
       const direction_t jet_way = unit_direction (
-        normalized (Vec3 (0, -std::cos (radians_value (swing)), 0) -
-                    forward * std::sin (radians_value (swing))));
-      const Vec3& jet = direction_value (jet_way);
-      const position_t nozzles = moppe::position (
-        vehicle_position - forward * 0.18f + Vec3 (0, -0.04f, 0));
+        normalized (Vec3 (0, -libm::cos (swing), 0) -
+                    direction_value (heading) * libm::sin (swing)));
+      const position_t nozzles =
+        subject -
+        quantity_cast<isq::position_vector> (along (heading, 0.18f * u::m)) +
+        quantity_cast<isq::position_vector> (
+          displacement (Vec3 (0, -0.04f, 0)));
       std::uniform_real_distribution<float> chance (0.0f, 1.0f);
       const auto happens = [&] (per_second_t rate) {
         const probability_t odds (rate * elapsed);
@@ -316,8 +351,10 @@ namespace moppe::game::session_detail {
         ember.spread = 0.35f * one;
         ember.additive = true;
         session.dust ().emit (
-          moppe::position (position_value (nozzles) + jet * 0.4f),
-          velocity (velocity_value (vehicle.velocity ()) * 0.6f + jet * 16.0f),
+          nozzles +
+            quantity_cast<isq::position_vector> (along (jet_way, 0.4f * u::m)),
+          velocity (velocity_value (vehicle.velocity ()) * 0.6f +
+                    direction_value (jet_way) * 16.0f),
           2,
           chance (logic.m_fx_rng) < 0.5f ? DisplayColor (1.0f, 0.62f, 0.20f)
                                          : DisplayColor (1.0f, 0.86f, 0.50f),
@@ -331,15 +368,16 @@ namespace moppe::game::session_detail {
           -1.5f * isq::acceleration[u::m / pow<2> (u::s)];
         smoke.spread = 0.45f * one;
         session.dust ().emit (
-          moppe::position (position_value (nozzles) +
-                           jet *
-                             (2.0f + 2.5f * level.numerical_value_in (one))),
-          velocity (velocity_value (vehicle.velocity ()) * 0.3f + jet * 3.0f),
+          nozzles +
+            quantity_cast<isq::position_vector> (along (
+              jet_way, (2.0f + 2.5f * level.numerical_value_in (one)) * u::m)),
+          velocity (velocity_value (vehicle.velocity ()) * 0.3f +
+                    direction_value (jet_way) * 3.0f),
           1,
           DisplayColor (0.62f, 0.60f, 0.58f),
           smoke);
       }
-      if (vehicle.grounded () && jet[1] < -0.5f &&
+      if (vehicle.grounded () && direction_value (jet_way)[1] < -0.5f &&
           happens (per_second_t (40.0f * level / u::s))) {
         Dust::Style blast;
         blast.size = 0.30f * u::m;
@@ -349,14 +387,13 @@ namespace moppe::game::session_detail {
         blast.spread = 1.4f * one;
         const radians_t around = 6.2831853f * chance (logic.m_fx_rng) * u::rad;
         const direction_t out =
-          unit_direction (Vec3 (std::cos (radians_value (around)),
-                                0,
-                                std::sin (radians_value (around))));
+          unit_direction (Vec3 (libm::cos (around), 0.0f, libm::sin (around)));
         session.dust ().emit (
           moppe::position (position_value (nozzles) + Vec3 (0, -0.4f, 0)),
           velocity (direction_value (out) * 7.0f + Vec3 (0, 1.5f, 0)),
-          in_water ? 3 : std::max (1, loose (3.0f)),
-          in_water ? spray_color : dust_color);
+          in_water ? 3 : std::max (1, loose (3.0f * scale_factor[one])),
+          in_water ? spray_color : dust_color,
+          blast);
       }
     }
 
@@ -374,8 +411,10 @@ namespace moppe::game::session_detail {
           -2.5f * isq::acceleration[u::m / pow<2> (u::s)];
         smoke.spread = 0.25f * one;
         session.dust ().emit (
-          moppe::position (vehicle_position - forward * 1.2f +
-                           Vec3 (0, -0.4f, 0)),
+          subject -
+            quantity_cast<isq::position_vector> (along (heading, 1.2f * u::m)) +
+            quantity_cast<isq::position_vector> (
+              displacement (Vec3 (0, -0.4f, 0))),
           velocity (velocity_value (vehicle.velocity ()) * 0.25f),
           1,
           DisplayColor (0.45f, 0.45f, 0.48f),
@@ -388,7 +427,7 @@ namespace moppe::game::session_detail {
         length (velocity_value (vehicle.velocity ())) * (u::m / u::s) >
           15.0f * (u::m / u::s))
       session.dust ().emit (
-        moppe::position (vehicle_position + Vec3 (0, -0.2f, 0)),
+        moppe::position (position_value (subject) + Vec3 (0, -0.2f, 0)),
         velocity (velocity_value (vehicle.velocity ()) * 0.3f),
         3,
         spray_color);
@@ -399,9 +438,9 @@ namespace moppe::game::session_detail {
       logic.m_shake = std::min (0.28f, 0.010f * speed_value (impact)) * u::deg;
       logic.m_shake_time = 0.0f * u::s;
       session.dust ().emit (
-        moppe::position (vehicle_position + Vec3 (0, -0.25f, 0)),
+        moppe::position (position_value (subject) + Vec3 (0, -0.25f, 0)),
         velocity (velocity_value (vehicle.velocity ()) * 0.2f),
-        in_water ? 12 : loose (12.0f),
+        in_water ? 12 : loose (12.0f * scale_factor[one]),
         in_water ? spray_color : dust_color);
       if (!in_water) {
         Dust::Style burst;
@@ -412,7 +451,7 @@ namespace moppe::game::session_detail {
           10.0f * isq::acceleration[u::m / pow<2> (u::s)];
         burst.spread = 1.4f * one;
         session.dust ().emit (
-          moppe::position (vehicle_position + Vec3 (0, -0.2f, 0)),
+          moppe::position (position_value (subject) + Vec3 (0, -0.2f, 0)),
           velocity (velocity_value (vehicle.velocity ()) * 0.15f +
                     Vec3 (0, 2.0f + 0.15f * speed_value (impact), 0)),
           (int)std::min (10.0f, speed_value (impact) * 0.5f),
@@ -446,9 +485,9 @@ namespace moppe::game::session_detail {
 
         // Respawn where you crashed, upright on the ground.
         const meters_t ground = ground_at (surface, subject);
-        vehicle.reset (Vec3 (vehicle_position[0],
-                             meters_value (ground) + (pedalled ? 0.5f : 1.2f),
-                             vehicle_position[2]));
+        const position_t respawn =
+          at_height (plan (subject), ground + (pedalled ? 0.5f : 1.2f) * u::m);
+        vehicle.reset (position_value (respawn));
         logic.m_health = 100.0f * health[one];
         logic.m_shake = 1.0f * u::deg;
         logic.m_shake_time = 0.0f * u::s;

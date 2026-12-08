@@ -102,12 +102,15 @@ namespace moppe::game {
     case Doing::Way::passenger: {
       // From the seat, or from behind as the machine's driver is seen.
       const SeatView& view = machine_kind (m_logic.m_doing.machine).view;
-      const Vec3& seat = position_value (m_logic.m_seat_position);
-      rig.eye =
-        moppe::position (seat + direction_value (m_logic.m_seat_up) * 0.78f +
-                         direction_value (m_logic.m_seat_heading) * 0.08f);
+      const position_t seat = m_logic.m_seat_position;
+      rig.eye = seat +
+                quantity_cast<isq::position_vector> (
+                  along (m_logic.m_seat_up, 0.78f * u::m)) +
+                quantity_cast<isq::position_vector> (
+                  along (m_logic.m_seat_heading, 0.08f * u::m));
       rig.ahead = m_logic.m_seat_heading;
-      rig.pivot = moppe::position (seat + Vec3 (0, 0.5f, 0));
+      rig.pivot = seat + quantity_cast<isq::position_vector> (
+                           displacement (Vec3 (0, 0.5f, 0)));
       rig.velocity = m_logic.m_seat_velocity;
       rig.distance = view.distance;
       rig.nearest = view.nearest;
@@ -117,12 +120,15 @@ namespace moppe::game {
     case Doing::Way::bus: {
       // From the front seat, a sitter's head over it, looking out
       // through the windscreen; or from well behind and above the bus.
-      const Vec3& seat = position_value (m_logic.m_seat_position);
-      const Vec3& up = direction_value (m_logic.m_seat_up);
-      rig.eye = moppe::position (
-        seat + up * 0.8f + direction_value (m_logic.m_seat_heading) * 0.1f);
+      const position_t seat = m_logic.m_seat_position;
+      const direction_t up = m_logic.m_seat_up;
+      rig.eye = seat +
+                quantity_cast<isq::position_vector> (along (up, 0.8f * u::m)) +
+                quantity_cast<isq::position_vector> (
+                  along (m_logic.m_seat_heading, 0.1f * u::m));
       rig.ahead = m_logic.m_seat_heading;
-      rig.pivot = moppe::position (seat + up * 1.3f);
+      rig.pivot =
+        seat + quantity_cast<isq::position_vector> (along (up, 1.3f * u::m));
       rig.velocity = m_logic.m_seat_velocity;
       rig.distance = 15.0f * u::m;
       rig.nearest = 7.0f * u::m;
@@ -132,15 +138,17 @@ namespace moppe::game {
     case Doing::Way::driving: {
       const Machine machine = m_logic.m_doing.machine;
       const SeatView& view = machine_kind (machine).view;
-      const Vec3& eye = displacement_value (view.eye);
+      const displacement_t eye = view.eye;
       visit (m_fleet, machine, [&] (Machine, const Drivable auto& b) {
-        rig.eye = moppe::position (position_value (seat_of (b)) +
-                                   direction_value (b.up ()) * eye[1] +
-                                   direction_value (b.forward ()) * eye[2]);
+        rig.eye =
+          seat_of (b) +
+          quantity_cast<isq::position_vector> (along (b.up (), y_of (eye))) +
+          quantity_cast<isq::position_vector> (
+            along (b.forward (), z_of (eye)));
         rig.ahead = b.forward ();
         rig.pivot =
-          moppe::position (position_value (b.position ()) +
-                           Vec3 (0, meters_value (view.pivot_height), 0));
+          b.position () + quantity_cast<isq::position_vector> (displacement (
+                            0.0f * u::m, view.pivot_height, 0.0f * u::m));
         rig.velocity = b.velocity ();
       });
       rig.distance = view.distance;
@@ -149,10 +157,15 @@ namespace moppe::game {
       if (machine != Machine::helicopter)
         break;
       // Behind the way it heads, level, whatever its nose is doing.
-      Vec3 ahead = direction_value (rig.ahead);
-      ahead[1] = 0.0f;
-      rig.ahead = unit_direction (length2 (ahead) > 1e-6f ? normalized (ahead)
-                                                          : Vec3 (0, 0, 1));
+      const plan_displacement_t flat =
+        plan_displacement (direction_value (rig.ahead)[0] * u::m,
+                           direction_value (rig.ahead)[2] * u::m);
+      rig.ahead =
+        hypot (flat) > 1e-3f * u::m
+          ? unit_direction (normalized (Vec3 (direction_value (rig.ahead)[0],
+                                              0.0f,
+                                              direction_value (rig.ahead)[2])))
+          : unit_direction (Vec3 (0, 0, 1));
       // Further off and lower, to see what hangs under it too.
       if (m_logic.m_sling.hooked) {
         rig.pivot = moppe::position (
@@ -199,34 +212,38 @@ namespace moppe::game {
         }
       }
       const direction_t up = unit_direction (Vec3 (0, 1, 0));
-      Vec3 look = Quaternion::rotate (
-        direction_value (gaze), direction_value (up), -m_logic.m_look_yaw);
-      Vec3 right = cross (look, direction_value (up));
-      if (length2 (right) > 1e-6f) {
-        normalize (right);
-        look =
-          Quaternion::rotate (look, right, radians_t (m_logic.m_look_pitch));
+      direction_t look = unit_direction (Quaternion::rotate (
+        direction_value (gaze), direction_value (up), -m_logic.m_look_yaw));
+      const displacement_t right_raw =
+        displacement (cross (direction_value (look), direction_value (up)));
+      if (right_raw.magnitude () > 1e-3f * u::m) {
+        const direction_t right = direction_of (right_raw);
+        look = unit_direction (
+          Quaternion::rotate (direction_value (look),
+                              direction_value (right),
+                              radians_t (m_logic.m_look_pitch)));
       }
-      Vec3& eye = position_value (m_logic.m_fp_eye);
       // Carry the eye with the machine's travel so speed does not drag it
       // behind the rider's head; absorb vertical suspension chatter more
       // softly than horizontal motion.
       if (m_logic.m_doing.way == Doing::Way::driving) {
-        eye += velocity_value (rig.velocity) *
-               static_cast<float> (dt.numerical_value_in (u::s));
+        m_logic.m_fp_eye +=
+          quantity_cast<isq::position_vector> (rig.velocity * dt);
         const blend_weight_t horiz = smoothing_alpha (30.0f / u::s, dt);
         const blend_weight_t vert = smoothing_alpha (10.0f / u::s, dt);
         const displacement_t delta = rig.eye - m_logic.m_fp_eye;
-        eye[0] +=
-          displacement_value (delta)[0] * horiz.numerical_value_in (one);
-        eye[1] += displacement_value (delta)[1] * vert.numerical_value_in (one);
-        eye[2] +=
-          displacement_value (delta)[2] * horiz.numerical_value_in (one);
+        m_logic.m_fp_eye += quantity_cast<isq::position_vector> (
+          displacement (x_of (delta) * horiz.numerical_value_in (one),
+                        y_of (delta) * vert.numerical_value_in (one),
+                        z_of (delta) * horiz.numerical_value_in (one)));
       } else {
-        eye += (position_value (rig.eye) - eye) *
-               smoothing_alpha (25.0f / u::s, dt).numerical_value_in (one);
+        const displacement_t delta = rig.eye - m_logic.m_fp_eye;
+        m_logic.m_fp_eye += quantity_cast<isq::position_vector> (
+          delta * smoothing_alpha (25.0f / u::s, dt).numerical_value_in (one));
       }
-      m_camera.place (m_logic.m_fp_eye, moppe::position (eye + look * 10.0f));
+      m_camera.place (m_logic.m_fp_eye,
+                      m_logic.m_fp_eye + quantity_cast<isq::position_vector> (
+                                           along (look, 10.0f * u::m)));
       return;
     }
     // Looking up swings the camera down behind the subject, below its
@@ -238,21 +255,29 @@ namespace moppe::game {
       radians_t (base - m_logic.m_look_pitch), -0.75f * u::rad, 1.35f * u::rad);
     m_logic.m_look_pitch = inclination_t (base - raised);
     // Behind the subject, or before it facing back.
-    const float flip = m_logic.m_cam_mode == CAM_FRONT ? -1.0f : 1.0f;
+    const scale_factor_t flip =
+      (m_logic.m_cam_mode == CAM_FRONT ? -1.0f : 1.0f) * scale_factor[one];
     m_camera.frame (rig.elevation, rig.distance, rig.nearest);
     m_camera.aim (m_logic.m_look_yaw, raised - base);
     m_camera.update (rig.pivot,
-                     unit_direction (direction_value (rig.ahead) * flip),
+                     unit_direction (direction_value (rig.ahead) *
+                                     flip.numerical_value_in (one)),
                      rig.velocity,
                      dt);
     m_camera.limit (surface, dt);
-    const Vec3& pivot = position_value (rig.pivot);
-    const Vec2& period = plan_value (m_room_period);
+    const plan_position_t pivot = plan (rig.pivot);
+    const plan_extent_t period = m_room_period;
     for (ChaseCamera::Room room : m_rooms) {
-      position_value (room.centre)[0] += terrain::whole_periods (
-        pivot[0] - position_value (room.centre)[0], period.x ());
-      position_value (room.centre)[2] += terrain::whole_periods (
-        pivot[2] - position_value (room.centre)[2], period.z ());
+      const meters_t sx = terrain::whole_periods (
+                            meters_value (x_of (pivot) - x_of (room.centre)),
+                            plan_value (period).x ()) *
+                          u::m;
+      const meters_t sz = terrain::whole_periods (
+                            meters_value (z_of (pivot) - z_of (room.centre)),
+                            plan_value (period).z ()) *
+                          u::m;
+      room.centre += quantity_cast<isq::position_vector> (
+        displacement (sx, 0.0f * u::m, sz));
       m_camera.confine (room);
     }
   }

@@ -13,13 +13,20 @@ namespace moppe {
         for (int x = 0; x < N; ++x) {
           // The texel's centre on the disc, in radii from its middle, and
           // how far it is in from the rim.
-          const float dx = (x + 0.5f) / N * 2 - 1;
-          const float dy = (y + 0.5f) / N * 2 - 1;
-          const float inside =
-            std::max (0.0f, 1.0f - std::sqrt (dx * dx + dy * dy));
+          const scale_factor_t dx =
+            ((x + 0.5f) / N * 2.0f - 1.0f) * scale_factor[one];
+          const scale_factor_t dy =
+            ((y + 0.5f) / N * 2.0f - 1.0f) * scale_factor[one];
+          const proportion_t inside =
+            std::max (0.0f,
+                      1.0f - std::hypot (dx.numerical_value_in (one),
+                                         dy.numerical_value_in (one))) *
+            proportion[one];
           // The disc's cover there, under a smooth shoulder.
           const proportion_t cover =
-            inside * inside * (3.0f - 2.0f * inside) * proportion[one];
+            (inside.numerical_value_in (one) * inside.numerical_value_in (one) *
+             (3.0f - 2.0f * inside.numerical_value_in (one))) *
+            proportion[one];
 
           unsigned char* px = &img[(y * N + x) * 4];
           px[0] = px[1] = px[2] = 255;
