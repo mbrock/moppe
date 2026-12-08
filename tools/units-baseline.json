@@ -50,12 +50,12 @@
       "escapes": 1926
     },
     "HUD & map": {
-      "share": 87.5,
+      "share": 88.3,
       "files": 10,
-      "typed": 1514,
-      "raw_float": 198,
-      "raw_vector": 18,
-      "escapes": 454
+      "typed": 1531,
+      "raw_float": 190,
+      "raw_vector": 12,
+      "escapes": 452
     },
     "Places & camp": {
       "share": 94.4,

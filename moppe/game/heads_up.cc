@@ -25,25 +25,26 @@ namespace moppe::game {
   namespace {
     // Where the other player is: on foot, in the air, or in the machine
     // they drive, and, `over_driver`, as high over it as they sit.
-    Vec3 whereabouts (const CompanionSnapshot& theirs, bool over_driver) {
+    position_t whereabouts (const CompanionSnapshot& theirs, bool over_driver) {
       if (theirs.walker)
-        return position_value (theirs.walker->position);
+        return theirs.walker->position;
       if (theirs.pogo)
-        return position_value (theirs.pogo->position);
+        return theirs.pogo->position;
       if (theirs.parachute)
-        return position_value (theirs.parachute->position);
+        return theirs.parachute->position;
       if (theirs.glider)
-        return position_value (theirs.glider->position);
+        return theirs.glider->position;
       const Machine machine =
         driven_machine (theirs.mode).value_or (Machine::bike);
-      const Vec3 at =
-        visit (theirs.fleet, machine, [] (Machine, const auto& pose) -> Vec3 {
-          return position_value (pose.position);
+      const position_t at = visit (
+        theirs.fleet, machine, [] (Machine, const auto& pose) -> position_t {
+          return pose.position;
         });
       if (!over_driver)
         return at;
       return at +
-             Vec3 (0, meters_value (machine_kind (machine).driver_mark), 0);
+             quantity_cast<isq::position_vector> (displacement (
+               0.0f * u::m, machine_kind (machine).driver_mark, 0.0f * u::m));
     }
 
     direction_t whereabouts_heading (const CompanionSnapshot& theirs) {
@@ -225,19 +226,43 @@ namespace moppe::game {
       case Verb::water_cannon:
         return { "Water cannon", "Water cannon" };
       case Verb::toggle_lights: {
+        const FleetEquip& equip = w.session.logic ().m_equip;
         bool on = false;
-        if (a.machine == Machine::fire_truck && w.fire_truck)
-          on = w.fire_truck->lights_on;
-        else if (a.machine == Machine::harvester && w.harvester)
-          on = w.harvester->lights_on;
-        else if (a.machine == Machine::rally_car && w.rally_car)
-          on = w.rally_car->lights_on;
-        else if (a.machine == Machine::garbage_truck)
-          on = w.session.logic ().m_equip.garbage_truck.lights_on;
-        else if (a.machine == Machine::timber_truck)
-          on = w.session.logic ().m_equip.timber_truck.lights_on;
-        else if (a.machine == Machine::police_car)
-          on = w.session.logic ().m_equip.police_car.lights_on;
+        switch (a.machine) {
+        case Machine::fire_truck:
+          on =
+            w.fire_truck ? w.fire_truck->lights_on : equip.fire_truck.lights_on;
+          break;
+        case Machine::harvester:
+          on = w.harvester ? w.harvester->lights_on : equip.harvester.lights_on;
+          break;
+        case Machine::rally_car:
+          on = w.rally_car ? w.rally_car->lights_on : equip.rally_car.lights_on;
+          break;
+        case Machine::garbage_truck:
+          on = equip.garbage_truck.lights_on;
+          break;
+        case Machine::timber_truck:
+          on = equip.timber_truck.lights_on;
+          break;
+        case Machine::plane:
+          on = equip.plane.lights_on;
+          break;
+        case Machine::monster_truck:
+          on = equip.monster_truck.lights_on;
+          break;
+        case Machine::ice_cream_truck:
+          on = equip.ice_cream_truck.lights_on;
+          break;
+        case Machine::ufo:
+          on = equip.ufo.lights_on;
+          break;
+        case Machine::police_car:
+          on = equip.police_car.lights_on;
+          break;
+        default:
+          break;
+        }
         return same (on ? "Lights off" : "Lights on");
       }
       case Verb::harvester_cut:
@@ -591,6 +616,17 @@ namespace moppe::game {
       case Verb::harvester_load:
       case Verb::harvester_drop:
       case Verb::rally_turbo:
+      case Verb::garbage_compact:
+      case Verb::timber_crane:
+      case Verb::x_wing_fire:
+      case Verb::x_wing_foils:
+      case Verb::plane_smoke:
+      case Verb::monster_nitro:
+      case Verb::ice_cream_party:
+      case Verb::ufo_beam:
+      case Verb::shuttle_burn:
+      case Verb::shuttle_bay:
+      case Verb::police_beacons:
       case Verb::deploy_bucket:
       case Verb::drop_water:
       case Verb::stow_bucket:
@@ -926,8 +962,9 @@ namespace moppe::game {
     const FrameCamera& camera = frame.camera;
     // The way to it from the eye, in the camera's frame below: the
     // projection's local arithmetic, in metres.
-    const Vec3 to = position_value (at) - position_value (camera.position);
-    const meters_t metres = length (to) * u::m;
+    const displacement_t to =
+      quantity_cast<isq::displacement> (at - camera.position);
+    const meters_t metres = to.magnitude ();
     // Fading in past `near`, and out again toward `vanish`, if set.
     constexpr magnitude_t none = 0.0f * one, all = 1.0f * one;
     const opacity_t shown =
@@ -940,11 +977,15 @@ namespace moppe::game {
       opacity[one];
     if (shown <= 0.0f * opacity[one])
       return;
-    const float across = dot (to, direction_value (camera.right));
-    const float above = dot (to, direction_value (camera.up));
-    const float ahead = dot (to, direction_value (camera.frame_forward));
-    const float half =
-      std::tan (0.5f * camera.field_of_view.numerical_value_in (u::rad));
+    const meters_t across =
+      dot (displacement_value (to), direction_value (camera.right)) * u::m;
+    const meters_t above =
+      dot (displacement_value (to), direction_value (camera.up)) * u::m;
+    const meters_t ahead =
+      dot (displacement_value (to), direction_value (camera.frame_forward)) *
+      u::m;
+    const scale_factor_t half =
+      tan (0.5f * camera.field_of_view) * scale_factor[one];
     HudState::Waymark mark;
     mark.name = name;
     mark.who = who;
@@ -953,27 +994,26 @@ namespace moppe::game {
     mark.alpha = shown;
     mark.colour = tint;
     // Where it falls in the frame, -1..1 across and up.
-    const float x =
-      ahead > 0.1f
-        ? across / (ahead * half * camera.aspect.numerical_value_in (one))
-        : 0.0f;
-    const float y = ahead > 0.1f ? above / (ahead * half) : 0.0f;
-    constexpr radians_t down = -1.5707963f * u::rad;
-    if (ahead > 0.1f && std::fabs (x) < 0.86f && std::fabs (y) < 0.80f) {
+    const meters_t frustum_y = ahead * half.numerical_value_in (one);
+    const meters_t frustum_x =
+      frustum_y * camera.aspect.numerical_value_in (one);
+    const magnitude_t x = ahead > 0.1f * u::m ? across / frustum_x : 0.0f * one;
+    const magnitude_t y = ahead > 0.1f * u::m ? above / frustum_y : 0.0f * one;
+    constexpr radians_t down = -0.5f * PI * u::rad;
+    if (ahead > 0.1f * u::m && abs (x) < 0.86f * one && abs (y) < 0.80f * one) {
       // In view: a small arrow over it, pointing down at it.
       mark.in_view = true;
-      mark.x = (0.5f + 0.5f * x) * width;
-      mark.y = (0.5f - 0.5f * y) * height - 12.0f * u::pt;
+      mark.x = (0.5f + 0.5f * scalar_value (x)) * width;
+      mark.y = (0.5f - 0.5f * scalar_value (y)) * height - 12.0f * u::pt;
       mark.angle = down;
     } else {
       // Out of view: at the edge, toward where turning would find it.
-      radians_t angle = std::atan2 (above, across) * u::rad;
-      if (std::fabs (across) + std::fabs (above) < 1e-3f)
+      radians_t angle = libm::atan2 (above, across);
+      if (abs (across) + abs (above) < 1e-3f * u::m)
         angle = down;
       mark.angle = angle;
-      mark.x = 0.5f * width + 0.43f * width * std::cos (radians_value (angle));
-      mark.y =
-        0.5f * height - 0.40f * height * std::sin (radians_value (angle));
+      mark.x = 0.5f * width + 0.43f * width * libm::cos (angle);
+      mark.y = 0.5f * height - 0.40f * height * libm::sin (angle);
     }
     state.waymarks[state.waymark_count++] = mark;
   }
@@ -994,7 +1034,7 @@ namespace moppe::game {
           sharing_ride_with (logic, my_id, peer, *peer.snapshot))
         continue;
       const CompanionSnapshot& theirs = *peer.snapshot;
-      const Vec3 at = whereabouts (theirs, true);
+      const position_t at = whereabouts (theirs, true);
       // Vivid jacket colour so even young players spot a companion at a glance.
       const DisplayColor jacket = mix_display (
         jacket_colour (peer.outfit, pale), pale, 0.12f * blend_weight[one]);
@@ -1005,7 +1045,8 @@ namespace moppe::game {
                    height,
                    single_peer ? "companion" : outfit_name (peer.outfit),
                    HudState::Waymark::companion (i),
-                   position (at + Vec3 (0, 2.0f, 0)),
+                   at + quantity_cast<isq::position_vector> (
+                          displacement (0.0f * u::m, 2.0f * u::m, 0.0f * u::m)),
                    4.0f * u::m,
                    10.0f * u::m,
                    jacket);
@@ -1017,7 +1058,8 @@ namespace moppe::game {
     // The nearest named place, while it is near but not yet reached.
     {
       const terrain::RoadNetwork& roads = w.world.roads ();
-      const Vec3 here = position_value (frame.hud.subject_position);
+      const plan_position_t here = plan (frame.hud.subject_position);
+      const plan_extent_t period = map.period ();
       const char* name = nullptr;
       meters_t nearest = place_waymark;
       plan_position_t found = plan_position (0.0f, 0.0f);
@@ -1028,15 +1070,18 @@ namespace moppe::game {
         if (place.kind == terrain::RoadPlace::Kind::Trailhead)
           continue;
         const plan_position_t& at = place.at;
-        const float dx = terrain::minimum_image_delta (
-          plan_value (at).x () - here[0], plan_value (map.period ()).x ());
-        const float dz = terrain::minimum_image_delta (
-          plan_value (at).z () - here[2], plan_value (map.period ()).z ());
-        if (const meters_t metres = std::hypot (dx, dz) * u::m;
-            metres < nearest) {
+        const meters_t dx =
+          terrain::minimum_image_delta (meters_value (x_of (at) - x_of (here)),
+                                        meters_value (x_of (period))) *
+          u::m;
+        const meters_t dz =
+          terrain::minimum_image_delta (meters_value (z_of (at) - z_of (here)),
+                                        meters_value (z_of (period))) *
+          u::m;
+        if (const meters_t metres = libm::hypot (dx, dz); metres < nearest) {
           nearest = metres;
           name = w.place_names[p].c_str ();
-          found = plan_position (here[0] + dx, here[2] + dz);
+          found = plan_position (x_of (here) + dx, z_of (here) + dz);
         }
       }
       if (name)
@@ -1339,140 +1384,109 @@ namespace moppe::game {
           sharing_ride_with (logic, my_id, peer, *peer.snapshot))
         continue;
       const CompanionSnapshot& theirs = *peer.snapshot;
-      const Vec3 at = whereabouts (theirs, false);
+      const position_t at = whereabouts (theirs, false);
       marks.push_back (
         { .kind = Mark::Kind::Companion,
-          .position = on_map (position (at)),
+          .position = on_map (at),
           .heading = whereabouts_heading (theirs),
           .colour = jacket_colour (peer.outfit, dark),
           .name = single_peer ? "companion" : outfit_name (peer.outfit) });
     }
-    const auto add_vehicle = [&] (Mark::Kind kind,
-                                  const position_t& pos,
-                                  DisplayColor colour,
-                                  const char* name) {
-      marks.push_back ({ .kind = kind,
-                         .position = on_map (pos),
-                         .colour = colour,
-                         .name = name,
-                         .at_depot = parked_at_depot (pos) });
+    struct MachineMark {
+      Machine machine;
+      Mark::Kind kind;
+      DisplayColor colour;
+      const char* name;
     };
-    if (mode != Doing::driving (Machine::bike) && !w.session.can_drop_bike ())
-      add_vehicle (
-        Mark::Kind::Bike, w.session.bike ().position (), dark, "bike");
-    if (mode != Doing::driving (Machine::jeep) && !w.session.jeep_in_pickup ())
-      add_vehicle (
-        Mark::Kind::Jeep, w.session.jeep ().position (), dark, "jeep");
-    if (mode != Doing::driving (Machine::tractor))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.tractor ().position (),
-                   DisplayColor (0.70f, 0.12f, 0.08f),
-                   "tractor");
-    if (mode != Doing::driving (Machine::caddy))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.caddy ().position (),
-                   DisplayColor (0.22f, 0.50f, 0.45f),
-                   "Caddy");
-    if (mode != Doing::driving (Machine::mountain_bike))
-      add_vehicle (Mark::Kind::Bike,
-                   w.session.mountain_bike ().position (),
-                   DisplayColor (0.06f, 0.30f, 0.22f),
-                   "mountainbike");
-    if (mode != Doing::driving (Machine::long_john))
-      add_vehicle (Mark::Kind::Bike,
-                   w.session.long_john ().position (),
-                   DisplayColor (0.58f, 0.575f, 0.57f),
-                   "Long John");
-    if (mode != Doing::driving (Machine::helicopter))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.helicopter ().position (),
-                   DisplayColor (0.20f, 0.30f, 0.20f),
-                   "helicopter");
-    if (mode != Doing::driving (Machine::boat))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.boat ().position (),
-                   DisplayColor (0.62f, 0.48f, 0.30f),
-                   "boat");
-    if (mode != Doing::driving (Machine::jet_ski))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.jet_ski ().position (),
-                   DisplayColor (0.04f, 0.56f, 0.58f),
-                   "jet ski");
-    if (mode != Doing::driving (Machine::snowmobile))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.fleet ().snowmobile.position (),
-                   DisplayColor (0.82f, 0.27f, 0.09f),
-                   "snowmobile");
-    if (mode != Doing::driving (Machine::fire_truck))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.fleet ().fire_truck.position (),
-                   DisplayColor (0.86f, 0.11f, 0.09f),
-                   "fire truck");
-    if (mode != Doing::driving (Machine::pickup))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.fleet ().pickup.position (),
-                   DisplayColor (0.10f, 0.36f, 0.78f),
-                   "pickup");
-    if (mode != Doing::driving (Machine::harvester))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.fleet ().harvester.position (),
-                   DisplayColor (0.94f, 0.72f, 0.08f),
-                   "forest machine");
-    if (mode != Doing::driving (Machine::rally_car))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.fleet ().rally_car.position (),
-                   DisplayColor (0.08f, 0.30f, 0.82f),
-                   "rally car");
-    if (mode != Doing::driving (Machine::police_car))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.fleet ().police_car.position (),
-                   DisplayColor (0.10f, 0.26f, 0.78f),
-                   "police car");
-    if (mode != Doing::driving (Machine::garbage_truck))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.fleet ().garbage_truck.position (),
-                   DisplayColor (0.14f, 0.56f, 0.24f),
-                   "garbage truck");
-    if (mode != Doing::driving (Machine::timber_truck))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.fleet ().timber_truck.position (),
-                   DisplayColor (0.14f, 0.30f, 0.58f),
-                   "timber truck");
-    if (mode != Doing::driving (Machine::x_wing))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.fleet ().x_wing.position (),
-                   DisplayColor (0.86f, 0.14f, 0.14f),
-                   "Lego X-Wing");
-    if (mode != Doing::driving (Machine::plane))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.fleet ().plane.position (),
-                   DisplayColor (0.94f, 0.24f, 0.18f),
-                   "plane");
-    if (mode != Doing::driving (Machine::monster_truck))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.fleet ().monster_truck.position (),
-                   DisplayColor (0.58f, 0.18f, 0.88f),
-                   "monster truck");
-    if (mode != Doing::driving (Machine::ice_cream_truck))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.fleet ().ice_cream_truck.position (),
-                   DisplayColor (0.96f, 0.44f, 0.64f),
-                   "ice cream truck");
-    if (mode != Doing::driving (Machine::spaceship))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.fleet ().spaceship.position (),
-                   DisplayColor (0.95f, 0.53f, 0.18f),
-                   "survey shuttle");
-    if (mode != Doing::driving (Machine::ufo))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.fleet ().ufo.position (),
-                   DisplayColor (0.14f, 0.92f, 0.82f),
-                   "UFO");
-    if (mode != Doing::driving (Machine::nasa_shuttle))
-      add_vehicle (Mark::Kind::Jeep,
-                   w.session.fleet ().nasa_shuttle.position (),
-                   DisplayColor (0.10f, 0.34f, 0.78f),
-                   "NASA Space Shuttle");
+    const std::array<MachineMark, machine_count> machine_marks { {
+      { Machine::bike, Mark::Kind::Bike, dark, "bike" },
+      { Machine::jeep, Mark::Kind::Jeep, dark, "jeep" },
+      { Machine::tractor,
+        Mark::Kind::Jeep,
+        { 0.70f, 0.12f, 0.08f },
+        "tractor" },
+      { Machine::caddy, Mark::Kind::Jeep, { 0.22f, 0.50f, 0.45f }, "Caddy" },
+      { Machine::mountain_bike,
+        Mark::Kind::Bike,
+        { 0.06f, 0.30f, 0.22f },
+        "mountainbike" },
+      { Machine::long_john,
+        Mark::Kind::Bike,
+        { 0.58f, 0.575f, 0.57f },
+        "Long John" },
+      { Machine::helicopter,
+        Mark::Kind::Jeep,
+        { 0.20f, 0.30f, 0.20f },
+        "helicopter" },
+      { Machine::boat, Mark::Kind::Jeep, { 0.62f, 0.48f, 0.30f }, "boat" },
+      { Machine::jet_ski,
+        Mark::Kind::Jeep,
+        { 0.04f, 0.56f, 0.58f },
+        "jet ski" },
+      { Machine::snowmobile,
+        Mark::Kind::Jeep,
+        { 0.82f, 0.27f, 0.09f },
+        "snowmobile" },
+      { Machine::fire_truck,
+        Mark::Kind::Jeep,
+        { 0.86f, 0.11f, 0.09f },
+        "fire truck" },
+      { Machine::pickup, Mark::Kind::Jeep, { 0.10f, 0.36f, 0.78f }, "pickup" },
+      { Machine::harvester,
+        Mark::Kind::Jeep,
+        { 0.94f, 0.72f, 0.08f },
+        "forest machine" },
+      { Machine::rally_car,
+        Mark::Kind::Jeep,
+        { 0.08f, 0.30f, 0.82f },
+        "rally car" },
+      { Machine::police_car,
+        Mark::Kind::Jeep,
+        { 0.10f, 0.26f, 0.78f },
+        "police car" },
+      { Machine::garbage_truck,
+        Mark::Kind::Jeep,
+        { 0.14f, 0.56f, 0.24f },
+        "garbage truck" },
+      { Machine::timber_truck,
+        Mark::Kind::Jeep,
+        { 0.14f, 0.30f, 0.58f },
+        "timber truck" },
+      { Machine::x_wing,
+        Mark::Kind::Jeep,
+        { 0.86f, 0.14f, 0.14f },
+        "Lego X-Wing" },
+      { Machine::plane, Mark::Kind::Jeep, { 0.94f, 0.24f, 0.18f }, "plane" },
+      { Machine::monster_truck,
+        Mark::Kind::Jeep,
+        { 0.58f, 0.18f, 0.88f },
+        "monster truck" },
+      { Machine::ice_cream_truck,
+        Mark::Kind::Jeep,
+        { 0.96f, 0.44f, 0.64f },
+        "ice cream truck" },
+      { Machine::spaceship,
+        Mark::Kind::Jeep,
+        { 0.95f, 0.53f, 0.18f },
+        "survey shuttle" },
+      { Machine::ufo, Mark::Kind::Jeep, { 0.14f, 0.92f, 0.82f }, "UFO" },
+      { Machine::nasa_shuttle,
+        Mark::Kind::Jeep,
+        { 0.10f, 0.34f, 0.78f },
+        "NASA Space Shuttle" },
+    } };
+    for (const MachineMark& entry : machine_marks) {
+      if (driven_machine (mode) == entry.machine ||
+          (entry.machine == Machine::bike && w.session.can_drop_bike ()) ||
+          (entry.machine == Machine::jeep && w.session.jeep_in_pickup ()))
+        continue;
+      const position_t pos = w.session.machine_body (entry.machine).position;
+      marks.push_back ({ .kind = entry.kind,
+                         .position = on_map (pos),
+                         .colour = entry.colour,
+                         .name = entry.name,
+                         .at_depot = parked_at_depot (pos) });
+    }
     const Camp& camp = w.session.logic ().m_camp;
     if (camp.hung || camp.fire)
       marks.push_back (
