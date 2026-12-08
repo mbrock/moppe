@@ -60,6 +60,10 @@ bridge between them: concrete enough to start, honest about cost.
   maps between domains, receiver forests carrying their topological
   order, and discovered domains (bodies, reaches) as first-class
   index sets with bundles over them.
+- [RFC-016](rfc-016-convivial-route-networks.md) — Convivial centers and
+  multi-tier route networks: Kohr's federation of reasons to stop,
+  Alexandrian co-evolution of centers and ways, adaptive-conductance road
+  hierarchies, and mountain active-walker trail webs scaled to 80–160 km.
 
 ## Suggested sequencing
 
