@@ -8,19 +8,18 @@
 
 namespace moppe::game::pickup_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body {
-    "pickup", 0u, 4330u, 0u, 5880u, false
-  };
-  inline constexpr model_mesh::Mesh column { "pickup", 4330u, 20u,
-                                             5880u,    36u,   false };
-  inline constexpr model_mesh::Mesh glass { "pickup", 4350u, 112u,
-                                            5916u,    72u,   false };
-  inline constexpr model_mesh::Mesh seats { "pickup", 4462u, 394u,
-                                            5988u,    708u,  false };
-  inline constexpr model_mesh::Mesh steering_wheel { "pickup", 4856u, 256u,
-                                                     6696u,    496u,  false };
-  inline constexpr model_mesh::Mesh wheel { "pickup", 5112u, 1064u,
-                                            7192u,    1928u, false };
+  inline constexpr model_mesh::Mesh body { "pickup", 0u,     44740u,
+                                           0u,       66440u, false };
+  inline constexpr model_mesh::Mesh column { "pickup", 44740u, 66u,
+                                             66440u,   124u,   false };
+  inline constexpr model_mesh::Mesh glass { "pickup", 44806u, 329u,
+                                            66564u,   566u,   false };
+  inline constexpr model_mesh::Mesh seats { "pickup", 45135u, 1996u,
+                                            67130u,   3876u,  false };
+  inline constexpr model_mesh::Mesh steering_wheel { "pickup", 47131u, 1190u,
+                                                     71006u,   2360u,  false };
+  inline constexpr model_mesh::Mesh wheel { "pickup", 48321u, 8484u,
+                                            73366u,   8192u,  false };
 
   // Points in model space.
   inline const Vec3 footrest_left (-0.29f, 0.3f, 0.78f);
