@@ -19,18 +19,19 @@ namespace moppe::game {
 
     // The sine of the sun's elevation, which the light's art direction
     // reads.
-    float sun_elevation_for (proportion_t sun_height) {
-      return std::sin ((sun_height.numerical_value_in (one) - 0.5f) * ART_PI);
+    magnitude_t sun_elevation_for (proportion_t sun_height) {
+      return std::sin ((sun_height.numerical_value_in (one) - 0.5f) * ART_PI) *
+             one;
     }
 
-    float daylight_for (proportion_t sun_height) {
-      return daylight_for_elevation (sun_elevation_for (sun_height))
-        .numerical_value_in (one);
+    proportion_t daylight_for (proportion_t sun_height) {
+      return daylight_for_elevation (
+        scalar_value (sun_elevation_for (sun_height)));
     }
 
-    float golden_light_for (proportion_t sun_height) {
-      return golden_light_for_elevation (sun_elevation_for (sun_height))
-        .numerical_value_in (one);
+    proportion_t golden_light_for (proportion_t sun_height) {
+      return golden_light_for_elevation (
+        scalar_value (sun_elevation_for (sun_height)));
     }
 
     FrameVisibility visibility_for (const FrameViewInput& input,
@@ -79,31 +80,35 @@ namespace moppe::game {
   void sun_light_colors_for (proportion_t sun_height,
                              DisplayColor& diffuse,
                              DisplayColor& specular) {
-    const float daylight = daylight_for (sun_height);
-    const float golden = golden_light_for (sun_height);
+    const proportion_t daylight = daylight_for (sun_height);
+    const proportion_t golden = golden_light_for (sun_height);
+    const blend_weight_t golden_w =
+      golden.numerical_value_in (one) * blend_weight[one];
     const DisplayColor warm (1.0f, 0.60f, 0.30f);
     const DisplayColor ivory (1.0f, 0.99f, 0.96f);
-    const DisplayColor sun_color =
-      mix_display (ivory, warm, golden * blend_weight[one]);
+    const DisplayColor sun_color = mix_display (ivory, warm, golden_w);
 
-    diffuse =
-      scale_display (sun_color, (0.10f + 0.98f * daylight) * scale_factor[one]);
-    specular = scale_display (mix_display (DisplayColor (0.92f, 0.95f, 1.0f),
-                                           DisplayColor (1.0f, 0.86f, 0.70f),
-                                           golden * blend_weight[one]),
-                              (0.15f + 0.85f * daylight) * scale_factor[one]);
+    diffuse = scale_display (
+      sun_color,
+      (0.10f + 0.98f * daylight.numerical_value_in (one)) * scale_factor[one]);
+    specular = scale_display (
+      mix_display (DisplayColor (0.92f, 0.95f, 1.0f),
+                   DisplayColor (1.0f, 0.86f, 0.70f),
+                   golden_w),
+      (0.15f + 0.85f * daylight.numerical_value_in (one)) * scale_factor[one]);
   }
 
   DisplayColor horizon_color_for (proportion_t sun_height) {
-    const float daylight = daylight_for (sun_height);
-    const float warmth = golden_light_for (sun_height) * 0.16f;
+    const blend_weight_t daylight =
+      daylight_for (sun_height).numerical_value_in (one) * blend_weight[one];
+    const blend_weight_t warmth =
+      golden_light_for (sun_height).numerical_value_in (one) * 0.16f *
+      blend_weight[one];
     const DisplayColor day_horizon (0.55f, 0.68f, 0.84f);
     const DisplayColor night_horizon (0.035f, 0.045f, 0.09f);
     const DisplayColor warm_horizon (0.92f, 0.58f, 0.32f);
     return mix_display (
-      mix_display (night_horizon, day_horizon, daylight * blend_weight[one]),
-      warm_horizon,
-      warmth * blend_weight[one]);
+      mix_display (night_horizon, day_horizon, daylight), warm_horizon, warmth);
   }
 
   VehiclePose pose (const mov::Vehicle& vehicle) {
@@ -302,10 +307,10 @@ namespace moppe::game {
   WalkerPose walker_pose (const Walker& walker, inclination_t look_pitch) {
     const Walker::State state = walker.state ();
     const mov::Character::State& body = state.body;
-    const Vec3 velocity = velocity_value (body.velocity);
     return {
-      .position = position (position_value (body.position) +
-                            Vec3 (0, meters_value (body.step_offset), 0)),
+      .position = body.position +
+                  quantity_cast<isq::position_vector> (
+                    displacement (0.0f * u::m, body.step_offset, 0.0f * u::m)),
       .heading = state.facing,
       .look_aside = state.lag,
       .turn_speed = state.turn_speed,
@@ -316,7 +321,7 @@ namespace moppe::game {
       .grounded = walker.grounded (),
       .swimming = walker.swimming (),
       .airborne = body.airborne_time,
-      .vertical_speed = velocity[1] * u::m / u::s,
+      .vertical_speed = y_of (body.velocity),
       .landing_dip = walker.landing_dip (),
       .look_pitch = look_pitch,
     };
@@ -348,20 +353,21 @@ namespace moppe::game {
           spatial::sample<terrain::surface_elevation> (
             input.surface, at_height (plan (camera), 0.0f * u::m))) *
         u::m;
-      const meters_t clearance = position_value (camera)[1] * u::m - ground;
+      const meters_t clearance = y_of (camera) - ground;
       const proportion_t room =
-        std::min (
-          1.0f,
-          std::max (0.0f, meters_value (clearance - 2.0f * u::m) / 8.0f)) *
+        std::clamp (
+          ((clearance - 2.0f * u::m) / (8.0f * u::m)).numerical_value_in (one),
+          0.0f,
+          1.0f) *
         proportion[one];
       // Degrees of roll and pitch the landing shakes the view by.
-      const float pulse = logic.m_shake.numerical_value_in (u::deg) *
-                          room.numerical_value_in (one);
-      const float shaken = seconds_value (logic.m_shake_time);
+      const degrees_t pulse = logic.m_shake * room.numerical_value_in (one);
+      const seconds_t shaken = logic.m_shake_time;
       const degrees_t roll =
-        pulse * std::sin (2.0f * PI * 15.0f * shaken) * u::deg;
+        pulse * libm::sin (PI2 * (15.0f * u::rad / u::s) * shaken);
       const degrees_t pitch =
-        pulse * 0.55f * std::sin (2.0f * PI * 19.0f * shaken + 0.7f) * u::deg;
+        pulse * 0.55f *
+        libm::sin (PI2 * (19.0f * u::rad / u::s) * shaken + 0.7f * u::rad);
       result.camera.view = result.camera.view *
                            Mat4::rotation (roll, Vec3 (0, 0, 1)) *
                            Mat4::rotation (pitch, Vec3 (1, 0, 0));
@@ -375,15 +381,14 @@ namespace moppe::game {
     result.camera.frame_forward = unit_direction (
       Vec3 (-view.element (2), -view.element (6), -view.element (10)));
 
-    const float fog = attenuation_value (input.world.fog_scale);
+    const attenuation_t fog = input.world.fog_scale;
     result.terrain_distance =
-      (fog > 0.0f ? 3.0f / fog : std::numeric_limits<float>::infinity ()) *
-      u::m;
+      fog > 0.0f * isq::attenuation[one / u::m]
+        ? (3.0f / attenuation_value (fog)) * u::m
+        : std::numeric_limits<float>::infinity () * u::m;
     const meters_t default_far = render::camera_far_m * u::m;
     const meters_t altitude_far =
-      std::max (
-        0.0f, static_cast<float> (position_value (result.camera.position)[1])) *
-      4.5f * u::m;
+      std::max (0.0f * u::m, y_of (result.camera.position)) * 4.5f;
     const meters_t terrain_far =
       std::isfinite (meters_value (result.terrain_distance)) &&
           result.terrain_distance > default_far
@@ -399,12 +404,12 @@ namespace moppe::game {
 
     const Weather& weather = logic.m_weather;
     // Lightning lights the cloud and the haze, and everything under it.
-    const float flash = lightning_flash (weather.lightning, logic.m_total_time)
-                          .numerical_value_in (one);
+    const proportion_t flash =
+      lightning_flash (weather.lightning, logic.m_total_time);
     const DisplayColor flashed_fog =
       mix_display (logic.m_fog,
                    DisplayColor (0.62f, 0.64f, 0.76f),
-                   0.75f * flash * blend_weight[one]);
+                   0.75f * flash.numerical_value_in (one) * blend_weight[one]);
     FrameLighting& lighting = result.lighting;
     lighting.fog_color = flashed_fog;
     lighting.clear_color = flashed_fog;
@@ -421,23 +426,23 @@ namespace moppe::game {
     lighting.ambient =
       mix_display (scale_display (sky.ambient, weather.skylight),
                    DisplayColor (0.85f, 0.88f, 1.05f),
-                   0.7f * flash * blend_weight[one]);
+                   0.7f * flash.numerical_value_in (one) * blend_weight[one]);
     lighting.sky_sun = sky.sun;
     lighting.sky_moon = sky.moon;
     lighting.sky_pole = sky.pole;
     lighting.sky_turn = sky.turn;
     lighting.moonlight = sky.moonlight;
     lighting.daylight = sky.daylight;
-    const float time =
-      static_cast<float> (seconds_into_play (logic.m_total_time));
-    lighting.time = time * u::s;
+    const seconds_t time =
+      static_cast<float> (seconds_into_play (logic.m_total_time)) * u::s;
+    lighting.time = time;
     // The campfire lights what stands round it, most of all at night.
     if (const proportion_t burn = fire_burn (logic.m_camp, logic.m_total_time);
         burn > 0.01f * proportion[one]) {
       lighting.lamp_position = fire_light_position (logic.m_camp);
       lighting.lamp_reach = fire_light_reach;
       lighting.lamp_color =
-        scale_display (fire_light_color (burn, time * u::s),
+        scale_display (fire_light_color (burn, time),
                        (1.0f - 0.25f * sky.daylight.numerical_value_in (one)) *
                          scale_factor[one]);
     }
@@ -464,9 +469,11 @@ namespace moppe::game {
       input.water ? input.water.sample<terrain::surface_elevation> (where)
                   : terrain::surface_elevation_point (input.world.water_level);
     const terrain::SurfaceElevation local_water =
-      still_water +
-      water_waves_at (input.surface, input.water, result.camera.position, time)
-        .height;
+      still_water + water_waves_at (input.surface,
+                                    input.water,
+                                    result.camera.position,
+                                    seconds_value (time))
+                      .height;
     if (local_water > ground)
       result.camera_water_level = local_water;
 
@@ -537,16 +544,24 @@ namespace moppe::game {
     FrameHud& hud = result.hud;
     hud.speed = speed;
     if (logic.m_doing == Doing::gliding ()) {
-      const float lift =
-        input.session.glider ().air_mass_lift ().numerical_value_in (u::m /
-                                                                     u::s);
-      hud.boost_ready = std::clamp (lift / 4.0f, 0.0f, 1.0f) * proportion[one];
+      const mov::rate_of_climb_t lift =
+        input.session.glider ().air_mass_lift ();
+      hud.boost_ready =
+        std::clamp ((lift / (4.0f * rate_of_climb_speed[u::m / u::s]))
+                      .numerical_value_in (one),
+                    0.0f,
+                    1.0f) *
+        proportion[one];
       hud.vertical_speed = input.session.glider ().vertical_speed ();
     } else if (logic.m_doing == Doing::parachuting ()) {
-      const float lift =
-        input.session.parachute ().air_mass_lift ().numerical_value_in (u::m /
-                                                                        u::s);
-      hud.boost_ready = std::clamp (lift / 4.0f, 0.0f, 1.0f) * proportion[one];
+      const mov::rate_of_climb_t lift =
+        input.session.parachute ().air_mass_lift ();
+      hud.boost_ready =
+        std::clamp ((lift / (4.0f * rate_of_climb_speed[u::m / u::s]))
+                      .numerical_value_in (one),
+                    0.0f,
+                    1.0f) *
+        proportion[one];
       hud.vertical_speed = input.session.parachute ().vertical_speed ();
     } else if (logic.m_doing == Doing::pogoing ()) {
       hud.boost_ready = input.session.pogo ().charge ();
@@ -651,19 +666,9 @@ namespace moppe::game {
     if (mode.way == Doing::Way::glider || mode.way == Doing::Way::parachute)
       return out;
 
-    if (mode.way == Doing::Way::driving) {
-      switch (mode.machine) {
-      case Machine::helicopter:
-      case Machine::x_wing:
-      case Machine::plane:
-      case Machine::ufo:
-      case Machine::spaceship:
-      case Machine::nasa_shuttle:
-        return out;
-      default:
-        break;
-      }
-    }
+    if (mode.way == Doing::Way::driving &&
+        machine_kind (mode.machine).medium == Medium::air)
+      return out;
 
     // Ground/water vehicles: intimate focus when parked or creeping along a
     // trail, smoothly racking forward to a crisp hyperfocal horizon at speed
@@ -689,45 +694,47 @@ namespace moppe::game {
   }
 
   proportion_t motion_blur_for (Doing mode, kilometres_per_hour_t speed) {
-    const float kmh = speed.numerical_value_in (si::kilo<si::metre> / si::hour);
     // From the speed it begins at to the speed at which it is whole, and
     // how long it is then.
     struct Ramp {
-      float from, to, share;
+      kilometres_per_hour_t from, to;
+      proportion_t share;
     };
+    constexpr auto kmh_unit = u::km / u::h;
+    constexpr auto share_unit = proportion[one];
     Ramp ramp {};
     switch (mode.way) {
     case Doing::Way::foot:
     case Doing::Way::parachute:
       return 0.0f * proportion[one];
     case Doing::Way::glider:
-      ramp = { 65.0f, 145.0f, 0.45f };
+      ramp = { 65.0f * kmh_unit, 145.0f * kmh_unit, 0.45f * share_unit };
       break;
     case Doing::Way::pogo:
-      ramp = { 32.0f, 65.0f, 0.58f };
+      ramp = { 32.0f * kmh_unit, 65.0f * kmh_unit, 0.58f * share_unit };
       break;
     case Doing::Way::passenger:
     case Doing::Way::bus:
-      ramp = { 45.0f, 105.0f, 0.62f };
+      ramp = { 45.0f * kmh_unit, 105.0f * kmh_unit, 0.62f * share_unit };
       break;
     case Doing::Way::driving:
       switch (mode.machine) {
       case Machine::boat:
         // It planes at some 26 km/h, flat out on still water.
-        ramp = { 15.0f, 26.0f, 0.90f };
+        ramp = { 15.0f * kmh_unit, 26.0f * kmh_unit, 0.90f * share_unit };
         break;
       case Machine::jet_ski:
       case Machine::snowmobile:
         // Low and fast over water or snow.
-        ramp = { 26.0f, 58.0f, 0.88f };
+        ramp = { 26.0f * kmh_unit, 58.0f * kmh_unit, 0.88f * share_unit };
         break;
       case Machine::bike:
         // Engaging speed feel during lively riding (45-105 km/h) and boost.
-        ramp = { 45.0f, 120.0f, 0.80f };
+        ramp = { 45.0f * kmh_unit, 120.0f * kmh_unit, 0.80f * share_unit };
         break;
       case Machine::mountain_bike:
       case Machine::long_john:
-        ramp = { 22.0f, 52.0f, 0.62f };
+        ramp = { 22.0f * kmh_unit, 52.0f * kmh_unit, 0.62f * share_unit };
         break;
       case Machine::jeep:
       case Machine::caddy:
@@ -737,15 +744,15 @@ namespace moppe::game {
       case Machine::timber_truck:
       case Machine::monster_truck:
       case Machine::ice_cream_truck:
-        ramp = { 42.0f, 105.0f, 0.68f };
+        ramp = { 42.0f * kmh_unit, 105.0f * kmh_unit, 0.68f * share_unit };
         break;
       case Machine::rally_car:
       case Machine::police_car:
-        ramp = { 48.0f, 130.0f, 0.82f };
+        ramp = { 48.0f * kmh_unit, 130.0f * kmh_unit, 0.82f * share_unit };
         break;
       case Machine::tractor:
       case Machine::harvester:
-        ramp = { 28.0f, 55.0f, 0.42f };
+        ramp = { 28.0f * kmh_unit, 55.0f * kmh_unit, 0.42f * share_unit };
         break;
       case Machine::helicopter:
       case Machine::x_wing:
@@ -753,42 +760,46 @@ namespace moppe::game {
       case Machine::ufo:
       case Machine::spaceship:
       case Machine::nasa_shuttle:
-        ramp = { 80.0f, 210.0f, 0.48f };
+        ramp = { 80.0f * kmh_unit, 210.0f * kmh_unit, 0.48f * share_unit };
         break;
       }
       break;
     }
     return ramp.share *
-           std::clamp ((kmh - ramp.from) / (ramp.to - ramp.from), 0.0f, 1.0f) *
-           proportion[one];
+           std::clamp (((speed - ramp.from) / (ramp.to - ramp.from))
+                         .numerical_value_in (one),
+                       0.0f,
+                       1.0f);
   }
 
   proportion_t sun_visibility_target (const FrameView& view,
                                       const WorldParams&,
                                       const map::SurfaceGeometry& surface) {
-    const Vec3& camera = position_value (view.camera.position);
-    const Vec3& sun = direction_value (view.lighting.sun_direction);
-    float visibility = 1.0f;
+    const position_t& camera = view.camera.position;
+    const direction_t& sun = view.lighting.sun_direction;
+    proportion_t visibility = 1.0f * proportion[one];
     if (view.visibility.underwater)
-      visibility = 0.0f;
+      visibility = 0.0f * proportion[one];
     else {
       for (int i = 1; i <= 40; ++i) {
-        const float distance = 90.0f * i;
-        const Vec3 sample = camera + sun * distance;
-        if (!(std::isfinite (sample[0]) && std::isfinite (sample[2])))
+        const meters_t distance = (90.0f * static_cast<float> (i)) * u::m;
+        const position_t sample =
+          camera + quantity_cast<isq::position_vector> (along (sun, distance));
+        if (!(std::isfinite (meters_value (x_of (sample))) &&
+              std::isfinite (meters_value (z_of (sample)))))
           break;
         if (terrain::surface_elevation_value (
               spatial::sample<terrain::surface_elevation> (
-                surface, moppe::position (Vec3 (sample[0], 0.0f, sample[2])))) >
-            sample[1]) {
-          visibility = 0.0f;
+                surface, at_height (plan (sample), 0.0f * u::m))) *
+              u::m >
+            y_of (sample)) {
+          visibility = 0.0f * proportion[one];
           break;
         }
       }
     }
     // The moon dazzles no one.
     return visibility * view.lighting.daylight.numerical_value_in (one) *
-           (1.0f - 0.65f * view.lighting.cloudiness.numerical_value_in (one)) *
-           proportion[one];
+           (1.0f - 0.65f * view.lighting.cloudiness.numerical_value_in (one));
   }
 }

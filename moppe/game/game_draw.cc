@@ -148,7 +148,6 @@ namespace moppe {
     void MoppeGame::draw_world_layers (render::Renderer& r,
                                        const FrameView& frame) {
       const FrameVisibility& visibility = frame.visibility;
-      const Vec3& camera = position_value (frame.camera.position);
       if (m_graphics.terrain_shadows)
         cast_actor_shadows (r, frame);
       if (m_graphics.terrain_shadows)
@@ -181,7 +180,7 @@ namespace moppe {
       m_bridges.draw (r, frame.camera.position);
       m_boulders.draw (r);
       m_mushrooms.follow (logic ().m_basket);
-      m_mushrooms.draw (r, position (camera));
+      m_mushrooms.draw (r, frame.camera.position);
       m_forest.draw (r);
     }
 
@@ -342,23 +341,29 @@ namespace moppe {
                       m_places.layout.period);
       // The mushroom just picked rises from the moss into the basket.
       if (actors.walker && !basket.picked.empty () && !basket.last_refused) {
-        const float age = seconds_value (
-          seconds_between (logic ().m_total_time, basket.last_reach_time));
-        if (age >= 0.0f && age < 0.45f) {
-          const float t = age / 0.45f;
+        const seconds_t age =
+          seconds_between (logic ().m_total_time, basket.last_reach_time);
+        constexpr seconds_t rise_time = 0.45f * u::s;
+        if (age >= 0.0f * u::s && age < rise_time) {
+          const proportion_t t =
+            (age / rise_time).numerical_value_in (one) * proportion[one];
           MushroomSite rising = m_mushrooms.site (basket.picked.back ());
-          const Vec3& walker_at = position_value (actors.walker->position);
           position_t rising_base = m_mushrooms.base_near (
             basket.picked.back (), actors.walker->position);
-          const Vec3 to =
-            walker_at +
-            normalized (direction_value (actors.walker->heading)) * 0.2f +
-            Vec3 (0, 0.55f, 0);
-          rising_base = position (position_value (rising_base) +
-                                  (to - position_value (rising_base)) * t +
-                                  Vec3 (0, 0.35f * std::sin (PI * t), 0));
-          rising.scale *= 1.0f - 0.5f * t;
-          rising.yaw += 3.0f * t * heading[u::rad];
+          const direction_t heading_dir = unit_direction (
+            normalized (direction_value (actors.walker->heading)));
+          const position_t to =
+            actors.walker->position +
+            quantity_cast<isq::position_vector> (
+              along (heading_dir, 0.2f * u::m) +
+              displacement (0.0f * u::m, 0.55f * u::m, 0.0f * u::m));
+          const meters_t arc =
+            0.35f * libm::sin (PI * t.numerical_value_in (one) * u::rad) * u::m;
+          rising_base += quantity_cast<isq::position_vector> (
+            (to - rising_base) * t.numerical_value_in (one) +
+            displacement (0.0f * u::m, arc, 0.0f * u::m));
+          rising.scale *= 1.0f - 0.5f * t.numerical_value_in (one);
+          rising.yaw += 3.0f * t.numerical_value_in (one) * heading[u::rad];
           m_world_dl.state (render::DrawState ());
           m_world_dl.lit (true);
           m_world_dl.fogged (true);
@@ -434,40 +439,9 @@ namespace moppe {
       // nearest the camera, which can be walked into: out to the
       // plinth's edge, and over the barn's ramp; and round the barn
       // its yard is trodden short.
-      const Vec3& eye = position_value (frame.camera.position);
+      const plan_position_t eye = plan (frame.camera.position);
+      const plan_extent_t period = m_places.layout.period;
       meters_t nearest[2] = { 150.0f * u::m, 150.0f * u::m };
-      for (const Farm& farm : m_places.layout.farms)
-        for (const Building& b : farm.buildings) {
-          if (farm.ruined || b.kind == Building::Kind::mill)
-            continue;
-          Vec3 at = position_value (b.at);
-          at[0] += terrain::whole_periods (
-            eye[0] - at[0], plan_value (m_places.layout.period).x ());
-          at[2] += terrain::whole_periods (
-            eye[2] - at[2], plan_value (m_places.layout.period).z ());
-          const meters_t d = std::hypot (at[0] - eye[0], at[2] - eye[2]) * u::m;
-          const bool barn = b.kind == Building::Kind::barn;
-          if (d >= nearest[barn])
-            continue;
-          nearest[barn] = d;
-          Vec3 f = direction_value (b.forward);
-          f[1] = 0.0f;
-          f = normalized (f);
-          // Along the floor's length: its forward, turned a right angle.
-          const direction_t along = unit_direction (Vec3 (f[2], 0.0f, -f[0]));
-          if (barn) {
-            undergrowth.yard_centre = position (at + f * 0.95f);
-            undergrowth.yard_along = along;
-            undergrowth.yard_half_x = 6.15f * u::m;
-            undergrowth.yard_half_z = 5.1f * u::m;
-            undergrowth.yard_margin = (farm.kept ? 9.0f : 0.0f) * u::m;
-          } else {
-            undergrowth.bare_centre = position (at);
-            undergrowth.bare_along = along;
-            undergrowth.bare_half_x = 3.75f * u::m;
-            undergrowth.bare_half_z = 2.75f * u::m;
-          }
-        }
       const auto clear_bare_rect = [&] (const position_t& b_at,
                                         const direction_t& b_fwd,
                                         meters_t hx,
@@ -475,40 +449,66 @@ namespace moppe {
                                         bool yard,
                                         meters_t yard_margin = 0.0f * u::m,
                                         meters_t yard_shift = 0.95f * u::m) {
-        Vec3 at = position_value (b_at);
-        at[0] += terrain::whole_periods (
-          eye[0] - at[0], plan_value (m_places.layout.period).x ());
-        at[2] += terrain::whole_periods (
-          eye[2] - at[2], plan_value (m_places.layout.period).z ());
-        const auto forward = direction_value (b_fwd);
-        const auto offset = Vec3 (eye[0] - at[0], 0, eye[2] - at[2]);
+        const meters_t sx =
+          terrain::whole_periods (meters_value (x_of (eye) - x_of (b_at)),
+                                  meters_value (x_of (period))) *
+          u::m;
+        const meters_t sz =
+          terrain::whole_periods (meters_value (z_of (eye) - z_of (b_at)),
+                                  meters_value (z_of (period))) *
+          u::m;
+        const position_t at = b_at + quantity_cast<isq::position_vector> (
+                                       displacement (sx, 0.0f * u::m, sz));
+        const direction_t flat_fwd = [&] {
+          const Vec3& raw = direction_value (b_fwd);
+          const Vec3 flat (raw[0], 0.0f, raw[2]);
+          return length2 (flat) > 1e-6f ? unit_direction (normalized (flat))
+                                        : unit_direction (Vec3 (0, 0, 1));
+        }();
+        const direction_t along_dir = unit_direction (Vec3 (
+          direction_value (flat_fwd)[2], 0.0f, -direction_value (flat_fwd)[0]));
+        const plan_displacement_t offset = eye - plan (at);
         const meters_t along_x =
-          std::abs (offset[0] * forward[2] - offset[2] * forward[0]) * u::m;
-        const meters_t along_z = abs (dot (offset, forward) * u::m -
-                                      (yard ? yard_shift : 0.0f * u::m));
+          abs (x_of (offset) * direction_value (flat_fwd)[2] -
+               z_of (offset) * direction_value (flat_fwd)[0]);
+        const meters_t along_z =
+          abs (x_of (offset) * direction_value (flat_fwd)[0] +
+               z_of (offset) * direction_value (flat_fwd)[2] -
+               (yard ? yard_shift : 0.0f * u::m));
         const meters_t d = hypot (std::max (0.0f * u::m, along_x - hx),
                                   std::max (0.0f * u::m, along_z - hz));
         if (d >= nearest[yard])
           return;
         nearest[yard] = d;
-        Vec3 f = direction_value (b_fwd);
-        f[1] = 0.0f;
-        f = length2 (f) > 1e-6f ? normalized (f) : Vec3 (0.0f, 0.0f, 1.0f);
-        const direction_t along = unit_direction (Vec3 (f[2], 0.0f, -f[0]));
         if (yard) {
-          undergrowth.yard_centre =
-            position (at + f * meters_value (yard_shift));
-          undergrowth.yard_along = along;
+          undergrowth.yard_centre = at + quantity_cast<isq::position_vector> (
+                                           along (flat_fwd, yard_shift));
+          undergrowth.yard_along = along_dir;
           undergrowth.yard_half_x = hx;
           undergrowth.yard_half_z = hz;
           undergrowth.yard_margin = yard_margin;
         } else {
-          undergrowth.bare_centre = position (at);
-          undergrowth.bare_along = along;
+          undergrowth.bare_centre = at;
+          undergrowth.bare_along = along_dir;
           undergrowth.bare_half_x = hx;
           undergrowth.bare_half_z = hz;
         }
       };
+      for (const Farm& farm : m_places.layout.farms)
+        for (const Building& b : farm.buildings) {
+          if (farm.ruined || b.kind == Building::Kind::mill)
+            continue;
+          if (b.kind == Building::Kind::barn)
+            clear_bare_rect (b.at,
+                             b.forward,
+                             6.15f * u::m,
+                             5.1f * u::m,
+                             true,
+                             (farm.kept ? 9.0f : 0.0f) * u::m);
+          else
+            clear_bare_rect (
+              b.at, b.forward, 3.75f * u::m, 2.75f * u::m, false);
+        }
       if (m_places.base.garage.valid)
         clear_bare_rect (m_places.base.garage.at,
                          m_places.base.garage.forward,
@@ -579,15 +579,21 @@ namespace moppe {
 
       PostBasis post_basis (const FrameCamera& camera) {
         const Mat4& view = camera.view;
-        const Vec3 right (view.at (0, 0), view.at (1, 0), view.at (2, 0));
-        const Vec3 up (view.at (0, 1), view.at (1, 1), view.at (2, 1));
-        const Vec3 forward (-view.at (0, 2), -view.at (1, 2), -view.at (2, 2));
-        const float half_tangent = tan (camera.field_of_view * 0.5f);
+        const direction_t right = unit_direction (
+          Vec3 (view.at (0, 0), view.at (1, 0), view.at (2, 0)));
+        const direction_t up = unit_direction (
+          Vec3 (view.at (0, 1), view.at (1, 1), view.at (2, 1)));
+        const direction_t forward = unit_direction (
+          Vec3 (-view.at (0, 2), -view.at (1, 2), -view.at (2, 2)));
+        const scale_factor_t half_tangent =
+          tan (camera.field_of_view * 0.5f) * scale_factor[one];
         return {
-          .forward = unit_direction (forward),
+          .forward = forward,
           .right_span =
-            right * (half_tangent * camera.aspect.numerical_value_in (one)),
-          .up_span = up * half_tangent,
+            direction_value (right) * (half_tangent.numerical_value_in (one) *
+                                       camera.aspect.numerical_value_in (one)),
+          .up_span =
+            direction_value (up) * half_tangent.numerical_value_in (one),
         };
       }
     }
@@ -667,7 +673,6 @@ namespace moppe {
     void MoppeGame::draw_water_surfaces (render::Renderer& r,
                                          const FrameView& frame) {
       const FrameVisibility& visibility = frame.visibility;
-      const Vec3& camera = position_value (frame.camera.position);
 
       // The lab keeps the game's painted water while the map is the game's
       // own; a rebuilt map invalidates the water sheets, so they disappear
@@ -677,18 +682,22 @@ namespace moppe {
         ocean.time = frame.lighting.time;
         ocean.fog_color = frame.lighting.fog_color;
         ocean.fog_scale = frame.lighting.fog_scale;
-        const Vec3& world_extent = extent_value (world ().map_size);
-        const Vec3 center (0.5f * world_extent[0], 0, 0.5f * world_extent[2]);
+        const meters_t half_x =
+          0.5f * extent_value (world ().map_size)[0] * u::m;
+        const meters_t half_z =
+          0.5f * extent_value (world ().map_size)[2] * u::m;
         // The camera from the world's middle, seen from above.
-        ocean.world_offset = displacement (
-          Vec3 (camera[0] - center[0], 0.0f, camera[2] - center[2]));
+        ocean.world_offset =
+          displacement (x_of (frame.camera.position) - half_x,
+                        0.0f * u::m,
+                        z_of (frame.camera.position) - half_z);
         r.draw_ocean (ocean);
       }
 
       // Running channels are part of the same clipped water-level field as
       // lakes and the sea. Only vertical nickpoint geometry is separate;
       // ordinary reaches never draw an overlapping ribbon here.
-      m_waterfall_surface.draw (r, position (camera));
+      m_waterfall_surface.draw (r, frame.camera.position);
     }
 
     void MoppeGame::draw_boat_wakes (render::Renderer& r,
