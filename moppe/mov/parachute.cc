@@ -106,8 +106,8 @@ namespace moppe::mov {
   bool Parachute::update (seconds_t dt, meters_t water_level) {
     namespace pp = parachute_parts;
     State& s = m_state;
-    if (s.landed)
-      return true;
+    if (s.landed || !std::isfinite (seconds_value (dt)) || dt <= 0.0f * u::s)
+      return s.landed;
 
     // Bloom open smoothly over bloom_time.
     const proportion_t opened =
@@ -117,7 +117,8 @@ namespace moppe::mov {
     s.opening = opened;
 
     // Steer heading smoothly with A/D (stronger once canopy is inflated).
-    const control_signal_t turn = s.turn;
+    const control_signal_t turn = std::clamp (
+      s.turn, -1.0f * control_signal[one], 1.0f * control_signal[one]);
     const radians_t yaw_step = -turn.numerical_value_in (one) * pp::turn_rate *
                                opened.numerical_value_in (one) * dt;
     s.heading = [&] {
@@ -133,7 +134,8 @@ namespace moppe::mov {
     const velocity_t air = air_velocity ();
 
     // Desired air-relative velocity under the inflated canopy.
-    const control_signal_t go = s.speed_control;
+    const control_signal_t go = std::clamp (
+      s.speed_control, -1.0f * control_signal[one], 1.0f * control_signal[one]);
     speed_t want_fwd = pp::cruise_forward;
     speed_t want_sink = pp::cruise_sink;
     if (s.flare) {

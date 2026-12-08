@@ -226,6 +226,8 @@ namespace moppe::mov {
                         const CharacterIntent& intent,
                         const map::SurfaceGeometry& surface,
                         const TrunkField* obstacles) {
+    if (!std::isfinite (seconds_value (dt)) || dt <= 0.0f * u::s)
+      return;
     State& s = m_state;
     position_t& feet = s.position;
     velocity_t& v = s.velocity;
@@ -336,7 +338,8 @@ namespace moppe::mov {
         const displacement_t moved = feet - before;
         const meters_t predicted = -(n[0] * displacement_value (moved)[0] +
                                      n[2] * displacement_value (moved)[2]) /
-                                   n[1] * u::m;
+                                   std::max (static_cast<float> (n[1]), 0.1f) *
+                                   u::m;
         const meters_t rise = support.height - height_of (feet);
         if (abs (rise - predicted) > step_snap)
           s.step_offset -= rise - predicted;

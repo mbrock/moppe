@@ -106,9 +106,9 @@
       "escapes": 699
     },
     "Tests": {
-      "share": 53.6,
+      "share": 53.7,
       "files": 97,
-      "typed": 1236,
+      "typed": 1237,
       "raw_float": 864,
       "raw_vector": 204,
       "escapes": 1747
@@ -119,7 +119,7 @@
       "typed": 3183,
       "raw_float": 87,
       "raw_vector": 318,
-      "escapes": 1059
+      "escapes": 1068
     }
   }
 }

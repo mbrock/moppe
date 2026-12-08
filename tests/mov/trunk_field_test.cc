@@ -2,6 +2,8 @@
 
 #include <tests/test.hh>
 
+#include <limits>
+
 using namespace moppe;
 
 namespace {
@@ -68,4 +70,30 @@ MOPPE_TEST (trunk_field_removes_empty_dynamic_cell_body_on_harvest) {
   MOPPE_CHECK (field.trunk_count () == std::size_t { 0 });
   MOPPE_CHECK (field.resident_cells () == std::size_t { 0 });
   MOPPE_CHECK (!probe (field, 10.5f, 10.0f).hit);
+}
+
+MOPPE_TEST (trunk_field_guards_degenerate_trunks_and_queries) {
+  mov::TrunkField field;
+  std::vector<mov::Trunk> trunks { upright (0.0f, 0.0f, 0.0f * u::m),
+                                   upright (5.0f, 0.0f, 0.3f * u::m) };
+  field.set_trunks (std::move (trunks), plan_extent (0.0f * u::m, 0.0f * u::m));
+  field.focus (position (Vec3 (0.0f, 0.0f, 0.0f)));
+  MOPPE_CHECK (!probe (field, 0.2f, 0.0f).hit);
+  MOPPE_CHECK (probe (field, 5.5f, 0.0f).hit);
+
+  const position_t nan_pos =
+    position (Vec3 (std::numeric_limits<float>::quiet_NaN (), 0.0f, 0.0f));
+  field.focus (nan_pos);
+  MOPPE_CHECK (field.gather (nan_pos, 10.0f * u::m).empty ());
+  MOPPE_CHECK (
+    field.gather (position (Vec3 (0.0f, 0.0f, 0.0f)), -5.0f * u::m).empty ());
+  MOPPE_CHECK (!field
+                  .collide (position (Vec3 (5.0f, 1.0f, 0.0f)),
+                            position (Vec3 (5.0f, 2.0f, 0.0f)),
+                            0.0f * u::m)
+                  .hit);
+  MOPPE_CHECK (
+    !field
+       .cast_down (position (Vec3 (5.0f, 5.0f, 0.0f)), 0.2f * u::m, 0.0f * u::m)
+       .hit);
 }

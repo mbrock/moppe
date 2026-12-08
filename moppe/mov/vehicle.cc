@@ -162,6 +162,8 @@ namespace moppe {
     // burn and is deliberately slower in the air, so feathering the
     // jets cannot produce permanent flight.
     void Vehicle::update_jets (seconds_t dt, bool grounded) {
+      if (dt <= 0.0f * u::s)
+        return;
       // The share of a full charge a full burn spends over the step.
       const proportion_t burn =
         quantity_cast<proportion> (dt / vehicle_rig::boost_full_burn_time);

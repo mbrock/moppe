@@ -54,7 +54,8 @@ namespace moppe {
 
       // The chassis frame: x to the rider's left, y up, z forward.
       b3Quat chassis_rotation (const Vec3& forward, const Vec3& up) {
-        Vec3 f = normalized (forward);
+        const Vec3 f = length2 (forward) > 1e-8f ? normalized (forward)
+                                                 : Vec3 (0.0f, 0.0f, 1.0f);
         Vec3 left = cross (up, f);
         if (length2 (left) < 1e-8f)
           left = cross (Vec3 (0, 1, 0), f);
@@ -435,6 +436,8 @@ namespace moppe {
                        seconds_t step,
                        const Vec3* pivot = nullptr,
                        const Vec3* tangent_normal = nullptr) {
+        if (step <= 0.0f * u::s)
+          return;
         const Vec3 w = from_b3 (b3Body_GetAngularVelocity (chassis));
         const blend_weight_t gain = settle (rate, step);
         // Radians a second, as Box3D turns its bodies. A radian is a

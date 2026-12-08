@@ -126,6 +126,10 @@ namespace moppe {
         const b3BodyId body = b3CreateBody (world, &body_def);
         b3ShapeDef shape_def = b3DefaultShapeDef ();
         const auto add_capsule = [&] (const Trunk& trunk) {
+          if (trunk.radius <= 0.0f * u::m ||
+              !std::isfinite (meters_value (trunk.radius)) ||
+              !std::isfinite (meters_value (trunk.height)))
+            return;
           b3Capsule capsule;
           capsule.center1 = to_b3 (position_value (trunk.point (trunk.radius)));
           capsule.center2 = to_b3 (position_value (trunk.point (trunk.height)));
@@ -369,6 +373,9 @@ namespace moppe {
       if (m.trunks.empty () && m.dynamic_trunk_count == 0)
         return;
       const plan_position_t at = plan (centre);
+      if (!std::isfinite (meters_value (x_of (at))) ||
+          !std::isfinite (meters_value (z_of (at))))
+        return;
       const int cx = m.cell_index (x_of (at), m.cell_x);
       const int cz = m.cell_index (z_of (at), m.cell_z);
       const int reach_x = static_cast<int> (
@@ -396,7 +403,7 @@ namespace moppe {
                                       const position_t& top,
                                       meters_t radius) const {
       TrunkContact contact;
-      if (m_impl->resident.empty ())
+      if (m_impl->resident.empty () || radius <= 0.0f * u::m)
         return contact;
       b3Capsule mover;
       mover.center1 = { 0.0f, 0.0f, 0.0f };
@@ -429,9 +436,13 @@ namespace moppe {
                                            meters_t reach) const {
       const Impl& m = *m_impl;
       std::vector<Trunk> gathered;
-      if (m.trunks.empty () && m.dynamic_trunk_count == 0)
+      if ((m.trunks.empty () && m.dynamic_trunk_count == 0) ||
+          reach < 0.0f * u::m || !std::isfinite (meters_value (reach)))
         return gathered;
       const plan_position_t at = plan (centre);
+      if (!std::isfinite (meters_value (x_of (at))) ||
+          !std::isfinite (meters_value (z_of (at))))
+        return gathered;
       const int x0 = m.cell_index (x_of (at) - reach, m.cell_x);
       const int x1 = m.cell_index (x_of (at) + reach, m.cell_x);
       const int z0 = m.cell_index (z_of (at) - reach, m.cell_z);
@@ -473,7 +484,7 @@ namespace moppe {
                                     const displacement_t& centre2,
                                     meters_t radius,
                                     std::vector<MoverPlane>& planes) const {
-      if (m_impl->resident.empty ())
+      if (m_impl->resident.empty () || radius <= 0.0f * u::m)
         return;
       b3Capsule mover;
       mover.center1 = to_b3 (displacement_value (centre1));
@@ -510,7 +521,7 @@ namespace moppe {
                             const displacement_t& centre2,
                             meters_t radius,
                             const displacement_t& translation) const {
-      if (m_impl->resident.empty ())
+      if (m_impl->resident.empty () || radius <= 0.0f * u::m)
         return 1.0f * proportion[one];
       b3Capsule mover;
       mover.center1 = to_b3 (displacement_value (centre1));
@@ -533,7 +544,8 @@ namespace moppe {
         GroundHit hit;
         proportion_t fraction = 2.0f * proportion[one];
       } closest;
-      if (m_impl->resident.empty ())
+      if (m_impl->resident.empty () || radius <= 0.0f * u::m ||
+          distance <= 0.0f * u::m)
         return closest.hit;
       const b3Vec3 point { 0.0f, 0.0f, 0.0f };
       b3ShapeProxy proxy {};
