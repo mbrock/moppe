@@ -8,19 +8,19 @@
 
 namespace moppe::game::rally_car_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "rally_car", 0u,    2468u,
-                                           0u,          3260u, false };
-  inline constexpr model_mesh::Mesh column { "rally_car", 2468u, 20u,
-                                             3260u,       36u,   false };
-  inline constexpr model_mesh::Mesh glass { "rally_car", 2488u, 32u,
-                                            3296u,       16u,   false };
-  inline constexpr model_mesh::Mesh seats { "rally_car", 2520u, 144u,
-                                            3312u,       264u,  false };
+  inline constexpr model_mesh::Mesh body { "rally_car", 0u,     30561u,
+                                           0u,          47006u, false };
+  inline constexpr model_mesh::Mesh column { "rally_car", 30561u, 66u,
+                                             47006u,      124u,   false };
+  inline constexpr model_mesh::Mesh glass { "rally_car", 30627u, 142u,
+                                            47130u,      204u,   false };
+  inline constexpr model_mesh::Mesh seats { "rally_car", 30769u, 1908u,
+                                            47334u,      3700u,  false };
   inline constexpr model_mesh::Mesh steering_wheel {
-    "rally_car", 2664u, 236u, 3576u, 448u, false
+    "rally_car", 32677u, 1170u, 51034u, 2320u, false
   };
-  inline constexpr model_mesh::Mesh wheel { "rally_car", 2900u, 1244u,
-                                            4024u,       1964u, false };
+  inline constexpr model_mesh::Mesh wheel { "rally_car", 33847u, 7516u,
+                                            53354u,      7412u,  false };
 
   // Points in model space.
   inline const Vec3 exhaust_l (0.46f, -0.03f, -2.11f);
@@ -29,20 +29,20 @@ namespace moppe::game::rally_car_model {
   inline const Vec3 footrest_right (-0.52f, -0.04f, 0.64f);
   inline const Vec3 grip_left (0.525f, 0.46f, 0.32f);
   inline const Vec3 grip_right (0.195f, 0.46f, 0.32f);
-  inline const Vec3 headlight_l (0.62f, 0.24f, 2.09f);
-  inline const Vec3 headlight_r (-0.62f, 0.24f, 2.09f);
+  inline const Vec3 headlight_l (0.47f, 0.345f, 2.11f);
+  inline const Vec3 headlight_r (-0.47f, 0.345f, 2.11f);
   inline const Vec3 pedal_left (0.48f, -0.02f, 0.66f);
   inline const Vec3 pedal_right (0.24f, -0.02f, 0.66f);
-  inline const Vec3 pod_l (0.15f, 0.46f, 1.97f);
-  inline const Vec3 pod_ll (0.42f, 0.46f, 1.97f);
-  inline const Vec3 pod_r (-0.15f, 0.46f, 1.97f);
-  inline const Vec3 pod_rr (-0.42f, 0.46f, 1.97f);
+  inline const Vec3 pod_l (0.13f, 0.615f, 1.93f);
+  inline const Vec3 pod_ll (0.38f, 0.615f, 1.93f);
+  inline const Vec3 pod_r (-0.13f, 0.615f, 1.93f);
+  inline const Vec3 pod_rr (-0.38f, 0.615f, 1.93f);
   inline const Vec3 seat_driver (0.36f, 0.12f, -0.22f);
   inline const Vec3 seat_passenger (-0.36f, 0.12f, -0.22f);
   inline const Vec3 steering_column (0.36f, 0.209f, 1.288f);
   inline const Vec3 steering_hub (0.36f, 0.46f, 0.32f);
-  inline const Vec3 taillight_l (0.6f, 0.3f, -2.03f);
-  inline const Vec3 taillight_r (-0.6f, 0.3f, -2.03f);
+  inline const Vec3 taillight_l (0.62f, 0.52f, -2.04f);
+  inline const Vec3 taillight_r (-0.62f, 0.52f, -2.04f);
   inline const Vec3 wheel_fl (0.8f, 0.0f, 1.32f);
   inline const Vec3 wheel_fr (-0.8f, 0.0f, 1.32f);
   inline const Vec3 wheel_rl (0.8f, 0.0f, -1.32f);
