@@ -413,3 +413,41 @@ MOPPE_TEST (read_bundle_file_column_mask_skips_unselected_columns) {
 
   std::filesystem::remove (path);
 }
+
+MOPPE_TEST (fixed16_rejects_nan_columns_without_mutating_or_corrupting) {
+  const float nan = std::numeric_limits<float>::quiet_NaN ();
+  const std::array<float, 3> with_nan { 0.0f, nan, 1.0f };
+  MOPPE_CHECK (!spatial::fixed16_of (with_nan).has_value ());
+  const spatial::Fixed16 grid { 0, 0 };
+  MOPPE_CHECK (grid.nearest (nan) == 0u);
+
+  StoredRingBundle scalar_bundle (StoredRing { 3 });
+  auto& disp = spatial::get<stored_displacement> (scalar_bundle);
+  disp[0] = 0.0f * stored_displacement[u::m];
+  disp[1] = nan * stored_displacement[u::m];
+  disp[2] = 1.0f * stored_displacement[u::m];
+  MOPPE_CHECK (!spatial::quantize_fixed16 (disp).has_value ());
+  MOPPE_CHECK (std::isnan (disp[1].numerical_value_in (u::m)));
+
+  // Fixed-point write falls back to plain float storage when NaN is present.
+  std::stringstream stream (std::ios::in | std::ios::out | std::ios::binary);
+  spatial::write_bundle (
+    stream, scalar_bundle, spatial::FloatStorage::fixed_point);
+  MOPPE_CHECK (stream.good ());
+  const auto restored = spatial::read_bundle<StoredRingBundle> (stream);
+  MOPPE_CHECK (restored.has_value ());
+  MOPPE_CHECK (std::isnan (
+    spatial::get<stored_displacement> (*restored)[1].numerical_value_in (
+      u::m)));
+
+  StoredVectorBundle vec_bundle (StoredRing { 3 });
+  auto& dir = spatial::get<stored_direction> (vec_bundle);
+  dir[0] =
+    StoredDirection (Vec3 { 0.0f, 0.0f, 0.0f }, StoredDirection::reference);
+  dir[1] =
+    StoredDirection (Vec3 { 0.0f, nan, 0.0f }, StoredDirection::reference);
+  dir[2] =
+    StoredDirection (Vec3 { 1.0f, 1.0f, 1.0f }, StoredDirection::reference);
+  MOPPE_CHECK (!spatial::quantize_fixed16 (dir).has_value ());
+  MOPPE_CHECK (std::isnan (dir[1].numerical_value_in (one)[1]));
+}

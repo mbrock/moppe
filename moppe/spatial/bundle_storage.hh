@@ -93,6 +93,8 @@ namespace moppe::spatial {
 
     // The code nearest `value`, clamped onto the grid.
     std::uint16_t nearest (float value) const {
+      if (!std::isfinite (value))
+        return 0;
       const double steps = std::ldexp (static_cast<double> (value), -exponent) -
                            static_cast<double> (origin);
       return static_cast<std::uint16_t> (
@@ -135,6 +137,8 @@ namespace moppe::spatial {
     float min = std::numeric_limits<float>::infinity ();
     float max = -min;
     for (const float value : values) {
+      if (!std::isfinite (value))
+        return std::nullopt;
       min = std::min (min, value);
       max = std::max (max, value);
     }
@@ -508,6 +512,8 @@ namespace moppe::spatial {
 
       static bool
       read (const ArrowArrayView& view, std::int64_t row, Value& value) {
+        if (view.n_children < 1 || !view.children || !view.children[0])
+          return false;
         Rep components {};
         for (std::size_t component = 0; component < extent; ++component) {
           const std::int64_t index = row * static_cast<std::int64_t> (extent) +
@@ -609,6 +615,8 @@ namespace moppe::spatial {
         ColumnGrid grids;
         grids.reserve (extent);
         for (std::size_t c = 0; c < extent; ++c) {
+          if (!actual.children || !actual.children[c])
+            return {};
           const ArrowSchema& child = *actual.children[c];
           if (!child.format || std::string_view (child.format) != "S")
             return {};
@@ -635,7 +643,9 @@ namespace moppe::spatial {
            std::string_view (actual.name) != expected.name))
         return false;
       for (std::int64_t child = 0; child < actual.n_children; ++child)
-        if (!schema_shape_matches (*actual.children[child],
+        if (!actual.children || !expected.children || !actual.children[child] ||
+            !expected.children[child] ||
+            !schema_shape_matches (*actual.children[child],
                                    *expected.children[child]))
           return false;
       return true;
@@ -670,9 +680,13 @@ namespace moppe::spatial {
         using Rep = value_rep<Value>;
         constexpr std::size_t extent = Rep::extent;
         if (fixed.size () == extent) {
+          if (view.n_children != static_cast<std::int64_t> (extent) ||
+              !view.children)
+            return false;
           Rep components {};
           for (std::size_t c = 0; c < extent; ++c) {
-            if (ArrowArrayViewIsNull (view.children[c], row))
+            if (!view.children[c] ||
+                ArrowArrayViewIsNull (view.children[c], row))
               return false;
             components[c] = fixed[c].decode (static_cast<std::uint16_t> (
               ArrowArrayViewGetUIntUnsafe (view.children[c], row)));
@@ -983,25 +997,25 @@ namespace moppe::spatial {
       const std::size_t fb_size = msg_size - 8;
 
       const auto read_u16 = [&] (std::size_t off, std::uint16_t& value) {
-        if (off + 2 > fb_size)
+        if (off > fb_size || fb_size - off < 2)
           return false;
         std::memcpy (&value, fb + off, 2);
         return true;
       };
       const auto read_u32 = [&] (std::size_t off, std::uint32_t& value) {
-        if (off + 4 > fb_size)
+        if (off > fb_size || fb_size - off < 4)
           return false;
         std::memcpy (&value, fb + off, 4);
         return true;
       };
       const auto read_i32 = [&] (std::size_t off, std::int32_t& value) {
-        if (off + 4 > fb_size)
+        if (off > fb_size || fb_size - off < 4)
           return false;
         std::memcpy (&value, fb + off, 4);
         return true;
       };
       const auto read_i64 = [&] (std::size_t off, std::int64_t& value) {
-        if (off + 8 > fb_size)
+        if (off > fb_size || fb_size - off < 8)
           return false;
         std::memcpy (&value, fb + off, 8);
         return true;
@@ -1061,8 +1075,10 @@ namespace moppe::spatial {
       std::uint32_t bufs_count = 0;
       if (!read_u32 (bufs_vec, bufs_count) || bufs_count != real_spans.size ())
         return false;
+      if (bufs_vec > fb_size - 4)
+        return false;
       const std::size_t bufs_data = bufs_vec + 4;
-      if (bufs_data + real_spans.size () * 16 > fb_size)
+      if (real_spans.size () > (fb_size - bufs_data) / 16)
         return false;
       for (std::size_t i = 0; i < real_spans.size (); ++i) {
         std::int64_t cur_off = 0;
@@ -1341,8 +1357,10 @@ namespace moppe::spatial {
                       sizeof (Value) == sizeof (Rep) &&
                       std::is_trivially_copyable_v<Value>) {
           const std::size_t bytes = count * sizeof (Value);
-          if (static_cast<std::size_t> (view.buffer_views[1].size_bytes) >=
-              bytes) {
+          if (view.buffer_views[1].data.data &&
+              view.buffer_views[1].size_bytes >= 0 &&
+              static_cast<std::size_t> (view.buffer_views[1].size_bytes) >=
+                bytes) {
             std::memcpy (column.data (), view.buffer_views[1].data.data, bytes);
             return true;
           }
@@ -1351,12 +1369,15 @@ namespace moppe::spatial {
                              std::is_trivially_copyable_v<Value>) {
           using Component = typename Rep::value_type;
           constexpr std::size_t extent = Rep::extent;
-          const ArrowArrayView* leaf = view.children[0];
+          const ArrowArrayView* leaf =
+            view.n_children > 0 && view.children ? view.children[0] : nullptr;
           if (leaf && leaf->offset == 0 && leaf->null_count == 0 &&
               leaf->buffer_views[0].size_bytes == 0) {
             const std::size_t elem_bytes = count * extent * sizeof (Component);
-            if (static_cast<std::size_t> (leaf->buffer_views[1].size_bytes) >=
-                elem_bytes) {
+            if (leaf->buffer_views[1].data.data &&
+                leaf->buffer_views[1].size_bytes >= 0 &&
+                static_cast<std::size_t> (leaf->buffer_views[1].size_bytes) >=
+                  elem_bytes) {
               if constexpr (sizeof (Value) == extent * sizeof (Component)) {
                 std::memcpy (
                   column.data (), leaf->buffer_views[1].data.data, elem_bytes);
@@ -1378,8 +1399,10 @@ namespace moppe::spatial {
         } else if constexpr (!ArrowScalar<Rep> && !ArrowVector<Rep> &&
                              std::is_trivially_copyable_v<Value>) {
           const std::size_t bytes = count * sizeof (Value);
-          if (static_cast<std::size_t> (view.buffer_views[1].size_bytes) >=
-              bytes) {
+          if (view.buffer_views[1].data.data &&
+              view.buffer_views[1].size_bytes >= 0 &&
+              static_cast<std::size_t> (view.buffer_views[1].size_bytes) >=
+                bytes) {
             std::memcpy (column.data (), view.buffer_views[1].data.data, bytes);
             return true;
           }
@@ -1389,6 +1412,8 @@ namespace moppe::spatial {
       if constexpr (FixedScalarColumn<Value>) {
         if (fixed.size () == 1 && view.offset == 0 && view.null_count == 0 &&
             view.buffer_views[0].size_bytes == 0 &&
+            view.buffer_views[1].data.data &&
+            view.buffer_views[1].size_bytes >= 0 &&
             static_cast<std::size_t> (view.buffer_views[1].size_bytes) >=
               count * sizeof (std::uint16_t)) {
           const auto* codes =
@@ -1576,13 +1601,16 @@ namespace moppe::spatial {
           decoder->message_type != NANOARROW_IPC_MESSAGE_TYPE_SCHEMA ||
           decoder->header_size_bytes < 0 || decoder->body_size_bytes < 0)
         return { std::nullopt, false };
-      const std::size_t schema_total =
-        static_cast<std::size_t> (decoder->header_size_bytes) +
+      const std::size_t schema_header =
+        static_cast<std::size_t> (decoder->header_size_bytes);
+      const std::size_t schema_body =
         static_cast<std::size_t> (decoder->body_size_bytes);
-      if (schema_total > size - pos ||
+      if (schema_header > size - pos ||
+          schema_body > size - pos - schema_header ||
           !detail::ok (
             ArrowIpcDecoderDecodeHeader (decoder.get (), remaining (), &error)))
         return { std::nullopt, false };
+      const std::size_t schema_total = schema_header + schema_body;
 
       detail::UniqueSchema schema;
       if (!detail::ok (ArrowIpcDecoderDecodeSchema (
@@ -1613,7 +1641,7 @@ namespace moppe::spatial {
         static_cast<std::size_t> (decoder->header_size_bytes);
       const std::size_t batch_body =
         static_cast<std::size_t> (decoder->body_size_bytes);
-      if (batch_header + batch_body > size - pos ||
+      if (batch_header > size - pos || batch_body > size - pos - batch_header ||
           !detail::ok (
             ArrowIpcDecoderDecodeHeader (decoder.get (), remaining (), &error)))
         return { std::nullopt, false };
@@ -1677,11 +1705,17 @@ namespace moppe::spatial {
                               const ArrowArrayView& view,
                               const Grids& grids,
                               std::uint64_t column_mask) {
+      if (view.n_children !=
+            static_cast<std::int64_t> (sizeof...(Quantities)) ||
+          (sizeof...(Quantities) > 0 && !view.children))
+        return false;
       const std::size_t count = bundle.size ();
       return detail::every_column<Quantities...> (
         [&]<typename Value, std::size_t Column> () {
           if (Column < 64 && !(column_mask & (std::uint64_t { 1 } << Column)))
             return true;
+          if (!view.children[Column])
+            return false;
           return detail::fill_column (
             get<Column> (bundle), count, *view.children[Column], grids[Column]);
         });
@@ -1725,6 +1759,8 @@ namespace moppe::spatial {
     float min = std::numeric_limits<float>::infinity ();
     float max = -min;
     for (const Value& value : column) {
+      if (!std::isfinite (detail::representation (value)))
+        return std::nullopt;
       min = std::min (min, detail::representation (value));
       max = std::max (max, detail::representation (value));
     }
@@ -1756,6 +1792,8 @@ namespace moppe::spatial {
       Component high = -low;
       for (const Value& value : column) {
         const Component sample = detail::representation (value)[c];
+        if (!std::isfinite (sample))
+          return std::nullopt;
         low = std::min (low, sample);
         high = std::max (high, sample);
       }
