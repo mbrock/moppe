@@ -9,8 +9,11 @@ build, test, and change the code; read this when working on a feature.
   launches it at its mooring. The survey shuttle has its own marked launchpad
   and service tower. Find **launch site** on the map, board with `F`, steer
   with the movement keys, climb with `Space`, and descend with `Shift`.
-  `MOPPE_DEMO=spaceship` starts in its pilot seat. A realistic **NASA Space
-  Shuttle Orbiter** also stands at its own **NASA LC-39A** launch complex
+  `MOPPE_DEMO=spaceship` starts in its pilot seat. A **NASA Space Shuttle
+  Orbiter**, Discovery at 0.45 scale (`tools/figure/nasa_shuttle.py`,
+  lofted like the police car; its doors, arm, rudder, elevons, and gear
+  are assemblies of their own about the hinges the model marks), also
+  stands at its own **NASA LC-39A** launch complex
   (concrete flame-trench apron, orange-and-grey Fixed Service Structure gantry,
   White Room crew-access arm, and four lightning masts). Hold `E` for full
   RS-25 main engine burn with Mach-diamond exhaust plumes and launchpad deluge
