@@ -118,7 +118,8 @@ namespace moppe::nhal::world {
           .usage = buffer_storage_write,
           .label = "sward cells" });
       m_sward_patches = device.create_buffer (
-        { .size = std::uint64_t (sward_window_side) * sward_window_side * 8,
+        { .size = std::uint64_t (sward_window_side) * sward_window_side *
+                  sward_patch_words * 4,
           .usage = buffer_storage_write,
           .label = "sward patches" });
       m_sward_arguments =
@@ -333,12 +334,19 @@ namespace moppe::nhal::world {
     }
   }
 
-  void GrassPass::dispatch_wave1 (const GrassCullJob& job) {
+  void GrassPass::dispatch_wave1 (const GrassCullJob& job,
+                                  TerrainPass& terrain,
+                                  ForestPass& forest,
+                                  const TerrainWaterInfo& water) {
     Device& device = m_frame.device ();
     device.set_pipeline (m_sward_patches_pipeline);
+    device.set_uniforms (4,
+                         terrain.terrain_block (forest.stand_info (), water));
     device.set_uniforms (1, m_sward_block);
     device.set_buffer (2, m_sward_marks);
     device.set_buffer (3, m_sward_patches);
+    device.set_texture (0, terrain.heights ());
+    device.set_texture (2, terrain.fine_heights ());
     device.dispatch (job.sward_groups);
   }
 

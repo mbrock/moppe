@@ -1097,6 +1097,11 @@
   (* (- 1.0 (blade-resolved pixels))
      (smoothstep 0.28 1.15 (feature-pixels 0.42 focal distance))))
 
+;;; Each listed sward patch: its cell (x, z), then the ground height under
+;;; each of its 5x5 vertices.
+(define-shader-abstraction sward-patch-words ()
+  `(uint 27))
+
 ;;; The patches in view, in the window's own order.  An atomic append
 ;;; would order them as the GPU's threads happened to run, and the canopy
 ;;; blends, so its overlaps would round differently from run to run.
@@ -1161,7 +1166,10 @@
      :resources ((grass :uniform-block :binding 1 :members #.*grass*)
                  (marks :storage-buffer :binding 2 :element :uint)
                  (tiles :storage-buffer :binding 3 :element :uint
-                        :access :read-write)))
+                        :access :read-write)
+                 (terrain :uniform-block :binding 4 :members #.*terrain*)
+                 (heights :texture-2d :binding 0)
+                 (fine-heights :texture-2d :binding 2)))
   (let* ((index (swizzle invocation :x))
          (side (uint (swizzle window :z)))
          (cells (* side side)))
@@ -1174,10 +1182,24 @@
                      (+ total (buffer-element marks (+ group-start j)))))
              (cell (+ (swizzle window :xy)
                       (vec2 (float (mod index side)) (float (/ index side)))))
-             (at (* slot (uint 2))))
+             (at (* slot (sward-patch-words))))
         (set-buffer-element tiles at (bit-cast :uint (swizzle cell :x)))
         (set-buffer-element tiles (+ at (uint 1))
-                            (bit-cast :uint (swizzle cell :y)))))))
+                            (bit-cast :uint (swizzle cell :y)))
+        ;; The ground under each of the patch's 5x5 vertices, refined where
+        ;; the fine tiles are resident, as the terrain itself stands: the
+        ;; draw has no texture slot left to read it there.
+        (let-vars ((corner (uint 0)))
+          (while (< corner (uint 25))
+            (let* ((xz (* (+ cell (/ (vec2 (float (mod corner (uint 5)))
+                                           (float (/ corner (uint 5))))
+                                     4.0))
+                          (swizzle window :w))))
+              (set-buffer-element
+               tiles (+ at (uint 2) corner)
+               (bit-cast :uint (sample-ground-fine heights fine-heights xz
+                                                   lattice))))
+            (set-var corner (+ corner (uint 1)))))))))
 
 (define-shader-program sward-patches
   :compute sward-patches-compute)
@@ -1212,7 +1234,7 @@
                  (closure :texture-2d :binding 9)
                  (litter :texture-2d :binding 10)
                  (linear-repeat :sampler :binding 1)))
-  (let* ((at (* instance-index (uint 2)))
+  (let* ((at (* instance-index (sward-patch-words)))
          (cell (vec2 (bit-cast :float (buffer-element tiles at))
                      (bit-cast :float (buffer-element tiles
                                                       (+ at (uint 1))))))
@@ -1224,7 +1246,9 @@
          (normal (normalize
                   (unpack-normal
                    (swizzle (sample-level normals linear-repeat uv 0.0) :xy))))
-         (height (sample-ground heights xz lattice))
+         (height (bit-cast :float
+                           (buffer-element tiles
+                                           (+ at (uint 2) vertex-index))))
          (grass-here (read-grass-medium
                       xz (sample-level landscape linear-repeat uv 0.0)
                       (sample-level ground linear-repeat uv 0.0)

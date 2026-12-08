@@ -23,6 +23,9 @@ namespace moppe::nhal::world {
   constexpr std::uint32_t grass_max_live_tiles = 131072;
   // The canopy's 16-metre patches over twice its farthest reach.
   constexpr std::uint32_t sward_window_side = 160;
+  // A listed sward patch's words: its cell, then the ground under its 5x5
+  // vertices (grass.lisp's sward-patch-words).
+  constexpr std::uint32_t sward_patch_words = 27;
   // Near-field 3D botanical wildflower window (72x72 cells of 0.65 m = ~23 m).
   constexpr std::uint32_t flower_window_side = 72;
   constexpr std::uint32_t flower_species_max_instances = 8192;
@@ -48,7 +51,10 @@ namespace moppe::nhal::world {
                          TerrainPass& terrain,
                          ForestPass& forest,
                          const TerrainWaterInfo& water);
-    void dispatch_wave1 (const GrassCullJob& job);
+    void dispatch_wave1 (const GrassCullJob& job,
+                         TerrainPass& terrain,
+                         ForestPass& forest,
+                         const TerrainWaterInfo& water);
 
     void draw_undergrowth (const render::UndergrowthParams& params,
                            TerrainPass& terrain,

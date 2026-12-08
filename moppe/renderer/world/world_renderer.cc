@@ -219,7 +219,8 @@ namespace moppe::nhal::world {
         if (trees.active)
           m_forest.dispatch_cull_pass (trees, 1);
         if (grass.active)
-          m_grass.dispatch_wave1 (grass);
+          m_grass.dispatch_wave1 (
+            grass, m_terrain, m_forest, m_water.water_info ());
       }
       if (trees.active) {
         device.compute_barrier ();
