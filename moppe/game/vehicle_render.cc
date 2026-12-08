@@ -452,7 +452,7 @@ namespace moppe {
         constexpr auto wobble_rate = 37.0f * u::rad / u::s;
         constexpr auto pulse_rate = 61.0f * u::rad / u::s;
 
-        static const render::TexturePtr disc = make_soft_disc_texture (r);
+        const render::Texture* disc = soft_disc_texture (r);
         static render::DrawList dl;
         dl.clear ();
         render::DrawState glow;
@@ -463,7 +463,7 @@ namespace moppe {
         dl.state (glow);
         dl.lit (false);
         dl.fogged (true);
-        dl.set_texture (disc.get ());
+        dl.set_texture (disc);
         dl.begin (render::Prim::Quads);
 
         const proportion_t k = vehicle.boost_level;

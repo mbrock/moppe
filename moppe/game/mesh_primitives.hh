@@ -226,13 +226,7 @@ namespace moppe::game::mesh_primitives {
   }
 
   inline const render::Texture* glow_disc (render::Renderer& renderer) {
-    static const render::Renderer* cached = nullptr;
-    static render::TexturePtr disc;
-    if (cached != &renderer || !disc) {
-      disc = make_soft_disc_texture (renderer);
-      cached = &renderer;
-    }
-    return disc.get ();
+    return soft_disc_texture (renderer);
   }
 
   inline void emit_halo (render::DrawList& dl,

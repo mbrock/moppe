@@ -7,12 +7,14 @@
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/heli_bucket.hh>
 #include <moppe/game/pogo_render.hh>
+#include <moppe/game/sprites.hh>
 #include <moppe/game/walker_render.hh>
 #include <moppe/game/water_cannon.hh>
 #include <moppe/game/wildfire.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/terrain/world_recipe.hh>
+#include <tests/recording_renderer.hh>
 
 #include <cmath>
 #include <vector>
@@ -702,12 +704,12 @@ MOPPE_TEST (wildfire_seeds_multiple_outbreaks_and_escalates_each_day) {
   map::SurfaceReadings readings (domain);
   terrain::TrailNetwork trails { .domain = domain,
                                  .use = terrain::TrailUseMap (domain) };
-  Hydrology hydro { terrain::FloodField {
-                      .surface = terrain::FloodSurface (domain) },
-                    terrain::LakeCensus {},
-                    terrain::DrainageGraph {
-                      .readings = terrain::DrainageReadings (domain) },
-                    terrain::RiverNetwork {} };
+  Hydrology hydro {
+    terrain::FloodField { .surface = terrain::FloodSurface (domain) },
+    terrain::LakeCensus {},
+    terrain::DrainageGraph { .readings = terrain::DrainageReadings (domain) },
+    terrain::RiverNetwork {}
+  };
   GeneratedWorld generated (params,
                             recipe,
                             std::move (surface),
@@ -759,8 +761,8 @@ MOPPE_TEST (wildfire_seeds_multiple_outbreaks_and_escalates_each_day) {
   MOPPE_CHECK (day0_trees >= 18);
 
   // Staying on day 0 does not ignite new daily fires.
-  MOPPE_CHECK (
-    fire.advance_day (clock_time (23.5), ground, trunks, spawn) == 0);
+  MOPPE_CHECK (fire.advance_day (clock_time (23.5), ground, trunks, spawn) ==
+               0);
   MOPPE_CHECK (fire.days_elapsed () == 0);
 
   // Day 1 dawns: new forest fires erupt across the valley.
@@ -790,6 +792,53 @@ MOPPE_TEST (wildfire_seeds_multiple_outbreaks_and_escalates_each_day) {
 
   // Isolated clear() + ignite_near() disables automatic daily escalation.
   fire.clear ();
-  MOPPE_CHECK (
-    fire.advance_day (clock_time (120.0), ground, trunks, spawn) == 0);
+  MOPPE_CHECK (fire.advance_day (clock_time (120.0), ground, trunks, spawn) ==
+               0);
+}
+
+MOPPE_TEST (renderer_cached_texture_shares_per_renderer_and_releases) {
+  struct TrackedTexture final : render::Texture {
+    int* live_count = nullptr;
+    explicit TrackedTexture (int* live) : live_count (live) {
+      ++(*live_count);
+    }
+    ~TrackedTexture () override {
+      --(*live_count);
+    }
+  };
+  struct TrackingRenderer final : test::RecordingRenderer {
+    int* live_textures = nullptr;
+    int created = 0;
+    explicit TrackingRenderer (int* live) : live_textures (live) {}
+    ~TrackingRenderer () override {
+      clear_cached_textures ();
+    }
+    render::TexturePtr create_texture (const render::TextureDesc& desc,
+                                       const void*) override {
+      ++created;
+      auto tex = std::make_shared<TrackedTexture> (live_textures);
+      tex->width = desc.width;
+      tex->height = desc.height;
+      return tex;
+    }
+  };
+
+  int live = 0;
+  {
+    TrackingRenderer r1 (&live);
+    const render::Texture* a = soft_disc_texture (r1);
+    const render::Texture* b = soft_disc_texture (r1);
+    MOPPE_CHECK (a != nullptr);
+    MOPPE_CHECK (a == b);
+    MOPPE_CHECK (r1.created == 1);
+    MOPPE_CHECK (live == 1);
+
+    TrackingRenderer r2 (&live);
+    const render::Texture* c = soft_disc_texture (r2);
+    MOPPE_CHECK (c != nullptr);
+    MOPPE_CHECK (c != a);
+    MOPPE_CHECK (r2.created == 1);
+    MOPPE_CHECK (live == 2);
+  }
+  MOPPE_CHECK (live == 0);
 }

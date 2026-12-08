@@ -185,7 +185,7 @@ namespace moppe::game {
     const proportion_t right_k =
       strobe ((seconds_value (time) * 1.45f + 0.5f) * proportion[one]);
 
-    static const render::TexturePtr disc = make_soft_disc_texture (renderer);
+    const render::Texture* disc = soft_disc_texture (renderer);
     static render::DrawList dl;
     dl.clear ();
     render::DrawState glow;
@@ -196,7 +196,7 @@ namespace moppe::game {
     dl.state (glow);
     dl.lit (false);
     dl.fogged (true);
-    dl.set_texture (disc.get ());
+    dl.set_texture (disc);
     dl.begin (render::Prim::Quads);
 
     const Mat4 frame = truck_frame (pose);

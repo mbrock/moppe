@@ -1037,7 +1037,7 @@ namespace moppe::game {
     const proportion_t lit_level = 0.55f * proportion[one] + 0.45f * daylight;
     const float lv = lit_level.numerical_value_in (one);
 
-    static const render::TexturePtr disc = make_soft_disc_texture (renderer);
+    const render::Texture* disc = soft_disc_texture (renderer);
     static render::DrawList dl;
     dl.clear ();
     render::DrawState blend;
@@ -1047,7 +1047,7 @@ namespace moppe::game {
     dl.state (blend);
     dl.lit (false);
     dl.fogged (true);
-    dl.set_texture (disc.get ());
+    dl.set_texture (disc);
     dl.begin (render::Prim::Quads);
 
     // Layer 1: Coherent cascading whitewater columns leaving the dump valve.

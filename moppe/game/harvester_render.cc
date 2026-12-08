@@ -496,7 +496,7 @@ namespace moppe::game {
     const proportion_t amber_r =
       (0.22f + 0.78f * sweep_r * sweep_r) * proportion[one];
 
-    static const render::TexturePtr disc = make_soft_disc_texture (renderer);
+    const render::Texture* disc = soft_disc_texture (renderer);
     static render::DrawList dl;
     dl.clear ();
     render::DrawState glow;
@@ -507,7 +507,7 @@ namespace moppe::game {
     dl.state (glow);
     dl.lit (false);
     dl.fogged (true);
-    dl.set_texture (disc.get ());
+    dl.set_texture (disc);
     dl.begin (render::Prim::Quads);
 
     const Mat4 frame = machine_frame (pose);

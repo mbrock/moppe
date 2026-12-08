@@ -41,5 +41,10 @@ namespace moppe {
       desc.wrap = render::TextureWrap::Clamp;
       return r.create_texture (desc, &img[0]);
     }
+
+    const render::Texture* soft_disc_texture (render::Renderer& r) {
+      static constexpr int soft_disc_key = 0;
+      return r.cached_texture (&soft_disc_key, make_soft_disc_texture);
+    }
   }
 }

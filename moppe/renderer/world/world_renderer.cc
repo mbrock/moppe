@@ -21,6 +21,7 @@ namespace moppe::nhal::world {
 
   WorldRenderer::~WorldRenderer () {
     m_frame.device ().wait_idle ();
+    clear_cached_textures ();
   }
 
   render::TexturePtr

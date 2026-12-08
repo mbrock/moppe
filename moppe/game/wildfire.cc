@@ -170,7 +170,8 @@ namespace moppe::game {
       }
 
       int day_number_of (clock_time_t day_hours) noexcept {
-        const double days = std::floor (hours_since_midnight (day_hours) / 24.0);
+        const double days =
+          std::floor (hours_since_midnight (day_hours) / 24.0);
         return days > 0.0 ? static_cast<int> (days) : 0;
       }
 
@@ -342,7 +343,8 @@ namespace moppe::game {
       const meters_t band_lo = pass < 2 ? lo : wide_lo;
       const meters_t band_hi = pass < 2 ? hi : cap;
       const meters_t req_sep =
-        pass == 0 ? sep : (pass == 1 ? sep * 0.45f : std::min (95.0f * u::m, sep));
+        pass == 0 ? sep
+                  : (pass == 1 ? sep * 0.45f : std::min (95.0f * u::m, sep));
       const int probes = pass < 2 ? 24 : 48;
       for (int k = 0; k < probes; ++k) {
         const std::uint32_t lane =
@@ -463,8 +465,8 @@ namespace moppe::game {
       ++m_days_elapsed;
       const std::size_t planned = daily_outbreak_count (m_days_elapsed);
       const std::size_t trees_per_fire =
-        5u + std::min<std::size_t> (4u, static_cast<std::size_t> (
-                                          m_days_elapsed / 2));
+        5u + std::min<std::size_t> (
+               4u, static_cast<std::size_t> (m_days_elapsed / 2));
       prune_extinguished (planned * trees_per_fire);
 
       std::size_t started_today = 0;
@@ -485,15 +487,8 @@ namespace moppe::game {
         const std::uint32_t salt =
           1000u + static_cast<std::uint32_t> (m_days_elapsed * 37) +
           static_cast<std::uint32_t> (k);
-        if (seed_ring_outbreak (ground,
-                                trunks,
-                                origin,
-                                lo,
-                                hi,
-                                sep,
-                                trees_per_fire,
-                                2,
-                                salt)) {
+        if (seed_ring_outbreak (
+              ground, trunks, origin, lo, hi, sep, trees_per_fire, 2, salt)) {
           ++started_today;
         }
       }
@@ -1055,8 +1050,10 @@ namespace moppe::game {
     const direction_t wind = wind_direction (time);
     const Vec3 wv = direction_value (wind);
 
-    static const render::TexturePtr disc = make_soft_disc_texture (renderer);
-    static const render::TexturePtr flame_tex = make_flame_texture (renderer);
+    static constexpr int flame_texture_key = 0;
+    const render::Texture* disc = soft_disc_texture (renderer);
+    const render::Texture* flame_tex =
+      renderer.cached_texture (&flame_texture_key, make_flame_texture);
     static render::DrawList smoke_dl;
     static render::DrawList flame_dl;
     smoke_dl.clear ();
@@ -1070,7 +1067,7 @@ namespace moppe::game {
     smoke_dl.state (alpha_state);
     smoke_dl.lit (false);
     smoke_dl.fogged (true);
-    smoke_dl.set_texture (disc.get ());
+    smoke_dl.set_texture (disc);
     smoke_dl.begin (render::Prim::Quads);
 
     const std::vector<WildfireCluster> clusters = active_clusters (period);
@@ -1264,7 +1261,7 @@ namespace moppe::game {
     flame_dl.fogged (true);
 
     // Subtle soft atmospheric fire-glow halo + flying sparks using soft disc.
-    flame_dl.set_texture (disc.get ());
+    flame_dl.set_texture (disc);
     flame_dl.begin (render::Prim::Quads);
     for (const BurningTree& tree : m_trees) {
       if (tree.intensity < 0.03f * proportion[one])
@@ -1345,7 +1342,7 @@ namespace moppe::game {
     flame_dl.end ();
 
     // Multi-tiered crisp licking flame tongues using the flame-tongue texture!
-    flame_dl.set_texture (flame_tex.get ());
+    flame_dl.set_texture (flame_tex);
     flame_dl.begin (render::Prim::Quads);
     for (const BurningTree& tree : m_trees) {
       if (tree.intensity < 0.03f * proportion[one])

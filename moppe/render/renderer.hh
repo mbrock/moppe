@@ -19,6 +19,7 @@
 #include <functional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace moppe {
@@ -364,6 +365,21 @@ namespace moppe {
       // -- resources ---------------------------------------------------
       virtual TexturePtr create_texture (const TextureDesc& desc,
                                          const void* pixels) = 0;
+      // Lazily builds and caches a texture owned by this renderer, keyed by
+      // an opaque address (such as a static tag variable). Safe across
+      // multiple renderers in one process and released before the backend
+      // device tears down.
+      template <typename Build>
+      const Texture* cached_texture (const void* key, Build&& build) {
+        for (const auto& entry : m_cached_textures) {
+          if (entry.first == key)
+            return entry.second.get ();
+        }
+        TexturePtr tex = build (*this);
+        const Texture* raw = tex.get ();
+        m_cached_textures.emplace_back (key, std::move (tex));
+        return raw;
+      }
       virtual MeshPtr create_mesh (const DrawList& recorded) = 0;
       // Uploads Slug curve and band data once (render/slug.hh). Backends
       // without a Slug pipeline return null, and text drawn from it is
@@ -697,6 +713,14 @@ namespace moppe {
                  std::uint32_t (width_pts () * scale_factor ()),
                  std::uint32_t (height_pts () * scale_factor ()) };
       }
+
+    protected:
+      void clear_cached_textures () {
+        m_cached_textures.clear ();
+      }
+
+    private:
+      std::vector<std::pair<const void*, TexturePtr>> m_cached_textures;
     };
   }
 }

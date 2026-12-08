@@ -12,7 +12,7 @@
 namespace moppe::test {
   // Deliberately small renderer recorder for presentation-boundary tests.
   // It retains only texture payloads whose ownership the tests assert.
-  class RecordingRenderer final : public render::Renderer {
+  class RecordingRenderer : public render::Renderer {
   public:
     render::OceanSetup ocean {};
     std::vector<float> water_levels;

@@ -6,7 +6,7 @@
 namespace moppe {
   namespace game {
     void BlobShadow::load (render::Renderer& r) {
-      m_tex = make_soft_disc_texture (r);
+      m_tex = soft_disc_texture (r);
     }
 
     void BlobShadow::draw (render::DrawList& dl,
@@ -55,7 +55,7 @@ namespace moppe {
       soft.cull = false;
       dl.state (soft);
       dl.lit (false);
-      dl.set_texture (m_tex.get ());
+      dl.set_texture (m_tex);
 
       dl.color (DisplayColor (0.0f, 0.0f, 0.0f), 0.45f * fade);
       dl.begin (render::Prim::Quads);

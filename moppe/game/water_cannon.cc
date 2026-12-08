@@ -387,7 +387,7 @@ namespace moppe::game {
     const scale_factor_t lv =
       lit_level.numerical_value_in (one) * scale_factor[one];
 
-    static const render::TexturePtr disc = make_soft_disc_texture (renderer);
+    const render::Texture* disc = soft_disc_texture (renderer);
     static render::DrawList dl;
     dl.clear ();
     render::DrawState blend;
@@ -397,7 +397,7 @@ namespace moppe::game {
     dl.state (blend);
     dl.lit (false);
     dl.fogged (true);
-    dl.set_texture (disc.get ());
+    dl.set_texture (disc);
     dl.begin (render::Prim::Quads);
 
     // Layer 1: Coherent aqua-cyan pressurized core + frothy whitewater sheath.

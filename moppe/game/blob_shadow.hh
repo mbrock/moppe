@@ -22,7 +22,7 @@ namespace moppe {
                  meters_t radius);
 
     private:
-      render::TexturePtr m_tex;
+      const render::Texture* m_tex = nullptr;
     };
   }
 }

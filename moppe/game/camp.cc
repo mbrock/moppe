@@ -985,7 +985,7 @@ namespace moppe::game {
     const auto up_by = [] (meters_t height) {
       return shift (along (world_up, height));
     };
-    static const render::TexturePtr disc = make_soft_disc_texture (renderer);
+    const render::Texture* disc = soft_disc_texture (renderer);
     static render::DrawList dl;
     dl.clear ();
     render::DrawState glow;
@@ -996,7 +996,7 @@ namespace moppe::game {
     dl.state (glow);
     dl.lit (false);
     dl.fogged (true);
-    dl.set_texture (disc.get ());
+    dl.set_texture (disc);
     dl.begin (render::Prim::Quads);
 
     // The warm air round the fire, for the bloom to take up.
@@ -1105,13 +1105,13 @@ namespace moppe::game {
                    time + 1.7f * u::s * i);
       }
     }
-    static const render::TexturePtr disc = make_soft_disc_texture (renderer);
+    const render::Texture* disc = soft_disc_texture (renderer);
     static render::DrawList dl;
     dl.clear ();
     dl.lit (false);
     // Far off it would be lost in the haze; it is what is looked for.
     dl.fogged (false);
-    dl.set_texture (disc.get ());
+    dl.set_texture (disc);
 
     // The smoke: puffs rising up a column that widens and leans off with
     // the wind, each climbing it and fading as it goes.
