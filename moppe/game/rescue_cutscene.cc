@@ -3,6 +3,7 @@
 #include <moppe/game/fire_truck_render.hh>
 #include <moppe/game/harvester_render.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -233,6 +234,8 @@ namespace moppe::game {
     session.fire_truck ().set_drive (0.0f * control_signal[one]);
     session.fire_truck ().set_turn (0.0f * control_signal[one]);
     session.fire_truck ().set_brake (true);
+    session.fire_truck ().set_parked (false);
+    session.logic ().m_equip.harvester.fallen_trees.clear ();
     session.logic ().m_equip.fire_truck.spraying = false;
     session.logic ().m_equip.fire_truck.lights_on = true;
     session.set_mode (Doing::driving (Machine::fire_truck));
@@ -460,8 +463,10 @@ namespace moppe::game {
       if (target_tree && m_elapsed >= t_extinguish + 1.5f * u::s) {
         m_caption = "The fire truck puts out the fire!";
         ft.spraying = true;
-        const displacement_t to = quantity_cast<isq::displacement> (
-          target_tree->root - truck.position ());
+        const position_t near_tree = terrain::nearest_image (
+          target_tree->root, truck.position (), ground.period ());
+        const displacement_t to =
+          quantity_cast<isq::displacement> (near_tree - truck.position ());
         const direction_t fwd = truck.forward ();
         const direction_t left = truck.left ();
         const meters_t along_f =
@@ -674,6 +679,9 @@ namespace moppe::game {
     dl.vertex (pt (width), pt (height));
     dl.vertex (0.0f, pt (height));
     dl.end ();
+    dl.state (render::DrawState ());
+    dl.lit (true);
+    dl.fogged (true);
 
     if (hud.font () && !m_caption.empty ()) {
       render::TextStyle style;

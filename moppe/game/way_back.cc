@@ -52,6 +52,10 @@ namespace moppe::game {
                                           std::sin (radians_value (angle))));
       }
 
+      direction_t safe_unit (const Vec3& v, const direction_t& fallback) {
+        return length2 (v) > 1e-8f ? unit_direction (normalized (v)) : fallback;
+      }
+
       // `d` on the level, as a way, or `otherwise` where it stands near
       // upright.
       direction_t level_way (const displacement_t& d,
@@ -606,12 +610,9 @@ namespace moppe::game {
       drop_fire_hose (session);
     logic.m_fishing.line.phase = Line::Phase::idle;
 
-    const direction_t raw_heading = session.subject_heading ();
-    const Vec3 level_raw (
-      direction_value (raw_heading)[0], 0.0f, direction_value (raw_heading)[2]);
-    const direction_t heading =
-      unit_direction (length2 (level_raw) > 1e-6f ? normalized (level_raw)
-                                                  : Vec3 (0.0f, 0.0f, 1.0f));
+    const direction_t heading = wb::level_way (
+      displacement (direction_value (session.subject_heading ())),
+      unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
 
     const meters_t ground_y =
       terrain::surface_elevation_value (ground.elevation (target)) * u::m;
@@ -780,9 +781,11 @@ namespace moppe::game {
                        const WorldGround& ground) {
     m_from = from;
     m_subject = subject;
-    m_to = to;
+    const plan_position_t to_near =
+      terrain::nearest_image (plan (to), plan (subject), ground.period ());
+    m_to = at_height (to_near, wb::height_of (to));
     m_place = place;
-    const plan_displacement_t way = plan (to) - plan (subject);
+    const plan_displacement_t way = to_near - plan (subject);
     m_across = displacement (lift (plan_value (way)));
     // Clear of the highest ground on the way, and over both ends' eyes,
     // by more the further it goes.
@@ -822,6 +825,8 @@ namespace moppe::game {
   }
 
   proportion_t WayBack::progress () const {
+    if (m_length <= 0.0f * u::s)
+      return wb::whole;
     return std::clamp ((m_elapsed / m_length).numerical_value_in (one) *
                          proportion[one],
                        0.0f * proportion[one],
@@ -884,17 +889,19 @@ namespace moppe::game {
       m_across,
       wb::level_way (displacement (direction_value (m_from.forward)),
                      unit_direction (Vec3 (0, 0, 1))));
-    const direction_t look = unit_direction (
-      normalized (normalized (position_value (aim) - position_value (eye)) +
-                  direction_value (travel) * 0.15f));
+    const direction_t aim_dir =
+      wb::safe_unit (position_value (aim) - position_value (eye), travel);
+    const direction_t look = wb::safe_unit (
+      direction_value (aim_dir) + direction_value (travel) * 0.15f, travel);
     const proportion_t leaving =
       wb::whole - band (0.0f * u::s, 0.2f * m_length, m_elapsed);
     const proportion_t landing = band (0.8f * m_length, m_length, m_elapsed);
-    const direction_t forward = unit_direction (normalized (
+    const direction_t forward = wb::safe_unit (
       direction_value (m_from.forward) * leaving.numerical_value_in (one) +
-      direction_value (play.forward) * landing.numerical_value_in (one) +
-      direction_value (look) *
-        (wb::whole - leaving - landing).numerical_value_in (one)));
+        direction_value (play.forward) * landing.numerical_value_in (one) +
+        direction_value (look) *
+          (wb::whole - leaving - landing).numerical_value_in (one),
+      look);
 
     FrameCameraReading shot;
     shot.position = eye;

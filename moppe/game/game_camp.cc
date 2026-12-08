@@ -86,9 +86,7 @@ namespace moppe {
           continue;
         const CompanionSnapshot& theirs = *peer.snapshot;
         position_t peer_pos = theirs.fleet.bike.position;
-        if (theirs.mode == Doing::on_foot () && theirs.walker)
-          peer_pos = theirs.walker->position;
-        else if (theirs.mode == Doing::gliding () && theirs.glider)
+        if (theirs.mode == Doing::gliding () && theirs.glider)
           peer_pos = theirs.glider->position;
         else if (theirs.mode == Doing::pogoing () && theirs.pogo)
           peer_pos = theirs.pogo->position;
@@ -99,6 +97,8 @@ namespace moppe {
           visit (theirs.fleet, *m, [&] (Machine, const auto& pose) {
             peer_pos = pose.position;
           });
+        } else if (theirs.walker) {
+          peer_pos = theirs.walker->position;
         }
         ctx.peers.push_back (PhonePeerInfo {
           .player = peer.player,
@@ -133,7 +133,8 @@ namespace moppe {
                .rescue_cutscene = &m_rescue_cutscene,
                .base = &m_places.base,
                .phone = &m_phone,
-               .phone_context = phone_context (),
+               .phone_context =
+                 m_phone.visible () ? phone_context () : PhoneContext {},
                .fire_notice_age = m_fire_notice_age };
     }
 

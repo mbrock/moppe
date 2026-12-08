@@ -359,7 +359,8 @@ namespace moppe {
         return;
       }
 
-      m_phone.tick (dt, phone_context ());
+      m_phone.tick (
+        dt, m_phone.friend_typing () ? phone_context () : PhoneContext {});
       logic ().m_holding_phone = m_phone.visible ();
 
       // Cozy gentle chimney smoke from the little house at the trailhead.
