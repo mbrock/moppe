@@ -19,6 +19,7 @@
 #include <moppe/render/text.hh>
 
 #include <future>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -153,7 +154,8 @@ namespace moppe::game {
                        const HudWorld& w,
                        const FrameView& frame,
                        points_t width,
-                       points_t height) const;
+                       points_t height,
+                       std::span<const WildfireCluster> fires) const;
 
     // The board over the bus stop nearest the subject, while it is near:
     // the stop's name and when the bus comes, over the sign, in the HUD
@@ -165,13 +167,14 @@ namespace moppe::game {
                         points_t height);
 
     // What there is to find on the map, the walker first.
-    std::vector<MapSheet::Mark> map_marks (const HudWorld& w) const;
+    std::vector<MapSheet::Mark>
+    map_marks (const HudWorld& w, std::span<const WildfireCluster> fires) const;
 
     // The chart in the HUD's corner: the map sheet round the subject,
     // turned to the way the camera looks, with the marks on it.
     void add_chart (HudState& state,
                     const FrameView& frame,
-                    const HudWorld& w) const;
+                    std::span<const MapSheet::Mark> marks) const;
 
     // Keeps a crisp local regional relief texture centered near `subject` on
     // large worlds (> 15 km) so the minimap and zoomed map stay sharp.
@@ -191,6 +194,7 @@ namespace moppe::game {
     // frame. It takes the place of the rest of the HUD while it is open.
     void draw_map (render::Renderer& r,
                    const HudWorld& w,
+                   std::span<const MapSheet::Mark> marks,
                    int width_pts,
                    int height_pts);
 

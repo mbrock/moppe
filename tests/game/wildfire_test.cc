@@ -885,3 +885,27 @@ MOPPE_TEST (wildfire_spreads_downwind_farther_than_upwind) {
   MOPPE_CHECK (downwind_lit);
   MOPPE_CHECK (!upwind_lit);
 }
+
+MOPPE_TEST (
+  wildfire_douse_ignores_non_positive_radius_and_step_ignores_zero_dt) {
+  DryForestFixture fix;
+  WildfireSystem fire;
+  const WorldGround g = fix.ground ();
+  const position_t origin = position (Vec3 (100.0f, 80.0f, 100.0f));
+  MOPPE_CHECK (fire.ignite_near (g, fix.trunks, origin, 6.0f * u::m, 1) == 1);
+  const proportion_t before_intensity = fire.trees ().front ().intensity;
+  const proportion_t before_wet = fire.trees ().front ().wetness;
+
+  const proportion_t steam =
+    fire.douse (origin, 0.0f * u::m, 1.0f * proportion[one], g.period ());
+  MOPPE_CHECK (steam == 0.0f * proportion[one]);
+  MOPPE_CHECK (
+    std::isfinite (fire.trees ().front ().intensity.numerical_value_in (one)));
+  MOPPE_CHECK (
+    std::isfinite (fire.trees ().front ().wetness.numerical_value_in (one)));
+  MOPPE_CHECK (fire.trees ().front ().intensity == before_intensity);
+  MOPPE_CHECK (fire.trees ().front ().wetness == before_wet);
+
+  fire.step (-1.0f * u::s, -5.0f * u::s, g, fix.trunks);
+  MOPPE_CHECK (fire.trees ().front ().intensity == before_intensity);
+}

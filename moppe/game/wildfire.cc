@@ -35,6 +35,12 @@ namespace moppe::game {
         return std::clamp (v, 0.0f * proportion[one], 1.0f * proportion[one]);
       }
 
+      proportion_t wrap_phase (scale_factor_t value) noexcept {
+        return clamp_share ((value.numerical_value_in (one) -
+                             std::floor (value.numerical_value_in (one))) *
+                            proportion[one]);
+      }
+
       position_t shift (const position_t& p, const displacement_t& d) {
         return p + quantity_cast<isq::position_vector> (d);
       }
@@ -513,7 +519,7 @@ namespace moppe::game {
                              const WorldGround& ground,
                              const mov::TrunkField& trunks) {
     using namespace wildfire_parts;
-    if (m_trees.empty ())
+    if (m_trees.empty () || dt <= 0.0f * u::s)
       return;
     const std::size_t active_before = active_count ();
     const plan_extent_t period = ground.period ();
@@ -638,6 +644,8 @@ namespace moppe::game {
                                       const plan_extent_t& period) {
     using namespace wildfire_parts;
     proportion_t peak_steam = 0.0f * proportion[one];
+    if (radius <= 0.0f * u::m || amount <= 0.0f * proportion[one])
+      return peak_steam;
     const plan_position_t imp_plan = plan (impact);
     const meters_t imp_y = position_value (impact)[1] * u::m;
     for (BurningTree& tree : m_trees) {
@@ -686,6 +694,7 @@ namespace moppe::game {
   WildfireSystem::active_clusters (const plan_extent_t& period) const {
     std::vector<WildfireCluster> clusters;
     constexpr meters_t merge_radius = 90.0f * u::m;
+    constexpr square_meters_t merge_r2 = merge_radius * merge_radius;
     for (const BurningTree& tree : m_trees) {
       if (tree.intensity <= 0.02f * proportion[one])
         continue;
@@ -693,7 +702,7 @@ namespace moppe::game {
       for (WildfireCluster& c : clusters) {
         const plan_displacement_t d =
           terrain::torus_offset (plan (tree.root), plan (c.center), period);
-        if (length (d) < merge_radius) {
+        if (dot (d, d) < merge_r2) {
           const scale_factor_t n =
             static_cast<float> (c.burning_trees) * scale_factor[one];
           const position_t near =
@@ -1086,10 +1095,9 @@ namespace moppe::game {
       const int puffs = dist < 900.0f * u::m ? 28 : 16;
       for (int i = 0; i < puffs; ++i) {
         const proportion_t phase =
-          std::fmod (seconds_value (time) * 0.036f +
-                       (static_cast<float> (i) + 0.5f) / puffs,
-                     1.0f) *
-          proportion[one];
+          wrap_phase ((seconds_value (time) * 0.036f +
+                       (static_cast<float> (i) + 0.5f) / puffs) *
+                      scale_factor[one]);
         const scale_factor_t ph =
           phase.numerical_value_in (one) * scale_factor[one];
         const meters_t rise = (5.0f + 145.0f * ph.numerical_value_in (one) *
@@ -1155,12 +1163,10 @@ namespace moppe::game {
         constexpr int canopy_puffs = 8;
         const proportion_t shade = 0.05f * proportion[one] + 0.16f * daylight;
         for (int i = 0; i < canopy_puffs; ++i) {
-          const proportion_t phase =
-            std::fmod (
-              seconds_value (time) * 0.16f +
-                hash_share (tree.seed, 300u + i).numerical_value_in (one),
-              1.0f) *
-            proportion[one];
+          const proportion_t phase = wrap_phase (
+            (seconds_value (time) * 0.16f +
+             hash_share (tree.seed, 300u + i).numerical_value_in (one)) *
+            scale_factor[one]);
           const scale_factor_t ph =
             phase.numerical_value_in (one) * scale_factor[one];
           const meters_t rise =
@@ -1207,12 +1213,10 @@ namespace moppe::game {
                                       bright.numerical_value_in (one) * 0.98f,
                                       bright.numerical_value_in (one));
         for (int i = 0; i < steam_puffs; ++i) {
-          const proportion_t phase =
-            std::fmod (
-              seconds_value (time) * 0.30f +
-                hash_share (tree.seed, 400u + i).numerical_value_in (one),
-              1.0f) *
-            proportion[one];
+          const proportion_t phase = wrap_phase (
+            (seconds_value (time) * 0.30f +
+             hash_share (tree.seed, 400u + i).numerical_value_in (one)) *
+            scale_factor[one]);
           const scale_factor_t ph =
             phase.numerical_value_in (one) * scale_factor[one];
           const radians_t ang =
@@ -1248,7 +1252,8 @@ namespace moppe::game {
     smoke_dl.end ();
     smoke_dl.set_texture (nullptr);
     smoke_dl.state (render::DrawState ());
-    renderer.draw_list (smoke_dl, 0x3200);
+    if (!smoke_dl.empty ())
+      renderer.draw_list (smoke_dl, 0x3200);
 
     // --- Pass 2: Sharp organic flame tongues, heat glow, and sparks ---------
     render::DrawState glow_state;
@@ -1292,14 +1297,13 @@ namespace moppe::game {
       if (dist < 220.0f * u::m) {
         constexpr int embers = 20;
         for (int e = 0; e < embers; ++e) {
-          const proportion_t life =
-            std::fmod (
-              seconds_value (time) *
-                  (0.32f + 0.22f * hash_share (tree.seed, 700u + e)
-                                     .numerical_value_in (one)) +
-                hash_share (tree.seed, 740u + e).numerical_value_in (one),
-              1.0f) *
-            proportion[one];
+          const proportion_t life = wrap_phase (
+            (seconds_value (time) *
+               (0.32f +
+                0.22f *
+                  hash_share (tree.seed, 700u + e).numerical_value_in (one)) +
+             hash_share (tree.seed, 740u + e).numerical_value_in (one)) *
+            scale_factor[one]);
           const scale_factor_t lf =
             life.numerical_value_in (one) * scale_factor[one];
           const radians_t ang =
@@ -1435,6 +1439,7 @@ namespace moppe::game {
     flame_dl.end ();
     flame_dl.set_texture (nullptr);
     flame_dl.state (render::DrawState ());
-    renderer.draw_list (flame_dl, 0x3300);
+    if (!flame_dl.empty ())
+      renderer.draw_list (flame_dl, 0x3300);
   }
 }

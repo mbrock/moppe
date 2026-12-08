@@ -963,9 +963,11 @@ namespace moppe::game {
     const meters_t metres = to.magnitude ();
     // Fading in past `near`, and out again toward `vanish`, if set.
     constexpr magnitude_t none = 0.0f * one, all = 1.0f * one;
+    const magnitude_t near_fade =
+      far > near ? std::clamp ((metres - near) / (far - near), none, all)
+                 : (metres >= near ? all : none);
     const opacity_t shown =
-      std::clamp ((metres - near) / (far - near), none, all)
-        .numerical_value_in (one) *
+      near_fade.numerical_value_in (one) *
       (vanish > 0.0f * u::m
          ? std::clamp ((vanish - metres) / (0.25f * vanish), none, all)
              .numerical_value_in (one)
@@ -993,10 +995,12 @@ namespace moppe::game {
     const meters_t frustum_y = ahead * half.numerical_value_in (one);
     const meters_t frustum_x =
       frustum_y * camera.aspect.numerical_value_in (one);
-    const magnitude_t x = ahead > 0.1f * u::m ? across / frustum_x : 0.0f * one;
-    const magnitude_t y = ahead > 0.1f * u::m ? above / frustum_y : 0.0f * one;
+    const bool projectable = ahead > 0.1f * u::m && frustum_x > 1e-4f * u::m &&
+                             frustum_y > 1e-4f * u::m;
+    const magnitude_t x = projectable ? across / frustum_x : 0.0f * one;
+    const magnitude_t y = projectable ? above / frustum_y : 0.0f * one;
     constexpr radians_t down = -0.5f * PI * u::rad;
-    if (ahead > 0.1f * u::m && abs (x) < 0.86f * one && abs (y) < 0.80f * one) {
+    if (projectable && abs (x) < 0.86f * one && abs (y) < 0.80f * one) {
       // In view: a small arrow over it, pointing down at it.
       mark.in_view = true;
       mark.x = (0.5f + 0.5f * scalar_value (x)) * width;
@@ -1018,10 +1022,12 @@ namespace moppe::game {
                               const HudWorld& w,
                               const FrameView& frame,
                               points_t width,
-                              points_t height) const {
+                              points_t height,
+                              std::span<const WildfireCluster> fires) const {
     const GameLogicState& logic = w.session.logic ();
     const Doing mode = logic.m_doing;
     const DisplayColor pale (0.96f, 0.96f, 0.96f);
+    const plan_extent_t world_period = w.ground.period ();
     const std::uint64_t my_id = w.company.link ? w.company.link->player () : 0;
     const bool single_peer = w.company.peers.size () <= 1;
     for (std::size_t i = 0; i < w.company.peers.size (); ++i) {
@@ -1030,7 +1036,8 @@ namespace moppe::game {
           sharing_ride_with (logic, my_id, peer, *peer.snapshot))
         continue;
       const CompanionSnapshot& theirs = *peer.snapshot;
-      const position_t at = whereabouts (theirs, true);
+      const position_t at = terrain::nearest_image (
+        whereabouts (theirs, true), frame.camera.position, world_period);
       // Vivid jacket colour so even young players spot a companion at a glance.
       const DisplayColor jacket =
         mix_display (figure::jacket_colour (peer.outfit, pale),
@@ -1104,6 +1111,10 @@ namespace moppe::game {
           (machine == Machine::bike && w.session.can_drop_bike ()) ||
           (machine == Machine::jeep && w.session.jeep_in_pickup ()))
         continue;
+      const position_t near =
+        terrain::nearest_image (w.session.machine_body (machine).position,
+                                frame.camera.position,
+                                world_period);
       add_waymark (
         state,
         frame,
@@ -1112,13 +1123,13 @@ namespace moppe::game {
         "",
         HudState::Waymark::of (machine),
         position (
-          position_value (w.session.machine_body (machine).position) +
+          position_value (near) +
           Vec3 (0, meters_value (machine_kind (machine).mark_height), 0)),
         30.0f * u::m,
         50.0f * u::m,
         pale);
     }
-    if (w.wildfire) {
+    if (!fires.empty ()) {
       const bool in_heli = mode == Doing::driving (Machine::helicopter);
       const bool in_truck = mode == Doing::driving (Machine::fire_truck) ||
                             w.session.holding_fire_hose ();
@@ -1130,10 +1141,9 @@ namespace moppe::game {
         meters_t dist;
       };
       std::vector<FireMark> marks;
-      for (const WildfireCluster& c :
-           w.wildfire->active_clusters (w.ground.period ())) {
+      for (const WildfireCluster& c : fires) {
         const position_t near = terrain::nearest_image (
-          c.center, frame.camera.position, w.ground.period ());
+          c.center, frame.camera.position, world_period);
         const meters_t d = length (plan (near) - plan (frame.camera.position));
         if (d <= reach)
           marks.push_back ({ near, d });
@@ -1341,7 +1351,9 @@ namespace moppe::game {
                base_opts));
   }
 
-  std::vector<MapSheet::Mark> HeadsUp::map_marks (const HudWorld& w) const {
+  std::vector<MapSheet::Mark>
+  HeadsUp::map_marks (const HudWorld& w,
+                      std::span<const WildfireCluster> fires) const {
     using Mark = MapSheet::Mark;
     const DisplayColor dark (0.09f, 0.09f, 0.10f);
     const auto on_map = [&] (const position_t& at) {
@@ -1493,13 +1505,11 @@ namespace moppe::game {
             on_map (camp.hung ? hammock_middle (camp.hammock) : camp.hearth),
           .colour = DisplayColor (0.80f, 0.38f, 0.08f),
           .name = "camp" });
-    if (w.wildfire)
-      for (const WildfireCluster& c :
-           w.wildfire->active_clusters (w.ground.period ()))
-        marks.push_back ({ .kind = Mark::Kind::Camp,
-                           .position = on_map (c.center),
-                           .colour = DisplayColor (0.98f, 0.28f, 0.06f),
-                           .name = "forest fire" });
+    for (const WildfireCluster& c : fires)
+      marks.push_back ({ .kind = Mark::Kind::Camp,
+                         .position = on_map (c.center),
+                         .colour = DisplayColor (0.98f, 0.28f, 0.06f),
+                         .name = "forest fire" });
     // The buses where the timetable has them, and their stops; the
     // stops last of all, so drawn under everything.
     for (const BusPose& bus : w.bus.where (bus_time (w.session.logic ())))
@@ -1577,6 +1587,8 @@ namespace moppe::game {
     const plan_extent_t period = map.period ();
     const meters_t period_x = plan_value (period).x () * u::m;
     const meters_t period_z = plan_value (period).z () * u::m;
+    if (period_x <= 0.0f * u::m || period_z <= 0.0f * u::m)
+      return;
     const auto [focus_center, focus_span] = map.active_region (subject);
     constexpr meters_t large_world_threshold = 15000.0f * u::m;
     const bool zoomed_open =
@@ -1695,7 +1707,7 @@ namespace moppe::game {
 
   void HeadsUp::add_chart (HudState& state,
                            const FrameView& frame,
-                           const HudWorld& w) const {
+                           std::span<const MapSheet::Mark> marks) const {
     if (!map.picture ())
       return;
     HudState::Chart& chart = state.chart;
@@ -1718,7 +1730,7 @@ namespace moppe::game {
     chart.daylight = frame.lighting.daylight;
     using Kind = MapSheet::Mark::Kind;
     using Pin = HudState::Chart::Pin;
-    for (const MapSheet::Mark& mark : map_marks (w)) {
+    for (const MapSheet::Mark& mark : marks) {
       if (mark.kind == Kind::Walker || mark.at_depot ||
           chart.pin_count >= static_cast<int> (chart.pins.size ()))
         continue;
@@ -1739,6 +1751,7 @@ namespace moppe::game {
 
   void HeadsUp::draw_map (render::Renderer& r,
                           const HudWorld& w,
+                          std::span<const MapSheet::Mark> marks,
                           int width_pts,
                           int height_pts) {
     if (!map.painted ())
@@ -1752,7 +1765,6 @@ namespace moppe::game {
     dl.translate (safe_x, safe_y, 0);
     const points_t width = static_cast<float> (width_pts) * u::pt;
     const points_t height = static_cast<float> (height_pts) * u::pt;
-    const std::vector<MapSheet::Mark> marks = map_marks (w);
     std::optional<MapSheet::Hover> hover;
     if (map_pointer) {
       const points_t hx = map_pointer->first - safe_insets.left;
@@ -1806,18 +1818,16 @@ namespace moppe::game {
               8.0f)) &
             7;
           char dbuf[48];
-          if (dist >= 1000.0f * u::m)
+          const long rounded_m = std::lround (meters_value (dist));
+          if (rounded_m >= 1000)
             std::snprintf (dbuf,
                            sizeof dbuf,
                            "%.1f km %s",
                            meters_value (dist) / 1000.0f,
                            winds[sector]);
           else
-            std::snprintf (dbuf,
-                           sizeof dbuf,
-                           "%d m %s",
-                           static_cast<int> (std::lround (meters_value (dist))),
-                           winds[sector]);
+            std::snprintf (
+              dbuf, sizeof dbuf, "%ld m %s", rounded_m, winds[sector]);
           dist_str = dbuf;
         }
 
@@ -1998,6 +2008,8 @@ namespace moppe::game {
     const meters_t frustum_y = ahead * half.numerical_value_in (one);
     const meters_t frustum_x =
       frustum_y * camera.aspect.numerical_value_in (one);
+    if (frustum_x <= 1e-4f * u::m || frustum_y <= 1e-4f * u::m)
+      return;
     const meters_t across =
       dot (displacement_value (to), direction_value (camera.right)) * u::m;
     const meters_t above =
@@ -2093,10 +2105,16 @@ namespace moppe::game {
       add_fishing_readings (hud_state, w);
       add_prompt (hud_state, w);
       w.company.add_readings (hud_state, w.session);
-      add_waymarks (hud_state, w, frame, width, height);
+      const std::vector<WildfireCluster> fires =
+        w.wildfire ? w.wildfire->active_clusters (w.ground.period ())
+                   : std::vector<WildfireCluster> {};
+      add_waymarks (hud_state, w, frame, width, height, fires);
       add_bus_board (w, frame, width, height);
       update_local_map (r, w, plan (frame.hud.subject_position));
-      add_chart (hud_state, frame, w);
+      const std::vector<MapSheet::Mark> marks =
+        (map.picture () || map.painted ()) ? map_marks (w, fires)
+                                           : std::vector<MapSheet::Mark> {};
+      add_chart (hud_state, frame, marks);
       if (w.phone) {
         hud_state.phone_open = w.phone->visible ();
         hud_state.phone_unread = w.phone->unread_count ();
@@ -2125,18 +2143,18 @@ namespace moppe::game {
                             in_points (safe_insets.top));
           r.draw_hud_curves (curves);
         }
+        if (hud.diagnostics ())
+          draw_trail_map (w,
+                          dl,
+                          width,
+                          height,
+                          frame.hud.subject_position,
+                          frame.hud.subject_heading);
       }
-      if (hud.diagnostics ())
-        draw_trail_map (w,
-                        dl,
-                        width,
-                        height,
-                        frame.hud.subject_position,
-                        frame.hud.subject_heading);
       if (w.phone && !map.open () && !quit_asked)
         w.phone->draw (dl, text, hud.font (), width, height, w.phone_context);
       if (map.open ())
-        draw_map (r, w, hud_width, hud_height);
+        draw_map (r, w, marks, hud_width, hud_height);
       if (quit_asked)
         hud.draw_quit_question (dl, text, width, height);
     }
