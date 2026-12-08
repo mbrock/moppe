@@ -137,3 +137,52 @@ MOPPE_TEST (phone_preserves_utf8_boundaries_at_draft_limit) {
   stray.text_input ("\x80\xC3\xA5\xBF");
   MOPPE_CHECK (stray.draft () == "\xC3\xA5");
 }
+
+MOPPE_TEST (phone_guards_nan_inputs_peer_truncation_and_tiny_viewports) {
+  Phone phone;
+  PhoneContext ctx = sample_context ();
+  ctx.place_distance = 999.6f * u::m;
+  const std::string pin = Phone::format_location_pin (ctx);
+  MOPPE_CHECK (pin.find ("1.0 km") != std::string::npos);
+
+  const seconds_t nan_s = seconds (std::numeric_limits<float>::quiet_NaN ());
+  const platform::wheel_travel_t nan_scroll =
+    std::numeric_limits<float>::quiet_NaN () * wheel_travel[one];
+  PhoneContext bad_ctx = ctx;
+  bad_ctx.clock = std::numeric_limits<float>::quiet_NaN () * u::h;
+  bad_ctx.speed = std::numeric_limits<float>::quiet_NaN () * (u::km / u::h);
+  bad_ctx.place_distance = std::numeric_limits<float>::quiet_NaN () * u::m;
+  bad_ctx.altitude_agl = -50.0f * u::m;
+
+  // Oversized peer message and empty sender are sanitized cleanly.
+  const std::string huge (Phone::max_draft_bytes + 80u, 'x');
+  phone.receive_peer_message (
+    "   ", DisplayColor (0.3f, 0.5f, 0.8f), huge, bad_ctx.clock);
+  MOPPE_CHECK (phone.messages ().size () == 1u);
+  MOPPE_CHECK (phone.messages ().back ().sender == "Friend");
+  MOPPE_CHECK (phone.messages ().back ().text.size () ==
+               Phone::max_draft_bytes);
+
+  // Toast draw on tiny viewport and zero/NaN viewport must not crash.
+  phone.tick (0.3f * u::s, bad_ctx);
+  render::DrawList dl;
+  render::TextList text;
+  phone.draw (dl, text, nullptr, 0.0f * u::pt, 720.0f * u::pt, bad_ctx);
+  MOPPE_CHECK (dl.vertices ().empty ());
+  phone.draw (dl, text, nullptr, 60.0f * u::pt, 60.0f * u::pt, bad_ctx);
+  MOPPE_CHECK (!dl.vertices ().empty ());
+
+  // Non-finite/negative tick dt and non-finite scroll do not poison state.
+  phone.set_open (true, bad_ctx);
+  phone.tick (nan_s, bad_ctx);
+  phone.tick (-1.0f * u::s, bad_ctx);
+  phone.handle_pointer_scroll (nan_scroll);
+  phone.tick (0.5f * u::s, bad_ctx);
+  MOPPE_CHECK (phone.visible ());
+
+  render::DrawList open_dl;
+  render::TextList open_text;
+  phone.draw (
+    open_dl, open_text, nullptr, 1280.0f * u::pt, 720.0f * u::pt, bad_ctx);
+  MOPPE_CHECK (!open_dl.vertices ().empty ());
+}

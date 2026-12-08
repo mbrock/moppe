@@ -243,6 +243,8 @@ namespace moppe::game {
       }
 
       std::string format_clock (hours_t clock_hours) {
+        if (!std::isfinite (clock_hours.numerical_value_in (u::h)))
+          return "00:00";
         const int minutes = static_cast<int> (
           std::floor (clock_hours.numerical_value_in (u::h) * 60.0f));
         const int total_min = ((minutes % 1440) + 1440) % 1440;
@@ -253,9 +255,19 @@ namespace moppe::game {
         return buf;
       }
 
+      int rounded_kmh (speed_t speed) {
+        if (!std::isfinite (speed.numerical_value_in (u::km / u::h)))
+          return 0;
+        return std::max (0,
+                         static_cast<int> (std::lround (
+                           speed.numerical_value_in (u::km / u::h))));
+      }
+
       std::string format_distance_short (meters_t dist) {
+        if (!std::isfinite (meters_value (dist)) || dist < 0.0f * u::m)
+          dist = 0.0f * u::m;
         char buf[32];
-        if (dist >= 1000.0f * u::m) {
+        if (dist >= 999.5f * u::m) {
           std::snprintf (
             buf, sizeof buf, "%.1f km", meters_value (dist) / 1000.0f);
         } else {
@@ -599,6 +611,8 @@ namespace moppe::game {
 
   void Phone::tick (seconds_t dt, const PhoneContext& ctx) {
     using namespace phone_parts;
+    if (!std::isfinite (seconds_value (dt)) || dt <= 0.0f * u::s)
+      return;
     m_anim_clock += dt;
     m_toast_age = std::min (100.0f * u::s, m_toast_age + dt);
 
@@ -678,8 +692,7 @@ namespace moppe::game {
       pin += format_distance_short (ctx.dist_from_home) + " from trailhead";
     }
     pin += " · " + vehicle_label_short (ctx);
-    const int kmh = static_cast<int> (
-      std::lround (ctx.speed.numerical_value_in (u::km / u::h)));
+    const int kmh = rounded_kmh (ctx.speed);
     if (kmh >= 8)
       pin += ", " + std::to_string (kmh) + " km/h";
     if (ctx.altitude_agl >= 45.0f * u::m)
@@ -701,10 +714,15 @@ namespace moppe::game {
     std::string cleaned = trim_copy (text);
     if (cleaned.empty ())
       return;
+    truncate_utf8 (cleaned, max_draft_bytes);
+    std::string who = trim_copy (sender);
+    if (who.empty ())
+      who = "Friend";
+    truncate_utf8 (who, 48u);
     const bool is_pin = cleaned.starts_with ("Pin: ");
     m_greeted = true;
     push_message (PhoneMessage {
-      .sender = sender,
+      .sender = who,
       .text = cleaned,
       .avatar_color = jacket_color,
       .from_self = false,
@@ -713,7 +731,7 @@ namespace moppe::game {
     });
     if (!m_open) {
       ++m_unread;
-      m_toast_sender = std::move (sender);
+      m_toast_sender = std::move (who);
       m_toast_text = std::move (cleaned);
       m_toast_color = jacket_color;
       m_toast_age = 0.0f * u::s;
@@ -780,7 +798,7 @@ namespace moppe::game {
   }
 
   void Phone::handle_pointer_scroll (platform::wheel_travel_t delta) noexcept {
-    if (!m_open)
+    if (!m_open || !std::isfinite (delta.numerical_value_in (one)))
       return;
     const points_t step = delta.numerical_value_in (one) * 28.0f * u::pt;
     m_scroll = std::clamp (m_scroll + step, 0.0f * u::pt, 1200.0f * u::pt);
@@ -845,8 +863,7 @@ namespace moppe::game {
     using namespace phone_parts;
     const std::string low = lowercase (incoming);
     const std::optional<Machine> m = driven_machine (ctx.doing);
-    const int kmh = static_cast<int> (
-      std::lround (ctx.speed.numerical_value_in (u::km / u::h)));
+    const int kmh = rounded_kmh (ctx.speed);
     const bool in_shuttle = m && *m == Machine::nasa_shuttle;
 
     if (incoming.starts_with ("Pin: ")) {
@@ -1093,6 +1110,10 @@ namespace moppe::game {
                     points_t height,
                     const PhoneContext& ctx) const {
     using namespace phone_parts;
+    if (!std::isfinite (points_value (width)) ||
+        !std::isfinite (points_value (height)) || width <= 0.0f * u::pt ||
+        height <= 0.0f * u::pt)
+      return;
 
     // 1. Incoming-message toast banner when the phone is tucked away.
     if (!m_open && m_slide < 0.08f * proportion[one] &&
@@ -1107,7 +1128,8 @@ namespace moppe::game {
                                         leave.numerical_value_in (one)) *
                               opacity[one];
       if (alpha > 0.01f * opacity[one]) {
-        const points_t tw = std::min (356.0f * u::pt, width - 36.0f * u::pt);
+        const points_t tw = std::max (
+          120.0f * u::pt, std::min (356.0f * u::pt, width - 36.0f * u::pt));
         const points_t th = 60.0f * u::pt;
         const points_t tx = width - tw - 20.0f * u::pt;
         const points_t slide_y =
@@ -1426,7 +1448,8 @@ namespace moppe::game {
     const points_t bub_pad_x = 11.0f * u::pt;
     const points_t bub_pad_y = 7.5f * u::pt;
     const points_t max_bub_w = l.chat_area.w * 0.80f;
-    const points_t max_text_w = max_bub_w - 2.0f * bub_pad_x;
+    const points_t max_text_w =
+      std::max (40.0f * u::pt, max_bub_w - 2.0f * bub_pad_x);
 
     struct BubbleDraw {
       Rect rect;
@@ -1619,7 +1642,10 @@ namespace moppe::game {
     for (std::size_t i = 0; i < 3; ++i) {
       const Rect& cr = l.chips[i];
       const std::string label =
-        clip_head_to_width (font, replies[i], chip_st, cr.w - 10.0f * u::pt);
+        clip_head_to_width (font,
+                            replies[i],
+                            chip_st,
+                            std::max (10.0f * u::pt, cr.w - 10.0f * u::pt));
       font->draw (text,
                   points_value (cr.x + 0.5f * cr.w),
                   points_value (cr.y + 0.5f * cr.h + 3.8f * u::pt),
@@ -1641,7 +1667,8 @@ namespace moppe::game {
     const points_t input_text_x = l.input_box.x + 10.0f * u::pt;
     const points_t input_text_y =
       l.input_box.y + 0.5f * l.input_box.h + 4.2f * u::pt;
-    const points_t input_max_w = l.input_box.w - 20.0f * u::pt;
+    const points_t input_max_w =
+      std::max (20.0f * u::pt, l.input_box.w - 20.0f * u::pt);
     const bool caret_on =
       std::fmod (seconds_value (m_anim_clock), 1.05f) < 0.58f;
     if (m_draft.empty ()) {
