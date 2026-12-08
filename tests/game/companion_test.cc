@@ -1954,4 +1954,12 @@ MOPPE_TEST (companion_wire_and_seat_guards_handle_degenerate_inputs) {
     const meters_t x = x_of (ext->walker->position);
     MOPPE_CHECK (std::isfinite (meters_value (x)) && abs (x) < 100.0f * u::m);
   }
+
+  // Relay URL parser must reject CR/LF and whitespace injection in host/path.
+  std::string err;
+  MOPPE_CHECK (
+    !parse_relay_url ("ws://example.com/room\r\nX-Injected: 1", err));
+  MOPPE_CHECK (!parse_relay_url ("ws://bad host/room", err));
+  MOPPE_CHECK (
+    parse_relay_url ("ws://example.com:8080/room/nord", err).has_value ());
 }

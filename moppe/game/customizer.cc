@@ -484,7 +484,7 @@ namespace moppe::game {
   }
 
   void CustomizerScreen::tick (seconds_t dt) noexcept {
-    if (!m_open)
+    if (!m_open || dt <= 0.0f * u::s)
       return;
     const proportion_t target =
       (m_tab == Tab::Vehicle ? 1.0f : 0.0f) * proportion[one];
@@ -845,13 +845,18 @@ namespace moppe::game {
                 ground_eye + 0.55f * u::m);
     eye = at_height (plan (eye), eye_y);
 
-    const direction_t forward =
-      direction_of (quantity_cast<isq::displacement> (target - eye));
+    const displacement_t look = quantity_cast<isq::displacement> (target - eye);
+    const direction_t forward = look.magnitude () > 1e-4f * u::m
+                                  ? direction_of (look)
+                                  : unit_direction (-direction_value (away));
+    const direction_t up = std::abs (direction_value (forward)[1]) < 0.99f
+                             ? unit_direction (Vec3 (0, 1, 0))
+                             : unit_direction (Vec3 (0, 0, 1));
     return {
       .position = eye,
       .forward = forward,
       .view = Mat4::look_at (
-        position_value (eye), position_value (target), Vec3 (0, 1, 0)),
+        position_value (eye), position_value (target), direction_value (up)),
       .field_of_view = 46.0f * u::deg,
     };
   }
@@ -1025,6 +1030,8 @@ namespace moppe::game {
                                     std::span<const SwatchOption> opts,
                                     std::size_t active_idx,
                                     bool first_is_factory = false) {
+      if (opts.empty ())
+        return;
       const std::size_t safe_idx = active_idx % opts.size ();
       draw_row_label (row, label, opts[safe_idx].name);
       for (std::size_t i = 0; i < opts.size (); ++i) {
@@ -1062,11 +1069,11 @@ namespace moppe::game {
 
     if (m_tab == Tab::Avatar) {
       const AvatarCustomization& a = customization.avatar;
-      draw_stepper (
-        0,
-        "OUTFIT PRESET",
-        customization_palettes::outfit_label (static_cast<Outfit> (a.preset)),
-        "8 styles");
+      draw_stepper (0,
+                    "OUTFIT PRESET",
+                    customization_palettes::outfit_label (
+                      static_cast<Outfit> (a.preset % outfit_count)),
+                    "8 styles");
       draw_swatches (1, "SKIN", customization_palettes::skins (), a.skin);
       draw_swatches (2, "HAIR", customization_palettes::hairs (), a.hair);
       draw_swatches (3, "CAP", customization_palettes::caps (), a.cap);

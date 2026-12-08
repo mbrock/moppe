@@ -561,11 +561,16 @@ namespace moppe::game {
 
         void pump_write () {
           while (m_fd != invalid_socket && !m_write_buf.empty ()) {
+#ifdef MSG_NOSIGNAL
+            constexpr int send_flags = MSG_NOSIGNAL;
+#else
+            constexpr int send_flags = 0;
+#endif
             const auto sent =
               ::send (m_fd,
                       reinterpret_cast<const char*> (m_write_buf.data ()),
                       static_cast<int> (m_write_buf.size ()),
-                      0);
+                      send_flags);
             if (sent > 0) {
               m_write_buf.erase (m_write_buf.begin (),
                                  m_write_buf.begin () + sent);
@@ -629,23 +634,35 @@ namespace moppe::game {
               return;
             }
             if (opcode == 0x9) {
-              queue_frame (0xA, payload);
-              pump_write ();
+              if (payload.size () <= 125 && m_write_buf.size () <= 65536) {
+                queue_frame (0xA, payload);
+                pump_write ();
+              }
               continue;
             }
             if (opcode == 0xA)
               continue;
             if (opcode == 0x2 || opcode == 0x0) {
-              if (opcode == 0x2)
+              if (opcode == 0x2) {
                 m_fragment.clear ();
-              if (m_fragment.size () + payload.size () <= max_ws_frame_bytes)
+                m_fragment_overflow = false;
+              }
+              if (!m_fragment_overflow &&
+                  m_fragment.size () + payload.size () <= max_ws_frame_bytes) {
                 m_fragment.insert (
                   m_fragment.end (), payload.begin (), payload.end ());
-              if (fin) {
-                if (m_inbox.size () >= 128)
-                  m_inbox.pop_front ();
-                m_inbox.push_back (std::move (m_fragment));
+              } else {
+                m_fragment_overflow = true;
                 m_fragment.clear ();
+              }
+              if (fin) {
+                if (!m_fragment_overflow) {
+                  if (m_inbox.size () >= 128)
+                    m_inbox.pop_front ();
+                  m_inbox.push_back (std::move (m_fragment));
+                }
+                m_fragment.clear ();
+                m_fragment_overflow = false;
               }
             }
           }
@@ -655,6 +672,18 @@ namespace moppe::game {
           if (m_state == State::Closed || m_fd == invalid_socket)
             return;
           if (m_state == State::Connecting) {
+            bool is_writable = false;
+            bool is_failed = false;
+#if MOPPE_NET_POSIX
+            pollfd pfd {};
+            pfd.fd = m_fd;
+            pfd.events = POLLOUT;
+            const int ready_count = ::poll (&pfd, 1, 0);
+            if (ready_count <= 0)
+              return;
+            is_failed = (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0;
+            is_writable = (pfd.revents & POLLOUT) != 0;
+#else
             fd_set writable, failed;
             FD_ZERO (&writable);
             FD_ZERO (&failed);
@@ -668,6 +697,9 @@ namespace moppe::game {
                                               &instant);
             if (ready_count <= 0)
               return;
+            is_failed = FD_ISSET (m_fd, &failed) != 0;
+            is_writable = FD_ISSET (m_fd, &writable) != 0;
+#endif
             int sock_err = 0;
             socklen_t len = sizeof sock_err;
             ::getsockopt (m_fd,
@@ -675,12 +707,12 @@ namespace moppe::game {
                           SO_ERROR,
                           reinterpret_cast<char*> (&sock_err),
                           &len);
-            if (sock_err != 0 || FD_ISSET (m_fd, &failed)) {
+            if (sock_err != 0 || is_failed) {
               fail ("cannot reach relay " + m_url.host + ":" +
                     std::to_string (m_url.port));
               return;
             }
-            if (FD_ISSET (m_fd, &writable))
+            if (is_writable)
               begin_handshake ();
           }
           pump_write ();
@@ -737,6 +769,7 @@ namespace moppe::game {
         std::vector<std::uint8_t> m_write_buf;
         std::vector<std::uint8_t> m_read_buf;
         std::vector<std::uint8_t> m_fragment;
+        bool m_fragment_overflow = false;
         std::deque<std::vector<std::uint8_t>> m_inbox;
         std::string m_error;
       };
@@ -930,8 +963,15 @@ namespace moppe::game {
     } else {
       url.host = authority;
     }
-    if (url.host.empty ()) {
-      error = "relay address has no host";
+    const auto has_bad_url_char = [] (std::string_view s) {
+      return std::ranges::any_of (s, [] (char c) {
+        const auto uc = static_cast<unsigned char> (c);
+        return uc <= 0x20u || uc >= 0x7Fu;
+      });
+    };
+    if (url.host.empty () || has_bad_url_char (url.host) ||
+        has_bad_url_char (url.path)) {
+      error = "relay address contains invalid characters";
       return std::nullopt;
     }
     url.full = text;
@@ -1073,6 +1113,14 @@ namespace moppe::game {
                     TCP_NODELAY,
                     reinterpret_cast<const char*> (&nodelay),
                     sizeof nodelay);
+#ifdef SO_NOSIGPIPE
+      const int nosigpipe = 1;
+      ::setsockopt (fd,
+                    SOL_SOCKET,
+                    SO_NOSIGPIPE,
+                    reinterpret_cast<const char*> (&nosigpipe),
+                    sizeof nosigpipe);
+#endif
       set_nonblocking (fd);
       const int status =
         ::connect (fd, each->ai_addr, static_cast<int> (each->ai_addrlen));
