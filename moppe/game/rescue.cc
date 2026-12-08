@@ -92,8 +92,10 @@ namespace moppe::game {
         const MachineBody& b = bodies[j];
         if (!a.ours && !b.ours)
           continue;
-        if (length2 (position_value (a.position) -
-                     position_value (b.position)) > 10.0f * 10.0f)
+        // Written so that a machine whose state has gone NaN meets
+        // nothing, instead of passing on its NaN to every other.
+        if (!(length2 (position_value (a.position) -
+                       position_value (b.position)) <= 10.0f * 10.0f))
           continue;
         // The deepest overlap of any two of their spheres.
         meters_t deepest {};
