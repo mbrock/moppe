@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <vector>
 
 #include <box3d/box3d.h>
 #include <box3d/math_functions.h>
@@ -379,6 +380,57 @@ namespace moppe::mov {
     load = impulse * u::N * u::s / dt;
     return touching;
   }
+
+  // Inline buffer for Box3D mover planes, avoiding heap allocations on the
+  // 120 Hz physics substeps unless a body touches more than 32 planes at once.
+  class CollisionPlaneBuffer {
+  public:
+    void clear () {
+      m_inline_count = 0;
+      m_overflow.clear ();
+    }
+
+    void push_back (const b3CollisionPlane& plane) {
+      if (!m_overflow.empty ()) {
+        m_overflow.push_back (plane);
+      } else if (m_inline_count < m_inline.size ()) {
+        m_inline[m_inline_count++] = plane;
+      } else {
+        m_overflow.reserve (m_inline.size () * 2);
+        m_overflow.assign (m_inline.begin (), m_inline.end ());
+        m_overflow.push_back (plane);
+      }
+    }
+
+    bool empty () const {
+      return size () == 0;
+    }
+
+    std::size_t size () const {
+      return m_overflow.empty () ? m_inline_count : m_overflow.size ();
+    }
+
+    b3CollisionPlane* data () {
+      return m_overflow.empty () ? m_inline.data () : m_overflow.data ();
+    }
+
+    const b3CollisionPlane* data () const {
+      return m_overflow.empty () ? m_inline.data () : m_overflow.data ();
+    }
+
+    const b3CollisionPlane* begin () const {
+      return data ();
+    }
+
+    const b3CollisionPlane* end () const {
+      return data () + size ();
+    }
+
+  private:
+    std::array<b3CollisionPlane, 32> m_inline {};
+    std::size_t m_inline_count = 0;
+    std::vector<b3CollisionPlane> m_overflow;
+  };
 }
 
 #endif

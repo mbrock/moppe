@@ -134,7 +134,7 @@ namespace moppe::mov {
     using namespace pogo_parts;
     const position_t target = tip + quantity_cast<isq::position_vector> (delta);
     const meters_t reach = delta.magnitude () + 0.05f * u::m;
-    std::vector<b3CollisionPlane> planes;
+    CollisionPlaneBuffer planes;
     for (int iteration = 0; iteration < 4; ++iteration) {
       m_planes.clear ();
       if (obstacles)

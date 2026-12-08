@@ -30,9 +30,20 @@ namespace moppe {
                          const b3PlaneResult* planes,
                          int count,
                          void* context) {
-        auto& out = *static_cast<std::vector<b3CollisionPlane>*> (context);
+        auto& out = *static_cast<CollisionPlaneBuffer*> (context);
         for (int i = 0; i < count; ++i)
           out.push_back ({ planes[i].plane, FLT_MAX, 0.0f, true });
+        return true;
+      }
+
+      bool gather_mover_plane (b3ShapeId,
+                               const b3PlaneResult* planes,
+                               int count,
+                               void* context) {
+        auto& out = *static_cast<std::vector<MoverPlane>*> (context);
+        for (int i = 0; i < count; ++i)
+          out.push_back ({ unit_direction (from_b3 (planes[i].plane.normal)),
+                           planes[i].plane.offset * u::m });
         return true;
       }
     }
@@ -400,7 +411,7 @@ namespace moppe {
       mover.center1 = { 0.0f, 0.0f, 0.0f };
       mover.center2 = to_b3 ((top - bottom).numerical_value_in (si::metre));
       mover.radius = meters_value (radius);
-      std::vector<b3CollisionPlane> planes;
+      CollisionPlaneBuffer planes;
       b3World_CollideMover (m_impl->world,
                             to_b3 (position_value (bottom)),
                             &mover,
@@ -477,17 +488,13 @@ namespace moppe {
       mover.center1 = to_b3 (displacement_value (centre1));
       mover.center2 = to_b3 (displacement_value (centre2));
       mover.radius = meters_value (radius);
-      std::vector<b3CollisionPlane> found;
+      const std::size_t first = planes.size ();
       b3World_CollideMover (m_impl->world,
                             to_b3 (position_value (origin)),
                             &mover,
                             b3DefaultQueryFilter (),
-                            gather_plane,
-                            &found);
-      const std::size_t first = planes.size ();
-      for (const b3CollisionPlane& plane : found)
-        planes.push_back ({ unit_direction (from_b3 (plane.plane.normal)),
-                            plane.plane.offset * u::m });
+                            gather_mover_plane,
+                            &planes);
       // The broadphase reports shapes in tree order, which depends on the
       // streaming history; the plane solver is order-sensitive, so a replay
       // must see the same planes in the same order.

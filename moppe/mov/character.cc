@@ -141,7 +141,7 @@ namespace moppe::mov {
     const position_t target =
       feet + quantity_cast<isq::position_vector> (delta);
     const meters_t reach = delta.magnitude () + 0.05f * u::m;
-    std::vector<b3CollisionPlane> planes;
+    CollisionPlaneBuffer planes;
     for (int iteration = 0; iteration < 4; ++iteration) {
       m_planes.clear ();
       if (obstacles)
