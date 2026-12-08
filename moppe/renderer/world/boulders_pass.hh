@@ -83,7 +83,7 @@ namespace moppe::nhal::world {
 
     Pipeline m_draw, m_shadow_pipeline, m_cull;
     Buffer m_records, m_candidates, m_arguments, m_shadow_candidates,
-      m_shadow_arguments, m_corners, m_faces, m_indices;
+      m_shadow_arguments, m_corners, m_indices;
     std::uint32_t m_count = 0;
     std::uint32_t m_class_capacity = 0;
     float m_period[2] {};
@@ -97,6 +97,7 @@ namespace moppe::nhal::world {
     std::deque<RetiredBlock> m_retired_blocks;
     std::unordered_map<std::uint64_t, TileAllocation> m_tile_allocations;
     std::deque<PendingTileUpload> m_pending_uploads;
+    std::vector<std::array<std::uint32_t, 2>> m_cull_blocks;
   };
 }
 

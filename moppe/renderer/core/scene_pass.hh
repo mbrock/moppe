@@ -76,6 +76,7 @@ namespace moppe::nhal::core {
     std::unordered_map<int, Pipeline> m_uber;
 
     std::vector<GlassRun> m_glass;
+    std::vector<render::GlyphQuad> m_faint_labels;
     render::TextList m_hud_text;
     std::map<std::uint64_t, Mat4> m_previous_models, m_current_models;
     std::map<std::uint64_t, std::vector<render::Vertex>> m_previous_vertices,

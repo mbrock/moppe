@@ -363,8 +363,8 @@ namespace moppe::nhal::world {
       m_snow_slot = (m_snow_slot + 1u) % slots;
     }
     device.write_texture (m_snow[m_snow_slot], std::as_bytes (pixels));
-    m_snow_window = shaders::terrain::Terrain::pack_snow_window (
-      origin, 1.0f / span, depth);
+    m_snow_window =
+      shaders::terrain::Terrain::pack_snow_window (origin, 1.0f / span, depth);
   }
 
   void TerrainPass::set_fine_terrain_window (
@@ -642,7 +642,8 @@ namespace moppe::nhal::world {
     const auto& p = m_params;
     const float period_x = float (p.width) * p.scale[0];
     const float period_z = float (p.height) * p.scale[2];
-    std::vector<std::array<float, 4>> strips;
+    auto& strips = m_cache_strips;
+    strips.clear ();
     auto push_strip = [&] (float x0,
                            float y0,
                            float x1,
@@ -1148,7 +1149,8 @@ namespace moppe::nhal::world {
           m_ribbon_seen[s] = stamp;
           const auto& [ax, az, bx_end, bz_end] = m_road_segments[stride * s];
           const float kind = m_road_segments[stride * s + 1][3];
-          // Footpaths and faint paths are worn, not built; a bridge's deck is a mesh.
+          // Footpaths and faint paths are worn, not built; a bridge's deck is a
+          // mesh.
           if (kind == 1.0f || kind == 2.0f || kind == 5.0f)
             continue;
           const float mx = 0.5f * (ax + bx_end);

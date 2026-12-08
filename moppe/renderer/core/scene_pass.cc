@@ -503,16 +503,15 @@ namespace moppe::nhal::core {
     m_frame.open_scene ();
     Device& device = m_frame.device ();
     // Behind the scene's surfaces faintly, then in front of them.
-    std::vector<render::GlyphQuad> faint = text.quads ();
-    for (render::GlyphQuad& quad : faint)
+    m_faint_labels = text.quads ();
+    for (render::GlyphQuad& quad : m_faint_labels)
       quad.color[3] *= 0.3f;
     for (const bool behind : { true, false }) {
       const std::vector<render::GlyphQuad>& quads =
-        behind ? faint : text.quads ();
+        behind ? m_faint_labels : text.quads ();
       device.set_pipeline (behind ? m_world_labels_behind : m_world_text);
       device.set_buffer (0, m_frame.frame_block ());
       device.set_texture (8, m_shadow.map ());
-      m_frame.bind_cloud_shade (10);
       m_frame.bind_cloud_shade (10);
       m_frame.bind_world_gi (10, 11, 12, 9);
       for (const render::TextList::Run& run : text.runs ()) {
@@ -742,7 +741,6 @@ namespace moppe::nhal::core {
       device.set_buffer (2, block);
       device.set_texture (0, m_frame.texture_or_white (run.texture));
       device.set_texture (8, m_shadow.map ());
-      m_frame.bind_cloud_shade (10);
       m_frame.bind_cloud_shade (10);
       m_frame.bind_world_gi (10, 11, 12, 9);
       if (mesh)

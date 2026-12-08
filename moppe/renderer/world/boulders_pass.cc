@@ -101,8 +101,8 @@ namespace moppe::nhal::world {
           return it->second;
         const auto& pa = corners[a];
         const auto& pb = corners[b];
-        const direction_t dir =
-          unit_direction (Vec3 (pa[0] + pb[0], pa[1] + pb[1], pa[2] + pb[2]));
+        const direction_t dir = unit_direction (
+          normalized (Vec3 (pa[0] + pb[0], pa[1] + pb[1], pa[2] + pb[2])));
         const Vec3 m = direction_value (dir);
         const std::uint16_t idx = std::uint16_t (corners.size ());
         corners.push_back ({ m[0], m[1], m[2], 0.0f });
@@ -129,9 +129,6 @@ namespace moppe::nhal::world {
     m_corners = device.create_buffer (
       { .size = corners.size () * 16, .label = "icosphere corners" },
       std::as_bytes (std::span (corners)));
-    m_faces = device.create_buffer (
-      { .size = sizeof icosahedron_faces, .label = "icosahedron faces" },
-      std::as_bytes (std::span (icosahedron_faces)));
     // Coarse: 20 faces (60 indices). Fine: 320 faces (960 indices).
     std::vector<std::uint16_t> indices (std::begin (icosahedron_faces),
                                         std::end (icosahedron_faces));
@@ -397,16 +394,16 @@ namespace moppe::nhal::world {
       device.upload (std::span<const DrawIndexedIndirectArgs> (reset)),
       cull_wait);
     if (m_streaming) {
-      std::vector<std::array<std::uint32_t, 2>> blocks;
-      blocks.reserve (m_tile_allocations.size () * 4u);
+      m_cull_blocks.clear ();
+      m_cull_blocks.reserve (m_tile_allocations.size () * 4u);
       for (const auto& [key, alloc] : m_tile_allocations)
-        blocks.insert (
-          blocks.end (), alloc.ranges.begin (), alloc.ranges.end ());
-      if (blocks.empty ())
+        m_cull_blocks.insert (
+          m_cull_blocks.end (), alloc.ranges.begin (), alloc.ranges.end ());
+      if (m_cull_blocks.empty ())
         return job;
-      job.ranges =
-        device.upload (std::span<const std::array<std::uint32_t, 2>> (blocks));
-      job.groups = std::uint32_t (blocks.size ());
+      job.ranges = device.upload (
+        std::span<const std::array<std::uint32_t, 2>> (m_cull_blocks));
+      job.groups = std::uint32_t (m_cull_blocks.size ());
     } else {
       const std::array<std::uint32_t, 2> dummy { 0u, 0u };
       job.ranges = device.upload (std::span<const std::uint32_t> (dummy));
@@ -445,7 +442,6 @@ namespace moppe::nhal::world {
     device.set_buffer (3, m_records);
     device.set_buffer (4, m_candidates);
     device.set_buffer (5, m_corners);
-    device.set_buffer (6, m_faces);
     device.set_texture (7, terrain_ground ? terrain_ground : m_frame.white ());
     device.set_texture (8, m_shadow.map ());
     m_frame.bind_cloud_shade (10);

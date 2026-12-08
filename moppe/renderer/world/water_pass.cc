@@ -131,7 +131,7 @@ namespace moppe::nhal::world {
                                             usage_sampled,
                                             1,
                                             "coastal surf" });
-    std::vector<std::byte> bytes (surf.byte_size ());
+    spatial::LargeVector<std::byte> bytes (surf.byte_size ());
     surf.write_into (bytes.data ());
     device.write_texture (m_shore_surf, bytes);
   }
@@ -288,8 +288,7 @@ namespace moppe::nhal::world {
                                  1,
                                  "submerged scene" });
     shaders::underwater::Submersion below {};
-    below.set_surface (
-      params.water_level, params.near_plane, params.far_plane);
+    below.set_surface (params.water_level, params.near_plane, params.far_plane);
     RenderPassDesc pass;
     pass.label = "underwater";
     pass.color_count = 1;

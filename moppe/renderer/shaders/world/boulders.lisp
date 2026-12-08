@@ -186,7 +186,6 @@
                  (rocks :storage-buffer :binding 3 :element :vec4)
                  (candidates :storage-buffer :binding 4 :element :uint)
                  (corners :storage-buffer :binding 5 :element :vec4)
-                 (faces :storage-buffer :binding 6 :element :uint)
                  (floor-sheet :texture-2d :binding 7)
                  (linear-repeat :sampler :binding 1)))
   (let* ((at (* (+ (uint (swizzle class :x)) instance-index) (uint 2)))
