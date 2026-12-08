@@ -63,4 +63,22 @@ MOPPE_TEST (lightning_strikes_only_in_a_storm) {
   }
   MOPPE_CHECK (calm == 0.0f);
   MOPPE_CHECK (storm > 0.5f);
+
+  // Non-finite inputs and out-of-range sky kinds fail closed without UB/OOM.
+  WeatherTimeline timeline (123);
+  const Weather nan_w =
+    timeline.at (clock_time (std::numeric_limits<double>::quiet_NaN ()));
+  const Weather inf_w =
+    timeline.at (clock_time (std::numeric_limits<double>::infinity ()));
+  MOPPE_CHECK (std::isfinite (nan_w.rain.numerical_value_in (one)));
+  MOPPE_CHECK (std::isfinite (inf_w.rain.numerical_value_in (one)));
+  MOPPE_CHECK (std::string_view (sky_kind_name (static_cast<SkyKind> (99))) ==
+               "fair");
+  MOPPE_CHECK (
+    lightning_flash (std::numeric_limits<float>::quiet_NaN () * proportion[one],
+                     play_time (1.0)) == 0.0f * proportion[one]);
+  MOPPE_CHECK (
+    lightning_flash (1.0f * proportion[one],
+                     play_time (std::numeric_limits<double>::quiet_NaN ())) ==
+    0.0f * proportion[one]);
 }

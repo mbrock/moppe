@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 96.5,
       "files": 79,
-      "typed": 4372,
+      "typed": 4373,
       "raw_float": 49,
       "raw_vector": 109,
-      "escapes": 1998
+      "escapes": 2011
     },
     "HUD & map": {
       "share": 88.9,
@@ -55,7 +55,7 @@
       "typed": 1551,
       "raw_float": 183,
       "raw_vector": 10,
-      "escapes": 458
+      "escapes": 469
     },
     "Places & camp": {
       "share": 97.1,
@@ -79,7 +79,7 @@
       "typed": 3250,
       "raw_float": 273,
       "raw_vector": 134,
-      "escapes": 1784
+      "escapes": 1785
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -111,7 +111,7 @@
       "typed": 1257,
       "raw_float": 868,
       "raw_vector": 204,
-      "escapes": 1777
+      "escapes": 1782
     },
     "Vehicles & on-foot body": {
       "share": 88.7,

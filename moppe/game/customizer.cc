@@ -196,8 +196,8 @@ namespace moppe::game {
       if (count == 0)
         return 0;
       const int n = static_cast<int> (count);
-      return static_cast<std::size_t> (
-        (static_cast<int> (current) + delta % n + n) % n);
+      const int c = static_cast<int> (current % count);
+      return static_cast<std::size_t> ((c + delta % n + n) % n);
     }
 
     meters_t vehicle_showcase_distance (Machine machine) noexcept {
@@ -484,7 +484,7 @@ namespace moppe::game {
   }
 
   void CustomizerScreen::tick (seconds_t dt) noexcept {
-    if (!m_open || dt <= 0.0f * u::s)
+    if (!m_open || !std::isfinite (seconds_value (dt)) || dt <= 0.0f * u::s)
       return;
     const proportion_t target =
       (m_tab == Tab::Vehicle ? 1.0f : 0.0f) * proportion[one];
@@ -791,7 +791,8 @@ namespace moppe::game {
     if (!m_open)
       return;
     m_hover = std::pair { x, y };
-    if (!m_dragging)
+    if (!m_dragging || !std::isfinite (points_value (dx)) ||
+        !std::isfinite (points_value (dy)))
       return;
     m_orbit_yaw -= (points_value (dx) * 0.0085f) * u::rad;
     m_orbit_pitch =
@@ -867,7 +868,9 @@ namespace moppe::game {
                                points_t width,
                                points_t height,
                                const PlayerCustomization& customization) const {
-    if (!m_open || !hud.font ())
+    if (!m_open || !hud.font () || !std::isfinite (points_value (width)) ||
+        !std::isfinite (points_value (height)) || width <= 0.0f * u::pt ||
+        height <= 0.0f * u::pt)
       return;
 
     const PanelLayout l = compute_layout (width, height, m_tab);

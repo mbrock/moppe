@@ -573,7 +573,11 @@ namespace moppe::game {
                     points_t height) {
       const meters_t period_x = plan_value (period).x () * u::m;
       const meters_t period_z = plan_value (period).z () * u::m;
-      if (view == MapSheet::View::Closed || period_x <= 0.0f * u::m ||
+      if (view == MapSheet::View::Closed ||
+          !std::isfinite (points_value (width)) ||
+          !std::isfinite (points_value (height)) ||
+          !std::isfinite (meters_value (period_x)) ||
+          !std::isfinite (meters_value (period_z)) || period_x <= 0.0f * u::m ||
           period_z <= 0.0f * u::m)
         return std::nullopt;
       const points_t margin = 12.0f * u::pt;
@@ -666,7 +670,7 @@ namespace moppe::game {
       sheet.size > 0 ? static_cast<std::size_t> (sheet.size) * sheet.size * 4u
                      : 0u;
     if (expected == 0u || sheet.rgba.size () < expected ||
-        span <= 0.0f * u::m) {
+        !std::isfinite (meters_value (span)) || span <= 0.0f * u::m) {
       m_local_texture.reset ();
       m_local_span = 0.0f * u::m;
       return;
@@ -699,7 +703,8 @@ namespace moppe::game {
                           const position_t& reference,
                           float wheel_delta) {
     if (m_view == View::Closed || !std::isfinite (wheel_delta) ||
-        wheel_delta == 0.0f)
+        wheel_delta == 0.0f || !std::isfinite (points_value (x)) ||
+        !std::isfinite (points_value (y)))
       return;
     const meters_t period_x = plan_value (m_sheet.period).x () * u::m;
     const meters_t period_z = plan_value (m_sheet.period).z () * u::m;
@@ -746,7 +751,8 @@ namespace moppe::game {
                          points_t width,
                          points_t height,
                          const position_t& reference) {
-    if (m_view == View::Closed)
+    if (m_view == View::Closed || !std::isfinite (points_value (dx)) ||
+        !std::isfinite (points_value (dy)))
       return;
     const meters_t period_x = plan_value (m_sheet.period).x () * u::m;
     const meters_t period_z = plan_value (m_sheet.period).z () * u::m;
@@ -803,6 +809,8 @@ namespace moppe::game {
                   points_t width,
                   points_t height,
                   const position_t& reference) const {
+    if (!std::isfinite (points_value (x)) || !std::isfinite (points_value (y)))
+      return std::nullopt;
     const std::optional<terrain::torus_plan_position_t> middle =
       plan_value (m_sheet.period).x () > 0.0f &&
           plan_value (m_sheet.period).z () > 0.0f

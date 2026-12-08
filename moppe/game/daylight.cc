@@ -70,6 +70,8 @@ namespace moppe::game {
   }
 
   hours_t Almanac::clock_for_sun_height (proportion_t sun_height) const {
+    if (!std::isfinite (sun_height.numerical_value_in (one)))
+      sun_height = authored_height;
     const radians_t hour_offset =
       std::acos (std::clamp (libm::sin (elevation_for (sun_height)) /
                                libm::cos (m_latitude),
@@ -156,7 +158,10 @@ namespace moppe::game {
   }
 
   SkyReading Almanac::at (clock_time_t when) const {
-    const quantity<si::hour, double> hours = when - first_midnight;
+    const quantity<si::hour, double> hours =
+      std::isfinite ((when - first_midnight).numerical_value_in (si::hour))
+        ? when - first_midnight
+        : 0.0 * si::hour;
     constexpr quantity<si::hour, double> day_hours = 24.0 * si::hour;
     const int days = static_cast<int> (
       std::floor ((hours / day_hours).numerical_value_in (one)));
@@ -182,6 +187,8 @@ namespace moppe::game {
   }
 
   SkyReading Almanac::held (proportion_t sun_height) const {
+    if (!std::isfinite (sun_height.numerical_value_in (one)))
+      sun_height = authored_height;
     SkyReading sky = at (clock_time (
       clock_for_sun_height (sun_height).numerical_value_in (si::hour)));
     sky.sun = authored_sun_direction (sun_height);

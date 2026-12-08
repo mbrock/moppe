@@ -139,7 +139,8 @@ namespace moppe::game {
   }
 
   const char* sky_kind_name (SkyKind kind) {
-    return names[std::size_t (kind)];
+    const std::size_t idx = std::size_t (kind);
+    return idx < names.size () ? names[idx] : "fair";
   }
 
   std::optional<SkyKind> sky_kind_named (std::string_view name) {
@@ -209,6 +210,10 @@ namespace moppe::game {
 
   Weather
   mix_weather (const Weather& a, const Weather& b, blend_weight_t weight) {
+    if (!std::isfinite (weight.numerical_value_in (one)))
+      weight = 0.0f * blend_weight[one];
+    weight =
+      std::clamp (weight, 0.0f * blend_weight[one], 1.0f * blend_weight[one]);
     auto lerp = [weight] (auto x, auto y) {
       return x + (y - x) * weight.numerical_value_in (one);
     };
@@ -244,7 +249,10 @@ namespace moppe::game {
   }
 
   std::size_t WeatherTimeline::spell_at (clock_time_t hours) {
-    hours = std::max (hours, clock_time (0.0));
+    if (!std::isfinite ((hours - first_midnight).numerical_value_in (si::hour)))
+      hours = clock_time (0.0);
+    // Cap absurd future horizons so a bogus timestamp never exhausts memory.
+    hours = std::clamp (hours, clock_time (0.0), clock_time (24.0 * 36500.0));
     while (m_spells.back ().start <= hours) {
       const std::size_t i = m_spells.size () - 1;
       const Spell& last = m_spells.back ();
@@ -263,7 +271,9 @@ namespace moppe::game {
       m_spells.end (),
       hours,
       [] (clock_time_t h, const Spell& s) { return h < s.start; });
-    return std::size_t (after - m_spells.begin ()) - 1;
+    return after == m_spells.begin ()
+             ? 0u
+             : std::size_t (after - m_spells.begin ()) - 1u;
   }
 
   SkyKind WeatherTimeline::kind_at (clock_time_t hours) {
@@ -276,18 +286,24 @@ namespace moppe::game {
     const Weather to = weather_of (now.kind);
     if (i == 0)
       return to;
+    const clock_time_t clamped =
+      std::isfinite ((hours - first_midnight).numerical_value_in (si::hour))
+        ? std::max (hours, clock_time (0.0))
+        : clock_time (0.0);
     const blend_weight_t t =
-      smooth (float (((std::max (hours, clock_time (0.0)) - now.start) /
-                      change_hours (now.kind))
+      smooth (float (((clamped - now.start) / change_hours (now.kind))
                        .numerical_value_in (one)) *
               proportion[one]);
     return mix_weather (weather_of (m_spells[i - 1].kind), to, t);
   }
 
   proportion_t lightning_flash (proportion_t lightning, play_time_t now) {
-    if (lightning <= 0.01f * proportion[one])
+    if (!std::isfinite (lightning.numerical_value_in (one)) ||
+        lightning <= 0.01f * proportion[one])
       return 0.0f * proportion[one];
     const duration_t elapsed = now - play_began;
+    if (!std::isfinite (elapsed.numerical_value_in (si::second)))
+      return 0.0f * proportion[one];
     // At most one strike in each second and a half, more of them the
     // fiercer the storm: some one every nine seconds at its height.
     constexpr duration_t slot_seconds = 1.5 * si::second;

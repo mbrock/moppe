@@ -104,4 +104,13 @@ MOPPE_TEST (the_light_changes_hands_without_a_jump) {
       MOPPE_CHECK (sky.light_diffuse.green < 0.02f);
     before = sky;
   }
+
+  // Non-finite timestamps or held sun heights produce finite unit directions.
+  const SkyReading nan_sky =
+    almanac.at (clock_time (std::numeric_limits<double>::quiet_NaN ()));
+  const SkyReading nan_held =
+    almanac.held (std::numeric_limits<float>::quiet_NaN () * proportion[one]);
+  MOPPE_CHECK (std::isfinite (direction_value (nan_sky.sun)[1]));
+  MOPPE_CHECK (std::isfinite (direction_value (nan_held.sun)[1]));
+  MOPPE_CHECK_NEAR (length (direction_value (nan_held.light)), 1.0f, 1e-4f);
 }
