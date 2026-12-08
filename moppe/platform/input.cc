@@ -25,6 +25,8 @@ namespace moppe::platform {
   }
 
   control_signal_t stick_axis (control_signal_t value) {
+    if (!std::isfinite (value.numerical_value_in (one)))
+      return {};
     constexpr control_signal_t dead_zone = signal (0.12f);
     constexpr control_signal_t full = signal (1.0f);
     const control_signal_t magnitude = abs (value);
@@ -45,10 +47,13 @@ namespace moppe::platform {
                   control_signal_t& look_y) {
     constexpr control_signal_t dead_zone = signal (0.15f);
     constexpr control_signal_t full = signal (1.0f);
+    look_x = look_y = {};
+    if (!std::isfinite (x.numerical_value_in (one)) ||
+        !std::isfinite (y.numerical_value_in (one)))
+      return;
     // The deflection's size, as the stick's own axes measure it.
     const control_signal_t magnitude =
       signal (std::sqrt ((x * x + y * y).numerical_value_in (one)));
-    look_x = look_y = {};
     if (magnitude <= dead_zone)
       return;
     const float travel = std::min (
@@ -72,8 +77,11 @@ namespace moppe::platform {
     controls.drive = stick_y != control_signal_t {} ? stick_y : dpad_y;
     constexpr proportion_t none = 0.0f * proportion[one];
     constexpr proportion_t all = 1.0f * proportion[one];
-    controls.boost =
-      std::max (std::clamp (r.right_trigger, none, all), r.y ? all : none);
+    const proportion_t trigger =
+      std::isfinite (r.right_trigger.numerical_value_in (one))
+        ? std::clamp (r.right_trigger, none, all)
+        : none;
+    controls.boost = std::max (trigger, r.y ? all : none);
     look_axes (r.right_x, r.right_y, controls.look_x, controls.look_y);
     edge (0, r.a, Key::E);
     edge (1, r.a, Key::Restart);
@@ -265,12 +273,14 @@ namespace moppe::platform {
     // Read off the line as written, then a duration.
     double seconds = 0;
     if (verb == "wait" && words >> seconds) {
-      at += seconds * second;
+      if (std::isfinite (seconds) && seconds > 0.0)
+        at += seconds * second;
     } else if ((verb == "tap" || verb == "down" || verb == "up" ||
                 verb == "hold") &&
                words >> name && key_named (name) != Key::Unknown) {
       const Key key = key_named (name);
-      if (verb == "hold" && !(words >> seconds))
+      if (verb == "hold" &&
+          (!(words >> seconds) || !std::isfinite (seconds) || seconds < 0.0))
         seconds = 0.5;
       if (verb != "up")
         later (at, [this, key] { m_game.key (key, true); });
@@ -282,14 +292,26 @@ namespace moppe::platform {
     } else if (verb == "stick") {
       ControlState c;
       std::string first;
-      words >> first;
+      if (!(words >> first))
+        return;
       const bool off = first == "off";
       if (!off) {
-        float drive = 0, boost = 0;
-        words >> drive >> boost;
-        c.steer = signal (std::stof (first));
-        c.drive = signal (drive);
-        c.boost = boost * proportion[one];
+        auto read_axis =
+          [] (std::istream& in) -> std::optional<control_signal_t> {
+          if (float raw = 0; in >> raw && std::isfinite (raw))
+            return signal (std::clamp (raw, -1.0f, 1.0f));
+          return std::nullopt;
+        };
+        std::istringstream parse (first);
+        const auto steer = read_axis (parse);
+        if (!steer)
+          return;
+        c.steer = *steer;
+        if (const auto drive = read_axis (words))
+          c.drive = *drive;
+        if (const auto boost = read_axis (words))
+          c.boost = std::clamp (boost->numerical_value_in (one), 0.0f, 1.0f) *
+                    proportion[one];
       }
       later (at, [this, c, off] {
         m_stick = !off;

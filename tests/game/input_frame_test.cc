@@ -1,8 +1,14 @@
 #include <moppe/game/input_frame_adapter.hh>
+#include <moppe/gfx/tga.hh>
 #include <moppe/platform/input.hh>
 
 #include <tests/test.hh>
 
+#include <array>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <limits>
 #include <type_traits>
 
 using namespace moppe;
@@ -139,4 +145,68 @@ MOPPE_TEST (right_stick_looks_through_a_round_dead_zone) {
   // Half travel turns well under half as fast, for fine aiming.
   platform::look_axes (signal (0.575f), signal (0.0f), x, y);
   MOPPE_CHECK (x > signal (0.0f) && x < signal (0.3f));
+
+  // Non-finite stick inputs must map cleanly to zero rather than NaN.
+  const control_signal_t nan_sig =
+    signal (std::numeric_limits<float>::quiet_NaN ());
+  MOPPE_CHECK_NEAR (
+    game::input_value (platform::stick_axis (nan_sig)), 0.0f, 0.0f);
+  platform::look_axes (nan_sig, signal (0.5f), x, y);
+  MOPPE_CHECK_NEAR (game::input_value (x), 0.0f, 0.0f);
+  MOPPE_CHECK_NEAR (game::input_value (y), 0.0f, 0.0f);
+}
+
+MOPPE_TEST (tga_loader_decodes_valid_and_rejects_malformed_rle_overflow) {
+  const std::filesystem::path dir =
+    std::filesystem::temp_directory_path () / "moppe-tga-test";
+  std::filesystem::create_directories (dir);
+  const auto write_bytes = [&] (const char* name,
+                                const std::vector<std::uint8_t>& data) {
+    const std::filesystem::path p = dir / name;
+    std::ofstream out (p, std::ios::binary);
+    out.write (reinterpret_cast<const char*> (data.data ()),
+               static_cast<std::streamsize> (data.size ()));
+    return p;
+  };
+
+  // Truncated file is rejected cleanly.
+  tga_image::TGAImg img;
+  const auto trunc = write_bytes ("trunc.tga", { 0, 0, 2, 0, 0 });
+  MOPPE_CHECK (img.Load (trunc.string ().c_str ()) != IMG_OK);
+
+  // RLE packet claiming 10 pixels for a 1x1 RGB image must be rejected
+  // without overflowing the output buffer.
+  std::vector<std::uint8_t> overflow (18, 0);
+  overflow[2] = 10; // RLE RGB
+  overflow[12] = 1; // width = 1
+  overflow[14] = 1; // height = 1
+  overflow[16] = 24;
+  overflow[17] = 0x20;
+  overflow.push_back (0x80u | 9u); // repeat 10 pixels
+  overflow.push_back (10);
+  overflow.push_back (20);
+  overflow.push_back (30);
+  const auto bad_rle = write_bytes ("rle-overflow.tga", overflow);
+  MOPPE_CHECK (img.Load (bad_rle.string ().c_str ()) != IMG_OK);
+  MOPPE_CHECK (img.GetImg () == nullptr);
+
+  // Valid 1x1 top-origin 24-bit raw BGR image decodes to RGB.
+  std::vector<std::uint8_t> good (18, 0);
+  good[2] = 2; // Raw RGB
+  good[12] = 1;
+  good[14] = 1;
+  good[16] = 24;
+  good[17] = 0x20;
+  good.push_back (10); // B
+  good.push_back (20); // G
+  good.push_back (30); // R
+  const auto valid = write_bytes ("valid.tga", good);
+  MOPPE_CHECK (img.Load (valid.string ().c_str ()) == IMG_OK);
+  MOPPE_CHECK (img.GetWidth () == 1 && img.GetHeight () == 1 &&
+               img.GetBPP () == 24);
+  MOPPE_CHECK (img.GetImg () != nullptr);
+  MOPPE_CHECK (img.GetImg ()[0] == 30 && img.GetImg ()[1] == 20 &&
+               img.GetImg ()[2] == 10);
+
+  std::filesystem::remove_all (dir);
 }

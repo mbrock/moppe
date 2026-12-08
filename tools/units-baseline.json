@@ -66,12 +66,12 @@
       "escapes": 305
     },
     "Platform game interface": {
-      "share": 89.7,
+      "share": 91.0,
       "files": 4,
-      "typed": 70,
-      "raw_float": 8,
+      "typed": 71,
+      "raw_float": 7,
       "raw_vector": 0,
-      "escapes": 7
+      "escapes": 12
     },
     "Renderer & render glue": {
       "share": 88.9,
@@ -108,7 +108,7 @@
     "Tests": {
       "share": 54.0,
       "files": 97,
-      "typed": 1257,
+      "typed": 1258,
       "raw_float": 868,
       "raw_vector": 204,
       "escapes": 1787

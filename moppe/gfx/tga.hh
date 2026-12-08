@@ -3,9 +3,10 @@
 
 // TGA Loader - 16/11/04 Codehead
 
+#include <cstddef>
 #include <fstream>
 #include <iostream>
-#include <memory.h>
+#include <vector>
 
 namespace tga_image {
 #define IMG_OK 0x1
@@ -17,8 +18,10 @@ namespace tga_image {
   class TGAImg {
   public:
     TGAImg ();
-    ~TGAImg ();
-    int Load (char* szFilename);
+    ~TGAImg () = default;
+    TGAImg (const TGAImg&) = delete;
+    TGAImg& operator= (const TGAImg&) = delete;
+    int Load (const char* szFilename);
     int GetBPP ();
     int GetWidth ();
     int GetHeight ();
@@ -26,10 +29,12 @@ namespace tga_image {
     unsigned char* GetPalette (); // Return a pointer to VGA palette
 
   private:
-    short int iWidth, iHeight, iBPP;
-    unsigned long lImageSize;
-    char bEnc;
-    unsigned char *pImage, *pPalette, *pData;
+    int iWidth, iHeight, iBPP;
+    std::size_t lImageSize;
+    unsigned char bEnc;
+    std::vector<unsigned char> m_image;
+    std::vector<unsigned char> m_palette;
+    std::vector<unsigned char> m_data;
 
     // Internal workers
     int ReadHeader ();
