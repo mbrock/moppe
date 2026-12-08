@@ -1058,6 +1058,16 @@ build, test, and change the code; read this when working on a feature.
   drift, breaking into foaming spray, glistening droplets, and billowing white
   steam on impact to cool and extinguish burning trees. `MOPPE_DEMO=fire_truck`
   stages a live firefighting scene ahead of the truck.
+- Garbage truck and timber truck (`moppe/game/work_trucks_render.cc`,
+  `tools/figure/garbage_truck.py` and `tools/figure/timber_truck.py`, both
+  on the lofted forward-control lorry of `tools/figure/lorry.py`, riding
+  `mov::fire_truck_rig`): a white Volvo cab before a green compactor body
+  lettered RENHÅLLNING, whose bin lifter tips a wheelie bin over the hopper
+  while `E` is held, and a blue Scania with a cab guard, red-staked bunks,
+  a log load of pine, birch, and spruce, and a knuckle-boom crane that
+  swings while `E` is held. Both have amber beacons (`R`).
+  `MOPPE_DEMO=garbage_truck` and `MOPPE_DEMO=timber_truck` start at the
+  wheel.
 - In-game smartphone (`moppe/game/phone.*`, `moppe/game/walker_render.cc`,
   `moppe/game/companion_wire.cc`): press `C` during play (shown beside `[M] Map`
   at the minimap) to pull out your smartphone and chat with your friend. When

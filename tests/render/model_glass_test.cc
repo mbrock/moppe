@@ -7,6 +7,7 @@
 #include <moppe/game/farm_model.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/fire_truck_model.hh>
+#include <moppe/game/garbage_truck_model.hh>
 #include <moppe/game/glider_model.hh>
 #include <moppe/game/harvester_model.hh>
 #include <moppe/game/helicopter_model.hh>
@@ -30,6 +31,7 @@
 #include <moppe/game/rooster_model.hh>
 #include <moppe/game/sheep_model.hh>
 #include <moppe/game/snowmobile_model.hh>
+#include <moppe/game/timber_truck_model.hh>
 #include <moppe/game/tractor_model.hh>
 #include <moppe/game/trailer_model.hh>
 
@@ -125,7 +127,7 @@ MOPPE_TEST (boat_hull_loads_compressed_bundles_and_weathered_film) {
 }
 
 MOPPE_TEST (every_exported_model_loads_from_its_compressed_arrow_bundles) {
-  const std::array<const game::model_mesh::Mesh*, 32> samples {
+  const std::array<const game::model_mesh::Mesh*, 34> samples {
     &game::bike_model::chassis,
     &game::boat_model::hull,
     &game::bus_model::body,
@@ -134,6 +136,7 @@ MOPPE_TEST (every_exported_model_loads_from_its_compressed_arrow_bundles) {
     &game::cow_model::body,
     &game::farm_model::barn,
     &game::fire_truck_model::body,
+    &game::garbage_truck_model::body,
     &game::glider_model::glider,
     &game::harvester_model::body,
     &game::helicopter_model::body,
@@ -156,6 +159,7 @@ MOPPE_TEST (every_exported_model_loads_from_its_compressed_arrow_bundles) {
     &game::rooster_model::body,
     &game::sheep_model::body,
     &game::snowmobile_model::body,
+    &game::timber_truck_model::body,
     &game::tractor_model::body,
     &game::trailer_model::body,
   };
