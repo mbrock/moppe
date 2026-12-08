@@ -604,7 +604,8 @@ namespace moppe::game {
       const position_t origin = at_height (plan (prop.at), inst.floor);
       const position_t at = terrain::nearest_image (origin, camera, m_period);
       const meters_t reach = shadow ? 140.0f * u::m : prop.reach;
-      if (cp::dist2 (at, camera) > reach * reach)
+      const square_meters_t d2 = cp::dist2 (at, camera);
+      if (d2 > reach * reach)
         continue;
       const auto id = shadow ? 0 : motion_base + 12 * i + 1;
       const auto model =
@@ -613,7 +614,7 @@ namespace moppe::game {
       if (mesh)
         renderer.draw_mesh (*mesh, model, id);
       if (!shadow && prop.kind == ConvivialPropKind::Fountain && m_ripple &&
-          cp::dist2 (at, camera) < (24 * u::m) * (24 * u::m)) {
+          d2 < (24 * u::m) * (24 * u::m)) {
         // Two travelling crests at each jet. Ease each into and below
         // the opaque water at the ends of its cycle.
         constexpr meters_t radius = .85f * u::m, level = .526f * u::m;
@@ -625,10 +626,12 @@ namespace moppe::game {
         } };
         constexpr frequency_t rate = .72f * u::Hz;
         for (std::size_t k = 0; k < 8; ++k) {
+          const scale_factor_t raw = ((time * rate).numerical_value_in (one) +
+                                      .5f * (k % 2) + .13f * (k / 2)) *
+                                     scale_factor[one];
           const proportion_t phase =
-            std::fmod ((time * rate).numerical_value_in (one) + .5f * (k % 2) +
-                         .13f * (k / 2),
-                       1.0f) *
+            (raw.numerical_value_in (one) -
+             std::floor (raw.numerical_value_in (one))) *
             proportion[one];
           const auto f = phase.numerical_value_in (one);
           const scale_factor_t spread = (.24f + 1.47f * f) * scale_factor[one];
@@ -652,6 +655,8 @@ namespace moppe::game {
             Mat4::translation (
               Vec3 (meters_value (p[0]), 0, meters_value (p[1])));
           const auto index = j < 4 ? (j == 0 || j == 3 ? 0 : 1) : 2;
+          if (!m_garden_meshes[index])
+            continue;
           const auto turn = (j < 4 ? (j / 2) * 3.14159f : j * 0.47f) * u::rad;
           renderer.draw_mesh (
             *m_garden_meshes[index],

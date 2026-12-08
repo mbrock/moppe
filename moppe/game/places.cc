@@ -945,7 +945,7 @@ namespace moppe::game {
                   << '\n';
     plan_homesteads (plan, network, ground);
     for (const Farm& farm : plan.farms)
-      if (farm.homestead)
+      if (farm.homestead && farm.buildings.size () >= 2)
         std::cerr << "moppe: places: a farmstead at "
                   << position_value (farm.buildings[0].at)[0] << ' '
                   << position_value (farm.buildings[0].at)[1] << ' '
@@ -1236,6 +1236,8 @@ namespace moppe::game {
                               ? (s.ruin > 0.7f * proportion[one] ? 1 : 2)
                               : 3;
         const meters_t r = s.wall_radius;
+        if (r <= 0.1f * u::m)
+          return;
         const radians_t gate =
           std::atan2 (static_cast<float> (direction_value (s.gate)[2]),
                       static_cast<float> (direction_value (s.gate)[0])) *
@@ -1247,8 +1249,8 @@ namespace moppe::game {
             u::rad;
           return abs (d) < half_gap;
         };
-        const int around =
-          static_cast<int> (radians_value (tau) * meters_value (r) / 0.62f);
+        const int around = std::max (
+          1, static_cast<int> (radians_value (tau) * meters_value (r) / 0.62f));
         const meters_t course_h = 0.27f * u::m;
         for (int k = 0; k < courses; ++k)
           for (int i = 0; i < around; ++i) {
@@ -1313,8 +1315,8 @@ namespace moppe::game {
         // jump it; a tumbled one is rubble to step over.
         const meters_t tall =
           courses >= 3 ? 1.35f * u::m : course_h * courses + 0.05f * u::m;
-        const int posts =
-          static_cast<int> (radians_value (tau) * meters_value (r) / 0.9f);
+        const int posts = std::max (
+          1, static_cast<int> (radians_value (tau) * meters_value (r) / 0.9f));
         for (int i = 0; i < posts; ++i) {
           const radians_t a = tau * (i + 0.5f) / posts;
           if (in_gap (a))
@@ -1341,9 +1343,11 @@ namespace moppe::game {
         Random random (seed);
         const terrain::SurfaceElevation top = elevation_of (s.hearth);
         const meters_t R = s.platform_radius;
+        if (R <= 0.1f * u::m)
+          return;
         const position_t middle = at_height (plan (s.hearth), 0.0f * u::m);
-        const int around =
-          static_cast<int> (radians_value (tau) * meters_value (R) / 0.5f);
+        const int around = std::max (
+          1, static_cast<int> (radians_value (tau) * meters_value (R) / 0.5f));
         for (int k = 0; k < 3; ++k) {
           const terrain::SurfaceElevation bottom = top - 0.22f * u::m * (3 - k);
           for (int i = 0; i < around; ++i) {
@@ -1507,19 +1511,22 @@ namespace moppe::game {
       void barn_colliders (const Mat4& frame,
                            bool kept,
                            std::vector<mov::Trunk>& colliders) {
-        const auto lying =
-          [&] (const position_t& a, const position_t& b, meters_t radius) {
-            mov::Trunk t;
-            t.root = position (frame.transform_point (position_value (a)));
-            const displacement_t to =
-              displacement (frame.transform_point (position_value (b)) -
-                            position_value (t.root));
-            t.height = length (displacement_value (to)) * u::m;
-            t.axis = unit_direction (displacement_value (to) /
-                                     std::max (meters_value (t.height), 1e-3f));
-            t.radius = radius;
-            colliders.push_back (t);
-          };
+        const auto lying = [&] (const position_t& a,
+                                const position_t& b,
+                                meters_t radius) {
+          mov::Trunk t;
+          t.root = position (frame.transform_point (position_value (a)));
+          const displacement_t to =
+            displacement (frame.transform_point (position_value (b)) -
+                          position_value (t.root));
+          t.height = length (displacement_value (to)) * u::m;
+          if (t.height < 1e-3f * u::m)
+            return;
+          t.axis =
+            unit_direction (displacement_value (to) / meters_value (t.height));
+          t.radius = radius;
+          colliders.push_back (t);
+        };
         const auto upright =
           [&] (meters_t x, meters_t z, meters_t top, meters_t radius) {
             lying (
@@ -1648,20 +1655,21 @@ namespace moppe::game {
           // x -1.35 and -0.45 at the front, and its floor, the step before
           // the door, and the threshold are capsules lying under the
           // boards, their tops where the feet go.
-          const auto lying = [&] (const position_t& a,
-                                  const position_t& b,
-                                  meters_t radius) {
-            mov::Trunk t;
-            t.root = position (frame.transform_point (position_value (a)));
-            const displacement_t to =
-              displacement (frame.transform_point (position_value (b)) -
-                            position_value (t.root));
-            t.height = length (displacement_value (to)) * u::m;
-            t.axis = unit_direction (displacement_value (to) /
-                                     std::max (meters_value (t.height), 1e-3f));
-            t.radius = radius;
-            colliders.push_back (t);
-          };
+          const auto lying =
+            [&] (const position_t& a, const position_t& b, meters_t radius) {
+              mov::Trunk t;
+              t.root = position (frame.transform_point (position_value (a)));
+              const displacement_t to =
+                displacement (frame.transform_point (position_value (b)) -
+                              position_value (t.root));
+              t.height = length (displacement_value (to)) * u::m;
+              if (t.height < 1e-3f * u::m)
+                return;
+              t.axis = unit_direction (displacement_value (to) /
+                                       meters_value (t.height));
+              t.radius = radius;
+              colliders.push_back (t);
+            };
           constexpr meters_t wall = 0.1f * u::m;
           for (meters_t y = 0.85f * u::m; y < 3.0f * u::m; y += 0.35f * u::m) {
             lying (model_point (-3.44f * u::m, y, -2.44f * u::m),
@@ -1936,6 +1944,8 @@ namespace moppe::game {
     const float focal = renderer.scene_focal_pixels ();
     for (const Piece& piece : m_pieces) {
       ++id;
+      if (!piece.mesh)
+        continue;
       const position_t at = near_copy (piece.origin, camera);
       const auto squared = distance2 (at, camera);
       if (squared > piece.reach * piece.reach)
@@ -2005,7 +2015,9 @@ namespace moppe::game {
                                         PlacesPlan& plan,
                                         const PlaceGround& ground) {
     bool changed = false;
-    for (std::size_t i = 0; i < m_summits.size (); ++i) {
+    const std::size_t count = std::min (
+      { m_summits.size (), plan.sanctuaries.size (), m_beacons.size () });
+    for (std::size_t i = 0; i < count; ++i) {
       auto& summit = m_summits[i];
       auto& sanctuary = plan.sanctuaries[i];
       if (summit.ground == summit_ground (sanctuary, ground))
@@ -2024,6 +2036,8 @@ namespace moppe::game {
                                       const position_t& camera) const {
     using namespace places_parts;
     for (const Piece& piece : m_pieces) {
+      if (!piece.mesh)
+        continue;
       const position_t at = near_copy (piece.origin, camera);
       if (piece.wheel ||
           distance2 (at, camera) > (160.0f * u::m) * (160.0f * u::m))

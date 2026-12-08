@@ -28,7 +28,9 @@ namespace moppe::game {
 
     // The level way along a plan displacement.
     direction_t heading_along (const plan_displacement_t& way) {
-      return unit_direction (lift (normalized (plan_value (way))));
+      return dot (way, way) > 1e-10f * u::m2
+               ? unit_direction (lift (normalized (plan_value (way))))
+               : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
     }
 
     // The level way a quarter turn to the left of `way`.
@@ -40,8 +42,8 @@ namespace moppe::game {
     // `way` turned toward `other` by `share` of it.
     direction_t
     toward (const direction_t& way, const direction_t& other, float share) {
-      return unit_direction (
-        normalized (direction_value (way) + direction_value (other) * share));
+      const Vec3 sum = direction_value (way) + direction_value (other) * share;
+      return length2 (sum) > 1e-10f ? unit_direction (normalized (sum)) : way;
     }
 
     // The open ground nearest `want`, at `want`'s height.
@@ -425,7 +427,7 @@ namespace moppe::game {
           const Vec2& last = plan_value (line.back ());
           for (std::size_t axis : { 0u, 1u })
             p[axis] -=
-              period[axis] * std::round ((p[axis] - last[axis]) / period[axis]);
+              terrain::whole_periods (p[axis] - last[axis], period[axis]);
         }
         const bool is_fall = point.waterfall >= 0.45f * proportion[one];
         if (line.empty () || length (at - line.back ()) > 4.0f * u::m) {
@@ -484,11 +486,7 @@ namespace moppe::game {
                                        direction_t heading,
                                        const WaterPilot& craft) {
     const speed_t speed = craft.speed;
-    {
-      Vec3 level = direction_value (heading);
-      level[1] = 0.0f;
-      heading = unit_direction (normalized (level));
-    }
+    heading = on_the_level (direction_value (heading), Vec3 (0, 0, 1));
     const auto turned = [] (const direction_t& way, radians_t angle) {
       const Vec3& v = direction_value (way);
       const float a = radians_value (angle);
@@ -511,15 +509,16 @@ namespace moppe::game {
     direction_t want {};
     control_signal_t drive = 1.0f * control_signal[one];
     while (river && m_boat_route_at < m_boat_route.size ()) {
-      const plan_displacement_t to =
-        plan (m_boat_route[m_boat_route_at]) - plan (at);
+      const plan_displacement_t to = terrain::torus_offset (
+        plan (at), plan (m_boat_route[m_boat_route_at]), ground.period ());
       if (length (to) > 22.0f * u::m &&
           dot (plan_value (to), plan (direction_value (heading))) > -5.0f)
         break;
       ++m_boat_route_at;
     }
     if (river && m_boat_route_at < m_boat_route.size ()) {
-      want = heading_along (plan (m_boat_route[m_boat_route_at]) - plan (at));
+      want = heading_along (terrain::torus_offset (
+        plan (at), plan (m_boat_route[m_boat_route_at]), ground.period ()));
       drive = 0.85f * control_signal[one];
     } else {
       // Over open water: the way that runs open furthest near a
@@ -553,7 +552,7 @@ namespace moppe::game {
     }
     const Vec3& h = direction_value (heading);
     const Vec3& w = direction_value (want);
-    const Vec3 right = normalized (cross (h, Vec3 (0, 1, 0)));
+    const Vec3 right (-h[2], 0.0f, h[0]);
     const radians_t bearing = std::atan2 (dot (w, right), dot (w, h)) * u::rad;
     return {
       .turn = std::clamp (2.2f * radians_value (bearing), -1.0f, 1.0f) *
@@ -712,12 +711,8 @@ namespace moppe::game {
   position_t near_spawn (const WorldGround& ground,
                          const position_t& spawn,
                          const position_t& at) {
-    const Vec2 period = plan_value (ground.period ());
-    const Vec3& s = position_value (spawn);
-    Vec3 p = position_value (at);
-    p[0] -= period.x () * std::round ((p[0] - s[0]) / period.x ());
-    p[2] -= period.z () * std::round ((p[2] - s[2]) / period.z ());
-    const plan_position_t on = plan_position (p[0], p[2]);
+    const plan_position_t on =
+      terrain::nearest_image (plan (at), plan (spawn), ground.period ());
     return terrain::at_elevation (on, ground.elevation (on));
   }
 
@@ -740,7 +735,8 @@ namespace moppe::game {
            lot.session.ufo ().position (),
            lot.session.long_john ().position (),
            lot.session.mountain_bike ().position () }) {
-      const plan_displacement_t apart = plan (other) - plan (at);
+      const plan_displacement_t apart =
+        terrain::torus_offset (plan (at), plan (other), lot.ground.period ());
       if (dot (apart, apart) < (room + 3.0f * u::m) * (room + 3.0f * u::m))
         return false;
     }
@@ -938,7 +934,9 @@ namespace moppe::game {
         if (m == Machine::police_car)
           continue;
         const plan_displacement_t d =
-          plan (lot.session.machine_body (m).position) - plan (p);
+          terrain::torus_offset (plan (p),
+                                 plan (lot.session.machine_body (m).position),
+                                 lot.ground.period ());
         if (dot (d, d) < (6.0f * u::m) * (6.0f * u::m))
           return false;
       }

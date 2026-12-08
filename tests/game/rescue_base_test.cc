@@ -714,3 +714,29 @@ MOPPE_TEST (teleport_keeps_all_aircraft_hovering_when_airborne) {
     });
   }
 }
+
+MOPPE_TEST (trailhead_base_clearance_wraps_across_torus_and_guards_runway) {
+  auto ground = rescue_test_place_ground ();
+  const position_t spawn = position (Vec3 (400.0f, 80.0f, 400.0f));
+  const TrailheadBasePlan base =
+    plan_trailhead_base (ground, spawn, unit_direction (Vec3 (0, 0, 1)));
+  // A point one torus period away from the garage or runway is still on top
+  // of the base and must not be treated as clear.
+  const position_t wrapped_garage =
+    base.garage.at + quantity_cast<isq::position_vector> (
+                       displacement (plan_value (base.period).x () * u::m,
+                                     0.0f * u::m,
+                                     -plan_value (base.period).z () * u::m));
+  MOPPE_CHECK (!clear_of_trailhead_base (base, wrapped_garage, 1.0f * u::m));
+  const position_t wrapped_runway =
+    base.runway.start +
+    quantity_cast<isq::position_vector> (displacement (
+      -plan_value (base.period).x () * u::m, 0.0f * u::m, 0.0f * u::m));
+  MOPPE_CHECK (!clear_of_trailhead_base (base, wrapped_runway, 1.0f * u::m));
+
+  // Zero-length runway profile query must return profile[0] without NaN/OOB.
+  RunwayPlan zero_rw {};
+  zero_rw.length = 0.0f * u::m;
+  zero_rw.profile[0] = 42.0f * u::m;
+  MOPPE_CHECK (runway_elevation_at (zero_rw, 5.0f * u::m) == 42.0f * u::m);
+}

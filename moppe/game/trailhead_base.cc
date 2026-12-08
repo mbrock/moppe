@@ -234,6 +234,8 @@ namespace moppe::game {
 
   meters_t runway_elevation_at (const RunwayPlan& rw, meters_t z) {
     using namespace trailhead_plan_parts;
+    if (rw.length <= m0)
+      return rw.profile[0];
     constexpr std::size_t n = RunwayPlan::stations - 1;
     const proportion_t u = std::clamp (proportion_t (z / rw.length), p0, p1);
     const scale_factor_t scaled =
@@ -258,53 +260,59 @@ namespace moppe::game {
                                 const position_t& at,
                                 meters_t margin) {
     using namespace trailhead_plan_parts;
+    const auto dist_to = [&] (const position_t& other) {
+      return length (
+        terrain::torus_offset (plan (at), plan (other), base.period));
+    };
+    const auto seg_dist = [&] (const position_t& a, const position_t& b) {
+      return point_to_segment_dist (
+        terrain::nearest_image (at, a, base.period), a, b);
+    };
     if (base.depot.valid &&
-        (flat_dist (at, base.depot.centre) < 48.0f * u::m + margin ||
-         flat_dist (at, base.depot.launch_pad) < 12.0f * u::m + margin ||
-         flat_dist (at, base.depot.nasa_pad) < 15.0f * u::m + margin))
+        (dist_to (base.depot.centre) < 48.0f * u::m + margin ||
+         dist_to (base.depot.launch_pad) < 12.0f * u::m + margin ||
+         dist_to (base.depot.nasa_pad) < 15.0f * u::m + margin))
       return false;
     if (base.garage.valid) {
-      if (flat_dist (at, base.garage.at) < 9.5f * u::m + margin)
+      if (dist_to (base.garage.at) < 9.5f * u::m + margin)
         return false;
       const position_t drive_end =
         ahead (base.garage.at, base.garage.forward, 48.0f * u::m);
-      if (point_to_segment_dist (at, base.garage.at, drive_end) <
-          5.2f * u::m + margin)
+      if (seg_dist (base.garage.at, drive_end) < 5.2f * u::m + margin)
         return false;
     }
     if (base.house.valid &&
-        flat_dist (at, base.house.building.at) < 7.5f * u::m + margin)
+        dist_to (base.house.building.at) < 7.5f * u::m + margin)
       return false;
-    if (base.helipad.valid && flat_dist (at, base.helipad.at) <
-                                base.helipad.radius + 3.0f * u::m + margin)
+    if (base.helipad.valid &&
+        dist_to (base.helipad.at) < base.helipad.radius + 3.0f * u::m + margin)
       return false;
     if (base.runway.valid) {
       const position_t rw_end =
         ahead (base.runway.start, base.runway.forward, base.runway.length);
-      if (point_to_segment_dist (at, base.runway.start, rw_end) <
+      if (seg_dist (base.runway.start, rw_end) <
           base.runway.half_width + 3.5f * u::m + margin)
         return false;
     }
     if (base.has_harvester_spot &&
-        flat_dist (at, base.harvester_spot) < 5.0f * u::m + margin)
+        dist_to (base.harvester_spot) < 5.0f * u::m + margin)
       return false;
     if (base.has_garbage_spot &&
-        flat_dist (at, base.garbage_spot) < 5.0f * u::m + margin)
+        dist_to (base.garbage_spot) < 5.0f * u::m + margin)
       return false;
     if (base.has_timber_spot &&
-        flat_dist (at, base.timber_spot) < 5.0f * u::m + margin)
+        dist_to (base.timber_spot) < 5.0f * u::m + margin)
       return false;
     if (base.has_x_wing_spot &&
-        flat_dist (at, base.x_wing_spot) < 6.0f * u::m + margin)
+        dist_to (base.x_wing_spot) < 6.0f * u::m + margin)
       return false;
     if (base.has_monster_spot &&
-        flat_dist (at, base.monster_spot) < 5.5f * u::m + margin)
+        dist_to (base.monster_spot) < 5.5f * u::m + margin)
       return false;
     if (base.has_ice_cream_spot &&
-        flat_dist (at, base.ice_cream_spot) < 5.0f * u::m + margin)
+        dist_to (base.ice_cream_spot) < 5.0f * u::m + margin)
       return false;
-    if (base.has_ufo_spot &&
-        flat_dist (at, base.ufo_spot) < 6.0f * u::m + margin)
+    if (base.has_ufo_spot && dist_to (base.ufo_spot) < 6.0f * u::m + margin)
       return false;
     return true;
   }
@@ -855,12 +863,17 @@ namespace moppe::game {
                                  Machine::monster_truck, Machine::garbage_truck,
                                  Machine::harvester,     Machine::x_wing,
                                  Machine::helicopter };
-    constexpr std::array rear { Machine::jet_ski,    Machine::boat,
-                                Machine::jeep,       Machine::snowmobile,
-                                Machine::tractor,    Machine::police_car,
+    constexpr std::array rear { Machine::jet_ski,
+                                Machine::boat,
+                                Machine::jeep,
+                                Machine::snowmobile,
+                                Machine::tractor,
+                                Machine::police_car,
                                 Machine::ice_cream_truck,
-                                Machine::fire_truck, Machine::timber_truck,
-                                Machine::ufo,        Machine::plane };
+                                Machine::fire_truck,
+                                Machine::timber_truck,
+                                Machine::ufo,
+                                Machine::plane };
     auto& depot = plan.depot;
     depot.forward = fwd;
     // Search outside the existing station and runway for the shortest
