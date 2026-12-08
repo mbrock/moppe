@@ -1519,6 +1519,28 @@
                  (* 1.0 hole))
               cover))))
 
+;;; One wheel path in road coordinates. The same compacted hollow is used
+;;; for the ribbon height, material mix and grazing-light normal.
+(define-shader-function gravel-lane (along is-track)
+  (+ (mix 1.2 0.78 is-track) (* 0.09 (sin (* along 0.11)))
+     (* 0.045 (sin (+ 1.7 (* along 0.27))))))
+
+(define-shader-function gravel-profile (along across half-width is-track)
+  (let* ((d (abs across))
+         (side (- (* 2.0 (step 0.0 across)) 1.0))
+         (delta (- d (gravel-lane along is-track)))
+         (w (clamp (/ (abs delta) 0.48) 0.0 1.0))
+         (rut (- 1.0 (* w w (- 3.0 (* 2.0 w)))))
+         (depth (mix 0.026 0.036 is-track))
+         (rut-slope (* depth 12.5 w (- 1.0 w)
+                       (- (* 2.0 (step 0.0 delta)) 1.0)))
+         (crossfall (/ -0.024 (max half-width 1.0)))
+         (crown (+ 0.055 (* crossfall (min d half-width))))
+         (lane-grade (+ (* 0.0099 (cos (* along 0.11)))
+                        (* 0.01215 (cos (+ 1.7 (* along 0.27)))))))
+    (vec4 (- crown (* depth rut)) (* -1.0 rut-slope lane-grade)
+          (* side (+ crossfall rut-slope)) rut)))
+
 ;;; A gravel forest road seen from above: two wheel tracks worn smooth and
 ;;; dark, loose stone thrown up between them and along the edges, the
 ;;; shoulders going over to grass, and the edge a hand's breadth wide.
@@ -1533,14 +1555,13 @@
                      (stone-tone pebble)))
          ;; Gravel, not paving: a stone in three shows, and those dimly.
          (loose (mix (* (vec3 0.45 0.41 0.35) (mix 0.94 1.04 grain)) stone
-                     (* 0.55 (stone-face pebble)
+                     (* 0.78 (stone-face pebble)
                         (smoothstep 0.55 0.70 (stone-tone pebble)))))
          (packed (* (mix (vec3 0.40 0.36 0.30) (vec3 0.47 0.42 0.35) fleck)
                     (mix 0.92 1.04 grain)))
          ;; The tracks wander a little along the road, as wheels do, and
          ;; fade where a pixel spans them. Forest tracks run closer wheel ruts.
-         (base-lane (mix 1.2 0.78 is-track))
-         (lane (+ base-lane (* 0.12 (sin (* along 0.11)))))
+         (lane (gravel-lane along is-track))
          (track (* (- 1.0 (smoothstep 0.42 0.62 (abs (- d lane))))
                    (smoothstep 0.25 0.60 (abs across))
                    (- 1.0 (smoothstep 0.15 0.5 edge-width))))
@@ -1548,7 +1569,7 @@
          ;; raise pales the whole tread, and the shoulder is lost in it.
          (far (smoothstep 0.3 1.5 edge-width))
          (gravel (mix (mix loose packed (* 0.85 track))
-                      (* (vec3 0.70 0.66 0.58) (mix 0.94 1.04 fleck))
+                      (* (vec3 0.55 0.51 0.44) (mix 0.94 1.04 fleck))
                       far))
          ;; Forest track: mossy/grassy center crown strip between two wheel ruts.
          (center-grass (* is-track
@@ -1612,7 +1633,7 @@
          (sand (* (mix (vec3 0.58 0.51 0.39) (vec3 0.67 0.59 0.46) fleck)
                   (mix 0.90 1.05 grain)))
          (lane-top (mix (mix sand tar (swizzle look :x))
-                        (* (vec3 0.64 0.63 0.60) (mix 0.96 1.03 fleck))
+                        (* (vec3 0.48 0.47 0.44) (mix 0.96 1.03 fleck))
                         far))
          (carriage (mix gravel lane-top paved))
          (verge (mix carriage ground
@@ -1803,13 +1824,17 @@
   (let* ((ring (* (fract (/ xz period)) 1022.0)))
     (/ (+ (vec2 0.0 1024.0) ring (vec2 1.0 1.0)) (vec2 1024.0 2560.0))))
 
+(define-shader-function wet-surface-darkening (rough compaction)
+  (mix (mix 0.25 0.55 (smoothstep 0.92 0.60 rough))
+       0.4 (smoothstep 0.0 0.63 compaction)))
+
 (define-shader-struct dry-ground
   (path-ground :vec3)
   (base-rough :float)
   (dry-slope :vec2)
   (powder :vec2)
   (normal :vec3)
-  (wet-darkening :float)
+  (compaction :float)
   (puddle-pot :float)
   (grain-strength :float)
   (closure :float)
@@ -1961,10 +1986,14 @@
                  (* (road-point-found road) (road-point-footpath road))))
           (tread-share (road-hold road-built 0.0 road-across seg-shape))
           (powder (* (- 1.0 road-flat) (ground-surface-powder surface)))
-          (wet-darkening (mix (mix 0.25 0.55
-                                   (smoothstep 0.92 0.6
-                                               (ground-surface-rough surface)))
-                              0.4 tread-share))
+          ;; Carry the compacted surface through the cache into live detail.
+          ;; Gravel admits some loose grit, asphalt only its own aggregate.
+          (compaction (* road-built
+                         (- 1.0 (smoothstep (swizzle seg-shape :x)
+                                            (+ (swizzle seg-shape :x)
+                                               (swizzle seg-shape :y) 0.02)
+                                            (abs road-across)))
+                         (mix 0.63 0.98 (road-point-paved road))))
           ;; Shallow rain & damp-earth puddles only pool where ground is truly
           ;; horizontal — water obeys gravity and never clings to sloped banks.
           (level-ground (smoothstep 0.978 0.996 (swizzle normal :y)))
@@ -1983,6 +2012,12 @@
           ;; Separate the fine micro-detail slope strength from the macro/meso
           ;; relief and asphalt cracks so screen fragments can evaluate micro
           ;; grain at the live camera pixel's anisotropic footprint.
+          (gravel-share (* tread-share (- 1.0 (road-point-paved road))))
+          (profile (only-where (> gravel-share 0.0) (vec4 0.0 0.0 0.0 0.0)
+                     (gravel-profile (road-point-along road) road-across
+                                     (swizzle seg-shape :x) (road-point-track road))))
+          (rut (swizzle profile :w))
+          (loose-stone (* gravel-share (- 1.0 (* 0.85 rut))))
           (grain-strength (mix (* 0.55 (ground-surface-relief surface)
                                   (- 1.0 (* 0.6 road-flat)))
                                (* 0.10 (asphalt-grit asphalt-here))
@@ -1995,7 +2030,8 @@
                                     road-left)))
           ;; Bake 3D cobble/scree shoulder normals strictly where pebble/cobble
           ;; beds actually lie (never on solid granite, alvar, or turf).
-          (cobble-w (* (ground-surface-cobble-mask surface) (- 1.0 road-flat)
+          (cobble-w (* (max (* (ground-surface-cobble-mask surface) (- 1.0 road-flat))
+                            (* 0.65 loose-stone))
                        (- 1.0 (smoothstep 0.03 0.18 ,footprint))))
           (cobble-slope
             (only-where (> cobble-w 0.01) (vec2 0.0 0.0)
@@ -2021,8 +2057,11 @@
                          (* (ground-surface-extra-slope surface)
                             (- 1.0 road-flat))
                          cobble-slope))
-          (dry-slope (mix meso-slope asphalt-base-slope paved-tread))
-          (road-rough (mix 0.88 (asphalt-rough asphalt-here)
+          (gravel-slope (+ (* (swizzle profile :y) road-dir)
+                           (* (swizzle profile :z) road-left)))
+          (dry-slope (mix (+ meso-slope (* gravel-share gravel-slope))
+                          asphalt-base-slope paved-tread))
+          (road-rough (mix (mix 0.94 0.76 rut) (asphalt-rough asphalt-here)
                            (road-point-paved road)))
           (base-rough (mix (ground-surface-rough surface) road-rough
                            tread-share)))
@@ -2032,7 +2071,7 @@
       :dry-slope dry-slope
       :powder powder
       :normal normal
-      :wet-darkening wet-darkening
+      :compaction compaction
       :puddle-pot puddle-pot
       :grain-strength grain-strength
       :closure (swizzle stand :x)
@@ -2421,7 +2460,8 @@
                              (clamp (* snow-added 1.7) 0.0 1.0)))
           (albedo-base (* (srgb albedo-ledge)
                           (mix (vec3 1.0 1.0 1.0) (vec3 0.55 0.74 0.94) packed)
-                          (- 1.0 (* wet (dry-ground-wet-darkening ,dry)))
+                          (- 1.0 (* wet (wet-surface-darkening (dry-ground-base-rough ,dry)
+                                                      (dry-ground-compaction ,dry))))
                           (- 1.0 (* 0.45 puddle))))
           ;; Modulate exposed steep/alpine rock with crisp 3D strata contrast,
           ;; subtle warm iron-ochre / cool slate shifts, and deep couloir AO.
@@ -2439,7 +2479,8 @@
           ;; low-res world-cache texels right at the viewer's feet).
           (grain-s (dry-ground-grain-strength ,dry))
           (micro-fade (- 1.0 (smoothstep 0.12 0.65 ,footprint)))
-          (dry-detail-w (* (- 1.0 (* 0.92 snow-share))
+          (natural-ground (- 1.0 (dry-ground-compaction ,dry)))
+          (dry-detail-w (* natural-ground (- 1.0 (* 0.92 snow-share))
                            (- 1.0 (* 0.75 puddle))))
           (grit-hit (only-where (and (< ,footprint 0.44) (> dry-detail-w 0.02))
                       (vec4 0.0 0.0 1.0 1.0)
@@ -2479,7 +2520,9 @@
                     dry-detail-w
                     (smoothstep 0.42 0.78 (swizzle micro :w))
                     (- 1.0 (* 0.60 steep))))
-          (micro-tone (* (+ 1.0 (* 0.24 (- (swizzle micro :x) 0.5)
+          (chip-tone (+ 1.0 (* (dry-ground-compaction ,dry) micro-fade
+                               0.13 (- (stone-tone (swizzle micro :w)) 0.5))))
+          (micro-tone (* chip-tone (+ 1.0 (* 0.24 (- (swizzle micro :x) 0.5)
                                    micro-fade dry-detail-w))
                          (mix 1.0 (swizzle grit-hit :z) dry-detail-w)
                          (mix 0.68 1.0 micro-ao)))
@@ -2491,7 +2534,7 @@
                            (* 0.38 peb-w)))
           ;; Tasteful impressionistic contour-aligned brushwork across open
           ;; slopes, meadows, and woodland floors (subdued on snow & water).
-          (brush-amt (* (- 1.0 (* 0.88 snow-share))
+          (brush-amt (* natural-ground (- 1.0 (* 0.88 snow-share))
                         (- 1.0 (* 0.85 puddle))
                         (- 1.0 (* 0.45 steep))))
           (brush-tint (only-where (and (< distance 480.0) (> brush-amt 0.01))
@@ -2839,7 +2882,7 @@
                          (vec3 (swizzle nxz :x)
                                (sqrt (max 0.0 (- 1.0 (dot nxz nxz))))
                                (swizzle nxz :y)))
-                :wet-darkening (swizzle m2 :z)
+                :compaction (swizzle m2 :z)
                 :puddle-pot (swizzle m2 :w)
                 :grain-strength (* 0.40 (swizzle m3 :x))
                 :closure (swizzle m3 :y)
@@ -2978,7 +3021,7 @@
                                                           0.045))))
     (set-output normal-wet (vec4 (encode-signed-byte (swizzle n :x))
                                  (encode-signed-byte (swizzle n :z))
-                                 (dry-ground-wet-darkening dry)
+                                 (dry-ground-compaction dry)
                                  (dry-ground-puddle-pot dry)))
     (set-output grain-strength (vec4 (clamp (* (dry-ground-grain-strength dry)
                                                2.5)
@@ -3109,7 +3152,7 @@
          (rise-here (/ above-sea (max (swizzle relief :y) 1.0)))
          (sun (swizzle sun-direction :xyz))
          (rain (clamp (swizzle sun-direction :w) 0.0 1.0))
-         (wet-dark (swizzle m2 :z))
+         (wet-dark (wet-surface-darkening (swizzle m0 :w) (swizzle m2 :z)))
          (puddle (* (swizzle m2 :w) (smoothstep 0.35 0.90 rain)))
          (snow-raw (swizzle m1 :z))
          (steep (smoothstep 0.84 0.50 (swizzle normal :y)))
@@ -3352,19 +3395,19 @@
 
 ;;; How far a road's surface stands above its formed tread, metres: the
 ;;; asphalt layer where it is paved, a gravel crown where it is not.
-(define-shader-function road-relief (along across half-width paved)
+(define-shader-function road-relief (along across half-width paved is-track)
   (let* ((d (abs across))
          (on (vec2 along across))
-         (look (asphalt-look (asphalt along across half-width 0.06)))
+         (look (only-where (> paved 0.0) (vec4 0.0 0.0 0.0 0.0)
+                 (asphalt-look (asphalt along across half-width 0.06))))
          ;; Frost has heaved it a little, here and there.
          (heave (* 0.006 (- (value-noise (* on (vec2 0.21 0.5))) 0.5)))
-         (lane (+ 1.2 (* 0.12 (sin (* along 0.11)))))
-         (rut (- 1.0 (smoothstep 0.15 0.45 (abs (- d lane)))))
+         (profile (gravel-profile along across half-width is-track))
          (layer (* (swizzle look :x)
                    (+ 0.045 heave (* -0.034 (swizzle look :w)))))
          (gravel (* (- 1.0 (smoothstep (- half-width 0.3) (+ half-width 0.6)
                                        d))
-                    (+ 0.03 heave (* -0.014 rut)
+                    (+ (swizzle profile :x) heave
                        (* 0.006 (- (value-noise (* on 5.0)) 0.5))))))
     (mix gravel layer paved)))
 
@@ -3427,9 +3470,9 @@
                           (swizzle road-shape :w)))
          (road-across (road-point-across road))
          (built (* (road-point-found road) (- 1.0 (road-point-footpath road))))
-         (relief (* (road-relief (road-point-along road) road-across
-                                 (swizzle seg-shape :x) (road-point-paved road))
-                    (- 1.0 (* 0.5 (road-point-track road)))))
+         (relief (road-relief (road-point-along road) road-across
+                              (swizzle seg-shape :x) (road-point-paved road)
+                              (road-point-track road)))
          (tread-edge (+ (swizzle seg-shape :x) (swizzle seg-shape :y)))
          (edge-tuck (* -0.045
                        (smoothstep (- tread-edge 0.25) (+ tread-edge 0.35)

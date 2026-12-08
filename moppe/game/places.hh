@@ -160,6 +160,9 @@ namespace moppe::game {
   [[nodiscard]] std::optional<terrain::SurfaceElevation>
   floor_at (const PlacesPlan& plan, const plan_position_t& at);
 
+  // Fit the planned hearths to the bearing surface before building their walls.
+  void fit_sanctuaries (PlacesPlan& places, const PlaceGround& ground);
+
   // Whether a point lies in one of the plan's clearings.
   [[nodiscard]] bool cleared (const PlacesPlan& plan, const position_t& at);
 
@@ -191,6 +194,10 @@ namespace moppe::game {
     void rebuild (render::Renderer& renderer,
                   const PlacesPlan& plan,
                   const PlaceGround& ground);
+
+    bool settle_summits (render::Renderer& renderer,
+                         PlacesPlan& plan,
+                         const PlaceGround& ground);
 
     // The stones, timber, and buildings near the camera; the mill wheel
     // turns with `time`.
@@ -237,6 +244,20 @@ namespace moppe::game {
     const render::Mesh&
     tier (const Piece& piece, meters_t distance, float focal) const;
 
+    struct Summit {
+      std::size_t piece {};
+      std::uint32_t seed {};
+      std::array<terrain::SurfaceElevation, 10> ground {};
+      std::vector<mov::Trunk> colliders;
+    };
+    void record_summit (render::Renderer& renderer,
+                        const Sanctuary& s,
+                        const PlaceGround& ground,
+                        Summit& summit);
+    void collect_summit_colliders ();
+    std::size_t m_static_colliders {};
+    render::TexturePtr m_fieldstone;
+    std::vector<Summit> m_summits;
     BuildingMaterials m_materials;
     std::vector<Piece> m_pieces;
     std::vector<mov::Trunk> m_colliders;

@@ -1,5 +1,6 @@
 #include <moppe/game/cairn.hh>
 
+#include <moppe/game/model_mesh.hh>
 #include <moppe/terrain/domain.hh>
 
 #include <algorithm>
@@ -35,60 +36,74 @@ namespace moppe::game {
     };
 
     void cairn_facet (render::DrawList& list,
-                      const Vec3& a,
-                      const Vec3& b,
-                      const Vec3& c) {
-      Vec3 n = cross (b - a, c - a);
-      if (length2 (n) < 1e-12f)
+                      const position_t& a,
+                      const position_t& b,
+                      const position_t& c,
+                      const position_t& centre) {
+      const auto area = cross (c - a, b - a).numerical_value_in (u::m * u::m);
+      if (length2 (area) < 1e-12f)
         return;
-      n = normalized (n);
-      list.normal (n);
-      list.vertex (a);
-      list.vertex (b);
-      list.vertex (c);
+      const direction_t normal = unit_direction (normalized (area));
+      list.normal (normal);
+      for (const position_t& p : { a, c, b }) {
+        model_mesh::project_uv (
+          list, quantity_cast<isq::displacement> (p - centre), normal);
+        list.vertex (p);
+      }
     }
 
-    // One flat fieldstone: a jittered lower and upper ring between a
-    // slightly domed top and a flat bottom, every face flat-shaded like the
-    // world's boulders.  `centre` is the middle of its bottom face.
+    // Three irregular belts give the stone a broken arris between its
+    // bedding plane and the glacially rounded top.
     void cairn_stone (render::DrawList& list,
                       CairnRandom& random,
-                      const Vec3& centre,
-                      meters_t radius_m,
-                      meters_t thickness_m,
-                      radians_t yaw_rad,
+                      const position_t& centre,
+                      meters_t radius,
+                      meters_t thickness,
+                      radians_t yaw,
                       const Vec3& tilt) {
-      // Raw floats from here on: the facets go straight to the draw list.
-      const float radius = meters_value (radius_m);
-      const float thickness = meters_value (thickness_m);
-      const float yaw = radians_value (yaw_rad);
-      constexpr int sides = 7;
-      std::array<Vec3, sides> lower, upper;
-      const Vec3 up = normalized (Vec3 (0, 1, 0) + tilt);
-      Vec3 east = cross (up, Vec3 (0, 0, 1));
-      east = normalized (east);
-      const Vec3 north = cross (east, up);
-      const float squash = random.between (0.75f, 1.0f);
+      constexpr int sides = 9;
+      std::array<position_t, sides> lower, ridge, upper;
+      const direction_t up =
+        unit_direction (normalized (Vec3 (0, 1, 0) + tilt));
+      const direction_t east = unit_direction (
+        normalized (cross (direction_value (up), Vec3 (0, 0, 1))));
+      const direction_t north =
+        unit_direction (cross (direction_value (east), direction_value (up)));
+      const proportion_t squash =
+        random.between (0.75f, 1.0f) * proportion[one];
+      const auto offset = [&] (const displacement_t& delta) {
+        return centre + quantity_cast<isq::position_vector> (delta);
+      };
       for (int i = 0; i < sides; ++i) {
-        const float angle =
-          yaw + 2.0f * PI * (i + random.between (-0.18f, 0.18f)) / sides;
-        const Vec3 way =
-          east * std::cos (angle) + north * (std::sin (angle) * squash);
-        lower[i] = centre + way * (radius * random.between (0.88f, 1.06f)) +
-                   up * (thickness * random.between (0.1f, 0.3f));
-        upper[i] = centre + way * (radius * random.between (0.7f, 0.92f)) +
-                   up * (thickness * random.between (0.66f, 0.86f));
+        const radians_t angle = yaw + 2.0f * PI * u::rad *
+                                        (i + random.between (-0.18f, 0.18f)) /
+                                        sides;
+        const displacement_t radial =
+          along (east, radius * libm::cos (angle)) +
+          along (north,
+                 radius * libm::sin (angle) * squash.numerical_value_in (one));
+        lower[i] = offset (radial * random.between (0.88f, 1.06f) +
+                           along (up, thickness * random.between (0.1f, 0.3f)));
+        ridge[i] =
+          offset (radial * random.between (0.90f, 1.06f) +
+                  along (up, thickness * random.between (0.38f, 0.57f)));
+        upper[i] =
+          offset (radial * random.between (0.7f, 0.92f) +
+                  along (up, thickness * random.between (0.66f, 0.86f)));
       }
-      const Vec3 top = centre + up * thickness +
-                       east * (radius * random.between (-0.2f, 0.2f)) +
-                       north * (radius * random.between (-0.2f, 0.2f));
-      const Vec3 bottom = centre;
+      const position_t top =
+        offset (along (up, thickness) +
+                along (east, radius * random.between (-0.2f, 0.2f)) +
+                along (north, radius * random.between (-0.2f, 0.2f)));
+      const position_t bottom = centre;
       for (int i = 0; i < sides; ++i) {
         const int j = (i + 1) % sides;
-        cairn_facet (list, top, upper[i], upper[j]);
-        cairn_facet (list, upper[i], lower[i], lower[j]);
-        cairn_facet (list, upper[i], lower[j], upper[j]);
-        cairn_facet (list, lower[i], bottom, lower[j]);
+        cairn_facet (list, top, upper[i], upper[j], centre);
+        cairn_facet (list, upper[i], ridge[i], ridge[j], centre);
+        cairn_facet (list, upper[i], ridge[j], upper[j], centre);
+        cairn_facet (list, ridge[i], lower[i], lower[j], centre);
+        cairn_facet (list, ridge[i], lower[j], ridge[j], centre);
+        cairn_facet (list, lower[i], bottom, lower[j], centre);
       }
     }
 
@@ -152,7 +167,7 @@ namespace moppe::game {
       cairn_stone_colour (list, random);
       cairn_stone (list,
                    random,
-                   at,
+                   position (at),
                    radius,
                    thickness,
                    random.between (0.0f * u::rad, turn),
@@ -171,7 +186,7 @@ namespace moppe::game {
       cairn_stone_colour (list, random);
       cairn_stone (list,
                    random,
-                   at,
+                   position (at),
                    radius,
                    thickness,
                    random.between (0.0f * u::rad, turn),
@@ -194,7 +209,7 @@ namespace moppe::game {
       cairn_stone_colour (list, random);
       cairn_stone (list,
                    random,
-                   loose,
+                   position (loose),
                    radius,
                    radius * random.between (0.45f, 0.7f),
                    random.between (0.0f * u::rad, turn),
@@ -216,8 +231,7 @@ namespace moppe::game {
     CairnRandom random (seed * 2246822519u + 0x165667b1u);
     list.begin (render::Prim::Triangles);
     cairn_stone_colour (list, random);
-    cairn_stone (
-      list, random, position_value (centre), radius, thickness, yaw, tilt);
+    cairn_stone (list, random, centre, radius, thickness, yaw, tilt);
     list.end ();
   }
 }

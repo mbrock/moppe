@@ -110,6 +110,7 @@ namespace moppe::game {
     struct Instance {
       ConvivialProp prop;
       meters_t floor {}, seat_floor {}, hearth_floor {};
+      std::array<meters_t, 10> garden_floor {};
       Mat4 frame {};
       render::TexturePtr chart;
       render::MeshPtr panel;
@@ -120,7 +121,8 @@ namespace moppe::game {
                  std::uint64_t motion_base,
                  seconds_t time,
                  bool shadow) const;
-    render::TexturePtr m_wood, m_stone;
+    render::TexturePtr m_wood, m_stone, m_granite;
+    std::array<render::MeshPtr, 3> m_garden_meshes;
     render::MeshPtr m_fireside_seat, m_hearth, m_ripple;
     std::array<render::MeshPtr, convivial_prop_kind_count> m_meshes;
     std::vector<Instance> m_instances;

@@ -537,6 +537,215 @@ def kiosk(g):
     board(g, "Folded ridge cap", (0, 2.467, 0), (2.54, 0.069, 0.128), "patina", 0.021)
 
 
+# Kitchen gardens stand on uneven meadow ground. The fence and each bed
+# have their own ground datum at runtime.
+paint("humus", (0.34, 0.26, 0.18), roughness=0.96)["moppe_named_paint"] = True
+paint("sage", (0.43, 0.55, 0.38), roughness=0.80)
+paint("leaf", (0.26, 0.43, 0.22), roughness=0.75)
+paint("lavender", (0.64, 0.48, 0.72), roughness=0.84)
+paint("ochre", (0.91, 0.62, 0.19), roughness=0.82)
+paint("petal", (0.92, 0.87, 0.72), roughness=0.83)
+
+
+def garden_fence(g):
+    corners = [
+        (-1.16, 3.6),
+        (-3.6, 3.6),
+        (-3.6, 0),
+        (-3.6, -3.6),
+        (0, -3.6),
+        (3.6, -3.6),
+        (3.6, 0),
+        (3.6, 3.6),
+        (1.16, 3.6),
+    ]
+    for x, z in corners:
+        top = rng.uniform(0.98, 1.09)
+        board(
+            g,
+            "Split oak standard",
+            (x, (top - 0.72) / 2, z),
+            (0.13, top + 0.72, 0.14),
+            "heart_y",
+            0.015,
+        )
+        solid(
+            g,
+            "Adzed post cap",
+            loft(
+                [
+                    (V((x, top, z)), 0.095, 0.101),
+                    (V((x, top + 0.068, z)), 0.036, 0.040),
+                ],
+                RIGHT,
+                4,
+                math.pi / 4,
+            ),
+            "silver_y",
+        )
+    for (x, z), (xx, zz) in zip(corners, corners[1:]):
+        mat = "silver_z" if x == xx else "honey_x"
+        for y in (0.48, 0.82):
+            beam(
+                g,
+                "Hewn rail",
+                (x, y, z),
+                (xx, y + rng.uniform(-0.035, 0.035), zz),
+                0.059,
+                0.092,
+                mat,
+                0.012,
+            )
+
+
+def garden_bed(g, lavender):
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            board(
+                g,
+                "Corner timber",
+                (sx * 1.08, -0.03, sz * 0.63),
+                (0.105, 0.85, 0.105),
+                "heart_y",
+                0.013,
+            )
+    for i, y in enumerate((-0.29, -0.13, 0.03, 0.19, 0.35)):
+        for sign in (-1, 1):
+            board(
+                g,
+                "Long retaining board",
+                (0, y, sign * 0.67),
+                (2.31, 0.155, 0.069),
+                "silver_x" if i % 2 else "heart_x",
+                0.005,
+            )
+            board(
+                g,
+                "End board",
+                (sign * 1.116, y, 0),
+                (0.068, 0.155, 1.27),
+                "silver_z" if i % 2 else "heart_z",
+                0.005,
+            )
+    # Slightly hilled planting rows sit below the retaining boards.
+    soil = Cage()
+    for j in range(17):
+        z = (j / 16 - 0.5) * 1.26
+        for i in range(17):
+            x = (i / 16 - 0.5) * 2.16
+            ridge = 0.027 * math.exp(-(((abs(z) - 0.24) / 0.11) ** 2))
+            y = 0.37 + ridge + 0.006 * math.cos(x * 13 + z * 11)
+            soil.verts.append(V((x, y, z)))
+            if i and j:
+                k = len(soil.verts) - 1
+                soil.faces.append((k - 18, k - 1, k, k - 17))
+    solid(g, "Earth hilled along the rows", soil, "humus")
+    leaves = {mat: Cage() for mat in ("sage", "leaf", "lavender", "petal", "ochre")}
+
+    def blade(mat, root, radial, h, reach, width):
+        # A folded lanceolate leaf, or a cupped ray petal in miniature.
+        c = leaves[mat]
+        mid = root + radial * reach * 0.52 + UP * h * 0.72
+        side = radial.cross(UP) * width
+        start = len(c.verts)
+        c.verts.extend(
+            (
+                root,
+                mid - side,
+                mid + UP * width * 0.38,
+                mid + side,
+                root + radial * reach + UP * h,
+            )
+        )
+        c.faces.extend(
+            tuple(start + j for j in reversed(face))
+            for face in ((0, 1, 2), (0, 2, 3), (1, 4, 2), (2, 4, 3))
+        )
+
+    for row in (-1, 1):
+        for col in range(5):
+            root = V(
+                (
+                    (col - 2) * 0.40 + rng.uniform(-0.055, 0.055),
+                    0.385,
+                    row * 0.24 + rng.uniform(-0.065, 0.065),
+                )
+            )
+            for leaf in range(13):
+                a = math.tau * (leaf / 13 + rng.uniform(-0.035, 0.035))
+                blade(
+                    "sage" if lavender or leaf % 3 == 0 else "leaf",
+                    root,
+                    V((math.cos(a), 0, math.sin(a))),
+                    rng.uniform(0.07, 0.21),
+                    rng.uniform(0.13, 0.25),
+                    rng.uniform(0.023, 0.045),
+                )
+            for stem in range(3):
+                head = root + V(
+                    (
+                        rng.uniform(-0.13, 0.13),
+                        rng.uniform(0.24, 0.43),
+                        rng.uniform(-0.11, 0.11),
+                    )
+                )
+                pipe(
+                    g,
+                    "Flower stem",
+                    [root, (root + head) * 0.5, head],
+                    0.005,
+                    "leaf",
+                    5,
+                )
+                for k in range(8 if lavender else 10):
+                    a = k * 2.40 if lavender else math.tau * k / 10
+                    radial = V((math.cos(a), 0, math.sin(a)))
+                    base = head - UP * (0.098 - k * 0.013) if lavender else head
+                    blade(
+                        "lavender" if lavender else "petal",
+                        base,
+                        radial,
+                        0.034 if lavender else 0.007,
+                        0.030 if lavender else 0.061,
+                        0.012 if lavender else 0.018,
+                    )
+                if not lavender:
+                    solid(
+                        g,
+                        "Flower disc",
+                        blob(head, (0.018, 0.011, 0.018), 7, 3),
+                        "ochre",
+                        smooth=True,
+                    )
+    for mat, cage in leaves.items():
+        if cage.faces:
+            solid(g, "Planted " + mat, cage, mat)
+    board(g, "Bed marker", (0.87, 0.52, 0.45), (0.037, 0.30, 0.029), "silver_y")
+    board(
+        g, "Marker tablet", (0.87, 0.66, 0.45), (0.23, 0.085, 0.023), "honey_x", 0.012
+    )
+
+
+def garden_step(g):
+    solid(
+        g,
+        "Worn flagstone",
+        blob(
+            V((0, -0.045, 0)),
+            (0.43, 0.11, 0.38),
+            10,
+            4,
+            shape=lambda n, p: p
+            * (
+                1
+                + 0.08 * math.cos(3 * math.atan2(n.z, n.x))
+                + 0.06 * math.sin(5 * math.atan2(n.z, n.x))
+            ),
+        ),
+        "gneiss",
+    )
+
+
 face = bpy.data.fonts.load(str(ROOT / "fonts/Geomini-SemiBold.ttf"))
 for i, (name, fn) in enumerate(
     [
@@ -547,6 +756,10 @@ for i, (name, fn) in enumerate(
         ("fountain", fountain),
         ("ripple", ripple),
         ("kiosk", kiosk),
+        ("garden_fence", garden_fence),
+        ("herb_bed", lambda g: garden_bed(g, True)),
+        ("flower_bed", lambda g: garden_bed(g, False)),
+        ("garden_step", garden_step),
     ]
 ):
     group = assembly(name, coll, mesh=name)

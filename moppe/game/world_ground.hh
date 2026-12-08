@@ -81,6 +81,8 @@ namespace moppe::game {
 
     // What the places are planned and built on.
     PlaceGround place_ground () const;
+    // The triangular near-field surface used to fit built structures.
+    PlaceGround structure_ground () const;
   };
 }
 

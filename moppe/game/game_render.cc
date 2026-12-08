@@ -51,7 +51,7 @@ namespace moppe {
             ready.heights);
         const auto win = m_fine_terrain->window_state ();
         m_places.settle_sites (
-          world_ground (), m_trunk_field, logic ().m_camp, win.revision);
+          r, world_ground (), m_trunk_field, logic ().m_camp, win.revision);
         r.set_fine_terrain_window ({
           .origin_tx = win.origin_tx,
           .origin_tz = win.origin_tz,

@@ -47,7 +47,7 @@
       "typed": 4058,
       "raw_float": 201,
       "raw_vector": 223,
-      "escapes": 2060
+      "escapes": 2062
     },
     "HUD & map": {
       "share": 87.5,
@@ -58,12 +58,12 @@
       "escapes": 454
     },
     "Places & camp": {
-      "share": 92.9,
+      "share": 94.4,
       "files": 14,
-      "typed": 990,
-      "raw_float": 32,
-      "raw_vector": 44,
-      "escapes": 288
+      "typed": 972,
+      "raw_float": 27,
+      "raw_vector": 31,
+      "escapes": 272
     },
     "Platform game interface": {
       "share": 89.7,
@@ -74,12 +74,12 @@
       "escapes": 7
     },
     "Renderer & render glue": {
-      "share": 86.1,
-      "files": 89,
-      "typed": 3326,
-      "raw_float": 332,
-      "raw_vector": 204,
-      "escapes": 1690
+      "share": 86.4,
+      "files": 91,
+      "typed": 3361,
+      "raw_float": 328,
+      "raw_vector": 202,
+      "escapes": 1700
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -100,23 +100,23 @@
     "Terrain & world generation": {
       "share": 92.9,
       "files": 60,
-      "typed": 2447,
+      "typed": 2448,
       "raw_float": 143,
       "raw_vector": 45,
-      "escapes": 689
+      "escapes": 693
     },
     "Tests": {
-      "share": 52.1,
+      "share": 52.2,
       "files": 97,
-      "typed": 1168,
+      "typed": 1171,
       "raw_float": 865,
       "raw_vector": 207,
-      "escapes": 1693
+      "escapes": 1704
     },
     "Vehicles & on-foot body": {
       "share": 82.9,
       "files": 54,
-      "typed": 2917,
+      "typed": 2925,
       "raw_float": 191,
       "raw_vector": 412,
       "escapes": 955

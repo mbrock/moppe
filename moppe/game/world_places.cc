@@ -130,21 +130,26 @@ namespace moppe::game {
     append_convivial_hearths (convivial, layout);
     if (!renderer)
       return;
-    landscape.rebuild (*renderer, layout, placed);
-    base_landscape.rebuild (*renderer, base, placed);
+    const auto fitted = ground.structure_ground ();
+    fit_sanctuaries (layout, fitted);
+    landscape.rebuild (*renderer, layout, fitted);
+    base_landscape.rebuild (*renderer, base, fitted);
     convivial_landscape.rebuild (
-      *renderer, convivial, ground.generated.route_graph (), placed);
+      *renderer, convivial, ground.generated.route_graph (), fitted);
     bus_view.rebuild (*renderer, bus, layout.period);
   }
 
-  void WorldPlaces::settle_sites (const WorldGround& ground,
+  void WorldPlaces::settle_sites (render::Renderer& renderer,
+                                  const WorldGround& ground,
                                   mov::TrunkField& obstacles,
                                   Camp& camp,
                                   std::uint64_t revision) {
     if (revision == m_site_revision)
       return;
     m_site_revision = revision;
-    const auto placed = ground.place_ground ();
+    const auto placed = ground.structure_ground ();
+    if (landscape.settle_summits (renderer, layout, placed))
+      obstacles.set_tile_trunks (landscape_trunks, landscape.colliders ());
     if (convivial_landscape.settle (placed))
       obstacles.set_tile_trunks (site_trunks, convivial_landscape.colliders ());
 
@@ -155,7 +160,7 @@ namespace moppe::game {
       auto& ring = layout.hearths[first + i];
       const auto at = moppe::plan (ring);
       const auto h =
-        ground.generated.road_surface ().ground (at, ground.elevation (at));
+        ground.generated.road_surface ().ground (at, placed.ground (at));
       const auto lifted = terrain::at_elevation (at, h);
       if (ring == lifted)
         continue;

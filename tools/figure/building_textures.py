@@ -90,3 +90,27 @@ fibre = noise(117, 11, u+bend, v)
 checks = np.maximum(0, fibre-.63)*noise(9, 8)
 save("weathered-timber", 232 - 29*latewood - 54*knots + 9*fibre -
      44*checks + 11*noise(6, 3), .0018*latewood + .0013*fibre - .005*checks)
+
+# Glacial fieldstone. Pale feldspar grains follow the folded mineral bands,
+# with smaller dark mica inclusions between them. The veins have little relief.
+warp = .085*noise(4, 5) + .022*noise(13, 9)
+vein = (.5 + .5*np.cos(2*np.pi*(3*u + 2*v + warp*5)))**9
+crystal = noise(76, 80) + .45*noise(129, 123)
+mica = np.clip((-crystal-.25)*2, 0, 1)
+save("fieldstone", 202 + 20*noise(8, 11) + 24*vein + 27*crystal - 47*mica,
+     .006*noise(24, 27) + .003*crystal - .003*mica + .002*vein)
+
+# Bitumen with pale fractured chips. A raked surface catches grazing light
+# while the broad binder patches survive filtering at the far threshold.
+chips = noise(106, 113)
+binder = np.clip(.85 - 1.4*chips, 0, 1)
+save("airstrip", 218 + 13*noise(9, 8) + 23*chips - 23*binder + 7*noise(60, 7),
+     .0038*chips - .003*binder + .0013*noise(60, 7))
+
+# Cast panels with a cut expansion joint and a slightly spalled arris.
+# The sealant sits below the trowelled face.
+edge = np.minimum.reduce((u, 1-u, v, 1-v))
+joint = np.exp(-(edge/.0055)**2)
+spall = np.exp(-(edge/.014)**2) * np.maximum(0, noise(98, 97))
+save("apron-concrete", 227 + 9*noise(7, 9) + 10*noise(88, 85) -
+     75*joint - 48*spall, .002*noise(88, 85) - .010*joint - .006*spall)

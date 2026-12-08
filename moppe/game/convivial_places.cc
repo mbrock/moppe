@@ -2,6 +2,7 @@
 
 #include <moppe/color.hh>
 #include <moppe/correct_math.hh>
+#include <moppe/game/cairn.hh>
 #include <moppe/game/kiosk_map.hh>
 #include <moppe/game/tiled_texture.hh>
 #include <moppe/game/wayside_model.hh>
@@ -49,309 +50,63 @@ namespace moppe::game {
                             direction_value (fwd) * s);
       }
 
-      void emit_tri (render::DrawList& dl,
-                     const position_t& a,
-                     const position_t& b,
-                     const position_t& c) {
-        const auto area = cross (b - a, c - a);
-        const auto n = area.numerical_value_in (u::m * u::m);
-        if (length2 (n) < 1e-12f)
-          return;
-        dl.normal (unit_direction (normalized (n)));
-        dl.vertex (a);
-        dl.vertex (b);
-        dl.vertex (c);
-      }
+      // Each bed and flagstone has its own bearing on the meadow.
+      constexpr std::array<std::array<meters_t, 2>, 10> garden_sites {
+        { { -1.85f * u::m, -1.55f * u::m },
+          { 1.85f * u::m, -1.55f * u::m },
+          { -1.85f * u::m, 1.45f * u::m },
+          { 1.85f * u::m, 1.45f * u::m },
+          { 0 * u::m, -2.14f * u::m },
+          { .05f * u::m, -1.08f * u::m },
+          { -.04f * u::m, -.06f * u::m },
+          { .06f * u::m, 1.02f * u::m },
+          { -.05f * u::m, 2.1f * u::m },
+          { 0 * u::m, 3.16f * u::m } }
+      };
 
-      position_t shift (const position_t& p, const displacement_t& d) {
-        return position (position_value (p) + displacement_value (d));
-      }
-
-      // Oriented box in local prop metres, centered at `center`, with axes
-      // `(ax, ay, az)` and full extents `(sx, sy, sz)`.
-      void emit_box (render::DrawList& dl,
-                     DisplayColor colour,
-                     const position_t& center,
-                     const direction_t& ax,
-                     const direction_t& ay,
-                     const direction_t& az,
-                     const spatial_extent_t& size) {
-        dl.color (colour);
-        const displacement_t ex = along (ax, 0.5f * x_of (size));
-        const displacement_t ey = along (ay, 0.5f * y_of (size));
-        const displacement_t ez = along (az, 0.5f * z_of (size));
-        const position_t v000 = shift (center, -ex - ey - ez);
-        const position_t v100 = shift (center, ex - ey - ez);
-        const position_t v010 = shift (center, -ex + ey - ez);
-        const position_t v110 = shift (center, ex + ey - ez);
-        const position_t v001 = shift (center, -ex - ey + ez);
-        const position_t v101 = shift (center, ex - ey + ez);
-        const position_t v011 = shift (center, -ex + ey + ez);
-        const position_t v111 = shift (center, ex + ey + ez);
-        dl.begin (render::Prim::Triangles);
-        // +Z front, -Z back
-        emit_tri (dl, v001, v101, v111);
-        emit_tri (dl, v001, v111, v011);
-        emit_tri (dl, v100, v000, v010);
-        emit_tri (dl, v100, v010, v110);
-        // +X left, -X right
-        emit_tri (dl, v101, v100, v110);
-        emit_tri (dl, v101, v110, v111);
-        emit_tri (dl, v000, v001, v011);
-        emit_tri (dl, v000, v011, v010);
-        // +Y top, -Y bottom
-        emit_tri (dl, v011, v111, v110);
-        emit_tri (dl, v011, v110, v010);
-        emit_tri (dl, v000, v100, v101);
-        emit_tri (dl, v000, v101, v001);
-        dl.end ();
-      }
-
-      void emit_aligned_box (render::DrawList& dl,
-                             DisplayColor colour,
-                             meters_t cx,
-                             meters_t cy,
-                             meters_t cz,
-                             meters_t sx,
-                             meters_t sy,
-                             meters_t sz) {
-        emit_box (dl,
-                  colour,
-                  position (Vec3 (
-                    meters_value (cx), meters_value (cy), meters_value (cz))),
-                  unit_direction (Vec3 (1.0f, 0.0f, 0.0f)),
-                  k_up,
-                  k_north,
-                  spatial_extent_in_metres (Vec3 (
-                    meters_value (sx), meters_value (sy), meters_value (sz))));
-      }
-
-      // Faceted N-sided vertical cylinder/prism centered at `(cx, y0..y1, cz)`.
-      void emit_prism (render::DrawList& dl,
-                       DisplayColor colour,
-                       meters_t cx,
-                       meters_t y0,
-                       meters_t y1,
-                       meters_t cz,
-                       meters_t r_bot,
-                       meters_t r_top,
-                       int sides) {
-        dl.color (colour);
-        const position_t bot = position (
-          Vec3 (meters_value (cx), meters_value (y0), meters_value (cz)));
-        const position_t top = position (
-          Vec3 (meters_value (cx), meters_value (y1), meters_value (cz)));
-        dl.begin (render::Prim::Triangles);
-        for (int i = 0; i < sides; ++i) {
-          const radians_t a0 =
-            (2.0f * std::numbers::pi_v<float> * static_cast<float> (i) /
-             static_cast<float> (sides)) *
-            u::rad;
-          const radians_t a1 =
-            (2.0f * std::numbers::pi_v<float> * static_cast<float> (i + 1) /
-             static_cast<float> (sides)) *
-            u::rad;
-          const auto c0 = cr::cos (radians_value (a0));
-          const auto s0 = cr::sin (radians_value (a0));
-          const auto c1 = cr::cos (radians_value (a1));
-          const auto s1 = cr::sin (radians_value (a1));
-          const position_t b0 =
-            shift (bot, displacement (c0 * r_bot, 0.0f * u::m, s0 * r_bot));
-          const position_t b1 =
-            shift (bot, displacement (c1 * r_bot, 0.0f * u::m, s1 * r_bot));
-          const position_t t0 =
-            shift (top, displacement (c0 * r_top, 0.0f * u::m, s0 * r_top));
-          const position_t t1 =
-            shift (top, displacement (c1 * r_top, 0.0f * u::m, s1 * r_top));
-          emit_tri (dl, b0, t1, b1);
-          emit_tri (dl, b0, t0, t1);
-          emit_tri (dl, top, t1, t0);
-          emit_tri (dl, bot, b0, b1);
+      render::MeshPtr bake_cairn (render::Renderer& renderer,
+                                  const render::Texture* granite) {
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.0f, 0.89f, 0.0f);
+        dl.set_texture (granite, true);
+        const auto place_stone = [&] (int seed,
+                                      meters_t x,
+                                      meters_t y,
+                                      meters_t z,
+                                      meters_t r,
+                                      meters_t h) {
+          build_fieldstone (dl,
+                            seed,
+                            at_height (plan_position (x, z), y),
+                            r,
+                            h,
+                            seed * 0.65f * u::rad,
+                            Vec3 (.06f, 0, -.04f));
+        };
+        for (int i = 0; i < 5; ++i) {
+          const auto a = 1.2566f * i * u::rad;
+          place_stone (i + 1,
+                       0.34f * u::m * libm::cos (a),
+                       -.16f * u::m,
+                       .34f * u::m * libm::sin (a),
+                       .38f * u::m,
+                       .45f * u::m);
         }
-        dl.end ();
-      }
-
-      // ---- 4. Sunlit Convivial Garden ----
-      void build_garden (render::DrawList& dl) {
-        constexpr DisplayColor rail_wood { 0.43f, 0.34f, 0.24f };
-        constexpr DisplayColor bed_wood { 0.34f, 0.25f, 0.17f };
-        constexpr DisplayColor rich_soil { 0.21f, 0.16f, 0.12f };
-        constexpr DisplayColor herb_green { 0.25f, 0.45f, 0.22f };
-        constexpr DisplayColor sage_green { 0.35f, 0.52f, 0.29f };
-        constexpr DisplayColor stone_step { 0.56f, 0.55f, 0.51f };
-        constexpr std::array<DisplayColor, 4> blooms { {
-          { 0.90f, 0.68f, 0.16f },
-          { 0.55f, 0.34f, 0.72f },
-          { 0.85f, 0.30f, 0.22f },
-          { 0.93f, 0.90f, 0.80f },
-        } };
-        // Rustic split-rail corner & intermediate posts on 7.2 x 7.2 m square
-        // with open entry on +Z.
-        const std::array<std::array<meters_t, 2>, 9> posts { {
-          { -3.6f * u::m, -3.6f * u::m },
-          { 0.0f * u::m, -3.6f * u::m },
-          { 3.6f * u::m, -3.6f * u::m },
-          { -3.6f * u::m, 0.0f * u::m },
-          { 3.6f * u::m, 0.0f * u::m },
-          { -3.6f * u::m, 3.6f * u::m },
-          { -1.2f * u::m, 3.6f * u::m },
-          { 1.2f * u::m, 3.6f * u::m },
-          { 3.6f * u::m, 3.6f * u::m },
-        } };
-        for (const auto& pt : posts)
-          emit_aligned_box (dl,
-                            bed_wood,
-                            pt[0],
-                            0.28f * u::m,
-                            pt[1],
-                            0.12f * u::m,
-                            1.36f * u::m,
-                            0.12f * u::m);
-        for (const meters_t ry : { 0.44f * u::m, 0.82f * u::m }) {
-          // Back rail (-Z)
-          emit_aligned_box (dl,
-                            rail_wood,
-                            0.0f * u::m,
-                            ry,
-                            -3.6f * u::m,
-                            7.2f * u::m,
-                            0.08f * u::m,
-                            0.06f * u::m);
-          // Side rails (-X, +X)
-          for (const meters_t sx : { -3.6f * u::m, 3.6f * u::m })
-            emit_aligned_box (dl,
-                              rail_wood,
-                              sx,
-                              ry,
-                              0.0f * u::m,
-                              0.06f * u::m,
-                              0.08f * u::m,
-                              7.2f * u::m);
-          // Front rails flanking open entry gap (+Z)
-          for (const meters_t fx : { -2.4f * u::m, 2.4f * u::m })
-            emit_aligned_box (dl,
-                              rail_wood,
-                              fx,
-                              ry,
-                              3.6f * u::m,
-                              2.4f * u::m,
-                              0.08f * u::m,
-                              0.06f * u::m);
+        meters_t y = .17f * u::m;
+        for (int i = 0; i < 5; ++i) {
+          const auto h = (.34f - .035f * i) * u::m;
+          place_stone (i + 11,
+                       (i % 2 ? .045f : -.02f) * u::m,
+                       y,
+                       .02f * i * u::m,
+                       (.59f - .091f * i) * u::m,
+                       h);
+          y += .85f * h;
         }
-        // Four raised timber planter beds with foliage & blooms.
-        int b_idx = 0;
-        for (const meters_t bx : { -1.85f * u::m, 1.85f * u::m }) {
-          for (const meters_t bz : { -1.55f * u::m, 1.45f * u::m }) {
-            emit_aligned_box (dl,
-                              bed_wood,
-                              bx,
-                              0.04f * u::m,
-                              bz,
-                              2.30f * u::m,
-                              0.64f * u::m,
-                              1.40f * u::m);
-            emit_aligned_box (dl,
-                              rich_soil,
-                              bx,
-                              0.34f * u::m,
-                              bz,
-                              2.10f * u::m,
-                              0.10f * u::m,
-                              1.20f * u::m);
-            for (int k = -1; k <= 1; ++k) {
-              const meters_t ox = bx + static_cast<float> (k) * 0.62f * u::m;
-              emit_prism (dl,
-                          (k + b_idx) % 2 == 0 ? herb_green : sage_green,
-                          ox,
-                          0.36f * u::m,
-                          0.62f * u::m,
-                          bz,
-                          0.34f * u::m,
-                          0.16f * u::m,
-                          6);
-              emit_prism (
-                dl,
-                blooms[static_cast<std::size_t> ((b_idx + k + 4) % 4)],
-                ox,
-                0.56f * u::m,
-                0.70f * u::m,
-                bz + (k % 2 == 0 ? 0.10f : -0.10f) * u::m,
-                0.15f * u::m,
-                0.08f * u::m,
-                5);
-            }
-            ++b_idx;
-          }
-        }
-        // Stone stepping path down the central cross-walk.
-        for (int s = -2; s <= 3; ++s)
-          emit_prism (dl,
-                      stone_step,
-                      0.0f * u::m,
-                      -0.16f * u::m,
-                      0.04f * u::m,
-                      static_cast<float> (s) * 1.05f * u::m,
-                      0.38f * u::m,
-                      0.35f * u::m,
-                      6);
-      }
-
-      // ---- 6. Stacked Granite Waypoint / Pass / Summit Cairn ----
-      void build_cairn_prop (render::DrawList& dl) {
-        constexpr std::array<DisplayColor, 5> stones { {
-          { 0.52f, 0.51f, 0.47f },
-          { 0.58f, 0.57f, 0.51f },
-          { 0.49f, 0.51f, 0.45f },
-          { 0.62f, 0.60f, 0.55f },
-          { 0.76f, 0.74f, 0.68f },
-        } };
-        // Broad dry-stone base sunk into terrain + tapered stacked courses.
-        emit_prism (dl,
-                    stones[0],
-                    0.0f * u::m,
-                    -0.35f * u::m,
-                    0.34f * u::m,
-                    0.0f * u::m,
-                    0.68f * u::m,
-                    0.56f * u::m,
-                    7);
-        emit_prism (dl,
-                    stones[1],
-                    0.03f * u::m,
-                    0.30f * u::m,
-                    0.62f * u::m,
-                    -0.02f * u::m,
-                    0.50f * u::m,
-                    0.42f * u::m,
-                    7);
-        emit_prism (dl,
-                    stones[2],
-                    -0.02f * u::m,
-                    0.58f * u::m,
-                    0.88f * u::m,
-                    0.03f * u::m,
-                    0.38f * u::m,
-                    0.30f * u::m,
-                    6);
-        emit_prism (dl,
-                    stones[3],
-                    0.01f * u::m,
-                    0.84f * u::m,
-                    1.10f * u::m,
-                    -0.01f * u::m,
-                    0.26f * u::m,
-                    0.20f * u::m,
-                    6);
-        // Pale quartz-flecked summit capstone.
-        emit_prism (dl,
-                    stones[4],
-                    0.0f * u::m,
-                    1.06f * u::m,
-                    1.28f * u::m,
-                    0.0f * u::m,
-                    0.18f * u::m,
-                    0.10f * u::m,
-                    5);
+        dl.bake_ambient_occlusion (0.8f * u::m);
+        return renderer.create_mesh (dl);
       }
 
       render::MeshPtr bake_wayside (render::Renderer& renderer,
@@ -361,13 +116,21 @@ namespace moppe::game {
         using namespace wayside_model;
         const auto x = unit_direction (Vec3 (1, 0, 0));
         const model_mesh::ReliefPaint materials[] {
-          { paint_honey_x, wood, x },        { paint_silver_x, wood, x },
-          { paint_heart_x, wood, x },        { paint_tar_x, wood, x },
-          { paint_honey_y, wood, k_up },     { paint_silver_y, wood, k_up },
-          { paint_heart_y, wood, k_up },     { paint_honey_z, wood, k_north },
-          { paint_silver_z, wood, k_north }, { paint_heart_z, wood, k_north },
-          { paint_tar_z, wood, k_north },    { paint_granite, stone },
-          { paint_gneiss, stone },           { paint_rose, stone },
+          { paint_honey_x, wood, x },
+          { paint_silver_x, wood, x },
+          { paint_heart_x, wood, x },
+          { paint_tar_x, wood, x },
+          { paint_honey_y, wood, k_up },
+          { paint_silver_y, wood, k_up },
+          { paint_heart_y, wood, k_up },
+          { paint_honey_z, wood, k_north },
+          { paint_silver_z, wood, k_north },
+          { paint_heart_z, wood, k_north },
+          { paint_tar_z, wood, k_north },
+          { paint_granite, stone },
+          { paint_gneiss, stone },
+          { paint_rose, stone },
+          { paint_humus, stone },
         };
         render::DrawList dl;
         model_mesh::record (dl, mesh, false, nullptr, materials);
@@ -400,11 +163,6 @@ namespace moppe::game {
                                       const render::Texture* wood,
                                       const render::Texture* stone) {
         using namespace wayside_model;
-        render::DrawList dl;
-        dl.lit (true);
-        dl.fogged (true);
-        dl.state ().cull = false;
-        dl.material (0.0f, 0.86f, 0.0f);
         switch (kind) {
         case ConvivialPropKind::ViewBench:
           return bake_wayside (renderer, bench, wood, stone);
@@ -415,15 +173,13 @@ namespace moppe::game {
         case ConvivialPropKind::Trailhead:
           return bake_wayside (renderer, kiosk, wood, stone);
         case ConvivialPropKind::Garden:
-          build_garden (dl);
-          break;
+          return bake_wayside (renderer, garden_fence, wood, stone);
         case ConvivialPropKind::Cairn:
-          build_cairn_prop (dl);
-          break;
+          return bake_cairn (renderer, stone);
         case ConvivialPropKind::Count:
           return {};
         }
-        return renderer.create_mesh (dl);
+        return {};
       }
 
       void add_prop_colliders (const ConvivialProp& prop,
@@ -725,6 +481,8 @@ namespace moppe::game {
     m_fireside_seat.reset ();
     m_hearth.reset ();
     m_ripple.reset ();
+    m_garden_meshes.fill ({});
+    m_granite.reset ();
     m_colliders.clear ();
     m_period = places.period;
     if (places.props.empty ())
@@ -736,9 +494,23 @@ namespace moppe::game {
       const auto ki = static_cast<std::size_t> (prop.kind);
       if (ki >= convivial_prop_kind_count)
         continue;
+      if (prop.kind == ConvivialPropKind::Cairn && !m_granite)
+        m_granite = load_tiled_tga (renderer, "textures/fieldstone.tga");
       if (!m_meshes[ki])
-        m_meshes[ki] =
-          bake_archetype (renderer, prop.kind, m_wood.get (), m_stone.get ());
+        m_meshes[ki] = bake_archetype (renderer,
+                                       prop.kind,
+                                       m_wood.get (),
+                                       prop.kind == ConvivialPropKind::Cairn
+                                         ? m_granite.get ()
+                                         : m_stone.get ());
+      if (prop.kind == ConvivialPropKind::Garden && !m_garden_meshes[0]) {
+        std::size_t i = 0;
+        for (const auto& mesh : { wayside_model::herb_bed,
+                                  wayside_model::flower_bed,
+                                  wayside_model::garden_step })
+          m_garden_meshes[i++] =
+            bake_wayside (renderer, mesh, m_wood.get (), m_stone.get ());
+      }
       Instance inst {};
       inst.prop = prop;
       if (prop.kind == ConvivialPropKind::Campsite && !m_fireside_seat) {
@@ -790,6 +562,11 @@ namespace moppe::game {
                 height (0.72f * u::m, 1.75f * u::m)) /
                2;
       }
+      if (prop.kind == ConvivialPropKind::Garden)
+        for (std::size_t j = 0; j < garden_sites.size (); ++j) {
+          const auto& p = garden_sites[j];
+          inst.garden_floor[j] = height (p[0], p[1]);
+        }
       if (!first && main == inst.floor && seat == inst.seat_floor &&
           hearth == inst.hearth_floor)
         continue;
@@ -864,6 +641,22 @@ namespace moppe::game {
             model * Mat4::translation (displacement_value (centre)) *
               Mat4::scaling (Vec3 (scale, 1, scale)),
             id + 2 + k);
+        }
+      }
+      if (prop.kind == ConvivialPropKind::Garden) {
+        for (std::size_t j = 0; j < cp::garden_sites.size (); ++j) {
+          const auto& p = cp::garden_sites[j];
+          const auto lift = inst.garden_floor[j] - inst.floor;
+          const auto location =
+            Mat4::translation (Vec3 (0, meters_value (lift), 0)) * model *
+            Mat4::translation (
+              Vec3 (meters_value (p[0]), 0, meters_value (p[1])));
+          const auto index = j < 4 ? (j == 0 || j == 3 ? 0 : 1) : 2;
+          const auto turn = (j < 4 ? (j / 2) * 3.14159f : j * 0.47f) * u::rad;
+          renderer.draw_mesh (
+            *m_garden_meshes[index],
+            location * Mat4::rotation (turn, direction_value (cp::k_up)),
+            shadow ? 0 : id + j + 1);
         }
       }
       if (inst.panel && !shadow)

@@ -47,13 +47,16 @@ namespace moppe::game {
                 const WorldGround& ground,
                 const TrunkGatherer& gather_trunks = {});
 
-    void settle_sites (const WorldGround& ground,
+    void settle_sites (render::Renderer& renderer,
+                       const WorldGround& ground,
                        mov::TrunkField& obstacles,
                        Camp& camp,
                        std::uint64_t revision);
 
     // Independent of the streamed forest and boulder tile keys.
     static constexpr std::uint64_t site_trunks = std::uint64_t { 2 } << 62;
+
+    static constexpr std::uint64_t landscape_trunks = site_trunks + 1;
 
     // The barns of the farms still lived in, in the plan's order.
     std::vector<const Building*> kept_barns () const;

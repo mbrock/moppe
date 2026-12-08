@@ -5,6 +5,7 @@
 #include <moppe/game/farm_model.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/model_mesh.hh>
+#include <moppe/game/tiled_texture.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -64,15 +65,19 @@ namespace moppe::game {
           const meters_t mx = 0.5f * (x_of (q0) + x_of (q1)) - cx;
           const meters_t mz = 0.5f * (z_of (q0) + z_of (q1)) - cz;
           const meters_t mlen = std::max (1e-4f * u::m, hypot (mx, mz));
-          emit_normal (
-            dl,
-            unit_direction (Vec3 (meters_value (mx) / meters_value (mlen),
+          const auto normal =
+            unit_direction (Vec3 ((mx / mlen).numerical_value_in (one),
                                   0.0f,
-                                  meters_value (mz) / meters_value (mlen))));
-          emit_vertex (dl, x_of (q0), y0, z_of (q0));
-          emit_vertex (dl, x_of (q1), y0, z_of (q1));
-          emit_vertex (dl, x_of (q1), y1, z_of (q1));
-          emit_vertex (dl, x_of (q0), y1, z_of (q0));
+                                  (mz / mlen).numerical_value_in (one)));
+          emit_normal (dl, normal);
+          for (const auto& point :
+               { displacement (x_of (q0), y0, z_of (q0)),
+                 displacement (x_of (q0), y1, z_of (q0)),
+                 displacement (x_of (q1), y1, z_of (q1)),
+                 displacement (x_of (q1), y0, z_of (q1)) }) {
+            model_mesh::project_uv (dl, point, normal);
+            dl.vertex (point);
+          }
         }
         dl.end ();
 
@@ -83,9 +88,13 @@ namespace moppe::game {
           const int j = (i + 1) % sides;
           const plan_position_t& q0 = ring[static_cast<std::size_t> (i)];
           const plan_position_t& q1 = ring[static_cast<std::size_t> (j)];
-          emit_vertex (dl, cx, y1, cz);
-          emit_vertex (dl, x_of (q1), y1, z_of (q1));
-          emit_vertex (dl, x_of (q0), y1, z_of (q0));
+          for (const auto& point :
+               { displacement (cx, y1, cz),
+                 displacement (x_of (q1), y1, z_of (q1)),
+                 displacement (x_of (q0), y1, z_of (q0)) }) {
+            model_mesh::project_uv (dl, point, world_up);
+            dl.vertex (point);
+          }
         }
         dl.end ();
       }
@@ -330,9 +339,193 @@ namespace moppe::game {
         dl.set_texture (nullptr);
       }
 
+      void paving_face (render::DrawList& dl,
+                        const std::array<displacement_t, 4>& points) {
+        dl.begin (render::Prim::Triangles);
+        for (auto tri : { std::array { 0, 1, 2 }, std::array { 0, 2, 3 } }) {
+          auto n = cross (displacement_value (points[tri[1]] - points[tri[0]]),
+                          displacement_value (points[tri[2]] - points[tri[0]]));
+          if (n[1] < 0) {
+            n = -n;
+            std::swap (tri[1], tri[2]);
+          }
+          dl.normal (normalized (n));
+          for (int i : tri) {
+            const auto uv = displacement_value (points[i]) /
+                            meters_value (model_mesh::material_repeat);
+            dl.uv (uv[0], uv[2]);
+            dl.vertex (points[i]);
+          }
+        }
+        dl.end ();
+      }
+
+      // Compacted fill under a paved edge. The outer toe enters the actual
+      // terrain. Shared corners close the fill even on a cross slope.
+      template <class Deck, class Land>
+      void gravel_edge (render::DrawList& dl,
+                        meters_t hw,
+                        meters_t z0,
+                        meters_t z1,
+                        const Deck& deck,
+                        const Land& land,
+                        const render::Texture* gravel) {
+        dl.material (0.0f, 0.94f, 0.0f);
+        dl.set_texture (gravel, true);
+        constexpr meters_t spread = 1.15f * u::m;
+        const auto corner = [&] (int i, meters_t out) {
+          return plan_position ((i < 2 ? -1 : 1) * (hw + out),
+                                (i == 1 || i == 2) ? z1 + out : z0 - out);
+        };
+        for (int side = 0; side < 4; ++side) {
+          const int next = (side + 1) % 4;
+          const auto a = corner (side, m0), b = corner (next, m0);
+          const int steps = std::max (
+            1,
+            static_cast<int> (std::ceil (
+              meters_value (hypot (x_of (b - a), z_of (b - a))) / 1.35f)));
+          const auto at = [&] (int i, int band) {
+            const auto t = static_cast<float> (i) / steps;
+            const auto inner = a + (b - a) * t;
+            const meters_t out =
+              band == 0 ? m0
+                        : (band == 1 ? spread * 0.42f : spread) *
+                            (1.0f + 0.13f * libm::sin (tau * (3 * t + side)));
+            const auto c = corner (side, out);
+            const auto p = c + (corner (next, out) - c) * t;
+            const meters_t top = deck (x_of (inner), z_of (inner));
+            const meters_t soil = land (x_of (p), z_of (p));
+            const auto y =
+              band == 0 ? top
+              : band == 1
+                ? soil + 0.44f * std::max (m0, top - soil) + 0.014f * u::m
+                : soil - 0.075f * u::m;
+            return displacement (x_of (p), y, z_of (p));
+          };
+          for (int i = 0; i < steps; ++i)
+            for (int band = 0; band < 2; ++band) {
+              dl.color (band == 0 ? DisplayColor (0.46f, 0.42f, 0.35f)
+                                  : DisplayColor (0.43f, 0.39f, 0.31f));
+              paving_face (dl,
+                           { at (i, band),
+                             at (i + 1, band),
+                             at (i + 1, band + 1),
+                             at (i, band + 1) });
+            }
+        }
+        dl.set_texture (nullptr);
+      }
+
+      // Concrete pier, steel base plate and four exposed anchor nuts.
+      void column_foot (render::DrawList& dl,
+                        meters_t x,
+                        meters_t z,
+                        meters_t base,
+                        const render::Texture* aggregate) {
+        dl.material (0.0f, 0.90f, 0.0f);
+        building_box (dl,
+                      x - .44f * u::m,
+                      base - .20f * u::m,
+                      z - .44f * u::m,
+                      x + .44f * u::m,
+                      base + .38f * u::m,
+                      z + .44f * u::m,
+                      DisplayColor (.62f, .59f, .53f),
+                      aggregate,
+                      .045f * u::m);
+        dl.material (0.55f, 0.54f, 0.05f);
+        building_box (dl,
+                      x - .25f * u::m,
+                      base + .38f * u::m,
+                      z - .25f * u::m,
+                      x + .25f * u::m,
+                      base + .43f * u::m,
+                      z + .25f * u::m,
+                      DisplayColor (.36f, .39f, .43f),
+                      nullptr,
+                      .009f * u::m);
+        for (int sx : { -1, 1 })
+          for (int sz : { -1, 1 })
+            emit_cyl_y (dl,
+                        x + sx * .18f * u::m,
+                        z + sz * .18f * u::m,
+                        base + .42f * u::m,
+                        base + .47f * u::m,
+                        .035f * u::m,
+                        .035f * u::m,
+                        6,
+                        DisplayColor (.47f, .51f, .51f));
+      }
+
+      template <class Land>
+      void launch_apron (render::DrawList& dl,
+                         int half,
+                         const Land& land,
+                         bool orbiter,
+                         const render::Texture* concrete,
+                         const render::Texture* gravel) {
+        const auto h = half * u::m;
+        const auto deck = [&] (meters_t x, meters_t z) {
+          return land (x, z) + 0.09f * u::m;
+        };
+        gravel_edge (dl, h, -h, h, deck, land, gravel);
+        std::vector<meters_t> cuts;
+        for (int i = -half; i <= half; ++i)
+          cuts.push_back (i * u::m);
+        for (int sign : { -1, 1 }) {
+          cuts.push_back (sign * (h - 1.16f * u::m));
+          cuts.push_back (sign * 0.095f * u::m);
+        }
+        std::sort (cuts.begin (), cuts.end ());
+        dl.material (0.0f, 0.85f, 0.0f);
+        dl.set_texture (concrete, true);
+        for (std::size_t i = 1; i < cuts.size (); ++i)
+          for (std::size_t j = 1; j < cuts.size (); ++j) {
+            const auto x0 = cuts[i - 1], x1 = cuts[i];
+            const auto z0 = cuts[j - 1], z1 = cuts[j];
+            const auto x = (x0 + x1) / 2, z = (z0 + z1) / 2;
+            const auto edge = std::max (abs (x), abs (z));
+            const bool line = edge > h - 1.16f * u::m && edge < h - 1 * u::m;
+            const bool trench =
+              orbiter && abs (x) < 2 * u::m && z < -3 * u::m && z > -10 * u::m;
+            const bool centre =
+              abs (x) < 0.095f * u::m && z > -3 * u::m && z < h - 2 * u::m;
+            dl.color (trench    ? DisplayColor (0.25f, 0.23f, 0.21f)
+                      : line    ? DisplayColor (0.80f, 0.60f, 0.19f)
+                      : centre  ? DisplayColor (0.83f, 0.82f, 0.74f)
+                      : orbiter ? DisplayColor (0.57f, 0.55f, 0.52f)
+                                : DisplayColor (0.43f, 0.45f, 0.44f));
+            const auto point = [&] (meters_t x, meters_t z) {
+              return displacement (
+                x, deck (x, z) - (trench ? 0.045f * u::m : m0), z);
+            };
+            paving_face (dl,
+                         { point (x0, z0),
+                           point (x0, z1),
+                           point (x1, z1),
+                           point (x1, z0) });
+          }
+        dl.set_texture (nullptr);
+        if (orbiter) {
+          dl.material (0.7f, 0.59f, 0.0f);
+          for (meters_t z = -9.93f * u::m; z < -3 * u::m; z += 0.26f * u::m) {
+            const auto rib = [&] (meters_t x, meters_t dz) {
+              return displacement (x, land (x, z + dz) + 0.087f * u::m, z + dz);
+            };
+            dl.color (DisplayColor (0.34f, 0.32f, 0.29f));
+            paving_face (dl,
+                         { rib (-2 * u::m, m0),
+                           rib (-2 * u::m, .085f * u::m),
+                           rib (2 * u::m, .085f * u::m),
+                           rib (2 * u::m, m0) });
+          }
+        }
+      }
+
       void record_depot (render::DrawList& dl,
                          const FleetDepot& depot,
                          const BuildingMaterials& materials,
+                         const render::Texture* concrete,
                          std::vector<mov::Trunk>& colliders,
                          const PlaceGround& ground) {
         const DisplayColor slate (0.25f, 0.32f, 0.35f);
@@ -597,26 +790,13 @@ namespace moppe::game {
           return quantity_cast<isq::height> (
             ground.ground (plan (p)) - ground.ground (plan (depot.launch_pad)));
         };
-        // Follow the ground under the skids and at the edge of the pad.
-        emit_normal (dl, world_up);
-        dl.begin (render::Prim::Quads);
-        for (int x = -8; x < 8; ++x)
-          for (int z = -8; z < 8; ++z) {
-            const auto edge =
-              std::max (std::abs (x + 0.5f), std::abs (z + 0.5f));
-            dl.color (edge == 6.5f ? cream : slate);
-            for (const auto& [dx, dz] :
-                 { std::pair { 0, 0 }, { 0, 1 }, { 1, 1 }, { 1, 0 } })
-              emit_vertex (dl,
-                           (x + dx) * u::m,
-                           surface_y ((x + dx) * u::m, (z + dz) * u::m) +
-                             0.045f * u::m,
-                           (z + dz) * u::m);
-          }
-        dl.end ();
+        launch_apron (
+          dl, 8, surface_y, false, concrete, materials.aggregate.get ());
+        dl.material (0.52f, 0.57f, 0.06f);
         for (meters_t x : { 6.2f * u::m, 7.8f * u::m })
           for (meters_t z : { -3.2f * u::m, -1.3f * u::m }) {
             const auto base = surface_y (x, z);
+            column_foot (dl, x, z, base, materials.aggregate.get ());
             emit_box (dl,
                       x - 0.10f * u::m,
                       base - 0.2f * u::m,
@@ -665,7 +845,7 @@ namespace moppe::game {
                     10.1f * u::m,
                     z + 0.04f * u::m,
                     steel);
-        for (const meters_t y : { 3.0f * u::m, 6.4f * u::m, 9.8f * u::m })
+        for (const meters_t y : { 3.0f * u::m, 6.4f * u::m, 9.8f * u::m }) {
           emit_box (dl,
                     5.1f * u::m,
                     y,
@@ -674,6 +854,26 @@ namespace moppe::game {
                     y + 0.3f * u::m,
                     -0.9f * u::m,
                     red);
+          for (const auto z : { -3.53f * u::m, -.97f * u::m }) {
+            for (const auto x : { 5.18f * u::m, 6.70f * u::m, 8.12f * u::m })
+              emit_box (dl,
+                        x - .025f * u::m,
+                        y + .30f * u::m,
+                        z - .025f * u::m,
+                        x + .025f * u::m,
+                        y + 1.15f * u::m,
+                        z + .025f * u::m,
+                        steel);
+            emit_box (dl,
+                      5.15f * u::m,
+                      y + 1.15f * u::m,
+                      z - .025f * u::m,
+                      8.15f * u::m,
+                      y + 1.20f * u::m,
+                      z + .025f * u::m,
+                      cream);
+          }
+        }
         dl.pop ();
 
         // Dedicated NASA Launch Complex 39A (LC-39A) apron: 22x22 m concrete
@@ -691,68 +891,16 @@ namespace moppe::game {
             ground.ground (plan (p)) - ground.ground (plan (depot.nasa_pad)));
         };
         const DisplayColor nasa_orange (0.86f, 0.28f, 0.10f);
-        const DisplayColor hazard_yellow (0.92f, 0.74f, 0.16f);
-        const DisplayColor pad_concrete (0.56f, 0.55f, 0.52f);
-        const DisplayColor flame_char (0.14f, 0.15f, 0.16f);
         const DisplayColor white_room (0.93f, 0.93f, 0.91f);
         const DisplayColor tower_grey (0.36f, 0.39f, 0.43f);
 
-        emit_normal (dl, world_up);
-        dl.begin (render::Prim::Quads);
-        for (int x = -11; x < 11; ++x)
-          for (int z = -11; z < 11; ++z) {
-            const float cx = x + 0.5f;
-            const float cz = z + 0.5f;
-            const float edge = std::max (std::abs (cx), std::abs (cz));
-            const bool trench =
-              std::abs (cx) <= 2.2f && cz <= -3.5f && cz >= -10.5f;
-            const bool border = edge >= 9.4f && edge <= 10.6f;
-            const bool centerline =
-              !trench && std::abs (cx) <= 0.6f && cz >= -3.0f && cz <= 8.5f;
-            dl.color (trench       ? flame_char
-                      : border     ? hazard_yellow
-                      : centerline ? white_room
-                                   : pad_concrete);
-            for (const auto& [dx, dz] :
-                 { std::pair { 0, 0 }, { 0, 1 }, { 1, 1 }, { 1, 0 } })
-              emit_vertex (dl,
-                           (x + dx) * u::m,
-                           nsurf_y ((x + dx) * u::m, (z + dz) * u::m) +
-                             0.09f * u::m,
-                           (z + dz) * u::m);
-          }
-        dl.end ();
-        // Concrete perimeter plinth skirt anchoring the pad cleanly into sloped
-        // ground with zero gap or grass poke-through.
-        dl.color (tower_grey);
-        dl.begin (render::Prim::Quads);
-        for (int k = -11; k < 11; ++k) {
-          const auto skirt_seg = [&] (meters_t x0,
-                                      meters_t z0,
-                                      meters_t x1,
-                                      meters_t z1,
-                                      const direction_t& n) {
-            const meters_t y0 = nsurf_y (x0, z0);
-            const meters_t y1 = nsurf_y (x1, z1);
-            emit_normal (dl, n);
-            emit_vertex (dl, x0, y0 - 0.45f * u::m, z0);
-            emit_vertex (dl, x1, y1 - 0.45f * u::m, z1);
-            emit_vertex (dl, x1, y1 + 0.09f * u::m, z1);
-            emit_vertex (dl, x0, y0 + 0.09f * u::m, z0);
-          };
-          const meters_t a = static_cast<float> (k) * u::m;
-          const meters_t b = static_cast<float> (k + 1) * u::m;
-          skirt_seg (a, 11.0f * u::m, b, 11.0f * u::m, axis_z);
-          skirt_seg (b, -11.0f * u::m, a, -11.0f * u::m, -axis_z);
-          skirt_seg (11.0f * u::m, b, 11.0f * u::m, a, axis_x);
-          skirt_seg (-11.0f * u::m, a, -11.0f * u::m, b, -axis_x);
-        }
-        dl.end ();
-
+        launch_apron (
+          dl, 11, nsurf_y, true, concrete, materials.aggregate.get ());
         // Fixed Service Structure (FSS) gantry tower clear of port wing (+X).
         for (const meters_t x : { 7.6f * u::m, 10.2f * u::m })
           for (const meters_t z : { -1.2f * u::m, 1.8f * u::m }) {
             const auto base = nsurf_y (x, z);
+            column_foot (dl, x, z, base, materials.aggregate.get ());
             emit_box (dl,
                       x - 0.14f * u::m,
                       base - 0.3f * u::m,
@@ -770,14 +918,16 @@ namespace moppe::game {
             colliders.push_back (leg);
           }
         // Central enclosed elevator core painted iconic NASA orange-red.
-        emit_box (dl,
-                  8.45f * u::m,
-                  nsurf_y (8.9f * u::m, 0.3f * u::m) - 0.2f * u::m,
-                  -0.25f * u::m,
-                  9.35f * u::m,
-                  16.2f * u::m,
-                  0.85f * u::m,
-                  nasa_orange);
+        building_box (dl,
+                      8.45f * u::m,
+                      nsurf_y (8.9f * u::m, 0.3f * u::m) - 0.2f * u::m,
+                      -0.25f * u::m,
+                      9.35f * u::m,
+                      16.2f * u::m,
+                      0.85f * u::m,
+                      nasa_orange,
+                      materials.folded_sheet.get (),
+                      0.045f * u::m);
         // Six structural catwalk decks + cross-bracing on the FSS tower.
         for (int lvl = 0; lvl < 6; ++lvl) {
           const meters_t ly = (2.7f + 2.65f * static_cast<float> (lvl)) * u::m;
@@ -789,34 +939,85 @@ namespace moppe::game {
                     ly + 0.24f * u::m,
                     2.05f * u::m,
                     lvl % 2 == 0 ? tower_grey : nasa_orange);
-          for (const int sign : { -1, 1 }) {
-            dl.push ();
-            dl.translate (8.9f, 1.4f + 2.65f * static_cast<float> (lvl), -1.2f);
-            dl.rotate (sign * 0.72f * u::rad, axis_z);
-            dl.scale (0.09f, 3.65f, 0.09f);
-            dl.color (tower_grey);
-            dl.cube (1.0f);
-            dl.pop ();
+          // Handrails on the landings, with a gap at the access arm.
+          for (const meters_t z : { -1.35f * u::m, 1.96f * u::m }) {
+            for (meters_t x : { 7.46f * u::m, 8.90f * u::m, 10.36f * u::m })
+              emit_box (dl,
+                        x - .027f * u::m,
+                        ly + .2f * u::m,
+                        z - .027f * u::m,
+                        x + .027f * u::m,
+                        ly + 1.07f * u::m,
+                        z + .027f * u::m,
+                        steel);
+            for (const meters_t rise : { .66f * u::m, 1.07f * u::m })
+              emit_box (dl,
+                        7.44f * u::m,
+                        ly + rise,
+                        z - .025f * u::m,
+                        10.38f * u::m,
+                        ly + rise + .045f * u::m,
+                        z + .025f * u::m,
+                        DisplayColor (0.78f, 0.59f, 0.22f));
           }
+          for (const meters_t x : { 7.46f * u::m, 10.36f * u::m })
+            for (const meters_t rise : { .66f * u::m, 1.07f * u::m })
+              emit_box (dl,
+                        x - .025f * u::m,
+                        ly + rise,
+                        -1.35f * u::m,
+                        x + .025f * u::m,
+                        ly + rise + .045f * u::m,
+                        1.96f * u::m,
+                        steel);
+          // Cross-brace both pairs of faces; each diagonal spans one bay.
+          for (int face = 0; face < 4; ++face)
+            for (const int sign : { -1, 1 }) {
+              const bool end = face < 2;
+              dl.push ();
+              dl.translate (end ? 8.9f : (face == 2 ? 7.6f : 10.2f),
+                            meters_value (ly) - 1.27f,
+                            end ? (face == 0 ? -1.2f : 1.8f) : 0.3f);
+              dl.rotate (sign * (end ? 0.79f : 0.86f) * u::rad,
+                         end ? axis_z : axis_x);
+              dl.scale (0.085f, end ? 3.64f : 3.94f, 0.085f);
+              dl.color (steel);
+              dl.cube (1.0f);
+              dl.pop ();
+            }
         }
         // Retracted Orbiter Crew Access Arm + iconic NASA "White Room" aimed
         // toward the port crew hatch (parked safely clear of the wing!).
         emit_box (dl,
                   5.35f * u::m,
                   2.65f * u::m,
-                  2.45f * u::m,
+                  1.88f * u::m,
                   7.85f * u::m,
                   3.15f * u::m,
                   3.20f * u::m,
                   nasa_orange);
-        emit_box (dl,
-                  4.55f * u::m,
-                  2.50f * u::m,
-                  2.28f * u::m,
-                  5.40f * u::m,
-                  3.42f * u::m,
-                  3.38f * u::m,
-                  white_room);
+        building_box (dl,
+                      4.55f * u::m,
+                      2.50f * u::m,
+                      2.28f * u::m,
+                      5.40f * u::m,
+                      3.42f * u::m,
+                      3.38f * u::m,
+                      white_room,
+                      nullptr,
+                      .065f * u::m);
+        dl.material (0.32f, 0.24f, 0.44f);
+        building_box (dl,
+                      4.67f * u::m,
+                      2.95f * u::m,
+                      3.376f * u::m,
+                      5.27f * u::m,
+                      3.25f * u::m,
+                      3.389f * u::m,
+                      DisplayColor (.22f, .33f, .36f),
+                      nullptr,
+                      .009f * u::m);
+        dl.material (0.40f, 0.55f, 0.10f);
         // High Gaseous Oxygen (GOX) vent arm truss ("Beanie Cap" arm).
         emit_box (dl,
                   5.90f * u::m,
@@ -1407,7 +1608,11 @@ namespace moppe::game {
       // Builds the baked concrete helipad with deep foundation skirt, yellow
       // aiming circle, bold painted "H", gentle ramp, 4 aviation light posts,
       // and white windsock mast in the helipad's local frame.
-      void record_helipad (render::DrawList& dl, const HelipadPlan& pad) {
+      void record_helipad (render::DrawList& dl,
+                           const HelipadPlan& pad,
+                           const PlaceGround& ground,
+                           const render::Texture* tar,
+                           const render::Texture* gravel) {
         const meters_t r = pad.radius;
         const meters_t dy = pad.deck_height;
 
@@ -1419,7 +1624,34 @@ namespace moppe::game {
         const DisplayColor dark_steel (0.17f, 0.19f, 0.22f);
         const DisplayColor lamp_green (0.24f, 0.88f, 0.44f);
 
+        const auto frame = structure_frame (pad.at, pad.forward);
+        const auto land = [&] (meters_t x, meters_t z) -> meters_t {
+          const auto p = position (frame.transform_point (
+            displacement_value (displacement (x, m0, z))));
+          return quantity_cast<isq::height> (
+                   ground.ground (plan (p)).delta_from_zero ()) -
+                 y_of (pad.at);
+        };
+        dl.material (0, 0.92f, 0);
+        dl.set_texture (gravel, true);
+        dl.color (DisplayColor (.45f, .42f, .35f));
+        const auto fill = [&] (int i, bool toe) {
+          const auto a = tau * (i % 16) / 16;
+          const auto radius = toe
+                                ? r + (1.25f + .17f * libm::sin (a * 5)) * u::m
+                                : r + .35f * u::m;
+          const auto x = radius * libm::cos (a), z = radius * libm::sin (a);
+          return displacement (
+            x, toe ? land (x, z) - .06f * u::m : dy - .08f * u::m, z);
+        };
+        for (int i = 0; i < 16; ++i)
+          paving_face (dl,
+                       { fill (i, false),
+                         fill (i + 1, false),
+                         fill (i + 1, true),
+                         fill (i, true) });
         dl.material (0.0f, 0.86f, 0.0f);
+        dl.set_texture (gravel, true);
         emit_prism (dl,
                     m0,
                     m0,
@@ -1430,6 +1662,7 @@ namespace moppe::game {
                     0.0f * u::rad,
                     skirt_concrete,
                     curb_light);
+        dl.set_texture (tar, true);
         emit_prism (dl,
                     m0,
                     m0,
@@ -1441,15 +1674,21 @@ namespace moppe::game {
                     curb_light,
                     asphalt);
 
-        // Gentle concrete entry ramp on the -X side.
+        dl.set_texture (nullptr);
+        // Rest the ramp toe on both sides of the actual meadow slope.
         dl.color (curb_light);
-        dl.begin (render::Prim::Quads);
-        emit_normal (dl, unit_direction (Vec3 (-0.18f, 0.98f, 0.0f)));
-        emit_vertex (dl, -r + 0.05f * u::m, dy, -1.2f * u::m);
-        emit_vertex (dl, -r + 0.05f * u::m, dy, 1.2f * u::m);
-        emit_vertex (dl, -r - 1.65f * u::m, -0.35f * u::m, 1.2f * u::m);
-        emit_vertex (dl, -r - 1.65f * u::m, -0.35f * u::m, -1.2f * u::m);
-        dl.end ();
+        dl.set_texture (gravel, true);
+        const auto toe_x = -r - 1.65f * u::m;
+        paving_face (dl,
+                     { displacement (-r + .05f * u::m, dy, -1.2f * u::m),
+                       displacement (-r + .05f * u::m, dy, 1.2f * u::m),
+                       displacement (toe_x,
+                                     land (toe_x, 1.2f * u::m) + .025f * u::m,
+                                     1.2f * u::m),
+                       displacement (toe_x,
+                                     land (toe_x, -1.2f * u::m) + .025f * u::m,
+                                     -1.2f * u::m) });
+        dl.set_texture (nullptr);
 
         // Crisp yellow aiming circle + white outer accent ring.
         const meters_t py = dy + 0.014f * u::m;
@@ -1781,20 +2020,20 @@ namespace moppe::game {
                               meters_t y1,
                               DisplayColor color) {
         dl.color (color);
-        dl.begin (render::Prim::Quads);
-        emit_normal (dl, world_up);
-        emit_vertex (dl, x0, y0, z0);
-        emit_vertex (dl, x1, y0, z0);
-        emit_vertex (dl, x1, y1, z1);
-        emit_vertex (dl, x0, y1, z1);
-        dl.end ();
+        paving_face (dl,
+                     { displacement (x0, y0, z0),
+                       displacement (x0, y1, z1),
+                       displacement (x1, y1, z1),
+                       displacement (x1, y0, z0) });
       }
 
-      // Builds the baked asphalt airstrip runway beside the garage: smoothed
-      // terrain-hugging deck, deep stone curb skirt, white threshold piano
-      // keys at both ends, edge stripes, dashed centerline, yellow taxiway
-      // lead-in toward the garage, and runway edge/threshold light posts!
-      void record_runway (render::DrawList& dl, const RunwayPlan& rw) {
+      // Flush markings follow the runway profile from threshold to threshold.
+      // Graded aggregate shoulders carry it down onto the surrounding land.
+      void record_runway (render::DrawList& dl,
+                          const RunwayPlan& rw,
+                          const PlaceGround& ground,
+                          const render::Texture* tar,
+                          const render::Texture* gravel) {
         const meters_t base_y = position_value (rw.start)[1] * u::m;
         const meters_t hw = rw.half_width;
         const meters_t curb_w = 0.45f * u::m;
@@ -1802,7 +2041,6 @@ namespace moppe::game {
         const meters_t step = rw.length / static_cast<float> (segs);
 
         const DisplayColor asphalt (0.21f, 0.22f, 0.24f);
-        const DisplayColor curb_stone (0.42f, 0.43f, 0.44f);
         const DisplayColor shoulder (0.56f, 0.57f, 0.55f);
         const DisplayColor paint_white (0.95f, 0.95f, 0.92f);
         const DisplayColor taxi_yellow (0.95f, 0.77f, 0.12f);
@@ -1815,144 +2053,115 @@ namespace moppe::game {
           return runway_elevation_at (rw, z) - base_y;
         };
 
-        dl.material (0.0f, 0.86f, 0.0f);
-        for (std::size_t i = 0; i < segs; ++i) {
-          const meters_t z0 = static_cast<float> (i) * step;
-          const meters_t z1 = static_cast<float> (i + 1) * step;
-          const meters_t y0 = rw.profile[i] - base_y;
-          const meters_t y1 = rw.profile[i + 1] - base_y;
-          const meters_t bot0 = y0 - 2.4f * u::m;
-          const meters_t bot1 = y1 - 2.4f * u::m;
-
-          // Main dark asphalt top deck + concrete shoulder strips.
-          emit_runway_strip (dl, -hw, hw, z0, z1, y0, y1, asphalt);
-          emit_runway_strip (dl,
-                             hw,
-                             hw + curb_w,
-                             z0,
-                             z1,
-                             y0 - 0.02f * u::m,
-                             y1 - 0.02f * u::m,
-                             shoulder);
-          emit_runway_strip (dl,
-                             -hw - curb_w,
-                             -hw,
-                             z0,
-                             z1,
-                             y0 - 0.02f * u::m,
-                             y1 - 0.02f * u::m,
-                             shoulder);
-
-          // Deep concrete side foundation skirts so slopes never undercut.
-          dl.color (curb_stone);
-          dl.begin (render::Prim::Quads);
-          emit_normal (dl, axis_x);
-          emit_vertex (dl, hw + curb_w, bot0, z0);
-          emit_vertex (dl, hw + curb_w, bot1, z1);
-          emit_vertex (dl, hw + curb_w, y1 - 0.02f * u::m, z1);
-          emit_vertex (dl, hw + curb_w, y0 - 0.02f * u::m, z0);
-          emit_normal (dl, -axis_x);
-          emit_vertex (dl, -hw - curb_w, bot1, z1);
-          emit_vertex (dl, -hw - curb_w, bot0, z0);
-          emit_vertex (dl, -hw - curb_w, y0 - 0.02f * u::m, z0);
-          emit_vertex (dl, -hw - curb_w, y1 - 0.02f * u::m, z1);
-          dl.end ();
-
-          // Crisp white side edge lines along the full runway length.
-          const meters_t py0 = y0 + 0.015f * u::m;
-          const meters_t py1 = y1 + 0.015f * u::m;
-          emit_runway_strip (dl,
-                             hw - 0.56f * u::m,
-                             hw - 0.34f * u::m,
-                             z0,
-                             z1,
-                             py0,
-                             py1,
-                             paint_white);
-          emit_runway_strip (dl,
-                             -hw + 0.34f * u::m,
-                             -hw + 0.56f * u::m,
-                             z0,
-                             z1,
-                             py0,
-                             py1,
-                             paint_white);
-        }
-
-        // Front and rear end skirts closing the runway slab cleanly.
-        {
-          const meters_t y_start = rw.profile.front () - base_y;
-          const meters_t y_end = rw.profile.back () - base_y;
-          dl.color (curb_stone);
-          dl.begin (render::Prim::Quads);
-          emit_normal (dl, -axis_z);
-          emit_vertex (dl, -hw - curb_w, y_start - 2.4f * u::m, m0);
-          emit_vertex (dl, hw + curb_w, y_start - 2.4f * u::m, m0);
-          emit_vertex (dl, hw + curb_w, y_start, m0);
-          emit_vertex (dl, -hw - curb_w, y_start, m0);
-          emit_normal (dl, axis_z);
-          emit_vertex (dl, hw + curb_w, y_end - 2.4f * u::m, rw.length);
-          emit_vertex (dl, -hw - curb_w, y_end - 2.4f * u::m, rw.length);
-          emit_vertex (dl, -hw - curb_w, y_end, rw.length);
-          emit_vertex (dl, hw + curb_w, y_end, rw.length);
-          dl.end ();
-        }
-
-        // Bold white threshold "piano key" stripes at both ends of the runway!
-        const auto emit_threshold = [&] (meters_t z_a, meters_t z_b) {
-          const meters_t ya = local_y (z_a) + 0.018f * u::m;
-          const meters_t yb = local_y (z_b) + 0.018f * u::m;
-          for (int k = -3; k <= 2; ++k) {
-            const meters_t x0 = (static_cast<float> (k) * 1.25f + 0.25f) * u::m;
-            emit_runway_strip (
-              dl, x0, x0 + 0.72f * u::m, z_a, z_b, ya, yb, paint_white);
-          }
+        const auto frame = structure_frame (rw.start, rw.forward);
+        const auto land = [&] (meters_t x, meters_t z) -> meters_t {
+          const auto p = position (frame.transform_point (
+            displacement_value (displacement (x, m0, z))));
+          return quantity_cast<isq::height> (
+                   ground.ground (plan (p)).delta_from_zero ()) -
+                 base_y;
         };
-        emit_threshold (1.6f * u::m, 5.4f * u::m);
-        emit_threshold (rw.length - 5.4f * u::m, rw.length - 1.6f * u::m);
+        const auto shoulder_y = [&] (meters_t x, meters_t z) -> meters_t {
+          const auto fall =
+            std::clamp ((abs (x) - hw) / curb_w, 0.0f * one, 1.0f * one);
+          return local_y (z) - .02f * u::m * fall.numerical_value_in (one);
+        };
+        gravel_edge (dl, hw + curb_w, m0, rw.length, shoulder_y, land, gravel);
 
-        // Crisp dashed white centerline running straight down the airstrip!
-        for (meters_t z = 9.0f * u::m;
-             z + 3.8f * u::m <= rw.length - 8.5f * u::m;
-             z += 7.0f * u::m) {
-          const meters_t z1 = z + 3.8f * u::m;
-          emit_runway_strip (dl,
-                             -0.18f * u::m,
-                             0.18f * u::m,
-                             z,
-                             z1,
-                             local_y (z) + 0.018f * u::m,
-                             local_y (z1) + 0.018f * u::m,
-                             paint_white);
+        // Paint sits in the asphalt surface. Cutting the lines at profile
+        // stations keeps even the short threshold keys flush with the crown.
+        std::vector<meters_t> xs { -hw, hw, -0.18f * u::m, 0.18f * u::m };
+        for (int sign : { -1, 1 }) {
+          xs.push_back (sign * (hw - .56f * u::m));
+          xs.push_back (sign * (hw - .34f * u::m));
+        }
+        std::array<meters_t, 6> keys;
+        for (int k = 0; k < 6; ++k) {
+          keys[k] = ((k - 3) * 1.25f + 0.25f) * u::m;
+          xs.push_back (keys[k]);
+          xs.push_back (keys[k] + .72f * u::m);
+        }
+        std::vector<meters_t> zs { 1.6f * u::m,
+                                   5.4f * u::m,
+                                   rw.length - 5.4f * u::m,
+                                   rw.length - 1.6f * u::m };
+        for (std::size_t i = 0; i <= segs; ++i)
+          zs.push_back (step * static_cast<float> (i));
+        std::vector<meters_t> dashes;
+        for (meters_t z = 9 * u::m; z + 3.8f * u::m <= rw.length - 8.5f * u::m;
+             z += 7 * u::m) {
+          dashes.push_back (z);
+          zs.push_back (z);
+          zs.push_back (z + 3.8f * u::m);
+        }
+        std::sort (xs.begin (), xs.end ());
+        std::sort (zs.begin (), zs.end ());
+        zs.erase (std::unique (zs.begin (), zs.end ()), zs.end ());
+        dl.material (0.0f, 0.83f, 0.0f);
+        dl.set_texture (tar, true);
+        for (std::size_t j = 1; j < zs.size (); ++j) {
+          const auto z0 = zs[j - 1], z1 = zs[j], z = (z0 + z1) / 2;
+          const auto end = std::min (z, rw.length - z);
+          const bool threshold = end >= 1.6f * u::m && end <= 5.4f * u::m;
+          const bool dash =
+            std::any_of (dashes.begin (), dashes.end (), [&] (meters_t start) {
+              return z >= start && z < start + 3.8f * u::m;
+            });
+          for (std::size_t i = 1; i < xs.size (); ++i) {
+            const auto x0 = xs[i - 1], x1 = xs[i], x = (x0 + x1) / 2;
+            const auto d = abs (x);
+            const bool key =
+              threshold &&
+              std::any_of (keys.begin (), keys.end (), [&] (meters_t start) {
+                return x > start && x < start + .72f * u::m;
+              });
+            const bool paint = key || (dash && d < .18f * u::m) ||
+                               (d > hw - .56f * u::m && d < hw - .34f * u::m);
+            // Rubber transfer fades toward the far end of each touchdown zone.
+            const auto wear =
+              (1 -
+               std::min (1.0f, meters_value (abs (d - 1.6f * u::m)) / 0.7f)) *
+              (1 -
+               std::min (1.0f, meters_value (abs (end - 12 * u::m)) / 10.0f));
+            const DisplayColor tone = paint
+                                        ? paint_white
+                                        : DisplayColor (.30f - .075f * wear,
+                                                        .30f - .076f * wear,
+                                                        .295f - .074f * wear);
+            emit_runway_strip (
+              dl, x0, x1, z0, z1, local_y (z0), local_y (z1), tone);
+          }
+          dl.color (shoulder);
+          for (int sign : { -1, 1 }) {
+            const auto inner = sign * hw, outer = sign * (hw + curb_w);
+            paving_face (dl,
+                         { displacement (inner, local_y (z0), z0),
+                           displacement (inner, local_y (z1), z1),
+                           displacement (outer, shoulder_y (outer, z1), z1),
+                           displacement (outer, shoulder_y (outer, z0), z0) });
+          }
         }
 
-        // Short asphalt + yellow-stripe taxiway connector apron on the garage
-        // side of the runway (`z = 5..14 m`) linking right toward the garage!
-        {
-          const meters_t tz0 = 5.5f * u::m;
-          const meters_t tz1 = 13.5f * u::m;
-          const meters_t ty0 = local_y (tz0);
-          const meters_t ty1 = local_y (tz1);
-          const meters_t tx_in = rw.taxiway_side > 0 ? hw : -hw - 4.2f * u::m;
-          const meters_t tx_out = rw.taxiway_side > 0 ? hw + 4.2f * u::m : -hw;
-          emit_box (dl,
-                    tx_in,
-                    std::min (ty0, ty1) - 1.8f * u::m,
-                    tz0,
-                    tx_out,
-                    0.5f * (ty0 + ty1) - 0.01f * u::m,
-                    tz1,
-                    asphalt);
-          emit_box (dl,
-                    tx_in,
-                    0.5f * (ty0 + ty1) + 0.008f * u::m,
-                    9.35f * u::m,
-                    tx_out,
-                    0.5f * (ty0 + ty1) + 0.022f * u::m,
-                    9.65f * u::m,
-                    taxi_yellow);
+        // Extend the taxiway over its fill and taper into the grass. Follow
+        // the runway grade through the junction instead of capping it level.
+        for (const auto& range : { std::pair { 5.5f * u::m, 9.35f * u::m },
+                                   std::pair { 9.35f * u::m, 9.65f * u::m },
+                                   std::pair { 9.65f * u::m, 13.5f * u::m } }) {
+          const auto inner = rw.taxiway_side * hw;
+          const auto outer = rw.taxiway_side * (hw + 4.2f * u::m);
+          const auto taxi = [&] (meters_t x, meters_t z) {
+            const auto y =
+              x == inner ? local_y (z) : land (x, z) + 0.055f * u::m;
+            return displacement (x, y, z);
+          };
+          dl.color (range.first == 9.35f * u::m ? taxi_yellow : asphalt);
+          paving_face (dl,
+                       { taxi (inner, range.first),
+                         taxi (inner, range.second),
+                         taxi (outer, range.second),
+                         taxi (outer, range.first) });
         }
-
+        dl.set_texture (nullptr);
         // Runway edge light bollards along both sides: green threshold lights
         // at start, crisp white edge lights down the strip, red at the far end!
         dl.material (0.35f, 0.30f, 0.25f);
@@ -2011,6 +2220,11 @@ namespace moppe::game {
     if (plan.garage.valid || plan.house.valid)
       m_materials.load (renderer, plan.garage.valid);
 
+    if (plan.depot.valid)
+      m_concrete = load_tiled_tga (renderer, "textures/apron-concrete.tga");
+    if (plan.runway.valid || plan.helipad.valid)
+      m_airstrip = load_tiled_tga (renderer, "textures/airstrip.tga");
+
     const auto record_lit = [] (render::DrawList& dl) {
       render::DrawState solid;
       solid.cull = false;
@@ -2029,7 +2243,8 @@ namespace moppe::game {
       dl.state (render::DrawState ());
       if (plan.depot.valid) {
         record_lit (dl);
-        record_depot (dl, plan.depot, m_materials, m_colliders, ground);
+        record_depot (
+          dl, plan.depot, m_materials, m_concrete.get (), m_colliders, ground);
         dl.state (render::DrawState ());
       }
       dl.bake_ambient_occlusion (16.0f * u::m);
@@ -2073,9 +2288,15 @@ namespace moppe::game {
       record_lit (dl);
       dl.push ();
       dl.mult (structure_frame (m_plan.helipad.at, m_plan.helipad.forward));
-      record_helipad (dl, m_plan.helipad);
+      record_helipad (dl,
+                      m_plan.helipad,
+                      ground,
+                      m_airstrip.get (),
+                      m_materials.aggregate.get ());
       dl.pop ();
       dl.state (render::DrawState ());
+      dl.bake_ambient_occlusion (1.0f * u::m);
+      dl.batch_static_materials ();
       m_helipad_mesh = renderer.create_mesh (dl);
       add_helipad_colliders (m_plan.helipad, m_colliders);
     }
@@ -2085,9 +2306,15 @@ namespace moppe::game {
       record_lit (dl);
       dl.push ();
       dl.mult (structure_frame (m_plan.runway.start, m_plan.runway.forward));
-      record_runway (dl, m_plan.runway);
+      record_runway (dl,
+                     m_plan.runway,
+                     ground,
+                     m_airstrip.get (),
+                     m_materials.aggregate.get ());
       dl.pop ();
       dl.state (render::DrawState ());
+      dl.bake_ambient_occlusion (1.4f * u::m);
+      dl.batch_static_materials ();
       m_runway_mesh = renderer.create_mesh (dl);
     }
   }
@@ -2497,7 +2724,13 @@ namespace moppe::game {
 
     if (m_garage_mesh && m_plan.garage.valid) {
       const position_t at = near_copy (m_plan.garage.at, camera);
-      if (flat_dist (at, camera) <= shadow_reach)
+      const auto near_station = [&] (const position_t& centre) {
+        return flat_dist (near_copy (centre, camera), camera) <= shadow_reach;
+      };
+      if (flat_dist (at, camera) <= shadow_reach ||
+          (m_plan.depot.valid && (near_station (m_plan.depot.centre) ||
+                                  near_station (m_plan.depot.launch_pad) ||
+                                  near_station (m_plan.depot.nasa_pad))))
         renderer.draw_mesh (
           *m_garage_mesh,
           Mat4::translation (displacement_value (
@@ -2510,6 +2743,14 @@ namespace moppe::game {
           m_house_tiers[2] ? *m_house_tiers[2] : *m_house_tiers[0],
           Mat4::translation (displacement_value (
             quantity_cast<isq::displacement> (at - m_plan.house.building.at))));
+    }
+    if (m_runway_mesh && m_plan.runway.valid) {
+      const auto at = near_copy (m_plan.runway.start, camera);
+      if (flat_dist (at, camera) <= shadow_reach + m_plan.runway.length)
+        renderer.draw_mesh (
+          *m_runway_mesh,
+          Mat4::translation (displacement_value (
+            quantity_cast<isq::displacement> (at - m_plan.runway.start))));
     }
     if (m_helipad_mesh && m_plan.helipad.valid) {
       const position_t at = near_copy (m_plan.helipad.at, camera);

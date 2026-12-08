@@ -170,6 +170,8 @@ namespace moppe::game {
       m_house_yard_mesh.reset ();
       for (auto& m : m_house_tiers)
         m.reset ();
+      m_airstrip.reset ();
+      m_concrete.reset ();
       m_materials = {};
       m_colliders.clear ();
       m_plan = {};
@@ -213,6 +215,7 @@ namespace moppe::game {
 
     TrailheadBasePlan m_plan;
     BuildingMaterials m_materials;
+    render::TexturePtr m_airstrip, m_concrete;
     render::MeshPtr m_garage_mesh;
     render::MeshPtr m_helipad_mesh;
     render::MeshPtr m_runway_mesh;

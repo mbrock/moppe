@@ -172,6 +172,31 @@ namespace moppe::game {
                              : Vec3 (0, 0, 1));
   }
 
+  PlaceGround WorldGround::structure_ground () const {
+    auto site = place_ground ();
+    site.ground = [g = *this] (const plan_position_t& p) {
+      // The near mesh uses a quarter-source-cell lattice. Its vertices read
+      // the refined heightfield, but the drawn triangle between three reads
+      // can lie well below the bilinear field on a convex summit.
+      const auto dx = g.surface ().domain ().spacing_x () / 4;
+      const auto dz = g.surface ().domain ().spacing_z () / 4;
+      const auto ix = std::floor ((x_of (p) / dx).numerical_value_in (one));
+      const auto iz = std::floor ((z_of (p) / dz).numerical_value_in (one));
+      const auto x = dx * ix, z = dz * iz;
+      const auto fx = ((x_of (p) - x) / dx).numerical_value_in (one);
+      const auto fz = ((z_of (p) - z) / dz).numerical_value_in (one);
+      const auto h10 = g.elevation (plan_position (x + dx, z));
+      const auto h01 = g.elevation (plan_position (x, z + dz));
+      if (fx + fz <= 1.0f) {
+        const auto h00 = g.elevation (plan_position (x, z));
+        return h00 + (h10 - h00) * fx + (h01 - h00) * fz;
+      }
+      const auto h11 = g.elevation (plan_position (x + dx, z + dz));
+      return h11 + (h10 - h11) * (1 - fz) + (h01 - h11) * (1 - fx);
+    };
+    return site;
+  }
+
   PlaceGround WorldGround::place_ground () const {
     // PlaceGround is planned in bare metres; each reading crosses into it
     // here, from the typed queries. Each keeps a copy of this view, which

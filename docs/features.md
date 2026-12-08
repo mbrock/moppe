@@ -169,7 +169,8 @@ build, test, and change the code; read this when working on a feature.
   (`tools/figure/wayside.py`, exported with the vehicles). The overlook
   bench faces its vista. At a campsite the sleeping platform, fireside
   seat, and cooking grate stand on separate footings around a lightable
-  hearth. Village fountains have curved spouts and travelling ripples.
+  hearth. Garden beds and their flagstones settle individually on the meadow.
+  Village fountains have curved spouts and travelling ripples.
   Each trailhead kiosk carries a north-up survey of its surroundings with
   10 m contours, water, roads, trails, and a red dot at the kiosk.
   For a close-up, the startup log gives each kind's first position and
@@ -186,7 +187,9 @@ build, test, and change the code; read this when working on a feature.
   road ribbon, and every wheel read: its height is continuous round a
   bend (measured between the mitres of each segment) and it ends
   rounded at a road's end. Near the camera the ground lies five
-  centimetres under the ribbon, so the two never meet.
+  centimetres under the ribbon, so the two never meet. Gravel ruts share
+  a profile with their shading and roughness. Compaction tapers organic
+  surface relief across the shoulder and off the asphalt.
 - The loop and the bus (`moppe/game/bus.*`): the planner lays one road
   once round the world through the landing or inland trailhead
   (`Road::loop`, the cheaper of the two ways round, by a search over two copies of the lattice

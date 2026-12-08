@@ -153,6 +153,32 @@ MOPPE_TEST (a_sanctuary_stands_on_its_summit_and_falls_once_left) {
                position_value (s.hearth)[1] - 0.1f);
 }
 
+MOPPE_TEST (streamed_summit_moves_its_hearth_and_walls_together) {
+  auto ground = places_test_country ();
+  auto network = places_test_network (0.0f);
+  network.places = { network.places[1] };
+  auto places = plan_places (network, ground, 14);
+  test::RecordingRenderer renderer;
+  PlacesLandscape landscape;
+  landscape.rebuild (renderer, places, ground);
+  MOPPE_CHECK (!landscape.colliders ().empty ());
+  if (landscape.colliders ().empty ())
+    return;
+  const auto hearth = places.sanctuaries.front ().hearth;
+  const auto wall = landscape.colliders ().front ().root;
+  const auto original = ground.ground;
+  constexpr meters_t fall = 1.25f * u::m;
+  ground.ground = [original, fall] (plan_position_t p) {
+    return original (p) - fall;
+  };
+  MOPPE_CHECK (landscape.settle_summits (renderer, places, ground));
+  MOPPE_CHECK (abs (y_of (places.sanctuaries.front ().hearth) - y_of (hearth) +
+                    fall) < 0.001f * u::m);
+  MOPPE_CHECK (abs (y_of (landscape.colliders ().front ().root) - y_of (wall) +
+                    fall) < 0.001f * u::m);
+  MOPPE_CHECK (!landscape.settle_summits (renderer, places, ground));
+}
+
 MOPPE_TEST (the_mill_turns_its_wheel_in_the_outlet_stream) {
   const PlaceGround country = places_test_country ();
   const PlacesPlan plan = plan_places (places_test_network (0.0f), country, 1);

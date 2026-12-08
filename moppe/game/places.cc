@@ -5,6 +5,7 @@
 #include <moppe/game/farm_model.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/place_kind.hh>
+#include <moppe/game/tiled_texture.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/signal.hh>
 #include <moppe/terrain/torus.hh>
@@ -381,6 +382,19 @@ namespace moppe::game {
         return best;
       }
 
+      void seat_platform (Sanctuary& s, const PlaceGround& g) {
+        s.centre = on_ground (g, plan (s.centre));
+        auto under = elevation_of (s.centre);
+        for (int k = 0; k < 12; ++k) {
+          const auto p =
+            ahead (s.centre, bearing (tau * k / 12), s.platform_radius);
+          under = std::max (under, g.ground (plan (p)));
+        }
+        s.hearth = terrain::at_elevation (
+          plan (s.centre),
+          under + meters_t (platform_height * (whole - 0.5f * s.ruin)));
+      }
+
       // The enclosure stands on the top, or the shoulder the planner
       // chose; its gap opens on the footpath coming up.
       Sanctuary plan_sanctuary (const PlaceGround& g,
@@ -426,19 +440,10 @@ namespace moppe::game {
         }
         if (nearest > 6.0f * u::m)
           s.gate = gentle;
-        // The platform's top stands over the highest ground under it.
-        terrain::SurfaceElevation under = elevation_of (top);
-        for (int k = 0; k < 12; ++k) {
-          const position_t p =
-            ahead (top, bearing (tau * k / 12.0f), s.platform_radius);
-          under = std::max (under, g.ground (plan (p)));
-        }
         const age_t left = abandoned (place);
         s.kept = years_value (left) <= 0.0f;
         s.ruin = ruin_after (left);
-        s.hearth = terrain::at_elevation (
-          plan (top),
-          under + meters_t (platform_height * (whole - 0.5f * s.ruin)));
+        seat_platform (s, g);
         return s;
       }
 
@@ -857,6 +862,11 @@ namespace moppe::game {
           plan.clearings.push_back ({ stage.root, 4.0f * u::m });
       }
     }
+  }
+
+  void fit_sanctuaries (PlacesPlan& places, const PlaceGround& ground) {
+    for (auto& sanctuary : places.sanctuaries)
+      places_parts::seat_platform (sanctuary, ground);
   }
 
   PlacesPlan plan_places (const terrain::RoadNetwork& network,
@@ -1404,24 +1414,30 @@ namespace moppe::game {
                                   0.0f,
                                   random.between (-0.3f, 0.3f)));
         }
-        // Blackened where the fires stood.
+        // A shallow ash bed lies in the joints between scorched hearth slabs.
+        // Sink the edge into the stone where it meets the surrounding slabs.
         dl.begin (render::Prim::Triangles);
-        dl.color (0.08f, 0.07f, 0.06f);
-        dl.normal (direction_value (up));
-        constexpr int rim = 16;
+        constexpr int rim = 20;
+        const auto ash_vertex =
+          [&] (int i, meters_t radius, meters_t height, DisplayColor colour) {
+            const auto a = tau * (i % rim) / rim;
+            const auto offset = radius * (1.0f + 0.11f * libm::sin (a * 3) +
+                                          0.06f * libm::cos (a * 7));
+            const auto p =
+              lifted (ahead (middle, bearing (a), offset), top + height);
+            dl.color (colour);
+            model_mesh::project_uv (
+              dl,
+              displacement (position_value (p) - position_value (middle)),
+              up);
+            dl.vertex (p);
+          };
+        dl.normal (up);
         for (int i = 0; i < rim; ++i) {
-          const meters_t jitter0 =
-            (0.75f + 0.2f * std::sin (i * 2.7f + seed)) * u::m;
-          const meters_t jitter1 =
-            (0.75f + 0.2f * std::sin ((i + 1) % rim * 2.7f + seed)) * u::m;
-          dl.vertex (position_value (
-            terrain::at_elevation (plan (middle), top + 0.035f * u::m)));
-          dl.vertex (position_value (
-            lifted (ahead (middle, bearing (tau * (i + 1) / rim), jitter1),
-                    top + 0.035f * u::m)));
-          dl.vertex (position_value (
-            lifted (ahead (middle, bearing (tau * i / rim), jitter0),
-                    top + 0.035f * u::m)));
+          ash_vertex (0, 0 * u::m, 0.032f * u::m, { 0.25f, 0.23f, 0.21f });
+          ash_vertex (
+            i + 1, 0.66f * u::m, 0.006f * u::m, { 0.18f, 0.15f, 0.13f });
+          ash_vertex (i, 0.66f * u::m, 0.006f * u::m, { 0.18f, 0.15f, 0.13f });
         }
         dl.end ();
         // It stands up out of the summit, too high to step onto but solid
@@ -1817,12 +1833,17 @@ namespace moppe::game {
       bake (stage.root, 1800.0f * u::m, [&] (render::DrawList& dl) {
         build_jetty (dl, stage, ground, seed++, m_colliders);
       });
+    m_summits.clear ();
+    if (!plan.sanctuaries.empty ())
+      m_fieldstone = load_tiled_tga (renderer, "textures/fieldstone.tga");
     for (const Sanctuary& s : plan.sanctuaries) {
+      auto& summit = m_summits.emplace_back ();
+      summit.piece = m_pieces.size ();
+      summit.seed = seed;
+      seed += 2;
+      m_pieces.emplace_back ();
       m_beacons.push_back (s.hearth);
-      bake (s.centre, 4000.0f * u::m, [&] (render::DrawList& dl) {
-        build_wall (dl, s, ground, seed++, m_colliders);
-        build_platform (dl, s, ground, seed++, m_colliders);
-      });
+      record_summit (renderer, s, ground, summit);
     }
     const auto record_lit = [] (render::DrawList& dl) {
       render::DrawState solid;
@@ -1887,6 +1908,8 @@ namespace moppe::game {
           m_pieces.push_back (std::move (wheel));
         }
       }
+    m_static_colliders = m_colliders.size ();
+    collect_summit_colliders ();
   }
 
   const render::Mesh& PlacesLandscape::tier (const Piece& piece,
@@ -1931,6 +1954,70 @@ namespace moppe::game {
       }
       renderer.draw_mesh (mesh, model, id);
     }
+  }
+
+  // The wall, hearth and approach can straddle fine terrain tile boundaries.
+  // Read each side before deciding whether its fitted masonry needs rebuilding.
+  static std::array<terrain::SurfaceElevation, 10>
+  summit_ground (const Sanctuary& s, const PlaceGround& ground) {
+    using namespace places_parts;
+    std::array<terrain::SurfaceElevation, 10> samples;
+    samples[0] = ground.ground (plan (s.centre));
+    for (int i = 0; i < 8; ++i)
+      samples[i + 1] = ground.ground (
+        plan (ahead (s.centre, bearing (tau * i / 8), s.wall_radius)));
+    samples.back () = ground.ground (
+      plan (ahead (s.centre, s.gate, s.wall_radius + 14 * u::m)));
+    return samples;
+  }
+
+  void PlacesLandscape::record_summit (render::Renderer& renderer,
+                                       const Sanctuary& s,
+                                       const PlaceGround& ground,
+                                       Summit& summit) {
+    using namespace places_parts;
+    render::DrawList dl;
+    dl.state ().cull = false;
+    dl.lit (true);
+    dl.fogged (true);
+    dl.material (0.0f, 0.91f, 0.0f);
+    dl.set_texture (m_fieldstone.get (), true);
+    summit.colliders.clear ();
+    build_wall (dl, s, ground, summit.seed, summit.colliders);
+    build_platform (dl, s, ground, summit.seed + 1, summit.colliders);
+    dl.bake_ambient_occlusion (1.15f * u::m);
+    dl.batch_static_materials ();
+    auto& piece = m_pieces[summit.piece];
+    piece.mesh = renderer.create_mesh (dl);
+    piece.origin = s.centre;
+    piece.reach = 4000 * u::m;
+    summit.ground = summit_ground (s, ground);
+  }
+
+  void PlacesLandscape::collect_summit_colliders () {
+    m_colliders.resize (m_static_colliders);
+    for (const Summit& summit : m_summits)
+      m_colliders.insert (
+        m_colliders.end (), summit.colliders.begin (), summit.colliders.end ());
+  }
+
+  bool PlacesLandscape::settle_summits (render::Renderer& renderer,
+                                        PlacesPlan& plan,
+                                        const PlaceGround& ground) {
+    bool changed = false;
+    for (std::size_t i = 0; i < m_summits.size (); ++i) {
+      auto& summit = m_summits[i];
+      auto& sanctuary = plan.sanctuaries[i];
+      if (summit.ground == summit_ground (sanctuary, ground))
+        continue;
+      places_parts::seat_platform (sanctuary, ground);
+      m_beacons[i] = sanctuary.hearth;
+      record_summit (renderer, sanctuary, ground, summit);
+      changed = true;
+    }
+    if (changed)
+      collect_summit_colliders ();
+    return changed;
   }
 
   void PlacesLandscape::cast_shadows (render::Renderer& renderer,

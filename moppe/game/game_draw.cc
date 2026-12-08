@@ -120,20 +120,21 @@ namespace moppe {
       // The bridges shade the river and the banks under them.
       m_bridges.draw (r, frame.camera.position);
       m_places.convivial_landscape.cast_shadows (r, frame.camera.position);
-      if (frame.scene != FrameSceneMode::Gameplay) {
-        r.end_shadow_casters ();
-        return;
-      }
+      m_places.landscape.cast_shadows (r, frame.camera.position);
+      m_places.base_landscape.cast_shadows (r, frame.camera.position);
+      m_signs.cast_shadow (r);
       const FrameActors& actors = frame.actors;
       cast_fleet (r,
                   m_caster_dl,
                   actors.fleet,
                   &logic ().m_equip.fire_truck,
                   &logic ().m_equip.harvester);
-      m_places.landscape.cast_shadows (r, frame.camera.position);
-      m_places.base_landscape.cast_shadows (r, frame.camera.position);
       m_places.bus_view.cast_shadows (
         r, m_places.bus, bus_time (logic ()), frame.camera.position);
+      if (frame.scene != FrameSceneMode::Gameplay) {
+        r.end_shadow_casters ();
+        return;
+      }
       render_animals (r,
                       session ().animals ().animals (),
                       animal_ground (),
@@ -144,7 +145,6 @@ namespace moppe {
                       places_period (),
                       0,
                       true);
-      m_signs.cast_shadow (r);
       m_company.cast_shadows (r, m_caster_dl);
       r.end_shadow_casters ();
     }
@@ -484,9 +484,14 @@ namespace moppe {
           eye[0] - at[0], plan_value (m_places.layout.period).x ());
         at[2] += terrain::whole_periods (
           eye[2] - at[2], plan_value (m_places.layout.period).z ());
-        const meters_t center_d =
-          std::hypot (at[0] - eye[0], at[2] - eye[2]) * u::m;
-        const meters_t d = std::max (0.0f * u::m, center_d - std::max (hx, hz));
+        const auto forward = direction_value (b_fwd);
+        const auto offset = Vec3 (eye[0] - at[0], 0, eye[2] - at[2]);
+        const meters_t along_x =
+          std::abs (offset[0] * forward[2] - offset[2] * forward[0]) * u::m;
+        const meters_t along_z = abs (dot (offset, forward) * u::m -
+                                      (yard ? yard_shift : 0.0f * u::m));
+        const meters_t d = hypot (std::max (0.0f * u::m, along_x - hx),
+                                  std::max (0.0f * u::m, along_z - hz));
         if (d >= nearest[yard])
           return;
         nearest[yard] = d;
@@ -529,20 +534,13 @@ namespace moppe {
                          false);
       if (m_places.base.runway.valid) {
         const RunwayPlan& rw = m_places.base.runway;
-        const Vec3 rw_f = direction_value (rw.forward);
-        const position_t rw_start = terrain::nearest_image (
-          rw.start, frame.camera.position, m_places.layout.period);
-        const Vec3 to_eye = eye - position_value (rw_start);
-        const float along_m =
-          std::clamp (to_eye[0] * rw_f[0] + to_eye[2] * rw_f[2],
-                      0.0f,
-                      meters_value (rw.length));
-        const position_t rw_mid =
-          position (position_value (rw.start) + rw_f * along_m);
-        clear_bare_rect (rw_mid,
+        const position_t middle =
+          rw.start + quantity_cast<isq::position_vector> (
+                       along (rw.forward, rw.length / 2));
+        clear_bare_rect (middle,
                          rw.forward,
-                         rw.half_width + 0.6f * u::m,
-                         std::min (rw.length * 0.5f, 36.0f * u::m),
+                         rw.half_width + 0.7f * u::m,
+                         rw.length / 2,
                          false);
       }
       if (m_places.base.depot.valid) {
@@ -564,6 +562,15 @@ namespace moppe {
                          1.8f * u::m,
                          0.0f * u::m);
       }
+      for (const auto& prop : m_places.convivial.props)
+        if (prop.kind == ConvivialPropKind::Garden)
+          clear_bare_rect (prop.at,
+                           prop.forward,
+                           3.55f * u::m,
+                           3.55f * u::m,
+                           true,
+                           0.35f * u::m,
+                           0 * u::m);
       r.draw_undergrowth (undergrowth);
     }
 

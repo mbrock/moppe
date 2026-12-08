@@ -207,7 +207,7 @@ namespace moppe::nhal::world {
     bool m_gi_dirty = false;
     // Four-attachment 1024x2560 world-space dry ground+road material cache:
     // [0] RGBA8 albedo+rough, [1] RGBA8 dry slope+snow/flute,
-    // [2] RGBA8 macro normal+wet/puddle, [3] RGBA8 grain+canopy.
+    // [2] RGBA8 macro normal+compaction/puddle, [3] RGBA8 grain+canopy.
     std::array<Texture, 4> m_cache_atlas {};
     std::array<CacheLevel, 5> m_cache_levels {};
     // World rectangles (x0, z0, x1, z1) whose fine heights changed since the
