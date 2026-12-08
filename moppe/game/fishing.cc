@@ -23,13 +23,8 @@ namespace moppe::game {
     // Of `a` and `b`, `t` of the way from one to the other: numbers,
     // lengths, places, or ways.
     template <typename V>
-    V mix (V a, V b, float t) {
-      return a + (b - a) * t;
-    }
-
-    template <typename V>
     V mix (V a, V b, proportion_t t) {
-      return mix (a, b, t.numerical_value_in (one));
+      return a + (b - a) * t.numerical_value_in (one);
     }
 
     // What moves a place by an offset (docs/typed-quantities.md).
@@ -71,8 +66,8 @@ namespace moppe::game {
                 Q::reference);
     }
 
-    float within_unit (float x) {
-      return std::clamp (x, 0.0f, 1.0f);
+    proportion_t clamp_share (float x) {
+      return std::clamp (x, 0.0f, 1.0f) * proportion[one];
     }
 
     // The seed of a line's present chance at a fish.
@@ -230,19 +225,18 @@ namespace moppe::game {
       return fish_kinds[static_cast<std::size_t> (kind)].look;
     }
 
-    DisplayColor blend (DisplayColor a, DisplayColor b, float t) {
-      return DisplayColor (mix (a.red, b.red, t),
-                           mix (a.green, b.green, t),
-                           mix (a.blue, b.blue, t));
-    }
-
     // Fried, a fish goes golden brown, and then black.
     DisplayColor cook (DisplayColor raw, quantity<doneness[one], float> done) {
-      const float cooked = done.numerical_value_in (one);
       const DisplayColor golden (0.66f, 0.44f, 0.20f);
       const DisplayColor burnt (0.09f, 0.07f, 0.06f);
-      DisplayColor c = blend (raw, golden, 0.8f * within_unit (cooked));
-      return blend (c, burnt, within_unit (cooked - 1.0f));
+      const proportion_t brown =
+        0.8f * clamp_share (done.numerical_value_in (one));
+      const proportion_t charred =
+        clamp_share (done.numerical_value_in (one) - 1.0f);
+      const DisplayColor c = mix_display (
+        raw, golden, brown.numerical_value_in (one) * blend_weight[one]);
+      return mix_display (
+        c, burnt, charred.numerical_value_in (one) * blend_weight[one]);
     }
   }
 
@@ -407,15 +401,15 @@ namespace moppe::game {
       return line.bobber;
     const seconds_t t = seconds_between (now, line.since);
     const proportion_t done =
-      within_unit ((t / play_seconds (line.fish)).numerical_value_in (one)) *
-      proportion[one];
-    const float d = done.numerical_value_in (one);
+      clamp_share ((t / play_seconds (line.fish)).numerical_value_in (one));
+    const proportion_t eased =
+      band (0.0f * proportion[one], 1.0f * proportion[one], done);
     // It runs from side to side as it is wound in to a few metres out.
     const displacement_t in = flat (line.stand - line.bobber);
     const direction_t side = unit_or (cross (in, world_up), east);
-    return line.bobber + shift (in * (0.6f * smoothstep (0.0f, 1.0f, d))) +
+    return line.bobber + shift (in * (0.6f * eased.numerical_value_in (one))) +
            shift (along (side,
-                         (1.0f - d) * 1.1f *
+                         (1.0f - done.numerical_value_in (one)) * 1.1f *
                            std::sin (2.3f * seconds_value (t)) * u::m)) -
            shift (along (world_up, 0.05f * u::m));
   }
@@ -423,9 +417,7 @@ namespace moppe::game {
   std::optional<RodPose>
   rod_pose (const Line& line, play_time_t now, seconds_t clock) {
     using namespace fishing_parts;
-    // The bob and the twist run on the plain seconds.
-    const float time = seconds_value (clock);
-    const float age = seconds_value (seconds_between (now, line.since));
+    const seconds_t age = seconds_between (now, line.since);
     RodPose rod;
     rod.water = line.bobber;
     switch (line.phase) {
@@ -435,70 +427,91 @@ namespace moppe::game {
       // Back over the shoulder, a whip forward, and down to the water as
       // the float flies out.
       rod.raise =
-        (age < 0.4f    ? mix (0.6f, 1.95f, smoothstep (0.0f, 0.4f, age))
-         : age < 0.55f ? mix (1.95f, 0.25f, (age - 0.4f) / 0.15f)
-                       : mix (0.25f, 0.55f, smoothstep (0.55f, 0.9f, age))) *
-        inclination[u::rad];
-      const float flown = fishing_parts::within_unit (
-        (age - 0.45f) / (seconds_value (cast_seconds) - 0.45f));
+        age < 0.4f * u::s ? mix (0.6f * inclination[u::rad],
+                                 1.95f * inclination[u::rad],
+                                 band (0.0f * u::s, 0.4f * u::s, age))
+        : age < 0.55f * u::s
+          ? mix (1.95f * inclination[u::rad],
+                 0.25f * inclination[u::rad],
+                 ((age - 0.4f * u::s) / (0.15f * u::s)) * proportion[one])
+          : mix (0.25f * inclination[u::rad],
+                 0.55f * inclination[u::rad],
+                 band (0.55f * u::s, 0.9f * u::s, age));
+      const proportion_t flown =
+        clamp_share (((age - 0.45f * u::s) / (cast_seconds - 0.45f * u::s))
+                       .numerical_value_in (one));
       rod.water = line.aim;
-      rod.out = flown * proportion[one];
-      rod.arc = 2.6f * flown * (1.0f - flown) * u::m;
-      rod.tight = 0.6f * (1.0f - flown) * proportion[one];
+      rod.out = flown;
+      rod.arc = 2.6f * flown.numerical_value_in (one) *
+                (1.0f - flown.numerical_value_in (one)) * u::m;
+      rod.tight = 0.6f * (1.0f * proportion[one] - flown);
       break;
     }
     case Line::Phase::waiting: {
-      rod.raise =
-        (0.55f + 0.03f * std::sin (0.7f * time)) * inclination[u::rad];
+      rod.raise = (0.55f + 0.03f * std::sin (0.7f * seconds_value (clock))) *
+                  inclination[u::rad];
       // Before the take, a few nibbles.
       const seconds_t coming = seconds_between (line.bite_at, now);
-      const float nibble = coming < 2.2f * u::s && coming > 0.0f * u::s
-                             ? 0.035f *
-                                 std::max (0.0f, std::sin (11.0f * time)) *
-                                 std::max (0.0f, std::sin (2.9f * time))
-                             : 0.0f;
-      position_value (rod.water)[1] += 0.012f * std::sin (2.1f * time) - nibble;
+      const meters_t nibble =
+        coming < 2.2f * u::s && coming > 0.0f * u::s
+          ? 0.035f * std::max (0.0f, std::sin (11.0f * seconds_value (clock))) *
+              std::max (0.0f, std::sin (2.9f * seconds_value (clock))) * u::m
+          : 0.0f * u::m;
+      rod.water =
+        rod.water +
+        shift (along (world_up,
+                      0.012f * std::sin (2.1f * seconds_value (clock)) * u::m -
+                        nibble));
       break;
     }
     case Line::Phase::biting:
       // Pulled under, jerking.
       rod.raise = 0.48f * inclination[u::rad];
-      position_value (rod.water)[1] -= 0.12f + 0.04f * std::sin (17.0f * time);
-      rod.bend = (0.25f + 0.1f * std::sin (13.0f * time)) * proportion[one];
+      rod.water =
+        rod.water -
+        shift (along (
+          world_up,
+          (0.12f + 0.04f * std::sin (17.0f * seconds_value (clock))) * u::m));
+      rod.bend = (0.25f + 0.1f * std::sin (13.0f * seconds_value (clock))) *
+                 proportion[one];
       rod.tight = 0.8f * proportion[one];
       break;
     case Line::Phase::playing:
-      rod.raise =
-        (0.95f + 0.12f * std::sin (4.7f * time)) * inclination[u::rad];
-      rod.bend = (0.6f + 0.18f * std::sin (7.3f * time)) * proportion[one];
+      rod.raise = (0.95f + 0.12f * std::sin (4.7f * seconds_value (clock))) *
+                  inclination[u::rad];
+      rod.bend = (0.6f + 0.18f * std::sin (7.3f * seconds_value (clock))) *
+                 proportion[one];
       rod.tight = 1.0f * proportion[one];
       rod.water = fish_in_water (line, now);
       rod.fish_on = true;
       rod.fish = line.fish;
-      rod.wriggle = std::sin (9.0f * time) * wriggle[one];
+      rod.wriggle = std::sin (9.0f * seconds_value (clock)) * wriggle[one];
       break;
     case Line::Phase::landed: {
       // Lifted out, swung in, and the rod lowered to bring it to eye
       // level.
-      const float lifted = smoothstep (0.0f, 0.6f, age);
-      const float lowered = smoothstep (0.7f, 1.4f, age);
-      rod.raise =
-        mix (mix (0.95f, 1.2f, lifted), 0.4f, lowered) * inclination[u::rad];
-      rod.bend = mix (0.5f, 0.15f, lifted) * proportion[one];
-      rod.out = (1.0f - lifted) * proportion[one];
-      rod.arc = 0.8f * libm::sin (pi * lifted) * u::m;
+      const proportion_t lifted = band (0.0f * u::s, 0.6f * u::s, age);
+      const proportion_t lowered = band (0.7f * u::s, 1.4f * u::s, age);
+      rod.raise = mix (
+        mix (0.95f * inclination[u::rad], 1.2f * inclination[u::rad], lifted),
+        0.4f * inclination[u::rad],
+        lowered);
+      rod.bend = mix (0.5f * proportion[one], 0.15f * proportion[one], lifted);
+      rod.out = 1.0f * proportion[one] - lifted;
+      rod.arc = 0.8f * libm::sin (pi * lifted.numerical_value_in (one)) * u::m;
       rod.tight = 1.0f * proportion[one];
       rod.fish_on = true;
       rod.fish = line.fish;
-      rod.wriggle =
-        std::sin (11.0f * time) * mix (1.0f, 0.4f, lifted) * wriggle[one];
+      rod.wriggle = std::sin (11.0f * seconds_value (clock)) *
+                    mix (1.0f * wriggle[one], 0.4f * wriggle[one], lifted);
       break;
     }
     case Line::Phase::empty: {
-      const float wound = smoothstep (0.0f, seconds_value (wind_seconds), age);
-      rod.raise = mix (0.55f, 1.1f, wound) * inclination[u::rad];
-      rod.out = (1.0f - wound) * proportion[one];
-      rod.arc = 0.6f * libm::sin (pi * wound) * u::m;
+      const proportion_t wound = band (0.0f * u::s, wind_seconds, age);
+      rod.raise =
+        mix (0.55f * inclination[u::rad], 1.1f * inclination[u::rad], wound);
+      rod.out = 1.0f * proportion[one] - wound;
+      rod.arc = 0.6f * libm::sin (pi * wound.numerical_value_in (one)) * u::m;
       rod.tight = 0.7f * proportion[one];
       break;
     }
@@ -511,8 +524,7 @@ namespace moppe::game {
     const direction_t chest_right =
       unit_or (cross (k.chest_up, k.chest_forward), k.right);
     // Out before the belly; swung back, up by the shoulder.
-    const proportion_t back =
-      smoothstep (1.2f, 1.9f, radians_value (raise)) * proportion[one];
+    const proportion_t back = band (1.2f * u::rad, 1.9f * u::rad, raise);
     return k.shoulder[1] +
            shift (
              along (k.chest_forward, mix (0.36f * u::m, 0.12f * u::m, back))) +
@@ -552,9 +564,10 @@ namespace moppe::game {
     constexpr int pieces = 8;
     position_t points[pieces + 1];
     for (int i = 0; i <= pieces; ++i) {
-      const float s = static_cast<float> (i) / pieces;
-      points[i] = butt + shift (along (rod_way, rod_length * s)) +
-                  shift (along (toward, bent * s * s));
+      const proportion_t s = static_cast<float> (i) / pieces * proportion[one];
+      const float sv = s.numerical_value_in (one);
+      points[i] = butt + shift (along (rod_way, rod_length * sv)) +
+                  shift (along (toward, bent * sv * sv));
     }
     const position_t tip = points[pieces];
 
@@ -574,7 +587,7 @@ namespace moppe::game {
     }
     dl.color (0.20f, 0.13f, 0.08f);
     for (int i = 1; i < pieces; ++i) {
-      const float s = static_cast<float> (i) / pieces;
+      const proportion_t s = static_cast<float> (i) / pieces * proportion[one];
       strand (dl, points + i, 2, mix (0.010f * u::m, 0.004f * u::m, s), 5);
     }
     // The reel under the grip.
@@ -596,9 +609,10 @@ namespace moppe::game {
     const meters_t sag =
       (0.08f * (1.0f - rod.tight.numerical_value_in (one)) + 0.005f) * span;
     for (int i = 0; i <= stretch; ++i) {
-      const float s = static_cast<float> (i) / stretch;
+      const proportion_t s = static_cast<float> (i) / stretch * proportion[one];
+      const float sv = s.numerical_value_in (one);
       line[i] = mix (tip, end, s) -
-                shift (along (world_up, sag * 4.0f * s * (1.0f - s)));
+                shift (along (world_up, sag * 4.0f * sv * (1.0f - sv)));
     }
     dl.color (0.86f, 0.88f, 0.84f);
     strand (dl, line, stretch + 1, 0.006f * u::m, 4);
@@ -647,65 +661,90 @@ namespace moppe::game {
                   quantity<doneness[one], float> cooked) {
     using namespace fishing_parts;
     const Look look = look_of (fish.kind);
-    const float drawn = fish_drawn.numerical_value_in (one);
-    const float scale = scale_q.numerical_value_in (one);
-    const float wriggle = wriggle_q.numerical_value_in (one);
     const direction_t ahead = unit_or (along_way, north);
     const direction_t back = unit_or (square_off (back_way, ahead), world_up);
     const direction_t side = unit_of (cross (ahead, back));
-    const meters_t body = fish.length * drawn * scale * 0.84f;
-    const meters_t depth =
-      fish.length * drawn * scale * look.depth.numerical_value_in (one);
+    const scale_factor_t size_scale =
+      quantity_cast<scale_factor> (fish_drawn * scale_q);
+    const meters_t body =
+      fish.length * size_scale.numerical_value_in (one) * 0.84f;
+    const meters_t depth = fish.length * size_scale.numerical_value_in (one) *
+                           look.depth.numerical_value_in (one);
     const meters_t width = depth * 0.42f;
-    // The section's slope, as the normals take it.
-    const float depth_m = meters_value (depth);
-    const float width_m = meters_value (width);
 
     // The spine, wriggling more toward the tail.
-    const auto spine = [&] (float u) {
-      return mouth + shift (along (ahead, body * u)) +
-             shift (along (side, 0.10f * body * wriggle * std::pow (u, 1.6f)));
+    const auto spine = [&] (proportion_t u) {
+      const float uv = u.numerical_value_in (one);
+      return mouth + shift (along (ahead, body * uv)) +
+             shift (along (side,
+                           0.10f * body * wriggle_q.numerical_value_in (one) *
+                             std::pow (uv, 1.6f)));
     };
     // Its section's half height and half width, blunt at the nose and
     // narrowing to the tail's root.
-    const auto girth = [&] (float u) {
-      const float swell =
-        std::sqrt (std::max (u, 0.0f)) * std::pow (1.0f - u, 0.6f) / 0.469f;
-      return 0.14f + 0.86f * swell * (1.0f - 0.1f * u);
+    const auto girth = [&] (proportion_t u) {
+      const float uv = u.numerical_value_in (one);
+      const scale_factor_t swell = (std::sqrt (std::max (uv, 0.0f)) *
+                                    std::pow (1.0f - uv, 0.6f) / 0.469f) *
+                                   scale_factor[one];
+      return (0.14f +
+              0.86f * swell.numerical_value_in (one) * (1.0f - 0.1f * uv)) *
+             scale_factor[one];
     };
     constexpr int rings = 10;
     constexpr int sides = 10;
-    const auto colour_at = [&] (float u, radians_t a, const direction_t& n) {
-      const float upness = dot (n, back).numerical_value_in (one);
+    const auto colour_at = [&] (proportion_t u,
+                                radians_t a,
+                                const direction_t& n) {
+      const float uv = u.numerical_value_in (one);
+      const scale_factor_t upness =
+        dot (n, back).numerical_value_in (one) * scale_factor[one];
+      const proportion_t back_mix =
+        band (-0.35f * scale_factor[one], 0.45f * scale_factor[one], upness);
       DisplayColor c =
-        blend (look.belly, look.back, smoothstep (-0.35f, 0.45f, upness));
-      if (look.bars && upness > -0.2f && libm::sin (u * pi * 11.0f) > 0.45f &&
-          u > 0.15f && u < 0.9f)
-        c = blend (c, DisplayColor (0.08f, 0.10f, 0.05f), 0.6f);
-      if ((look.spots || look.pale_spots) && u > 0.12f && upness > -0.3f) {
+        mix_display (look.belly,
+                     look.back,
+                     back_mix.numerical_value_in (one) * blend_weight[one]);
+      if (look.bars && upness > -0.2f * scale_factor[one] &&
+          libm::sin (uv * pi * 11.0f) > 0.45f && uv > 0.15f && uv < 0.9f)
+        c = mix_display (
+          c, DisplayColor (0.08f, 0.10f, 0.05f), 0.6f * blend_weight[one]);
+      if ((look.spots || look.pale_spots) && uv > 0.12f &&
+          upness > -0.3f * scale_factor[one]) {
         const auto cell =
-          static_cast<std::uint32_t> (u * 23.0f) * 31U +
+          static_cast<std::uint32_t> (uv * 23.0f) * 31U +
           static_cast<std::uint32_t> (radians_value ((a + pi) * 3.0f));
         if (hash_lane (fish.seed + cell, 7) < 0.28f)
-          c = blend (c,
-                     look.pale_spots ? DisplayColor (0.85f, 0.82f, 0.62f)
-                                     : DisplayColor (0.10f, 0.07f, 0.05f),
-                     0.55f);
+          c = mix_display (c,
+                           look.pale_spots ? DisplayColor (0.85f, 0.82f, 0.62f)
+                                           : DisplayColor (0.10f, 0.07f, 0.05f),
+                           0.55f * blend_weight[one]);
       }
       return cook (c, cooked);
     };
-    const auto ring_point = [&] (float u, radians_t a, direction_t& normal) {
-      const float g = girth (u);
-      const float c = libm::cos (a), s = libm::sin (a);
-      normal = unit_or (side * (c / width_m) + back * (s / depth_m) -
-                          ahead * (0.6f * (0.5f - u)),
-                        back);
-      return spine (u) + shift (along (side, c * width * g)) +
-             shift (along (back, s * depth * g));
+    const auto ring_point = [&] (proportion_t u,
+                                 radians_t a,
+                                 direction_t& normal) {
+      const scale_factor_t g = girth (u);
+      const scale_factor_t c = libm::cos (a) * scale_factor[one];
+      const scale_factor_t s = libm::sin (a) * scale_factor[one];
+      normal =
+        unit_or (side * (c.numerical_value_in (one) / meters_value (width)) +
+                   back * (s.numerical_value_in (one) / meters_value (depth)) -
+                   ahead * (0.6f * (0.5f - u.numerical_value_in (one))),
+                 back);
+      return spine (u) +
+             shift (along (side,
+                           c.numerical_value_in (one) * width *
+                             g.numerical_value_in (one))) +
+             shift (along (back,
+                           s.numerical_value_in (one) * depth *
+                             g.numerical_value_in (one)));
     };
     for (int r = 0; r < rings; ++r) {
-      const float u0 = static_cast<float> (r) / rings;
-      const float u1 = static_cast<float> (r + 1) / rings;
+      const proportion_t u0 = static_cast<float> (r) / rings * proportion[one];
+      const proportion_t u1 =
+        static_cast<float> (r + 1) / rings * proportion[one];
       for (int s = 0; s < sides; ++s) {
         const radians_t a0 = tau * s / sides;
         const radians_t a1 = tau * (s + 1) / sides;
@@ -716,7 +755,7 @@ namespace moppe::game {
         const position_t p11 = ring_point (u1, a1, n11);
         const auto put = [&] (const position_t& p,
                               const direction_t& n,
-                              float u,
+                              proportion_t u,
                               radians_t a) {
           dl.color (colour_at (u, a, n));
           dl.normal (n);
@@ -739,8 +778,9 @@ namespace moppe::game {
         dl.vertex (b);
         dl.vertex (c);
       };
-    const position_t root = spine (1.0f);
-    const direction_t tail_along = unit_or (spine (1.0f) - spine (0.9f), ahead);
+    const position_t root = spine (1.0f * proportion[one]);
+    const direction_t tail_along = unit_or (
+      spine (1.0f * proportion[one]) - spine (0.9f * proportion[one]), ahead);
     const meters_t tail = 0.30f * body;
     const position_t fork = root + shift (along (tail_along, tail * 0.7f));
     fin (root,
@@ -751,35 +791,36 @@ namespace moppe::game {
          fork,
          root + shift (along (tail_along, tail)) -
            shift (along (back, 0.55f * depth)));
-    const float sail = look.sail ? 1.0f : 0.45f;
-    fin (spine (0.35f) + shift (along (back, 0.45f * depth)),
-         spine (0.40f) + shift (along (back, depth * (0.5f + 0.5f * sail))),
-         spine (look.sail ? 0.70f : 0.62f) +
+    const scale_factor_t sail = (look.sail ? 1.0f : 0.45f) * scale_factor[one];
+    fin (spine (0.35f * proportion[one]) + shift (along (back, 0.45f * depth)),
+         spine (0.40f * proportion[one]) +
+           shift (along (
+             back, depth * (0.5f + 0.5f * sail.numerical_value_in (one)))),
+         spine ((look.sail ? 0.70f : 0.62f) * proportion[one]) +
            shift (along (back, 0.40f * depth)));
     // Pectorals by the gills.
-    const auto aside = [&] (const direction_t& way, meters_t by, float more) {
-      return shift (along (way, by) * more);
-    };
-    fin (spine (0.22f) + aside (side, width, 0.8f) -
-           shift (along (back * 0.1f, depth)),
-         spine (0.36f) + aside (side, width, 1.9f) -
-           shift (along (back * 0.35f, depth)),
-         spine (0.30f) + aside (side, width, 0.8f) -
-           shift (along (back * 0.3f, depth)));
-    fin (spine (0.22f) - aside (side, width, 0.8f) -
-           shift (along (back * 0.1f, depth)),
-         spine (0.36f) - aside (side, width, 1.9f) -
-           shift (along (back * 0.35f, depth)),
-         spine (0.30f) - aside (side, width, 0.8f) -
-           shift (along (back * 0.3f, depth)));
+    const auto aside =
+      [&] (const direction_t& way, meters_t by, scale_factor_t more) {
+        return shift (along (way, by) * more.numerical_value_in (one));
+      };
+    for (const int hand : { 1, -1 }) {
+      const scale_factor_t sign = static_cast<float> (hand) * scale_factor[one];
+      fin (spine (0.22f * proportion[one]) + aside (side, width, 0.8f * sign) -
+             shift (along (back * 0.1f, depth)),
+           spine (0.36f * proportion[one]) + aside (side, width, 1.9f * sign) -
+             shift (along (back * 0.35f, depth)),
+           spine (0.30f * proportion[one]) + aside (side, width, 0.8f * sign) -
+             shift (along (back * 0.3f, depth)));
+    }
     // An eye each side.
     dl.color (0.04f, 0.04f, 0.04f);
-    for (const float hand : { 1.0f, -1.0f }) {
-      const position_t eye = spine (0.09f) +
-                             shift (along (side, hand * width * 0.75f)) +
+    for (const int hand : { 1, -1 }) {
+      const float sign = static_cast<float> (hand);
+      const position_t eye = spine (0.09f * proportion[one]) +
+                             shift (along (side, sign * width * 0.75f)) +
                              shift (along (back, 0.22f * depth));
       const meters_t e = 0.10f * depth + 0.004f * u::m;
-      dl.normal (side * hand);
+      dl.normal (side * sign);
       dl.vertex (eye + shift (along (back, e)));
       dl.vertex (eye + shift (along (ahead, e)));
       dl.vertex (eye - shift (along (back, e)));
