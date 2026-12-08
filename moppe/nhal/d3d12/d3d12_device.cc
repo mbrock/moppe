@@ -724,7 +724,8 @@ namespace moppe::nhal {
       }
 
       void resize_surface (std::uint32_t width, std::uint32_t height) override {
-        if (!m_swapchain || (width == m_width && height == m_height))
+        if (!m_swapchain || width == 0 || height == 0 ||
+            (width == m_width && height == m_height))
           return;
         wait_idle ();
         for (Texture t : m_backbuffers) {

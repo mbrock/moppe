@@ -447,7 +447,7 @@ namespace moppe::nhal {
                  : 0;
       }
       void resize_surface (std::uint32_t width, std::uint32_t height) override {
-        if (m_layer)
+        if (m_layer && width > 0 && height > 0)
           m_layer.drawableSize = CGSizeMake (width, height);
       }
 

@@ -470,6 +470,8 @@ namespace moppe::platform {
           display_changed ();
           break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+          if (event.window.data1 <= 0 || event.window.data2 <= 0)
+            break;
           m_device->resize_surface (
             std::uint32_t (std::lround (event.window.data1 * m_oversample)),
             std::uint32_t (std::lround (event.window.data2 * m_oversample)));
@@ -529,6 +531,9 @@ namespace moppe::platform {
         case SDL_EVENT_MOUSE_BUTTON_UP: {
           const bool down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
           const Uint8 pressed = event.button.button;
+          if (pressed != SDL_BUTTON_LEFT && pressed != SDL_BUTTON_RIGHT &&
+              pressed != SDL_BUTTON_MIDDLE)
+            break;
           const PointerButton button =
             pressed == SDL_BUTTON_RIGHT    ? PointerButton::Secondary
             : pressed == SDL_BUTTON_MIDDLE ? PointerButton::Middle
