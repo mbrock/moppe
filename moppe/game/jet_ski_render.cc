@@ -19,24 +19,27 @@ namespace moppe::game {
       };
 
       const JetSkiMeshes& jet_ski_meshes (render::Renderer& r) {
-        static const JetSkiMeshes meshes = [&r] {
-          JetSkiMeshes m;
-          m.hull = model_mesh::bake (r, jet_ski_model::hull);
-          m.bars = model_mesh::bake (r, jet_ski_model::bars);
-          m.nozzle = model_mesh::bake (r, jet_ski_model::nozzle);
-          return m;
-        }();
-        return meshes;
+        return model_mesh::styled_cache<JetSkiMeshes> (
+          model_mesh::active_vehicle_style (),
+          [&r] (const VehiclePaint* style) {
+            return JetSkiMeshes {
+              .hull = model_mesh::bake_body (r, jet_ski_model::hull, style),
+              .bars = model_mesh::bake (r, jet_ski_model::bars),
+              .nozzle = model_mesh::bake (r, jet_ski_model::nozzle),
+            };
+          });
       }
 
       // The bars turn about the column, which leans back toward the
       // rider, a little further than the nozzle swings: to the right
       // for a turn to the right.
       Mat4 bars_frame (const JetSkiPose& ski, const Mat4& frame) {
-        const Vec3 axis =
-          normalized (jet_ski_model::column_top - jet_ski_model::column);
-        return frame * Mat4::translation (jet_ski_model::column) *
-               Mat4::rotation (-1.3f * ski.steer, axis);
+        const displacement_t column = displacement (jet_ski_model::column);
+        const displacement_t column_top =
+          displacement (jet_ski_model::column_top);
+        const direction_t axis = direction_of (column_top - column);
+        return frame * Mat4::translation (displacement_value (column)) *
+               Mat4::rotation (-1.3f * ski.steer, direction_value (axis));
       }
 
       // The rider astride the saddle, a hand on each grip and a foot in
@@ -45,45 +48,63 @@ namespace moppe::game {
       AvatarSkeleton pose_jet_ski_rider (const JetSkiPose& ski,
                                          const Mat4& frame,
                                          const Mat4& bars) {
-        const Vec3 hull_up =
-          normalized (frame.transform_vector (Vec3 (0, 1, 0)));
-        const Vec3 facing =
-          normalized (frame.transform_vector (Vec3 (0, 0, 1)));
-        const Vec3 hull_left = normalized (cross (hull_up, facing));
+        const direction_t hull_up =
+          unit_direction (normalized (frame.transform_vector (Vec3 (0, 1, 0))));
+        const direction_t facing =
+          unit_direction (normalized (frame.transform_vector (Vec3 (0, 0, 1))));
+        const direction_t hull_left = unit_direction (normalized (
+          cross (direction_value (hull_up), direction_value (facing))));
         // Leaning to the right carries the head to starboard.
         const radians_t lean = 0.6f * ski.lean;
-        const Vec3 up =
-          normalized (hull_up * std::cos (radians_value (lean)) -
-                      hull_left * std::sin (radians_value (lean)));
-        const Vec3 left = normalized (cross (up, facing));
-        const Vec3 foot[2] = { jet_ski_model::foot_right,
-                               jet_ski_model::foot_left };
-        const Vec3 grip[2] = { jet_ski_model::grip_right,
-                               jet_ski_model::grip_left };
+        const direction_t up = unit_direction (
+          normalized (direction_value (hull_up) * libm::cos (lean) -
+                      direction_value (hull_left) * libm::sin (lean)));
+        const direction_t left = unit_direction (
+          normalized (cross (direction_value (up), direction_value (facing))));
+        const displacement_t foot[2] = {
+          displacement (jet_ski_model::foot_right),
+          displacement (jet_ski_model::foot_left),
+        };
+        const displacement_t grip[2] = {
+          displacement (jet_ski_model::grip_right),
+          displacement (jet_ski_model::grip_left),
+        };
+        const displacement_t column = displacement (jet_ski_model::column);
+        const displacement_t seat = displacement (jet_ski_model::seat);
 
         HoldPose hold;
-        hold.facing = unit_direction (facing);
-        hold.up = unit_direction (up);
-        position_value (hold.pelvis) =
-          frame.transform_point (jet_ski_model::seat) + hull_up * 0.09f;
+        hold.facing = facing;
+        hold.up = up;
+        hold.pelvis =
+          position (frame.transform_point (displacement_value (seat))) +
+          quantity_cast<isq::position_vector> (along (hull_up, 0.09f * u::m));
         hold.lean = 0.40f * u::rad;
         // Looking where the turn goes.
-        hold.gaze = normalized (facing + hull_up * 0.04f -
-                                hull_left * radians_value (0.6f * ski.steer));
-        hold.head_up = hull_up;
-        hold.sole = unit_direction (facing);
-        hold.instep = unit_direction (hull_up);
+        hold.gaze = normalized (
+          direction_value (facing) + direction_value (hull_up) * 0.04f -
+          direction_value (hull_left) * radians_value (0.6f * ski.steer));
+        hold.head_up = direction_value (hull_up);
+        hold.sole = facing;
+        hold.instep = hull_up;
         for (int i = 0; i < 2; ++i) {
-          const float side = i == 0 ? -1.0f : 1.0f;
-          const Vec3 hand =
-            bars.transform_point (grip[i] - jet_ski_model::column);
-          const Vec3 shoulder = position_value (held_shoulder (hold, i));
-          hold.wrist[i] =
-            position (hand - normalized (hand - shoulder) * 0.07f);
-          hold.elbow_pole[i] = left * side - up * 0.5f - facing * 0.2f;
+          const scale_factor_t side =
+            (i == 0 ? -1.0f : 1.0f) * scale_factor[one];
+          const position_t hand = position (
+            bars.transform_point (displacement_value (grip[i] - column)));
+          const position_t shoulder = held_shoulder (hold, i);
+          const direction_t reach = direction_of (hand - shoulder);
+          hold.wrist[i] = hand - quantity_cast<isq::position_vector> (
+                                   along (reach, 0.07f * u::m));
+          hold.elbow_pole[i] =
+            direction_value (left) * side.numerical_value_in (one) -
+            direction_value (up) * 0.5f - direction_value (facing) * 0.2f;
           hold.ankle[i] =
-            position (frame.transform_point (foot[i]) + hull_up * 0.085f);
-          hold.knee_pole[i] = up + facing * 0.7f + left * (side * 0.55f);
+            position (frame.transform_point (displacement_value (foot[i]))) +
+            quantity_cast<isq::position_vector> (
+              along (hull_up, 0.085f * u::m));
+          hold.knee_pole[i] =
+            direction_value (up) + direction_value (facing) * 0.7f +
+            direction_value (left) * (side.numerical_value_in (one) * 0.55f);
         }
         return pose_holding (hold);
       }
@@ -93,43 +114,58 @@ namespace moppe::game {
       // further aft, and hands at the rider's waist.
       AvatarSkeleton pose_jet_ski_pillion (const JetSkiPose& ski,
                                            const Mat4& frame) {
-        const Vec3 hull_up =
-          normalized (frame.transform_vector (Vec3 (0, 1, 0)));
-        const Vec3 facing =
-          normalized (frame.transform_vector (Vec3 (0, 0, 1)));
-        const Vec3 hull_left = normalized (cross (hull_up, facing));
+        const direction_t hull_up =
+          unit_direction (normalized (frame.transform_vector (Vec3 (0, 1, 0))));
+        const direction_t facing =
+          unit_direction (normalized (frame.transform_vector (Vec3 (0, 0, 1))));
+        const direction_t hull_left = unit_direction (normalized (
+          cross (direction_value (hull_up), direction_value (facing))));
         const radians_t lean = 0.5f * ski.lean;
-        const Vec3 up =
-          normalized (hull_up * std::cos (radians_value (lean)) -
-                      hull_left * std::sin (radians_value (lean)));
-        const Vec3 left = normalized (cross (up, facing));
+        const direction_t up = unit_direction (
+          normalized (direction_value (hull_up) * libm::cos (lean) -
+                      direction_value (hull_left) * libm::sin (lean)));
+        const direction_t left = unit_direction (
+          normalized (cross (direction_value (up), direction_value (facing))));
         // How far aft of the rider, in the model's frame.
         const displacement_t behind = displacement (Vec3 (0.0f, 0.03f, -0.5f));
-        const Vec3 foot[2] = {
-          jet_ski_model::foot_right + displacement_value (behind),
-          jet_ski_model::foot_left + displacement_value (behind)
+        const displacement_t seat = displacement (jet_ski_model::seat);
+        const displacement_t foot[2] = {
+          displacement (jet_ski_model::foot_right) + behind,
+          displacement (jet_ski_model::foot_left) + behind,
         };
 
         HoldPose hold;
-        hold.facing = unit_direction (facing);
-        hold.up = unit_direction (up);
+        hold.facing = facing;
+        hold.up = up;
         hold.pelvis =
-          position (frame.transform_point (jet_ski_model::seat +
-                                           displacement_value (behind)) +
-                    hull_up * 0.09f);
+          position (
+            frame.transform_point (displacement_value (seat + behind))) +
+          quantity_cast<isq::position_vector> (along (hull_up, 0.09f * u::m));
         hold.lean = 0.25f * u::rad;
-        hold.gaze = normalized (facing + hull_up * 0.08f);
-        hold.head_up = hull_up;
-        hold.sole = unit_direction (facing);
-        hold.instep = unit_direction (hull_up);
+        hold.gaze = normalized (direction_value (facing) +
+                                direction_value (hull_up) * 0.08f);
+        hold.head_up = direction_value (hull_up);
+        hold.sole = facing;
+        hold.instep = hull_up;
         for (int i = 0; i < 2; ++i) {
-          const float side = i == 0 ? -1.0f : 1.0f;
-          hold.wrist[i] = position (frame.transform_point (
-            jet_ski_model::seat + Vec3 (side * 0.17f, 0.30f, -0.05f)));
-          hold.elbow_pole[i] = left * side - up * 0.5f;
+          const scale_factor_t side =
+            (i == 0 ? -1.0f : 1.0f) * scale_factor[one];
+          const displacement_t hand_offset =
+            displacement ((side.numerical_value_in (one) * 0.17f) * u::m,
+                          0.30f * u::m,
+                          -0.05f * u::m);
+          hold.wrist[i] = position (
+            frame.transform_point (displacement_value (seat + hand_offset)));
+          hold.elbow_pole[i] =
+            direction_value (left) * side.numerical_value_in (one) -
+            direction_value (up) * 0.5f;
           hold.ankle[i] =
-            position (frame.transform_point (foot[i]) + hull_up * 0.085f);
-          hold.knee_pole[i] = up + facing * 0.7f + left * (side * 0.55f);
+            position (frame.transform_point (displacement_value (foot[i]))) +
+            quantity_cast<isq::position_vector> (
+              along (hull_up, 0.085f * u::m));
+          hold.knee_pole[i] =
+            direction_value (up) + direction_value (facing) * 0.7f +
+            direction_value (left) * (side.numerical_value_in (one) * 0.55f);
         }
         return pose_holding (hold);
       }
@@ -161,8 +197,9 @@ namespace moppe::game {
     r.draw_mesh (*meshes.bars, bars, motion_base + 2);
     // The nozzle swings about its pivot's up: its mouth to starboard to
     // turn the bow to the right.
+    const displacement_t jet = displacement (jet_ski_model::jet);
     r.draw_mesh (*meshes.nozzle,
-                 frame * Mat4::translation (jet_ski_model::jet) *
+                 frame * Mat4::translation (displacement_value (jet)) *
                    Mat4::rotation (ski.steer, Vec3 (0, 1, 0)),
                  motion_base + 3);
   }

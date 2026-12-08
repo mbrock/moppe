@@ -23,14 +23,15 @@ namespace moppe::game {
       };
 
       const BoatMeshes& boat_meshes (render::Renderer& r) {
-        static const BoatMeshes meshes = [&r] {
-          BoatMeshes m;
-          m.hull = model_mesh::bake (r, boat_model::hull);
-          m.longtail = model_mesh::bake (r, boat_model::longtail);
-          m.propeller = model_mesh::bake (r, boat_model::propeller);
-          return m;
-        }();
-        return meshes;
+        return model_mesh::styled_cache<BoatMeshes> (
+          model_mesh::active_vehicle_style (),
+          [&r] (const VehiclePaint* style) {
+            return BoatMeshes {
+              .hull = model_mesh::bake_body (r, boat_model::hull, style),
+              .longtail = model_mesh::bake (r, boat_model::longtail),
+              .propeller = model_mesh::bake (r, boat_model::propeller),
+            };
+          });
       }
 
       // The long-tail's frame about its pivot: swung about the boat's up
