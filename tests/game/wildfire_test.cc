@@ -842,3 +842,46 @@ MOPPE_TEST (renderer_cached_texture_shares_per_renderer_and_releases) {
   }
   MOPPE_CHECK (live == 0);
 }
+
+MOPPE_TEST (wildfire_spreads_downwind_farther_than_upwind) {
+  DryForestFixture fix;
+  WildfireSystem fire;
+  const direction_t wind = fire.wind_direction (0.0f * u::s);
+  const Vec3 wv = direction_value (wind);
+  const position_t origin = position (Vec3 (100.0f, 80.0f, 100.0f));
+  const position_t downwind = position (position_value (origin) + wv * 11.0f);
+  const position_t upwind = position (position_value (origin) - wv * 11.0f);
+
+  std::vector<mov::Trunk> trees;
+  for (const position_t& root : { origin, downwind, upwind })
+    trees.push_back ({
+      .root = root,
+      .axis = unit_direction (Vec3 (0, 1, 0)),
+      .height = 16.0f * u::m,
+      .radius = 0.25f * u::m,
+      .clear = 3.5f * u::m,
+    });
+  const plan_extent_t period =
+    plan_extent (fix.generated.surface ().domain ().period_x (),
+                 fix.generated.surface ().domain ().period_z ());
+  fix.trunks.set_trunks (std::move (trees), period);
+
+  const WorldGround g = fix.ground ();
+  MOPPE_CHECK (fire.ignite_near (g, fix.trunks, origin, 2.0f * u::m, 1) == 1);
+  // Step long enough for the source tree to reach full intensity and trigger
+  // spread checks while wind stays along `wind_direction(0)`.
+  for (int i = 0; i < 20; ++i)
+    fire.step (0.5f * u::s, 0.0f * u::s, g, fix.trunks);
+
+  MOPPE_CHECK (fire.active_count () == 2);
+  bool downwind_lit = false;
+  bool upwind_lit = false;
+  for (const BurningTree& t : fire.trees ()) {
+    if (length (plan (t.root) - plan (downwind)) < 0.5f * u::m)
+      downwind_lit = true;
+    if (length (plan (t.root) - plan (upwind)) < 0.5f * u::m)
+      upwind_lit = true;
+  }
+  MOPPE_CHECK (downwind_lit);
+  MOPPE_CHECK (!upwind_lit);
+}

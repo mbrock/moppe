@@ -593,7 +593,7 @@ namespace moppe::game {
               already_tracked (cand.root, period))
             continue;
           const plan_displacement_t offset =
-            terrain::torus_offset (plan (cand.root), plan (src.root), period);
+            terrain::torus_offset (plan (src.root), plan (cand.root), period);
           const meters_t dist = length (offset);
           if (dist < 2.2f * u::m || dist > 15.0f * u::m)
             continue;
