@@ -29,7 +29,7 @@ namespace moppe {
         constexpr proportion_t boost_emergency_level = 0.18f * proportion[one];
 
         constexpr per_second_t steering_smoothing = 18.0f / u::s;
-        constexpr radians_t full_turn = 2.0f * 3.14159265f * u::rad;
+        constexpr radians_t full_turn = PI2 * u::rad;
 
         // Keeps an angle in [0, 2pi).
         radians_t wrapped (radians_t angle) {
@@ -54,12 +54,19 @@ namespace moppe {
       params.power = power;
       params.mass = mass;
       params.rig = rig;
-      Vec3 at = position_value (position);
-      at[1] = ground_height (surface, at[0], at[2]) +
-              meters_value (rig.ride_height ());
+      const position_t at =
+        at_height (plan (position),
+                   ground_height (surface,
+                                  meters_value (x_of (position)),
+                                  meters_value (z_of (position))) *
+                       u::m +
+                     rig.ride_height ());
       m_rigid = std::make_unique<RigidBike> (
-        surface, params, at, Vec3 (sin (orientation), 0.0f, cos (orientation)));
-      m_fall_top = static_cast<float> (at[1]) * u::m;
+        surface,
+        params,
+        position_value (at),
+        Vec3 (sin (orientation), 0.0f, cos (orientation)));
+      m_fall_top = y_of (at);
     }
 
     Vehicle::~Vehicle () = default;
@@ -210,17 +217,21 @@ namespace moppe {
                           smoothing_alpha (vehicle_rig::steering_smoothing, h));
       update_jets (h, m_rigid->grounded ());
 
-      Vec3 ahead = m_rigid->forward ();
-      ahead[1] = 0.0f;
-      ahead = length2 (ahead) > 1e-6f ? normalized (ahead) : Vec3 (0, 0, 1);
+      const direction_t ahead = [&] {
+        Vec3 raw = m_rigid->forward ();
+        raw[1] = 0.0f;
+        return unit_direction (length2 (raw) > 1e-6f ? normalized (raw)
+                                                     : Vec3 (0, 0, 1));
+      }();
       const radians_t tilt = vehicle_rig::boost_max_tilt *
                              abs (m_boost_drive).numerical_value_in (one);
       const control_signal_t drive_sign =
         (m_boost_drive < control_signal_t {} ? -1.0f : 1.0f) *
         control_signal[one];
-      const direction_t boost_direction = unit_direction (
-        Vec3 (0, cos (tilt), 0) +
-        ahead * (drive_sign * sin (tilt)).numerical_value_in (one));
+      const direction_t boost_direction =
+        unit_direction (Vec3 (0, cos (tilt), 0) +
+                        direction_value (ahead) *
+                          (drive_sign * sin (tilt)).numerical_value_in (one));
 
       RigidBikeControls controls;
       controls.throttle = m_thrust;
@@ -247,16 +258,20 @@ namespace moppe {
         m_water_level,
         m_rigid->rig ().ride_height ());
 
-      const Vec3 before = m_rigid->velocity ();
+      const velocity_t before = moppe::velocity (m_rigid->velocity ());
       m_rigid->step (controls, h);
-      const Vec3 at = m_rigid->reference_position ();
-      const meters_t height = static_cast<float> (at[1]) * u::m;
+      const position_t at = moppe::position (m_rigid->reference_position ());
+      const meters_t height = y_of (at);
 
       if (m_rigid->grounded ()) {
         if (m_airborne_time > 0.25f * u::s) {
-          const Vec3 n = ground_normal (m_map, at[0], at[2]);
-          m_impact = std::max (m_impact,
-                               std::max (0.0f, -dot (before, n)) * u::m / u::s);
+          const direction_t n = unit_direction (ground_normal (
+            m_map, meters_value (x_of (at)), meters_value (z_of (at))));
+          m_impact = std::max (
+            m_impact,
+            std::max (0.0f,
+                      -dot (velocity_value (before), direction_value (n))) *
+              u::m / u::s);
           // Boost-assisted landings are partly forgiven: the jets flare
           // on touchdown, or so the story goes.
           if (m_boost_flight)

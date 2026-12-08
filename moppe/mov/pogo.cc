@@ -49,8 +49,7 @@ namespace moppe::mov {
       }
 
       velocity_t horizontal (const velocity_t& v) {
-        const Vec3 raw = velocity_value (v);
-        return moppe::velocity (Vec3 (raw[0], 0.0f, raw[2]));
+        return moppe::velocity (x_of (v), 0.0f * (u::m / u::s), z_of (v));
       }
 
       velocity_t
@@ -211,38 +210,46 @@ namespace moppe::mov {
         direction_value (s.heading), Vec3 (0.0f, 1.0f, 0.0f), rate * dt));
     }
 
-    const Vec3& ahead = direction_value (s.heading);
-    const Vec3 right (ahead[2], 0.0f, -ahead[0]);
-    const Vec3 stick = ahead * m_drive.numerical_value_in (one) -
-                       right * m_strafe.numerical_value_in (one);
+    const direction_t ahead = s.heading;
+    const direction_t right = unit_direction (
+      Vec3 (direction_value (ahead)[2], 0.0f, -direction_value (ahead)[0]));
+    const displacement_t stick =
+      along (ahead, m_drive.numerical_value_in (one) * u::m) -
+      along (right, m_strafe.numerical_value_in (one) * u::m);
     const proportion_t input_mag =
-      std::min (1.0f, length (stick)) * proportion[one];
-    const float charge_val = s.charge.numerical_value_in (one);
-    const speed_t top_speed =
-      cruise_speed + (super_speed - cruise_speed) * charge_val;
+      std::min (1.0f, meters_value (stick.magnitude ())) * proportion[one];
+    const proportion_t charge = s.charge;
+    const speed_t top_speed = cruise_speed + (super_speed - cruise_speed) *
+                                               charge.numerical_value_in (one);
     velocity_t wish = moppe::velocity (Vec3 ());
-    if (input_mag > 0.01f * proportion[one])
+    if (input_mag > 0.01f * proportion[one]) {
+      const direction_t wish_dir = direction_of (stick);
       wish = moppe::velocity (
-        normalized (stick) *
+        direction_value (wish_dir) *
         (input_mag.numerical_value_in (one) * speed_value (top_speed)));
+    }
 
     if (s.compressing) {
       // Planted on the ground: squish the coil spring smoothly down to full
       // compression, then release with a crisp BOING!
       s.compress_time += dt;
-      const float phase = std::clamp (
-        (s.compress_time / std::max (s.compress_duration, 0.04f * u::s))
-          .numerical_value_in (one),
-        0.0f,
-        1.0f);
+      const proportion_t phase =
+        std::clamp (
+          (s.compress_time / std::max (s.compress_duration, 0.04f * u::s))
+            .numerical_value_in (one),
+          0.0f,
+          1.0f) *
+        proportion[one];
       // Asymmetric spring curve: compresses quickly, lingers a tiny beat at
       // bottom dead centre, then snaps upward.
-      const float depth =
-        std::clamp (0.35f + 0.65f * (speed_value (s.stored_launch) /
-                                     speed_value (pumped_hop_speed)),
+      const proportion_t depth =
+        std::clamp (0.35f + 0.65f * (s.stored_launch / pumped_hop_speed)
+                                      .numerical_value_in (one),
                     0.35f,
-                    1.0f);
-      s.compression = std::sin (phase * PI) * depth * proportion[one];
+                    1.0f) *
+        proportion[one];
+      s.compression =
+        libm::sin (phase.numerical_value_in (one) * PI * u::rad) * depth;
 
       // Slight horizontal carry while the tip pivots on the ground.
       const velocity_t pivot_drift =
@@ -253,7 +260,7 @@ namespace moppe::mov {
       slide (s.position, s.velocity * dt, surface, obstacles);
       const Support sup = probe (s.position, 0.35f * u::m, surface, obstacles);
       if (sup.found) {
-        position_value (s.position)[1] = meters_value (sup.height);
+        s.position = at_height (plan (s.position), sup.height);
         s.ground_normal = sup.normal;
       }
 
@@ -262,22 +269,24 @@ namespace moppe::mov {
         0.38f * m_drive.numerical_value_in (one) * u::rad;
       const radians_t target_roll =
         -0.30f * m_strafe.numerical_value_in (one) * u::rad;
-      const float ease =
-        smoothing_alpha (16.0f / u::s, dt).numerical_value_in (one);
-      s.pitch += (target_pitch - s.pitch) * ease;
-      s.roll += (target_roll - s.roll) * ease;
+      const blend_weight_t ease = smoothing_alpha (16.0f / u::s, dt);
+      s.pitch += (target_pitch - s.pitch) * ease.numerical_value_in (one);
+      s.roll += (target_roll - s.roll) * ease.numerical_value_in (one);
 
-      if (phase >= 1.0f) {
+      if (phase >= 1.0f * proportion[one]) {
         // BOING! Launch upward + forward along input & slope.
         if (m_pump)
-          s.charge = std::min (1.0f, charge_val + 0.36f) * proportion[one];
+          s.charge =
+            std::min (1.0f * proportion[one], charge + 0.36f * proportion[one]);
         else
-          s.charge = std::max (0.0f, charge_val - 0.32f) * proportion[one];
+          s.charge =
+            std::max (0.0f * proportion[one], charge - 0.32f * proportion[one]);
 
-        const float next_charge = s.charge.numerical_value_in (one);
+        const proportion_t next_charge = s.charge;
         const speed_t base_launch =
-          m_pump ? (travel_hop_speed + (pumped_hop_speed - travel_hop_speed) *
-                                         (0.35f + 0.65f * next_charge))
+          m_pump ? (travel_hop_speed +
+                    (pumped_hop_speed - travel_hop_speed) *
+                      (0.35f + 0.65f * next_charge.numerical_value_in (one)))
           : input_mag > 0.08f * proportion[one]
             ? (idle_hop_speed + (travel_hop_speed - idle_hop_speed) *
                                   input_mag.numerical_value_in (one))
@@ -294,14 +303,15 @@ namespace moppe::mov {
             : carried * 0.45f;
         // On a steep slope, reflect a bit of the bounce along the slope normal
         // so you can boing off hillsides comically.
-        const Vec3& n = direction_value (s.ground_normal);
-        const Vec3 slope_kick (n[0], 0.0f, n[2]);
-        launch_horiz +=
-          moppe::velocity (slope_kick * (0.22f * speed_value (launch_up)));
+        const displacement_t slope_kick =
+          displacement (direction_value (s.ground_normal)[0] * u::m,
+                        0.0f * u::m,
+                        direction_value (s.ground_normal)[2] * u::m);
+        launch_horiz += moppe::velocity (displacement_value (slope_kick) *
+                                         (0.22f * speed_value (launch_up)));
 
-        s.velocity = moppe::velocity (Vec3 (velocity_value (launch_horiz)[0],
-                                            speed_value (launch_up),
-                                            velocity_value (launch_horiz)[2]));
+        s.velocity =
+          moppe::velocity (x_of (launch_horiz), launch_up, z_of (launch_horiz));
         s.compressing = false;
         s.compression = 0.0f * proportion[one];
         s.airborne_time = 0.0f * u::s;
@@ -331,37 +341,39 @@ namespace moppe::mov {
         approach (flat, moppe::velocity (Vec3 ()), air_drag_accel * dt);
     }
 
-    const float vy =
-      velocity_value (s.velocity)[1] - speed_value (gravity * dt);
-    s.velocity = moppe::velocity (
-      Vec3 (velocity_value (next_flat)[0], vy, velocity_value (next_flat)[2]));
+    const speed_t vy = y_of (s.velocity) - gravity * dt;
+    s.velocity = moppe::velocity (x_of (next_flat), vy, z_of (next_flat));
 
     slide (s.position, s.velocity * dt, surface, obstacles);
 
     // Tilt the stick playfully into the arc: leaning forward as it rises and
     // reaching out ahead as it drops toward the next touchdown.
-    const float fwd_speed = dot (velocity_value (next_flat), ahead);
-    const float side_speed = dot (velocity_value (next_flat), right);
+    const speed_t fwd_speed =
+      dot (velocity_value (next_flat), direction_value (ahead)) * (u::m / u::s);
+    const speed_t side_speed =
+      dot (velocity_value (next_flat), direction_value (right)) * (u::m / u::s);
     const radians_t target_pitch =
-      std::clamp (0.022f * fwd_speed - 0.014f * vy, -0.35f, 0.48f) * u::rad;
+      std::clamp (0.022f * speed_value (fwd_speed) - 0.014f * speed_value (vy),
+                  -0.35f,
+                  0.48f) *
+      u::rad;
     const radians_t target_roll =
-      std::clamp (-0.025f * side_speed -
+      std::clamp (-0.025f * speed_value (side_speed) -
                     0.22f * m_strafe.numerical_value_in (one),
                   -0.42f,
                   0.42f) *
       u::rad;
-    const float ease =
-      smoothing_alpha (10.0f / u::s, dt).numerical_value_in (one);
-    s.pitch += (target_pitch - s.pitch) * ease;
-    s.roll += (target_roll - s.roll) * ease;
+    const blend_weight_t ease = smoothing_alpha (10.0f / u::s, dt);
+    s.pitch += (target_pitch - s.pitch) * ease.numerical_value_in (one);
+    s.roll += (target_roll - s.roll) * ease.numerical_value_in (one);
 
     // Check for touchdown once descending.
-    const float climb = velocity_value (s.velocity)[1];
+    const speed_t climb = y_of (s.velocity);
     const meters_t ground = terrain_height (surface, plan (s.position));
     const Support sup = probe (s.position, 0.06f * u::m, surface, obstacles);
     const bool hit_ground = height_of (s.position) <= ground;
     const bool hit_support =
-      climb <= 0.0f && sup.found &&
+      climb <= 0.0f * (u::m / u::s) && sup.found &&
       sup.height >= height_of (s.position) - 0.02f * u::m;
 
     if (hit_ground || hit_support) {
@@ -370,16 +382,15 @@ namespace moppe::mov {
       const direction_t normal =
         hit_support ? sup.normal
                     : terrain_slope_normal (surface, plan (s.position));
-      position_value (s.position)[1] = meters_value (land_y);
+      s.position = at_height (plan (s.position), land_y);
       s.ground_normal = normal;
-      const speed_t fall_speed = std::max (0.0f, -climb) * (u::m / u::s);
+      const speed_t fall_speed = std::max (0.0f * (u::m / u::s), -climb);
 
       // Rebound elasticity: falling onto the giant spring converts almost all
       // impact speed into an even bigger comical rebound (capped safely).
       const speed_t rebound =
         std::min (max_rebound_speed,
-                  (0.92f * speed_value (fall_speed) + (m_pump ? 3.2f : 0.8f)) *
-                    (u::m / u::s));
+                  0.92f * fall_speed + (m_pump ? 3.2f : 0.8f) * (u::m / u::s));
       s.compressing = true;
       s.compress_time = 0.0f * u::s;
       s.compress_duration =
@@ -389,7 +400,8 @@ namespace moppe::mov {
       s.stored_horizontal = horizontal (s.velocity);
       s.just_landed = true;
       s.impact_speed = fall_speed;
-      velocity_value (s.velocity)[1] = 0.0f;
+      s.velocity = moppe::velocity (
+        x_of (s.velocity), 0.0f * (u::m / u::s), z_of (s.velocity));
     }
   }
 
@@ -397,11 +409,10 @@ namespace moppe::mov {
     // Footpegs sit 0.62 m above the rubber tip at rest, dipping by
     // compression * spring_travel; the hiker's eyes sit 1.60 m above the pegs
     // (slightly lower when crouching into the spring).
-    const float c = m_state.compression.numerical_value_in (one);
     const meters_t lift =
-      (0.62f + 1.60f - c * (meters_value (spring_travel) + 0.16f)) * u::m;
-    return m_state.position +
-           quantity_cast<isq::position_vector> (
-             displacement (Vec3 (0.0f, meters_value (lift), 0.0f)));
+      2.22f * u::m - m_state.compression.numerical_value_in (one) *
+                       (spring_travel + 0.16f * u::m);
+    return m_state.position + quantity_cast<isq::position_vector> (
+                                displacement (0.0f * u::m, lift, 0.0f * u::m));
   }
 }

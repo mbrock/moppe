@@ -44,36 +44,41 @@ namespace moppe::mov {
     m_state = State {};
     m_state.position = feet;
     m_state.velocity = inherited_velocity;
-    Vec3 h = direction_value (heading);
-    h[1] = 0.0f;
-    if (length2 (h) < 1e-4f) {
-      const Vec3& v = velocity_value (inherited_velocity);
-      h = Vec3 (v[0], 0.0f, v[2]);
-    }
-    m_state.heading =
-      unit_direction (length2 (h) > 1e-4f ? normalized (h) : Vec3 (0, 0, 1));
+    const auto horizontal = [] (const Vec3& raw) {
+      return Vec3 (raw[0], 0.0f, raw[2]);
+    };
+    const Vec3 h_raw = horizontal (direction_value (heading));
+    const Vec3 chosen = length2 (h_raw) >= 1e-4f
+                          ? h_raw
+                          : horizontal (velocity_value (inherited_velocity));
+    m_state.heading = unit_direction (
+      length2 (chosen) > 1e-4f ? normalized (chosen) : Vec3 (0, 0, 1));
     m_state.opening = 0.05f * proportion[one];
     m_state.airspeed = length (velocity_value (inherited_velocity)) *
                        moppe::airspeed[u::m / u::s];
-    m_state.vertical_speed = float (velocity_value (inherited_velocity)[1]) *
+    m_state.vertical_speed = speed_value (y_of (inherited_velocity)) *
                              rate_of_climb_speed[u::m / u::s];
     m_state.landed = false;
   }
 
   meters_t Parachute::height_above_ground () const {
-    const Vec3& p = position_value (m_state.position);
-    return (p[1] - ground_height (m_surface, p[0], p[2])) * u::m;
+    return y_of (m_state.position) -
+           ground_height (m_surface,
+                          meters_value (x_of (m_state.position)),
+                          meters_value (z_of (m_state.position))) *
+             u::m;
   }
 
   rate_of_climb_t Parachute::ridge_lift (meters_t agl) const {
     namespace pp = parachute_parts;
-    const Vec3 n =
+    const direction_t n = unit_direction (
       normalized (map::ground_normal_at (m_surface, m_state.position)
-                    .numerical_value_in (one));
+                    .numerical_value_in (one)));
     const proportion_t upslope =
-      std::max (0.0f,
-                -(n[0] * direction_value (pp::wind_direction)[0] +
-                  n[2] * direction_value (pp::wind_direction)[2])) *
+      std::max (
+        0.0f,
+        -(direction_value (n)[0] * direction_value (pp::wind_direction)[0] +
+          direction_value (n)[2] * direction_value (pp::wind_direction)[2])) *
       proportion[one];
     const proportion_t height_fade =
       std::clamp (1.0f - (std::max (0.0f * u::m, agl) / pp::ridge_band)
@@ -105,85 +110,108 @@ namespace moppe::mov {
       return true;
 
     // Bloom open smoothly over bloom_time.
-    const float opened =
-      std::min (1.0f,
-                s.opening.numerical_value_in (one) +
-                  (dt / pp::bloom_time).numerical_value_in (one));
-    s.opening = opened * proportion[one];
+    const proportion_t opened =
+      std::min (1.0f * proportion[one],
+                s.opening + (dt / pp::bloom_time).numerical_value_in (one) *
+                              proportion[one]);
+    s.opening = opened;
 
     // Steer heading smoothly with A/D (stronger once canopy is inflated).
-    const float turn = s.turn.numerical_value_in (one);
-    const radians_t yaw_step = -turn * pp::turn_rate * opened * dt;
-    Vec3 h = Quaternion::rotate (
-      direction_value (s.heading), Vec3 (0, 1, 0), yaw_step);
-    h[1] = 0.0f;
-    s.heading =
-      unit_direction (length2 (h) > 1e-6f ? normalized (h) : Vec3 (0, 0, 1));
+    const control_signal_t turn = s.turn;
+    const radians_t yaw_step = -turn.numerical_value_in (one) * pp::turn_rate *
+                               opened.numerical_value_in (one) * dt;
+    s.heading = [&] {
+      Vec3 h = Quaternion::rotate (
+        direction_value (s.heading), Vec3 (0, 1, 0), yaw_step);
+      h[1] = 0.0f;
+      return unit_direction (length2 (h) > 1e-6f ? normalized (h)
+                                                 : Vec3 (0, 0, 1));
+    }();
 
     const meters_t agl = height_above_ground ();
     s.air_mass_lift = ridge_lift (agl);
     const velocity_t air = air_velocity ();
 
     // Desired air-relative velocity under the inflated canopy.
-    const float go = s.speed_control.numerical_value_in (one);
+    const control_signal_t go = s.speed_control;
     speed_t want_fwd = pp::cruise_forward;
     speed_t want_sink = pp::cruise_sink;
     if (s.flare) {
       want_fwd = pp::flare_forward;
       want_sink = pp::flare_sink;
-    } else if (go >= 0.0f) {
-      want_fwd =
-        pp::cruise_forward + (pp::fast_forward - pp::cruise_forward) * go;
-      want_sink = pp::cruise_sink + (pp::fast_sink - pp::cruise_sink) * go;
+    } else if (go >= 0.0f * control_signal[one]) {
+      const proportion_t share = go.numerical_value_in (one) * proportion[one];
+      want_fwd = pp::cruise_forward + (pp::fast_forward - pp::cruise_forward) *
+                                        share.numerical_value_in (one);
+      want_sink = pp::cruise_sink + (pp::fast_sink - pp::cruise_sink) *
+                                      share.numerical_value_in (one);
     } else {
-      want_fwd =
-        pp::cruise_forward + (pp::brake_forward - pp::cruise_forward) * (-go);
-      want_sink =
-        pp::cruise_sink + (pp::flare_sink - pp::cruise_sink) * (-go * 0.65f);
+      const proportion_t share = -go.numerical_value_in (one) * proportion[one];
+      want_fwd = pp::cruise_forward + (pp::brake_forward - pp::cruise_forward) *
+                                        share.numerical_value_in (one);
+      want_sink = pp::cruise_sink + (pp::flare_sink - pp::cruise_sink) *
+                                      (0.65f * share.numerical_value_in (one));
     }
 
-    const Vec3 desired_air_vel =
-      direction_value (s.heading) * speed_value (want_fwd) -
-      Vec3 (0.0f, speed_value (want_sink), 0.0f);
-    const Vec3 desired_world = desired_air_vel + velocity_value (air);
+    const velocity_t desired_air_vel =
+      moppe::velocity (direction_value (s.heading) * speed_value (want_fwd) -
+                       Vec3 (0.0f, speed_value (want_sink), 0.0f));
+    const velocity_t desired_world = desired_air_vel + air;
 
     // Aerodynamic canopy drag pulls inherited freefall velocity onto the
     // canopy's steady glide, ramping in rapidly as the chute inflates.
-    const float horiz_drag = smoothing_alpha ((1.2f + 2.8f * opened) / u::s, dt)
-                               .numerical_value_in (one);
-    const float vert_drag =
-      smoothing_alpha ((0.8f + 5.8f * opened * opened) / u::s, dt)
-        .numerical_value_in (one);
-    Vec3& v = velocity_value (s.velocity);
-    v[0] += (desired_world[0] - v[0]) * horiz_drag;
-    v[2] += (desired_world[2] - v[2]) * horiz_drag;
-    v[1] += (desired_world[1] - v[1]) * vert_drag;
+    const damping_t horiz_rate =
+      (1.2f + 2.8f * opened.numerical_value_in (one)) / u::s;
+    const damping_t vert_rate = (0.8f + 5.8f * opened.numerical_value_in (one) *
+                                          opened.numerical_value_in (one)) /
+                                u::s;
+    const blend_weight_t horiz_drag = smoothing_alpha (horiz_rate, dt);
+    const blend_weight_t vert_drag = smoothing_alpha (vert_rate, dt);
+    const speed_t vx =
+      x_of (s.velocity) + (x_of (desired_world) - x_of (s.velocity)) *
+                            horiz_drag.numerical_value_in (one);
+    const speed_t vz =
+      z_of (s.velocity) + (z_of (desired_world) - z_of (s.velocity)) *
+                            horiz_drag.numerical_value_in (one);
+    speed_t vy =
+      y_of (s.velocity) + (y_of (desired_world) - y_of (s.velocity)) *
+                            vert_drag.numerical_value_in (one);
     // Before full inflation, gravity still pulls during the opening beat.
-    if (opened < 1.0f)
-      v[1] -= (1.0f - opened) * 9.81f * seconds_value (dt);
+    if (opened < 1.0f * proportion[one])
+      vy -= (1.0f - opened.numerical_value_in (one)) * standard_gravity * dt;
+    s.velocity = moppe::velocity (vx, vy, vz);
 
     s.position += quantity_cast<isq::position_vector> (s.velocity * dt);
 
-    const Vec3 through = v - velocity_value (air);
-    s.airspeed = length (through) * moppe::airspeed[u::m / u::s];
-    s.vertical_speed = float (v[1]) * rate_of_climb_speed[u::m / u::s];
+    const velocity_t through = s.velocity - air;
+    s.airspeed =
+      length (velocity_value (through)) * moppe::airspeed[u::m / u::s];
+    s.vertical_speed =
+      speed_value (y_of (s.velocity)) * rate_of_climb_speed[u::m / u::s];
 
     // Pendulum sway: turning swings the rider outward and tilts the canopy;
     // flaring pitches the canopy back as the pilot swings forward.
-    const radians_t roll_target = (0.32f * turn * opened) * u::rad;
+    const radians_t roll_target = (0.32f * turn.numerical_value_in (one) *
+                                   opened.numerical_value_in (one)) *
+                                  u::rad;
     const radians_t pitch_target =
-      ((s.flare ? -0.22f : 0.14f * go) * opened) * u::rad;
-    const float sway_ease =
-      smoothing_alpha (4.2f / u::s, dt).numerical_value_in (one);
-    s.sway_roll += (roll_target - s.sway_roll) * sway_ease;
-    s.sway_pitch += (pitch_target - s.sway_pitch) * sway_ease;
+      ((s.flare ? -0.22f : 0.14f * go.numerical_value_in (one)) *
+       opened.numerical_value_in (one)) *
+      u::rad;
+    const blend_weight_t sway_ease = smoothing_alpha (4.2f / u::s, dt);
+    s.sway_roll +=
+      (roll_target - s.sway_roll) * sway_ease.numerical_value_in (one);
+    s.sway_pitch +=
+      (pitch_target - s.sway_pitch) * sway_ease.numerical_value_in (one);
 
     // Touchdown on ground or deep water.
-    const Vec3& p = position_value (s.position);
-    const meters_t ground = ground_height (m_surface, p[0], p[2]) * u::m;
+    const meters_t ground = ground_height (m_surface,
+                                           meters_value (x_of (s.position)),
+                                           meters_value (z_of (s.position))) *
+                            u::m;
     const meters_t floor = std::max (ground, water_level - 1.25f * u::m);
-    if (p[1] * u::m <= floor) {
-      position_value (s.position)[1] = meters_value (floor);
+    if (y_of (s.position) <= floor) {
+      s.position = at_height (plan (s.position), floor);
       s.landed = true;
     }
     return s.landed;
