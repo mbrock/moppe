@@ -632,12 +632,8 @@ namespace moppe::game {
       }
       return act;
     }
-    if (key == Key::Enter || key == Key::Space ||
-        (!m_startup && (key == Key::Escape || key == Key::Y))) {
-      act.finished = true;
-      return act;
-    }
-    if (key == Key::Escape && m_startup) {
+    if (key == Key::Enter || key == Key::Space || key == Key::Escape ||
+        (!m_startup && key == Key::Y)) {
       act.finished = true;
       return act;
     }

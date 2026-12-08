@@ -111,3 +111,23 @@ MOPPE_TEST (phone_multiplayer_chat_and_unread_notifications) {
   phone.handle_key (platform::Key::Escape, true, ctx);
   MOPPE_CHECK (!phone.open ());
 }
+
+MOPPE_TEST (phone_preserves_utf8_boundaries_at_draft_limit) {
+  Phone phone;
+  const PhoneContext ctx = sample_context ();
+  phone.set_open (true, ctx);
+
+  // Fill to max_draft_bytes - 1, then type a 2-byte Swedish letter ("å"):
+  // it must not be split into a lone leading byte.
+  const std::string fill (Phone::max_draft_bytes - 1u, 'a');
+  phone.text_input (fill.c_str ());
+  phone.text_input ("\xC3\xA5");
+  MOPPE_CHECK (phone.draft ().size () == Phone::max_draft_bytes - 1u);
+
+  // Direct send_message truncation must also cut cleanly before the 2-byte
+  // char.
+  const std::string over = fill + "\xC3\xA5" + "z";
+  phone.send_message (over, ctx);
+  MOPPE_CHECK (phone.messages ().back ().text.size () ==
+               Phone::max_draft_bytes - 1u);
+}

@@ -450,6 +450,28 @@ namespace moppe::game {
             break;
         }
       }
+
+      std::size_t utf8_sequence_length (unsigned char lead) noexcept {
+        if ((lead & 0x80u) == 0u)
+          return 1u;
+        if ((lead & 0xE0u) == 0xC0u)
+          return 2u;
+        if ((lead & 0xF0u) == 0xE0u)
+          return 3u;
+        if ((lead & 0xF8u) == 0xF0u)
+          return 4u;
+        return 1u;
+      }
+
+      void truncate_utf8 (std::string& s, std::size_t max_bytes) {
+        if (s.size () <= max_bytes)
+          return;
+        std::size_t cut = max_bytes;
+        while (cut > 0u &&
+               (static_cast<unsigned char> (s[cut]) & 0xC0u) == 0x80u)
+          --cut;
+        s.resize (cut);
+      }
     }
   }
 
@@ -607,8 +629,7 @@ namespace moppe::game {
     std::string cleaned = trim_copy (text);
     if (cleaned.empty ())
       return std::nullopt;
-    if (cleaned.size () > max_draft_bytes)
-      cleaned.resize (max_draft_bytes);
+    truncate_utf8 (cleaned, max_draft_bytes);
     m_greeted = true;
     push_message (PhoneMessage {
       .sender = "You",
@@ -641,8 +662,7 @@ namespace moppe::game {
       pin += ", " + std::to_string (kmh) + " km/h";
     if (ctx.altitude_agl >= 45.0f * u::m)
       pin += ", " + format_distance_short (ctx.altitude_agl) + " up";
-    if (pin.size () > max_draft_bytes)
-      pin.resize (max_draft_bytes);
+    truncate_utf8 (pin, max_draft_bytes);
     return pin;
   }
 
@@ -679,13 +699,27 @@ namespace moppe::game {
   }
 
   void Phone::text_input (const char* utf8) {
+    using namespace phone_parts;
     if (!m_open || !utf8)
       return;
-    for (const unsigned char* p = reinterpret_cast<const unsigned char*> (utf8);
-         *p != '\0' && m_draft.size () < max_draft_bytes;
-         ++p) {
-      if (*p >= 0x20u && *p != 0x7Fu)
-        m_draft.push_back (static_cast<char> (*p));
+    const auto* p = reinterpret_cast<const unsigned char*> (utf8);
+    while (*p != '\0') {
+      if (*p < 0x20u || *p == 0x7Fu) {
+        ++p;
+        continue;
+      }
+      const std::size_t expected = utf8_sequence_length (*p);
+      std::size_t len = 1u;
+      while (len < expected && p[len] != '\0' && (p[len] & 0xC0u) == 0x80u)
+        ++len;
+      if (len != expected) {
+        ++p;
+        continue;
+      }
+      if (m_draft.size () + len > max_draft_bytes)
+        break;
+      m_draft.append (reinterpret_cast<const char*> (p), len);
+      p += len;
     }
   }
 

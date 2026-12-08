@@ -95,7 +95,8 @@ namespace moppe {
                                     world_ground (),
                                     m_customization.vehicle.starting_vehicle);
       if (action.finished) {
-        const bool was_startup = !m_rescue_cutscene_played;
+        const bool was_startup =
+          m_customizer.is_startup () && !m_rescue_cutscene_played;
         m_customizer.finish (session (), world_ground (), m_customization);
         logic ().m_customization = m_customization;
         sync_pointer_capture ();
