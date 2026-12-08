@@ -20,6 +20,7 @@ namespace moppe::game {
                           const position_t& spawn) {
     MOPPE_PROFILE_ZONE ("startup.plan_places");
     m_seed = world_seed;
+    m_site_revision = 0;
     layout = {};
     layout = plan_places (ground.generated.roads (),
                           ground.place_ground (),
@@ -119,9 +120,10 @@ namespace moppe::game {
         if (!site)
           return std::nullopt;
         const position_t middle = hammock_middle (*site);
-        const Vec3& m = position_value (middle);
-        const Vec3& n = position_value (near);
-        if (std::hypot (m[0] - n[0], m[2] - n[2]) * u::m > 80.0f * u::m)
+        const plan_displacement_t gap = terrain::torus_offset (
+          moppe::plan (near), moppe::plan (middle), ground.period ());
+        constexpr meters_t reach = 80.0f * u::m;
+        if (dot (gap, gap) > reach * reach)
           return std::nullopt;
         return middle;
       });
@@ -130,8 +132,44 @@ namespace moppe::game {
       return;
     landscape.rebuild (*renderer, layout, placed);
     base_landscape.rebuild (*renderer, base, placed);
-    convivial_landscape.rebuild (*renderer, convivial);
+    convivial_landscape.rebuild (
+      *renderer, convivial, ground.generated.route_graph (), placed);
     bus_view.rebuild (*renderer, bus, layout.period);
+  }
+
+  void WorldPlaces::settle_sites (const WorldGround& ground,
+                                  mov::TrunkField& obstacles,
+                                  Camp& camp,
+                                  std::uint64_t revision) {
+    if (revision == m_site_revision)
+      return;
+    m_site_revision = revision;
+    const auto placed = ground.place_ground ();
+    if (convivial_landscape.settle (placed))
+      obstacles.set_tile_trunks (site_trunks, convivial_landscape.colliders ());
+
+    // The sheltered rings are appended after the free-standing camps.
+    const std::size_t first =
+      layout.hearths.size () - convivial.campsite_hearths.size ();
+    for (std::size_t i = 0; i < convivial.campsite_hearths.size (); ++i) {
+      auto& ring = layout.hearths[first + i];
+      const auto at = moppe::plan (ring);
+      const auto h =
+        ground.generated.road_surface ().ground (at, ground.elevation (at));
+      const auto lifted = terrain::at_elevation (at, h);
+      if (ring == lifted)
+        continue;
+      if (hearth_laid (camp)) {
+        const auto old =
+          terrain::nearest_image (ring, camp.hearth, layout.period);
+        if (dot (old - camp.hearth, old - camp.hearth) < 0.04f * u::m * u::m) {
+          if (camp.pan.on)
+            camp.pan.place += lifted - ring;
+          camp.hearth = terrain::at_elevation (moppe::plan (camp.hearth), h);
+        }
+      }
+      ring = lifted;
+    }
   }
 
   std::vector<const Building*> WorldPlaces::kept_barns () const {
@@ -344,12 +382,13 @@ namespace moppe::game {
     const position_t& camera = frame.camera.position;
     landscape.draw (r, camera, frame.lighting.time, 0x10000);
     base_landscape.draw (r, camera, 0x18000);
-    convivial_landscape.draw (r, camera, 0x24000);
+    convivial_landscape.draw (r, camera, 0x240000000ULL, frame.lighting.time);
     landscape.draw_beacons (dl, camera, logic.m_beacon_burn);
     const Camp& camp = logic.m_camp;
     constexpr meters_t near = 200.0f * u::m;
     constexpr square_meters_t same2 = 0.04f * u::m * u::m;
-    for (const position_t& ring : layout.hearths) {
+    for (const position_t& site : layout.hearths) {
+      const auto ring = terrain::nearest_image (site, camera, layout.period);
       const displacement_t from_eye = ring - camera;
       if (dot (from_eye, from_eye) > near * near)
         continue;

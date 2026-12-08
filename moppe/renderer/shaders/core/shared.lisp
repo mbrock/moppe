@@ -587,6 +587,12 @@
                         (- 1.0 (smoothstep 0.82 0.98 cs-edge)))))
        (mix 1.0 cs-t cs-show))))
 
+;;; Close terrain is tessellated at the finest spacing. A metre-scale
+;;; receiver offset there skips right through benches and low stonework.
+;;; Ease back to the coarse terrain allowance as its mesh coarsens.
+(define-shader-function ground-shadow-bias (distance coarse)
+  (* coarse (mix 0.065 1.0 (smoothstep 18.0 85.0 distance))))
+
 ;;; The fraction of the sun reaching WORLD: four comparison taps SPREAD
 ;;; texels apart, already eased to fully lit by the shadow's strength and
 ;;; wherever no cascade reaches, and dimmed under the clouds.  BIAS is in

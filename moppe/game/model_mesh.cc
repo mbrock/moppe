@@ -410,12 +410,12 @@ namespace moppe::game::model_mesh {
       }
     }
 
-    std::vector<const render::Texture*> tiles;
+    std::vector<const ReliefPaint*> tiles;
     if (!textures.empty ()) {
       dl.set_texture (nullptr);
       tiles.resize (loaded.paints.size ());
-      for (const auto& [paint, tile] : textures)
-        tiles.at (paint) = tile;
+      for (const auto& tile : textures)
+        tiles.at (tile.paint) = &tile;
     }
     const render::Texture* bound = nullptr;
     for (const bool clear : { false, true }) {
@@ -433,9 +433,10 @@ namespace moppe::game::model_mesh {
           throw std::out_of_range ("model triangle paint index out of range");
         if (has_glass && see_through (p) != clear)
           continue;
-        if (!tiles.empty () && bound != tiles[p]) {
+        const auto* tile = tiles.empty () ? nullptr : tiles[p];
+        if (bound != (tile ? tile->texture : nullptr)) {
           dl.end ();
-          bound = tiles[p];
+          bound = tile ? tile->texture : nullptr;
           dl.set_texture (bound, true);
           dl.begin (render::Prim::Triangles);
         }
@@ -463,6 +464,24 @@ namespace moppe::game::model_mesh {
           reversed ? corner_bs[t].numerical_value_in (one)
                    : corner_cs[t].numerical_value_in (one),
         };
+        // Use one tangent frame per triangle, including at rounded edges.
+        std::optional<direction_t> across, along_grain;
+        if (bound && tile->grain) {
+          const auto pt = [&] (int i) -> displacement_t {
+            return displacement (
+              positions[mesh.first_vertex + corners[i]].numerical_value_in (
+                u::m));
+          };
+          const auto face = cross (pt (1) - pt (0), pt (2) - pt (0));
+          const auto tangent = cross (*tile->grain, face);
+          const auto n = face.numerical_value_in (u::m * u::m);
+          const auto t = tangent.numerical_value_in (u::m * u::m);
+          if (length2 (t) > length2 (n) * 0.001f) {
+            across = unit_direction (normalized (t));
+            along_grain = unit_direction (
+              normalized (cross (n, direction_value (*across))));
+          }
+        }
         for (const std::uint16_t local : corners) {
           const std::size_t v =
             static_cast<std::size_t> (mesh.first_vertex) + local;
@@ -470,7 +489,13 @@ namespace moppe::game::model_mesh {
                                        ? -normals[v].numerical_value_in (one)
                                        : normals[v].numerical_value_in (one)));
           dl.occlusion (aos[v]);
-          if (bound) {
+          if (along_grain) {
+            const auto pt = positions[v].numerical_value_in (u::m) /
+                            meters_value (material_repeat);
+            dl.uv (dot (pt, direction_value (*across)),
+                   dot (pt, direction_value (*along_grain)));
+            dl.worn (-1.0f);
+          } else if (bound) {
             project_uv (
               dl,
               displacement (positions[v].numerical_value_ref_in (u::m)),

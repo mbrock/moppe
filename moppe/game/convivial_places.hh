@@ -4,17 +4,16 @@
 // Stage 4 of RFC-016: 3D convivial places worth stopping at along the
 // multi-tier route graph (terrain/route_graph.hh):
 // - ViewBench: weathered Nordic timber overlook bench facing its peak vista ray
-// - Campsite: open-fronted timber lean-to shelter (vindskydd) with a split-log
-//   bench, stacked firewood, and a lightable fire ring registered in PlacesPlan
-// - Fountain: octagonal granite square basin with central pedestal and water
+// - Campsite: open-fronted timber lean-to shelter (vindskydd) with a fireside
+//   bench, stacked firewood, and a lightable hearth with a cooking grate
+// - Fountain: coursed granite basin with bronze spouts and travelling ripples
 // - Garden: split-rail enclosed herb & flower beds with stepping stones
-// - Trailhead: roofed timber noticeboard & trail-map shelter at modal seams
+// - Trailhead: roofed timber noticeboard with a survey of the local routes
 // - Cairn: hand-stacked granite fieldstone marker at passes, summits, and
 //   multi-way trail junctions.
 //
-// Each archetype bakes once into a shared MeshPtr and instances via Mat4
-// frames aligned to RoutePlace::facing, keeping memory and startup cost
-// constant across 10 km, 80 km, and 160 km worlds.
+// Sites share their baked solids. Each kiosk owns its printed survey and
+// each campsite grounds its shelter, seat and hearth independently.
 
 #include <moppe/game/places.hh>
 #include <moppe/gfx/mat4.hh>
@@ -85,11 +84,16 @@ namespace moppe::game {
   class ConvivialPlacesLandscape {
   public:
     void rebuild (render::Renderer& renderer,
-                  const ConvivialPlacesPlan& plan);
+                  const ConvivialPlacesPlan& plan,
+                  const terrain::RouteGraph& routes,
+                  const PlaceGround& ground);
+
+    bool settle (const PlaceGround& ground);
 
     void draw (render::Renderer& renderer,
                const position_t& camera,
-               std::uint64_t motion_base) const;
+               std::uint64_t motion_base,
+               seconds_t time) const;
 
     void cast_shadows (render::Renderer& renderer,
                        const position_t& camera) const;
@@ -104,14 +108,20 @@ namespace moppe::game {
 
   private:
     struct Instance {
-      ConvivialPropKind kind = ConvivialPropKind::ViewBench;
-      position_t origin {};
-      meters_t reach = 300.0f * u::m;
+      ConvivialProp prop;
+      meters_t floor {}, seat_floor {}, hearth_floor {};
       Mat4 frame {};
+      render::TexturePtr chart;
+      render::MeshPtr panel;
     };
 
-    position_t near_copy (const position_t& at, const position_t& camera) const;
-
+    void submit (render::Renderer& renderer,
+                 const position_t& camera,
+                 std::uint64_t motion_base,
+                 seconds_t time,
+                 bool shadow) const;
+    render::TexturePtr m_wood, m_stone;
+    render::MeshPtr m_fireside_seat, m_hearth, m_ripple;
     std::array<render::MeshPtr, convivial_prop_kind_count> m_meshes;
     std::vector<Instance> m_instances;
     std::vector<mov::Trunk> m_colliders;

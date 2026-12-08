@@ -78,6 +78,8 @@ namespace moppe::game::model_mesh {
   struct ReliefPaint {
     unsigned paint;
     const render::Texture* texture;
+    // Longitudinal axis of directional materials, in assembly space.
+    std::optional<direction_t> grain = std::nullopt;
   };
 
   // Repeating material UVs in the assembly frame. The first coordinate

@@ -435,6 +435,8 @@ def main():
             if model == "farm" and "wheel" not in name:
                 spacing = (2.5 if name.endswith("_far") else
                            1.0 if name.endswith("_mid") else 0.48)
+            if model == "wayside":
+                spacing = 0.22
             grids = {}
             meshes.append((name, *export_mesh(empty, graph, palette, grids,
                                               spacing)))
@@ -453,7 +455,7 @@ def main():
     # actual inhabitants of each building frame for the bake. A roofless
     # ruin shares the authored stonework but receives light from above.
     farm_parts = {name: (wv, opaque) for name, _, _, wv, opaque, _ in meshes
-                  if name in receiver_grids}
+                  if model == "farm" and name in receiver_grids}
     for name, *data in list(meshes):
         if name in farm_parts and "_base" in name:
             ruin = name.replace("_base", "_ruin")
@@ -482,6 +484,9 @@ def main():
         if name in receiver_grids:
             vertices, triangles, ao_values = simplify_receivers(
                 vertices, triangles, ao_values, receiver_grids[name])
+        if model == "wayside":
+            # Keep runs with the same relief tile contiguous.
+            triangles.sort(key=lambda t: t[3])
         first_vertex = len(all_positions)
         first_triangle = len(all_corners)
         for (p, n, film), ao in zip(vertices, ao_values):

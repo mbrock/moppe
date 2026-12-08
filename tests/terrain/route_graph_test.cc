@@ -251,7 +251,22 @@ MOPPE_TEST (route_graph_convivial_places_plan_clearings_hearths_and_meshes) {
 
   test::RecordingRenderer renderer;
   game::ConvivialPlacesLandscape landscape;
-  landscape.rebuild (renderer, cp);
+  landscape.rebuild (renderer, cp, g, pg);
   MOPPE_CHECK (landscape.instance_count () == 6);
   MOPPE_CHECK (!landscape.colliders ().empty ());
+
+  // Refinement may arrive after the furniture has been baked. Move its
+  // collision roots with the visible mesh and keep the shared mesh handles.
+  const auto roots = landscape.colliders ();
+  const auto mesh_count = renderer.baked_vertex_counts.size ();
+  pg.ground = [] (plan_position_t) {
+    return surface_elevation_point (81.5f * u::m);
+  };
+  MOPPE_CHECK (landscape.settle (pg));
+  MOPPE_CHECK (!landscape.settle (pg));
+  MOPPE_CHECK (renderer.baked_vertex_counts.size () == mesh_count);
+  MOPPE_CHECK (landscape.colliders ().size () == roots.size ());
+  for (std::size_t i = 0; i < roots.size (); ++i)
+    MOPPE_CHECK (abs (y_of (landscape.colliders ()[i].root) -
+                      y_of (roots[i].root) - 1.5f * u::m) < 0.001f * u::m);
 }

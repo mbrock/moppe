@@ -940,9 +940,9 @@
                                            world-gi))
             (shadow-sample (if (< distance 12.0)
                                (sun-lit-with-trust shadow-map shadow-compare
-                                                   world-position 1.86 0.5)
+                                                   world-position (ground-shadow-bias distance 1.86) 0.5)
                                (sun-lit-once-with-trust shadow-map shadow-compare
-                                                        world-position 1.86)))
+                                                        world-position (ground-shadow-bias distance 1.86))))
             (taps (swizzle shadow-sample :x))
             (shadow-trust (swizzle shadow-sample :y))
             (canopy-far (mix 1.0 (- 1.0 (* 0.62 (swizzle canopy-info :x)))
@@ -1488,7 +1488,7 @@
              (canopy-info (read-canopy-wall closure linear-repeat gi-uv
                                             gi-sample world-gi))
              (shadow-sample (sun-lit-with-trust shadow-map shadow-compare
-                                                world-position 1.86 0.5))
+                                                world-position (ground-shadow-bias distance 1.86) 0.5))
              (taps (swizzle shadow-sample :x))
              (shadow-trust (swizzle shadow-sample :y))
              (canopy-far (mix 1.0 (- 1.0 (* 0.62 (swizzle canopy-info :x)))

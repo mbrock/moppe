@@ -2572,10 +2572,11 @@
           ;; mountain horizons and distant canopy closure where cascades end.
           (ndotl-sun (max (dot normal sun) 0.0))
           (shadow-world (+ world
-                           (* normal (+ 0.12 (* 0.45 (- 1.0 ndotl-sun))))))
+                           (* normal (ground-shadow-bias distance
+                                      (+ 0.12 (* 0.45 (- 1.0 ndotl-sun)))))))
           (shadow-sample (sun-lit-with-trust
                            shadow-map shadow-compare shadow-world
-                           (+ 0.75 (* 3.1 (- 1.0 ndotl-sun)))
+                           (ground-shadow-bias distance (+ 0.75 (* 3.1 (- 1.0 ndotl-sun))))
                            1.0))
           (taps (swizzle shadow-sample :x))
           (shadow-trust (swizzle shadow-sample :y))
@@ -3223,10 +3224,11 @@
                                :xyz)
                       (vec3 0.0 0.0 0.0))))
          (ndotl-sun (max (dot normal sun) 0.0))
-         (shadow-world (+ world (* normal (+ 0.12 (* 0.45 (- 1.0 ndotl-sun))))))
+         (shadow-world (+ world (* normal (ground-shadow-bias distance
+                                      (+ 0.12 (* 0.45 (- 1.0 ndotl-sun)))))))
          (shadow-sample (sun-lit-once-with-trust
                           shadow-map shadow-compare shadow-world
-                          (+ 0.75 (* 3.1 (- 1.0 ndotl-sun)))))
+                          (ground-shadow-bias distance (+ 0.75 (* 3.1 (- 1.0 ndotl-sun))))))
          (taps (swizzle shadow-sample :x))
          (shadow-trust (swizzle shadow-sample :y))
          (canopy-far (mix 1.0 (- 1.0 (* 0.62 (swizzle m3 :y)))

@@ -615,6 +615,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/cairn.cc
   moppe/game/building_materials.cc
   moppe/game/convivial_places.cc
+  moppe/game/kiosk_map.cc
   moppe/game/places.cc
   moppe/game/fingerposts.cc
   moppe/game/place_names.cc

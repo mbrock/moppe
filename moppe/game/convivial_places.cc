@@ -2,6 +2,9 @@
 
 #include <moppe/color.hh>
 #include <moppe/correct_math.hh>
+#include <moppe/game/kiosk_map.hh>
+#include <moppe/game/tiled_texture.hh>
+#include <moppe/game/wayside_model.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -50,16 +53,14 @@ namespace moppe::game {
                      const position_t& a,
                      const position_t& b,
                      const position_t& c) {
-        const auto& pa = position_value (a);
-        const auto& pb = position_value (b);
-        const auto& pc = position_value (c);
-        const auto n = cross (pb - pa, pc - pa);
+        const auto area = cross (b - a, c - a);
+        const auto n = area.numerical_value_in (u::m * u::m);
         if (length2 (n) < 1e-12f)
           return;
-        dl.normal (normalized (n));
-        dl.vertex (pa);
-        dl.vertex (pb);
-        dl.vertex (pc);
+        dl.normal (unit_direction (normalized (n)));
+        dl.vertex (a);
+        dl.vertex (b);
+        dl.vertex (c);
       }
 
       position_t shift (const position_t& p, const displacement_t& d) {
@@ -114,18 +115,15 @@ namespace moppe::game {
                              meters_t sx,
                              meters_t sy,
                              meters_t sz) {
-        emit_box (
-          dl,
-          colour,
-          position (Vec3 (meters_value (cx),
-                          meters_value (cy),
-                          meters_value (cz))),
-          unit_direction (Vec3 (1.0f, 0.0f, 0.0f)),
-          k_up,
-          k_north,
-          spatial_extent_in_metres (Vec3 (meters_value (sx),
-                                          meters_value (sy),
-                                          meters_value (sz))));
+        emit_box (dl,
+                  colour,
+                  position (Vec3 (
+                    meters_value (cx), meters_value (cy), meters_value (cz))),
+                  unit_direction (Vec3 (1.0f, 0.0f, 0.0f)),
+                  k_up,
+                  k_north,
+                  spatial_extent_in_metres (Vec3 (
+                    meters_value (sx), meters_value (sy), meters_value (sz))));
       }
 
       // Faceted N-sided vertical cylinder/prism centered at `(cx, y0..y1, cz)`.
@@ -139,10 +137,10 @@ namespace moppe::game {
                        meters_t r_top,
                        int sides) {
         dl.color (colour);
-        const position_t bot =
-          position (Vec3 (meters_value (cx), meters_value (y0), meters_value (cz)));
-        const position_t top =
-          position (Vec3 (meters_value (cx), meters_value (y1), meters_value (cz)));
+        const position_t bot = position (
+          Vec3 (meters_value (cx), meters_value (y0), meters_value (cz)));
+        const position_t top = position (
+          Vec3 (meters_value (cx), meters_value (y1), meters_value (cz)));
         dl.begin (render::Prim::Triangles);
         for (int i = 0; i < sides; ++i) {
           const radians_t a0 =
@@ -165,328 +163,12 @@ namespace moppe::game {
             shift (top, displacement (c0 * r_top, 0.0f * u::m, s0 * r_top));
           const position_t t1 =
             shift (top, displacement (c1 * r_top, 0.0f * u::m, s1 * r_top));
-          emit_tri (dl, b0, b1, t1);
-          emit_tri (dl, b0, t1, t0);
-          emit_tri (dl, top, t0, t1);
-          emit_tri (dl, bot, b1, b0);
+          emit_tri (dl, b0, t1, b1);
+          emit_tri (dl, b0, t0, t1);
+          emit_tri (dl, top, t1, t0);
+          emit_tri (dl, bot, b0, b1);
         }
         dl.end ();
-      }
-
-      // ---- 1. Oriented ViewBench (faces +Z vista) ----
-      void build_view_bench (render::DrawList& dl) {
-        constexpr DisplayColor stone_pad { 0.50f, 0.49f, 0.46f };
-        constexpr DisplayColor timber_dark { 0.31f, 0.23f, 0.16f };
-        constexpr DisplayColor timber_warm { 0.48f, 0.37f, 0.25f };
-        constexpr DisplayColor timber_seat { 0.54f, 0.43f, 0.30f };
-        // Two heavy timber leg blocks + snug granite footings sunk below grade.
-        for (const meters_t lx : { -0.78f * u::m, 0.78f * u::m }) {
-          emit_aligned_box (dl,
-                            stone_pad,
-                            lx,
-                            -0.22f * u::m,
-                            0.0f * u::m,
-                            0.24f * u::m,
-                            0.52f * u::m,
-                            0.56f * u::m);
-          emit_aligned_box (dl,
-                            timber_dark,
-                            lx,
-                            0.08f * u::m,
-                            0.0f * u::m,
-                            0.14f * u::m,
-                            0.74f * u::m,
-                            0.46f * u::m);
-          // Slightly reclined backrest stanchion on -Z side.
-          const direction_t lean_up =
-            unit_direction (normalized (Vec3 (0.0f, 0.96f, -0.26f)));
-          const direction_t lean_fwd =
-            unit_direction (normalized (Vec3 (0.0f, 0.26f, 0.96f)));
-          emit_box (
-            dl,
-            timber_dark,
-            position (Vec3 (meters_value (lx), 0.66f, -0.25f)),
-            unit_direction (Vec3 (1.0f, 0.0f, 0.0f)),
-            lean_up,
-            lean_fwd,
-            spatial_extent_in_metres (Vec3 (0.10f, 0.56f, 0.09f)));
-        }
-        // Under-seat stretcher beam.
-        emit_aligned_box (dl,
-                          timber_dark,
-                          0.0f * u::m,
-                          0.26f * u::m,
-                          -0.02f * u::m,
-                          1.60f * u::m,
-                          0.10f * u::m,
-                          0.10f * u::m);
-        // Thick two-plank Nordic timber seat.
-        emit_aligned_box (dl,
-                          timber_seat,
-                          0.0f * u::m,
-                          0.46f * u::m,
-                          0.11f * u::m,
-                          2.02f * u::m,
-                          0.07f * u::m,
-                          0.21f * u::m);
-        emit_aligned_box (dl,
-                          timber_warm,
-                          0.0f * u::m,
-                          0.46f * u::m,
-                          -0.12f * u::m,
-                          2.02f * u::m,
-                          0.07f * u::m,
-                          0.21f * u::m);
-        // Wide backrest plank facing +Z vista.
-        const direction_t lean_up =
-          unit_direction (normalized (Vec3 (0.0f, 0.96f, -0.26f)));
-        const direction_t lean_fwd =
-          unit_direction (normalized (Vec3 (0.0f, 0.26f, 0.96f)));
-        emit_box (dl,
-                  timber_seat,
-                  position (Vec3 (0.0f, 0.84f, -0.28f)),
-                  unit_direction (Vec3 (1.0f, 0.0f, 0.0f)),
-                  lean_up,
-                  lean_fwd,
-                  spatial_extent_in_metres (Vec3 (2.02f, 0.24f, 0.06f)));
-        // Small overlook bollard post beside the bench.
-        emit_aligned_box (dl,
-                          timber_dark,
-                          -1.26f * u::m,
-                          0.34f * u::m,
-                          0.08f * u::m,
-                          0.14f * u::m,
-                          1.16f * u::m,
-                          0.14f * u::m);
-      }
-
-      // ---- 2. Sheltered Campsite (vindskydd lean-to + fire ring + bench) ----
-      void build_campsite (render::DrawList& dl) {
-        constexpr DisplayColor log_dark { 0.30f, 0.22f, 0.15f };
-        constexpr DisplayColor log_mid { 0.44f, 0.33f, 0.22f };
-        constexpr DisplayColor deck_pine { 0.55f, 0.44f, 0.30f };
-        constexpr DisplayColor roof_tar { 0.19f, 0.17f, 0.15f };
-        constexpr DisplayColor stone_col { 0.52f, 0.50f, 0.47f };
-        constexpr DisplayColor birch_bark { 0.78f, 0.75f, 0.69f };
-        // Foundation plinth + elevated sleeping deck centered at z = -2.6 m.
-        emit_aligned_box (dl,
-                          log_dark,
-                          0.0f * u::m,
-                          -0.15f * u::m,
-                          -2.60f * u::m,
-                          3.20f * u::m,
-                          0.58f * u::m,
-                          2.10f * u::m);
-        emit_aligned_box (dl,
-                          deck_pine,
-                          0.0f * u::m,
-                          0.20f * u::m,
-                          -2.55f * u::m,
-                          3.28f * u::m,
-                          0.12f * u::m,
-                          2.20f * u::m);
-        // Four sturdy corner posts sunk deep into terrain.
-        for (const meters_t px : { -1.52f * u::m, 1.52f * u::m }) {
-          emit_aligned_box (dl,
-                            log_dark,
-                            px,
-                            0.95f * u::m,
-                            -1.58f * u::m,
-                            0.16f * u::m,
-                            2.50f * u::m,
-                            0.16f * u::m);
-          emit_aligned_box (dl,
-                            log_dark,
-                            px,
-                            0.62f * u::m,
-                            -3.58f * u::m,
-                            0.16f * u::m,
-                            1.85f * u::m,
-                            0.16f * u::m);
-        }
-        // Stacked timber back wall + half side wind-baffles.
-        for (int row = 0; row < 6; ++row) {
-          const meters_t y = (0.36f + 0.19f * static_cast<float> (row)) * u::m;
-          const DisplayColor c = (row % 2 == 0) ? log_mid : log_dark;
-          emit_aligned_box (dl,
-                            c,
-                            0.0f * u::m,
-                            y,
-                            -3.58f * u::m,
-                            3.12f * u::m,
-                            0.18f * u::m,
-                            0.16f * u::m);
-          for (const meters_t sx : { -1.52f * u::m, 1.52f * u::m })
-            emit_aligned_box (dl,
-                              c,
-                              sx,
-                              y,
-                              -2.75f * u::m,
-                              0.15f * u::m,
-                              0.18f * u::m,
-                              1.65f * u::m);
-        }
-        // Sloped Nordic shingled lean-to roof (higher toward +Z fire ring).
-        const direction_t roof_up =
-          unit_direction (normalized (Vec3 (0.0f, 0.94f, -0.34f)));
-        const direction_t roof_fwd =
-          unit_direction (normalized (Vec3 (0.0f, 0.34f, 0.94f)));
-        emit_box (dl,
-                  roof_tar,
-                  position (Vec3 (0.0f, 1.90f, -2.56f)),
-                  unit_direction (Vec3 (1.0f, 0.0f, 0.0f)),
-                  roof_up,
-                  roof_fwd,
-                  spatial_extent_in_metres (Vec3 (3.76f, 0.16f, 2.75f)));
-        // Front fascia beam under roof overhang.
-        emit_aligned_box (dl,
-                          log_dark,
-                          0.0f * u::m,
-                          2.14f * u::m,
-                          -1.56f * u::m,
-                          3.42f * u::m,
-                          0.14f * u::m,
-                          0.14f * u::m);
-        // Split-log bench on far side of fire ring (z = +1.75 m).
-        for (const meters_t bx : { -0.72f * u::m, 0.72f * u::m })
-          emit_prism (dl,
-                      log_dark,
-                      bx,
-                      -0.30f * u::m,
-                      0.34f * u::m,
-                      1.75f * u::m,
-                      0.14f * u::m,
-                      0.13f * u::m,
-                      7);
-        emit_aligned_box (dl,
-                          deck_pine,
-                          0.0f * u::m,
-                          0.39f * u::m,
-                          1.75f * u::m,
-                          1.88f * u::m,
-                          0.12f * u::m,
-                          0.32f * u::m);
-        // Stacked split birch firewood pile tucked beside the shelter.
-        for (int row = 0; row < 3; ++row)
-          for (int col = 0; col < 3; ++col)
-            emit_aligned_box (
-              dl,
-              (row + col) % 2 == 0 ? birch_bark : deck_pine,
-              (1.96f + 0.14f * static_cast<float> (col)) * u::m,
-              (0.10f + 0.13f * static_cast<float> (row)) * u::m,
-              -2.35f * u::m,
-              0.12f * u::m,
-              0.11f * u::m,
-              0.56f * u::m);
-        // Low granite stepping stones between shelter and fire ring.
-        for (const meters_t sz : { -1.05f * u::m, -0.58f * u::m })
-          emit_prism (dl,
-                      stone_col,
-                      0.0f * u::m,
-                      -0.18f * u::m,
-                      0.04f * u::m,
-                      sz,
-                      0.32f * u::m,
-                      0.29f * u::m,
-                      6);
-      }
-
-      // ---- 3. Village / Crossroads Fountain ----
-      void build_fountain (render::DrawList& dl) {
-        constexpr DisplayColor granite_dark { 0.44f, 0.44f, 0.42f };
-        constexpr DisplayColor granite_light { 0.62f, 0.61f, 0.58f };
-        constexpr DisplayColor water_col { 0.16f, 0.56f, 0.72f };
-        constexpr DisplayColor iron_col { 0.18f, 0.19f, 0.20f };
-        // Stepped octagonal stone apron plinth sunk into slope.
-        emit_prism (dl,
-                    granite_dark,
-                    0.0f * u::m,
-                    -0.45f * u::m,
-                    0.12f * u::m,
-                    0.0f * u::m,
-                    2.05f * u::m,
-                    1.98f * u::m,
-                    8);
-        // Lower solid stone basin base.
-        emit_prism (dl,
-                    granite_light,
-                    0.0f * u::m,
-                    0.10f * u::m,
-                    0.46f * u::m,
-                    0.0f * u::m,
-                    1.66f * u::m,
-                    1.62f * u::m,
-                    8);
-        // Open alpine-teal water pool recessed inside the octagonal curb.
-        emit_prism (dl,
-                    water_col,
-                    0.0f * u::m,
-                    0.44f * u::m,
-                    0.56f * u::m,
-                    0.0f * u::m,
-                    1.44f * u::m,
-                    1.44f * u::m,
-                    8);
-        // Eight perimeter granite curb segments forming the open basin rim.
-        const direction_t up_y = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
-        for (int i = 0; i < 8; ++i) {
-          const radians_t a = (2.0f * std::numbers::pi_v<float> *
-                               (static_cast<float> (i) + 0.5f) / 8.0f) *
-                              u::rad;
-          const auto ca = cr::cos (radians_value (a));
-          const auto sa = cr::sin (radians_value (a));
-          const direction_t out_dir = unit_direction (Vec3 (ca, 0.0f, sa));
-          const direction_t tan_dir = unit_direction (Vec3 (-sa, 0.0f, ca));
-          emit_box (dl,
-                    granite_light,
-                    position (Vec3 (ca * 1.48f, 0.56f, sa * 1.48f)),
-                    tan_dir,
-                    up_y,
-                    out_dir,
-                    spatial_extent_in_metres (Vec3 (1.28f, 0.24f, 0.24f)));
-          emit_box (dl,
-                    granite_dark,
-                    position (Vec3 (ca * 1.50f, 0.69f, sa * 1.50f)),
-                    tan_dir,
-                    up_y,
-                    out_dir,
-                    spatial_extent_in_metres (Vec3 (1.34f, 0.06f, 0.29f)));
-        }
-        // Central carved stone column + cap + iron water spouts.
-        emit_prism (dl,
-                    granite_dark,
-                    0.0f * u::m,
-                    0.10f * u::m,
-                    1.36f * u::m,
-                    0.0f * u::m,
-                    0.38f * u::m,
-                    0.28f * u::m,
-                    8);
-        emit_prism (dl,
-                    granite_light,
-                    0.0f * u::m,
-                    1.34f * u::m,
-                    1.52f * u::m,
-                    0.0f * u::m,
-                    0.42f * u::m,
-                    0.22f * u::m,
-                    8);
-        emit_aligned_box (dl,
-                          iron_col,
-                          0.0f * u::m,
-                          1.12f * u::m,
-                          0.0f * u::m,
-                          1.08f * u::m,
-                          0.07f * u::m,
-                          0.07f * u::m);
-        emit_aligned_box (dl,
-                          iron_col,
-                          0.0f * u::m,
-                          1.12f * u::m,
-                          0.0f * u::m,
-                          0.07f * u::m,
-                          0.07f * u::m,
-                          1.08f * u::m);
       }
 
       // ---- 4. Sunlit Convivial Garden ----
@@ -614,135 +296,6 @@ namespace moppe::game {
                       6);
       }
 
-      // ---- 5. Trailhead Noticeboard & Map Shelter ----
-      void build_trailhead (render::DrawList& dl) {
-        constexpr DisplayColor post_wood { 0.30f, 0.22f, 0.15f };
-        constexpr DisplayColor frame_wood { 0.45f, 0.34f, 0.23f };
-        constexpr DisplayColor map_paper { 0.90f, 0.87f, 0.78f };
-        constexpr DisplayColor map_route { 0.76f, 0.22f, 0.16f };
-        constexpr DisplayColor roof_col { 0.20f, 0.18f, 0.16f };
-        // Two sturdy main posts + two flanking bollards.
-        for (const meters_t px : { -0.95f * u::m, 0.95f * u::m })
-          emit_aligned_box (dl,
-                            post_wood,
-                            px,
-                            0.95f * u::m,
-                            0.0f * u::m,
-                            0.16f * u::m,
-                            2.90f * u::m,
-                            0.16f * u::m);
-        for (const meters_t bx : { -2.05f * u::m, 2.05f * u::m })
-          emit_aligned_box (dl,
-                            post_wood,
-                            bx,
-                            0.28f * u::m,
-                            0.12f * u::m,
-                            0.18f * u::m,
-                            1.25f * u::m,
-                            0.18f * u::m);
-        // Framed noticeboard housing + parchment map panel on both faces.
-        emit_aligned_box (dl,
-                          frame_wood,
-                          0.0f * u::m,
-                          1.58f * u::m,
-                          0.0f * u::m,
-                          1.86f * u::m,
-                          1.14f * u::m,
-                          0.12f * u::m);
-        emit_aligned_box (dl,
-                          map_paper,
-                          0.0f * u::m,
-                          1.58f * u::m,
-                          0.0f * u::m,
-                          1.64f * u::m,
-                          0.94f * u::m,
-                          0.14f * u::m);
-        constexpr DisplayColor map_header { 0.22f, 0.28f, 0.24f };
-        constexpr DisplayColor map_forest { 0.62f, 0.72f, 0.54f };
-        constexpr DisplayColor map_water { 0.30f, 0.56f, 0.76f };
-        constexpr DisplayColor map_road { 0.86f, 0.72f, 0.36f };
-        // Stylized Nordic ledkarta trail map graphic on both faces.
-        emit_aligned_box (dl,
-                          map_header,
-                          0.0f * u::m,
-                          1.96f * u::m,
-                          0.0f * u::m,
-                          1.52f * u::m,
-                          0.11f * u::m,
-                          0.146f * u::m);
-        emit_aligned_box (dl,
-                          map_forest,
-                          -0.34f * u::m,
-                          1.54f * u::m,
-                          0.0f * u::m,
-                          0.72f * u::m,
-                          0.58f * u::m,
-                          0.144f * u::m);
-        emit_aligned_box (dl,
-                          map_water,
-                          0.42f * u::m,
-                          1.46f * u::m,
-                          0.0f * u::m,
-                          0.52f * u::m,
-                          0.42f * u::m,
-                          0.145f * u::m);
-        emit_aligned_box (dl,
-                          map_road,
-                          0.0f * u::m,
-                          1.48f * u::m,
-                          0.0f * u::m,
-                          1.38f * u::m,
-                          0.05f * u::m,
-                          0.149f * u::m);
-        emit_aligned_box (dl,
-                          map_route,
-                          -0.22f * u::m,
-                          1.66f * u::m,
-                          0.0f * u::m,
-                          0.78f * u::m,
-                          0.045f * u::m,
-                          0.152f * u::m);
-        emit_aligned_box (dl,
-                          map_route,
-                          0.18f * u::m,
-                          1.56f * u::m,
-                          0.0f * u::m,
-                          0.045f * u::m,
-                          0.26f * u::m,
-                          0.152f * u::m);
-        emit_aligned_box (dl,
-                          map_route,
-                          -0.10f * u::m,
-                          1.48f * u::m,
-                          0.0f * u::m,
-                          0.10f * u::m,
-                          0.10f * u::m,
-                          0.156f * u::m);
-        // Pitched double-slope gable shingle roof.
-        const direction_t f_up =
-          unit_direction (normalized (Vec3 (0.0f, 0.85f, 0.52f)));
-        const direction_t f_fwd =
-          unit_direction (normalized (Vec3 (0.0f, -0.52f, 0.85f)));
-        emit_box (dl,
-                  roof_col,
-                  position (Vec3 (0.0f, 2.48f, 0.28f)),
-                  unit_direction (Vec3 (1.0f, 0.0f, 0.0f)),
-                  f_up,
-                  f_fwd,
-                  spatial_extent_in_metres (Vec3 (2.48f, 0.12f, 0.78f)));
-        const direction_t b_up =
-          unit_direction (normalized (Vec3 (0.0f, 0.85f, -0.52f)));
-        const direction_t b_fwd =
-          unit_direction (normalized (Vec3 (0.0f, 0.52f, 0.85f)));
-        emit_box (dl,
-                  roof_col,
-                  position (Vec3 (0.0f, 2.48f, -0.28f)),
-                  unit_direction (Vec3 (1.0f, 0.0f, 0.0f)),
-                  b_up,
-                  b_fwd,
-                  spatial_extent_in_metres (Vec3 (2.48f, 0.12f, 0.78f)));
-      }
-
       // ---- 6. Stacked Granite Waypoint / Pass / Summit Cairn ----
       void build_cairn_prop (render::DrawList& dl) {
         constexpr std::array<DisplayColor, 5> stones { {
@@ -801,55 +354,92 @@ namespace moppe::game {
                     5);
       }
 
-      render::MeshPtr bake_archetype (render::Renderer& renderer,
-                                      ConvivialPropKind kind) {
+      render::MeshPtr bake_wayside (render::Renderer& renderer,
+                                    const model_mesh::Mesh& mesh,
+                                    const render::Texture* wood,
+                                    const render::Texture* stone) {
+        using namespace wayside_model;
+        const auto x = unit_direction (Vec3 (1, 0, 0));
+        const model_mesh::ReliefPaint materials[] {
+          { paint_honey_x, wood, x },        { paint_silver_x, wood, x },
+          { paint_heart_x, wood, x },        { paint_tar_x, wood, x },
+          { paint_honey_y, wood, k_up },     { paint_silver_y, wood, k_up },
+          { paint_heart_y, wood, k_up },     { paint_honey_z, wood, k_north },
+          { paint_silver_z, wood, k_north }, { paint_heart_z, wood, k_north },
+          { paint_tar_z, wood, k_north },    { paint_granite, stone },
+          { paint_gneiss, stone },           { paint_rose, stone },
+        };
         render::DrawList dl;
-        render::DrawState solid;
-        solid.cull = false;
-        dl.state (solid);
+        model_mesh::record (dl, mesh, false, nullptr, materials);
+        dl.batch_static_materials ();
+        return renderer.create_mesh (dl);
+      }
+
+      render::MeshPtr map_panel (render::Renderer& renderer,
+                                 const render::Texture* chart) {
+        render::DrawList dl;
+        dl.set_texture (chart);
+        dl.material (0.0f, 0.78f, 0.0f);
+        dl.normal (k_north);
         dl.lit (true);
         dl.fogged (true);
+        dl.color (DisplayColor { 1, 1, 1 });
+        dl.begin (render::Prim::Triangles);
+        for (int corner : { 0, 1, 2, 0, 2, 3 }) {
+          const bool right = corner == 1 || corner == 2;
+          const bool top = corner >= 2;
+          dl.uv (right ? 1 : 0, top ? 0 : 1);
+          dl.vertex (right ? 0.80f : -0.80f, top ? 1.748f : 0.948f, 0.067f);
+        }
+        dl.end ();
+        return renderer.create_mesh (dl);
+      }
+
+      render::MeshPtr bake_archetype (render::Renderer& renderer,
+                                      ConvivialPropKind kind,
+                                      const render::Texture* wood,
+                                      const render::Texture* stone) {
+        using namespace wayside_model;
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.state ().cull = false;
+        dl.material (0.0f, 0.86f, 0.0f);
         switch (kind) {
         case ConvivialPropKind::ViewBench:
-          build_view_bench (dl);
-          break;
+          return bake_wayside (renderer, bench, wood, stone);
         case ConvivialPropKind::Campsite:
-          build_campsite (dl);
-          break;
+          return bake_wayside (renderer, shelter, wood, stone);
         case ConvivialPropKind::Fountain:
-          build_fountain (dl);
-          break;
+          return bake_wayside (renderer, fountain, wood, stone);
+        case ConvivialPropKind::Trailhead:
+          return bake_wayside (renderer, kiosk, wood, stone);
         case ConvivialPropKind::Garden:
           build_garden (dl);
-          break;
-        case ConvivialPropKind::Trailhead:
-          build_trailhead (dl);
           break;
         case ConvivialPropKind::Cairn:
           build_cairn_prop (dl);
           break;
         case ConvivialPropKind::Count:
-          break;
+          return {};
         }
-        dl.state (render::DrawState ());
-        return dl.empty () ? render::MeshPtr {} : renderer.create_mesh (dl);
+        return renderer.create_mesh (dl);
       }
 
       void add_prop_colliders (const ConvivialProp& prop,
                                const Mat4& frame,
+                               meters_t seat_lift,
                                std::vector<mov::Trunk>& out) {
-        const auto add_post = [&] (meters_t lx,
-                                   meters_t lz,
-                                   meters_t radius,
-                                   meters_t height) {
-          mov::Trunk t;
-          t.root = position (frame.transform_point (
-            Vec3 (meters_value (lx), -0.35f, meters_value (lz))));
-          t.axis = k_up;
-          t.height = height;
-          t.radius = radius;
-          out.push_back (t);
-        };
+        const auto add_post =
+          [&] (meters_t lx, meters_t lz, meters_t radius, meters_t height) {
+            mov::Trunk t;
+            t.root = position (frame.transform_point (
+              Vec3 (meters_value (lx), -0.35f, meters_value (lz))));
+            t.axis = k_up;
+            t.height = height;
+            t.radius = radius;
+            out.push_back (t);
+          };
         switch (prop.kind) {
         case ConvivialPropKind::ViewBench:
           add_post (-0.65f * u::m, 0.0f * u::m, 0.42f * u::m, 1.0f * u::m);
@@ -861,7 +451,11 @@ namespace moppe::game {
           add_post (-1.45f * u::m, -3.5f * u::m, 0.25f * u::m, 1.9f * u::m);
           add_post (0.0f * u::m, -3.5f * u::m, 0.45f * u::m, 1.9f * u::m);
           add_post (1.45f * u::m, -3.5f * u::m, 0.25f * u::m, 1.9f * u::m);
-          add_post (0.0f * u::m, 1.75f * u::m, 0.35f * u::m, 0.65f * u::m);
+          for (meters_t x : { -0.72f * u::m, 0.72f * u::m }) {
+            add_post (x, 1.75f * u::m, 0.29f * u::m, 0.79f * u::m);
+            out.back ().root = at_height (plan (out.back ().root),
+                                          y_of (out.back ().root) + seat_lift);
+          }
           break;
         case ConvivialPropKind::Fountain:
           add_post (0.0f * u::m, 0.0f * u::m, 1.62f * u::m, 1.4f * u::m);
@@ -912,9 +506,8 @@ namespace moppe::game {
             (0.5f * std::numbers::pi_v<float> * static_cast<float> (k)) *
             u::rad;
           const plan_position_t p =
-            at + plan_displacement (
-                   cr::cos (radians_value (ang)) * pad_radius,
-                   cr::sin (radians_value (ang)) * pad_radius);
+            at + plan_displacement (cr::cos (radians_value (ang)) * pad_radius,
+                                    cr::sin (radians_value (ang)) * pad_radius);
           const terrain::SurfaceElevation hp = ground.ground (p);
           if (ground.water (p) >= hp - 0.05f * u::m)
             return false;
@@ -1018,11 +611,13 @@ namespace moppe::game {
       if (!p.has_facing) {
         const radians_t yaw =
           (2.0f * std::numbers::pi_v<float> *
-           static_cast<float> (((seed ^ static_cast<std::uint32_t> (i * 2654435761u)) >> 8) & 1023u) /
+           static_cast<float> (
+             ((seed ^ static_cast<std::uint32_t> (i * 2654435761u)) >> 8) &
+             1023u) /
            1024.0f) *
           u::rad;
-        fwd = unit_direction (
-          Vec3 (cr::cos (radians_value (yaw)), 0.0f, cr::sin (radians_value (yaw))));
+        fwd = unit_direction (Vec3 (
+          cr::cos (radians_value (yaw)), 0.0f, cr::sin (radians_value (yaw))));
       }
       if (ground.roads) {
         const terrain::RoadSample rs = ground.roads->nearest (at);
@@ -1033,9 +628,9 @@ namespace moppe::game {
             const direction_t side = left_of (road_dir);
             const auto sign = rs.across >= 0.0f * u::m ? 1.0f : -1.0f;
             const meters_t shift = safe - abs (rs.across) + 0.5f * u::m;
-            at = at + plan_displacement (
-                        direction_value (side)[0] * sign * shift,
-                        direction_value (side)[2] * sign * shift);
+            at =
+              at + plan_displacement (direction_value (side)[0] * sign * shift,
+                                      direction_value (side)[2] * sign * shift);
             if (prop.kind == ConvivialPropKind::Trailhead)
               fwd = unit_direction (-direction_value (side) * sign);
           }
@@ -1055,19 +650,20 @@ namespace moppe::game {
     }
 
     if (!plan.props.empty ()) {
-      std::cerr << "moppe: convivial places: "
-                << counts[static_cast<std::size_t> (ConvivialPropKind::ViewBench)]
-                << " view benches, "
-                << counts[static_cast<std::size_t> (ConvivialPropKind::Campsite)]
-                << " sheltered campsites, "
-                << counts[static_cast<std::size_t> (ConvivialPropKind::Fountain)]
-                << " fountains, "
-                << counts[static_cast<std::size_t> (ConvivialPropKind::Garden)]
-                << " gardens, "
-                << counts[static_cast<std::size_t> (ConvivialPropKind::Trailhead)]
-                << " trailhead kiosks, "
-                << counts[static_cast<std::size_t> (ConvivialPropKind::Cairn)]
-                << " cairns" << std::endl;
+      std::cerr
+        << "moppe: convivial places: "
+        << counts[static_cast<std::size_t> (ConvivialPropKind::ViewBench)]
+        << " view benches, "
+        << counts[static_cast<std::size_t> (ConvivialPropKind::Campsite)]
+        << " sheltered campsites, "
+        << counts[static_cast<std::size_t> (ConvivialPropKind::Fountain)]
+        << " fountains, "
+        << counts[static_cast<std::size_t> (ConvivialPropKind::Garden)]
+        << " gardens, "
+        << counts[static_cast<std::size_t> (ConvivialPropKind::Trailhead)]
+        << " trailhead kiosks, "
+        << counts[static_cast<std::size_t> (ConvivialPropKind::Cairn)]
+        << " cairns" << std::endl;
       std::array<bool, convivial_prop_kind_count> logged {};
       for (const ConvivialProp& p : plan.props) {
         const std::size_t ki = static_cast<std::size_t> (p.kind);
@@ -1076,18 +672,30 @@ namespace moppe::game {
         logged[ki] = true;
         const char* label = "cairn";
         switch (p.kind) {
-          case ConvivialPropKind::ViewBench: label = "view bench"; break;
-          case ConvivialPropKind::Campsite: label = "campsite"; break;
-          case ConvivialPropKind::Fountain: label = "fountain"; break;
-          case ConvivialPropKind::Garden: label = "garden"; break;
-          case ConvivialPropKind::Trailhead: label = "trailhead kiosk"; break;
-          case ConvivialPropKind::Cairn: label = "cairn"; break;
-          case ConvivialPropKind::Count: break;
+        case ConvivialPropKind::ViewBench:
+          label = "view bench";
+          break;
+        case ConvivialPropKind::Campsite:
+          label = "campsite";
+          break;
+        case ConvivialPropKind::Fountain:
+          label = "fountain";
+          break;
+        case ConvivialPropKind::Garden:
+          label = "garden";
+          break;
+        case ConvivialPropKind::Trailhead:
+          label = "trailhead kiosk";
+          break;
+        case ConvivialPropKind::Cairn:
+          label = "cairn";
+          break;
+        case ConvivialPropKind::Count:
+          break;
         }
         std::cerr << "moppe: convivial: a " << label << " at "
-                  << position_value (p.at)[0] << " "
-                  << position_value (p.at)[1] << " "
-                  << position_value (p.at)[2] << " facing "
+                  << position_value (p.at)[0] << " " << position_value (p.at)[1]
+                  << " " << position_value (p.at)[2] << " facing "
                   << direction_value (p.forward)[0] << " "
                   << direction_value (p.forward)[2] << std::endl;
       }
@@ -1108,76 +716,176 @@ namespace moppe::game {
   }
 
   void ConvivialPlacesLandscape::rebuild (render::Renderer& renderer,
-                                          const ConvivialPlacesPlan& plan) {
+                                          const ConvivialPlacesPlan& places,
+                                          const terrain::RouteGraph& routes,
+                                          const PlaceGround& ground) {
     using namespace cp;
-    m_meshes.fill ({});
     m_instances.clear ();
+    m_meshes.fill ({});
+    m_fireside_seat.reset ();
+    m_hearth.reset ();
+    m_ripple.reset ();
     m_colliders.clear ();
-    m_period = plan.period;
-    if (plan.props.empty ())
+    m_period = places.period;
+    if (places.props.empty ())
       return;
-
-    m_instances.reserve (plan.props.size ());
-    for (const ConvivialProp& prop : plan.props) {
-      const std::size_t ki = static_cast<std::size_t> (prop.kind);
+    m_wood = load_tiled_tga (renderer, "textures/weathered-timber.tga");
+    m_stone = load_tiled_tga (renderer, "textures/aggregate.tga");
+    m_instances.reserve (places.props.size ());
+    for (const ConvivialProp& prop : places.props) {
+      const auto ki = static_cast<std::size_t> (prop.kind);
       if (ki >= convivial_prop_kind_count)
         continue;
       if (!m_meshes[ki])
-        m_meshes[ki] = bake_archetype (renderer, prop.kind);
-      if (!m_meshes[ki])
-        continue;
-      const Mat4 frame = prop_frame (prop.at, prop.forward, prop.scale);
-      m_instances.push_back ({ prop.kind, prop.at, prop.reach, frame });
-      add_prop_colliders (prop, frame, m_colliders);
+        m_meshes[ki] =
+          bake_archetype (renderer, prop.kind, m_wood.get (), m_stone.get ());
+      Instance inst {};
+      inst.prop = prop;
+      if (prop.kind == ConvivialPropKind::Campsite && !m_fireside_seat) {
+        m_hearth = bake_wayside (
+          renderer, wayside_model::hearth, m_wood.get (), m_stone.get ());
+        m_fireside_seat = bake_wayside (renderer,
+                                        wayside_model::fireside_seat,
+                                        m_wood.get (),
+                                        m_stone.get ());
+      }
+      if (prop.kind == ConvivialPropKind::Fountain && !m_ripple)
+        m_ripple = model_mesh::bake (renderer, wayside_model::ripple);
+      if (prop.kind == ConvivialPropKind::Trailhead) {
+        inst.chart = kiosk_map (renderer, plan (prop.at), ground, routes);
+        inst.panel = map_panel (renderer, inst.chart.get ());
+      }
+      m_instances.push_back (std::move (inst));
     }
+    settle (ground);
   }
 
-  position_t ConvivialPlacesLandscape::near_copy (const position_t& at,
-                                                  const position_t& camera) const {
-    position_t out = at;
-    const plan_displacement_t gap = plan (camera) - plan (at);
-    position_value (out)[0] += terrain::whole_periods (
-      plan_value (gap).x (), plan_value (m_period).x ());
-    position_value (out)[2] += terrain::whole_periods (
-      plan_value (gap).z (), plan_value (m_period).z ());
-    return out;
+  bool ConvivialPlacesLandscape::settle (const PlaceGround& ground) {
+    using namespace cp;
+    const bool first = m_colliders.empty ();
+    bool changed = false;
+    for (auto& inst : m_instances) {
+      const auto& prop = inst.prop;
+      const auto frame = prop_frame (prop.at, prop.forward, prop.scale);
+      const auto height = [&] (meters_t x, meters_t z) {
+        const auto p = plan (position (frame.transform_point (
+          Vec3 (meters_value (x), 0, meters_value (z)))));
+        auto h = ground.ground (p);
+        if (ground.roads)
+          h = ground.roads->ground (p, h);
+        return terrain::surface_elevation_value (h) * u::m;
+      };
+      const meters_t hearth = height (0 * u::m, 0 * u::m);
+      meters_t main = hearth;
+      meters_t seat = main;
+      if (prop.kind == ConvivialPropKind::Campsite) {
+        // Level sleeping platform clears the high corner. Its piers and
+        // the trestle legs extend into the lower side of the slope.
+        main = std::max ({ height (-1.52f * u::m, -1.60f * u::m),
+                           height (1.52f * u::m, -1.60f * u::m),
+                           height (-1.52f * u::m, -3.58f * u::m),
+                           height (1.52f * u::m, -3.58f * u::m) }) -
+               0.09f * u::m;
+        seat = (height (-0.72f * u::m, 1.75f * u::m) +
+                height (0.72f * u::m, 1.75f * u::m)) /
+               2;
+      }
+      if (!first && main == inst.floor && seat == inst.seat_floor &&
+          hearth == inst.hearth_floor)
+        continue;
+      inst.hearth_floor = hearth;
+      inst.floor = main;
+      inst.seat_floor = seat;
+      inst.frame =
+        prop_frame (at_height (plan (prop.at), main), prop.forward, prop.scale);
+      changed = true;
+    }
+    if (changed) {
+      m_colliders.clear ();
+      for (const auto& inst : m_instances)
+        add_prop_colliders (
+          inst.prop, inst.frame, inst.seat_floor - inst.floor, m_colliders);
+    }
+    return changed;
   }
 
   void ConvivialPlacesLandscape::draw (render::Renderer& renderer,
                                        const position_t& camera,
-                                       std::uint64_t motion_base) const {
-    using namespace cp;
-    std::uint64_t id = motion_base;
-    for (const Instance& inst : m_instances) {
-      ++id;
-      const render::MeshPtr& mesh =
-        m_meshes[static_cast<std::size_t> (inst.kind)];
-      if (!mesh)
+                                       std::uint64_t motion_base,
+                                       seconds_t time) const {
+    submit (renderer, camera, motion_base, time, false);
+  }
+
+  void ConvivialPlacesLandscape::submit (render::Renderer& renderer,
+                                         const position_t& camera,
+                                         std::uint64_t motion_base,
+                                         seconds_t time,
+                                         bool shadow) const {
+    for (std::size_t i = 0; i < m_instances.size (); ++i) {
+      const auto& inst = m_instances[i];
+      const auto& prop = inst.prop;
+      const position_t origin = at_height (plan (prop.at), inst.floor);
+      const position_t at = terrain::nearest_image (origin, camera, m_period);
+      const meters_t reach = shadow ? 140.0f * u::m : prop.reach;
+      if (cp::dist2 (at, camera) > reach * reach)
         continue;
-      const position_t at = near_copy (inst.origin, camera);
-      if (dist2 (at, camera) > inst.reach * inst.reach)
-        continue;
-      const Mat4 model =
-        Mat4::translation (displacement_value (at - inst.origin)) * inst.frame;
-      renderer.draw_mesh (*mesh, model, id);
+      const auto id = shadow ? 0 : motion_base + 12 * i + 1;
+      const auto model =
+        Mat4::translation (displacement_value (at - origin)) * inst.frame;
+      const auto& mesh = m_meshes[static_cast<std::size_t> (prop.kind)];
+      if (mesh)
+        renderer.draw_mesh (*mesh, model, id);
+      if (!shadow && prop.kind == ConvivialPropKind::Fountain && m_ripple &&
+          cp::dist2 (at, camera) < (24 * u::m) * (24 * u::m)) {
+        // Two travelling crests at each jet. Ease each into and below
+        // the opaque water at the ends of its cycle.
+        constexpr meters_t radius = .85f * u::m, level = .526f * u::m;
+        const std::array<displacement_t, 4> hits { {
+          displacement (radius, level, 0 * u::m),
+          displacement (-radius, level, 0 * u::m),
+          displacement (0 * u::m, level, radius),
+          displacement (0 * u::m, level, -radius),
+        } };
+        constexpr frequency_t rate = .72f * u::Hz;
+        for (std::size_t k = 0; k < 8; ++k) {
+          const proportion_t phase =
+            std::fmod ((time * rate).numerical_value_in (one) + .5f * (k % 2) +
+                         .13f * (k / 2),
+                       1.0f) *
+            proportion[one];
+          const auto f = phase.numerical_value_in (one);
+          const scale_factor_t spread = (.24f + 1.47f * f) * scale_factor[one];
+          const meters_t dip = .008f * u::m * (1 - 4 * f * (1 - f));
+          const displacement_t centre =
+            hits[k / 2] - displacement (0 * u::m, dip, 0 * u::m);
+          const auto scale = spread.numerical_value_in (one);
+          renderer.draw_mesh (
+            *m_ripple,
+            model * Mat4::translation (displacement_value (centre)) *
+              Mat4::scaling (Vec3 (scale, 1, scale)),
+            id + 2 + k);
+        }
+      }
+      if (inst.panel && !shadow)
+        renderer.draw_mesh (*inst.panel, model, id + 1);
+      if (prop.kind == ConvivialPropKind::Campsite && m_fireside_seat) {
+        const meters_t hearth_lift = inst.hearth_floor - inst.floor;
+        if (m_hearth)
+          renderer.draw_mesh (
+            *m_hearth,
+            Mat4::translation (Vec3 (0, meters_value (hearth_lift), 0)) * model,
+            shadow ? 0 : id + 2);
+        const meters_t lift = inst.seat_floor - inst.floor;
+        renderer.draw_mesh (
+          *m_fireside_seat,
+          Mat4::translation (Vec3 (0, meters_value (lift), 0)) * model,
+          shadow ? 0 : id + 1);
+      }
     }
   }
 
   void ConvivialPlacesLandscape::cast_shadows (render::Renderer& renderer,
                                                const position_t& camera) const {
-    using namespace cp;
-    constexpr meters_t shadow_reach = 140.0f * u::m;
-    for (const Instance& inst : m_instances) {
-      const render::MeshPtr& mesh =
-        m_meshes[static_cast<std::size_t> (inst.kind)];
-      if (!mesh)
-        continue;
-      const position_t at = near_copy (inst.origin, camera);
-      if (dist2 (at, camera) > shadow_reach * shadow_reach)
-        continue;
-      const Mat4 model =
-        Mat4::translation (displacement_value (at - inst.origin)) * inst.frame;
-      renderer.draw_mesh (*mesh, model);
-    }
+    submit (renderer, camera, 0, 0 * u::s, true);
   }
 }

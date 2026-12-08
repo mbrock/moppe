@@ -73,3 +73,20 @@ save("folded-sheet", 235 + 5*noise(8, 4) + 3*noise(38, 6) -
 save("aggregate", 232 + 9*noise(7, 8) + 9*noise(28, 27) +
      13*noise(114, 118) + rng.uniform(-7, 7, u.shape),
      0.003*noise(75, 96) + 0.002*noise(29, 24))
+
+# A single exposed timber, without the board joints of the siding tile.
+# Bend parallel growth rings around knots in the radial/tangential section.
+bend = .012*noise(4, 3) + .004*noise(11, 5)
+knots = np.zeros_like(u)
+for x, y, width, length in ((.23,.27,.11,.14), (.74,.69,.15,.19)):
+    dx = (u-x+.5) % 1-.5
+    dy = (v-y+.5) % 1-.5
+    rr = (dx/width)**2 + (dy/length)**2
+    bend += .094*np.exp(-rr)*np.tanh(dx/.025)
+    knots += np.exp(-rr*12)
+rings = np.cos(2*np.pi*(37*(u+bend) + .31*noise(7, 3)))
+latewood = np.maximum(0, rings)**3
+fibre = noise(117, 11, u+bend, v)
+checks = np.maximum(0, fibre-.63)*noise(9, 8)
+save("weathered-timber", 232 - 29*latewood - 54*knots + 9*fibre -
+     44*checks + 11*noise(6, 3), .0018*latewood + .0013*fibre - .005*checks)

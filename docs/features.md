@@ -165,6 +165,17 @@ build, test, and change the code; read this when working on a feature.
   The map names the landing (an anchor), the outlets (a mill wheel), and
   the sanctuaries, and draws abandoned ways dashed in grey-violet; the
   chart pins them, and a waymark names the nearest place within 1.2 km.
+- Wayside stops use the Blender assemblies in `models/wayside.blend`
+  (`tools/figure/wayside.py`, exported with the vehicles). The overlook
+  bench faces its vista. At a campsite the sleeping platform, fireside
+  seat, and cooking grate stand on separate footings around a lightable
+  hearth. Village fountains have curved spouts and travelling ripples.
+  Each trailhead kiosk carries a north-up survey of its surroundings with
+  10 m contours, water, roads, trails, and a red dot at the kiosk.
+  For a close-up, the startup log gives each kind's first position and
+  facing (`moppe: convivial: a ... at X Y Z facing FX FZ`). Use a posed
+  still as described below, with the shot list's `world km` set to the
+  size used to generate the land.
 - The cart roads (`moppe/terrain/roads.hh`): `form_roads` builds each
   into the ground on a profile held to a 10% grade, bridging rivers and
   crossing lesser water on embankments over culverts; a road planned
