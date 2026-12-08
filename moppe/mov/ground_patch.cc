@@ -277,8 +277,11 @@ namespace moppe::mov {
       if (span_len < 1e-3f * u::m)
         return false;
       x = unit_direction (displacement_value (delta) / meters_value (span_len));
-      z = unit_direction (
-        normalized (cross (direction_value (x), direction_value (world_up))));
+      const displacement_t side =
+        displacement (cross (direction_value (x), direction_value (world_up)));
+      if (side.magnitude () < 1e-3f * u::m)
+        return false;
+      z = direction_of (side);
       return true;
     };
     const auto nearest_shift = [&] (const plan_position_t& mid_plan) {
@@ -384,8 +387,11 @@ namespace moppe::mov {
               (plan_value (po).x () + plan_value (qo).x ()) +
             direction_value (z)[2] *
               (plan_value (po).z () + plan_value (qo).z ()) <
-          0.0f)
+          0.0f) {
+        // Flip x alongside z so the right-handed frame keeps y pointing up.
+        x = -x;
         z = -z;
+      }
       const direction_t y =
         unit_direction (cross (direction_value (z), direction_value (x)));
       const b3Matrix3 frame { to_b3 (x), to_b3 (y), to_b3 (z) };

@@ -1,6 +1,7 @@
 #include <moppe/game/jeep_model.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/car.hh>
+#include <moppe/mov/ground_patch.hh>
 #include <moppe/terrain/roads.hh>
 
 #include <tests/test.hh>
@@ -289,7 +290,7 @@ MOPPE_TEST (a_guardrail_keeps_a_jeep_on_the_embankment) {
     road.heights.push_back (terrain::surface_elevation_point (12.0f * u::m));
   }
   network.roads = { road };
-  const auto drive = [&] (bool guarded) {
+  const auto drive = [&] (bool guarded, control_signal_t turn) {
     terrain::RoadSurface roads (network,
                                 plan_extent (320.0f * u::m, 320.0f * u::m));
     if (guarded)
@@ -301,21 +302,84 @@ MOPPE_TEST (a_guardrail_keeps_a_jeep_on_the_embankment) {
     jeep.place (position (Vec3 (160, 0, 60)), unit_direction (Vec3 (0, 0, 1)));
     jeep.set_parked (false);
     jeep.set_drive (0.8f * control_signal[one]);
-    float widest = 0.0f;
+    meters_t widest = 0.0f * u::m;
     for (int i = 0; i < 120 * 10; ++i) {
       if (position_value (jeep.position ())[2] > 90.0f)
-        jeep.set_turn (1.0f * control_signal[one]);
+        jeep.set_turn (turn);
       jeep.update (moppe::seconds (1.0f / 120.0f), -100.0f * u::m);
       widest = std::max (
-        widest, std::abs (position_value (jeep.position ())[0] - 160.0f));
+        widest,
+        abs (position_value (jeep.position ())[0] * u::m - 160.0f * u::m));
     }
     mov::attach_roads (fields, nullptr);
     return std::pair (widest, roads.guardrails ().size ());
   };
-  const auto [loose, none] = drive (false);
-  const auto [kept, rails] = drive (true);
+  const auto [loose, none] = drive (false, 1.0f * control_signal[one]);
+  const auto [kept_right, rails] = drive (true, 1.0f * control_signal[one]);
+  const auto [kept_left, rails_left] =
+    drive (true, -1.0f * control_signal[one]);
   MOPPE_CHECK (none == 0);
   MOPPE_CHECK (rails == 2);
-  MOPPE_CHECK (loose > 6.0f);
-  MOPPE_CHECK (kept < meters_value (terrain::RoadSurface::guardrail_offset));
+  MOPPE_CHECK (rails_left == 2);
+  MOPPE_CHECK (loose > 6.0f * u::m);
+  MOPPE_CHECK (kept_right < terrain::RoadSurface::guardrail_offset);
+  MOPPE_CHECK (kept_left < terrain::RoadSurface::guardrail_offset);
+}
+
+MOPPE_TEST (guardrail_colliders_match_rail_height_on_both_sides_of_road) {
+  map::SurfaceGeometry fields (terrain::TerrainDomain (
+    128, 128, spatial_extent_in_metres (Vec3 (320, 0, 320))));
+  for (std::size_t z = 0; z < 128; ++z)
+    for (std::size_t x = 0; x < 128; ++x)
+      spatial::get<terrain::surface_elevation> (
+        fields[terrain::TerrainIndex { x, z }]) =
+        terrain::surface_elevation_point (10.0f * mp_units::si::metre);
+  map::rebuild_geometry (fields);
+  terrain::RoadNetwork network;
+  terrain::Road road { .kind = terrain::Road::Kind::Road, .traffic = 1 };
+  for (meters_t z = 20.0f * u::m; z <= 300.0f * u::m; z += 4.0f * u::m) {
+    road.points.push_back (plan_position (160.0f * u::m, z));
+    road.heights.push_back (terrain::surface_elevation_point (12.0f * u::m));
+  }
+  network.roads = { road };
+  terrain::RoadSurface roads (network,
+                              plan_extent (320.0f * u::m, 320.0f * u::m));
+  roads.place_guardrails (network, [] (plan_position_t) {
+    return terrain::surface_elevation_point (10.0f * u::m);
+  });
+  MOPPE_CHECK (roads.guardrails ().size () == 2);
+
+  mov::attach_roads (fields, &roads);
+  b3WorldDef def = b3DefaultWorldDef ();
+  b3WorldId world = b3CreateWorld (&def);
+  mov::GroundPatch::Params params;
+  params.obstacle_bit = 2;
+  params.obstacle_mask = 0xFFFF;
+  mov::GroundPatch patch (fields, params);
+  int col = 0, row = 0;
+  patch.origin_for (Vec3 (160.0f, 12.0f, 160.0f), col, row);
+  patch.build (world, nullptr, col, row);
+
+  b3QueryFilter filter = b3DefaultQueryFilter ();
+  filter.maskBits = params.obstacle_bit;
+  const meters_t rail_y = 12.0f * u::m + terrain::RoadSurface::guardrail_height;
+  for (const int dir_x : { -1, 1 }) {
+    const b3Vec3 low_origin { 160.0f,
+                              meters_value (rail_y - 0.35f * u::m),
+                              160.0f };
+    const b3Vec3 high_origin { 160.0f,
+                               meters_value (rail_y + 0.50f * u::m),
+                               160.0f };
+    const b3Vec3 cast { static_cast<float> (dir_x) * 8.0f, 0.0f, 0.0f };
+    const b3RayResult low_hit =
+      b3World_CastRayClosest (world, low_origin, cast, filter);
+    const b3RayResult high_hit =
+      b3World_CastRayClosest (world, high_origin, cast, filter);
+    MOPPE_CHECK (low_hit.hit);
+    MOPPE_CHECK (!high_hit.hit);
+  }
+
+  patch.forget ();
+  b3DestroyWorld (world);
+  mov::attach_roads (fields, nullptr);
 }
