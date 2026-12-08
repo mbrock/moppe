@@ -365,7 +365,47 @@ namespace moppe::nhal::world {
 
   void TerrainPass::set_fine_terrain_window (
     const render::Renderer::FineTerrainWindow& window) {
+    const render::Renderer::FineTerrainWindow& was = m_fine_window;
+    if (window.origin_tx != was.origin_tx ||
+        window.origin_tz != was.origin_tz ||
+        window.tile_coarse_cells != was.tile_coarse_cells ||
+        window.window_side != was.window_side) {
+      // The window's edge, where the fine field fades into the coarse one,
+      // has moved: repaint every ring.
+      for (CacheLevel& lvl : m_cache_levels)
+        lvl.valid = false;
+      m_cache_dirty_rects.clear ();
+    } else {
+      // A tile that became refined, or stopped being, changes the ground
+      // over itself and the fringe its neighbours fade across.
+      const int side = std::min (window.window_side, 8);
+      for (int sz = 0; sz < side; ++sz)
+        for (int sx = 0; sx < side; ++sx) {
+          const int bit = (sz % 2) * 8 + sx;
+          if (((window.valid_mask[sz / 2] ^ was.valid_mask[sz / 2]) >> bit) & 1)
+            mark_fine_tile_dirty (sx, sz);
+        }
+    }
     m_fine_window = window;
+  }
+
+  void TerrainPass::mark_fine_tile_dirty (int slot_x, int slot_z) {
+    const int side = m_fine_window.window_side;
+    if (side <= 0)
+      return;
+    auto wrap = [side] (int v) { return ((v % side) + side) % side; };
+    // The window's tile in this slot, in coarse cells.
+    const int tx =
+      m_fine_window.origin_tx + wrap (slot_x - m_fine_window.origin_tx);
+    const int tz =
+      m_fine_window.origin_tz + wrap (slot_z - m_fine_window.origin_tz);
+    const float tile = float (m_fine_window.tile_coarse_cells);
+    const float cell_x = m_params.scale[0];
+    const float cell_z = m_params.scale[2];
+    m_cache_dirty_rects.push_back ({ (float (tx) - 0.5f) * tile * cell_x,
+                                     (float (tz) - 0.5f) * tile * cell_z,
+                                     (float (tx) + 1.5f) * tile * cell_x,
+                                     (float (tz) + 1.5f) * tile * cell_z });
   }
 
   void TerrainPass::upload_fine_terrain_tile (
@@ -425,8 +465,10 @@ namespace moppe::nhal::world {
     device.begin_render_pass (pass);
     device.set_viewport (0.0f, 0.0f, float (atlas_side), float (atlas_side));
     device.set_pipeline (m_fine_blit);
+    std::array<std::array<int, 2>, max_tiles_per_frame> uploaded {};
     for (std::size_t i = 0; i < batch; ++i) {
       const PendingFineTile& tile = m_pending_fine_tiles[i];
+      uploaded[i] = { tile.slot_x, tile.slot_z };
       shaders::fine_tile_blit::Blit blit {};
       blit.rect = { float (tile.slot_x * tile.tile_side),
                     float (tile.slot_z * tile.tile_side),
@@ -442,11 +484,12 @@ namespace moppe::nhal::world {
     m_pending_fine_tiles.erase (m_pending_fine_tiles.begin (),
                                 m_pending_fine_tiles.begin () +
                                   static_cast<std::ptrdiff_t> (batch));
-    // Refresh the camera-local material cache rings so macro normals, slopes,
-    // cliffs, and snow accumulation pick up the newly refined tile detail,
-    // without touching the global 1024x1024 map or horizon GI.
-    for (CacheLevel& lvl : m_cache_levels)
-      lvl.valid = false;
+    // Repaint the camera-local material cache rings over the new tiles so
+    // macro normals, slopes, cliffs, and snow accumulation pick up their
+    // refined detail, without touching the global 1024x1024 map or horizon
+    // GI.
+    for (std::size_t i = 0; i < batch; ++i)
+      mark_fine_tile_dirty (uploaded[i][0], uploaded[i][1]);
     return true;
   }
 
@@ -684,7 +727,8 @@ namespace moppe::nhal::world {
       if (!lvl.valid || std::abs (desired_iz - lvl.iz) >= cache_scroll_step)
         next_iz =
           floor_div64 (desired_iz, cache_scroll_step) * cache_scroll_step;
-      if (lvl.valid && next_ix == lvl.ix && next_iz == lvl.iz)
+      const bool moved = !lvl.valid || next_ix != lvl.ix || next_iz != lvl.iz;
+      if (!moved && m_cache_dirty_rects.empty ())
         continue;
 
       const float origin_x = float (double (next_ix) * texel);
@@ -717,8 +761,9 @@ namespace moppe::nhal::world {
 
       const std::int64_t dx = next_ix - lvl.ix;
       const std::int64_t dz = next_iz - lvl.iz;
-      if (!lvl.valid || std::abs (dx) >= cache_ring_side ||
-          std::abs (dz) >= cache_ring_side) {
+      const bool whole = !lvl.valid || std::abs (dx) >= cache_ring_side ||
+                         std::abs (dz) >= cache_ring_side;
+      if (moved && whole) {
         push_strip (slot_x,
                     slot_y,
                     slot_x + 512.0f,
@@ -731,7 +776,7 @@ namespace moppe::nhal::world {
                     origin_z,
                     span,
                     1.0f);
-      } else {
+      } else if (moved) {
         if (dx > 0)
           emit_rect (lvl.ix + cache_ring_side,
                      next_iz,
@@ -752,12 +797,32 @@ namespace moppe::nhal::world {
           emit_rect (rem_x0, next_iz, rem_x1, lvl.iz);
       }
 
+      // Ground whose fine heights changed since the ring was painted: the
+      // part of each such rectangle the ring holds, in any period's copy.
+      if (!whole)
+        for (const std::array<float, 4>& r : m_cache_dirty_rects)
+          for (int wz = -1; wz <= 1; ++wz)
+            for (int wx = -1; wx <= 1; ++wx) {
+              const double x0 = double (r[0]) + wx * double (period_x);
+              const double z0 = double (r[1]) + wz * double (period_z);
+              const double x1 = double (r[2]) + wx * double (period_x);
+              const double z1 = double (r[3]) + wz * double (period_z);
+              emit_rect (
+                std::max (next_ix, std::int64_t (std::floor (x0 / texel))),
+                std::max (next_iz, std::int64_t (std::floor (z0 / texel))),
+                std::min (next_ix + cache_ring_side,
+                          std::int64_t (std::ceil (x1 / texel)) + 1),
+                std::min (next_iz + cache_ring_side,
+                          std::int64_t (std::ceil (z1 / texel)) + 1));
+            }
+
       lvl.ix = next_ix;
       lvl.iz = next_iz;
       lvl.origin_x = origin_x;
       lvl.origin_z = origin_z;
       lvl.valid = true;
     }
+    m_cache_dirty_rects.clear ();
 
     if (strips.empty ())
       return;
@@ -827,14 +892,14 @@ namespace moppe::nhal::world {
     // Partition into near (Subdivided, < 176 m in 3D) and far (Native+,
     // >= 176 m in 3D including ground directly below high-flying aircraft),
     // sorting each group strictly front-to-back for early-Z rejection.
-    std::ranges::sort (m_chunks, [&] (const render::ChunkDraw& a,
-                                      const render::ChunkDraw& b) {
-      const bool a_near = a.lod == render::TerrainLod::Subdivided;
-      const bool b_near = b.lod == render::TerrainLod::Subdivided;
-      if (a_near != b_near)
-        return a_near;
-      return chunk_d2 (a) < chunk_d2 (b);
-    });
+    std::ranges::sort (
+      m_chunks, [&] (const render::ChunkDraw& a, const render::ChunkDraw& b) {
+        const bool a_near = a.lod == render::TerrainLod::Subdivided;
+        const bool b_near = b.lod == render::TerrainLod::Subdivided;
+        if (a_near != b_near)
+          return a_near;
+        return chunk_d2 (a) < chunk_d2 (b);
+      });
     if (use_terrain_cache ()) {
       std::size_t split = 0;
       while (split < m_chunks.size () &&
@@ -860,8 +925,10 @@ namespace moppe::nhal::world {
           m_chunk_origins.clear ();
           do {
             const auto& next = m_chunks[begin++];
-            m_chunk_origins.push_back ({ float (next.x0), float (next.z0),
-                                         next.offset_x, next.offset_z });
+            m_chunk_origins.push_back ({ float (next.x0),
+                                         float (next.z0),
+                                         next.offset_x,
+                                         next.offset_z });
           } while (begin < end && m_chunks[begin].lod == c.lod &&
                    m_chunks[begin].cells == c.cells &&
                    m_chunks[begin].morph_start == c.morph_start &&
@@ -869,12 +936,11 @@ namespace moppe::nhal::world {
           const std::span<const std::array<float, 4>> origins (m_chunk_origins);
           device.set_buffer (6, device.upload (origins));
           device.set_uniforms (2, chunk);
-          device.draw_indexed (patch ? m_patch_indices[lod]
-                                     : m_chunk_indices[lod],
-                               IndexType::uint32,
-                               patch ? m_patch_index_count[lod]
-                                     : m_chunk_index_count[lod],
-                               std::uint32_t (m_chunk_origins.size ()));
+          device.draw_indexed (
+            patch ? m_patch_indices[lod] : m_chunk_indices[lod],
+            IndexType::uint32,
+            patch ? m_patch_index_count[lod] : m_chunk_index_count[lod],
+            std::uint32_t (m_chunk_origins.size ()));
         }
       };
       if (split > 0) {

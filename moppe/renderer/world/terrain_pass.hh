@@ -162,6 +162,7 @@ namespace moppe::nhal::world {
     };
 
     bool use_terrain_cache () const;
+    void mark_fine_tile_dirty (int slot_x, int slot_z);
     void ensure_terrain_cache ();
     void ensure_terrain_gi ();
     void bind_ground (const TerrainStandInfo& stand,
@@ -201,6 +202,9 @@ namespace moppe::nhal::world {
     // [2] RGBA8 macro normal+wet/puddle, [3] RGBA8 grain+canopy.
     std::array<Texture, 4> m_cache_atlas {};
     std::array<CacheLevel, 5> m_cache_levels {};
+    // World rectangles (x0, z0, x1, z1) whose fine heights changed since the
+    // rings were last painted.
+    std::vector<std::array<float, 4>> m_cache_dirty_rects;
     bool m_cache_global_valid = false;
     bool m_cache_dirty = true;
     // Ring of snow-relief textures (frames_in_flight + 1) so CPU updates
