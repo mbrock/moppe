@@ -274,7 +274,7 @@ namespace moppe::game {
   GliderPose glider_pose (const mov::Glider& glider) {
     return {
       .position = glider.position (),
-      .heading = unit_direction (glider.nose ()),
+      .heading = glider.nose (),
       .bank = glider.bank (),
       .bike_attached = glider.bike_attached (),
     };

@@ -224,7 +224,7 @@ namespace moppe::game {
       : two_wheeler ? position_value (session.ridden_bike ().render_position ())
                     : position_value (session.subject_position ()));
     const direction_t heading = camera_level (
-      gliding ? session.glider ().heading ()
+      gliding ? direction_value (session.glider ().heading ())
       : two_wheeler
         ? direction_value (session.ridden_bike ().render_orientation ())
         : direction_value (session.subject_heading ()));

@@ -99,23 +99,28 @@ namespace moppe::mov {
 
   void Glider::launch (position_t position,
                        velocity_t inherited_velocity,
-                       const Vec3& heading,
+                       direction_t heading,
                        bool bike_attached) {
     m_position = position;
     m_velocity = inherited_velocity;
     m_bike_attached = bike_attached;
-    const Vec3 inherited = velocity_value (inherited_velocity);
-    const Vec3 horizontal (inherited[0], 0, inherited[2]);
-    const speed_t inherited_speed = length (horizontal) * u::m / u::s;
+    const Vec3& inherited = velocity_value (inherited_velocity);
+    const velocity_t horizontal =
+      moppe::velocity (Vec3 (inherited[0], 0, inherited[2]));
+    const speed_t inherited_speed =
+      length (velocity_value (horizontal)) * u::m / u::s;
 
-    m_heading = heading;
-    m_heading[1] = 0;
+    const Vec3& heading_v = direction_value (heading);
+    const displacement_t flat_heading =
+      displacement (Vec3 (heading_v[0], 0.0f, heading_v[2]));
     if (inherited_speed > 2.0f * u::m / u::s)
-      m_heading = horizontal / speed_value (inherited_speed);
-    else if (length2 (m_heading) > 0.0001f)
-      normalize (m_heading);
+      m_heading = unit_direction (velocity_value (horizontal) /
+                                  speed_value (inherited_speed));
+    else if (length2 (displacement_value (flat_heading)) > 0.0001f)
+      m_heading =
+        unit_direction (normalized (displacement_value (flat_heading)));
     else
-      m_heading = Vec3 (0, 0, 1);
+      m_heading = unit_direction (Vec3 (0, 0, 1));
 
     m_airspeed = length (inherited) * moppe::airspeed[u::m / u::s];
     m_vertical_speed = inherited[1] * rate_of_climb_speed[u::m / u::s];
@@ -136,12 +141,12 @@ namespace moppe::mov {
   rate_of_climb_t Glider::polar_sink (airspeed_t airspeed) {
     // Steady flight: lift carries the weight, and the glide slope is the
     // drag over the lift.
-    const float v = airspeed.numerical_value_in (u::m / u::s);
     const scale_factor_t loading = loading_at (airspeed);
     const magnitude_t slope =
       (drag_of (loading, false) / loading).numerical_value_in (one) * one;
-    return (-v * slope / sqrt (1.0f + slope * slope)).numerical_value_in (one) *
-           rate_of_climb_speed[u::m / u::s];
+    return quantity_cast<rate_of_climb_speed> (
+      quantity_cast<isq::speed> (-airspeed) * slope /
+      sqrt (1.0f + slope * slope));
   }
 
   glide_ratio_t Glider::glide_ratio_at (airspeed_t airspeed) {
@@ -155,16 +160,14 @@ namespace moppe::mov {
   }
 
   rate_of_climb_t Glider::ridge_lift (meters_t agl) const {
-    const Vec3 n = normalized (
-      map::ground_normal_at (m_surface, m_position).numerical_value_in (one));
+    const direction_t n = unit_direction (normalized (
+      map::ground_normal_at (m_surface, m_position).numerical_value_in (one)));
 
     // -n.xz is the uphill gradient direction.  Wind into that gradient
     // rises; the useful band fades above the terrain instead of becoming an
     // infinite elevator over every windward mountain.
     const proportion_t upslope =
-      std::max (0.0f,
-                -(n[0] * direction_value (wind_direction)[0] +
-                  n[2] * direction_value (wind_direction)[2])) *
+      std::max (0.0f, -dot (n, wind_direction).numerical_value_in (one)) *
       proportion[one];
     const proportion_t height_fade =
       std::clamp (
@@ -188,24 +191,31 @@ namespace moppe::mov {
     return air;
   }
 
-  Vec3 Glider::up () const {
-    return Quaternion::rotate (Vec3 (0, 1, 0), m_heading, -m_bank);
+  direction_t Glider::up () const {
+    return unit_direction (Quaternion::rotate (
+      Vec3 (0, 1, 0), direction_value (m_heading), -m_bank));
   }
 
-  Vec3 Glider::nose () const {
-    const Vec3 through = velocity_value (m_velocity - air_velocity ());
-    Vec3 path = m_heading;
-    if (length2 (through) > 4.0f) {
-      path = normalized (through);
+  direction_t Glider::nose () const {
+    const velocity_t through = m_velocity - air_velocity ();
+    const Vec3& through_v = velocity_value (through);
+    direction_t path = m_heading;
+    if (length2 (through_v) > 4.0f) {
+      Vec3 dir = normalized (through_v);
       // A wing falling out of the sky still hangs nose-forward.
-      path[1] = std::clamp<float> (path[1], -0.75f, 0.75f);
-      const float flat =
-        std::sqrt (std::max (0.0f, 1.0f - float (path[1] * path[1])));
-      path = m_heading * flat + Vec3 (0, path[1], 0);
+      dir[1] = std::clamp<float> (dir[1], -0.75f, 0.75f);
+      const scale_factor_t flat =
+        std::sqrt (std::max (0.0f, 1.0f - float (dir[1] * dir[1]))) *
+        scale_factor[one];
+      path = unit_direction (direction_value (m_heading) *
+                               flat.numerical_value_in (one) +
+                             Vec3 (0, dir[1], 0));
     }
     // The bar pushed out raises the nose to the air.
-    const float attack = 0.09f * (m_loading.numerical_value_in (one) - 1.0f);
-    return normalized (path + Vec3 (0, 1, 0) * attack);
+    const scale_factor_t attack =
+      0.09f * (m_loading - 1.0f * scale_factor[one]);
+    return unit_direction (normalized (
+      direction_value (path) + Vec3 (0, attack.numerical_value_in (one), 0)));
   }
 
   acceleration_t
@@ -218,19 +228,23 @@ namespace moppe::mov {
       radians_t ((bank_target - m_bank) * smoothing_alpha (3.2f / u::s, dt));
 
     m_air_mass_lift = ridge_lift (height_above_ground ());
-    const Vec3 through = velocity_value (m_velocity - air_velocity ());
-    const speed_t speed = length (through) * u::m / u::s;
+    const velocity_t through = m_velocity - air_velocity ();
+    const Vec3& through_v = velocity_value (through);
+    const speed_t speed = length (through_v) * u::m / u::s;
     m_airspeed = quantity_cast<moppe::airspeed> (speed);
     const scale_factor_t against_reference =
       share (reference_speed, std::max (m_airspeed, least_speed));
     m_vertical_speed =
       float (velocity_value (m_velocity)[1]) * rate_of_climb_speed[u::m / u::s];
 
-    const Vec3 flat (through[0], 0, through[2]);
-    if (length2 (flat) > 4.0f)
-      m_heading = normalized (flat);
-    const Vec3 path =
-      speed > 1.0f * u::m / u::s ? through / speed_value (speed) : m_heading;
+    const velocity_t flat =
+      moppe::velocity (Vec3 (through_v[0], 0, through_v[2]));
+    if (length2 (velocity_value (flat)) > 4.0f)
+      m_heading = unit_direction (normalized (velocity_value (flat)));
+    const direction_t path =
+      speed > 1.0f * u::m / u::s
+        ? unit_direction (through_v / speed_value (speed))
+        : m_heading;
 
     // The bar. The stick picks the airspeed the wing should settle at; a
     // banked wing is pushed out to carry the turn; and the pilot leans
@@ -239,7 +253,7 @@ namespace moppe::mov {
     // path out level and holds it there, pushing further out as the speed
     // bleeds away, until the wing has no more to give and settles.
     const radians_t climb =
-      libm::asin (std::clamp<float> (path[1], -1.0f, 1.0f));
+      libm::asin (std::clamp<float> (direction_value (path)[1], -1.0f, 1.0f));
     scale_factor_t wanted;
     if (m_flare) {
       const scale_factor_t level = quantity_cast<scale_factor> (
@@ -271,12 +285,17 @@ namespace moppe::mov {
 
     // Lift acts across the path through the air, in the plane the bank
     // tilts; drag acts back along it.
-    const Vec3 world_up (0, 1, 0);
-    Vec3 across = world_up - path * dot (world_up, path);
-    if (length2 (across) < 1e-6f)
-      across = world_up - m_heading * dot (world_up, m_heading);
-    normalize (across);
-    const Vec3 lift = Quaternion::rotate (across, path, -m_bank);
+    const direction_t world_up = unit_direction (Vec3 (0, 1, 0));
+    const Vec3& up_v = direction_value (world_up);
+    const Vec3& path_v = direction_value (path);
+    Vec3 across_v = up_v - path_v * dot (up_v, path_v);
+    if (length2 (across_v) < 1e-6f) {
+      const Vec3& head_v = direction_value (m_heading);
+      across_v = up_v - head_v * dot (up_v, head_v);
+    }
+    const direction_t across = unit_direction (normalized (across_v));
+    const direction_t lift = unit_direction (
+      Quaternion::rotate (direction_value (across), path_v, -m_bank));
     const metres_per_second_squared_t pressure =
       quantity_cast<isq::acceleration> (
         standard_gravity * share (m_airspeed, reference_speed) *
@@ -288,7 +307,8 @@ namespace moppe::mov {
       quantity_cast<isq::acceleration> (pressure * m_loading);
     const metres_per_second_squared_t held_back =
       quantity_cast<isq::acceleration> (pressure * drag);
-    return quantity_cast<isq::acceleration> (lift * carried - path * held_back);
+    return quantity_cast<isq::acceleration> (
+      direction_value (lift) * carried - direction_value (path) * held_back);
   }
 
   void Glider::follow (position_t position, velocity_t velocity) {
@@ -321,17 +341,16 @@ namespace moppe::mov {
   }
 
   Glider::State Glider::state () const {
-    return { m_position,      m_velocity, unit_direction (m_heading),
-             m_bank,          m_airspeed, m_vertical_speed,
-             m_air_mass_lift, m_loading,  m_turn,
-             m_speed_control, m_flare,    m_bike_attached,
+    return { m_position, m_velocity,       m_heading,       m_bank,
+             m_airspeed, m_vertical_speed, m_air_mass_lift, m_loading,
+             m_turn,     m_speed_control,  m_flare,         m_bike_attached,
              m_landed };
   }
 
   void Glider::restore (const State& state) {
     m_position = state.position;
     m_velocity = state.velocity;
-    m_heading = direction_value (state.heading);
+    m_heading = state.heading;
     m_bank = state.bank;
     m_airspeed = state.airspeed;
     m_vertical_speed = state.vertical_speed;

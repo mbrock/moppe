@@ -283,15 +283,16 @@ MOPPE_TEST (frame_view_actor_snapshots_survive_session_mutation) {
   session.logic ().m_doing = game::Doing::gliding ();
   session.glider ().launch (position (Vec3 (72, 42, 72)),
                             velocity (Vec3 (0, 1, 14)),
-                            Vec3 (0, 0, 1),
+                            unit_direction (Vec3 (0, 0, 1)),
                             true);
   const game::FrameView gliding =
     game::compose_frame_view (gameplay_input (fixture));
   MOPPE_CHECK (gliding.actors.glider.has_value ());
   MOPPE_CHECK (gliding.actors.glider->bike_attached);
   const Vec3 glider_position = position_value (gliding.actors.glider->position);
-  session.glider ().launch (
-    position (Vec3 (108, 55, 72)), velocity (Vec3 (0, 1, 14)), Vec3 (0, 0, 1));
+  session.glider ().launch (position (Vec3 (108, 55, 72)),
+                            velocity (Vec3 (0, 1, 14)),
+                            unit_direction (Vec3 (0, 0, 1)));
   const game::FrameView relaunched =
     game::compose_frame_view (gameplay_input (fixture));
   frame_view_check_vector (position_value (gliding.actors.glider->position),

@@ -295,27 +295,29 @@ MOPPE_TEST (glider_polar_and_flight_use_soaring_quantities) {
   MOPPE_CHECK (ratio.numerical_value_in (one) > 14.0f);
 
   mov::Glider glider (surface);
-  glider.launch (
-    position (Vec3 (80, 50, 80)), velocity (Vec3 (0, 2, 18)), Vec3 (0, 0, 1));
+  glider.launch (position (Vec3 (80, 50, 80)),
+                 velocity (Vec3 (0, 2, 18)),
+                 unit_direction (Vec3 (0, 0, 1)));
   glider.set_turn (0.6f * control_signal[one]);
   const float start_y = position_value (glider.position ())[1];
   const float start_z = position_value (glider.position ())[2];
   // The wing heads into the air it flies through, a little upwind of its
   // track over the ground, and turns from there.
   glider.update (moppe::seconds (1.0f / 60.0f));
-  const float start_heading = glider.heading ()[0];
+  const float start_heading = direction_value (glider.heading ())[0];
   for (int i = 0; i < 60; ++i)
     glider.update (moppe::seconds (1.0f / 60.0f));
 
   MOPPE_CHECK (position_value (glider.position ())[2] > start_z + 10.0f);
   MOPPE_CHECK (position_value (glider.position ())[1] < start_y + 2.0f);
-  MOPPE_CHECK (glider.heading ()[0] > start_heading + 0.05f);
+  MOPPE_CHECK (direction_value (glider.heading ())[0] > start_heading + 0.05f);
   MOPPE_CHECK (glider.air_mass_lift ().numerical_value_in (u::m / u::s) ==
                0.0f);
 
   mov::Glider landing (surface);
-  landing.launch (
-    position (Vec3 (100, 14, 100)), velocity (Vec3 (0, 0, 14)), Vec3 (0, 0, 1));
+  landing.launch (position (Vec3 (100, 14, 100)),
+                  velocity (Vec3 (0, 0, 14)),
+                  unit_direction (Vec3 (0, 0, 1)));
   for (int i = 0; i < 1800 && !landing.landed (); ++i)
     landing.update (moppe::seconds (1.0f / 60.0f));
   MOPPE_CHECK (landing.landed ());
@@ -334,7 +336,7 @@ MOPPE_TEST (glider_state_restores_the_flight_computer) {
   mov::Glider glider (surface);
   glider.launch (position (Vec3 (40, 70, 40)),
                  velocity (Vec3 (12, -1, 15)),
-                 Vec3 (0, 0, 1),
+                 unit_direction (Vec3 (0, 0, 1)),
                  true);
   glider.set_turn (-0.7f * control_signal[one]);
   glider.set_speed_control (0.8f * control_signal[one]);
@@ -374,7 +376,7 @@ MOPPE_TEST (dropping_bike_reduces_glider_wing_loading) {
   mov::Glider loaded (surface);
   loaded.launch (position (Vec3 (80, 100, 80)),
                  velocity (Vec3 (0, 0, 22)),
-                 Vec3 (0, 0, 1),
+                 unit_direction (Vec3 (0, 0, 1)),
                  true);
   mov::Glider light (surface);
   light.restore (loaded.state ());
@@ -554,8 +556,9 @@ MOPPE_TEST (game_session_restores_a_same_world_checkpoint) {
   session.logic ().m_total_time = game::play_time (12.5);
   session.logic ().m_score = 400;
   session.bike ().set_thrust (0.8f * control_signal[one]);
-  session.glider ().launch (
-    position (Vec3 (80, 70, 80)), velocity (Vec3 (8, 1, 14)), Vec3 (0, 0, 1));
+  session.glider ().launch (position (Vec3 (80, 70, 80)),
+                            velocity (Vec3 (8, 1, 14)),
+                            unit_direction (Vec3 (0, 0, 1)));
   session.glider ().set_turn (0.6f * control_signal[one]);
   session.walker ().spawn (position (Vec3 (3, 4, 5)),
                            unit_direction (Vec3 (1, 0, 0)));

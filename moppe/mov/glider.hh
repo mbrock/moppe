@@ -48,7 +48,7 @@ namespace moppe::mov {
 
     void launch (position_t position,
                  velocity_t inherited_velocity,
-                 const Vec3& heading,
+                 direction_t heading,
                  bool bike_attached = false);
     // Flies the wing alone for a step; true once it has come down. The
     // velocity it came down with is kept for whoever takes over.
@@ -89,7 +89,7 @@ namespace moppe::mov {
     velocity_t velocity () const {
       return m_velocity;
     }
-    const Vec3& heading () const {
+    direction_t heading () const {
       return m_heading;
     }
     radians_t bank () const {
@@ -97,9 +97,9 @@ namespace moppe::mov {
     }
     // The way the wing's nose points, along its path through the air and
     // raised by a pushed-out bar.
-    Vec3 nose () const;
+    direction_t nose () const;
     // The wing's own up, rolled about the heading by the bank.
-    Vec3 up () const;
+    direction_t up () const;
     airspeed_t airspeed () const {
       return m_airspeed;
     }
@@ -134,7 +134,7 @@ namespace moppe::mov {
     const map::SurfaceGeometry& m_surface;
     position_t m_position {};
     velocity_t m_velocity {};
-    Vec3 m_heading { 0, 0, 1 };
+    direction_t m_heading = unit_direction (Vec3 (0, 0, 1));
     radians_t m_bank {};
     airspeed_t m_airspeed {};
     rate_of_climb_t m_vertical_speed {};

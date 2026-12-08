@@ -52,7 +52,7 @@ MOPPE_TEST (a_glider_left_alone_settles_into_its_trimmed_glide) {
   mov::Glider glider (ground);
   glider.launch (position (Vec3 (100, 600, 100)),
                  velocity (Vec3 (0, 0, 16)),
-                 Vec3 (0, 0, 1));
+                 unit_direction (Vec3 (0, 0, 1)));
   glider_test_fly (glider, 30.0f);
   MOPPE_CHECK (!glider.landed ());
   MOPPE_CHECK_NEAR (glider_test_airspeed (glider), 16.0f, 1.0f);
@@ -70,7 +70,7 @@ MOPPE_TEST (a_glider_carrying_the_bike_flies_the_same_slope_faster) {
   mov::Glider glider (ground);
   glider.launch (position (Vec3 (100, 600, 100)),
                  velocity (Vec3 (0, 0, 25)),
-                 Vec3 (0, 0, 1),
+                 unit_direction (Vec3 (0, 0, 1)),
                  true);
   glider_test_fly (glider, 30.0f);
   MOPPE_CHECK_NEAR (
@@ -86,7 +86,7 @@ MOPPE_TEST (a_dive_buys_speed_that_a_pull_up_turns_back_into_height) {
   mov::Glider glider (ground);
   glider.launch (position (Vec3 (100, 600, 100)),
                  velocity (Vec3 (0, 0, 16)),
-                 Vec3 (0, 0, 1));
+                 unit_direction (Vec3 (0, 0, 1)));
   glider.set_speed_control (1.0f * control_signal[one]);
   glider_test_fly (glider, 8.0f);
   MOPPE_CHECK (glider_test_airspeed (glider) > 21.0f);
@@ -107,12 +107,12 @@ MOPPE_TEST (a_banked_glider_turns_at_the_rate_its_tilted_lift_gives) {
   mov::Glider glider (ground);
   glider.launch (position (Vec3 (100, 600, 100)),
                  velocity (Vec3 (0, 0, 16)),
-                 Vec3 (0, 0, 1));
+                 unit_direction (Vec3 (0, 0, 1)));
   glider.set_turn (0.5f * control_signal[one]);
   glider_test_fly (glider, 6.0f);
-  const Vec3 before = glider.heading ();
+  const Vec3 before = direction_value (glider.heading ());
   glider_test_fly (glider, 1.0f);
-  const Vec3 after = glider.heading ();
+  const Vec3 after = direction_value (glider.heading ());
   const float turned =
     std::acos (std::clamp<float> (dot (before, after), -1.0f, 1.0f));
   const float expected = 9.81f * std::tan (radians_value (glider.bank ())) /
@@ -128,7 +128,7 @@ MOPPE_TEST (a_flare_holds_the_wing_off_while_its_speed_lasts_and_then_stalls) {
   mov::Glider glider (ground);
   glider.launch (position (Vec3 (100, 600, 100)),
                  velocity (Vec3 (0, 0, 16)),
-                 Vec3 (0, 0, 1));
+                 unit_direction (Vec3 (0, 0, 1)));
   glider_test_fly (glider, 10.0f);
   const float gliding = glider_test_climb (glider);
   const float speed = glider_test_airspeed (glider);
@@ -143,8 +143,9 @@ MOPPE_TEST (a_flare_holds_the_wing_off_while_its_speed_lasts_and_then_stalls) {
 MOPPE_TEST (a_glider_touches_down_still_moving) {
   const map::SurfaceGeometry ground = glider_test_ground ();
   mov::Glider glider (ground);
-  glider.launch (
-    position (Vec3 (100, 30, 100)), velocity (Vec3 (0, 0, 16)), Vec3 (0, 0, 1));
+  glider.launch (position (Vec3 (100, 30, 100)),
+                 velocity (Vec3 (0, 0, 16)),
+                 unit_direction (Vec3 (0, 0, 1)));
   glider_test_fly (glider, 60.0f);
   MOPPE_CHECK (glider.landed ());
   MOPPE_CHECK_NEAR (float (position_value (glider.position ())[1]),
@@ -265,8 +266,9 @@ MOPPE_TEST (a_pilot_alone_lands_running) {
   world.water_level = 0 * u::m;
   game::GameSession session (world, surface);
   session.set_mode (game::Doing::gliding ());
-  session.glider ().launch (
-    position (Vec3 (100, 20, 100)), velocity (Vec3 (0, 0, 16)), Vec3 (0, 0, 1));
+  session.glider ().launch (position (Vec3 (100, 20, 100)),
+                            velocity (Vec3 (0, 0, 16)),
+                            unit_direction (Vec3 (0, 0, 1)));
   int steps = 0;
   while (session.logic ().m_doing == game::Doing::gliding () && steps++ < 3600)
     game::advance_game_session (

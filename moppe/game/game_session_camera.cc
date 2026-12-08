@@ -74,7 +74,7 @@ namespace moppe::game {
     case Doing::Way::glider:
       rig.eye = moppe::position (position_value (m_glider.position ()) -
                                  Vec3 (0, 0.75f, 0));
-      rig.ahead = unit_direction (m_glider.heading ());
+      rig.ahead = m_glider.heading ();
       rig.pivot = m_glider.position ();
       rig.velocity = m_glider.velocity ();
       break;

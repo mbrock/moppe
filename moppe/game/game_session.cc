@@ -37,9 +37,10 @@ namespace moppe::game {
       velocity_t track = bike.velocity ();
       Vec3& level = velocity_value (track);
       level[1] = 0.0f;
-      const direction_t ahead = unit_direction (
-        length2 (level) > 4.0f ? normalized (level) : glider.heading ());
-      bike.hang ({ pull, ahead, unit_direction (glider.up ()) });
+      const direction_t ahead = length2 (level) > 4.0f
+                                  ? unit_direction (normalized (level))
+                                  : glider.heading ();
+      bike.hang ({ pull, ahead, glider.up () });
       bike.update (dt);
       bike.unhang ();
       glider.follow (wing_over_bike (bike), bike.velocity ());
@@ -64,8 +65,7 @@ namespace moppe::game {
       const position_t feet = moppe::position (
         position_value (glider.position ()) -
         Vec3 (0, meters_value (mov::Glider::pilot_clearance) - 0.1f, 0));
-      session.walker ().spawn (
-        feet, unit_direction (glider.heading ()), glider.velocity ());
+      session.walker ().spawn (feet, glider.heading (), glider.velocity ());
       session.set_mode (Doing::on_foot ());
       Controls k = logic.m_controls;
       k.boost = 0.0f * proportion[one];
@@ -536,7 +536,7 @@ namespace moppe::game {
     case Doing::Way::foot:
       return m_walker.heading ();
     case Doing::Way::glider:
-      return unit_direction (m_glider.heading ());
+      return m_glider.heading ();
     case Doing::Way::pogo:
       return m_pogo.heading ();
     case Doing::Way::parachute:

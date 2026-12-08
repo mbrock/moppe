@@ -115,7 +115,7 @@ namespace moppe::game {
       moppe::position (position_value (position) +
                        Vec3 (0, meters_value (mov::Glider::bike_hang), 0)),
       inherited,
-      direction_value (heading),
+      heading,
       true);
     GameLogicState& logic = session.logic ();
     session.set_mode (Doing::gliding ());

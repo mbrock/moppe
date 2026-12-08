@@ -626,10 +626,8 @@ namespace moppe::game {
     if (doing == Doing::gliding ()) {
       const position_t air = at_height (target, top_y + 90.0f * u::m);
       const bool carry_bike = session.glider ().bike_attached ();
-      session.glider ().launch (air,
-                                velocity (direction_value (heading) * 18.0f),
-                                direction_value (heading),
-                                carry_bike);
+      session.glider ().launch (
+        air, velocity (direction_value (heading) * 18.0f), heading, carry_bike);
       if (carry_bike) {
         session.bike ().set_heading (direction_value (heading));
         session.bike ().reset (
