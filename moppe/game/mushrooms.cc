@@ -8,9 +8,12 @@
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
+#include <array>
+#include <cassert>
 #include <cmath>
 #include <iostream>
 #include <span>
+#include <utility>
 
 namespace moppe::game {
   namespace {
@@ -90,46 +93,62 @@ namespace moppe::game {
     };
 
     // A colour as the pan leaves it: browned, then charred.
-    DisplayColor seared (const DisplayColor& raw, doneness_t doneness) {
+    DisplayColor seared (const DisplayColor& raw, doneness_t cooked) {
       const DisplayColor brown (0.46f, 0.27f, 0.11f);
       const DisplayColor char_black (0.06f, 0.05f, 0.045f);
-      const float cooked = doneness.numerical_value_in (one);
-      if (cooked <= 0.0f)
+      if (cooked <= 0.0f * doneness[one])
         return raw;
-      if (cooked <= 1.0f)
-        return mix_display (raw, brown, 0.72f * cooked * blend_weight[one]);
-      return mix_display (mix_display (raw, brown, 0.72f * blend_weight[one]),
-                          char_black,
-                          std::min (1.0f, cooked - 1.0f) * blend_weight[one]);
+      if (cooked <= 1.0f * doneness[one])
+        return mix_display (raw,
+                            brown,
+                            0.72f * cooked.numerical_value_in (one) *
+                              blend_weight[one]);
+      return mix_display (
+        mix_display (raw, brown, 0.72f * blend_weight[one]),
+        char_black,
+        std::min (1.0f, cooked.numerical_value_in (one) - 1.0f) *
+          blend_weight[one]);
+    }
+
+    position_t shift (const position_t& p, const displacement_t& d) {
+      return p + quantity_cast<isq::position_vector> (d);
     }
 
     MushroomFrame mushroom_frame (const MushroomSite& site,
                                   const position_t& at) {
-      const Vec3 tilt (libm::cos (site.lean_toward) * libm::sin (site.lean),
-                       libm::cos (site.lean),
-                       libm::sin (site.lean_toward) * libm::sin (site.lean));
-      const Vec3 up = normalized (tilt);
-      const Vec3 across (libm::cos (site.yaw), 0.0f, libm::sin (site.yaw));
-      const Vec3 north = normalized (cross (across, up));
-      const Vec3 east = cross (up, north);
+      const direction_t up = unit_direction (normalized (
+        Vec3 (libm::cos (site.lean_toward) * libm::sin (site.lean),
+              libm::cos (site.lean),
+              libm::sin (site.lean_toward) * libm::sin (site.lean))));
+      const direction_t across = unit_direction (
+        Vec3 (libm::cos (site.yaw), 0.0f, libm::sin (site.yaw)));
+      const direction_t north = unit_direction (
+        normalized (cross (direction_value (across), direction_value (up))));
+      const direction_t east =
+        unit_direction (cross (direction_value (up), direction_value (north)));
       return { .base = at,
-               .up = unit_direction (up),
-               .east = unit_direction (east),
-               .north = unit_direction (north),
+               .up = up,
+               .east = east,
+               .north = north,
                .height = quantity_cast<isq::length> (
                  row (site.kind).height * site.scale * storybook_scale),
                .cooked = site.cooked };
     }
 
     // The outward normal of a profile segment, in (radius, height).
-    std::array<float, 2> segment_normal (const ProfilePoint& a,
-                                         const ProfilePoint& b) {
+    struct ProfileNormal {
+      scale_factor_t radial = 0.0f * scale_factor[one];
+      scale_factor_t axial = 0.0f * scale_factor[one];
+    };
+
+    ProfileNormal segment_normal (const ProfilePoint& a,
+                                  const ProfilePoint& b) {
       const scale_factor_t dr = b.radius - a.radius;
       const scale_factor_t dh = b.height - a.height;
       const scale_factor_t l =
         std::max (libm::hypot (dr, dh), 1e-6f * scale_factor[one]);
-      return { (dh / l).numerical_value_in (one),
-               (-dr / l).numerical_value_in (one) };
+      return { (dh / l).numerical_value_in (one) * scale_factor[one],
+               (-dr / l).numerical_value_in (one) * scale_factor[one] };
     }
 
     // Sweeps `profile` around the frame's axis. `wobble` gives each
@@ -141,42 +160,45 @@ namespace moppe::game {
                   int sides,
                   Wobble wobble) {
       const std::size_t count = profile.size ();
-      std::vector<std::array<float, 2>> normals (count);
+      constexpr std::size_t max_profile = 16;
+      assert (count <= max_profile);
+      std::array<ProfileNormal, max_profile> normals {};
       for (std::size_t i = 0; i < count; ++i) {
-        std::array<float, 2> n { 0, 0 };
+        ProfileNormal n {};
         if (i > 0) {
-          const auto s = segment_normal (profile[i - 1], profile[i]);
-          n[0] += s[0];
-          n[1] += s[1];
+          const ProfileNormal s = segment_normal (profile[i - 1], profile[i]);
+          n.radial += s.radial;
+          n.axial += s.axial;
         }
         if (i + 1 < count) {
-          const auto s = segment_normal (profile[i], profile[i + 1]);
-          n[0] += s[0];
-          n[1] += s[1];
+          const ProfileNormal s = segment_normal (profile[i], profile[i + 1]);
+          n.radial += s.radial;
+          n.axial += s.axial;
         }
         normals[i] = n;
       }
-      // The vertices are written in the frame's metres.
-      const Vec3& base = position_value (frame.base);
-      const Vec3& up = direction_value (frame.up);
-      const Vec3& east = direction_value (frame.east);
-      const Vec3& north = direction_value (frame.north);
-      const float height = meters_value (frame.height);
       const auto point = [&] (std::size_t i, int side) {
         const radians_t angle =
           mushroom_tau * static_cast<float> (side) / static_cast<float> (sides);
-        const Vec3 way = east * libm::cos (angle) + north * libm::sin (angle);
-        const float r =
-          (profile[i].radius * wobble (i, angle)).numerical_value_in (one);
-        return base + way * (r * height) +
-               up * (profile[i].height.numerical_value_in (one) * height);
+        const direction_t way =
+          frame.east * libm::cos (angle) + frame.north * libm::sin (angle);
+        const meters_t r = quantity_cast<isq::length> (
+          frame.height * profile[i].radius * wobble (i, angle));
+        const meters_t h =
+          quantity_cast<isq::length> (frame.height * profile[i].height);
+        return shift (frame.base, along (way, r) + along (frame.up, h));
       };
       const auto normal = [&] (std::size_t i, int side) {
         const radians_t angle =
           mushroom_tau * static_cast<float> (side) / static_cast<float> (sides);
-        const Vec3 way = east * libm::cos (angle) + north * libm::sin (angle);
-        const Vec3 n = way * normals[i][0] + up * normals[i][1];
-        return length2 (n) > 1e-8f ? normalized (n) : up;
+        const direction_t way =
+          frame.east * libm::cos (angle) + frame.north * libm::sin (angle);
+        const Vec3 raw =
+          direction_value (way) * normals[i].radial.numerical_value_in (one) +
+          direction_value (frame.up) *
+            normals[i].axial.numerical_value_in (one);
+        return length2 (raw) > 1e-8f ? unit_direction (normalized (raw))
+                                     : frame.up;
       };
       const auto emit = [&] (std::size_t i, int side) {
         list.color (seared (profile[i].colour, frame.cooked));
@@ -214,10 +236,14 @@ namespace moppe::game {
       };
       const radians_t phase = mushroom_tau * hash_lane (seed, 11);
       // Waves round the rim.
-      const float lobes = 4.0f + std::floor (3.0f * hash_lane (seed, 12));
+      const scale_factor_t lobes =
+        (4.0f + std::floor (3.0f * hash_lane (seed, 12))) * scale_factor[one];
       revolve (list, frame, profile, 14, [&] (std::size_t i, radians_t angle) {
-        return (i >= 3 ? 1.0f + 0.13f * libm::sin (lobes * angle + phase)
-                       : 1.0f) *
+        return (i >= 3
+                  ? 1.0f + 0.13f *
+                             libm::sin (lobes.numerical_value_in (one) * angle +
+                                        phase)
+                  : 1.0f) *
                scale_factor[one];
       });
     }
@@ -249,11 +275,16 @@ namespace moppe::game {
                        std::uint32_t seed) {
       // A fat, pale club of a stem under a glossy brown bun with a
       // yellowish sponge beneath.
-      const float tint = 0.08f * (hash_lane (seed, 11) - 0.5f);
+      const scale_factor_t tint =
+        0.08f * (hash_lane (seed, 11) - 0.5f) * scale_factor[one];
       const DisplayColor stem (0.86f, 0.78f, 0.62f);
       const DisplayColor sponge (0.86f, 0.80f, 0.52f);
-      const DisplayColor cap (0.46f + tint, 0.28f + tint, 0.13f);
-      const DisplayColor crown (0.40f + tint, 0.23f + tint, 0.10f);
+      const DisplayColor cap (0.46f + tint.numerical_value_in (one),
+                              0.28f + tint.numerical_value_in (one),
+                              0.13f);
+      const DisplayColor crown (0.40f + tint.numerical_value_in (one),
+                                0.23f + tint.numerical_value_in (one),
+                                0.10f);
       const ProfilePoint profile[] = {
         { 0.17f, -0.05f, stem },  { 0.24f, 0.18f, stem },
         { 0.22f, 0.42f, stem },   { 0.17f, 0.60f, stem },
@@ -286,39 +317,47 @@ namespace moppe::game {
 
       // The warts: little white flecks lying on the cap.
       const int warts = 10 + static_cast<int> (8.0f * hash_lane (seed, 13));
-      // The flecks are written in the frame's metres.
-      const Vec3& base = position_value (frame.base);
-      const Vec3& up = direction_value (frame.up);
-      const Vec3& east = direction_value (frame.east);
-      const Vec3& north = direction_value (frame.north);
-      const float height = meters_value (frame.height);
       for (int k = 0; k < warts; ++k) {
         const std::uint32_t wart = lattice_hash (seed, 0x77a7u, k);
         const radians_t angle = mushroom_tau * hash_lane (wart, 0);
         // Along the cap from crown to rim, sampled between its profile
         // points.
-        const float along = std::sqrt (hash_lane (wart, 1));
-        const float r = 0.40f * along;
-        const float h = 1.03f - 0.17f * along * along;
-        const Vec3 way = east * libm::cos (angle) + north * libm::sin (angle);
-        const Vec3 normal =
-          normalized (up * (1.0f - 0.6f * along) + way * (0.9f * along));
-        const Vec3 centre = base + way * (r * height) + up * (h * height) +
-                            normal * (0.006f * height);
-        const Vec3 tangent = normalized (cross (normal, way));
-        const Vec3 bitangent = cross (tangent, normal);
-        const float size = height * (0.025f + 0.025f * hash_lane (wart, 2));
+        const proportion_t along_cap =
+          std::sqrt (hash_lane (wart, 1)) * proportion[one];
+        const meters_t r =
+          frame.height * (0.40f * along_cap.numerical_value_in (one));
+        const meters_t h =
+          frame.height * (1.03f - 0.17f * along_cap.numerical_value_in (one) *
+                                    along_cap.numerical_value_in (one));
+        const direction_t way =
+          frame.east * libm::cos (angle) + frame.north * libm::sin (angle);
+        const direction_t normal = unit_direction (normalized (
+          direction_value (frame.up) *
+            (1.0f - 0.6f * along_cap.numerical_value_in (one)) +
+          direction_value (way) * (0.9f * along_cap.numerical_value_in (one))));
+        const position_t centre =
+          shift (frame.base,
+                 along (way, r) + along (frame.up, h) +
+                   along (normal, frame.height * 0.006f));
+        const direction_t tangent = unit_direction (
+          normalized (cross (direction_value (normal), direction_value (way))));
+        const direction_t bitangent = unit_direction (
+          cross (direction_value (tangent), direction_value (normal)));
+        const meters_t size =
+          frame.height * (0.025f + 0.025f * hash_lane (wart, 2));
         list.color (white);
         list.normal (normal);
         constexpr int corners = 5;
         for (int c = 0; c < corners; ++c) {
           const radians_t a0 = mushroom_tau * c / corners;
           const radians_t a1 = mushroom_tau * (c + 1) / corners;
-          list.vertex (centre + normal * (0.3f * size));
-          list.vertex (centre + tangent * (size * libm::cos (a0)) +
-                       bitangent * (size * libm::sin (a0)));
-          list.vertex (centre + tangent * (size * libm::cos (a1)) +
-                       bitangent * (size * libm::sin (a1)));
+          list.vertex (shift (centre, along (normal, 0.3f * size)));
+          list.vertex (shift (centre,
+                              along (tangent, size * libm::cos (a0)) +
+                                along (bitangent, size * libm::sin (a0))));
+          list.vertex (shift (centre,
+                              along (tangent, size * libm::cos (a1)) +
+                                along (bitangent, size * libm::sin (a1))));
         }
       }
     }
@@ -402,18 +441,18 @@ namespace moppe::game {
     MOPPE_PROFILE_ZONE ("plan_mushrooms");
     const terrain::SurfaceElevation sea =
       terrain::surface_elevation_point (sea_level);
-    const Vec3& extent = extent_value (forest.period);
     const plan_extent_t period =
-      plan_extent (extent[0] * u::m, extent[2] * u::m);
+      plan_extent (extent_value (forest.period)[0] * u::m,
+                   extent_value (forest.period)[2] * u::m);
     // Every trunk, by the cell it stands in, so no mushroom grows through
     // a neighbouring tree.
     const auto cell_key = [] (meters_t x, meters_t z) {
-      const float cell = meters_value (trunk_cell_metres);
-      return (static_cast<std::uint64_t> (static_cast<std::uint32_t> (
-                static_cast<int> (std::floor (meters_value (x) / cell))))
+      return (static_cast<std::uint64_t> (
+                static_cast<std::uint32_t> (static_cast<int> (std::floor (
+                  (x / trunk_cell_metres).numerical_value_in (one)))))
               << 32) |
-             static_cast<std::uint32_t> (
-               static_cast<int> (std::floor (meters_value (z) / cell)));
+             static_cast<std::uint32_t> (static_cast<int> (
+               std::floor ((z / trunk_cell_metres).numerical_value_in (one))));
     };
     struct TrunkCell {
       std::uint64_t key;
@@ -540,11 +579,12 @@ namespace moppe::game {
               const std::uint32_t one_seed = lattice_hash (
                 identity, static_cast<std::uint32_t> (k + 1), seed ^ 0x5b0e7u);
               // From one end of the arc, -0.5, to the other, 0.5.
-              const float place =
-                members > 1 ? static_cast<float> (k) / (members - 1) - 0.5f
-                            : 0.0f;
+              const scale_factor_t place =
+                (members > 1 ? static_cast<float> (k) / (members - 1) - 0.5f
+                             : 0.0f) *
+                scale_factor[one];
               const radians_t angle =
-                middle + spread * place +
+                middle + spread * place.numerical_value_in (one) +
                 0.25f * (hash_lane (one_seed, 0) - 0.5f) * u::rad;
               const meters_t reach =
                 distance + 0.7f * (hash_lane (one_seed, 1) - 0.5f) * u::m;
@@ -659,11 +699,11 @@ namespace moppe::game {
 
   position_t MushroomPatch::base_near (std::uint32_t index,
                                        const position_t& reference) const {
-    const Vec3& period = extent_value (m_plan.period);
     return site (index).base.point_for (
       terrain::world_origin,
       reference,
-      plan_extent (period[0] * u::m, period[2] * u::m));
+      plan_extent (extent_value (m_plan.period)[0] * u::m,
+                   extent_value (m_plan.period)[2] * u::m));
   }
 
   void MushroomPatch::rebuild (MushroomPlan plan) {
@@ -687,9 +727,8 @@ namespace moppe::game {
           : 0;
       size = count > 0 ? period / static_cast<float> (count) : tile_metres;
     };
-    const Vec3& period = extent_value (m_plan.period);
-    fit (period[0] * u::m, m_tile_x, m_tiles_x);
-    fit (period[2] * u::m, m_tile_z, m_tiles_z);
+    fit (extent_value (m_plan.period)[0] * u::m, m_tile_x, m_tiles_x);
+    fit (extent_value (m_plan.period)[2] * u::m, m_tile_z, m_tiles_z);
     for (std::uint32_t i = 0; i < m_plan.sites.size (); ++i) {
       const terrain::torus_plan_position_t at =
         terrain::plan (m_plan.sites[i].base);
@@ -712,9 +751,9 @@ namespace moppe::game {
     const terrain::WaterView water = generated.water_view ();
     const terrain::SurfaceElevation sea =
       terrain::surface_elevation_point (m_sea_level);
-    const Vec3& extent = extent_value (m_plan.period);
-    const plan_extent_t period =
-      plan_extent (extent[0] * u::m, extent[2] * u::m);
+    const meters_t period_x = extent_value (m_plan.period)[0] * u::m;
+    const meters_t period_z = extent_value (m_plan.period)[2] * u::m;
+    const plan_extent_t period = plan_extent (period_x, period_z);
 
     static const std::unordered_set<std::uint32_t> empty_felled;
     static const AutumnBand dummy_autumn {};
@@ -731,10 +770,10 @@ namespace moppe::game {
     const auto clear_of_trunks = [&] (const plan_position_t& spot) {
       for (const render::ForestInstance& tr : trees) {
         const plan_position_t at = moppe::plan (tr.root);
-        const meters_t dx = terrain::minimum_image_delta (
-          x_of (at) - x_of (spot), extent[0] * u::m);
-        const meters_t dz = terrain::minimum_image_delta (
-          z_of (at) - z_of (spot), extent[2] * u::m);
+        const meters_t dx =
+          terrain::minimum_image_delta (x_of (at) - x_of (spot), period_x);
+        const meters_t dz =
+          terrain::minimum_image_delta (z_of (at) - z_of (spot), period_z);
         if (dx * dx + dz * dz < trunk_clearance * trunk_clearance)
           return false;
       }
@@ -749,9 +788,9 @@ namespace moppe::game {
         lattice_hash (tree.seed, 0x6d75u, m_stream_seed);
       const plan_position_t at = moppe::plan (tree.root);
       const meters_t dx_th = terrain::minimum_image_delta (
-        x_of (at) - x_of (moppe::plan (m_trailhead)), extent[0] * u::m);
+        x_of (at) - x_of (moppe::plan (m_trailhead)), period_x);
       const meters_t dz_th = terrain::minimum_image_delta (
-        z_of (at) - z_of (moppe::plan (m_trailhead)), extent[2] * u::m);
+        z_of (at) - z_of (moppe::plan (m_trailhead)), period_z);
       const meters_t from_trailhead = libm::hypot (dx_th, dz_th);
       const proportion_t far_from_trailhead =
         1.0f * proportion[one] -
@@ -778,10 +817,11 @@ namespace moppe::game {
           lattice_hash (identity,
                         static_cast<std::uint32_t> (k + 1),
                         m_stream_seed ^ 0x5b0e7u);
-        const float place =
-          members > 1 ? static_cast<float> (k) / (members - 1) - 0.5f : 0.0f;
+        const scale_factor_t place =
+          (members > 1 ? static_cast<float> (k) / (members - 1) - 0.5f : 0.0f) *
+          scale_factor[one];
         const radians_t angle =
-          middle + spread * place +
+          middle + spread * place.numerical_value_in (one) +
           0.25f * (hash_lane (one_seed, 0) - 0.5f) * u::rad;
         const meters_t reach =
           distance + 0.7f * (hash_lane (one_seed, 1) - 0.5f) * u::m;
@@ -994,9 +1034,12 @@ namespace moppe::game {
   std::optional<std::uint32_t>
   MushroomPatch::within_reach (const position_t& feet,
                                const direction_t& heading) const {
-    Vec3 facing = direction_value (heading);
-    facing[1] = 0.0f;
-    facing = length2 (facing) > 1e-6f ? normalized (facing) : Vec3 (0, 0, 1);
+    const direction_t facing = [&] {
+      Vec3 flat = direction_value (heading);
+      flat[1] = 0.0f;
+      return unit_direction (length2 (flat) > 1e-6f ? normalized (flat)
+                                                    : Vec3 (0, 0, 1));
+    }();
     const plan_position_t stand = plan (feet);
     const int tx = tile_x (x_of (stand));
     const int tz = tile_z (z_of (stand));
@@ -1010,24 +1053,26 @@ namespace moppe::game {
         for (const std::uint32_t index : found->second) {
           if (is_picked (index))
             continue;
-          const Vec3 offset =
-            position_value (base_near (index, feet)) - position_value (feet);
-          if (std::abs (offset[1]) > 1.5f)
+          const displacement_t offset =
+            quantity_cast<isq::displacement> (base_near (index, feet) - feet);
+          if (std::abs (meters_value (y_of (offset))) > 1.5f)
             continue;
-          const meters_t distance =
-            libm::hypot (offset[0] * u::m, offset[2] * u::m);
+          const meters_t distance = libm::hypot (x_of (offset), z_of (offset));
           if (distance > pick_reach)
             continue;
           // The cosine between the facing and the way to it.
-          const float ahead =
-            distance > 1e-3f * u::m
-              ? (offset[0] * facing[0] + offset[2] * facing[2]) /
-                  meters_value (distance)
-              : 1.0f;
+          const scale_factor_t ahead =
+            (distance > 1e-3f * u::m
+               ? (meters_value (x_of (offset)) * direction_value (facing)[0] +
+                  meters_value (z_of (offset)) * direction_value (facing)[2]) /
+                   meters_value (distance)
+               : 1.0f) *
+            scale_factor[one];
           // Close at hand, or in front of the walker.
-          if (ahead < -0.2f && distance > 0.8f * u::m)
+          if (ahead < -0.2f * scale_factor[one] && distance > 0.8f * u::m)
             continue;
-          const meters_t score = distance - 0.8f * ahead * u::m;
+          const meters_t score =
+            distance - 0.8f * ahead.numerical_value_in (one) * u::m;
           if (score < best_score) {
             best_score = score;
             best = index;
@@ -1045,13 +1090,20 @@ namespace moppe::game {
     const int tx = tile_x (x_of (from));
     const int tz = tile_z (z_of (from));
     const int span_x = static_cast<int> (
-      std::ceil (meters_value (within) / meters_value (m_tile_x)));
+      std::ceil ((within / m_tile_x).numerical_value_in (one)));
     const int span_z = static_cast<int> (
-      std::ceil (meters_value (within) / meters_value (m_tile_z)));
+      std::ceil ((within / m_tile_z).numerical_value_in (one)));
+    const auto span_range = [] (int span, int count) {
+      if (count > 0 && 2 * span + 1 >= count)
+        return std::pair<int, int> { 0, count - 1 };
+      return std::pair<int, int> { -span, span };
+    };
+    const auto [dx_lo, dx_hi] = span_range (span_x, m_tiles_x);
+    const auto [dz_lo, dz_hi] = span_range (span_z, m_tiles_z);
     std::optional<std::uint32_t> best;
     meters_t best_distance = within;
-    for (int dz = -span_z; dz <= span_z; ++dz)
-      for (int dx = -span_x; dx <= span_x; ++dx) {
+    for (int dz = dz_lo; dz <= dz_hi; ++dz)
+      for (int dx = dx_lo; dx <= dx_hi; ++dx) {
         const auto found = m_tiles.find (tile_key (tx + dx, tz + dz));
         if (found == m_tiles.end ())
           continue;
@@ -1076,12 +1128,19 @@ namespace moppe::game {
     const int tx = tile_x (x_of (from));
     const int tz = tile_z (z_of (from));
     const int span_x = static_cast<int> (
-      std::ceil (meters_value (within) / meters_value (m_tile_x)));
+      std::ceil ((within / m_tile_x).numerical_value_in (one)));
     const int span_z = static_cast<int> (
-      std::ceil (meters_value (within) / meters_value (m_tile_z)));
+      std::ceil ((within / m_tile_z).numerical_value_in (one)));
+    const auto span_range = [] (int span, int count) {
+      if (count > 0 && 2 * span + 1 >= count)
+        return std::pair<int, int> { 0, count - 1 };
+      return std::pair<int, int> { -span, span };
+    };
+    const auto [dx_lo, dx_hi] = span_range (span_x, m_tiles_x);
+    const auto [dz_lo, dz_hi] = span_range (span_z, m_tiles_z);
     std::vector<std::uint32_t> found;
-    for (int dz = -span_z; dz <= span_z; ++dz)
-      for (int dx = -span_x; dx <= span_x; ++dx) {
+    for (int dz = dz_lo; dz <= dz_hi; ++dz)
+      for (int dx = dx_lo; dx <= dx_hi; ++dx) {
         const auto tile = m_tiles.find (tile_key (tx + dx, tz + dz));
         if (tile == m_tiles.end ())
           continue;
@@ -1121,13 +1180,14 @@ namespace moppe::game {
       // Another basket came back, as when a checkpoint is restored:
       // everything grows again first.
       if (m_streaming) {
-        for (const std::uint32_t id : m_followed) {
-          m_picked_ids.erase (id);
+        for (const std::uint32_t id : m_picked_ids) {
           if (const auto it = m_resident_sites.find (id);
               it != m_resident_sites.end ())
             if (TileMesh* tile = mesh_at (it->second.base))
               tile->dirty = true;
         }
+        m_picked_ids.clear ();
+        m_picked_sites.clear ();
       } else {
         for (std::uint32_t i = 0; i < m_picked.size (); ++i)
           if (m_picked[i]) {

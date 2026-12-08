@@ -314,6 +314,13 @@ MOPPE_TEST (streaming_mushrooms_and_boulders_preserve_picks_across_eviction) {
   patch.update_streaming (origin);
   const auto again = patch.nearest (origin, 250.0f * u::m);
   MOPPE_CHECK (!again.has_value () || *again != *first);
+  if (again) {
+    patch.take (*again);
+    patch.follow (Basket {});
+    const auto restored = patch.nearest (origin, 250.0f * u::m);
+    MOPPE_CHECK (restored.has_value () &&
+                 (*restored == *first || *restored == *again));
+  }
 
   // Streaming BoulderLandscape primes tiles + physics colliders and updates
   // cleanly across movement.
@@ -334,4 +341,17 @@ MOPPE_TEST (streaming_mushrooms_and_boulders_preserve_picks_across_eviction) {
   MOPPE_CHECK (boulders.boulder_count () > 0u);
   boulders.update_streaming (renderer, far_away, far_away, trunks, true);
   MOPPE_CHECK (boulders.boulder_count () > 0u);
+}
+
+MOPPE_TEST (mushrooms_within_large_radius_does_not_duplicate_across_wrap) {
+  MushroomPlan plan;
+  plan.period = spatial_extent_in_metres (Vec3 (48.0f, 0.0f, 48.0f));
+  plan.sites.push_back (mushroom_at (10.0f, 10.0f, MushroomKind::chanterelle));
+  plan.sites.push_back (mushroom_at (38.0f, 38.0f, MushroomKind::porcini));
+  MushroomPatch patch;
+  patch.rebuild (std::move (plan));
+  const std::vector<std::uint32_t> found =
+    patch.within (position (Vec3 (12.0f, 10.0f, 12.0f)), 100.0f * u::m);
+  MOPPE_CHECK (found.size () == 2u);
+  MOPPE_CHECK (found[0] != found[1]);
 }
