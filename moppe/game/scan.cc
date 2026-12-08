@@ -26,9 +26,14 @@ namespace moppe::game {
       return quantity_cast<isq::position_vector> (d);
     }
 
-    float scan_ease (float t) {
-      t = std::clamp (t, 0.0f, 1.0f);
-      return t * t * (3.0f - 2.0f * t);
+    proportion_t scan_ease (proportion_t t) {
+      const float x = std::clamp (t.numerical_value_in (one), 0.0f, 1.0f);
+      return x * x * (3.0f - 2.0f * x) * proportion[one];
+    }
+
+    proportion_t scan_ease (seconds_t elapsed, seconds_t span) {
+      return scan_ease ((elapsed / span).numerical_value_in (one) *
+                        proportion[one]);
     }
 
     DisplayColor scan_ink_of (const ScanFind& find) {
@@ -58,13 +63,15 @@ namespace moppe::game {
       return contour;
     }
 
-    render::OutlineContour scan_round (float radius, bool clockwise) {
+    render::OutlineContour scan_round (scale_factor_t radius, bool clockwise) {
       constexpr int sides = 40;
+      constexpr radians_t turn = 2.0f * std::numbers::pi_v<float> * u::rad;
       std::vector<render::OutlinePoint> at;
+      at.reserve (sides);
       for (int i = 0; i < sides; ++i) {
-        const float a = (clockwise ? -1.0f : 1.0f) * 2.0f *
-                        std::numbers::pi_v<float> * i / sides;
-        at.push_back ({ radius * std::cos (a), radius * std::sin (a) });
+        const radians_t a = (clockwise ? -1.0f : 1.0f) * turn * i / sides;
+        at.push_back ({ radius.numerical_value_in (one) * libm::cos (a),
+                        radius.numerical_value_in (one) * libm::sin (a) });
       }
       return scan_polygon (at);
     }
@@ -79,7 +86,7 @@ namespace moppe::game {
       return dot (da, da) < dot (db, db);
     });
     std::vector<ScanFind> finds;
-    std::vector<Vec3> sums;
+    std::vector<displacement_t> sums;
     for (const std::uint32_t index : near) {
       const MushroomSite& site = patch.site (index);
       const position_t base = patch.base_near (index, from);
@@ -89,14 +96,12 @@ namespace moppe::game {
       bool joined = false;
       for (std::size_t i = 0; i < finds.size (); ++i) {
         ScanFind& f = finds[i];
-        const plan_displacement_t apart =
-          plan_position (plan (sums[i] / static_cast<float> (f.count))) -
-          plan (base);
+        const plan_displacement_t apart = plan (f.at) - plan (base);
         if (f.kind == kind && f.mushroom == site.kind &&
             libm::hypot (x_of (apart), z_of (apart)) < 4.0f * u::m) {
-          sums[i] = sums[i] + position_value (base);
+          sums[i] = sums[i] + quantity_cast<isq::displacement> (base - from);
           ++f.count;
-          f.at = position (sums[i] / static_cast<float> (f.count));
+          f.at = from + scan_shift (sums[i] / static_cast<float> (f.count));
           joined = true;
           break;
         }
@@ -108,7 +113,7 @@ namespace moppe::game {
       find.at = base;
       find.mushroom = site.kind;
       finds.push_back (find);
-      sums.push_back (position_value (base));
+      sums.push_back (quantity_cast<isq::displacement> (base - from));
     }
     return finds;
   }
@@ -152,10 +157,9 @@ namespace moppe::game {
     const seconds_t t = since_found (find, now);
     if (t < 0.0f * u::s)
       return 0.0f * proportion[one];
-    return scan_ease ((t / (0.25f * u::s)).numerical_value_in (one)) *
-           (1.0f -
-            scan_ease (((t - scan_lit) / scan_fade).numerical_value_in (one))) *
-           proportion[one];
+    const proportion_t rise = scan_ease (t, 0.25f * u::s);
+    const proportion_t fade = scan_ease (t - scan_lit, scan_fade);
+    return rise * (1.0f - fade.numerical_value_in (one));
   }
 
   void draw_scan_glow (render::DrawList& dl,
@@ -180,18 +184,23 @@ namespace moppe::game {
     const meters_t r = scan.radius (now);
     const proportion_t travel = r / scan_reach * proportion[one];
     const proportion_t strength =
-      (1.0f - scan_ease ((travel.numerical_value_in (one) - 0.75f) / 0.25f)) *
-      proportion[one];
+      1.0f * proportion[one] -
+      scan_ease (((travel.numerical_value_in (one) - 0.75f) / 0.25f) *
+                 proportion[one]);
     if (r < scan_reach && strength > 0.0f * proportion[one]) {
       const plan_position_t o = plan (scan.origin ());
       constexpr int segments = 240;
       const meters_t inner = std::max (0.0f * u::m, r - k_ring_width);
+      const meters_t edge = std::max (0.0f * u::m, r - k_ring_edge);
       const auto on_ground = [&] (meters_t radius, radians_t a) {
         const plan_position_t at =
           o +
           plan_displacement (radius * libm::cos (a), radius * libm::sin (a));
-        const Vec2& xz = plan_value (at);
-        return at_height (at, (ground (xz.x (), xz.z ()) + 0.08f) * u::m);
+        return at_height (
+          at,
+          (ground (meters_value (x_of (at)), meters_value (z_of (at))) +
+           0.08f) *
+            u::m);
       };
       constexpr radians_t turn = 2.0f * std::numbers::pi_v<float> * u::rad;
       for (int i = 0; i < segments; ++i) {
@@ -212,8 +221,8 @@ namespace moppe::game {
         dl.color (k_scan_ink, 0.0f);
         dl.vertex (p1);
         // ...and the crisp front.
-        const position_t e0 = on_ground (r - k_ring_edge, a0);
-        const position_t e1 = on_ground (r - k_ring_edge, a1);
+        const position_t e0 = on_ground (edge, a0);
+        const position_t e1 = on_ground (edge, a1);
         dl.color (k_scan_ink, strength);
         dl.vertex (e0);
         dl.vertex (q0);
@@ -291,8 +300,10 @@ namespace moppe::game {
       marks.diamond = builder.add (contours);
     }
     {
-      const render::OutlineContour contours[] = { scan_round (1.0f, true),
-                                                  scan_round (0.74f, false) };
+      const render::OutlineContour contours[] = {
+        scan_round (1.0f * scale_factor[one], true),
+        scan_round (0.74f * scale_factor[one], false),
+      };
       marks.ring = builder.add (contours);
     }
     marks.set = renderer.create_glyph_set (builder.data ());
@@ -314,10 +325,11 @@ namespace moppe::game {
       const ScanFind* find;
       meters_t away;
       // Where it falls on screen, in points.
-      float x, y;
+      points_t x, y;
     };
     std::vector<Seen> seen;
-    const float aspect = view.width_pts / std::max (view.height_pts, 1.0f);
+    const aspect_ratio_t aspect =
+      (view.width_pts / std::max (view.height_pts, 1.0f)) * aspect_ratio[one];
     for (const ScanFind& find : scan.finds ()) {
       if (scan.shown (find, now) <= 0.0f * proportion[one])
         continue;
@@ -326,18 +338,25 @@ namespace moppe::game {
         quantity_cast<isq::length> (dot (rel, view.forward));
       if (depth < 0.3f * u::m)
         continue;
-      const float nx =
-        (dot (rel, view.right) / (depth * view.tan_half_height * aspect))
-          .numerical_value_in (one);
-      const float ny = (dot (rel, view.up) / (depth * view.tan_half_height))
-                         .numerical_value_in (one);
-      if (std::fabs (nx) > 1.2f || std::fabs (ny) > 1.2f)
+      const scale_factor_t nx =
+        (dot (rel, view.right) /
+         (depth * view.tan_half_height * aspect.numerical_value_in (one)))
+          .numerical_value_in (one) *
+        scale_factor[one];
+      const scale_factor_t ny =
+        (dot (rel, view.up) / (depth * view.tan_half_height))
+          .numerical_value_in (one) *
+        scale_factor[one];
+      if (std::fabs (nx.numerical_value_in (one)) > 1.2f ||
+          std::fabs (ny.numerical_value_in (one)) > 1.2f)
         continue;
       const plan_displacement_t away = plan (find.at) - plan (walker_at);
-      seen.push_back ({ &find,
-                        libm::hypot (x_of (away), z_of (away)),
-                        (0.5f + 0.5f * nx) * view.width_pts,
-                        (0.5f - 0.5f * ny) * view.height_pts });
+      seen.push_back (
+        { &find,
+          libm::hypot (x_of (away), z_of (away)),
+          (0.5f + 0.5f * nx.numerical_value_in (one)) * view.width_pts * u::pt,
+          (0.5f - 0.5f * ny.numerical_value_in (one)) * view.height_pts *
+            u::pt });
     }
     std::ranges::sort (seen, {}, &Seen::away);
 
@@ -347,7 +366,7 @@ namespace moppe::game {
     small.size = 14.0f;
     small.tracking = 0.04f;
     struct Box {
-      float x0, y0, x1, y1;
+      points_t x0, y0, x1, y1;
     };
     std::vector<Box> named;
     constexpr int most_named = 7;
@@ -371,7 +390,9 @@ namespace moppe::game {
             std::to_string (find.count) + " " + mushroom_plural (find.mushroom);
         } else {
           name = mushroom_name (find.mushroom);
-          name[0] = static_cast<char> (std::toupper (name[0]));
+          if (!name.empty ())
+            name[0] = static_cast<char> (
+              std::toupper (static_cast<unsigned char> (name[0])));
         }
         detail = find.kind == ScanFind::Kind::poisonous
                    ? "POISONOUS  \xC2\xB7  " + distance
@@ -392,9 +413,13 @@ namespace moppe::game {
 
       // Named if it is among the nearest and its label covers none
       // already named.
-      const float width = 24.0f + std::max (font.measure (name, title),
-                                            font.measure (detail, small));
-      const Box box { s.x - 14.0f, s.y - 22.0f, s.x + width, s.y + 26.0f };
+      const points_t width = (24.0f + std::max (font.measure (name, title),
+                                                font.measure (detail, small))) *
+                             u::pt;
+      const Box box { s.x - 14.0f * u::pt,
+                      s.y - 22.0f * u::pt,
+                      s.x + width,
+                      s.y + 26.0f * u::pt };
       bool clear = static_cast<int> (named.size ()) < most_named;
       for (const Box& b : named)
         if (clear && box.x0 < b.x1 && b.x0 < box.x1 && box.y0 < b.y1 &&
@@ -407,18 +432,19 @@ namespace moppe::game {
       // struck; a mark alone is smaller and dimmer.
       const scale_factor_t pop =
         (1.0f +
-         0.6f * (1.0f - scan_ease (
-                          (since / (0.35f * u::s)).numerical_value_in (one)))) *
+         0.6f *
+           (1.0f - scan_ease (since, 0.35f * u::s).numerical_value_in (one))) *
         scale_factor[one];
       const std::size_t first = text.quads ().size ();
       const render::SlugGlyph& shape =
         find.kind == ScanFind::Kind::hammock ? marks.ring : marks.diamond;
-      const float size = (clear ? 11.0f : 7.0f) * pop.numerical_value_in (one);
+      const points_t size =
+        (clear ? 11.0f : 7.0f) * pop.numerical_value_in (one) * u::pt;
       for (const bool shade : { true, false }) {
         render::GlyphQuad quad {};
         quad.origin[3] = shade ? 5.0f : 1.0f;
-        quad.axis_x[0] = size;
-        quad.axis_y[1] = -size;
+        quad.axis_x[0] = size.numerical_value_in (u::pt);
+        quad.axis_y[1] = -size.numerical_value_in (u::pt);
         quad.bounds[0] = shape.min_x;
         quad.bounds[1] = shape.min_y;
         quad.bounds[2] = shape.max_x;
@@ -481,9 +507,9 @@ namespace moppe::game {
           ground (plan_value (spot).x (), plan_value (spot).z ()) * u::m);
       }));
     finds.insert (finds.end (), trees.begin (), trees.end ());
-    const Vec3& feet = position_value (at);
-    std::cerr << "moppe: scan from " << feet[0] << " " << feet[1] << " "
-              << feet[2] << " found " << finds.size () << "\n";
+    std::cerr << "moppe: scan from " << meters_value (x_of (at)) << " "
+              << meters_value (y_of (at)) << " " << meters_value (z_of (at))
+              << " found " << finds.size () << "\n";
     m_scan.start (at, now, std::move (finds));
   }
 

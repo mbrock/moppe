@@ -91,12 +91,15 @@ namespace moppe::game {
         player.outfit);
       const direction_t across = hammock_across (player.hammock);
       const direction_t way = hammock_along (player.hammock);
-      Vec3 floor = position_value (hammock_middle (player.hammock)) +
-                   direction_value (across) * 0.75f -
-                   direction_value (way) * 0.5f;
-      floor[1] = terrain::surface_elevation_value (
-        ground.elevation (plan (position (floor))));
-      render_basket_set_down (dl, position (floor), way, player.basket);
+      const position_t beside =
+        hammock_middle (player.hammock) +
+        quantity_cast<isq::position_vector> (along (across, 0.75f * u::m) -
+                                             along (way, 0.5f * u::m));
+      const position_t floor = at_height (
+        plan (beside),
+        terrain::surface_elevation_value (ground.elevation (plan (beside))) *
+          u::m);
+      render_basket_set_down (dl, floor, way, player.basket);
     } else if (player.walker && !player.hide_walker) {
       blob.draw (dl,
                  surface,
