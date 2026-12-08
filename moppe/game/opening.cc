@@ -418,17 +418,19 @@ namespace moppe::game {
   }
 
   void OpeningPlayer::tick (seconds_t interval) {
-    if (!m_active)
+    if (!m_active || !std::isfinite (seconds_value (interval)) ||
+        interval <= 0.0f * u::s)
       return;
     m_cut = false;
     m_elapsed += interval;
     m_shot_time += interval;
     while (m_shot_time >= m_shots[m_shot].hold) {
-      m_shot_time -= m_shots[m_shot].hold;
+      if (m_shots[m_shot].hold > 0.0f * u::s)
+        m_shot_time -= m_shots[m_shot].hold;
       if (++m_shot >= m_shots.size ()) {
         // Hold the last pose: the game takes the camera from here.
         m_shot = m_shots.size () - 1;
-        m_shot_time = m_shots[m_shot].hold;
+        m_shot_time = std::max (0.0f * u::s, m_shots[m_shot].hold);
         pose ();
         stop ();
         return;
@@ -441,7 +443,9 @@ namespace moppe::game {
   void OpeningPlayer::pose () {
     const OpeningShot& shot = m_shots[m_shot];
     const seconds_t t = m_shot_time;
-    const proportion_t progress = unit_clamp (t / shot.hold);
+    const proportion_t progress = shot.hold > 0.0f * u::s
+                                    ? unit_clamp (t / shot.hold)
+                                    : 1.0f * proportion[one];
     // Held shots drift through their whole hold at an even pace, already in
     // motion at the cut; a settling shot eases into its final pose.
     constexpr proportion_t whole = 1.0f * proportion[one];
@@ -489,7 +493,9 @@ namespace moppe::game {
     m_forward = forward_from (
       shot.heading_deg + degrees_t (shot.pan_deg * travel) + yaw,
       shot.pitch_deg + degrees_t (shot.tilt_deg * travel) + pitch);
-    m_fov = shot.fov_deg - degrees_t (shot.zoom_deg * travel);
+    m_fov = std::clamp (shot.fov_deg - degrees_t (shot.zoom_deg * travel),
+                        5.0f * u::deg,
+                        170.0f * u::deg);
 
     // Fades: the first shot rises out of black over its whole fade; later
     // ones dip through black, half the fade on either side of the cut.
@@ -527,7 +533,7 @@ namespace moppe::game {
 
   std::vector<OpeningCaptionView> OpeningPlayer::captions () const {
     std::vector<OpeningCaptionView> showing;
-    if (!m_active && m_shots.empty ())
+    if (m_shots.empty () || m_shot >= m_shots.size ())
       return showing;
     const OpeningShot& shot = m_shots[m_shot];
     for (const OpeningCaption& caption : shot.captions) {

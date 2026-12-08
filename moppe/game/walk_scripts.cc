@@ -18,7 +18,7 @@ namespace moppe::game {
     radians_t turn_within (radians_t turn,
                            radians_per_second_t rate,
                            seconds_t interval) {
-      const radians_t most = rate * interval;
+      const radians_t most = std::max (0.0f * u::rad, rate * interval);
       return std::clamp (turn, -most, most);
     }
 
@@ -27,7 +27,9 @@ namespace moppe::game {
     // it is behind.
     radians_t turn_toward (magnitude_t leftward, magnitude_t ahead) {
       return ahead < 0.0f ? (leftward >= 0.0f ? -1.0f : 1.0f) * u::rad
-                          : -std::asin (scalar_value (leftward)) * u::rad;
+                          : -std::asin (std::clamp (
+                              scalar_value (leftward), -1.0f, 1.0f)) *
+                              u::rad;
     }
 
     direction_t left_of (const direction_t& forward) {
@@ -321,11 +323,14 @@ namespace moppe::game {
     } else if (script == "bus-ride" && !s.places.bus.empty ()) {
       // MOPPE_WALK=bus-ride: by the door of the first bus, standing at
       // the first stop as play begins, facing it; the script boards.
-      const BusPose bus = s.places.bus.where (play_time (0.0)).front ();
-      const position_t door = bus_door (bus);
-      const direction_t& forward = bus.forward;
-      stand = { shift (door, along (forward, -1.5f * u::m)),
-                shift (door, along (forward, 2.0f * u::m)) };
+      const auto poses = s.places.bus.where (play_time (0.0));
+      if (!poses.empty ()) {
+        const BusPose& bus = poses.front ();
+        const position_t door = bus_door (bus);
+        const direction_t& forward = bus.forward;
+        stand = { shift (door, along (forward, -1.5f * u::m)),
+                  shift (door, along (forward, 2.0f * u::m)) };
+      }
     } else if (script == "farm" && !s.places.layout.farms.empty () &&
                !s.places.layout.farms.front ().buildings.empty ()) {
       const Building& b = s.places.layout.farms.front ().buildings.front ();

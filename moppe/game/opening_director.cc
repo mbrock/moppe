@@ -37,8 +37,14 @@ namespace moppe::game {
       return trees;
     };
     const char* seconds_env = moppe::environment ("MOPPE_FLYOVER_SECONDS");
-    const seconds_t requested_seconds =
-      (seconds_env ? std::strtof (seconds_env, nullptr) : 0.0f) * u::s;
+    const seconds_t requested_seconds = [&] () {
+      if (!seconds_env)
+        return 0.0f * u::s;
+      const seconds_t parsed = std::strtof (seconds_env, nullptr) * u::s;
+      return std::isfinite (seconds_value (parsed)) && parsed > 0.0f * u::s
+               ? parsed
+               : 0.0f * u::s;
+    }();
     if (choice && std::string_view (choice) == "river") {
       const std::vector<RiverFlightTree> trees = flight_trees ();
       m_flight_plan = plan_river_flight (world.surface (),
@@ -334,6 +340,9 @@ namespace moppe::game {
       dl.vertex (-64.0f, height_pts + 64.0f);
       dl.end ();
       dl.state (render::DrawState ());
+      dl.lit (true);
+      dl.fogged (true);
+      dl.color (1.0f, 1.0f, 1.0f, 1.0f);
     }
     for (const OpeningCaptionView& caption : m_reel.captions ())
       hud.draw_title_card (text,

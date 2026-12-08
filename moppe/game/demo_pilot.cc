@@ -7,6 +7,15 @@
 #include <string_view>
 
 namespace moppe::game {
+  namespace {
+    direction_t safe_right_of (const direction_t& heading) {
+      const displacement_t raw =
+        displacement (cross (direction_value (heading), Vec3 (0, 1, 0)));
+      return dot (raw, raw) > 1e-6f * u::m2 ? direction_of (raw)
+                                            : unit_direction (Vec3 (1, 0, 0));
+    }
+  }
+
   bool DemoPilot::active () {
     static const bool demo = moppe::environment ("MOPPE_DEMO") != 0;
     return demo;
@@ -187,8 +196,7 @@ namespace moppe::game {
       const position_t pos = session.subject_position ();
       const plan_position_t here = plan (pos);
       const direction_t heading = session.subject_heading ();
-      const direction_t right_dir = unit_direction (
-        normalized (cross (direction_value (heading), Vec3 (0, 1, 0))));
+      const direction_t right_dir = safe_right_of (heading);
       const meters_t h0 (ground.elevation (here).delta_from_zero ());
       const radians_t carve =
         0.32f * libm::sin (total_time * (0.22f * u::rad / u::s)) * u::rad;
@@ -285,8 +293,7 @@ namespace moppe::game {
       // woods weaves between trees instead of stopping at the first.
       const position_t at = session.subject_position ();
       const direction_t heading = session.subject_heading ();
-      const direction_t right = unit_direction (
-        normalized (cross (direction_value (heading), Vec3 (0, 1, 0))));
+      const direction_t right = safe_right_of (heading);
       for (const meters_t ahead : { 4.0f * u::m, 9.0f * u::m }) {
         const position_t probe =
           at + quantity_cast<isq::position_vector> (along (heading, ahead));

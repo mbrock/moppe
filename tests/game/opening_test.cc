@@ -149,3 +149,29 @@ MOPPE_TEST (shipped_opening_reel_parses) {
   MOPPE_CHECK (reel->shots.size () >= 3);
   MOPPE_CHECK (reel->arrival.has_value ());
 }
+
+MOPPE_TEST (opening_player_guards_zero_hold_negative_dt_and_zoom_fov) {
+  OpeningShot zero_hold;
+  zero_hold.name = "zero";
+  zero_hold.hold = 0.0f * u::s;
+  OpeningShot extreme_zoom;
+  extreme_zoom.name = "zoom";
+  extreme_zoom.hold = 2.0f * u::s;
+  extreme_zoom.fov_deg = 40.0f * u::deg;
+  extreme_zoom.zoom_deg = 120.0f * u::deg;
+
+  OpeningPlayer player;
+  player.start ({ zero_hold, extreme_zoom });
+  // Negative or zero interval must be a no-op.
+  player.tick (seconds (-1.0f));
+  MOPPE_CHECK (player.active ());
+  MOPPE_CHECK (player.shot_index () == 0);
+  // Stepping past a zero-hold shot must advance without looping infinitely.
+  player.tick (seconds (1.0f));
+  MOPPE_CHECK (player.active ());
+  MOPPE_CHECK (player.shot_index () == 1);
+  // Extreme zoom must clamp FOV to a valid positive angle.
+  player.tick (seconds (0.9f));
+  MOPPE_CHECK (player.field_of_view () >= 5.0f * u::deg);
+  MOPPE_CHECK (player.field_of_view () <= 170.0f * u::deg);
+}
