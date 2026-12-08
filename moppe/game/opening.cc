@@ -329,38 +329,43 @@ namespace moppe::game {
     return reel;
   }
 
-  degrees_t heading_degrees (const Vec3& forward) {
-    return std::atan2 (forward[0], forward[2]) * u::rad / opening_degree;
+  degrees_t heading_degrees (const direction_t& forward) {
+    const Vec3& f = direction_value (forward);
+    return std::atan2 (f[0], f[2]) * u::rad / opening_degree;
   }
 
-  degrees_t pitch_degrees (const Vec3& forward) {
-    const float horizontal =
-      std::sqrt (forward[0] * forward[0] + forward[2] * forward[2]);
-    return std::atan2 (forward[1], horizontal) * u::rad / opening_degree;
+  degrees_t pitch_degrees (const direction_t& forward) {
+    const Vec3& f = direction_value (forward);
+    const proportion_t horizontal =
+      std::sqrt (f[0] * f[0] + f[2] * f[2]) * proportion[one];
+    return std::atan2 (f[1], horizontal.numerical_value_in (one)) * u::rad /
+           opening_degree;
   }
 
   direction_t forward_from (degrees_t heading, degrees_t pitch) {
-    const float h = radians_value (heading * opening_degree);
-    const float p = radians_value (pitch * opening_degree);
-    return unit_direction (Vec3 (
-      std::sin (h) * std::cos (p), std::sin (p), std::cos (h) * std::cos (p)));
+    const radians_t h = heading * opening_degree;
+    const radians_t p = pitch * opening_degree;
+    return unit_direction (Vec3 (libm::sin (h) * libm::cos (p),
+                                 libm::sin (p),
+                                 libm::cos (h) * libm::cos (p)));
   }
 
   std::string format_opening_shot (const std::string& name,
-                                   const Vec3& eye,
-                                   const Vec3& forward,
+                                   const position_t& eye,
+                                   const direction_t& forward,
                                    degrees_t fov,
                                    seconds_t clock,
                                    proportion_t sun) {
+    const Vec3& at = position_value (eye);
     char line[320];
     std::snprintf (line,
                    sizeof line,
                    "shot %s eye %.2f %.2f %.2f heading %.1f pitch %.1f "
                    "fov %.1f clock %.0f sun %.2f",
                    name.c_str (),
-                   static_cast<float> (eye[0]),
-                   static_cast<float> (eye[1]),
-                   static_cast<float> (eye[2]),
+                   static_cast<float> (at[0]),
+                   static_cast<float> (at[1]),
+                   static_cast<float> (at[2]),
                    heading_degrees (forward).numerical_value_in (u::deg),
                    pitch_degrees (forward).numerical_value_in (u::deg),
                    fov.numerical_value_in (u::deg),
@@ -371,7 +376,7 @@ namespace moppe::game {
 
   OpeningShot arrival_shot (const OpeningArrival& arrival,
                             const position_t& eye,
-                            const Vec3& forward,
+                            const direction_t& forward,
                             degrees_t fov) {
     OpeningShot shot;
     shot.name = "arrival";
@@ -381,9 +386,9 @@ namespace moppe::game {
     shot.hold = arrival.hold;
     // The push runs along the view, as OpeningPlayer::pose moves it.
     const direction_t way = forward_from (shot.heading_deg, shot.pitch_deg);
-    shot.eye = position (position_value (eye) -
-                         direction_value (way) * meters_value (arrival.push) +
-                         Vec3 (0, meters_value (arrival.rise), 0));
+    const direction_t up = unit_direction (Vec3 (0, 1, 0));
+    shot.eye = eye + quantity_cast<isq::position_vector> (
+                       along (way, -arrival.push) + along (up, arrival.rise));
     shot.push = arrival.push;
     shot.rise = -arrival.rise;
     shot.sway = arrival.sway;
@@ -447,11 +452,13 @@ namespace moppe::game {
       shot.sway *
       (shot.settle ? quantity_cast<proportion> (left * left) : whole));
 
-    const Vec3 up (0, 1, 0);
-    const Vec3 base =
-      direction_value (forward_from (shot.heading_deg, shot.pitch_deg));
-    Vec3 right = cross (base, up);
-    right = length2 (right) > 1e-6f ? normalized (right) : Vec3 (1, 0, 0);
+    const direction_t up = unit_direction (Vec3 (0, 1, 0));
+    const direction_t base = forward_from (shot.heading_deg, shot.pitch_deg);
+    const displacement_t raw_right =
+      displacement (cross (direction_value (base), direction_value (up)));
+    const direction_t right = raw_right.magnitude () > 1e-3f * u::m
+                                ? direction_of (raw_right)
+                                : unit_direction (Vec3 (1, 0, 0));
 
     // Each swell's amplitude is in degrees or metres, as it moves.
     const auto wave = [&] (int salt, frequency_t hz, auto amplitude) {
@@ -475,11 +482,10 @@ namespace moppe::game {
     const meters_t aside = quantity_cast<isq::length> (
       sway * wave (7, 0.043f * u::Hz, 0.05f * u::m));
     m_position =
-      moppe::position (position_value (shot.eye) +
-                       base * meters_value (meters_t (shot.push * travel)) +
-                       right * meters_value (meters_t (shot.truck * travel)) +
-                       up * meters_value (meters_t (shot.rise * travel)) +
-                       up * meters_value (lift) + right * meters_value (aside));
+      shot.eye + quantity_cast<isq::position_vector> (
+                   along (base, meters_t (shot.push * travel)) +
+                   along (right, meters_t (shot.truck * travel) + aside) +
+                   along (up, meters_t (shot.rise * travel) + lift));
     m_forward = forward_from (
       shot.heading_deg + degrees_t (shot.pan_deg * travel) + yaw,
       shot.pitch_deg + degrees_t (shot.tilt_deg * travel) + pitch);
@@ -502,14 +508,21 @@ namespace moppe::game {
   }
 
   Mat4 OpeningPlayer::view_matrix () const {
-    const Vec3& forward = direction_value (m_forward);
-    const Vec3& eye = position_value (m_position);
-    const float roll = radians_value (m_roll);
-    Vec3 right = cross (forward, Vec3 (0, 1, 0));
-    right = length2 (right) > 1e-6f ? normalized (right) : Vec3 (1, 0, 0);
-    Vec3 up = normalized (cross (right, forward));
-    up = normalized (up * std::cos (roll) + right * std::sin (roll));
-    return Mat4::look_at (eye, eye + forward * 100.0f, up);
+    const displacement_t raw_right =
+      displacement (cross (direction_value (m_forward), Vec3 (0, 1, 0)));
+    const direction_t right = raw_right.magnitude () > 1e-3f * u::m
+                                ? direction_of (raw_right)
+                                : unit_direction (Vec3 (1, 0, 0));
+    const direction_t level_up = unit_direction (normalized (
+      cross (direction_value (right), direction_value (m_forward))));
+    const direction_t up = unit_direction (
+      normalized (direction_value (level_up) * libm::cos (m_roll) +
+                  direction_value (right) * libm::sin (m_roll)));
+    const position_t target = m_position + quantity_cast<isq::position_vector> (
+                                             along (m_forward, 100.0f * u::m));
+    return Mat4::look_at (position_value (m_position),
+                          position_value (target),
+                          direction_value (up));
   }
 
   std::vector<OpeningCaptionView> OpeningPlayer::captions () const {

@@ -61,8 +61,9 @@ MOPPE_TEST (opening_reel_reports_the_line_of_a_mistake) {
 
 // The line P prints is a shot the parser reads back to the same camera.
 MOPPE_TEST (opening_pose_line_round_trips) {
-  const Vec3 eye (4454.04f, 153.9f, 3617.93f);
-  const Vec3 forward = normalized (Vec3 (-0.9f, -0.05f, 0.2f));
+  const position_t eye = position (Vec3 (4454.04f, 153.9f, 3617.93f));
+  const direction_t forward =
+    unit_direction (normalized (Vec3 (-0.9f, -0.05f, 0.2f)));
   const std::string line = format_opening_shot ("shot-004",
                                                 eye,
                                                 forward,
@@ -74,11 +75,12 @@ MOPPE_TEST (opening_pose_line_round_trips) {
   MOPPE_CHECK (reel.has_value ());
   const OpeningShot& shot = reel->shots.at (0);
   MOPPE_CHECK (shot.name == "shot-004");
-  MOPPE_CHECK_NEAR (position_value (shot.eye)[0], eye[0], 0.01f);
+  MOPPE_CHECK_NEAR (
+    position_value (shot.eye)[0], position_value (eye)[0], 0.01f);
   MOPPE_CHECK_NEAR (shot.fov_deg.numerical_value_in (u::deg), 70.0f, 0.05f);
-  const Vec3 back =
-    direction_value (forward_from (shot.heading_deg, shot.pitch_deg));
-  MOPPE_CHECK (length (back - forward) < 0.003f);
+  const direction_t back = forward_from (shot.heading_deg, shot.pitch_deg);
+  MOPPE_CHECK (length (direction_value (back) - direction_value (forward)) <
+               0.003f);
 }
 
 MOPPE_TEST (opening_player_cuts_fades_and_lands_in_the_arrival) {
@@ -94,9 +96,9 @@ MOPPE_TEST (opening_player_cuts_fades_and_lands_in_the_arrival) {
   OpeningArrival arrival;
   arrival.hold = 3.0f * u::s;
   arrival.fade = 1.0f * u::s;
-  const Vec3 eye (5, 2, 5);
-  const OpeningShot last =
-    arrival_shot (arrival, position (eye), Vec3 (1, 0, 0), 70.0f * u::deg);
+  const position_t eye = position (Vec3 (5, 2, 5));
+  const OpeningShot last = arrival_shot (
+    arrival, eye, unit_direction (Vec3 (1, 0, 0)), 70.0f * u::deg);
 
   OpeningPlayer player;
   player.start ({ first, last });
@@ -124,10 +126,12 @@ MOPPE_TEST (opening_player_cuts_fades_and_lands_in_the_arrival) {
 
   player.tick (seconds (2.84f));
   MOPPE_CHECK (player.active ());
-  MOPPE_CHECK (length (position_value (player.position ()) - eye) < 0.01f);
+  MOPPE_CHECK (length (position_value (player.position ()) -
+                       position_value (eye)) < 0.01f);
   player.tick (seconds (0.1f));
   MOPPE_CHECK (!player.active ());
-  MOPPE_CHECK (length (position_value (player.position ()) - eye) < 1e-4f);
+  MOPPE_CHECK (length (position_value (player.position ()) -
+                       position_value (eye)) < 1e-4f);
   MOPPE_CHECK (length (direction_value (player.forward ()) - Vec3 (1, 0, 0)) <
                1e-4f);
 }

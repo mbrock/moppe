@@ -110,15 +110,15 @@ namespace moppe::game {
                                                  std::string& error);
 
   // A view's compass heading and pitch, in degrees, from its forward
-  // vector, and back.
-  degrees_t heading_degrees (const Vec3& forward);
-  degrees_t pitch_degrees (const Vec3& forward);
+  // direction, and back.
+  degrees_t heading_degrees (const direction_t& forward);
+  degrees_t pitch_degrees (const direction_t& forward);
   direction_t forward_from (degrees_t heading, degrees_t pitch);
 
   // One pasteable `shot` line for a camera pose.
   std::string format_opening_shot (const std::string& name,
-                                   const Vec3& eye,
-                                   const Vec3& forward,
+                                   const position_t& eye,
+                                   const direction_t& forward,
                                    degrees_t fov,
                                    seconds_t clock,
                                    proportion_t sun);
@@ -127,7 +127,7 @@ namespace moppe::game {
   // play begins with (eye and forward) at its field of view.
   OpeningShot arrival_shot (const OpeningArrival& arrival,
                             const position_t& eye,
-                            const Vec3& forward,
+                            const direction_t& forward,
                             degrees_t fov);
 
   struct OpeningCaptionView {

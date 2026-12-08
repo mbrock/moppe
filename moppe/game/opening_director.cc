@@ -111,13 +111,13 @@ namespace moppe::game {
       return std::nullopt;
     }
     for (const OpeningShot& shot : reel->shots) {
-      const Vec3& eye = position_value (shot.eye);
-      const float floor = terrain::surface_elevation_value (
-        ground.elevation (moppe::plan (shot.eye)));
-      if (eye[1] < floor + 0.2f) {
+      const meters_t floor = terrain::surface_elevation_value (
+                               ground.elevation (moppe::plan (shot.eye))) *
+                             u::m;
+      if (y_of (shot.eye) < floor + 0.2f * u::m) {
         std::cerr << "moppe: opening: shot " << shot.name
                   << " stands underground in this world (the ground is at "
-                  << floor << " m)\n";
+                  << meters_value (floor) << " m)\n";
         return std::nullopt;
       }
       if (shot.sun &&
@@ -135,13 +135,17 @@ namespace moppe::game {
   OpeningDirector::generated (const WorldGround& ground,
                               const position_t& home_base,
                               const position_t& spawn) {
-    const direction_t along = ground.trail_heading ();
-    position_t eye =
-      position (position_value (home_base) + direction_value (along) * 20.0f);
+    const direction_t heading = ground.trail_heading ();
+    position_t eye = home_base + quantity_cast<isq::position_vector> (
+                                   along (heading, 20.0f * u::m));
     eye = terrain::at_elevation (
       moppe::plan (eye), ground.elevation (moppe::plan (eye)) + 3.6f * u::m);
-    Vec3 look = position_value (spawn) - position_value (eye);
-    look[1] = 0.0f;
+    const plan_displacement_t span = moppe::plan (spawn) - moppe::plan (eye);
+    const direction_t look =
+      length (span) > 1e-3f * u::m
+        ? direction_of (displacement (Vec3 (
+            meters_value (x_of (span)), 0.0f, meters_value (z_of (span)))))
+        : heading;
     OpeningShot still;
     still.name = "trailhead";
     still.eye = eye;
@@ -176,17 +180,15 @@ namespace moppe::game {
     m_arrival = reel && reel->arrival ? *reel->arrival : OpeningArrival {};
     const OpeningShot last = arrival (session, world.surface ());
     m_shots.push_back (last);
-    const Vec3 start = position_value (session.camera ().position ());
     std::cerr << "moppe: opening: the player starts at "
-              << format_opening_shot (
-                   "start",
-                   start,
-                   direction_value (session.camera ().forward ()),
-                   last.fov_deg,
-                   static_cast<float> (
-                     seconds_into_play (session.logic ().m_total_time)) *
-                     u::s,
-                   sky.sun_height)
+              << format_opening_shot ("start",
+                                      session.camera ().position (),
+                                      session.camera ().forward (),
+                                      last.fov_deg,
+                                      static_cast<float> (seconds_into_play (
+                                        session.logic ().m_total_time)) *
+                                        u::s,
+                                      sky.sun_height)
               << '\n';
     seconds_t duration = 0.0f * u::s;
     for (const OpeningShot& shot : m_shots)
@@ -204,8 +206,7 @@ namespace moppe::game {
     const degrees_t fov = session.logic ().m_cam_mode == CAM_HELMET
                             ? 70.0f * u::deg
                             : CHASE_FIELD_OF_VIEW;
-    return arrival_shot (
-      m_arrival, camera.position (), direction_value (camera.forward ()), fov);
+    return arrival_shot (m_arrival, camera.position (), camera.forward (), fov);
   }
 
   void OpeningDirector::start (GameSession& session,
