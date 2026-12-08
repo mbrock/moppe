@@ -48,7 +48,8 @@ namespace moppe::nhal::core {
   }
 
   void ShadowPass::record_caster (const NhalMesh* mesh, const Mat4& model) {
-    m_casters.push_back ({ mesh, model });
+    if (mesh)
+      m_casters.push_back ({ mesh, model });
   }
 
   void ShadowPass::clear_casters () {
@@ -83,12 +84,13 @@ namespace moppe::nhal::core {
                               const Transient&)>& draw_cascade) {
     using Shadow = render::LocalShadowParams;
     Device& device = m_frame.device ();
-    const std::size_t cascades = refresh ? 2 : 1;
+    const bool do_refresh = refresh || !m_cached_far;
+    const std::size_t cascades = do_refresh ? 2 : 1;
 
     RenderPassDesc pass;
     pass.label = "sun shadow";
     pass.depth = {
-      m_map, refresh ? Load::clear : Load::load, Store::store, 1.0f
+      m_map, do_refresh ? Load::clear : Load::load, Store::store, 1.0f
     };
     pass.waits[0] = { m_frame.vertex_wait_stages (), Stage::vertex };
     pass.waits[1] = { Stage::fragment, Stage::fragment };
@@ -97,7 +99,7 @@ namespace moppe::nhal::core {
     for (std::size_t c = 0; c < cascades; ++c) {
       device.set_viewport (
         float (c * shadow_size), 0, float (shadow_size), float (shadow_size));
-      if (!refresh) {
+      if (!do_refresh) {
         device.set_pipeline (m_clear);
         device.draw (3);
       }
@@ -114,7 +116,7 @@ namespace moppe::nhal::core {
     device.end_render_pass ();
     m_casters.clear ();
 
-    if (refresh) {
+    if (do_refresh) {
       m_cached_far = params.cascades[Shadow::far];
       m_cached_sun = m_frame.params ().sun_dir;
       m_far_frame = m_frame.frame_index ();
@@ -123,7 +125,9 @@ namespace moppe::nhal::core {
     // Normalised light depth per metre, for biases given in metres: a
     // cascade's box runs from a quarter to eight times its reach.
     const auto per_metre = [] (const render::ShadowCascade& cascade) {
-      return 1.0f / (7.75f * cascade.radius.numerical_value_in (u::m));
+      const float r =
+        std::max (cascade.radius.numerical_value_in (u::m), 1e-3f);
+      return 1.0f / (7.75f * r);
     };
     const render::ShadowCascade& near = params.cascades[Shadow::near];
     m_frame.set_sun_shadow (near.focus_light_view_proj,

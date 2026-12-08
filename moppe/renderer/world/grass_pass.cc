@@ -74,17 +74,19 @@ namespace moppe::nhal::world {
     constexpr meters_t tile_m = 0.44f * u::m;
     const float tile = meters_value (tile_m);
     constexpr std::uint32_t shoots = 64, indices_per_shoot = 24;
-    const float reach = std::max (meters_value (m_params.reach), 1.0f) * 1.7f;
-    const std::uint32_t side = std::min (
-      std::uint32_t (std::ceil (2.0f * reach / tile)), grass_window_side);
+    const float raw_reach = meters_value (m_params.reach);
+    const float reach =
+      (std::isfinite (raw_reach) ? std::max (raw_reach, 1.0f) : 1.0f) * 1.7f;
+    const std::uint32_t side = std::clamp (
+      std::uint32_t (std::ceil (2.0f * reach / tile)), 1u, grass_window_side);
     if (!m_tiles) {
       // Opaque draws index tiles. Each live tile can emit up to eleven
       // five-frond rosettes to the final indirect draw.
       constexpr auto entries = (grass_classes + 11) * grass_max_live_tiles;
-      m_tiles = device.create_buffer (
-        { .size = entries * sizeof (std::uint32_t),
-          .usage = buffer_storage_write,
-          .label = "grass tiles" });
+      m_tiles =
+        device.create_buffer ({ .size = entries * sizeof (std::uint32_t),
+                                .usage = buffer_storage_write,
+                                .label = "grass tiles" });
       m_tile_data = device.create_buffer (
         { .size = std::uint64_t (grass_max_live_tiles) * 5 * 16,
           .usage = buffer_storage_write,
@@ -162,6 +164,8 @@ namespace moppe::nhal::world {
                                 .label = "botanical flower draws" });
     }
     const auto& t = terrain.params ();
+    if (t.scale[0] <= 0.0f || t.scale[2] <= 0.0f)
+      return {};
     const Vec3& camera = position_value (params.camera_pos);
     const render::UndergrowthParams& sward_params = m_params;
     const Vec3& bare_centre = position_value (sward_params.bare_centre);
@@ -298,15 +302,18 @@ namespace moppe::nhal::world {
     device.set_texture (
       12, terrain.bedrock () ? terrain.bedrock () : m_frame.clear ());
     forest.bind_stand ();
-    device.dispatch (job.tile_groups);
+    if (job.tile_groups > 0)
+      device.dispatch (job.tile_groups);
 
-    device.set_pipeline (m_sward_cells_pipeline);
-    device.set_buffer (0, m_frame.frame_block ());
-    device.set_uniforms (1, m_sward_block);
-    device.set_buffer (2, m_sward_marks);
-    device.set_buffer (3, m_sward_arguments);
-    device.set_texture (0, terrain.heights ());
-    device.dispatch (job.sward_groups);
+    if (job.sward_groups > 0) {
+      device.set_pipeline (m_sward_cells_pipeline);
+      device.set_buffer (0, m_frame.frame_block ());
+      device.set_uniforms (1, m_sward_block);
+      device.set_buffer (2, m_sward_marks);
+      device.set_buffer (3, m_sward_arguments);
+      device.set_texture (0, terrain.heights ());
+      device.dispatch (job.sward_groups);
+    }
 
     if (job.flower_groups > 0 && m_flower_instances && m_flower_arguments) {
       device.set_pipeline (m_flower_cull_pipeline);
@@ -338,6 +345,8 @@ namespace moppe::nhal::world {
                                   TerrainPass& terrain,
                                   ForestPass& forest,
                                   const TerrainWaterInfo& water) {
+    if (job.sward_groups == 0)
+      return;
     Device& device = m_frame.device ();
     device.set_pipeline (m_sward_patches_pipeline);
     device.set_uniforms (4,
@@ -425,14 +434,15 @@ namespace moppe::nhal::world {
     device.set_texture (2, terrain.fine_heights ());
     m_frame.bind_world_gi (13, 14, 15);
     shaders::grass_fern::Draw fern_draw {};
-    fern_draw.class_ = { float (grass_classes * grass_max_live_tiles),
-                         1.0f, 0, 0 };
+    fern_draw.class_ = {
+      float (grass_classes * grass_max_live_tiles), 1.0f, 0, 0
+    };
     device.set_uniforms (3, fern_draw);
-    device.draw_indexed_indirect (
-      m_indices,
-      IndexType::uint16,
-      m_arguments,
-      grass_classes * sizeof (DrawIndexedIndirectArgs));
+    device.draw_indexed_indirect (m_indices,
+                                  IndexType::uint16,
+                                  m_arguments,
+                                  grass_classes *
+                                    sizeof (DrawIndexedIndirectArgs));
   }
 
   void GrassPass::draw_flowers (const render::UndergrowthParams& params,

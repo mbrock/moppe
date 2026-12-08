@@ -129,17 +129,18 @@ namespace moppe::nhal::core {
       post.occlusion[2] = render::camera_near_m;
       post.occlusion[3] = render::camera_far_m;
     }
-    post.scene_extent = {
-      float (m_frame.scene_width ()) / float (m_frame.scene_cap_w ()),
-      float (m_frame.scene_height ()) / float (m_frame.scene_cap_h ()),
-      1.0f / float (m_frame.scene_cap_w ()),
-      1.0f / float (m_frame.scene_cap_h ())
-    };
+    const float cap_w = float (std::max (m_frame.scene_cap_w (), 1u));
+    const float cap_h = float (std::max (m_frame.scene_cap_h (), 1u));
+    post.scene_extent = { float (m_frame.scene_width ()) / cap_w,
+                          float (m_frame.scene_height ()) / cap_h,
+                          1.0f / cap_w,
+                          1.0f / cap_h };
     return post;
   }
 
   void PostPass::apply_gtao (const render::GtaoParams& params) {
-    if (m_frame.resolved () || m_frame.scene_closed ())
+    if (m_frame.resolved () || m_frame.scene_closed () || !m_ao ||
+        !m_frame.scene_width () || !m_frame.scene_height ())
       return;
     m_frame.pause_scene ();
     Device& device = m_frame.device ();
@@ -180,8 +181,8 @@ namespace moppe::nhal::core {
                          float (m_frame.scene_height ()));
     device.set_pipeline (m_gtao_apply);
     shaders::gtao::Post applied = post;
-    applied.blur = { 1.0f / float (m_half_cap_w),
-                     1.0f / float (m_half_cap_h),
+    applied.blur = { 1.0f / float (std::max (m_half_cap_w, 1u)),
+                     1.0f / float (std::max (m_half_cap_h, 1u)),
                      float (m_half_width),
                      float (m_half_height) };
     device.set_uniforms (0, applied);
@@ -194,7 +195,8 @@ namespace moppe::nhal::core {
   void
   PostPass::apply_light_shafts (const render::LightShaftParams& params,
                                 const std::function<void ()>& close_scene) {
-    if (m_frame.frame_values ().shadow[0] <= 0.0f || m_frame.resolved ())
+    if (m_frame.frame_values ().shadow[0] <= 0.0f || m_frame.resolved () ||
+        !m_shafts_half || !m_frame.scene_width () || !m_frame.scene_height ())
       return;
     if (close_scene)
       close_scene ();
@@ -231,8 +233,8 @@ namespace moppe::nhal::core {
     device.end_render_pass ();
 
     shaders::gtao::Post applied = post;
-    applied.blur = { 1.0f / float (m_half_cap_w),
-                     1.0f / float (m_half_cap_h),
+    applied.blur = { 1.0f / float (std::max (m_half_cap_w, 1u)),
+                     1.0f / float (std::max (m_half_cap_h, 1u)),
                      float (m_half_width),
                      float (m_half_height) };
     RenderPassDesc desc;
@@ -261,7 +263,11 @@ namespace moppe::nhal::core {
       (points_value (params.max_blur) * m_frame.scale_factor ()) * u::px;
     const proportion_t near_s = params.near_strength;
     const proportion_t far_s = params.far_strength;
-    if (max_blur_px <= 0.35f * u::px ||
+    if (!m_frame.width () || !m_frame.height () ||
+        !std::isfinite (pixels_value (max_blur_px)) ||
+        !std::isfinite (near_s.numerical_value_in (one)) ||
+        !std::isfinite (far_s.numerical_value_in (one)) ||
+        max_blur_px <= 0.35f * u::px ||
         (near_s <= 0.005f * proportion[one] &&
          far_s <= 0.005f * proportion[one]))
       return;
@@ -306,7 +312,8 @@ namespace moppe::nhal::core {
 
   void PostPass::apply_motion_blur (
     float strength, const std::function<void ()>& reconstruct_scene) {
-    if (strength <= 0.0f)
+    if (!std::isfinite (strength) || strength <= 0.0f || !m_frame.width () ||
+        !m_frame.height ())
       return;
     if (reconstruct_scene)
       reconstruct_scene ();
@@ -357,7 +364,8 @@ namespace moppe::nhal::core {
              view_proj.element (8 + r) * sun[2];
     };
     const float w = row (3);
-    if (w <= 0.0f || visibility <= 0.0f)
+    if (!std::isfinite (w) || !std::isfinite (visibility) || w <= 0.0f ||
+        visibility <= 0.0f)
       return { 0, 0, 0, 1 };
     const float nx = row (0) / w, ny = row (1) / w;
     const float edge =
@@ -373,6 +381,8 @@ namespace moppe::nhal::core {
   }
 
   Texture PostPass::bloom (const shaders::present::Present& present) {
+    if (!m_bloom[0] || !m_bloom[1] || !m_bloom_width || !m_bloom_height)
+      return {};
     Device& device = m_frame.device ();
     auto pass = [&] (Texture target, const char* label, Stage wait_after) {
       RenderPassDesc desc;

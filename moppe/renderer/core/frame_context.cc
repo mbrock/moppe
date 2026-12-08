@@ -15,7 +15,8 @@ namespace moppe::nhal::core {
   FrameContext::FrameContext (std::unique_ptr<Device> device,
                               const WorldShaders& shaders,
                               float scale)
-      : m_device (std::move (device)), m_shaders (shaders), m_scale (scale),
+      : m_device (std::move (device)), m_shaders (shaders),
+        m_scale (std::isfinite (scale) && scale > 0.0f ? scale : 1.0f),
         m_first_vertex_counts (m_device->info ().indices_count_from_first) {
     make_pipelines ();
     const float neutral = 1.0f;
@@ -252,8 +253,10 @@ namespace moppe::nhal::core {
       m_previous_time = time;
       m_frame = 0;
     }
-    const float tan_x = 1.0f / params.proj.at (0, 0);
-    const float tan_y = 1.0f / params.proj.at (1, 1);
+    const float proj_x = params.proj.at (0, 0);
+    const float proj_y = params.proj.at (1, 1);
+    const float tan_x = std::fabs (proj_x) > 1e-6f ? 1.0f / proj_x : 1.0f;
+    const float tan_y = std::fabs (proj_y) > 1e-6f ? 1.0f / proj_y : 1.0f;
     const auto& jitter = temporal_jitter[m_frame++ % temporal_jitter.size ()];
     m_frame_jitter = jitter;
     m_frame_reset = m_restart;
@@ -672,21 +675,23 @@ namespace moppe::nhal::core {
       scale = override_scale;
     // Ordinary full-budget scene scale before dynamic resolution shrinks
     // the active viewport inside the fixed-capacity scene targets.
-    return std::clamp (scale, 0.25f, 1.0f);
+    return std::isfinite (scale) ? std::clamp (scale, 0.25f, 1.0f) : 1.0f;
   }
 
   void FrameContext::hold_frame_rate (const render::FrameParams& params,
                                       proportion_t minimum_share) {
     const float target = params.frame_rate_target.numerical_value_in (u::Hz);
-    if (target <= 0.0f) {
+    if (!std::isfinite (target) || target <= 0.0f) {
       m_dynamic = {};
       return;
     }
     double milliseconds = 0;
     for (const PassTiming& pass : m_device->pass_timings ())
       milliseconds += pass.milliseconds;
-    const float refresh =
+    const float raw_refresh =
       float (m_device->next_frame_timing ().refresh_seconds);
+    const float refresh =
+      std::isfinite (raw_refresh) && raw_refresh > 0.0f ? raw_refresh : 0.0f;
     m_dynamic.observe (seconds (float (milliseconds) * 0.001f),
                        seconds (std::max (1.0f / target, refresh)),
                        minimum_share);
@@ -697,8 +702,8 @@ namespace moppe::nhal::core {
       if (t)
         m_device->destroy (t);
     const render::Viewport view = viewport_pixels ();
-    m_width = view.width;
-    m_height = view.height;
+    m_width = std::max (1u, view.width);
+    m_height = std::max (1u, view.height);
     const TextureUsage history_usage =
       usage_render_target | usage_sampled |
       (use_temporal_scaler () ? usage_storage : 0);

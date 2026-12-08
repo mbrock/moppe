@@ -196,7 +196,7 @@ namespace moppe::nhal::world {
     rows.reserve (instances.size () * 3u);
     for (const render::BoulderInstance& rock : instances) {
       const float radius = rock.radius.numerical_value_in (u::m);
-      if (!(radius > 0.0f))
+      if (!std::isfinite (radius) || !(radius > 0.0f))
         continue;
       const Vec3 centre = position_value (rock.centre);
       const Vec3 up = rock.ground_normal.numerical_value_in (mp_units::one);
@@ -322,7 +322,7 @@ namespace moppe::nhal::world {
     rows.reserve (instances.size () * 3);
     for (const render::BoulderInstance& rock : instances) {
       const float radius = rock.radius.numerical_value_in (u::m);
-      if (!(radius > 0.0f))
+      if (!std::isfinite (radius) || !(radius > 0.0f))
         continue;
       const Vec3 centre = position_value (rock.centre);
       const Vec3 up = rock.ground_normal.numerical_value_in (mp_units::one);
@@ -432,7 +432,7 @@ namespace moppe::nhal::world {
   }
 
   void BouldersPass::draw_boulders (Texture terrain_ground) {
-    if (!m_count)
+    if (!m_count || !m_block.data || !m_indices)
       return;
     m_frame.open_scene ();
     Device& device = m_frame.device ();
@@ -458,7 +458,7 @@ namespace moppe::nhal::world {
   }
 
   void BouldersPass::draw_shadow_cascade (const Transient& caster_block) {
-    if (!m_count)
+    if (!m_count || !m_shadow_block.data || !m_indices)
       return;
     Device& device = m_frame.device ();
     device.set_pipeline (m_shadow_pipeline);

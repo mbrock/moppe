@@ -169,6 +169,8 @@ namespace moppe::nhal::world {
   }
 
   void WaterPass::copy_beneath_water () {
+    if (!m_beneath || !m_beneath_depth)
+      return;
     m_frame.pause_scene ();
     Device& device = m_frame.device ();
     RenderPassDesc pass;
@@ -205,9 +207,12 @@ namespace moppe::nhal::world {
       const int lod = std::clamp (int (c.lod), 0, lod_count - 1);
       for (int z = c.z0; z < c.z0 + c.cells; z += patch)
         for (int x = c.x0; x < c.x0 + c.cells; x += patch) {
-          if (masked && !m_wet_patches[std::size_t (z / patch % down) * across +
-                                       x / patch % across])
-            continue;
+          if (masked) {
+            const int pz = ((z / patch) % down + down) % down;
+            const int px = ((x / patch) % across + across) % across;
+            if (!m_wet_patches[std::size_t (pz) * across + px])
+              continue;
+          }
           // Keep the terrain list's order across translucent draws.
           if (m_batches.empty () || m_batches.back ().lod != lod)
             m_batches.push_back ({ lod, m_patches.size () });
@@ -274,7 +279,8 @@ namespace moppe::nhal::world {
                                     const TerrainPass& terrain,
                                     const TerrainStandInfo& stand,
                                     const std::function<void ()>& close_scene) {
-    if (m_frame.resolved () || !m_levels || !terrain.have ())
+    if (m_frame.resolved () || !m_levels || !terrain.have () ||
+        !m_frame.scene_cap_w () || !m_frame.scene_cap_h ())
       return;
     if (close_scene)
       close_scene ();
