@@ -9,18 +9,18 @@
 namespace moppe::game::jeep_model {
   // Assemblies, each in its own frame.
   inline constexpr model_mesh::Mesh body {
-    "jeep", 0u, 6860u, 0u, 6160u, false
+    "jeep", 0u, 29085u, 0u, 41594u, false
   };
-  inline constexpr model_mesh::Mesh cage { "jeep", 6860u, 1068u,
-                                           6160u,  2088u, false };
-  inline constexpr model_mesh::Mesh column { "jeep", 7928u, 16u,
-                                             8248u,  28u,   false };
-  inline constexpr model_mesh::Mesh seats { "jeep", 7944u, 966u,
-                                            8276u,  1880u, false };
-  inline constexpr model_mesh::Mesh steering_wheel { "jeep", 8910u, 578u,
-                                                     10156u, 1140u, false };
-  inline constexpr model_mesh::Mesh wheel { "jeep", 9488u, 4538u,
-                                            11296u, 3720u, false };
+  inline constexpr model_mesh::Mesh cage { "jeep", 29085u, 1152u,
+                                           41594u, 2256u,  false };
+  inline constexpr model_mesh::Mesh column { "jeep", 30237u, 78u,
+                                             43850u, 148u,   false };
+  inline constexpr model_mesh::Mesh seats { "jeep", 30315u, 3088u,
+                                            43998u, 6004u,  false };
+  inline constexpr model_mesh::Mesh steering_wheel { "jeep", 33403u, 1254u,
+                                                     50002u, 2488u,  false };
+  inline constexpr model_mesh::Mesh wheel { "jeep", 34657u, 6308u,
+                                            52490u, 6392u,  false };
 
   // Points in model space.
   inline const Vec3 footrest_left (-0.23f, 0.2f, 0.36f);
