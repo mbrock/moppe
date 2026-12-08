@@ -183,14 +183,16 @@ namespace moppe::mov {
                               ? the_refinement->revision ()
                               : 0;
     std::vector<float> heights (n * n);
-    float lowest = 1e30f, highest = -1e30f;
+    meters_t lowest = 1e30f * u::m, highest = -1e30f * u::m;
     for (int j = 0; j < n; ++j)
       for (int i = 0; i < n; ++i) {
-        const float h = surface_elevation_at (
-          m_surface,
-          meters_value (static_cast<float> (column + i) * m_dx),
-          meters_value (static_cast<float> (row + j) * m_dz));
-        heights[j * n + i] = h;
+        const meters_t h =
+          surface_elevation_at (
+            m_surface,
+            meters_value (static_cast<float> (column + i) * m_dx),
+            meters_value (static_cast<float> (row + j) * m_dz)) *
+          u::m;
+        heights[j * n + i] = meters_value (h);
         lowest = std::min (lowest, h);
         highest = std::max (highest, h);
       }
@@ -201,8 +203,8 @@ namespace moppe::mov {
     field.scale = { meters_value (m_dx), 1.0f, meters_value (m_dz) };
     field.countX = n;
     field.countZ = n;
-    field.globalMinimumHeight = lowest - 1.0f;
-    field.globalMaximumHeight = highest + 1.0f;
+    field.globalMinimumHeight = meters_value (lowest - 1.0f * u::m);
+    field.globalMaximumHeight = meters_value (highest + 1.0f * u::m);
     m_height_field = b3CreateHeightField (&field);
 
     b3BodyDef body = b3DefaultBodyDef ();
@@ -257,16 +259,42 @@ namespace moppe::mov {
                                  const std::function<b3BodyId ()>& obstacles) {
     if (&m_surface != roads_surface || the_roads->empty ())
       return;
-    const float period_x =
-      m_surface.domain ().period_x ().numerical_value_in (u::m);
-    const float period_z =
-      m_surface.domain ().period_z ().numerical_value_in (u::m);
+    const meters_t period_x = m_surface.domain ().period_x ();
+    const meters_t period_z = m_surface.domain ().period_z ();
     const plan_position_t center = centre ();
-    const Vec3 origin = lift (plan_value (corner ()));
-    const Vec3 middle = lift (plan_value (center));
+    const position_t origin = at_height (corner (), 0.0f * u::m);
     const meters_t reach =
       0.5f * (m_params.samples - 1) * std::max (m_dx, m_dz);
-    const float half = meters_value (the_roads->formation ().deck_half_width);
+    const meters_t half = the_roads->formation ().deck_half_width;
+    const direction_t world_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+    const auto span_frame = [&] (const position_t& a,
+                                 const position_t& b,
+                                 direction_t& x,
+                                 direction_t& z,
+                                 meters_t& span_len) {
+      const displacement_t delta = quantity_cast<isq::displacement> (b - a);
+      span_len = delta.magnitude ();
+      if (span_len < 1e-3f * u::m)
+        return false;
+      x = unit_direction (displacement_value (delta) / meters_value (span_len));
+      z = unit_direction (
+        normalized (cross (direction_value (x), direction_value (world_up))));
+      return true;
+    };
+    const auto nearest_shift = [&] (const plan_position_t& mid_plan) {
+      return plan_displacement (
+        terrain::whole_periods (meters_value (x_of (center) - x_of (mid_plan)),
+                                meters_value (period_x)) *
+          u::m,
+        terrain::whole_periods (meters_value (z_of (center) - z_of (mid_plan)),
+                                meters_value (period_z)) *
+          u::m);
+    };
+    const auto outside_patch = [&] (const plan_position_t& shifted_mid,
+                                    meters_t span_len) {
+      const plan_displacement_t d = shifted_mid - center;
+      return std::max (abs (x_of (d)), abs (z_of (d))) > reach + span_len;
+    };
     b3ShapeDef rail = ground;
     rail.filter.categoryBits = m_params.obstacle_bit;
     rail.filter.maskBits = m_params.obstacle_mask;
@@ -282,33 +310,42 @@ namespace moppe::mov {
       (void)along;
       (void)kind;
       // The segment's image nearest the patch.
-      const float mx = 0.5f * (ax + bx), mz = 0.5f * (az + bz);
-      const float ox = terrain::whole_periods (middle[0] - mx, period_x);
-      const float oz = terrain::whole_periods (middle[2] - mz, period_z);
-      const Vec3 a (ax + ox, ha, az + oz), b (bx + ox, hb, bz + oz);
-      const float length = moppe::length (b - a);
-      if (length < 1e-3f || std::max (std::abs (mx + ox - middle[0]),
-                                      std::abs (mz + oz - middle[2])) >
-                              meters_value (reach) + length)
+      const plan_position_t seg_mid =
+        plan_position (0.5f * (ax + bx), 0.5f * (az + bz));
+      const plan_displacement_t shift = nearest_shift (seg_mid);
+      const position_t a =
+        at_height (plan_position (ax, az) + shift, ha * u::m);
+      const position_t b =
+        at_height (plan_position (bx, bz) + shift, hb * u::m);
+      direction_t x = world_up, z = world_up;
+      meters_t span_len {};
+      if (!span_frame (a, b, x, z, span_len) ||
+          outside_patch (seg_mid + shift, span_len))
         continue;
-      const Vec3 x = (b - a) / length;
-      const Vec3 z = normalized (cross (x, Vec3 (0.0f, 1.0f, 0.0f)));
-      const Vec3 y = cross (z, x);
+      const direction_t y =
+        unit_direction (cross (direction_value (z), direction_value (x)));
       const b3Matrix3 frame { to_b3 (x), to_b3 (y), to_b3 (z) };
       const b3Quat turn = b3MakeQuatFromMatrix (&frame);
-      const Vec3 mid = (a + b) * 0.5f - origin;
+      const position_t mid_world =
+        position ((position_value (a) + position_value (b)) * 0.5f);
+      const displacement_t mid =
+        quantity_cast<isq::displacement> (mid_world - origin);
       // Overlapping its neighbours a little, so no seam opens at a bend.
-      const float hl = 0.5f * length + 0.35f;
+      const meters_t hl = 0.5f * span_len + 0.35f * u::m;
       const b3BoxHull deck = b3MakeTransformedBoxHull (
-        hl, 0.25f, half + 0.12f, { to_b3 (mid - y * 0.25f), turn });
+        meters_value (hl),
+        0.25f,
+        meters_value (half + 0.12f * u::m),
+        { to_b3 (mid - moppe::along (y, 0.25f * u::m)), turn });
       b3CreateHullShape (m_ground, &ground, &deck.base);
-      for (const float side : { -1.0f, 1.0f }) {
+      for (const int side : { -1, 1 }) {
+        const position_t wall_at =
+          mid_world +
+          quantity_cast<isq::position_vector> (
+            moppe::along (y, 0.55f * u::m) +
+            moppe::along (z, static_cast<float> (side) * (half + 0.3f * u::m)));
         const b3BoxHull wall = b3MakeTransformedBoxHull (
-          hl,
-          0.55f,
-          0.08f,
-          { to_b3 (origin + mid + y * 0.55f + z * (side * (half + 0.3f))),
-            turn });
+          meters_value (hl), 0.55f, 0.08f, { to_b3 (wall_at), turn });
         b3CreateHullShape (obstacles (), &rail, &wall.base);
       }
     }
@@ -317,10 +354,10 @@ namespace moppe::mov {
     b3ShapeDef guard = rail;
     guard.baseMaterial.friction = 0.15f;
     guard.baseMaterial.restitution = 0.05f;
-    constexpr float depth = 0.083f, thick = 0.1f;
-    const float top = 0.16f;
-    const float bottom =
-      -meters_value (terrain::RoadSurface::guardrail_height) - 0.4f;
+    constexpr meters_t depth = 0.083f * u::m, thick = 0.1f * u::m;
+    constexpr meters_t top = 0.16f * u::m;
+    const meters_t bottom =
+      -terrain::RoadSurface::guardrail_height - 0.4f * u::m;
     const auto guardrails = the_roads->guardrails ();
     for (const terrain::RoadSurface::GuardrailSpan span :
          the_roads->guardrail_spans_near (center, reach)) {
@@ -329,37 +366,38 @@ namespace moppe::mov {
       const terrain::Guardrail::Post& q = guardrails[span.run].posts[span.post];
       const plan_position_t& pa = p.at;
       const plan_position_t& qa = q.at;
-      const float mx = 0.5f * (plan_value (pa).x () + plan_value (qa).x ());
-      const float mz = 0.5f * (plan_value (pa).z () + plan_value (qa).z ());
-      const float ox = terrain::whole_periods (middle[0] - mx, period_x);
-      const float oz = terrain::whole_periods (middle[2] - mz, period_z);
-      const Vec3 a (plan_value (pa).x () + ox,
-                    terrain::surface_elevation_value (p.rail),
-                    plan_value (pa).z () + oz);
-      const Vec3 b (plan_value (qa).x () + ox,
-                    terrain::surface_elevation_value (q.rail),
-                    plan_value (qa).z () + oz);
-      const float length = moppe::length (b - a);
-      if (length < 1e-3f || std::max (std::abs (mx + ox - middle[0]),
-                                      std::abs (mz + oz - middle[2])) >
-                              meters_value (reach) + length)
+      const plan_position_t seg_mid = plan_position (
+        0.5f * (x_of (pa) + x_of (qa)), 0.5f * (z_of (pa) + z_of (qa)));
+      const plan_displacement_t shift = nearest_shift (seg_mid);
+      const position_t a = at_height (
+        pa + shift, terrain::surface_elevation_value (p.rail) * u::m);
+      const position_t b = at_height (
+        qa + shift, terrain::surface_elevation_value (q.rail) * u::m);
+      direction_t x = world_up, z = world_up;
+      meters_t span_len {};
+      if (!span_frame (a, b, x, z, span_len) ||
+          outside_patch (seg_mid + shift, span_len))
         continue;
-      const Vec3 x = (b - a) / length;
-      Vec3 z = normalized (cross (x, Vec3 (0.0f, 1.0f, 0.0f)));
       const plan_direction_t& po = p.out;
       const plan_direction_t& qo = q.out;
-      if (z[0] * (plan_value (po).x () + plan_value (qo).x ()) +
-            z[2] * (plan_value (po).z () + plan_value (qo).z ()) <
+      if (direction_value (z)[0] *
+              (plan_value (po).x () + plan_value (qo).x ()) +
+            direction_value (z)[2] *
+              (plan_value (po).z () + plan_value (qo).z ()) <
           0.0f)
         z = -z;
-      const Vec3 y = cross (z, x);
+      const direction_t y =
+        unit_direction (cross (direction_value (z), direction_value (x)));
       const b3Matrix3 frame { to_b3 (x), to_b3 (y), to_b3 (z) };
-      const Vec3 mid =
-        (a + b) * 0.5f + y * (0.5f * (top + bottom)) + z * (thick - depth);
+      const position_t mid =
+        position ((position_value (a) + position_value (b)) * 0.5f) +
+        quantity_cast<isq::position_vector> (
+          moppe::along (y, 0.5f * (top + bottom)) +
+          moppe::along (z, thick - depth));
       const b3BoxHull wall = b3MakeTransformedBoxHull (
-        0.5f * length + 0.05f,
-        0.5f * (top - bottom),
-        thick,
+        meters_value (0.5f * span_len + 0.05f * u::m),
+        meters_value (0.5f * (top - bottom)),
+        meters_value (thick),
         { to_b3 (mid), b3MakeQuatFromMatrix (&frame) });
       b3CreateHullShape (obstacles (), &guard, &wall.base);
     }
