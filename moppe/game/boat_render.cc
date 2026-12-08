@@ -42,6 +42,10 @@ namespace moppe::game {
                Mat4::rotation (boat.tilt, Vec3 (1, 0, 0));
       }
 
+      position_t shift (const position_t& at, const displacement_t& by) {
+        return at + quantity_cast<isq::position_vector> (by);
+      }
+
       // The helmsman on the after seat, the right hand on the tiller's
       // grip, the left on the knee, feet on the sole; fishing, the hand
       // from the knee holds the rod out and the head turns to the float.
@@ -49,87 +53,116 @@ namespace moppe::game {
                                     const Mat4& frame,
                                     const Mat4& tail,
                                     const std::optional<RodPose>& rod) {
-        const Vec3 up = normalized (frame.transform_vector (Vec3 (0, 1, 0)));
-        const Vec3 facing =
-          normalized (frame.transform_vector (Vec3 (0, 0, 1)));
-        const Vec3 left = normalized (cross (up, facing));
-        const Vec3 foot[2] = { boat_model::foot_right, boat_model::foot_left };
+        const direction_t up =
+          unit_direction (normalized (frame.transform_vector (Vec3 (0, 1, 0))));
+        const direction_t facing =
+          unit_direction (normalized (frame.transform_vector (Vec3 (0, 0, 1))));
+        const direction_t left = unit_direction (
+          normalized (cross (direction_value (up), direction_value (facing))));
+        const displacement_t foot[2] = { displacement (boat_model::foot_right),
+                                         displacement (boat_model::foot_left) };
 
         HoldPose hold;
-        hold.facing = unit_direction (facing);
-        hold.up = unit_direction (up);
-        position_value (hold.pelvis) =
-          frame.transform_point (boat_model::seat_helm) + up * 0.09f;
+        hold.facing = facing;
+        hold.up = up;
+        hold.pelvis =
+          shift (position (frame.transform_point (boat_model::seat_helm)),
+                 along (up, 0.09f * u::m));
         hold.lean = 0.12f * u::rad;
-        hold.gaze = normalized (facing + up * 0.05f);
-        hold.head_up = up;
-        hold.sole = unit_direction (facing);
-        hold.instep = unit_direction (up);
+        hold.gaze =
+          normalized (direction_value (facing) + direction_value (up) * 0.05f);
+        hold.head_up = direction_value (up);
+        hold.sole = facing;
+        hold.instep = up;
 
-        const Vec3 grip =
-          tail.transform_point (boat_model::tiller_grip - boat_model::pivot);
-        const Vec3 knee = position_value (hold.pelvis) + facing * 0.42f +
-                          left * 0.16f + up * 0.08f;
-        const Vec3 hand[2] = { grip, knee };
+        const position_t grip = position (
+          tail.transform_point (boat_model::tiller_grip - boat_model::pivot));
+        const position_t knee =
+          shift (hold.pelvis,
+                 along (facing, 0.42f * u::m) + along (left, 0.16f * u::m) +
+                   along (up, 0.08f * u::m));
+        const position_t hand[2] = { grip, knee };
         for (int i = 0; i < 2; ++i) {
-          const float side = i == 0 ? -1.0f : 1.0f;
-          const Vec3 shoulder = position_value (held_shoulder (hold, i));
-          hold.wrist[i] =
-            position (hand[i] - normalized (hand[i] - shoulder) * 0.07f);
-          hold.elbow_pole[i] = left * side - up * 0.6f - facing * 0.2f;
-          hold.ankle[i] =
-            position (frame.transform_point (foot[i]) + up * 0.085f);
-          hold.knee_pole[i] = up + facing * 0.6f + left * (side * 0.3f);
+          const scale_factor_t side =
+            (i == 0 ? -1.0f : 1.0f) * scale_factor[one];
+          const float s = side.numerical_value_in (one);
+          const position_t shoulder = held_shoulder (hold, i);
+          const direction_t reach = direction_of (hand[i] - shoulder);
+          hold.wrist[i] = shift (hand[i], along (reach, -0.07f * u::m));
+          hold.elbow_pole[i] = direction_value (left) * s -
+                               direction_value (up) * 0.6f -
+                               direction_value (facing) * 0.2f;
+          hold.ankle[i] = shift (
+            position (frame.transform_point (displacement_value (foot[i]))),
+            along (up, 0.085f * u::m));
+          hold.knee_pole[i] = direction_value (up) +
+                              direction_value (facing) * 0.6f +
+                              direction_value (left) * (s * 0.3f);
         }
         (void)boat;
         if (!rod)
           return pose_holding (hold);
-        Vec3 toward =
-          position_value (rod->water) - position_value (hold.pelvis);
-        toward = toward - up * dot (toward, up);
-        if (length2 (toward) > 1e-4f)
-          hold.gaze = normalized (normalized (toward) - up * 0.15f);
+        const displacement_t delta =
+          quantity_cast<isq::displacement> (rod->water - hold.pelvis);
+        const meters_t rise =
+          dot (displacement_value (delta), direction_value (up)) * u::m;
+        const displacement_t toward = delta - along (up, rise);
+        if (toward.magnitude () > 0.01f * u::m)
+          hold.gaze = normalized (direction_value (direction_of (toward)) -
+                                  direction_value (up) * 0.15f);
         // Posed once to find the shoulders, and again with the hand where
         // a rod raised so high is held from them.
         const AvatarSkeleton seated = pose_holding (hold);
         hold.wrist[1] = rod_hand (seated, rod->raise);
-        hold.elbow_pole[1] = left * 0.6f - up;
+        hold.elbow_pole[1] =
+          direction_value (left) * 0.6f - direction_value (up);
         return pose_holding (hold);
       }
 
       // Someone riding along on the fore seat, hands on their knees and
       // feet on the sole ahead of it, looking where the boat goes.
       AvatarSkeleton pose_passenger (const Mat4& frame) {
-        const Vec3 up = normalized (frame.transform_vector (Vec3 (0, 1, 0)));
-        const Vec3 facing =
-          normalized (frame.transform_vector (Vec3 (0, 0, 1)));
-        const Vec3 left = normalized (cross (up, facing));
+        const direction_t up =
+          unit_direction (normalized (frame.transform_vector (Vec3 (0, 1, 0))));
+        const direction_t facing =
+          unit_direction (normalized (frame.transform_vector (Vec3 (0, 0, 1))));
+        const direction_t left = unit_direction (
+          normalized (cross (direction_value (up), direction_value (facing))));
         HoldPose hold;
-        hold.facing = unit_direction (facing);
-        hold.up = unit_direction (up);
-        position_value (hold.pelvis) =
-          frame.transform_point (boat_model::seat_fore) + up * 0.09f;
+        hold.facing = facing;
+        hold.up = up;
+        hold.pelvis =
+          shift (position (frame.transform_point (boat_model::seat_fore)),
+                 along (up, 0.09f * u::m));
         hold.lean = 0.18f * u::rad;
-        hold.gaze = normalized (facing + up * 0.03f);
-        hold.head_up = up;
-        hold.sole = unit_direction (facing);
-        hold.instep = unit_direction (up);
+        hold.gaze =
+          normalized (direction_value (facing) + direction_value (up) * 0.03f);
+        hold.head_up = direction_value (up);
+        hold.sole = facing;
+        hold.instep = up;
         for (int i = 0; i < 2; ++i) {
-          const float side = i == 0 ? -1.0f : 1.0f;
-          const Vec3 knee = position_value (hold.pelvis) + facing * 0.40f +
-                            left * (side * 0.13f) + up * 0.07f;
-          const Vec3 shoulder = position_value (held_shoulder (hold, i));
-          hold.wrist[i] =
-            position (knee - normalized (knee - shoulder) * 0.07f);
-          hold.elbow_pole[i] = left * side - up * 0.5f;
-          position_value (hold.ankle[i]) =
-            frame.transform_point (
-              boat_model::seat_fore + Vec3 (side * -0.12f, 0.0f, 0.45f) -
-              Vec3 (0.0f,
-                    boat_model::seat_fore[1] - boat_model::foot_left[1],
-                    0.0f)) +
-            up * 0.085f;
-          hold.knee_pole[i] = up + facing * 0.6f + left * (side * 0.3f);
+          const scale_factor_t side =
+            (i == 0 ? -1.0f : 1.0f) * scale_factor[one];
+          const float s = side.numerical_value_in (one);
+          const position_t knee =
+            shift (hold.pelvis,
+                   along (facing, 0.40f * u::m) +
+                     along (left, s * 0.13f * u::m) + along (up, 0.07f * u::m));
+          const position_t shoulder = held_shoulder (hold, i);
+          const direction_t reach = direction_of (knee - shoulder);
+          hold.wrist[i] = shift (knee, along (reach, -0.07f * u::m));
+          hold.elbow_pole[i] =
+            direction_value (left) * s - direction_value (up) * 0.5f;
+          hold.ankle[i] =
+            shift (position (frame.transform_point (
+                     boat_model::seat_fore + Vec3 (s * -0.12f, 0.0f, 0.45f) -
+                     Vec3 (0.0f,
+                           boat_model::seat_fore[1] - boat_model::foot_left[1],
+                           0.0f))),
+                   along (up, 0.085f * u::m));
+          hold.knee_pole[i] = direction_value (up) +
+                              direction_value (facing) * 0.6f +
+                              direction_value (left) * (s * 0.3f);
         }
         return pose_holding (hold);
       }
@@ -168,13 +201,18 @@ namespace moppe::game {
     r.draw_mesh (*meshes.longtail, tail, motion_base + 2);
     // The propeller turns about the shaft, which runs from the hub up to
     // the pivot.
-    const Vec3 shaft = normalized (boat_model::pivot - boat_model::hub);
-    const Vec3 side = normalized (cross (Vec3 (0, 1, 0), shaft));
-    const Vec3 over = cross (shaft, side);
+    const direction_t shaft =
+      unit_direction (normalized (boat_model::pivot - boat_model::hub));
+    const direction_t side = unit_direction (
+      normalized (cross (Vec3 (0, 1, 0), direction_value (shaft))));
+    const direction_t over =
+      unit_direction (cross (direction_value (shaft), direction_value (side)));
     r.draw_mesh (*meshes.propeller,
                  tail *
                    Mat4::translation (boat_model::hub - boat_model::pivot) *
-                   Mat4::basis (side, over, shaft) *
+                   Mat4::basis (direction_value (side),
+                                direction_value (over),
+                                direction_value (shaft)) *
                    Mat4::rotation (boat.propeller, Vec3 (0, 0, 1)),
                  motion_base + 3);
   }
@@ -187,13 +225,15 @@ namespace moppe::game {
       m_marks.pop_front ();
     if (!m_marks.empty () && m_marks.back ().time > time)
       m_marks.clear ();
-    Vec3 level_ahead = direction_value (boat.forward);
-    level_ahead[1] = 0.0f;
-    if (length2 (level_ahead) < 1e-6f)
+    const plan_displacement_t level_ahead =
+      plan (along (boat.forward, 1.0f * u::m));
+    if (length (level_ahead) < 1e-3f * u::m)
       return;
-    const direction_t ahead = unit_direction (normalized (level_ahead));
-    position_t stern = boat.position - quantity_cast<isq::position_vector> (
-                                         along (ahead, 1.2f * u::m));
+    const direction_t ahead =
+      direction_of (displacement (Vec3 (meters_value (x_of (level_ahead)),
+                                        0.0f,
+                                        meters_value (z_of (level_ahead)))));
+    position_t stern = shift (boat.position, along (ahead, -1.2f * u::m));
     const meters_t stern_above =
       (position_value (stern)[1] - meters_value (water_level)) * u::m;
     const proportion_t immersed =
@@ -255,14 +295,16 @@ namespace moppe::game {
         foam });
   }
 
-  void BoatWake::draw (
-    render::DrawList& dl,
-    seconds_t time,
-    proportion_t light,
-    const std::function<meters_t (const position_t&)>& level) const {
+  void BoatWake::draw (render::DrawList& dl,
+                       seconds_t time,
+                       proportion_t light,
+                       const std::function<meters_t (const position_t&)>& level,
+                       Scratch* scratch) const {
     (void)light;
     if (m_marks.size () < 2)
       return;
+    Scratch local_scratch;
+    Scratch& buf = scratch ? *scratch : local_scratch;
     render::DrawState soft;
     soft.blend = true;
     soft.depth_write = false;
@@ -299,7 +341,8 @@ namespace moppe::game {
     // Smooth horizontal port-side across vector from the actual wake path,
     // aligned with the hull's port side so slowing or reversing never flips
     // left and right arms across each other.
-    std::vector<direction_t> path_across (n);
+    auto& path_across = buf.path_across;
+    path_across.resize (n);
     for (std::size_t i = 0; i < n; ++i) {
       const std::size_t prev = i > 0 ? i - 1 : i;
       const std::size_t next = i + 1 < n ? i + 1 : i;
@@ -310,9 +353,13 @@ namespace moppe::game {
     // Each strip as finely subdivided quads with a soft 5-vertex bell-curve
     // cross-section (avoiding hard gamma-compressed rail edges).
     const auto strip = [&] (auto offset, auto width, proportion_t strength) {
-      std::vector<proportion_t> faded (n, none);
-      std::vector<position_t> centers (n);
-      std::vector<meters_t> half_widths (n, 0.0f * u::m);
+      auto& faded = buf.faded;
+      auto& centers = buf.centers;
+      auto& half_widths = buf.half_widths;
+      auto& arm_across = buf.arm_across;
+      faded.assign (n, none);
+      centers.resize (n);
+      half_widths.assign (n, 0.0f * u::m);
       for (std::size_t i = 0; i < n; ++i) {
         const WakeMark& m = m_marks[i];
         const seconds_t age = time - m.time;
@@ -341,7 +388,7 @@ namespace moppe::game {
       }
       // Compute each arm's own local lateral direction from its offset
       // centerline, keeping sign aligned with path_across so quads never twist.
-      std::vector<direction_t> arm_across (n);
+      arm_across.resize (n);
       for (std::size_t i = 0; i < n; ++i) {
         const std::size_t prev = i > 0 ? i - 1 : i;
         const std::size_t next = i + 1 < n ? i + 1 : i;
@@ -430,10 +477,11 @@ namespace moppe::game {
       }
     };
     // The arms spread at some 19.5 degrees (tan = 0.35) from the track.
-    for (const float side : { 1.0f, -1.0f })
+    for (const int side : { 1, -1 })
       strip (
         [side] (const WakeMark& m, seconds_t age) {
-          return side * (0.75f * u::m + 0.35f * m.speed * age);
+          return static_cast<float> (side) *
+                 (0.75f * u::m + 0.35f * m.speed * age);
         },
         [] (const WakeMark&, seconds_t age) {
           return 0.36f * u::m + 0.24f * u::m / u::s * age;
@@ -468,7 +516,7 @@ namespace moppe::game {
     const auto trail = [&] (BoatWake& wake, const BoatPose& pose) {
       const position_t& at = pose.position;
       wake.follow (pose, level (at), level (at) - ground (at), time);
-      wake.draw (m_dl, time, daylight, level);
+      wake.draw (m_dl, time, daylight, level, &m_scratch);
     };
     m_dl.clear ();
     trail (m_boat, boat);

@@ -107,15 +107,15 @@ namespace moppe::game {
       HoldPose hold;
       hold.up = hold.instep = pose.up;
       hold.facing = hold.sole = pose.forward;
-      const Vec3 up = direction_value (pose.up),
-                 forward = direction_value (pose.forward),
-                 side = cross (up, forward);
-      hold.head_up = up;
-      hold.gaze = forward;
+      const direction_t side = unit_direction (
+        cross (direction_value (pose.up), direction_value (pose.forward)));
+      hold.head_up = direction_value (pose.up);
+      hold.gaze = direction_value (pose.forward);
       hold.lean = (passenger ? 0.18f : 0.33f) * u::rad;
-      hold.pelvis = position (
-        frame.transform_point (passenger ? m::passenger_seat : m::seat) +
-        up * 0.09f);
+      hold.pelvis =
+        position (
+          frame.transform_point (passenger ? m::passenger_seat : m::seat)) +
+        quantity_cast<isq::position_vector> (along (pose.up, 0.09f * u::m));
       for (int i = 0; i < 2; ++i) {
         const position_t foot = position (frame.transform_point (
           passenger ? (i ? m::passenger_foot_left : m::passenger_foot_right)
@@ -128,10 +128,13 @@ namespace moppe::game {
         const direction_t reach = direction_of (grip - held_shoulder (hold, i));
         hold.wrist[i] = grip - quantity_cast<isq::position_vector> (
                                  along (reach, 0.07f * u::m));
-        hold.elbow_pole[i] = side * (i ? 1 : -1) - up * 0.5f;
+        hold.elbow_pole[i] = direction_value (side) * (i ? 1.0f : -1.0f) -
+                             direction_value (pose.up) * 0.5f;
         hold.ankle[i] = foot + quantity_cast<isq::position_vector> (
                                  along (pose.up, 0.085f * u::m));
-        hold.knee_pole[i] = up + forward * 0.7f + side * (i ? 0.55f : -0.55f);
+        hold.knee_pole[i] = direction_value (pose.up) +
+                            direction_value (pose.forward) * 0.7f +
+                            direction_value (side) * (i ? 0.55f : -0.55f);
       }
       if (passenger) {
         const figure::ScopedAvatar passenger_guard (who.passenger_avatar);

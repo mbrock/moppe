@@ -50,6 +50,14 @@ namespace moppe::game {
 
   class BoatWake {
   public:
+    struct Scratch {
+      std::vector<direction_t> path_across;
+      std::vector<proportion_t> faded;
+      std::vector<position_t> centers;
+      std::vector<meters_t> half_widths;
+      std::vector<direction_t> arm_across;
+    };
+
     static constexpr seconds_t lasts = 7.0f * u::s;
     // Marks the stern at `time` if it has moved on and is under way in
     // water `depth` deep.
@@ -67,7 +75,8 @@ namespace moppe::game {
     void draw (render::DrawList& dl,
                seconds_t time,
                proportion_t light,
-               const std::function<meters_t (const position_t&)>& level) const;
+               const std::function<meters_t (const position_t&)>& level,
+               Scratch* scratch = nullptr) const;
 
   private:
     std::deque<WakeMark> m_marks;
@@ -104,6 +113,7 @@ namespace moppe::game {
     BoatWake m_boat;
     BoatWake m_jet_ski;
     std::map<std::uint64_t, std::pair<BoatWake, BoatWake>> m_peers;
+    BoatWake::Scratch m_scratch;
     render::DrawList m_dl;
   };
 }

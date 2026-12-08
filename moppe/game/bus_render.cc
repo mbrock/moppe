@@ -47,9 +47,9 @@ namespace moppe::game {
              displacement (Vec3 (0, 2.25f, 0)),
              spatial_extent_in_metres (Vec3 (0.5f, 0.6f, 0.03f)));
         dl.color (0.06f, 0.42f, 0.22f);
-        for (const float side : { 1.0f, -1.0f }) {
+        for (const int side : { 1, -1 }) {
           // The H on each face of the plate, standing just proud of it.
-          const meters_t face = side * 0.017f * u::m;
+          const meters_t face = static_cast<float> (side) * 0.017f * u::m;
           box (dl,
                displacement (Vec3 (-0.12f, 2.25f, meters_value (face))),
                spatial_extent_in_metres (Vec3 (0.06f, 0.36f, 0.004f)));
@@ -66,54 +66,62 @@ namespace moppe::game {
                          shelter_half_depth = 0.8f * u::m;
 
       void record_shelter (render::DrawList& dl) {
-        // The shelter's literal geometry below is in metres.
-        const float hw = meters_value (shelter_half_width),
-                    hd = meters_value (shelter_half_depth);
+        constexpr meters_t hw = shelter_half_width;
+        constexpr meters_t hd = shelter_half_depth;
+        const auto pos = [] (meters_t x, meters_t y, meters_t z) {
+          return displacement (
+            Vec3 (meters_value (x), meters_value (y), meters_value (z)));
+        };
+        const auto ext = [] (meters_t x, meters_t y, meters_t z) {
+          return spatial_extent_in_metres (
+            Vec3 (meters_value (x), meters_value (y), meters_value (z)));
+        };
         const DisplayColor falu (0.50f, 0.13f, 0.09f);
         const DisplayColor white (0.90f, 0.89f, 0.85f);
         // A footing of gravel and stone, sunk into the ground.
         dl.color (0.52f, 0.50f, 0.46f);
         box (
           dl,
-          displacement (Vec3 (0, -0.2f, 0)),
-          spatial_extent_in_metres (Vec3 (2 * hw + 0.4f, 0.5f, 2 * hd + 0.4f)));
+          pos (0.0f * u::m, -0.2f * u::m, 0.0f * u::m),
+          ext (2.0f * hw + 0.4f * u::m, 0.5f * u::m, 2.0f * hd + 0.4f * u::m));
         // The back wall and the two sides.
         dl.color (falu);
         box (dl,
-             displacement (Vec3 (0, 1.0f, -hd + 0.05f)),
-             spatial_extent_in_metres (Vec3 (2 * hw, 2.0f, 0.1f)));
-        for (const float x : { -hw + 0.05f, hw - 0.05f })
+             pos (0.0f * u::m, 1.0f * u::m, -hd + 0.05f * u::m),
+             ext (2.0f * hw, 2.0f * u::m, 0.1f * u::m));
+        for (const meters_t x : { -hw + 0.05f * u::m, hw - 0.05f * u::m })
           box (dl,
-               displacement (Vec3 (x, 1.05f, -0.1f)),
-               spatial_extent_in_metres (Vec3 (0.1f, 2.1f, 2 * hd - 0.2f)));
+               pos (x, 1.05f * u::m, -0.1f * u::m),
+               ext (0.1f * u::m, 2.1f * u::m, 2.0f * hd - 0.2f * u::m));
         // White corner posts and the eaves' board.
         dl.color (white);
-        for (const float x : { -hw, hw })
-          for (const float z : { -hd + 0.05f, hd - 0.1f })
+        for (const meters_t x : { -hw, hw })
+          for (const meters_t z : { -hd + 0.05f * u::m, hd - 0.1f * u::m })
             box (dl,
-                 displacement (Vec3 (x, 1.1f, z)),
-                 spatial_extent_in_metres (Vec3 (0.12f, 2.2f, 0.12f)));
+                 pos (x, 1.1f * u::m, z),
+                 ext (0.12f * u::m, 2.2f * u::m, 0.12f * u::m));
         box (dl,
-             displacement (Vec3 (0, 2.2f, hd - 0.1f)),
-             spatial_extent_in_metres (Vec3 (2 * hw + 0.12f, 0.16f, 0.1f)));
+             pos (0.0f * u::m, 2.2f * u::m, hd - 0.1f * u::m),
+             ext (2.0f * hw + 0.12f * u::m, 0.16f * u::m, 0.1f * u::m));
         // The roof, sloping down to the back.
         dl.color (0.20f, 0.20f, 0.21f);
         dl.push ();
-        dl.translate (displacement (Vec3 (0, 2.28f, 0)));
+        dl.translate (pos (0.0f * u::m, 2.28f * u::m, 0.0f * u::m));
         dl.rotate (-0.12f * u::rad, unit_direction (Vec3 (1, 0, 0)));
-        dl.scale (Vec3 (2 * hw + 0.4f, 0.06f, 2 * hd + 0.5f));
+        dl.scale (extent_value (ext (
+          2.0f * hw + 0.4f * u::m, 0.06f * u::m, 2.0f * hd + 0.5f * u::m)));
         dl.cube (1.0f);
         dl.pop ();
         // The bench along the back wall.
         dl.color (0.62f, 0.45f, 0.28f);
         box (dl,
-             displacement (Vec3 (0, 0.45f, -hd + 0.35f)),
-             spatial_extent_in_metres (Vec3 (2 * hw - 0.4f, 0.06f, 0.4f)));
+             pos (0.0f * u::m, 0.45f * u::m, -hd + 0.35f * u::m),
+             ext (2.0f * hw - 0.4f * u::m, 0.06f * u::m, 0.4f * u::m));
         dl.color (0.25f, 0.24f, 0.23f);
-        for (const float x : { -hw + 0.5f, hw - 0.5f })
+        for (const meters_t x : { -hw + 0.5f * u::m, hw - 0.5f * u::m })
           box (dl,
-               displacement (Vec3 (x, 0.22f, -hd + 0.35f)),
-               spatial_extent_in_metres (Vec3 (0.06f, 0.45f, 0.3f)));
+               pos (x, 0.22f * u::m, -hd + 0.35f * u::m),
+               ext (0.06f * u::m, 0.45f * u::m, 0.3f * u::m));
       }
 
       // The frame a stop's things stand in: x along the road against the
@@ -173,16 +181,19 @@ namespace moppe::game {
   }
 
   std::string bus_due_words (const BusDue& due) {
-    const double seconds = due.wait.numerical_value_in (si::second);
+    const seconds_t wait = due.wait;
     if (due.here)
-      return seconds < 5.0
+      return wait < 5.0f * u::s
                ? "Bus here, leaving"
                : "Bus here, leaves in " +
-                   std::to_string (static_cast<int> (seconds)) + " s";
-    if (seconds < 60.0)
-      return "Bus in " + std::to_string (static_cast<int> (seconds)) + " s";
+                   std::to_string (static_cast<int> (seconds_value (wait))) +
+                   " s";
+    if (wait < 60.0f * u::s)
+      return "Bus in " +
+             std::to_string (static_cast<int> (seconds_value (wait))) + " s";
     return "Bus in " +
-           std::to_string (static_cast<int> (std::ceil (seconds / 60.0))) +
+           std::to_string (
+             static_cast<int> (std::ceil (seconds_value (wait) / 60.0f))) +
            " min";
   }
 
@@ -317,10 +328,12 @@ namespace moppe::game {
                           .wheel_spin = pose.wheel_spin };
       // A seated torso spans about one metre. Once it covers fewer than
       // three scene pixels behind the glass, omit the skinned occupants.
-      const float focal = renderer.scene_focal_pixels ();
-      const meters_t rider_reach = (focal / 3.0f) * u::m;
+      const scale_factor_t focal =
+        renderer.scene_focal_pixels () * scale_factor[one];
+      const meters_t rider_reach =
+        (focal.numerical_value_in (one) / 3.0f) * u::m;
       const bool show_riders =
-        focal <= 0.0f ||
+        focal <= 0.0f * scale_factor[one] ||
         dot (at - camera, at - camera) <= rider_reach * rider_reach;
       // Its riders, by seat (front eight seats).
       std::array<std::optional<Outfit>, 8> seated;
