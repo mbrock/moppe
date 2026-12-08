@@ -865,6 +865,8 @@ namespace moppe::nhal::world {
     if (!m_streaming || !m_records)
       return;
     const auto& dims = m_grid.dimensions ();
+    if (dims[0] <= 0 || dims[1] <= 0)
+      return;
     const int wx = terrain::wrap_index (tx, dims[0]);
     const int wz = terrain::wrap_index (tz, dims[1]);
     evict_forest_tile (wx, wz);
@@ -930,6 +932,8 @@ namespace moppe::nhal::world {
     if (!m_streaming)
       return;
     const auto& dims = m_grid.dimensions ();
+    if (dims[0] <= 0 || dims[1] <= 0)
+      return;
     const int wx = terrain::wrap_index (tx, dims[0]);
     const int wz = terrain::wrap_index (tz, dims[1]);
     const std::uint64_t key = tile_key (wx, wz);
@@ -947,6 +951,13 @@ namespace moppe::nhal::world {
       return;
     for (const std::uint32_t id : alloc->second.tree_ids)
       m_slot_of_tree_id.erase (id);
+    if (!m_pending_removals.empty ()) {
+      const auto& evicted_blocks = alloc->second.blocks;
+      std::erase_if (m_pending_removals, [&] (std::uint32_t slot) {
+        const std::uint32_t blk = slot / 64u;
+        return std::ranges::find (evicted_blocks, blk) != evicted_blocks.end ();
+      });
+    }
     // Keep retired blocks untouched until every in-flight frame finishes.
     const std::uint64_t ready = m_frame_serial + 4u;
     for (const std::uint32_t block : alloc->second.blocks)

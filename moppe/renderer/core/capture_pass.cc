@@ -37,6 +37,11 @@ namespace moppe::nhal::core {
                            std::uint32_t width,
                            std::uint32_t height,
                            const std::vector<std::uint8_t>& rgb) {
+      if (width == 0 || height == 0 ||
+          rgb.size () < std::size_t (width) * std::size_t (height) * 3u) {
+        errno = EINVAL;
+        return false;
+      }
       std::vector<std::uint8_t> raw;
       raw.reserve ((std::size_t (width) * 3u + 1u) * std::size_t (height));
       for (std::uint32_t y = 0; y < height; ++y) {
@@ -70,22 +75,30 @@ namespace moppe::nhal::core {
       if (!file)
         return false;
       bool ok = true;
+      int write_errno = 0;
       auto u32 = [] (std::vector<std::uint8_t>& v, std::uint32_t x) {
         for (int s = 24; s >= 0; s -= 8)
           v.push_back ((x >> s) & 255);
       };
       auto chunk = [&] (const char* type, const std::vector<std::uint8_t>& d) {
+        if (!ok)
+          return;
         std::vector<std::uint8_t> out;
+        out.reserve (d.size () + 12);
         u32 (out, std::uint32_t (d.size ()));
         out.insert (out.end (), type, type + 4);
         out.insert (out.end (), d.begin (), d.end ());
         u32 (out, ~crc (out.data () + 4, out.size () - 4));
-        if (std::fwrite (out.data (), 1, out.size (), file) != out.size ())
+        if (std::fwrite (out.data (), 1, out.size (), file) != out.size ()) {
+          write_errno = errno;
           ok = false;
+        }
       };
       const std::uint8_t signature[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
-      if (std::fwrite (signature, 1, 8, file) != 8)
+      if (std::fwrite (signature, 1, 8, file) != 8) {
+        write_errno = errno;
         ok = false;
+      }
       std::vector<std::uint8_t> header;
       u32 (header, width);
       u32 (header, height);
@@ -93,15 +106,20 @@ namespace moppe::nhal::core {
       chunk ("IHDR", header);
       chunk ("IDAT", z);
       chunk ("IEND", {});
-      if (std::fclose (file) != 0)
+      if (std::fclose (file) != 0) {
+        if (ok)
+          write_errno = errno;
         ok = false;
+      }
+      if (!ok)
+        errno = write_errno ? write_errno : EIO;
       return ok;
     }
 
     inline float half_to_float (std::uint16_t h) {
       const std::uint32_t e = (h >> 10) & 31, m = h & 1023;
       const float v = e == 0    ? std::ldexp (float (m), -24)
-                      : e == 31 ? 65504.0f
+                      : e == 31 ? (m != 0 ? 0.0f : 65504.0f)
                                 : std::ldexp (float (m | 1024), int (e) - 25);
       return (h >> 15) ? -v : v;
     }
@@ -146,6 +164,11 @@ namespace moppe::nhal::core {
       h = region.height;
     }
     std::vector<std::uint8_t> rgb (std::size_t (w) * h * 3);
+    if (w == 0 || h == 0 || capture.pixels.empty () ||
+        capture.row_bytes < std::size_t (ox + w) * pixel_bytes ||
+        capture.pixels.size () < std::size_t (oy + h - 1) * capture.row_bytes +
+                                   std::size_t (ox + w) * pixel_bytes)
+      return rgb;
     const std::array<std::uint8_t, 65536>& shown = display_bytes ();
     const bool bgra = format == Format::bgra8_unorm;
     parallel_for (h, 64, [&] (std::size_t begin, std::size_t end) {

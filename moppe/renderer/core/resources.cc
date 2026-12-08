@@ -124,7 +124,9 @@ namespace moppe::nhal::core {
     // Index the complete shader input, including split normals, paint,
     // UVs and wear. Views point into the immutable recording during bake.
     std::unordered_map<std::string_view, std::uint32_t> ids;
+    ids.reserve (vertices.size ());
     std::vector<render::Vertex> unique;
+    unique.reserve (vertices.size () / 2 + 1);
     std::vector<std::uint32_t> corners;
     corners.reserve (vertices.size ());
     Vec3 low (vertices[0].px, vertices[0].py, vertices[0].pz);
