@@ -266,9 +266,9 @@ namespace moppe::game {
     }
     m_was_spraying = source.spraying;
 
-    std::vector<WaterPacket> kept;
-    kept.reserve (m_packets.size ());
-    for (WaterPacket& pkt : m_packets) {
+    std::size_t packet_write = 0;
+    for (std::size_t read = 0; read < m_packets.size (); ++read) {
+      WaterPacket& pkt = m_packets[read];
       pkt.age += dt;
       if (pkt.age >= pkt.lifetime)
         continue;
@@ -318,16 +318,15 @@ namespace moppe::game {
           next_share (m_rng) < 0.28f * proportion[one])
         spawn_impact (pkt.position, pkt.velocity, crown_steam);
 
-      const meters_t ground_y = terrain::surface_elevation_value (
-                                  ground.elevation (plan (pkt.position))) *
-                                u::m;
-      const meters_t pkt_y =
-        static_cast<float> (position_value (next_p)[1]) * u::m;
-      if (pkt_y <= ground_y + 0.08f * u::m) {
-        const position_t hit =
-          position (Vec3 (static_cast<float> (position_value (next_p)[0]),
-                          meters_value (ground_y + 0.05f * u::m),
-                          static_cast<float> (position_value (next_p)[2])));
+      const plan_position_t pp = plan (next_p);
+      const meters_t ground_y =
+        terrain::surface_elevation_value (ground.elevation (pp)) * u::m;
+      const meters_t water_y =
+        terrain::surface_elevation_value (ground.still_water (pp)) * u::m;
+      const meters_t surface_y = std::max (ground_y, water_y);
+      const meters_t pkt_y = y_of (next_p);
+      if (pkt_y <= surface_y + 0.08f * u::m) {
+        const position_t hit = at_height (pp, surface_y + 0.05f * u::m);
         const proportion_t steam =
           wildfire.douse (hit, 4.8f * u::m, 0.14f * proportion[one], period);
         if (next_share (m_rng) < 0.60f * proportion[one] ||
@@ -335,13 +334,15 @@ namespace moppe::game {
           spawn_impact (hit, pkt.velocity, steam);
         continue;
       }
-      kept.push_back (pkt);
+      if (packet_write != read)
+        m_packets[packet_write] = pkt;
+      ++packet_write;
     }
-    m_packets = std::move (kept);
+    m_packets.resize (packet_write);
 
-    std::vector<WaterSplash> live_splashes;
-    live_splashes.reserve (m_splashes.size ());
-    for (WaterSplash& s : m_splashes) {
+    std::size_t splash_write = 0;
+    for (std::size_t read = 0; read < m_splashes.size (); ++read) {
+      WaterSplash& s = m_splashes[read];
       s.age += dt;
       if (s.age >= s.lifetime)
         continue;
@@ -369,9 +370,11 @@ namespace moppe::game {
         s.position,
         displacement (velocity_value (v) * step_s.numerical_value_in (one)));
       s.velocity = v;
-      live_splashes.push_back (s);
+      if (splash_write != read)
+        m_splashes[splash_write] = s;
+      ++splash_write;
     }
-    m_splashes = std::move (live_splashes);
+    m_splashes.resize (splash_write);
   }
 
   void WaterCannon::draw (render::Renderer& renderer,

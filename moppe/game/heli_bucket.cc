@@ -735,9 +735,9 @@ namespace moppe::game {
     }
 
     // Integrate falling aerial water-bomb curtain parcels.
-    std::vector<BucketWaterDrop> live_drops;
-    live_drops.reserve (m_drops.size ());
-    for (BucketWaterDrop& d : m_drops) {
+    std::size_t drop_write = 0;
+    for (std::size_t read = 0; read < m_drops.size (); ++read) {
+      BucketWaterDrop& d = m_drops[read];
       d.age += dt;
       if (d.age >= d.lifetime)
         continue;
@@ -794,13 +794,9 @@ namespace moppe::game {
       const meters_t water_y =
         terrain::surface_elevation_value (ground.still_water (dp)) * u::m;
       const meters_t surface_y = std::max (ground_y, water_y);
-      const meters_t drop_y =
-        static_cast<float> (position_value (d.position)[1]) * u::m;
+      const meters_t drop_y = y_of (d.position);
       if (drop_y <= surface_y + 0.12f * u::m) {
-        const position_t hit =
-          position (Vec3 (static_cast<float> (position_value (d.position)[0]),
-                          meters_value (surface_y + 0.08f * u::m),
-                          static_cast<float> (position_value (d.position)[2])));
+        const position_t hit = at_height (dp, surface_y + 0.08f * u::m);
         const proportion_t steam =
           wildfire.douse (hit, 9.5f * u::m, 0.22f * proportion[one], period);
         if (next_share (m_rng) < 0.48f * proportion[one] ||
@@ -808,14 +804,16 @@ namespace moppe::game {
           spawn_drop_impact (hit, d.velocity, steam);
         continue;
       }
-      live_drops.push_back (d);
+      if (drop_write != read)
+        m_drops[drop_write] = d;
+      ++drop_write;
     }
-    m_drops = std::move (live_drops);
+    m_drops.resize (drop_write);
 
     // Integrate splashes, mist clouds, and rising steam bursts.
-    std::vector<BucketWaterSplash> live_splashes;
-    live_splashes.reserve (m_splashes.size ());
-    for (BucketWaterSplash& sp : m_splashes) {
+    std::size_t splash_write = 0;
+    for (std::size_t read = 0; read < m_splashes.size (); ++read) {
+      BucketWaterSplash& sp = m_splashes[read];
       sp.age += dt;
       if (sp.age >= sp.lifetime)
         continue;
@@ -842,9 +840,11 @@ namespace moppe::game {
         sp.position,
         displacement (velocity_value (v) * dt_s.numerical_value_in (one)));
       sp.velocity = v;
-      live_splashes.push_back (sp);
+      if (splash_write != read)
+        m_splashes[splash_write] = sp;
+      ++splash_write;
     }
-    m_splashes = std::move (live_splashes);
+    m_splashes.resize (splash_write);
 
     return out;
   }
