@@ -16,9 +16,10 @@
 namespace moppe::game {
   namespace {
     namespace bus_parts {
-      // The way to the left of a level direction, and the level way.
-      Vec3 left_of (const Vec3& forward) {
-        return Vec3 (forward[2], 0.0f, -forward[0]);
+      // The way to the left of a level direction.
+      direction_t left_of (const direction_t& forward) {
+        const Vec3& f = direction_value (forward);
+        return unit_direction (Vec3 (f[2], 0.0f, -f[0]));
       }
 
       // How far a plan step reaches, as std::hypot measures it (which
@@ -140,44 +141,54 @@ namespace moppe::game {
     if (empty ())
       return position (Vec3 ());
     const meters_t length = m_along.back ();
-    const float laps =
-      std::floor (meters_value (along) / meters_value (length));
-    const meters_t s = along - laps * length;
+    const scale_factor_t laps =
+      std::floor (meters_value (along) / meters_value (length)) *
+      scale_factor[one];
+    const meters_t s = along - laps.numerical_value_in (one) * length;
     const auto upper = std::ranges::upper_bound (m_along, s);
     const std::size_t i = std::clamp<std::size_t> (
       static_cast<std::size_t> (upper - m_along.begin ()),
       1,
       m_along.size () - 1);
     const meters_t span = m_along[i] - m_along[i - 1];
-    const float t = span > meters_t::zero ()
-                      ? meters_value (s - m_along[i - 1]) / meters_value (span)
-                      : 0.0f;
-    const Vec2& a = plan_value (m_points[i - 1]);
-    const Vec2& b = plan_value (m_points[i]);
-    const Vec2& lap = plan_value (m_lap);
+    const proportion_t t =
+      (span > meters_t::zero ()
+         ? meters_value (s - m_along[i - 1]) / meters_value (span)
+         : 0.0f) *
+      proportion[one];
+    const plan_position_t& a = m_points[i - 1];
+    const plan_position_t& b = m_points[i];
+    const float u = t.numerical_value_in (one);
+    const float lap_count = laps.numerical_value_in (one);
     return position (
-      Vec3 (std::lerp (a.x (), b.x (), t) + laps * lap.x (),
+      Vec3 (std::lerp (meters_value (x_of (a)), meters_value (x_of (b)), u) +
+              lap_count * meters_value (x_of (m_lap)),
             std::lerp (terrain::surface_elevation_value (m_height[i - 1]),
                        terrain::surface_elevation_value (m_height[i]),
-                       t),
-            std::lerp (a.z (), b.z (), t) + laps * lap.z ()));
+                       u),
+            std::lerp (meters_value (z_of (a)), meters_value (z_of (b)), u) +
+              lap_count * meters_value (z_of (m_lap))));
   }
 
   direction_t BusLine::direction (meters_t along) const {
     // Over a few metres either way, so the lattice's bends are smoothed.
-    Vec3 d = position_value (point (along + 3.0f * u::m)) -
-             position_value (point (along - 3.0f * u::m));
-    d[1] = 0.0f;
-    return unit_direction (length2 (d) > 1e-8f ? normalized (d)
-                                               : Vec3 (0, 0, 1));
+    const plan_displacement_t d =
+      plan (point (along + 3.0f * u::m)) - plan (point (along - 3.0f * u::m));
+    return moppe::length (d) > 1e-4f * u::m
+             ? direction_of (displacement (
+                 Vec3 (meters_value (x_of (d)), 0.0f, meters_value (z_of (d)))))
+             : unit_direction (Vec3 (0, 0, 1));
   }
 
   seconds_t BusLine::phase (std::size_t k, play_time_t now) const {
-    const double round = seconds_value (m_round);
-    const double offset =
-      round * static_cast<double> (k) / static_cast<double> (m_buses);
-    const double into = seconds_into_play (now) + offset;
-    return static_cast<float> (into - std::floor (into / round) * round) * u::s;
+    const duration_t round =
+      static_cast<double> (seconds_value (m_round)) * si::second;
+    const duration_t offset =
+      round * (static_cast<double> (k) / static_cast<double> (m_buses));
+    const duration_t into = (now - play_began) + offset;
+    const double laps = std::floor (into.numerical_value_in (si::second) /
+                                    round.numerical_value_in (si::second));
+    return mp_units::value_cast<float> (into - laps * round);
   }
 
   std::vector<BusPose> BusLine::where (play_time_t now) const {
@@ -221,34 +232,34 @@ namespace moppe::game {
       }
       pose.along = along;
       pose.speed = speed;
-      const Vec3 level = direction_value (direction (pose.along));
-      const Vec3 left = left_of (level);
+      const direction_t level = direction (pose.along);
+      const direction_t left = left_of (level);
       // Nose and tail over the line's heights, for its pitch.
-      const float rise = position_value (point (pose.along + 3.0f * u::m))[1] -
-                         position_value (point (pose.along - 3.0f * u::m))[1];
+      const meters_t rise = y_of (point (pose.along + 3.0f * u::m)) -
+                            y_of (point (pose.along - 3.0f * u::m));
       pose.forward =
-        unit_direction (normalized (level * 6.0f + Vec3 (0.0f, rise, 0.0f)));
-      pose.up = unit_direction (
-        normalized (cross (direction_value (pose.forward), left)));
-      pose.position =
-        point (pose.along) - quantity_cast<isq::position_vector> (
-                               moppe::along (unit_direction (left), lane));
+        direction_of (moppe::along (level, 6.0f * u::m) +
+                      displacement (Vec3 (0.0f, meters_value (rise), 0.0f)));
+      pose.up = unit_direction (normalized (
+        cross (direction_value (pose.forward), direction_value (left))));
+      pose.position = point (pose.along) - quantity_cast<isq::position_vector> (
+                                             moppe::along (left, lane));
       // The front wheels follow the bend, over the wheelbase; they roll
       // the way it goes.
       {
         constexpr meters_t wheelbase = 6.45f * u::m;
         constexpr meters_t wheel_radius = 0.49f * u::m;
-        const Vec3 behind =
-          direction_value (direction (pose.along - 4.0f * u::m));
-        const Vec3 ahead =
-          direction_value (direction (pose.along + 4.0f * u::m));
-        const float to_left = std::atan2 (
-          behind[2] * ahead[0] - behind[0] * ahead[2], dot (behind, ahead));
-        pose.steer =
-          -std::atan (meters_value (wheelbase) * to_left / 8.0f) * u::rad;
+        const direction_t behind = direction (pose.along - 4.0f * u::m);
+        const direction_t ahead = direction (pose.along + 4.0f * u::m);
+        const Vec3& bv = direction_value (behind);
+        const Vec3& av = direction_value (ahead);
+        const radians_t to_left =
+          std::atan2 (bv[2] * av[0] - bv[0] * av[2], dot (bv, av)) * u::rad;
+        pose.steer = -std::atan (meters_value (wheelbase) *
+                                 radians_value (to_left) / 8.0f) *
+                     u::rad;
         pose.wheel_spin =
-          std::fmod (meters_value (along) / meters_value (wheel_radius),
-                     6.2831853f) *
+          std::fmod (meters_value (along) / meters_value (wheel_radius), PI2) *
           u::rad;
       }
       poses.push_back (pose);
@@ -310,20 +321,21 @@ namespace moppe::game {
       for (std::size_t i = 1; i < loop.points.size (); ++i) {
         const plan_position_t& a = loop.points[i - 1];
         const plan_position_t& b = loop.points[i];
-        const Vec2 to = plan_value (terrain::torus_offset (a, at, period));
-        const Vec2 step = plan_value (b - a);
-        const float span2 = step.x () * step.x () + step.z () * step.z ();
-        const float t =
-          span2 > 0.0f
-            ? std::clamp (
-                (to.x () * step.x () + to.z () * step.z ()) / span2, 0.0f, 1.0f)
-            : 0.0f;
+        const plan_displacement_t to = terrain::torus_offset (a, at, period);
+        const plan_displacement_t step = b - a;
+        const square_meters_t span2 = dot (step, step);
+        const proportion_t t =
+          span2 > 0.0f * u::m2
+            ? std::clamp (proportion_t (dot (to, step) / span2),
+                          0.0f * proportion[one],
+                          1.0f * proportion[one])
+            : 0.0f * proportion[one];
         const meters_t off =
-          std::hypot (to.x () - step.x () * t, to.z () - step.z () * t) * u::m;
-        const meters_t span = std::sqrt (span2) * u::m;
+          bus_parts::reach_of (to - step * t.numerical_value_in (one));
+        const meters_t span = sqrt (span2);
         if (off < best) {
           best = off;
-          best_along = along + t * span;
+          best_along = along + t.numerical_value_in (one) * span;
         }
         along += span;
       }
@@ -477,8 +489,7 @@ namespace moppe::game {
       const position_t centre = line.point (along);
       const terrain::SurfaceElevation tread_height =
         terrain::surface_elevation_point (position_value (centre)[1] * u::m);
-      const direction_t right = unit_direction (
-        left_of (direction_value (line.direction (along))) * -1.0f);
+      const direction_t right = -left_of (line.direction (along));
       terrain::ElevationChange worst = terrain::ElevationChange::zero ();
       for (const meters_t off : { sign_off,
                                   shelter_off - 0.8f * u::m,
@@ -510,10 +521,11 @@ namespace moppe::game {
       bool best_sheltered = false;
       for (meters_t shift = meters_t::zero (); shift <= 64.0f * u::m;
            shift += 4.0f * u::m)
-        for (const float sign : { 1.0f, -1.0f }) {
-          if (shift == meters_t::zero () && sign < 0.0f)
+        for (const int sign : { 1, -1 }) {
+          if (shift == meters_t::zero () && sign < 0)
             continue;
-          const meters_t along = wrap_along (want.along + sign * shift, length);
+          const meters_t along =
+            wrap_along (want.along + static_cast<float> (sign) * shift, length);
           bool sheltered = false;
           const terrain::ElevationChange bad = badness (along, sheltered);
           if (bad < terrain::ElevationChange::zero ())
@@ -539,8 +551,7 @@ namespace moppe::game {
       stop.name = want.name;
       stop.along = best_along;
       stop.forward = line.direction (stop.along);
-      const direction_t right =
-        unit_direction (left_of (direction_value (stop.forward)) * -1.0f);
+      const direction_t right = -left_of (stop.forward);
       const position_t centre = line.point (stop.along);
       const auto on_ground = [&] (meters_t off) {
         const plan_position_t p =
@@ -670,14 +681,18 @@ namespace moppe::game {
 
       // Down by the door, on the verge side, facing out.
       void step_down (GameSession& session, const BusPose& pose) {
-        const Vec3 left = normalized (
-          cross (direction_value (pose.up), direction_value (pose.forward)));
-        Vec3 out = left * -1.0f;
-        out[1] = 0.0f;
+        const displacement_t right = displacement (
+          cross (direction_value (pose.forward), direction_value (pose.up)));
+        const plan_displacement_t flat = plan (right);
+        const direction_t out =
+          length (flat) > 1e-4f * u::m
+            ? direction_of (displacement (Vec3 (
+                meters_value (x_of (flat)), 0.0f, meters_value (z_of (flat)))))
+            : -left_of (pose.forward);
         session.walker ().spawn (bus_door (pose) +
                                    quantity_cast<isq::position_vector> (
                                      displacement (Vec3 (0, 0.2f, 0))),
-                                 unit_direction (normalized (out)));
+                                 out);
         session.set_mode (Doing::on_foot ());
         session.logic ().m_bus_alight = false;
         session.logic ().m_fp_eye = session.walker ().eye_position ();
