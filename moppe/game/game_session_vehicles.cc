@@ -77,15 +77,25 @@ namespace moppe::game {
                         std::span<const MachineBody> strangers,
                         const GroundCover& ground) {
       GameLogicState& logic = session.logic ();
-      std::vector<MachineBody> bodies;
-      bodies.reserve (machine_count + strangers.size ());
+      std::array<MachineBody, machine_count> local {};
+      std::size_t local_count = 0;
       for (int i = 0; i < machine_count; ++i) {
         const Machine machine = static_cast<Machine> (i);
         if (logic.m_jeep_in_pickup && machine == Machine::jeep)
           continue;
-        bodies.push_back (session.machine_body (machine));
+        local[local_count++] = session.machine_body (machine);
       }
-      bodies.insert (bodies.end (), strangers.begin (), strangers.end ());
+      std::vector<MachineBody> combined;
+      std::span<const MachineBody> bodies (local.data (), local_count);
+      if (!strangers.empty ()) {
+        combined.reserve (local_count + strangers.size ());
+        combined.insert (combined.end (),
+                         local.begin (),
+                         local.begin () +
+                           static_cast<std::ptrdiff_t> (local_count));
+        combined.insert (combined.end (), strangers.begin (), strangers.end ());
+        bodies = combined;
+      }
       const std::optional<Machine> driven = driven_machine (logic.m_doing);
       for (const Bump& bump : find_bumps (bodies)) {
         const MachineBody& a = bodies[bump.a];
@@ -123,27 +133,31 @@ namespace moppe::game {
                                    terrain::WaterView water,
                                    double time) {
       const meters_t sea = world.water_level;
-      return { [&world, &surface, water, time] (position_t at) {
-                return water_surface_at (world, surface, water, at, time);
-              },
-               [&surface, water, time, sea] (position_t at) {
-                 if (!water)
-                   return velocity (Vec3 ());
-                 const position_t where = at_height (plan (at), 0.f * u::m);
-                 const terrain::SeaWaves waves =
-                   water_waves_at (surface, water, where, time);
-                 const meters_t sheet =
-                   terrain::surface_elevation_value (
-                     water.sample<terrain::surface_elevation> (where)) *
-                   u::m;
-                 if (sheet <= session_detail::ground_at (surface, where) ||
-                     sheet <= sea + 0.05f * u::m)
-                   return waves.velocity;
-                 Vec3 current = water.sample<terrain::water_velocity> (where)
-                                  .numerical_value_in (u::m / u::s);
-                 return waves.velocity +
-                        velocity (Vec3 (current[0], 0.0f, current[2]));
-               } };
+      return {
+        [&world, &surface, water, time] (position_t at) {
+          return water_surface_at (world, surface, water, at, time);
+        },
+        [&surface, water, time, sea] (position_t at) {
+          if (!water)
+            return velocity (Vec3 ());
+          const position_t where = at_height (plan (at), 0.f * u::m);
+          const terrain::SeaWaves waves =
+            water_waves_at (surface, water, where, time);
+          const meters_t sheet =
+            terrain::surface_elevation_value (
+              water.sample<terrain::surface_elevation> (where)) *
+            u::m;
+          if (sheet <= session_detail::ground_at (surface, where) ||
+              sheet <= sea + 0.05f * u::m)
+            return waves.velocity;
+          const velocity_t current = velocity (
+            water.sample<terrain::water_velocity> (where).numerical_value_in (
+              u::m / u::s));
+          return waves.velocity + velocity (Vec3 (velocity_value (current)[0],
+                                                  0.0f,
+                                                  velocity_value (current)[2]));
+        }
+      };
     }
 
     // The boat floats on whatever water lies under it and is carried by
@@ -175,7 +189,10 @@ namespace moppe::game {
         boat.tilt ()));
       if (chance (logic.m_fx_rng) <
           0.10f + 0.45f * boat.rpm ().numerical_value_in (one)) {
-        const float shade = 0.55f + 0.2f * chance (logic.m_fx_rng);
+        const proportion_t shade =
+          (0.55f + 0.2f * chance (logic.m_fx_rng)) * proportion[one];
+        const scale_factor_t s =
+          shade.numerical_value_in (one) * scale_factor[one];
         Dust::Style smoke;
         smoke.size = 0.28f * u::m;
         smoke.lifetime = 1.2f * u::s;
@@ -187,7 +204,7 @@ namespace moppe::game {
           velocity (velocity_value (boat.velocity ()) * 0.5f +
                     Vec3 (0, 0.5f, 0)),
           1,
-          DisplayColor (shade * 0.95f, shade, shade * 1.06f),
+          scale_display (DisplayColor (0.95f, 1.0f, 1.06f), s),
           smoke);
       }
 
@@ -200,12 +217,16 @@ namespace moppe::game {
         const direction_t aft = unit_direction (
           normalized (position_value (prop) -
                       position_value (boat.point (mov::Boat::pivot))));
-        Vec3 back = direction_value (aft);
-        back[1] = 0.0f;
-        back = length2 (back) > 1e-6f ? normalized (back)
-                                      : -direction_value (boat.forward ());
-        const float power =
-          (boat.thrust () / (520.0f * u::N)).numerical_value_in (one);
+        const Vec3& aft_v = direction_value (aft);
+        const displacement_t flat_back =
+          displacement (Vec3 (aft_v[0], 0.0f, aft_v[2]));
+        const direction_t back =
+          length2 (displacement_value (flat_back)) > 1e-6f
+            ? unit_direction (normalized (displacement_value (flat_back)))
+            : -boat.forward ();
+        const scale_factor_t power =
+          quantity_cast<scale_factor> (boat.thrust () / (520.0f * u::N));
+        const magnitude_t power_m = power.numerical_value_in (one) * one;
         Dust::Style plume;
         plume.size = 0.12f * u::m;
         plume.lifetime = 1.0f * u::s;
@@ -213,16 +234,18 @@ namespace moppe::game {
           9.0f * isq::acceleration[u::m / pow<2> (u::s)];
         plume.spread = 0.35f * one;
         plume.flake = true;
-        const int drops = static_cast<int> (std::round (4.0f * power + 0.5f));
+        const int drops =
+          static_cast<int> (std::round (4.0f * scalar_value (power_m) + 0.5f));
         session.dust ().emit (
           moppe::position (position_value (prop) + Vec3 (0, 0.05f, 0)),
           velocity (velocity_value (boat.velocity ()) * 0.6f +
-                    back * (3.0f + 4.0f * power) +
-                    Vec3 (0, 2.5f + 3.5f * power, 0)),
+                    direction_value (back) *
+                      (3.0f + 4.0f * scalar_value (power_m)) +
+                    Vec3 (0, 2.5f + 3.5f * scalar_value (power_m), 0)),
           drops,
           spray_color,
           plume);
-        if (chance (logic.m_fx_rng) < 0.5f * power) {
+        if (chance (logic.m_fx_rng) < 0.5f * scalar_value (power_m)) {
           Dust::Style mist;
           mist.size = 0.6f * u::m;
           mist.lifetime = 1.1f * u::s;
@@ -230,8 +253,8 @@ namespace moppe::game {
             1.0f * isq::acceleration[u::m / pow<2> (u::s)];
           mist.spread = 0.9f * one;
           session.dust ().emit (
-            moppe::position (position_value (prop) + back * 0.8f +
-                             Vec3 (0, 0.6f, 0)),
+            moppe::position (position_value (prop) +
+                             direction_value (back) * 0.8f + Vec3 (0, 0.6f, 0)),
             velocity (velocity_value (boat.velocity ()) * 0.5f +
                       Vec3 (0, 0.8f, 0)),
             1,
@@ -242,9 +265,10 @@ namespace moppe::game {
 
       // The bow throws the water aside, a sheet either side of the stem
       // that runs aft as the boat lifts onto the plane.
-      Vec3 way = velocity_value (boat.velocity ());
-      way[1] = 0.0f;
-      const speed_t speed = length (way) * (u::m / u::s);
+      const velocity_t boat_vel = boat.velocity ();
+      const speed_t speed = std::hypot (velocity_value (boat_vel)[0],
+                                        velocity_value (boat_vel)[2]) *
+                            (u::m / u::s);
       if (boat.afloat () && speed > 2.5f * (u::m / u::s)) {
         const proportion_t planing =
           std::clamp ((speed_value (speed) - 4.0f) / 5.0f, 0.0f, 1.0f) *
@@ -258,16 +282,20 @@ namespace moppe::game {
         sheet.flake = true;
         const int drops = static_cast<int> (
           std::round (std::min (3.0f, speed_value (speed) * 0.25f)));
-        for (const float side : { 1.0f, -1.0f }) {
+        for (const int sign : { 1, -1 }) {
+          const scale_factor_t side =
+            static_cast<float> (sign) * scale_factor[one];
           const position_t at = boat.point (displacement (
-            Vec3 (side * (0.45f + 0.25f * planing.numerical_value_in (one)),
+            Vec3 (side.numerical_value_in (one) *
+                    (0.45f + 0.25f * planing.numerical_value_in (one)),
                   0.10f,
                   2.4f - 1.6f * planing.numerical_value_in (one))));
           session.dust ().emit (
             at,
             velocity (velocity_value (boat.velocity ()) * 0.75f +
                       direction_value (boat.left ()) *
-                        (side * (1.0f + 0.15f * speed_value (speed))) +
+                        (side.numerical_value_in (one) *
+                         (1.0f + 0.15f * speed_value (speed))) +
                       Vec3 (0, 1.2f + 0.1f * speed_value (speed), 0)),
             drops,
             spray_color,
@@ -310,13 +338,17 @@ namespace moppe::game {
 
       std::uniform_real_distribution<float> chance (0.0f, 1.0f);
       const DisplayColor spray_color (0.86f, 0.92f, 0.97f);
-      const float power = (ski.thrust () / mov::JetSki::static_thrust ())
-                            .numerical_value_in (one);
-      if (power > 0.08f) {
-        Vec3 back = direction_value (ski.jet_direction ());
-        back[1] = 0.0f;
-        back = length2 (back) > 1e-6f ? normalized (back)
-                                      : -direction_value (ski.forward ());
+      const scale_factor_t power = quantity_cast<scale_factor> (
+        ski.thrust () / mov::JetSki::static_thrust ());
+      const magnitude_t power_m = power.numerical_value_in (one) * one;
+      if (power > 0.08f * scale_factor[one]) {
+        const Vec3& jet_v = direction_value (ski.jet_direction ());
+        const displacement_t flat_back =
+          displacement (Vec3 (jet_v[0], 0.0f, jet_v[2]));
+        const direction_t back =
+          length2 (displacement_value (flat_back)) > 1e-6f
+            ? unit_direction (normalized (displacement_value (flat_back)))
+            : -ski.forward ();
         Dust::Style plume;
         plume.size = 0.11f * u::m;
         plume.lifetime = 0.9f * u::s;
@@ -327,12 +359,13 @@ namespace moppe::game {
         session.dust ().emit (
           moppe::position (position_value (ski.jet ()) + Vec3 (0, 0.1f, 0)),
           velocity (velocity_value (ski.velocity ()) * 0.6f +
-                    back * (2.5f + 5.0f * power) +
-                    Vec3 (0, 2.0f + 4.5f * power, 0)),
-          static_cast<int> (std::round (5.0f * power + 0.5f)),
+                    direction_value (back) *
+                      (2.5f + 5.0f * scalar_value (power_m)) +
+                    Vec3 (0, 2.0f + 4.5f * scalar_value (power_m), 0)),
+          static_cast<int> (std::round (5.0f * scalar_value (power_m) + 0.5f)),
           spray_color,
           plume);
-        if (chance (logic.m_fx_rng) < 0.6f * power) {
+        if (chance (logic.m_fx_rng) < 0.6f * scalar_value (power_m)) {
           Dust::Style mist;
           mist.size = 0.55f * u::m;
           mist.lifetime = 1.0f * u::s;
@@ -340,8 +373,8 @@ namespace moppe::game {
             1.0f * isq::acceleration[u::m / pow<2> (u::s)];
           mist.spread = 0.9f * one;
           session.dust ().emit (
-            moppe::position (position_value (ski.jet ()) + back * 0.9f +
-                             Vec3 (0, 0.5f, 0)),
+            moppe::position (position_value (ski.jet ()) +
+                             direction_value (back) * 0.9f + Vec3 (0, 0.5f, 0)),
             velocity (velocity_value (ski.velocity ()) * 0.5f +
                       Vec3 (0, 0.8f, 0)),
             1,
@@ -350,9 +383,10 @@ namespace moppe::game {
         }
       }
 
-      Vec3 way = velocity_value (ski.velocity ());
-      way[1] = 0.0f;
-      const speed_t speed = length (way) * (u::m / u::s);
+      const velocity_t ski_vel = ski.velocity ();
+      const speed_t speed =
+        std::hypot (velocity_value (ski_vel)[0], velocity_value (ski_vel)[2]) *
+        (u::m / u::s);
       if (ski.afloat () && speed > 3.0f * (u::m / u::s)) {
         const proportion_t planing =
           std::clamp ((speed_value (speed) - 5.0f) / 7.0f, 0.0f, 1.0f) *
@@ -366,16 +400,20 @@ namespace moppe::game {
         sheet.flake = true;
         const int drops = static_cast<int> (
           std::round (std::min (3.0f, speed_value (speed) * 0.2f)));
-        for (const float side : { 1.0f, -1.0f }) {
+        for (const int sign : { 1, -1 }) {
+          const scale_factor_t side =
+            static_cast<float> (sign) * scale_factor[one];
           const position_t at = ski.point (displacement (
-            Vec3 (side * (0.3f + 0.2f * planing.numerical_value_in (one)),
+            Vec3 (side.numerical_value_in (one) *
+                    (0.3f + 0.2f * planing.numerical_value_in (one)),
                   0.12f,
                   1.2f - 1.3f * planing.numerical_value_in (one))));
           session.dust ().emit (
             at,
             velocity (velocity_value (ski.velocity ()) * 0.7f +
                       direction_value (ski.left ()) *
-                        (side * (1.2f + 0.2f * speed_value (speed))) +
+                        (side.numerical_value_in (one) *
+                         (1.2f + 0.2f * speed_value (speed))) +
                       Vec3 (0, 1.0f + 0.12f * speed_value (speed), 0)),
             drops,
             spray_color,
@@ -459,12 +497,12 @@ namespace moppe::game {
         (skiff ? mov::Boat::stem : mov::JetSki::stem) + 0.7f * u::m;
       position_t best = moppe::position (Vec3 ());
       meters_t shallowest = 1e30f * u::m;
-      for (const Vec3& side :
-           { Vec3 (meters_value (beside), 0.3f, meters_value (amidships)),
-             Vec3 (-meters_value (beside), 0.3f, meters_value (amidships)),
-             Vec3 (0.0f, 0.3f, meters_value (bow)) }) {
-        position_t at = skiff ? session.boat ().point (displacement (side))
-                              : session.jet_ski ().point (displacement (side));
+      for (const displacement_t& side :
+           { displacement (beside, 0.3f * u::m, amidships),
+             displacement (-beside, 0.3f * u::m, amidships),
+             displacement (0.0f * u::m, 0.3f * u::m, bow) }) {
+        position_t at = skiff ? session.boat ().point (side)
+                              : session.jet_ski ().point (side);
         const meters_t ground = ground_at (surface, at);
         const meters_t depth =
           water_at (world, surface, water, logic, at) - ground;
@@ -620,16 +658,15 @@ namespace moppe::game {
           tractor.throttle ().numerical_value_in (one) * proportion[one];
         if (chance (logic.m_fx_rng) <
             0.12f + 0.5f * throttle.numerical_value_in (one)) {
-          const proportion_t shade =
-            (0.30f + 0.25f * chance (logic.m_fx_rng)) * proportion[one];
-          const float s = shade.numerical_value_in (one);
+          const scale_factor_t shade =
+            (0.30f + 0.25f * chance (logic.m_fx_rng)) * scale_factor[one];
           session.dust ().emit (
             tractor.exhaust (),
             velocity (velocity_value (tractor.velocity ()) * 0.6f +
                       direction_value (tractor.up ()) *
                         (1.2f + 2.0f * throttle.numerical_value_in (one))),
             1,
-            DisplayColor (s, s, s * 1.02f));
+            scale_display (DisplayColor (1.0f, 1.0f, 1.02f), shade));
         }
         // Spinning or sliding wheels throw up what they turn on.
         emit_slide_dust (
@@ -654,14 +691,15 @@ namespace moppe::game {
           caddy.throttle ().numerical_value_in (one) * proportion[one];
         if (chance (logic.m_fx_rng) <
             0.05f + 0.25f * throttle.numerical_value_in (one)) {
-          const float s = 0.62f + 0.2f * chance (logic.m_fx_rng);
+          const scale_factor_t shade =
+            (0.62f + 0.2f * chance (logic.m_fx_rng)) * scale_factor[one];
           session.dust ().emit (
             caddy.point (displacement (Vec3 (-0.45f, 0.05f, -2.33f))),
             velocity (velocity_value (caddy.velocity ()) * 0.5f -
                       direction_value (caddy.forward ()) * 0.8f +
                       Vec3 (0, 0.4f, 0)),
             1,
-            DisplayColor (s, s, s * 1.03f));
+            scale_display (DisplayColor (1.0f, 1.0f, 1.03f), shade));
         }
       }
 
