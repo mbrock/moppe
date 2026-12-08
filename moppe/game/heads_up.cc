@@ -322,11 +322,14 @@ namespace moppe::game {
         return { "Board the bus", "The bus" };
       case Verb::leave_bus: {
         const std::optional<BusPose> pose = ridden_bus (w);
-        if (!pose)
+        const auto& stops = w.bus.stops ();
+        if (!pose || stops.empty ())
           return same ("Get off");
-        if (pose->at_stop)
-          return same ("Get off at " + w.bus.stops ()[*pose->at_stop].name);
-        const std::string next = w.bus.stops ()[pose->next_stop].name;
+        if (pose->at_stop && *pose->at_stop < stops.size ())
+          return same ("Get off at " + stops[*pose->at_stop].name);
+        if (pose->next_stop >= stops.size ())
+          return same ("Get off");
+        const std::string next = stops[pose->next_stop].name;
         if (logic.m_bus_alight)
           return { "Stay on", "Getting off at " + next };
         return { "Get off at " + next, "Next stop: " + next };
@@ -786,7 +789,8 @@ namespace moppe::game {
         m_prompts.catch_note = "It got away.";
       } else {
         const bool vowel =
-          std::string_view ("aeiou").find (name[0]) != std::string::npos;
+          !name.empty () && std::string_view ("AEIOUaeiou").find (name[0]) !=
+                              std::string_view::npos;
         m_prompts.catch_note = (vowel ? "An " : "A ") + name + ", " +
                                std::to_string (static_cast<int> (std::lround (
                                  100.0f * meters_value (creel.last.length)))) +
@@ -1773,34 +1777,32 @@ namespace moppe::game {
         // Grid coordinates in kilometres modulo world period.
         const meters_t px_m = plan_value (map.period ()).x () * u::m;
         const meters_t pz_m = plan_value (map.period ()).z () * u::m;
-        const auto wrap_km = [] (meters_t v, meters_t p) {
+        const auto wrap_km = [] (meters_t v, meters_t p) -> meters_t {
           if (p <= 0.0f * u::m)
-            return 0.0f;
-          const float m =
-            meters_value (v) -
-            meters_value (p) * std::floor (meters_value (v) / meters_value (p));
-          return m / 1000.0f;
+            return 0.0f * u::m;
+          return terrain::wrap_coordinate (v, p);
         };
         char coord_buf[64];
-        std::snprintf (coord_buf,
-                       sizeof coord_buf,
-                       "E %.2f  N %.2f",
-                       wrap_km (x_of (*picked), px_m),
-                       wrap_km (z_of (*picked), pz_m));
+        std::snprintf (
+          coord_buf,
+          sizeof coord_buf,
+          "E %.2f  N %.2f",
+          wrap_km (x_of (*picked), px_m).numerical_value_in (u::km),
+          wrap_km (z_of (*picked), pz_m).numerical_value_in (u::km));
 
         // Distance & 8-wind compass bearing from the player.
         const plan_displacement_t rel = terrain::torus_offset (
-          *picked, plan (w.session.subject_position ()), map.period ());
+          plan (w.session.subject_position ()), *picked, map.period ());
         const meters_t dist = length (rel);
         std::string dist_str;
         if (dist >= 15.0f * u::m) {
           static constexpr const char* winds[8] = { "N", "NE", "E", "SE",
                                                     "S", "SW", "W", "NW" };
-          const float ang =
-            std::atan2 (meters_value (x_of (rel)), -meters_value (z_of (rel)));
+          const radians_t ang = libm::atan2 (x_of (rel), -z_of (rel));
           const int sector =
             static_cast<int> (std::floor (
-              (ang / (2.0f * std::numbers::pi_v<float>)+1.0f + 0.0625f) *
+              (radians_value (ang) / (2.0f * std::numbers::pi_v<float>)+1.0f +
+               0.0625f) *
               8.0f)) &
             7;
           char dbuf[48];
@@ -1981,21 +1983,29 @@ namespace moppe::game {
     // Its foot over the bus's roof and the luggage on its rack, where
     // the camera sees it: the projection's local arithmetic, in metres.
     const FrameCamera& camera = frame.camera;
-    const Vec3 foot = position_value (sign) + Vec3 (0.0f, 3.4f, 0.0f);
-    const Vec3 to = foot - position_value (camera.position);
-    const float ahead = dot (to, direction_value (camera.frame_forward));
-    if (ahead < 0.5f || shown <= 0.0f * opacity[one])
+    const position_t foot =
+      sign + quantity_cast<isq::position_vector> (
+               displacement (0.0f * u::m, 3.4f * u::m, 0.0f * u::m));
+    const displacement_t to =
+      quantity_cast<isq::displacement> (foot - camera.position);
+    const meters_t ahead =
+      dot (displacement_value (to), direction_value (camera.frame_forward)) *
+      u::m;
+    if (ahead < 0.5f * u::m || shown <= 0.0f * opacity[one])
       return;
-    const float half =
-      std::tan (0.5f * camera.field_of_view.numerical_value_in (u::rad));
-    // Where the font sets it: its floats.
-    const float x = points_value (
-      (0.5f + 0.5f * dot (to, direction_value (camera.right)) /
-                (ahead * half * camera.aspect.numerical_value_in (one))) *
-      width);
-    const float y = points_value (
-      (0.5f - 0.5f * dot (to, direction_value (camera.up)) / (ahead * half)) *
-      height);
+    const scale_factor_t half =
+      tan (0.5f * camera.field_of_view) * scale_factor[one];
+    const meters_t frustum_y = ahead * half.numerical_value_in (one);
+    const meters_t frustum_x =
+      frustum_y * camera.aspect.numerical_value_in (one);
+    const meters_t across =
+      dot (displacement_value (to), direction_value (camera.right)) * u::m;
+    const meters_t above =
+      dot (displacement_value (to), direction_value (camera.up)) * u::m;
+    const points_t x =
+      (0.5f + 0.5f * (across / frustum_x).numerical_value_in (one)) * width;
+    const points_t y =
+      (0.5f - 0.5f * (above / frustum_y).numerical_value_in (one)) * height;
     render::TextStyle title;
     title.size = 20.0f;
     render::TextStyle small;
@@ -2020,8 +2030,18 @@ namespace moppe::game {
       d.alpha = opacity_value ((shade ? 0.5f : 0.95f) * shown);
       if (shade)
         t.softness = d.softness = 5.0f;
-      font->draw (text, x, y - 23.0f, at.name, t, render::TextAlign::Center);
-      font->draw (text, x, y - 4.0f, due, d, render::TextAlign::Center);
+      font->draw (text,
+                  points_value (x),
+                  points_value (y - 23.0f * u::pt),
+                  at.name,
+                  t,
+                  render::TextAlign::Center);
+      font->draw (text,
+                  points_value (x),
+                  points_value (y - 4.0f * u::pt),
+                  due,
+                  d,
+                  render::TextAlign::Center);
     }
   }
 

@@ -50,12 +50,12 @@
       "escapes": 1919
     },
     "HUD & map": {
-      "share": 88.3,
+      "share": 88.8,
       "files": 10,
-      "typed": 1531,
-      "raw_float": 190,
-      "raw_vector": 12,
-      "escapes": 452
+      "typed": 1542,
+      "raw_float": 184,
+      "raw_vector": 10,
+      "escapes": 454
     },
     "Places & camp": {
       "share": 94.4,
@@ -106,12 +106,12 @@
       "escapes": 693
     },
     "Tests": {
-      "share": 53.0,
+      "share": 53.1,
       "files": 97,
-      "typed": 1202,
+      "typed": 1208,
       "raw_float": 865,
-      "raw_vector": 203,
-      "escapes": 1730
+      "raw_vector": 204,
+      "escapes": 1733
     },
     "Vehicles & on-foot body": {
       "share": 88.6,

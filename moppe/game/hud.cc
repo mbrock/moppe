@@ -1359,9 +1359,9 @@ namespace moppe {
       const opacity_t alpha = ease (m_clock_alpha);
       if (!m_font || alpha <= unseen)
         return;
-      const int minutes = static_cast<int> (std::floor (
-                            st.clock.numerical_value_in (u::h) * 60.0f)) %
-                          (24 * 60);
+      const int raw_minutes = static_cast<int> (
+        std::floor (st.clock.numerical_value_in (u::h) * 60.0f));
+      const int minutes = ((raw_minutes % (24 * 60)) + (24 * 60)) % (24 * 60);
       char reading[8];
       std::snprintf (
         reading, sizeof reading, "%02d:%02d", minutes / 60, minutes % 60);
@@ -1387,8 +1387,8 @@ namespace moppe {
       if (!m_font)
         return;
       using Mark = HudState::Waymark;
-      std::vector<Mark> marks (st.waymarks.begin (),
-                               st.waymarks.begin () + st.waymark_count);
+      const std::span<const Mark> marks (
+        st.waymarks.data (), static_cast<std::size_t> (st.waymark_count));
 
       // A distance as the eye wants it: to five metres, or a tenth of a
       // kilometre; and a group's machines as their nearest, or as the
@@ -2744,7 +2744,8 @@ namespace moppe {
         if (name.starts_with ("the "))
           name.erase (0, 4);
         if (!name.empty ())
-          name[0] = static_cast<char> (std::toupper (name[0]));
+          name[0] = static_cast<char> (
+            std::toupper (static_cast<unsigned char> (name[0])));
         const bool on = machine == chosen;
         const opacity_t shown = (on ? 1.0f : 0.5f) * opacity[one];
         TextStyle words = prompt_words (shown);
