@@ -32,6 +32,10 @@ namespace moppe::nhal::world {
       20.0f, 100.0f, 400.0f, 1600.0f, 3600.0f
     };
 
+    meters_t ribbon_reach (meters_t cell_spacing) {
+      return std::min (110.0f * u::m, cell_spacing * 50);
+    }
+
     float cache_span_for (std::size_t level, float period_x, float period_z) {
       const float base = cache_level_spans[level];
       const float period_min = std::min (period_x, period_z);
@@ -1100,7 +1104,7 @@ namespace moppe::nhal::world {
     const float period_x = t.width * t.scale[0];
     const float period_z = t.height * t.scale[2];
     // Well inside where the finest level begins to morph away.
-    const float reach = std::min (110.0f, 50.0f * t.scale[0]);
+    const float reach = meters_value (ribbon_reach (t.scale[0] * u::m));
     const Vec3 camera = position_value (m_frame.params ().camera_pos);
     const float cell_x = period_x / float (bx_count);
     const float cell_z = period_z / float (bz_count);
@@ -1221,7 +1225,7 @@ namespace moppe::nhal::world {
                      float (p.height),
                      water.shore_size[0],
                      water.shore_size[1] };
-    terrain.roads = { 0.0f,
+    terrain.roads = { meters_value (ribbon_reach (p.scale[0] * u::m)),
                       float (m_road_setup.buckets_x),
                       float (m_road_setup.buckets_z),
                       m_road_rows ? 1.0f : 0.0f };

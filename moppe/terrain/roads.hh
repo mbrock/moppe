@@ -335,7 +335,8 @@ namespace moppe::terrain {
     static constexpr meters_t bucket = 16.0f * u::m;
     static constexpr meters_t reach = 11.5f * u::m;
     static constexpr meters_t blend = 1.5f * u::m;
-    static constexpr meters_t asphalt = 0.045f * u::m;
+    static constexpr meters_t asphalt = 0.065f * u::m;
+    static constexpr meters_t pavement_base = 0.080f * u::m;
     static constexpr meters_t gravel = 0.03f * u::m;
 
     RoadSurface () = default;

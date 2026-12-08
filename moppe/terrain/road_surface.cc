@@ -200,6 +200,9 @@ namespace moppe::terrain {
     };
     // One line of segments: its points, their heights (or none), each
     // segment's kind, and its per-tier half-width and shoulder.
+    // The kinds as segment_rows () gives them.
+    constexpr float road_row = 0.0f, footpath_row = 1.0f, deck_row = 2.0f,
+                    paved_row = 3.0f, track_row = 4.0f, faint_row = 5.0f;
     const auto lay = [&] (std::span<const plan_position_t> points,
                           std::span<const SurfaceElevation> heights,
                           const auto& kind_of,
@@ -240,14 +243,25 @@ namespace moppe::terrain {
         const auto segment =
           static_cast<std::uint32_t> (m_rows.size () / rows_per_segment);
         const float kind = kind_of (i);
-        if (kind == 2.0f)
+        if (kind == deck_row)
           m_has_bridges = true;
         m_rows.push_back ({ plan_value (a).x (),
                             plan_value (a).z (),
                             plan_value (b).x (),
                             plan_value (b).z () });
-        m_rows.push_back (
-          { height (i - 1), height (i), meters_value (along), kind });
+        // Bed the approach into the bank so the finished pavement meets
+        // the deck at its existing elevation. Both render and wheel queries
+        // interpolate these same formation heights between the mitres.
+        const auto deck_at = [&] (std::size_t next) {
+          return kind == paved_row && next > 0 && next < n &&
+                 kind_of (next) == deck_row;
+        };
+        const auto depth = meters_value (asphalt + pavement_base);
+        const auto h0 = height (i - 1) -
+                        (deck_at (i == 1 && wraps ? n - 1 : i - 1) ? depth : 0);
+        const auto h1 =
+          height (i) - (deck_at (i + 1 == n && wraps ? 1 : i + 1) ? depth : 0);
+        m_rows.push_back ({ h0, h1, meters_value (along), kind });
         const Vec2 cur = plan_value (step);
         m_rows.push_back ({ i > 1   ? bend (step_vec (i - 1), cur)
                             : wraps ? bend (step_vec (n - 1), cur)
@@ -270,9 +284,6 @@ namespace moppe::terrain {
               .push_back (segment);
       }
     };
-    // The kinds as segment_rows () gives them.
-    constexpr float road_row = 0.0f, footpath_row = 1.0f, deck_row = 2.0f,
-                    paved_row = 3.0f, track_row = 4.0f, faint_row = 5.0f;
     const std::vector<bool> paved = paved_roads (network);
     const auto width_for = [&] (const Road& road) {
       if (road.tier != WayTier::Count) {
@@ -434,8 +445,10 @@ namespace moppe::terrain {
       sample.tier == WayTier::ForestTrack ? 0.5f * gravel : gravel;
     const meters_t surfacing =
       sample.paved
-        ? asphalt *
-            (1.0f - road_smoothstep (half - 0.1f * u::m, half + 0.1f * u::m, d))
+        ? pavement_base * (1.0f - road_smoothstep (
+                                    0.05f * u::m, sample.shoulder, d - half)) +
+            asphalt *
+              (1.0f - road_smoothstep (-0.055f * u::m, 0.055f * u::m, d - half))
         : gravel_lift * (1.0f - road_smoothstep (
                                   half - 0.3f * u::m, half + 0.6f * u::m, d));
     const SurfaceElevation road =

@@ -186,10 +186,14 @@ build, test, and change the code; read this when working on a feature.
   from the end). `RoadSurface` is the exact tread the near ground, the
   road ribbon, and every wheel read: its height is continuous round a
   bend (measured between the mitres of each segment) and it ends
-  rounded at a road's end. Near the camera the ground lies five
-  centimetres under the ribbon, so the two never meet. Gravel ruts share
-  a profile with their shading and roughness. Compaction tapers organic
-  surface relief across the shoulder and off the asphalt.
+  rounded at a road's end. Paved ribbons carry 6.5 cm of asphalt over
+  an 8 cm stone base. The base slopes out through the shoulder and the
+  approach meets a bridge at deck height. The near terrain makes room
+  for the ribbon according to its mesh spacing. The ribbon's outer rows
+  follow the field under the guardrail feet. Up close, the asphalt grain,
+  patches and highway paint resolve in road coordinates. Gravel ruts share
+  a profile with their shading and roughness, and forest tracks keep
+  their grassy crowns.
 - The loop and the bus (`moppe/game/bus.*`): the planner lays one road
   once round the world through the landing or inland trailhead
   (`Road::loop`, the cheaper of the two ways round, by a search over two copies of the lattice

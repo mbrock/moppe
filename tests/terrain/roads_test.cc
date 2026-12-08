@@ -401,6 +401,39 @@ MOPPE_TEST (roads_bridge_the_rivers_they_cross) {
   MOPPE_CHECK (!surface.nearest (plan_position (130.0f, 250.0f)).bridge);
 }
 
+MOPPE_TEST (
+  paved_surface_has_a_wearing_course_a_stone_shoulder_and_flush_deck) {
+  Road road { .kind = Road::Kind::Road, .tier = WayTier::Highway };
+  for (int x = 20; x <= 80; x += 4) {
+    road.points.push_back (plan_position (x * u::m, 50.0f * u::m));
+    road.heights.push_back (elevation (10.0f));
+  }
+  road.bridges.push_back ({ .first = 6, .last = 9 });
+  RoadNetwork network;
+  network.roads.push_back (std::move (road));
+  const RoadSurface surface (network, square (100.0f));
+  const auto lane = surface.nearest (plan_position (32.0f, 50.0f));
+  MOPPE_CHECK (lane.paved);
+  const auto edge = lane.half_width;
+  const auto shoulder = lane.shoulder;
+  const auto formation =
+    elevation (10.0f) - edge * number (surface.formation ().crown);
+  const auto sample = [&] (meters_t along, meters_t across) {
+    return surface.ground (plan_position (along, 50.0f * u::m + across),
+                           elevation (8.0f));
+  };
+  constexpr auto station = 32.0f * u::m;
+  constexpr auto mm = 0.001f * u::m;
+  const auto stone_edge = sample (station, edge + 0.055f * u::m);
+  MOPPE_CHECK (abs (sample (station, 0.0f * u::m) - elevation (10.145f)) < mm);
+  MOPPE_CHECK (abs (stone_edge - (formation + 0.080f * u::m)) < mm);
+  MOPPE_CHECK (stone_edge > sample (station, edge + shoulder / 2));
+  MOPPE_CHECK (abs (sample (station, edge + shoulder) - formation) < mm);
+  for (const auto end : { 44.0f * u::m, 56.0f * u::m })
+    MOPPE_CHECK (abs (sample (end - 0.01f * u::m, 0.0f * u::m) -
+                      sample (end + 0.01f * u::m, 0.0f * u::m)) < mm);
+}
+
 // A knoll of the floodplain under a bridge's span stands no higher than
 // the deck's underside: it is cut away rather than poking up through the
 // planks, where the deck's riders would meet it.
