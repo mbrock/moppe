@@ -124,11 +124,7 @@ namespace moppe {
       m_places.base_landscape.cast_shadows (r, frame.camera.position);
       m_signs.cast_shadow (r);
       const FrameActors& actors = frame.actors;
-      cast_fleet (r,
-                  m_caster_dl,
-                  actors.fleet,
-                  &logic ().m_equip.fire_truck,
-                  &logic ().m_equip.harvester);
+      cast_fleet (r, m_caster_dl, actors.fleet, &logic ().m_equip);
       m_places.bus_view.cast_shadows (
         r, m_places.bus, bus_time (logic ()), frame.camera.position);
       if (frame.scene != FrameSceneMode::Gameplay) {

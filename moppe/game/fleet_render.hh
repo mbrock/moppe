@@ -25,16 +25,7 @@ namespace moppe::game {
   };
   using FleetRiders = std::array<Riders, machine_count>;
 
-  struct FireTruckEquip;
-  struct HarvesterEquip;
-  struct GarbageTruckEquip;
-  struct TimberTruckEquip;
-  struct XWingEquip;
-  struct PlaneEquip;
-  struct MonsterTruckEquip;
-  struct IceCreamTruckEquip;
-  struct UfoEquip;
-  struct NasaShuttleEquip;
+  struct FleetEquip;
   struct VehicleCustomization;
 
   // Where a fleet is drawn: the renderer and the draw list, the time
@@ -48,16 +39,7 @@ namespace moppe::game {
     std::optional<RodPose> rod;
     BlobShadow* blob = nullptr;
     const map::SurfaceGeometry* surface = nullptr;
-    const FireTruckEquip* fire_truck = nullptr;
-    const HarvesterEquip* harvester = nullptr;
-    const GarbageTruckEquip* garbage_truck = nullptr;
-    const TimberTruckEquip* timber_truck = nullptr;
-    const XWingEquip* x_wing = nullptr;
-    const PlaneEquip* plane = nullptr;
-    const MonsterTruckEquip* monster_truck = nullptr;
-    const IceCreamTruckEquip* ice_cream_truck = nullptr;
-    const UfoEquip* ufo = nullptr;
-    const NasaShuttleEquip* nasa_shuttle = nullptr;
+    const FleetEquip* equip = nullptr;
     const VehicleCustomization* vehicle_style = nullptr;
   };
 
@@ -77,8 +59,7 @@ namespace moppe::game {
   void cast_fleet (render::Renderer& r,
                    render::DrawList& dl,
                    const FleetPoses& fleet,
-                   const FireTruckEquip* fire_truck = nullptr,
-                   const HarvesterEquip* harvester = nullptr);
+                   const FleetEquip* equip = nullptr);
 }
 
 #endif

@@ -44,30 +44,17 @@ namespace moppe::game {
     const figure::ScopedHeadless headless_guard (player.headless);
 
     if (player.fleet) {
-      draw_fleet (
-        { .r = r,
-          .dl = dl,
-          .time = time,
-          .rod = player.helm_rod,
-          .blob = &blob,
-          .surface = &surface,
-          .fire_truck = player.equip ? &player.equip->fire_truck : nullptr,
-          .harvester = player.equip ? &player.equip->harvester : nullptr,
-          .garbage_truck =
-            player.equip ? &player.equip->garbage_truck : nullptr,
-          .timber_truck = player.equip ? &player.equip->timber_truck : nullptr,
-          .x_wing = player.equip ? &player.equip->x_wing : nullptr,
-          .plane = player.equip ? &player.equip->plane : nullptr,
-          .monster_truck =
-            player.equip ? &player.equip->monster_truck : nullptr,
-          .ice_cream_truck =
-            player.equip ? &player.equip->ice_cream_truck : nullptr,
-          .ufo = player.equip ? &player.equip->ufo : nullptr,
-          .nasa_shuttle = player.equip ? &player.equip->nasa_shuttle : nullptr,
-          .vehicle_style = player.vehicle_style },
-        *player.fleet,
-        player.riders,
-        player.owner_slot);
+      draw_fleet ({ .r = r,
+                    .dl = dl,
+                    .time = time,
+                    .rod = player.helm_rod,
+                    .blob = &blob,
+                    .surface = &surface,
+                    .equip = player.equip,
+                    .vehicle_style = player.vehicle_style },
+                  *player.fleet,
+                  player.riders,
+                  player.owner_slot);
     }
 
     if (player.sling)

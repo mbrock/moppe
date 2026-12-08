@@ -15,6 +15,7 @@
 #include <moppe/game/spaceship_model.hh>
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/tractor_render.hh>
+#include <moppe/game/vehicle_equip.hh>
 #include <moppe/game/vehicle_render.hh>
 
 namespace moppe::game {
@@ -65,11 +66,27 @@ namespace moppe::game {
         }
       }
 
+      // Default parked equipment when no live FleetEquip is provided.
+      const FleetEquip& parked_equipment () {
+        static const FleetEquip parked = [] {
+          FleetEquip e {};
+          e.fire_truck.lights_on = false;
+          e.harvester.lights_on = false;
+          e.garbage_truck.lights_on = false;
+          e.timber_truck.lights_on = false;
+          e.monster_truck.lights_on = false;
+          e.ice_cream_truck.lights_on = false;
+          return e;
+        }();
+        return parked;
+      }
+
       void draw (const FleetScene& s,
                  Machine machine,
                  const CarPose& pose,
                  const Riders& who,
                  std::uint64_t base) {
+        const FleetEquip& equip = s.equip ? *s.equip : parked_equipment ();
         const JeepRiders riders {
           .driver = who.driver.has_value (),
           .passenger = who.passenger.has_value (),
@@ -80,15 +97,11 @@ namespace moppe::game {
         };
         if (machine == Machine::snowmobile)
           render_snowmobile (s, pose, who, base);
-        else if (machine == Machine::fire_truck) {
-          static const FireTruckEquip parked_equip { .lights_on = false };
-          render_fire_truck (
-            s, pose, who, s.fire_truck ? *s.fire_truck : parked_equip, base);
-        } else if (machine == Machine::harvester) {
-          static const HarvesterEquip parked_equip { .lights_on = false };
-          render_harvester (
-            s, pose, who, s.harvester ? *s.harvester : parked_equip, base);
-        } else if (machine == Machine::caddy)
+        else if (machine == Machine::fire_truck)
+          render_fire_truck (s, pose, who, equip.fire_truck, base);
+        else if (machine == Machine::harvester)
+          render_harvester (s, pose, who, equip.harvester, base);
+        else if (machine == Machine::caddy)
           render_caddy (s.r, s.dl, pose, riders, base);
         else if (machine == Machine::pickup)
           render_pickup (s.r, s.dl, pose, riders, base);
@@ -96,38 +109,15 @@ namespace moppe::game {
           render_rally_car (s, pose, who, base);
         else if (machine == Machine::police_car)
           render_police_car (s, pose, who, base);
-        else if (machine == Machine::garbage_truck) {
-          static const GarbageTruckEquip parked_equip { .lights_on = false };
-          render_garbage_truck (s,
-                                pose,
-                                who,
-                                s.garbage_truck ? *s.garbage_truck
-                                                : parked_equip,
-                                base);
-        } else if (machine == Machine::timber_truck) {
-          static const TimberTruckEquip parked_equip { .lights_on = false };
-          render_timber_truck (s,
-                               pose,
-                               who,
-                               s.timber_truck ? *s.timber_truck : parked_equip,
-                               base);
-        } else if (machine == Machine::monster_truck) {
-          static const MonsterTruckEquip parked_equip { .lights_on = false };
-          render_monster_truck (s,
-                                pose,
-                                who,
-                                s.monster_truck ? *s.monster_truck
-                                                : parked_equip,
-                                base);
-        } else if (machine == Machine::ice_cream_truck) {
-          static const IceCreamTruckEquip parked_equip { .lights_on = false };
-          render_ice_cream_truck (s,
-                                  pose,
-                                  who,
-                                  s.ice_cream_truck ? *s.ice_cream_truck
-                                                    : parked_equip,
-                                  base);
-        } else
+        else if (machine == Machine::garbage_truck)
+          render_garbage_truck (s, pose, who, equip.garbage_truck, base);
+        else if (machine == Machine::timber_truck)
+          render_timber_truck (s, pose, who, equip.timber_truck, base);
+        else if (machine == Machine::monster_truck)
+          render_monster_truck (s, pose, who, equip.monster_truck, base);
+        else if (machine == Machine::ice_cream_truck)
+          render_ice_cream_truck (s, pose, who, equip.ice_cream_truck, base);
+        else
           render_jeep (s.r, s.dl, pose, riders, base);
       }
 
@@ -137,13 +127,9 @@ namespace moppe::game {
                  const HelicopterPose& pose,
                  const Riders& who,
                  std::uint64_t base) {
+        const FleetEquip& equip = s.equip ? *s.equip : parked_equipment ();
         if (machine == Machine::nasa_shuttle) {
-          static const NasaShuttleEquip parked_equip {};
-          render_nasa_shuttle (s,
-                               pose,
-                               who,
-                               s.nasa_shuttle ? *s.nasa_shuttle : parked_equip,
-                               base);
+          render_nasa_shuttle (s, pose, who, equip.nasa_shuttle, base);
           return;
         }
         if (machine == Machine::spaceship) {
@@ -158,19 +144,15 @@ namespace moppe::game {
           return;
         }
         if (machine == Machine::x_wing) {
-          static const XWingEquip parked_equip {};
-          render_x_wing (
-            s, pose, who, s.x_wing ? *s.x_wing : parked_equip, base);
+          render_x_wing (s, pose, who, equip.x_wing, base);
           return;
         }
         if (machine == Machine::plane) {
-          static const PlaneEquip parked_equip {};
-          render_plane (s, pose, who, s.plane ? *s.plane : parked_equip, base);
+          render_plane (s, pose, who, equip.plane, base);
           return;
         }
         if (machine == Machine::ufo) {
-          static const UfoEquip parked_equip {};
-          render_ufo (s, pose, who, s.ufo ? *s.ufo : parked_equip, base);
+          render_ufo (s, pose, who, equip.ufo, base);
           return;
         }
         render_helicopter (s.r, pose, base);
@@ -253,11 +235,8 @@ namespace moppe::game {
   void cast_fleet (render::Renderer& r,
                    render::DrawList& dl,
                    const FleetPoses& fleet,
-                   const FireTruckEquip* fire_truck,
-                   const HarvesterEquip* harvester) {
-    const FleetScene scene {
-      .r = r, .dl = dl, .fire_truck = fire_truck, .harvester = harvester
-    };
+                   const FleetEquip* equip) {
+    const FleetScene scene { .r = r, .dl = dl, .equip = equip };
     for_each_machine (fleet, [&] (Machine m, const auto& pose) {
       draw (scene, m, pose, Riders {}, 0);
     });

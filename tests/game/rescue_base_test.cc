@@ -1,4 +1,5 @@
 #include <moppe/game/equipment_step.hh>
+#include <moppe/game/fleet_render.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/parking.hh>
 #include <moppe/game/rescue_cutscene.hh>
@@ -452,4 +453,29 @@ MOPPE_TEST (rescue_cutscene_plays_all_five_acts_and_extinguishes_fire) {
   MOPPE_CHECK (!cutscene.active ());
   // Harvester loaded the cleared fallen tree onto its timber bunk!
   MOPPE_CHECK (!session.logic ().m_equip.harvester.bunk_logs.empty ());
+}
+
+MOPPE_TEST (cast_fleet_forwards_special_vehicle_equipment_into_shadow_pass) {
+  FleetPoses fleet {};
+  FleetEquip parked {};
+  parked.timber_truck.log_count = 0;
+  parked.garbage_truck.compacting = false;
+  parked.garbage_truck.compactor_phase = 0.0f * proportion[one];
+
+  FleetEquip loaded = parked;
+  loaded.timber_truck.log_count = 5;
+  loaded.garbage_truck.compacting = true;
+
+  moppe::test::RecordingRenderer renderer;
+  render::DrawList dl;
+  cast_fleet (renderer, dl, fleet, &parked);
+  const std::size_t parked_draws = renderer.meshes_drawn;
+
+  renderer.meshes_drawn = 0;
+  dl.clear ();
+  cast_fleet (renderer, dl, fleet, &loaded);
+  const std::size_t loaded_draws = renderer.meshes_drawn;
+
+  // Five loaded timber logs plus the active garbage bin must cast shadows.
+  MOPPE_CHECK (loaded_draws == parked_draws + 6u);
 }

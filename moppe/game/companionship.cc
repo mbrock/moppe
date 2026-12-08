@@ -831,11 +831,7 @@ namespace moppe::game {
   void Companionship::cast_shadows (render::Renderer& r,
                                     render::DrawList& caster_dl) const {
     for (const CompanionSnapshot& theirs : active)
-      cast_fleet (r,
-                  caster_dl,
-                  theirs.fleet,
-                  &theirs.equip.fire_truck,
-                  &theirs.equip.harvester);
+      cast_fleet (r, caster_dl, theirs.fleet, &theirs.equip);
   }
 
   void Companionship::draw_glows (render::Renderer& r,
