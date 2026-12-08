@@ -289,7 +289,9 @@ namespace moppe::game {
   }
 
   const SpeciesTraits& traits (Species species) {
-    return species_traits[static_cast<std::size_t> (species)];
+    const std::size_t idx = static_cast<std::size_t> (species);
+    return idx < species_traits.size () ? species_traits[idx]
+                                        : species_traits[0];
   }
 
   AnimalPlan plan_animals (const AnimalGround& g,
@@ -825,7 +827,8 @@ namespace moppe::game {
                       const position_t& focus,
                       meters_t reach,
                       seconds_t dt) {
-    if (dt <= seconds_t {})
+    if (!std::isfinite (seconds_value (dt)) || dt <= seconds_t {} ||
+        !std::isfinite (meters_value (reach)) || reach < 0.0f * u::m)
       return;
     std::vector<Animal>& all = m_plan.animals;
     // The herds' middles, for keeping together (reused across frames).
@@ -835,6 +838,8 @@ namespace moppe::game {
     }
     std::fill (m_herd_members.begin (), m_herd_members.end (), 0);
     for (const Animal& a : all) {
+      if (a.herd >= m_herd_middles.size ())
+        continue;
       position_t& m = m_herd_middles[a.herd];
       const int n = m_herd_members[a.herd]++;
       if (n == 0)
@@ -848,6 +853,8 @@ namespace moppe::game {
 
     for (std::size_t i = 0; i < all.size (); ++i) {
       Animal& a = all[i];
+      if (a.herd >= m_plan.herds.size ())
+        continue;
       const plan_displacement_t to_focus =
         wrapped (plan (a.position), plan (focus), g);
       if (dot (to_focus, to_focus) > reach * reach)

@@ -317,11 +317,14 @@ namespace moppe::game {
                    hours_t hour,
                    seconds_t interval) {
     using namespace hen_parts;
-    if (interval <= seconds_t {})
+    if (!std::isfinite (seconds_value (interval)) || interval <= seconds_t {} ||
+        !std::isfinite (meters_value (reach)) || reach < 0.0f * u::m)
       return;
     const bool night = hour >= 19.3f * si::hour || hour < 6.2f * si::hour;
     for (std::size_t i = 0; i < m_birds.size (); ++i) {
       Bird& b = m_birds[i];
+      if (b.coop >= m_coops.size ())
+        continue;
       const plan_displacement_t off =
         terrain::torus_offset (plan (focus), plan (b.position), g.period);
       if (x_of (off) * x_of (off) + z_of (off) * z_of (off) > reach * reach)
@@ -390,7 +393,9 @@ namespace moppe::game {
       }
 
       // A chick keeps at its mother's heels.
-      if (b.mother >= 0 && b.doing != Bird::Doing::scurrying) {
+      if (b.mother >= 0 &&
+          static_cast<std::size_t> (b.mother) < m_birds.size () &&
+          b.doing != Bird::Doing::scurrying) {
         const Bird& m = m_birds[b.mother];
         const radians_t a = turn * unit (b.seed, 9).numerical_value_in (one) +
                             0.3f * std::sin (seconds_value (b.left)) * u::rad;

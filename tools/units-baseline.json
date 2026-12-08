@@ -47,7 +47,7 @@
       "typed": 4373,
       "raw_float": 49,
       "raw_vector": 109,
-      "escapes": 2011
+      "escapes": 2026
     },
     "HUD & map": {
       "share": 88.9,
@@ -111,7 +111,7 @@
       "typed": 1257,
       "raw_float": 868,
       "raw_vector": 204,
-      "escapes": 1782
+      "escapes": 1785
     },
     "Vehicles & on-foot body": {
       "share": 88.7,
@@ -119,7 +119,7 @@
       "typed": 3186,
       "raw_float": 87,
       "raw_vector": 318,
-      "escapes": 1072
+      "escapes": 1085
     }
   }
 }

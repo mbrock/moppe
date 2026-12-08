@@ -213,7 +213,10 @@ namespace moppe::game {
                               std::max<speed_t> (quantity_cast<isq::speed> (
                                                    -closing * restitution),
                                                  least_rebound));
-        if (closing >= parting)
+        if (closing >= parting || mass_a <= 0.0f * u::kg ||
+            mass_b <= 0.0f * u::kg ||
+            !std::isfinite (kilograms_value (mass_a)) ||
+            !std::isfinite (kilograms_value (mass_b)))
           continue;
         const kilograms_t reduced = mass_a * mass_b / (mass_a + mass_b);
         // The momentum each takes, newton-seconds along the normal.
@@ -234,6 +237,10 @@ namespace moppe::game {
                position_t position,
                control_signal_t throttle,
                seconds_t dt) {
+    if (!vec_finite (position_value (position)) ||
+        !std::isfinite (seconds_value (dt)) || dt < 0.0f * u::s ||
+        !std::isfinite (throttle.numerical_value_in (one)))
+      return false;
     const displacement_t moved =
       quantity_cast<isq::displacement> (position - trouble.anchor);
     if (dot (moved, moved) > free_distance * free_distance) {
@@ -289,6 +296,16 @@ namespace moppe::game {
                         const MachineBody& body,
                         position_t feet,
                         velocity_t walker_velocity) {
+    if (!vec_finite (position_value (body.position)) ||
+        !vec_finite (velocity_value (body.velocity)) ||
+        !vec_finite (direction_value (body.forward)) ||
+        !vec_finite (direction_value (body.up)) ||
+        !vec_finite (position_value (feet)) ||
+        !vec_finite (velocity_value (walker_velocity)) ||
+        !std::isfinite (meters_value (haul.rope)) ||
+        !std::isfinite (kilograms_value (body.mass)) ||
+        body.mass <= 0.0f * u::kg)
+      return {};
     const position_t tie = body.point (haul.tie);
     const plan_displacement_t flat = plan (feet) - plan (tie);
     const meters_t distance = hypot (flat);

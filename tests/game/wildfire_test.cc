@@ -929,4 +929,24 @@ MOPPE_TEST (
   MOPPE_CHECK (!cannon.packets ().empty ());
   for (const WaterPacket& pkt : cannon.packets ())
     MOPPE_CHECK (std::isfinite (position_value (pkt.position)[1]));
+
+  // Non-finite step/douse and corrupt remote snapshots must never poison state.
+  fire.step (std::numeric_limits<float>::quiet_NaN () * u::s,
+             1.0f * u::s,
+             g,
+             fix.trunks);
+  fire.douse (position (Vec3 (100.0f, 80.0f, 100.0f)),
+              std::numeric_limits<float>::quiet_NaN () * u::m,
+              1.0f * proportion[one],
+              g.period ());
+  WildfireTreeSnapshot corrupt;
+  corrupt.root =
+    position (Vec3 (std::numeric_limits<float>::quiet_NaN (), 80.0f, 100.0f));
+  corrupt.height = std::numeric_limits<float>::quiet_NaN () * u::m;
+  const std::size_t before_count = fire.trees ().size ();
+  fire.merge_remote (
+    std::span<const WildfireTreeSnapshot> (&corrupt, 1), g.period (), nullptr);
+  MOPPE_CHECK (fire.trees ().size () == before_count);
+  MOPPE_CHECK (
+    std::isfinite (fire.trees ().front ().intensity.numerical_value_in (one)));
 }

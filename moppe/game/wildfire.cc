@@ -32,6 +32,8 @@ namespace moppe::game {
       }
 
       proportion_t clamp_share (proportion_t v) noexcept {
+        if (!std::isfinite (v.numerical_value_in (one)))
+          return 0.0f * proportion[one];
         return std::clamp (v, 0.0f * proportion[one], 1.0f * proportion[one]);
       }
 
@@ -178,7 +180,7 @@ namespace moppe::game {
       int day_number_of (clock_time_t day_hours) noexcept {
         const double days =
           std::floor (hours_since_midnight (day_hours) / 24.0);
-        return days > 0.0 ? static_cast<int> (days) : 0;
+        return std::isfinite (days) && days > 0.0 ? static_cast<int> (days) : 0;
       }
 
       meters_t max_ring_reach (const plan_extent_t& period) noexcept {
@@ -519,7 +521,8 @@ namespace moppe::game {
                              const WorldGround& ground,
                              const mov::TrunkField& trunks) {
     using namespace wildfire_parts;
-    if (m_trees.empty () || dt <= 0.0f * u::s)
+    if (m_trees.empty () || !std::isfinite (seconds_value (dt)) ||
+        dt <= 0.0f * u::s)
       return;
     const std::size_t active_before = active_count ();
     const plan_extent_t period = ground.period ();
@@ -644,7 +647,12 @@ namespace moppe::game {
                                       const plan_extent_t& period) {
     using namespace wildfire_parts;
     proportion_t peak_steam = 0.0f * proportion[one];
-    if (radius <= 0.0f * u::m || amount <= 0.0f * proportion[one])
+    if (!std::isfinite (meters_value (radius)) || radius <= 0.0f * u::m ||
+        !std::isfinite (amount.numerical_value_in (one)) ||
+        amount <= 0.0f * proportion[one] ||
+        !std::isfinite (position_value (impact)[0]) ||
+        !std::isfinite (position_value (impact)[1]) ||
+        !std::isfinite (position_value (impact)[2]))
       return peak_steam;
     const plan_position_t imp_plan = plan (impact);
     const meters_t imp_y = position_value (impact)[1] * u::m;
@@ -757,6 +765,10 @@ namespace moppe::game {
     constexpr square_meters_t match_r2 = (2.2f * u::m) * (2.2f * u::m);
 
     for (const WildfireTreeSnapshot& incoming : remote) {
+      if (!std::isfinite (position_value (incoming.root)[0]) ||
+          !std::isfinite (position_value (incoming.root)[1]) ||
+          !std::isfinite (position_value (incoming.root)[2]))
+        continue;
       const plan_position_t inc_plan = plan (incoming.root);
       BurningTree* match = nullptr;
       for (BurningTree& local : m_trees) {
@@ -812,7 +824,10 @@ namespace moppe::game {
 
       position_t root = incoming.root;
       direction_t axis = world_up;
-      meters_t height = std::clamp (incoming.height, 4.0f * u::m, 40.0f * u::m);
+      meters_t height =
+        std::isfinite (meters_value (incoming.height))
+          ? std::clamp (incoming.height, 4.0f * u::m, 40.0f * u::m)
+          : 11.0f * u::m;
       meters_t clear = std::clamp (height * 0.25f, 1.8f * u::m, height * 0.55f);
       meters_t radius = 0.22f * u::m;
 

@@ -773,4 +773,21 @@ MOPPE_TEST (map_teleport_moves_walker_pickup_helicopter_and_boat_cleanly) {
     position_value (session.boat ().position ())[0], 250.0f, 2.0f);
   game::teleport_to (session, ground, plan_position (50.0f, 220.0f));
   MOPPE_CHECK (session.logic ().m_doing == game::Doing::on_foot ());
+
+  // Rescue helpers reject zero mass and non-finite inputs cleanly.
+  game::Trouble bad_trouble;
+  MOPPE_CHECK (!game::strain (bad_trouble,
+                              position (Vec3 ()),
+                              1.0f * control_signal[one],
+                              std::numeric_limits<float>::quiet_NaN () * u::s));
+  MOPPE_CHECK (std::isfinite (seconds_value (bad_trouble.strain)));
+
+  game::MachineBody zero_mass;
+  zero_mass.mass = 0.0f * u::kg;
+  const game::HaulForce hf =
+    game::haul_force (game::Haul {},
+                      zero_mass,
+                      position (Vec3 (3.0f, 0.0f, 0.0f)),
+                      velocity (Vec3 ()));
+  MOPPE_CHECK_NEAR (newtons_value (hf.pull.magnitude ()), 0.0f, 0.0f);
 }
