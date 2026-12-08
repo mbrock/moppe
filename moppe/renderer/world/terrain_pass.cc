@@ -51,7 +51,7 @@ namespace moppe::nhal::world {
         };
         span = base * (1.0f + growth[level] * (macro - 1.0f));
       }
-      return std::min (span, period_min * 0.48f);
+      return std::max (1e-3f, std::min (span, period_min * 0.48f));
     }
     constexpr std::array<std::array<int, 2>, 5> cache_level_slots { {
       { 0, 0 },
@@ -180,6 +180,12 @@ namespace moppe::nhal::world {
   TerrainPass::set_terrain (const render::TerrainParams& params,
                             std::span<const terrain::SurfaceElevation> heights,
                             std::span<const terrain::TerrainNormal> normals) {
+    if (params.width <= 0 || params.height <= 0 ||
+        heights.size () <
+          std::size_t (params.width) * std::size_t (params.height) ||
+        normals.size () <
+          std::size_t (params.width) * std::size_t (params.height))
+      return;
     Device& device = m_frame.device ();
     m_params = params;
     m_snow_window = {};
@@ -337,7 +343,9 @@ namespace moppe::nhal::world {
                                      meters_t depth,
                                      int side,
                                      std::span<const std::uint8_t> pixels) {
-    if (pixels.empty ()) {
+    if (pixels.empty () || side <= 0 ||
+        pixels.size () < std::size_t (side) * std::size_t (side) ||
+        !std::isfinite (meters_value (span)) || span <= 0.0f * u::m) {
       m_snow_window = {};
       return;
     }
@@ -417,7 +425,7 @@ namespace moppe::nhal::world {
     int slot_z,
     int tile_side,
     std::span<const terrain::SurfaceElevation> heights) {
-    if (tile_side <= 0 ||
+    if (slot_x < 0 || slot_z < 0 || tile_side <= 0 ||
         heights.size () < std::size_t (tile_side) * std::size_t (tile_side))
       return;
     static_assert (sizeof (terrain::SurfaceElevation) == sizeof (float));
@@ -608,7 +616,7 @@ namespace moppe::nhal::world {
     m_frame.pause_dynamic_resolution ();
     Device& device = m_frame.device ();
     const auto& p = m_params;
-    const float r_start = std::max (p.scale[0], p.scale[2]);
+    const float r_start = std::max ({ 1e-3f, p.scale[0], p.scale[2] });
     const float period_min =
       std::min (float (p.width) * p.scale[0], float (p.height) * p.scale[2]);
     const float r_end = std::max (r_start * 2.0f, 0.42f * period_min);
@@ -649,6 +657,8 @@ namespace moppe::nhal::world {
     }
 
     const Vec3 camera = position_value (m_frame.params ().camera_pos);
+    if (!std::isfinite (camera[0]) || !std::isfinite (camera[2]))
+      return;
     const auto& p = m_params;
     const float period_x = float (p.width) * p.scale[0];
     const float period_z = float (p.height) * p.scale[2];
@@ -888,7 +898,7 @@ namespace moppe::nhal::world {
                                   int count,
                                   const TerrainStandInfo& stand,
                                   const TerrainWaterInfo& water) {
-    if (!m_have || count <= 0)
+    if (!m_have || !chunks || count <= 0)
       return;
     m_frame.open_scene ();
     Device& device = m_frame.device ();
@@ -994,6 +1004,10 @@ namespace moppe::nhal::world {
     const float chunk_width = chunk_cells * t.scale[0];
     const float chunk_depth = chunk_cells * t.scale[2];
     const float reach = cascade.radius.numerical_value_in (u::m);
+    if (!m_have || chunks_x <= 0 || chunks_z <= 0 || chunk_width <= 0.0f ||
+        chunk_depth <= 0.0f || !std::isfinite (focus[0]) ||
+        !std::isfinite (focus[2]) || !std::isfinite (reach) || reach < 0.0f)
+      return;
     const float draw_reach =
       reach + 0.5f * std::hypot (chunk_width, chunk_depth);
     const int centre_x = int (std::floor (focus[0] / chunk_width));
@@ -1119,6 +1133,8 @@ namespace moppe::nhal::world {
     // Well inside where the finest level begins to morph away.
     const float reach = meters_value (ribbon_reach (t.scale[0] * u::m));
     const Vec3 camera = position_value (m_frame.params ().camera_pos);
+    if (!std::isfinite (camera[0]) || !std::isfinite (camera[2]))
+      return;
     const float cell_x = period_x / float (bx_count);
     const float cell_z = period_z / float (bz_count);
     const float cam_x =

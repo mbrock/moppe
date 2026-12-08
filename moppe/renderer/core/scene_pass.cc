@@ -466,14 +466,16 @@ namespace moppe::nhal::core {
       // drops of it, up to a downpour at 2.5.
       const std::uint32_t drops =
         std::uint32_t (7000.0f * std::clamp (rain, 0.0f, 2.5f));
-      Device& device = m_frame.device ();
-      device.set_pipeline (m_rain);
-      device.set_buffer (0, m_frame.frame_block ());
-      shaders::rain::Weather weather {};
-      weather.set_rain (std::clamp (rain, 0.0f, 1.0f) * proportion[one],
-                        float (drops));
-      device.set_uniforms (1, weather);
-      device.draw (6, drops);
+      if (drops > 0) {
+        Device& device = m_frame.device ();
+        device.set_pipeline (m_rain);
+        device.set_buffer (0, m_frame.frame_block ());
+        shaders::rain::Weather weather {};
+        weather.set_rain (std::clamp (rain, 0.0f, 1.0f) * proportion[one],
+                          float (drops));
+        device.set_uniforms (1, weather);
+        device.draw (6, drops);
+      }
     }
   }
 
@@ -517,7 +519,8 @@ namespace moppe::nhal::core {
       for (const render::TextList::Run& run : text.runs ()) {
         const auto* glyphs =
           static_cast<const NhalGlyphSet*> (run.glyphs.get ());
-        if (!glyphs || !run.count)
+        if (!glyphs || !run.count || run.first > quads.size () ||
+            run.count > quads.size () - run.first)
           continue;
         device.set_buffer (
           1, device.upload (std::span (quads).subspan (run.first, run.count)));
@@ -578,9 +581,11 @@ namespace moppe::nhal::core {
     if (!list.empty ()) {
       device.set_pipeline (m_hud);
       device.set_uniforms (0, hud);
-      const Transient vertices = device.upload (std::span (list.vertices ()));
+      const auto& verts = list.vertices ();
+      const Transient vertices = device.upload (std::span (verts));
       for (const render::DrawList::Run& run : list.runs ()) {
-        if (!run.count)
+        if (!run.count || run.first > verts.size () ||
+            run.count > verts.size () - run.first)
           continue;
         const std::uint32_t first =
           m_frame.first_vertex_counts () ? run.first : 0;
@@ -599,7 +604,8 @@ namespace moppe::nhal::core {
       for (const render::TextList::Run& run : m_hud_text.runs ()) {
         const auto* glyphs =
           static_cast<const NhalGlyphSet*> (run.glyphs.get ());
-        if (!glyphs || !run.count)
+        if (!glyphs || !run.count || run.first > quads.size () ||
+            run.count > quads.size () - run.first)
           continue;
         // Each run's quads in a slice of their own: Direct3D's instance
         // index does not count from a draw's first instance.
@@ -699,6 +705,9 @@ namespace moppe::nhal::core {
     draw.normal_x[3] = streamed_before ? 1.0f : 0.0f;
     draw.normal_y[3] = !mesh || mesh->wind ? 1.0f : 0.0f;
     const Transient block = device.allocate (sizeof draw);
+    if (!block.data || (mesh && (!mesh->vertices || !mesh->indices)) ||
+        (!mesh && !streamed.data))
+      return;
     std::memcpy (block.data, &draw, sizeof draw);
 
     render::DrawState current;

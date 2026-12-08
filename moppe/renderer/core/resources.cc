@@ -84,6 +84,8 @@ namespace moppe::nhal::core {
   render::TexturePtr create_texture (const std::shared_ptr<Device>& device,
                                      const render::TextureDesc& desc,
                                      const void* pixels) {
+    if (desc.width <= 0 || desc.height <= 0)
+      throw std::invalid_argument ("texture dimensions must be positive");
     auto texture = std::make_shared<NhalTexture> ();
     texture->device = device;
     texture->width = desc.width;
@@ -189,7 +191,8 @@ namespace moppe::nhal::core {
     placed->device = device;
     const auto& quads = text.quads ();
     for (const render::TextList::Run& run : text.runs ()) {
-      if (!run.glyphs || !run.count)
+      if (!run.glyphs || !run.count || run.first > quads.size () ||
+          run.count > quads.size () - run.first)
         continue;
       placed->runs.push_back (
         { run.glyphs,

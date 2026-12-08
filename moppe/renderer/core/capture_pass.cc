@@ -156,15 +156,18 @@ namespace moppe::nhal::core {
     std::uint32_t ox = 0, oy = 0;
     std::uint32_t w = capture.width, h = capture.height;
     if (region.width > 0 && region.height > 0 &&
-        region.x + region.width <= capture.width &&
-        region.y + region.height <= capture.height) {
+        std::uint64_t (region.x) + region.width <= capture.width &&
+        std::uint64_t (region.y) + region.height <= capture.height) {
       ox = region.x;
       oy = region.y;
       w = region.width;
       h = region.height;
     }
+    const std::size_t min_pixel_bytes =
+      format == Format::rgba16_float ? 6u : 3u;
     std::vector<std::uint8_t> rgb (std::size_t (w) * h * 3);
-    if (w == 0 || h == 0 || capture.pixels.empty () ||
+    if (w == 0 || h == 0 || pixel_bytes < min_pixel_bytes ||
+        capture.pixels.empty () ||
         capture.row_bytes < std::size_t (ox + w) * pixel_bytes ||
         capture.pixels.size () < std::size_t (oy + h - 1) * capture.row_bytes +
                                    std::size_t (ox + w) * pixel_bytes)
@@ -208,10 +211,10 @@ namespace moppe::nhal::core {
           // at (0, 0); others return the whole drawable and are cropped here.
           const bool cropped =
             capture.width == region.width && capture.height == region.height;
-          const bool can_crop = !cropped && region.width > 0 &&
-                                region.height > 0 &&
-                                region.x + region.width <= capture.width &&
-                                region.y + region.height <= capture.height;
+          const bool can_crop =
+            !cropped && region.width > 0 && region.height > 0 &&
+            std::uint64_t (region.x) + region.width <= capture.width &&
+            std::uint64_t (region.y) + region.height <= capture.height;
           const CaptureRegion slice = can_crop ? region : CaptureRegion {};
           const std::uint32_t out_w = can_crop ? region.width : capture.width;
           const std::uint32_t out_h = can_crop ? region.height : capture.height;

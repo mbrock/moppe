@@ -1463,7 +1463,7 @@ namespace moppe::nhal::world {
                                           bool shadow,
                                           std::size_t cascade) {
     ForestCullJob job {};
-    if (!m_count)
+    if (!m_count || !m_records || (shadow && cascade >= m_shadow_block.size ()))
       return job;
     Device& device = m_frame.device ();
     if (!m_pending_removals.empty () && m_records) {
@@ -1497,6 +1497,8 @@ namespace moppe::nhal::world {
     forest.mode = { shadow ? 1.0f + float (cascade) : 0.0f, 0, pixel, 0 };
     Transient& block = shadow ? m_shadow_block[cascade] : m_block;
     block = device.allocate (sizeof forest);
+    if (!block.data)
+      return job;
     std::memcpy (block.data, &forest, sizeof forest);
 
     constexpr std::uint32_t camera_arg_slots =
@@ -1594,7 +1596,7 @@ namespace moppe::nhal::world {
 
   void ForestPass::draw_forest (const TerrainPass& terrain,
                                 const TerrainWaterInfo& water) {
-    if (!m_count || !m_visible)
+    if (!m_count || !m_visible || !m_block.data || !m_indices || !m_arguments)
       return;
     m_frame.open_scene ();
     Device& device = m_frame.device ();
@@ -1706,6 +1708,8 @@ namespace moppe::nhal::world {
     Device& device = m_frame.device ();
     const TerrainStandInfo stand = stand_info ();
     const auto& t = terrain.params ();
+    if (t.width <= 0 || t.height <= 0)
+      return;
     const Vec3 eye = m_frame.scene_eye ();
     const auto& vu = m_frame.frame_values ().view_up;
     const float vu_len = std::max (
@@ -1865,7 +1869,9 @@ namespace moppe::nhal::world {
 
   void ForestPass::draw_shadow_cascade (std::size_t index,
                                         const Transient& caster_block) {
-    if (!m_count || !m_shadow_visible[index])
+    if (!m_count || index >= m_shadow_visible.size () ||
+        !m_shadow_visible[index] || !m_shadow_block[index].data ||
+        !m_shadow_arguments[index])
       return;
     Device& device = m_frame.device ();
     const bool far = index == render::LocalShadowParams::far;
@@ -1896,6 +1902,9 @@ namespace moppe::nhal::world {
     constexpr int side = 64;
     const Vec3 camera = position_value (m_frame.params ().camera_pos);
     const auto& t = terrain.params ();
+    if (t.scale[0] <= 0.0f || t.scale[2] <= 0.0f ||
+        !std::isfinite (camera[0]) || !std::isfinite (camera[2]))
+      return;
     shaders::leaves::Leaves leaves {};
     leaves.window = { std::floor (camera[0] / cell_metres) - side / 2,
                       std::floor (camera[2] / cell_metres) - side / 2,
