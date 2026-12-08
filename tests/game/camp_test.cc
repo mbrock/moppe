@@ -191,6 +191,8 @@ MOPPE_TEST (the_fire_catches_burns_and_dies) {
                light.red);
   camp.fire = false;
   camp.fire_time = play_time (30.0);
+  MOPPE_CHECK (fire_burn (camp, play_time (29.0)).numerical_value_in (one) ==
+               0.0f);
   MOPPE_CHECK (fire_burn (camp, play_time (30.5)).numerical_value_in (one) <
                1.0f);
   MOPPE_CHECK (fire_burn (camp, play_time (32.0)).numerical_value_in (one) ==

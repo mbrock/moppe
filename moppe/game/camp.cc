@@ -314,10 +314,15 @@ namespace moppe::game {
                        meters_t half_width,
                        DisplayColor colour,
                        proportion_t alpha) {
-      const direction_t view = direction_of (displacement_t (camera - centre));
+      const displacement_t to_cam = camera - centre;
+      if (dot_m2 (to_cam, to_cam) < 1e-8f * u::m2)
+        return;
+      const direction_t view = unit_of (to_cam);
       const auto level = cross (axis, view);
+      const direction_t fallback =
+        std::fabs (direction_value (view)[0]) < 0.9f ? east : north;
       const direction_t side = length2 (level.numerical_value_in (one)) < 1e-8f
-                                 ? unit_of (cross (east, view))
+                                 ? unit_of (cross (fallback, view))
                                  : unit_of (level);
       const direction_t up = quantity_cast<direction> (cross (view, side));
       const proportion_t end_on =
@@ -552,29 +557,37 @@ namespace moppe::game {
     const DisplayColor canvas (0.70f, 0.27f, 0.16f);
     const DisplayColor stripe (0.88f, 0.80f, 0.62f);
     const DisplayColor hem (0.46f, 0.17f, 0.11f);
-    const auto at = [&] (int i, int j) {
-      return s.cloth (static_cast<float> (i) / along * proportion[one],
-                      (2.0f * j / across - 1.0f) * span_coordinate[one]);
-    };
-    const auto normal_at = [&] (int i, int j) {
-      const displacement_t du =
-        at (std::min (i + 1, along), j) - at (std::max (i - 1, 0), j);
-      const displacement_t dv =
-        at (i, std::min (j + 1, across)) - at (i, std::max (j - 1, 0));
-      const auto square = cross (du, dv);
-      if (length2 (square.numerical_value_in (u::m2)) < 1e-10f)
-        return s.up;
-      const direction_t n = unit_of (square);
-      return dot (n, s.up).numerical_value_in (one) < 0.0f ? -n : n;
-    };
+    position_t grid[along + 1][across + 1];
+    for (int i = 0; i <= along; ++i) {
+      const proportion_t u = static_cast<float> (i) / along * proportion[one];
+      for (int j = 0; j <= across; ++j)
+        grid[i][j] =
+          s.cloth (u, (2.0f * j / across - 1.0f) * span_coordinate[one]);
+    }
+    direction_t normals[along + 1][across + 1];
+    for (int i = 0; i <= along; ++i)
+      for (int j = 0; j <= across; ++j) {
+        const displacement_t du =
+          grid[std::min (i + 1, along)][j] - grid[std::max (i - 1, 0)][j];
+        const displacement_t dv =
+          grid[i][std::min (j + 1, across)] - grid[i][std::max (j - 1, 0)];
+        const auto square = cross (du, dv);
+        if (length2 (square.numerical_value_in (u::m2)) < 1e-10f) {
+          normals[i][j] = s.up;
+        } else {
+          const direction_t n = unit_of (square);
+          normals[i][j] =
+            dot (n, s.up).numerical_value_in (one) < 0.0f ? -n : n;
+        }
+      }
     for (int j = 0; j < across; ++j) {
       dl.color (j == 0 || j == across - 1   ? hem
                 : j == 2 || j == across - 3 ? stripe
                                             : canvas);
       for (int i = 0; i < along; ++i) {
         const auto put = [&] (int a, int b) {
-          dl.normal (normal_at (a, b));
-          dl.vertex (at (a, b));
+          dl.normal (normals[a][b]);
+          dl.vertex (grid[a][b]);
         };
         put (i, j);
         put (i + 1, j);
@@ -599,13 +612,13 @@ namespace moppe::game {
     for (int end = 0; end < 2; ++end) {
       constexpr int sides = 14;
       const meters_t radius = site.girth[end] + 0.008f * u::m;
+      const position_t low =
+        site.strap[end] - shift (moppe::along (world_up, 0.03f * u::m));
+      const position_t high =
+        site.strap[end] + shift (moppe::along (world_up, 0.03f * u::m));
       for (int i = 0; i < sides; ++i) {
         const direction_t n0 = compass (tau * i / sides);
         const direction_t n1 = compass (tau * (i + 1) / sides);
-        const position_t low =
-          site.strap[end] - shift (moppe::along (world_up, 0.03f * u::m));
-        const position_t high =
-          site.strap[end] + shift (moppe::along (world_up, 0.03f * u::m));
         const auto put = [&] (const position_t& p, const direction_t& n) {
           dl.normal (n);
           dl.vertex (p + shift (n * radius));
@@ -699,8 +712,9 @@ namespace moppe::game {
     if (camp.fire)
       return 0.12f * proportion[one] +
              0.88f * band (0.0f * u::s, catching, since);
-    return since < dying ? whole - band (0.0f * u::s, dying, since)
-                         : 0.0f * proportion[one];
+    return since >= seconds_t {} && since < dying
+             ? whole - band (0.0f * u::s, dying, since)
+             : 0.0f * proportion[one];
   }
 
   position_t fire_light_position (const Camp& camp) {
@@ -1126,19 +1140,22 @@ namespace moppe::game {
     const proportion_t shade = 0.08f * proportion[one] + 0.5f * daylight;
     constexpr int puffs = 22;
     for (int i = 0; i < puffs; ++i) {
-      const proportion_t t =
+      const proportion_t raw_phase =
         std::fmod (clock * 0.012f + (i + 0.5f) / puffs, 1.0f) * proportion[one];
+      const proportion_t t =
+        raw_phase < 0.0f * proportion[one] ? raw_phase + whole : raw_phase;
       const float tv = t.numerical_value_in (one);
       const meters_t rise = 2.0f * u::m + as_length (170.0f * u::m * t);
-      // Each puff wanders off the column's line by its own swing, a way
-      // of less than unit length.
-      const direction_t wander = unit_direction (
-        Vec3 (std::sin (i * 2.3f + clock * 0.1f), 0.0f, std::cos (i * 1.7f)));
+      // Each puff wanders off the column's line by its own swing.
+      const meters_t sway = as_length (2.0f * t * rise * 0.05f);
+      const displacement_t wander =
+        along (east, sway * std::sin (i * 2.3f + clock * 0.1f)) +
+        along (north, sway * std::cos (i * 1.7f));
       const position_t middle =
         hearth + up_by (rise) +
         shift (along (
           wind, as_length (rise * (0.25f * proportion[one] + 0.9f * t)))) +
-        shift (along (wander, as_length (2.0f * t * rise * 0.05f)));
+        shift (wander);
       const meters_t size = 1.0f * u::m + 22.0f * u::m * std::sqrt (tv);
       const proportion_t alpha =
         as_share (burn * (0.1f * proportion[one] + 0.4f * daylight) *

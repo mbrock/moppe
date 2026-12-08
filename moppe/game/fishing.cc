@@ -661,11 +661,17 @@ namespace moppe::game {
                   quantity<doneness[one], float> cooked) {
     using namespace fishing_parts;
     const Look look = look_of (fish.kind);
-    const direction_t ahead = unit_or (along_way, north);
-    const direction_t back = unit_or (square_off (back_way, ahead), world_up);
-    const direction_t side = unit_of (cross (ahead, back));
     const scale_factor_t size_scale =
       quantity_cast<scale_factor> (fish_drawn * scale_q);
+    if (fish.length <= 0.0f * u::m || size_scale <= 0.0f * scale_factor[one])
+      return;
+    const direction_t ahead = unit_or (along_way, north);
+    const direction_t back_fallback =
+      std::fabs (direction_value (ahead)[1]) < 0.9f ? world_up : east;
+    const direction_t back =
+      unit_or (square_off (back_way, ahead),
+               unit_of (square_off (back_fallback, ahead)));
+    const direction_t side = unit_of (cross (ahead, back));
     const meters_t body =
       fish.length * size_scale.numerical_value_in (one) * 0.84f;
     const meters_t depth = fish.length * size_scale.numerical_value_in (one) *
@@ -674,21 +680,20 @@ namespace moppe::game {
 
     // The spine, wriggling more toward the tail.
     const auto spine = [&] (proportion_t u) {
-      const float uv = u.numerical_value_in (one);
-      return mouth + shift (along (ahead, body * uv)) +
+      return mouth + shift (along (ahead, body * u.numerical_value_in (one))) +
              shift (along (side,
                            0.10f * body * wriggle_q.numerical_value_in (one) *
-                             std::pow (uv, 1.6f)));
+                             std::pow (u.numerical_value_in (one), 1.6f)));
     };
     // Its section's half height and half width, blunt at the nose and
     // narrowing to the tail's root.
     const auto girth = [&] (proportion_t u) {
-      const float uv = u.numerical_value_in (one);
-      const scale_factor_t swell = (std::sqrt (std::max (uv, 0.0f)) *
-                                    std::pow (1.0f - uv, 0.6f) / 0.469f) *
-                                   scale_factor[one];
-      return (0.14f +
-              0.86f * swell.numerical_value_in (one) * (1.0f - 0.1f * uv)) *
+      const scale_factor_t swell =
+        (std::sqrt (std::max (u.numerical_value_in (one), 0.0f)) *
+         std::pow (1.0f - u.numerical_value_in (one), 0.6f) / 0.469f) *
+        scale_factor[one];
+      return (0.14f + 0.86f * swell.numerical_value_in (one) *
+                        (1.0f - 0.1f * u.numerical_value_in (one))) *
              scale_factor[one];
     };
     constexpr int rings = 10;
@@ -696,7 +701,6 @@ namespace moppe::game {
     const auto colour_at = [&] (proportion_t u,
                                 radians_t a,
                                 const direction_t& n) {
-      const float uv = u.numerical_value_in (one);
       const scale_factor_t upness =
         dot (n, back).numerical_value_in (one) * scale_factor[one];
       const proportion_t back_mix =
@@ -706,13 +710,15 @@ namespace moppe::game {
                      look.back,
                      back_mix.numerical_value_in (one) * blend_weight[one]);
       if (look.bars && upness > -0.2f * scale_factor[one] &&
-          libm::sin (uv * pi * 11.0f) > 0.45f && uv > 0.15f && uv < 0.9f)
+          libm::sin (u.numerical_value_in (one) * pi * 11.0f) > 0.45f &&
+          u > 0.15f * proportion[one] && u < 0.9f * proportion[one])
         c = mix_display (
           c, DisplayColor (0.08f, 0.10f, 0.05f), 0.6f * blend_weight[one]);
-      if ((look.spots || look.pale_spots) && uv > 0.12f &&
+      if ((look.spots || look.pale_spots) && u > 0.12f * proportion[one] &&
           upness > -0.3f * scale_factor[one]) {
         const auto cell =
-          static_cast<std::uint32_t> (uv * 23.0f) * 31U +
+          static_cast<std::uint32_t> (u.numerical_value_in (one) * 23.0f) *
+            31U +
           static_cast<std::uint32_t> (radians_value ((a + pi) * 3.0f));
         if (hash_lane (fish.seed + cell, 7) < 0.28f)
           c = mix_display (c,
@@ -722,51 +728,57 @@ namespace moppe::game {
       }
       return cook (c, cooked);
     };
-    const auto ring_point = [&] (proportion_t u,
-                                 radians_t a,
-                                 direction_t& normal) {
-      const scale_factor_t g = girth (u);
-      const scale_factor_t c = libm::cos (a) * scale_factor[one];
-      const scale_factor_t s = libm::sin (a) * scale_factor[one];
-      normal =
-        unit_or (side * (c.numerical_value_in (one) / meters_value (width)) +
-                   back * (s.numerical_value_in (one) / meters_value (depth)) -
-                   ahead * (0.6f * (0.5f - u.numerical_value_in (one))),
-                 back);
-      return spine (u) +
-             shift (along (side,
-                           c.numerical_value_in (one) * width *
-                             g.numerical_value_in (one))) +
-             shift (along (back,
-                           s.numerical_value_in (one) * depth *
-                             g.numerical_value_in (one)));
-    };
+    proportion_t ring_u[rings + 1];
+    position_t ring_center[rings + 1];
+    scale_factor_t ring_girth[rings + 1];
+    for (int r = 0; r <= rings; ++r) {
+      ring_u[r] = static_cast<float> (r) / rings * proportion[one];
+      ring_center[r] = spine (ring_u[r]);
+      ring_girth[r] = girth (ring_u[r]);
+    }
+    radians_t side_angle[sides + 1];
+    scale_factor_t side_cos[sides + 1];
+    scale_factor_t side_sin[sides + 1];
+    for (int s = 0; s <= sides; ++s) {
+      side_angle[s] = tau * s / sides;
+      side_cos[s] = libm::cos (side_angle[s]) * scale_factor[one];
+      side_sin[s] = libm::sin (side_angle[s]) * scale_factor[one];
+    }
+    position_t ring_pos[rings + 1][sides + 1];
+    direction_t ring_norm[rings + 1][sides + 1];
+    for (int r = 0; r <= rings; ++r) {
+      const proportion_t u = ring_u[r];
+      const scale_factor_t g = ring_girth[r];
+      for (int s = 0; s <= sides; ++s) {
+        const scale_factor_t c = side_cos[s];
+        const scale_factor_t sn = side_sin[s];
+        ring_norm[r][s] = unit_or (
+          side * (c.numerical_value_in (one) / meters_value (width)) +
+            back * (sn.numerical_value_in (one) / meters_value (depth)) -
+            ahead * (0.6f * (0.5f - u.numerical_value_in (one))),
+          back);
+        ring_pos[r][s] = ring_center[r] +
+                         shift (along (side,
+                                       c.numerical_value_in (one) * width *
+                                         g.numerical_value_in (one))) +
+                         shift (along (back,
+                                       sn.numerical_value_in (one) * depth *
+                                         g.numerical_value_in (one)));
+      }
+    }
     for (int r = 0; r < rings; ++r) {
-      const proportion_t u0 = static_cast<float> (r) / rings * proportion[one];
-      const proportion_t u1 =
-        static_cast<float> (r + 1) / rings * proportion[one];
       for (int s = 0; s < sides; ++s) {
-        const radians_t a0 = tau * s / sides;
-        const radians_t a1 = tau * (s + 1) / sides;
-        direction_t n00, n01, n10, n11;
-        const position_t p00 = ring_point (u0, a0, n00);
-        const position_t p01 = ring_point (u0, a1, n01);
-        const position_t p10 = ring_point (u1, a0, n10);
-        const position_t p11 = ring_point (u1, a1, n11);
-        const auto put = [&] (const position_t& p,
-                              const direction_t& n,
-                              proportion_t u,
-                              radians_t a) {
-          dl.color (colour_at (u, a, n));
-          dl.normal (n);
-          dl.vertex (p);
+        const auto put = [&] (int rr, int ss) {
+          dl.color (colour_at (ring_u[rr], side_angle[ss], ring_norm[rr][ss]));
+          dl.normal (ring_norm[rr][ss]);
+          dl.vertex (ring_pos[rr][ss]);
         };
-        put (p00, n00, u0, a0);
-        put (p10, n10, u1, a0);
-        put (p11, n11, u1, a1);
-        put (p00, n00, u0, a0);
-        put (p11, n11, u1, a1);
-        put (p01, n01, u0, a1);
+        put (r, s);
+        put (r + 1, s);
+        put (r + 1, s + 1);
+        put (r, s);
+        put (r + 1, s + 1);
+        put (r, s + 1);
       }
     }
     // The tail, forked, and the fins on the back.
@@ -815,12 +827,12 @@ namespace moppe::game {
     // An eye each side.
     dl.color (0.04f, 0.04f, 0.04f);
     for (const int hand : { 1, -1 }) {
-      const float sign = static_cast<float> (hand);
+      const scale_factor_t sign = static_cast<float> (hand) * scale_factor[one];
       const position_t eye = spine (0.09f * proportion[one]) +
-                             shift (along (side, sign * width * 0.75f)) +
+                             aside (side, width, 0.75f * sign) +
                              shift (along (back, 0.22f * depth));
       const meters_t e = 0.10f * depth + 0.004f * u::m;
-      dl.normal (side * sign);
+      dl.normal (side * sign.numerical_value_in (one));
       dl.vertex (eye + shift (along (back, e)));
       dl.vertex (eye + shift (along (ahead, e)));
       dl.vertex (eye - shift (along (back, e)));

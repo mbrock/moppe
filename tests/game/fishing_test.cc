@@ -1,5 +1,7 @@
 #include <moppe/game/fishing.hh>
 
+#include <cmath>
+
 #include <tests/test.hh>
 
 using namespace moppe;
@@ -83,4 +85,26 @@ MOPPE_TEST (a_fish_not_struck_gets_away) {
              play_time (take + 2.0 + seconds_value (wind_seconds) + 0.1),
              false);
   MOPPE_CHECK (!line_out (fishing.line));
+}
+
+MOPPE_TEST (hanging_vertical_fish_draws_finite_geometry) {
+  const Fish fish = fish_for (Waters::running, false, 7);
+  render::DrawList dl;
+  dl.begin (render::Prim::Triangles);
+  draw_fish (dl,
+             fish,
+             position (Vec3 (0, 2, 0)),
+             unit_direction (Vec3 (0, -1, 0)),
+             unit_direction (Vec3 (0, 1, 0)),
+             1.0f * scale_factor[one],
+             0.0f * wriggle[one]);
+  dl.end ();
+  MOPPE_CHECK (!dl.vertices ().empty ());
+  for (const render::Vertex& v : dl.vertices ()) {
+    MOPPE_CHECK (std::isfinite (v.px) && std::isfinite (v.py) &&
+                 std::isfinite (v.pz));
+    MOPPE_CHECK (std::isfinite (v.nx) && std::isfinite (v.ny) &&
+                 std::isfinite (v.nz));
+    MOPPE_CHECK (v.nx * v.nx + v.ny * v.ny + v.nz * v.nz > 0.5f);
+  }
 }

@@ -42,12 +42,12 @@
       "escapes": 76
     },
     "Game logic": {
-      "share": 96.3,
+      "share": 96.4,
       "files": 79,
-      "typed": 4353,
-      "raw_float": 58,
+      "typed": 4345,
+      "raw_float": 54,
       "raw_vector": 109,
-      "escapes": 1955
+      "escapes": 1961
     },
     "HUD & map": {
       "share": 88.8,
@@ -60,10 +60,10 @@
     "Places & camp": {
       "share": 97.1,
       "files": 14,
-      "typed": 1031,
+      "typed": 1038,
       "raw_float": 20,
       "raw_vector": 11,
-      "escapes": 302
+      "escapes": 303
     },
     "Platform game interface": {
       "share": 89.7,
@@ -111,7 +111,7 @@
       "typed": 1214,
       "raw_float": 864,
       "raw_vector": 204,
-      "escapes": 1734
+      "escapes": 1735
     },
     "Vehicles & on-foot body": {
       "share": 88.6,
