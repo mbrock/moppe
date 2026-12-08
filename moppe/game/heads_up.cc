@@ -1864,7 +1864,8 @@ namespace moppe::game {
     dl.state (st);
     dl.lit (false);
     dl.fogged (false);
-    draw_map_structures (dl, *view, &m_map_structures, w.world.roads ());
+    draw_map_structures (
+      dl, *view, &m_map_structures, w.world.roads (), &w.world.route_graph ());
     map.draw_overlay (dl,
                       text,
                       hud.font (),

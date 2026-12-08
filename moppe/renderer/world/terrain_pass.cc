@@ -1144,8 +1144,8 @@ namespace moppe::nhal::world {
           m_ribbon_seen[s] = stamp;
           const auto& [ax, az, bx_end, bz_end] = m_road_segments[stride * s];
           const float kind = m_road_segments[stride * s + 1][3];
-          // Footpaths are worn, not built; a bridge's deck is a mesh.
-          if (kind == 1.0f || kind == 2.0f)
+          // Footpaths and faint paths are worn, not built; a bridge's deck is a mesh.
+          if (kind == 1.0f || kind == 2.0f || kind == 5.0f)
             continue;
           const float mx = 0.5f * (ax + bx_end);
           const float mz = 0.5f * (az + bz_end);

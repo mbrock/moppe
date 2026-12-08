@@ -413,8 +413,9 @@ namespace moppe::game {
       terrain::TrailNetwork trails =
         analyze_world_trails (surface, recipe, &build_cache);
       log_memory_phase ("gen.trails");
+      terrain::RouteGraph route_graph;
       auto [roads, use] =
-        form_world_roads (surface, recipe, trails, &build_cache);
+        form_world_roads (surface, recipe, trails, &build_cache, &route_graph);
       log_memory_phase ("gen.roads");
       Hydrology hydrology = analyze_hydrology (
         surface,
@@ -437,9 +438,26 @@ namespace moppe::game {
         spatial::get<terrain::surface_elevation> (surface),
         spatial::get<terrain::surface_elevation> (water),
         roads);
+      if (route_graph.places.empty ()) {
+        const auto& [flood_f, lakes_c, drainage_g, rivers_n] = hydrology;
+        route_graph = terrain::enrich_convivial_route_graph (
+          surface.domain (),
+          spatial::get<terrain::surface_elevation> (surface),
+          flood_f,
+          drainage_g,
+          rivers_n,
+          { .forest_cover = spatial::get<map::forest_cover> (readings),
+            .mire = spatial::get<map::sphagnum_abundance> (readings),
+            .wetness = spatial::get<terrain::soil_wetness> (readings) },
+          roads,
+          terrain::visible_river_minimum_area (),
+          terrain::surface_elevation_point (recipe.water_datum ()),
+          recipe.seed ().value ^ 0x5d1c0a7bU);
+      }
       state.report ("Reading the ground's history",
                     "Burning, grazing, and letting the forest back in");
-      disturb_surface (surface, recipe, water, roads, readings, &build_cache);
+      disturb_surface (
+        surface, recipe, water, roads, readings, &build_cache, &route_graph);
       log_memory_phase ("gen.disturb_surface");
 
       ForestPlan forest;
@@ -464,7 +482,8 @@ namespace moppe::game {
                                           std::move (trails),
                                           std::move (readings),
                                           std::move (roads),
-                                          std::move (forest));
+                                          std::move (forest),
+                                          std::move (route_graph));
       world->set_evolution_backend (backend);
       if (!world_cache.empty ()) {
         state.report ("Saving the finished world",

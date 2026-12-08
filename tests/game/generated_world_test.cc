@@ -1,5 +1,6 @@
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/world_cache.hh>
+#include <moppe/terrain/river.hh>
 
 #include <tests/test.hh>
 
@@ -60,6 +61,20 @@ namespace {
       game::analyze_hydrology (surface, recipe, progress);
     auto [water, readings] =
       game::analyze_surface (surface, recipe, hydrology, use);
+    const auto& [flood_f, lakes_c, drainage_g, rivers_n] = hydrology;
+    terrain::RouteGraph route_graph = terrain::enrich_convivial_route_graph (
+      surface.domain (),
+      spatial::get<terrain::surface_elevation> (surface),
+      flood_f,
+      drainage_g,
+      rivers_n,
+      { .forest_cover = spatial::get<map::forest_cover> (readings),
+        .mire = spatial::get<map::sphagnum_abundance> (readings),
+        .wetness = spatial::get<terrain::soil_wetness> (readings) },
+      roads,
+      terrain::visible_river_minimum_area (),
+      terrain::surface_elevation_point (recipe.water_datum ()),
+      recipe.seed ().value ^ 0x5d1c0a7bU);
     game::ForestPlan forest = game::plan_global_forest (
       surface, readings, water, recipe.seed ().value ^ 0xa34c91e5U);
     return std::make_unique<game::GeneratedWorld> (params,
@@ -70,7 +85,8 @@ namespace {
                                                    std::move (trails),
                                                    std::move (readings),
                                                    std::move (roads),
-                                                   std::move (forest));
+                                                   std::move (forest),
+                                                   std::move (route_graph));
   }
 }
 
@@ -179,6 +195,11 @@ MOPPE_TEST (finished_world_cache_round_trips_every_owned_artifact) {
   MOPPE_CHECK (restored->water_surface ().size () ==
                written->water_surface ().size ());
   MOPPE_CHECK (restored->roads () == written->roads ());
+  MOPPE_CHECK (restored->route_graph ().places.size () ==
+               written->route_graph ().places.size ());
+  MOPPE_CHECK (restored->route_graph ().ways.size () ==
+               written->route_graph ().ways.size ());
+  MOPPE_CHECK (std::filesystem::is_regular_file (cache / "route-graph.bin"));
   MOPPE_CHECK (restored->forest ().period == written->forest ().period);
   MOPPE_CHECK (restored->forest ().sites.size () ==
                written->forest ().sites.size ());

@@ -87,7 +87,8 @@ namespace moppe::game {
                                         const map::SurfaceReadings& readings,
                                         const terrain::WaterSheets& water,
                                         const terrain::RoadNetwork& roads,
-                                        std::uint32_t seed) {
+                                        std::uint32_t seed,
+                                        const terrain::RouteGraph* route_graph) {
     MOPPE_PROFILE_ZONE ("game::plan_disturbance");
     using spatial::get;
     const terrain::TerrainDomain& domain = geometry.domain ();
@@ -181,12 +182,12 @@ namespace moppe::game {
     // was lived in -- the gentle, dry ground most, never the bog -- and
     // the birch has been walking back in since it went quiet.
     std::size_t pastures = 0, kept = 0;
-    for (const terrain::RoadPlace& place : roads.places) {
-      const meters_t reach = place_kind (place.kind).pasture;
+    const auto open_pasture = [&] (plan_position_t at,
+                                   meters_t reach,
+                                   age_t abandoned) {
       if (reach <= 0.0f * u::m)
-        continue;
+        return;
       ++pastures;
-      const age_t abandoned = place.abandoned;
       const bool living = abandoned <= 0.0f * age[Julian_year];
       kept += living;
       const map::StandRecovery then = living ? 0.36f * map::stand_recovery[one]
@@ -194,9 +195,9 @@ namespace moppe::game {
       const map::GrazingPressure grazing =
         (living ? 0.85f : 0.0f) * map::grazing_pressure[one];
       const long cx =
-        std::lround ((x_of (place.at) / lattice.dx).numerical_value_in (one));
+        std::lround ((x_of (at) / lattice.dx).numerical_value_in (one));
       const long cz =
-        std::lround ((z_of (place.at) / lattice.dz).numerical_value_in (one));
+        std::lround ((z_of (at) / lattice.dz).numerical_value_in (one));
       const long rx = static_cast<long> (
         std::ceil ((1.4f * reach / lattice.dx).numerical_value_in (one)));
       const long rz = static_cast<long> (
@@ -223,6 +224,31 @@ namespace moppe::game {
             ledger.open (
               i, weight, then, grazing, 0.0f * map::burn_recency[one]);
         }
+    };
+    for (const terrain::RoadPlace& place : roads.places)
+      open_pasture (place.at, place_kind (place.kind).pasture, place.abandoned);
+    if (route_graph) {
+      for (const terrain::RoutePlace& place : route_graph->places) {
+        meters_t reach = 0.0f * u::m;
+        switch (place.kind) {
+        case terrain::PlaceKind::Village:
+          reach = 520.0f * u::m;
+          break;
+        case terrain::PlaceKind::Crossroads:
+          reach = 300.0f * u::m;
+          break;
+        case terrain::PlaceKind::Meadow:
+          reach = 240.0f * u::m;
+          break;
+        case terrain::PlaceKind::Garden:
+          reach = 85.0f * u::m;
+          break;
+        default:
+          break;
+        }
+        if (reach > 0.0f * u::m)
+          open_pasture (place.at, reach, place.abandoned);
+      }
     }
 
     // Verges. A road in use is kept clear its width and a little more,
@@ -230,14 +256,21 @@ namespace moppe::game {
     meters_t verge = 0.0f * u::m;
     for (const terrain::Road& road : roads.roads) {
       const bool cart = road.kind == terrain::Road::Kind::Road;
-      // A busier road is kept clear wider, but even a trunk road's verge
-      // is a strip beside it, not a clearing.
-      const meters_t half =
+      // A busier road is kept clear wider, scaled by tier when present.
+      meters_t half =
         cart ? std::min ((4.0f + 1.5f * cr::log2 (1.0f + static_cast<float> (
                                                            road.traffic))) *
                            u::m,
                          12.0f * u::m)
              : 2.5f * u::m;
+      if (road.tier == terrain::WayTier::Highway)
+        half = std::max (half, 9.5f * u::m);
+      else if (road.tier == terrain::WayTier::ForestTrack)
+        half = 4.2f * u::m;
+      else if (road.tier == terrain::WayTier::Trail)
+        half = 2.2f * u::m;
+      else if (road.tier == terrain::WayTier::FaintPath)
+        half = 1.2f * u::m;
       const meters_t edge = 1.7f * half;
       const age_t abandoned = road.abandoned;
       const bool living = abandoned <= 0.0f * age[Julian_year];

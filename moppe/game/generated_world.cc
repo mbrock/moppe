@@ -381,7 +381,8 @@ namespace moppe::game {
   form_world_roads (map::SurfaceGeometry& geometry,
                     const terrain::WorldRecipe& recipe,
                     const terrain::TrailNetwork& trails,
-                    SurfaceBuildCache* cache) {
+                    SurfaceBuildCache* cache,
+                    terrain::RouteGraph* out_route_graph) {
     MOPPE_PROFILE_ZONE ("game::form_world_roads");
     std::optional<terrain::FloodField> precomputed_flood;
     if (cache && cache->standing_water) {
@@ -405,18 +406,48 @@ namespace moppe::game {
                          lakes,
                          drainage,
                          cache != nullptr);
-      terrain::RoadNetwork planned = terrain::plan_roads (
-        geometry.domain (),
-        get<terrain::surface_elevation> (geometry),
-        standing_water,
-        drainage,
-        { .forest_cover = get<map::forest_cover> (cover),
-          .mire = get<map::sphagnum_abundance> (vegetation),
-          .wetness = get<terrain::soil_wetness> (moisture) },
-        terrain::visible_river_minimum_area (),
-        trails.plan.home_base,
-        terrain::surface_elevation_point (recipe.water_datum ()),
-        recipe.seed ().value ^ 0x5d1c0a7bU);
+      const terrain::RoadGround road_ground {
+        .forest_cover = get<map::forest_cover> (cover),
+        .mire = get<map::sphagnum_abundance> (vegetation),
+        .wetness = get<terrain::soil_wetness> (moisture),
+      };
+      terrain::RoadNetwork planned;
+      if (terrain::wants_convivial_route_graph (geometry.domain ())) {
+        const terrain::RiverNetwork no_rivers {};
+        terrain::RouteGraph graph = terrain::plan_route_graph (
+          geometry.domain (),
+          get<terrain::surface_elevation> (geometry),
+          standing_water,
+          drainage,
+          no_rivers,
+          road_ground,
+          terrain::visible_river_minimum_area (),
+          trails.plan.home_base,
+          terrain::surface_elevation_point (recipe.water_datum ()),
+          recipe.seed ().value ^ 0x5d1c0a7bU);
+        std::cerr << "moppe: route-graph: " << graph.places.size ()
+                  << " places (" << graph.report.macro_places << " macro, "
+                  << graph.report.meso_places << " meso, "
+                  << graph.report.micro_places << " micro; "
+                  << graph.report.emergent_places << " emergent), "
+                  << graph.ways.size () << " ways in "
+                  << graph.report.total_seconds.numerical_value_in (u::s)
+                  << " s" << std::endl;
+        planned = terrain::to_road_network (graph);
+        if (out_route_graph)
+          *out_route_graph = std::move (graph);
+      } else {
+        planned = terrain::plan_roads (
+          geometry.domain (),
+          get<terrain::surface_elevation> (geometry),
+          standing_water,
+          drainage,
+          road_ground,
+          terrain::visible_river_minimum_area (),
+          trails.plan.home_base,
+          terrain::surface_elevation_point (recipe.water_datum ()),
+          recipe.seed ().value ^ 0x5d1c0a7bU);
+      }
       if (cache) {
         saved_moisture = std::move (moisture);
         saved_habitat = std::move (habitat);
@@ -471,10 +502,16 @@ namespace moppe::game {
                         const terrain::WaterSheets& water,
                         const terrain::RoadNetwork& roads,
                         map::SurfaceReadings& readings,
-                        SurfaceBuildCache* cache) {
+                        SurfaceBuildCache* cache,
+                        const terrain::RouteGraph* route_graph) {
     MOPPE_PROFILE_ZONE ("game::disturb_surface");
-    map::DisturbanceMap disturbance = plan_disturbance (
-      geometry, readings, water, roads, recipe.seed ().value ^ 0x7d15ba7eU);
+    map::DisturbanceMap disturbance =
+      plan_disturbance (geometry,
+                        readings,
+                        water,
+                        roads,
+                        recipe.seed ().value ^ 0x7d15ba7eU,
+                        route_graph);
     if (cache && cache->vegetation_context) {
       map::apply_disturbed_vegetation (
         *cache->vegetation_context, disturbance, cover_seed (recipe), readings);
@@ -674,12 +711,14 @@ namespace moppe::game {
                                   terrain::TrailNetwork trails,
                                   map::SurfaceReadings readings,
                                   terrain::RoadNetwork roads,
-                                  ForestPlan forest)
+                                  ForestPlan forest,
+                                  terrain::RouteGraph route_graph)
       : m_params (bind_world_params (params, recipe)),
         m_recipe (std::move (recipe)), m_surface (std::move (surface)),
         m_build (BuildFields {
           std::move (hydrology), std::move (water), std::move (readings) }),
         m_trails (std::move (trails)), m_roads (std::move (roads)),
+        m_route_graph (std::move (route_graph)),
         m_road_surface (m_roads,
                         plan_extent (m_surface.domain ().period_x (),
                                      m_surface.domain ().period_z ())),

@@ -89,7 +89,10 @@ namespace moppe::game {
     // Version 46 bounds steep mountain road earthwork, lifts low-clearance
     // bridges to clear painted water, clamps unbanked running-water rims, and
     // assigns spillway currents across steep sluggish drops.
-    constexpr std::uint32_t CACHE_VERSION = 46;
+    // Version 47 persists WayTier on RoadNetwork ways and stores the RFC-016
+    // convivial RouteGraph (route-graph.bin) with 5 way tiers and 16 place
+    // kinds.
+    constexpr std::uint32_t CACHE_VERSION = 47;
     // A finished world is derived from its land, so a change to what land a
     // recipe makes (LAND_VERSION) retires the finished worlds made from the
     // old land as surely as a change to their own layout does.
@@ -736,6 +739,7 @@ namespace moppe::game {
       output.scalar (static_cast<std::uint64_t> (roads.roads.size ()));
       for (const terrain::Road& road : roads.roads) {
         output.scalar (static_cast<std::uint32_t> (road.kind));
+        output.scalar (static_cast<std::uint32_t> (road.tier));
         output.scalar (road.traffic);
         output.scalar (road.age);
         output.scalar (road.abandoned);
@@ -773,9 +777,11 @@ namespace moppe::game {
         return false;
       roads.roads.resize (static_cast<std::size_t> (count));
       for (terrain::Road& road : roads.roads) {
-        std::uint32_t kind = 0, loop = 0;
+        std::uint32_t kind = 0, tier = 0, loop = 0;
         if (!input.scalar (kind) ||
             kind > static_cast<std::uint32_t> (terrain::Road::Kind::Footpath) ||
+            !input.scalar (tier) ||
+            tier > static_cast<std::uint32_t> (terrain::WayTier::Count) ||
             !input.scalar (road.traffic) || !input.scalar (road.age) ||
             !input.scalar (road.abandoned) || !input.scalar (loop) ||
             loop > 1 || !input.vector (road.points, cells) ||
@@ -790,6 +796,7 @@ namespace moppe::game {
           if (bridge.first > bridge.last || bridge.last >= road.points.size ())
             return false;
         road.kind = static_cast<terrain::Road::Kind> (kind);
+        road.tier = static_cast<terrain::WayTier> (tier);
         road.loop = loop != 0;
       }
       if (!input.scalar (count) || count > cells)
@@ -803,6 +810,159 @@ namespace moppe::game {
         a = static_cast<std::size_t> (first);
         b = static_cast<std::size_t> (second);
       }
+      return true;
+    }
+
+    constexpr std::array<char, 8> ROUTE_GRAPH_MAGIC { 'M', 'O', 'P', 'R',
+                                                      'G', '0', '0', '1' };
+
+    void write_route_graph (const std::filesystem::path& path,
+                            const terrain::RouteGraph& graph) {
+      BinaryWriter out (path);
+      out.bytes (ROUTE_GRAPH_MAGIC.data (), ROUTE_GRAPH_MAGIC.size ());
+      out.scalar (plan_value (graph.period).x ());
+      out.scalar (plan_value (graph.period).z ());
+
+      out.scalar (static_cast<std::uint64_t> (graph.places.size ()));
+      for (const terrain::RoutePlace& p : graph.places) {
+        out.scalar (static_cast<std::uint8_t> (p.kind));
+        out.scalar (static_cast<std::uint8_t> (p.scale));
+        out.scalar (static_cast<std::uint8_t> (p.has_facing ? 1 : 0));
+        out.scalar (static_cast<std::uint8_t> (p.emergent ? 1 : 0));
+        out.scalar (p.at);
+        out.scalar (p.height);
+        out.scalar (plan_value (p.facing).x ());
+        out.scalar (plan_value (p.facing).z ());
+        out.scalar (p.attraction.numerical_value_in (mp_units::one));
+        out.scalar (p.regard.numerical_value_in (mp_units::one));
+        out.scalar (p.founded);
+        out.scalar (p.abandoned);
+        out.scalar (p.node);
+      }
+
+      out.scalar (static_cast<std::uint64_t> (graph.nodes.size ()));
+      for (const terrain::RouteNode& n : graph.nodes) {
+        out.scalar (static_cast<std::uint32_t> (n.kind));
+        out.scalar (n.at);
+        out.scalar (n.height);
+        out.scalar (n.place);
+      }
+
+      out.scalar (static_cast<std::uint64_t> (graph.ways.size ()));
+      for (const terrain::RouteWay& w : graph.ways) {
+        out.scalar (w.from);
+        out.scalar (w.to);
+        out.scalar (static_cast<std::uint8_t> (w.tier));
+        out.scalar (static_cast<std::uint8_t> (w.loop ? 1 : 0));
+        out.scalar (w.flux.numerical_value_in (mp_units::one));
+        out.scalar (w.age);
+        out.scalar (w.abandoned);
+        out.scalar (meters_value (w.length));
+        out.scalar (w.mean_grade.numerical_value_in (mp_units::one));
+        out.scalar (w.max_grade.numerical_value_in (mp_units::one));
+        out.scalar (w.half_rule_compliance.numerical_value_in (mp_units::one));
+        out.scalar (w.switchbacks);
+        out.vector<plan_position_t> (w.points);
+        out.vector<terrain::SurfaceElevation> (w.heights);
+      }
+
+      out.scalar (static_cast<std::uint64_t> (graph.sightlines.size ()));
+      for (const auto& [a, b] : graph.sightlines) {
+        out.scalar (a);
+        out.scalar (b);
+      }
+      out.finish ();
+    }
+
+    bool read_route_graph (const std::filesystem::path& path,
+                           terrain::RouteGraph& graph,
+                           std::size_t cells) {
+      BinaryReader in (path);
+      if (!in)
+        return false;
+      std::array<char, ROUTE_GRAPH_MAGIC.size ()> magic {};
+      if (!in.bytes (magic.data (), magic.size ()) ||
+          magic != ROUTE_GRAPH_MAGIC)
+        return false;
+      meters_t px {}, pz {};
+      if (!in.quantity (px, u::m) || !in.quantity (pz, u::m))
+        return false;
+      graph.period = plan_extent (px, pz);
+
+      std::uint64_t count = 0;
+      if (!in.scalar (count) || count > cells)
+        return false;
+      graph.places.resize (static_cast<std::size_t> (count));
+      for (terrain::RoutePlace& p : graph.places) {
+        std::uint8_t kind = 0, scale = 0, has_facing = 0, emergent = 0;
+        magnitude_t fx {}, fz {};
+        scale_factor_t att {}, reg {};
+        if (!in.scalar (kind) ||
+            kind >= static_cast<std::uint8_t> (terrain::PlaceKind::Count) ||
+            !in.scalar (scale) ||
+            scale > static_cast<std::uint8_t> (terrain::PlaceScale::Micro) ||
+            !in.scalar (has_facing) || has_facing > 1 ||
+            !in.scalar (emergent) || emergent > 1 || !in.scalar (p.at) ||
+            !in.scalar (p.height) || !in.quantity (fx, mp_units::one) ||
+            !in.quantity (fz, mp_units::one) ||
+            !in.quantity (att, scale_factor[mp_units::one]) ||
+            !in.quantity (reg, scale_factor[mp_units::one]) ||
+            !in.scalar (p.founded) || !in.scalar (p.abandoned) ||
+            !in.scalar (p.node))
+          return false;
+        p.kind = static_cast<terrain::PlaceKind> (kind);
+        p.scale = static_cast<terrain::PlaceScale> (scale);
+        p.has_facing = has_facing != 0;
+        p.emergent = emergent != 0;
+        p.facing = plan_unit_direction (Vec2 (fx.numerical_value_in (one),
+                                              fz.numerical_value_in (one)));
+        p.attraction = att;
+        p.regard = reg;
+      }
+
+      if (!in.scalar (count) || count > cells)
+        return false;
+      graph.nodes.resize (static_cast<std::size_t> (count));
+      for (terrain::RouteNode& n : graph.nodes) {
+        std::uint32_t kind = 0;
+        if (!in.scalar (kind) ||
+            kind > static_cast<std::uint32_t> (
+                     terrain::RouteNodeKind::Bridgehead) ||
+            !in.scalar (n.at) || !in.scalar (n.height) || !in.scalar (n.place))
+          return false;
+        n.kind = static_cast<terrain::RouteNodeKind> (kind);
+      }
+
+      if (!in.scalar (count) || count > cells)
+        return false;
+      graph.ways.resize (static_cast<std::size_t> (count));
+      for (terrain::RouteWay& w : graph.ways) {
+        std::uint8_t tier = 0, loop = 0;
+        if (!in.scalar (w.from) || !in.scalar (w.to) || !in.scalar (tier) ||
+            tier >= static_cast<std::uint8_t> (terrain::WayTier::Count) ||
+            !in.scalar (loop) || loop > 1 ||
+            !in.quantity (w.flux, scale_factor[mp_units::one]) ||
+            !in.scalar (w.age) || !in.scalar (w.abandoned) ||
+            !in.quantity (w.length, u::m) ||
+            !in.quantity (w.mean_grade, grade[mp_units::one]) ||
+            !in.quantity (w.max_grade, grade[mp_units::one]) ||
+            !in.quantity (w.half_rule_compliance, proportion[mp_units::one]) ||
+            !in.scalar (w.switchbacks) || !in.vector (w.points, cells) ||
+            !in.vector (w.heights, cells))
+          return false;
+        w.tier = static_cast<terrain::WayTier> (tier);
+        w.loop = loop != 0;
+      }
+
+      if (!in.scalar (count) || count > cells)
+        return false;
+      graph.sightlines.resize (static_cast<std::size_t> (count));
+      for (auto& [a, b] : graph.sightlines) {
+        if (!in.scalar (a) || !in.scalar (b) || a >= graph.places.size () ||
+            b >= graph.places.size ())
+          return false;
+      }
+      graph.rebuild_incidence ();
       return true;
     }
 
@@ -927,8 +1087,10 @@ namespace moppe::game {
     terrain::LakeCensus lakes;
     terrain::RiverNetwork rivers;
     terrain::RoadNetwork roads;
+    terrain::RouteGraph route_graph;
     bool topology_ok = false;
     bool roads_ok = false;
+    bool route_graph_ok = false;
 
     const auto read_drainage = [&] () {
       if (play_only)
@@ -964,6 +1126,14 @@ namespace moppe::game {
         read_trails (topology, trails, cells, play_only);
       if (topology_ok)
         roads_ok = read_roads (topology, roads, cells);
+    });
+    load_tasks.emplace_back ([&] {
+      const std::filesystem::path rg_path =
+        file_in (directory, "route-graph.bin");
+      if (std::filesystem::is_regular_file (rg_path))
+        route_graph_ok = read_route_graph (rg_path, route_graph, cells);
+      else
+        route_graph_ok = true;
     });
     const bool load_coarse_drainage =
       play_only && terrain::wants_fine_terrain_refinement (domain);
@@ -1033,6 +1203,8 @@ namespace moppe::game {
       return rejected ("topology.bin");
     if (!roads_ok)
       return rejected ("topology.bin roads");
+    if (!route_graph_ok)
+      return rejected ("route-graph.bin");
 
     if (!forest) {
       if (play_only) {
@@ -1065,7 +1237,8 @@ namespace moppe::game {
                                              std::move (trails),
                                              std::move (*readings),
                                              std::move (roads),
-                                             std::move (*forest));
+                                             std::move (*forest),
+                                             std::move (route_graph));
   }
 
   void save_world_cache (const GeneratedWorld& world,
@@ -1079,7 +1252,7 @@ namespace moppe::game {
     // threads. Each task streams straight from existing memory into its own
     // file inside `temporary.path ()`, so concurrent writes are order-
     // independent and keep peak memory flat.
-    const std::array<std::function<void ()>, 8> save_tasks {
+    const std::array<std::function<void ()>, 9> save_tasks {
       [&] { save_bundle (world.readings (), partial ("readings.arrows")); },
       [&] { save_bundle (world.surface (), partial ("surface.arrows")); },
       [&] { save_bundle (world.water_surface (), partial ("water.arrows")); },
@@ -1102,6 +1275,11 @@ namespace moppe::game {
           save_forest_plan (world.forest (),
                             world.recipe ().seed ().value ^ 0xa34c91e5U,
                             partial ("forest-plan.bin").string ());
+      },
+      [&] {
+        if (!world.route_graph ().places.empty () ||
+            !world.route_graph ().ways.empty ())
+          write_route_graph (partial ("route-graph.bin"), world.route_graph ());
       },
     };
     run_tasks_parallel (save_tasks);

@@ -1648,6 +1648,13 @@ namespace moppe::game {
           text, points_value (kx), points_value (leg_y), name, key_style);
         kx += font->measure (name, key_style) * u::pt + 12.0f * u::pt;
       };
+      // Highway swatch.
+      set_ink (dl, DisplayColor (0.360f, 0.140f, 0.100f), solid);
+      line (dl, kx, ky, kx + 14.0f * u::pt, ky, 3.6f * u::pt);
+      set_ink (dl, DisplayColor (0.900f, 0.340f, 0.200f), solid);
+      line (dl, kx + 0.5f * u::pt, ky, kx + 13.5f * u::pt, ky, 2.2f * u::pt);
+      kx += 18.0f * u::pt;
+      advance_key ("Highway");
       // Road swatch.
       set_ink (dl, DisplayColor (0.235f, 0.195f, 0.160f), solid);
       line (dl, kx, ky, kx + 14.0f * u::pt, ky, 3.0f * u::pt);
@@ -1655,6 +1662,13 @@ namespace moppe::game {
       line (dl, kx + 0.5f * u::pt, ky, kx + 13.5f * u::pt, ky, 1.8f * u::pt);
       kx += 18.0f * u::pt;
       advance_key ("Road");
+      // Forest track swatch.
+      set_ink (dl, DisplayColor (0.360f, 0.320f, 0.240f), solid);
+      line (dl, kx, ky, kx + 12.0f * u::pt, ky, 2.0f * u::pt);
+      set_ink (dl, DisplayColor (0.760f, 0.720f, 0.550f), solid);
+      line (dl, kx + 0.5f * u::pt, ky, kx + 11.5f * u::pt, ky, 1.1f * u::pt);
+      kx += 16.0f * u::pt;
+      advance_key ("Track");
       // Trail swatch.
       set_ink (dl, DisplayColor (0.825f, 0.140f, 0.115f), solid);
       line (dl, kx, ky, kx + 4.5f * u::pt, ky, 1.5f * u::pt);

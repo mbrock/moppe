@@ -21,9 +21,19 @@ namespace moppe::game {
     constexpr DisplayColor river_bank_ink { 0.155f, 0.395f, 0.625f };
     constexpr DisplayColor river_ink { 0.150f, 0.495f, 0.835f };
     constexpr DisplayColor road_casing_ink { 0.235f, 0.195f, 0.160f };
+    constexpr DisplayColor highway_fill_ink { 0.895f, 0.355f, 0.215f };
     constexpr DisplayColor road_fill_ink { 0.985f, 0.885f, 0.615f };
+    constexpr DisplayColor forest_track_ink { 0.625f, 0.545f, 0.375f };
+    constexpr DisplayColor mountain_trail_ink { 0.645f, 0.275f, 0.165f };
     constexpr DisplayColor footpath_ink { 0.315f, 0.215f, 0.145f };
     constexpr DisplayColor old_way_ink { 0.425f, 0.370f, 0.515f };
+    constexpr DisplayColor village_ink { 0.720f, 0.245f, 0.155f };
+    constexpr DisplayColor harbor_ink { 0.110f, 0.340f, 0.640f };
+    constexpr DisplayColor trailhead_ink { 0.175f, 0.475f, 0.255f };
+    constexpr DisplayColor campsite_ink { 0.765f, 0.430f, 0.110f };
+    constexpr DisplayColor waterfall_ink { 0.120f, 0.520f, 0.790f };
+    constexpr DisplayColor bench_ink { 0.380f, 0.265f, 0.165f };
+    constexpr DisplayColor garden_ink { 0.265f, 0.530f, 0.245f };
     constexpr DisplayColor trail_halo_ink { 0.980f, 0.968f, 0.925f };
     constexpr DisplayColor trail_ink { 0.825f, 0.140f, 0.115f };
     constexpr DisplayColor sightline_ink { 0.790f, 0.420f, 0.175f };
@@ -1066,15 +1076,25 @@ namespace moppe::game {
       }
     }
 
-    // 4. Roads, footpaths, and abandoned ways (two-pass casing + fill so
-    // junctions and crossroads join cleanly with zero dark end-caps).
+    // 4. Roads, forest tracks, trails, footpaths, and abandoned ways
+    // (two-pass casing + fill so junctions join cleanly with zero dark caps).
     render::CurveList old_ways;
     render::CurveList footpaths;
+    render::CurveList trails_layer;
+    render::CurveList track_casings;
+    render::CurveList track_fills;
     render::CurveList road_casings;
     render::CurveList road_fills;
+    render::CurveList highway_casings;
+    render::CurveList highway_fills;
+    const points_t highway_fill_hw = (1.05f + 0.92f * zoom_t) * u::pt;
+    const points_t highway_case_hw = (1.68f + 1.18f * zoom_t) * u::pt;
     const points_t road_fill_hw = (0.78f + 0.72f * zoom_t) * u::pt;
     const points_t road_case_hw = (1.32f + 0.96f * zoom_t) * u::pt;
-    const points_t footpath_hw = (0.50f + 0.28f * zoom_t) * u::pt;
+    const points_t track_fill_hw = (0.56f + 0.45f * zoom_t) * u::pt;
+    const points_t track_case_hw = (0.94f + 0.62f * zoom_t) * u::pt;
+    const points_t trail_hw = (0.54f + 0.30f * zoom_t) * u::pt;
+    const points_t footpath_hw = (0.44f + 0.22f * zoom_t) * u::pt;
     const points_t old_road_hw = (0.65f + 0.35f * zoom_t) * u::pt;
 
     for (const terrain::Road& road : roads.roads) {
@@ -1082,9 +1102,17 @@ namespace moppe::game {
         continue;
       const bool abandoned = road.abandoned > age_t {};
       const bool is_road = road.kind == terrain::Road::Kind::Road;
-      const std::array<points_t, 1> hw {
-        is_road ? (abandoned ? old_road_hw : road_fill_hw) : footpath_hw
-      };
+      const bool is_highway = road.tier == terrain::WayTier::Highway;
+      const bool is_track = road.tier == terrain::WayTier::ForestTrack;
+      const bool is_mountain_trail = road.tier == terrain::WayTier::Trail;
+      const points_t base_hw =
+        abandoned         ? (is_road ? old_road_hw : footpath_hw)
+        : is_highway      ? highway_fill_hw
+        : is_track        ? track_fill_hw
+        : is_road         ? road_fill_hw
+        : is_mountain_trail ? trail_hw
+                          : footpath_hw;
+      const std::array<points_t, 1> hw { base_hw };
       for_each_visible_run (
         view,
         road.points,
@@ -1094,7 +1122,35 @@ namespace moppe::game {
           std::vector<ScreenPt> simp =
             decimate_screen_polyline (run, closed, decimate_step);
           smooth_screen_polyline (simp, closed, way_smooth_passes);
-          if (is_road && !abandoned) {
+          if (is_highway && !abandoned) {
+            emit_spline_curves (highway_casings,
+                                simp,
+                                closed,
+                                road_casing_ink,
+                                0.98f * view.alpha,
+                                view.clip,
+                                highway_case_hw - highway_fill_hw);
+            emit_spline_curves (highway_fills,
+                                simp,
+                                closed,
+                                highway_fill_ink,
+                                0.98f * view.alpha,
+                                view.clip);
+          } else if (is_track && !abandoned) {
+            emit_spline_curves (track_casings,
+                                simp,
+                                closed,
+                                road_casing_ink,
+                                0.78f * view.alpha,
+                                view.clip,
+                                track_case_hw - track_fill_hw);
+            emit_spline_curves (track_fills,
+                                simp,
+                                closed,
+                                forest_track_ink,
+                                0.92f * view.alpha,
+                                view.clip);
+          } else if (is_road && !abandoned) {
             emit_spline_curves (road_casings,
                                 simp,
                                 closed,
@@ -1128,24 +1184,39 @@ namespace moppe::game {
                                 0.0f * u::pt,
                                 6.0f * u::pt,
                                 2.4f * u::pt);
+          } else if (is_mountain_trail) {
+            emit_spline_curves (trails_layer,
+                                simp,
+                                closed,
+                                mountain_trail_ink,
+                                0.88f * view.alpha,
+                                view.clip,
+                                0.0f * u::pt,
+                                (5.8f + 1.8f * zoom_t) * u::pt,
+                                (2.9f + 0.9f * zoom_t) * u::pt);
           } else {
-            // Crisp Nordic dotted footpath (round analytic dots along curve).
+            // Crisp Nordic dotted footpath / faint path.
             emit_spline_curves (footpaths,
                                 simp,
                                 closed,
                                 footpath_ink,
-                                0.86f * view.alpha,
+                                0.82f * view.alpha,
                                 view.clip,
                                 0.0f * u::pt,
-                                (3.8f + 1.4f * zoom_t) * u::pt,
+                                (3.6f + 1.2f * zoom_t) * u::pt,
                                 0.35f * u::pt);
           }
         });
     }
     curves.append (old_ways);
     curves.append (footpaths);
+    curves.append (trails_layer);
+    curves.append (track_casings);
+    curves.append (track_fills);
     curves.append (road_casings);
     curves.append (road_fills);
+    curves.append (highway_casings);
+    curves.append (highway_fills);
 
     // 5. Walking trail circuit: two-pass parchment halo + crisp Swiss crimson
     // dashes so adjacent Bézier joints never notch the red dashes.
@@ -1193,7 +1264,8 @@ namespace moppe::game {
   void draw_map_structures (render::DrawList& dl,
                             const MapViewTransform& view,
                             const MapStructures* structures,
-                            const terrain::RoadNetwork& roads) {
+                            const terrain::RoadNetwork& roads,
+                            const terrain::RouteGraph* route_graph) {
     using namespace map_vec;
     const meters_t period_x = plan_value (view.period).x () * u::m;
     const meters_t period_z = plan_value (view.period).z () * u::m;
@@ -1335,6 +1407,110 @@ namespace moppe::game {
                points_value (ty),
                1.25f);
       draw_disc (dl, cx, cy + 0.2f * u::pt, 1.35f * u::pt, 12);
+    }
+
+    // Convivial RouteGraph symbols scaled cleanly by zoom level so the survey
+    // sheet stays legible from continental overview down to footpath detail.
+    if (route_graph && !route_graph->places.empty ()) {
+      const bool show_meso = view.span_x <= 32000.0f * u::m;
+      const bool show_micro = view.span_x <= 12000.0f * u::m;
+      for (const terrain::RoutePlace& p : route_graph->places) {
+        if (p.kind == terrain::PlaceKind::Sanctuary)
+          continue;
+        if (p.scale == terrain::PlaceScale::Meso && !show_meso)
+          continue;
+        if (p.scale == terrain::PlaceScale::Micro && !show_micro)
+          continue;
+        points_t cx {}, cy {};
+        if (!place_pt (p.at, cx, cy))
+          continue;
+        switch (p.kind) {
+        case terrain::PlaceKind::Harbor:
+          dl.color (sanctuary_halo_ink, opacity_value (0.85f * a));
+          draw_disc (dl, cx, cy, 4.2f * u::pt, 14);
+          dl.color (harbor_ink, opacity_value (0.96f * a));
+          draw_ring (dl, cx, cy, 3.2f * u::pt, 1.15f * u::pt);
+          draw_disc (dl, cx, cy, 1.1f * u::pt, 10);
+          break;
+        case terrain::PlaceKind::Village:
+        case terrain::PlaceKind::Crossroads: {
+          const points_t rad =
+            (p.kind == terrain::PlaceKind::Village ? 3.4f : 2.7f) * u::pt;
+          dl.color (sanctuary_halo_ink, opacity_value (0.85f * a));
+          draw_disc (dl, cx, cy, rad + 1.0f * u::pt, 14);
+          dl.color (village_ink, opacity_value (0.94f * a));
+          draw_ring (dl, cx, cy, rad, 1.1f * u::pt);
+          break;
+        }
+        case terrain::PlaceKind::Trailhead:
+          dl.color (sanctuary_halo_ink, opacity_value (0.85f * a));
+          draw_disc (dl, cx, cy, 3.2f * u::pt, 12);
+          dl.color (trailhead_ink, opacity_value (0.95f * a));
+          draw_disc (dl, cx, cy, 2.2f * u::pt, 12);
+          break;
+        case terrain::PlaceKind::Campsite: {
+          const points_t s = 3.2f * u::pt;
+          dl.color (sanctuary_halo_ink, opacity_value (0.85f * a));
+          draw_disc (dl, cx, cy, s + 0.8f * u::pt, 12);
+          dl.color (campsite_ink, opacity_value (0.96f * a));
+          dl.line (points_value (cx - s),
+                   points_value (cy + 0.7f * s),
+                   points_value (cx),
+                   points_value (cy - 0.8f * s),
+                   1.35f);
+          dl.line (points_value (cx),
+                   points_value (cy - 0.8f * s),
+                   points_value (cx + s),
+                   points_value (cy + 0.7f * s),
+                   1.35f);
+          break;
+        }
+        case terrain::PlaceKind::Waterfall:
+          dl.color (sanctuary_halo_ink, opacity_value (0.80f * a));
+          draw_disc (dl, cx, cy, 3.0f * u::pt, 12);
+          dl.color (waterfall_ink, opacity_value (0.96f * a));
+          draw_disc (dl, cx, cy, 2.0f * u::pt, 12);
+          break;
+        case terrain::PlaceKind::Garden:
+        case terrain::PlaceKind::Fountain:
+          dl.color (p.kind == terrain::PlaceKind::Garden ? garden_ink
+                                                         : waterfall_ink,
+                    opacity_value (0.90f * a));
+          draw_ring (dl, cx, cy, 2.2f * u::pt, 0.9f * u::pt);
+          break;
+        case terrain::PlaceKind::ViewBench: {
+          dl.color (bench_ink, opacity_value (0.90f * a));
+          draw_disc (dl, cx, cy, 1.55f * u::pt, 10);
+          if (p.has_facing) {
+            const plan_direction_t sd = screen_dir (p.facing);
+            const points_t tick = 3.6f * u::pt;
+            dl.line (points_value (cx),
+                     points_value (cy),
+                     points_value (cx + plan_value (sd).x () * tick),
+                     points_value (cy + plan_value (sd).z () * tick),
+                     1.0f);
+          }
+          break;
+        }
+        case terrain::PlaceKind::Pass: {
+          const points_t s = 2.8f * u::pt;
+          dl.color (road_casing_ink, opacity_value (0.85f * a));
+          dl.line (points_value (cx - s),
+                   points_value (cy - s),
+                   points_value (cx + s),
+                   points_value (cy + s),
+                   1.05f);
+          dl.line (points_value (cx - s),
+                   points_value (cy + s),
+                   points_value (cx + s),
+                   points_value (cy - s),
+                   1.05f);
+          break;
+        }
+        default:
+          break;
+        }
+      }
     }
   }
 }

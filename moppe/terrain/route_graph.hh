@@ -52,35 +52,6 @@ namespace moppe::terrain {
     Micro,
   };
 
-  // Unified five-tier way ladder from arterial highway down to faint ridge or
-  // desire paths. Each tier couples mover physics (grade cap, directional
-  // persistence, water-crossing rule) with physical formation width.
-  enum class WayTier : std::uint8_t {
-    Highway,
-    CountryRoad,
-    ForestTrack,
-    Trail,
-    FaintPath,
-    Count,
-  };
-
-  inline constexpr std::size_t way_tier_count =
-    static_cast<std::size_t> (WayTier::Count);
-
-  struct TierSpec {
-    WayTier tier = WayTier::CountryRoad;
-    const char* name = "country";
-    meters_t half_width = 3.0f * u::m;
-    meters_t shoulder = 0.75f * u::m;
-    grade_t designed_grade = 0.05f * grade[one];
-    grade_t maximum_grade = 0.10f * grade[one];
-    meters_t min_turn_radius = 16.0f * u::m;
-    // Hague & Gilks directional persistence (0 = pivot freely, 1 = stiff).
-    proportion_t persistence = 0.5f * proportion[one];
-    square_meters_t bridge_area = 175000.0f * u::m * u::m;
-  };
-
-  const TierSpec& tier_spec (WayTier tier) noexcept;
   const char* place_kind_name (PlaceKind kind) noexcept;
   PlaceScale default_place_scale (PlaceKind kind) noexcept;
 
@@ -200,6 +171,12 @@ namespace moppe::terrain {
     bool generate_micro_stops = true;
   };
 
+  // True on macro worlds (>= 20 km on either axis) or when MOPPE_ROUTE_GRAPH=1
+  // requests the full 5-tier Alexandrian route network (MOPPE_ROUTE_GRAPH=0
+  // forces the legacy <= 10 km RoadNetwork).
+  [[nodiscard]] bool
+  wants_convivial_route_graph (const TerrainDomain& domain) noexcept;
+
   // Plans the full convivial multi-tier RouteGraph over the world torus:
   // latent center readings -> macro hubs & passes -> candidate corridor mesh
   // -> adaptive-conductance & Alexandrian center precipitation -> continental
@@ -217,6 +194,27 @@ namespace moppe::terrain {
                     SurfaceElevation sea_level,
                     std::uint32_t seed,
                     const RoutePlanOptions& options = {});
+
+  // Projects a planned RouteGraph into a RoadNetwork for earthwork formation,
+  // bridges, culverts, bus routes, fingerposts, and legacy consumers, keeping
+  // every way's WayTier intact on Road::tier.
+  [[nodiscard]] RoadNetwork to_road_network (const RouteGraph& graph);
+
+  // Builds a convivial RouteGraph anchored on an existing legacy RoadNetwork
+  // (for <= 10 km worlds), populating waterfalls, meadows, beaches, passes,
+  // gardens, fountains, campsites, oriented view-benches, and waypoint cairns
+  // alongside the real roads and footpaths.
+  [[nodiscard]] RouteGraph
+  enrich_convivial_route_graph (const TerrainDomain& domain,
+                                std::span<const SurfaceElevation> elevations,
+                                const FloodField& flood,
+                                const DrainageGraph& drainage,
+                                const RiverNetwork& rivers,
+                                const RoadGround& ground,
+                                const RoadNetwork& roads,
+                                square_meters_t river_area,
+                                SurfaceElevation sea_level,
+                                std::uint32_t seed);
 }
 
 #endif

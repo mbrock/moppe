@@ -31,7 +31,7 @@ namespace moppe::terrain {
                   meters_t length,
                   float bend_a,
                   float bend_b) {
-      constexpr meters_t widest = 5.0f * u::m;
+      constexpr meters_t widest = 6.5f * u::m;
       constexpr meters_t zero = 0.0f * u::m;
       const meters_t a = std::clamp (aside, -widest, widest);
       const meters_t cut_a = std::max (a * bend_a, zero);
@@ -64,15 +64,25 @@ namespace moppe::terrain {
   std::vector<bool> paved_roads (const RoadNetwork& network) {
     std::uint32_t busiest = 0;
     for (const Road& road : network.roads)
-      if (road.kind == Road::Kind::Road)
+      if (road.kind == Road::Kind::Road && road.tier != WayTier::ForestTrack)
         busiest = std::max (busiest, road.traffic);
     std::vector<bool> paved;
     paved.reserve (network.roads.size ());
-    for (const Road& road : network.roads)
+    for (const Road& road : network.roads) {
+      if (road.tier == WayTier::Highway) {
+        paved.push_back (true);
+        continue;
+      }
+      if (road.tier == WayTier::ForestTrack || road.tier == WayTier::Trail ||
+          road.tier == WayTier::FaintPath) {
+        paved.push_back (false);
+        continue;
+      }
       paved.push_back (road.loop ||
                        (road.kind == Road::Kind::Road &&
                         road.abandoned == age_t::zero () && busiest > 0 &&
                         2 * road.traffic >= busiest));
+    }
     return paved;
   }
 
@@ -188,11 +198,13 @@ namespace moppe::terrain {
       return static_cast<int> (
         std::floor ((at / side).numerical_value_in (one)));
     };
-    // One line of segments: its points, their heights (or none), and each
-    // segment's kind.
+    // One line of segments: its points, their heights (or none), each
+    // segment's kind, and its per-tier half-width and shoulder.
     const auto lay = [&] (std::span<const plan_position_t> points,
                           std::span<const SurfaceElevation> heights,
                           const auto& kind_of,
+                          meters_t seg_half_width,
+                          meters_t seg_shoulder,
                           bool closed) {
       const std::size_t n = points.size ();
       if (n < 2)
@@ -243,8 +255,8 @@ namespace moppe::terrain {
                             i + 1 < n ? bend (cur, step_vec (i + 1))
                             : wraps   ? bend (cur, step_vec (1))
                                       : 0.0f,
-                            0.0f,
-                            0.0f });
+                            meters_value (seg_half_width),
+                            meters_value (seg_shoulder) });
         along += length;
         const int x0 = cell (std::min (x_of (a), x_of (b)) - reach, cell_x);
         const int x1 = cell (std::max (x_of (a), x_of (b)) + reach, cell_x);
@@ -260,11 +272,21 @@ namespace moppe::terrain {
     };
     // The kinds as segment_rows () gives them.
     constexpr float road_row = 0.0f, footpath_row = 1.0f, deck_row = 2.0f,
-                    paved_row = 3.0f;
+                    paved_row = 3.0f, track_row = 4.0f, faint_row = 5.0f;
     const std::vector<bool> paved = paved_roads (network);
+    const auto width_for = [&] (const Road& road) {
+      if (road.tier != WayTier::Count) {
+        const TierSpec& sp = tier_spec (road.tier);
+        return std::pair { sp.half_width, sp.shoulder };
+      }
+      if (road.kind == Road::Kind::Footpath)
+        return std::pair { m_formation.footpath_half_width, 0.25f * u::m };
+      return std::pair { m_formation.half_width, m_formation.shoulder };
+    };
     for (std::size_t r = 0; r < network.roads.size (); ++r) {
       const Road& road = network.roads[r];
       const bool heights = road.heights.size () == road.points.size ();
+      const auto [hw, sh] = width_for (road);
       std::vector<bool> spans (road.points.size (), false);
       for (const RoadBridge& bridge : road.bridges)
         for (std::size_t k = bridge.first + 1;
@@ -276,22 +298,36 @@ namespace moppe::terrain {
         heights ? std::span<const SurfaceElevation> (road.heights)
                 : std::span<const SurfaceElevation> (),
         [&] (std::size_t i) {
-          return road.kind != Road::Kind::Road || !heights ? footpath_row
-                 : spans[i]                                ? deck_row
-                 : paved[r]                                ? paved_row
-                                                           : road_row;
+          if (road.tier == WayTier::FaintPath)
+            return faint_row;
+          if (road.kind != Road::Kind::Road || !heights)
+            return footpath_row;
+          if (spans[i])
+            return deck_row;
+          if (road.tier == WayTier::ForestTrack)
+            return track_row;
+          return paved[r] ? paved_row : road_row;
         },
+        hw,
+        sh,
         road.loop);
     }
     for (const RoadTurning& turning : road_turnings (network, period))
-      if (!turning.heights.empty ())
+      if (!turning.heights.empty ()) {
+        const Road& road = network.roads[turning.road];
+        const auto [hw, sh] = width_for (road);
         lay (
           turning.points,
           turning.heights,
           [&] (std::size_t) {
+            if (road.tier == WayTier::ForestTrack)
+              return track_row;
             return paved[turning.road] ? paved_row : road_row;
           },
+          hw,
+          sh,
           true);
+      }
     m_segment_count = m_rows.size () / rows_per_segment;
     m_index.reserve (2 * buckets.size ());
     std::uint32_t offset = static_cast<std::uint32_t> (2 * buckets.size ());
@@ -332,7 +368,7 @@ namespace moppe::terrain {
       const std::uint32_t s = m_index[offset + k];
       const auto& [ax, az, bx, bz] = m_rows[rows_per_segment * s];
       const auto& [ha, hb, along_a, kind] = m_rows[rows_per_segment * s + 1];
-      const auto& [bend_a, bend_b, unused_0, unused_1] =
+      const auto& [bend_a, bend_b, seg_hw, seg_sh] =
         m_rows[rows_per_segment * s + 2];
       const float px = minimum_image_delta (x - ax, period.x ());
       const float pz = minimum_image_delta (z - az, period.z ());
@@ -345,7 +381,7 @@ namespace moppe::terrain {
       const float ox = px - dx * t;
       const float oz = pz - dz * t;
       const float distance = cr::hypot (ox, oz);
-      const bool road = kind != 1.0f;
+      const bool road = kind != 1.0f && kind != 5.0f;
       if (distance > reach_m || !(rank (road, distance) < best_rank))
         continue;
       best_rank = rank (road, distance);
@@ -356,6 +392,13 @@ namespace moppe::terrain {
       best.kind = road ? Road::Kind::Road : Road::Kind::Footpath;
       best.bridge = kind == 2.0f;
       best.paved = kind == 3.0f;
+      best.half_width = seg_hw > 0.0f ? seg_hw * u::m : m_formation.half_width;
+      best.shoulder = seg_sh > 0.0f ? seg_sh * u::m : m_formation.shoulder;
+      best.tier = kind == 5.0f                              ? WayTier::FaintPath
+                  : kind == 1.0f                            ? WayTier::Trail
+                  : kind == 4.0f                            ? WayTier::ForestTrack
+                  : (kind == 3.0f && seg_hw > 3.5f) ? WayTier::Highway
+                                                    : WayTier::CountryRoad;
       best.direction = plan_unit_direction (Vec2 (way_x, way_z));
       // Past the segment's end the distance is from the end: a road
       // ends rounded where it ends, and no further on.
@@ -385,14 +428,16 @@ namespace moppe::terrain {
     if (sample.bridge)
       return d <= m_formation.deck_half_width ? std::max (centre, field)
                                               : field;
-    const meters_t half = m_formation.half_width;
-    const meters_t tread = half + m_formation.shoulder;
+    const meters_t half = sample.half_width;
+    const meters_t tread = half + sample.shoulder;
+    const meters_t gravel_lift =
+      sample.tier == WayTier::ForestTrack ? 0.5f * gravel : gravel;
     const meters_t surfacing =
       sample.paved
         ? asphalt *
             (1.0f - road_smoothstep (half - 0.1f * u::m, half + 0.1f * u::m, d))
-        : gravel * (1.0f - road_smoothstep (
-                             half - 0.3f * u::m, half + 0.6f * u::m, d));
+        : gravel_lift * (1.0f - road_smoothstep (
+                                  half - 0.3f * u::m, half + 0.6f * u::m, d));
     const SurfaceElevation road =
       centre - m_formation.crown.numerical_value_in (one) * std::min (d, half) +
       surfacing;
@@ -405,7 +450,6 @@ namespace moppe::terrain {
     m_guardrails.clear ();
     m_guardrail_spans.clear ();
     m_guardrail_index.clear ();
-    const meters_t tread = m_formation.half_width + m_formation.shoulder;
     // The field takes the point as it lies along the road, unwrapped.
     const auto drawn = [&] (plan_position_t at) {
       return ground (at, field (at));
@@ -416,6 +460,15 @@ namespace moppe::terrain {
       if (!paved[r] || road.heights.size () != road.points.size () ||
           road.points.size () < 2)
         continue;
+      const bool explicit_tier = road.tier != WayTier::Count;
+      const meters_t road_half =
+        explicit_tier ? tier_spec (road.tier).half_width
+                      : m_formation.half_width;
+      const meters_t road_shoulder =
+        explicit_tier ? tier_spec (road.tier).shoulder : m_formation.shoulder;
+      const meters_t road_tread = road_half + road_shoulder;
+      const meters_t rail_offset =
+        std::max (guardrail_offset, road_tread + 0.35f * u::m);
       std::vector<bool> spans (road.points.size (), false);
       for (const RoadBridge& bridge : road.bridges)
         for (std::size_t k = bridge.first;
@@ -451,8 +504,7 @@ namespace moppe::terrain {
                            surface_elevation_value (road.heights[k]),
                            t) *
                 u::m) -
-                m_formation.crown.numerical_value_in (one) *
-                  m_formation.half_width,
+                m_formation.crown.numerical_value_in (one) * road_half,
               spans[k - 1] || spans[k] });
         }
         walked += length;
@@ -466,15 +518,16 @@ namespace moppe::terrain {
         std::vector<bool> valid (n), wanted (n);
         for (std::size_t i = 0; i < n; ++i) {
           const Station& s = stations[i];
-          const plan_position_t post = s.at + along (out (s), guardrail_offset);
+          const plan_position_t post = s.at + along (out (s), rail_offset);
           // Not on a tread: inside a tight bend, or across a junction.
           const RoadSample there = nearest (post);
           valid[i] =
             !s.bridge && !(there.found && there.kind == Road::Kind::Road &&
-                           abs (there.across) < tread + 0.2f * u::m);
+                           abs (there.across) <
+                             there.half_width + there.shoulder + 0.2f * u::m);
           // Where the ground a few metres out lies well below the road.
           const plan_position_t beyond =
-            s.at + along (out (s), tread + 3.0f * u::m);
+            s.at + along (out (s), road_tread + 3.0f * u::m);
           wanted[i] = valid[i] && s.edge - drawn (beyond) >= 0.7f * u::m;
         }
         // One post more at either end of a run, which also closes a gap
@@ -496,7 +549,7 @@ namespace moppe::terrain {
             continue;
           }
           const Station& s = stations[i];
-          const plan_position_t post = s.at + along (out (s), guardrail_offset);
+          const plan_position_t post = s.at + along (out (s), rail_offset);
           run.posts.push_back (
             { post, s.edge + guardrail_height, drawn (post), out (s) });
         }

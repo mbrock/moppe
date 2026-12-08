@@ -275,7 +275,7 @@
 ;;; segments at a bend give a point on their mitre the same height; on the
 ;;; outside of the bend each ends square and the wedge between is level.
 (define-shader-function road-mitred (on aside length bends)
-  (let* ((a (clamp aside -5.0 5.0))
+  (let* ((a (clamp aside -6.5 6.5))
          (cut-a (max (* a (swizzle bends :x)) 0.0))
          (cut-b (max (* a (swizzle bends :y)) 0.0))
          (span (max (- length cut-a cut-b) (* 0.1 length))))
@@ -316,13 +316,14 @@
               (at-t (clamp (/ (dot pa dir) (max (dot dir dir) 1.0e-6)) 0.0 1.0))
               (off (- pa (* dir at-t)))
               (dist (sqrt (dot off off)))
-              ;; Kind 1 a footpath; 0 a road, 2 a bridge's deck, 3 paved.
-              ;; Within 10 m, built roads take priority over footpaths;
-              ;; beyond 10 m, distant roads in the same 16 m bucket must not
-              ;; outrank a footpath right underfoot (yet remain visible to
-              ;; earthwork batters where no footpath is closer).
-              (is-path (- 1.0 (min (abs (- (swizzle more :w) 1.0)) 1.0)))
-              (far-pen (* 60.0 (step 10.0 dist)))
+              ;; Kind: 0 country road, 1 trail/footpath, 2 bridge deck,
+              ;; 3 highway/paved, 4 forest track, 5 faint path.
+              ;; Within 11.5 m, built roads take priority over paths;
+              ;; beyond 11.5 m, distant roads in the same bucket must not
+              ;; outrank a path right underfoot.
+              (is-path (max (- 1.0 (min (abs (- (swizzle more :w) 1.0)) 1.0))
+                            (- 1.0 (min (abs (- (swizzle more :w) 5.0)) 1.0))))
+              (far-pen (* 60.0 (step 11.5 dist)))
               (rank (+ dist (* 40.0 is-path) far-pen)))
          (if (< rank (swizzle best :x))
              (vec4 rank 0.0 0.0 (float s))
@@ -331,9 +332,13 @@
 (define-shader-struct road-point
   (found :float)                   ; 1 on a road or footpath's reach, else 0;
                                    ; 0 too over a bridge, whose deck is a mesh
-  (footpath :float)                ; 1 a footpath, 0 a built road
+  (footpath :float)                ; 1 a trail or faint path, 0 a built road
   (deck :float)                    ; 1 over a bridge's span
-  (paved :float)                   ; 1 a paved road, 0 gravel or a path
+  (paved :float)                   ; 1 a paved road/highway, 0 gravel or path
+  (track :float)                   ; 1 a narrow forest track, else 0
+  (faint :float)                   ; 1 a faint desire/garden path, else 0
+  (half-width :float)              ; segment carriageway half-width, metres
+  (shoulder :float)                ; segment shoulder width, metres
   (across :float)                  ; metres from the line, signed
   (along :float)                   ; metres along the road
   (dir :vec2)                      ; the way along, a unit vector over xz
@@ -350,6 +355,13 @@
           (rp-ends (buffer-element ,segments (* rp-s (uint 3))))
           (rp-more (buffer-element ,segments (+ (* rp-s (uint 3)) (uint 1))))
           (rp-bends (buffer-element ,segments (+ (* rp-s (uint 3)) (uint 2))))
+          (rp-kind (swizzle rp-more :w))
+          (rp-half (if (> (swizzle rp-bends :z) 0.0)
+                       (swizzle rp-bends :z)
+                       (swizzle road-shape :x)))
+          (rp-shoulder (if (> (swizzle rp-bends :w) 0.0)
+                           (swizzle rp-bends :w)
+                           (swizzle road-shape :y)))
           (rp-pa (vec2 (road-seam (- (swizzle rp-p :x) (swizzle rp-ends :x))
                                   (swizzle rp-period :x))
                        (road-seam (- (swizzle rp-p :y) (swizzle rp-ends :y))
@@ -378,19 +390,21 @@
           (rp-left (vec2 (* -1.0 (swizzle rp-unit :y)) (swizzle rp-unit :x)))
           (rp-camber (* (swizzle road-shape :z)
                         (- 1.0 (* 2.0 (step 0.0 rp-across)))
-                        (- 1.0 (step (swizzle road-shape :x)
-                                     (abs rp-across))))))
+                        (- 1.0 (step rp-half (abs rp-across)))))
+          (rp-is-trail (- 1.0 (min (abs (- rp-kind 1.0)) 1.0)))
+          (rp-is-faint (step 4.5 rp-kind))
+          (rp-is-deck (* (step 1.5 rp-kind) (- 1.0 (step 2.5 rp-kind))))
+          (rp-is-paved (* (step 2.5 rp-kind) (- 1.0 (step 3.5 rp-kind))))
+          (rp-is-track (* (step 3.5 rp-kind) (- 1.0 (step 4.5 rp-kind)))))
      (make-road-point
-      :found (if rp-have
-                 (- 1.0 (* (step 1.5 (swizzle rp-more :w))
-                           (- 1.0 (step 2.5 (swizzle rp-more :w)))))
-                 0.0)
-      :footpath (- 1.0 (min (abs (- (swizzle rp-more :w) 1.0)) 1.0))
-      :deck (if rp-have
-                (* (step 1.5 (swizzle rp-more :w))
-                   (- 1.0 (step 2.5 (swizzle rp-more :w))))
-                0.0)
-      :paved (step 2.5 (swizzle rp-more :w))
+      :found (if rp-have (- 1.0 rp-is-deck) 0.0)
+      :footpath (max rp-is-trail rp-is-faint)
+      :deck (if rp-have rp-is-deck 0.0)
+      :paved rp-is-paved
+      :track rp-is-track
+      :faint rp-is-faint
+      :half-width rp-half
+      :shoulder rp-shoulder
       :across rp-across
       :along (+ (swizzle rp-more :z) (* rp-share rp-length))
       :dir rp-unit
@@ -414,11 +428,15 @@
                                     (< stride 1.0))))
      (if (>= (swizzle road-found :w) 0.0)
          (let* ((road (road-point road-segments road-index ground-xz road-found))
+                (seg-shape (vec4 (road-point-half-width road)
+                                 (road-point-shoulder road)
+                                 (swizzle road-shape :z)
+                                 (swizzle road-shape :w)))
                 ;; Scale road batter width to at least 1.45 terrain vertex steps so
                 ;; macro worlds (e.g. 80 km, 4.88 m near-field spacing) ramp smoothly
                 ;; up to the road shoulder instead of forming knife-edge walls.
-                (vertex-road-shape (vec4 (swizzle road-shape :xyz)
-                                         (max (swizzle road-shape :w)
+                (vertex-road-shape (vec4 (swizzle seg-shape :xyz)
+                                         (max (swizzle seg-shape :w)
                                               (* 1.45 stride (swizzle scale :x)))))
                 (road-weight (road-hold (road-point-found road)
                                         (road-point-footpath road)
@@ -429,8 +447,8 @@
                 ;; middle of the tread, where the ribbon is never broken off, as
                 ;; far out as the ribbons are drawn.
                 (road-sink (* 0.05 road-weight
-                              (- 1.0 (smoothstep (- (swizzle road-shape :x) 1.0)
-                                                 (- (swizzle road-shape :x) 0.4)
+                              (- 1.0 (smoothstep (- (swizzle seg-shape :x) 1.0)
+                                                 (- (swizzle seg-shape :x) 0.4)
                                                  (abs (road-point-across road))))
                               (- 1.0 (smoothstep 70.0 95.0
                                                  (sqrt (dot from-camera
@@ -438,7 +456,7 @@
                 (own-height (mix field-height
                                  (/ (- (road-tread-height (road-point-centre road)
                                                           (road-point-across road)
-                                                          road-shape)
+                                                          seg-shape)
                                        road-sink)
                                     (swizzle scale :y))
                                  road-weight)))
@@ -1506,7 +1524,7 @@
 ;;; shoulders going over to grass, and the edge a hand's breadth wide.
 ;;; GROUND is what lies there otherwise, in display space.
 (define-shader-function road-albedo (ground across along half-width shoulder
-                                     paved look micro meso edge-width)
+                                     paved is-track look micro meso edge-width)
   (let* ((d (abs across))
          (grain (swizzle micro :x))
          (fleck (swizzle meso :x))
@@ -1520,8 +1538,9 @@
          (packed (* (mix (vec3 0.40 0.36 0.30) (vec3 0.47 0.42 0.35) fleck)
                     (mix 0.92 1.04 grain)))
          ;; The tracks wander a little along the road, as wheels do, and
-         ;; fade where a pixel spans them.
-         (lane (+ 1.2 (* 0.12 (sin (* along 0.11)))))
+         ;; fade where a pixel spans them. Forest tracks run closer wheel ruts.
+         (base-lane (mix 1.2 0.78 is-track))
+         (lane (+ base-lane (* 0.12 (sin (* along 0.11)))))
          (track (* (- 1.0 (smoothstep 0.42 0.62 (abs (- d lane))))
                    (smoothstep 0.25 0.60 (abs across))
                    (- 1.0 (smoothstep 0.15 0.5 edge-width))))
@@ -1531,6 +1550,11 @@
          (gravel (mix (mix loose packed (* 0.85 track))
                       (* (vec3 0.70 0.66 0.58) (mix 0.94 1.04 fleck))
                       far))
+         ;; Forest track: mossy/grassy center crown strip between two wheel ruts.
+         (center-grass (* is-track
+                          (- 1.0 (smoothstep 0.24 0.60 d))
+                          (- 1.0 (* 0.4 far))))
+         (gravel (mix gravel ground (* 0.76 center-grass)))
          ;; A paved lane: old asphalt bleached pale by the sun, its stones
          ;; showing through, darker where it has been patched or lies damp,
          ;; worn lighter in the wheel paths, with fallen leaves drifted
@@ -1569,6 +1593,22 @@
          (tar (mix tar (mix (vec3 0.34 0.21 0.12) (vec3 0.52 0.36 0.18)
                             (value-noise (* on 5.3)))
                    (* fallen (- 1.0 (swizzle look :w)))))
+         ;; Wide arterial highways carry weathered Nordic road markings: a
+         ;; dashed center line and quiet edge stripes, fading cleanly with distance.
+         (is-highway (smoothstep 3.5 3.9 half-width))
+         (dash-phase (fract (/ along 9.0)))
+         (dash-on (* (smoothstep 0.02 0.05 dash-phase)
+                     (- 1.0 (smoothstep 0.32 0.35 dash-phase))))
+         (center-stripe (* is-highway dash-on
+                           (line-cover d 0.075 (max edge-width 0.03))))
+         (edge-stripe (* is-highway
+                         (line-cover (abs (- d (- half-width 0.32)))
+                                     0.065 (max edge-width 0.03))))
+         (paint-fade (* (- 1.0 (smoothstep 0.20 0.65 edge-width))
+                        (- 1.0 (swizzle look :w))
+                        (mix 0.62 0.86 (value-noise (* on 0.4)))))
+         (paint-mask (* (max center-stripe (* 0.75 edge-stripe)) paint-fade))
+         (tar (mix tar (vec3 0.86 0.84 0.79) paint-mask))
          (sand (* (mix (vec3 0.58 0.51 0.39) (vec3 0.67 0.59 0.46) fleck)
                   (mix 0.90 1.05 grain)))
          (lane-top (mix (mix sand tar (swizzle look :x))
@@ -1646,8 +1686,8 @@
           (rf-across (abs (road-point-across rf-road)))
           ;; The formation is the tread, or a lattice cell where that is
           ;; wider (road_formation.cc).
-          (rf-formation (max (+ (swizzle road-shape :x)
-                                (swizzle road-shape :y))
+          (rf-formation (max (+ (road-point-half-width rf-road)
+                                (road-point-shoulder rf-road))
                              (* 1.01 (swizzle scale :x)))))
      (vec4 (* (road-point-found rf-road) (- 1.0 (road-point-footpath rf-road))
               (step rf-formation rf-across)
@@ -1655,7 +1695,7 @@
                                (- ,height
                                   (- (road-point-centre rf-road)
                                      (* (swizzle road-shape :z)
-                                        (swizzle road-shape :x))))
+                                        (road-point-half-width rf-road))))
                                (- rf-across rf-formation) road-batter))
            (road-point-along rf-road) rf-across)))
 
@@ -1668,21 +1708,25 @@
           (rv-d (abs (road-point-across rv-road)))
           (rv-built (* (road-point-found rv-road)
                        (- 1.0 (road-point-footpath rv-road))))
-          (rv-tread (+ (swizzle road-shape :x) (swizzle road-shape :y)))
-          (rv-fray (* 0.9 (- (value-noise (* ,xz 0.7)) 0.5))))
+          (rv-tread (+ (road-point-half-width rv-road)
+                       (road-point-shoulder rv-road)))
+          (rv-fray (* 0.9 (- (value-noise (* ,xz 0.7)) 0.5)))
+          (rv-mow-scale (- 1.0 (* 0.55 (road-point-track rv-road)))))
      (vec2 (* (max rv-built (road-point-deck rv-road))
               (- 1.0 (step (- rv-tread 0.05) rv-d)))
-           (* rv-built
+           (* rv-built rv-mow-scale
               (- 1.0 (smoothstep (+ rv-tread 1.6) (+ rv-tread 3.0)
                                  (+ rv-d rv-fray)))))))
 
-;;; A footpath: earth worn through whatever grows, frayed at its sides.
-(define-shader-function footpath-albedo (ground across micro meso edge-width)
-  (let* ((d (+ (abs across) (* 0.25 (- (swizzle meso :x) 0.5))))
-         (earth (* (mix (vec3 0.42 0.34 0.25) (vec3 0.50 0.41 0.30)
-                        (swizzle micro :x))
-                   1.0)))
-    (mix ground earth (line-cover d 0.7 edge-width))))
+;;; A footpath or faint path: earth worn through whatever grows, frayed at its sides.
+(define-shader-function footpath-albedo (ground across half-width is-faint
+                                         micro meso edge-width)
+  (let* ((d (+ (abs across) (* 0.22 (- (swizzle meso :x) 0.5))))
+         (earth (mix (vec3 0.42 0.34 0.25) (vec3 0.50 0.41 0.30)
+                     (swizzle micro :x)))
+         (span (max (* half-width 0.88) 0.32))
+         (strength (mix 1.0 0.58 is-faint)))
+    (mix ground earth (* strength (line-cover d span edge-width)))))
 
 ;;; The direction's length carries the coastal/coherence mask, not a unit
 ;;; vector across a headland's conflicting arrivals. This shapes materials
@@ -1783,10 +1827,14 @@
           (road-found (road-nearest road-segments road-index ,world-xz
                                     (>= road-reach 0.0)))
           (road (road-point road-segments road-index ,world-xz road-found))
+          (seg-shape (vec4 (road-point-half-width road)
+                           (road-point-shoulder road)
+                           (swizzle road-shape :z)
+                           (swizzle road-shape :w)))
           (road-across (road-point-across road))
           (road-built (* (road-point-found road)
                          (- 1.0 (road-point-footpath road))))
-          (road-tread (+ (swizzle road-shape :x) (swizzle road-shape :y)))
+          (road-tread (+ (swizzle seg-shape :x) (swizzle seg-shape :y)))
           ;; Where a road is drawn exactly, the coarse lane's soft fringe
           ;; beside it gives way to what grows there.
           (road-owns (* (road-point-found road)
@@ -1797,11 +1845,11 @@
           (road-normal (normalize (vec3 (* -1.0 (swizzle road-slope :x)) 1.0
                                         (* -1.0 (swizzle road-slope :y)))))
           (road-flat (* road-reach
-                        (road-hold road-built 0.0 road-across road-shape)))
+                        (road-hold road-built 0.0 road-across seg-shape)))
           (eval-y ,(if snap-height
                        `(mix ,world-y
                              (road-tread-height (road-point-centre road)
-                                                road-across road-shape)
+                                                road-across seg-shape)
                              road-flat)
                        world-y))
           (eval-world (vec3 (swizzle ,world-xz :x) eval-y
@@ -1886,9 +1934,9 @@
                             :look (vec4 0.0 0.0 0.0 0.0)
                             :rough 0.9 :grit 0.0))
               (asphalt (road-point-along road) road-across
-                       (swizzle road-shape :x) ,footprint)))
+                       (swizzle seg-shape :x) ,footprint)))
           (paved-tread (* (road-point-paved road) road-built
-                          (road-hold road-built 0.0 road-across road-shape)))
+                          (road-hold road-built 0.0 road-across seg-shape)))
           (look (asphalt-look asphalt-here))
           ;; Beside a built road, its batters.
           (worked-ground
@@ -1900,15 +1948,18 @@
           (road-ground
             (only-where (> road-built 0.0) worked-ground
               (road-albedo worked-ground road-across
-                           (road-point-along road) (swizzle road-shape :x)
-                           (swizzle road-shape :y) (road-point-paved road)
+                           (road-point-along road) (swizzle seg-shape :x)
+                           (swizzle seg-shape :y) (road-point-paved road)
+                           (road-point-track road)
                            look micro meso road-edge)))
           (path-ground
             (mix road-ground
-                 (footpath-albedo road-ground road-across micro meso
-                                  road-edge)
+                 (footpath-albedo road-ground road-across
+                                  (swizzle seg-shape :x)
+                                  (road-point-faint road)
+                                  micro meso road-edge)
                  (* (road-point-found road) (road-point-footpath road))))
-          (tread-share (road-hold road-built 0.0 road-across road-shape))
+          (tread-share (road-hold road-built 0.0 road-across seg-shape))
           (powder (* (- 1.0 road-flat) (ground-surface-powder surface)))
           (wet-darkening (mix (mix 0.25 0.55
                                    (smoothstep 0.92 0.6
@@ -3336,9 +3387,6 @@
          (row (float (/ vertex-index columns)))
          (column (float (mod vertex-index columns)))
          (along-t (/ row (- (swizzle grid :x) 1.0)))
-         ;; Columns run from left to right, as the terrain's run along x.
-         (across (* (swizzle grid :z)
-                    (- 1.0 (* 2.0 (/ column (- (swizzle grid :y) 1.0))))))
          (period (* (swizzle size :xy) (vec2 (swizzle scale :x)
                                              (swizzle scale :z))))
          (inst (buffer-element ribbon-instances instance-index))
@@ -3346,6 +3394,16 @@
          (base (* (uint seg) (uint 3)))
          (ends (buffer-element road-segments base))
          (bends (buffer-element road-segments (+ base (uint 2))))
+         (inst-half (if (> (swizzle bends :z) 0.0)
+                        (swizzle bends :z)
+                        (swizzle road-shape :x)))
+         (inst-shoulder (if (> (swizzle bends :w) 0.0)
+                            (swizzle bends :w)
+                            (swizzle road-shape :y)))
+         (inst-span (+ inst-half inst-shoulder))
+         ;; Columns run from left to right, as the terrain's run along x.
+         (across (* inst-span
+                    (- 1.0 (* 2.0 (/ column (- (swizzle grid :y) 1.0))))))
          (start (swizzle ends :xy))
          (finish (swizzle ends :zw))
          (dir (- finish start))
@@ -3361,17 +3419,22 @@
                 (swizzle inst :yz)))
          (found (road-nearest road-segments road-index xz (>= seg 0.0)))
          (road (road-point road-segments road-index xz found))
+         (seg-shape (vec4 (road-point-half-width road)
+                          (road-point-shoulder road)
+                          (swizzle road-shape :z)
+                          (swizzle road-shape :w)))
          (road-across (road-point-across road))
          (built (* (road-point-found road) (- 1.0 (road-point-footpath road))))
-         (relief (road-relief (road-point-along road) road-across
-                              (swizzle road-shape :x) (road-point-paved road)))
-         (tread-edge (+ (swizzle road-shape :x) (swizzle road-shape :y)))
+         (relief (* (road-relief (road-point-along road) road-across
+                                 (swizzle seg-shape :x) (road-point-paved road))
+                    (- 1.0 (* 0.5 (road-point-track road)))))
+         (tread-edge (+ (swizzle seg-shape :x) (swizzle seg-shape :y)))
          (edge-tuck (* -0.045
                        (smoothstep (- tread-edge 0.25) (+ tread-edge 0.35)
                                    (abs road-across))))
          (position (vec3 (swizzle xz :x)
                          (+ (road-tread-height (road-point-centre road)
-                                               road-across road-shape)
+                                               road-across seg-shape)
                             relief edge-tuck)
                          (swizzle xz :y)))
          (current (* view-proj

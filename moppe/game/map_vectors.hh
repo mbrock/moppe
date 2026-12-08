@@ -10,6 +10,7 @@
 #include <moppe/terrain/fine_terrain_cache.hh>
 #include <moppe/terrain/river.hh>
 #include <moppe/terrain/roads.hh>
+#include <moppe/terrain/route_graph.hh>
 #include <moppe/terrain/trail.hh>
 #include <moppe/terrain/water_view.hh>
 
@@ -97,12 +98,14 @@ namespace moppe::game {
                         bool include_sightlines = true);
 
   // Draws scale-true built footprints (farmhouses, barns, mills, runway with
-  // centerline, helipad/launch pads, piers) and surveyor sanctuary triangles
-  // cleanly at native HUD point resolution.
+  // centerline, helipad/launch pads, piers), surveyor sanctuary triangles,
+  // and convivial RouteGraph place symbols cleanly at native HUD point
+  // resolution.
   void draw_map_structures (render::DrawList& dl,
                             const MapViewTransform& view,
                             const MapStructures* structures,
-                            const terrain::RoadNetwork& roads);
+                            const terrain::RoadNetwork& roads,
+                            const terrain::RouteGraph* route_graph = nullptr);
 }
 
 #endif

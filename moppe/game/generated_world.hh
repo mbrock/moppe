@@ -8,6 +8,7 @@
 #include <moppe/terrain/flood.hh>
 #include <moppe/terrain/local_evolution.hh>
 #include <moppe/terrain/roads.hh>
+#include <moppe/terrain/route_graph.hh>
 #include <moppe/terrain/trail.hh>
 #include <moppe/terrain/water_view.hh>
 #include <moppe/terrain/world_recipe.hh>
@@ -73,12 +74,15 @@ namespace moppe::game {
                    SurfaceBuildCache* cache = nullptr);
 
   // Form the road bed and return its combined road and trail influence.
+  // On macro worlds (>= 20 km) or when MOPPE_ROUTE_GRAPH=1, plans the full
+  // 5-tier convivial RouteGraph and projects it into RoadNetwork for earthwork.
   // Run the full hydrology and surface analysis on the resulting ground.
   std::pair<terrain::RoadNetwork, terrain::TrailUseMap>
   form_world_roads (map::SurfaceGeometry& geometry,
                     const terrain::WorldRecipe& recipe,
                     const terrain::TrailNetwork& trails,
-                    SurfaceBuildCache* cache = nullptr);
+                    SurfaceBuildCache* cache = nullptr,
+                    terrain::RouteGraph* out_route_graph = nullptr);
 
   // What has happened to the ground since (game/disturbance.hh): the fires,
   // the pastures of the places the roads join, and the roads' verges,
@@ -89,7 +93,8 @@ namespace moppe::game {
                         const terrain::WaterSheets& water,
                         const terrain::RoadNetwork& roads,
                         map::SurfaceReadings& readings,
-                        SurfaceBuildCache* cache = nullptr);
+                        SurfaceBuildCache* cache = nullptr,
+                        const terrain::RouteGraph* route_graph = nullptr);
 
   // A generated world's durable, renderer-free artifacts. It is assembled
   // from finished parts, so holding one means the world is complete; the
@@ -104,7 +109,8 @@ namespace moppe::game {
                     terrain::TrailNetwork trails,
                     map::SurfaceReadings readings,
                     terrain::RoadNetwork roads,
-                    ForestPlan forest);
+                    ForestPlan forest,
+                    terrain::RouteGraph route_graph = {});
     GeneratedWorld (const GeneratedWorld&) = delete;
     GeneratedWorld& operator= (const GeneratedWorld&) = delete;
     GeneratedWorld (GeneratedWorld&&) = delete;
@@ -224,6 +230,12 @@ namespace moppe::game {
       return m_roads;
     }
 
+    // The multi-tier convivial route graph (RFC-016): hubs, trails, viewshed-
+    // oriented benches, campsites, gardens, fountains, and waypoints.
+    const terrain::RouteGraph& route_graph () const noexcept {
+      return m_route_graph;
+    }
+
     // The built roads exactly, for the renderer and for footing.
     const terrain::RoadSurface& road_surface () const noexcept {
       return m_road_surface;
@@ -297,6 +309,7 @@ namespace moppe::game {
     CoverGrid m_waterline_cover;
     terrain::TrailNetwork m_trails;
     terrain::RoadNetwork m_roads;
+    terrain::RouteGraph m_route_graph;
     terrain::RoadSurface m_road_surface;
     ForestPlan m_forest;
   };

@@ -66,6 +66,36 @@ namespace moppe::terrain {
     friend bool operator== (const RoadCulvert&, const RoadCulvert&) = default;
   };
 
+  // Unified five-tier way ladder from arterial highway down to faint ridge or
+  // desire paths. Each tier couples mover physics (grade cap, directional
+  // persistence, water-crossing rule) with physical formation width.
+  enum class WayTier : std::uint8_t {
+    Highway,
+    CountryRoad,
+    ForestTrack,
+    Trail,
+    FaintPath,
+    Count,
+  };
+
+  inline constexpr std::size_t way_tier_count =
+    static_cast<std::size_t> (WayTier::Count);
+
+  struct TierSpec {
+    WayTier tier = WayTier::CountryRoad;
+    const char* name = "country";
+    meters_t half_width = 3.0f * u::m;
+    meters_t shoulder = 0.75f * u::m;
+    grade_t designed_grade = 0.05f * grade[one];
+    grade_t maximum_grade = 0.10f * grade[one];
+    meters_t min_turn_radius = 16.0f * u::m;
+    // Hague & Gilks directional persistence (0 = pivot freely, 1 = stiff).
+    proportion_t persistence = 0.5f * proportion[one];
+    square_meters_t bridge_area = 175000.0f * u::m * u::m;
+  };
+
+  const TierSpec& tier_spec (WayTier tier) noexcept;
+
   struct Road {
     enum class Kind {
       // A cart road: gentle grades, bridges where it must.
@@ -100,6 +130,9 @@ namespace moppe::terrain {
     // period on. It is paved, and its ends join each other, not a turning
     // place.
     bool loop = false;
+    // Explicit way tier when planned by RouteGraph; WayTier::Count falls back
+    // to legacy Road/Footpath rules.
+    WayTier tier = WayTier::Count;
 
     friend bool operator== (const Road&, const Road&) = default;
   };
@@ -249,6 +282,9 @@ namespace moppe::terrain {
     bool bridge = false;
     // A paved lane (paved_roads), whose asphalt lies on the tread.
     bool paved = false;
+    WayTier tier = WayTier::CountryRoad;
+    meters_t half_width = 3.0f * u::m;
+    meters_t shoulder = 0.75f * u::m;
     meters_t across {};
     meters_t along {};
     SurfaceElevation centre {};
@@ -297,7 +333,7 @@ namespace moppe::terrain {
     // `bucket` square and listing every segment that passes within
     // `reach` of it.
     static constexpr meters_t bucket = 16.0f * u::m;
-    static constexpr meters_t reach = 10.0f * u::m;
+    static constexpr meters_t reach = 11.5f * u::m;
     static constexpr meters_t blend = 1.5f * u::m;
     static constexpr meters_t asphalt = 0.045f * u::m;
     static constexpr meters_t gravel = 0.03f * u::m;
@@ -362,10 +398,11 @@ namespace moppe::terrain {
 
     // As the renderer takes them, metres, the GPU's layout: three rows a
     // segment, (ax, az, bx, bz), (height at a, at b, distance along at a, 0
-    // road, 1 footpath, 2 a bridge's deck, or 3 a paved road), and (the
-    // tangents of half the bends at a and at b, positive turning left, 0, 0);
-    // and per bucket, row by row, the offset into the entries (which follow the
-    // buckets) and their count, then the entries.
+    // country road, 1 trail/footpath, 2 a bridge's deck, 3 paved/highway,
+    // 4 forest track, or 5 faint path), and (the tangents of half the bends
+    // at a and at b, positive turning left, segment half-width, segment
+    // shoulder); and per bucket, row by row, the offset into the entries
+    // (which follow the buckets) and their count, then the entries.
     static constexpr std::size_t rows_per_segment = 3;
 
     std::span<const std::array<float, 4>> segment_rows () const noexcept {
