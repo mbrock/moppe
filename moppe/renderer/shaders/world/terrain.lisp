@@ -2624,6 +2624,91 @@
 
 ;;; Sample one atlas texture across the active fine level and its coarse
 ;;; neighbour inside the 0.40..0.495 transition band.
+;;; The cache's tiles by index: rings 0..3, then the world tile.  Each is
+;;; (slot x, slot y, inverse span x, inverse span z).
+(define-shader-abstraction cache-tile (index period)
+  `(let* ((ct-i ,index))
+     (if (< ct-i 0.5) (vec4 0.0 0.0 (swizzle level0 :w) (swizzle level0 :w))
+         (if (< ct-i 1.5)
+             (vec4 512.0 0.0 (swizzle level1 :w) (swizzle level1 :w))
+             (if (< ct-i 2.5)
+                 (vec4 0.0 512.0 (swizzle level2 :w) (swizzle level2 :w))
+                 (if (< ct-i 3.5)
+                     (vec4 512.0 512.0 (swizzle level3 :w) (swizzle level3 :w))
+                     (vec4 0.0 1024.0 (/ 1.0 (swizzle ,period :x))
+                           (/ 1.0 (swizzle ,period :y)))))))))
+
+;;; One bilinear tap of a tile at T, in its texels unwrapped (texel centres
+;;; at half-integers), wrapped onto the tile as CACHE-RING-UV does.
+(define-shader-abstraction cache-tap (atlas tap slot side)
+  `(sample-level ,atlas linear-clamp
+                 (/ (+ ,slot (* (fract (/ ,tap ,side)) ,side) (vec2 1.0 1.0))
+                    (vec2 1024.0 2048.0))
+                 0.0))
+
+;;; A tile read through a cubic B-spline, from four bilinear taps.  The
+;;; cache bakes its materials' edges sharp, so where one of its texels
+;;; spans several pixels a bilinear read draws those edges as staircases;
+;;; the spline rounds them into the curves they were.
+(define-shader-abstraction sample-cache-bspline (atlas xz slot scale side)
+  `(let* ((scb-t (- (* ,xz ,scale) (vec2 0.5 0.5)))
+          (scb-i (floor scb-t))
+          (scb-f (- scb-t scb-i))
+          (scb-e (- (vec2 1.0 1.0) scb-f))
+          (scb-w0 (/ (* scb-e scb-e scb-e) 6.0))
+          (scb-w3 (/ (* scb-f scb-f scb-f) 6.0))
+          (scb-w1 (- (vec2 0.6666667 0.6666667)
+                     (* 0.5 (* scb-f scb-f (- (vec2 2.0 2.0) scb-f)))))
+          (scb-w2 (- (vec2 1.0 1.0) (+ scb-w0 scb-w1 scb-w3)))
+          (scb-g0 (+ scb-w0 scb-w1))
+          (scb-g1 (+ scb-w2 scb-w3))
+          (scb-p0 (+ scb-i (vec2 -0.5 -0.5) (/ scb-w1 scb-g0)))
+          (scb-p1 (+ scb-i (vec2 1.5 1.5) (/ scb-w3 scb-g1))))
+     (+ (* (* (swizzle scb-g0 :x) (swizzle scb-g0 :y))
+           (cache-tap ,atlas scb-p0 ,slot ,side))
+        (* (* (swizzle scb-g1 :x) (swizzle scb-g0 :y))
+           (cache-tap ,atlas (vec2 (swizzle scb-p1 :x) (swizzle scb-p0 :y))
+                      ,slot ,side))
+        (* (* (swizzle scb-g0 :x) (swizzle scb-g1 :y))
+           (cache-tap ,atlas (vec2 (swizzle scb-p0 :x) (swizzle scb-p1 :y))
+                      ,slot ,side))
+        (* (* (swizzle scb-g1 :x) (swizzle scb-g1 :y))
+           (cache-tap ,atlas scb-p1 ,slot ,side)))))
+
+;;; One tile's value at XZ: bilinear where its texels are no bigger than a
+;;; pixel, the B-spline where they are magnified.  Ring 0's are centimetres
+;;; and stay bilinear.
+(define-shader-abstraction sample-cache-level (atlas xz footprint index uv
+                                               period)
+  `(let* ((scl-tile (cache-tile ,index ,period))
+          (scl-side (if (< ,index 3.5) 510.0 1022.0))
+          (scl-scale (* (swizzle scl-tile :zw) scl-side))
+          (scl-mag (* ,footprint (max (swizzle scl-scale :x)
+                                      (swizzle scl-scale :y))))
+          (scl-smooth (if (< ,index 0.5) 0.0
+                          (- 1.0 (smoothstep 0.5 1.0 scl-mag))))
+          (scl-flat (sample-level ,atlas linear-clamp ,uv 0.0)))
+     (if (> scl-smooth 0.0)
+         (mix scl-flat
+              (sample-cache-bspline ,atlas ,xz (swizzle scl-tile :xy)
+                                    scl-scale scl-side)
+              scl-smooth)
+         scl-flat)))
+
+;;; SAMPLE-CACHE-ATLAS for the albedo, whose edges show: each tile filtered
+;;; by SAMPLE-CACHE-LEVEL.  INDEX is the fine tile's.
+(define-shader-abstraction sample-cache-filtered (atlas xz footprint index
+                                                  uv-fine uv-coarse blend
+                                                  period)
+  `(let* ((scf-fine (sample-cache-level ,atlas ,xz ,footprint ,index ,uv-fine
+                                        ,period)))
+     (if (> ,blend 0.0)
+         (mix scf-fine
+              (sample-cache-level ,atlas ,xz ,footprint
+                                  (min (+ ,index 1.0) 4.0) ,uv-coarse ,period)
+              ,blend)
+         scf-fine)))
+
 (define-shader-abstraction sample-cache-atlas (atlas uv-fine uv-coarse blend)
   `(let* ((fine (sample-level ,atlas linear-clamp ,uv-fine 0.0)))
      (if (> ,blend 0.0)
@@ -2670,7 +2755,9 @@
                                                (swizzle level3 :w))
                             (cache-world-uv xz period))))
                 uv-fine))
-          (m0 (sample-cache-atlas cache-albedo uv-fine uv-coarse blend))
+          (tile (if in0 0.0 (if in1 1.0 (if in2 2.0 (if in3 3.0 4.0)))))
+          (m0 (sample-cache-filtered cache-albedo xz footprint tile uv-fine
+                                     uv-coarse blend period))
           (m1 (sample-cache-atlas cache-slope uv-fine uv-coarse blend))
           (m2 (sample-cache-atlas cache-normal uv-fine uv-coarse blend))
           (m3 (sample-cache-atlas cache-grain uv-fine uv-coarse blend))
@@ -2933,7 +3020,9 @@
                                           (swizzle level3 :w))
                        (cache-world-uv xz period)))
                uv-fine))
-         (m0 (sample-cache-atlas cache-albedo uv-fine uv-coarse blend))
+         (tile (if in1 1.0 (if in2 2.0 (if in3 3.0 4.0))))
+         (m0 (sample-cache-filtered cache-albedo xz footprint tile uv-fine
+                                    uv-coarse blend period))
          (m1 (sample-cache-atlas cache-slope uv-fine uv-coarse blend))
          (m2 (sample-cache-atlas cache-normal uv-fine uv-coarse blend))
          (m3 (sample-cache-atlas cache-grain uv-fine uv-coarse blend))
