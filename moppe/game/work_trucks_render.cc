@@ -24,79 +24,27 @@ namespace moppe::game {
 
       // The lorry both trucks are built on, read from either model: they
       // share the cab, the seats, the steering, and the wheels' places.
-      template <typename Points>
-      CarModel lorry_model () {
-        return {
-          .steering_ratio = 4.5f * scale_factor[one],
-          .steering_hub = displacement (Points::steering_hub ()),
-          .steering_column = displacement (Points::steering_column ()),
-          .grip_left = displacement (Points::grip_left ()),
-          .grip_right = displacement (Points::grip_right ()),
-          .seat_driver = displacement (Points::seat_driver ()),
-          .seat_passenger = displacement (Points::seat_passenger ()),
-          .pedal_left = displacement (Points::pedal_left ()),
-          .pedal_right = displacement (Points::pedal_right ()),
-          .footrest_left = displacement (Points::footrest_left ()),
-          .footrest_right = displacement (Points::footrest_right ()),
-          .wheels = { displacement (Points::wheel_fl ()),
-                      displacement (Points::wheel_fr ()),
-                      displacement (Points::wheel_rl ()),
-                      displacement (Points::wheel_rr ()) },
-          .lean = -0.06f * u::rad,
-          .sole_tilt = 0.42f * grade[one],
-          .knee_ahead = 0.58f * scale_factor[one],
-          .knee_out = 0.14f * scale_factor[one],
-        };
-      }
-
-#define MOPPE_LORRY_POINTS(NAME, NS)                                           \
-  struct NAME {                                                                \
-    static const Vec3& steering_hub () {                                       \
-      return NS::steering_hub;                                                 \
-    }                                                                          \
-    static const Vec3& steering_column () {                                    \
-      return NS::steering_column;                                              \
-    }                                                                          \
-    static const Vec3& grip_left () {                                          \
-      return NS::grip_left;                                                    \
-    }                                                                          \
-    static const Vec3& grip_right () {                                         \
-      return NS::grip_right;                                                   \
-    }                                                                          \
-    static const Vec3& seat_driver () {                                        \
-      return NS::seat_driver;                                                  \
-    }                                                                          \
-    static const Vec3& seat_passenger () {                                     \
-      return NS::seat_passenger;                                               \
-    }                                                                          \
-    static const Vec3& pedal_left () {                                         \
-      return NS::pedal_left;                                                   \
-    }                                                                          \
-    static const Vec3& pedal_right () {                                        \
-      return NS::pedal_right;                                                  \
-    }                                                                          \
-    static const Vec3& footrest_left () {                                      \
-      return NS::footrest_left;                                                \
-    }                                                                          \
-    static const Vec3& footrest_right () {                                     \
-      return NS::footrest_right;                                               \
-    }                                                                          \
-    static const Vec3& wheel_fl () {                                           \
-      return NS::wheel_fl;                                                     \
-    }                                                                          \
-    static const Vec3& wheel_fr () {                                           \
-      return NS::wheel_fr;                                                     \
-    }                                                                          \
-    static const Vec3& wheel_rl () {                                           \
-      return NS::wheel_rl;                                                     \
-    }                                                                          \
-    static const Vec3& wheel_rr () {                                           \
-      return NS::wheel_rr;                                                     \
-    }                                                                          \
-  };
-      MOPPE_LORRY_POINTS (GarbagePoints, garbage_truck_model)
-      MOPPE_LORRY_POINTS (TimberPoints, timber_truck_model)
-#undef MOPPE_LORRY_POINTS
+#define MOPPE_LORRY_MODEL(NS)                                                  \
+  CarModel {                                                                   \
+    .steering_ratio = 4.5f * scale_factor[one],                                \
+    .steering_hub = displacement (NS::steering_hub),                           \
+    .steering_column = displacement (NS::steering_column),                     \
+    .grip_left = displacement (NS::grip_left),                                 \
+    .grip_right = displacement (NS::grip_right),                               \
+    .seat_driver = displacement (NS::seat_driver),                             \
+    .seat_passenger = displacement (NS::seat_passenger),                       \
+    .pedal_left = displacement (NS::pedal_left),                               \
+    .pedal_right = displacement (NS::pedal_right),                             \
+    .footrest_left = displacement (NS::footrest_left),                         \
+    .footrest_right = displacement (NS::footrest_right),                       \
+    .wheels = { displacement (NS::wheel_fl),                                   \
+                displacement (NS::wheel_fr),                                   \
+                displacement (NS::wheel_rl),                                   \
+                displacement (NS::wheel_rr) },                                 \
+    .lean = -0.06f * u::rad, .sole_tilt = 0.42f * grade[one],                  \
+    .knee_ahead = 0.58f * scale_factor[one],                                   \
+    .knee_out = 0.14f * scale_factor[one],                                     \
+  }
 
       template <typename Model>
       CarMeshes bake_lorry (render::Renderer& r, const VehiclePaint* style) {
@@ -153,17 +101,18 @@ namespace moppe::game {
       }
 
       // The amber beacons' flash: a reflector turning past, `phase` apart.
-      proportion_t flash (seconds_t time, float rate, float phase) {
-        const radians_t a = (seconds_value (time) * rate + phase) * u::rad;
+      proportion_t
+      flash (seconds_t time, radians_per_second_t rate, radians_t phase) {
+        const radians_t a = radians_t (rate * time) + phase;
         return std::pow (0.5f + 0.5f * libm::sin (a), 2.5f) * proportion[one];
       }
 
       void draw_beacons (render::Renderer& renderer,
                          const Mat4& frame,
-                         std::span<const Vec3> beacons,
+                         std::span<const displacement_t> beacons,
                          const position_t& camera,
                          seconds_t time,
-                         float rate) {
+                         radians_per_second_t rate) {
         render::DrawList dl;
         render::DrawState glow;
         glow.blend = true;
@@ -178,14 +127,14 @@ namespace moppe::game {
         dl.begin (render::Prim::Quads);
         for (std::size_t i = 0; i < beacons.size (); ++i) {
           const proportion_t k =
-            flash (time, rate, static_cast<float> (i) * 2.1f);
-          const float f = k.numerical_value_in (one);
-          emit_halo (dl,
-                     camera,
-                     position (frame.transform_point (beacons[i])),
-                     (0.45f + 0.55f * f) * u::m,
-                     DisplayColor (1.0f, 0.56f, 0.08f),
-                     (0.28f + 0.65f * f) * proportion[one]);
+            flash (time, rate, static_cast<float> (i) * 2.1f * u::rad);
+          emit_halo (
+            dl,
+            camera,
+            position (frame.transform_point (displacement_value (beacons[i]))),
+            (0.45f + 0.55f * k.numerical_value_in (one)) * u::m,
+            DisplayColor (1.0f, 0.56f, 0.08f),
+            (0.28f + 0.65f * k.numerical_value_in (one)) * proportion[one]);
         }
         dl.end ();
         if (!dl.empty ())
@@ -202,7 +151,7 @@ namespace moppe::game {
     using namespace work_truck_parts;
     namespace m = garbage_truck_model;
     render::Renderer& r = scene.r;
-    static const CarModel model = lorry_model<GarbagePoints> ();
+    static const CarModel model = MOPPE_LORRY_MODEL (garbage_truck_model);
     struct Meshes {
       CarMeshes car;
       render::MeshPtr lifter, bin;
@@ -219,13 +168,15 @@ namespace moppe::game {
 
     // The lifter tips its bin up behind the sill and over into the hopper
     // as the compactor cycles; the bin is there only while it does.
-    const float phase = equip.compactor_phase.numerical_value_in (one);
-    const radians_t tip = 2.1f * std::sin (phase * 3.14159265f) * u::rad;
+    const proportion_t phase = equip.compactor_phase;
+    const radians_t tip =
+      2.1f * libm::sin (3.14159265f * phase.numerical_value_in (one) * u::rad) *
+      u::rad;
     const Mat4 lifter = truck_frame (pose) *
                         Mat4::translation (m::lifter_pivot) *
                         Mat4::rotation (tip, Vec3 (1.0f, 0.0f, 0.0f));
     r.draw_mesh (*meshes.lifter, lifter, base + 20);
-    if (equip.compacting || phase > 0.0f)
+    if (equip.compacting || phase > proportion_t {})
       r.draw_mesh (*meshes.bin, lifter, base + 21);
   }
 
@@ -238,10 +189,15 @@ namespace moppe::game {
     namespace m = garbage_truck_model;
     if (!equip.lights_on)
       return;
-    const std::array beacons { m::beacon_left,
-                               m::beacon_right,
-                               m::beacon_rear };
-    draw_beacons (renderer, truck_frame (pose), beacons, camera, time, 9.5f);
+    const std::array beacons { displacement (m::beacon_left),
+                               displacement (m::beacon_right),
+                               displacement (m::beacon_rear) };
+    draw_beacons (renderer,
+                  truck_frame (pose),
+                  beacons,
+                  camera,
+                  time,
+                  9.5f * u::rad / u::s);
   }
 
   void render_timber_truck (const FleetScene& scene,
@@ -252,7 +208,7 @@ namespace moppe::game {
     using namespace work_truck_parts;
     namespace m = timber_truck_model;
     render::Renderer& r = scene.r;
-    static const CarModel model = lorry_model<TimberPoints> ();
+    static const CarModel model = MOPPE_LORRY_MODEL (timber_truck_model);
     struct Meshes {
       CarMeshes car;
       render::MeshPtr column, boom, grapple;
@@ -291,27 +247,32 @@ namespace moppe::game {
     // The load, bottom row first, on the bunks between the stakes: pine,
     // birch, and spruce in turn, each a little slimmer than the last and
     // turned so that no two lie alike.
-    static constexpr std::array<std::pair<float, float>, 10> slots { {
-      { -0.68f, 1.18f },
-      { -0.22f, 1.18f },
-      { 0.24f, 1.18f },
-      { 0.68f, 1.18f },
-      { -0.46f, 1.56f },
-      { 0.00f, 1.56f },
-      { 0.46f, 1.56f },
-      { -0.24f, 1.94f },
-      { 0.24f, 1.94f },
-      { 0.00f, 2.30f },
+    static constexpr std::array<std::pair<meters_t, meters_t>, 10> slots { {
+      { -0.68f * u::m, 1.18f * u::m },
+      { -0.22f * u::m, 1.18f * u::m },
+      { 0.24f * u::m, 1.18f * u::m },
+      { 0.68f * u::m, 1.18f * u::m },
+      { -0.46f * u::m, 1.56f * u::m },
+      { 0.00f * u::m, 1.56f * u::m },
+      { 0.46f * u::m, 1.56f * u::m },
+      { -0.24f * u::m, 1.94f * u::m },
+      { 0.24f * u::m, 1.94f * u::m },
+      { 0.00f * u::m, 2.30f * u::m },
     } };
     static_assert (slots.size () == TimberTruckEquip::max_logs);
     const std::size_t n = std::min (equip.log_count, slots.size ());
     for (std::size_t i = 0; i < n; ++i) {
       const auto [x, y] = slots[i];
-      const float girth = 1.0f - 0.05f * static_cast<float> (i % 3);
-      const Mat4 log = frame * Mat4::translation (Vec3 (x, y, m::load[2])) *
+      const scale_factor_t girth =
+        (1.0f - 0.05f * static_cast<float> (i % 3)) * scale_factor[one];
+      const Mat4 log = frame *
+                       Mat4::translation (Vec3 (
+                         meters_value (x), meters_value (y), m::load[2])) *
                        Mat4::rotation (static_cast<float> (i) * 1.3f * u::rad,
                                        Vec3 (0, 0, 1)) *
-                       Mat4::scaling (Vec3 (girth, girth, 1.0f));
+                       Mat4::scaling (Vec3 (girth.numerical_value_in (one),
+                                            girth.numerical_value_in (one),
+                                            1.0f));
       r.draw_mesh (*meshes.logs[i % 3], log, base + 30 + i);
     }
   }
@@ -325,7 +286,13 @@ namespace moppe::game {
     namespace m = timber_truck_model;
     if (!equip.lights_on)
       return;
-    const std::array beacons { m::beacon_left, m::beacon_right };
-    draw_beacons (renderer, truck_frame (pose), beacons, camera, time, 10.0f);
+    const std::array beacons { displacement (m::beacon_left),
+                               displacement (m::beacon_right) };
+    draw_beacons (renderer,
+                  truck_frame (pose),
+                  beacons,
+                  camera,
+                  time,
+                  10.0f * u::rad / u::s);
   }
 }
