@@ -95,13 +95,13 @@ namespace moppe {
     }
 
     std::uint8_t TrueTypeFont::u8 (std::size_t at) const {
-      if (at + 1 > m_bytes.size ())
+      if (at >= m_bytes.size ())
         throw std::runtime_error ("Truncated TrueType font");
       return m_bytes[at];
     }
 
     std::uint16_t TrueTypeFont::u16 (std::size_t at) const {
-      if (at + 2 > m_bytes.size ())
+      if (at > m_bytes.size () || m_bytes.size () - at < 2)
         throw std::runtime_error ("Truncated TrueType font");
       return std::uint16_t ((m_bytes[at] << 8) | m_bytes[at + 1]);
     }
@@ -128,7 +128,7 @@ namespace moppe {
       for (int i = 0; i < table_count; ++i) {
         const std::size_t record = 12 + 16 * std::size_t (i);
         const Table entry { u32 (record + 8), u32 (record + 12) };
-        if (std::size_t (entry.offset) + entry.length > m_bytes.size ())
+        if (std::uint64_t (entry.offset) + entry.length > m_bytes.size ())
           throw std::runtime_error ("TrueType table runs past the file");
         m_tables[u32 (record)] = entry;
       }
@@ -165,7 +165,10 @@ namespace moppe {
         const std::size_t record = cmap.offset + 4 + 8 * i;
         const int platform = u16 (record);
         const int encoding = u16 (record + 2);
-        const std::uint32_t offset = cmap.offset + u32 (record + 4);
+        const std::uint32_t sub_offset = u32 (record + 4);
+        if (sub_offset > cmap.length || cmap.length - sub_offset < 2u)
+          continue;
+        const std::uint32_t offset = cmap.offset + sub_offset;
         const int format = u16 (offset);
         int rank = 0;
         if (format == 12 &&
@@ -263,11 +266,17 @@ namespace moppe {
     }
 
     int TrueTypeFont::left_side_bearing (std::uint16_t glyph) const {
+      if (m_horizontal_metrics == 0)
+        return 0;
       const Table hmtx = table ("hmtx");
-      if (glyph < m_horizontal_metrics)
-        return i16 (hmtx.offset + 4 * glyph + 2);
-      return i16 (hmtx.offset + 4 * m_horizontal_metrics +
-                  2 * (glyph - m_horizontal_metrics));
+      const std::size_t rel =
+        glyph < m_horizontal_metrics
+          ? 4u * std::size_t (glyph) + 2u
+          : 4u * std::size_t (m_horizontal_metrics) +
+              2u * std::size_t (glyph - m_horizontal_metrics);
+      if (rel + 2u > hmtx.length)
+        return 0;
+      return i16 (hmtx.offset + rel);
     }
 
     // The kern feature's lookups (any script's: the game sets Latin), their
@@ -454,7 +463,9 @@ namespace moppe {
         return;
 
       const int contour_count = i16 (begin);
-      if (contour_count >= 0) {
+      if (contour_count == 0)
+        return;
+      if (contour_count > 0) {
         std::size_t at = begin + 10;
         std::vector<int> contour_ends (contour_count);
         for (int i = 0; i < contour_count; ++i)

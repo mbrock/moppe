@@ -4,6 +4,8 @@
 #include <cassert>
 #include <cmath>
 #include <map>
+#include <mutex>
+#include <stdexcept>
 
 namespace moppe {
   namespace render {
@@ -43,13 +45,15 @@ namespace moppe {
     // -- matrix stack --------------------------------------------------
 
     void DrawList::push () {
-      assert (m_top + 1 < MAX_DEPTH);
+      if (m_top + 1 >= MAX_DEPTH)
+        throw std::overflow_error ("DrawList matrix stack overflow");
       m_stack[m_top + 1] = m_stack[m_top];
       ++m_top;
     }
 
     void DrawList::pop () {
-      assert (m_top > 0);
+      if (m_top <= 0)
+        throw std::underflow_error ("DrawList matrix stack underflow");
       --m_top;
       m_normal_dirty = m_world_normal_dirty = true;
     }
@@ -145,9 +149,12 @@ namespace moppe {
       m_lit = on;
     }
     void DrawList::worn (float wear) {
-      m_worn = wear < 0.0f ? 0
-                           : static_cast<uint8_t> (
-                               2 + std::lround (std::min (wear, 1.0f) * 253));
+      if (!std::isfinite (wear) || wear < 0.0f) {
+        m_worn = 0;
+        return;
+      }
+      m_worn =
+        static_cast<uint8_t> (2 + std::lround (std::min (wear, 1.0f) * 253));
     }
     void DrawList::worn (proportion_t wear) {
       worn (wear.numerical_value_in (one));
@@ -699,30 +706,48 @@ namespace moppe {
     }
 
     void DrawList::sphere (float radius, int slices, int stacks) {
+      if (slices < 3 || stacks < 1)
+        return;
+      static std::mutex mutex;
       static std::map<std::pair<int, int>, SolidMesh> cache;
-      SolidMesh& mesh = cache[std::make_pair (slices, stacks)];
-      if (mesh.empty ())
-        mesh = make_sphere (slices, stacks);
+      const SolidMesh* mesh = nullptr;
+      {
+        const std::lock_guard lock (mutex);
+        SolidMesh& entry = cache[std::make_pair (slices, stacks)];
+        if (entry.empty ())
+          entry = make_sphere (slices, stacks);
+        mesh = &entry;
+      }
 
       push ();
       scale (Vec3 (radius, radius, radius));
-      record_solid (*this, mesh);
+      record_solid (*this, *mesh);
       pop ();
     }
 
     void DrawList::cone (float base, float height, int slices, int stacks) {
+      if (slices < 3 || stacks < 1)
+        return;
+      static std::mutex mutex;
       static std::map<std::pair<int, int>, SolidMesh> cache;
-      SolidMesh& mesh = cache[std::make_pair (slices, stacks)];
-      if (mesh.empty ())
-        mesh = make_cone (slices, stacks);
+      const SolidMesh* mesh = nullptr;
+      {
+        const std::lock_guard lock (mutex);
+        SolidMesh& entry = cache[std::make_pair (slices, stacks)];
+        if (entry.empty ())
+          entry = make_cone (slices, stacks);
+        mesh = &entry;
+      }
 
       push ();
       scale (Vec3 (base, base, height));
-      record_solid (*this, mesh);
+      record_solid (*this, *mesh);
       pop ();
     }
 
     void DrawList::torus (float inner, float outer, int sides, int rings) {
+      if (sides < 3 || rings < 3)
+        return;
       struct Key {
         float i, o;
         int s, r;
@@ -736,13 +761,19 @@ namespace moppe {
           return r < k.r;
         }
       };
+      static std::mutex mutex;
       static std::map<Key, SolidMesh> cache;
-      Key key = { inner, outer, sides, rings };
-      SolidMesh& mesh = cache[key];
-      if (mesh.empty ())
-        mesh = make_torus (inner, outer, sides, rings);
+      const SolidMesh* mesh = nullptr;
+      {
+        const std::lock_guard lock (mutex);
+        const Key key = { inner, outer, sides, rings };
+        SolidMesh& entry = cache[key];
+        if (entry.empty ())
+          entry = make_torus (inner, outer, sides, rings);
+        mesh = &entry;
+      }
 
-      record_solid (*this, mesh);
+      record_solid (*this, *mesh);
     }
   }
 }

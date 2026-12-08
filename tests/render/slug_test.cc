@@ -205,4 +205,13 @@ MOPPE_TEST (slug_rejects_open_contours_and_skips_blank_glyphs) {
     render::slug_coverage (builder.data (), blank, { 0, 0 }, { 10, 10 }),
     0.0f,
     0.0f);
+
+  // Zero-band malformed glyph metadata must return 0 without UB.
+  SlugGlyph malformed = blank;
+  malformed.horizontal_bands = 0;
+  malformed.vertical_bands = 0;
+  MOPPE_CHECK_NEAR (
+    render::slug_coverage (builder.data (), malformed, { 0, 0 }, { 10, 10 }),
+    0.0f,
+    0.0f);
 }

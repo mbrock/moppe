@@ -131,7 +131,7 @@ namespace moppe {
         const float c = coordinate (p1, cross);
         float t1, t2;
         if (std::fabs (a) < 1.0f / 65536.0f) {
-          t1 = t2 = c * 0.5f / b;
+          t1 = t2 = std::fabs (b) > 1e-12f ? c * 0.5f / b : 0.0f;
         } else {
           const float d = std::sqrt (std::max (b * b - a * c, 0.0f));
           t1 = (b - d) / a;
@@ -262,7 +262,8 @@ namespace moppe {
                          const SlugGlyph& glyph,
                          OutlinePoint sample,
                          OutlinePoint pixels_per_em) {
-      if (glyph.empty ())
+      if (glyph.empty () || glyph.horizontal_bands == 0 ||
+          glyph.vertical_bands == 0)
         return 0.0f;
 
       const auto band_index = [] (float value, float low, float high, int n) {
