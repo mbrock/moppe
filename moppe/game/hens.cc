@@ -12,8 +12,7 @@
 namespace moppe::game {
   namespace {
     namespace hen_parts {
-      constexpr float tau = 6.28318531f;
-      constexpr radians_t turn = tau * u::rad;
+      constexpr radians_t turn = 6.28318531f * u::rad;
       const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
       const direction_t east = unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
 
@@ -38,13 +37,12 @@ namespace moppe::game {
       displacement_t laps_toward (const position_t& at,
                                   const position_t& eye,
                                   const plan_extent_t& period) {
-        const Vec3& a = position_value (at);
-        const Vec3& e = position_value (eye);
-        const Vec2& n = plan_value (period);
         return displacement (
-          Vec3 (terrain::whole_periods (e[0] - a[0], n.x ()),
+          Vec3 (terrain::whole_periods (meters_value (x_of (eye) - x_of (at)),
+                                        meters_value (x_of (period))),
                 0.0f,
-                terrain::whole_periods (e[2] - a[2], n.z ())));
+                terrain::whole_periods (meters_value (z_of (eye) - z_of (at)),
+                                        meters_value (z_of (period)))));
       }
 
       std::uint32_t hash (std::uint32_t a, std::uint32_t b) {
@@ -57,31 +55,31 @@ namespace moppe::game {
         return h;
       }
 
-      float unit (std::uint32_t a, std::uint32_t b) {
-        return static_cast<float> (hash (a, b) >> 8) * (1.0f / 16777216.0f);
+      proportion_t unit (std::uint32_t a, std::uint32_t b) {
+        return static_cast<float> (hash (a, b) >> 8) * (1.0f / 16777216.0f) *
+               proportion[one];
       }
 
       direction_t forward_of (heading_t heading) {
-        const float h = heading.numerical_value_in (u::rad);
-        return unit_direction (Vec3 (std::sin (h), 0.0f, std::cos (h)));
+        return unit_direction (
+          Vec3 (libm::sin (heading), 0.0f, libm::cos (heading)));
       }
 
       heading_t heading_of (const plan_displacement_t& d) {
-        return std::atan2 (plan_value (d).x (), plan_value (d).z ()) *
+        return std::atan2 (meters_value (x_of (d)), meters_value (z_of (d))) *
                heading[u::rad];
       }
 
       // From one place to another, seen from above.
       plan_displacement_t plan_between (const position_t& from,
                                         const position_t& to) {
-        return plan_displacement (
-          plan (position_value (to) - position_value (from)));
+        return plan (to) - plan (from);
       }
 
       // Brought down to the floor of the barn's frame.
       displacement_t on_floor (const displacement_t& d) {
-        const Vec3& v = displacement_value (d);
-        return displacement (Vec3 (v[0], 0.0f, v[2]));
+        return displacement (
+          Vec3 (meters_value (x_of (d)), 0.0f, meters_value (z_of (d))));
       }
 
       // Where the birds go, in the barn's frame (tools/figure/farm.py):
@@ -110,25 +108,26 @@ namespace moppe::game {
       constexpr meters_t roost_below_z = -2.75f * u::m;
 
       bool in (const Area& a, const displacement_t& p) {
-        const meters_t x = displacement_value (p)[0] * u::m;
-        const meters_t z = displacement_value (p)[2] * u::m;
+        const meters_t x = x_of (p);
+        const meters_t z = z_of (p);
         return x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1;
       }
 
       displacement_t clamp_to (const Area& a, const displacement_t& p) {
-        const Vec3& v = displacement_value (p);
         return displacement (
-          Vec3 (meters_value (std::clamp (v[0] * u::m, a.x0, a.x1)),
-                v[1],
-                meters_value (std::clamp (v[2] * u::m, a.z0, a.z1))));
+          Vec3 (meters_value (std::clamp (x_of (p), a.x0, a.x1)),
+                meters_value (y_of (p)),
+                meters_value (std::clamp (z_of (p), a.z0, a.z1))));
       }
 
       // A point of an area, `across` of the way over it in x and `deep`
       // of the way in z.
-      displacement_t somewhere (const Area& a, float across, float deep) {
-        return displacement (Vec3 (meters_value (a.x0 + (a.x1 - a.x0) * across),
-                                   0.0f,
-                                   meters_value (a.z0 + (a.z1 - a.z0) * deep)));
+      displacement_t
+      somewhere (const Area& a, proportion_t across, proportion_t deep) {
+        return displacement (Vec3 (
+          meters_value (a.x0 + (a.x1 - a.x0) * across.numerical_value_in (one)),
+          0.0f,
+          meters_value (a.z0 + (a.z1 - a.z0) * deep.numerical_value_in (one))));
       }
 
       position_t to_world (const Coop& c, const displacement_t& local) {
@@ -136,11 +135,17 @@ namespace moppe::game {
       }
 
       displacement_t to_local (const Coop& c, const position_t& world) {
-        const Vec3 origin = c.frame.transform_point (Vec3 ());
-        const Vec3 x = c.frame.transform_vector (Vec3 (1, 0, 0));
-        const Vec3 z = c.frame.transform_vector (Vec3 (0, 0, 1));
-        const Vec3 d = position_value (world) - origin;
-        return displacement (Vec3 (dot (d, x), d[1], dot (d, z)));
+        const position_t origin = position (c.frame.transform_point (Vec3 ()));
+        const direction_t x =
+          unit_direction (c.frame.transform_vector (Vec3 (1, 0, 0)));
+        const direction_t z =
+          unit_direction (c.frame.transform_vector (Vec3 (0, 0, 1)));
+        const displacement_t d =
+          quantity_cast<isq::displacement> (world - origin);
+        return displacement (
+          Vec3 (meters_value (quantity_cast<isq::length> (dot (d, x))),
+                meters_value (y_of (d)),
+                meters_value (quantity_cast<isq::length> (dot (d, z)))));
       }
 
       meters_t stride_of (Bird::Kind kind) {
@@ -182,17 +187,15 @@ namespace moppe::game {
         b.mother = mother;
         if (mother >= 0) {
           const Bird& m = birds[mother];
-          const radians_t a = tau * unit (s, 3) * u::rad;
-          const float turn = radians_value (a);
-          b.position =
-            position (position_value (m.position) +
-                      Vec3 (std::cos (turn), 0, std::sin (turn)) * 0.3f);
+          const radians_t a = turn * unit (s, 3).numerical_value_in (one);
+          b.position = m.position + shift (along (compass (a), 0.3f * u::m));
           b.outside = m.outside;
         } else {
           b.position = to_world (coop, local);
         }
-        b.heading = tau * unit (s, 4) * u::rad;
-        b.left = (1.0f + 5.0f * unit (s, 5)) * u::s;
+        b.heading =
+          quantity_cast<heading> (turn * unit (s, 4).numerical_value_in (one));
+        b.left = (1.0f + 5.0f * unit (s, 5).numerical_value_in (one)) * u::s;
         if (kind != Bird::Kind::chick) {
           const int pole = adult % 2;
           b.roost = displacement (Vec3 (-5.5f + 0.55f * (adult / 2),
@@ -208,7 +211,8 @@ namespace moppe::game {
         add (Bird::Kind::hen, k % 2 == 0, -1);
       // A hen who sat on a clutch of her own, and what hatched.
       const int mother = add (Bird::Kind::hen, true, -1);
-      const int brood_size = 3 + static_cast<int> (unit (h, 77) * 3.0f);
+      const int brood_size =
+        3 + static_cast<int> (unit (h, 77).numerical_value_in (one) * 3.0f);
       for (int k = 0; k < brood_size; ++k)
         add (Bird::Kind::chick, true, mother);
     }
@@ -223,11 +227,12 @@ namespace moppe::game {
       m_random[i] = m_birds[i].seed | 1u;
   }
 
-  float Hens::rand (std::uint32_t& state) const {
+  proportion_t Hens::rand (std::uint32_t& state) const {
     state ^= state << 13;
     state ^= state >> 17;
     state ^= state << 5;
-    return static_cast<float> (state >> 8) * (1.0f / 16777216.0f);
+    return static_cast<float> (state >> 8) * (1.0f / 16777216.0f) *
+           proportion[one];
   }
 
   // What next: by day pecking about, a walk to somewhere else in the
@@ -256,18 +261,19 @@ namespace moppe::game {
       b.left = 40.0f * u::s;
     };
     if (b.kind == Bird::Kind::chick) {
-      b.doing = rand (r) < 0.7f ? Bird::Doing::pecking : Bird::Doing::standing;
-      b.left = (1.0f + 3.0f * rand (r)) * u::s;
+      b.doing = rand (r) < 0.7f * proportion[one] ? Bird::Doing::pecking
+                                                  : Bird::Doing::standing;
+      b.left = (1.0f + 3.0f * rand (r).numerical_value_in (one)) * u::s;
       return;
     }
     if (night) {
       const displacement_t base =
         has_brood ? brood
-                  : displacement (Vec3 (displacement_value (b.roost)[0],
+                  : displacement (Vec3 (meters_value (x_of (b.roost)),
                                         0.0f,
                                         meters_value (roost_below_z)));
       const displacement_t flat = on_floor (here);
-      if (!b.outside && length (displacement_value (flat - base)) < 0.3f) {
+      if (!b.outside && (flat - base).magnitude () < 0.3f * u::m) {
         b.doing = has_brood ? Bird::Doing::standing : Bird::Doing::roosting;
         b.left = 30.0f * u::s;
         return;
@@ -275,19 +281,21 @@ namespace moppe::game {
       go (base, false);
       return;
     }
-    const float u = rand (r);
-    if (u < 0.5f) {
+    const proportion_t u = rand (r);
+    if (u < 0.5f * proportion[one]) {
       b.doing = Bird::Doing::pecking;
-      b.left = (3.0f + 7.0f * rand (r)) * u::s;
-    } else if (u < 0.62f) {
+      b.left = (3.0f + 7.0f * rand (r).numerical_value_in (one)) * u::s;
+    } else if (u < 0.62f * proportion[one]) {
       b.doing = Bird::Doing::standing;
-      b.left = (1.5f + 3.0f * rand (r)) * u::s;
+      b.left = (1.5f + 3.0f * rand (r).numerical_value_in (one)) * u::s;
     } else {
       // Somewhere else: as often out as in, a mother most often out.
       const bool outside =
-        u < 0.82f ? b.outside : rand (r) < (has_brood ? 0.8f : 0.55f);
+        u < 0.82f * proportion[one]
+          ? b.outside
+          : rand (r) < (has_brood ? 0.8f : 0.55f) * proportion[one];
       const displacement_t goal = outside ? somewhere (yard, rand (r), rand (r))
-                                  : rand (r) < 0.25f
+                                  : rand (r) < 0.25f * proportion[one]
                                     ? somewhere (corner, rand (r), rand (r))
                                     : somewhere (walkway, rand (r), rand (r));
       if (outside) {
@@ -309,17 +317,14 @@ namespace moppe::game {
                    hours_t hour,
                    seconds_t interval) {
     using namespace hen_parts;
-    // The birds' rates are tuned per second, applied over this many.
-    const float dt = seconds_value (interval);
-    if (dt <= 0.0f)
+    if (interval <= seconds_t {})
       return;
     const bool night = hour >= 19.3f * si::hour || hour < 6.2f * si::hour;
     for (std::size_t i = 0; i < m_birds.size (); ++i) {
       Bird& b = m_birds[i];
       const plan_displacement_t off =
         terrain::torus_offset (plan (focus), plan (b.position), g.period);
-      if (length2 (plan_value (off)) >
-          meters_value (reach) * meters_value (reach))
+      if (x_of (off) * x_of (off) + z_of (off) * z_of (off) > reach * reach)
         continue;
       const Coop& coop = m_coops[b.coop];
       std::uint32_t& r = m_random[i];
@@ -328,33 +333,34 @@ namespace moppe::game {
       // Up on the perch for the night, until the morning.
       if (b.doing == Bird::Doing::roosting) {
         b.perch =
-          std::clamp (b.perch + (night ? 1.6f : -1.6f) * dt * proportion[one],
+          std::clamp (b.perch + (night ? 1.6f : -1.6f) *
+                                  seconds_value (interval) * proportion[one],
                       0.0f * proportion[one],
                       1.0f * proportion[one]);
         position_t below =
           to_world (coop,
-                    displacement (Vec3 (displacement_value (b.roost)[0],
+                    displacement (Vec3 (meters_value (x_of (b.roost)),
                                         0.0f,
                                         meters_value (roost_below_z))));
         below = terrain::at_elevation (plan (below), g.ground (plan (below)));
         const position_t above = to_world (coop, b.roost);
         b.position =
-          position (position_value (below) +
-                    (position_value (above) - position_value (below)) *
-                      b.perch.numerical_value_in (one));
+          below + shift (quantity_cast<isq::displacement> (above - below) *
+                         b.perch.numerical_value_in (one));
         const plan_displacement_t face = plan_between (
           to_world (
             coop,
-            displacement (Vec3 (displacement_value (b.roost)[0], 0.0f, -1.0f))),
+            displacement (Vec3 (meters_value (x_of (b.roost)), 0.0f, -1.0f))),
           to_world (
             coop,
-            displacement (Vec3 (displacement_value (b.roost)[0], 0.0f, 0.0f))));
+            displacement (Vec3 (meters_value (x_of (b.roost)), 0.0f, 0.0f))));
         b.heading = heading_of (face);
-        b.peck = std::max (0.0f * proportion[one],
-                           b.peck - 3.0f * dt * proportion[one]);
+        b.peck =
+          std::max (0.0f * proportion[one],
+                    b.peck - 3.0f * seconds_value (interval) * proportion[one]);
         if (!night && b.perch <= 0.0f * proportion[one]) {
           b.doing = Bird::Doing::standing;
-          b.left = (1.0f + rand (r)) * u::s;
+          b.left = (1.0f + rand (r).numerical_value_in (one)) * u::s;
         }
         continue;
       }
@@ -365,14 +371,14 @@ namespace moppe::game {
           plan (p.position), plan (b.position), g.period);
         const meters_t near =
           (b.kind == Bird::Kind::chick ? 1.0f : 1.4f) * u::m;
-        if (length2 (plan_value (d)) <
-              meters_value (near) * meters_value (near) &&
-            b.doing != Bird::Doing::scurrying) {
-          const Vec3 away = length2 (plan_value (d)) > 1e-6f
-                              ? lift (normalized (plan_value (d)))
-                              : Vec3 (1, 0, 0);
-          const displacement_t goal = on_floor (to_local (
-            coop, position (position_value (b.position) + away * 2.5f)));
+        const square_meters_t d2 = x_of (d) * x_of (d) + z_of (d) * z_of (d);
+        if (d2 < near * near && b.doing != Bird::Doing::scurrying) {
+          const direction_t away =
+            d2 > 1e-6f * u::m2
+              ? unit_direction (lift (normalized (plan_value (d))))
+              : east;
+          const displacement_t goal = on_floor (
+            to_local (coop, b.position + shift (along (away, 2.5f * u::m))));
           const displacement_t here = to_local (coop, b.position);
           b.way[0] = b.outside           ? clamp_to (yard, goal)
                      : in (corner, here) ? clamp_to (corner, goal)
@@ -386,14 +392,12 @@ namespace moppe::game {
       // A chick keeps at its mother's heels.
       if (b.mother >= 0 && b.doing != Bird::Doing::scurrying) {
         const Bird& m = m_birds[b.mother];
-        const radians_t a =
-          (tau * unit (b.seed, 9) + 0.3f * std::sin (seconds_value (b.left))) *
-          u::rad;
-        const float turn = radians_value (a);
+        const radians_t a = turn * unit (b.seed, 9).numerical_value_in (one) +
+                            0.3f * std::sin (seconds_value (b.left)) * u::rad;
+        const meters_t follow_r =
+          (0.25f + 0.3f * unit (b.seed, 10).numerical_value_in (one)) * u::m;
         const position_t near =
-          position (position_value (m.position) +
-                    Vec3 (std::cos (turn), 0.0f, std::sin (turn)) *
-                      (0.25f + 0.3f * unit (b.seed, 10)));
+          m.position + shift (along (compass (a), follow_r));
         b.outside = m.outside;
         if (length (plan_between (b.position, near)) > 0.35f * u::m) {
           b.way[0] = to_local (coop, near);
@@ -402,7 +406,7 @@ namespace moppe::game {
         } else if (b.doing == Bird::Doing::walking) {
           b.ways = 0;
           b.doing = Bird::Doing::pecking;
-          b.left = (1.0f + 2.0f * rand (r)) * u::s;
+          b.left = (1.0f + 2.0f * rand (r).numerical_value_in (one)) * u::s;
         }
       }
 
@@ -443,7 +447,8 @@ namespace moppe::game {
       case Bird::Doing::pecking: {
         // Head down to the ground in quick dabs, a step or two between.
         const proportion_t beat =
-          std::fmod (seconds_value (b.left) * 1.9f + 3.0f * unit (b.seed, 11) +
+          std::fmod (seconds_value (b.left) * 1.9f +
+                       3.0f * unit (b.seed, 11).numerical_value_in (one) +
                        1000.0f,
                      1.0f) *
           proportion[one];
@@ -462,26 +467,32 @@ namespace moppe::game {
       case Bird::Doing::roosting:
         break;
       }
-      const radians_t turn =
-        std::remainder ((face - b.heading).numerical_value_in (u::rad), tau) *
+      const radians_t delta_heading =
+        std::remainder ((face - b.heading).numerical_value_in (u::rad),
+                        radians_value (turn)) *
         u::rad;
-      b.heading += std::clamp (turn, -5.0f * dt * u::rad, 5.0f * dt * u::rad);
-      if (abs (turn) > 1.2f * u::rad)
+      b.heading += std::clamp<radians_t> (delta_heading,
+                                          -5.0f * (u::rad / u::s) * interval,
+                                          5.0f * (u::rad / u::s) * interval);
+      if (abs (delta_heading) > 1.2f * u::rad)
         speed *= 0.3f;
-      b.speed += std::clamp<speed_t> (
-        speed - b.speed, -6.0f * dt * u::m / u::s, 6.0f * dt * u::m / u::s);
+      b.speed += std::clamp<speed_t> (speed - b.speed,
+                                      -6.0f * (u::m / pow<2> (u::s)) * interval,
+                                      6.0f * (u::m / pow<2> (u::s)) * interval);
       b.peck += std::clamp (peck - b.peck,
-                            -9.0f * dt * proportion[one],
-                            9.0f * dt * proportion[one]);
+                            -9.0f * seconds_value (interval) * proportion[one],
+                            9.0f * seconds_value (interval) * proportion[one]);
       if (b.speed > 1e-3f * u::m / u::s) {
-        position_t next = position (position_value (b.position) +
-                                    direction_value (forward_of (b.heading)) *
-                                      (speed_value (b.speed) * dt));
+        position_t next = b.position + shift (along (forward_of (b.heading),
+                                                     b.speed * interval));
         if (g.clear)
           next = g.clear (next,
                           (b.kind == Bird::Kind::chick ? 0.05f : 0.11f) * u::m);
-        b.gait += length (position_value (next) - position_value (b.position)) /
-                  meters_value (stride_of (b.kind)) * isq::rotation[one];
+        b.gait +=
+          (quantity_cast<isq::displacement> (next - b.position).magnitude () /
+           stride_of (b.kind))
+            .numerical_value_in (one) *
+          isq::rotation[one];
         b.gait = fmod (b.gait, 1024.0f * isq::rotation[one]);
         b.position = next;
       }
@@ -500,7 +511,7 @@ namespace moppe::game {
 
       struct BirdBuild {
         BirdTiers body, head, leg;
-        Vec3 neck, hip;
+        displacement_t neck, hip;
       };
 
       const BirdBuild& build_of (Bird::Kind kind) {
@@ -512,8 +523,8 @@ namespace moppe::game {
                 &hen_model::head_mid,
                 &hen_model::head_far } },
             { { &hen_model::leg, &hen_model::leg_mid, &hen_model::leg_far } },
-            hen_model::neck,
-            hen_model::hip },
+            displacement (hen_model::neck),
+            displacement (hen_model::hip) },
           { { { &rooster_model::body,
                 &rooster_model::body_mid,
                 &rooster_model::body_far } },
@@ -523,8 +534,8 @@ namespace moppe::game {
             { { &rooster_model::leg,
                 &rooster_model::leg_mid,
                 &rooster_model::leg_far } },
-            rooster_model::neck,
-            rooster_model::hip },
+            displacement (rooster_model::neck),
+            displacement (rooster_model::hip) },
           { { { &chick_model::body,
                 &chick_model::body_mid,
                 &chick_model::body_far } },
@@ -534,8 +545,8 @@ namespace moppe::game {
             { { &chick_model::leg,
                 &chick_model::leg_mid,
                 &chick_model::leg_far } },
-            chick_model::neck,
-            chick_model::hip },
+            displacement (chick_model::neck),
+            displacement (chick_model::hip) },
         };
         return builds[static_cast<int> (kind)];
       }
@@ -571,9 +582,6 @@ namespace moppe::game {
                      const plan_extent_t& period,
                      std::uint64_t motion_base) {
     using namespace hen_parts;
-    // Into the meshes' matrices, in metres and seconds.
-    const Vec3& up_axis = direction_value (up);
-    const float clock = seconds_value (time);
     static constexpr int bird_meshes_key = 0;
     const auto& meshes = r.cached_resource<std::array<BirdMeshes, 3>> (
       &bird_meshes_key, [] (render::Renderer& renderer) {
@@ -589,11 +597,12 @@ namespace moppe::game {
       });
     const magnitude_t focal = r.scene_focal_pixels () * one;
     // Which way of turning about x brings the beak down.
-    const Vec3 x_axis (1, 0, 0);
-    const float down = Mat4::rotation (0.3f * u::rad, x_axis)
-                             .transform_vector (Vec3 (0, 0, 1))[1] < 0.0f
-                         ? 1.0f
-                         : -1.0f;
+    const scale_factor_t down =
+      (Mat4::rotation (0.3f * u::rad, direction_value (east))
+             .transform_vector (Vec3 (0, 0, 1))[1] < 0.0f
+         ? 1.0f
+         : -1.0f) *
+      scale_factor[one];
     for (std::size_t i = 0; i < birds.size (); ++i) {
       const Bird& b = birds[i];
       const displacement_t lap = laps_toward (b.position, camera, period);
@@ -604,7 +613,7 @@ namespace moppe::game {
         continue;
       if (!r.in_scene (at_world, 1.0f * u::m))
         continue;
-      const meters_t distance = length (displacement_value (to)) * u::m;
+      const meters_t distance = to.magnitude ();
       const BirdBuild& build = build_of (b.kind);
       const BirdTierMeshes& m =
         meshes[static_cast<int> (b.kind)].tier[bird_tier (distance, focal)];
@@ -612,16 +621,15 @@ namespace moppe::game {
       const direction_t left = quantity_cast<direction> (cross (up, f));
       const proportion_t walking =
         std::min (1.0f, speed_value (b.speed) / 0.4f) * proportion[one];
-      const float stepping = walking.numerical_value_in (one);
-      const radians_t phase = tau * b.gait.numerical_value_in (one) * u::rad;
-      const float cycle = radians_value (phase);
+      const radians_t phase = turn * b.gait.numerical_value_in (one);
       // A little bob at each step, and a crow's stretch now and then.
-      const meters_t bob =
-        0.008f * stepping * std::abs (std::sin (cycle)) * u::m;
+      const meters_t bob = 0.008f * walking.numerical_value_in (one) *
+                           std::abs (libm::sin (phase)) * u::m;
       const Mat4 frame =
         Mat4::translation (
           position_value (b.position + shift (lap) + shift (along (up, bob)))) *
-        Mat4::basis (direction_value (left), up_axis, direction_value (f));
+        Mat4::basis (
+          direction_value (left), direction_value (up), direction_value (f));
       std::uint64_t id = motion_base ? motion_base + i * 8 : 0;
       const auto draw = [&] (const render::Mesh& mesh, const Mat4& at) {
         r.draw_mesh (mesh, at, id ? ++id : 0);
@@ -630,31 +638,40 @@ namespace moppe::game {
       // The head dabs down to peck; walking, it bobs back and forth.
       const radians_t stretch =
         (b.kind == Bird::Kind::rooster && b.doing == Bird::Doing::standing
-           ? -0.35f * std::max (0.0f, std::sin (clock * 0.7f + b.seed % 13))
+           ? -0.35f *
+               std::max (0.0f,
+                         std::sin (seconds_value (time) * 0.7f + b.seed % 13))
            : 0.0f) *
         u::rad;
       const radians_t pitch =
-        down *
+        down.numerical_value_in (one) *
         (1.15f * b.peck.numerical_value_in (one) +
-         0.18f * stepping * std::sin (2.0f * cycle) + radians_value (stretch)) *
+         0.18f * walking.numerical_value_in (one) * libm::sin (2.0f * phase) +
+         radians_value (stretch)) *
         u::rad;
-      const radians_t glance = (b.doing == Bird::Doing::standing
-                                  ? 0.6f * std::sin (clock * 1.3f + b.seed % 29)
-                                  : 0.0f) *
-                               u::rad;
+      const radians_t glance =
+        (b.doing == Bird::Doing::standing
+           ? 0.6f * std::sin (seconds_value (time) * 1.3f + b.seed % 29)
+           : 0.0f) *
+        u::rad;
       draw (*m.head,
-            frame * Mat4::translation (build.neck) *
-              Mat4::rotation (glance, up_axis) *
-              Mat4::rotation (pitch, x_axis));
+            frame * Mat4::translation (displacement_value (build.neck)) *
+              Mat4::rotation (glance, direction_value (up)) *
+              Mat4::rotation (pitch, direction_value (east)));
       // The legs swing in turn about the hips.
       for (int side = 0; side < 2; ++side) {
-        const radians_t swing = down * -0.55f * stepping *
-                                std::sin (cycle + side * 3.14159265f) * u::rad;
-        const Vec3 hip = side == 0
-                           ? build.hip
-                           : Vec3 (-build.hip[0], build.hip[1], build.hip[2]);
+        const radians_t swing =
+          down.numerical_value_in (one) * -0.55f *
+          walking.numerical_value_in (one) *
+          libm::sin (phase + side * 3.14159265f * u::rad) * u::rad;
+        const displacement_t hip =
+          side == 0 ? build.hip
+                    : displacement (Vec3 (-meters_value (x_of (build.hip)),
+                                          meters_value (y_of (build.hip)),
+                                          meters_value (z_of (build.hip))));
         draw (*m.leg,
-              frame * Mat4::translation (hip) * Mat4::rotation (swing, x_axis));
+              frame * Mat4::translation (displacement_value (hip)) *
+                Mat4::rotation (swing, direction_value (east)));
       }
     }
   }
@@ -669,7 +686,9 @@ namespace moppe::game {
       const auto n = static_cast<std::uint32_t> (k);
       out[k].eggs = static_cast<std::uint8_t> (1 + (hash (seed, n) & 1u));
       out[k].next_lay =
-        hours + (1.0 + 4.0 * unit (seed ^ 0x9e57u, n)) * si::hour;
+        hours +
+        (1.0 + 4.0 * unit (seed ^ 0x9e57u, n).numerical_value_in (one)) *
+          si::hour;
     }
     return out;
   }
@@ -687,7 +706,8 @@ namespace moppe::game {
         const auto n =
           static_cast<std::uint32_t> (hours_since_midnight (s.next_lay) * 7.0);
         s.next_lay +=
-          (3.5 + 3.0 * unit (seed + static_cast<std::uint32_t> (k), n)) *
+          (3.5 + 3.0 * unit (seed + static_cast<std::uint32_t> (k), n)
+                         .numerical_value_in (one)) *
           si::hour;
       }
       if (s.next_lay <= hours)
@@ -703,19 +723,21 @@ namespace moppe::game {
                      const plan_extent_t& period) {
     std::optional<std::size_t> found;
     square_meters_t best = 1.3f * 1.3f * u::m * u::m;
-    const Vec2 flat = plan (direction_value (heading));
-    const plan_direction_t facing = plan_unit_direction (
-      length2 (flat) > 1e-6f ? normalized (flat) : Vec2 (0, 1));
+    const plan_direction_t facing = [&] {
+      const Vec2 flat = plan (direction_value (heading));
+      return plan_unit_direction (length2 (flat) > 1e-6f ? normalized (flat)
+                                                         : Vec2 (0, 1));
+    }();
     for (std::size_t k = 0; k < nests.size () && k < states.size (); ++k) {
       if (states[k].eggs == 0)
         continue;
       const displacement_t reach =
-        displacement (position_value (nests[k].at) - position_value (feet));
-      if (std::abs (displacement_value (reach)[1]) * u::m > 1.6f * u::m)
+        quantity_cast<isq::displacement> (nests[k].at - feet);
+      if (abs (y_of (reach)) > 1.6f * u::m)
         continue;
       const plan_displacement_t d =
         terrain::minimum_image (plan (reach), period);
-      const square_meters_t d2 = length2 (plan_value (d)) * u::m * u::m;
+      const square_meters_t d2 = x_of (d) * x_of (d) + z_of (d) * z_of (d);
       if (d2 >= best ||
           (d2 > 0.04f * u::m * u::m &&
            dot (plan_value (d), plan_value (facing)) * u::m < 0.2f * sqrt (d2)))
@@ -732,8 +754,9 @@ namespace moppe::game {
                  std::uint32_t seed) {
     using namespace hen_parts;
     // A blommehöna's egg is cream, now and then a little tinted.
-    const float tint = unit (seed, 1);
-    dl.color (0.93f - 0.05f * tint, 0.89f - 0.09f * tint, 0.80f - 0.14f * tint);
+    const proportion_t tint = unit (seed, 1);
+    const float tv = tint.numerical_value_in (one);
+    dl.color (0.93f - 0.05f * tv, 0.89f - 0.09f * tv, 0.80f - 0.14f * tv);
     const direction_t a =
       length2 (direction_value (along_way)) > 1e-6f ? unit_of (along_way) : up;
     const direction_t u =
@@ -745,11 +768,14 @@ namespace moppe::game {
       const radians_t t = 3.14159265f * u::rad * j / stacks;
       const radians_t s = turn * i / slices;
       // Fuller at the blunt end.
-      const float c = libm::cos (t);
-      const meters_t w = round * libm::sin (t) * (1.0f + 0.12f * c);
+      const scale_factor_t c = libm::cos (t) * scale_factor[one];
+      const meters_t w =
+        round * libm::sin (t) * (1.0f + 0.12f * c.numerical_value_in (one));
       const direction_t radial = u * libm::cos (s) + v * libm::sin (s);
-      normal = unit_of (radial * libm::sin (t) * (half / round) + a * c);
-      return at + shift (along (a, half * c)) + shift (along (radial, w));
+      normal = unit_of (radial * libm::sin (t) * (half / round) +
+                        a * c.numerical_value_in (one));
+      return at + shift (along (a, half * c.numerical_value_in (one))) +
+             shift (along (radial, w));
     };
     for (int j = 0; j < stacks; ++j)
       for (int i = 0; i < slices; ++i) {
@@ -779,51 +805,60 @@ namespace moppe::game {
                        std::uint32_t seed) {
     using namespace hen_parts;
     // The white spreads and sets, browning lacy at its edge, then burns.
-    const float cooked = cooked_q.numerical_value_in (one);
-    const float done = std::clamp (cooked, 0.0f, 1.0f);
-    const float burnt = std::clamp (cooked - 1.0f, 0.0f, 1.0f);
-    const auto mix = [] (float a, float b, float t) { return a + (b - a) * t; };
+    const proportion_t done =
+      std::clamp (cooked_q.numerical_value_in (one), 0.0f, 1.0f) *
+      proportion[one];
+    const proportion_t burnt =
+      std::clamp (cooked_q.numerical_value_in (one) - 1.0f, 0.0f, 1.0f) *
+      proportion[one];
     const DisplayColor raw (0.80f, 0.80f, 0.74f);
     const DisplayColor set (0.97f, 0.96f, 0.91f);
     const DisplayColor brown (0.62f, 0.42f, 0.18f);
     const DisplayColor black (0.10f, 0.08f, 0.06f);
-    const auto white = [&] (float edge) {
-      DisplayColor c (mix (raw.red, set.red, done),
-                      mix (raw.green, set.green, done),
-                      mix (raw.blue, set.blue, done));
-      const float lace = edge * done * 0.8f;
-      c = DisplayColor (mix (c.red, brown.red, lace),
-                        mix (c.green, brown.green, lace),
-                        mix (c.blue, brown.blue, lace));
-      return DisplayColor (
-        mix (c.red, black.red, burnt * (0.5f + 0.5f * edge)),
-        mix (c.green, black.green, burnt * (0.5f + 0.5f * edge)),
-        mix (c.blue, black.blue, burnt * (0.5f + 0.5f * edge)));
+    const auto white = [&] (proportion_t edge) {
+      DisplayColor c = mix_display (
+        raw, set, done.numerical_value_in (one) * blend_weight[one]);
+      const blend_weight_t lace = edge.numerical_value_in (one) *
+                                  done.numerical_value_in (one) * 0.8f *
+                                  blend_weight[one];
+      c = mix_display (c, brown, lace);
+      return mix_display (c,
+                          black,
+                          burnt.numerical_value_in (one) *
+                            (0.5f + 0.5f * edge.numerical_value_in (one)) *
+                            blend_weight[one]);
     };
     constexpr int rim = 14;
-    const meters_t spread = (0.042f + 0.012f * done) * u::m;
+    const meters_t spread =
+      (0.042f + 0.012f * done.numerical_value_in (one)) * u::m;
     const auto edge = [&] (int i) {
       const radians_t a = yaw + turn * i / rim;
       const meters_t r =
         spread *
-        (0.8f + 0.35f * unit (seed, static_cast<std::uint32_t> (i % rim)));
+        (0.8f + 0.35f * unit (seed, static_cast<std::uint32_t> (i % rim))
+                          .numerical_value_in (one));
       return at + shift (along (compass (a), r));
     };
     dl.normal (up);
     for (int i = 0; i < rim; ++i) {
-      dl.color (white (0.0f));
+      dl.color (white (0.0f * proportion[one]));
       dl.vertex (at + shift (along (up, 0.006f * u::m)));
-      dl.color (white (1.0f));
+      dl.color (white (1.0f * proportion[one]));
       dl.vertex (edge (i + 1));
       dl.vertex (edge (i));
     }
     // The yolk, a low dome a little off the middle.
     const position_t yolk = at + shift (along (compass (yaw), 0.008f * u::m)) +
                             shift (along (up, 0.004f * u::m));
-    const float set_yolk = 0.6f * done;
-    dl.color (mix (0.98f, 0.92f, set_yolk) * (1.0f - 0.8f * burnt),
-              mix (0.64f, 0.70f, set_yolk) * (1.0f - 0.8f * burnt),
-              mix (0.10f, 0.30f, set_yolk) * (1.0f - 0.8f * burnt));
+    const DisplayColor yolk_col =
+      mix_display (DisplayColor (0.98f, 0.64f, 0.10f),
+                   DisplayColor (0.92f, 0.70f, 0.30f),
+                   0.6f * done.numerical_value_in (one) * blend_weight[one]);
+    const scale_factor_t char_keep =
+      (1.0f - 0.8f * burnt.numerical_value_in (one)) * scale_factor[one];
+    dl.color (yolk_col.red * char_keep.numerical_value_in (one),
+              yolk_col.green * char_keep.numerical_value_in (one),
+              yolk_col.blue * char_keep.numerical_value_in (one));
     constexpr int ring = 10;
     constexpr meters_t radius = 0.017f * u::m, height = 0.011f * u::m;
     for (int i = 0; i < ring; ++i) {
@@ -874,7 +909,8 @@ namespace moppe::game {
       const direction_t side = quantity_cast<direction> (cross (up, out));
       for (int e = 0; e < states[k].eggs; ++e) {
         const auto s = hash (static_cast<std::uint32_t> (k) * 31u, e);
-        const radians_t a = turn * (e / 3.0f + 0.1f * unit (s, 2));
+        const radians_t a =
+          turn * (e / 3.0f + 0.1f * unit (s, 2).numerical_value_in (one));
         const position_t at =
           box + shift (along (side, 0.05f * libm::cos (a) * u::m)) +
           shift (along (out, 0.05f * libm::sin (a) * u::m)) +

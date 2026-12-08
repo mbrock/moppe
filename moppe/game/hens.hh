@@ -116,7 +116,7 @@ namespace moppe::game {
 
   private:
     void choose (Bird& bird, const AnimalGround& ground, bool night);
-    float rand (std::uint32_t& state) const;
+    proportion_t rand (std::uint32_t& state) const;
 
     std::vector<Coop> m_coops;
     std::vector<Bird> m_birds;
