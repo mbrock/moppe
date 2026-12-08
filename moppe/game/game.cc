@@ -512,12 +512,12 @@ namespace moppe {
             (equip_result.new_wildfires == 1
                ? " new forest fire broke out ("
                : " new forest fires broke out (") +
-            std::to_string (active_fires) + " burning now)! Check M for the map.";
-          m_phone.receive_peer_message (
-            "Freja",
-            DisplayColor (0.24f, 0.74f, 0.44f),
-            alert,
-            m_sky.sky ().clock);
+            std::to_string (active_fires) +
+            " burning now)! Check M for the map.";
+          m_phone.receive_peer_message ("Freja",
+                                        DisplayColor (0.24f, 0.74f, 0.44f),
+                                        alert,
+                                        m_sky.sky ().clock);
         }
       }
 
@@ -534,8 +534,7 @@ namespace moppe {
             (*driven == Machine::fire_truck || *driven == Machine::jeep ||
              *driven == Machine::pickup || *driven == Machine::garbage_truck ||
              *driven == Machine::timber_truck)) {
-          const speed_t spd = session ().subject_speed_kmh () / (3.6f * one) *
-                              (u::m / u::s) / (u::km / u::h);
+          const speed_t spd = session ().subject_speed_kmh ().in (u::m / u::s);
           const position_t pos = session ().subject_position ();
           const direction_t fwd = session ().subject_heading ();
           if (spd > 5.0f * (u::m / u::s)) {
@@ -1071,6 +1070,17 @@ namespace moppe {
       m_opening.forget ();
       m_waterfall_surface.clear ();
       m_bridges.clear ();
+      m_wakes.clear ();
+      m_wildfire.clear ();
+      m_water_cannon.clear ();
+      m_fire_hose.clear ();
+      m_heli_bucket.clear ();
+      m_fire_notice_age = 100.0f * u::s;
+      m_drive_fall_cooldown = 12.0f * u::s;
+      m_chimney_smoke_clock = 0.0f * u::s;
+      m_snow_origin = {};
+      m_snow_revision = 0;
+      m_teleport_cut = false;
       const terrain::Seed next_seed = terrain::next_seed (recipe ().seed ());
       terrain::WorldRecipe next_recipe =
         terrain::make_world_recipe (recipe ().extent (),

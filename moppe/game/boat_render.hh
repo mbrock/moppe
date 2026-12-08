@@ -84,6 +84,13 @@ namespace moppe::game {
       JetSkiPose jet_ski;
     };
 
+    void clear () {
+      m_boat.clear ();
+      m_jet_ski.clear ();
+      m_peers.clear ();
+      m_dl.clear ();
+    }
+
     void draw (render::Renderer& r,
                const BoatPose& boat,
                const JetSkiPose& jet_ski,

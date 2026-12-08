@@ -559,6 +559,7 @@ namespace moppe {
       } else {
         m_parking.park_land_and_air (parking_lot ());
       }
+      m_wakes.clear ();
       m_water_cannon.clear ();
       m_fire_hose.clear ();
       m_heli_bucket.clear ();
@@ -686,6 +687,7 @@ namespace moppe {
         vp.finish = PaintFinish::Metallic;
         vp.rims = RimStyle::RallyGold;
         vp.touch ();
+        logic ().m_customization = m_customization;
         m_company.outfit = m_customization.avatar.nearest_outfit ();
       }
 
