@@ -43,27 +43,30 @@ simulation seams.
   DXIL, and WGSL): reversed-Z jittered scene rendering, temporal resolve,
   shadow cascades, GPU-culled instanced forest/boulders/grass, optical
   water, bloom, tonemapping, and Slug vector text.
-- Full 22-machine vehicle fleet and on-foot play: walking, motorcycle, jeep,
+- Full 24-machine vehicle fleet and on-foot play: walking, motorcycle, jeep,
   tractor and trailer, caddy, mountain bike, Long John cargo bike, boat, jet
   ski, snowmobile, hang-glider, parachute, pogo stick, helicopter (vehicle
   sling and firefighting water bucket), fire truck (water cannon, handheld
   fire hose, spreading wildfires), 4x4 pickup (carrying the jeep), 6-wheel
   forest harvester (hydraulic crane, tree felling, log hauling), rally car
-  (turbo and light pod), garbage truck (hydraulic compactor), Swedish timber
-  truck, brick-built X-Wing starfighter, bush propeller plane (with asphalt
-  runway), monster truck, ice cream truck, flying saucer UFO, survey shuttle
-  (with launchpad), and scheduled rural bus circuit, staged around a
-  trailhead base with a fire station garage, walkable Swedish cottage,
-  helipad, runway, fleet depot, and five-act Fire Rescue cutscene.
+  (turbo and light pod), Swedish police car (Volvo 850 with blue lights),
+  garbage truck (hydraulic compactor), Swedish timber truck, brick-built
+  X-Wing starfighter, bush propeller plane (with asphalt runway), monster
+  truck, ice cream truck, flying saucer UFO, survey shuttle (with launchpad),
+  NASA Space Shuttle Orbiter (with LC-39A pad and stratospheric sky), and
+  scheduled rural bus circuit, staged around a trailhead base with a fire
+  station garage, walkable Swedish cottage, helipad, runway, fleet depot, and
+  five-act Fire Rescue cutscene.
 - Startup avatar creator and live vehicle customizer, camp/foraging/fishing
-  and three-step water-filter canteen, farms/sanctuaries/landings with
-  3-tier-LOD wildlife and livestock, map teleportation, and multiplayer
-  (protocol v28 syncing fleet, vehicle equipment, firefighting effects,
-  convergent wildfire CRDT state, felled trees, and customization).
-- All 30 Blender models (vehicles, animals, buildings, and the rigged hiker)
-  stored as ZSTD-compressed Arrow IPC bundles under `data/models/`,
-  deterministic captures, typed-quantity (`tools/units-report`) and
-  memory-footprint (`tools/memory-report`) ratchets, and 614+ focused unit
+  and three-step water-filter canteen, farms/sanctuaries/landings/wayside
+  stops with 3-tier-LOD wildlife and livestock, map teleportation, in-game
+  smartphone chat, and multiplayer (protocol v32 syncing fleet, all twelve
+  special-vehicle equipment states, firefighting effects, convergent wildfire
+  CRDT state, felled trees, smartphone chat, and customization).
+- All 40 Blender models (vehicles, animals, buildings, wayside stops, and the
+  rigged hiker) stored as ZSTD-compressed Arrow IPC bundles under
+  `data/models/`, deterministic captures, typed-quantity (`tools/units-report`)
+  and memory-footprint (`tools/memory-report`) ratchets, and 655+ focused unit
   tests.
 
 ## Current work

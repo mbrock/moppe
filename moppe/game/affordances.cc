@@ -236,16 +236,6 @@ namespace moppe::game {
             }
           }
         }
-        if (doing == Doing::driving (Machine::fire_truck)) {
-          list.push_back ({ .verb = Verb::water_cannon,
-                            .button = Button::use,
-                            .prompted = false,
-                            .machine = Machine::fire_truck });
-          list.push_back ({ .verb = Verb::toggle_lights,
-                            .button = Button::hammock,
-                            .prompted = false,
-                            .machine = Machine::fire_truck });
-        }
         if (doing == Doing::driving (Machine::harvester)) {
           const HarvesterEquip& hv = logic.m_equip.harvester;
           if (hv.held_tree) {
@@ -270,105 +260,42 @@ namespace moppe::game {
                             .prompted = false,
                             .machine = Machine::harvester });
         }
-        if (doing == Doing::driving (Machine::rally_car)) {
-          list.push_back ({ .verb = Verb::rally_turbo,
-                            .button = Button::use,
-                            .prompted = false,
-                            .machine = Machine::rally_car });
-          list.push_back ({ .verb = Verb::toggle_lights,
-                            .button = Button::hammock,
-                            .prompted = false,
-                            .machine = Machine::rally_car });
-        }
-        if (doing == Doing::driving (Machine::garbage_truck)) {
-          list.push_back ({ .verb = Verb::garbage_compact,
-                            .button = Button::use,
-                            .prompted = false,
-                            .machine = Machine::garbage_truck });
-          list.push_back ({ .verb = Verb::toggle_lights,
-                            .button = Button::hammock,
-                            .prompted = false,
-                            .machine = Machine::garbage_truck });
-        }
-        if (doing == Doing::driving (Machine::timber_truck)) {
-          list.push_back ({ .verb = Verb::timber_crane,
-                            .button = Button::use,
-                            .prompted = false,
-                            .machine = Machine::timber_truck });
-          list.push_back ({ .verb = Verb::toggle_lights,
-                            .button = Button::hammock,
-                            .prompted = false,
-                            .machine = Machine::timber_truck });
-        }
-        if (doing == Doing::driving (Machine::x_wing)) {
-          list.push_back ({ .verb = Verb::x_wing_fire,
-                            .button = Button::use,
-                            .prompted = false,
-                            .machine = Machine::x_wing });
-          list.push_back ({ .verb = Verb::x_wing_foils,
-                            .button = Button::hammock,
-                            .prompted = false,
-                            .machine = Machine::x_wing });
-        }
-        if (doing == Doing::driving (Machine::plane)) {
-          list.push_back ({ .verb = Verb::plane_smoke,
-                            .button = Button::use,
-                            .prompted = false,
-                            .machine = Machine::plane });
-          list.push_back ({ .verb = Verb::toggle_lights,
-                            .button = Button::hammock,
-                            .prompted = false,
-                            .machine = Machine::plane });
-        }
-        if (doing == Doing::driving (Machine::police_car)) {
-          list.push_back ({ .verb = Verb::police_beacons,
-                            .button = Button::use,
-                            .prompted = false,
-                            .machine = Machine::police_car });
-          list.push_back ({ .verb = Verb::toggle_lights,
-                            .button = Button::hammock,
-                            .prompted = false,
-                            .machine = Machine::police_car });
-        }
-        if (doing == Doing::driving (Machine::monster_truck)) {
-          list.push_back ({ .verb = Verb::monster_nitro,
-                            .button = Button::use,
-                            .prompted = false,
-                            .machine = Machine::monster_truck });
-          list.push_back ({ .verb = Verb::toggle_lights,
-                            .button = Button::hammock,
-                            .prompted = false,
-                            .machine = Machine::monster_truck });
-        }
-        if (doing == Doing::driving (Machine::ice_cream_truck)) {
-          list.push_back ({ .verb = Verb::ice_cream_party,
-                            .button = Button::use,
-                            .prompted = false,
-                            .machine = Machine::ice_cream_truck });
-          list.push_back ({ .verb = Verb::toggle_lights,
-                            .button = Button::hammock,
-                            .prompted = false,
-                            .machine = Machine::ice_cream_truck });
-        }
-        if (doing == Doing::driving (Machine::ufo)) {
-          list.push_back ({ .verb = Verb::ufo_beam,
-                            .button = Button::use,
-                            .prompted = false,
-                            .machine = Machine::ufo });
-          list.push_back ({ .verb = Verb::toggle_lights,
-                            .button = Button::hammock,
-                            .prompted = false,
-                            .machine = Machine::ufo });
-        }
-        if (doing == Doing::driving (Machine::nasa_shuttle)) {
-          list.push_back ({ .verb = Verb::shuttle_burn,
-                            .button = Button::use,
-                            .prompted = false,
-                            .machine = Machine::nasa_shuttle });
-          list.push_back ({ .verb = Verb::shuttle_bay,
-                            .button = Button::hammock,
-                            .prompted = false,
-                            .machine = Machine::nasa_shuttle });
+        struct EquipBinding {
+          Machine machine;
+          Verb use;
+          Verb hammock;
+        };
+        static constexpr std::array<EquipBinding, 11> equip_bindings { {
+          { Machine::fire_truck, Verb::water_cannon, Verb::toggle_lights },
+          { Machine::rally_car, Verb::rally_turbo, Verb::toggle_lights },
+          { Machine::garbage_truck,
+            Verb::garbage_compact,
+            Verb::toggle_lights },
+          { Machine::timber_truck, Verb::timber_crane, Verb::toggle_lights },
+          { Machine::x_wing, Verb::x_wing_fire, Verb::x_wing_foils },
+          { Machine::plane, Verb::plane_smoke, Verb::toggle_lights },
+          { Machine::police_car, Verb::police_beacons, Verb::toggle_lights },
+          { Machine::monster_truck, Verb::monster_nitro, Verb::toggle_lights },
+          { Machine::ice_cream_truck,
+            Verb::ice_cream_party,
+            Verb::toggle_lights },
+          { Machine::ufo, Verb::ufo_beam, Verb::toggle_lights },
+          { Machine::nasa_shuttle, Verb::shuttle_burn, Verb::shuttle_bay },
+        } };
+        if (const std::optional<Machine> driven = driven_machine (doing)) {
+          for (const EquipBinding& b : equip_bindings) {
+            if (b.machine != *driven)
+              continue;
+            list.push_back ({ .verb = b.use,
+                              .button = Button::use,
+                              .prompted = false,
+                              .machine = b.machine });
+            list.push_back ({ .verb = b.hammock,
+                              .button = Button::hammock,
+                              .prompted = false,
+                              .machine = b.machine });
+            break;
+          }
         }
         if (session.can_deploy_glider (terrain)) {
           list.push_back (
