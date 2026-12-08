@@ -21,13 +21,15 @@ namespace moppe::nhal::world {
 
   namespace {
     constexpr std::uint32_t cache_atlas_width = 1024;
-    constexpr std::uint32_t cache_atlas_height = 2048;
+    constexpr std::uint32_t cache_atlas_height = 2560;
     constexpr std::uint32_t terrain_gi_size = 1024;
     constexpr std::int64_t cache_ring_side = 510;
     constexpr std::int64_t cache_scroll_step = 8;
     constexpr float cache_world_side = 1022.0f;
-    constexpr std::array<float, 4> cache_level_spans {
-      20.0f, 100.0f, 600.0f, 3600.0f
+    // Each ring a few times its inner neighbour's span, so the texel never
+    // grows more than about fivefold from one ring to the next.
+    constexpr std::array<float, 5> cache_level_spans {
+      20.0f, 100.0f, 400.0f, 1600.0f, 3600.0f
     };
 
     float cache_span_for (std::size_t level, float period_x, float period_z) {
@@ -40,16 +42,19 @@ namespace moppe::nhal::world {
         // Stretch outer rings gently on 20..160 km worlds so distant peaks
         // stay sharp out to 4..9 km while ring 0 keeps 3.9 cm/texel near feet.
         const float macro = std::sqrt (period_min / 10000.0f);
-        constexpr std::array<float, 4> growth { 1.0f, 0.12f, 0.65f, 1.35f };
+        constexpr std::array<float, 5> growth {
+          1.0f, 0.12f, 0.45f, 0.65f, 1.35f
+        };
         span = base * (1.0f + growth[level] * (macro - 1.0f));
       }
       return std::min (span, period_min * 0.48f);
     }
-    constexpr std::array<std::array<int, 2>, 4> cache_level_slots { {
+    constexpr std::array<std::array<int, 2>, 5> cache_level_slots { {
       { 0, 0 },
       { 512, 0 },
       { 0, 512 },
       { 512, 512 },
+      { 0, 2048 },
     } };
 
     std::int64_t floor_div64 (std::int64_t a, std::int64_t b) {
@@ -795,6 +800,7 @@ namespace moppe::nhal::world {
     cache.level1 = fill (1);
     cache.level2 = fill (2);
     cache.level3 = fill (3);
+    cache.level4 = fill (4);
     return cache;
   }
 

@@ -196,11 +196,11 @@ namespace moppe::nhal::world {
     // bare-earth azimuth horizon sines (0..315 deg).
     Texture m_sky_gi, m_horizon_a, m_horizon_b;
     bool m_gi_dirty = false;
-    // Four-attachment 1024x2048 world-space dry ground+road material cache:
+    // Four-attachment 1024x2560 world-space dry ground+road material cache:
     // [0] RGBA8 albedo+rough, [1] RGBA8 dry slope+snow/flute,
     // [2] RGBA8 macro normal+wet/puddle, [3] RGBA8 grain+canopy.
     std::array<Texture, 4> m_cache_atlas {};
-    std::array<CacheLevel, 4> m_cache_levels {};
+    std::array<CacheLevel, 5> m_cache_levels {};
     bool m_cache_global_valid = false;
     bool m_cache_dirty = true;
     // Ring of snow-relief textures (frames_in_flight + 1) so CPU updates

@@ -1709,13 +1709,14 @@
 ;;; Static ground and road material properties (biomes, geology, roads,
 ;;; earthwork, asphalt, macro normals, snow coverage, wet darkening, puddle
 ;;; potential, and fine-grain slope strength) are baked into a four-attachment
-;;; 1024x2048 atlas:
+;;; 1024x2560 atlas:
 ;;;
-;;;   Local rings 0..3: four 512x512 tiles in the top half (y 0..1024), each
-;;;   holding 510x510 toroidal texels plus a 1-texel wrap border on all four
-;;;   sides so hardware bilinear filtering wraps cleanly with zero bleed.
-;;;   Global ring 4: one 1024x1024 periodic world tile in the bottom half
-;;;   (y 1024..2048), holding 1022x1022 texels plus a 1-texel wrap border.
+;;;   Local rings 0..4: 512x512 tiles, four in the top (y 0..1024) and the
+;;;   fifth below the world tile (0, 2048), each holding 510x510 toroidal
+;;;   texels plus a 1-texel wrap border on all four sides so hardware
+;;;   bilinear filtering wraps cleanly with zero bleed.
+;;;   The world tile: one 1024x1024 periodic tile (y 1024..2048), holding
+;;;   1022x1022 texels plus a 1-texel wrap border.
 ;;;
 ;;; Both terrain and road-ribbon fragments read the same cached dry surface,
 ;;; add fine micro-detail slope at the live camera pixel's footprint, and then
@@ -1726,7 +1727,8 @@
     '((level0 :vec4)               ; origin x, origin z, span, 1 / span
       (level1 :vec4)
       (level2 :vec4)
-      (level3 :vec4))))
+      (level3 :vec4)
+      (level4 :vec4))))
 
 (define-shader-function encode-signed-byte (v)
   (/ (+ 128.0 (* 127.0 (clamp v -1.0 1.0))) 255.0))
@@ -1751,11 +1753,11 @@
 
 (define-shader-function cache-ring-uv (xz slot-xy inv-span)
   (let* ((ring (* (fract (* xz inv-span)) 510.0)))
-    (/ (+ slot-xy ring (vec2 1.0 1.0)) (vec2 1024.0 2048.0))))
+    (/ (+ slot-xy ring (vec2 1.0 1.0)) (vec2 1024.0 2560.0))))
 
 (define-shader-function cache-world-uv (xz period)
   (let* ((ring (* (fract (/ xz period)) 1022.0)))
-    (/ (+ (vec2 0.0 1024.0) ring (vec2 1.0 1.0)) (vec2 1024.0 2048.0))))
+    (/ (+ (vec2 0.0 1024.0) ring (vec2 1.0 1.0)) (vec2 1024.0 2560.0))))
 
 (define-shader-struct dry-ground
   (path-ground :vec3)
@@ -2624,7 +2626,7 @@
 
 ;;; Sample one atlas texture across the active fine level and its coarse
 ;;; neighbour inside the 0.40..0.495 transition band.
-;;; The cache's tiles by index: rings 0..3, then the world tile.  Each is
+;;; The cache's tiles by index: rings 0..4, then the world tile.  Each is
 ;;; (slot x, slot y, inverse span x, inverse span z).
 (define-shader-abstraction cache-tile (index period)
   `(let* ((ct-i ,index))
@@ -2635,15 +2637,18 @@
                  (vec4 0.0 512.0 (swizzle level2 :w) (swizzle level2 :w))
                  (if (< ct-i 3.5)
                      (vec4 512.0 512.0 (swizzle level3 :w) (swizzle level3 :w))
-                     (vec4 0.0 1024.0 (/ 1.0 (swizzle ,period :x))
-                           (/ 1.0 (swizzle ,period :y)))))))))
+                     (if (< ct-i 4.5)
+                         (vec4 0.0 2048.0 (swizzle level4 :w)
+                               (swizzle level4 :w))
+                         (vec4 0.0 1024.0 (/ 1.0 (swizzle ,period :x))
+                               (/ 1.0 (swizzle ,period :y))))))))))
 
 ;;; One bilinear tap of a tile at T, in its texels unwrapped (texel centres
 ;;; at half-integers), wrapped onto the tile as CACHE-RING-UV does.
 (define-shader-abstraction cache-tap (atlas tap slot side)
   `(sample-level ,atlas linear-clamp
                  (/ (+ ,slot (* (fract (/ ,tap ,side)) ,side) (vec2 1.0 1.0))
-                    (vec2 1024.0 2048.0))
+                    (vec2 1024.0 2560.0))
                  0.0))
 
 ;;; A tile read through a cubic B-spline, from four bilinear taps.  The
@@ -2681,7 +2686,7 @@
 (define-shader-abstraction sample-cache-level (atlas xz footprint index uv
                                                period)
   `(let* ((scl-tile (cache-tile ,index ,period))
-          (scl-side (if (< ,index 3.5) 510.0 1022.0))
+          (scl-side (if (< ,index 4.5) 510.0 1022.0))
           (scl-scale (* (swizzle scl-tile :zw) scl-side))
           (scl-mag (* ,footprint (max (swizzle scl-scale :x)
                                       (swizzle scl-scale :y))))
@@ -2705,7 +2710,7 @@
      (if (> ,blend 0.0)
          (mix scf-fine
               (sample-cache-level ,atlas ,xz ,footprint
-                                  (min (+ ,index 1.0) 4.0) ,uv-coarse ,period)
+                                  (min (+ ,index 1.0) 5.0) ,uv-coarse ,period)
               ,blend)
          scf-fine)))
 
@@ -2715,7 +2720,7 @@
          (mix fine (sample-level ,atlas linear-clamp ,uv-coarse 0.0) ,blend)
          fine)))
 
-;;; Shade ground or road ribbon from the four-attachment 1024x2048 world-space
+;;; Shade ground or road ribbon from the four-attachment 1024x2560 world-space
 ;;; material cache.
 (define-shader-abstraction shade-ground-cached ()
   `(let* ((across (derivative-x world))
@@ -2728,10 +2733,12 @@
           (r1 (cache-radius xz level1))
           (r2 (cache-radius xz level2))
           (r3 (cache-radius xz level3))
+          (r4 (cache-radius xz level4))
           (in0 (< r0 0.495))
           (in1 (and (not in0) (< r1 0.495)))
           (in2 (and (not in0) (not in1) (< r2 0.495)))
           (in3 (and (not in0) (not in1) (not in2) (< r3 0.495)))
+          (in4 (and (not in0) (not in1) (not in2) (not in3) (< r4 0.495)))
           (uv-fine
             (if in0 (cache-ring-uv xz (vec2 0.0 0.0) (swizzle level0 :w))
                 (if in1 (cache-ring-uv xz (vec2 512.0 0.0) (swizzle level1 :w))
@@ -2739,13 +2746,16 @@
                                            (swizzle level2 :w))
                         (if in3 (cache-ring-uv xz (vec2 512.0 512.0)
                                                (swizzle level3 :w))
-                            (cache-world-uv xz period))))))
+                            (if in4 (cache-ring-uv xz (vec2 0.0 2048.0)
+                                                   (swizzle level4 :w))
+                                (cache-world-uv xz period)))))))
           (blend
             (if in0 (smoothstep 0.36 0.495 r0)
                 (if in1 (smoothstep 0.36 0.495 r1)
                     (if in2 (smoothstep 0.34 0.495 r2)
                         (if in3 (smoothstep 0.30 0.495 r3)
-                            0.0)))))
+                            (if in4 (smoothstep 0.30 0.495 r4)
+                                0.0))))))
           (uv-coarse
             (if (> blend 0.0)
                 (if in0 (cache-ring-uv xz (vec2 512.0 0.0) (swizzle level1 :w))
@@ -2753,9 +2763,13 @@
                                            (swizzle level2 :w))
                         (if in2 (cache-ring-uv xz (vec2 512.0 512.0)
                                                (swizzle level3 :w))
-                            (cache-world-uv xz period))))
+                            (if in3 (cache-ring-uv xz (vec2 0.0 2048.0)
+                                                   (swizzle level4 :w))
+                                (cache-world-uv xz period)))))
                 uv-fine))
-          (tile (if in0 0.0 (if in1 1.0 (if in2 2.0 (if in3 3.0 4.0)))))
+          (tile (if in0 0.0
+                    (if in1 1.0
+                        (if in2 2.0 (if in3 3.0 (if in4 4.0 5.0))))))
           (m0 (sample-cache-filtered cache-albedo xz footprint tile uv-fine
                                      uv-coarse blend period))
           (m1 (sample-cache-atlas cache-slope uv-fine uv-coarse blend))
@@ -2828,7 +2842,7 @@
      (shade-ground-dynamic dry footprint gi-sample 1.0 0.0 wall-warmth
                            (default-bounce-albedo world relief))))
 
-;;; Instanced strip quads into the 1024x2048 ground material cache atlas.
+;;; Instanced strip quads into the 1024x2560 ground material cache atlas.
 ;;; Each strip is three vec4s: rect (x0, y0, x1, y1 in atlas pixels), slot
 ;;; (slot-x, slot-y, active-side, footprint), and window (origin-x, origin-z,
 ;;; span or 0 for global, road-reach).
@@ -2851,8 +2865,8 @@
          (px (if right (swizzle rect :z) (swizzle rect :x)))
          (py (if bottom (swizzle rect :w) (swizzle rect :y)))
          (nx (- (* (/ px 1024.0) 2.0) 1.0))
-         ;; Luv's clip space is y-down: -1 is pixel.y = 0, +1 is pixel.y = 2048.
-         (ny (- (* (/ py 2048.0) 2.0) 1.0)))
+         ;; Luv's clip space is y-down: -1 is pixel.y = 0, +1 is pixel.y = 2560.
+         (ny (- (* (/ py 2560.0) 2.0) 1.0)))
     (set-output clip-position (vec4 nx ny 0.0 1.0))
     (set-output slot s)
     (set-output window w)))
@@ -2999,28 +3013,35 @@
          (r1 (cache-radius xz level1))
          (r2 (cache-radius xz level2))
          (r3 (cache-radius xz level3))
+         (r4 (cache-radius xz level4))
          (in1 (< r1 0.495))
          (in2 (and (not in1) (< r2 0.495)))
          (in3 (and (not in1) (not in2) (< r3 0.495)))
+         (in4 (and (not in1) (not in2) (not in3) (< r4 0.495)))
          (uv-fine
            (if in1 (cache-ring-uv xz (vec2 512.0 0.0) (swizzle level1 :w))
                (if in2 (cache-ring-uv xz (vec2 0.0 512.0) (swizzle level2 :w))
                    (if in3 (cache-ring-uv xz (vec2 512.0 512.0)
                                           (swizzle level3 :w))
-                       (cache-world-uv xz period)))))
+                       (if in4 (cache-ring-uv xz (vec2 0.0 2048.0)
+                                              (swizzle level4 :w))
+                           (cache-world-uv xz period))))))
          (blend
            (if in1 (smoothstep 0.36 0.495 r1)
                (if in2 (smoothstep 0.34 0.495 r2)
                    (if in3 (smoothstep 0.30 0.495 r3)
-                       0.0))))
+                       (if in4 (smoothstep 0.30 0.495 r4)
+                           0.0)))))
          (uv-coarse
            (if (> blend 0.0)
                (if in1 (cache-ring-uv xz (vec2 0.0 512.0) (swizzle level2 :w))
                    (if in2 (cache-ring-uv xz (vec2 512.0 512.0)
                                           (swizzle level3 :w))
-                       (cache-world-uv xz period)))
+                       (if in3 (cache-ring-uv xz (vec2 0.0 2048.0)
+                                              (swizzle level4 :w))
+                           (cache-world-uv xz period))))
                uv-fine))
-         (tile (if in1 1.0 (if in2 2.0 (if in3 3.0 4.0))))
+         (tile (if in1 1.0 (if in2 2.0 (if in3 3.0 (if in4 4.0 5.0)))))
          (m0 (sample-cache-filtered cache-albedo xz footprint tile uv-fine
                                     uv-coarse blend period))
          (m1 (sample-cache-atlas cache-slope uv-fine uv-coarse blend))
