@@ -8,38 +8,34 @@
 
 namespace moppe::game::police_car_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "police_car", 0u, 6233u, 0u, 6160u, false };
-  inline constexpr model_mesh::Mesh column { "police_car", 6233u, 20u, 6160u, 36u, false };
-  inline constexpr model_mesh::Mesh glass { "police_car", 6253u, 24u, 6196u, 12u, false };
-  inline constexpr model_mesh::Mesh seats { "police_car", 6277u, 168u, 6208u, 308u, false };
-  inline constexpr model_mesh::Mesh steering_wheel { "police_car", 6445u, 248u, 6516u, 476u, false };
-  inline constexpr model_mesh::Mesh wheel { "police_car", 6693u, 1412u, 6992u, 2452u, false };
+  inline constexpr model_mesh::Mesh body { "police_car", 0u, 49950u, 0u, 61100u, false };
+  inline constexpr model_mesh::Mesh column { "police_car", 49950u, 66u, 61100u, 124u, false };
+  inline constexpr model_mesh::Mesh glass { "police_car", 50016u, 142u, 61224u, 204u, false };
+  inline constexpr model_mesh::Mesh seats { "police_car", 50158u, 1692u, 61428u, 3300u, false };
+  inline constexpr model_mesh::Mesh steering_wheel { "police_car", 51850u, 1170u, 64728u, 2320u, false };
+  inline constexpr model_mesh::Mesh wheel { "police_car", 53020u, 7516u, 67048u, 7412u, false };
 
   // Points in model space.
-  inline const Vec3 beacon_l (0.16f, 1.205f, -0.3f);
-  inline const Vec3 beacon_ll (0.42f, 1.205f, -0.3f);
-  inline const Vec3 beacon_r (-0.16f, 1.205f, -0.3f);
-  inline const Vec3 beacon_rr (-0.42f, 1.205f, -0.3f);
-  inline const Vec3 footrest_left (-0.22f, -0.04f, 0.62f);
-  inline const Vec3 footrest_right (-0.54f, -0.04f, 0.62f);
-  inline const Vec3 grip_left (0.56f, 0.5f, 0.26f);
-  inline const Vec3 grip_right (0.2f, 0.5f, 0.26f);
-  inline const Vec3 headlight_l (0.6f, 0.235f, 2.46f);
-  inline const Vec3 headlight_r (-0.6f, 0.235f, 2.46f);
-  inline const Vec3 pedal_left (0.5f, -0.02f, 0.66f);
-  inline const Vec3 pedal_right (0.26f, -0.02f, 0.66f);
-  inline const Vec3 seat_driver (0.38f, 0.12f, -0.3f);
-  inline const Vec3 seat_passenger (-0.38f, 0.12f, -0.3f);
-  inline const Vec3 steering_column (0.38f, 0.249f, 1.228f);
-  inline const Vec3 steering_hub (0.38f, 0.5f, 0.26f);
-  inline const Vec3 strobe_l (0.4f, 0.07f, 2.46f);
-  inline const Vec3 strobe_r (-0.4f, 0.07f, 2.46f);
-  inline const Vec3 taillight_l (0.75f, 0.4f, -2.52f);
-  inline const Vec3 taillight_r (-0.75f, 0.4f, -2.52f);
-  inline const Vec3 wheel_fl (0.8f, 0.0f, 1.45f);
-  inline const Vec3 wheel_fr (-0.8f, 0.0f, 1.45f);
-  inline const Vec3 wheel_rl (0.8f, 0.0f, -1.45f);
-  inline const Vec3 wheel_rr (-0.8f, 0.0f, -1.45f);
+  inline const Vec3 beacon_l (0.46f, 1.2575f, -0.3f);
+  inline const Vec3 beacon_r (-0.46f, 1.2575f, -0.3f);
+  inline const Vec3 footrest_left (-0.275f, 0.1025f, 0.64f);
+  inline const Vec3 footrest_right (-0.465f, 0.1025f, 0.64f);
+  inline const Vec3 grip_left (0.56f, 0.6525f, 0.25f);
+  inline const Vec3 grip_right (0.18f, 0.6525f, 0.25f);
+  inline const Vec3 headlight_l (0.48f, 0.3725f, 2.3f);
+  inline const Vec3 headlight_r (-0.48f, 0.3725f, 2.3f);
+  inline const Vec3 pedal_left (0.465f, 0.1025f, 0.62f);
+  inline const Vec3 pedal_right (0.275f, 0.1025f, 0.62f);
+  inline const Vec3 seat_driver (0.37f, 0.2525f, -0.15f);
+  inline const Vec3 seat_passenger (-0.37f, 0.2525f, -0.15f);
+  inline const Vec3 steering_column (0.37f, 0.2334f, 1.158f);
+  inline const Vec3 steering_hub (0.37f, 0.6525f, 0.25f);
+  inline const Vec3 taillight_l (0.67f, 0.4925f, -2.27f);
+  inline const Vec3 taillight_r (-0.67f, 0.4925f, -2.27f);
+  inline const Vec3 wheel_fl (0.76f, 0.0f, 1.332f);
+  inline const Vec3 wheel_fr (-0.76f, 0.0f, 1.332f);
+  inline const Vec3 wheel_rl (0.735f, 0.0f, -1.332f);
+  inline const Vec3 wheel_rr (-0.735f, 0.0f, -1.332f);
 }
 
 #endif

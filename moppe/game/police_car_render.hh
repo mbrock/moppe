@@ -15,7 +15,7 @@ namespace moppe::game {
                           std::uint64_t base);
 
   // Additive glows: headlights and tail lamps, and, with the blue lights
-  // on, the roof bar flashing side to side and the grille strobes.
+  // on, the two blue domes turning on the roof bar.
   void render_police_car_lights (render::Renderer& renderer,
                                  const CarPose& pose,
                                  const PoliceCarEquip& equip,

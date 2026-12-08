@@ -18,12 +18,14 @@ build, test, and change the code; read this when working on a feature.
   `Space`, toggle the clam-shell payload bay doors and Canadarm with `R`, and
   descend with `Shift` (landing gear deploys automatically near the ground).
   `MOPPE_DEMO=nasa_shuttle` starts on LC-39A ready for liftoff.
-- A Swedish police estate car (polisbil, `tools/figure/police_car.py`)
-  parks in the depot's rear row: white, with the blue and yellow
-  Battenburg checks and POLIS on the doors, bonnet, and tailgate. `Space`
-  switches the blue lights on and off (the roof bar's halves double-flash
-  in turn, with the grille strobes between them) and `R` the headlights.
-  `MOPPE_DEMO=police_car` starts at its wheel with the blue lights on.
+- A Swedish police saloon (polisbil, a 1990s Volvo 850,
+  `tools/figure/police_car.py`, lofted like the Caddy from the shared
+  `tools/figure/bodywork.py`) parks in the depot's rear row: white, with
+  blue wings and rear quarters, POLIS across the bonnet and front doors,
+  and Stockholm's arms on the rear doors. `Space` switches the blue lights
+  on and off (the two domes on the red roof bar turn half a turn apart)
+  and `R` the headlights. `MOPPE_DEMO=police_car` starts at its wheel with
+  the blue lights on.
 - Bay stripes are cut into the depot's concrete apron. The rescue garage
   has recessed glazed windows, folded sheet roofing and gutters. Its siding
   and the farms' timber, slate, shingles and stone use repeating albedo and

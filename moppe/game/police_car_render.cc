@@ -6,18 +6,24 @@
 #include <moppe/game/police_car_model.hh>
 #include <moppe/gfx/mat4.hh>
 
+#include <algorithm>
 #include <cmath>
 
 namespace moppe::game {
   namespace {
     namespace police_car_parts {
-      // The blue lights' pattern over one 0.8 s cycle: each half of the
-      // roof bar double-flashes in turn, and the grille strobes
-      // quad-flash between them.
-      bool flash (seconds_t phase, seconds_t start) {
-        const seconds_t t = phase - start;
-        return (t >= 0.0f * u::s && t < 0.07f * u::s) ||
-               (t >= 0.12f * u::s && t < 0.19f * u::s);
+      // How brightly a rotating beacon shows: its reflector turns 2.2
+      // times a second (22 turns in the 10 s the clock wraps at), and the
+      // lamp flares as the beam sweeps past.
+      proportion_t sweep (seconds_t time, radians_t turn) {
+        const radians_per_second_t spin = 13.823f * u::rad / u::s;
+        const seconds_t wrapped =
+          std::fmod (seconds_value (time), 10.0f) * u::s;
+        const radians_t angle = radians_t (spin * wrapped) + turn;
+        const proportion_t facing =
+          std::max (cos (angle), 0.0f) * proportion[one];
+        const proportion_t beam (facing * facing * facing * facing);
+        return 0.18f * proportion[one] + 0.82f * beam;
       }
     }
   }
@@ -129,59 +135,28 @@ namespace moppe::game {
     }
 
     if (equip.beacons) {
-      const seconds_t phase = std::fmod (seconds_value (time), 0.8f) * u::s;
+      // The two blue domes on the roof bar turn half a turn apart.
       const DisplayColor blue (0.16f, 0.36f, 1.0f);
       const DisplayColor white_blue (0.72f, 0.84f, 1.0f);
       const struct {
-        displacement_t a, b;
-        seconds_t start;
-      } halves[] = {
-        { displacement (m::beacon_ll),
-          displacement (m::beacon_l),
-          0.0f * u::s },
-        { displacement (m::beacon_rr),
-          displacement (m::beacon_r),
-          0.4f * u::s },
-      };
-      for (const auto& half : halves) {
-        if (!flash (phase, half.start))
-          continue;
-        for (const displacement_t& lamp : { half.a, half.b }) {
-          emit_halo (dl,
-                     camera,
-                     at (lamp),
-                     0.32f * u::m,
-                     white_blue,
-                     0.85f * proportion[one]);
-          emit_halo (dl,
-                     camera,
-                     at (lamp),
-                     1.6f * u::m,
-                     blue,
-                     0.30f * proportion[one]);
-        }
-      }
-      // The strobes flash in the gaps between the roof bar's halves.
-      const struct {
         displacement_t lamp;
-        seconds_t start;
-      } strobes[] = { { displacement (m::strobe_l), 0.2f * u::s },
-                      { displacement (m::strobe_r), 0.6f * u::s } };
-      for (const auto& strobe : strobes) {
-        if (!flash (phase, strobe.start))
-          continue;
+        radians_t turn;
+      } domes[] = { { displacement (m::beacon_l), 0.0f * u::rad },
+                    { displacement (m::beacon_r), 3.1416f * u::rad } };
+      for (const auto& dome : domes) {
+        const proportion_t lit = sweep (time, dome.turn);
         emit_halo (dl,
                    camera,
-                   at (strobe.lamp),
-                   0.22f * u::m,
+                   at (dome.lamp),
+                   0.26f * u::m,
                    white_blue,
-                   0.90f * proportion[one]);
+                   0.85f * lit);
         emit_halo (dl,
                    camera,
-                   at (strobe.lamp),
-                   0.9f * u::m,
+                   at (dome.lamp),
+                   1.5f * u::m,
                    blue,
-                   0.28f * proportion[one]);
+                   0.32f * lit);
       }
     }
 
