@@ -159,6 +159,25 @@ namespace moppe::game {
                  at_height (into_period (at, m_period), 0.0f * u::m))) *
              u::m;
     };
+    // The lowest the ground may lie under a plan point once it is refined
+    // near the camera (terrain/tile_refinement.cc keeps every fine height
+    // within the 3x3 coarse samples around it, give or take 8% of their
+    // spread), so legs and blocks reach it rather than hang over a channel
+    // the refinement deepened.  Below the ground they are hidden.
+    const meters_t cell = surface.domain ().spacing_x ();
+    const auto lowest = [&] (const plan_position_t& at) {
+      meters_t lo = ground (at);
+      meters_t hi = lo;
+      for (int dz = -1; dz <= 1; ++dz)
+        for (int dx = -1; dx <= 1; ++dx) {
+          const meters_t h =
+            ground (at + plan_displacement (static_cast<float> (dx) * cell,
+                                            static_cast<float> (dz) * cell));
+          lo = std::min (lo, h);
+          hi = std::max (hi, h);
+        }
+      return lo - 0.08f * (hi - lo);
+    };
     const meters_t half = formation.deck_half_width;
     const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
     std::uint32_t seed = 0;
@@ -358,7 +377,7 @@ namespace moppe::game {
               const displacement_t foot_xz =
                 c + along (side, s * (half - 0.1f * u::m));
               const meters_t bed =
-                ground (plan (origin) + plan (foot_xz)) - 0.6f * u::m;
+                lowest (plan (origin) + plan (foot_xz)) - 0.6f * u::m;
               const meters_t top_y = displacement_value (top)[1] * u::m;
               const Vec3& foot = displacement_value (foot_xz);
               beam (dl,
@@ -389,7 +408,7 @@ namespace moppe::game {
           const direction_t flat =
             unit_direction (normalized (Vec3 (in[0], 0.0f, in[2])));
           const direction_t side = side_at (k);
-          const meters_t bank = ground (plan (at (k))) - 1.5f * u::m;
+          const meters_t bank = lowest (plan (at (k))) - 1.5f * u::m;
           const meters_t c_y = cv[1] * u::m;
           const meters_t bottom = std::min (bank, c_y - 1.0f * u::m);
           const meters_t height = c_y - 0.14f * u::m - bottom;

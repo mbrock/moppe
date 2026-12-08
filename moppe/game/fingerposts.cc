@@ -808,6 +808,7 @@ namespace moppe::game {
     m_posts = plan_fingerposts (network, period);
     std::cerr << "moppe: fingerposts: " << m_posts.size () << '\n';
     m_made = false;
+    m_feet.clear ();
     m_mesh.reset ();
     m_lettering.reset ();
   }
@@ -816,8 +817,14 @@ namespace moppe::game {
                         const render::Font* hud_font,
                         std::span<const std::string> names,
                         const terrain::ElevationField& ground) {
-    if (!m_made && hud_font) {
+    bool moved = m_feet.size () != m_posts.size ();
+    for (std::size_t i = 0; i < m_posts.size () && !moved; ++i)
+      moved = abs (ground (m_posts[i].at) - m_feet[i]) > 0.05f * u::m;
+    if ((!m_made || moved) && hud_font) {
       m_made = true;
+      m_feet.clear ();
+      for (const Fingerpost& post : m_posts)
+        m_feet.push_back (ground (post.at));
       if (!m_font)
         m_font = render::Font::load (r, "fonts/Geomini-SemiBold.ttf");
       FingerpostSigns signs = make_fingerposts (

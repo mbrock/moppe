@@ -100,6 +100,11 @@ namespace moppe::game {
 
   private:
     std::vector<Fingerpost> m_posts;
+    // The ground each post was made standing on. The ground near the
+    // camera is refined as it streams in (terrain/fine_terrain_cache.hh),
+    // so a post made over the coarse ground is made again once the ground
+    // under it has moved.
+    std::vector<terrain::SurfaceElevation> m_feet;
     bool m_made = false;
     render::MeshPtr m_mesh;
     render::WorldTextPtr m_lettering;
