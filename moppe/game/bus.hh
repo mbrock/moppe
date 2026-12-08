@@ -129,8 +129,10 @@ namespace moppe::game {
     position_t point (meters_t along) const;
     direction_t direction (meters_t along) const;
 
-    // Each bus at `now`.
+    // Each bus at `now` (and a reusable-buffer overload, plus one bus alone).
+    void where (play_time_t now, std::vector<BusPose>& out) const;
     std::vector<BusPose> where (play_time_t now) const;
+    std::optional<BusPose> bus_at (std::size_t bus, play_time_t now) const;
 
     // The board at stop `stop` at `now`.
     BusDue due (std::size_t stop, play_time_t now) const;

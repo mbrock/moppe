@@ -350,8 +350,9 @@ namespace moppe {
       // the first world to finish loading.
       Companionship m_company;
       std::optional<std::string> m_pending_multiplayer;
-      // Scratch for a pan's contents as drawn, and the last meal's note.
+      // Scratch for a pan's contents as drawn, and bus riders.
       std::vector<MushroomSite> m_pan_contents;
+      std::vector<BusRider> m_bus_riders;
       // The boats' wakes, ours and the other player's, and their list.
       BoatWakes m_wakes;
       BlobShadow m_blob;

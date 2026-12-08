@@ -76,10 +76,10 @@
     "Renderer & render glue": {
       "share": 88.6,
       "files": 91,
-      "typed": 3239,
+      "typed": 3241,
       "raw_float": 273,
       "raw_vector": 142,
-      "escapes": 1787
+      "escapes": 1777
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -90,9 +90,9 @@
       "escapes": 368
     },
     "Roads & trails": {
-      "share": 93.7,
+      "share": 93.8,
       "files": 12,
-      "typed": 1930,
+      "typed": 1935,
       "raw_float": 111,
       "raw_vector": 18,
       "escapes": 330
@@ -108,7 +108,7 @@
     "Tests": {
       "share": 53.1,
       "files": 97,
-      "typed": 1208,
+      "typed": 1209,
       "raw_float": 865,
       "raw_vector": 204,
       "escapes": 1733

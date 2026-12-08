@@ -81,7 +81,9 @@ namespace moppe::game {
   void seat_car_passenger (render::DrawList& dl,
                            const CarPose& car,
                            const CarModel& model,
-                           Outfit outfit);
+                           Outfit outfit,
+                           const AvatarCustomization* avatar = nullptr,
+                           bool headless = false);
 }
 
 #endif

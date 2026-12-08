@@ -29,13 +29,15 @@ namespace moppe::game {
   bus_stop_colliders (const BusLine& line);
 
   // A player riding bus `bus` in seat `seat` (bus_seat), in their
-  // outfit, and whether they are seen in it (not when the view is
-  // through their eyes).
+  // outfit and avatar customization, whether they are seen in it, and
+  // whether their head is omitted (first-person view from the seat).
   struct BusRider {
     std::size_t bus = 0;
     std::size_t seat = 0;
     Outfit outfit = Outfit::blue_jacket;
+    const AvatarCustomization* avatar = nullptr;
     bool seen = true;
+    bool headless = false;
   };
 
   class BusView {
@@ -65,6 +67,7 @@ namespace moppe::game {
     std::vector<render::MeshPtr> m_stops;
     CarMeshes m_bus;
     render::DrawList m_occupants;
+    mutable std::vector<BusPose> m_buses;
     std::array<render::MeshPtr, 2> m_doors;
     plan_extent_t m_period {};
   };

@@ -188,82 +188,97 @@ namespace moppe::game {
     const duration_t into = (now - play_began) + offset;
     const double laps = std::floor (into.numerical_value_in (si::second) /
                                     round.numerical_value_in (si::second));
-    return mp_units::value_cast<float> (into - laps * round);
+    const duration_t rem = std::max (duration_t::zero (), into - laps * round);
+    return mp_units::value_cast<float> (rem);
+  }
+
+  std::optional<BusPose> BusLine::bus_at (std::size_t k,
+                                          play_time_t now) const {
+    using namespace bus_parts;
+    if (empty () || !(m_round > seconds_t::zero ()) || k >= m_buses)
+      return std::nullopt;
+    const meters_t length = m_along.back ();
+    const seconds_t t = phase (k, now);
+    BusPose pose;
+    meters_t along = meters_t::zero ();
+    speed_t speed = speed_t::zero ();
+    if (m_stops.empty ()) {
+      along = t * cruise;
+      speed = cruise;
+    } else {
+      // The last stop it reached, and how long since it left.
+      const auto reached = std::ranges::upper_bound (m_arrive, t);
+      const std::size_t i =
+        reached == m_arrive.begin ()
+          ? 0
+          : static_cast<std::size_t> (reached - m_arrive.begin ()) - 1;
+      const meters_t here = m_stops[i].along;
+      pose.next_stop = i;
+      if (t < m_leave[i]) {
+        along = here;
+        pose.at_stop = i;
+        // Opening over a second and a half, and shutting as long.
+        const seconds_t open = std::min (t - m_arrive[i], m_leave[i] - t);
+        pose.door_open = std::clamp (seconds_value (open) / 1.5f, 0.0f, 1.0f) *
+                         proportion[one];
+      } else {
+        pose.next_stop = (i + 1) % m_stops.size ();
+        const meters_t next = i + 1 < m_stops.size ()
+                                ? m_stops[i + 1].along
+                                : m_stops.front ().along + length;
+        const Run run (next - here);
+        along = here + run.distance (t - m_leave[i]);
+        speed = run.speed (t - m_leave[i]);
+      }
+    }
+    pose.along = along;
+    pose.speed = speed;
+    const direction_t level = direction (pose.along);
+    const direction_t left = left_of (level);
+    // Nose and tail over the line's heights, for its pitch.
+    const meters_t rise = y_of (point (pose.along + 3.0f * u::m)) -
+                          y_of (point (pose.along - 3.0f * u::m));
+    pose.forward =
+      direction_of (moppe::along (level, 6.0f * u::m) +
+                    displacement (Vec3 (0.0f, meters_value (rise), 0.0f)));
+    pose.up = unit_direction (normalized (
+      cross (direction_value (pose.forward), direction_value (left))));
+    pose.position = point (pose.along) - quantity_cast<isq::position_vector> (
+                                           moppe::along (left, lane));
+    // The front wheels follow the bend, over the wheelbase; they roll
+    // the way it goes.
+    {
+      constexpr meters_t wheelbase = 6.45f * u::m;
+      constexpr meters_t wheel_radius = 0.49f * u::m;
+      const direction_t behind = direction (pose.along - 4.0f * u::m);
+      const direction_t ahead = direction (pose.along + 4.0f * u::m);
+      const Vec3& bv = direction_value (behind);
+      const Vec3& av = direction_value (ahead);
+      const radians_t to_left =
+        std::atan2 (bv[2] * av[0] - bv[0] * av[2], dot (bv, av)) * u::rad;
+      pose.steer =
+        -std::atan (meters_value (wheelbase) * radians_value (to_left) / 8.0f) *
+        u::rad;
+      pose.wheel_spin =
+        std::fmod (meters_value (along) / meters_value (wheel_radius), PI2) *
+        u::rad;
+    }
+    return pose;
+  }
+
+  void BusLine::where (play_time_t now, std::vector<BusPose>& poses) const {
+    poses.clear ();
+    if (empty () || !(m_round > seconds_t::zero ()))
+      return;
+    poses.reserve (m_buses);
+    for (std::size_t k = 0; k < m_buses; ++k)
+      if (const std::optional<BusPose> pose = bus_at (k, now))
+        poses.push_back (*pose);
   }
 
   std::vector<BusPose> BusLine::where (play_time_t now) const {
-    using namespace bus_parts;
     std::vector<BusPose> poses;
-    if (empty () || !(m_round > seconds_t::zero ()))
-      return poses;
-    const meters_t length = m_along.back ();
-    for (std::size_t k = 0; k < m_buses; ++k) {
-      const seconds_t t = phase (k, now);
-      BusPose pose;
-      meters_t along = meters_t::zero ();
-      speed_t speed = speed_t::zero ();
-      if (m_stops.empty ()) {
-        along = t * cruise;
-        speed = cruise;
-      } else {
-        // The last stop it reached, and how long since it left.
-        const auto reached = std::ranges::upper_bound (m_arrive, t);
-        const std::size_t i =
-          static_cast<std::size_t> (reached - m_arrive.begin ()) - 1;
-        const meters_t here = m_stops[i].along;
-        pose.next_stop = i;
-        if (t < m_leave[i]) {
-          along = here;
-          pose.at_stop = i;
-          // Opening over a second and a half, and shutting as long.
-          const seconds_t open = std::min (t - m_arrive[i], m_leave[i] - t);
-          pose.door_open =
-            std::clamp (seconds_value (open) / 1.5f, 0.0f, 1.0f) *
-            proportion[one];
-        } else {
-          pose.next_stop = (i + 1) % m_stops.size ();
-          const meters_t next = i + 1 < m_stops.size ()
-                                  ? m_stops[i + 1].along
-                                  : m_stops.front ().along + length;
-          const Run run (next - here);
-          along = here + run.distance (t - m_leave[i]);
-          speed = run.speed (t - m_leave[i]);
-        }
-      }
-      pose.along = along;
-      pose.speed = speed;
-      const direction_t level = direction (pose.along);
-      const direction_t left = left_of (level);
-      // Nose and tail over the line's heights, for its pitch.
-      const meters_t rise = y_of (point (pose.along + 3.0f * u::m)) -
-                            y_of (point (pose.along - 3.0f * u::m));
-      pose.forward =
-        direction_of (moppe::along (level, 6.0f * u::m) +
-                      displacement (Vec3 (0.0f, meters_value (rise), 0.0f)));
-      pose.up = unit_direction (normalized (
-        cross (direction_value (pose.forward), direction_value (left))));
-      pose.position = point (pose.along) - quantity_cast<isq::position_vector> (
-                                             moppe::along (left, lane));
-      // The front wheels follow the bend, over the wheelbase; they roll
-      // the way it goes.
-      {
-        constexpr meters_t wheelbase = 6.45f * u::m;
-        constexpr meters_t wheel_radius = 0.49f * u::m;
-        const direction_t behind = direction (pose.along - 4.0f * u::m);
-        const direction_t ahead = direction (pose.along + 4.0f * u::m);
-        const Vec3& bv = direction_value (behind);
-        const Vec3& av = direction_value (ahead);
-        const radians_t to_left =
-          std::atan2 (bv[2] * av[0] - bv[0] * av[2], dot (bv, av)) * u::rad;
-        pose.steer = -std::atan (meters_value (wheelbase) *
-                                 radians_value (to_left) / 8.0f) *
-                     u::rad;
-        pose.wheel_spin =
-          std::fmod (meters_value (along) / meters_value (wheel_radius), PI2) *
-          u::rad;
-      }
-      poses.push_back (pose);
-    }
+    where (now, poses);
     return poses;
   }
 
@@ -656,11 +671,8 @@ namespace moppe::game {
       // The ridden bus as it is now, if it runs.
       std::optional<BusPose> ridden (const GameSession& session,
                                      const BusLine& line) {
-        const std::vector<BusPose> buses =
-          line.where (bus_time (session.logic ()));
-        if (session.logic ().m_bus >= buses.size ())
-          return std::nullopt;
-        return buses[session.logic ().m_bus];
+        return line.bus_at (session.logic ().m_bus,
+                            bus_time (session.logic ()));
       }
 
       // The ridden bus in the copy of the world nearest `near`, so

@@ -148,14 +148,14 @@ namespace moppe {
     void MoppeGame::draw_world_layers (render::Renderer& r,
                                        const FrameView& frame) {
       const FrameVisibility& visibility = frame.visibility;
-      if (m_graphics.terrain_shadows)
+      if (m_graphics.terrain_shadows) {
         cast_actor_shadows (r, frame);
-      if (m_graphics.terrain_shadows)
         m_terrain.render_local_shadow (r,
                                        frame.camera.position,
                                        frame.camera.frame_forward,
                                        frame.lighting.sun_direction,
                                        frame.lighting.sky_pole);
+      }
       // At this extreme altitude, drawing the far-plane dome after terrain
       // exposes depth precision at the horizon. Paint it first in the lab;
       // terrain then covers it deterministically. Gameplay retains the
@@ -296,27 +296,31 @@ namespace moppe {
         frame.garage_door_open,
         m_wildfire.wind_direction (frame.lighting.time),
         frame.lighting.time);
-      // Who rides the buses: this player, and the other, whose buses
+      // Who rides the buses: this player, and the others, whose buses
       // keep the same time (Companionship::keep_time).
-      std::vector<BusRider> bus_riders;
+      m_bus_riders.clear ();
       if (actors.active_mode == Doing::on_the_bus ())
-        bus_riders.push_back ({ .bus = logic ().m_bus,
-                                .seat = logic ().m_bus_seat,
-                                .outfit = m_company.outfit,
-                                .seen = true });
-      for (std::size_t i = 0; i < m_company.active.size (); ++i) {
-        const CompanionSnapshot& peer = m_company.active[i];
-        if (peer.mode == Doing::on_the_bus ())
-          bus_riders.push_back ({ .bus = peer.bus,
-                                  .seat = peer.bus_seat,
-                                  .outfit = m_company.active_outfits[i] });
+        m_bus_riders.push_back ({ .bus = logic ().m_bus,
+                                  .seat = logic ().m_bus_seat,
+                                  .outfit = m_company.outfit,
+                                  .avatar = &m_customization.avatar,
+                                  .seen = true,
+                                  .headless = helmet });
+      for (const RemotePeer& peer : m_company.peers) {
+        if (peer.snapshot && peer.snapshot->mode == Doing::on_the_bus ())
+          m_bus_riders.push_back ({ .bus = peer.snapshot->bus,
+                                    .seat = peer.snapshot->bus_seat,
+                                    .outfit = peer.outfit,
+                                    .avatar = peer.customization
+                                                ? &peer.customization->avatar
+                                                : nullptr });
       }
       m_places.bus_view.draw (r,
                               m_places.bus,
                               bus_time (logic ()),
                               frame.camera.position,
                               0xb05000,
-                              bus_riders);
+                              m_bus_riders);
       render_animals (r,
                       session ().animals ().animals (),
                       animal_ground (),
@@ -340,7 +344,8 @@ namespace moppe {
                       frame.camera.position,
                       m_places.layout.period);
       // The mushroom just picked rises from the moss into the basket.
-      if (actors.walker && !basket.picked.empty () && !basket.last_refused) {
+      if (actors.walker && !basket.picked.empty () && !basket.last_refused &&
+          m_mushrooms.has_site (basket.picked.back ())) {
         const seconds_t age =
           seconds_between (logic ().m_total_time, basket.last_reach_time);
         constexpr seconds_t rise_time = 0.45f * u::s;
@@ -752,8 +757,10 @@ namespace moppe {
       // per pixel whether the near plane is wet, before reconstruction
       // accumulates the boundary with the rest of the jittered scene.
       if (visibility.ocean && frame.camera_water_level &&
-          position_value (frame.camera.position)[1] <
-            terrain::surface_elevation_value (*frame.camera_water_level) + 1.0f)
+          y_of (frame.camera.position) <
+            terrain::surface_elevation_value (*frame.camera_water_level) *
+                u::m +
+              1.0f * u::m)
         r.apply_underwater ({
           .water_level =
             terrain::surface_elevation_value (*frame.camera_water_level) * u::m,

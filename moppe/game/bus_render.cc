@@ -281,14 +281,7 @@ namespace moppe::game {
 
   position_t BusView::near_copy (const position_t& at,
                                  const position_t& camera) const {
-    position_t out = at;
-    position_value (out)[0] += terrain::whole_periods (
-      position_value (camera)[0] - position_value (at)[0],
-      plan_value (m_period).x ());
-    position_value (out)[2] += terrain::whole_periods (
-      position_value (camera)[2] - position_value (at)[2],
-      plan_value (m_period).z ());
-    return out;
+    return terrain::nearest_image (at, camera, m_period);
   }
 
   void BusView::draw (render::Renderer& renderer,
@@ -298,6 +291,8 @@ namespace moppe::game {
                       std::uint64_t motion_base,
                       std::span<const BusRider> riders) {
     using namespace bus_render_parts;
+    constexpr meters_t stop_reach = 1500.0f * u::m;
+    constexpr meters_t bus_reach = 2500.0f * u::m;
     std::uint64_t id = motion_base;
     for (std::size_t i = 0; i < m_stops.size () && i < line.stops ().size ();
          ++i) {
@@ -305,7 +300,7 @@ namespace moppe::game {
       const position_t at =
         sign.point_for (terrain::world_origin, camera, m_period);
       if (m_stops[i] &&
-          length2 (displacement_value (at - camera)) < 1500.0f * 1500.0f)
+          dot (at - camera, at - camera) < stop_reach * stop_reach)
         renderer.draw_mesh (
           *m_stops[i],
           Mat4::translation (position_value (at) -
@@ -313,12 +308,17 @@ namespace moppe::game {
     }
     if (!m_bus.wheel)
       return;
-    const std::vector<BusPose> buses = line.where (now);
-    for (std::size_t k = 0; k < buses.size (); ++k) {
-      const BusPose& pose = buses[k];
+    line.where (now, m_buses);
+    struct Seated {
+      Outfit outfit = Outfit::blue_jacket;
+      const AvatarCustomization* avatar = nullptr;
+      bool headless = false;
+    };
+    for (std::size_t k = 0; k < m_buses.size (); ++k) {
+      const BusPose& pose = m_buses[k];
       id += 16;
       const position_t at = near_copy (pose.position, camera);
-      if (length2 (displacement_value (at - camera)) > 2500.0f * 2500.0f ||
+      if (dot (at - camera, at - camera) > bus_reach * bus_reach ||
           !renderer.in_scene (at, 12.0f * u::m))
         continue;
       const CarPose car { .position = at,
@@ -336,27 +336,37 @@ namespace moppe::game {
         focal <= 0.0f * scale_factor[one] ||
         dot (at - camera, at - camera) <= rider_reach * rider_reach;
       // Its riders, by seat (front eight seats).
-      std::array<std::optional<Outfit>, 8> seated;
+      std::array<std::optional<Seated>, 8> seated;
       for (const BusRider& rider : riders)
         if (rider.bus == k && rider.seen)
-          seated[std::min<std::size_t> (rider.seat, seated.size () - 1)] =
-            rider.outfit;
+          seated[std::min<std::size_t> (rider.seat, seated.size () - 1)] = {
+            .outfit = rider.outfit,
+            .avatar = rider.avatar,
+            .headless = rider.headless,
+          };
       m_occupants.clear ();
-      render_car (
-        renderer,
-        m_occupants,
-        car,
-        { .driver = show_riders,
-          .passenger = show_riders && seated[0].has_value (),
-          .driver_outfit = Outfit::green_jacket,
-          .passenger_outfit = seated[0].value_or (Outfit::blue_jacket) },
-        id,
-        bus_car (),
-        m_bus);
+      render_car (renderer,
+                  m_occupants,
+                  car,
+                  { .driver = show_riders,
+                    .passenger = show_riders && seated[0].has_value (),
+                    .driver_outfit = Outfit::green_jacket,
+                    .passenger_outfit =
+                      seated[0] ? seated[0]->outfit : Outfit::blue_jacket,
+                    .passenger_avatar = seated[0] ? seated[0]->avatar : nullptr,
+                    .passenger_headless = seated[0] && seated[0]->headless },
+                  id,
+                  bus_car (),
+                  m_bus);
       if (show_riders)
         for (std::size_t s = 1; s < seated.size (); ++s)
           if (seated[s])
-            seat_car_passenger (m_occupants, car, bus_car (s), *seated[s]);
+            seat_car_passenger (m_occupants,
+                                car,
+                                bus_car (s),
+                                seated[s]->outfit,
+                                seated[s]->avatar,
+                                seated[s]->headless);
       // Each bus owns its occupants' motion history as buses enter or
       // leave view. The walker's vertices keep their own correspondence.
       if (!m_occupants.empty ())
@@ -383,13 +393,14 @@ namespace moppe::game {
                               play_time_t now,
                               const position_t& camera) const {
     using namespace bus_render_parts;
+    constexpr meters_t shadow_reach = 160.0f * u::m;
     for (std::size_t i = 0; i < m_stops.size () && i < line.stops ().size ();
          ++i) {
       const terrain::torus_position_t& sign = line.stops ()[i].sign;
       const position_t at =
         sign.point_for (terrain::world_origin, camera, m_period);
       if (m_stops[i] &&
-          length2 (displacement_value (at - camera)) < 160.0f * 160.0f)
+          dot (at - camera, at - camera) < shadow_reach * shadow_reach)
         renderer.draw_mesh (
           *m_stops[i],
           Mat4::translation (position_value (at) -
@@ -397,9 +408,10 @@ namespace moppe::game {
     }
     if (m_bus.body.empty ())
       return;
-    for (const BusPose& pose : line.where (now)) {
+    line.where (now, m_buses);
+    for (const BusPose& pose : m_buses) {
       const position_t at = near_copy (pose.position, camera);
-      if (length2 (displacement_value (at - camera)) < 160.0f * 160.0f)
+      if (dot (at - camera, at - camera) < shadow_reach * shadow_reach)
         renderer.draw_mesh (*m_bus.body.front ().mesh,
                             model_mesh::body_frame (at, pose.forward, pose.up));
     }

@@ -114,8 +114,12 @@ namespace moppe::game {
   void seat_car_passenger (render::DrawList& dl,
                            const CarPose& car,
                            const CarModel& model,
-                           Outfit outfit) {
+                           Outfit outfit,
+                           const AvatarCustomization* avatar,
+                           bool headless) {
     const Mat4 frame = car_frame (car);
+    const figure::ScopedAvatar avatar_guard (avatar);
+    const figure::ScopedHeadless head_guard (headless);
     figure::draw (dl, seated (car, model, frame, false), outfit);
   }
 

@@ -1,4 +1,5 @@
 #include <moppe/game/bus.hh>
+#include <moppe/game/car_render.hh>
 #include <moppe/game/companion.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/places.hh>
@@ -394,4 +395,43 @@ MOPPE_TEST (torus_frame_projection_round_trips_across_seams) {
     terrain::torus_offset (plan (camera), plan_torus, period);
   MOPPE_CHECK (abs (x_of (delta) - 50.0f * u::m) < 1e-3f * u::m);
   MOPPE_CHECK (abs (z_of (delta) - (-50.0f * u::m)) < 1e-3f * u::m);
+}
+
+MOPPE_TEST (bus_at_matches_where_and_headless_bus_rider_omits_head) {
+  BusStop first, second;
+  first.name = "A";
+  first.along = 0.0f * u::m;
+  second.name = "B";
+  second.along = 400.0f * u::m;
+  const BusLine line (bus_test_loop (), { first, second });
+  const play_time_t now = play_time (42.5);
+  const std::vector<BusPose> all = line.where (now);
+  MOPPE_CHECK (all.size () == line.buses ());
+  for (std::size_t k = 0; k < all.size (); ++k) {
+    const std::optional<BusPose> one = line.bus_at (k, now);
+    MOPPE_CHECK (one.has_value ());
+    MOPPE_CHECK (one->along == all[k].along);
+    MOPPE_CHECK (one->position == all[k].position);
+    MOPPE_CHECK (one->speed == all[k].speed);
+  }
+  MOPPE_CHECK (!line.bus_at (line.buses (), now).has_value ());
+
+  CarModel model {};
+  model.steering_ratio = 1.0f * scale_factor[one];
+  model.steering_column = displacement (Vec3 (0, 1, 0));
+  model.seat_passenger = displacement (Vec3 (0.5f, 0.8f, 1.0f));
+  model.footrest_left = displacement (Vec3 (0.62f, 0.3f, 1.45f));
+  model.footrest_right = displacement (Vec3 (0.38f, 0.3f, 1.45f));
+  model.knee_ahead = 0.5f * scale_factor[one];
+  model.knee_out = 0.15f * scale_factor[one];
+  const CarPose pose { .position = position (Vec3 (0, 0, 0)),
+                       .forward = unit_direction (Vec3 (0, 0, 1)),
+                       .up = unit_direction (Vec3 (0, 1, 0)) };
+  render::DrawList full_dl, headless_dl;
+  seat_car_passenger (
+    full_dl, pose, model, Outfit::blue_jacket, nullptr, false);
+  seat_car_passenger (
+    headless_dl, pose, model, Outfit::blue_jacket, nullptr, true);
+  MOPPE_CHECK (!headless_dl.empty ());
+  MOPPE_CHECK (headless_dl.vertices ().size () < full_dl.vertices ().size ());
 }
