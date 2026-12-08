@@ -10,6 +10,7 @@
 #include <moppe/game/animals.hh>
 #include <moppe/game/bus.hh>
 #include <moppe/game/bus_render.hh>
+#include <moppe/game/convivial_places.hh>
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/hens.hh>
@@ -92,6 +93,10 @@ namespace moppe::game {
     // The barns' nest boxes (the eggs in them are the logic's m_nests).
     std::vector<Nest> nests;
     PlacesLandscape landscape;
+    // RFC-016 Stage 4 convivial places: oriented view-benches, sheltered
+    // campsites, gardens, fountains, trailhead kiosks, and cairns.
+    ConvivialPlacesPlan convivial;
+    ConvivialPlacesLandscape convivial_landscape;
     // The bus round the loop, and its stops and buses as drawn.
     BusLine bus;
     BusView bus_view;

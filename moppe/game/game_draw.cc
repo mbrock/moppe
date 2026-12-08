@@ -131,6 +131,7 @@ namespace moppe {
                   &logic ().m_equip.harvester);
       m_places.landscape.cast_shadows (r, frame.camera.position);
       m_places.base_landscape.cast_shadows (r, frame.camera.position);
+      m_places.convivial_landscape.cast_shadows (r, frame.camera.position);
       m_places.bus_view.cast_shadows (
         r, m_places.bus, bus_time (logic ()), frame.camera.position);
       render_animals (r,

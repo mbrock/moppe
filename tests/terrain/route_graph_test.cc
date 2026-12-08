@@ -1,9 +1,11 @@
 #include <moppe/terrain/route_graph.hh>
 
 #include <moppe/correct_math.hh>
+#include <moppe/game/convivial_places.hh>
 #include <moppe/terrain/drainage.hh>
 #include <moppe/terrain/flood.hh>
 #include <moppe/terrain/river.hh>
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <algorithm>
@@ -156,4 +158,100 @@ MOPPE_TEST (route_graph_is_deterministic_across_runs) {
   MOPPE_CHECK (a.nodes == b.nodes);
   MOPPE_CHECK (a.ways == b.ways);
   MOPPE_CHECK (a.sightlines == b.sightlines);
+}
+
+MOPPE_TEST (route_graph_road_surface_respects_all_five_way_tiers) {
+  RoadNetwork net;
+  const std::array<WayTier, 5> tiers {
+    WayTier::Highway, WayTier::CountryRoad, WayTier::ForestTrack,
+    WayTier::Trail,   WayTier::FaintPath,
+  };
+  for (std::size_t i = 0; i < tiers.size (); ++i) {
+    const meters_t z = (40.0f + static_cast<float> (i) * 40.0f) * u::m;
+    Road r;
+    r.tier = tiers[i];
+    r.kind = (tiers[i] == WayTier::Trail || tiers[i] == WayTier::FaintPath)
+               ? Road::Kind::Footpath
+               : Road::Kind::Road;
+    r.points = { plan_position (20.0f * u::m, z),
+                 plan_position (120.0f * u::m, z) };
+    r.heights = { surface_elevation_point (65.0f * u::m),
+                  surface_elevation_point (65.0f * u::m) };
+    net.roads.push_back (std::move (r));
+  }
+
+  const RoadSurface surface (net, plan_extent (256.0f * u::m, 256.0f * u::m));
+  for (std::size_t i = 0; i < tiers.size (); ++i) {
+    const meters_t z = (40.0f + static_cast<float> (i) * 40.0f) * u::m;
+    const RoadSample s = surface.nearest (plan_position (70.0f * u::m, z));
+    MOPPE_CHECK (s.found);
+    MOPPE_CHECK (s.tier == tiers[i]);
+    MOPPE_CHECK (abs (s.half_width - tier_spec (tiers[i]).half_width) <
+                 1e-3f * u::m);
+    MOPPE_CHECK (abs (s.shoulder - tier_spec (tiers[i]).shoulder) <
+                 1e-3f * u::m);
+    if (tiers[i] == WayTier::Highway)
+      MOPPE_CHECK (s.paved);
+    if (tiers[i] == WayTier::ForestTrack)
+      MOPPE_CHECK (!s.paved);
+    const SurfaceElevation field = surface_elevation_point (60.0f * u::m);
+    const SurfaceElevation g = surface.ground (plan_position (70.0f * u::m, z),
+                                               field);
+    if (tiers[i] == WayTier::Trail || tiers[i] == WayTier::FaintPath) {
+      // Footpaths and faint paths leave the natural terrain height untouched.
+      MOPPE_CHECK (g == field);
+    } else {
+      // Built carriageways lift to the solved road elevation.
+      MOPPE_CHECK (g > surface_elevation_point (64.9f * u::m));
+    }
+  }
+}
+
+MOPPE_TEST (route_graph_convivial_places_plan_clearings_hearths_and_meshes) {
+  RouteGraph g;
+  g.period = plan_extent (512.0f * u::m, 512.0f * u::m);
+  const auto add = [&] (PlaceKind kind, meters_t x, meters_t z, bool emergent) {
+    RoutePlace p;
+    p.kind = kind;
+    p.scale = default_place_scale (kind);
+    p.at = plan_position (x, z);
+    p.height = surface_elevation_point (80.0f * u::m);
+    p.facing = plan_unit_direction (Vec2 (0.6f, 0.8f));
+    p.has_facing = true;
+    p.emergent = emergent;
+    g.places.push_back (p);
+  };
+  add (PlaceKind::ViewBench, 80.0f * u::m, 80.0f * u::m, true);
+  add (PlaceKind::Campsite, 140.0f * u::m, 80.0f * u::m, true);
+  add (PlaceKind::Fountain, 200.0f * u::m, 80.0f * u::m, true);
+  add (PlaceKind::Garden, 260.0f * u::m, 80.0f * u::m, true);
+  add (PlaceKind::Trailhead, 320.0f * u::m, 80.0f * u::m, true);
+  add (PlaceKind::Pass, 380.0f * u::m, 80.0f * u::m, false);
+
+  game::PlaceGround pg;
+  pg.ground = [] (plan_position_t) {
+    return surface_elevation_point (80.0f * u::m);
+  };
+  pg.water = [] (plan_position_t) {
+    return surface_elevation_point (50.0f * u::m);
+  };
+  pg.sea_level = surface_elevation_point (50.0f * u::m);
+  pg.period = g.period;
+
+  const game::ConvivialPlacesPlan cp =
+    game::plan_convivial_places (g, pg, 777u);
+  MOPPE_CHECK (cp.props.size () == 6);
+  MOPPE_CHECK (cp.campsite_hearths.size () == 1);
+
+  game::PlacesPlan places;
+  game::append_convivial_clearings (cp, places);
+  game::append_convivial_hearths (cp, places);
+  MOPPE_CHECK (places.clearings.size () == 6);
+  MOPPE_CHECK (places.hearths.size () == 1);
+
+  test::RecordingRenderer renderer;
+  game::ConvivialPlacesLandscape landscape;
+  landscape.rebuild (renderer, cp);
+  MOPPE_CHECK (landscape.instance_count () == 6);
+  MOPPE_CHECK (!landscape.colliders ().empty ());
 }

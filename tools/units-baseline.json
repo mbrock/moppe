@@ -4,10 +4,10 @@
     "Checkpoints & caches": {
       "share": 99.2,
       "files": 5,
-      "typed": 117,
+      "typed": 123,
       "raw_float": 1,
       "raw_vector": 0,
-      "escapes": 20
+      "escapes": 29
     },
     "Companion / multiplayer": {
       "share": 84.2,
@@ -28,7 +28,7 @@
     "Forest & flora": {
       "share": 91.2,
       "files": 11,
-      "typed": 1043,
+      "typed": 1045,
       "raw_float": 63,
       "raw_vector": 38,
       "escapes": 463
@@ -45,25 +45,25 @@
       "share": 90.5,
       "files": 77,
       "typed": 4035,
-      "raw_float": 200,
+      "raw_float": 201,
       "raw_vector": 222,
       "escapes": 2047
     },
     "HUD & map": {
-      "share": 87.4,
+      "share": 87.5,
       "files": 10,
-      "typed": 1501,
+      "typed": 1514,
       "raw_float": 198,
       "raw_vector": 18,
-      "escapes": 421
+      "escapes": 454
     },
     "Places & camp": {
-      "share": 91.6,
-      "files": 12,
-      "typed": 854,
+      "share": 92.7,
+      "files": 14,
+      "typed": 993,
       "raw_float": 32,
       "raw_vector": 46,
-      "escapes": 239
+      "escapes": 289
     },
     "Platform game interface": {
       "share": 89.7,
@@ -76,7 +76,7 @@
     "Renderer & render glue": {
       "share": 86.1,
       "files": 89,
-      "typed": 3318,
+      "typed": 3323,
       "raw_float": 332,
       "raw_vector": 204,
       "escapes": 1682
@@ -92,10 +92,10 @@
     "Roads & trails": {
       "share": 92.8,
       "files": 12,
-      "typed": 1867,
-      "raw_float": 116,
+      "typed": 1906,
+      "raw_float": 118,
       "raw_vector": 29,
-      "escapes": 302
+      "escapes": 315
     },
     "Terrain & world generation": {
       "share": 92.9,
@@ -103,12 +103,12 @@
       "typed": 2447,
       "raw_float": 143,
       "raw_vector": 45,
-      "escapes": 688
+      "escapes": 689
     },
     "Tests": {
-      "share": 52.0,
+      "share": 52.1,
       "files": 97,
-      "typed": 1162,
+      "typed": 1168,
       "raw_float": 865,
       "raw_vector": 207,
       "escapes": 1693

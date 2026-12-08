@@ -142,6 +142,7 @@ AREAS = (
         "moppe/game/fingerposts*", "moppe/game/road*")),
     ("Places & camp", (
         "moppe/game/places*", "moppe/game/place_*", "moppe/game/camp*",
+        "moppe/game/convivial_places.*",
         "moppe/game/game_camp.cc", "moppe/game/cairn*",
         "moppe/game/world_places*")),
     ("Forest & flora", (

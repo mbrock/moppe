@@ -35,6 +35,11 @@ namespace moppe::game {
                      : ground.still_water (at);
       });
     append_base_clearings (base, layout);
+    // Convivial places along the multi-tier route graph (RFC-016 Stage 4).
+    convivial = plan_convivial_places (ground.generated.route_graph (),
+                                       ground.place_ground (),
+                                       world_seed ^ 0xc0115u);
+    append_convivial_clearings (convivial, layout);
     // The bus's stops, kept clear of trees and rocks.
     bus = plan_bus_line (ground.generated.roads (),
                          names,
@@ -120,10 +125,12 @@ namespace moppe::game {
           return std::nullopt;
         return middle;
       });
+    append_convivial_hearths (convivial, layout);
     if (!renderer)
       return;
     landscape.rebuild (*renderer, layout, placed);
     base_landscape.rebuild (*renderer, base, placed);
+    convivial_landscape.rebuild (*renderer, convivial);
     bus_view.rebuild (*renderer, bus, layout.period);
   }
 
@@ -337,6 +344,7 @@ namespace moppe::game {
     const position_t& camera = frame.camera.position;
     landscape.draw (r, camera, frame.lighting.time, 0x10000);
     base_landscape.draw (r, camera, 0x18000);
+    convivial_landscape.draw (r, camera, 0x24000);
     landscape.draw_beacons (dl, camera, logic.m_beacon_burn);
     const Camp& camp = logic.m_camp;
     constexpr meters_t near = 200.0f * u::m;
