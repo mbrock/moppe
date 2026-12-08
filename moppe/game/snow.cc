@@ -7,6 +7,16 @@
 
 namespace moppe::game {
   namespace {
+    // Unit horizontal direction of `way`, falling back to +z if nearly
+    // vertical.
+    plan_direction_t flat_heading (const direction_t& way) {
+      const plan_displacement_t raw =
+        plan_displacement (plan (direction_value (way)));
+      return length (raw) > 1e-4f * u::m
+               ? direction_of (raw)
+               : plan_unit_direction (Vec2 (0.0f, 1.0f));
+    }
+
     // Presses one actor's tracks into `snow`, returning the distance stepped
     // (zero when not yet far enough to stamp).
     meters_t stamp_snow_step (SnowPack& snow,
@@ -35,10 +45,10 @@ namespace moppe::game {
         return meters_t {};
       const auto offset =
         [] (position_t p, direction_t way, meters_t side, meters_t front) {
-          const auto f = plan (direction_value (way));
-          return plan (p) + plan_displacement (f * meters_value (front) +
-                                               Vec2 (f.z (), -f.x ()) *
-                                                 meters_value (side));
+          const plan_direction_t f = flat_heading (way);
+          const plan_direction_t right = plan_unit_direction (
+            Vec2 (plan_value (f).z (), -plan_value (f).x ()));
+          return plan (p) + along (f, front) + along (right, side);
         };
       const auto stamp = [&] (meters_t side,
                               meters_t front,
@@ -147,8 +157,9 @@ namespace moppe::game {
       const auto vigour =
         std::clamp (speed_value (speed) / 14.0f, 0.12f, 1.0f) *
         cover.numerical_value_in (one);
-      const direction_t left =
-        unit_direction (cross (Vec3 (0, 1, 0), direction_value (heading)));
+      const plan_direction_t flat = flat_heading (heading);
+      const direction_t left = unit_direction (
+        Vec3 (plan_value (flat).z (), 0.0f, -plan_value (flat).x ()));
       const meters_t tail =
         driven ? machine_kind (*driven).snow.tail_z : -0.55f * u::m;
       const displacement_t back = along (heading, tail);
@@ -201,50 +212,90 @@ namespace moppe::game {
                         meters_t radius,
                         meters_t sink,
                         meters_t belt_phase) {
-    // Work in texels from here to the byte written into the height tile.
-    const Vec2 a = plan_value (from) / meters_value (spacing);
-    const Vec2 b = plan_value (to) / meters_value (spacing);
-    const Vec2 delta = b - a;
-    const auto len = std::sqrt (length2 (delta));
-    const Vec2 axis = len > 0 ? delta / len : Vec2 (0, 1);
-    const auto width = (radius / spacing).numerical_value_in (one);
-    const auto reach = width + 1.6f;
+    // Work in metres against texel centres, caching the current tile page so
+    // a stamp crossing hundreds of texels hits the map once per touched page.
+    const plan_displacement_t delta = to - from;
+    const meters_t len = length (delta);
+    const plan_direction_t axis = len > 0.0f * u::m
+                                    ? direction_of (delta)
+                                    : plan_unit_direction (Vec2 (0.0f, 1.0f));
+    const meters_t reach = radius + 1.6f * spacing;
+    const scale_factor_t width =
+      (radius / spacing).numerical_value_in (one) * scale_factor[one];
+    const scale_factor_t spacing_inv =
+      (1.0f / meters_value (spacing)) * scale_factor[one];
+    const int min_x = static_cast<int> (
+      std::floor (meters_value (std::min (x_of (from), x_of (to)) - reach) *
+                  spacing_inv.numerical_value_in (one)));
+    const int min_z = static_cast<int> (
+      std::floor (meters_value (std::min (z_of (from), z_of (to)) - reach) *
+                  spacing_inv.numerical_value_in (one)));
+    const scale_factor_t max_x =
+      (meters_value (std::max (x_of (from), x_of (to)) + reach) *
+       spacing_inv.numerical_value_in (one)) *
+      scale_factor[one];
+    const scale_factor_t max_z =
+      (meters_value (std::max (z_of (from), z_of (to)) + reach) *
+       spacing_inv.numerical_value_in (one)) *
+      scale_factor[one];
     ++m_revision;
-    for (int z = int (std::floor (std::min (a.z (), b.z ()) - reach));
-         z < std::max (a.z (), b.z ()) + reach;
+    std::optional<Key> last_key;
+    Tile* last_page = nullptr;
+    for (int z = min_z; static_cast<float> (z) < max_z.numerical_value_in (one);
          ++z)
-      for (int x = int (std::floor (std::min (a.x (), b.x ()) - reach));
-           x < std::max (a.x (), b.x ()) + reach;
+      for (int x = min_x;
+           static_cast<float> (x) < max_x.numerical_value_in (one);
            ++x) {
-        const Vec2 off = Vec2 (x + 0.5f, z + 0.5f) - a;
-        const auto along = std::clamp (dot (off, axis), 0.0f, len);
-        const auto d = std::sqrt (length2 (off - axis * along));
-        if (d >= reach)
+        const plan_position_t cell =
+          plan_position ((static_cast<float> (x) + 0.5f) * spacing,
+                         (static_cast<float> (z) + 0.5f) * spacing);
+        const plan_displacement_t off = cell - from;
+        const meters_t along_m =
+          std::clamp (x_of (off) * plan_value (axis).x () +
+                        z_of (off) * plan_value (axis).z (),
+                      0.0f * u::m,
+                      len);
+        const meters_t dist_m = length (off - along (axis, along_m));
+        if (dist_m >= reach)
           continue;
+        const scale_factor_t d =
+          (dist_m / spacing).numerical_value_in (one) * scale_factor[one];
         // A hollow with rolled lips. Track cleats bite slightly deeper than
         // the belt between them at a wavelength the texel grid resolves
         // cleanly without temporal aliasing.
-        const auto rib =
-          belt_phase < meters_t {}
-            ? 1.0f
-            : 0.82f +
-                0.18f * std::cos (meters_value (belt_phase + along * spacing) *
-                                    18.8f +
-                                  d * 0.45f);
-        const auto hollow =
-          rib * (1.0f - smoothstep (0.50f * width, width + 0.55f, d));
-        const auto lip =
-          0.56f *
-          (1.0f - smoothstep (0.0f, 1.35f, std::abs (d - width - 0.55f)));
-        const int displacement = std::lround (
-          (sink / depth).numerical_value_in (one) * 127 * (lip - hollow));
+        const scale_factor_t rib =
+          (belt_phase < meters_t {}
+             ? 1.0f
+             : 0.82f +
+                 0.18f * std::cos (meters_value (belt_phase + along_m) * 18.8f +
+                                   d.numerical_value_in (one) * 0.45f)) *
+          scale_factor[one];
+        const scale_factor_t hollow =
+          rib * (1.0f - smoothstep (0.50f * width.numerical_value_in (one),
+                                    width.numerical_value_in (one) + 0.55f,
+                                    d.numerical_value_in (one)));
+        const scale_factor_t lip =
+          (0.56f *
+           (1.0f -
+            smoothstep (0.0f,
+                        1.35f,
+                        std::abs (d.numerical_value_in (one) -
+                                  width.numerical_value_in (one) - 0.55f)))) *
+          scale_factor[one];
+        const int displacement =
+          std::lround ((sink / depth).numerical_value_in (one) * 127 *
+                       (lip - hollow).numerical_value_in (one));
         if (!displacement)
           continue;
         const Key key { int (std::floor (double (x) / tile)),
                         int (std::floor (double (z) / tile)) };
-        auto& page = m_tiles[key];
-        page.touched = m_revision;
-        auto& h = page.height[(z - key[1] * tile) * tile + x - key[0] * tile];
+        if (!last_key || *last_key != key) {
+          last_key = key;
+          last_page = &m_tiles[key];
+          last_page->touched = m_revision;
+        }
+        auto& h =
+          last_page->height[(z - key[1] * tile) * tile + x - key[0] * tile];
         const auto level =
           std::uint8_t (std::clamp (128 + displacement, 0, 255));
         if (displacement < 0)

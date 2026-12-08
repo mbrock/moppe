@@ -8,6 +8,16 @@
 
 namespace moppe::game {
   namespace {
+    direction_t flat_heading (const direction_t& forward) {
+      const displacement_t flat =
+        displacement (Vec3 (static_cast<float> (direction_value (forward)[0]),
+                            0.0f,
+                            static_cast<float> (direction_value (forward)[2])));
+      return flat.magnitude () > 1e-3f * u::m
+               ? direction_of (flat)
+               : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    }
+
     // Lets the rope go; a machine let go of on purpose is taken to be
     // out of its trouble, so that the key gets into it again.
     void let_go (GameSession& session, bool freed) {
@@ -246,15 +256,7 @@ namespace moppe::game {
       pickup.point (displacement (Vec3 (0.0f, 0.0f, -4.6f)));
     const meters_t ground = session_detail::ground_at (surface, behind);
     const position_t at = at_height (plan (behind), ground + 0.05f * u::m);
-    const direction_t heading = [&] {
-      const displacement_t flat = displacement (
-        Vec3 (static_cast<float> (direction_value (pickup.forward ())[0]),
-              0.0f,
-              static_cast<float> (direction_value (pickup.forward ())[2])));
-      return flat.magnitude () > 1e-3f * u::m
-               ? direction_of (flat)
-               : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
-    }();
+    const direction_t heading = flat_heading (pickup.forward ());
     session.jeep ().place (at, heading);
     session.jeep ().set_parked (true);
   }
@@ -274,10 +276,7 @@ namespace moppe::game {
       const mov::Car& pickup = session.pickup ();
       const position_t behind =
         pickup.point (displacement (Vec3 (0.0f, 0.0f, -4.6f)));
-      const direction_t heading = unit_direction (normalized (
-        Vec3 (static_cast<float> (direction_value (pickup.forward ())[0]),
-              0.0f,
-              static_cast<float> (direction_value (pickup.forward ())[2]))));
+      const direction_t heading = flat_heading (pickup.forward ());
       session.jeep ().place (behind, heading);
     }
     if (const std::optional<Machine> from = driven_machine (logic.m_doing))
