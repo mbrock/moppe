@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <iomanip>
 #include <iterator>
+#include <limits>
 #include <sstream>
 #include <string_view>
 #include <vector>
@@ -63,6 +64,19 @@ namespace moppe::game {
                                     1.0f * scale_factor[one],
                                     result,
                                     error);
+    }
+
+    bool parse_seed (const char* value, int& result, std::string& error) {
+      char* end = nullptr;
+      errno = 0;
+      const long parsed = std::strtol (value, &end, 10);
+      if (errno || end == value || *end != '\0' || parsed < 0 ||
+          parsed > std::numeric_limits<int>::max ()) {
+        error = "--seed must be a non-negative integer";
+        return false;
+      }
+      result = static_cast<int> (parsed);
+      return true;
     }
 
     bool parse_terrain_resolution (const char* value,
@@ -213,8 +227,8 @@ namespace moppe::game {
           char separator = 0;
           std::istringstream text (values[0]);
           text >> width >> separator >> height;
-          if (!text.eof () || (separator != 'x' && separator != 'X') ||
-              width < 64 || height < 64)
+          if (!text || !text.eof () || (separator != 'x' && separator != 'X') ||
+              width < 64 || height < 64 || width > 16384 || height > 16384)
             return unknown ("window size", values[0], error);
           options.config.width = width;
           options.config.height = height;
@@ -246,8 +260,13 @@ namespace moppe::game {
         1,
         "<INTEGER>",
         "Select a deterministic world seed.",
-        [] (LaunchOptions& options, const char* const* values, std::string&) {
-          options.seed = std::atoi (values[0]);
+        [] (LaunchOptions& options,
+            const char* const* values,
+            std::string& error) {
+          int seed = 0;
+          if (!parse_seed (values[0], seed, error))
+            return false;
+          options.seed = seed;
           return true;
         } },
       { "--multiplayer",

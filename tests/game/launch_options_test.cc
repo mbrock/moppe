@@ -147,6 +147,13 @@ MOPPE_TEST (launch_rejects_malformed_command_lines) {
   MOPPE_CHECK (rejects ({ "--terrain-resolution", "64" }));
   MOPPE_CHECK (rejects ({ "--screenshot" }));
   MOPPE_CHECK (rejects ({ "--seed" }));
+  MOPPE_CHECK (rejects ({ "--seed", "banana" }));
+  MOPPE_CHECK (rejects ({ "--seed", "-1" }));
+  MOPPE_CHECK (rejects ({ "--seed", "12.5" }));
+  MOPPE_CHECK (rejects ({ "--window-size", "1280x" }));
+  MOPPE_CHECK (rejects ({ "--window-size", "1280x720extra" }));
+  MOPPE_CHECK (rejects ({ "--window-size", "32x720" }));
+  MOPPE_CHECK (rejects ({ "--window-size", "99999x720" }));
   MOPPE_CHECK (rejects ({ "--join" }));
   MOPPE_CHECK (rejects ({ "--join", "" }));
   // An unrecognized argument is not an error; it is simply not a setting.

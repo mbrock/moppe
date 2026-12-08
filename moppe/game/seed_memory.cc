@@ -35,38 +35,44 @@ namespace moppe::game {
     int seed = -1;
     if (input >> seed && seed >= 0)
       return seed;
-    return static_cast<int> (::time (0));
+    return static_cast<int> (::time (0) & 0x7fffffff);
   }
 
   void prune_obsolete_terrain_caches () {
     const std::string build_id = platform::executable_build_id ();
-    std::error_code error;
+    std::error_code iter_error;
     const std::filesystem::path root (platform::cache_path (""));
-    for (const std::filesystem::directory_entry& entry :
-         std::filesystem::directory_iterator (root, error)) {
-      if (error)
-        continue;
+    const std::string current_land =
+      "land-v" + std::to_string (LAND_VERSION) + "-";
+    std::filesystem::directory_iterator it (root, iter_error);
+    const std::filesystem::directory_iterator end;
+    for (; !iter_error && it != end; it.increment (iter_error)) {
+      const std::filesystem::directory_entry& entry = *it;
       const std::string name = entry.path ().filename ().string ();
+      std::error_code stat_error;
+      const bool is_file = entry.is_regular_file (stat_error);
+      if (stat_error)
+        continue;
+      const bool is_dir = !is_file && entry.is_directory (stat_error);
+      if (stat_error)
+        continue;
       // Land files replaced the per-build terrain caches; land from an
       // older LAND_VERSION is another world's.
       const bool terrain_file =
-        entry.is_regular_file () &&
+        is_file &&
         (name.starts_with ("terrain-") ||
-         (name.starts_with ("land-v") &&
-          !name.starts_with ("land-v" + std::to_string (LAND_VERSION) + "-")));
-      const bool legacy_seed =
-        entry.is_regular_file () && name.starts_with ("last-seed-");
-      const bool legacy_automatic_world = entry.is_directory () &&
+         (name.starts_with ("land-v") && !name.starts_with (current_land)));
+      const bool legacy_seed = is_file && name.starts_with ("last-seed-");
+      const bool legacy_automatic_world = is_dir &&
                                           name.starts_with ("world-") &&
                                           !name.starts_with ("world-key-") &&
                                           !name.starts_with ("world-default-");
-      if (terrain_file)
-        std::filesystem::remove (entry.path (), error);
-      else if (legacy_seed)
-        std::filesystem::remove (entry.path (), error);
+      std::error_code remove_error;
+      if (terrain_file || legacy_seed)
+        std::filesystem::remove (entry.path (), remove_error);
       else if (legacy_automatic_world &&
                name.find (build_id) == std::string::npos)
-        std::filesystem::remove_all (entry.path (), error);
+        std::filesystem::remove_all (entry.path (), remove_error);
     }
   }
 }
