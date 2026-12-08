@@ -298,10 +298,12 @@ namespace moppe::game {
       return;
     peer.picks.resize (theirs.pick_count, unknown);
     for (std::size_t i = 0; i < theirs.picks.size (); ++i) {
-      const std::size_t ordinal = theirs.picks_from + i;
+      if (theirs.picks_from > peer.picks.size () ||
+          i >= peer.picks.size () - theirs.picks_from)
+        continue;
+      const std::size_t ordinal = std::size_t (theirs.picks_from) + i;
       const std::uint32_t index = theirs.picks[i];
-      if (ordinal >= peer.picks.size () ||
-          (!mushrooms.streaming () && index >= mushrooms.mushroom_count ()))
+      if (!mushrooms.streaming () && index >= mushrooms.mushroom_count ())
         continue;
       peer.picks[ordinal] = index;
       mushrooms.take (index);
@@ -427,6 +429,7 @@ namespace moppe::game {
         body.mass = session.machine_body (machine).mass;
         body.ours = false;
         if (!has_authoritative_velocity && peer.strangers_were &&
+            std::isfinite (seconds_value (interval)) &&
             interval > 0.0f * si::second) {
           const displacement_t moved = quantity_cast<isq::displacement> (
             body.position - (*peer.strangers_were)[i]);
@@ -530,7 +533,8 @@ namespace moppe::game {
           if (std::ranges::find (peer->felled_ids, ft.tree_index) !=
               peer->felled_ids.end ())
             continue;
-          peer->felled_ids.push_back (ft.tree_index);
+          if (peer->felled_ids.size () < 4096u)
+            peer->felled_ids.push_back (ft.tree_index);
           peer->stumps.push_back (ft.stump);
           if (peer->stumps.size () > 128)
             peer->stumps.erase (peer->stumps.begin ());
@@ -622,7 +626,9 @@ namespace moppe::game {
     const seconds_t sim_time =
       static_cast<float> (seconds_into_play (session.logic ().m_total_time)) *
       u::s;
-    const seconds_t fx_dt = std::clamp (interval, 0.0f * u::s, 0.05f * u::s);
+    const seconds_t fx_dt = std::isfinite (seconds_value (interval))
+                              ? std::clamp (interval, 0.0f * u::s, 0.05f * u::s)
+                              : 0.0f * u::s;
 
     active.clear ();
     active_outfits.clear ();

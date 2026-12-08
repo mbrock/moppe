@@ -50,6 +50,8 @@ namespace moppe::game {
     direction_t mix_direction (const direction_t& a,
                                const direction_t& b,
                                blend_weight_t t) {
+      if (!std::isfinite (t.numerical_value_in (one)))
+        return b;
       const blend_weight_t clamped =
         std::clamp (t, 0.0f * blend_weight[one], 1.0f * blend_weight[one]);
       const displacement_t between =
@@ -86,7 +88,7 @@ namespace moppe::game {
 
     bool leapt (const position_t& a, const position_t& b) {
       const displacement_t apart = quantity_cast<isq::displacement> (b - a);
-      return apart.magnitude () > leap_metres;
+      return !(apart.magnitude () <= leap_metres);
     }
 
     // The curve from `p1` (at zero) to `p2` (at one) that leaves with
@@ -811,6 +813,9 @@ namespace moppe::game {
   }
 
   void CompanionTrack::push (CompanionSnapshot snapshot, link_time_t now) {
+    if (!std::isfinite (seconds_on_link (snapshot.sent)) ||
+        !std::isfinite (seconds_on_link (now)))
+      return;
     if (!m_snapshots.empty () &&
         (snapshot.player != m_snapshots.back ().player || !present (now)))
       clear ();
@@ -881,10 +886,12 @@ namespace moppe::game {
 
   std::optional<CompanionSnapshot>
   CompanionTrack::advance (link_time_t now, duration_t elapsed) {
-    if (!present (now)) {
+    if (!std::isfinite (seconds_on_link (now)) || !present (now)) {
       m_playing = false;
       return std::nullopt;
     }
+    if (!std::isfinite (elapsed.numerical_value_in (si::second)))
+      elapsed = 0.0 * si::second;
     elapsed = std::clamp (elapsed, 0.0 * si::second, 0.25 * si::second);
     const link_time_t target = now + m_offset - delay ();
     m_play += elapsed * m_rate.numerical_value_in (one);
@@ -939,7 +946,7 @@ namespace moppe::game {
     for (std::size_t i = 0; i < m_slip.size (); ++i) {
       const square_meters_t slid =
         length2 (displacement_value (m_slip[i])) * (si::metre * si::metre);
-      m_slip[i] = slid > slip_metres * slip_metres
+      m_slip[i] = !(slid <= slip_metres * slip_metres)
                     ? displacement (Vec3 ())
                     : m_slip[i] * keep.numerical_value_in (one);
       if (shown[i])
@@ -1062,6 +1069,8 @@ namespace moppe::game {
                       duration_t behind,
                       std::uint64_t player) {
     const duration_t gap = theirs.bus_clock + behind - bus_time (state);
+    if (!std::isfinite (gap.numerical_value_in (si::second)))
+      return;
     if (gap > 1.0 * si::second)
       state.m_bus_lead += gap;
     else if (player < theirs.player)

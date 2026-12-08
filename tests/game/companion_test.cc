@@ -1962,4 +1962,22 @@ MOPPE_TEST (companion_wire_and_seat_guards_handle_degenerate_inputs) {
   MOPPE_CHECK (!parse_relay_url ("ws://bad host/room", err));
   MOPPE_CHECK (
     parse_relay_url ("ws://example.com:8080/room/nord", err).has_value ());
+
+  // Non-finite timestamps or elapsed dt must never poison CompanionTrack or
+  // local bus clock synchronization.
+  CompanionSnapshot bad_snap = companion_test_walker (1.0f, 1.0);
+  bad_snap.sent = link_time (std::numeric_limits<double>::quiet_NaN ());
+  track.push (bad_snap, link_time (10.3));
+  const std::optional<CompanionSnapshot> after_nan = track.advance (
+    link_time (10.3), std::numeric_limits<double>::quiet_NaN () * si::second);
+  MOPPE_CHECK (after_nan && after_nan->walker);
+  if (after_nan && after_nan->walker)
+    MOPPE_CHECK (
+      std::isfinite (meters_value (x_of (after_nan->walker->position))));
+
+  GameLogicState bus_state;
+  bad_snap.bus_clock = play_time (std::numeric_limits<double>::quiet_NaN ());
+  keep_bus_time (bus_state, bad_snap, 0.1 * si::second, 1);
+  MOPPE_CHECK (
+    std::isfinite (bus_state.m_bus_lead.numerical_value_in (si::second)));
 }
