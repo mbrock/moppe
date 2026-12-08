@@ -2,6 +2,8 @@
 
 #include <moppe/environment.hh>
 
+#include <algorithm>
+#include <cerrno>
 #include <iostream>
 #include <sstream>
 
@@ -50,6 +52,11 @@ namespace moppe::game {
       return;
 #ifdef MOPPE_VIDEO_PIPE
     if (!m_pipe) {
+      if (frame.width <= 0 || frame.height <= 0 || m_fps <= 0) {
+        std::cerr << "moppe: video: invalid frame dimensions or framerate\n";
+        m_recording = false;
+        return;
+      }
       const char* named = moppe::environment ("MOPPE_FFMPEG");
       const std::string ffmpeg = video_parts::quoted (named ? named : "ffmpeg");
       if (std::system (
@@ -66,7 +73,8 @@ namespace moppe::game {
       // H.264's 4:2:0 wants even dimensions.
       std::ostringstream filter;
       if (m_scaled_height > 0)
-        filter << "scale=-2:" << m_scaled_height / 2 * 2 << ":flags=lanczos";
+        filter << "scale=-2:" << std::max (2, m_scaled_height / 2 * 2)
+               << ":flags=lanczos";
       else
         filter << "pad=ceil(iw/2)*2:ceil(ih/2)*2";
       std::ostringstream command;
@@ -85,16 +93,28 @@ namespace moppe::game {
       std::cerr << "moppe: video: recording " << m_width << 'x' << m_height
                 << " at " << m_fps << " fps to " << m_path << std::endl;
     }
-    if (frame.width != m_width || frame.height != m_height) {
+    const std::size_t expected_bytes =
+      std::size_t (m_width) * std::size_t (m_height) * 3u;
+    if (frame.width != m_width || frame.height != m_height ||
+        frame.rgb.size () != expected_bytes) {
       std::cerr << "moppe: video: the frame changed size\n";
       finish ();
       return;
     }
-    if (std::fwrite (frame.rgb.data (), 1, frame.rgb.size (), m_pipe) !=
-        frame.rgb.size ()) {
-      std::cerr << "moppe: video: ffmpeg stopped taking frames\n";
-      finish ();
-      return;
+    std::size_t written = 0;
+    while (written < frame.rgb.size ()) {
+      const std::size_t n = std::fwrite (
+        frame.rgb.data () + written, 1, frame.rgb.size () - written, m_pipe);
+      if (n == 0) {
+        if (errno == EINTR) {
+          std::clearerr (m_pipe);
+          continue;
+        }
+        std::cerr << "moppe: video: ffmpeg stopped taking frames\n";
+        finish ();
+        return;
+      }
+      written += n;
     }
     ++m_frames;
 #else

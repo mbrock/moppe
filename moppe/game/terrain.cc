@@ -32,7 +32,7 @@ namespace moppe {
         return height;
       }();
 
-      // The four side planes of a view frustum, from the rows of its
+      // The four side planes of a view frustum, normalized from the rows of its
       // view-projection matrix.  Near and far are left to the distance cull.
       struct SidePlanes {
         float plane[4][4];
@@ -43,13 +43,19 @@ namespace moppe {
             const float sign = k % 2 ? -1.0f : 1.0f;
             for (int col = 0; col < 4; ++col)
               plane[k][col] = m.at (col, 3) + sign * m.at (col, row);
+            if (const float len = std::sqrt (plane[k][0] * plane[k][0] +
+                                             plane[k][1] * plane[k][1] +
+                                             plane[k][2] * plane[k][2]);
+                len > 0.0f) {
+              for (int col = 0; col < 4; ++col)
+                plane[k][col] /= len;
+            }
           }
         }
 
         // Whether any part of the box can be on screen.  `margin` widens
         // each plane by that many metres for jitter and horizontal waves.
-        // The planes are the matrix's rows, so the box meets them in
-        // metres.
+        // The planes are normalized, so the box meets them in metres.
         bool admits (const position_t& low,
                      const position_t& high,
                      meters_t margin) const {
@@ -59,10 +65,8 @@ namespace moppe {
             const float x = p[0] >= 0 ? hi[0] : lo[0];
             const float y = p[1] >= 0 ? hi[1] : lo[1];
             const float z = p[2] >= 0 ? hi[2] : lo[2];
-            const float reach =
-              meters_value (margin) *
-              std::sqrt (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
-            if (p[0] * x + p[1] * y + p[2] * z + p[3] + reach < 0)
+            if (p[0] * x + p[1] * y + p[2] * z + p[3] + meters_value (margin) <
+                0)
               return false;
           }
           return true;
@@ -360,11 +364,16 @@ namespace moppe {
       const meters_t period_x = plan_value (m_period).x () * u::m;
       const meters_t period_z = plan_value (m_period).z () * u::m;
 
-      // The level for a box whose nearest point is `nearest` away, and the
-      // draw that renders it.
-      const auto lod_for = [&] (meters_t nearest) {
+      // The level for a box whose nearest point is at squared distance
+      // `nearest2`, and the draw that renders it.
+      square_meters_t lod_end2[LOD_COUNT - 1];
+      for (int level = 0; level < LOD_COUNT - 1; ++level) {
+        const meters_t end = LOD_END[level] * m_lod_scale;
+        lod_end2[level] = end * end;
+      }
+      const auto lod_for = [&] (square_meters_t nearest2) {
         for (int level = 0; level < LOD_COUNT - 1; ++level)
-          if (nearest < LOD_END[level] * m_lod_scale)
+          if (nearest2 < lod_end2[level])
             return level;
         return LOD_COUNT - 1;
       };
@@ -394,12 +403,12 @@ namespace moppe {
       // the aircraft while keeping shared edges strictly >= LOD_END[lod].
       const terrain::SurfaceElevation eye_y =
         terrain::surface_elevation_point (y_of (cam));
-      const auto nearest_to = [&] (meters_t x0,
-                                   meters_t z0,
-                                   meters_t x1,
-                                   meters_t z1,
-                                   terrain::SurfaceElevation ymin,
-                                   terrain::SurfaceElevation ymax) {
+      const auto nearest_sq_to = [&] (meters_t x0,
+                                      meters_t z0,
+                                      meters_t x1,
+                                      meters_t z1,
+                                      terrain::SurfaceElevation ymin,
+                                      terrain::SurfaceElevation ymax) {
         const meters_t dx =
           std::max ({ 0.0f * u::m, x0 - x_of (eye), x_of (eye) - x1 });
         const meters_t dz =
@@ -408,7 +417,7 @@ namespace moppe {
           std::max<meters_t> ({ 0.0f * u::m,
                                 quantity_cast<isq::length> (ymin - eye_y),
                                 quantity_cast<isq::length> (eye_y - ymax) });
-        return sqrt (dx * dx + dy * dy + dz * dz);
+        return dx * dx + dy * dy + dz * dz;
       };
       // How many whole periods from `from` to `to`, rounded by `whole`.
       const auto tiles = [] (auto whole, meters_t span, meters_t period) {
@@ -465,7 +474,7 @@ namespace moppe {
 
             // Choose from the 3D distance to the nearest point of the chunk,
             // rather than its center.
-            const int lod = lod_for (nearest_to (
+            const int lod = lod_for (nearest_sq_to (
               x0, z0, x0 + chunk_x, z0 + chunk_z, c.ymin, c.ymax));
             if (lod != (int)render::TerrainLod::Subdivided) {
               emit (c.x0, c.z0, CHUNK, lod, offset_x, offset_z);
@@ -493,12 +502,12 @@ namespace moppe {
                 emit (c.x0 + px * PATCH,
                       c.z0 + pz * PATCH,
                       PATCH,
-                      lod_for (nearest_to (px0,
-                                           pz0,
-                                           px0 + patch_x,
-                                           pz0 + patch_z,
-                                           c.patch_ymin[k],
-                                           c.patch_ymax[k])),
+                      lod_for (nearest_sq_to (px0,
+                                              pz0,
+                                              px0 + patch_x,
+                                              pz0 + patch_z,
+                                              c.patch_ymin[k],
+                                              c.patch_ymax[k])),
                       offset_x,
                       offset_z);
               }
