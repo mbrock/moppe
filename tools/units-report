@@ -109,6 +109,7 @@ AREAS = (
         "moppe/terrain/*_bake.cc", "moppe/terrain/world_fingerprint.cc",
         "moppe/terrain/orogeny_benchmark.cc", "moppe/terrain/benchmark_memory.hh",
         "moppe/terrain/river_census.cc", "moppe/terrain/trail_soak.cc",
+        "moppe/terrain/route_lab.cc",
         "moppe/game/testbed.cc", "moppe/game/core_probe.*",
         "moppe/game/studio_control.*")),
     ("Tests", ("tests/*",)),
@@ -136,7 +137,8 @@ AREAS = (
         "moppe/game/water*", "moppe/game/shore*",
         "moppe/game/river_stones*")),
     ("Roads & trails", (
-        "moppe/terrain/road*", "moppe/terrain/trail*", "moppe/game/bus*",
+        "moppe/terrain/road*", "moppe/terrain/trail*",
+        "moppe/terrain/route_graph.*", "moppe/game/bus*",
         "moppe/game/fingerposts*", "moppe/game/road*")),
     ("Places & camp", (
         "moppe/game/places*", "moppe/game/place_*", "moppe/game/camp*",

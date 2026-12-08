@@ -365,6 +365,7 @@ set(MOPPE_TERRAIN_SOURCES
   moppe/terrain/roads.cc
   moppe/terrain/road_formation.cc
   moppe/terrain/road_surface.cc
+  moppe/terrain/route_graph.cc
   moppe/terrain/moisture.cc
   moppe/terrain/watercourse.cc
   moppe/terrain/geological.cc
@@ -1076,6 +1077,14 @@ if(MOPPE_BUILD_DEVELOPER_TOOLS AND NOT MOPPE_MOBILE_APPLE)
     ${MOPPE_WORLD_SOURCES}
   )
   moppe_configure_code_target(map-export)
+
+  # Stage 2 convivial route network simulation lab (RFC-016).
+  add_executable(route-lab EXCLUDE_FROM_ALL
+    moppe/terrain/route_lab.cc
+    ${MOPPE_TERRAIN_SOURCES}
+    ${MOPPE_WORLD_SOURCES}
+  )
+  moppe_configure_code_target(route-lab)
 endif()
 
 # Tests are configured for IDEs and CTest, but excluded from the default build.
@@ -1112,6 +1121,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/terrain/tile_refinement_test.cc
     tests/terrain/trail_test.cc
     tests/terrain/roads_test.cc
+    tests/terrain/route_graph_test.cc
     tests/terrain/moisture_test.cc
     tests/terrain/watercourse_test.cc
     tests/game/game_state_test.cc
