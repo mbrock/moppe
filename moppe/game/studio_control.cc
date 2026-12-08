@@ -77,6 +77,12 @@ namespace moppe::game {
           case 'r':
             out.push_back ('\r');
             break;
+          case 'b':
+            out.push_back ('\b');
+            break;
+          case 'f':
+            out.push_back ('\f');
+            break;
           default:
             out.push_back (sv[i]);
             break;
@@ -104,6 +110,9 @@ namespace moppe::game {
         skip_ws (sv, i);
         if (i < sv.size () && sv[i] == '}') {
           ++i;
+          skip_ws (sv, i);
+          if (i != sv.size ())
+            return std::nullopt;
           return obj;
         }
         const auto key = parse_string (sv, i);
@@ -143,7 +152,7 @@ namespace moppe::game {
           std::string tok (sv.substr (start, i - start));
           char* end = nullptr;
           const double d = std::strtod (tok.c_str (), &end);
-          if (!end || end == tok.c_str ())
+          if (!end || end == tok.c_str () || *end != '\0' || !std::isfinite (d))
             return std::nullopt;
           val.kind = JsonValue::Kind::Number;
           val.n = d;
@@ -156,6 +165,9 @@ namespace moppe::game {
         }
         if (i < sv.size () && sv[i] == '}') {
           ++i;
+          skip_ws (sv, i);
+          if (i != sv.size ())
+            return std::nullopt;
           return obj;
         }
         return std::nullopt;
@@ -184,10 +196,23 @@ namespace moppe::game {
         case '\t':
           out += "\\t";
           break;
-        default:
-          if (static_cast<unsigned char> (c) >= 0x20)
-            out.push_back (c);
+        case '\b':
+          out += "\\b";
           break;
+        case '\f':
+          out += "\\f";
+          break;
+        default: {
+          const auto uc = static_cast<unsigned char> (c);
+          if (uc >= 0x20) {
+            out.push_back (c);
+          } else {
+            char buf[7];
+            std::snprintf (buf, sizeof (buf), "\\u%04x", uc);
+            out += buf;
+          }
+          break;
+        }
         }
       }
       out.push_back ('"');
@@ -387,11 +412,20 @@ namespace moppe::game {
       std::string wire = json_line;
       if (wire.empty () || wire.back () != '\n')
         wire.push_back ('\n');
+      int send_flags = 0;
+#ifdef MSG_NOSIGNAL
+      send_flags |= MSG_NOSIGNAL;
+#endif
       std::size_t sent = 0;
       while (sent < wire.size ()) {
         const ssize_t n =
-          ::send (fd, wire.data () + sent, wire.size () - sent, 0);
-        if (n <= 0)
+          ::send (fd, wire.data () + sent, wire.size () - sent, send_flags);
+        if (n < 0) {
+          if (errno == EINTR)
+            continue;
+          break;
+        }
+        if (n == 0)
           break;
         sent += static_cast<std::size_t> (n);
       }
@@ -511,6 +545,11 @@ namespace moppe::game {
       sample_site (game,
                    plan_position (sub_p[0] * u::m, sub_p[2] * u::m),
                    fv.lighting.sun_direction);
+    quantity<si::hour, double> clock_hour =
+      std::fmod (hours_since_midnight (game.logic ().m_day_hours), 24.0) *
+      si::hour;
+    if (clock_hour < 0.0 * si::hour)
+      clock_hour += 24.0 * si::hour;
 
     std::ostringstream os;
     os << std::fixed << std::setprecision (2) << "{\"ok\":true,\"ready\":true"
@@ -545,9 +584,9 @@ namespace moppe::game {
        << "],\"speed_kmh\":" << fv.hud.speed.numerical_value_in (u::km / u::h)
        << ",\"on_foot\":" << (fv.hud.on_foot ? "true" : "false") << "}"
        << ",\"sky\":{\"clock_hour\":"
-       << std::fmod (hours_since_midnight (game.logic ().m_day_hours), 24.0)
-       << ",\"sun_direction\":[" << std::setprecision (4) << sun_d[0] << ","
-       << sun_d[1] << "," << sun_d[2] << "]" << std::setprecision (2)
+       << clock_hour.numerical_value_in (si::hour) << ",\"sun_direction\":["
+       << std::setprecision (4) << sun_d[0] << "," << sun_d[1] << ","
+       << sun_d[2] << "]" << std::setprecision (2)
        << ",\"sun_azimuth_deg\":" << sun_az.numerical_value_in (u::deg)
        << ",\"sun_elevation_deg\":" << sun_el.numerical_value_in (u::deg)
        << ",\"daylight\":" << fv.lighting.daylight.numerical_value_in (one)
@@ -594,6 +633,11 @@ namespace moppe::game {
       const int flags = ::fcntl (cfd, F_GETFL, 0);
       if (flags >= 0 && (flags & O_NONBLOCK) != 0)
         ::fcntl (cfd, F_SETFL, flags & ~O_NONBLOCK);
+#ifdef SO_NOSIGPIPE
+      const int no_sigpipe = 1;
+      ::setsockopt (
+        cfd, SOL_SOCKET, SO_NOSIGPIPE, &no_sigpipe, sizeof (no_sigpipe));
+#endif
       timeval tv {};
       tv.tv_sec = 0;
       tv.tv_usec = 250000;
@@ -606,7 +650,12 @@ namespace moppe::game {
       char buf[1024];
       while (line.size () < 32768) {
         const ssize_t n = ::recv (cfd, buf, sizeof (buf), 0);
-        if (n <= 0)
+        if (n < 0) {
+          if (errno == EINTR)
+            continue;
+          break;
+        }
+        if (n == 0)
           break;
         line.append (buf, static_cast<std::size_t> (n));
         if (line.find ('\n') != std::string::npos)
@@ -1177,44 +1226,45 @@ namespace moppe::game {
         .hide_player = true,
       });
 
-      Vec3 eye = position_value (next.reading.position);
+      meters_t eye_x = x_of (next.reading.position);
+      meters_t eye_y = y_of (next.reading.position);
+      meters_t eye_z = z_of (next.reading.position);
       const bool has_xz = get_num (req, "eye_x") || get_num (req, "eye_z");
       if (const auto ex = get_num (req, "eye_x"))
-        eye[0] = static_cast<float> (*ex);
+        eye_x = static_cast<float> (*ex) * u::m;
       if (const auto ez = get_num (req, "eye_z"))
-        eye[2] = static_cast<float> (*ez);
+        eye_z = static_cast<float> (*ez) * u::m;
       if (const auto ey = get_num (req, "eye_y")) {
-        eye[1] = static_cast<float> (*ey);
+        eye_y = static_cast<float> (*ey) * u::m;
       } else if (const auto ag = get_num (req, "above_ground")) {
-        const SiteReading s =
-          sample_site (game,
-                       plan_position (static_cast<float> (eye[0]) * u::m,
-                                      static_cast<float> (eye[2]) * u::m),
-                       game.m_sky.sky ().sun);
-        eye[1] = meters_value (std::max (s.ground, s.water)) +
-                 static_cast<float> (*ag);
+        const SiteReading s = sample_site (
+          game, plan_position (eye_x, eye_z), game.m_sky.sky ().sun);
+        eye_y = std::max (s.ground, s.water) + static_cast<float> (*ag) * u::m;
       } else if (has_xz) {
-        const SiteReading s =
-          sample_site (game,
-                       plan_position (static_cast<float> (eye[0]) * u::m,
-                                      static_cast<float> (eye[2]) * u::m),
-                       game.m_sky.sky ().sun);
-        eye[1] = meters_value (std::max (s.ground, s.water)) + 1.75f;
+        const SiteReading s = sample_site (
+          game, plan_position (eye_x, eye_z), game.m_sky.sky ().sun);
+        eye_y = std::max (s.ground, s.water) + 1.75f * u::m;
       }
 
       direction_t fwd = next.reading.forward;
       if (get_num (req, "target_x") && get_num (req, "target_z")) {
-        const float tx = static_cast<float> (*get_num (req, "target_x"));
-        const float tz = static_cast<float> (*get_num (req, "target_z"));
-        float ty = eye[1];
+        const meters_t tx =
+          static_cast<float> (*get_num (req, "target_x")) * u::m;
+        const meters_t tz =
+          static_cast<float> (*get_num (req, "target_z")) * u::m;
+        meters_t ty = eye_y;
         if (const auto oy = get_num (req, "target_y")) {
-          ty = static_cast<float> (*oy);
+          ty = static_cast<float> (*oy) * u::m;
         } else {
-          const SiteReading ts = sample_site (
-            game, plan_position (tx * u::m, tz * u::m), game.m_sky.sky ().sun);
-          ty = meters_value (std::max (ts.ground, ts.water)) + 1.2f;
+          const SiteReading ts =
+            sample_site (game, plan_position (tx, tz), game.m_sky.sky ().sun);
+          ty = std::max (ts.ground, ts.water) + 1.2f * u::m;
         }
-        const Vec3 delta (tx - eye[0], ty - eye[1], tz - eye[2]);
+        const meters_t px = extent_value (game.world ().map_size)[0] * u::m;
+        const meters_t pz = extent_value (game.world ().map_size)[2] * u::m;
+        const Vec3 delta (meters_value (wrap_delta (tx - eye_x, px)),
+                          meters_value (ty - eye_y),
+                          meters_value (wrap_delta (tz - eye_z, pz)));
         if (length2 (delta) > 1e-6f)
           fwd = unit_direction (normalized (delta));
       } else if (get_num (req, "heading_deg") || get_num (req, "pitch_deg")) {
@@ -1268,7 +1318,7 @@ namespace moppe::game {
         next.dof.reset ();
       }
 
-      next.reading.position = position (eye);
+      next.reading.position = at_height (plan_position (eye_x, eye_z), eye_y);
       next.reading.forward = fwd;
       next.reading.view = look_at_matrix (next.reading.position, fwd);
       m_camera = next;
@@ -1313,6 +1363,8 @@ namespace moppe::game {
         spatial::get<terrain::surface_elevation> (gw.surface ());
       const direction_t sun = game.m_sky.sky ().sun;
 
+      bool write_ok = true;
+
       // 1. places.jsonl
       {
         std::ofstream f (std::filesystem::path (dir) / "places.jsonl");
@@ -1330,6 +1382,7 @@ namespace moppe::game {
           write_site_fields (tmp, s);
           f << tmp.str () << "}\n";
         }
+        write_ok = write_ok && static_cast<bool> (f);
       }
 
       // 2. summits.jsonl
@@ -1344,6 +1397,7 @@ namespace moppe::game {
             << ",\"above_sea_m\":" << sm.above_sea.numerical_value_in (u::m)
             << "}\n";
         }
+        write_ok = write_ok && static_cast<bool> (f);
       }
 
       // 3. waterfalls.jsonl
@@ -1364,6 +1418,7 @@ namespace moppe::game {
             << (wf.contributing_area.numerical_value_in (u::m2) * 1e-6f)
             << "}\n";
         }
+        write_ok = write_ok && static_cast<bool> (f);
       }
 
       // 4. terrain_grid.csv (whole world or region, directly queryable in
@@ -1414,7 +1469,11 @@ namespace moppe::game {
               << (s.sun_visible ? 1 : 0) << "\n";
           }
         }
+        write_ok = write_ok && static_cast<bool> (f);
       }
+
+      if (!write_ok)
+        return "{\"ok\":false,\"error\":\"failed writing export files\"}";
 
       std::ostringstream os;
       os << "{\"ok\":true,\"dir\":" << json_escape (dir)
