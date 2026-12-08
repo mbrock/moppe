@@ -103,8 +103,14 @@ namespace moppe::game {
                          radians_t target_yaw,
                          inclination_t target_pitch,
                          seconds_t dt) {
-    if (dt <= 0.0f * u::s)
+    if (!(dt > 0.0f * u::s) || !std::isfinite (seconds_value (dt)) ||
+        !std::isfinite (radians_value (target_yaw)) ||
+        !std::isfinite (target_pitch.numerical_value_in (u::rad)))
       return;
+    if (!std::isfinite (radians_value (equip.cannon_yaw)))
+      equip.cannon_yaw = 0.0f * u::rad;
+    if (!std::isfinite (equip.cannon_pitch.numerical_value_in (u::rad)))
+      equip.cannon_pitch = 0.0f * inclination[u::rad];
     const inclination_t clamped_pitch = std::clamp (
       target_pitch, -0.22f * inclination[u::rad], 0.92f * inclination[u::rad]);
     const radians_t yaw_diff =
@@ -229,14 +235,30 @@ namespace moppe::game {
                           const WorldGround& ground,
                           WildfireSystem& wildfire) {
     using namespace water_cannon_parts;
-    if (dt <= 0.0f * u::s)
+    if (!(dt > 0.0f * u::s) || !std::isfinite (seconds_value (dt)) ||
+        !std::isfinite (seconds_value (time)))
       return;
     const seconds_t step_dt = std::min (dt, 0.1f * u::s);
     const scale_factor_t dt_s = seconds_value (step_dt) * scale_factor[one];
     const plan_extent_t period = ground.period ();
     const direction_t wind_dir = wildfire.wind_direction (time);
 
-    if (source.spraying) {
+    const bool valid_source =
+      source.spraying &&
+      std::isfinite (position_value (source.nozzle.origin)[0]) &&
+      std::isfinite (position_value (source.nozzle.origin)[1]) &&
+      std::isfinite (position_value (source.nozzle.origin)[2]) &&
+      std::isfinite (direction_value (source.nozzle.direction)[0]) &&
+      std::isfinite (direction_value (source.nozzle.direction)[1]) &&
+      std::isfinite (direction_value (source.nozzle.direction)[2]) &&
+      std::isfinite (velocity_value (source.carrier_velocity)[0]) &&
+      std::isfinite (velocity_value (source.carrier_velocity)[1]) &&
+      std::isfinite (velocity_value (source.carrier_velocity)[2]) &&
+      std::isfinite (speed_value (source.muzzle_speed)) &&
+      std::isfinite (source.stream_scale.numerical_value_in (one)) &&
+      source.stream_scale > 0.0f * scale_factor[one];
+
+    if (valid_source) {
       if (!m_was_spraying) {
         ++m_stream_id;
         m_seq = 0;
@@ -269,7 +291,7 @@ namespace moppe::game {
     } else {
       m_emit_accum = 0.0f * u::s;
     }
-    m_was_spraying = source.spraying;
+    m_was_spraying = valid_source;
 
     std::size_t packet_write = 0;
     for (std::size_t read = 0; read < m_packets.size (); ++read) {
@@ -555,6 +577,8 @@ namespace moppe::game {
 
     // Layer 3: Glistening splash droplets, spray mist, and rising steam.
     for (const WaterSplash& s : m_splashes) {
+      if (!(s.lifetime > 0.0f * u::s))
+        continue;
       const proportion_t p =
         std::clamp ((s.age / s.lifetime).numerical_value_in (one), 0.0f, 1.0f) *
         proportion[one];

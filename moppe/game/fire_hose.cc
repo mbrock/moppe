@@ -39,7 +39,8 @@ namespace moppe::game {
         const displacement_t span_vec =
           quantity_cast<isq::displacement> (b - a);
         const meters_t len = span_vec.magnitude ();
-        if (len < 1e-5f * u::m)
+        if (sides < 3 || !(len >= 1e-5f * u::m) ||
+            !std::isfinite (meters_value (len)))
           return;
         const direction_t axis = direction_of (span_vec);
         direction_t u = unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
@@ -90,6 +91,15 @@ namespace moppe::game {
                               const position_t& nozzle_tail,
                               const WorldGround& ground) {
     using namespace fire_hose_parts;
+    if (!std::isfinite (position_value (reel_anchor)[0]) ||
+        !std::isfinite (position_value (reel_anchor)[1]) ||
+        !std::isfinite (position_value (reel_anchor)[2]) ||
+        !std::isfinite (position_value (nozzle_tail)[0]) ||
+        !std::isfinite (position_value (nozzle_tail)[1]) ||
+        !std::isfinite (position_value (nozzle_tail)[2])) {
+      m_active = false;
+      return;
+    }
     const displacement_t span =
       quantity_cast<isq::displacement> (nozzle_tail - reel_anchor);
     const meters_t dist = span.magnitude ();
@@ -128,11 +138,21 @@ namespace moppe::game {
                        bool spraying,
                        const WorldGround& ground) {
     using namespace fire_hose_parts;
+    if (!std::isfinite (position_value (reel_anchor)[0]) ||
+        !std::isfinite (position_value (reel_anchor)[1]) ||
+        !std::isfinite (position_value (reel_anchor)[2]) ||
+        !std::isfinite (position_value (nozzle_tail)[0]) ||
+        !std::isfinite (position_value (nozzle_tail)[1]) ||
+        !std::isfinite (position_value (nozzle_tail)[2]) ||
+        !std::isfinite (direction_value (aim)[0]) ||
+        !std::isfinite (direction_value (aim)[1]) ||
+        !std::isfinite (direction_value (aim)[2]))
+      return;
     if (!m_active) {
       reset_chain (reel_anchor, nozzle_tail, ground);
       return;
     }
-    if (dt <= 0.0f * u::s)
+    if (!(dt > 0.0f * u::s) || !std::isfinite (seconds_value (dt)))
       return;
     const seconds_t step_dt = std::clamp (dt, 0.001f * u::s, 0.033f * u::s);
     const scale_factor_t dt_s = seconds_value (step_dt) * scale_factor[one];
@@ -142,8 +162,8 @@ namespace moppe::game {
       quantity_cast<isq::displacement> (nozzle_tail - m_nodes.back ());
     const displacement_t anchor_jump =
       quantity_cast<isq::displacement> (reel_anchor - m_nodes.front ());
-    if (end_jump.magnitude () > 12.0f * u::m ||
-        anchor_jump.magnitude () > 12.0f * u::m) {
+    if (!(end_jump.magnitude () <= 12.0f * u::m) ||
+        !(anchor_jump.magnitude () <= 12.0f * u::m)) {
       reset_chain (reel_anchor, nozzle_tail, ground);
       return;
     }

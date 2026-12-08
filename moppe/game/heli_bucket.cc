@@ -252,10 +252,19 @@ namespace moppe::game {
                           proportion_t initial_fill,
                           bool dumping) {
     using namespace heli_bucket_parts;
+    if (!std::isfinite (position_value (hook)[0]) ||
+        !std::isfinite (position_value (hook)[1]) ||
+        !std::isfinite (position_value (hook)[2]) ||
+        !std::isfinite (velocity_value (heli_velocity)[0]) ||
+        !std::isfinite (velocity_value (heli_velocity)[1]) ||
+        !std::isfinite (velocity_value (heli_velocity)[2]))
+      return;
     m_active = true;
     m_deployed = true;
-    m_fill =
-      std::clamp (initial_fill, 0.0f * proportion[one], 1.0f * proportion[one]);
+    m_fill = std::isfinite (initial_fill.numerical_value_in (one))
+               ? std::clamp (
+                   initial_fill, 0.0f * proportion[one], 1.0f * proportion[one])
+               : 0.0f * proportion[one];
     m_dumping = dumping && m_fill > 0.01f * proportion[one];
     m_scooping = false;
     m_line_out = cable_length;
@@ -416,7 +425,14 @@ namespace moppe::game {
                                    WildfireSystem& wildfire) {
     using namespace heli_bucket_parts;
     HeliBucketStep out;
-    if (dt <= 0.0f * u::s) {
+    if (!(dt > 0.0f * u::s) || !std::isfinite (seconds_value (dt)) ||
+        !std::isfinite (seconds_value (time)) ||
+        !std::isfinite (position_value (hook)[0]) ||
+        !std::isfinite (position_value (hook)[1]) ||
+        !std::isfinite (position_value (hook)[2]) ||
+        !std::isfinite (velocity_value (heli_velocity)[0]) ||
+        !std::isfinite (velocity_value (heli_velocity)[1]) ||
+        !std::isfinite (velocity_value (heli_velocity)[2])) {
       if (m_active) {
         out.bucket_position = m_bucket_pos;
         out.hang = deployed ? m_line_out + bridle_height + bucket_height * 0.5f
@@ -463,8 +479,8 @@ namespace moppe::game {
       const meters_t tether_len =
         m_line_out + bridle_height + bucket_height * 0.5f;
       // Re-seat cleanly beneath the belly hook after a teleport or torus shift.
-      if (quantity_cast<isq::displacement> (m_bucket_pos - hook).magnitude () >
-          tether_len + 25.0f * u::m) {
+      if (!(quantity_cast<isq::displacement> (m_bucket_pos - hook)
+              .magnitude () <= tether_len + 25.0f * u::m)) {
         m_bucket_pos = shift (
           hook, displacement (Vec3 (0.0f, -meters_value (tether_len), 0.0f)));
         m_bucket_vel = heli_velocity;
@@ -1145,6 +1161,8 @@ namespace moppe::game {
 
     // Layer 3: Lake scoop splashes, impact foaming spray, and rising steam.
     for (const BucketWaterSplash& s : m_splashes) {
+      if (!(s.lifetime > 0.0f * u::s))
+        continue;
       const float p =
         std::clamp ((s.age / s.lifetime).numerical_value_in (one), 0.0f, 1.0f);
       if (s.droplet) {

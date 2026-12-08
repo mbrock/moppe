@@ -790,4 +790,15 @@ MOPPE_TEST (map_teleport_moves_walker_pickup_helicopter_and_boat_cleanly) {
                       position (Vec3 (3.0f, 0.0f, 0.0f)),
                       velocity (Vec3 ()));
   MOPPE_CHECK_NEAR (newtons_value (hf.pull.magnitude ()), 0.0f, 0.0f);
+
+  game::Sling sling;
+  sling.hooked = true;
+  const force_t bad_pull =
+    game::sling_pull (sling,
+                      position (Vec3 (0.0f, 20.0f, 0.0f)),
+                      position (Vec3 (0.0f, 0.0f, 0.0f)),
+                      std::numeric_limits<float>::quiet_NaN () * u::s);
+  MOPPE_CHECK_NEAR (newtons_value (bad_pull.magnitude ()), 0.0f, 0.0f);
+  MOPPE_CHECK (std::isfinite (meters_value (sling.stretch)));
+  MOPPE_CHECK (std::isfinite (meters_value (sling.payout)));
 }

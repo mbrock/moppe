@@ -949,4 +949,41 @@ MOPPE_TEST (
   MOPPE_CHECK (fire.trees ().size () == before_count);
   MOPPE_CHECK (
     std::isfinite (fire.trees ().front ().intensity.numerical_value_in (one)));
+
+  // Equipment modules guard NaN dt, NaN targets, and NaN hook positions.
+  const seconds_t nan_s = std::numeric_limits<float>::quiet_NaN () * u::s;
+  const radians_t nan_rad = std::numeric_limits<float>::quiet_NaN () * u::rad;
+  WaterCannon::aim (equip, nan_rad, 0.5f * inclination[u::rad], 0.1f * u::s);
+  WaterCannon::aim (equip, 1.0f * u::rad, 0.5f * inclination[u::rad], nan_s);
+  MOPPE_CHECK (std::isfinite (radians_value (equip.cannon_yaw)));
+  MOPPE_CHECK (std::isfinite (equip.cannon_pitch.numerical_value_in (u::rad)));
+  cannon.step (nan_s, 0.0f * u::s, src, g, fire);
+
+  FireHose hose;
+  const position_t reel = position (Vec3 (100.0f, 81.0f, 100.0f));
+  const position_t tip = position (Vec3 (104.0f, 81.0f, 100.0f));
+  hose.step (
+    1.0f / 60.0f * u::s, reel, tip, unit_direction (Vec3 (1, 0, 0)), true, g);
+  hose.step (nan_s, reel, tip, unit_direction (Vec3 (1, 0, 0)), true, g);
+  for (const position_t& n : hose.nodes ())
+    MOPPE_CHECK (std::isfinite (position_value (n)[0]) &&
+                 std::isfinite (position_value (n)[1]) &&
+                 std::isfinite (position_value (n)[2]));
+
+  HeliBucket bucket;
+  bucket.place (position (Vec3 (100.0f, 110.0f, 100.0f)),
+                velocity (Vec3 ()),
+                std::numeric_limits<float>::quiet_NaN () * proportion[one],
+                true);
+  MOPPE_CHECK (std::isfinite (bucket.fill ().numerical_value_in (one)));
+  const HeliBucketStep bad_b =
+    bucket.step (nan_s,
+                 0.0f * u::s,
+                 true,
+                 true,
+                 position (Vec3 (100.0f, 110.0f, 100.0f)),
+                 velocity (Vec3 ()),
+                 g,
+                 fire);
+  MOPPE_CHECK (std::isfinite (position_value (bad_b.bucket_position)[1]));
 }

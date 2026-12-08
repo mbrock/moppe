@@ -108,3 +108,33 @@ MOPPE_TEST (hanging_vertical_fish_draws_finite_geometry) {
     MOPPE_CHECK (v.nx * v.nx + v.ny * v.ny + v.nz * v.nz > 0.5f);
   }
 }
+
+MOPPE_TEST (fishing_guards_nan_time_length_and_scale) {
+  Fish bad = fish_for (Waters::running, false, 7);
+  bad.length = std::numeric_limits<float>::quiet_NaN () * u::m;
+  MOPPE_CHECK (std::isfinite (seconds_value (play_seconds (bad))));
+
+  render::DrawList dl;
+  dl.begin (render::Prim::Triangles);
+  draw_fish (dl,
+             bad,
+             position (Vec3 (0, 2, 0)),
+             unit_direction (Vec3 (0, -1, 0)),
+             unit_direction (Vec3 (0, 1, 0)),
+             1.0f * scale_factor[one],
+             0.0f * wriggle[one]);
+  dl.end ();
+  MOPPE_CHECK (dl.vertices ().empty ());
+
+  Fishing fishing;
+  cast_line (fishing.line,
+             position (Vec3 (0, 1, 0)),
+             position (Vec3 (0, 1, 5)),
+             Waters::still,
+             false,
+             play_time (0.0));
+  const play_time_t nan_t =
+    play_time (std::numeric_limits<double>::quiet_NaN ());
+  MOPPE_CHECK (!tend_line (fishing, nan_t, true));
+  MOPPE_CHECK (!rod_pose (fishing.line, nan_t, 0.0f * u::s).has_value ());
+}

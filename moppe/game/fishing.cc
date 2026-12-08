@@ -67,7 +67,8 @@ namespace moppe::game {
     }
 
     proportion_t clamp_share (float x) {
-      return std::clamp (x, 0.0f, 1.0f) * proportion[one];
+      return (std::isfinite (x) ? std::clamp (x, 0.0f, 1.0f) : 0.0f) *
+             proportion[one];
     }
 
     // The seed of a line's present chance at a fish.
@@ -315,8 +316,11 @@ namespace moppe::game {
 
   seconds_t play_seconds (const Fish& fish) {
     // A bigger fish fights longer: four seconds more a metre.
-    return 2.2f * u::s +
-           4.0f * u::s / u::m * std::max (fish.length, 0.0f * u::m);
+    const meters_t len =
+      std::isfinite (meters_value (fish.length)) && fish.length > 0.0f * u::m
+        ? fish.length
+        : 0.0f * u::m;
+    return 2.2f * u::s + 4.0f * u::s / u::m * len;
   }
 
   void cast_line (Line& line,
@@ -344,6 +348,8 @@ namespace moppe::game {
     Line& line = fishing.line;
     Creel& creel = fishing.creel;
     const seconds_t age = seconds_between (now, line.since);
+    if (!std::isfinite (seconds_value (age)))
+      return false;
     const auto begin = [&] (Line::Phase phase) {
       line.phase = phase;
       line.since = now;
@@ -424,6 +430,9 @@ namespace moppe::game {
   rod_pose (const Line& line, play_time_t now, seconds_t clock) {
     using namespace fishing_parts;
     const seconds_t age = seconds_between (now, line.since);
+    if (!std::isfinite (seconds_value (age)) ||
+        !std::isfinite (seconds_value (clock)))
+      return std::nullopt;
     RodPose rod;
     rod.water = line.bobber;
     switch (line.phase) {
@@ -669,7 +678,11 @@ namespace moppe::game {
     const Look look = look_of (fish.kind);
     const scale_factor_t size_scale =
       quantity_cast<scale_factor> (fish_drawn * scale_q);
-    if (fish.length <= 0.0f * u::m || size_scale <= 0.0f * scale_factor[one])
+    if (!(fish.length > 0.0f * u::m) ||
+        !std::isfinite (meters_value (fish.length)) ||
+        !(size_scale > 0.0f * scale_factor[one]) ||
+        !std::isfinite (size_scale.numerical_value_in (one)) ||
+        !std::isfinite (wriggle_q.numerical_value_in (one)))
       return;
     const direction_t ahead = unit_or (along_way, north);
     const direction_t back_fallback =
@@ -696,7 +709,8 @@ namespace moppe::game {
     const auto girth = [&] (proportion_t u) {
       const scale_factor_t swell =
         (std::sqrt (std::max (u.numerical_value_in (one), 0.0f)) *
-         std::pow (1.0f - u.numerical_value_in (one), 0.6f) / 0.469f) *
+         std::pow (std::max (1.0f - u.numerical_value_in (one), 0.0f), 0.6f) /
+         0.469f) *
         scale_factor[one];
       return (0.14f + 0.86f * swell.numerical_value_in (one) *
                         (1.0f - 0.1f * u.numerical_value_in (one))) *
