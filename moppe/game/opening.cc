@@ -14,7 +14,10 @@ namespace moppe::game {
 
     // How far through a span, held between its ends.
     proportion_t unit_clamp (magnitude_t t) {
-      return std::clamp (scalar_value (t), 0.0f, 1.0f) * proportion[one];
+      return (std::isfinite (scalar_value (t))
+                ? std::clamp (scalar_value (t), 0.0f, 1.0f)
+                : 0.0f) *
+             proportion[one];
     }
 
     proportion_t opening_ease (magnitude_t span) {
@@ -441,6 +444,8 @@ namespace moppe::game {
   }
 
   void OpeningPlayer::pose () {
+    if (m_shots.empty () || m_shot >= m_shots.size ())
+      return;
     const OpeningShot& shot = m_shots[m_shot];
     const seconds_t t = m_shot_time;
     const proportion_t progress = shot.hold > 0.0f * u::s

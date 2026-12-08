@@ -67,3 +67,37 @@ MOPPE_TEST (chase_camera_looks_up_from_low_without_entering_the_ground) {
   MOPPE_CHECK (length (eye - pivot) < 3.0f);
   MOPPE_CHECK (direction_value (camera.forward ())[1] > 0.4f);
 }
+
+MOPPE_TEST (chase_camera_guards_nan_turn_aim_update_and_limit) {
+  const map::SurfaceGeometry surface = level_ground ();
+  game::ChaseCamera camera (18 * u::deg, 6.5f * u::m);
+  const seconds_t dt = seconds (1.0f / 60.0f);
+  const radians_t nan_rad = std::numeric_limits<float>::quiet_NaN () * u::rad;
+  const seconds_t nan_s = seconds (std::numeric_limits<float>::quiet_NaN ());
+
+  camera.update (position (Vec3 (100, 11, 100)),
+                 unit_direction (Vec3 (0, 0, 1)),
+                 velocity (Vec3 ()),
+                 dt);
+  camera.turn (nan_rad, nan_rad);
+  camera.aim (nan_rad, nan_rad);
+  camera.update (
+    position (Vec3 (std::numeric_limits<float>::quiet_NaN (), 11, 100)),
+    unit_direction (Vec3 (0, 0, 1)),
+    velocity (Vec3 ()),
+    dt);
+  camera.update (position (Vec3 (100, 11, 100)),
+                 unit_direction (Vec3 (0, 0, 1)),
+                 velocity (Vec3 ()),
+                 nan_s);
+  camera.limit (surface, nan_s);
+
+  const position_t pos = camera.position ();
+  MOPPE_CHECK (std::isfinite (position_value (pos)[0]) &&
+               std::isfinite (position_value (pos)[1]) &&
+               std::isfinite (position_value (pos)[2]));
+  const direction_t fwd = camera.forward ();
+  MOPPE_CHECK (std::isfinite (direction_value (fwd)[0]) &&
+               std::isfinite (direction_value (fwd)[1]) &&
+               std::isfinite (direction_value (fwd)[2]));
+}

@@ -87,8 +87,11 @@ namespace moppe::mov {
     // The loading that carries the weight in level flight at an airspeed
     // given for the pilot alone.
     scale_factor_t loading_at (airspeed_t unloaded_speed) {
-      const scale_factor_t ratio =
-        share (reference_speed, std::max (unloaded_speed, least_speed));
+      const airspeed_t safe =
+        std::isfinite (unloaded_speed.numerical_value_in (u::m / u::s))
+          ? std::max (unloaded_speed, least_speed)
+          : least_speed;
+      const scale_factor_t ratio = share (reference_speed, safe);
       return std::clamp (quantity_cast<scale_factor> (ratio * ratio),
                          least_loading,
                          stall_loading);
@@ -101,10 +104,22 @@ namespace moppe::mov {
                        velocity_t inherited_velocity,
                        direction_t heading,
                        bool bike_attached) {
-    m_position = position;
-    m_velocity = inherited_velocity;
+    const position_t safe_pos =
+      std::isfinite (position_value (position)[0]) &&
+          std::isfinite (position_value (position)[1]) &&
+          std::isfinite (position_value (position)[2])
+        ? position
+        : moppe::position (Vec3 ());
+    const velocity_t safe_vel =
+      std::isfinite (velocity_value (inherited_velocity)[0]) &&
+          std::isfinite (velocity_value (inherited_velocity)[1]) &&
+          std::isfinite (velocity_value (inherited_velocity)[2])
+        ? inherited_velocity
+        : moppe::velocity (Vec3 ());
+    m_position = safe_pos;
+    m_velocity = safe_vel;
     m_bike_attached = bike_attached;
-    const Vec3& inherited = velocity_value (inherited_velocity);
+    const Vec3& inherited = velocity_value (safe_vel);
     const velocity_t horizontal =
       moppe::velocity (Vec3 (inherited[0], 0, inherited[2]));
     const speed_t inherited_speed =
@@ -112,7 +127,9 @@ namespace moppe::mov {
 
     const Vec3& heading_v = direction_value (heading);
     const displacement_t flat_heading =
-      displacement (Vec3 (heading_v[0], 0.0f, heading_v[2]));
+      std::isfinite (heading_v[0]) && std::isfinite (heading_v[2])
+        ? displacement (Vec3 (heading_v[0], 0.0f, heading_v[2]))
+        : displacement (Vec3 ());
     if (inherited_speed > 2.0f * u::m / u::s)
       m_heading = unit_direction (velocity_value (horizontal) /
                                   speed_value (inherited_speed));
@@ -139,18 +156,24 @@ namespace moppe::mov {
   }
 
   rate_of_climb_t Glider::polar_sink (airspeed_t airspeed) {
+    const airspeed_t safe =
+      std::isfinite (airspeed.numerical_value_in (u::m / u::s))
+        ? std::max (airspeed, least_speed)
+        : least_speed;
     // Steady flight: lift carries the weight, and the glide slope is the
     // drag over the lift.
-    const scale_factor_t loading = loading_at (airspeed);
+    const scale_factor_t loading = loading_at (safe);
     const magnitude_t slope =
       (drag_of (loading, false) / loading).numerical_value_in (one) * one;
     return quantity_cast<rate_of_climb_speed> (
-      quantity_cast<isq::speed> (-airspeed) * slope /
-      sqrt (1.0f + slope * slope));
+      quantity_cast<isq::speed> (-safe) * slope / sqrt (1.0f + slope * slope));
   }
 
   glide_ratio_t Glider::glide_ratio_at (airspeed_t airspeed) {
-    const airspeed_t clamped = std::max (airspeed, least_speed);
+    const airspeed_t clamped =
+      std::isfinite (airspeed.numerical_value_in (u::m / u::s))
+        ? std::max (airspeed, least_speed)
+        : least_speed;
     return quantity_cast<glide_ratio> (clamped / -polar_sink (clamped));
   }
 
@@ -221,6 +244,13 @@ namespace moppe::mov {
 
   acceleration_t
   Glider::fly (seconds_t dt, position_t position, velocity_t velocity) {
+    if (!std::isfinite (position_value (position)[0]) ||
+        !std::isfinite (position_value (position)[1]) ||
+        !std::isfinite (position_value (position)[2]) ||
+        !std::isfinite (velocity_value (velocity)[0]) ||
+        !std::isfinite (velocity_value (velocity)[1]) ||
+        !std::isfinite (velocity_value (velocity)[2]))
+      return Vec3 () * isq::acceleration[u::m / pow<2> (u::s)];
     m_position = position;
     m_velocity = velocity;
     const seconds_t step =
@@ -318,6 +348,13 @@ namespace moppe::mov {
   }
 
   void Glider::follow (position_t position, velocity_t velocity) {
+    if (!std::isfinite (position_value (position)[0]) ||
+        !std::isfinite (position_value (position)[1]) ||
+        !std::isfinite (position_value (position)[2]) ||
+        !std::isfinite (velocity_value (velocity)[0]) ||
+        !std::isfinite (velocity_value (velocity)[1]) ||
+        !std::isfinite (velocity_value (velocity)[2]))
+      return;
     m_position = position;
     m_velocity = velocity;
     m_vertical_speed =

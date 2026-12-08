@@ -656,8 +656,10 @@ namespace moppe {
       // A screenshot plays a shot list it names (MOPPE_OPENING=file),
       // so that a still can be taken from any pose the grammar writes.
       const char* list = moppe::environment ("MOPPE_OPENING");
-      const bool posed = list && std::filesystem::is_regular_file (list) &&
-                         m_capture.taking_still ();
+      std::error_code opening_ec;
+      const bool posed = list &&
+                         std::filesystem::is_regular_file (list, opening_ec) &&
+                         !opening_ec && m_capture.taking_still ();
       const bool automated = (m_capture.taking_still () && !posed) ||
                              moppe::environment ("MOPPE_DEMO") ||
                              moppe::environment ("MOPPE_WALK");

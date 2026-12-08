@@ -13,15 +13,19 @@ namespace moppe::game {
       SkyClock::Day day;
       const char* minutes = moppe::environment ("MOPPE_DAY");
       const char* hour = moppe::environment ("MOPPE_CLOCK");
-      if (hour)
-        day.first_hour =
-          std::clamp ((float)::atof (hour), 0.0f, 24.0f) * si::hour;
+      if (hour) {
+        const hours_t parsed = static_cast<float> (::atof (hour)) * si::hour;
+        if (std::isfinite (parsed.numerical_value_in (si::hour)))
+          day.first_hour =
+            std::clamp (parsed, 0.0f * si::hour, 24.0f * si::hour);
+      }
       const quantity<si::minute, float> length =
         (minutes ? (float)::atof (minutes) : 48.0f) * si::minute;
-      if (length > 0.0f * si::minute)
+      if (std::isfinite (length.numerical_value_in (si::minute)) &&
+          length > 0.0f * si::minute)
         day.pace = 24.0 / (60.0 * length.numerical_value_in (si::minute)) *
                    (si::hour / si::second);
-      day.turning = day.pace > day_pace_t {} || hour;
+      day.turning = day.pace > day_pace_t {} || day.first_hour.has_value ();
       return day;
     }
   }
@@ -57,9 +61,11 @@ namespace moppe::game {
   }
 
   void SkyClock::update (GameLogicState& logic, seconds_t total_time) {
+    const seconds_t safe_time =
+      std::isfinite (seconds_value (total_time)) ? total_time : 0.0f * u::s;
     // The phase of a slow drift of the clouds, at `rate` a second.
-    const auto phase = [total_time] (per_second_t rate) {
-      return (total_time * rate).numerical_value_in (one);
+    const auto phase = [safe_time] (per_second_t rate) {
+      return (safe_time * rate).numerical_value_in (one);
     };
     cloud_cover_t cloudiness =
       (std::sin (phase (0.0003f / si::second)) * 0.4f + 0.5f +
@@ -111,6 +117,8 @@ namespace moppe::game {
 
   void
   SkyClock::set_clock_hour (GameLogicState& logic, hours_t hour, bool freeze) {
+    if (!std::isfinite (hour.numerical_value_in (si::hour)))
+      return;
     logic.m_day_hours = clock_time (hour.numerical_value_in (si::hour));
     m_day.turning = true;
     if (freeze)

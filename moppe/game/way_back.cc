@@ -599,6 +599,9 @@ namespace moppe::game {
   void teleport_to (GameSession& session,
                     const WorldGround& ground,
                     const plan_position_t& target) {
+    if (!std::isfinite (meters_value (x_of (target))) ||
+        !std::isfinite (meters_value (z_of (target))))
+      return;
     GameLogicState& logic = session.logic ();
     if (logic.m_camp.resting)
       logic.m_camp.resting = false;
@@ -779,6 +782,16 @@ namespace moppe::game {
                        const position_t& to,
                        const RoadsidePlace& place,
                        const WorldGround& ground) {
+    if (!std::isfinite (position_value (from.position)[0]) ||
+        !std::isfinite (position_value (from.position)[1]) ||
+        !std::isfinite (position_value (from.position)[2]) ||
+        !std::isfinite (position_value (subject)[0]) ||
+        !std::isfinite (position_value (subject)[1]) ||
+        !std::isfinite (position_value (subject)[2]) ||
+        !std::isfinite (position_value (to)[0]) ||
+        !std::isfinite (position_value (to)[1]) ||
+        !std::isfinite (position_value (to)[2]))
+      return;
     m_from = from;
     m_subject = subject;
     const plan_position_t to_near =
@@ -813,7 +826,7 @@ namespace moppe::game {
   }
 
   bool WayBack::tick (seconds_t dt) {
-    if (!m_active)
+    if (!m_active || !std::isfinite (seconds_value (dt)) || dt <= 0.0f * u::s)
       return false;
     m_elapsed += dt;
     if (m_elapsed >= m_length)
@@ -825,7 +838,7 @@ namespace moppe::game {
   }
 
   proportion_t WayBack::progress () const {
-    if (m_length <= 0.0f * u::s)
+    if (!(m_length > 0.0f * u::s) || !std::isfinite (seconds_value (m_elapsed)))
       return wb::whole;
     return std::clamp ((m_elapsed / m_length).numerical_value_in (one) *
                          proportion[one],

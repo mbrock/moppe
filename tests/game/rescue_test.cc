@@ -801,4 +801,23 @@ MOPPE_TEST (map_teleport_moves_walker_pickup_helicopter_and_boat_cleanly) {
   MOPPE_CHECK_NEAR (newtons_value (bad_pull.magnitude ()), 0.0f, 0.0f);
   MOPPE_CHECK (std::isfinite (meters_value (sling.stretch)));
   MOPPE_CHECK (std::isfinite (meters_value (sling.payout)));
+
+  // WayBack ignores NaN/negative ticks and finishes cleanly on finite ticks.
+  game::WayBack wb;
+  game::FrameCameraReading from_cam;
+  from_cam.position = position (Vec3 (50.0f, 15.0f, 50.0f));
+  from_cam.forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+  from_cam.field_of_view = 60.0f * u::deg;
+  wb.start (from_cam,
+            position (Vec3 (50.0f, 10.0f, 50.0f)),
+            position (Vec3 (80.0f, 10.0f, 80.0f)),
+            game::RoadsidePlace {},
+            ground);
+  MOPPE_CHECK (wb.active ());
+  MOPPE_CHECK (!wb.tick (std::numeric_limits<float>::quiet_NaN () * u::s));
+  MOPPE_CHECK (!wb.tick (-1.0f * u::s));
+  MOPPE_CHECK (wb.active ());
+  MOPPE_CHECK (std::isfinite (wb.motion_blur ().numerical_value_in (one)));
+  MOPPE_CHECK (wb.tick (20.0f * u::s));
+  MOPPE_CHECK (!wb.active ());
 }

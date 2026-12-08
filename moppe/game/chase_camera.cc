@@ -90,6 +90,9 @@ namespace moppe {
     }
 
     void ChaseCamera::turn (radians_t yaw, radians_t pitch) {
+      if (!std::isfinite (radians_value (yaw)) ||
+          !std::isfinite (radians_value (pitch)))
+        return;
       // The camera swings at once and keeps its velocity: the springs
       // damp toward the subject's own motion, which the swing does not
       // change.
@@ -129,6 +132,9 @@ namespace moppe {
     }
 
     void ChaseCamera::aim (radians_t yaw, radians_t pitch) {
+      if (!std::isfinite (radians_value (yaw)) ||
+          !std::isfinite (radians_value (pitch)))
+        return;
       const radians_t turn_yaw = yaw - m_orbit_yaw;
       const radians_t turn_pitch = pitch - m_orbit_pitch;
       m_orbit_yaw = yaw;
@@ -144,6 +150,17 @@ namespace moppe {
                               direction_t orientation,
                               velocity_t velocity,
                               seconds_t dt) {
+      if (!std::isfinite (seconds_value (dt)) || dt < 0.0f * u::s ||
+          !std::isfinite (position_value (position)[0]) ||
+          !std::isfinite (position_value (position)[1]) ||
+          !std::isfinite (position_value (position)[2]) ||
+          !std::isfinite (direction_value (orientation)[0]) ||
+          !std::isfinite (direction_value (orientation)[1]) ||
+          !std::isfinite (direction_value (orientation)[2]) ||
+          !std::isfinite (velocity_value (velocity)[0]) ||
+          !std::isfinite (velocity_value (velocity)[1]) ||
+          !std::isfinite (velocity_value (velocity)[2]))
+        return;
       // dt-correct smoothing (3.1/s reproduces the old 0.05 @ 60Hz)
       blend_weight_t alpha = smoothing_alpha (3.1f / u::s, dt);
       blend_weight_t fast = smoothing_alpha (12.0f / u::s, dt);
@@ -290,12 +307,15 @@ namespace moppe {
 
     void ChaseCamera::limit (const map::SurfaceGeometry& surface,
                              seconds_t dt) {
+      const seconds_t safe_dt =
+        std::isfinite (seconds_value (dt)) && dt >= 0.0f * u::s ? dt
+                                                                : 0.0f * u::s;
       floor_target (surface, m_target, m_target_velocity);
 
       const displacement_t boom =
         quantity_cast<isq::displacement> (m_position - m_pivot);
       const meters_t span = magnitude (boom);
-      if (span < 1e-4f * u::m) {
+      if (!(span >= 1e-4f * u::m) || !std::isfinite (meters_value (span))) {
         m_view = m_position;
         return;
       }
@@ -341,7 +361,7 @@ namespace moppe {
       else
         boom_length +=
           (clear - boom_length) *
-          smoothing_alpha (2.0f / u::s, dt).numerical_value_in (one);
+          smoothing_alpha (2.0f / u::s, safe_dt).numerical_value_in (one);
       boom_length = std::min (boom_length, span);
       m_boom = boom_length;
       m_snap = false;

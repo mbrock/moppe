@@ -324,4 +324,14 @@ MOPPE_TEST (glider_guards_nonpositive_dt_nan_controls_and_zero_airspeed) {
   MOPPE_CHECK (!glider.update (glider_test_step));
   MOPPE_CHECK (std::isfinite (position_value (glider.position ())[1]));
   MOPPE_CHECK (std::isfinite (radians_value (glider.bank ())));
+
+  const mov::glide_ratio_t nan_glide =
+    mov::Glider::glide_ratio_at (nan * airspeed[u::m / u::s]);
+  MOPPE_CHECK (std::isfinite (nan_glide.numerical_value_in (one)));
+  const acceleration_t nan_air =
+    glider.fly (glider_test_step,
+                position (Vec3 (nan, 80.0f, 100.0f)),
+                velocity (Vec3 (0.0f, 0.0f, 16.0f)));
+  MOPPE_CHECK (
+    std::isfinite (nan_air.numerical_value_ref_in (u::m / pow<2> (u::s))[1]));
 }
