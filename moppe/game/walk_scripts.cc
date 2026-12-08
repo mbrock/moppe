@@ -29,6 +29,56 @@ namespace moppe::game {
       return ahead < 0.0f ? (leftward >= 0.0f ? -1.0f : 1.0f) * u::rad
                           : -std::asin (scalar_value (leftward)) * u::rad;
     }
+
+    direction_t left_of (const direction_t& forward) {
+      const Vec3& f = direction_value (forward);
+      return unit_direction (Vec3 (f[2], 0.0f, -f[0]));
+    }
+
+    position_t shift (const position_t& at, const displacement_t& by) {
+      return at + quantity_cast<isq::position_vector> (by);
+    }
+
+    direction_t flat_direction (const position_t& from,
+                                const position_t& to,
+                                const direction_t& fallback) {
+      const plan_displacement_t span = plan (to) - plan (from);
+      if (length (span) <= 1e-4f * u::m)
+        return fallback;
+      return direction_of (displacement (
+        Vec3 (meters_value (x_of (span)), 0.0f, meters_value (z_of (span)))));
+    }
+
+    struct SteerReading {
+      meters_t distance {};
+      magnitude_t ahead {};
+    };
+
+    // Turns `look_yaw` toward `target` and reports horizontal distance and
+    // cosine alignment with the walker's heading.
+    SteerReading steer_toward (const Walker& walker,
+                               const position_t& target,
+                               radians_per_second_t rate,
+                               seconds_t interval,
+                               radians_t& look_yaw) {
+      const plan_displacement_t span =
+        plan (target) - plan (walker.position ());
+      const meters_t distance = length (span);
+      if (distance <= 1e-4f * u::m)
+        return { distance, 1.0f * one };
+      const displacement_t toward = displacement (
+        Vec3 (meters_value (x_of (span)), 0.0f, meters_value (z_of (span))));
+      const direction_t heading = walker.heading ();
+      const direction_t left = left_of (heading);
+      const magnitude_t leftward =
+        dot (displacement_value (toward), direction_value (left)) * u::m /
+        distance;
+      const magnitude_t ahead =
+        dot (displacement_value (toward), direction_value (heading)) * u::m /
+        distance;
+      look_yaw = turn_within (turn_toward (leftward, ahead), rate, interval);
+      return { distance, ahead };
+    }
   }
 
   void WalkScripts::stage (const ScriptStage& s) {
@@ -117,21 +167,19 @@ namespace moppe::game {
       const Landing& landing = *s.places.layout.landing;
       const position_t berth_at = landing.berth.point_for (
         terrain::world_origin, landing.jetty.root, s.places.layout.period);
-      const Vec3 root = position_value (landing.jetty.root);
-      const Vec3 berth = position_value (berth_at);
-      const Vec3 back = root - berth;
-      const Vec3 aside =
-        berth - (root + direction_value (landing.jetty.out) *
-                          landing.jetty.length.numerical_value_in (u::m));
-      stand = { position (berth + back * 0.55f + aside * 6.0f), berth_at };
+      const displacement_t back =
+        quantity_cast<isq::displacement> (landing.jetty.root - berth_at);
+      const position_t tip = shift (
+        landing.jetty.root, along (landing.jetty.out, landing.jetty.length));
+      const displacement_t aside =
+        quantity_cast<isq::displacement> (berth_at - tip);
+      stand = { shift (berth_at, back * 0.55f + aside * 6.0f), berth_at };
     } else if (script == "sanctuary" && !s.places.layout.sanctuaries.empty ()) {
       const Sanctuary& sanctuary = s.places.layout.sanctuaries.front ();
       // Inside the wall by its gap, on the level top, facing the fire.
-      const Vec3 centre = position_value (sanctuary.centre);
-      stand = { position (
-                  centre +
-                  direction_value (sanctuary.gate) *
-                    (sanctuary.wall_radius.numerical_value_in (u::m) - 1.8f)),
+      stand = { shift (
+                  sanctuary.centre,
+                  along (sanctuary.gate, sanctuary.wall_radius - 1.8f * u::m)),
                 sanctuary.centre };
     } else if (script == "house" || script == "indoors") {
       // Before the farmhouse's open door, or inside by the back wall
@@ -139,15 +187,16 @@ namespace moppe::game {
       for (const Farm& farm : s.places.layout.farms)
         for (const Building& b : farm.buildings)
           if (!stand && !farm.ruined && b.kind == Building::Kind::house) {
-            const Vec3 base = position_value (b.at);
-            const Vec3 forward = direction_value (b.forward);
-            const Vec3 left (forward[2], 0.0f, -forward[0]);
-            const Vec3 door = base + forward * 2.5f - left * 0.9f;
+            const direction_t left = left_of (b.forward);
+            const position_t door = shift (
+              b.at, along (b.forward, 2.5f * u::m) - along (left, 0.9f * u::m));
             stand =
               script == "house"
-                ? std::pair (position (door + forward * 6.0f), position (door))
-                : std::pair (position (base - forward * 1.6f + left * 0.6f),
-                             position (door));
+                ? std::pair (shift (door, along (b.forward, 6.0f * u::m)), door)
+                : std::pair (shift (b.at,
+                                    along (b.forward, -1.6f * u::m) +
+                                      along (left, 0.6f * u::m)),
+                             door);
           }
     } else if (script.starts_with ("animals") &&
                !s.session.animals ().animals ().empty ()) {
@@ -178,42 +227,37 @@ namespace moppe::game {
           break;
       }
       if (best) {
-        Vec3 sum {};
+        displacement_t sum {};
         int n = 0;
         for (const Animal& a : s.session.animals ().animals ())
           if (a.herd == best->herd) {
-            sum = sum + position_value (a.position);
+            sum += quantity_cast<isq::displacement> (a.position -
+                                                     position (Vec3 ()));
             ++n;
           }
-        const position_t middle = position (sum * (1.0f / n));
+        const position_t middle =
+          shift (position (Vec3 ()), sum * (1.0f / static_cast<float> (n)));
         // Of a few ways in, the first on dry ground.
         const AnimalGround g = s.places.animal_ground (s.ground);
         const SpeciesTraits& t = traits (best->species);
         const meters_t away = t.stock ? 9.0f * u::m : 2.0f * t.wary;
         for (int k = 0; k < 12 && !stand; ++k) {
           const radians_t angle = 0.5236f * k * u::rad;
-          const position_t at = position (
-            position_value (middle) + Vec3 (std::cos (radians_value (angle)),
-                                            0.0f,
-                                            std::sin (radians_value (angle))) *
-                                        meters_value (away));
-          if (g.dry (
-                plan_position (position_value (at)[0], position_value (at)[2])))
+          const direction_t ray =
+            unit_direction (Vec3 (libm::cos (angle), 0.0f, libm::sin (angle)));
+          const position_t at = shift (middle, along (ray, away));
+          if (g.dry (plan (at)))
             stand = { at, middle };
         }
-        std::optional<Vec3> side;
+        std::optional<direction_t> side;
         if (stand) {
-          const Vec3& from = position_value (stand->first);
-          const Vec3 in =
-            normalized (Vec3 (position_value (middle)[0] - from[0],
-                              0.0f,
-                              position_value (middle)[2] - from[2]));
-          side = Vec3 (in[2], 0.0f, -in[0]);
+          const direction_t in = flat_direction (
+            stand->first, middle, unit_direction (Vec3 (0, 0, 1)));
+          side = left_of (in);
         }
         s.cameras.watch (static_cast<std::size_t> (
                            best - s.session.animals ().animals ().data ()),
-                         side ? std::optional (unit_direction (*side))
-                              : std::nullopt);
+                         side);
       }
     } else if (script == "barn" || script == "byre" || script == "eggs" ||
                script == "hens") {
@@ -236,19 +280,23 @@ namespace moppe::game {
       if (nearest) {
         const Mat4 frame = building_frame (*nearest);
         m_state.barn = frame;
-        // A place in the barn's own frame, in metres.
-        const auto at = [&] (float x, float z) {
-          return position (frame.transform_point (Vec3 (x, 0.0f, z)));
+        // A place in the barn's own frame.
+        const auto at = [&] (meters_t x, meters_t z) {
+          return position (frame.transform_point (
+            Vec3 (meters_value (x), 0.0f, meters_value (z))));
         };
         if (script == "barn")
-          stand = { at (0.8f, barn_front.numerical_value_in (u::m) + 7.0f),
-                    at (0.0f, 0.0f) };
+          stand = { at (0.8f * u::m, barn_front + 7.0f * u::m),
+                    at (0.0f * u::m, 0.0f * u::m) };
         else if (script == "byre")
-          stand = { at (-2.0f, 2.6f), at (3.0f, -3.2f) };
+          stand = { at (-2.0f * u::m, 2.6f * u::m),
+                    at (3.0f * u::m, -3.2f * u::m) };
         else if (script == "hens")
-          stand = { at (-1.6f, 0.6f), at (-5.0f, -3.3f) };
+          stand = { at (-1.6f * u::m, 0.6f * u::m),
+                    at (-5.0f * u::m, -3.3f * u::m) };
         else
-          stand = { at (-4.3f, -2.6f), at (-6.0f, -2.6f) };
+          stand = { at (-4.3f * u::m, -2.6f * u::m),
+                    at (-6.0f * u::m, -2.6f * u::m) };
       }
     } else if (script.starts_with ("bus-stop") &&
                !s.places.bus.stops ().empty ()) {
@@ -264,27 +312,26 @@ namespace moppe::game {
       const position_t sign = stop.sign.point_for (
         terrain::world_origin, s.spawn, s.places.layout.period);
       const direction_t& forward = stop.forward;
-      const Vec3 right (
-        -direction_value (forward)[2], 0.0f, direction_value (forward)[0]);
-      stand = { position (position_value (sign) -
-                          direction_value (forward) * 15.0f + right * 7.0f),
-                position (position_value (sign) +
-                          direction_value (forward) * 2.0f - right * 6.0f) };
+      const direction_t right = -left_of (forward);
+      stand = {
+        shift (sign,
+               along (forward, -15.0f * u::m) + along (right, 7.0f * u::m)),
+        shift (sign, along (forward, 2.0f * u::m) - along (right, 6.0f * u::m))
+      };
     } else if (script == "bus-ride" && !s.places.bus.empty ()) {
       // MOPPE_WALK=bus-ride: by the door of the first bus, standing at
       // the first stop as play begins, facing it; the script boards.
       const BusPose bus = s.places.bus.where (play_time (0.0)).front ();
-      const Vec3 door = position_value (bus_door (bus));
+      const position_t door = bus_door (bus);
       const direction_t& forward = bus.forward;
-      stand = { position (door - direction_value (forward) * 1.5f),
-                position (door + direction_value (forward) * 2.0f) };
+      stand = { shift (door, along (forward, -1.5f * u::m)),
+                shift (door, along (forward, 2.0f * u::m)) };
     } else if (script == "farm" && !s.places.layout.farms.empty () &&
                !s.places.layout.farms.front ().buildings.empty ()) {
       const Building& b = s.places.layout.farms.front ().buildings.front ();
-      const Vec3 base = position_value (b.at);
-      const Vec3 forward = direction_value (b.forward);
-      stand = { position (base + forward * 16.0f +
-                          Vec3 (forward[2], 0.0f, -forward[0]) * 9.0f),
+      stand = { shift (b.at,
+                       along (b.forward, 16.0f * u::m) +
+                         along (left_of (b.forward), 9.0f * u::m)),
                 b.at };
     }
     if (!stand)
@@ -292,15 +339,16 @@ namespace moppe::game {
     position_t at = stand->first;
     at = terrain::at_elevation (plan (at),
                                 s.ground.elevation (plan (at)) + 0.1f * u::m);
-    if (const std::optional<terrain::SurfaceElevation> floor = floor_at (
-          s.places.layout,
-          plan_position (position_value (at)[0], position_value (at)[2])))
-      position_value (at)[1] =
-        std::max (static_cast<float> (position_value (at)[1]),
-                  terrain::surface_elevation_value (*floor) + 0.1f);
-    Vec3 facing = position_value (stand->second) - position_value (at);
-    facing[1] = 0.0f;
-    s.session.walker ().spawn (at, unit_direction (normalized (facing)));
+    if (const std::optional<terrain::SurfaceElevation> floor =
+          floor_at (s.places.layout, plan (at)))
+      at =
+        at_height (plan (at),
+                   std::max (y_of (at),
+                             terrain::surface_elevation_value (*floor) * u::m +
+                               0.1f * u::m));
+    const direction_t facing =
+      flat_direction (at, stand->second, unit_direction (Vec3 (0, 0, 1)));
+    s.session.walker ().spawn (at, facing);
     s.session.logic ().m_fp_eye = s.session.walker ().eye_position ();
     s.session.settle_camera (s.ground.surface ());
     std::cerr << "moppe: walk: " << script << " at " << position_value (at)[0]
@@ -324,30 +372,32 @@ namespace moppe::game {
     }
     const HammockSite& site = *m_state.camp.site;
     const position_t middle = hammock_middle (site);
-    const Vec3 across = direction_value (hammock_across (site));
+    const direction_t across = hammock_across (site);
     // How near the nearest trunk stands to the walk in from a side.
-    const auto clearance = [&] (float side) {
+    const auto clearance = [&] (int side) {
       meters_t least = 100.0f * u::m;
+      const direction_t out_dir = side > 0 ? across : -across;
       for (const mov::Trunk& trunk : near) {
-        Vec3 to = position_value (trunk.root) - position_value (middle);
-        to[1] = 0.0f;
-        const meters_t out = dot (to, across) * side * u::m;
+        const plan_displacement_t span = plan (trunk.root) - plan (middle);
+        const displacement_t to = displacement (
+          Vec3 (meters_value (x_of (span)), 0.0f, meters_value (z_of (span))));
+        const meters_t out =
+          dot (displacement_value (to), direction_value (out_dir)) * u::m;
         if (out < 1.0f * u::m || out > 9.0f * u::m)
           continue;
-        least = std::min (
-          least, length (to - across * (meters_value (out) * side)) * u::m);
+        least = std::min (least, (to - along (out_dir, out)).magnitude ());
       }
       return least;
     };
-    m_state.camp.side = clearance (1.0f) >= clearance (-1.0f) ? 1.0f : -1.0f;
-    position_t stand =
-      position (position_value (middle) + across * (m_state.camp.side * 8.5f) +
-                direction_value (hammock_along (site)) * 1.5f);
+    m_state.camp.side = clearance (1) >= clearance (-1) ? 1.0f : -1.0f;
+    position_t stand = shift (middle,
+                              along (across, m_state.camp.side * 8.5f * u::m) +
+                                along (hammock_along (site), 1.5f * u::m));
     stand = terrain::at_elevation (
       plan (stand), s.ground.elevation (plan (stand)) + 0.1f * u::m);
-    Vec3 facing = position_value (middle) - position_value (stand);
-    facing[1] = 0.0f;
-    s.session.walker ().spawn (stand, unit_direction (normalized (facing)));
+    const direction_t facing =
+      flat_direction (stand, middle, unit_direction (Vec3 (0, 0, 1)));
+    s.session.walker ().spawn (stand, facing);
     s.session.logic ().m_fp_eye = s.session.walker ().eye_position ();
     std::cerr << "moppe: camp script: two trees "
               << length (position_value (site.strap[1]) -
@@ -364,7 +414,6 @@ namespace moppe::game {
       return input;
     const HammockSite& site = *script.site;
     const Walker& walker = s.session.walker ();
-    const position_t feet = walker.position ();
     const seconds_t t = m_state.time;
     const seconds_t waited = t - script.since;
     const auto next = [&] {
@@ -373,29 +422,23 @@ namespace moppe::game {
     };
     // Turns toward `target` and walks until within `near` of it.
     const auto walk_to = [&] (const position_t& target, meters_t near) {
-      Vec3 toward = position_value (target) - position_value (feet);
-      toward[1] = 0.0f;
-      const meters_t distance = length (toward) * u::m;
-      if (distance <= near)
+      const SteerReading reading = steer_toward (
+        walker, target, 2.2f * u::rad / u::s, interval, input.look_yaw);
+      if (reading.distance <= near)
         return true;
-      const Vec3 heading = direction_value (walker.heading ());
-      const Vec3 left (heading[2], 0.0f, -heading[0]);
-      const magnitude_t leftward = dot (toward, left) * u::m / distance;
-      const magnitude_t ahead = dot (toward, heading) * u::m / distance;
-      input.look_yaw = turn_within (
-        turn_toward (leftward, ahead), 2.2f * u::rad / u::s, interval);
-      const control_signal_t pace = 0.3f + 0.3f / u::m * distance;
-      input.drive = ahead > 0.8f ? std::min (0.8f * control_signal[one], pace)
-                                 : 0.0f * control_signal[one];
+      const control_signal_t pace = 0.3f + 0.3f / u::m * reading.distance;
+      input.drive = reading.ahead > 0.8f
+                      ? std::min (0.8f * control_signal[one], pace)
+                      : 0.0f * control_signal[one];
       return false;
     };
     position_t middle = hammock_middle (site);
     middle =
       terrain::at_elevation (plan (middle), s.ground.elevation (plan (middle)));
     const position_t fireside =
-      position (position_value (middle) +
-                direction_value (hammock_across (site)) * (script.side * 3.6f) -
-                direction_value (hammock_along (site)) * 0.6f);
+      shift (middle,
+             along (hammock_across (site), script.side * 3.6f * u::m) -
+               along (hammock_along (site), 0.6f * u::m));
     // The walker's gaze levels out as they go.
     input.look_pitch =
       turn_within (-0.12f * u::rad - s.session.logic ().m_look_pitch,
@@ -604,21 +647,12 @@ namespace moppe::game {
       // doors and down the ramp into the yard, light a fire there,
       // fry them, and eat.
       const Walker& walker = s.session.walker ();
-      const Vec3 feet = position_value (walker.position ());
-      const auto steer = [&] (const Vec3& goal, control_signal_t pace) {
-        Vec3 toward = goal - feet;
-        toward[1] = 0.0f;
-        const meters_t distance = length (toward) * u::m;
-        const Vec3 heading = direction_value (walker.heading ());
-        const Vec3 left (heading[2], 0.0f, -heading[0]);
-        const magnitude_t leftward =
-          dot (toward, left) * u::m / std::max (distance, 1e-3f * u::m);
-        const magnitude_t ahead_of =
-          dot (toward, heading) * u::m / std::max (distance, 1e-3f * u::m);
-        input.look_yaw = turn_within (
-          turn_toward (leftward, ahead_of), 2.5f * u::rad / u::s, interval);
-        input.drive = ahead_of > 0.7f ? pace : still;
-        return distance;
+      const position_t feet = walker.position ();
+      const auto steer = [&] (const position_t& goal, control_signal_t pace) {
+        const SteerReading reading = steer_toward (
+          walker, goal, 2.5f * u::rad / u::s, interval, input.look_yaw);
+        input.drive = reading.ahead > 0.7f ? pace : still;
+        return reading.distance;
       };
       if (m_state.supper_since >= 0.0f * u::s) {
         input.look_pitch =
@@ -642,16 +676,16 @@ namespace moppe::game {
                                 k < s.session.logic ().m_nests.size ();
              ++k)
           if (s.session.logic ().m_nests[k].eggs > 0 &&
-              (!best ||
-               length2 (position_value (s.places.nests[k].at) - feet) <
-                 length2 (position_value (s.places.nests[*best].at) - feet)))
+              (!best || (s.places.nests[k].at - feet).magnitude () <
+                          (s.places.nests[*best].at - feet).magnitude ()))
             best = k;
         if (!best)
           return input;
-        const Vec3 front = position_value (s.places.nests[*best].at) +
-                           direction_value (s.places.nests[*best].out) * 0.75f;
+        const position_t front =
+          shift (s.places.nests[*best].at,
+                 along (s.places.nests[*best].out, 0.75f * u::m));
         if (game::egg_at_hand (s.session, s.around)) {
-          steer (position_value (s.places.nests[*best].at), still);
+          steer (s.places.nests[*best].at, still);
           if (fmod (t, 0.9f * u::s) < interval + 1e-4f * u::s)
             input.use = true;
         } else {
@@ -661,9 +695,11 @@ namespace moppe::game {
       }
       // Out through the doors, down the ramp, and into the yard.
       const Mat4& barn = *m_state.barn;
-      const Vec3 legs[3] = { barn.transform_point (Vec3 (-1.0f, 0, 2.6f)),
-                             barn.transform_point (Vec3 (0.0f, 0, 7.0f)),
-                             barn.transform_point (Vec3 (2.5f, 0, 9.5f)) };
+      const position_t legs[3] = {
+        position (barn.transform_point (Vec3 (-1.0f, 0, 2.6f))),
+        position (barn.transform_point (Vec3 (0.0f, 0, 7.0f))),
+        position (barn.transform_point (Vec3 (2.5f, 0, 9.5f))),
+      };
       if (m_state.egg_leg == 0)
         m_state.egg_leg = 1;
       input.look_pitch =
@@ -698,34 +734,23 @@ namespace moppe::game {
       // Walk to the nearest mushroom, turning toward it, and pick it
       // once within reach; poisonous ones are left after one try.
       const Walker& walker = s.session.walker ();
-      const Vec3 feet = position_value (walker.position ());
-      const auto target = s.mushrooms.nearest (
-        position (feet), 60.0f * u::m, m_state.forage_refused);
+      const position_t feet = walker.position ();
+      const auto target =
+        s.mushrooms.nearest (feet, 60.0f * u::m, m_state.forage_refused);
       if (target) {
-        Vec3 toward =
-          position_value (s.mushrooms.base_near (*target, position (feet))) -
-          feet;
-        toward[1] = 0.0f;
-        const meters_t distance = length (toward) * u::m;
-        const Vec3 heading = direction_value (walker.heading ());
-        const Vec3 left (heading[2], 0.0f, -heading[0]);
-        const magnitude_t leftward =
-          dot (toward, left) * u::m / std::max (distance, 1e-3f * u::m);
-        const magnitude_t ahead_of =
-          dot (toward, heading) * u::m / std::max (distance, 1e-3f * u::m);
+        const position_t base = s.mushrooms.base_near (*target, feet);
         // Look yaw turns to the right.
-        input.look_yaw = turn_within (
-          turn_toward (leftward, ahead_of), 2.5f * u::rad / u::s, interval);
+        const SteerReading reading = steer_toward (
+          walker, base, 2.5f * u::rad / u::s, interval, input.look_yaw);
         input.look_pitch =
           turn_within (-0.6f * u::rad - s.session.logic ().m_look_pitch,
                        1.0f * u::rad / u::s,
                        interval);
         const bool reachable =
-          s.mushrooms.within_reach (position (feet),
-                                    unit_direction (heading)) == target;
-        const control_signal_t pace = 0.3f + 0.3f / u::m * distance;
+          s.mushrooms.within_reach (feet, walker.heading ()) == target;
+        const control_signal_t pace = 0.3f + 0.3f / u::m * reading.distance;
         input.drive =
-          !reachable && ahead_of > 0.7f ? std::min (ahead, pace) : still;
+          !reachable && reading.ahead > 0.7f ? std::min (ahead, pace) : still;
         const seconds_t beat = fmod (t, 0.9f * u::s);
         if (reachable && beat < interval + 1e-4f * u::s) {
           input.use = true;
@@ -751,17 +776,17 @@ namespace moppe::game {
       // a look round further that steps the feet round, and a quick
       // spin twice round that they step after; then a walk with a
       // sharp look aside, and a run swung round in an arc.
-      const auto during = [t] (float from, float to) {
-        return t >= from * u::s && t < to * u::s;
+      const auto during = [t] (seconds_t from, seconds_t to) {
+        return t >= from && t < to;
       };
-      input.drive = during (12.0f, 20.0f) ? ahead : still;
-      input.run = during (16.0f, 20.0f);
-      input.look_yaw = (during (1.0f, 3.0f)     ? 0.5f
-                        : during (4.5f, 5.5f)   ? 1.6f
-                        : during (7.5f, 8.5f)   ? -4.0f * PI
-                        : during (13.5f, 13.8f) ? -5.2f
-                        : during (17.0f, 19.5f) ? 1.3f
-                                                : 0.0f) *
+      input.drive = during (12.0f * u::s, 20.0f * u::s) ? ahead : still;
+      input.run = during (16.0f * u::s, 20.0f * u::s);
+      input.look_yaw = (during (1.0f * u::s, 3.0f * u::s)     ? 0.5f
+                        : during (4.5f * u::s, 5.5f * u::s)   ? 1.6f
+                        : during (7.5f * u::s, 8.5f * u::s)   ? -4.0f * PI
+                        : during (13.5f * u::s, 13.8f * u::s) ? -5.2f
+                        : during (17.0f * u::s, 19.5f * u::s) ? 1.3f
+                                                              : 0.0f) *
                        u::rad / u::s * interval;
       return input;
     } else {
