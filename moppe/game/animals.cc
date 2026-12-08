@@ -9,7 +9,7 @@
 
 namespace moppe::game {
   namespace {
-    constexpr float animals_tau = 6.28318531f;
+    constexpr radians_t animals_tau = 6.28318531f * u::rad;
 
     constexpr std::array<SpeciesTraits, species_count> species_traits = { {
       { .name = "horse",
@@ -85,18 +85,21 @@ namespace moppe::game {
       return h;
     }
 
-    float animals_unit (std::uint32_t a, std::uint32_t b) {
+    proportion_t animals_unit (std::uint32_t a, std::uint32_t b) {
       return static_cast<float> (animals_hash (a, b) >> 8) *
-             (1.0f / 16777216.0f);
+             (1.0f / 16777216.0f) * proportion[one];
     }
 
-    float smooth01 (float a, float b, float x) {
-      const float t = std::clamp ((x - a) / (b - a), 0.0f, 1.0f);
-      return t * t * (3.0f - 2.0f * t);
+    proportion_t smooth01 (proportion_t a, proportion_t b, proportion_t x) {
+      const float t =
+        std::clamp (((x - a) / (b - a)).numerical_value_in (one), 0.0f, 1.0f);
+      return t * t * (3.0f - 2.0f * t) * proportion[one];
     }
 
-    float smooth01 (meters_t a, meters_t b, meters_t x) {
-      return smooth01 (meters_value (a), meters_value (b), meters_value (x));
+    proportion_t smooth01 (meters_t a, meters_t b, meters_t x) {
+      const float t =
+        std::clamp (((x - a) / (b - a)).numerical_value_in (one), 0.0f, 1.0f);
+      return t * t * (3.0f - 2.0f * t) * proportion[one];
     }
 
     // A place moved by a displacement.
@@ -128,17 +131,23 @@ namespace moppe::game {
     }
 
     direction_t forward_of (heading_t heading) {
-      const float h = heading.numerical_value_in (u::rad);
-      return unit_direction (Vec3 (std::sin (h), 0.0f, std::cos (h)));
+      return unit_direction (
+        Vec3 (libm::sin (heading), 0.0f, libm::cos (heading)));
+    }
+
+    direction_t right_of (const direction_t& forward) {
+      return unit_direction (Vec3 (
+        direction_value (forward)[2], 0.0f, -direction_value (forward)[0]));
     }
 
     plan_direction_t plan_forward_of (heading_t heading) {
-      const float h = heading.numerical_value_in (u::rad);
-      return plan_unit_direction (Vec2 (std::sin (h), std::cos (h)));
+      return plan_unit_direction (
+        Vec2 (libm::sin (heading), libm::cos (heading)));
     }
 
     radians_t angle_between (heading_t a, heading_t b) {
-      return std::remainder ((b - a).numerical_value_in (u::rad), animals_tau) *
+      return std::remainder ((b - a).numerical_value_in (u::rad),
+                             radians_value (animals_tau)) *
              u::rad;
     }
 
@@ -146,17 +155,15 @@ namespace moppe::game {
     quantity<terrain::terrain_slope[one], float>
     steepness (const AnimalGround& g, const plan_position_t& at) {
       const meters_t e = 2.0f * u::m;
-      const Vec2& p = plan_value (at);
-      const float x = p.x (), z = p.z (), run = meters_value (e);
+      const plan_displacement_t ex = plan_displacement (e, 0.0f * u::m);
+      const plan_displacement_t ez = plan_displacement (0.0f * u::m, e);
       const terrain::ElevationChange dx =
-        g.ground (plan_position (x + run, z)) -
-        g.ground (plan_position (x - run, z));
+        g.ground (at + ex) - g.ground (at - ex);
       const terrain::ElevationChange dz =
-        g.ground (plan_position (x, z + run)) -
-        g.ground (plan_position (x, z - run));
+        g.ground (at + ez) - g.ground (at - ez);
       return std::hypot (dx.numerical_value_in (u::m),
                          dz.numerical_value_in (u::m)) /
-             (2.0f * run) * terrain::terrain_slope[one];
+             meters_value (2.0f * e) * terrain::terrain_slope[one];
     }
 
     // Whether an animal can stand at a point.
@@ -181,23 +188,24 @@ namespace moppe::game {
         break;
       case Species::moose:
         // Browse in young and open forest, by the mires.
-        base =
-          smooth01 (0.2f, 0.45f, p.forest.numerical_value_in (one)) *
-          (1.0f -
-           0.3f * smooth01 (0.8f, 1.0f, p.forest.numerical_value_in (one))) *
-          (0.6f +
-           0.4f * smooth01 (0.0f, 0.3f, p.bog.numerical_value_in (one))) *
-          (whole - p.fell);
+        base = smooth01 (0.2f * whole, 0.45f * whole, p.forest)
+                 .numerical_value_in (one) *
+               (1.0f - 0.3f * smooth01 (0.8f * whole, whole, p.forest)
+                                .numerical_value_in (one)) *
+               (0.6f + 0.4f * smooth01 (0.0f * whole, 0.3f * whole, p.bog)
+                                .numerical_value_in (one)) *
+               (whole - p.fell);
         break;
       case Species::roe_deer:
         // The edges: half in the open, half under the trees.
         base = quantity_cast<proportion> (
-          smooth01 (0.05f, 0.3f, p.forest.numerical_value_in (one)) *
-          (1.0f - smooth01 (0.55f, 0.8f, p.forest.numerical_value_in (one))) *
+          smooth01 (0.05f * whole, 0.3f * whole, p.forest) *
+          (whole - smooth01 (0.55f * whole, 0.8f * whole, p.forest)) *
           (whole - 0.8f * p.fell) * (whole - 0.6f * p.bog));
         break;
       case Species::reindeer:
-        base = smooth01 (0.25f, 0.6f, p.fell.numerical_value_in (one)) *
+        base = smooth01 (0.25f * whole, 0.6f * whole, p.fell)
+                 .numerical_value_in (one) *
                (whole - p.forest);
         break;
       }
@@ -206,23 +214,21 @@ namespace moppe::game {
 
     // Brought into the world's one copy, in each lane that wraps.
     plan_position_t wrap_into (plan_position_t at, const AnimalGround& g) {
-      Vec2& p = plan_value (at);
-      const Vec2& n = plan_value (g.period);
-      if (n.x () > 0.0f)
-        p[0] = terrain::wrap_coordinate (p.x (), n.x ());
-      if (n.z () > 0.0f)
-        p[1] = terrain::wrap_coordinate (p.z (), n.z ());
-      return at;
+      meters_t x = x_of (at);
+      meters_t z = z_of (at);
+      const meters_t nx = x_of (g.period);
+      const meters_t nz = z_of (g.period);
+      if (nx > 0.0f * u::m)
+        x =
+          terrain::wrap_coordinate (meters_value (x), meters_value (nx)) * u::m;
+      if (nz > 0.0f * u::m)
+        z =
+          terrain::wrap_coordinate (meters_value (z), meters_value (nz)) * u::m;
+      return plan_position (x, z);
     }
 
     position_t wrap_into (position_t at, const AnimalGround& g) {
-      Vec3& p = position_value (at);
-      const Vec2& n = plan_value (g.period);
-      if (n.x () > 0.0f)
-        p[0] = terrain::wrap_coordinate (p[0], n.x ());
-      if (n.z () > 0.0f)
-        p[2] = terrain::wrap_coordinate (p[2], n.z ());
-      return at;
+      return at_height (wrap_into (plan (at), g), y_of (at));
     }
 
     // Set down on the ground under it.
@@ -242,14 +248,16 @@ namespace moppe::game {
       int placed = 0;
       for (int tries = 0; placed < count && tries < count * 12; ++tries) {
         const std::uint32_t h = animals_hash (seed, tries + 1);
-        const radians_t angle = animals_tau * animals_unit (h, 1) * u::rad;
-        const meters_t r = t.length *
-                           (0.8f + 3.5f * std::sqrt (animals_unit (h, 2))) *
-                           (1.0f + 0.25f * count);
-        const float turn = radians_value (angle), rv = meters_value (r);
+        const radians_t angle =
+          animals_tau * animals_unit (h, 1).numerical_value_in (one);
+        const meters_t r =
+          t.length *
+          (0.8f +
+           3.5f * std::sqrt (animals_unit (h, 2).numerical_value_in (one))) *
+          (1.0f + 0.25f * count);
         const plan_position_t at =
-          wrap_into (home + plan_displacement (Vec2 (std::cos (turn) * rv,
-                                                     std::sin (turn) * rv)),
+          wrap_into (home + plan_displacement (r * libm::cos (angle),
+                                               r * libm::sin (angle)),
                      g);
         if (!footing (g, at) || g.pasture (at).road > 0.05f * proportion[one])
           continue;
@@ -267,9 +275,11 @@ namespace moppe::game {
         a.seed = animals_hash (h, 3);
         a.herd = herd;
         a.position = on_ground (at, g);
-        a.heading = animals_tau * animals_unit (h, 4) * u::rad;
+        a.heading = quantity_cast<heading> (
+          animals_tau * animals_unit (h, 4).numerical_value_in (one));
         a.doing = Animal::Doing::grazing;
-        a.left = (4.0f + 20.0f * animals_unit (h, 5)) * u::s;
+        a.left =
+          (4.0f + 20.0f * animals_unit (h, 5).numerical_value_in (one)) * u::s;
         a.head = 1.0f * head_carriage[one];
         a.goal = moppe::plan (a.position);
         plan.animals.push_back (a);
@@ -297,8 +307,8 @@ namespace moppe::game {
       plan.herds.push_back ({ .species = stall.species,
                               .home = stall.at,
                               .range = 1.0f * u::m + stall.half_along });
-      const Vec3 along = direction_value (forward_of (stall.heading));
-      const Vec3 across (along[2], 0.0f, -along[0]);
+      const direction_t along_dir = forward_of (stall.heading);
+      const direction_t across_dir = right_of (along_dir);
       for (int n = 0; n < stall.count; ++n) {
         const std::uint32_t h = animals_hash (
           seed ^ 0xba5eu, static_cast<std::uint32_t> (k * 16 + n));
@@ -316,17 +326,22 @@ namespace moppe::game {
         a.heading = stall.heading;
         if (!a.tied) {
           // Spread through the pen, each its own way.
-          const float u = (n + 0.5f) / stall.count;
-          a.position =
-            position (position_value (stall.at) +
-                      along * ((2.0f * animals_unit (h, 1) - 1.0f) * 0.6f *
-                               meters_value (stall.half_along)) +
-                      across * ((2.0f * u - 1.0f) * 0.7f *
-                                meters_value (stall.half_across)));
-          a.heading = animals_tau * animals_unit (h, 2) * u::rad;
+          const proportion_t u = (n + 0.5f) / stall.count * proportion[one];
+          a.position = offset (
+            stall.at,
+            along (
+              along_dir,
+              (2.0f * animals_unit (h, 1).numerical_value_in (one) - 1.0f) *
+                0.6f * stall.half_along) +
+              along (across_dir,
+                     (2.0f * u.numerical_value_in (one) - 1.0f) * 0.7f *
+                       stall.half_across));
+          a.heading = quantity_cast<heading> (
+            animals_tau * animals_unit (h, 2).numerical_value_in (one));
         }
         a.doing = Animal::Doing::grazing;
-        a.left = (3.0f + 12.0f * animals_unit (h, 3)) * u::s;
+        a.left =
+          (3.0f + 12.0f * animals_unit (h, 3).numerical_value_in (one)) * u::s;
         a.head = 1.0f * head_carriage[one];
         a.goal = moppe::plan (a.position);
         plan.animals.push_back (a);
@@ -389,37 +404,38 @@ namespace moppe::game {
         const std::uint32_t h =
           animals_hash (seed ^ 0x5f0cu, static_cast<std::uint32_t> (f * 8 + k));
         plan_position_t best = moppe::plan (fold.at);
-        float best_score = -1.0f;
+        scale_factor_t best_score = -1.0f * scale_factor[one];
         for (int i = 0; i < 160; ++i) {
           const radians_t angle =
-            animals_tau * animals_unit (h, 2 * i) * u::rad;
+            animals_tau * animals_unit (h, 2 * i).numerical_value_in (one);
           const meters_t r =
             25.0f * u::m +
-            (reach - 25.0f * u::m) * std::sqrt (animals_unit (h, 2 * i + 1));
-          const float turn = radians_value (angle), rv = meters_value (r);
-          const plan_position_t at =
-            wrap_into (moppe::plan (fold.at) +
-                         plan_displacement (
-                           Vec2 (std::cos (turn) * rv, std::sin (turn) * rv)),
-                       g);
+            (reach - 25.0f * u::m) *
+              std::sqrt (animals_unit (h, 2 * i + 1).numerical_value_in (one));
+          const plan_position_t at = wrap_into (
+            moppe::plan (fold.at) +
+              plan_displacement (r * libm::cos (angle), r * libm::sin (angle)),
+            g);
           if (!footing (g, at))
             continue;
           const Pasture p = g.pasture (at);
           if (p.road > 0.05f * proportion[one])
             continue;
-          float score =
+          scale_factor_t score =
             (liking (stock[k].species, p) * (1.0f - 0.4f * r / reach))
-              .numerical_value_in (one);
+              .numerical_value_in (one) *
+            scale_factor[one];
           // Each kind keeps a little apart from the others.
           for (const plan_position_t& other : taken)
             score *= smooth01 (
-              20.0f * u::m, 60.0f * u::m, flat_distance (at, other, g));
+                       20.0f * u::m, 60.0f * u::m, flat_distance (at, other, g))
+                       .numerical_value_in (one);
           if (score > best_score) {
             best_score = score;
             best = at;
           }
         }
-        if (best_score <= 0.02f)
+        if (best_score <= 0.02f * scale_factor[one])
           continue;
         taken.push_back (best);
         add_herd (stock[k].species,
@@ -452,7 +468,7 @@ namespace moppe::game {
       Species species;
       plan_position_t at;
       // Its liking for the spot times the ground's height there.
-      float score;
+      meters_t score;
       std::uint32_t seed;
     };
     std::vector<Candidate> fell;
@@ -465,9 +481,9 @@ namespace moppe::game {
         proportion_t best_score = 0.0f * proportion[one];
         plan_position_t best {};
         for (int s = 0; s < 6; ++s) {
-          const plan_position_t at =
-            plan_position ((i + animals_unit (h, 10 + 2 * s)) * cell,
-                           (j + animals_unit (h, 11 + 2 * s)) * cell);
+          const plan_position_t at = plan_position (
+            (i + animals_unit (h, 10 + 2 * s).numerical_value_in (one)) * cell,
+            (j + animals_unit (h, 11 + 2 * s).numerical_value_in (one)) * cell);
           if (!footing (g, at))
             continue;
           const Pasture p = g.pasture (at);
@@ -491,23 +507,25 @@ namespace moppe::game {
             { species,
               best,
               best_score.numerical_value_in (one) *
-                terrain::surface_elevation_value (g.ground (best)),
+                terrain::surface_elevation_value (g.ground (best)) * u::m,
               animals_hash (h, 3) });
           continue;
         }
         const proportion_t near =
-          (1.0f - smooth01 (500.0f * u::m,
-                            1600.0f * u::m,
-                            flat_distance (best, moppe::plan (trailhead), g))) *
-          proportion[one];
+          1.0f * proportion[one] -
+          smooth01 (500.0f * u::m,
+                    1600.0f * u::m,
+                    flat_distance (best, moppe::plan (trailhead), g));
         const probability_t odds =
           0.14f * (1.0f + 4.0f * near.numerical_value_in (one)) *
           best_score.numerical_value_in (one) * probability[one];
-        if (animals_unit (h, 1) * probability[one] >= odds)
+        if (animals_unit (h, 1).numerical_value_in (one) * probability[one] >=
+            odds)
           continue;
-        const float u = animals_unit (h, 2);
-        const int count =
-          species == Species::moose ? 1 + int (u * 2.0f) : 1 + int (u * 3.0f);
+        const proportion_t u = animals_unit (h, 2);
+        const int count = species == Species::moose
+                            ? 1 + int (u.numerical_value_in (one) * 2.0f)
+                            : 1 + int (u.numerical_value_in (one) * 3.0f);
         add_herd (species,
                   best,
                   (species == Species::moose ? 350.0f : 220.0f) * u::m,
@@ -529,7 +547,8 @@ namespace moppe::game {
       add_herd (Species::reindeer,
                 c.at,
                 450.0f * u::m,
-                5 + static_cast<int> (animals_unit (c.seed, 2) * 6.0f),
+                5 + static_cast<int> (
+                      animals_unit (c.seed, 2).numerical_value_in (one) * 6.0f),
                 c.seed);
     }
 
@@ -550,13 +569,16 @@ namespace moppe::game {
     m_random.resize (m_plan.animals.size ());
     for (std::size_t i = 0; i < m_random.size (); ++i)
       m_random[i] = m_plan.animals[i].seed | 1u;
+    m_herd_middles.resize (m_plan.herds.size ());
+    m_herd_members.resize (m_plan.herds.size ());
   }
 
-  float Animals::rand (std::uint32_t& state) const {
+  proportion_t Animals::rand (std::uint32_t& state) const {
     state ^= state << 13;
     state ^= state >> 17;
     state ^= state << 5;
-    return static_cast<float> (state >> 8) * (1.0f / 16777216.0f);
+    return static_cast<float> (state >> 8) * (1.0f / 16777216.0f) *
+           proportion[one];
   }
 
   // Grass ahead: of a few spots a short walk on, roughly the way it
@@ -568,11 +590,14 @@ namespace moppe::game {
     const SpeciesTraits& t = traits (a.species);
     std::uint32_t& r = m_random[&a - m_plan.animals.data ()];
     const meters_t far = (t.stock ? 14.0f : 30.0f) * u::m;
-    float best_score = -1e9f;
+    scale_factor_t best_score = -1e9f * scale_factor[one];
     plan_position_t best = plan (a.position);
     for (int k = 0; k < 10; ++k) {
-      const radians_t turn = (rand (r) + rand (r) - 1.0f) * 2.2f * u::rad;
-      const meters_t distance = t.length * 2.0f + far * rand (r);
+      const radians_t turn = (rand (r).numerical_value_in (one) +
+                              rand (r).numerical_value_in (one) - 1.0f) *
+                             2.2f * u::rad;
+      const meters_t distance =
+        t.length * 2.0f + far * rand (r).numerical_value_in (one);
       const heading_t heading = a.heading + turn;
       const plan_position_t at = wrap_into (
         plan (a.position) + along (plan_forward_of (heading), distance), g);
@@ -582,17 +607,24 @@ namespace moppe::game {
       if (!footing (g, at) || !g.dry (mid))
         continue;
       const Pasture p = g.pasture (at);
-      float score = liking (a.species, p).numerical_value_in (one);
+      scale_factor_t score =
+        liking (a.species, p).numerical_value_in (one) * scale_factor[one];
       // Animals may cross a road on the way to fresh grass, but never pick
       // the carriageway or its shoulder as a place to stand and graze.
-      score -= 4.0f * p.road.numerical_value_in (one);
+      score -= 4.0f * p.road.numerical_value_in (one) * scale_factor[one];
       const meters_t from_home = flat_distance (at, plan (herd.home), g);
       const meters_t range = herd.range;
-      score -= 2.0f * smooth01 (0.7f * range, range, from_home);
+      score -=
+        2.0f *
+        smooth01 (0.7f * range, range, from_home).numerical_value_in (one) *
+        scale_factor[one];
       const meters_t from_mates = flat_distance (at, plan (mates), g);
       const meters_t length = t.length;
-      score -= 0.8f * smooth01 (length * 4.0f, length * 12.0f, from_mates);
-      score += 0.15f * rand (r);
+      score -= 0.8f *
+               smooth01 (length * 4.0f, length * 12.0f, from_mates)
+                 .numerical_value_in (one) *
+               scale_factor[one];
+      score += 0.15f * rand (r).numerical_value_in (one) * scale_factor[one];
       if (score > best_score) {
         best_score = score;
         best = at;
@@ -616,10 +648,12 @@ namespace moppe::game {
     // then further round to either side, preferring off-road ground.
     std::optional<plan_position_t> fallback;
     for (int k = 0; k < 9; ++k) {
-      const radians_t swing = ((k % 2 ? 1.0f : -1.0f) * 0.35f * ((k + 1) / 2) +
-                               0.3f * (rand (r) - 0.5f)) *
-                              u::rad;
-      const meters_t distance = t.flight * (0.7f + 0.6f * rand (r));
+      const radians_t swing =
+        ((k % 2 ? 1.0f : -1.0f) * 0.35f * ((k + 1) / 2) +
+         0.3f * (rand (r).numerical_value_in (one) - 0.5f)) *
+        u::rad;
+      const meters_t distance =
+        t.flight * (0.7f + 0.6f * rand (r).numerical_value_in (one));
       const plan_position_t at = wrap_into (
         plan (a.position) + along (plan_forward_of (base + swing), distance),
         g);
@@ -655,36 +689,38 @@ namespace moppe::game {
                               const Presence* nearest,
                               meters_t nearest_distance,
                               seconds_t dt) {
-    // The head, the look, and the heading turn by rates per second.
-    const float h = seconds_value (dt);
     const SpeciesTraits& t = traits (a.species);
     std::uint32_t& r = m_random[&a - m_plan.animals.data ()];
     using Doing = Animal::Doing;
-    const Vec3 along = direction_value (forward_of (a.pen_heading));
-    const Vec3 across (along[2], 0.0f, -along[0]);
+    const direction_t along_dir = forward_of (a.pen_heading);
+    const direction_t across_dir = right_of (along_dir);
     // Someone coming close is looked at, and for a while after.
     const bool watched = nearest && nearest_distance < 6.0f * u::m;
-    if (watched && a.doing != Doing::alert && rand (r) < h * 0.8f) {
+    if (watched && a.doing != Doing::alert &&
+        rand (r).numerical_value_in (one) < seconds_value (dt) * 0.8f) {
       a.doing = Doing::alert;
-      a.left = (2.0f + 4.0f * rand (r)) * u::s;
+      a.left = (2.0f + 4.0f * rand (r).numerical_value_in (one)) * u::s;
     }
     if (a.left < seconds_t {}) {
-      const float u = rand (r);
-      if (!a.tied && u < 0.35f) {
+      const proportion_t u = rand (r);
+      if (!a.tied && u < 0.35f * proportion[one]) {
         // A few steps to another corner of the pen.
-        a.goal = plan (position (position_value (a.pen) +
-                                 along * ((2.0f * rand (r) - 1.0f) * 0.8f *
-                                          meters_value (a.pen_along)) +
-                                 across * ((2.0f * rand (r) - 1.0f) * 0.8f *
-                                           meters_value (a.pen_across))));
+        a.goal = plan (
+          offset (a.pen,
+                  along (along_dir,
+                         (2.0f * rand (r).numerical_value_in (one) - 1.0f) *
+                           0.8f * a.pen_along) +
+                    along (across_dir,
+                           (2.0f * rand (r).numerical_value_in (one) - 1.0f) *
+                             0.8f * a.pen_across)));
         a.doing = Doing::walking;
         a.left = 12.0f * u::s;
-      } else if (u < 0.75f) {
+      } else if (u < 0.75f * proportion[one]) {
         a.doing = Doing::grazing;
-        a.left = (6.0f + 18.0f * rand (r)) * u::s;
+        a.left = (6.0f + 18.0f * rand (r).numerical_value_in (one)) * u::s;
       } else {
         a.doing = Doing::standing;
-        a.left = (3.0f + 6.0f * rand (r)) * u::s;
+        a.left = (3.0f + 6.0f * rand (r).numerical_value_in (one)) * u::s;
       }
     }
     head_carriage_t head = 0.0f * head_carriage[one];
@@ -720,7 +756,7 @@ namespace moppe::game {
       const plan_displacement_t to = wrapped (plan (a.position), a.goal, g);
       if (flat_length (to) < 0.3f * u::m) {
         a.doing = Doing::grazing;
-        a.left = (5.0f + 12.0f * rand (r)) * u::s;
+        a.left = (5.0f + 12.0f * rand (r).numerical_value_in (one)) * u::s;
       } else {
         face = heading_of (to);
         speed = t.walk;
@@ -734,7 +770,8 @@ namespace moppe::game {
       a.speed = {};
     } else {
       const radians_t off = angle_between (a.heading, face);
-      a.heading += std::clamp (off, -1.0f * h * u::rad, 1.0f * h * u::rad);
+      a.heading += std::clamp<radians_t> (
+        off, -1.0f * (u::rad / u::s) * dt, 1.0f * (u::rad / u::s) * dt);
       speed *= std::clamp (1.4f - std::abs (radians_value (off)), 0.1f, 1.0f);
       a.speed += std::clamp<speed_t> (speed - a.speed,
                                       -2.0f * u::m / pow<2> (u::s) * dt,
@@ -742,17 +779,17 @@ namespace moppe::game {
       position_t next = offset (
         a.position, moppe::along (forward_of (a.heading), a.speed * dt));
       // Within the pen's walls, its body's half length in from them.
-      const Vec3 rel = position_value (next) - position_value (a.pen);
-      const meters_t x =
-        std::clamp (dot (rel, along) * u::m,
-                    -std::max (a.pen_along - 0.4f * u::m, meters_t {}),
-                    std::max (a.pen_along - 0.4f * u::m, meters_t {}));
-      const meters_t z =
-        std::clamp (dot (rel, across) * u::m,
-                    -std::max (a.pen_across - 0.35f * u::m, meters_t {}),
-                    std::max (a.pen_across - 0.35f * u::m, meters_t {}));
-      next = position (position_value (a.pen) + along * meters_value (x) +
-                       across * meters_value (z));
+      const displacement_t rel =
+        quantity_cast<isq::displacement> (next - a.pen);
+      const meters_t x = std::clamp<meters_t> (
+        quantity_cast<isq::length> (dot (rel, along_dir)),
+        -std::max (a.pen_along - 0.4f * u::m, meters_t {}),
+        std::max (a.pen_along - 0.4f * u::m, meters_t {}));
+      const meters_t z = std::clamp<meters_t> (
+        quantity_cast<isq::length> (dot (rel, across_dir)),
+        -std::max (a.pen_across - 0.35f * u::m, meters_t {}),
+        std::max (a.pen_across - 0.35f * u::m, meters_t {}));
+      next = offset (a.pen, along (along_dir, x) + along (across_dir, z));
       // Penmates keep their room.
       for (const Animal& other : m_plan.animals)
         if (&other != &a && other.herd == a.herd) {
@@ -760,20 +797,25 @@ namespace moppe::game {
             wrapped (plan (other.position), plan (next), g);
           const meters_t l = flat_length (d);
           if (l < 0.75f * u::m && l > 1e-3f * u::m)
-            next = position (
-              position_value (next) +
-              lift (plan_value (d)) *
-                ((0.75f * u::m - l) / l * 0.3f).numerical_value_in (one));
+            next = offset (
+              next,
+              displacement (
+                lift (plan_value (d)) *
+                ((0.75f * u::m - l) / l * 0.3f).numerical_value_in (one)));
         }
-      a.gait += length (position_value (next) - position_value (a.position)) /
-                meters_value (t.stride) * isq::rotation[one];
+      a.gait +=
+        (quantity_cast<isq::displacement> (next - a.position).magnitude () /
+         t.stride)
+          .numerical_value_in (one) *
+        isq::rotation[one];
       a.position = next;
     }
     a.head += std::clamp (head - a.head,
-                          -1.4f * h * head_carriage[one],
-                          1.0f * h * head_carriage[one]);
-    a.look +=
-      std::clamp (a.look_goal - a.look, -1.2f * h * u::rad, 1.2f * h * u::rad);
+                          -1.4f * seconds_value (dt) * head_carriage[one],
+                          1.0f * seconds_value (dt) * head_carriage[one]);
+    a.look += std::clamp<radians_t> (a.look_goal - a.look,
+                                     -1.2f * (u::rad / u::s) * dt,
+                                     1.2f * (u::rad / u::s) * dt);
     a.position = on_ground (plan (a.position), g);
     a.gait = fmod (a.gait, 1024.0f * isq::rotation[one]);
   }
@@ -785,21 +827,23 @@ namespace moppe::game {
                       seconds_t dt) {
     if (dt <= seconds_t {})
       return;
-    // The head, the look, and the heading turn by rates per second.
-    const float h = seconds_value (dt);
     std::vector<Animal>& all = m_plan.animals;
-    // The herds' middles, for keeping together.
-    std::vector<position_t> middles (m_plan.herds.size ());
-    std::vector<int> members (m_plan.herds.size (), 0);
+    // The herds' middles, for keeping together (reused across frames).
+    if (m_herd_middles.size () != m_plan.herds.size ()) {
+      m_herd_middles.resize (m_plan.herds.size ());
+      m_herd_members.resize (m_plan.herds.size ());
+    }
+    std::fill (m_herd_members.begin (), m_herd_members.end (), 0);
     for (const Animal& a : all) {
-      position_t& m = middles[a.herd];
-      const int n = members[a.herd]++;
+      position_t& m = m_herd_middles[a.herd];
+      const int n = m_herd_members[a.herd]++;
       if (n == 0)
         m = a.position;
       else
-        m = position (position_value (m) + lift (plan_value (wrapped (
-                                             plan (m), plan (a.position), g))) *
-                                             (1.0f / (n + 1)));
+        m = offset (m,
+                    displacement (lift (plan_value (
+                                    wrapped (plan (m), plan (a.position), g))) *
+                                  (1.0f / (n + 1))));
     }
 
     for (std::size_t i = 0; i < all.size (); ++i) {
@@ -810,8 +854,10 @@ namespace moppe::game {
       const Herd& herd = m_plan.herds[a.herd];
       std::uint32_t& r = m_random[i];
       a.left -= dt;
-      a.fright = std::max (0.0f * proportion[one],
-                           a.fright - h / 25.0f * proportion[one]);
+      a.fright =
+        std::max (0.0f * proportion[one],
+                  a.fright - (dt / (25.0f * u::s)).numerical_value_in (one) *
+                               proportion[one]);
       if (a.indoors) {
         const Presence* nearest = nullptr;
         meters_t nearest_distance = 1e9f * u::m;
@@ -832,9 +878,8 @@ namespace moppe::game {
       const Presence* nearest = nullptr;
       magnitude_t nearest_ratio = 1e9f * one;
       for (const Presence& p : presences) {
-        const speed_t speed = std::hypot (velocity_value (p.velocity)[0],
-                                          velocity_value (p.velocity)[2]) *
-                              u::m / u::s;
+        const speed_t speed =
+          libm::hypot (x_of (p.velocity), z_of (p.velocity));
         const meters_t wary =
           t.wary * (1.0f + 0.5f * a.fright.numerical_value_in (one)) *
           (p.machine ? 2.2f : 1.0f) *
@@ -853,12 +898,11 @@ namespace moppe::game {
           wrapped (plan (nearest->position), plan (a.position), g);
         const meters_t d = flat_length (off);
         if (d < room) {
-          const Vec3 out =
-            d > 1e-3f * u::m
-              ? lift (plan_value (off)) * (1.0f / meters_value (d))
-              : direction_value (forward_of (a.heading));
-          a.position = position (position_value (a.position) +
-                                 out * meters_value (room - d));
+          const direction_t out = d > 1e-3f * u::m
+                                    ? unit_direction (lift (plan_value (off)) *
+                                                      (1.0f / meters_value (d)))
+                                    : forward_of (a.heading);
+          a.position = offset (a.position, along (out, room - d));
           if (a.doing != Animal::Doing::fleeing)
             startle (a, nearest->position, g);
         }
@@ -880,7 +924,7 @@ namespace moppe::game {
         } else if (a.doing != Animal::Doing::alert) {
           a.doing = Animal::Doing::alert;
           a.threat = nearest->position;
-          a.left = (1.2f + 1.8f * rand (r)) * u::s;
+          a.left = (1.2f + 1.8f * rand (r).numerical_value_in (one)) * u::s;
         }
       }
       if (nearest && a.doing == Animal::Doing::alert)
@@ -895,34 +939,34 @@ namespace moppe::game {
       switch (a.doing) {
       case Doing::grazing:
         if (on_road) {
-          choose (a, herd, g, middles[a.herd]);
+          choose (a, herd, g, m_herd_middles[a.herd]);
           a.doing = Doing::walking;
           a.left = 40.0f * u::s;
         } else if (a.left < seconds_t {}) {
-          const float u = rand (r);
-          if (u < 0.55f) {
-            choose (a, herd, g, middles[a.herd]);
+          const proportion_t u = rand (r);
+          if (u < 0.55f * proportion[one]) {
+            choose (a, herd, g, m_herd_middles[a.herd]);
             a.doing = Doing::walking;
             a.left = 40.0f * u::s;
-          } else if (u < 0.85f) {
+          } else if (u < 0.85f * proportion[one]) {
             a.doing = Doing::standing;
-            a.left = (3.0f + 7.0f * rand (r)) * u::s;
+            a.left = (3.0f + 7.0f * rand (r).numerical_value_in (one)) * u::s;
           } else {
-            a.left = (6.0f + 12.0f * rand (r)) * u::s;
+            a.left = (6.0f + 12.0f * rand (r).numerical_value_in (one)) * u::s;
           }
         }
         break;
       case Doing::standing:
         if (on_road) {
-          choose (a, herd, g, middles[a.herd]);
+          choose (a, herd, g, m_herd_middles[a.herd]);
           a.doing = Doing::walking;
           a.left = 40.0f * u::s;
         } else if (a.left < seconds_t {}) {
-          if (rand (r) < 0.6f) {
+          if (rand (r) < 0.6f * proportion[one]) {
             a.doing = Doing::grazing;
-            a.left = (8.0f + 22.0f * rand (r)) * u::s;
+            a.left = (8.0f + 22.0f * rand (r).numerical_value_in (one)) * u::s;
           } else {
-            choose (a, herd, g, middles[a.herd]);
+            choose (a, herd, g, m_herd_middles[a.herd]);
             a.doing = Doing::walking;
             a.left = 40.0f * u::s;
           }
@@ -931,25 +975,25 @@ namespace moppe::game {
       case Doing::walking:
         if (there || a.left < seconds_t {}) {
           if (on_road) {
-            choose (a, herd, g, middles[a.herd]);
+            choose (a, herd, g, m_herd_middles[a.herd]);
             a.left = 40.0f * u::s;
           } else {
             a.doing = Doing::grazing;
-            a.left = (8.0f + 22.0f * rand (r)) * u::s;
+            a.left = (8.0f + 22.0f * rand (r).numerical_value_in (one)) * u::s;
           }
         }
         break;
       case Doing::alert:
         if (a.left < seconds_t {} && (!nearest || nearest_ratio > 1.0f * one)) {
           a.doing = Doing::standing;
-          a.left = (2.0f + 4.0f * rand (r)) * u::s;
+          a.left = (2.0f + 4.0f * rand (r).numerical_value_in (one)) * u::s;
         }
         break;
       case Doing::fleeing:
         if (there || a.left < seconds_t {}) {
           // Stopped, it looks back at what it ran from.
           a.doing = Doing::standing;
-          a.left = (4.0f + 6.0f * rand (r)) * u::s;
+          a.left = (4.0f + 6.0f * rand (r).numerical_value_in (one)) * u::s;
         }
         break;
       }
@@ -1018,7 +1062,8 @@ namespace moppe::game {
           t.stock && a.fright < 0.5f * proportion[one] ? t.walk * 1.6f : t.run;
         // Slowing as it draws away.
         speed *=
-          0.4f + 0.6f * smooth01 (0.0f, 8.0f, meters_value (flat_length (to)));
+          0.4f + 0.6f * smooth01 (0.0f * u::m, 8.0f * u::m, flat_length (to))
+                          .numerical_value_in (one);
         turn_rate = 3.0f * u::rad / u::s;
         head = 0.0f * head_carriage[one];
         break;
@@ -1034,10 +1079,11 @@ namespace moppe::game {
       a.speed +=
         std::clamp<speed_t> (speed - a.speed, -accel * dt * 1.5f, accel * dt);
       a.head += std::clamp (head - a.head,
-                            -1.6f * h * head_carriage[one],
-                            1.2f * h * head_carriage[one]);
-      a.look += std::clamp (
-        a.look_goal - a.look, -1.5f * h * u::rad, 1.5f * h * u::rad);
+                            -1.6f * seconds_value (dt) * head_carriage[one],
+                            1.2f * seconds_value (dt) * head_carriage[one]);
+      a.look += std::clamp<radians_t> (a.look_goal - a.look,
+                                       -1.5f * (u::rad / u::s) * dt,
+                                       1.5f * (u::rad / u::s) * dt);
 
       if (a.speed > 1e-3f * u::m / u::s) {
         position_t next =
@@ -1052,10 +1098,10 @@ namespace moppe::game {
           const meters_t l = flat_length (d);
           const meters_t room = 0.8f * t.length;
           if (l < room && l > 1e-3f * u::m)
-            next =
-              position (position_value (next) +
-                        lift (plan_value (d)) *
-                          ((room - l) / l * 0.5f).numerical_value_in (one));
+            next = offset (
+              next,
+              displacement (lift (plan_value (d)) *
+                            ((room - l) / l * 0.5f).numerical_value_in (one)));
         }
         if (g.clear)
           next = g.clear (next, 0.3f * t.length);

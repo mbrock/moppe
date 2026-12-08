@@ -223,10 +223,12 @@ namespace moppe::game {
                        const Presence* nearest,
                        meters_t nearest_distance,
                        seconds_t dt);
-    float rand (std::uint32_t& state) const;
+    proportion_t rand (std::uint32_t& state) const;
 
     AnimalPlan m_plan;
     std::vector<std::uint32_t> m_random;
+    std::vector<position_t> m_herd_middles;
+    std::vector<int> m_herd_members;
   };
 }
 
