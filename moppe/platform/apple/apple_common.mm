@@ -109,12 +109,13 @@ namespace moppe {
     }
 
     void say (const std::string& phrase) {
+      NSString* text = [NSString stringWithUTF8String:phrase.c_str ()];
+      if (!text)
+        return;
       // One long-lived synthesizer: a local would deallocate before
       // it finishes speaking.
       static AVSpeechSynthesizer* synth = [[AVSpeechSynthesizer alloc] init];
-      AVSpeechUtterance* u = [AVSpeechUtterance
-        speechUtteranceWithString:[NSString
-                                    stringWithUTF8String:phrase.c_str ()]];
+      AVSpeechUtterance* u = [AVSpeechUtterance speechUtteranceWithString:text];
       [synth speakUtterance:u];
     }
 

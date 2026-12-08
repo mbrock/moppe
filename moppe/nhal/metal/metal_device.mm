@@ -38,7 +38,9 @@ namespace moppe::nhal {
     constexpr NSUInteger max_timestamps = 128;
 
     std::string describe (NSError* error) {
-      return error ? error.localizedDescription.UTF8String : "unknown error";
+      const char* message =
+        error ? error.localizedDescription.UTF8String : nullptr;
+      return message ? message : "unknown error";
     }
 
     MTLPixelFormat pixel_format (Format format) {
@@ -412,12 +414,13 @@ namespace moppe::nhal {
       }
 
       void destroy (Buffer buffer) override {
-        m_retired_allocations.retire (m_serial, m_buffers.take (buffer).buffer);
+        if (id<MTLBuffer> b = m_buffers.take (buffer).buffer)
+          m_retired_allocations.retire (m_serial, b);
       }
 
       void destroy (Texture texture) override {
-        m_retired_allocations.retire (m_serial,
-                                      m_textures.take (texture).texture);
+        if (id<MTLTexture> t = m_textures.take (texture).texture)
+          m_retired_allocations.retire (m_serial, t);
       }
 
       void destroy (Pipeline pipeline) override {
@@ -858,11 +861,15 @@ namespace moppe::nhal {
       }
 
       void set_viewport (float x, float y, float width, float height) override {
-        [m_encoder setViewport:MTLViewport { x, y, width, height, 0, 1 }];
-        [m_encoder setScissorRect:MTLScissorRect { NSUInteger (x),
-                                                   NSUInteger (y),
-                                                   NSUInteger (width),
-                                                   NSUInteger (height) }];
+        const float sx = std::max (0.0f, x);
+        const float sy = std::max (0.0f, y);
+        const float sw = std::max (0.0f, width);
+        const float sh = std::max (0.0f, height);
+        [m_encoder setViewport:MTLViewport { x, y, sw, sh, 0, 1 }];
+        [m_encoder setScissorRect:MTLScissorRect { NSUInteger (sx),
+                                                   NSUInteger (sy),
+                                                   NSUInteger (sw),
+                                                   NSUInteger (sh) }];
       }
 
       void draw (std::uint32_t vertex_count,
@@ -1065,6 +1072,11 @@ namespace moppe::nhal {
 
       void encode_capture () {
         id<MTLTexture> texture = m_drawable.texture;
+        if (!texture) {
+          m_capture_region = {};
+          m_capture_request = nullptr;
+          return;
+        }
         const std::uint32_t tex_w = static_cast<std::uint32_t> (texture.width);
         const std::uint32_t tex_h = static_cast<std::uint32_t> (texture.height);
         std::uint32_t x = std::min (m_capture_region.x, tex_w);
@@ -1194,15 +1206,28 @@ namespace moppe::nhal {
           });
         m_retired_objects.collect (completed, [] (id) {});
         resolve_timings (completed);
+        std::vector<PendingCapture> ready;
         for (auto it = m_captures.begin (); it != m_captures.end ();) {
           if (it->serial > completed) {
             ++it;
             continue;
           }
-          it->done (it->capture);
-          [m_residency removeAllocation:it->buffer];
-          m_residency_dirty = true;
+          ready.push_back (std::move (*it));
           it = m_captures.erase (it);
+        }
+        for (PendingCapture& item : ready) {
+          struct ReleaseResidency {
+            id<MTLResidencySet> residency;
+            id<MTLBuffer> buffer;
+            bool& dirty;
+            ~ReleaseResidency () {
+              if (buffer) {
+                [residency removeAllocation:buffer];
+                dirty = true;
+              }
+            }
+          } guard { m_residency, item.buffer, m_residency_dirty };
+          item.done (item.capture);
         }
         commit_residency ();
       }
