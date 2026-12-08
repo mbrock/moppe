@@ -434,6 +434,8 @@ namespace moppe::game {
       first.picks.clear ();
       first.felled.clear ();
       first.wildfires.clear ();
+      first.chat_seq = 0;
+      first.chat_text.clear ();
       transmit (encode (first));
 
       CompanionSnapshot second = snapshot;
@@ -450,8 +452,6 @@ namespace moppe::game {
       snapshot.sequence = state.sequence++;
       snapshot.fleet_mask = part_c;
       snapshot.customization.reset ();
-      snapshot.chat_seq = 0;
-      snapshot.chat_text.clear ();
       transmit (encode (snapshot));
     } else {
       snapshot.sequence = state.sequence++;

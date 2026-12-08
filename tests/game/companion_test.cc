@@ -1895,3 +1895,25 @@ MOPPE_TEST (blend_interpolates_all_special_vehicle_equipment) {
   MOPPE_CHECK_NEAR (
     radians_value (mid.equip.nasa_shuttle.elevon_pitch), 0.1f, 1e-4f);
 }
+
+MOPPE_TEST (full_fleet_split_sync_preserves_chat_for_newcomer) {
+  MemoryHub hub;
+  constexpr std::uint32_t world = 0x55443322u;
+  auto sender = CompanionLink::attach (
+    hub.join ("10.0.0.1:27960"), [&hub] () { return hub.now (); }, 101);
+  auto receiver = CompanionLink::attach (
+    hub.join ("10.0.0.2:27960"), [&hub] () { return hub.now (); }, 202);
+  sender->set_world (world);
+  receiver->set_world (world);
+
+  CompanionSnapshot sent = companion_test_walker (12.0f, 1.0);
+  sent.chat_seq = 7;
+  sent.chat_text = "hej fran berget";
+  sender->send (sent, hub.now ());
+
+  std::vector<CompanionSnapshot> arrived;
+  receiver->receive (arrived);
+  MOPPE_CHECK (arrived.size () == 1);
+  MOPPE_CHECK (arrived[0].chat_seq == 7);
+  MOPPE_CHECK (arrived[0].chat_text == "hej fran berget");
+}
