@@ -96,4 +96,23 @@ MOPPE_TEST (trunk_field_guards_degenerate_trunks_and_queries) {
     !field
        .cast_down (position (Vec3 (5.0f, 5.0f, 0.0f)), 0.2f * u::m, 0.0f * u::m)
        .hit);
+  const meters_t nan_m = std::numeric_limits<float>::quiet_NaN () * u::m;
+  MOPPE_CHECK (!field
+                  .collide (position (Vec3 (5.0f, 1.0f, 0.0f)),
+                            position (Vec3 (5.0f, 2.0f, 0.0f)),
+                            nan_m)
+                  .hit);
+  MOPPE_CHECK (!field.cast_down (nan_pos, 0.2f * u::m, 5.0f * u::m).hit);
+  MOPPE_CHECK (
+    !field.cast_down (position (Vec3 (5.0f, 5.0f, 0.0f)), 0.2f * u::m, nan_m)
+       .hit);
+  MOPPE_CHECK_NEAR (field
+                      .cast_mover (nan_pos,
+                                   displacement (Vec3 (0, 0.5f, 0)),
+                                   displacement (Vec3 (0, 1.5f, 0)),
+                                   0.3f * u::m,
+                                   displacement (Vec3 (1, 0, 0)))
+                      .numerical_value_in (one),
+                    1.0f,
+                    1e-6f);
 }

@@ -76,9 +76,16 @@ namespace moppe::mov {
     // Moves `v` toward `target` by at most `amount`.
     velocity_t
     approach (const velocity_t& v, const velocity_t& target, speed_t amount) {
+      if (!std::isfinite (velocity_value (target)[0]) ||
+          !std::isfinite (velocity_value (target)[1]) ||
+          !std::isfinite (velocity_value (target)[2]) ||
+          !std::isfinite (speed_value (amount)) ||
+          !(amount >= 0.0f * (u::m / u::s)))
+        return v;
       const velocity_t gap = target - v;
       const speed_t distance = gap.magnitude ();
-      if (distance <= amount || distance <= 0.0f * (u::m / u::s))
+      if (!std::isfinite (speed_value (distance)) || distance <= amount ||
+          distance <= 0.0f * (u::m / u::s))
         return target;
       return v + gap * (amount / distance);
     }
@@ -87,13 +94,19 @@ namespace moppe::mov {
 
   void Character::spawn (position_t feet) {
     m_state = State {};
-    m_state.position = feet;
+    if (std::isfinite (position_value (feet)[0]) &&
+        std::isfinite (position_value (feet)[1]) &&
+        std::isfinite (position_value (feet)[2]))
+      m_state.position = feet;
     m_state.velocity = moppe::velocity (Vec3 ());
   }
 
   void Character::spawn (position_t feet, velocity_t velocity) {
     spawn (feet);
-    m_state.velocity = velocity;
+    if (std::isfinite (velocity_value (velocity)[0]) &&
+        std::isfinite (velocity_value (velocity)[1]) &&
+        std::isfinite (velocity_value (velocity)[2]))
+      m_state.velocity = velocity;
     m_state.grounded = false;
   }
 
@@ -243,14 +256,20 @@ namespace moppe::mov {
     s.step_offset =
       quantity_cast<isq::length> (s.step_offset * decay (step_ease, dt));
 
-    velocity_t wish = horizontal (intent.wish_velocity);
+    const velocity_t safe_wish =
+      std::isfinite (velocity_value (intent.wish_velocity)[0]) &&
+          std::isfinite (velocity_value (intent.wish_velocity)[1]) &&
+          std::isfinite (velocity_value (intent.wish_velocity)[2])
+        ? intent.wish_velocity
+        : moppe::velocity (Vec3 ());
+    velocity_t wish = horizontal (safe_wish);
     if (intent.swimming) {
       // The water carries the body in all three axes. Keep the same
       // sweep and support probe below, including contact with the bed.
       s.grounded = false;
       s.jump_buffer = s.coyote = s.airborne_time = 0.0f * u::s;
       s.step_offset = 0.0f * u::m;
-      v = approach (v, intent.wish_velocity, 9.0f * u::m / pow<2> (u::s) * dt);
+      v = approach (v, safe_wish, 9.0f * u::m / pow<2> (u::s) * dt);
     } else if (s.grounded) {
       // Climbing costs pace: up a slope at the walkable limit a body makes
       // a little over half its level speed.

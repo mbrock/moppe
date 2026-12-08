@@ -65,6 +65,8 @@ namespace moppe::mov {
   }
 
   float ground_height (const map::SurfaceGeometry& surface, float x, float z) {
+    if (!std::isfinite (x) || !std::isfinite (z))
+      return 0.0f;
     const plan_position_t at = moppe::plan_position (x, z);
     const terrain::SurfaceElevation field = base_elevation (surface, at);
     terrain::SurfaceElevation h =
@@ -78,6 +80,8 @@ namespace moppe::mov {
   }
 
   Vec3 ground_normal (const map::SurfaceGeometry& surface, float x, float z) {
+    if (!std::isfinite (x) || !std::isfinite (z))
+      return Vec3 (0, 1, 0);
     const position_t at = moppe::position (Vec3 (x, 0, z));
     const plan_position_t pt = plan (at);
     if (&surface == ice_surface && the_ice) {
@@ -249,6 +253,13 @@ namespace moppe::mov {
     obstacle.filter.categoryBits = m_params.obstacle_bit;
     obstacle.filter.maskBits = m_params.obstacle_mask;
     for (const Trunk& trunk : nearby) {
+      if (!(trunk.radius > 0.0f * u::m) ||
+          !std::isfinite (meters_value (trunk.radius)) ||
+          !std::isfinite (meters_value (trunk.height)) ||
+          !std::isfinite (position_value (trunk.root)[0]) ||
+          !std::isfinite (position_value (trunk.root)[1]) ||
+          !std::isfinite (position_value (trunk.root)[2]))
+        continue;
       b3Capsule capsule;
       capsule.center1 = to_b3 (position_value (trunk.point (trunk.radius)));
       capsule.center2 = to_b3 (position_value (trunk.point (trunk.height)));

@@ -308,4 +308,40 @@ MOPPE_TEST (pogo_and_vehicles_guard_nan_dt_controls_and_wheel_bounds) {
   MOPPE_CHECK (tractor.wheel_drop (99) == 0.0f * u::m);
   MOPPE_CHECK (tractor.trailer_wheel_drop (-1) == 0.0f * u::m);
   MOPPE_CHECK (tractor.trailer_wheel_drop (99) == 0.0f * u::m);
+
+  mov::Parachute chute (surface);
+  chute.deploy (position (Vec3 (100, 60, 100)),
+                velocity (Vec3 (0, -4, 4)),
+                unit_direction (Vec3 (0, 0, 1)));
+  chute.set_turn (nan * control_signal[one]);
+  chute.set_speed_control (nan * control_signal[one]);
+  chute.update (pogo_test_step, nan * u::m);
+  MOPPE_CHECK (std::isfinite (position_value (chute.position ())[0]) &&
+               std::isfinite (position_value (chute.position ())[1]) &&
+               std::isfinite (position_value (chute.position ())[2]));
+
+  mov::Character ch;
+  ch.spawn (position (Vec3 (100, 10, 100)));
+  mov::CharacterIntent swim_nan;
+  swim_nan.swimming = true;
+  swim_nan.wish_velocity = velocity (Vec3 (nan, 0.0f, 0.0f));
+  ch.step (pogo_test_step, swim_nan, surface, nullptr);
+  MOPPE_CHECK (std::isfinite (position_value (ch.position ())[0]) &&
+               std::isfinite (velocity_value (ch.velocity ())[0]));
+
+  mov::Vehicle bike (position (Vec3 (100, 10, 100)),
+                     0.0f * u::deg,
+                     surface,
+                     1200.0f * u::N,
+                     8000.0f * u::W,
+                     160.0f * u::kg);
+  bike.set_boost (nan * proportion[one], nan * control_signal[one]);
+  bike.set_skid (nan * control_signal[one]);
+  bike.set_wheelie (nan * control_signal[one]);
+  bike.set_yaw (nan * u::deg);
+  bike.set_heading (Vec3 (nan, 0.0f, 1.0f));
+  bike.update (pogo_test_step);
+  MOPPE_CHECK (std::isfinite (position_value (bike.position ())[0]) &&
+               std::isfinite (position_value (bike.position ())[1]) &&
+               std::isfinite (position_value (bike.position ())[2]));
 }

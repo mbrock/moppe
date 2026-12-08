@@ -8,6 +8,7 @@
 #include <moppe/mov/trunk_field.hh>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 namespace moppe {
@@ -72,7 +73,8 @@ namespace moppe {
       // The throttle is a normalized control signal in [-1, 1] that
       // commands the engine's force capability.
       void set_thrust (control_signal_t thrust) {
-        m_thrust = thrust;
+        if (std::isfinite (thrust.numerical_value_in (one)))
+          m_thrust = thrust;
       }
 
       control_signal_t thrust () const {
@@ -80,22 +82,29 @@ namespace moppe {
       }
 
       void set_yaw (degrees_t degrees) {
-        m_yaw_target = degrees;
+        if (std::isfinite (degrees.numerical_value_in (u::deg)))
+          m_yaw_target = degrees;
       }
 
       // Continuous jump jets.  boost is 0..1; drive is -1..1 and tilts
       // the jet backward/vertical/forward to match the driving stick.
       void set_boost (proportion_t boost, control_signal_t drive);
       void replenish_boost (proportion_t amount) {
-        m_boost_charge =
-          std::min (1.0f * proportion[one], m_boost_charge + amount);
+        if (!std::isfinite (amount.numerical_value_in (one)))
+          return;
+        m_boost_charge = std::clamp (m_boost_charge + amount,
+                                     0.0f * proportion[one],
+                                     1.0f * proportion[one]);
       }
 
       // The rear brake stamped on, 0..1: the rear wheel locks and slides,
       // and the handlebar swings the tail round (RigidBikeControls::skid).
       void set_skid (control_signal_t skid) {
-        m_skid = std::clamp (
-          skid, 0.0f * control_signal[one], 1.0f * control_signal[one]);
+        m_skid = std::isfinite (skid.numerical_value_in (one))
+                   ? std::clamp (skid,
+                                 0.0f * control_signal[one],
+                                 1.0f * control_signal[one])
+                   : control_signal_t {};
       }
       // How far the rear tyre is sliding under the locked brake, 0..1.
       proportion_t skid () const {
@@ -104,8 +113,11 @@ namespace moppe {
       // The rider leans back for a wheelie, 0..1
       // (RigidBikeControls::wheelie).
       void set_wheelie (control_signal_t wheelie) {
-        m_wheelie = std::clamp (
-          wheelie, 0.0f * control_signal[one], 1.0f * control_signal[one]);
+        m_wheelie = std::isfinite (wheelie.numerical_value_in (one))
+                      ? std::clamp (wheelie,
+                                    0.0f * control_signal[one],
+                                    1.0f * control_signal[one])
+                      : control_signal_t {};
       }
       // On the back wheel alone.
       bool wheeling () const {
@@ -126,7 +138,8 @@ namespace moppe {
       // Springs the bike up off the ground by `speed` over its next
       // update: a bunny hop. Only a bike on its wheels hops.
       void hop (speed_t speed) {
-        if (grounded ())
+        if (grounded () && std::isfinite (speed_value (speed)) &&
+            speed > 0.0f * (u::m / u::s))
           m_hop = speed;
       }
       // Where a pedalled bike's crank has turned to, radians in [0, 2pi):
@@ -156,7 +169,8 @@ namespace moppe {
       }
 
       void set_water_level (meters_t level) {
-        m_water_level = level;
+        if (std::isfinite (meters_value (level)))
+          m_water_level = level;
       }
 
       void set_trunks (const TrunkField* trunks) {

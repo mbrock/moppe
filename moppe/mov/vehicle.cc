@@ -13,10 +13,8 @@ namespace moppe {
         // at `level`: 0 dry, 1 from 0.6 m, a little over the axles.
         proportion_t
         wading_depth (meters_t height, meters_t level, meters_t ride_height) {
-          return std::clamp (quantity_cast<proportion> (
-                               (level - height + ride_height) / (0.6f * u::m)),
-                             0.0f * proportion[one],
-                             1.0f * proportion[one]);
+          return clamp_proportion (quantity_cast<proportion> (
+            (level - height + ride_height) / (0.6f * u::m)));
         }
 
         constexpr acceleration_component_t boost_acceleration =
@@ -137,6 +135,9 @@ namespace moppe {
     }
 
     void Vehicle::reset (const Vec3& position) {
+      if (!std::isfinite (position[0]) || !std::isfinite (position[1]) ||
+          !std::isfinite (position[2]))
+        return;
       m_boost_input = {};
       m_boost_drive = {};
       m_boost_level = {};
@@ -150,7 +151,8 @@ namespace moppe {
 
     void Vehicle::set_heading (const Vec3& h) {
       Vec3 v (h[0], 0, h[2]);
-      if (length2 (v) <= 0.0001f)
+      if (!std::isfinite (v[0]) || !std::isfinite (v[2]) ||
+          length2 (v) <= 0.0001f)
         return;
       m_rigid->place (m_rigid->reference_position (),
                       normalized (v),
@@ -162,7 +164,7 @@ namespace moppe {
     // burn and is deliberately slower in the air, so feathering the
     // jets cannot produce permanent flight.
     void Vehicle::update_jets (seconds_t dt, bool grounded) {
-      if (dt <= 0.0f * u::s)
+      if (!(dt > 0.0f * u::s) || !std::isfinite (seconds_value (dt)))
         return;
       // The share of a full charge a full burn spends over the step.
       const proportion_t burn =
@@ -316,10 +318,8 @@ namespace moppe {
     }
 
     void Vehicle::set_boost (proportion_t boost, control_signal_t drive) {
-      m_boost_input =
-        std::clamp (boost, 0.0f * proportion[one], 1.0f * proportion[one]);
-      m_boost_drive = std::clamp (
-        drive, -1.0f * control_signal[one], 1.0f * control_signal[one]);
+      m_boost_input = clamp_proportion (boost);
+      m_boost_drive = clamp_control (drive);
     }
   }
 }

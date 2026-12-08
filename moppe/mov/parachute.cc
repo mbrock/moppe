@@ -42,22 +42,32 @@ namespace moppe::mov {
                           velocity_t inherited_velocity,
                           const direction_t& heading) {
     m_state = State {};
-    m_state.position = feet;
-    m_state.velocity = inherited_velocity;
+    if (std::isfinite (position_value (feet)[0]) &&
+        std::isfinite (position_value (feet)[1]) &&
+        std::isfinite (position_value (feet)[2]))
+      m_state.position = feet;
+    if (std::isfinite (velocity_value (inherited_velocity)[0]) &&
+        std::isfinite (velocity_value (inherited_velocity)[1]) &&
+        std::isfinite (velocity_value (inherited_velocity)[2]))
+      m_state.velocity = inherited_velocity;
     const auto horizontal = [] (const Vec3& raw) {
       return Vec3 (raw[0], 0.0f, raw[2]);
     };
     const Vec3 h_raw = horizontal (direction_value (heading));
-    const Vec3 chosen = length2 (h_raw) >= 1e-4f
+    const Vec3 chosen = std::isfinite (h_raw[0]) && std::isfinite (h_raw[2]) &&
+                            length2 (h_raw) >= 1e-4f
                           ? h_raw
-                          : horizontal (velocity_value (inherited_velocity));
-    m_state.heading = unit_direction (
-      length2 (chosen) > 1e-4f ? normalized (chosen) : Vec3 (0, 0, 1));
+                          : horizontal (velocity_value (m_state.velocity));
+    m_state.heading =
+      unit_direction (std::isfinite (chosen[0]) && std::isfinite (chosen[2]) &&
+                          length2 (chosen) > 1e-4f
+                        ? normalized (chosen)
+                        : Vec3 (0, 0, 1));
     m_state.opening = 0.05f * proportion[one];
-    m_state.airspeed = length (velocity_value (inherited_velocity)) *
-                       moppe::airspeed[u::m / u::s];
-    m_state.vertical_speed = speed_value (y_of (inherited_velocity)) *
-                             rate_of_climb_speed[u::m / u::s];
+    m_state.airspeed =
+      length (velocity_value (m_state.velocity)) * moppe::airspeed[u::m / u::s];
+    m_state.vertical_speed =
+      speed_value (y_of (m_state.velocity)) * rate_of_climb_speed[u::m / u::s];
     m_state.landed = false;
   }
 
@@ -117,8 +127,7 @@ namespace moppe::mov {
     s.opening = opened;
 
     // Steer heading smoothly with A/D (stronger once canopy is inflated).
-    const control_signal_t turn = std::clamp (
-      s.turn, -1.0f * control_signal[one], 1.0f * control_signal[one]);
+    const control_signal_t turn = clamp_control (s.turn);
     const radians_t yaw_step = -turn.numerical_value_in (one) * pp::turn_rate *
                                opened.numerical_value_in (one) * dt;
     s.heading = [&] {
@@ -134,8 +143,7 @@ namespace moppe::mov {
     const velocity_t air = air_velocity ();
 
     // Desired air-relative velocity under the inflated canopy.
-    const control_signal_t go = std::clamp (
-      s.speed_control, -1.0f * control_signal[one], 1.0f * control_signal[one]);
+    const control_signal_t go = clamp_control (s.speed_control);
     speed_t want_fwd = pp::cruise_forward;
     speed_t want_sink = pp::cruise_sink;
     if (s.flare) {
@@ -211,7 +219,9 @@ namespace moppe::mov {
                                            meters_value (x_of (s.position)),
                                            meters_value (z_of (s.position))) *
                             u::m;
-    const meters_t floor = std::max (ground, water_level - 1.25f * u::m);
+    const meters_t floor = std::isfinite (meters_value (water_level))
+                             ? std::max (ground, water_level - 1.25f * u::m)
+                             : ground;
     if (y_of (s.position) <= floor) {
       s.position = at_height (plan (s.position), floor);
       s.landed = true;

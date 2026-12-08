@@ -54,9 +54,16 @@ namespace moppe::mov {
 
       velocity_t
       approach (const velocity_t& v, const velocity_t& target, speed_t amount) {
+        if (!std::isfinite (velocity_value (target)[0]) ||
+            !std::isfinite (velocity_value (target)[1]) ||
+            !std::isfinite (velocity_value (target)[2]) ||
+            !std::isfinite (speed_value (amount)) ||
+            !(amount >= 0.0f * (u::m / u::s)))
+          return v;
         const velocity_t gap = target - v;
         const speed_t distance = gap.magnitude ();
-        if (distance <= amount || distance <= 0.0f * (u::m / u::s))
+        if (!std::isfinite (speed_value (distance)) || distance <= amount ||
+            distance <= 0.0f * (u::m / u::s))
           return target;
         return v + gap * (amount / distance);
       }
@@ -68,20 +75,27 @@ namespace moppe::mov {
                     velocity_t inherited) {
     using namespace pogo_parts;
     m_state = State {};
-    m_state.position = feet;
-    m_state.velocity = inherited;
+    if (std::isfinite (position_value (feet)[0]) &&
+        std::isfinite (position_value (feet)[1]) &&
+        std::isfinite (position_value (feet)[2]))
+      m_state.position = feet;
+    if (std::isfinite (velocity_value (inherited)[0]) &&
+        std::isfinite (velocity_value (inherited)[1]) &&
+        std::isfinite (velocity_value (inherited)[2]))
+      m_state.velocity = inherited;
     const Vec3& way = direction_value (heading);
     Vec3 level (way[0], 0.0f, way[2]);
-    if (length2 (level) < 0.01f)
+    if (!std::isfinite (level[0]) || !std::isfinite (level[2]) ||
+        length2 (level) < 0.01f)
       level = Vec3 (0.0f, 0.0f, 1.0f);
     m_state.heading = unit_direction (normalized (level));
     // Start with an eager little pop-up if starting from rest on the ground.
-    if (velocity_value (inherited)[1] < 2.0f) {
+    if (velocity_value (m_state.velocity)[1] < 2.0f) {
       m_state.compressing = true;
       m_state.compress_time = 0.0f * u::s;
       m_state.compress_duration = 0.11f * u::s;
       m_state.stored_launch = idle_hop_speed;
-      m_state.stored_horizontal = horizontal (inherited);
+      m_state.stored_horizontal = horizontal (m_state.velocity);
     }
     m_turn = {};
     m_drive = {};
