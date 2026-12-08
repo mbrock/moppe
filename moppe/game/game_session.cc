@@ -507,7 +507,25 @@ namespace moppe::game {
           .police_car = mov::Car (surface, mov::police_car_rig),
         },
         m_glider (surface), m_parachute (surface),
-        m_camera (18 * u::deg, 6.5f * u::m) {}
+        m_camera (18 * u::deg, 6.5f * u::m) {
+    // Give each default-constructed machine its own non-overlapping stand so a
+    // bare session does not launch stacked vehicles apart on its first step.
+    const direction_t north = unit_direction (Vec3 (0, 0, 1));
+    int slot = 0;
+    for_each_machine (m_fleet, [&] (Machine m, auto& body) {
+      if (m == Machine::bike || m == Machine::mountain_bike ||
+          m == Machine::long_john)
+        return;
+      const meters_t x = static_cast<float> (slot % 5) * 22.0f * u::m;
+      const meters_t z = static_cast<float> (slot / 5) * 22.0f * u::m;
+      ++slot;
+      const position_t spot = at_height (plan_position (x, z), 0.0f * u::m);
+      if constexpr (requires { body.place (spot, north, -1e6f * u::m); })
+        body.place (spot, north, -1e6f * u::m);
+      else if constexpr (requires { body.place (spot, north); })
+        body.place (spot, north);
+    });
+  }
 
   position_t GameSession::subject_position () const {
     switch (m_logic.m_doing.way) {
