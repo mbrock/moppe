@@ -1086,6 +1086,7 @@ namespace moppe::game {
     const meters_t tile_d = depth / static_cast<float> (m_tiles_z);
     if (m_river_tiles.empty ()) {
       constexpr meters_t reach_margin = 36.0f * u::m;
+      const plan_extent_t period = plan_extent (width, depth);
       const auto& reaches = ctx.generated->rivers ().reaches;
       for (std::size_t r = 0; r < reaches.size (); ++r) {
         const auto& pts = reaches[r].alignment.points;
@@ -1094,7 +1095,8 @@ namespace moppe::game {
         const auto rid = static_cast<std::uint32_t> (r);
         for (std::size_t i = 1; i < pts.size (); ++i) {
           const plan_position_t a = pts[i - 1].place;
-          const plan_position_t b = pts[i].place;
+          const plan_position_t b =
+            terrain::nearest_image (pts[i].place, a, period);
           const meters_t x0 = std::min (x_of (a), x_of (b)) - reach_margin;
           const meters_t x1 = std::max (x_of (a), x_of (b)) + reach_margin;
           const meters_t z0 = std::min (z_of (a), z_of (b)) - reach_margin;
@@ -1342,10 +1344,10 @@ namespace moppe::game {
         const auto res = m_resident_tiles.find (key);
         const bool is_fine =
           fine_snap && tile_is_fine (wx, wz, fine_snap.get ());
-        if (!m_physics_tiles.contains (key) ||
-            (res != m_resident_tiles.end () && is_fine &&
-             !res->second.fine_snapped))
-          add_job (wx, wz, false, true, d2);
+        const bool resnap = res != m_resident_tiles.end () && is_fine &&
+                            !res->second.fine_snapped;
+        if (!m_physics_tiles.contains (key) || resnap)
+          add_job (wx, wz, resnap, true, d2);
       }
     }
     if (jobs.empty ())

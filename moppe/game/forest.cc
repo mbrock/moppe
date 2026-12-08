@@ -2113,10 +2113,10 @@ namespace moppe::game {
         const auto res = m_resident_tiles.find (key);
         const bool is_fine =
           fine_snap && tile_is_fine (wx, wz, fine_snap.get ());
-        if (!m_physics_tiles.contains (key) ||
-            (res != m_resident_tiles.end () && is_fine &&
-             !res->second.fine_snapped))
-          add_job (wx, wz, false, true, d2);
+        const bool resnap = res != m_resident_tiles.end () && is_fine &&
+                            !res->second.fine_snapped;
+        if (!m_physics_tiles.contains (key) || resnap)
+          add_job (wx, wz, resnap, true, d2);
       }
     }
 

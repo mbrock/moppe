@@ -122,8 +122,13 @@ namespace moppe::game {
               libm::sin (site.lean_toward) * libm::sin (site.lean))));
       const direction_t across = unit_direction (
         Vec3 (libm::cos (site.yaw), 0.0f, libm::sin (site.yaw)));
+      const auto raw_north = cross (across, up);
+      const direction_t fallback_across = unit_direction (
+        Vec3 (-libm::sin (site.yaw), 0.0f, libm::cos (site.yaw)));
       const direction_t north = unit_direction (
-        normalized (cross (direction_value (across), direction_value (up))));
+        length2 (raw_north.numerical_value_in (one)) > 1e-6f
+          ? normalized (raw_north.numerical_value_in (one))
+          : normalized (cross (fallback_across, up).numerical_value_in (one)));
       const direction_t east =
         unit_direction (cross (direction_value (up), direction_value (north)));
       return { .base = at,
@@ -177,33 +182,43 @@ namespace moppe::game {
         }
         normals[i] = n;
       }
-      const auto point = [&] (std::size_t i, int side) {
-        const radians_t angle =
+      constexpr int max_sides = 24;
+      assert (sides <= max_sides);
+      std::array<radians_t, max_sides + 1> angles {};
+      std::array<direction_t, max_sides + 1> ways {};
+      for (int side = 0; side <= sides; ++side) {
+        angles[side] =
           mushroom_tau * static_cast<float> (side) / static_cast<float> (sides);
-        const direction_t way =
-          frame.east * libm::cos (angle) + frame.north * libm::sin (angle);
-        const meters_t r = quantity_cast<isq::length> (
-          frame.height * profile[i].radius * wobble (i, angle));
+        ways[side] = frame.east * libm::cos (angles[side]) +
+                     frame.north * libm::sin (angles[side]);
+      }
+      std::array<DisplayColor, max_profile> colours {};
+      std::array<std::array<position_t, max_sides + 1>, max_profile> pts {};
+      std::array<std::array<direction_t, max_sides + 1>, max_profile> nrms {};
+      for (std::size_t i = 0; i < count; ++i) {
+        colours[i] = seared (profile[i].colour, frame.cooked);
         const meters_t h =
           quantity_cast<isq::length> (frame.height * profile[i].height);
-        return shift (frame.base, along (way, r) + along (frame.up, h));
-      };
-      const auto normal = [&] (std::size_t i, int side) {
-        const radians_t angle =
-          mushroom_tau * static_cast<float> (side) / static_cast<float> (sides);
-        const direction_t way =
-          frame.east * libm::cos (angle) + frame.north * libm::sin (angle);
-        const Vec3 raw =
-          direction_value (way) * normals[i].radial.numerical_value_in (one) +
-          direction_value (frame.up) *
-            normals[i].axial.numerical_value_in (one);
-        return length2 (raw) > 1e-8f ? unit_direction (normalized (raw))
-                                     : frame.up;
-      };
+        const displacement_t lift = along (frame.up, h);
+        const auto axial_part =
+          frame.up * normals[i].axial.numerical_value_in (one);
+        for (int side = 0; side <= sides; ++side) {
+          const meters_t r = quantity_cast<isq::length> (
+            frame.height * profile[i].radius * wobble (i, angles[side]));
+          pts[i][side] = shift (frame.base, along (ways[side], r) + lift);
+          const auto raw =
+            ways[side] * normals[i].radial.numerical_value_in (one) +
+            axial_part;
+          const auto& raw_v = raw.numerical_value_ref_in (one);
+          nrms[i][side] = length2 (raw_v) > 1e-8f
+                            ? unit_direction (normalized (raw_v))
+                            : frame.up;
+        }
+      }
       const auto emit = [&] (std::size_t i, int side) {
-        list.color (seared (profile[i].colour, frame.cooked));
-        list.normal (normal (i, side));
-        list.vertex (point (i, side));
+        list.color (colours[i]);
+        list.normal (nrms[i][side]);
+        list.vertex (pts[i][side]);
       };
       for (std::size_t i = 0; i + 1 < count; ++i)
         for (int side = 0; side < sides; ++side) {
@@ -888,11 +903,14 @@ namespace moppe::game {
           tile_key (tile_x (terrain::x_of (tp)), tile_z (terrain::z_of (tp)));
         if (const auto tit = m_tiles.find (mkey); tit != m_tiles.end ()) {
           std::erase (tit->second, mid);
-          if (tit->second.empty ())
+          if (tit->second.empty ()) {
             m_tiles.erase (tit);
+            m_meshes.erase (mkey);
+          } else if (const auto mesh = m_meshes.find (mkey);
+                     mesh != m_meshes.end ()) {
+            mesh->second.dirty = true;
+          }
         }
-        if (const auto mesh = m_meshes.find (mkey); mesh != m_meshes.end ())
-          mesh->second.dirty = true;
         m_resident_sites.erase (sit);
       }
     }
@@ -1232,15 +1250,21 @@ namespace moppe::game {
       std::ceil (meters_value (draw_reach) / meters_value (m_tile_z)));
     const meters_t period_x = extent_value (m_plan.period)[0] * u::m;
     const meters_t period_z = extent_value (m_plan.period)[2] * u::m;
-    // How far a tile, by the shortest way round the world, is from the
-    // camera.
-    const auto tile_distance = [&] (int x, int z) {
+    const meters_t half_diag = 0.7072f * std::max (m_tile_x, m_tile_z);
+    const meters_t draw_limit = draw_reach + half_diag;
+    const square_meters_t draw_limit2 = draw_limit * draw_limit;
+    const meters_t keep_limit = keep_reach + half_diag;
+    const square_meters_t keep_limit2 = keep_limit * keep_limit;
+    // Squared distance from the camera to a tile's centre, by the shortest
+    // way round the world.
+    const auto tile_distance2 = [&] (int x, int z) {
       const meters_t cx = (static_cast<float> (x) + 0.5f) * m_tile_x;
       const meters_t cz = (static_cast<float> (z) + 0.5f) * m_tile_z;
-      return libm::hypot (
-               terrain::minimum_image_delta (cx - x_of (eye), period_x),
-               terrain::minimum_image_delta (cz - z_of (eye), period_z)) -
-             0.7072f * std::max (m_tile_x, m_tile_z);
+      const meters_t dx =
+        terrain::minimum_image_delta (cx - x_of (eye), period_x);
+      const meters_t dz =
+        terrain::minimum_image_delta (cz - z_of (eye), period_z);
+      return dx * dx + dz * dz;
     };
 
     // Let go of meshes long out of sight, visiting only cached tiles.
@@ -1248,31 +1272,33 @@ namespace moppe::game {
       const std::uint64_t key = entry.first;
       const int x = static_cast<int> (static_cast<std::uint32_t> (key >> 32));
       const int z = static_cast<int> (static_cast<std::uint32_t> (key));
-      return tile_distance (x, z) > keep_reach;
+      return tile_distance2 (x, z) > keep_limit2;
     });
 
-    render::DrawList list;
+    std::optional<render::DrawList> list;
     for (int dz = -span_z; dz <= span_z; ++dz)
       for (int dx = -span_x; dx <= span_x; ++dx) {
-        if (tile_distance (tx + dx, tz + dz) > draw_reach)
+        if (tile_distance2 (tx + dx, tz + dz) > draw_limit2)
           continue;
         const auto found = m_tiles.find (tile_key (tx + dx, tz + dz));
         if (found == m_tiles.end ())
           continue;
         TileMesh& tile = m_meshes[found->first];
         if (tile.dirty) {
-          list.clear ();
+          if (!list)
+            list.emplace ();
+          list->clear ();
           render::DrawState solid;
           solid.cull = false;
-          list.state (solid);
-          list.lit (true);
-          list.fogged (true);
-          list.begin (render::Prim::Triangles);
+          list->state (solid);
+          list->lit (true);
+          list->fogged (true);
+          list->begin (render::Prim::Triangles);
           for (const std::uint32_t index : found->second)
             if (!is_picked (index))
-              draw_mushroom (list, site (index));
-          list.end ();
-          tile.mesh = list.empty () ? nullptr : renderer.create_mesh (list);
+              draw_mushroom (*list, site (index));
+          list->end ();
+          tile.mesh = list->empty () ? nullptr : renderer.create_mesh (*list);
           tile.dirty = false;
         }
         if (!tile.mesh)
