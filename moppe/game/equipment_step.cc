@@ -628,7 +628,8 @@ namespace moppe::game {
       approach (equip.prop_blur, throttle, 4.0f / u::s, dt);
       const radians_per_second_t spin =
         (equip.prop_blur.numerical_value_in (one) * 34.0f) * (u::rad / u::s);
-      equip.prop_angle += spin * dt;
+      equip.prop_angle =
+        std::fmod (radians_value (equip.prop_angle + spin * dt), PI2) * u::rad;
 
       // Hold E to trail bright white skywriting smoke behind the tail!
       equip.smoke_on = flying && input.use_held;
@@ -693,7 +694,9 @@ namespace moppe::game {
       equip.party_on = driving && input.use_held;
       const radians_per_second_t cone_rate =
         (equip.party_on ? 5.2f : 1.1f) * (u::rad / u::s);
-      equip.cone_spin += cone_rate * dt;
+      equip.cone_spin =
+        std::fmod (radians_value (equip.cone_spin + cone_rate * dt), PI2) *
+        u::rad;
 
       equip.spark_timer = std::max (0.0f * u::s, equip.spark_timer - dt);
       if (equip.party_on && equip.spark_timer <= 0.0f * u::s) {
@@ -736,7 +739,9 @@ namespace moppe::game {
       equip.beam_on = flying && input.use_held;
       const radians_per_second_t rim_rate =
         (equip.beam_on ? 5.5f : (flying ? 2.6f : 0.8f)) * (u::rad / u::s);
-      equip.rim_angle += rim_rate * dt;
+      equip.rim_angle =
+        std::fmod (radians_value (equip.rim_angle + rim_rate * dt), PI2) *
+        u::rad;
       approach (equip.beam_power,
                 (equip.beam_on ? 1.0f : 0.0f) * proportion[one],
                 5.5f / u::s,

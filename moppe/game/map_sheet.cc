@@ -269,6 +269,8 @@ namespace moppe::game {
     // square map span printed at roughly 20 cm width.
     std::string scale_fraction_words (meters_t span) {
       const float raw = meters_value (span) / 0.20f;
+      if (!(raw > 0.0f))
+        return "1 : 1 000";
       constexpr int nice_rf[] = {
         1000,  2500,   5000,   10000,  20000,  25000,
         50000, 100000, 200000, 250000, 500000, 1000000
@@ -294,6 +296,8 @@ namespace moppe::game {
     }
 
     std::string grid_figure_words (int km, int period_km) {
+      if (period_km <= 0)
+        return "0";
       const int wrapped = ((km % period_km) + period_km) % period_km;
       if (period_km >= 10 && wrapped < 10)
         return "0" + std::to_string (wrapped);
@@ -1325,8 +1329,13 @@ namespace moppe::game {
       const points_t half = p.mark->at_depot ? 3.5f * u::pt : symbol_half;
       symbols.push_back ({ p.x - half, p.y - half, p.x + half, p.y + half });
     }
-    if (!font)
+    if (!font) {
+      dl.state (render::DrawState ());
+      dl.lit (true);
+      dl.fogged (true);
+      dl.color (1, 1, 1, 1);
       return;
+    }
 
     // Names. Marks whose symbols run together at this scale share one compact
     // label listing them (capped to keep the terrain clear).
