@@ -123,11 +123,7 @@ namespace moppe::game {
     }
 
     meters_t unwrap_lane (meters_t at, meters_t reference, meters_t size) {
-      while (at - reference > size * 0.5f)
-        at -= size;
-      while (at - reference < -size * 0.5f)
-        at += size;
-      return at;
+      return terrain::nearest_image (at, reference, size);
     }
 
     plan_position_t unwrap_near (const plan_position_t& point,
@@ -497,12 +493,15 @@ namespace moppe::game {
         1, static_cast<int> ((period_z / tile_size).numerical_value_in (one)));
       const auto tile_of = [&] (const plan_position_t& at) {
         const auto lane = [] (meters_t coord, meters_t extent, int tiles) {
+          if (extent <= 0.0f * u::m || !std::isfinite (meters_value (coord)))
+            return 0;
           const meters_t lap =
             coord -
             extent * std::floor ((coord / extent).numerical_value_in (one));
-          return std::min (
-            tiles - 1,
-            static_cast<int> ((lap / extent).numerical_value_in (one) * tiles));
+          return std::clamp (
+            static_cast<int> ((lap / extent).numerical_value_in (one) * tiles),
+            0,
+            tiles - 1);
         };
         return std::pair { lane (x_of (at), period_x, tiles_x),
                            lane (z_of (at), period_z, tiles_z) };
@@ -691,7 +690,8 @@ namespace moppe::game {
       std::vector<meters_t> lift (dense.size ());
       for (std::size_t i = 0; i < dense.size (); ++i) {
         const meters_t ant =
-          dense[i].low_altitude ? 48.0f * u::m : high_anticipation;
+          std::max (1.0f * u::m,
+                    dense[i].low_altitude ? 48.0f * u::m : high_anticipation);
         const meters_t horizon = 3.0f * ant;
         const auto envelope = [ant] (meters_t separation) {
           return std::exp ((-0.5f * separation * separation / (ant * ant))
@@ -2025,11 +2025,14 @@ namespace moppe::game {
                     (period_z / (32.0f * u::m)).numerical_value_in (one)));
       const auto tile = [&] (const plan_position_t& at) {
         const auto lane = [] (meters_t at, meters_t extent, int tiles) {
+          if (extent <= 0.0f * u::m || !std::isfinite (meters_value (at)))
+            return 0;
           const meters_t lap =
             at - extent * std::floor ((at / extent).numerical_value_in (one));
-          return std::min (
-            tiles - 1,
-            static_cast<int> ((lap / extent).numerical_value_in (one) * tiles));
+          return std::clamp (
+            static_cast<int> ((lap / extent).numerical_value_in (one) * tiles),
+            0,
+            tiles - 1);
         };
         return std::pair { lane (x_of (at), period_x, tiles_x),
                            lane (z_of (at), period_z, tiles_z) };
@@ -2179,6 +2182,8 @@ namespace moppe::game {
                .cruise_speed = only.cruise_speed,
                .field_of_view = only.field_of_view };
     }
+    if (!std::isfinite (meters_value (distance)))
+      distance = 0.0f * u::m;
     distance =
       std::clamp (distance, 0.0f * u::m, m_arc_samples.back ().distance);
     const auto right =
@@ -2287,7 +2292,7 @@ namespace moppe::game {
                   minimum_y[i] - flight_height_of (m_arc_samples[i].position));
     }
 
-    const meters_t anticipation = m_style.anticipation;
+    const meters_t anticipation = std::max (1.0f * u::m, m_style.anticipation);
     const meters_t horizon = 3.2f * anticipation;
     const auto envelope = [anticipation] (meters_t separation) {
       return std::exp (
@@ -2369,9 +2374,11 @@ namespace moppe::game {
 
     // 3. Arc-length Gaussian smoothing of look subject, cruise speed, and FOV
     //    so camera aim and speed glide seamlessly across beats.
-    const meters_t subject_sigma = std::min (
-      m_style.subject_smoothing,
-      std::max (12.0f * u::m, m_arc_samples.back ().distance * 0.18f));
+    const meters_t subject_sigma =
+      std::max (1.0f * u::m,
+                std::min (m_style.subject_smoothing,
+                          std::max (12.0f * u::m,
+                                    m_arc_samples.back ().distance * 0.18f)));
     const meters_t subject_horizon = 2.6f * subject_sigma;
     std::vector<position_t> smooth_subject (count);
     for (std::size_t i = 0; i < count; ++i) {
@@ -2581,8 +2588,14 @@ namespace moppe::game {
   void CinematicFlight::tick (seconds_t step,
                               const map::SurfaceGeometry& surface,
                               const CinematicFlightControls& controls) {
-    if (!m_active)
+    if (!m_active || !std::isfinite (seconds_value (step)) ||
+        step <= 0.0f * u::s)
       return;
+    const auto sanitize_control = [] (control_signal_t v) -> control_signal_t {
+      if (!std::isfinite (v.numerical_value_in (one)))
+        return 0.0f * control_signal[one];
+      return std::clamp<control_signal_t> (v, -1.0f * one, 1.0f * one);
+    };
     const seconds_t dt =
       std::clamp (step, 1.0f / 240.0f * u::s, 1.0f / 20.0f * u::s);
     m_elapsed += dt;
@@ -2590,8 +2603,9 @@ namespace moppe::game {
     const meters_t route_end = m_arc_samples.back ().distance;
     const meters_t remaining = route_end - m_route_distance;
     const RouteState before = route_state (m_route_distance);
-    const control_signal_t pace =
-      std::clamp<control_signal_t> (controls.pace, -1.0f * one, 1.0f * one);
+    const control_signal_t pace = sanitize_control (controls.pace);
+    const control_signal_t lateral = sanitize_control (controls.lateral);
+    const control_signal_t lift = sanitize_control (controls.lift);
     // The pace stick, as a gain on the route's cruise.
     const scale_factor_t pace_gain =
       1.0f * scale_factor[one] +
@@ -2634,9 +2648,9 @@ namespace moppe::game {
 
     const direction_t right = right_of (path_forward);
     const displacement_t wanted_offset =
-      along (right, meters_t (controls.lateral * (70.0f * u::m))) +
+      along (right, meters_t (lateral * (70.0f * u::m))) +
       displacement (
-        Vec3 (0, meters_value (meters_t (controls.lift * (55.0f * u::m))), 0));
+        Vec3 (0, meters_value (meters_t (lift * (55.0f * u::m))), 0));
     velocity_t wanted_manual_velocity =
       (wanted_offset - m_manual_offset) * (0.75f / u::s);
     clamp_length (wanted_manual_velocity, 22.0f * u::m / u::s);
@@ -2691,7 +2705,8 @@ namespace moppe::game {
         sin_a > 1e-6f * one
           ? (axis_sin / scalar_value (sin_a)) *
               std::atan2 (scalar_value (sin_a), scalar_value (cos_a))
-          : Vec3 {};
+          : (cos_a < 0.0f * one ? direction_value (right_of (wanted_look)) * PI
+                                : Vec3 {});
       constexpr per_second_t look_omega = 2.6f / u::s;
       const magnitude_t x = look_omega * dt;
       const magnitude_t decay =
@@ -2758,10 +2773,15 @@ namespace moppe::game {
   }
   direction_t CinematicFlight::forward () const {
     Vec3 result = direction_value (m_look_direction);
-    if (length2 (result) < 1e-5f)
-      result = length2 (velocity_value (m_velocity)) > 1e-5f
+    if (!std::isfinite (result[0]) || !std::isfinite (result[1]) ||
+        !std::isfinite (result[2]) || length2 (result) < 1e-5f) {
+      result = (std::isfinite (velocity_value (m_velocity)[0]) &&
+                std::isfinite (velocity_value (m_velocity)[1]) &&
+                std::isfinite (velocity_value (m_velocity)[2]) &&
+                length2 (velocity_value (m_velocity)) > 1e-5f)
                  ? velocity_value (m_velocity)
                  : Vec3 (0, 0, 1);
+    }
     return unit_direction (normalized (result));
   }
 
@@ -2770,9 +2790,11 @@ namespace moppe::game {
     const direction_t right = right_of (look);
     const direction_t level_up = unit_direction (
       normalized (cross (direction_value (right), direction_value (look))));
-    const direction_t up = unit_direction (normalized (
-      direction_value (level_up) * std::cos (radians_value (m_bank)) +
-      direction_value (right) * std::sin (radians_value (m_bank))));
+    const radians_t bank =
+      std::isfinite (radians_value (m_bank)) ? m_bank : 0.0f * u::rad;
+    const direction_t up = unit_direction (
+      normalized (direction_value (level_up) * std::cos (radians_value (bank)) +
+                  direction_value (right) * std::sin (radians_value (bank))));
     return Mat4::look_at (position_value (m_position),
                           position_value (m_position) +
                             direction_value (look) * 100.0f,

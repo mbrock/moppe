@@ -390,3 +390,46 @@ MOPPE_TEST (cinematic_flight_clears_forest_canopy_and_visits_sanctuary) {
   MOPPE_CHECK (!flight.active ());
   MOPPE_CHECK (frames > 60);
 }
+
+MOPPE_TEST (cinematic_flight_guards_nan_step_controls_and_zero_anticipation) {
+  FlightFixture fixture;
+  game::CinematicFlightPlan plan;
+  plan.style.anticipation = 0.0f * u::m;
+  plan.style.subject_smoothing = 0.0f * u::m;
+  plan.waypoints.push_back ({ .position = position (Vec3 (100, 180, 100)),
+                              .subject = position (Vec3 (100, 120, 300)),
+                              .cruise_speed = 40.0f * u::m / u::s,
+                              .field_of_view = 60.0f * u::deg });
+  plan.waypoints.push_back ({ .position = position (Vec3 (100, 180, 500)),
+                              .subject = position (Vec3 (100, 120, 100)),
+                              .cruise_speed = 40.0f * u::m / u::s,
+                              .field_of_view = 60.0f * u::deg });
+
+  game::CinematicFlight flight;
+  flight.start (plan, fixture.surface);
+  MOPPE_CHECK (flight.active ());
+
+  const control_signal_t nan_ctl =
+    std::numeric_limits<float>::quiet_NaN () * control_signal[one];
+  const game::CinematicFlightControls bad { .lateral = nan_ctl,
+                                            .lift = nan_ctl,
+                                            .pace = nan_ctl };
+  flight.tick (
+    seconds (std::numeric_limits<float>::quiet_NaN ()), fixture.surface, bad);
+  flight.tick (seconds (-0.5f), fixture.surface, bad);
+  flight.tick (seconds (1.0f / 60.0f), fixture.surface, bad);
+
+  const position_t pos = flight.position ();
+  const direction_t fwd = flight.forward ();
+  MOPPE_CHECK (std::isfinite (position_value (pos)[0]) &&
+               std::isfinite (position_value (pos)[1]) &&
+               std::isfinite (position_value (pos)[2]));
+  MOPPE_CHECK (std::isfinite (direction_value (fwd)[0]) &&
+               std::isfinite (direction_value (fwd)[1]) &&
+               std::isfinite (direction_value (fwd)[2]));
+  MOPPE_CHECK_NEAR (length (direction_value (fwd)), 1.0f, 1e-4f);
+  const Mat4 view = flight.view_matrix ();
+  for (int r = 0; r < 4; ++r)
+    for (int c = 0; c < 4; ++c)
+      MOPPE_CHECK (std::isfinite (view.at (r, c)));
+}
