@@ -2,6 +2,7 @@
 #include <moppe/gfx/signal.hh>
 
 #include <algorithm>
+#include <cmath>
 
 namespace moppe::game {
   Dust::Dust () = default;
@@ -17,9 +18,14 @@ namespace moppe::game {
     dl.state (draw);
     dl.begin (render::Prim::Triangles);
     for (const Emission& e : m_emissions) {
-      if (!e.style.powder)
+      if (!e.style.powder || !(e.style.lifetime > 0.0f * u::s) ||
+          !std::isfinite (seconds_value (e.style.lifetime)) ||
+          !(e.style.size > 0.0f * u::m) ||
+          !std::isfinite (meters_value (e.style.size)))
         continue;
       const seconds_t age = m_logical_time - e.birth_time;
+      if (!std::isfinite (seconds_value (age)))
+        continue;
       const auto phase = std::clamp (
         (age / (0.9f * e.style.lifetime)).numerical_value_in (one), 0.0f, 1.0f);
       const bool chip = e.style.flake;
@@ -89,6 +95,20 @@ namespace moppe::game {
                    int count,
                    DisplayColor color,
                    const Style& style) {
+    if (!std::isfinite (position_value (pos)[0]) ||
+        !std::isfinite (position_value (pos)[1]) ||
+        !std::isfinite (position_value (pos)[2]) ||
+        !std::isfinite (velocity_value (vel)[0]) ||
+        !std::isfinite (velocity_value (vel)[1]) ||
+        !std::isfinite (velocity_value (vel)[2]) ||
+        !(style.lifetime > 0.0f * u::s) ||
+        !std::isfinite (seconds_value (style.lifetime)) ||
+        !(style.size > 0.0f * u::m) ||
+        !std::isfinite (meters_value (style.size)) ||
+        !std::isfinite (style.spread.numerical_value_in (one)) ||
+        !std::isfinite (style.downward_acceleration.numerical_value_in (
+          u::m / pow<2> (u::s))))
+      return;
     std::size_t live_particles = 0;
     for (const Emission& emission : m_emissions)
       live_particles += emission.particle_count;
@@ -112,10 +132,13 @@ namespace moppe::game {
   }
 
   void Dust::update (seconds_t dt) {
+    if (!std::isfinite (seconds_value (dt)) || dt < 0.0f * u::s)
+      return;
     m_logical_time += dt;
     std::erase_if (m_emissions, [this] (const Emission& emission) {
-      return m_logical_time - emission.birth_time >
-             emission.style.lifetime * 0.9f;
+      return !(emission.style.lifetime > 0.0f * u::s) ||
+             !(m_logical_time - emission.birth_time <=
+               emission.style.lifetime * 0.9f);
     });
   }
 }

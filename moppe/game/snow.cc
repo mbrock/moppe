@@ -26,7 +26,11 @@ namespace moppe::game {
                               direction_t heading,
                               bool contact,
                               proportion_t cover) {
-      if (!contact || cover < 0.42f * proportion[one]) {
+      if (!contact || !(cover >= 0.42f * proportion[one]) ||
+          !std::isfinite (cover.numerical_value_in (one)) ||
+          !std::isfinite (position_value (at)[0]) ||
+          !std::isfinite (position_value (at)[1]) ||
+          !std::isfinite (position_value (at)[2])) {
         trail.last.reset ();
         return meters_t {};
       }
@@ -35,7 +39,8 @@ namespace moppe::game {
       const bool pogo = mode == Doing::pogoing ();
       const auto distance =
         trail.last ? length (plan (at) - plan (*trail.last)) : meters_t {};
-      if (!trail.last || trail.mode != mode || distance > 4.0f * u::m) {
+      if (!trail.last || trail.mode != mode ||
+          !std::isfinite (meters_value (distance)) || distance > 4.0f * u::m) {
         trail.mode = mode;
         trail.last = at;
         trail.heading = heading;
@@ -202,7 +207,12 @@ namespace moppe::game {
 
   SnowPack::Key SnowPack::tile_at (plan_position_t at) {
     const auto index = [] (meters_t x) {
-      return int (std::floor ((x / (tile * spacing)).numerical_value_in (one)));
+      if (!std::isfinite (meters_value (x)))
+        return 0;
+      return int (std::floor (std::clamp (
+        double (meters_value (x)) / (double (tile) * meters_value (spacing)),
+        -1e8,
+        1e8)));
     };
     return { index (x_of (at)), index (z_of (at)) };
   }
@@ -214,8 +224,27 @@ namespace moppe::game {
                         meters_t belt_phase) {
     // Work in metres against texel centres, caching the current tile page so
     // a stamp crossing hundreds of texels hits the map once per touched page.
+    constexpr meters_t max_coord = 1.0e6f * u::m;
+    constexpr meters_t max_radius = 8.0f * u::m;
+    constexpr meters_t max_len = 32.0f * u::m;
+    if (!std::isfinite (meters_value (x_of (from))) ||
+        !std::isfinite (meters_value (z_of (from))) ||
+        !std::isfinite (meters_value (x_of (to))) ||
+        !std::isfinite (meters_value (z_of (to))) ||
+        !std::isfinite (meters_value (radius)) ||
+        !std::isfinite (meters_value (sink)) ||
+        !std::isfinite (meters_value (belt_phase)) ||
+        !(radius >= 0.0f * u::m) || !(radius <= max_radius) ||
+        !(sink > 0.0f * u::m) ||
+        std::abs (meters_value (x_of (from))) > meters_value (max_coord) ||
+        std::abs (meters_value (z_of (from))) > meters_value (max_coord) ||
+        std::abs (meters_value (x_of (to))) > meters_value (max_coord) ||
+        std::abs (meters_value (z_of (to))) > meters_value (max_coord))
+      return;
     const plan_displacement_t delta = to - from;
     const meters_t len = length (delta);
+    if (!std::isfinite (meters_value (len)) || len > max_len)
+      return;
     const plan_direction_t axis = len > 0.0f * u::m
                                     ? direction_of (delta)
                                     : plan_unit_direction (Vec2 (0.0f, 1.0f));
@@ -230,22 +259,17 @@ namespace moppe::game {
     const int min_z = static_cast<int> (
       std::floor (meters_value (std::min (z_of (from), z_of (to)) - reach) *
                   spacing_inv.numerical_value_in (one)));
-    const scale_factor_t max_x =
-      (meters_value (std::max (x_of (from), x_of (to)) + reach) *
-       spacing_inv.numerical_value_in (one)) *
-      scale_factor[one];
-    const scale_factor_t max_z =
-      (meters_value (std::max (z_of (from), z_of (to)) + reach) *
-       spacing_inv.numerical_value_in (one)) *
-      scale_factor[one];
+    const int max_x = static_cast<int> (
+      std::ceil (meters_value (std::max (x_of (from), x_of (to)) + reach) *
+                 spacing_inv.numerical_value_in (one)));
+    const int max_z = static_cast<int> (
+      std::ceil (meters_value (std::max (z_of (from), z_of (to)) + reach) *
+                 spacing_inv.numerical_value_in (one)));
     ++m_revision;
     std::optional<Key> last_key;
     Tile* last_page = nullptr;
-    for (int z = min_z; static_cast<float> (z) < max_z.numerical_value_in (one);
-         ++z)
-      for (int x = min_x;
-           static_cast<float> (x) < max_x.numerical_value_in (one);
-           ++x) {
+    for (int z = min_z; z < max_z; ++z)
+      for (int x = min_x; x < max_x; ++x) {
         const plan_position_t cell =
           plan_position ((static_cast<float> (x) + 0.5f) * spacing,
                          (static_cast<float> (z) + 0.5f) * spacing);

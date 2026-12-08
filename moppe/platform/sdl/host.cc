@@ -267,7 +267,8 @@ moppe_touch_stick (float steer, float drive, int held) {
 // A finger dragged across the view turns it, as the mouse does.
 EMSCRIPTEN_KEEPALIVE void
 moppe_touch_look (float x, float y, float dx, float dy) {
-  if (touched_game)
+  if (touched_game && std::isfinite (x) && std::isfinite (y) &&
+      std::isfinite (dx) && std::isfinite (dy))
     touched_game->pointer_move (moppe::display_points (x),
                                 moppe::display_points (y),
                                 moppe::display_points (dx),
@@ -319,7 +320,8 @@ namespace moppe::platform {
         float drawn = 1.0f;
         if (const char* most = moppe::environment ("MOPPE_PIXELDENSITY"))
           if (const float cap = float (std::atof (most));
-              cap > 0 && density > cap)
+              std::isfinite (cap) && cap > 0 && std::isfinite (density) &&
+              density > cap)
             drawn = cap / density;
         auto device = sdl::create_device (
           m_window,
@@ -411,6 +413,8 @@ namespace moppe::platform {
         const nhal::FrameTiming timing = m_device->next_frame_timing ();
         const FrameStep step = m_frame_clock.select (wall * u::s, timing);
         const double dt = step.elapsed.numerical_value_in (u::s);
+        const double safe_dt =
+          std::isfinite (dt) ? std::clamp (dt, 0.0, 0.05) : 0.0;
         if (step.by_display) {
           ++m_report_displayed;
           if (!m_announced_display) {
@@ -420,9 +424,9 @@ namespace moppe::platform {
                       << std::endl;
           }
         }
-        m_shortest_step = std::min (m_shortest_step, dt);
-        m_longest_step = std::max (m_longest_step, dt);
-        m_game.tick (seconds (float (std::clamp (dt, 0.0, 0.05))));
+        m_shortest_step = std::min (m_shortest_step, safe_dt);
+        m_longest_step = std::max (m_longest_step, safe_dt);
+        m_game.tick (seconds (float (safe_dt)));
         m_game.render (*m_renderer);
         sdl::frame_rendered ();
         if (m_report_fps)
@@ -444,9 +448,12 @@ namespace moppe::platform {
       }
 
       void remember_pointer (float x, float y) {
+        if (!std::isfinite (x) || !std::isfinite (y))
+          return;
         const render::Viewport view = m_renderer->viewport_pixels ();
         const float raw_scale = m_renderer->scale_factor ();
-        const float scale = raw_scale > 0.0f ? raw_scale : 1.0f;
+        const float scale =
+          std::isfinite (raw_scale) && raw_scale > 0.0f ? raw_scale : 1.0f;
         m_pointer_x = display_points (x - float (view.x) / scale);
         m_pointer_y = display_points (y - float (view.y) / scale);
       }
@@ -530,10 +537,12 @@ namespace moppe::platform {
         }
         case SDL_EVENT_MOUSE_MOTION:
           remember_pointer (event.motion.x, event.motion.y);
-          m_game.pointer_move (m_pointer_x,
-                               m_pointer_y,
-                               display_points (event.motion.xrel),
-                               display_points (event.motion.yrel));
+          if (std::isfinite (event.motion.xrel) &&
+              std::isfinite (event.motion.yrel))
+            m_game.pointer_move (m_pointer_x,
+                                 m_pointer_y,
+                                 display_points (event.motion.xrel),
+                                 display_points (event.motion.yrel));
           break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
@@ -555,9 +564,10 @@ namespace moppe::platform {
           break;
         }
         case SDL_EVENT_MOUSE_WHEEL:
-          m_game.pointer_scroll (m_pointer_x,
-                                 m_pointer_y,
-                                 event.wheel.y * wheel_travel[mp_units::one]);
+          if (std::isfinite (event.wheel.y))
+            m_game.pointer_scroll (m_pointer_x,
+                                   m_pointer_y,
+                                   event.wheel.y * wheel_travel[mp_units::one]);
           break;
         case SDL_EVENT_GAMEPAD_ADDED:
           m_pad.added (event.gdevice.which);

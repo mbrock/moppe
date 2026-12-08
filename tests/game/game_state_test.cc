@@ -1542,3 +1542,59 @@ MOPPE_TEST (session_guards_nan_input_dt_and_helmet_camera_gaze) {
                std::isfinite (direction_value (fwd)[2]));
   MOPPE_CHECK_NEAR (length (direction_value (fwd)), 1.0f, 1e-4f);
 }
+
+MOPPE_TEST (dust_and_snow_pack_guard_nan_zero_lifetime_and_huge_spans) {
+  using namespace moppe;
+  const meters_t nan_m = std::numeric_limits<float>::quiet_NaN () * u::m;
+  const seconds_t nan_s = seconds (std::numeric_limits<float>::quiet_NaN ());
+
+  game::Dust dust;
+  game::Dust::Style bad_style;
+  bad_style.lifetime = 0.0f * u::s;
+  dust.emit (
+    position (Vec3 (1, 2, 3)), velocity (Vec3 (0, 1, 0)), 4, {}, bad_style);
+  dust.emit (position (Vec3 (meters_value (nan_m), 2, 3)),
+             velocity (Vec3 (0, 1, 0)),
+             4,
+             {});
+  MOPPE_CHECK (dust.state ().emissions.empty ());
+
+  game::Dust::Style good;
+  good.powder = true;
+  good.lifetime = 1.0f * u::s;
+  dust.emit (position (Vec3 (1, 2, 3)), velocity (Vec3 (0, 1, 0)), 4, {}, good);
+  MOPPE_CHECK (dust.state ().emissions.size () == 1);
+  dust.update (nan_s);
+  dust.update (seconds (-1.0f));
+  MOPPE_CHECK (std::isfinite (seconds_value (dust.state ().logical_time)));
+  MOPPE_CHECK (dust.state ().emissions.size () == 1);
+
+  game::SnowPack snow;
+  const auto bad_key = game::SnowPack::tile_at (plan_position (nan_m, nan_m));
+  MOPPE_CHECK (bad_key[0] == 0 && bad_key[1] == 0);
+  snow.press (plan_position (nan_m, 0.0f * u::m),
+              plan_position (1.0f * u::m, 0.0f * u::m),
+              0.2f * u::m,
+              0.1f * u::m);
+  snow.press (plan_position (0.0f * u::m, 0.0f * u::m),
+              plan_position (1000.0f * u::m, 0.0f * u::m),
+              0.2f * u::m,
+              0.1f * u::m);
+  snow.press (plan_position (0.0f * u::m, 0.0f * u::m),
+              plan_position (1.0f * u::m, 0.0f * u::m),
+              0.2f * u::m,
+              0.0f * u::m);
+  MOPPE_CHECK (snow.revision () == 0);
+
+  game::SnowTrail trail;
+  game::press_snow_tracks (snow,
+                           trail,
+                           game::Doing::on_foot (),
+                           position (Vec3 (meters_value (nan_m), 0.0f, 0.0f)),
+                           unit_direction (Vec3 (0, 0, 1)),
+                           true,
+                           std::numeric_limits<float>::quiet_NaN () *
+                             proportion[one]);
+  MOPPE_CHECK (snow.revision () == 0);
+  MOPPE_CHECK (!trail.last.has_value ());
+}
