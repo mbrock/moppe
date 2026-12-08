@@ -2,6 +2,7 @@
 #include <tests/test.hh>
 
 #include <algorithm>
+#include <limits>
 #include <vector>
 
 using namespace moppe;
@@ -109,4 +110,47 @@ MOPPE_TEST (waymark_groups_part_only_past_a_wider_gap) {
   // Being together with someone else does not count.
   MOPPE_CHECK (grouped (close, { Mark::Bike | Mark::Boat }) ==
                (std::vector<unsigned> { 1, 2 }));
+}
+
+MOPPE_TEST (hud_guards_overlong_waymarks_and_unloaded_draw_paths) {
+  // More than 32 marks must not shift past unsigned width.
+  std::vector<Mark> many;
+  many.reserve (36);
+  for (int i = 0; i < 36; ++i)
+    many.push_back (at (Mark::Bike, static_cast<float> (i) * 100.0f, 0.0f));
+  const auto groups = game::group_waymarks (
+    many,
+    [&] (unsigned group) {
+      const unsigned idx = static_cast<unsigned> (std::countr_zero (group));
+      const points_t x = many[idx].x;
+      return game::HudBox {
+        x - 10.0f * u::pt, -10.0f * u::pt, x + 10.0f * u::pt, 10.0f * u::pt
+      };
+    },
+    {});
+  MOPPE_CHECK (groups.size () == 32u);
+
+  // Drawing before Hud::load() with out-of-range counts and non-finite dt
+  // must stay safe and restore DrawList state.
+  game::Hud hud;
+  hud.set_diagnostics (true);
+  game::HudState st;
+  st.frame_time = std::numeric_limits<float>::quiet_NaN () * u::s;
+  st.heading = -7.5f * moppe::heading[si::radian];
+  st.waymark_count = 99;
+  st.waymarks[0] = at (Mark::Place, 100.0f, 100.0f);
+  st.waymarks[0].name = nullptr;
+  st.button_offer_count = 99;
+  st.prompt_keyed = "Act";
+  st.prompt_unkeyed = nullptr;
+  st.chart.pin_count = 999;
+
+  render::DrawList dl;
+  render::TextList text;
+  hud.draw (dl, text, st, 1280.0f * u::pt, 720.0f * u::pt);
+  hud.draw_cheat_menu (
+    dl, text, 1280.0f * u::pt, 720.0f * u::pt, game::Machine::bike);
+  game::Hud::MultiplayerView mp;
+  hud.draw_multiplayer_menu (dl, text, 1280.0f * u::pt, 720.0f * u::pt, mp);
+  MOPPE_CHECK (text.empty ());
 }

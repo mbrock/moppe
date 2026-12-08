@@ -52,10 +52,10 @@
     "HUD & map": {
       "share": 88.9,
       "files": 10,
-      "typed": 1547,
+      "typed": 1551,
       "raw_float": 183,
       "raw_vector": 10,
-      "escapes": 454
+      "escapes": 458
     },
     "Places & camp": {
       "share": 97.1,
@@ -108,7 +108,7 @@
     "Tests": {
       "share": 53.7,
       "files": 97,
-      "typed": 1237,
+      "typed": 1239,
       "raw_float": 864,
       "raw_vector": 204,
       "escapes": 1747

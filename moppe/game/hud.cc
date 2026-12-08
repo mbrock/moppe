@@ -652,6 +652,10 @@ namespace moppe {
                           ChartPolygon& below,
                           ChartPolygon& above) {
         below.count = above.count = 0;
+        const auto append = [] (ChartPolygon& out, const ChartCorner& c) {
+          if (out.count < static_cast<int> (out.corners.size ()))
+            out.corners[out.count++] = c;
+        };
         const auto key = [&] (const ChartCorner& c) {
           return along_u ? c.u : c.v;
         };
@@ -660,17 +664,17 @@ namespace moppe {
           const ChartCorner& b = whole.corners[(i + 1) % whole.count];
           const float ka = key (a) - seam, kb = key (b) - seam;
           if (ka <= 0.0f)
-            below.corners[below.count++] = a;
+            append (below, a);
           if (ka >= 0.0f)
-            above.corners[above.count++] = a;
+            append (above, a);
           if ((ka < 0.0f && kb > 0.0f) || (ka > 0.0f && kb < 0.0f)) {
             const float t = ka / (ka - kb);
             const ChartCorner cut { a.x + (b.x - a.x) * t,
                                     a.y + (b.y - a.y) * t,
                                     a.u + (b.u - a.u) * t,
                                     a.v + (b.v - a.v) * t };
-            below.corners[below.count++] = cut;
-            above.corners[above.count++] = cut;
+            append (below, cut);
+            append (above, cut);
           }
         }
       }
@@ -678,9 +682,16 @@ namespace moppe {
       // Lays a polygon of the picture down, cut at the sheet's seams so
       // that each piece samples one copy of it: the world repeats, but
       // the HUD's sampler clamps.
-      void chart_polygon (DrawList& dl, const ChartPolygon& polygon) {
+      void
+      chart_polygon (DrawList& dl, const ChartPolygon& polygon, int depth = 0) {
         if (polygon.count < 3)
           return;
+        for (int i = 0; i < polygon.count; ++i) {
+          const ChartCorner& c = polygon.corners[i];
+          if (!std::isfinite (c.x) || !std::isfinite (c.y) ||
+              !std::isfinite (c.u) || !std::isfinite (c.v))
+            return;
+        }
         float low_u = polygon.corners[0].u, high_u = low_u;
         float low_v = polygon.corners[0].v, high_v = low_v;
         for (int i = 1; i < polygon.count; ++i) {
@@ -689,20 +700,22 @@ namespace moppe {
           low_v = std::min (low_v, polygon.corners[i].v);
           high_v = std::max (high_v, polygon.corners[i].v);
         }
-        ChartPolygon below, above;
-        if (std::floor (low_u) + 1.0f < high_u) {
-          split_polygon (
-            polygon, true, std::floor (low_u) + 1.0f, below, above);
-          chart_polygon (dl, below);
-          chart_polygon (dl, above);
-          return;
-        }
-        if (std::floor (low_v) + 1.0f < high_v) {
-          split_polygon (
-            polygon, false, std::floor (low_v) + 1.0f, below, above);
-          chart_polygon (dl, below);
-          chart_polygon (dl, above);
-          return;
+        if (depth < 12) {
+          ChartPolygon below, above;
+          if (std::floor (low_u) + 1.0f < high_u) {
+            split_polygon (
+              polygon, true, std::floor (low_u) + 1.0f, below, above);
+            chart_polygon (dl, below, depth + 1);
+            chart_polygon (dl, above, depth + 1);
+            return;
+          }
+          if (std::floor (low_v) + 1.0f < high_v) {
+            split_polygon (
+              polygon, false, std::floor (low_v) + 1.0f, below, above);
+            chart_polygon (dl, below, depth + 1);
+            chart_polygon (dl, above, depth + 1);
+            return;
+          }
         }
         const float tile_u = std::floor (0.5f * (low_u + high_u));
         const float tile_v = std::floor (0.5f * (low_v + high_v));
@@ -712,6 +725,20 @@ namespace moppe {
             dl.uv (c.u - tile_u, c.v - tile_v);
             dl.vertex (c.x, c.y);
           }
+      }
+
+      degrees_t wrap_heading_degrees (degrees_t angle) {
+        if (!std::isfinite (angle.numerical_value_in (u::deg)))
+          return 0.0f * u::deg;
+        const degrees_t wrapped =
+          angle - 360.0f * u::deg *
+                    std::floor (angle.numerical_value_in (u::deg) / 360.0f);
+        const int whole = (static_cast<int> (std::lround (
+                             wrapped.numerical_value_in (u::deg))) %
+                             360 +
+                           360) %
+                          360;
+        return static_cast<float> (whole) * u::deg;
       }
 
       // A rounded rectangle centred on the origin, wound counterclockwise
@@ -766,7 +793,7 @@ namespace moppe {
           groups.push_back (1u << i);
       const auto who = [&] (unsigned group) {
         std::uint64_t members = 0;
-        for (unsigned i = 0; i < marks.size (); ++i)
+        for (unsigned i = 0; i < marks.size () && i < 32; ++i)
           if (group & (1u << i))
             members |= marks[i].who;
         return members;
@@ -969,7 +996,7 @@ namespace moppe {
                            opacity_t alpha,
                            points_t width,
                            points_t height) const {
-      if (!m_font || alpha <= unseen)
+      if (!m_font || !m_shape || alpha <= unseen)
         return;
       const TextStyle words = prompt_words (alpha);
       draw_keyed (text,
@@ -1009,7 +1036,7 @@ namespace moppe {
                           const std::string& action,
                           const TextStyle& words,
                           opacity_t alpha) const {
-      if (!m_font || alpha <= unseen)
+      if (!m_font || !m_shape || alpha <= unseen)
         return;
       TextStyle cap = words;
       cap.size = (11.5f / 15.0f) * words.size;
@@ -1074,7 +1101,7 @@ namespace moppe {
                   dt);
 
       const opacity_t alpha = ease (m_gauge_alpha);
-      if (alpha <= unseen || !m_font)
+      if (alpha <= unseen || !m_font || !m_shape)
         return;
 
       const points_t r = gauge_radius;
@@ -1384,20 +1411,22 @@ namespace moppe {
                              seconds_t dt,
                              points_t width,
                              points_t height) {
-      if (!m_font)
+      if (!m_font || !m_shape)
         return;
       using Mark = HudState::Waymark;
-      const std::span<const Mark> marks (
-        st.waymarks.data (), static_cast<std::size_t> (st.waymark_count));
+      const int mark_count = std::clamp (
+        st.waymark_count, 0, static_cast<int> (st.waymarks.size ()));
+      const std::span<const Mark> marks (st.waymarks.data (),
+                                         static_cast<std::size_t> (mark_count));
 
       // A distance as the eye wants it: to five metres, or a tenth of a
       // kilometre; and a group's machines as their nearest, or as the
       // span from nearest to furthest where that is wide.
-      static constexpr meters_t kilometre = 1000.0f * u::m;
+      static constexpr meters_t kilometre_cutoff = 997.5f * u::m;
       const auto distance = [] (meters_t metres, bool unit) {
         char words[32];
         const float m = meters_value (metres);
-        if (metres >= kilometre)
+        if (metres >= kilometre_cutoff)
           std::snprintf (
             words, sizeof words, unit ? "%.1f km" : "%.1f", m / 1000.0f);
         else
@@ -1412,7 +1441,7 @@ namespace moppe {
         const std::string last = distance (far, true);
         if (far <= 1.12f * near + 10.0f * u::m || first == last)
           return first;
-        if ((near >= kilometre) == (far >= kilometre))
+        if ((near >= kilometre_cutoff) == (far >= kilometre_cutoff))
           return distance (near, false) + "\u2013" + last;
         return first + " \u2013 " + last;
       };
@@ -1467,7 +1496,7 @@ namespace moppe {
         meters_t near = 1e9f * u::m, far = 0.0f * u::m;
         int members = 0;
         const Mark* first = nullptr;
-        for (unsigned i = 0; i < marks.size (); ++i) {
+        for (unsigned i = 0; i < marks.size () && i < 32; ++i) {
           if (!(group & (1u << i)))
             continue;
           const Mark& mark = marks[i];
@@ -1529,7 +1558,8 @@ namespace moppe {
           h += line;
         for (const Mark* m : a.names) {
           const bool is_peer = (m->who & Mark::CompanionMask) != 0;
-          points_t row_w = m_font->measure (std::string (m->name) + "  " +
+          const char* mark_name = m->name ? m->name : "";
+          points_t row_w = m_font->measure (std::string (mark_name) + "  " +
                                               distance (m->metres, true),
                                             named) *
                            u::pt;
@@ -1590,7 +1620,7 @@ namespace moppe {
           before.push_back (marker.who);
       const auto who = [&] (unsigned group) {
         std::uint64_t members = 0;
-        for (unsigned i = 0; i < marks.size (); ++i)
+        for (unsigned i = 0; i < marks.size () && i < 32; ++i)
           if (group & (1u << i))
             members |= marks[i].who;
         return members;
@@ -1626,7 +1656,7 @@ namespace moppe {
 
       for (const Marker& marker : m_markers) {
         unsigned group = 0;
-        for (unsigned i = 0; i < marks.size (); ++i)
+        for (unsigned i = 0; i < marks.size () && i < 32; ++i)
           if ((marks[i].who & marker.who) && marks[i].alpha > unseen)
             group |= 1u << i;
         if (!group)
@@ -1665,8 +1695,9 @@ namespace moppe {
         points_t y = a.block[1];
         for (const Mark* m : a.names) {
           const bool is_peer = (m->who & Mark::CompanionMask) != 0;
+          const char* mark_name = m->name ? m->name : "";
           const std::string label =
-            std::string (m->name) + "  " + distance (m->metres, true);
+            std::string (mark_name) + "  " + distance (m->metres, true);
           if (is_peer) {
             const points_t text_w = m_font->measure (label, named) * u::pt;
             const points_t ride_w = m->riding ? pitch : 0.0f * u::pt;
@@ -1827,7 +1858,7 @@ namespace moppe {
                         : reach;
       m_last_chart_view.reset ();
       const opacity_t alpha = ease (m_chart_alpha);
-      if (alpha <= unseen || !chart.picture || !m_font)
+      if (alpha <= unseen || !chart.picture || !m_font || !m_shape)
         return;
 
       // The lower left, balancing the gauge; or the upper right where the
@@ -1944,6 +1975,7 @@ namespace moppe {
                              u.numerical_value_in (one),
                              v.numerical_value_in (one) };
       };
+      const ChartCorner center_corner = corner (0.0f * u::pt, 0.0f * u::rad);
       for (int ring = 0; ring < rings; ++ring) {
         const points_t inner = edge * ring / rings;
         const points_t outer_ring = edge * (ring + 1) / rings;
@@ -1952,7 +1984,7 @@ namespace moppe {
           const radians_t a1 = sector_angle (sector + 1);
           ChartPolygon cell;
           if (ring == 0) {
-            cell.corners[cell.count++] = corner (0.0f * u::pt, 0.0f * u::rad);
+            cell.corners[cell.count++] = center_corner;
           } else {
             cell.corners[cell.count++] = corner (inner, a0);
           }
@@ -2071,13 +2103,10 @@ namespace moppe {
       }
 
       // The heading, read off a fixed mark over the bezel.
-      const degrees_t heading =
-        std::fmod (
-          std::atan2 (plan_value (ahead).x (), -plan_value (ahead).z ()) *
-              180.0f / PI +
-            360.0f,
-          360.0f) *
-        u::deg;
+      const degrees_t heading = wrap_heading_degrees (
+        (std::atan2 (plan_value (ahead).x (), -plan_value (ahead).z ()) *
+         180.0f / PI) *
+        u::deg);
       place_shape (text,
                    m_shape->arrow,
                    cx,
@@ -2087,12 +2116,10 @@ namespace moppe {
                    ink,
                    0.92f * alpha);
       char reading[8];
-      std::snprintf (
-        reading,
-        sizeof reading,
-        "%03d",
-        static_cast<int> (std::lround (heading.numerical_value_in (u::deg))) %
-          360);
+      std::snprintf (reading,
+                     sizeof reading,
+                     "%03d",
+                     static_cast<int> (heading.numerical_value_in (u::deg)));
       TextStyle figure;
       figure.size = 11.5f;
       tint (figure, ink);
@@ -2107,7 +2134,9 @@ namespace moppe {
                    TextAlign::Center);
 
       // What there is to find on it, pinned to the rim when off it.
-      for (int i = 0; i < chart.pin_count; ++i) {
+      const int pin_count =
+        std::clamp (chart.pin_count, 0, static_cast<int> (chart.pins.size ()));
+      for (int i = 0; i < pin_count; ++i) {
         const HudState::Chart::Pin& pin = chart.pins[i];
         OnScreen s = on_screen (
           terrain::torus_offset (chart.subject, pin.position, chart.period));
@@ -2308,7 +2337,8 @@ namespace moppe {
         // The key a button is pressed with here, if there is one.
         const char* keyed = st.prompt_key ? button_key (*st.prompt_key) : "";
         key = keyed;
-        action = *keyed ? st.prompt_keyed : st.prompt_unkeyed;
+        const char* fallback = st.prompt_unkeyed ? st.prompt_unkeyed : "";
+        action = *keyed ? st.prompt_keyed : fallback;
       } else if (st.swimming && *ride_key) {
         key = st.submerged ? ride_key : dive_key;
         action = st.submerged ? "Swim up" : "Dive";
@@ -2321,7 +2351,9 @@ namespace moppe {
       }
       // The prompt's action leads the offers, then what needs no prompt.
       offer (key, action);
-      for (int i = 0; i < st.button_offer_count; ++i) {
+      const int offer_count = std::clamp (
+        st.button_offer_count, 0, static_cast<int> (st.button_offers.size ()));
+      for (int i = 0; i < offer_count; ++i) {
         const HudState::ButtonOffer& bo =
           st.button_offers[static_cast<std::size_t> (i)];
         if (bo.label)
@@ -2409,6 +2441,8 @@ namespace moppe {
       dl.lit (true);
       dl.fogged (true);
       dl.color (1, 1, 1, 1);
+      if (!m_font)
+        return;
       TextStyle style;
       style.size = 11.0f;
       tint (style, ink);
@@ -2417,11 +2451,8 @@ namespace moppe {
       // The readings are set as text: their numbers leave the types here.
       const float frame_ms =
         seconds_value (std::max (st.frame_time, 1e-4f * u::s)) * 1000.0f;
-      const degrees_t heading =
-        std::fmod (st.heading.numerical_value_in (si::radian) * 180.0f / PI +
-                     360.0f,
-                   360.0f) *
-        u::deg;
+      const degrees_t heading = wrap_heading_degrees (
+        (st.heading.numerical_value_in (si::radian) * 180.0f / PI) * u::deg);
       char lines[9][96];
       std::snprintf (lines[0],
                      sizeof lines[0],
@@ -2430,9 +2461,9 @@ namespace moppe {
                      frame_ms);
       std::snprintf (lines[1],
                      sizeof lines[1],
-                     "%.0f km/h   heading %03.0f°",
+                     "%.0f km/h   heading %03d°",
                      st.speed.numerical_value_in (u::km / u::h),
-                     heading.numerical_value_in (u::deg));
+                     static_cast<int> (heading.numerical_value_in (u::deg)));
       std::snprintf (lines[2],
                      sizeof lines[2],
                      "air %.1f s   whip %.0f°",
@@ -2580,10 +2611,12 @@ namespace moppe {
                     const HudState& st,
                     points_t width,
                     points_t height) {
-      const seconds_t dt = std::clamp (st.frame_time, 0.0f * u::s, 0.1f * u::s);
-      const frequency_t instant_fps =
-        std::min (240.0f * u::Hz,
-                  frequency_t (1.0f / std::max (st.frame_time, 0.001f * u::s)));
+      const seconds_t raw_dt = std::isfinite (seconds_value (st.frame_time))
+                                 ? st.frame_time
+                                 : (1.0f / 60.0f) * u::s;
+      const seconds_t dt = std::clamp (raw_dt, 0.0f * u::s, 0.1f * u::s);
+      const frequency_t instant_fps = std::min (
+        240.0f * u::Hz, frequency_t (1.0f / std::max (raw_dt, 0.001f * u::s)));
       m_fps =
         m_fps > 0.0f * u::Hz ? m_fps * 0.9f + instant_fps * 0.1f : instant_fps;
       if (m_hidden)
@@ -2723,7 +2756,7 @@ namespace moppe {
       dl.lit (true);
       dl.fogged (true);
       dl.color (1, 1, 1, 1);
-      if (!m_font)
+      if (!m_font || !m_shape)
         return;
 
       constexpr points_t line = 26.0f * u::pt;
@@ -2810,7 +2843,7 @@ namespace moppe {
       dl.lit (true);
       dl.fogged (true);
       dl.color (1, 1, 1, 1);
-      if (!m_font)
+      if (!m_font || !m_shape)
         return;
 
       const int peer_rows =
