@@ -43,9 +43,10 @@ namespace moppe {
         .forward =
           unit_direction (Vec3 (-m.at (0, 2), -m.at (1, 2), -m.at (2, 2))),
         .tan_half_height =
-          std::tan (0.5f * camera.field_of_view.numerical_value_in (u::rad)),
-        .width_pts = static_cast<float> (r.width_pts ()),
-        .height_pts = static_cast<float> (r.height_pts ()),
+          std::tan (0.5f * camera.field_of_view.numerical_value_in (u::rad)) *
+          scale_factor[one],
+        .width_pts = static_cast<float> (r.width_pts ()) * u::pt,
+        .height_pts = static_cast<float> (r.height_pts ()) * u::pt,
       };
       m_scan.draw (r,
                    m_heads_up.hud.font (),

@@ -355,3 +355,12 @@ MOPPE_TEST (mushrooms_within_large_radius_does_not_duplicate_across_wrap) {
   MOPPE_CHECK (found.size () == 2u);
   MOPPE_CHECK (found[0] != found[1]);
 }
+
+MOPPE_TEST (scan_stays_hidden_before_start_time_after_rewind) {
+  Scan scan;
+  scan.start (position (Vec3 (10.0f, 5.0f, 10.0f)), play_time (50.0), {});
+  MOPPE_CHECK (!scan.showing (play_time (40.0)));
+  MOPPE_CHECK (scan.radius (play_time (40.0)) == 0.0f * u::m);
+  MOPPE_CHECK (scan.showing (play_time (50.5)));
+  MOPPE_CHECK (scan.radius (play_time (50.5)) > 0.0f * u::m);
+}

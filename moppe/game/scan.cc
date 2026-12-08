@@ -139,12 +139,15 @@ namespace moppe::game {
   }
 
   meters_t Scan::radius (play_time_t now) const {
+    if (now <= m_start)
+      return 0.0f * u::m;
     return std::min (scan_reach,
                      meters_t (value_cast<float> (now - m_start) * scan_speed));
   }
 
   bool Scan::showing (play_time_t now) const {
-    return now - m_start < scan_reach / scan_speed + scan_lit + scan_fade;
+    return now >= m_start &&
+           now - m_start < scan_reach / scan_speed + scan_lit + scan_fade;
   }
 
   seconds_t Scan::since_found (const ScanFind& find, play_time_t now) const {
@@ -203,11 +206,14 @@ namespace moppe::game {
             u::m);
       };
       constexpr radians_t turn = 2.0f * std::numbers::pi_v<float> * u::rad;
+      position_t p0 = on_ground (inner, 0.0f * u::rad);
+      position_t q0 = on_ground (r, 0.0f * u::rad);
+      position_t e0 = on_ground (edge, 0.0f * u::rad);
       for (int i = 0; i < segments; ++i) {
-        const radians_t a0 = turn * i / segments;
         const radians_t a1 = turn * (i + 1) / segments;
-        const position_t p0 = on_ground (inner, a0), p1 = on_ground (inner, a1);
-        const position_t q0 = on_ground (r, a0), q1 = on_ground (r, a1);
+        const position_t p1 = on_ground (inner, a1);
+        const position_t q1 = on_ground (r, a1);
+        const position_t e1 = on_ground (edge, a1);
         // The wake, fading back toward the walker...
         dl.color (k_scan_ink, 0.0f);
         dl.vertex (p0);
@@ -221,8 +227,6 @@ namespace moppe::game {
         dl.color (k_scan_ink, 0.0f);
         dl.vertex (p1);
         // ...and the crisp front.
-        const position_t e0 = on_ground (edge, a0);
-        const position_t e1 = on_ground (edge, a1);
         dl.color (k_scan_ink, strength);
         dl.vertex (e0);
         dl.vertex (q0);
@@ -230,6 +234,9 @@ namespace moppe::game {
         dl.vertex (e0);
         dl.vertex (q1);
         dl.vertex (e1);
+        p0 = p1;
+        q0 = q1;
+        e0 = e1;
       }
     }
 
@@ -329,7 +336,9 @@ namespace moppe::game {
     };
     std::vector<Seen> seen;
     const aspect_ratio_t aspect =
-      (view.width_pts / std::max (view.height_pts, 1.0f)) * aspect_ratio[one];
+      (view.width_pts / std::max (view.height_pts, 1.0f * u::pt))
+        .numerical_value_in (one) *
+      aspect_ratio[one];
     for (const ScanFind& find : scan.finds ()) {
       if (scan.shown (find, now) <= 0.0f * proportion[one])
         continue;
@@ -340,11 +349,13 @@ namespace moppe::game {
         continue;
       const scale_factor_t nx =
         (dot (rel, view.right) /
-         (depth * view.tan_half_height * aspect.numerical_value_in (one)))
+         (depth * view.tan_half_height.numerical_value_in (one) *
+          aspect.numerical_value_in (one)))
           .numerical_value_in (one) *
         scale_factor[one];
       const scale_factor_t ny =
-        (dot (rel, view.up) / (depth * view.tan_half_height))
+        (dot (rel, view.up) /
+         (depth * view.tan_half_height.numerical_value_in (one)))
           .numerical_value_in (one) *
         scale_factor[one];
       if (std::fabs (nx.numerical_value_in (one)) > 1.2f ||
@@ -354,9 +365,8 @@ namespace moppe::game {
       seen.push_back (
         { &find,
           libm::hypot (x_of (away), z_of (away)),
-          (0.5f + 0.5f * nx.numerical_value_in (one)) * view.width_pts * u::pt,
-          (0.5f - 0.5f * ny.numerical_value_in (one)) * view.height_pts *
-            u::pt });
+          (0.5f + 0.5f * nx.numerical_value_in (one)) * view.width_pts,
+          (0.5f - 0.5f * ny.numerical_value_in (one)) * view.height_pts });
     }
     std::ranges::sort (seen, {}, &Seen::away);
 
@@ -465,14 +475,16 @@ namespace moppe::game {
         // itself in over a moment.
         const std::size_t typed = static_cast<std::size_t> (
           seconds_value (std::max (0.0f * u::s, since - 0.1f * u::s)) * 40.0f);
-        const auto typing = [&] (const std::string& line, std::size_t start) {
+        const auto typing = [&] (const std::string& line,
+                                 std::size_t start) -> std::string_view {
           if (typed <= start)
-            return std::string ();
+            return {};
           // Whole UTF-8 characters only.
           std::size_t n = std::min (line.size (), typed - start);
-          while (n < line.size () && (line[n] & 0xC0) == 0x80)
+          while (n < line.size () &&
+                 (static_cast<unsigned char> (line[n]) & 0xC0u) == 0x80u)
             ++n;
-          return line.substr (0, n);
+          return std::string_view (line).substr (0, n);
         };
         // A soft dark shadow under each line, so it reads over the sky.
         for (const bool shade : { true, false }) {
@@ -488,8 +500,9 @@ namespace moppe::game {
           font.draw (text, 20.0f, 21.0f, typing (detail, name.size ()), d);
         }
       }
-      text.stand (
-        position_value (scan_mark_point (find)), view.height_pts, first);
+      text.stand (position_value (scan_mark_point (find)),
+                  points_value (view.height_pts),
+                  first);
     }
   }
 

@@ -103,8 +103,8 @@ namespace moppe::game {
     direction_t right = unit_direction (Vec3 (1, 0, 0));
     direction_t up = unit_direction (Vec3 (0, 1, 0));
     direction_t forward = unit_direction (Vec3 (0, 0, 1));
-    float tan_half_height = 0.6f;
-    float width_pts = 1280.0f, height_pts = 720.0f;
+    scale_factor_t tan_half_height = 0.6f * scale_factor[one];
+    points_t width_pts = 1280.0f * u::pt, height_pts = 720.0f * u::pt;
   };
 
   void draw_scan_labels (render::TextList& text,

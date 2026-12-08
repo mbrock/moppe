@@ -42,12 +42,12 @@
       "escapes": 76
     },
     "Game logic": {
-      "share": 96.2,
+      "share": 96.3,
       "files": 79,
-      "typed": 4351,
-      "raw_float": 61,
+      "typed": 4353,
+      "raw_float": 58,
       "raw_vector": 109,
-      "escapes": 1948
+      "escapes": 1955
     },
     "HUD & map": {
       "share": 88.8,
