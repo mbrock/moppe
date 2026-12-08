@@ -302,19 +302,24 @@ namespace moppe {
         bool removed = false;
         if (const auto cit = m.tile_cells.find (wkey);
             cit != m.tile_cells.end ()) {
-          for (auto& bucket : cit->second) {
-            if (bucket.tile_key != tile_key)
+          auto& buckets = cit->second;
+          for (auto bit = buckets.begin (); bit != buckets.end (); ++bit) {
+            if (bit->tile_key != tile_key)
               continue;
-            const std::size_t before = bucket.trunks.size ();
-            std::erase_if (bucket.trunks, [tree_index] (const Trunk& tr) {
+            const std::size_t before = bit->trunks.size ();
+            std::erase_if (bit->trunks, [tree_index] (const Trunk& tr) {
               return tr.tree_index == tree_index;
             });
-            if (bucket.trunks.size () < before) {
-              m.dynamic_trunk_count -= (before - bucket.trunks.size ());
+            if (bit->trunks.size () < before) {
+              m.dynamic_trunk_count -= (before - bit->trunks.size ());
               removed = true;
             }
+            if (bit->trunks.empty ())
+              buckets.erase (bit);
             break;
           }
+          if (buckets.empty ())
+            m.tile_cells.erase (cit);
         }
         if (removed) {
           const std::array<std::int64_t, 1> one_cell { wkey };
@@ -343,33 +348,19 @@ namespace moppe {
         cx = wrap (cx, m.cells_x);
         cz = wrap (cz, m.cells_z);
       }
-      const auto found = m.cells.find (cell_key (cx, cz));
+      const std::int64_t wkey = cell_key (cx, cz);
+      const auto found = m.cells.find (wkey);
       if (found != m.cells.end ()) {
         auto& list = found->second;
         std::erase (list, static_cast<std::uint32_t> (slot));
+        if (list.empty ())
+          m.cells.erase (found);
       }
       m.trunks[slot].tree_index = Trunk::no_tree;
       m.trunks[slot].height = 0.0f * u::m;
       m.trunks[slot].radius = 0.0f * u::m;
-      // Rebuild any resident Box3D cell copies sharing this wrapped cell.
-      std::vector<std::pair<int, int>> refresh;
-      for (const auto& [key, body] : m.resident) {
-        const int rx = static_cast<int> (key >> 32);
-        const int rz = static_cast<int> (static_cast<std::uint32_t> (key));
-        const int wx = m.wraps ? wrap (rx, m.cells_x) : rx;
-        const int wz = m.wraps ? wrap (rz, m.cells_z) : rz;
-        if (wx == cx && wz == cz)
-          refresh.emplace_back (rx, rz);
-      }
-      for (const auto& [rx, rz] : refresh) {
-        const std::int64_t key = cell_key (rx, rz);
-        const auto it = m.resident.find (key);
-        if (it != m.resident.end ()) {
-          b3DestroyBody (it->second);
-          m.resident.erase (it);
-        }
-        m.make_resident (rx, rz);
-      }
+      const std::array<std::int64_t, 1> one_cell { wkey };
+      m.refresh_wrapped_cells (one_cell);
       return true;
     }
 
@@ -540,7 +531,7 @@ namespace moppe {
                                      meters_t distance) const {
       struct Closest {
         GroundHit hit;
-        float fraction = 2.0f;
+        proportion_t fraction = 2.0f * proportion[one];
       } closest;
       if (m_impl->resident.empty ())
         return closest.hit;
@@ -561,8 +552,9 @@ namespace moppe {
         if (fraction <= 0.0f)
           return -1.0f;
         auto& best = *static_cast<Closest*> (context);
-        if (fraction < best.fraction) {
-          best.fraction = fraction;
+        const proportion_t hit_fraction = fraction * proportion[one];
+        if (hit_fraction < best.fraction) {
+          best.fraction = hit_fraction;
           best.hit = { true,
                        position (from_b3 (at)),
                        unit_direction (from_b3 (normal)) };

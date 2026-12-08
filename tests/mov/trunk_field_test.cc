@@ -50,3 +50,22 @@ MOPPE_TEST (trunk_field_wraps_trunks_toward_the_focus) {
   const mov::TrunkContact canonical = probe (field, 10.5f, 10.0f);
   MOPPE_CHECK (!canonical.hit);
 }
+
+MOPPE_TEST (trunk_field_removes_empty_dynamic_cell_body_on_harvest) {
+  mov::TrunkField field;
+  field.set_trunks ({}, plan_extent (1000.0f * u::m, 1000.0f * u::m));
+
+  mov::Trunk tree = upright (10.0f, 10.0f, 0.3f * u::m);
+  tree.tree_index = 42;
+  const std::array<mov::Trunk, 1> tile_trunks { tree };
+  field.set_tile_trunks (7, tile_trunks);
+  field.focus (position (Vec3 (10.0f, 0.0f, 10.0f)));
+  MOPPE_CHECK (field.trunk_count () == std::size_t { 1 });
+  MOPPE_CHECK (field.resident_cells () == std::size_t { 1 });
+  MOPPE_CHECK (probe (field, 10.5f, 10.0f).hit);
+
+  MOPPE_CHECK (field.remove_tree (42));
+  MOPPE_CHECK (field.trunk_count () == std::size_t { 0 });
+  MOPPE_CHECK (field.resident_cells () == std::size_t { 0 });
+  MOPPE_CHECK (!probe (field, 10.5f, 10.0f).hit);
+}
