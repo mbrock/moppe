@@ -358,6 +358,10 @@ namespace moppe::mov {
         b3CreateHullShape (body, &shape, &box.base);
       }
       b3Body_SetMassData (body, mass_data (!kept.parked, kept.passenger));
+      // The velocity kept is the centre of mass's, which the body was
+      // made without: given again now that it has it, a hull that was
+      // turning goes on exactly as it went.
+      b3Body_SetLinearVelocity (body, to_b3 (s.linear_velocity));
     }
 
     void build (const State& s) {

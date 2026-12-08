@@ -167,6 +167,8 @@ namespace moppe::mov {
         body_mass (rig.chassis_mass,
                    rig.mass_centre,
                    { rig.inertia[0], rig.inertia[1], rig.inertia[2] }));
+      // Restore centre-of-mass velocity after shifting localCenter.
+      b3Body_SetLinearVelocity (chassis, to_b3 (s.linear_velocity));
     }
 
     b3JointId create_suspension (int wheel) {

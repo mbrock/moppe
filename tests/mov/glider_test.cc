@@ -285,3 +285,17 @@ MOPPE_TEST (a_pilot_alone_lands_running) {
   MOPPE_CHECK_NEAR (
     position_value (session.walker ().position ())[1], 10.0f, 0.01f);
 }
+
+MOPPE_TEST (glider_vertical_dive_produces_horizontal_lift) {
+  const map::SurfaceGeometry surface = glider_test_ground ();
+  mov::Glider glider (surface);
+  glider.launch (position (Vec3 (100, 150, 100)),
+                 velocity (Vec3 (0, -18, 0)),
+                 unit_direction (Vec3 (0, 0, 1)));
+  const velocity_t pure_dive = velocity (Vec3 (3.2f, -18.0f, 1.4f));
+  const acceleration_t air =
+    glider.fly (glider_test_step, position (Vec3 (100, 150, 100)), pure_dive);
+  // Lift acts forward (along +Z) to pull out of the vertical dive, not along
+  // the vertical velocity vector.
+  MOPPE_CHECK (air.numerical_value_ref_in (u::m / pow<2> (u::s))[2] > 5.0f);
+}

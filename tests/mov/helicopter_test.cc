@@ -133,3 +133,18 @@ MOPPE_TEST (the_helicopter_keeps_clear_of_a_rising_hillside) {
   }
   MOPPE_CHECK (position_value (heli.position ())[2] > 200.0f);
 }
+
+MOPPE_TEST (helicopter_restore_preserves_velocity_while_rotating) {
+  const map::SurfaceGeometry ground =
+    helicopter_test_ground ([] (float, float) { return 10.0f; });
+  mov::Helicopter heli (ground);
+  heli.place (position (Vec3 (120, 40, 120)), unit_direction (Vec3 (0, 0, 1)));
+  mov::Helicopter::State rotating = heli.state ();
+  rotating.body.linear_velocity = Vec3 (12.0f, 3.0f, -8.0f);
+  rotating.body.angular_velocity = Vec3 (0.7f, 1.5f, -0.9f);
+  heli.restore (rotating);
+  const velocity_t restored = heli.velocity ();
+  MOPPE_CHECK_NEAR (speed_value (x_of (restored)), 12.0f, 1e-4f);
+  MOPPE_CHECK_NEAR (speed_value (y_of (restored)), 3.0f, 1e-4f);
+  MOPPE_CHECK_NEAR (speed_value (z_of (restored)), -8.0f, 1e-4f);
+}

@@ -205,9 +205,8 @@ namespace moppe::mov {
 
     if (abs (m_turn) > 0.01f * control_signal[one]) {
       const radians_per_second_t rate =
-        -m_turn.numerical_value_in (one) * 2.6f * u::rad / u::s;
-      s.heading = unit_direction (Quaternion::rotate (
-        direction_value (s.heading), Vec3 (0.0f, 1.0f, 0.0f), rate * dt));
+        m_turn.numerical_value_in (one) * 2.6f * u::rad / u::s;
+      turn_by (rate * dt);
     }
 
     const direction_t ahead = s.heading;

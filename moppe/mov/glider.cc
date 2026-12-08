@@ -291,7 +291,7 @@ namespace moppe::mov {
     Vec3 across_v = up_v - path_v * dot (up_v, path_v);
     if (length2 (across_v) < 1e-6f) {
       const Vec3& head_v = direction_value (m_heading);
-      across_v = up_v - head_v * dot (up_v, head_v);
+      across_v = path_v[1] < 0.0f ? head_v : -head_v;
     }
     const direction_t across = unit_direction (normalized (across_v));
     const direction_t lift = unit_direction (

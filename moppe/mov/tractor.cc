@@ -343,6 +343,7 @@ namespace moppe::mov {
                                      { tractor_rig::inertia[0],
                                        tractor_rig::inertia[1],
                                        tractor_rig::inertia[2] }));
+      b3Body_SetLinearVelocity (chassis, to_b3 (s.linear_velocity));
     }
 
     void create_trailer (const RigidBodyState& s) {
@@ -363,6 +364,7 @@ namespace moppe::mov {
                                      { tractor_rig::trailer_inertia[0],
                                        tractor_rig::trailer_inertia[1],
                                        tractor_rig::trailer_inertia[2] }));
+      b3Body_SetLinearVelocity (trailer, to_b3 (s.linear_velocity));
     }
 
     b3JointId create_trailer_suspension (int wheel) {

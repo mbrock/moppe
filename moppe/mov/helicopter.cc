@@ -203,6 +203,7 @@ namespace moppe::mov {
                                        { heli_rig::shuttle::inertia[0],
                                          heli_rig::shuttle::inertia[1],
                                          heli_rig::shuttle::inertia[2] }));
+        b3Body_SetLinearVelocity (body, to_b3 (s.linear_velocity));
         return;
       }
 
@@ -225,6 +226,7 @@ namespace moppe::mov {
                                      { heli_rig::inertia[0],
                                        heli_rig::inertia[1],
                                        heli_rig::inertia[2] }));
+      b3Body_SetLinearVelocity (body, to_b3 (s.linear_velocity));
     }
 
     void build (const State& s) {
