@@ -130,4 +130,10 @@ MOPPE_TEST (phone_preserves_utf8_boundaries_at_draft_limit) {
   phone.send_message (over, ctx);
   MOPPE_CHECK (phone.messages ().back ().text.size () ==
                Phone::max_draft_bytes - 1u);
+
+  // Stray UTF-8 continuation bytes are rejected by text_input.
+  Phone stray;
+  stray.set_open (true, ctx);
+  stray.text_input ("\x80\xC3\xA5\xBF");
+  MOPPE_CHECK (stray.draft () == "\xC3\xA5");
 }

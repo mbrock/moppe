@@ -243,10 +243,10 @@ namespace moppe::game {
       }
 
       std::string format_clock (hours_t clock_hours) {
-        const float raw =
-          std::fmod (clock_hours.numerical_value_in (u::h) + 24.0f, 24.0f);
-        const int total_min = static_cast<int> (std::floor (raw * 60.0f));
-        const int hh = (total_min / 60) % 24;
+        const int minutes = static_cast<int> (
+          std::floor (clock_hours.numerical_value_in (u::h) * 60.0f));
+        const int total_min = ((minutes % 1440) + 1440) % 1440;
+        const int hh = total_min / 60;
         const int mm = total_min % 60;
         char buf[16];
         std::snprintf (buf, sizeof buf, "%02d:%02d", hh, mm);
@@ -342,6 +342,46 @@ namespace moppe::game {
         }
       }
 
+      void pop_utf8_codepoint (std::string& s) {
+        if (s.empty ())
+          return;
+        while (!s.empty ()) {
+          const unsigned char byte = static_cast<unsigned char> (s.back ());
+          s.pop_back ();
+          if ((byte & 0xC0u) != 0x80u)
+            break;
+        }
+      }
+
+      std::size_t utf8_sequence_length (unsigned char lead) noexcept {
+        if ((lead & 0x80u) == 0u)
+          return 1u;
+        if ((lead & 0xE0u) == 0xC0u)
+          return 2u;
+        if ((lead & 0xF0u) == 0xE0u)
+          return 3u;
+        if ((lead & 0xF8u) == 0xF0u)
+          return 4u;
+        return 1u;
+      }
+
+      std::string_view first_utf8_codepoint (std::string_view s,
+                                             std::string_view fallback) {
+        if (s.empty ())
+          return fallback;
+        std::size_t len =
+          utf8_sequence_length (static_cast<unsigned char> (s[0]));
+        if (len > s.size ())
+          len = 1u;
+        for (std::size_t i = 1u; i < len; ++i) {
+          if ((static_cast<unsigned char> (s[i]) & 0xC0u) != 0x80u) {
+            len = i;
+            break;
+          }
+        }
+        return s.substr (0, len);
+      }
+
       // Word-wraps `text` into lines that fit inside `max_w` using the real
       // TrueType font metrics.
       std::vector<std::string> wrap_lines (const render::Font* font,
@@ -351,7 +391,7 @@ namespace moppe::game {
         std::vector<std::string> lines;
         if (text.empty ())
           return lines;
-        const auto measure = [&] (const std::string& s) -> points_t {
+        const auto measure = [&] (std::string_view s) -> points_t {
           if (!font)
             return static_cast<float> (s.size ()) *
                    (0.55f * style.size * u::pt);
@@ -381,18 +421,25 @@ namespace moppe::game {
             lines.push_back (current);
             current.clear ();
           }
-          // Break single extra-long words cleanly on character boundaries.
+          // Break single extra-long words cleanly on UTF-8 codepoint
+          // boundaries.
           if (measure (word) <= max_w) {
             current = std::move (word);
           } else {
             std::string chunk;
-            for (std::size_t i = 0; i < word.size (); ++i) {
-              const std::string next = chunk + word[i];
+            for (std::size_t i = 0; i < word.size ();) {
+              std::size_t step = i + 1u;
+              while (step < word.size () &&
+                     (static_cast<unsigned char> (word[step]) & 0xC0u) == 0x80u)
+                ++step;
+              const std::string_view cp (word.data () + i, step - i);
+              const std::string next = chunk + std::string (cp);
               if (!chunk.empty () && measure (next) > max_w) {
                 lines.push_back (chunk);
                 chunk.clear ();
               }
-              chunk.push_back (word[i]);
+              chunk.append (cp);
+              i = step;
             }
             current = std::move (chunk);
           }
@@ -408,16 +455,17 @@ namespace moppe::game {
                                       points_t max_w) {
         if (!font || font->measure (text, style) * u::pt <= max_w)
           return text;
+        const std::string_view view (text);
         std::size_t start = 0;
-        while (start < text.size ()) {
+        while (start < view.size ()) {
           // Advance past one UTF-8 codepoint.
           ++start;
-          while (start < text.size () &&
-                 (static_cast<unsigned char> (text[start]) & 0xC0u) == 0x80u)
+          while (start < view.size () &&
+                 (static_cast<unsigned char> (view[start]) & 0xC0u) == 0x80u)
             ++start;
-          const std::string sub = text.substr (start);
+          const std::string_view sub = view.substr (start);
           if (font->measure (sub, style) * u::pt <= max_w)
-            return sub;
+            return std::string (sub);
         }
         return {};
       }
@@ -430,37 +478,11 @@ namespace moppe::game {
           return text;
         std::string cut = text;
         while (!cut.empty ()) {
-          cut.pop_back ();
-          while (!cut.empty () &&
-                 (static_cast<unsigned char> (cut.back ()) & 0xC0u) == 0x80u)
-            cut.pop_back ();
+          pop_utf8_codepoint (cut);
           if (font->measure (cut + "...", style) * u::pt <= max_w)
             return cut + "...";
         }
         return "...";
-      }
-
-      void pop_utf8_codepoint (std::string& s) {
-        if (s.empty ())
-          return;
-        while (!s.empty ()) {
-          const unsigned char byte = static_cast<unsigned char> (s.back ());
-          s.pop_back ();
-          if ((byte & 0xC0u) != 0x80u)
-            break;
-        }
-      }
-
-      std::size_t utf8_sequence_length (unsigned char lead) noexcept {
-        if ((lead & 0x80u) == 0u)
-          return 1u;
-        if ((lead & 0xE0u) == 0xC0u)
-          return 2u;
-        if ((lead & 0xF0u) == 0xE0u)
-          return 3u;
-        if ((lead & 0xF8u) == 0xF0u)
-          return 4u;
-        return 1u;
       }
 
       void truncate_utf8 (std::string& s, std::size_t max_bytes) {
@@ -567,11 +589,11 @@ namespace moppe::game {
     if (!ctx.peers.empty ())
       return;
     m_friend_typing = true;
-    const float jitter =
+    const seconds_t jitter =
       static_cast<float> ((m_reply_turn * 37u + player_text.size () * 13u) %
                           5u) *
-      0.12f;
-    m_reply_timer = (0.78f + jitter) * u::s;
+      0.12f * u::s;
+    m_reply_timer = 0.78f * u::s + jitter;
     m_pending_prompt = std::string (player_text);
   }
 
@@ -704,7 +726,7 @@ namespace moppe::game {
       return;
     const auto* p = reinterpret_cast<const unsigned char*> (utf8);
     while (*p != '\0') {
-      if (*p < 0x20u || *p == 0x7Fu) {
+      if (*p < 0x20u || *p == 0x7Fu || (*p & 0xC0u) == 0x80u || *p >= 0xF8u) {
         ++p;
         continue;
       }
@@ -1115,8 +1137,8 @@ namespace moppe::game {
         if (font) {
           const render::TextStyle init_st =
             make_style (12.0f * u::pt, text_bright, alpha);
-          const std::string init =
-            m_toast_sender.empty () ? "F" : m_toast_sender.substr (0, 1);
+          const std::string_view init =
+            first_utf8_codepoint (m_toast_sender, "F");
           font->draw (text,
                       points_value (tx + 24.0f * u::pt),
                       points_value (ty + 34.0f * u::pt),
@@ -1526,8 +1548,7 @@ namespace moppe::game {
     // Avatar initial, contact name, status line, and close 'x'.
     const render::TextStyle av_st =
       make_style (14.0f * u::pt, text_bright, alpha);
-    const std::string av_ch =
-      contact_name.empty () ? "F" : contact_name.substr (0, 1);
+    const std::string_view av_ch = first_utf8_codepoint (contact_name, "F");
     font->draw (text,
                 points_value (av_cx),
                 points_value (av_cy + 5.0f * u::pt),
