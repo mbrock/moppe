@@ -5,6 +5,8 @@
 #include <moppe/renderer/core/capture_pass.hh>
 
 #include <algorithm>
+#include <array>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -16,25 +18,27 @@ namespace moppe::nhal::core {
     inline std::uint32_t crc (const std::uint8_t* data,
                               std::size_t size,
                               std::uint32_t c = 0xffffffffu) {
-      static std::uint32_t table[256];
-      if (!table[1])
+      static const std::array<std::uint32_t, 256> table = [] {
+        std::array<std::uint32_t, 256> t {};
         for (std::uint32_t n = 0; n < 256; ++n) {
           std::uint32_t v = n;
           for (int k = 0; k < 8; ++k)
             v = v & 1 ? 0xedb88320u ^ (v >> 1) : v >> 1;
-          table[n] = v;
+          t[n] = v;
         }
+        return t;
+      }();
       for (std::size_t i = 0; i < size; ++i)
         c = table[(c ^ data[i]) & 255] ^ (c >> 8);
       return c;
     }
 
-    inline void write_png (const std::string& path,
+    inline bool write_png (const std::string& path,
                            std::uint32_t width,
                            std::uint32_t height,
                            const std::vector<std::uint8_t>& rgb) {
       std::vector<std::uint8_t> raw;
-      raw.reserve ((width * 3 + 1) * height);
+      raw.reserve ((std::size_t (width) * 3u + 1u) * std::size_t (height));
       for (std::uint32_t y = 0; y < height; ++y) {
         raw.push_back (0);
         raw.insert (raw.end (),
@@ -64,7 +68,8 @@ namespace moppe::nhal::core {
 
       FILE* file = std::fopen (path.c_str (), "wb");
       if (!file)
-        return;
+        return false;
+      bool ok = true;
       auto u32 = [] (std::vector<std::uint8_t>& v, std::uint32_t x) {
         for (int s = 24; s >= 0; s -= 8)
           v.push_back ((x >> s) & 255);
@@ -75,10 +80,12 @@ namespace moppe::nhal::core {
         out.insert (out.end (), type, type + 4);
         out.insert (out.end (), d.begin (), d.end ());
         u32 (out, ~crc (out.data () + 4, out.size () - 4));
-        std::fwrite (out.data (), 1, out.size (), file);
+        if (std::fwrite (out.data (), 1, out.size (), file) != out.size ())
+          ok = false;
       };
       const std::uint8_t signature[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
-      std::fwrite (signature, 1, 8, file);
+      if (std::fwrite (signature, 1, 8, file) != 8)
+        ok = false;
       std::vector<std::uint8_t> header;
       u32 (header, width);
       u32 (header, height);
@@ -86,7 +93,9 @@ namespace moppe::nhal::core {
       chunk ("IHDR", header);
       chunk ("IDAT", z);
       chunk ("IEND", {});
-      std::fclose (file);
+      if (std::fclose (file) != 0)
+        ok = false;
+      return ok;
     }
 
     inline float half_to_float (std::uint16_t h) {
@@ -187,8 +196,11 @@ namespace moppe::nhal::core {
           if (sink)
             sink ({ int (out_w), int (out_h), rgb });
           if (!path.empty ()) {
-            write_png (path, out_w, out_h, rgb);
-            std::cerr << "moppe: wrote " << path << std::endl;
+            if (write_png (path, out_w, out_h, rgb))
+              std::cerr << "moppe: wrote " << path << std::endl;
+            else
+              std::cerr << "moppe: failed to write " << path << ": "
+                        << std::strerror (errno) << std::endl;
           }
         });
       m_screenshot.clear ();
