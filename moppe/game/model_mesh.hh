@@ -56,23 +56,35 @@ namespace moppe::game::model_mesh {
 
   const VehiclePaint* active_vehicle_style () noexcept;
 
-  // Caches stock baked meshes permanently and re-bakes a separate customized
-  // copy only when `style->revision` changes.
+  // Caches stock baked meshes on `r` (released cleanly before the backend
+  // device tears down) and re-bakes a separate customized copy only when
+  // `style->revision` changes.
   template <typename T, typename Build>
-  const T& styled_cache (const VehiclePaint* style, Build&& build) {
+  const T&
+  styled_cache (render::Renderer& r, const VehiclePaint* style, Build&& build) {
+    struct Entry {
+      T stock {};
+      T custom {};
+      std::uint32_t custom_rev = 0;
+      bool stock_ready = false;
+      bool custom_ready = false;
+    };
+    static constexpr int key = 0;
+    Entry& entry = r.cached_resource<Entry> (
+      &key, [] (render::Renderer&) { return Entry {}; });
     if (!style || !style->has_visual_override ()) {
-      static const T stock = build (nullptr);
-      return stock;
+      if (!entry.stock_ready) {
+        entry.stock = build (nullptr);
+        entry.stock_ready = true;
+      }
+      return entry.stock;
     }
-    static T custom {};
-    static std::uint32_t custom_rev = 0;
-    static bool custom_ready = false;
-    if (!custom_ready || custom_rev != style->revision) {
-      custom = build (style);
-      custom_rev = style->revision;
-      custom_ready = true;
+    if (!entry.custom_ready || entry.custom_rev != style->revision) {
+      entry.custom = build (style);
+      entry.custom_rev = style->revision;
+      entry.custom_ready = true;
     }
-    return custom;
+    return entry.custom;
   }
 
   struct ReliefPaint {

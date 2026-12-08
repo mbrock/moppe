@@ -113,10 +113,11 @@ namespace moppe::nhal::core {
 
   struct NhalTexture final : render::Texture,
                              std::enable_shared_from_this<NhalTexture> {
-    Device* device = nullptr;
+    std::weak_ptr<Device> device;
     nhal::Texture handle;
     ~NhalTexture () override {
-      device->destroy (handle);
+      if (const std::shared_ptr<Device> d = device.lock ())
+        d->destroy (handle);
     }
   };
 
@@ -127,26 +128,30 @@ namespace moppe::nhal::core {
   };
 
   struct NhalMesh final : render::Mesh, std::enable_shared_from_this<NhalMesh> {
-    Device* device = nullptr;
+    std::weak_ptr<Device> device;
     Buffer vertices, indices;
     IndexType index_type = IndexType::uint32;
     MeshBounds bounds;
     bool wind = false;
     std::vector<render::DrawList::Run> runs;
     ~NhalMesh () override {
-      if (indices)
-        device->destroy (indices);
-      if (vertices)
-        device->destroy (vertices);
+      if (const std::shared_ptr<Device> d = device.lock ()) {
+        if (indices)
+          d->destroy (indices);
+        if (vertices)
+          d->destroy (vertices);
+      }
     }
   };
 
   struct NhalGlyphSet final : render::GlyphSet {
-    Device* device = nullptr;
+    std::weak_ptr<Device> device;
     Buffer curves, bands;
     ~NhalGlyphSet () override {
-      device->destroy (curves);
-      device->destroy (bands);
+      if (const std::shared_ptr<Device> d = device.lock ()) {
+        d->destroy (curves);
+        d->destroy (bands);
+      }
     }
   };
 
@@ -159,11 +164,13 @@ namespace moppe::nhal::core {
       Buffer quads;
       std::uint32_t count = 0;
     };
-    Device* device = nullptr;
+    std::weak_ptr<Device> device;
     std::vector<Run> runs;
     ~NhalWorldText () override {
-      for (const Run& run : runs)
-        device->destroy (run.quads);
+      if (const std::shared_ptr<Device> d = device.lock ()) {
+        for (const Run& run : runs)
+          d->destroy (run.quads);
+      }
     }
   };
 
@@ -174,17 +181,17 @@ namespace moppe::nhal::core {
                     std::span<const std::uint8_t> pixels,
                     std::span<const std::vector<std::uint8_t>> mips = {});
 
-  render::TexturePtr create_texture (Device& device,
+  render::TexturePtr create_texture (const std::shared_ptr<Device>& device,
                                      const render::TextureDesc& desc,
                                      const void* pixels);
 
-  render::MeshPtr create_mesh (Device& device,
+  render::MeshPtr create_mesh (const std::shared_ptr<Device>& device,
                                const render::DrawList& recorded);
 
-  render::GlyphSetPtr create_glyph_set (Device& device,
+  render::GlyphSetPtr create_glyph_set (const std::shared_ptr<Device>& device,
                                         const render::SlugGlyphData& data);
 
-  render::WorldTextPtr create_world_text (Device& device,
+  render::WorldTextPtr create_world_text (const std::shared_ptr<Device>& device,
                                           const render::TextList& text);
 }
 

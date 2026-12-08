@@ -81,11 +81,11 @@ namespace moppe::nhal::core {
     }
   }
 
-  render::TexturePtr create_texture (Device& device,
+  render::TexturePtr create_texture (const std::shared_ptr<Device>& device,
                                      const render::TextureDesc& desc,
                                      const void* pixels) {
     auto texture = std::make_shared<NhalTexture> ();
-    texture->device = &device;
+    texture->device = device;
     texture->width = desc.width;
     texture->height = desc.height;
     const auto width = std::uint32_t (desc.width);
@@ -96,12 +96,12 @@ namespace moppe::nhal::core {
     const TextureDesc image { width,         height, Format::rgba8_unorm_srgb,
                               usage_sampled, 1,      "game texture",
                               levels };
-    texture->handle = device.create_texture (image);
+    texture->handle = device->create_texture (image);
     const std::size_t texels = std::size_t (desc.width) * desc.height;
     const auto* source = static_cast<const std::uint8_t*> (pixels);
     if (source && desc.format == render::TextureFormat::RGBA8) {
       upload_rgba (
-        device, texture->handle, image, { source, texels * 4 }, desc.mips);
+        *device, texture->handle, image, { source, texels * 4 }, desc.mips);
       return texture;
     }
     std::vector<std::uint8_t> rgba (texels * 4, 255);
@@ -109,14 +109,14 @@ namespace moppe::nhal::core {
       for (std::size_t i = 0; i < texels; ++i)
         std::memcpy (&rgba[i * 4], &source[i * 3], 3);
     }
-    upload_rgba (device, texture->handle, image, rgba, desc.mips);
+    upload_rgba (*device, texture->handle, image, rgba, desc.mips);
     return texture;
   }
 
-  render::MeshPtr create_mesh (Device& device,
+  render::MeshPtr create_mesh (const std::shared_ptr<Device>& device,
                                const render::DrawList& recorded) {
     auto mesh = std::make_shared<NhalMesh> ();
-    mesh->device = &device;
+    mesh->device = device;
     const auto& vertices = recorded.vertices ();
     if (vertices.empty ())
       return mesh;
@@ -149,8 +149,8 @@ namespace moppe::nhal::core {
     mesh->bounds.half_extent = displacement ((high - low) * 0.5f);
     const auto upload = [&device] (const auto& data, const char* label) {
       const auto bytes = std::as_bytes (std::span (data));
-      return device.create_buffer ({ .size = bytes.size (), .label = label },
-                                   bytes);
+      return device->create_buffer ({ .size = bytes.size (), .label = label },
+                                    bytes);
     };
     mesh->vertices = upload (unique, "mesh");
     if (unique.size () <= 65535) {
@@ -164,34 +164,34 @@ namespace moppe::nhal::core {
     return mesh;
   }
 
-  render::GlyphSetPtr create_glyph_set (Device& device,
+  render::GlyphSetPtr create_glyph_set (const std::shared_ptr<Device>& device,
                                         const render::SlugGlyphData& data) {
     if (data.curves.empty () || data.bands.empty ())
       return nullptr;
     auto set = std::make_shared<NhalGlyphSet> ();
-    set->device = &device;
-    set->curves = device.create_buffer (
+    set->device = device;
+    set->curves = device->create_buffer (
       { .size = data.curves.size () * sizeof (render::SlugCurveTexel),
         .label = "slug curves" },
       std::as_bytes (std::span (data.curves)));
-    set->bands = device.create_buffer (
+    set->bands = device->create_buffer (
       { .size = data.bands.size () * sizeof (std::uint32_t),
         .label = "slug bands" },
       std::as_bytes (std::span (data.bands)));
     return set;
   }
 
-  render::WorldTextPtr create_world_text (Device& device,
+  render::WorldTextPtr create_world_text (const std::shared_ptr<Device>& device,
                                           const render::TextList& text) {
     auto placed = std::make_shared<NhalWorldText> ();
-    placed->device = &device;
+    placed->device = device;
     const auto& quads = text.quads ();
     for (const render::TextList::Run& run : text.runs ()) {
       if (!run.glyphs || !run.count)
         continue;
       placed->runs.push_back (
         { run.glyphs,
-          device.create_buffer (
+          device->create_buffer (
             { .size = run.count * sizeof (render::GlyphQuad),
               .label = "world glyphs" },
             std::as_bytes (std::span (quads).subspan (run.first, run.count))),

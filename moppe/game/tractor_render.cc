@@ -29,6 +29,7 @@ namespace moppe::game {
 
       const TractorMeshes& tractor_meshes (render::Renderer& r) {
         return model_mesh::styled_cache<TractorMeshes> (
+          r,
           model_mesh::active_vehicle_style (),
           [&r] (const VehiclePaint* style) {
             TractorMeshes m;

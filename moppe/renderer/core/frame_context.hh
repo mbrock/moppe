@@ -34,6 +34,9 @@ namespace moppe::nhal::core {
     const Device& device () const {
       return *m_device;
     }
+    const std::shared_ptr<Device>& device_shared () const {
+      return m_device;
+    }
     const WorldShaders& shaders () const {
       return m_shaders;
     }
@@ -252,7 +255,7 @@ namespace moppe::nhal::core {
     void make_scene_targets (std::uint32_t scene_width,
                              std::uint32_t scene_height);
 
-    std::unique_ptr<Device> m_device;
+    std::shared_ptr<Device> m_device;
     const WorldShaders& m_shaders;
     float m_scale;
     float m_aspect_limit = 0;

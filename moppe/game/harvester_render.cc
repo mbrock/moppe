@@ -287,7 +287,7 @@ namespace moppe::game {
     };
 
     const HarvesterMeshes& meshes = model_mesh::styled_cache<HarvesterMeshes> (
-      model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
+      r, model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
         return HarvesterMeshes {
           .car =
             CarMeshes {

@@ -84,6 +84,7 @@ namespace moppe::game {
 
       const XWingMeshes& x_wing_meshes (render::Renderer& r) {
         return model_mesh::styled_cache<XWingMeshes> (
+          r,
           model_mesh::active_vehicle_style (),
           [&r] (const VehiclePaint* style) {
             XWingMeshes m;
@@ -102,6 +103,7 @@ namespace moppe::game {
 
       const PlaneMeshes& plane_meshes (render::Renderer& r) {
         return model_mesh::styled_cache<PlaneMeshes> (
+          r,
           model_mesh::active_vehicle_style (),
           [&r] (const VehiclePaint* style) {
             PlaneMeshes m;
@@ -119,6 +121,7 @@ namespace moppe::game {
 
       const UfoMeshes& ufo_meshes (render::Renderer& r) {
         return model_mesh::styled_cache<UfoMeshes> (
+          r,
           model_mesh::active_vehicle_style (),
           [&r] (const VehiclePaint* style) {
             UfoMeshes m;

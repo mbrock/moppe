@@ -84,7 +84,7 @@ namespace moppe::game {
       .knee_out = 0.14f * scale_factor[one],
     };
     const CarMeshes& meshes = model_mesh::styled_cache<CarMeshes> (
-      model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
+      r, model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
         return CarMeshes {
           .body = { { model_mesh::bake_body (r, m::body, style) },
                     { model_mesh::bake (r, m::seats) },

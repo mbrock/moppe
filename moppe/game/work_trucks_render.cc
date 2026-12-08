@@ -157,7 +157,7 @@ namespace moppe::game {
       render::MeshPtr lifter, bin;
     };
     const Meshes& meshes = model_mesh::styled_cache<Meshes> (
-      model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
+      r, model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
         return Meshes {
           .car = bake_lorry<GarbageModel> (r, style),
           .lifter = model_mesh::bake (r, m::lifter),
@@ -215,7 +215,7 @@ namespace moppe::game {
       std::array<render::MeshPtr, 3> logs;
     };
     const Meshes& meshes = model_mesh::styled_cache<Meshes> (
-      model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
+      r, model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
         return Meshes {
           .car = bake_lorry<TimberModel> (r, style),
           .column = model_mesh::bake_body (r, m::crane_column, style),

@@ -134,7 +134,9 @@ namespace moppe::game {
         }
         if (machine == Machine::spaceship) {
           const auto& hull = model_mesh::styled_cache<render::MeshPtr> (
-            model_mesh::active_vehicle_style (), [&] (const VehiclePaint* p) {
+            s.r,
+            model_mesh::active_vehicle_style (),
+            [&] (const VehiclePaint* p) {
               return model_mesh::bake_body (s.r, spaceship_model::body, p);
             });
           s.r.draw_mesh (

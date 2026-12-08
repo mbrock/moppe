@@ -360,21 +360,23 @@ namespace moppe::game {
       }
 
       const std::array<Meshes, species_count>& meshes (render::Renderer& r) {
-        static const std::array<Meshes, species_count> all = [&r] {
-          std::array<Meshes, species_count> out;
-          for (int s = 0; s < species_count; ++s) {
-            const Build& b = build (static_cast<Species> (s));
-            const PartTiers* parts[8] = { &b.body,       &b.neck,
-                                          &b.head,       &b.tail,
-                                          &b.fore_upper, &b.fore_lower,
-                                          &b.hind_upper, &b.hind_lower };
-            for (int t = 0; t < 3; ++t)
-              for (int k = 0; k < 8; ++k)
-                out[s].tier[t][k] = model_mesh::bake (r, *parts[k]->tier[t]);
-          }
-          return out;
-        }();
-        return all;
+        static constexpr int animal_meshes_key = 0;
+        return r.cached_resource<std::array<Meshes, species_count>> (
+          &animal_meshes_key, [] (render::Renderer& renderer) {
+            std::array<Meshes, species_count> out;
+            for (int s = 0; s < species_count; ++s) {
+              const Build& b = build (static_cast<Species> (s));
+              const PartTiers* parts[8] = { &b.body,       &b.neck,
+                                            &b.head,       &b.tail,
+                                            &b.fore_upper, &b.fore_lower,
+                                            &b.hind_upper, &b.hind_lower };
+              for (int t = 0; t < 3; ++t)
+                for (int k = 0; k < 8; ++k)
+                  out[s].tier[t][k] =
+                    model_mesh::bake (renderer, *parts[k]->tier[t]);
+            }
+            return out;
+          });
       }
     }
   }

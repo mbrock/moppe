@@ -574,17 +574,19 @@ namespace moppe::game {
     // Into the meshes' matrices, in metres and seconds.
     const Vec3& up_axis = direction_value (up);
     const float clock = seconds_value (time);
-    static const std::array<BirdMeshes, 3> meshes = [&r] {
-      std::array<BirdMeshes, 3> out;
-      for (int k = 0; k < 3; ++k) {
-        const BirdBuild& b = build_of (static_cast<Bird::Kind> (k));
-        for (int t = 0; t < 3; ++t)
-          out[k].tier[t] = { model_mesh::bake (r, *b.body.tier[t]),
-                             model_mesh::bake (r, *b.head.tier[t]),
-                             model_mesh::bake (r, *b.leg.tier[t]) };
-      }
-      return out;
-    }();
+    static constexpr int bird_meshes_key = 0;
+    const auto& meshes = r.cached_resource<std::array<BirdMeshes, 3>> (
+      &bird_meshes_key, [] (render::Renderer& renderer) {
+        std::array<BirdMeshes, 3> out;
+        for (int k = 0; k < 3; ++k) {
+          const BirdBuild& b = build_of (static_cast<Bird::Kind> (k));
+          for (int t = 0; t < 3; ++t)
+            out[k].tier[t] = { model_mesh::bake (renderer, *b.body.tier[t]),
+                               model_mesh::bake (renderer, *b.head.tier[t]),
+                               model_mesh::bake (renderer, *b.leg.tier[t]) };
+        }
+        return out;
+      });
     const magnitude_t focal = r.scene_focal_pixels () * one;
     // Which way of turning about x brings the beak down.
     const Vec3 x_axis (1, 0, 0);

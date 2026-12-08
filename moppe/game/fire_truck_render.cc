@@ -130,7 +130,7 @@ namespace moppe::game {
       render::MeshPtr barrel;
     };
     const FireTruckMeshes& meshes = model_mesh::styled_cache<FireTruckMeshes> (
-      model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
+      r, model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
         return FireTruckMeshes {
           .car =
             CarMeshes {

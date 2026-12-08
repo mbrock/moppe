@@ -365,20 +365,25 @@ namespace moppe {
       // -- resources ---------------------------------------------------
       virtual TexturePtr create_texture (const TextureDesc& desc,
                                          const void* pixels) = 0;
-      // Lazily builds and caches a texture owned by this renderer, keyed by
-      // an opaque address (such as a static tag variable). Safe across
-      // multiple renderers in one process and released before the backend
-      // device tears down.
+      // Lazily builds and caches an arbitrary renderer-owned resource bundle
+      // (meshes, textures, etc.) keyed by an opaque address (such as a static
+      // tag variable). Safe across multiple renderers in one process and
+      // released before the backend device tears down.
+      template <typename T, typename Build>
+      T& cached_resource (const void* key, Build&& build) {
+        for (const auto& entry : m_cached_resources) {
+          if (entry.first == key)
+            return *static_cast<T*> (entry.second.get ());
+        }
+        auto owned = std::make_shared<T> (build (*this));
+        T& ref = *owned;
+        m_cached_resources.emplace_back (key, std::move (owned));
+        return ref;
+      }
       template <typename Build>
       const Texture* cached_texture (const void* key, Build&& build) {
-        for (const auto& entry : m_cached_textures) {
-          if (entry.first == key)
-            return entry.second.get ();
-        }
-        TexturePtr tex = build (*this);
-        const Texture* raw = tex.get ();
-        m_cached_textures.emplace_back (key, std::move (tex));
-        return raw;
+        return cached_resource<TexturePtr> (key, std::forward<Build> (build))
+          .get ();
       }
       virtual MeshPtr create_mesh (const DrawList& recorded) = 0;
       // Uploads Slug curve and band data once (render/slug.hh). Backends
@@ -716,11 +721,15 @@ namespace moppe {
 
     protected:
       void clear_cached_textures () {
-        m_cached_textures.clear ();
+        clear_cached_resources ();
+      }
+      void clear_cached_resources () {
+        m_cached_resources.clear ();
       }
 
     private:
-      std::vector<std::pair<const void*, TexturePtr>> m_cached_textures;
+      std::vector<std::pair<const void*, std::shared_ptr<void>>>
+        m_cached_resources;
     };
   }
 }

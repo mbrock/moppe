@@ -21,28 +21,28 @@ namespace moppe::nhal::world {
 
   WorldRenderer::~WorldRenderer () {
     m_frame.device ().wait_idle ();
-    clear_cached_textures ();
+    clear_cached_resources ();
   }
 
   render::TexturePtr
   WorldRenderer::create_texture (const render::TextureDesc& desc,
                                  const void* pixels) {
-    return core::create_texture (m_frame.device (), desc, pixels);
+    return core::create_texture (m_frame.device_shared (), desc, pixels);
   }
 
   render::MeshPtr
   WorldRenderer::create_mesh (const render::DrawList& recorded) {
-    return core::create_mesh (m_frame.device (), recorded);
+    return core::create_mesh (m_frame.device_shared (), recorded);
   }
 
   render::GlyphSetPtr
   WorldRenderer::create_glyph_set (const render::SlugGlyphData& data) {
-    return core::create_glyph_set (m_frame.device (), data);
+    return core::create_glyph_set (m_frame.device_shared (), data);
   }
 
   render::WorldTextPtr
   WorldRenderer::create_world_text (const render::TextList& text) {
-    return core::create_world_text (m_frame.device (), text);
+    return core::create_world_text (m_frame.device_shared (), text);
   }
 
   void WorldRenderer::set_terrain (

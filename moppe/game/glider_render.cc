@@ -16,11 +16,14 @@ namespace moppe::game {
     };
 
     const GliderMeshes& glider_meshes (render::Renderer& r) {
-      static const GliderMeshes meshes {
-        model_mesh::bake (r, glider_model::glider),
-        model_mesh::bake (r, glider_model::tether)
-      };
-      return meshes;
+      static constexpr int glider_meshes_key = 0;
+      return r.cached_resource<GliderMeshes> (
+        &glider_meshes_key, [] (render::Renderer& renderer) {
+          return GliderMeshes {
+            model_mesh::bake (renderer, glider_model::glider),
+            model_mesh::bake (renderer, glider_model::tether)
+          };
+        });
     }
 
     Mat4 glider_frame (const GliderPose& glider) {

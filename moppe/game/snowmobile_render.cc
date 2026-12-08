@@ -23,7 +23,7 @@ namespace moppe::game {
       render::MeshPtr right;
     };
     const SnowmobileMeshes& sm = model_mesh::styled_cache<SnowmobileMeshes> (
-      model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
+      r, model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
         return SnowmobileMeshes {
           .body = model_mesh::bake_body (r, m::body, style),
           .track = model_mesh::bake (r, m::track),

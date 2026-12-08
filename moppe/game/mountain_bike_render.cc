@@ -46,6 +46,7 @@ namespace moppe::game {
 
       const Meshes& meshes (render::Renderer& r) {
         return model_mesh::styled_cache<Meshes> (
+          r,
           model_mesh::active_vehicle_style (),
           [&r] (const VehiclePaint* style) {
             Meshes m;

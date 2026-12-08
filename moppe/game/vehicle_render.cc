@@ -41,6 +41,7 @@ namespace moppe {
 
       const BikeMeshes& bike_meshes (render::Renderer& r) {
         return model_mesh::styled_cache<BikeMeshes> (
+          r,
           model_mesh::active_vehicle_style (),
           [&r] (const VehiclePaint* style) {
             BikeMeshes b;
@@ -111,21 +112,22 @@ namespace moppe {
       }
 
       const FlameMeshes& flame_meshes (render::Renderer& r) {
-        static const FlameMeshes meshes = [&r] {
-          FlameMeshes f;
-          f.lick_outer = record_flame_cone (r,
-                                            8,
-                                            2,
-                                            DisplayColor (1.0f, 0.45f, 0.08f),
-                                            0.55f * proportion[one]);
-          f.lick_core = record_flame_cone (r,
-                                           8,
-                                           2,
-                                           DisplayColor (1.0f, 0.85f, 0.45f),
-                                           0.75f * proportion[one]);
-          return f;
-        }();
-        return meshes;
+        static constexpr int flame_meshes_key = 0;
+        return r.cached_resource<FlameMeshes> (
+          &flame_meshes_key, [] (render::Renderer& renderer) {
+            FlameMeshes f;
+            f.lick_outer = record_flame_cone (renderer,
+                                              8,
+                                              2,
+                                              DisplayColor (1.0f, 0.45f, 0.08f),
+                                              0.55f * proportion[one]);
+            f.lick_core = record_flame_cone (renderer,
+                                             8,
+                                             2,
+                                             DisplayColor (1.0f, 0.85f, 0.45f),
+                                             0.75f * proportion[one]);
+            return f;
+          });
       }
 
       // The vehicle's model-to-world matrix, shared by render_vehicle's

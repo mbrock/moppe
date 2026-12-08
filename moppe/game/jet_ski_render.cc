@@ -20,6 +20,7 @@ namespace moppe::game {
 
       const JetSkiMeshes& jet_ski_meshes (render::Renderer& r) {
         return model_mesh::styled_cache<JetSkiMeshes> (
+          r,
           model_mesh::active_vehicle_style (),
           [&r] (const VehiclePaint* style) {
             return JetSkiMeshes {

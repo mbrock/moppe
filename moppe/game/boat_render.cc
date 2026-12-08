@@ -24,6 +24,7 @@ namespace moppe::game {
 
       const BoatMeshes& boat_meshes (render::Renderer& r) {
         return model_mesh::styled_cache<BoatMeshes> (
+          r,
           model_mesh::active_vehicle_style (),
           [&r] (const VehiclePaint* style) {
             return BoatMeshes {

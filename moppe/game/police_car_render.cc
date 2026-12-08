@@ -56,7 +56,7 @@ namespace moppe::game {
       .knee_out = 0.12f * scale_factor[one],
     };
     const CarMeshes& meshes = model_mesh::styled_cache<CarMeshes> (
-      model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
+      r, model_mesh::active_vehicle_style (), [&r] (const VehiclePaint* style) {
         return CarMeshes {
           .body = { { model_mesh::bake_body (r, m::body, style) },
                     { model_mesh::bake (r, m::seats) },
@@ -145,18 +145,9 @@ namespace moppe::game {
                     { displacement (m::beacon_r), 3.1416f * u::rad } };
       for (const auto& dome : domes) {
         const proportion_t lit = sweep (time, dome.turn);
-        emit_halo (dl,
-                   camera,
-                   at (dome.lamp),
-                   0.26f * u::m,
-                   white_blue,
-                   0.85f * lit);
-        emit_halo (dl,
-                   camera,
-                   at (dome.lamp),
-                   1.5f * u::m,
-                   blue,
-                   0.32f * lit);
+        emit_halo (
+          dl, camera, at (dome.lamp), 0.26f * u::m, white_blue, 0.85f * lit);
+        emit_halo (dl, camera, at (dome.lamp), 1.5f * u::m, blue, 0.32f * lit);
       }
     }
 
