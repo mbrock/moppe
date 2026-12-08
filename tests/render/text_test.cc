@@ -186,4 +186,11 @@ MOPPE_TEST (utf8_decoding_handles_multibyte_and_malformed_input) {
                std::u32string (U"\U0001F3CD"));
   MOPPE_CHECK (render::decode_utf8 ("x\xC3") == std::u32string (U"x�"));
   MOPPE_CHECK (render::decode_utf8 ("\x80y") == std::u32string (U"�y"));
+  // Reject overlong encodings, UTF-16 surrogates, and codepoints past U+10FFFF.
+  MOPPE_CHECK (render::decode_utf8 ("\xC0\xAF") ==
+               std::u32string (U"\uFFFD\uFFFD"));
+  MOPPE_CHECK (render::decode_utf8 ("\xED\xA0\x80") ==
+               std::u32string (U"\uFFFD\uFFFD\uFFFD"));
+  MOPPE_CHECK (render::decode_utf8 ("\xF4\x90\x80\x80") ==
+               std::u32string (U"\uFFFD\uFFFD\uFFFD\uFFFD"));
 }

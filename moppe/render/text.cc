@@ -41,6 +41,8 @@ namespace moppe {
     }
 
     void TextList::stand (const Vec3& at, float height_pts, std::size_t first) {
+      if (height_pts <= 0.0f)
+        return;
       // Screen heights, y up: the offset in the axes' spare w.
       const float k = 1.0f / height_pts;
       for (std::size_t i = first; i < m_quads.size (); ++i) {
@@ -59,16 +61,14 @@ namespace moppe {
       }
     }
 
-    std::u32string decode_utf8 (std::string_view utf8) {
-      std::u32string out;
-      out.reserve (utf8.size ());
-      for (std::size_t i = 0; i < utf8.size ();) {
+    namespace {
+      char32_t next_utf8 (std::string_view utf8, std::size_t& i) {
         const unsigned char lead = utf8[i];
-        int length = lead < 0x80           ? 1
-                     : (lead >> 5) == 0x06 ? 2
-                     : (lead >> 4) == 0x0E ? 3
-                     : (lead >> 3) == 0x1E ? 4
-                                           : 0;
+        const int length = lead < 0x80           ? 1
+                           : (lead >> 5) == 0x06 ? 2
+                           : (lead >> 4) == 0x0E ? 3
+                           : (lead >> 3) == 0x1E ? 4
+                                                 : 0;
         char32_t codepoint = length == 1   ? lead
                              : length == 2 ? (lead & 0x1F)
                              : length == 3 ? (lead & 0x0F)
@@ -79,9 +79,24 @@ namespace moppe {
           valid = (next & 0xC0) == 0x80;
           codepoint = (codepoint << 6) | (next & 0x3F);
         }
-        out.push_back (valid ? codepoint : U'�');
-        i += valid ? length : 1;
+        if (valid) {
+          const char32_t minimum = length == 1   ? 0x0u
+                                   : length == 2 ? 0x80u
+                                   : length == 3 ? 0x800u
+                                                 : 0x10000u;
+          valid = codepoint >= minimum && codepoint <= 0x10FFFFu &&
+                  (codepoint < 0xD800u || codepoint > 0xDFFFu);
+        }
+        i += valid ? static_cast<std::size_t> (length) : 1u;
+        return valid ? codepoint : U'\uFFFD';
       }
+    }
+
+    std::u32string decode_utf8 (std::string_view utf8) {
+      std::u32string out;
+      out.reserve (utf8.size ());
+      for (std::size_t i = 0; i < utf8.size ();)
+        out.push_back (next_utf8 (utf8, i));
       return out;
     }
 
@@ -187,11 +202,11 @@ namespace moppe {
     }
 
     float Font::measure (std::string_view utf8, const TextStyle& style) const {
-      const std::u32string text = decode_utf8 (utf8);
       const float em = style.size / m_face.units_per_em ();
       float width = 0.0f;
       const Entry* previous = nullptr;
-      for (char32_t codepoint : text) {
+      for (std::size_t i = 0; i < utf8.size ();) {
+        const char32_t codepoint = next_utf8 (utf8, i);
         const Entry& current = entry (codepoint);
         if (previous)
           width += m_face.kerning (previous->index, current.index) * em;
@@ -199,7 +214,7 @@ namespace moppe {
         previous = &current;
       }
       // Tracking belongs between glyphs, not after the last one.
-      if (!text.empty ())
+      if (previous)
         width -= style.tracking * style.size;
       return width;
     }
@@ -224,10 +239,10 @@ namespace moppe {
         y = std::round (y * m_pixels_per_point) / m_pixels_per_point;
       }
 
-      const std::u32string text = decode_utf8 (utf8);
       const float em = style.size / m_face.units_per_em ();
       const Entry* previous = nullptr;
-      for (char32_t codepoint : text) {
+      for (std::size_t i = 0; i < utf8.size ();) {
+        const char32_t codepoint = next_utf8 (utf8, i);
         const Entry& current = entry (codepoint);
         if (previous)
           x += m_face.kerning (previous->index, current.index) * em;
@@ -259,7 +274,7 @@ namespace moppe {
         x += pen_advance (current, codepoint, style);
         previous = &current;
       }
-      return text.empty () ? x : x - style.tracking * style.size;
+      return previous ? x - style.tracking * style.size : x;
     }
   }
 }

@@ -126,7 +126,7 @@ namespace moppe {
         throw std::runtime_error ("Not a TrueType outline font");
       const int table_count = u16 (4);
       for (int i = 0; i < table_count; ++i) {
-        const std::size_t record = 12 + 16 * i;
+        const std::size_t record = 12 + 16 * std::size_t (i);
         const Table entry { u32 (record + 8), u32 (record + 12) };
         if (std::size_t (entry.offset) + entry.length > m_bytes.size ())
           throw std::runtime_error ("TrueType table runs past the file");
@@ -188,15 +188,21 @@ namespace moppe {
       const Table kern = table ("kern");
       if (m_pair_subtables.empty () && kern.length >= 4 &&
           u16 (kern.offset) == 0) {
+        const std::size_t kern_end = std::size_t (kern.offset) + kern.length;
         std::size_t at = kern.offset + 4;
         const int count = u16 (kern.offset + 2);
-        for (int i = 0; i < count; ++i) {
+        for (int i = 0; i < count && at + 6 <= kern_end; ++i) {
           const std::size_t length = u16 (at + 2);
+          if (length < 6 || at + length > kern_end)
+            break;
           const int coverage = u16 (at + 4);
-          if ((coverage >> 8) == 0 && (coverage & 1) && !(coverage & 4)) {
+          if ((coverage >> 8) == 0 && (coverage & 1) && !(coverage & 4) &&
+              length >= 14) {
             const int pairs = u16 (at + 6);
             for (int p = 0; p < pairs; ++p) {
-              const std::size_t pair = at + 14 + 6 * p;
+              const std::size_t pair = at + 14 + 6 * std::size_t (p);
+              if (pair + 6 > at + length)
+                break;
               m_kerning[u32 (pair)] = i16 (pair + 4);
             }
           }
@@ -413,19 +419,22 @@ namespace moppe {
       if (glyph >= m_glyph_count)
         return false;
       const Table loca = table ("loca");
+      const std::size_t stride = m_long_offsets ? 4u : 2u;
+      if (stride * (std::size_t (glyph) + 2u) > loca.length)
+        return false;
       if (m_long_offsets) {
-        begin = u32 (loca.offset + 4 * glyph);
-        end = u32 (loca.offset + 4 * glyph + 4);
+        begin = u32 (loca.offset + 4u * std::size_t (glyph));
+        end = u32 (loca.offset + 4u * std::size_t (glyph) + 4u);
       } else {
-        begin = 2u * u16 (loca.offset + 2 * glyph);
-        end = 2u * u16 (loca.offset + 2 * glyph + 2);
+        begin = 2u * u16 (loca.offset + 2u * std::size_t (glyph));
+        end = 2u * u16 (loca.offset + 2u * std::size_t (glyph) + 2u);
       }
       const Table glyf = table ("glyf");
       if (end <= begin || end > glyf.length)
         return false;
       begin += glyf.offset;
       end += glyf.offset;
-      return true;
+      return end - begin >= 10u;
     }
 
     std::vector<OutlineContour>
@@ -501,6 +510,8 @@ namespace moppe {
         const bool mirrored = m[0] * m[3] - m[1] * m[2] < 0.0f;
         int first = 0;
         for (int c = 0; c < contour_count; ++c) {
+          if (contour_ends[c] < first || contour_ends[c] >= point_count)
+            throw std::runtime_error ("Malformed TrueType contour");
           std::vector<RawPoint> ring (points.begin () + first,
                                       points.begin () + contour_ends[c] + 1);
           first = contour_ends[c] + 1;
