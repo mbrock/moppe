@@ -475,5 +475,18 @@ MOPPE_TEST (world_cache_play_load_trim_and_take_forest_plan) {
   MOPPE_CHECK (fresh->forest ().sites.empty ());
   MOPPE_CHECK (fresh->forest ().period == moved.period);
 
+  // A corrupted route-graph period (< 0 or NaN) fails cache validation cleanly.
+  {
+    std::fstream rg (dir / "route-graph.bin",
+                     std::ios::binary | std::ios::in | std::ios::out);
+    MOPPE_CHECK (static_cast<bool> (rg));
+    const meters_t bad_period = -10.0f * u::m;
+    const auto raw_period = meters_value (bad_period);
+    rg.seekp (8);
+    rg.write (reinterpret_cast<const char*> (&raw_period), sizeof raw_period);
+  }
+  MOPPE_CHECK (!game::try_load_world_cache (
+    params, recipe, dir.string (), game::WorldCacheLoadMode::Play));
+
   std::filesystem::remove_all (dir);
 }

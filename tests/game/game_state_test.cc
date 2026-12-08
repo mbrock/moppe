@@ -1502,3 +1502,43 @@ MOPPE_TEST (vehicle_equipment_and_felled_trees_round_trip_through_game_state) {
                  .paints[static_cast<std::size_t> (game::Machine::pickup)]
                  .paint == 5);
 }
+
+MOPPE_TEST (session_guards_nan_input_dt_and_helmet_camera_gaze) {
+  using namespace moppe;
+  map::SurfaceGeometry surface = map::SurfaceGeometry (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (160, 0, 160))));
+  std::ranges::fill (
+    spatial::get<terrain::surface_elevation> (surface),
+    moppe::terrain::surface_elevation_point (10.0f * mp_units::si::metre));
+  map::rebuild_geometry (surface);
+  game::WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (160, 20, 160));
+  world.resolution = static_cast<int> (surface.domain ().width ());
+  world.water_level = 0 * u::m;
+  game::GameSession session (world, surface);
+
+  const radians_t nan_rad = std::numeric_limits<float>::quiet_NaN () * u::rad;
+  const seconds_t nan_sec = seconds (std::numeric_limits<float>::quiet_NaN ());
+  game::InputFrame bad;
+  bad.look_pitch = nan_rad;
+  bad.look_yaw = nan_rad;
+  bad.boost = std::numeric_limits<float>::quiet_NaN () * proportion[one];
+
+  session.logic ().m_cam_mode = game::CAM_HELMET;
+  game::advance_game_session (world, surface, session, bad, nan_sec);
+  game::advance_game_session (world, surface, session, bad, seconds (-0.25f));
+  game::advance_game_session (
+    world, surface, session, bad, seconds (1.0f / 60.0f));
+
+  MOPPE_CHECK (std::isfinite (radians_value (session.logic ().m_look_pitch)));
+  MOPPE_CHECK (std::isfinite (radians_value (session.logic ().m_look_yaw)));
+  MOPPE_CHECK (
+    std::isfinite (session.logic ().m_controls.boost.numerical_value_in (one)));
+  MOPPE_CHECK (
+    std::isfinite (session.logic ().m_fov_k.numerical_value_in (one)));
+  const direction_t fwd = session.camera ().forward ();
+  MOPPE_CHECK (std::isfinite (direction_value (fwd)[0]) &&
+               std::isfinite (direction_value (fwd)[1]) &&
+               std::isfinite (direction_value (fwd)[2]));
+  MOPPE_CHECK_NEAR (length (direction_value (fwd)), 1.0f, 1e-4f);
+}

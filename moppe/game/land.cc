@@ -130,6 +130,17 @@ namespace moppe::game {
   void save_land (const map::SurfaceGeometry& surface,
                   const std::string& path) {
     const std::string partial = path + ".partial";
+    bool committed = false;
+    struct Cleanup {
+      const std::string& file;
+      const bool& committed;
+      ~Cleanup () {
+        if (!committed) {
+          std::error_code ignored;
+          std::filesystem::remove (file, ignored);
+        }
+      }
+    } cleanup { partial, committed };
     {
       std::ofstream file (partial, std::ios::binary);
       if (!file)
@@ -141,5 +152,6 @@ namespace moppe::game {
         throw std::runtime_error ("can't write land: " + partial);
     }
     std::filesystem::rename (partial, path);
+    committed = true;
   }
 }

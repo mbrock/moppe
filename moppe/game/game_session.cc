@@ -280,29 +280,35 @@ namespace moppe::game {
           .skid = input.run,
           .wheelie = input.lean_back });
       GameLogicState& logic = session.logic ();
+      const radians_t look_pitch =
+        std::isfinite (radians_value (input.look_pitch)) ? input.look_pitch
+                                                         : radians_t {};
+      const radians_t look_yaw = std::isfinite (radians_value (input.look_yaw))
+                                   ? input.look_yaw
+                                   : radians_t {};
       logic.m_look_pitch =
-        std::clamp (inclination_t (logic.m_look_pitch + input.look_pitch),
+        std::clamp (inclination_t (logic.m_look_pitch + look_pitch),
                     -1.35f * inclination[u::rad],
                     1.35f * inclination[u::rad]);
-      if (input.look_yaw != radians_t {} || input.look_pitch != radians_t {})
+      if (look_yaw != radians_t {} || look_pitch != radians_t {})
         logic.m_look_idle = 0.0f * u::s;
       if (logic.m_doing == Doing::on_foot ()) {
         // The walker turns with the look, and a following camera turns
         // with them at once rather than catching up.
-        session.walker ().turn_by (input.look_yaw);
+        session.walker ().turn_by (look_yaw);
         session.walker ().set_run (input.run && !logic.m_haul.active);
         if (logic.m_cam_mode != CAM_HELMET)
-          session.camera ().turn (input.look_yaw, 0.0f * u::rad);
+          session.camera ().turn (look_yaw, 0.0f * u::rad);
         logic.m_look_yaw = 0.0f * u::rad;
       } else if (logic.m_doing == Doing::pogoing ()) {
-        session.pogo ().turn_by (input.look_yaw);
+        session.pogo ().turn_by (look_yaw);
         if (logic.m_cam_mode != CAM_HELMET)
-          session.camera ().turn (input.look_yaw, 0.0f * u::rad);
+          session.camera ().turn (look_yaw, 0.0f * u::rad);
         logic.m_look_yaw = 0.0f * u::rad;
       } else {
         // Riding, the look swings about the way ahead, all the way round.
         logic.m_look_yaw =
-          std::remainder (radians_value (logic.m_look_yaw + input.look_yaw),
+          std::remainder (radians_value (logic.m_look_yaw + look_yaw),
                           6.2831853f) *
           u::rad;
       }
@@ -412,7 +418,9 @@ namespace moppe::game {
     void steer (GameSession& session, Controls k) {
       GameLogicState& logic = session.logic ();
       k.boost =
-        std::clamp (k.boost, 0.0f * proportion[one], 1.0f * proportion[one]);
+        std::isfinite (k.boost.numerical_value_in (one))
+          ? std::clamp (k.boost, 0.0f * proportion[one], 1.0f * proportion[one])
+          : 0.0f * proportion[one];
       const bool pressed = k.boost > 0.1f * proportion[one] &&
                            logic.m_controls.boost <= 0.1f * proportion[one];
       logic.m_controls = k;

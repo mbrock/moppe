@@ -345,6 +345,9 @@ namespace moppe::game {
       bool skip_bytes (std::size_t size) {
         if (size == 0)
           return true;
+        if (size > static_cast<std::size_t> (
+                     std::numeric_limits<std::streamoff>::max ()))
+          return false;
         m_input.seekg (static_cast<std::streamoff> (size), std::ios::cur);
         return static_cast<bool> (m_input);
       }
@@ -887,7 +890,8 @@ namespace moppe::game {
           magic != ROUTE_GRAPH_MAGIC)
         return false;
       meters_t px {}, pz {};
-      if (!in.quantity (px, u::m) || !in.quantity (pz, u::m))
+      if (!in.quantity (px, u::m) || !in.quantity (pz, u::m) ||
+          !isfinite (px) || !isfinite (pz) || px < 0 * u::m || pz < 0 * u::m)
         return false;
       graph.period = plan_extent (px, pz);
 
@@ -1143,7 +1147,8 @@ namespace moppe::game {
     load_tasks.emplace_back ([&] {
       const std::filesystem::path rg_path =
         file_in (directory, "route-graph.bin");
-      if (std::filesystem::is_regular_file (rg_path))
+      std::error_code rg_ec;
+      if (std::filesystem::is_regular_file (rg_path, rg_ec) && !rg_ec)
         route_graph_ok = read_route_graph (rg_path, route_graph, cells);
       else
         route_graph_ok = true;
@@ -1359,7 +1364,7 @@ namespace moppe::game {
         !input.scalar (version) || !input.scalar (resolution) ||
         !input.scalar (seed) || !input.scalar (profile) ||
         magic != CACHE_MAGIC || version != STORED_VERSION || resolution == 0 ||
-        resolution > 1u << 16 ||
+        resolution > (1u << 16) ||
         profile > static_cast<std::uint32_t> (
                     terrain::TerrainGenerationProfile::Research))
       return std::nullopt;

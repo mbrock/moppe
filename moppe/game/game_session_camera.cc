@@ -37,6 +37,8 @@ namespace moppe::game {
     // way ahead to watch. On foot the walker turns with the look, so it
     // is always ahead.
     void settle_look (GameLogicState& logic, speed_t speed, seconds_t elapsed) {
+      if (!std::isfinite (seconds_value (elapsed)) || elapsed < seconds_t {})
+        return;
       logic.m_look_idle += elapsed;
       if (logic.m_doing == Doing::on_foot () ||
           logic.m_doing == Doing::pogoing ())
@@ -193,6 +195,8 @@ namespace moppe::game {
 
   void GameSession::follow_camera (const map::SurfaceGeometry& surface,
                                    seconds_t dt) {
+    if (!std::isfinite (seconds_value (dt)) || dt < seconds_t {})
+      dt = seconds_t {};
     const CameraRig rig = camera_rig ();
     if (m_logic.m_cam_mode == CAM_HELMET) {
       // Ride inside the head, keeping gaze pitch steadier than chassis bounce
@@ -207,10 +211,10 @@ namespace moppe::game {
         if (flat_len > 0.01f * u::m) {
           // Attenuate fast chassis pitch chatter while still tilting cleanly
           // on steep hills and wheelies.
-          gaze = unit_direction (Vec3 (
+          gaze = unit_direction (normalized (Vec3 (
             meters_value (x_of (flat) / flat_len.numerical_value_in (u::m)),
             direction_value (rig.ahead)[1] * 0.45f,
-            meters_value (z_of (flat) / flat_len.numerical_value_in (u::m))));
+            meters_value (z_of (flat) / flat_len.numerical_value_in (u::m)))));
         }
       }
       const direction_t up = unit_direction (Vec3 (0, 1, 0));
@@ -317,9 +321,12 @@ namespace moppe::game {
                        1.0f) *
                        0.73f) *
         blend_weight[one];
+      const seconds_t step =
+        std::isfinite (seconds_value (dt)) && dt > seconds_t {} ? dt
+                                                                : seconds_t {};
       logic.m_fov_k +=
         (fov_target - logic.m_fov_k) *
-        smoothing_alpha (4.5f / u::s, dt).numerical_value_in (one);
+        smoothing_alpha (4.5f / u::s, step).numerical_value_in (one);
     }
   }
 }
