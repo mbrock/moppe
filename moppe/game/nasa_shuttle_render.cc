@@ -66,12 +66,18 @@ namespace moppe::game {
 
       // A part's frame turned by `angle` about the line through `pivot`
       // along `axis`, both in model space.
-      Mat4 hinged (const Vec3& pivot, const Vec3& axis, radians_t angle) {
-        return Mat4::translation (pivot) *
-               Mat4::rotation (angle, normalized (axis));
+      Mat4 hinged (const displacement_t& pivot,
+                   const direction_t& axis,
+                   radians_t angle) {
+        return Mat4::translation (displacement_value (pivot)) *
+               Mat4::rotation (angle, direction_value (axis));
       }
 
-      const Vec3 along_z (0.0f, 0.0f, 1.0f);
+      // The way from one of the model's points to another.
+      direction_t toward (const displacement_t& from,
+                          const displacement_t& to) {
+        return unit_direction (normalized (displacement_value (to - from)));
+      }
     }
   }
 
@@ -89,25 +95,37 @@ namespace moppe::game {
     // The bay doors swing out and over about their sills.
     const proportion_t bay = std::clamp (equip.bay_doors, p0, p1);
     const radians_t door_open = (2.28f * bay.numerical_value_in (one)) * u::rad;
-    r.draw_mesh (
-      *meshes.door_l, frame * hinged (m::door_l_hinge, along_z, -door_open), base + 2);
-    r.draw_mesh (
-      *meshes.door_r, frame * hinged (m::door_r_hinge, along_z, door_open), base + 3);
+    r.draw_mesh (*meshes.door_l,
+                 frame *
+                   hinged (displacement (m::door_l_hinge), axis_z, -door_open),
+                 base + 2);
+    r.draw_mesh (*meshes.door_r,
+                 frame *
+                   hinged (displacement (m::door_r_hinge), axis_z, door_open),
+                 base + 3);
 
     // The arm lifts from its shoulder once the doors are well open, and
     // bends at its elbow.
-    const float arm = std::clamp ((bay.numerical_value_in (one) - 0.25f) / 0.75f,
-                                  0.0f,
-                                  1.0f);
+    const proportion_t arm_deploy = std::clamp (
+      ((bay.numerical_value_in (one) - 0.25f) / 0.75f) * proportion[one],
+      p0,
+      p1);
     const Mat4 shoulder =
-      frame * Mat4::translation (m::shoulder) *
-      Mat4::rotation ((0.18f * arm) * u::rad, Vec3 (0.0f, 1.0f, 0.0f)) *
-      Mat4::rotation ((0.72f * arm) * u::rad, Vec3 (1.0f, 0.0f, 0.0f));
+      frame *
+      Mat4::translation (displacement_value (displacement (m::shoulder))) *
+      Mat4::rotation ((0.18f * arm_deploy.numerical_value_in (one)) * u::rad,
+                      direction_value (world_up)) *
+      Mat4::rotation ((0.72f * arm_deploy.numerical_value_in (one)) * u::rad,
+                      direction_value (axis_x));
     r.draw_mesh (*meshes.arm_upper, shoulder, base + 4);
     const Mat4 elbow =
-      shoulder * Mat4::translation (m::elbow - m::shoulder) *
-      Mat4::rotation ((-0.52f * arm) * u::rad, Vec3 (1.0f, 0.0f, 0.0f)) *
-      Mat4::rotation ((-0.45f * arm) * u::rad, Vec3 (0.0f, 1.0f, 0.0f));
+      shoulder *
+      Mat4::translation (displacement_value (displacement (m::elbow) -
+                                             displacement (m::shoulder))) *
+      Mat4::rotation ((-0.52f * arm_deploy.numerical_value_in (one)) * u::rad,
+                      direction_value (axis_x)) *
+      Mat4::rotation ((-0.45f * arm_deploy.numerical_value_in (one)) * u::rad,
+                      direction_value (world_up));
     r.draw_mesh (*meshes.arm_lower, elbow, base + 5);
 
     // The rudder's halves turn together to steer and apart to brake.
@@ -115,23 +133,27 @@ namespace moppe::game {
     const radians_t split = (0.62f * brake.numerical_value_in (one)) * u::rad;
     const radians_t rudder_yaw =
       (-0.18f * equip.rcs_yaw.numerical_value_in (one)) * u::rad;
-    const Vec3 rudder_axis = m::rudder_top - m::rudder_hinge;
+    const displacement_t rudder_hinge = displacement (m::rudder_hinge);
+    const direction_t rudder_axis =
+      toward (rudder_hinge, displacement (m::rudder_top));
     r.draw_mesh (*meshes.rudder_l,
-                 frame * hinged (m::rudder_hinge, rudder_axis, rudder_yaw - split),
+                 frame * hinged (rudder_hinge, rudder_axis, rudder_yaw - split),
                  base + 6);
     r.draw_mesh (*meshes.rudder_r,
-                 frame * hinged (m::rudder_hinge, rudder_axis, rudder_yaw + split),
+                 frame * hinged (rudder_hinge, rudder_axis, rudder_yaw + split),
                  base + 7);
 
     // Each elevon about its hinge line, run toward the model's left.
     r.draw_mesh (*meshes.elevon_l,
-                 frame * hinged (m::elevon_l_hinge,
-                                 m::elevon_l_tip - m::elevon_l_hinge,
+                 frame * hinged (displacement (m::elevon_l_hinge),
+                                 toward (displacement (m::elevon_l_hinge),
+                                         displacement (m::elevon_l_tip)),
                                  equip.elevon_pitch + equip.elevon_roll),
                  base + 8);
     r.draw_mesh (*meshes.elevon_r,
-                 frame * hinged (m::elevon_r_hinge,
-                                 m::elevon_r_hinge - m::elevon_r_tip,
+                 frame * hinged (displacement (m::elevon_r_hinge),
+                                 toward (displacement (m::elevon_r_tip),
+                                         displacement (m::elevon_r_hinge)),
                                  equip.elevon_pitch - equip.elevon_roll),
                  base + 9);
 
@@ -140,30 +162,36 @@ namespace moppe::game {
     const radians_t doors_open =
       (1.5f * std::clamp (4.0f * gear.numerical_value_in (one), 0.0f, 1.0f)) *
       u::rad;
-    r.draw_mesh (*meshes.nose_door_l,
-                 frame * hinged (m::nose_door_l_hinge, along_z, doors_open),
-                 base + 13);
-    r.draw_mesh (*meshes.nose_door_r,
-                 frame * hinged (m::nose_door_r_hinge, along_z, -doors_open),
-                 base + 14);
-    r.draw_mesh (*meshes.main_door_l,
-                 frame * hinged (m::main_door_l_hinge, along_z, doors_open),
-                 base + 15);
-    r.draw_mesh (*meshes.main_door_r,
-                 frame * hinged (m::main_door_r_hinge, along_z, -doors_open),
-                 base + 16);
+    r.draw_mesh (
+      *meshes.nose_door_l,
+      frame * hinged (displacement (m::nose_door_l_hinge), axis_z, doors_open),
+      base + 13);
+    r.draw_mesh (
+      *meshes.nose_door_r,
+      frame * hinged (displacement (m::nose_door_r_hinge), axis_z, -doors_open),
+      base + 14);
+    r.draw_mesh (
+      *meshes.main_door_l,
+      frame * hinged (displacement (m::main_door_l_hinge), axis_z, doors_open),
+      base + 15);
+    r.draw_mesh (
+      *meshes.main_door_r,
+      frame * hinged (displacement (m::main_door_r_hinge), axis_z, -doors_open),
+      base + 16);
     if (gear > 0.04f * proportion[one]) {
       const radians_t stow =
         (1.48f * (p1 - gear).numerical_value_in (one)) * u::rad;
-      const Vec3 axle (1.0f, 0.0f, 0.0f);
       r.draw_mesh (*meshes.nose_gear,
-                   frame * hinged (m::nose_trunnion, axle, stow),
+                   frame *
+                     hinged (displacement (m::nose_trunnion), axis_x, stow),
                    base + 10);
       r.draw_mesh (*meshes.main_gear,
-                   frame * hinged (m::main_trunnion_l, axle, -stow),
+                   frame *
+                     hinged (displacement (m::main_trunnion_l), axis_x, -stow),
                    base + 11);
       r.draw_mesh (*meshes.main_gear,
-                   frame * hinged (m::main_trunnion_r, axle, -stow),
+                   frame *
+                     hinged (displacement (m::main_trunnion_r), axis_x, -stow),
                    base + 12);
     }
   }
@@ -252,9 +280,9 @@ namespace moppe::game {
       displacement_t exit;
       direction_t dir;
     };
-    const auto nozzle = [] (const Vec3& throat, const Vec3& exit) {
-      return Nozzle { displacement (exit),
-                      unit_direction (normalized (exit - throat)) };
+    const auto nozzle = [] (const displacement_t& throat,
+                            const displacement_t& exit) {
+      return Nozzle { exit, toward (throat, exit) };
     };
 
     if (th >= 0.03f * proportion[one]) {
@@ -265,9 +293,9 @@ namespace moppe::game {
                    std::cos (seconds_value (time) * 29.0f)) *
         scale_factor[one];
       const std::array<Nozzle, 3> bells {
-        nozzle (m::ssme_top, m::ssme_top_exit),
-        nozzle (m::ssme_l, m::ssme_l_exit),
-        nozzle (m::ssme_r, m::ssme_r_exit),
+        nozzle (displacement (m::ssme_top), displacement (m::ssme_top_exit)),
+        nozzle (displacement (m::ssme_l), displacement (m::ssme_l_exit)),
+        nozzle (displacement (m::ssme_r), displacement (m::ssme_r_exit)),
       };
       const int diamonds = equip.main_burn ? 5 : 3;
       const meters_t plume_len = (2.8f + 4.8f * th.numerical_value_in (one) +
@@ -329,8 +357,10 @@ namespace moppe::game {
                             proportion[one],
                           p0,
                           p1);
-        for (const Nozzle& oms : { nozzle (m::oms_l, m::oms_l_exit),
-                                   nozzle (m::oms_r, m::oms_r_exit) }) {
+        for (const Nozzle& oms :
+             { nozzle (displacement (m::oms_l), displacement (m::oms_l_exit)),
+               nozzle (displacement (m::oms_r),
+                       displacement (m::oms_r_exit)) }) {
           for (int k = 0; k < 3; ++k) {
             const meters_t d = (0.15f + 0.85f * static_cast<float> (k)) * u::m;
             emit_halo (dl,
@@ -348,7 +378,7 @@ namespace moppe::game {
       }
     }
 
-    const auto emit_rcs_jet = [&] (const Vec3& port,
+    const auto emit_rcs_jet = [&] (const displacement_t& port,
                                    const direction_t& jet_dir,
                                    proportion_t strength) {
       const proportion_t s = std::clamp (strength, p0, p1);
@@ -358,7 +388,7 @@ namespace moppe::game {
         const meters_t d = (0.22f + 0.55f * static_cast<float> (k)) * u::m;
         emit_halo (dl,
                    camera,
-                   world_at (displacement (port) + along (jet_dir, d)),
+                   world_at (port + along (jet_dir, d)),
                    (0.24f + 0.22f * static_cast<float> (k)) *
                      s.numerical_value_in (one) * u::m,
                    DisplayColor (0.86f, 0.94f, 1.00f),
@@ -370,37 +400,37 @@ namespace moppe::game {
     const proportion_t yaw_mag =
       abs (equip.rcs_yaw).numerical_value_in (one) * proportion[one];
     if (equip.rcs_yaw > 0.12f * control_signal[one]) {
-      emit_rcs_jet (m::rcs_nose_l, axis_x, yaw_mag);
-      emit_rcs_jet (m::rcs_aft_r, -axis_x, yaw_mag);
+      emit_rcs_jet (displacement (m::rcs_nose_l), axis_x, yaw_mag);
+      emit_rcs_jet (displacement (m::rcs_aft_r), -axis_x, yaw_mag);
     } else if (equip.rcs_yaw < -0.12f * control_signal[one]) {
-      emit_rcs_jet (m::rcs_nose_r, -axis_x, yaw_mag);
-      emit_rcs_jet (m::rcs_aft_l, axis_x, yaw_mag);
+      emit_rcs_jet (displacement (m::rcs_nose_r), -axis_x, yaw_mag);
+      emit_rcs_jet (displacement (m::rcs_aft_l), axis_x, yaw_mag);
     }
     if (equip.rcs_pitch < -0.12f * control_signal[one]) {
       const proportion_t pmag =
         abs (equip.rcs_pitch).numerical_value_in (one) * proportion[one];
-      emit_rcs_jet (m::rcs_up_l, world_up, pmag);
-      emit_rcs_jet (m::rcs_up_r, world_up, pmag);
+      emit_rcs_jet (displacement (m::rcs_up_l), world_up, pmag);
+      emit_rcs_jet (displacement (m::rcs_up_r), world_up, pmag);
     }
 
     if (equip.lights_on) {
       const proportion_t strobe =
         std::pow (0.5f + 0.5f * std::sin (seconds_value (time) * 6.8f), 6.0f) *
         proportion[one];
-      emit_halo (
-        dl,
-        camera,
-        world_at (displacement (m::light_port)),
-        (0.44f + 0.34f * strobe.numerical_value_in (one)) * u::m,
-        DisplayColor (1.0f, 0.16f, 0.12f),
-        (0.40f + 0.45f * strobe.numerical_value_in (one)) * proportion[one]);
-      emit_halo (
-        dl,
-        camera,
-        world_at (displacement (m::light_starboard)),
-        (0.44f + 0.34f * strobe.numerical_value_in (one)) * u::m,
-        DisplayColor (0.16f, 1.0f, 0.40f),
-        (0.40f + 0.45f * strobe.numerical_value_in (one)) * proportion[one]);
+      emit_halo (dl,
+                 camera,
+                 world_at (displacement (m::light_port)),
+                 (0.44f + 0.34f * strobe.numerical_value_in (one)) * u::m,
+                 DisplayColor (1.0f, 0.16f, 0.12f),
+                 (0.40f + 0.45f * strobe.numerical_value_in (one)) *
+                   proportion[one]);
+      emit_halo (dl,
+                 camera,
+                 world_at (displacement (m::light_starboard)),
+                 (0.44f + 0.34f * strobe.numerical_value_in (one)) * u::m,
+                 DisplayColor (0.16f, 1.0f, 0.40f),
+                 (0.40f + 0.45f * strobe.numerical_value_in (one)) *
+                   proportion[one]);
       emit_halo (dl,
                  camera,
                  world_at (displacement (m::strobe)),
@@ -422,10 +452,11 @@ namespace moppe::game {
         ((bay.numerical_value_in (one) - 0.25f) / 0.75f) * proportion[one],
         p0,
         p1);
-      for (const Vec3& light : { m::bay_light_f, m::bay_light_a })
+      for (const displacement_t& light :
+           { displacement (m::bay_light_f), displacement (m::bay_light_a) })
         emit_halo (dl,
                    camera,
-                   world_at (displacement (light)),
+                   world_at (light),
                    1.55f * u::m,
                    DisplayColor (1.0f, 0.92f, 0.76f),
                    (0.26f * glow_b.numerical_value_in (one)) * proportion[one]);
