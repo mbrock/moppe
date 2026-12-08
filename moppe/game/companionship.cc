@@ -33,12 +33,12 @@ namespace moppe::game {
                                  const direction_t& forward,
                                  const direction_t& up,
                                  const displacement_t& local) {
-        const Vec3& fwd = direction_value (forward);
-        const Vec3& u = direction_value (up);
-        const Vec3 left = normalized (cross (u, fwd));
-        const Vec3& off = displacement_value (local);
-        return position (position_value (origin) + left * off[0] + u * off[1] +
-                         fwd * off[2]);
+        const direction_t left = unit_direction (
+          normalized (cross (direction_value (up), direction_value (forward))));
+        return origin +
+               quantity_cast<isq::position_vector> (
+                 along (left, x_of (local)) + along (up, y_of (local)) +
+                 along (forward, z_of (local)));
       }
 
       SlingPose sling_pose_of (const CompanionSnapshot& theirs) {
@@ -319,13 +319,13 @@ namespace moppe::game {
                            machine_kind (*seat).medium == Medium::water &&
                            host->mode != Doing::driving (*seat);
       if (!host || input.toggle_mount || aground) {
-        const Vec3 left =
+        const direction_t left = unit_direction (
           normalized (cross (direction_value (state.m_seat_up),
-                             direction_value (state.m_seat_heading)));
+                             direction_value (state.m_seat_heading))));
         const bool water = machine_kind (*seat).medium == Medium::water;
         session.walker ().spawn (
-          moppe::position (position_value (state.m_seat_position) -
-                           left * (water ? 1.1f : 1.4f)),
+          state.m_seat_position - quantity_cast<isq::position_vector> (
+                                    along (left, (water ? 1.1f : 1.4f) * u::m)),
           state.m_seat_heading,
           velocity (velocity_value (state.m_seat_velocity) *
                     (water ? 0.5f : 0.35f)));
@@ -417,11 +417,10 @@ namespace moppe::game {
         body.ours = false;
         if (!has_authoritative_velocity && peer.strangers_were &&
             interval > 0.0f * si::second) {
-          const Vec3 moved = position_value (body.position) -
-                             position_value ((*peer.strangers_were)[i]);
-          if (length2 (moved) < 25.0f)
-            body.velocity =
-              moppe::velocity (moved * (1.0f / seconds_value (interval)));
+          const displacement_t moved = quantity_cast<isq::displacement> (
+            body.position - (*peer.strangers_were)[i]);
+          if (moved.magnitude () < 5.0f * u::m)
+            body.velocity = quantity_cast<isq::velocity> (moved / interval);
         }
         were[i] = body.position;
         strangers.push_back (body);
@@ -869,18 +868,19 @@ namespace moppe::game {
 
   void Companionship::light_fire (FrameView& frame) const {
     FrameLighting& lighting = frame.lighting;
-    const Vec3& camera = position_value (frame.camera.position);
+    const position_t camera = frame.camera.position;
     for (const CompanionSnapshot& theirs : active) {
       if (!theirs.hearth_laid || theirs.fire_burn <= 0.01f * proportion[one])
         continue;
       Camp camp;
       camp.hearth = theirs.hearth;
-      const Vec3 lamp = position_value (fire_light_position (camp));
+      const position_t lamp = fire_light_position (camp);
       if (lighting.lamp_reach > 0.0f * u::m &&
-          length2 (position_value (lighting.lamp_position) - camera) <=
-            length2 (lamp - camera))
+          quantity_cast<isq::displacement> (lighting.lamp_position - camera)
+              .magnitude () <=
+            quantity_cast<isq::displacement> (lamp - camera).magnitude ())
         continue;
-      lighting.lamp_position = position (lamp);
+      lighting.lamp_position = lamp;
       lighting.lamp_reach = fire_light_reach;
       lighting.lamp_color = scale_display (
         fire_light_color (theirs.fire_burn, lighting.time),

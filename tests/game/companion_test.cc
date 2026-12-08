@@ -1848,3 +1848,50 @@ MOPPE_TEST (changed_equip_mask_detects_all_special_vehicles) {
   check_bit (Machine::nasa_shuttle,
              [] (FleetEquip& e) { e.nasa_shuttle.bay_doors_open = true; });
 }
+
+MOPPE_TEST (blend_interpolates_all_special_vehicle_equipment) {
+  CompanionSnapshot a = companion_test_walker (0.0f, 1.0);
+  CompanionSnapshot b = companion_test_walker (2.0f, 2.0);
+  a.equip.garbage_truck.compactor_phase = 0.2f * proportion[one];
+  b.equip.garbage_truck.compactor_phase = 0.8f * proportion[one];
+  a.equip.timber_truck.crane_yaw = -0.4f * u::rad;
+  b.equip.timber_truck.crane_yaw = 0.6f * u::rad;
+  a.equip.x_wing.wings_open = 0.0f * proportion[one];
+  b.equip.x_wing.wings_open = 1.0f * proportion[one];
+  a.equip.plane.prop_angle = (PI2 - 0.2f) * u::rad;
+  b.equip.plane.prop_angle = 0.2f * u::rad;
+  a.equip.ice_cream_truck.cone_spin = 1.0f * u::rad;
+  b.equip.ice_cream_truck.cone_spin = 2.0f * u::rad;
+  a.equip.ufo.rim_angle = 0.5f * u::rad;
+  b.equip.ufo.rim_angle = 1.5f * u::rad;
+  a.equip.ufo.beam_power = 0.0f * proportion[one];
+  b.equip.ufo.beam_power = 1.0f * proportion[one];
+  a.equip.nasa_shuttle.bay_doors = 0.0f * proportion[one];
+  b.equip.nasa_shuttle.bay_doors = 1.0f * proportion[one];
+  a.equip.nasa_shuttle.elevon_pitch = -0.2f * u::rad;
+  b.equip.nasa_shuttle.elevon_pitch = 0.4f * u::rad;
+
+  const CompanionSnapshot mid = blend (a, b, 0.5f * blend_weight[one]);
+  MOPPE_CHECK_NEAR (
+    mid.equip.garbage_truck.compactor_phase.numerical_value_in (one),
+    0.5f,
+    1e-4f);
+  MOPPE_CHECK_NEAR (
+    radians_value (mid.equip.timber_truck.crane_yaw), 0.1f, 1e-4f);
+  MOPPE_CHECK_NEAR (
+    mid.equip.x_wing.wings_open.numerical_value_in (one), 0.5f, 1e-4f);
+  // Prop angle wraps across 0 rather than swinging backward through PI.
+  MOPPE_CHECK_NEAR (
+    std::remainder (radians_value (mid.equip.plane.prop_angle), PI2),
+    0.0f,
+    1e-4f);
+  MOPPE_CHECK_NEAR (
+    radians_value (mid.equip.ice_cream_truck.cone_spin), 1.5f, 1e-4f);
+  MOPPE_CHECK_NEAR (radians_value (mid.equip.ufo.rim_angle), 1.0f, 1e-4f);
+  MOPPE_CHECK_NEAR (
+    mid.equip.ufo.beam_power.numerical_value_in (one), 0.5f, 1e-4f);
+  MOPPE_CHECK_NEAR (
+    mid.equip.nasa_shuttle.bay_doors.numerical_value_in (one), 0.5f, 1e-4f);
+  MOPPE_CHECK_NEAR (
+    radians_value (mid.equip.nasa_shuttle.elevon_pitch), 0.1f, 1e-4f);
+}

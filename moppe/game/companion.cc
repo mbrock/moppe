@@ -47,12 +47,14 @@ namespace moppe::game {
       return a + (b - a) * t.numerical_value_in (one);
     }
 
-    Vec3 mix_direction (const Vec3& a, const Vec3& b, blend_weight_t t) {
-      const Vec3 between = mix (
-        a,
-        b,
-        std::clamp (t, 0.0f * blend_weight[one], 1.0f * blend_weight[one]));
-      return length2 (between) > 1e-6f ? normalized (between) : b;
+    direction_t mix_direction (const direction_t& a,
+                               const direction_t& b,
+                               blend_weight_t t) {
+      const blend_weight_t clamped =
+        std::clamp (t, 0.0f * blend_weight[one], 1.0f * blend_weight[one]);
+      const displacement_t between =
+        displacement (mix (direction_value (a), direction_value (b), clamped));
+      return between.magnitude () > 1e-3f * u::m ? direction_of (between) : b;
     }
 
     velocity_t
@@ -60,50 +62,49 @@ namespace moppe::game {
       return velocity (mix (velocity_value (a), velocity_value (b), t));
     }
 
-    direction_t mix_direction (const direction_t& a,
-                               const direction_t& b,
-                               blend_weight_t t) {
-      return unit_direction (
-        mix_direction (direction_value (a), direction_value (b), t));
+    position_t
+    mix_position (const position_t& a, const position_t& b, blend_weight_t t) {
+      return a + quantity_cast<isq::position_vector> (
+                   quantity_cast<isq::displacement> (b - a) *
+                   t.numerical_value_in (one));
     }
 
     // Between two fractions of a cycle, the short way round.
     proportion_t mix_phase (proportion_t a, proportion_t b, blend_weight_t t) {
-      const float from = a.numerical_value_in (one);
-      float step = b.numerical_value_in (one) - from;
-      step -= std::round (step);
-      const float phase = from + step * t.numerical_value_in (one);
-      return (phase - std::floor (phase)) * proportion[one];
+      const proportion_t step =
+        b - a - std::round ((b - a).numerical_value_in (one)) * proportion[one];
+      const proportion_t phase = a + step * t.numerical_value_in (one);
+      return phase -
+             std::floor (phase.numerical_value_in (one)) * proportion[one];
     }
 
     // Between two angles, the short way round.
     radians_t mix_angle (radians_t a, radians_t b, blend_weight_t t) {
-      return a + std::remainder (radians_value (b) - radians_value (a),
-                                 6.2831853f) *
-                   u::rad * t.numerical_value_in (one);
-    }
-
-    bool leapt (const Vec3& a, const Vec3& b) {
-      const square_meters_t apart = length2 (b - a) * (si::metre * si::metre);
-      return apart > leap_metres * leap_metres;
+      return a + std::remainder (radians_value (b - a), PI2) * u::rad *
+                   t.numerical_value_in (one);
     }
 
     bool leapt (const position_t& a, const position_t& b) {
-      return leapt (position_value (a), position_value (b));
+      const displacement_t apart = quantity_cast<isq::displacement> (b - a);
+      return apart.magnitude () > leap_metres;
     }
 
     // The curve from `p1` (at zero) to `p2` (at one) that leaves with
     // velocity `m1` and arrives with `m2`.
-    Vec3 curve (const Vec3& p1,
-                const Vec3& p2,
-                const Vec3& m1,
-                const Vec3& m2,
-                blend_weight_t along) {
-      const float s = along.numerical_value_in (one);
-      const float s2 = s * s;
-      const float s3 = s2 * s;
-      return p1 * (2 * s3 - 3 * s2 + 1) + m1 * (s3 - 2 * s2 + s) +
-             p2 * (3 * s2 - 2 * s3) + m2 * (s3 - s2);
+    position_t curve (const position_t& p1,
+                      const position_t& p2,
+                      const displacement_t& m1,
+                      const displacement_t& m2,
+                      blend_weight_t along) {
+      const scale_factor_t s =
+        along.numerical_value_in (one) * scale_factor[one];
+      const float sv = s.numerical_value_in (one);
+      const float s2 = sv * sv;
+      const float s3 = s2 * sv;
+      const displacement_t span = quantity_cast<isq::displacement> (p2 - p1);
+      return p1 + quantity_cast<isq::position_vector> (
+                    span * (3.0f * s2 - 2.0f * s3) +
+                    m1 * (s3 - 2.0f * s2 + sv) + m2 * (s3 - s2));
     }
 
     struct Moments {
@@ -115,39 +116,27 @@ namespace moppe::game {
       blend_weight_t within;
     };
 
-    Vec3 travel (const Moments& w,
-                 const Vec3* p0,
-                 const Vec3& p1,
-                 const Vec3& p2,
-                 const Vec3* p3) {
-      const blend_weight_t t = w.t;
-      const duration_t span = w.b.sent - w.a.sent;
-      if (t <= 0.0f * blend_weight[one] || t >= 1.0f * blend_weight[one] ||
-          !(span > 0.0 * si::second))
-        return mix (p1, p2, t);
-      Vec3 m1 = p2 - p1;
-      Vec3 m2 = m1;
-      if (p0 && w.before->sent < w.a.sent && !leapt (*p0, p1))
-        m1 = (p2 - *p0) *
-             static_cast<float> (
-               (span / (w.b.sent - w.before->sent)).numerical_value_in (one));
-      if (p3 && w.after->sent > w.b.sent && !leapt (p2, *p3))
-        m2 = (*p3 - p1) *
-             static_cast<float> (
-               (span / (w.after->sent - w.a.sent)).numerical_value_in (one));
-      return curve (p1, p2, m1, m2, t);
-    }
-
     position_t travel (const Moments& w,
                        const position_t* p0,
                        const position_t& p1,
                        const position_t& p2,
                        const position_t* p3) {
-      return position (travel (w,
-                               p0 ? &position_value (*p0) : nullptr,
-                               position_value (p1),
-                               position_value (p2),
-                               p3 ? &position_value (*p3) : nullptr));
+      const blend_weight_t t = w.t;
+      const duration_t span = w.b.sent - w.a.sent;
+      if (t <= 0.0f * blend_weight[one] || t >= 1.0f * blend_weight[one] ||
+          !(span > 0.0 * si::second))
+        return mix_position (p1, p2, t);
+      displacement_t m1 = quantity_cast<isq::displacement> (p2 - p1);
+      displacement_t m2 = m1;
+      if (p0 && w.before->sent < w.a.sent && !leapt (*p0, p1))
+        m1 = quantity_cast<isq::displacement> (p2 - *p0) *
+             static_cast<float> (
+               (span / (w.b.sent - w.before->sent)).numerical_value_in (one));
+      if (p3 && w.after->sent > w.b.sent && !leapt (p2, *p3))
+        m2 = quantity_cast<isq::displacement> (*p3 - p1) *
+             static_cast<float> (
+               (span / (w.after->sent - w.a.sent)).numerical_value_in (one));
+      return curve (p1, p2, m1, m2, t);
     }
 
     template <class Pose>
@@ -764,6 +753,42 @@ namespace moppe::game {
       a.equip.harvester.stick_pitch, b.equip.harvester.stick_pitch, within);
     result.equip.harvester.head_spin =
       mix (a.equip.harvester.head_spin, b.equip.harvester.head_spin, within);
+    result.equip.garbage_truck.compactor_phase =
+      mix (a.equip.garbage_truck.compactor_phase,
+           b.equip.garbage_truck.compactor_phase,
+           within);
+    result.equip.timber_truck.crane_yaw = mix (
+      a.equip.timber_truck.crane_yaw, b.equip.timber_truck.crane_yaw, within);
+    result.equip.timber_truck.boom_pitch = mix (
+      a.equip.timber_truck.boom_pitch, b.equip.timber_truck.boom_pitch, within);
+    result.equip.x_wing.wings_open =
+      mix (a.equip.x_wing.wings_open, b.equip.x_wing.wings_open, within);
+    result.equip.plane.prop_angle =
+      mix_angle (a.equip.plane.prop_angle, b.equip.plane.prop_angle, t);
+    result.equip.plane.prop_blur =
+      mix (a.equip.plane.prop_blur, b.equip.plane.prop_blur, within);
+    result.equip.ice_cream_truck.cone_spin = mix_angle (
+      a.equip.ice_cream_truck.cone_spin, b.equip.ice_cream_truck.cone_spin, t);
+    result.equip.ufo.rim_angle =
+      mix_angle (a.equip.ufo.rim_angle, b.equip.ufo.rim_angle, t);
+    result.equip.ufo.beam_power =
+      mix (a.equip.ufo.beam_power, b.equip.ufo.beam_power, within);
+    result.equip.nasa_shuttle.bay_doors = mix (
+      a.equip.nasa_shuttle.bay_doors, b.equip.nasa_shuttle.bay_doors, within);
+    result.equip.nasa_shuttle.gear_down = mix (
+      a.equip.nasa_shuttle.gear_down, b.equip.nasa_shuttle.gear_down, within);
+    result.equip.nasa_shuttle.throttle = mix (
+      a.equip.nasa_shuttle.throttle, b.equip.nasa_shuttle.throttle, within);
+    result.equip.nasa_shuttle.speedbrake = mix (
+      a.equip.nasa_shuttle.speedbrake, b.equip.nasa_shuttle.speedbrake, within);
+    result.equip.nasa_shuttle.elevon_pitch =
+      mix (a.equip.nasa_shuttle.elevon_pitch,
+           b.equip.nasa_shuttle.elevon_pitch,
+           within);
+    result.equip.nasa_shuttle.elevon_roll =
+      mix (a.equip.nasa_shuttle.elevon_roll,
+           b.equip.nasa_shuttle.elevon_roll,
+           within);
     if (a.walker && b.walker && a.walker->hose && b.walker->hose)
       result.walker->hose->aim =
         mix_direction (a.walker->hose->aim, b.walker->hose->aim, within);
@@ -943,18 +968,17 @@ namespace moppe::game {
   }
 
   position_t passenger_seat (const CompanionSnapshot& theirs, Machine machine) {
-    const Vec3 seat =
-      displacement_value (machine_kind (machine).passenger_seat.value_or (
-        displacement (Vec3 (0, 1, 0))));
-    return position (
-      visit (theirs.fleet, machine, [&] (Machine, const auto& pose) {
-        const auto [heading, normal] = lie_of (pose);
-        const Vec3& forward = direction_value (heading);
-        const Vec3& up = direction_value (normal);
-        const Vec3 left = normalized (cross (up, forward));
-        return position_value (pose.position) + left * seat[0] + up * seat[1] +
-               forward * seat[2];
-      }));
+    const displacement_t seat = machine_kind (machine).passenger_seat.value_or (
+      displacement (Vec3 (0, 1, 0)));
+    return visit (theirs.fleet, machine, [&] (Machine, const auto& pose) {
+      const auto [heading, normal] = lie_of (pose);
+      const direction_t left = unit_direction (normalized (
+        cross (direction_value (normal), direction_value (heading))));
+      return pose.position +
+             quantity_cast<isq::position_vector> (along (left, x_of (seat)) +
+                                                  along (normal, y_of (seat)) +
+                                                  along (heading, z_of (seat)));
+    });
   }
 
   void keep_seat (GameLogicState& state, const CompanionSnapshot& theirs) {
@@ -976,14 +1000,16 @@ namespace moppe::game {
                      std::span<const CompanionSnapshot> companions) {
     if (companions.empty () || session.logic ().m_doing != Doing::on_foot ())
       return std::nullopt;
-    const Vec3 feet = position_value (session.walker ().position ());
+    const position_t feet = session.walker ().position ();
     // Anything of one's own nearer wins.
-    constexpr auto square_metre = si::metre * si::metre;
-    square_meters_t nearest = 1e30f * square_metre;
-    for_each_machine (session.fleet (), [&] (Machine, const auto& body) {
-      nearest = std::min (nearest,
-                          length2 (feet - position_value (body.position ())) *
-                            square_metre);
+    meters_t nearest = 1e15f * u::m;
+    for_each_machine (session.fleet (), [&] (Machine m, const auto& body) {
+      if (session.logic ().m_jeep_in_pickup && m == Machine::jeep)
+        return;
+      nearest =
+        std::min (nearest,
+                  quantity_cast<isq::displacement> (feet - body.position ())
+                    .magnitude ());
     });
     constexpr meters_t reach = 4.0f * si::metre;
     std::optional<SeatTarget> found;
@@ -1001,10 +1027,10 @@ namespace moppe::game {
           });
         if (occupied)
           continue;
-        const square_meters_t d =
-          length2 (feet - position_value (passenger_seat (peer, m))) *
-          square_metre;
-        if (d < reach * reach && d < nearest) {
+        const meters_t d =
+          quantity_cast<isq::displacement> (feet - passenger_seat (peer, m))
+            .magnitude ();
+        if (d < reach && d < nearest) {
           nearest = d;
           found = SeatTarget { .player = peer.player, .machine = m };
         }
