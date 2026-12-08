@@ -57,14 +57,16 @@ namespace moppe::game {
     nests.clear ();
     for (const Building* barn : kept_barns ()) {
       const Mat4 frame = building_frame (*barn);
-      const Vec3 out = frame.transform_vector (Vec3 (1, 0, 0));
-      for (const Vec3& nest : { farm_model::barn_nest_0,
-                                farm_model::barn_nest_1,
-                                farm_model::barn_nest_2,
-                                farm_model::barn_nest_3 })
-        nests.push_back ({ .at = moppe::position (
-                             frame.transform_point (nest + Vec3 (0, 0.03f, 0))),
-                           .out = unit_direction (out) });
+      const direction_t out =
+        unit_direction (frame.transform_vector (Vec3 (1, 0, 0)));
+      for (const displacement_t& nest :
+           { displacement (farm_model::barn_nest_0),
+             displacement (farm_model::barn_nest_1),
+             displacement (farm_model::barn_nest_2),
+             displacement (farm_model::barn_nest_3) })
+        nests.push_back ({ .at = moppe::position (frame.transform_point (
+                             displacement_value (nest) + Vec3 (0, 0.03f, 0))),
+                           .out = out });
     }
     session.logic ().m_nests =
       first_eggs (nests.size (), session.logic ().m_day_hours, egg_seed ());
@@ -75,9 +77,9 @@ namespace moppe::game {
       for (const Building& b : farm.buildings) {
         if (farm.ruined || b.kind == Building::Kind::mill)
           continue;
-        Vec3 f = direction_value (b.forward);
-        f[1] = 0.0f;
-        f = normalized (f);
+        const Vec3& fv = direction_value (b.forward);
+        const direction_t f =
+          unit_direction (normalized (Vec3 (fv[0], 0.0f, fv[2])));
         const bool barn = b.kind == Building::Kind::barn;
         const meters_t half_x =
           barn ? barn_inside_half_x - 0.1f * u::m : 3.38f * u::m;
@@ -85,12 +87,14 @@ namespace moppe::game {
           barn ? barn_inside_half_z - 0.1f * u::m : 2.38f * u::m;
         const meters_t floor = barn ? 0.3f * u::m : 0.6f * u::m;
         const meters_t ceiling = barn ? 3.4f * u::m : 2.96f * u::m;
-        rooms.push_back ({ .centre = b.at,
-                           .x = unit_direction (Vec3 (f[2], 0.0f, -f[0])),
-                           .half_x = half_x,
-                           .half_z = half_z,
-                           .floor = floor,
-                           .ceiling = ceiling });
+        rooms.push_back (
+          { .centre = b.at,
+            .x = unit_direction (
+              Vec3 (direction_value (f)[2], 0.0f, -direction_value (f)[0])),
+            .half_x = half_x,
+            .half_z = half_z,
+            .floor = floor,
+            .ceiling = ceiling });
       }
     const std::vector<ChaseCamera::Room> compound_rooms = base_rooms (base);
     rooms.insert (rooms.end (), compound_rooms.begin (), compound_rooms.end ());
@@ -154,6 +158,8 @@ namespace moppe::game {
       obstacles.set_tile_trunks (site_trunks, convivial_landscape.colliders ());
 
     // The sheltered rings are appended after the free-standing camps.
+    if (layout.hearths.size () < convivial.campsite_hearths.size ())
+      return;
     const std::size_t first =
       layout.hearths.size () - convivial.campsite_hearths.size ();
     for (std::size_t i = 0; i < convivial.campsite_hearths.size (); ++i) {
@@ -192,31 +198,48 @@ namespace moppe::game {
     std::uint32_t n = 0;
     for (const Building* barn : kept_barns ()) {
       const Mat4 frame = building_frame (*barn);
-      const Vec3 back = frame.transform_vector (Vec3 (0, 0, -1));
-      const Vec3 side = frame.transform_vector (Vec3 (1, 0, 0));
-      const radians_t to_manger = std::atan2 (back[0], back[2]) * u::rad;
-      const radians_t along_x = std::atan2 (side[0], side[2]) * u::rad;
-      const auto at = [&] (const Vec3& point, float z) {
-        return frame.transform_point (Vec3 (point[0], point[1], z));
+      const direction_t back =
+        unit_direction (frame.transform_vector (Vec3 (0, 0, -1)));
+      const direction_t side =
+        unit_direction (frame.transform_vector (Vec3 (1, 0, 0)));
+      const radians_t to_manger =
+        std::atan2 (direction_value (back)[0], direction_value (back)[2]) *
+        u::rad;
+      const radians_t along_x =
+        std::atan2 (direction_value (side)[0], direction_value (side)[2]) *
+        u::rad;
+      const auto at = [&] (const displacement_t& point, meters_t z) {
+        const Vec3& p = displacement_value (point);
+        return moppe::position (
+          frame.transform_point (Vec3 (p[0], p[1], meters_value (z))));
       };
-      const Vec3 stall_points[4] = { farm_model::barn_stall_0,
-                                     farm_model::barn_stall_1,
-                                     farm_model::barn_stall_2,
-                                     farm_model::barn_stall_3 };
+      const std::array<displacement_t, 4> stall_points {
+        displacement (farm_model::barn_stall_0),
+        displacement (farm_model::barn_stall_1),
+        displacement (farm_model::barn_stall_2),
+        displacement (farm_model::barn_stall_3),
+      };
       for (int k = 0; k < 4; ++k)
-        stalls.push_back ({ .species = k < 2 ? Species::horse : Species::cow,
-                            .at = moppe::position (
-                              at (stall_points[k], k < 2 ? -1.95f : -2.1f)),
-                            .heading = to_manger });
-      const Vec3 lo = farm_model::barn_pen_low;
-      const Vec3 hi = farm_model::barn_pen_high;
-      const Vec3 middle = (lo + hi) * 0.5f;
-      stalls.push_back ({ .species = Species::pig,
-                          .at = moppe::position (at (middle, middle[2])),
-                          .heading = along_x,
-                          .half_along = 0.5f * std::abs (hi[0] - lo[0]) * u::m,
-                          .half_across = 0.5f * std::abs (hi[2] - lo[2]) * u::m,
-                          .count = 2 + static_cast<int> (++n % 2) });
+        stalls.push_back (
+          { .species = k < 2 ? Species::horse : Species::cow,
+            .at = at (stall_points[k], (k < 2 ? -1.95f : -2.1f) * u::m),
+            .heading = to_manger });
+      const displacement_t lo = displacement (farm_model::barn_pen_low);
+      const displacement_t hi = displacement (farm_model::barn_pen_high);
+      const displacement_t middle = (lo + hi) * 0.5f;
+      stalls.push_back (
+        { .species = Species::pig,
+          .at = at (middle, displacement_value (middle)[2] * u::m),
+          .heading = along_x,
+          .half_along =
+            0.5f *
+            std::abs (displacement_value (hi)[0] - displacement_value (lo)[0]) *
+            u::m,
+          .half_across =
+            0.5f *
+            std::abs (displacement_value (hi)[2] - displacement_value (lo)[2]) *
+            u::m,
+          .count = 2 + static_cast<int> (++n % 2) });
     }
     return stalls;
   }
@@ -240,51 +263,52 @@ namespace moppe::game {
         },
       .pasture =
         [ground] (plan_position_t p) {
-          const float x = plan_value (p).x (), z = plan_value (p).z ();
+          const position_t where = at_height (p, 0.0f * u::m);
           const auto read = [&] (auto quantity) {
-            return ground.generated
-              .reading<quantity> (moppe::position (Vec3 (x, 0.0f, z)))
-              .numerical_value_in (one);
+            return ground.generated.reading<quantity> (where)
+                     .numerical_value_in (one) *
+                   proportion[one];
           };
           proportion_t road_near = 0.0f * proportion[one];
           const terrain::RoadSample sample =
             ground.generated.road_surface ().nearest (p);
           if (sample.found && sample.kind == terrain::Road::Kind::Road)
-            road_near =
-              (1.0f -
-               smoothstep (5.5f, 10.0f, meters_value (abs (sample.across)))) *
-              proportion[one];
+            road_near = 1.0f * proportion[one] -
+                        quantity_cast<proportion> (band (
+                          5.5f * u::m, 10.0f * u::m, abs (sample.across)));
+          const proportion_t dwarf_birch = read (map::dwarf_birch_abundance);
+          const proportion_t lichen_heath = quantity_cast<proportion> (band (
+            0.05f * proportion[one], 0.2f * proportion[one], dwarf_birch));
           return Pasture {
-            .grazed = read (map::grazing_pressure) * proportion[one],
-            .forest = read (map::forest_cover) * proportion[one],
+            .grazed = read (map::grazing_pressure),
+            .forest = read (map::forest_cover),
             // The fjäll's dwarf birch and fell birch, and its lichen
             // heath, but not the lichen of the dry pine forest below.
-            .fell =
-              std::min (1.0f,
-                        1.5f * read (map::dwarf_birch_abundance) +
-                          read (map::mountain_birch_abundance) +
-                          read (map::lichen_abundance) *
-                            smoothstep (
-                              0.05f, 0.2f, read (map::dwarf_birch_abundance))) *
-              proportion[one],
-            .bog = read (map::sphagnum_abundance) * proportion[one],
+            .fell = std::min (1.0f * proportion[one],
+                              1.5f * dwarf_birch +
+                                read (map::mountain_birch_abundance) +
+                                read (map::lichen_abundance) *
+                                  lichen_heath.numerical_value_in (one)),
+            .bog = read (map::sphagnum_abundance),
             .road = road_near,
           };
         },
       .clear =
         [ground] (const position_t& at_q, meters_t radius_q) {
-          const Vec3& at = position_value (at_q);
-          const float radius = meters_value (radius_q);
+          const position_t low =
+            at_q + quantity_cast<isq::position_vector> (displacement (
+                     0.0f * u::m, radius_q + 0.2f * u::m, 0.0f * u::m));
+          const position_t high =
+            at_q + quantity_cast<isq::position_vector> (displacement (
+                     0.0f * u::m, radius_q + 0.8f * u::m, 0.0f * u::m));
           const mov::TrunkContact contact =
-            ground.trunks.collide (position (at + Vec3 (0, radius + 0.2f, 0)),
-                                   position (at + Vec3 (0, radius + 0.8f, 0)),
-                                   radius * u::m);
-          Vec3 out = at;
+            ground.trunks.collide (low, high, radius_q);
+          position_t out = at_q;
           if (contact.hit) {
-            out[0] += displacement_value (contact.push)[0];
-            out[2] += displacement_value (contact.push)[2];
+            position_value (out)[0] += displacement_value (contact.push)[0];
+            position_value (out)[2] += displacement_value (contact.push)[2];
           }
-          return moppe::position (out);
+          return out;
         },
       .period = ground.period (),
     };
@@ -334,37 +358,41 @@ namespace moppe::game {
     session.hens ().rebuild (std::move (coops), std::move (birds));
     // And where the barn nearest the spawn keeps them, to aim at.
     const Building* barn = nullptr;
+    square_meters_t best_barn2 = 0.0f * u::m2;
     for (const Building* b : kept_barns ()) {
-      const displacement_t to_b = b->at - spawn;
-      if (!barn) {
+      const position_t copy =
+        terrain::nearest_image (b->at, spawn, layout.period);
+      const displacement_t to_b = copy - spawn;
+      const square_meters_t d2 = dot (to_b, to_b);
+      if (!barn || d2 < best_barn2) {
         barn = b;
-        continue;
+        best_barn2 = d2;
       }
-      const displacement_t to_barn = barn->at - spawn;
-      if (dot (to_b, to_b) < dot (to_barn, to_barn))
-        barn = b;
     }
     if (barn) {
       const Mat4 frame = building_frame (*barn);
-      const Vec3 nest = frame.transform_point (farm_model::barn_nest_1);
-      const Vec3 door = frame.transform_point (farm_model::barn_doorway);
+      const position_t nest =
+        moppe::position (frame.transform_point (farm_model::barn_nest_1));
+      const position_t door =
+        moppe::position (frame.transform_point (farm_model::barn_doorway));
       std::cerr << "moppe: animals: the nearest barn's nest boxes at "
-                << nest[0] << ' ' << nest[1] << ' ' << nest[2]
-                << ", its doors at " << door[0] << ' ' << door[1] << ' '
-                << door[2] << " facing " << direction_value (barn->forward)[0]
-                << ' ' << direction_value (barn->forward)[2] << std::endl;
+                << position_value (nest)[0] << ' ' << position_value (nest)[1]
+                << ' ' << position_value (nest)[2] << ", its doors at "
+                << position_value (door)[0] << ' ' << position_value (door)[1]
+                << ' ' << position_value (door)[2] << " facing "
+                << direction_value (barn->forward)[0] << ' '
+                << direction_value (barn->forward)[2] << std::endl;
     }
     // Say where the nearest herd of each kind is.
     for (int s = 0; s < species_count; ++s) {
       const Animal* nearest = nullptr;
       meters_t best = 1e9f * u::m;
-      const Vec3& from = position_value (spawn);
       for (const Animal& a : session.animals ().animals ()) {
-        const meters_t d =
-          std::hypot (position_value (a.position)[0] - from[0],
-                      position_value (a.position)[2] - from[2]) *
-          u::m;
-        if (static_cast<int> (a.species) == s && d < best) {
+        if (static_cast<int> (a.species) != s)
+          continue;
+        const meters_t d = length (terrain::torus_offset (
+          moppe::plan (spawn), moppe::plan (a.position), layout.period));
+        if (d < best) {
           best = d;
           nearest = &a;
         }
@@ -415,15 +443,17 @@ namespace moppe::game {
 
   void WorldPlaces::light_beacons (FrameView& frame,
                                    std::span<const proportion_t> burn) const {
+    FrameLighting& lighting = frame.lighting;
+    const position_t& camera = frame.camera.position;
     for (std::size_t i = 0; i < layout.sanctuaries.size () && i < burn.size ();
          ++i) {
       if (burn[i] <= 0.01f * proportion[one])
         continue;
+      const position_t hearth = terrain::nearest_image (
+        layout.sanctuaries[i].hearth, camera, layout.period);
       const position_t lamp =
-        position (position_value (layout.sanctuaries[i].hearth) +
-                  Vec3 (0.0f, 0.7f, 0.0f));
-      FrameLighting& lighting = frame.lighting;
-      const position_t& camera = frame.camera.position;
+        hearth + quantity_cast<isq::position_vector> (
+                   displacement (0.0f * u::m, 0.7f * u::m, 0.0f * u::m));
       if (lighting.lamp_reach > 0.0f * u::m &&
           world_places_far2 (lighting.lamp_position, camera) <=
             world_places_far2 (lamp, camera))
@@ -442,20 +472,27 @@ namespace moppe::game {
     const proportion_t daylight = lighting.daylight;
     const seconds_t time = lighting.time;
     const proportion_t dark =
-      (1.0f - smoothstep (0.15f, 0.55f, daylight.numerical_value_in (one))) *
-      proportion[one];
+      1.0f * proportion[one] -
+      quantity_cast<proportion> (
+        band (0.15f * proportion[one], 0.55f * proportion[one], daylight));
     const position_t& eye = frame.camera.position;
     constexpr meters_t near = 30.0f * u::m;
     const Building* nearest = nullptr;
     position_t nearest_at {};
-    for (const Building* barn : kept_barns ()) {
-      const position_t copy =
-        terrain::nearest_image (barn->at, eye, layout.period);
-      if (world_places_far2 (copy, eye) < near * near &&
-          (!nearest || world_places_far2 (copy, eye) <
-                         world_places_far2 (nearest_at, eye))) {
-        nearest = barn;
-        nearest_at = copy;
+    for (const Farm& farm : layout.farms) {
+      if (!farm.kept || farm.ruined)
+        continue;
+      for (const Building& b : farm.buildings) {
+        if (b.kind != Building::Kind::barn)
+          continue;
+        const position_t copy =
+          terrain::nearest_image (b.at, eye, layout.period);
+        if (world_places_far2 (copy, eye) < near * near &&
+            (!nearest || world_places_far2 (copy, eye) <
+                           world_places_far2 (nearest_at, eye))) {
+          nearest = &b;
+          nearest_at = copy;
+        }
       }
     }
     if (!nearest)
