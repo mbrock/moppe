@@ -297,8 +297,8 @@ namespace moppe::game {
         return { machine_kind (a.machine).take,
                  machine_kind (a.machine).at_hand };
       case Verb::step_out:
-        if (a.machine == Machine::helicopter &&
-            !w.session.can_step_out_of_helicopter ())
+        if (machine_kind (a.machine).medium == Medium::air &&
+            !w.session.can_step_out_of_aircraft ())
           return same ("Jump out");
         return same (machine_kind (a.machine).leave);
       case Verb::board_bus:
@@ -443,12 +443,11 @@ namespace moppe::game {
       state.prompt_key = Button::use;
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
-    } else if (!state.prompt_keyed &&
-               w.session.logic ().m_doing ==
-                 Doing::driving (Machine::police_car)) {
+    } else if (!state.prompt_keyed && w.session.logic ().m_doing ==
+                                        Doing::driving (Machine::police_car)) {
       const bool on = w.session.logic ().m_equip.police_car.beacons;
-      m_prompts.keyed =
-        on ? "Blue lights off  (R: headlights)" : "Blue lights  (R: headlights)";
+      m_prompts.keyed = on ? "Blue lights off  (R: headlights)"
+                           : "Blue lights  (R: headlights)";
       m_prompts.unkeyed = on ? "Blue lights off" : "Blue lights";
       state.prompt_key = Button::use;
       state.prompt_keyed = m_prompts.keyed.c_str ();
@@ -896,13 +895,13 @@ namespace moppe::game {
       state.dismount = kind.leave;
       state.skids = kind.skids;
       state.wheelies = kind.wheelies;
-      if (machine != Machine::helicopter)
+      if (kind.medium != Medium::air)
         break;
       state.flying = true;
-      state.can_step_out = w.session.can_step_out_of_helicopter ();
-      if (w.session.logic ().m_sling.hooked)
+      state.can_step_out = w.session.can_step_out_of_aircraft ();
+      if (machine == Machine::helicopter && w.session.logic ().m_sling.hooked)
         state.dismount = "Let go";
-      else if (w.session.hook_within_reach ())
+      else if (machine == Machine::helicopter && w.session.hook_within_reach ())
         state.dismount = "Hook on";
       else if (!state.can_step_out)
         state.dismount = "Jump out";
@@ -1096,24 +1095,23 @@ namespace moppe::game {
         if (d <= reach)
           marks.push_back ({ near, d });
       }
-      std::ranges::sort (
-        marks, [] (const FireMark& a, const FireMark& b) {
-          return a.dist < b.dist;
-        });
+      std::ranges::sort (marks, [] (const FireMark& a, const FireMark& b) {
+        return a.dist < b.dist;
+      });
       const std::size_t shown = std::min<std::size_t> (marks.size (), 8u);
       for (std::size_t i = 0; i < shown; ++i) {
-        add_waymark (state,
-                     frame,
-                     width,
-                     height,
-                     "forest fire",
-                     HudState::Waymark::Wildfire,
-                     position (position_value (marks[i].near) +
-                               Vec3 (0, 14.0f, 0)),
-                     35.0f * u::m,
-                     80.0f * u::m,
-                     DisplayColor (1.0f, 0.48f, 0.14f),
-                     reach);
+        add_waymark (
+          state,
+          frame,
+          width,
+          height,
+          "forest fire",
+          HudState::Waymark::Wildfire,
+          position (position_value (marks[i].near) + Vec3 (0, 14.0f, 0)),
+          35.0f * u::m,
+          80.0f * u::m,
+          DisplayColor (1.0f, 0.48f, 0.14f),
+          reach);
       }
     }
   }

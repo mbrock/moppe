@@ -291,8 +291,8 @@ namespace moppe::game {
   void step_out (GameSession& session, Machine machine) {
     GameLogicState& logic = session.logic ();
     const MachineKind& kind = machine_kind (machine);
-    const bool heli_bail =
-      machine == Machine::helicopter && !session.can_step_out_of_helicopter ();
+    const bool air_bail =
+      kind.medium == Medium::air && !session.can_step_out_of_aircraft ();
     drive (session.fleet (), machine, Controls {}, false);
     visit (session.fleet (), machine, [&] (Machine, const Drivable auto& b) {
       const position_t at =
@@ -302,7 +302,7 @@ namespace moppe::game {
         (kind.medium == Medium::water ? 0.5f : 1.0f) * proportion[one];
       velocity_t vel = moppe::velocity (velocity_value (b.velocity ()) *
                                         keep.numerical_value_in (one));
-      if (heli_bail) {
+      if (air_bail) {
         const direction_t out = unit_direction (normalized (
           cross (direction_value (b.forward ()), direction_value (b.up ()))));
         vel += moppe::velocity (direction_value (out) * 2.5f +
@@ -537,12 +537,25 @@ namespace moppe::game {
     return nearest;
   }
 
+  bool GameSession::can_step_out_of_aircraft () const {
+    const std::optional<Machine> driven = driven_machine (m_logic.m_doing);
+    if (!driven || machine_kind (*driven).medium != Medium::air)
+      return false;
+    bool low_and_slow = false;
+    visit (m_fleet, *driven, [&] (Machine, const auto& craft) {
+      if constexpr (requires { craft.altitude (); }) {
+        low_and_slow =
+          craft.altitude () < 1.2f * u::m &&
+          length (velocity_value (craft.velocity ())) * (u::m / u::s) <
+            4.0f * (u::m / u::s);
+      }
+    });
+    return low_and_slow;
+  }
+
   bool GameSession::can_step_out_of_helicopter () const {
     return m_logic.m_doing == Doing::driving (Machine::helicopter) &&
-           m_fleet.helicopter.altitude () < 1.2f * u::m &&
-           length (velocity_value (m_fleet.helicopter.velocity ())) *
-               (u::m / u::s) <
-             4.0f * (u::m / u::s);
+           can_step_out_of_aircraft ();
   }
 
   bool

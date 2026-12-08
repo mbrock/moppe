@@ -514,3 +514,57 @@ MOPPE_TEST (air_machines_never_trigger_ground_stuck_heave) {
       session.logic ().m_trouble[static_cast<std::size_t> (craft)].heaves == 0);
   }
 }
+
+MOPPE_TEST (all_air_machines_report_airborne_step_out_and_bailout_hop) {
+  RescueBaseFixture fx;
+  const map::SurfaceGeometry& surface = fx.generated.surface ();
+  GameSession session (fx.params, surface);
+  const position_t pad = position (Vec3 (320.0f, 80.0f, 320.0f));
+  const direction_t north = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+
+  session.ufo ().place (pad, north);
+  session.set_mode (Doing::driving (Machine::ufo));
+  MOPPE_CHECK (session.can_step_out_of_aircraft ());
+
+  // Spool up and climb well above ground: stepping out now counts as an
+  // airborne bailout and launches the walker with a clean upward/lateral hop.
+  for (int i = 0; i < 250; ++i)
+    advance_game_session (fx.params,
+                          surface,
+                          session,
+                          InputFrame {},
+                          0.016f * u::s,
+                          &fx.trunks,
+                          GroundCover {},
+                          terrain::WaterView {});
+  for (int i = 0; i < 200; ++i) {
+    InputFrame climb {};
+    climb.boost = 1.0f * proportion[one];
+    advance_game_session (fx.params,
+                          surface,
+                          session,
+                          climb,
+                          0.016f * u::s,
+                          &fx.trunks,
+                          GroundCover {},
+                          terrain::WaterView {});
+  }
+  MOPPE_CHECK (session.ufo ().altitude () > 5.0f * u::m);
+  MOPPE_CHECK (!session.can_step_out_of_aircraft ());
+  const velocity_t craft_vel = session.ufo ().velocity ();
+  InputFrame bail {};
+  bail.toggle_mount = true;
+  advance_game_session (fx.params,
+                        surface,
+                        session,
+                        bail,
+                        0.016f * u::s,
+                        &fx.trunks,
+                        GroundCover {},
+                        terrain::WaterView {});
+  MOPPE_CHECK (session.logic ().m_doing == Doing::on_foot ());
+  // Bailout hop adds +1.8 m/s upward relative to the craft's velocity (minus
+  // one 16 ms gravity step).
+  MOPPE_CHECK (velocity_value (session.walker ().velocity ())[1] >
+               velocity_value (craft_vel)[1] + 1.0f);
+}

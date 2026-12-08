@@ -332,7 +332,9 @@ namespace moppe::game {
     // Flying, the machine the hook is over and the line would reach
     // (game/sling.hh), which the mount key would hook on.
     std::optional<Machine> hook_within_reach () const;
-    // Flying low and slow enough to step out.
+    // Flying low and slow enough to step out (of the helicopter or any air
+    // machine).
+    bool can_step_out_of_aircraft () const;
     bool can_step_out_of_helicopter () const;
     void clear_controls ();
     // Begin standing beside the parked bike, seen from behind.
