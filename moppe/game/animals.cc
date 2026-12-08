@@ -848,7 +848,9 @@ namespace moppe::game {
 
     for (std::size_t i = 0; i < all.size (); ++i) {
       Animal& a = all[i];
-      if (flat_distance (plan (a.position), plan (focus), g) > reach)
+      const plan_displacement_t to_focus =
+        wrapped (plan (a.position), plan (focus), g);
+      if (dot (to_focus, to_focus) > reach * reach)
         continue;
       const SpeciesTraits& t = traits (a.species);
       const Herd& herd = m_plan.herds[a.herd];
@@ -1008,9 +1010,12 @@ namespace moppe::game {
       case Doing::grazing: {
         head = 1.0f * head_carriage[one];
         // Now and then a step or two on to the next mouthful.
+        const scale_factor_t phase =
+          (seconds_value (a.left) * 0.23f + (a.seed & 255) / 255.0f) *
+          scale_factor[one];
         const proportion_t beat =
-          std::fmod (seconds_value (a.left) * 0.23f + (a.seed & 255) / 255.0f,
-                     1.0f) *
+          (phase.numerical_value_in (one) -
+           std::floor (phase.numerical_value_in (one))) *
           proportion[one];
         speed = beat < 0.16f * proportion[one] ? 0.35f * t.walk : speed_t {};
         turn_rate = 0.3f * u::rad / u::s;

@@ -1,6 +1,7 @@
 #include <moppe/game/animal_render.hh>
 #include <moppe/game/animals.hh>
 
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <cmath>
@@ -286,4 +287,58 @@ MOPPE_TEST (animals_do_not_spawn_or_linger_on_built_roads) {
       MOPPE_CHECK (country.pasture (plan (a.position)).road <=
                    0.25f * proportion[one]);
   }
+}
+
+MOPPE_TEST (animal_shadow_pass_keeps_casters_behind_camera) {
+  Animal horse;
+  horse.species = Species::horse;
+  horse.position = position (Vec3 (1000.0f, 130.0f, 990.0f));
+  const Animal list[] = { horse };
+  const auto ground = [] (plan_position_t) {
+    return terrain::surface_elevation_point (130.0f * u::m);
+  };
+  const position_t camera = position (Vec3 (1000.0f, 132.0f, 1000.0f));
+  const direction_t forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+  const plan_extent_t period = plan_extent (2000.0f * u::m, 2000.0f * u::m);
+
+  moppe::test::RecordingRenderer r;
+  // Empty animal list must not bake GPU meshes.
+  render_animals (r,
+                  {},
+                  ground,
+                  camera,
+                  forward,
+                  0.0f * u::s,
+                  70.0f * u::m,
+                  period,
+                  0,
+                  false);
+  MOPPE_CHECK (r.baked_vertex_counts.empty ());
+
+  // Main scene pass culls the horse standing 10 m behind the camera.
+  render_animals (r,
+                  list,
+                  ground,
+                  camera,
+                  forward,
+                  0.0f * u::s,
+                  70.0f * u::m,
+                  period,
+                  0,
+                  false);
+  MOPPE_CHECK (r.meshes_drawn == 0);
+
+  // Shadow pass retains casters behind the camera so their shadows still reach
+  // into the view.
+  render_animals (r,
+                  list,
+                  ground,
+                  camera,
+                  forward,
+                  0.0f * u::s,
+                  70.0f * u::m,
+                  period,
+                  0,
+                  true);
+  MOPPE_CHECK (r.meshes_drawn == 12);
 }

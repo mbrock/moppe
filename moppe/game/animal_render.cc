@@ -391,6 +391,8 @@ namespace moppe::game {
                        std::uint64_t motion_base,
                        bool shadow) {
     namespace ad = animal_drawing;
+    if (animals.empty ())
+      return;
     const auto& all = ad::meshes (r);
     const magnitude_t focal = r.scene_focal_pixels () * one;
     for (std::size_t i = 0; i < animals.size (); ++i) {
@@ -408,11 +410,11 @@ namespace moppe::game {
       const auto to = at_world - camera;
       if (dot (to, to) > reach * reach)
         continue;
-      // Behind the camera, by more than its own size.
+      // Behind the camera, by more than its own size (shadow casters behind
+      // the camera still throw shadows forward into the view).
       const meters_t size = 2.0f * traits (a.species).length;
-      if (dot (to, forward) < -size)
-        continue;
-      if (!shadow && !r.in_scene (at_world, size))
+      if (!shadow &&
+          (dot (to, forward) < -size || !r.in_scene (at_world, size)))
         continue;
       const meters_t distance = length (displacement_value (to)) * u::m;
       const int tier = ad::choose_tier (distance, focal, shadow);

@@ -446,15 +446,20 @@ namespace moppe::game {
       }
       case Bird::Doing::pecking: {
         // Head down to the ground in quick dabs, a step or two between.
+        const scale_factor_t beat_p =
+          (seconds_value (b.left) * 1.9f +
+           3.0f * unit (b.seed, 11).numerical_value_in (one)) *
+          scale_factor[one];
         const proportion_t beat =
-          std::fmod (seconds_value (b.left) * 1.9f +
-                       3.0f * unit (b.seed, 11).numerical_value_in (one) +
-                       1000.0f,
-                     1.0f) *
+          (beat_p.numerical_value_in (one) -
+           std::floor (beat_p.numerical_value_in (one))) *
           proportion[one];
         peck = (beat < 0.45f * proportion[one] ? 1.0f : 0.0f) * proportion[one];
+        const scale_factor_t shuffle_p =
+          (seconds_value (b.left) * 0.37f) * scale_factor[one];
         const proportion_t shuffle =
-          std::fmod (seconds_value (b.left) * 0.37f + 100.0f, 1.0f) *
+          (shuffle_p.numerical_value_in (one) -
+           std::floor (shuffle_p.numerical_value_in (one))) *
           proportion[one];
         if (shuffle < 0.12f * proportion[one])
           speed = 0.2f * u::m / u::s;
@@ -582,6 +587,8 @@ namespace moppe::game {
                      const plan_extent_t& period,
                      std::uint64_t motion_base) {
     using namespace hen_parts;
+    if (birds.empty ())
+      return;
     static constexpr int bird_meshes_key = 0;
     const auto& meshes = r.cached_resource<std::array<BirdMeshes, 3>> (
       &bird_meshes_key, [] (render::Renderer& renderer) {
@@ -755,8 +762,10 @@ namespace moppe::game {
     using namespace hen_parts;
     // A blommehöna's egg is cream, now and then a little tinted.
     const proportion_t tint = unit (seed, 1);
-    const float tv = tint.numerical_value_in (one);
-    dl.color (0.93f - 0.05f * tv, 0.89f - 0.09f * tv, 0.80f - 0.14f * tv);
+    const scale_factor_t tv = tint.numerical_value_in (one) * scale_factor[one];
+    dl.color (0.93f - 0.05f * tv.numerical_value_in (one),
+              0.89f - 0.09f * tv.numerical_value_in (one),
+              0.80f - 0.14f * tv.numerical_value_in (one));
     const direction_t a =
       length2 (direction_value (along_way)) > 1e-6f ? unit_of (along_way) : up;
     const direction_t u =
@@ -764,38 +773,54 @@ namespace moppe::game {
     const direction_t v = quantity_cast<direction> (cross (a, u));
     constexpr int slices = 10, stacks = 7;
     constexpr meters_t half = 0.04f * u::m, round = 0.029f * u::m;
-    const auto point = [&] (int i, int j, direction_t& normal) {
-      const radians_t t = 3.14159265f * u::rad * j / stacks;
+    std::array<direction_t, slices> radials {};
+    for (int i = 0; i < slices; ++i) {
       const radians_t s = turn * i / slices;
+      radials[static_cast<std::size_t> (i)] =
+        u * libm::cos (s) + v * libm::sin (s);
+    }
+    std::array<std::array<position_t, slices>, stacks + 1> grid_p {};
+    std::array<std::array<direction_t, slices>, stacks + 1> grid_n {};
+    for (int j = 0; j <= stacks; ++j) {
+      const radians_t t = 3.14159265f * u::rad * j / stacks;
       // Fuller at the blunt end.
       const scale_factor_t c = libm::cos (t) * scale_factor[one];
-      const meters_t w =
-        round * libm::sin (t) * (1.0f + 0.12f * c.numerical_value_in (one));
-      const direction_t radial = u * libm::cos (s) + v * libm::sin (s);
-      normal = unit_of (radial * libm::sin (t) * (half / round) +
-                        a * c.numerical_value_in (one));
-      return at + shift (along (a, half * c.numerical_value_in (one))) +
-             shift (along (radial, w));
-    };
-    for (int j = 0; j < stacks; ++j)
+      const scale_factor_t st = libm::sin (t) * scale_factor[one];
+      const meters_t w = round * st.numerical_value_in (one) *
+                         (1.0f + 0.12f * c.numerical_value_in (one));
+      const position_t axis_at =
+        at + shift (along (a, half * c.numerical_value_in (one)));
+      const scale_factor_t slope = st.numerical_value_in (one) *
+                                   (half / round).numerical_value_in (one) *
+                                   scale_factor[one];
       for (int i = 0; i < slices; ++i) {
-        direction_t n00, n10, n01, n11;
-        const position_t p00 = point (i, j, n00), p10 = point (i + 1, j, n10);
-        const position_t p01 = point (i, j + 1, n01),
-                         p11 = point (i + 1, j + 1, n11);
-        dl.normal (n00);
-        dl.vertex (p00);
-        dl.normal (n01);
-        dl.vertex (p01);
-        dl.normal (n11);
-        dl.vertex (p11);
-        dl.normal (n00);
-        dl.vertex (p00);
-        dl.normal (n11);
-        dl.vertex (p11);
-        dl.normal (n10);
-        dl.vertex (p10);
+        const std::size_t si = static_cast<std::size_t> (i);
+        const std::size_t sj = static_cast<std::size_t> (j);
+        grid_n[sj][si] = unit_of (radials[si] * slope.numerical_value_in (one) +
+                                  a * c.numerical_value_in (one));
+        grid_p[sj][si] = axis_at + shift (along (radials[si], w));
       }
+    }
+    for (int j = 0; j < stacks; ++j) {
+      const std::size_t j0 = static_cast<std::size_t> (j);
+      const std::size_t j1 = static_cast<std::size_t> (j + 1);
+      for (int i = 0; i < slices; ++i) {
+        const std::size_t i0 = static_cast<std::size_t> (i);
+        const std::size_t i1 = static_cast<std::size_t> ((i + 1) % slices);
+        dl.normal (grid_n[j0][i0]);
+        dl.vertex (grid_p[j0][i0]);
+        dl.normal (grid_n[j1][i0]);
+        dl.vertex (grid_p[j1][i0]);
+        dl.normal (grid_n[j1][i1]);
+        dl.vertex (grid_p[j1][i1]);
+        dl.normal (grid_n[j0][i0]);
+        dl.vertex (grid_p[j0][i0]);
+        dl.normal (grid_n[j1][i1]);
+        dl.vertex (grid_p[j1][i1]);
+        dl.normal (grid_n[j0][i1]);
+        dl.vertex (grid_p[j0][i1]);
+      }
+    }
   }
 
   void draw_fried_egg (render::DrawList& dl,
