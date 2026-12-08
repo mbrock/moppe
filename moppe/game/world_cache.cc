@@ -786,6 +786,8 @@ namespace moppe::game {
             !input.scalar (road.abandoned) || !input.scalar (loop) ||
             loop > 1 || !input.vector (road.points, cells) ||
             !input.vector (road.heights, cells) ||
+            (!road.heights.empty () &&
+             road.heights.size () != road.points.size ()) ||
             !input.vector (road.bridges, cells) ||
             !input.vector (road.culverts, cells))
           return false;
@@ -914,8 +916,8 @@ namespace moppe::game {
         p.scale = static_cast<terrain::PlaceScale> (scale);
         p.has_facing = has_facing != 0;
         p.emergent = emergent != 0;
-        p.facing = plan_unit_direction (Vec2 (fx.numerical_value_in (one),
-                                              fz.numerical_value_in (one)));
+        p.facing = plan_unit_direction (
+          Vec2 (fx.numerical_value_in (one), fz.numerical_value_in (one)));
         p.attraction = att;
         p.regard = reg;
       }
@@ -926,19 +928,29 @@ namespace moppe::game {
       for (terrain::RouteNode& n : graph.nodes) {
         std::uint32_t kind = 0;
         if (!in.scalar (kind) ||
-            kind > static_cast<std::uint32_t> (
-                     terrain::RouteNodeKind::Bridgehead) ||
-            !in.scalar (n.at) || !in.scalar (n.height) || !in.scalar (n.place))
+            kind >
+              static_cast<std::uint32_t> (terrain::RouteNodeKind::Bridgehead) ||
+            !in.scalar (n.at) || !in.scalar (n.height) ||
+            !in.scalar (n.place) ||
+            (n.place != terrain::no_route_place &&
+             n.place >= graph.places.size ()))
           return false;
         n.kind = static_cast<terrain::RouteNodeKind> (kind);
       }
+      for (const terrain::RoutePlace& p : graph.places)
+        if (p.node != terrain::no_route_node && p.node >= graph.nodes.size ())
+          return false;
 
       if (!in.scalar (count) || count > cells)
         return false;
       graph.ways.resize (static_cast<std::size_t> (count));
       for (terrain::RouteWay& w : graph.ways) {
         std::uint8_t tier = 0, loop = 0;
-        if (!in.scalar (w.from) || !in.scalar (w.to) || !in.scalar (tier) ||
+        if (!in.scalar (w.from) || !in.scalar (w.to) ||
+            (w.from != terrain::no_route_node &&
+             w.from >= graph.nodes.size ()) ||
+            (w.to != terrain::no_route_node && w.to >= graph.nodes.size ()) ||
+            !in.scalar (tier) ||
             tier >= static_cast<std::uint8_t> (terrain::WayTier::Count) ||
             !in.scalar (loop) || loop > 1 ||
             !in.quantity (w.flux, scale_factor[mp_units::one]) ||
@@ -948,7 +960,8 @@ namespace moppe::game {
             !in.quantity (w.max_grade, grade[mp_units::one]) ||
             !in.quantity (w.half_rule_compliance, proportion[mp_units::one]) ||
             !in.scalar (w.switchbacks) || !in.vector (w.points, cells) ||
-            !in.vector (w.heights, cells))
+            !in.vector (w.heights, cells) ||
+            (!w.heights.empty () && w.heights.size () != w.points.size ()))
           return false;
         w.tier = static_cast<terrain::WayTier> (tier);
         w.loop = loop != 0;
@@ -1286,8 +1299,10 @@ namespace moppe::game {
     // First try to publish without disturbing another writer's cache.
     std::error_code error;
     std::filesystem::rename (temporary.path (), directory, error);
-    if (!error)
+    if (!error) {
+      temporary.keep ();
       return;
+    }
 
     // Keep the previous directory intact until the replacement is ready.
     // A reader in the interval between the renames sees a cache miss.
@@ -1304,8 +1319,12 @@ namespace moppe::game {
 
     error.clear ();
     std::filesystem::rename (temporary.path (), directory, error);
-    if (!error ||
-        try_load_world_cache (world.params (), world.recipe (), directory)) {
+    if (!error) {
+      temporary.keep ();
+      previous.discard ();
+      return;
+    }
+    if (try_load_world_cache (world.params (), world.recipe (), directory)) {
       previous.discard ();
       return;
     }
