@@ -735,17 +735,21 @@ set(MOPPE_APPLE_COMMON_SOURCES
 )
 
 function(moppe_configure_code_target target)
-  target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  set(scope PRIVATE)
+  if(ARGC GREATER 1)
+    set(scope ${ARGV1})
+  endif()
+  target_include_directories(${target} ${scope} ${CMAKE_CURRENT_SOURCE_DIR})
   # No precompiled header: with one, Emscripten's clang 23 (and the MinGW
   # build, with the same errors) no longer sees astronomy::Julian_year as a
   # unit. Unity batches already share the mp-units parse.
-  target_link_libraries(${target} PRIVATE
+  target_link_libraries(${target} ${scope}
     mp-units::mp-units
     nanoarrow::nanoarrow
     box3d::box3d
     core-math)
   if(MOPPE_ENABLE_TRACY)
-    target_link_libraries(${target} PRIVATE Tracy::TracyClient)
+    target_link_libraries(${target} ${scope} Tracy::TracyClient)
   endif()
 endfunction()
 
@@ -763,7 +767,7 @@ if(APPLE)
 elseif(WIN32)
   target_link_libraries(moppe-engine PRIVATE ws2_32 iphlpapi)
 endif()
-moppe_configure_code_target(moppe-engine)
+moppe_configure_code_target(moppe-engine PUBLIC)
 if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
   target_compile_definitions(moppe-engine PRIVATE
     NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
@@ -1187,7 +1191,6 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/render/viewport_test.cc
     moppe/game/parking.cc
   )
-  moppe_configure_code_target(moppe-tests)
   target_link_libraries(moppe-tests PRIVATE moppe-engine)
   target_compile_definitions(moppe-tests PRIVATE
     MOPPE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
@@ -1230,7 +1233,6 @@ if(APPLE AND MOPPE_IOS)
     moppe/platform/ios/main_ios.mm
     ${MOPPE_IOS_ASSETS}
   )
-  moppe_configure_code_target(moppe-ios)
   target_link_libraries(moppe-ios PRIVATE moppe-engine)
   target_compile_definitions(moppe-ios PRIVATE MOPPE_PHONE_WORLD)
   moppe_configure_apple_target(moppe-ios)
@@ -1280,7 +1282,6 @@ if(APPLE AND MOPPE_TVOS)
     ${MOPPE_APPLE_COMMON_SOURCES}
     moppe/platform/tvos/main_tvos.mm
   )
-  moppe_configure_code_target(moppe-tvos)
   target_link_libraries(moppe-tvos PRIVATE moppe-engine)
   moppe_configure_apple_target(moppe-tvos)
   moppe_add_nhal_renderer(moppe-tvos msl metal
@@ -1458,7 +1459,10 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
       moppe/platform/sdl/host.cc
       moppe/platform/sdl/services.cc
       ${MOPPE_SDL_DEVICE})
-    moppe_configure_code_target(${target})
+    get_target_property(_sdl_links ${target} LINK_LIBRARIES)
+    if(NOT _sdl_links OR NOT "moppe-engine" IN_LIST _sdl_links)
+      moppe_configure_code_target(${target})
+    endif()
     moppe_add_nhal_renderer(${target} ${MOPPE_SDL_SHADERS})
     # SDL, Vulkan, and Objective-C stay out of the game's unity translation
     # unit; the services find assets in the source tree in development.
@@ -1523,10 +1527,14 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
     elseif(APPLE)
       target_compile_options(${target} PRIVATE
         $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
-      target_link_libraries(${target} PRIVATE moppe-nhal-device)
+      if(NOT _sdl_links OR NOT "moppe-engine" IN_LIST _sdl_links)
+        target_link_libraries(${target} PRIVATE moppe-nhal-device)
+      endif()
     else()
       if(TARGET moppe-nhal-device)
-        target_link_libraries(${target} PRIVATE moppe-nhal-device)
+        if(NOT _sdl_links OR NOT "moppe-engine" IN_LIST _sdl_links)
+          target_link_libraries(${target} PRIVATE moppe-nhal-device)
+        endif()
       else()
         moppe_link_vulkan(${target})
       endif()
@@ -1607,8 +1615,8 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
       endif()
     endif()
   endif()
-  moppe_add_sdl_host(moppe)
   target_link_libraries(moppe PRIVATE moppe-engine)
+  moppe_add_sdl_host(moppe)
   option(MOPPE_AUTO_UPDATES "Include Sparkle in the Mac app" OFF)
   if(APPLE AND MOPPE_AUTO_UPDATES)
     set(MOPPE_SPARKLE_ROOT "" CACHE PATH "Pinned Sparkle distribution")
@@ -1802,7 +1810,6 @@ if(APPLE AND NOT MOPPE_MOBILE_APPLE)
     moppe/game/core_probe.cc
     moppe/platform/apple/apple_common.mm
     moppe/platform/mac/core_probe_mac.cc)
-  moppe_configure_code_target(moppe-core-probe)
   target_link_libraries(moppe-core-probe PRIVATE moppe-engine)
   target_compile_definitions(moppe-core-probe PRIVATE
     MOPPE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
@@ -1864,7 +1871,6 @@ if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
       moppe/platform/uwp/main_uwp.cc
       ${MOPPE_XBOX_LOWERED}
       ${MOPPE_XBOX_DXIL})
-    moppe_configure_code_target(moppe-xbox)
     target_link_libraries(moppe-xbox PRIVATE moppe-engine)
     target_include_directories(moppe-xbox PRIVATE ${MOPPE_XBOX_SHADERS})
     # main.cc's main is the game's entry, which main_uwp.cc's main, under
@@ -1912,7 +1918,6 @@ if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
       moppe/game/core_probe.cc
       moppe/platform/uwp/platform_uwp.cc
       moppe/platform/uwp/core_main.cc)
-    moppe_configure_code_target(moppe-core-xbox)
     target_link_libraries(moppe-core-xbox PRIVATE moppe-engine)
     # windows.h and C++/WinRT stay out of the game's unity translation unit.
     set_source_files_properties(
