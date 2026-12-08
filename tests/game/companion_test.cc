@@ -1813,3 +1813,38 @@ MOPPE_TEST (companion_phone_chat_and_handheld_roundtrip) {
   bad_chat[len_pos] = 0u;
   MOPPE_CHECK (!decode (bad_chat).has_value ());
 }
+
+MOPPE_TEST (changed_equip_mask_detects_all_special_vehicles) {
+  const FleetEquip base {};
+  MOPPE_CHECK (changed_equip_mask (base, base) == 0u);
+
+  const auto check_bit = [&] (Machine m, auto mutate) {
+    FleetEquip next = base;
+    mutate (next);
+    const std::uint32_t expected = 1u << static_cast<unsigned> (m);
+    MOPPE_CHECK (changed_equip_mask (next, base) == expected);
+  };
+
+  check_bit (Machine::fire_truck,
+             [] (FleetEquip& e) { e.fire_truck.spraying = true; });
+  check_bit (Machine::harvester,
+             [] (FleetEquip& e) { e.harvester.cutting = true; });
+  check_bit (Machine::rally_car,
+             [] (FleetEquip& e) { e.rally_car.turbo = true; });
+  check_bit (Machine::police_car,
+             [] (FleetEquip& e) { e.police_car.beacons = true; });
+  check_bit (Machine::garbage_truck,
+             [] (FleetEquip& e) { e.garbage_truck.compacting = true; });
+  check_bit (Machine::timber_truck,
+             [] (FleetEquip& e) { e.timber_truck.log_count = 3; });
+  check_bit (Machine::x_wing,
+             [] (FleetEquip& e) { e.x_wing.attack_position = true; });
+  check_bit (Machine::plane, [] (FleetEquip& e) { e.plane.smoke_on = true; });
+  check_bit (Machine::monster_truck,
+             [] (FleetEquip& e) { e.monster_truck.nitro = true; });
+  check_bit (Machine::ice_cream_truck,
+             [] (FleetEquip& e) { e.ice_cream_truck.party_on = true; });
+  check_bit (Machine::ufo, [] (FleetEquip& e) { e.ufo.beam_on = true; });
+  check_bit (Machine::nasa_shuttle,
+             [] (FleetEquip& e) { e.nasa_shuttle.bay_doors_open = true; });
+}

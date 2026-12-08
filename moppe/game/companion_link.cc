@@ -55,32 +55,6 @@ namespace moppe::game {
         return false;
       }
 
-      bool equip_changed (const FireTruckEquip& a, const FireTruckEquip& b) {
-        return a.spraying != b.spraying || a.lights_on != b.lights_on ||
-               std::abs (radians_value (a.cannon_yaw - b.cannon_yaw)) > 1e-3f ||
-               std::abs ((a.cannon_pitch - b.cannon_pitch)
-                           .numerical_value_in (u::rad)) > 1e-3f;
-      }
-
-      bool equip_changed (const HarvesterEquip& a, const HarvesterEquip& b) {
-        return a.cutting != b.cutting || a.lights_on != b.lights_on ||
-               a.held_tree.has_value () != b.held_tree.has_value () ||
-               a.bunk_logs.size () != b.bunk_logs.size () ||
-               std::abs (radians_value (a.crane_yaw - b.crane_yaw)) > 1e-3f ||
-               std::abs (radians_value (a.boom_pitch - b.boom_pitch)) > 1e-3f ||
-               std::abs (radians_value (a.stick_pitch - b.stick_pitch)) >
-                 1e-3f ||
-               std::abs (radians_value (a.head_spin - b.head_spin)) > 1e-3f;
-      }
-
-      bool equip_changed (const RallyCarEquip& a, const RallyCarEquip& b) {
-        return a.lights_on != b.lights_on || a.turbo != b.turbo;
-      }
-
-      bool equip_changed (const PoliceCarEquip& a, const PoliceCarEquip& b) {
-        return a.lights_on != b.lights_on || a.beacons != b.beacons;
-      }
-
       bool customization_equal (const PlayerCustomization& a,
                                 const PlayerCustomization& b) {
         if (!(a.avatar == b.avatar))
@@ -261,18 +235,7 @@ namespace moppe::game {
         },
         snapshot.fleet,
         last_sent_fleet);
-      if (link_impl::equip_changed (snapshot.equip.fire_truck,
-                                    last_sent_equip.fire_truck))
-        mask |= (1u << static_cast<unsigned> (Machine::fire_truck));
-      if (link_impl::equip_changed (snapshot.equip.harvester,
-                                    last_sent_equip.harvester))
-        mask |= (1u << static_cast<unsigned> (Machine::harvester));
-      if (link_impl::equip_changed (snapshot.equip.rally_car,
-                                    last_sent_equip.rally_car))
-        mask |= (1u << static_cast<unsigned> (Machine::rally_car));
-      if (link_impl::equip_changed (snapshot.equip.police_car,
-                                    last_sent_equip.police_car))
-        mask |= (1u << static_cast<unsigned> (Machine::police_car));
+      mask |= changed_equip_mask (snapshot.equip, last_sent_equip);
       // Always refresh two parked machines round-robin so every machine
       // stays fresh across packet loss within ~0.16 s.
       for (int step = 0; step < 2; ++step) {

@@ -234,6 +234,10 @@ namespace moppe::game {
                           const FleetEquip& incoming,
                           std::uint32_t mask);
 
+  // Returns the machine bitmask for every vehicle whose synced equipment state
+  // differs between `a` and `b`.
+  std::uint32_t changed_equip_mask (const FleetEquip& a, const FleetEquip& b);
+
   // Shifts every world position in `snapshot` into the torus copy nearest
   // `near`, keeping coupled parts (trailer, hammock ends, rope, rod) intact.
   void rebase_snapshot (CompanionSnapshot& snapshot,

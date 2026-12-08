@@ -493,6 +493,81 @@ namespace moppe::game {
       target.police_car = incoming.police_car;
   }
 
+  std::uint32_t changed_equip_mask (const FleetEquip& a, const FleetEquip& b) {
+    const auto bit = [] (Machine m) { return 1u << static_cast<unsigned> (m); };
+    const auto angle_diff = [] (radians_t x, radians_t y) {
+      return abs (x - y) > 1e-3f * u::rad;
+    };
+    const auto prop_diff = [] (proportion_t x, proportion_t y) {
+      return abs (x - y) > 1e-3f * proportion[one];
+    };
+    std::uint32_t mask = 0;
+    if (a.fire_truck.spraying != b.fire_truck.spraying ||
+        a.fire_truck.lights_on != b.fire_truck.lights_on ||
+        angle_diff (a.fire_truck.cannon_yaw, b.fire_truck.cannon_yaw) ||
+        abs (a.fire_truck.cannon_pitch - b.fire_truck.cannon_pitch) >
+          1e-3f * inclination[u::rad])
+      mask |= bit (Machine::fire_truck);
+    if (a.harvester.cutting != b.harvester.cutting ||
+        a.harvester.lights_on != b.harvester.lights_on ||
+        a.harvester.held_tree.has_value () !=
+          b.harvester.held_tree.has_value () ||
+        a.harvester.bunk_logs.size () != b.harvester.bunk_logs.size () ||
+        angle_diff (a.harvester.crane_yaw, b.harvester.crane_yaw) ||
+        angle_diff (a.harvester.boom_pitch, b.harvester.boom_pitch) ||
+        angle_diff (a.harvester.stick_pitch, b.harvester.stick_pitch) ||
+        angle_diff (a.harvester.head_spin, b.harvester.head_spin))
+      mask |= bit (Machine::harvester);
+    if (a.rally_car.lights_on != b.rally_car.lights_on ||
+        a.rally_car.turbo != b.rally_car.turbo)
+      mask |= bit (Machine::rally_car);
+    if (a.garbage_truck.lights_on != b.garbage_truck.lights_on ||
+        a.garbage_truck.compacting != b.garbage_truck.compacting ||
+        prop_diff (a.garbage_truck.compactor_phase,
+                   b.garbage_truck.compactor_phase))
+      mask |= bit (Machine::garbage_truck);
+    if (a.timber_truck.lights_on != b.timber_truck.lights_on ||
+        a.timber_truck.crane_active != b.timber_truck.crane_active ||
+        a.timber_truck.log_count != b.timber_truck.log_count ||
+        angle_diff (a.timber_truck.crane_yaw, b.timber_truck.crane_yaw) ||
+        angle_diff (a.timber_truck.boom_pitch, b.timber_truck.boom_pitch))
+      mask |= bit (Machine::timber_truck);
+    if (a.x_wing.attack_position != b.x_wing.attack_position ||
+        prop_diff (a.x_wing.wings_open, b.x_wing.wings_open) ||
+        a.x_wing.bolts.size () != b.x_wing.bolts.size ())
+      mask |= bit (Machine::x_wing);
+    if (a.plane.lights_on != b.plane.lights_on ||
+        a.plane.smoke_on != b.plane.smoke_on ||
+        angle_diff (a.plane.prop_angle, b.plane.prop_angle) ||
+        prop_diff (a.plane.prop_blur, b.plane.prop_blur))
+      mask |= bit (Machine::plane);
+    if (a.monster_truck.lights_on != b.monster_truck.lights_on ||
+        a.monster_truck.nitro != b.monster_truck.nitro)
+      mask |= bit (Machine::monster_truck);
+    if (a.ice_cream_truck.lights_on != b.ice_cream_truck.lights_on ||
+        a.ice_cream_truck.party_on != b.ice_cream_truck.party_on ||
+        angle_diff (a.ice_cream_truck.cone_spin, b.ice_cream_truck.cone_spin))
+      mask |= bit (Machine::ice_cream_truck);
+    if (a.ufo.lights_on != b.ufo.lights_on || a.ufo.beam_on != b.ufo.beam_on ||
+        angle_diff (a.ufo.rim_angle, b.ufo.rim_angle) ||
+        prop_diff (a.ufo.beam_power, b.ufo.beam_power))
+      mask |= bit (Machine::ufo);
+    if (a.nasa_shuttle.bay_doors_open != b.nasa_shuttle.bay_doors_open ||
+        a.nasa_shuttle.main_burn != b.nasa_shuttle.main_burn ||
+        a.nasa_shuttle.lights_on != b.nasa_shuttle.lights_on ||
+        prop_diff (a.nasa_shuttle.bay_doors, b.nasa_shuttle.bay_doors) ||
+        prop_diff (a.nasa_shuttle.gear_down, b.nasa_shuttle.gear_down) ||
+        prop_diff (a.nasa_shuttle.throttle, b.nasa_shuttle.throttle) ||
+        prop_diff (a.nasa_shuttle.speedbrake, b.nasa_shuttle.speedbrake) ||
+        angle_diff (a.nasa_shuttle.elevon_pitch, b.nasa_shuttle.elevon_pitch) ||
+        angle_diff (a.nasa_shuttle.elevon_roll, b.nasa_shuttle.elevon_roll))
+      mask |= bit (Machine::nasa_shuttle);
+    if (a.police_car.lights_on != b.police_car.lights_on ||
+        a.police_car.beacons != b.police_car.beacons)
+      mask |= bit (Machine::police_car);
+    return mask;
+  }
+
   void rebase_snapshot (CompanionSnapshot& snapshot,
                         const position_t& near,
                         plan_extent_t period) {
