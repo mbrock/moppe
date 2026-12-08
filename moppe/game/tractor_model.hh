@@ -8,18 +8,18 @@
 
 namespace moppe::game::tractor_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "tractor", 0u,    4450u,
-                                           0u,        7784u, false };
-  inline constexpr model_mesh::Mesh column { "tractor", 4450u, 16u,
-                                             7784u,     28u,   false };
-  inline constexpr model_mesh::Mesh front_wheel { "tractor", 4466u, 1278u,
-                                                  7812u,     2548u, false };
-  inline constexpr model_mesh::Mesh hitch { "tractor", 5744u, 124u,
-                                            10360u,    220u,  false };
-  inline constexpr model_mesh::Mesh rear_wheel { "tractor", 5868u, 5094u,
-                                                 10580u,    4816u, false };
-  inline constexpr model_mesh::Mesh steering_wheel { "tractor", 10962u, 626u,
-                                                     15396u,    1236u,  false };
+  inline constexpr model_mesh::Mesh body { "tractor", 0u,     33550u,
+                                           0u,        55706u, false };
+  inline constexpr model_mesh::Mesh column { "tractor", 33550u, 88u,
+                                             55706u,    160u,   false };
+  inline constexpr model_mesh::Mesh front_wheel { "tractor", 33638u, 4572u,
+                                                  55866u,    8632u,  false };
+  inline constexpr model_mesh::Mesh hitch { "tractor", 38210u, 884u,
+                                            64498u,    1640u,  false };
+  inline constexpr model_mesh::Mesh rear_wheel { "tractor", 39094u, 13836u,
+                                                 66138u,    17516u, false };
+  inline constexpr model_mesh::Mesh steering_wheel { "tractor", 52930u, 488u,
+                                                     83654u,    956u,   false };
 
   // Points in model space.
   inline const Vec3 exhaust (-0.17f, 2.06f, 0.92f);
