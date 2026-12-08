@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 using namespace moppe;
 
@@ -276,4 +277,35 @@ MOPPE_TEST (pogo_and_parachute_roundtrip_state_and_companion_wire) {
   MOPPE_CHECK (chute_decoded.has_value ());
   MOPPE_CHECK (chute_decoded->mode == game::Doing::parachuting ());
   MOPPE_CHECK (chute_decoded->parachute.has_value ());
+}
+
+MOPPE_TEST (pogo_and_vehicles_guard_nan_dt_controls_and_wheel_bounds) {
+  const float nan = std::numeric_limits<float>::quiet_NaN ();
+  const map::SurfaceGeometry surface = pogo_test_ground ();
+
+  mov::Pogo pogo;
+  pogo.spawn (position (Vec3 (100, 10, 100)), unit_direction (Vec3 (0, 0, 1)));
+  pogo.set_turn (nan * control_signal[one]);
+  pogo.set_drive (nan * control_signal[one]);
+  pogo.set_strafe (nan * control_signal[one]);
+  pogo.turn_by (nan * u::rad);
+  pogo.update (0.0f * u::s, surface, nullptr);
+  pogo.update (-0.1f * u::s, surface, nullptr);
+  pogo.update (nan * u::s, surface, nullptr);
+  pogo.update (pogo_test_step, surface, nullptr);
+  MOPPE_CHECK (std::isfinite (position_value (pogo.position ())[1]));
+  MOPPE_CHECK (std::isfinite (direction_value (pogo.heading ())[2]));
+
+  // Box3D vehicles via in_substeps must ignore NaN dt and clamp NaN controls.
+  mov::Tractor tractor (surface);
+  tractor.set_parked (false);
+  tractor.set_drive (nan * control_signal[one]);
+  tractor.set_turn (nan * control_signal[one]);
+  tractor.update (nan * u::s, 0.0f * u::m);
+  tractor.update (pogo_test_step, 0.0f * u::m);
+  MOPPE_CHECK (std::isfinite (position_value (tractor.position ())[1]));
+  MOPPE_CHECK (tractor.wheel_drop (-1) == 0.0f * u::m);
+  MOPPE_CHECK (tractor.wheel_drop (99) == 0.0f * u::m);
+  MOPPE_CHECK (tractor.trailer_wheel_drop (-1) == 0.0f * u::m);
+  MOPPE_CHECK (tractor.trailer_wheel_drop (99) == 0.0f * u::m);
 }

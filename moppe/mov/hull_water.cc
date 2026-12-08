@@ -14,6 +14,8 @@ namespace moppe::mov {
                       int m,
                       const displacement_t& inside,
                       bool transom) {
+    if (n <= 0 || m <= 0)
+      return;
     const proportion_t whole = 1.0f * proportion[one];
     const auto share = [] (const displacement_t& x, proportion_t s) {
       return quantity_cast<isq::displacement> (x * s);

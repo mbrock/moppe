@@ -90,6 +90,8 @@ namespace moppe::mov {
   }
 
   void Pogo::turn_by (radians_t angle) {
+    if (!std::isfinite (radians_value (angle)))
+      return;
     Vec3 h = Quaternion::rotate (
       direction_value (m_state.heading), Vec3 (0.0f, 1.0f, 0.0f), -angle);
     h[1] = 0.0f;
@@ -202,10 +204,15 @@ namespace moppe::mov {
     s.just_landed = false;
     s.last_launch = 0.0f * (u::m / u::s);
     s.impact_speed = 0.0f * (u::m / u::s);
+    if (!std::isfinite (seconds_value (dt)) || dt <= seconds_t {})
+      return;
 
-    if (abs (m_turn) > 0.01f * control_signal[one]) {
+    const control_signal_t turn = clamp_control (m_turn);
+    const control_signal_t drive = clamp_control (m_drive);
+    const control_signal_t strafe = clamp_control (m_strafe);
+    if (abs (turn) > 0.01f * control_signal[one]) {
       const radians_per_second_t rate =
-        m_turn.numerical_value_in (one) * 2.6f * u::rad / u::s;
+        turn.numerical_value_in (one) * 2.6f * u::rad / u::s;
       turn_by (rate * dt);
     }
 
@@ -213,8 +220,8 @@ namespace moppe::mov {
     const direction_t right = unit_direction (
       Vec3 (direction_value (ahead)[2], 0.0f, -direction_value (ahead)[0]));
     const displacement_t stick =
-      along (ahead, m_drive.numerical_value_in (one) * u::m) -
-      along (right, m_strafe.numerical_value_in (one) * u::m);
+      along (ahead, drive.numerical_value_in (one) * u::m) -
+      along (right, strafe.numerical_value_in (one) * u::m);
     const proportion_t input_mag =
       std::min (1.0f, meters_value (stick.magnitude ())) * proportion[one];
     const proportion_t charge = s.charge;
@@ -265,9 +272,9 @@ namespace moppe::mov {
 
       // Lean the stick toward the intended takeoff direction while loading.
       const radians_t target_pitch =
-        0.38f * m_drive.numerical_value_in (one) * u::rad;
+        0.38f * drive.numerical_value_in (one) * u::rad;
       const radians_t target_roll =
-        -0.30f * m_strafe.numerical_value_in (one) * u::rad;
+        -0.30f * strafe.numerical_value_in (one) * u::rad;
       const blend_weight_t ease = smoothing_alpha (16.0f / u::s, dt);
       s.pitch += (target_pitch - s.pitch) * ease.numerical_value_in (one);
       s.roll += (target_roll - s.roll) * ease.numerical_value_in (one);
@@ -358,7 +365,7 @@ namespace moppe::mov {
       u::rad;
     const radians_t target_roll =
       std::clamp (-0.025f * speed_value (side_speed) -
-                    0.22f * m_strafe.numerical_value_in (one),
+                    0.22f * strafe.numerical_value_in (one),
                   -0.42f,
                   0.42f) *
       u::rad;

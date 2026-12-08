@@ -434,11 +434,10 @@ namespace moppe::mov {
 
       // The engine and the bars.
       constexpr control_signal_t let_go = 0.0f * control_signal[one];
-      constexpr control_signal_t full = 1.0f * control_signal[one];
       const control_signal_t drive =
-        kept.parked ? let_go : std::clamp (kept.drive, -full, full);
+        kept.parked ? let_go : clamp_control (kept.drive);
       const control_signal_t turn =
-        kept.parked ? let_go : std::clamp (kept.turn, -full, full);
+        kept.parked ? let_go : clamp_control (kept.turn);
       const position_t grate_at = where (intake);
       const meters_t intake_depth =
         water.level (grate_at) - height_of (grate_at);

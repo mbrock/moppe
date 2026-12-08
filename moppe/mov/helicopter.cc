@@ -354,16 +354,15 @@ namespace moppe::mov {
       kept.grounded = height < 0.45f * u::m;
 
       constexpr control_signal_t let_go = 0.0f * control_signal[one];
-      constexpr control_signal_t full = 1.0f * control_signal[one];
       constexpr control_signal_t nudge = 0.05f * control_signal[one];
       const control_signal_t drive =
-        kept.parked ? let_go : std::clamp (kept.drive, -full, full);
+        kept.parked ? let_go : clamp_control (kept.drive);
       const control_signal_t turn =
-        kept.parked ? let_go : std::clamp (kept.turn, -full, full);
+        kept.parked ? let_go : clamp_control (kept.turn);
       const control_signal_t lift =
-        kept.parked ? let_go : std::clamp (kept.lift, -full, full);
+        kept.parked ? let_go : clamp_control (kept.lift);
       const proportion_t burn =
-        kept.parked ? none : std::clamp (kept.boost, none, whole);
+        kept.parked ? none : clamp_proportion (kept.boost);
       const proportion_t authority = quantity_cast<proportion> (spool * spool);
 
       const direction_t ahead = unit_direction (
@@ -614,14 +613,13 @@ namespace moppe::mov {
       kept.grounded = height < 0.12f * u::m;
 
       constexpr control_signal_t let_go = 0.0f * control_signal[one];
-      constexpr control_signal_t full = 1.0f * control_signal[one];
       constexpr control_signal_t nudge = 0.05f * control_signal[one];
       const control_signal_t drive =
-        kept.parked ? let_go : std::clamp (kept.drive, -full, full);
+        kept.parked ? let_go : clamp_control (kept.drive);
       const control_signal_t turn =
-        kept.parked ? let_go : std::clamp (kept.turn, -full, full);
+        kept.parked ? let_go : clamp_control (kept.turn);
       const control_signal_t lift =
-        kept.parked ? let_go : std::clamp (kept.lift, -full, full);
+        kept.parked ? let_go : clamp_control (kept.lift);
       const proportion_t authority = quantity_cast<proportion> (rotor * rotor);
 
       // The way it heads, level.
@@ -638,8 +636,9 @@ namespace moppe::mov {
       const bool sitting = kept.grounded && lift <= nudge &&
                            abs (drive) < nudge && abs (turn) < nudge;
       const newtons_t weight = heli_rig::mass * standard_gravity;
-      force_t thrust_force;
-      angular_acceleration_t angular;
+      force_t thrust_force = force (Vec3 ());
+      angular_acceleration_t angular =
+        Vec3 () * isq::angular_acceleration[u::rad / pow<2> (u::s)];
       if (sitting || kept.parked) {
         thrust_force = quantity_cast<isq::force> (
           up *
@@ -704,7 +703,7 @@ namespace moppe::mov {
           quantity_cast<isq::force> (push * heli_rig::mass) - pull;
         level.numerical_value_ref_in (u::N)[1] = 0.0f;
         const newtons_t reach = libm::tan (max_tilt * 1.3f) * hold;
-        if (magnitude_of (level) > reach)
+        if (magnitude_of (level) > reach && magnitude_of (level) > 1e-6f * u::N)
           level = quantity_cast<isq::force> (way_of (level) * reach);
         const newtons_t thrust =
           std::clamp (newtons_t ((hold + heli_rig::mass * rise) /

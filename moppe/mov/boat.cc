@@ -457,14 +457,12 @@ namespace moppe::mov {
 
       // The long-tail.
       constexpr control_signal_t let_go = 0.0f * control_signal[one];
-      constexpr control_signal_t full = 1.0f * control_signal[one];
       const control_signal_t drive =
-        kept.parked ? let_go : std::clamp (kept.drive, -full, full);
+        kept.parked ? let_go : clamp_control (kept.drive);
       const control_signal_t turn =
-        kept.parked ? let_go : std::clamp (kept.turn, -full, full);
-      const proportion_t boost = kept.parked || drive <= let_go
-                                   ? none
-                                   : std::clamp (kept.boost, none, whole);
+        kept.parked ? let_go : clamp_control (kept.turn);
+      const proportion_t boost =
+        kept.parked || drive <= let_go ? none : clamp_proportion (kept.boost);
       const scale_factor_t revving =
         unity + quantity_cast<scale_factor> ((boosted_pitch - unity) * boost);
       const proportion_t wanted_rpm =

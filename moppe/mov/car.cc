@@ -157,7 +157,9 @@ namespace moppe::mov {
       shape.baseMaterial.friction = 0.45f;
       shape.filter.categoryBits = car_rig::chassis_bit;
       shape.filter.maskBits = car_rig::ground_bit | car_rig::trunk_bit;
-      for (int i = 0; i < rig.box_count; ++i) {
+      const int boxes =
+        std::clamp (rig.box_count, 0, static_cast<int> (rig.boxes.size ()));
+      for (int i = 0; i < boxes; ++i) {
         const CarRig::Box& box = rig.boxes[i];
         const b3BoxHull hull = box_hull (box.half, box.centre);
         b3CreateHullShape (chassis, &shape, &hull.base);
@@ -307,10 +309,7 @@ namespace moppe::mov {
       // right.
       const magnitude_t fade = speed / rig.lock_fade_speed;
       const radians_t lock = rig.full_lock / (1.0f * one + fade * fade);
-      const radians_t steer (std::clamp (kept.turn,
-                                         -1.0f * control_signal[one],
-                                         1.0f * control_signal[one]) *
-                             lock);
+      const radians_t steer (clamp_control (kept.turn) * lock);
       b3WheelJoint_SetTargetSteeringAngle (joints[0], radians_value (steer));
       b3WheelJoint_SetTargetSteeringAngle (joints[1], radians_value (steer));
 
@@ -318,10 +317,7 @@ namespace moppe::mov {
       // driven wheels pull, each within what its load lets it put down,
       // and the rest only roll, and brake.
       const control_signal_t drive =
-        kept.parked ? control_signal_t {}
-                    : std::clamp (kept.drive,
-                                  -1.0f * control_signal[one],
-                                  1.0f * control_signal[one]);
+        kept.parked ? control_signal_t {} : clamp_control (kept.drive);
       const newtons_t pull = std::min (
         rig.engine_force,
         newtons_t (rig.engine_power / std::max (abs (vf), 2.0f * u::m / u::s)));
@@ -599,6 +595,8 @@ namespace moppe::mov {
   }
 
   meters_t Car::wheel_drop (int wheel) const {
+    if (wheel < 0 || wheel >= wheel_count)
+      return 0.0f * u::m;
     const Impl& m = *m_impl;
     const Vec3 at = from_b3 (b3Body_GetPosition (m.wheels[wheel]));
     return dot (at - m.point (car_rig::axle_of (m.rig, wheel)),

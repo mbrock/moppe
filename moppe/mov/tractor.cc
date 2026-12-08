@@ -613,10 +613,7 @@ namespace moppe::mov {
       const magnitude_t fade = speed / tractor_rig::lock_fade_speed;
       const radians_t lock =
         tractor_rig::full_lock / (1.0f * one + fade * fade);
-      const radians_t steer (std::clamp (kept.turn,
-                                         -1.0f * control_signal[one],
-                                         1.0f * control_signal[one]) *
-                             lock);
+      const radians_t steer (clamp_control (kept.turn) * lock);
       b3WheelJoint_SetTargetSteeringAngle (joints[0], radians_value (steer));
       b3WheelJoint_SetTargetSteeringAngle (joints[1], radians_value (steer));
 
@@ -624,10 +621,7 @@ namespace moppe::mov {
       // asks for, each within what its load lets it put down; the brakes
       // act on all four.
       const control_signal_t drive =
-        kept.parked ? control_signal_t {}
-                    : std::clamp (kept.drive,
-                                  -1.0f * control_signal[one],
-                                  1.0f * control_signal[one]);
+        kept.parked ? control_signal_t {} : clamp_control (kept.drive);
       const newtons_t pull =
         std::min (tractor_rig::engine_force,
                   newtons_t (tractor_rig::engine_power /
@@ -897,6 +891,8 @@ namespace moppe::mov {
   }
 
   meters_t Tractor::wheel_drop (int wheel) const {
+    if (wheel < 0 || wheel >= wheel_count)
+      return 0.0f * u::m;
     const Impl& m = *m_impl;
     const Vec3 at = from_b3 (b3Body_GetPosition (m.wheels[wheel]));
     return dot (at - m.point (tractor_rig::axle_of (wheel)),
@@ -933,6 +929,8 @@ namespace moppe::mov {
   }
 
   meters_t Tractor::trailer_wheel_drop (int wheel) const {
+    if (wheel < 0 || wheel >= trailer_wheel_count)
+      return 0.0f * u::m;
     const Impl& m = *m_impl;
     const Vec3 at = from_b3 (b3Body_GetPosition (m.trailer_wheels[wheel]));
     return dot (at - m.trailer_point (tractor_rig::trailer_axle_of (wheel)),

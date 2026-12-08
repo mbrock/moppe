@@ -150,7 +150,8 @@ namespace moppe::mov {
   }
 
   glide_ratio_t Glider::glide_ratio_at (airspeed_t airspeed) {
-    return quantity_cast<glide_ratio> (airspeed / -polar_sink (airspeed));
+    const airspeed_t clamped = std::max (airspeed, least_speed);
+    return quantity_cast<glide_ratio> (clamped / -polar_sink (clamped));
   }
 
   meters_t Glider::height_above_ground () const {
@@ -222,10 +223,15 @@ namespace moppe::mov {
   Glider::fly (seconds_t dt, position_t position, velocity_t velocity) {
     m_position = position;
     m_velocity = velocity;
+    const seconds_t step =
+      std::isfinite (seconds_value (dt)) && dt > seconds_t {} ? dt
+                                                              : seconds_t {};
 
-    const radians_t bank_target = m_turn.numerical_value_in (one) * full_bank;
+    const control_signal_t turn = clamp_control (m_turn);
+    const control_signal_t speed_control = clamp_control (m_speed_control);
+    const radians_t bank_target = turn.numerical_value_in (one) * full_bank;
     m_bank +=
-      radians_t ((bank_target - m_bank) * smoothing_alpha (3.2f / u::s, dt));
+      radians_t ((bank_target - m_bank) * smoothing_alpha (3.2f / u::s, step));
 
     m_air_mass_lift = ridge_lift (height_above_ground ());
     const velocity_t through = m_velocity - air_velocity ();
@@ -264,7 +270,7 @@ namespace moppe::mov {
           scalar_value (1.0f - flare_hold * (climb - flare_climb)), 0.4f, 1.8f);
     } else {
       const airspeed_t asked = std::clamp (
-        trim_speed + m_speed_control.numerical_value_in (one) * speed_range,
+        trim_speed + speed_control.numerical_value_in (one) * speed_range,
         minimum_speed,
         maximum_speed);
       const scale_factor_t settled = loading_at (asked);
@@ -280,8 +286,8 @@ namespace moppe::mov {
                          least_loading,
                          stall_loading);
     const damping_t bar = m_flare ? 5.0f / u::s : 4.0f / u::s;
-    m_loading +=
-      (wanted - m_loading) * smoothing_alpha (bar, dt).numerical_value_in (one);
+    m_loading += (wanted - m_loading) *
+                 smoothing_alpha (bar, step).numerical_value_in (one);
 
     // Lift acts across the path through the air, in the plane the bank
     // tilts; drag acts back along it.
@@ -319,8 +325,8 @@ namespace moppe::mov {
   }
 
   bool Glider::update (seconds_t dt) {
-    if (m_landed)
-      return true;
+    if (m_landed || !std::isfinite (seconds_value (dt)) || dt <= seconds_t {})
+      return m_landed;
 
     const acceleration_t weight =
       Vec3 (0, standard_gravity.numerical_value_in (u::m / pow<2> (u::s)), 0) *

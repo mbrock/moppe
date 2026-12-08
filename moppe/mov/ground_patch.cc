@@ -141,6 +141,11 @@ namespace moppe::mov {
   }
 
   void GroundPatch::origin_for (const Vec3& p, int& column, int& row) const {
+    if (!std::isfinite (p[0]) || !std::isfinite (p[2])) {
+      column = 0;
+      row = 0;
+      return;
+    }
     const int half = (m_params.samples - 1) / 2;
     column =
       static_cast<int> (std::floor (scalar_value (p[0] * u::m / m_dx))) - half;
@@ -412,6 +417,8 @@ namespace moppe::mov {
   void GroundPatch::recentre (b3WorldId world,
                               const TrunkField* trunks,
                               const Vec3& p) {
+    if (!std::isfinite (p[0]) || !std::isfinite (p[2]))
+      return;
     const plan_displacement_t off = plan_position (plan (p)) - centre ();
     const scale_factor_t margin =
       0.3f * static_cast<float> (m_params.samples - 1) * scale_factor[one];

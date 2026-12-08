@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 
 using namespace moppe;
 
@@ -298,4 +299,29 @@ MOPPE_TEST (glider_vertical_dive_produces_horizontal_lift) {
   // Lift acts forward (along +Z) to pull out of the vertical dive, not along
   // the vertical velocity vector.
   MOPPE_CHECK (air.numerical_value_ref_in (u::m / pow<2> (u::s))[2] > 5.0f);
+}
+
+MOPPE_TEST (glider_guards_nonpositive_dt_nan_controls_and_zero_airspeed) {
+  const float nan = std::numeric_limits<float>::quiet_NaN ();
+  const mov::glide_ratio_t zero_glide =
+    mov::Glider::glide_ratio_at (0.0f * airspeed[u::m / u::s]);
+  MOPPE_CHECK (std::isfinite (zero_glide.numerical_value_in (one)));
+  MOPPE_CHECK (zero_glide.numerical_value_in (one) > 0.0f);
+
+  const map::SurfaceGeometry surface = glider_test_ground ();
+  mov::Glider glider (surface);
+  const position_t start = position (Vec3 (100, 80, 100));
+  glider.launch (
+    start, velocity (Vec3 (0, 0, 16)), unit_direction (Vec3 (0, 0, 1)));
+  glider.set_turn (nan * control_signal[one]);
+  glider.set_speed_control (nan * control_signal[one]);
+
+  MOPPE_CHECK (!glider.update (0.0f * u::s));
+  MOPPE_CHECK (!glider.update (-0.1f * u::s));
+  MOPPE_CHECK (!glider.update (nan * u::s));
+  MOPPE_CHECK_NEAR (position_value (glider.position ())[1], 80.0f, 1e-5f);
+
+  MOPPE_CHECK (!glider.update (glider_test_step));
+  MOPPE_CHECK (std::isfinite (position_value (glider.position ())[1]));
+  MOPPE_CHECK (std::isfinite (radians_value (glider.bank ())));
 }

@@ -235,6 +235,12 @@ namespace moppe::mov {
                              float damping_ratio,
                              float& hertz,
                              float& damping) {
+    if (!(stiffness > 0.0f * (si::newton / si::metre)) ||
+        !(sprung > 0.0f * si::kilogram) || !(effective > 0.0f * si::kilogram)) {
+      hertz = 0.0f;
+      damping = 0.0f;
+      return;
+    }
     const auto c = 2.0f * damping_ratio * sqrt (stiffness * sprung);
     hertz = (sqrt (stiffness / effective) / (2.0f * 3.14159265f))
               .numerical_value_in (one / si::second);
@@ -261,11 +267,26 @@ namespace moppe::mov {
   inline b3Quat level_rotation (const Vec3& heading) {
     Vec3 f = heading;
     f[1] = 0.0f;
-    f = length2 (f) > 1e-8f ? normalized (f) : Vec3 (0, 0, 1);
+    f = std::isfinite (f[0]) && std::isfinite (f[2]) && length2 (f) > 1e-8f
+          ? normalized (f)
+          : Vec3 (0, 0, 1);
     const Vec3 up (0, 1, 0);
     const Vec3 left = cross (up, f);
     const b3Matrix3 m { to_b3 (left), to_b3 (up), to_b3 (f) };
     return b3NormalizeQuat (b3MakeQuatFromMatrix (&m));
+  }
+
+  inline control_signal_t clamp_control (control_signal_t signal) {
+    if (!std::isfinite (signal.numerical_value_in (one)))
+      return control_signal_t {};
+    return std::clamp (
+      signal, -1.0f * control_signal[one], 1.0f * control_signal[one]);
+  }
+
+  inline proportion_t clamp_proportion (proportion_t value) {
+    if (!std::isfinite (value.numerical_value_in (one)))
+      return proportion_t {};
+    return std::clamp (value, 0.0f * proportion[one], 1.0f * proportion[one]);
   }
 
   // Every machine integrates at the game's own rate, whatever step it is
@@ -277,7 +298,7 @@ namespace moppe::mov {
   // Calls `step` with each of the equal substeps `dt` is split into.
   template <class Step>
   void in_substeps (seconds_t dt, Step&& step) {
-    if (dt <= seconds_t {})
+    if (!std::isfinite (seconds_value (dt)) || dt <= seconds_t {})
       return;
     const int count =
       std::max (1,
@@ -377,7 +398,7 @@ namespace moppe::mov {
                      point.separation < 0.02f;
         }
       }
-    load = impulse * u::N * u::s / dt;
+    load = dt > seconds_t {} ? impulse * u::N * u::s / dt : newtons_t {};
     return touching;
   }
 
