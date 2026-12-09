@@ -8,12 +8,19 @@
 
 namespace moppe::game::monster_truck_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "monster_truck", 0u, 57112u, 0u, 79749u, false };
-  inline constexpr model_mesh::Mesh column { "monster_truck", 57112u, 66u, 79749u, 124u, false };
-  inline constexpr model_mesh::Mesh glass { "monster_truck", 57178u, 75u, 79873u, 102u, false };
-  inline constexpr model_mesh::Mesh seats { "monster_truck", 57253u, 1288u, 79975u, 2512u, false };
-  inline constexpr model_mesh::Mesh steering_wheel { "monster_truck", 58541u, 1158u, 82487u, 2300u, false };
-  inline constexpr model_mesh::Mesh wheel { "monster_truck", 59699u, 7424u, 84787u, 7472u, false };
+  inline constexpr model_mesh::Mesh body { "monster_truck", 0u,   57112u, 0u,
+                                           79749u,          false };
+  inline constexpr model_mesh::Mesh column { "monster_truck", 57112u, 66u,
+                                             79749u,          124u,   false };
+  inline constexpr model_mesh::Mesh glass { "monster_truck", 57178u, 75u,
+                                            79873u,          102u,   false };
+  inline constexpr model_mesh::Mesh seats { "monster_truck", 57253u, 1288u,
+                                            79975u,          2512u,  false };
+  inline constexpr model_mesh::Mesh steering_wheel { "monster_truck", 58541u,
+                                                     1158u,           82487u,
+                                                     2300u,           false };
+  inline constexpr model_mesh::Mesh wheel { "monster_truck", 59699u, 7424u,
+                                            84787u,          7472u,  false };
 
   // Points in model space.
   inline const Vec3 exhaust_l (0.7f, 2.58f, 0.86f);

@@ -8,8 +8,10 @@
 
 namespace moppe::game::plane_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "plane", 0u, 19204u, 0u, 22712u, false };
-  inline constexpr model_mesh::Mesh propeller { "plane", 19204u, 956u, 22712u, 1632u, false };
+  inline constexpr model_mesh::Mesh body { "plane", 0u,     19204u,
+                                           0u,      22712u, false };
+  inline constexpr model_mesh::Mesh propeller { "plane", 19204u, 956u,
+                                                22712u,  1632u,  false };
 
   // Points in model space.
   inline const Vec3 beacon (0.0f, 2.76f, -4.02f);

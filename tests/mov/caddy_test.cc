@@ -410,12 +410,10 @@ MOPPE_TEST (the_police_car_matches_its_model_and_drives_level) {
   MOPPE_CHECK_NEAR (m::wheel_rr[0], -meters_value (rig.rear_track), 1e-4f);
   MOPPE_CHECK_NEAR (m::wheel_rr[2], -meters_value (rig.axle), 1e-4f);
   for (int i = 0; i < 3; ++i)
-    MOPPE_CHECK_NEAR (m::seat_driver[i],
-                      displacement_value (rig.seat)[i],
-                      1e-4f);
-  MOPPE_CHECK_NEAR (m::seat_passenger[0],
-                    displacement_value (rig.passenger_seat ())[0],
-                    1e-4f);
+    MOPPE_CHECK_NEAR (
+      m::seat_driver[i], displacement_value (rig.seat)[i], 1e-4f);
+  MOPPE_CHECK_NEAR (
+    m::seat_passenger[0], displacement_value (rig.passenger_seat ())[0], 1e-4f);
 
   const map::SurfaceGeometry ground =
     caddy_test_ground ([] (float, float) { return 10.0f; });

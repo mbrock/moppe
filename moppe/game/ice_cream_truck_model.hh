@@ -8,13 +8,27 @@
 
 namespace moppe::game::ice_cream_truck_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "ice_cream_truck", 0u, 54939u, 0u, 63912u, false };
-  inline constexpr model_mesh::Mesh column { "ice_cream_truck", 54939u, 16u, 63912u, 28u, false };
-  inline constexpr model_mesh::Mesh glass { "ice_cream_truck", 54955u, 95u, 63940u, 112u, false };
-  inline constexpr model_mesh::Mesh roof_cone { "ice_cream_truck", 55050u, 6116u, 64052u, 11808u, false };
-  inline constexpr model_mesh::Mesh seats { "ice_cream_truck", 61166u, 1106u, 75860u, 2152u, false };
-  inline constexpr model_mesh::Mesh steering_wheel { "ice_cream_truck", 62272u, 1158u, 78012u, 2300u, false };
-  inline constexpr model_mesh::Mesh wheel { "ice_cream_truck", 63430u, 6144u, 80312u, 6000u, false };
+  inline constexpr model_mesh::Mesh body {
+    "ice_cream_truck", 0u, 54939u, 0u, 63912u, false
+  };
+  inline constexpr model_mesh::Mesh column {
+    "ice_cream_truck", 54939u, 16u, 63912u, 28u, false
+  };
+  inline constexpr model_mesh::Mesh glass {
+    "ice_cream_truck", 54955u, 95u, 63940u, 112u, false
+  };
+  inline constexpr model_mesh::Mesh roof_cone {
+    "ice_cream_truck", 55050u, 6116u, 64052u, 11808u, false
+  };
+  inline constexpr model_mesh::Mesh seats {
+    "ice_cream_truck", 61166u, 1106u, 75860u, 2152u, false
+  };
+  inline constexpr model_mesh::Mesh steering_wheel {
+    "ice_cream_truck", 62272u, 1158u, 78012u, 2300u, false
+  };
+  inline constexpr model_mesh::Mesh wheel {
+    "ice_cream_truck", 63430u, 6144u, 80312u, 6000u, false
+  };
 
   // Points in model space.
   inline const Vec3 cone_base (0.0f, 1.89f, -1.3f);

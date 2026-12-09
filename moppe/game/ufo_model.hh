@@ -8,8 +8,11 @@
 
 namespace moppe::game::ufo_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "ufo", 0u, 8148u, 0u, 14028u, false };
-  inline constexpr model_mesh::Mesh rim { "ufo", 8148u, 1152u, 14028u, 1536u, false };
+  inline constexpr model_mesh::Mesh body {
+    "ufo", 0u, 8148u, 0u, 14028u, false
+  };
+  inline constexpr model_mesh::Mesh rim { "ufo",  8148u, 1152u,
+                                          14028u, 1536u, false };
 
   // Points in model space.
   inline const Vec3 dome (0.0f, 2.19f, 0.0f);

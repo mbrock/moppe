@@ -217,9 +217,10 @@ namespace {
         lw.flood_only = analyze_standing_water (*lw.surface_only, sea_pt);
         const LakeCensus lakes = census_lakes (*lw.flood_only);
         lw.drainage_only = analyze_wet_drainage (*lw.flood_only, lakes);
-        lw.rivers_only = extract_river_network (
-          *lw.flood_only, lakes, *lw.drainage_only,
-          visible_river_minimum_area ());
+        lw.rivers_only = extract_river_network (*lw.flood_only,
+                                                lakes,
+                                                *lw.drainage_only,
+                                                visible_river_minimum_area ());
         std::cerr << "route-lab: loaded surface.arrows fallback " << surf_path
                   << "\n";
         return true;
@@ -260,8 +261,7 @@ namespace {
     std::vector<std::uint8_t> px;
 
     explicit Canvas (int s)
-        : size (s), px (static_cast<std::size_t> (s) * s * 3, 240) {
-    }
+        : size (s), px (static_cast<std::size_t> (s) * s * 3, 240) {}
 
     void blend (int x, int y, Rgb c, proportion_t alpha) {
       const proportion_t a =
@@ -287,14 +287,14 @@ namespace {
                pixels_t r,
                Rgb c,
                proportion_t alpha = 1.0f * proportion[one]) {
-      const int x0 =
-        static_cast<int> (std::floor (((cx - r) / u::px).numerical_value_in (one) - 1.0f));
-      const int x1 =
-        static_cast<int> (std::ceil (((cx + r) / u::px).numerical_value_in (one) + 1.0f));
-      const int y0 =
-        static_cast<int> (std::floor (((cy - r) / u::px).numerical_value_in (one) - 1.0f));
-      const int y1 =
-        static_cast<int> (std::ceil (((cy + r) / u::px).numerical_value_in (one) + 1.0f));
+      const int x0 = static_cast<int> (
+        std::floor (((cx - r) / u::px).numerical_value_in (one) - 1.0f));
+      const int x1 = static_cast<int> (
+        std::ceil (((cx + r) / u::px).numerical_value_in (one) + 1.0f));
+      const int y0 = static_cast<int> (
+        std::floor (((cy - r) / u::px).numerical_value_in (one) - 1.0f));
+      const int y1 = static_cast<int> (
+        std::ceil (((cy + r) / u::px).numerical_value_in (one) + 1.0f));
       for (int y = y0; y <= y1; ++y)
         for (int x = x0; x <= x1; ++x) {
           const pixels_t d =
@@ -302,9 +302,10 @@ namespace {
                        y + 0.5f - (cy / u::px).numerical_value_in (one)) *
             u::px;
           const proportion_t cov =
-            std::clamp (((r + 0.6f * u::px - d) / u::px).numerical_value_in (one),
-                        0.0f,
-                        1.0f) *
+            std::clamp (
+              ((r + 0.6f * u::px - d) / u::px).numerical_value_in (one),
+              0.0f,
+              1.0f) *
             proportion[one];
           if (cov > 0.0f * proportion[one])
             blend (x, y, c, quantity_cast<proportion> (alpha * cov));
@@ -326,34 +327,37 @@ namespace {
       const pixels_t pad = half_w + 1.2f * u::px;
       const int x0 = std::max (
         0,
-        static_cast<int> (
-          std::floor (((std::min (ax, bx) - pad) / u::px).numerical_value_in (one))));
+        static_cast<int> (std::floor (
+          ((std::min (ax, bx) - pad) / u::px).numerical_value_in (one))));
       const int x1 = std::min (
         size - 1,
-        static_cast<int> (
-          std::ceil (((std::max (ax, bx) + pad) / u::px).numerical_value_in (one))));
+        static_cast<int> (std::ceil (
+          ((std::max (ax, bx) + pad) / u::px).numerical_value_in (one))));
       const int y0 = std::max (
         0,
-        static_cast<int> (
-          std::floor (((std::min (ay, by) - pad) / u::px).numerical_value_in (one))));
+        static_cast<int> (std::floor (
+          ((std::min (ay, by) - pad) / u::px).numerical_value_in (one))));
       const int y1 = std::min (
         size - 1,
-        static_cast<int> (
-          std::ceil (((std::max (ay, by) + pad) / u::px).numerical_value_in (one))));
+        static_cast<int> (std::ceil (
+          ((std::max (ay, by) + pad) / u::px).numerical_value_in (one))));
       for (int y = y0; y <= y1; ++y) {
         const auto py = y + 0.5f - (ay / u::px).numerical_value_in (one);
         for (int x = x0; x <= x1; ++x) {
           const auto px_o = x + 0.5f - (ax / u::px).numerical_value_in (one);
           const blend_weight_t t =
-            (len2 > 1e-6f ? std::clamp ((px_o * dx_v + py * dy_v) / len2, 0.0f, 1.0f)
-                          : 0.0f) *
+            (len2 > 1e-6f
+               ? std::clamp ((px_o * dx_v + py * dy_v) / len2, 0.0f, 1.0f)
+               : 0.0f) *
             blend_weight[one];
           const auto tv = t.numerical_value_in (one);
-          const pixels_t d = cr::hypot (px_o - dx_v * tv, py - dy_v * tv) * u::px;
+          const pixels_t d =
+            cr::hypot (px_o - dx_v * tv, py - dy_v * tv) * u::px;
           const proportion_t cov =
-            std::clamp (((half_w + 0.65f * u::px - d) / u::px).numerical_value_in (one),
-                        0.0f,
-                        1.0f) *
+            std::clamp (
+              ((half_w + 0.65f * u::px - d) / u::px).numerical_value_in (one),
+              0.0f,
+              1.0f) *
             proportion[one];
           if (cov > 0.0f * proportion[one])
             blend (x, y, c, quantity_cast<proportion> (alpha * cov));
@@ -414,7 +418,8 @@ namespace {
 
     // 1. Hypsometric shaded relief + forest tint + water/rivers.
     parallel_for (
-      static_cast<std::size_t> (img_size), 16,
+      static_cast<std::size_t> (img_size),
+      16,
       [&] (std::size_t y0, std::size_t y1) {
         for (std::size_t py = y0; py < y1; ++py) {
           const meters_t wz = z_of (view_origin) + (py + 0.5f) * px_m;
@@ -433,9 +438,9 @@ namespace {
             const meters_t depth = depths[cell];
             const proportion_t rel_h =
               std::clamp (
-                static_cast<float> (
-                  quantity_cast<isq::height> (elev - surface_elevation_point (sea)) /
-                  relief),
+                static_cast<float> (quantity_cast<isq::height> (
+                                      elev - surface_elevation_point (sea)) /
+                                    relief),
                 0.0f,
                 1.0f) *
               proportion[one];
@@ -462,9 +467,8 @@ namespace {
             DisplayColor col (236.0f, 232.0f, 216.0f);
             if (depth > 1e-3f * u::m) {
               const proportion_t deep =
-                std::clamp (static_cast<float> (depth / (12.0f * u::m)),
-                            0.0f,
-                            1.0f) *
+                std::clamp (
+                  static_cast<float> (depth / (12.0f * u::m)), 0.0f, 1.0f) *
                 proportion[one];
               const auto dv = deep.numerical_value_in (one);
               col = DisplayColor (std::lerp (192.0f, 152.0f, dv),
@@ -473,9 +477,9 @@ namespace {
             } else if (drainage.contributing_area_at (cell) >= riv_thresh) {
               col = DisplayColor (128.0f, 176.0f, 208.0f);
             } else {
-              const auto fc =
-                cell < forest.size () ? forest[cell].numerical_value_in (one)
-                                      : 0.0f;
+              const auto fc = cell < forest.size ()
+                                ? forest[cell].numerical_value_in (one)
+                                : 0.0f;
               const auto rh = rel_h.numerical_value_in (one);
               if (rh < 0.45f) {
                 const auto t = rh / 0.45f;
@@ -507,7 +511,8 @@ namespace {
         }
       });
 
-    auto world_to_px = [&] (plan_position_t p, pixels_t& ox, pixels_t& oy) -> bool {
+    auto world_to_px =
+      [&] (plan_position_t p, pixels_t& ox, pixels_t& oy) -> bool {
       meters_t dx {}, dz {};
       if (regional) {
         const plan_displacement_t d = minimum_image (p - center, graph.period);
@@ -533,8 +538,12 @@ namespace {
 
     // 2. Draw ways from finest tier up to Highway so major arteries sit cleanly
     // over feeder trails and tracks.
-    auto draw_tier = [&] (WayTier tier, pixels_t case_w, Rgb case_c,
-                          pixels_t fill_w, Rgb fill_c, proportion_t alpha,
+    auto draw_tier = [&] (WayTier tier,
+                          pixels_t case_w,
+                          Rgb case_c,
+                          pixels_t fill_w,
+                          Rgb fill_c,
+                          proportion_t alpha,
                           bool dashed) {
       const pixels_t jump_lim = static_cast<float> (img_size) * 0.35f * u::px;
       for (const RouteWay& way : graph.ways) {
@@ -555,9 +564,8 @@ namespace {
             continue;
           const auto sc = scale.numerical_value_in (one);
           const bool draw_on =
-            !dashed ||
-            std::fmod ((accum_px / u::px).numerical_value_in (one), 10.0f * sc) <
-              6.0f * sc;
+            !dashed || std::fmod ((accum_px / u::px).numerical_value_in (one),
+                                  10.0f * sc) < 6.0f * sc;
           accum_px += seg_px;
           if (!draw_on)
             continue;
@@ -568,16 +576,41 @@ namespace {
       }
     };
 
-    draw_tier (WayTier::FaintPath, 0.0f * u::px, {}, 0.70f * u::px,
-               { 132, 96, 68 }, 0.78f * proportion[one], true);
-    draw_tier (WayTier::Trail, 0.0f * u::px, {}, 1.15f * u::px,
-               { 168, 62, 42 }, 0.90f * proportion[one], true);
-    draw_tier (WayTier::ForestTrack, 1.7f * u::px, { 92, 74, 52 },
-               0.95f * u::px, { 212, 186, 134 }, 0.92f * proportion[one], false);
-    draw_tier (WayTier::CountryRoad, 2.5f * u::px, { 68, 56, 44 },
-               1.55f * u::px, { 248, 232, 168 }, 0.96f * proportion[one], false);
-    draw_tier (WayTier::Highway, 3.8f * u::px, { 72, 32, 24 },
-               2.45f * u::px, { 238, 128, 54 }, 0.98f * proportion[one], false);
+    draw_tier (WayTier::FaintPath,
+               0.0f * u::px,
+               {},
+               0.70f * u::px,
+               { 132, 96, 68 },
+               0.78f * proportion[one],
+               true);
+    draw_tier (WayTier::Trail,
+               0.0f * u::px,
+               {},
+               1.15f * u::px,
+               { 168, 62, 42 },
+               0.90f * proportion[one],
+               true);
+    draw_tier (WayTier::ForestTrack,
+               1.7f * u::px,
+               { 92, 74, 52 },
+               0.95f * u::px,
+               { 212, 186, 134 },
+               0.92f * proportion[one],
+               false);
+    draw_tier (WayTier::CountryRoad,
+               2.5f * u::px,
+               { 68, 56, 44 },
+               1.55f * u::px,
+               { 248, 232, 168 },
+               0.96f * proportion[one],
+               false);
+    draw_tier (WayTier::Highway,
+               3.8f * u::px,
+               { 72, 32, 24 },
+               2.45f * u::px,
+               { 238, 128, 54 },
+               0.98f * proportion[one],
+               false);
 
     // 3. Draw convivial places + oriented vista rays.
     const auto sc = scale.numerical_value_in (one);
@@ -673,8 +706,8 @@ namespace {
                      0.75f * proportion[one]);
       }
 
-      canvas.disc (px_x, px_y, r + 1.3f * sc * u::px, rim,
-                   0.92f * proportion[one]);
+      canvas.disc (
+        px_x, px_y, r + 1.3f * sc * u::px, rim, 0.92f * proportion[one]);
       canvas.disc (px_x, px_y, r, fill, 0.96f * proportion[one]);
     }
 
@@ -683,8 +716,7 @@ namespace {
               << " map -> " << out_ppm << "\n";
   }
 
-  void write_json (const RouteGraph& graph,
-                   const std::filesystem::path& path) {
+  void write_json (const RouteGraph& graph, const std::filesystem::path& path) {
     if (path.has_parent_path ())
       std::filesystem::create_directories (path.parent_path ());
     std::ofstream out (path);
@@ -748,18 +780,18 @@ int main (int argc, char** argv) {
     const TerrainDomain& dom = surface.domain ();
     const RoadGround rg = world.road_ground ();
 
-    const RouteGraph graph = plan_route_graph (
-      dom,
-      spatial::get<surface_elevation> (surface),
-      world.flood (),
-      world.drainage (),
-      world.rivers (),
-      rg,
-      visible_river_minimum_area (),
-      world.home_base,
-      surface_elevation_point (world.sea_level),
-      world.seed ^ 0x5d1c0a7bU,
-      opt.route_opts);
+    const RouteGraph graph =
+      plan_route_graph (dom,
+                        spatial::get<surface_elevation> (surface),
+                        world.flood (),
+                        world.drainage (),
+                        world.rivers (),
+                        rg,
+                        visible_river_minimum_area (),
+                        world.home_base,
+                        surface_elevation_point (world.sea_level),
+                        world.seed ^ 0x5d1c0a7bU,
+                        opt.route_opts);
 
     const RouteGraphReport& rep = graph.report;
     std::cout << std::fixed << std::setprecision (2);
@@ -787,9 +819,9 @@ int main (int argc, char** argv) {
     std::cout << "\nWays by tier:\n";
     for (std::size_t t = 0; t < way_tier_count; ++t) {
       const auto tier = static_cast<WayTier> (t);
-      std::cout << "  " << std::setw (13) << std::left
-                << tier_spec (tier).name << ": " << std::setw (4) << std::right
-                << rep.ways_by_tier[t] << " ways, " << std::setw (8)
+      std::cout << "  " << std::setw (13) << std::left << tier_spec (tier).name
+                << ": " << std::setw (4) << std::right << rep.ways_by_tier[t]
+                << " ways, " << std::setw (8)
                 << (rep.length_by_tier[t].numerical_value_in (u::m) / 1000.0)
                 << " km\n";
     }

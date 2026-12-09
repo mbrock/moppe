@@ -8,21 +8,40 @@
 
 namespace moppe::game::nasa_shuttle_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh arm_lower { "nasa_shuttle", 0u, 408u, 0u, 396u, false };
-  inline constexpr model_mesh::Mesh arm_upper { "nasa_shuttle", 408u, 320u, 396u, 320u, false };
-  inline constexpr model_mesh::Mesh body { "nasa_shuttle", 728u, 55861u, 716u, 79548u, false };
-  inline constexpr model_mesh::Mesh door_l { "nasa_shuttle", 56589u, 3258u, 80264u, 5482u, false };
-  inline constexpr model_mesh::Mesh door_r { "nasa_shuttle", 59847u, 3258u, 85746u, 5482u, false };
-  inline constexpr model_mesh::Mesh elevon_l { "nasa_shuttle", 63105u, 1362u, 91228u, 2284u, false };
-  inline constexpr model_mesh::Mesh elevon_r { "nasa_shuttle", 64467u, 1362u, 93512u, 2284u, false };
-  inline constexpr model_mesh::Mesh main_door_l { "nasa_shuttle", 65829u, 110u, 95796u, 136u, false };
-  inline constexpr model_mesh::Mesh main_door_r { "nasa_shuttle", 65939u, 110u, 95932u, 136u, false };
-  inline constexpr model_mesh::Mesh main_gear { "nasa_shuttle", 66049u, 1328u, 96068u, 2164u, false };
-  inline constexpr model_mesh::Mesh nose_door_l { "nasa_shuttle", 67377u, 116u, 98232u, 140u, false };
-  inline constexpr model_mesh::Mesh nose_door_r { "nasa_shuttle", 67493u, 116u, 98372u, 140u, false };
-  inline constexpr model_mesh::Mesh nose_gear { "nasa_shuttle", 67609u, 1328u, 98512u, 2164u, false };
-  inline constexpr model_mesh::Mesh rudder_l { "nasa_shuttle", 68937u, 606u, 100676u, 948u, false };
-  inline constexpr model_mesh::Mesh rudder_r { "nasa_shuttle", 69543u, 606u, 101624u, 948u, false };
+  inline constexpr model_mesh::Mesh arm_lower { "nasa_shuttle", 0u,   408u, 0u,
+                                                396u,           false };
+  inline constexpr model_mesh::Mesh arm_upper { "nasa_shuttle", 408u, 320u,
+                                                396u,           320u, false };
+  inline constexpr model_mesh::Mesh body { "nasa_shuttle", 728u,   55861u,
+                                           716u,           79548u, false };
+  inline constexpr model_mesh::Mesh door_l { "nasa_shuttle", 56589u, 3258u,
+                                             80264u,         5482u,  false };
+  inline constexpr model_mesh::Mesh door_r { "nasa_shuttle", 59847u, 3258u,
+                                             85746u,         5482u,  false };
+  inline constexpr model_mesh::Mesh elevon_l { "nasa_shuttle", 63105u, 1362u,
+                                               91228u,         2284u,  false };
+  inline constexpr model_mesh::Mesh elevon_r { "nasa_shuttle", 64467u, 1362u,
+                                               93512u,         2284u,  false };
+  inline constexpr model_mesh::Mesh main_door_l {
+    "nasa_shuttle", 65829u, 110u, 95796u, 136u, false
+  };
+  inline constexpr model_mesh::Mesh main_door_r {
+    "nasa_shuttle", 65939u, 110u, 95932u, 136u, false
+  };
+  inline constexpr model_mesh::Mesh main_gear { "nasa_shuttle", 66049u, 1328u,
+                                                96068u,         2164u,  false };
+  inline constexpr model_mesh::Mesh nose_door_l {
+    "nasa_shuttle", 67377u, 116u, 98232u, 140u, false
+  };
+  inline constexpr model_mesh::Mesh nose_door_r {
+    "nasa_shuttle", 67493u, 116u, 98372u, 140u, false
+  };
+  inline constexpr model_mesh::Mesh nose_gear { "nasa_shuttle", 67609u, 1328u,
+                                                98512u,         2164u,  false };
+  inline constexpr model_mesh::Mesh rudder_l { "nasa_shuttle", 68937u, 606u,
+                                               100676u,        948u,   false };
+  inline constexpr model_mesh::Mesh rudder_r { "nasa_shuttle", 69543u, 606u,
+                                               101624u,        948u,   false };
 
   // Points in model space.
   inline const Vec3 bay_light_a (0.0f, 2.75f, -2.4f);

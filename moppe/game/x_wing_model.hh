@@ -8,11 +8,18 @@
 
 namespace moppe::game::x_wing_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh body { "x_wing", 0u, 9296u, 0u, 17192u, false };
-  inline constexpr model_mesh::Mesh foil_lower_left { "x_wing", 9296u, 6868u, 17192u, 12284u, false };
-  inline constexpr model_mesh::Mesh foil_lower_right { "x_wing", 16164u, 6868u, 29476u, 12284u, false };
-  inline constexpr model_mesh::Mesh foil_upper_left { "x_wing", 23032u, 6308u, 41760u, 11324u, false };
-  inline constexpr model_mesh::Mesh foil_upper_right { "x_wing", 29340u, 6308u, 53084u, 11324u, false };
+  inline constexpr model_mesh::Mesh body { "x_wing", 0u,     9296u,
+                                           0u,       17192u, false };
+  inline constexpr model_mesh::Mesh foil_lower_left { "x_wing", 9296u,  6868u,
+                                                      17192u,   12284u, false };
+  inline constexpr model_mesh::Mesh foil_lower_right {
+    "x_wing", 16164u, 6868u, 29476u, 12284u, false
+  };
+  inline constexpr model_mesh::Mesh foil_upper_left { "x_wing", 23032u, 6308u,
+                                                      41760u,   11324u, false };
+  inline constexpr model_mesh::Mesh foil_upper_right {
+    "x_wing", 29340u, 6308u, 53084u, 11324u, false
+  };
 
   // Points in model space.
   inline const Vec3 hinge_lower_left (0.76f, 0.98f, -1.05f);

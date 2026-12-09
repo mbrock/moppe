@@ -39,8 +39,8 @@ namespace {
           cr::hypot (dx.numerical_value_in (one), dz.numerical_value_in (one)) *
           u::m;
         // Broad island landmass surrounded by sea.
-        meters_t h =
-          38.0f * u::m + 95.0f * std::max (0.0f * u::m, 1.0f * u::m - r * 2.15f);
+        meters_t h = 38.0f * u::m +
+                     95.0f * std::max (0.0f * u::m, 1.0f * u::m - r * 2.15f);
         // Twin peaks separated by a central saddle pass along x = 0.5.
         const auto p1 = cr::hypot (u.numerical_value_in (one) - 0.36f,
                                    v.numerical_value_in (one) - 0.42f);
@@ -198,8 +198,8 @@ MOPPE_TEST (route_graph_road_surface_respects_all_five_way_tiers) {
     if (tiers[i] == WayTier::ForestTrack)
       MOPPE_CHECK (!s.paved);
     const SurfaceElevation field = surface_elevation_point (60.0f * u::m);
-    const SurfaceElevation g = surface.ground (plan_position (70.0f * u::m, z),
-                                               field);
+    const SurfaceElevation g =
+      surface.ground (plan_position (70.0f * u::m, z), field);
     if (tiers[i] == WayTier::Trail || tiers[i] == WayTier::FaintPath) {
       // Footpaths and faint paths leave the natural terrain height untouched.
       MOPPE_CHECK (g == field);

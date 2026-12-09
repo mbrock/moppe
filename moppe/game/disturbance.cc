@@ -83,12 +83,13 @@ namespace moppe::game {
     };
   }
 
-  map::DisturbanceMap plan_disturbance (const map::SurfaceGeometry& geometry,
-                                        const map::SurfaceReadings& readings,
-                                        const terrain::WaterSheets& water,
-                                        const terrain::RoadNetwork& roads,
-                                        std::uint32_t seed,
-                                        const terrain::RouteGraph* route_graph) {
+  map::DisturbanceMap
+  plan_disturbance (const map::SurfaceGeometry& geometry,
+                    const map::SurfaceReadings& readings,
+                    const terrain::WaterSheets& water,
+                    const terrain::RoadNetwork& roads,
+                    std::uint32_t seed,
+                    const terrain::RouteGraph* route_graph) {
     MOPPE_PROFILE_ZONE ("game::plan_disturbance");
     using spatial::get;
     const terrain::TerrainDomain& domain = geometry.domain ();

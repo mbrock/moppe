@@ -23,1621 +23,1633 @@
 namespace moppe::terrain {
   namespace {
     namespace rg {
-    constexpr float inf_f = std::numeric_limits<float>::infinity ();
-    constexpr meters_t k_unreachable = inf_f * u::m;
-    constexpr auto k_years = age[astronomy::Julian_year];
-    constexpr square_meters_t sq_km = 1.0e6f * u::m * u::m;
+      constexpr float inf_f = std::numeric_limits<float>::infinity ();
+      constexpr meters_t k_unreachable = inf_f * u::m;
+      constexpr auto k_years = age[astronomy::Julian_year];
+      constexpr square_meters_t sq_km = 1.0e6f * u::m * u::m;
 
-    using ForestCover = quantity<map::forest_cover[one], float>;
-    using MireCover = quantity<map::sphagnum_abundance[one], float>;
-    using PlanningScore = quantity<planning_score[one], float>;
-    constexpr MireCover impassable_mire = 0.5f * map::sphagnum_abundance[one];
-    const plan_direction_t k_zero_dir =
-      plan_unit_direction (Vec2 (0.0f, 0.0f));
-    const plan_direction_t k_east_dir =
-      plan_unit_direction (Vec2 (1.0f, 0.0f));
+      using ForestCover = quantity<map::forest_cover[one], float>;
+      using MireCover = quantity<map::sphagnum_abundance[one], float>;
+      using PlanningScore = quantity<planning_score[one], float>;
+      constexpr MireCover impassable_mire = 0.5f * map::sphagnum_abundance[one];
+      const plan_direction_t k_zero_dir =
+        plan_unit_direction (Vec2 (0.0f, 0.0f));
+      const plan_direction_t k_east_dir =
+        plan_unit_direction (Vec2 (1.0f, 0.0f));
 
-    constexpr std::array<TierSpec, way_tier_count> k_tier_specs = { {
-      { .tier = WayTier::Highway,
-        .name = "highway",
-        .half_width = 4.2f * u::m,
-        .shoulder = 1.25f * u::m,
-        .designed_grade = 0.03f * grade[one],
-        .maximum_grade = 0.06f * grade[one],
-        .min_turn_radius = 35.0f * u::m,
-        .persistence = 0.90f * proportion[one],
-        .bridge_area = 50000.0f * u::m * u::m },
-      { .tier = WayTier::CountryRoad,
-        .name = "country_road",
-        .half_width = 3.0f * u::m,
-        .shoulder = 0.75f * u::m,
-        .designed_grade = 0.05f * grade[one],
-        .maximum_grade = 0.10f * grade[one],
-        .min_turn_radius = 16.0f * u::m,
-        .persistence = 0.72f * proportion[one],
-        .bridge_area = 175000.0f * u::m * u::m },
-      { .tier = WayTier::ForestTrack,
-        .name = "forest_track",
-        .half_width = 1.8f * u::m,
-        .shoulder = 0.45f * u::m,
-        .designed_grade = 0.08f * grade[one],
-        .maximum_grade = 0.14f * grade[one],
-        .min_turn_radius = 10.0f * u::m,
-        .persistence = 0.55f * proportion[one],
-        .bridge_area = 350000.0f * u::m * u::m },
-      { .tier = WayTier::Trail,
-        .name = "trail",
-        .half_width = 0.85f * u::m,
-        .shoulder = 0.25f * u::m,
-        .designed_grade = 0.10f * grade[one],
-        .maximum_grade = 0.18f * grade[one],
-        .min_turn_radius = 4.0f * u::m,
-        .persistence = 0.42f * proportion[one],
-        .bridge_area = 600000.0f * u::m * u::m },
-      { .tier = WayTier::FaintPath,
-        .name = "faint_path",
-        .half_width = 0.45f * u::m,
-        .shoulder = 0.15f * u::m,
-        .designed_grade = 0.15f * grade[one],
-        .maximum_grade = 0.35f * grade[one],
-        .min_turn_radius = 1.5f * u::m,
-        .persistence = 0.15f * proportion[one],
-        .bridge_area = 1.0e9f * u::m * u::m },
-    } };
+      constexpr std::array<TierSpec, way_tier_count> k_tier_specs = { {
+        { .tier = WayTier::Highway,
+          .name = "highway",
+          .half_width = 4.2f * u::m,
+          .shoulder = 1.25f * u::m,
+          .designed_grade = 0.03f * grade[one],
+          .maximum_grade = 0.06f * grade[one],
+          .min_turn_radius = 35.0f * u::m,
+          .persistence = 0.90f * proportion[one],
+          .bridge_area = 50000.0f * u::m * u::m },
+        { .tier = WayTier::CountryRoad,
+          .name = "country_road",
+          .half_width = 3.0f * u::m,
+          .shoulder = 0.75f * u::m,
+          .designed_grade = 0.05f * grade[one],
+          .maximum_grade = 0.10f * grade[one],
+          .min_turn_radius = 16.0f * u::m,
+          .persistence = 0.72f * proportion[one],
+          .bridge_area = 175000.0f * u::m * u::m },
+        { .tier = WayTier::ForestTrack,
+          .name = "forest_track",
+          .half_width = 1.8f * u::m,
+          .shoulder = 0.45f * u::m,
+          .designed_grade = 0.08f * grade[one],
+          .maximum_grade = 0.14f * grade[one],
+          .min_turn_radius = 10.0f * u::m,
+          .persistence = 0.55f * proportion[one],
+          .bridge_area = 350000.0f * u::m * u::m },
+        { .tier = WayTier::Trail,
+          .name = "trail",
+          .half_width = 0.85f * u::m,
+          .shoulder = 0.25f * u::m,
+          .designed_grade = 0.10f * grade[one],
+          .maximum_grade = 0.18f * grade[one],
+          .min_turn_radius = 4.0f * u::m,
+          .persistence = 0.42f * proportion[one],
+          .bridge_area = 600000.0f * u::m * u::m },
+        { .tier = WayTier::FaintPath,
+          .name = "faint_path",
+          .half_width = 0.45f * u::m,
+          .shoulder = 0.15f * u::m,
+          .designed_grade = 0.15f * grade[one],
+          .maximum_grade = 0.35f * grade[one],
+          .min_turn_radius = 1.5f * u::m,
+          .persistence = 0.15f * proportion[one],
+          .bridge_area = 1.0e9f * u::m * u::m },
+      } };
 
-    constexpr std::array<const char*, place_kind_count> k_place_names = {
-      "harbor",     "village",   "crossroads", "lake_outlet",
-      "trailhead",  "pass",      "sanctuary",  "waterfall",
-      "beach",      "meadow",    "garden",     "fountain",
-      "campsite",   "summit",    "view_bench", "waypoint",
-    };
-
-    meters_t rise_m (SurfaceElevation a, SurfaceElevation b) {
-      return quantity_cast<isq::height> (abs (b - a));
-    }
-
-    meters_t above_m (SurfaceElevation level, SurfaceElevation base) {
-      return quantity_cast<isq::height> (level - base);
-    }
-
-    SurfaceElevation
-    lerp_elev (SurfaceElevation a, SurfaceElevation b, blend_weight_t t) {
-      return surface_elevation_point (
-        std::lerp (surface_elevation_value (a),
-                   surface_elevation_value (b),
-                   t.numerical_value_in (one)) *
-        u::m);
-    }
-
-    age_t whole_years (age_t value) {
-      return std::round (value.numerical_value_in (astronomy::Julian_year)) *
-             k_years;
-    }
-
-    proportion_t
-    hash_unit (std::uint32_t seed, std::uint32_t a, std::uint32_t b) {
-      std::uint32_t x = seed ^ (a * 0x9e3779b9U) ^ (b * 0x85ebca6bU);
-      for (int r = 0; r < 2; ++r) {
-        x ^= x >> 16;
-        x *= 0x7feb352dU;
-        x ^= x >> 15;
-        x *= 0x846ca68bU;
-        x ^= x >> 16;
-      }
-      return (static_cast<float> (x >> 8) / static_cast<float> (1u << 24)) *
-             proportion[one];
-    }
-
-    // Full-resolution source ground view (read-only).
-    struct SourceGround {
-      const TerrainDomain& domain;
-      std::span<const SurfaceElevation> heights;
-      const FloodField& flood;
-      const DrainageGraph& drainage;
-      const RoadGround& cover;
-      int w = 0;
-      int h = 0;
-      meters_t sx {};
-      meters_t sz {};
-      plan_extent_t period {};
-
-      std::size_t cell (int x, int z) const {
-        return static_cast<std::size_t> (wrap_index (z, h)) *
-                 static_cast<std::size_t> (w) +
-               static_cast<std::size_t> (wrap_index (x, w));
-      }
-
-      SurfaceElevation elevation_at (plan_position_t p) const {
-        const auto gx = static_cast<float> (x_of (p) / sx);
-        const auto gz = static_cast<float> (z_of (p) / sz);
-        const auto fx = std::floor (gx);
-        const auto fz = std::floor (gz);
-        const int x0 = wrap_index (static_cast<int> (fx), w);
-        const int x1 = x0 + 1 < w ? x0 + 1 : 0;
-        const int z0 = wrap_index (static_cast<int> (fz), h);
-        const int z1 = z0 + 1 < h ? z0 + 1 : 0;
-        const blend_weight_t tx = (gx - fx) * blend_weight[one];
-        const blend_weight_t tz = (gz - fz) * blend_weight[one];
-        const std::size_t r0 = static_cast<std::size_t> (z0) * w;
-        const std::size_t r1 = static_cast<std::size_t> (z1) * w;
-        return lerp_elev (lerp_elev (heights[r0 + x0], heights[r0 + x1], tx),
-                          lerp_elev (heights[r1 + x0], heights[r1 + x1], tx),
-                          tz);
-      }
-
-      meters_t water_depth_at (plan_position_t p) const {
-        const int x =
-          static_cast<int> (std::lround (static_cast<float> (x_of (p) / sx)));
-        const int z =
-          static_cast<int> (std::lround (static_cast<float> (z_of (p) / sz)));
-        return flood.water_depths ()[cell (x, z)];
-      }
-
-      slope_t slope_at (plan_position_t p) const {
-        const meters_t h_step = std::max (sx, sz);
-        const SurfaceElevation hx0 =
-          elevation_at (p - plan_displacement (h_step, 0.0f * u::m));
-        const SurfaceElevation hx1 =
-          elevation_at (p + plan_displacement (h_step, 0.0f * u::m));
-        const SurfaceElevation hz0 =
-          elevation_at (p - plan_displacement (0.0f * u::m, h_step));
-        const SurfaceElevation hz1 =
-          elevation_at (p + plan_displacement (0.0f * u::m, h_step));
-        const grade_t gx =
-          quantity_cast<grade> (above_m (hx1, hx0) / (2.0f * h_step));
-        const grade_t gz =
-          quantity_cast<grade> (above_m (hz1, hz0) / (2.0f * h_step));
-        return cr::hypot (gx.numerical_value_in (one),
-                          gz.numerical_value_in (one)) *
-               terrain_slope[one];
-      }
-    };
-
-    // 16-neighbor stencil (8 compass + 8 knight moves) for smooth grade holding
-    // on coarse lattices.
-    constexpr std::array<std::array<int, 2>, 16> k_steps16 { {
-      { 1, 0 },
-      { -1, 0 },
-      { 0, 1 },
-      { 0, -1 },
-      { 1, 1 },
-      { 1, -1 },
-      { -1, 1 },
-      { -1, -1 },
-      { 2, 1 },
-      { 2, -1 },
-      { -2, 1 },
-      { -2, -1 },
-      { 1, 2 },
-      { 1, -2 },
-      { -1, 2 },
-      { -1, -2 },
-    } };
-
-    // 8 compass directions in clockwise order for heading-aware mountain walker
-    // search (Hague & Gilks directional persistence).
-    constexpr std::array<std::array<int, 2>, 8> k_dirs8 { {
-      { 1, 0 },
-      { 1, 1 },
-      { 0, 1 },
-      { -1, 1 },
-      { -1, 0 },
-      { -1, -1 },
-      { 0, -1 },
-      { 1, -1 },
-    } };
-
-    struct MacroLattice {
-      enum Water : std::uint8_t { Dry = 0, Shallow = 1, Deep = 2, Sea = 3 };
-
-      int width = 0;
-      int height = 0;
-      meters_t sx {};
-      meters_t sz {};
-      plan_extent_t period {};
-
-      std::vector<SurfaceElevation> elevation;
-      std::vector<std::uint8_t> water;
-      std::vector<scale_factor_t> river;
-      std::vector<square_meters_t> catchment;
-      std::vector<slope_t> steepness;
-      // Plan/profile convexity (positive = spur/ridge, negative = couloir).
-      std::vector<meters_t> convexity;
-      // Unit downhill flow direction (for Half-Rule & Water's Veto).
-      std::vector<plan_direction_t> downhill;
-      std::vector<ForestCover> forest;
-      std::vector<MireCover> mire;
-      std::vector<SoilWetness> wetness;
-      // Watershed basin ID (from steepest descent on macro lattice).
-      std::vector<std::int32_t> watershed;
-      // Positive-control-point cost multiplier (0.72..1.0): routes gently bend
-      // toward meadows, waterfalls, beaches, and passes.
-      std::vector<scale_factor_t> convivial_mult;
-
-      std::size_t size () const {
-        return elevation.size ();
-      }
-
-      std::size_t node (int x, int y) const {
-        return static_cast<std::size_t> (wrap_index (y, height)) *
-                 static_cast<std::size_t> (width) +
-               static_cast<std::size_t> (wrap_index (x, width));
-      }
-
-      int x_of_node (std::size_t n) const {
-        return static_cast<int> (n % static_cast<std::size_t> (width));
-      }
-
-      int y_of_node (std::size_t n) const {
-        return static_cast<int> (n / static_cast<std::size_t> (width));
-      }
-
-      int delta (int from, int to, int per) const {
-        int d = to - from;
-        if (d > per / 2)
-          d -= per;
-        if (d < -per / 2)
-          d += per;
-        return d;
-      }
-
-      plan_position_t at (std::size_t n) const {
-        return plan_position (x_of_node (n) * sx, y_of_node (n) * sz);
-      }
-
-      std::size_t nearest_node (plan_position_t p) const {
-        const int x =
-          static_cast<int> (std::lround (static_cast<float> (x_of (p) / sx)));
-        const int y =
-          static_cast<int> (std::lround (static_cast<float> (z_of (p) / sz)));
-        return node (x, y);
-      }
-
-      meters_t distance (std::size_t a, std::size_t b) const {
-        return hypot (
-          plan_displacement (delta (x_of_node (a), x_of_node (b), width) * sx,
-                             delta (y_of_node (a), y_of_node (b), height) *
-                               sz));
-      }
-
-      bool dry (std::size_t n) const {
-        return water[n] == Dry && river[n] == 0.0f * scale_factor[one];
-      }
-    };
-
-    scale_factor_t world_scale (plan_extent_t period) {
-      const square_meters_t area = x_of (period) * z_of (period);
-      const scale_factor_t ratio =
-        static_cast<float> (area / (100.0f * sq_km)) * scale_factor[one];
-      return (ratio > 1.0f * scale_factor[one]
-                ? std::sqrt (ratio.numerical_value_in (one))
-                : 1.0f) *
-             scale_factor[one];
-    }
-
-    scale_factor_t spacing_scale (scale_factor_t scale) {
-      return std::sqrt (scale.numerical_value_in (one)) * scale_factor[one];
-    }
-
-    MacroLattice build_macro_lattice (const SourceGround& src,
-                                      square_meters_t river_area,
-                                      SurfaceElevation sea_level,
-                                      int max_side) {
-      constexpr meters_t target_spacing = 24.0f * u::m;
-      MacroLattice lat;
-      lat.width = std::clamp (
-        static_cast<int> (
-          std::round (static_cast<float> (x_of (src.period) / target_spacing))),
-        std::min (16, src.w),
-        std::min (src.w, std::max (32, max_side)));
-      lat.height = std::clamp (
-        static_cast<int> (
-          std::round (static_cast<float> (z_of (src.period) / target_spacing))),
-        std::min (16, src.h),
-        std::min (src.h, std::max (32, max_side)));
-      lat.sx = x_of (src.period) / static_cast<float> (lat.width);
-      lat.sz = z_of (src.period) / static_cast<float> (lat.height);
-      lat.period = src.period;
-
-      const std::size_t count =
-        static_cast<std::size_t> (lat.width) * lat.height;
-      lat.elevation.resize (count);
-      lat.water.resize (count);
-      lat.river.assign (count, 0.0f * scale_factor[one]);
-      lat.catchment.resize (count);
-      lat.steepness.resize (count);
-      lat.convexity.assign (count, 0.0f * u::m);
-      lat.downhill.assign (count, k_zero_dir);
-      lat.forest.assign (count, 0.0f * map::forest_cover[one]);
-      lat.mire.assign (count, 0.0f * map::sphagnum_abundance[one]);
-      lat.wetness.assign (count, 0.0f * soil_wetness[one]);
-      lat.watershed.assign (count, -1);
-      lat.convivial_mult.assign (count, 1.0f * scale_factor[one]);
-
-      // Sample source terrain and aggregate water & catchment across footprint.
-      parallel_for (
-        static_cast<std::size_t> (lat.height),
-        16,
-        [&] (std::size_t y0, std::size_t y1) {
-          for (std::size_t uy = y0; uy < y1; ++uy) {
-            const int y = static_cast<int> (uy);
-            const int cy0 = y * src.h / lat.height;
-            const int cy1 = std::max (cy0 + 1, (y + 1) * src.h / lat.height);
-            const std::size_t row = uy * static_cast<std::size_t> (lat.width);
-            for (int x = 0; x < lat.width; ++x) {
-              const std::size_t n = row + static_cast<std::size_t> (x);
-              const int cx0 = x * src.w / lat.width;
-              const int cx1 = std::max (cx0 + 1, (x + 1) * src.w / lat.width);
-              const std::size_t center =
-                static_cast<std::size_t> ((cy0 + cy1) / 2) * src.w +
-                static_cast<std::size_t> ((cx0 + cx1) / 2);
-              lat.elevation[n] = src.heights[center];
-
-              MacroLattice::Water wkind = MacroLattice::Dry;
-              square_meters_t max_catch = 0.0f * u::m * u::m;
-              for (int cy = cy0; cy < cy1; ++cy) {
-                const std::size_t srow = static_cast<std::size_t> (cy) * src.w;
-                for (int cx = cx0; cx < cx1; ++cx) {
-                  const std::size_t sc = srow + static_cast<std::size_t> (cx);
-                  max_catch =
-                    std::max (max_catch, src.drainage.contributing_area_at (sc));
-                  const StandingWaterDepth d = src.flood.water_depths ()[sc];
-                  if (d <= 1e-3f * u::m)
-                    continue;
-                  const MacroLattice::Water k =
-                    src.flood.water_levels ()[sc] < sea_level + 0.35f * u::m
-                      ? MacroLattice::Sea
-                    : d > 0.5f * u::m ? MacroLattice::Deep
-                                      : MacroLattice::Shallow;
-                  if (k > wkind)
-                    wkind = k;
-                }
-              }
-              lat.water[n] = wkind;
-              lat.catchment[n] = max_catch;
-              auto read_cov = [center]<typename T> (std::span<const T> sp) {
-                return center < sp.size ()
-                         ? std::clamp (
-                             sp[center], 0.0f * T::reference, 1.0f * T::reference)
-                         : 0.0f * T::reference;
-              };
-              lat.forest[n] = read_cov (src.cover.forest_cover);
-              lat.mire[n] = read_cov (src.cover.mire);
-              lat.wetness[n] = read_cov (src.cover.wetness);
-            }
-          }
-        });
-
-      // Mark and 1-cell dilate rivers so no step leaps a river unpriced.
-      std::vector<scale_factor_t> marked (count, 0.0f * scale_factor[one]);
-      for (std::size_t n = 0; n < count; ++n) {
-        if (lat.water[n] == MacroLattice::Dry && lat.catchment[n] >= river_area) {
-          marked[n] =
-            (1.0f +
-             0.5f * cr::log2 (static_cast<float> (lat.catchment[n] /
-                                                  river_area))) *
-            scale_factor[one];
-        }
-      }
-      parallel_for (
-        static_cast<std::size_t> (lat.height),
-        16,
-        [&] (std::size_t y0, std::size_t y1) {
-          for (std::size_t uy = y0; uy < y1; ++uy) {
-            const int y = static_cast<int> (uy);
-            const std::size_t row = uy * static_cast<std::size_t> (lat.width);
-            for (int x = 0; x < lat.width; ++x) {
-              scale_factor_t best = 0.0f * scale_factor[one];
-              for (int dy = -1; dy <= 1; ++dy)
-                for (int dx = -1; dx <= 1; ++dx)
-                  best = std::max (best, marked[lat.node (x + dx, y + dy)]);
-              lat.river[row + static_cast<std::size_t> (x)] = best;
-            }
-          }
-        });
-
-      // Compute steepness, convexity (spurs vs couloirs), and downhill unit
-      // vector.
-      const meters_t diag = hypot (plan_displacement (lat.sx, lat.sz));
-      parallel_for (
-        static_cast<std::size_t> (lat.height),
-        16,
-        [&] (std::size_t y0, std::size_t y1) {
-          for (std::size_t uy = y0; uy < y1; ++uy) {
-            const int y = static_cast<int> (uy);
-            const std::size_t row = uy * static_cast<std::size_t> (lat.width);
-            for (int x = 0; x < lat.width; ++x) {
-              const std::size_t n = row + static_cast<std::size_t> (x);
-              const SurfaceElevation h0 = lat.elevation[n];
-              slope_t steepest = 0.0f * terrain_slope[one];
-              grade_t best_drop = 0.0f * grade[one];
-              plan_direction_t down = k_zero_dir;
-              for (int dy = -1; dy <= 1; ++dy)
-                for (int dx = -1; dx <= 1; ++dx) {
-                  if (dx == 0 && dy == 0)
-                    continue;
-                  const std::size_t o = lat.node (x + dx, y + dy);
-                  const meters_t run =
-                    dx == 0 ? lat.sz : (dy == 0 ? lat.sx : diag);
-                  if (lat.water[o] == MacroLattice::Dry) {
-                    steepest =
-                      std::max (steepest,
-                                quantity_cast<terrain_slope> (
-                                  rise_m (h0, lat.elevation[o]) / run));
-                  }
-                  const grade_t drop =
-                    quantity_cast<grade> (above_m (h0, lat.elevation[o]) / run);
-                  if (drop > best_drop) {
-                    best_drop = drop;
-                    const auto len = cr::hypot (static_cast<float> (dx),
-                                                static_cast<float> (dy));
-                    down = plan_unit_direction (Vec2 (dx / len, dy / len));
-                  }
-                }
-              lat.steepness[n] = steepest;
-              lat.downhill[n] = down;
-
-              const SurfaceElevation avg4 = surface_elevation_point (
-                0.25f *
-                (surface_elevation_value (lat.elevation[lat.node (x + 1, y)]) +
-                 surface_elevation_value (lat.elevation[lat.node (x - 1, y)]) +
-                 surface_elevation_value (lat.elevation[lat.node (x, y + 1)]) +
-                 surface_elevation_value (lat.elevation[lat.node (x, y - 1)])) *
-                u::m);
-              lat.convexity[n] = above_m (h0, avg4);
-            }
-          }
-        });
-
-      // Compute watershed basin IDs by steepest descent into sea/lakes/sinks.
-      std::vector<std::int32_t> receiver (count, -1);
-      for (int y = 0; y < lat.height; ++y) {
-        for (int x = 0; x < lat.width; ++x) {
-          const std::size_t n = lat.node (x, y);
-          if (lat.water[n] != MacroLattice::Dry)
-            continue;
-          const SurfaceElevation h0 = lat.elevation[n];
-          grade_t best_slope = 0.0f * grade[one];
-          std::int32_t rec = -1;
-          for (int dy = -1; dy <= 1; ++dy)
-            for (int dx = -1; dx <= 1; ++dx) {
-              if (dx == 0 && dy == 0)
-                continue;
-              const std::size_t o = lat.node (x + dx, y + dy);
-              const meters_t run =
-                dx == 0 ? lat.sz : (dy == 0 ? lat.sx : diag);
-              const grade_t drop =
-                quantity_cast<grade> (above_m (h0, lat.elevation[o]) / run);
-              if (drop > best_slope) {
-                best_slope = drop;
-                rec = static_cast<std::int32_t> (o);
-              }
-            }
-          receiver[n] = rec;
-        }
-      }
-      // Label each dry node by its terminal sink/outlet basin (grouped onto
-      // a coarse 8x8 block ID at the outlet so coastal mouths form coherent
-      // watershed regions).
-      std::vector<std::int32_t> trail_stack;
-      for (std::size_t n = 0; n < count; ++n) {
-        if (lat.water[n] != MacroLattice::Dry || lat.watershed[n] >= 0)
-          continue;
-        trail_stack.clear ();
-        std::size_t cur = n;
-        std::int32_t label = -1;
-        while (true) {
-          if (lat.watershed[cur] >= 0) {
-            label = lat.watershed[cur];
-            break;
-          }
-          trail_stack.push_back (static_cast<std::int32_t> (cur));
-          const std::int32_t next = receiver[cur];
-          if (next < 0 || lat.water[static_cast<std::size_t> (next)] !=
-                            MacroLattice::Dry) {
-            const int bx = lat.x_of_node (cur) / 16;
-            const int by = lat.y_of_node (cur) / 16;
-            label = by * ((lat.width + 15) / 16) + bx;
-            break;
-          }
-          cur = static_cast<std::size_t> (next);
-          if (trail_stack.size () > 8192) {
-            label = static_cast<std::int32_t> (cur);
-            break;
-          }
-        }
-        for (const std::int32_t idx : trail_stack)
-          lat.watershed[static_cast<std::size_t> (idx)] = label;
-      }
-
-      return lat;
-    }
-
-    // Viewshed regard + best vista ray direction (used for Sanctuaries,
-    // Summits, and oriented ViewBenches).
-    struct VistaReading {
-      scale_factor_t regard = 0.0f * scale_factor[one];
-      plan_direction_t best_dir = k_east_dir;
-      bool has_vista = false;
-    };
-
-    struct VistaTable {
-      static constexpr int rays = 36;
-      struct Sample {
-        int dx = 0;
-        int dy = 0;
-        meters_t d = 0.0f * u::m;
-        meters_t weight = 0.0f * u::m;
-      };
-      std::array<plan_direction_t, rays> dirs;
-      std::array<std::vector<Sample>, rays> samples;
-
-      explicit VistaTable (const MacroLattice& lat, meters_t reach) {
-        const meters_t step = std::max (lat.sx, 45.0f * u::m);
-        for (int r = 0; r < rays; ++r) {
-          const radians_t ang =
-            (2.0f * std::numbers::pi_v<float> * static_cast<float> (r) / rays) *
-            si::radian;
-          const auto ux = cr::cos (ang.numerical_value_in (si::radian));
-          const auto uy = cr::sin (ang.numerical_value_in (si::radian));
-          dirs[r] = plan_unit_direction (Vec2 (ux, uy));
-          for (meters_t d = step * 1.5f; d < reach; d += step) {
-            const int dx =
-              static_cast<int> (std::lround (ux * static_cast<float> (d / lat.sx)));
-            const int dy =
-              static_cast<int> (std::lround (uy * static_cast<float> (d / lat.sz)));
-            const meters_t w = d * (1.0f - static_cast<float> (d / reach));
-            samples[r].push_back ({ dx, dy, d, w });
-          }
-        }
-      }
-    };
-
-    VistaReading evaluate_vista (const MacroLattice& lat,
-                                 const VistaTable& table,
-                                 std::size_t site,
-                                 bool reward_water = true) {
-      const int sx = lat.x_of_node (site);
-      const int sy = lat.y_of_node (site);
-      const SurfaceElevation eye = lat.elevation[site] + 2.5f * u::m;
-      const SurfaceElevation low_ground = eye - 18.0f * u::m;
-      meters_t total = 0.0f * u::m;
-      std::array<meters_t, VistaTable::rays> ray_scores {};
-      for (int r = 0; r < VistaTable::rays; ++r) {
-        grade_t horizon = -inf_f * grade[one];
-        meters_t rscore = 0.0f * u::m;
-        for (const VistaTable::Sample& s : table.samples[r]) {
-          const std::size_t n = lat.node (sx + s.dx, sy + s.dy);
-          const SurfaceElevation g = lat.elevation[n];
-          const meters_t dist = std::max (s.d, 1.0f * u::m);
-          const grade_t ang_target =
-            quantity_cast<grade> (above_m (g + 1.5f * u::m, eye) / dist);
-          const grade_t ang_block =
-            quantity_cast<grade> (above_m (g, eye) / dist);
-          if (ang_target >= horizon) {
-            if (lat.water[n] != MacroLattice::Dry && reward_water) {
-              rscore += s.weight * 1.35f;
-            } else if (lat.water[n] == MacroLattice::Dry && g < low_ground) {
-              const scale_factor_t gentle =
-                (lat.steepness[n] < 0.12f * terrain_slope[one] ? 1.0f : 0.45f) *
-                scale_factor[one];
-              rscore += s.weight * gentle.numerical_value_in (one);
-            }
-          }
-          horizon = std::max (horizon, ang_block);
-        }
-        ray_scores[r] = rscore;
-        total += rscore;
-      }
-      // Smooth ray scores with a 3-ray window to find the strongest panoramic
-      // sector for orienting benches and overlooks.
-      int best_ray = 0;
-      meters_t best_sector = -1.0f * u::m;
-      for (int r = 0; r < VistaTable::rays; ++r) {
-        const meters_t sec =
-          ray_scores[(r + VistaTable::rays - 1) % VistaTable::rays] * 0.5f +
-          ray_scores[r] + ray_scores[(r + 1) % VistaTable::rays] * 0.5f;
-        if (sec > best_sector) {
-          best_sector = sec;
-          best_ray = r;
-        }
-      }
-      VistaReading out;
-      out.regard =
-        static_cast<float> (total / (1.0e6f * u::m)) * scale_factor[one];
-      out.best_dir = table.dirs[best_ray];
-      out.has_vista = best_sector > 0.0f * u::m;
-      return out;
-    }
-
-    bool line_of_sight (const MacroLattice& lat,
-                        std::size_t a,
-                        meters_t eye_a,
-                        std::size_t b,
-                        meters_t eye_b) {
-      const int dx_i =
-        lat.delta (lat.x_of_node (a), lat.x_of_node (b), lat.width);
-      const int dy_i =
-        lat.delta (lat.y_of_node (a), lat.y_of_node (b), lat.height);
-      const int steps = std::max (1, std::max (std::abs (dx_i), std::abs (dy_i)));
-      const SurfaceElevation ha = lat.elevation[a] + eye_a;
-      const SurfaceElevation hb = lat.elevation[b] + eye_b;
-      for (int i = 1; i < steps; ++i) {
-        const blend_weight_t t =
-          (static_cast<float> (i) / static_cast<float> (steps)) *
-          blend_weight[one];
-        const auto tv = t.numerical_value_in (one);
-        const std::size_t n =
-          lat.node (lat.x_of_node (a) + static_cast<int> (std::lround (dx_i * tv)),
-                    lat.y_of_node (a) +
-                      static_cast<int> (std::lround (dy_i * tv)));
-        if (lat.elevation[n] > lerp_elev (ha, hb, t) + 0.6f * u::m)
-          return false;
-      }
-      return true;
-    }
-
-    // Stamp a smooth positive-control-point cost discount around convivial
-    // centers so macro roads and trails naturally bend toward meadows,
-    // beaches, waterfalls, and passes.
-    void stamp_convivial_pull (MacroLattice& lat,
-                               const std::vector<RoutePlace>& places,
-                               proportion_t pull_strength,
-                               meters_t base_radius) {
-      if (pull_strength <= 1e-4f * proportion[one])
-        return;
-      for (const RoutePlace& p : places) {
-        if (p.kind == PlaceKind::Sanctuary || p.kind == PlaceKind::Summit)
-          continue;
-        const meters_t radius =
-          p.kind == PlaceKind::Pass ? base_radius * 1.35f : base_radius;
-        const int rx =
-          static_cast<int> (std::ceil (static_cast<float> (radius / lat.sx)));
-        const int ry =
-          static_cast<int> (std::ceil (static_cast<float> (radius / lat.sz)));
-        const std::size_t cn = lat.nearest_node (p.at);
-        const int cx = lat.x_of_node (cn);
-        const int cy = lat.y_of_node (cn);
-        const proportion_t amp =
-          std::clamp (pull_strength.numerical_value_in (one) *
-                        (0.22f + 0.08f * p.attraction.numerical_value_in (one)),
-                      0.0f,
-                      0.32f) *
-          proportion[one];
-        for (int dy = -ry; dy <= ry; ++dy) {
-          for (int dx = -rx; dx <= rx; ++dx) {
-            const meters_t d =
-              hypot (plan_displacement (dx * lat.sx, dy * lat.sz));
-            if (d >= radius)
-              continue;
-            const auto u = 1.0f - static_cast<float> (d / radius);
-            const blend_weight_t smooth =
-              (u * u * (3.0f - 2.0f * u)) * blend_weight[one];
-            const scale_factor_t mult =
-              (1.0f - amp.numerical_value_in (one) *
-                        smooth.numerical_value_in (one)) *
-              scale_factor[one];
-            const std::size_t n = lat.node (cx + dx, cy + dy);
-            lat.convivial_mult[n] = std::min (lat.convivial_mult[n], mult);
-          }
-        }
-      }
-    }
-
-    // 4-ary min-heap for fast A* and Dijkstra.
-    template <typename Key>
-    struct QuadHeap {
-      std::vector<Key> data;
-      bool empty () const {
-        return data.empty ();
-      }
-      void clear () {
-        data.clear ();
-      }
-      void push (Key item) {
-        std::size_t i = data.size ();
-        data.push_back (item);
-        while (i > 0) {
-          const std::size_t p = (i - 1) >> 2;
-          if (!(item < data[p]))
-            break;
-          data[i] = data[p];
-          i = p;
-        }
-        data[i] = item;
-      }
-      Key pop () {
-        const Key top = data[0];
-        const Key last = data.back ();
-        data.pop_back ();
-        const std::size_t n = data.size ();
-        if (n > 0) {
-          std::size_t i = 0;
-          for (;;) {
-            const std::size_t f = (i << 2) + 1;
-            if (f >= n)
-              break;
-            std::size_t best = f;
-            const std::size_t e = std::min (f + 4, n);
-            for (std::size_t c = f + 1; c < e; ++c)
-              if (data[c] < data[best])
-                best = c;
-            if (!(data[best] < last))
-              break;
-            data[i] = data[best];
-            i = best;
-          }
-          data[i] = last;
-        }
-        return top;
-      }
-    };
-
-    // Road step cost on the macro lattice (Galin et al. + convivial pull).
-    meters_t road_step_cost (const MacroLattice& lat,
-                             std::size_t a,
-                             std::size_t b,
-                             meters_t run,
-                             bool allow_steep = false) {
-      if (lat.water[a] >= MacroLattice::Deep ||
-          lat.water[b] >= MacroLattice::Deep)
-        return k_unreachable;
-      if (lat.mire[b] > impassable_mire)
-        return k_unreachable;
-      const grade_t g = quantity_cast<grade> (
-        rise_m (lat.elevation[a], lat.elevation[b]) /
-        std::max (run, 1e-3f * u::m));
-      const grade_t max_g = (allow_steep ? 0.22f : 0.16f) * grade[one];
-      if (g > max_g)
-        return k_unreachable;
-      const auto steep = static_cast<float> (g / (0.055f * grade[one]));
-      meters_t cost = run * (1.0f + steep * steep);
-      if (lat.water[b] == MacroLattice::Shallow)
-        cost *= 45.0f;
-      cost += run * 11.0f * lat.river[b].numerical_value_in (one);
-      cost += run * (1.3f * lat.forest[b].numerical_value_in (one) +
-                     5.5f * lat.mire[b].numerical_value_in (one) +
-                     0.9f * lat.wetness[b].numerical_value_in (one));
-      cost *= lat.convivial_mult[b].numerical_value_in (one);
-      return cost;
-    }
-
-    struct AStarScratch {
-      std::vector<meters_t> g;
-      std::vector<std::uint32_t> parent;
-      std::vector<std::uint32_t> touched;
-      struct Entry {
-        meters_t f;
-        meters_t g;
-        std::uint32_t node;
-        bool operator< (const Entry& o) const {
-          if (f != o.f)
-            return f < o.f;
-          if (g != o.g)
-            return g < o.g;
-          return node < o.node;
-        }
-      };
-      QuadHeap<Entry> open;
-
-      explicit AStarScratch (std::size_t n)
-          : g (n, k_unreachable), parent (n, 0) {
-        open.data.reserve (std::min<std::size_t> (n, 32768));
-      }
-
-      void reset () {
-        for (const std::uint32_t idx : touched)
-          g[idx] = k_unreachable;
-        touched.clear ();
-        open.clear ();
-      }
-    };
-
-    // Bounded torus A* between two macro lattice nodes for vehicle corridors.
-    std::pair<std::vector<std::size_t>, meters_t>
-    route_macro_corridor (AStarScratch& scratch,
-                          const MacroLattice& lat,
-                          std::size_t start,
-                          std::size_t goal,
-                          meters_t max_cost_budget) {
-      scratch.reset ();
-      const int w = lat.width;
-      const int h = lat.height;
-      const int gx = lat.x_of_node (goal);
-      const int gy = lat.y_of_node (goal);
-
-      std::array<meters_t, 16> runs {};
-      for (std::size_t k = 0; k < 16; ++k)
-        runs[k] = hypot (
-          plan_displacement (k_steps16[k][0] * lat.sx, k_steps16[k][1] * lat.sz));
-
-      auto heur = [&] (int x, int y) -> meters_t {
-        return 0.68f * hypot (plan_displacement (lat.delta (x, gx, w) * lat.sx,
-                                                 lat.delta (y, gy, h) * lat.sz));
+      constexpr std::array<const char*, place_kind_count> k_place_names = {
+        "harbor",    "village", "crossroads", "lake_outlet",
+        "trailhead", "pass",    "sanctuary",  "waterfall",
+        "beach",     "meadow",  "garden",     "fountain",
+        "campsite",  "summit",  "view_bench", "waypoint",
       };
 
-      scratch.g[start] = 0.0f * u::m;
-      scratch.parent[start] = static_cast<std::uint32_t> (start);
-      scratch.touched.push_back (static_cast<std::uint32_t> (start));
-      scratch.open.push ({ heur (lat.x_of_node (start), lat.y_of_node (start)),
-                           0.0f * u::m,
-                           static_cast<std::uint32_t> (start) });
-
-      while (!scratch.open.empty ()) {
-        const auto [f, cur_g, u] = scratch.open.pop ();
-        if (cur_g > scratch.g[u])
-          continue;
-        if (f > max_cost_budget)
-          break;
-        if (u == goal) {
-          std::vector<std::size_t> path;
-          std::size_t c = goal;
-          path.push_back (c);
-          while (scratch.parent[c] != c) {
-            c = scratch.parent[c];
-            path.push_back (c);
-          }
-          std::ranges::reverse (path);
-          return { std::move (path), cur_g };
-        }
-        const int ux = static_cast<int> (u % static_cast<std::size_t> (w));
-        const int uy = static_cast<int> (u / static_cast<std::size_t> (w));
-        for (std::size_t k = 0; k < 16; ++k) {
-          const int dx = k_steps16[k][0];
-          const int dy = k_steps16[k][1];
-          const std::size_t v = lat.node (ux + dx, uy + dy);
-          const meters_t step = road_step_cost (lat, u, v, runs[k]);
-          if (!(step < k_unreachable))
-            continue;
-          // Knight moves must not jump across water/mire corners.
-          if (std::abs (dx) == 2 || std::abs (dy) == 2) {
-            const int mx = std::abs (dx) == 2 ? dx / 2 : 0;
-            const int my = std::abs (dy) == 2 ? dy / 2 : 0;
-            const std::size_t m1 = lat.node (ux + mx, uy + my);
-            const std::size_t m2 =
-              lat.node (ux + (mx ? mx : dx), uy + (my ? my : dy));
-            if (lat.water[m1] >= MacroLattice::Deep ||
-                lat.water[m2] >= MacroLattice::Deep ||
-                lat.mire[m1] > impassable_mire ||
-                lat.mire[m2] > impassable_mire)
-              continue;
-          }
-          const meters_t ng = cur_g + step;
-          if (ng < scratch.g[v]) {
-            if (!(scratch.g[v] < k_unreachable))
-              scratch.touched.push_back (static_cast<std::uint32_t> (v));
-            scratch.g[v] = ng;
-            scratch.parent[v] = u;
-            const int vx = static_cast<int> (v % static_cast<std::size_t> (w));
-            const int vy = static_cast<int> (v / static_cast<std::size_t> (w));
-            scratch.open.push (
-              { ng + heur (vx, vy), ng, static_cast<std::uint32_t> (v) });
-          }
-        }
+      meters_t rise_m (SurfaceElevation a, SurfaceElevation b) {
+        return quantity_cast<isq::height> (abs (b - a));
       }
-      return { {}, k_unreachable };
-    }
 
-    // Continental periodic loop around axis (0 = X, 1 = Z) through `source`.
-    std::pair<std::vector<std::size_t>, meters_t>
-    route_continental_loop (const MacroLattice& lat,
-                            std::size_t source,
-                            int axis) {
-      const std::size_t N = lat.size ();
-      const int w = lat.width;
-      const int h = lat.height;
-      const int per = axis == 0 ? w : h;
-      const int sx_i = lat.x_of_node (source);
-      const int sy_i = lat.y_of_node (source);
-      std::array<meters_t, 16> runs {};
-      for (std::size_t k = 0; k < 16; ++k)
-        runs[k] = hypot (
-          plan_displacement (k_steps16[k][0] * lat.sx, k_steps16[k][1] * lat.sz));
+      meters_t above_m (SurfaceElevation level, SurfaceElevation base) {
+        return quantity_cast<isq::height> (level - base);
+      }
 
-      auto heur = [&] (int x, int y, std::size_t lap) -> meters_t {
-        const meters_t dx_t = std::abs (lat.delta (x, sx_i, w)) * lat.sx;
-        const meters_t dy_t = std::abs (lat.delta (y, sy_i, h)) * lat.sz;
-        if (lap == 1)
-          return 0.68f * hypot (plan_displacement (dx_t, dy_t));
-        if (axis == 0) {
-          const meters_t dx_need =
-            std::min (x + (w - sx_i), (w - x) + sx_i) * lat.sx;
-          return 0.68f * hypot (plan_displacement (dx_need, dy_t));
+      SurfaceElevation
+      lerp_elev (SurfaceElevation a, SurfaceElevation b, blend_weight_t t) {
+        return surface_elevation_point (std::lerp (surface_elevation_value (a),
+                                                   surface_elevation_value (b),
+                                                   t.numerical_value_in (one)) *
+                                        u::m);
+      }
+
+      age_t whole_years (age_t value) {
+        return std::round (value.numerical_value_in (astronomy::Julian_year)) *
+               k_years;
+      }
+
+      proportion_t
+      hash_unit (std::uint32_t seed, std::uint32_t a, std::uint32_t b) {
+        std::uint32_t x = seed ^ (a * 0x9e3779b9U) ^ (b * 0x85ebca6bU);
+        for (int r = 0; r < 2; ++r) {
+          x ^= x >> 16;
+          x *= 0x7feb352dU;
+          x ^= x >> 15;
+          x *= 0x846ca68bU;
+          x ^= x >> 16;
         }
-        const meters_t dy_need =
-          std::min (y + (h - sy_i), (h - y) + sy_i) * lat.sz;
-        return 0.68f * hypot (plan_displacement (dx_t, dy_need));
-      };
+        return (static_cast<float> (x >> 8) / static_cast<float> (1u << 24)) *
+               proportion[one];
+      }
 
-      std::vector<meters_t> g (2 * N, k_unreachable);
-      std::vector<std::uint32_t> parent (2 * N, 0);
-      struct Entry {
-        meters_t f;
-        meters_t g;
-        std::uint32_t lifted;
-        bool operator< (const Entry& o) const {
-          if (f != o.f)
-            return f < o.f;
-          if (g != o.g)
-            return g < o.g;
-          return lifted < o.lifted;
+      // Full-resolution source ground view (read-only).
+      struct SourceGround {
+        const TerrainDomain& domain;
+        std::span<const SurfaceElevation> heights;
+        const FloodField& flood;
+        const DrainageGraph& drainage;
+        const RoadGround& cover;
+        int w = 0;
+        int h = 0;
+        meters_t sx {};
+        meters_t sz {};
+        plan_extent_t period {};
+
+        std::size_t cell (int x, int z) const {
+          return static_cast<std::size_t> (wrap_index (z, h)) *
+                   static_cast<std::size_t> (w) +
+                 static_cast<std::size_t> (wrap_index (x, w));
+        }
+
+        SurfaceElevation elevation_at (plan_position_t p) const {
+          const auto gx = static_cast<float> (x_of (p) / sx);
+          const auto gz = static_cast<float> (z_of (p) / sz);
+          const auto fx = std::floor (gx);
+          const auto fz = std::floor (gz);
+          const int x0 = wrap_index (static_cast<int> (fx), w);
+          const int x1 = x0 + 1 < w ? x0 + 1 : 0;
+          const int z0 = wrap_index (static_cast<int> (fz), h);
+          const int z1 = z0 + 1 < h ? z0 + 1 : 0;
+          const blend_weight_t tx = (gx - fx) * blend_weight[one];
+          const blend_weight_t tz = (gz - fz) * blend_weight[one];
+          const std::size_t r0 = static_cast<std::size_t> (z0) * w;
+          const std::size_t r1 = static_cast<std::size_t> (z1) * w;
+          return lerp_elev (lerp_elev (heights[r0 + x0], heights[r0 + x1], tx),
+                            lerp_elev (heights[r1 + x0], heights[r1 + x1], tx),
+                            tz);
+        }
+
+        meters_t water_depth_at (plan_position_t p) const {
+          const int x =
+            static_cast<int> (std::lround (static_cast<float> (x_of (p) / sx)));
+          const int z =
+            static_cast<int> (std::lround (static_cast<float> (z_of (p) / sz)));
+          return flood.water_depths ()[cell (x, z)];
+        }
+
+        slope_t slope_at (plan_position_t p) const {
+          const meters_t h_step = std::max (sx, sz);
+          const SurfaceElevation hx0 =
+            elevation_at (p - plan_displacement (h_step, 0.0f * u::m));
+          const SurfaceElevation hx1 =
+            elevation_at (p + plan_displacement (h_step, 0.0f * u::m));
+          const SurfaceElevation hz0 =
+            elevation_at (p - plan_displacement (0.0f * u::m, h_step));
+          const SurfaceElevation hz1 =
+            elevation_at (p + plan_displacement (0.0f * u::m, h_step));
+          const grade_t gx =
+            quantity_cast<grade> (above_m (hx1, hx0) / (2.0f * h_step));
+          const grade_t gz =
+            quantity_cast<grade> (above_m (hz1, hz0) / (2.0f * h_step));
+          return cr::hypot (gx.numerical_value_in (one),
+                            gz.numerical_value_in (one)) *
+                 terrain_slope[one];
         }
       };
-      QuadHeap<Entry> open;
-      open.data.reserve (std::min<std::size_t> (N, 65536));
-      const std::size_t target = source + N;
-      g[source] = 0.0f * u::m;
-      parent[source] = static_cast<std::uint32_t> (source);
-      open.push ({ heur (sx_i, sy_i, 0),
-                   0.0f * u::m,
-                   static_cast<std::uint32_t> (source) });
 
-      while (!open.empty ()) {
-        const auto [f, cur_g, lifted] = open.pop ();
-        (void)f;
-        if (cur_g > g[lifted])
-          continue;
-        if (lifted == target)
-          break;
-        const std::size_t lap = lifted >= N ? 1 : 0;
-        const std::size_t u = lap ? lifted - N : lifted;
-        const int ux = static_cast<int> (u % static_cast<std::size_t> (w));
-        const int uy = static_cast<int> (u / static_cast<std::size_t> (w));
-        for (std::size_t k = 0; k < 16; ++k) {
-          const int dx = k_steps16[k][0];
-          const int dy = k_steps16[k][1];
-          const std::size_t v = lat.node (ux + dx, uy + dy);
-          const meters_t step = road_step_cost (lat, u, v, runs[k]);
-          if (!(step < k_unreachable))
-            continue;
-          const int along = axis == 0 ? ux + dx : uy + dy;
-          const std::size_t nlap = (along < 0 || along >= per) ? 1 - lap : lap;
-          const std::size_t next = v + nlap * N;
-          const meters_t ng = cur_g + step;
-          if (ng < g[next]) {
-            g[next] = ng;
-            parent[next] = lifted;
-            const int vx = static_cast<int> (v % static_cast<std::size_t> (w));
-            const int vy = static_cast<int> (v / static_cast<std::size_t> (w));
-            open.push (
-              { ng + heur (vx, vy, nlap), ng, static_cast<std::uint32_t> (next) });
-          }
+      // 16-neighbor stencil (8 compass + 8 knight moves) for smooth grade
+      // holding on coarse lattices.
+      constexpr std::array<std::array<int, 2>, 16> k_steps16 { {
+        { 1, 0 },
+        { -1, 0 },
+        { 0, 1 },
+        { 0, -1 },
+        { 1, 1 },
+        { 1, -1 },
+        { -1, 1 },
+        { -1, -1 },
+        { 2, 1 },
+        { 2, -1 },
+        { -2, 1 },
+        { -2, -1 },
+        { 1, 2 },
+        { 1, -2 },
+        { -1, 2 },
+        { -1, -2 },
+      } };
+
+      // 8 compass directions in clockwise order for heading-aware mountain
+      // walker search (Hague & Gilks directional persistence).
+      constexpr std::array<std::array<int, 2>, 8> k_dirs8 { {
+        { 1, 0 },
+        { 1, 1 },
+        { 0, 1 },
+        { -1, 1 },
+        { -1, 0 },
+        { -1, -1 },
+        { 0, -1 },
+        { 1, -1 },
+      } };
+
+      struct MacroLattice {
+        enum Water : std::uint8_t { Dry = 0, Shallow = 1, Deep = 2, Sea = 3 };
+
+        int width = 0;
+        int height = 0;
+        meters_t sx {};
+        meters_t sz {};
+        plan_extent_t period {};
+
+        std::vector<SurfaceElevation> elevation;
+        std::vector<std::uint8_t> water;
+        std::vector<scale_factor_t> river;
+        std::vector<square_meters_t> catchment;
+        std::vector<slope_t> steepness;
+        // Plan/profile convexity (positive = spur/ridge, negative = couloir).
+        std::vector<meters_t> convexity;
+        // Unit downhill flow direction (for Half-Rule & Water's Veto).
+        std::vector<plan_direction_t> downhill;
+        std::vector<ForestCover> forest;
+        std::vector<MireCover> mire;
+        std::vector<SoilWetness> wetness;
+        // Watershed basin ID (from steepest descent on macro lattice).
+        std::vector<std::int32_t> watershed;
+        // Positive-control-point cost multiplier (0.72..1.0): routes gently
+        // bend toward meadows, waterfalls, beaches, and passes.
+        std::vector<scale_factor_t> convivial_mult;
+
+        std::size_t size () const {
+          return elevation.size ();
         }
-      }
-      if (!(g[target] < k_unreachable))
-        return { {}, k_unreachable };
-      std::vector<std::size_t> path;
-      for (std::size_t cur = target;; cur = parent[cur]) {
-        path.push_back (cur >= N ? cur - N : cur);
-        if (cur == source)
-          break;
-      }
-      std::ranges::reverse (path);
-      return { std::move (path), g[target] };
-    }
 
-    // Mountain Active-Walker A* (Hague & Gilks directional persistence +
-    // California State Parks Half-Rule & Water's Veto + spur switchbacking +
-    // stigmergic tread reuse). Operates on any 2D grid (macro or fine regional
-    // tile).
-    struct TrailGrid {
-      int width = 0;
-      int height = 0;
-      bool periodic = true;
-      plan_position_t origin {};
-      meters_t sx {};
-      meters_t sz {};
-      std::vector<SurfaceElevation> elevation;
-      std::vector<std::uint8_t> water;
-      std::vector<scale_factor_t> river;
-      std::vector<square_meters_t> catchment;
-      std::vector<slope_t> sideslope;
-      std::vector<meters_t> convexity;
-      std::vector<plan_direction_t> downhill;
-      std::vector<ForestCover> forest;
-      std::vector<MireCover> mire;
-      std::vector<scale_factor_t> convivial_mult;
-      // Stigmergic tread wear: 0 = fresh ground, 1 = faint path, 2 = trail,
-      // 3 = road/track.
-      std::vector<std::uint8_t> wear;
-      // Optional soft avoidance (for loop return legs).
-      std::vector<scale_factor_t> avoid;
-
-      std::size_t size () const {
-        return elevation.size ();
-      }
-
-      bool valid (int x, int y) const {
-        return periodic || (x >= 0 && x < width && y >= 0 && y < height);
-      }
-
-      std::size_t node (int x, int y) const {
-        if (periodic) {
-          x = wrap_index (x, width);
-          y = wrap_index (y, height);
+        std::size_t node (int x, int y) const {
+          return static_cast<std::size_t> (wrap_index (y, height)) *
+                   static_cast<std::size_t> (width) +
+                 static_cast<std::size_t> (wrap_index (x, width));
         }
-        return static_cast<std::size_t> (y) * static_cast<std::size_t> (width) +
-               static_cast<std::size_t> (x);
-      }
 
-      int x_of (std::size_t n) const {
-        return static_cast<int> (n % static_cast<std::size_t> (width));
-      }
+        int x_of_node (std::size_t n) const {
+          return static_cast<int> (n % static_cast<std::size_t> (width));
+        }
 
-      int y_of (std::size_t n) const {
-        return static_cast<int> (n / static_cast<std::size_t> (width));
-      }
+        int y_of_node (std::size_t n) const {
+          return static_cast<int> (n / static_cast<std::size_t> (width));
+        }
 
-      int delta (int a, int b, int per) const {
-        int d = b - a;
-        if (periodic) {
+        int delta (int from, int to, int per) const {
+          int d = to - from;
           if (d > per / 2)
             d -= per;
           if (d < -per / 2)
             d += per;
+          return d;
         }
-        return d;
-      }
 
-      plan_position_t pos (std::size_t n) const {
-        return origin + plan_displacement (x_of (n) * sx, y_of (n) * sz);
-      }
-    };
+        plan_position_t at (std::size_t n) const {
+          return plan_position (x_of_node (n) * sx, y_of_node (n) * sz);
+        }
 
-    struct MountainWalkerParams {
-      grade_t designed_grade = 0.10f * grade[one];
-      grade_t max_grade = 0.24f * grade[one];
-      // Hague & Gilks directional persistence weight (higher = longer clean
-      // switchback legs before reversing direction).
-      proportion_t persistence = 0.45f * proportion[one];
-      // California State Parks Half-Rule & Water's Veto penalty strength.
-      scale_factor_t half_rule_weight = 2.6f * scale_factor[one];
-      proportion_t trail_reuse = 0.36f * proportion[one];
-      proportion_t road_reuse = 0.55f * proportion[one];
-      bool allow_steep_shortcut = false;
-    };
+        std::size_t nearest_node (plan_position_t p) const {
+          const int x =
+            static_cast<int> (std::lround (static_cast<float> (x_of (p) / sx)));
+          const int y =
+            static_cast<int> (std::lround (static_cast<float> (z_of (p) / sz)));
+          return node (x, y);
+        }
 
-    // Heading-aware 8-direction mountain walker A*. State = node * 9 + heading
-    // (heading 8 = start / unoriented).
-    std::pair<std::vector<std::size_t>, meters_t>
-    route_mountain_trail (const TrailGrid& grid,
-                          std::size_t start,
-                          std::size_t goal,
-                          const MountainWalkerParams& params,
-                          meters_t max_cost_budget) {
-      const std::size_t N = grid.size ();
-      constexpr std::size_t H = 9;
-      const int w = grid.width;
-      const int h = grid.height;
-      const int gx = grid.x_of (goal);
-      const int gy = grid.y_of (goal);
+        meters_t distance (std::size_t a, std::size_t b) const {
+          return hypot (plan_displacement (
+            delta (x_of_node (a), x_of_node (b), width) * sx,
+            delta (y_of_node (a), y_of_node (b), height) * sz));
+        }
 
-      std::array<meters_t, 8> dir_run {};
-      std::array<plan_direction_t, 8> dir_unit {};
-      for (int d = 0; d < 8; ++d) {
-        const plan_displacement_t step_d =
-          plan_displacement (k_dirs8[d][0] * grid.sx, k_dirs8[d][1] * grid.sz);
-        dir_run[d] = hypot (step_d);
-        dir_unit[d] = plan_unit_direction (
-          plan_value (step_d) / meters_value (dir_run[d]));
-      }
-
-      // Heuristic scaled by minimum possible multiplier (reuse * convivial).
-      const scale_factor_t min_mult =
-        (std::min (params.trail_reuse.numerical_value_in (one), 0.5f) * 0.68f) *
-        scale_factor[one];
-      auto heur = [&] (int x, int y) -> meters_t {
-        return min_mult.numerical_value_in (one) *
-               hypot (plan_displacement (grid.delta (x, gx, w) * grid.sx,
-                                         grid.delta (y, gy, h) * grid.sz));
-      };
-
-      std::vector<meters_t> best_g (N * H, k_unreachable);
-      std::vector<std::uint32_t> parent (N * H, 0);
-      struct Entry {
-        meters_t f;
-        meters_t g;
-        std::uint32_t state;
-        bool operator< (const Entry& o) const {
-          if (f != o.f)
-            return f < o.f;
-          if (g != o.g)
-            return g < o.g;
-          return state < o.state;
+        bool dry (std::size_t n) const {
+          return water[n] == Dry && river[n] == 0.0f * scale_factor[one];
         }
       };
-      QuadHeap<Entry> open;
-      open.data.reserve (std::min<std::size_t> (N * 2, 32768));
 
-      const std::uint32_t s0 = static_cast<std::uint32_t> (start * H + 8);
-      best_g[s0] = 0.0f * u::m;
-      parent[s0] = s0;
-      open.push (
-        { heur (grid.x_of (start), grid.y_of (start)), 0.0f * u::m, s0 });
+      scale_factor_t world_scale (plan_extent_t period) {
+        const square_meters_t area = x_of (period) * z_of (period);
+        const scale_factor_t ratio =
+          static_cast<float> (area / (100.0f * sq_km)) * scale_factor[one];
+        return (ratio > 1.0f * scale_factor[one]
+                  ? std::sqrt (ratio.numerical_value_in (one))
+                  : 1.0f) *
+               scale_factor[one];
+      }
 
-      std::uint32_t reached_state = std::numeric_limits<std::uint32_t>::max ();
-      meters_t reached_cost = k_unreachable;
+      scale_factor_t spacing_scale (scale_factor_t scale) {
+        return std::sqrt (scale.numerical_value_in (one)) * scale_factor[one];
+      }
 
-      while (!open.empty ()) {
-        const auto [f, cur_g, st] = open.pop ();
-        if (cur_g > best_g[st])
-          continue;
-        if (f > max_cost_budget)
-          break;
-        const std::size_t u = st / H;
-        const int prev_dir = static_cast<int> (st % H);
-        if (u == goal) {
-          reached_state = st;
-          reached_cost = cur_g;
-          break;
+      MacroLattice build_macro_lattice (const SourceGround& src,
+                                        square_meters_t river_area,
+                                        SurfaceElevation sea_level,
+                                        int max_side) {
+        constexpr meters_t target_spacing = 24.0f * u::m;
+        MacroLattice lat;
+        lat.width =
+          std::clamp (static_cast<int> (std::round (static_cast<float> (
+                        x_of (src.period) / target_spacing))),
+                      std::min (16, src.w),
+                      std::min (src.w, std::max (32, max_side)));
+        lat.height =
+          std::clamp (static_cast<int> (std::round (static_cast<float> (
+                        z_of (src.period) / target_spacing))),
+                      std::min (16, src.h),
+                      std::min (src.h, std::max (32, max_side)));
+        lat.sx = x_of (src.period) / static_cast<float> (lat.width);
+        lat.sz = z_of (src.period) / static_cast<float> (lat.height);
+        lat.period = src.period;
+
+        const std::size_t count =
+          static_cast<std::size_t> (lat.width) * lat.height;
+        lat.elevation.resize (count);
+        lat.water.resize (count);
+        lat.river.assign (count, 0.0f * scale_factor[one]);
+        lat.catchment.resize (count);
+        lat.steepness.resize (count);
+        lat.convexity.assign (count, 0.0f * u::m);
+        lat.downhill.assign (count, k_zero_dir);
+        lat.forest.assign (count, 0.0f * map::forest_cover[one]);
+        lat.mire.assign (count, 0.0f * map::sphagnum_abundance[one]);
+        lat.wetness.assign (count, 0.0f * soil_wetness[one]);
+        lat.watershed.assign (count, -1);
+        lat.convivial_mult.assign (count, 1.0f * scale_factor[one]);
+
+        // Sample source terrain and aggregate water & catchment across
+        // footprint.
+        parallel_for (
+          static_cast<std::size_t> (lat.height),
+          16,
+          [&] (std::size_t y0, std::size_t y1) {
+            for (std::size_t uy = y0; uy < y1; ++uy) {
+              const int y = static_cast<int> (uy);
+              const int cy0 = y * src.h / lat.height;
+              const int cy1 = std::max (cy0 + 1, (y + 1) * src.h / lat.height);
+              const std::size_t row = uy * static_cast<std::size_t> (lat.width);
+              for (int x = 0; x < lat.width; ++x) {
+                const std::size_t n = row + static_cast<std::size_t> (x);
+                const int cx0 = x * src.w / lat.width;
+                const int cx1 = std::max (cx0 + 1, (x + 1) * src.w / lat.width);
+                const std::size_t center =
+                  static_cast<std::size_t> ((cy0 + cy1) / 2) * src.w +
+                  static_cast<std::size_t> ((cx0 + cx1) / 2);
+                lat.elevation[n] = src.heights[center];
+
+                MacroLattice::Water wkind = MacroLattice::Dry;
+                square_meters_t max_catch = 0.0f * u::m * u::m;
+                for (int cy = cy0; cy < cy1; ++cy) {
+                  const std::size_t srow =
+                    static_cast<std::size_t> (cy) * src.w;
+                  for (int cx = cx0; cx < cx1; ++cx) {
+                    const std::size_t sc = srow + static_cast<std::size_t> (cx);
+                    max_catch = std::max (
+                      max_catch, src.drainage.contributing_area_at (sc));
+                    const StandingWaterDepth d = src.flood.water_depths ()[sc];
+                    if (d <= 1e-3f * u::m)
+                      continue;
+                    const MacroLattice::Water k =
+                      src.flood.water_levels ()[sc] < sea_level + 0.35f * u::m
+                        ? MacroLattice::Sea
+                      : d > 0.5f * u::m ? MacroLattice::Deep
+                                        : MacroLattice::Shallow;
+                    if (k > wkind)
+                      wkind = k;
+                  }
+                }
+                lat.water[n] = wkind;
+                lat.catchment[n] = max_catch;
+                auto read_cov = [center]<typename T> (std::span<const T> sp) {
+                  return center < sp.size () ? std::clamp (sp[center],
+                                                           0.0f * T::reference,
+                                                           1.0f * T::reference)
+                                             : 0.0f * T::reference;
+                };
+                lat.forest[n] = read_cov (src.cover.forest_cover);
+                lat.mire[n] = read_cov (src.cover.mire);
+                lat.wetness[n] = read_cov (src.cover.wetness);
+              }
+            }
+          });
+
+        // Mark and 1-cell dilate rivers so no step leaps a river unpriced.
+        std::vector<scale_factor_t> marked (count, 0.0f * scale_factor[one]);
+        for (std::size_t n = 0; n < count; ++n) {
+          if (lat.water[n] == MacroLattice::Dry &&
+              lat.catchment[n] >= river_area) {
+            marked[n] = (1.0f + 0.5f * cr::log2 (static_cast<float> (
+                                         lat.catchment[n] / river_area))) *
+                        scale_factor[one];
+          }
         }
-        const int ux = grid.x_of (u);
-        const int uy = grid.y_of (u);
-        const SurfaceElevation hu = grid.elevation[u];
-        const meters_t conv_u = grid.convexity[u];
+        parallel_for (
+          static_cast<std::size_t> (lat.height),
+          16,
+          [&] (std::size_t y0, std::size_t y1) {
+            for (std::size_t uy = y0; uy < y1; ++uy) {
+              const int y = static_cast<int> (uy);
+              const std::size_t row = uy * static_cast<std::size_t> (lat.width);
+              for (int x = 0; x < lat.width; ++x) {
+                scale_factor_t best = 0.0f * scale_factor[one];
+                for (int dy = -1; dy <= 1; ++dy)
+                  for (int dx = -1; dx <= 1; ++dx)
+                    best = std::max (best, marked[lat.node (x + dx, y + dy)]);
+                lat.river[row + static_cast<std::size_t> (x)] = best;
+              }
+            }
+          });
 
-        for (int d = 0; d < 8; ++d) {
-          const int nx = ux + k_dirs8[d][0];
-          const int ny = uy + k_dirs8[d][1];
-          if (!grid.valid (nx, ny))
-            continue;
-          const std::size_t v = grid.node (nx, ny);
-          if (grid.water[v] != MacroLattice::Dry)
-            continue;
-          const meters_t run = dir_run[d];
-          const grade_t grade_v =
-            quantity_cast<grade> (rise_m (hu, grid.elevation[v]) / run);
-          if (grade_v > params.max_grade)
-            continue;
+        // Compute steepness, convexity (spurs vs couloirs), and downhill unit
+        // vector.
+        const meters_t diag = hypot (plan_displacement (lat.sx, lat.sz));
+        parallel_for (
+          static_cast<std::size_t> (lat.height),
+          16,
+          [&] (std::size_t y0, std::size_t y1) {
+            for (std::size_t uy = y0; uy < y1; ++uy) {
+              const int y = static_cast<int> (uy);
+              const std::size_t row = uy * static_cast<std::size_t> (lat.width);
+              for (int x = 0; x < lat.width; ++x) {
+                const std::size_t n = row + static_cast<std::size_t> (x);
+                const SurfaceElevation h0 = lat.elevation[n];
+                slope_t steepest = 0.0f * terrain_slope[one];
+                grade_t best_drop = 0.0f * grade[one];
+                plan_direction_t down = k_zero_dir;
+                for (int dy = -1; dy <= 1; ++dy)
+                  for (int dx = -1; dx <= 1; ++dx) {
+                    if (dx == 0 && dy == 0)
+                      continue;
+                    const std::size_t o = lat.node (x + dx, y + dy);
+                    const meters_t run =
+                      dx == 0 ? lat.sz : (dy == 0 ? lat.sx : diag);
+                    if (lat.water[o] == MacroLattice::Dry) {
+                      steepest =
+                        std::max (steepest,
+                                  quantity_cast<terrain_slope> (
+                                    rise_m (h0, lat.elevation[o]) / run));
+                    }
+                    const grade_t drop = quantity_cast<grade> (
+                      above_m (h0, lat.elevation[o]) / run);
+                    if (drop > best_drop) {
+                      best_drop = drop;
+                      const auto len = cr::hypot (static_cast<float> (dx),
+                                                  static_cast<float> (dy));
+                      down = plan_unit_direction (Vec2 (dx / len, dy / len));
+                    }
+                  }
+                lat.steepness[n] = steepest;
+                lat.downhill[n] = down;
 
-          // Base grade cost.
-          const auto g_ratio =
-            static_cast<float> (grade_v / params.designed_grade);
-          scale_factor_t mult = (1.0f + 0.85f * g_ratio * g_ratio) *
-                                scale_factor[one];
+                const SurfaceElevation avg4 = surface_elevation_point (
+                  0.25f *
+                  (surface_elevation_value (
+                     lat.elevation[lat.node (x + 1, y)]) +
+                   surface_elevation_value (
+                     lat.elevation[lat.node (x - 1, y)]) +
+                   surface_elevation_value (
+                     lat.elevation[lat.node (x, y + 1)]) +
+                   surface_elevation_value (
+                     lat.elevation[lat.node (x, y - 1)])) *
+                  u::m);
+                lat.convexity[n] = above_m (h0, avg4);
+              }
+            }
+          });
 
-          // California State Parks Half-Rule & Water's Veto:
-          // penalize alignments running straight down steep fall lines,
-          // especially where contributing area concentrates runoff.
-          const slope_t ss = grid.sideslope[v];
-          if (!params.allow_steep_shortcut && ss > 0.10f * terrain_slope[one]) {
-            const grade_t half_cap =
-              (0.50f * ss.numerical_value_in (one)) * grade[one];
-            if (grade_v > half_cap) {
-              const auto excess =
-                (grade_v - half_cap).numerical_value_in (one) /
-                std::max (ss.numerical_value_in (one), 0.1f);
-              const auto fall_align =
-                std::fabs (dot (dir_unit[d], grid.downhill[v]).numerical_value_in (one));
-              const scale_factor_t catch_f =
-                (1.0f +
-                 0.35f * cr::log2 (1.0f +
-                                   static_cast<float> (
-                                     grid.catchment[v] /
-                                     (2500.0f * u::m * u::m)))) *
-                scale_factor[one];
-              mult += (params.half_rule_weight.numerical_value_in (one) *
-                       excess * excess * (0.4f + 0.6f * fall_align) *
-                       catch_f.numerical_value_in (one)) *
-                      scale_factor[one];
+        // Compute watershed basin IDs by steepest descent into sea/lakes/sinks.
+        std::vector<std::int32_t> receiver (count, -1);
+        for (int y = 0; y < lat.height; ++y) {
+          for (int x = 0; x < lat.width; ++x) {
+            const std::size_t n = lat.node (x, y);
+            if (lat.water[n] != MacroLattice::Dry)
+              continue;
+            const SurfaceElevation h0 = lat.elevation[n];
+            grade_t best_slope = 0.0f * grade[one];
+            std::int32_t rec = -1;
+            for (int dy = -1; dy <= 1; ++dy)
+              for (int dx = -1; dx <= 1; ++dx) {
+                if (dx == 0 && dy == 0)
+                  continue;
+                const std::size_t o = lat.node (x + dx, y + dy);
+                const meters_t run =
+                  dx == 0 ? lat.sz : (dy == 0 ? lat.sx : diag);
+                const grade_t drop =
+                  quantity_cast<grade> (above_m (h0, lat.elevation[o]) / run);
+                if (drop > best_slope) {
+                  best_slope = drop;
+                  rec = static_cast<std::int32_t> (o);
+                }
+              }
+            receiver[n] = rec;
+          }
+        }
+        // Label each dry node by its terminal sink/outlet basin (grouped onto
+        // a coarse 8x8 block ID at the outlet so coastal mouths form coherent
+        // watershed regions).
+        std::vector<std::int32_t> trail_stack;
+        for (std::size_t n = 0; n < count; ++n) {
+          if (lat.water[n] != MacroLattice::Dry || lat.watershed[n] >= 0)
+            continue;
+          trail_stack.clear ();
+          std::size_t cur = n;
+          std::int32_t label = -1;
+          while (true) {
+            if (lat.watershed[cur] >= 0) {
+              label = lat.watershed[cur];
+              break;
+            }
+            trail_stack.push_back (static_cast<std::int32_t> (cur));
+            const std::int32_t next = receiver[cur];
+            if (next < 0 || lat.water[static_cast<std::size_t> (next)] !=
+                              MacroLattice::Dry) {
+              const int bx = lat.x_of_node (cur) / 16;
+              const int by = lat.y_of_node (cur) / 16;
+              label = by * ((lat.width + 15) / 16) + bx;
+              break;
+            }
+            cur = static_cast<std::size_t> (next);
+            if (trail_stack.size () > 8192) {
+              label = static_cast<std::int32_t> (cur);
+              break;
             }
           }
+          for (const std::int32_t idx : trail_stack)
+            lat.watershed[static_cast<std::size_t> (idx)] = label;
+        }
 
-          // Terrain cover & rivers.
-          mult += (1.6f * grid.river[v].numerical_value_in (one) +
-                   0.35f * grid.forest[v].numerical_value_in (one) +
-                   2.4f * grid.mire[v].numerical_value_in (one)) *
+        return lat;
+      }
+
+      // Viewshed regard + best vista ray direction (used for Sanctuaries,
+      // Summits, and oriented ViewBenches).
+      struct VistaReading {
+        scale_factor_t regard = 0.0f * scale_factor[one];
+        plan_direction_t best_dir = k_east_dir;
+        bool has_vista = false;
+      };
+
+      struct VistaTable {
+        static constexpr int rays = 36;
+        struct Sample {
+          int dx = 0;
+          int dy = 0;
+          meters_t d = 0.0f * u::m;
+          meters_t weight = 0.0f * u::m;
+        };
+        std::array<plan_direction_t, rays> dirs;
+        std::array<std::vector<Sample>, rays> samples;
+
+        explicit VistaTable (const MacroLattice& lat, meters_t reach) {
+          const meters_t step = std::max (lat.sx, 45.0f * u::m);
+          for (int r = 0; r < rays; ++r) {
+            const radians_t ang = (2.0f * std::numbers::pi_v<float> *
+                                   static_cast<float> (r) / rays) *
+                                  si::radian;
+            const auto ux = cr::cos (ang.numerical_value_in (si::radian));
+            const auto uy = cr::sin (ang.numerical_value_in (si::radian));
+            dirs[r] = plan_unit_direction (Vec2 (ux, uy));
+            for (meters_t d = step * 1.5f; d < reach; d += step) {
+              const int dx = static_cast<int> (
+                std::lround (ux * static_cast<float> (d / lat.sx)));
+              const int dy = static_cast<int> (
+                std::lround (uy * static_cast<float> (d / lat.sz)));
+              const meters_t w = d * (1.0f - static_cast<float> (d / reach));
+              samples[r].push_back ({ dx, dy, d, w });
+            }
+          }
+        }
+      };
+
+      VistaReading evaluate_vista (const MacroLattice& lat,
+                                   const VistaTable& table,
+                                   std::size_t site,
+                                   bool reward_water = true) {
+        const int sx = lat.x_of_node (site);
+        const int sy = lat.y_of_node (site);
+        const SurfaceElevation eye = lat.elevation[site] + 2.5f * u::m;
+        const SurfaceElevation low_ground = eye - 18.0f * u::m;
+        meters_t total = 0.0f * u::m;
+        std::array<meters_t, VistaTable::rays> ray_scores {};
+        for (int r = 0; r < VistaTable::rays; ++r) {
+          grade_t horizon = -inf_f * grade[one];
+          meters_t rscore = 0.0f * u::m;
+          for (const VistaTable::Sample& s : table.samples[r]) {
+            const std::size_t n = lat.node (sx + s.dx, sy + s.dy);
+            const SurfaceElevation g = lat.elevation[n];
+            const meters_t dist = std::max (s.d, 1.0f * u::m);
+            const grade_t ang_target =
+              quantity_cast<grade> (above_m (g + 1.5f * u::m, eye) / dist);
+            const grade_t ang_block =
+              quantity_cast<grade> (above_m (g, eye) / dist);
+            if (ang_target >= horizon) {
+              if (lat.water[n] != MacroLattice::Dry && reward_water) {
+                rscore += s.weight * 1.35f;
+              } else if (lat.water[n] == MacroLattice::Dry && g < low_ground) {
+                const scale_factor_t gentle =
+                  (lat.steepness[n] < 0.12f * terrain_slope[one] ? 1.0f
+                                                                 : 0.45f) *
                   scale_factor[one];
+                rscore += s.weight * gentle.numerical_value_in (one);
+              }
+            }
+            horizon = std::max (horizon, ang_block);
+          }
+          ray_scores[r] = rscore;
+          total += rscore;
+        }
+        // Smooth ray scores with a 3-ray window to find the strongest panoramic
+        // sector for orienting benches and overlooks.
+        int best_ray = 0;
+        meters_t best_sector = -1.0f * u::m;
+        for (int r = 0; r < VistaTable::rays; ++r) {
+          const meters_t sec =
+            ray_scores[(r + VistaTable::rays - 1) % VistaTable::rays] * 0.5f +
+            ray_scores[r] + ray_scores[(r + 1) % VistaTable::rays] * 0.5f;
+          if (sec > best_sector) {
+            best_sector = sec;
+            best_ray = r;
+          }
+        }
+        VistaReading out;
+        out.regard =
+          static_cast<float> (total / (1.0e6f * u::m)) * scale_factor[one];
+        out.best_dir = table.dirs[best_ray];
+        out.has_vista = best_sector > 0.0f * u::m;
+        return out;
+      }
 
-          // Convivial positive-control-point pull.
-          mult = (mult.numerical_value_in (one) *
-                  grid.convivial_mult[v].numerical_value_in (one)) *
-                 scale_factor[one];
+      bool line_of_sight (const MacroLattice& lat,
+                          std::size_t a,
+                          meters_t eye_a,
+                          std::size_t b,
+                          meters_t eye_b) {
+        const int dx_i =
+          lat.delta (lat.x_of_node (a), lat.x_of_node (b), lat.width);
+        const int dy_i =
+          lat.delta (lat.y_of_node (a), lat.y_of_node (b), lat.height);
+        const int steps =
+          std::max (1, std::max (std::abs (dx_i), std::abs (dy_i)));
+        const SurfaceElevation ha = lat.elevation[a] + eye_a;
+        const SurfaceElevation hb = lat.elevation[b] + eye_b;
+        for (int i = 1; i < steps; ++i) {
+          const blend_weight_t t =
+            (static_cast<float> (i) / static_cast<float> (steps)) *
+            blend_weight[one];
+          const auto tv = t.numerical_value_in (one);
+          const std::size_t n = lat.node (
+            lat.x_of_node (a) + static_cast<int> (std::lround (dx_i * tv)),
+            lat.y_of_node (a) + static_cast<int> (std::lround (dy_i * tv)));
+          if (lat.elevation[n] > lerp_elev (ha, hb, t) + 0.6f * u::m)
+            return false;
+        }
+        return true;
+      }
 
-          // Optional loop-separation avoidance.
-          if (!grid.avoid.empty ())
-            mult += grid.avoid[v];
+      // Stamp a smooth positive-control-point cost discount around convivial
+      // centers so macro roads and trails naturally bend toward meadows,
+      // beaches, waterfalls, and passes.
+      void stamp_convivial_pull (MacroLattice& lat,
+                                 const std::vector<RoutePlace>& places,
+                                 proportion_t pull_strength,
+                                 meters_t base_radius) {
+        if (pull_strength <= 1e-4f * proportion[one])
+          return;
+        for (const RoutePlace& p : places) {
+          if (p.kind == PlaceKind::Sanctuary || p.kind == PlaceKind::Summit)
+            continue;
+          const meters_t radius =
+            p.kind == PlaceKind::Pass ? base_radius * 1.35f : base_radius;
+          const int rx =
+            static_cast<int> (std::ceil (static_cast<float> (radius / lat.sx)));
+          const int ry =
+            static_cast<int> (std::ceil (static_cast<float> (radius / lat.sz)));
+          const std::size_t cn = lat.nearest_node (p.at);
+          const int cx = lat.x_of_node (cn);
+          const int cy = lat.y_of_node (cn);
+          const proportion_t amp =
+            std::clamp (
+              pull_strength.numerical_value_in (one) *
+                (0.22f + 0.08f * p.attraction.numerical_value_in (one)),
+              0.0f,
+              0.32f) *
+            proportion[one];
+          for (int dy = -ry; dy <= ry; ++dy) {
+            for (int dx = -rx; dx <= rx; ++dx) {
+              const meters_t d =
+                hypot (plan_displacement (dx * lat.sx, dy * lat.sz));
+              if (d >= radius)
+                continue;
+              const auto u = 1.0f - static_cast<float> (d / radius);
+              const blend_weight_t smooth =
+                (u * u * (3.0f - 2.0f * u)) * blend_weight[one];
+              const scale_factor_t mult =
+                (1.0f - amp.numerical_value_in (one) *
+                          smooth.numerical_value_in (one)) *
+                scale_factor[one];
+              const std::size_t n = lat.node (cx + dx, cy + dy);
+              lat.convivial_mult[n] = std::min (lat.convivial_mult[n], mult);
+            }
+          }
+        }
+      }
 
-          // Stigmergic tread reuse discount.
-          const std::uint8_t wv = grid.wear[v];
-          if (wv == 2 || wv == 1)
-            mult = (mult.numerical_value_in (one) *
-                    params.trail_reuse.numerical_value_in (one)) *
-                   scale_factor[one];
-          else if (wv >= 3)
-            mult = (mult.numerical_value_in (one) *
-                    params.road_reuse.numerical_value_in (one)) *
-                   scale_factor[one];
+      // 4-ary min-heap for fast A* and Dijkstra.
+      template <typename Key>
+      struct QuadHeap {
+        std::vector<Key> data;
+        bool empty () const {
+          return data.empty ();
+        }
+        void clear () {
+          data.clear ();
+        }
+        void push (Key item) {
+          std::size_t i = data.size ();
+          data.push_back (item);
+          while (i > 0) {
+            const std::size_t p = (i - 1) >> 2;
+            if (!(item < data[p]))
+              break;
+            data[i] = data[p];
+            i = p;
+          }
+          data[i] = item;
+        }
+        Key pop () {
+          const Key top = data[0];
+          const Key last = data.back ();
+          data.pop_back ();
+          const std::size_t n = data.size ();
+          if (n > 0) {
+            std::size_t i = 0;
+            for (;;) {
+              const std::size_t f = (i << 2) + 1;
+              if (f >= n)
+                break;
+              std::size_t best = f;
+              const std::size_t e = std::min (f + 4, n);
+              for (std::size_t c = f + 1; c < e; ++c)
+                if (data[c] < data[best])
+                  best = c;
+              if (!(data[best] < last))
+                break;
+              data[i] = data[best];
+              i = best;
+            }
+            data[i] = last;
+          }
+          return top;
+        }
+      };
 
-          // Hague & Gilks directional persistence: turning costs extra, making
-          // switchbacks form long, clean traverses. Turning on convex spurs
-          // (conv_u > 0) is cheaper than turning inside wet gullies (conv_u < 0),
-          // matching real trail-engineering switchback rules.
-          meters_t turn_pen = 0.0f * u::m;
-          if (prev_dir < 8 && prev_dir != d) {
-            int diff = std::abs (d - prev_dir);
-            if (diff > 4)
-              diff = 8 - diff;
-            // Disallow immediate 180-degree hairpins back to same cell.
-            if (diff == 4)
+      // Road step cost on the macro lattice (Galin et al. + convivial pull).
+      meters_t road_step_cost (const MacroLattice& lat,
+                               std::size_t a,
+                               std::size_t b,
+                               meters_t run,
+                               bool allow_steep = false) {
+        if (lat.water[a] >= MacroLattice::Deep ||
+            lat.water[b] >= MacroLattice::Deep)
+          return k_unreachable;
+        if (lat.mire[b] > impassable_mire)
+          return k_unreachable;
+        const grade_t g =
+          quantity_cast<grade> (rise_m (lat.elevation[a], lat.elevation[b]) /
+                                std::max (run, 1e-3f * u::m));
+        const grade_t max_g = (allow_steep ? 0.22f : 0.16f) * grade[one];
+        if (g > max_g)
+          return k_unreachable;
+        const auto steep = static_cast<float> (g / (0.055f * grade[one]));
+        meters_t cost = run * (1.0f + steep * steep);
+        if (lat.water[b] == MacroLattice::Shallow)
+          cost *= 45.0f;
+        cost += run * 11.0f * lat.river[b].numerical_value_in (one);
+        cost += run * (1.3f * lat.forest[b].numerical_value_in (one) +
+                       5.5f * lat.mire[b].numerical_value_in (one) +
+                       0.9f * lat.wetness[b].numerical_value_in (one));
+        cost *= lat.convivial_mult[b].numerical_value_in (one);
+        return cost;
+      }
+
+      struct AStarScratch {
+        std::vector<meters_t> g;
+        std::vector<std::uint32_t> parent;
+        std::vector<std::uint32_t> touched;
+        struct Entry {
+          meters_t f;
+          meters_t g;
+          std::uint32_t node;
+          bool operator< (const Entry& o) const {
+            if (f != o.f)
+              return f < o.f;
+            if (g != o.g)
+              return g < o.g;
+            return node < o.node;
+          }
+        };
+        QuadHeap<Entry> open;
+
+        explicit AStarScratch (std::size_t n)
+            : g (n, k_unreachable), parent (n, 0) {
+          open.data.reserve (std::min<std::size_t> (n, 32768));
+        }
+
+        void reset () {
+          for (const std::uint32_t idx : touched)
+            g[idx] = k_unreachable;
+          touched.clear ();
+          open.clear ();
+        }
+      };
+
+      // Bounded torus A* between two macro lattice nodes for vehicle corridors.
+      std::pair<std::vector<std::size_t>, meters_t>
+      route_macro_corridor (AStarScratch& scratch,
+                            const MacroLattice& lat,
+                            std::size_t start,
+                            std::size_t goal,
+                            meters_t max_cost_budget) {
+        scratch.reset ();
+        const int w = lat.width;
+        const int h = lat.height;
+        const int gx = lat.x_of_node (goal);
+        const int gy = lat.y_of_node (goal);
+
+        std::array<meters_t, 16> runs {};
+        for (std::size_t k = 0; k < 16; ++k)
+          runs[k] = hypot (plan_displacement (k_steps16[k][0] * lat.sx,
+                                              k_steps16[k][1] * lat.sz));
+
+        auto heur = [&] (int x, int y) -> meters_t {
+          return 0.68f *
+                 hypot (plan_displacement (lat.delta (x, gx, w) * lat.sx,
+                                           lat.delta (y, gy, h) * lat.sz));
+        };
+
+        scratch.g[start] = 0.0f * u::m;
+        scratch.parent[start] = static_cast<std::uint32_t> (start);
+        scratch.touched.push_back (static_cast<std::uint32_t> (start));
+        scratch.open.push (
+          { heur (lat.x_of_node (start), lat.y_of_node (start)),
+            0.0f * u::m,
+            static_cast<std::uint32_t> (start) });
+
+        while (!scratch.open.empty ()) {
+          const auto [f, cur_g, u] = scratch.open.pop ();
+          if (cur_g > scratch.g[u])
+            continue;
+          if (f > max_cost_budget)
+            break;
+          if (u == goal) {
+            std::vector<std::size_t> path;
+            std::size_t c = goal;
+            path.push_back (c);
+            while (scratch.parent[c] != c) {
+              c = scratch.parent[c];
+              path.push_back (c);
+            }
+            std::ranges::reverse (path);
+            return { std::move (path), cur_g };
+          }
+          const int ux = static_cast<int> (u % static_cast<std::size_t> (w));
+          const int uy = static_cast<int> (u / static_cast<std::size_t> (w));
+          for (std::size_t k = 0; k < 16; ++k) {
+            const int dx = k_steps16[k][0];
+            const int dy = k_steps16[k][1];
+            const std::size_t v = lat.node (ux + dx, uy + dy);
+            const meters_t step = road_step_cost (lat, u, v, runs[k]);
+            if (!(step < k_unreachable))
               continue;
-            const scale_factor_t spur_bonus =
-              (conv_u > 0.15f * u::m ? 0.65f
-               : conv_u < -0.15f * u::m ? 1.45f
-                                        : 1.0f) *
-              scale_factor[one];
-            const proportion_t turn_mag =
-              (static_cast<float> (diff) / 3.0f) * proportion[one];
-            const auto tm = turn_mag.numerical_value_in (one);
-            turn_pen = run *
-                       (params.persistence.numerical_value_in (one) * 1.85f *
-                        tm * tm * spur_bonus.numerical_value_in (one));
-          }
-
-          const meters_t ng =
-            cur_g + run * mult.numerical_value_in (one) + turn_pen;
-          const std::uint32_t nst = static_cast<std::uint32_t> (v * H + d);
-          if (ng < best_g[nst]) {
-            best_g[nst] = ng;
-            parent[nst] = st;
-            const int vx = grid.x_of (v);
-            const int vy = grid.y_of (v);
-            open.push ({ ng + heur (vx, vy), ng, nst });
+            // Knight moves must not jump across water/mire corners.
+            if (std::abs (dx) == 2 || std::abs (dy) == 2) {
+              const int mx = std::abs (dx) == 2 ? dx / 2 : 0;
+              const int my = std::abs (dy) == 2 ? dy / 2 : 0;
+              const std::size_t m1 = lat.node (ux + mx, uy + my);
+              const std::size_t m2 =
+                lat.node (ux + (mx ? mx : dx), uy + (my ? my : dy));
+              if (lat.water[m1] >= MacroLattice::Deep ||
+                  lat.water[m2] >= MacroLattice::Deep ||
+                  lat.mire[m1] > impassable_mire ||
+                  lat.mire[m2] > impassable_mire)
+                continue;
+            }
+            const meters_t ng = cur_g + step;
+            if (ng < scratch.g[v]) {
+              if (!(scratch.g[v] < k_unreachable))
+                scratch.touched.push_back (static_cast<std::uint32_t> (v));
+              scratch.g[v] = ng;
+              scratch.parent[v] = u;
+              const int vx =
+                static_cast<int> (v % static_cast<std::size_t> (w));
+              const int vy =
+                static_cast<int> (v / static_cast<std::size_t> (w));
+              scratch.open.push (
+                { ng + heur (vx, vy), ng, static_cast<std::uint32_t> (v) });
+            }
           }
         }
-      }
-
-      if (reached_state == std::numeric_limits<std::uint32_t>::max ())
         return { {}, k_unreachable };
-
-      std::vector<std::size_t> path;
-      for (std::uint32_t cur = reached_state;; cur = parent[cur]) {
-        path.push_back (cur / H);
-        if (cur == s0)
-          break;
       }
-      std::ranges::reverse (path);
-      return { std::move (path), reached_cost };
-    }
 
-    // Unwrap a sequence of lattice nodes into continuous world coordinates,
-    // followed by gentle passable Chaikin corner-cutting.
-    std::vector<plan_position_t>
-    unwrap_and_smooth (const MacroLattice& lat,
-                       const std::vector<std::size_t>& nodes,
-                       const SourceGround& src,
-                       bool loop,
-                       int smooth_rounds = 2) {
-      std::vector<plan_position_t> pts;
-      if (nodes.empty ())
-        return pts;
-      pts.reserve (nodes.size ());
-      int x = lat.x_of_node (nodes.front ());
-      int y = lat.y_of_node (nodes.front ());
-      for (std::size_t i = 0; i < nodes.size (); ++i) {
-        if (i > 0) {
-          x += lat.delta (lat.x_of_node (nodes[i - 1]),
-                          lat.x_of_node (nodes[i]),
-                          lat.width);
-          y += lat.delta (lat.y_of_node (nodes[i - 1]),
-                          lat.y_of_node (nodes[i]),
-                          lat.height);
-        }
-        pts.push_back (plan_position (x * lat.sx, y * lat.sz));
-      }
-      for (int r = 0; r < smooth_rounds && pts.size () > 2; ++r) {
-        std::vector<plan_position_t> next;
-        next.reserve (pts.size () * 2);
-        if (loop) {
-          const plan_displacement_t wrap = pts.back () - pts.front ();
-          const std::size_t span = pts.size () - 1;
-          for (std::size_t i = 0; i < span; ++i) {
-            const plan_position_t a = pts[i];
-            const plan_position_t b = pts[i + 1];
-            const plan_position_t p1 = a + (b - a) * 0.25f;
-            const plan_position_t p2 = a + (b - a) * 0.75f;
-            next.push_back (src.water_depth_at (p1) <= 0.5f * u::m ? p1 : a);
-            next.push_back (src.water_depth_at (p2) <= 0.5f * u::m ? p2 : b);
+      // Continental periodic loop around axis (0 = X, 1 = Z) through `source`.
+      std::pair<std::vector<std::size_t>, meters_t> route_continental_loop (
+        const MacroLattice& lat, std::size_t source, int axis) {
+        const std::size_t N = lat.size ();
+        const int w = lat.width;
+        const int h = lat.height;
+        const int per = axis == 0 ? w : h;
+        const int sx_i = lat.x_of_node (source);
+        const int sy_i = lat.y_of_node (source);
+        std::array<meters_t, 16> runs {};
+        for (std::size_t k = 0; k < 16; ++k)
+          runs[k] = hypot (plan_displacement (k_steps16[k][0] * lat.sx,
+                                              k_steps16[k][1] * lat.sz));
+
+        auto heur = [&] (int x, int y, std::size_t lap) -> meters_t {
+          const meters_t dx_t = std::abs (lat.delta (x, sx_i, w)) * lat.sx;
+          const meters_t dy_t = std::abs (lat.delta (y, sy_i, h)) * lat.sz;
+          if (lap == 1)
+            return 0.68f * hypot (plan_displacement (dx_t, dy_t));
+          if (axis == 0) {
+            const meters_t dx_need =
+              std::min (x + (w - sx_i), (w - x) + sx_i) * lat.sx;
+            return 0.68f * hypot (plan_displacement (dx_need, dy_t));
           }
-          next.push_back (next.front () + wrap);
-        } else {
+          const meters_t dy_need =
+            std::min (y + (h - sy_i), (h - y) + sy_i) * lat.sz;
+          return 0.68f * hypot (plan_displacement (dx_t, dy_need));
+        };
+
+        std::vector<meters_t> g (2 * N, k_unreachable);
+        std::vector<std::uint32_t> parent (2 * N, 0);
+        struct Entry {
+          meters_t f;
+          meters_t g;
+          std::uint32_t lifted;
+          bool operator< (const Entry& o) const {
+            if (f != o.f)
+              return f < o.f;
+            if (g != o.g)
+              return g < o.g;
+            return lifted < o.lifted;
+          }
+        };
+        QuadHeap<Entry> open;
+        open.data.reserve (std::min<std::size_t> (N, 65536));
+        const std::size_t target = source + N;
+        g[source] = 0.0f * u::m;
+        parent[source] = static_cast<std::uint32_t> (source);
+        open.push ({ heur (sx_i, sy_i, 0),
+                     0.0f * u::m,
+                     static_cast<std::uint32_t> (source) });
+
+        while (!open.empty ()) {
+          const auto [f, cur_g, lifted] = open.pop ();
+          (void)f;
+          if (cur_g > g[lifted])
+            continue;
+          if (lifted == target)
+            break;
+          const std::size_t lap = lifted >= N ? 1 : 0;
+          const std::size_t u = lap ? lifted - N : lifted;
+          const int ux = static_cast<int> (u % static_cast<std::size_t> (w));
+          const int uy = static_cast<int> (u / static_cast<std::size_t> (w));
+          for (std::size_t k = 0; k < 16; ++k) {
+            const int dx = k_steps16[k][0];
+            const int dy = k_steps16[k][1];
+            const std::size_t v = lat.node (ux + dx, uy + dy);
+            const meters_t step = road_step_cost (lat, u, v, runs[k]);
+            if (!(step < k_unreachable))
+              continue;
+            const int along = axis == 0 ? ux + dx : uy + dy;
+            const std::size_t nlap =
+              (along < 0 || along >= per) ? 1 - lap : lap;
+            const std::size_t next = v + nlap * N;
+            const meters_t ng = cur_g + step;
+            if (ng < g[next]) {
+              g[next] = ng;
+              parent[next] = lifted;
+              const int vx =
+                static_cast<int> (v % static_cast<std::size_t> (w));
+              const int vy =
+                static_cast<int> (v / static_cast<std::size_t> (w));
+              open.push ({ ng + heur (vx, vy, nlap),
+                           ng,
+                           static_cast<std::uint32_t> (next) });
+            }
+          }
+        }
+        if (!(g[target] < k_unreachable))
+          return { {}, k_unreachable };
+        std::vector<std::size_t> path;
+        for (std::size_t cur = target;; cur = parent[cur]) {
+          path.push_back (cur >= N ? cur - N : cur);
+          if (cur == source)
+            break;
+        }
+        std::ranges::reverse (path);
+        return { std::move (path), g[target] };
+      }
+
+      // Mountain Active-Walker A* (Hague & Gilks directional persistence +
+      // California State Parks Half-Rule & Water's Veto + spur switchbacking +
+      // stigmergic tread reuse). Operates on any 2D grid (macro or fine
+      // regional tile).
+      struct TrailGrid {
+        int width = 0;
+        int height = 0;
+        bool periodic = true;
+        plan_position_t origin {};
+        meters_t sx {};
+        meters_t sz {};
+        std::vector<SurfaceElevation> elevation;
+        std::vector<std::uint8_t> water;
+        std::vector<scale_factor_t> river;
+        std::vector<square_meters_t> catchment;
+        std::vector<slope_t> sideslope;
+        std::vector<meters_t> convexity;
+        std::vector<plan_direction_t> downhill;
+        std::vector<ForestCover> forest;
+        std::vector<MireCover> mire;
+        std::vector<scale_factor_t> convivial_mult;
+        // Stigmergic tread wear: 0 = fresh ground, 1 = faint path, 2 = trail,
+        // 3 = road/track.
+        std::vector<std::uint8_t> wear;
+        // Optional soft avoidance (for loop return legs).
+        std::vector<scale_factor_t> avoid;
+
+        std::size_t size () const {
+          return elevation.size ();
+        }
+
+        bool valid (int x, int y) const {
+          return periodic || (x >= 0 && x < width && y >= 0 && y < height);
+        }
+
+        std::size_t node (int x, int y) const {
+          if (periodic) {
+            x = wrap_index (x, width);
+            y = wrap_index (y, height);
+          }
+          return static_cast<std::size_t> (y) *
+                   static_cast<std::size_t> (width) +
+                 static_cast<std::size_t> (x);
+        }
+
+        int x_of (std::size_t n) const {
+          return static_cast<int> (n % static_cast<std::size_t> (width));
+        }
+
+        int y_of (std::size_t n) const {
+          return static_cast<int> (n / static_cast<std::size_t> (width));
+        }
+
+        int delta (int a, int b, int per) const {
+          int d = b - a;
+          if (periodic) {
+            if (d > per / 2)
+              d -= per;
+            if (d < -per / 2)
+              d += per;
+          }
+          return d;
+        }
+
+        plan_position_t pos (std::size_t n) const {
+          return origin + plan_displacement (x_of (n) * sx, y_of (n) * sz);
+        }
+      };
+
+      struct MountainWalkerParams {
+        grade_t designed_grade = 0.10f * grade[one];
+        grade_t max_grade = 0.24f * grade[one];
+        // Hague & Gilks directional persistence weight (higher = longer clean
+        // switchback legs before reversing direction).
+        proportion_t persistence = 0.45f * proportion[one];
+        // California State Parks Half-Rule & Water's Veto penalty strength.
+        scale_factor_t half_rule_weight = 2.6f * scale_factor[one];
+        proportion_t trail_reuse = 0.36f * proportion[one];
+        proportion_t road_reuse = 0.55f * proportion[one];
+        bool allow_steep_shortcut = false;
+      };
+
+      // Heading-aware 8-direction mountain walker A*. State = node * 9 +
+      // heading (heading 8 = start / unoriented).
+      std::pair<std::vector<std::size_t>, meters_t>
+      route_mountain_trail (const TrailGrid& grid,
+                            std::size_t start,
+                            std::size_t goal,
+                            const MountainWalkerParams& params,
+                            meters_t max_cost_budget) {
+        const std::size_t N = grid.size ();
+        constexpr std::size_t H = 9;
+        const int w = grid.width;
+        const int h = grid.height;
+        const int gx = grid.x_of (goal);
+        const int gy = grid.y_of (goal);
+
+        std::array<meters_t, 8> dir_run {};
+        std::array<plan_direction_t, 8> dir_unit {};
+        for (int d = 0; d < 8; ++d) {
+          const plan_displacement_t step_d = plan_displacement (
+            k_dirs8[d][0] * grid.sx, k_dirs8[d][1] * grid.sz);
+          dir_run[d] = hypot (step_d);
+          dir_unit[d] = plan_unit_direction (plan_value (step_d) /
+                                             meters_value (dir_run[d]));
+        }
+
+        // Heuristic scaled by minimum possible multiplier (reuse * convivial).
+        const scale_factor_t min_mult =
+          (std::min (params.trail_reuse.numerical_value_in (one), 0.5f) *
+           0.68f) *
+          scale_factor[one];
+        auto heur = [&] (int x, int y) -> meters_t {
+          return min_mult.numerical_value_in (one) *
+                 hypot (plan_displacement (grid.delta (x, gx, w) * grid.sx,
+                                           grid.delta (y, gy, h) * grid.sz));
+        };
+
+        std::vector<meters_t> best_g (N * H, k_unreachable);
+        std::vector<std::uint32_t> parent (N * H, 0);
+        struct Entry {
+          meters_t f;
+          meters_t g;
+          std::uint32_t state;
+          bool operator< (const Entry& o) const {
+            if (f != o.f)
+              return f < o.f;
+            if (g != o.g)
+              return g < o.g;
+            return state < o.state;
+          }
+        };
+        QuadHeap<Entry> open;
+        open.data.reserve (std::min<std::size_t> (N * 2, 32768));
+
+        const std::uint32_t s0 = static_cast<std::uint32_t> (start * H + 8);
+        best_g[s0] = 0.0f * u::m;
+        parent[s0] = s0;
+        open.push (
+          { heur (grid.x_of (start), grid.y_of (start)), 0.0f * u::m, s0 });
+
+        std::uint32_t reached_state =
+          std::numeric_limits<std::uint32_t>::max ();
+        meters_t reached_cost = k_unreachable;
+
+        while (!open.empty ()) {
+          const auto [f, cur_g, st] = open.pop ();
+          if (cur_g > best_g[st])
+            continue;
+          if (f > max_cost_budget)
+            break;
+          const std::size_t u = st / H;
+          const int prev_dir = static_cast<int> (st % H);
+          if (u == goal) {
+            reached_state = st;
+            reached_cost = cur_g;
+            break;
+          }
+          const int ux = grid.x_of (u);
+          const int uy = grid.y_of (u);
+          const SurfaceElevation hu = grid.elevation[u];
+          const meters_t conv_u = grid.convexity[u];
+
+          for (int d = 0; d < 8; ++d) {
+            const int nx = ux + k_dirs8[d][0];
+            const int ny = uy + k_dirs8[d][1];
+            if (!grid.valid (nx, ny))
+              continue;
+            const std::size_t v = grid.node (nx, ny);
+            if (grid.water[v] != MacroLattice::Dry)
+              continue;
+            const meters_t run = dir_run[d];
+            const grade_t grade_v =
+              quantity_cast<grade> (rise_m (hu, grid.elevation[v]) / run);
+            if (grade_v > params.max_grade)
+              continue;
+
+            // Base grade cost.
+            const auto g_ratio =
+              static_cast<float> (grade_v / params.designed_grade);
+            scale_factor_t mult =
+              (1.0f + 0.85f * g_ratio * g_ratio) * scale_factor[one];
+
+            // California State Parks Half-Rule & Water's Veto:
+            // penalize alignments running straight down steep fall lines,
+            // especially where contributing area concentrates runoff.
+            const slope_t ss = grid.sideslope[v];
+            if (!params.allow_steep_shortcut &&
+                ss > 0.10f * terrain_slope[one]) {
+              const grade_t half_cap =
+                (0.50f * ss.numerical_value_in (one)) * grade[one];
+              if (grade_v > half_cap) {
+                const auto excess =
+                  (grade_v - half_cap).numerical_value_in (one) /
+                  std::max (ss.numerical_value_in (one), 0.1f);
+                const auto fall_align = std::fabs (
+                  dot (dir_unit[d], grid.downhill[v]).numerical_value_in (one));
+                const scale_factor_t catch_f =
+                  (1.0f +
+                   0.35f * cr::log2 (1.0f + static_cast<float> (
+                                              grid.catchment[v] /
+                                              (2500.0f * u::m * u::m)))) *
+                  scale_factor[one];
+                mult += (params.half_rule_weight.numerical_value_in (one) *
+                         excess * excess * (0.4f + 0.6f * fall_align) *
+                         catch_f.numerical_value_in (one)) *
+                        scale_factor[one];
+              }
+            }
+
+            // Terrain cover & rivers.
+            mult += (1.6f * grid.river[v].numerical_value_in (one) +
+                     0.35f * grid.forest[v].numerical_value_in (one) +
+                     2.4f * grid.mire[v].numerical_value_in (one)) *
+                    scale_factor[one];
+
+            // Convivial positive-control-point pull.
+            mult = (mult.numerical_value_in (one) *
+                    grid.convivial_mult[v].numerical_value_in (one)) *
+                   scale_factor[one];
+
+            // Optional loop-separation avoidance.
+            if (!grid.avoid.empty ())
+              mult += grid.avoid[v];
+
+            // Stigmergic tread reuse discount.
+            const std::uint8_t wv = grid.wear[v];
+            if (wv == 2 || wv == 1)
+              mult = (mult.numerical_value_in (one) *
+                      params.trail_reuse.numerical_value_in (one)) *
+                     scale_factor[one];
+            else if (wv >= 3)
+              mult = (mult.numerical_value_in (one) *
+                      params.road_reuse.numerical_value_in (one)) *
+                     scale_factor[one];
+
+            // Hague & Gilks directional persistence: turning costs extra,
+            // making switchbacks form long, clean traverses. Turning on convex
+            // spurs (conv_u > 0) is cheaper than turning inside wet gullies
+            // (conv_u < 0), matching real trail-engineering switchback rules.
+            meters_t turn_pen = 0.0f * u::m;
+            if (prev_dir < 8 && prev_dir != d) {
+              int diff = std::abs (d - prev_dir);
+              if (diff > 4)
+                diff = 8 - diff;
+              // Disallow immediate 180-degree hairpins back to same cell.
+              if (diff == 4)
+                continue;
+              const scale_factor_t spur_bonus =
+                (conv_u > 0.15f * u::m    ? 0.65f
+                 : conv_u < -0.15f * u::m ? 1.45f
+                                          : 1.0f) *
+                scale_factor[one];
+              const proportion_t turn_mag =
+                (static_cast<float> (diff) / 3.0f) * proportion[one];
+              const auto tm = turn_mag.numerical_value_in (one);
+              turn_pen =
+                run * (params.persistence.numerical_value_in (one) * 1.85f *
+                       tm * tm * spur_bonus.numerical_value_in (one));
+            }
+
+            const meters_t ng =
+              cur_g + run * mult.numerical_value_in (one) + turn_pen;
+            const std::uint32_t nst = static_cast<std::uint32_t> (v * H + d);
+            if (ng < best_g[nst]) {
+              best_g[nst] = ng;
+              parent[nst] = st;
+              const int vx = grid.x_of (v);
+              const int vy = grid.y_of (v);
+              open.push ({ ng + heur (vx, vy), ng, nst });
+            }
+          }
+        }
+
+        if (reached_state == std::numeric_limits<std::uint32_t>::max ())
+          return { {}, k_unreachable };
+
+        std::vector<std::size_t> path;
+        for (std::uint32_t cur = reached_state;; cur = parent[cur]) {
+          path.push_back (cur / H);
+          if (cur == s0)
+            break;
+        }
+        std::ranges::reverse (path);
+        return { std::move (path), reached_cost };
+      }
+
+      // Unwrap a sequence of lattice nodes into continuous world coordinates,
+      // followed by gentle passable Chaikin corner-cutting.
+      std::vector<plan_position_t>
+      unwrap_and_smooth (const MacroLattice& lat,
+                         const std::vector<std::size_t>& nodes,
+                         const SourceGround& src,
+                         bool loop,
+                         int smooth_rounds = 2) {
+        std::vector<plan_position_t> pts;
+        if (nodes.empty ())
+          return pts;
+        pts.reserve (nodes.size ());
+        int x = lat.x_of_node (nodes.front ());
+        int y = lat.y_of_node (nodes.front ());
+        for (std::size_t i = 0; i < nodes.size (); ++i) {
+          if (i > 0) {
+            x += lat.delta (lat.x_of_node (nodes[i - 1]),
+                            lat.x_of_node (nodes[i]),
+                            lat.width);
+            y += lat.delta (lat.y_of_node (nodes[i - 1]),
+                            lat.y_of_node (nodes[i]),
+                            lat.height);
+          }
+          pts.push_back (plan_position (x * lat.sx, y * lat.sz));
+        }
+        for (int r = 0; r < smooth_rounds && pts.size () > 2; ++r) {
+          std::vector<plan_position_t> next;
+          next.reserve (pts.size () * 2);
+          if (loop) {
+            const plan_displacement_t wrap = pts.back () - pts.front ();
+            const std::size_t span = pts.size () - 1;
+            for (std::size_t i = 0; i < span; ++i) {
+              const plan_position_t a = pts[i];
+              const plan_position_t b = pts[i + 1];
+              const plan_position_t p1 = a + (b - a) * 0.25f;
+              const plan_position_t p2 = a + (b - a) * 0.75f;
+              next.push_back (src.water_depth_at (p1) <= 0.5f * u::m ? p1 : a);
+              next.push_back (src.water_depth_at (p2) <= 0.5f * u::m ? p2 : b);
+            }
+            next.push_back (next.front () + wrap);
+          } else {
+            next.push_back (pts.front ());
+            for (std::size_t i = 0; i + 1 < pts.size (); ++i) {
+              const plan_position_t a = pts[i];
+              const plan_position_t b = pts[i + 1];
+              const plan_position_t p1 = a + (b - a) * 0.25f;
+              const plan_position_t p2 = a + (b - a) * 0.75f;
+              next.push_back (src.water_depth_at (p1) <= 0.5f * u::m ? p1 : a);
+              next.push_back (src.water_depth_at (p2) <= 0.5f * u::m ? p2 : b);
+            }
+            next.push_back (pts.back ());
+          }
+          pts = std::move (next);
+        }
+        return pts;
+      }
+
+      std::vector<plan_position_t>
+      smooth_local_polyline (const std::vector<plan_position_t>& raw,
+                             const SourceGround& src,
+                             int rounds = 1) {
+        std::vector<plan_position_t> pts = raw;
+        for (int r = 0; r < rounds && pts.size () > 2; ++r) {
+          std::vector<plan_position_t> next;
+          next.reserve (pts.size () * 2);
           next.push_back (pts.front ());
           for (std::size_t i = 0; i + 1 < pts.size (); ++i) {
             const plan_position_t a = pts[i];
             const plan_position_t b = pts[i + 1];
             const plan_position_t p1 = a + (b - a) * 0.25f;
             const plan_position_t p2 = a + (b - a) * 0.75f;
-            next.push_back (src.water_depth_at (p1) <= 0.5f * u::m ? p1 : a);
-            next.push_back (src.water_depth_at (p2) <= 0.5f * u::m ? p2 : b);
+            next.push_back (src.water_depth_at (p1) <= 0.2f * u::m ? p1 : a);
+            next.push_back (src.water_depth_at (p2) <= 0.2f * u::m ? p2 : b);
           }
           next.push_back (pts.back ());
+          pts = std::move (next);
         }
-        pts = std::move (next);
+        return pts;
       }
-      return pts;
-    }
 
-    std::vector<plan_position_t>
-    smooth_local_polyline (const std::vector<plan_position_t>& raw,
-                           const SourceGround& src,
-                           int rounds = 1) {
-      std::vector<plan_position_t> pts = raw;
-      for (int r = 0; r < rounds && pts.size () > 2; ++r) {
-        std::vector<plan_position_t> next;
-        next.reserve (pts.size () * 2);
-        next.push_back (pts.front ());
-        for (std::size_t i = 0; i + 1 < pts.size (); ++i) {
-          const plan_position_t a = pts[i];
-          const plan_position_t b = pts[i + 1];
-          const plan_position_t p1 = a + (b - a) * 0.25f;
-          const plan_position_t p2 = a + (b - a) * 0.75f;
-          next.push_back (src.water_depth_at (p1) <= 0.2f * u::m ? p1 : a);
-          next.push_back (src.water_depth_at (p2) <= 0.2f * u::m ? p2 : b);
+      // Measure length, grade statistics, half-rule compliance, and switchback
+      // count for a finished way.
+      void measure_way (RouteWay& way, const SourceGround& src) {
+        way.heights.resize (way.points.size ());
+        for (std::size_t i = 0; i < way.points.size (); ++i)
+          way.heights[i] = src.elevation_at (way.points[i]);
+
+        meters_t total_len = 0.0f * u::m;
+        meters_t weighted_rise = 0.0f * u::m;
+        grade_t max_g = 0.0f * grade[one];
+        std::size_t sloped_segs = 0;
+        std::size_t half_ok_segs = 0;
+        std::uint32_t switchbacks = 0;
+
+        // Track running tangent over ~35 m windows to detect true switchback
+        // reversals rather than single-segment grid jitter.
+        plan_direction_t prev_leg = k_zero_dir;
+        bool have_prev_leg = false;
+        meters_t since_turn = 0.0f * u::m;
+
+        for (std::size_t i = 1; i < way.points.size (); ++i) {
+          const plan_displacement_t d = way.points[i] - way.points[i - 1];
+          const meters_t seg_len = hypot (d);
+          if (seg_len < 1e-3f * u::m)
+            continue;
+          total_len += seg_len;
+          since_turn += seg_len;
+          const meters_t dh = rise_m (way.heights[i - 1], way.heights[i]);
+          const grade_t g = quantity_cast<grade> (dh / seg_len);
+          weighted_rise += dh;
+          max_g = std::max (max_g, g);
+
+          const plan_position_t mid = way.points[i - 1] + d * 0.5f;
+          const slope_t ss = src.slope_at (mid);
+          if (ss > 0.12f * terrain_slope[one]) {
+            ++sloped_segs;
+            if (g <= (0.55f * ss.numerical_value_in (one)) * grade[one])
+              ++half_ok_segs;
+          }
+
+          if (since_turn >= 28.0f * u::m) {
+            const plan_direction_t unit =
+              plan_unit_direction (plan_value (d) / meters_value (seg_len));
+            if (have_prev_leg && ss > 0.12f * terrain_slope[one]) {
+              const auto dot_v = dot (prev_leg, unit).numerical_value_in (one);
+              // Heading reversal > ~105 degrees on sloped hillside.
+              if (dot_v < -0.25f) {
+                ++switchbacks;
+                since_turn = 0.0f * u::m;
+              }
+            }
+            prev_leg = unit;
+            have_prev_leg = true;
+          }
         }
-        next.push_back (pts.back ());
-        pts = std::move (next);
+
+        way.length = total_len;
+        way.mean_grade = total_len > 0.0f * u::m
+                           ? quantity_cast<grade> (weighted_rise / total_len)
+                           : 0.0f * grade[one];
+        way.max_grade = max_g;
+        way.half_rule_compliance =
+          (sloped_segs > 0 ? static_cast<float> (half_ok_segs) /
+                               static_cast<float> (sloped_segs)
+                           : 1.0f) *
+          proportion[one];
+        way.switchbacks = switchbacks;
       }
-      return pts;
-    }
 
-    // Measure length, grade statistics, half-rule compliance, and switchback
-    // count for a finished way.
-    void measure_way (RouteWay& way, const SourceGround& src) {
-      way.heights.resize (way.points.size ());
-      for (std::size_t i = 0; i < way.points.size (); ++i)
-        way.heights[i] = src.elevation_at (way.points[i]);
-
-      meters_t total_len = 0.0f * u::m;
-      meters_t weighted_rise = 0.0f * u::m;
-      grade_t max_g = 0.0f * grade[one];
-      std::size_t sloped_segs = 0;
-      std::size_t half_ok_segs = 0;
-      std::uint32_t switchbacks = 0;
-
-      // Track running tangent over ~35 m windows to detect true switchback
-      // reversals rather than single-segment grid jitter.
-      plan_direction_t prev_leg = k_zero_dir;
-      bool have_prev_leg = false;
-      meters_t since_turn = 0.0f * u::m;
-
-      for (std::size_t i = 1; i < way.points.size (); ++i) {
-        const plan_displacement_t d = way.points[i] - way.points[i - 1];
-        const meters_t seg_len = hypot (d);
-        if (seg_len < 1e-3f * u::m)
-          continue;
-        total_len += seg_len;
-        since_turn += seg_len;
-        const meters_t dh = rise_m (way.heights[i - 1], way.heights[i]);
-        const grade_t g = quantity_cast<grade> (dh / seg_len);
-        weighted_rise += dh;
-        max_g = std::max (max_g, g);
-
-        const plan_position_t mid = way.points[i - 1] + d * 0.5f;
-        const slope_t ss = src.slope_at (mid);
-        if (ss > 0.12f * terrain_slope[one]) {
-          ++sloped_segs;
-          if (g <= (0.55f * ss.numerical_value_in (one)) * grade[one])
-            ++half_ok_segs;
+      // Roll place historical ages (founded / abandoned) by kind.
+      void roll_place_history (RoutePlace& p,
+                               std::uint32_t idx,
+                               std::uint32_t seed) {
+        struct Hist {
+          age_t f_lo;
+          age_t f_hi;
+          probability_t abandon_p;
+          age_t a_lo;
+          age_t a_hi;
+        };
+        Hist h {};
+        switch (p.kind) {
+        case PlaceKind::Harbor:
+          h = { 300.0f * k_years,
+                750.0f * k_years,
+                0.15f * probability[one],
+                20.0f * k_years,
+                140.0f * k_years };
+          break;
+        case PlaceKind::Village:
+          h = { 250.0f * k_years,
+                700.0f * k_years,
+                0.20f * probability[one],
+                15.0f * k_years,
+                160.0f * k_years };
+          break;
+        case PlaceKind::Crossroads:
+          h = { 120.0f * k_years,
+                400.0f * k_years,
+                0.10f * probability[one],
+                10.0f * k_years,
+                80.0f * k_years };
+          break;
+        case PlaceKind::LakeOutlet:
+          h = { 160.0f * k_years,
+                500.0f * k_years,
+                0.35f * probability[one],
+                15.0f * k_years,
+                130.0f * k_years };
+          break;
+        case PlaceKind::Trailhead:
+          h = { 20.0f * k_years,
+                80.0f * k_years,
+                0.0f * probability[one],
+                0.0f * k_years,
+                0.0f * k_years };
+          break;
+        case PlaceKind::Pass:
+          h = { 400.0f * k_years,
+                1200.0f * k_years,
+                0.0f * probability[one],
+                0.0f * k_years,
+                0.0f * k_years };
+          break;
+        case PlaceKind::Sanctuary:
+          h = { 1500.0f * k_years,
+                3500.0f * k_years,
+                0.55f * probability[one],
+                150.0f * k_years,
+                1400.0f * k_years };
+          break;
+        case PlaceKind::Waterfall:
+        case PlaceKind::Beach:
+        case PlaceKind::Meadow:
+        case PlaceKind::Summit:
+          h = { 100.0f * k_years,
+                600.0f * k_years,
+                0.0f * probability[one],
+                0.0f * k_years,
+                0.0f * k_years };
+          break;
+        case PlaceKind::Garden:
+        case PlaceKind::Fountain:
+          h = { 60.0f * k_years,
+                260.0f * k_years,
+                0.15f * probability[one],
+                10.0f * k_years,
+                60.0f * k_years };
+          break;
+        case PlaceKind::Campsite:
+        case PlaceKind::ViewBench:
+        case PlaceKind::Waypoint:
+          h = { 10.0f * k_years,
+                70.0f * k_years,
+                0.08f * probability[one],
+                5.0f * k_years,
+                25.0f * k_years };
+          break;
+        case PlaceKind::Count:
+          break;
         }
+        const proportion_t r1 = hash_unit (seed, idx, 11);
+        const proportion_t r2 = hash_unit (seed, idx, 23);
+        const proportion_t r3 = hash_unit (seed, idx, 37);
+        p.founded = whole_years (h.f_lo + (h.f_hi - h.f_lo) *
+                                            r1.numerical_value_in (one));
+        p.abandoned =
+          r2.numerical_value_in (one) < h.abandon_p.numerical_value_in (one)
+            ? std::min (whole_years (h.a_lo + (h.a_hi - h.a_lo) *
+                                                r3.numerical_value_in (one)),
+                        whole_years (0.9f * p.founded))
+            : 0.0f * k_years;
+      }
 
-        if (since_turn >= 28.0f * u::m) {
-          const plan_direction_t unit =
-            plan_unit_direction (plan_value (d) / meters_value (seg_len));
-          if (have_prev_leg && ss > 0.12f * terrain_slope[one]) {
-            const auto dot_v = dot (prev_leg, unit).numerical_value_in (one);
-            // Heading reversal > ~105 degrees on sloped hillside.
-            if (dot_v < -0.25f) {
-              ++switchbacks;
-              since_turn = 0.0f * u::m;
+      // Distance between two points on the world torus.
+      meters_t
+      torus_dist (plan_position_t a, plan_position_t b, plan_extent_t period) {
+        return hypot (minimum_image (a - b, period));
+      }
+
+      // Check minimum spacing against existing places matching a predicate.
+      template <typename Pred>
+      bool too_close (const std::vector<RoutePlace>& places,
+                      plan_position_t at,
+                      plan_extent_t period,
+                      meters_t min_dist,
+                      Pred&& pred) {
+        for (const RoutePlace& p : places)
+          if (pred (p) && torus_dist (p.at, at, period) < min_dist)
+            return true;
+        return false;
+      }
+
+      // Compact graph shortest-path helper used inside the adaptive-conductance
+      // loop.
+      struct GraphEdge {
+        std::uint32_t u = 0;
+        std::uint32_t v = 0;
+        bool loop = false;
+        meters_t base_cost = 1.0f * u::m;
+        meters_t length_m = 1.0f * u::m;
+        scale_factor_t conductance = 1.0f * scale_factor[one];
+        scale_factor_t flux = 0.0f * scale_factor[one];
+        bool alive = true;
+        std::vector<std::size_t> lattice_nodes;
+      };
+
+      void graph_dijkstra (std::size_t num_nodes,
+                           const std::vector<GraphEdge>& edges,
+                           const std::vector<std::vector<std::uint32_t>>& adj,
+                           std::uint32_t source,
+                           bool use_conductance,
+                           std::vector<meters_t>& dist,
+                           std::vector<std::uint32_t>& prev_edge,
+                           std::vector<std::uint32_t>& prev_node) {
+        dist.assign (num_nodes, k_unreachable);
+        prev_edge.assign (num_nodes, no_route_node);
+        prev_node.assign (num_nodes, no_route_node);
+        struct QItem {
+          meters_t d;
+          std::uint32_t u;
+          bool operator< (const QItem& o) const {
+            return d != o.d ? d < o.d : u < o.u;
+          }
+        };
+        QuadHeap<QItem> pq;
+        dist[source] = 0.0f * u::m;
+        pq.push ({ 0.0f * u::m, source });
+        while (!pq.empty ()) {
+          const auto [du, u] = pq.pop ();
+          if (du > dist[u])
+            continue;
+          for (const std::uint32_t ei : adj[u]) {
+            const GraphEdge& e = edges[ei];
+            if (!e.alive || e.loop)
+              continue;
+            const std::uint32_t v = e.u == u ? e.v : e.u;
+            const meters_t w =
+              use_conductance
+                ? e.base_cost /
+                    (0.25f +
+                     0.75f * cr::pow (
+                               std::max (e.conductance.numerical_value_in (one),
+                                         0.02f),
+                               0.65f))
+                : e.length_m;
+            const meters_t nd = du + w;
+            if (nd < dist[v]) {
+              dist[v] = nd;
+              prev_edge[v] = ei;
+              prev_node[v] = u;
+              pq.push ({ nd, v });
             }
           }
-          prev_leg = unit;
-          have_prev_leg = true;
         }
       }
-
-      way.length = total_len;
-      way.mean_grade = total_len > 0.0f * u::m
-                         ? quantity_cast<grade> (weighted_rise / total_len)
-                         : 0.0f * grade[one];
-      way.max_grade = max_g;
-      way.half_rule_compliance =
-        (sloped_segs > 0 ? static_cast<float> (half_ok_segs) /
-                             static_cast<float> (sloped_segs)
-                         : 1.0f) *
-        proportion[one];
-      way.switchbacks = switchbacks;
-    }
-
-    // Roll place historical ages (founded / abandoned) by kind.
-    void roll_place_history (RoutePlace& p,
-                             std::uint32_t idx,
-                             std::uint32_t seed) {
-      struct Hist {
-        age_t f_lo;
-        age_t f_hi;
-        probability_t abandon_p;
-        age_t a_lo;
-        age_t a_hi;
-      };
-      Hist h {};
-      switch (p.kind) {
-      case PlaceKind::Harbor:
-        h = { 300.0f * k_years,
-              750.0f * k_years,
-              0.15f * probability[one],
-              20.0f * k_years,
-              140.0f * k_years };
-        break;
-      case PlaceKind::Village:
-        h = { 250.0f * k_years,
-              700.0f * k_years,
-              0.20f * probability[one],
-              15.0f * k_years,
-              160.0f * k_years };
-        break;
-      case PlaceKind::Crossroads:
-        h = { 120.0f * k_years,
-              400.0f * k_years,
-              0.10f * probability[one],
-              10.0f * k_years,
-              80.0f * k_years };
-        break;
-      case PlaceKind::LakeOutlet:
-        h = { 160.0f * k_years,
-              500.0f * k_years,
-              0.35f * probability[one],
-              15.0f * k_years,
-              130.0f * k_years };
-        break;
-      case PlaceKind::Trailhead:
-        h = { 20.0f * k_years,
-              80.0f * k_years,
-              0.0f * probability[one],
-              0.0f * k_years,
-              0.0f * k_years };
-        break;
-      case PlaceKind::Pass:
-        h = { 400.0f * k_years,
-              1200.0f * k_years,
-              0.0f * probability[one],
-              0.0f * k_years,
-              0.0f * k_years };
-        break;
-      case PlaceKind::Sanctuary:
-        h = { 1500.0f * k_years,
-              3500.0f * k_years,
-              0.55f * probability[one],
-              150.0f * k_years,
-              1400.0f * k_years };
-        break;
-      case PlaceKind::Waterfall:
-      case PlaceKind::Beach:
-      case PlaceKind::Meadow:
-      case PlaceKind::Summit:
-        h = { 100.0f * k_years,
-              600.0f * k_years,
-              0.0f * probability[one],
-              0.0f * k_years,
-              0.0f * k_years };
-        break;
-      case PlaceKind::Garden:
-      case PlaceKind::Fountain:
-        h = { 60.0f * k_years,
-              260.0f * k_years,
-              0.15f * probability[one],
-              10.0f * k_years,
-              60.0f * k_years };
-        break;
-      case PlaceKind::Campsite:
-      case PlaceKind::ViewBench:
-      case PlaceKind::Waypoint:
-        h = { 10.0f * k_years,
-              70.0f * k_years,
-              0.08f * probability[one],
-              5.0f * k_years,
-              25.0f * k_years };
-        break;
-      case PlaceKind::Count:
-        break;
-      }
-      const proportion_t r1 = hash_unit (seed, idx, 11);
-      const proportion_t r2 = hash_unit (seed, idx, 23);
-      const proportion_t r3 = hash_unit (seed, idx, 37);
-      p.founded =
-        whole_years (h.f_lo + (h.f_hi - h.f_lo) * r1.numerical_value_in (one));
-      p.abandoned =
-        r2.numerical_value_in (one) < h.abandon_p.numerical_value_in (one)
-          ? std::min (whole_years (h.a_lo +
-                                   (h.a_hi - h.a_lo) *
-                                     r3.numerical_value_in (one)),
-                      whole_years (0.9f * p.founded))
-          : 0.0f * k_years;
-    }
-
-    // Distance between two points on the world torus.
-    meters_t torus_dist (plan_position_t a,
-                         plan_position_t b,
-                         plan_extent_t period) {
-      return hypot (minimum_image (a - b, period));
-    }
-
-    // Check minimum spacing against existing places matching a predicate.
-    template <typename Pred>
-    bool too_close (const std::vector<RoutePlace>& places,
-                    plan_position_t at,
-                    plan_extent_t period,
-                    meters_t min_dist,
-                    Pred&& pred) {
-      for (const RoutePlace& p : places)
-        if (pred (p) && torus_dist (p.at, at, period) < min_dist)
-          return true;
-      return false;
-    }
-
-    // Compact graph shortest-path helper used inside the adaptive-conductance
-    // loop.
-    struct GraphEdge {
-      std::uint32_t u = 0;
-      std::uint32_t v = 0;
-      bool loop = false;
-      meters_t base_cost = 1.0f * u::m;
-      meters_t length_m = 1.0f * u::m;
-      scale_factor_t conductance = 1.0f * scale_factor[one];
-      scale_factor_t flux = 0.0f * scale_factor[one];
-      bool alive = true;
-      std::vector<std::size_t> lattice_nodes;
-    };
-
-    void graph_dijkstra (std::size_t num_nodes,
-                         const std::vector<GraphEdge>& edges,
-                         const std::vector<std::vector<std::uint32_t>>& adj,
-                         std::uint32_t source,
-                         bool use_conductance,
-                         std::vector<meters_t>& dist,
-                         std::vector<std::uint32_t>& prev_edge,
-                         std::vector<std::uint32_t>& prev_node) {
-      dist.assign (num_nodes, k_unreachable);
-      prev_edge.assign (num_nodes, no_route_node);
-      prev_node.assign (num_nodes, no_route_node);
-      struct QItem {
-        meters_t d;
-        std::uint32_t u;
-        bool operator< (const QItem& o) const {
-          return d != o.d ? d < o.d : u < o.u;
-        }
-      };
-      QuadHeap<QItem> pq;
-      dist[source] = 0.0f * u::m;
-      pq.push ({ 0.0f * u::m, source });
-      while (!pq.empty ()) {
-        const auto [du, u] = pq.pop ();
-        if (du > dist[u])
-          continue;
-        for (const std::uint32_t ei : adj[u]) {
-          const GraphEdge& e = edges[ei];
-          if (!e.alive || e.loop)
-            continue;
-          const std::uint32_t v = e.u == u ? e.v : e.u;
-          const meters_t w =
-            use_conductance
-              ? e.base_cost /
-                  (0.25f +
-                   0.75f *
-                     cr::pow (std::max (e.conductance.numerical_value_in (one),
-                                        0.02f),
-                              0.65f))
-              : e.length_m;
-          const meters_t nd = du + w;
-          if (nd < dist[v]) {
-            dist[v] = nd;
-            prev_edge[v] = ei;
-            prev_node[v] = u;
-            pq.push ({ nd, v });
-          }
-        }
-      }
-    }
     } // namespace rg
   } // namespace
 
@@ -1722,8 +1734,8 @@ namespace moppe::terrain {
     graph.period = src.period;
 
     // ---- Stage A: Macro lattice & landscape readings ----
-    MacroLattice lat =
-      build_macro_lattice (src, river_area, sea_level, options.max_macro_lattice);
+    MacroLattice lat = build_macro_lattice (
+      src, river_area, sea_level, options.max_macro_lattice);
     const auto t_lattice = Clock::now ();
 
     const scale_factor_t wscale = world_scale (src.period);
@@ -1741,7 +1753,8 @@ namespace moppe::terrain {
                           bool has_facing = false,
                           plan_direction_t facing = k_east_dir,
                           bool emergent = false) -> std::uint32_t {
-      const std::uint32_t id = static_cast<std::uint32_t> (graph.places.size ());
+      const std::uint32_t id =
+        static_cast<std::uint32_t> (graph.places.size ());
       RoutePlace p;
       p.kind = kind;
       p.scale = default_place_scale (kind);
@@ -1762,8 +1775,7 @@ namespace moppe::terrain {
     if (home_base != no_cell && home_base.value < domain.size ()) {
       const int hx = static_cast<int> (home_base.value % domain.width ());
       const int hz = static_cast<int> (home_base.value / domain.width ());
-      starter_node =
-        lat.node (hx * lat.width / src.w, hz * lat.height / src.h);
+      starter_node = lat.node (hx * lat.width / src.w, hz * lat.height / src.h);
     }
     if (!lat.dry (starter_node)) {
       // Find nearest dry gentle node.
@@ -1788,8 +1800,10 @@ namespace moppe::terrain {
         plan_direction_t sea_dir;
       };
       std::vector<Cand> cands;
-      const int rad = std::max (2, static_cast<int> (std::lround (
-                                     static_cast<float> (450.0f * u::m / lat.sx))));
+      const int rad =
+        std::max (2,
+                  static_cast<int> (
+                    std::lround (static_cast<float> (450.0f * u::m / lat.sx))));
       for (int y = 0; y < lat.height; ++y) {
         for (int x = 0; x < lat.width; ++x) {
           const std::size_t n = lat.node (x, y);
@@ -1823,42 +1837,42 @@ namespace moppe::terrain {
              static_cast<float> (std::max (1, land_n + sea_n))) *
             proportion[one];
           const PlanningScore shelter =
-            (1.0f - std::fabs (land_share.numerical_value_in (one) - 0.65f) *
-                      2.0f) *
+            (1.0f -
+             std::fabs (land_share.numerical_value_in (one) - 0.65f) * 2.0f) *
             planning_score[one];
           const PlanningScore flat =
             (1.0f - lat.steepness[n].numerical_value_in (one) / 0.09f) *
             planning_score[one];
           const PlanningScore mouth_bonus =
-            (0.25f * cr::log2 (1.0f +
-                               static_cast<float> (
-                                 lat.catchment[n] /
-                                 std::max (river_area,
-                                           1.0e4f * u::m * u::m)))) *
+            (0.25f *
+             cr::log2 (1.0f + static_cast<float> (
+                                lat.catchment[n] /
+                                std::max (river_area, 1.0e4f * u::m * u::m)))) *
             planning_score[one];
-          const auto slen = std::max (
-            cr::hypot (static_cast<float> (sx_sum), static_cast<float> (sy_sum)),
-            1e-3f);
+          const auto slen = std::max (cr::hypot (static_cast<float> (sx_sum),
+                                                 static_cast<float> (sy_sum)),
+                                      1e-3f);
           cands.push_back (
             { n,
               shelter + flat + mouth_bonus,
               plan_unit_direction (Vec2 (sx_sum / slen, sy_sum / slen)) });
         }
       }
-      std::sort (cands.begin (), cands.end (), [] (const Cand& a, const Cand& b) {
-        return a.score != b.score ? a.score > b.score : a.node < b.node;
-      });
-      const std::size_t limit =
-        std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                   2.5f * wscale_f)),
-                                 2,
-                                 12);
+      std::sort (
+        cands.begin (), cands.end (), [] (const Cand& a, const Cand& b) {
+          return a.score != b.score ? a.score > b.score : a.node < b.node;
+        });
+      const std::size_t limit = std::clamp<std::size_t> (
+        static_cast<std::size_t> (std::lround (2.5f * wscale_f)), 2, 12);
       const meters_t sep = 3400.0f * u::m * sscale_f;
       std::size_t kept = 0;
       for (const Cand& c : cands) {
         if (kept >= limit)
           break;
-        if (too_close (graph.places, lat.at (c.node), src.period, sep,
+        if (too_close (graph.places,
+                       lat.at (c.node),
+                       src.period,
+                       sep,
                        [] (const RoutePlace& p) {
                          return p.scale == PlaceScale::Macro;
                        }))
@@ -1893,23 +1907,24 @@ namespace moppe::terrain {
           // Look for nearby river / confluence within ~250 m.
           square_meters_t near_catch = lat.catchment[n];
           const int r2 =
-            std::max (1, static_cast<int> (std::lround (
-                           static_cast<float> (220.0f * u::m / lat.sx))));
+            std::max (1,
+                      static_cast<int> (std::lround (
+                        static_cast<float> (220.0f * u::m / lat.sx))));
           for (int dy = -r2; dy <= r2; dy += std::max (1, r2))
             for (int dx = -r2; dx <= r2; dx += std::max (1, r2))
               near_catch =
                 std::max (near_catch, lat.catchment[lat.node (x + dx, y + dy)]);
           const PlanningScore hydro =
-            cr::log2 (1.0f +
-                      static_cast<float> (
-                        near_catch /
-                        std::max (river_area, 1.0e4f * u::m * u::m))) *
+            cr::log2 (1.0f + static_cast<float> (
+                               near_catch /
+                               std::max (river_area, 1.0e4f * u::m * u::m))) *
             planning_score[one];
           const PlanningScore flat =
             (1.0f - lat.steepness[n].numerical_value_in (one) / 0.065f) *
             planning_score[one];
           const PlanningScore low =
-            (1.0f / (1.0f + static_cast<float> (elev_above / (160.0f * u::m)))) *
+            (1.0f /
+             (1.0f + static_cast<float> (elev_above / (160.0f * u::m)))) *
             planning_score[one];
           const PlanningScore open =
             (1.0f - 0.5f * lat.forest[n].numerical_value_in (one)) *
@@ -1919,20 +1934,21 @@ namespace moppe::terrain {
           cands.push_back ({ n, score });
         }
       }
-      std::sort (cands.begin (), cands.end (), [] (const Cand& a, const Cand& b) {
-        return a.score != b.score ? a.score > b.score : a.node < b.node;
-      });
-      const std::size_t limit =
-        std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                   3.5f * wscale_f)),
-                                 3,
-                                 20);
+      std::sort (
+        cands.begin (), cands.end (), [] (const Cand& a, const Cand& b) {
+          return a.score != b.score ? a.score > b.score : a.node < b.node;
+        });
+      const std::size_t limit = std::clamp<std::size_t> (
+        static_cast<std::size_t> (std::lround (3.5f * wscale_f)), 3, 20);
       const meters_t sep = 3000.0f * u::m * sscale_f;
       std::size_t kept = 0;
       for (const Cand& c : cands) {
         if (kept >= limit)
           break;
-        if (too_close (graph.places, lat.at (c.node), src.period, sep,
+        if (too_close (graph.places,
+                       lat.at (c.node),
+                       src.period,
+                       sep,
                        [] (const RoutePlace& p) {
                          return p.scale == PlaceScale::Macro ||
                                 p.kind == PlaceKind::Trailhead;
@@ -1984,15 +2000,13 @@ namespace moppe::terrain {
         }
         lakes.push_back (lk);
       }
-      std::sort (lakes.begin (), lakes.end (), [] (const Lake& a, const Lake& b) {
-        return a.cells != b.cells ? a.cells > b.cells : a.outlet < b.outlet;
-      });
+      std::sort (
+        lakes.begin (), lakes.end (), [] (const Lake& a, const Lake& b) {
+          return a.cells != b.cells ? a.cells > b.cells : a.outlet < b.outlet;
+        });
       const square_meters_t cell_a = lat.sx * lat.sz;
-      const std::size_t limit =
-        std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                   2.8f * wscale_f)),
-                                 2,
-                                 18);
+      const std::size_t limit = std::clamp<std::size_t> (
+        static_cast<std::size_t> (std::lround (2.8f * wscale_f)), 2, 18);
       const meters_t sep = 1500.0f * u::m * sscale_f;
       std::size_t kept = 0;
       for (const Lake& lk : lakes) {
@@ -2001,7 +2015,10 @@ namespace moppe::terrain {
         const square_meters_t la = static_cast<float> (lk.cells) * cell_a;
         if (lk.area < 0.0f * u::m * u::m || la < 5.0e4f * u::m * u::m)
           continue;
-        if (too_close (graph.places, lat.at (lk.outlet), src.period, sep,
+        if (too_close (graph.places,
+                       lat.at (lk.outlet),
+                       src.period,
+                       sep,
                        [] (const RoutePlace& p) {
                          return p.scale == PlaceScale::Macro ||
                                 p.kind == PlaceKind::LakeOutlet;
@@ -2021,11 +2038,11 @@ namespace moppe::terrain {
         meters_t score = 0.0f * u::m;
       };
       std::vector<PassCand> passes;
-      const int rad = std::clamp (
-        static_cast<int> (std::lround (
-          static_cast<float> (550.0f * u::m * sscale_f / lat.sx))),
-        2,
-        14);
+      const int rad =
+        std::clamp (static_cast<int> (std::lround (
+                      static_cast<float> (550.0f * u::m * sscale_f / lat.sx))),
+                    2,
+                    14);
       const int stride = std::max (1, lat.width / 256);
       for (int y = 0; y < lat.height; y += stride) {
         for (int x = 0; x < lat.width; x += stride) {
@@ -2038,8 +2055,10 @@ namespace moppe::terrain {
           // Evaluate saddle signature along two perpendicular pairs:
           // (E-W vs N-S) and (NE-SW vs NW-SE).
           auto axis_minmax = [&] (int dx, int dy) {
-            const SurfaceElevation ha = lat.elevation[lat.node (x + dx, y + dy)];
-            const SurfaceElevation hb = lat.elevation[lat.node (x - dx, y - dy)];
+            const SurfaceElevation ha =
+              lat.elevation[lat.node (x + dx, y + dy)];
+            const SurfaceElevation hb =
+              lat.elevation[lat.node (x - dx, y - dy)];
             return std::pair (above_m (std::min (ha, hb), h0),
                               above_m (std::max (ha, hb), h0));
           };
@@ -2063,22 +2082,23 @@ namespace moppe::terrain {
           }
         }
       }
-      std::sort (passes.begin (), passes.end (),
+      std::sort (passes.begin (),
+                 passes.end (),
                  [] (const PassCand& a, const PassCand& b) {
                    return a.score != b.score ? a.score > b.score
                                              : a.node < b.node;
                  });
-      const std::size_t limit =
-        std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                   3.2f * wscale_f)),
-                                 3,
-                                 22);
+      const std::size_t limit = std::clamp<std::size_t> (
+        static_cast<std::size_t> (std::lround (3.2f * wscale_f)), 3, 22);
       const meters_t sep = 2200.0f * u::m * sscale_f;
       std::size_t kept = 0;
       for (const PassCand& pc : passes) {
         if (kept >= limit)
           break;
-        if (too_close (graph.places, lat.at (pc.node), src.period, sep,
+        if (too_close (graph.places,
+                       lat.at (pc.node),
+                       src.period,
+                       sep,
                        [] (const RoutePlace& p) {
                          return p.kind == PlaceKind::Pass ||
                                 p.scale == PlaceScale::Macro;
@@ -2092,10 +2112,10 @@ namespace moppe::terrain {
     // 6. Sanctuaries & Summits (Peatfield intervisible peaks + prominent
     // alpine summits).
     {
-      const int block = std::max (
-        1,
-        static_cast<int> (std::lround (
-          static_cast<float> (220.0f * u::m * sscale_f / lat.sx))));
+      const int block =
+        std::max (1,
+                  static_cast<int> (std::lround (
+                    static_cast<float> (220.0f * u::m * sscale_f / lat.sx))));
       const int bx_n = std::max (1, lat.width / block);
       const int by_n = std::max (1, lat.height / block);
       std::vector<std::size_t> tops (static_cast<std::size_t> (bx_n) * by_n, 0);
@@ -2103,9 +2123,8 @@ namespace moppe::terrain {
         tops.size (), surface_elevation_point (-inf_f * u::m));
       for (int y = 0; y < by_n * block; ++y)
         for (int x = 0; x < bx_n * block; ++x) {
-          const std::size_t b =
-            static_cast<std::size_t> (y / block) * bx_n +
-            static_cast<std::size_t> (x / block);
+          const std::size_t b = static_cast<std::size_t> (y / block) * bx_n +
+                                static_cast<std::size_t> (x / block);
           const std::size_t n = lat.node (x, y);
           const SurfaceElevation h = lat.elevation[n];
           if (h > top_h[b]) {
@@ -2125,8 +2144,8 @@ namespace moppe::terrain {
               const std::size_t o =
                 static_cast<std::size_t> (wrap_index (by + dy, by_n)) * bx_n +
                 static_cast<std::size_t> (wrap_index (bx + dx, bx_n));
-              highest =
-                o == b || top_h[o] < top_h[b] || (top_h[o] == top_h[b] && o > b);
+              highest = o == b || top_h[o] < top_h[b] ||
+                        (top_h[o] == top_h[b] && o > b);
             }
           if (highest && lat.dry (tops[b]))
             peak_nodes.push_back (tops[b]);
@@ -2138,15 +2157,17 @@ namespace moppe::terrain {
         SurfaceElevation elev;
       };
       std::vector<PeakSite> evaluated (peak_nodes.size ());
-      parallel_for (peak_nodes.size (), 1, [&] (std::size_t b0, std::size_t b1) {
-        for (std::size_t i = b0; i < b1; ++i) {
-          const std::size_t n = peak_nodes[i];
-          evaluated[i] = { n,
-                           evaluate_vista (lat, vista_table, n, true),
-                           lat.elevation[n] };
-        }
-      });
-      std::sort (evaluated.begin (), evaluated.end (),
+      parallel_for (
+        peak_nodes.size (), 1, [&] (std::size_t b0, std::size_t b1) {
+          for (std::size_t i = b0; i < b1; ++i) {
+            const std::size_t n = peak_nodes[i];
+            evaluated[i] = { n,
+                             evaluate_vista (lat, vista_table, n, true),
+                             lat.elevation[n] };
+          }
+        });
+      std::sort (evaluated.begin (),
+                 evaluated.end (),
                  [] (const PeakSite& a, const PeakSite& b) {
                    return a.vista.regard != b.vista.regard
                             ? a.vista.regard > b.vista.regard
@@ -2154,11 +2175,8 @@ namespace moppe::terrain {
                  });
 
       // Elect intervisible Sanctuaries (Peatfield).
-      const std::size_t sanc_limit =
-        std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                   2.5f * wscale_f)),
-                                 2,
-                                 16);
+      const std::size_t sanc_limit = std::clamp<std::size_t> (
+        static_cast<std::size_t> (std::lround (2.5f * wscale_f)), 2, 16);
       const meters_t sanc_sep = 2200.0f * u::m * sscale_f;
       const meters_t sight_reach = 7000.0f * u::m * sscale_f;
       std::vector<std::uint32_t> sanc_ids;
@@ -2177,8 +2195,8 @@ namespace moppe::terrain {
             if (apart < sanc_sep)
               crowded = true;
             if (!answered && apart < sight_reach &&
-                line_of_sight (lat, evaluated[i].node, 4.0f * u::m, other,
-                               4.0f * u::m))
+                line_of_sight (
+                  lat, evaluated[i].node, 4.0f * u::m, other, 4.0f * u::m))
               answered = true;
           }
           if (crowded)
@@ -2204,23 +2222,24 @@ namespace moppe::terrain {
       for (std::size_t a = 0; a < sanc_ids.size (); ++a)
         for (std::size_t b = a + 1; b < sanc_ids.size (); ++b)
           if (lat.distance (sanc_nodes[a], sanc_nodes[b]) < sight_reach &&
-              line_of_sight (lat, sanc_nodes[a], 4.0f * u::m, sanc_nodes[b],
-                             4.0f * u::m))
+              line_of_sight (
+                lat, sanc_nodes[a], 4.0f * u::m, sanc_nodes[b], 4.0f * u::m))
             graph.sightlines.push_back ({ sanc_ids[a], sanc_ids[b] });
 
       // Elect additional alpine Summits (distinct from sanctuaries).
-      const std::size_t sum_limit =
-        std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                   4.0f * wscale_f)),
-                                 3,
-                                 28);
+      const std::size_t sum_limit = std::clamp<std::size_t> (
+        static_cast<std::size_t> (std::lround (4.0f * wscale_f)), 3, 28);
       const meters_t sum_sep = 1600.0f * u::m * sscale_f;
       std::size_t sum_kept = 0;
-      for (std::size_t i = 0; i < evaluated.size () && sum_kept < sum_limit; ++i) {
+      for (std::size_t i = 0; i < evaluated.size () && sum_kept < sum_limit;
+           ++i) {
         if (taken[i])
           continue;
-        if (too_close (graph.places, lat.at (evaluated[i].node), src.period,
-                       sum_sep, [] (const RoutePlace& p) {
+        if (too_close (graph.places,
+                       lat.at (evaluated[i].node),
+                       src.period,
+                       sum_sep,
+                       [] (const RoutePlace& p) {
                          return p.kind == PlaceKind::Sanctuary ||
                                 p.kind == PlaceKind::Summit;
                        }))
@@ -2247,32 +2266,30 @@ namespace moppe::terrain {
       for (const Waterfall& wf : rivers.waterfalls) {
         const meters_t sc =
           wf.drop *
-          (1.0f + 0.35f * cr::log2 (1.0f +
-                                    static_cast<float> (wf.contributing_area /
-                                                        std::max (river_area,
-                                                                  1.0e4f *
-                                                                    u::m *
-                                                                    u::m))));
+          (1.0f + 0.35f * cr::log2 (1.0f + static_cast<float> (
+                                             wf.contributing_area /
+                                             std::max (river_area,
+                                                       1.0e4f * u::m * u::m))));
         wfs.push_back ({ &wf, sc });
       }
-      std::sort (wfs.begin (), wfs.end (), [] (const WfCand& a, const WfCand& b) {
-        return a.score != b.score ? a.score > b.score
-                                  : a.wf->foot_cell.value < b.wf->foot_cell.value;
-      });
-      const std::size_t limit =
-        std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                   3.0f * wscale_f)),
-                                 2,
-                                 24);
+      std::sort (
+        wfs.begin (), wfs.end (), [] (const WfCand& a, const WfCand& b) {
+          return a.score != b.score
+                   ? a.score > b.score
+                   : a.wf->foot_cell.value < b.wf->foot_cell.value;
+        });
+      const std::size_t limit = std::clamp<std::size_t> (
+        static_cast<std::size_t> (std::lround (3.0f * wscale_f)), 2, 24);
       const meters_t sep = 1500.0f * u::m * sscale_f;
       std::size_t kept = 0;
       for (const WfCand& c : wfs) {
         if (kept >= limit)
           break;
-        const int fx = static_cast<int> (c.wf->foot_cell.value % domain.width ());
-        const int fz = static_cast<int> (c.wf->foot_cell.value / domain.width ());
-        const plan_position_t wf_pos =
-          plan_position (fx * src.sx, fz * src.sz);
+        const int fx =
+          static_cast<int> (c.wf->foot_cell.value % domain.width ());
+        const int fz =
+          static_cast<int> (c.wf->foot_cell.value / domain.width ());
+        const plan_position_t wf_pos = plan_position (fx * src.sx, fz * src.sz);
         const std::size_t center = lat.nearest_node (wf_pos);
         // Pick nearest dry viewing bank within 3 macro cells.
         std::size_t bank = lat.size ();
@@ -2285,7 +2302,8 @@ namespace moppe::terrain {
             if (lat.water[o] != MacroLattice::Dry ||
                 lat.steepness[o] > 0.28f * terrain_slope[one])
               continue;
-            const meters_t d = hypot (plan_displacement (dx * lat.sx, dy * lat.sz));
+            const meters_t d =
+              hypot (plan_displacement (dx * lat.sx, dy * lat.sz));
             if (d < best_bank_d) {
               best_bank_d = d;
               bank = o;
@@ -2293,7 +2311,10 @@ namespace moppe::terrain {
           }
         if (bank == lat.size ())
           continue;
-        if (too_close (graph.places, lat.at (bank), src.period, sep,
+        if (too_close (graph.places,
+                       lat.at (bank),
+                       src.period,
+                       sep,
                        [] (const RoutePlace& p) {
                          return p.kind == PlaceKind::Waterfall;
                        }))
@@ -2333,7 +2354,8 @@ namespace moppe::terrain {
               lat.sx * lat.steepness[n].numerical_value_in (one);
             drops.push_back ({ n, drop });
           }
-        std::sort (drops.begin (), drops.end (),
+        std::sort (drops.begin (),
+                   drops.end (),
                    [] (const DropCand& a, const DropCand& b) {
                      return a.score != b.score ? a.score > b.score
                                                : a.node < b.node;
@@ -2341,7 +2363,10 @@ namespace moppe::terrain {
         for (const DropCand& dc : drops) {
           if (kept >= limit)
             break;
-          if (too_close (graph.places, lat.at (dc.node), src.period, sep,
+          if (too_close (graph.places,
+                         lat.at (dc.node),
+                         src.period,
+                         sep,
                          [] (const RoutePlace& p) {
                            return p.kind == PlaceKind::Waterfall;
                          }))
@@ -2393,7 +2418,8 @@ namespace moppe::terrain {
             (1.0f - lat.forest[n].numerical_value_in (one)) *
             planning_score[one];
           const auto wlen = std::max (
-            cr::hypot (static_cast<float> (wx), static_cast<float> (wy)), 1e-3f);
+            cr::hypot (static_cast<float> (wx), static_cast<float> (wy)),
+            1e-3f);
           cands.push_back (
             { n,
               flat + open +
@@ -2401,22 +2427,23 @@ namespace moppe::terrain {
               plan_unit_direction (Vec2 (wx / wlen, wy / wlen)) });
         }
       }
-      std::sort (cands.begin (), cands.end (),
+      std::sort (cands.begin (),
+                 cands.end (),
                  [] (const BeachCand& a, const BeachCand& b) {
                    return a.score != b.score ? a.score > b.score
                                              : a.node < b.node;
                  });
-      const std::size_t limit =
-        std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                   2.8f * wscale_f)),
-                                 2,
-                                 20);
+      const std::size_t limit = std::clamp<std::size_t> (
+        static_cast<std::size_t> (std::lround (2.8f * wscale_f)), 2, 20);
       const meters_t sep = 1800.0f * u::m * sscale_f;
       std::size_t kept = 0;
       for (const BeachCand& c : cands) {
         if (kept >= limit)
           break;
-        if (too_close (graph.places, lat.at (c.node), src.period, sep,
+        if (too_close (graph.places,
+                       lat.at (c.node),
+                       src.period,
+                       sep,
                        [] (const RoutePlace& p) {
                          return p.kind == PlaceKind::Beach ||
                                 p.kind == PlaceKind::Harbor;
@@ -2457,27 +2484,29 @@ namespace moppe::terrain {
             (1.0f - lat.steepness[n].numerical_value_in (one) / 0.065f) *
             planning_score[one];
           const PlanningScore dry_mesic =
-            (1.0f - std::fabs (lat.wetness[n].numerical_value_in (one) - 0.30f)) *
+            (1.0f -
+             std::fabs (lat.wetness[n].numerical_value_in (one) - 0.30f)) *
             planning_score[one];
           cands.push_back ({ n, open + flat + 0.6f * dry_mesic });
         }
       }
-      std::sort (cands.begin (), cands.end (),
+      std::sort (cands.begin (),
+                 cands.end (),
                  [] (const MeadCand& a, const MeadCand& b) {
                    return a.score != b.score ? a.score > b.score
                                              : a.node < b.node;
                  });
-      const std::size_t limit =
-        std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                   3.8f * wscale_f)),
-                                 3,
-                                 28);
+      const std::size_t limit = std::clamp<std::size_t> (
+        static_cast<std::size_t> (std::lround (3.8f * wscale_f)), 3, 28);
       const meters_t sep = 1700.0f * u::m * sscale_f;
       std::size_t kept = 0;
       for (const MeadCand& c : cands) {
         if (kept >= limit)
           break;
-        if (too_close (graph.places, lat.at (c.node), src.period, sep,
+        if (too_close (graph.places,
+                       lat.at (c.node),
+                       src.period,
+                       sep,
                        [] (const RoutePlace& p) {
                          return p.kind == PlaceKind::Meadow ||
                                 p.scale == PlaceScale::Macro;
@@ -2490,10 +2519,8 @@ namespace moppe::terrain {
 
     // Stamp positive-control-point convivial pull onto macro lattice so road
     // corridors naturally curve past meadows, waterfalls, beaches, and passes.
-    stamp_convivial_pull (lat,
-                          graph.places,
-                          options.convivial_pull,
-                          450.0f * u::m * sscale_f);
+    stamp_convivial_pull (
+      lat, graph.places, options.convivial_pull, 450.0f * u::m * sscale_f);
     const auto t_centers = Clock::now ();
 
     // ---- Stage C: Macro Candidate Mesh + Adaptive Conductance + Alexandrian
@@ -2532,9 +2559,9 @@ namespace moppe::terrain {
     std::vector<CorridorJob> jobs;
     {
       std::unordered_map<std::uint64_t, bool> seen_pairs;
-      const meters_t max_pair = std::min (
-        std::min (x_of (src.period), z_of (src.period)) * 0.49f,
-        16500.0f * u::m * sscale_f);
+      const meters_t max_pair =
+        std::min (std::min (x_of (src.period), z_of (src.period)) * 0.49f,
+                  16500.0f * u::m * sscale_f);
       for (std::size_t i = 0; i < road_anchors.size (); ++i) {
         const std::uint32_t pa = road_anchors[i];
         std::vector<std::pair<meters_t, std::uint32_t>> nbrs;
@@ -2553,7 +2580,8 @@ namespace moppe::terrain {
           const std::uint32_t pb = nbrs[k].second;
           const std::uint32_t lo = std::min (pa, pb);
           const std::uint32_t hi = std::max (pa, pb);
-          const std::uint64_t key = (static_cast<std::uint64_t> (lo) << 32) | hi;
+          const std::uint64_t key =
+            (static_cast<std::uint64_t> (lo) << 32) | hi;
           if (seen_pairs.contains (key))
             continue;
           seen_pairs[key] = true;
@@ -2576,11 +2604,13 @@ namespace moppe::terrain {
       parallel_for (workers, 1, [&] (std::size_t, std::size_t) {
         AStarScratch scratch (lat.size ());
         for (;;) {
-          const std::size_t ji = cursor.fetch_add (1, std::memory_order_relaxed);
+          const std::size_t ji =
+            cursor.fetch_add (1, std::memory_order_relaxed);
           if (ji >= jobs.size ())
             break;
           CorridorJob& job = jobs[ji];
-          const meters_t budget = std::max (job.direct_m * 10.5f, 38000.0f * u::m);
+          const meters_t budget =
+            std::max (job.direct_m * 10.5f, 38000.0f * u::m);
           auto [path, cost] =
             route_macro_corridor (scratch, lat, job.node_a, job.node_b, budget);
           job.path = std::move (path);
@@ -2591,7 +2621,8 @@ namespace moppe::terrain {
 
     // Also route a continental periodic highway loop from the primary Harbor
     // (or Village/Trailhead) around the cheaper torus axis.
-    std::uint32_t loop_anchor = road_anchors.empty () ? 0 : road_anchors.front ();
+    std::uint32_t loop_anchor =
+      road_anchors.empty () ? 0 : road_anchors.front ();
     for (const std::uint32_t pi : road_anchors)
       if (graph.places[pi].kind == PlaceKind::Harbor) {
         loop_anchor = pi;
@@ -2604,7 +2635,8 @@ namespace moppe::terrain {
       std::array<std::pair<std::vector<std::size_t>, meters_t>, 2> rounds;
       parallel_for (2, 1, [&] (std::size_t b0, std::size_t b1) {
         for (std::size_t ax = b0; ax < b1; ++ax)
-          rounds[ax] = route_continental_loop (lat, src_n, static_cast<int> (ax));
+          rounds[ax] =
+            route_continental_loop (lat, src_n, static_cast<int> (ax));
       });
       for (std::size_t ax = 0; ax < 2; ++ax) {
         if (!rounds[ax].first.empty () && rounds[ax].second < cont_loop_cost) {
@@ -2631,10 +2663,10 @@ namespace moppe::terrain {
         }
         return existing;
       }
-      const std::uint32_t nid = static_cast<std::uint32_t> (graph.nodes.size ());
+      const std::uint32_t nid =
+        static_cast<std::uint32_t> (graph.nodes.size ());
       const plan_position_t pos = lat.at (lnode);
-      graph.nodes.push_back (
-        { kind, pos, src.elevation_at (pos), place_id });
+      graph.nodes.push_back ({ kind, pos, src.elevation_at (pos), place_id });
       lattice_to_node[lnode] = nid;
       if (place_id != no_route_place)
         graph.places[place_id].node = nid;
@@ -2848,11 +2880,10 @@ namespace moppe::terrain {
           mean_flux += e.flux;
           ++live_cnt;
         }
-      mean_flux =
-        live_cnt > 0
-          ? std::max (mean_flux / static_cast<float> (live_cnt),
-                      1e-4f * scale_factor[one])
-          : 1.0f * scale_factor[one];
+      mean_flux = live_cnt > 0
+                    ? std::max (mean_flux / static_cast<float> (live_cnt),
+                                1e-4f * scale_factor[one])
+                    : 1.0f * scale_factor[one];
       for (GraphEdge& e : macro_edges) {
         if (!e.alive)
           continue;
@@ -2879,20 +2910,21 @@ namespace moppe::terrain {
             continue;
           j_cands.push_back ({ node_betweenness[ni], ni });
         }
-        std::sort (j_cands.begin (), j_cands.end (),
-                   [] (auto a, auto b) { return a.first > b.first; });
-        const std::size_t max_add =
-          std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                     1.4f * wscale_f)),
-                                   1,
-                                   8);
+        std::sort (j_cands.begin (), j_cands.end (), [] (auto a, auto b) {
+          return a.first > b.first;
+        });
+        const std::size_t max_add = std::clamp<std::size_t> (
+          static_cast<std::size_t> (std::lround (1.4f * wscale_f)), 1, 8);
         const meters_t cr_sep = 2200.0f * u::m * sscale_f;
         std::size_t added = 0;
         for (const auto& [btw, ni] : j_cands) {
           (void)btw;
           if (added >= max_add)
             break;
-          if (too_close (graph.places, graph.nodes[ni].at, src.period, cr_sep,
+          if (too_close (graph.places,
+                         graph.nodes[ni].at,
+                         src.period,
+                         cr_sep,
                          [] (const RoutePlace& p) {
                            return p.scale == PlaceScale::Macro;
                          }))
@@ -2921,17 +2953,16 @@ namespace moppe::terrain {
       std::vector<std::uint32_t> order (macro_edges.size ());
       for (std::uint32_t i = 0; i < macro_edges.size (); ++i)
         order[i] = i;
-      std::sort (order.begin (), order.end (), [&] (std::uint32_t a,
-                                                    std::uint32_t b) {
-        return macro_edges[a].flux < macro_edges[b].flux;
-      });
+      std::sort (
+        order.begin (), order.end (), [&] (std::uint32_t a, std::uint32_t b) {
+          return macro_edges[a].flux < macro_edges[b].flux;
+        });
       scale_factor_t mean_flux = 0.0f * scale_factor[one];
       for (const GraphEdge& e : macro_edges)
         mean_flux += e.flux;
-      mean_flux =
-        macro_edges.empty ()
-          ? 1.0f * scale_factor[one]
-          : mean_flux / static_cast<float> (macro_edges.size ());
+      mean_flux = macro_edges.empty ()
+                    ? 1.0f * scale_factor[one]
+                    : mean_flux / static_cast<float> (macro_edges.size ());
       const auto detour_cap =
         options.loop_detour_threshold.numerical_value_in (one);
       std::vector<meters_t> dist;
@@ -2941,8 +2972,14 @@ namespace moppe::terrain {
         if (e.loop || e.flux > 0.30f * mean_flux)
           continue;
         e.alive = false;
-        graph_dijkstra (
-          graph.nodes.size (), macro_edges, macro_adj, e.u, false, dist, pe, pn);
+        graph_dijkstra (graph.nodes.size (),
+                        macro_edges,
+                        macro_adj,
+                        e.u,
+                        false,
+                        dist,
+                        pe,
+                        pn);
         // Restore if disconnecting or if the detour would exceed threshold.
         if (!(dist[e.v] < k_unreachable) || dist[e.v] > detour_cap * e.length_m)
           e.alive = true;
@@ -2998,12 +3035,12 @@ namespace moppe::terrain {
     for (std::size_t ei = 0; ei < macro_edges.size (); ++ei)
       if (macro_edges[ei].alive && !is_highway[ei])
         non_hwy.push_back (ei);
-    std::sort (non_hwy.begin (), non_hwy.end (), [&] (std::size_t a,
-                                                      std::size_t b) {
-      if (macro_edges[a].flux != macro_edges[b].flux)
-        return macro_edges[a].flux < macro_edges[b].flux;
-      return macro_edges[a].length_m > macro_edges[b].length_m;
-    });
+    std::sort (
+      non_hwy.begin (), non_hwy.end (), [&] (std::size_t a, std::size_t b) {
+        if (macro_edges[a].flux != macro_edges[b].flux)
+          return macro_edges[a].flux < macro_edges[b].flux;
+        return macro_edges[a].length_m > macro_edges[b].length_m;
+      });
     std::vector<bool> is_forest_track (macro_edges.size (), false);
     const std::size_t track_count = non_hwy.size () * 42 / 100;
     for (std::size_t k = 0; k < track_count; ++k)
@@ -3062,7 +3099,8 @@ namespace moppe::terrain {
             const meters_t d = torus_dist (w.points[i], p.at, src.period);
             if (d < best_d) {
               const std::size_t ln = lat.nearest_node (w.points[i]);
-              if (lat.dry (ln) && lat.steepness[ln] < 0.16f * terrain_slope[one]) {
+              if (lat.dry (ln) &&
+                  lat.steepness[ln] < 0.16f * terrain_slope[one]) {
                 best_d = d;
                 best_pt = w.points[i];
                 found = true;
@@ -3072,7 +3110,10 @@ namespace moppe::terrain {
         }
         if (!found || best_d < 350.0f * u::m)
           continue;
-        if (too_close (graph.places, best_pt, src.period, th_sep,
+        if (too_close (graph.places,
+                       best_pt,
+                       src.period,
+                       th_sep,
                        [] (const RoutePlace& q) {
                          return q.kind == PlaceKind::Trailhead ||
                                 q.scale == PlaceScale::Macro;
@@ -3147,9 +3188,11 @@ namespace moppe::terrain {
       }
       // Route high-attraction destinations first so secondary destinations
       // stigmergically merge onto earlier trunk trails.
-      std::sort (trail_targets.begin (), trail_targets.end (),
+      std::sort (trail_targets.begin (),
+                 trail_targets.end (),
                  [&] (std::uint32_t a, std::uint32_t b) {
-                   return graph.places[a].attraction > graph.places[b].attraction;
+                   return graph.places[a].attraction >
+                          graph.places[b].attraction;
                  });
 
       for (const std::uint32_t pi : trail_targets) {
@@ -3174,7 +3217,8 @@ namespace moppe::terrain {
         }
         if (best_src_n == no_route_node)
           continue;
-        const std::size_t start_l = lat.nearest_node (graph.nodes[best_src_n].at);
+        const std::size_t start_l =
+          lat.nearest_node (graph.nodes[best_src_n].at);
         const meters_t direct = lat.distance (start_l, goal_l);
         const meters_t budget = std::max (direct * 5.0f, 8000.0f * u::m);
         auto [path, cost] = route_mountain_trail (
@@ -3241,13 +3285,11 @@ namespace moppe::terrain {
       }
       const meters_t ridge_max = 5500.0f * u::m * sscale_f;
       std::size_t trunk_links = 0;
-      const std::size_t max_trunk_links =
-        std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                   3.5f * wscale_f)),
-                                 3,
-                                 24);
+      const std::size_t max_trunk_links = std::clamp<std::size_t> (
+        static_cast<std::size_t> (std::lround (3.5f * wscale_f)), 3, 24);
       for (std::size_t i = 0;
-           i < scenic_nodes.size () && trunk_links < max_trunk_links; ++i) {
+           i < scenic_nodes.size () && trunk_links < max_trunk_links;
+           ++i) {
         const std::uint32_t na = scenic_nodes[i];
         std::uint32_t best_nb = no_route_node;
         meters_t best_d = ridge_max;
@@ -3259,7 +3301,8 @@ namespace moppe::terrain {
             // Skip if already directly connected.
             bool direct = false;
             for (const RouteWay& w : graph.ways)
-              if ((w.from == na && w.to == nb) || (w.from == nb && w.to == na)) {
+              if ((w.from == na && w.to == nb) ||
+                  (w.from == nb && w.to == na)) {
                 direct = true;
                 break;
               }
@@ -3307,17 +3350,15 @@ namespace moppe::terrain {
       // Thin hubs so regional windows cover distinct valleys without overlap.
       std::vector<std::uint32_t> selected_hubs;
       const meters_t hub_sep = 2800.0f * u::m;
-      const std::size_t max_regions =
-        std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                   3.5f * wscale_f)),
-                                 3,
-                                 20);
+      const std::size_t max_regions = std::clamp<std::size_t> (
+        static_cast<std::size_t> (std::lround (3.5f * wscale_f)), 3, 20);
       for (const std::uint32_t pi : region_hubs) {
         if (selected_hubs.size () >= max_regions)
           break;
         bool ok = true;
         for (const std::uint32_t kept : selected_hubs)
-          if (torus_dist (graph.places[pi].at, graph.places[kept].at,
+          if (torus_dist (graph.places[pi].at,
+                          graph.places[kept].at,
                           src.period) < hub_sep) {
             ok = false;
             break;
@@ -3350,8 +3391,7 @@ namespace moppe::terrain {
             local.periodic = false;
             local.sx = step;
             local.sz = step;
-            local.origin =
-              hub.at - plan_displacement (half_span, half_span);
+            local.origin = hub.at - plan_displacement (half_span, half_span);
             const std::size_t N = static_cast<std::size_t> (tile_n) * tile_n;
             local.elevation.resize (N);
             local.water.resize (N);
@@ -3372,7 +3412,7 @@ namespace moppe::terrain {
                 const plan_position_t p = local.pos (idx);
                 local.elevation[idx] = src.elevation_at (p);
                 const meters_t wd = src.water_depth_at (p);
-                local.water[idx] = wd > 0.5f * u::m   ? MacroLattice::Deep
+                local.water[idx] = wd > 0.5f * u::m    ? MacroLattice::Deep
                                    : wd > 1e-3f * u::m ? MacroLattice::Shallow
                                                        : MacroLattice::Dry;
                 const int sx_i = static_cast<int> (
@@ -3385,8 +3425,8 @@ namespace moppe::terrain {
                 local.catchment[idx] = ca;
                 if (local.water[idx] == MacroLattice::Dry && ca >= river_area)
                   local.river[idx] =
-                    (1.0f + 0.4f * cr::log2 (static_cast<float> (ca /
-                                                                 river_area))) *
+                    (1.0f +
+                     0.4f * cr::log2 (static_cast<float> (ca / river_area))) *
                     scale_factor[one];
                 if (sc < src.cover.forest_cover.size ())
                   local.forest[idx] = src.cover.forest_cover[sc];
@@ -3430,10 +3470,14 @@ namespace moppe::terrain {
                 local.downhill[idx] = down;
                 const SurfaceElevation avg4 = surface_elevation_point (
                   0.25f *
-                  (surface_elevation_value (local.elevation[local.node (x + 1, y)]) +
-                   surface_elevation_value (local.elevation[local.node (x - 1, y)]) +
-                   surface_elevation_value (local.elevation[local.node (x, y + 1)]) +
-                   surface_elevation_value (local.elevation[local.node (x, y - 1)])) *
+                  (surface_elevation_value (
+                     local.elevation[local.node (x + 1, y)]) +
+                   surface_elevation_value (
+                     local.elevation[local.node (x - 1, y)]) +
+                   surface_elevation_value (
+                     local.elevation[local.node (x, y + 1)]) +
+                   surface_elevation_value (
+                     local.elevation[local.node (x, y - 1)])) *
                   u::m);
                 local.convexity[idx] = above_m (h0, avg4);
               }
@@ -3449,11 +3493,14 @@ namespace moppe::terrain {
               PlaceKind kind = PlaceKind::Campsite;
               PlanningScore score = -1.0f * planning_score[one];
             };
-            LocalStop best_camp { 0, PlaceKind::Campsite,
+            LocalStop best_camp { 0,
+                                  PlaceKind::Campsite,
                                   -1.0f * planning_score[one] };
-            LocalStop best_spur { 0, PlaceKind::ViewBench,
+            LocalStop best_spur { 0,
+                                  PlaceKind::ViewBench,
                                   -1.0f * planning_score[one] };
-            LocalStop best_glade { 0, PlaceKind::Meadow,
+            LocalStop best_glade { 0,
+                                   PlaceKind::Meadow,
                                    -1.0f * planning_score[one] };
 
             const SurfaceElevation hub_h = local.elevation[center_idx];
@@ -3463,9 +3510,8 @@ namespace moppe::terrain {
                 if (local.water[idx] != MacroLattice::Dry ||
                     local.mire[idx] > 0.15f * map::sphagnum_abundance[one])
                   continue;
-                const meters_t dist_m = hypot (
-                  plan_displacement ((x - tile_n / 2) * step,
-                                     (y - tile_n / 2) * step));
+                const meters_t dist_m = hypot (plan_displacement (
+                  (x - tile_n / 2) * step, (y - tile_n / 2) * step));
                 if (dist_m < 320.0f * u::m || dist_m > half_span * 0.82f)
                   continue;
                 const slope_t ss = local.sideslope[idx];
@@ -3486,10 +3532,9 @@ namespace moppe::terrain {
                     const PlanningScore sc =
                       ((1.0f - ss.numerical_value_in (one) / 0.08f) +
                        0.5f * fc +
-                       0.35f * (1.0f -
-                                static_cast<float> (
-                                  abs (dist_m - 950.0f * u::m) /
-                                  (1200.0f * u::m)))) *
+                       0.35f * (1.0f - static_cast<float> (
+                                         abs (dist_m - 950.0f * u::m) /
+                                         (1200.0f * u::m)))) *
                       planning_score[one];
                     if (sc > best_camp.score)
                       best_camp = { idx, PlaceKind::Campsite, sc };
@@ -3518,9 +3563,8 @@ namespace moppe::terrain {
                     ((1.0f - fc) +
                      (1.0f - ss.numerical_value_in (one) / 0.07f) +
                      0.4f * (1.0f -
-                             static_cast<float> (
-                               abs (dist_m - 750.0f * u::m) /
-                               (1000.0f * u::m)))) *
+                             static_cast<float> (abs (dist_m - 750.0f * u::m) /
+                                                 (1000.0f * u::m)))) *
                     planning_score[one];
                   if (sc > best_glade.score)
                     best_glade = { idx, PlaceKind::Meadow, sc };
@@ -3567,9 +3611,8 @@ namespace moppe::terrain {
               rp.scale = default_place_scale (s.kind);
               rp.at = local.pos (s.idx);
               rp.height = src.elevation_at (rp.at);
-              rp.attraction =
-                (s.kind == PlaceKind::Campsite ? 1.3f : 1.1f) *
-                scale_factor[one];
+              rp.attraction = (s.kind == PlaceKind::Campsite ? 1.3f : 1.1f) *
+                              scale_factor[one];
               rp.emergent = true;
               if (s.kind == PlaceKind::ViewBench ||
                   s.kind == PlaceKind::Campsite) {
@@ -3598,8 +3641,8 @@ namespace moppe::terrain {
               RouteWay w;
               w.tier = (leg == 2 && stops.size () >= 2) ? WayTier::FaintPath
                                                         : WayTier::Trail;
-              w.flux = (w.tier == WayTier::Trail ? 0.9f : 0.4f) *
-                       scale_factor[one];
+              w.flux =
+                (w.tier == WayTier::Trail ? 0.9f : 0.4f) * scale_factor[one];
               w.points = smooth_local_polyline (pts, src, 1);
               measure_way (w, src);
               // Add a steep fall-line FaintPath shortcut whenever a Trail
@@ -3747,16 +3790,14 @@ namespace moppe::terrain {
             };
           }
         });
-      std::sort (bench_cands.begin (), bench_cands.end (),
+      std::sort (bench_cands.begin (),
+                 bench_cands.end (),
                  [] (const BenchCand& a, const BenchCand& b) {
                    return a.score != b.score ? a.score > b.score
                                              : a.lnode < b.lnode;
                  });
-      const std::size_t bench_limit =
-        std::clamp<std::size_t> (static_cast<std::size_t> (std::lround (
-                                   7.5f * wscale_f)),
-                                 6,
-                                 80);
+      const std::size_t bench_limit = std::clamp<std::size_t> (
+        static_cast<std::size_t> (std::lround (7.5f * wscale_f)), 6, 80);
       const meters_t bench_sep = 850.0f * u::m * sscale_f;
       std::size_t bench_kept = 0;
       for (const BenchCand& bc : bench_cands) {
@@ -3764,14 +3805,18 @@ namespace moppe::terrain {
           break;
         if (!bc.vista.has_vista || bc.score <= 0.05f * planning_score[one])
           break;
-        if (too_close (graph.places, bc.at, src.period, bench_sep,
+        if (too_close (graph.places,
+                       bc.at,
+                       src.period,
+                       bench_sep,
                        [] (const RoutePlace& p) {
                          return p.kind == PlaceKind::ViewBench;
                        }))
           continue;
         // Offset bench 3.5 m beside the way, facing directly toward its best
         // vista ray!
-        const plan_position_t perch = bc.at + along (bc.vista.best_dir, 3.5f * u::m);
+        const plan_position_t perch =
+          bc.at + along (bc.vista.best_dir, 3.5f * u::m);
         if (src.water_depth_at (perch) > 1e-3f * u::m)
           continue;
         RoutePlace bp;
@@ -3824,12 +3869,13 @@ namespace moppe::terrain {
         plan_position_t best_g = hub_at;
         PlanningScore best_g_score = -1.0f * planning_score[one];
         for (int a = 0; a < 12; ++a) {
-          const radians_t ang =
-            (2.0f * std::numbers::pi_v<float> * static_cast<float> (a) / 12.0f) *
-            si::radian;
+          const radians_t ang = (2.0f * std::numbers::pi_v<float> *
+                                 static_cast<float> (a) / 12.0f) *
+                                si::radian;
           const auto ca = cr::cos (ang.numerical_value_in (si::radian));
           const auto sa = cr::sin (ang.numerical_value_in (si::radian));
-          for (const meters_t r : { 65.0f * u::m, 105.0f * u::m, 145.0f * u::m }) {
+          for (const meters_t r :
+               { 65.0f * u::m, 105.0f * u::m, 145.0f * u::m }) {
             const plan_position_t cand =
               hub_at + plan_displacement (ca * r, sa * r);
             if (src.water_depth_at (cand) > 1e-3f * u::m)
@@ -3872,9 +3918,7 @@ namespace moppe::terrain {
           stroll.to = gnid;
           stroll.tier = WayTier::FaintPath;
           stroll.flux = 0.6f * scale_factor[one];
-          stroll.points = { hub_at,
-                            hub_at + (best_g - hub_at) * 0.5f,
-                            best_g };
+          stroll.points = { hub_at, hub_at + (best_g - hub_at) * 0.5f, best_g };
           measure_way (stroll, src);
           graph.ways.push_back (std::move (stroll));
         }
@@ -3956,7 +4000,8 @@ namespace moppe::terrain {
     for (const RouteWay& w : graph.ways) {
       const std::size_t ti = static_cast<std::size_t> (w.tier);
       ++rep.ways_by_tier[ti];
-      const meters_f64_t wl = static_cast<double> (meters_value (w.length)) * u::m;
+      const meters_f64_t wl =
+        static_cast<double> (meters_value (w.length)) * u::m;
       rep.length_by_tier[ti] += wl;
       rep.total_switchbacks += w.switchbacks;
       if (w.tier == WayTier::Trail) {
@@ -4031,7 +4076,8 @@ namespace moppe::terrain {
     }
     for (const auto& [a, b] : graph.sightlines) {
       if (a < place_map.size () && b < place_map.size () &&
-          place_map[a] < out.places.size () && place_map[b] < out.places.size ())
+          place_map[a] < out.places.size () &&
+          place_map[b] < out.places.size ())
         out.sightlines.push_back ({ place_map[a], place_map[b] });
     }
 
@@ -4065,10 +4111,10 @@ namespace moppe::terrain {
       r.tier = w.tier;
       r.points = w.points;
       r.heights = w.heights;
-      r.traffic = std::max<std::uint32_t> (
-        1u,
-        static_cast<std::uint32_t> (
-          std::lround (w.flux.numerical_value_in (one) * 4.0f)));
+      r.traffic =
+        std::max<std::uint32_t> (1u,
+                                 static_cast<std::uint32_t> (std::lround (
+                                   w.flux.numerical_value_in (one) * 4.0f)));
       r.age = w.age;
       r.abandoned = w.abandoned;
       r.loop = w.loop;
@@ -4166,20 +4212,20 @@ namespace moppe::terrain {
         continue;
       const std::uint32_t from_n =
         static_cast<std::uint32_t> (graph.nodes.size ());
-      graph.nodes.push_back (
-        { RouteNodeKind::Junction,
-          r.points.front (),
-          r.heights.empty () ? src.elevation_at (r.points.front ())
-                             : r.heights.front (),
-          no_route_place });
+      graph.nodes.push_back ({ RouteNodeKind::Junction,
+                               r.points.front (),
+                               r.heights.empty ()
+                                 ? src.elevation_at (r.points.front ())
+                                 : r.heights.front (),
+                               no_route_place });
       const std::uint32_t to_n =
         static_cast<std::uint32_t> (graph.nodes.size ());
-      graph.nodes.push_back (
-        { RouteNodeKind::Junction,
-          r.points.back (),
-          r.heights.empty () ? src.elevation_at (r.points.back ())
-                             : r.heights.back (),
-          no_route_place });
+      graph.nodes.push_back ({ RouteNodeKind::Junction,
+                               r.points.back (),
+                               r.heights.empty ()
+                                 ? src.elevation_at (r.points.back ())
+                                 : r.heights.back (),
+                               no_route_place });
       RouteWay w;
       w.from = from_n;
       w.to = to_n;
@@ -4244,17 +4290,17 @@ namespace moppe::terrain {
             evaluate_vista (lat, vista_table, probes[i].second, true);
           const meters_t elev_b =
             above_m (lat.elevation[probes[i].second], sea_level);
-          cands[i] = {
-            probes[i].first,
-            probes[i].second,
-            vr,
-            (vr.regard.numerical_value_in (one) *
-             (1.0f + static_cast<float> (elev_b / (300.0f * u::m)))) *
-              planning_score[one]
-          };
+          cands[i] = { probes[i].first,
+                       probes[i].second,
+                       vr,
+                       (vr.regard.numerical_value_in (one) *
+                        (1.0f +
+                         static_cast<float> (elev_b / (300.0f * u::m)))) *
+                         planning_score[one] };
         }
       });
-      std::sort (cands.begin (), cands.end (),
+      std::sort (cands.begin (),
+                 cands.end (),
                  [] (const BenchCand& a, const BenchCand& b) {
                    return a.score != b.score ? a.score > b.score
                                              : a.lnode < b.lnode;
@@ -4268,10 +4314,10 @@ namespace moppe::terrain {
           break;
         if (!bc.vista.has_vista || bc.score <= 0.02f * planning_score[one])
           break;
-        if (too_close (graph.places, bc.at, src.period, sep,
-                       [] (const RoutePlace& p) {
-                         return p.kind == PlaceKind::ViewBench;
-                       }))
+        if (too_close (
+              graph.places, bc.at, src.period, sep, [] (const RoutePlace& p) {
+                return p.kind == PlaceKind::ViewBench;
+              }))
           continue;
         const plan_position_t perch =
           bc.at + along (bc.vista.best_dir, 5.2f * u::m);
@@ -4309,10 +4355,9 @@ namespace moppe::terrain {
           si::radian;
         const plan_position_t fp =
           hub.at +
-          plan_displacement (cr::cos (ang.numerical_value_in (si::radian)) *
-                               18.0f * u::m,
-                             cr::sin (ang.numerical_value_in (si::radian)) *
-                               18.0f * u::m);
+          plan_displacement (
+            cr::cos (ang.numerical_value_in (si::radian)) * 18.0f * u::m,
+            cr::sin (ang.numerical_value_in (si::radian)) * 18.0f * u::m);
         if (src.water_depth_at (fp) <= 1e-3f * u::m &&
             src.slope_at (fp) <= 0.10f * terrain_slope[one]) {
           RoutePlace f;
@@ -4386,7 +4431,10 @@ namespace moppe::terrain {
           if (!lat.dry (ln) || lat.steepness[ln] > 0.09f * terrain_slope[one] ||
               lat.mire[ln] > 0.15f * map::sphagnum_abundance[one])
             continue;
-          if (too_close (graph.places, cand, src.period, camp_sep,
+          if (too_close (graph.places,
+                         cand,
+                         src.period,
+                         camp_sep,
                          [] (const RoutePlace& p) {
                            return p.kind == PlaceKind::Campsite ||
                                   p.scale == PlaceScale::Macro;
@@ -4423,9 +4471,11 @@ namespace moppe::terrain {
           break;
         const int fx = static_cast<int> (wf.foot_cell.value % domain.width ());
         const int fz = static_cast<int> (wf.foot_cell.value / domain.width ());
-        const plan_position_t wf_pos =
-          plan_position (fx * src.sx, fz * src.sz);
-        if (too_close (graph.places, wf_pos, src.period, wf_sep,
+        const plan_position_t wf_pos = plan_position (fx * src.sx, fz * src.sz);
+        if (too_close (graph.places,
+                       wf_pos,
+                       src.period,
+                       wf_sep,
                        [] (const RoutePlace& p) {
                          return p.kind == PlaceKind::Waterfall;
                        }))

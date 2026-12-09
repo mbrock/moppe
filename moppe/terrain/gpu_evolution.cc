@@ -463,8 +463,9 @@ namespace moppe::terrain {
           const proportion_t ela_share = glacial_ela_share (
             model.glaciation, julian_years_f64_t (elapsed_time));
           const SurfaceElevation ela_base =
-            sea + quantity_cast<surface_elevation> (
-                    ela_share.numerical_value_in (one) * (*glacial_state.relief));
+            sea +
+            quantity_cast<surface_elevation> (
+              ela_share.numerical_value_in (one) * (*glacial_state.relief));
           ip.set_ice_clim (sea,
                            ela_base,
                            model.glaciation.aspect_ela_shift,

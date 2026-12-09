@@ -94,7 +94,8 @@ namespace moppe::nhal {
     char value[N];
 
     constexpr FixedUnitName (const char (&s)[N]) noexcept {
-      for (std::size_t i = 0; i < N; ++i) value[i] = s[i];
+      for (std::size_t i = 0; i < N; ++i)
+        value[i] = s[i];
     }
 
     constexpr std::string_view view () const noexcept {
@@ -118,31 +119,39 @@ namespace moppe::nhal {
     point,
   };
 
-  template <typename UnitExprT, QuantityCharacter Character,
+  template <typename UnitExprT,
+            QuantityCharacter Character,
             std::size_t Lanes = 1>
   struct ShaderQuantityCodec;
 
   template <typename Value, typename UnitExprT, QuantityCharacter Character>
   concept ShaderScalarFor = requires (const Value& v) {
-    { ShaderQuantityCodec<UnitExprT, Character, 1>::encode (v) }
-      -> std::convertible_to<float>;
+    {
+      ShaderQuantityCodec<UnitExprT, Character, 1>::encode (v)
+    } -> std::convertible_to<float>;
   };
 
-  template <typename Value, typename UnitExprT, QuantityCharacter Character,
+  template <typename Value,
+            typename UnitExprT,
+            QuantityCharacter Character,
             std::size_t Lanes>
   concept ShaderVectorFor = requires (const Value& v) {
-    { ShaderQuantityCodec<UnitExprT, Character, Lanes>::encode (v) }
-      -> std::convertible_to<std::array<float, Lanes>>;
+    {
+      ShaderQuantityCodec<UnitExprT, Character, Lanes>::encode (v)
+    } -> std::convertible_to<std::array<float, Lanes>>;
   };
 
-  template <typename UnitExprT, QuantityCharacter Character,
+  template <typename UnitExprT,
+            QuantityCharacter Character,
             ShaderScalarFor<UnitExprT, Character> Value>
   constexpr float encode_shader_scalar (const Value& v) {
     return static_cast<float> (
       ShaderQuantityCodec<UnitExprT, Character, 1>::encode (v));
   }
 
-  template <typename UnitExprT, QuantityCharacter Character, std::size_t Lanes,
+  template <typename UnitExprT,
+            QuantityCharacter Character,
+            std::size_t Lanes,
             ShaderVectorFor<UnitExprT, Character, Lanes> Value>
   constexpr std::array<float, Lanes> encode_shader_vector (const Value& v) {
     return ShaderQuantityCodec<UnitExprT, Character, Lanes>::encode (v);
