@@ -25,57 +25,64 @@ namespace moppe {
         aspect_ratio[one];
       FrameView frame =
         compose_frame_view (frame_view_input (aspect.numerical_value_in (one)));
-      m_company.light_fire (frame);
-      m_places.light_beacons (frame, logic ().m_beacon_burn);
-      m_places.light_barn (frame);
-      m_wildfire.light_scene (frame, frame.lighting.time, places_period ());
+      const bool on_moon = logic ().m_on_moon;
+      if (on_moon) {
+        m_lunar_realm.ensure_meshes (r, m_heads_up.hud.font ());
+      } else {
+        m_company.light_fire (frame);
+        m_places.light_beacons (frame, logic ().m_beacon_burn);
+        m_places.light_barn (frame);
+        m_wildfire.light_scene (frame, frame.lighting.time, places_period ());
+      }
       // A cut is a new view: the temporal history of the last one would
       // only smear into it.
       const bool teleport_cut = std::exchange (m_teleport_cut, false);
       if (m_opening.take_cut () || m_rescue_cutscene.take_cut () ||
           teleport_cut)
         r.reset_temporal_state ();
-      if (m_fine_terrain) {
-        if (teleport_cut)
-          m_fine_terrain->prime_around (plan (frame.camera.position), 1);
-        else
-          m_fine_terrain->update_focus (plan (frame.camera.position));
-        m_fine_terrain->refine_queued ();
-        terrain::FineTerrainCache::ReadyTile ready;
-        const int budget = teleport_cut ? 9 : 4;
-        for (int i = 0;
-             i < budget && m_fine_terrain->pop_ready_gpu_tile (ready);
-             ++i)
-          r.upload_fine_terrain_tile (
-            ready.slot_x,
-            ready.slot_z,
-            static_cast<int> (terrain::FineTerrainCache::tile_fine),
-            ready.heights);
-        const auto win = m_fine_terrain->window_state ();
-        m_places.settle_sites (
-          r, world_ground (), m_trunk_field, logic ().m_camp, win.revision);
-        r.set_fine_terrain_window ({
-          .origin_tx = win.origin_tx,
-          .origin_tz = win.origin_tz,
-          .tile_coarse_cells = win.tile_coarse_cells,
-          .window_side = win.window_side,
-          .valid_mask = win.valid_mask,
-        });
-      }
-      m_forest.update_streaming (r,
-                                 frame.camera.position,
-                                 session ().subject_position (),
-                                 m_trunk_field,
-                                 teleport_cut);
-      m_boulders.update_streaming (r,
+      if (!on_moon) {
+        if (m_fine_terrain) {
+          if (teleport_cut)
+            m_fine_terrain->prime_around (plan (frame.camera.position), 1);
+          else
+            m_fine_terrain->update_focus (plan (frame.camera.position));
+          m_fine_terrain->refine_queued ();
+          terrain::FineTerrainCache::ReadyTile ready;
+          const int budget = teleport_cut ? 9 : 4;
+          for (int i = 0;
+               i < budget && m_fine_terrain->pop_ready_gpu_tile (ready);
+               ++i)
+            r.upload_fine_terrain_tile (
+              ready.slot_x,
+              ready.slot_z,
+              static_cast<int> (terrain::FineTerrainCache::tile_fine),
+              ready.heights);
+          const auto win = m_fine_terrain->window_state ();
+          m_places.settle_sites (
+            r, world_ground (), m_trunk_field, logic ().m_camp, win.revision);
+          r.set_fine_terrain_window ({
+            .origin_tx = win.origin_tx,
+            .origin_tz = win.origin_tz,
+            .tile_coarse_cells = win.tile_coarse_cells,
+            .window_side = win.window_side,
+            .valid_mask = win.valid_mask,
+          });
+        }
+        m_forest.update_streaming (r,
                                    frame.camera.position,
                                    session ().subject_position (),
                                    m_trunk_field,
                                    teleport_cut);
-      m_mushrooms.update_streaming (m_studio.camera_active ()
-                                      ? frame.camera.position
-                                      : session ().subject_position (),
-                                    teleport_cut);
+        m_boulders.update_streaming (r,
+                                     frame.camera.position,
+                                     session ().subject_position (),
+                                     m_trunk_field,
+                                     teleport_cut);
+        m_mushrooms.update_streaming (m_studio.camera_active ()
+                                        ? frame.camera.position
+                                        : session ().subject_position (),
+                                      teleport_cut);
+      }
 
       const bool captured =
         m_capture.before_frame (r,

@@ -3,9 +3,12 @@
 // effects, and overlays such as the fingerposts and the scan.
 
 #include <moppe/game/animal_render.hh>
+#include <moppe/game/figure.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/player_render.hh>
+#include <moppe/game/special_vehicles_render.hh>
+#include <moppe/game/walker_render.hh>
 
 namespace moppe {
   namespace game {
@@ -118,6 +121,13 @@ namespace moppe {
                                         const FrameView& frame) {
       m_caster_dl.clear ();
       r.begin_shadow_casters ();
+      if (logic ().m_on_moon) {
+        m_lunar_realm.cast_shadows (r, frame.camera.position);
+        cast_nasa_shuttle_only (
+          r, m_caster_dl, frame.actors.fleet, &logic ().m_equip);
+        r.end_shadow_casters ();
+        return;
+      }
       // The bridges shade the river and the banks under them.
       m_bridges.draw (r, frame.camera.position);
       m_places.convivial_landscape.cast_shadows (r, frame.camera.position);
@@ -171,6 +181,11 @@ namespace moppe {
         r.draw_sky (sky);
       }
 
+      if (logic ().m_on_moon) {
+        m_lunar_realm.draw (r, frame.camera.position, frame.lighting.time);
+        return;
+      }
+
       // Keep all opaque world geometry together before sky and blended
       // sward so hardware HSR and early-Z reject occluded terrain, sky,
       // and sward fragments behind boulders, forest crowns, and actors.
@@ -190,6 +205,44 @@ namespace moppe {
       // The world draw list, in the GL build's draw order.
       m_world_dl.clear ();
       const FrameActors& actors = frame.actors;
+
+      if (logic ().m_on_moon) {
+        const bool helmet = actors.helmet_camera;
+        const figure::ScopedAvatar avatar_guard (&m_customization.avatar);
+        const figure::ScopedHeadless headless_guard (helmet);
+        FleetRiders riders {};
+        if (const std::optional<Machine> driven =
+              driven_machine (actors.active_mode);
+            driven && *driven == Machine::nasa_shuttle) {
+          Riders& who =
+            riders[static_cast<std::size_t> (Machine::nasa_shuttle)];
+          who.from_the_seat = helmet;
+          who.driver = m_company.outfit;
+        }
+        draw_nasa_shuttle_only (
+          { .r = r,
+            .dl = m_world_dl,
+            .time = frame.lighting.time,
+            .blob = &m_blob,
+            .surface = &m_lunar_realm.surface (),
+            .equip = &logic ().m_equip,
+            .vehicle_style = &m_customization.vehicle },
+          actors.fleet,
+          riders,
+          0);
+        if (actors.walker && !helmet) {
+          m_blob.draw (
+            m_world_dl,
+            m_lunar_realm.surface (),
+            actors.walker->position + quantity_cast<isq::position_vector> (
+                                        displacement (Vec3 (0, 0.5f, 0))),
+            0.8f * u::m);
+          render_walker (
+            m_world_dl, *actors.walker, frame.lighting.time, {}, m_company.outfit);
+        }
+        r.draw_list (m_world_dl, 0x0001);
+        return;
+      }
 
       // Soft blob shadows under the movers.
       draw_home_base_marker (m_world_dl);
@@ -638,6 +691,16 @@ namespace moppe {
 
     void MoppeGame::draw_actor_glows (render::Renderer& r,
                                       const FrameView& frame) {
+      if (logic ().m_on_moon) {
+        m_lunar_realm.draw_glows (
+          r, frame.camera.position, frame.lighting.time);
+        render_nasa_shuttle_glows (r,
+                                   frame.actors.fleet.nasa_shuttle,
+                                   logic ().m_equip.nasa_shuttle,
+                                   frame.camera.position,
+                                   frame.lighting.time);
+        return;
+      }
       // World dusk lanterns and station beacons glow in both gameplay and
       // opening/cinematic flyovers.
       m_places.base_landscape.draw_glows (r,
@@ -773,7 +836,7 @@ namespace moppe {
       // the same tree and terrain shapes as the ground shadows. Underwater
       // frames get their own grade instead. Both shade the jittered scene,
       // so they come before its reconstruction.
-      if (!visibility.underwater &&
+      if (!logic ().m_on_moon && !visibility.underwater &&
           direction_value (frame.lighting.sun_direction)[1] > 0.02f) {
         const PostBasis basis = post_basis (frame.camera);
         r.apply_light_shafts ({

@@ -243,4 +243,33 @@ namespace moppe::game {
       draw (scene, m, pose, Riders {}, 0);
     });
   }
+
+  void draw_nasa_shuttle_only (const FleetScene& scene,
+                               const FleetPoses& fleet,
+                               const FleetRiders& riders,
+                               std::uint32_t owner_slot) {
+    constexpr std::size_t i = static_cast<std::size_t> (Machine::nasa_shuttle);
+    const HelicopterPose& pose = fleet.nasa_shuttle;
+    if (scene.blob && scene.surface) {
+      const meters_t radius = machine_kind (Machine::nasa_shuttle).shadow_radius;
+      if (radius > 0.0f * u::m)
+        scene.blob->draw (scene.dl, *scene.surface, pose.position, radius);
+    }
+    const model_mesh::ScopedVehicleStyle vehicle_guard (
+      scene.vehicle_style ? &scene.vehicle_style->of (Machine::nasa_shuttle)
+                          : nullptr);
+    draw (scene,
+          Machine::nasa_shuttle,
+          pose,
+          riders[i],
+          motion_base_for (owner_slot, i));
+  }
+
+  void cast_nasa_shuttle_only (render::Renderer& r,
+                               render::DrawList& dl,
+                               const FleetPoses& fleet,
+                               const FleetEquip* equip) {
+    const FleetScene scene { .r = r, .dl = dl, .equip = equip };
+    draw (scene, Machine::nasa_shuttle, fleet.nasa_shuttle, Riders {}, 0);
+  }
 }

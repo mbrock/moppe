@@ -29,6 +29,7 @@
 #include <moppe/game/heads_up.hh>
 #include <moppe/game/heli_bucket.hh>
 #include <moppe/game/input_frame_adapter.hh>
+#include <moppe/game/lunar_realm.hh>
 #include <moppe/game/moppe_game.hh>
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/phone.hh>
@@ -100,6 +101,20 @@ namespace moppe {
       const map::SurfaceGeometry& surface () const noexcept {
         return generated_world ().surface ();
       }
+
+      const map::SurfaceGeometry& active_surface () const noexcept {
+        return logic ().m_on_moon ? m_lunar_realm.surface () : surface ();
+      }
+
+      const LunarRealm& lunar_realm () const noexcept {
+        return m_lunar_realm;
+      }
+
+      // Trans-Lunar Injection (Earth -> Moon) and Trans-Earth Injection
+      // (Moon -> Earth) in the NASA Space Shuttle.
+      void travel_to_moon (bool landed_on_pad = false);
+      void return_to_earth ();
+      void check_lunar_transfer (const InputFrame& input, seconds_t dt);
 
       void
       pointer_move (points_t x, points_t y, points_t dx, points_t dy) override;
@@ -360,6 +375,7 @@ namespace moppe {
       BoatWakes m_wakes;
       BlobShadow m_blob;
       mov::TrunkField m_trunk_field;
+      LunarRealm m_lunar_realm;
       WildfireSystem m_wildfire;
       WaterCannon m_water_cannon;
       FireHose m_fire_hose;

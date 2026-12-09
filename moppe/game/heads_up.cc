@@ -12,6 +12,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/heads_up.hh>
+#include <moppe/game/lunar_realm.hh>
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/trailhead_base.hh>
@@ -352,8 +353,9 @@ namespace moppe::game {
 
   void HeadsUp::add_prompt (HudState& state, const HudWorld& w) {
     using Verb = Affordance::Verb;
+    const bool on_moon = w.session.logic ().m_on_moon;
     const std::vector<Affordance> here =
-      affordances (w.session, *w.around.surface, &w.around);
+      affordances (w.session, *w.around.surface, on_moon ? nullptr : &w.around);
     for (const Affordance& a : here) {
       if (!a.prompted)
         continue;
@@ -507,16 +509,64 @@ namespace moppe::game {
     } else if (!state.prompt_keyed &&
                w.session.logic ().m_doing ==
                  Doing::driving (Machine::nasa_shuttle)) {
-      const bool bay_open =
-        w.session.logic ().m_equip.nasa_shuttle.bay_doors_open;
+      const GameLogicState& logic = w.session.logic ();
+      const bool bay_open = logic.m_equip.nasa_shuttle.bay_doors_open;
+      const meters_t pos_y = y_of (w.session.nasa_shuttle ().position ());
+      if (logic.m_on_moon) {
+        const meters_t agl = pos_y - LunarRealm::base_elevation;
+        if (logic.m_moon_transfer_age < 6.0f * u::s) {
+          m_prompts.keyed =
+            "MARE TRANQUILLITATIS  ·  Land & press F to moonwalk, or climb to "
+            "return to Earth";
+          m_prompts.unkeyed = "Mare Tranquillitatis";
+          state.prompt_key = std::nullopt;
+        } else if (agl >= LunarRealm::moon_tei_prompt_altitude) {
+          m_prompts.keyed =
+            "Trans-Earth Injection ready!  (B: return to Earth, or climb past "
+            "1.5 km)";
+          m_prompts.unkeyed = "Return to Earth";
+          state.prompt_key = Button::pogo;
+        } else {
+          m_prompts.keyed =
+            bay_open
+              ? "Mare Tranquillitatis (1/6g)  ·  E: RS-25, F: moonwalk, R: "
+                "close bay"
+              : "Mare Tranquillitatis (1/6g)  ·  E: RS-25, F: moonwalk, R: "
+                "payload bay";
+          m_prompts.unkeyed = "RS-25 main engines";
+          state.prompt_key = Button::use;
+        }
+      } else if (logic.m_moon_transfer_age < 6.0f * u::s &&
+                 !logic.m_moon_transfer_to_moon) {
+        m_prompts.keyed =
+          "TRANS-EARTH INJECTION COMPLETE  ·  Welcome back to Earth!";
+        m_prompts.unkeyed = "Re-entering Earth";
+        state.prompt_key = std::nullopt;
+      } else if (pos_y >= LunarRealm::earth_tli_prompt_altitude) {
+        m_prompts.keyed =
+          "Trans-Lunar Injection ready!  (B: go to the Moon, or climb past "
+          "2.6 km)";
+        m_prompts.unkeyed = "Go to the Moon";
+        state.prompt_key = Button::pogo;
+      } else {
+        m_prompts.keyed =
+          bay_open
+            ? "Hold for RS-25 main engines  (Space: climb for Moon, Shift: "
+              "descend, R: close bay)"
+            : "Hold for RS-25 main engines  (Space: climb for Moon, Shift: "
+              "descend, R: payload bay)";
+        m_prompts.unkeyed = "RS-25 main engines";
+        state.prompt_key = Button::use;
+      }
+      state.prompt_keyed = m_prompts.keyed.c_str ();
+      state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
+    } else if (!state.prompt_keyed && w.session.logic ().m_on_moon &&
+               w.session.logic ().m_doing == Doing::on_foot ()) {
       m_prompts.keyed =
-        bay_open
-          ? "Hold for RS-25 main engines  (Space: climb, Shift: descend, R: "
-            "close bay)"
-          : "Hold for RS-25 main engines  (Space: climb, Shift: descend, R: "
-            "payload bay)";
-      m_prompts.unkeyed = "RS-25 main engines";
-      state.prompt_key = Button::use;
+        "Mare Tranquillitatis (1/6g)  ·  Space: lunar jump, F: board NASA "
+        "Shuttle";
+      m_prompts.unkeyed = "On the Moon (1/6g)";
+      state.prompt_key = std::nullopt;
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
     } else if (!state.prompt_keyed && w.session.holding_fire_hose ()) {
@@ -2182,16 +2232,22 @@ namespace moppe::game {
       add_fishing_readings (hud_state, w);
       add_prompt (hud_state, w);
       w.company.add_readings (hud_state, w.session);
+      const bool on_moon = w.session.logic ().m_on_moon;
       const std::vector<WildfireCluster> fires =
-        w.wildfire ? w.wildfire->active_clusters (w.ground.period ())
-                   : std::vector<WildfireCluster> {};
-      add_waymarks (hud_state, w, frame, width, height, fires);
-      add_bus_board (w, frame, width, height);
-      update_local_map (r, w, plan (frame.hud.subject_position));
+        (!on_moon && w.wildfire)
+          ? w.wildfire->active_clusters (w.ground.period ())
+          : std::vector<WildfireCluster> {};
+      if (!on_moon) {
+        add_waymarks (hud_state, w, frame, width, height, fires);
+        add_bus_board (w, frame, width, height);
+        update_local_map (r, w, plan (frame.hud.subject_position));
+      }
       const std::vector<MapSheet::Mark> marks =
-        (map.picture () || map.painted ()) ? map_marks (w, fires)
-                                           : std::vector<MapSheet::Mark> {};
-      add_chart (hud_state, frame, marks);
+        (!on_moon && (map.picture () || map.painted ()))
+          ? map_marks (w, fires)
+          : std::vector<MapSheet::Mark> {};
+      if (!on_moon)
+        add_chart (hud_state, frame, marks);
       if (w.phone) {
         hud_state.phone_open = w.phone->visible ();
         hud_state.phone_unread = w.phone->unread_count ();
@@ -2199,7 +2255,7 @@ namespace moppe::game {
           hud.offer ("C", w.phone->open () ? "Close phone" : "Phone");
       }
       hud.draw (dl, text, hud_state, width, height);
-      if (!map.open ()) {
+      if (!map.open () && !on_moon) {
         if (const auto& chart_view = hud.last_chart_view ()) {
           // Layer analytic quadratic Bézier rivers, roads, footpaths, and
           // trails directly over the circular minimap relief before the Slug

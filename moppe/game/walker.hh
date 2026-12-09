@@ -177,7 +177,8 @@ namespace moppe {
                    const mov::TrunkField* trunks = nullptr,
                    terrain::WaterView water = nullptr,
                    double time = 0.0,
-                   control_signal_t swim_lift = {});
+                   control_signal_t swim_lift = {},
+                   scale_factor_t gravity_scale = 1.0f * scale_factor[one]);
 
       position_t position () const {
         return m_body.position ();

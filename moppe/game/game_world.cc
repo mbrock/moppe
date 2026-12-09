@@ -648,6 +648,35 @@ namespace moppe {
         demo_name ? std::string_view (demo_name) : std::string_view {});
       game::stage_rescue (session (), world_ground ());
       m_walk.stage (script_stage ());
+      if (demo_name &&
+          (std::string_view (demo_name) == "moon" ||
+           std::string_view (demo_name) == "moon_walk" ||
+           std::string_view (demo_name) == "lunar_approach")) {
+        const std::string_view d (demo_name);
+        travel_to_moon (d != "lunar_approach");
+        if (d == "moon") {
+          logic ().m_equip.nasa_shuttle.bay_doors_open = true;
+          logic ().m_equip.nasa_shuttle.bay_doors = 1.0f * proportion[one];
+          logic ().m_look_yaw = -0.22f * u::rad;
+          logic ().m_look_pitch = -0.02f * inclination[u::rad];
+          session ().settle_camera (m_lunar_realm.surface ());
+        } else if (d == "moon_walk") {
+          logic ().m_equip.nasa_shuttle.bay_doors_open = true;
+          logic ().m_equip.nasa_shuttle.bay_doors = 1.0f * proportion[one];
+          const plan_position_t stand =
+            plan (m_lunar_realm.landing_pad ()) +
+            plan_displacement (8.2f * u::m, 5.4f * u::m);
+          const position_t feet =
+            at_height (stand, m_lunar_realm.elevation_at (stand));
+          const direction_t face =
+            unit_direction (normalized (Vec3 (-0.30f, 0.0f, 0.954f)));
+          session ().walker ().spawn (feet, face);
+          session ().set_mode (Doing::on_foot ());
+          logic ().m_cam_mode = CAM_CHASE;
+          logic ().m_look_pitch = -0.04f * inclination[u::rad];
+          session ().settle_camera (m_lunar_realm.surface ());
+        }
+      }
       // If a demo or walk staged the subject far from spawn (e.g. airfield or
       // LC-39A), prime & upload the fine terrain tiles around the subject so
       // its graded earthwork pad renders at full 4x precision from frame 1.

@@ -181,9 +181,16 @@ namespace moppe::mov {
   }
 
   GroundPatch::GroundPatch (const map::SurfaceGeometry& surface, Params params)
-      : m_surface (surface), m_params (params),
+      : m_surface (&surface), m_params (params),
         m_dx (patch_step (surface.domain ().spacing_x ())),
         m_dz (patch_step (surface.domain ().spacing_z ())) {}
+
+  void GroundPatch::set_surface (const map::SurfaceGeometry& surface) {
+    m_surface = &surface;
+    m_dx = patch_step (surface.domain ().spacing_x ());
+    m_dz = patch_step (surface.domain ().spacing_z ());
+    forget ();
+  }
 
   GroundPatch::~GroundPatch () {
     forget ();
@@ -233,7 +240,7 @@ namespace moppe::mov {
     const int n = m_params.samples;
     m_column = column;
     m_row = row;
-    m_refinement_revision = &m_surface == refinement_surface && the_refinement
+    m_refinement_revision = m_surface == refinement_surface && the_refinement
                               ? the_refinement->revision ()
                               : 0;
     std::vector<float> heights (n * n);
@@ -242,7 +249,7 @@ namespace moppe::mov {
       for (int i = 0; i < n; ++i) {
         const meters_t h =
           surface_elevation_at (
-            m_surface,
+            *m_surface,
             meters_value (static_cast<float> (column + i) * m_dx),
             meters_value (static_cast<float> (row + j) * m_dz)) *
           u::m;
@@ -351,10 +358,10 @@ namespace moppe::mov {
   // wide off into slopes down to the river, and has no railings at all.
   void GroundPatch::add_bridges (const b3ShapeDef& ground,
                                  const std::function<b3BodyId ()>& obstacles) {
-    if (&m_surface != roads_surface || the_roads->empty ())
+    if (m_surface != roads_surface || the_roads->empty ())
       return;
-    const meters_t period_x = m_surface.domain ().period_x ();
-    const meters_t period_z = m_surface.domain ().period_z ();
+    const meters_t period_x = m_surface->domain ().period_x ();
+    const meters_t period_z = m_surface->domain ().period_z ();
     const plan_position_t center = centre ();
     const position_t origin = at_height (corner (), 0.0f * u::m);
     const meters_t reach =
@@ -515,7 +522,7 @@ namespace moppe::mov {
                                        margin.numerical_value_in (one) * m_dx);
     const meters_t limit_z = std::min (m_params.recentre_distance,
                                        margin.numerical_value_in (one) * m_dz);
-    const std::uint64_t rev = &m_surface == refinement_surface && the_refinement
+    const std::uint64_t rev = m_surface == refinement_surface && the_refinement
                                 ? the_refinement->revision ()
                                 : 0;
     if (rev == m_refinement_revision && abs (x_of (off)) < limit_x &&

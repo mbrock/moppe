@@ -188,6 +188,12 @@ namespace moppe::game {
     proportion_t m_garage_door_open = 1.0f * proportion[one];
     // Whether the player currently has their smartphone pulled out.
     bool m_holding_phone = false;
+    // Lunar mission state: visiting Mare Tranquillitatis in the NASA Shuttle.
+    bool m_on_moon = false;
+    seconds_t m_moon_transfer_age = 10.0f * u::s;
+    bool m_moon_transfer_to_moon = true;
+    position_t m_earth_return_pos = position (Vec3 ());
+    direction_t m_earth_return_fwd = unit_direction (Vec3 (0, 0, 1));
   };
 
   // First replayable slice of a GameSession. Immutable world/resource

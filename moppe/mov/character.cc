@@ -238,7 +238,8 @@ namespace moppe::mov {
   void Character::step (seconds_t dt,
                         const CharacterIntent& intent,
                         const map::SurfaceGeometry& surface,
-                        const TrunkField* obstacles) {
+                        const TrunkField* obstacles,
+                        scale_factor_t gravity_scale) {
     if (!std::isfinite (seconds_value (dt)) || dt <= 0.0f * u::s)
       return;
     State& s = m_state;
@@ -303,12 +304,26 @@ namespace moppe::mov {
                                    velocity_value (v)[1],
                                    velocity_value (limited)[2]));
       }
-      velocity_value (v)[1] -= speed_value (gravity * dt);
+      const scale_factor_t g_scale =
+        std::clamp (gravity_scale,
+                    0.05f * scale_factor[one],
+                    4.0f * scale_factor[one]);
+      velocity_value (v)[1] -=
+        speed_value (gravity * dt) * g_scale.numerical_value_in (one);
     }
 
     bool jumped = false;
     if (s.jump_buffer > 0.0f * u::s && (s.grounded || s.coyote > 0.0f * u::s)) {
-      velocity_value (v)[1] = speed_value (jump_speed);
+      const scale_factor_t g_scale =
+        std::clamp (gravity_scale,
+                    0.05f * scale_factor[one],
+                    4.0f * scale_factor[one]);
+      const scale_factor_t jump_scale =
+        g_scale < 0.99f * scale_factor[one]
+          ? (0.76f * scale_factor[one] + 0.24f * g_scale)
+          : 1.0f * scale_factor[one];
+      velocity_value (v)[1] =
+        speed_value (jump_speed) * jump_scale.numerical_value_in (one);
       s.grounded = false;
       s.coyote = 0.0f * u::s;
       s.jump_buffer = 0.0f * u::s;

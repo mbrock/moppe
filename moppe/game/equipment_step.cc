@@ -1040,6 +1040,10 @@ namespace moppe::game {
     EquipmentStepResult result;
     const seconds_t total_time = seconds (
       static_cast<float> (seconds_into_play (session.logic ().m_total_time)));
+    if (session.logic ().m_on_moon) {
+      step_nasa_shuttle (session, input, dt, total_time);
+      return result;
+    }
     const WaterSource water_source = step_firefighting_gear (session,
                                                              input,
                                                              was_holding_hose,

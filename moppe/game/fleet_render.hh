@@ -60,6 +60,16 @@ namespace moppe::game {
                    render::DrawList& dl,
                    const FleetPoses& fleet,
                    const FleetEquip* equip = nullptr);
+  // Draws or casts shadows for only the NASA Space Shuttle (used on the Moon,
+  // while Earth's parked fleet remains back on Earth).
+  void draw_nasa_shuttle_only (const FleetScene& scene,
+                               const FleetPoses& fleet,
+                               const FleetRiders& riders,
+                               std::uint32_t owner_slot = 0);
+  void cast_nasa_shuttle_only (render::Renderer& r,
+                               render::DrawList& dl,
+                               const FleetPoses& fleet,
+                               const FleetEquip* equip = nullptr);
 }
 
 #endif

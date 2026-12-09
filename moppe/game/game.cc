@@ -366,7 +366,7 @@ namespace moppe {
       logic ().m_holding_phone = m_phone.visible ();
 
       // Cozy gentle chimney smoke from the little house at the trailhead.
-      if (m_places.base.house.valid) {
+      if (!logic ().m_on_moon && m_places.base.house.valid) {
         m_chimney_smoke_clock += dt;
         if (m_chimney_smoke_clock >= 0.45f * u::s) {
           m_chimney_smoke_clock = 0.0f * u::s;
@@ -405,7 +405,7 @@ namespace moppe {
 
       // Auto-open the garage's roll-up bay door when the player or fire truck
       // approaches it in live play!
-      if (m_places.base.garage.valid) {
+      if (!logic ().m_on_moon && m_places.base.garage.valid) {
         const auto near_garage = [&] (const position_t& p) {
           const plan_displacement_t d =
             plan (p) - plan (m_places.base.garage.at);
@@ -421,6 +421,43 @@ namespace moppe {
         logic ().m_garage_door_open = cur < target
                                         ? std::min (target, cur + rate)
                                         : std::max (target, cur - rate * 0.6f);
+      }
+
+      if (logic ().m_on_moon) {
+        m_lunar_realm.trunks ().focus (session ().subject_position ());
+        const GroundCover lunar_cover {
+          .dust = 1.0f * proportion[one],
+          .dust_color = DisplayColor (0.50f, 0.51f, 0.53f),
+        };
+        advance_game_session (world (),
+                              m_lunar_realm.surface (),
+                              session (),
+                              input,
+                              dt,
+                              &m_lunar_realm.trunks (),
+                              lunar_cover,
+                              terrain::WaterView {},
+                              {},
+                              nullptr);
+        const char* demo_env = moppe::environment ("MOPPE_DEMO");
+        EquipmentSystems equip_systems {
+          .wildfire = m_wildfire,
+          .water_cannon = m_water_cannon,
+          .fire_hose = m_fire_hose,
+          .heli_bucket = m_heli_bucket,
+        };
+        step_vehicle_equipment (
+          session (),
+          input,
+          false,
+          dt,
+          world_ground (),
+          m_lunar_realm.trunks (),
+          equip_systems,
+          demo_env ? std::string_view (demo_env) : std::string_view {});
+        check_lunar_transfer (input, dt);
+        update_frame_flare ();
+        return;
       }
 
       m_trunk_field.focus (session ().subject_position ());
@@ -597,7 +634,113 @@ namespace moppe {
           logic ().m_doing == Doing::on_foot () &&
             session ().walker ().submerged ());
 
+      check_lunar_transfer (input, dt);
       update_frame_flare ();
+    }
+
+    void MoppeGame::travel_to_moon (bool landed_on_pad) {
+      GameLogicState& state = logic ();
+      mov::Helicopter& shuttle = session ().nasa_shuttle ();
+      if (!state.m_on_moon) {
+        state.m_earth_return_pos = shuttle.position ();
+        state.m_earth_return_fwd = shuttle.forward ();
+      }
+      state.m_on_moon = true;
+      state.m_moon_transfer_to_moon = true;
+      state.m_moon_transfer_age = 0.0f * u::s;
+      m_way_back.stop ();
+      m_heads_up.map.show (MapSheet::View::Closed);
+      sync_pointer_capture ();
+
+      shuttle.set_surface (m_lunar_realm.surface ());
+      shuttle.set_trunks (&m_lunar_realm.trunks ());
+      shuttle.set_gravity_scale (LunarRealm::lunar_gravity_scale);
+      const direction_t heading = m_lunar_realm.landing_heading ();
+      if (landed_on_pad) {
+        shuttle.place (m_lunar_realm.landing_pad (), heading);
+        state.m_equip.nasa_shuttle.gear_down = 1.0f * proportion[one];
+        state.m_equip.nasa_shuttle.throttle = 0.0f * proportion[one];
+      } else {
+        const position_t arrival = m_lunar_realm.approach_position ();
+        const velocity_t glide = velocity (
+          direction_value (heading) * 26.0f + Vec3 (0.0f, -4.5f, 0.0f));
+        shuttle.place_in_flight (arrival, heading, glide);
+        state.m_equip.nasa_shuttle.gear_down = 0.0f * proportion[one];
+        state.m_equip.nasa_shuttle.throttle = 0.45f * proportion[one];
+      }
+      state.m_equip.nasa_shuttle.lights_on = true;
+      session ().set_mode (Doing::driving (Machine::nasa_shuttle));
+      state.m_cam_mode = CAM_CHASE;
+      state.m_look_yaw = 0.0f * u::rad;
+      state.m_look_pitch = 0.0f * inclination[u::rad];
+      session ().settle_camera (m_lunar_realm.surface ());
+      m_teleport_cut = true;
+      std::cerr << "moppe: lunar: Trans-Lunar Injection complete -- arrived at "
+                   "Mare Tranquillitatis!\n";
+    }
+
+    void MoppeGame::return_to_earth () {
+      GameLogicState& state = logic ();
+      if (!state.m_on_moon)
+        return;
+      mov::Helicopter& shuttle = session ().nasa_shuttle ();
+      state.m_on_moon = false;
+      state.m_moon_transfer_to_moon = false;
+      state.m_moon_transfer_age = 0.0f * u::s;
+
+      shuttle.set_surface (surface ());
+      shuttle.set_trunks (&m_trunk_field);
+      shuttle.set_gravity_scale (1.0f * scale_factor[one]);
+      const plan_position_t earth_plan =
+        length2 (position_value (state.m_earth_return_pos)) > 1.0f
+          ? plan (state.m_earth_return_pos)
+          : plan (m_spawn_position);
+      const meters_t ground =
+        terrain::surface_elevation_value (
+          world_ground ().elevation (earth_plan)) *
+        u::m;
+      const position_t reentry = at_height (earth_plan, ground + 950.0f * u::m);
+      const direction_t fwd =
+        length2 (direction_value (state.m_earth_return_fwd)) > 0.1f
+          ? unit_direction (normalized (Vec3 (
+              direction_value (state.m_earth_return_fwd)[0],
+              0.0f,
+              direction_value (state.m_earth_return_fwd)[2])))
+          : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+      shuttle.place_in_flight (
+        reentry, fwd, velocity (direction_value (fwd) * 65.0f + Vec3 (0.0f, -12.0f, 0.0f)));
+      session ().set_mode (Doing::driving (Machine::nasa_shuttle));
+      state.m_cam_mode = CAM_CHASE;
+      state.m_look_yaw = 0.0f * u::rad;
+      state.m_look_pitch = 0.0f * inclination[u::rad];
+      session ().settle_camera (surface ());
+      m_teleport_cut = true;
+      std::cerr << "moppe: lunar: Trans-Earth Injection complete -- re-entering "
+                   "Earth atmosphere!\n";
+    }
+
+    void MoppeGame::check_lunar_transfer (const InputFrame& input,
+                                          seconds_t dt) {
+      GameLogicState& state = logic ();
+      state.m_moon_transfer_age += dt;
+      if (state.m_doing != Doing::driving (Machine::nasa_shuttle))
+        return;
+      // Avoid immediate bounce-back right after a transfer.
+      if (state.m_moon_transfer_age < 2.0f * u::s)
+        return;
+      const mov::Helicopter& shuttle = session ().nasa_shuttle ();
+      if (!state.m_on_moon) {
+        const meters_t alt = y_of (shuttle.position ());
+        if (alt >= LunarRealm::earth_tli_altitude ||
+            (input.toggle_pogo && alt >= LunarRealm::earth_tli_prompt_altitude))
+          travel_to_moon (false);
+      } else {
+        const meters_t agl =
+          y_of (shuttle.position ()) - LunarRealm::base_elevation;
+        if (agl >= LunarRealm::moon_tei_altitude ||
+            (input.toggle_pogo && agl >= LunarRealm::moon_tei_prompt_altitude))
+          return_to_earth ();
+      }
     }
 
     std::optional<platform::host_time_t> MoppeGame::script_seconds () const {
@@ -854,8 +997,11 @@ namespace moppe {
           choose (1);
         else if (k == Key::Space || k == Key::Mount) {
           m_heads_up.cheat_open = false;
+          if (logic ().m_on_moon &&
+              m_heads_up.cheat_choice != Machine::nasa_shuttle)
+            return_to_earth ();
           take_over (session (), m_heads_up.cheat_choice);
-          session ().settle_camera (surface ());
+          session ().settle_camera (active_surface ());
         } else if (k == Key::Escape)
           m_heads_up.cheat_open = false;
         return;
@@ -934,7 +1080,7 @@ namespace moppe {
 
       FrameViewInput input {
         .world = world (),
-        .surface = surface (),
+        .surface = active_surface (),
         .session = session (),
         .graphics = m_graphics,
         .selected_camera = camera,
@@ -946,9 +1092,11 @@ namespace moppe {
         .capture_field_of_view =
           !cinematic ? m_capture_camera.lens () : std::nullopt,
         .sky = m_sky.sky (),
-        .water = generated_world ().water_view (),
+        .water = logic ().m_on_moon ? terrain::WaterView {}
+                                    : generated_world ().water_view (),
         .base_alarm_active =
-          m_rescue_cutscene.active () || m_wildfire.active_count () > 0,
+          !logic ().m_on_moon &&
+          (m_rescue_cutscene.active () || m_wildfire.active_count () > 0),
       };
       if (m_rescue_cutscene.active ()) {
         if (const std::optional<FrameCameraReading> c =
@@ -979,7 +1127,7 @@ namespace moppe {
     void MoppeGame::update_frame_flare () {
       const FrameView frame = compose_frame_view (frame_view_input (1.0f));
       const proportion_t target =
-        sun_visibility_target (frame, world (), surface ());
+        sun_visibility_target (frame, world (), active_surface ());
       logic ().m_flare += (target - logic ().m_flare) * 0.12f;
     }
 
@@ -1015,6 +1163,10 @@ namespace moppe {
     void MoppeGame::take_way_back () {
       if (!m_ready || m_way_back.active () || !can_take_way_back (session ()))
         return;
+      if (logic ().m_on_moon) {
+        travel_to_moon (true);
+        return;
+      }
       const WorldGround ground = world_ground ();
       const bool solo = m_company.peers.empty ();
       if (solo && logic ().m_doing == Doing::on_foot ()) {
@@ -1079,6 +1231,9 @@ namespace moppe {
       m_bridges.clear ();
       m_wakes.clear ();
       m_wildfire.clear ();
+      m_lunar_realm.clear_gpu ();
+      if (logic ().m_on_moon)
+        return_to_earth ();
       m_water_cannon.clear ();
       m_fire_hose.clear ();
       m_heli_bucket.clear ();

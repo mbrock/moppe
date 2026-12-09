@@ -2,6 +2,7 @@
 
 #include <moppe/game/camp.hh>
 #include <moppe/game/fishing.hh>
+#include <moppe/game/lunar_realm.hh>
 #include <moppe/game/weather.hh>
 
 #include <algorithm>
@@ -38,16 +39,17 @@ namespace moppe::game {
                                     const FrameView& view) {
       const bool cinematic = input.scene == FrameSceneMode::Cinematic;
 
+      const bool on_moon = input.session.logic ().m_on_moon;
       FrameVisibility visibility;
       visibility.cinematic = cinematic;
-      visibility.undergrowth = input.graphics.undergrowth;
-      visibility.ocean = input.graphics.ocean;
+      visibility.undergrowth = input.graphics.undergrowth && !on_moon;
+      visibility.ocean = input.graphics.ocean && !on_moon;
       visibility.underwater =
         visibility.ocean && view.camera_water_level &&
         position_value (view.camera.position)[1] <
           terrain::surface_elevation_value (*view.camera_water_level);
       visibility.depth_of_field =
-        input.graphics.depth_of_field && !visibility.underwater &&
+        input.graphics.depth_of_field && !on_moon && !visibility.underwater &&
         view.depth_of_field.max_blur > 0.35f * u::pt &&
         (view.depth_of_field.near_strength > 0.01f * proportion[one] ||
          view.depth_of_field.far_strength > 0.01f * proportion[one]);
@@ -55,7 +57,7 @@ namespace moppe::game {
         input.graphics.motion_blur &&
         view.motion_blur_amount > 0.01f * proportion[one];
       visibility.vehicle_effects = input.graphics.vehicle_effects;
-      visibility.star_effects = input.graphics.star_effects;
+      visibility.star_effects = input.graphics.star_effects && !on_moon;
       visibility.game_hud = !cinematic && !input.hide_hud;
       visibility.cinematic_hud = cinematic && !input.hide_hud;
       return visibility;
@@ -450,6 +452,28 @@ namespace moppe::game {
     lighting.cloudiness = logic.m_cloudiness;
     lighting.sun_visibility = logic.m_flare;
 
+    if (logic.m_on_moon) {
+      // Unfiltered Apollo solar light in pure pitch-black starry vacuum:
+      // holding sky_sun below the horizon silences Earth's atmospheric blue
+      // scatter & cyan limb while keeping the Milky Way and stars crisp.
+      lighting.sun_direction = LunarRealm::sun_direction ();
+      lighting.sun_diffuse = DisplayColor (1.22f, 1.21f, 1.18f);
+      lighting.sun_specular = DisplayColor (1.06f, 1.05f, 1.01f);
+      lighting.ambient = DisplayColor (0.085f, 0.090f, 0.100f);
+      lighting.fog_color = DisplayColor (0.0f, 0.0f, 0.0f);
+      lighting.clear_color = DisplayColor (0.0f, 0.0f, 0.0f);
+      lighting.fog_scale = 0.0f * isq::attenuation[one / u::m];
+      lighting.mist = 0.0f * proportion[one];
+      lighting.rain = 0.0f * scale_factor[one];
+      lighting.cloudiness = 0.0f * cloud_cover[one];
+      lighting.daylight = 1.0f * proportion[one];
+      lighting.sky_sun = unit_direction (Vec3 (0.0f, -0.5f, 0.0f));
+      lighting.sky_moon = unit_direction (Vec3 (0.0f, -1.0f, 0.0f));
+      lighting.moonlight = 0.0f * proportion[one];
+      lighting.sun_visibility = 0.0f * proportion[one];
+      lighting.lamp_reach = 0.0f * u::m;
+    }
+
     result.environment.fog_color = lighting.fog_color;
     result.environment.fog_scale = lighting.fog_scale;
     result.environment.sun_dir = lighting.sun_direction;
@@ -461,21 +485,24 @@ namespace moppe::game {
 
     // Dry sheet cells sit at or below the ground; they must not fall back
     // to the sea. Waves use the same time as the frame being drawn.
-    const position_t where =
-      at_height (plan (result.camera.position), 0.0f * u::m);
-    const terrain::SurfaceElevation ground =
-      spatial::sample<terrain::surface_elevation> (input.surface, where);
-    const terrain::SurfaceElevation still_water =
-      input.water ? input.water.sample<terrain::surface_elevation> (where)
-                  : terrain::surface_elevation_point (input.world.water_level);
-    const terrain::SurfaceElevation local_water =
-      still_water + water_waves_at (input.surface,
-                                    input.water,
-                                    result.camera.position,
-                                    seconds_value (time))
-                      .height;
-    if (local_water > ground)
-      result.camera_water_level = local_water;
+    if (!logic.m_on_moon) {
+      const position_t where =
+        at_height (plan (result.camera.position), 0.0f * u::m);
+      const terrain::SurfaceElevation ground =
+        spatial::sample<terrain::surface_elevation> (input.surface, where);
+      const terrain::SurfaceElevation still_water =
+        input.water
+          ? input.water.sample<terrain::surface_elevation> (where)
+          : terrain::surface_elevation_point (input.world.water_level);
+      const terrain::SurfaceElevation local_water =
+        still_water + water_waves_at (input.surface,
+                                      input.water,
+                                      result.camera.position,
+                                      seconds_value (time))
+                        .height;
+      if (local_water > ground)
+        result.camera_water_level = local_water;
+    }
 
     result.graphics = {
       .scene_scale = input.graphics.scene_scale,

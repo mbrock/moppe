@@ -2,9 +2,9 @@
   "comment": "Typed-quantity ratchet for tools/units-report --check. Regenerate with tools/units-report --update.",
   "areas": {
     "Checkpoints & caches": {
-      "share": 99.2,
+      "share": 99.3,
       "files": 5,
-      "typed": 130,
+      "typed": 133,
       "raw_float": 1,
       "raw_vector": 0,
       "escapes": 32
@@ -42,17 +42,17 @@
       "escapes": 76
     },
     "Game logic": {
-      "share": 96.6,
-      "files": 79,
-      "typed": 4530,
-      "raw_float": 49,
+      "share": 96.8,
+      "files": 81,
+      "typed": 4918,
+      "raw_float": 51,
       "raw_vector": 110,
-      "escapes": 2177
+      "escapes": 2535
     },
     "HUD & map": {
       "share": 89.0,
       "files": 10,
-      "typed": 1554,
+      "typed": 1556,
       "raw_float": 183,
       "raw_vector": 10,
       "escapes": 469
@@ -76,7 +76,7 @@
     "Renderer & render glue": {
       "share": 89.7,
       "files": 93,
-      "typed": 3762,
+      "typed": 3763,
       "raw_float": 276,
       "raw_vector": 155,
       "escapes": 2213
@@ -100,26 +100,26 @@
     "Terrain & world generation": {
       "share": 93.3,
       "files": 62,
-      "typed": 2627,
+      "typed": 2630,
       "raw_float": 143,
       "raw_vector": 45,
       "escapes": 729
     },
     "Tests": {
-      "share": 55.5,
-      "files": 98,
-      "typed": 1337,
+      "share": 55.8,
+      "files": 99,
+      "typed": 1352,
       "raw_float": 868,
       "raw_vector": 204,
-      "escapes": 1838
+      "escapes": 1850
     },
     "Vehicles & on-foot body": {
-      "share": 88.8,
+      "share": 88.9,
       "files": 54,
-      "typed": 3243,
+      "typed": 3264,
       "raw_float": 87,
       "raw_vector": 320,
-      "escapes": 1202
+      "escapes": 1213
     }
   }
 }

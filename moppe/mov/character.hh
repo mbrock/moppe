@@ -68,7 +68,8 @@ namespace moppe::mov {
     void step (seconds_t dt,
                const CharacterIntent& intent,
                const map::SurfaceGeometry& surface,
-               const TrunkField* obstacles);
+               const TrunkField* obstacles,
+               scale_factor_t gravity_scale = 1.0f * scale_factor[one]);
 
     State state () const {
       return m_state;

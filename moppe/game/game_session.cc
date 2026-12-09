@@ -2,6 +2,7 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/game_session_internal.hh>
+#include <moppe/game/lunar_realm.hh>
 #include <moppe/game/snow.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/gfx/signal.hh>
@@ -701,6 +702,75 @@ namespace moppe::game {
     }
 
     GameLogicState& logic = session.logic ();
+    if (logic.m_on_moon) {
+      apply_input_frame (session, surface, input);
+      mov::Helicopter& shuttle = session.nasa_shuttle ();
+      shuttle.set_trunks (trunks);
+      shuttle.set_parked (logic.m_doing != Doing::driving (Machine::nasa_shuttle));
+      shuttle.update (dt, -1e6f * u::m);
+      if (logic.m_doing == Doing::driving (Machine::nasa_shuttle)) {
+        logic.m_odometer +=
+          length (velocity_value (shuttle.velocity ())) * seconds_value (dt) * u::m;
+        // Lunar regolith dust kicked radially outward by RS-25 / RCS exhaust
+        // when hovering or landing low over Mare Tranquillitatis.
+        const meters_t height = shuttle.altitude ();
+        if (height < 18.0f * u::m &&
+            (shuttle.rotor () > 0.35f * proportion[one] ||
+             shuttle.boost () > 0.05f * proportion[one])) {
+          std::uniform_real_distribution<float> chance (0.0f, 1.0f);
+          const proportion_t str =
+            (1.0f - std::clamp (meters_value (height) / 18.0f, 0.0f, 1.0f)) *
+            (0.45f + 0.55f * shuttle.boost ().numerical_value_in (one)) *
+            proportion[one];
+          if (chance (logic.m_fx_rng) <
+              str.numerical_value_in (one) * 0.75f) {
+            const radians_t ang = 6.2831853f * chance (logic.m_fx_rng) * u::rad;
+            const direction_t out =
+              unit_direction (Vec3 (std::cos (radians_value (ang)),
+                                    0.0f,
+                                    std::sin (radians_value (ang))));
+            position_t under =
+              shuttle.position () +
+              quantity_cast<isq::position_vector> (
+                along (out, (3.5f + 4.0f * chance (logic.m_fx_rng)) * u::m) -
+                displacement (0.0f * u::m, height - 0.18f * u::m, 0.0f * u::m));
+            Dust::Style plume;
+            plume.size = 0.72f * u::m;
+            plume.lifetime = 1.15f * u::s;
+            plume.downward_acceleration =
+              1.6f * isq::acceleration[u::m / pow<2> (u::s)];
+            plume.spread = 1.2f * one;
+            session.dust ().emit (
+              under,
+              velocity (direction_value (out) *
+                          (8.5f + 7.5f * str.numerical_value_in (one)) +
+                        Vec3 (0.0f, 1.4f, 0.0f)),
+              2,
+              ground.dust_color,
+              plume);
+          }
+        }
+      }
+      if (logic.m_doing == Doing::on_foot ()) {
+        session.walker ().update (dt,
+                                  surface,
+                                  world,
+                                  trunks,
+                                  nullptr,
+                                  seconds_into_play (logic.m_total_time),
+                                  logic.m_controls.lift,
+                                  LunarRealm::lunar_gravity_scale);
+        logic.m_odometer +=
+          length (velocity_value (session.walker ().velocity ())) *
+          seconds_value (dt) * u::m;
+      }
+      session.dust ().update (dt);
+      logic.m_shake_time += dt;
+      logic.m_shake = degrees_t (logic.m_shake * decay (7.0f / u::s, dt));
+      session_detail::advance_session_camera (session, surface, dt);
+      return {};
+    }
+
     const auto level_at = [&] (const position_t& at) {
       return session_detail::water_at (world, surface, water, logic, at);
     };

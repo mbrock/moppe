@@ -491,10 +491,13 @@ namespace moppe::game {
     std::optional<Machine> nearest;
     square_meters_t best = 1e30f * u::m2;
     for_each_machine (m_fleet, [&] (Machine m, const Drivable auto& b) {
+      if (m_logic.m_on_moon && m != Machine::nasa_shuttle)
+        return;
       if (m_logic.m_jeep_in_pickup && m == Machine::jeep)
         return;
       const MachineKind& kind = machine_kind (m);
-      const meters_t reach = kind.reach;
+      const meters_t reach =
+        m_logic.m_on_moon ? std::max (kind.reach, 11.5f * u::m) : kind.reach;
       const square_meters_t d =
         length2 (position_value (feet) -
                  position_value (b.point (kind.reach_from))) *
@@ -573,7 +576,7 @@ namespace moppe::game {
 
   bool GameSession::can_deploy_parachute (
     const map::SurfaceGeometry& terrain) const {
-    if (m_logic.m_fire_hose)
+    if (m_logic.m_on_moon || m_logic.m_fire_hose)
       return false;
     if (m_logic.m_doing == Doing::on_foot ()) {
       if (m_walker.grounded () || m_walker.swimming () ||
@@ -599,8 +602,9 @@ namespace moppe::game {
   }
 
   bool GameSession::can_mount_pogo () const {
-    return m_logic.m_doing == Doing::on_foot () && !m_walker.swimming () &&
-           !m_logic.m_camp.resting && !m_logic.m_haul.active;
+    return !m_logic.m_on_moon && m_logic.m_doing == Doing::on_foot () &&
+           !m_walker.swimming () && !m_logic.m_camp.resting &&
+           !m_logic.m_haul.active;
   }
 
   position_t GameSession::fire_hose_reel () const {

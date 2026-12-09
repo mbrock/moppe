@@ -144,7 +144,8 @@ namespace moppe {
                          const mov::TrunkField* trunks,
                          terrain::WaterView water,
                          double time,
-                         control_signal_t swim_lift) {
+                         control_signal_t swim_lift,
+                         scale_factor_t gravity_scale) {
       if (abs (m_turn) > 0.01f * control_signal[one]) {
         const radians_per_second_t rate =
           -m_turn.numerical_value_in (one) * 2.4f * u::rad / u::s;
@@ -154,9 +155,12 @@ namespace moppe {
 
       // A brisk walk, or a run with Shift held; wading slows either.
       const position_t feet = position ();
+      const bool dry_world = gravity_scale < 0.5f * scale_factor[one];
       const meters_t depth =
-        water_surface_at (world, surface, water, feet, time) -
-        position_value (feet)[1] * u::m;
+        dry_world
+          ? -10.0f * u::m
+          : water_surface_at (world, surface, water, feet, time) -
+              position_value (feet)[1] * u::m;
       // Strike out at chest depth; stand again when the bed takes the
       // feet in shallower water. A passing trough is not a shore.
       constexpr meters_t waterline = 1.28f * u::m;
@@ -242,7 +246,11 @@ namespace moppe {
             : swim_lift.numerical_value_in (one) * 1.4f * u::m / u::s;
         velocity_value (wish)[1] = speed_value (lift);
       }
-      m_body.step (dt, { wish, m_jump_request, swimming () }, surface, trunks);
+      m_body.step (dt,
+                   { wish, m_jump_request, swimming () },
+                   surface,
+                   trunks,
+                   gravity_scale);
       m_jump_request = false;
 
       // The stride counts only ground the feet actually covered: pressed

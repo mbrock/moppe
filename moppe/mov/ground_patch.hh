@@ -44,6 +44,10 @@ namespace moppe::mov {
     GroundPatch (const GroundPatch&) = delete;
     GroundPatch& operator= (const GroundPatch&) = delete;
 
+    // Rebinds the patch to a different terrain surface (e.g. Earth <-> Moon)
+    // and resets its sample spacing and cached Box3D bodies.
+    void set_surface (const map::SurfaceGeometry& surface);
+
     // The patch origin, in samples, that would centre the patch on `p`.
     void origin_for (const Vec3& p, int& column, int& row) const;
 
@@ -79,7 +83,7 @@ namespace moppe::mov {
     void add_bridges (const b3ShapeDef& ground,
                       const std::function<b3BodyId ()>& obstacles);
 
-    const map::SurfaceGeometry& m_surface;
+    const map::SurfaceGeometry* m_surface;
     Params m_params;
     // The distance between samples, half the terrain lattice's.
     meters_t m_dx, m_dz;

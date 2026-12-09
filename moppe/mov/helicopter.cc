@@ -97,9 +97,9 @@ namespace moppe::mov {
         constexpr speed_t cruise_speed = 135.0f * u::m / u::s;
         constexpr speed_t burn_speed = 240.0f * u::m / u::s;
         constexpr speed_t back_speed = 12.0f * u::m / u::s;
-        constexpr speed_t climb_rate = 38.0f * u::m / u::s;
-        constexpr speed_t burn_climb_rate = 92.0f * u::m / u::s;
-        constexpr speed_t descent_rate = 26.0f * u::m / u::s;
+        constexpr speed_t climb_rate = 52.0f * u::m / u::s;
+        constexpr speed_t burn_climb_rate = 155.0f * u::m / u::s;
+        constexpr speed_t descent_rate = 30.0f * u::m / u::s;
         constexpr damping_t speed_gain = 0.62f / u::s;
         constexpr damping_t climb_gain = 1.95f / u::s;
         constexpr radians_per_second_t yaw_hover = 1.15f * u::rad / u::s;
@@ -130,8 +130,9 @@ namespace moppe::mov {
   }
 
   struct Helicopter::Impl {
-    const map::SurfaceGeometry& surface;
+    const map::SurfaceGeometry* surface;
     FlightProfile profile = FlightProfile::helicopter;
+    scale_factor_t gravity_scale = 1.0f * scale_factor[one];
     GroundPatch patch;
     const TrunkField* trunks = nullptr;
     b3WorldId world = b3_nullWorldId;
@@ -139,7 +140,7 @@ namespace moppe::mov {
     State kept;
 
     explicit Impl (const map::SurfaceGeometry& surface, FlightProfile profile)
-        : surface (surface), profile (profile),
+        : surface (&surface), profile (profile),
           patch (
             surface,
             { .ground_friction = 1.0f,
@@ -233,7 +234,10 @@ namespace moppe::mov {
       destroy ();
       b3WorldDef def = b3DefaultWorldDef ();
       def.gravity = {
-        0.0f, -standard_gravity.numerical_value_in (u::m / pow<2> (u::s)), 0.0f
+        0.0f,
+        -standard_gravity.numerical_value_in (u::m / pow<2> (u::s)) *
+          gravity_scale.numerical_value_in (one),
+        0.0f
       };
       def.enableSleep = false;
       def.workerCount = 1;
@@ -271,13 +275,13 @@ namespace moppe::mov {
       if (profile == FlightProfile::nasa_shuttle) {
         for (const displacement_t& end : heli_rig::shuttle::gear_points) {
           const position_t p = where (end);
-          least = std::min (least, height_of (p) - ground_under (surface, p));
+          least = std::min (least, height_of (p) - ground_under (*surface, p));
         }
         return least;
       }
       for (const displacement_t& end : heli_rig::skid_ends) {
         const position_t p = where (end);
-        least = std::min (least, height_of (p) - ground_under (surface, p));
+        least = std::min (least, height_of (p) - ground_under (*surface, p));
       }
       return least;
     }
@@ -291,14 +295,14 @@ namespace moppe::mov {
           const position_t under =
             at + quantity_cast<isq::position_vector> (
                    displacement (rotated (rotation, displacement_value (end))));
-          highest = std::max (highest, ground_under (surface, under));
+          highest = std::max (highest, ground_under (*surface, under));
         }
       } else {
         for (const displacement_t& end : heli_rig::skid_ends) {
           const position_t under =
             at + quantity_cast<isq::position_vector> (
                    displacement (rotated (rotation, displacement_value (end))));
-          highest = std::max (highest, ground_under (surface, under));
+          highest = std::max (highest, ground_under (*surface, under));
         }
       }
       Vec3 centre = position_value (at);
@@ -380,7 +384,8 @@ namespace moppe::mov {
       const bool sitting = height < 1.25f * u::m && lift <= nudge &&
                            abs (drive) < nudge && abs (turn) < nudge &&
                            burn < 0.05f * proportion[one];
-      const newtons_t weight = sr::mass * standard_gravity;
+      const newtons_t weight =
+        sr::mass * standard_gravity * gravity_scale.numerical_value_in (one);
       force_t thrust_force = force (Vec3 ());
       angular_acceleration_t angular =
         Vec3 () * isq::angular_acceleration[u::rad / pow<2> (u::s)];
@@ -408,11 +413,11 @@ namespace moppe::mov {
             climb, speed_t (-(1.1f * u::m / u::s + 0.48f / u::s * height)));
         if (lift >= let_go && height < 40.0f * u::m) {
           const position_t at = body_position (body);
-          meters_t terrain = ground_under (surface, at);
+          meters_t terrain = ground_under (*surface, at);
           for (const seconds_t ahead_by : { 0.8f * u::s, 1.8f * u::s })
             terrain =
               std::max (terrain,
-                        ground_under (surface,
+                        ground_under (*surface,
                                       at + quantity_cast<isq::position_vector> (
                                              across * ahead_by)));
           const meters_t wanted =
@@ -426,8 +431,8 @@ namespace moppe::mov {
         const speed_t climbing = velocity_value (v)[1] * u::m / u::s;
         const metres_per_second_squared_t rise = std::clamp (
           metres_per_second_squared_t (sr::climb_gain * (climb - climbing)),
-          -16.0f * u::m / pow<2> (u::s),
-          (28.0f + 38.0f * burn.numerical_value_in (one)) * u::m /
+          -18.0f * u::m / pow<2> (u::s),
+          (34.0f + 56.0f * burn.numerical_value_in (one)) * u::m /
             pow<2> (u::s));
 
         const speed_t max_fwd =
@@ -523,13 +528,15 @@ namespace moppe::mov {
           quantity_cast<isq::angular_acceleration> (angular * authority);
       }
 
-      // Exponential stratospheric density falloff (scale height 8.5 km) so air
-      // thins realistically as the orbiter climbs above the clouds.
+      // Exponential stratospheric density falloff (scale height 8.5 km) on
+      // Earth, and pure vacuum on the Moon (gravity_scale < 0.5).
       const meters_t alt_m =
         std::max (0.0f * u::m, height_of (body_position (body)));
       const proportion_t rho =
-        std::exp (-meters_value (alt_m) / meters_value (sr::scale_height)) *
-        proportion[one];
+        gravity_scale < 0.5f * scale_factor[one]
+          ? 0.0f * proportion[one]
+          : std::exp (-meters_value (alt_m) / meters_value (sr::scale_height)) *
+              proportion[one];
       const proportion_t wet = std::clamp (
         quantity_cast<proportion> (
           (water_level - height_of (where (displacement (Vec3 (0, 1.0f, 0))))) /
@@ -635,7 +642,9 @@ namespace moppe::mov {
       // Sitting on its skids with nothing asked of it, it stays sat.
       const bool sitting = kept.grounded && lift <= nudge &&
                            abs (drive) < nudge && abs (turn) < nudge;
-      const newtons_t weight = heli_rig::mass * standard_gravity;
+      const newtons_t weight =
+        heli_rig::mass * standard_gravity *
+        gravity_scale.numerical_value_in (one);
       force_t thrust_force = force (Vec3 ());
       angular_acceleration_t angular =
         Vec3 () * isq::angular_acceleration[u::rad / pow<2> (u::s)];
@@ -655,12 +664,12 @@ namespace moppe::mov {
             climb, speed_t (-(0.6f * u::m / u::s + 0.5f / u::s * height)));
         if (lift >= let_go) {
           const position_t at = body_position (body);
-          meters_t terrain = ground_under (surface, at);
+          meters_t terrain = ground_under (*surface, at);
           for (const seconds_t ahead_by :
                { 1.0f * u::s, 2.0f * u::s, 3.5f * u::s })
             terrain =
               std::max (terrain,
-                        ground_under (surface,
+                        ground_under (*surface,
                                       at + quantity_cast<isq::position_vector> (
                                              across * ahead_by)));
           const meters_t wanted =
@@ -817,6 +826,51 @@ namespace moppe::mov {
 
   void Helicopter::place (position_t at, direction_t heading) {
     m_impl->place (at, direction_value (heading));
+  }
+
+  void Helicopter::place_in_flight (position_t at,
+                                    direction_t heading,
+                                    velocity_t vel) {
+    Impl& m = *m_impl;
+    const b3Quat q = level_rotation (direction_value (heading));
+    State s = m.kept;
+    s.body = { position_value (at), array_of (q), velocity_value (vel), Vec3 () };
+    m.patch.origin_for (s.body.position, s.ground_column, s.ground_row);
+    s.rotor = 1.0f * proportion[one];
+    s.parked = false;
+    s.grounded = false;
+    s.still = s.overturned = seconds_t {};
+    s.asleep = false;
+    m.build (s);
+  }
+
+  void Helicopter::set_surface (const map::SurfaceGeometry& surface) {
+    Impl& m = *m_impl;
+    if (m.surface == &surface)
+      return;
+    const State s = m.snapshot ();
+    m.surface = &surface;
+    m.patch.set_surface (surface);
+    m.build (s);
+  }
+
+  void Helicopter::set_gravity_scale (scale_factor_t scale) {
+    Impl& m = *m_impl;
+    m.gravity_scale =
+      std::clamp (scale.numerical_value_in (one), 0.05f, 4.0f) *
+      scale_factor[one];
+    if (B3_IS_NON_NULL (m.world)) {
+      b3World_SetGravity (
+        m.world,
+        { 0.0f,
+          -standard_gravity.numerical_value_in (u::m / pow<2> (u::s)) *
+            m.gravity_scale.numerical_value_in (one),
+          0.0f });
+    }
+  }
+
+  scale_factor_t Helicopter::gravity_scale () const {
+    return m_impl->gravity_scale;
   }
 
   void Helicopter::shift (plan_displacement_t delta) {

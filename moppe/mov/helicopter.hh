@@ -68,6 +68,14 @@ namespace moppe::mov {
 
     // Stands it on its skids on the ground at `at`, facing `heading`.
     void place (position_t at, direction_t heading);
+    // Places it airborne at `at`, facing `heading`, already flying at `vel`.
+    void place_in_flight (position_t at, direction_t heading, velocity_t vel);
+    // Rebinds to another terrain surface (e.g. Earth <-> Moon) and rebuilds
+    // its local ground patch.
+    void set_surface (const map::SurfaceGeometry& surface);
+    // Scales gravity (e.g. 0.165 on the Moon) and updates the Box3D world.
+    void set_gravity_scale (scale_factor_t scale);
+    scale_factor_t gravity_scale () const;
     // Moves it rigidly in the plane without disturbing its motion or sleep.
     void shift (plan_displacement_t delta);
     void set_trunks (const TrunkField* trunks);
