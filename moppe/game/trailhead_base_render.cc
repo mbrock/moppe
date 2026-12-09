@@ -516,23 +516,24 @@ namespace moppe::game {
             const radians_t angle =
               -static_cast<float> (side) *
               std::atan2 (meters_value (rise), meters_value (run)) * u::rad;
-            const direction_t lx =
-              unit_direction (Vec3 (libm::cos (angle), libm::sin (angle), 0.0f));
-            const direction_t ly =
-              unit_direction (Vec3 (-libm::sin (angle), libm::cos (angle), 0.0f));
+            const direction_t lx = unit_direction (
+              Vec3 (libm::cos (angle), libm::sin (angle), 0.0f));
+            const direction_t ly = unit_direction (
+              Vec3 (-libm::sin (angle), libm::cos (angle), 0.0f));
             const direction_t lz = axis_z;
             const displacement_t mid =
-              displacement (cx + 0.5f * static_cast<float> (side) * run, cy, cz) +
+              displacement (
+                cx + 0.5f * static_cast<float> (side) * run, cy, cz) +
               along (ly, half_th);
             out.push_back ({
               .center =
                 position (frame.transform_point (displacement_value (mid))),
-              .x_axis = unit_direction (normalized (
-                frame.transform_vector (direction_value (lx)))),
-              .y_axis = unit_direction (normalized (
-                frame.transform_vector (direction_value (ly)))),
-              .z_axis = unit_direction (normalized (
-                frame.transform_vector (direction_value (lz)))),
+              .x_axis = unit_direction (
+                normalized (frame.transform_vector (direction_value (lx)))),
+              .y_axis = unit_direction (
+                normalized (frame.transform_vector (direction_value (ly)))),
+              .z_axis = unit_direction (
+                normalized (frame.transform_vector (direction_value (lz)))),
               .half_extents = spatial_extent_in_metres (
                 Vec3 (0.5f * meters_value (slope_len) + 0.08f,
                       meters_value (half_th),
@@ -549,22 +550,23 @@ namespace moppe::game {
               static_cast<float> (side) *
               std::atan2 (meters_value (rise), meters_value (run)) * u::rad;
             const direction_t lx = axis_x;
-            const direction_t ly =
-              unit_direction (Vec3 (0.0f, libm::cos (angle), libm::sin (angle)));
-            const direction_t lz =
-              unit_direction (Vec3 (0.0f, -libm::sin (angle), libm::cos (angle)));
+            const direction_t ly = unit_direction (
+              Vec3 (0.0f, libm::cos (angle), libm::sin (angle)));
+            const direction_t lz = unit_direction (
+              Vec3 (0.0f, -libm::sin (angle), libm::cos (angle)));
             const displacement_t mid =
-              displacement (cx, cy, cz + 0.5f * static_cast<float> (side) * run) +
+              displacement (
+                cx, cy, cz + 0.5f * static_cast<float> (side) * run) +
               along (ly, half_th);
             out.push_back ({
               .center =
                 position (frame.transform_point (displacement_value (mid))),
-              .x_axis = unit_direction (normalized (
-                frame.transform_vector (direction_value (lx)))),
-              .y_axis = unit_direction (normalized (
-                frame.transform_vector (direction_value (ly)))),
-              .z_axis = unit_direction (normalized (
-                frame.transform_vector (direction_value (lz)))),
+              .x_axis = unit_direction (
+                normalized (frame.transform_vector (direction_value (lx)))),
+              .y_axis = unit_direction (
+                normalized (frame.transform_vector (direction_value (ly)))),
+              .z_axis = unit_direction (
+                normalized (frame.transform_vector (direction_value (lz)))),
               .half_extents = spatial_extent_in_metres (
                 Vec3 (0.5f * meters_value (len_x),
                       meters_value (half_th),
@@ -612,9 +614,8 @@ namespace moppe::game {
           const position_t p = position (frame.transform_point (
             Vec3 (meters_value (x), 0.0f, meters_value (z))));
           return quantity_cast<isq::height> (
-            ground.ground (plan (p)) -
-            terrain::surface_elevation_point (position_value (vg.at)[1] *
-                                              u::m));
+            ground.ground (plan (p)) - terrain::surface_elevation_point (
+                                         position_value (vg.at)[1] * u::m));
         };
         const auto flat_deck = [&] (meters_t, meters_t) { return fl; };
 
@@ -673,13 +674,14 @@ namespace moppe::game {
         }
         // Smooth chamfered concrete transition lip meeting the graded terrace.
         dl.color (apron_col);
-        paving_face (dl,
-                     { displacement (-hw - 0.40f * u::m, fl, hd + apron),
-                       displacement (-hw - 0.40f * u::m, -0.04f * u::m,
-                                     hd + apron + 0.85f * u::m),
-                       displacement (hw + 0.40f * u::m, -0.04f * u::m,
-                                     hd + apron + 0.85f * u::m),
-                       displacement (hw + 0.40f * u::m, fl, hd + apron) });
+        paving_face (
+          dl,
+          { displacement (-hw - 0.40f * u::m, fl, hd + apron),
+            displacement (
+              -hw - 0.40f * u::m, -0.04f * u::m, hd + apron + 0.85f * u::m),
+            displacement (
+              hw + 0.40f * u::m, -0.04f * u::m, hd + apron + 0.85f * u::m),
+            displacement (hw + 0.40f * u::m, fl, hd + apron) });
         dl.set_texture (nullptr);
 
         // 3. Falu-red back wall & light interior lining + rear windows.
@@ -722,12 +724,13 @@ namespace moppe::game {
                         trim_white,
                         nullptr,
                         0.014f * u::m);
-          window_glass (dl,
-                        { displacement (bx + w_half, sill, -hd - 0.07f * u::m),
-                          displacement (bx - w_half, sill, -hd - 0.07f * u::m),
-                          displacement (bx - w_half, head, -hd - 0.07f * u::m),
-                          displacement (bx + w_half, head, -hd - 0.07f * u::m) },
-                        -axis_z);
+          window_glass (
+            dl,
+            { displacement (bx + w_half, sill, -hd - 0.07f * u::m),
+              displacement (bx - w_half, sill, -hd - 0.07f * u::m),
+              displacement (bx - w_half, head, -hd - 0.07f * u::m),
+              displacement (bx + w_half, head, -hd - 0.07f * u::m) },
+            -axis_z);
           dl.material (0.0f, 0.78f, 0.0f);
         }
 
@@ -764,8 +767,7 @@ namespace moppe::game {
           dl.color (falu_red);
           dl.set_texture (materials.boards.get (), true);
           for (const meters_t gx : { x0, x1 }) {
-            const direction_t gn =
-              (gx == x1 ? 1.0f : -1.0f) * axis_x;
+            const direction_t gn = (gx == x1 ? 1.0f : -1.0f) * axis_x;
             building_face<3> (dl,
                               { displacement (gx, wh, -hd),
                                 displacement (gx, wh, hd),
@@ -889,8 +891,8 @@ namespace moppe::game {
                         0.03f * u::m);
         }
 
-        // 8. Solid Box3D colliders: dead-level floor + apron, back & side walls,
-        // bay piers, front header lintel, and both pitched roof slopes!
+        // 8. Solid Box3D colliders: dead-level floor + apron, back & side
+        // walls, bay piers, front header lintel, and both pitched roof slopes!
         add_local_box (frame,
                        -hw - 0.45f * u::m,
                        fl - 0.40f * u::m,
@@ -983,9 +985,8 @@ namespace moppe::game {
           const position_t p = position (frame.transform_point (
             Vec3 (meters_value (x), 0.0f, meters_value (z))));
           return quantity_cast<isq::height> (
-            ground.ground (plan (p)) -
-            terrain::surface_elevation_point (position_value (origin)[1] *
-                                              u::m));
+            ground.ground (plan (p)) - terrain::surface_elevation_point (
+                                         position_value (origin)[1] * u::m));
         };
         const auto flat_deck = [&] (meters_t, meters_t) { return deck_y; };
         gravel_edge (dl, h, -h, h, flat_deck, land, gravel);
@@ -1042,14 +1043,14 @@ namespace moppe::game {
           for (meters_t z = -9.93f * u::m; z < -3.0f * u::m;
                z += 0.26f * u::m) {
             dl.color (DisplayColor (0.34f, 0.32f, 0.29f));
-            paving_face (dl,
-                         { displacement (-2.0f * u::m, deck_y - 0.005f * u::m, z),
-                           displacement (-2.0f * u::m, deck_y - 0.005f * u::m,
-                                         z + 0.085f * u::m),
-                           displacement (2.0f * u::m, deck_y - 0.005f * u::m,
-                                         z + 0.085f * u::m),
-                           displacement (2.0f * u::m, deck_y - 0.005f * u::m,
-                                         z) });
+            paving_face (
+              dl,
+              { displacement (-2.0f * u::m, deck_y - 0.005f * u::m, z),
+                displacement (
+                  -2.0f * u::m, deck_y - 0.005f * u::m, z + 0.085f * u::m),
+                displacement (
+                  2.0f * u::m, deck_y - 0.005f * u::m, z + 0.085f * u::m),
+                displacement (2.0f * u::m, deck_y - 0.005f * u::m, z) });
           }
         }
         // Solid level floor slab collider for the launch apron.
@@ -1102,9 +1103,8 @@ namespace moppe::game {
                       z + 0.10f * u::m,
                       steel);
             mov::Trunk leg;
-            leg.root = position (pad.transform_point (
-              Vec3 (meters_value (x), meters_value (deck_y),
-                    meters_value (z))));
+            leg.root = position (pad.transform_point (Vec3 (
+              meters_value (x), meters_value (deck_y), meters_value (z))));
             leg.axis = world_up;
             leg.radius = 0.15f * u::m;
             leg.height = 10.4f * u::m - deck_y;
@@ -1221,9 +1221,8 @@ namespace moppe::game {
                       z + 0.14f * u::m,
                       tower_grey);
             mov::Trunk leg;
-            leg.root = position (npad.transform_point (
-              Vec3 (meters_value (x), meters_value (deck_y),
-                    meters_value (z))));
+            leg.root = position (npad.transform_point (Vec3 (
+              meters_value (x), meters_value (deck_y), meters_value (z))));
             leg.axis = world_up;
             leg.radius = 0.22f * u::m;
             leg.height = 16.6f * u::m - deck_y;
@@ -1386,9 +1385,8 @@ namespace moppe::game {
                         8,
                         nasa_orange);
             mov::Trunk mast;
-            mast.root = position (npad.transform_point (
-              Vec3 (meters_value (mx), meters_value (deck_y),
-                    meters_value (mz))));
+            mast.root = position (npad.transform_point (Vec3 (
+              meters_value (mx), meters_value (deck_y), meters_value (mz))));
             mast.axis = world_up;
             mast.radius = 0.20f * u::m;
             mast.height = 12.4f * u::m - deck_y;
@@ -2314,8 +2312,7 @@ namespace moppe::game {
         for (const int side : { -1, 1 }) {
           mov::Trunk bollard;
           bollard.root = position (frame.transform_point (
-            Vec3 (static_cast<float> (side) *
-                    meters_value (bhw + 0.55f * u::m),
+            Vec3 (static_cast<float> (side) * meters_value (bhw + 0.55f * u::m),
                   meters_value (fl) - 0.2f,
                   meters_value (hd + 0.85f * u::m))));
           bollard.axis = world_up;
@@ -2630,10 +2627,9 @@ namespace moppe::game {
     m_plan = plan;
     if (plan.garage.valid || plan.vehicle_garage.valid || plan.house.valid ||
         plan.launch_site.valid || plan.nasa_site.valid)
-      m_materials.load (
-        renderer,
-        plan.garage.valid || plan.vehicle_garage.valid ||
-          plan.launch_site.valid || plan.nasa_site.valid);
+      m_materials.load (renderer,
+                        plan.garage.valid || plan.vehicle_garage.valid ||
+                          plan.launch_site.valid || plan.nasa_site.valid);
 
     if (plan.vehicle_garage.valid || plan.launch_site.valid ||
         plan.nasa_site.valid)
@@ -2741,8 +2737,7 @@ namespace moppe::game {
       yard.pop ();
       yard.state (render::DrawState ());
       m_house_yard_mesh = renderer.create_mesh (yard);
-      add_house_colliders (
-        m_plan.house.building, m_colliders, m_box_colliders);
+      add_house_colliders (m_plan.house.building, m_colliders, m_box_colliders);
     }
 
     if (m_plan.helipad.valid) {

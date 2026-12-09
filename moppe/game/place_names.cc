@@ -65,34 +65,58 @@ namespace moppe::game {
       "strand", "stranden", "sand", "baden", "viken",
     };
     constexpr std::array<std::string_view, 4> name_waterfall_endings {
-      "fallet", "forsen", "stupet", "fallets",
+      "fallet",
+      "forsen",
+      "stupet",
+      "fallets",
     };
     constexpr std::array<std::string_view, 4> name_pass_endings {
-      "passet", "skaret", "porten", "klyftan",
+      "passet",
+      "skaret",
+      "porten",
+      "klyftan",
     };
     constexpr std::array<std::string_view, 5> name_summit_endings {
       "toppen", "fjället", "berget", "kammen", "kullen",
     };
     constexpr std::array<std::string_view, 4> name_campsite_endings {
-      "lägret", "kojan", "stugan", "gläntan",
+      "lägret",
+      "kojan",
+      "stugan",
+      "gläntan",
     };
     constexpr std::array<std::string_view, 4> name_meadow_endings {
-      "ängen", "vallen", "gläntan", "gärdet",
+      "ängen",
+      "vallen",
+      "gläntan",
+      "gärdet",
     };
     constexpr std::array<std::string_view, 4> name_garden_endings {
-      "lunden", "täppan", "hagen", "trädgården",
+      "lunden",
+      "täppan",
+      "hagen",
+      "trädgården",
     };
     constexpr std::array<std::string_view, 3> name_fountain_endings {
-      "källan", "brunnen", "torget",
+      "källan",
+      "brunnen",
+      "torget",
     };
     constexpr std::array<std::string_view, 3> name_bench_endings {
-      "utsikten", "krönet", "bänken",
+      "utsikten",
+      "krönet",
+      "bänken",
     };
     constexpr std::array<std::string_view, 4> name_route_trailhead_endings {
-      "leden", "spåret", "säter", "stigen",
+      "leden",
+      "spåret",
+      "säter",
+      "stigen",
     };
     constexpr std::array<std::string_view, 3> name_waypoint_endings {
-      "röset", "stenen", "mötet",
+      "röset",
+      "stenen",
+      "mötet",
     };
 
     template <std::size_t N>
@@ -280,7 +304,8 @@ namespace moppe::game {
       // If this RoutePlace coincides with an already-named RoadPlace, inherit
       // its exact name so fingerposts, kiosks, and the survey map stay united.
       std::string matched;
-      for (std::size_t r = 0; r < network.places.size () && r < road_names.size ();
+      for (std::size_t r = 0;
+           r < network.places.size () && r < road_names.size ();
            ++r) {
         const plan_displacement_t d = terrain::minimum_image (
           place.at - network.places[r].at, graph.period);

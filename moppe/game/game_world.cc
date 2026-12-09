@@ -173,10 +173,11 @@ namespace moppe {
       retired_world.reset ();
       const auto seed = static_cast<std::uint32_t> (m_recipe.seed ().value);
       m_place_names = name_places (m_generated_world->roads (), seed);
-      m_route_place_names = name_route_places (m_generated_world->route_graph (),
-                                               m_generated_world->roads (),
-                                               m_place_names,
-                                               seed);
+      m_route_place_names =
+        name_route_places (m_generated_world->route_graph (),
+                           m_generated_world->roads (),
+                           m_place_names,
+                           seed);
       m_sign_names = m_place_names;
       m_sign_names.insert (m_sign_names.end (),
                            m_route_place_names.begin (),
@@ -467,8 +468,8 @@ namespace moppe {
       }
       mov::attach_floors (
         surface (),
-        [this] (plan_position_t pt)
-          -> std::optional<terrain::SurfaceElevation> {
+        [this] (
+          plan_position_t pt) -> std::optional<terrain::SurfaceElevation> {
           std::optional<terrain::SurfaceElevation> h =
             floor_at (m_places.layout, pt);
           if (const auto bh = base_floor_at (m_places.base, pt))
@@ -577,8 +578,7 @@ namespace moppe {
       {
         session ().bike ().set_trunks (&m_trunk_field);
         const plan_position_t bp = plan (m_spawn_position);
-        const meters_t gy (
-          world_ground ().elevation (bp).delta_from_zero ());
+        const meters_t gy (world_ground ().elevation (bp).delta_from_zero ());
         m_spawn_position = at_height (bp, gy + 1.2f * u::m);
         m_initial_spawn = m_spawn_position;
         session ().bike ().reset (position_value (m_spawn_position));
@@ -620,9 +620,8 @@ namespace moppe {
       // If a demo or walk staged the subject far from spawn (e.g. airfield or
       // LC-39A), prime & upload the fine terrain tiles around the subject so
       // its graded earthwork pad renders at full 4x precision from frame 1.
-      if (m_fine_terrain &&
-          plan_distance (session ().subject_position (), m_spawn_position) >
-            80.0f * u::m) {
+      if (m_fine_terrain && plan_distance (session ().subject_position (),
+                                           m_spawn_position) > 80.0f * u::m) {
         m_fine_terrain->prime_around (plan (session ().subject_position ()), 1);
         constexpr int initial_budget = 9;
         terrain::FineTerrainCache::ReadyTile ready;

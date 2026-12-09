@@ -1571,8 +1571,8 @@ namespace moppe::game {
     }
     // Named RouteGraph convivial centers, revealed progressively by zoom span.
     const terrain::RouteGraph& route_graph = w.world.route_graph ();
-    for (std::size_t rp = 0; rp < route_graph.places.size () &&
-                             rp < w.route_place_names.size ();
+    for (std::size_t rp = 0;
+         rp < route_graph.places.size () && rp < w.route_place_names.size ();
          ++rp) {
       const terrain::RoutePlace& place = route_graph.places[rp];
       const std::string& rname = w.route_place_names[rp];

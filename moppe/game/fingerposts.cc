@@ -78,10 +78,9 @@ namespace moppe::game {
     };
   }
 
-  std::vector<Fingerpost>
-  plan_fingerposts (const terrain::RoadNetwork& network,
-                    plan_extent_t period,
-                    const terrain::RouteGraph* routes) {
+  std::vector<Fingerpost> plan_fingerposts (const terrain::RoadNetwork& network,
+                                            plan_extent_t period,
+                                            const terrain::RouteGraph* routes) {
     const auto distance = [&] (const plan_position_t& a,
                                const plan_position_t& b) {
       return reach_of (terrain::torus_offset (b, a, period));
@@ -365,8 +364,7 @@ namespace moppe::game {
         arm.abandoned = network.roads[edge.road].abandoned > age_t::zero ();
         for (std::size_t p = 0; p < targets.size (); ++p)
           if (place_node[p] != static_cast<std::size_t> (-1) &&
-              by[place_node[p]] == e &&
-              metres[place_node[p]] >= 80.0f * u::m)
+              by[place_node[p]] == e && metres[place_node[p]] >= 80.0f * u::m)
             arm.boards.push_back (
               { targets[p].name_index, metres[place_node[p]] });
         if (arm.boards.empty ())

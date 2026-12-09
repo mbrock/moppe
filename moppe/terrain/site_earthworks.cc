@@ -14,7 +14,8 @@ namespace moppe::terrain {
 
       proportion_t smoothstep01 (proportion_t t) {
         const proportion_t x = std::clamp (t, p0, p1);
-        const scale_factor_t xf = x.numerical_value_in (one) * scale_factor[one];
+        const scale_factor_t xf =
+          x.numerical_value_in (one) * scale_factor[one];
         return (xf * xf * (3.0f * scale_factor[one] - 2.0f * xf))
                  .numerical_value_in (one) *
                proportion[one];
@@ -24,8 +25,8 @@ namespace moppe::terrain {
         const auto v = plan_value (d);
         const auto l2 = (v.x () * v.x () + v.z () * v.z ()) * scale_factor[one];
         return l2 > 1e-8f * scale_factor[one]
-                 ? plan_unit_direction (
-                     v / std::sqrt (l2.numerical_value_in (one)))
+                 ? plan_unit_direction (v /
+                                        std::sqrt (l2.numerical_value_in (one)))
                  : plan_unit_direction (Vec2 (0.0f, 1.0f));
       }
 
@@ -34,11 +35,8 @@ namespace moppe::terrain {
         return plan_unit_direction (Vec2 (f.z (), -f.x ()));
       }
 
-      meters_t rounded_box_outside (meters_t lx,
-                                    meters_t lz,
-                                    meters_t hx,
-                                    meters_t hz,
-                                    meters_t r) {
+      meters_t rounded_box_outside (
+        meters_t lx, meters_t lz, meters_t hx, meters_t hz, meters_t r) {
         const meters_t cr = std::clamp (r, m0, std::min (hx, hz));
         const meters_t rx = std::max (m0, abs (lx) - (hx - cr));
         const meters_t rz = std::max (m0, abs (lz) - (hz - cr));
@@ -46,9 +44,9 @@ namespace moppe::terrain {
       }
 
       meters_t pad_outer_radius (const GradingPad& pad) {
-        const meters_t hz =
-          pad.half_z > m0 ? pad.half_z + std::max (m0, pad.apron_forward)
-                          : pad.half_x;
+        const meters_t hz = pad.half_z > m0
+                              ? pad.half_z + std::max (m0, pad.apron_forward)
+                              : pad.half_x;
         const meters_t hx = std::max (pad.half_x, pad.apron_half_x);
         return hypot (hx, hz) + pad.max_batter + 1.0f * u::m;
       }
@@ -64,10 +62,10 @@ namespace moppe::terrain {
 
         const plan_direction_t fwd = level_dir (pad.forward);
         const plan_direction_t left = left_of (fwd);
-        const meters_t lx = x_of (d) * plan_value (left).x () +
-                            z_of (d) * plan_value (left).z ();
-        const meters_t lz = x_of (d) * plan_value (fwd).x () +
-                            z_of (d) * plan_value (fwd).z ();
+        const meters_t lx =
+          x_of (d) * plan_value (left).x () + z_of (d) * plan_value (left).z ();
+        const meters_t lz =
+          x_of (d) * plan_value (fwd).x () + z_of (d) * plan_value (fwd).z ();
 
         meters_t dist = m0;
         if (pad.half_z <= m0) {
@@ -78,12 +76,12 @@ namespace moppe::terrain {
           if (pad.apron_forward > m0 && pad.apron_half_x > m0) {
             const meters_t apron_cz = pad.half_z + 0.5f * pad.apron_forward;
             const meters_t apron_hz = 0.5f * pad.apron_forward;
-            const meters_t ad = rounded_box_outside (
-              lx,
-              lz - apron_cz,
-              pad.apron_half_x,
-              apron_hz,
-              std::min (pad.corner_radius, apron_hz));
+            const meters_t ad =
+              rounded_box_outside (lx,
+                                   lz - apron_cz,
+                                   pad.apron_half_x,
+                                   apron_hz,
+                                   std::min (pad.corner_radius, apron_hz));
             dist = std::min (dist, ad);
           }
         }
@@ -96,13 +94,14 @@ namespace moppe::terrain {
           clamped_z * pad.along_grade.numerical_value_in (one));
         const SurfaceElevation target = pad.elevation + grade_shift;
         const ElevationChange dh = target - field;
-        const slope_t slope = std::max (
-          0.1f * terrain_slope[one],
-          dh >= ElevationChange {} ? pad.fill_slope : pad.cut_slope);
-        const meters_t run = std::clamp<meters_t> (
-          abs (quantity_cast<isq::length> (dh)) / slope.numerical_value_in (one),
-          std::max (0.5f * u::m, pad.min_batter),
-          std::max (pad.min_batter, pad.max_batter));
+        const slope_t slope =
+          std::max (0.1f * terrain_slope[one],
+                    dh >= ElevationChange {} ? pad.fill_slope : pad.cut_slope);
+        const meters_t run =
+          std::clamp<meters_t> (abs (quantity_cast<isq::length> (dh)) /
+                                  slope.numerical_value_in (one),
+                                std::max (0.5f * u::m, pad.min_batter),
+                                std::max (pad.min_batter, pad.max_batter));
         if (dist >= run)
           return { field, p0, ElevationChange {} };
 
@@ -173,9 +172,8 @@ namespace moppe::terrain {
         for (int ix = cx - rx; ix <= cx + rx; ++ix) {
           const std::size_t wx = wrap_cell (ix, w);
           const std::size_t idx = wz * w + wx;
-          const plan_position_t pt =
-            plan_position (static_cast<float> (wx) * dx,
-                           static_cast<float> (wz) * dz);
+          const plan_position_t pt = plan_position (
+            static_cast<float> (wx) * dx, static_cast<float> (wz) * dz);
           const EarthworkSample s = eval_pad (pad, m_period, pt, elev[idx]);
           if (s.weight <= p0)
             continue;
@@ -191,12 +189,12 @@ namespace moppe::terrain {
             const meters_t cut_fill =
               abs (quantity_cast<isq::length> (s.delta));
             if (cut_fill > 0.12f * u::m) {
-              const proportion_t scar = std::clamp (
-                ((cut_fill - 0.12f * u::m) / (0.65f * u::m))
-                    .numerical_value_in (one) *
-                  proportion[one],
-                p0,
-                0.85f * proportion[one]);
+              const proportion_t scar =
+                std::clamp (((cut_fill - 0.12f * u::m) / (0.65f * u::m))
+                                .numerical_value_in (one) *
+                              proportion[one],
+                            p0,
+                            0.85f * proportion[one]);
               const auto cur = (*erosion)[idx];
               const auto target =
                 scar.numerical_value_in (one) * map::erosion_exposure[one];
@@ -256,12 +254,10 @@ namespace moppe::terrain {
     const meters_t fine_dz = coarse_dz / static_cast<float> (factor);
     const meters_t tile_w = coarse_dx * static_cast<float> (tile_coarse);
     const meters_t tile_h = coarse_dz * static_cast<float> (tile_coarse);
-    const plan_position_t tile_origin =
-      plan_position (static_cast<float> (tx) * tile_w,
-                     static_cast<float> (tz) * tile_h);
-    const plan_position_t tile_center =
-      plan_position (x_of (tile_origin) + 0.5f * tile_w,
-                     z_of (tile_origin) + 0.5f * tile_h);
+    const plan_position_t tile_origin = plan_position (
+      static_cast<float> (tx) * tile_w, static_cast<float> (tz) * tile_h);
+    const plan_position_t tile_center = plan_position (
+      x_of (tile_origin) + 0.5f * tile_w, z_of (tile_origin) + 0.5f * tile_h);
     const meters_t tile_half_diag = 0.5f * hypot (tile_w, tile_h);
 
     std::vector<const GradingPad*> active;
@@ -294,13 +290,13 @@ namespace moppe::terrain {
     }
   }
 
-  SurfaceElevation SiteEarthworks::balanced_elevation (
-    const ElevationField& ground,
-    plan_position_t center,
-    plan_direction_t forward,
-    meters_t half_x,
-    meters_t half_z,
-    SurfaceElevation min_elevation) {
+  SurfaceElevation
+  SiteEarthworks::balanced_elevation (const ElevationField& ground,
+                                      plan_position_t center,
+                                      plan_direction_t forward,
+                                      meters_t half_x,
+                                      meters_t half_z,
+                                      SurfaceElevation min_elevation) {
     using namespace earthworks_parts;
     const plan_direction_t fwd = level_dir (forward);
     const plan_direction_t left = left_of (fwd);
@@ -325,8 +321,7 @@ namespace moppe::terrain {
         const meters_t ox = half_x * (0.5f * static_cast<float> (ix));
         for (int iz = -2; iz <= 2; ++iz) {
           const meters_t oz = half_z * (0.5f * static_cast<float> (iz));
-          const plan_position_t p =
-            center + along (left, ox) + along (fwd, oz);
+          const plan_position_t p = center + along (left, ox) + along (fwd, oz);
           samples.push_back (ground (p));
         }
       }
@@ -335,14 +330,14 @@ namespace moppe::terrain {
     return std::max (samples[samples.size () / 2], min_elevation);
   }
 
-  std::pair<SurfaceElevation, grade_t> SiteEarthworks::fitted_corridor_plane (
-    const ElevationField& ground,
-    plan_position_t center,
-    plan_direction_t forward,
-    meters_t half_x,
-    meters_t half_z,
-    grade_t max_grade,
-    SurfaceElevation min_elevation) {
+  std::pair<SurfaceElevation, grade_t>
+  SiteEarthworks::fitted_corridor_plane (const ElevationField& ground,
+                                         plan_position_t center,
+                                         plan_direction_t forward,
+                                         meters_t half_x,
+                                         meters_t half_z,
+                                         grade_t max_grade,
+                                         SurfaceElevation min_elevation) {
     using namespace earthworks_parts;
     const plan_direction_t fwd = level_dir (forward);
     const plan_direction_t left = left_of (fwd);
@@ -353,9 +348,9 @@ namespace moppe::terrain {
     int count = 0;
     constexpr int stations = 13;
     for (int s = 0; s < stations; ++s) {
-      const scale_factor_t u =
-        (-1.0f + 2.0f * static_cast<float> (s) / static_cast<float> (stations - 1)) *
-        scale_factor[one];
+      const scale_factor_t u = (-1.0f + 2.0f * static_cast<float> (s) /
+                                          static_cast<float> (stations - 1)) *
+                               scale_factor[one];
       const meters_t z = half_z * u.numerical_value_in (one);
       for (int lat = -1; lat <= 1; ++lat) {
         const meters_t x = half_x * static_cast<float> (lat);
@@ -376,8 +371,8 @@ namespace moppe::terrain {
       sum_zz - (sum_z * sum_z) / static_cast<double> (std::max (1, count));
     const grade_t raw_slope =
       denom > 1e-4 * u::m2
-        ? static_cast<float> (((sum_zh - sum_z * mean_h) / denom)
-                                .numerical_value_in (one)) *
+        ? static_cast<float> (
+            ((sum_zh - sum_z * mean_h) / denom).numerical_value_in (one)) *
             grade[one]
         : 0.0f * grade[one];
     const grade_t lim = abs (max_grade);

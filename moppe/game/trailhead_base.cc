@@ -220,17 +220,17 @@ namespace moppe::game {
 
       // Searches concentric rings around `origin` for a dry, flat, road-free
       // remote site well clear of `avoid` points.
-      std::optional<position_t>
-      find_remote_pad (const PlaceGround& ground,
-                       const terrain::ElevationField& water_sheet,
-                       const PlacesPlan* places,
-                       const position_t& origin,
-                       meters_t r_min,
-                       meters_t r_max,
-                       meters_t foot_radius,
-                       const std::vector<std::pair<position_t, meters_t>>& avoid,
-                       meters_t preferred_r,
-                       scale_factor_t forest_bias = 0.0f * scale_factor[one]) {
+      std::optional<position_t> find_remote_pad (
+        const PlaceGround& ground,
+        const terrain::ElevationField& water_sheet,
+        const PlacesPlan* places,
+        const position_t& origin,
+        meters_t r_min,
+        meters_t r_max,
+        meters_t foot_radius,
+        const std::vector<std::pair<position_t, meters_t>>& avoid,
+        meters_t preferred_r,
+        scale_factor_t forest_bias = 0.0f * scale_factor[one]) {
         const plan_extent_t period = ground.period;
         const meters_t step = std::max (20.0f * u::m, (r_max - r_min) / 14.0f);
         meters_t best_score = 1e9f * u::m;
@@ -251,25 +251,26 @@ namespace moppe::game {
             }
             if (!clear)
               continue;
-            if (!clear_of_places (places, cand_raw, foot_radius + 8.0f * u::m,
-                                  period))
+            if (!clear_of_places (
+                  places, cand_raw, foot_radius + 8.0f * u::m, period))
               continue;
             if (!clear_of_roads (ground, cand_raw, foot_radius + 3.0f * u::m))
               continue;
             const position_t cand = terrain::at_elevation (
               plan (cand_raw), ground.ground (plan (cand_raw)));
-            if (!dry_footprint (
-                  ground, water_sheet, cand, foot_radius + 2.0f * u::m,
-                  1.2f * u::m))
+            if (!dry_footprint (ground,
+                                water_sheet,
+                                cand,
+                                foot_radius + 2.0f * u::m,
+                                1.2f * u::m))
               continue;
             const meters_t rel = footprint_relief (ground, cand, foot_radius);
             meters_t score = rel * 10.0f + abs (r - preferred_r) * 0.015f;
             if (ground.forest && forest_bias != 0.0f * scale_factor[one]) {
               const proportion_t cov = ground.forest (plan (cand));
-              score +=
-                (forest_bias.numerical_value_in (one) *
-                 cov.numerical_value_in (one)) *
-                14.0f * u::m;
+              score += (forest_bias.numerical_value_in (one) *
+                        cov.numerical_value_in (one)) *
+                       14.0f * u::m;
             }
             if (score < best_score) {
               best_score = score;
@@ -472,8 +473,8 @@ namespace moppe::game {
       meters_t best_score = 1e9f * u::m;
       position_t best_at =
         ahead (ahead (spawn, -left, 18.0f * u::m), -fwd, 12.0f * u::m);
-      direction_t best_dir = level_dir (position_value (spawn) -
-                                        position_value (best_at));
+      direction_t best_dir =
+        level_dir (position_value (spawn) - position_value (best_at));
       bool found = false;
 
       for (meters_t r = 18.0f * u::m; r <= 48.0f * u::m; r += 5.0f * u::m) {
@@ -485,8 +486,8 @@ namespace moppe::game {
           const position_t cand_raw = ahead (spawn, off, r);
           if (flat_dist (cand_raw, plan.garage.at, plan.period) < 22.0f * u::m)
             continue;
-          if (point_to_segment_dist (cand_raw, drive_start, drive_end,
-                                     plan.period) < 17.0f * u::m)
+          if (point_to_segment_dist (
+                cand_raw, drive_start, drive_end, plan.period) < 17.0f * u::m)
             continue;
           if (!clear_of_roads (ground, cand_raw, 13.0f * u::m))
             continue;
@@ -502,11 +503,10 @@ namespace moppe::game {
             level_dir (position_value (spawn) - position_value (cand));
           // Make sure the front apron stays clear of the fire lane & road.
           const position_t apron_mid = ahead (cand, dir, 9.0f * u::m);
-          if (point_to_segment_dist (apron_mid, drive_start, drive_end,
-                                     plan.period) < 13.0f * u::m)
+          if (point_to_segment_dist (
+                apron_mid, drive_start, drive_end, plan.period) < 13.0f * u::m)
             continue;
-          const meters_t score =
-            rel * 9.0f + abs (r - 24.0f * u::m) * 0.25f;
+          const meters_t score = rel * 9.0f + abs (r - 24.0f * u::m) * 0.25f;
           if (score < best_score) {
             best_score = score;
             best_at = cand;
@@ -534,13 +534,13 @@ namespace moppe::game {
         // Tractor pulls a trailer behind its hitch (~5.1 m to tailgate), so
         // park it forward inside the 9.6 m deep bay with clean clearance at
         // both back wall and front roof eave.
-        const meters_t bz =
-          vg.bay_machines[col] == Machine::tractor ? 1.95f * u::m
-                                                   : 0.30f * u::m;
-        vg.bay_spots[col] = position (vgf.transform_point (
-          Vec3 (meters_value (bx),
-                meters_value (vg.floor_height),
-                meters_value (bz))));
+        const meters_t bz = vg.bay_machines[col] == Machine::tractor
+                              ? 1.95f * u::m
+                              : 0.30f * u::m;
+        vg.bay_spots[col] =
+          position (vgf.transform_point (Vec3 (meters_value (bx),
+                                               meters_value (vg.floor_height),
+                                               meters_value (bz))));
       }
       vg.valid = true;
 
@@ -584,8 +584,8 @@ namespace moppe::game {
           if (flat_dist (cand_raw, plan.vehicle_garage.at, plan.period) <
               20.0f * u::m)
             continue;
-          if (point_to_segment_dist (cand_raw, drive_start, drive_end,
-                                     plan.period) < 13.5f * u::m)
+          if (point_to_segment_dist (
+                cand_raw, drive_start, drive_end, plan.period) < 13.5f * u::m)
             continue;
           if (!clear_of_roads (ground, cand_raw, 6.0f * u::m))
             continue;
@@ -608,13 +608,12 @@ namespace moppe::game {
         position_value (spawn) * 0.5f + position_value (plan.garage.at) * 0.5f -
         position_value (best_at));
       const terrain::SurfaceElevation pad_y =
-        terrain::SiteEarthworks::balanced_elevation (
-          ground.ground,
-          moppe::plan (best_at),
-          plan_dir (h_fwd),
-          5.0f * u::m,
-          4.2f * u::m,
-          min_dry);
+        terrain::SiteEarthworks::balanced_elevation (ground.ground,
+                                                     moppe::plan (best_at),
+                                                     plan_dir (h_fwd),
+                                                     5.0f * u::m,
+                                                     4.2f * u::m,
+                                                     min_dry);
       plan.house.building.kind = Building::Kind::house;
       plan.house.building.at =
         terrain::at_elevation (moppe::plan (best_at), pad_y);
@@ -698,10 +697,12 @@ namespace moppe::game {
     {
       constexpr meters_t rw_len = 80.0f * u::m;
       constexpr meters_t rw_hw = 5.5f * u::m;
-      const meters_t r_min =
-        span >= 3000.0f * u::m ? 320.0f * u::m : std::max (80.0f * u::m, span * 0.14f);
-      const meters_t r_max =
-        span >= 3000.0f * u::m ? 1450.0f * u::m : std::max (150.0f * u::m, span * 0.30f);
+      const meters_t r_min = span >= 3000.0f * u::m
+                               ? 320.0f * u::m
+                               : std::max (80.0f * u::m, span * 0.14f);
+      const meters_t r_max = span >= 3000.0f * u::m
+                               ? 1450.0f * u::m
+                               : std::max (150.0f * u::m, span * 0.30f);
       const meters_t r_step = std::max (25.0f * u::m, (r_max - r_min) / 10.0f);
 
       meters_t best_score = 1e9f * u::m;
@@ -739,11 +740,13 @@ namespace moppe::game {
                 0.02f * grade[one],
                 min_dry);
             for (int s = 0; s <= 10; ++s) {
-              const meters_t z =
-                rw_len * (static_cast<float> (s) / 10.0f);
+              const meters_t z = rw_len * (static_cast<float> (s) / 10.0f);
               const position_t p = ahead (start_raw, dir, z);
-              if (!dry_footprint (
-                    ground, water_sheet, p, rw_hw + 14.0f * u::m, 1.6f * u::m) ||
+              if (!dry_footprint (ground,
+                                  water_sheet,
+                                  p,
+                                  rw_hw + 14.0f * u::m,
+                                  1.6f * u::m) ||
                   !clear_of_roads (ground, p, rw_hw + 3.0f * u::m)) {
                 ok = false;
                 break;
@@ -794,14 +797,13 @@ namespace moppe::game {
       }
 
       const auto [plane_h, plane_g] =
-        terrain::SiteEarthworks::fitted_corridor_plane (
-          ground.ground,
-          moppe::plan (best_mid),
-          plan_dir (best_dir),
-          rw_hw + 1.5f * u::m,
-          0.5f * rw_len,
-          0.02f * grade[one],
-          min_dry);
+        terrain::SiteEarthworks::fitted_corridor_plane (ground.ground,
+                                                        moppe::plan (best_mid),
+                                                        plan_dir (best_dir),
+                                                        rw_hw + 1.5f * u::m,
+                                                        0.5f * rw_len,
+                                                        0.02f * grade[one],
+                                                        min_dry);
 
       const position_t start_xz = ahead (best_mid, -best_dir, 0.5f * rw_len);
       const terrain::SurfaceElevation start_y =
@@ -857,10 +859,8 @@ namespace moppe::game {
       const direction_t rw_fwd = plan.runway.forward;
       const direction_t rw_left = left_of (rw_fwd);
       meters_t best_score = 1e9f * u::m;
-      position_t best_at =
-        ahead (ahead (plan.runway.start, rw_left, 28.0f * u::m),
-               rw_fwd,
-               14.0f * u::m);
+      position_t best_at = ahead (
+        ahead (plan.runway.start, rw_left, 28.0f * u::m), rw_fwd, 14.0f * u::m);
       int best_side = 1;
       bool found = false;
 
@@ -870,8 +870,8 @@ namespace moppe::game {
           for (const meters_t along_rw :
                { 8.0f * u::m, 18.0f * u::m, 30.0f * u::m, 44.0f * u::m }) {
             const position_t cand_raw = ahead (
-              ahead (plan.runway.start, rw_left,
-                     static_cast<float> (side) * lat),
+              ahead (
+                plan.runway.start, rw_left, static_cast<float> (side) * lat),
               rw_fwd,
               along_rw);
             if (!clear_of_roads (ground, cand_raw, radius + 3.0f * u::m))
@@ -902,8 +902,9 @@ namespace moppe::game {
             const direction_t off =
               unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
             const position_t cand_raw = ahead (plan.runway.start, off, r);
-            if (point_to_segment_dist (cand_raw, plan.runway.start, rw_end,
-                                       plan.period) < 18.0f * u::m)
+            if (point_to_segment_dist (
+                  cand_raw, plan.runway.start, rw_end, plan.period) <
+                18.0f * u::m)
               continue;
             if (!clear_of_roads (ground, cand_raw, radius + 3.0f * u::m))
               continue;
@@ -925,13 +926,12 @@ namespace moppe::game {
 
       plan.runway.taxiway_side = best_side;
       const terrain::SurfaceElevation pad_y =
-        terrain::SiteEarthworks::balanced_elevation (
-          ground.ground,
-          moppe::plan (best_at),
-          plan_dir (rw_fwd),
-          radius + 2.0f * u::m,
-          m0,
-          min_dry);
+        terrain::SiteEarthworks::balanced_elevation (ground.ground,
+                                                     moppe::plan (best_at),
+                                                     plan_dir (rw_fwd),
+                                                     radius + 2.0f * u::m,
+                                                     m0,
+                                                     min_dry);
       plan.helipad.at = terrain::at_elevation (moppe::plan (best_at), pad_y);
       plan.helipad.forward = rw_fwd;
       plan.helipad.radius = radius;
@@ -958,31 +958,32 @@ namespace moppe::game {
     // and airfield, on a level cut-and-fill concrete apron).
     {
       constexpr meters_t he = 9.5f * u::m;
-      const meters_t r_min =
-        span >= 3000.0f * u::m ? 450.0f * u::m : std::max (85.0f * u::m, span * 0.16f);
-      const meters_t r_max =
-        span >= 3000.0f * u::m ? 1850.0f * u::m : std::max (180.0f * u::m, span * 0.34f);
-      const std::optional<position_t> picked = find_remote_pad (
-        ground,
-        water_sheet,
-        places,
-        spawn,
-        r_min,
-        r_max,
-        he + 3.0f * u::m,
-        remote_avoid,
-        r_min + 0.45f * (r_max - r_min),
-        0.5f * scale_factor[one]);
+      const meters_t r_min = span >= 3000.0f * u::m
+                               ? 450.0f * u::m
+                               : std::max (85.0f * u::m, span * 0.16f);
+      const meters_t r_max = span >= 3000.0f * u::m
+                               ? 1850.0f * u::m
+                               : std::max (180.0f * u::m, span * 0.34f);
+      const std::optional<position_t> picked =
+        find_remote_pad (ground,
+                         water_sheet,
+                         places,
+                         spawn,
+                         r_min,
+                         r_max,
+                         he + 3.0f * u::m,
+                         remote_avoid,
+                         r_min + 0.45f * (r_max - r_min),
+                         0.5f * scale_factor[one]);
       const position_t site_xz =
         picked.value_or (ahead (spawn, -fwd, r_min + 25.0f * u::m));
       const terrain::SurfaceElevation pad_y =
-        terrain::SiteEarthworks::balanced_elevation (
-          ground.ground,
-          moppe::plan (site_xz),
-          plan_dir (fwd),
-          he + 2.0f * u::m,
-          he + 2.0f * u::m,
-          min_dry);
+        terrain::SiteEarthworks::balanced_elevation (ground.ground,
+                                                     moppe::plan (site_xz),
+                                                     plan_dir (fwd),
+                                                     he + 2.0f * u::m,
+                                                     he + 2.0f * u::m,
+                                                     min_dry);
       plan.launch_site.at =
         terrain::at_elevation (moppe::plan (site_xz), pad_y);
       plan.launch_site.forward = fwd;
@@ -1011,31 +1012,32 @@ namespace moppe::game {
     // from spawn, airfield, and the survey launch pad).
     {
       constexpr meters_t he = 13.0f * u::m;
-      const meters_t r_min =
-        span >= 3000.0f * u::m ? 600.0f * u::m : std::max (95.0f * u::m, span * 0.18f);
-      const meters_t r_max =
-        span >= 3000.0f * u::m ? 2300.0f * u::m : std::max (210.0f * u::m, span * 0.38f);
-      const std::optional<position_t> picked = find_remote_pad (
-        ground,
-        water_sheet,
-        places,
-        spawn,
-        r_min,
-        r_max,
-        he + 4.0f * u::m,
-        remote_avoid,
-        r_min + 0.5f * (r_max - r_min),
-        0.6f * scale_factor[one]);
+      const meters_t r_min = span >= 3000.0f * u::m
+                               ? 600.0f * u::m
+                               : std::max (95.0f * u::m, span * 0.18f);
+      const meters_t r_max = span >= 3000.0f * u::m
+                               ? 2300.0f * u::m
+                               : std::max (210.0f * u::m, span * 0.38f);
+      const std::optional<position_t> picked =
+        find_remote_pad (ground,
+                         water_sheet,
+                         places,
+                         spawn,
+                         r_min,
+                         r_max,
+                         he + 4.0f * u::m,
+                         remote_avoid,
+                         r_min + 0.5f * (r_max - r_min),
+                         0.6f * scale_factor[one]);
       const position_t site_xz =
         picked.value_or (ahead (spawn, -left, r_min + 35.0f * u::m));
       const terrain::SurfaceElevation pad_y =
-        terrain::SiteEarthworks::balanced_elevation (
-          ground.ground,
-          moppe::plan (site_xz),
-          plan_dir (fwd),
-          he + 2.5f * u::m,
-          he + 2.5f * u::m,
-          min_dry);
+        terrain::SiteEarthworks::balanced_elevation (ground.ground,
+                                                     moppe::plan (site_xz),
+                                                     plan_dir (fwd),
+                                                     he + 2.5f * u::m,
+                                                     he + 2.5f * u::m,
+                                                     min_dry);
       plan.nasa_site.at = terrain::at_elevation (moppe::plan (site_xz), pad_y);
       plan.nasa_site.forward = fwd;
       plan.nasa_site.half_extent = he;
@@ -1066,20 +1068,21 @@ namespace moppe::game {
     {
       const meters_t log_min =
         span >= 3000.0f * u::m ? 240.0f * u::m : 60.0f * u::m;
-      const meters_t log_max =
-        span >= 3000.0f * u::m ? 1050.0f * u::m : std::max (140.0f * u::m, span * 0.28f);
+      const meters_t log_max = span >= 3000.0f * u::m
+                                 ? 1050.0f * u::m
+                                 : std::max (140.0f * u::m, span * 0.28f);
       // Negative forest_bias prefers real woodland for the logging landing!
-      if (const auto log_at = find_remote_pad (
-            ground,
-            water_sheet,
-            places,
-            spawn,
-            log_min,
-            log_max,
-            10.0f * u::m,
-            remote_avoid,
-            log_min + 0.35f * (log_max - log_min),
-            -0.9f * scale_factor[one])) {
+      if (const auto log_at =
+            find_remote_pad (ground,
+                             water_sheet,
+                             places,
+                             spawn,
+                             log_min,
+                             log_max,
+                             10.0f * u::m,
+                             remote_avoid,
+                             log_min + 0.35f * (log_max - log_min),
+                             -0.9f * scale_factor[one])) {
         plan.logging_spot = *log_at;
         plan.logging_forward = fwd;
         plan.has_logging_spot = true;
@@ -1096,20 +1099,20 @@ namespace moppe::game {
     {
       const meters_t m_min =
         span >= 3000.0f * u::m ? 320.0f * u::m : 65.0f * u::m;
-      const meters_t m_max =
-        span >= 3000.0f * u::m ? 1450.0f * u::m : std::max (160.0f * u::m, span * 0.32f);
+      const meters_t m_max = span >= 3000.0f * u::m
+                               ? 1450.0f * u::m
+                               : std::max (160.0f * u::m, span * 0.32f);
       // Open meadow/highland bowl (positive forest_bias shuns dense trees).
-      if (const auto m_at = find_remote_pad (
-            ground,
-            water_sheet,
-            places,
-            spawn,
-            m_min,
-            m_max,
-            8.0f * u::m,
-            remote_avoid,
-            m_min + 0.45f * (m_max - m_min),
-            0.8f * scale_factor[one])) {
+      if (const auto m_at = find_remote_pad (ground,
+                                             water_sheet,
+                                             places,
+                                             spawn,
+                                             m_min,
+                                             m_max,
+                                             8.0f * u::m,
+                                             remote_avoid,
+                                             m_min + 0.45f * (m_max - m_min),
+                                             0.8f * scale_factor[one])) {
         plan.monster_spot = *m_at;
         plan.monster_forward =
           level_dir (position_value (spawn) - position_value (*m_at));
@@ -1121,20 +1124,20 @@ namespace moppe::game {
     {
       const meters_t xw_min =
         span >= 3000.0f * u::m ? 380.0f * u::m : 70.0f * u::m;
-      const meters_t xw_max =
-        span >= 3000.0f * u::m ? 1650.0f * u::m : std::max (170.0f * u::m, span * 0.34f);
+      const meters_t xw_max = span >= 3000.0f * u::m
+                                ? 1650.0f * u::m
+                                : std::max (170.0f * u::m, span * 0.34f);
       // Secluded woodland clearing (Dagobah vibes!).
-      if (const auto xw_at = find_remote_pad (
-            ground,
-            water_sheet,
-            places,
-            spawn,
-            xw_min,
-            xw_max,
-            7.5f * u::m,
-            remote_avoid,
-            xw_min + 0.5f * (xw_max - xw_min),
-            -0.8f * scale_factor[one])) {
+      if (const auto xw_at = find_remote_pad (ground,
+                                              water_sheet,
+                                              places,
+                                              spawn,
+                                              xw_min,
+                                              xw_max,
+                                              7.5f * u::m,
+                                              remote_avoid,
+                                              xw_min + 0.5f * (xw_max - xw_min),
+                                              -0.8f * scale_factor[one])) {
         plan.x_wing_spot = *xw_at;
         plan.x_wing_forward = fwd;
         plan.has_x_wing_spot = true;
@@ -1175,8 +1178,9 @@ namespace moppe::game {
       if (!ufo_at) {
         const meters_t u_min =
           span >= 3000.0f * u::m ? 500.0f * u::m : 75.0f * u::m;
-        const meters_t u_max =
-          span >= 3000.0f * u::m ? 2100.0f * u::m : std::max (190.0f * u::m, span * 0.36f);
+        const meters_t u_max = span >= 3000.0f * u::m
+                                 ? 2100.0f * u::m
+                                 : std::max (190.0f * u::m, span * 0.36f);
         ufo_at = find_remote_pad (ground,
                                   water_sheet,
                                   places,

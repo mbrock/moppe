@@ -310,7 +310,8 @@ MOPPE_TEST (route_graph_nested_centers_grade_terraces_and_compose_places) {
       const meters_t drop = (x - 305.0f * u::m) * 0.22f;
       return surface_elevation_point (53.5f * u::m - drop);
     }
-    return surface_elevation_point (58.0f * u::m + 0.03f * (z_of (pt) - 300.0f * u::m));
+    return surface_elevation_point (58.0f * u::m +
+                                    0.03f * (z_of (pt) - 300.0f * u::m));
   };
   pg.water = [] (plan_position_t) {
     return surface_elevation_point (50.0f * u::m);
@@ -337,7 +338,8 @@ MOPPE_TEST (route_graph_nested_centers_grade_terraces_and_compose_places) {
   MOPPE_CHECK (places.hearths.size () == 1);
   MOPPE_CHECK (!places.clearings.empty ());
 
-  // Passing an overlapping existing earthwork pad suppresses the Village square.
+  // Passing an overlapping existing earthwork pad suppresses the Village
+  // square.
   terrain::SiteEarthworks blocker (g.period);
   blocker.add ({
     .center = plan_position (120.0f * u::m, 140.0f * u::m),

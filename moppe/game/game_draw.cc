@@ -548,17 +548,16 @@ namespace moppe {
       if (m_places.base.vehicle_garage.valid) {
         const auto& vg = m_places.base.vehicle_garage;
         const position_t pad_mid =
-          vg.at + quantity_cast<isq::position_vector> (along (
-                    vg.forward, 0.5f * vehicle_garage_apron_depth));
-        clear_bare_rect (
-          pad_mid,
-          vg.forward,
-          vehicle_garage_half_width + 1.0f * u::m,
-          vehicle_garage_half_depth + 0.5f * vehicle_garage_apron_depth +
-            1.2f * u::m,
-          true,
-          2.0f * u::m,
-          0.0f * u::m);
+          vg.at + quantity_cast<isq::position_vector> (
+                    along (vg.forward, 0.5f * vehicle_garage_apron_depth));
+        clear_bare_rect (pad_mid,
+                         vg.forward,
+                         vehicle_garage_half_width + 1.0f * u::m,
+                         vehicle_garage_half_depth +
+                           0.5f * vehicle_garage_apron_depth + 1.2f * u::m,
+                         true,
+                         2.0f * u::m,
+                         0.0f * u::m);
       }
       if (m_places.base.launch_site.valid) {
         const auto& ls = m_places.base.launch_site;

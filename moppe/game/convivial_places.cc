@@ -308,7 +308,8 @@ namespace moppe::game {
           const direction_t roof_y = unit_direction (
             normalized (frame.transform_vector (Vec3 (0.0f, 1.0f, -0.29f))));
           out.push_back ({
-            .center = position (frame.transform_point (Vec3 (0.0f, 1.98f, -2.55f))),
+            .center =
+              position (frame.transform_point (Vec3 (0.0f, 1.98f, -2.55f))),
             .x_axis = ax,
             .y_axis = roof_y,
             .z_axis = roof_z,
@@ -518,12 +519,13 @@ namespace moppe::game {
         meters_t radius {};
       };
 
-      bool clear_of_existing (plan_position_t at,
-                              meters_t radius,
-                              plan_extent_t period,
-                              const PlacesPlan* existing_places,
-                              const terrain::SiteEarthworks* existing_earthworks,
-                              std::span<const ClaimedZone> claimed) {
+      bool
+      clear_of_existing (plan_position_t at,
+                         meters_t radius,
+                         plan_extent_t period,
+                         const PlacesPlan* existing_places,
+                         const terrain::SiteEarthworks* existing_earthworks,
+                         std::span<const ClaimedZone> claimed) {
         for (const ClaimedZone& z : claimed) {
           const meters_t gap = radius + z.radius;
           if (torus_flat_dist (at, z.center, period) < gap)
@@ -569,17 +571,21 @@ namespace moppe::game {
         return std::clamp (clearance, 2.0f * u::m, desired_max);
       }
 
-      terrain::SurfaceElevation
-      graded_pad_elevation (const PlaceGround& ground,
-                            plan_position_t center,
-                            direction_t forward,
-                            meters_t half_x,
-                            meters_t half_z,
-                            meters_t water_margin) {
+      terrain::SurfaceElevation graded_pad_elevation (const PlaceGround& ground,
+                                                      plan_position_t center,
+                                                      direction_t forward,
+                                                      meters_t half_x,
+                                                      meters_t half_z,
+                                                      meters_t water_margin) {
         const terrain::SurfaceElevation water_y = ground.water (center);
         const terrain::SurfaceElevation min_dry = water_y + water_margin;
         return terrain::SiteEarthworks::balanced_elevation (
-          ground.ground, center, to_plan_dir (forward), half_x, half_z, min_dry);
+          ground.ground,
+          center,
+          to_plan_dir (forward),
+          half_x,
+          half_z,
+          min_dry);
       }
 
       void add_graded_pad (ConvivialPlacesPlan& plan,
@@ -619,10 +625,9 @@ namespace moppe::game {
           return std::nullopt;
         for (meters_t r = 4.0f * u::m; r <= 56.0f * u::m; r += 4.0f * u::m) {
           for (int k = 0; k < 24; ++k) {
-            const radians_t ang =
-              (2.0f * std::numbers::pi_v<float> * static_cast<float> (k) /
-               24.0f) *
-              u::rad;
+            const radians_t ang = (2.0f * std::numbers::pi_v<float> *
+                                   static_cast<float> (k) / 24.0f) *
+                                  u::rad;
             const plan_position_t shore =
               anchor + plan_displacement (cr::cos (radians_value (ang)) * r,
                                           cr::sin (radians_value (ang)) * r);
@@ -632,13 +637,15 @@ namespace moppe::game {
               continue;
             // Find the seaward direction with calm water reaching depth.
             for (int d = 0; d < 12; ++d) {
-              const radians_t bang =
-                (2.0f * std::numbers::pi_v<float> * static_cast<float> (d) /
-                 12.0f) *
-                u::rad;
-              const direction_t out = unit_direction (Vec3 (
-                cr::cos (radians_value (bang)), 0.0f, cr::sin (radians_value (bang))));
-              const plan_position_t back = shift_plan (shore, out, -3.5f * u::m);
+              const radians_t bang = (2.0f * std::numbers::pi_v<float> *
+                                      static_cast<float> (d) / 12.0f) *
+                                     u::rad;
+              const direction_t out =
+                unit_direction (Vec3 (cr::cos (radians_value (bang)),
+                                      0.0f,
+                                      cr::sin (radians_value (bang))));
+              const plan_position_t back =
+                shift_plan (shore, out, -3.5f * u::m);
               if (ground.ground (back) < ground.water (back) + 0.25f * u::m)
                 continue;
               meters_t best_len = 0.0f * u::m;
@@ -716,54 +723,54 @@ namespace moppe::game {
 
     // Builds the Swedish title and two-destination subtitle for a Trailhead
     // or Crossroads noticeboard kiosk.
-    const auto fill_kiosk_labels = [&] (ConvivialProp& kiosk,
-                                        std::size_t self_idx,
-                                        plan_position_t at) {
-      if (self_idx < route_names.size () && !route_names[self_idx].empty ())
-        kiosk.title = route_names[self_idx];
-      if (route_names.empty ())
-        return;
-      struct Nearby {
-        meters_t dist {};
-        std::string_view name;
+    const auto fill_kiosk_labels =
+      [&] (ConvivialProp& kiosk, std::size_t self_idx, plan_position_t at) {
+        if (self_idx < route_names.size () && !route_names[self_idx].empty ())
+          kiosk.title = route_names[self_idx];
+        if (route_names.empty ())
+          return;
+        struct Nearby {
+          meters_t dist {};
+          std::string_view name;
+        };
+        std::vector<Nearby> near;
+        for (std::size_t j = 0;
+             j < graph.places.size () && j < route_names.size ();
+             ++j) {
+          if (j == self_idx || route_names[j].empty () ||
+              route_names[j] == kiosk.title)
+            continue;
+          using PK = terrain::PlaceKind;
+          const PK k = graph.places[j].kind;
+          if (k != PK::Village && k != PK::Harbor && k != PK::Crossroads &&
+              k != PK::Waterfall && k != PK::Pass && k != PK::Summit &&
+              k != PK::Beach && k != PK::Campsite && k != PK::Sanctuary &&
+              k != PK::LakeOutlet)
+            continue;
+          const meters_t d =
+            torus_flat_dist (at, graph.places[j].at, plan.period);
+          if (d < 120.0f * u::m)
+            continue;
+          near.push_back ({ d, route_names[j] });
+        }
+        std::ranges::sort (near, {}, &Nearby::dist);
+        std::string sub;
+        int added = 0;
+        for (const Nearby& n : near) {
+          if (added >= 2)
+            break;
+          if (sub.find (n.name) != std::string::npos)
+            continue;
+          std::string dist_str = fingerpost_distance (n.dist);
+          if (n.dist >= 995.0f * u::m)
+            dist_str += " km";
+          if (!sub.empty ())
+            sub += "  \u00b7  ";
+          sub += std::string (n.name) + " " + dist_str;
+          ++added;
+        }
+        kiosk.subtitle = std::move (sub);
       };
-      std::vector<Nearby> near;
-      for (std::size_t j = 0;
-           j < graph.places.size () && j < route_names.size ();
-           ++j) {
-        if (j == self_idx || route_names[j].empty () ||
-            route_names[j] == kiosk.title)
-          continue;
-        using PK = terrain::PlaceKind;
-        const PK k = graph.places[j].kind;
-        if (k != PK::Village && k != PK::Harbor && k != PK::Crossroads &&
-            k != PK::Waterfall && k != PK::Pass && k != PK::Summit &&
-            k != PK::Beach && k != PK::Campsite && k != PK::Sanctuary &&
-            k != PK::LakeOutlet)
-          continue;
-        const meters_t d = torus_flat_dist (at, graph.places[j].at, plan.period);
-        if (d < 120.0f * u::m)
-          continue;
-        near.push_back ({ d, route_names[j] });
-      }
-      std::ranges::sort (near, {}, &Nearby::dist);
-      std::string sub;
-      int added = 0;
-      for (const Nearby& n : near) {
-        if (added >= 2)
-          break;
-        if (sub.find (n.name) != std::string::npos)
-          continue;
-        std::string dist_str = fingerpost_distance (n.dist);
-        if (n.dist >= 995.0f * u::m)
-          dist_str += " km";
-        if (!sub.empty ())
-          sub += "  \u00b7  ";
-        sub += std::string (n.name) + " " + dist_str;
-        ++added;
-      }
-      kiosk.subtitle = std::move (sub);
-    };
 
     const auto deterministic_dir = [&] (std::size_t idx) {
       const radians_t yaw =
@@ -773,8 +780,8 @@ namespace moppe::game {
            1023u) /
          1024.0f) *
         u::rad;
-      return unit_direction (
-        Vec3 (cr::cos (radians_value (yaw)), 0.0f, cr::sin (radians_value (yaw))));
+      return unit_direction (Vec3 (
+        cr::cos (radians_value (yaw)), 0.0f, cr::sin (radians_value (yaw))));
     };
 
     const auto nudge_off_road = [&] (plan_position_t& at,
@@ -791,8 +798,9 @@ namespace moppe::game {
           const direction_t side = left_of (road_dir);
           const auto sign = rs.across >= 0.0f * u::m ? 1.0f : -1.0f;
           const meters_t shift = safe - abs (rs.across) + 0.5f * u::m;
-          at = at + plan_displacement (direction_value (side)[0] * sign * shift,
-                                       direction_value (side)[2] * sign * shift);
+          at =
+            at + plan_displacement (direction_value (side)[0] * sign * shift,
+                                    direction_value (side)[2] * sign * shift);
           if (face_road)
             fwd = unit_direction (-direction_value (side) * sign);
         } else if (face_road) {
@@ -822,8 +830,12 @@ namespace moppe::game {
         nudge_off_road (sq, fwd, sq_hz + 4.0f * u::m, true);
 
         const meters_t claim_r = is_village ? 23.0f * u::m : 16.5f * u::m;
-        if (!clear_of_existing (
-              sq, claim_r, plan.period, existing_places, existing_earthworks, claimed) ||
+        if (!clear_of_existing (sq,
+                                claim_r,
+                                plan.period,
+                                existing_places,
+                                existing_earthworks,
+                                claimed) ||
             !site_dry_and_clear (ground, sq, sq_hz, 3.8f * u::m, false))
           continue;
 
@@ -858,7 +870,8 @@ namespace moppe::game {
         const plan_position_t bench_at = shift_plan (sq, lft, 4.4f * u::m);
         ConvivialProp bench;
         bench.kind = ConvivialPropKind::ViewBench;
-        bench.at = at_height (bench_at, terrain::surface_elevation_value (sq_y) * u::m);
+        bench.at =
+          at_height (bench_at, terrain::surface_elevation_value (sq_y) * u::m);
         bench.forward = unit_direction (-direction_value (lft));
         bench.clearing_radius = 3.2f * u::m;
         bench.reach = 300.0f * u::m;
@@ -870,20 +883,28 @@ namespace moppe::game {
         Farm center_farm;
         center_farm.homestead = true;
         center_farm.kept = p.abandoned <= 0.0f * age[astronomy::Julian_year];
-        center_farm.ruined =
-          p.abandoned > 120.0f * age[astronomy::Julian_year];
+        center_farm.ruined = p.abandoned > 120.0f * age[astronomy::Julian_year];
 
         const plan_position_t house_at =
           shift_plan (sq, fwd, is_village ? -10.8f * u::m : -8.4f * u::m);
-        if (site_dry_and_clear (ground, house_at, 4.2f * u::m, 3.2f * u::m, false)) {
-          add_graded_pad (
-            plan, ground, house_at, fwd, 5.0f * u::m, 4.2f * u::m, 1.0f * u::m, sq_y);
+        if (site_dry_and_clear (
+              ground, house_at, 4.2f * u::m, 3.2f * u::m, false)) {
+          add_graded_pad (plan,
+                          ground,
+                          house_at,
+                          fwd,
+                          5.0f * u::m,
+                          4.2f * u::m,
+                          1.0f * u::m,
+                          sq_y);
           center_farm.buildings.push_back (
             { Building::Kind::house,
-              at_height (house_at, terrain::surface_elevation_value (sq_y) * u::m),
+              at_height (house_at,
+                         terrain::surface_elevation_value (sq_y) * u::m),
               fwd });
           plan.center_clearings.push_back (
-            { at_height (house_at, terrain::surface_elevation_value (sq_y) * u::m),
+            { at_height (house_at,
+                         terrain::surface_elevation_value (sq_y) * u::m),
               9.5f * u::m });
         }
 
@@ -892,9 +913,15 @@ namespace moppe::game {
           const plan_position_t barn_at =
             shift_plan (shift_plan (sq, lft, -13.0f * u::m), fwd, -2.5f * u::m);
           const direction_t barn_fwd = lft;
-          if (site_dry_and_clear (ground, barn_at, 5.2f * u::m, 3.4f * u::m, false)) {
-            const terrain::SurfaceElevation barn_y = graded_pad_elevation (
-              ground, barn_at, barn_fwd, 6.8f * u::m, 5.0f * u::m, 0.70f * u::m);
+          if (site_dry_and_clear (
+                ground, barn_at, 5.2f * u::m, 3.4f * u::m, false)) {
+            const terrain::SurfaceElevation barn_y =
+              graded_pad_elevation (ground,
+                                    barn_at,
+                                    barn_fwd,
+                                    6.8f * u::m,
+                                    5.0f * u::m,
+                                    0.70f * u::m);
             add_graded_pad (plan,
                             ground,
                             barn_at,
@@ -905,21 +932,30 @@ namespace moppe::game {
                             barn_y);
             center_farm.buildings.push_back (
               { Building::Kind::barn,
-                at_height (barn_at, terrain::surface_elevation_value (barn_y) * u::m),
+                at_height (barn_at,
+                           terrain::surface_elevation_value (barn_y) * u::m),
                 barn_fwd });
             plan.center_clearings.push_back (
-              { at_height (barn_at, terrain::surface_elevation_value (barn_y) * u::m),
+              { at_height (barn_at,
+                           terrain::surface_elevation_value (barn_y) * u::m),
                 11.5f * u::m });
           }
 
-          // Enclosed herb & flower garden on the opposite flank facing the square.
+          // Enclosed herb & flower garden on the opposite flank facing the
+          // square.
           const plan_position_t garden_at =
             shift_plan (shift_plan (sq, lft, 11.8f * u::m), fwd, -2.0f * u::m);
-          const direction_t garden_fwd = unit_direction (-direction_value (lft));
+          const direction_t garden_fwd =
+            unit_direction (-direction_value (lft));
           if (site_dry_and_clear (
                 ground, garden_at, 4.0f * u::m, 2.4f * u::m, false)) {
-            const terrain::SurfaceElevation gy = graded_pad_elevation (
-              ground, garden_at, garden_fwd, 4.8f * u::m, 4.8f * u::m, 0.50f * u::m);
+            const terrain::SurfaceElevation gy =
+              graded_pad_elevation (ground,
+                                    garden_at,
+                                    garden_fwd,
+                                    4.8f * u::m,
+                                    4.8f * u::m,
+                                    0.50f * u::m);
             add_graded_pad (plan,
                             ground,
                             garden_at,
@@ -930,8 +966,8 @@ namespace moppe::game {
                             gy);
             ConvivialProp gprop;
             gprop.kind = ConvivialPropKind::Garden;
-            gprop.at =
-              at_height (garden_at, terrain::surface_elevation_value (gy) * u::m);
+            gprop.at = at_height (garden_at,
+                                  terrain::surface_elevation_value (gy) * u::m);
             gprop.forward = garden_fwd;
             gprop.clearing_radius = 6.8f * u::m;
             gprop.reach = 400.0f * u::m;
@@ -944,8 +980,8 @@ namespace moppe::game {
             shift_plan (shift_plan (sq, lft, -5.2f * u::m), fwd, 4.5f * u::m);
           ConvivialProp kprop;
           kprop.kind = ConvivialPropKind::Trailhead;
-          kprop.at =
-            at_height (kiosk_at, terrain::surface_elevation_value (sq_y) * u::m);
+          kprop.at = at_height (kiosk_at,
+                                terrain::surface_elevation_value (sq_y) * u::m);
           kprop.forward = fwd;
           kprop.clearing_radius = 4.2f * u::m;
           kprop.reach = 380.0f * u::m;
@@ -956,7 +992,8 @@ namespace moppe::game {
 
         if (!center_farm.buildings.empty ())
           plan.center_farms.push_back (std::move (center_farm));
-        plan.center_clearings.push_back ({ sq_pos, is_village ? 16.0f * u::m : 11.0f * u::m });
+        plan.center_clearings.push_back (
+          { sq_pos, is_village ? 16.0f * u::m : 11.0f * u::m });
         claimed.push_back ({ sq, claim_r });
         if (is_village) {
           if (village_squares == 0)
@@ -992,7 +1029,8 @@ namespace moppe::game {
                                 existing_places,
                                 existing_earthworks,
                                 claimed) ||
-            !site_dry_and_clear (ground, apron_at, 3.8f * u::m, 2.2f * u::m, false))
+            !site_dry_and_clear (
+              ground, apron_at, 3.8f * u::m, 2.2f * u::m, false))
           continue;
 
         const terrain::SurfaceElevation apron_y = graded_pad_elevation (
@@ -1005,8 +1043,8 @@ namespace moppe::game {
                         4.0f * u::m,
                         1.4f * u::m,
                         apron_y);
-        const position_t apron_pos =
-          at_height (apron_at, terrain::surface_elevation_value (apron_y) * u::m);
+        const position_t apron_pos = at_height (
+          apron_at, terrain::surface_elevation_value (apron_y) * u::m);
         plan.center_jetties.push_back (*jetty);
         plan.campsite_hearths.push_back (apron_pos);
         plan.center_clearings.push_back ({ jetty->root, 5.5f * u::m });
@@ -1014,11 +1052,12 @@ namespace moppe::game {
 
         // Waterfront bench beside the shoreline hearth, facing seaward.
         const direction_t lft = left_of (jetty->out);
-        const plan_position_t bench_at = shift_plan (apron_at, lft, 2.8f * u::m);
+        const plan_position_t bench_at =
+          shift_plan (apron_at, lft, 2.8f * u::m);
         ConvivialProp bench;
         bench.kind = ConvivialPropKind::ViewBench;
-        bench.at =
-          at_height (bench_at, terrain::surface_elevation_value (apron_y) * u::m);
+        bench.at = at_height (
+          bench_at, terrain::surface_elevation_value (apron_y) * u::m);
         bench.forward = jetty->out;
         bench.clearing_radius = 3.2f * u::m;
         bench.reach = 320.0f * u::m;
@@ -1031,8 +1070,13 @@ namespace moppe::game {
             shift_plan (apron_at, jetty->out, -11.5f * u::m);
           if (site_dry_and_clear (
                 ground, boathouse_at, 4.4f * u::m, 2.8f * u::m, false)) {
-            const terrain::SurfaceElevation bh_y = graded_pad_elevation (
-              ground, boathouse_at, jetty->out, 5.0f * u::m, 4.2f * u::m, 0.65f * u::m);
+            const terrain::SurfaceElevation bh_y =
+              graded_pad_elevation (ground,
+                                    boathouse_at,
+                                    jetty->out,
+                                    5.0f * u::m,
+                                    4.2f * u::m,
+                                    0.65f * u::m);
             add_graded_pad (plan,
                             ground,
                             boathouse_at,
@@ -1047,8 +1091,8 @@ namespace moppe::game {
               p.abandoned <= 0.0f * age[astronomy::Julian_year];
             harbor_farm.ruined =
               p.abandoned > 120.0f * age[astronomy::Julian_year];
-            const position_t bh_pos =
-              at_height (boathouse_at, terrain::surface_elevation_value (bh_y) * u::m);
+            const position_t bh_pos = at_height (
+              boathouse_at, terrain::surface_elevation_value (bh_y) * u::m);
             harbor_farm.buildings.push_back (
               { Building::Kind::house, bh_pos, jetty->out });
             plan.center_farms.push_back (std::move (harbor_farm));
@@ -1069,18 +1113,19 @@ namespace moppe::game {
         plan_position_t perch = p.at;
         direction_t look =
           p.has_facing ? from_plan (p.facing) : deterministic_dir (i);
-        bool found = site_dry_and_clear (ground, perch, 2.4f * u::m, 1.8f * u::m, false);
+        bool found =
+          site_dry_and_clear (ground, perch, 2.4f * u::m, 1.8f * u::m, false);
         for (meters_t r = 8.0f * u::m; r <= 32.0f * u::m && !found;
              r += 6.0f * u::m) {
           for (int k = 0; k < 12; ++k) {
-            const radians_t ang =
-              (2.0f * std::numbers::pi_v<float> * static_cast<float> (k) /
-               12.0f) *
-              u::rad;
+            const radians_t ang = (2.0f * std::numbers::pi_v<float> *
+                                   static_cast<float> (k) / 12.0f) *
+                                  u::rad;
             const plan_position_t cand =
               p.at + plan_displacement (cr::cos (radians_value (ang)) * r,
                                         cr::sin (radians_value (ang)) * r);
-            if (!site_dry_and_clear (ground, cand, 2.4f * u::m, 1.8f * u::m, false))
+            if (!site_dry_and_clear (
+                  ground, cand, 2.4f * u::m, 1.8f * u::m, false))
               continue;
             perch = cand;
             const plan_displacement_t to_falls =
@@ -1091,13 +1136,12 @@ namespace moppe::game {
             break;
           }
         }
-        if (!found ||
-            !clear_of_existing (perch,
-                                6.0f * u::m,
-                                plan.period,
-                                existing_places,
-                                existing_earthworks,
-                                claimed))
+        if (!found || !clear_of_existing (perch,
+                                          6.0f * u::m,
+                                          plan.period,
+                                          existing_places,
+                                          existing_earthworks,
+                                          claimed))
           continue;
         const terrain::SurfaceElevation py = graded_pad_elevation (
           ground, perch, look, 2.6f * u::m, 2.2f * u::m, 0.35f * u::m);
@@ -1105,7 +1149,8 @@ namespace moppe::game {
           plan, ground, perch, look, 2.6f * u::m, 2.2f * u::m, 0.8f * u::m, py);
         ConvivialProp bench;
         bench.kind = ConvivialPropKind::ViewBench;
-        bench.at = at_height (perch, terrain::surface_elevation_value (py) * u::m);
+        bench.at =
+          at_height (perch, terrain::surface_elevation_value (py) * u::m);
         bench.forward = look;
         bench.clearing_radius = 4.2f * u::m;
         bench.reach = 340.0f * u::m;
@@ -1246,10 +1291,14 @@ namespace moppe::game {
       nudge_off_road (
         at, fwd, road_margin, prop.kind == ConvivialPropKind::Trailhead);
 
-      const meters_t claim_r =
-        std::max (prop.clearing_radius, std::max (grade_hx, grade_hz) + 1.5f * u::m);
-      if (!clear_of_existing (
-            at, claim_r, plan.period, existing_places, existing_earthworks, claimed))
+      const meters_t claim_r = std::max (
+        prop.clearing_radius, std::max (grade_hx, grade_hz) + 1.5f * u::m);
+      if (!clear_of_existing (at,
+                              claim_r,
+                              plan.period,
+                              existing_places,
+                              existing_earthworks,
+                              claimed))
         continue;
       if (!site_dry_and_clear (ground, at, pad, max_rel, allow_near_road))
         continue;
@@ -1282,12 +1331,11 @@ namespace moppe::game {
 
     if (!plan.props.empty () || !plan.center_farms.empty () ||
         !plan.center_jetties.empty ()) {
-      std::cerr
-        << "moppe: convivial centers: " << village_squares
-        << " village squares, " << crossroads_squares << " crossroads, "
-        << waterfronts << " waterfronts, " << waterfall_overlooks
-        << " waterfall overlooks, " << meadow_rests << " meadow rests, "
-        << plan.earthworks.size () << " graded terraces" << std::endl;
+      std::cerr << "moppe: convivial centers: " << village_squares
+                << " village squares, " << crossroads_squares << " crossroads, "
+                << waterfronts << " waterfronts, " << waterfall_overlooks
+                << " waterfall overlooks, " << meadow_rests << " meadow rests, "
+                << plan.earthworks.size () << " graded terraces" << std::endl;
       std::cerr
         << "moppe: convivial places: "
         << counts[static_cast<std::size_t> (ConvivialPropKind::ViewBench)]
@@ -1426,7 +1474,8 @@ namespace moppe::game {
     settle (ground, &renderer);
   }
 
-  void ConvivialPlacesLandscape::rebuild_kiosk_text (render::Renderer& renderer) {
+  void
+  ConvivialPlacesLandscape::rebuild_kiosk_text (render::Renderer& renderer) {
     m_kiosk_text.reset ();
     bool has_text = false;
     for (const Instance& inst : m_instances)
@@ -1462,7 +1511,8 @@ namespace moppe::game {
         if (wanted > room && wanted > 0.0f * u::m)
           style.size *= (room / wanted).numerical_value_in (one);
         const meters_t baseline =
-          0.044f * u::m + 0.5f * m_font->cap_height (style.size) * 0.001f * u::m;
+          0.044f * u::m +
+          0.5f * m_font->cap_height (style.size) * 0.001f * u::m;
         const std::size_t first = lettering.quads ().size ();
         m_font->draw (lettering,
                       0.0f,
@@ -1490,7 +1540,8 @@ namespace moppe::game {
         if (wanted > room && wanted > 0.0f * u::m)
           style.size *= (room / wanted).numerical_value_in (one);
         const meters_t baseline =
-          0.044f * u::m + 0.5f * m_font->cap_height (style.size) * 0.001f * u::m;
+          0.044f * u::m +
+          0.5f * m_font->cap_height (style.size) * 0.001f * u::m;
         const std::size_t first = lettering.quads ().size ();
         m_font->draw (lettering,
                       0.0f,

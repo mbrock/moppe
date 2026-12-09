@@ -216,7 +216,8 @@ MOPPE_TEST (helipad_deck_clears_the_uphill_rim) {
   const auto base = plan_trailhead_base (
     ground, position (Vec3 (400, 80, 400)), unit_direction (Vec3 (0, 0, 1)));
   // With cut-and-fill earthworks applied, both the helipad rim and the 5-bay
-  // trailhead garage footprint are graded dead-level under their concrete slabs.
+  // trailhead garage footprint are graded dead-level under their concrete
+  // slabs.
   const auto& pad = base.helipad;
   const auto rim = plan_position (x_of (pad.at) + pad.radius, z_of (pad.at));
   const auto graded_rim = base.earthworks.ground (rim, ground.ground (rim));
@@ -297,33 +298,27 @@ MOPPE_TEST (trailhead_garage_and_world_landmarks_spread_the_fleet) {
                  1.5f * u::m);
   }
   // Fire truck stands inside the fire garage.
-  MOPPE_CHECK (
-    dist_between (session.fire_truck ().position (), base.garage.bay_spot) <
-    1.5f * u::m);
+  MOPPE_CHECK (dist_between (session.fire_truck ().position (),
+                             base.garage.bay_spot) < 1.5f * u::m);
   // Bush plane and helicopter stand at the remote airfield (well away from the
   // trailhead garage).
-  MOPPE_CHECK (
-    dist_between (session.plane ().position (), base.runway.plane_spot) <
-    1.5f * u::m);
-  MOPPE_CHECK (
-    dist_between (session.helicopter ().position (), base.helipad.at) <
-    1.5f * u::m);
-  MOPPE_CHECK (
-    dist_between (session.plane ().position (), base.vehicle_garage.at) >=
-    50.0f * u::m);
+  MOPPE_CHECK (dist_between (session.plane ().position (),
+                             base.runway.plane_spot) < 1.5f * u::m);
+  MOPPE_CHECK (dist_between (session.helicopter ().position (),
+                             base.helipad.at) < 1.5f * u::m);
+  MOPPE_CHECK (dist_between (session.plane ().position (),
+                             base.vehicle_garage.at) >= 50.0f * u::m);
   // Shuttles stand at their own well-separated remote launch complexes.
-  MOPPE_CHECK (
-    dist_between (session.fleet ().spaceship.position (),
-                  base.launch_site.pad_spot) < 1.0f * u::m);
-  MOPPE_CHECK (
-    dist_between (session.nasa_shuttle ().position (),
-                  base.nasa_site.pad_spot) < 1.0f * u::m);
-  MOPPE_CHECK (
-    dist_between (base.launch_site.at, base.nasa_site.at) >= 60.0f * u::m);
-  MOPPE_CHECK (
-    dist_between (base.launch_site.at, base.vehicle_garage.at) >= 60.0f * u::m);
-  MOPPE_CHECK (
-    dist_between (base.nasa_site.at, base.vehicle_garage.at) >= 60.0f * u::m);
+  MOPPE_CHECK (dist_between (session.fleet ().spaceship.position (),
+                             base.launch_site.pad_spot) < 1.0f * u::m);
+  MOPPE_CHECK (dist_between (session.nasa_shuttle ().position (),
+                             base.nasa_site.pad_spot) < 1.0f * u::m);
+  MOPPE_CHECK (dist_between (base.launch_site.at, base.nasa_site.at) >=
+               60.0f * u::m);
+  MOPPE_CHECK (dist_between (base.launch_site.at, base.vehicle_garage.at) >=
+               60.0f * u::m);
+  MOPPE_CHECK (dist_between (base.nasa_site.at, base.vehicle_garage.at) >=
+               60.0f * u::m);
 
   // Verify the realistic NASA Space Shuttle launches briskly under RS-25 main
   // engine burn, retracts its landing gear, and opens its payload bay doors.

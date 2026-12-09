@@ -188,10 +188,10 @@ namespace moppe::terrain {
 
   void FineTerrainCache::set_earthworks (SiteEarthworks earthworks) {
     std::unique_lock<std::shared_mutex> slock (m_slots_mutex);
-    m_earthworks = earthworks.empty ()
-                     ? nullptr
-                     : std::make_shared<const SiteEarthworks> (
-                         std::move (earthworks));
+    m_earthworks =
+      earthworks.empty ()
+        ? nullptr
+        : std::make_shared<const SiteEarthworks> (std::move (earthworks));
     for (Slot& s : m_slots) {
       s.valid = false;
       s.gpu_pending = false;

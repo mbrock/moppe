@@ -84,14 +84,13 @@ namespace moppe::game {
   // Beach waterfronts, Waterfall overlooks, Meadow rests) and wayside stops
   // along `graph`, with cut-and-fill grading pads and anti-overlap checks
   // against existing places and engineered earthworks.
-  [[nodiscard]] ConvivialPlacesPlan
-  plan_convivial_places (const terrain::RouteGraph& graph,
-                         const PlaceGround& ground,
-                         std::uint32_t seed,
-                         const PlacesPlan* existing_places = nullptr,
-                         const terrain::SiteEarthworks* existing_earthworks =
-                           nullptr,
-                         std::span<const std::string> route_names = {});
+  [[nodiscard]] ConvivialPlacesPlan plan_convivial_places (
+    const terrain::RouteGraph& graph,
+    const PlaceGround& ground,
+    std::uint32_t seed,
+    const PlacesPlan* existing_places = nullptr,
+    const terrain::SiteEarthworks* existing_earthworks = nullptr,
+    std::span<const std::string> route_names = {});
 
   // Merges nested center farms, waterfront jetties, and clearings into
   // `places` before rooms, nest boxes, and forest/boulder streaming are built.
@@ -118,7 +117,8 @@ namespace moppe::game {
                   const terrain::RouteGraph& routes,
                   const PlaceGround& ground);
 
-    bool settle (const PlaceGround& ground, render::Renderer* renderer = nullptr);
+    bool settle (const PlaceGround& ground,
+                 render::Renderer* renderer = nullptr);
 
     void draw (render::Renderer& renderer,
                const position_t& camera,
