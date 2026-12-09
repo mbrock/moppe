@@ -35,7 +35,10 @@ namespace moppe::nhal::world {
   // Indices per 4x4x4 voxel brick front-3-face prism (6 triangles, 7 vertices).
   constexpr std::uint32_t brick_prism_indices = 18;
   constexpr std::uint32_t max_bricks_per_tree = 16;
-  // Maximum active terrain-sheared Stand HLOD voxel bricks per frame.
+  // Maximum active terrain-sheared Stand HLOD voxel bricks per frame
+  // partitioned across 3 front-to-back rings: L1 (24576), L2 (24576), L3
+  // (16384).
+  constexpr std::uint32_t stand_brick_rings = 3;
   constexpr std::uint32_t max_stand_bricks = 65536;
 
   struct ForestCullJob {

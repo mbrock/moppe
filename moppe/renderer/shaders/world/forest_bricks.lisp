@@ -53,7 +53,8 @@
          (crown-radius (swizzle i1 :w))
          (up (swizzle i2 :xyz))
          (forward (swizzle i3 :xyz))
-         (closure-lift (swizzle i3 :w))
+         (closure-lift (unpack-closure-lift (swizzle i3 :w)))
+         (lod-fade (unpack-lod-fade (swizzle i3 :w)))
          (corner-id (mod vertex-index (uint 7)))
          (tree-idx (uint (+ (swizzle brick-draw :y) 0.5)))
          (th0 (buffer-element tree-headers (* tree-idx (uint 2))))
@@ -129,7 +130,7 @@
     (set-output local-eye (* (vec3 ex ey ez) grid-dims))
     (set-output world-pos world)
     (set-output brick-meta (vec4 (float slot) (float tree-idx)
-                                 (swizzle brick-draw :z) 0.0))
+                                 (swizzle brick-draw :z) lod-fade))
     (set-output view-local v-loc)))
 
 ;;; Single-prism 2-level hierarchical Amanatides-Woo DDA through 4x8x4 or
@@ -169,9 +170,13 @@
                     (* (far-forest-handoff entry-dist focal-scale)
                        (swizzle world-gi :w))
                     0.0))
-         (dither (temporal-ign px temporal)))
-    ;; Exact complement of far-canopy's entry dissolve for retiring tier 0 trees.
-    (when (and handoff-on (> w-far 0.004) (>= dither (- 1.0 w-far)))
+         (dither (temporal-ign px temporal))
+         (lod-fade (swizzle brick-meta :w)))
+    ;; Exact complementary stochastic cross-fade for tier 3 <-> 2 and 2 <-> 1,
+    ;; plus tier 0 -> far-canopy retire dissolve.
+    (when (or (and (> lod-fade 0.001) (>= dither lod-fade))
+              (and (< lod-fade -0.001) (< dither (* -1.0 lod-fade)))
+              (and handoff-on (> w-far 0.004) (>= dither (- 1.0 w-far))))
       (discard))
     (let* ((slot (uint (+ (swizzle brick-meta :x) 0.5)))
            (tree-idx (uint (+ (swizzle brick-meta :y) 0.5)))
@@ -188,7 +193,7 @@
            (nx (float nx-u))
            (ny (float ny-u))
            (nz (float nz-u))
-           (max-steps (+ nx-u (+ ny-u nz-u)))
+           (max-steps (min (+ nx-u (+ ny-u nz-u)) (uint 22)))
            (bxz-n (* bx-n bz-n))
            ;; Ray in grid-local [0, nx] x [0, ny] x [0, nz] voxel space.
            (raw-d (- local-pos local-eye))
@@ -276,10 +281,11 @@
                          (w0 (buffer-element brick-cells c-off))
                          (w1 (buffer-element brick-cells (+ c-off (uint 1))))
                          (dens (voxel-u8 w1 (uint 0)))
-                         (ax (normalize
-                              (vec3 (- (* (voxel-u8 w0 (uint 0)) 2.0) 1.0)
-                                    (- (* (voxel-u8 w0 (uint 8)) 2.0) 1.0)
-                                    (- (* (voxel-u8 w0 (uint 16)) 2.0) 1.0))))
+                         ;; Unit-length principal axis is pre-normalized by
+                         ;; tree_voxels.cc; skip per-step rsqrt inside DDA.
+                         (ax (vec3 (- (* (voxel-u8 w0 (uint 0)) 2.0) 1.0)
+                                   (- (* (voxel-u8 w0 (uint 8)) 2.0) 1.0)
+                                   (- (* (voxel-u8 w0 (uint 16)) 2.0) 1.0)))
                          (alpha (max (voxel-u8 w0 (uint 24)) 0.08))
                          (sigma (sggx-sigma view-local ax alpha))
                          ;; Bit 7 of w1's top byte marks wood voxels (0=foliage, 1=wood).

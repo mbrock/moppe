@@ -20,7 +20,10 @@
       (eye :vec4)                  ; camera xyz, w: focal_scale
       (cull :vec4)                 ; |row x|, |row y|, max_bricks, have_stand
       (origins :vec4)              ; L1 origin_x, origin_z, L2 origin_x, origin_z
-      (origins-hi :vec4))))        ; L3 origin_x, origin_z, world_period_x, period_z
+      (origins-hi :vec4)))         ; L3 origin_x, origin_z, world_period_x, period_z
+
+  (defparameter *stand-draw*
+    '((ring-info :vec4))))         ; x: ring brick base, y: ring capacity
 
 ;;; Deterministic integer-cell hash in [0, 1) anchored to world cell coords.
 (define-shader-function stand-cell-hash (cx cz salt)
@@ -333,11 +336,19 @@
                                       (set-var ly (+ ly (uint 1))))))))
                             (set-var col-i (+ col-i (uint 1))))
                           (when (or (/= occ-lo (uint 0)) (/= occ-hi (uint 0)))
-                            (let* ((max-b (uint (+ (swizzle cull :z) 0.5)))
-                                   (slot (atomic-add arguments (uint 1)
+                            ;; Emit each ring into its own slice so L1 -> L2 -> L3
+                            ;; draw strictly front-to-back for hardware early-Z.
+                            (let* ((ring-base (if is-l1 (uint 0)
+                                                  (if is-l2 (uint 24576)
+                                                      (uint 49152))))
+                                   (ring-cap (if is-l1 (uint 24576)
+                                                 (if is-l2 (uint 24576)
+                                                     (uint 16384))))
+                                   (arg-slot (+ (* ring (uint 5)) (uint 1)))
+                                   (slot (atomic-add arguments arg-slot
                                                      (uint 1))))
-                              (when (< slot max-b)
-                                (let* ((base (* slot (uint 4)))
+                              (when (< slot ring-cap)
+                                (let* ((base (* (+ ring-base slot) (uint 4)))
                                        (inv-d (/ 1.0 (max sum-dens 0.0001)))
                                        (inv-w (/ 1.0 (max sum-w 1.0)))
                                        (h-mode (if is-l1 1.0
@@ -372,10 +383,13 @@
                (world-pos :vec3 :location 2)
                (brick-id :vec4 :location 3 :interpolation :flat))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
+                 (draw :uniform-block :binding 2 :members #.*stand-draw*)
                  (bricks :storage-buffer :binding 4 :element :vec4)))
-  (let* ((oob (>= instance-index (uint 65536)))
-         (safe-idx (if oob (uint 0) instance-index))
-         (base (* safe-idx (uint 4)))
+  (let* ((ring-base (uint (+ (swizzle ring-info :x) 0.5)))
+         (ring-cap (uint (+ (swizzle ring-info :y) 0.5)))
+         (oob (>= instance-index ring-cap))
+         (brick-idx (+ ring-base (if oob (uint 0) instance-index)))
+         (base (* brick-idx (uint 4)))
          (b0 (buffer-element bricks base))
          (b1 (buffer-element bricks (+ base (uint 1))))
          (x0 (swizzle b0 :x))
@@ -430,7 +444,7 @@
     (set-output local-pos (* u-corner 4.0))
     (set-output local-eye (* (vec3 eu ev ew) 4.0))
     (set-output world-pos world)
-    (set-output brick-id (vec4 (float instance-index) h-mode span
+    (set-output brick-id (vec4 (float brick-idx) h-mode span
                                (stand-cell-hash (int (floor (/ x0 span)))
                                                 (int (floor (/ z0 span)))
                                                 (uint 19))))))
@@ -577,11 +591,11 @@
                                   0.0 1.0))
                      (pz-c (- (+ (swizzle p0 :z) (* rz t-mid)) (+ iz 0.5 jz)))
                      (r2 (+ (* px-c px-c) (* pz-c pz-c)))
-                     ;; Domed crown profile on top voxels, gently rounded on flanks.
-                     (r-cap (if is-top
-                                (* 0.58 (sqrt (max (- 1.0 (* py-c 0.78)) 0.08)))
-                                0.60))
-                     (r-cap2 (* r-cap r-cap))
+                     ;; Domed crown profile on top voxels (squared radius avoids
+                     ;; sqrt inside the 12-step DDA loop), rounded on flanks.
+                     (r-cap2 (if is-top
+                                 (* 0.3364 (max (- 1.0 (* py-c 0.78)) 0.08))
+                                 0.36))
                      (lobe-w (smoothstep (* r-cap2 1.25) (* r-cap2 0.22) r2))
                      (top-w (if is-top (smoothstep 0.98 0.16 py-c) 1.0))
                      (tau (* dens lobe-w top-w 5.4 dt))

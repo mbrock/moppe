@@ -249,10 +249,10 @@ namespace moppe::nhal::world {
       device.create_buffer ({ .size = std::size_t (max_stand_bricks) * 64u,
                               .usage = buffer_storage_write,
                               .label = "stand voxel bricks" });
-    m_stand_arguments =
-      device.create_buffer ({ .size = sizeof (DrawIndexedIndirectArgs),
-                              .usage = buffer_storage_write | buffer_indirect,
-                              .label = "stand brick draws" });
+    m_stand_arguments = device.create_buffer (
+      { .size = stand_brick_rings * sizeof (DrawIndexedIndirectArgs),
+        .usage = buffer_storage_write | buffer_indirect,
+        .label = "stand brick draws" });
 
     ensure_crown_atlas ();
     ensure_foliage_atlas ();
@@ -1686,10 +1686,11 @@ namespace moppe::nhal::world {
                            far_cap);
     const std::size_t v = shadow ? cascade + 1 : 0;
     m_lanes[v] = 64 * m_cull_blocks.size ();
-    // One output per active lane suffices even when all trees survive in
-    // one class. Grow in pages to avoid churn as the view moves.
+    // Allow 25% headroom for dual-emitted trees in the tier 3<->2 and 2<->1
+    // complementary stochastic cross-fade shells.
+    const std::size_t vis_lanes = m_lanes[v] + (m_lanes[v] >> 2u);
     const std::size_t capacity =
-      std::max<std::size_t> (4096, ((m_lanes[v] + 4095) / 4096) * 4096);
+      std::max<std::size_t> (4096, ((vis_lanes + 4095) / 4096) * 4096);
     auto reserve = [&] (Buffer& buffer,
                         std::size_t& allocated,
                         std::size_t stride,
@@ -1710,7 +1711,8 @@ namespace moppe::nhal::world {
     reserve (visible, m_capacity[v], 96, "visible trees");
     if (m_cull_blocks.empty ())
       return job;
-    reserve (m_classified, m_scratch_capacity, 4, "tree classification");
+    // Two uint ranks per lane (primary + optional cross-fade partner).
+    reserve (m_classified, m_scratch_capacity, 8, "tree classification");
     job.forest = forest;
     job.ranges = device.upload (
       std::span<const std::array<std::uint32_t, 2>> (m_cull_blocks));
@@ -1752,12 +1754,16 @@ namespace moppe::nhal::world {
       return job;
 
     Device& device = m_frame.device ();
-    const DrawIndexedIndirectArgs reset { brick_prism_indices, 0, 0, 0, 0 };
+    const std::array<DrawIndexedIndirectArgs, stand_brick_rings> reset {
+      DrawIndexedIndirectArgs { brick_prism_indices, 0, 0, 0, 0 },
+      DrawIndexedIndirectArgs { brick_prism_indices, 0, 0, 0, 0 },
+      DrawIndexedIndirectArgs { brick_prism_indices, 0, 0, 0, 0 },
+    };
     constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
     device.copy_to_buffer (
       m_stand_arguments,
       0,
-      device.upload (std::span<const DrawIndexedIndirectArgs> (&reset, 1)),
+      device.upload (std::span<const DrawIndexedIndirectArgs> (reset)),
       cull_wait);
 
     const auto& vu = m_frame.frame_values ().view_up;
@@ -2022,8 +2028,22 @@ namespace moppe::nhal::world {
       m_frame.bind_cloud_shade (10);
       device.set_texture (9, m_closure);
       m_frame.bind_world_gi (10, 11, 12);
-      device.draw_indexed_indirect (
-        m_brick_indices, IndexType::uint16, m_stand_arguments, 0);
+      // Draw strictly front-to-back (L1 16 m -> L2 32 m -> L3 64 m) so Apple
+      // TBDR early-Z rejects occluded far ridges behind nearer forest stands.
+      constexpr std::array<std::array<float, 2>, stand_brick_rings> slices {
+        std::array<float, 2> { 0.0f, 24576.0f },
+        std::array<float, 2> { 24576.0f, 24576.0f },
+        std::array<float, 2> { 49152.0f, 16384.0f },
+      };
+      for (std::uint32_t r = 0; r < stand_brick_rings; ++r) {
+        shaders::stand_bricks::Draw draw {};
+        draw.ring_info = { slices[r][0], slices[r][1], 0.0f, 0.0f };
+        device.set_uniforms (2, draw);
+        device.draw_indexed_indirect (m_brick_indices,
+                                      IndexType::uint16,
+                                      m_stand_arguments,
+                                      r * sizeof (DrawIndexedIndirectArgs));
+      }
       if (stand_mode == StandBrickMode::only)
         return;
     }
