@@ -31,6 +31,9 @@
   mechanisms, discovered constraints, instruments, and performance state.
 - `forest-density-and-aggregates.md` — design intent for dense stands, the
   aggregate far field, and the grass handoff.
+- `foliage-voxel-lod.md` — 2026-12-09 design note on pop-free forest and
+  foliage LOD using opaque 3D assemblies, terrain-sheared 4x4x4 SGGX voxel
+  bricks, stand HLOD octaves, and mesh-shader vs. compute+indirect trade-offs.
 
 Repository-native RFCs and their executable work-item graphs live in
 `../planning/`.  They describe accepted intended work and its dependencies;

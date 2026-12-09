@@ -343,6 +343,7 @@ set(MOPPE_RENDER_SOURCES
   moppe/render/text.cc
   moppe/render/texture_mips.cc
   moppe/render/tree_archetypes.cc
+  moppe/render/tree_voxels.cc
   moppe/render/truetype.cc
 )
 
@@ -804,7 +805,9 @@ set(MOPPE_NHAL_WORLD_SHADER_MODULES
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/terrain.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/gi.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/forest.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/forest_bricks.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/far_canopy.lisp
+  ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/stand_bricks.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/grass.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/boulders.lisp
   ${CMAKE_CURRENT_SOURCE_DIR}/moppe/renderer/shaders/world/water.lisp)
@@ -1189,6 +1192,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/render/slug_test.cc
     tests/render/text_test.cc
     tests/render/tree_archetypes_test.cc
+    tests/render/tree_voxels_test.cc
     tests/render/viewport_test.cc
     moppe/game/demo_pilot.cc
     moppe/game/parking.cc

@@ -168,6 +168,11 @@
                                   pine-share crown-frac ruska px-m))))
     (mix macro-col fine-col fine-w)))
 
+;;; Shared outer radius (in metres) where Stand HLOD L3 bricks hand off to
+;;; FAR-CANOPY-MACRO via complementary stochastic dissolve.
+(define-shader-function stand-l3-outer-radius (focal-scale)
+  (min (* 5.3 (max focal-scale 1.0)) 7600.0))
+
 ;;; Shared vertex stage for both FAR-CANOPY and FAR-CANOPY-MACRO: lifts
 ;;; geomorphed terrain chunks vertically to conservative peak canopy height in
 ;;; the ray-marched mid-far band, relaxing smoothly onto the true raised canopy
@@ -178,7 +183,8 @@
      :outputs ((clip-position :vec4 :built-in :position)
                (entry-pos :vec3 :location 0)
                (entry-ground :float :location 1)
-               (entry-lift :float :location 2))
+               (entry-lift :float :location 2)
+               (stand-handoff :float :location 3 :interpolation :flat))
      :resources ((frame :uniform-block :binding 0 :members #.*frame*)
                  (terrain :uniform-block :binding 1 :members #.*terrain*)
                  (chunk :uniform-block :binding 2 :members #.*chunk*)
@@ -246,7 +252,8 @@
     (set-output clip-position (clip here-clip (swizzle temporal :zw)))
     (set-output entry-pos world)
     (set-output entry-ground ground-y)
-    (set-output entry-lift lift)))
+    (set-output entry-lift lift)
+    (set-output stand-handoff (swizzle morph :w))))
 
 ;;; Mid-far fragment stage: L1-cached crown atlas ray-marcher (6/4 coarse +
 ;;; 2 binary steps) with quadratic ridge-faithful ground interpolation and
@@ -256,6 +263,7 @@
      :inputs ((entry-pos :vec3 :location 0)
               (entry-ground :float :location 1)
               (entry-lift :float :location 2)
+              (stand-handoff :float :location 3 :interpolation :flat)
               (fragment :vec4 :built-in :frag-coord))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
@@ -555,6 +563,7 @@
      :inputs ((entry-pos :vec3 :location 0)
               (entry-ground :float :location 1)
               (entry-lift :float :location 2)
+              (stand-handoff :float :location 3 :interpolation :flat)
               (fragment :vec4 :built-in :frag-coord))
      :outputs ((color :vec4 :location 0)
                (motion :vec2 :location 1))
@@ -575,40 +584,50 @@
          (dist (max (sqrt (dot rel rel)) 1.0))
          (view (/ rel dist))
          (focal-scale (frame-focal-scale view-up temporal))
-         (px-m (/ (* 2.0 dist) (max focal-scale 1.0)))
-         (hit-xz (swizzle entry-pos :xz))
-         (extent (swizzle size :xy))
-         (inv-scale (vec2 (/ 1.0 (swizzle scale :x))
-                          (/ 1.0 (swizzle scale :z))))
-         (hit-grid (* hit-xz inv-scale))
-         (hit-fuv (/ (+ hit-grid (vec2 0.5 0.5)) extent))
-         (inv-period (swizzle fields :zw))
-         (hit-suv (* hit-xz inv-period))
-         (stand-mip (clamp (* 1.442695
-                              (log (max (* px-m
-                                           (max (swizzle inv-period :x)
-                                                (swizzle inv-period :y))
-                                           1024.0)
-                                        1.0)))
-                           0.0 6.0))
-         (c-tex (sample-level closure linear-repeat hit-suv stand-mip))
-         (g-tex (sample-level ground linear-repeat hit-fuv 0.0))
-         (g-norm (normal-at normals linear-repeat hit-grid extent))
-         (shore-ok (smoothstep 0.35 2.5 (shore-metres (swizzle g-tex :x))))
-         (road-w (- 1.0 (smoothstep 7.0 18.0 px-m)))
-         (road-ok (* (- 1.0 (* road-w
-                               (smoothstep 0.28 0.62 (swizzle g-tex :z))))
-                     (- 1.0 (smoothstep 0.22 0.55 (swizzle g-tex :w)))))
-         (slope-ok (smoothstep 0.72 0.82 (swizzle g-norm :y)))
-         (local-dens (* (swizzle c-tex :z) shore-ok road-ok slope-ok))
-         (view-cos (max (abs (dot view g-norm)) 0.18))
-         (opt-cov (stand-coverage local-dens view-cos))
-         (px (floor (swizzle fragment :xy)))
-         (cov-dither (temporal-ign (+ px (vec2 71.0 113.0)) temporal)))
-    (when (or (< entry-lift 0.25)
-              (<= local-dens 0.035)
-              (< opt-cov cov-dither))
-      (discard))
+         (px (floor (swizzle fragment :xy))))
+    ;; When Stand HLOD bricks are active, fade FAR-CANOPY-MACRO in across the
+    ;; exact stochastic complement of Stand L3's outer dissolve band before
+    ;; issuing any texture fetches.
+    (when (> stand-handoff 0.5)
+      (let* ((r-out (stand-l3-outer-radius focal-scale))
+             (w-in (smoothstep (* 0.84 r-out) r-out dist))
+             (hd (temporal-ign px temporal)))
+        (when (or (< w-in 0.004)
+                  (and (< w-in 0.996) (< hd (- 1.0 w-in))))
+          (discard))))
+    (let* ((px-m (/ (* 2.0 dist) (max focal-scale 1.0)))
+           (hit-xz (swizzle entry-pos :xz))
+           (extent (swizzle size :xy))
+           (inv-scale (vec2 (/ 1.0 (swizzle scale :x))
+                            (/ 1.0 (swizzle scale :z))))
+           (hit-grid (* hit-xz inv-scale))
+           (hit-fuv (/ (+ hit-grid (vec2 0.5 0.5)) extent))
+           (inv-period (swizzle fields :zw))
+           (hit-suv (* hit-xz inv-period))
+           (stand-mip (clamp (* 1.442695
+                                (log (max (* px-m
+                                             (max (swizzle inv-period :x)
+                                                  (swizzle inv-period :y))
+                                             1024.0)
+                                          1.0)))
+                             0.0 6.0))
+           (c-tex (sample-level closure linear-repeat hit-suv stand-mip))
+           (g-tex (sample-level ground linear-repeat hit-fuv 0.0))
+           (g-norm (normal-at normals linear-repeat hit-grid extent))
+           (shore-ok (smoothstep 0.35 2.5 (shore-metres (swizzle g-tex :x))))
+           (road-w (- 1.0 (smoothstep 7.0 18.0 px-m)))
+           (road-ok (* (- 1.0 (* road-w
+                                 (smoothstep 0.28 0.62 (swizzle g-tex :z))))
+                       (- 1.0 (smoothstep 0.22 0.55 (swizzle g-tex :w)))))
+           (slope-ok (smoothstep 0.72 0.82 (swizzle g-norm :y)))
+           (local-dens (* (swizzle c-tex :z) shore-ok road-ok slope-ok))
+           (view-cos (max (abs (dot view g-norm)) 0.18))
+           (opt-cov (stand-coverage local-dens view-cos))
+           (cov-dither (temporal-ign (+ px (vec2 71.0 113.0)) temporal)))
+      (when (or (< entry-lift 0.25)
+                (<= local-dens 0.035)
+                (< opt-cov cov-dither))
+        (discard))
     (let* ((crown-mip (clamp (* 1.442695 (log (max (* px-m 0.90) 1.0)))
                              0.0 6.5))
            (sp-tex (sample-level canopy-species linear-repeat hit-suv stand-mip))
@@ -697,7 +716,7 @@
       (set-output color (vec4 (hazed (+ shaded accent) entry-pos eye
                                      fog-color (swizzle sky-sun :xyz) relief)
                               1.0))
-      (set-output motion (- (clip-uv then-clip) (clip-uv here-clip))))))
+      (set-output motion (- (clip-uv then-clip) (clip-uv here-clip)))))))
 
 (define-shader-program far-canopy
   :vertex far-canopy-vertex

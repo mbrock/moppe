@@ -199,17 +199,24 @@ namespace moppe::nhal::world {
     const float scene_h = float (m_frame.scene_height ());
     const ForestCullJob trees =
       m_forest.prepare_cull (view_proj, camera, scene_h, false);
+    const StandCullJob stand_bricks =
+      m_terrain.have ()
+        ? m_forest.prepare_stand_cull (view_proj, camera, scene_h)
+        : StandCullJob {};
     const GrassCullJob grass =
       m_grass.prepare_cull (view_proj, params, m_terrain, m_forest);
     const RockCullJob rocks =
       m_boulders.prepare_cull (view_proj, camera, scene_h, false);
-    if (trees.active || grass.active || rocks.active) {
+    if (trees.active || stand_bricks.active || grass.active || rocks.active) {
       Device& device = m_frame.device ();
       const Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy |
                               (fine_flushed ? Stage::fragment : Stage::none);
       device.begin_compute_pass ("visibility culling", cull_wait, true);
       if (trees.active)
         m_forest.dispatch_cull_pass (trees, 0);
+      if (stand_bricks.active)
+        m_forest.dispatch_stand_cull (
+          stand_bricks, m_terrain, m_water.water_info ());
       if (grass.active)
         m_grass.dispatch_wave0 (
           grass, m_terrain, m_forest, m_water.water_info ());

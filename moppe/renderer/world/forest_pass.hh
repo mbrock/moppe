@@ -32,6 +32,11 @@ namespace moppe::nhal::world {
   constexpr std::uint32_t far_tree_indices = 36;
   // Indices of the 5x5 terrain-conforming root-contact AO grounding skirt.
   constexpr std::uint32_t root_ao_indices = 96;
+  // Indices per 4x4x4 voxel brick front-3-face prism (6 triangles, 7 vertices).
+  constexpr std::uint32_t brick_prism_indices = 18;
+  constexpr std::uint32_t max_bricks_per_tree = 16;
+  // Maximum active terrain-sheared Stand HLOD voxel bricks per frame.
+  constexpr std::uint32_t max_stand_bricks = 65536;
 
   struct ForestCullJob {
     shaders::forest_cull::Forest forest {};
@@ -40,6 +45,11 @@ namespace moppe::nhal::world {
     Buffer visible {};
     Buffer arguments {};
     std::uint32_t groups = 0;
+    bool active = false;
+  };
+
+  struct StandCullJob {
+    shaders::stand_brick_cull::Stand stand {};
     bool active = false;
   };
 
@@ -79,6 +89,12 @@ namespace moppe::nhal::world {
                                 bool shadow,
                                 std::size_t cascade = 0);
     void dispatch_cull_pass (const ForestCullJob& job, int pass);
+
+    StandCullJob
+    prepare_stand_cull (const Mat4& view, const Vec3& eye, float height);
+    void dispatch_stand_cull (const StandCullJob& job,
+                              const TerrainPass& terrain,
+                              const TerrainWaterInfo& water);
 
     void draw_forest (const TerrainPass& terrain,
                       const TerrainWaterInfo& water);
@@ -153,17 +169,21 @@ namespace moppe::nhal::world {
     std::size_t m_scratch_capacity = 0;
     std::array<std::size_t, 3> m_capacity {}, m_lanes {};
 
-    Pipeline m_draw, m_draw_wood, m_draw_opaque, m_draw_handoff, m_root_ao,
-      m_cull, m_shadow_pipeline, m_far_shadow, m_leaves, m_canopy,
-      m_canopy_macro;
-    Buffer m_far_indices, m_root_ao_indices;
+    Pipeline m_draw, m_draw_wood, m_draw_opaque, m_draw_handoff, m_draw_bricks,
+      m_root_ao, m_cull, m_shadow_pipeline, m_far_shadow, m_leaves, m_canopy,
+      m_canopy_macro, m_stand_cull, m_draw_stand_bricks;
+    Buffer m_far_indices, m_root_ao_indices, m_brick_indices;
     Buffer m_records, m_candidates, m_visible, m_arguments, m_vertices,
-      m_indices;
+      m_indices, m_brick_headers, m_brick_cells, m_brick_tree_headers,
+      m_brick_map, m_stand_bricks, m_stand_arguments;
+    bool m_stand_active = false;
     std::uint32_t m_count = 0;
     std::uint32_t m_class_first[forest_classes] {};
     std::uint32_t m_class_count[forest_classes] {};
     std::uint32_t m_hero_card_first[forest_shadow_classes] {};
     std::uint32_t m_hero_card_count[forest_shadow_classes] {};
+    std::uint32_t m_brick_coarse_tree[forest_shadow_classes] {};
+    std::uint32_t m_brick_fine_tree[forest_shadow_classes] {};
     Transient m_block;
     std::array<Buffer, 2> m_shadow_candidates, m_shadow_visible,
       m_shadow_arguments;
