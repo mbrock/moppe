@@ -472,11 +472,21 @@ namespace moppe::nhal {
                           std::uint32_t row_bytes,
                           std::uint32_t level) override {
         const TextureRow& t = m_textures[handle];
+        if (level >= t.desc.mip_levels)
+          throw std::out_of_range ("NHAL: texture mip level out of range");
         const auto width = std::max (1u, t.desc.width >> level);
         const auto height = std::max (1u, t.desc.height >> level);
         const std::uint32_t texel = bytes_per_pixel (t.desc.format);
+        if (texel == 0)
+          throw std::invalid_argument ("NHAL: unsupported texture format");
+        const std::uint32_t min_row = width * texel;
         if (!row_bytes)
-          row_bytes = width * texel;
+          row_bytes = min_row;
+        const std::size_t needed =
+          std::size_t (row_bytes) * (height - 1) + min_row;
+        if (row_bytes < min_row || pixels.size () < needed)
+          throw std::invalid_argument (
+            "NHAL: texture upload span smaller than region");
         std::vector<std::uint16_t> halves;
         if (t.desc.format == Format::rg16_snorm) {
           // Each row's signed pairs as half floats, tightly packed.
@@ -720,14 +730,20 @@ namespace moppe::nhal {
                            const Transient& source,
                            Stage wait_after) override {
         (void)wait_after;
+        if (source.size == 0)
+          return;
+        const BufferRow& dst = m_buffers[target];
+        const std::uint64_t copy_size = (source.size + 3) & ~3ull;
+        if (offset > dst.size || copy_size > dst.size - offset)
+          throw std::out_of_range ("NHAL: copy_to_buffer out of bounds");
         // The arena's bytes reach its buffer before the frame's commands
         // run, so this copies what the slice holds by then.
         wgpuCommandEncoderCopyBufferToBuffer (m_encoder,
                                               m_arena_buffer,
                                               source.gpu_address - arena_tag,
-                                              m_buffers[target].buffer,
+                                              dst.buffer,
                                               offset,
-                                              (source.size + 3) & ~3ull);
+                                              copy_size);
       }
 
       void set_pipeline (Pipeline handle) override {
@@ -738,6 +754,8 @@ namespace moppe::nhal {
                        Buffer buffer,
                        std::uint64_t offset) override {
         const BufferRow& row = m_buffers[buffer];
+        if (offset > row.size)
+          throw std::out_of_range ("NHAL: buffer offset out of range");
         m_bound_buffers.at (
           binding) = { row.buffer, row.id, offset, row.size - offset };
         m_buffers_dirty = true;
@@ -770,7 +788,8 @@ namespace moppe::nhal {
       }
 
       void set_viewport (float x, float y, float width, float height) override {
-        if (!m_render)
+        if (!m_render || !std::isfinite (x) || !std::isfinite (y) ||
+            !std::isfinite (width) || !std::isfinite (height))
           return;
         wgpuRenderPassEncoderSetViewport (m_render, x, y, width, height, 0, 1);
         const auto left = std::uint32_t (std::max (x, 0.0f));
@@ -791,6 +810,8 @@ namespace moppe::nhal {
                  std::uint32_t instance_count,
                  std::uint32_t first_vertex,
                  std::uint32_t first_instance) override {
+        if (vertex_count == 0 || instance_count == 0)
+          return;
         bind_arguments (nullptr);
         wgpuRenderPassEncoderDraw (
           m_render, vertex_count, instance_count, first_vertex, first_instance);
@@ -803,6 +824,8 @@ namespace moppe::nhal {
                          std::uint32_t first_index,
                          std::int32_t base_vertex,
                          std::uint32_t first_instance) override {
+        if (index_count == 0 || instance_count == 0)
+          return;
         bind_arguments (&type);
         set_index_buffer (indices, type);
         wgpuRenderPassEncoderDrawIndexed (m_render,
@@ -831,6 +854,8 @@ namespace moppe::nhal {
 
       void
       dispatch (std::uint32_t x, std::uint32_t y, std::uint32_t z) override {
+        if (x == 0 || y == 0 || z == 0)
+          return;
         bind_arguments (nullptr);
         wgpuComputePassEncoderDispatchWorkgroups (m_compute, x, y, z);
       }

@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <iostream>
@@ -278,12 +279,14 @@ namespace moppe::nhal {
             VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
           upload ? Placement::upload : Placement::device);
         if (!initial.empty ()) {
+          const std::size_t copy_bytes =
+            std::min<std::size_t> (initial.size (), row.size);
           if (upload) {
-            std::memcpy (row.mapped, initial.data (), initial.size ());
+            std::memcpy (row.mapped, initial.data (), copy_bytes);
           } else {
-            VkBufferRow staging = staging_buffer (initial);
+            VkBufferRow staging = staging_buffer (initial.first (copy_bytes));
             VkCommandBuffer cb = begin_setup ();
-            const VkBufferCopy region { 0, 0, initial.size () };
+            const VkBufferCopy region { 0, 0, copy_bytes };
             vkCmdCopyBuffer (cb, staging.buffer, row.buffer, 1, &region);
             finish_setup ();
             release (staging);
@@ -304,6 +307,8 @@ namespace moppe::nhal {
         if (destination.empty ())
           return;
         const VkBufferRow& row = m_buffers[source];
+        if (offset > row.size || destination.size () > row.size - offset)
+          throw std::out_of_range ("NHAL: read_buffer out of bounds");
         if (row.mapped) {
           std::memcpy (destination.data (),
                        static_cast<const std::byte*> (row.mapped) + offset,
@@ -361,11 +366,21 @@ namespace moppe::nhal {
                           std::uint32_t row_bytes,
                           std::uint32_t level) override {
         VkTextureRow& t = m_textures[handle];
+        if (level >= t.desc.mip_levels)
+          throw std::out_of_range ("NHAL: texture mip level out of range");
         const auto width = std::max (1u, t.desc.width >> level);
         const auto height = std::max (1u, t.desc.height >> level);
         const std::uint32_t texel = bytes_per_pixel (t.desc.format);
+        if (texel == 0)
+          throw std::invalid_argument ("NHAL: unsupported texture format");
+        const std::uint32_t min_row = width * texel;
         if (!row_bytes)
-          row_bytes = width * texel;
+          row_bytes = min_row;
+        const std::size_t needed =
+          std::size_t (row_bytes) * (height - 1) + min_row;
+        if (row_bytes < min_row || pixels.size () < needed)
+          throw std::invalid_argument (
+            "NHAL: texture upload span smaller than region");
         VkBufferRow staging =
           staging_buffer (pixels.first (std::min<std::size_t> (
             pixels.size (), std::size_t (row_bytes) * height)));
@@ -844,15 +859,17 @@ namespace moppe::nhal {
                            const Transient& source,
                            Stage wait_after) override {
         (void)wait_after;
+        if (source.size == 0)
+          return;
+        const VkBufferRow& dst = m_buffers[target];
+        if (offset > dst.size || source.size > dst.size - offset)
+          throw std::out_of_range ("NHAL: copy_to_buffer out of bounds");
         barrier (m_cb);
         const VkBufferCopy region { source.gpu_address - arena_tag,
                                     offset,
                                     source.size };
-        vkCmdCopyBuffer (m_cb,
-                         m_frames[m_slot].arena.buffer,
-                         m_buffers[target].buffer,
-                         1,
-                         &region);
+        vkCmdCopyBuffer (
+          m_cb, m_frames[m_slot].arena.buffer, dst.buffer, 1, &region);
       }
 
       void set_pipeline (Pipeline handle) override {
@@ -868,6 +885,8 @@ namespace moppe::nhal {
                        Buffer buffer,
                        std::uint64_t offset) override {
         const VkBufferRow& row = m_buffers[buffer];
+        if (offset > row.size)
+          throw std::out_of_range ("NHAL: buffer offset out of range");
         m_bound_buffers.at (
           binding) = { row.buffer, offset, row.size - offset };
         m_bindings_dirty = true;
@@ -893,6 +912,9 @@ namespace moppe::nhal {
       }
 
       void set_viewport (float x, float y, float width, float height) override {
+        if (!std::isfinite (x) || !std::isfinite (y) ||
+            !std::isfinite (width) || !std::isfinite (height))
+          return;
         const VkViewport viewport { x, y, width, height, 0, 1 };
         const std::int32_t sx = std::int32_t (std::max (x, 0.0f));
         const std::int32_t sy = std::int32_t (std::max (y, 0.0f));
@@ -907,6 +929,8 @@ namespace moppe::nhal {
                  std::uint32_t instance_count,
                  std::uint32_t first_vertex,
                  std::uint32_t first_instance) override {
+        if (vertex_count == 0 || instance_count == 0)
+          return;
         bind_arguments ();
         vkCmdDraw (
           m_cb, vertex_count, instance_count, first_vertex, first_instance);
@@ -919,6 +943,8 @@ namespace moppe::nhal {
                          std::uint32_t first_index,
                          std::int32_t base_vertex,
                          std::uint32_t first_instance) override {
+        if (index_count == 0 || instance_count == 0)
+          return;
         bind_arguments ();
         set_index_buffer (indices, type);
         vkCmdDrawIndexed (m_cb,
@@ -953,6 +979,8 @@ namespace moppe::nhal {
 
       void
       dispatch (std::uint32_t x, std::uint32_t y, std::uint32_t z) override {
+        if (x == 0 || y == 0 || z == 0)
+          return;
         prepare_dispatch ();
         vkCmdDispatch (m_cb, x, y, z);
       }

@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <iostream>
 #include <stdexcept>
@@ -166,6 +167,7 @@ namespace moppe::nhal {
     // finishes, so a state is only meaningful in the frame that set it.
     struct D3DBuffer {
       ComPtr<ID3D12Resource> resource;
+      std::uint64_t size = 0;
       void* mapped = nullptr;
       D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
       std::uint64_t state_serial = 0;
@@ -426,8 +428,11 @@ namespace moppe::nhal {
                             std::span<const std::byte> initial) override {
         D3DBuffer buffer;
         auto resource_desc = buffer_desc (desc.size);
+        buffer.size = resource_desc.Width;
         if (desc.usage & buffer_storage_write)
           resource_desc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        const std::size_t copy_bytes =
+          std::min<std::size_t> (initial.size (), buffer.size);
         if (desc.memory == Memory::upload) {
           const auto upload = heap (D3D12_HEAP_TYPE_UPLOAD);
           check (m_device->CreateCommittedResource (
@@ -440,8 +445,8 @@ namespace moppe::nhal {
                  "upload buffer");
           check (buffer.resource->Map (0, nullptr, &buffer.mapped),
                  "map buffer");
-          if (!initial.empty ())
-            std::memcpy (buffer.mapped, initial.data (), initial.size ());
+          if (copy_bytes > 0)
+            std::memcpy (buffer.mapped, initial.data (), copy_bytes);
         } else {
           const auto device_heap = heap (D3D12_HEAP_TYPE_DEFAULT);
           check (
@@ -452,11 +457,12 @@ namespace moppe::nhal {
                                                nullptr,
                                                IID_PPV_ARGS (&buffer.resource)),
             "buffer");
-          if (!initial.empty ()) {
-            ComPtr<ID3D12Resource> staging = staging_buffer (initial);
+          if (copy_bytes > 0) {
+            ComPtr<ID3D12Resource> staging =
+              staging_buffer (initial.first (copy_bytes));
             begin_setup ();
             m_setup->CopyBufferRegion (
-              buffer.resource.Get (), 0, staging.Get (), 0, initial.size ());
+              buffer.resource.Get (), 0, staging.Get (), 0, copy_bytes);
             finish_setup ();
           }
         }
@@ -475,6 +481,8 @@ namespace moppe::nhal {
         if (destination.empty ())
           return;
         const D3DBuffer& b = m_buffers[source];
+        if (offset > b.size || destination.size () > b.size - offset)
+          throw std::out_of_range ("NHAL: read_buffer out of bounds");
         if (b.mapped) {
           std::memcpy (destination.data (),
                        static_cast<const std::byte*> (b.mapped) + offset,
@@ -557,21 +565,31 @@ namespace moppe::nhal {
                           std::uint32_t row_bytes,
                           std::uint32_t level) override {
         D3DTexture& t = m_textures[handle];
+        if (level >= t.desc.mip_levels)
+          throw std::out_of_range ("NHAL: texture mip level out of range");
         const auto width = std::max (1u, t.desc.width >> level);
         const auto height = std::max (1u, t.desc.height >> level);
+        const std::uint32_t texel = bytes_per_pixel (t.desc.format);
+        if (texel == 0)
+          throw std::invalid_argument ("NHAL: unsupported texture format");
+        const std::uint32_t min_row = width * texel;
+        if (!row_bytes)
+          row_bytes = min_row;
+        const std::size_t needed =
+          std::size_t (row_bytes) * (height - 1) + min_row;
+        if (row_bytes < min_row || pixels.size () < needed)
+          throw std::invalid_argument (
+            "NHAL: texture upload span smaller than region");
         const auto rd = t.resource->GetDesc ();
         D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint {};
         UINT64 total = 0;
         m_device->GetCopyableFootprints (
           &rd, level, 1, 0, &footprint, nullptr, nullptr, &total);
-        if (!row_bytes)
-          row_bytes = width * bytes_per_pixel (t.desc.format);
         std::vector<std::byte> staged (total);
         for (std::uint32_t y = 0; y < height; ++y)
           std::memcpy (staged.data () + footprint.Footprint.RowPitch * y,
                        pixels.data () + std::size_t (row_bytes) * y,
-                       std::min<std::size_t> (
-                         row_bytes, width * bytes_per_pixel (t.desc.format)));
+                       min_row);
         ComPtr<ID3D12Resource> staging = staging_buffer (staged);
         begin_setup ();
         transition (m_setup.Get (), t, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -783,10 +801,10 @@ namespace moppe::nhal {
 
       Transient allocate (std::uint64_t size,
                           std::uint64_t alignment) override {
+        alignment = std::max<std::uint64_t> (alignment, 256);
         if (!m_arena.fits (size, alignment))
           throw std::runtime_error ("NHAL: frame arena exhausted");
-        return m_arena.allocate (size,
-                                 std::max<std::uint64_t> (alignment, 256));
+        return m_arena.allocate (size, alignment);
       }
 
       void begin_render_pass (const RenderPassDesc& desc) override {
@@ -882,6 +900,9 @@ namespace moppe::nhal {
       }
 
       void set_viewport (float x, float y, float width, float height) override {
+        if (!std::isfinite (x) || !std::isfinite (y) ||
+            !std::isfinite (width) || !std::isfinite (height))
+          return;
         const D3D12_VIEWPORT viewport { x, y, width, height, 0, 1 };
         const LONG left = LONG (std::max (x, 0.0f));
         const LONG top = LONG (std::max (y, 0.0f));
@@ -898,6 +919,8 @@ namespace moppe::nhal {
                  std::uint32_t instance_count,
                  std::uint32_t first_vertex,
                  std::uint32_t first_instance) override {
+        if (vertex_count == 0 || instance_count == 0)
+          return;
         bind_arguments ();
         m_list->DrawInstanced (
           vertex_count, instance_count, first_vertex, first_instance);
@@ -910,6 +933,8 @@ namespace moppe::nhal {
                          std::uint32_t first_index,
                          std::int32_t base_vertex,
                          std::uint32_t first_instance) override {
+        if (index_count == 0 || instance_count == 0)
+          return;
         bind_arguments ();
         set_index_buffer (indices, type);
         m_list->DrawIndexedInstanced (index_count,
@@ -961,6 +986,8 @@ namespace moppe::nhal {
 
       void
       dispatch (std::uint32_t x, std::uint32_t y, std::uint32_t z) override {
+        if (x == 0 || y == 0 || z == 0)
+          return;
         bind_arguments ();
         m_list->Dispatch (x, y, z);
       }
@@ -982,7 +1009,11 @@ namespace moppe::nhal {
                            const Transient& source,
                            Stage wait_after) override {
         (void)wait_after;
+        if (source.size == 0)
+          return;
         D3DBuffer& b = m_buffers[target];
+        if (offset > b.size || source.size > b.size - offset)
+          throw std::out_of_range ("NHAL: copy_to_buffer out of bounds");
         buffer_state (b, D3D12_RESOURCE_STATE_COPY_DEST);
         m_list->CopyBufferRegion (
           b.resource.Get (),

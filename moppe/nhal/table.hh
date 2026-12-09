@@ -6,6 +6,7 @@
 
 #include <moppe/nhal/nhal.hh>
 
+#include <bit>
 #include <cstdint>
 #include <deque>
 #include <stdexcept>
@@ -101,7 +102,10 @@ namespace moppe::nhal {
     std::uint64_t used = 0;
 
     bool fits (std::uint64_t size, std::uint64_t alignment) const {
-      const std::uint64_t align = alignment > 1 ? alignment : 1;
+      if (alignment > (std::uint64_t { 1 } << 63))
+        return false;
+      const std::uint64_t align =
+        alignment > 1 ? std::bit_ceil (alignment) : std::uint64_t { 1 };
       const std::uint64_t mask = align - 1;
       if (used > UINT64_MAX - mask)
         return false;
@@ -110,7 +114,8 @@ namespace moppe::nhal {
     }
 
     Transient allocate (std::uint64_t size, std::uint64_t alignment) {
-      const std::uint64_t align = alignment > 1 ? alignment : 1;
+      const std::uint64_t align =
+        alignment > 1 ? std::bit_ceil (alignment) : std::uint64_t { 1 };
       const std::uint64_t mask = align - 1;
       const std::uint64_t at = (used + mask) & ~mask;
       used = at + size;

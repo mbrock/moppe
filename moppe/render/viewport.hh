@@ -4,6 +4,7 @@
 #include <moppe/gfx/math.hh>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace moppe::render {
@@ -20,8 +21,8 @@ namespace moppe::render {
                                 aspect_ratio_t maximum_aspect) {
     const double most =
       double (height) * maximum_aspect.numerical_value_in (one);
-    if (height > 0 && maximum_aspect > 0.0f * aspect_ratio[one] &&
-        width > most) {
+    if (height > 0 && std::isfinite (most) &&
+        maximum_aspect > 0.0f * aspect_ratio[one] && width > most) {
       const auto fitted = std::max (1u, std::uint32_t (most));
       return { (width - fitted) / 2, 0, fitted, height };
     }

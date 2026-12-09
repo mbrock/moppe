@@ -648,6 +648,11 @@ namespace moppe::nhal {
                            std::uint64_t offset,
                            const Transient& source,
                            Stage wait_after) override {
+        if (source.size == 0)
+          return;
+        id<MTLBuffer> dst = m_buffers[target].buffer;
+        if (offset > dst.length || source.size > dst.length - offset)
+          throw std::out_of_range ("NHAL: copy_to_buffer out of bounds");
         if (!m_copy) {
           m_copy = [m_commands computeCommandEncoder];
           m_copy.label = @"buffer copies";
@@ -667,13 +672,15 @@ namespace moppe::nhal {
         id<MTLBuffer> arena = m_arena_buffers[m_slot];
         [m_copy copyFromBuffer:arena
                   sourceOffset:source.gpu_address - arena.gpuAddress
-                      toBuffer:m_buffers[target].buffer
+                      toBuffer:dst
              destinationOffset:offset
                           size:source.size];
       }
 
       void
       dispatch (std::uint32_t x, std::uint32_t y, std::uint32_t z) override {
+        if (x == 0 || y == 0 || z == 0)
+          return;
         before_dispatch ();
         [m_compute dispatchThreadgroups:MTLSizeMake (x, y, z)
                   threadsPerThreadgroup:m_pipeline.threads];
@@ -880,6 +887,9 @@ namespace moppe::nhal {
       }
 
       void set_viewport (float x, float y, float width, float height) override {
+        if (!std::isfinite (x) || !std::isfinite (y) ||
+            !std::isfinite (width) || !std::isfinite (height))
+          return;
         const float sx = std::max (0.0f, x);
         const float sy = std::max (0.0f, y);
         const float sw = std::max (0.0f, width);
@@ -902,6 +912,8 @@ namespace moppe::nhal {
                  std::uint32_t instance_count,
                  std::uint32_t first_vertex,
                  std::uint32_t first_instance) override {
+        if (vertex_count == 0 || instance_count == 0)
+          return;
         use_arguments ();
         [m_encoder drawPrimitives:m_pipeline.primitive
                       vertexStart:first_vertex
@@ -917,6 +929,8 @@ namespace moppe::nhal {
                          std::uint32_t first_index,
                          std::int32_t base_vertex,
                          std::uint32_t first_instance) override {
+        if (index_count == 0 || instance_count == 0)
+          return;
         use_arguments ();
         const std::uint32_t size = type == IndexType::uint16 ? 2 : 4;
         [m_encoder
