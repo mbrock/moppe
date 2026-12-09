@@ -1632,6 +1632,15 @@ namespace moppe::game {
         .floor = base.vehicle_garage.floor_height,
         .ceiling = vehicle_garage_wall_height - 0.15f * u::m,
       });
+      // Second-story Programming House loft directly above the 5-bay garage.
+      rooms.push_back ({
+        .centre = base.vehicle_garage.at,
+        .x = left_of (f),
+        .half_x = programming_house_half_width - 0.35f * u::m,
+        .half_z = programming_house_half_depth - 0.35f * u::m,
+        .floor = programming_house_floor_y,
+        .ceiling = programming_house_roof_y - 0.12f * u::m,
+      });
     }
     if (base.house.valid) {
       const direction_t f =

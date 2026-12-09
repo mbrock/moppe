@@ -718,6 +718,52 @@ namespace moppe {
         }
         logic ().m_cam_mode = CAM_CHASE;
         session ().settle_camera (surface ());
+      } else if (demo_name &&
+                 (std::string_view (demo_name) == "programming_house" ||
+                  std::string_view (demo_name) == "programming_house_inside") &&
+                 m_places.base.vehicle_garage.valid) {
+        const VehicleGaragePlan& vg = m_places.base.vehicle_garage;
+        const bool inside =
+          std::string_view (demo_name) == "programming_house_inside";
+        const direction_t fwd = unit_direction (normalized (
+          Vec3 (direction_value (vg.forward)[0], 0.0f,
+                direction_value (vg.forward)[2])));
+        const direction_t left = unit_direction (
+          Vec3 (direction_value (fwd)[2], 0.0f, -direction_value (fwd)[0]));
+        const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+        const auto local_pt = [&] (meters_t lx, meters_t ly, meters_t lz) {
+          return vg.at +
+                 quantity_cast<isq::position_vector> (
+                   along (left, lx) + along (up, ly) + along (fwd, lz));
+        };
+        const auto local_dir = [&] (scale_factor_t dx, scale_factor_t dz) {
+          return unit_direction (normalized (
+            direction_value (left) * dx.numerical_value_in (one) +
+            direction_value (fwd) * dz.numerical_value_in (one)));
+        };
+        if (inside) {
+          session ().walker ().spawn (
+            local_pt (8.1f * u::m, programming_house_floor_y, 2.35f * u::m),
+            local_dir (-0.87f * scale_factor[one], -0.49f * scale_factor[one]));
+          session ().set_mode (Doing::on_foot ());
+          logic ().m_cam_mode = CAM_CHASE;
+          logic ().m_look_pitch = -0.08f * inclination[u::rad];
+        } else {
+          const position_t yard =
+            local_pt (2.4f * u::m, vg.floor_height, 26.5f * u::m);
+          const meters_t gy =
+            terrain::surface_elevation_value (
+              world_ground ().elevation (plan (yard))) *
+            u::m;
+          session ().walker ().spawn (
+            at_height (plan (yard), gy),
+            local_dir (-0.09f * scale_factor[one],
+                       -0.996f * scale_factor[one]));
+          session ().set_mode (Doing::on_foot ());
+          logic ().m_cam_mode = CAM_CHASE;
+          logic ().m_look_pitch = 0.22f * inclination[u::rad];
+        }
+        session ().settle_camera (surface ());
       }
       // If a demo or walk staged the subject far from spawn (e.g. airfield or
       // LC-39A), prime & upload the fine terrain tiles around the subject so

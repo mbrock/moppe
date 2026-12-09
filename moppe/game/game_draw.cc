@@ -607,7 +607,7 @@ namespace moppe {
                     along (vg.forward, 0.5f * vehicle_garage_apron_depth));
         clear_bare_rect (pad_mid,
                          vg.forward,
-                         vehicle_garage_half_width + 1.0f * u::m,
+                         vehicle_garage_half_width + 2.4f * u::m,
                          vehicle_garage_half_depth +
                            0.5f * vehicle_garage_apron_depth + 1.2f * u::m,
                          true,

@@ -163,7 +163,7 @@ MOPPE_TEST (
     base_floor_at (base, plan (base.runway.plane_spot)).has_value ());
   MOPPE_CHECK (base_floor_at (base, plan (base.launch_site.at)).has_value ());
   MOPPE_CHECK (base_floor_at (base, plan (base.nasa_site.at)).has_value ());
-  MOPPE_CHECK (base_rooms (base).size () == 3u);
+  MOPPE_CHECK (base_rooms (base).size () == 4u);
 
   // Baked geometry and solid box + trunk colliders build cleanly.
   test::RecordingRenderer rr;
@@ -248,6 +248,7 @@ MOPPE_TEST (garage_roof_colliders_block_vertical_takeoff) {
   landscape.rebuild (rr, base, wg.place_ground ());
   fx.trunks.append_trunks (landscape.colliders ());
   fx.trunks.append_boxes (landscape.box_colliders ());
+  fx.trunks.focus (base.vehicle_garage.at);
 
   // Place a helicopter inside bay 2 of the 5-bay garage and attempt to climb
   // straight up; the solid pitched roof Box3D colliders must stop it beneath
@@ -269,6 +270,131 @@ MOPPE_TEST (garage_roof_colliders_block_vertical_takeoff) {
                           (1.0f / 60.0f) * u::s,
                           &fx.trunks);
   MOPPE_CHECK (y_of (session.helicopter ().position ()) < ridge_top);
+}
+
+MOPPE_TEST (programming_house_above_garage_is_walkable_with_three_radars) {
+  RescueBaseFixture fx;
+  const WorldGround wg = fx.ground ();
+  const position_t spawn = position (Vec3 (250, 80, 250));
+  const TrailheadBasePlan base = plan_trailhead_base (
+    wg.place_ground (), spawn, unit_direction (Vec3 (0, 0, 1)));
+  MOPPE_CHECK (base.vehicle_garage.valid);
+
+  // 1. base_rooms registers the 2nd-story Programming House loft above the
+  // 5-bay garage.
+  const std::vector<ChaseCamera::Room> rooms = base_rooms (base);
+  bool has_loft_room = false;
+  for (const auto& room : rooms) {
+    if (abs (room.floor - programming_house_floor_y) < 0.05f * u::m &&
+        room.ceiling > programming_house_floor_y + 2.5f * u::m)
+      has_loft_room = true;
+  }
+  MOPPE_CHECK (has_loft_room);
+
+  // 2. Build colliders and verify the elevated Programming House floor, front
+  // balcony, flat roof deck, and exterior staircase treads are all solid
+  // walkable surfaces for Character::probe.
+  test::RecordingRenderer rr;
+  TrailheadBaseLandscape landscape;
+  landscape.rebuild (rr, base, wg.place_ground ());
+  fx.trunks.append_trunks (landscape.colliders ());
+  fx.trunks.append_boxes (landscape.box_colliders ());
+  fx.trunks.focus (base.vehicle_garage.at);
+
+  const VehicleGaragePlan& vg = base.vehicle_garage;
+  const Vec3 f_raw = direction_value (vg.forward);
+  const Vec3 fwd = normalized (Vec3 (f_raw[0], 0.0f, f_raw[2]));
+  const Vec3 left (fwd[2], 0.0f, -fwd[0]);
+  const auto local_pt = [&] (meters_t lx, meters_t ly, meters_t lz) {
+    const Vec3 o = position_value (vg.at);
+    return position (o + left * meters_value (lx) +
+                     Vec3 (0.0f, meters_value (ly), 0.0f) +
+                     fwd * meters_value (lz));
+  };
+
+  // Loft floor inside the doorway and front balcony deck both support standing.
+  for (const auto& [lx, lz] :
+       std::array<std::pair<meters_t, meters_t>, 3> {
+         std::make_pair (8.0f * u::m, 2.0f * u::m),
+         std::make_pair (0.0f * u::m, 5.2f * u::m),
+         std::make_pair (12.3f * u::m, 5.2f * u::m),
+       }) {
+    const position_t start =
+      local_pt (lx, programming_house_floor_y + 0.55f * u::m, lz);
+    const auto hit = fx.trunks.cast_down (start, 0.22f * u::m, 1.2f * u::m);
+    MOPPE_CHECK (hit.hit);
+    if (hit.hit)
+      MOPPE_CHECK (
+        abs (y_of (hit.point) - (y_of (vg.at) + programming_house_floor_y)) <
+        0.05f * u::m);
+  }
+
+  // Flat roof deck above the Programming House is also solid and walkable.
+  {
+    const position_t start =
+      local_pt (0.0f * u::m, programming_house_roof_deck_y + 0.55f * u::m,
+                0.0f * u::m);
+    const auto hit = fx.trunks.cast_down (start, 0.22f * u::m, 1.2f * u::m);
+    MOPPE_CHECK (hit.hit);
+    if (hit.hit)
+      MOPPE_CHECK (
+        abs (y_of (hit.point) -
+             (y_of (vg.at) + programming_house_roof_deck_y)) < 0.05f * u::m);
+  }
+
+  // Exterior staircase climbs monotonically with small walkable step rises!
+  meters_t prev_y = y_of (vg.at) + vg.floor_height;
+  const meters_t stair_x = vehicle_garage_half_width + 0.85f * u::m;
+  for (int s = 0; s < 15; ++s) {
+    const meters_t lz =
+      programming_house_balcony_front_z + 4.20f * u::m -
+      (static_cast<float> (s) + 0.5f) * 0.28f * u::m;
+    const auto hit = fx.trunks.cast_down (
+      local_pt (stair_x, programming_house_floor_y + 0.8f * u::m, lz),
+      0.10f * u::m,
+      5.0f * u::m);
+    MOPPE_CHECK (hit.hit);
+    if (hit.hit) {
+      MOPPE_CHECK (y_of (hit.point) >= prev_y - 0.02f * u::m);
+      MOPPE_CHECK (y_of (hit.point) - prev_y < 0.35f * u::m);
+      prev_y = y_of (hit.point);
+    }
+  }
+  MOPPE_CHECK (
+    abs (prev_y - (y_of (vg.at) + programming_house_floor_y)) < 0.08f * u::m);
+
+  // 3. A walker spawned inside the Programming House remains firmly grounded
+  // on the 2nd-story floor (not airborne / falling).
+  {
+    GameSession session (fx.params, fx.generated.surface ());
+    const position_t loft_spot =
+      local_pt (8.1f * u::m, programming_house_floor_y, 2.35f * u::m);
+    session.walker ().spawn (loft_spot, unit_direction (Vec3 (-1, 0, 0)));
+    session.set_mode (Doing::on_foot ());
+    InputFrame idle {};
+    for (int tick = 0; tick < 30; ++tick)
+      advance_game_session (fx.params,
+                            fx.generated.surface (),
+                            session,
+                            idle,
+                            (1.0f / 60.0f) * u::s,
+                            &fx.trunks);
+    MOPPE_CHECK (session.walker ().grounded ());
+    MOPPE_CHECK (
+      abs (y_of (session.walker ().position ()) -
+           (y_of (vg.at) + programming_house_floor_y)) < 0.08f * u::m);
+    MOPPE_CHECK (!session.can_deploy_parachute (fx.generated.surface ()));
+  }
+
+  // 4. Dynamic radar sweep & glow beacon passes emit non-empty geometry.
+  render::DrawList dynamic_dl;
+  landscape.draw_dynamic (dynamic_dl,
+                          vg.at,
+                          0.0f * proportion[one],
+                          unit_direction (Vec3 (1, 0, 0)),
+                          2.5f * u::s);
+  MOPPE_CHECK (!dynamic_dl.empty ());
+  landscape.draw_glows (rr, vg.at, 0.25f * proportion[one], 2.5f * u::s, false);
 }
 
 MOPPE_TEST (trailhead_garage_and_world_landmarks_spread_the_fleet) {

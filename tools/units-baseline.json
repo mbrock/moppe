@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 96.8,
       "files": 81,
-      "typed": 4923,
+      "typed": 4932,
       "raw_float": 51,
       "raw_vector": 110,
       "escapes": 2542
@@ -74,12 +74,12 @@
       "escapes": 12
     },
     "Renderer & render glue": {
-      "share": 89.9,
+      "share": 90.3,
       "files": 93,
-      "typed": 3829,
+      "typed": 4029,
       "raw_float": 276,
       "raw_vector": 155,
-      "escapes": 2271
+      "escapes": 2348
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -98,20 +98,20 @@
       "escapes": 344
     },
     "Terrain & world generation": {
-      "share": 93.3,
+      "share": 93.4,
       "files": 62,
-      "typed": 2634,
+      "typed": 2644,
       "raw_float": 143,
       "raw_vector": 45,
-      "escapes": 731
+      "escapes": 740
     },
     "Tests": {
-      "share": 55.9,
+      "share": 56.0,
       "files": 99,
-      "typed": 1358,
+      "typed": 1371,
       "raw_float": 868,
-      "raw_vector": 204,
-      "escapes": 1852
+      "raw_vector": 208,
+      "escapes": 1857
     },
     "Vehicles & on-foot body": {
       "share": 89.0,

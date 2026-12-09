@@ -159,6 +159,24 @@ namespace moppe::game {
   inline constexpr meters_t vehicle_garage_ridge_height = 5.6f * u::m;
   inline constexpr meters_t vehicle_garage_apron_depth = 5.5f * u::m;
 
+  // Second-story Programming House (coding & mission-control loft) perched
+  // directly above the 5-bay trailhead garage, topped with 3 rotating radars.
+  inline constexpr meters_t programming_house_floor_y = 3.88f * u::m;
+  inline constexpr meters_t programming_house_wall_height = 3.12f * u::m;
+  inline constexpr meters_t programming_house_roof_y =
+    programming_house_floor_y + programming_house_wall_height;
+  inline constexpr meters_t programming_house_roof_deck_y =
+    programming_house_roof_y + 0.26f * u::m;
+  inline constexpr meters_t programming_house_half_width = 10.8f * u::m;
+  inline constexpr meters_t programming_house_half_depth = 4.55f * u::m;
+  inline constexpr meters_t programming_house_balcony_front_z = 5.95f * u::m;
+  inline constexpr std::array<meters_t, 3> programming_house_radar_x {
+    -7.1f * u::m,
+    0.0f * u::m,
+    7.1f * u::m,
+  };
+  inline constexpr meters_t programming_house_radar_z = -0.35f * u::m;
+
   // Local x centre of bay `col` (0..4) in the 5-bay trailhead garage.
   [[nodiscard]] inline meters_t vehicle_garage_bay_x (std::size_t col) {
     return -vehicle_garage_half_width +

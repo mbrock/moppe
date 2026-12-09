@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 namespace moppe::game {
   namespace {
@@ -577,10 +578,764 @@ namespace moppe::game {
         }
       }
 
+      // Rectangular 3D structural strut between two local-space points `a` and
+      // `b` with square cross-section half-width `half_w`.
+      void emit_beam (render::DrawList& dl,
+                      const displacement_t& a,
+                      const displacement_t& b,
+                      meters_t half_w,
+                      DisplayColor color) {
+        const displacement_t delta = b - a;
+        const meters_t len = length (displacement_value (delta)) * u::m;
+        if (len < 1e-4f * u::m)
+          return;
+        const direction_t axis =
+          unit_direction (displacement_value (delta) / meters_value (len));
+        const direction_t ref =
+          std::abs (direction_value (axis)[1]) < 0.92f ? world_up : axis_x;
+        const direction_t u_dir = unit_direction (normalized (
+          cross (direction_value (axis), direction_value (ref))));
+        const direction_t v_dir = unit_direction (normalized (
+          cross (direction_value (axis), direction_value (u_dir))));
+        const displacement_t du = along (u_dir, half_w);
+        const displacement_t dv = along (v_dir, half_w);
+        const std::array<displacement_t, 4> offs {
+          -du - dv,
+          du - dv,
+          du + dv,
+          -du + dv,
+        };
+        const std::array<direction_t, 4> normals {
+          -v_dir,
+          u_dir,
+          v_dir,
+          -u_dir,
+        };
+        dl.color (color);
+        dl.begin (render::Prim::Quads);
+        for (std::size_t i = 0; i < 4; ++i) {
+          const std::size_t j = (i + 1) % 4;
+          emit_normal (dl, normals[i]);
+          dl.vertex (a + offs[i]);
+          dl.vertex (a + offs[j]);
+          dl.vertex (b + offs[j]);
+          dl.vertex (b + offs[i]);
+        }
+        dl.end ();
+      }
+
+      // Single dark-bezel computer monitor with an unlit emissive code/radar
+      // screen facing +Z in the monitor's local frame (origin at screen
+      // center).
+      void emit_monitor_panel (render::DrawList& dl,
+                               meters_t w,
+                               meters_t h,
+                               int theme,
+                               bool include_stand,
+                               meters_t stand_drop) {
+        const DisplayColor bezel (0.09f, 0.10f, 0.12f);
+        const DisplayColor stand_col (0.17f, 0.19f, 0.22f);
+        const meters_t hw = 0.5f * w;
+        const meters_t hh = 0.5f * h;
+        const meters_t depth = 0.036f * u::m;
+
+        dl.material (0.45f, 0.35f, 0.14f);
+        emit_box (dl, -hw, -hh, -depth, hw, hh, m0, bezel);
+        if (include_stand && stand_drop > m0) {
+          emit_box (dl,
+                    -0.028f * u::m,
+                    -stand_drop,
+                    -depth - 0.026f * u::m,
+                    0.028f * u::m,
+                    0.02f * u::m,
+                    -depth + 0.004f * u::m,
+                    stand_col);
+          emit_box (dl,
+                    -0.11f * u::m,
+                    -stand_drop,
+                    -0.11f * u::m,
+                    0.11f * u::m,
+                    -stand_drop + 0.016f * u::m,
+                    0.07f * u::m,
+                    stand_col);
+        }
+
+        // Unlit emissive screen background + glowing code / radar bars!
+        const int mode = ((theme % 4) + 4) % 4;
+        const DisplayColor bg =
+          mode == 0   ? DisplayColor (0.07f, 0.14f, 0.24f)
+          : mode == 1 ? DisplayColor (0.05f, 0.16f, 0.11f)
+          : mode == 2 ? DisplayColor (0.12f, 0.09f, 0.22f)
+                      : DisplayColor (0.06f, 0.15f, 0.20f);
+        const DisplayColor accent_a =
+          mode == 0   ? DisplayColor (0.30f, 0.88f, 1.00f)
+          : mode == 1 ? DisplayColor (0.34f, 1.00f, 0.56f)
+          : mode == 2 ? DisplayColor (0.86f, 0.56f, 1.00f)
+                      : DisplayColor (1.00f, 0.74f, 0.28f);
+        const DisplayColor accent_b =
+          mode == 0   ? DisplayColor (0.98f, 0.78f, 0.34f)
+          : mode == 1 ? DisplayColor (0.72f, 1.00f, 0.42f)
+          : mode == 2 ? DisplayColor (0.34f, 0.92f, 1.00f)
+                      : DisplayColor (0.28f, 0.96f, 0.86f);
+        const DisplayColor accent_c (0.96f, 0.44f, 0.56f);
+
+        const meters_t pad = 0.022f * u::m;
+        const meters_t sx0 = -hw + pad;
+        const meters_t sx1 = hw - pad;
+        const meters_t sy0 = -hh + pad;
+        const meters_t sy1 = hh - pad;
+        const meters_t sz = 0.004f * u::m;
+        const meters_t sz_code = 0.008f * u::m;
+
+        dl.lit (false);
+        // Back-face subtle glowing RGB bar so even monitor backs look high-tech.
+        emit_box (dl,
+                  -hw * 0.55f,
+                  -0.014f * u::m,
+                  -depth - 0.005f * u::m,
+                  hw * 0.55f,
+                  0.014f * u::m,
+                  -depth,
+                  accent_a);
+        // Main luminous display plane facing +Z.
+        dl.color (bg);
+        dl.begin (render::Prim::Quads);
+        emit_normal (dl, axis_z);
+        emit_vertex (dl, sx0, sy0, sz);
+        emit_vertex (dl, sx1, sy0, sz);
+        emit_vertex (dl, sx1, sy1, sz);
+        emit_vertex (dl, sx0, sy1, sz);
+
+        // Top IDE / telemetry title bar.
+        const meters_t sw = sx1 - sx0;
+        const meters_t sh = sy1 - sy0;
+        dl.color (accent_a);
+        emit_vertex (dl, sx0, sy1 - sh * 0.10f, sz_code);
+        emit_vertex (dl, sx1, sy1 - sh * 0.10f, sz_code);
+        emit_vertex (dl, sx1, sy1, sz_code);
+        emit_vertex (dl, sx0, sy1, sz_code);
+
+        // Glowing syntax-highlighted code lines or radar telemetry bars.
+        constexpr int lines = 6;
+        for (int i = 0; i < lines; ++i) {
+          const proportion_t frac =
+            (static_cast<float> (i) / static_cast<float> (lines)) *
+            proportion[one];
+          const meters_t ly1 =
+            sy1 - sh * (0.17f + frac.numerical_value_in (one) * 0.72f);
+          const meters_t ly0 = ly1 - sh * 0.065f;
+          const proportion_t indent =
+            ((i == 0 || i == 4) ? 0.06f : ((i % 2 == 0) ? 0.16f : 0.24f)) *
+            proportion[one];
+          const proportion_t span =
+            (0.34f + 0.11f * static_cast<float> ((i * 5 + theme * 3) % 5)) *
+            proportion[one];
+          const meters_t lx0 = sx0 + sw * indent.numerical_value_in (one);
+          const meters_t lx1 = std::min (
+            sx1 - sw * 0.06f, lx0 + sw * span.numerical_value_in (one));
+          dl.color (i % 3 == 0 ? accent_a : (i % 3 == 1 ? accent_b : accent_c));
+          emit_vertex (dl, lx0, ly0, sz_code);
+          emit_vertex (dl, lx1, ly0, sz_code);
+          emit_vertex (dl, lx1, ly1, sz_code);
+          emit_vertex (dl, lx0, ly1, sz_code);
+        }
+        dl.end ();
+        dl.lit (true);
+      }
+
+      // Full multi-monitor developer workstation (oak desk, 2-5 glowing
+      // monitors, keyboard, mouse, optional open laptop, glowing PC tower rig,
+      // coffee mug, and ergonomic swivel chair). Local +Z is the front of the
+      // monitors (facing the seated developer).
+      void emit_computer_workstation (render::DrawList& dl,
+                                      meters_t x,
+                                      meters_t floor_y,
+                                      meters_t z,
+                                      degrees_t yaw,
+                                      int monitor_count,
+                                      bool double_stack,
+                                      bool with_laptop,
+                                      int seed) {
+        const DisplayColor oak_top (0.68f, 0.51f, 0.33f);
+        const DisplayColor frame_steel (0.16f, 0.18f, 0.21f);
+        const DisplayColor pc_case (0.10f, 0.11f, 0.13f);
+        const DisplayColor key_dark (0.13f, 0.14f, 0.16f);
+        const DisplayColor silver (0.72f, 0.75f, 0.79f);
+        const DisplayColor chair_mesh (0.15f, 0.18f, 0.23f);
+        const DisplayColor mug_col =
+          (seed % 3 == 0)   ? DisplayColor (0.90f, 0.87f, 0.78f)
+          : (seed % 3 == 1) ? DisplayColor (0.22f, 0.48f, 0.78f)
+                            : DisplayColor (0.86f, 0.36f, 0.14f);
+        const DisplayColor led_col =
+          (seed % 3 == 0)   ? DisplayColor (0.22f, 0.94f, 1.00f)
+          : (seed % 3 == 1) ? DisplayColor (0.28f, 1.00f, 0.56f)
+                            : DisplayColor (0.84f, 0.44f, 1.00f);
+
+        const meters_t desk_hw = 0.92f * u::m;
+        const meters_t desk_hd = 0.41f * u::m;
+        const meters_t desk_y = 0.74f * u::m;
+
+        dl.push ();
+        dl.translate (Vec3 (meters_value (x),
+                            meters_value (floor_y),
+                            meters_value (z)));
+        dl.rotate (yaw, Vec3 (0.0f, 1.0f, 0.0f));
+
+        // 1. Nordic oak desk slab + dark-steel legs & modesty rail.
+        dl.material (0.0f, 0.62f, 0.08f);
+        emit_box (dl,
+                  -desk_hw,
+                  desk_y - 0.04f * u::m,
+                  -desk_hd,
+                  desk_hw,
+                  desk_y,
+                  desk_hd,
+                  oak_top);
+        dl.material (0.58f, 0.38f, 0.10f);
+        for (const meters_t lx : { -desk_hw + 0.06f * u::m,
+                                   desk_hw - 0.11f * u::m }) {
+          emit_box (dl,
+                    lx,
+                    m0,
+                    -desk_hd + 0.05f * u::m,
+                    lx + 0.05f * u::m,
+                    desk_y - 0.04f * u::m,
+                    -desk_hd + 0.10f * u::m,
+                    frame_steel);
+          emit_box (dl,
+                    lx,
+                    m0,
+                    desk_hd - 0.10f * u::m,
+                    lx + 0.05f * u::m,
+                    desk_y - 0.04f * u::m,
+                    desk_hd - 0.05f * u::m,
+                    frame_steel);
+          emit_box (dl,
+                    lx,
+                    0.06f * u::m,
+                    -desk_hd + 0.06f * u::m,
+                    lx + 0.05f * u::m,
+                    0.10f * u::m,
+                    desk_hd - 0.06f * u::m,
+                    frame_steel);
+        }
+
+        // 2. Lower multi-monitor array (2 or 3 glowing widescreen displays).
+        const meters_t mon_w = 0.56f * u::m;
+        const meters_t mon_h = 0.34f * u::m;
+        const meters_t mon_cy = desk_y + 0.31f * u::m;
+        const meters_t mon_z = -0.17f * u::m;
+        if (monitor_count >= 3) {
+          dl.push ();
+          dl.translate (
+            Vec3 (0.0f, meters_value (mon_cy), meters_value (mon_z)));
+          emit_monitor_panel (dl, mon_w, mon_h, seed, true, 0.31f * u::m);
+          dl.pop ();
+          for (const int side : { -1, 1 }) {
+            dl.push ();
+            dl.translate (Vec3 (static_cast<float> (side) * 0.57f,
+                                meters_value (mon_cy),
+                                meters_value (mon_z + 0.08f * u::m)));
+            dl.rotate (static_cast<float> (-side) * 19.0f * u::deg,
+                       Vec3 (0.0f, 1.0f, 0.0f));
+            emit_monitor_panel (
+              dl, mon_w * 0.94f, mon_h, seed + (side < 0 ? 1 : 2), true,
+              0.31f * u::m);
+            dl.pop ();
+          }
+        } else {
+          for (const int side : { -1, 1 }) {
+            dl.push ();
+            dl.translate (Vec3 (static_cast<float> (side) * 0.30f,
+                                meters_value (mon_cy),
+                                meters_value (mon_z + 0.03f * u::m)));
+            dl.rotate (static_cast<float> (-side) * 11.0f * u::deg,
+                       Vec3 (0.0f, 1.0f, 0.0f));
+            emit_monitor_panel (
+              dl, mon_w, mon_h, seed + (side < 0 ? 0 : 1), true, 0.31f * u::m);
+            dl.pop ();
+          }
+        }
+
+        // Optional upper telemetry monitor tier mounted on twin VESA poles!
+        if (double_stack) {
+          dl.material (0.55f, 0.38f, 0.10f);
+          for (const meters_t px : { -0.34f * u::m, 0.34f * u::m })
+            emit_cyl_y (dl,
+                        px,
+                        mon_z - 0.09f * u::m,
+                        desk_y,
+                        desk_y + 0.84f * u::m,
+                        0.018f * u::m,
+                        0.018f * u::m,
+                        6,
+                        frame_steel);
+          const meters_t up_cy = desk_y + 0.72f * u::m;
+          for (const int side : { -1, 1 }) {
+            dl.push ();
+            dl.translate (Vec3 (static_cast<float> (side) * 0.34f,
+                                meters_value (up_cy),
+                                meters_value (mon_z - 0.02f * u::m)));
+            dl.rotate (static_cast<float> (-side) * 10.0f * u::deg,
+                       Vec3 (0.0f, 1.0f, 0.0f));
+            dl.rotate (9.0f * u::deg, Vec3 (1.0f, 0.0f, 0.0f));
+            emit_monitor_panel (dl,
+                                0.62f * u::m,
+                                0.36f * u::m,
+                                seed + (side < 0 ? 2 : 3),
+                                false,
+                                m0);
+            dl.pop ();
+          }
+        }
+
+        // 3. Mechanical keyboard (with glowing backlight bar), mouse, coffee
+        // mug, and optional open laptop.
+        dl.material (0.18f, 0.48f, 0.08f);
+        emit_box (dl,
+                  -0.21f * u::m,
+                  desk_y,
+                  0.10f * u::m,
+                  0.19f * u::m,
+                  desk_y + 0.024f * u::m,
+                  0.25f * u::m,
+                  key_dark);
+        dl.lit (false);
+        emit_box (dl,
+                  -0.19f * u::m,
+                  desk_y + 0.024f * u::m,
+                  0.12f * u::m,
+                  0.17f * u::m,
+                  desk_y + 0.029f * u::m,
+                  0.23f * u::m,
+                  led_col);
+        dl.lit (true);
+        // Mouse + pad.
+        emit_box (dl,
+                  0.24f * u::m,
+                  desk_y,
+                  0.09f * u::m,
+                  0.45f * u::m,
+                  desk_y + 0.005f * u::m,
+                  0.29f * u::m,
+                  pc_case);
+        emit_box (dl,
+                  0.31f * u::m,
+                  desk_y + 0.005f * u::m,
+                  0.15f * u::m,
+                  0.38f * u::m,
+                  desk_y + 0.032f * u::m,
+                  0.24f * u::m,
+                  key_dark);
+        // Coffee mug.
+        dl.material (0.0f, 0.34f, 0.25f);
+        emit_cyl_y (dl,
+                    -0.38f * u::m,
+                    0.20f * u::m,
+                    desk_y,
+                    desk_y + 0.105f * u::m,
+                    0.042f * u::m,
+                    0.044f * u::m,
+                    8,
+                    mug_col);
+        // Optional open silver laptop on the left corner of the desk.
+        if (with_laptop) {
+          dl.push ();
+          dl.translate (Vec3 (-0.64f, meters_value (desk_y), 0.14f));
+          dl.rotate (24.0f * u::deg, Vec3 (0.0f, 1.0f, 0.0f));
+          dl.material (0.65f, 0.30f, 0.16f);
+          emit_box (dl,
+                    -0.17f * u::m,
+                    m0,
+                    -0.12f * u::m,
+                    0.17f * u::m,
+                    0.014f * u::m,
+                    0.12f * u::m,
+                    silver);
+          dl.translate (Vec3 (0.0f, 0.115f, -0.115f));
+          dl.rotate (-14.0f * u::deg, Vec3 (1.0f, 0.0f, 0.0f));
+          emit_monitor_panel (
+            dl, 0.33f * u::m, 0.21f * u::m, seed + 1, false, m0);
+          dl.pop ();
+        }
+
+        // 4. Matte-black PC tower rig under the right edge with glowing front
+        // LED strip.
+        dl.material (0.38f, 0.42f, 0.12f);
+        emit_box (dl,
+                  desk_hw - 0.33f * u::m,
+                  m0,
+                  -0.25f * u::m,
+                  desk_hw - 0.11f * u::m,
+                  0.48f * u::m,
+                  0.22f * u::m,
+                  pc_case);
+        dl.lit (false);
+        emit_box (dl,
+                  desk_hw - 0.30f * u::m,
+                  0.06f * u::m,
+                  0.22f * u::m,
+                  desk_hw - 0.27f * u::m,
+                  0.43f * u::m,
+                  0.232f * u::m,
+                  led_col);
+        emit_box (dl,
+                  desk_hw - 0.19f * u::m,
+                  0.39f * u::m,
+                  0.22f * u::m,
+                  desk_hw - 0.14f * u::m,
+                  0.42f * u::m,
+                  0.232f * u::m,
+                  DisplayColor (1.0f, 0.78f, 0.26f));
+        dl.lit (true);
+
+        // 5. Ergonomic swivel chair neatly tucked at +Z.
+        const meters_t ch_z = 0.66f * u::m;
+        dl.material (0.45f, 0.45f, 0.08f);
+        emit_cyl_y (dl,
+                    m0,
+                    ch_z,
+                    0.06f * u::m,
+                    0.44f * u::m,
+                    0.028f * u::m,
+                    0.028f * u::m,
+                    6,
+                    frame_steel);
+        emit_box (dl,
+                  -0.25f * u::m,
+                  0.04f * u::m,
+                  ch_z - 0.03f * u::m,
+                  0.25f * u::m,
+                  0.08f * u::m,
+                  ch_z + 0.03f * u::m,
+                  frame_steel);
+        emit_box (dl,
+                  -0.03f * u::m,
+                  0.04f * u::m,
+                  ch_z - 0.25f * u::m,
+                  0.03f * u::m,
+                  0.08f * u::m,
+                  ch_z + 0.25f * u::m,
+                  frame_steel);
+        dl.material (0.0f, 0.80f, 0.0f);
+        emit_box (dl,
+                  -0.24f * u::m,
+                  0.44f * u::m,
+                  ch_z - 0.22f * u::m,
+                  0.24f * u::m,
+                  0.51f * u::m,
+                  ch_z + 0.22f * u::m,
+                  chair_mesh);
+        emit_box (dl,
+                  -0.23f * u::m,
+                  0.51f * u::m,
+                  ch_z + 0.18f * u::m,
+                  0.23f * u::m,
+                  1.06f * u::m,
+                  ch_z + 0.25f * u::m,
+                  chair_mesh);
+        dl.pop ();
+      }
+
+      // Tall 42U matte-black server rack cabinet with blinking/emissive cyan,
+      // emerald, and amber LED rows facing +Z.
+      void emit_server_rack (render::DrawList& dl,
+                             meters_t cx,
+                             meters_t floor_y,
+                             meters_t cz,
+                             int seed) {
+        const DisplayColor cabinet (0.09f, 0.10f, 0.12f);
+        const DisplayColor blade (0.15f, 0.17f, 0.20f);
+        const meters_t hw = 0.42f * u::m;
+        const meters_t hd = 0.44f * u::m;
+        const meters_t top_y = floor_y + 2.28f * u::m;
+
+        dl.material (0.45f, 0.40f, 0.12f);
+        emit_box (dl, cx - hw, floor_y, cz - hd, cx + hw, top_y, cz + hd,
+                  cabinet);
+
+        // Front 2U/4U server blades + unlit glowing LED activity rows!
+        for (int row = 0; row < 10; ++row) {
+          const meters_t ry0 =
+            floor_y + 0.18f * u::m + static_cast<float> (row) * 0.20f * u::m;
+          const meters_t ry1 = ry0 + 0.15f * u::m;
+          dl.material (0.40f, 0.42f, 0.08f);
+          emit_box (dl,
+                    cx - hw + 0.05f * u::m,
+                    ry0,
+                    cz + hd,
+                    cx + hw - 0.05f * u::m,
+                    ry1,
+                    cz + hd + 0.025f * u::m,
+                    blade);
+          dl.lit (false);
+          for (int k = 0; k < 5; ++k) {
+            const meters_t lx =
+              cx - hw + 0.11f * u::m + static_cast<float> (k) * 0.135f * u::m;
+            const int state = (row * 7 + k * 3 + seed) % 6;
+            const DisplayColor col =
+              state == 0   ? DisplayColor (0.20f, 0.96f, 1.00f)
+              : state == 1 ? DisplayColor (0.26f, 1.00f, 0.50f)
+              : state == 2 ? DisplayColor (1.00f, 0.72f, 0.18f)
+              : state == 3 ? DisplayColor (0.34f, 0.82f, 1.00f)
+                           : DisplayColor (0.18f, 0.92f, 0.44f);
+            emit_box (dl,
+                      lx,
+                      ry0 + 0.055f * u::m,
+                      cz + hd + 0.025f * u::m,
+                      lx + 0.075f * u::m,
+                      ry0 + 0.095f * u::m,
+                      cz + hd + 0.036f * u::m,
+                      col);
+          }
+          dl.lit (true);
+        }
+      }
+
+      // Giant wall-mounted Mission Control & Code Dashboard screen mounted on
+      // the back wall of the Programming House facing +Z.
+      void emit_wall_dashboard (render::DrawList& dl,
+                                meters_t floor_y,
+                                meters_t back_z) {
+        const DisplayColor bezel (0.08f, 0.09f, 0.11f);
+        const meters_t hw = 4.15f * u::m;
+        const meters_t y0 = floor_y + 1.18f * u::m;
+        const meters_t y1 = floor_y + 2.82f * u::m;
+        const meters_t bz = back_z + 0.06f * u::m;
+
+        dl.material (0.45f, 0.35f, 0.14f);
+        emit_box (dl, -hw, y0, back_z, hw, y1, bz, bezel);
+
+        // Three huge unlit luminous sub-panels: Code | Orbital Radar | Systems.
+        dl.lit (false);
+        const meters_t sz = bz + 0.010f * u::m;
+        const meters_t sf = bz + 0.018f * u::m;
+        const meters_t py0 = y0 + 0.08f * u::m;
+        const meters_t py1 = y1 - 0.08f * u::m;
+        dl.begin (render::Prim::Quads);
+        emit_normal (dl, axis_z);
+        // Dark-navy luminous canvas.
+        dl.color (DisplayColor (0.05f, 0.11f, 0.20f));
+        emit_vertex (dl, -hw + 0.08f * u::m, py0, sz);
+        emit_vertex (dl, hw - 0.08f * u::m, py0, sz);
+        emit_vertex (dl, hw - 0.08f * u::m, py1, sz);
+        emit_vertex (dl, -hw + 0.08f * u::m, py1, sz);
+        // Top banner bar.
+        dl.color (DisplayColor (0.20f, 0.84f, 1.00f));
+        emit_vertex (dl, -hw + 0.10f * u::m, py1 - 0.13f * u::m, sf);
+        emit_vertex (dl, hw - 0.10f * u::m, py1 - 0.13f * u::m, sf);
+        emit_vertex (dl, hw - 0.10f * u::m, py1 - 0.02f * u::m, sf);
+        emit_vertex (dl, -hw + 0.10f * u::m, py1 - 0.02f * u::m, sf);
+
+        // Left pane (-3.90 .. -1.45 m): glowing code columns.
+        for (int row = 0; row < 8; ++row) {
+          const meters_t ly1 =
+            py1 - 0.24f * u::m - static_cast<float> (row) * 0.155f * u::m;
+          const meters_t ly0 = ly1 - 0.085f * u::m;
+          const meters_t indent =
+            (row % 3 == 0 ? 0.0f : (row % 3 == 1 ? 0.24f : 0.42f)) * u::m;
+          const meters_t span =
+            (0.95f + 0.28f * static_cast<float> ((row * 3 + 1) % 4)) * u::m;
+          const DisplayColor c =
+            row % 3 == 0   ? DisplayColor (0.32f, 0.94f, 1.00f)
+            : row % 3 == 1 ? DisplayColor (0.38f, 1.00f, 0.56f)
+                           : DisplayColor (1.00f, 0.78f, 0.30f);
+          dl.color (c);
+          emit_vertex (dl, -3.90f * u::m + indent, ly0, sf);
+          emit_vertex (dl, -3.90f * u::m + indent + span, ly0, sf);
+          emit_vertex (dl, -3.90f * u::m + indent + span, ly1, sf);
+          emit_vertex (dl, -3.90f * u::m + indent, ly1, sf);
+        }
+
+        // Center pane (-1.15 .. +1.15 m): glowing radar scope & Earth-Moon arc.
+        const meters_t r_cy = 0.5f * (py0 + py1 - 0.14f * u::m);
+        dl.color (DisplayColor (0.14f, 0.72f, 0.56f));
+        // Crosshairs.
+        emit_vertex (dl, -1.05f * u::m, r_cy - 0.018f * u::m, sf);
+        emit_vertex (dl, 1.05f * u::m, r_cy - 0.018f * u::m, sf);
+        emit_vertex (dl, 1.05f * u::m, r_cy + 0.018f * u::m, sf);
+        emit_vertex (dl, -1.05f * u::m, r_cy + 0.018f * u::m, sf);
+        emit_vertex (dl, -0.018f * u::m, py0 + 0.08f * u::m, sf);
+        emit_vertex (dl, 0.018f * u::m, py0 + 0.08f * u::m, sf);
+        emit_vertex (dl, 0.018f * u::m, py1 - 0.22f * u::m, sf);
+        emit_vertex (dl, -0.018f * u::m, py1 - 0.22f * u::m, sf);
+        // Glowing green radar sweep ring segments + orange orbital blips.
+        constexpr int segs = 20;
+        for (int s = 0; s < segs; ++s) {
+          const radians_t a0 = tau * (static_cast<float> (s) / segs);
+          const radians_t a1 = tau * (static_cast<float> (s + 1) / segs);
+          for (const meters_t rad : { 0.30f * u::m, 0.56f * u::m }) {
+            const meters_t ri = rad - 0.025f * u::m;
+            dl.color (rad > 0.45f * u::m ? DisplayColor (0.24f, 1.00f, 0.64f)
+                                         : DisplayColor (0.20f, 0.86f, 1.00f));
+            emit_vertex (
+              dl, ri * libm::cos (a0), r_cy + ri * libm::sin (a0), sf);
+            emit_vertex (
+              dl, rad * libm::cos (a0), r_cy + rad * libm::sin (a0), sf);
+            emit_vertex (
+              dl, rad * libm::cos (a1), r_cy + rad * libm::sin (a1), sf);
+            emit_vertex (
+              dl, ri * libm::cos (a1), r_cy + ri * libm::sin (a1), sf);
+          }
+        }
+        // Bright telemetry target pips.
+        for (const auto& [px, py, col] :
+             std::array<std::tuple<meters_t, meters_t, DisplayColor>, 3> {
+               std::make_tuple (
+                 -0.42f * u::m, r_cy + 0.22f * u::m,
+                 DisplayColor (1.0f, 0.78f, 0.22f)),
+               std::make_tuple (
+                 0.36f * u::m, r_cy + 0.30f * u::m,
+                 DisplayColor (1.0f, 0.34f, 0.28f)),
+               std::make_tuple (
+                 0.22f * u::m, r_cy - 0.24f * u::m,
+                 DisplayColor (0.34f, 1.0f, 0.90f)),
+             }) {
+          dl.color (col);
+          emit_vertex (dl, px - 0.06f * u::m, py - 0.06f * u::m, sf);
+          emit_vertex (dl, px + 0.06f * u::m, py - 0.06f * u::m, sf);
+          emit_vertex (dl, px + 0.06f * u::m, py + 0.06f * u::m, sf);
+          emit_vertex (dl, px - 0.06f * u::m, py + 0.06f * u::m, sf);
+        }
+
+        // Right pane (+1.45 .. +3.90 m): 3-radar live signal bars!
+        for (int b = 0; b < 7; ++b) {
+          const meters_t bx0 =
+            1.55f * u::m + static_cast<float> (b) * 0.33f * u::m;
+          const meters_t bx1 = bx0 + 0.22f * u::m;
+          const meters_t bh =
+            (0.32f + 0.14f * static_cast<float> ((b * 5 + 2) % 6)) * u::m;
+          const DisplayColor c =
+            b < 2   ? DisplayColor (0.24f, 0.92f, 1.00f)
+            : b < 5 ? DisplayColor (0.32f, 1.00f, 0.56f)
+                    : DisplayColor (1.00f, 0.68f, 0.22f);
+          dl.color (c);
+          emit_vertex (dl, bx0, py0 + 0.12f * u::m, sf);
+          emit_vertex (dl, bx1, py0 + 0.12f * u::m, sf);
+          emit_vertex (dl, bx1, py0 + 0.12f * u::m + bh, sf);
+          emit_vertex (dl, bx0, py0 + 0.12f * u::m + bh, sf);
+        }
+        dl.end ();
+        dl.lit (true);
+      }
+
+      // Galvanized-steel 4-leg lattice tower pedestal mounted on the
+      // Programming House roof deck to hold each of the 3 rotating radars.
+      void emit_radar_tower_pedestal (render::DrawList& dl,
+                                      meters_t cx,
+                                      meters_t roof_y,
+                                      meters_t cz,
+                                      meters_t tower_h,
+                                      meters_t base_half,
+                                      meters_t top_half) {
+        const DisplayColor plinth (0.28f, 0.30f, 0.33f);
+        const DisplayColor galv (0.64f, 0.68f, 0.72f);
+        const DisplayColor hub_dark (0.20f, 0.23f, 0.27f);
+        const DisplayColor stripe_orange (0.90f, 0.36f, 0.10f);
+
+        // Bolted base plinth on the roof deck.
+        dl.material (0.48f, 0.46f, 0.10f);
+        emit_box (dl,
+                  cx - base_half - 0.18f * u::m,
+                  roof_y,
+                  cz - base_half - 0.18f * u::m,
+                  cx + base_half + 0.18f * u::m,
+                  roof_y + 0.20f * u::m,
+                  cz + base_half + 0.18f * u::m,
+                  plinth);
+
+        const meters_t y0 = roof_y + 0.20f * u::m;
+        const meters_t y1 = roof_y + tower_h;
+        const auto corner = [&] (meters_t y, meters_t half, int sx, int sz) {
+          return displacement (cx + static_cast<float> (sx) * half,
+                               y,
+                               cz + static_cast<float> (sz) * half);
+        };
+        const std::array<std::pair<int, int>, 4> signs { {
+          { -1, -1 },
+          { 1, -1 },
+          { 1, 1 },
+          { -1, 1 },
+        } };
+        dl.material (0.68f, 0.36f, 0.14f);
+        for (const auto& [sx, sz] : signs)
+          emit_beam (dl,
+                     corner (y0, base_half, sx, sz),
+                     corner (y1, top_half, sx, sz),
+                     0.055f * u::m,
+                     galv);
+
+        // Horizontal collars + X-bracing on 2 stacked lattice bays.
+        constexpr int bays = 2;
+        for (int b = 0; b < bays; ++b) {
+          const proportion_t f0 =
+            (static_cast<float> (b) / static_cast<float> (bays)) *
+            proportion[one];
+          const proportion_t f1 =
+            (static_cast<float> (b + 1) / static_cast<float> (bays)) *
+            proportion[one];
+          const meters_t by0 = y0 + (y1 - y0) * f0.numerical_value_in (one);
+          const meters_t by1 = y0 + (y1 - y0) * f1.numerical_value_in (one);
+          const meters_t h0 =
+            base_half + (top_half - base_half) * f0.numerical_value_in (one);
+          const meters_t h1 =
+            base_half + (top_half - base_half) * f1.numerical_value_in (one);
+          for (std::size_t s = 0; s < 4; ++s) {
+            const auto [sx0, sz0] = signs[s];
+            const auto [sx1, sz1] = signs[(s + 1) % 4];
+            emit_beam (dl,
+                       corner (by1, h1, sx0, sz0),
+                       corner (by1, h1, sx1, sz1),
+                       0.036f * u::m,
+                       galv);
+            emit_beam (dl,
+                       corner (by0, h0, sx0, sz0),
+                       corner (by1, h1, sx1, sz1),
+                       0.028f * u::m,
+                       galv);
+            emit_beam (dl,
+                       corner (by0, h0, sx1, sz1),
+                       corner (by1, h1, sx0, sz0),
+                       0.028f * u::m,
+                       galv);
+          }
+        }
+
+        // Top equipment platform + rotary azimuth drive drum.
+        emit_box (dl,
+                  cx - top_half - 0.16f * u::m,
+                  y1,
+                  cz - top_half - 0.16f * u::m,
+                  cx + top_half + 0.16f * u::m,
+                  y1 + 0.14f * u::m,
+                  cz + top_half + 0.16f * u::m,
+                  hub_dark);
+        emit_cyl_y (dl,
+                    cx,
+                    cz,
+                    y1 + 0.14f * u::m,
+                    y1 + 0.44f * u::m,
+                    top_half * 0.68f,
+                    top_half * 0.62f,
+                    12,
+                    hub_dark);
+        emit_cyl_y (dl,
+                    cx,
+                    cz,
+                    y1 + 0.36f * u::m,
+                    y1 + 0.44f * u::m,
+                    top_half * 0.65f,
+                    top_half * 0.64f,
+                    12,
+                    stripe_orange);
+      }
+
       // Compact 5-bay Nordic trailhead garage built on a dead-level concrete
-      // foundation & front apron over its graded earthwork terrace, with Falu-
-      // red board walls, recessed windows, timber/steel front bay piers,
-      // folded-slate pitched roof, and solid wall/pier/lintel/roof colliders.
+      // foundation & front apron over its graded earthwork terrace, topped with
+      // the walkable 2nd-story Programming House (16 multi-monitor coding &
+      // mission-control workstations, 4 tall server racks, giant wall display),
+      // an exterior timber-and-steel staircase & panoramic balcony, and 3
+      // rooftop radar pedestals (with animated radars drawn in draw_dynamic).
       void record_vehicle_garage (render::DrawList& dl,
                                   const VehicleGaragePlan& vg,
                                   const BuildingMaterials& materials,
@@ -590,13 +1345,21 @@ namespace moppe::game {
         const meters_t hw = vehicle_garage_half_width;
         const meters_t hd = vehicle_garage_half_depth;
         const meters_t wh = vehicle_garage_wall_height;
-        const meters_t ridge_y = vehicle_garage_ridge_height;
         const meters_t apron = vehicle_garage_apron_depth;
         const meters_t fl = vg.floor_height;
         const meters_t wt = 0.26f * u::m;
         const meters_t clear_h = 3.12f * u::m;
-        const meters_t over_x = 0.55f * u::m;
-        const meters_t over_z = 0.65f * u::m;
+
+        // 2nd-story Programming House dimensions.
+        const meters_t p_fl = programming_house_floor_y;
+        const meters_t p_roof = programming_house_roof_y;
+        const meters_t p_deck = programming_house_roof_deck_y;
+        const meters_t p_hw = programming_house_half_width;
+        const meters_t p_hd = programming_house_half_depth;
+        const meters_t bal_z = programming_house_balcony_front_z;
+        const meters_t stair_x0 = hw + 0.10f * u::m;
+        const meters_t stair_x1 = hw + 1.65f * u::m;
+        const meters_t apron_rx = hw + 1.85f * u::m;
 
         const DisplayColor plinth_stone (0.36f, 0.36f, 0.35f);
         const DisplayColor slab_col (0.52f, 0.52f, 0.50f);
@@ -608,6 +1371,12 @@ namespace moppe::game {
         const DisplayColor roof_slate (0.20f, 0.23f, 0.26f);
         const DisplayColor dark_steel (0.19f, 0.21f, 0.23f);
         const DisplayColor wood_dark (0.29f, 0.21f, 0.14f);
+        const DisplayColor loft_cladding (0.22f, 0.27f, 0.33f);
+        const DisplayColor loft_floor (0.58f, 0.45f, 0.30f);
+        const DisplayColor loft_wall_in (0.20f, 0.24f, 0.29f);
+        const DisplayColor loft_ceiling (0.72f, 0.62f, 0.48f);
+        const DisplayColor balcony_deck (0.46f, 0.35f, 0.24f);
+        const DisplayColor stair_tread (0.56f, 0.44f, 0.30f);
 
         const Mat4 frame = structure_frame (vg.at, vg.forward);
         const auto land = [&] (meters_t x, meters_t z) {
@@ -621,7 +1390,7 @@ namespace moppe::game {
 
         // 1. Deep concrete foundation plinth + gravel perimeter fill skirt.
         gravel_edge (dl,
-                     hw + 0.55f * u::m,
+                     apron_rx + 0.15f * u::m,
                      -hd - 0.35f * u::m,
                      hd + apron + 0.85f * u::m,
                      flat_deck,
@@ -632,14 +1401,15 @@ namespace moppe::game {
                       -hw - 0.45f * u::m,
                       -1.5f * u::m,
                       -hd - 0.30f * u::m,
-                      hw + 0.45f * u::m,
+                      apron_rx,
                       fl - 0.03f * u::m,
                       hd + apron,
                       plinth_stone,
                       materials.aggregate.get (),
                       0.035f * u::m);
 
-        // 2. Dead-level concrete floor slab + front apron with flush bay lines.
+        // 2. Dead-level concrete floor slab + front apron with flush bay lines
+        // (extended on +X to support the exterior staircase landing).
         std::vector<meters_t> cuts { -hw - 0.40f * u::m };
         for (std::size_t col = 1; col < VehicleGaragePlan::bay_count; ++col) {
           const meters_t bx =
@@ -647,7 +1417,7 @@ namespace moppe::game {
           cuts.push_back (bx - 0.06f * u::m);
           cuts.push_back (bx + 0.06f * u::m);
         }
-        cuts.push_back (hw + 0.40f * u::m);
+        cuts.push_back (apron_rx);
         const render::Texture* slab_tex =
           concrete ? concrete : materials.aggregate.get ();
         dl.material (0.0f, 0.85f, 0.0f);
@@ -680,11 +1450,12 @@ namespace moppe::game {
             displacement (
               -hw - 0.40f * u::m, -0.04f * u::m, hd + apron + 0.85f * u::m),
             displacement (
-              hw + 0.40f * u::m, -0.04f * u::m, hd + apron + 0.85f * u::m),
-            displacement (hw + 0.40f * u::m, fl, hd + apron) });
+              apron_rx, -0.04f * u::m, hd + apron + 0.85f * u::m),
+            displacement (apron_rx, fl, hd + apron) });
         dl.set_texture (nullptr);
 
-        // 3. Falu-red back wall & light interior lining + rear windows.
+        // 3. Falu-red ground-floor back wall & light interior lining + rear
+        // windows.
         dl.material (0.0f, 0.78f, 0.0f);
         building_box (dl,
                       -hw,
@@ -734,8 +1505,7 @@ namespace moppe::game {
           dl.material (0.0f, 0.78f, 0.0f);
         }
 
-        // 4. Both Falu-red gable end walls (-hw, +hw) + triangular gables up to
-        // ridge (ridge runs along X!).
+        // 4. Both Falu-red ground-floor side walls (-hw, +hw).
         for (const int side : { -1, 1 }) {
           const meters_t x0 = side < 0 ? -hw : hw - wt;
           const meters_t x1 = side < 0 ? -hw + wt : hw;
@@ -763,21 +1533,9 @@ namespace moppe::game {
                         nullptr,
                         m0,
                         0.6f * u::m);
-          // Triangular gable end (spanning -hd .. +hd along Z at x = side*hw).
-          dl.color (falu_red);
-          dl.set_texture (materials.boards.get (), true);
-          for (const meters_t gx : { x0, x1 }) {
-            const direction_t gn = (gx == x1 ? 1.0f : -1.0f) * axis_x;
-            building_face<3> (dl,
-                              { displacement (gx, wh, -hd),
-                                displacement (gx, wh, hd),
-                                displacement (gx, ridge_y, m0) },
-                              gn);
-          }
-          dl.set_texture (nullptr);
         }
 
-        // 5. White vertical corner trim boards on all 4 corners.
+        // 5. White vertical corner trim boards on all 4 ground-floor corners.
         for (const meters_t cx : { -hw - 0.04f * u::m, hw - 0.16f * u::m })
           for (const meters_t cz : { -hd - 0.04f * u::m, hd - 0.16f * u::m })
             building_box (dl,
@@ -797,7 +1555,6 @@ namespace moppe::game {
           const meters_t px =
             -hw + static_cast<float> (col) * vehicle_garage_bay_width;
           if (col > 0 && col < VehicleGaragePlan::bay_count) {
-            // Concrete post shoe protecting timber pier from bumpers.
             dl.material (0.0f, 0.90f, 0.0f);
             building_box (dl,
                           px - 0.20f * u::m,
@@ -858,67 +1615,775 @@ namespace moppe::game {
                       nullptr,
                       0.016f * u::m);
 
-        // 7. Folded standing-seam slate pitched roof (ridge along X, eaves at
-        // z = ±(hd + over_z)), rotated cleanly into place.
-        dl.material (0.32f, 0.44f, 0.12f);
-        dl.push ();
-        dl.rotate (90.0f * u::deg, Vec3 (0.0f, 1.0f, 0.0f));
-        emit_gable_roof (dl,
-                         hd + over_z,
-                         -hw - over_x,
-                         hw + over_x,
-                         wh - 0.20f * u::m,
-                         ridge_y,
-                         0.18f * u::m,
-                         roof_slate,
-                         trim_white,
-                         materials.folded_sheet.get ());
-        dl.pop ();
+        // =====================================================================
+        // 7. SECOND-STORY PROGRAMMING HOUSE ABOVE THE GARAGE!
+        // =====================================================================
+        // 7a. Solid structural floor deck (wh .. p_fl) + overhanging panoramic
+        // front balcony (hd .. bal_z) + top stair landing on +X.
+        dl.material (0.50f, 0.44f, 0.10f);
+        building_box (dl,
+                      -hw - 0.12f * u::m,
+                      wh,
+                      -hd - 0.15f * u::m,
+                      hw + 0.12f * u::m,
+                      p_fl - 0.06f * u::m,
+                      bal_z + 0.06f * u::m,
+                      dark_steel,
+                      nullptr,
+                      0.02f * u::m);
+        // Interior warm oak loft floor (-p_hw .. +p_hw, -p_hd .. +p_hd).
+        dl.material (0.0f, 0.64f, 0.06f);
+        building_box (dl,
+                      -p_hw,
+                      p_fl - 0.06f * u::m,
+                      -p_hd,
+                      p_hw,
+                      p_fl,
+                      p_hd,
+                      loft_floor,
+                      materials.boards.get (),
+                      m0,
+                      0.55f * u::m);
+        // Exterior timber balcony decking + top stair landing.
+        dl.material (0.0f, 0.76f, 0.0f);
+        building_box (dl,
+                      -hw - 0.06f * u::m,
+                      p_fl - 0.06f * u::m,
+                      p_hd,
+                      stair_x1 + 0.04f * u::m,
+                      p_fl,
+                      bal_z,
+                      balcony_deck,
+                      materials.boards.get (),
+                      0.014f * u::m);
+        // Steel knee-braces supporting the overhanging front balcony at each
+        // bay pier.
+        dl.material (0.56f, 0.40f, 0.10f);
+        for (std::size_t col = 0; col <= VehicleGaragePlan::bay_count; ++col) {
+          const meters_t px =
+            -hw + static_cast<float> (col) * vehicle_garage_bay_width;
+          emit_beam (dl,
+                     displacement (px, clear_h + 0.10f * u::m, hd + 0.04f * u::m),
+                     displacement (px, wh + 0.04f * u::m, bal_z - 0.14f * u::m),
+                     0.055f * u::m,
+                     dark_steel);
+        }
+        // Steel support posts beneath the top stair landing.
+        for (const meters_t post_z : { p_hd + 0.12f * u::m, bal_z - 0.08f * u::m })
+          emit_box (dl,
+                    stair_x1 - 0.12f * u::m,
+                    fl,
+                    post_z - 0.06f * u::m,
+                    stair_x1,
+                    wh + 0.06f * u::m,
+                    post_z + 0.06f * u::m,
+                    dark_steel);
+        emit_box (dl,
+                  hw,
+                  wh,
+                  p_hd,
+                  stair_x1 + 0.06f * u::m,
+                  p_fl - 0.06f * u::m,
+                  bal_z + 0.06f * u::m,
+                  dark_steel);
 
-        // Front & rear eaves gutters.
-        dl.material (0.52f, 0.50f, 0.08f);
-        for (const int side : { -1, 1 }) {
-          const meters_t gz = static_cast<float> (side) * (hd + over_z);
+        // 7b. Balcony safety railings (front edge -hw..hw, left edge, and back
+        // of top stair landing), leaving the top of stairs open!
+        const meters_t rail_top = p_fl + 1.04f * u::m;
+        const meters_t rail_mid = p_fl + 0.56f * u::m;
+        dl.material (0.56f, 0.38f, 0.12f);
+        // Front handrail + mid rail across -hw .. +hw.
+        emit_box (dl,
+                  -hw - 0.04f * u::m,
+                  rail_top - 0.05f * u::m,
+                  bal_z - 0.06f * u::m,
+                  hw + 0.02f * u::m,
+                  rail_top,
+                  bal_z,
+                  dark_steel);
+        emit_box (dl,
+                  -hw - 0.04f * u::m,
+                  rail_mid - 0.025f * u::m,
+                  bal_z - 0.05f * u::m,
+                  hw + 0.02f * u::m,
+                  rail_mid + 0.025f * u::m,
+                  bal_z - 0.01f * u::m,
+                  dark_steel);
+        for (int i = 0; i <= 12; ++i) {
+          const meters_t rx =
+            -hw + static_cast<float> (i) * (2.0f * hw / 12.0f);
+          emit_box (dl,
+                    rx - 0.028f * u::m,
+                    p_fl,
+                    bal_z - 0.055f * u::m,
+                    rx + 0.028f * u::m,
+                    rail_top,
+                    bal_z - 0.005f * u::m,
+                    dark_steel);
+        }
+        // Left balcony end rail (-hw, p_hd .. bal_z).
+        emit_box (dl,
+                  -hw - 0.04f * u::m,
+                  rail_top - 0.05f * u::m,
+                  p_hd,
+                  -hw + 0.02f * u::m,
+                  rail_top,
+                  bal_z,
+                  dark_steel);
+        emit_box (dl,
+                  -hw - 0.04f * u::m,
+                  rail_mid - 0.025f * u::m,
+                  p_hd,
+                  -hw + 0.02f * u::m,
+                  rail_mid + 0.025f * u::m,
+                  bal_z,
+                  dark_steel);
+        // Back & outer rail of the top stair landing.
+        emit_box (dl,
+                  hw,
+                  rail_top - 0.05f * u::m,
+                  p_hd,
+                  stair_x1 + 0.04f * u::m,
+                  rail_top,
+                  p_hd + 0.06f * u::m,
+                  dark_steel);
+        emit_box (dl,
+                  stair_x1 - 0.02f * u::m,
+                  rail_top - 0.05f * u::m,
+                  p_hd,
+                  stair_x1 + 0.04f * u::m,
+                  rail_top,
+                  bal_z,
+                  dark_steel);
+        emit_box (dl,
+                  stair_x1 - 0.02f * u::m,
+                  p_fl,
+                  p_hd,
+                  stair_x1 + 0.04f * u::m,
+                  rail_top,
+                  p_hd + 0.06f * u::m,
+                  dark_steel);
+
+        // 7c. Walkable exterior timber-and-steel staircase along the right side
+        // (climbing from front apron z = +10.15 m up to balcony z = +5.95 m!).
+        constexpr int stair_steps = 15;
+        const meters_t stair_z_start = bal_z + 4.20f * u::m; // +10.15 m
+        const meters_t stair_run = 0.28f * u::m;
+        const meters_t stair_rise =
+          (p_fl - fl) / static_cast<float> (stair_steps);
+        // Twin angled steel stringers + outer handrail!
+        dl.material (0.58f, 0.38f, 0.10f);
+        for (const meters_t sx : { stair_x0 + 0.05f * u::m,
+                                   stair_x1 - 0.05f * u::m }) {
+          emit_beam (dl,
+                     displacement (sx, fl + 0.06f * u::m, stair_z_start),
+                     displacement (sx, p_fl - 0.10f * u::m, bal_z),
+                     0.075f * u::m,
+                     dark_steel);
+          emit_beam (dl,
+                     displacement (sx, fl + 1.04f * u::m, stair_z_start),
+                     displacement (sx, rail_top, bal_z),
+                     0.032f * u::m,
+                     dark_steel);
+        }
+        // Vertical stair railing posts.
+        for (int p = 0; p <= 5; ++p) {
+          const proportion_t frac =
+            (static_cast<float> (p) / 5.0f) * proportion[one];
+          const meters_t pz =
+            stair_z_start - 4.20f * u::m * frac.numerical_value_in (one);
+          const meters_t py =
+            fl + (p_fl - fl) * frac.numerical_value_in (one);
+          for (const meters_t sx : { stair_x0 + 0.05f * u::m,
+                                     stair_x1 - 0.05f * u::m })
+            emit_box (dl,
+                      sx - 0.025f * u::m,
+                      py,
+                      pz - 0.025f * u::m,
+                      sx + 0.025f * u::m,
+                      py + 1.04f * u::m,
+                      pz + 0.025f * u::m,
+                      dark_steel);
+        }
+        // Individual oak stair treads + walkable Box3D step colliders!
+        dl.material (0.0f, 0.72f, 0.0f);
+        for (int s = 0; s < stair_steps; ++s) {
+          const meters_t ty = fl + static_cast<float> (s + 1) * stair_rise;
+          const meters_t tz1 = stair_z_start - static_cast<float> (s) * stair_run;
+          const meters_t tz0 = tz1 - stair_run - 0.04f * u::m;
           building_box (dl,
-                        -hw - over_x,
-                        wh - 0.28f * u::m,
-                        gz - 0.08f * u::m,
-                        hw + over_x,
-                        wh - 0.16f * u::m,
-                        gz + 0.08f * u::m,
-                        dark_steel,
-                        nullptr,
-                        0.03f * u::m);
+                        stair_x0,
+                        ty - 0.065f * u::m,
+                        tz0,
+                        stair_x1,
+                        ty,
+                        tz1,
+                        stair_tread,
+                        materials.boards.get (),
+                        0.008f * u::m);
+          add_local_box (frame,
+                         stair_x0 - 0.02f * u::m,
+                         std::max (fl, ty - stair_rise - 0.04f * u::m),
+                         tz0,
+                         stair_x1 + 0.02f * u::m,
+                         ty,
+                         tz1,
+                         true,
+                         box_colliders);
         }
 
-        // 8. Solid Box3D colliders: dead-level floor + apron, back & side
-        // walls, bay piers, front header lintel, and both pitched roof slopes!
+        // 7d. Programming House walls: dark Nordic blue-slate timber cladding
+        // outside, modern studio charcoal inside, huge panoramic front windows
+        // (-10.2..+6.4 m, y = p_fl + 0.44 .. p_roof - 0.24 m), wide open
+        // balcony doorway (+7.0..+9.2 m), and side/rear picture windows!
+        const meters_t win_sill = p_fl + 0.44f * u::m;
+        const meters_t win_head = p_roof - 0.24f * u::m;
+        const meters_t door_x0 = 7.00f * u::m;
+        const meters_t door_x1 = 9.20f * u::m;
+        const meters_t door_head = p_fl + 2.34f * u::m;
+
+        // Back wall (-p_hw .. +p_hw at z = -p_hd).
+        dl.material (0.0f, 0.72f, 0.04f);
+        building_box (dl,
+                      -p_hw,
+                      p_fl,
+                      -p_hd,
+                      p_hw,
+                      p_roof,
+                      -p_hd + wt,
+                      loft_cladding,
+                      materials.boards.get (),
+                      m0,
+                      0.45f * u::m);
+        building_box (dl,
+                      -p_hw + wt,
+                      p_fl,
+                      -p_hd + wt,
+                      p_hw - wt,
+                      p_roof - 0.06f * u::m,
+                      -p_hd + wt + 0.04f * u::m,
+                      loft_wall_in,
+                      nullptr,
+                      m0,
+                      0.6f * u::m);
+
+        // Left & right side walls with wide side panoramic window openings!
+        for (const int side : { -1, 1 }) {
+          const meters_t x0 = side < 0 ? -p_hw : p_hw - wt;
+          const meters_t x1 = side < 0 ? -p_hw + wt : p_hw;
+          // Knee wall + header + front/rear piers around z = -2.2 .. +2.8 m.
+          building_box (dl,
+                        x0,
+                        p_fl,
+                        -p_hd,
+                        x1,
+                        p_roof,
+                        -2.20f * u::m,
+                        loft_cladding,
+                        materials.boards.get (),
+                        m0,
+                        0.45f * u::m);
+          building_box (dl,
+                        x0,
+                        p_fl,
+                        2.80f * u::m,
+                        x1,
+                        p_roof,
+                        p_hd,
+                        loft_cladding,
+                        materials.boards.get (),
+                        m0,
+                        0.45f * u::m);
+          building_box (dl,
+                        x0,
+                        p_fl,
+                        -2.20f * u::m,
+                        x1,
+                        win_sill,
+                        2.80f * u::m,
+                        loft_cladding,
+                        materials.boards.get (),
+                        m0,
+                        0.45f * u::m);
+          building_box (dl,
+                        x0,
+                        win_head,
+                        -2.20f * u::m,
+                        x1,
+                        p_roof,
+                        2.80f * u::m,
+                        loft_cladding,
+                        materials.boards.get (),
+                        m0,
+                        0.45f * u::m);
+          // Crisp dark-steel window mullions on the side window.
+          dl.material (0.55f, 0.36f, 0.14f);
+          for (const meters_t mz : { -2.20f * u::m, 0.30f * u::m, 2.80f * u::m })
+            emit_box (dl,
+                      x0 - 0.02f * u::m,
+                      win_sill,
+                      mz - 0.04f * u::m,
+                      x1 + 0.02f * u::m,
+                      win_head,
+                      mz + 0.04f * u::m,
+                      dark_steel);
+          dl.material (0.0f, 0.72f, 0.04f);
+        }
+
+        // Front wall (z = p_hd - wt .. p_hd):
+        // Huge panoramic window band x = -10.10 .. +6.40 m, door frame at
+        // x = +7.00 .. +9.20 m, solid corner piers & low knee wall!
+        building_box (dl,
+                      -p_hw,
+                      p_fl,
+                      p_hd - wt,
+                      -10.10f * u::m,
+                      p_roof,
+                      p_hd,
+                      loft_cladding,
+                      materials.boards.get (),
+                      m0,
+                      0.45f * u::m);
+        building_box (dl,
+                      -10.10f * u::m,
+                      p_fl,
+                      p_hd - wt,
+                      door_x0,
+                      win_sill,
+                      p_hd,
+                      loft_cladding,
+                      materials.boards.get (),
+                      m0,
+                      0.45f * u::m);
+        building_box (dl,
+                      -10.10f * u::m,
+                      win_head,
+                      p_hd - wt,
+                      p_hw,
+                      p_roof,
+                      p_hd,
+                      loft_cladding,
+                      materials.boards.get (),
+                      m0,
+                      0.45f * u::m);
+        building_box (dl,
+                      6.40f * u::m,
+                      p_fl,
+                      p_hd - wt,
+                      door_x0,
+                      p_roof,
+                      p_hd,
+                      loft_cladding,
+                      materials.boards.get (),
+                      m0,
+                      0.45f * u::m);
+        building_box (dl,
+                      door_x1,
+                      p_fl,
+                      p_hd - wt,
+                      p_hw,
+                      p_roof,
+                      p_hd,
+                      loft_cladding,
+                      materials.boards.get (),
+                      m0,
+                      0.45f * u::m);
+        // Header above open balcony doorway.
+        building_box (dl,
+                      door_x0,
+                      door_head,
+                      p_hd - wt,
+                      door_x1,
+                      p_roof,
+                      p_hd,
+                      loft_cladding,
+                      materials.boards.get (),
+                      m0,
+                      0.45f * u::m);
+        // White architectural corner trims & doorway surround.
+        dl.material (0.0f, 0.72f, 0.04f);
+        for (const meters_t cx : { -p_hw - 0.04f * u::m, p_hw - 0.14f * u::m })
+          for (const meters_t cz : { -p_hd - 0.04f * u::m, p_hd - 0.14f * u::m })
+            building_box (dl,
+                          cx,
+                          p_fl,
+                          cz,
+                          cx + 0.18f * u::m,
+                          p_roof + 0.02f * u::m,
+                          cz + 0.18f * u::m,
+                          trim_white,
+                          nullptr,
+                          0.012f * u::m);
+        // Crisp doorway frame + thin dark-steel panoramic window mullions.
+        dl.material (0.55f, 0.36f, 0.14f);
+        emit_box (dl,
+                  door_x0 - 0.06f * u::m,
+                  p_fl,
+                  p_hd - wt - 0.03f * u::m,
+                  door_x0 + 0.05f * u::m,
+                  door_head + 0.06f * u::m,
+                  p_hd + 0.03f * u::m,
+                  trim_white);
+        emit_box (dl,
+                  door_x1 - 0.05f * u::m,
+                  p_fl,
+                  p_hd - wt - 0.03f * u::m,
+                  door_x1 + 0.06f * u::m,
+                  door_head + 0.06f * u::m,
+                  p_hd + 0.03f * u::m,
+                  trim_white);
+        emit_box (dl,
+                  door_x0 - 0.06f * u::m,
+                  door_head - 0.04f * u::m,
+                  p_hd - wt - 0.03f * u::m,
+                  door_x1 + 0.06f * u::m,
+                  door_head + 0.06f * u::m,
+                  p_hd + 0.03f * u::m,
+                  trim_white);
+        for (const meters_t mx : { -10.10f * u::m,
+                                   -6.80f * u::m,
+                                   -3.50f * u::m,
+                                   -0.20f * u::m,
+                                   3.10f * u::m,
+                                   6.40f * u::m })
+          emit_box (dl,
+                    mx - 0.045f * u::m,
+                    win_sill,
+                    p_hd - wt + 0.02f * u::m,
+                    mx + 0.045f * u::m,
+                    win_head,
+                    p_hd + 0.02f * u::m,
+                    dark_steel);
+        emit_box (dl,
+                  -10.12f * u::m,
+                  win_sill - 0.03f * u::m,
+                  p_hd - wt,
+                  6.42f * u::m,
+                  win_sill + 0.04f * u::m,
+                  p_hd + 0.05f * u::m,
+                  dark_steel);
+        emit_box (dl,
+                  -10.12f * u::m,
+                  win_head - 0.04f * u::m,
+                  p_hd - wt,
+                  6.42f * u::m,
+                  win_head + 0.03f * u::m,
+                  p_hd + 0.05f * u::m,
+                  dark_steel);
+
+        // Luminous neon-cyan sign strip above the Programming House balcony!
+        dl.lit (false);
+        emit_box (dl,
+                  -5.60f * u::m,
+                  p_roof + 0.05f * u::m,
+                  bal_z + 0.02f * u::m,
+                  5.60f * u::m,
+                  p_roof + 0.14f * u::m,
+                  bal_z + 0.08f * u::m,
+                  DisplayColor (0.26f, 0.92f, 1.00f));
+        dl.lit (true);
+
+        // 7e. Warm timber interior ceiling + overhanging flat slate roof deck +
+        // dark-steel parapet rim + rooftop cable trays connecting all 3 radars!
+        dl.material (0.0f, 0.72f, 0.0f);
+        building_box (dl,
+                      -p_hw + wt,
+                      p_roof - 0.06f * u::m,
+                      -p_hd + wt,
+                      p_hw - wt,
+                      p_roof,
+                      p_hd - wt,
+                      loft_ceiling,
+                      materials.boards.get (),
+                      m0,
+                      0.7f * u::m);
+        // Interior studio ceiling LED strip lights (unlit warm-white bars).
+        dl.lit (false);
+        for (const meters_t lz : { -2.10f * u::m, 0.60f * u::m, 3.00f * u::m })
+          for (const meters_t lx : { -6.5f * u::m, 0.0f * u::m, 6.5f * u::m })
+            emit_box (dl,
+                      lx - 1.65f * u::m,
+                      p_roof - 0.10f * u::m,
+                      lz - 0.07f * u::m,
+                      lx + 1.65f * u::m,
+                      p_roof - 0.06f * u::m,
+                      lz + 0.07f * u::m,
+                      DisplayColor (0.94f, 0.97f, 1.00f));
+        dl.lit (true);
+        // Overhanging flat roof deck covering loft + front balcony.
+        dl.material (0.34f, 0.44f, 0.12f);
+        building_box (dl,
+                      -hw - 0.05f * u::m,
+                      p_roof,
+                      -hd - 0.25f * u::m,
+                      hw + 0.05f * u::m,
+                      p_deck,
+                      bal_z + 0.05f * u::m,
+                      roof_slate,
+                      materials.folded_sheet.get (),
+                      0.02f * u::m);
+        // Crisp white architectural fascia band along the roof eaves.
+        dl.material (0.0f, 0.74f, 0.04f);
+        building_box (dl,
+                      -hw - 0.08f * u::m,
+                      p_roof - 0.02f * u::m,
+                      bal_z + 0.03f * u::m,
+                      hw + 0.08f * u::m,
+                      p_deck + 0.04f * u::m,
+                      bal_z + 0.09f * u::m,
+                      trim_white,
+                      nullptr,
+                      0.01f * u::m);
+        // Rooftop steel parapet curbs + power/data cable trays between radars!
+        dl.material (0.52f, 0.42f, 0.10f);
+        const meters_t par_top = p_deck + 0.34f * u::m;
+        emit_box (dl,
+                  -hw,
+                  p_deck,
+                  -hd - 0.20f * u::m,
+                  hw,
+                  par_top,
+                  -hd - 0.04f * u::m,
+                  dark_steel);
+        emit_box (dl,
+                  -hw,
+                  p_deck,
+                  -hd - 0.20f * u::m,
+                  -hw + 0.16f * u::m,
+                  par_top,
+                  bal_z,
+                  dark_steel);
+        emit_box (dl,
+                  hw - 0.16f * u::m,
+                  p_deck,
+                  -hd - 0.20f * u::m,
+                  hw,
+                  par_top,
+                  bal_z,
+                  dark_steel);
+        // Rooftop armored cable conduit linking all 3 radar towers.
+        emit_box (dl,
+                  programming_house_radar_x[0],
+                  p_deck,
+                  programming_house_radar_z - 0.18f * u::m,
+                  programming_house_radar_x[2],
+                  p_deck + 0.12f * u::m,
+                  programming_house_radar_z + 0.18f * u::m,
+                  DisplayColor (0.34f, 0.37f, 0.40f));
+
+        // 7f. THREE ROOFTOP RADAR LATTICE PEDESTALS (left, center, right)!
+        emit_radar_tower_pedestal (dl,
+                                   programming_house_radar_x[0],
+                                   p_deck,
+                                   programming_house_radar_z,
+                                   1.75f * u::m,
+                                   0.66f * u::m,
+                                   0.42f * u::m);
+        emit_radar_tower_pedestal (dl,
+                                   programming_house_radar_x[1],
+                                   p_deck,
+                                   programming_house_radar_z,
+                                   2.35f * u::m,
+                                   0.92f * u::m,
+                                   0.58f * u::m);
+        emit_radar_tower_pedestal (dl,
+                                   programming_house_radar_x[2],
+                                   p_deck,
+                                   programming_house_radar_z,
+                                   1.85f * u::m,
+                                   0.70f * u::m,
+                                   0.45f * u::m);
+
+        // =====================================================================
+        // 8. MUCH COMPUTERS INSIDE THE PROGRAMMING HOUSE!
+        // 16 multi-monitor workstations (52 screens) + 4 tall 42U server racks
+        // + giant 8.3 m Mission Control & Code Wall Dashboard + 3 ceiling-hung
+        // telemetry monitors!
+        // =====================================================================
+        // 8a. Zone A — Front Panoramic Window Coding Row (6 workstations):
+        // Left & right angled corner triple-monitor pods + 4 front-window
+        // dual-monitor + laptop desks.
+        emit_computer_workstation (dl,
+                                   -8.95f * u::m,
+                                   p_fl,
+                                   2.80f * u::m,
+                                   68.0f * u::deg,
+                                   3,
+                                   false,
+                                   true,
+                                   0);
+        const std::array<meters_t, 4> front_xs {
+          -5.55f * u::m,
+          -2.85f * u::m,
+          -0.15f * u::m,
+          2.55f * u::m,
+        };
+        for (std::size_t i = 0; i < front_xs.size (); ++i)
+          emit_computer_workstation (dl,
+                                     front_xs[i],
+                                     p_fl,
+                                     3.48f * u::m,
+                                     180.0f * u::deg,
+                                     2,
+                                     false,
+                                     true,
+                                     static_cast<int> (i + 1));
+        emit_computer_workstation (dl,
+                                   5.25f * u::m,
+                                   p_fl,
+                                   3.05f * u::m,
+                                   -58.0f * u::deg,
+                                   3,
+                                   false,
+                                   true,
+                                   5);
+
+        // 8b. Zone B — Center Back-to-Back Coding Island (6 triple-monitor
+        // workstations: 3 facing +Z right out the panoramic windows, 3 facing
+        // -Z toward the Mission Control console!).
+        const std::array<meters_t, 3> island_xs {
+          -5.40f * u::m,
+          -1.60f * u::m,
+          2.20f * u::m,
+        };
+        for (std::size_t i = 0; i < island_xs.size (); ++i) {
+          emit_computer_workstation (dl,
+                                     island_xs[i],
+                                     p_fl,
+                                     0.95f * u::m,
+                                     0.0f * u::deg,
+                                     3,
+                                     false,
+                                     (i % 2 == 0),
+                                     static_cast<int> (6 + i));
+          emit_computer_workstation (dl,
+                                     island_xs[i],
+                                     p_fl,
+                                     0.05f * u::m,
+                                     180.0f * u::deg,
+                                     3,
+                                     false,
+                                     (i % 2 == 1),
+                                     static_cast<int> (9 + i));
+        }
+
+        // 8c. Zone C — Back Mission Control & Radar Telemetry Row (4 double-
+        // stacked 5-monitor workstations facing +Z straight out the glass!).
+        const std::array<meters_t, 4> back_xs {
+          -5.25f * u::m,
+          -1.85f * u::m,
+          1.55f * u::m,
+          4.95f * u::m,
+        };
+        for (std::size_t i = 0; i < back_xs.size (); ++i)
+          emit_computer_workstation (dl,
+                                     back_xs[i],
+                                     p_fl,
+                                     -3.05f * u::m,
+                                     0.0f * u::deg,
+                                     3,
+                                     true,
+                                     true,
+                                     static_cast<int> (12 + i));
+
+        // 8d. Zone D — 4 Tall 42U Server Rack Cabinets flanking the back wall.
+        for (std::size_t i = 0; i < 4; ++i) {
+          const std::array<meters_t, 4> rack_xs {
+            -9.65f * u::m,
+            -8.60f * u::m,
+            8.55f * u::m,
+            9.60f * u::m,
+          };
+          emit_server_rack (dl,
+                            rack_xs[i],
+                            p_fl,
+                            -3.65f * u::m,
+                            static_cast<int> (i * 5 + 1));
+        }
+
+        // 8e. Zone E — Giant 8.3 m Mission Control & Code Wall Dashboard +
+        // 3 ceiling-hung overhead radar/code monitors facing out the front!
+        emit_wall_dashboard (dl, p_fl, -p_hd + wt + 0.04f * u::m);
+        for (std::size_t i = 0; i < 3; ++i) {
+          const std::array<meters_t, 3> hang_xs {
+            -6.20f * u::m,
+            -1.40f * u::m,
+            3.40f * u::m,
+          };
+          dl.material (0.52f, 0.38f, 0.10f);
+          emit_cyl_y (dl,
+                      hang_xs[i],
+                      3.40f * u::m,
+                      p_roof - 0.62f * u::m,
+                      p_roof - 0.04f * u::m,
+                      0.022f * u::m,
+                      0.022f * u::m,
+                      6,
+                      dark_steel);
+          dl.push ();
+          dl.translate (Vec3 (meters_value (hang_xs[i]),
+                              meters_value (p_roof - 0.56f * u::m),
+                              3.40f));
+          dl.rotate (14.0f * u::deg, Vec3 (1.0f, 0.0f, 0.0f));
+          emit_monitor_panel (dl,
+                              1.45f * u::m,
+                              0.58f * u::m,
+                              static_cast<int> (i + 2),
+                              false,
+                              m0);
+          dl.pop ();
+        }
+
+        // 8f. Panoramic glass panes (front + both sides), drawn after interior
+        // desks and batched to the glass pass so glowing computers show crisply
+        // from outside!
+        window_glass (dl,
+                      { displacement (-10.10f * u::m, win_sill, p_hd - 0.06f * u::m),
+                        displacement (6.40f * u::m, win_sill, p_hd - 0.06f * u::m),
+                        displacement (6.40f * u::m, win_head, p_hd - 0.06f * u::m),
+                        displacement (-10.10f * u::m, win_head, p_hd - 0.06f * u::m) },
+                      axis_z);
+        for (const int side : { -1, 1 }) {
+          const meters_t gx = static_cast<float> (side) * (p_hw - 0.06f * u::m);
+          window_glass (dl,
+                        { displacement (gx, win_sill, -2.20f * u::m),
+                          displacement (gx, win_sill, 2.80f * u::m),
+                          displacement (gx, win_head, 2.80f * u::m),
+                          displacement (gx, win_head, -2.20f * u::m) },
+                        static_cast<float> (side) * axis_x);
+        }
+
+        // =====================================================================
+        // 9. Solid Box3D colliders: ground slab + widened apron, ground walls &
+        // piers, 2nd-floor Programming House deck + balcony + railings, loft
+        // walls (leaving the +7.0..+9.2 m doorway open), and flat roof deck!
+        // =====================================================================
         add_local_box (frame,
                        -hw - 0.45f * u::m,
                        fl - 0.40f * u::m,
                        -hd - 0.30f * u::m,
-                       hw + 0.45f * u::m,
+                       apron_rx,
                        fl,
                        hd + apron,
                        true,
                        box_colliders);
-        // Back wall.
+        // Ground-floor back wall.
         add_local_box (frame,
                        -hw,
                        fl,
                        -hd - 0.05f * u::m,
                        hw,
-                       wh + 0.10f * u::m,
+                       wh + 0.04f * u::m,
                        -hd + wt + 0.04f * u::m,
                        false,
                        box_colliders);
-        // Left & right side walls (up to eave + gable upper block).
+        // Ground-floor left & right side walls.
         add_local_box (frame,
                        -hw - 0.05f * u::m,
                        fl,
                        -hd,
                        -hw + wt + 0.04f * u::m,
-                       wh + 0.85f * u::m,
+                       wh + 0.04f * u::m,
                        hd,
                        false,
                        box_colliders);
@@ -927,11 +2392,11 @@ namespace moppe::game {
                        fl,
                        -hd,
                        hw + 0.05f * u::m,
-                       wh + 0.85f * u::m,
+                       wh + 0.04f * u::m,
                        hd,
                        false,
                        box_colliders);
-        // Interior bay piers along the front face.
+        // Ground-floor interior bay piers along the front face.
         for (std::size_t col = 1; col < VehicleGaragePlan::bay_count; ++col) {
           const meters_t px =
             -hw + static_cast<float> (col) * vehicle_garage_bay_width;
@@ -945,27 +2410,140 @@ namespace moppe::game {
                          false,
                          box_colliders);
         }
-        // Solid front header lintel above all 5 bays.
+        // Ground-floor front header lintel above all 5 bays.
         add_local_box (frame,
                        -hw,
                        clear_h,
                        hd - wt - 0.04f * u::m,
                        hw,
-                       wh + 0.08f * u::m,
+                       wh + 0.04f * u::m,
                        hd + 0.08f * u::m,
                        false,
                        box_colliders);
-        // Both pitched roof slabs (ridge along X).
-        add_pitched_roof_boxes (frame,
-                                -hw - over_x,
-                                hw + over_x,
-                                -hd - over_z,
-                                hd + over_z,
-                                wh - 0.20f * u::m,
-                                ridge_y,
-                                false,
-                                0.24f * u::m,
-                                box_colliders);
+        // Solid 2nd-floor slab + overhanging front balcony (seals all 5 garage
+        // bays from above and provides a walkable floor at y = p_fl!).
+        add_local_box (frame,
+                       -hw - 0.12f * u::m,
+                       wh,
+                       -hd - 0.15f * u::m,
+                       hw + 0.12f * u::m,
+                       p_fl,
+                       bal_z + 0.06f * u::m,
+                       true,
+                       box_colliders);
+        // Flush top stair landing beside the balcony.
+        add_local_box (frame,
+                       hw,
+                       wh,
+                       p_hd,
+                       stair_x1 + 0.04f * u::m,
+                       p_fl,
+                       bal_z + 0.06f * u::m,
+                       true,
+                       box_colliders);
+        // Balcony & landing safety rail colliders (front, left, back landing).
+        add_local_box (frame,
+                       -hw - 0.06f * u::m,
+                       p_fl,
+                       bal_z - 0.08f * u::m,
+                       hw + 0.04f * u::m,
+                       rail_top,
+                       bal_z + 0.06f * u::m,
+                       false,
+                       box_colliders);
+        add_local_box (frame,
+                       -hw - 0.08f * u::m,
+                       p_fl,
+                       p_hd,
+                       -hw + 0.04f * u::m,
+                       rail_top,
+                       bal_z + 0.06f * u::m,
+                       false,
+                       box_colliders);
+        add_local_box (frame,
+                       hw,
+                       p_fl,
+                       p_hd - 0.04f * u::m,
+                       stair_x1 + 0.06f * u::m,
+                       rail_top,
+                       p_hd + 0.08f * u::m,
+                       false,
+                       box_colliders);
+        add_local_box (frame,
+                       stair_x1 - 0.04f * u::m,
+                       p_fl,
+                       p_hd,
+                       stair_x1 + 0.08f * u::m,
+                       rail_top,
+                       bal_z + 0.06f * u::m,
+                       false,
+                       box_colliders);
+        // Programming House walls (back, left, right, and front split around
+        // the open 2.2 m balcony doorway at x = +7.0 .. +9.2 m).
+        add_local_box (frame,
+                       -p_hw,
+                       p_fl,
+                       -p_hd - 0.04f * u::m,
+                       p_hw,
+                       p_roof,
+                       -p_hd + wt + 0.04f * u::m,
+                       false,
+                       box_colliders);
+        add_local_box (frame,
+                       -p_hw - 0.04f * u::m,
+                       p_fl,
+                       -p_hd,
+                       -p_hw + wt + 0.04f * u::m,
+                       p_roof,
+                       p_hd,
+                       false,
+                       box_colliders);
+        add_local_box (frame,
+                       p_hw - wt - 0.04f * u::m,
+                       p_fl,
+                       -p_hd,
+                       p_hw + 0.04f * u::m,
+                       p_roof,
+                       p_hd,
+                       false,
+                       box_colliders);
+        add_local_box (frame,
+                       -p_hw,
+                       p_fl,
+                       p_hd - wt - 0.04f * u::m,
+                       door_x0,
+                       p_roof,
+                       p_hd + 0.04f * u::m,
+                       false,
+                       box_colliders);
+        add_local_box (frame,
+                       door_x1,
+                       p_fl,
+                       p_hd - wt - 0.04f * u::m,
+                       p_hw,
+                       p_roof,
+                       p_hd + 0.04f * u::m,
+                       false,
+                       box_colliders);
+        add_local_box (frame,
+                       door_x0,
+                       door_head,
+                       p_hd - wt - 0.04f * u::m,
+                       door_x1,
+                       p_roof,
+                       p_hd + 0.04f * u::m,
+                       false,
+                       box_colliders);
+        // Walkable flat Programming House roof deck.
+        add_local_box (frame,
+                       -hw - 0.08f * u::m,
+                       p_roof,
+                       -hd - 0.25f * u::m,
+                       hw + 0.08f * u::m,
+                       p_deck,
+                       bal_z + 0.08f * u::m,
+                       true,
+                       box_colliders);
       }
 
       // Level concrete blast pad with chamfered curb & gravel fill skirt for
@@ -3027,6 +4605,421 @@ namespace moppe::game {
         }
       }
     }
+
+    // 3. Three animated rooftop radars perched atop the Programming House
+    // above the 5-bay trailhead garage!
+    if (m_plan.vehicle_garage.valid) {
+      const position_t at = near_copy (m_plan.vehicle_garage.at, camera);
+      if (flat_dist (at, camera) < 650.0f * u::m) {
+        const DisplayColor aero_white (0.94f, 0.94f, 0.92f);
+        const DisplayColor nasa_orange (0.94f, 0.34f, 0.08f);
+        const DisplayColor dark_steel (0.20f, 0.23f, 0.27f);
+        const DisplayColor galv_steel (0.62f, 0.66f, 0.70f);
+        const DisplayColor slot_dark (0.11f, 0.13f, 0.16f);
+
+        const meters_t deck_y = programming_house_roof_deck_y;
+        const meters_t rz = programming_house_radar_z;
+
+        dl.push ();
+        dl.mult (structure_frame (at, m_plan.vehicle_garage.forward));
+
+        // 3a. Left Radar (x = -7.1 m): rapid 5.2 m slotted-waveguide bar
+        // radar spinning continuously at +135 deg/s!
+        {
+          const meters_t hub_y = deck_y + 1.75f * u::m + 0.44f * u::m;
+          const degrees_t spin =
+            (seconds_value (time) * 135.0f + 22.0f) * u::deg;
+          dl.push ();
+          dl.translate (Vec3 (meters_value (programming_house_radar_x[0]),
+                              meters_value (hub_y),
+                              meters_value (rz)));
+          dl.rotate (spin, Vec3 (0.0f, 1.0f, 0.0f));
+          dl.material (0.42f, 0.36f, 0.16f);
+          emit_box (dl,
+                    -0.34f * u::m,
+                    m0,
+                    -0.28f * u::m,
+                    0.34f * u::m,
+                    0.36f * u::m,
+                    0.28f * u::m,
+                    dark_steel);
+          // Main white slotted-waveguide scanner bar (5.2 m span!).
+          dl.material (0.18f, 0.32f, 0.24f);
+          emit_box (dl,
+                    -2.15f * u::m,
+                    0.34f * u::m,
+                    -0.22f * u::m,
+                    2.15f * u::m,
+                    0.76f * u::m,
+                    0.22f * u::m,
+                    aero_white);
+          // Bold NASA-orange wingtips.
+          emit_box (dl,
+                    -2.62f * u::m,
+                    0.38f * u::m,
+                    -0.18f * u::m,
+                    -2.15f * u::m,
+                    0.72f * u::m,
+                    0.18f * u::m,
+                    nasa_orange);
+          emit_box (dl,
+                    2.15f * u::m,
+                    0.38f * u::m,
+                    -0.18f * u::m,
+                    2.62f * u::m,
+                    0.72f * u::m,
+                    0.18f * u::m,
+                    nasa_orange);
+          // Dark waveguide slot stripe along front & rear faces.
+          dl.material (0.45f, 0.45f, 0.08f);
+          emit_box (dl,
+                    -2.10f * u::m,
+                    0.48f * u::m,
+                    0.22f * u::m,
+                    2.10f * u::m,
+                    0.62f * u::m,
+                    0.25f * u::m,
+                    slot_dark);
+          // Central dorsal mast + cyan beacon lens.
+          emit_cyl_y (dl,
+                      m0,
+                      m0,
+                      0.76f * u::m,
+                      1.12f * u::m,
+                      0.055f * u::m,
+                      0.040f * u::m,
+                      8,
+                      dark_steel);
+          dl.lit (false);
+          emit_cyl_y (dl,
+                      m0,
+                      m0,
+                      1.12f * u::m,
+                      1.26f * u::m,
+                      0.075f * u::m,
+                      0.065f * u::m,
+                      8,
+                      DisplayColor (0.24f, 0.96f, 1.00f));
+          dl.lit (true);
+          dl.pop ();
+        }
+
+        // 3b. Center Radar (x = 0.0 m): Giant 4.6 m Deep-Space Parabolic Dish
+        // sweeping in azimuth (+32 deg/s) with a gentle elevation nod!
+        {
+          const meters_t hub_y = deck_y + 2.35f * u::m + 0.44f * u::m;
+          const degrees_t az =
+            (seconds_value (time) * 32.0f - 28.0f) * u::deg;
+          const degrees_t elev =
+            (24.0f + 7.0f * std::sin (seconds_value (time) * 0.45f)) * u::deg;
+          dl.push ();
+          dl.translate (Vec3 (meters_value (programming_house_radar_x[1]),
+                              meters_value (hub_y),
+                              meters_value (rz)));
+          dl.rotate (az, Vec3 (0.0f, 1.0f, 0.0f));
+
+          // Rotating azimuth turret & twin angled elevation fork yoke arms.
+          dl.material (0.52f, 0.40f, 0.12f);
+          emit_box (dl,
+                    -0.55f * u::m,
+                    m0,
+                    -0.52f * u::m,
+                    0.55f * u::m,
+                    0.42f * u::m,
+                    0.52f * u::m,
+                    dark_steel);
+          for (const int side : { -1, 1 }) {
+            const meters_t sx = static_cast<float> (side) * 0.48f * u::m;
+            const meters_t tx = static_cast<float> (side) * 0.78f * u::m;
+            emit_beam (dl,
+                       displacement (sx, 0.34f * u::m, m0),
+                       displacement (tx, 1.48f * u::m, m0),
+                       0.11f * u::m,
+                       dark_steel);
+          }
+          // Trunnion cross-axle.
+          emit_box (dl,
+                    -0.90f * u::m,
+                    1.38f * u::m,
+                    -0.12f * u::m,
+                    0.90f * u::m,
+                    1.58f * u::m,
+                    0.12f * u::m,
+                    galv_steel);
+
+          // Elevating parabolic dish assembly!
+          dl.push ();
+          dl.translate (Vec3 (0.0f, 1.48f, 0.0f));
+          dl.rotate (-elev, Vec3 (1.0f, 0.0f, 0.0f));
+
+          // Rear electronics housing & counterweight drum.
+          dl.material (0.48f, 0.40f, 0.12f);
+          emit_cyl_z (dl,
+                      m0,
+                      m0,
+                      -0.88f * u::m,
+                      0.06f * u::m,
+                      0.46f * u::m,
+                      0.56f * u::m,
+                      12,
+                      dark_steel,
+                      galv_steel);
+
+          // Concave 4.6 m diameter parabolic dish (16 sectors x 3 concentric
+          // rings, white interior + bold NASA-orange outer rim band!).
+          constexpr int segs = 16;
+          constexpr int rings = 3;
+          constexpr meters_t dish_r = 2.30f * u::m;
+          constexpr meters_t dish_depth = 0.74f * u::m;
+          const auto dish_pt = [&] (meters_t rad, radians_t a) -> displacement_t {
+            const scale_factor_t u_s =
+              (rad / dish_r).numerical_value_in (one) * scale_factor[one];
+            const meters_t z_off = dish_depth * u_s.numerical_value_in (one) *
+                                   u_s.numerical_value_in (one);
+            return displacement (rad * libm::cos (a), rad * libm::sin (a), z_off);
+          };
+          dl.material (0.16f, 0.34f, 0.20f);
+          dl.begin (render::Prim::Quads);
+          for (int rg = 0; rg < rings; ++rg) {
+            const meters_t r0 =
+              dish_r * (static_cast<float> (rg) / static_cast<float> (rings));
+            const meters_t r1 =
+              dish_r *
+              (static_cast<float> (rg + 1) / static_cast<float> (rings));
+            dl.color (aero_white);
+            for (int s = 0; s < segs; ++s) {
+              const radians_t a0 = tau * (static_cast<float> (s) / segs);
+              const radians_t a1 = tau * (static_cast<float> (s + 1) / segs);
+              const radians_t am = 0.5f * (a0 + a1);
+              const grade_t slope =
+                1.48f * quantity_cast<grade> ((0.5f * (r0 + r1)) / dish_r);
+              const direction_t n = unit_direction (normalized (Vec3 (
+                -libm::cos (am) * slope.numerical_value_in (one),
+                -libm::sin (am) * slope.numerical_value_in (one),
+                1.0f)));
+              emit_normal (dl, n);
+              dl.vertex (displacement_value (dish_pt (r0, a0)));
+              dl.vertex (displacement_value (dish_pt (r1, a0)));
+              dl.vertex (displacement_value (dish_pt (r1, a1)));
+              dl.vertex (displacement_value (dish_pt (r0, a1)));
+            }
+          }
+          // Bold NASA-orange rim collar around the outer edge of the dish!
+          dl.color (nasa_orange);
+          for (int s = 0; s < segs; ++s) {
+            const radians_t a0 = tau * (static_cast<float> (s) / segs);
+            const radians_t a1 = tau * (static_cast<float> (s + 1) / segs);
+            const displacement_t p0 = dish_pt (dish_r, a0);
+            const displacement_t p1 = dish_pt (dish_r, a1);
+            const displacement_t q0 =
+              p0 - displacement (m0, m0, 0.14f * u::m);
+            const displacement_t q1 =
+              p1 - displacement (m0, m0, 0.14f * u::m);
+            const radians_t am = 0.5f * (a0 + a1);
+            emit_normal (
+              dl,
+              unit_direction (Vec3 (libm::cos (am), libm::sin (am), 0.0f)));
+            dl.vertex (displacement_value (q0));
+            dl.vertex (displacement_value (p0));
+            dl.vertex (displacement_value (p1));
+            dl.vertex (displacement_value (q1));
+          }
+          dl.end ();
+
+          // 8 radial reinforcing ribs on the rear face of the dish.
+          dl.material (0.58f, 0.38f, 0.10f);
+          for (int r = 0; r < 8; ++r) {
+            const radians_t a = tau * (static_cast<float> (r) / 8.0f);
+            emit_beam (dl,
+                       displacement (m0, m0, -0.34f * u::m),
+                       dish_pt (dish_r * 0.96f, a) -
+                         displacement (m0, m0, 0.08f * u::m),
+                       0.042f * u::m,
+                       dark_steel);
+          }
+
+          // 3-strut focal tripod + receiver feedhorn + glowing crimson tip!
+          const displacement_t focus = displacement (m0, m0, 1.92f * u::m);
+          for (int k = 0; k < 3; ++k) {
+            const radians_t a =
+              (0.523599f + 2.094395f * static_cast<float> (k)) * u::rad;
+            emit_beam (dl,
+                       dish_pt (dish_r * 0.72f, a),
+                       focus,
+                       0.044f * u::m,
+                       galv_steel);
+          }
+          emit_cyl_z (dl,
+                      m0,
+                      m0,
+                      1.56f * u::m,
+                      2.08f * u::m,
+                      0.14f * u::m,
+                      0.22f * u::m,
+                      10,
+                      dark_steel,
+                      nasa_orange);
+          dl.lit (false);
+          emit_cyl_z (dl,
+                      m0,
+                      m0,
+                      2.08f * u::m,
+                      2.22f * u::m,
+                      0.11f * u::m,
+                      0.07f * u::m,
+                      8,
+                      DisplayColor (1.00f, 0.24f, 0.16f),
+                      DisplayColor (1.00f, 0.42f, 0.24f));
+          dl.lit (true);
+          dl.pop ();
+          dl.pop ();
+        }
+
+        // 3c. Right Radar (x = +7.1 m): Wide 4.8 m x 1.95 m Curved Open-
+        // Lattice Air-Surveillance Mesh Radar counter-rotating at -78 deg/s!
+        {
+          const meters_t hub_y = deck_y + 1.85f * u::m + 0.44f * u::m;
+          const degrees_t spin =
+            (-seconds_value (time) * 78.0f + 40.0f) * u::deg;
+          dl.push ();
+          dl.translate (Vec3 (meters_value (programming_house_radar_x[2]),
+                              meters_value (hub_y),
+                              meters_value (rz)));
+          dl.rotate (spin, Vec3 (0.0f, 1.0f, 0.0f));
+
+          dl.material (0.50f, 0.40f, 0.12f);
+          emit_box (dl,
+                    -0.38f * u::m,
+                    m0,
+                    -0.38f * u::m,
+                    0.38f * u::m,
+                    0.40f * u::m,
+                    0.38f * u::m,
+                    dark_steel);
+          // Support yoke neck up to curved reflector center (y = 1.38 m).
+          for (const int side : { -1, 1 }) {
+            const meters_t sx = static_cast<float> (side) * 0.45f * u::m;
+            emit_beam (dl,
+                       displacement (sx * 0.55f, 0.34f * u::m, m0),
+                       displacement (sx, 1.38f * u::m, -0.10f * u::m),
+                       0.075f * u::m,
+                       dark_steel);
+          }
+
+          // Curved open-lattice reflector: 4.8 m wide (-2.4..+2.4 m),
+          // 1.90 m tall (y = 0.46..2.36 m), curved forward toward +Z!
+          constexpr meters_t lat_hw = 2.40f * u::m;
+          constexpr meters_t lat_y0 = 0.46f * u::m;
+          constexpr meters_t lat_y1 = 2.36f * u::m;
+          const meters_t lat_yc = 0.5f * (lat_y0 + lat_y1);
+          const meters_t lat_hh = 0.5f * (lat_y1 - lat_y0);
+          const auto lat_pt = [&] (meters_t lx, meters_t ly) -> displacement_t {
+            const scale_factor_t ux =
+              (lx / lat_hw).numerical_value_in (one) * scale_factor[one];
+            const scale_factor_t uy =
+              ((ly - lat_yc) / lat_hh).numerical_value_in (one) *
+              scale_factor[one];
+            const meters_t lz =
+              (0.52f * ux.numerical_value_in (one) *
+                 ux.numerical_value_in (one) +
+               0.26f * uy.numerical_value_in (one) *
+                 uy.numerical_value_in (one)) *
+              u::m;
+            return displacement (lx, ly, lz);
+          };
+
+          // 9 curved vertical lattice ribs (NASA-orange ends, white ribs).
+          constexpr int v_ribs = 9;
+          constexpr int h_bars = 5;
+          dl.material (0.28f, 0.36f, 0.18f);
+          for (int i = 0; i < v_ribs; ++i) {
+            const scale_factor_t u_s =
+              (-1.0f + 2.0f * (static_cast<float> (i) / (v_ribs - 1))) *
+              scale_factor[one];
+            const meters_t lx = lat_hw * u_s.numerical_value_in (one);
+            const bool is_end = (i == 0 || i == v_ribs - 1);
+            const DisplayColor col = is_end ? nasa_orange : aero_white;
+            const meters_t thick = is_end ? 0.065f * u::m : 0.036f * u::m;
+            for (int j = 0; j < h_bars - 1; ++j) {
+              const meters_t y_a =
+                lat_y0 + (lat_y1 - lat_y0) *
+                           (static_cast<float> (j) / (h_bars - 1));
+              const meters_t y_b =
+                lat_y0 + (lat_y1 - lat_y0) *
+                           (static_cast<float> (j + 1) / (h_bars - 1));
+              emit_beam (dl, lat_pt (lx, y_a), lat_pt (lx, y_b), thick, col);
+            }
+          }
+          // 5 curved horizontal lattice crossbars.
+          for (int j = 0; j < h_bars; ++j) {
+            const meters_t ly =
+              lat_y0 +
+              (lat_y1 - lat_y0) * (static_cast<float> (j) / (h_bars - 1));
+            const bool is_edge = (j == 0 || j == h_bars - 1);
+            const meters_t thick = is_edge ? 0.055f * u::m : 0.030f * u::m;
+            for (int i = 0; i < v_ribs - 1; ++i) {
+              const meters_t x_a =
+                lat_hw *
+                (-1.0f + 2.0f * (static_cast<float> (i) / (v_ribs - 1)));
+              const meters_t x_b =
+                lat_hw *
+                (-1.0f + 2.0f * (static_cast<float> (i + 1) / (v_ribs - 1)));
+              emit_beam (dl,
+                         lat_pt (x_a, ly),
+                         lat_pt (x_b, ly),
+                         thick,
+                         is_edge ? aero_white : galv_steel);
+            }
+          }
+          // Forward feedhorn boom & primary orange/white horn + rear
+          // counterweight stabilizer!
+          dl.material (0.55f, 0.38f, 0.12f);
+          emit_beam (dl,
+                     displacement (m0, 0.38f * u::m, 0.08f * u::m),
+                     displacement (m0, lat_yc, 1.72f * u::m),
+                     0.055f * u::m,
+                     dark_steel);
+          emit_beam (dl,
+                     displacement (m0, 0.44f * u::m, -0.10f * u::m),
+                     displacement (m0, 0.92f * u::m, -1.20f * u::m),
+                     0.050f * u::m,
+                     dark_steel);
+          emit_box (dl,
+                    -0.18f * u::m,
+                    0.78f * u::m,
+                    -1.42f * u::m,
+                    0.18f * u::m,
+                    1.08f * u::m,
+                    -1.12f * u::m,
+                    nasa_orange);
+          emit_cyl_z (dl,
+                      m0,
+                      lat_yc,
+                      1.48f * u::m,
+                      1.84f * u::m,
+                      0.18f * u::m,
+                      0.11f * u::m,
+                      8,
+                      aero_white,
+                      nasa_orange);
+          // Crown amber warning beacon atop the reflector center.
+          dl.lit (false);
+          emit_cyl_y (dl,
+                      m0,
+                      0.26f * u::m,
+                      lat_y1,
+                      lat_y1 + 0.18f * u::m,
+                      0.075f * u::m,
+                      0.065f * u::m,
+                      8,
+                      DisplayColor (1.00f, 0.72f, 0.16f));
+          dl.lit (true);
+          dl.pop ();
+        }
+
+        dl.pop ();
+      }
+    }
     dl.plain ();
     dl.state (render::DrawState ());
   }
@@ -3213,6 +5206,73 @@ namespace moppe::game {
                        (0.50f + 0.38f * dusk_f) * u::m,
                        DisplayColor (1.0f, 0.20f, 0.12f),
                        (0.30f + 0.48f * dusk_f) * pulse * proportion[one]);
+      }
+    }
+
+    // 6. Programming House rooftop radar beacons & glowing studio windows!
+    if (m_plan.vehicle_garage.valid) {
+      const position_t at = near_copy (m_plan.vehicle_garage.at, camera);
+      if (flat_dist (at, camera) < 750.0f * u::m) {
+        const Mat4 frame =
+          structure_frame (at, m_plan.vehicle_garage.forward);
+        const meters_t deck_y = programming_house_roof_deck_y;
+        const meters_t rz = programming_house_radar_z;
+
+        // Three distinct pulsing beacons atop the 3 rooftop radars!
+        const std::array<
+          std::tuple<meters_t, meters_t, DisplayColor, radians_t>,
+          3>
+          beacons {
+            std::make_tuple (programming_house_radar_x[0],
+                             deck_y + 3.40f * u::m,
+                             DisplayColor (0.24f, 0.96f, 1.00f),
+                             0.0f * u::rad),
+            std::make_tuple (programming_house_radar_x[1],
+                             deck_y + 6.45f * u::m,
+                             DisplayColor (1.00f, 0.22f, 0.14f),
+                             2.1f * u::rad),
+            std::make_tuple (programming_house_radar_x[2],
+                             deck_y + 4.82f * u::m,
+                             DisplayColor (1.00f, 0.72f, 0.18f),
+                             4.2f * u::rad),
+          };
+        for (const auto& [bx, by, col, phase] : beacons) {
+          const scale_factor_t pulse =
+            (0.55f +
+             0.45f * std::sin (seconds_value (time) * 4.2f +
+                               radians_value (phase))) *
+            scale_factor[one];
+          const position_t p = position (frame.transform_point (
+            Vec3 (meters_value (bx), meters_value (by), meters_value (rz))));
+          emit_halo (dl,
+                     camera,
+                     p,
+                     (0.68f + 0.52f * dusk.numerical_value_in (one)) * u::m,
+                     col,
+                     (0.36f + 0.56f * dusk.numerical_value_in (one)) *
+                       pulse.numerical_value_in (one) * proportion[one]);
+        }
+
+        // Luminous cyan-and-emerald studio glow along the Programming House
+        // panoramic front windows (subtle so every screen stays razor sharp!).
+        const meters_t win_y = programming_house_floor_y + 1.55f * u::m;
+        const meters_t win_z = programming_house_half_depth - 0.20f * u::m;
+        for (int i = 0; i < 4; ++i) {
+          const meters_t wx =
+            -7.6f * u::m + static_cast<float> (i) * 4.5f * u::m;
+          const DisplayColor col = i % 2 == 0
+                                     ? DisplayColor (0.26f, 0.90f, 1.00f)
+                                     : DisplayColor (0.34f, 1.00f, 0.66f);
+          const position_t p = position (frame.transform_point (
+            Vec3 (meters_value (wx), meters_value (win_y), meters_value (win_z))));
+          emit_halo (dl,
+                     camera,
+                     p,
+                     (0.95f + 0.50f * dusk.numerical_value_in (one)) * u::m,
+                     col,
+                     (0.03f + 0.08f * dusk.numerical_value_in (one)) *
+                       proportion[one]);
+        }
       }
     }
 
