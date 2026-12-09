@@ -60,10 +60,10 @@
     "Places & camp": {
       "share": 97.9,
       "files": 14,
-      "typed": 1415,
+      "typed": 1460,
       "raw_float": 20,
       "raw_vector": 11,
-      "escapes": 542
+      "escapes": 563
     },
     "Platform game interface": {
       "share": 91.0,
@@ -74,12 +74,12 @@
       "escapes": 12
     },
     "Renderer & render glue": {
-      "share": 89.5,
+      "share": 89.6,
       "files": 93,
-      "typed": 3672,
+      "typed": 3713,
       "raw_float": 276,
       "raw_vector": 155,
-      "escapes": 2153
+      "escapes": 2186
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -100,15 +100,15 @@
     "Terrain & world generation": {
       "share": 93.3,
       "files": 62,
-      "typed": 2623,
+      "typed": 2627,
       "raw_float": 143,
       "raw_vector": 45,
-      "escapes": 727
+      "escapes": 729
     },
     "Tests": {
       "share": 55.4,
       "files": 98,
-      "typed": 1329,
+      "typed": 1331,
       "raw_float": 868,
       "raw_vector": 204,
       "escapes": 1838

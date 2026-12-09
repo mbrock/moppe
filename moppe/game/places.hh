@@ -235,6 +235,9 @@ namespace moppe::game {
     const std::vector<position_t>& harbor_lanterns () const noexcept {
       return m_harbor_lanterns;
     }
+    std::size_t moored_boat_count () const noexcept {
+      return m_boats.size ();
+    }
 
     const std::vector<mov::Trunk>& colliders () const noexcept {
       return m_colliders;
@@ -275,12 +278,20 @@ namespace moppe::game {
       Mat4 frame {};
       std::uint32_t seed = 0;
     };
+    struct MooredBoat {
+      position_t origin {};
+      position_t tie {};
+      direction_t out = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+      std::uint32_t seed = 0;
+    };
     std::size_t m_static_colliders {};
     render::TexturePtr m_fieldstone;
+    render::MeshPtr m_rowboat;
     std::vector<Summit> m_summits;
     BuildingMaterials m_materials;
     std::vector<Piece> m_pieces;
     std::vector<LitHouse> m_lit_houses;
+    std::vector<MooredBoat> m_boats;
     std::vector<position_t> m_harbor_lanterns;
     std::vector<mov::Trunk> m_colliders;
     std::vector<position_t> m_beacons;

@@ -249,14 +249,25 @@ and trailmaking. `terrain::RouteGraph` is the unifying spine of inhabitation:
       collider) on the front-right verge of every Village and Crossroads square,
       symmetrically balancing the *ortnamnsskylt* entrance sign.
 
+### Stage 15 — Moored Nordic Clinker Rowboats & Automatic Trail Footbridges (Done, 2026-12-09)
+- [x] **Moored Scandinavian Clinker Wooden Rowboats (*Roddbåt*)**
+      (`places.{hh,cc}`): Built a double-ended curved lapstrake oiled-larch
+      wooden rowboat (`m_rowboat`) with pale spruce floorboards (*trall*), three
+      crosswise thwarts, tarred keel/stemposts, and a pair of slender spruce
+      oars resting inside, moored beside every kept Harbor & Beach landing
+      stage (`plan.stages`) with gentle sinusoidal wave bobbing, roll/pitch,
+      sun shadows, and a sagging hemp painter line tied to the pier bollard.
+- [x] **Automatic Single-Rail Wooden Trail Footbridges**
+      (`bridge_render.{hh,cc}`, `game_world.cc`): Added `StreamWaterQuery`
+      sampling `WaterView` elevation & current along `Trail` and `FaintPath`
+      ways so stream crossings (`3–95 m`) automatically gain weathered
+      silver-pine single-rail wooden footbridges (crosswise deck planks, twin
+      sleeper stringers, deep streambed trestle posts, and single natural
+      handrail — `41` footbridges on the 20 km seed 42 world).
+
 ## Next Craft & Visual Beauty Stages
 
-- [ ] **Stage 15 — Automatic Wooden Trail Footbridges & Roadside Wayfinding Polish**
-  - Promote wet stream crossings on `Trail` / `FaintPath` into single-rail
-    wooden footbridges so `tr_bridges > 0` across real mountain valleys, and
-    add weathered timber trail-entry arch/gate stiles (*stätta*) where trails
-    depart from villages and roads.
-- [ ] **Stage 16 — Meadow Wildflower Benches, Birch Groves & Harbor Boat Craft**
-  - Add moored Nordic clinker-built wooden rowboats (*roddbåt*) gently bobbing
-    beside kept Harbor & Beach jetties, and wildflower meadow cairn/bench
-    vignettes.
+- [ ] **Stage 16 — Meadow Rest Craft, Trailhead Bicycle Racks & Village Well-House / Bell Details**
+  - Add rustic weathered-timber picnic tables (`rastplatsbord`) at `Meadow`
+    rest stops, wooden bicycle/moped hitching racks beside `Trailhead` kiosks,
+    and stone stepping-apron thresholds at `Trailhead` & `Crossroads` stops.

@@ -659,12 +659,16 @@ MOPPE_TEST (trailhead_base_anchors_thematic_homes_to_route_graph) {
 MOPPE_TEST (nordic_village_square_craft_and_dusk_window_glows) {
   const PlaceGround ground {
     .ground =
-      [] (plan_position_t) {
-        return terrain::surface_elevation_point (50.0f * u::m);
+      [] (plan_position_t p) {
+        return x_of (p) >= 222.0f * u::m && z_of (p) <= 205.0f * u::m
+                 ? terrain::surface_elevation_point (48.8f * u::m)
+                 : terrain::surface_elevation_point (50.0f * u::m);
       },
     .water =
-      [] (plan_position_t) {
-        return terrain::surface_elevation_point (10.0f * u::m);
+      [] (plan_position_t p) {
+        return x_of (p) >= 222.0f * u::m && z_of (p) <= 205.0f * u::m
+                 ? terrain::surface_elevation_point (50.2f * u::m)
+                 : terrain::surface_elevation_point (10.0f * u::m);
       },
     .sea = [] (plan_position_t) { return false; },
     .current =
@@ -703,6 +707,10 @@ MOPPE_TEST (nordic_village_square_craft_and_dusk_window_glows) {
   places_view.rebuild (renderer, places, ground);
   MOPPE_CHECK (places_view.lit_house_count () == 1);
   MOPPE_CHECK (places_view.harbor_lanterns ().size () == 1);
+  MOPPE_CHECK (places_view.moored_boat_count () == 1);
+  places_view.draw (
+    renderer, position (Vec3 (224.0f, 52.0f, 206.0f)), 12.0f * u::s, 1);
+  places_view.cast_shadows (renderer, position (Vec3 (224.0f, 52.0f, 206.0f)));
   places_view.draw_window_glows (renderer,
                                  position (Vec3 (200.0f, 52.0f, 212.0f)),
                                  0.18f * proportion[one],

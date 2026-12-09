@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace moppe::game {
@@ -20,12 +21,17 @@ namespace moppe::game {
   class BridgeSurface {
   public:
     using BogPredicate = std::function<bool (plan_position_t)>;
+    // Returns water surface elevation when a trail crosses open or flowing
+    // water, or std::nullopt on dry ground.
+    using StreamWaterQuery =
+      std::function<std::optional<meters_t> (plan_position_t)>;
 
     void rebuild (render::Renderer& renderer,
                   const map::SurfaceGeometry& surface,
                   const terrain::RoadNetwork& roads,
                   const terrain::RoadSurface& road_surface,
-                  const BogPredicate& is_bog = {});
+                  const BogPredicate& is_bog = {},
+                  const StreamWaterQuery& stream_water = {});
     void clear ();
     void draw (render::Renderer& renderer, const position_t& camera) const;
 

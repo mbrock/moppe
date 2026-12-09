@@ -1150,6 +1150,154 @@ namespace moppe::game {
                   (grey * 0.82f).numerical_value_in (one));
       }
 
+      // Double-ended Scandinavian clinker-built wooden rowboat (roddbåt) with
+      // oiled-larch lapstrake outer planking, pale spruce floorboards and three
+      // thwarts, tarred gunwales, and a pair of slender spruce oars resting inside.
+      render::MeshPtr bake_rowboat (render::Renderer& renderer) {
+        constexpr DisplayColor hull_dark { 0.34f, 0.22f, 0.12f };
+        constexpr DisplayColor hull_warm { 0.48f, 0.32f, 0.18f };
+        constexpr DisplayColor gunwale_tar { 0.16f, 0.12f, 0.09f };
+        constexpr DisplayColor inside_spruce { 0.66f, 0.56f, 0.41f };
+        constexpr DisplayColor thwart_wood { 0.58f, 0.46f, 0.31f };
+        constexpr DisplayColor oar_wood { 0.78f, 0.69f, 0.50f };
+
+        render::DrawList dl;
+        render::DrawState st;
+        st.cull = false;
+        dl.state (st);
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.0f * proportion[one],
+                     0.76f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+
+        // 9 longitudinal stations from stern (-1.95 m) to bow (+1.95 m).
+        constexpr int stations = 8;
+        constexpr meters_t half_len = 1.95f * u::m;
+        const auto hull_pt = [&] (int s, int ring) {
+          const auto u =
+            -1.0f + 2.0f * static_cast<float> (s) / static_cast<float> (stations);
+          const auto au = std::abs (u);
+          const auto shape = std::max (0.0f, 1.0f - au * au);
+          const auto beam_f = std::pow (shape, 0.62f);
+          const meters_t z = u * half_len;
+          const meters_t sheer = (0.33f + 0.20f * au * au) * u::m;
+          const meters_t keel = (-0.20f + 0.14f * au * au * au) * u::m;
+          if (ring == 0)
+            return displacement (0.0f * u::m, keel, z);
+          if (ring == 1)
+            return displacement (
+              0.44f * beam_f * u::m, keel + 0.16f * u::m, z);
+          if (ring == 2)
+            return displacement (
+              0.68f * beam_f * u::m, keel + 0.36f * u::m, z);
+          return displacement (0.74f * beam_f * u::m, sheer, z);
+        };
+        const std::array<DisplayColor, 3> strakes = { {
+          hull_dark,
+          hull_warm,
+          hull_dark,
+        } };
+        dl.begin (render::Prim::Quads);
+        for (int s = 0; s < stations; ++s) {
+          for (int band = 0; band < 3; ++band) {
+            for (const auto side_sgn : { -1.0f, 1.0f }) {
+              const auto mirror = [&] (displacement_t p) {
+                return displacement (
+                  side_sgn * x_of (p), y_of (p), z_of (p));
+              };
+              const displacement_t p00 = mirror (hull_pt (s, band));
+              const displacement_t p10 = mirror (hull_pt (s + 1, band));
+              const displacement_t p11 = mirror (hull_pt (s + 1, band + 1));
+              const displacement_t p01 = mirror (hull_pt (s, band + 1));
+              const auto e1 = displacement_value (p10 - p00);
+              const auto e2 = displacement_value (p01 - p00);
+              const auto cr =
+                side_sgn > 0.0f ? cross (e2, e1) : cross (e1, e2);
+              const direction_t n =
+                length2 (cr) > 1e-8f ? unit_direction (normalized (cr)) : up;
+              dl.normal (n);
+              dl.color (strakes[static_cast<std::size_t> (band)]);
+              dl.vertex (displacement_value (p00));
+              dl.vertex (displacement_value (p10));
+              dl.vertex (displacement_value (p11));
+              dl.vertex (displacement_value (p01));
+            }
+          }
+        }
+        dl.end ();
+
+        const direction_t ax = unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+        const direction_t az = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+        // Keel spine and pointed bow/stern stemposts.
+        dl.color (gunwale_tar);
+        box (dl,
+             position (Vec3 (0.0f, -0.21f, 0.0f)),
+             ax,
+             up,
+             az,
+             spatial_extent_in_metres (Vec3 (0.06f, 0.06f, 3.25f)));
+        for (const auto end_s : { -1.0f, 1.0f }) {
+          box (dl,
+               position (Vec3 (0.0f, 0.22f, end_s * 1.92f)),
+               ax,
+               up,
+               az,
+               spatial_extent_in_metres (Vec3 (0.065f, 0.64f, 0.09f)));
+        }
+        // Pale weathered-spruce bottom floorboards (trall).
+        dl.color (inside_spruce);
+        for (const auto fx : { -0.22f, 0.0f, 0.22f }) {
+          box (dl,
+               position (Vec3 (fx, -0.05f, 0.0f)),
+               ax,
+               up,
+               az,
+               spatial_extent_in_metres (Vec3 (0.16f, 0.03f, 2.25f)));
+        }
+        // Three crosswise wooden thwarts (stern, rowing amidships, bow).
+        dl.color (thwart_wood);
+        box (dl,
+             position (Vec3 (0.0f, 0.21f, 0.0f)),
+             ax,
+             up,
+             az,
+             spatial_extent_in_metres (Vec3 (1.32f, 0.04f, 0.28f)));
+        box (dl,
+             position (Vec3 (0.0f, 0.23f, -1.05f)),
+             ax,
+             up,
+             az,
+             spatial_extent_in_metres (Vec3 (0.98f, 0.04f, 0.30f)));
+        box (dl,
+             position (Vec3 (0.0f, 0.25f, 1.12f)),
+             ax,
+             up,
+             az,
+             spatial_extent_in_metres (Vec3 (0.86f, 0.04f, 0.32f)));
+        // Pair of slender spruce oars resting naturally inside across thwarts.
+        dl.color (oar_wood);
+        for (const auto ox : { -0.24f, 0.24f }) {
+          const direction_t oar_dir =
+            unit_direction (normalized (Vec3 (ox * 0.18f, 0.02f, 1.0f)));
+          const direction_t oar_side = left_of (oar_dir);
+          box (dl,
+               position (Vec3 (ox, 0.26f, -0.05f)),
+               oar_side,
+               up,
+               oar_dir,
+               spatial_extent_in_metres (Vec3 (0.04f, 0.035f, 2.20f)));
+          box (dl,
+               position (Vec3 (ox * 0.84f, 0.25f, -1.08f)),
+               oar_side,
+               up,
+               oar_dir,
+               spatial_extent_in_metres (Vec3 (0.13f, 0.02f, 0.56f)));
+        }
+        return renderer.create_mesh (dl);
+      }
+
       // Planks across on two stringers, on pairs of posts, from the root
       // out; decay drops and tilts planks and leans posts.
       void build_jetty (render::DrawList& dl,
@@ -1928,7 +2076,9 @@ namespace moppe::game {
     using namespace places_parts;
     m_pieces.clear ();
     m_lit_houses.clear ();
+    m_boats.clear ();
     m_harbor_lanterns.clear ();
+    m_rowboat.reset ();
     m_colliders.clear ();
     m_beacons.clear ();
     m_period = plan.period;
@@ -1970,11 +2120,41 @@ namespace moppe::game {
              spatial_extent_in_metres (Vec3 (0.18f, 0.6f, 0.18f)));
       });
     }
-    for (const Jetty& stage : plan.stages)
+    for (const Jetty& stage : plan.stages) {
       bake (stage.root, 1800.0f * u::m, [&] (render::DrawList& dl) {
         build_jetty (
           dl, stage, ground, seed++, m_colliders, &m_harbor_lanterns);
       });
+      if (stage.decay < 0.35f * proportion[one] &&
+          stage.length >= 5.5f * u::m) {
+        const direction_t side = left_of (stage.out);
+        const meters_t boat_d = stage.length - 2.65f * u::m;
+        const plan_position_t boat_xy = moppe::plan (ahead (
+          ahead (stage.root, stage.out, boat_d),
+          -side,
+          stage.half_width + 1.18f * u::m));
+        const terrain::SurfaceElevation water_y =
+          ground.water ? ground.water (boat_xy) : (stage.deck - 0.52f * u::m);
+        const terrain::SurfaceElevation bed_y =
+          ground.ground ? ground.ground (boat_xy) : (water_y - 1.0f * u::m);
+        if (water_y - bed_y >= 0.25f * u::m) {
+          const position_t tie = terrain::at_elevation (
+            moppe::plan (
+              ahead (ahead (stage.root, stage.out, stage.length - 0.50f * u::m),
+                     -side,
+                     stage.half_width - 0.16f * u::m)),
+            stage.deck + 0.16f * u::m);
+          m_boats.push_back ({
+            .origin = terrain::at_elevation (boat_xy, water_y),
+            .tie = tie,
+            .out = stage.out,
+            .seed = seed++,
+          });
+          if (!m_rowboat)
+            m_rowboat = bake_rowboat (renderer);
+        }
+      }
+    }
     m_summits.clear ();
     if (!plan.sanctuaries.empty ())
       m_fieldstone = load_tiled_tga (renderer, "textures/fieldstone.tga");
@@ -2101,6 +2281,78 @@ namespace moppe::game {
       }
       renderer.draw_mesh (mesh, model, id);
     }
+    if (m_rowboat && !m_boats.empty ()) {
+      constexpr meters_t boat_reach = 550.0f * u::m;
+      const square_meters_t boat_reach2 = boat_reach * boat_reach;
+      constexpr DisplayColor hemp_line { 0.68f, 0.58f, 0.39f };
+      render::DrawList rope_dl;
+      render::DrawState rope_st;
+      rope_st.cull = false;
+      rope_dl.state (rope_st);
+      rope_dl.lit (true);
+      rope_dl.fogged (true);
+      rope_dl.color (hemp_line);
+      for (const MooredBoat& boat : m_boats) {
+        ++id;
+        const position_t at = near_copy (boat.origin, camera);
+        if (distance2 (at, camera) > boat_reach2)
+          continue;
+        const auto ph =
+          static_cast<float> ((boat.seed * 73u) & 255u) * 0.0245f;
+        const auto t = seconds_value (time);
+        const meters_t bob =
+          (0.032f * std::sin (t * 1.85f + ph) +
+           0.014f * std::sin (t * 3.10f + ph * 1.7f)) *
+          u::m;
+        const radians_t roll =
+          (0.044f * std::sin (t * 1.45f + ph * 1.3f)) * u::rad;
+        const radians_t pitch =
+          (0.022f * std::cos (t * 2.15f + ph * 0.8f)) * u::rad;
+        const radians_t yaw_drift =
+          (0.06f * std::sin (t * 0.55f + ph)) * u::rad;
+        const direction_t lft = left_of (boat.out);
+        const Mat4 base =
+          Mat4::translation (position_value (ahead (at, up, bob))) *
+          Mat4::basis (direction_value (lft),
+                       direction_value (up),
+                       direction_value (boat.out));
+        const Mat4 model =
+          base * Mat4::rotation (yaw_drift, Vec3 (0.0f, 1.0f, 0.0f)) *
+          Mat4::rotation (pitch, Vec3 (1.0f, 0.0f, 0.0f)) *
+          Mat4::rotation (roll, Vec3 (0.0f, 0.0f, 1.0f));
+        renderer.draw_mesh (*m_rowboat, model, id);
+        // Gentle sagging hemp painter line from the bow stem to the pier bollard.
+        const auto mid_of = [] (const position_t& a, const position_t& b) {
+          return position (0.5f * (position_value (a) + position_value (b)));
+        };
+        const position_t bow =
+          position (model.transform_point (Vec3 (0.0f, 0.44f, 1.90f)));
+        const position_t bollard = near_copy (boat.tie, at);
+        const position_t mid =
+          ahead (mid_of (bow, bollard), up, -0.14f * u::m);
+        const auto emit_rope = [&] (const position_t& a, const position_t& b) {
+          const displacement_t d = offset (a, b);
+          const meters_t len = length (displacement_value (d)) * u::m;
+          if (len < 0.05f * u::m)
+            return;
+          const direction_t dir =
+            unit_direction (displacement_value (d) / meters_value (len));
+          const direction_t side_r = left_of (dir);
+          const direction_t up_r = across_of (dir, side_r);
+          box (rope_dl,
+               mid_of (a, b),
+               side_r,
+               up_r,
+               dir,
+               spatial_extent_in_metres (
+                 Vec3 (0.026f, 0.026f, meters_value (len))));
+        };
+        emit_rope (bow, mid);
+        emit_rope (mid, bollard);
+      }
+      if (!rope_dl.empty ())
+        renderer.draw_list (rope_dl);
+    }
   }
 
   // The wall, hearth and approach can straddle fine terrain tile boundaries.
@@ -2187,6 +2439,20 @@ namespace moppe::game {
         model = model * *piece.frame;
       renderer.draw_mesh (piece.coarser[1] ? *piece.coarser[1] : *piece.mesh,
                           model);
+    }
+    if (m_rowboat) {
+      for (const MooredBoat& boat : m_boats) {
+        const position_t at = near_copy (boat.origin, camera);
+        if (distance2 (at, camera) > (160.0f * u::m) * (160.0f * u::m))
+          continue;
+        const direction_t lft = left_of (boat.out);
+        const Mat4 model =
+          Mat4::translation (position_value (at)) *
+          Mat4::basis (direction_value (lft),
+                       direction_value (up),
+                       direction_value (boat.out));
+        renderer.draw_mesh (*m_rowboat, model);
+      }
     }
   }
 

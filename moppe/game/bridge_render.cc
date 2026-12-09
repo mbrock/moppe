@@ -167,7 +167,8 @@ namespace moppe::game {
                                const map::SurfaceGeometry& surface,
                                const terrain::RoadNetwork& roads,
                                const terrain::RoadSurface& road_surface,
-                               const BogPredicate& is_bog) {
+                               const BogPredicate& is_bog,
+                               const StreamWaterQuery& stream_water) {
     m_bridges.clear ();
     m_bridge_count = 0;
     m_boardwalk_count = 0;
@@ -216,7 +217,7 @@ namespace moppe::game {
     std::uint32_t seed = 0;
     std::size_t hw_bridges = 0, cr_bridges = 0, ft_bridges = 0, tr_bridges = 0;
     bool logged_hw = false, logged_ft = false, logged_bw = false,
-         logged_culvert = false;
+         logged_tr = false, logged_culvert = false;
 
     for (const terrain::Road& road : roads.roads) {
       const terrain::WayTier eff_tier =
@@ -649,6 +650,251 @@ namespace moppe::game {
           ++tr_bridges;
         } else {
           ++cr_bridges;
+        }
+      }
+
+      // ---- Automatic Single-Rail Wooden Footbridges on Trail Stream Crossings ----
+      if (is_foot && stream_water && road.points.size () >= 2) {
+        const auto on_bridge = [&] (std::size_t idx) {
+          for (const terrain::RoadBridge& br : road.bridges)
+            if (idx >= br.first && idx <= br.last)
+              return true;
+          return false;
+        };
+        std::size_t idx = 0;
+        while (idx + 1 < road.points.size ()) {
+          if (on_bridge (idx) ||
+              !stream_water (into_period (road.points[idx], m_period))) {
+            ++idx;
+            continue;
+          }
+          const std::size_t wet_first = idx;
+          meters_t peak_water = -1e9f * u::m;
+          while (idx + 1 < road.points.size () && !on_bridge (idx)) {
+            const auto wy =
+              stream_water (into_period (road.points[idx], m_period));
+            if (!wy)
+              break;
+            peak_water = std::max (peak_water, *wy);
+            ++idx;
+          }
+          const std::size_t wet_last = idx > wet_first ? idx - 1 : wet_first;
+          const std::size_t run_first = wet_first > 0 ? wet_first - 1 : 0;
+          const std::size_t run_last =
+            wet_last + 1 < road.points.size () ? wet_last + 1 : wet_last;
+          if (run_last <= run_first)
+            continue;
+          meters_t span = 0.0f * u::m;
+          for (std::size_t k = run_first + 1; k <= run_last; ++k) {
+            const plan_displacement_t d = road.points[k] - road.points[k - 1];
+            span += std::hypot (meters_value (x_of (d)),
+                                meters_value (z_of (d))) *
+                    u::m;
+          }
+          if (span < 3.0f * u::m || span > 95.0f * u::m)
+            continue;
+          const plan_position_t origin_p = road.points[run_first];
+          const plan_position_t centre = into_period (origin_p, m_period);
+          const meters_t bank_a = ground (road.points[run_first]);
+          const meters_t bank_b = ground (road.points[run_last]);
+          const meters_t deck_floor =
+            std::max ({ peak_water + 0.68f * u::m, bank_a + 0.14f * u::m,
+                        bank_b + 0.14f * u::m });
+          const auto deck_y = [&] (meters_t s_walked) {
+            const auto frac =
+              std::clamp ((s_walked / span).numerical_value_in (one), 0.0f, 1.0f);
+            const auto arch = 4.0f * frac * (1.0f - frac);
+            const meters_t linear =
+              bank_a + (bank_b - bank_a) * frac + 0.12f * u::m;
+            return std::max (linear, deck_floor) + arch * 0.28f * u::m;
+          };
+
+          render::DrawList dl;
+          dl.lit (true);
+          dl.fogged (true);
+          dl.material (0.0f * proportion[one],
+                       0.92f * proportion[one],
+                       0.0f * proportion[one],
+                       0.0f * proportion[one]);
+          dl.begin (render::Prim::Triangles);
+          constexpr meters_t fb_hw = 0.62f * u::m;
+          meters_t walked = 0.0f * u::m;
+          meters_t next_plank = 0.0f * u::m;
+          meters_t next_post = 0.0f * u::m;
+          meters_t next_pier = 2.4f * u::m;
+          for (std::size_t k = run_first + 1; k <= run_last; ++k) {
+            const plan_displacement_t d = road.points[k] - road.points[k - 1];
+            const meters_t seg =
+              std::hypot (meters_value (x_of (d)), meters_value (z_of (d))) *
+              u::m;
+            if (seg < 0.2f * u::m)
+              continue;
+            const direction_t dir = unit_direction (normalized (
+              Vec3 (meters_value (x_of (d)), 0.0f, meters_value (z_of (d)))));
+            const direction_t side = unit_direction (
+              Vec3 (-direction_value (dir)[2], 0.0f, direction_value (dir)[0]));
+            const int sub = std::max (
+              1, static_cast<int> (std::ceil (meters_value (seg) / 3.0f)));
+            for (int si = 0; si < sub; ++si) {
+              const auto t0 =
+                static_cast<float> (si) / static_cast<float> (sub);
+              const auto t1 =
+                static_cast<float> (si + 1) / static_cast<float> (sub);
+              const plan_position_t p0 = road.points[k - 1] + d * t0;
+              const plan_position_t p1 = road.points[k - 1] + d * t1;
+              const meters_t sub_len = seg / static_cast<float> (sub);
+              const meters_t h0 = deck_y (walked);
+              const meters_t h1 = deck_y (walked + sub_len);
+              const plan_displacement_t o0 = p0 - origin_p;
+              const plan_displacement_t o1 = p1 - origin_p;
+              const displacement_t a =
+                displacement (Vec3 (meters_value (x_of (o0)),
+                                    meters_value (h0),
+                                    meters_value (z_of (o0))));
+              const displacement_t b =
+                displacement (Vec3 (meters_value (x_of (o1)),
+                                    meters_value (h1),
+                                    meters_value (z_of (o1))));
+              const meters_t run3 =
+                length (displacement_value (b - a)) * u::m;
+              if (run3 < 0.05f * u::m) {
+                walked += sub_len;
+                continue;
+              }
+              const direction_t u_sub = unit_direction (
+                displacement_value (b - a) / meters_value (run3));
+              const direction_t d_up = unit_direction (
+                cross (direction_value (side), direction_value (u_sub)));
+              const displacement_t mid =
+                between (a, b, 0.5f * blend_weight[one]);
+              // Twin stout log stringers under the deck.
+              for (const auto sg : { -1.0f, 1.0f })
+                box (dl,
+                     mid + along (side, sg * 0.42f * u::m) -
+                       along (d_up, 0.14f * u::m),
+                     u_sub,
+                     side,
+                     d_up,
+                     0.5f * run3 + 0.04f * u::m,
+                     0.09f * u::m,
+                     0.10f * u::m,
+                     sleeper_wood,
+                     shade_of (0.86f, 0.14f, jitter (++seed)));
+              // Single rustic timber handrail + mid rail along +side.
+              box (dl,
+                   mid + along (side, fb_hw - 0.05f * u::m) +
+                     along (d_up, 0.94f * u::m),
+                   u_sub,
+                   side,
+                   d_up,
+                   0.5f * run3 + 0.03f * u::m,
+                   0.045f * u::m,
+                   0.045f * u::m,
+                   rail,
+                   shade_of (0.88f, 0.14f, jitter (++seed)));
+              box (dl,
+                   mid + along (side, fb_hw - 0.05f * u::m) +
+                     along (d_up, 0.50f * u::m),
+                   u_sub,
+                   side,
+                   d_up,
+                   0.5f * run3 + 0.03f * u::m,
+                   0.032f * u::m,
+                   0.032f * u::m,
+                   rail,
+                   shade_of (0.84f, 0.14f, jitter (++seed)));
+              // Crosswise weathered silver-pine deck planks.
+              while (next_plank <= walked + sub_len) {
+                const auto f =
+                  std::clamp (((next_plank - walked) / sub_len)
+                                .numerical_value_in (one),
+                              0.0f,
+                              1.0f);
+                const displacement_t pp =
+                  between (a, b, f * blend_weight[one]);
+                box (dl,
+                     pp,
+                     u_sub,
+                     side,
+                     d_up,
+                     0.115f * u::m,
+                     fb_hw,
+                     0.032f * u::m,
+                     duckboard_pine,
+                     shade_of (0.84f, 0.24f, jitter (++seed)));
+                next_plank += 0.26f * u::m;
+              }
+              // Handrail posts along +side every 1.8 m.
+              while (next_post <= walked + sub_len) {
+                const auto f =
+                  std::clamp (((next_post - walked) / sub_len)
+                                .numerical_value_in (one),
+                              0.0f,
+                              1.0f);
+                const displacement_t pp =
+                  between (a, b, f * blend_weight[one]);
+                box (dl,
+                     pp + along (side, fb_hw - 0.05f * u::m) +
+                       along (up, 0.44f * u::m),
+                     dir,
+                     side,
+                     up,
+                     0.048f * u::m,
+                     0.048f * u::m,
+                     0.56f * u::m,
+                     rail,
+                     shade_of (0.86f, 0.16f, jitter (++seed)));
+                next_post += 1.80f * u::m;
+              }
+              // Timber trestle post pairs grounded deep into the streambed.
+              while (next_pier <= walked + sub_len) {
+                const auto f =
+                  std::clamp (((next_pier - walked) / sub_len)
+                                .numerical_value_in (one),
+                              0.0f,
+                              1.0f);
+                const plan_position_t pier_p = p0 + (p1 - p0) * f;
+                const meters_t bed = lowest (pier_p) - 1.1f * u::m;
+                const meters_t top_y = deck_y (next_pier) - 0.14f * u::m;
+                const meters_t ph = std::max (0.6f * u::m, top_y - bed);
+                const displacement_t base_p =
+                  between (a, b, f * blend_weight[one]);
+                for (const auto sg : { -1.0f, 1.0f })
+                  box (dl,
+                       displacement (Vec3 (
+                         meters_value (x_of (base_p)) +
+                           sg * direction_value (side)[0] * 0.42f,
+                         meters_value (top_y - 0.5f * ph),
+                         meters_value (z_of (base_p)) +
+                           sg * direction_value (side)[2] * 0.42f)),
+                       dir,
+                       side,
+                       up,
+                       0.075f * u::m,
+                       0.075f * u::m,
+                       0.5f * ph,
+                       tarred,
+                       shade_of (0.82f, 0.14f, jitter (++seed)));
+                next_pier += 3.80f * u::m;
+              }
+              walked += sub_len;
+            }
+          }
+          dl.end ();
+          if (!dl.empty ()) {
+            if (!logged_tr) {
+              logged_tr = true;
+              std::cerr << "moppe: bridges: a footbridge at "
+                        << meters_value (x_of (centre)) << " "
+                        << meters_value (deck_floor) << " "
+                        << meters_value (z_of (centre)) << " (span "
+                        << meters_value (span) << " m)" << std::endl;
+            }
+            m_bridges.push_back (
+              { renderer.create_mesh (dl), centre, 500.0f * u::m });
+            ++m_bridge_count;
+            ++tr_bridges;
+          }
         }
       }
 
