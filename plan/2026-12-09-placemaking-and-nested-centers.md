@@ -231,13 +231,32 @@ and trailmaking. `terrain::RouteGraph` is the unifying spine of inhabitation:
       crisp black Slug `WorldText` lettering, plus smoothed all village/kiosk/
       shelter dusk lantern halos to a three-layer soft amber falloff.
 
+### Stage 14 — Living Nordic Villages, Chimney Woodsmoke & *Gärdesgård* Craft (Done, 2026-12-09)
+- [x] **Curling Birch-Woodsmoke Cottage Chimney Plumes** (`places.cc`):
+      Rendered deterministic, wind-drifted birch woodsmoke plumes rising from
+      every kept Village, Crossroads, Harbor, and farmstead cottage chimney
+      (`(0.60, 6.14, -0.30)` local flue) in both daytime and twilight, expanding
+      and curling smoothly as poetic village landmarks visible from across
+      valleys and ridges.
+- [x] **Continuous Wind-Rippling Swedish *Vimpel* Pennant**
+      (`convivial_places.cc`): Replaced the static flagpole pennant blocks with
+      a smooth 8-segment continuous tapered blue-and-yellow ribbon that ripples
+      organically with travelling wave phase in live play.
+- [x] **Traditional Swedish Split-Rail *Gärdesgård* Fencing**
+      (`convivial_places.{hh,cc}`): Added a weathered diagonal spruce-pole
+      *gärdesgård* fence (paired upright *störar* stakes, dark juniper *vidjor*
+      bindings, overlapping angled spruce *slanor*, and `mov::SolidBox`
+      collider) on the front-right verge of every Village and Crossroads square,
+      symmetrically balancing the *ortnamnsskylt* entrance sign.
+
 ## Next Craft & Visual Beauty Stages
 
-- [ ] **Stage 14 — Living Nordic Villages & Animated Atmosphere**
-  - Gently curling woodsmoke plumes rising from kept Village/Crossroads/Harbor
-    cottage chimneys, wind-animated Swedish *vimpel* pennants reacting gently
-    to wind/time, and 3rd-person visual verification of seated/sheltered poses.
-- [ ] **Stage 15 — Swedish Split-Rail *Gärdesgård* Fencing & Trail Footbridges**
-  - Traditional diagonal spruce-pole *gärdesgård* fencing flanking Village and
-    Crossroads approaches, plus automatic wooden footbridges on `Trail` stream
-    crossings.
+- [ ] **Stage 15 — Automatic Wooden Trail Footbridges & Roadside Wayfinding Polish**
+  - Promote wet stream crossings on `Trail` / `FaintPath` into single-rail
+    wooden footbridges so `tr_bridges > 0` across real mountain valleys, and
+    add weathered timber trail-entry arch/gate stiles (*stätta*) where trails
+    depart from villages and roads.
+- [ ] **Stage 16 — Meadow Wildflower Benches, Birch Groves & Harbor Boat Craft**
+  - Add moored Nordic clinker-built wooden rowboats (*roddbåt*) gently bobbing
+    beside kept Harbor & Beach jetties, and wildflower meadow cairn/bench
+    vignettes.

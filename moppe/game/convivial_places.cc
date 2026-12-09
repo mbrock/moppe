@@ -234,6 +234,11 @@ namespace moppe::game {
       inline constexpr LanternOffset k_fountain_sign { -4.45f * u::m,
                                                        4.45f * u::m,
                                                        0.14f * u::rad };
+      // Traditional Swedish diagonal spruce-pole gärdesgård fence balancing
+      // the front-right verge of each Village or Crossroads square.
+      inline constexpr LanternOffset k_fountain_fence { 4.85f * u::m,
+                                                        4.15f * u::m,
+                                                        -0.22f * u::rad };
       // Summit & pass elevation plaque beside the stacked granite cairn.
       inline constexpr LanternOffset k_cairn_plaque { 1.28f * u::m,
                                                       0.32f * u::m,
@@ -502,8 +507,6 @@ namespace moppe::game {
         constexpr DisplayColor plinth_col { 0.46f, 0.45f, 0.43f };
         constexpr DisplayColor pole_white { 0.92f, 0.92f, 0.90f };
         constexpr DisplayColor gold_knopp { 0.88f, 0.72f, 0.22f };
-        constexpr DisplayColor sweden_blue { 0.03f, 0.32f, 0.62f };
-        constexpr DisplayColor sweden_gold { 0.96f, 0.78f, 0.06f };
 
         render::DrawList dl;
         dl.lit (true);
@@ -543,7 +546,9 @@ namespace moppe::game {
           mp::emit_vertex (dl, r_top * libm::cos (a0), y_top, r_top * libm::sin (a0));
         }
         dl.end ();
-        // Gold finial knob (knopp) at the masthead.
+        // Gold finial knob (knopp) at the masthead. The blue-and-yellow vimpel
+        // pennant is drawn as an animated continuous wind-rippled ribbon in
+        // submit(...) so it flutters gracefully in live play.
         mp::emit_box (dl,
                       -0.06f * u::m,
                       6.40f * u::m,
@@ -552,37 +557,134 @@ namespace moppe::game {
                       6.52f * u::m,
                       0.06f * u::m,
                       gold_knopp);
-        // Swedish blue-and-yellow vimpel pennant streaming along +X.
-        constexpr int segs = 6;
-        constexpr meters_t vimpel_len = 2.30f * u::m;
-        const meters_t step_x = vimpel_len / static_cast<float> (segs);
-        for (int i = 0; i < segs; ++i) {
-          const proportion_t f =
-            (static_cast<float> (i) + 0.5f) / static_cast<float> (segs) *
-            proportion[one];
-          const auto fn = f.numerical_value_in (one);
-          const meters_t x0 = 0.04f * u::m + static_cast<float> (i) * step_x;
-          const meters_t x1 = x0 + step_x + 0.01f * u::m;
-          const meters_t half_h = (0.16f * (1.0f - 0.72f * fn)) * u::m;
-          const meters_t yc = (6.20f - 0.18f * fn * fn) * u::m;
-          const meters_t z_wave =
-            (0.08f * std::sin (fn * 4.2f) * fn) * u::m;
-          mp::emit_box (dl,
-                        x0,
-                        yc,
-                        z_wave - 0.012f * u::m,
-                        x1,
-                        yc + half_h,
-                        z_wave + 0.012f * u::m,
-                        sweden_blue);
-          mp::emit_box (dl,
-                        x0,
-                        yc - half_h,
-                        z_wave - 0.012f * u::m,
-                        x1,
-                        yc,
-                        z_wave + 0.012f * u::m,
-                        sweden_gold);
+        return renderer.create_mesh (dl);
+      }
+
+      // Traditional Swedish diagonal split-spruce gärdesgård fence: paired
+      // upright stakes (störar) bound with dark juniper withes (vidjor) and
+      // steeply angled overlapping spruce rails (slanor).
+      render::MeshPtr bake_gardesgard (render::Renderer& renderer,
+                                       const render::Texture* wood) {
+        namespace mp = mesh_primitives;
+        constexpr DisplayColor stake_col { 0.56f, 0.51f, 0.44f };
+        constexpr DisplayColor rail_col { 0.68f, 0.62f, 0.53f };
+        constexpr DisplayColor withe_col { 0.24f, 0.20f, 0.16f };
+
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.0f * proportion[one],
+                     0.90f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+        if (wood)
+          dl.set_texture (wood);
+        // Five pairs of upright störar stakes along a 3.6 m span, bound with
+        // dark juniper withe bands at two heights.
+        constexpr int pairs = 5;
+        std::uint32_t h = 0x9a4de5u;
+        for (int i = 0; i < pairs; ++i) {
+          h = h * 1664525u + 1013904223u;
+          const meters_t sx =
+            (-1.80f + static_cast<float> (i) * 0.90f) * u::m;
+          const meters_t top_y =
+            (1.24f + 0.12f * static_cast<float> ((h >> 16) & 15u) / 15.0f) *
+            u::m;
+          const auto shade =
+            (0.86f + 0.20f * static_cast<float> ((h >> 8) & 15u) / 15.0f) *
+            scale_factor[one];
+          for (const meters_t sz : { -0.065f * u::m, 0.065f * u::m }) {
+            emit_textured_box (dl,
+                               sx - 0.028f * u::m,
+                               -0.55f * u::m,
+                               sz - 0.028f * u::m,
+                               sx + 0.028f * u::m,
+                               top_y,
+                               sz + 0.028f * u::m,
+                               scale_display (stake_col, shade),
+                               1.2f * u::m);
+          }
+          for (const meters_t wy : { 0.46f * u::m, 0.92f * u::m }) {
+            emit_textured_box (dl,
+                               sx - 0.036f * u::m,
+                               wy - 0.022f * u::m,
+                               -0.095f * u::m,
+                               sx + 0.036f * u::m,
+                               wy + 0.022f * u::m,
+                               0.095f * u::m,
+                               withe_col,
+                               1.0f * u::m);
+          }
+        }
+        // Overlapping diagonal spruce rails (slanor) pitched cleanly at ~20°
+        // woven between the paired upright stakes.
+        const auto emit_slanted_rail = [&] (meters_t x0,
+                                            meters_t y0,
+                                            meters_t x1,
+                                            meters_t y1,
+                                            meters_t z_off,
+                                            DisplayColor col) {
+          const displacement_t a = displacement (x0, y0, z_off);
+          const displacement_t b = displacement (x1, y1, z_off);
+          const displacement_t d = b - a;
+          const meters_t len = length (displacement_value (d)) * u::m;
+          if (len < 1e-3f * u::m)
+            return;
+          const direction_t ax =
+            unit_direction (displacement_value (d) / meters_value (len));
+          const direction_t az = mp::axis_z;
+          const direction_t ay =
+            unit_direction (cross (direction_value (az), direction_value (ax)));
+          constexpr meters_t hr = 0.026f * u::m;
+          const std::array<displacement_t, 4> ring = { {
+            along (ay, -hr) + along (az, -hr),
+            along (ay, hr) + along (az, -hr),
+            along (ay, hr) + along (az, hr),
+            along (ay, -hr) + along (az, hr),
+          } };
+          const std::array<direction_t, 4> norms = { {
+            -az,
+            ay,
+            az,
+            -ay,
+          } };
+          dl.color (col);
+          dl.begin (render::Prim::Quads);
+          for (std::size_t f = 0; f < 4; ++f) {
+            const std::size_t fn = (f + 1) % 4;
+            dl.normal (norms[f]);
+            dl.uv (0.0f, 0.0f);
+            dl.vertex (displacement_value (a + ring[f]));
+            dl.uv (meters_value (len) * 0.7f, 0.0f);
+            dl.vertex (displacement_value (b + ring[f]));
+            dl.uv (meters_value (len) * 0.7f, 0.15f);
+            dl.vertex (displacement_value (b + ring[fn]));
+            dl.uv (0.0f, 0.15f);
+            dl.vertex (displacement_value (a + ring[fn]));
+          }
+          dl.end ();
+        };
+        for (int s = 0; s < 6; ++s) {
+          h = h * 1664525u + 1013904223u;
+          const auto shade =
+            (0.84f + 0.24f * static_cast<float> ((h >> 12) & 15u) / 15.0f) *
+            scale_factor[one];
+          const meters_t rx0 = (-2.05f + static_cast<float> (s) * 0.56f) * u::m;
+          const meters_t rx1 = rx0 + 1.55f * u::m;
+          const meters_t z_jit =
+            ((s % 2 == 0) ? -0.014f : 0.014f) * u::m;
+          emit_slanted_rail (rx0,
+                             0.16f * u::m,
+                             rx1,
+                             0.76f * u::m,
+                             z_jit,
+                             scale_display (rail_col, shade));
+          emit_slanted_rail (rx0 - 0.14f * u::m,
+                             0.52f * u::m,
+                             rx1 - 0.14f * u::m,
+                             1.14f * u::m,
+                             -z_jit,
+                             scale_display (rail_col, shade));
         }
         return renderer.create_mesh (dl);
       }
@@ -2294,6 +2396,7 @@ namespace moppe::game {
     m_overlook_deck.reset ();
     m_summit_plaque.reset ();
     m_village_sign.reset ();
+    m_gardesgard.reset ();
     m_granite.reset ();
     m_colliders.clear ();
     m_box_colliders.clear ();
@@ -2361,6 +2464,8 @@ namespace moppe::game {
           m_flagpole = cp::bake_flagpole (renderer);
         if (!prop.title.empty () && !m_village_sign)
           m_village_sign = cp::bake_village_sign (renderer);
+        if (!m_gardesgard)
+          m_gardesgard = cp::bake_gardesgard (renderer, m_wood.get ());
       }
       if (prop.kind == ConvivialPropKind::Trailhead) {
         inst.chart = kiosk_map (renderer, plan (prop.at), ground, routes);
@@ -2621,6 +2726,8 @@ namespace moppe::game {
         }
         inst.flag_floor =
           height (cp::k_fountain_flagpole.x, cp::k_fountain_flagpole.z);
+        inst.fence_floor =
+          height (cp::k_fountain_fence.x, cp::k_fountain_fence.z);
         if (!prop.title.empty ())
           inst.sign_floor =
             height (cp::k_fountain_sign.x, cp::k_fountain_sign.z);
@@ -2702,6 +2809,31 @@ namespace moppe::game {
             .height = 7.70f * u::m,
             .radius = 0.16f * u::m,
           });
+          {
+            const meters_t glift = inst.fence_floor - inst.floor;
+            const Mat4 gmat =
+              Mat4::translation (Vec3 (0.0f, meters_value (glift), 0.0f)) *
+              inst.frame *
+              Mat4::translation (
+                Vec3 (meters_value (cp::k_fountain_fence.x),
+                      0.0f,
+                      meters_value (cp::k_fountain_fence.z))) *
+              Mat4::rotation (
+                cp::k_fountain_fence.yaw, direction_value (cp::k_up));
+            const direction_t gx = unit_direction (
+              normalized (gmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
+            const direction_t gz = unit_direction (
+              normalized (gmat.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
+            m_box_colliders.push_back (mov::SolidBox {
+              .center =
+                position (gmat.transform_point (Vec3 (0.0f, 0.62f, 0.0f))),
+              .x_axis = gx,
+              .y_axis = cp::k_up,
+              .z_axis = gz,
+              .half_extents =
+                spatial_extent_in_metres (Vec3 (2.10f, 0.65f, 0.14f)),
+            });
+          }
           if (!inst.prop.title.empty ()) {
             const meters_t slift = inst.sign_floor - inst.floor;
             const Mat4 smat =
@@ -2956,6 +3088,81 @@ namespace moppe::game {
             Mat4::rotation (
               cp::k_fountain_flagpole.yaw, direction_value (cp::k_up));
           renderer.draw_mesh (*m_flagpole, fmat, shadow ? 0 : id + 15);
+          if (!shadow) {
+            // Smooth wind-rippled Swedish blue-and-yellow vimpel ribbon.
+            constexpr DisplayColor sweden_blue { 0.05f, 0.34f, 0.66f };
+            constexpr DisplayColor sweden_gold { 0.96f, 0.80f, 0.12f };
+            render::DrawList vdl;
+            render::DrawState vs;
+            vs.cull = false;
+            vdl.state (vs);
+            vdl.lit (true);
+            vdl.fogged (true);
+            vdl.material (0.0f * proportion[one],
+                          0.82f * proportion[one],
+                          0.0f * proportion[one],
+                          0.0f * proportion[one]);
+            vdl.begin (render::Prim::Quads);
+            constexpr int segs = 8;
+            constexpr meters_t vimpel_len = 2.45f * u::m;
+            const auto phase =
+              seconds_value (time) * 4.2f + static_cast<float> (i) * 1.37f;
+            const auto pt_at = [&] (int k) {
+              const auto fn =
+                static_cast<float> (k) / static_cast<float> (segs);
+              const meters_t x = 0.04f * u::m + fn * vimpel_len;
+              const meters_t hh = (0.17f * (1.0f - 0.88f * fn)) * u::m;
+              const meters_t yc =
+                (6.22f - 0.14f * fn * fn +
+                 0.035f * std::cos (phase - fn * 3.4f) * fn) *
+                u::m;
+              const meters_t zw =
+                (0.14f * std::sin (phase - fn * 4.8f) * fn) * u::m;
+              return std::tuple { x, yc, hh, zw };
+            };
+            for (int k = 0; k < segs; ++k) {
+              const auto [x0, y0, h0, z0] = pt_at (k);
+              const auto [x1, y1, h1, z1] = pt_at (k + 1);
+              const auto p0t = fmat.transform_point (
+                Vec3 (meters_value (x0), meters_value (y0 + h0), meters_value (z0)));
+              const auto p0m = fmat.transform_point (
+                Vec3 (meters_value (x0), meters_value (y0), meters_value (z0)));
+              const auto p0b = fmat.transform_point (
+                Vec3 (meters_value (x0), meters_value (y0 - h0), meters_value (z0)));
+              const auto p1t = fmat.transform_point (
+                Vec3 (meters_value (x1), meters_value (y1 + h1), meters_value (z1)));
+              const auto p1m = fmat.transform_point (
+                Vec3 (meters_value (x1), meters_value (y1), meters_value (z1)));
+              const auto p1b = fmat.transform_point (
+                Vec3 (meters_value (x1), meters_value (y1 - h1), meters_value (z1)));
+              const auto n = normalized (cross (p1m - p0m, p0t - p0m));
+              vdl.normal (unit_direction (n));
+              vdl.color (sweden_blue);
+              vdl.vertex (p0m);
+              vdl.vertex (p1m);
+              vdl.vertex (p1t);
+              vdl.vertex (p0t);
+              vdl.color (sweden_gold);
+              vdl.vertex (p0b);
+              vdl.vertex (p1b);
+              vdl.vertex (p1m);
+              vdl.vertex (p0m);
+            }
+            vdl.end ();
+            renderer.draw_list (vdl);
+          }
+        }
+        if (m_gardesgard) {
+          const meters_t lift = inst.fence_floor - inst.floor;
+          const Mat4 gmat =
+            Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) * model *
+            Mat4::translation (
+              Vec3 (meters_value (cp::k_fountain_fence.x),
+                    0.0f,
+                    meters_value (cp::k_fountain_fence.z))) *
+            Mat4::rotation (
+              cp::k_fountain_fence.yaw, direction_value (cp::k_up));
+          renderer.draw_mesh (*m_gardesgard, gmat, shadow ? 0 : id + 29);
         }
         if (m_village_sign && !prop.title.empty ()) {
           const meters_t lift = inst.sign_floor - inst.floor;

@@ -2225,6 +2225,79 @@ namespace moppe::game {
     using namespace places_parts;
     if (m_lit_houses.empty () && m_harbor_lanterns.empty ())
       return;
+    const auto day_n =
+      std::clamp (daylight.numerical_value_in (one), 0.0f, 1.0f);
+
+    // Gently curling birch woodsmoke plumes rising from every kept cottage
+    // chimney in both daytime and twilight (visible as warm village landmarks
+    // from ridge overlooks and across valleys).
+    if (!m_lit_houses.empty ()) {
+      const render::Texture* puff = mesh_primitives::glow_disc (renderer);
+      render::DrawList sdl;
+      render::DrawState smoke;
+      smoke.blend = true;
+      smoke.additive = false;
+      smoke.depth_test = true;
+      smoke.depth_write = false;
+      smoke.cull = false;
+      sdl.state (smoke);
+      sdl.lit (false);
+      sdl.fogged (true);
+      sdl.set_texture (puff);
+      sdl.begin (render::Prim::Quads);
+
+      constexpr meters_t smoke_reach = 1200.0f * u::m;
+      const square_meters_t smoke_reach2 = smoke_reach * smoke_reach;
+      const direction_t breeze =
+        unit_direction (normalized (Vec3 (0.84f, 0.0f, -0.54f)));
+      const direction_t cross_breeze =
+        unit_direction (normalized (Vec3 (0.54f, 0.0f, 0.84f)));
+      const DisplayColor smoke_col (0.28f + 0.58f * day_n,
+                                    0.31f + 0.56f * day_n,
+                                    0.37f + 0.52f * day_n);
+      const auto peak_alpha = 0.14f + 0.14f * day_n;
+
+      for (const LitHouse& house : m_lit_houses) {
+        const position_t at = near_copy (house.origin, camera);
+        if (distance2 (at, camera) > smoke_reach2)
+          continue;
+        const Mat4 model =
+          Mat4::translation (displacement_value (offset (house.origin, at))) *
+          house.frame;
+        const position_t flue =
+          position (model.transform_point (Vec3 (0.60f, 6.14f, -0.30f)));
+        const auto h_phase =
+          static_cast<float> ((house.seed >> 4) & 255u) / 255.0f;
+        constexpr int puffs = 14;
+        for (int p = 0; p < puffs; ++p) {
+          const auto raw = seconds_value (time) * 0.085f + h_phase +
+                           static_cast<float> (p) / static_cast<float> (puffs);
+          const auto age = raw - std::floor (raw);
+          const meters_t rise = (0.18f + 11.2f * age) * u::m;
+          const meters_t downwind = (0.30f * age + 5.2f * age * age) * u::m;
+          const meters_t curl =
+            (0.58f * std::sin (age * 5.4f + h_phase * 6.283f) * age) * u::m;
+          const position_t pos =
+            flue + quantity_cast<isq::position_vector> (
+                     along (up, rise) + along (breeze, downwind) +
+                     along (cross_breeze, curl));
+          const meters_t rad =
+            (0.32f + 1.48f * std::pow (age, 0.72f)) * u::m;
+          const auto fade_in = smoothstep (0.0f, 0.14f, age);
+          const auto fade_out = 1.0f - smoothstep (0.30f, 1.0f, age);
+          const proportion_t alpha =
+            std::clamp (peak_alpha * fade_in * fade_out, 0.0f, 1.0f) *
+            proportion[one];
+          if (alpha <= 0.004f * proportion[one])
+            continue;
+          mesh_primitives::emit_halo (sdl, camera, pos, rad, smoke_col, alpha);
+        }
+      }
+      sdl.end ();
+      if (!sdl.empty ())
+        renderer.draw_list (sdl);
+    }
+
     const proportion_t dusk =
       (1.0f - smoothstep (0.14f, 0.72f, daylight.numerical_value_in (one))) *
       proportion[one];
