@@ -3,6 +3,7 @@
 #include <moppe/color.hh>
 #include <moppe/correct_math.hh>
 #include <moppe/game/cairn.hh>
+#include <moppe/game/fingerposts.hh>
 #include <moppe/game/kiosk_map.hh>
 #include <moppe/game/tiled_texture.hh>
 #include <moppe/game/wayside_model.hh>
@@ -696,7 +697,8 @@ namespace moppe::game {
                          const PlaceGround& ground,
                          std::uint32_t seed,
                          const PlacesPlan* existing_places,
-                         const terrain::SiteEarthworks* existing_earthworks) {
+                         const terrain::SiteEarthworks* existing_earthworks,
+                         std::span<const std::string> route_names) {
     using namespace cp;
     ConvivialPlacesPlan plan;
     plan.period = ground.period;
@@ -711,6 +713,57 @@ namespace moppe::game {
     std::size_t waterfall_overlooks = 0;
     std::size_t meadow_rests = 0;
     std::vector<ClaimedZone> claimed;
+
+    // Builds the Swedish title and two-destination subtitle for a Trailhead
+    // or Crossroads noticeboard kiosk.
+    const auto fill_kiosk_labels = [&] (ConvivialProp& kiosk,
+                                        std::size_t self_idx,
+                                        plan_position_t at) {
+      if (self_idx < route_names.size () && !route_names[self_idx].empty ())
+        kiosk.title = route_names[self_idx];
+      if (route_names.empty ())
+        return;
+      struct Nearby {
+        meters_t dist {};
+        std::string_view name;
+      };
+      std::vector<Nearby> near;
+      for (std::size_t j = 0;
+           j < graph.places.size () && j < route_names.size ();
+           ++j) {
+        if (j == self_idx || route_names[j].empty () ||
+            route_names[j] == kiosk.title)
+          continue;
+        using PK = terrain::PlaceKind;
+        const PK k = graph.places[j].kind;
+        if (k != PK::Village && k != PK::Harbor && k != PK::Crossroads &&
+            k != PK::Waterfall && k != PK::Pass && k != PK::Summit &&
+            k != PK::Beach && k != PK::Campsite && k != PK::Sanctuary &&
+            k != PK::LakeOutlet)
+          continue;
+        const meters_t d = torus_flat_dist (at, graph.places[j].at, plan.period);
+        if (d < 120.0f * u::m)
+          continue;
+        near.push_back ({ d, route_names[j] });
+      }
+      std::ranges::sort (near, {}, &Nearby::dist);
+      std::string sub;
+      int added = 0;
+      for (const Nearby& n : near) {
+        if (added >= 2)
+          break;
+        if (sub.find (n.name) != std::string::npos)
+          continue;
+        std::string dist_str = fingerpost_distance (n.dist);
+        if (n.dist >= 995.0f * u::m)
+          dist_str += " km";
+        if (!sub.empty ())
+          sub += "  \u00b7  ";
+        sub += std::string (n.name) + " " + dist_str;
+        ++added;
+      }
+      kiosk.subtitle = std::move (sub);
+    };
 
     const auto deterministic_dir = [&] (std::size_t idx) {
       const radians_t yaw =
@@ -896,6 +949,7 @@ namespace moppe::game {
           kprop.forward = fwd;
           kprop.clearing_radius = 4.2f * u::m;
           kprop.reach = 380.0f * u::m;
+          fill_kiosk_labels (kprop, i, kiosk_at);
           plan.props.push_back (kprop);
           ++counts[static_cast<std::size_t> (kprop.kind)];
         }
@@ -1217,6 +1271,8 @@ namespace moppe::game {
       }
       prop.at = at_height (at, terrain::surface_elevation_value (elev) * u::m);
       prop.forward = level_dir (fwd);
+      if (prop.kind == ConvivialPropKind::Trailhead)
+        fill_kiosk_labels (prop, i, at);
       if (prop.kind == ConvivialPropKind::Campsite)
         plan.campsite_hearths.push_back (prop.at);
       claimed.push_back ({ at, claim_r });
@@ -1321,6 +1377,7 @@ namespace moppe::game {
     m_granite.reset ();
     m_colliders.clear ();
     m_box_colliders.clear ();
+    m_kiosk_text.reset ();
     m_period = places.period;
     if (places.props.empty ())
       return;
@@ -1366,10 +1423,95 @@ namespace moppe::game {
       }
       m_instances.push_back (std::move (inst));
     }
-    settle (ground);
+    settle (ground, &renderer);
   }
 
-  bool ConvivialPlacesLandscape::settle (const PlaceGround& ground) {
+  void ConvivialPlacesLandscape::rebuild_kiosk_text (render::Renderer& renderer) {
+    m_kiosk_text.reset ();
+    bool has_text = false;
+    for (const Instance& inst : m_instances)
+      if (inst.prop.kind == ConvivialPropKind::Trailhead &&
+          (!inst.prop.title.empty () || !inst.prop.subtitle.empty ())) {
+        has_text = true;
+        break;
+      }
+    if (!has_text)
+      return;
+    if (!m_font)
+      m_font = render::Font::load (renderer, "fonts/Geomini-SemiBold.ttf");
+    if (!m_font || !m_font->ok ())
+      return;
+
+    render::TextList lettering;
+    for (const Instance& inst : m_instances) {
+      if (inst.prop.kind != ConvivialPropKind::Trailhead)
+        continue;
+      const direction_t right = unit_direction (
+        normalized (inst.frame.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
+      const direction_t up = cp::k_up;
+
+      if (!inst.prop.title.empty ()) {
+        render::TextStyle style;
+        style.size = 64.0f; // millimetres, framed on the upper timber rail
+        style.red = 0.98f;
+        style.green = 0.96f;
+        style.blue = 0.90f;
+        const meters_t room = 1.66f * u::m;
+        const meters_t wanted =
+          m_font->measure (inst.prop.title, style) * 0.001f * u::m;
+        if (wanted > room && wanted > 0.0f * u::m)
+          style.size *= (room / wanted).numerical_value_in (one);
+        const meters_t baseline =
+          0.044f * u::m + 0.5f * m_font->cap_height (style.size) * 0.001f * u::m;
+        const std::size_t first = lettering.quads ().size ();
+        m_font->draw (lettering,
+                      0.0f,
+                      baseline.numerical_value_in (si::milli<si::metre>),
+                      inst.prop.title,
+                      style,
+                      render::TextAlign::Center);
+        const position_t origin =
+          position (inst.frame.transform_point (Vec3 (0.0f, 2.081f, 0.114f)));
+        lettering.place (position_value (origin),
+                         direction_value (right) * 0.001f,
+                         direction_value (up) * 0.001f,
+                         first);
+      }
+
+      if (!inst.prop.subtitle.empty ()) {
+        render::TextStyle style;
+        style.size = 56.0f; // millimetres
+        style.red = 0.97f;
+        style.green = 0.95f;
+        style.blue = 0.88f;
+        const meters_t room = 1.68f * u::m;
+        const meters_t wanted =
+          m_font->measure (inst.prop.subtitle, style) * 0.001f * u::m;
+        if (wanted > room && wanted > 0.0f * u::m)
+          style.size *= (room / wanted).numerical_value_in (one);
+        const meters_t baseline =
+          0.044f * u::m + 0.5f * m_font->cap_height (style.size) * 0.001f * u::m;
+        const std::size_t first = lettering.quads ().size ();
+        m_font->draw (lettering,
+                      0.0f,
+                      baseline.numerical_value_in (si::milli<si::metre>),
+                      inst.prop.subtitle,
+                      style,
+                      render::TextAlign::Center);
+        const position_t origin =
+          position (inst.frame.transform_point (Vec3 (0.0f, 0.786f, 0.114f)));
+        lettering.place (position_value (origin),
+                         direction_value (right) * 0.001f,
+                         direction_value (up) * 0.001f,
+                         first);
+      }
+    }
+    if (!lettering.empty ())
+      m_kiosk_text = renderer.create_world_text (lettering);
+  }
+
+  bool ConvivialPlacesLandscape::settle (const PlaceGround& ground,
+                                         render::Renderer* renderer) {
     using namespace cp;
     const bool first = m_colliders.empty ();
     bool changed = false;
@@ -1423,6 +1565,8 @@ namespace moppe::game {
         add_prop_box_colliders (
           inst.prop, inst.frame, seat_lift, m_box_colliders);
       }
+      if (renderer)
+        rebuild_kiosk_text (*renderer);
     }
     return changed;
   }
@@ -1432,6 +1576,8 @@ namespace moppe::game {
                                        std::uint64_t motion_base,
                                        seconds_t time) const {
     submit (renderer, camera, motion_base, time, false);
+    if (m_kiosk_text)
+      renderer.draw_world_text (*m_kiosk_text);
   }
 
   void ConvivialPlacesLandscape::submit (render::Renderer& renderer,

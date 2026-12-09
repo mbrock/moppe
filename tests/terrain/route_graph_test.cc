@@ -2,6 +2,8 @@
 
 #include <moppe/correct_math.hh>
 #include <moppe/game/convivial_places.hh>
+#include <moppe/game/fingerposts.hh>
+#include <moppe/game/place_names.hh>
 #include <moppe/terrain/drainage.hh>
 #include <moppe/terrain/flood.hh>
 #include <moppe/terrain/river.hh>
@@ -12,6 +14,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <set>
 #include <vector>
 
 using namespace moppe;
@@ -345,4 +348,121 @@ MOPPE_TEST (route_graph_nested_centers_grade_terraces_and_compose_places) {
   const game::ConvivialPlacesPlan blocked =
     game::plan_convivial_places (g, pg, 1234u, nullptr, &blocker);
   MOPPE_CHECK (blocked.center_farms.size () < cp.center_farms.size ());
+}
+
+MOPPE_TEST (route_graph_place_names_fingerposts_and_kiosk_labels) {
+  RouteGraph g;
+  g.period = plan_extent (4000.0f * u::m, 4000.0f * u::m);
+  const auto add_place = [&] (PlaceKind kind, meters_t x, meters_t z) {
+    RoutePlace p;
+    p.kind = kind;
+    p.scale = default_place_scale (kind);
+    p.at = plan_position (x, z);
+    p.height = surface_elevation_point (60.0f * u::m);
+    p.emergent = true;
+    g.places.push_back (p);
+  };
+  add_place (PlaceKind::Village, 400.0f * u::m, 2000.0f * u::m);
+  add_place (PlaceKind::Crossroads, 1600.0f * u::m, 2000.0f * u::m);
+  add_place (PlaceKind::Harbor, 3000.0f * u::m, 2000.0f * u::m);
+  add_place (PlaceKind::Pass, 1600.0f * u::m, 800.0f * u::m);
+  add_place (PlaceKind::Waterfall, 1600.0f * u::m, 3200.0f * u::m);
+  add_place (PlaceKind::Campsite, 2400.0f * u::m, 1200.0f * u::m);
+
+  RoadNetwork net;
+  // One RoadPlace coinciding with the Harbor so name inheritance is tested.
+  RoadPlace rp;
+  rp.kind = RoadPlace::Kind::Landing;
+  rp.at = plan_position (3010.0f * u::m, 2005.0f * u::m);
+  rp.height = surface_elevation_point (60.0f * u::m);
+  net.places.push_back (rp);
+
+  const auto make_road = [] (Road::Kind kind,
+                             WayTier tier,
+                             meters_t x0,
+                             meters_t z0,
+                             meters_t x1,
+                             meters_t z1) {
+    Road r;
+    r.kind = kind;
+    r.tier = tier;
+    r.points = { plan_position (x0, z0),
+                 plan_position (0.5f * (x0 + x1), 0.5f * (z0 + z1)),
+                 plan_position (x1, z1) };
+    return r;
+  };
+  // Highway running west-east, ForestTrack north, Trail south, meeting at
+  // (1600, 2000).
+  net.roads.push_back (make_road (Road::Kind::Road,
+                                  WayTier::Highway,
+                                  400.0f * u::m,
+                                  2000.0f * u::m,
+                                  3000.0f * u::m,
+                                  2000.0f * u::m));
+  net.roads.push_back (make_road (Road::Kind::Road,
+                                  WayTier::ForestTrack,
+                                  1600.0f * u::m,
+                                  2000.0f * u::m,
+                                  1600.0f * u::m,
+                                  800.0f * u::m));
+  net.roads.push_back (make_road (Road::Kind::Footpath,
+                                  WayTier::Trail,
+                                  1600.0f * u::m,
+                                  2000.0f * u::m,
+                                  1600.0f * u::m,
+                                  3200.0f * u::m));
+
+  const std::vector<std::string> road_names = game::name_places (net, 42u);
+  const std::vector<std::string> route_names =
+    game::name_route_places (g, net, road_names, 42u);
+  MOPPE_CHECK (route_names.size () == g.places.size ());
+  // Harbor coincides with the Landing RoadPlace, so it inherits its exact name.
+  MOPPE_CHECK (route_names[2] == road_names[0]);
+  // Every RoutePlace receives a distinct non-empty Swedish name.
+  const std::set<std::string> uniq (route_names.begin (), route_names.end ());
+  MOPPE_CHECK (uniq.size () == g.places.size ());
+  for (const std::string& n : route_names)
+    MOPPE_CHECK (!n.empty ());
+
+  // Tier-aware fingerposts at the (1600, 2000) junction point to Highway,
+  // ForestTrack, and Trail destinations including RouteGraph places.
+  const std::vector<game::Fingerpost> posts =
+    game::plan_fingerposts (net, g.period, &g);
+  MOPPE_CHECK (!posts.empty ());
+  bool saw_highway = false;
+  bool saw_track = false;
+  bool saw_trail = false;
+  bool saw_route_board = false;
+  for (const game::Fingerpost& post : posts)
+    for (const game::Fingerpost::Arm& arm : post.arms) {
+      if (arm.tier == WayTier::Highway)
+        saw_highway = true;
+      if (arm.tier == WayTier::ForestTrack)
+        saw_track = true;
+      if (arm.tier == WayTier::Trail)
+        saw_trail = true;
+      for (const game::Fingerpost::Board& b : arm.boards)
+        if (b.place >= net.places.size ())
+          saw_route_board = true;
+    }
+  MOPPE_CHECK (saw_highway && saw_track && saw_trail && saw_route_board);
+
+  // Crossroads kiosk inherits its Swedish title and destination subtitle.
+  game::PlaceGround pg;
+  pg.ground = [] (plan_position_t) {
+    return surface_elevation_point (60.0f * u::m);
+  };
+  pg.water = [] (plan_position_t) {
+    return surface_elevation_point (40.0f * u::m);
+  };
+  pg.sea_level = surface_elevation_point (40.0f * u::m);
+  pg.period = g.period;
+  const game::ConvivialPlacesPlan cp =
+    game::plan_convivial_places (g, pg, 99u, nullptr, nullptr, route_names);
+  bool saw_labeled_kiosk = false;
+  for (const game::ConvivialProp& prop : cp.props)
+    if (prop.kind == game::ConvivialPropKind::Trailhead &&
+        !prop.title.empty () && !prop.subtitle.empty ())
+      saw_labeled_kiosk = true;
+  MOPPE_CHECK (saw_labeled_kiosk);
 }

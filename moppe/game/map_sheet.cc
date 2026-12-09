@@ -342,6 +342,8 @@ namespace moppe::game {
         return 2;
       case Mark::Kind::Place:
         return mark.named () ? 3 : 4;
+      case Mark::Kind::RoutePlace:
+        return 4;
       case Mark::Kind::Camp:
         return 5;
       case Mark::Kind::BusStop:
@@ -524,6 +526,9 @@ namespace moppe::game {
           disc (dl, x, y, 2.4f * unit);
           break;
         }
+        break;
+      case Mark::Kind::RoutePlace:
+        // Symbol is already rendered scale-true by draw_map_structures.
         break;
       }
     }
@@ -1333,6 +1338,9 @@ namespace moppe::game {
         continue;
       if (!show_stops && mark.kind == Mark::Kind::BusStop)
         continue;
+      if (mark.kind == Mark::Kind::RoutePlace && mark.max_span > 0.0f * u::m &&
+          span > mark.max_span)
+        continue;
       points_t x, y;
       if (place (terrain::plan (mark.position), x, y))
         placed.push_back ({ x, y, &mark });
@@ -1407,6 +1415,8 @@ namespace moppe::game {
     const auto words_of = [&] (const Mark& mark) {
       if (mark.kind == Mark::Kind::Waypoint)
         return style (10.0f * u::pt, compass_north, 0.04f * proportion[one]);
+      if (mark.kind == Mark::Kind::RoutePlace)
+        return style (9.8f * u::pt, mark.colour, 0.045f * proportion[one]);
       return mark.named ()
                ? style (10.5f * u::pt,
                         mark.place == terrain::RoadPlace::Kind::Sanctuary

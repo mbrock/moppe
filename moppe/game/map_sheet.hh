@@ -43,6 +43,10 @@ namespace moppe::game {
         // The road network's places (roads.hh): the trailhead, and the
         // rest drawn with their names.
         Place,
+        // A named RouteGraph convivial center (village, harbor, pass,
+        // waterfall, beach, campsite, etc.); its symbol is already drawn by
+        // map_vectors.cc and this mark provides zoom-tiered labeling & hover.
+        RoutePlace,
         // A bus on the loop, and a stop of its (bus.hh), whose name is
         // set only in the near view.
         Bus,
@@ -56,6 +60,9 @@ namespace moppe::game {
       const char* name = "";
       // Which place, for a Place.
       terrain::RoadPlace::Kind place = terrain::RoadPlace::Kind::Trailhead;
+      // Optional zoom ceiling (world span) above which a RoutePlace label
+      // hides to keep continental sheets calm; zero means always visible.
+      meters_t max_span = 0.0f * u::m;
       // True when an idle parked machine sits inside the trailhead fleet depot;
       // collapsed on Whole view and shown cleanly without a text stack in Near.
       bool at_depot = false;

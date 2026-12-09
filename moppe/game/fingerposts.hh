@@ -6,6 +6,7 @@
 #include <moppe/render/text.hh>
 #include <moppe/terrain/domain.hh>
 #include <moppe/terrain/roads.hh>
+#include <moppe/terrain/route_graph.hh>
 
 #include <cstddef>
 #include <functional>
@@ -31,6 +32,7 @@ namespace moppe::game {
       // The way the arm points across the ground from the post.
       plan_direction_t direction = plan_unit_direction (Vec2 (1.0f, 0.0f));
       terrain::Road::Kind kind = terrain::Road::Kind::Road;
+      terrain::WayTier tier = terrain::WayTier::Count;
       // The way it points along is no longer used (roads.hh).
       bool abandoned = false;
       // The nearest first, at most two.
@@ -48,9 +50,14 @@ namespace moppe::game {
   // way (the planner lays each new way from or to an old one, so that is
   // where they all meet) and where each place lies on it -- and
   // plans a post at each junction that is not itself one of the places
-  // (they have their own landmarks). The period is the world's.
+  // (they have their own landmarks). When `routes` is supplied, named
+  // RouteGraph destinations (villages, harbors, passes, waterfalls, beaches,
+  // summits, campsites) are also signposted with place indices offset by
+  // `network.places.size ()`.
   [[nodiscard]] std::vector<Fingerpost>
-  plan_fingerposts (const terrain::RoadNetwork& network, plan_extent_t period);
+  plan_fingerposts (const terrain::RoadNetwork& network,
+                    plan_extent_t period,
+                    const terrain::RouteGraph* routes = nullptr);
 
   // A board's distance as a Swedish signpost gives it: metres to the
   // nearest ten under a kilometre ("320 m"), and beyond, kilometres as a
@@ -86,7 +93,9 @@ namespace moppe::game {
   class RoadSigns {
   public:
     // Plans the posts of a world just activated, to be made anew.
-    void plan (const terrain::RoadNetwork& network, plan_extent_t period);
+    void plan (const terrain::RoadNetwork& network,
+               plan_extent_t period,
+               const terrain::RouteGraph* routes = nullptr);
 
     // Makes the posts if they are not yet made and `hud_font` is up,
     // naming the places `names`, then draws them.

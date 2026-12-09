@@ -47,6 +47,9 @@ namespace moppe::game {
     const BusLine& bus;
     // Each road place's name (place_names.hh).
     const std::vector<std::string>& place_names;
+    // Each RouteGraph convivial place's Swedish name (parallel to
+    // world.route_graph().places).
+    std::span<const std::string> route_place_names {};
     position_t home_base;
     const SkyReading& sky;
     const WildfireSystem* wildfire = nullptr;

@@ -17,7 +17,8 @@ namespace moppe::game {
                           GameSession& session,
                           std::uint32_t world_seed,
                           std::span<const std::string> names,
-                          const position_t& spawn) {
+                          const position_t& spawn,
+                          std::span<const std::string> route_names) {
     MOPPE_PROFILE_ZONE ("startup.plan_places");
     m_seed = world_seed;
     m_site_revision = 0;
@@ -43,7 +44,8 @@ namespace moppe::game {
                                        ground.place_ground (),
                                        world_seed ^ 0xc0115u,
                                        &layout,
-                                       &base.earthworks);
+                                       &base.earthworks,
+                                       route_names);
     append_convivial_centers (convivial, layout);
     append_convivial_clearings (convivial, layout);
     earthworks = terrain::SiteEarthworks (ground.period ());
@@ -164,7 +166,7 @@ namespace moppe::game {
     const auto placed = ground.structure_ground ();
     if (landscape.settle_summits (renderer, layout, placed))
       obstacles.set_tile_trunks (landscape_trunks, landscape.colliders ());
-    if (convivial_landscape.settle (placed))
+    if (convivial_landscape.settle (placed, &renderer))
       obstacles.set_tile_trunks (site_trunks, convivial_landscape.colliders ());
 
     // The sheltered rings are appended after the free-standing camps.

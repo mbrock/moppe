@@ -70,9 +70,31 @@ namespace moppe::game {
       return (plan_value (d) / meters_value (texel)) * u::px;
     };
     for (const auto& way : routes.ways) {
-      const bool road = way.tier <= terrain::WayTier::ForestTrack;
-      const Ink ink =
-        road ? Ink { 106, 90, 68, 255 } : Ink { 174, 87, 47, 255 };
+      Ink ink { 174, 87, 47, 255 };
+      auto radius2 = 0.85f * u::px * u::px;
+      switch (way.tier) {
+      case terrain::WayTier::Highway:
+        ink = Ink { 188, 62, 42, 255 };
+        radius2 = 2.65f * u::px * u::px;
+        break;
+      case terrain::WayTier::CountryRoad:
+        ink = Ink { 156, 118, 46, 255 };
+        radius2 = 1.85f * u::px * u::px;
+        break;
+      case terrain::WayTier::ForestTrack:
+        ink = Ink { 106, 98, 66, 255 };
+        radius2 = 1.25f * u::px * u::px;
+        break;
+      case terrain::WayTier::Trail:
+        ink = Ink { 174, 72, 44, 255 };
+        radius2 = 0.90f * u::px * u::px;
+        break;
+      case terrain::WayTier::FaintPath:
+      case terrain::WayTier::Count:
+        ink = Ink { 152, 118, 86, 255 };
+        radius2 = 0.65f * u::px * u::px;
+        break;
+      }
       for (std::size_t k = 1; k < way.points.size (); ++k) {
         const MapPixels a = pixel_offset (terrain::torus_offset (
                               here, way.points[k - 1], ground.period)) +
@@ -83,13 +105,13 @@ namespace moppe::game {
         const auto& start = a.numerical_value_ref_in (u::px);
         const Vec2 end = (a + delta).numerical_value_in (u::px);
         const int x0 =
-          std::max (0, int (std::floor (std::min (start[0], end[0]) - 1)));
+          std::max (0, int (std::floor (std::min (start[0], end[0]) - 2)));
         const int x1 = std::min (
-          width - 1, int (std::ceil (std::max (start[0], end[0]) + 1)));
+          width - 1, int (std::ceil (std::max (start[0], end[0]) + 2)));
         const int y0 =
-          std::max (0, int (std::floor (std::min (start[1], end[1]) - 1)));
+          std::max (0, int (std::floor (std::min (start[1], end[1]) - 2)));
         const int y1 = std::min (
-          height - 1, int (std::ceil (std::max (start[1], end[1]) + 1)));
+          height - 1, int (std::ceil (std::max (start[1], end[1]) + 2)));
         for (int y = y0; y <= y1; ++y) {
           for (int x = x0; x <= x1; ++x) {
             const MapPixels p = Vec2 (x + .5f, y + .5f) * u::px - a;
@@ -103,11 +125,51 @@ namespace moppe::game {
                     proportion[one]
                 : 0.f * proportion[one];
             const MapPixels d = p - delta * t.numerical_value_in (one);
-            if (dot (d, d) < (road ? 1.75f : 0.85f) * u::px * u::px)
+            if (dot (d, d) < radius2)
               pixels[y * width + x] = ink;
           }
         }
       }
+    }
+    // Landmark dots for nearby convivial places on the local kiosk survey.
+    for (const terrain::RoutePlace& place : routes.places) {
+      using PK = terrain::PlaceKind;
+      Ink dot_ink { 0, 0, 0, 0 };
+      int rad = 2;
+      switch (place.kind) {
+      case PK::Village:
+      case PK::Crossroads:
+        dot_ink = Ink { 164, 52, 38, 255 };
+        rad = 3;
+        break;
+      case PK::Harbor:
+      case PK::Beach:
+      case PK::Waterfall:
+        dot_ink = Ink { 42, 114, 158, 255 };
+        rad = 2;
+        break;
+      case PK::Campsite:
+      case PK::Garden:
+        dot_ink = Ink { 66, 118, 56, 255 };
+        rad = 2;
+        break;
+      default:
+        continue;
+      }
+      const MapPixels pt =
+        pixel_offset (terrain::torus_offset (here, place.at, ground.period)) +
+        Vec2 (width / 2, height / 2) * u::px;
+      const int cx =
+        static_cast<int> (std::lround (pt.numerical_value_ref_in (u::px)[0]));
+      const int cy =
+        static_cast<int> (std::lround (pt.numerical_value_ref_in (u::px)[1]));
+      if (cx < rad + 1 || cx >= width - rad - 1 || cy < rad + 1 ||
+          cy >= height - rad - 1)
+        continue;
+      for (int dy = -rad; dy <= rad; ++dy)
+        for (int dx = -rad; dx <= rad; ++dx)
+          if (dx * dx + dy * dy <= rad * rad)
+            pixels[(cy + dy) * width + (cx + dx)] = dot_ink;
     }
     for (int y = -4; y <= 4; ++y)
       for (int x = -4; x <= 4; ++x) {

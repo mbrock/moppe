@@ -78,8 +78,10 @@ namespace moppe::game {
     };
   }
 
-  std::vector<Fingerpost> plan_fingerposts (const terrain::RoadNetwork& network,
-                                            plan_extent_t period) {
+  std::vector<Fingerpost>
+  plan_fingerposts (const terrain::RoadNetwork& network,
+                    plan_extent_t period,
+                    const terrain::RouteGraph* routes) {
     const auto distance = [&] (const plan_position_t& a,
                                const plan_position_t& b) {
       return reach_of (terrain::torus_offset (b, a, period));
@@ -170,10 +172,41 @@ namespace moppe::game {
         }
       }
     }
-    std::vector<std::size_t> place_cut (network.places.size (),
+    struct SignTarget {
+      plan_position_t at {};
+      std::size_t name_index = 0;
+    };
+    std::vector<SignTarget> targets;
+    targets.reserve (network.places.size () +
+                     (routes ? routes->places.size () : 0));
+    for (std::size_t p = 0; p < network.places.size (); ++p)
+      targets.push_back ({ post_wrap (network.places[p].at, period), p });
+    if (routes) {
+      for (std::size_t rp = 0; rp < routes->places.size (); ++rp) {
+        const terrain::RoutePlace& place = routes->places[rp];
+        using PK = terrain::PlaceKind;
+        if (place.kind != PK::Village && place.kind != PK::Crossroads &&
+            place.kind != PK::Harbor && place.kind != PK::Beach &&
+            place.kind != PK::Waterfall && place.kind != PK::Pass &&
+            place.kind != PK::Summit && place.kind != PK::Campsite)
+          continue;
+        const plan_position_t wrapped = post_wrap (place.at, period);
+        bool duplicate = false;
+        for (std::size_t p = 0; p < network.places.size (); ++p) {
+          if (distance (wrapped, targets[p].at) <= 45.0f * u::m) {
+            duplicate = true;
+            break;
+          }
+        }
+        if (!duplicate)
+          targets.push_back ({ wrapped, network.places.size () + rp });
+      }
+    }
+
+    std::vector<std::size_t> place_cut (targets.size (),
                                         static_cast<std::size_t> (-1));
-    for (std::size_t p = 0; p < network.places.size (); ++p) {
-      const plan_position_t place = post_wrap (network.places[p].at, period);
+    for (std::size_t p = 0; p < targets.size (); ++p) {
+      const plan_position_t place = targets[p].at;
       std::size_t best_road = 0;
       std::pair<float, meters_t> best { 0.0f, k_infinite };
       for (std::size_t r = 0; r < lines.size (); ++r) {
@@ -270,9 +303,9 @@ namespace moppe::game {
       touching[edges[e].b].push_back (e);
     }
 
-    std::vector<std::size_t> place_node (network.places.size (),
+    std::vector<std::size_t> place_node (targets.size (),
                                          static_cast<std::size_t> (-1));
-    for (std::size_t p = 0; p < network.places.size (); ++p)
+    for (std::size_t p = 0; p < targets.size (); ++p)
       if (place_cut[p] != static_cast<std::size_t> (-1))
         place_node[p] = node_of[place_cut[p]];
 
@@ -328,11 +361,14 @@ namespace moppe::game {
         const PostEdge& edge = edges[e];
         arm.direction = edge.a == n ? edge.a_way : edge.b_way;
         arm.kind = network.roads[edge.road].kind;
+        arm.tier = network.roads[edge.road].tier;
         arm.abandoned = network.roads[edge.road].abandoned > age_t::zero ();
-        for (std::size_t p = 0; p < network.places.size (); ++p)
+        for (std::size_t p = 0; p < targets.size (); ++p)
           if (place_node[p] != static_cast<std::size_t> (-1) &&
-              by[place_node[p]] == e)
-            arm.boards.push_back ({ p, metres[place_node[p]] });
+              by[place_node[p]] == e &&
+              metres[place_node[p]] >= 80.0f * u::m)
+            arm.boards.push_back (
+              { targets[p].name_index, metres[place_node[p]] });
         if (arm.boards.empty ())
           continue;
         std::ranges::sort (arm.boards, {}, &Fingerpost::Board::distance);
@@ -408,15 +444,26 @@ namespace moppe::game {
       DisplayColor board, letters, edge;
     };
 
-    // Rural Sweden's colours: an enskild väg's signs are yellow with black
-    // letters, a hiking trail's brown with white, and a board along a way
-    // no longer kept has weathered to the grey of old wood.
+    // Swedish vägvisare colours by tier: blue with white letters for paved
+    // Highways, yellow with black for CountryRoads (enskild väg), warm birch
+    // cream for ForestTracks, brown with white for hiking Trails/FaintPaths,
+    // and weathered grey along abandoned ways.
     BoardPaint board_paint (const Fingerpost::Arm& arm) {
       if (arm.abandoned)
         return { { 0.55f, 0.54f, 0.50f },
                  { 0.30f, 0.29f, 0.27f },
                  { 0.42f, 0.40f, 0.37f } };
-      if (arm.kind == terrain::Road::Kind::Footpath)
+      if (arm.tier == terrain::WayTier::Highway)
+        return { { 0.07f, 0.28f, 0.58f },
+                 { 0.98f, 0.98f, 0.96f },
+                 { 0.05f, 0.20f, 0.42f } };
+      if (arm.tier == terrain::WayTier::ForestTrack)
+        return { { 0.85f, 0.80f, 0.68f },
+                 { 0.16f, 0.14f, 0.10f },
+                 { 0.54f, 0.50f, 0.41f } };
+      if (arm.kind == terrain::Road::Kind::Footpath ||
+          arm.tier == terrain::WayTier::Trail ||
+          arm.tier == terrain::WayTier::FaintPath)
         return { { 0.36f, 0.20f, 0.10f },
                  { 0.97f, 0.95f, 0.90f },
                  { 0.26f, 0.15f, 0.08f } };
@@ -805,8 +852,9 @@ namespace moppe::game {
   }
 
   void RoadSigns::plan (const terrain::RoadNetwork& network,
-                        plan_extent_t period) {
-    m_posts = plan_fingerposts (network, period);
+                        plan_extent_t period,
+                        const terrain::RouteGraph* routes) {
+    m_posts = plan_fingerposts (network, period, routes);
     std::cerr << "moppe: fingerposts: " << m_posts.size () << '\n';
     m_made = false;
     m_feet.clear ();

@@ -195,7 +195,7 @@ namespace moppe {
       draw_home_base_marker (m_world_dl);
       m_signs.draw (r,
                     m_heads_up.hud.font (),
-                    m_place_names,
+                    m_sign_names,
                     [this] (const plan_position_t& at) {
                       return generated_world ().road_surface ().ground (
                         at, world_ground ().elevation (at));

@@ -35,7 +35,8 @@ namespace moppe::game {
                GameSession& session,
                std::uint32_t world_seed,
                std::span<const std::string> names,
-               const position_t& spawn);
+               const position_t& spawn,
+               std::span<const std::string> route_names = {});
 
     // Once the trees stand: the camps among them, and, with a renderer,
     // the built things with their colliders. When `gather_trunks` is supplied,

@@ -1569,6 +1569,61 @@ namespace moppe::game {
           .name = w.place_names[p].c_str (),
           .place = place.kind });
     }
+    // Named RouteGraph convivial centers, revealed progressively by zoom span.
+    const terrain::RouteGraph& route_graph = w.world.route_graph ();
+    for (std::size_t rp = 0; rp < route_graph.places.size () &&
+                             rp < w.route_place_names.size ();
+         ++rp) {
+      const terrain::RoutePlace& place = route_graph.places[rp];
+      const std::string& rname = w.route_place_names[rp];
+      if (rname.empty ())
+        continue;
+      // Avoid duplicating a RoadPlace name already emitted above.
+      if (std::ranges::find (w.place_names, rname) != w.place_names.end ())
+        continue;
+      using PK = terrain::PlaceKind;
+      meters_t max_span = 0.0f * u::m;
+      DisplayColor ink { 0.24f, 0.19f, 0.14f };
+      switch (place.kind) {
+      case PK::Village:
+        max_span = 60000.0f * u::m;
+        ink = DisplayColor (0.28f, 0.14f, 0.10f);
+        break;
+      case PK::Harbor:
+        max_span = 60000.0f * u::m;
+        ink = DisplayColor (0.10f, 0.34f, 0.54f);
+        break;
+      case PK::Crossroads:
+        max_span = 24000.0f * u::m;
+        ink = DisplayColor (0.34f, 0.22f, 0.12f);
+        break;
+      case PK::Waterfall:
+      case PK::Beach:
+        max_span = 16000.0f * u::m;
+        ink = DisplayColor (0.12f, 0.40f, 0.58f);
+        break;
+      case PK::Pass:
+      case PK::Summit:
+        max_span = 16000.0f * u::m;
+        ink = DisplayColor (0.38f, 0.25f, 0.18f);
+        break;
+      case PK::Campsite:
+      case PK::Meadow:
+      case PK::Garden:
+      case PK::Trailhead:
+        max_span = 5500.0f * u::m;
+        ink = DisplayColor (0.24f, 0.34f, 0.20f);
+        break;
+      default:
+        continue;
+      }
+      marks.push_back (
+        { .kind = Mark::Kind::RoutePlace,
+          .position = on_map (terrain::at_elevation (place.at, place.height)),
+          .colour = ink,
+          .name = rname.c_str (),
+          .max_span = max_span });
+    }
     // A stop called after a place it stands at is named by the place.
     for (const BusStop& stop : w.bus.stops ())
       marks.push_back ({ .kind = Mark::Kind::BusStop,

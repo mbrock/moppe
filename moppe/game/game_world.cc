@@ -171,12 +171,20 @@ namespace moppe {
       m_session = std::make_unique<GameSession> (world (), surface ());
       retired_session.reset ();
       retired_world.reset ();
-      m_place_names =
-        name_places (m_generated_world->roads (),
-                     static_cast<std::uint32_t> (m_recipe.seed ().value));
+      const auto seed = static_cast<std::uint32_t> (m_recipe.seed ().value);
+      m_place_names = name_places (m_generated_world->roads (), seed);
+      m_route_place_names = name_route_places (m_generated_world->route_graph (),
+                                               m_generated_world->roads (),
+                                               m_place_names,
+                                               seed);
+      m_sign_names = m_place_names;
+      m_sign_names.insert (m_sign_names.end (),
+                           m_route_place_names.begin (),
+                           m_route_place_names.end ());
       const terrain::TerrainDomain& domain = surface ().domain ();
       m_signs.plan (m_generated_world->roads (),
-                    plan_extent (domain.period_x (), domain.period_z ()));
+                    plan_extent (domain.period_x (), domain.period_z ()),
+                    &m_generated_world->route_graph ());
     }
 
     void MoppeGame::prepare_world_water () {
@@ -445,7 +453,8 @@ namespace moppe {
                      session (),
                      static_cast<std::uint32_t> (recipe ().seed ().value),
                      m_place_names,
-                     m_spawn_position);
+                     m_spawn_position,
+                     m_route_place_names);
       // Grade engineered structure and convivial center pads into the terrain
       // surface, fine tile cache, and CPU physics before terrain upload,
       // forest/boulder streaming, and vehicle placement so every foundation

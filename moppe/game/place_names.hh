@@ -2,6 +2,7 @@
 #define MOPPE_GAME_PLACE_NAMES_HH
 
 #include <moppe/terrain/roads.hh>
+#include <moppe/terrain/route_graph.hh>
 
 #include <cstddef>
 #include <cstdint>
@@ -21,6 +22,18 @@ namespace moppe::game {
   // else changes, and no two places share one.
   [[nodiscard]] std::vector<std::string>
   name_places (const terrain::RoadNetwork& network, std::uint32_t seed);
+
+  // A Swedish name for each place in `graph` (route_graph.hh), in the order
+  // of graph.places. Places coinciding with a named RoadPlace inherit its
+  // name so fingerposts, kiosks, and the survey map agree; every other
+  // village, crossroads, harbor, beach, waterfall, pass, summit, campsite,
+  // meadow, garden, fountain, overlook, and trailhead receives a unique
+  // compound name suited to its kind.
+  [[nodiscard]] std::vector<std::string>
+  name_route_places (const terrain::RouteGraph& graph,
+                     const terrain::RoadNetwork& network,
+                     std::span<const std::string> road_names,
+                     std::uint32_t seed);
 
   // A name for a bus stop of its own (game/bus.hh), the `index`th rolled
   // for the world: a stem of the country round it and a hamlet's, a

@@ -79,20 +79,30 @@ and trailmaking. `terrain::RouteGraph` is the unifying spine of inhabitation:
       `RouteGraph` centers and keep centers clear of `TrailheadBasePlan` pads
       and built road carriageways.
 
-## Future Backlog (Not Yet Done — Remember for Next Passes)
+### Stage 6 — Unified Swedish Place Naming, Tiered Wayfinding & Live Kiosk Typography (Done, 2026-12-09)
+- [x] **Unified Swedish Place Naming** (`place_names.{hh,cc}`): Named all
+      `RouteGraph` Villages (`-by`/`-byn`/`-torp`/`-böle`/`-hem`/`-stad`),
+      Crossroads (`-skäl`/`-korset`/`-krog`/`-backen`/`-vägen`), Harbors,
+      Beaches, Waterfalls, Passes, Summits, Campsites, Meadows, Gardens,
+      Fountains, Overlooks, and Trailheads, inheriting coinciding `RoadPlace`
+      names so maps, fingerposts, and kiosks always agree.
+- [x] **Zoom-Tiered Survey Map Labels** (`map_sheet.{hh,cc}`, `heads_up.{hh,cc}`):
+      Progressive `Mark::Kind::RoutePlace` labels by zoom span (Villages &
+      Harbors up to 60 km, Crossroads up to 24 km, Waterfalls/Beaches/Passes/
+      Summits up to 16 km, Campsites/Meadows/Gardens/Trailheads up to 5.5 km)
+      with collision avoidance and hover tooltips.
+- [x] **Tier-Aware RouteGraph Fingerposts** (`fingerposts.{hh,cc}`): Blue/white
+      Swedish highway boards on `Highway`, yellow/black *enskild väg* on
+      `CountryRoad`, warm birch-cream on `ForestTrack`, hiking brown/white on
+      `Trail`/`FaintPath`, signposting named `RouteGraph` destinations along
+      the road/trail graph.
+- [x] **Live Kiosk Slug World-Text & 5-Tier Local Map** (`convivial_places.{hh,cc}`,
+      `kiosk_map.cc`): Placed each kiosk's Swedish name on its upper timber
+      frame rail and nearest destination distances on its lower timber rail via
+      Slug `WorldText`, paired with 5-tier route colors and landmark dots on
+      the live local map panel.
 
-- [ ] **Stage 6 — Unified Swedish Place Naming, Tiered Wayfinding & Live Kiosk Typography**
-  - Extend `moppe/game/place_names.{hh,cc}` to name all `RouteGraph` Villages
-    (`-by`/`-torp`), Passes (`-passet`/`-skaret`), Waterfalls
-    (`-fallet`/`-forsen`), Beaches (`-stranden`/`-viken`), Summits
-    (`-toppen`/`-kullen`), Meadows/Gardens (`-gläntan`/`-lunden`), and
-    Campsites (`-lägret`/`-stugan`).
-  - Render zoom-tiered Swedish place labels on the survey map (`map_sheet.cc`).
-  - Make `fingerposts.cc` tier-aware: blue/white Swedish road signs on
-    `Highway`, yellow *enskild väg* boards on `CountryRoad`, brown hiking
-    boards + painted trail blazes on `Trail`.
-  - Paint real Slug world-text headers (trailhead name + nearby trail
-    distances) onto the 3D Trailhead Kiosk fascia above the local map panel.
+## Future Backlog (Not Yet Done — Remember for Next Passes)
 
 - [ ] **Stage 7 — Tiered Bridges, Bog Boardwalks (*Spänger*) & Roadside Craft**
   - Differentiate `bridge_render.cc` by `WayTier`: stone-abutment concrete/steel

@@ -317,8 +317,11 @@ namespace moppe {
       Parking m_parking;
       position_t m_home_base_position;
       render::DrawList m_home_base_marker;
-      // Each road place's name (place_names.hh), and the fingerposts.
+      // Each road place's name and RouteGraph place's name (place_names.hh),
+      // concatenated in `m_sign_names` for fingerposts.
       std::vector<std::string> m_place_names;
+      std::vector<std::string> m_route_place_names;
+      std::vector<std::string> m_sign_names;
       RoadSigns m_signs;
       Scanner m_scan;
       bool m_skip_cinematic_requested = false;

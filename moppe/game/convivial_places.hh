@@ -20,12 +20,16 @@
 #include <moppe/gfx/math.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/render/text.hh>
 #include <moppe/terrain/route_graph.hh>
 #include <moppe/terrain/site_earthworks.hh>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
 #include <vector>
 
 namespace moppe::game {
@@ -51,6 +55,9 @@ namespace moppe::game {
     scale_factor_t scale = 1.0f * scale_factor[one];
     meters_t clearing_radius = 3.5f * u::m;
     meters_t reach = 320.0f * u::m;
+    // Optional Slug lettering carried by Trailhead noticeboard kiosks.
+    std::string title;
+    std::string subtitle;
   };
 
   struct ConvivialPlacesPlan {
@@ -83,7 +90,8 @@ namespace moppe::game {
                          std::uint32_t seed,
                          const PlacesPlan* existing_places = nullptr,
                          const terrain::SiteEarthworks* existing_earthworks =
-                           nullptr);
+                           nullptr,
+                         std::span<const std::string> route_names = {});
 
   // Merges nested center farms, waterfront jetties, and clearings into
   // `places` before rooms, nest boxes, and forest/boulder streaming are built.
@@ -110,7 +118,7 @@ namespace moppe::game {
                   const terrain::RouteGraph& routes,
                   const PlaceGround& ground);
 
-    bool settle (const PlaceGround& ground);
+    bool settle (const PlaceGround& ground, render::Renderer* renderer = nullptr);
 
     void draw (render::Renderer& renderer,
                const position_t& camera,
@@ -147,10 +155,14 @@ namespace moppe::game {
                  std::uint64_t motion_base,
                  seconds_t time,
                  bool shadow) const;
+    void rebuild_kiosk_text (render::Renderer& renderer);
+
     render::TexturePtr m_wood, m_stone, m_granite;
     std::array<render::MeshPtr, 3> m_garden_meshes;
     render::MeshPtr m_fireside_seat, m_hearth, m_ripple;
     std::array<render::MeshPtr, convivial_prop_kind_count> m_meshes;
+    std::unique_ptr<render::Font> m_font;
+    render::WorldTextPtr m_kiosk_text;
     std::vector<Instance> m_instances;
     std::vector<mov::Trunk> m_colliders;
     std::vector<mov::SolidBox> m_box_colliders;
