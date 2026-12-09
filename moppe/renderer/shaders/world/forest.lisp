@@ -156,11 +156,11 @@
                       (expt (clamp (dot n half-v) 0.0 1.0) 18.0))))
          (back-dot (clamp (dot (* -1.0 to-eye) light) 0.0 1.0))
          (wrap-back (clamp (/ (+ (dot (* -1.0 n) light) 0.35) 1.35) 0.0 1.0))
-         (glow-tint (mix (vec3 1.18 1.08 0.68) (vec3 1.38 0.90 0.44) golden))
+         (glow-tint (mix (vec3 1.18 1.08 0.68) (vec3 1.42 0.90 0.42) golden))
          (glow (* surface glow-tint sun-light
                   (* foliage visibility ao (- 1.0 (* 0.65 frost))
-                     (+ (* (+ 0.56 (* 0.34 golden)) (expt back-dot 2.6))
-                        (* (+ 0.14 (* 0.16 golden)) wrap-back)))))
+                     (+ (* (+ 0.58 (* 0.44 golden)) (expt back-dot 2.8))
+                        (* (+ 0.14 (* 0.18 golden)) wrap-back)))))
          (sun-rim (* surface (vec3 1.28 0.88 0.44) sun-light
                      (* foliage visibility ao (+ 0.22 (* 0.38 golden)) grazing
                         (smoothstep 0.02 0.65 (swizzle n :y)))))
@@ -845,8 +845,16 @@
                                                               relief)
                                        lit 0.0))
          (sun-light (swizzle sun-diffuse :xyz))
+         ;; White silver-birch trunks tucked under autumn crowns catch warm
+         ;; golden-amber indirect bounce light from the leaves overhead.
+         (birch-warmth (* (- 1.0 furrowed) (swizzle canopy-info :y)
+                          (smoothstep 0.04 0.35 (swizzle light :y))))
+         (trunk-indirect (* indirect
+                            (mix (vec3 1.0 1.0 1.0)
+                                 (vec3 1.18 1.04 0.82)
+                                 (* birch-warmth 0.55))))
          (shaded (* surface (+ (* sun-light (* sun visibility 0.98))
-                               (* indirect occlusion)
+                               (* trunk-indirect occlusion)
                                (lamp-light lamp lamp-color world-position n)))))
     (set-output color (vec4 (hazed shaded world-position eye
                                    fog-color (swizzle sky-sun :xyz) relief)

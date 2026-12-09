@@ -237,6 +237,9 @@
                  (trans 1.0)
                  (hit-flag 0.0)
                  (hit-t 0.0)
+                 (hit-ix (uint 0))
+                 (hit-iy (uint 0))
+                 (hit-iz (uint 0))
                  (hit-w0 (uint 0))
                  (hit-w1 (uint 0))
                  (last-mb (uint 99))
@@ -291,24 +294,27 @@
                          ;; Bit 7 of w1's top byte marks wood voxels (0=foliage, 1=wood).
                          (is-wood (> (logand (shift-right w1 (uint 24)) (uint 128))
                                      (uint 0)))
-                         ;; Keep sub-voxel tree trunks slender and cylindrical
-                         ;; rather than filling an entire 1.2 m voxel cell.
+                         ;; Shared branchless radial shaping inside each voxel:
+                         ;; keeps sub-voxel trunks slender & cylindrical and
+                         ;; rounds off sharp cube corners on 4x8x4 / 8x16x8 crowns
+                         ;; so spruces and birches silhouette organically.
                          (t-mid (+ t-cur (* 0.5 dt)))
-                         (stem-w
-                           (if is-wood
-                               (let* ((fx (- (+ (swizzle p0 :x) (* rx t-mid))
-                                             (+ ix 0.5)))
-                                      (fz (- (+ (swizzle p0 :z) (* rz t-mid))
-                                             (+ iz 0.5)))
-                                      (r2 (+ (* fx fx) (* fz fz))))
-                                 (* 0.62 (smoothstep 0.085 0.012 r2)))
-                               1.0))
-                         (tau (* dens 4.5 stem-w sigma dt))
+                         (fx (- (+ (swizzle p0 :x) (* rx t-mid)) (+ ix 0.5)))
+                         (fz (- (+ (swizzle p0 :z) (* rz t-mid)) (+ iz 0.5)))
+                         (r2 (+ (* fx fx) (* fz fz)))
+                         (r-hi (if is-wood 0.085 (if (> bx-n (uint 1)) 0.58 0.48)))
+                         (r-lo (if is-wood 0.012 0.14))
+                         (shape-w (* (if is-wood 0.62 1.10)
+                                     (smoothstep r-hi r-lo r2)))
+                         (tau (* dens 4.5 shape-w sigma dt))
                          (trans-next (* trans (exp (* -1.0 tau)))))
                     (if (<= trans-next thresh)
                         (progn
                           (set-var hit-flag 1.0)
-                          (set-var hit-t (+ t-cur (* 0.5 dt)))
+                          (set-var hit-t t-mid)
+                          (set-var hit-ix uix)
+                          (set-var hit-iy uiy)
+                          (set-var hit-iz uiz)
                           (set-var hit-w0 w0)
                           (set-var hit-w1 w1))
                         (set-var trans trans-next))))))
@@ -367,6 +373,61 @@
                               tree-kind clump-seed crown-h y-frac
                               foliage is-branch i4-alt i5)))
                (light (swizzle sun-direction :xyz))
+               ;; Zero-buffer-read 3D intra-tree sun self-shadowing: uses the
+               ;; hit macro-brick's 64-bit occupancy (cur-occ-lo/hi) and the
+               ;; tree's 16-bit macro-mask ALREADY in registers!
+               (sun-loc (normalize (vec3 (dot light right)
+                                         (dot light up)
+                                         (dot light forward))))
+               (hc (vec3 (+ (float hit-ix) 0.5)
+                         (+ (float hit-iy) 0.5)
+                         (+ (float hit-iz) 0.5)))
+               (s1 (floor (+ hc (* sun-loc 1.35))))
+               (s1-in (and foliage
+                           (>= (swizzle s1 :x) 0.0) (< (swizzle s1 :x) nx)
+                           (>= (swizzle s1 :y) 0.0) (< (swizzle s1 :y) ny)
+                           (>= (swizzle s1 :z) 0.0) (< (swizzle s1 :z) nz)))
+               (s1-occ
+                 (if s1-in
+                     (let* ((ux (uint (swizzle s1 :x)))
+                            (uy (uint (swizzle s1 :y)))
+                            (uz (uint (swizzle s1 :z)))
+                            (smb (+ (shift-right ux (uint 2))
+                                    (+ (* (shift-right uz (uint 2)) bx-n)
+                                       (* (shift-right uy (uint 2)) bxz-n)))))
+                       (if (= smb last-mb)
+                           (let* ((sbit (+ (logand ux (uint 3))
+                                           (+ (* (uint 4) (logand uz (uint 3)))
+                                              (* (uint 16) (logand uy (uint 3))))))
+                                  (sw (if (< sbit (uint 32))
+                                          cur-occ-lo cur-occ-hi))
+                                  (ss (if (< sbit (uint 32))
+                                          sbit (- sbit (uint 32)))))
+                             (if (> (logand (shift-right sw ss) (uint 1))
+                                    (uint 0))
+                                 0.44 0.0))
+                           (if (> (logand (shift-right macro-mask smb) (uint 1))
+                                  (uint 0))
+                               0.32 0.0)))
+                     0.0))
+               (s2 (floor (+ hc (* sun-loc 2.80))))
+               (s2-in (and foliage
+                           (>= (swizzle s2 :x) 0.0) (< (swizzle s2 :x) nx)
+                           (>= (swizzle s2 :y) 0.0) (< (swizzle s2 :y) ny)
+                           (>= (swizzle s2 :z) 0.0) (< (swizzle s2 :z) nz)))
+               (s2-occ
+                 (if s2-in
+                     (let* ((ux (uint (swizzle s2 :x)))
+                            (uy (uint (swizzle s2 :y)))
+                            (uz (uint (swizzle s2 :z)))
+                            (smb (+ (shift-right ux (uint 2))
+                                    (+ (* (shift-right uz (uint 2)) bx-n)
+                                       (* (shift-right uy (uint 2)) bxz-n)))))
+                       (if (> (logand (shift-right macro-mask smb) (uint 1))
+                              (uint 0))
+                           0.18 0.0))
+                     0.0))
+               (tree-self-lit (clamp (- 1.0 (+ s1-occ s2-occ)) 0.42 1.0))
                (gi-uv (* (swizzle p-hit :xz) (swizzle world-gi :xy)))
                (gi-sample (sample-level sky-gi linear-repeat gi-uv 0.0))
                (ha (sample-level horizon-a linear-repeat gi-uv 0.0))
@@ -379,7 +440,7 @@
                (crown-lift (* foliage-f ao 0.85))
                (shadow-bias (if foliage 1.5 0.35))
                (lit (* (sun-lit-once shadow-map shadow-compare p-hit shadow-bias)
-                       h-lit))
+                       h-lit tree-self-lit))
                ;; Velvet canopy opposition effect (hotspot) modulated by SGGX
                ;; roughness: looking with the sun hides inter-crown shadow pockets.
                (cos-phase (dot view-w light))

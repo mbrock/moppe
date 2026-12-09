@@ -192,12 +192,14 @@
                              (gx-p (* 0.5 (+ (- h10 h00) (- h11 h01))))
                              (gz-p (* 0.5 (+ (- h01 h00) (- h11 h10))))
                              (g0-raw (- g-avg (* 0.5 (+ gx-p gz-p))))
-                             ;; Conservative floor margin for curved ridge crests.
+                             ;; Conservative floor margin for curved ridge crests;
+                             ;; allow low 2.8 m bricks for stunted subalpine fell
+                             ;; birches hugging the treeline.
                              (g-sag (max 0.0 (- g-avg g-ctr)))
                              (g0 (- g0-raw (* 0.55 g-sag)))
                              (brick-h (clamp (+ (min (* peak-c 0.90) 24.0)
                                                 (* 0.55 g-sag) 0.8)
-                                             5.0 28.0))
+                                             2.8 28.0))
                              (cell-m (* span 0.25))
                              (sub-mip (if is-l1 0.0 (if is-l2 1.0 2.0)))
                              (sub-cx0 (* cx (int 4)))
@@ -497,6 +499,7 @@
            (b2 (buffer-element bricks (+ base (uint 2))))
            (occ-lo (bit-cast :uint (swizzle b2 :x)))
            (occ-hi (bit-cast :uint (swizzle b2 :y)))
+           (col-sp (bit-cast :uint (swizzle b2 :z)))
            (col-dn (bit-cast :uint (swizzle b2 :w)))
            ;; Ray in terrain-sheared [0, 4]^3 space.
            (raw-d (- local-pos local-eye))
@@ -591,13 +594,22 @@
                                   0.0 1.0))
                      (pz-c (- (+ (swizzle p0 :z) (* rz t-mid)) (+ iz 0.5 jz)))
                      (r2 (+ (* px-c px-c) (* pz-c pz-c)))
-                     ;; Domed crown profile on top voxels (squared radius avoids
-                     ;; sqrt inside the 12-step DDA loop), rounded on flanks.
-                     (r-cap2 (if is-top
-                                 (* 0.3364 (max (- 1.0 (* py-c 0.78)) 0.08))
-                                 0.36))
+                     ;; Branchless species-true 3D crown shaping inside DDA:
+                     ;; pointed Norway spruce spires vs lush domed birches/pines.
+                     (is-spruce-f (if (= (logand (shift-right col-sp
+                                                              (* col-i (uint 2)))
+                                                 (uint 3))
+                                         (uint 0))
+                                      1.0 0.0))
+                     (taper (max (- 1.0 (* py-c (mix 0.74 0.94 is-spruce-f)))
+                                 0.05))
+                     (top-r2 (* (mix 0.42 (* 0.34 taper) is-spruce-f) taper))
+                     (side-r2 (mix 0.41
+                                   (* 0.36 (max (- 1.0 (* (float uiy) 0.12)) 0.48))
+                                   is-spruce-f))
+                     (r-cap2 (if is-top top-r2 side-r2))
                      (lobe-w (smoothstep (* r-cap2 1.25) (* r-cap2 0.22) r2))
-                     (top-w (if is-top (smoothstep 0.98 0.16 py-c) 1.0))
+                     (top-w (if is-top (smoothstep 0.98 0.14 py-c) 1.0))
                      (tau (* dens lobe-w top-w 5.4 dt))
                      (trans-next (* trans (exp (* -1.0 tau)))))
                 (if (<= trans-next thresh)
@@ -631,7 +643,6 @@
                (b0 (buffer-element bricks base))
                (b1 (buffer-element bricks (+ base (uint 1))))
                (b3 (buffer-element bricks (+ base (uint 3))))
-               (col-sp (bit-cast :uint (swizzle b2 :z)))
                (col-i (+ hit-ix (* (uint 4) hit-iz)))
                (sp-code (logand (shift-right col-sp (* col-i (uint 2)))
                                 (uint 3)))
@@ -653,30 +664,46 @@
                                         (+ 0.55 (* 0.55 crown-frac))
                                         (* fz 1.45))))
                (n (normalize (mix g-norm lobe-n 0.72)))
-               ;; Free intra-brick 3D sun self-shadowing from uvec2 bitmask!
+               ;; Smooth 2-tap intra-brick 3D sun self-shadowing directly from
+               ;; the 64-bit uvec2 occupancy mask (zero texture fetches).
                (light (swizzle sun-direction :xyz))
-               (sun-dx (if (> (swizzle light :x) 0.25) (int 1)
-                           (if (< (swizzle light :x) -0.25) (int -1) (int 0))))
-               (sun-dz (if (> (swizzle light :z) 0.25) (int 1)
-                           (if (< (swizzle light :z) -0.25) (int -1) (int 0))))
-               (nx-i (+ (int hit-ix) sun-dx))
-               (ny-i (+ (int hit-iy) (int 1)))
-               (nz-i (+ (int hit-iz) sun-dz))
-               (in-nb (and (>= nx-i (int 0)) (< nx-i (int 4))
-                           (>= ny-i (int 0)) (< ny-i (int 4))
-                           (>= nz-i (int 0)) (< nz-i (int 4))))
-               (nb-bit (if in-nb
-                           (+ (uint nx-i)
-                              (+ (* (uint 4) (uint nz-i))
-                                 (* (uint 16) (uint ny-i))))
-                           (uint 0)))
-               (nb-word (if (< nb-bit (uint 32)) occ-lo occ-hi))
-               (nb-shift (if (< nb-bit (uint 32)) nb-bit (- nb-bit (uint 32))))
-               (sun-blocked (and in-nb
-                                 (> (logand (shift-right nb-word nb-shift)
-                                            (uint 1))
-                                    (uint 0))))
-               (self-lit (if sun-blocked 0.44 1.0))
+               (sun-dx (if (> (swizzle light :x) 0.22) (int 1)
+                           (if (< (swizzle light :x) -0.22) (int -1) (int 0))))
+               (sun-dz (if (> (swizzle light :z) 0.22) (int 1)
+                           (if (< (swizzle light :z) -0.22) (int -1) (int 0))))
+               (nx1 (+ (int hit-ix) sun-dx))
+               (ny1 (+ (int hit-iy) (int 1)))
+               (nz1 (+ (int hit-iz) sun-dz))
+               (in-n1 (and (>= nx1 (int 0)) (< nx1 (int 4))
+                           (>= ny1 (int 0)) (< ny1 (int 4))
+                           (>= nz1 (int 0)) (< nz1 (int 4))))
+               (b1-occ
+                 (if in-n1
+                     (let* ((nb (+ (uint nx1)
+                                   (+ (* (uint 4) (uint nz1))
+                                      (* (uint 16) (uint ny1)))))
+                            (nw (if (< nb (uint 32)) occ-lo occ-hi))
+                            (ns (if (< nb (uint 32)) nb (- nb (uint 32)))))
+                       (if (> (logand (shift-right nw ns) (uint 1)) (uint 0))
+                           0.38 0.0))
+                     0.0))
+               (nx2 (+ (int hit-ix) (* (int 2) sun-dx)))
+               (ny2 (+ (int hit-iy) (int 2)))
+               (nz2 (+ (int hit-iz) (* (int 2) sun-dz)))
+               (in-n2 (and (>= nx2 (int 0)) (< nx2 (int 4))
+                           (>= ny2 (int 0)) (< ny2 (int 4))
+                           (>= nz2 (int 0)) (< nz2 (int 4))))
+               (b2-occ
+                 (if in-n2
+                     (let* ((nb (+ (uint nx2)
+                                   (+ (* (uint 4) (uint nz2))
+                                      (* (uint 16) (uint ny2)))))
+                            (nw (if (< nb (uint 32)) occ-lo occ-hi))
+                            (ns (if (< nb (uint 32)) nb (- nb (uint 32)))))
+                       (if (> (logand (shift-right nw ns) (uint 1)) (uint 0))
+                           0.28 0.0))
+                     0.0))
+               (self-lit (clamp (- 1.0 (+ b1-occ b2-occ)) 0.34 1.0))
                ;; World-anchored per-column ruska & moisture variation.
                (autumn-val (swizzle b3 :y))
                (moisture (swizzle b3 :z))
