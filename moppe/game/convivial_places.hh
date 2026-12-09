@@ -65,6 +65,12 @@ namespace moppe::game {
     // True on Meadow rest stops to pair the bench with a Nordic timber picnic
     // table (rastplatsbord).
     bool has_picnic_table = false;
+    // True on Harbor & Beach waterfront benches to pair with a coastal wooden
+    // fishing-net drying rack (nätställning) and stacked pine crates.
+    bool has_harbor_rack = false;
+    // True on standalone modal-seam Trailhead kiosks to frame the trail entry
+    // with a rustic Nordic timber gateway arch (vandringsportal).
+    bool has_trail_arch = false;
   };
 
   struct ConvivialPlacesPlan {
@@ -170,6 +176,7 @@ namespace moppe::game {
       meters_t plaque_floor {};
       meters_t table_floor {};
       meters_t rack_floor {};
+      meters_t arch_floor {};
       std::array<meters_t, 2> kiosk_step_floor {};
       std::array<meters_t, 10> garden_floor {};
       Mat4 frame {};
@@ -192,6 +199,7 @@ namespace moppe::game {
     render::MeshPtr m_firewood_stack, m_overlook_deck;
     render::MeshPtr m_summit_plaque, m_village_sign, m_gardesgard;
     render::MeshPtr m_picnic_table, m_bike_rack;
+    render::MeshPtr m_trail_arch, m_harbor_rack;
     std::array<render::MeshPtr, convivial_prop_kind_count> m_meshes;
     std::unique_ptr<render::Font> m_font;
     render::WorldTextPtr m_kiosk_text;

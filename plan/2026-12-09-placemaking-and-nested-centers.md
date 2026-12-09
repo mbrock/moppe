@@ -302,9 +302,28 @@ and trailmaking. `terrain::RouteGraph` is the unifying spine of inhabitation:
       stop name and real computed headway (`Linje 1 · var 9 min`), and a
       slatted roadside waste bin.
 
+### Stage 18 — Trailhead Gateway Archways, Coastal Net Racks & Bus-Shelter Sitting (Done, 2026-12-09)
+- [x] **Interactive Bus-Shelter Bench Sitting** (`surroundings.cc`): Extended
+      `bench_at_hand(...)` across `BusLine::stops()` so the player can step
+      into any Falu-red roadside bus shelter, press `E` to sit down on the
+      interior wooden bench facing the highway under the warm dusk ceiling
+      lamp, and drift time forward (`W`) while waiting for the country bus.
+- [x] **Nordic Trailhead Gateway Archways (*Vandringsportal*) & Fingerpost Clearance**
+      (`convivial_places.{hh,cc}`): Added a rustic weathered-timber trail-entry
+      gateway arch (`m_trail_arch`, twin posts with Swedish orange-red
+      trail-blaze bands, mortised lintel beam, smooth 45° diagonal knee-braces,
+      shingle snow-cap, and `mov::Trunk` post colliders) beside every standalone
+      modal-seam `Trailhead` kiosk, stepping kiosks `5.0 m` along the verge so
+      junction fingerposts stand cleanly beside the ensemble with zero overlap.
+- [x] **Coastal Fishing-Net Drying Racks & Stacked Fish Crates (*Nätställning*)**
+      (`convivial_places.{hh,cc}`): Paired Harbor & Beach waterfront benches
+      with a weathered-timber coastal net-drying frame (`m_harbor_rack`) draped
+      with an open-mesh dark-hemp fishing net, cork headrope floats, stacked
+      weathered-pine fish crates underneath, and a `mov::SolidBox` collider.
+
 ## Next Craft & Visual Beauty Stages
 
-- [ ] **Stage 18 — Wayside Stile Gates (*Stätta*), Orchard / Birch Meadow Accents & Seated Hiker Showcase**
-  - Add rustic weathered-timber trail-entry stile gates where hiking trails
-    depart from villages or roads, plus a 3rd-person visual verification pass
-    of interactive bench sitting and shelter resting.
+- [ ] **Stage 19 — Wayside Bridge Lanterns, Village Timber Well-House & Forest Campfire Vignettes**
+  - Add weathered-timber stone-curb village pump/well houses or floral planters
+    at Village squares, subtle dusk lanterns on major village approach bridges,
+    and additional cozy details at `Sanctuary` approaches.

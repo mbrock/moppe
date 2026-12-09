@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 96.6,
       "files": 79,
-      "typed": 4527,
+      "typed": 4530,
       "raw_float": 49,
       "raw_vector": 110,
-      "escapes": 2175
+      "escapes": 2177
     },
     "HUD & map": {
       "share": 89.0,
@@ -60,10 +60,10 @@
     "Places & camp": {
       "share": 98.0,
       "files": 14,
-      "typed": 1482,
+      "typed": 1511,
       "raw_float": 20,
       "raw_vector": 11,
-      "escapes": 588
+      "escapes": 619
     },
     "Platform game interface": {
       "share": 91.0,

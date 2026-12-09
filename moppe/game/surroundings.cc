@@ -5,6 +5,8 @@
 
 #include <moppe/game/surroundings.hh>
 
+#include <moppe/game/bus.hh>
+
 #include <moppe/game/camp.hh>
 #include <moppe/game/companion.hh>
 #include <moppe/game/convivial_places.hh>
@@ -455,11 +457,14 @@ namespace moppe::game {
   std::optional<PlaceRest> bench_at_hand (const GameSession& session,
                                           const Surroundings& around) {
     const GameLogicState& logic = session.logic ();
-    if (!around.convivial || logic.m_doing != Doing::on_foot () ||
-        logic.m_camp.resting)
+    if ((!around.convivial && !around.bus) ||
+        logic.m_doing != Doing::on_foot () || logic.m_camp.resting)
       return std::nullopt;
     const position_t feet = session.walker ().position ();
-    const plan_extent_t period = around.convivial->period;
+    const plan_extent_t period =
+      around.convivial && x_of (around.convivial->period) > 0.0f * u::m
+        ? around.convivial->period
+        : (around.bus ? around.bus->period () : plan_extent_t {});
     std::optional<PlaceRest> best;
     square_meters_t best_d2 = 2.6f * 2.6f * u::m2;
     const auto consider = [&] (const position_t& raw_seat,
@@ -483,16 +488,35 @@ namespace moppe::game {
         };
       }
     };
-    for (const ConvivialProp& prop : around.convivial->props) {
-      if (prop.kind == ConvivialPropKind::ViewBench) {
-        consider (prop.at, prop.forward, 2.6f * u::m);
-      } else if (prop.kind == ConvivialPropKind::Campsite) {
-        // Fireside bench stands 1.75 m in front of the fire ring, facing it.
+    if (around.convivial) {
+      for (const ConvivialProp& prop : around.convivial->props) {
+        if (prop.kind == ConvivialPropKind::ViewBench) {
+          consider (prop.at, prop.forward, 2.6f * u::m);
+        } else if (prop.kind == ConvivialPropKind::Campsite) {
+          // Fireside bench stands 1.75 m in front of the fire ring, facing it.
+          const position_t seat =
+            shift (prop.at, along (prop.forward, 1.75f * u::m));
+          consider (seat,
+                    unit_direction (-direction_value (prop.forward)),
+                    2.2f * u::m);
+        }
+      }
+    }
+    if (around.bus) {
+      for (const BusStop& stop : around.bus->stops ()) {
+        if (!stop.shelter)
+          continue;
+        const direction_t to_road = unit_direction (
+          Vec3 (direction_value (stop.forward)[2],
+                0.0f,
+                -direction_value (stop.forward)[0]));
+        const position_t shelter_at =
+          stop.shelter->point_for (terrain::world_origin, feet, period);
+        // The shelter bench runs along the inside back wall (-0.45 m from
+        // shelter center along to_road), facing straight out toward the road.
         const position_t seat =
-          shift (prop.at, along (prop.forward, 1.75f * u::m));
-        consider (seat,
-                  unit_direction (-direction_value (prop.forward)),
-                  2.2f * u::m);
+          shift (shelter_at, along (to_road, -0.45f * u::m));
+        consider (seat, to_road, 2.5f * u::m);
       }
     }
     return best;
