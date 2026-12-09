@@ -38,6 +38,9 @@ namespace moppe::game {
     std::size_t furniture_count () const noexcept {
       return m_furniture_count;
     }
+    std::size_t culvert_count () const noexcept {
+      return m_culvert_count;
+    }
 
   private:
     struct Bridge {
@@ -63,6 +66,7 @@ namespace moppe::game {
     std::size_t m_bridge_count = 0;
     std::size_t m_boardwalk_count = 0;
     std::size_t m_furniture_count = 0;
+    std::size_t m_culvert_count = 0;
     const terrain::RoadSurface* m_road_surface = nullptr;
     plan_extent_t m_period = plan_extent (0.0f * u::m, 0.0f * u::m);
   };

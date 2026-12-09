@@ -232,6 +232,9 @@ namespace moppe::game {
     std::size_t lit_house_count () const noexcept {
       return m_lit_houses.size ();
     }
+    const std::vector<position_t>& harbor_lanterns () const noexcept {
+      return m_harbor_lanterns;
+    }
 
     const std::vector<mov::Trunk>& colliders () const noexcept {
       return m_colliders;
@@ -278,6 +281,7 @@ namespace moppe::game {
     BuildingMaterials m_materials;
     std::vector<Piece> m_pieces;
     std::vector<LitHouse> m_lit_houses;
+    std::vector<position_t> m_harbor_lanterns;
     std::vector<mov::Trunk> m_colliders;
     std::vector<position_t> m_beacons;
     plan_extent_t m_period = plan_extent (0.0f * u::m, 0.0f * u::m);

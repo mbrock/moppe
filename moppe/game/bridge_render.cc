@@ -32,6 +32,7 @@ namespace moppe::game {
     constexpr DisplayColor snow_pole_collar { 0.14f, 0.14f, 0.15f };
     constexpr DisplayColor milestone_face { 0.82f, 0.78f, 0.68f };
     constexpr DisplayColor trail_blaze_red { 0.88f, 0.25f, 0.11f };
+    constexpr DisplayColor culvert_bore { 0.08f, 0.09f, 0.10f };
 
     // A hash of `k` spread evenly over 0..1.
     proportion_t jitter (std::uint32_t k) {
@@ -171,6 +172,7 @@ namespace moppe::game {
     m_bridge_count = 0;
     m_boardwalk_count = 0;
     m_furniture_count = 0;
+    m_culvert_count = 0;
     const terrain::RoadFormation& formation = road_surface.formation ();
     m_period = plan_extent (surface.domain ().period_x (),
                             surface.domain ().period_z ());
@@ -213,7 +215,8 @@ namespace moppe::game {
     const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
     std::uint32_t seed = 0;
     std::size_t hw_bridges = 0, cr_bridges = 0, ft_bridges = 0, tr_bridges = 0;
-    bool logged_hw = false, logged_ft = false, logged_bw = false;
+    bool logged_hw = false, logged_ft = false, logged_bw = false,
+         logged_culvert = false;
 
     for (const terrain::Road& road : roads.roads) {
       const terrain::WayTier eff_tier =
@@ -996,14 +999,223 @@ namespace moppe::game {
         }
         flush_chunk ();
       }
+
+      // ---- Granite Masonry Culvert Headwalls at Road Stream Crossings ----
+      if (!is_foot && !road.culverts.empty () && road.points.size () >= 2) {
+        const terrain::TierSpec& spec = terrain::tier_spec (eff_tier);
+        const meters_t toe_min = spec.half_width + spec.shoulder + 0.65f * u::m;
+        for (const terrain::RoadCulvert& c : road.culverts) {
+          if (c.at >= road.points.size () || c.diameter < 0.2f * u::m)
+            continue;
+          const std::size_t i0 = c.at > 0 ? c.at - 1 : 0;
+          const std::size_t i1 =
+            c.at + 1 < road.points.size () ? c.at + 1 : road.points.size () - 1;
+          const plan_displacement_t d = road.points[i1] - road.points[i0];
+          if (dot (d, d) < 1e-6f * u::m * u::m)
+            continue;
+          const direction_t dir = unit_direction (normalized (
+            Vec3 (meters_value (x_of (d)), 0.0f, meters_value (z_of (d)))));
+          const direction_t side = unit_direction (
+            Vec3 (-direction_value (dir)[2], 0.0f, direction_value (dir)[0]));
+          const plan_position_t origin_p = road.points[c.at];
+          const plan_position_t centre = into_period (origin_p, m_period);
+          const meters_t inv_y =
+            terrain::surface_elevation_value (c.invert) * u::m;
+          const meters_t diam =
+            std::clamp (c.diameter, 0.45f * u::m, 2.2f * u::m);
+          const meters_t wall_hw = 0.5f * diam + 0.72f * u::m;
+          const meters_t pipe_r = 0.5f * diam + 0.09f * u::m;
+          const meters_t bore_r = 0.44f * diam;
+
+          render::DrawList dl;
+          dl.lit (true);
+          dl.fogged (true);
+          dl.material (0.0f * proportion[one],
+                       0.92f * proportion[one],
+                       0.0f * proportion[one],
+                       0.0f * proportion[one]);
+          dl.begin (render::Prim::Triangles);
+          meters_t logged_toe = toe_min;
+          int logged_sgn = 1;
+          for (const int sgn : { -1, 1 }) {
+            const auto fs = static_cast<float> (sgn);
+            const direction_t out_n = sgn > 0 ? side : -side;
+            // March outward down the graded embankment slope until the slope
+            // descends to the culvert crown so the masonry headwall seats
+            // directly into the fill as a retaining face.
+            meters_t toe_off = toe_min;
+            meters_t best_gy = 1e9f * u::m;
+            bool daylight = false;
+            for (int step = 0; step <= 26; ++step) {
+              const meters_t probe_off =
+                toe_min + static_cast<float> (step) * 0.5f * u::m;
+              const plan_position_t probe_p =
+                origin_p +
+                plan_displacement (fs * direction_value (side)[0] * probe_off,
+                                   fs * direction_value (side)[2] * probe_off);
+              const meters_t gy = road_ground (probe_p);
+              if (gy < best_gy) {
+                best_gy = gy;
+                toe_off = probe_off;
+              }
+              if (gy <= inv_y + 0.62f * diam) {
+                toe_off = probe_off;
+                best_gy = gy;
+                daylight = true;
+                break;
+              }
+            }
+            if (!daylight && best_gy > inv_y + diam + 0.45f * u::m)
+              continue;
+            const meters_t local_inv =
+              std::max (inv_y, best_gy - 0.32f * diam);
+            const meters_t pipe_mid_y = local_inv + 0.5f * diam;
+            const meters_t wall_bot = local_inv - 0.75f * u::m;
+            const meters_t wall_top = local_inv + diam + 0.34f * u::m;
+            if (sgn > 0 || !daylight) {
+              logged_toe = toe_off;
+              logged_sgn = sgn;
+            }
+            // Granite masonry headwall anchored 2.2 m back into the fill so it
+            // retains the earthen embankment cleanly from every viewing angle.
+            constexpr meters_t wall_depth = 2.20f * u::m;
+            const meters_t wall_mid_off = toe_off - 0.5f * wall_depth;
+            const int courses = 4;
+            const meters_t course_h = (wall_top - wall_bot) / courses;
+            for (int c_idx = 0; c_idx < courses; ++c_idx) {
+              const meters_t cy =
+                wall_bot + (static_cast<float> (c_idx) + 0.5f) * course_h;
+              box (dl,
+                   along (side, fs * wall_mid_off) + along (up, cy),
+                   dir,
+                   side,
+                   up,
+                   wall_hw,
+                   0.5f * wall_depth,
+                   0.485f * course_h,
+                   stone,
+                   shade_of (0.82f, 0.16f, jitter (++seed)));
+            }
+            // Overhanging weathered granite coping slab along the headwall crest.
+            box (dl,
+                 along (side, fs * (wall_mid_off + 0.04f * u::m)) +
+                   along (up, wall_top + 0.055f * u::m),
+                 dir,
+                 side,
+                 up,
+                 wall_hw + 0.08f * u::m,
+                 0.5f * wall_depth + 0.07f * u::m,
+                 0.055f * u::m,
+                 stone,
+                 0.94f * scale_factor[one]);
+            // Low granite cheek wing-walls framing the stream mouth.
+            const meters_t wing_top = local_inv + 0.68f * diam;
+            const meters_t wing_hh = 0.5f * (wing_top - wall_bot);
+            for (const auto ws : { -1.0f, 1.0f }) {
+              box (dl,
+                   along (side, fs * (toe_off + 0.32f * u::m)) +
+                     along (dir, ws * (wall_hw - 0.10f * u::m)) +
+                     along (up, wall_bot + wing_hh),
+                   dir,
+                   side,
+                   up,
+                   0.16f * u::m,
+                   0.36f * u::m,
+                   wing_hh,
+                   stone,
+                   shade_of (0.80f, 0.14f, jitter (++seed)));
+              box (dl,
+                   along (side, fs * (toe_off + 0.33f * u::m)) +
+                     along (dir, ws * (wall_hw - 0.10f * u::m)) +
+                     along (up, wing_top + 0.04f * u::m),
+                   dir,
+                   side,
+                   up,
+                   0.19f * u::m,
+                   0.39f * u::m,
+                   0.04f * u::m,
+                   stone,
+                   0.92f * scale_factor[one]);
+            }
+            // Cylindrical 10-sided concrete culvert pipe collar + recessed bore.
+            constexpr int sides = 10;
+            const displacement_t c_back =
+              along (side, fs * (toe_off - 0.08f * u::m)) +
+              along (up, pipe_mid_y);
+            const displacement_t c_front =
+              along (side, fs * (toe_off + 0.32f * u::m)) +
+              along (up, pipe_mid_y);
+            const displacement_t c_bore =
+              along (side, fs * (toe_off + 0.30f * u::m)) +
+              along (up, pipe_mid_y);
+            for (int k = 0; k < sides; ++k) {
+              const radians_t a0 =
+                6.2831853f * static_cast<float> (k) / sides * u::rad;
+              const radians_t a1 =
+                6.2831853f * static_cast<float> (k + 1) / sides * u::rad;
+              const auto ca0 = libm::cos (a0);
+              const auto sa0 = libm::sin (a0);
+              const auto ca1 = libm::cos (a1);
+              const auto sa1 = libm::sin (a1);
+              const displacement_t r0 =
+                along (dir, ca0 * pipe_r) + along (up, sa0 * pipe_r);
+              const displacement_t r1 =
+                along (dir, ca1 * pipe_r) + along (up, sa1 * pipe_r);
+              const displacement_t b0 =
+                along (dir, ca0 * bore_r) + along (up, sa0 * bore_r);
+              const displacement_t b1 =
+                along (dir, ca1 * bore_r) + along (up, sa1 * bore_r);
+              const direction_t rn = unit_direction (normalized (
+                direction_value (dir) * (0.5f * (ca0 + ca1)) +
+                direction_value (up) * (0.5f * (sa0 + sa1))));
+              dl.color (scale_display (concrete, 0.90f * scale_factor[one]));
+              if (sgn > 0) {
+                quad (dl, c_back + r0, c_front + r0, c_front + r1, c_back + r1, rn);
+                quad (dl, c_front + r0, c_front + b0, c_front + b1, c_front + r1, out_n);
+              } else {
+                quad (dl, c_back + r1, c_front + r1, c_front + r0, c_back + r0, rn);
+                quad (dl, c_front + r1, c_front + b1, c_front + b0, c_front + r0, out_n);
+              }
+              dl.color (culvert_bore);
+              dl.normal (out_n);
+              dl.vertex (displacement_value (c_bore));
+              if (sgn > 0) {
+                dl.vertex (displacement_value (c_bore + b0));
+                dl.vertex (displacement_value (c_bore + b1));
+              } else {
+                dl.vertex (displacement_value (c_bore + b1));
+                dl.vertex (displacement_value (c_bore + b0));
+              }
+            }
+          }
+          dl.end ();
+          if (!dl.empty ()) {
+            if (!logged_culvert && diam >= 0.8f * u::m) {
+              logged_culvert = true;
+              std::cerr << "moppe: bridges: a culvert at "
+                        << meters_value (x_of (centre)) << ' '
+                        << meters_value (inv_y + 0.5f * diam) << ' '
+                        << meters_value (z_of (centre)) << " (diam "
+                        << meters_value (diam) << " m, side "
+                        << direction_value (side)[0] * logged_sgn << ' '
+                        << direction_value (side)[2] * logged_sgn << ", toe "
+                        << meters_value (logged_toe) << " m)\n";
+            }
+            m_bridges.push_back (
+              { renderer.create_mesh (dl), centre, 360.0f * u::m });
+            ++m_culvert_count;
+          }
+        }
+      }
     }
 
-    if (m_bridge_count > 0 || m_boardwalk_count > 0 || m_furniture_count > 0) {
+    if (m_bridge_count > 0 || m_boardwalk_count > 0 || m_furniture_count > 0 ||
+        m_culvert_count > 0) {
       std::cerr << "moppe: bridges: " << m_bridge_count << " (" << hw_bridges
                 << " highway, " << cr_bridges << " country, " << ft_bridges
                 << " track, " << tr_bridges << " foot); " << m_boardwalk_count
-                << " bog boardwalks; " << m_furniture_count
-                << " roadside craft chunks" << std::endl;
+                << " bog boardwalks; " << m_culvert_count << " culverts; "
+                << m_furniture_count << " roadside craft chunks" << std::endl;
     }
     add_guardrails (road_surface);
   }
@@ -1187,6 +1399,7 @@ namespace moppe::game {
     m_bridge_count = 0;
     m_boardwalk_count = 0;
     m_furniture_count = 0;
+    m_culvert_count = 0;
     m_road_surface = nullptr;
   }
 

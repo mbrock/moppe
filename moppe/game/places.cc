@@ -3,6 +3,7 @@
 #include <moppe/game/cairn.hh>
 #include <moppe/game/camp.hh>
 #include <moppe/game/farm_model.hh>
+#include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/place_kind.hh>
 #include <moppe/game/tiled_texture.hh>
@@ -1155,7 +1156,8 @@ namespace moppe::game {
                         const Jetty& jetty,
                         const PlaceGround& g,
                         std::uint32_t seed,
-                        std::vector<mov::Trunk>& colliders) {
+                        std::vector<mov::Trunk>& colliders,
+                        std::vector<position_t>* harbor_lanterns = nullptr) {
         Random random (seed);
         const direction_t out = jetty.out;
         const direction_t side = left_of (out);
@@ -1225,6 +1227,114 @@ namespace moppe::game {
                                                                  0.06f * u::m)),
                        0.05f,
                        0.18f)));
+        }
+        // Harbor mooring bollards, hemp rope coils, iron deck cleats, and a
+        // warm dusk harbor lantern piling at the outer jetty head.
+        if (jetty.decay < 0.35f * proportion[one] && jetty.length > 3.0f * u::m) {
+          constexpr DisplayColor iron_col { 0.15f, 0.16f, 0.17f };
+          constexpr DisplayColor hemp_rope { 0.68f, 0.58f, 0.39f };
+          constexpr DisplayColor glass_col { 0.94f, 0.87f, 0.68f };
+          const meters_t head_d = jetty.length - 0.50f * u::m;
+          // Mooring bollard + coiled hemp rope on the -side outer head corner.
+          {
+            const position_t bol = terrain::at_elevation (
+              plan (ahead (ahead (jetty.root, out, head_d),
+                           -side,
+                           hw - 0.16f * u::m)),
+              jetty.deck);
+            timber (dl, random, 0.85f * proportion[one]);
+            box (dl,
+                 ahead (bol, up, 0.28f * u::m),
+                 side,
+                 up,
+                 out,
+                 spatial_extent_in_metres (Vec3 (0.20f, 0.58f, 0.20f)));
+            dl.color (iron_col);
+            box (dl,
+                 ahead (bol, up, 0.56f * u::m),
+                 side,
+                 up,
+                 out,
+                 spatial_extent_in_metres (Vec3 (0.23f, 0.06f, 0.23f)));
+            dl.color (hemp_rope);
+            box (dl,
+                 ahead (bol, up, 0.08f * u::m),
+                 side,
+                 up,
+                 out,
+                 spatial_extent_in_metres (Vec3 (0.27f, 0.12f, 0.27f)));
+            colliders.push_back (mov::Trunk {
+              .root = bol, .height = 0.62f * u::m, .radius = 0.15f * u::m });
+          }
+          // Iron mooring cleats along both deck edges every 5 m.
+          dl.color (iron_col);
+          for (meters_t d = 3.2f * u::m; d < jetty.length - 1.5f * u::m;
+               d += 5.0f * u::m) {
+            for (const direction_t& across : { -side, side }) {
+              const position_t cl = terrain::at_elevation (
+                plan (ahead (ahead (jetty.root, out, d),
+                             across,
+                             hw - 0.14f * u::m)),
+                jetty.deck);
+              box (dl,
+                   ahead (cl, up, 0.04f * u::m),
+                   side,
+                   up,
+                   out,
+                   spatial_extent_in_metres (Vec3 (0.06f, 0.06f, 0.12f)));
+              box (dl,
+                   ahead (cl, up, 0.08f * u::m),
+                   side,
+                   up,
+                   out,
+                   spatial_extent_in_metres (Vec3 (0.05f, 0.035f, 0.30f)));
+            }
+          }
+          // Tall weathered harbor lantern piling on the +side outer head corner.
+          {
+            const position_t pile = terrain::at_elevation (
+              plan (ahead (ahead (jetty.root, out, head_d),
+                           side,
+                           hw - 0.15f * u::m)),
+              jetty.deck);
+            timber (dl, random, 0.78f * proportion[one]);
+            box (dl,
+                 ahead (pile, up, 1.05f * u::m),
+                 side,
+                 up,
+                 out,
+                 spatial_extent_in_metres (Vec3 (0.16f, 2.12f, 0.16f)));
+            dl.color (iron_col);
+            box (dl,
+                 ahead (pile, up, 2.13f * u::m),
+                 side,
+                 up,
+                 out,
+                 spatial_extent_in_metres (Vec3 (0.22f, 0.05f, 0.22f)));
+            box (dl,
+                 ahead (pile, up, 2.41f * u::m),
+                 side,
+                 up,
+                 out,
+                 spatial_extent_in_metres (Vec3 (0.28f, 0.07f, 0.28f)));
+            box (dl,
+                 ahead (pile, up, 2.47f * u::m),
+                 side,
+                 up,
+                 out,
+                 spatial_extent_in_metres (Vec3 (0.16f, 0.06f, 0.16f)));
+            dl.color (glass_col);
+            box (dl,
+                 ahead (pile, up, 2.27f * u::m),
+                 side,
+                 up,
+                 out,
+                 spatial_extent_in_metres (Vec3 (0.16f, 0.22f, 0.16f)));
+            colliders.push_back (mov::Trunk {
+              .root = pile, .height = 2.50f * u::m, .radius = 0.13f * u::m });
+            if (harbor_lanterns)
+              harbor_lanterns->push_back (ahead (pile, up, 2.27f * u::m));
+          }
         }
         // The deck to stand on: capsules lying along it, their tops at the
         // planks'.
@@ -1818,6 +1928,7 @@ namespace moppe::game {
     using namespace places_parts;
     m_pieces.clear ();
     m_lit_houses.clear ();
+    m_harbor_lanterns.clear ();
     m_colliders.clear ();
     m_beacons.clear ();
     m_period = plan.period;
@@ -1843,7 +1954,8 @@ namespace moppe::game {
     if (plan.landing) {
       const Jetty& jetty = plan.landing->jetty;
       bake (jetty.root, 2500.0f * u::m, [&] (render::DrawList& dl) {
-        build_jetty (dl, jetty, ground, seed++, m_colliders);
+        build_jetty (
+          dl, jetty, ground, seed++, m_colliders, &m_harbor_lanterns);
         // The post the painter is tied to.
         Random post (seed);
         timber (dl, post, 0.7f * proportion[one]);
@@ -1860,7 +1972,8 @@ namespace moppe::game {
     }
     for (const Jetty& stage : plan.stages)
       bake (stage.root, 1800.0f * u::m, [&] (render::DrawList& dl) {
-        build_jetty (dl, stage, ground, seed++, m_colliders);
+        build_jetty (
+          dl, stage, ground, seed++, m_colliders, &m_harbor_lanterns);
       });
     m_summits.clear ();
     if (!plan.sanctuaries.empty ())
@@ -2110,7 +2223,7 @@ namespace moppe::game {
                                            proportion_t daylight,
                                            seconds_t time) const {
     using namespace places_parts;
-    if (m_lit_houses.empty ())
+    if (m_lit_houses.empty () && m_harbor_lanterns.empty ())
       return;
     const proportion_t dusk =
       (1.0f - smoothstep (0.14f, 0.72f, daylight.numerical_value_in (one))) *
@@ -2220,5 +2333,61 @@ namespace moppe::game {
     dl.end ();
     if (!dl.empty ())
       renderer.draw_list (dl);
+
+    // Warm dusk harbor piling lanterns at the outer head of each kept jetty.
+    if (!m_harbor_lanterns.empty ()) {
+      const render::Texture* disc = mesh_primitives::glow_disc (renderer);
+      render::DrawList hdl;
+      hdl.state (glow);
+      hdl.lit (false);
+      hdl.fogged (true);
+      hdl.set_texture (disc);
+      hdl.begin (render::Prim::Quads);
+      for (std::size_t i = 0; i < m_harbor_lanterns.size (); ++i) {
+        const position_t near = near_copy (m_harbor_lanterns[i], camera);
+        if (distance2 (near, camera) > reach2)
+          continue;
+        const radians_t phase = static_cast<float> (i) * 2.13f * u::rad;
+        const scale_factor_t flicker =
+          (1.0f +
+           0.035f *
+             std::sin (seconds_value (time) * 6.4f + radians_value (phase)) +
+           0.02f *
+             std::sin (seconds_value (time) * 10.9f +
+                       radians_value (phase) * 1.5f)) *
+          scale_factor[one];
+        const auto fl = flicker.numerical_value_in (one);
+        const displacement_t to_cam = offset (near, camera);
+        const position_t lit_pos =
+          length2 (displacement_value (to_cam)) > 1e-4f
+            ? near + quantity_cast<isq::position_vector> (
+                       along (direction_of (to_cam), 0.13f * u::m))
+            : near;
+        mesh_primitives::emit_halo (
+          hdl,
+          camera,
+          lit_pos,
+          (0.13f + 0.04f * dusk_n) * u::m,
+          DisplayColor (1.0f, 0.94f, 0.72f),
+          std::clamp (0.85f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
+        mesh_primitives::emit_halo (
+          hdl,
+          camera,
+          lit_pos,
+          (0.30f + 0.14f * dusk_n) * u::m,
+          DisplayColor (1.0f, 0.74f, 0.34f),
+          std::clamp (0.18f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
+        mesh_primitives::emit_halo (
+          hdl,
+          camera,
+          lit_pos,
+          (0.58f + 0.24f * dusk_n) * u::m,
+          DisplayColor (1.0f, 0.62f, 0.22f),
+          std::clamp (0.07f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
+      }
+      hdl.end ();
+      if (!hdl.empty ())
+        renderer.draw_list (hdl);
+    }
   }
 }

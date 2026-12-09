@@ -195,8 +195,32 @@ and trailmaking. `terrain::RouteGraph` is the unifying spine of inhabitation:
       dark-iron ridge storm lantern bathing every *vindskydd* interior in warm
       amber light at dusk and night.
 
+### Stage 12 — Waterfront Harbor Craft & Road Culvert Headwalls (Done, 2026-12-09)
+- [x] **Harbor & Beach Jetty Craft** (`places.{hh,cc}`, `world_places.cc`):
+      Enhanced every kept wooden jetty (`decay < 0.35`, `length > 3.0 m`) with
+      a stout tarred mooring bollard with dark-iron cap band and coiled hemp
+      rope ring, dark-iron mooring cleats spaced every `5 m` along both deck
+      edges, and a tall weathered harbor lantern piling at the outer head with
+      a three-layer soft twilight halo and warm flickering golden scene point
+      light spilling across the planks and water.
+- [x] **Granite Masonry Road Culvert Headwalls** (`bridge_render.{hh,cc}`):
+      Built 4-course granite retaining headwalls anchored `2.2 m` back into the
+      graded embankment fill, overhanging granite coping, capped granite cheek
+      wing-walls, and a 10-sided concrete culvert pipe collar with dark recessed
+      bore at every `RoadCulvert` stream crossing on `Highway`, `CountryRoad`,
+      and `ForestTrack`, marching outward down the slope to daylight cleanly.
+
 ## Next Craft & Visual Beauty Stages
 
-- [ ] **Stage 12 — Waterfront Harbor Craft & Road Culvert Headwalls**
-  - Add timber mooring bollards, coiled rope cleats, and a warm piling lantern
-    on Harbor & Beach jetties, plus masonry culvert headwalls on roads.
+- [ ] **Stage 13 — Waterfall Overlook Decks, Summit Elevation Plaques & Meadow Craft**
+  - Add cantilevered Nordic timber viewing decks & rustic railings at
+    `Waterfall` overlooks, plus crisp Slug `WorldText` timber elevation plaques
+    at `Summit` cairns (`Storberget · 334 m`) and `Village` entrance gateways.
+- [ ] **Stage 14 — Living Nordic Villages & Animated Atmosphere**
+  - Gently curling woodsmoke plumes rising from kept Village/Crossroads/Harbor
+    cottage chimneys, wind-animated Swedish *vimpel* pennants, and 3rd-person
+    visual verification of the seated/sheltered hiker poses.
+- [ ] **Stage 15 — Swedish Split-Rail *Gärdesgård* Fencing & Trail Footbridges**
+  - Traditional diagonal spruce-pole *gärdesgård* fencing flanking Village and
+    Crossroads approaches, plus automatic wooden footbridges on `Trail` stream
+    crossings.

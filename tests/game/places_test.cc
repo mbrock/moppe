@@ -411,6 +411,11 @@ MOPPE_TEST (tiered_bridges_bog_boardwalks_and_roadside_craft_build_meshes) {
     make_way (
       terrain::Road::Kind::Footpath, terrain::WayTier::Trail, 1200.0f * u::m),
   };
+  network.roads[1].culverts.push_back ({
+    .at = 40,
+    .invert = terrain::surface_elevation_point (42.0f * u::m),
+    .diameter = 1.1f * u::m,
+  });
   const terrain::RoadSurface road_surface (
     network,
     plan_extent (2560.0f * u::m, 2560.0f * u::m),
@@ -430,6 +435,7 @@ MOPPE_TEST (tiered_bridges_bog_boardwalks_and_roadside_craft_build_meshes) {
 
   MOPPE_CHECK (bridges.bridge_count () == 4);
   MOPPE_CHECK (bridges.boardwalk_count () == 1);
+  MOPPE_CHECK (bridges.culvert_count () == 1);
   // Highway snow poles + milestones, country road milestone, and trail blazes.
   MOPPE_CHECK (bridges.furniture_count () >= 3);
 }
@@ -683,11 +689,20 @@ MOPPE_TEST (nordic_village_square_craft_and_dusk_window_glows) {
                        .forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f)) } },
       .kept = false,
       .ruined = true });
+  places.stages.push_back ({
+    .root = position (Vec3 (220.0f, 50.8f, 200.0f)),
+    .out = unit_direction (Vec3 (1.0f, 0.0f, 0.0f)),
+    .length = 10.0f * u::m,
+    .deck = terrain::surface_elevation_point (50.8f * u::m),
+    .half_width = 1.15f * u::m,
+    .decay = 0.0f * proportion[one],
+  });
 
   test::RecordingRenderer renderer;
   PlacesLandscape places_view;
   places_view.rebuild (renderer, places, ground);
   MOPPE_CHECK (places_view.lit_house_count () == 1);
+  MOPPE_CHECK (places_view.harbor_lanterns ().size () == 1);
   places_view.draw_window_glows (renderer,
                                  position (Vec3 (200.0f, 52.0f, 212.0f)),
                                  0.18f * proportion[one],
