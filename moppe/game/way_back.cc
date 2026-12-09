@@ -603,8 +603,10 @@ namespace moppe::game {
         !std::isfinite (meters_value (z_of (target))))
       return;
     GameLogicState& logic = session.logic ();
-    if (logic.m_camp.resting)
+    if (logic.m_camp.resting) {
       logic.m_camp.resting = false;
+      logic.m_camp.place_rest.kind = PlaceRest::Kind::none;
+    }
     if (logic.m_haul.active)
       let_go_rope (session);
     if (logic.m_sling.hooked)

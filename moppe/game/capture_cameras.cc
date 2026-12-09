@@ -49,10 +49,73 @@ namespace moppe::game {
 
   void CaptureCameras::rest (GameSession& session, const WorldGround& ground) {
     const Camp& camp = session.logic ().m_camp;
-    const proportion_t load =
-      hammock_load (camp, session.logic ().m_total_time);
-    if (!camp.hung || load <= 0.001f * proportion[one] ||
-        session.logic ().m_doing != Doing::on_foot ())
+    if (session.logic ().m_doing != Doing::on_foot ())
+      return;
+    const play_time_t now = session.logic ().m_total_time;
+    const proportion_t place_load = place_rest_load (camp, now);
+    if (camp.place_rest.kind != PlaceRest::Kind::none &&
+        place_load > 0.001f * proportion[one]) {
+      ChaseCamera& camera = session.camera ();
+      const position_t from = camera.position ();
+      const direction_t looking = camera.forward ();
+      const bool is_bench = camp.place_rest.kind == PlaceRest::Kind::bench;
+      const direction_t fwd = [&] {
+        const auto& f_raw = direction_value (camp.place_rest.forward);
+        const auto flat = Vec3 (f_raw[0], 0.0f, f_raw[2]);
+        return length2 (flat) > 1e-6f ? unit_direction (normalized (flat))
+                                      : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+      }();
+      const direction_t right = unit_direction (
+        Vec3 (-direction_value (fwd)[2], 0.0f, direction_value (fwd)[0]));
+      const radians_t yaw = camp.gaze_yaw;
+      const radians_t pitch =
+        camp.gaze_pitch.numerical_value_in (u::rad) * u::rad;
+      const auto cy = libm::cos (yaw);
+      const auto sy = libm::sin (yaw);
+      const auto cp = libm::cos (pitch);
+      const auto sp = libm::sin (pitch);
+      const direction_t flat_gaze = unit_direction (
+        normalized (direction_value (fwd) * cy + direction_value (right) * sy));
+      const direction_t gaze_dir = unit_direction (
+        normalized (direction_value (flat_gaze) * cp + Vec3 (0.0f, sp, 0.0f)));
+      const meters_t breath =
+        (0.014f *
+         static_cast<float> (std::sin (seconds_into_play (now) * 1.15))) *
+        u::m;
+      const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+      position_t eye;
+      direction_t toward;
+      if (session.logic ().m_cam_mode == CAM_HELMET || !is_bench) {
+        // Seated eye on bench or reclined head inside vindskydd shelter.
+        const meters_t eye_h = (is_bench ? 1.12f : 0.64f) * u::m + breath;
+        const meters_t eye_f = (is_bench ? 0.14f : 0.30f) * u::m;
+        eye = camp.place_rest.seat + camera_shift (along (fwd, eye_f)) +
+              camera_shift (along (up, eye_h));
+        toward = gaze_dir;
+      } else {
+        // Scenic over-the-shoulder bench framing looking out across the vista.
+        const position_t anchor =
+          camp.place_rest.seat + camera_shift (along (up, 1.38f * u::m + breath));
+        eye = anchor + camera_shift (along (flat_gaze, -2.15f * u::m)) +
+              camera_shift (along (right, 0.55f * u::m)) +
+              camera_shift (along (up, 0.25f * u::m));
+        position_value (eye)[1] = std::max (
+          static_cast<float> (position_value (eye)[1]),
+          terrain::surface_elevation_value (ground.elevation (plan (eye))) +
+            0.45f);
+        toward = gaze_dir;
+      }
+      const auto w = place_load.numerical_value_in (one);
+      const position_t at = from + camera_shift ((eye - from) * w);
+      const direction_t gaze = unit_direction (normalized (
+        direction_value (looking) +
+        (direction_value (toward) - direction_value (looking)) * w));
+      camera_place (camera, at, at + camera_shift (along (gaze, 10.0f * u::m)));
+      return;
+    }
+
+    const proportion_t load = hammock_load (camp, now);
+    if (!camp.hung || load <= 0.001f * proportion[one])
       return;
     ChaseCamera& camera = session.camera ();
     const position_t from = camera.position ();

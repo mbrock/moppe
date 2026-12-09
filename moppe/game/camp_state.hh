@@ -49,6 +49,17 @@ namespace moppe::game {
     }
   };
 
+  // Resting at a convivial place: sitting on a ViewBench (or campsite
+  // fireside bench) facing the vista, or lying down on a sheltered
+  // vindskydd sleeping deck looking out over the hearth fire.
+  struct PlaceRest {
+    enum class Kind : std::uint8_t { none, bench, shelter };
+    Kind kind = Kind::none;
+    position_t seat = position (Vec3 ());
+    direction_t forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    position_t return_spot = position (Vec3 ());
+  };
+
   // The camp as it stands; part of the session's copyable state.
   struct Camp {
     bool hung = false;
@@ -56,6 +67,11 @@ namespace moppe::game {
     bool resting = false;
     // When the hiker last lay down or got up.
     play_time_t rest_time = play_time (-100.0);
+    // Active convivial bench or vindskydd shelter rest (when not in hammock).
+    PlaceRest place_rest;
+    // Set when inspecting a Trailhead kiosk; consumed by MoppeGame to unfold
+    // the near survey map centered on the trailhead.
+    bool kiosk_map_requested = false;
     // The hammock's swing about the line between its straps, and how
     // fast it swings.
     radians_t swing = 0.0f * u::rad;
@@ -115,6 +131,26 @@ namespace moppe::game {
   // Whether a fire was ever laid here, lit or long out.
   inline bool hearth_laid (const Camp& camp) {
     return camp.fire_time > play_time (-50.0);
+  }
+
+  // Smooth 0..1 settle weight for sitting on a bench or resting inside a
+  // vindskydd shelter.
+  inline proportion_t place_rest_load (const Camp& camp, play_time_t now) {
+    if (camp.place_rest.kind == PlaceRest::Kind::none)
+      return 0.0f * proportion[mp_units::one];
+    const seconds_t elapsed = seconds_between (now, camp.rest_time);
+    const proportion_t t =
+      (camp.resting
+         ? std::clamp ((elapsed / (0.85f * u::s)).numerical_value_in (one),
+                       0.0f,
+                       1.0f)
+         : 1.0f -
+             std::clamp ((elapsed / (0.55f * u::s)).numerical_value_in (one),
+                         0.0f,
+                         1.0f)) *
+      proportion[mp_units::one];
+    const auto u = t.numerical_value_in (one);
+    return (u * u * (3.0f - 2.0f * u)) * proportion[mp_units::one];
   }
 }
 

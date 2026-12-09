@@ -507,38 +507,72 @@ namespace moppe::game {
         }
       }
     }
-    if (!nearest)
-      return;
-    const Mat4 barn = building_frame (*nearest);
-    const bool lantern = dark > 0.5f * proportion[one];
-    // The barn's frame and the model's points are floats (farm_model).
-    const position_t at = position (
-      barn.transform_point (
-        lantern ? farm_model::barn_lantern - Vec3 (0.0f, 0.2f, 0.0f)
-                : Vec3 (0.0f, 2.4f, meters_value (barn_front) - 0.9f)) +
-      displacement_value (nearest_at - nearest->at));
-    if (lighting.lamp_reach > 0.0f * u::m &&
-        world_places_far2 (lighting.lamp_position, eye) <=
-          world_places_far2 (at, eye))
-      return;
-    lighting.lamp_position = at;
-    if (lantern) {
-      const scale_factor_t flicker =
-        (1.0f + 0.03f * std::sin (seconds_value (time) * 7.3f) +
-         0.02f * std::sin (seconds_value (time) * 12.9f + 1.7f)) *
-        scale_factor[one];
-      lighting.lamp_reach = 11.0f * u::m;
-      lighting.lamp_color =
-        scale_display (DisplayColor (1.30f, 0.95f, 0.55f),
-                       dark.numerical_value_in (one) *
-                         flicker.numerical_value_in (one) * scale_factor[one]);
-    } else {
-      // The day's light, warmed by the boards it comes in over.
-      lighting.lamp_reach = 13.0f * u::m;
-      lighting.lamp_color =
-        scale_display (DisplayColor (1.0f, 0.93f, 0.80f),
-                       0.9f * (1.0f - dark.numerical_value_in (one)) *
-                         daylight.numerical_value_in (one) * scale_factor[one]);
+    if (nearest) {
+      const Mat4 barn = building_frame (*nearest);
+      const bool lantern = dark > 0.5f * proportion[one];
+      // The barn's frame and the model's points are floats (farm_model).
+      const position_t at = position (
+        barn.transform_point (
+          lantern ? farm_model::barn_lantern - Vec3 (0.0f, 0.2f, 0.0f)
+                  : Vec3 (0.0f, 2.4f, meters_value (barn_front) - 0.9f)) +
+        displacement_value (nearest_at - nearest->at));
+      if (lighting.lamp_reach <= 0.0f * u::m ||
+          world_places_far2 (at, eye) <
+            world_places_far2 (lighting.lamp_position, eye)) {
+        lighting.lamp_position = at;
+        if (lantern) {
+          const scale_factor_t flicker =
+            (1.0f + 0.03f * std::sin (seconds_value (time) * 7.3f) +
+             0.02f * std::sin (seconds_value (time) * 12.9f + 1.7f)) *
+            scale_factor[one];
+          lighting.lamp_reach = 11.0f * u::m;
+          lighting.lamp_color =
+            scale_display (DisplayColor (1.30f, 0.95f, 0.55f),
+                           dark.numerical_value_in (one) *
+                             flicker.numerical_value_in (one) *
+                             scale_factor[one]);
+        } else {
+          // The day's light, warmed by the boards it comes in over.
+          lighting.lamp_reach = 13.0f * u::m;
+          lighting.lamp_color = scale_display (
+            DisplayColor (1.0f, 0.93f, 0.80f),
+            0.9f * (1.0f - dark.numerical_value_in (one)) *
+              daylight.numerical_value_in (one) * scale_factor[one]);
+        }
+      }
+    }
+
+    // Warm village square & trailhead kiosk lanterns during dusk and night.
+    if (dark > 0.20f * proportion[one] &&
+        !convivial_landscape.lantern_bulbs ().empty ()) {
+      constexpr meters_t lantern_near = 48.0f * u::m;
+      const square_meters_t near2 = lantern_near * lantern_near;
+      std::optional<position_t> best_bulb;
+      square_meters_t best_d2 = near2;
+      for (const position_t& bulb : convivial_landscape.lantern_bulbs ()) {
+        const position_t copy =
+          terrain::nearest_image (bulb, eye, layout.period);
+        const square_meters_t d2 = world_places_far2 (copy, eye);
+        if (d2 < best_d2) {
+          best_d2 = d2;
+          best_bulb = copy;
+        }
+      }
+      if (best_bulb &&
+          (lighting.lamp_reach <= 0.0f * u::m ||
+           best_d2 < world_places_far2 (lighting.lamp_position, eye))) {
+        const scale_factor_t flicker =
+          (1.0f + 0.03f * std::sin (seconds_value (time) * 6.8f) +
+           0.02f * std::sin (seconds_value (time) * 11.3f + 1.2f)) *
+          scale_factor[one];
+        lighting.lamp_position = *best_bulb;
+        lighting.lamp_reach = 16.0f * u::m;
+        lighting.lamp_color =
+          scale_display (DisplayColor (1.45f, 0.96f, 0.48f),
+                         dark.numerical_value_in (one) *
+                           flicker.numerical_value_in (one) *
+                           scale_factor[one]);
+      }
     }
   }
 }

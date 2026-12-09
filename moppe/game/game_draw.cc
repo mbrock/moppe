@@ -636,6 +636,17 @@ namespace moppe {
 
     void MoppeGame::draw_actor_glows (render::Renderer& r,
                                       const FrameView& frame) {
+      // World dusk lanterns and station beacons glow in both gameplay and
+      // opening/cinematic flyovers.
+      m_places.base_landscape.draw_glows (r,
+                                          frame.camera.position,
+                                          frame.lighting.daylight,
+                                          frame.lighting.time,
+                                          frame.base_alarm_active);
+      m_places.convivial_landscape.draw_glows (r,
+                                               frame.camera.position,
+                                               frame.lighting.daylight,
+                                               frame.lighting.time);
       const FrameVisibility& visibility = frame.visibility;
       if (frame.scene != FrameSceneMode::Gameplay)
         return;
@@ -657,11 +668,6 @@ namespace moppe {
                                             logic ().m_beacon_burn,
                                             frame.lighting.daylight,
                                             frame.lighting.time);
-      m_places.base_landscape.draw_glows (r,
-                                          frame.camera.position,
-                                          frame.lighting.daylight,
-                                          frame.lighting.time,
-                                          frame.base_alarm_active);
       draw_player_glows (
         r,
         frame,

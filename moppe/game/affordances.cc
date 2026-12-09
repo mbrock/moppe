@@ -108,6 +108,17 @@ namespace moppe::game {
                                 ? supper_at_hand (session, around)
                                 : Supper::none;
         const bool by_hammock = on_foot && beside_hammock (session);
+        const std::optional<PlaceRest> bench =
+          on_foot && !mushroom && !by_hammock ? bench_at_hand (session, around)
+                                              : std::nullopt;
+        const std::optional<PlaceRest> shelter =
+          on_foot && !mushroom && !by_hammock && !bench
+            ? shelter_at_hand (session, around)
+            : std::nullopt;
+        const std::optional<std::size_t> kiosk =
+          on_foot && !mushroom && !by_hammock && !bench && !shelter
+            ? kiosk_at_hand (session, around)
+            : std::nullopt;
 
         if (mushroom)
           list.push_back ({ .verb = Verb::pick,
@@ -130,6 +141,19 @@ namespace moppe::game {
             list.push_back ({ .verb = Verb::lie_down,
                               .button = Button::use,
                               .prompted = !beacon });
+          if (bench)
+            list.push_back ({ .verb = Verb::sit_bench,
+                              .button = Button::use,
+                              .prompted = !beacon });
+          if (shelter)
+            list.push_back ({ .verb = Verb::rest_shelter,
+                              .button = Button::use,
+                              .prompted = !beacon });
+          if (kiosk)
+            list.push_back ({ .verb = Verb::read_kiosk,
+                              .button = Button::use,
+                              .prompted = !beacon,
+                              .object = static_cast<std::uint32_t> (*kiosk) });
           if (by_hammock)
             list.push_back ({ .verb = Verb::take_down_hammock,
                               .button = Button::hammock,
@@ -161,10 +185,10 @@ namespace moppe::game {
                             .object = static_cast<std::uint32_t> (*nest) });
 
         // A line goes out where there is nothing nearer to do.
-        const bool free_hands = afloat
-                                  ? boat_drifting (session, around)
-                                  : on_foot && !mushroom && !nest &&
-                                      supper == Supper::none && !by_hammock;
+        const bool free_hands =
+          afloat ? boat_drifting (session, around)
+                 : on_foot && !mushroom && !nest && supper == Supper::none &&
+                     !by_hammock && !bench && !shelter && !kiosk;
         if (angling && !line_out (line) && free_hands &&
             water_ahead (session, around))
           list.push_back ({ .verb = Verb::cast, .button = Button::use });
@@ -439,6 +463,21 @@ namespace moppe::game {
     case Verb::lie_down:
       lie_down (session);
       return;
+    case Verb::sit_bench:
+      if (around)
+        if (const std::optional<PlaceRest> spot =
+              bench_at_hand (session, *around))
+          sit_bench (session, *spot);
+      return;
+    case Verb::rest_shelter:
+      if (around)
+        if (const std::optional<PlaceRest> spot =
+              shelter_at_hand (session, *around))
+          rest_shelter (session, *spot);
+      return;
+    case Verb::read_kiosk:
+      read_kiosk (session);
+      return;
     case Verb::hang_hammock:
       hang_hammock (session);
       return;
@@ -706,8 +745,9 @@ namespace moppe::game {
         continue;
       *pressed = false;
       perform (session, terrain, around, *a);
-      // Lying down, the walker lets go of everything else.
-      if (a->verb == Verb::lie_down) {
+      // Lying down or sitting to rest, the walker lets go of everything else.
+      if (a->verb == Verb::lie_down || a->verb == Verb::sit_bench ||
+          a->verb == Verb::rest_shelter) {
         input = {};
         return;
       }

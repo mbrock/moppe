@@ -5,6 +5,7 @@
 #include <moppe/game/cairn.hh>
 #include <moppe/game/fingerposts.hh>
 #include <moppe/game/kiosk_map.hh>
+#include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/tiled_texture.hh>
 #include <moppe/game/wayside_model.hh>
 #include <moppe/render/draw.hh>
@@ -58,6 +59,168 @@ namespace moppe::game {
         const auto& v = plan_value (d);
         return cr::hypot (v.x (), v.z ()) * u::m;
       }
+
+      // Nordic village square lantern post (weathered timber post on granite
+      // plinth, wrought dark-iron bracket arm, peaked iron cap & frosted glass
+      // cage; bulb center at (0, 2.24 m, 0.44 m)).
+      render::MeshPtr bake_lantern_post (render::Renderer& renderer) {
+        namespace mp = mesh_primitives;
+        constexpr DisplayColor plinth_col { 0.46f, 0.45f, 0.43f };
+        constexpr DisplayColor timber_col { 0.36f, 0.30f, 0.24f };
+        constexpr DisplayColor iron_col { 0.14f, 0.15f, 0.16f };
+        constexpr DisplayColor glass_col { 0.94f, 0.87f, 0.68f };
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.0f * proportion[one],
+                     0.88f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+        mp::emit_box (dl,
+                      -0.14f * u::m,
+                      -0.30f * u::m,
+                      -0.14f * u::m,
+                      0.14f * u::m,
+                      0.24f * u::m,
+                      0.14f * u::m,
+                      plinth_col);
+        mp::emit_box (dl,
+                      -0.065f * u::m,
+                      0.24f * u::m,
+                      -0.065f * u::m,
+                      0.065f * u::m,
+                      2.62f * u::m,
+                      0.065f * u::m,
+                      timber_col);
+        mp::emit_box (dl,
+                      -0.09f * u::m,
+                      2.62f * u::m,
+                      -0.09f * u::m,
+                      0.09f * u::m,
+                      2.68f * u::m,
+                      0.09f * u::m,
+                      iron_col);
+        mp::emit_box (dl,
+                      -0.025f * u::m,
+                      2.47f * u::m,
+                      -0.03f * u::m,
+                      0.025f * u::m,
+                      2.52f * u::m,
+                      0.50f * u::m,
+                      iron_col);
+        mp::emit_box (dl,
+                      -0.02f * u::m,
+                      2.26f * u::m,
+                      0.06f * u::m,
+                      0.02f * u::m,
+                      2.31f * u::m,
+                      0.24f * u::m,
+                      iron_col);
+        mp::emit_box (dl,
+                      -0.015f * u::m,
+                      2.39f * u::m,
+                      0.425f * u::m,
+                      0.015f * u::m,
+                      2.48f * u::m,
+                      0.455f * u::m,
+                      iron_col);
+        mp::emit_box (dl,
+                      -0.13f * u::m,
+                      2.34f * u::m,
+                      0.31f * u::m,
+                      0.13f * u::m,
+                      2.40f * u::m,
+                      0.57f * u::m,
+                      iron_col);
+        mp::emit_box (dl,
+                      -0.08f * u::m,
+                      2.40f * u::m,
+                      0.36f * u::m,
+                      0.08f * u::m,
+                      2.45f * u::m,
+                      0.52f * u::m,
+                      iron_col);
+        mp::emit_box (dl,
+                      -0.10f * u::m,
+                      2.09f * u::m,
+                      0.34f * u::m,
+                      0.10f * u::m,
+                      2.13f * u::m,
+                      0.54f * u::m,
+                      iron_col);
+        mp::emit_box (dl,
+                      -0.075f * u::m,
+                      2.13f * u::m,
+                      0.365f * u::m,
+                      0.075f * u::m,
+                      2.34f * u::m,
+                      0.515f * u::m,
+                      glass_col);
+        return renderer.create_mesh (dl);
+      }
+
+      // Compact hanging dark-iron eave lantern mounted beneath a Trailhead
+      // kiosk roof overhang (bulb center at (0, -0.15 m, 0)).
+      render::MeshPtr bake_eave_lantern (render::Renderer& renderer) {
+        namespace mp = mesh_primitives;
+        constexpr DisplayColor iron_col { 0.14f, 0.15f, 0.16f };
+        constexpr DisplayColor glass_col { 0.94f, 0.87f, 0.68f };
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.0f * proportion[one],
+                     0.78f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+        mp::emit_box (dl,
+                      -0.015f * u::m,
+                      -0.05f * u::m,
+                      -0.015f * u::m,
+                      0.015f * u::m,
+                      0.06f * u::m,
+                      0.015f * u::m,
+                      iron_col);
+        mp::emit_box (dl,
+                      -0.10f * u::m,
+                      -0.08f * u::m,
+                      -0.10f * u::m,
+                      0.10f * u::m,
+                      -0.03f * u::m,
+                      0.10f * u::m,
+                      iron_col);
+        mp::emit_box (dl,
+                      -0.08f * u::m,
+                      -0.27f * u::m,
+                      -0.08f * u::m,
+                      0.08f * u::m,
+                      -0.24f * u::m,
+                      0.08f * u::m,
+                      iron_col);
+        mp::emit_box (dl,
+                      -0.06f * u::m,
+                      -0.24f * u::m,
+                      -0.06f * u::m,
+                      0.06f * u::m,
+                      -0.08f * u::m,
+                      0.06f * u::m,
+                      glass_col);
+        return renderer.create_mesh (dl);
+      }
+
+      struct LanternOffset {
+        meters_t x {};
+        meters_t z {};
+        radians_t yaw {};
+      };
+
+      // Local offsets of the two flanking lantern posts around a square's
+      // Fountain, angled gently inward toward the granite basin.
+      inline constexpr std::array<LanternOffset, 2> k_fountain_lanterns = { {
+        { -2.85f * u::m, -2.05f * u::m, 0.62f * u::rad },
+        { 2.85f * u::m, -2.05f * u::m, -0.62f * u::rad },
+      } };
+      inline const displacement_t k_kiosk_eave_mount =
+        displacement (1.02f * u::m, 2.12f * u::m, 0.34f * u::m);
 
       Mat4 prop_frame (const position_t& origin,
                        const direction_t& forward,
@@ -1463,11 +1626,17 @@ namespace moppe::game {
                                         m_wood.get (),
                                         m_stone.get ());
       }
-      if (prop.kind == ConvivialPropKind::Fountain && !m_ripple)
-        m_ripple = model_mesh::bake (renderer, wayside_model::ripple);
+      if (prop.kind == ConvivialPropKind::Fountain) {
+        if (!m_ripple)
+          m_ripple = model_mesh::bake (renderer, wayside_model::ripple);
+        if (!m_lantern_post)
+          m_lantern_post = cp::bake_lantern_post (renderer);
+      }
       if (prop.kind == ConvivialPropKind::Trailhead) {
         inst.chart = kiosk_map (renderer, plan (prop.at), ground, routes);
         inst.panel = map_panel (renderer, inst.chart.get ());
+        if (!m_eave_lantern)
+          m_eave_lantern = cp::bake_eave_lantern (renderer);
       }
       m_instances.push_back (std::move (inst));
     }
@@ -1592,6 +1761,12 @@ namespace moppe::game {
                 height (0.72f * u::m, 1.75f * u::m)) /
                2;
       }
+      if (prop.kind == ConvivialPropKind::Fountain) {
+        for (std::size_t j = 0; j < cp::k_fountain_lanterns.size (); ++j) {
+          const auto& lp = cp::k_fountain_lanterns[j];
+          inst.lantern_floor[j] = height (lp.x, lp.z);
+        }
+      }
       if (prop.kind == ConvivialPropKind::Garden)
         for (std::size_t j = 0; j < garden_sites.size (); ++j) {
           const auto& p = garden_sites[j];
@@ -1610,11 +1785,35 @@ namespace moppe::game {
     if (changed) {
       m_colliders.clear ();
       m_box_colliders.clear ();
+      m_lantern_bulbs.clear ();
       for (const auto& inst : m_instances) {
         const meters_t seat_lift = inst.seat_floor - inst.floor;
         add_prop_colliders (inst.prop, inst.frame, seat_lift, m_colliders);
         add_prop_box_colliders (
           inst.prop, inst.frame, seat_lift, m_box_colliders);
+        if (inst.prop.kind == ConvivialPropKind::Fountain) {
+          for (std::size_t j = 0; j < cp::k_fountain_lanterns.size (); ++j) {
+            const auto& lp = cp::k_fountain_lanterns[j];
+            const meters_t lift = inst.lantern_floor[j] - inst.floor;
+            const Mat4 lmat =
+              Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) *
+              inst.frame *
+              Mat4::translation (
+                Vec3 (meters_value (lp.x), 0.0f, meters_value (lp.z))) *
+              Mat4::rotation (lp.yaw, direction_value (cp::k_up));
+            m_lantern_bulbs.push_back (
+              position (lmat.transform_point (Vec3 (0.0f, 2.24f, 0.44f))));
+            m_colliders.push_back (mov::Trunk {
+              .root = position (lmat.transform_point (Vec3 (0.0f, 0.0f, 0.0f))),
+              .height = 2.65f * u::m,
+              .radius = 0.14f * u::m,
+            });
+          }
+        } else if (inst.prop.kind == ConvivialPropKind::Trailhead) {
+          m_lantern_bulbs.push_back (position (inst.frame.transform_point (
+            displacement_value (cp::k_kiosk_eave_mount) +
+            Vec3 (0.0f, -0.15f, 0.0f))));
+        }
       }
       if (renderer)
         rebuild_kiosk_text (*renderer);
@@ -1702,6 +1901,25 @@ namespace moppe::game {
             shadow ? 0 : id + j + 1);
         }
       }
+      if (prop.kind == ConvivialPropKind::Fountain && m_lantern_post) {
+        for (std::size_t j = 0; j < cp::k_fountain_lanterns.size (); ++j) {
+          const auto& lp = cp::k_fountain_lanterns[j];
+          const meters_t lift = inst.lantern_floor[j] - inst.floor;
+          const Mat4 lmat =
+            Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) * model *
+            Mat4::translation (
+              Vec3 (meters_value (lp.x), 0.0f, meters_value (lp.z))) *
+            Mat4::rotation (lp.yaw, direction_value (cp::k_up));
+          renderer.draw_mesh (
+            *m_lantern_post, lmat, shadow ? 0 : id + 10 + j);
+        }
+      }
+      if (prop.kind == ConvivialPropKind::Trailhead && m_eave_lantern) {
+        renderer.draw_mesh (
+          *m_eave_lantern,
+          model * Mat4::translation (displacement_value (cp::k_kiosk_eave_mount)),
+          shadow ? 0 : id + 10);
+      }
       if (inst.panel && !shadow)
         renderer.draw_mesh (*inst.panel, model, id + 1);
       if (prop.kind == ConvivialPropKind::Campsite && m_fireside_seat) {
@@ -1718,6 +1936,80 @@ namespace moppe::game {
           shadow ? 0 : id + 1);
       }
     }
+  }
+
+  void ConvivialPlacesLandscape::draw_glows (render::Renderer& renderer,
+                                             const position_t& camera,
+                                             proportion_t daylight,
+                                             seconds_t time) const {
+    if (m_lantern_bulbs.empty ())
+      return;
+    const proportion_t dusk =
+      (1.0f - smoothstep (0.14f, 0.72f, daylight.numerical_value_in (one))) *
+      proportion[one];
+    if (dusk <= 0.02f * proportion[one])
+      return;
+
+    const render::Texture* disc = mesh_primitives::glow_disc (renderer);
+    render::DrawList dl;
+    render::DrawState glow;
+    glow.blend = true;
+    glow.additive = true;
+    glow.depth_test = true;
+    glow.depth_write = false;
+    glow.cull = false;
+    dl.state (glow);
+    dl.lit (false);
+    dl.fogged (true);
+    dl.set_texture (disc);
+    dl.begin (render::Prim::Quads);
+
+    constexpr meters_t reach = 850.0f * u::m;
+    const square_meters_t reach2 = reach * reach;
+    const auto dusk_n = dusk.numerical_value_in (one);
+    for (std::size_t i = 0; i < m_lantern_bulbs.size (); ++i) {
+      const position_t near =
+        x_of (m_period) > 0.0f * u::m && z_of (m_period) > 0.0f * u::m
+          ? terrain::nearest_image (m_lantern_bulbs[i], camera, m_period)
+          : m_lantern_bulbs[i];
+      if (cp::dist2 (near, camera) > reach2)
+        continue;
+      const radians_t phase = static_cast<float> (i) * 1.91f * u::rad;
+      const scale_factor_t flicker =
+        (1.0f +
+         0.035f *
+           std::sin (seconds_value (time) * 6.8f + radians_value (phase)) +
+         0.02f *
+           std::sin (seconds_value (time) * 11.3f +
+                     radians_value (phase) * 1.7f)) *
+        scale_factor[one];
+      const auto fl = flicker.numerical_value_in (one);
+      // Step slightly toward the camera so the lantern's own glass pane never
+      // depth-occludes its warm core or twilight halo.
+      const displacement_t to_cam = camera - near;
+      const position_t lit_pos =
+        length2 (displacement_value (to_cam)) > 1e-4f
+          ? near + quantity_cast<isq::position_vector> (
+                     along (direction_of (to_cam), 0.11f * u::m))
+          : near;
+      mesh_primitives::emit_halo (
+        dl,
+        camera,
+        lit_pos,
+        (0.14f + 0.04f * dusk_n) * u::m,
+        DisplayColor (1.0f, 0.92f, 0.65f),
+        std::clamp (0.85f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
+      mesh_primitives::emit_halo (
+        dl,
+        camera,
+        lit_pos,
+        (0.42f + 0.22f * dusk_n) * u::m,
+        DisplayColor (1.0f, 0.68f, 0.26f),
+        std::clamp (0.22f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
+    }
+    dl.end ();
+    if (!dl.empty ())
+      renderer.draw_list (dl);
   }
 
   void ConvivialPlacesLandscape::cast_shadows (render::Renderer& renderer,

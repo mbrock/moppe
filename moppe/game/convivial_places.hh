@@ -125,8 +125,17 @@ namespace moppe::game {
                std::uint64_t motion_base,
                seconds_t time) const;
 
+    void draw_glows (render::Renderer& renderer,
+                     const position_t& camera,
+                     proportion_t daylight,
+                     seconds_t time) const;
+
     void cast_shadows (render::Renderer& renderer,
                        const position_t& camera) const;
+
+    const std::vector<position_t>& lantern_bulbs () const noexcept {
+      return m_lantern_bulbs;
+    }
 
     const std::vector<mov::Trunk>& colliders () const noexcept {
       return m_colliders;
@@ -144,6 +153,7 @@ namespace moppe::game {
     struct Instance {
       ConvivialProp prop;
       meters_t floor {}, seat_floor {}, hearth_floor {};
+      std::array<meters_t, 2> lantern_floor {};
       std::array<meters_t, 10> garden_floor {};
       Mat4 frame {};
       render::TexturePtr chart;
@@ -160,10 +170,12 @@ namespace moppe::game {
     render::TexturePtr m_wood, m_stone, m_granite;
     std::array<render::MeshPtr, 3> m_garden_meshes;
     render::MeshPtr m_fireside_seat, m_hearth, m_ripple;
+    render::MeshPtr m_lantern_post, m_eave_lantern;
     std::array<render::MeshPtr, convivial_prop_kind_count> m_meshes;
     std::unique_ptr<render::Font> m_font;
     render::WorldTextPtr m_kiosk_text;
     std::vector<Instance> m_instances;
+    std::vector<position_t> m_lantern_bulbs;
     std::vector<mov::Trunk> m_colliders;
     std::vector<mov::SolidBox> m_box_colliders;
     plan_extent_t m_period = plan_extent (0.0f * u::m, 0.0f * u::m);

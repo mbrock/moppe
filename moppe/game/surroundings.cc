@@ -7,8 +7,10 @@
 
 #include <moppe/game/camp.hh>
 #include <moppe/game/companion.hh>
+#include <moppe/game/convivial_places.hh>
 #include <moppe/game/fishing.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <array>
@@ -360,11 +362,39 @@ namespace moppe::game {
       if (logic.m_doing != Doing::on_foot ()) {
         if (camp.resting) {
           camp.resting = false;
+          camp.place_rest.kind = PlaceRest::Kind::none;
           camp.rest_time = now;
         }
       } else if (camp.resting) {
         if (input.boost > 0.5f * proportion[one]) {
           get_up (session);
+        } else if (camp.place_rest.kind != PlaceRest::Kind::none) {
+          const bool bench = camp.place_rest.kind == PlaceRest::Kind::bench;
+          const radians_t yaw_lim = (bench ? 1.65f : 1.25f) * u::rad;
+          camp.gaze_yaw = std::clamp (
+            camp.gaze_yaw + input.look_yaw, -yaw_lim, yaw_lim);
+          camp.gaze_pitch =
+            std::clamp (camp.gaze_pitch + radians_value (input.look_pitch) *
+                                            inclination[u::rad],
+                        -0.45f * inclination[u::rad],
+                        1.15f * inclination[u::rad]);
+          if (bench) {
+            // Lingering on a bench keeps natural time; holding forward lets
+            // the sun and clouds drift smoothly across the vista.
+            if (input.drive > 0.3f * control_signal[one])
+              haste = 24.0f * scale_factor[one];
+          } else {
+            // Sheltered in a vindskydd, hours glide forward to dawn after a
+            // quiet moment (hold back to keep ordinary time).
+            if (input.drive > -0.3f * control_signal[one])
+              haste =
+                1.0f * scale_factor[one] +
+                (resting_haste - 1.0f * scale_factor[one]) *
+                  smoothstep (
+                    2.5f,
+                    7.0f,
+                    seconds_value (seconds_between (now, camp.rest_time)));
+          }
         } else {
           push = input.turn;
           camp.gaze_yaw = std::clamp (
@@ -388,6 +418,9 @@ namespace moppe::game {
         input = {};
         input.cycle_camera = cycle;
       } else {
+        if (camp.place_rest.kind != PlaceRest::Kind::none &&
+            seconds_between (now, camp.rest_time) > 0.65f * u::s)
+          camp.place_rest.kind = PlaceRest::Kind::none;
         seek_hammock_site (session, around);
       }
       // The hammock is a pendulum, damped more when no one is in it.
@@ -417,6 +450,117 @@ namespace moppe::game {
     return camp.hung &&
            hammock_distance (camp.hammock, session.walker ().position ()) <
              1.5f * u::m;
+  }
+
+  std::optional<PlaceRest> bench_at_hand (const GameSession& session,
+                                          const Surroundings& around) {
+    const GameLogicState& logic = session.logic ();
+    if (!around.convivial || logic.m_doing != Doing::on_foot () ||
+        logic.m_camp.resting)
+      return std::nullopt;
+    const position_t feet = session.walker ().position ();
+    const plan_extent_t period = around.convivial->period;
+    std::optional<PlaceRest> best;
+    square_meters_t best_d2 = 2.6f * 2.6f * u::m2;
+    const auto consider = [&] (const position_t& raw_seat,
+                               const direction_t& fwd,
+                               meters_t reach) {
+      const position_t near =
+        x_of (period) > 0.0f * u::m && z_of (period) > 0.0f * u::m
+          ? terrain::nearest_image (raw_seat, feet, period)
+          : raw_seat;
+      const square_meters_t d2 = plan_distance2 (feet, near);
+      if (d2 < reach * reach && d2 < best_d2) {
+        best_d2 = d2;
+        const meters_t gy =
+          around.surface ? ground_at (around, near)
+                         : position_value (near)[1] * u::m;
+        best = PlaceRest {
+          .kind = PlaceRest::Kind::bench,
+          .seat = at_height (plan (near), gy),
+          .forward = fwd,
+          .return_spot = feet,
+        };
+      }
+    };
+    for (const ConvivialProp& prop : around.convivial->props) {
+      if (prop.kind == ConvivialPropKind::ViewBench) {
+        consider (prop.at, prop.forward, 2.6f * u::m);
+      } else if (prop.kind == ConvivialPropKind::Campsite) {
+        // Fireside bench stands 1.75 m in front of the fire ring, facing it.
+        const position_t seat =
+          shift (prop.at, along (prop.forward, 1.75f * u::m));
+        consider (seat,
+                  unit_direction (-direction_value (prop.forward)),
+                  2.2f * u::m);
+      }
+    }
+    return best;
+  }
+
+  std::optional<PlaceRest> shelter_at_hand (const GameSession& session,
+                                            const Surroundings& around) {
+    const GameLogicState& logic = session.logic ();
+    if (!around.convivial || logic.m_doing != Doing::on_foot () ||
+        logic.m_camp.resting)
+      return std::nullopt;
+    const position_t feet = session.walker ().position ();
+    const plan_extent_t period = around.convivial->period;
+    std::optional<PlaceRest> best;
+    square_meters_t best_d2 = 2.85f * 2.85f * u::m2;
+    for (const ConvivialProp& prop : around.convivial->props) {
+      if (prop.kind != ConvivialPropKind::Campsite)
+        continue;
+      // Vindskydd timber sleeping deck sits behind the hearth at z = -2.55 m,
+      // looking out (+forward) across the fire ring and peak vista.
+      const position_t raw_deck =
+        shift (prop.at, along (prop.forward, -2.55f * u::m));
+      const position_t near =
+        x_of (period) > 0.0f * u::m && z_of (period) > 0.0f * u::m
+          ? terrain::nearest_image (raw_deck, feet, period)
+          : raw_deck;
+      const square_meters_t d2 = plan_distance2 (feet, near);
+      if (d2 < best_d2) {
+        best_d2 = d2;
+        const meters_t gy =
+          around.surface ? ground_at (around, near)
+                         : position_value (near)[1] * u::m;
+        best = PlaceRest {
+          .kind = PlaceRest::Kind::shelter,
+          .seat = at_height (plan (near), gy + 0.36f * u::m),
+          .forward = prop.forward,
+          .return_spot = feet,
+        };
+      }
+    }
+    return best;
+  }
+
+  std::optional<std::size_t> kiosk_at_hand (const GameSession& session,
+                                            const Surroundings& around) {
+    const GameLogicState& logic = session.logic ();
+    if (!around.convivial || logic.m_doing != Doing::on_foot () ||
+        logic.m_camp.resting)
+      return std::nullopt;
+    const position_t feet = session.walker ().position ();
+    const plan_extent_t period = around.convivial->period;
+    std::optional<std::size_t> best;
+    square_meters_t best_d2 = 3.2f * 3.2f * u::m2;
+    for (std::size_t i = 0; i < around.convivial->props.size (); ++i) {
+      const ConvivialProp& prop = around.convivial->props[i];
+      if (prop.kind != ConvivialPropKind::Trailhead)
+        continue;
+      const position_t near =
+        x_of (period) > 0.0f * u::m && z_of (period) > 0.0f * u::m
+          ? terrain::nearest_image (prop.at, feet, period)
+          : prop.at;
+      const square_meters_t d2 = plan_distance2 (feet, near);
+      if (d2 < best_d2) {
+        best_d2 = d2;
+        best = i;
+      }
+    }
+    return best;
   }
 
   std::optional<position_t> hearth_ahead (const GameSession& session,
@@ -849,11 +993,38 @@ namespace moppe::game {
   void lie_down (GameSession& session) {
     GameLogicState& logic = session.logic ();
     Camp& camp = logic.m_camp;
+    camp.place_rest.kind = PlaceRest::Kind::none;
     camp.resting = true;
     camp.rest_time = logic.m_total_time;
     camp.swing_rate += 0.8f * u::rad / u::s;
     camp.gaze_yaw = 0.0f * u::rad;
     camp.gaze_pitch = 1.1f * inclination[u::rad];
+  }
+
+  void sit_bench (GameSession& session, const PlaceRest& spot) {
+    GameLogicState& logic = session.logic ();
+    Camp& camp = logic.m_camp;
+    camp.resting = true;
+    camp.place_rest = spot;
+    camp.place_rest.kind = PlaceRest::Kind::bench;
+    camp.rest_time = logic.m_total_time;
+    camp.gaze_yaw = 0.0f * u::rad;
+    camp.gaze_pitch = 0.04f * inclination[u::rad];
+  }
+
+  void rest_shelter (GameSession& session, const PlaceRest& spot) {
+    GameLogicState& logic = session.logic ();
+    Camp& camp = logic.m_camp;
+    camp.resting = true;
+    camp.place_rest = spot;
+    camp.place_rest.kind = PlaceRest::Kind::shelter;
+    camp.rest_time = logic.m_total_time;
+    camp.gaze_yaw = 0.0f * u::rad;
+    camp.gaze_pitch = 0.08f * inclination[u::rad];
+  }
+
+  void read_kiosk (GameSession& session) {
+    session.logic ().m_camp.kiosk_map_requested = true;
   }
 
   void get_up (GameSession& session) {

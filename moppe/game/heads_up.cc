@@ -158,9 +158,17 @@ namespace moppe::game {
         return same ("");
       }
       case Verb::get_up:
+        if (logic.m_camp.place_rest.kind == PlaceRest::Kind::bench)
+          return same ("Stand up  (W: pass time)");
         return same ("Get up");
       case Verb::lie_down:
         return { "Lie down", "The hammock" };
+      case Verb::sit_bench:
+        return { "Sit on the bench", "A bench facing the view" };
+      case Verb::rest_shelter:
+        return { "Rest in the shelter", "Timber shelter (vindskydd)" };
+      case Verb::read_kiosk:
+        return { "Inspect the route map", "Trailhead route map" };
       case Verb::hang_hammock:
         return { "Hang the hammock", "Two good trees for the hammock" };
       case Verb::take_down_hammock:

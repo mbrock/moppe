@@ -126,17 +126,27 @@ and trailmaking. `terrain::RouteGraph` is the unifying spine of inhabitation:
       `1000 m` along `Highway` and `CountryRoad`, and weathered timber trail
       blaze stakes (*ledmarkeringar*) with orange-red bands along `Trail`.
 
-## Future Backlog (Not Yet Done — Remember for Next Passes)
+### Stage 8 — Interactive Conviviality & Dusk Atmosphere (Done, 2026-12-09)
+- [x] **Sit on any bench (`E`)** (`camp_state.hh`, `surroundings.{hh,cc}`,
+      `affordances.{hh,cc}`, `capture_cameras.cc`, `heads_up.cc`): Sit smoothly
+      on any `ViewBench` or `Campsite` fireside bench facing the peak vista
+      with calm breathing camera, free gaze pan/pitch, and optional time-pass
+      (hold `W` to let sun and clouds drift; press `E`/`F`/`Space` to stand up).
+- [x] **Rest inside a *vindskydd* (`E`)** (`surroundings.{hh,cc}`,
+      `affordances.{hh,cc}`, `capture_cameras.cc`): Recline on the timber
+      sleeping deck looking out over the hearth fire and vista, gliding the
+      hours forward to dawn after a quiet moment (hold `S` to pause time).
+- [x] **Inspect a `Trailhead` kiosk (`E`)** (`surroundings.{hh,cc}`,
+      `affordances.{hh,cc}`, `game.cc`): Press `E` at any noticeboard kiosk to
+      unfold the near survey map centered on that trailhead.
+- [x] **Warm Nordic dusk lanterns & point lights** (`convivial_places.{hh,cc}`,
+      `world_places.cc`, `game_draw.cc`): Flanking timber-and-iron lantern posts
+      at every Village & Crossroads fountain square plus hanging dark-iron eave
+      lanterns on every Trailhead kiosk, with warm amber twilight halos (active
+      in both gameplay and cinematic flyovers) and flickering golden scene point
+      lights illuminating squares, fountains, and trailhead maps at dusk.
 
-- [ ] **Stage 8 — Interactive Conviviality & Dusk Atmosphere**
-  - **Sit on any bench (`E`)**: sit smoothly on `ViewBench`es and campsite
-    benches facing the vista with calm breathing camera and optional time-pass.
-  - **Rest inside a *vindskydd* (`E`)**: lie down on the sleeping deck looking
-    out over the hearth fire (sheltered from rain/wind) to pass time to dawn.
-  - **Inspect a `Trailhead` kiosk (`E`)**: unfold the local survey map centered
-    on that trailhead.
-  - **Warm village dusk lanterns**: gentle warm glow at village squares,
-    fountains, and trailhead kiosks in the dark hours.
+## Future Backlog (Not Yet Done — Remember for Next Passes)
 
 - [ ] **Stage 9 — Unifying World-Spread Thematic Homes into `RouteGraph`**
   - Feed the world-spread thematic homes from `c56507c5` (bush airfield,

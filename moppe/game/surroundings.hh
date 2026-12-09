@@ -9,6 +9,7 @@
 // that a GameState checkpoint holds the whole of a step.
 
 #include <moppe/game/animals.hh>
+#include <moppe/game/camp_state.hh>
 #include <moppe/game/fishing_state.hh>
 #include <moppe/game/game_clock.hh>
 #include <moppe/game/hens.hh>
@@ -26,6 +27,7 @@
 
 namespace moppe::game {
   class BusLine;
+  struct ConvivialPlacesPlan;
   class GameSession;
   struct CompanionSnapshot;
   struct GameLogicState;
@@ -38,6 +40,7 @@ namespace moppe::game {
     // Following the basket (MushroomPatch::follow) before the step.
     const MushroomPatch* mushrooms = nullptr;
     const PlacesPlan* places = nullptr;
+    const ConvivialPlacesPlan* convivial = nullptr;
     // The bus round the loop, to board and ride (bus.hh).
     const BusLine* bus = nullptr;
     std::span<const Nest> nests;
@@ -78,6 +81,16 @@ namespace moppe::game {
 
   // Within a step of the hung hammock, beside its length.
   bool beside_hammock (const GameSession& session);
+  // Nearest convivial ViewBench or Campsite fireside bench within reach.
+  std::optional<PlaceRest> bench_at_hand (const GameSession& session,
+                                          const Surroundings& around);
+  // Nearest Campsite vindskydd timber shelter sleeping deck within reach.
+  std::optional<PlaceRest> shelter_at_hand (const GameSession& session,
+                                            const Surroundings& around);
+  // Nearest Trailhead noticeboard kiosk within reach (index into
+  // convivial->props).
+  std::optional<std::size_t> kiosk_at_hand (const GameSession& session,
+                                            const Surroundings& around);
   // A fire is laid a step ahead of the walker, on dry and fairly level
   // ground.
   std::optional<position_t> hearth_ahead (const GameSession& session,
@@ -147,6 +160,9 @@ namespace moppe::game {
   void hang_hammock (GameSession& session);
   void take_down_hammock (GameSession& session);
   void lie_down (GameSession& session);
+  void sit_bench (GameSession& session, const PlaceRest& spot);
+  void rest_shelter (GameSession& session, const PlaceRest& spot);
+  void read_kiosk (GameSession& session);
   void get_up (GameSession& session);
   void tend_beacon (GameSession& session,
                     const Surroundings& around,

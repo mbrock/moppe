@@ -1,7 +1,10 @@
+#include <moppe/game/affordances.hh>
 #include <moppe/game/bridge_render.hh>
+#include <moppe/game/convivial_places.hh>
 #include <moppe/game/farm_model.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/places.hh>
+#include <moppe/game/surroundings.hh>
 #include <moppe/map/surface.hh>
 
 #include <tests/recording_renderer.hh>
@@ -427,4 +430,130 @@ MOPPE_TEST (tiered_bridges_bog_boardwalks_and_roadside_craft_build_meshes) {
   MOPPE_CHECK (bridges.boardwalk_count () == 1);
   // Highway snow poles + milestones, country road milestone, and trail blazes.
   MOPPE_CHECK (bridges.furniture_count () >= 3);
+}
+
+MOPPE_TEST (convivial_bench_shelter_kiosk_interactions_and_dusk_lanterns) {
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    129, 129, spatial_extent_in_metres (Vec3 (256, 0, 256))));
+  std::ranges::fill (
+    spatial::get<terrain::surface_elevation> (surface),
+    terrain::surface_elevation_point (10.0f * mp_units::si::metre));
+  map::rebuild_geometry (surface);
+
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (256, 40, 256));
+  world.resolution = 129;
+  world.water_level = 0.0f * u::m;
+
+  ConvivialPlacesPlan convivial;
+  convivial.period = plan_extent (256.0f * u::m, 256.0f * u::m);
+  const direction_t north = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+  convivial.props.push_back ({ .kind = ConvivialPropKind::ViewBench,
+                               .at = position (Vec3 (50.0f, 10.0f, 50.0f)),
+                               .forward = north });
+  convivial.props.push_back ({ .kind = ConvivialPropKind::Campsite,
+                               .at = position (Vec3 (80.0f, 10.0f, 50.0f)),
+                               .forward = north });
+  convivial.props.push_back ({ .kind = ConvivialPropKind::Trailhead,
+                               .at = position (Vec3 (100.0f, 10.0f, 50.0f)),
+                               .forward = north,
+                               .title = "Sjöbyn" });
+  convivial.props.push_back ({ .kind = ConvivialPropKind::Fountain,
+                               .at = position (Vec3 (120.0f, 10.0f, 50.0f)),
+                               .forward = north });
+
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  Surroundings around;
+  around.world = &world;
+  around.surface = &surface;
+  around.convivial = &convivial;
+  around.day_pace = 0.05f * u::h / u::s;
+  around.day_turning = true;
+
+  const auto has_verb = [&] (Affordance::Verb v) {
+    for (const Affordance& a : affordances (session, surface, &around))
+      if (a.verb == v && a.button == Button::use)
+        return true;
+    return false;
+  };
+
+  // 1. Sit on a ViewBench, pass time with forward input, then stand up.
+  session.walker ().spawn (position (Vec3 (50.0f, 10.0f, 51.0f)), north);
+  MOPPE_CHECK (has_verb (Affordance::Verb::sit_bench));
+  InputFrame press;
+  press.use = true;
+  press_buttons (session, surface, &around, press);
+  MOPPE_CHECK (session.logic ().m_camp.resting);
+  MOPPE_CHECK (session.logic ().m_camp.place_rest.kind ==
+               PlaceRest::Kind::bench);
+  for (int i = 0; i < 60; ++i) {
+    InputFrame hold;
+    hold.drive = 1.0f * control_signal[one];
+    session.logic ().m_total_time += (1.0 / 30.0) * si::second;
+    tend_by_hand (session, around, hold, (1.0f / 30.0f) * u::s);
+  }
+  MOPPE_CHECK (session.logic ().m_day_haste > 10.0f * scale_factor[one]);
+  InputFrame stand;
+  stand.use = true;
+  press_buttons (session, surface, &around, stand);
+  MOPPE_CHECK (!session.logic ().m_camp.resting);
+  // Clear ease-out window.
+  session.logic ().m_total_time += 1.0 * si::second;
+  InputFrame idle;
+  tend_by_hand (session, around, idle, 0.1f * u::s);
+
+  // 2. Rest inside a Campsite vindskydd shelter and let hours glide forward.
+  session.walker ().spawn (position (Vec3 (80.0f, 10.0f, 47.6f)), north);
+  MOPPE_CHECK (has_verb (Affordance::Verb::rest_shelter));
+  InputFrame rest_in;
+  rest_in.use = true;
+  press_buttons (session, surface, &around, rest_in);
+  MOPPE_CHECK (session.logic ().m_camp.resting);
+  MOPPE_CHECK (session.logic ().m_camp.place_rest.kind ==
+               PlaceRest::Kind::shelter);
+  for (int i = 0; i < 150; ++i) {
+    InputFrame calm;
+    session.logic ().m_total_time += (1.0 / 30.0) * si::second;
+    tend_by_hand (session, around, calm, (1.0f / 30.0f) * u::s);
+  }
+  MOPPE_CHECK (session.logic ().m_day_haste > 5.0f * scale_factor[one]);
+  InputFrame rise;
+  rise.use = true;
+  press_buttons (session, surface, &around, rise);
+  MOPPE_CHECK (!session.logic ().m_camp.resting);
+
+  // 3. Inspect a Trailhead kiosk to request the near survey map.
+  session.walker ().spawn (position (Vec3 (100.0f, 10.0f, 51.5f)), north);
+  MOPPE_CHECK (has_verb (Affordance::Verb::read_kiosk));
+  InputFrame inspect;
+  inspect.use = true;
+  press_buttons (session, surface, &around, inspect);
+  MOPPE_CHECK (session.logic ().m_camp.kiosk_map_requested);
+
+  // 4. Dusk lanterns: 2 flanking the Fountain + 1 under the Trailhead eave.
+  const PlaceGround ground {
+    .ground =
+      [] (plan_position_t) {
+        return terrain::surface_elevation_point (10.0f * u::m);
+      },
+    .water =
+      [] (plan_position_t) {
+        return terrain::surface_elevation_point (0.0f * u::m);
+      },
+    .sea = [] (plan_position_t) { return false; },
+    .current =
+      [] (plan_position_t) {
+        return Vec3 () * terrain::water_velocity[u::m / u::s];
+      },
+  };
+  test::RecordingRenderer renderer;
+  ConvivialPlacesLandscape landscape;
+  terrain::RouteGraph empty_routes;
+  landscape.rebuild (renderer, convivial, empty_routes, ground);
+  MOPPE_CHECK (landscape.lantern_bulbs ().size () == 3);
+  landscape.draw_glows (renderer,
+                        position (Vec3 (120.0f, 12.0f, 45.0f)),
+                        0.20f * proportion[one],
+                        10.0f * u::s);
 }

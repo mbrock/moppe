@@ -474,6 +474,13 @@ namespace moppe {
                               &around);
       if (advance.say_ouchies)
         platform::say ("Ouchies. That hurts.");
+      if (logic ().m_camp.kiosk_map_requested) {
+        logic ().m_camp.kiosk_map_requested = false;
+        m_heads_up.map.show (MapSheet::View::Near);
+        m_heads_up.map_pointer.reset ();
+        m_heads_up.map_dragging = false;
+        sync_pointer_capture ();
+      }
 
       // Specialized firefighting, forestry, and rally equipment.
       {

@@ -14,6 +14,7 @@ namespace moppe {
         .trunks = &m_trunk_field,
         .mushrooms = &m_mushrooms,
         .places = &m_places.layout,
+        .convivial = &m_places.convivial,
         .bus = &m_places.bus,
         .nests = m_places.nests,
         .egg_seed = m_places.egg_seed (),
@@ -152,9 +153,14 @@ namespace moppe {
 
     bool MoppeGame::lying_down () const {
       const Camp& camp = logic ().m_camp;
-      return camp.hung && logic ().m_doing == Doing::on_foot () &&
-             hammock_load (camp, logic ().m_total_time) >
-               0.5f * proportion[one];
+      if (logic ().m_doing != Doing::on_foot ())
+        return false;
+      if (camp.place_rest.kind != PlaceRest::Kind::none &&
+          place_rest_load (camp, logic ().m_total_time) >
+            0.5f * proportion[one])
+        return true;
+      return camp.hung && hammock_load (camp, logic ().m_total_time) >
+                            0.5f * proportion[one];
     }
   }
 }
