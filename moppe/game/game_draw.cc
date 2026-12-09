@@ -266,6 +266,8 @@ namespace moppe {
         .gaze_yaw = camp.gaze_yaw,
         .gaze_pitch = camp.gaze_pitch,
         .lying_down = lying_down (),
+        .place_rest = camp.place_rest,
+        .place_rest_load = place_rest_load (camp, now),
         .hearth_laid = hearth_laid (camp),
         .hearth = camp.hearth,
         .fire_burn = fire_burn (camp, now),

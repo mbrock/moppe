@@ -180,13 +180,23 @@ and trailmaking. `terrain::RouteGraph` is the unifying spine of inhabitation:
       white Swedish flagpole with gold *knopp* finial and billowing
       blue-and-yellow *vimpel* pennant.
 
+### Stage 11 — Articulated Seated Hiker Pose & *Vindskydd* Shelter Craft (Done, 2026-12-09)
+- [x] **Articulated Seated & Sheltered Hiker Poses** (`camp.{hh,cc}`,
+      `player_render.{hh,cc}`, `game_draw.cc`): Implemented `pose_place_rest`
+      over the articulated `HoldPose` skeleton so sitting on any `ViewBench`
+      or fireside bench poses the hiker comfortably seated with boots planted,
+      hands resting on knees, gentle breathing, head tracking gaze, and wicker
+      mushroom basket set beside the bench — and resting in a *vindskydd*
+      reclines the hiker on the sleeping deck watching the fire ring.
+- [x] ***Vindskydd* Birch Firewood Rack & Warm Ridge Storm Lantern**
+      (`convivial_places.{hh,cc}`): Added a covered split-birch firewood rack
+      (*vedstapel*) with `mov::SolidBox` collider tucked on the left sheltered
+      flank (`-X`, clear of the existing right-side log stack) plus a hanging
+      dark-iron ridge storm lantern bathing every *vindskydd* interior in warm
+      amber light at dusk and night.
+
 ## Next Craft & Visual Beauty Stages
 
-- [ ] **Stage 11 — Articulated Seated Hiker Pose & *Vindskydd* Shelter Detail**
-  - Pose the articulated hiker figure seated on benches in 3rd-person chase
-    view (hands resting, knees bent, head tracking vista gaze).
-  - Add stacked split birch firewood & warm interior firelight bounce to
-    *vindskydd* campsites.
-- [ ] **Stage 12 — Waterfront Harbor Craft & Bridge Stone Wing-Walls**
+- [ ] **Stage 12 — Waterfront Harbor Craft & Road Culvert Headwalls**
   - Add timber mooring bollards, coiled rope cleats, and a warm piling lantern
     on Harbor & Beach jetties, plus masonry culvert headwalls on roads.

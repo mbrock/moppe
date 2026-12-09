@@ -92,6 +92,13 @@ namespace moppe::game {
                                const direction_t& gaze,
                                seconds_t time);
 
+  // The hiker seated calmly on a convivial bench facing the vista, or reclined
+  // on a vindskydd sleeping deck looking out over the campfire.
+  AvatarSkeleton pose_place_rest (const PlaceRest& rest,
+                                  radians_t gaze_yaw,
+                                  inclination_t gaze_pitch,
+                                  seconds_t time);
+
   // Where a sleeper's eyes are, and the direction their gaze names: `yaw`
   // round from the foot of the hammock, `pitch` above the horizon.
   position_t resting_eye (const HammockSite& site, radians_t swing);

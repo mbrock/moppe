@@ -153,6 +153,7 @@ namespace moppe::game {
     struct Instance {
       ConvivialProp prop;
       meters_t floor {}, seat_floor {}, hearth_floor {};
+      meters_t wood_floor {};
       std::array<meters_t, 2> lantern_floor {};
       std::array<meters_t, 2> wall_floor {};
       std::array<meters_t, 12> plaza_floor {};
@@ -175,6 +176,7 @@ namespace moppe::game {
     render::MeshPtr m_fireside_seat, m_hearth, m_ripple;
     render::MeshPtr m_lantern_post, m_eave_lantern;
     render::MeshPtr m_flagstone_slab, m_stone_wall, m_flagpole;
+    render::MeshPtr m_firewood_stack;
     std::array<render::MeshPtr, convivial_prop_kind_count> m_meshes;
     std::unique_ptr<render::Font> m_font;
     render::WorldTextPtr m_kiosk_text;

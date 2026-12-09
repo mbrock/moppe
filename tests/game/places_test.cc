@@ -1,5 +1,6 @@
 #include <moppe/game/affordances.hh>
 #include <moppe/game/bridge_render.hh>
+#include <moppe/game/camp.hh>
 #include <moppe/game/convivial_places.hh>
 #include <moppe/game/farm_model.hh>
 #include <moppe/game/game_session.hh>
@@ -532,7 +533,28 @@ MOPPE_TEST (convivial_bench_shelter_kiosk_interactions_and_dusk_lanterns) {
   press_buttons (session, surface, &around, inspect);
   MOPPE_CHECK (session.logic ().m_camp.kiosk_map_requested);
 
-  // 4. Dusk lanterns: 2 flanking the Fountain + 1 under the Trailhead eave.
+  // 4. Articulated seated bench & reclined shelter poses stay grounded.
+  const AvatarSkeleton seated =
+    pose_place_rest ({ .kind = PlaceRest::Kind::bench,
+                       .seat = position (Vec3 (50.0f, 10.0f, 50.0f)),
+                       .forward = north },
+                     0.2f * u::rad,
+                     0.05f * inclination[u::rad],
+                     5.0f * u::s);
+  MOPPE_CHECK (y_of (seated.head) > y_of (seated.pelvis) + 0.45f * u::m);
+  MOPPE_CHECK (z_of (seated.ankle[0]) > z_of (seated.pelvis) + 0.25f * u::m);
+  const AvatarSkeleton sheltered =
+    pose_place_rest ({ .kind = PlaceRest::Kind::shelter,
+                       .seat = position (Vec3 (80.0f, 10.36f, 47.45f)),
+                       .forward = north },
+                     0.0f * u::rad,
+                     0.1f * inclination[u::rad],
+                     5.0f * u::s);
+  MOPPE_CHECK (z_of (sheltered.ankle[0]) >
+               z_of (sheltered.pelvis) + 0.60f * u::m);
+
+  // 5. Dusk lanterns: 2 flanking the Fountain, 1 on the Trailhead eave, and
+  // 1 under the Campsite vindskydd ridge beam.
   const PlaceGround ground {
     .ground =
       [] (plan_position_t) {
@@ -552,7 +574,7 @@ MOPPE_TEST (convivial_bench_shelter_kiosk_interactions_and_dusk_lanterns) {
   ConvivialPlacesLandscape landscape;
   terrain::RouteGraph empty_routes;
   landscape.rebuild (renderer, convivial, empty_routes, ground);
-  MOPPE_CHECK (landscape.lantern_bulbs ().size () == 3);
+  MOPPE_CHECK (landscape.lantern_bulbs ().size () == 4);
   landscape.draw_glows (renderer,
                         position (Vec3 (120.0f, 12.0f, 45.0f)),
                         0.20f * proportion[one],

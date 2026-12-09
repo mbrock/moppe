@@ -720,6 +720,79 @@ namespace moppe::game {
     return pose_holding (hold);
   }
 
+  AvatarSkeleton pose_place_rest (const PlaceRest& rest,
+                                  radians_t gaze_yaw,
+                                  inclination_t gaze_pitch,
+                                  seconds_t time) {
+    using namespace camp_parts;
+    const auto& f_raw = direction_value (rest.forward);
+    const direction_t fwd =
+      length2 (Vec3 (f_raw[0], 0.0f, f_raw[2])) > 1e-6f
+        ? unit_direction (normalized (Vec3 (f_raw[0], 0.0f, f_raw[2])))
+        : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    const direction_t right =
+      unit_direction (Vec3 (-direction_value (fwd)[2],
+                            0.0f,
+                            direction_value (fwd)[0]));
+    const radians_t pitch = gaze_pitch.numerical_value_in (u::rad) * u::rad;
+    const direction_t gaze =
+      unit_of ((fwd * libm::cos (gaze_yaw) + right * libm::sin (gaze_yaw)) *
+                 libm::cos (pitch) +
+               world_up * libm::sin (pitch));
+    const meters_t breath =
+      0.006f * u::m * std::sin (seconds_value (time) * 1.2f);
+
+    HoldPose hold;
+    if (rest.kind == PlaceRest::Kind::bench) {
+      hold.facing = fwd;
+      hold.up = world_up;
+      hold.pelvis = rest.seat + shift (along (world_up, 0.54f * u::m)) +
+                    shift (along (fwd, 0.04f * u::m));
+      hold.lean = -0.06f * u::rad;
+      hold.gaze = direction_value (unit_of (fwd * 0.3f + gaze * 0.7f));
+      hold.head_up = direction_value (world_up);
+      for (int i = 0; i < 2; ++i) {
+        const auto s = i == 0 ? -1.0f : 1.0f;
+        hold.wrist[i] = hold.pelvis + shift (along (fwd, 0.25f * u::m)) +
+                        shift (along (world_up, 0.06f * u::m + breath)) +
+                        shift (along (right, s * 0.17f * u::m));
+        hold.elbow_pole[i] = direction_value (right * s - fwd * 0.35f);
+        hold.ankle[i] = rest.seat + shift (along (world_up, 0.09f * u::m)) +
+                        shift (along (fwd, 0.44f * u::m)) +
+                        shift (along (right, s * 0.14f * u::m));
+        hold.knee_pole[i] = direction_value (fwd + right * (s * 0.18f));
+      }
+      hold.sole = -world_up;
+      hold.instep = fwd;
+    } else {
+      // Reclined comfortably on the timber vindskydd sleeping deck, propped to
+      // watch the hearth fire and peak vista ahead.
+      const direction_t back_up = unit_of (-fwd * 0.80f + world_up * 0.60f);
+      const direction_t face_up = unit_of (fwd * 0.60f + world_up * 0.80f);
+      hold.facing = face_up;
+      hold.up = back_up;
+      hold.pelvis = rest.seat + shift (along (world_up, 0.21f * u::m)) -
+                    shift (along (fwd, 0.12f * u::m));
+      hold.lean = 0.18f * u::rad;
+      hold.gaze = direction_value (unit_of (fwd * 0.45f + gaze * 0.55f));
+      hold.head_up = direction_value (unit_of (world_up * 0.85f - fwd * 0.52f));
+      for (int i = 0; i < 2; ++i) {
+        const auto s = i == 0 ? -1.0f : 1.0f;
+        hold.wrist[i] = hold.pelvis + shift (along (back_up, 0.22f * u::m)) +
+                        shift (along (face_up, 0.14f * u::m + breath)) +
+                        shift (along (right, s * 0.06f * u::m));
+        hold.elbow_pole[i] = direction_value (right * s - face_up * 0.35f);
+        hold.ankle[i] = rest.seat + shift (along (world_up, 0.12f * u::m)) +
+                        shift (along (fwd, 0.78f * u::m)) +
+                        shift (along (right, s * 0.10f * u::m));
+        hold.knee_pole[i] = direction_value (world_up + right * (s * 0.15f));
+      }
+      hold.sole = unit_of (fwd * 0.75f - world_up * 0.66f);
+      hold.instep = unit_of (world_up * 0.75f + fwd * 0.66f);
+    }
+    return pose_holding (hold);
+  }
+
   position_t resting_eye (const HammockSite& site, radians_t swing) {
     using namespace camp_parts;
     const Shape s = shape_of (site, whole, swing);

@@ -247,6 +247,84 @@ namespace moppe::game {
       } };
       inline const displacement_t k_kiosk_eave_mount =
         displacement (1.02f * u::m, 2.12f * u::m, 0.34f * u::m);
+      // Campsite vindskydd front-ridge storm lantern & stacked birch firewood.
+      inline const displacement_t k_shelter_eave_mount =
+        displacement (0.0f * u::m, 2.02f * u::m, -1.62f * u::m);
+      inline constexpr LanternOffset k_shelter_woodpile { -2.02f * u::m,
+                                                          -2.55f * u::m,
+                                                          1.57f * u::rad };
+
+      // Stacked cord of split Nordic birch firewood (vedstapel) resting on
+      // timber skids with pale creamy split ends and silver-white birch bark.
+      render::MeshPtr bake_firewood_stack (render::Renderer& renderer) {
+        namespace mp = mesh_primitives;
+        constexpr DisplayColor skid_col { 0.28f, 0.22f, 0.16f };
+        constexpr DisplayColor birch_bark { 0.86f, 0.84f, 0.79f };
+        constexpr DisplayColor split_heart { 0.78f, 0.66f, 0.46f };
+        constexpr DisplayColor roof_board { 0.34f, 0.29f, 0.23f };
+
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.0f * proportion[one],
+                     0.90f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+        // Two dark timber ground skids + side retainer stakes.
+        for (const meters_t sz : { -0.15f * u::m, 0.15f * u::m })
+          mp::emit_box (dl,
+                        -0.54f * u::m,
+                        -0.12f * u::m,
+                        sz - 0.045f * u::m,
+                        0.54f * u::m,
+                        0.08f * u::m,
+                        sz + 0.045f * u::m,
+                        skid_col);
+        for (const meters_t sx : { -0.52f * u::m, 0.52f * u::m })
+          mp::emit_box (dl,
+                        sx - 0.035f * u::m,
+                        -0.12f * u::m,
+                        -0.035f * u::m,
+                        sx + 0.035f * u::m,
+                        0.82f * u::m,
+                        0.035f * u::m,
+                        skid_col);
+        // Five staggered rows of split birch billets with pale heartwood ends.
+        std::uint32_t h = 0x57ac4u;
+        for (int row = 0; row < 5; ++row) {
+          const int count = (row % 2 == 0) ? 7 : 6;
+          const meters_t y0 = (0.08f + static_cast<float> (row) * 0.125f) * u::m;
+          const meters_t y1 = y0 + 0.118f * u::m;
+          const meters_t span = 0.94f * u::m;
+          const meters_t step = span / static_cast<float> (count);
+          for (int i = 0; i < count; ++i) {
+            h = h * 1664525u + 1013904223u;
+            const auto shade =
+              (0.84f + 0.18f * static_cast<float> ((h >> 16) & 255u) / 255.0f) *
+              scale_factor[one];
+            const meters_t x0 =
+              -0.5f * span + static_cast<float> (i) * step + 0.008f * u::m;
+            const meters_t x1 = x0 + step - 0.016f * u::m;
+            const meters_t hz =
+              (0.19f + 0.025f * static_cast<float> ((h >> 8) & 15u) / 15.0f) *
+              u::m;
+            const DisplayColor col =
+              ((h >> 24) & 1u) ? scale_display (birch_bark, shade)
+                               : scale_display (split_heart, shade);
+            mp::emit_box (dl, x0, y0, -hz, x1, y1, hz, col);
+          }
+        }
+        // Weathered timber rain cap board across the stacked wood.
+        mp::emit_box (dl,
+                      -0.58f * u::m,
+                      0.73f * u::m,
+                      -0.27f * u::m,
+                      0.58f * u::m,
+                      0.77f * u::m,
+                      0.27f * u::m,
+                      roof_board);
+        return renderer.create_mesh (dl);
+      }
 
       // Emits an axis-aligned box with tiled world-scale planar UVs so
       // fieldstone / granite textures wrap crisply across every face.
@@ -1885,13 +1963,19 @@ namespace moppe::game {
       }
       Instance inst {};
       inst.prop = prop;
-      if (prop.kind == ConvivialPropKind::Campsite && !m_fireside_seat) {
-        m_hearth = bake_wayside (
-          renderer, wayside_model::hearth, m_wood.get (), m_stone.get ());
-        m_fireside_seat = bake_wayside (renderer,
-                                        wayside_model::fireside_seat,
-                                        m_wood.get (),
-                                        m_stone.get ());
+      if (prop.kind == ConvivialPropKind::Campsite) {
+        if (!m_fireside_seat) {
+          m_hearth = bake_wayside (
+            renderer, wayside_model::hearth, m_wood.get (), m_stone.get ());
+          m_fireside_seat = bake_wayside (renderer,
+                                          wayside_model::fireside_seat,
+                                          m_wood.get (),
+                                          m_stone.get ());
+        }
+        if (!m_eave_lantern)
+          m_eave_lantern = cp::bake_eave_lantern (renderer);
+        if (!m_firewood_stack)
+          m_firewood_stack = cp::bake_firewood_stack (renderer);
       }
       if (prop.kind == ConvivialPropKind::Fountain) {
         if (!m_ripple)
@@ -2034,6 +2118,8 @@ namespace moppe::game {
         seat = (height (-0.72f * u::m, 1.75f * u::m) +
                 height (0.72f * u::m, 1.75f * u::m)) /
                2;
+        inst.wood_floor =
+          height (cp::k_shelter_woodpile.x, cp::k_shelter_woodpile.z);
       }
       if (prop.kind == ConvivialPropKind::Fountain) {
         for (std::size_t j = 0; j < cp::k_fountain_lanterns.size (); ++j) {
@@ -2132,6 +2218,33 @@ namespace moppe::game {
           m_lantern_bulbs.push_back (position (inst.frame.transform_point (
             displacement_value (cp::k_kiosk_eave_mount) +
             Vec3 (0.0f, -0.15f, 0.0f))));
+        } else if (inst.prop.kind == ConvivialPropKind::Campsite) {
+          m_lantern_bulbs.push_back (position (inst.frame.transform_point (
+            displacement_value (cp::k_shelter_eave_mount) +
+            Vec3 (0.0f, -0.15f, 0.0f))));
+          const meters_t wlift = inst.wood_floor - inst.floor;
+          const Mat4 wmat =
+            Mat4::translation (Vec3 (0.0f, meters_value (wlift), 0.0f)) *
+            inst.frame *
+            Mat4::translation (
+              Vec3 (meters_value (cp::k_shelter_woodpile.x),
+                    0.0f,
+                    meters_value (cp::k_shelter_woodpile.z))) *
+            Mat4::rotation (
+              cp::k_shelter_woodpile.yaw, direction_value (cp::k_up));
+          const direction_t ax = unit_direction (
+            normalized (wmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
+          const direction_t az = unit_direction (
+            normalized (wmat.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
+          m_box_colliders.push_back (mov::SolidBox {
+            .center =
+              position (wmat.transform_point (Vec3 (0.0f, 0.38f, 0.0f))),
+            .x_axis = ax,
+            .y_axis = cp::k_up,
+            .z_axis = az,
+            .half_extents =
+              spatial_extent_in_metres (Vec3 (0.58f, 0.38f, 0.28f)),
+          });
         }
       }
       if (renderer)
@@ -2295,6 +2408,25 @@ namespace moppe::game {
           *m_fireside_seat,
           Mat4::translation (Vec3 (0, meters_value (lift), 0)) * model,
           shadow ? 0 : id + 1);
+        if (m_eave_lantern)
+          renderer.draw_mesh (
+            *m_eave_lantern,
+            model *
+              Mat4::translation (displacement_value (cp::k_shelter_eave_mount)),
+            shadow ? 0 : id + 3);
+        if (m_firewood_stack) {
+          const meters_t wlift = inst.wood_floor - inst.floor;
+          const Mat4 wmat =
+            Mat4::translation (Vec3 (0.0f, meters_value (wlift), 0.0f)) *
+            model *
+            Mat4::translation (
+              Vec3 (meters_value (cp::k_shelter_woodpile.x),
+                    0.0f,
+                    meters_value (cp::k_shelter_woodpile.z))) *
+            Mat4::rotation (
+              cp::k_shelter_woodpile.yaw, direction_value (cp::k_up));
+          renderer.draw_mesh (*m_firewood_stack, wmat, shadow ? 0 : id + 4);
+        }
       }
     }
   }
