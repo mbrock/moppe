@@ -418,9 +418,10 @@ namespace moppe::game {
           } else {
             // Timber deck planks across CountryRoad, ForestTrack, or Trail.
             const meters_t plank_step = is_track ? 0.44f * u::m : 0.36f * u::m;
-            const int planks = std::max (
-              1,
-              static_cast<int> (meters_value (run) / meters_value (plank_step)));
+            const int planks =
+              std::max (1,
+                        static_cast<int> (meters_value (run) /
+                                          meters_value (plank_step)));
             for (int p = 0; p < planks; ++p) {
               const blend_weight_t t =
                 (static_cast<float> (p) + 0.5f) / planks * blend_weight[one];
@@ -457,9 +458,8 @@ namespace moppe::game {
               // CountryRoad gets dual railings; Trail gets a single rustic
               // handrail on +side; ForestTrack stays open with wheel kerbs.
               if (!is_track && (!is_foot || sign > 0)) {
-                const meters_t edge =
-                  static_cast<float> (sign) *
-                  (half + (is_foot ? 0.12f : 0.30f) * u::m);
+                const meters_t edge = static_cast<float> (sign) *
+                                      (half + (is_foot ? 0.12f : 0.30f) * u::m);
                 timber (edge,
                         (is_foot ? 0.96f : 1.05f) * u::m,
                         0.05f * u::m,
@@ -491,7 +491,8 @@ namespace moppe::game {
                 if (is_foot && sign < 0)
                   continue;
                 const meters_t edge_off =
-                  half + (is_highway ? 0.34f : (is_foot ? 0.12f : 0.30f)) * u::m;
+                  half +
+                  (is_highway ? 0.34f : (is_foot ? 0.12f : 0.30f)) * u::m;
                 box (dl,
                      c + along (side, static_cast<float> (sign) * edge_off) +
                        along (up, 0.52f * u::m),
@@ -562,19 +563,21 @@ namespace moppe::game {
               for (const int sign : { -1, 1 }) {
                 const auto s = static_cast<float> (sign);
                 const displacement_t top =
-                  cap + along (side, s * std::max (0.25f * u::m, half - 0.7f * u::m));
+                  cap +
+                  along (side, s * std::max (0.25f * u::m, half - 0.7f * u::m));
                 const displacement_t foot_xz =
-                  c + along (side, s * std::max (0.35f * u::m, half - 0.1f * u::m));
+                  c +
+                  along (side, s * std::max (0.35f * u::m, half - 0.1f * u::m));
                 const meters_t bed =
                   lowest (plan (origin) + plan (foot_xz)) - 0.6f * u::m;
                 const meters_t top_y = displacement_value (top)[1] * u::m;
                 const Vec3& foot = displacement_value (foot_xz);
                 beam (dl,
                       top,
-                      displacement (
-                        Vec3 (foot[0],
-                              meters_value (std::min (bed, top_y - 0.5f * u::m)),
-                              foot[2])),
+                      displacement (Vec3 (
+                        foot[0],
+                        meters_value (std::min (bed, top_y - 0.5f * u::m)),
+                        foot[2])),
                       (is_foot ? 0.11f : 0.16f) * u::m,
                       (is_foot ? 0.20f : 0.32f) * u::m,
                       tarred,
@@ -656,7 +659,8 @@ namespace moppe::game {
         };
         std::size_t idx = 0;
         while (idx + 1 < road.points.size ()) {
-          if (on_bridge (idx) || !is_bog (into_period (road.points[idx], m_period))) {
+          if (on_bridge (idx) ||
+              !is_bog (into_period (road.points[idx], m_period))) {
             ++idx;
             continue;
           }
@@ -687,14 +691,15 @@ namespace moppe::game {
               u::m;
             if (seg < 0.2f * u::m)
               continue;
-            const int sub =
-              std::max (1, static_cast<int> (std::ceil (meters_value (seg) / 2.6f)));
+            const int sub = std::max (
+              1, static_cast<int> (std::ceil (meters_value (seg) / 2.6f)));
             const direction_t dir = unit_direction (normalized (
               Vec3 (meters_value (x_of (d)), 0.0f, meters_value (z_of (d)))));
             const direction_t side = unit_direction (
               Vec3 (-direction_value (dir)[2], 0.0f, direction_value (dir)[0]));
             for (int s_i = 0; s_i < sub; ++s_i) {
-              const auto t0 = static_cast<float> (s_i) / static_cast<float> (sub);
+              const auto t0 =
+                static_cast<float> (s_i) / static_cast<float> (sub);
               const auto t1 =
                 static_cast<float> (s_i + 1) / static_cast<float> (sub);
               const plan_position_t p0 = road.points[k - 1] + d * t0;
@@ -703,10 +708,14 @@ namespace moppe::game {
               const meters_t h1 = ground (p1) + 0.24f * u::m;
               const plan_displacement_t o0 = p0 - origin_p;
               const plan_displacement_t o1 = p1 - origin_p;
-              const displacement_t a = displacement (
-                Vec3 (meters_value (x_of (o0)), meters_value (h0), meters_value (z_of (o0))));
-              const displacement_t b = displacement (
-                Vec3 (meters_value (x_of (o1)), meters_value (h1), meters_value (z_of (o1))));
+              const displacement_t a =
+                displacement (Vec3 (meters_value (x_of (o0)),
+                                    meters_value (h0),
+                                    meters_value (z_of (o0))));
+              const displacement_t b =
+                displacement (Vec3 (meters_value (x_of (o1)),
+                                    meters_value (h1),
+                                    meters_value (z_of (o1))));
               const meters_t sub_len =
                 length (displacement_value (b - a)) * u::m;
               if (sub_len < 0.1f * u::m)
@@ -720,7 +729,8 @@ namespace moppe::game {
               // Twin weathered Nordic duckboard planks side-by-side.
               for (const int pside : { -1, 1 }) {
                 box (dl,
-                     mid + along (side, static_cast<float> (pside) * 0.16f * u::m),
+                     mid +
+                       along (side, static_cast<float> (pside) * 0.16f * u::m),
                      u_sub,
                      side,
                      d_up,
@@ -829,7 +839,8 @@ namespace moppe::game {
         for (std::size_t k = 1; k < road.points.size (); ++k) {
           const plan_displacement_t d = road.points[k] - road.points[k - 1];
           const meters_t seg =
-            std::hypot (meters_value (x_of (d)), meters_value (z_of (d))) * u::m;
+            std::hypot (meters_value (x_of (d)), meters_value (z_of (d))) *
+            u::m;
           if (seg < 0.2f * u::m)
             continue;
           const bool skip = on_bridge_idx (k - 1) || on_bridge_idx (k);
@@ -855,17 +866,17 @@ namespace moppe::game {
                 // Swedish highway snow-marker reflector poles on both verges.
                 for (const int sgn : { -1, 1 }) {
                   const plan_position_t at_p =
-                    pt + plan_displacement (
-                           direction_value (side)[0] * static_cast<float> (sgn) *
-                             verge_off,
-                           direction_value (side)[2] * static_cast<float> (sgn) *
-                             verge_off);
+                    pt +
+                    plan_displacement (direction_value (side)[0] *
+                                         static_cast<float> (sgn) * verge_off,
+                                       direction_value (side)[2] *
+                                         static_cast<float> (sgn) * verge_off);
                   const meters_t gy = road_ground (at_p);
                   const plan_displacement_t off = at_p - chunk_origin;
-                  const displacement_t base = displacement (
-                    Vec3 (meters_value (x_of (off)),
-                          meters_value (gy),
-                          meters_value (z_of (off))));
+                  const displacement_t base =
+                    displacement (Vec3 (meters_value (x_of (off)),
+                                        meters_value (gy),
+                                        meters_value (z_of (off))));
                   box (dl,
                        base + along (up, 0.36f * u::m),
                        dir,
@@ -898,16 +909,18 @@ namespace moppe::game {
                        1.0f * scale_factor[one]);
                 }
               } else if (eff_tier == terrain::WayTier::Trail) {
-                // Weathered timber hiking blaze post with Nordic orange-red band.
+                // Weathered timber hiking blaze post with Nordic orange-red
+                // band.
                 const plan_position_t at_p =
-                  pt + plan_displacement (direction_value (side)[0] * verge_off,
-                                          direction_value (side)[2] * verge_off);
+                  pt +
+                  plan_displacement (direction_value (side)[0] * verge_off,
+                                     direction_value (side)[2] * verge_off);
                 const meters_t gy = ground (at_p);
                 const plan_displacement_t off = at_p - chunk_origin;
-                const displacement_t base = displacement (
-                  Vec3 (meters_value (x_of (off)),
-                        meters_value (gy),
-                        meters_value (z_of (off))));
+                const displacement_t base =
+                  displacement (Vec3 (meters_value (x_of (off)),
+                                      meters_value (gy),
+                                      meters_value (z_of (off))));
                 box (dl,
                      base + along (up, 0.38f * u::m),
                      dir,
@@ -936,24 +949,23 @@ namespace moppe::game {
             // CountryRoad (right verge).
             if (is_highway || eff_tier == terrain::WayTier::CountryRoad) {
               while (next_milestone <= total_walked + seg) {
-                const auto frac = std::clamp (
-                  meters_value (next_milestone - total_walked) /
-                    meters_value (seg),
-                  0.0f,
-                  1.0f);
+                const auto frac =
+                  std::clamp (meters_value (next_milestone - total_walked) /
+                                meters_value (seg),
+                              0.0f,
+                              1.0f);
                 const plan_position_t pt = road.points[k - 1] + d * frac;
                 ensure_chunk (pt);
                 const meters_t ms_off = verge_off + 0.55f * u::m;
                 const plan_position_t at_p =
-                  pt + plan_displacement (
-                         -direction_value (side)[0] * ms_off,
-                         -direction_value (side)[2] * ms_off);
+                  pt + plan_displacement (-direction_value (side)[0] * ms_off,
+                                          -direction_value (side)[2] * ms_off);
                 const meters_t gy = road_ground (at_p);
                 const plan_displacement_t off = at_p - chunk_origin;
-                const displacement_t base = displacement (
-                  Vec3 (meters_value (x_of (off)),
-                        meters_value (gy),
-                        meters_value (z_of (off))));
+                const displacement_t base =
+                  displacement (Vec3 (meters_value (x_of (off)),
+                                      meters_value (gy),
+                                      meters_value (z_of (off))));
                 box (dl,
                      base + along (up, 0.36f * u::m),
                      dir,
@@ -965,7 +977,8 @@ namespace moppe::game {
                      stone,
                      0.94f * scale_factor[one]);
                 box (dl,
-                     base + along (up, 0.72f * u::m) + along (side, 0.08f * u::m),
+                     base + along (up, 0.72f * u::m) +
+                       along (side, 0.08f * u::m),
                      dir,
                      side,
                      up,

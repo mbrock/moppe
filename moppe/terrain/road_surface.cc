@@ -408,18 +408,16 @@ namespace moppe::terrain {
       best.paved = kind == 3.0f;
       best.half_width = seg_hw > 0.0f ? seg_hw * u::m : m_formation.half_width;
       best.shoulder = seg_sh > 0.0f ? seg_sh * u::m : m_formation.shoulder;
-      best.tier =
-        kind == 5.0f   ? WayTier::FaintPath
-        : kind == 1.0f ? WayTier::Trail
-        : kind == 4.0f ? WayTier::ForestTrack
-        : kind == 2.0f
-          ? (seg_hw > 3.5f   ? WayTier::Highway
-             : seg_hw < 0.6f ? WayTier::FaintPath
-             : seg_hw < 1.25f ? WayTier::Trail
-             : seg_hw < 2.3f  ? WayTier::ForestTrack
-                              : WayTier::CountryRoad)
-        : (kind == 3.0f && seg_hw > 3.5f) ? WayTier::Highway
-                                          : WayTier::CountryRoad;
+      best.tier = kind == 5.0f   ? WayTier::FaintPath
+                  : kind == 1.0f ? WayTier::Trail
+                  : kind == 4.0f ? WayTier::ForestTrack
+                  : kind == 2.0f ? (seg_hw > 3.5f    ? WayTier::Highway
+                                    : seg_hw < 0.6f  ? WayTier::FaintPath
+                                    : seg_hw < 1.25f ? WayTier::Trail
+                                    : seg_hw < 2.3f  ? WayTier::ForestTrack
+                                                     : WayTier::CountryRoad)
+                  : (kind == 3.0f && seg_hw > 3.5f) ? WayTier::Highway
+                                                    : WayTier::CountryRoad;
       best.direction = plan_unit_direction (Vec2 (way_x, way_z));
       // Past the segment's end the distance is from the end: a road
       // ends rounded where it ends, and no further on.
