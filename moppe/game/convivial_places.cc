@@ -229,6 +229,15 @@ namespace moppe::game {
       inline constexpr LanternOffset k_fountain_flagpole { 5.45f * u::m,
                                                            -5.55f * u::m,
                                                            0.45f * u::rad };
+      // Swedish village entrance sign (ortnamnsskylt) on the front-left verge
+      // of each named Village or Crossroads square, facing approaching traffic.
+      inline constexpr LanternOffset k_fountain_sign { -4.45f * u::m,
+                                                       4.45f * u::m,
+                                                       0.14f * u::rad };
+      // Summit & pass elevation plaque beside the stacked granite cairn.
+      inline constexpr LanternOffset k_cairn_plaque { 1.28f * u::m,
+                                                      0.32f * u::m,
+                                                      -0.18f * u::rad };
       // Twelve individually grounded granite flagstones circling the fountain
       // plinth (8-stone inner ring + 4 cardinal stepping-stone approaches).
       inline constexpr std::array<LanternOffset, 12> k_fountain_flagstones = { {
@@ -325,6 +334,17 @@ namespace moppe::game {
                       roof_board);
         return renderer.create_mesh (dl);
       }
+
+      // Cantilevered Nordic weathered-timber viewing deck and two-rail
+      // balustrade placed under Waterfall overlook benches.
+      render::MeshPtr bake_overlook_deck (render::Renderer& renderer,
+                                          const render::Texture* wood);
+
+      // Snow-capped timber summit/pass elevation plaque beside a granite cairn.
+      render::MeshPtr bake_summit_plaque (render::Renderer& renderer);
+
+      // Swedish white-and-charcoal village entrance name sign (ortnamnsskylt).
+      render::MeshPtr bake_village_sign (render::Renderer& renderer);
 
       // Emits an axis-aligned box with tiled world-scale planar UVs so
       // fieldstone / granite textures wrap crisply across every face.
@@ -564,6 +584,285 @@ namespace moppe::game {
                         z_wave + 0.012f * u::m,
                         sweden_gold);
         }
+        return renderer.create_mesh (dl);
+      }
+
+      render::MeshPtr bake_overlook_deck (render::Renderer& renderer,
+                                          const render::Texture* wood) {
+        namespace mp = mesh_primitives;
+        constexpr DisplayColor plank_col { 0.78f, 0.72f, 0.63f };
+        constexpr DisplayColor beam_col { 0.50f, 0.45f, 0.39f };
+        constexpr DisplayColor rail_col { 0.72f, 0.67f, 0.58f };
+        constexpr DisplayColor cap_col { 0.44f, 0.39f, 0.34f };
+
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.0f * proportion[one],
+                     0.88f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+        if (wood)
+          dl.set_texture (wood);
+        // Six deep timber pier posts reaching -2.2 m down rocky cascade banks.
+        for (const meters_t px : { -1.46f * u::m, 1.46f * u::m }) {
+          for (const meters_t pz :
+               { -0.88f * u::m, 0.28f * u::m, 1.36f * u::m }) {
+            emit_textured_box (dl,
+                               px - 0.08f * u::m,
+                               -2.20f * u::m,
+                               pz - 0.08f * u::m,
+                               px + 0.08f * u::m,
+                               0.00f * u::m,
+                               pz + 0.08f * u::m,
+                               beam_col,
+                               1.4f * u::m);
+          }
+        }
+        // Heavy longitudinal bearer beams & front/back rim joists.
+        for (const meters_t bx : { -1.42f * u::m, 0.0f * u::m, 1.42f * u::m })
+          emit_textured_box (dl,
+                             bx - 0.075f * u::m,
+                             -0.20f * u::m,
+                             -1.02f * u::m,
+                             bx + 0.075f * u::m,
+                             0.00f * u::m,
+                             1.46f * u::m,
+                             beam_col,
+                             1.4f * u::m);
+        for (const meters_t bz : { -1.00f * u::m, 1.44f * u::m })
+          emit_textured_box (dl,
+                             -1.64f * u::m,
+                             -0.18f * u::m,
+                             bz - 0.06f * u::m,
+                             1.64f * u::m,
+                             0.00f * u::m,
+                             bz + 0.06f * u::m,
+                             beam_col,
+                             1.4f * u::m);
+        // Eleven weathered timber deck planks with crisp shadow gaps.
+        constexpr int planks = 11;
+        constexpr meters_t z_start = -1.05f * u::m;
+        constexpr meters_t z_end = 1.52f * u::m;
+        const meters_t step = (z_end - z_start) / static_cast<float> (planks);
+        std::uint32_t h = 0xfa115u;
+        for (int i = 0; i < planks; ++i) {
+          h = h * 1664525u + 1013904223u;
+          const auto shade =
+            (0.86f + 0.22f * static_cast<float> ((h >> 16) & 255u) / 255.0f) *
+            scale_factor[one];
+          const meters_t pz0 = z_start + static_cast<float> (i) * step;
+          const meters_t pz1 = pz0 + step - 0.016f * u::m;
+          emit_textured_box (dl,
+                             -1.66f * u::m,
+                             0.00f * u::m,
+                             pz0,
+                             1.66f * u::m,
+                             0.06f * u::m,
+                             pz1,
+                             scale_display (plank_col, shade),
+                             1.6f * u::m);
+        }
+        // Rear trail entry step board bridging smoothly onto the deck.
+        emit_textured_box (dl,
+                           -1.30f * u::m,
+                           -0.16f * u::m,
+                           -1.26f * u::m,
+                           1.30f * u::m,
+                           -0.02f * u::m,
+                           -1.03f * u::m,
+                           beam_col,
+                           1.4f * u::m);
+        // Front & short side-wing rustic wooden viewing balustrade posts.
+        const std::array<std::pair<meters_t, meters_t>, 5> rail_posts = { {
+          { -1.56f * u::m, 1.42f * u::m },
+          { 0.00f * u::m, 1.42f * u::m },
+          { 1.56f * u::m, 1.42f * u::m },
+          { -1.56f * u::m, 0.26f * u::m },
+          { 1.56f * u::m, 0.26f * u::m },
+        } };
+        for (const auto& [rx, rz] : rail_posts) {
+          emit_textured_box (dl,
+                             rx - 0.055f * u::m,
+                             0.06f * u::m,
+                             rz - 0.055f * u::m,
+                             rx + 0.055f * u::m,
+                             1.02f * u::m,
+                             rz + 0.055f * u::m,
+                             rail_col,
+                             1.4f * u::m);
+          emit_textured_box (dl,
+                             rx - 0.068f * u::m,
+                             1.02f * u::m,
+                             rz - 0.068f * u::m,
+                             rx + 0.068f * u::m,
+                             1.055f * u::m,
+                             rz + 0.068f * u::m,
+                             cap_col,
+                             1.4f * u::m);
+        }
+        // Broad top handrail, mid rail, and toe kickboard along the front edge.
+        emit_textured_box (dl,
+                           -1.64f * u::m,
+                           0.96f * u::m,
+                           1.35f * u::m,
+                           1.64f * u::m,
+                           1.04f * u::m,
+                           1.49f * u::m,
+                           rail_col,
+                           1.6f * u::m);
+        emit_textured_box (dl,
+                           -1.56f * u::m,
+                           0.50f * u::m,
+                           1.38f * u::m,
+                           1.56f * u::m,
+                           0.58f * u::m,
+                           1.46f * u::m,
+                           rail_col,
+                           1.6f * u::m);
+        emit_textured_box (dl,
+                           -1.56f * u::m,
+                           0.06f * u::m,
+                           1.39f * u::m,
+                           1.56f * u::m,
+                           0.16f * u::m,
+                           1.45f * u::m,
+                           beam_col,
+                           1.6f * u::m);
+        // Short side-wing handrails and mid rails framing the lookout bay.
+        for (const meters_t sx : { -1.56f * u::m, 1.56f * u::m }) {
+          emit_textured_box (dl,
+                             sx - 0.065f * u::m,
+                             0.96f * u::m,
+                             0.20f * u::m,
+                             sx + 0.065f * u::m,
+                             1.04f * u::m,
+                             1.42f * u::m,
+                             rail_col,
+                             1.6f * u::m);
+          emit_textured_box (dl,
+                             sx - 0.04f * u::m,
+                             0.50f * u::m,
+                             0.26f * u::m,
+                             sx + 0.04f * u::m,
+                             0.58f * u::m,
+                             1.42f * u::m,
+                             rail_col,
+                             1.6f * u::m);
+        }
+        return renderer.create_mesh (dl);
+      }
+
+      render::MeshPtr bake_summit_plaque (render::Renderer& renderer) {
+        namespace mp = mesh_primitives;
+        constexpr DisplayColor post_col { 0.34f, 0.29f, 0.23f };
+        constexpr DisplayColor frame_col { 0.44f, 0.38f, 0.30f };
+        constexpr DisplayColor board_col { 0.14f, 0.20f, 0.17f };
+        constexpr DisplayColor roof_col { 0.26f, 0.22f, 0.18f };
+
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.0f * proportion[one],
+                     0.88f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+        // Twin deeply-grounded timber posts flanking the plaque cleanly.
+        for (const meters_t px : { -0.52f * u::m, 0.52f * u::m })
+          mp::emit_box (dl,
+                        px - 0.045f * u::m,
+                        -0.65f * u::m,
+                        -0.045f * u::m,
+                        px + 0.045f * u::m,
+                        1.30f * u::m,
+                        0.045f * u::m,
+                        post_col);
+        // Timber border frame & dark Nordic pine-slate signboard face.
+        mp::emit_box (dl,
+                      -0.48f * u::m,
+                      0.74f * u::m,
+                      -0.026f * u::m,
+                      0.48f * u::m,
+                      1.28f * u::m,
+                      0.026f * u::m,
+                      frame_col);
+        mp::emit_box (dl,
+                      -0.44f * u::m,
+                      0.78f * u::m,
+                      -0.030f * u::m,
+                      0.44f * u::m,
+                      1.24f * u::m,
+                      0.030f * u::m,
+                      board_col);
+        // Protective Nordic timber snow-cap hood over the plaque.
+        mp::emit_box (dl,
+                      -0.58f * u::m,
+                      1.28f * u::m,
+                      -0.12f * u::m,
+                      0.58f * u::m,
+                      1.35f * u::m,
+                      0.12f * u::m,
+                      roof_col);
+        mp::emit_box (dl,
+                      -0.56f * u::m,
+                      1.35f * u::m,
+                      -0.06f * u::m,
+                      0.56f * u::m,
+                      1.39f * u::m,
+                      0.06f * u::m,
+                      roof_col);
+        return renderer.create_mesh (dl);
+      }
+
+      render::MeshPtr bake_village_sign (render::Renderer& renderer) {
+        namespace mp = mesh_primitives;
+        constexpr DisplayColor post_col { 0.24f, 0.25f, 0.26f };
+        constexpr DisplayColor border_col { 0.13f, 0.14f, 0.15f };
+        constexpr DisplayColor face_col { 0.94f, 0.93f, 0.90f };
+
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.05f * proportion[one],
+                     0.72f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+        // Twin dark-painted timber/iron posts flanking the outer sign edges.
+        for (const meters_t px : { -0.77f * u::m, 0.77f * u::m })
+          mp::emit_box (dl,
+                        px - 0.042f * u::m,
+                        -0.65f * u::m,
+                        -0.042f * u::m,
+                        px + 0.042f * u::m,
+                        1.80f * u::m,
+                        0.042f * u::m,
+                        post_col);
+        // Swedish F19 ortnamnsskylt: charcoal outer border + crisp white face.
+        mp::emit_box (dl,
+                      -0.73f * u::m,
+                      1.26f * u::m,
+                      -0.022f * u::m,
+                      0.73f * u::m,
+                      1.78f * u::m,
+                      0.022f * u::m,
+                      border_col);
+        mp::emit_box (dl,
+                      -0.68f * u::m,
+                      1.31f * u::m,
+                      -0.026f * u::m,
+                      0.68f * u::m,
+                      1.73f * u::m,
+                      0.026f * u::m,
+                      face_col);
+        // Slim charcoal weather drip cap along top edge.
+        mp::emit_box (dl,
+                      -0.84f * u::m,
+                      1.78f * u::m,
+                      -0.06f * u::m,
+                      0.84f * u::m,
+                      1.83f * u::m,
+                      0.06f * u::m,
+                      post_col);
         return renderer.create_mesh (dl);
       }
 
@@ -987,6 +1286,13 @@ namespace moppe::game {
         return dot (d, d);
       }
 
+      bool flowing_water (const PlaceGround& ground, plan_position_t at) {
+        if (!ground.current)
+          return false;
+        const auto flow = ground.current (at).numerical_value_in (u::m / u::s);
+        return length2 (flow) > 1e-4f;
+      }
+
       bool site_dry_and_clear (const PlaceGround& ground,
                                plan_position_t at,
                                meters_t pad_radius,
@@ -995,7 +1301,7 @@ namespace moppe::game {
         if (!ground.ground || !ground.water)
           return false;
         const terrain::SurfaceElevation h0 = ground.ground (at);
-        if (ground.water (at) >= h0 - 0.15f * u::m)
+        if (ground.water (at) >= h0 - 0.15f * u::m || flowing_water (ground, at))
           return false;
         if (ground.roads && !allow_near_road) {
           const terrain::RoadSample rs = ground.roads->nearest (at);
@@ -1014,7 +1320,7 @@ namespace moppe::game {
             at + plan_displacement (cr::cos (radians_value (ang)) * pad_radius,
                                     cr::sin (radians_value (ang)) * pad_radius);
           const terrain::SurfaceElevation hp = ground.ground (p);
-          if (ground.water (p) >= hp - 0.05f * u::m)
+          if (ground.water (p) >= hp - 0.05f * u::m || flowing_water (ground, p))
             return false;
           lo = std::min (lo, hp);
           hi = std::max (hi, hp);
@@ -1364,13 +1670,16 @@ namespace moppe::game {
         const position_t sq_pos =
           at_height (sq, terrain::surface_elevation_value (sq_y) * u::m);
 
-        // Heart of the square: granite fountain.
+        // Heart of the square: granite fountain (carries the village name for
+        // the Swedish ortnamnsskylt entrance sign at the square's front verge).
         ConvivialProp ftn;
         ftn.kind = ConvivialPropKind::Fountain;
         ftn.at = sq_pos;
         ftn.forward = fwd;
         ftn.clearing_radius = is_village ? 13.0f * u::m : 9.5f * u::m;
         ftn.reach = 420.0f * u::m;
+        if (i < route_names.size () && !route_names[i].empty ())
+          ftn.title = route_names[i];
         plan.props.push_back (ftn);
         ++counts[static_cast<std::size_t> (ftn.kind)];
 
@@ -1617,23 +1926,44 @@ namespace moppe::game {
                     << direction_value (jetty->out)[2] << std::endl;
         ++waterfronts;
       } else if (p.kind == terrain::PlaceKind::Waterfall) {
-        // Find a dry overlook terrace facing the waterfall cascade.
+        // Find a genuinely dry, elevated bank perch well clear of the flowing
+        // river sheet, facing straight across the waterfall cascade.
         plan_position_t perch = p.at;
         direction_t look =
           p.has_facing ? from_plan (p.facing) : deterministic_dir (i);
-        bool found =
-          site_dry_and_clear (ground, perch, 2.4f * u::m, 1.8f * u::m, false);
-        for (meters_t r = 8.0f * u::m; r <= 32.0f * u::m && !found;
+        const terrain::SurfaceElevation falls_y = ground.ground (p.at);
+        bool found = false;
+        const auto bank_dry = [&] (plan_position_t cand) {
+          if (!site_dry_and_clear (
+                ground, cand, 4.5f * u::m, 2.8f * u::m, false))
+            return false;
+          for (int q = 0; q < 8; ++q) {
+            const radians_t qa = (2.0f * std::numbers::pi_v<float> *
+                                  static_cast<float> (q) / 8.0f) *
+                                 u::rad;
+            const plan_position_t pt =
+              cand +
+              plan_displacement (cr::cos (radians_value (qa)) * 6.0f * u::m,
+                                 cr::sin (radians_value (qa)) * 6.0f * u::m);
+            if (flowing_water (ground, pt) ||
+                ground.water (pt) >= ground.ground (pt) - 0.25f * u::m)
+              return false;
+          }
+          return true;
+        };
+        for (meters_t r = 18.0f * u::m; r <= 54.0f * u::m && !found;
              r += 6.0f * u::m) {
-          for (int k = 0; k < 12; ++k) {
+          for (int k = 0; k < 16; ++k) {
             const radians_t ang = (2.0f * std::numbers::pi_v<float> *
-                                   static_cast<float> (k) / 12.0f) *
+                                   static_cast<float> (k) / 16.0f) *
                                   u::rad;
             const plan_position_t cand =
               p.at + plan_displacement (cr::cos (radians_value (ang)) * r,
                                         cr::sin (radians_value (ang)) * r);
-            if (!site_dry_and_clear (
-                  ground, cand, 2.4f * u::m, 1.8f * u::m, false))
+            if (!bank_dry (cand))
+              continue;
+            const terrain::SurfaceElevation hc = ground.ground (cand);
+            if (hc < falls_y - 4.0f * u::m || hc > falls_y + 18.0f * u::m)
               continue;
             perch = cand;
             const plan_displacement_t to_falls =
@@ -1660,11 +1990,19 @@ namespace moppe::game {
         bench.at =
           at_height (perch, terrain::surface_elevation_value (py) * u::m);
         bench.forward = look;
-        bench.clearing_radius = 4.2f * u::m;
-        bench.reach = 340.0f * u::m;
+        bench.clearing_radius = 4.6f * u::m;
+        bench.reach = 360.0f * u::m;
+        bench.has_overlook_deck = true;
         plan.props.push_back (bench);
         ++counts[static_cast<std::size_t> (bench.kind)];
         claimed.push_back ({ perch, 7.0f * u::m });
+        if (waterfall_overlooks == 0)
+          std::cerr << "moppe: convivial: a waterfall overlook at "
+                    << position_value (bench.at)[0] << " "
+                    << position_value (bench.at)[1] << " "
+                    << position_value (bench.at)[2] << " facing "
+                    << direction_value (look)[0] << " "
+                    << direction_value (look)[2] << std::endl;
         ++waterfall_overlooks;
       } else if (p.kind == terrain::PlaceKind::Meadow) {
         plan_position_t at = p.at;
@@ -1830,6 +2168,17 @@ namespace moppe::game {
       prop.forward = level_dir (fwd);
       if (prop.kind == ConvivialPropKind::Trailhead)
         fill_kiosk_labels (prop, i, at);
+      if (prop.kind == ConvivialPropKind::Cairn &&
+          (p.kind == terrain::PlaceKind::Summit ||
+           p.kind == terrain::PlaceKind::Pass)) {
+        prop.title =
+          (i < route_names.size () && !route_names[i].empty ())
+            ? route_names[i]
+            : (p.kind == terrain::PlaceKind::Summit ? "Toppröse" : "Fjällpass");
+        const int elev_m = static_cast<int> (
+          std::lround (terrain::surface_elevation_value (elev)));
+        prop.subtitle = std::to_string (elev_m) + " m ö.h.";
+      }
       if (prop.kind == ConvivialPropKind::Campsite)
         plan.campsite_hearths.push_back (prop.at);
       claimed.push_back ({ at, claim_r });
@@ -1859,7 +2208,18 @@ namespace moppe::game {
         << counts[static_cast<std::size_t> (ConvivialPropKind::Cairn)]
         << " cairns" << std::endl;
       std::array<bool, convivial_prop_kind_count> logged {};
+      bool logged_named_cairn = false;
       for (const ConvivialProp& p : plan.props) {
+        if (!logged_named_cairn && p.kind == ConvivialPropKind::Cairn &&
+            !p.title.empty ()) {
+          logged_named_cairn = true;
+          std::cerr << "moppe: convivial: a summit cairn (" << p.title << ", "
+                    << p.subtitle << ") at " << position_value (p.at)[0] << " "
+                    << position_value (p.at)[1] << " "
+                    << position_value (p.at)[2] << " facing "
+                    << direction_value (p.forward)[0] << " "
+                    << direction_value (p.forward)[2] << std::endl;
+        }
         const std::size_t ki = static_cast<std::size_t> (p.kind);
         if (ki >= convivial_prop_kind_count || logged[ki])
           continue;
@@ -1930,6 +2290,10 @@ namespace moppe::game {
     m_hearth.reset ();
     m_ripple.reset ();
     m_garden_meshes.fill ({});
+    m_firewood_stack.reset ();
+    m_overlook_deck.reset ();
+    m_summit_plaque.reset ();
+    m_village_sign.reset ();
     m_granite.reset ();
     m_colliders.clear ();
     m_box_colliders.clear ();
@@ -1977,6 +2341,12 @@ namespace moppe::game {
         if (!m_firewood_stack)
           m_firewood_stack = cp::bake_firewood_stack (renderer);
       }
+      if (prop.kind == ConvivialPropKind::ViewBench && prop.has_overlook_deck &&
+          !m_overlook_deck)
+        m_overlook_deck = cp::bake_overlook_deck (renderer, m_wood.get ());
+      if (prop.kind == ConvivialPropKind::Cairn && !prop.title.empty () &&
+          !m_summit_plaque)
+        m_summit_plaque = cp::bake_summit_plaque (renderer);
       if (prop.kind == ConvivialPropKind::Fountain) {
         if (!m_ripple)
           m_ripple = model_mesh::bake (renderer, wayside_model::ripple);
@@ -1989,6 +2359,8 @@ namespace moppe::game {
           m_stone_wall = cp::bake_stone_wall (renderer, m_stone.get ());
         if (!m_flagpole)
           m_flagpole = cp::bake_flagpole (renderer);
+        if (!prop.title.empty () && !m_village_sign)
+          m_village_sign = cp::bake_village_sign (renderer);
       }
       if (prop.kind == ConvivialPropKind::Trailhead) {
         inst.chart = kiosk_map (renderer, plan (prop.at), ground, routes);
@@ -2006,7 +2378,9 @@ namespace moppe::game {
     m_kiosk_text.reset ();
     bool has_text = false;
     for (const Instance& inst : m_instances)
-      if (inst.prop.kind == ConvivialPropKind::Trailhead &&
+      if ((inst.prop.kind == ConvivialPropKind::Trailhead ||
+           inst.prop.kind == ConvivialPropKind::Cairn ||
+           inst.prop.kind == ConvivialPropKind::Fountain) &&
           (!inst.prop.title.empty () || !inst.prop.subtitle.empty ())) {
         has_text = true;
         break;
@@ -2020,68 +2394,164 @@ namespace moppe::game {
 
     render::TextList lettering;
     for (const Instance& inst : m_instances) {
-      if (inst.prop.kind != ConvivialPropKind::Trailhead)
-        continue;
-      const direction_t right = unit_direction (
-        normalized (inst.frame.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
-      const direction_t up = cp::k_up;
+      if (inst.prop.kind == ConvivialPropKind::Trailhead) {
+        const direction_t right = unit_direction (
+          normalized (inst.frame.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
+        const direction_t up = cp::k_up;
 
-      if (!inst.prop.title.empty ()) {
+        if (!inst.prop.title.empty ()) {
+          render::TextStyle style;
+          style.size = 64.0f; // millimetres, framed on the upper timber rail
+          style.red = 0.98f;
+          style.green = 0.96f;
+          style.blue = 0.90f;
+          const meters_t room = 1.66f * u::m;
+          const meters_t wanted =
+            m_font->measure (inst.prop.title, style) * 0.001f * u::m;
+          if (wanted > room && wanted > 0.0f * u::m)
+            style.size *= (room / wanted).numerical_value_in (one);
+          const meters_t baseline =
+            0.044f * u::m +
+            0.5f * m_font->cap_height (style.size) * 0.001f * u::m;
+          const std::size_t first = lettering.quads ().size ();
+          m_font->draw (lettering,
+                        0.0f,
+                        baseline.numerical_value_in (si::milli<si::metre>),
+                        inst.prop.title,
+                        style,
+                        render::TextAlign::Center);
+          const position_t origin =
+            position (inst.frame.transform_point (Vec3 (0.0f, 2.081f, 0.114f)));
+          lettering.place (position_value (origin),
+                           direction_value (right) * 0.001f,
+                           direction_value (up) * 0.001f,
+                           first);
+        }
+
+        if (!inst.prop.subtitle.empty ()) {
+          render::TextStyle style;
+          style.size = 56.0f; // millimetres
+          style.red = 0.97f;
+          style.green = 0.95f;
+          style.blue = 0.88f;
+          const meters_t room = 1.68f * u::m;
+          const meters_t wanted =
+            m_font->measure (inst.prop.subtitle, style) * 0.001f * u::m;
+          if (wanted > room && wanted > 0.0f * u::m)
+            style.size *= (room / wanted).numerical_value_in (one);
+          const meters_t baseline =
+            0.044f * u::m +
+            0.5f * m_font->cap_height (style.size) * 0.001f * u::m;
+          const std::size_t first = lettering.quads ().size ();
+          m_font->draw (lettering,
+                        0.0f,
+                        baseline.numerical_value_in (si::milli<si::metre>),
+                        inst.prop.subtitle,
+                        style,
+                        render::TextAlign::Center);
+          const position_t origin =
+            position (inst.frame.transform_point (Vec3 (0.0f, 0.786f, 0.114f)));
+          lettering.place (position_value (origin),
+                           direction_value (right) * 0.001f,
+                           direction_value (up) * 0.001f,
+                           first);
+        }
+      } else if (inst.prop.kind == ConvivialPropKind::Fountain &&
+                 !inst.prop.title.empty ()) {
+        // Swedish village entrance sign (ortnamnsskylt) on both faces.
+        const meters_t slift = inst.sign_floor - inst.floor;
+        const Mat4 smat =
+          Mat4::translation (Vec3 (0.0f, meters_value (slift), 0.0f)) *
+          inst.frame *
+          Mat4::translation (
+            Vec3 (meters_value (cp::k_fountain_sign.x),
+                  0.0f,
+                  meters_value (cp::k_fountain_sign.z))) *
+          Mat4::rotation (cp::k_fountain_sign.yaw, direction_value (cp::k_up));
+        const direction_t sright = unit_direction (
+          normalized (smat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
         render::TextStyle style;
-        style.size = 64.0f; // millimetres, framed on the upper timber rail
-        style.red = 0.98f;
-        style.green = 0.96f;
-        style.blue = 0.90f;
-        const meters_t room = 1.66f * u::m;
+        style.size = 152.0f; // millimetres
+        style.red = 0.09f;
+        style.green = 0.10f;
+        style.blue = 0.11f;
+        const meters_t room = 1.24f * u::m;
         const meters_t wanted =
           m_font->measure (inst.prop.title, style) * 0.001f * u::m;
         if (wanted > room && wanted > 0.0f * u::m)
           style.size *= (room / wanted).numerical_value_in (one);
         const meters_t baseline =
-          0.044f * u::m +
           0.5f * m_font->cap_height (style.size) * 0.001f * u::m;
-        const std::size_t first = lettering.quads ().size ();
-        m_font->draw (lettering,
-                      0.0f,
-                      baseline.numerical_value_in (si::milli<si::metre>),
-                      inst.prop.title,
-                      style,
-                      render::TextAlign::Center);
-        const position_t origin =
-          position (inst.frame.transform_point (Vec3 (0.0f, 2.081f, 0.114f)));
-        lettering.place (position_value (origin),
-                         direction_value (right) * 0.001f,
-                         direction_value (up) * 0.001f,
-                         first);
-      }
-
-      if (!inst.prop.subtitle.empty ()) {
-        render::TextStyle style;
-        style.size = 56.0f; // millimetres
-        style.red = 0.97f;
-        style.green = 0.95f;
-        style.blue = 0.88f;
-        const meters_t room = 1.68f * u::m;
-        const meters_t wanted =
-          m_font->measure (inst.prop.subtitle, style) * 0.001f * u::m;
-        if (wanted > room && wanted > 0.0f * u::m)
-          style.size *= (room / wanted).numerical_value_in (one);
-        const meters_t baseline =
-          0.044f * u::m +
-          0.5f * m_font->cap_height (style.size) * 0.001f * u::m;
-        const std::size_t first = lettering.quads ().size ();
-        m_font->draw (lettering,
-                      0.0f,
-                      baseline.numerical_value_in (si::milli<si::metre>),
-                      inst.prop.subtitle,
-                      style,
-                      render::TextAlign::Center);
-        const position_t origin =
-          position (inst.frame.transform_point (Vec3 (0.0f, 0.786f, 0.114f)));
-        lettering.place (position_value (origin),
-                         direction_value (right) * 0.001f,
-                         direction_value (up) * 0.001f,
-                         first);
+        for (const auto fz : { 1.0f, -1.0f }) {
+          const std::size_t first = lettering.quads ().size ();
+          m_font->draw (lettering,
+                        0.0f,
+                        baseline.numerical_value_in (si::milli<si::metre>),
+                        inst.prop.title,
+                        style,
+                        render::TextAlign::Center);
+          const position_t origin = position (
+            smat.transform_point (Vec3 (0.0f, 1.52f, fz * 0.029f)));
+          lettering.place (position_value (origin),
+                           direction_value (sright) * (fz * 0.001f),
+                           direction_value (cp::k_up) * 0.001f,
+                           first);
+        }
+      } else if (inst.prop.kind == ConvivialPropKind::Cairn &&
+                 !inst.prop.title.empty ()) {
+        // Summit / pass timber elevation plaque beside the granite cairn.
+        const meters_t plift = inst.plaque_floor - inst.floor;
+        const Mat4 pmat =
+          Mat4::translation (Vec3 (0.0f, meters_value (plift), 0.0f)) *
+          inst.frame *
+          Mat4::translation (
+            Vec3 (meters_value (cp::k_cairn_plaque.x),
+                  0.0f,
+                  meters_value (cp::k_cairn_plaque.z))) *
+          Mat4::rotation (cp::k_cairn_plaque.yaw, direction_value (cp::k_up));
+        const direction_t pright = unit_direction (
+          normalized (pmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
+        const auto emit_line = [&] (const std::string& text,
+                                    meters_t cy,
+                                    const render::TextStyle& base_style) {
+          if (text.empty ())
+            return;
+          render::TextStyle style = base_style;
+          const meters_t room = 0.84f * u::m;
+          const meters_t wanted =
+            m_font->measure (text, style) * 0.001f * u::m;
+          if (wanted > room && wanted > 0.0f * u::m)
+            style.size *= (room / wanted).numerical_value_in (one);
+          const meters_t baseline =
+            0.5f * m_font->cap_height (style.size) * 0.001f * u::m;
+          for (const auto fz : { 1.0f, -1.0f }) {
+            const std::size_t first = lettering.quads ().size ();
+            m_font->draw (lettering,
+                          0.0f,
+                          baseline.numerical_value_in (si::milli<si::metre>),
+                          text,
+                          style,
+                          render::TextAlign::Center);
+            const position_t origin = position (pmat.transform_point (
+              Vec3 (0.0f, meters_value (cy), fz * 0.034f)));
+            lettering.place (position_value (origin),
+                             direction_value (pright) * (fz * 0.001f),
+                             direction_value (cp::k_up) * 0.001f,
+                             first);
+          }
+        };
+        render::TextStyle title_style;
+        title_style.size = 64.0f;
+        title_style.red = 0.97f;
+        title_style.green = 0.96f;
+        title_style.blue = 0.90f;
+        emit_line (inst.prop.title, 1.09f * u::m, title_style);
+        render::TextStyle elev_style;
+        elev_style.size = 48.0f;
+        elev_style.red = 0.94f;
+        elev_style.green = 0.86f;
+        elev_style.blue = 0.64f;
+        emit_line (inst.prop.subtitle, 0.91f * u::m, elev_style);
       }
     }
     if (!lettering.empty ())
@@ -2121,6 +2591,21 @@ namespace moppe::game {
         inst.wood_floor =
           height (cp::k_shelter_woodpile.x, cp::k_shelter_woodpile.z);
       }
+      if (prop.kind == ConvivialPropKind::ViewBench && prop.has_overlook_deck) {
+        // Cantilevered deck clears every corner of the rocky bank while its
+        // six deep -2.2 m timber pier posts anchor solidly into the slope.
+        main = std::max ({ height (-1.58f * u::m, -1.00f * u::m),
+                           height (1.58f * u::m, -1.00f * u::m),
+                           height (-1.58f * u::m, 1.45f * u::m),
+                           height (1.58f * u::m, 1.45f * u::m),
+                           hearth }) +
+               0.08f * u::m;
+        seat = main + 0.06f * u::m;
+      }
+      if (prop.kind == ConvivialPropKind::Cairn && !prop.title.empty ()) {
+        inst.plaque_floor =
+          height (cp::k_cairn_plaque.x, cp::k_cairn_plaque.z);
+      }
       if (prop.kind == ConvivialPropKind::Fountain) {
         for (std::size_t j = 0; j < cp::k_fountain_lanterns.size (); ++j) {
           const auto& lp = cp::k_fountain_lanterns[j];
@@ -2136,6 +2621,9 @@ namespace moppe::game {
         }
         inst.flag_floor =
           height (cp::k_fountain_flagpole.x, cp::k_fountain_flagpole.z);
+        if (!prop.title.empty ())
+          inst.sign_floor =
+            height (cp::k_fountain_sign.x, cp::k_fountain_sign.z);
       }
       if (prop.kind == ConvivialPropKind::Garden)
         for (std::size_t j = 0; j < garden_sites.size (); ++j) {
@@ -2214,6 +2702,68 @@ namespace moppe::game {
             .height = 7.70f * u::m,
             .radius = 0.16f * u::m,
           });
+          if (!inst.prop.title.empty ()) {
+            const meters_t slift = inst.sign_floor - inst.floor;
+            const Mat4 smat =
+              Mat4::translation (Vec3 (0.0f, meters_value (slift), 0.0f)) *
+              inst.frame *
+              Mat4::translation (
+                Vec3 (meters_value (cp::k_fountain_sign.x),
+                      0.0f,
+                      meters_value (cp::k_fountain_sign.z))) *
+              Mat4::rotation (
+                cp::k_fountain_sign.yaw, direction_value (cp::k_up));
+            for (const meters_t sx : { -0.62f * u::m, 0.62f * u::m })
+              m_colliders.push_back (mov::Trunk {
+                .root = position (
+                  smat.transform_point (Vec3 (meters_value (sx), 0.0f, 0.0f))),
+                .height = 1.85f * u::m,
+                .radius = 0.10f * u::m,
+              });
+          }
+        } else if (inst.prop.kind == ConvivialPropKind::ViewBench &&
+                   inst.prop.has_overlook_deck) {
+          const direction_t ax = unit_direction (
+            normalized (inst.frame.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
+          const direction_t az = unit_direction (
+            normalized (inst.frame.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
+          // Front viewing balustrade & side wings keep hikers safe on the deck.
+          m_box_colliders.push_back (mov::SolidBox {
+            .center =
+              position (inst.frame.transform_point (Vec3 (0.0f, 0.55f, 1.42f))),
+            .x_axis = ax,
+            .y_axis = cp::k_up,
+            .z_axis = az,
+            .half_extents =
+              spatial_extent_in_metres (Vec3 (1.62f, 0.55f, 0.10f)),
+          });
+          for (const auto sx : { -1.56f, 1.56f })
+            m_box_colliders.push_back (mov::SolidBox {
+              .center =
+                position (inst.frame.transform_point (Vec3 (sx, 0.55f, 0.84f))),
+              .x_axis = ax,
+              .y_axis = cp::k_up,
+              .z_axis = az,
+              .half_extents =
+                spatial_extent_in_metres (Vec3 (0.09f, 0.55f, 0.62f)),
+            });
+        } else if (inst.prop.kind == ConvivialPropKind::Cairn &&
+                   !inst.prop.title.empty ()) {
+          const meters_t plift = inst.plaque_floor - inst.floor;
+          const Mat4 pmat =
+            Mat4::translation (Vec3 (0.0f, meters_value (plift), 0.0f)) *
+            inst.frame *
+            Mat4::translation (
+              Vec3 (meters_value (cp::k_cairn_plaque.x),
+                    0.0f,
+                    meters_value (cp::k_cairn_plaque.z))) *
+            Mat4::rotation (
+              cp::k_cairn_plaque.yaw, direction_value (cp::k_up));
+          m_colliders.push_back (mov::Trunk {
+            .root = position (pmat.transform_point (Vec3 (0.0f, 0.0f, 0.0f))),
+            .height = 1.40f * u::m,
+            .radius = 0.36f * u::m,
+          });
         } else if (inst.prop.kind == ConvivialPropKind::Trailhead) {
           m_lantern_bulbs.push_back (position (inst.frame.transform_point (
             displacement_value (cp::k_kiosk_eave_mount) +
@@ -2280,8 +2830,28 @@ namespace moppe::game {
       const auto model =
         Mat4::translation (displacement_value (at - origin)) * inst.frame;
       const auto& mesh = m_meshes[static_cast<std::size_t> (prop.kind)];
-      if (mesh)
-        renderer.draw_mesh (*mesh, model, id);
+      if (mesh) {
+        const Mat4 bench_mat =
+          (prop.kind == ConvivialPropKind::ViewBench && prop.has_overlook_deck)
+            ? Mat4::translation (Vec3 (0.0f, 0.06f, 0.0f)) * model
+            : model;
+        renderer.draw_mesh (*mesh, bench_mat, id);
+      }
+      if (prop.kind == ConvivialPropKind::ViewBench && prop.has_overlook_deck &&
+          m_overlook_deck)
+        renderer.draw_mesh (*m_overlook_deck, model, shadow ? 0 : id + 1);
+      if (prop.kind == ConvivialPropKind::Cairn && !prop.title.empty () &&
+          m_summit_plaque) {
+        const meters_t plift = inst.plaque_floor - inst.floor;
+        const Mat4 pmat =
+          Mat4::translation (Vec3 (0.0f, meters_value (plift), 0.0f)) * model *
+          Mat4::translation (
+            Vec3 (meters_value (cp::k_cairn_plaque.x),
+                  0.0f,
+                  meters_value (cp::k_cairn_plaque.z))) *
+          Mat4::rotation (cp::k_cairn_plaque.yaw, direction_value (cp::k_up));
+        renderer.draw_mesh (*m_summit_plaque, pmat, shadow ? 0 : id + 1);
+      }
       if (!shadow && prop.kind == ConvivialPropKind::Fountain && m_ripple &&
           d2 < (24 * u::m) * (24 * u::m)) {
         // Two travelling crests at each jet. Ease each into and below
@@ -2387,6 +2957,18 @@ namespace moppe::game {
               cp::k_fountain_flagpole.yaw, direction_value (cp::k_up));
           renderer.draw_mesh (*m_flagpole, fmat, shadow ? 0 : id + 15);
         }
+        if (m_village_sign && !prop.title.empty ()) {
+          const meters_t lift = inst.sign_floor - inst.floor;
+          const Mat4 smat =
+            Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) * model *
+            Mat4::translation (
+              Vec3 (meters_value (cp::k_fountain_sign.x),
+                    0.0f,
+                    meters_value (cp::k_fountain_sign.z))) *
+            Mat4::rotation (
+              cp::k_fountain_sign.yaw, direction_value (cp::k_up));
+          renderer.draw_mesh (*m_village_sign, smat, shadow ? 0 : id + 28);
+        }
       }
       if (prop.kind == ConvivialPropKind::Trailhead && m_eave_lantern) {
         renderer.draw_mesh (
@@ -2489,16 +3071,23 @@ namespace moppe::game {
         dl,
         camera,
         lit_pos,
-        (0.14f + 0.04f * dusk_n) * u::m,
-        DisplayColor (1.0f, 0.92f, 0.65f),
+        (0.13f + 0.04f * dusk_n) * u::m,
+        DisplayColor (1.0f, 0.94f, 0.72f),
         std::clamp (0.85f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
       mesh_primitives::emit_halo (
         dl,
         camera,
         lit_pos,
-        (0.42f + 0.22f * dusk_n) * u::m,
-        DisplayColor (1.0f, 0.68f, 0.26f),
-        std::clamp (0.22f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
+        (0.28f + 0.14f * dusk_n) * u::m,
+        DisplayColor (1.0f, 0.74f, 0.34f),
+        std::clamp (0.17f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
+      mesh_primitives::emit_halo (
+        dl,
+        camera,
+        lit_pos,
+        (0.54f + 0.22f * dusk_n) * u::m,
+        DisplayColor (1.0f, 0.62f, 0.22f),
+        std::clamp (0.065f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
     }
     dl.end ();
     if (!dl.empty ())

@@ -55,9 +55,13 @@ namespace moppe::game {
     scale_factor_t scale = 1.0f * scale_factor[one];
     meters_t clearing_radius = 3.5f * u::m;
     meters_t reach = 320.0f * u::m;
-    // Optional Slug lettering carried by Trailhead noticeboard kiosks.
+    // Optional Slug lettering carried by Trailhead kiosks, Summit/Pass cairn
+    // elevation plaques, and Village/Crossroads entrance signs.
     std::string title;
     std::string subtitle;
+    // True on Waterfall overlooks to ground a cantilevered timber viewing deck
+    // and rustic railing beneath the bench.
+    bool has_overlook_deck = false;
   };
 
   struct ConvivialPlacesPlan {
@@ -158,6 +162,8 @@ namespace moppe::game {
       std::array<meters_t, 2> wall_floor {};
       std::array<meters_t, 12> plaza_floor {};
       meters_t flag_floor {};
+      meters_t sign_floor {};
+      meters_t plaque_floor {};
       std::array<meters_t, 10> garden_floor {};
       Mat4 frame {};
       render::TexturePtr chart;
@@ -176,7 +182,8 @@ namespace moppe::game {
     render::MeshPtr m_fireside_seat, m_hearth, m_ripple;
     render::MeshPtr m_lantern_post, m_eave_lantern;
     render::MeshPtr m_flagstone_slab, m_stone_wall, m_flagpole;
-    render::MeshPtr m_firewood_stack;
+    render::MeshPtr m_firewood_stack, m_overlook_deck;
+    render::MeshPtr m_summit_plaque, m_village_sign;
     std::array<render::MeshPtr, convivial_prop_kind_count> m_meshes;
     std::unique_ptr<render::Font> m_font;
     render::WorldTextPtr m_kiosk_text;

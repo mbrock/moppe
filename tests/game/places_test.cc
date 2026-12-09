@@ -708,20 +708,32 @@ MOPPE_TEST (nordic_village_square_craft_and_dusk_window_glows) {
                                  0.18f * proportion[one],
                                  12.0f * u::s);
 
-  // Fountain square generates dry-stone wall box colliders, lantern posts, and
-  // Swedish flagpole trunk colliders.
+  // Fountain square with Swedish ortnamnsskylt generates dry-stone wall box
+  // colliders, lantern posts, flagpole, and twin entrance sign posts.
   ConvivialPlacesPlan convivial;
   convivial.period = ground.period;
   convivial.props.push_back (
     { .kind = ConvivialPropKind::Fountain,
       .at = position (Vec3 (200.0f, 50.0f, 210.0f)),
-      .forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f)) });
+      .forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f)),
+      .title = "Bäckby" });
+  convivial.props.push_back (
+    { .kind = ConvivialPropKind::ViewBench,
+      .at = position (Vec3 (230.0f, 50.0f, 210.0f)),
+      .forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f)),
+      .has_overlook_deck = true });
+  convivial.props.push_back (
+    { .kind = ConvivialPropKind::Cairn,
+      .at = position (Vec3 (250.0f, 50.0f, 210.0f)),
+      .forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f)),
+      .title = "Storberget",
+      .subtitle = "334 m ö.h." });
   ConvivialPlacesLandscape convivial_view;
   terrain::RouteGraph empty_routes;
   convivial_view.rebuild (renderer, convivial, empty_routes, ground);
   MOPPE_CHECK (convivial_view.lantern_bulbs ().size () == 2);
-  // Fountain + 2 dry-stone verge walls.
-  MOPPE_CHECK (convivial_view.box_colliders ().size () >= 3);
-  // Fountain + 2 lantern posts + Swedish flagpole.
-  MOPPE_CHECK (convivial_view.colliders ().size () >= 4);
+  // Fountain + 2 dry-stone walls + bench + 3 waterfall deck railing colliders.
+  MOPPE_CHECK (convivial_view.box_colliders ().size () >= 6);
+  // Fountain + 2 lanterns + flagpole + 2 sign posts + cairn + plaque post.
+  MOPPE_CHECK (convivial_view.colliders ().size () >= 8);
 }

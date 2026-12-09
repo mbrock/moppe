@@ -210,16 +210,33 @@ and trailmaking. `terrain::RouteGraph` is the unifying spine of inhabitation:
       bore at every `RoadCulvert` stream crossing on `Highway`, `CountryRoad`,
       and `ForestTrack`, marching outward down the slope to daylight cleanly.
 
+### Stage 13 — Waterfall Overlook Decks, Summit Elevation Plaques & Swedish Village Signs (Done, 2026-12-09)
+- [x] **Cantilevered Waterfall Timber Viewing Decks** (`convivial_places.{hh,cc}`):
+      Upgraded `Waterfall` overlooks with an 11-plank weathered-timber viewing
+      deck grounded above all four slope corners on six deep `-2.2 m` timber
+      pier posts, ringed by a rustic two-rail balustrade with side wings and
+      `mov::SolidBox` safety colliders. Also added `PlaceGround::current`
+      flowing-water detection in `site_dry_and_clear` so no overlook deck or
+      convivial site can ever be placed inside a flowing river or cascade sheet.
+- [x] **Summit & Pass Elevation Plaques** (`convivial_places.{hh,cc}`):
+      Paired every `Summit` and `Pass` granite cairn with a snow-capped timber
+      elevation signboard rendered via Slug `WorldText` (`Geomini-SemiBold`) in
+      warm white & gold on dark Nordic pine-slate (e.g. `Sörklyftan` /
+      `334 m ö.h.`), grounded independently beside the cairn.
+- [x] **Swedish Village Entrance Signs (*Ortnamnsskylt*)**
+      (`convivial_places.{hh,cc}`): Placed a classic white-and-charcoal
+      double-sided Swedish village name sign (`F19` *ortnamnsskylt*) at the
+      front-left entrance verge of every named Village and Crossroads square,
+      carrying the unified `RouteGraph` Swedish place name (e.g. `Stenbyn`) in
+      crisp black Slug `WorldText` lettering, plus smoothed all village/kiosk/
+      shelter dusk lantern halos to a three-layer soft amber falloff.
+
 ## Next Craft & Visual Beauty Stages
 
-- [ ] **Stage 13 — Waterfall Overlook Decks, Summit Elevation Plaques & Meadow Craft**
-  - Add cantilevered Nordic timber viewing decks & rustic railings at
-    `Waterfall` overlooks, plus crisp Slug `WorldText` timber elevation plaques
-    at `Summit` cairns (`Storberget · 334 m`) and `Village` entrance gateways.
 - [ ] **Stage 14 — Living Nordic Villages & Animated Atmosphere**
   - Gently curling woodsmoke plumes rising from kept Village/Crossroads/Harbor
-    cottage chimneys, wind-animated Swedish *vimpel* pennants, and 3rd-person
-    visual verification of the seated/sheltered hiker poses.
+    cottage chimneys, wind-animated Swedish *vimpel* pennants reacting gently
+    to wind/time, and 3rd-person visual verification of seated/sheltered poses.
 - [ ] **Stage 15 — Swedish Split-Rail *Gärdesgård* Fencing & Trail Footbridges**
   - Traditional diagonal spruce-pole *gärdesgård* fencing flanking Village and
     Crossroads approaches, plus automatic wooden footbridges on `Trail` stream
