@@ -1817,6 +1817,7 @@ namespace moppe::game {
                                  const PlaceGround& ground) {
     using namespace places_parts;
     m_pieces.clear ();
+    m_lit_houses.clear ();
     m_colliders.clear ();
     m_beacons.clear ();
     m_period = plan.period;
@@ -1913,6 +1914,9 @@ namespace moppe::game {
         piece.origin = b.at;
         piece.reach = 3000.0f * u::m;
         m_pieces.push_back (std::move (piece));
+        if (b.kind == Building::Kind::house && farm.kept && !roofless)
+          m_lit_houses.push_back (
+            { b.at, frame, static_cast<std::uint32_t> (m_lit_houses.size ()) });
         building_colliders (b, roofless, farm.kept, m_colliders);
         if (b.kind == Building::Kind::mill && !roofless) {
           if (!wheels.front ())
@@ -2099,5 +2103,122 @@ namespace moppe::game {
                      burn[i],
                      daylight,
                      time);
+  }
+
+  void PlacesLandscape::draw_window_glows (render::Renderer& renderer,
+                                           const position_t& camera,
+                                           proportion_t daylight,
+                                           seconds_t time) const {
+    using namespace places_parts;
+    if (m_lit_houses.empty ())
+      return;
+    const proportion_t dusk =
+      (1.0f - smoothstep (0.14f, 0.72f, daylight.numerical_value_in (one))) *
+      proportion[one];
+    if (dusk <= 0.02f * proportion[one])
+      return;
+
+    struct WindowSpec {
+      meters_t cx {};
+      meters_t cy {};
+      meters_t cz {};
+      meters_t hw {};
+      meters_t hh {};
+      direction_t normal;
+      direction_t side;
+      bool loft = false;
+    };
+    const direction_t px = unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+    const direction_t nx = unit_direction (Vec3 (-1.0f, 0.0f, 0.0f));
+    const direction_t pz = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    const direction_t nz = unit_direction (Vec3 (0.0f, 0.0f, -1.0f));
+    const std::array<WindowSpec, 10> windows { {
+      { -2.5f * u::m, 2.0f * u::m, 2.5f * u::m, 0.39f * u::m, 0.46f * u::m, pz,
+        px, false },
+      { 0.6f * u::m, 2.0f * u::m, 2.5f * u::m, 0.39f * u::m, 0.46f * u::m, pz,
+        px, false },
+      { 2.3f * u::m, 2.0f * u::m, 2.5f * u::m, 0.39f * u::m, 0.46f * u::m, pz,
+        px, false },
+      { -2.5f * u::m, 2.0f * u::m, -2.5f * u::m, 0.39f * u::m, 0.46f * u::m, nz,
+        nx, false },
+      { 0.6f * u::m, 2.0f * u::m, -2.5f * u::m, 0.39f * u::m, 0.46f * u::m, nz,
+        nx, false },
+      { 2.3f * u::m, 2.0f * u::m, -2.5f * u::m, 0.39f * u::m, 0.46f * u::m, nz,
+        nx, false },
+      { 3.5f * u::m, 2.0f * u::m, 0.0f * u::m, 0.39f * u::m, 0.46f * u::m, px,
+        nz, false },
+      { -3.5f * u::m, 2.0f * u::m, 0.0f * u::m, 0.39f * u::m, 0.46f * u::m, nx,
+        pz, false },
+      { 3.5f * u::m, 3.8f * u::m, 0.0f * u::m, 0.24f * u::m, 0.24f * u::m, px,
+        nz, true },
+      { -3.5f * u::m, 3.8f * u::m, 0.0f * u::m, 0.24f * u::m, 0.24f * u::m, nx,
+        pz, true },
+    } };
+
+    render::DrawList dl;
+    render::DrawState glow;
+    glow.blend = true;
+    glow.additive = true;
+    glow.depth_test = true;
+    glow.depth_write = false;
+    glow.cull = false;
+    dl.state (glow);
+    dl.lit (false);
+    dl.fogged (true);
+    dl.begin (render::Prim::Quads);
+
+    constexpr meters_t reach = 1400.0f * u::m;
+    const square_meters_t reach2 = reach * reach;
+    const auto dusk_n = dusk.numerical_value_in (one);
+    constexpr meters_t pane_out = 0.063f * u::m;
+
+    for (const LitHouse& house : m_lit_houses) {
+      const position_t at = near_copy (house.origin, camera);
+      if (distance2 (at, camera) > reach2)
+        continue;
+      const Mat4 model =
+        Mat4::translation (displacement_value (offset (house.origin, at))) *
+        house.frame;
+      for (std::size_t wi = 0; wi < windows.size (); ++wi) {
+        const WindowSpec& w = windows[wi];
+        const std::uint32_t h = (house.seed * 2654435761u) ^
+                                (static_cast<std::uint32_t> (wi) * 2246822519u);
+        if (w.loft && ((h >> 16) & 1u) == 0u)
+          continue;
+        if (!w.loft && ((h >> 20) & 7u) == 0u)
+          continue;
+        const radians_t phase =
+          static_cast<float> ((h >> 8) & 255u) * 0.025f * u::rad;
+        const scale_factor_t warmth =
+          (0.76f + 0.22f * static_cast<float> ((h >> 12) & 15u) / 15.0f +
+           0.025f *
+             std::sin (seconds_value (time) * 4.7f + radians_value (phase))) *
+          scale_factor[one];
+        const auto intensity =
+          std::clamp (dusk_n * warmth.numerical_value_in (one), 0.0f, 1.0f);
+        const displacement_t centre =
+          displacement (w.cx, w.cy, w.cz) + along (w.normal, pane_out);
+        const displacement_t sx = along (w.side, w.hw);
+        const displacement_t sy = along (up, w.hh);
+        const auto pt = [&] (const displacement_t& local) {
+          return model.transform_point (displacement_value (local));
+        };
+        const DisplayColor low_col (1.0f * intensity,
+                                    0.66f * intensity,
+                                    0.22f * intensity);
+        const DisplayColor high_col (1.0f * intensity,
+                                     0.86f * intensity,
+                                     0.52f * intensity);
+        dl.color (low_col, 0.92f * proportion[one]);
+        dl.vertex (pt (centre - sx - sy));
+        dl.vertex (pt (centre + sx - sy));
+        dl.color (high_col, 0.82f * proportion[one]);
+        dl.vertex (pt (centre + sx + sy));
+        dl.vertex (pt (centre - sx + sy));
+      }
+    }
+    dl.end ();
+    if (!dl.empty ())
+      renderer.draw_list (dl);
   }
 }

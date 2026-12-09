@@ -162,17 +162,26 @@ and trailmaking. `terrain::RouteGraph` is the unifying spine of inhabitation:
       (keeping `480 m` clear of all `RouteGraph` centers) so villages,
       crossroads, and harbors carry the primary pattern of inhabitation.
 
+### Stage 10 — Nordic Village Craft & Warm Dusk Cottage Windows (Done, 2026-12-09)
+- [x] **Warm Candlelit Dusk Cottage Windows** (`places.{hh,cc}`, `game_draw.cc`):
+      Every kept (non-ruined) Falu-red cottage across Villages, Crossroads,
+      Harbors, and Homesteads softly glows with warm vertical-gradient amber
+      window light during dusk and night, positioned cleanly behind the white
+      wooden 4-pane *spröjs* glazing bars so the window muntins stay sharp in
+      silhouette across both gameplay and opening flyovers.
+- [x] **Individually Grounded Granite Flagstone Plazas** (`convivial_places.{hh,cc}`):
+      Twelve weathered fieldstone-textured granite flagstones circle every
+      Village and Crossroads fountain with four stepping-stone approaches,
+      each slab grounded independently so every stone sits flush with local
+      square relief.
+- [x] **Mossy Dry-Stone Verge Walls (*Stenmur*) & Swedish *Flaggstång***
+      (`convivial_places.{hh,cc}`): Flanking staggered-course fieldstone low
+      walls with `mov::SolidBox` colliders plus a smoothly tapered octagonal
+      white Swedish flagpole with gold *knopp* finial and billowing
+      blue-and-yellow *vimpel* pennant.
+
 ## Next Craft & Visual Beauty Stages
 
-- [ ] **Stage 10 — Nordic Village Craft & Warm Dusk Cottage Windows**
-  - Warm candlelit amber window glow inside occupied Falu-red village,
-    crossroads, harbor, and homestead cottages at dusk and night.
-  - Weathered Nordic granite flagstone paving radiating around Village &
-    Crossroads fountains so squares read as crafted stone plazas rather than
-    bare dirt.
-  - Traditional Swedish *flaggstång* (white flagpole with fluttering blue-and-yellow
-    pennant *vimpel*) and rustic dry-stone / split-rail *gärdesgård* verge walls
-    framing Village squares.
 - [ ] **Stage 11 — Articulated Seated Hiker Pose & *Vindskydd* Shelter Detail**
   - Pose the articulated hiker figure seated on benches in 3rd-person chase
     view (hands resting, knees bent, head tracking vista gaze).

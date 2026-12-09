@@ -219,8 +219,275 @@ namespace moppe::game {
         { -2.85f * u::m, -2.05f * u::m, 0.62f * u::rad },
         { 2.85f * u::m, -2.05f * u::m, -0.62f * u::rad },
       } };
+      // Flanking dry-stone low walls framing the rear corners of each square.
+      inline constexpr std::array<LanternOffset, 2> k_fountain_walls = { {
+        { -4.55f * u::m, -3.75f * u::m, 0.42f * u::rad },
+        { 4.55f * u::m, -3.75f * u::m, -0.42f * u::rad },
+      } };
+      // Traditional Swedish white flagpole standing cleanly on the rear-right
+      // flank of the village square (clear of kiosks and front sightlines).
+      inline constexpr LanternOffset k_fountain_flagpole { 5.45f * u::m,
+                                                           -5.55f * u::m,
+                                                           0.45f * u::rad };
+      // Twelve individually grounded granite flagstones circling the fountain
+      // plinth (8-stone inner ring + 4 cardinal stepping-stone approaches).
+      inline constexpr std::array<LanternOffset, 12> k_fountain_flagstones = { {
+        { 2.52f * u::m, 0.00f * u::m, 0.00f * u::rad },
+        { 1.78f * u::m, 1.78f * u::m, 0.79f * u::rad },
+        { 0.00f * u::m, 2.52f * u::m, 1.57f * u::rad },
+        { -1.78f * u::m, 1.78f * u::m, 2.36f * u::rad },
+        { -2.52f * u::m, 0.00f * u::m, 3.14f * u::rad },
+        { -1.78f * u::m, -1.78f * u::m, 3.93f * u::rad },
+        { 0.00f * u::m, -2.52f * u::m, 4.71f * u::rad },
+        { 1.78f * u::m, -1.78f * u::m, 5.50f * u::rad },
+        { 3.85f * u::m, 0.00f * u::m, 0.00f * u::rad },
+        { -3.85f * u::m, 0.00f * u::m, 0.00f * u::rad },
+        { 0.00f * u::m, 3.85f * u::m, 1.57f * u::rad },
+        { 0.00f * u::m, -3.85f * u::m, 1.57f * u::rad },
+      } };
       inline const displacement_t k_kiosk_eave_mount =
         displacement (1.02f * u::m, 2.12f * u::m, 0.34f * u::m);
+
+      // Emits an axis-aligned box with tiled world-scale planar UVs so
+      // fieldstone / granite textures wrap crisply across every face.
+      void emit_textured_box (render::DrawList& dl,
+                              meters_t x0,
+                              meters_t y0,
+                              meters_t z0,
+                              meters_t x1,
+                              meters_t y1,
+                              meters_t z1,
+                              DisplayColor color,
+                              meters_t tile = 1.6f * u::m) {
+        namespace mp = mesh_primitives;
+        const auto u_of = [tile] (meters_t v) {
+          return (v / tile).numerical_value_in (one);
+        };
+        const auto vtx = [&] (meters_t x, meters_t y, meters_t z,
+                              meters_t tu, meters_t tv) {
+          dl.uv (u_of (tu), u_of (tv));
+          mp::emit_vertex (dl, x, y, z);
+        };
+        dl.color (color);
+        dl.begin (render::Prim::Quads);
+        // +Y top
+        mp::emit_normal (dl, mp::world_up);
+        vtx (x0, y1, z1, x0, z1);
+        vtx (x1, y1, z1, x1, z1);
+        vtx (x1, y1, z0, x1, z0);
+        vtx (x0, y1, z0, x0, z0);
+        // -Y bottom
+        mp::emit_normal (dl, -mp::world_up);
+        vtx (x0, y0, z0, x0, z0);
+        vtx (x1, y0, z0, x1, z0);
+        vtx (x1, y0, z1, x1, z1);
+        vtx (x0, y0, z1, x0, z1);
+        // +Z front
+        mp::emit_normal (dl, mp::axis_z);
+        vtx (x0, y0, z1, x0, y0);
+        vtx (x1, y0, z1, x1, y0);
+        vtx (x1, y1, z1, x1, y1);
+        vtx (x0, y1, z1, x0, y1);
+        // -Z back
+        mp::emit_normal (dl, -mp::axis_z);
+        vtx (x1, y0, z0, x1, y0);
+        vtx (x0, y0, z0, x0, y0);
+        vtx (x0, y1, z0, x0, y1);
+        vtx (x1, y1, z0, x1, y1);
+        // +X right
+        mp::emit_normal (dl, mp::axis_x);
+        vtx (x1, y0, z1, z1, y0);
+        vtx (x1, y0, z0, z0, y0);
+        vtx (x1, y1, z0, z0, y1);
+        vtx (x1, y1, z1, z1, y1);
+        // -X left
+        mp::emit_normal (dl, -mp::axis_x);
+        vtx (x0, y0, z0, z0, y0);
+        vtx (x0, y0, z1, z1, y0);
+        vtx (x0, y1, z1, z1, y1);
+        vtx (x0, y1, z0, z0, y1);
+        dl.end ();
+      }
+
+      // Single weathered Nordic granite flagstone slab (grounded individually
+      // to the square floor so no stone floats or buries on gentle slopes).
+      render::MeshPtr bake_flagstone_slab (render::Renderer& renderer,
+                                           const render::Texture* stone) {
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.0f * proportion[one],
+                     0.91f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+        if (stone)
+          dl.set_texture (stone, true);
+        emit_textured_box (dl,
+                           -0.54f * u::m,
+                           -0.14f * u::m,
+                           -0.62f * u::m,
+                           0.54f * u::m,
+                           0.032f * u::m,
+                           0.62f * u::m,
+                           DisplayColor (0.84f, 0.82f, 0.78f),
+                           1.4f * u::m);
+        return renderer.create_mesh (dl);
+      }
+
+      // Low hand-laid Nordic granite fieldstone wall (stenmur, 3.2 m long),
+      // textured with weathered fieldstone masonry.
+      render::MeshPtr bake_stone_wall (render::Renderer& renderer,
+                                       const render::Texture* stone) {
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.0f * proportion[one],
+                     0.93f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+        if (stone)
+          dl.set_texture (stone, true);
+
+        std::uint32_t h = 0x8a11u;
+        const auto stone_col = [&] (int course) {
+          h = h * 1664525u + 1013904223u;
+          const auto v = static_cast<float> ((h >> 16) & 255u) / 255.0f;
+          const auto moss = course == 0 ? 0.08f : 0.0f;
+          return DisplayColor (0.76f + 0.16f * v - moss,
+                               0.75f + 0.15f * v + moss * 0.4f,
+                               0.72f + 0.14f * v - moss);
+        };
+        constexpr std::array<meters_t, 4> y0s { -0.18f * u::m,
+                                                0.16f * u::m,
+                                                0.36f * u::m,
+                                                0.52f * u::m };
+        constexpr std::array<meters_t, 4> y1s { 0.18f * u::m,
+                                                0.38f * u::m,
+                                                0.54f * u::m,
+                                                0.62f * u::m };
+        constexpr std::array<meters_t, 4> hzs { 0.27f * u::m,
+                                                0.24f * u::m,
+                                                0.22f * u::m,
+                                                0.25f * u::m };
+        constexpr std::array<int, 4> counts { 6, 7, 6, 5 };
+        for (std::size_t c = 0; c < 4; ++c) {
+          const int n = counts[c];
+          const meters_t span = 3.20f * u::m;
+          const meters_t step = span / static_cast<float> (n);
+          for (int i = 0; i < n; ++i) {
+            const meters_t x0 =
+              -0.5f * span + static_cast<float> (i) * step + 0.015f * u::m;
+            const meters_t x1 = x0 + step - 0.03f * u::m;
+            h = h * 1664525u + 1013904223u;
+            const meters_t jitter_z =
+              (static_cast<float> ((h >> 8) & 15u) / 15.0f - 0.5f) *
+              0.03f * u::m;
+            emit_textured_box (dl,
+                               x0,
+                               y0s[c],
+                               -hzs[c] + jitter_z,
+                               x1,
+                               y1s[c],
+                               hzs[c] + jitter_z,
+                               stone_col (static_cast<int> (c)),
+                               1.5f * u::m);
+          }
+        }
+        return renderer.create_mesh (dl);
+      }
+
+      // Traditional white Swedish flagpole (flaggstång) with a smooth tapered
+      // octagonal mast, golden finial knob (knopp), and gently billowing
+      // blue-and-yellow pennant (vimpel).
+      render::MeshPtr bake_flagpole (render::Renderer& renderer) {
+        namespace mp = mesh_primitives;
+        constexpr DisplayColor plinth_col { 0.46f, 0.45f, 0.43f };
+        constexpr DisplayColor pole_white { 0.92f, 0.92f, 0.90f };
+        constexpr DisplayColor gold_knopp { 0.88f, 0.72f, 0.22f };
+        constexpr DisplayColor sweden_blue { 0.03f, 0.32f, 0.62f };
+        constexpr DisplayColor sweden_gold { 0.96f, 0.78f, 0.06f };
+
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.0f * proportion[one],
+                     0.76f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+        // Granite foundation plinth.
+        mp::emit_box (dl,
+                      -0.16f * u::m,
+                      -0.30f * u::m,
+                      -0.16f * u::m,
+                      0.16f * u::m,
+                      0.24f * u::m,
+                      0.16f * u::m,
+                      plinth_col);
+        // Smoothly tapered octagonal white wooden mast rising to 6.4 m.
+        constexpr int sides = 8;
+        constexpr meters_t y_bot = 0.24f * u::m;
+        constexpr meters_t y_top = 6.40f * u::m;
+        constexpr meters_t r_bot = 0.068f * u::m;
+        constexpr meters_t r_top = 0.030f * u::m;
+        dl.color (pole_white);
+        dl.begin (render::Prim::Quads);
+        for (int i = 0; i < sides; ++i) {
+          const radians_t a0 =
+            mp::tau * (static_cast<float> (i) / static_cast<float> (sides));
+          const radians_t a1 =
+            mp::tau * (static_cast<float> (i + 1) / static_cast<float> (sides));
+          const radians_t amid = 0.5f * (a0 + a1);
+          mp::emit_normal (
+            dl, unit_direction (Vec3 (libm::cos (amid), 0.0f, libm::sin (amid))));
+          mp::emit_vertex (dl, r_bot * libm::cos (a0), y_bot, r_bot * libm::sin (a0));
+          mp::emit_vertex (dl, r_bot * libm::cos (a1), y_bot, r_bot * libm::sin (a1));
+          mp::emit_vertex (dl, r_top * libm::cos (a1), y_top, r_top * libm::sin (a1));
+          mp::emit_vertex (dl, r_top * libm::cos (a0), y_top, r_top * libm::sin (a0));
+        }
+        dl.end ();
+        // Gold finial knob (knopp) at the masthead.
+        mp::emit_box (dl,
+                      -0.06f * u::m,
+                      6.40f * u::m,
+                      -0.06f * u::m,
+                      0.06f * u::m,
+                      6.52f * u::m,
+                      0.06f * u::m,
+                      gold_knopp);
+        // Swedish blue-and-yellow vimpel pennant streaming along +X.
+        constexpr int segs = 6;
+        constexpr meters_t vimpel_len = 2.30f * u::m;
+        const meters_t step_x = vimpel_len / static_cast<float> (segs);
+        for (int i = 0; i < segs; ++i) {
+          const proportion_t f =
+            (static_cast<float> (i) + 0.5f) / static_cast<float> (segs) *
+            proportion[one];
+          const auto fn = f.numerical_value_in (one);
+          const meters_t x0 = 0.04f * u::m + static_cast<float> (i) * step_x;
+          const meters_t x1 = x0 + step_x + 0.01f * u::m;
+          const meters_t half_h = (0.16f * (1.0f - 0.72f * fn)) * u::m;
+          const meters_t yc = (6.20f - 0.18f * fn * fn) * u::m;
+          const meters_t z_wave =
+            (0.08f * std::sin (fn * 4.2f) * fn) * u::m;
+          mp::emit_box (dl,
+                        x0,
+                        yc,
+                        z_wave - 0.012f * u::m,
+                        x1,
+                        yc + half_h,
+                        z_wave + 0.012f * u::m,
+                        sweden_blue);
+          mp::emit_box (dl,
+                        x0,
+                        yc - half_h,
+                        z_wave - 0.012f * u::m,
+                        x1,
+                        yc,
+                        z_wave + 0.012f * u::m,
+                        sweden_gold);
+        }
+        return renderer.create_mesh (dl);
+      }
 
       Mat4 prop_frame (const position_t& origin,
                        const direction_t& forward,
@@ -1631,6 +1898,13 @@ namespace moppe::game {
           m_ripple = model_mesh::bake (renderer, wayside_model::ripple);
         if (!m_lantern_post)
           m_lantern_post = cp::bake_lantern_post (renderer);
+        if (!m_flagstone_slab)
+          m_flagstone_slab =
+            cp::bake_flagstone_slab (renderer, m_stone.get ());
+        if (!m_stone_wall)
+          m_stone_wall = cp::bake_stone_wall (renderer, m_stone.get ());
+        if (!m_flagpole)
+          m_flagpole = cp::bake_flagpole (renderer);
       }
       if (prop.kind == ConvivialPropKind::Trailhead) {
         inst.chart = kiosk_map (renderer, plan (prop.at), ground, routes);
@@ -1766,6 +2040,16 @@ namespace moppe::game {
           const auto& lp = cp::k_fountain_lanterns[j];
           inst.lantern_floor[j] = height (lp.x, lp.z);
         }
+        for (std::size_t j = 0; j < cp::k_fountain_walls.size (); ++j) {
+          const auto& wp = cp::k_fountain_walls[j];
+          inst.wall_floor[j] = height (wp.x, wp.z);
+        }
+        for (std::size_t j = 0; j < cp::k_fountain_flagstones.size (); ++j) {
+          const auto& sp = cp::k_fountain_flagstones[j];
+          inst.plaza_floor[j] = height (sp.x, sp.z);
+        }
+        inst.flag_floor =
+          height (cp::k_fountain_flagpole.x, cp::k_fountain_flagpole.z);
       }
       if (prop.kind == ConvivialPropKind::Garden)
         for (std::size_t j = 0; j < garden_sites.size (); ++j) {
@@ -1809,6 +2093,41 @@ namespace moppe::game {
               .radius = 0.14f * u::m,
             });
           }
+          for (std::size_t j = 0; j < cp::k_fountain_walls.size (); ++j) {
+            const auto& wp = cp::k_fountain_walls[j];
+            const meters_t lift = inst.wall_floor[j] - inst.floor;
+            const Mat4 wmat =
+              Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) *
+              inst.frame *
+              Mat4::translation (
+                Vec3 (meters_value (wp.x), 0.0f, meters_value (wp.z))) *
+              Mat4::rotation (wp.yaw, direction_value (cp::k_up));
+            const direction_t ax = unit_direction (
+              normalized (wmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
+            const direction_t az = unit_direction (
+              normalized (wmat.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
+            m_box_colliders.push_back (mov::SolidBox {
+              .center =
+                position (wmat.transform_point (Vec3 (0.0f, 0.30f, 0.0f))),
+              .x_axis = ax,
+              .y_axis = cp::k_up,
+              .z_axis = az,
+              .half_extents = spatial_extent_in_metres (Vec3 (1.62f, 0.34f, 0.28f)),
+            });
+          }
+          const meters_t flag_lift = inst.flag_floor - inst.floor;
+          const Mat4 fmat =
+            Mat4::translation (Vec3 (0.0f, meters_value (flag_lift), 0.0f)) *
+            inst.frame *
+            Mat4::translation (
+              Vec3 (meters_value (cp::k_fountain_flagpole.x),
+                    0.0f,
+                    meters_value (cp::k_fountain_flagpole.z)));
+          m_colliders.push_back (mov::Trunk {
+            .root = position (fmat.transform_point (Vec3 (0.0f, 0.0f, 0.0f))),
+            .height = 7.70f * u::m,
+            .radius = 0.16f * u::m,
+          });
         } else if (inst.prop.kind == ConvivialPropKind::Trailhead) {
           m_lantern_bulbs.push_back (position (inst.frame.transform_point (
             displacement_value (cp::k_kiosk_eave_mount) +
@@ -1844,7 +2163,7 @@ namespace moppe::game {
       const square_meters_t d2 = cp::dist2 (at, camera);
       if (d2 > reach * reach)
         continue;
-      const auto id = shadow ? 0 : motion_base + 12 * i + 1;
+      const auto id = shadow ? 0 : motion_base + 32 * i + 1;
       const auto model =
         Mat4::translation (displacement_value (at - origin)) * inst.frame;
       const auto& mesh = m_meshes[static_cast<std::size_t> (prop.kind)];
@@ -1901,17 +2220,59 @@ namespace moppe::game {
             shadow ? 0 : id + j + 1);
         }
       }
-      if (prop.kind == ConvivialPropKind::Fountain && m_lantern_post) {
-        for (std::size_t j = 0; j < cp::k_fountain_lanterns.size (); ++j) {
-          const auto& lp = cp::k_fountain_lanterns[j];
-          const meters_t lift = inst.lantern_floor[j] - inst.floor;
-          const Mat4 lmat =
+      if (prop.kind == ConvivialPropKind::Fountain) {
+        if (!shadow && m_flagstone_slab) {
+          for (std::size_t j = 0; j < cp::k_fountain_flagstones.size (); ++j) {
+            const auto& sp = cp::k_fountain_flagstones[j];
+            const meters_t lift = inst.plaza_floor[j] - inst.floor;
+            const Mat4 smat =
+              Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) *
+              model *
+              Mat4::translation (
+                Vec3 (meters_value (sp.x), 0.0f, meters_value (sp.z))) *
+              Mat4::rotation (sp.yaw, direction_value (cp::k_up));
+            renderer.draw_mesh (*m_flagstone_slab, smat, id + 16 + j);
+          }
+        }
+        if (m_lantern_post) {
+          for (std::size_t j = 0; j < cp::k_fountain_lanterns.size (); ++j) {
+            const auto& lp = cp::k_fountain_lanterns[j];
+            const meters_t lift = inst.lantern_floor[j] - inst.floor;
+            const Mat4 lmat =
+              Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) *
+              model *
+              Mat4::translation (
+                Vec3 (meters_value (lp.x), 0.0f, meters_value (lp.z))) *
+              Mat4::rotation (lp.yaw, direction_value (cp::k_up));
+            renderer.draw_mesh (
+              *m_lantern_post, lmat, shadow ? 0 : id + 10 + j);
+          }
+        }
+        if (m_stone_wall) {
+          for (std::size_t j = 0; j < cp::k_fountain_walls.size (); ++j) {
+            const auto& wp = cp::k_fountain_walls[j];
+            const meters_t lift = inst.wall_floor[j] - inst.floor;
+            const Mat4 wmat =
+              Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) *
+              model *
+              Mat4::translation (
+                Vec3 (meters_value (wp.x), 0.0f, meters_value (wp.z))) *
+              Mat4::rotation (wp.yaw, direction_value (cp::k_up));
+            renderer.draw_mesh (
+              *m_stone_wall, wmat, shadow ? 0 : id + 13 + j);
+          }
+        }
+        if (m_flagpole) {
+          const meters_t lift = inst.flag_floor - inst.floor;
+          const Mat4 fmat =
             Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) * model *
             Mat4::translation (
-              Vec3 (meters_value (lp.x), 0.0f, meters_value (lp.z))) *
-            Mat4::rotation (lp.yaw, direction_value (cp::k_up));
-          renderer.draw_mesh (
-            *m_lantern_post, lmat, shadow ? 0 : id + 10 + j);
+              Vec3 (meters_value (cp::k_fountain_flagpole.x),
+                    0.0f,
+                    meters_value (cp::k_fountain_flagpole.z))) *
+            Mat4::rotation (
+              cp::k_fountain_flagpole.yaw, direction_value (cp::k_up));
+          renderer.draw_mesh (*m_flagpole, fmat, shadow ? 0 : id + 15);
         }
       }
       if (prop.kind == ConvivialPropKind::Trailhead && m_eave_lantern) {

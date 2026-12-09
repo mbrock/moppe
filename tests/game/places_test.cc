@@ -627,3 +627,64 @@ MOPPE_TEST (trailhead_base_anchors_thematic_homes_to_route_graph) {
   MOPPE_CHECK (
     hypot (plan (base.monster_spot) - routes.places[1].at) < 120.0f * u::m);
 }
+
+MOPPE_TEST (nordic_village_square_craft_and_dusk_window_glows) {
+  const PlaceGround ground {
+    .ground =
+      [] (plan_position_t) {
+        return terrain::surface_elevation_point (50.0f * u::m);
+      },
+    .water =
+      [] (plan_position_t) {
+        return terrain::surface_elevation_point (10.0f * u::m);
+      },
+    .sea = [] (plan_position_t) { return false; },
+    .current =
+      [] (plan_position_t) {
+        return Vec3 () * terrain::water_velocity[u::m / u::s];
+      },
+    .period = plan_extent (1000.0f * u::m, 1000.0f * u::m),
+  };
+
+  // Kept village cottage registers for dusk candlelit windows; ruined does not.
+  PlacesPlan places;
+  places.period = ground.period;
+  places.farms.push_back (
+    { .buildings = { { .kind = Building::Kind::house,
+                       .at = position (Vec3 (200.0f, 50.0f, 200.0f)),
+                       .forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f)) } },
+      .kept = true,
+      .ruined = false });
+  places.farms.push_back (
+    { .buildings = { { .kind = Building::Kind::house,
+                       .at = position (Vec3 (260.0f, 50.0f, 200.0f)),
+                       .forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f)) } },
+      .kept = false,
+      .ruined = true });
+
+  test::RecordingRenderer renderer;
+  PlacesLandscape places_view;
+  places_view.rebuild (renderer, places, ground);
+  MOPPE_CHECK (places_view.lit_house_count () == 1);
+  places_view.draw_window_glows (renderer,
+                                 position (Vec3 (200.0f, 52.0f, 212.0f)),
+                                 0.18f * proportion[one],
+                                 12.0f * u::s);
+
+  // Fountain square generates dry-stone wall box colliders, lantern posts, and
+  // Swedish flagpole trunk colliders.
+  ConvivialPlacesPlan convivial;
+  convivial.period = ground.period;
+  convivial.props.push_back (
+    { .kind = ConvivialPropKind::Fountain,
+      .at = position (Vec3 (200.0f, 50.0f, 210.0f)),
+      .forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f)) });
+  ConvivialPlacesLandscape convivial_view;
+  terrain::RouteGraph empty_routes;
+  convivial_view.rebuild (renderer, convivial, empty_routes, ground);
+  MOPPE_CHECK (convivial_view.lantern_bulbs ().size () == 2);
+  // Fountain + 2 dry-stone verge walls.
+  MOPPE_CHECK (convivial_view.box_colliders ().size () >= 3);
+  // Fountain + 2 lantern posts + Swedish flagpole.
+  MOPPE_CHECK (convivial_view.colliders ().size () >= 4);
+}

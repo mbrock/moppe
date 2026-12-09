@@ -224,6 +224,14 @@ namespace moppe::game {
                             std::span<const proportion_t> burn,
                             proportion_t daylight,
                             seconds_t time) const;
+    // Warm candlelit amber window glow on kept cottages during dusk and night.
+    void draw_window_glows (render::Renderer& renderer,
+                            const position_t& camera,
+                            proportion_t daylight,
+                            seconds_t time) const;
+    std::size_t lit_house_count () const noexcept {
+      return m_lit_houses.size ();
+    }
 
     const std::vector<mov::Trunk>& colliders () const noexcept {
       return m_colliders;
@@ -259,11 +267,17 @@ namespace moppe::game {
                         const PlaceGround& ground,
                         Summit& summit);
     void collect_summit_colliders ();
+    struct LitHouse {
+      position_t origin {};
+      Mat4 frame {};
+      std::uint32_t seed = 0;
+    };
     std::size_t m_static_colliders {};
     render::TexturePtr m_fieldstone;
     std::vector<Summit> m_summits;
     BuildingMaterials m_materials;
     std::vector<Piece> m_pieces;
+    std::vector<LitHouse> m_lit_houses;
     std::vector<mov::Trunk> m_colliders;
     std::vector<position_t> m_beacons;
     plan_extent_t m_period = plan_extent (0.0f * u::m, 0.0f * u::m);

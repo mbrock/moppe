@@ -154,6 +154,9 @@ namespace moppe::game {
       ConvivialProp prop;
       meters_t floor {}, seat_floor {}, hearth_floor {};
       std::array<meters_t, 2> lantern_floor {};
+      std::array<meters_t, 2> wall_floor {};
+      std::array<meters_t, 12> plaza_floor {};
+      meters_t flag_floor {};
       std::array<meters_t, 10> garden_floor {};
       Mat4 frame {};
       render::TexturePtr chart;
@@ -171,6 +174,7 @@ namespace moppe::game {
     std::array<render::MeshPtr, 3> m_garden_meshes;
     render::MeshPtr m_fireside_seat, m_hearth, m_ripple;
     render::MeshPtr m_lantern_post, m_eave_lantern;
+    render::MeshPtr m_flagstone_slab, m_stone_wall, m_flagpole;
     std::array<render::MeshPtr, convivial_prop_kind_count> m_meshes;
     std::unique_ptr<render::Font> m_font;
     render::WorldTextPtr m_kiosk_text;
