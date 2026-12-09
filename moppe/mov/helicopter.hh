@@ -48,6 +48,7 @@ namespace moppe::mov {
       control_signal_t turn {};
       control_signal_t lift {};
       proportion_t boost {};
+      proportion_t parachute {};
       force_t load_pull = force (Vec3 ());
       meters_t load_hang {};
       bool parked = true;
@@ -86,8 +87,10 @@ namespace moppe::mov {
     void set_turn (control_signal_t turn);
     void set_lift (control_signal_t lift);
     void set_boost (proportion_t boost);
+    void set_parachute (proportion_t deployed);
     FlightProfile profile () const;
     proportion_t boost () const;
+    proportion_t parachute () const;
     // No one at the controls: the rotor runs down.
     void set_parked (bool parked);
     // What hangs under it: the pull, newtons, of a line on its hook (the

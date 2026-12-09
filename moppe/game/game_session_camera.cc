@@ -168,6 +168,29 @@ namespace moppe::game {
                                               0.0f,
                                               direction_value (rig.ahead)[2])))
           : unit_direction (Vec3 (0, 0, 1));
+      if (machine == Machine::nasa_shuttle) {
+        const NasaShuttleEquip& sq = m_logic.m_equip.nasa_shuttle;
+        if (sq.chute_open > 0.02f * proportion[one]) {
+          const proportion_t open = sq.chute_open;
+          const proportion_t overhead =
+            open * (1.0f - sq.chute_trail.numerical_value_in (one));
+          const proportion_t drag =
+            open * sq.chute_trail.numerical_value_in (one);
+          rig.distance +=
+            (15.5f * overhead.numerical_value_in (one) +
+             12.0f * drag.numerical_value_in (one)) *
+            u::m;
+          rig.pivot += quantity_cast<isq::position_vector> (displacement (
+            0.0f * u::m,
+            (5.6f * overhead.numerical_value_in (one) +
+             1.2f * drag.numerical_value_in (one)) *
+              u::m,
+            0.0f * u::m));
+          rig.elevation =
+            (16.0f - 6.5f * overhead.numerical_value_in (one)) * u::deg;
+        }
+        break;
+      }
       if (machine != Machine::helicopter)
         break;
       // Further off and lower, to see what hangs under it too.

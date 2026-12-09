@@ -199,10 +199,16 @@ namespace moppe::game {
     bool bay_doors_open = false;
     bool main_burn = false;
     bool lights_on = true;
+    bool chute_deployed = false;
     proportion_t bay_doors = 0.0f * proportion[one];
     proportion_t gear_down = 1.0f * proportion[one];
     proportion_t throttle = 0.0f * proportion[one];
     proportion_t speedbrake = 0.0f * proportion[one];
+    proportion_t chute_open = 0.0f * proportion[one];
+    // 0 = airborne triple recovery canopies overhead, 1 = tail-cone runway
+    // drag parachute streaming aft behind the vertical stabilizer.
+    proportion_t chute_trail = 0.0f * proportion[one];
+    seconds_t chute_stopped_time = 0.0f * u::s;
     radians_t elevon_pitch = 0.0f * u::rad;
     radians_t elevon_roll = 0.0f * u::rad;
     control_signal_t rcs_pitch = 0.0f * control_signal[one];

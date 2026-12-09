@@ -305,6 +305,10 @@ namespace moppe::game {
         return same (w.session.logic ().m_equip.nasa_shuttle.bay_doors_open
                        ? "Close payload bay"
                        : "Open payload bay");
+      case Verb::shuttle_chute:
+        return same (w.session.logic ().m_equip.nasa_shuttle.chute_deployed
+                       ? "Cut parachute"
+                       : "Landing parachute");
       case Verb::police_beacons:
         return same (w.session.logic ().m_equip.police_car.beacons
                        ? "Blue lights off"
@@ -542,19 +546,30 @@ namespace moppe::game {
           "TRANS-EARTH INJECTION COMPLETE  ·  Welcome back to Earth!";
         m_prompts.unkeyed = "Re-entering Earth";
         state.prompt_key = std::nullopt;
+      } else if (logic.m_equip.nasa_shuttle.chute_deployed) {
+        const bool on_ground =
+          w.session.nasa_shuttle ().grounded () ||
+          w.session.nasa_shuttle ().altitude () <= 2.4f * u::m;
+        m_prompts.keyed =
+          on_ground
+            ? "Runway drag chute deployed!  (T: jettison chute, E: takeoff)"
+            : "NASA Landing Parachute deployed!  (A/D: steer, T: cut chute, E: "
+              "go-around)";
+        m_prompts.unkeyed = "Cut parachute";
+        state.prompt_key = Button::fire;
       } else if (pos_y >= LunarRealm::earth_tli_prompt_altitude) {
         m_prompts.keyed =
-          "Trans-Lunar Injection ready!  (B: go to the Moon, or climb past "
-          "2.6 km)";
+          "Trans-Lunar Injection ready!  (B: go to the Moon, T: landing chute, "
+          "or climb past 2.6 km)";
         m_prompts.unkeyed = "Go to the Moon";
         state.prompt_key = Button::pogo;
       } else {
         m_prompts.keyed =
           bay_open
-            ? "Hold for RS-25 main engines  (Space: climb for Moon, Shift: "
-              "descend, R: close bay)"
-            : "Hold for RS-25 main engines  (Space: climb for Moon, Shift: "
-              "descend, R: payload bay)";
+            ? "Hold for RS-25 burn  (Space: climb for Moon, T: landing chute, "
+              "R: close bay)"
+            : "Hold for RS-25 burn  (Space: climb for Moon, T: landing chute, "
+              "R: payload bay)";
         m_prompts.unkeyed = "RS-25 main engines";
         state.prompt_key = Button::use;
       }
@@ -679,6 +694,7 @@ namespace moppe::game {
       case Verb::ufo_beam:
       case Verb::shuttle_burn:
       case Verb::shuttle_bay:
+      case Verb::shuttle_chute:
       case Verb::police_beacons:
       case Verb::deploy_bucket:
       case Verb::drop_water:

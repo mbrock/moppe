@@ -1,6 +1,7 @@
 // One reckoning of what each button does just now (affordances.hh).
 
 #include <moppe/game/affordances.hh>
+#include <moppe/game/lunar_realm.hh>
 
 #include <moppe/game/bus.hh>
 #include <moppe/game/camp.hh>
@@ -318,6 +319,19 @@ namespace moppe::game {
                               .button = Button::hammock,
                               .prompted = false,
                               .machine = b.machine });
+            if (b.machine == Machine::nasa_shuttle && !logic.m_on_moon) {
+              list.push_back ({ .verb = Verb::shuttle_chute,
+                                .button = Button::fire,
+                                .prompted = false,
+                                .machine = Machine::nasa_shuttle });
+              if (y_of (session.nasa_shuttle ().position ()) <
+                  LunarRealm::earth_tli_prompt_altitude) {
+                list.push_back ({ .verb = Verb::shuttle_chute,
+                                  .button = Button::pogo,
+                                  .prompted = false,
+                                  .machine = Machine::nasa_shuttle });
+              }
+            }
             break;
           }
         }
@@ -574,6 +588,19 @@ namespace moppe::game {
       session.logic ().m_equip.nasa_shuttle.bay_doors_open =
         !session.logic ().m_equip.nasa_shuttle.bay_doors_open;
       return;
+    case Verb::shuttle_chute: {
+      if (session.logic ().m_on_moon)
+        return;
+      NasaShuttleEquip& equip = session.logic ().m_equip.nasa_shuttle;
+      equip.chute_deployed = !equip.chute_deployed;
+      equip.chute_stopped_time = 0.0f * u::s;
+      if (equip.chute_deployed) {
+        const mov::Helicopter& orbiter = session.nasa_shuttle ();
+        const bool low = orbiter.grounded () || orbiter.altitude () <= 2.5f * u::m;
+        equip.chute_trail = (low ? 1.0f : 0.0f) * proportion[one];
+      }
+      return;
+    }
     case Verb::police_beacons:
       session.logic ().m_equip.police_car.beacons =
         !session.logic ().m_equip.police_car.beacons;

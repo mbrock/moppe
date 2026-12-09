@@ -137,4 +137,46 @@ namespace {
       shuttle.update ((1.0f / 60.0f) * u::s, 0.0f * u::m);
     MOPPE_CHECK_NEAR (meters_value (y_of (shuttle.position ())), 400.0f, 40.0f);
   }
+
+  MOPPE_TEST (nasa_shuttle_parachute_soft_landing_and_runway_drag_chute) {
+    map::SurfaceGeometry earth (
+      terrain::TerrainDomain (64, 64, 15.0f * u::m, 15.0f * u::m));
+    auto& elev = spatial::get<terrain::surface_elevation> (earth);
+    for (auto& e : elev)
+      e = terrain::surface_elevation_point (10.0f * u::m);
+
+    // 1) Airborne parachute descent lands gently from 36 m AGL without
+    // holding Shift or Space.
+    mov::Helicopter orbiter (earth, mov::FlightProfile::nasa_shuttle);
+    orbiter.place_in_flight (position (Vec3 (400.0f, 46.0f, 400.0f)),
+                             unit_direction (Vec3 (0.0f, 0.0f, 1.0f)),
+                             velocity (Vec3 (0.0f, -14.0f, 35.0f)));
+    orbiter.set_parachute (1.0f * proportion[one]);
+    constexpr seconds_t dt = (1.0f / 60.0f) * u::s;
+    for (int i = 0; i < 600; ++i) {
+      orbiter.update (dt, -100.0f * u::m);
+      if (orbiter.grounded ())
+        break;
+    }
+    MOPPE_CHECK (orbiter.altitude () < 2.0f * u::m);
+    const speed_t landing_vy =
+      std::fabs (velocity_value (orbiter.velocity ())[1]) * u::m / u::s;
+    MOPPE_CHECK (landing_vy < 6.0f * u::m / u::s);
+
+    // 2) Runway drag chute brakes fast touchdown speed much faster than
+    // rolling cleanly with no chute.
+    const auto rollout_speed = [&] (proportion_t chute) {
+      mov::Helicopter s (earth, mov::FlightProfile::nasa_shuttle);
+      s.place_in_flight (position (Vec3 (400.0f, 10.2f, 400.0f)),
+                         unit_direction (Vec3 (0.0f, 0.0f, 1.0f)),
+                         velocity (Vec3 (0.0f, 0.0f, 48.0f)));
+      s.set_parachute (chute);
+      for (int i = 0; i < 120; ++i)
+        s.update (dt, -100.0f * u::m);
+      return length (velocity_value (s.velocity ())) * u::m / u::s;
+    };
+    const speed_t no_chute = rollout_speed (0.0f * proportion[one]);
+    const speed_t with_chute = rollout_speed (1.0f * proportion[one]);
+    MOPPE_CHECK (with_chute < no_chute * 0.55f);
+  }
 }

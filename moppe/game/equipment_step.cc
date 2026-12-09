@@ -799,12 +799,61 @@ namespace moppe::game {
               proportion[one];
       approach (equip.throttle, target_throttle, 5.2f / u::s, dt);
 
-      // Automatic tricycle landing gear: extended when parked or within 26 m
-      // AGL, retracted cleanly flush inside the HRSI belly in flight.
+      // Automatic tricycle landing gear: extended when parked, under landing
+      // parachute, or within 26 m AGL; retracted cleanly in flight.
       const proportion_t target_gear =
-        ((!flying || orbiter.grounded () || alt < 26.0f * u::m) ? 1.0f : 0.0f) *
+        ((!flying || orbiter.grounded () || equip.chute_deployed ||
+          alt < 26.0f * u::m)
+           ? 1.0f
+           : 0.0f) *
         proportion[one];
       approach (equip.gear_down, target_gear, 2.4f / u::s, dt);
+
+      // NASA Space Shuttle landing & runway drag parachute (Earth atmosphere
+      // only: vacuum on the Moon has no air to inflate a chute).
+      if (state.m_on_moon) {
+        equip.chute_deployed = false;
+        equip.chute_open = 0.0f * proportion[one];
+        equip.chute_trail = 0.0f * proportion[one];
+        equip.chute_stopped_time = 0.0f * u::s;
+      } else {
+        // Auto-deploy runway drag chute when braking hard after fast touchdown.
+        if (flying && orbiter.grounded () &&
+            state.m_controls.go < -0.15f * control_signal[one] &&
+            fwd_speed > 16.0f * u::m / u::s && !equip.chute_deployed) {
+          equip.chute_deployed = true;
+          equip.chute_trail = 1.0f * proportion[one];
+          equip.chute_stopped_time = 0.0f * u::s;
+        }
+        // Cut/jettison the parachute automatically on full RS-25 go-around
+        // burn or deliberate climb-out from the ground.
+        if (equip.chute_deployed &&
+            (burning || (climb_demand > 0.25f * proportion[one] &&
+                         (orbiter.grounded () || alt < 10.0f * u::m)))) {
+          equip.chute_deployed = false;
+          equip.chute_stopped_time = 0.0f * u::s;
+        }
+        // Stow automatically once the orbiter has rolled cleanly to a stop.
+        if (equip.chute_deployed &&
+            (orbiter.grounded () || alt < 1.2f * u::m) &&
+            speed < 1.8f * u::m / u::s) {
+          equip.chute_stopped_time += dt;
+          if (equip.chute_stopped_time >= 1.4f * u::s) {
+            equip.chute_deployed = false;
+            equip.chute_stopped_time = 0.0f * u::s;
+          }
+        } else {
+          equip.chute_stopped_time = 0.0f * u::s;
+        }
+        const proportion_t target_open =
+          (equip.chute_deployed ? 1.0f : 0.0f) * proportion[one];
+        approach (equip.chute_open, target_open, 2.8f / u::s, dt);
+        const proportion_t target_trail =
+          ((orbiter.grounded () || alt <= 2.4f * u::m) ? 1.0f : 0.0f) *
+          proportion[one];
+        approach (equip.chute_trail, target_trail, 3.2f / u::s, dt);
+      }
+      session.nasa_shuttle ().set_parachute (equip.chute_open);
 
       // Clam-shell payload bay doors (toggled with R).
       const proportion_t target_bay =

@@ -367,6 +367,7 @@ namespace moppe::mov {
         kept.parked ? let_go : clamp_control (kept.lift);
       const proportion_t burn =
         kept.parked ? none : clamp_proportion (kept.boost);
+      const proportion_t chute = clamp_proportion (kept.parachute);
       const proportion_t authority = quantity_cast<proportion> (spool * spool);
 
       const direction_t ahead = unit_direction (
@@ -383,7 +384,9 @@ namespace moppe::mov {
 
       const bool sitting = height < 1.25f * u::m && lift <= nudge &&
                            abs (drive) < nudge && abs (turn) < nudge &&
-                           burn < 0.05f * proportion[one];
+                           burn < 0.05f * proportion[one] &&
+                           (chute < 0.05f * proportion[one] ||
+                            speed < 1.2f * u::m / u::s);
       const newtons_t weight =
         sr::mass * standard_gravity * gravity_scale.numerical_value_in (one);
       force_t thrust_force = force (Vec3 ());
@@ -394,6 +397,78 @@ namespace moppe::mov {
         thrust_force = quantity_cast<isq::force> (
           local_up *
           newtons_t (quantity_cast<isq::force> (0.12f * weight * authority)));
+      } else if (chute > 0.05f * proportion[one] &&
+                 burn < 0.05f * proportion[one]) {
+        // Under NASA landing parachute / runway drag chute: gentle terminal
+        // parachute descent while airborne (with soft flare near touchdown),
+        // transitioning to strong runway drag-chute braking on rollout.
+        const proportion_t c_w = chute;
+        const speed_t climbing = velocity_value (v)[1] * u::m / u::s;
+        if (height > 1.25f * u::m) {
+          const proportion_t flare_k =
+            std::clamp ((14.0f - meters_value (height)) / 12.0f, 0.0f, 1.0f) *
+            proportion[one];
+          const speed_t base_sink =
+            (-4.8f + 2.8f * flare_k.numerical_value_in (one)) * u::m / u::s;
+          const speed_t sink =
+            lift < -nudge ? base_sink - 2.0f * u::m / u::s : base_sink;
+          const metres_per_second_squared_t rise = std::clamp (
+            metres_per_second_squared_t (
+              (2.8f / u::s) * (sink - climbing) * c_w.numerical_value_in (one)),
+            -14.0f * u::m / pow<2> (u::s),
+            24.0f * u::m / pow<2> (u::s));
+          const speed_t drift_target =
+            drive > let_go
+              ? speed_t (quantity_cast<isq::speed> (drive * (14.0f * u::m / u::s)))
+              : speed_t (quantity_cast<isq::speed> (drive * (6.0f * u::m / u::s)));
+          acceleration_t push = quantity_cast<isq::acceleration> (
+            (quantity_cast<isq::velocity> (ahead * drift_target) - across) *
+            (1.15f * c_w.numerical_value_in (one) / u::s));
+          const metres_per_second_squared_t max_push =
+            18.0f * u::m / pow<2> (u::s);
+          if (magnitude_of (push) > max_push)
+            push = quantity_cast<isq::acceleration> (way_of (push) * max_push);
+          thrust_force = force (
+            force_value (quantity_cast<isq::force> (push * sr::mass)) +
+            Vec3 (0.0f, newtons_value (weight + sr::mass * rise), 0.0f));
+        } else {
+          // Runway rollout drag chute: strong aerodynamic deceleration back
+          // along the velocity vector until the orbiter rolls to a stop.
+          const force_t chute_brake = quantity_cast<isq::force> (
+            across * (-1.35f * c_w.numerical_value_in (one) / u::s) * sr::mass);
+          thrust_force = chute_brake;
+        }
+
+        const radians_t pitch_rad =
+          (height > 1.25f * u::m ? 0.09f : 0.03f) * u::rad;
+        const radians_t roll_rad =
+          std::clamp (turn.numerical_value_in (one) * 0.16f, -0.22f, 0.22f) *
+          u::rad;
+        const direction_t wanted_fwd = unit_direction (
+          normalized (direction_value (ahead) * libm::cos (pitch_rad) +
+                      Vec3 (0.0f, libm::sin (pitch_rad), 0.0f)));
+        const direction_t pitched_up = unit_direction (
+          normalized (Vec3 (0.0f, libm::cos (pitch_rad), 0.0f) -
+                      direction_value (ahead) * libm::sin (pitch_rad)));
+        const direction_t wanted_up = unit_direction (
+          normalized (direction_value (pitched_up) * libm::cos (roll_rad) -
+                      direction_value (left_level) * libm::sin (roll_rad)));
+        const per_second_t omega = 2.0f * PI * sr::attitude_hertz;
+        const angular_velocity_t spin_about_up =
+          quantity_cast<isq::angular_velocity> (local_up * dot (w, local_up));
+        const angular_velocity_t tilt_rate = w - spin_about_up;
+        const radians_per_second_t yaw_now =
+          quantity_cast<isq::angular_velocity> (dot (w, local_up));
+        const radians_per_second_t yaw_target =
+          quantity_cast<isq::angular_velocity> (-turn * (0.75f * u::rad / u::s));
+        angular =
+          angular_acceleration_t (quantity_cast<isq::angular_acceleration> (
+            (cross (up, wanted_up) + 0.65f * cross (fwd, wanted_fwd)) *
+            (omega * omega) * u::rad)) -
+          angular_acceleration_t (quantity_cast<isq::angular_acceleration> (
+            tilt_rate * (2.0f * sr::attitude_damping * omega))) +
+          angular_acceleration_t (quantity_cast<isq::angular_acceleration> (
+            local_up * (sr::yaw_gain * (yaw_target - yaw_now))));
       } else {
         // Main engine burn ('E') drives powerful rocket ascent and supersonic
         // forward acceleration; Space climbs smoothly even without full burn.
@@ -906,12 +981,24 @@ namespace moppe::mov {
     m_impl->kept.boost = boost;
   }
 
+  void Helicopter::set_parachute (proportion_t deployed) {
+    const proportion_t clamped =
+      std::clamp (deployed, 0.0f * proportion[one], 1.0f * proportion[one]);
+    if (clamped > 0.01f * proportion[one])
+      m_impl->kept.asleep = false;
+    m_impl->kept.parachute = clamped;
+  }
+
   FlightProfile Helicopter::profile () const {
     return m_impl->profile;
   }
 
   proportion_t Helicopter::boost () const {
     return m_impl->kept.boost;
+  }
+
+  proportion_t Helicopter::parachute () const {
+    return m_impl->kept.parachute;
   }
 
   void Helicopter::set_load (const force_t& pull, meters_t hang) {

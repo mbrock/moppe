@@ -676,6 +676,48 @@ namespace moppe {
           logic ().m_look_pitch = -0.04f * inclination[u::rad];
           session ().settle_camera (m_lunar_realm.surface ());
         }
+      } else if (demo_name &&
+                 (std::string_view (demo_name) == "shuttle_chute" ||
+                  std::string_view (demo_name) == "shuttle_drag_chute")) {
+        const bool runway =
+          std::string_view (demo_name) == "shuttle_drag_chute";
+        mov::Helicopter& shuttle = session ().nasa_shuttle ();
+        NasaShuttleEquip& eq = logic ().m_equip.nasa_shuttle;
+        session ().set_mode (Doing::driving (Machine::nasa_shuttle));
+        eq.lights_on = true;
+        eq.gear_down = 1.0f * proportion[one];
+        eq.chute_deployed = true;
+        eq.chute_open = 1.0f * proportion[one];
+        eq.chute_trail = (runway ? 1.0f : 0.0f) * proportion[one];
+        shuttle.set_parachute (1.0f * proportion[one]);
+        if (runway && m_places.base.runway.valid) {
+          const RunwayPlan& rw = m_places.base.runway;
+          const position_t on_rw =
+            rw.start +
+            quantity_cast<isq::position_vector> (along (rw.forward, 55.0f * u::m));
+          shuttle.place (on_rw, rw.forward);
+          shuttle.place_in_flight (
+            at_height (plan (on_rw), y_of (shuttle.position ()) + 0.12f * u::m),
+            rw.forward,
+            velocity (direction_value (rw.forward) * 42.0f));
+          eq.speedbrake = 1.0f * proportion[one];
+          logic ().m_look_yaw = -0.62f * u::rad;
+          logic ().m_look_pitch = -0.04f * inclination[u::rad];
+        } else {
+          const plan_position_t drop = plan (m_spawn_position);
+          const meters_t g =
+            terrain::surface_elevation_value (world_ground ().elevation (drop)) *
+            u::m;
+          const direction_t fwd = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+          shuttle.place_in_flight (
+            at_height (drop, g + 145.0f * u::m),
+            fwd,
+            velocity (Vec3 (0.0f, -4.6f, 11.0f)));
+          logic ().m_look_yaw = -0.45f * u::rad;
+          logic ().m_look_pitch = -0.06f * inclination[u::rad];
+        }
+        logic ().m_cam_mode = CAM_CHASE;
+        session ().settle_camera (surface ());
       }
       // If a demo or walk staged the subject far from spawn (e.g. airfield or
       // LC-39A), prime & upload the fine terrain tiles around the subject so
