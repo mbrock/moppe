@@ -21,6 +21,7 @@
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/terrain/route_graph.hh>
+#include <moppe/terrain/site_earthworks.hh>
 
 #include <array>
 #include <cstddef>
@@ -54,19 +55,40 @@ namespace moppe::game {
 
   struct ConvivialPlacesPlan {
     std::vector<ConvivialProp> props;
-    // Fire ring positions belonging to sheltered Campsites (also merged into
-    // PlacesPlan::hearths so players can light campfires in them).
+    // Fire ring positions belonging to sheltered Campsites and Beach/Harbor
+    // gathering rings (merged into PlacesPlan::hearths so players can light
+    // campfires in them).
     std::vector<position_t> campsite_hearths;
+    // Nested Village, Crossroads, and Harbor cottages/barns (merged into
+    // PlacesPlan::farms so they share textured LODs, walkable rooms, nests,
+    // livestock, and dusk barn lanterns).
+    std::vector<Farm> center_farms;
+    // Waterfront timber jetties for Harbor and Beach centers (merged into
+    // PlacesPlan::stages).
+    std::vector<Jetty> center_jetties;
+    // Plaza and yard clearings for nested centers.
+    std::vector<PlacesPlan::Clearing> center_clearings;
+    // Cut-and-fill grading pads for nested centers and wayside terraces.
+    terrain::SiteEarthworks earthworks;
     plan_extent_t period = plan_extent (0.0f * u::m, 0.0f * u::m);
   };
 
-  // Plans grounded 3D placements for every convivial micro/meso stop in
-  // `graph`, skipping sites submerged in water, on built road treads, or on
-  // overly steep cliffs.
+  // Plans grounded 3D nested centers (Village/Crossroads squares, Harbor &
+  // Beach waterfronts, Waterfall overlooks, Meadow rests) and wayside stops
+  // along `graph`, with cut-and-fill grading pads and anti-overlap checks
+  // against existing places and engineered earthworks.
   [[nodiscard]] ConvivialPlacesPlan
   plan_convivial_places (const terrain::RouteGraph& graph,
                          const PlaceGround& ground,
-                         std::uint32_t seed);
+                         std::uint32_t seed,
+                         const PlacesPlan* existing_places = nullptr,
+                         const terrain::SiteEarthworks* existing_earthworks =
+                           nullptr);
+
+  // Merges nested center farms, waterfront jetties, and clearings into
+  // `places` before rooms, nest boxes, and forest/boulder streaming are built.
+  void append_convivial_centers (const ConvivialPlacesPlan& convivial,
+                                 PlacesPlan& places);
 
   // Registers each convivial prop's clearing radius in `places.clearings`
   // before forest and boulder generation so trees never intersect benches,
@@ -102,6 +124,10 @@ namespace moppe::game {
       return m_colliders;
     }
 
+    const std::vector<mov::SolidBox>& box_colliders () const noexcept {
+      return m_box_colliders;
+    }
+
     std::size_t instance_count () const noexcept {
       return m_instances.size ();
     }
@@ -127,6 +153,7 @@ namespace moppe::game {
     std::array<render::MeshPtr, convivial_prop_kind_count> m_meshes;
     std::vector<Instance> m_instances;
     std::vector<mov::Trunk> m_colliders;
+    std::vector<mov::SolidBox> m_box_colliders;
     plan_extent_t m_period = plan_extent (0.0f * u::m, 0.0f * u::m);
   };
 }

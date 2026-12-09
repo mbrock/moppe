@@ -692,13 +692,23 @@ namespace moppe::game {
       // walk from the trailhead.
       void plan_homesteads (PlacesPlan& plan,
                             const terrain::RoadNetwork& network,
-                            const PlaceGround& g) {
+                            const PlaceGround& g,
+                            const terrain::RouteGraph* routes) {
         std::vector<position_t> others;
         std::optional<position_t> trailhead;
         for (const terrain::RoadPlace& place : network.places) {
           others.push_back (on_ground (g, place.at));
           if (place.kind == terrain::RoadPlace::Kind::Trailhead)
             trailhead = others.back ();
+        }
+        if (routes) {
+          for (const terrain::RoutePlace& place : routes->places) {
+            using K = terrain::PlaceKind;
+            if (place.kind == K::Village || place.kind == K::Crossroads ||
+                place.kind == K::Harbor || place.kind == K::Beach ||
+                place.kind == K::Campsite || place.kind == K::Waterfall)
+              others.push_back (on_ground (g, place.at));
+          }
         }
         for (const Farm& farm : plan.farms)
           for (const Building& b : farm.buildings)
@@ -871,7 +881,8 @@ namespace moppe::game {
 
   PlacesPlan plan_places (const terrain::RoadNetwork& network,
                           const PlaceGround& ground,
-                          std::uint32_t seed) {
+                          std::uint32_t seed,
+                          const terrain::RouteGraph* routes) {
     using namespace places_parts;
     PlacesPlan plan;
     plan.period = ground.period;
@@ -943,7 +954,7 @@ namespace moppe::game {
                   << " at " << position_value (b.at)[0] << ' '
                   << position_value (b.at)[1] << ' ' << position_value (b.at)[2]
                   << '\n';
-    plan_homesteads (plan, network, ground);
+    plan_homesteads (plan, network, ground, routes);
     for (const Farm& farm : plan.farms)
       if (farm.homestead && farm.buildings.size () >= 2)
         std::cerr << "moppe: places: a farmstead at "

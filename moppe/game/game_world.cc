@@ -399,6 +399,8 @@ namespace moppe {
         m_trunk_field.append_boxes (m_places.base_landscape.box_colliders ());
         m_trunk_field.set_tile_trunks (
           WorldPlaces::site_trunks, m_places.convivial_landscape.colliders ());
+        m_trunk_field.append_boxes (
+          m_places.convivial_landscape.box_colliders ());
         m_trunk_field.append_trunks (bus_stop_colliders (m_places.bus));
         return;
       }
@@ -444,14 +446,15 @@ namespace moppe {
                      static_cast<std::uint32_t> (recipe ().seed ().value),
                      m_place_names,
                      m_spawn_position);
-      // Grade engineered structure pads into the terrain surface, fine tile
-      // cache, and CPU physics before terrain upload, forest/boulder streaming,
-      // and vehicle placement so every foundation sits flush on level earth!
-      if (!m_places.base.earthworks.empty ()) {
-        m_generated_world->apply_earthworks (m_places.base.earthworks);
+      // Grade engineered structure and convivial center pads into the terrain
+      // surface, fine tile cache, and CPU physics before terrain upload,
+      // forest/boulder streaming, and vehicle placement so every foundation
+      // sits flush on level earth!
+      if (!m_places.earthworks.empty ()) {
+        m_generated_world->apply_earthworks (m_places.earthworks);
         if (m_fine_terrain)
-          m_fine_terrain->set_earthworks (m_places.base.earthworks);
-        mov::attach_earthworks (surface (), &m_places.base.earthworks);
+          m_fine_terrain->set_earthworks (m_places.earthworks);
+        mov::attach_earthworks (surface (), &m_places.earthworks);
       }
       mov::attach_floors (
         surface (),

@@ -254,6 +254,13 @@ MOPPE_TEST (route_graph_convivial_places_plan_clearings_hearths_and_meshes) {
   landscape.rebuild (renderer, cp, g, pg);
   MOPPE_CHECK (landscape.instance_count () == 6);
   MOPPE_CHECK (!landscape.colliders ().empty ());
+  MOPPE_CHECK (!landscape.box_colliders ().empty ());
+  // Campsite sleeping platform emits a walkable SolidBox floor slab.
+  const bool has_walkable =
+    std::any_of (landscape.box_colliders ().begin (),
+                 landscape.box_colliders ().end (),
+                 [] (const mov::SolidBox& b) { return b.walkable_floor; });
+  MOPPE_CHECK (has_walkable);
 
   // Refinement may arrive after the furniture has been baked. Move its
   // collision roots with the visible mesh and keep the shared mesh handles.
@@ -269,4 +276,73 @@ MOPPE_TEST (route_graph_convivial_places_plan_clearings_hearths_and_meshes) {
   for (std::size_t i = 0; i < roots.size (); ++i)
     MOPPE_CHECK (abs (y_of (landscape.colliders ()[i].root) -
                       y_of (roots[i].root) - 1.5f * u::m) < 0.001f * u::m);
+}
+
+MOPPE_TEST (route_graph_nested_centers_grade_terraces_and_compose_places) {
+  RouteGraph g;
+  g.period = plan_extent (640.0f * u::m, 640.0f * u::m);
+  const auto add = [&] (PlaceKind kind, meters_t x, meters_t z) {
+    RoutePlace p;
+    p.kind = kind;
+    p.scale = default_place_scale (kind);
+    p.at = plan_position (x, z);
+    p.height = surface_elevation_point (60.0f * u::m);
+    p.facing = plan_unit_direction (Vec2 (1.0f, 0.0f));
+    p.has_facing = true;
+    g.places.push_back (p);
+  };
+  // Village on gentle dry land, Harbor beside a shoreline at x = 320 m,
+  // Waterfall overlook and Meadow rest on separate clear ground.
+  add (PlaceKind::Village, 120.0f * u::m, 140.0f * u::m);
+  add (PlaceKind::Crossroads, 120.0f * u::m, 340.0f * u::m);
+  add (PlaceKind::Harbor, 314.0f * u::m, 140.0f * u::m);
+  add (PlaceKind::Waterfall, 120.0f * u::m, 500.0f * u::m);
+  add (PlaceKind::Meadow, 220.0f * u::m, 500.0f * u::m);
+
+  game::PlaceGround pg;
+  // Gentle slope descending into the sea east of x = 320 m.
+  pg.ground = [] (plan_position_t pt) {
+    const meters_t x = x_of (pt);
+    if (x > 305.0f * u::m) {
+      const meters_t drop = (x - 305.0f * u::m) * 0.22f;
+      return surface_elevation_point (53.5f * u::m - drop);
+    }
+    return surface_elevation_point (58.0f * u::m + 0.03f * (z_of (pt) - 300.0f * u::m));
+  };
+  pg.water = [] (plan_position_t) {
+    return surface_elevation_point (50.0f * u::m);
+  };
+  pg.sea_level = surface_elevation_point (50.0f * u::m);
+  pg.period = g.period;
+
+  const game::ConvivialPlacesPlan cp =
+    game::plan_convivial_places (g, pg, 1234u);
+  // Village + Crossroads + Harbor compose cottages/barns, waterfront jetty,
+  // hearth, fountains, garden, kiosk, benches, and graded earthwork terraces.
+  MOPPE_CHECK (cp.center_farms.size () >= 2);
+  MOPPE_CHECK (cp.center_jetties.size () == 1);
+  MOPPE_CHECK (cp.campsite_hearths.size () == 1);
+  MOPPE_CHECK (cp.earthworks.size () >= 6);
+  MOPPE_CHECK (cp.props.size () >= 7);
+
+  game::PlacesPlan places;
+  game::append_convivial_centers (cp, places);
+  game::append_convivial_clearings (cp, places);
+  game::append_convivial_hearths (cp, places);
+  MOPPE_CHECK (places.farms.size () == cp.center_farms.size ());
+  MOPPE_CHECK (places.stages.size () == 1);
+  MOPPE_CHECK (places.hearths.size () == 1);
+  MOPPE_CHECK (!places.clearings.empty ());
+
+  // Passing an overlapping existing earthwork pad suppresses the Village square.
+  terrain::SiteEarthworks blocker (g.period);
+  blocker.add ({
+    .center = plan_position (120.0f * u::m, 140.0f * u::m),
+    .half_x = 12.0f * u::m,
+    .half_z = 12.0f * u::m,
+    .elevation = surface_elevation_point (58.0f * u::m),
+  });
+  const game::ConvivialPlacesPlan blocked =
+    game::plan_convivial_places (g, pg, 1234u, nullptr, &blocker);
+  MOPPE_CHECK (blocked.center_farms.size () < cp.center_farms.size ());
 }

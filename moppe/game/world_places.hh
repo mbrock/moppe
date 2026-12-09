@@ -104,10 +104,14 @@ namespace moppe::game {
     // The barns' nest boxes (the eggs in them are the logic's m_nests).
     std::vector<Nest> nests;
     PlacesLandscape landscape;
-    // RFC-016 Stage 4 convivial places: oriented view-benches, sheltered
+    // RFC-016 Stage 4–5 convivial places and nested centers: village squares,
+    // harbor/beach waterfronts, waterfall overlooks, view-benches, sheltered
     // campsites, gardens, fountains, trailhead kiosks, and cairns.
     ConvivialPlacesPlan convivial;
     ConvivialPlacesLandscape convivial_landscape;
+    // Unified engineered grading pads from TrailheadBasePlan and
+    // ConvivialPlacesPlan, applied once to terrain and physics.
+    terrain::SiteEarthworks earthworks;
     // The bus round the loop, and its stops and buses as drawn.
     BusLine bus;
     BusView bus_view;

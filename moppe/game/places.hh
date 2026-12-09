@@ -24,6 +24,7 @@
 #include <moppe/render/renderer.hh>
 #include <moppe/terrain/domain.hh>
 #include <moppe/terrain/roads.hh>
+#include <moppe/terrain/route_graph.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <array>
@@ -148,10 +149,13 @@ namespace moppe::game {
   };
 
   // Where everything stands; deterministic for a world. Camps are added
-  // once the trees are known (place_camps).
-  [[nodiscard]] PlacesPlan plan_places (const terrain::RoadNetwork& network,
-                                        const PlaceGround& ground,
-                                        std::uint32_t seed);
+  // once the trees are known (place_camps). When `routes` is supplied,
+  // roadside homesteads yield space to RouteGraph convivial centers.
+  [[nodiscard]] PlacesPlan
+  plan_places (const terrain::RoadNetwork& network,
+               const PlaceGround& ground,
+               std::uint32_t seed,
+               const terrain::RouteGraph* routes = nullptr);
 
   // The floor underfoot at a point inside a standing house or barn, or on
   // a barn's ramp: its height, for what walks there (the animals, the

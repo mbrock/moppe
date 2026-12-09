@@ -38,6 +38,26 @@ namespace moppe::game {
         return level_dir (unit_direction (Vec3 (p.x (), 0.0f, p.z ())));
       }
 
+      plan_direction_t to_plan_dir (const direction_t& d) {
+        const auto& v = direction_value (level_dir (d));
+        return plan_unit_direction (Vec2 (v[0], v[2]));
+      }
+
+      plan_position_t shift_plan (plan_position_t origin,
+                                  const direction_t& dir,
+                                  meters_t dist) {
+        const auto& v = direction_value (level_dir (dir));
+        return origin + plan_displacement (v[0] * dist, v[2] * dist);
+      }
+
+      meters_t torus_flat_dist (plan_position_t a,
+                                plan_position_t b,
+                                plan_extent_t period) {
+        const plan_displacement_t d = terrain::minimum_image (a - b, period);
+        const auto& v = plan_value (d);
+        return cr::hypot (v.x (), v.z ()) * u::m;
+      }
+
       Mat4 prop_frame (const position_t& origin,
                        const direction_t& forward,
                        scale_factor_t scale) {
@@ -182,6 +202,225 @@ namespace moppe::game {
         return {};
       }
 
+      void add_local_box (const Mat4& frame,
+                          meters_t x0,
+                          meters_t y0,
+                          meters_t z0,
+                          meters_t x1,
+                          meters_t y1,
+                          meters_t z1,
+                          bool walkable_floor,
+                          std::vector<mov::SolidBox>& out) {
+        const meters_t hx = 0.5f * abs (x1 - x0);
+        const meters_t hy = 0.5f * abs (y1 - y0);
+        const meters_t hz = 0.5f * abs (z1 - z0);
+        if (hx <= 1e-3f * u::m || hy <= 1e-3f * u::m || hz <= 1e-3f * u::m)
+          return;
+        const displacement_t mid =
+          displacement (0.5f * (x0 + x1), 0.5f * (y0 + y1), 0.5f * (z0 + z1));
+        const direction_t ax =
+          unit_direction (normalized (frame.transform_vector (Vec3 (1, 0, 0))));
+        const direction_t ay =
+          unit_direction (normalized (frame.transform_vector (Vec3 (0, 1, 0))));
+        const direction_t az =
+          unit_direction (normalized (frame.transform_vector (Vec3 (0, 0, 1))));
+        out.push_back ({
+          .center = position (frame.transform_point (displacement_value (mid))),
+          .x_axis = ax,
+          .y_axis = ay,
+          .z_axis = az,
+          .half_extents = spatial_extent_in_metres (
+            Vec3 (meters_value (hx), meters_value (hy), meters_value (hz))),
+          .walkable_floor = walkable_floor,
+        });
+      }
+
+      void add_prop_box_colliders (const ConvivialProp& prop,
+                                   const Mat4& frame,
+                                   meters_t seat_lift,
+                                   std::vector<mov::SolidBox>& out) {
+        switch (prop.kind) {
+        case ConvivialPropKind::ViewBench:
+          add_local_box (frame,
+                         -0.98f * u::m,
+                         0.0f * u::m,
+                         -0.24f * u::m,
+                         0.98f * u::m,
+                         0.48f * u::m,
+                         0.24f * u::m,
+                         false,
+                         out);
+          add_local_box (frame,
+                         -0.98f * u::m,
+                         0.46f * u::m,
+                         -0.34f * u::m,
+                         0.98f * u::m,
+                         0.92f * u::m,
+                         -0.18f * u::m,
+                         false,
+                         out);
+          break;
+        case ConvivialPropKind::Campsite: {
+          // Walkable elevated timber sleeping deck inside the vindskydd.
+          add_local_box (frame,
+                         -1.66f * u::m,
+                         0.16f * u::m,
+                         -3.68f * u::m,
+                         1.66f * u::m,
+                         0.30f * u::m,
+                         -1.44f * u::m,
+                         true,
+                         out);
+          // Timber back wall & side windbreak baffles.
+          add_local_box (frame,
+                         -1.66f * u::m,
+                         0.26f * u::m,
+                         -3.68f * u::m,
+                         1.66f * u::m,
+                         1.68f * u::m,
+                         -3.52f * u::m,
+                         false,
+                         out);
+          add_local_box (frame,
+                         -1.62f * u::m,
+                         0.26f * u::m,
+                         -3.66f * u::m,
+                         -1.46f * u::m,
+                         1.58f * u::m,
+                         -1.56f * u::m,
+                         false,
+                         out);
+          add_local_box (frame,
+                         1.46f * u::m,
+                         0.26f * u::m,
+                         -3.66f * u::m,
+                         1.62f * u::m,
+                         1.58f * u::m,
+                         -1.56f * u::m,
+                         false,
+                         out);
+          // Pitched cedar-shake roof slab (pitch = 0.29 rise/run along +Z).
+          const direction_t ax = unit_direction (
+            normalized (frame.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
+          const direction_t roof_z = unit_direction (
+            normalized (frame.transform_vector (Vec3 (0.0f, 0.29f, 1.0f))));
+          const direction_t roof_y = unit_direction (
+            normalized (frame.transform_vector (Vec3 (0.0f, 1.0f, -0.29f))));
+          out.push_back ({
+            .center = position (frame.transform_point (Vec3 (0.0f, 1.98f, -2.55f))),
+            .x_axis = ax,
+            .y_axis = roof_y,
+            .z_axis = roof_z,
+            .half_extents =
+              spatial_extent_in_metres (Vec3 (1.92f, 0.12f, 1.58f)),
+            .walkable_floor = false,
+          });
+          // Fireside log bench on +Z side of the hearth.
+          add_local_box (frame,
+                         -0.96f * u::m,
+                         seat_lift,
+                         1.54f * u::m,
+                         0.96f * u::m,
+                         seat_lift + 0.48f * u::m,
+                         1.96f * u::m,
+                         false,
+                         out);
+          break;
+        }
+        case ConvivialPropKind::Fountain:
+          add_local_box (frame,
+                         -1.36f * u::m,
+                         0.0f * u::m,
+                         -1.36f * u::m,
+                         1.36f * u::m,
+                         0.68f * u::m,
+                         1.36f * u::m,
+                         false,
+                         out);
+          add_local_box (frame,
+                         -0.36f * u::m,
+                         0.66f * u::m,
+                         -0.36f * u::m,
+                         0.36f * u::m,
+                         1.52f * u::m,
+                         0.36f * u::m,
+                         false,
+                         out);
+          break;
+        case ConvivialPropKind::Garden:
+          // Back rail, side rails, and front wings leaving the +Z gate open.
+          add_local_box (frame,
+                         -3.68f * u::m,
+                         0.0f * u::m,
+                         -3.70f * u::m,
+                         3.68f * u::m,
+                         1.05f * u::m,
+                         -3.50f * u::m,
+                         false,
+                         out);
+          add_local_box (frame,
+                         -3.70f * u::m,
+                         0.0f * u::m,
+                         -3.68f * u::m,
+                         -3.50f * u::m,
+                         1.05f * u::m,
+                         3.68f * u::m,
+                         false,
+                         out);
+          add_local_box (frame,
+                         3.50f * u::m,
+                         0.0f * u::m,
+                         -3.68f * u::m,
+                         3.70f * u::m,
+                         1.05f * u::m,
+                         3.68f * u::m,
+                         false,
+                         out);
+          add_local_box (frame,
+                         -3.68f * u::m,
+                         0.0f * u::m,
+                         3.50f * u::m,
+                         -1.15f * u::m,
+                         1.05f * u::m,
+                         3.70f * u::m,
+                         false,
+                         out);
+          add_local_box (frame,
+                         1.15f * u::m,
+                         0.0f * u::m,
+                         3.50f * u::m,
+                         3.68f * u::m,
+                         1.05f * u::m,
+                         3.70f * u::m,
+                         false,
+                         out);
+          break;
+        case ConvivialPropKind::Trailhead:
+          add_local_box (frame,
+                         -1.06f * u::m,
+                         0.0f * u::m,
+                         -0.14f * u::m,
+                         1.06f * u::m,
+                         2.10f * u::m,
+                         0.14f * u::m,
+                         false,
+                         out);
+          add_local_box (frame,
+                         -1.28f * u::m,
+                         2.10f * u::m,
+                         -0.52f * u::m,
+                         1.28f * u::m,
+                         2.52f * u::m,
+                         0.52f * u::m,
+                         false,
+                         out);
+          break;
+        case ConvivialPropKind::Cairn:
+        case ConvivialPropKind::Count:
+          break;
+        }
+      }
+
       void add_prop_colliders (const ConvivialProp& prop,
                                const Mat4& frame,
                                meters_t seat_lift,
@@ -272,25 +511,596 @@ namespace moppe::game {
         }
         return quantity_cast<isq::height> (hi - lo) <= max_relief;
       }
+
+      struct ClaimedZone {
+        plan_position_t center {};
+        meters_t radius {};
+      };
+
+      bool clear_of_existing (plan_position_t at,
+                              meters_t radius,
+                              plan_extent_t period,
+                              const PlacesPlan* existing_places,
+                              const terrain::SiteEarthworks* existing_earthworks,
+                              std::span<const ClaimedZone> claimed) {
+        for (const ClaimedZone& z : claimed) {
+          const meters_t gap = radius + z.radius;
+          if (torus_flat_dist (at, z.center, period) < gap)
+            return false;
+        }
+        if (existing_places) {
+          for (const PlacesPlan::Clearing& c : existing_places->clearings) {
+            if (torus_flat_dist (at, plan (c.centre), period) <
+                radius + c.radius + 2.0f * u::m)
+              return false;
+          }
+          for (const Farm& f : existing_places->farms)
+            for (const Building& b : f.buildings)
+              if (torus_flat_dist (at, plan (b.at), period) <
+                  radius + 11.0f * u::m)
+                return false;
+        }
+        if (existing_earthworks) {
+          for (const terrain::GradingPad& pad : existing_earthworks->pads ()) {
+            const meters_t pr =
+              std::max (pad.half_x, pad.half_z) + pad.min_batter;
+            if (torus_flat_dist (at, pad.center, period) <
+                radius + pr + 2.0f * u::m)
+              return false;
+          }
+        }
+        return true;
+      }
+
+      meters_t road_batter_cap (const PlaceGround& ground,
+                                plan_position_t at,
+                                meters_t pad_extent,
+                                meters_t desired_max) {
+        if (!ground.roads)
+          return desired_max;
+        const terrain::RoadSample rs = ground.roads->nearest (at);
+        if (!rs.found || rs.kind != terrain::Road::Kind::Road)
+          return desired_max;
+        const meters_t clearance =
+          abs (rs.across) - (rs.half_width + rs.shoulder + pad_extent);
+        if (clearance <= 1.5f * u::m)
+          return 2.0f * u::m;
+        return std::clamp (clearance, 2.0f * u::m, desired_max);
+      }
+
+      terrain::SurfaceElevation
+      graded_pad_elevation (const PlaceGround& ground,
+                            plan_position_t center,
+                            direction_t forward,
+                            meters_t half_x,
+                            meters_t half_z,
+                            meters_t water_margin) {
+        const terrain::SurfaceElevation water_y = ground.water (center);
+        const terrain::SurfaceElevation min_dry = water_y + water_margin;
+        return terrain::SiteEarthworks::balanced_elevation (
+          ground.ground, center, to_plan_dir (forward), half_x, half_z, min_dry);
+      }
+
+      void add_graded_pad (ConvivialPlacesPlan& plan,
+                           const PlaceGround& ground,
+                           plan_position_t center,
+                           direction_t forward,
+                           meters_t half_x,
+                           meters_t half_z,
+                           meters_t corner_radius,
+                           terrain::SurfaceElevation elevation,
+                           meters_t apron_forward = 0.0f * u::m,
+                           meters_t apron_half_x = 0.0f * u::m) {
+        const meters_t extent = std::max (half_x, half_z);
+        const meters_t max_b =
+          road_batter_cap (ground, center, extent, 9.5f * u::m);
+        const meters_t min_b = std::min (3.2f * u::m, max_b);
+        plan.earthworks.add ({
+          .center = center,
+          .forward = to_plan_dir (forward),
+          .half_x = half_x,
+          .half_z = half_z,
+          .corner_radius = corner_radius,
+          .elevation = elevation,
+          .min_batter = min_b,
+          .max_batter = max_b,
+          .apron_forward = apron_forward,
+          .apron_half_x = apron_half_x,
+        });
+      }
+
+      // Searches around `anchor` for a calm shoreline spot where a timber
+      // jetty can project cleanly from dry earth into swimmable/boatable water.
+      std::optional<Jetty> plan_waterfront_jetty (const PlaceGround& ground,
+                                                  plan_position_t anchor,
+                                                  meters_t half_width) {
+        if (!ground.ground || !ground.water)
+          return std::nullopt;
+        for (meters_t r = 4.0f * u::m; r <= 56.0f * u::m; r += 4.0f * u::m) {
+          for (int k = 0; k < 24; ++k) {
+            const radians_t ang =
+              (2.0f * std::numbers::pi_v<float> * static_cast<float> (k) /
+               24.0f) *
+              u::rad;
+            const plan_position_t shore =
+              anchor + plan_displacement (cr::cos (radians_value (ang)) * r,
+                                          cr::sin (radians_value (ang)) * r);
+            const terrain::SurfaceElevation gh = ground.ground (shore);
+            const terrain::SurfaceElevation wh = ground.water (shore);
+            if (gh < wh + 0.12f * u::m || gh > wh + 1.15f * u::m)
+              continue;
+            // Find the seaward direction with calm water reaching depth.
+            for (int d = 0; d < 12; ++d) {
+              const radians_t bang =
+                (2.0f * std::numbers::pi_v<float> * static_cast<float> (d) /
+                 12.0f) *
+                u::rad;
+              const direction_t out = unit_direction (Vec3 (
+                cr::cos (radians_value (bang)), 0.0f, cr::sin (radians_value (bang))));
+              const plan_position_t back = shift_plan (shore, out, -3.5f * u::m);
+              if (ground.ground (back) < ground.water (back) + 0.25f * u::m)
+                continue;
+              meters_t best_len = 0.0f * u::m;
+              terrain::SurfaceElevation water_level = wh;
+              bool calm = true;
+              for (meters_t step = 3.0f * u::m; step <= 11.0f * u::m;
+                   step += 1.5f * u::m) {
+                const plan_position_t pt = shift_plan (shore, out, step);
+                const terrain::SurfaceElevation pg = ground.ground (pt);
+                const terrain::SurfaceElevation pw = ground.water (pt);
+                if (ground.current) {
+                  const auto vel = ground.current (pt);
+                  const auto sp =
+                    cr::hypot (vel.numerical_value_in (u::m / u::s)[0],
+                               vel.numerical_value_in (u::m / u::s)[2]) *
+                    (u::m / u::s);
+                  if (sp > 0.15f * (u::m / u::s)) {
+                    calm = false;
+                    break;
+                  }
+                }
+                if (pw - pg >= 0.72f * u::m) {
+                  best_len = step;
+                  water_level = pw;
+                  break;
+                }
+              }
+              if (!calm || best_len < 4.5f * u::m)
+                continue;
+              // Anchor the jetty root firmly on dry land behind the waterline
+              // and extend its length to reach the same deep-water berth.
+              const plan_position_t dry_root =
+                shift_plan (shore, out, -2.5f * u::m);
+              const terrain::SurfaceElevation root_g = ground.ground (dry_root);
+              const terrain::SurfaceElevation deck =
+                std::max (water_level + 0.48f * u::m, root_g + 0.04f * u::m);
+              return Jetty {
+                .root = at_height (
+                  dry_root, terrain::surface_elevation_value (deck) * u::m),
+                .out = out,
+                .length = best_len + 2.5f * u::m,
+                .deck = deck,
+                .half_width = half_width,
+                .decay = 0.0f * proportion[one],
+              };
+            }
+          }
+        }
+        return std::nullopt;
+      }
     } // namespace cp
   } // namespace
 
-  ConvivialPlacesPlan plan_convivial_places (const terrain::RouteGraph& graph,
-                                             const PlaceGround& ground,
-                                             std::uint32_t seed) {
+  ConvivialPlacesPlan
+  plan_convivial_places (const terrain::RouteGraph& graph,
+                         const PlaceGround& ground,
+                         std::uint32_t seed,
+                         const PlacesPlan* existing_places,
+                         const terrain::SiteEarthworks* existing_earthworks) {
     using namespace cp;
     ConvivialPlacesPlan plan;
     plan.period = ground.period;
+    plan.earthworks.set_period (ground.period);
     if (graph.places.empty () || !ground.ground || !ground.water)
       return plan;
 
     std::array<std::size_t, convivial_prop_kind_count> counts {};
+    std::size_t village_squares = 0;
+    std::size_t crossroads_squares = 0;
+    std::size_t waterfronts = 0;
+    std::size_t waterfall_overlooks = 0;
+    std::size_t meadow_rests = 0;
+    std::vector<ClaimedZone> claimed;
+
+    const auto deterministic_dir = [&] (std::size_t idx) {
+      const radians_t yaw =
+        (2.0f * std::numbers::pi_v<float> *
+         static_cast<float> (
+           ((seed ^ static_cast<std::uint32_t> (idx * 2654435761u)) >> 8) &
+           1023u) /
+         1024.0f) *
+        u::rad;
+      return unit_direction (
+        Vec3 (cr::cos (radians_value (yaw)), 0.0f, cr::sin (radians_value (yaw))));
+    };
+
+    const auto nudge_off_road = [&] (plan_position_t& at,
+                                     direction_t& fwd,
+                                     meters_t extra_clearance,
+                                     bool face_road) {
+      if (!ground.roads)
+        return;
+      const terrain::RoadSample rs = ground.roads->nearest (at);
+      if (rs.found && rs.kind == terrain::Road::Kind::Road) {
+        const meters_t safe = rs.half_width + rs.shoulder + extra_clearance;
+        if (abs (rs.across) < safe) {
+          const direction_t road_dir = from_plan (rs.direction);
+          const direction_t side = left_of (road_dir);
+          const auto sign = rs.across >= 0.0f * u::m ? 1.0f : -1.0f;
+          const meters_t shift = safe - abs (rs.across) + 0.5f * u::m;
+          at = at + plan_displacement (direction_value (side)[0] * sign * shift,
+                                       direction_value (side)[2] * sign * shift);
+          if (face_road)
+            fwd = unit_direction (-direction_value (side) * sign);
+        } else if (face_road) {
+          const direction_t road_dir = from_plan (rs.direction);
+          const direction_t side = left_of (road_dir);
+          const auto sign = rs.across >= 0.0f * u::m ? 1.0f : -1.0f;
+          fwd = unit_direction (-direction_value (side) * sign);
+        }
+      }
+    };
+
+    // ---- Phase 1: Nested Alexandrian Centers ----
+    // Village & Crossroads squares, Harbor & Beach waterfronts, Waterfall
+    // overlooks, and sunlit Meadow rests compose graded terraces, fountains,
+    // Nordic cottages/barns, jetties, gardens, hearths, and benches into
+    // cohesive stops along the RouteGraph.
+    for (std::size_t i = 0; i < graph.places.size (); ++i) {
+      const terrain::RoutePlace& p = graph.places[i];
+      if (p.kind == terrain::PlaceKind::Village ||
+          p.kind == terrain::PlaceKind::Crossroads) {
+        const bool is_village = p.kind == terrain::PlaceKind::Village;
+        plan_position_t sq = p.at;
+        direction_t fwd =
+          p.has_facing ? from_plan (p.facing) : deterministic_dir (i);
+        const meters_t sq_hx = is_village ? 11.5f * u::m : 8.0f * u::m;
+        const meters_t sq_hz = is_village ? 10.5f * u::m : 7.5f * u::m;
+        nudge_off_road (sq, fwd, sq_hz + 4.0f * u::m, true);
+
+        const meters_t claim_r = is_village ? 23.0f * u::m : 16.5f * u::m;
+        if (!clear_of_existing (
+              sq, claim_r, plan.period, existing_places, existing_earthworks, claimed) ||
+            !site_dry_and_clear (ground, sq, sq_hz, 3.8f * u::m, false))
+          continue;
+
+        const terrain::SurfaceElevation sq_y =
+          graded_pad_elevation (ground, sq, fwd, sq_hx, sq_hz, 0.70f * u::m);
+        add_graded_pad (plan,
+                        ground,
+                        sq,
+                        fwd,
+                        sq_hx,
+                        sq_hz,
+                        is_village ? 3.5f * u::m : 2.5f * u::m,
+                        sq_y,
+                        4.8f * u::m,
+                        4.5f * u::m);
+
+        const direction_t lft = left_of (fwd);
+        const position_t sq_pos =
+          at_height (sq, terrain::surface_elevation_value (sq_y) * u::m);
+
+        // Heart of the square: granite fountain.
+        ConvivialProp ftn;
+        ftn.kind = ConvivialPropKind::Fountain;
+        ftn.at = sq_pos;
+        ftn.forward = fwd;
+        ftn.clearing_radius = is_village ? 13.0f * u::m : 9.5f * u::m;
+        ftn.reach = 420.0f * u::m;
+        plan.props.push_back (ftn);
+        ++counts[static_cast<std::size_t> (ftn.kind)];
+
+        // Inward-facing bench beside the square fountain.
+        const plan_position_t bench_at = shift_plan (sq, lft, 4.4f * u::m);
+        ConvivialProp bench;
+        bench.kind = ConvivialPropKind::ViewBench;
+        bench.at = at_height (bench_at, terrain::surface_elevation_value (sq_y) * u::m);
+        bench.forward = unit_direction (-direction_value (lft));
+        bench.clearing_radius = 3.2f * u::m;
+        bench.reach = 300.0f * u::m;
+        plan.props.push_back (bench);
+        ++counts[static_cast<std::size_t> (bench.kind)];
+
+        // Nested Nordic cottage (and for Villages, a companion barn & garden)
+        // framing the graded square inward.
+        Farm center_farm;
+        center_farm.homestead = true;
+        center_farm.kept = p.abandoned <= 0.0f * age[astronomy::Julian_year];
+        center_farm.ruined =
+          p.abandoned > 120.0f * age[astronomy::Julian_year];
+
+        const plan_position_t house_at =
+          shift_plan (sq, fwd, is_village ? -10.8f * u::m : -8.4f * u::m);
+        if (site_dry_and_clear (ground, house_at, 4.2f * u::m, 3.2f * u::m, false)) {
+          add_graded_pad (
+            plan, ground, house_at, fwd, 5.0f * u::m, 4.2f * u::m, 1.0f * u::m, sq_y);
+          center_farm.buildings.push_back (
+            { Building::Kind::house,
+              at_height (house_at, terrain::surface_elevation_value (sq_y) * u::m),
+              fwd });
+          plan.center_clearings.push_back (
+            { at_height (house_at, terrain::surface_elevation_value (sq_y) * u::m),
+              9.5f * u::m });
+        }
+
+        if (is_village) {
+          // Companion Nordic timber barn on the right flank facing inward.
+          const plan_position_t barn_at =
+            shift_plan (shift_plan (sq, lft, -13.0f * u::m), fwd, -2.5f * u::m);
+          const direction_t barn_fwd = lft;
+          if (site_dry_and_clear (ground, barn_at, 5.2f * u::m, 3.4f * u::m, false)) {
+            const terrain::SurfaceElevation barn_y = graded_pad_elevation (
+              ground, barn_at, barn_fwd, 6.8f * u::m, 5.0f * u::m, 0.70f * u::m);
+            add_graded_pad (plan,
+                            ground,
+                            barn_at,
+                            barn_fwd,
+                            6.8f * u::m,
+                            5.0f * u::m,
+                            1.2f * u::m,
+                            barn_y);
+            center_farm.buildings.push_back (
+              { Building::Kind::barn,
+                at_height (barn_at, terrain::surface_elevation_value (barn_y) * u::m),
+                barn_fwd });
+            plan.center_clearings.push_back (
+              { at_height (barn_at, terrain::surface_elevation_value (barn_y) * u::m),
+                11.5f * u::m });
+          }
+
+          // Enclosed herb & flower garden on the opposite flank facing the square.
+          const plan_position_t garden_at =
+            shift_plan (shift_plan (sq, lft, 11.8f * u::m), fwd, -2.0f * u::m);
+          const direction_t garden_fwd = unit_direction (-direction_value (lft));
+          if (site_dry_and_clear (
+                ground, garden_at, 4.0f * u::m, 2.4f * u::m, false)) {
+            const terrain::SurfaceElevation gy = graded_pad_elevation (
+              ground, garden_at, garden_fwd, 4.8f * u::m, 4.8f * u::m, 0.50f * u::m);
+            add_graded_pad (plan,
+                            ground,
+                            garden_at,
+                            garden_fwd,
+                            4.8f * u::m,
+                            4.8f * u::m,
+                            1.0f * u::m,
+                            gy);
+            ConvivialProp gprop;
+            gprop.kind = ConvivialPropKind::Garden;
+            gprop.at =
+              at_height (garden_at, terrain::surface_elevation_value (gy) * u::m);
+            gprop.forward = garden_fwd;
+            gprop.clearing_radius = 6.8f * u::m;
+            gprop.reach = 400.0f * u::m;
+            plan.props.push_back (gprop);
+            ++counts[static_cast<std::size_t> (gprop.kind)];
+          }
+        } else {
+          // Crossroads: roadside trailhead kiosk with live local route map.
+          const plan_position_t kiosk_at =
+            shift_plan (shift_plan (sq, lft, -5.2f * u::m), fwd, 4.5f * u::m);
+          ConvivialProp kprop;
+          kprop.kind = ConvivialPropKind::Trailhead;
+          kprop.at =
+            at_height (kiosk_at, terrain::surface_elevation_value (sq_y) * u::m);
+          kprop.forward = fwd;
+          kprop.clearing_radius = 4.2f * u::m;
+          kprop.reach = 380.0f * u::m;
+          plan.props.push_back (kprop);
+          ++counts[static_cast<std::size_t> (kprop.kind)];
+        }
+
+        if (!center_farm.buildings.empty ())
+          plan.center_farms.push_back (std::move (center_farm));
+        plan.center_clearings.push_back ({ sq_pos, is_village ? 16.0f * u::m : 11.0f * u::m });
+        claimed.push_back ({ sq, claim_r });
+        if (is_village) {
+          if (village_squares == 0)
+            std::cerr << "moppe: convivial: a village square at "
+                      << position_value (sq_pos)[0] << " "
+                      << position_value (sq_pos)[1] << " "
+                      << position_value (sq_pos)[2] << " facing "
+                      << direction_value (fwd)[0] << " "
+                      << direction_value (fwd)[2] << std::endl;
+          ++village_squares;
+        } else {
+          if (crossroads_squares == 0)
+            std::cerr << "moppe: convivial: a crossroads square at "
+                      << position_value (sq_pos)[0] << " "
+                      << position_value (sq_pos)[1] << " "
+                      << position_value (sq_pos)[2] << " facing "
+                      << direction_value (fwd)[0] << " "
+                      << direction_value (fwd)[2] << std::endl;
+          ++crossroads_squares;
+        }
+      } else if (p.kind == terrain::PlaceKind::Harbor ||
+                 p.kind == terrain::PlaceKind::Beach) {
+        const bool is_harbor = p.kind == terrain::PlaceKind::Harbor;
+        const std::optional<Jetty> jetty = plan_waterfront_jetty (
+          ground, p.at, is_harbor ? 1.05f * u::m : 0.80f * u::m);
+        if (!jetty)
+          continue;
+        const plan_position_t apron_at =
+          shift_plan (moppe::plan (jetty->root), jetty->out, -5.2f * u::m);
+        if (!clear_of_existing (apron_at,
+                                14.0f * u::m,
+                                plan.period,
+                                existing_places,
+                                existing_earthworks,
+                                claimed) ||
+            !site_dry_and_clear (ground, apron_at, 3.8f * u::m, 2.2f * u::m, false))
+          continue;
+
+        const terrain::SurfaceElevation apron_y = graded_pad_elevation (
+          ground, apron_at, jetty->out, 4.6f * u::m, 4.0f * u::m, 0.50f * u::m);
+        add_graded_pad (plan,
+                        ground,
+                        apron_at,
+                        jetty->out,
+                        4.6f * u::m,
+                        4.0f * u::m,
+                        1.4f * u::m,
+                        apron_y);
+        const position_t apron_pos =
+          at_height (apron_at, terrain::surface_elevation_value (apron_y) * u::m);
+        plan.center_jetties.push_back (*jetty);
+        plan.campsite_hearths.push_back (apron_pos);
+        plan.center_clearings.push_back ({ jetty->root, 5.5f * u::m });
+        plan.center_clearings.push_back ({ apron_pos, 7.5f * u::m });
+
+        // Waterfront bench beside the shoreline hearth, facing seaward.
+        const direction_t lft = left_of (jetty->out);
+        const plan_position_t bench_at = shift_plan (apron_at, lft, 2.8f * u::m);
+        ConvivialProp bench;
+        bench.kind = ConvivialPropKind::ViewBench;
+        bench.at =
+          at_height (bench_at, terrain::surface_elevation_value (apron_y) * u::m);
+        bench.forward = jetty->out;
+        bench.clearing_radius = 3.2f * u::m;
+        bench.reach = 320.0f * u::m;
+        plan.props.push_back (bench);
+        ++counts[static_cast<std::size_t> (bench.kind)];
+
+        // Harbors gain a coastal Nordic cottage facing the jetty & water.
+        if (is_harbor) {
+          const plan_position_t boathouse_at =
+            shift_plan (apron_at, jetty->out, -11.5f * u::m);
+          if (site_dry_and_clear (
+                ground, boathouse_at, 4.4f * u::m, 2.8f * u::m, false)) {
+            const terrain::SurfaceElevation bh_y = graded_pad_elevation (
+              ground, boathouse_at, jetty->out, 5.0f * u::m, 4.2f * u::m, 0.65f * u::m);
+            add_graded_pad (plan,
+                            ground,
+                            boathouse_at,
+                            jetty->out,
+                            5.0f * u::m,
+                            4.2f * u::m,
+                            1.0f * u::m,
+                            bh_y);
+            Farm harbor_farm;
+            harbor_farm.homestead = true;
+            harbor_farm.kept =
+              p.abandoned <= 0.0f * age[astronomy::Julian_year];
+            harbor_farm.ruined =
+              p.abandoned > 120.0f * age[astronomy::Julian_year];
+            const position_t bh_pos =
+              at_height (boathouse_at, terrain::surface_elevation_value (bh_y) * u::m);
+            harbor_farm.buildings.push_back (
+              { Building::Kind::house, bh_pos, jetty->out });
+            plan.center_farms.push_back (std::move (harbor_farm));
+            plan.center_clearings.push_back ({ bh_pos, 9.5f * u::m });
+          }
+        }
+        claimed.push_back ({ apron_at, 16.0f * u::m });
+        if (waterfronts == 0)
+          std::cerr << "moppe: convivial: a waterfront jetty at "
+                    << position_value (jetty->root)[0] << " "
+                    << position_value (jetty->root)[1] << " "
+                    << position_value (jetty->root)[2] << " facing "
+                    << direction_value (jetty->out)[0] << " "
+                    << direction_value (jetty->out)[2] << std::endl;
+        ++waterfronts;
+      } else if (p.kind == terrain::PlaceKind::Waterfall) {
+        // Find a dry overlook terrace facing the waterfall cascade.
+        plan_position_t perch = p.at;
+        direction_t look =
+          p.has_facing ? from_plan (p.facing) : deterministic_dir (i);
+        bool found = site_dry_and_clear (ground, perch, 2.4f * u::m, 1.8f * u::m, false);
+        for (meters_t r = 8.0f * u::m; r <= 32.0f * u::m && !found;
+             r += 6.0f * u::m) {
+          for (int k = 0; k < 12; ++k) {
+            const radians_t ang =
+              (2.0f * std::numbers::pi_v<float> * static_cast<float> (k) /
+               12.0f) *
+              u::rad;
+            const plan_position_t cand =
+              p.at + plan_displacement (cr::cos (radians_value (ang)) * r,
+                                        cr::sin (radians_value (ang)) * r);
+            if (!site_dry_and_clear (ground, cand, 2.4f * u::m, 1.8f * u::m, false))
+              continue;
+            perch = cand;
+            const plan_displacement_t to_falls =
+              terrain::minimum_image (p.at - cand, plan.period);
+            look = level_dir (unit_direction (Vec3 (
+              plan_value (to_falls).x (), 0.0f, plan_value (to_falls).z ())));
+            found = true;
+            break;
+          }
+        }
+        if (!found ||
+            !clear_of_existing (perch,
+                                6.0f * u::m,
+                                plan.period,
+                                existing_places,
+                                existing_earthworks,
+                                claimed))
+          continue;
+        const terrain::SurfaceElevation py = graded_pad_elevation (
+          ground, perch, look, 2.6f * u::m, 2.2f * u::m, 0.35f * u::m);
+        add_graded_pad (
+          plan, ground, perch, look, 2.6f * u::m, 2.2f * u::m, 0.8f * u::m, py);
+        ConvivialProp bench;
+        bench.kind = ConvivialPropKind::ViewBench;
+        bench.at = at_height (perch, terrain::surface_elevation_value (py) * u::m);
+        bench.forward = look;
+        bench.clearing_radius = 4.2f * u::m;
+        bench.reach = 340.0f * u::m;
+        plan.props.push_back (bench);
+        ++counts[static_cast<std::size_t> (bench.kind)];
+        claimed.push_back ({ perch, 7.0f * u::m });
+        ++waterfall_overlooks;
+      } else if (p.kind == terrain::PlaceKind::Meadow) {
+        plan_position_t at = p.at;
+        direction_t fwd =
+          p.has_facing ? from_plan (p.facing) : deterministic_dir (i);
+        nudge_off_road (at, fwd, 4.0f * u::m, false);
+        if (!clear_of_existing (at,
+                                6.0f * u::m,
+                                plan.period,
+                                existing_places,
+                                existing_earthworks,
+                                claimed) ||
+            !site_dry_and_clear (ground, at, 2.2f * u::m, 1.3f * u::m, false))
+          continue;
+        const terrain::SurfaceElevation my = graded_pad_elevation (
+          ground, at, fwd, 2.4f * u::m, 2.0f * u::m, 0.35f * u::m);
+        add_graded_pad (
+          plan, ground, at, fwd, 2.4f * u::m, 2.0f * u::m, 0.8f * u::m, my);
+        ConvivialProp bench;
+        bench.kind = ConvivialPropKind::ViewBench;
+        bench.at = at_height (at, terrain::surface_elevation_value (my) * u::m);
+        bench.forward = fwd;
+        bench.clearing_radius = 3.8f * u::m;
+        bench.reach = 280.0f * u::m;
+        plan.props.push_back (bench);
+        ++counts[static_cast<std::size_t> (bench.kind)];
+        claimed.push_back ({ at, 7.0f * u::m });
+        ++meadow_rests;
+      }
+    }
+
+    // ---- Phase 2: Graded Wayside Micro Stops ----
     bool skipped_starter_trailhead = false;
     for (std::size_t i = 0; i < graph.places.size (); ++i) {
       const terrain::RoutePlace& p = graph.places[i];
       ConvivialProp prop;
       meters_t pad = 1.5f * u::m;
       meters_t max_rel = 1.2f * u::m;
+      meters_t grade_hx = 0.0f * u::m;
+      meters_t grade_hz = 0.0f * u::m;
+      meters_t grade_corner = 0.8f * u::m;
+      meters_t apron_fwd = 0.0f * u::m;
+      meters_t apron_hx = 0.0f * u::m;
       bool want = false;
       bool allow_near_road = false;
 
@@ -299,46 +1109,60 @@ namespace moppe::game {
         prop.kind = ConvivialPropKind::ViewBench;
         prop.clearing_radius = 3.6f * u::m;
         prop.reach = 280.0f * u::m;
-        pad = 1.2f * u::m;
-        max_rel = 0.85f * u::m;
+        pad = 1.6f * u::m;
+        max_rel = 1.45f * u::m;
+        grade_hx = 2.4f * u::m;
+        grade_hz = 2.0f * u::m;
         want = true;
         break;
       case terrain::PlaceKind::Campsite:
         prop.kind = ConvivialPropKind::Campsite;
-        prop.clearing_radius = 6.8f * u::m;
+        prop.clearing_radius = 7.2f * u::m;
         prop.reach = 450.0f * u::m;
-        pad = 3.2f * u::m;
-        max_rel = 1.15f * u::m;
+        pad = 3.6f * u::m;
+        max_rel = 1.85f * u::m;
+        grade_hx = 5.2f * u::m;
+        grade_hz = 5.2f * u::m;
+        grade_corner = 1.8f * u::m;
         want = true;
         break;
       case terrain::PlaceKind::Fountain:
         prop.kind = ConvivialPropKind::Fountain;
-        prop.clearing_radius = 4.6f * u::m;
+        prop.clearing_radius = 4.8f * u::m;
         prop.reach = 360.0f * u::m;
-        pad = 2.1f * u::m;
-        max_rel = 0.75f * u::m;
+        pad = 2.4f * u::m;
+        max_rel = 1.40f * u::m;
+        grade_hx = 3.4f * u::m;
+        grade_hz = 0.0f * u::m; // circular granite plaza pad
         want = true;
         break;
       case terrain::PlaceKind::Garden:
         prop.kind = ConvivialPropKind::Garden;
-        prop.clearing_radius = 6.5f * u::m;
+        prop.clearing_radius = 6.8f * u::m;
         prop.reach = 400.0f * u::m;
-        pad = 3.6f * u::m;
-        max_rel = 1.10f * u::m;
+        pad = 3.8f * u::m;
+        max_rel = 1.60f * u::m;
+        grade_hx = 4.8f * u::m;
+        grade_hz = 4.8f * u::m;
+        grade_corner = 1.0f * u::m;
         want = true;
         break;
       case terrain::PlaceKind::Trailhead:
-        // The first Trailhead is the main depot/base station; place kiosks at
+        // The first Trailhead is the main trailhead garage; place kiosks at
         // emergent modal-seam trailheads along roads.
         if (!skipped_starter_trailhead && !p.emergent) {
           skipped_starter_trailhead = true;
           break;
         }
         prop.kind = ConvivialPropKind::Trailhead;
-        prop.clearing_radius = 4.6f * u::m;
+        prop.clearing_radius = 4.8f * u::m;
         prop.reach = 380.0f * u::m;
-        pad = 1.6f * u::m;
-        max_rel = 0.95f * u::m;
+        pad = 2.0f * u::m;
+        max_rel = 1.50f * u::m;
+        grade_hx = 3.4f * u::m;
+        grade_hz = 2.8f * u::m;
+        apron_fwd = 3.2f * u::m;
+        apron_hx = 2.6f * u::m;
         allow_near_road = true;
         want = true;
         break;
@@ -361,51 +1185,53 @@ namespace moppe::game {
         continue;
 
       plan_position_t at = p.at;
-      // Nudge modal-seam Trailhead kiosks off the road carriageway onto the
-      // right verge facing the road.
-      direction_t fwd = p.has_facing ? from_plan (p.facing) : k_north;
-      if (!p.has_facing) {
-        const radians_t yaw =
-          (2.0f * std::numbers::pi_v<float> *
-           static_cast<float> (
-             ((seed ^ static_cast<std::uint32_t> (i * 2654435761u)) >> 8) &
-             1023u) /
-           1024.0f) *
-          u::rad;
-        fwd = unit_direction (Vec3 (
-          cr::cos (radians_value (yaw)), 0.0f, cr::sin (radians_value (yaw))));
-      }
-      if (ground.roads) {
-        const terrain::RoadSample rs = ground.roads->nearest (at);
-        if (rs.found && rs.kind == terrain::Road::Kind::Road) {
-          const meters_t safe = rs.half_width + rs.shoulder + 2.4f * u::m;
-          if (abs (rs.across) < safe) {
-            const direction_t road_dir = from_plan (rs.direction);
-            const direction_t side = left_of (road_dir);
-            const auto sign = rs.across >= 0.0f * u::m ? 1.0f : -1.0f;
-            const meters_t shift = safe - abs (rs.across) + 0.5f * u::m;
-            at =
-              at + plan_displacement (direction_value (side)[0] * sign * shift,
-                                      direction_value (side)[2] * sign * shift);
-            if (prop.kind == ConvivialPropKind::Trailhead)
-              fwd = unit_direction (-direction_value (side) * sign);
-          }
-        }
-      }
+      direction_t fwd =
+        p.has_facing ? from_plan (p.facing) : deterministic_dir (i);
+      const meters_t road_margin =
+        std::max (2.4f * u::m, std::max (grade_hx, grade_hz) + 1.2f * u::m);
+      nudge_off_road (
+        at, fwd, road_margin, prop.kind == ConvivialPropKind::Trailhead);
 
+      const meters_t claim_r =
+        std::max (prop.clearing_radius, std::max (grade_hx, grade_hz) + 1.5f * u::m);
+      if (!clear_of_existing (
+            at, claim_r, plan.period, existing_places, existing_earthworks, claimed))
+        continue;
       if (!site_dry_and_clear (ground, at, pad, max_rel, allow_near_road))
         continue;
 
-      const terrain::SurfaceElevation elev = ground.ground (at);
+      terrain::SurfaceElevation elev = ground.ground (at);
+      if (grade_hx > 0.0f * u::m) {
+        elev = graded_pad_elevation (
+          ground, at, fwd, grade_hx, grade_hz, 0.35f * u::m);
+        add_graded_pad (plan,
+                        ground,
+                        at,
+                        fwd,
+                        grade_hx,
+                        grade_hz,
+                        grade_corner,
+                        elev,
+                        apron_fwd,
+                        apron_hx);
+      }
       prop.at = at_height (at, terrain::surface_elevation_value (elev) * u::m);
       prop.forward = level_dir (fwd);
       if (prop.kind == ConvivialPropKind::Campsite)
         plan.campsite_hearths.push_back (prop.at);
+      claimed.push_back ({ at, claim_r });
       ++counts[static_cast<std::size_t> (prop.kind)];
       plan.props.push_back (prop);
     }
 
-    if (!plan.props.empty ()) {
+    if (!plan.props.empty () || !plan.center_farms.empty () ||
+        !plan.center_jetties.empty ()) {
+      std::cerr
+        << "moppe: convivial centers: " << village_squares
+        << " village squares, " << crossroads_squares << " crossroads, "
+        << waterfronts << " waterfronts, " << waterfall_overlooks
+        << " waterfall overlooks, " << meadow_rests << " meadow rests, "
+        << plan.earthworks.size () << " graded terraces" << std::endl;
       std::cerr
         << "moppe: convivial places: "
         << counts[static_cast<std::size_t> (ConvivialPropKind::ViewBench)]
@@ -459,6 +1285,16 @@ namespace moppe::game {
     return plan;
   }
 
+  void append_convivial_centers (const ConvivialPlacesPlan& convivial,
+                                 PlacesPlan& places) {
+    for (const Farm& farm : convivial.center_farms)
+      places.farms.push_back (farm);
+    for (const Jetty& jetty : convivial.center_jetties)
+      places.stages.push_back (jetty);
+    for (const PlacesPlan::Clearing& c : convivial.center_clearings)
+      places.clearings.push_back (c);
+  }
+
   void append_convivial_clearings (const ConvivialPlacesPlan& convivial,
                                    PlacesPlan& places) {
     for (const ConvivialProp& prop : convivial.props)
@@ -484,6 +1320,7 @@ namespace moppe::game {
     m_garden_meshes.fill ({});
     m_granite.reset ();
     m_colliders.clear ();
+    m_box_colliders.clear ();
     m_period = places.period;
     if (places.props.empty ())
       return;
@@ -579,9 +1416,13 @@ namespace moppe::game {
     }
     if (changed) {
       m_colliders.clear ();
-      for (const auto& inst : m_instances)
-        add_prop_colliders (
-          inst.prop, inst.frame, inst.seat_floor - inst.floor, m_colliders);
+      m_box_colliders.clear ();
+      for (const auto& inst : m_instances) {
+        const meters_t seat_lift = inst.seat_floor - inst.floor;
+        add_prop_colliders (inst.prop, inst.frame, seat_lift, m_colliders);
+        add_prop_box_colliders (
+          inst.prop, inst.frame, seat_lift, m_box_colliders);
+      }
     }
     return changed;
   }

@@ -24,7 +24,8 @@ namespace moppe::game {
     layout = {};
     layout = plan_places (ground.generated.roads (),
                           ground.place_ground (),
-                          static_cast<std::uint32_t> (world_seed) ^ 0x91ace5u);
+                          static_cast<std::uint32_t> (world_seed) ^ 0x91ace5u,
+                          &ground.generated.route_graph ());
     const terrain::WaterView sheet = ground.generated.water_view ();
     base = plan_trailhead_base (
       ground.place_ground (),
@@ -37,11 +38,19 @@ namespace moppe::game {
       },
       &layout);
     append_base_clearings (base, layout);
-    // Convivial places along the multi-tier route graph (RFC-016 Stage 4).
+    // Convivial nested centers and wayside terraces along the route graph.
     convivial = plan_convivial_places (ground.generated.route_graph (),
                                        ground.place_ground (),
-                                       world_seed ^ 0xc0115u);
+                                       world_seed ^ 0xc0115u,
+                                       &layout,
+                                       &base.earthworks);
+    append_convivial_centers (convivial, layout);
     append_convivial_clearings (convivial, layout);
+    earthworks = terrain::SiteEarthworks (ground.period ());
+    for (const terrain::GradingPad& pad : base.earthworks.pads ())
+      earthworks.add (pad);
+    for (const terrain::GradingPad& pad : convivial.earthworks.pads ())
+      earthworks.add (pad);
     // The bus's stops, kept clear of trees and rocks.
     bus = plan_bus_line (ground.generated.roads (),
                          names,
