@@ -186,10 +186,29 @@ namespace moppe::terrain {
     m_snapshot = std::move (snap);
   }
 
+  void FineTerrainCache::set_earthworks (SiteEarthworks earthworks) {
+    std::unique_lock<std::shared_mutex> slock (m_slots_mutex);
+    m_earthworks = earthworks.empty ()
+                     ? nullptr
+                     : std::make_shared<const SiteEarthworks> (
+                         std::move (earthworks));
+    for (Slot& s : m_slots) {
+      s.valid = false;
+      s.gpu_pending = false;
+      s.tx = s.tz = -1;
+      s.heights.reset ();
+    }
+    publish_snapshot_locked ();
+    m_revision.fetch_add (1, std::memory_order_release);
+  }
+
   void FineTerrainCache::install_tile_locked (
     int tx, int tz, std::vector<SurfaceElevation>&& heights) {
     if (!in_window_locked (tx, tz))
       return;
+    if (m_earthworks && !m_earthworks->empty ())
+      m_earthworks->apply_to_tile (
+        m_coarse_domain, tx, tz, tile_coarse, factor, heights);
     Slot& slot = m_slots[static_cast<std::size_t> (slot_index_for (tx, tz))];
     slot.tx = tx;
     slot.tz = tz;

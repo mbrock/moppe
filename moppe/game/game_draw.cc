@@ -545,21 +545,35 @@ namespace moppe {
                          rw.length / 2,
                          false);
       }
-      if (m_places.base.depot.valid) {
-        const auto& depot = m_places.base.depot;
-        clear_bare_rect (depot.centre,
-                         depot.forward,
-                         44.0f * u::m,
-                         17.0f * u::m,
-                         true,
-                         1.0f * u::m,
-                         0.0f * u::m);
+      if (m_places.base.vehicle_garage.valid) {
+        const auto& vg = m_places.base.vehicle_garage;
+        const position_t pad_mid =
+          vg.at + quantity_cast<isq::position_vector> (along (
+                    vg.forward, 0.5f * vehicle_garage_apron_depth));
         clear_bare_rect (
-          depot.launch_pad, depot.forward, 8.5f * u::m, 8.5f * u::m, false);
-        clear_bare_rect (depot.nasa_pad,
-                         depot.forward,
-                         11.4f * u::m,
-                         11.4f * u::m,
+          pad_mid,
+          vg.forward,
+          vehicle_garage_half_width + 1.0f * u::m,
+          vehicle_garage_half_depth + 0.5f * vehicle_garage_apron_depth +
+            1.2f * u::m,
+          true,
+          2.0f * u::m,
+          0.0f * u::m);
+      }
+      if (m_places.base.launch_site.valid) {
+        const auto& ls = m_places.base.launch_site;
+        clear_bare_rect (ls.at,
+                         ls.forward,
+                         ls.half_extent + 0.8f * u::m,
+                         ls.half_extent + 0.8f * u::m,
+                         false);
+      }
+      if (m_places.base.nasa_site.valid) {
+        const auto& ns = m_places.base.nasa_site;
+        clear_bare_rect (ns.at,
+                         ns.forward,
+                         ns.half_extent + 0.8f * u::m,
+                         ns.half_extent + 0.8f * u::m,
                          true,
                          1.8f * u::m,
                          0.0f * u::m);

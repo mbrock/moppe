@@ -64,8 +64,11 @@ namespace moppe {
 
       b3WorldId world = b3_nullWorldId;
       std::vector<Trunk> trunks;
+      std::vector<SolidBox> boxes;
       // Wrapped cell -> indices of static trunks rooted in it.
       std::unordered_map<std::int64_t, std::vector<std::uint32_t>> cells;
+      // Wrapped cell -> indices of static solid boxes rooted in it.
+      std::unordered_map<std::int64_t, std::vector<std::uint32_t>> box_cells;
       // Wrapped cell -> streamed tile buckets rooted in it.
       std::unordered_map<std::int64_t, std::vector<TileCellBucket>> tile_cells;
       // Streamed tile key -> wrapped cell keys touched by that tile.
@@ -124,10 +127,13 @@ namespace moppe {
         const std::int64_t wkey = cell_key (wx, wz);
         const auto found = cells.find (wkey);
         const auto dyn = tile_cells.find (wkey);
+        const auto bfound = box_cells.find (wkey);
         const bool has_static =
           found != cells.end () && !found->second.empty ();
         const bool has_dyn = dyn != tile_cells.end () && !dyn->second.empty ();
-        if (!has_static && !has_dyn)
+        const bool has_boxes =
+          bfound != box_cells.end () && !bfound->second.empty ();
+        if (!has_static && !has_dyn && !has_boxes)
           return;
         // The body sits at the unwrapped copy's offset, so its shapes keep the
         // trunks' canonical coordinates.
@@ -158,6 +164,22 @@ namespace moppe {
           for (const TileCellBucket& bucket : dyn->second)
             for (const Trunk& trunk : bucket.trunks)
               add_capsule (trunk);
+        if (has_boxes) {
+          for (const std::uint32_t index : bfound->second) {
+            const SolidBox& box = boxes[index];
+            const Vec3 he = extent_value (box.half_extents);
+            if (!(he[0] > 0.0f && he[1] > 0.0f && he[2] > 0.0f) ||
+                !finite_b3 (to_b3 (box.center)) || !finite_b3 (to_b3 (he)))
+              continue;
+            const b3Matrix3 basis { to_b3 (box.x_axis),
+                                    to_b3 (box.y_axis),
+                                    to_b3 (box.z_axis) };
+            const b3Quat turn = b3NormalizeQuat (b3MakeQuatFromMatrix (&basis));
+            const b3BoxHull hull = b3MakeTransformedBoxHull (
+              he[0], he[1], he[2], { to_b3 (box.center), turn });
+            b3CreateHullShape (body, &shape_def, &hull.base);
+          }
+        }
         resident.emplace (cell_key (x, z), body);
       }
 
@@ -222,11 +244,13 @@ namespace moppe {
       Impl& m = *m_impl;
       m.clear_resident ();
       m.cells.clear ();
+      m.box_cells.clear ();
       m.tile_cells.clear ();
       m.tile_footprint.clear ();
       m.dynamic_tree_cell.clear ();
       m.dynamic_trunk_count = 0;
       m.trunks = std::move (trunks);
+      m.boxes.clear ();
       const meters_t period_x = plan_value (period).x () * u::m;
       const meters_t period_z = plan_value (period).z () * u::m;
       m.wraps = std::isfinite (meters_value (period_x)) &&
@@ -272,6 +296,25 @@ namespace moppe {
           z = wrap (z, m.cells_z);
         }
         m.cells[cell_key (x, z)].push_back (i);
+      }
+    }
+
+    void TrunkField::append_boxes (std::span<const SolidBox> extra) {
+      if (extra.empty ())
+        return;
+      Impl& m = *m_impl;
+      m.clear_resident ();
+      const auto first = static_cast<std::uint32_t> (m.boxes.size ());
+      m.boxes.insert (m.boxes.end (), extra.begin (), extra.end ());
+      for (std::uint32_t i = first; i < m.boxes.size (); ++i) {
+        const plan_position_t at = plan (m.boxes[i].center);
+        int x = m.cell_index (x_of (at), m.cell_x);
+        int z = m.cell_index (z_of (at), m.cell_z);
+        if (m.wraps) {
+          x = wrap (x, m.cells_x);
+          z = wrap (z, m.cells_z);
+        }
+        m.box_cells[cell_key (x, z)].push_back (i);
       }
     }
 
@@ -387,7 +430,7 @@ namespace moppe {
 
     void TrunkField::focus (const position_t& centre) {
       Impl& m = *m_impl;
-      if (m.trunks.empty () && m.dynamic_trunk_count == 0)
+      if (m.trunks.empty () && m.dynamic_trunk_count == 0 && m.boxes.empty ())
         return;
       const plan_position_t at = plan (centre);
       if (!std::isfinite (meters_value (x_of (at))) ||
@@ -493,6 +536,41 @@ namespace moppe {
                 gathered.push_back (trunk);
               }
             }
+          }
+        }
+      return gathered;
+    }
+
+    std::vector<SolidBox> TrunkField::gather_boxes (const position_t& centre,
+                                                    meters_t reach) const {
+      const Impl& m = *m_impl;
+      std::vector<SolidBox> gathered;
+      if (m.boxes.empty () || reach < 0.0f * u::m ||
+          !std::isfinite (meters_value (reach)))
+        return gathered;
+      const plan_position_t at = plan (centre);
+      if (!std::isfinite (meters_value (x_of (at))) ||
+          !std::isfinite (meters_value (z_of (at))))
+        return gathered;
+      const int x0 = m.cell_index (x_of (at) - reach, m.cell_x);
+      const int x1 = m.cell_index (x_of (at) + reach, m.cell_x);
+      const int z0 = m.cell_index (z_of (at) - reach, m.cell_z);
+      const int z1 = m.cell_index (z_of (at) + reach, m.cell_z);
+      for (int z = z0; z <= z1; ++z)
+        for (int x = x0; x <= x1; ++x) {
+          const int wx = m.wraps ? wrap (x, m.cells_x) : x;
+          const int wz = m.wraps ? wrap (z, m.cells_z) : z;
+          const auto found = m.box_cells.find (cell_key (wx, wz));
+          if (found == m.box_cells.end ())
+            continue;
+          const displacement_t offset =
+            displacement (Vec3 (meters_value ((x - wx) * m.cell_x),
+                                0.0f,
+                                meters_value ((z - wz) * m.cell_z)));
+          for (const std::uint32_t index : found->second) {
+            SolidBox box = m.boxes[index];
+            box.center += quantity_cast<isq::position_vector> (offset);
+            gathered.push_back (box);
           }
         }
       return gathered;

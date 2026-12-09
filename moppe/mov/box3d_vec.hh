@@ -356,6 +356,18 @@ namespace moppe::mov {
     std::function<terrain::SurfaceElevation (plan_position_t)>;
   void attach_ice (const map::SurfaceGeometry& surface, IceHeightFn ice_height);
 
+  // Engineered cut-and-fill grading pads applied to the ground height/normal.
+  // Null detaches.
+  void attach_earthworks (const map::SurfaceGeometry& surface,
+                          const terrain::SiteEarthworks* earthworks);
+
+  // Built drivable/walkable slabs and ramps (garages, helipad, runway, house
+  // floors) that stand proud of the graded terrain. Empty callback detaches.
+  using FloorHeightFn =
+    std::function<std::optional<terrain::SurfaceElevation> (plan_position_t)>;
+  void attach_floors (const map::SurfaceGeometry& surface,
+                      FloorHeightFn floor_height);
+
   // True when `at` stands on a solid frozen alpine lake attached to `surface`.
   bool on_frozen_ice (const map::SurfaceGeometry& surface,
                       const position_t& at);

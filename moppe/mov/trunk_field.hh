@@ -31,6 +31,18 @@ namespace moppe {
       }
     };
 
+    // An oriented solid box collider (walls, lintels, roofs, floor slabs).
+    struct SolidBox {
+      position_t center {};
+      direction_t x_axis = unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
+      direction_t y_axis = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+      direction_t z_axis = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+      spatial_extent_t half_extents {};
+      // True for drivable/walkable floor decks (added to the ground body in
+      // GroundPatch with ground friction); false for walls, piers, and roofs.
+      bool walkable_floor = false;
+    };
+
     // The result of pushing a vertical capsule out of nearby trunks.
     struct TrunkContact {
       bool hit = false;
@@ -72,6 +84,9 @@ namespace moppe {
       // Appends additional obstacles into the existing cell index.
       void append_trunks (std::span<const Trunk> extra);
 
+      // Appends oriented solid box colliders (walls, lintels, roofs, slabs).
+      void append_boxes (std::span<const SolidBox> extra);
+
       // Replaces or installs one streamed tile's trunks (identified by an
       // arbitrary caller tile key) and refreshes any resident Box3D cells.
       void set_tile_trunks (std::uint64_t tile_key,
@@ -99,6 +114,11 @@ namespace moppe {
       // here rather than sharing this field's streamed residency.
       [[nodiscard]] std::vector<Trunk> gather (const position_t& centre,
                                                meters_t reach) const;
+
+      // The solid boxes rooted in the cells within `reach` of `centre`, each
+      // moved to its periodic copy nearest the centre.
+      [[nodiscard]] std::vector<SolidBox>
+      gather_boxes (const position_t& centre, meters_t reach) const;
       // Appends the planes between a capsule (hemisphere centres relative to
       // `origin`) and the resident obstacles it touches, in a canonical
       // order that does not depend on how cells were streamed in.

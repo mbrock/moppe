@@ -976,8 +976,8 @@ namespace moppe::game {
                "! Hit the open ridge or the shore road -- I bet you can set a "
                "new speed record.";
       }
-      return "You're on foot right now! Head back to the trailhead depot (or "
-             "press ` for the garage list) to grab the motorbike, rally car, "
+      return "You're on foot right now! Head to the trailhead garage (or "
+             "press ` for the vehicle list) to grab the motorbike, rally car, "
              "or NASA Space Shuttle.";
     }
 

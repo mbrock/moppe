@@ -1,5 +1,6 @@
-// Renderer-free trailhead base layout planning, corridor scoring,
-// clearing registration, floor elevation, and camera room queries.
+// Renderer-free trailhead homestead & world landmark planning, balanced
+// cut-and-fill earthworks generation, clearing registration, floor elevation,
+// and camera room queries.
 #include <moppe/game/trailhead_base.hh>
 
 #include <moppe/game/model_mesh.hh>
@@ -16,13 +17,16 @@ namespace moppe::game {
       constexpr proportion_t p1 = 1.0f * proportion[one];
       constexpr meters_t m0 = 0.0f * u::m;
       const direction_t world_up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
-      const direction_t axis_x = unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
-      const direction_t axis_z = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
 
       direction_t level_dir (const Vec3& v) {
         return unit_direction (length2 (Vec3 (v[0], 0.0f, v[2])) > 1e-8f
                                  ? normalized (Vec3 (v[0], 0.0f, v[2]))
                                  : Vec3 (0.0f, 0.0f, 1.0f));
+      }
+
+      plan_direction_t plan_dir (const direction_t& d) {
+        const Vec3& v = direction_value (level_dir (direction_value (d)));
+        return plan_unit_direction (Vec2 (v[0], v[2]));
       }
 
       direction_t left_of (const direction_t& fwd) {
@@ -39,41 +43,59 @@ namespace moppe::game {
         return shift (at, along (dir, d));
       }
 
-      meters_t flat_dist (const position_t& a, const position_t& b) {
-        const plan_displacement_t d = plan (a) - plan (b);
-        return hypot (x_of (d), z_of (d));
+      meters_t flat_dist (const position_t& a,
+                          const position_t& b,
+                          const plan_extent_t& period) {
+        return length (terrain::torus_offset (plan (a), plan (b), period));
       }
 
       meters_t point_to_segment_dist (const position_t& p,
                                       const position_t& a,
-                                      const position_t& b) {
+                                      const position_t& b,
+                                      const plan_extent_t& period) {
+        const position_t near_p = terrain::nearest_image (p, a, period);
         const plan_displacement_t ab = plan (b) - plan (a);
-        const plan_displacement_t ap = plan (p) - plan (a);
+        const plan_displacement_t ap = plan (near_p) - plan (a);
         const square_meters_t ab2 = dot (ab, ab);
         if (ab2 < 1e-6f * u::m * u::m)
-          return flat_dist (p, a);
+          return flat_dist (p, a, period);
         const proportion_t t =
           std::clamp (proportion_t (dot (ap, ab) / ab2), p0, p1);
         const plan_displacement_t proj = ap - ab * t.numerical_value_in (one);
         return length (proj);
       }
 
+      bool dry_at_point (const PlaceGround& g,
+                         const terrain::ElevationField& water_sheet,
+                         const position_t& p,
+                         meters_t margin) {
+        const plan_position_t pp = plan (p);
+        const terrain::SurfaceElevation h = g.ground (pp);
+        if (g.water (pp) - h > -margin)
+          return false;
+        // WaterSheets stores terrain height where dry, so water stands there
+        // only when the sheet rises above ground.
+        if (water_sheet && water_sheet (pp) > h + 0.01f * u::m)
+          return false;
+        return true;
+      }
+
       bool dry_footprint (const PlaceGround& g,
+                          const terrain::ElevationField& water_sheet,
                           const position_t& centre,
                           meters_t radius,
                           meters_t margin) {
-        const auto dry_at = [&] (const position_t& p) {
-          const plan_position_t pp = plan (p);
-          return g.water (pp) - g.ground (pp) < -margin;
-        };
-        if (!dry_at (centre))
+        if (!dry_at_point (g, water_sheet, centre, margin))
           return false;
-        for (int i = 0; i < 8; ++i) {
-          const radians_t a = tau * (static_cast<float> (i) / 8.0f);
-          const direction_t dir =
-            unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-          if (!dry_at (ahead (centre, dir, radius)))
-            return false;
+        for (int ring = 1; ring <= 2; ++ring) {
+          const meters_t r = radius * (static_cast<float> (ring) * 0.5f);
+          for (int i = 0; i < 8; ++i) {
+            const radians_t a = tau * (static_cast<float> (i) / 8.0f);
+            const direction_t dir =
+              unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
+            if (!dry_at_point (g, water_sheet, ahead (centre, dir, r), margin))
+              return false;
+          }
         }
         return true;
       }
@@ -106,32 +128,54 @@ namespace moppe::game {
         return quantity_cast<isq::height> (hi - lo);
       }
 
-      bool helipad_clear_of_road (const PlaceGround& ground,
-                                  const position_t& at,
-                                  meters_t radius) {
+      bool clear_of_roads (const PlaceGround& ground,
+                           const position_t& at,
+                           meters_t radius) {
         if (!ground.roads)
           return true;
-        // Eight overlapping probe discs cover the slab, fill and ramp toe.
-        // Querying from inside the footprint keeps even a wide road's
-        // centreline within RoadSurface's finite search distance.
+        const auto hit = [&] (const position_t& probe) {
+          const auto road = ground.roads->nearest (plan (probe));
+          return road.found && road.kind == terrain::Road::Kind::Road &&
+                 abs (road.across) < road.half_width + road.shoulder +
+                                       terrain::RoadSurface::blend +
+                                       radius * 0.6f;
+        };
+        if (hit (at))
+          return false;
         for (int i = 0; i < 8; ++i) {
-          const auto a = tau * i / 8;
-          const auto dir =
+          const radians_t a = tau * (static_cast<float> (i) / 8.0f);
+          const direction_t dir =
             unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-          const auto road =
-            ground.roads->nearest (plan (ahead (at, dir, radius / 2)));
-          if (road.found && road.kind == terrain::Road::Kind::Road &&
-              abs (road.across) < road.half_width + road.shoulder +
-                                    terrain::RoadSurface::blend + radius * .6f)
+          if (hit (ahead (at, dir, radius * 0.5f)))
             return false;
         }
         return true;
       }
 
-      // Evaluates a 55 m straight approach corridor out of the garage. Lower
-      // score is better; returns a huge score if the corridor hits water or
-      // cliffs.
+      bool clear_of_places (const PlacesPlan* places,
+                            const position_t& at,
+                            meters_t margin,
+                            const plan_extent_t& period) {
+        if (!places)
+          return true;
+        if (places->landing &&
+            flat_dist (at, places->landing->jetty.root, period) <
+              margin + 18.0f * u::m)
+          return false;
+        for (const Farm& farm : places->farms)
+          for (const Building& b : farm.buildings)
+            if (flat_dist (at, b.at, period) < margin + 16.0f * u::m)
+              return false;
+        for (const Sanctuary& s : places->sanctuaries)
+          if (flat_dist (at, s.centre, period) <
+              margin + s.wall_radius + 10.0f * u::m)
+            return false;
+        return true;
+      }
+
+      // Evaluates a 55 m straight approach corridor out of the fire garage.
       meters_t corridor_cost (const PlaceGround& g,
+                              const terrain::ElevationField& water_sheet,
                               const position_t& origin,
                               const direction_t& dir) {
         meters_t cost = m0;
@@ -140,7 +184,7 @@ namespace moppe::game {
         for (int s = 1; s <= 11; ++s) {
           const meters_t dist = static_cast<float> (s) * 5.0f * u::m;
           const position_t p = ahead (origin, dir, dist);
-          if (!dry_footprint (g, p, 3.2f * u::m, 0.8f * u::m))
+          if (!dry_footprint (g, water_sheet, p, 3.2f * u::m, 0.8f * u::m))
             return 1e6f * u::m;
           const terrain::SurfaceElevation h = g.ground (plan (p));
           const meters_t step_dy = abs (quantity_cast<isq::height> (h - prev));
@@ -164,70 +208,76 @@ namespace moppe::game {
         return cost;
       }
 
-      meters_t depot_bay_x (std::size_t col) {
-        // Eight six-metre bays, followed by three thirteen-metre bays.
-        return -depot_half_width +
-               (col < 8 ? 3.0f + 6.0f * col : 54.5f + 13.0f * (col - 8)) * u::m;
+      // World span used to scale remote landmark search bands gracefully on
+      // both full 10 km worlds and compact unit-test worlds.
+      meters_t world_span (const plan_extent_t& period) {
+        const meters_t px = x_of (period);
+        const meters_t pz = z_of (period);
+        if (px > 100.0f * u::m && pz > 100.0f * u::m)
+          return std::min (px, pz);
+        return 2000.0f * u::m;
       }
 
-      // Finds an open, gentle, dry pad near the compound avoiding every
-      // existing landmark, drive corridor, runway, and claimed staging pad.
-      std::pair<position_t, direction_t>
-      pick_open_pad (const PlaceGround& ground,
-                     const position_t& spawn,
-                     const position_t& anchor,
-                     const position_t& drive_start,
-                     const position_t& drive_end,
-                     const position_t& runway_start,
-                     const position_t& runway_end,
-                     const std::vector<std::pair<position_t, meters_t>>& avoid,
-                     meters_t foot_radius,
-                     meters_t min_from_spawn,
-                     meters_t max_from_spawn) {
+      // Searches concentric rings around `origin` for a dry, flat, road-free
+      // remote site well clear of `avoid` points.
+      std::optional<position_t>
+      find_remote_pad (const PlaceGround& ground,
+                       const terrain::ElevationField& water_sheet,
+                       const PlacesPlan* places,
+                       const position_t& origin,
+                       meters_t r_min,
+                       meters_t r_max,
+                       meters_t foot_radius,
+                       const std::vector<std::pair<position_t, meters_t>>& avoid,
+                       meters_t preferred_r,
+                       scale_factor_t forest_bias = 0.0f * scale_factor[one]) {
+        const plan_extent_t period = ground.period;
+        const meters_t step = std::max (20.0f * u::m, (r_max - r_min) / 14.0f);
         meters_t best_score = 1e9f * u::m;
-        position_t best_at =
-          terrain::at_elevation (plan (anchor), ground.ground (plan (anchor)));
-        for (int ring = 0; ring <= 6; ++ring) {
-          const meters_t r = static_cast<float> (ring) * 5.0f * u::m;
-          const int steps = ring == 0 ? 1 : 16;
-          for (int k = 0; k < steps; ++k) {
-            const radians_t a = tau * (static_cast<float> (k) / steps);
-            const direction_t off =
+        std::optional<position_t> best;
+        for (meters_t r = r_min; r <= r_max; r += step) {
+          const int spokes = 24;
+          for (int k = 0; k < spokes; ++k) {
+            const radians_t a = tau * (static_cast<float> (k) / spokes);
+            const direction_t dir =
               unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-            const position_t cand_raw = ahead (anchor, off, r);
-            const meters_t from_spawn = flat_dist (cand_raw, spawn);
-            if (from_spawn < min_from_spawn || from_spawn > max_from_spawn)
-              continue;
-            if (point_to_segment_dist (cand_raw, drive_start, drive_end) <
-                13.5f * u::m)
-              continue;
-            if (point_to_segment_dist (cand_raw, runway_start, runway_end) <
-                13.5f * u::m)
-              continue;
-            bool ok = true;
-            for (const auto& [pt, clearance] : avoid) {
-              if (flat_dist (cand_raw, pt) < clearance) {
-                ok = false;
+            const position_t cand_raw = ahead (origin, dir, r);
+            bool clear = true;
+            for (const auto& [pt, min_sep] : avoid) {
+              if (flat_dist (cand_raw, pt, period) < min_sep) {
+                clear = false;
                 break;
               }
             }
-            if (!ok)
+            if (!clear)
+              continue;
+            if (!clear_of_places (places, cand_raw, foot_radius + 8.0f * u::m,
+                                  period))
+              continue;
+            if (!clear_of_roads (ground, cand_raw, foot_radius + 3.0f * u::m))
               continue;
             const position_t cand = terrain::at_elevation (
               plan (cand_raw), ground.ground (plan (cand_raw)));
-            if (!dry_footprint (ground, cand, foot_radius, 0.9f * u::m))
+            if (!dry_footprint (
+                  ground, water_sheet, cand, foot_radius + 2.0f * u::m,
+                  1.2f * u::m))
               continue;
             const meters_t rel = footprint_relief (ground, cand, foot_radius);
-            const meters_t score = rel * 8.0f + from_spawn * 0.12f;
+            meters_t score = rel * 10.0f + abs (r - preferred_r) * 0.015f;
+            if (ground.forest && forest_bias != 0.0f * scale_factor[one]) {
+              const proportion_t cov = ground.forest (plan (cand));
+              score +=
+                (forest_bias.numerical_value_in (one) *
+                 cov.numerical_value_in (one)) *
+                14.0f * u::m;
+            }
             if (score < best_score) {
               best_score = score;
-              best_at = cand;
+              best = cand;
             }
           }
         }
-        const direction_t to_spawn =
-          level_dir (position_value (spawn) - position_value (best_at));
-        return { best_at, left_of (to_spawn) };
+        return best;
       }
     }
   }
@@ -261,17 +311,14 @@ namespace moppe::game {
                                 meters_t margin) {
     using namespace trailhead_plan_parts;
     const auto dist_to = [&] (const position_t& other) {
-      return length (
-        terrain::torus_offset (plan (at), plan (other), base.period));
+      return flat_dist (at, other, base.period);
     };
     const auto seg_dist = [&] (const position_t& a, const position_t& b) {
-      return point_to_segment_dist (
-        terrain::nearest_image (at, a, base.period), a, b);
+      return point_to_segment_dist (at, a, b, base.period);
     };
-    if (base.depot.valid &&
-        (dist_to (base.depot.centre) < 48.0f * u::m + margin ||
-         dist_to (base.depot.launch_pad) < 12.0f * u::m + margin ||
-         dist_to (base.depot.nasa_pad) < 15.0f * u::m + margin))
+    if (base.vehicle_garage.valid &&
+        dist_to (base.vehicle_garage.at) <
+          vehicle_garage_half_width + 4.5f * u::m + margin)
       return false;
     if (base.garage.valid) {
       if (dist_to (base.garage.at) < 9.5f * u::m + margin)
@@ -285,34 +332,25 @@ namespace moppe::game {
         dist_to (base.house.building.at) < 7.5f * u::m + margin)
       return false;
     if (base.helipad.valid &&
-        dist_to (base.helipad.at) < base.helipad.radius + 3.0f * u::m + margin)
+        dist_to (base.helipad.at) < base.helipad.radius + 3.5f * u::m + margin)
       return false;
     if (base.runway.valid) {
       const position_t rw_end =
         ahead (base.runway.start, base.runway.forward, base.runway.length);
       if (seg_dist (base.runway.start, rw_end) <
-          base.runway.half_width + 3.5f * u::m + margin)
+          base.runway.half_width + 4.0f * u::m + margin)
         return false;
     }
+    if (base.launch_site.valid &&
+        dist_to (base.launch_site.at) <
+          base.launch_site.half_extent + 4.0f * u::m + margin)
+      return false;
+    if (base.nasa_site.valid &&
+        dist_to (base.nasa_site.at) <
+          base.nasa_site.half_extent + 5.0f * u::m + margin)
+      return false;
     if (base.has_harvester_spot &&
         dist_to (base.harvester_spot) < 5.0f * u::m + margin)
-      return false;
-    if (base.has_garbage_spot &&
-        dist_to (base.garbage_spot) < 5.0f * u::m + margin)
-      return false;
-    if (base.has_timber_spot &&
-        dist_to (base.timber_spot) < 5.0f * u::m + margin)
-      return false;
-    if (base.has_x_wing_spot &&
-        dist_to (base.x_wing_spot) < 6.0f * u::m + margin)
-      return false;
-    if (base.has_monster_spot &&
-        dist_to (base.monster_spot) < 5.5f * u::m + margin)
-      return false;
-    if (base.has_ice_cream_spot &&
-        dist_to (base.ice_cream_spot) < 5.0f * u::m + margin)
-      return false;
-    if (base.has_ufo_spot && dist_to (base.ufo_spot) < 6.0f * u::m + margin)
       return false;
     return true;
   }
@@ -321,25 +359,29 @@ namespace moppe::game {
   plan_trailhead_base (const PlaceGround& ground,
                        const position_t& spawn,
                        const direction_t& trail_heading,
-                       const terrain::ElevationField& water_sheet) {
+                       const terrain::ElevationField& water_sheet,
+                       const PlacesPlan* places) {
     using namespace trailhead_plan_parts;
     TrailheadBasePlan plan;
     plan.period = ground.period;
+    plan.earthworks.set_period (ground.period);
 
     const direction_t fwd = level_dir (direction_value (trail_heading));
     const direction_t left = left_of (fwd);
+    const terrain::SurfaceElevation min_dry = ground.sea_level + 1.25f * u::m;
+    const meters_t span = world_span (ground.period);
 
-    // 1. Place the Garage near the trailhead with the flattest footprint and
-    // cleanest 55 m straight drive corridor toward dry woodland.
+    // 1. Fire Station Garage at the trailhead, with a clean 55 m drive lane
+    // toward woodland for the Fire Rescue cutscene and its own cut-and-fill
+    // foundation terrace.
     {
       meters_t best_score = 1e9f * u::m;
       position_t best_at =
-        ahead (ahead (spawn, left, 18.0f * u::m), fwd, 12.0f * u::m);
+        ahead (ahead (spawn, left, 22.0f * u::m), fwd, 14.0f * u::m);
       direction_t best_dir = fwd;
       bool found = false;
 
-      const position_t anchor =
-        ahead (ahead (spawn, left, 18.0f * u::m), fwd, 12.0f * u::m);
+      const position_t anchor = best_at;
       for (int ring = 0; ring <= 4; ++ring) {
         const meters_t r = static_cast<float> (ring) * 5.0f * u::m;
         const int steps = ring == 0 ? 1 : 12;
@@ -348,15 +390,18 @@ namespace moppe::game {
           const direction_t off =
             unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
           const position_t cand_raw = ahead (anchor, off, r);
-          const meters_t from_spawn = flat_dist (cand_raw, spawn);
-          if (from_spawn < 13.0f * u::m || from_spawn > 44.0f * u::m)
+          const meters_t from_spawn = flat_dist (cand_raw, spawn, plan.period);
+          if (from_spawn < 15.0f * u::m || from_spawn > 48.0f * u::m)
+            continue;
+          if (!clear_of_roads (ground, cand_raw, 6.5f * u::m))
             continue;
           const position_t cand = terrain::at_elevation (
             moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
-          if (!dry_footprint (ground, cand, 5.5f * u::m, 1.2f * u::m))
+          if (!dry_footprint (
+                ground, water_sheet, cand, 6.0f * u::m, 1.2f * u::m))
             continue;
-          const meters_t rel = footprint_relief (ground, cand, 5.0f * u::m);
-          if (rel > 2.2f * u::m)
+          const meters_t rel = footprint_relief (ground, cand, 5.5f * u::m);
+          if (rel > 2.4f * u::m)
             continue;
 
           for (int b = 0; b < 12; ++b) {
@@ -364,9 +409,10 @@ namespace moppe::game {
             const direction_t dir =
               unit_direction (Vec3 (libm::cos (ba), 0.0f, libm::sin (ba)));
             const position_t drive_end = ahead (cand, dir, 50.0f * u::m);
-            if (point_to_segment_dist (spawn, cand, drive_end) < 8.5f * u::m)
+            if (point_to_segment_dist (spawn, cand, drive_end, plan.period) <
+                9.5f * u::m)
               continue;
-            const meters_t cc = corridor_cost (ground, cand, dir);
+            const meters_t cc = corridor_cost (ground, water_sheet, cand, dir);
             if (cc > 5e5f * u::m)
               continue;
             const meters_t score = rel * 6.0f + cc * 0.45f + from_spawn * 0.15f;
@@ -380,13 +426,17 @@ namespace moppe::game {
         }
       }
 
-      if (!found) {
-        best_at = terrain::at_elevation (moppe::plan (best_at),
-                                         ground.ground (moppe::plan (best_at)));
-      }
-      plan.garage.at = best_at;
+      const terrain::SurfaceElevation pad_y =
+        terrain::SiteEarthworks::balanced_elevation (
+          ground.ground,
+          moppe::plan (best_at),
+          plan_dir (best_dir),
+          garage_half_width + 2.0f * u::m,
+          garage_half_depth + 2.0f * u::m,
+          min_dry);
+      plan.garage.at = terrain::at_elevation (moppe::plan (best_at), pad_y);
       plan.garage.forward = best_dir;
-      plan.garage.floor_height = 0.08f * u::m;
+      plan.garage.floor_height = 0.06f * u::m;
       const Mat4 gf = structure_frame (plan.garage.at, plan.garage.forward);
       plan.garage.bay_spot = position (gf.transform_point (
         Vec3 (0.0f, meters_value (plan.garage.floor_height), -0.45f)));
@@ -395,180 +445,129 @@ namespace moppe::game {
               meters_value (plan.garage.floor_height) + 1.33f,
               meters_value (garage_half_depth) + 0.25f)));
       plan.garage.valid = true;
+
+      plan.earthworks.add ({
+        .center = moppe::plan (plan.garage.at),
+        .forward = plan_dir (plan.garage.forward),
+        .half_x = garage_half_width + 2.0f * u::m,
+        .half_z = garage_half_depth + 2.0f * u::m,
+        .corner_radius = 1.2f * u::m,
+        .elevation = pad_y,
+        .min_batter = 4.0f * u::m,
+        .max_batter = 14.0f * u::m,
+        .apron_forward = 6.5f * u::m,
+        .apron_half_x = 4.4f * u::m,
+      });
+      (void)found;
     }
 
     const position_t drive_start = plan.garage.at;
     const position_t drive_end =
       ahead (plan.garage.at, plan.garage.forward, 56.0f * u::m);
 
-    // 1b. Place a 68 m Asphalt Runway right beside the Garage (with the
-    // propeller plane parked right by the garage end facing down the strip!).
+    // 2. Compact 5-Bay Trailhead Garage across the trailhead yard from spawn,
+    // facing inward toward the spawn yard, on its own balanced cut-and-fill
+    // foundation terrace + concrete apron.
     {
-      const direction_t g_fwd = plan.garage.forward;
-      const direction_t g_left = left_of (g_fwd);
-      constexpr meters_t rw_len = 68.0f * u::m;
-      constexpr meters_t rw_hw = 4.8f * u::m;
-
       meters_t best_score = 1e9f * u::m;
-      position_t best_start = ahead (
-        ahead (plan.garage.at, g_left, 15.5f * u::m), -g_fwd, 4.0f * u::m);
-      direction_t best_dir = -g_fwd;
+      position_t best_at =
+        ahead (ahead (spawn, -left, 18.0f * u::m), -fwd, 12.0f * u::m);
+      direction_t best_dir = level_dir (position_value (spawn) -
+                                        position_value (best_at));
       bool found = false;
 
-      for (const int side : { 1, -1 }) {
-        for (const meters_t lat : { 14.5f * u::m, 17.5f * u::m }) {
-          for (const meters_t shift_z :
-               { -6.0f * u::m, 0.0f * u::m, 4.0f * u::m }) {
-            const position_t cand_start_raw = ahead (
-              ahead (plan.garage.at, g_left, static_cast<float> (side) * lat),
-              g_fwd,
-              shift_z);
-            if (flat_dist (cand_start_raw, spawn) < 9.5f * u::m)
-              continue;
-            for (int b = 0; b < 12; ++b) {
-              const radians_t ba = tau * (static_cast<float> (b) / 12.0f);
-              const direction_t dir =
-                unit_direction (Vec3 (libm::cos (ba), 0.0f, libm::sin (ba)));
-              const position_t cand_end = ahead (cand_start_raw, dir, rw_len);
-              // Runway must stay well clear of the garage and its forward
-              // fire-truck drive corridor along its whole length!
-              if (point_to_segment_dist (
-                    plan.garage.at, cand_start_raw, cand_end) < 11.5f * u::m)
-                continue;
-              if (point_to_segment_dist (spawn, cand_start_raw, cand_end) <
-                  9.0f * u::m)
-                continue;
-              bool clear_drive = true;
-              for (int s = 0; s <= 12; ++s) {
-                const position_t p =
-                  ahead (cand_start_raw,
-                         dir,
-                         rw_len * (static_cast<float> (s) / 12.0f));
-                if (point_to_segment_dist (p, drive_start, drive_end) <
-                    11.5f * u::m) {
-                  clear_drive = false;
-                  break;
-                }
-              }
-              if (!clear_drive)
-                continue;
-
-              // Evaluate dryness, longitudinal smoothness, and cross-slope.
-              const direction_t r_left = left_of (dir);
-              meters_t cost = m0;
-              bool dry = true;
-              terrain::SurfaceElevation prev =
-                ground.ground (moppe::plan (cand_start_raw));
-              for (int s = 0; s <= 12; ++s) {
-                const position_t p =
-                  ahead (cand_start_raw,
-                         dir,
-                         rw_len * (static_cast<float> (s) / 12.0f));
-                if (!dry_footprint (ground, p, rw_hw, 0.8f * u::m)) {
-                  dry = false;
-                  break;
-                }
-                const terrain::SurfaceElevation hc =
-                  ground.ground (moppe::plan (p));
-                const terrain::SurfaceElevation hl =
-                  ground.ground (moppe::plan (ahead (p, r_left, rw_hw)));
-                const terrain::SurfaceElevation hr =
-                  ground.ground (moppe::plan (ahead (p, -r_left, rw_hw)));
-                const meters_t cross =
-                  abs (quantity_cast<isq::height> (hl - hr));
-                cost += cross * 3.5f;
-                if (s > 0) {
-                  const meters_t dy =
-                    abs (quantity_cast<isq::height> (hc - prev));
-                  if (dy > 1.2f * u::m)
-                    cost += (dy - 1.2f * u::m) * 28.0f;
-                  cost += dy * 1.5f;
-                }
-                prev = hc;
-              }
-              if (!dry)
-                continue;
-              // Gently favor putting the start close to the garage.
-              cost += flat_dist (cand_start_raw, plan.garage.at) * 0.25f;
-              if (cost < best_score) {
-                best_score = cost;
-                best_start = cand_start_raw;
-                best_dir = dir;
-                found = true;
-              }
-            }
+      for (meters_t r = 18.0f * u::m; r <= 48.0f * u::m; r += 5.0f * u::m) {
+        const int steps = 16;
+        for (int k = 0; k < steps; ++k) {
+          const radians_t a = tau * (static_cast<float> (k) / steps);
+          const direction_t off =
+            unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
+          const position_t cand_raw = ahead (spawn, off, r);
+          if (flat_dist (cand_raw, plan.garage.at, plan.period) < 22.0f * u::m)
+            continue;
+          if (point_to_segment_dist (cand_raw, drive_start, drive_end,
+                                     plan.period) < 17.0f * u::m)
+            continue;
+          if (!clear_of_roads (ground, cand_raw, 13.0f * u::m))
+            continue;
+          const position_t cand = terrain::at_elevation (
+            moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
+          if (!dry_footprint (
+                ground, water_sheet, cand, 13.0f * u::m, 1.2f * u::m))
+            continue;
+          const meters_t rel = footprint_relief (ground, cand, 12.0f * u::m);
+          if (rel > 2.8f * u::m)
+            continue;
+          const direction_t dir =
+            level_dir (position_value (spawn) - position_value (cand));
+          // Make sure the front apron stays clear of the fire lane & road.
+          const position_t apron_mid = ahead (cand, dir, 9.0f * u::m);
+          if (point_to_segment_dist (apron_mid, drive_start, drive_end,
+                                     plan.period) < 13.0f * u::m)
+            continue;
+          const meters_t score =
+            rel * 9.0f + abs (r - 24.0f * u::m) * 0.25f;
+          if (score < best_score) {
+            best_score = score;
+            best_at = cand;
+            best_dir = dir;
+            found = true;
           }
         }
       }
 
-      plan.runway.start = terrain::at_elevation (
-        moppe::plan (best_start), ground.ground (moppe::plan (best_start)));
-      plan.runway.forward = best_dir;
-      plan.runway.length = rw_len;
-      plan.runway.half_width = rw_hw;
-      plan.runway.deck_height = 0.14f * u::m;
-
-      // Determine which side of the runway faces the garage for the taxiway.
-      const direction_t rw_left = left_of (best_dir);
-      const displacement_t to_gar =
-        quantity_cast<isq::displacement> (plan.garage.at - plan.runway.start);
-      const meters_t lat_gar =
-        (displacement_value (to_gar)[0] * direction_value (rw_left)[0] +
-         displacement_value (to_gar)[2] * direction_value (rw_left)[2]) *
-        u::m;
-      plan.runway.taxiway_side = lat_gar >= m0 ? 1 : -1;
-
-      // Sample and smooth the 25 runway deck elevations so the asphalt conforms
-      // cleanly to gentle hills without floating or burying under terrain!
-      constexpr std::size_t N = RunwayPlan::stations;
-      std::array<meters_t, N> floor_min {};
-      for (std::size_t i = 0; i < N; ++i) {
-        const meters_t z =
-          rw_len * (static_cast<float> (i) / static_cast<float> (N - 1));
-        const position_t p = ahead (plan.runway.start, best_dir, z);
-        const terrain::SurfaceElevation hc = ground.ground (moppe::plan (p));
-        const terrain::SurfaceElevation hl =
-          ground.ground (moppe::plan (ahead (p, rw_left, rw_hw)));
-        const terrain::SurfaceElevation hr =
-          ground.ground (moppe::plan (ahead (p, -rw_left, rw_hw)));
-        const terrain::SurfaceElevation top = std::max ({ hc, hl, hr });
-        const meters_t y = terrain::surface_elevation_value (top) * u::m;
-        floor_min[i] = y + 0.08f * u::m;
-        plan.runway.profile[i] = y + plan.runway.deck_height;
+      const terrain::SurfaceElevation pad_y =
+        terrain::SiteEarthworks::balanced_elevation (
+          ground.ground,
+          moppe::plan (best_at),
+          plan_dir (best_dir),
+          vehicle_garage_half_width + 2.0f * u::m,
+          vehicle_garage_half_depth + 2.0f * u::m,
+          min_dry);
+      auto& vg = plan.vehicle_garage;
+      vg.at = terrain::at_elevation (moppe::plan (best_at), pad_y);
+      vg.forward = best_dir;
+      vg.floor_height = 0.06f * u::m;
+      const Mat4 vgf = structure_frame (vg.at, vg.forward);
+      for (std::size_t col = 0; col < VehicleGaragePlan::bay_count; ++col) {
+        const meters_t bx = vehicle_garage_bay_x (col);
+        // Tractor pulls a trailer behind its hitch (~5.1 m to tailgate), so
+        // park it forward inside the 9.6 m deep bay with clean clearance at
+        // both back wall and front roof eave.
+        const meters_t bz =
+          vg.bay_machines[col] == Machine::tractor ? 1.95f * u::m
+                                                   : 0.30f * u::m;
+        vg.bay_spots[col] = position (vgf.transform_point (
+          Vec3 (meters_value (bx),
+                meters_value (vg.floor_height),
+                meters_value (bz))));
       }
-      for (int pass = 0; pass < 4; ++pass) {
-        std::array<meters_t, N> next = plan.runway.profile;
-        for (std::size_t i = 1; i + 1 < N; ++i) {
-          const meters_t avg = 0.25f * plan.runway.profile[i - 1] +
-                               0.50f * plan.runway.profile[i] +
-                               0.25f * plan.runway.profile[i + 1];
-          next[i] = std::max (avg, floor_min[i]);
-        }
-        plan.runway.profile = next;
-      }
+      vg.valid = true;
 
-      const meters_t spot_z = 9.0f * u::m;
-      const position_t spot_xz = ahead (plan.runway.start, best_dir, spot_z);
-      plan.runway.plane_spot = at_height (
-        moppe::plan (spot_xz), runway_elevation_at (plan.runway, spot_z));
-      plan.runway.valid = true;
+      plan.earthworks.add ({
+        .center = moppe::plan (vg.at),
+        .forward = plan_dir (vg.forward),
+        .half_x = vehicle_garage_half_width + 2.0f * u::m,
+        .half_z = vehicle_garage_half_depth + 2.0f * u::m,
+        .corner_radius = 1.6f * u::m,
+        .elevation = pad_y,
+        .min_batter = 4.5f * u::m,
+        .max_batter = 14.0f * u::m,
+        .apron_forward = vehicle_garage_apron_depth + 2.5f * u::m,
+        .apron_half_x = vehicle_garage_half_width + 2.2f * u::m,
+      });
       (void)found;
     }
 
-    const position_t runway_start = plan.runway.start;
-    const position_t runway_end =
-      ahead (plan.runway.start, plan.runway.forward, plan.runway.length);
-
-    // 2. Place the Little House across the trailhead yard from the garage,
-    // facing inward toward the yard & garage.
+    // 3. Walkable Little Swedish Cottage beside the trailhead yard, facing the
+    // yard, levelled on its own compact cut-and-fill foundation pad.
     {
       meters_t best_score = 1e9f * u::m;
       position_t best_at =
-        ahead (ahead (spawn, -left, 16.0f * u::m), fwd, 10.0f * u::m);
+        ahead (ahead (spawn, -left, 16.0f * u::m), fwd, 14.0f * u::m);
       bool found = false;
 
-      const position_t anchor =
-        ahead (ahead (spawn, -left, 16.0f * u::m), fwd, 10.0f * u::m);
+      const position_t anchor = best_at;
       for (int ring = 0; ring <= 5; ++ring) {
         const meters_t r = static_cast<float> (ring) * 5.0f * u::m;
         const int steps = ring == 0 ? 1 : 12;
@@ -577,22 +576,25 @@ namespace moppe::game {
           const direction_t off =
             unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
           const position_t cand_raw = ahead (anchor, off, r);
-          const meters_t from_spawn = flat_dist (cand_raw, spawn);
-          if (from_spawn < 12.0f * u::m || from_spawn > 48.0f * u::m)
+          const meters_t from_spawn = flat_dist (cand_raw, spawn, plan.period);
+          if (from_spawn < 13.0f * u::m || from_spawn > 48.0f * u::m)
             continue;
-          if (flat_dist (cand_raw, plan.garage.at) < 18.0f * u::m)
+          if (flat_dist (cand_raw, plan.garage.at, plan.period) < 18.0f * u::m)
             continue;
-          if (point_to_segment_dist (cand_raw, drive_start, drive_end) <
-              13.5f * u::m)
+          if (flat_dist (cand_raw, plan.vehicle_garage.at, plan.period) <
+              20.0f * u::m)
             continue;
-          if (point_to_segment_dist (cand_raw, runway_start, runway_end) <
-              13.5f * u::m)
+          if (point_to_segment_dist (cand_raw, drive_start, drive_end,
+                                     plan.period) < 13.5f * u::m)
+            continue;
+          if (!clear_of_roads (ground, cand_raw, 6.0f * u::m))
             continue;
           const position_t cand = terrain::at_elevation (
             moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
-          if (!dry_footprint (ground, cand, 4.5f * u::m, 1.0f * u::m))
+          if (!dry_footprint (
+                ground, water_sheet, cand, 4.5f * u::m, 1.0f * u::m))
             continue;
-          const meters_t rel = footprint_relief (ground, cand, 4.0f * u::m);
+          const meters_t rel = footprint_relief (ground, cand, 4.5f * u::m);
           const meters_t score =
             rel * 8.0f + abs (from_spawn - 20.0f * u::m) * 0.25f;
           if (score < best_score) {
@@ -602,88 +604,44 @@ namespace moppe::game {
           }
         }
       }
-      if (!found) {
-        best_at = terrain::at_elevation (moppe::plan (best_at),
-                                         ground.ground (moppe::plan (best_at)));
-      }
-      plan.house.building.kind = Building::Kind::house;
-      plan.house.building.at = best_at;
-      plan.house.building.forward = level_dir (
+      const direction_t h_fwd = level_dir (
         position_value (spawn) * 0.5f + position_value (plan.garage.at) * 0.5f -
         position_value (best_at));
+      const terrain::SurfaceElevation pad_y =
+        terrain::SiteEarthworks::balanced_elevation (
+          ground.ground,
+          moppe::plan (best_at),
+          plan_dir (h_fwd),
+          5.0f * u::m,
+          4.2f * u::m,
+          min_dry);
+      plan.house.building.kind = Building::Kind::house;
+      plan.house.building.at =
+        terrain::at_elevation (moppe::plan (best_at), pad_y);
+      plan.house.building.forward = h_fwd;
       const Mat4 hf = building_frame (plan.house.building);
       plan.house.chimney_top =
         position (hf.transform_point (Vec3 (0.6f, 5.15f, -0.3f)));
       plan.house.valid = true;
+
+      plan.earthworks.add ({
+        .center = moppe::plan (plan.house.building.at),
+        .forward = plan_dir (h_fwd),
+        .half_x = 5.0f * u::m,
+        .half_z = 4.2f * u::m,
+        .corner_radius = 1.4f * u::m,
+        .elevation = pad_y,
+        .min_batter = 3.5f * u::m,
+        .max_batter = 12.0f * u::m,
+        .apron_forward = 3.2f * u::m,
+        .apron_half_x = 3.2f * u::m,
+      });
+      (void)found;
     }
 
-    // 3. Place the Helipad on the levellest dry open ground near the compound
-    // and search farther out if the near sites overlap lanes or buildings.
-    {
-      constexpr auto radius = 5.6f * u::m;
-      meters_t best_score = 1e9f * u::m;
-      position_t best_at =
-        ahead (ahead (spawn, -left, 30.0f * u::m), -fwd, 14.0f * u::m);
-      bool found = false;
-
-      for (meters_t r = 26.0f * u::m;
-           r <= 132.0f * u::m && (!found || r <= 72.0f * u::m);
-           r += 6.0f * u::m) {
-        const int around = std::max (
-          12, static_cast<int> (6.2831853f * meters_value (r) / 8.0f));
-        for (int k = 0; k < around; ++k) {
-          const radians_t a = tau * (static_cast<float> (k) / around);
-          const direction_t off =
-            unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-          const position_t cand_raw = ahead (spawn, off, r);
-          if (flat_dist (cand_raw, plan.garage.at) < 22.0f * u::m)
-            continue;
-          if (flat_dist (cand_raw, plan.house.building.at) < 20.0f * u::m)
-            continue;
-          if (point_to_segment_dist (cand_raw, drive_start, drive_end) <
-              16.5f * u::m)
-            continue;
-          if (point_to_segment_dist (cand_raw, runway_start, runway_end) <
-              15.5f * u::m)
-            continue;
-          const position_t cand = terrain::at_elevation (
-            moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
-          if (!helipad_clear_of_road (ground, cand, radius + 1.9f * u::m) ||
-              !dry_footprint (ground, cand, 6.2f * u::m, 1.2f * u::m))
-            continue;
-          const meters_t rel = footprint_relief (ground, cand, radius);
-          const meters_t score = rel * 10.0f + abs (r - 38.0f * u::m) * 0.14f;
-          if (score < best_score) {
-            best_score = score;
-            best_at = cand;
-            found = true;
-          }
-        }
-      }
-      if (!found) {
-        best_at = terrain::at_elevation (moppe::plan (best_at),
-                                         ground.ground (moppe::plan (best_at)));
-      }
-      plan.helipad.at = best_at;
-      const direction_t from_spawn_dir =
-        level_dir (position_value (best_at) - position_value (spawn));
-      plan.helipad.forward = left_of (from_spawn_dir);
-      plan.helipad.radius = radius;
-      const auto high = footprint_heights (ground, best_at, radius).second;
-      plan.helipad.deck_height =
-        quantity_cast<isq::height> (high -
-                                    ground.ground (moppe::plan (best_at))) +
-        0.14f * u::m;
-      const Mat4 pf = structure_frame (plan.helipad.at, plan.helipad.forward);
-      plan.helipad.windsock_top = position (pf.transform_point (
-        Vec3 (meters_value (plan.helipad.radius) + 0.45f,
-              meters_value (plan.helipad.deck_height) + 4.20f,
-              0.8f)));
-      plan.helipad.valid = true;
-    }
-
-    // 4. Stage the Forest Machine (harvester) beside the garage's driveway
-    // (preferring the -left side so it drives directly to the fallen trunk).
+    // 4. Fire Rescue cutscene harvester staging spot beside the fire garage's
+    // driveway (harvester itself parks at the forest logging landing during
+    // regular play; the cutscene stages it here when triggered).
     {
       const direction_t g_fwd = plan.garage.forward;
       const direction_t g_left = left_of (g_fwd);
@@ -697,15 +655,16 @@ namespace moppe::game {
               ahead (plan.garage.at, g_left, static_cast<float> (side) * lat),
               g_fwd,
               along_d);
-            if (flat_dist (cand_raw, plan.house.building.at) < 12.0f * u::m ||
-                flat_dist (cand_raw, plan.helipad.at) < 14.0f * u::m ||
-                flat_dist (cand_raw, spawn) < 9.0f * u::m ||
-                point_to_segment_dist (cand_raw, runway_start, runway_end) <
-                  12.5f * u::m)
+            if (flat_dist (cand_raw, plan.house.building.at, plan.period) <
+                  12.0f * u::m ||
+                flat_dist (cand_raw, plan.vehicle_garage.at, plan.period) <
+                  16.0f * u::m ||
+                flat_dist (cand_raw, spawn, plan.period) < 9.0f * u::m)
               continue;
             const position_t cand = terrain::at_elevation (
               moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
-            if (!dry_footprint (ground, cand, 4.0f * u::m, 0.8f * u::m))
+            if (!dry_footprint (
+                  ground, water_sheet, cand, 4.0f * u::m, 0.8f * u::m))
               continue;
             const meters_t side_bias = side < 0 ? m0 : 0.8f * u::m;
             const meters_t rel =
@@ -727,268 +686,562 @@ namespace moppe::game {
       plan.has_harvester_spot = true;
     }
 
-    // 5. Dedicated open cleared pads for the Garbage Truck, Timber Truck, and
-    // LEGO X-Wing so none of them ever park inside spruce/birch trees!
-    std::vector<std::pair<position_t, meters_t>> avoid {
-      { plan.garage.at, 16.0f * u::m },
-      { plan.house.building.at, 14.0f * u::m },
-      { plan.helipad.at, 16.5f * u::m },
-      { plan.harvester_spot, 13.5f * u::m },
+    std::vector<std::pair<position_t, meters_t>> remote_avoid {
+      { spawn, span >= 3000.0f * u::m ? 260.0f * u::m : 72.0f * u::m },
+      { plan.garage.at, 75.0f * u::m },
+      { plan.vehicle_garage.at, 75.0f * u::m },
     };
 
+    // 5. Remote Bush Airfield: an 80 m graded asphalt runway in a flat, dry
+    // valley/meadow well away from the trailhead spawn, paired with a levelled
+    // concrete helipad beside its threshold.
     {
-      const position_t anchor =
-        ahead (ahead (spawn, -left, 20.0f * u::m), -fwd, 12.0f * u::m);
-      const auto [at, dir] = pick_open_pad (ground,
-                                            spawn,
-                                            anchor,
-                                            drive_start,
-                                            drive_end,
-                                            runway_start,
-                                            runway_end,
-                                            avoid,
-                                            4.5f * u::m,
-                                            13.0f * u::m,
-                                            48.0f * u::m);
-      plan.garbage_spot = at;
-      plan.garbage_forward = dir;
-      plan.has_garbage_spot = true;
-      avoid.push_back ({ at, 13.5f * u::m });
-    }
+      constexpr meters_t rw_len = 80.0f * u::m;
+      constexpr meters_t rw_hw = 5.5f * u::m;
+      const meters_t r_min =
+        span >= 3000.0f * u::m ? 320.0f * u::m : std::max (80.0f * u::m, span * 0.14f);
+      const meters_t r_max =
+        span >= 3000.0f * u::m ? 1450.0f * u::m : std::max (150.0f * u::m, span * 0.30f);
+      const meters_t r_step = std::max (25.0f * u::m, (r_max - r_min) / 10.0f);
 
-    {
-      const position_t anchor =
-        ahead (ahead (spawn, left, 24.0f * u::m), -fwd, 14.0f * u::m);
-      const auto [at, dir] = pick_open_pad (ground,
-                                            spawn,
-                                            anchor,
-                                            drive_start,
-                                            drive_end,
-                                            runway_start,
-                                            runway_end,
-                                            avoid,
-                                            4.5f * u::m,
-                                            15.0f * u::m,
-                                            54.0f * u::m);
-      plan.timber_spot = at;
-      plan.timber_forward = dir;
-      plan.has_timber_spot = true;
-      avoid.push_back ({ at, 14.5f * u::m });
-    }
+      meters_t best_score = 1e9f * u::m;
+      position_t best_mid = ahead (spawn, left, r_min + 20.0f * u::m);
+      direction_t best_dir = fwd;
+      bool found = false;
 
-    {
-      const position_t anchor =
-        ahead (ahead (spawn, -left, 10.0f * u::m), -fwd, 26.0f * u::m);
-      const auto [at, dir] = pick_open_pad (ground,
-                                            spawn,
-                                            anchor,
-                                            drive_start,
-                                            drive_end,
-                                            runway_start,
-                                            runway_end,
-                                            avoid,
-                                            5.6f * u::m,
-                                            18.0f * u::m,
-                                            60.0f * u::m);
-      plan.x_wing_spot = at;
-      plan.x_wing_forward = dir;
-      plan.has_x_wing_spot = true;
-      avoid.push_back ({ at, 14.5f * u::m });
-    }
-
-    {
-      const position_t anchor =
-        ahead (ahead (spawn, left, 22.0f * u::m), fwd, 26.0f * u::m);
-      const auto [at, dir] = pick_open_pad (ground,
-                                            spawn,
-                                            anchor,
-                                            drive_start,
-                                            drive_end,
-                                            runway_start,
-                                            runway_end,
-                                            avoid,
-                                            4.8f * u::m,
-                                            16.0f * u::m,
-                                            62.0f * u::m);
-      plan.monster_spot = at;
-      plan.monster_forward = dir;
-      plan.has_monster_spot = true;
-      avoid.push_back ({ at, 14.0f * u::m });
-    }
-
-    {
-      const position_t anchor =
-        ahead (ahead (spawn, -left, 24.0f * u::m), fwd, 24.0f * u::m);
-      const auto [at, dir] = pick_open_pad (ground,
-                                            spawn,
-                                            anchor,
-                                            drive_start,
-                                            drive_end,
-                                            runway_start,
-                                            runway_end,
-                                            avoid,
-                                            4.4f * u::m,
-                                            15.0f * u::m,
-                                            62.0f * u::m);
-      plan.ice_cream_spot = at;
-      plan.ice_cream_forward = dir;
-      plan.has_ice_cream_spot = true;
-      avoid.push_back ({ at, 14.0f * u::m });
-    }
-
-    {
-      const position_t anchor =
-        ahead (ahead (spawn, left, 10.0f * u::m), -fwd, 32.0f * u::m);
-      const auto [at, dir] = pick_open_pad (ground,
-                                            spawn,
-                                            anchor,
-                                            drive_start,
-                                            drive_end,
-                                            runway_start,
-                                            runway_end,
-                                            avoid,
-                                            5.5f * u::m,
-                                            20.0f * u::m,
-                                            68.0f * u::m);
-      plan.ufo_spot = at;
-      plan.ufo_forward = dir;
-      plan.has_ufo_spot = true;
-    }
-
-    // Two rows open onto opposite aprons. Aircraft share the broad end
-    // bays, with clearance for the rotor and the bush plane's wingtips.
-    constexpr std::array front { Machine::bike,          Machine::mountain_bike,
-                                 Machine::long_john,     Machine::caddy,
-                                 Machine::rally_car,     Machine::pickup,
-                                 Machine::monster_truck, Machine::garbage_truck,
-                                 Machine::harvester,     Machine::x_wing,
-                                 Machine::helicopter };
-    constexpr std::array rear { Machine::jet_ski,
-                                Machine::boat,
-                                Machine::jeep,
-                                Machine::snowmobile,
-                                Machine::tractor,
-                                Machine::police_car,
-                                Machine::ice_cream_truck,
-                                Machine::fire_truck,
-                                Machine::timber_truck,
-                                Machine::ufo,
-                                Machine::plane };
-    auto& depot = plan.depot;
-    depot.forward = fwd;
-    // Search outside the existing station and runway for the shortest
-    // dry, level walk to a footprint large enough for both rows.
-    const auto site = [&] (meters_t radius,
-                           const position_t& avoid_site,
-                           meters_t separation,
-                           std::optional<position_t> avoid_extra = std::nullopt,
-                           meters_t extra_sep = 0.0f * u::m) {
-      meters_t best = 1e9f * u::m;
-      position_t chosen = spawn;
-      for (int ring = 1; ring <= 9; ++ring) {
-        for (int i = 0; i < 24; ++i) {
-          const auto angle = tau * (static_cast<float> (i) / 24);
-          const auto dir =
-            unit_direction (Vec3 (libm::cos (angle), 0, libm::sin (angle)));
-          const meters_t dist = radius + (16.0f * ring) * u::m;
-          const auto p = ahead (spawn, dir, dist);
-          if (flat_dist (p, avoid_site) < separation)
+      for (meters_t r = r_min; r <= r_max; r += r_step) {
+        for (int k = 0; k < 20; ++k) {
+          const radians_t a = tau * (static_cast<float> (k) / 20.0f);
+          const direction_t off =
+            unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
+          const position_t mid_raw = ahead (spawn, off, r);
+          if (!clear_of_places (places, mid_raw, 50.0f * u::m, plan.period))
             continue;
-          if (avoid_extra && flat_dist (p, *avoid_extra) < extra_sep)
+          if (!dry_at_point (ground, water_sheet, mid_raw, 1.2f * u::m))
             continue;
-          meters_t cost = dist * 0.06f + footprint_relief (ground, p, radius);
-          // Check both aprons and the aisle, including the interior of
-          // the footprint, where a shallow stream could cross the bays.
-          for (int col = -8; col <= 8; ++col)
-            for (int row = -2; row <= 2; ++row) {
-              const auto sample = ahead (ahead (p, left, radius * col * 0.115f),
-                                         fwd,
-                                         radius * row * 0.16f);
-              const auto pt = moppe::plan (sample);
-              const auto field = ground.ground (pt);
-              const auto wet = ground.water (pt) - field;
-              // At coarse resolutions the refined ground can dip below
-              // a sheet sample that was dry on the source heightfield.
-              if (wet > -0.5f * u::m ||
-                  (water_sheet && water_sheet (pt) > field + 0.01f * u::m))
-                cost += 50.0f * u::m;
-              if (ground.roads && ground.roads->ground (pt, field) != field)
-                cost += 30.0f * u::m;
+
+          for (int b = 0; b < 6; ++b) {
+            const radians_t ba = tau * (static_cast<float> (b) / 12.0f);
+            const direction_t dir =
+              unit_direction (Vec3 (libm::cos (ba), 0.0f, libm::sin (ba)));
+            const direction_t r_left = left_of (dir);
+            const position_t start_raw = ahead (mid_raw, -dir, 0.5f * rw_len);
+            bool ok = true;
+            meters_t cross_sum = m0;
+            meters_t dev_sum = m0;
+            const auto [plane_h, plane_g] =
+              terrain::SiteEarthworks::fitted_corridor_plane (
+                ground.ground,
+                moppe::plan (mid_raw),
+                plan_dir (dir),
+                rw_hw + 1.5f * u::m,
+                0.5f * rw_len,
+                0.02f * grade[one],
+                min_dry);
+            for (int s = 0; s <= 10; ++s) {
+              const meters_t z =
+                rw_len * (static_cast<float> (s) / 10.0f);
+              const position_t p = ahead (start_raw, dir, z);
+              if (!dry_footprint (
+                    ground, water_sheet, p, rw_hw + 14.0f * u::m, 1.6f * u::m) ||
+                  !clear_of_roads (ground, p, rw_hw + 3.0f * u::m)) {
+                ok = false;
+                break;
+              }
+              const terrain::SurfaceElevation hc =
+                ground.ground (moppe::plan (p));
+              const terrain::SurfaceElevation hl =
+                ground.ground (moppe::plan (ahead (p, r_left, rw_hw)));
+              const terrain::SurfaceElevation hr =
+                ground.ground (moppe::plan (ahead (p, -r_left, rw_hw)));
+              cross_sum += abs (quantity_cast<isq::height> (hl - hr));
+              const meters_t lz = z - 0.5f * rw_len;
+              const terrain::SurfaceElevation target =
+                plane_h + quantity_cast<terrain::surface_elevation> (
+                            lz * plane_g.numerical_value_in (one));
+              if (water_sheet &&
+                  water_sheet (moppe::plan (p)) > hc + 0.01f * u::m) {
+                ok = false;
+                break;
+              }
+              if (target < ground.water (moppe::plan (p)) + 1.5f * u::m) {
+                ok = false;
+                break;
+              }
+              const meters_t cut_fill =
+                abs (quantity_cast<isq::height> (hc - target));
+              dev_sum += cut_fill;
             }
-          if (!dry_footprint (ground, p, radius, 0.5f * u::m))
-            cost += 100.0f * u::m;
-          if (!clear_of_trailhead_base (plan, p, radius))
-            cost += 1000.0f * u::m;
-          if (cost < best) {
-            best = cost;
-            chosen = terrain::at_elevation (moppe::plan (p),
-                                            ground.ground (moppe::plan (p)));
+            if (!ok)
+              continue;
+            // Favor wide open meadows over dense timber, and flat earthworks.
+            meters_t forest_pen = m0;
+            if (ground.forest) {
+              const proportion_t cov = ground.forest (moppe::plan (mid_raw));
+              forest_pen = cov.numerical_value_in (one) * 10.0f * u::m;
+            }
+            const meters_t score =
+              dev_sum * 3.5f + cross_sum * 2.5f + forest_pen +
+              abs (r - (r_min + 0.35f * (r_max - r_min))) * 0.015f;
+            if (score < best_score) {
+              best_score = score;
+              best_mid = mid_raw;
+              best_dir = dir;
+              found = true;
+            }
           }
         }
       }
-      return chosen;
-    };
-    depot.centre = site (48.0f * u::m, spawn, 50.0f * u::m);
-    depot.launch_pad = site (12.0f * u::m, depot.centre, 70.0f * u::m);
-    depot.nasa_pad = site (
-      15.0f * u::m, depot.centre, 74.0f * u::m, depot.launch_pad, 48.0f * u::m);
-    for (std::size_t col = 0; col < front.size (); ++col) {
-      const auto x = depot_bay_x (col);
-      for (int row = 0; row < 2; ++row) {
-        if (row && col >= rear.size ())
-          continue;
-        const auto i = static_cast<std::size_t> (row ? rear[col] : front[col]);
-        const auto dir = row ? -fwd : fwd;
-        const auto p = ahead (ahead (depot.centre, left, x), dir, 5.5f * u::m);
-        const auto h = ground.ground (moppe::plan (p));
-        depot.parking[i] = terrain::at_elevation (moppe::plan (p), h);
-        depot.heading[i] = dir;
+
+      const auto [plane_h, plane_g] =
+        terrain::SiteEarthworks::fitted_corridor_plane (
+          ground.ground,
+          moppe::plan (best_mid),
+          plan_dir (best_dir),
+          rw_hw + 1.5f * u::m,
+          0.5f * rw_len,
+          0.02f * grade[one],
+          min_dry);
+
+      const position_t start_xz = ahead (best_mid, -best_dir, 0.5f * rw_len);
+      const terrain::SurfaceElevation start_y =
+        plane_h + quantity_cast<terrain::surface_elevation> (
+                    (-0.5f * rw_len) * plane_g.numerical_value_in (one));
+      plan.runway.start =
+        terrain::at_elevation (moppe::plan (start_xz), start_y);
+      plan.runway.forward = best_dir;
+      plan.runway.length = rw_len;
+      plan.runway.half_width = rw_hw;
+      plan.runway.deck_height = 0.08f * u::m;
+      plan.runway.taxiway_side = 1;
+
+      constexpr std::size_t N = RunwayPlan::stations;
+      for (std::size_t i = 0; i < N; ++i) {
+        const meters_t z =
+          rw_len * (static_cast<float> (i) / static_cast<float> (N - 1));
+        const meters_t lz = z - 0.5f * rw_len;
+        const terrain::SurfaceElevation y =
+          plane_h + quantity_cast<terrain::surface_elevation> (
+                      lz * plane_g.numerical_value_in (one));
+        plan.runway.profile[i] =
+          terrain::surface_elevation_value (y) * u::m + plan.runway.deck_height;
+      }
+
+      const meters_t spot_z = 10.0f * u::m;
+      const position_t spot_xz = ahead (plan.runway.start, best_dir, spot_z);
+      plan.runway.plane_spot = at_height (
+        moppe::plan (spot_xz), runway_elevation_at (plan.runway, spot_z));
+      plan.runway.valid = true;
+
+      plan.earthworks.add ({
+        .center = moppe::plan (best_mid),
+        .forward = plan_dir (best_dir),
+        .half_x = rw_hw + 2.2f * u::m,
+        .half_z = 0.5f * rw_len + 3.5f * u::m,
+        .corner_radius = 1.5f * u::m,
+        .elevation = plane_h,
+        .along_grade = plane_g,
+        .min_batter = 5.0f * u::m,
+        .max_batter = 16.0f * u::m,
+      });
+
+      remote_avoid.push_back (
+        { best_mid, span >= 3000.0f * u::m ? 180.0f * u::m : 65.0f * u::m });
+      (void)found;
+    }
+
+    // 6. Airfield Helipad beside the runway threshold, on its own circular
+    // cut-and-fill foundation pad, kept well clear of any road shoulder.
+    {
+      constexpr meters_t radius = 6.0f * u::m;
+      const direction_t rw_fwd = plan.runway.forward;
+      const direction_t rw_left = left_of (rw_fwd);
+      meters_t best_score = 1e9f * u::m;
+      position_t best_at =
+        ahead (ahead (plan.runway.start, rw_left, 28.0f * u::m),
+               rw_fwd,
+               14.0f * u::m);
+      int best_side = 1;
+      bool found = false;
+
+      for (const int side : { 1, -1 }) {
+        for (const meters_t lat :
+             { 24.0f * u::m, 30.0f * u::m, 38.0f * u::m, 48.0f * u::m }) {
+          for (const meters_t along_rw :
+               { 8.0f * u::m, 18.0f * u::m, 30.0f * u::m, 44.0f * u::m }) {
+            const position_t cand_raw = ahead (
+              ahead (plan.runway.start, rw_left,
+                     static_cast<float> (side) * lat),
+              rw_fwd,
+              along_rw);
+            if (!clear_of_roads (ground, cand_raw, radius + 3.0f * u::m))
+              continue;
+            const position_t cand = terrain::at_elevation (
+              moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
+            if (!dry_footprint (
+                  ground, water_sheet, cand, radius + 1.5f * u::m, 1.2f * u::m))
+              continue;
+            const meters_t rel = footprint_relief (ground, cand, radius);
+            const meters_t score = rel * 10.0f + lat * 0.15f;
+            if (score < best_score) {
+              best_score = score;
+              best_at = cand;
+              best_side = side;
+              found = true;
+            }
+          }
+        }
+      }
+      // Fallback search around the runway start if near slots hit roads/water.
+      if (!found) {
+        const position_t rw_end =
+          ahead (plan.runway.start, rw_fwd, plan.runway.length);
+        for (meters_t r = 24.0f * u::m; r <= 120.0f * u::m; r += 8.0f * u::m) {
+          for (int k = 0; k < 16; ++k) {
+            const radians_t a = tau * (static_cast<float> (k) / 16.0f);
+            const direction_t off =
+              unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
+            const position_t cand_raw = ahead (plan.runway.start, off, r);
+            if (point_to_segment_dist (cand_raw, plan.runway.start, rw_end,
+                                       plan.period) < 18.0f * u::m)
+              continue;
+            if (!clear_of_roads (ground, cand_raw, radius + 3.0f * u::m))
+              continue;
+            const position_t cand = terrain::at_elevation (
+              moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
+            if (!dry_footprint (
+                  ground, water_sheet, cand, radius + 1.5f * u::m, 1.2f * u::m))
+              continue;
+            const meters_t rel = footprint_relief (ground, cand, radius);
+            const meters_t score = rel * 10.0f + r * 0.15f;
+            if (score < best_score) {
+              best_score = score;
+              best_at = cand;
+              found = true;
+            }
+          }
+        }
+      }
+
+      plan.runway.taxiway_side = best_side;
+      const terrain::SurfaceElevation pad_y =
+        terrain::SiteEarthworks::balanced_elevation (
+          ground.ground,
+          moppe::plan (best_at),
+          plan_dir (rw_fwd),
+          radius + 2.0f * u::m,
+          m0,
+          min_dry);
+      plan.helipad.at = terrain::at_elevation (moppe::plan (best_at), pad_y);
+      plan.helipad.forward = rw_fwd;
+      plan.helipad.radius = radius;
+      plan.helipad.deck_height = 0.10f * u::m;
+      const Mat4 pf = structure_frame (plan.helipad.at, plan.helipad.forward);
+      plan.helipad.windsock_top = position (pf.transform_point (
+        Vec3 (meters_value (plan.helipad.radius) + 0.45f,
+              meters_value (plan.helipad.deck_height) + 4.20f,
+              0.8f)));
+      plan.helipad.valid = true;
+
+      plan.earthworks.add ({
+        .center = moppe::plan (plan.helipad.at),
+        .forward = plan_dir (plan.helipad.forward),
+        .half_x = radius + 2.2f * u::m,
+        .half_z = m0,
+        .elevation = pad_y,
+        .min_batter = 4.0f * u::m,
+        .max_batter = 14.0f * u::m,
+      });
+    }
+
+    // 7. Remote Survey Shuttle Launch Site (open flat plateau away from spawn
+    // and airfield, on a level cut-and-fill concrete apron).
+    {
+      constexpr meters_t he = 9.5f * u::m;
+      const meters_t r_min =
+        span >= 3000.0f * u::m ? 450.0f * u::m : std::max (85.0f * u::m, span * 0.16f);
+      const meters_t r_max =
+        span >= 3000.0f * u::m ? 1850.0f * u::m : std::max (180.0f * u::m, span * 0.34f);
+      const std::optional<position_t> picked = find_remote_pad (
+        ground,
+        water_sheet,
+        places,
+        spawn,
+        r_min,
+        r_max,
+        he + 3.0f * u::m,
+        remote_avoid,
+        r_min + 0.45f * (r_max - r_min),
+        0.5f * scale_factor[one]);
+      const position_t site_xz =
+        picked.value_or (ahead (spawn, -fwd, r_min + 25.0f * u::m));
+      const terrain::SurfaceElevation pad_y =
+        terrain::SiteEarthworks::balanced_elevation (
+          ground.ground,
+          moppe::plan (site_xz),
+          plan_dir (fwd),
+          he + 2.0f * u::m,
+          he + 2.0f * u::m,
+          min_dry);
+      plan.launch_site.at =
+        terrain::at_elevation (moppe::plan (site_xz), pad_y);
+      plan.launch_site.forward = fwd;
+      plan.launch_site.half_extent = he;
+      plan.launch_site.deck_height = 0.16f * u::m;
+      plan.launch_site.pad_spot = terrain::at_elevation (
+        moppe::plan (site_xz), pad_y + plan.launch_site.deck_height);
+      plan.launch_site.valid = true;
+
+      plan.earthworks.add ({
+        .center = moppe::plan (plan.launch_site.at),
+        .forward = plan_dir (fwd),
+        .half_x = he + 2.0f * u::m,
+        .half_z = he + 2.0f * u::m,
+        .corner_radius = 1.5f * u::m,
+        .elevation = pad_y,
+        .min_batter = 4.5f * u::m,
+        .max_batter = 16.0f * u::m,
+      });
+      remote_avoid.push_back (
+        { plan.launch_site.at,
+          span >= 3000.0f * u::m ? 220.0f * u::m : 70.0f * u::m });
+    }
+
+    // 8. Remote NASA LC-39A Launch Complex (broad flat open site well separated
+    // from spawn, airfield, and the survey launch pad).
+    {
+      constexpr meters_t he = 13.0f * u::m;
+      const meters_t r_min =
+        span >= 3000.0f * u::m ? 600.0f * u::m : std::max (95.0f * u::m, span * 0.18f);
+      const meters_t r_max =
+        span >= 3000.0f * u::m ? 2300.0f * u::m : std::max (210.0f * u::m, span * 0.38f);
+      const std::optional<position_t> picked = find_remote_pad (
+        ground,
+        water_sheet,
+        places,
+        spawn,
+        r_min,
+        r_max,
+        he + 4.0f * u::m,
+        remote_avoid,
+        r_min + 0.5f * (r_max - r_min),
+        0.6f * scale_factor[one]);
+      const position_t site_xz =
+        picked.value_or (ahead (spawn, -left, r_min + 35.0f * u::m));
+      const terrain::SurfaceElevation pad_y =
+        terrain::SiteEarthworks::balanced_elevation (
+          ground.ground,
+          moppe::plan (site_xz),
+          plan_dir (fwd),
+          he + 2.5f * u::m,
+          he + 2.5f * u::m,
+          min_dry);
+      plan.nasa_site.at = terrain::at_elevation (moppe::plan (site_xz), pad_y);
+      plan.nasa_site.forward = fwd;
+      plan.nasa_site.half_extent = he;
+      plan.nasa_site.deck_height = 0.16f * u::m;
+      plan.nasa_site.pad_spot = terrain::at_elevation (
+        moppe::plan (site_xz), pad_y + plan.nasa_site.deck_height);
+      plan.nasa_site.valid = true;
+
+      plan.earthworks.add ({
+        .center = moppe::plan (plan.nasa_site.at),
+        .forward = plan_dir (fwd),
+        .half_x = he + 2.5f * u::m,
+        .half_z = he + 2.5f * u::m,
+        .corner_radius = 1.8f * u::m,
+        .elevation = pad_y,
+        .min_batter = 5.0f * u::m,
+        .max_batter = 18.0f * u::m,
+      });
+      remote_avoid.push_back (
+        { plan.nasa_site.at,
+          span >= 3000.0f * u::m ? 200.0f * u::m : 65.0f * u::m });
+    }
+
+    // 9. Remote Thematic Natural Clearings (no buildings — just natural glades
+    // registered in `places.clearings` so trees/boulders leave crisp open space
+    // for the logging landing, monster truck bowl, mossy X-Wing glade, and UFO
+    // high clearing).
+    {
+      const meters_t log_min =
+        span >= 3000.0f * u::m ? 240.0f * u::m : 60.0f * u::m;
+      const meters_t log_max =
+        span >= 3000.0f * u::m ? 1050.0f * u::m : std::max (140.0f * u::m, span * 0.28f);
+      // Negative forest_bias prefers real woodland for the logging landing!
+      if (const auto log_at = find_remote_pad (
+            ground,
+            water_sheet,
+            places,
+            spawn,
+            log_min,
+            log_max,
+            10.0f * u::m,
+            remote_avoid,
+            log_min + 0.35f * (log_max - log_min),
+            -0.9f * scale_factor[one])) {
+        plan.logging_spot = *log_at;
+        plan.logging_forward = fwd;
+        plan.has_logging_spot = true;
+        const position_t timber_raw = ahead (*log_at, left, 13.0f * u::m);
+        plan.timber_spot = terrain::at_elevation (
+          moppe::plan (timber_raw), ground.ground (moppe::plan (timber_raw)));
+        plan.timber_forward = level_dir (position_value (*log_at) -
+                                         position_value (plan.timber_spot));
+        plan.has_timber_spot = true;
+        remote_avoid.push_back ({ *log_at, 90.0f * u::m });
       }
     }
-    depot.valid = true;
 
-    std::cerr << "moppe: base: garage at "
+    {
+      const meters_t m_min =
+        span >= 3000.0f * u::m ? 320.0f * u::m : 65.0f * u::m;
+      const meters_t m_max =
+        span >= 3000.0f * u::m ? 1450.0f * u::m : std::max (160.0f * u::m, span * 0.32f);
+      // Open meadow/highland bowl (positive forest_bias shuns dense trees).
+      if (const auto m_at = find_remote_pad (
+            ground,
+            water_sheet,
+            places,
+            spawn,
+            m_min,
+            m_max,
+            8.0f * u::m,
+            remote_avoid,
+            m_min + 0.45f * (m_max - m_min),
+            0.8f * scale_factor[one])) {
+        plan.monster_spot = *m_at;
+        plan.monster_forward =
+          level_dir (position_value (spawn) - position_value (*m_at));
+        plan.has_monster_spot = true;
+        remote_avoid.push_back ({ *m_at, 90.0f * u::m });
+      }
+    }
+
+    {
+      const meters_t xw_min =
+        span >= 3000.0f * u::m ? 380.0f * u::m : 70.0f * u::m;
+      const meters_t xw_max =
+        span >= 3000.0f * u::m ? 1650.0f * u::m : std::max (170.0f * u::m, span * 0.34f);
+      // Secluded woodland clearing (Dagobah vibes!).
+      if (const auto xw_at = find_remote_pad (
+            ground,
+            water_sheet,
+            places,
+            spawn,
+            xw_min,
+            xw_max,
+            7.5f * u::m,
+            remote_avoid,
+            xw_min + 0.5f * (xw_max - xw_min),
+            -0.8f * scale_factor[one])) {
+        plan.x_wing_spot = *xw_at;
+        plan.x_wing_forward = fwd;
+        plan.has_x_wing_spot = true;
+        remote_avoid.push_back ({ *xw_at, 90.0f * u::m });
+      }
+    }
+
+    {
+      // UFO: dramatic high clearing near a peak sanctuary if one exists, else a
+      // high ridge well away from spawn.
+      std::optional<position_t> ufo_at;
+      if (places && !places->sanctuaries.empty ()) {
+        terrain::SurfaceElevation best_h =
+          terrain::surface_elevation_point (-1e6f * u::m);
+        for (const Sanctuary& s : places->sanctuaries) {
+          for (int k = 0; k < 12; ++k) {
+            const radians_t a = tau * (static_cast<float> (k) / 12.0f);
+            const direction_t dir =
+              unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
+            const position_t cand_raw =
+              ahead (s.centre, dir, s.wall_radius + 24.0f * u::m);
+            const position_t cand = terrain::at_elevation (
+              moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
+            if (!dry_footprint (
+                  ground, water_sheet, cand, 7.0f * u::m, 1.2f * u::m))
+              continue;
+            if (footprint_relief (ground, cand, 6.0f * u::m) > 2.2f * u::m)
+              continue;
+            const terrain::SurfaceElevation h =
+              ground.ground (moppe::plan (cand));
+            if (h > best_h) {
+              best_h = h;
+              ufo_at = cand;
+            }
+          }
+        }
+      }
+      if (!ufo_at) {
+        const meters_t u_min =
+          span >= 3000.0f * u::m ? 500.0f * u::m : 75.0f * u::m;
+        const meters_t u_max =
+          span >= 3000.0f * u::m ? 2100.0f * u::m : std::max (190.0f * u::m, span * 0.36f);
+        ufo_at = find_remote_pad (ground,
+                                  water_sheet,
+                                  places,
+                                  spawn,
+                                  u_min,
+                                  u_max,
+                                  7.5f * u::m,
+                                  remote_avoid,
+                                  u_min + 0.55f * (u_max - u_min),
+                                  0.7f * scale_factor[one]);
+      }
+      if (ufo_at) {
+        plan.ufo_spot = *ufo_at;
+        plan.ufo_forward =
+          level_dir (position_value (spawn) - position_value (*ufo_at));
+        plan.has_ufo_spot = true;
+      }
+    }
+
+    std::cerr << "moppe: base: vehicle garage at "
+              << std::lround (position_value (plan.vehicle_garage.at)[0])
+              << ", "
+              << std::lround (position_value (plan.vehicle_garage.at)[2])
+              << "; fire garage at "
               << std::lround (position_value (plan.garage.at)[0]) << ", "
               << std::lround (position_value (plan.garage.at)[2])
-              << "; depot at " << position_value (depot.centre)[0] << " "
-              << position_value (depot.centre)[1] << " "
-              << position_value (depot.centre)[2] << "; runway at "
-              << std::lround (position_value (plan.runway.start)[0]) << ", "
-              << std::lround (position_value (plan.runway.start)[2])
               << "; little house at "
               << std::lround (position_value (plan.house.building.at)[0])
               << ", "
               << std::lround (position_value (plan.house.building.at)[2])
+              << "; airfield runway at "
+              << std::lround (position_value (plan.runway.start)[0]) << ", "
+              << std::lround (position_value (plan.runway.start)[2])
               << "; helipad at "
               << std::lround (position_value (plan.helipad.at)[0]) << ", "
-              << std::lround (position_value (plan.helipad.at)[2]) << '\n';
+              << std::lround (position_value (plan.helipad.at)[2])
+              << "; launch site at "
+              << std::lround (position_value (plan.launch_site.at)[0]) << ", "
+              << std::lround (position_value (plan.launch_site.at)[2])
+              << "; LC-39A at "
+              << std::lround (position_value (plan.nasa_site.at)[0]) << ", "
+              << std::lround (position_value (plan.nasa_site.at)[2]) << '\n';
     return plan;
   }
 
   void append_base_clearings (const TrailheadBasePlan& base,
                               PlacesPlan& places) {
     using namespace trailhead_plan_parts;
-    if (base.depot.valid) {
-      for (int i = 0; i < machine_count; ++i)
-        if (static_cast<Machine> (i) != Machine::spaceship &&
-            static_cast<Machine> (i) != Machine::nasa_shuttle)
-          places.clearings.push_back ({ base.depot.parking[i], 15.0f * u::m });
-      places.clearings.push_back ({ base.depot.launch_pad, 15.0f * u::m });
-      places.clearings.push_back ({ base.depot.nasa_pad, 36.0f * u::m });
-      places.clearings.push_back (
-        { ahead (base.depot.nasa_pad, base.depot.forward, 26.0f * u::m),
-          22.0f * u::m });
-      places.clearings.push_back (
-        { ahead (base.depot.nasa_pad, base.depot.forward, 48.0f * u::m),
-          20.0f * u::m });
+    if (base.vehicle_garage.valid) {
+      const direction_t f = base.vehicle_garage.forward;
+      const direction_t l = left_of (f);
+      for (const meters_t x : { -9.0f * u::m, 0.0f * u::m, 9.0f * u::m }) {
+        places.clearings.push_back (
+          { ahead (base.vehicle_garage.at, l, x), 10.0f * u::m });
+        places.clearings.push_back (
+          { ahead (ahead (base.vehicle_garage.at, l, x), f, 7.5f * u::m),
+            9.0f * u::m });
+      }
     }
     if (base.garage.valid) {
       places.clearings.push_back ({ base.garage.at, 13.5f * u::m });
       places.clearings.push_back (
         { ahead (base.garage.at, base.garage.forward, 9.0f * u::m),
           8.5f * u::m });
-      // Wide straight drive corridor out from the garage toward the woods
-      // while leaving tall burning forest trees standing around 49 m!
+      // Straight drive corridor out from the fire garage toward woodland.
       for (const meters_t d : { 16.0f * u::m,
                                 22.0f * u::m,
                                 28.0f * u::m,
@@ -1004,15 +1257,21 @@ namespace moppe::game {
     if (base.house.valid)
       places.clearings.push_back ({ base.house.building.at, 10.5f * u::m });
     if (base.helipad.valid)
-      places.clearings.push_back ({ base.helipad.at, 14.5f * u::m });
+      places.clearings.push_back ({ base.helipad.at, 15.5f * u::m });
     if (base.runway.valid) {
-      // Clear trees and boulders along the entire runway plus approach and
-      // takeoff climb-out corridors at both ends!
-      for (meters_t d = -8.0f * u::m; d <= base.runway.length + 22.0f * u::m;
+      for (meters_t d = -12.0f * u::m; d <= base.runway.length + 26.0f * u::m;
            d += 8.0f * u::m) {
         places.clearings.push_back (
-          { ahead (base.runway.start, base.runway.forward, d), 9.5f * u::m });
+          { ahead (base.runway.start, base.runway.forward, d), 11.5f * u::m });
       }
+    }
+    if (base.launch_site.valid)
+      places.clearings.push_back ({ base.launch_site.at, 18.0f * u::m });
+    if (base.nasa_site.valid) {
+      places.clearings.push_back ({ base.nasa_site.at, 32.0f * u::m });
+      places.clearings.push_back (
+        { ahead (base.nasa_site.at, base.nasa_site.forward, 24.0f * u::m),
+          20.0f * u::m });
     }
     if (base.has_harvester_spot) {
       places.clearings.push_back ({ base.harvester_spot, 8.0f * u::m });
@@ -1025,18 +1284,16 @@ namespace moppe::game {
         places.clearings.push_back ({ mid, 6.5f * u::m });
       }
     }
-    if (base.has_garbage_spot)
-      places.clearings.push_back ({ base.garbage_spot, 9.0f * u::m });
+    if (base.has_logging_spot)
+      places.clearings.push_back ({ base.logging_spot, 11.0f * u::m });
     if (base.has_timber_spot)
-      places.clearings.push_back ({ base.timber_spot, 9.0f * u::m });
-    if (base.has_x_wing_spot)
-      places.clearings.push_back ({ base.x_wing_spot, 10.5f * u::m });
+      places.clearings.push_back ({ base.timber_spot, 10.0f * u::m });
     if (base.has_monster_spot)
-      places.clearings.push_back ({ base.monster_spot, 9.0f * u::m });
-    if (base.has_ice_cream_spot)
-      places.clearings.push_back ({ base.ice_cream_spot, 9.0f * u::m });
+      places.clearings.push_back ({ base.monster_spot, 14.0f * u::m });
+    if (base.has_x_wing_spot)
+      places.clearings.push_back ({ base.x_wing_spot, 12.5f * u::m });
     if (base.has_ufo_spot)
-      places.clearings.push_back ({ base.ufo_spot, 10.5f * u::m });
+      places.clearings.push_back ({ base.ufo_spot, 12.5f * u::m });
   }
 
   std::optional<terrain::SurfaceElevation>
@@ -1062,6 +1319,16 @@ namespace moppe::game {
       return std::pair { lx, lz };
     };
 
+    if (base.vehicle_garage.valid) {
+      const auto& vg = base.vehicle_garage;
+      const auto [lx, lz] = local_of (vg.at, vg.forward);
+      if (abs (lx) <= vehicle_garage_half_width + 0.6f * u::m &&
+          lz >= -vehicle_garage_half_depth - 0.3f * u::m &&
+          lz <= vehicle_garage_half_depth + vehicle_garage_apron_depth) {
+        raise (terrain::surface_elevation_point (
+          position_value (vg.at)[1] * u::m + vg.floor_height));
+      }
+    }
     if (base.garage.valid) {
       const auto [lx, lz] = local_of (base.garage.at, base.garage.forward);
       if (abs (lx) <= garage_half_width && lz >= -garage_half_depth &&
@@ -1096,6 +1363,26 @@ namespace moppe::game {
           runway_elevation_at (base.runway, lz)));
       }
     }
+    if (base.launch_site.valid) {
+      const auto [lx, lz] =
+        local_of (base.launch_site.at, base.launch_site.forward);
+      if (abs (lx) <= base.launch_site.half_extent &&
+          abs (lz) <= base.launch_site.half_extent) {
+        raise (terrain::surface_elevation_point (
+          position_value (base.launch_site.at)[1] * u::m +
+          base.launch_site.deck_height));
+      }
+    }
+    if (base.nasa_site.valid) {
+      const auto [lx, lz] =
+        local_of (base.nasa_site.at, base.nasa_site.forward);
+      if (abs (lx) <= base.nasa_site.half_extent &&
+          abs (lz) <= base.nasa_site.half_extent) {
+        raise (terrain::surface_elevation_point (
+          position_value (base.nasa_site.at)[1] * u::m +
+          base.nasa_site.deck_height));
+      }
+    }
     return out;
   }
 
@@ -1111,6 +1398,18 @@ namespace moppe::game {
         .half_z = garage_half_depth - 0.35f * u::m,
         .floor = base.garage.floor_height,
         .ceiling = garage_wall_height - 0.15f * u::m,
+      });
+    }
+    if (base.vehicle_garage.valid) {
+      const direction_t f =
+        level_dir (direction_value (base.vehicle_garage.forward));
+      rooms.push_back ({
+        .centre = base.vehicle_garage.at,
+        .x = left_of (f),
+        .half_x = vehicle_garage_half_width - 0.35f * u::m,
+        .half_z = vehicle_garage_half_depth - 0.35f * u::m,
+        .floor = base.vehicle_garage.floor_height,
+        .ceiling = vehicle_garage_wall_height - 0.15f * u::m,
       });
     }
     if (base.house.valid) {

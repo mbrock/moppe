@@ -97,8 +97,11 @@ namespace moppe {
       // Keep the outgoing session and world alive until the new session has
       // bound to the completed world. The session owns every direct
       // terrain/surface borrower, so it must retire before its old world.
-      if (m_generated_world)
+      if (m_generated_world) {
         mov::attach_refinement (m_generated_world->surface (), nullptr);
+        mov::attach_earthworks (m_generated_world->surface (), nullptr);
+        mov::attach_floors (m_generated_world->surface (), {});
+      }
       m_fine_terrain.reset ();
       std::unique_ptr<GeneratedWorld> retired_world =
         std::move (m_generated_world);
@@ -393,6 +396,7 @@ namespace moppe {
         m_trunk_field.set_tile_trunks (WorldPlaces::landscape_trunks,
                                        m_places.landscape.colliders ());
         m_trunk_field.append_trunks (m_places.base_landscape.colliders ());
+        m_trunk_field.append_boxes (m_places.base_landscape.box_colliders ());
         m_trunk_field.set_tile_trunks (
           WorldPlaces::site_trunks, m_places.convivial_landscape.colliders ());
         m_trunk_field.append_trunks (bus_stop_colliders (m_places.bus));
@@ -435,13 +439,32 @@ namespace moppe {
       prepare_world_water ();
       prepare_world_surface ();
       place_stars_and_player ();
-      if (m_fine_terrain)
-        m_fine_terrain->prime_around (plan (m_spawn_position), 1);
       m_places.plan (world_ground (),
                      session (),
                      static_cast<std::uint32_t> (recipe ().seed ().value),
                      m_place_names,
                      m_spawn_position);
+      // Grade engineered structure pads into the terrain surface, fine tile
+      // cache, and CPU physics before terrain upload, forest/boulder streaming,
+      // and vehicle placement so every foundation sits flush on level earth!
+      if (!m_places.base.earthworks.empty ()) {
+        m_generated_world->apply_earthworks (m_places.base.earthworks);
+        if (m_fine_terrain)
+          m_fine_terrain->set_earthworks (m_places.base.earthworks);
+        mov::attach_earthworks (surface (), &m_places.base.earthworks);
+      }
+      mov::attach_floors (
+        surface (),
+        [this] (plan_position_t pt)
+          -> std::optional<terrain::SurfaceElevation> {
+          std::optional<terrain::SurfaceElevation> h =
+            floor_at (m_places.layout, pt);
+          if (const auto bh = base_floor_at (m_places.base, pt))
+            h = h ? std::max (*h, *bh) : *bh;
+          return h;
+        });
+      if (m_fine_terrain)
+        m_fine_terrain->prime_around (plan (m_spawn_position), 1);
       log_memory_phase ("activate.places_plan");
       // Finish every reader of the full build-time fields (readings, water
       // sheets, normals, hydrology) before entering play fields so we do not
@@ -537,28 +560,23 @@ namespace moppe {
       m_parking.park_jet_ski (parking_lot (), jet_ski_demo);
       m_parking.park_spaceship (parking_lot ());
       m_parking.park_nasa_shuttle (parking_lot ());
-      // Named demos and walks set up their own scenes, including open water.
-      if ((!demo_name || std::string_view (demo_name) == "spaceship" ||
-           std::string_view (demo_name).starts_with ("nasa_shuttle") ||
-           std::string_view (demo_name) == "shuttle") &&
-          !walk_name) {
-        m_parking.fill_depot (parking_lot ());
-        const auto& depot = m_places.base.depot;
-        // Look along the aisle from the bike end, with both rows in view.
-        const auto side = unit_direction (
-          cross (Vec3 (0, 1, 0), direction_value (depot.forward)));
-        const auto entrance =
-          plan (depot.centre) - plan (along (side, 39.5f * u::m));
-        session ().set_mode (Doing::on_foot ());
-        session ().walker ().spawn (
-          terrain::at_elevation (
-            entrance, world_ground ().elevation (entrance) + 0.1f * u::m),
-          side);
-        session ().start_on_foot ();
-        session ().settle_camera (surface ());
-      } else {
-        m_parking.park_land_and_air (parking_lot ());
+      // Re-seat the trailhead bike with the full obstacle & solid-box field
+      // attached so it immediately collides with garage walls and roofs.
+      {
+        session ().bike ().set_trunks (&m_trunk_field);
+        const plan_position_t bp = plan (m_spawn_position);
+        const meters_t gy (
+          world_ground ().elevation (bp).delta_from_zero ());
+        m_spawn_position = at_height (bp, gy + 1.2f * u::m);
+        m_initial_spawn = m_spawn_position;
+        session ().bike ().reset (position_value (m_spawn_position));
+        if (!demo_name || walk_name) {
+          session ().set_mode (Doing::on_foot ());
+          session ().start_on_foot ();
+          session ().settle_camera (surface ());
+        }
       }
+      m_parking.park_land_and_air (parking_lot ());
       m_wakes.clear ();
       m_water_cannon.clear ();
       m_fire_hose.clear ();
@@ -587,6 +605,32 @@ namespace moppe {
         demo_name ? std::string_view (demo_name) : std::string_view {});
       game::stage_rescue (session (), world_ground ());
       m_walk.stage (script_stage ());
+      // If a demo or walk staged the subject far from spawn (e.g. airfield or
+      // LC-39A), prime & upload the fine terrain tiles around the subject so
+      // its graded earthwork pad renders at full 4x precision from frame 1.
+      if (m_fine_terrain &&
+          plan_distance (session ().subject_position (), m_spawn_position) >
+            80.0f * u::m) {
+        m_fine_terrain->prime_around (plan (session ().subject_position ()), 1);
+        constexpr int initial_budget = 9;
+        terrain::FineTerrainCache::ReadyTile ready;
+        for (int i = 0;
+             i < initial_budget && m_fine_terrain->pop_ready_gpu_tile (ready);
+             ++i)
+          r.upload_fine_terrain_tile (
+            ready.slot_x,
+            ready.slot_z,
+            static_cast<int> (terrain::FineTerrainCache::tile_fine),
+            ready.heights);
+        const auto win = m_fine_terrain->window_state ();
+        r.set_fine_terrain_window ({
+          .origin_tx = win.origin_tx,
+          .origin_tz = win.origin_tz,
+          .tile_coarse_cells = win.tile_coarse_cells,
+          .window_side = win.window_side,
+          .valid_mask = win.valid_mask,
+        });
+      }
       // MOPPE_MAP=whole|near: the map unfolded from the start, for a
       // capture of it.
       if (const char* map = moppe::environment ("MOPPE_MAP"))

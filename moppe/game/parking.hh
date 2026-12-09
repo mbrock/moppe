@@ -90,14 +90,12 @@ namespace moppe::game {
     void park_ice_cream_truck (const ParkingLot& lot) const;
     void park_spaceship (const ParkingLot& lot) const;
     void park_nasa_shuttle (const ParkingLot& lot) const;
-    // Parks all trailhead land and air machines outside the depot and launch
-    // pads (everything except the bike, watercraft, survey shuttle, and Space
-    // Shuttle).
+    // Parks every land and air machine in its trailhead bay or thematic world
+    // landmark (everything except the bike, watercraft, survey shuttle, and
+    // NASA Space Shuttle).
     void park_land_and_air (
       const ParkingLot& lot,
       std::span<const position_t> avoid_helicopters = {}) const;
-    void fill_depot (const ParkingLot& lot);
-    bool launch_stored_boat (const ParkingLot& lot);
     void park_ufo (const ParkingLot& lot) const;
 
     // The mountainbike is left at the top of the trail's nearest climb,
@@ -165,13 +163,6 @@ namespace moppe::game {
                                const char* name,
                                const position_t& at,
                                const char* where);
-
-    struct Slip {
-      position_t bay;
-      position_t berth;
-      direction_t forward;
-    };
-    std::array<std::optional<Slip>, 2> m_dry_slips {};
 
     // The shore the boat was left at, when it was.
     std::optional<position_t> m_mooring;

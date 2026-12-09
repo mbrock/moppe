@@ -4,26 +4,36 @@ The tour of what the game does, with the switches that stage each feature
 for captures and recordings. AGENTS.md carries only what an agent needs to
 build, test, and change the code; read this when working on a feature.
 
-- The trailhead fleet garage holds 21 vehicles in two rows of outward-facing
-  bays. Walk up and press `F` to take one out. Boarding the boat or jet ski
-  launches it at its mooring. The survey shuttle has its own marked launchpad
-  and service tower. Find **launch site** on the map, board with `F`, steer
-  with the movement keys, climb with `Space`, and descend with `Shift`.
-  `MOPPE_DEMO=spaceship` starts in its pilot seat. A **NASA Space Shuttle
+- At the trailhead spawn, a compact 5-bay Nordic timber garage houses the
+  everyday land vehicles (tractor, jeep, caddy, rally car, and pickup) on a
+  level concrete slab over cut-and-fill earthworks with solid walls, lintels,
+  and pitched roof colliders, beside the Falu-red fire bay (fire truck),
+  walkable Swedish cottage, and the parked motorbike. The rest of the fleet
+  is distributed across thematic places in the world (and always reachable
+  instantly from the `` ` `` vehicle menu): boat and jet ski moored at the
+  landing jetty, snowmobile on the broadest high snowfield, mountain bike at
+  the top of the trail climb, Long John outside a lived-in farmhouse, police
+  car on roadside patrol along the bus loop, ice cream and garbage trucks by
+  hamlets and roads, harvester and timber truck at a forest logging landing,
+  bush plane and helicopter at a remote graded valley **airfield** (runway +
+  helipad), monster truck in an open highland bowl, LEGO X-Wing in a secluded
+  mossy forest clearing, UFO on a high ridge/sanctuary clearing, survey
+  shuttle at its remote **launch site**, and a **NASA Space Shuttle
   Orbiter**, Discovery at 0.45 scale (`tools/figure/nasa_shuttle.py`,
   lofted like the police car; its doors, arm, rudder, elevons, and gear
-  are assemblies of their own about the hinges the model marks), also
-  stands at its own **NASA LC-39A** launch complex
-  (concrete flame-trench apron, orange-and-grey Fixed Service Structure gantry,
-  White Room crew-access arm, and four lightning masts). Hold `E` for full
-  RS-25 main engine burn with Mach-diamond exhaust plumes and launchpad deluge
-  steam, climb through the 3D clouds into the darkening stratosphere with
-  `Space`, toggle the clam-shell payload bay doors and Canadarm with `R`, and
-  descend with `Shift` (landing gear deploys automatically near the ground).
-  `MOPPE_DEMO=nasa_shuttle` starts on LC-39A ready for liftoff.
+  are assemblies of their own about the hinges the model marks), standing at
+  its own remote **NASA LC-39A** launch complex
+  (level concrete flame-trench apron over cut-and-fill earthworks,
+  orange-and-grey Fixed Service Structure gantry, White Room crew-access arm,
+  and four lightning masts). Hold `E` for full RS-25 main engine burn with
+  Mach-diamond exhaust plumes and launchpad deluge steam, climb through the
+  3D clouds into the darkening stratosphere with `Space`, toggle the
+  clam-shell payload bay doors and Canadarm with `R`, and descend with
+  `Shift` (landing gear deploys automatically near the ground).
+  `MOPPE_DEMO=spaceship` and `MOPPE_DEMO=nasa_shuttle` start on their pads.
 - A Swedish police saloon (polisbil, a 1990s Volvo 850,
   `tools/figure/police_car.py`, lofted like the Caddy from the shared
-  `tools/figure/bodywork.py`) parks in the depot's rear row: white, with
+  `tools/figure/bodywork.py`) patrols along the main paved bus loop road: white, with
   blue wings and rear quarters, POLIS across the bonnet and front doors,
   and Stockholm's arms on the rear doors. `Space` switches the blue lights
   on and off (the two domes on the red roof bar turn half a turn apart)
@@ -47,13 +57,15 @@ build, test, and change the code; read this when working on a feature.
   police car's, a separate propeller), and the UFO (`ufo.py`, turned
   from one profile, its ring of rim lamps a separate assembly).
   `MOPPE_DEMO=x_wing`, `plane`, and `ufo` start at their controls.
-- Bay stripes are cut into the depot's concrete apron. The rescue garage
-  has recessed glazed windows, folded sheet roofing and gutters. Its siding
+- Bay stripes are cut into the 5-bay trailhead garage's level concrete slab
+  and apron. Both trailhead garages have recessed glazed windows, folded sheet
+  roofing, gutters, and solid wall/lintel/roof colliders. Their siding
   and the farms' timber, slate, shingles and stone use repeating albedo and
   slope tiles. Both filter with distance. The tiles are authored in
   `tools/figure/building_textures.py`. Farm walls, floors and eaves carry
   baked ambient visibility, with a separate bake for roofless ruins. The
-  rescue garage and fleet depot trace their static geometry once on load.
+  trailhead structures and launch complexes trace their static geometry once
+  on load.
   Overcast light (`MOPPE_WEATHER=overcast`) makes the falloff from a
   doorway into the building especially easy to see.
 - Game controller: left stick drives and steers; right stick looks around

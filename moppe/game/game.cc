@@ -32,6 +32,8 @@ namespace moppe {
         mov::attach_refinement (m_generated_world->surface (), nullptr);
         mov::attach_ice (m_generated_world->surface (), {});
         mov::attach_roads (m_generated_world->surface (), nullptr);
+        mov::attach_earthworks (m_generated_world->surface (), nullptr);
+        mov::attach_floors (m_generated_world->surface (), {});
       }
       m_fine_terrain.reset ();
     }
@@ -470,10 +472,6 @@ namespace moppe {
                               generated_world ().water_view (),
                               strangers,
                               &around);
-      if (m_parking.launch_stored_boat (parking_lot ())) {
-        session ().settle_camera (surface ());
-        m_teleport_cut = true;
-      }
       if (advance.say_ouchies)
         platform::say ("Ouchies. That hurts.");
 

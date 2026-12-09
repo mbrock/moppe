@@ -5,6 +5,7 @@
 #ifndef MOPPE_TERRAIN_FINE_TERRAIN_CACHE_HH
 #define MOPPE_TERRAIN_FINE_TERRAIN_CACHE_HH
 
+#include <moppe/terrain/site_earthworks.hh>
 #include <moppe/terrain/tile_refinement.hh>
 
 #include <array>
@@ -98,6 +99,10 @@ namespace moppe::terrain {
     bool active () const noexcept {
       return m_active;
     }
+
+    // Installs engineered cut-and-fill grading pads applied to every refined
+    // tile as it is installed (before prime_around or after re-grading).
+    void set_earthworks (SiteEarthworks earthworks);
 
     // Synchronously refines a (2*half_span+1)^2 neighbourhood centered on `at`
     // in parallel so spawn/teleport frames start with sharp near-field detail.
@@ -193,6 +198,7 @@ namespace moppe::terrain {
     int m_origin_tz = 0;
     bool m_has_origin = false;
     std::array<Slot, slot_count> m_slots {};
+    std::shared_ptr<const SiteEarthworks> m_earthworks;
     std::shared_ptr<const Snapshot> m_snapshot;
     std::atomic<std::uint64_t> m_revision { 0 };
 

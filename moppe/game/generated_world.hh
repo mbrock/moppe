@@ -8,6 +8,7 @@
 #include <moppe/terrain/flood.hh>
 #include <moppe/terrain/local_evolution.hh>
 #include <moppe/terrain/roads.hh>
+#include <moppe/terrain/site_earthworks.hh>
 #include <moppe/terrain/route_graph.hh>
 #include <moppe/terrain/trail.hh>
 #include <moppe/terrain/water_view.hh>
@@ -167,6 +168,13 @@ namespace moppe::game {
     terrain::WaterView water_view () const {
       return m_build ? terrain::WaterView (&m_build->water)
                      : terrain::WaterView (m_runtime_water.value ());
+    }
+
+    // Grades the in-memory terrain surface (and build-time soil exposure
+    // readings, while present) with engineered cut-and-fill site pads.
+    void apply_earthworks (const terrain::SiteEarthworks& earthworks) {
+      earthworks.apply_to_surface (
+        m_surface, m_build ? &m_build->readings : nullptr);
     }
 
     // Drop generation-only fields (hydrology grids, earthwork, sediment, and

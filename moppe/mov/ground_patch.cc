@@ -15,6 +15,10 @@ namespace moppe::mov {
     const terrain::RoadSurface* the_roads = nullptr;
     const map::SurfaceGeometry* ice_surface = nullptr;
     IceHeightFn the_ice {};
+    const map::SurfaceGeometry* earthworks_surface = nullptr;
+    const terrain::SiteEarthworks* the_earthworks = nullptr;
+    const map::SurfaceGeometry* floors_surface = nullptr;
+    FloorHeightFn the_floors {};
 
     terrain::SurfaceElevation
     base_elevation (const map::SurfaceGeometry& surface, plan_position_t at) {
@@ -55,6 +59,20 @@ namespace moppe::mov {
     the_ice = std::move (ice_height);
   }
 
+  void attach_earthworks (const map::SurfaceGeometry& surface,
+                          const terrain::SiteEarthworks* earthworks) {
+    earthworks_surface =
+      (earthworks && !earthworks->empty ()) ? &surface : nullptr;
+    the_earthworks =
+      (earthworks && !earthworks->empty ()) ? earthworks : nullptr;
+  }
+
+  void attach_floors (const map::SurfaceGeometry& surface,
+                      FloorHeightFn floor_height) {
+    floors_surface = floor_height ? &surface : nullptr;
+    the_floors = std::move (floor_height);
+  }
+
   bool on_frozen_ice (const map::SurfaceGeometry& surface,
                       const position_t& at) {
     if (&surface != ice_surface || !the_ice)
@@ -71,6 +89,12 @@ namespace moppe::mov {
     const terrain::SurfaceElevation field = base_elevation (surface, at);
     terrain::SurfaceElevation h =
       &surface == roads_surface ? the_roads->ground (at, field) : field;
+    if (&surface == earthworks_surface && the_earthworks)
+      h = the_earthworks->ground (at, h);
+    if (&surface == floors_surface && the_floors) {
+      if (const auto floor = the_floors (at))
+        h = std::max (h, *floor);
+    }
     if (&surface == ice_surface && the_ice) {
       const terrain::SurfaceElevation ice = the_ice (at);
       if (ice > h)
@@ -88,6 +112,27 @@ namespace moppe::mov {
       const terrain::SurfaceElevation field = base_elevation (surface, pt);
       if (the_ice (pt) > field)
         return Vec3 (0, 1, 0);
+    }
+    const bool has_floor =
+      &surface == floors_surface && the_floors && the_floors (pt).has_value ();
+    const bool has_earthwork =
+      &surface == earthworks_surface && the_earthworks &&
+      the_earthworks->sample (pt, base_elevation (surface, pt)).weight >
+        0.0f * proportion[one];
+    if (has_floor || has_earthwork) {
+      constexpr meters_t step = 0.25f * u::m;
+      const meters_t hx0 =
+        ground_height (surface, x - meters_value (step), z) * u::m;
+      const meters_t hx1 =
+        ground_height (surface, x + meters_value (step), z) * u::m;
+      const meters_t hz0 =
+        ground_height (surface, x, z - meters_value (step)) * u::m;
+      const meters_t hz1 =
+        ground_height (surface, x, z + meters_value (step)) * u::m;
+      return normalized (
+        Vec3 (((hx0 - hx1) / (2.0f * step)).numerical_value_in (one),
+              1.0f,
+              ((hz0 - hz1) / (2.0f * step)).numerical_value_in (one)));
     }
     if (&surface == roads_surface) {
       // Use the road normal only when a neighbouring tread changes height.
@@ -241,30 +286,63 @@ namespace moppe::mov {
 
     if (!trunks)
       return;
+    const position_t focus_at = at_height (centre (), 0.0f * u::m);
     const std::vector<Trunk> nearby =
-      trunks->gather (at_height (centre (), 0.0f * u::m), m_params.trunk_reach);
-    if (nearby.empty ())
+      trunks->gather (focus_at, m_params.trunk_reach);
+    const std::vector<SolidBox> nearby_boxes =
+      trunks->gather_boxes (focus_at, m_params.trunk_reach);
+    if (nearby.empty () && nearby_boxes.empty ())
       return;
-    obstacles ();
     b3ShapeDef obstacle = b3DefaultShapeDef ();
     obstacle.baseMaterial.friction =
       m_params.obstacle_friction.numerical_value_in (one);
     obstacle.baseMaterial.restitution = m_params.obstacle_restitution;
     obstacle.filter.categoryBits = m_params.obstacle_bit;
     obstacle.filter.maskBits = m_params.obstacle_mask;
-    for (const Trunk& trunk : nearby) {
-      if (!(trunk.radius > 0.0f * u::m) ||
-          !std::isfinite (meters_value (trunk.radius)) ||
-          !std::isfinite (meters_value (trunk.height)) ||
-          !std::isfinite (position_value (trunk.root)[0]) ||
-          !std::isfinite (position_value (trunk.root)[1]) ||
-          !std::isfinite (position_value (trunk.root)[2]))
-        continue;
-      b3Capsule capsule;
-      capsule.center1 = to_b3 (position_value (trunk.point (trunk.radius)));
-      capsule.center2 = to_b3 (position_value (trunk.point (trunk.height)));
-      capsule.radius = meters_value (trunk.radius);
-      b3CreateCapsuleShape (m_obstacles, &obstacle, &capsule);
+    if (!nearby.empty ()) {
+      obstacles ();
+      for (const Trunk& trunk : nearby) {
+        if (!(trunk.radius > 0.0f * u::m) ||
+            !std::isfinite (meters_value (trunk.radius)) ||
+            !std::isfinite (meters_value (trunk.height)) ||
+            !std::isfinite (position_value (trunk.root)[0]) ||
+            !std::isfinite (position_value (trunk.root)[1]) ||
+            !std::isfinite (position_value (trunk.root)[2]))
+          continue;
+        b3Capsule capsule;
+        capsule.center1 = to_b3 (position_value (trunk.point (trunk.radius)));
+        capsule.center2 = to_b3 (position_value (trunk.point (trunk.height)));
+        capsule.radius = meters_value (trunk.radius);
+        b3CreateCapsuleShape (m_obstacles, &obstacle, &capsule);
+      }
+    }
+    if (!nearby_boxes.empty ()) {
+      const position_t origin = at_height (corner (), 0.0f * u::m);
+      for (const SolidBox& box : nearby_boxes) {
+        const Vec3 he = extent_value (box.half_extents);
+        if (!(he[0] > 0.0f && he[1] > 0.0f && he[2] > 0.0f) ||
+            !std::isfinite (he[0]) || !std::isfinite (he[1]) ||
+            !std::isfinite (he[2]) ||
+            !std::isfinite (position_value (box.center)[0]) ||
+            !std::isfinite (position_value (box.center)[1]) ||
+            !std::isfinite (position_value (box.center)[2]))
+          continue;
+        const b3Matrix3 basis { to_b3 (box.x_axis),
+                                to_b3 (box.y_axis),
+                                to_b3 (box.z_axis) };
+        const b3Quat turn = b3NormalizeQuat (b3MakeQuatFromMatrix (&basis));
+        if (box.walkable_floor) {
+          const displacement_t local_center =
+            quantity_cast<isq::displacement> (box.center - origin);
+          const b3BoxHull hull = b3MakeTransformedBoxHull (
+            he[0], he[1], he[2], { to_b3 (local_center), turn });
+          b3CreateHullShape (m_ground, &shape, &hull.base);
+        } else {
+          const b3BoxHull hull = b3MakeTransformedBoxHull (
+            he[0], he[1], he[2], { to_b3 (box.center), turn });
+          b3CreateHullShape (obstacles (), &obstacle, &hull.base);
+        }
+      }
     }
   }
 

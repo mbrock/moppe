@@ -1269,27 +1269,30 @@ namespace moppe::game {
             .half_length = garage_half_depth,
             .kind = MapStructures::Footprint::Kind::Building,
           });
-        if (base->depot.valid) {
+        if (base->vehicle_garage.valid)
           out.footprints.push_back ({
-            .center = plan (base->depot.centre),
-            .forward = plan_dir (base->depot.forward),
-            .half_width = depot_half_width,
-            .half_length = depot_half_depth,
+            .center = plan (base->vehicle_garage.at),
+            .forward = plan_dir (base->vehicle_garage.forward),
+            .half_width = vehicle_garage_half_width,
+            .half_length = vehicle_garage_half_depth,
             .kind = MapStructures::Footprint::Kind::Building,
           });
+        if (base->launch_site.valid)
           out.footprints.push_back ({
-            .center = plan (base->depot.launch_pad),
-            .half_width = 10.5f * u::m,
-            .half_length = 10.5f * u::m,
+            .center = plan (base->launch_site.at),
+            .forward = plan_dir (base->launch_site.forward),
+            .half_width = base->launch_site.half_extent,
+            .half_length = base->launch_site.half_extent,
             .kind = MapStructures::Footprint::Kind::Pad,
           });
+        if (base->nasa_site.valid)
           out.footprints.push_back ({
-            .center = plan (base->depot.nasa_pad),
-            .half_width = 14.5f * u::m,
-            .half_length = 14.5f * u::m,
+            .center = plan (base->nasa_site.at),
+            .forward = plan_dir (base->nasa_site.forward),
+            .half_width = base->nasa_site.half_extent,
+            .half_length = base->nasa_site.half_extent,
             .kind = MapStructures::Footprint::Kind::Pad,
           });
-        }
         if (base->house.valid)
           add_building (base->house.building);
         if (base->runway.valid) {
@@ -1366,12 +1369,15 @@ namespace moppe::game {
         return length (d) <= limit;
       };
     const auto parked_at_depot = [&] (const position_t& at) {
-      if (!w.base || !w.base->depot.valid)
+      if (!w.base)
         return false;
-      return near_point (at, w.base->depot.centre, 115.0f * u::m) ||
-             near_point (at, w.home_base, 115.0f * u::m) ||
-             near_point (at, w.base->depot.launch_pad, 34.0f * u::m) ||
-             near_point (at, w.base->depot.nasa_pad, 34.0f * u::m);
+      if (w.base->vehicle_garage.valid &&
+          near_point (at, w.base->vehicle_garage.at, 32.0f * u::m))
+        return true;
+      if (w.base->garage.valid &&
+          near_point (at, w.base->garage.at, 20.0f * u::m))
+        return true;
+      return false;
     };
     std::vector<Mark> marks;
     const GameLogicState& logic = w.session.logic ();
@@ -1523,19 +1529,27 @@ namespace moppe::game {
                        .position = on_map (w.home_base),
                        .colour = place_kind (Place::Trailhead).ink,
                        .name = "trailhead" });
-    if (w.base && w.base->depot.valid) {
-      marks.push_back ({ .kind = Mark::Kind::Place,
-                         .position = on_map (w.base->depot.centre),
-                         .colour = DisplayColor (0.76f, 0.33f, 0.21f),
-                         .name = "fleet depot" });
-      marks.push_back ({ .kind = Mark::Kind::Place,
-                         .position = on_map (w.base->depot.launch_pad),
-                         .colour = DisplayColor (0.94f, 0.56f, 0.16f),
-                         .name = "launch site" });
-      marks.push_back ({ .kind = Mark::Kind::Place,
-                         .position = on_map (w.base->depot.nasa_pad),
-                         .colour = DisplayColor (0.10f, 0.34f, 0.78f),
-                         .name = "NASA LC-39A" });
+    if (w.base) {
+      if (w.base->runway.valid) {
+        const position_t mid =
+          w.base->runway.start +
+          quantity_cast<isq::position_vector> (
+            along (w.base->runway.forward, 0.5f * w.base->runway.length));
+        marks.push_back ({ .kind = Mark::Kind::Place,
+                           .position = on_map (mid),
+                           .colour = DisplayColor (0.28f, 0.44f, 0.56f),
+                           .name = "airfield" });
+      }
+      if (w.base->launch_site.valid)
+        marks.push_back ({ .kind = Mark::Kind::Place,
+                           .position = on_map (w.base->launch_site.at),
+                           .colour = DisplayColor (0.94f, 0.56f, 0.16f),
+                           .name = "launch site" });
+      if (w.base->nasa_site.valid)
+        marks.push_back ({ .kind = Mark::Kind::Place,
+                           .position = on_map (w.base->nasa_site.at),
+                           .colour = DisplayColor (0.10f, 0.34f, 0.78f),
+                           .name = "NASA LC-39A" });
     }
     // The road network's places, by name; last, so drawn under the
     // rest.

@@ -115,46 +115,62 @@ MOPPE_TEST (
 
   const TrailheadBasePlan base = plan_trailhead_base (pg, spawn, heading);
   MOPPE_CHECK (base.garage.valid);
+  MOPPE_CHECK (base.vehicle_garage.valid);
   MOPPE_CHECK (base.house.valid);
   MOPPE_CHECK (base.helipad.valid);
   MOPPE_CHECK (base.runway.valid);
+  MOPPE_CHECK (base.launch_site.valid);
+  MOPPE_CHECK (base.nasa_site.valid);
   MOPPE_CHECK (base.has_harvester_spot);
+  MOPPE_CHECK (!base.earthworks.empty ());
 
-  // Garage, little house, and helipad stay clearly separated, and the runway
-  // sits right beside the garage!
+  // Trailhead buildings stay separated around spawn, while the bush airfield
+  // and orbital launch sites sit well outside the trailhead!
   const auto flat = [] (const position_t& a, const position_t& b) {
     const plan_displacement_t d = plan (a) - plan (b);
     return meters_value (hypot (x_of (d), z_of (d)));
   };
+  MOPPE_CHECK (flat (base.garage.at, base.vehicle_garage.at) >= 21.5f);
   MOPPE_CHECK (flat (base.garage.at, base.house.building.at) >= 17.5f);
-  MOPPE_CHECK (flat (base.garage.at, base.helipad.at) >= 21.5f);
-  MOPPE_CHECK (flat (base.house.building.at, base.helipad.at) >= 19.5f);
-  MOPPE_CHECK (flat (base.garage.at, base.runway.start) <= 26.0f);
+  MOPPE_CHECK (flat (base.vehicle_garage.at, base.house.building.at) >= 19.5f);
+  MOPPE_CHECK (flat (spawn, base.runway.start) >= 60.0f);
+  MOPPE_CHECK (flat (base.runway.start, base.helipad.at) <= 75.0f);
+  MOPPE_CHECK (flat (spawn, base.launch_site.at) >= 75.0f);
+  MOPPE_CHECK (flat (spawn, base.nasa_site.at) >= 85.0f);
+  MOPPE_CHECK (flat (base.launch_site.at, base.nasa_site.at) >= 65.0f);
 
-  // Clearings cover all structures, the drive lane, and the runway.
+  // Clearings cover all structures, the drive lane, airfield, and launch pads.
   PlacesPlan places;
   places.period = pg.period;
   append_base_clearings (base, places);
   MOPPE_CHECK (cleared (places, base.garage.at));
+  MOPPE_CHECK (cleared (places, base.vehicle_garage.at));
   MOPPE_CHECK (cleared (places, base.house.building.at));
   MOPPE_CHECK (cleared (places, base.helipad.at));
   MOPPE_CHECK (cleared (places, base.runway.plane_spot));
+  MOPPE_CHECK (cleared (places, base.launch_site.at));
+  MOPPE_CHECK (cleared (places, base.nasa_site.at));
 
-  // Walkable/drivable floor heights exist inside garage, little house, on
-  // helipad, and along the asphalt runway!
+  // Walkable/drivable floor heights exist inside both garages, little house,
+  // helipad, runway, and both launch pads!
   MOPPE_CHECK (base_floor_at (base, plan (base.garage.at)).has_value ());
+  MOPPE_CHECK (
+    base_floor_at (base, plan (base.vehicle_garage.at)).has_value ());
   MOPPE_CHECK (
     base_floor_at (base, plan (base.house.building.at)).has_value ());
   MOPPE_CHECK (base_floor_at (base, plan (base.helipad.at)).has_value ());
   MOPPE_CHECK (
     base_floor_at (base, plan (base.runway.plane_spot)).has_value ());
-  MOPPE_CHECK (base_rooms (base).size () == 2u);
+  MOPPE_CHECK (base_floor_at (base, plan (base.launch_site.at)).has_value ());
+  MOPPE_CHECK (base_floor_at (base, plan (base.nasa_site.at)).has_value ());
+  MOPPE_CHECK (base_rooms (base).size () == 3u);
 
-  // Baked geometry and colliders build cleanly without crashing.
+  // Baked geometry and solid box + trunk colliders build cleanly.
   test::RecordingRenderer rr;
   TrailheadBaseLandscape landscape;
   landscape.rebuild (rr, base, pg);
   MOPPE_CHECK (!landscape.colliders ().empty ());
+  MOPPE_CHECK (!landscape.box_colliders ().empty ());
   render::DrawList dl;
   landscape.draw (rr, spawn, 0x18000);
   landscape.draw_dynamic (dl,
@@ -172,8 +188,10 @@ MOPPE_TEST (helipad_keeps_its_ramp_and_fill_off_the_road_shoulder) {
   const auto forward = unit_direction (Vec3 (0, 0, 1));
   const auto original = plan_trailhead_base (ground, spawn, forward);
   const auto z = z_of (original.helipad.at);
+  const int x_mid =
+    static_cast<int> (std::lround (meters_value (x_of (original.helipad.at))));
   terrain::Road road { .kind = terrain::Road::Kind::Road };
-  for (int x = 180; x <= 620; x += 4) {
+  for (int x = x_mid - 220; x <= x_mid + 220; x += 4) {
     const auto at = plan_position (x * u::m, z);
     road.points.push_back (at);
     road.heights.push_back (ground.ground (at));
@@ -197,14 +215,62 @@ MOPPE_TEST (helipad_deck_clears_the_uphill_rim) {
   };
   const auto base = plan_trailhead_base (
     ground, position (Vec3 (400, 80, 400)), unit_direction (Vec3 (0, 0, 1)));
+  // With cut-and-fill earthworks applied, both the helipad rim and the 5-bay
+  // trailhead garage footprint are graded dead-level under their concrete slabs.
   const auto& pad = base.helipad;
   const auto rim = plan_position (x_of (pad.at) + pad.radius, z_of (pad.at));
+  const auto graded_rim = base.earthworks.ground (rim, ground.ground (rim));
   const auto deck = base_floor_at (base, plan (pad.at));
   MOPPE_CHECK (deck.has_value ());
-  MOPPE_CHECK (*deck > ground.ground (rim) + 0.13f * u::m);
+  MOPPE_CHECK (*deck > graded_rim + 0.08f * u::m);
+
+  // Verify the 5-bay trailhead garage terrace is dead-level across all 5 bays
+  // despite the 10% natural hillside slope!
+  const auto vg_center =
+    base.earthworks.ground (plan (base.vehicle_garage.at),
+                            ground.ground (plan (base.vehicle_garage.at)));
+  for (std::size_t col = 0; col < VehicleGaragePlan::bay_count; ++col) {
+    const plan_position_t bp = plan (base.vehicle_garage.bay_spots[col]);
+    const auto graded = base.earthworks.ground (bp, ground.ground (bp));
+    MOPPE_CHECK (abs (graded - vg_center) < 0.01f * u::m);
+  }
 }
 
-MOPPE_TEST (fleet_garage_has_separate_bays_and_shuttle_launch_pad) {
+MOPPE_TEST (garage_roof_colliders_block_vertical_takeoff) {
+  RescueBaseFixture fx;
+  const WorldGround wg = fx.ground ();
+  const position_t spawn = position (Vec3 (250, 80, 250));
+  const TrailheadBasePlan base = plan_trailhead_base (
+    wg.place_ground (), spawn, unit_direction (Vec3 (0, 0, 1)));
+  test::RecordingRenderer rr;
+  TrailheadBaseLandscape landscape;
+  landscape.rebuild (rr, base, wg.place_ground ());
+  fx.trunks.append_trunks (landscape.colliders ());
+  fx.trunks.append_boxes (landscape.box_colliders ());
+
+  // Place a helicopter inside bay 2 of the 5-bay garage and attempt to climb
+  // straight up; the solid pitched roof Box3D colliders must stop it beneath
+  // the roofline instead of letting it fly through the roof!
+  GameSession session (fx.params, fx.generated.surface ());
+  session.helicopter ().set_trunks (&fx.trunks);
+  const position_t bay_spot = base.vehicle_garage.bay_spots[2];
+  session.helicopter ().place (bay_spot, base.vehicle_garage.forward);
+  session.set_mode (Doing::driving (Machine::helicopter));
+  InputFrame climb {};
+  climb.boost = 1.0f * proportion[one];
+  const meters_t ridge_top =
+    y_of (base.vehicle_garage.at) + vehicle_garage_ridge_height + 0.4f * u::m;
+  for (int tick = 0; tick < 240; ++tick)
+    advance_game_session (fx.params,
+                          fx.generated.surface (),
+                          session,
+                          climb,
+                          (1.0f / 60.0f) * u::s,
+                          &fx.trunks);
+  MOPPE_CHECK (y_of (session.helicopter ().position ()) < ridge_top);
+}
+
+MOPPE_TEST (trailhead_garage_and_world_landmarks_spread_the_fleet) {
   RescueBaseFixture fx;
   GameSession session (fx.params, fx.generated.surface ());
   const auto ground = fx.ground ();
@@ -212,33 +278,52 @@ MOPPE_TEST (fleet_garage_has_separate_bays_and_shuttle_launch_pad) {
   const auto base = plan_trailhead_base (
     ground.place_ground (), spawn, unit_direction (Vec3 (0, 0, 1)));
   PlacesPlan places;
-  Parking garage;
+  Parking parking;
   const ParkingLot lot { session, ground, places, fx.trunks, spawn, &base };
-  garage.park_spaceship (lot);
-  garage.park_nasa_shuttle (lot);
-  garage.fill_depot (lot);
-  std::vector<plan_position_t> occupied;
-  for_each_machine (session.fleet (), [&] (Machine m, const auto& vehicle) {
-    const auto at = plan (vehicle.position ());
-    if (m == Machine::spaceship) {
-      MOPPE_CHECK (length (at - plan (base.depot.launch_pad)) < 0.1f * u::m);
-      MOPPE_CHECK (length (at - plan (base.depot.centre)) >= 70.0f * u::m);
-      return;
-    }
-    if (m == Machine::nasa_shuttle) {
-      MOPPE_CHECK (length (at - plan (base.depot.nasa_pad)) < 0.1f * u::m);
-      MOPPE_CHECK (length (at - plan (base.depot.centre)) >= 74.0f * u::m);
-      MOPPE_CHECK (length (at - plan (base.depot.launch_pad)) >= 48.0f * u::m);
-      return;
-    }
-    const auto i = static_cast<std::size_t> (m);
-    MOPPE_CHECK (length (at - plan (base.depot.parking[i])) < 0.5f * u::m);
-    MOPPE_CHECK (length (at - plan (base.depot.centre)) < 44.0f * u::m);
-    for (const auto& other : occupied)
-      MOPPE_CHECK (length (at - other) >= 5.5f * u::m);
-    occupied.push_back (at);
-  });
-  MOPPE_CHECK (occupied.size () == machine_count - 2);
+  parking.park_spaceship (lot);
+  parking.park_nasa_shuttle (lot);
+  parking.park_land_and_air (lot);
+
+  const auto dist_between = [&] (const position_t& a, const position_t& b) {
+    return length (
+      terrain::torus_offset (plan (a), plan (b), ground.period ()));
+  };
+
+  // Core 5 land vehicles stand cleanly inside the 5-bay trailhead garage.
+  for (std::size_t col = 0; col < VehicleGaragePlan::bay_count; ++col) {
+    const Machine m = base.vehicle_garage.bay_machines[col];
+    const position_t at = session.machine_body (m).position;
+    MOPPE_CHECK (dist_between (at, base.vehicle_garage.bay_spots[col]) <
+                 1.5f * u::m);
+  }
+  // Fire truck stands inside the fire garage.
+  MOPPE_CHECK (
+    dist_between (session.fire_truck ().position (), base.garage.bay_spot) <
+    1.5f * u::m);
+  // Bush plane and helicopter stand at the remote airfield (well away from the
+  // trailhead garage).
+  MOPPE_CHECK (
+    dist_between (session.plane ().position (), base.runway.plane_spot) <
+    1.5f * u::m);
+  MOPPE_CHECK (
+    dist_between (session.helicopter ().position (), base.helipad.at) <
+    1.5f * u::m);
+  MOPPE_CHECK (
+    dist_between (session.plane ().position (), base.vehicle_garage.at) >=
+    50.0f * u::m);
+  // Shuttles stand at their own well-separated remote launch complexes.
+  MOPPE_CHECK (
+    dist_between (session.fleet ().spaceship.position (),
+                  base.launch_site.pad_spot) < 1.0f * u::m);
+  MOPPE_CHECK (
+    dist_between (session.nasa_shuttle ().position (),
+                  base.nasa_site.pad_spot) < 1.0f * u::m);
+  MOPPE_CHECK (
+    dist_between (base.launch_site.at, base.nasa_site.at) >= 60.0f * u::m);
+  MOPPE_CHECK (
+    dist_between (base.launch_site.at, base.vehicle_garage.at) >= 60.0f * u::m);
+  MOPPE_CHECK (
+    dist_between (base.nasa_site.at, base.vehicle_garage.at) >= 60.0f * u::m);
 
   // Verify the realistic NASA Space Shuttle launches briskly under RS-25 main
   // engine burn, retracts its landing gear, and opens its payload bay doors.
@@ -380,8 +465,8 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
 
   // Exercise Monster Truck nitro, Ice Cream Truck confetti, and UFO beam!
   session.monster_truck ().place (base.monster_spot, base.monster_forward);
-  session.ice_cream_truck ().place (base.ice_cream_spot,
-                                    base.ice_cream_forward);
+  session.ice_cream_truck ().place (spawn,
+                                    unit_direction (Vec3 (0.0f, 0.0f, 1.0f)));
   session.ufo ().place (base.ufo_spot, base.ufo_forward);
 
   session.set_mode (Doing::driving (Machine::monster_truck));

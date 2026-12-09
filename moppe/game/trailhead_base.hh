@@ -1,11 +1,17 @@
 #ifndef MOPPE_GAME_TRAILHEAD_BASE_HH
 #define MOPPE_GAME_TRAILHEAD_BASE_HH
 
-// The trailhead station planned beside the player's start: a Falu-red fire
-// garage with an animated roll-up bay door (housing the fire truck), a
-// walkable little Swedish cottage across the yard with a fence and smoking
-// chimney, and a raised concrete helipad with a painted H, perimeter beacon
-// lights, and windsock (where the helicopter stands).
+// The trailhead homestead and engineered world landmarks:
+// - At the trailhead spawn: a compact 5-bay Nordic timber garage for everyday
+//   land vehicles (tractor, jeep, caddy, rally car, pickup), a Falu-red fire
+//   station garage with an animated roll-up door (fire truck), and a walkable
+//   little Swedish cottage across the yard.
+// - Out in the world: a bush airfield (graded asphalt runway + helipad for the
+//   propeller plane and helicopter), remote Survey Shuttle and NASA LC-39A
+//   launch complexes, and cleared thematic natural glades (logging landing,
+//   highland bowl, mossy forest clearing, and high sanctuary ridge).
+// Every built structure stands on a balanced cut-and-fill GradingPad with solid
+// walls, piers, lintels, roofs, and level floor slabs.
 
 #include <moppe/game/chase_camera.hh>
 #include <moppe/game/machine.hh>
@@ -15,6 +21,7 @@
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/terrain/site_earthworks.hh>
 
 #include <array>
 #include <cstdint>
@@ -25,11 +32,26 @@ namespace moppe::game {
   struct GaragePlan {
     position_t at {};
     direction_t forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
-    meters_t floor_height = 0.08f * u::m;
+    meters_t floor_height = 0.06f * u::m;
     // Where the fire truck parks inside the bay, facing out through the door.
     position_t bay_spot {};
     // Bright red alarm box mounted beside the bay doorway.
     position_t alarm_box {};
+    bool valid = false;
+  };
+
+  // Compact 5-bay trailhead garage for everyday land vehicles.
+  struct VehicleGaragePlan {
+    static constexpr std::size_t bay_count = 5;
+    position_t at {};
+    direction_t forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    meters_t floor_height = 0.06f * u::m;
+    std::array<Machine, bay_count> bay_machines { Machine::tractor,
+                                                  Machine::jeep,
+                                                  Machine::caddy,
+                                                  Machine::rally_car,
+                                                  Machine::pickup };
+    std::array<position_t, bay_count> bay_spots {};
     bool valid = false;
   };
 
@@ -42,8 +64,8 @@ namespace moppe::game {
   struct HelipadPlan {
     position_t at {};
     direction_t forward = unit_direction (Vec3 (1.0f, 0.0f, 0.0f));
-    meters_t radius = 5.6f * u::m;
-    meters_t deck_height = 0.14f * u::m;
+    meters_t radius = 6.0f * u::m;
+    meters_t deck_height = 0.10f * u::m;
     position_t windsock_top {};
     bool valid = false;
   };
@@ -52,111 +74,130 @@ namespace moppe::game {
     static constexpr std::size_t stations = 25;
     position_t start {};
     direction_t forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
-    meters_t length = 68.0f * u::m;
-    meters_t half_width = 4.8f * u::m;
-    meters_t deck_height = 0.14f * u::m;
-    // +1 if the garage sits on the +left side of the runway, -1 on the right.
+    meters_t length = 80.0f * u::m;
+    meters_t half_width = 5.5f * u::m;
+    meters_t deck_height = 0.08f * u::m;
+    // +1 if the airfield helipad sits on the +left side of the runway, -1 on
+    // the right.
     int taxiway_side = 1;
-    // Smoothed world-Y asphalt deck elevations at stations 0..24 along length.
+    // Linear graded asphalt deck elevations at stations 0..24 along length.
     std::array<meters_t, stations> profile {};
-    // Where the propeller plane parks beside the garage, lined up for takeoff.
+    // Where the propeller plane parks at the threshold, lined up for takeoff.
     position_t plane_spot {};
     bool valid = false;
   };
 
-  struct FleetDepot {
-    position_t centre {};
-    direction_t forward = unit_direction (Vec3 (0, 0, 1));
-    std::array<position_t, machine_count> parking {};
-    std::array<direction_t, machine_count> heading {};
-    position_t launch_pad {};
-    position_t nasa_pad {};
+  // Remote concrete launch pad with gantry tower (Survey Shuttle or LC-39A).
+  struct LaunchSitePlan {
+    position_t at {};
+    direction_t forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    meters_t half_extent = 9.5f * u::m;
+    meters_t deck_height = 0.08f * u::m;
+    position_t pad_spot {};
     bool valid = false;
   };
 
   struct TrailheadBasePlan {
+    // Trailhead compound: fire bay, 5-bay vehicle garage, and little house.
     GaragePlan garage;
-    FleetDepot depot;
+    VehicleGaragePlan vehicle_garage;
     LittleHousePlan house;
-    HelipadPlan helipad;
+    // Remote bush airfield (graded runway + helipad).
     RunwayPlan runway;
-    // Where the forest machine (harvester) stands staged beside the compound.
+    HelipadPlan helipad;
+    // Remote orbital launch complexes.
+    LaunchSitePlan launch_site;
+    LaunchSitePlan nasa_site;
+    // Fire rescue cutscene staging spot beside the fire garage's driveway.
     position_t harvester_spot {};
     direction_t harvester_forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
     bool has_harvester_spot = false;
-    // Open cleared staging pads around the compound for the garbage truck,
-    // timber truck, and LEGO X-Wing.
-    position_t garbage_spot {};
-    direction_t garbage_forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
-    bool has_garbage_spot = false;
+    // Remote thematic natural clearings (forest logging landing, highland bowl,
+    // mossy forest glade, high sanctuary/ridge clearing).
+    position_t logging_spot {};
+    direction_t logging_forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    bool has_logging_spot = false;
     position_t timber_spot {};
     direction_t timber_forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
     bool has_timber_spot = false;
-    position_t x_wing_spot {};
-    direction_t x_wing_forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
-    bool has_x_wing_spot = false;
     position_t monster_spot {};
     direction_t monster_forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
     bool has_monster_spot = false;
-    position_t ice_cream_spot {};
-    direction_t ice_cream_forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
-    bool has_ice_cream_spot = false;
+    position_t x_wing_spot {};
+    direction_t x_wing_forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+    bool has_x_wing_spot = false;
     position_t ufo_spot {};
     direction_t ufo_forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
     bool has_ufo_spot = false;
+    // Cut-and-fill earthworks pads backing every engineered structure above.
+    terrain::SiteEarthworks earthworks;
     plan_extent_t period = plan_extent (0.0f * u::m, 0.0f * u::m);
   };
 
-  // True when `at` stays clear of the garage, its forward drive corridor, the
-  // little house, and the helipad by at least `margin`.
+  // True when `at` stays clear of the trailhead structures, airfield, launch
+  // pads, and fire-truck driveway by at least `margin`.
   [[nodiscard]] bool clear_of_trailhead_base (const TrailheadBasePlan& base,
                                               const position_t& at,
                                               meters_t margin = 6.0f * u::m);
 
-  // Garage interior dimensions in its local frame (x left, y up, z forward out
-  // of the bay door).
+  // Fire station garage interior dimensions in its local frame (x left, y up,
+  // z forward out of the bay door).
   inline constexpr meters_t garage_half_width = 3.8f * u::m;
   inline constexpr meters_t garage_half_depth = 5.1f * u::m;
   inline constexpr meters_t garage_wall_height = 4.0f * u::m;
   inline constexpr meters_t garage_bay_half_width = 2.25f * u::m;
   inline constexpr meters_t garage_bay_height = 3.65f * u::m;
-  inline constexpr meters_t depot_half_width = 43.5f * u::m;
-  inline constexpr meters_t depot_half_depth = 12.5f * u::m;
+
+  // Compact 5-bay trailhead garage dimensions in its local frame.
+  inline constexpr meters_t vehicle_garage_bay_width = 4.6f * u::m;
+  inline constexpr meters_t vehicle_garage_half_width =
+    0.5f * static_cast<float> (VehicleGaragePlan::bay_count) *
+    vehicle_garage_bay_width;
+  inline constexpr meters_t vehicle_garage_half_depth = 4.8f * u::m;
+  inline constexpr meters_t vehicle_garage_wall_height = 3.6f * u::m;
+  inline constexpr meters_t vehicle_garage_ridge_height = 5.6f * u::m;
+  inline constexpr meters_t vehicle_garage_apron_depth = 5.5f * u::m;
+
+  // Local x centre of bay `col` (0..4) in the 5-bay trailhead garage.
+  [[nodiscard]] inline meters_t vehicle_garage_bay_x (std::size_t col) {
+    return -vehicle_garage_half_width +
+           (0.5f + static_cast<float> (col)) * vehicle_garage_bay_width;
+  }
 
   // Frame matrix for any structure standing on `at` facing `forward` on the
   // level: +x to its left, +y up, +z forward.
   [[nodiscard]] Mat4 structure_frame (const position_t& at,
                                       const direction_t& forward);
 
-  // Plans the garage, little house, helipad, and harvester staging spot around
-  // `spawn` on dry, gentle ground, choosing a clear drive corridor ahead of the
-  // garage toward the woods.
+  // Plans the trailhead homestead, remote bush airfield, launch complexes,
+  // thematic vehicle clearings, and their cut-and-fill SiteEarthworks pads.
   [[nodiscard]] TrailheadBasePlan
   plan_trailhead_base (const PlaceGround& ground,
                        const position_t& spawn,
                        const direction_t& trail_heading,
-                       const terrain::ElevationField& water_sheet = {});
+                       const terrain::ElevationField& water_sheet = {},
+                       const PlacesPlan* places = nullptr);
 
-  // Registers tree/boulder clearings for the compound and driveway corridor in
-  // `places.clearings` before forest and boulder streaming begins.
+  // Registers tree/boulder clearings for every structure, runway, launch pad,
+  // and thematic glade in `places.clearings` before forest/boulder streaming.
   void append_base_clearings (const TrailheadBasePlan& base,
                               PlacesPlan& places);
 
-  // Surface elevation along the runway's smoothed centerline profile at `z`
+  // Surface elevation along the runway's graded centerline profile at `z`
   // metres from the start threshold.
   [[nodiscard]] meters_t runway_elevation_at (const RunwayPlan& rw, meters_t z);
 
-  // Walkable/drivable floor elevation inside the garage, inside the little
-  // house, or atop the helipad deck.
+  // Walkable/drivable concrete or asphalt floor elevation atop any built
+  // structure slab (garages, cottage, helipad, runway, launch complexes).
   [[nodiscard]] std::optional<terrain::SurfaceElevation>
   base_floor_at (const TrailheadBasePlan& base, const plan_position_t& at);
 
-  // Interior camera confinement rooms for the garage and little house.
+  // Interior camera confinement rooms for the garages and little house.
   [[nodiscard]] std::vector<ChaseCamera::Room>
   base_rooms (const TrailheadBasePlan& base);
 
   // Baked meshes, dynamic garage door & windsock, additive beacon halos, and
-  // collision walls for the trailhead base.
+  // solid capsule + box colliders for all base and landmark structures.
   class TrailheadBaseLandscape {
   public:
     void rebuild (render::Renderer& renderer,
@@ -165,6 +206,9 @@ namespace moppe::game {
 
     void clear () {
       m_garage_mesh.reset ();
+      m_vehicle_garage_mesh.reset ();
+      m_launch_site_mesh.reset ();
+      m_nasa_site_mesh.reset ();
       m_helipad_mesh.reset ();
       m_runway_mesh.reset ();
       m_house_yard_mesh.reset ();
@@ -174,36 +218,42 @@ namespace moppe::game {
       m_concrete.reset ();
       m_materials = {};
       m_colliders.clear ();
+      m_box_colliders.clear ();
       m_plan = {};
     }
 
-    // Draws baked static structures (garage shell, little house, helipad).
+    // Draws baked static structures (garages, little house, airfield, launch
+    // complexes).
     void draw (render::Renderer& renderer,
                const position_t& camera,
                std::uint64_t motion_base) const;
 
-    // Draws the animated sectional garage door (`door_open` in 0..1) and the
-    // helipad's fluttering windsock into the world draw list.
+    // Draws the animated sectional fire-garage door (`door_open` in 0..1) and
+    // the airfield windsock into the world draw list.
     void draw_dynamic (render::DrawList& dl,
                        const position_t& camera,
                        proportion_t door_open,
                        const direction_t& wind,
                        seconds_t time) const;
 
-    // Draws additive halos for the helipad's aviation lights, garage bay lamp /
-    // fire-alarm beacon, and the little house's warm porch & window glow.
+    // Draws additive halos for the airfield/helipad aviation lights, fire bay
+    // lamp & alarm beacon, cottage porch/window glow, and LC-39A beacons.
     void draw_glows (render::Renderer& renderer,
                      const position_t& camera,
                      proportion_t daylight,
                      seconds_t time,
                      bool alarm_active) const;
 
-    // Sun shadow casters for the garage, little house, and helipad.
+    // Sun shadow casters for all static landmark structures.
     void cast_shadows (render::Renderer& renderer,
                        const position_t& camera) const;
 
     const std::vector<mov::Trunk>& colliders () const noexcept {
       return m_colliders;
+    }
+
+    const std::vector<mov::SolidBox>& box_colliders () const noexcept {
+      return m_box_colliders;
     }
 
     const TrailheadBasePlan& plan () const noexcept {
@@ -217,11 +267,15 @@ namespace moppe::game {
     BuildingMaterials m_materials;
     render::TexturePtr m_airstrip, m_concrete;
     render::MeshPtr m_garage_mesh;
+    render::MeshPtr m_vehicle_garage_mesh;
+    render::MeshPtr m_launch_site_mesh;
+    render::MeshPtr m_nasa_site_mesh;
     render::MeshPtr m_helipad_mesh;
     render::MeshPtr m_runway_mesh;
     render::MeshPtr m_house_yard_mesh;
     std::array<render::MeshPtr, 3> m_house_tiers;
     std::vector<mov::Trunk> m_colliders;
+    std::vector<mov::SolidBox> m_box_colliders;
   };
 }
 

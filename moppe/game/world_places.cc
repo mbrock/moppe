@@ -34,7 +34,8 @@ namespace moppe::game {
         return sheet ? sheet.sample<terrain::surface_elevation> (
                          at_height (at, 0.0f * u::m))
                      : ground.still_water (at);
-      });
+      },
+      &layout);
     append_base_clearings (base, layout);
     // Convivial places along the multi-tier route graph (RFC-016 Stage 4).
     convivial = plan_convivial_places (ground.generated.route_graph (),
