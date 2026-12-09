@@ -353,7 +353,8 @@ namespace moppe::terrain {
 
   RoadSample RoadSurface::nearest (plan_position_t at) const {
     RoadSample best;
-    if (empty ())
+    if (empty () || !std::isfinite (meters_value (x_of (at))) ||
+        !std::isfinite (meters_value (z_of (at))))
       return best;
     // Per body per frame: the search runs on the rows' own floats.
     const Vec2& period = plan_value (m_period);
@@ -361,11 +362,13 @@ namespace moppe::terrain {
     const float x = wrapped.x ();
     const float z = wrapped.z ();
     const std::size_t bucket =
-      static_cast<std::size_t> (std::min (
-        m_buckets_z - 1, static_cast<int> (z / meters_value (bucket_z ())))) *
+      static_cast<std::size_t> (
+        std::clamp (static_cast<int> (z / meters_value (bucket_z ())),
+                    0,
+                    m_buckets_z - 1)) *
         m_buckets_x +
-      static_cast<std::size_t> (std::min (
-        m_buckets_x - 1, static_cast<int> (x / meters_value (bucket_x ()))));
+      static_cast<std::size_t> (std::clamp (
+        static_cast<int> (x / meters_value (bucket_x ())), 0, m_buckets_x - 1));
     const std::uint32_t offset = m_index[2 * bucket];
     const std::uint32_t count = m_index[2 * bucket + 1];
     const float reach_m = meters_value (reach);
@@ -405,9 +408,9 @@ namespace moppe::terrain {
       best.paved = kind == 3.0f;
       best.half_width = seg_hw > 0.0f ? seg_hw * u::m : m_formation.half_width;
       best.shoulder = seg_sh > 0.0f ? seg_sh * u::m : m_formation.shoulder;
-      best.tier = kind == 5.0f                              ? WayTier::FaintPath
-                  : kind == 1.0f                            ? WayTier::Trail
-                  : kind == 4.0f                            ? WayTier::ForestTrack
+      best.tier = kind == 5.0f                      ? WayTier::FaintPath
+                  : kind == 1.0f                    ? WayTier::Trail
+                  : kind == 4.0f                    ? WayTier::ForestTrack
                   : (kind == 3.0f && seg_hw > 3.5f) ? WayTier::Highway
                                                     : WayTier::CountryRoad;
       best.direction = plan_unit_direction (Vec2 (way_x, way_z));
@@ -474,9 +477,9 @@ namespace moppe::terrain {
           road.points.size () < 2)
         continue;
       const bool explicit_tier = road.tier != WayTier::Count;
-      const meters_t road_half =
-        explicit_tier ? tier_spec (road.tier).half_width
-                      : m_formation.half_width;
+      const meters_t road_half = explicit_tier
+                                   ? tier_spec (road.tier).half_width
+                                   : m_formation.half_width;
       const meters_t road_shoulder =
         explicit_tier ? tier_spec (road.tier).shoulder : m_formation.shoulder;
       const meters_t road_tread = road_half + road_shoulder;
@@ -620,27 +623,38 @@ namespace moppe::terrain {
   RoadSurface::bridge_segments_near (plan_position_t centre,
                                      meters_t half_extent) const {
     std::vector<std::uint32_t> result;
-    if (!m_has_bridges || empty () || m_buckets_x <= 0 || m_buckets_z <= 0)
+    if (!m_has_bridges || empty () || m_buckets_x <= 0 || m_buckets_z <= 0 ||
+        !std::isfinite (meters_value (x_of (centre))) ||
+        !std::isfinite (meters_value (z_of (centre))) ||
+        std::isnan (meters_value (half_extent)))
       return result;
     const meters_t extent = std::max (half_extent, 0.0f * u::m);
     const plan_position_t wrapped = into_period (centre, m_period);
     const meters_t cell_x = bucket_x ();
     const meters_t cell_z = bucket_z ();
-    int x0 = static_cast<int> (std::floor (
-      ((x_of (wrapped) - extent) / cell_x).numerical_value_in (one)));
-    int x1 = static_cast<int> (std::floor (
-      ((x_of (wrapped) + extent) / cell_x).numerical_value_in (one)));
-    int z0 = static_cast<int> (std::floor (
-      ((z_of (wrapped) - extent) / cell_z).numerical_value_in (one)));
-    int z1 = static_cast<int> (std::floor (
-      ((z_of (wrapped) + extent) / cell_z).numerical_value_in (one)));
-    if (x1 - x0 + 1 >= m_buckets_x) {
-      x0 = 0;
-      x1 = m_buckets_x - 1;
+    int x0 = 0;
+    int x1 = m_buckets_x - 1;
+    if (extent < 0.5f * x_of (m_period)) {
+      x0 = static_cast<int> (std::floor (
+        ((x_of (wrapped) - extent) / cell_x).numerical_value_in (one)));
+      x1 = static_cast<int> (std::floor (
+        ((x_of (wrapped) + extent) / cell_x).numerical_value_in (one)));
+      if (x1 - x0 + 1 >= m_buckets_x) {
+        x0 = 0;
+        x1 = m_buckets_x - 1;
+      }
     }
-    if (z1 - z0 + 1 >= m_buckets_z) {
-      z0 = 0;
-      z1 = m_buckets_z - 1;
+    int z0 = 0;
+    int z1 = m_buckets_z - 1;
+    if (extent < 0.5f * z_of (m_period)) {
+      z0 = static_cast<int> (std::floor (
+        ((z_of (wrapped) - extent) / cell_z).numerical_value_in (one)));
+      z1 = static_cast<int> (std::floor (
+        ((z_of (wrapped) + extent) / cell_z).numerical_value_in (one)));
+      if (z1 - z0 + 1 >= m_buckets_z) {
+        z0 = 0;
+        z1 = m_buckets_z - 1;
+      }
     }
     for (int z = z0; z <= z1; ++z) {
       const std::size_t row =
@@ -666,27 +680,38 @@ namespace moppe::terrain {
   RoadSurface::guardrail_spans_near (plan_position_t centre,
                                      meters_t half_extent) const {
     std::vector<GuardrailSpan> result;
-    if (m_guardrail_spans.empty () || m_buckets_x <= 0 || m_buckets_z <= 0)
+    if (m_guardrail_spans.empty () || m_buckets_x <= 0 || m_buckets_z <= 0 ||
+        !std::isfinite (meters_value (x_of (centre))) ||
+        !std::isfinite (meters_value (z_of (centre))) ||
+        std::isnan (meters_value (half_extent)))
       return result;
     const meters_t extent = std::max (half_extent, 0.0f * u::m);
     const plan_position_t wrapped = into_period (centre, m_period);
     const meters_t cell_x = bucket_x ();
     const meters_t cell_z = bucket_z ();
-    int x0 = static_cast<int> (std::floor (
-      ((x_of (wrapped) - extent) / cell_x).numerical_value_in (one)));
-    int x1 = static_cast<int> (std::floor (
-      ((x_of (wrapped) + extent) / cell_x).numerical_value_in (one)));
-    int z0 = static_cast<int> (std::floor (
-      ((z_of (wrapped) - extent) / cell_z).numerical_value_in (one)));
-    int z1 = static_cast<int> (std::floor (
-      ((z_of (wrapped) + extent) / cell_z).numerical_value_in (one)));
-    if (x1 - x0 + 1 >= m_buckets_x) {
-      x0 = 0;
-      x1 = m_buckets_x - 1;
+    int x0 = 0;
+    int x1 = m_buckets_x - 1;
+    if (extent < 0.5f * x_of (m_period)) {
+      x0 = static_cast<int> (std::floor (
+        ((x_of (wrapped) - extent) / cell_x).numerical_value_in (one)));
+      x1 = static_cast<int> (std::floor (
+        ((x_of (wrapped) + extent) / cell_x).numerical_value_in (one)));
+      if (x1 - x0 + 1 >= m_buckets_x) {
+        x0 = 0;
+        x1 = m_buckets_x - 1;
+      }
     }
-    if (z1 - z0 + 1 >= m_buckets_z) {
-      z0 = 0;
-      z1 = m_buckets_z - 1;
+    int z0 = 0;
+    int z1 = m_buckets_z - 1;
+    if (extent < 0.5f * z_of (m_period)) {
+      z0 = static_cast<int> (std::floor (
+        ((z_of (wrapped) - extent) / cell_z).numerical_value_in (one)));
+      z1 = static_cast<int> (std::floor (
+        ((z_of (wrapped) + extent) / cell_z).numerical_value_in (one)));
+      if (z1 - z0 + 1 >= m_buckets_z) {
+        z0 = 0;
+        z1 = m_buckets_z - 1;
+      }
     }
     std::vector<std::uint32_t> ids;
     for (int z = z0; z <= z1; ++z) {

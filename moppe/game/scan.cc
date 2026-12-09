@@ -27,11 +27,17 @@ namespace moppe::game {
     }
 
     proportion_t scan_ease (proportion_t t) {
+      if (!std::isfinite (t.numerical_value_in (one)))
+        return 0.0f * proportion[one];
       const float x = std::clamp (t.numerical_value_in (one), 0.0f, 1.0f);
       return x * x * (3.0f - 2.0f * x) * proportion[one];
     }
 
     proportion_t scan_ease (seconds_t elapsed, seconds_t span) {
+      if (!(span > seconds_t::zero ()) ||
+          !std::isfinite (seconds_value (elapsed)) ||
+          !std::isfinite (seconds_value (span)))
+        return 0.0f * proportion[one];
       return scan_ease ((elapsed / span).numerical_value_in (one) *
                         proportion[one]);
     }
@@ -79,6 +85,10 @@ namespace moppe::game {
 
   std::vector<ScanFind> scan_mushrooms (const MushroomPatch& patch,
                                         const position_t& from) {
+    if (!std::isfinite (position_value (from)[0]) ||
+        !std::isfinite (position_value (from)[1]) ||
+        !std::isfinite (position_value (from)[2]))
+      return {};
     std::vector<std::uint32_t> near = patch.within (from, scan_reach);
     std::ranges::sort (near, [&] (std::uint32_t a, std::uint32_t b) {
       const displacement_t da = patch.base_near (a, from) - from;
@@ -324,7 +334,12 @@ namespace moppe::game {
                          play_time_t now,
                          const position_t& walker_at,
                          const ScanView& view) {
-    if (!marks.set || !scan.showing (now))
+    if (!marks.set || !scan.showing (now) || !(view.width_pts > 0.0f * u::pt) ||
+        !(view.height_pts > 0.0f * u::pt) ||
+        !(view.tan_half_height > 0.0f * scale_factor[one]) ||
+        !std::isfinite (view.width_pts.numerical_value_in (u::pt)) ||
+        !std::isfinite (view.height_pts.numerical_value_in (u::pt)) ||
+        !std::isfinite (view.tan_half_height.numerical_value_in (one)))
       return;
     // The finds in sight, nearest the walker first, with where each
     // falls on screen in points.
@@ -345,7 +360,7 @@ namespace moppe::game {
       const displacement_t rel = scan_mark_point (find) - view.eye;
       const meters_t depth =
         quantity_cast<isq::length> (dot (rel, view.forward));
-      if (depth < 0.3f * u::m)
+      if (!(depth >= 0.3f * u::m) || !std::isfinite (meters_value (depth)))
         continue;
       const scale_factor_t nx =
         (dot (rel, view.right) /
@@ -358,13 +373,16 @@ namespace moppe::game {
          (depth * view.tan_half_height.numerical_value_in (one)))
           .numerical_value_in (one) *
         scale_factor[one];
-      if (std::fabs (nx.numerical_value_in (one)) > 1.2f ||
-          std::fabs (ny.numerical_value_in (one)) > 1.2f)
+      if (!(std::fabs (nx.numerical_value_in (one)) <= 1.2f) ||
+          !(std::fabs (ny.numerical_value_in (one)) <= 1.2f))
         continue;
       const plan_displacement_t away = plan (find.at) - plan (walker_at);
+      const meters_t away_m = libm::hypot (x_of (away), z_of (away));
+      if (!std::isfinite (meters_value (away_m)))
+        continue;
       seen.push_back (
         { &find,
-          libm::hypot (x_of (away), z_of (away)),
+          away_m,
           (0.5f + 0.5f * nx.numerical_value_in (one)) * view.width_pts,
           (0.5f - 0.5f * ny.numerical_value_in (one)) * view.height_pts });
     }

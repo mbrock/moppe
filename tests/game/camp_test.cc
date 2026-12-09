@@ -288,4 +288,50 @@ MOPPE_TEST (camp_fishing_and_mushrooms_guard_degenerate_inputs) {
                  .within (position (Vec3 (0, 0, 0)),
                           std::numeric_limits<float>::quiet_NaN () * u::m)
                  .empty ());
+
+  // NaN times, positions, and trunks must not break sorting or return NaN.
+  const play_time_t nan_time =
+    play_time (std::numeric_limits<double>::quiet_NaN ());
+  Camp camp {};
+  camp.resting = true;
+  camp.fire = true;
+  MOPPE_CHECK (
+    std::isfinite (hammock_load (camp, nan_time).numerical_value_in (one)));
+  MOPPE_CHECK (
+    std::isfinite (fire_burn (camp, nan_time).numerical_value_in (one)));
+  const DisplayColor col = fire_light_color (
+    std::numeric_limits<float>::quiet_NaN () * proportion[one],
+    std::numeric_limits<float>::quiet_NaN () * u::s);
+  MOPPE_CHECK (std::isfinite (col.red) && std::isfinite (col.green) &&
+               std::isfinite (col.blue));
+  Pan pan {};
+  pan.on = true;
+  MOPPE_CHECK_NEAR (
+    pan_cooked (pan, nan_time).numerical_value_in (one), 0.0f, 1e-6f);
+  const position_t nan_pos =
+    position (Vec3 (std::numeric_limits<float>::quiet_NaN (), 0.0f, 0.0f));
+  MOPPE_CHECK (!(hammock_distance (degenerate, nan_pos) < 10.0f * u::m));
+  mov::Trunk bad_trunk {};
+  bad_trunk.root = nan_pos;
+  bad_trunk.height = 10.0f * u::m;
+  bad_trunk.radius = 0.25f * u::m;
+  bad_trunk.clear = 4.0f * u::m;
+  const std::vector<mov::Trunk> trunks = { bad_trunk,
+                                           camp_test_birch (0.0f, 0.0f),
+                                           camp_test_birch (4.0f, 0.0f) };
+  MOPPE_CHECK (
+    nearest_hammock_site (trunks, position (Vec3 (2, 10, 0)), camp_test_level)
+      .has_value ());
+  MOPPE_CHECK (
+    !nearest_hammock_site (trunks, nan_pos, camp_test_level).has_value ());
+  MOPPE_CHECK (
+    !hammock_sites_near (
+       trunks, position (Vec3 (2, 10, 0)), 20.0f * u::m, camp_test_level)
+       .empty ());
+  MOPPE_CHECK (
+    hammock_sites_near (trunks,
+                        position (Vec3 (2, 10, 0)),
+                        std::numeric_limits<float>::quiet_NaN () * u::m,
+                        camp_test_level)
+      .empty ());
 }

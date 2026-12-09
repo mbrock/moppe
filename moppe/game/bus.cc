@@ -112,11 +112,14 @@ namespace moppe::game {
     m_points = loop.points;
     m_height = loop.heights;
     m_lap = m_points.back () - m_points.front ();
-    if (!(along > meters_t::zero ())) {
+    if (!(along > meters_t::zero ()) || !std::isfinite (meters_value (along))) {
       m_along.clear ();
       return;
     }
     const meters_t length = along;
+    std::erase_if (m_stops, [] (const BusStop& stop) {
+      return !std::isfinite (meters_value (stop.along));
+    });
     for (BusStop& stop : m_stops)
       stop.along = wrap_along (stop.along, length);
     std::ranges::sort (m_stops, {}, &BusStop::along);
@@ -134,10 +137,18 @@ namespace moppe::game {
     }
     // With no stop at all, the buses go round without stopping.
     m_round = m_stops.empty () ? seconds_t (length / cruise) : t;
+    if (!(m_round > seconds_t::zero ()) ||
+        !std::isfinite (seconds_value (m_round))) {
+      m_along.clear ();
+      m_arrive.clear ();
+      m_leave.clear ();
+      m_round = seconds_t::zero ();
+      return;
+    }
     m_buses = std::max<std::size_t> (
       1,
-      static_cast<std::size_t> (
-        std::lround (seconds_value (m_round) / seconds_value (headway))));
+      static_cast<std::size_t> (std::lround (std::clamp (
+        seconds_value (m_round) / seconds_value (headway), 1.0f, 1024.0f))));
   }
 
   position_t BusLine::point (meters_t along) const {

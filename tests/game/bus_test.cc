@@ -445,4 +445,18 @@ MOPPE_TEST (bus_at_matches_where_and_headless_bus_rider_omits_head) {
   const position_t nan_pt =
     wrapped_line.point (std::numeric_limits<float>::quiet_NaN () * u::m);
   MOPPE_CHECK (std::isfinite (position_value (nan_pt)[0]));
+
+  // Infinite loop geometry yields an empty line, and NaN stops are dropped.
+  terrain::Road inf_loop = bus_test_loop ();
+  inf_loop.points[1] =
+    plan_position (std::numeric_limits<float>::infinity () * u::m, 0.0f * u::m);
+  const BusLine bad_line (inf_loop, { first });
+  MOPPE_CHECK (bad_line.empty ());
+
+  BusStop nan_stop;
+  nan_stop.name = "Bad";
+  nan_stop.along = std::numeric_limits<float>::quiet_NaN () * u::m;
+  const BusLine filtered_line (bus_test_loop (), { first, nan_stop, second });
+  MOPPE_CHECK (!filtered_line.empty ());
+  MOPPE_CHECK (filtered_line.stops ().size () == 2);
 }

@@ -191,6 +191,19 @@ namespace moppe::game {
       return s;
     }
 
+    bool finite_position (const position_t& p) {
+      return std::isfinite (position_value (p)[0]) &&
+             std::isfinite (position_value (p)[1]) &&
+             std::isfinite (position_value (p)[2]);
+    }
+
+    bool finite_trunk (const mov::Trunk& trunk) {
+      return finite_position (trunk.root) &&
+             std::isfinite (meters_value (trunk.height)) &&
+             std::isfinite (meters_value (trunk.radius)) &&
+             std::isfinite (meters_value (trunk.clear));
+    }
+
     bool same_tree (const mov::Trunk& a, const mov::Trunk& b) {
       return position_value (a.root)[0] == position_value (b.root)[0] &&
              position_value (a.root)[2] == position_value (b.root)[2];
@@ -369,6 +382,9 @@ namespace moppe::game {
 
   meters_t hammock_distance (const HammockSite& site, const position_t& feet) {
     using namespace camp_parts;
+    if (!finite_position (feet) || !finite_position (site.strap[0]) ||
+        !finite_position (site.strap[1]))
+      return std::numeric_limits<float>::infinity () * u::m;
     const displacement_t between = flat (site.strap[1] - site.strap[0]);
     const square_meters_t apart2 =
       std::max (dot_m2 (between, between), 1e-6f * u::m2);
@@ -383,6 +399,8 @@ namespace moppe::game {
     // Getting in or out takes this long.
     constexpr seconds_t settling = 0.8f * u::s;
     const seconds_t since = seconds_between (now, camp.rest_time);
+    if (!std::isfinite (seconds_value (since)))
+      return camp.resting ? whole : 0.0f * proportion[one];
     const proportion_t eased = band (0.0f * u::s, settling, since);
     return camp.resting ? eased : whole - eased;
   }
@@ -432,9 +450,15 @@ namespace moppe::game {
                         const terrain::ElevationField& ground,
                         meters_t shade) {
     using namespace camp_parts;
+    if (!finite_position (near))
+      return std::nullopt;
     // Sorted along x, a tree's possible partners are its neighbours in the
     // order.
-    std::vector<mov::Trunk> sorted (trunks.begin (), trunks.end ());
+    std::vector<mov::Trunk> sorted;
+    sorted.reserve (trunks.size ());
+    for (const mov::Trunk& trunk : trunks)
+      if (finite_trunk (trunk))
+        sorted.push_back (trunk);
     std::ranges::sort (sorted, [] (const mov::Trunk& a, const mov::Trunk& b) {
       return east_of (a.root) < east_of (b.root);
     });
@@ -499,7 +523,13 @@ namespace moppe::game {
                       meters_t within,
                       const terrain::ElevationField& ground) {
     using namespace camp_parts;
-    std::vector<mov::Trunk> sorted (trunks.begin (), trunks.end ());
+    if (!finite_position (near) || !(within >= 0.0f * u::m))
+      return {};
+    std::vector<mov::Trunk> sorted;
+    sorted.reserve (trunks.size ());
+    for (const mov::Trunk& trunk : trunks)
+      if (finite_trunk (trunk))
+        sorted.push_back (trunk);
     std::ranges::sort (sorted, [] (const mov::Trunk& a, const mov::Trunk& b) {
       return east_of (a.root) < east_of (b.root);
     });
@@ -717,6 +747,8 @@ namespace moppe::game {
     constexpr seconds_t catching = 3.5f * u::s;
     constexpr seconds_t dying = 1.5f * u::s;
     const seconds_t since = seconds_between (now, camp.fire_time);
+    if (!std::isfinite (seconds_value (since)))
+      return camp.fire ? whole : 0.0f * proportion[one];
     if (camp.fire)
       return 0.12f * proportion[one] +
              0.88f * band (0.0f * u::s, catching, since);
@@ -732,7 +764,11 @@ namespace moppe::game {
 
   DisplayColor fire_light_color (proportion_t burn, seconds_t time) {
     using namespace camp_parts;
-    const float t = seconds_value (time);
+    if (!std::isfinite (burn.numerical_value_in (one)) ||
+        !(burn > 0.0f * proportion[one]))
+      return DisplayColor (0.0f, 0.0f, 0.0f);
+    const float t =
+      std::isfinite (seconds_value (time)) ? seconds_value (time) : 0.0f;
     const proportion_t flicker = (0.80f + 0.10f * std::sin (t * 11.3f) +
                                   0.06f * std::sin (t * 23.7f + 1.3f) +
                                   0.04f * std::sin (t * 5.1f + 0.4f)) *
@@ -753,7 +789,7 @@ namespace moppe::game {
     constexpr seconds_t keeping = 40.0f * u::s;
     constexpr seconds_t burning = 14.0f * u::s;
     const seconds_t age = seconds_between (now, pan.since);
-    if (!pan.on || age <= seconds_t {})
+    if (!pan.on || !(age > seconds_t {}))
       return 0.0f * doneness[one];
     if (age < frying)
       return quantity_cast<doneness> (age / frying);

@@ -52,7 +52,10 @@ namespace moppe {
       m_collected = 0;
 
       m_stars.clear ();
-      while ((int)m_stars.size () < count) {
+      const int max_attempts = std::max (count * 256, 4096);
+      for (int attempts = 0; static_cast<int> (m_stars.size ()) < count &&
+                             attempts < max_attempts;
+           ++attempts) {
         const plan_position_t spot =
           plan_position (period_x * u (rng), period_z * u (rng));
 
@@ -80,6 +83,11 @@ namespace moppe {
     int Stars::update (const position_t& vehicle_at,
                        play_time_t,
                        seconds_t interval) {
+      if (!std::isfinite (seconds_value (interval)) || interval < 0.0f * u::s ||
+          !std::isfinite (position_value (vehicle_at)[0]) ||
+          !std::isfinite (position_value (vehicle_at)[1]) ||
+          !std::isfinite (position_value (vehicle_at)[2]))
+        return 0;
       const meters_t period_x = x_of (m_period);
       const meters_t period_z = z_of (m_period);
       const auto wrapped_delta = [&] (const position_t& star_at) {

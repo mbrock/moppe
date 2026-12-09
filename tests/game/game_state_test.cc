@@ -2,6 +2,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/game_state.hh>
 #include <moppe/game/input_frame_adapter.hh>
+#include <moppe/game/scan.hh>
 #include <moppe/game/surroundings.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/box3d_vec.hh>
@@ -1597,4 +1598,60 @@ MOPPE_TEST (dust_and_snow_pack_guard_nan_zero_lifetime_and_huge_spans) {
                              proportion[one]);
   MOPPE_CHECK (snow.revision () == 0);
   MOPPE_CHECK (!trail.last.has_value ());
+}
+
+MOPPE_TEST (stars_and_scan_guard_underwater_generation_and_nan_inputs) {
+  using namespace moppe;
+  const meters_t nan_m = std::numeric_limits<float>::quiet_NaN () * u::m;
+  const seconds_t nan_s = seconds (std::numeric_limits<float>::quiet_NaN ());
+
+  // All-underwater terrain terminates Stars::generate instead of looping.
+  map::SurfaceGeometry underwater (terrain::TerrainDomain (
+    9, 9, spatial_extent_in_metres (Vec3 (128, 0, 128))));
+  std::ranges::fill (
+    spatial::get<terrain::surface_elevation> (underwater),
+    terrain::surface_elevation_point (0.0f * mp_units::si::metre));
+  map::rebuild_geometry (underwater);
+  game::WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (128, 20, 128));
+  world.resolution = 9;
+  world.water_level = 50.0f * u::m;
+  game::Stars stars;
+  stars.generate (underwater, world, 10);
+  MOPPE_CHECK (stars.state ().count == 0);
+
+  // Dry terrain places stars, and NaN/negative updates leave them finite.
+  world.water_level = -10.0f * u::m;
+  stars.generate (underwater, world, 4);
+  MOPPE_CHECK (stars.state ().count == 4);
+  MOPPE_CHECK (stars.update (position (Vec3 (meters_value (nan_m), 0.0f, 0.0f)),
+                             game::play_time (1.0),
+                             seconds (0.016f)) == 0);
+  MOPPE_CHECK (stars.update (position (Vec3 (0.0f, 0.0f, 0.0f)),
+                             game::play_time (1.0),
+                             nan_s) == 0);
+  MOPPE_CHECK (stars.update (position (Vec3 (0.0f, 0.0f, 0.0f)),
+                             game::play_time (1.0),
+                             seconds (-1.0f)) == 0);
+  const game::Stars::State star_state = stars.state ();
+  for (std::size_t i = 0; i < star_state.count; ++i) {
+    const auto& s = star_state.stars[i];
+    MOPPE_CHECK (std::isfinite (position_value (s.position)[0]));
+    MOPPE_CHECK (std::isfinite (seconds_value (s.respawn)));
+  }
+
+  // Scan mushroom lookup guards NaN origin and Scan::shown guards NaN time.
+  game::MushroomPatch empty_patch;
+  MOPPE_CHECK (
+    game::scan_mushrooms (empty_patch,
+                          position (Vec3 (meters_value (nan_m), 0.0f, 0.0f)))
+      .empty ());
+  game::Scan scan;
+  game::ScanFind find;
+  find.at = position (Vec3 (5.0f, 0.0f, 0.0f));
+  scan.start (
+    position (Vec3 (0.0f, 0.0f, 0.0f)), game::play_time (10.0), { find });
+  const proportion_t shown_nan = scan.shown (
+    find, game::play_time (std::numeric_limits<double>::quiet_NaN ()));
+  MOPPE_CHECK (std::isfinite (shown_nan.numerical_value_in (one)));
 }

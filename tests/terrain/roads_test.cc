@@ -1092,3 +1092,36 @@ MOPPE_TEST (road_junctions_stay_flush_across_steep_spurs_and_crossings) {
   MOPPE_CHECK (abs (r2.heights[0] - r2.heights[2]) < 0.05f * u::m);
   MOPPE_CHECK (built.steep_points == 0);
 }
+
+MOPPE_TEST (road_surface_queries_guard_nan_and_huge_extents) {
+  constexpr meters_t period = 256.0f * u::m;
+  RoadNetwork network;
+  Road road { .kind = Road::Kind::Road };
+  for (int i = 0; i <= 10; ++i) {
+    road.points.push_back (
+      plan_position (40.0f + static_cast<float> (i) * 10.0f, 128.0f));
+    road.heights.push_back (elevation (50.0f));
+  }
+  road.bridges.push_back ({ .first = 2, .last = 5 });
+  network.roads = { road };
+  const RoadSurface surface (
+    network, square (meters_value (period)), RoadFormation {});
+  const meters_t nan_m = std::numeric_limits<float>::quiet_NaN () * u::m;
+  const meters_t inf_m = std::numeric_limits<float>::infinity () * u::m;
+
+  MOPPE_CHECK (!surface.nearest (plan_position (nan_m, 128.0f * u::m)).found);
+  MOPPE_CHECK (!surface.nearest (plan_position (inf_m, 128.0f * u::m)).found);
+  MOPPE_CHECK (
+    surface
+      .bridge_segments_near (plan_position (nan_m, 128.0f * u::m), 30.0f * u::m)
+      .empty ());
+  MOPPE_CHECK (
+    surface.bridge_segments_near (plan_position (80.0f, 128.0f), nan_m)
+      .empty ());
+  const auto all_bridges =
+    surface.bridge_segments_near (plan_position (80.0f, 128.0f), inf_m);
+  MOPPE_CHECK (!all_bridges.empty ());
+  MOPPE_CHECK (
+    surface.guardrail_spans_near (plan_position (nan_m, 128.0f * u::m), inf_m)
+      .empty ());
+}

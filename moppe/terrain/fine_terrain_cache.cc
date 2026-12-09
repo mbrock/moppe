@@ -202,12 +202,15 @@ namespace moppe::terrain {
   }
 
   void FineTerrainCache::prime_around (plan_position_t at, int half_span) {
-    if (!m_active)
+    if (!m_active || !std::isfinite (meters_value (x_of (at))) ||
+        !std::isfinite (meters_value (z_of (at))))
       return;
-    const scale_factor_t gx =
-      quantity_cast<scale_factor> (x_of (at) / m_coarse_domain.spacing_x ());
-    const scale_factor_t gz =
-      quantity_cast<scale_factor> (z_of (at) / m_coarse_domain.spacing_z ());
+    const scale_factor_t gx = quantity_cast<scale_factor> (
+      wrap_coordinate (x_of (at), m_coarse_domain.period_x ()) /
+      m_coarse_domain.spacing_x ());
+    const scale_factor_t gz = quantity_cast<scale_factor> (
+      wrap_coordinate (z_of (at), m_coarse_domain.period_z ()) /
+      m_coarse_domain.spacing_z ());
     if (!std::isfinite (gx.numerical_value_in (one)) ||
         !std::isfinite (gz.numerical_value_in (one)))
       return;
@@ -272,12 +275,15 @@ namespace moppe::terrain {
   }
 
   void FineTerrainCache::update_focus (plan_position_t at) {
-    if (!m_active)
+    if (!m_active || !std::isfinite (meters_value (x_of (at))) ||
+        !std::isfinite (meters_value (z_of (at))))
       return;
-    const scale_factor_t gx =
-      quantity_cast<scale_factor> (x_of (at) / m_coarse_domain.spacing_x ());
-    const scale_factor_t gz =
-      quantity_cast<scale_factor> (z_of (at) / m_coarse_domain.spacing_z ());
+    const scale_factor_t gx = quantity_cast<scale_factor> (
+      wrap_coordinate (x_of (at), m_coarse_domain.period_x ()) /
+      m_coarse_domain.spacing_x ());
+    const scale_factor_t gz = quantity_cast<scale_factor> (
+      wrap_coordinate (z_of (at), m_coarse_domain.period_z ()) /
+      m_coarse_domain.spacing_z ());
     if (!std::isfinite (gx.numerical_value_in (one)) ||
         !std::isfinite (gz.numerical_value_in (one)))
       return;
@@ -751,12 +757,21 @@ extern "C" {
 EMSCRIPTEN_KEEPALIVE void moppe_refine_setup (char* data, int size) {
   using namespace moppe::terrain;
   WebSetup setup;
+  if (!data || size < static_cast<int> (sizeof setup))
+    return;
   std::memcpy (&setup, data, sizeof setup);
-  const std::size_t cells =
-    static_cast<std::size_t> (setup.width) * setup.height;
+  if (setup.width <= 0 || setup.height <= 0)
+    return;
+  const std::size_t cells = static_cast<std::size_t> (setup.width) *
+                            static_cast<std::size_t> (setup.height);
+  if (cells / static_cast<std::size_t> (setup.width) !=
+        static_cast<std::size_t> (setup.height) ||
+      cells >
+        std::numeric_limits<std::size_t>::max () / sizeof (SurfaceElevation))
+    return;
   const std::size_t heights_bytes = cells * sizeof (SurfaceElevation);
-  if (static_cast<std::size_t> (size) !=
-      sizeof setup + heights_bytes + setup.drainage_size)
+  const std::size_t payload = static_cast<std::size_t> (size) - sizeof setup;
+  if (payload < heights_bytes || payload - heights_bytes != setup.drainage_size)
     return;
   std::vector<SurfaceElevation> heights (cells);
   std::memcpy (heights.data (), data + sizeof setup, heights_bytes);
