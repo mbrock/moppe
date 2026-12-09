@@ -58,9 +58,9 @@
       "escapes": 469
     },
     "Places & camp": {
-      "share": 97.9,
+      "share": 98.0,
       "files": 14,
-      "typed": 1481,
+      "typed": 1482,
       "raw_float": 20,
       "raw_vector": 11,
       "escapes": 588
@@ -74,12 +74,12 @@
       "escapes": 12
     },
     "Renderer & render glue": {
-      "share": 89.6,
+      "share": 89.7,
       "files": 93,
-      "typed": 3715,
+      "typed": 3742,
       "raw_float": 276,
       "raw_vector": 155,
-      "escapes": 2185
+      "escapes": 2207
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -92,10 +92,10 @@
     "Roads & trails": {
       "share": 93.8,
       "files": 12,
-      "typed": 1941,
+      "typed": 1958,
       "raw_float": 111,
       "raw_vector": 18,
-      "escapes": 343
+      "escapes": 344
     },
     "Terrain & world generation": {
       "share": 93.3,
@@ -106,9 +106,9 @@
       "escapes": 729
     },
     "Tests": {
-      "share": 55.4,
+      "share": 55.5,
       "files": 98,
-      "typed": 1331,
+      "typed": 1337,
       "raw_float": 868,
       "raw_vector": 204,
       "escapes": 1838

@@ -653,6 +653,10 @@ namespace moppe {
                                             frame.camera.position,
                                             frame.lighting.daylight,
                                             frame.lighting.time);
+      m_places.bus_view.draw_glows (r,
+                                    frame.camera.position,
+                                    frame.lighting.daylight,
+                                    frame.lighting.time);
       const FrameVisibility& visibility = frame.visibility;
       if (frame.scene != FrameSceneMode::Gameplay)
         return;

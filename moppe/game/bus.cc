@@ -327,11 +327,216 @@ namespace moppe::game {
                          const PlaceGround& ground,
                          std::uint32_t seed) {
     using namespace bus_parts;
+    const terrain::Road* loop_ptr = nullptr;
+    terrain::Road synthetic_loop;
     const auto found = std::ranges::find_if (
       network.roads, [] (const terrain::Road& road) { return road.loop; });
-    if (found == network.roads.end ())
-      return {};
-    const terrain::Road& loop = *found;
+    if (found != network.roads.end ()) {
+      loop_ptr = &*found;
+    } else {
+      // Multi-tier RouteGraph worlds store Highway & CountryRoad networks as
+      // connected graph edges rather than one closed Road::loop polyline.
+      // Stitch a closed scenic paved circuit (preferring a Highway cycle, with
+      // an out-and-back fallback on tree networks) so bus service and
+      // roadside shelters serve the named villages and crossroads.
+      struct PavedEdge {
+        std::size_t road_idx = 0;
+        std::size_t u = 0;
+        std::size_t v = 0;
+        meters_t len {};
+        bool highway = false;
+      };
+      std::vector<plan_position_t> nodes;
+      const auto node_for = [&] (plan_position_t pt) {
+        for (std::size_t i = 0; i < nodes.size (); ++i) {
+          if (bus_parts::reach_of (
+                terrain::torus_offset (nodes[i], pt, ground.period)) <
+              10.0f * u::m)
+            return i;
+        }
+        nodes.push_back (pt);
+        return nodes.size () - 1;
+      };
+      std::vector<PavedEdge> edges;
+      for (std::size_t ri = 0; ri < network.roads.size (); ++ri) {
+        const terrain::Road& r = network.roads[ri];
+        if (r.kind != terrain::Road::Kind::Road || r.points.size () < 2 ||
+            r.heights.size () != r.points.size ())
+          continue;
+        if (r.tier != terrain::WayTier::Highway &&
+            r.tier != terrain::WayTier::CountryRoad)
+          continue;
+        meters_t rlen = meters_t::zero ();
+        for (std::size_t k = 1; k < r.points.size (); ++k)
+          rlen += bus_parts::reach_of (r.points[k] - r.points[k - 1]);
+        if (rlen < 50.0f * u::m)
+          continue;
+        const std::size_t u = node_for (r.points.front ());
+        const std::size_t v = node_for (r.points.back ());
+        if (u == v && rlen < 1200.0f * u::m)
+          continue;
+        edges.push_back ({
+          .road_idx = ri,
+          .u = u,
+          .v = v,
+          .len = rlen,
+          .highway = r.tier == terrain::WayTier::Highway,
+        });
+      }
+      if (edges.empty ())
+        return {};
+
+      // Find a clean scenic cycle via shortest alternate path for each edge
+      // (Dijkstra avoiding the direct edge), preferring Highway circuits in
+      // the 6..28 km sweet spot.
+      std::vector<std::vector<std::size_t>> adj (nodes.size ());
+      for (std::size_t ei = 0; ei < edges.size (); ++ei) {
+        adj[edges[ei].u].push_back (ei);
+        adj[edges[ei].v].push_back (ei);
+      }
+      struct Step {
+        std::size_t edge = 0;
+        bool reverse = false;
+      };
+      std::vector<Step> best_cycle;
+      meters_t best_score = -1.0f * u::m;
+      for (std::size_t skip = 0; skip < edges.size (); ++skip) {
+        const PavedEdge& se = edges[skip];
+        if (se.u == se.v) {
+          const meters_t score = se.len + (se.highway ? 6000.0f * u::m : 0.0f * u::m);
+          if (score > best_score) {
+            best_score = score;
+            best_cycle = { { skip, false } };
+          }
+          continue;
+        }
+        const std::size_t nn = nodes.size ();
+        std::vector<meters_t> dist (
+          nn, std::numeric_limits<float>::infinity () * u::m);
+        std::vector<std::size_t> prev_edge (nn, edges.size ());
+        std::vector<std::size_t> prev_node (nn, nn);
+        std::vector<bool> done (nn, false);
+        dist[se.v] = meters_t::zero ();
+        for (std::size_t it = 0; it < nn; ++it) {
+          std::size_t cur = nn;
+          for (std::size_t i = 0; i < nn; ++i)
+            if (!done[i] && (cur == nn || dist[i] < dist[cur]))
+              cur = i;
+          if (cur == nn || !std::isfinite (meters_value (dist[cur])) ||
+              cur == se.u)
+            break;
+          done[cur] = true;
+          for (const std::size_t ei : adj[cur]) {
+            if (ei == skip)
+              continue;
+            const PavedEdge& e = edges[ei];
+            const std::size_t nxt = e.u == cur ? e.v : e.u;
+            const meters_t w =
+              e.len * (e.highway ? 1.0f : 1.35f);
+            if (dist[cur] + w < dist[nxt]) {
+              dist[nxt] = dist[cur] + w;
+              prev_edge[nxt] = ei;
+              prev_node[nxt] = cur;
+            }
+          }
+        }
+        if (prev_node[se.u] == nn)
+          continue;
+        std::vector<Step> cyc;
+        cyc.push_back ({ skip, false });
+        meters_t total = se.len;
+        meters_t hw_len = se.highway ? se.len : meters_t::zero ();
+        std::vector<Step> tail;
+        for (std::size_t cur = se.u; cur != se.v; cur = prev_node[cur]) {
+          const std::size_t ei = prev_edge[cur];
+          const std::size_t p = prev_node[cur];
+          tail.push_back ({ ei, edges[ei].u != p });
+          total += edges[ei].len;
+          if (edges[ei].highway)
+            hw_len += edges[ei].len;
+        }
+        std::ranges::reverse (tail);
+        for (const Step& st : tail)
+          cyc.push_back (st);
+        if (total < 2400.0f * u::m || total > 36000.0f * u::m)
+          continue;
+        const meters_t score =
+          hw_len * 2.0f + std::min (total, 20000.0f * u::m);
+        if (score > best_score) {
+          best_score = score;
+          best_cycle = std::move (cyc);
+        }
+      }
+      if (best_cycle.empty ()) {
+        // Fallback: out-and-back circuit on the longest paved road.
+        std::size_t longest = 0;
+        for (std::size_t ei = 1; ei < edges.size (); ++ei)
+          if (edges[ei].len > edges[longest].len)
+            longest = ei;
+        best_cycle = { { longest, false }, { longest, true } };
+      }
+
+      synthetic_loop.kind = terrain::Road::Kind::Road;
+      synthetic_loop.loop = true;
+      synthetic_loop.tier = terrain::WayTier::CountryRoad;
+      for (const Step& st : best_cycle)
+        if (edges[st.edge].highway)
+          synthetic_loop.tier = terrain::WayTier::Highway;
+
+      for (const Step& st : best_cycle) {
+        const terrain::Road& r = network.roads[edges[st.edge].road_idx];
+        const std::size_t n = r.points.size ();
+        const std::size_t base_idx = synthetic_loop.points.size ();
+        for (std::size_t k = 0; k < n; ++k) {
+          const std::size_t rk = st.reverse ? (n - 1 - k) : k;
+          const plan_position_t raw = r.points[rk];
+          if (synthetic_loop.points.empty ()) {
+            synthetic_loop.points.push_back (raw);
+            synthetic_loop.heights.push_back (r.heights[rk]);
+          } else {
+            const plan_position_t prev = synthetic_loop.points.back ();
+            const plan_displacement_t step =
+              terrain::torus_offset (prev, raw, ground.period);
+            if (k == 0 && bus_parts::reach_of (step) < 12.0f * u::m)
+              continue;
+            if (bus_parts::reach_of (step) < 0.05f * u::m)
+              continue;
+            synthetic_loop.points.push_back (prev + step);
+            synthetic_loop.heights.push_back (r.heights[rk]);
+          }
+        }
+        const std::size_t end_idx =
+          synthetic_loop.points.empty () ? 0 : synthetic_loop.points.size () - 1;
+        for (const terrain::RoadBridge& br : r.bridges) {
+          const std::size_t f =
+            std::min (base_idx + (st.reverse ? (n - 1 - br.last) : br.first),
+                      end_idx);
+          const std::size_t l =
+            std::min (base_idx + (st.reverse ? (n - 1 - br.first) : br.last),
+                      end_idx);
+          if (l > f)
+            synthetic_loop.bridges.push_back (
+              { static_cast<std::uint32_t> (f),
+                static_cast<std::uint32_t> (l) });
+        }
+      }
+      // Close the loop seam cleanly so the bus wraps seamlessly without jump.
+      if (synthetic_loop.points.size () >= 3) {
+        const plan_position_t first = synthetic_loop.points.front ();
+        const plan_position_t last = synthetic_loop.points.back ();
+        const plan_displacement_t close =
+          terrain::torus_offset (last, first, ground.period);
+        if (bus_parts::reach_of (close) > 0.05f * u::m &&
+            bus_parts::reach_of (close) < 25.0f * u::m) {
+          synthetic_loop.points.push_back (last + close);
+          synthetic_loop.heights.push_back (synthetic_loop.heights.front ());
+        }
+      }
+      if (synthetic_loop.points.size () < 4)
+        return {};
+      loop_ptr = &synthetic_loop;
+    }
+    const terrain::Road& loop = *loop_ptr;
     const BusLine line (loop, {});
     if (line.empty ())
       return {};
@@ -442,6 +647,15 @@ namespace moppe::game {
         wants.push_back ({ along + 30.0f * u::m, 1, name, false });
       }
     }
+    // Named places right beside the bus circuit (Villages, Crossroads, Harbors).
+    for (std::size_t p = 0; p < network.places.size () && p < names.size ();
+         ++p) {
+      if (names[p].empty ())
+        continue;
+      const auto [along, off] = nearest_along (network.places[p].at);
+      if (off < 220.0f * u::m)
+        wants.push_back ({ along, 1, names[p], false });
+    }
     // By each farm near it.
     for (const Farm& farm : places.farms) {
       if (farm.buildings.empty () || farm.ruined)
@@ -506,10 +720,13 @@ namespace moppe::game {
           decks.push_back ({ along[bridge.first] - 15.0f * u::m,
                              along[bridge.last] + 15.0f * u::m });
     }
-    const meters_t tread = ground.roads
-                             ? ground.roads->formation ().half_width +
-                                 ground.roads->formation ().shoulder
-                             : 3.25f * u::m;
+    const meters_t tread =
+      loop.tier != terrain::WayTier::Count
+        ? terrain::tier_spec (loop.tier).half_width +
+            terrain::tier_spec (loop.tier).shoulder
+        : (ground.roads ? ground.roads->formation ().half_width +
+                            ground.roads->formation ().shoulder
+                        : 3.25f * u::m);
     const meters_t sign_off = tread + 0.9f * u::m;
     const meters_t shelter_off = tread + 3.0f * u::m;
     // How poorly a stop would stand at `along` (how far its verge lies
@@ -538,7 +755,9 @@ namespace moppe::game {
         worst = std::max (worst, abs (height - tread_height));
         if (ground.roads && off > sign_off) {
           const terrain::RoadSample sample = ground.roads->nearest (p);
-          if (sample.found && abs (sample.across) < tread + 0.5f * u::m)
+          if (sample.found &&
+              abs (sample.across) <
+                sample.half_width + sample.shoulder + 0.35f * u::m)
             return cannot;
         }
       }

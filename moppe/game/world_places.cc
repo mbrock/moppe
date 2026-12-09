@@ -543,11 +543,12 @@ namespace moppe::game {
       }
     }
 
-    // Warm village square, trailhead kiosk, campsite, and harbor jetty
-    // lanterns during dusk and night.
+    // Warm village square, trailhead kiosk, campsite, harbor jetty, and bus
+    // shelter lanterns during dusk and night.
     if (dark > 0.20f * proportion[one] &&
         (!convivial_landscape.lantern_bulbs ().empty () ||
-         !landscape.harbor_lanterns ().empty ())) {
+         !landscape.harbor_lanterns ().empty () ||
+         !bus_view.shelter_lanterns ().empty ())) {
       constexpr meters_t lantern_near = 48.0f * u::m;
       const square_meters_t near2 = lantern_near * lantern_near;
       std::optional<position_t> best_bulb;
@@ -564,6 +565,8 @@ namespace moppe::game {
       for (const position_t& bulb : convivial_landscape.lantern_bulbs ())
         consider_bulb (bulb);
       for (const position_t& bulb : landscape.harbor_lanterns ())
+        consider_bulb (bulb);
+      for (const position_t& bulb : bus_view.shelter_lanterns ())
         consider_bulb (bulb);
       if (best_bulb &&
           (lighting.lamp_reach <= 0.0f * u::m ||

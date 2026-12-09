@@ -284,9 +284,27 @@ and trailmaking. `terrain::RouteGraph` is the unifying spine of inhabitation:
       roads never sprout above-asphalt culvert boxes; and unified the starting
       `TrailheadBase` house porch lamp to the smooth three-step amber halo.
 
+### Stage 17 — Live `RouteGraph` Bus Service & Lantern-Lit Swedish Bus Shelters (Done, 2026-12-09)
+- [x] **`RouteGraph` Paved-Cycle Bus Circuit Synthesis** (`bus.cc`):
+      Restored live rural bus service on multi-tier `RouteGraph` worlds by
+      stitching a scenic closed `Highway`/`CountryRoad` cycle (with out-and-back
+      fallback on tree networks), `WayTier`-aware road-verge offsets so `H`
+      signs and shelters stand cleanly off highway shoulders, and automatic
+      named stops at nearby Villages, Crossroads, and Harbors (`9.5 km` loop,
+      `12` named stops, `2` live buses on the 20 km seed 42 world).
+- [x] **Swedish Bus-Shelter Craft, Dusk Lanterns & Slug Timetables**
+      (`bus_render.{hh,cc}`, `world_places.cc`, `game_draw.cc`):
+      Upgraded every Falu-red *busskur* with a dark-iron & warm-glass ceiling
+      lantern emitting a three-step soft amber dusk halo and warm golden scene
+      point light across the shelter interior and roadside verge, crisp green
+      `Geomini-SemiBold` Slug `WorldText` stop names on the white eaves fascia
+      (e.g. `Eksund`), a yellow-headed printed `TIDTABELL` board displaying the
+      stop name and real computed headway (`Linje 1 · var 9 min`), and a
+      slatted roadside waste bin.
+
 ## Next Craft & Visual Beauty Stages
 
-- [ ] **Stage 17 — Coastal & Roadside Craft (Stone Boat-House Slipways, Bus Shelter Bench & Lanterns)**
-  - Upgrade roadside bus-stop shelters with warm dusk eave lanterns, grounded
-    stone thresholds, and crisp Slug route-stop lettering, plus weathered
-    timber waymarker posts along `Meadow` and `Beach` paths.
+- [ ] **Stage 18 — Wayside Stile Gates (*Stätta*), Orchard / Birch Meadow Accents & Seated Hiker Showcase**
+  - Add rustic weathered-timber trail-entry stile gates where hiking trails
+    depart from villages or roads, plus a 3rd-person visual verification pass
+    of interactive bench sitting and shelter resting.

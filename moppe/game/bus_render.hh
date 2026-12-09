@@ -14,6 +14,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -61,10 +62,23 @@ namespace moppe::game {
                        play_time_t now,
                        const position_t& camera) const;
 
+    // Warm amber dusk ceiling lantern halos inside every roadside bus shelter.
+    void draw_glows (render::Renderer& renderer,
+                     const position_t& camera,
+                     proportion_t daylight,
+                     seconds_t time) const;
+
+    const std::vector<position_t>& shelter_lanterns () const noexcept {
+      return m_shelter_lanterns;
+    }
+
   private:
     position_t near_copy (const position_t& at, const position_t& camera) const;
 
     std::vector<render::MeshPtr> m_stops;
+    std::vector<position_t> m_shelter_lanterns;
+    std::unique_ptr<render::Font> m_font;
+    render::WorldTextPtr m_stop_text;
     CarMeshes m_bus;
     render::DrawList m_occupants;
     mutable std::vector<BusPose> m_buses;

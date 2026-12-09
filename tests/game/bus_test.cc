@@ -1,4 +1,5 @@
 #include <moppe/game/bus.hh>
+#include <moppe/game/bus_render.hh>
 #include <moppe/game/car_render.hh>
 #include <moppe/game/companion.hh>
 #include <moppe/game/game_session.hh>
@@ -459,4 +460,63 @@ MOPPE_TEST (bus_at_matches_where_and_headless_bus_rider_omits_head) {
   const BusLine filtered_line (bus_test_loop (), { first, nan_stop, second });
   MOPPE_CHECK (!filtered_line.empty ());
   MOPPE_CHECK (filtered_line.stops ().size () == 2);
+}
+
+MOPPE_TEST (bus_line_stitches_route_graph_highway_cycle_and_shelter_lanterns) {
+  terrain::RoadNetwork net;
+  const auto make_edge = [] (plan_position_t a, plan_position_t b) {
+    terrain::Road r;
+    r.kind = terrain::Road::Kind::Road;
+    r.tier = terrain::WayTier::Highway;
+    r.loop = false;
+    constexpr int steps = 20;
+    for (int i = 0; i <= steps; ++i) {
+      const auto f = static_cast<float> (i) / static_cast<float> (steps);
+      r.points.push_back (a + (b - a) * f);
+      r.heights.push_back (terrain::surface_elevation_point (50.0f * u::m));
+    }
+    return r;
+  };
+  const plan_position_t p0 = plan_position (200.0f * u::m, 200.0f * u::m);
+  const plan_position_t p1 = plan_position (1400.0f * u::m, 200.0f * u::m);
+  const plan_position_t p2 = plan_position (1400.0f * u::m, 1400.0f * u::m);
+  const plan_position_t p3 = plan_position (200.0f * u::m, 1400.0f * u::m);
+  net.roads.push_back (make_edge (p0, p1));
+  net.roads.push_back (make_edge (p1, p2));
+  net.roads.push_back (make_edge (p2, p3));
+  net.roads.push_back (make_edge (p3, p0));
+  net.places.push_back ({ .kind = terrain::RoadPlace::Kind::Trailhead, .at = p0 });
+  net.places.push_back ({ .kind = terrain::RoadPlace::Kind::Landing, .at = p2 });
+  const std::vector<std::string> names { "Eksund", "Tallhagen" };
+  const PlaceGround ground {
+    .ground =
+      [] (plan_position_t) {
+        return terrain::surface_elevation_point (50.0f * u::m);
+      },
+    .water =
+      [] (plan_position_t) {
+        return terrain::surface_elevation_point (10.0f * u::m);
+      },
+    .sea = [] (plan_position_t) { return false; },
+    .current =
+      [] (plan_position_t) {
+        return Vec3 () * terrain::water_velocity[u::m / u::s];
+      },
+    .period = plan_extent (4000.0f * u::m, 4000.0f * u::m),
+  };
+  PlacesPlan places;
+  places.period = ground.period;
+  const BusLine line = plan_bus_line (net, names, places, ground, 77u);
+  MOPPE_CHECK (!line.empty ());
+  MOPPE_CHECK (line.length () > 4500.0f * u::m);
+  MOPPE_CHECK (line.stops ().size () >= 2);
+
+  test::RecordingRenderer renderer;
+  BusView view;
+  view.rebuild (renderer, line, ground.period);
+  MOPPE_CHECK (!view.shelter_lanterns ().empty ());
+  view.draw_glows (renderer,
+                   position (Vec3 (200.0f, 52.0f, 210.0f)),
+                   0.18f * proportion[one],
+                   12.0f * u::s);
 }
