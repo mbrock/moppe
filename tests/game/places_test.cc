@@ -731,6 +731,16 @@ MOPPE_TEST (nordic_village_square_craft_and_dusk_window_glows) {
       .forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f)),
       .has_overlook_deck = true });
   convivial.props.push_back (
+    { .kind = ConvivialPropKind::ViewBench,
+      .at = position (Vec3 (240.0f, 50.0f, 210.0f)),
+      .forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f)),
+      .has_picnic_table = true });
+  convivial.props.push_back (
+    { .kind = ConvivialPropKind::Trailhead,
+      .at = position (Vec3 (260.0f, 50.0f, 210.0f)),
+      .forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f)),
+      .title = "Långvägen" });
+  convivial.props.push_back (
     { .kind = ConvivialPropKind::Cairn,
       .at = position (Vec3 (250.0f, 50.0f, 210.0f)),
       .forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f)),
@@ -739,9 +749,9 @@ MOPPE_TEST (nordic_village_square_craft_and_dusk_window_glows) {
   ConvivialPlacesLandscape convivial_view;
   terrain::RouteGraph empty_routes;
   convivial_view.rebuild (renderer, convivial, empty_routes, ground);
-  MOPPE_CHECK (convivial_view.lantern_bulbs ().size () == 2);
-  // Fountain + 2 dry-stone walls + gärdesgård fence + bench + 3 deck railings.
-  MOPPE_CHECK (convivial_view.box_colliders ().size () >= 7);
+  MOPPE_CHECK (convivial_view.lantern_bulbs ().size () == 3);
+  // Fountain + 2 walls + fence + 2 benches + 3 railings + picnic table + rack.
+  MOPPE_CHECK (convivial_view.box_colliders ().size () >= 10);
   // Fountain + 2 lanterns + flagpole + 2 sign posts + cairn + plaque post.
   MOPPE_CHECK (convivial_view.colliders ().size () >= 8);
   // Verify daytime chimney woodsmoke & fluttering vimpel render cleanly.

@@ -243,6 +243,19 @@ namespace moppe::game {
       inline constexpr LanternOffset k_cairn_plaque { 1.28f * u::m,
                                                       0.32f * u::m,
                                                       -0.18f * u::rad };
+      // Meadow rest picnic table (rastplatsbord) beside the meadow bench.
+      inline constexpr LanternOffset k_meadow_table { 2.45f * u::m,
+                                                      0.28f * u::m,
+                                                      -0.18f * u::rad };
+      // Trailhead wooden bicycle/moped hitching rack (cykelställ) and two
+      // granite threshold flagstones in front of the noticeboard map.
+      inline constexpr LanternOffset k_kiosk_rack { -2.18f * u::m,
+                                                    0.30f * u::m,
+                                                    0.20f * u::rad };
+      inline constexpr std::array<LanternOffset, 2> k_kiosk_steps = { {
+        { -0.58f * u::m, 1.02f * u::m, 0.02f * u::rad },
+        { 0.58f * u::m, 1.02f * u::m, -0.02f * u::rad },
+      } };
       // Twelve individually grounded granite flagstones circling the fountain
       // plinth (8-stone inner ring + 4 cardinal stepping-stone approaches).
       inline constexpr std::array<LanternOffset, 12> k_fountain_flagstones = { {
@@ -685,6 +698,162 @@ namespace moppe::game {
                              1.14f * u::m,
                              -z_jit,
                              scale_display (rail_col, shade));
+        }
+        return renderer.create_mesh (dl);
+      }
+
+      // Classic Nordic weathered-timber picnic table (rastplatsbord) with four
+      // tabletop planks, integrated bench seats, and stout timber trestle legs.
+      render::MeshPtr bake_picnic_table (render::Renderer& renderer,
+                                         const render::Texture* wood) {
+        constexpr DisplayColor top_col { 0.84f, 0.86f, 0.72f };
+        constexpr DisplayColor seat_col { 0.80f, 0.82f, 0.68f };
+        constexpr DisplayColor frame_col { 0.56f, 0.56f, 0.48f };
+
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.0f * proportion[one],
+                     0.88f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+        if (wood)
+          dl.set_texture (wood);
+        // Four broad tabletop planks (1.88 m x 0.78 m) at y = 0.74 m.
+        for (int i = 0; i < 4; ++i) {
+          const meters_t z0 =
+            (-0.38f + static_cast<float> (i) * 0.195f) * u::m;
+          const meters_t z1 = z0 + 0.175f * u::m;
+          emit_textured_box (dl,
+                             -0.94f * u::m,
+                             0.70f * u::m,
+                             z0,
+                             0.94f * u::m,
+                             0.75f * u::m,
+                             z1,
+                             top_col,
+                             1.5f * u::m);
+        }
+        // Two integrated side bench seats (1.88 m x 0.27 m) at y = 0.44 m.
+        for (const auto sg : { -1.0f, 1.0f }) {
+          const meters_t zc = sg * 0.64f * u::m;
+          emit_textured_box (dl,
+                             -0.94f * u::m,
+                             0.40f * u::m,
+                             zc - 0.135f * u::m,
+                             0.94f * u::m,
+                             0.45f * u::m,
+                             zc + 0.135f * u::m,
+                             seat_col,
+                             1.5f * u::m);
+        }
+        // Twin heavy timber trestle frames (x = ±0.64 m) + lower stretcher.
+        for (const meters_t lx : { -0.64f * u::m, 0.64f * u::m }) {
+          // Cross bearer under the bench seats and tabletop.
+          emit_textured_box (dl,
+                             lx - 0.045f * u::m,
+                             0.33f * u::m,
+                             -0.76f * u::m,
+                             lx + 0.045f * u::m,
+                             0.40f * u::m,
+                             0.76f * u::m,
+                             frame_col,
+                             1.4f * u::m);
+          emit_textured_box (dl,
+                             lx - 0.045f * u::m,
+                             0.62f * u::m,
+                             -0.36f * u::m,
+                             lx + 0.045f * u::m,
+                             0.70f * u::m,
+                             0.36f * u::m,
+                             frame_col,
+                             1.4f * u::m);
+          // Four deeply grounded legs reaching -0.45 m for gentle meadow slopes.
+          for (const meters_t lz : { -0.48f * u::m, 0.48f * u::m })
+            emit_textured_box (dl,
+                               lx - 0.055f * u::m,
+                               -0.45f * u::m,
+                               lz - 0.055f * u::m,
+                               lx + 0.055f * u::m,
+                               0.70f * u::m,
+                               lz + 0.055f * u::m,
+                               frame_col,
+                               1.4f * u::m);
+        }
+        // Longitudinal tie-beam stiffening the trestles.
+        emit_textured_box (dl,
+                           -0.64f * u::m,
+                           0.28f * u::m,
+                           -0.04f * u::m,
+                           0.64f * u::m,
+                           0.36f * u::m,
+                           0.04f * u::m,
+                           frame_col,
+                           1.4f * u::m);
+        return renderer.create_mesh (dl);
+      }
+
+      // Rustic Swedish timber bicycle & moped hitching rack (cykelställ) placed
+      // beside Trailhead kiosks where riders park to continue on foot.
+      render::MeshPtr bake_bike_rack (render::Renderer& renderer,
+                                      const render::Texture* wood) {
+        constexpr DisplayColor rail_col { 0.78f, 0.80f, 0.68f };
+        constexpr DisplayColor post_col { 0.52f, 0.52f, 0.44f };
+
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.0f * proportion[one],
+                     0.88f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+        if (wood)
+          dl.set_texture (wood);
+        // Ground sleeper skids and twin end posts.
+        for (const meters_t sz : { -0.26f * u::m, 0.26f * u::m })
+          emit_textured_box (dl,
+                             -1.02f * u::m,
+                             -0.25f * u::m,
+                             sz - 0.045f * u::m,
+                             1.02f * u::m,
+                             0.07f * u::m,
+                             sz + 0.045f * u::m,
+                             post_col,
+                             1.2f * u::m);
+        for (const meters_t px : { -0.92f * u::m, 0.92f * u::m })
+          emit_textured_box (dl,
+                             px - 0.05f * u::m,
+                             -0.40f * u::m,
+                             -0.05f * u::m,
+                             px + 0.05f * u::m,
+                             0.82f * u::m,
+                             0.05f * u::m,
+                             post_col,
+                             1.2f * u::m);
+        // Heavy horizontal hitching rail at y = 0.74 m.
+        emit_textured_box (dl,
+                           -1.04f * u::m,
+                           0.70f * u::m,
+                           -0.055f * u::m,
+                           1.04f * u::m,
+                           0.79f * u::m,
+                           0.055f * u::m,
+                           rail_col,
+                           1.4f * u::m);
+        // Five paired vertical wheel-slot cleats along the ground skids.
+        for (int i = 0; i < 4; ++i) {
+          const meters_t cx =
+            (-0.63f + static_cast<float> (i) * 0.42f) * u::m;
+          for (const meters_t dx : { -0.055f * u::m, 0.055f * u::m })
+            emit_textured_box (dl,
+                               cx + dx - 0.018f * u::m,
+                               0.07f * u::m,
+                               -0.24f * u::m,
+                               cx + dx + 0.018f * u::m,
+                               0.46f * u::m,
+                               -0.18f * u::m,
+                               rail_col,
+                               1.2f * u::m);
         }
         return renderer.create_mesh (dl);
       }
@@ -1780,7 +1949,9 @@ namespace moppe::game {
         ftn.forward = fwd;
         ftn.clearing_radius = is_village ? 13.0f * u::m : 9.5f * u::m;
         ftn.reach = 420.0f * u::m;
-        if (i < route_names.size () && !route_names[i].empty ())
+        // Villages carry the standalone Swedish ortnamnsskylt entrance sign;
+        // Crossroads squares already display their name on the Trailhead kiosk.
+        if (is_village && i < route_names.size () && !route_names[i].empty ())
           ftn.title = route_names[i];
         plan.props.push_back (ftn);
         ++counts[static_cast<std::size_t> (ftn.kind)];
@@ -2127,11 +2298,19 @@ namespace moppe::game {
         bench.kind = ConvivialPropKind::ViewBench;
         bench.at = at_height (at, terrain::surface_elevation_value (my) * u::m);
         bench.forward = fwd;
-        bench.clearing_radius = 3.8f * u::m;
-        bench.reach = 280.0f * u::m;
+        bench.clearing_radius = 4.6f * u::m;
+        bench.reach = 300.0f * u::m;
+        bench.has_picnic_table = true;
         plan.props.push_back (bench);
         ++counts[static_cast<std::size_t> (bench.kind)];
-        claimed.push_back ({ at, 7.0f * u::m });
+        claimed.push_back ({ at, 7.5f * u::m });
+        if (meadow_rests == 0)
+          std::cerr << "moppe: convivial: a meadow rest at "
+                    << position_value (bench.at)[0] << " "
+                    << position_value (bench.at)[1] << " "
+                    << position_value (bench.at)[2] << " facing "
+                    << direction_value (fwd)[0] << " "
+                    << direction_value (fwd)[2] << std::endl;
         ++meadow_rests;
       }
     }
@@ -2397,6 +2576,8 @@ namespace moppe::game {
     m_summit_plaque.reset ();
     m_village_sign.reset ();
     m_gardesgard.reset ();
+    m_picnic_table.reset ();
+    m_bike_rack.reset ();
     m_granite.reset ();
     m_colliders.clear ();
     m_box_colliders.clear ();
@@ -2447,6 +2628,9 @@ namespace moppe::game {
       if (prop.kind == ConvivialPropKind::ViewBench && prop.has_overlook_deck &&
           !m_overlook_deck)
         m_overlook_deck = cp::bake_overlook_deck (renderer, m_wood.get ());
+      if (prop.kind == ConvivialPropKind::ViewBench && prop.has_picnic_table &&
+          !m_picnic_table)
+        m_picnic_table = cp::bake_picnic_table (renderer, m_wood.get ());
       if (prop.kind == ConvivialPropKind::Cairn && !prop.title.empty () &&
           !m_summit_plaque)
         m_summit_plaque = cp::bake_summit_plaque (renderer);
@@ -2472,6 +2656,11 @@ namespace moppe::game {
         inst.panel = map_panel (renderer, inst.chart.get ());
         if (!m_eave_lantern)
           m_eave_lantern = cp::bake_eave_lantern (renderer);
+        if (!m_bike_rack)
+          m_bike_rack = cp::bake_bike_rack (renderer, m_wood.get ());
+        if (!m_flagstone_slab)
+          m_flagstone_slab =
+            cp::bake_flagstone_slab (renderer, m_stone.get ());
       }
       m_instances.push_back (std::move (inst));
     }
@@ -2707,6 +2896,21 @@ namespace moppe::game {
                0.08f * u::m;
         seat = main + 0.06f * u::m;
       }
+      if (prop.kind == ConvivialPropKind::ViewBench && prop.has_picnic_table) {
+        inst.table_floor =
+          height (cp::k_meadow_table.x, cp::k_meadow_table.z);
+      }
+      if (prop.kind == ConvivialPropKind::Trailhead) {
+        inst.rack_floor = height (cp::k_kiosk_rack.x, cp::k_kiosk_rack.z);
+        for (std::size_t j = 0; j < cp::k_kiosk_steps.size (); ++j) {
+          const auto& ks = cp::k_kiosk_steps[j];
+          inst.kiosk_step_floor[j] =
+            std::max ({ height (ks.x, ks.z),
+                        height (ks.x - 0.38f * u::m, ks.z - 0.38f * u::m),
+                        height (ks.x + 0.38f * u::m, ks.z + 0.38f * u::m) }) +
+            0.035f * u::m;
+        }
+      }
       if (prop.kind == ConvivialPropKind::Cairn && !prop.title.empty ()) {
         inst.plaque_floor =
           height (cp::k_cairn_plaque.x, cp::k_cairn_plaque.z);
@@ -2879,6 +3083,31 @@ namespace moppe::game {
               .half_extents =
                 spatial_extent_in_metres (Vec3 (0.09f, 0.55f, 0.62f)),
             });
+        } else if (inst.prop.kind == ConvivialPropKind::ViewBench &&
+                   inst.prop.has_picnic_table) {
+          const meters_t tlift = inst.table_floor - inst.floor;
+          const Mat4 tmat =
+            Mat4::translation (Vec3 (0.0f, meters_value (tlift), 0.0f)) *
+            inst.frame *
+            Mat4::translation (
+              Vec3 (meters_value (cp::k_meadow_table.x),
+                    0.0f,
+                    meters_value (cp::k_meadow_table.z))) *
+            Mat4::rotation (
+              cp::k_meadow_table.yaw, direction_value (cp::k_up));
+          const direction_t tx = unit_direction (
+            normalized (tmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
+          const direction_t tz = unit_direction (
+            normalized (tmat.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
+          m_box_colliders.push_back (mov::SolidBox {
+            .center =
+              position (tmat.transform_point (Vec3 (0.0f, 0.38f, 0.0f))),
+            .x_axis = tx,
+            .y_axis = cp::k_up,
+            .z_axis = tz,
+            .half_extents =
+              spatial_extent_in_metres (Vec3 (0.96f, 0.40f, 0.78f)),
+          });
         } else if (inst.prop.kind == ConvivialPropKind::Cairn &&
                    !inst.prop.title.empty ()) {
           const meters_t plift = inst.plaque_floor - inst.floor;
@@ -2900,6 +3129,28 @@ namespace moppe::game {
           m_lantern_bulbs.push_back (position (inst.frame.transform_point (
             displacement_value (cp::k_kiosk_eave_mount) +
             Vec3 (0.0f, -0.15f, 0.0f))));
+          const meters_t rlift = inst.rack_floor - inst.floor;
+          const Mat4 rmat =
+            Mat4::translation (Vec3 (0.0f, meters_value (rlift), 0.0f)) *
+            inst.frame *
+            Mat4::translation (
+              Vec3 (meters_value (cp::k_kiosk_rack.x),
+                    0.0f,
+                    meters_value (cp::k_kiosk_rack.z))) *
+            Mat4::rotation (cp::k_kiosk_rack.yaw, direction_value (cp::k_up));
+          const direction_t rx = unit_direction (
+            normalized (rmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
+          const direction_t rz = unit_direction (
+            normalized (rmat.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
+          m_box_colliders.push_back (mov::SolidBox {
+            .center =
+              position (rmat.transform_point (Vec3 (0.0f, 0.42f, 0.0f))),
+            .x_axis = rx,
+            .y_axis = cp::k_up,
+            .z_axis = rz,
+            .half_extents =
+              spatial_extent_in_metres (Vec3 (1.06f, 0.42f, 0.32f)),
+          });
         } else if (inst.prop.kind == ConvivialPropKind::Campsite) {
           m_lantern_bulbs.push_back (position (inst.frame.transform_point (
             displacement_value (cp::k_shelter_eave_mount) +
@@ -2972,6 +3223,18 @@ namespace moppe::game {
       if (prop.kind == ConvivialPropKind::ViewBench && prop.has_overlook_deck &&
           m_overlook_deck)
         renderer.draw_mesh (*m_overlook_deck, model, shadow ? 0 : id + 1);
+      if (prop.kind == ConvivialPropKind::ViewBench && prop.has_picnic_table &&
+          m_picnic_table) {
+        const meters_t tlift = inst.table_floor - inst.floor;
+        const Mat4 tmat =
+          Mat4::translation (Vec3 (0.0f, meters_value (tlift), 0.0f)) * model *
+          Mat4::translation (
+            Vec3 (meters_value (cp::k_meadow_table.x),
+                  0.0f,
+                  meters_value (cp::k_meadow_table.z))) *
+          Mat4::rotation (cp::k_meadow_table.yaw, direction_value (cp::k_up));
+        renderer.draw_mesh (*m_picnic_table, tmat, shadow ? 0 : id + 2);
+      }
       if (prop.kind == ConvivialPropKind::Cairn && !prop.title.empty () &&
           m_summit_plaque) {
         const meters_t plift = inst.plaque_floor - inst.floor;
@@ -3177,11 +3440,38 @@ namespace moppe::game {
           renderer.draw_mesh (*m_village_sign, smat, shadow ? 0 : id + 28);
         }
       }
-      if (prop.kind == ConvivialPropKind::Trailhead && m_eave_lantern) {
-        renderer.draw_mesh (
-          *m_eave_lantern,
-          model * Mat4::translation (displacement_value (cp::k_kiosk_eave_mount)),
-          shadow ? 0 : id + 10);
+      if (prop.kind == ConvivialPropKind::Trailhead) {
+        if (m_eave_lantern)
+          renderer.draw_mesh (
+            *m_eave_lantern,
+            model *
+              Mat4::translation (displacement_value (cp::k_kiosk_eave_mount)),
+            shadow ? 0 : id + 10);
+        if (m_bike_rack) {
+          const meters_t rlift = inst.rack_floor - inst.floor;
+          const Mat4 rmat =
+            Mat4::translation (Vec3 (0.0f, meters_value (rlift), 0.0f)) *
+            model *
+            Mat4::translation (
+              Vec3 (meters_value (cp::k_kiosk_rack.x),
+                    0.0f,
+                    meters_value (cp::k_kiosk_rack.z))) *
+            Mat4::rotation (cp::k_kiosk_rack.yaw, direction_value (cp::k_up));
+          renderer.draw_mesh (*m_bike_rack, rmat, shadow ? 0 : id + 11);
+        }
+        if (!shadow && m_flagstone_slab) {
+          for (std::size_t j = 0; j < cp::k_kiosk_steps.size (); ++j) {
+            const auto& ks = cp::k_kiosk_steps[j];
+            const meters_t slift = inst.kiosk_step_floor[j] - inst.floor;
+            const Mat4 smat =
+              Mat4::translation (Vec3 (0.0f, meters_value (slift), 0.0f)) *
+              model *
+              Mat4::translation (
+                Vec3 (meters_value (ks.x), 0.0f, meters_value (ks.z))) *
+              Mat4::rotation (ks.yaw, direction_value (cp::k_up));
+            renderer.draw_mesh (*m_flagstone_slab, smat, id + 12 + j);
+          }
+        }
       }
       if (inst.panel && !shadow)
         renderer.draw_mesh (*inst.panel, model, id + 1);

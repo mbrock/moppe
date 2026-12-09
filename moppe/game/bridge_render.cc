@@ -1265,10 +1265,16 @@ namespace moppe::game {
             Vec3 (-direction_value (dir)[2], 0.0f, direction_value (dir)[0]));
           const plan_position_t origin_p = road.points[c.at];
           const plan_position_t centre = into_period (origin_p, m_period);
+          const meters_t road_y = road_ground (origin_p);
           const meters_t inv_y =
             terrain::surface_elevation_value (c.invert) * u::m;
-          const meters_t diam =
-            std::clamp (c.diameter, 0.45f * u::m, 2.2f * u::m);
+          // Only build masonry culvert headwalls where genuine embankment fill
+          // sits above the pipe invert so no headwall ever rises above the road.
+          const meters_t cover = road_y - inv_y;
+          if (cover < 0.85f * u::m)
+            continue;
+          const meters_t diam = std::clamp (
+            std::min (c.diameter, cover * 0.72f), 0.45f * u::m, 2.2f * u::m);
           const meters_t wall_hw = 0.5f * diam + 0.72f * u::m;
           const meters_t pipe_r = 0.5f * diam + 0.09f * u::m;
           const meters_t bore_r = 0.44f * diam;
@@ -1311,13 +1317,17 @@ namespace moppe::game {
                 break;
               }
             }
-            if (!daylight && best_gy > inv_y + diam + 0.45f * u::m)
+            if (!daylight && best_gy > inv_y + diam + 0.35f * u::m)
               continue;
             const meters_t local_inv =
-              std::max (inv_y, best_gy - 0.32f * diam);
+              std::min (road_y - diam - 0.32f * u::m,
+                        std::max (inv_y, best_gy - 0.32f * diam));
             const meters_t pipe_mid_y = local_inv + 0.5f * diam;
             const meters_t wall_bot = local_inv - 0.75f * u::m;
-            const meters_t wall_top = local_inv + diam + 0.34f * u::m;
+            const meters_t wall_top =
+              std::min (local_inv + diam + 0.30f * u::m, road_y - 0.14f * u::m);
+            if (wall_top <= pipe_mid_y + 0.25f * diam)
+              continue;
             if (sgn > 0 || !daylight) {
               logged_toe = toe_off;
               logged_sgn = sgn;

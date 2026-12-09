@@ -3128,13 +3128,27 @@ namespace moppe::game {
         const Mat4 frame = structure_frame (at, m_plan.house.building.forward);
         const position_t porch =
           position (frame.transform_point (Vec3 (-0.12f, 2.34f, 2.66f)));
-        emit_halo (dl,
-                   camera,
-                   porch,
-                   (0.65f + 0.45f * dusk.numerical_value_in (one)) * u::m,
-                   DisplayColor (1.0f, 0.78f, 0.40f),
-                   (0.25f + 0.55f * dusk.numerical_value_in (one)) *
-                     proportion[one]);
+        const auto d_n = dusk.numerical_value_in (one);
+        if (d_n > 0.02f) {
+          emit_halo (dl,
+                     camera,
+                     porch,
+                     (0.13f + 0.04f * d_n) * u::m,
+                     DisplayColor (1.0f, 0.94f, 0.72f),
+                     std::clamp (0.84f * d_n, 0.0f, 1.0f) * proportion[one]);
+          emit_halo (dl,
+                     camera,
+                     porch,
+                     (0.30f + 0.14f * d_n) * u::m,
+                     DisplayColor (1.0f, 0.74f, 0.34f),
+                     std::clamp (0.18f * d_n, 0.0f, 1.0f) * proportion[one]);
+          emit_halo (dl,
+                     camera,
+                     porch,
+                     (0.56f + 0.22f * d_n) * u::m,
+                     DisplayColor (1.0f, 0.62f, 0.22f),
+                     std::clamp (0.07f * d_n, 0.0f, 1.0f) * proportion[one]);
+        }
       }
     }
 

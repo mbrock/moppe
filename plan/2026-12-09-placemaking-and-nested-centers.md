@@ -265,9 +265,28 @@ and trailmaking. `terrain::RouteGraph` is the unifying spine of inhabitation:
       sleeper stringers, deep streambed trestle posts, and single natural
       handrail — `41` footbridges on the 20 km seed 42 world).
 
+### Stage 16 — Meadow *Rastplatsbord* Tables, Trailhead Hitching Racks & Visual Polish (Done, 2026-12-09)
+- [x] **Meadow Rest Timber Picnic Tables (*Rastplatsbord*)**
+      (`convivial_places.{hh,cc}`): Paired every `Meadow` rest stop bench with
+      an independently grounded weathered-timber Nordic A-frame picnic table
+      (`m_picnic_table`, 4 broad tabletop planks, 2 integrated bench seats,
+      deeply grounded trestle legs, and `mov::SolidBox` collider).
+- [x] **Trailhead Bicycle/Moped Hitching Racks (*Cykelställ*) & Granite Thresholds**
+      (`convivial_places.{hh,cc}`): Placed a timber hitching rack (`m_bike_rack`
+      with tie rail, wheel cradles, and `mov::SolidBox` collider) plus two
+      granite stepping-stone threshold slabs beside every `Trailhead` kiosk.
+- [x] **Crossroads, Culvert & Porch Glow Visual Fixes**
+      (`convivial_places.cc`, `bridge_render.cc`, `trailhead_base_render.cc`):
+      Scoped standalone *ortnamnsskylt* entrance signs to `Village` squares so
+      `Crossroads` kiosks (which carry the Crossroads name on their top rail)
+      stay unobstructed; required `>= 0.85 m` embankment cover and clamped
+      culvert headwall tops strictly below road deck height so flat at-grade
+      roads never sprout above-asphalt culvert boxes; and unified the starting
+      `TrailheadBase` house porch lamp to the smooth three-step amber halo.
+
 ## Next Craft & Visual Beauty Stages
 
-- [ ] **Stage 16 — Meadow Rest Craft, Trailhead Bicycle Racks & Village Well-House / Bell Details**
-  - Add rustic weathered-timber picnic tables (`rastplatsbord`) at `Meadow`
-    rest stops, wooden bicycle/moped hitching racks beside `Trailhead` kiosks,
-    and stone stepping-apron thresholds at `Trailhead` & `Crossroads` stops.
+- [ ] **Stage 17 — Coastal & Roadside Craft (Stone Boat-House Slipways, Bus Shelter Bench & Lanterns)**
+  - Upgrade roadside bus-stop shelters with warm dusk eave lanterns, grounded
+    stone thresholds, and crisp Slug route-stop lettering, plus weathered
+    timber waymarker posts along `Meadow` and `Beach` paths.

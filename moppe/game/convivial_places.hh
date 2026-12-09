@@ -62,6 +62,9 @@ namespace moppe::game {
     // True on Waterfall overlooks to ground a cantilevered timber viewing deck
     // and rustic railing beneath the bench.
     bool has_overlook_deck = false;
+    // True on Meadow rest stops to pair the bench with a Nordic timber picnic
+    // table (rastplatsbord).
+    bool has_picnic_table = false;
   };
 
   struct ConvivialPlacesPlan {
@@ -165,6 +168,9 @@ namespace moppe::game {
       meters_t sign_floor {};
       meters_t fence_floor {};
       meters_t plaque_floor {};
+      meters_t table_floor {};
+      meters_t rack_floor {};
+      std::array<meters_t, 2> kiosk_step_floor {};
       std::array<meters_t, 10> garden_floor {};
       Mat4 frame {};
       render::TexturePtr chart;
@@ -185,6 +191,7 @@ namespace moppe::game {
     render::MeshPtr m_flagstone_slab, m_stone_wall, m_flagpole;
     render::MeshPtr m_firewood_stack, m_overlook_deck;
     render::MeshPtr m_summit_plaque, m_village_sign, m_gardesgard;
+    render::MeshPtr m_picnic_table, m_bike_rack;
     std::array<render::MeshPtr, convivial_prop_kind_count> m_meshes;
     std::unique_ptr<render::Font> m_font;
     render::WorldTextPtr m_kiosk_text;
