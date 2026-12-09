@@ -334,9 +334,22 @@ and trailmaking. `terrain::RouteGraph` is the unifying spine of inhabitation:
       pine green) with a `mov::SolidBox` collider beside every named Village's
       *ortnamnsskylt* entrance sign.
 
-## Next Craft & Visual Beauty Stages
+### Stage 20 — Village Floral Planters & Banked Campsite Hearth Embers (Done, 2026-12-09)
+- [x] **Village & Crossroads Floral Planter Boxes (*Blomlådor*)**
+      (`convivial_places.{hh,cc}`): Placed two independently grounded
+      weathered-timber planter boxes (`m_flower_box`) filled with dark soil,
+      leafy greenery, and Swedish red geranium, golden marigold, and white
+      blossoms flanking the front plaza corners of every Village and Crossroads
+      fountain.
+- [x] **Banked Dusk Hearth Embers & Woodsmoke at *Vindskydd* Campsites**
+      (`convivial_places.{hh,cc}`): Added a softly pulsing cherry-orange bed
+      of banked embers inside every *vindskydd* stone fire ring at dusk/night
+      plus faint curling birch woodsmoke wisps rising above the hearth in both
+      daytime and twilight so forest shelters feel warmly inhabited on approach.
 
-- [ ] **Stage 20 — Stone Bridge-End Mile-Markers, Village Wooden Notice-Board & Sanctuary Brazier Warmth**
-  - Add a warm ember glow on unlit/lit mountain `Sanctuary` stone approaches,
-    weathered timber log-pile benches along `ForestTrack` clearings, and
-    continued visual polish as we explore the world.
+## Next Craft & Visual Beauty Ideas
+
+- [ ] **Stage 21 — Interactive Seated/Sheltered Camera Showcase & Forest Track Log Rests**
+  - Add rustic hewn-log resting benches at quiet `ForestTrack` / `ViewBench`
+    lookouts, optional trailhead wooden rubbish bins & dog-leash posts, and
+    continued polish across lighting, water edges, and place vignettes.

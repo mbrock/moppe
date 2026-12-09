@@ -60,10 +60,10 @@
     "Places & camp": {
       "share": 98.0,
       "files": 14,
-      "typed": 1518,
+      "typed": 1535,
       "raw_float": 20,
       "raw_vector": 11,
-      "escapes": 627
+      "escapes": 635
     },
     "Platform game interface": {
       "share": 91.0,

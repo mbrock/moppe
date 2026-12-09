@@ -224,6 +224,12 @@ namespace moppe::game {
         { -4.55f * u::m, -3.75f * u::m, 0.42f * u::rad },
         { 4.55f * u::m, -3.75f * u::m, -0.42f * u::rad },
       } };
+      // Weathered-timber floral planter boxes (blomlådor) brimming with red
+      // Swedish geraniums & golden marigolds flanking the front plaza corners.
+      inline constexpr std::array<LanternOffset, 2> k_fountain_planters = { {
+        { -2.85f * u::m, 2.55f * u::m, -0.58f * u::rad },
+        { 2.85f * u::m, 2.55f * u::m, 0.58f * u::rad },
+      } };
       // Traditional Swedish white flagpole standing cleanly on the rear-right
       // flank of the village square (clear of kiosks and front sightlines).
       inline constexpr LanternOffset k_fountain_flagpole { 5.45f * u::m,
@@ -1202,6 +1208,108 @@ namespace moppe::game {
                              0.19f * u::m,
                              lid_dark,
                              1.0f * u::m);
+        }
+        return renderer.create_mesh (dl);
+      }
+
+      // Weathered-timber Nordic square planter box (blomlåda) filled with dark
+      // garden earth, leafy greenery, and bright Swedish red geranium & golden
+      // marigold flower clusters.
+      render::MeshPtr bake_flower_box (render::Renderer& renderer,
+                                       const render::Texture* wood) {
+        constexpr DisplayColor box_col { 0.68f, 0.70f, 0.58f };
+        constexpr DisplayColor trim_col { 0.52f, 0.52f, 0.44f };
+        constexpr DisplayColor soil_col { 0.22f, 0.17f, 0.12f };
+        constexpr DisplayColor leaf_a { 0.18f, 0.42f, 0.16f };
+        constexpr DisplayColor leaf_b { 0.24f, 0.48f, 0.18f };
+        constexpr DisplayColor geranium { 0.86f, 0.16f, 0.14f };
+        constexpr DisplayColor marigold { 0.96f, 0.74f, 0.12f };
+        constexpr DisplayColor white_bloom { 0.96f, 0.95f, 0.90f };
+
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.0f * proportion[one],
+                     0.88f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+        if (wood)
+          dl.set_texture (wood);
+        // Tapered-look planked timber planter trough with rim coping & corner
+        // posts anchored -0.25 m into the square.
+        emit_textured_box (dl,
+                           -0.58f * u::m,
+                           -0.25f * u::m,
+                           -0.28f * u::m,
+                           0.58f * u::m,
+                           0.44f * u::m,
+                           0.28f * u::m,
+                           box_col,
+                           1.2f * u::m);
+        emit_textured_box (dl,
+                           -0.63f * u::m,
+                           0.42f * u::m,
+                           -0.33f * u::m,
+                           0.63f * u::m,
+                           0.48f * u::m,
+                           0.33f * u::m,
+                           trim_col,
+                           1.2f * u::m);
+        for (const meters_t cx : { -0.57f * u::m, 0.57f * u::m })
+          for (const meters_t cz : { -0.27f * u::m, 0.27f * u::m })
+            emit_textured_box (dl,
+                               cx - 0.045f * u::m,
+                               -0.25f * u::m,
+                               cz - 0.045f * u::m,
+                               cx + 0.045f * u::m,
+                               0.48f * u::m,
+                               cz + 0.045f * u::m,
+                               trim_col,
+                               1.0f * u::m);
+        // Dark garden soil bed inside the rim.
+        emit_textured_box (dl,
+                           -0.54f * u::m,
+                           0.44f * u::m,
+                           -0.24f * u::m,
+                           0.54f * u::m,
+                           0.49f * u::m,
+                           0.24f * u::m,
+                           soil_col,
+                           1.0f * u::m);
+        // Lush leafy clumps and bright Swedish flower heads.
+        std::uint32_t h = 0xf10be7u;
+        for (int i = 0; i < 9; ++i) {
+          h = h * 1664525u + 1013904223u;
+          const auto jitter_x =
+            (static_cast<float> ((h >> 16) & 31u) / 31.0f - 0.5f) * 0.08f;
+          const auto jitter_z =
+            (static_cast<float> ((h >> 8) & 31u) / 31.0f - 0.5f) * 0.22f;
+          const meters_t fx =
+            (-0.44f + static_cast<float> (i) * 0.11f + jitter_x) * u::m;
+          const meters_t fz = jitter_z * u::m;
+          const meters_t lh =
+            (0.14f + 0.08f * static_cast<float> ((h >> 4) & 7u) / 7.0f) * u::m;
+          emit_textured_box (dl,
+                             fx - 0.095f * u::m,
+                             0.48f * u::m,
+                             fz - 0.095f * u::m,
+                             fx + 0.095f * u::m,
+                             0.48f * u::m + lh,
+                             fz + 0.095f * u::m,
+                             (i % 2 == 0) ? leaf_a : leaf_b,
+                             0.8f * u::m);
+          const DisplayColor bloom = (i % 3 == 0)
+                                       ? geranium
+                                       : ((i % 3 == 1) ? marigold : white_bloom);
+          emit_textured_box (dl,
+                             fx - 0.055f * u::m,
+                             0.46f * u::m + lh,
+                             fz - 0.055f * u::m,
+                             fx + 0.055f * u::m,
+                             0.55f * u::m + lh,
+                             fz + 0.055f * u::m,
+                             bloom,
+                             0.6f * u::m);
         }
         return renderer.create_mesh (dl);
       }
@@ -2947,6 +3055,7 @@ namespace moppe::game {
     m_trail_arch.reset ();
     m_harbor_rack.reset ();
     m_mailbox_stand.reset ();
+    m_flower_box.reset ();
     m_granite.reset ();
     m_colliders.clear ();
     m_box_colliders.clear ();
@@ -3022,6 +3131,8 @@ namespace moppe::game {
           m_village_sign = cp::bake_village_sign (renderer);
         if (!prop.title.empty () && !m_mailbox_stand)
           m_mailbox_stand = cp::bake_mailbox_stand (renderer, m_wood.get ());
+        if (!m_flower_box)
+          m_flower_box = cp::bake_flower_box (renderer, m_wood.get ());
         if (!m_gardesgard)
           m_gardesgard = cp::bake_gardesgard (renderer, m_wood.get ());
       }
@@ -3305,6 +3416,10 @@ namespace moppe::game {
           const auto& wp = cp::k_fountain_walls[j];
           inst.wall_floor[j] = height (wp.x, wp.z);
         }
+        for (std::size_t j = 0; j < cp::k_fountain_planters.size (); ++j) {
+          const auto& pp = cp::k_fountain_planters[j];
+          inst.planter_floor[j] = height (pp.x, pp.z);
+        }
         for (std::size_t j = 0; j < cp::k_fountain_flagstones.size (); ++j) {
           const auto& sp = cp::k_fountain_flagstones[j];
           inst.plaza_floor[j] = height (sp.x, sp.z);
@@ -3339,6 +3454,7 @@ namespace moppe::game {
       m_colliders.clear ();
       m_box_colliders.clear ();
       m_lantern_bulbs.clear ();
+      m_camp_hearths.clear ();
       for (const auto& inst : m_instances) {
         const meters_t seat_lift = inst.seat_floor - inst.floor;
         add_prop_colliders (inst.prop, inst.frame, seat_lift, m_colliders);
@@ -3605,6 +3721,8 @@ namespace moppe::game {
           m_lantern_bulbs.push_back (position (inst.frame.transform_point (
             displacement_value (cp::k_shelter_eave_mount) +
             Vec3 (0.0f, -0.15f, 0.0f))));
+          m_camp_hearths.push_back (
+            at_height (plan (inst.prop.at), inst.hearth_floor + 0.14f * u::m));
           const meters_t wlift = inst.wood_floor - inst.floor;
           const Mat4 wmat =
             Mat4::translation (Vec3 (0.0f, meters_value (wlift), 0.0f)) *
@@ -3800,6 +3918,20 @@ namespace moppe::game {
               Mat4::rotation (wp.yaw, direction_value (cp::k_up));
             renderer.draw_mesh (
               *m_stone_wall, wmat, shadow ? 0 : id + 13 + j);
+          }
+        }
+        if (m_flower_box) {
+          for (std::size_t j = 0; j < cp::k_fountain_planters.size (); ++j) {
+            const auto& pp = cp::k_fountain_planters[j];
+            const meters_t lift = inst.planter_floor[j] - inst.floor;
+            const Mat4 pmat =
+              Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) *
+              model *
+              Mat4::translation (
+                Vec3 (meters_value (pp.x), 0.0f, meters_value (pp.z))) *
+              Mat4::rotation (pp.yaw, direction_value (cp::k_up));
+            renderer.draw_mesh (
+              *m_flower_box, pmat, shadow ? 0 : id + 31 + j);
           }
         }
         if (m_flagpole) {
@@ -4000,8 +4132,67 @@ namespace moppe::game {
                                              const position_t& camera,
                                              proportion_t daylight,
                                              seconds_t time) const {
-    if (m_lantern_bulbs.empty ())
+    if (m_lantern_bulbs.empty () && m_camp_hearths.empty ())
       return;
+    const auto day_n =
+      std::clamp (daylight.numerical_value_in (one), 0.0f, 1.0f);
+    // Faint warm birch woodsmoke wisps curling softly above every vindskydd
+    // campsite stone fire ring in both daytime and dusk.
+    if (!m_camp_hearths.empty ()) {
+      const render::Texture* puff = mesh_primitives::glow_disc (renderer);
+      render::DrawList sdl;
+      render::DrawState smoke;
+      smoke.blend = true;
+      smoke.additive = false;
+      smoke.depth_test = true;
+      smoke.depth_write = false;
+      smoke.cull = false;
+      sdl.state (smoke);
+      sdl.lit (false);
+      sdl.fogged (true);
+      sdl.set_texture (puff);
+      sdl.begin (render::Prim::Quads);
+
+      constexpr meters_t sreach = 650.0f * u::m;
+      const square_meters_t sreach2 = sreach * sreach;
+      const direction_t breeze =
+        unit_direction (normalized (Vec3 (0.80f, 0.0f, -0.60f)));
+      const DisplayColor smoke_col (0.28f + 0.56f * day_n,
+                                    0.30f + 0.54f * day_n,
+                                    0.35f + 0.50f * day_n);
+      const auto peak_a = 0.11f + 0.10f * day_n;
+      for (std::size_t i = 0; i < m_camp_hearths.size (); ++i) {
+        const position_t near =
+          x_of (m_period) > 0.0f * u::m && z_of (m_period) > 0.0f * u::m
+            ? terrain::nearest_image (m_camp_hearths[i], camera, m_period)
+            : m_camp_hearths[i];
+        if (cp::dist2 (near, camera) > sreach2)
+          continue;
+        const auto h_phase = static_cast<float> ((i * 53u) & 255u) / 255.0f;
+        constexpr int puffs = 8;
+        for (int p = 0; p < puffs; ++p) {
+          const auto raw = seconds_value (time) * 0.14f + h_phase +
+                           static_cast<float> (p) / static_cast<float> (puffs);
+          const auto age = raw - std::floor (raw);
+          const position_t pos =
+            near +
+            quantity_cast<isq::position_vector> (
+              along (cp::k_up, (0.15f + 4.4f * age) * u::m) +
+              along (breeze, (0.15f * age + 1.6f * age * age) * u::m));
+          const meters_t rad = (0.18f + 0.64f * age) * u::m;
+          const auto fi = smoothstep (0.0f, 0.16f, age);
+          const auto fo = 1.0f - smoothstep (0.35f, 1.0f, age);
+          const proportion_t alpha =
+            std::clamp (peak_a * fi * fo, 0.0f, 1.0f) * proportion[one];
+          if (alpha > 0.004f * proportion[one])
+            mesh_primitives::emit_halo (sdl, camera, pos, rad, smoke_col, alpha);
+        }
+      }
+      sdl.end ();
+      if (!sdl.empty ())
+        renderer.draw_list (sdl);
+    }
+
     const proportion_t dusk =
       (1.0f - smoothstep (0.14f, 0.72f, daylight.numerical_value_in (one))) *
       proportion[one];
@@ -4071,6 +4262,34 @@ namespace moppe::game {
         (0.54f + 0.22f * dusk_n) * u::m,
         DisplayColor (1.0f, 0.62f, 0.22f),
         std::clamp (0.065f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
+    }
+    // Cozy banked cherry-orange hearth embers glowing inside every vindskydd
+    // campsite stone fire ring at dusk and night.
+    for (std::size_t i = 0; i < m_camp_hearths.size (); ++i) {
+      const position_t near =
+        x_of (m_period) > 0.0f * u::m && z_of (m_period) > 0.0f * u::m
+          ? terrain::nearest_image (m_camp_hearths[i], camera, m_period)
+          : m_camp_hearths[i];
+      if (cp::dist2 (near, camera) > reach2)
+        continue;
+      const radians_t phase = static_cast<float> (i) * 2.31f * u::rad;
+      const auto pulse =
+        0.86f +
+        0.14f * std::sin (seconds_value (time) * 3.4f + radians_value (phase));
+      mesh_primitives::emit_halo (
+        dl,
+        camera,
+        near,
+        (0.24f + 0.06f * dusk_n) * u::m,
+        DisplayColor (1.0f, 0.42f, 0.10f),
+        std::clamp (0.68f * dusk_n * pulse, 0.0f, 1.0f) * proportion[one]);
+      mesh_primitives::emit_halo (
+        dl,
+        camera,
+        near,
+        (0.58f + 0.16f * dusk_n) * u::m,
+        DisplayColor (1.0f, 0.30f, 0.06f),
+        std::clamp (0.16f * dusk_n * pulse, 0.0f, 1.0f) * proportion[one]);
     }
     dl.end ();
     if (!dl.empty ())

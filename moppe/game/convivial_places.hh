@@ -169,6 +169,7 @@ namespace moppe::game {
       meters_t wood_floor {};
       std::array<meters_t, 2> lantern_floor {};
       std::array<meters_t, 2> wall_floor {};
+      std::array<meters_t, 2> planter_floor {};
       std::array<meters_t, 12> plaza_floor {};
       meters_t flag_floor {};
       meters_t sign_floor {};
@@ -201,11 +202,13 @@ namespace moppe::game {
     render::MeshPtr m_summit_plaque, m_village_sign, m_gardesgard;
     render::MeshPtr m_picnic_table, m_bike_rack;
     render::MeshPtr m_trail_arch, m_harbor_rack, m_mailbox_stand;
+    render::MeshPtr m_flower_box;
     std::array<render::MeshPtr, convivial_prop_kind_count> m_meshes;
     std::unique_ptr<render::Font> m_font;
     render::WorldTextPtr m_kiosk_text;
     std::vector<Instance> m_instances;
     std::vector<position_t> m_lantern_bulbs;
+    std::vector<position_t> m_camp_hearths;
     std::vector<mov::Trunk> m_colliders;
     std::vector<mov::SolidBox> m_box_colliders;
     plan_extent_t m_period = plan_extent (0.0f * u::m, 0.0f * u::m);
