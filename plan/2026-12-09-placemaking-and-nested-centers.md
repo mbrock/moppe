@@ -102,17 +102,31 @@ and trailmaking. `terrain::RouteGraph` is the unifying spine of inhabitation:
       Slug `WorldText`, paired with 5-tier route colors and landmark dots on
       the live local map panel.
 
-## Future Backlog (Not Yet Done — Remember for Next Passes)
+### Stage 7 — Tiered Bridges, Bog Boardwalks (*Spänger*) & Roadside Craft (Done, 2026-12-09)
+- [x] **Tiered Bridge Deck Widths & Physics** (`roads.hh`, `road_surface.cc`):
+      Unified `bridge_deck_half_width(WayTier, default_deck)` across physics
+      and rendering (`4.2 m` `Highway`, `2.9 m` `CountryRoad`, `1.95 m`
+      `ForestTrack`, `0.78 m` `Trail`/`FaintPath`), decoded bridge tiers from
+      segment half-widths in `RoadSurface::nearest`, and enabled footbridge
+      decks on footpaths.
+- [x] **Tiered Bridge Architecture** (`bridge_render.{hh,cc}`): Two-lane
+      concrete-and-steel `Highway` bridges with asphalt deck, continuous white
+      edge stripes, dashed Nordic center line, raised concrete kerbs, galvanized
+      double-rail steel parapets, steel I-girders, and twin concrete pier
+      columns; classic Nordic timber plank trestles on `CountryRoad`; open-sided
+      rugged sleeper-plank log bridges with low wheel-guard kerbs on
+      `ForestTrack`; and narrow single-rail hiker footbridges on `Trail`/`FaintPath`.
+- [x] **Nordic Bog Boardwalks (*Spänger*)** (`bridge_render.cc`, `game_world.cc`):
+      Automatic twin silver-pine duckboard planks (`0.24 m` above wet ground on
+      dark cross-sleepers) wherever `Trail`/`FaintPath` crosses dry sphagnum
+      mire (`sphagnum_abundance >= 0.28` or `surface_moisture >= 0.78`).
+- [x] **Swedish Roadside Craft** (`bridge_render.cc`): Distance-culled
+      white/orange snow-marker reflector poles (*snökäppar*) along both verges
+      of `Highway`, carved granite kilometer milestones (*milstenar*) every
+      `1000 m` along `Highway` and `CountryRoad`, and weathered timber trail
+      blaze stakes (*ledmarkeringar*) with orange-red bands along `Trail`.
 
-- [ ] **Stage 7 — Tiered Bridges, Bog Boardwalks (*Spänger*) & Roadside Craft**
-  - Differentiate `bridge_render.cc` by `WayTier`: stone-abutment concrete/steel
-    bridges for `Highway`, classic timber bridges for `CountryRoad`, twin-log
-    culverts for `ForestTrack`, and narrow timber plank footbridges for `Trail`.
-  - Lay weathered Nordic duckboard boardwalks (*spänger*) automatically wherever
-    `Trail` or `FaintPath` crosses sphagnum mire / wet bog cells.
-  - Add subtle roadside craft: Swedish snow-marker poles with reflectors along
-    Highways, carved stone kilometer posts, and dry-stone/split-rail verge walls
-    entering Villages.
+## Future Backlog (Not Yet Done — Remember for Next Passes)
 
 - [ ] **Stage 8 — Interactive Conviviality & Dusk Atmosphere**
   - **Sit on any bench (`E`)**: sit smoothly on `ViewBench`es and campsite

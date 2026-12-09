@@ -96,6 +96,26 @@ namespace moppe::terrain {
 
   const TierSpec& tier_spec (WayTier tier) noexcept;
 
+  // Bridge deck half-width by WayTier, keeping physics and BridgeSurface
+  // aligned (legacy untiered roads keep `default_deck`).
+  inline constexpr meters_t
+  bridge_deck_half_width (WayTier tier, meters_t default_deck) noexcept {
+    switch (tier) {
+    case WayTier::Highway:
+      return 4.2f * u::m;
+    case WayTier::CountryRoad:
+      return default_deck;
+    case WayTier::ForestTrack:
+      return 1.95f * u::m;
+    case WayTier::Trail:
+    case WayTier::FaintPath:
+      return 0.78f * u::m;
+    case WayTier::Count:
+      return default_deck;
+    }
+    return default_deck;
+  }
+
   struct Road {
     enum class Kind {
       // A cart road: gentle grades, bridges where it must.

@@ -309,12 +309,12 @@ namespace moppe::terrain {
         heights ? std::span<const SurfaceElevation> (road.heights)
                 : std::span<const SurfaceElevation> (),
         [&] (std::size_t i) {
+          if (heights && spans[i])
+            return deck_row;
           if (road.tier == WayTier::FaintPath)
             return faint_row;
           if (road.kind != Road::Kind::Road || !heights)
             return footpath_row;
-          if (spans[i])
-            return deck_row;
           if (road.tier == WayTier::ForestTrack)
             return track_row;
           return paved[r] ? paved_row : road_row;
@@ -408,11 +408,18 @@ namespace moppe::terrain {
       best.paved = kind == 3.0f;
       best.half_width = seg_hw > 0.0f ? seg_hw * u::m : m_formation.half_width;
       best.shoulder = seg_sh > 0.0f ? seg_sh * u::m : m_formation.shoulder;
-      best.tier = kind == 5.0f                      ? WayTier::FaintPath
-                  : kind == 1.0f                    ? WayTier::Trail
-                  : kind == 4.0f                    ? WayTier::ForestTrack
-                  : (kind == 3.0f && seg_hw > 3.5f) ? WayTier::Highway
-                                                    : WayTier::CountryRoad;
+      best.tier =
+        kind == 5.0f   ? WayTier::FaintPath
+        : kind == 1.0f ? WayTier::Trail
+        : kind == 4.0f ? WayTier::ForestTrack
+        : kind == 2.0f
+          ? (seg_hw > 3.5f   ? WayTier::Highway
+             : seg_hw < 0.6f ? WayTier::FaintPath
+             : seg_hw < 1.25f ? WayTier::Trail
+             : seg_hw < 2.3f  ? WayTier::ForestTrack
+                              : WayTier::CountryRoad)
+        : (kind == 3.0f && seg_hw > 3.5f) ? WayTier::Highway
+                                          : WayTier::CountryRoad;
       best.direction = plan_unit_direction (Vec2 (way_x, way_z));
       // Past the segment's end the distance is from the end: a road
       // ends rounded where it ends, and no further on.
@@ -432,16 +439,20 @@ namespace moppe::terrain {
   SurfaceElevation RoadSurface::ground (plan_position_t at,
                                         SurfaceElevation field) const {
     const RoadSample sample = nearest (at);
-    if (!sample.found || sample.kind != Road::Kind::Road)
+    if (!sample.found)
       return field;
     const meters_t d = abs (sample.across);
     const SurfaceElevation centre = sample.centre;
     // The deck is level across, out to its kerbs; beyond them, and under
     // it, is the field. A bank that stands above the deck's end is its
     // abutment.
-    if (sample.bridge)
-      return d <= m_formation.deck_half_width ? std::max (centre, field)
-                                              : field;
+    if (sample.bridge) {
+      const meters_t deck_half =
+        bridge_deck_half_width (sample.tier, m_formation.deck_half_width);
+      return d <= deck_half ? std::max (centre, field) : field;
+    }
+    if (sample.kind != Road::Kind::Road)
+      return field;
     const meters_t half = sample.half_width;
     const meters_t tread = half + sample.shoulder;
     const meters_t gravel_lift =

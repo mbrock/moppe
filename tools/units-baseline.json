@@ -74,12 +74,12 @@
       "escapes": 12
     },
     "Renderer & render glue": {
-      "share": 89.1,
+      "share": 89.3,
       "files": 91,
-      "typed": 3310,
-      "raw_float": 273,
-      "raw_vector": 134,
-      "escapes": 1799
+      "typed": 3382,
+      "raw_float": 272,
+      "raw_vector": 135,
+      "escapes": 1863
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -92,7 +92,7 @@
     "Roads & trails": {
       "share": 93.8,
       "files": 12,
-      "typed": 1938,
+      "typed": 1941,
       "raw_float": 111,
       "raw_vector": 18,
       "escapes": 343
@@ -100,15 +100,15 @@
     "Terrain & world generation": {
       "share": 93.3,
       "files": 62,
-      "typed": 2618,
+      "typed": 2623,
       "raw_float": 143,
       "raw_vector": 45,
       "escapes": 727
     },
     "Tests": {
-      "share": 54.9,
+      "share": 55.1,
       "files": 97,
-      "typed": 1303,
+      "typed": 1315,
       "raw_float": 868,
       "raw_vector": 204,
       "escapes": 1829

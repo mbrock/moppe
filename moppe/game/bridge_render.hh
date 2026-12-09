@@ -6,25 +6,38 @@
 #include <moppe/render/renderer.hh>
 #include <moppe/terrain/roads.hh>
 
+#include <cstddef>
+#include <functional>
 #include <vector>
 
 namespace moppe::game {
-  // The roads' timber. Their bridges (terrain::RoadBridge) as trestles: a
-  // plank deck between kerbs and railings on two stringers, trestles
-  // standing in the river every dozen metres or so, and a stone abutment
-  // at each end. Along the paved lanes, the guardrails the road surface
-  // lays where the ground drops away (terrain::Guardrail): a galvanized
-  // W-beam on posts, its ends turned down into the ground. Each bridge,
-  // and each stretch of guardrail, is one mesh, drawn at its image
-  // nearest the camera.
+  // Tiered road & trail crossings (terrain::RoadBridge), bog duckboard
+  // boardwalks (spänger) on wet trails, galvanized guardrails, and Swedish
+  // roadside craft (highway snow-marker poles, carved granite kilometer
+  // milestones, and hiking trail blaze stakes). Each bridge, boardwalk run,
+  // and roadside furniture chunk is baked into a distance-culled mesh drawn
+  // at its image nearest the camera.
   class BridgeSurface {
   public:
+    using BogPredicate = std::function<bool (plan_position_t)>;
+
     void rebuild (render::Renderer& renderer,
                   const map::SurfaceGeometry& surface,
                   const terrain::RoadNetwork& roads,
-                  const terrain::RoadSurface& road_surface);
+                  const terrain::RoadSurface& road_surface,
+                  const BogPredicate& is_bog = {});
     void clear ();
     void draw (render::Renderer& renderer, const position_t& camera) const;
+
+    std::size_t bridge_count () const noexcept {
+      return m_bridge_count;
+    }
+    std::size_t boardwalk_count () const noexcept {
+      return m_boardwalk_count;
+    }
+    std::size_t furniture_count () const noexcept {
+      return m_furniture_count;
+    }
 
   private:
     struct Bridge {
@@ -47,6 +60,9 @@ namespace moppe::game {
                                            const GuardrailChunk& chunk) const;
     std::vector<Bridge> m_bridges;
     std::vector<GuardrailChunk> m_guardrail_chunks;
+    std::size_t m_bridge_count = 0;
+    std::size_t m_boardwalk_count = 0;
+    std::size_t m_furniture_count = 0;
     const terrain::RoadSurface* m_road_surface = nullptr;
     plan_extent_t m_period = plan_extent (0.0f * u::m, 0.0f * u::m);
   };

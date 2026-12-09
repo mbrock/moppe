@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iostream>
 #include <utility>
 #include <vector>
 
@@ -16,6 +17,21 @@ namespace moppe::game {
     constexpr DisplayColor tarred { 0.20f, 0.17f, 0.14f };
     constexpr DisplayColor rail { 0.52f, 0.46f, 0.38f };
     constexpr DisplayColor stone { 0.50f, 0.49f, 0.46f };
+    // Highway bridge concrete, asphalt, steel girders, and road paint.
+    constexpr DisplayColor asphalt_deck { 0.24f, 0.25f, 0.26f };
+    constexpr DisplayColor stripe_white { 0.88f, 0.87f, 0.82f };
+    constexpr DisplayColor concrete { 0.58f, 0.57f, 0.54f };
+    constexpr DisplayColor bridge_steel { 0.23f, 0.28f, 0.32f };
+    constexpr DisplayColor parapet_steel { 0.62f, 0.65f, 0.68f };
+    // Bog duckboard (spänger) silver pine and dark sleepers.
+    constexpr DisplayColor duckboard_pine { 0.58f, 0.52f, 0.43f };
+    constexpr DisplayColor sleeper_wood { 0.27f, 0.22f, 0.16f };
+    // Swedish roadside craft: snow-marker poles, granite milestones, blazes.
+    constexpr DisplayColor snow_pole_white { 0.90f, 0.90f, 0.88f };
+    constexpr DisplayColor snow_pole_orange { 0.94f, 0.36f, 0.08f };
+    constexpr DisplayColor snow_pole_collar { 0.14f, 0.14f, 0.15f };
+    constexpr DisplayColor milestone_face { 0.82f, 0.78f, 0.68f };
+    constexpr DisplayColor trail_blaze_red { 0.88f, 0.25f, 0.11f };
 
     // A hash of `k` spread evenly over 0..1.
     proportion_t jitter (std::uint32_t k) {
@@ -149,8 +165,12 @@ namespace moppe::game {
   void BridgeSurface::rebuild (render::Renderer& renderer,
                                const map::SurfaceGeometry& surface,
                                const terrain::RoadNetwork& roads,
-                               const terrain::RoadSurface& road_surface) {
+                               const terrain::RoadSurface& road_surface,
+                               const BogPredicate& is_bog) {
     m_bridges.clear ();
+    m_bridge_count = 0;
+    m_boardwalk_count = 0;
+    m_furniture_count = 0;
     const terrain::RoadFormation& formation = road_surface.formation ();
     m_period = plan_extent (surface.domain ().period_x (),
                             surface.domain ().period_z ());
@@ -160,6 +180,15 @@ namespace moppe::game {
                spatial::sample<terrain::surface_elevation> (
                  surface,
                  at_height (into_period (at, m_period), 0.0f * u::m))) *
+             u::m;
+    };
+    const auto road_ground = [&] (const plan_position_t& at) {
+      const plan_position_t wrapped = into_period (at, m_period);
+      const terrain::SurfaceElevation field =
+        spatial::sample<terrain::surface_elevation> (
+          surface, at_height (wrapped, 0.0f * u::m));
+      return terrain::surface_elevation_value (
+               road_surface.ground (wrapped, field)) *
              u::m;
     };
     // The lowest the ground may lie under a plan point once it is refined
@@ -181,10 +210,25 @@ namespace moppe::game {
         }
       return lo - 0.08f * (hi - lo);
     };
-    const meters_t half = formation.deck_half_width;
     const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
     std::uint32_t seed = 0;
-    for (const terrain::Road& road : roads.roads)
+    std::size_t hw_bridges = 0, cr_bridges = 0, ft_bridges = 0, tr_bridges = 0;
+    bool logged_hw = false, logged_ft = false, logged_bw = false;
+
+    for (const terrain::Road& road : roads.roads) {
+      const terrain::WayTier eff_tier =
+        road.tier != terrain::WayTier::Count
+          ? road.tier
+          : (road.kind == terrain::Road::Kind::Footpath
+               ? terrain::WayTier::Trail
+               : terrain::WayTier::CountryRoad);
+      const bool is_highway = eff_tier == terrain::WayTier::Highway;
+      const bool is_track = eff_tier == terrain::WayTier::ForestTrack;
+      const bool is_foot = eff_tier == terrain::WayTier::Trail ||
+                           eff_tier == terrain::WayTier::FaintPath;
+      const meters_t half =
+        terrain::bridge_deck_half_width (road.tier, formation.deck_half_width);
+
       for (const terrain::RoadBridge& bridge : road.bridges) {
         const std::size_t first = bridge.first;
         const std::size_t last = bridge.last;
@@ -222,13 +266,16 @@ namespace moppe::game {
         dl.lit (true);
         dl.fogged (true);
         dl.material (0.0f * proportion[one],
-                     0.9f * proportion[one],
+                     (is_highway ? 0.82f : 0.9f) * proportion[one],
                      0.0f * proportion[one],
                      0.0f * proportion[one]);
         dl.begin (render::Prim::Triangles);
         meters_t walked = 0.0f * u::m;
         meters_t next_post = 0.0f * u::m;
-        meters_t next_trestle = 12.0f * u::m;
+        meters_t next_dash = 2.0f * u::m;
+        const meters_t pier_step =
+          is_highway ? 18.0f * u::m : (is_track ? 9.5f * u::m : 12.0f * u::m);
+        meters_t next_trestle = pier_step;
         const meters_t span = [&] {
           meters_t s = 0.0f * u::m;
           for (std::size_t k = first + 1; k <= last; ++k)
@@ -239,6 +286,7 @@ namespace moppe::game {
         }();
         if (span < 1e-3f * u::m)
           continue;
+
         for (std::size_t k = first + 1; k <= last; ++k) {
           const displacement_t a = local (at (k - 1));
           const displacement_t b = local (at (k));
@@ -257,29 +305,8 @@ namespace moppe::game {
               : sa;
           const direction_t deck_up = unit_direction (
             cross (direction_value (side), direction_value (u)));
-          // Planks across the way, a little more than a third of a metre
-          // each, laid on the stringers; their top is the deck the
-          // physics drives on.
-          const int planks =
-            std::max (1, static_cast<int> (meters_value (run) / 0.36f));
-          for (int p = 0; p < planks; ++p) {
-            const blend_weight_t t =
-              (static_cast<float> (p) + 0.5f) / planks * blend_weight[one];
-            const displacement_t c =
-              between (a, b, t) - along (deck_up, 0.04f * u::m);
-            box (dl,
-                 c,
-                 u,
-                 side,
-                 deck_up,
-                 0.5f * run / static_cast<float> (planks) - 0.015f * u::m,
-                 half + 0.15f * u::m,
-                 0.04f * u::m,
-                 plank,
-                 shade_of (0.82f, 0.3f, jitter (++seed)));
-          }
-          // Long timbers share a cross section at each station. Adjacent
-          // spans meet on the bend, with end grain only at the two banks.
+
+          // Long structural members sharing cross-sections at each station.
           const auto timber = [&] (meters_t offset,
                                    meters_t y,
                                    meters_t width,
@@ -317,100 +344,252 @@ namespace moppe::game {
                     end ? u : -u);
             }
           };
-          for (const int sign : { -1, 1 }) {
-            timber (sign * 1.5f * u::m,
-                    -0.38f * u::m,
-                    0.16f * u::m,
-                    0.30f * u::m,
-                    tarred,
+
+          if (is_highway) {
+            // Smooth paved concrete-and-asphalt two-lane bridge deck.
+            timber (0.0f * u::m,
+                    -0.14f * u::m,
+                    half + 0.18f * u::m,
+                    0.14f * u::m,
+                    asphalt_deck,
                     1.0f * scale_factor[one]);
-            timber (float (sign) * (half + 0.12f * u::m),
-                    0.1f * u::m,
-                    0.12f * u::m,
-                    0.1f * u::m,
-                    rail,
-                    0.9f * scale_factor[one]);
-            const meters_t edge = float (sign) * (half + 0.3f * u::m);
-            timber (edge,
-                    1.05f * u::m,
-                    0.05f * u::m,
-                    0.06f * u::m,
-                    rail,
-                    1.0f * scale_factor[one]);
-            timber (edge,
-                    0.55f * u::m,
-                    0.04f * u::m,
-                    0.045f * u::m,
-                    rail,
-                    0.92f * scale_factor[one]);
-          }
-          // Posts every two metres or so.
-          while (next_post <= walked + run) {
-            const blend_weight_t t =
-              std::clamp (meters_value (next_post - walked) /
-                            meters_value (run),
-                          0.0f,
-                          1.0f) *
-              blend_weight[one];
-            const displacement_t c = between (a, b, t);
+            // Continuous white edge stripes + dashed Nordic center line
+            // (3.2 m dash every 9.0 m, walked continuously across segments).
             for (const int sign : { -1, 1 })
+              timber (static_cast<float> (sign) * (half - 0.32f * u::m),
+                      0.012f * u::m,
+                      0.07f * u::m,
+                      0.012f * u::m,
+                      stripe_white,
+                      0.96f * scale_factor[one]);
+            constexpr meters_t dash_period = 9.0f * u::m;
+            constexpr meters_t dash_len = 3.2f * u::m;
+            while (next_dash < walked + run) {
+              const meters_t d0 = std::max (walked, next_dash);
+              const meters_t d1 = std::min (walked + run, next_dash + dash_len);
+              if (d1 - d0 > 0.25f * u::m) {
+                const blend_weight_t t_mid =
+                  meters_value (0.5f * (d0 + d1) - walked) /
+                  meters_value (run) * blend_weight[one];
+                box (dl,
+                     between (a, b, t_mid) + along (deck_up, 0.016f * u::m),
+                     u,
+                     side,
+                     deck_up,
+                     0.5f * (d1 - d0),
+                     0.075f * u::m,
+                     0.012f * u::m,
+                     stripe_white,
+                     0.96f * scale_factor[one]);
+              }
+              if (next_dash + dash_len > walked + run)
+                break;
+              next_dash += dash_period;
+            }
+            // Concrete deck fascia, raised traffic kerbs, and steel I-girders.
+            for (const int sign : { -1, 1 }) {
+              timber (static_cast<float> (sign) * (half * 0.58f),
+                      -0.68f * u::m,
+                      0.22f * u::m,
+                      0.44f * u::m,
+                      bridge_steel,
+                      1.0f * scale_factor[one]);
+              timber (static_cast<float> (sign) * (half + 0.24f * u::m),
+                      0.02f * u::m,
+                      0.22f * u::m,
+                      0.24f * u::m,
+                      concrete,
+                      0.95f * scale_factor[one]);
+              const meters_t edge =
+                static_cast<float> (sign) * (half + 0.34f * u::m);
+              timber (edge,
+                      1.08f * u::m,
+                      0.055f * u::m,
+                      0.055f * u::m,
+                      parapet_steel,
+                      1.0f * scale_factor[one]);
+              timber (edge,
+                      0.60f * u::m,
+                      0.045f * u::m,
+                      0.07f * u::m,
+                      parapet_steel,
+                      0.92f * scale_factor[one]);
+            }
+          } else {
+            // Timber deck planks across CountryRoad, ForestTrack, or Trail.
+            const meters_t plank_step = is_track ? 0.44f * u::m : 0.36f * u::m;
+            const int planks = std::max (
+              1,
+              static_cast<int> (meters_value (run) / meters_value (plank_step)));
+            for (int p = 0; p < planks; ++p) {
+              const blend_weight_t t =
+                (static_cast<float> (p) + 0.5f) / planks * blend_weight[one];
+              const displacement_t c =
+                between (a, b, t) -
+                along (deck_up, (is_track ? 0.055f : 0.04f) * u::m);
               box (dl,
-                   c +
-                     along (side,
-                            static_cast<float> (sign) * (half + 0.3f * u::m)) +
-                     along (up, 0.5f * u::m),
+                   c,
                    u,
                    side,
-                   up,
-                   0.06f * u::m,
-                   0.06f * u::m,
-                   0.6f * u::m,
-                   rail,
-                   0.85f * scale_factor[one]);
-            next_post +=
-              span / std::max (1.0f, std::round (meters_value (span) / 2.2f));
+                   deck_up,
+                   0.5f * run / static_cast<float> (planks) - 0.015f * u::m,
+                   half + (is_foot ? 0.08f : 0.15f) * u::m,
+                   (is_track ? 0.055f : 0.04f) * u::m,
+                   is_track ? sleeper_wood : plank,
+                   shade_of (0.82f, 0.3f, jitter (++seed)));
+            }
+            const meters_t stringer_off =
+              is_foot ? 0.46f * u::m : (is_track ? 1.15f * u::m : 1.5f * u::m);
+            for (const int sign : { -1, 1 }) {
+              timber (static_cast<float> (sign) * stringer_off,
+                      (is_foot ? -0.22f : -0.38f) * u::m,
+                      (is_foot ? 0.10f : 0.16f) * u::m,
+                      (is_foot ? 0.18f : 0.30f) * u::m,
+                      tarred,
+                      1.0f * scale_factor[one]);
+              if (!is_foot)
+                timber (static_cast<float> (sign) * (half + 0.12f * u::m),
+                        0.10f * u::m,
+                        0.12f * u::m,
+                        (is_track ? 0.14f : 0.10f) * u::m,
+                        is_track ? tarred : rail,
+                        0.9f * scale_factor[one]);
+              // CountryRoad gets dual railings; Trail gets a single rustic
+              // handrail on +side; ForestTrack stays open with wheel kerbs.
+              if (!is_track && (!is_foot || sign > 0)) {
+                const meters_t edge =
+                  static_cast<float> (sign) *
+                  (half + (is_foot ? 0.12f : 0.30f) * u::m);
+                timber (edge,
+                        (is_foot ? 0.96f : 1.05f) * u::m,
+                        0.05f * u::m,
+                        0.06f * u::m,
+                        rail,
+                        1.0f * scale_factor[one]);
+                timber (edge,
+                        0.55f * u::m,
+                        0.04f * u::m,
+                        0.045f * u::m,
+                        rail,
+                        0.92f * scale_factor[one]);
+              }
+            }
           }
-          // A trestle standing in the river: two raked legs down to the
-          // bed under a cap beam.
+
+          // Parapet / railing posts (skipped on open ForestTrack bridges).
+          if (!is_track) {
+            const meters_t post_step = is_highway ? 2.4f * u::m : 2.2f * u::m;
+            while (next_post <= walked + run) {
+              const blend_weight_t t =
+                std::clamp (meters_value (next_post - walked) /
+                              meters_value (run),
+                            0.0f,
+                            1.0f) *
+                blend_weight[one];
+              const displacement_t c = between (a, b, t);
+              for (const int sign : { -1, 1 }) {
+                if (is_foot && sign < 0)
+                  continue;
+                const meters_t edge_off =
+                  half + (is_highway ? 0.34f : (is_foot ? 0.12f : 0.30f)) * u::m;
+                box (dl,
+                     c + along (side, static_cast<float> (sign) * edge_off) +
+                       along (up, 0.52f * u::m),
+                     u,
+                     side,
+                     up,
+                     (is_highway ? 0.05f : 0.06f) * u::m,
+                     (is_highway ? 0.05f : 0.06f) * u::m,
+                     0.6f * u::m,
+                     is_highway ? parapet_steel : rail,
+                     0.85f * scale_factor[one]);
+              }
+              next_post +=
+                span / std::max (1.0f,
+                                 std::round (meters_value (span) /
+                                             meters_value (post_step)));
+            }
+          }
+
+          // Piers / trestles standing in the riverbed.
           while (next_trestle < std::min (walked + run, span - 6.0f * u::m)) {
             const blend_weight_t t = meters_value (next_trestle - walked) /
                                      meters_value (run) * blend_weight[one];
             const displacement_t c = between (a, b, t);
-            const displacement_t cap = c - along (up, 0.85f * u::m);
-            beam (dl,
-                  cap - along (side, half),
-                  cap + along (side, half),
-                  0.18f * u::m,
-                  0.3f * u::m,
-                  tarred);
-            for (const int sign : { -1, 1 }) {
-              const float s = static_cast<float> (sign);
-              const displacement_t top =
-                cap + along (side, s * (half - 0.7f * u::m));
-              const displacement_t foot_xz =
-                c + along (side, s * (half - 0.1f * u::m));
-              const meters_t bed =
-                lowest (plan (origin) + plan (foot_xz)) - 0.6f * u::m;
-              const meters_t top_y = displacement_value (top)[1] * u::m;
-              const Vec3& foot = displacement_value (foot_xz);
+            if (is_highway) {
+              // Reinforced concrete pier cap + twin cylindrical/square columns.
+              const displacement_t cap = c - along (up, 1.30f * u::m);
+              box (dl,
+                   cap,
+                   u,
+                   side,
+                   up,
+                   0.55f * u::m,
+                   half + 0.15f * u::m,
+                   0.38f * u::m,
+                   concrete,
+                   0.94f * scale_factor[one]);
+              for (const int sign : { -1, 1 }) {
+                const displacement_t col_xy =
+                  c + along (side, static_cast<float> (sign) * (half * 0.58f));
+                const meters_t bed =
+                  lowest (plan (origin) + plan (col_xy)) - 0.8f * u::m;
+                const meters_t top_y =
+                  displacement_value (cap)[1] * u::m - 0.30f * u::m;
+                const meters_t bot_y = std::min (bed, top_y - 0.6f * u::m);
+                const Vec3& cv = displacement_value (col_xy);
+                box (dl,
+                     displacement (Vec3 (
+                       cv[0], meters_value (0.5f * (top_y + bot_y)), cv[2])),
+                     u,
+                     side,
+                     up,
+                     0.46f * u::m,
+                     0.46f * u::m,
+                     0.5f * (top_y - bot_y),
+                     concrete,
+                     0.90f * scale_factor[one]);
+              }
+            } else {
+              const displacement_t cap =
+                c - along (up, (is_foot ? 0.55f : 0.85f) * u::m);
               beam (dl,
-                    top,
-                    displacement (
-                      Vec3 (foot[0],
-                            meters_value (std::min (bed, top_y - 0.5f * u::m)),
-                            foot[2])),
-                    0.16f * u::m,
-                    0.32f * u::m,
-                    tarred,
-                    0.9f * scale_factor[one]);
+                    cap - along (side, half),
+                    cap + along (side, half),
+                    (is_foot ? 0.12f : 0.18f) * u::m,
+                    (is_foot ? 0.20f : 0.30f) * u::m,
+                    tarred);
+              for (const int sign : { -1, 1 }) {
+                const auto s = static_cast<float> (sign);
+                const displacement_t top =
+                  cap + along (side, s * std::max (0.25f * u::m, half - 0.7f * u::m));
+                const displacement_t foot_xz =
+                  c + along (side, s * std::max (0.35f * u::m, half - 0.1f * u::m));
+                const meters_t bed =
+                  lowest (plan (origin) + plan (foot_xz)) - 0.6f * u::m;
+                const meters_t top_y = displacement_value (top)[1] * u::m;
+                const Vec3& foot = displacement_value (foot_xz);
+                beam (dl,
+                      top,
+                      displacement (
+                        Vec3 (foot[0],
+                              meters_value (std::min (bed, top_y - 0.5f * u::m)),
+                              foot[2])),
+                      (is_foot ? 0.11f : 0.16f) * u::m,
+                      (is_foot ? 0.20f : 0.32f) * u::m,
+                      tarred,
+                      0.9f * scale_factor[one]);
+              }
             }
             next_trestle +=
-              span / std::max (1.0f, std::round (meters_value (span) / 12.0f));
+              span / std::max (1.0f,
+                               std::round (meters_value (span) /
+                                           meters_value (pier_step)));
           }
           walked += run;
         }
-        // The abutments: granite blocks at each end, from the deck down
-        // into the bank.
+
+        // The abutments: granite/concrete blocks at each end.
         for (const std::size_t k : { first, last }) {
           const displacement_t c = local (at (k));
           const Vec3& cv = displacement_value (c);
@@ -428,18 +607,391 @@ namespace moppe::game {
           box (dl,
                displacement (
                  Vec3 (cv[0], meters_value (bottom + 0.5f * height), cv[2])) +
-                 along (flat, 0.8f * u::m),
+                 along (flat, (is_highway ? 1.2f : 0.8f) * u::m),
                flat,
                side,
                up,
-               1.0f * u::m,
-               half + 0.6f * u::m,
+               (is_highway ? 1.4f : (is_foot ? 0.65f : 1.0f)) * u::m,
+               half + (is_highway ? 0.85f : (is_foot ? 0.35f : 0.6f)) * u::m,
                0.5f * height,
-               stone);
+               is_highway ? concrete : stone);
         }
         dl.end ();
         m_bridges.push_back ({ renderer.create_mesh (dl), centre });
+        ++m_bridge_count;
+        if (is_highway) {
+          if (!logged_hw) {
+            logged_hw = true;
+            std::cerr << "moppe: bridges: a highway bridge at "
+                      << meters_value (x_of (centre)) << " "
+                      << position_value (origin)[1] << " "
+                      << meters_value (z_of (centre)) << " (span "
+                      << meters_value (span) << " m)" << std::endl;
+          }
+          ++hw_bridges;
+        } else if (is_track) {
+          if (!logged_ft) {
+            logged_ft = true;
+            std::cerr << "moppe: bridges: a forest track bridge at "
+                      << meters_value (x_of (centre)) << " "
+                      << position_value (origin)[1] << " "
+                      << meters_value (z_of (centre)) << " (span "
+                      << meters_value (span) << " m)" << std::endl;
+          }
+          ++ft_bridges;
+        } else if (is_foot) {
+          ++tr_bridges;
+        } else {
+          ++cr_bridges;
+        }
       }
+
+      // ---- Bog Boardwalks (spänger) along wet Trails & FaintPaths ----
+      if (is_foot && is_bog && road.points.size () >= 2) {
+        const auto on_bridge = [&] (std::size_t idx) {
+          for (const terrain::RoadBridge& br : road.bridges)
+            if (idx >= br.first && idx <= br.last)
+              return true;
+          return false;
+        };
+        std::size_t idx = 0;
+        while (idx + 1 < road.points.size ()) {
+          if (on_bridge (idx) || !is_bog (into_period (road.points[idx], m_period))) {
+            ++idx;
+            continue;
+          }
+          const std::size_t run_first = idx;
+          while (idx + 1 < road.points.size () && !on_bridge (idx) &&
+                 is_bog (into_period (road.points[idx], m_period)))
+            ++idx;
+          const std::size_t run_last = idx;
+          if (run_last <= run_first)
+            continue;
+          const plan_position_t origin_p = road.points[run_first];
+          const plan_position_t centre = into_period (origin_p, m_period);
+          render::DrawList dl;
+          dl.lit (true);
+          dl.fogged (true);
+          dl.material (0.0f * proportion[one],
+                       0.92f * proportion[one],
+                       0.0f * proportion[one],
+                       0.0f * proportion[one]);
+          dl.begin (render::Prim::Triangles);
+          meters_t walked = 0.0f * u::m;
+          meters_t next_sleeper = 0.0f * u::m;
+          meters_t total_len = 0.0f * u::m;
+          for (std::size_t k = run_first + 1; k <= run_last; ++k) {
+            const plan_displacement_t d = road.points[k] - road.points[k - 1];
+            const meters_t seg =
+              std::hypot (meters_value (x_of (d)), meters_value (z_of (d))) *
+              u::m;
+            if (seg < 0.2f * u::m)
+              continue;
+            const int sub =
+              std::max (1, static_cast<int> (std::ceil (meters_value (seg) / 2.6f)));
+            const direction_t dir = unit_direction (normalized (
+              Vec3 (meters_value (x_of (d)), 0.0f, meters_value (z_of (d)))));
+            const direction_t side = unit_direction (
+              Vec3 (-direction_value (dir)[2], 0.0f, direction_value (dir)[0]));
+            for (int s_i = 0; s_i < sub; ++s_i) {
+              const auto t0 = static_cast<float> (s_i) / static_cast<float> (sub);
+              const auto t1 =
+                static_cast<float> (s_i + 1) / static_cast<float> (sub);
+              const plan_position_t p0 = road.points[k - 1] + d * t0;
+              const plan_position_t p1 = road.points[k - 1] + d * t1;
+              const meters_t h0 = ground (p0) + 0.24f * u::m;
+              const meters_t h1 = ground (p1) + 0.24f * u::m;
+              const plan_displacement_t o0 = p0 - origin_p;
+              const plan_displacement_t o1 = p1 - origin_p;
+              const displacement_t a = displacement (
+                Vec3 (meters_value (x_of (o0)), meters_value (h0), meters_value (z_of (o0))));
+              const displacement_t b = displacement (
+                Vec3 (meters_value (x_of (o1)), meters_value (h1), meters_value (z_of (o1))));
+              const meters_t sub_len =
+                length (displacement_value (b - a)) * u::m;
+              if (sub_len < 0.1f * u::m)
+                continue;
+              const direction_t u_sub = unit_direction (
+                displacement_value (b - a) / meters_value (sub_len));
+              const direction_t d_up = unit_direction (
+                cross (direction_value (side), direction_value (u_sub)));
+              const displacement_t mid =
+                between (a, b, 0.5f * blend_weight[one]);
+              // Twin weathered Nordic duckboard planks side-by-side.
+              for (const int pside : { -1, 1 }) {
+                box (dl,
+                     mid + along (side, static_cast<float> (pside) * 0.16f * u::m),
+                     u_sub,
+                     side,
+                     d_up,
+                     0.5f * sub_len - 0.01f * u::m,
+                     0.125f * u::m,
+                     0.032f * u::m,
+                     duckboard_pine,
+                     shade_of (0.88f, 0.22f, jitter (++seed)));
+              }
+              if (walked >= next_sleeper) {
+                box (dl,
+                     a - along (up, 0.14f * u::m),
+                     dir,
+                     side,
+                     up,
+                     0.09f * u::m,
+                     0.46f * u::m,
+                     0.13f * u::m,
+                     sleeper_wood,
+                     shade_of (0.86f, 0.20f, jitter (++seed)));
+                next_sleeper = walked + 2.2f * u::m;
+              }
+              walked += sub_len;
+              total_len += sub_len;
+            }
+          }
+          dl.end ();
+          if (!dl.empty () && total_len >= 2.5f * u::m) {
+            m_bridges.push_back (
+              { renderer.create_mesh (dl), centre, 320.0f * u::m });
+            if (!logged_bw) {
+              logged_bw = true;
+              std::cerr << "moppe: boardwalks: first bog spänger at "
+                        << meters_value (x_of (centre)) << " "
+                        << meters_value (ground (centre)) << " "
+                        << meters_value (z_of (centre)) << " ("
+                        << meters_value (total_len) << " m)" << std::endl;
+            }
+            ++m_boardwalk_count;
+          }
+        }
+      }
+
+      // ---- Swedish Roadside Craft: Snow Poles, Milestones & Trail Blazes ----
+      if (road.points.size () >= 2 &&
+          (is_highway || eff_tier == terrain::WayTier::CountryRoad ||
+           eff_tier == terrain::WayTier::Trail)) {
+        const auto on_bridge_idx = [&] (std::size_t idx) {
+          for (const terrain::RoadBridge& br : road.bridges)
+            if (idx >= br.first && idx <= br.last)
+              return true;
+          return false;
+        };
+        const meters_t post_interval =
+          is_highway ? 52.0f * u::m
+                     : (eff_tier == terrain::WayTier::Trail ? 140.0f * u::m
+                                                            : 1000.0f * u::m);
+        const meters_t chunk_len = 650.0f * u::m;
+        const meters_t chunk_reach =
+          eff_tier == terrain::WayTier::Trail ? 260.0f * u::m : 480.0f * u::m;
+        const terrain::TierSpec& spec = terrain::tier_spec (eff_tier);
+        const meters_t verge_off =
+          eff_tier == terrain::WayTier::Trail
+            ? 1.15f * u::m
+            : spec.half_width + spec.shoulder + 0.42f * u::m;
+
+        render::DrawList dl;
+        plan_position_t chunk_origin {};
+        bool chunk_open = false;
+        meters_t chunk_walked = 0.0f * u::m;
+        meters_t total_walked = 0.0f * u::m;
+        meters_t next_mark = post_interval * 0.5f;
+        meters_t next_milestone = 1000.0f * u::m;
+
+        const auto flush_chunk = [&] () {
+          if (!chunk_open)
+            return;
+          dl.end ();
+          if (!dl.empty ()) {
+            m_bridges.push_back ({ renderer.create_mesh (dl),
+                                   into_period (chunk_origin, m_period),
+                                   chunk_reach });
+            ++m_furniture_count;
+          }
+          dl.clear ();
+          chunk_open = false;
+          chunk_walked = 0.0f * u::m;
+        };
+        const auto ensure_chunk = [&] (plan_position_t pt) {
+          if (chunk_open && chunk_walked >= chunk_len)
+            flush_chunk ();
+          if (!chunk_open) {
+            chunk_origin = pt;
+            dl.lit (true);
+            dl.fogged (true);
+            dl.material (0.0f * proportion[one],
+                         0.85f * proportion[one],
+                         0.0f * proportion[one],
+                         0.0f * proportion[one]);
+            dl.begin (render::Prim::Triangles);
+            chunk_open = true;
+            chunk_walked = 0.0f * u::m;
+          }
+        };
+
+        for (std::size_t k = 1; k < road.points.size (); ++k) {
+          const plan_displacement_t d = road.points[k] - road.points[k - 1];
+          const meters_t seg =
+            std::hypot (meters_value (x_of (d)), meters_value (z_of (d))) * u::m;
+          if (seg < 0.2f * u::m)
+            continue;
+          const bool skip = on_bridge_idx (k - 1) || on_bridge_idx (k);
+          if (skip) {
+            while (next_mark <= total_walked + seg)
+              next_mark += post_interval;
+            while (next_milestone <= total_walked + seg)
+              next_milestone += 1000.0f * u::m;
+          } else {
+            const direction_t dir = unit_direction (normalized (
+              Vec3 (meters_value (x_of (d)), 0.0f, meters_value (z_of (d)))));
+            const direction_t side = unit_direction (
+              Vec3 (-direction_value (dir)[2], 0.0f, direction_value (dir)[0]));
+
+            while (next_mark <= total_walked + seg) {
+              const auto frac = std::clamp (
+                meters_value (next_mark - total_walked) / meters_value (seg),
+                0.0f,
+                1.0f);
+              const plan_position_t pt = road.points[k - 1] + d * frac;
+              ensure_chunk (pt);
+              if (is_highway) {
+                // Swedish highway snow-marker reflector poles on both verges.
+                for (const int sgn : { -1, 1 }) {
+                  const plan_position_t at_p =
+                    pt + plan_displacement (
+                           direction_value (side)[0] * static_cast<float> (sgn) *
+                             verge_off,
+                           direction_value (side)[2] * static_cast<float> (sgn) *
+                             verge_off);
+                  const meters_t gy = road_ground (at_p);
+                  const plan_displacement_t off = at_p - chunk_origin;
+                  const displacement_t base = displacement (
+                    Vec3 (meters_value (x_of (off)),
+                          meters_value (gy),
+                          meters_value (z_of (off))));
+                  box (dl,
+                       base + along (up, 0.36f * u::m),
+                       dir,
+                       side,
+                       up,
+                       0.032f * u::m,
+                       0.032f * u::m,
+                       0.52f * u::m,
+                       snow_pole_white,
+                       0.98f * scale_factor[one]);
+                  box (dl,
+                       base + along (up, 0.90f * u::m),
+                       dir,
+                       side,
+                       up,
+                       0.036f * u::m,
+                       0.036f * u::m,
+                       0.055f * u::m,
+                       snow_pole_collar,
+                       1.0f * scale_factor[one]);
+                  box (dl,
+                       base + along (up, 1.06f * u::m),
+                       dir,
+                       side,
+                       up,
+                       0.034f * u::m,
+                       0.034f * u::m,
+                       0.12f * u::m,
+                       snow_pole_orange,
+                       1.0f * scale_factor[one]);
+                }
+              } else if (eff_tier == terrain::WayTier::Trail) {
+                // Weathered timber hiking blaze post with Nordic orange-red band.
+                const plan_position_t at_p =
+                  pt + plan_displacement (direction_value (side)[0] * verge_off,
+                                          direction_value (side)[2] * verge_off);
+                const meters_t gy = ground (at_p);
+                const plan_displacement_t off = at_p - chunk_origin;
+                const displacement_t base = displacement (
+                  Vec3 (meters_value (x_of (off)),
+                        meters_value (gy),
+                        meters_value (z_of (off))));
+                box (dl,
+                     base + along (up, 0.38f * u::m),
+                     dir,
+                     side,
+                     up,
+                     0.045f * u::m,
+                     0.045f * u::m,
+                     0.56f * u::m,
+                     rail,
+                     shade_of (0.85f, 0.16f, jitter (++seed)));
+                box (dl,
+                     base + along (up, 0.96f * u::m),
+                     dir,
+                     side,
+                     up,
+                     0.048f * u::m,
+                     0.048f * u::m,
+                     0.11f * u::m,
+                     trail_blaze_red,
+                     1.0f * scale_factor[one]);
+              }
+              next_mark += post_interval;
+            }
+
+            // Carved granite kilometer milestones every 1000 m on Highway &
+            // CountryRoad (right verge).
+            if (is_highway || eff_tier == terrain::WayTier::CountryRoad) {
+              while (next_milestone <= total_walked + seg) {
+                const auto frac = std::clamp (
+                  meters_value (next_milestone - total_walked) /
+                    meters_value (seg),
+                  0.0f,
+                  1.0f);
+                const plan_position_t pt = road.points[k - 1] + d * frac;
+                ensure_chunk (pt);
+                const meters_t ms_off = verge_off + 0.55f * u::m;
+                const plan_position_t at_p =
+                  pt + plan_displacement (
+                         -direction_value (side)[0] * ms_off,
+                         -direction_value (side)[2] * ms_off);
+                const meters_t gy = road_ground (at_p);
+                const plan_displacement_t off = at_p - chunk_origin;
+                const displacement_t base = displacement (
+                  Vec3 (meters_value (x_of (off)),
+                        meters_value (gy),
+                        meters_value (z_of (off))));
+                box (dl,
+                     base + along (up, 0.36f * u::m),
+                     dir,
+                     side,
+                     up,
+                     0.18f * u::m,
+                     0.14f * u::m,
+                     0.52f * u::m,
+                     stone,
+                     0.94f * scale_factor[one]);
+                box (dl,
+                     base + along (up, 0.72f * u::m) + along (side, 0.08f * u::m),
+                     dir,
+                     side,
+                     up,
+                     0.12f * u::m,
+                     0.08f * u::m,
+                     0.18f * u::m,
+                     milestone_face,
+                     1.0f * scale_factor[one]);
+                next_milestone += 1000.0f * u::m;
+              }
+            }
+          }
+          total_walked += seg;
+          chunk_walked += seg;
+        }
+        flush_chunk ();
+      }
+    }
+
+    if (m_bridge_count > 0 || m_boardwalk_count > 0 || m_furniture_count > 0) {
+      std::cerr << "moppe: bridges: " << m_bridge_count << " (" << hw_bridges
+                << " highway, " << cr_bridges << " country, " << ft_bridges
+                << " track, " << tr_bridges << " foot); " << m_boardwalk_count
+                << " bog boardwalks; " << m_furniture_count
+                << " roadside craft chunks" << std::endl;
+    }
     add_guardrails (road_surface);
   }
 
@@ -619,6 +1171,9 @@ namespace moppe::game {
   void BridgeSurface::clear () {
     m_bridges.clear ();
     m_guardrail_chunks.clear ();
+    m_bridge_count = 0;
+    m_boardwalk_count = 0;
+    m_furniture_count = 0;
     m_road_surface = nullptr;
   }
 

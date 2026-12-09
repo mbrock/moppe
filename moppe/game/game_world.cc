@@ -195,10 +195,26 @@ namespace moppe {
       // The render handoff builds only the few vertical nickpoint curtains,
       // never a dense mesh along every river reach.
       m_waterfall_surface.rebuild (r, surface (), generated_world ().rivers ());
-      m_bridges.rebuild (r,
-                         surface (),
-                         generated_world ().roads (),
-                         generated_world ().road_surface ());
+      const terrain::WaterView water = generated_world ().water_view ();
+      m_bridges.rebuild (
+        r,
+        surface (),
+        generated_world ().roads (),
+        generated_world ().road_surface (),
+        [this, water] (plan_position_t pt) {
+          const position_t p = at_height (pt, 0.0f * u::m);
+          const terrain::SurfaceElevation gh =
+            spatial::sample<terrain::surface_elevation> (surface (), p);
+          if (water &&
+              water.sample<terrain::surface_elevation> (p) > gh - 0.05f * u::m)
+            return false;
+          const map::SphagnumAbundance mire =
+            generated_world ().reading<map::sphagnum_abundance> (p);
+          const map::SurfaceMoisture wet =
+            generated_world ().reading<map::surface_moisture> (p);
+          return mire >= 0.28f * map::sphagnum_abundance[one] ||
+                 wet >= 0.78f * map::surface_moisture[one];
+        });
     }
 
     void MoppeGame::prepare_world_surface () {

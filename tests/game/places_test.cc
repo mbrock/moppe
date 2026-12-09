@@ -1,3 +1,4 @@
+#include <moppe/game/bridge_render.hh>
 #include <moppe/game/farm_model.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/places.hh>
@@ -373,4 +374,57 @@ MOPPE_TEST (the_barn_is_walked_into_up_its_ramp) {
   MOPPE_CHECK_NEAR (in[1], floor, 0.1f);
   const Vec3 out = walk_at (meters_value (barn_door_half) + 2.0f);
   MOPPE_CHECK (dot (out - at, forward) > meters_value (barn_front));
+}
+
+MOPPE_TEST (tiered_bridges_bog_boardwalks_and_roadside_craft_build_meshes) {
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    129, 129, spatial_extent_in_metres (Vec3 (2560, 0, 2560))));
+  std::ranges::fill (
+    spatial::get<terrain::surface_elevation> (surface),
+    terrain::surface_elevation_point (40.0f * mp_units::si::metre));
+  map::rebuild_geometry (surface);
+
+  terrain::RoadNetwork network;
+  const auto make_way =
+    [] (terrain::Road::Kind kind, terrain::WayTier tier, meters_t z) {
+      terrain::Road r { .kind = kind, .tier = tier };
+      for (meters_t x = 100.0f * u::m; x <= 1400.0f * u::m; x += 10.0f * u::m) {
+        r.points.push_back (plan_position (x, z));
+        r.heights.push_back (
+          terrain::surface_elevation_point (45.0f * mp_units::si::metre));
+      }
+      r.bridges.push_back ({ .first = 10, .last = 16 });
+      return r;
+    };
+  network.roads = {
+    make_way (
+      terrain::Road::Kind::Road, terrain::WayTier::Highway, 300.0f * u::m),
+    make_way (
+      terrain::Road::Kind::Road, terrain::WayTier::CountryRoad, 600.0f * u::m),
+    make_way (
+      terrain::Road::Kind::Road, terrain::WayTier::ForestTrack, 900.0f * u::m),
+    make_way (
+      terrain::Road::Kind::Footpath, terrain::WayTier::Trail, 1200.0f * u::m),
+  };
+  const terrain::RoadSurface road_surface (
+    network,
+    plan_extent (2560.0f * u::m, 2560.0f * u::m),
+    terrain::RoadFormation {});
+
+  // Wet mire patch across x in [500, 720] along the trail.
+  const auto is_bog = [] (plan_position_t p) {
+    const meters_t x = x_of (p);
+    const meters_t z = z_of (p);
+    return x >= 500.0f * u::m && x <= 720.0f * u::m &&
+           abs (z - 1200.0f * u::m) < 40.0f * u::m;
+  };
+
+  test::RecordingRenderer renderer;
+  BridgeSurface bridges;
+  bridges.rebuild (renderer, surface, network, road_surface, is_bog);
+
+  MOPPE_CHECK (bridges.bridge_count () == 4);
+  MOPPE_CHECK (bridges.boardwalk_count () == 1);
+  // Highway snow poles + milestones, country road milestone, and trail blazes.
+  MOPPE_CHECK (bridges.furniture_count () >= 3);
 }

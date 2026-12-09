@@ -1125,3 +1125,43 @@ MOPPE_TEST (road_surface_queries_guard_nan_and_huge_extents) {
     surface.guardrail_spans_near (plan_position (nan_m, 128.0f * u::m), inf_m)
       .empty ());
 }
+
+MOPPE_TEST (tiered_bridges_match_way_tier_deck_widths) {
+  RoadNetwork network;
+  const auto make_way = [] (Road::Kind kind, WayTier tier, meters_t z) {
+    Road r { .kind = kind, .tier = tier };
+    for (meters_t x = 100.0f * u::m; x <= 200.0f * u::m; x += 5.0f * u::m) {
+      r.points.push_back (plan_position (x, z));
+      r.heights.push_back (elevation (50.0f));
+    }
+    r.bridges.push_back ({ .first = 6, .last = 14 });
+    return r;
+  };
+  network.roads = {
+    make_way (Road::Kind::Road, WayTier::Highway, 100.0f * u::m),
+    make_way (Road::Kind::Road, WayTier::ForestTrack, 200.0f * u::m),
+    make_way (Road::Kind::Footpath, WayTier::Trail, 300.0f * u::m),
+  };
+  const RoadSurface surface (network, square (500.0f), RoadFormation {});
+  const SurfaceElevation bed = elevation (40.0f);
+  const SurfaceElevation deck = elevation (50.0f);
+  const auto sample = [&] (meters_t x, meters_t z) {
+    return surface.ground (plan_position (x, z), bed);
+  };
+
+  // Highway bridge deck: 4.2 m half-width supported, 4.7 m drops to riverbed.
+  MOPPE_CHECK (abs (sample (150.0f * u::m, 104.0f * u::m) - deck) <
+               0.25f * u::m);
+  MOPPE_CHECK (sample (150.0f * u::m, 104.7f * u::m) == bed);
+
+  // Forest track bridge deck: 1.95 m half-width supported, 2.35 m drops.
+  MOPPE_CHECK (abs (sample (150.0f * u::m, 201.8f * u::m) - deck) <
+               0.25f * u::m);
+  MOPPE_CHECK (sample (150.0f * u::m, 202.35f * u::m) == bed);
+
+  // Hiking trail footbridge: 0.78 m half-width supported even on a footpath,
+  // 1.15 m drops to riverbed.
+  MOPPE_CHECK (abs (sample (150.0f * u::m, 300.7f * u::m) - deck) <
+               0.25f * u::m);
+  MOPPE_CHECK (sample (150.0f * u::m, 301.15f * u::m) == bed);
+}
