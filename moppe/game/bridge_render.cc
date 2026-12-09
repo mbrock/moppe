@@ -1,4 +1,5 @@
 #include <moppe/game/bridge_render.hh>
+#include <moppe/game/mesh_primitives.hh>
 
 #include <moppe/gfx/mat4.hh>
 #include <moppe/terrain/torus.hh>
@@ -170,6 +171,7 @@ namespace moppe::game {
                                const BogPredicate& is_bog,
                                const StreamWaterQuery& stream_water) {
     m_bridges.clear ();
+    m_lanterns.clear ();
     m_bridge_count = 0;
     m_boardwalk_count = 0;
     m_furniture_count = 0;
@@ -622,6 +624,53 @@ namespace moppe::game {
                half + (is_highway ? 0.85f : (is_foot ? 0.35f : 0.6f)) * u::m,
                0.5f * height,
                is_highway ? concrete : stone);
+          // Warm dusk bridge-end approach lanterns on major Highway &
+          // CountryRoad river crossings.
+          if ((is_highway || eff_tier == terrain::WayTier::CountryRoad) &&
+              span >= 20.0f * u::m) {
+            constexpr DisplayColor lamp_iron { 0.14f, 0.15f, 0.16f };
+            constexpr DisplayColor lamp_glass { 0.96f, 0.89f, 0.70f };
+            const meters_t post_off =
+              half + (is_highway ? 0.48f : 0.36f) * u::m;
+            const meters_t post_h = is_highway ? 3.10f * u::m : 2.65f * u::m;
+            for (const auto sg : { -1.0f, 1.0f }) {
+              const displacement_t foot =
+                c + along (flat, 0.65f * u::m) + along (side, sg * post_off);
+              box (dl,
+                   foot + along (up, 0.5f * post_h - 0.10f * u::m),
+                   flat,
+                   side,
+                   up,
+                   0.055f * u::m,
+                   0.055f * u::m,
+                   0.5f * post_h + 0.10f * u::m,
+                   lamp_iron);
+              box (dl,
+                   foot + along (up, post_h + 0.08f * u::m),
+                   flat,
+                   side,
+                   up,
+                   0.095f * u::m,
+                   0.095f * u::m,
+                   0.11f * u::m,
+                   lamp_glass);
+              box (dl,
+                   foot + along (up, post_h + 0.21f * u::m),
+                   flat,
+                   side,
+                   up,
+                   0.135f * u::m,
+                   0.135f * u::m,
+                   0.03f * u::m,
+                   lamp_iron);
+              const displacement_t bulb_local =
+                foot + along (up, post_h + 0.08f * u::m);
+              const plan_position_t bulb_plan = into_period (
+                centre + plan_displacement (x_of (bulb_local), z_of (bulb_local)),
+                m_period);
+              m_lanterns.push_back (at_height (bulb_plan, y_of (bulb_local)));
+            }
+          }
         }
         dl.end ();
         m_bridges.push_back ({ renderer.create_mesh (dl), centre });
@@ -1652,6 +1701,7 @@ namespace moppe::game {
   void BridgeSurface::clear () {
     m_bridges.clear ();
     m_guardrail_chunks.clear ();
+    m_lanterns.clear ();
     m_bridge_count = 0;
     m_boardwalk_count = 0;
     m_furniture_count = 0;
@@ -1701,5 +1751,80 @@ namespace moppe::game {
           Mat4::translation (position_value (at_height (image, 0.0f * u::m))),
           0);
     }
+  }
+
+  void BridgeSurface::draw_glows (render::Renderer& renderer,
+                                  const position_t& camera,
+                                  proportion_t daylight,
+                                  seconds_t time) const {
+    if (m_lanterns.empty () || x_of (m_period) <= 0.0f * u::m ||
+        z_of (m_period) <= 0.0f * u::m)
+      return;
+    const proportion_t dusk =
+      (1.0f - smoothstep (0.14f, 0.72f, daylight.numerical_value_in (one))) *
+      proportion[one];
+    if (dusk <= 0.02f * proportion[one])
+      return;
+
+    const render::Texture* disc = mesh_primitives::glow_disc (renderer);
+    render::DrawList dl;
+    render::DrawState glow;
+    glow.blend = true;
+    glow.additive = true;
+    glow.depth_test = true;
+    glow.depth_write = false;
+    glow.cull = false;
+    dl.state (glow);
+    dl.lit (false);
+    dl.fogged (true);
+    dl.set_texture (disc);
+    dl.begin (render::Prim::Quads);
+
+    constexpr meters_t reach = 1150.0f * u::m;
+    const square_meters_t reach2 = reach * reach;
+    const auto dusk_n = dusk.numerical_value_in (one);
+    for (std::size_t i = 0; i < m_lanterns.size (); ++i) {
+      const position_t near =
+        terrain::nearest_image (m_lanterns[i], camera, m_period);
+      const displacement_t delta = camera - near;
+      if (dot (delta, delta) > reach2)
+        continue;
+      const radians_t phase = static_cast<float> (i) * 1.41f * u::rad;
+      const scale_factor_t flicker =
+        (1.0f +
+         0.025f *
+           std::sin (seconds_value (time) * 6.2f + radians_value (phase))) *
+        scale_factor[one];
+      const auto fl = flicker.numerical_value_in (one);
+      const position_t lit_pos =
+        length2 (displacement_value (delta)) > 1e-4f
+          ? near + quantity_cast<isq::position_vector> (
+                     along (direction_of (delta), 0.14f * u::m))
+          : near;
+      mesh_primitives::emit_halo (
+        dl,
+        camera,
+        lit_pos,
+        (0.15f + 0.05f * dusk_n) * u::m,
+        DisplayColor (1.0f, 0.94f, 0.72f),
+        std::clamp (0.86f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
+      mesh_primitives::emit_halo (
+        dl,
+        camera,
+        lit_pos,
+        (0.36f + 0.18f * dusk_n) * u::m,
+        DisplayColor (1.0f, 0.74f, 0.34f),
+        std::clamp (0.19f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
+      mesh_primitives::emit_halo (
+        dl,
+        camera,
+        lit_pos,
+        (0.68f + 0.28f * dusk_n) * u::m,
+        DisplayColor (1.0f, 0.62f, 0.22f),
+        std::clamp (0.075f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
+    }
+    dl.end ();
+    if (!dl.empty ())
+      renderer.draw_list (dl);
   }
 }

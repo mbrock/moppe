@@ -34,9 +34,17 @@ namespace moppe::game {
                   const StreamWaterQuery& stream_water = {});
     void clear ();
     void draw (render::Renderer& renderer, const position_t& camera) const;
+    // Warm amber twilight halos on major Highway & CountryRoad bridge ends.
+    void draw_glows (render::Renderer& renderer,
+                     const position_t& camera,
+                     proportion_t daylight,
+                     seconds_t time) const;
 
     std::size_t bridge_count () const noexcept {
       return m_bridge_count;
+    }
+    std::size_t lantern_count () const noexcept {
+      return m_lanterns.size ();
     }
     std::size_t boardwalk_count () const noexcept {
       return m_boardwalk_count;
@@ -69,6 +77,7 @@ namespace moppe::game {
                                            const GuardrailChunk& chunk) const;
     std::vector<Bridge> m_bridges;
     std::vector<GuardrailChunk> m_guardrail_chunks;
+    std::vector<position_t> m_lanterns;
     std::size_t m_bridge_count = 0;
     std::size_t m_boardwalk_count = 0;
     std::size_t m_furniture_count = 0;

@@ -321,9 +321,22 @@ and trailmaking. `terrain::RouteGraph` is the unifying spine of inhabitation:
       with an open-mesh dark-hemp fishing net, cork headrope floats, stacked
       weathered-pine fish crates underneath, and a `mov::SolidBox` collider.
 
+### Stage 19 — Swedish Village Mailbox Stands & Dusk Bridge Approach Lanterns (Done, 2026-12-09)
+- [x] **Warm Dusk Bridge Approach Lanterns** (`bridge_render.{hh,cc}`,
+      `game_draw.cc`): Mounted paired dark-iron approach lampposts with warm
+      glass housings on the entrance and exit abutments of major `Highway` and
+      `CountryRoad` bridges (`span >= 20 m`), emitting smooth three-step amber
+      twilight halos (`BridgeSurface::draw_glows`, `1150 m` reach) so river
+      crossings glow cleanly across dark valleys at night.
+- [x] **Swedish Village Roadside Mailbox Stands (*Postlådeställ*)**
+      (`convivial_places.{hh,cc}`): Placed a roofed timber stand holding four
+      classic Swedish painted letterboxes (royal blue, Posten yellow, Falu red,
+      pine green) with a `mov::SolidBox` collider beside every named Village's
+      *ortnamnsskylt* entrance sign.
+
 ## Next Craft & Visual Beauty Stages
 
-- [ ] **Stage 19 — Wayside Bridge Lanterns, Village Timber Well-House & Forest Campfire Vignettes**
-  - Add weathered-timber stone-curb village pump/well houses or floral planters
-    at Village squares, subtle dusk lanterns on major village approach bridges,
-    and additional cozy details at `Sanctuary` approaches.
+- [ ] **Stage 20 — Stone Bridge-End Mile-Markers, Village Wooden Notice-Board & Sanctuary Brazier Warmth**
+  - Add a warm ember glow on unlit/lit mountain `Sanctuary` stone approaches,
+    weathered timber log-pile benches along `ForestTrack` clearings, and
+    continued visual polish as we explore the world.

@@ -756,8 +756,8 @@ MOPPE_TEST (nordic_village_square_craft_and_dusk_window_glows) {
   terrain::RouteGraph empty_routes;
   convivial_view.rebuild (renderer, convivial, empty_routes, ground);
   MOPPE_CHECK (convivial_view.lantern_bulbs ().size () == 3);
-  // Fountain + walls + fence + 3 benches + railings + table + bike/harbor racks.
-  MOPPE_CHECK (convivial_view.box_colliders ().size () >= 12);
+  // Fountain + walls + fence + mailboxes + 3 benches + railings + table + racks.
+  MOPPE_CHECK (convivial_view.box_colliders ().size () >= 13);
   // Fountain + lanterns + flagpole + sign posts + cairn + plaque + 2 arch posts.
   MOPPE_CHECK (convivial_view.colliders ().size () >= 10);
   // Verify daytime chimney woodsmoke & fluttering vimpel render cleanly.

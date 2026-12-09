@@ -172,6 +172,7 @@ namespace moppe::game {
       std::array<meters_t, 12> plaza_floor {};
       meters_t flag_floor {};
       meters_t sign_floor {};
+      meters_t mailbox_floor {};
       meters_t fence_floor {};
       meters_t plaque_floor {};
       meters_t table_floor {};
@@ -199,7 +200,7 @@ namespace moppe::game {
     render::MeshPtr m_firewood_stack, m_overlook_deck;
     render::MeshPtr m_summit_plaque, m_village_sign, m_gardesgard;
     render::MeshPtr m_picnic_table, m_bike_rack;
-    render::MeshPtr m_trail_arch, m_harbor_rack;
+    render::MeshPtr m_trail_arch, m_harbor_rack, m_mailbox_stand;
     std::array<render::MeshPtr, convivial_prop_kind_count> m_meshes;
     std::unique_ptr<render::Font> m_font;
     render::WorldTextPtr m_kiosk_text;

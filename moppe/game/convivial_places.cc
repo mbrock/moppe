@@ -230,10 +230,14 @@ namespace moppe::game {
                                                            -5.55f * u::m,
                                                            0.45f * u::rad };
       // Swedish village entrance sign (ortnamnsskylt) on the front-left verge
-      // of each named Village or Crossroads square, facing approaching traffic.
+      // of each named Village square, flanked by a roofed row of Swedish
+      // roadside mailboxes (postlådeställ).
       inline constexpr LanternOffset k_fountain_sign { -4.45f * u::m,
                                                        4.45f * u::m,
                                                        0.14f * u::rad };
+      inline constexpr LanternOffset k_fountain_mailboxes { -6.35f * u::m,
+                                                            4.20f * u::m,
+                                                            0.24f * u::rad };
       // Traditional Swedish diagonal spruce-pole gärdesgård fence balancing
       // the front-right verge of each Village or Crossroads square.
       inline constexpr LanternOffset k_fountain_fence { 4.85f * u::m,
@@ -1102,6 +1106,103 @@ namespace moppe::game {
                            0.56f * u::m,
                            crate_col,
                            1.2f * u::m);
+        return renderer.create_mesh (dl);
+      }
+
+      // Classic Swedish rural roadside mailbox stand (postlådeställ): four
+      // painted letterboxes (royal blue, Posten yellow, Falu red, pine green)
+      // mounted side by side beneath a little pitched weathered-timber rooflet.
+      render::MeshPtr bake_mailbox_stand (render::Renderer& renderer,
+                                          const render::Texture* wood) {
+        constexpr DisplayColor frame_col { 0.56f, 0.56f, 0.48f };
+        constexpr DisplayColor roof_col { 0.28f, 0.25f, 0.22f };
+        constexpr DisplayColor lid_dark { 0.14f, 0.15f, 0.16f };
+        constexpr std::array<DisplayColor, 4> box_cols = { {
+          { 0.14f, 0.34f, 0.62f },
+          { 0.94f, 0.76f, 0.12f },
+          { 0.58f, 0.15f, 0.11f },
+          { 0.16f, 0.36f, 0.22f },
+        } };
+
+        render::DrawList dl;
+        dl.lit (true);
+        dl.fogged (true);
+        dl.material (0.04f * proportion[one],
+                     0.78f * proportion[one],
+                     0.0f * proportion[one],
+                     0.0f * proportion[one]);
+        if (wood)
+          dl.set_texture (wood);
+        // Twin deeply grounded timber end posts & cross-bar mounting shelf.
+        for (const meters_t px : { -0.74f * u::m, 0.74f * u::m })
+          emit_textured_box (dl,
+                             px - 0.045f * u::m,
+                             -0.55f * u::m,
+                             -0.045f * u::m,
+                             px + 0.045f * u::m,
+                             1.58f * u::m,
+                             0.045f * u::m,
+                             frame_col,
+                             1.2f * u::m);
+        emit_textured_box (dl,
+                           -0.78f * u::m,
+                           0.96f * u::m,
+                           -0.06f * u::m,
+                           0.78f * u::m,
+                           1.05f * u::m,
+                           0.08f * u::m,
+                           frame_col,
+                           1.4f * u::m);
+        emit_textured_box (dl,
+                           -0.78f * u::m,
+                           1.24f * u::m,
+                           -0.06f * u::m,
+                           0.78f * u::m,
+                           1.32f * u::m,
+                           -0.01f * u::m,
+                           frame_col,
+                           1.4f * u::m);
+        // Pitched timber rain-roof overhang protecting the four letterboxes.
+        emit_textured_box (dl,
+                           -0.90f * u::m,
+                           1.56f * u::m,
+                           -0.22f * u::m,
+                           0.90f * u::m,
+                           1.63f * u::m,
+                           0.28f * u::m,
+                           roof_col,
+                           1.4f * u::m);
+        emit_textured_box (dl,
+                           -0.88f * u::m,
+                           1.63f * u::m,
+                           -0.11f * u::m,
+                           0.88f * u::m,
+                           1.68f * u::m,
+                           0.15f * u::m,
+                           roof_col,
+                           1.4f * u::m);
+        // Four painted Swedish letterboxes with overhanging top rain-lids.
+        for (int b = 0; b < 4; ++b) {
+          const meters_t bx = (-0.51f + static_cast<float> (b) * 0.34f) * u::m;
+          emit_textured_box (dl,
+                             bx - 0.115f * u::m,
+                             1.03f * u::m,
+                             -0.02f * u::m,
+                             bx + 0.115f * u::m,
+                             1.41f * u::m,
+                             0.16f * u::m,
+                             box_cols[static_cast<std::size_t> (b)],
+                             1.2f * u::m);
+          emit_textured_box (dl,
+                             bx - 0.125f * u::m,
+                             1.41f * u::m,
+                             -0.03f * u::m,
+                             bx + 0.125f * u::m,
+                             1.45f * u::m,
+                             0.19f * u::m,
+                             lid_dark,
+                             1.0f * u::m);
+        }
         return renderer.create_mesh (dl);
       }
 
@@ -2845,6 +2946,7 @@ namespace moppe::game {
     m_bike_rack.reset ();
     m_trail_arch.reset ();
     m_harbor_rack.reset ();
+    m_mailbox_stand.reset ();
     m_granite.reset ();
     m_colliders.clear ();
     m_box_colliders.clear ();
@@ -2918,6 +3020,8 @@ namespace moppe::game {
           m_flagpole = cp::bake_flagpole (renderer);
         if (!prop.title.empty () && !m_village_sign)
           m_village_sign = cp::bake_village_sign (renderer);
+        if (!prop.title.empty () && !m_mailbox_stand)
+          m_mailbox_stand = cp::bake_mailbox_stand (renderer, m_wood.get ());
         if (!m_gardesgard)
           m_gardesgard = cp::bake_gardesgard (renderer, m_wood.get ());
       }
@@ -3209,9 +3313,12 @@ namespace moppe::game {
           height (cp::k_fountain_flagpole.x, cp::k_fountain_flagpole.z);
         inst.fence_floor =
           height (cp::k_fountain_fence.x, cp::k_fountain_fence.z);
-        if (!prop.title.empty ())
+        if (!prop.title.empty ()) {
           inst.sign_floor =
             height (cp::k_fountain_sign.x, cp::k_fountain_sign.z);
+          inst.mailbox_floor =
+            height (cp::k_fountain_mailboxes.x, cp::k_fountain_mailboxes.z);
+        }
       }
       if (prop.kind == ConvivialPropKind::Garden)
         for (std::size_t j = 0; j < garden_sites.size (); ++j) {
@@ -3333,6 +3440,29 @@ namespace moppe::game {
                 .height = 1.85f * u::m,
                 .radius = 0.10f * u::m,
               });
+            const meters_t mlift = inst.mailbox_floor - inst.floor;
+            const Mat4 mmat =
+              Mat4::translation (Vec3 (0.0f, meters_value (mlift), 0.0f)) *
+              inst.frame *
+              Mat4::translation (
+                Vec3 (meters_value (cp::k_fountain_mailboxes.x),
+                      0.0f,
+                      meters_value (cp::k_fountain_mailboxes.z))) *
+              Mat4::rotation (
+                cp::k_fountain_mailboxes.yaw, direction_value (cp::k_up));
+            const direction_t mx = unit_direction (
+              normalized (mmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
+            const direction_t mz = unit_direction (
+              normalized (mmat.transform_vector (Vec3 (0.0f, 0.0f, 1.0f))));
+            m_box_colliders.push_back (mov::SolidBox {
+              .center =
+                position (mmat.transform_point (Vec3 (0.0f, 0.84f, 0.0f))),
+              .x_axis = mx,
+              .y_axis = cp::k_up,
+              .z_axis = mz,
+              .half_extents =
+                spatial_extent_in_metres (Vec3 (0.90f, 0.85f, 0.28f)),
+            });
           }
         } else if (inst.prop.kind == ConvivialPropKind::ViewBench &&
                    inst.prop.has_overlook_deck) {
@@ -3770,6 +3900,18 @@ namespace moppe::game {
             Mat4::rotation (
               cp::k_fountain_sign.yaw, direction_value (cp::k_up));
           renderer.draw_mesh (*m_village_sign, smat, shadow ? 0 : id + 28);
+        }
+        if (m_mailbox_stand && !prop.title.empty ()) {
+          const meters_t lift = inst.mailbox_floor - inst.floor;
+          const Mat4 mmat =
+            Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) * model *
+            Mat4::translation (
+              Vec3 (meters_value (cp::k_fountain_mailboxes.x),
+                    0.0f,
+                    meters_value (cp::k_fountain_mailboxes.z))) *
+            Mat4::rotation (
+              cp::k_fountain_mailboxes.yaw, direction_value (cp::k_up));
+          renderer.draw_mesh (*m_mailbox_stand, mmat, shadow ? 0 : id + 30);
         }
       }
       if (prop.kind == ConvivialPropKind::Trailhead) {
