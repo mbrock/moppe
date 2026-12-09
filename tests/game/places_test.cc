@@ -5,6 +5,7 @@
 #include <moppe/game/game_session.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/surroundings.hh>
+#include <moppe/game/trailhead_base.hh>
 #include <moppe/map/surface.hh>
 
 #include <tests/recording_renderer.hh>
@@ -556,4 +557,73 @@ MOPPE_TEST (convivial_bench_shelter_kiosk_interactions_and_dusk_lanterns) {
                         position (Vec3 (120.0f, 12.0f, 45.0f)),
                         0.20f * proportion[one],
                         10.0f * u::s);
+}
+
+MOPPE_TEST (trailhead_base_anchors_thematic_homes_to_route_graph) {
+  const PlaceGround ground {
+    .ground =
+      [] (plan_position_t) {
+        return terrain::surface_elevation_point (60.0f * u::m);
+      },
+    .water =
+      [] (plan_position_t) {
+        return terrain::surface_elevation_point (40.0f * u::m);
+      },
+    .sea = [] (plan_position_t) { return false; },
+    .current =
+      [] (plan_position_t) {
+        return Vec3 () * terrain::water_velocity[u::m / u::s];
+      },
+    .forest =
+      [] (plan_position_t) {
+        return 0.4f * map::forest_cover[one];
+      },
+    .sea_level = terrain::surface_elevation_point (40.0f * u::m),
+    .period = plan_extent (4000.0f * u::m, 4000.0f * u::m),
+  };
+
+  terrain::RouteGraph routes;
+  routes.places.push_back ({
+    .kind = terrain::PlaceKind::Village,
+    .at = plan_position (2600.0f * u::m, 2000.0f * u::m),
+  });
+  routes.places.push_back ({
+    .kind = terrain::PlaceKind::Meadow,
+    .at = plan_position (2000.0f * u::m, 2700.0f * u::m),
+  });
+  routes.places.push_back ({
+    .kind = terrain::PlaceKind::Campsite,
+    .at = plan_position (1300.0f * u::m, 2000.0f * u::m),
+  });
+  terrain::RouteWay track;
+  track.tier = terrain::WayTier::ForestTrack;
+  for (int i = 0; i <= 8; ++i)
+    track.points.push_back (
+      plan_position ((1500.0f + static_cast<float> (i) * 40.0f) * u::m,
+                     1550.0f * u::m));
+  routes.ways.push_back (std::move (track));
+
+  const position_t spawn = position (Vec3 (2000.0f, 60.0f, 2000.0f));
+  const TrailheadBasePlan base =
+    plan_trailhead_base (ground,
+                         spawn,
+                         unit_direction (Vec3 (0.0f, 0.0f, 1.0f)),
+                         {},
+                         nullptr,
+                         &routes);
+
+  MOPPE_CHECK (base.runway.valid);
+  MOPPE_CHECK (base.has_logging_spot);
+  MOPPE_CHECK (base.has_monster_spot);
+  MOPPE_CHECK (base.has_x_wing_spot);
+  // Runway stays clear of the RouteGraph Village square.
+  const meters_t rw_to_village =
+    hypot (plan (base.runway.start) - routes.places[0].at);
+  MOPPE_CHECK (rw_to_village > 40.0f * u::m);
+  // Logging landing anchors near the ForestTrack way (y = 1550 m).
+  MOPPE_CHECK (abs (z_of (plan (base.logging_spot)) - 1550.0f * u::m) <
+               80.0f * u::m);
+  // Highland bowl anchors near the RouteGraph Meadow (2000, 2700).
+  MOPPE_CHECK (
+    hypot (plan (base.monster_spot) - routes.places[1].at) < 120.0f * u::m);
 }

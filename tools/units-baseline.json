@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 96.6,
       "files": 79,
-      "typed": 4489,
+      "typed": 4527,
       "raw_float": 49,
       "raw_vector": 110,
-      "escapes": 2173
+      "escapes": 2175
     },
     "HUD & map": {
       "share": 89.0,
@@ -60,7 +60,7 @@
     "Places & camp": {
       "share": 97.5,
       "files": 14,
-      "typed": 1215,
+      "typed": 1216,
       "raw_float": 20,
       "raw_vector": 11,
       "escapes": 395
@@ -106,9 +106,9 @@
       "escapes": 727
     },
     "Tests": {
-      "share": 55.3,
+      "share": 55.4,
       "files": 98,
-      "typed": 1327,
+      "typed": 1329,
       "raw_float": 868,
       "raw_vector": 204,
       "escapes": 1838

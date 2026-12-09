@@ -146,12 +146,38 @@ and trailmaking. `terrain::RouteGraph` is the unifying spine of inhabitation:
       in both gameplay and cinematic flyovers) and flickering golden scene point
       lights illuminating squares, fountains, and trailhead maps at dusk.
 
-## Future Backlog (Not Yet Done — Remember for Next Passes)
+### Stage 9 — Unifying World-Spread Thematic Homes into `RouteGraph` (Done, 2026-12-09)
+- [x] **RouteGraph-Anchored Thematic Homes** (`trailhead_base.{hh,cc}`,
+      `world_places.cc`): Passed `terrain::RouteGraph` into
+      `plan_trailhead_base` so the remote bush airfield prefers flat valleys
+      served by `Village`/`Crossroads`/`Meadow` roads, the logging landing
+      anchors along real wooded `WayTier::ForestTrack` ways, the highland bowl
+      anchors near `Meadow`/`Pass` sites, the secluded woodland glade anchors
+      near `Campsite`/`Trailhead` stops, and the high ridge clearing pairs with
+      `Summit`/`Sanctuary` peaks — while keeping every landmark clear of
+      `RouteGraph` macro/meso centers.
+- [x] **Cohesive Settlement Ownership** (`places.cc`): When `RouteGraph`
+      inhabits the world, retired the disjoint roadless grid sweep in
+      `plan_homesteads` and capped legacy roadside farmsteads to at most 4
+      (keeping `480 m` clear of all `RouteGraph` centers) so villages,
+      crossroads, and harbors carry the primary pattern of inhabitation.
 
-- [ ] **Stage 9 — Unifying World-Spread Thematic Homes into `RouteGraph`**
-  - Feed the world-spread thematic homes from `c56507c5` (bush airfield,
-    logging landing, lookout, alpine snowfield, coastal mooring, launch
-    complexes) directly into `RouteGraph` as first-class `RoutePlace`s with
-    appropriate spur tiers (`CountryRoad` → airfield, `ForestTrack` → logging
-    landing, `Trail` → lookout), retiring disjoint ad-hoc `plan_homesteads`
-    in favor of `RouteGraph`-authored villages, hamlets, and homesteads.
+## Next Craft & Visual Beauty Stages
+
+- [ ] **Stage 10 — Nordic Village Craft & Warm Dusk Cottage Windows**
+  - Warm candlelit amber window glow inside occupied Falu-red village,
+    crossroads, harbor, and homestead cottages at dusk and night.
+  - Weathered Nordic granite flagstone paving radiating around Village &
+    Crossroads fountains so squares read as crafted stone plazas rather than
+    bare dirt.
+  - Traditional Swedish *flaggstång* (white flagpole with fluttering blue-and-yellow
+    pennant *vimpel*) and rustic dry-stone / split-rail *gärdesgård* verge walls
+    framing Village squares.
+- [ ] **Stage 11 — Articulated Seated Hiker Pose & *Vindskydd* Shelter Detail**
+  - Pose the articulated hiker figure seated on benches in 3rd-person chase
+    view (hands resting, knees bent, head tracking vista gaze).
+  - Add stacked split birch firewood & warm interior firelight bounce to
+    *vindskydd* campsites.
+- [ ] **Stage 12 — Waterfront Harbor Craft & Bridge Stone Wing-Walls**
+  - Add timber mooring bollards, coiled rope cleats, and a warm piling lantern
+    on Harbor & Beach jetties, plus masonry culvert headwalls on roads.

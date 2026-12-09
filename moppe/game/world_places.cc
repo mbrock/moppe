@@ -37,7 +37,8 @@ namespace moppe::game {
                          at_height (at, 0.0f * u::m))
                      : ground.still_water (at);
       },
-      &layout);
+      &layout,
+      &ground.generated.route_graph ());
     append_base_clearings (base, layout);
     // Convivial nested centers and wayside terraces along the route graph.
     convivial = plan_convivial_places (ground.generated.route_graph (),

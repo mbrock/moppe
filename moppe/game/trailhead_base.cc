@@ -153,23 +153,41 @@ namespace moppe::game {
       }
 
       bool clear_of_places (const PlacesPlan* places,
+                            const terrain::RouteGraph* routes,
                             const position_t& at,
                             meters_t margin,
                             const plan_extent_t& period) {
-        if (!places)
-          return true;
-        if (places->landing &&
-            flat_dist (at, places->landing->jetty.root, period) <
-              margin + 18.0f * u::m)
-          return false;
-        for (const Farm& farm : places->farms)
-          for (const Building& b : farm.buildings)
-            if (flat_dist (at, b.at, period) < margin + 16.0f * u::m)
-              return false;
-        for (const Sanctuary& s : places->sanctuaries)
-          if (flat_dist (at, s.centre, period) <
-              margin + s.wall_radius + 10.0f * u::m)
+        if (places) {
+          if (places->landing &&
+              flat_dist (at, places->landing->jetty.root, period) <
+                margin + 18.0f * u::m)
             return false;
+          for (const Farm& farm : places->farms)
+            for (const Building& b : farm.buildings)
+              if (flat_dist (at, b.at, period) < margin + 16.0f * u::m)
+                return false;
+          for (const Sanctuary& s : places->sanctuaries)
+            if (flat_dist (at, s.centre, period) <
+                margin + s.wall_radius + 10.0f * u::m)
+              return false;
+        }
+        if (routes) {
+          for (const terrain::RoutePlace& rp : routes->places) {
+            using K = terrain::PlaceKind;
+            if (rp.kind != K::Village && rp.kind != K::Crossroads &&
+                rp.kind != K::Harbor && rp.kind != K::Beach &&
+                rp.kind != K::Waterfall && rp.kind != K::Campsite &&
+                rp.kind != K::Meadow && rp.kind != K::Garden)
+              continue;
+            const meters_t clear_r =
+              (rp.kind == K::Village || rp.kind == K::Crossroads
+                 ? 38.0f * u::m
+                 : 24.0f * u::m) +
+              margin;
+            if (flat_dist (at, at_height (rp.at, m0), period) < clear_r)
+              return false;
+          }
+        }
         return true;
       }
 
@@ -224,6 +242,7 @@ namespace moppe::game {
         const PlaceGround& ground,
         const terrain::ElevationField& water_sheet,
         const PlacesPlan* places,
+        const terrain::RouteGraph* routes,
         const position_t& origin,
         meters_t r_min,
         meters_t r_max,
@@ -252,7 +271,7 @@ namespace moppe::game {
             if (!clear)
               continue;
             if (!clear_of_places (
-                  places, cand_raw, foot_radius + 8.0f * u::m, period))
+                  places, routes, cand_raw, foot_radius + 8.0f * u::m, period))
               continue;
             if (!clear_of_roads (ground, cand_raw, foot_radius + 3.0f * u::m))
               continue;
@@ -275,6 +294,89 @@ namespace moppe::game {
             if (score < best_score) {
               best_score = score;
               best = cand;
+            }
+          }
+        }
+        return best;
+      }
+
+      // Evaluates dry, flat, road-free pads around a set of RouteGraph anchor
+      // points (e.g., ForestTrack logging stations, Meadow/Pass bowls, or
+      // Campsite/Trail glades), returning the best candidate within [r_min,
+      // r_max] of `spawn`.
+      std::optional<position_t> find_anchored_pad (
+        const PlaceGround& ground,
+        const terrain::ElevationField& water_sheet,
+        const PlacesPlan* places,
+        const terrain::RouteGraph* routes,
+        const position_t& spawn,
+        std::span<const position_t> anchors,
+        meters_t r_min,
+        meters_t r_max,
+        meters_t offset_min,
+        meters_t offset_max,
+        meters_t foot_radius,
+        const std::vector<std::pair<position_t, meters_t>>& avoid,
+        scale_factor_t forest_bias = 0.0f * scale_factor[one]) {
+        if (anchors.empty ())
+          return std::nullopt;
+        const plan_extent_t period = ground.period;
+        meters_t best_score = 1e9f * u::m;
+        std::optional<position_t> best;
+        const meters_t preferred_r = r_min + 0.40f * (r_max - r_min);
+        for (const position_t& anchor : anchors) {
+          const meters_t ad = flat_dist (anchor, spawn, period);
+          if (ad < r_min - offset_max || ad > r_max + offset_max)
+            continue;
+          for (const meters_t off_r :
+               { offset_min, 0.5f * (offset_min + offset_max), offset_max }) {
+            for (int k = 0; k < 8; ++k) {
+              const radians_t a = tau * (static_cast<float> (k) / 8.0f);
+              const direction_t dir =
+                unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
+              const position_t cand_raw = ahead (anchor, dir, off_r);
+              const meters_t dist = flat_dist (cand_raw, spawn, period);
+              if (dist < r_min || dist > r_max)
+                continue;
+              bool clear = true;
+              for (const auto& [pt, min_sep] : avoid) {
+                if (flat_dist (cand_raw, pt, period) < min_sep) {
+                  clear = false;
+                  break;
+                }
+              }
+              if (!clear)
+                continue;
+              if (!clear_of_places (places,
+                                    routes,
+                                    cand_raw,
+                                    foot_radius + 8.0f * u::m,
+                                    period))
+                continue;
+              if (!clear_of_roads (ground, cand_raw, foot_radius + 3.0f * u::m))
+                continue;
+              const position_t cand = terrain::at_elevation (
+                plan (cand_raw), ground.ground (plan (cand_raw)));
+              if (!dry_footprint (ground,
+                                  water_sheet,
+                                  cand,
+                                  foot_radius + 2.0f * u::m,
+                                  1.2f * u::m))
+                continue;
+              const meters_t rel = footprint_relief (ground, cand, foot_radius);
+              if (rel > 2.8f * u::m)
+                continue;
+              meters_t score = rel * 10.0f + abs (dist - preferred_r) * 0.012f;
+              if (ground.forest && forest_bias != 0.0f * scale_factor[one]) {
+                const proportion_t cov = ground.forest (plan (cand));
+                score += (forest_bias.numerical_value_in (one) *
+                          cov.numerical_value_in (one)) *
+                         14.0f * u::m;
+              }
+              if (score < best_score) {
+                best_score = score;
+                best = cand;
+              }
             }
           }
         }
@@ -361,7 +463,8 @@ namespace moppe::game {
                        const position_t& spawn,
                        const direction_t& trail_heading,
                        const terrain::ElevationField& water_sheet,
-                       const PlacesPlan* places) {
+                       const PlacesPlan* places,
+                       const terrain::RouteGraph* routes) {
     using namespace trailhead_plan_parts;
     TrailheadBasePlan plan;
     plan.period = ground.period;
@@ -710,89 +813,117 @@ namespace moppe::game {
       direction_t best_dir = fwd;
       bool found = false;
 
+      const auto try_runway_mid = [&] (const position_t& mid_raw,
+                                       meters_t r_from_spawn,
+                                       meters_t route_bonus) {
+        if (!clear_of_places (places, routes, mid_raw, 50.0f * u::m, plan.period))
+          return;
+        if (!dry_at_point (ground, water_sheet, mid_raw, 1.2f * u::m))
+          return;
+        for (int b = 0; b < 6; ++b) {
+          const radians_t ba = tau * (static_cast<float> (b) / 12.0f);
+          const direction_t dir =
+            unit_direction (Vec3 (libm::cos (ba), 0.0f, libm::sin (ba)));
+          const direction_t r_left = left_of (dir);
+          const position_t start_raw = ahead (mid_raw, -dir, 0.5f * rw_len);
+          bool ok = true;
+          meters_t cross_sum = m0;
+          meters_t dev_sum = m0;
+          const auto [plane_h, plane_g] =
+            terrain::SiteEarthworks::fitted_corridor_plane (ground.ground,
+                                                            moppe::plan (mid_raw),
+                                                            plan_dir (dir),
+                                                            rw_hw + 1.5f * u::m,
+                                                            0.5f * rw_len,
+                                                            0.02f * grade[one],
+                                                            min_dry);
+          for (int s = 0; s <= 10; ++s) {
+            const meters_t z = rw_len * (static_cast<float> (s) / 10.0f);
+            const position_t p = ahead (start_raw, dir, z);
+            if (!dry_footprint (ground,
+                                water_sheet,
+                                p,
+                                rw_hw + 14.0f * u::m,
+                                1.6f * u::m) ||
+                !clear_of_roads (ground, p, rw_hw + 3.0f * u::m)) {
+              ok = false;
+              break;
+            }
+            const terrain::SurfaceElevation hc = ground.ground (moppe::plan (p));
+            const terrain::SurfaceElevation hl =
+              ground.ground (moppe::plan (ahead (p, r_left, rw_hw)));
+            const terrain::SurfaceElevation hr =
+              ground.ground (moppe::plan (ahead (p, -r_left, rw_hw)));
+            cross_sum += abs (quantity_cast<isq::height> (hl - hr));
+            const meters_t lz = z - 0.5f * rw_len;
+            const terrain::SurfaceElevation target =
+              plane_h + quantity_cast<terrain::surface_elevation> (
+                          lz * plane_g.numerical_value_in (one));
+            if (water_sheet &&
+                water_sheet (moppe::plan (p)) > hc + 0.01f * u::m) {
+              ok = false;
+              break;
+            }
+            if (target < ground.water (moppe::plan (p)) + 1.5f * u::m) {
+              ok = false;
+              break;
+            }
+            const meters_t cut_fill =
+              abs (quantity_cast<isq::height> (hc - target));
+            dev_sum += cut_fill;
+          }
+          if (!ok)
+            continue;
+          meters_t forest_pen = m0;
+          if (ground.forest) {
+            const proportion_t cov = ground.forest (moppe::plan (mid_raw));
+            forest_pen = cov.numerical_value_in (one) * 10.0f * u::m;
+          }
+          const meters_t score =
+            dev_sum * 3.5f + cross_sum * 2.5f + forest_pen +
+            abs (r_from_spawn - (r_min + 0.35f * (r_max - r_min))) * 0.015f -
+            route_bonus;
+          if (score < best_score) {
+            best_score = score;
+            best_mid = mid_raw;
+            best_dir = dir;
+            found = true;
+          }
+        }
+      };
+
+      // Prefer bush-airfield sites served by RouteGraph villages, crossroads,
+      // or meadows so drivers can reach the strip from the road network.
+      if (routes && !routes->places.empty ()) {
+        for (const terrain::RoutePlace& rp : routes->places) {
+          using K = terrain::PlaceKind;
+          if (rp.kind != K::Village && rp.kind != K::Crossroads &&
+              rp.kind != K::Meadow)
+            continue;
+          const position_t rp_pos = at_height (rp.at, m0);
+          const meters_t d = flat_dist (rp_pos, spawn, plan.period);
+          if (d < r_min || d > r_max * 1.4f)
+            continue;
+          for (const meters_t off_r : { 105.0f * u::m, 165.0f * u::m }) {
+            for (int k = 0; k < 8; ++k) {
+              const radians_t a = tau * (static_cast<float> (k) / 8.0f);
+              const direction_t off =
+                unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
+              const position_t mid_raw = ahead (rp_pos, off, off_r);
+              const meters_t md = flat_dist (mid_raw, spawn, plan.period);
+              if (md >= r_min && md <= r_max * 1.5f)
+                try_runway_mid (mid_raw, md, 6.0f * u::m);
+            }
+          }
+        }
+      }
+
       for (meters_t r = r_min; r <= r_max; r += r_step) {
         for (int k = 0; k < 20; ++k) {
           const radians_t a = tau * (static_cast<float> (k) / 20.0f);
           const direction_t off =
             unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-          const position_t mid_raw = ahead (spawn, off, r);
-          if (!clear_of_places (places, mid_raw, 50.0f * u::m, plan.period))
-            continue;
-          if (!dry_at_point (ground, water_sheet, mid_raw, 1.2f * u::m))
-            continue;
-
-          for (int b = 0; b < 6; ++b) {
-            const radians_t ba = tau * (static_cast<float> (b) / 12.0f);
-            const direction_t dir =
-              unit_direction (Vec3 (libm::cos (ba), 0.0f, libm::sin (ba)));
-            const direction_t r_left = left_of (dir);
-            const position_t start_raw = ahead (mid_raw, -dir, 0.5f * rw_len);
-            bool ok = true;
-            meters_t cross_sum = m0;
-            meters_t dev_sum = m0;
-            const auto [plane_h, plane_g] =
-              terrain::SiteEarthworks::fitted_corridor_plane (
-                ground.ground,
-                moppe::plan (mid_raw),
-                plan_dir (dir),
-                rw_hw + 1.5f * u::m,
-                0.5f * rw_len,
-                0.02f * grade[one],
-                min_dry);
-            for (int s = 0; s <= 10; ++s) {
-              const meters_t z = rw_len * (static_cast<float> (s) / 10.0f);
-              const position_t p = ahead (start_raw, dir, z);
-              if (!dry_footprint (ground,
-                                  water_sheet,
-                                  p,
-                                  rw_hw + 14.0f * u::m,
-                                  1.6f * u::m) ||
-                  !clear_of_roads (ground, p, rw_hw + 3.0f * u::m)) {
-                ok = false;
-                break;
-              }
-              const terrain::SurfaceElevation hc =
-                ground.ground (moppe::plan (p));
-              const terrain::SurfaceElevation hl =
-                ground.ground (moppe::plan (ahead (p, r_left, rw_hw)));
-              const terrain::SurfaceElevation hr =
-                ground.ground (moppe::plan (ahead (p, -r_left, rw_hw)));
-              cross_sum += abs (quantity_cast<isq::height> (hl - hr));
-              const meters_t lz = z - 0.5f * rw_len;
-              const terrain::SurfaceElevation target =
-                plane_h + quantity_cast<terrain::surface_elevation> (
-                            lz * plane_g.numerical_value_in (one));
-              if (water_sheet &&
-                  water_sheet (moppe::plan (p)) > hc + 0.01f * u::m) {
-                ok = false;
-                break;
-              }
-              if (target < ground.water (moppe::plan (p)) + 1.5f * u::m) {
-                ok = false;
-                break;
-              }
-              const meters_t cut_fill =
-                abs (quantity_cast<isq::height> (hc - target));
-              dev_sum += cut_fill;
-            }
-            if (!ok)
-              continue;
-            // Favor wide open meadows over dense timber, and flat earthworks.
-            meters_t forest_pen = m0;
-            if (ground.forest) {
-              const proportion_t cov = ground.forest (moppe::plan (mid_raw));
-              forest_pen = cov.numerical_value_in (one) * 10.0f * u::m;
-            }
-            const meters_t score =
-              dev_sum * 3.5f + cross_sum * 2.5f + forest_pen +
-              abs (r - (r_min + 0.35f * (r_max - r_min))) * 0.015f;
-            if (score < best_score) {
-              best_score = score;
-              best_mid = mid_raw;
-              best_dir = dir;
-              found = true;
-            }
-          }
+          try_runway_mid (ahead (spawn, off, r), r, m0);
         }
       }
 
@@ -968,6 +1099,7 @@ namespace moppe::game {
         find_remote_pad (ground,
                          water_sheet,
                          places,
+                         routes,
                          spawn,
                          r_min,
                          r_max,
@@ -1022,6 +1154,7 @@ namespace moppe::game {
         find_remote_pad (ground,
                          water_sheet,
                          places,
+                         routes,
                          spawn,
                          r_min,
                          r_max,
@@ -1061,28 +1194,57 @@ namespace moppe::game {
           span >= 3000.0f * u::m ? 200.0f * u::m : 65.0f * u::m });
     }
 
-    // 9. Remote Thematic Natural Clearings (no buildings — just natural glades
-    // registered in `places.clearings` so trees/boulders leave crisp open space
-    // for the logging landing, monster truck bowl, mossy X-Wing glade, and UFO
-    // high clearing).
+    // 9. Remote Thematic Natural Clearings anchored into RouteGraph ways and
+    // places (logging landing along a ForestTrack, highland bowl near a Meadow
+    // or Pass, woodland glade near a Campsite or Trail, and high clearing near
+    // a Summit or Sanctuary).
     {
       const meters_t log_min =
         span >= 3000.0f * u::m ? 240.0f * u::m : 60.0f * u::m;
       const meters_t log_max = span >= 3000.0f * u::m
-                                 ? 1050.0f * u::m
+                                 ? 1450.0f * u::m
                                  : std::max (140.0f * u::m, span * 0.28f);
-      // Negative forest_bias prefers real woodland for the logging landing!
-      if (const auto log_at =
-            find_remote_pad (ground,
-                             water_sheet,
-                             places,
-                             spawn,
-                             log_min,
-                             log_max,
-                             10.0f * u::m,
-                             remote_avoid,
-                             log_min + 0.35f * (log_max - log_min),
-                             -0.9f * scale_factor[one])) {
+      std::vector<position_t> track_anchors;
+      if (routes) {
+        for (const terrain::RouteWay& way : routes->ways) {
+          if (way.tier != terrain::WayTier::ForestTrack ||
+              way.points.size () < 3)
+            continue;
+          const std::size_t step =
+            std::max<std::size_t> (1, way.points.size () / 4);
+          for (std::size_t idx = step; idx + 1 < way.points.size ();
+               idx += step)
+            track_anchors.push_back (at_height (way.points[idx], m0));
+        }
+      }
+      // Negative forest_bias prefers real woodland for the logging landing.
+      std::optional<position_t> log_at =
+        find_anchored_pad (ground,
+                           water_sheet,
+                           places,
+                           routes,
+                           spawn,
+                           track_anchors,
+                           log_min,
+                           log_max,
+                           24.0f * u::m,
+                           52.0f * u::m,
+                           10.0f * u::m,
+                           remote_avoid,
+                           -0.9f * scale_factor[one]);
+      if (!log_at)
+        log_at = find_remote_pad (ground,
+                                  water_sheet,
+                                  places,
+                                  routes,
+                                  spawn,
+                                  log_min,
+                                  log_max,
+                                  10.0f * u::m,
+                                  remote_avoid,
+                                  log_min + 0.35f * (log_max - log_min),
+                                  -0.9f * scale_factor[one]);
+      if (log_at) {
         plan.logging_spot = *log_at;
         plan.logging_forward = fwd;
         plan.has_logging_spot = true;
@@ -1100,19 +1262,42 @@ namespace moppe::game {
       const meters_t m_min =
         span >= 3000.0f * u::m ? 320.0f * u::m : 65.0f * u::m;
       const meters_t m_max = span >= 3000.0f * u::m
-                               ? 1450.0f * u::m
+                               ? 1650.0f * u::m
                                : std::max (160.0f * u::m, span * 0.32f);
+      std::vector<position_t> bowl_anchors;
+      if (routes)
+        for (const terrain::RoutePlace& rp : routes->places)
+          if (rp.kind == terrain::PlaceKind::Meadow ||
+              rp.kind == terrain::PlaceKind::Pass)
+            bowl_anchors.push_back (at_height (rp.at, m0));
       // Open meadow/highland bowl (positive forest_bias shuns dense trees).
-      if (const auto m_at = find_remote_pad (ground,
-                                             water_sheet,
-                                             places,
-                                             spawn,
-                                             m_min,
-                                             m_max,
-                                             8.0f * u::m,
-                                             remote_avoid,
-                                             m_min + 0.45f * (m_max - m_min),
-                                             0.8f * scale_factor[one])) {
+      std::optional<position_t> m_at =
+        find_anchored_pad (ground,
+                           water_sheet,
+                           places,
+                           routes,
+                           spawn,
+                           bowl_anchors,
+                           m_min,
+                           m_max,
+                           38.0f * u::m,
+                           96.0f * u::m,
+                           8.0f * u::m,
+                           remote_avoid,
+                           0.8f * scale_factor[one]);
+      if (!m_at)
+        m_at = find_remote_pad (ground,
+                                water_sheet,
+                                places,
+                                routes,
+                                spawn,
+                                m_min,
+                                m_max,
+                                8.0f * u::m,
+                                remote_avoid,
+                                m_min + 0.45f * (m_max - m_min),
+                                0.8f * scale_factor[one]);
+      if (m_at) {
         plan.monster_spot = *m_at;
         plan.monster_forward =
           level_dir (position_value (spawn) - position_value (*m_at));
@@ -1125,19 +1310,42 @@ namespace moppe::game {
       const meters_t xw_min =
         span >= 3000.0f * u::m ? 380.0f * u::m : 70.0f * u::m;
       const meters_t xw_max = span >= 3000.0f * u::m
-                                ? 1650.0f * u::m
+                                ? 1850.0f * u::m
                                 : std::max (170.0f * u::m, span * 0.34f);
+      std::vector<position_t> glade_anchors;
+      if (routes)
+        for (const terrain::RoutePlace& rp : routes->places)
+          if (rp.kind == terrain::PlaceKind::Campsite ||
+              rp.kind == terrain::PlaceKind::Trailhead)
+            glade_anchors.push_back (at_height (rp.at, m0));
       // Secluded woodland clearing (Dagobah vibes!).
-      if (const auto xw_at = find_remote_pad (ground,
-                                              water_sheet,
-                                              places,
-                                              spawn,
-                                              xw_min,
-                                              xw_max,
-                                              7.5f * u::m,
-                                              remote_avoid,
-                                              xw_min + 0.5f * (xw_max - xw_min),
-                                              -0.8f * scale_factor[one])) {
+      std::optional<position_t> xw_at =
+        find_anchored_pad (ground,
+                           water_sheet,
+                           places,
+                           routes,
+                           spawn,
+                           glade_anchors,
+                           xw_min,
+                           xw_max,
+                           44.0f * u::m,
+                           110.0f * u::m,
+                           7.5f * u::m,
+                           remote_avoid,
+                           -0.8f * scale_factor[one]);
+      if (!xw_at)
+        xw_at = find_remote_pad (ground,
+                                 water_sheet,
+                                 places,
+                                 routes,
+                                 spawn,
+                                 xw_min,
+                                 xw_max,
+                                 7.5f * u::m,
+                                 remote_avoid,
+                                 xw_min + 0.5f * (xw_max - xw_min),
+                                 -0.8f * scale_factor[one]);
+      if (xw_at) {
         plan.x_wing_spot = *xw_at;
         plan.x_wing_forward = fwd;
         plan.has_x_wing_spot = true;
@@ -1146,19 +1354,27 @@ namespace moppe::game {
     }
 
     {
-      // UFO: dramatic high clearing near a peak sanctuary if one exists, else a
-      // high ridge well away from spawn.
+      // UFO: dramatic high clearing near a peak sanctuary or RouteGraph
+      // Summit if one exists, else a high ridge well away from spawn.
       std::optional<position_t> ufo_at;
-      if (places && !places->sanctuaries.empty ()) {
+      std::vector<std::pair<position_t, meters_t>> peaks;
+      if (places)
+        for (const Sanctuary& s : places->sanctuaries)
+          peaks.push_back ({ s.centre, s.wall_radius + 24.0f * u::m });
+      if (routes)
+        for (const terrain::RoutePlace& rp : routes->places)
+          if (rp.kind == terrain::PlaceKind::Summit ||
+              rp.kind == terrain::PlaceKind::Sanctuary)
+            peaks.push_back ({ at_height (rp.at, m0), 34.0f * u::m });
+      if (!peaks.empty ()) {
         terrain::SurfaceElevation best_h =
           terrain::surface_elevation_point (-1e6f * u::m);
-        for (const Sanctuary& s : places->sanctuaries) {
+        for (const auto& [peak_at, ring_r] : peaks) {
           for (int k = 0; k < 12; ++k) {
             const radians_t a = tau * (static_cast<float> (k) / 12.0f);
             const direction_t dir =
               unit_direction (Vec3 (libm::cos (a), 0.0f, libm::sin (a)));
-            const position_t cand_raw =
-              ahead (s.centre, dir, s.wall_radius + 24.0f * u::m);
+            const position_t cand_raw = ahead (peak_at, dir, ring_r);
             const position_t cand = terrain::at_elevation (
               moppe::plan (cand_raw), ground.ground (moppe::plan (cand_raw)));
             if (!dry_footprint (
@@ -1184,6 +1400,7 @@ namespace moppe::game {
         ufo_at = find_remote_pad (ground,
                                   water_sheet,
                                   places,
+                                  routes,
                                   spawn,
                                   u_min,
                                   u_max,

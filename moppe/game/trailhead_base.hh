@@ -21,6 +21,7 @@
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/terrain/route_graph.hh>
 #include <moppe/terrain/site_earthworks.hh>
 
 #include <array>
@@ -176,7 +177,8 @@ namespace moppe::game {
                        const position_t& spawn,
                        const direction_t& trail_heading,
                        const terrain::ElevationField& water_sheet = {},
-                       const PlacesPlan* places = nullptr);
+                       const PlacesPlan* places = nullptr,
+                       const terrain::RouteGraph* routes = nullptr);
 
   // Registers tree/boulder clearings for every structure, runway, launch pad,
   // and thematic glade in `places.clearings` before forest/boulder streaming.

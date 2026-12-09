@@ -786,8 +786,12 @@ namespace moppe::game {
                 penalty);
           }
         }
-        // And anywhere else open and level enough to farm.
-        if (period_x > 0.0f * u::m && period_z > 0.0f * u::m)
+        // When RouteGraph already populates named Villages, Crossroads, and
+        // Harbors, skip the disjoint roadless grid sweep and limit legacy
+        // homesteads to a few quiet roadside farms (plus the trailhead
+        // neighbor).
+        const bool route_governed = routes && !routes->places.empty ();
+        if (!route_governed && period_x > 0.0f * u::m && period_z > 0.0f * u::m)
           for (meters_t z = 80.0f * u::m; z < period_z; z += 160.0f * u::m)
             for (meters_t x = 80.0f * u::m; x < period_x; x += 160.0f * u::m)
               consider (plan_position (x, z), 1.0f * u::m);
@@ -800,18 +804,23 @@ namespace moppe::game {
           });
         const square_meters_t area = std::max (period_x, 1000.0f * u::m) *
                                      std::max (period_z, 1000.0f * u::m);
-        const std::size_t most = std::clamp<std::size_t> (
-          static_cast<std::size_t> (
-            (area / (1.8e6f * u::m2)).numerical_value_in (one)),
-          2,
-          24);
+        const std::size_t most =
+          route_governed
+            ? 4u
+            : std::clamp<std::size_t> (
+                static_cast<std::size_t> (
+                  (area / (1.8e6f * u::m2)).numerical_value_in (one)),
+                2,
+                24);
+        const meters_t min_sep =
+          route_governed ? 480.0f * u::m : 380.0f * u::m;
         std::size_t made = 0;
         for (const Candidate& c : candidates) {
           if (made >= most)
             break;
           bool clear = true;
           for (const position_t& other : others)
-            clear = clear && apart (other, c.at) > 380.0f * u::m;
+            clear = clear && apart (other, c.at) > min_sep;
           if (trailhead)
             clear = clear && apart (c.at, *trailhead) > 160.0f * u::m;
           if (!clear)
