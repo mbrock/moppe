@@ -64,6 +64,9 @@ bridge between them: concrete enough to start, honest about cost.
   multi-tier route networks: Kohr's federation of reasons to stop,
   Alexandrian co-evolution of centers and ways, adaptive-conductance road
   hierarchies, and mountain active-walker trail webs scaled to 80–160 km.
+  Stages 1–4 landed on 2026-12-08; see
+  [2026-12-09 placemaking & nested centers note](2026-12-09-placemaking-and-nested-centers.md)
+  for Stage 5+ work and open backlog.
 
 ## Suggested sequencing
 

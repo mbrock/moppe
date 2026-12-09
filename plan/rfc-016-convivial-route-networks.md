@@ -1,6 +1,7 @@
 # RFC-016: Convivial centers and multi-tier route networks
 
-- Status: Draft (Stage 1 specification; Stage 2 lab prototype in progress)
+- Status: Implemented Stages 1–4 (2026-12-08); Stage 5+ roadmap tracked in
+  `plan/2026-12-09-placemaking-and-nested-centers.md`
 - Area: inhabitation simulation, network topology, large-world scaling
 - Interacts with: `docs/large-world.md` (two-tier streaming at 40–160 km),
   `plan/rfc-015-graphs-as-domains.md` (explicit typed graphs and discovered
