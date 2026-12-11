@@ -587,6 +587,16 @@ namespace moppe::game {
     return best;
   }
 
+  std::optional<ComputerStationKind>
+  computer_at_hand (const GameSession& session, const Surroundings& around) {
+    const GameLogicState& logic = session.logic ();
+    if (!around.base || logic.m_doing != Doing::on_foot () ||
+        logic.m_camp.resting)
+      return std::nullopt;
+    return programming_house_station_at (*around.base,
+                                         session.walker ().position ());
+  }
+
   std::optional<position_t> hearth_ahead (const GameSession& session,
                                           const Surroundings& around) {
     const Walker& walker = session.walker ();
@@ -1049,6 +1059,11 @@ namespace moppe::game {
 
   void read_kiosk (GameSession& session) {
     session.logic ().m_camp.kiosk_map_requested = true;
+  }
+
+  void use_computer (GameSession& session, ComputerStationKind kind) {
+    session.logic ().m_camp.computer_requested =
+      kind == ComputerStationKind::radar ? 2u : 1u;
   }
 
   void get_up (GameSession& session) {

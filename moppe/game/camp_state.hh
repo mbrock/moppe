@@ -72,6 +72,9 @@ namespace moppe::game {
     // Set when inspecting a Trailhead kiosk; consumed by MoppeGame to unfold
     // the near survey map centered on the trailhead.
     bool kiosk_map_requested = false;
+    // Set when operating a Programming House computer or radar console
+    // (0 = none, 1 = coding computer, 2 = radar console); consumed by MoppeGame.
+    std::uint8_t computer_requested = 0;
     // The hammock's swing about the line between its straps, and how
     // fast it swings.
     radians_t swing = 0.0f * u::rad;

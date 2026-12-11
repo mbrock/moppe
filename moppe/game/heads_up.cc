@@ -170,6 +170,10 @@ namespace moppe::game {
         return { "Rest in the shelter", "Timber shelter (vindskydd)" };
       case Verb::read_kiosk:
         return { "Inspect the route map", "Trailhead route map" };
+      case Verb::use_computer:
+        return { "Use computer", "Programming workstation" };
+      case Verb::use_radar:
+        return { "Use radar console", "Mission control radar" };
       case Verb::hang_hammock:
         return { "Hang the hammock", "Two good trees for the hammock" };
       case Verb::take_down_hammock:
@@ -1241,6 +1245,22 @@ namespace moppe::game {
           reach);
       }
     }
+    if (w.terminal && w.terminal->track ().active) {
+      const RadarTrack& tr = w.terminal->track ();
+      const position_t near = terrain::nearest_image (
+        tr.target_position, frame.camera.position, world_period);
+      add_waymark (
+        state,
+        frame,
+        width,
+        height,
+        tr.name.c_str (),
+        HudState::Waymark::RadarTarget,
+        position (position_value (near) + Vec3 (0.0f, 6.0f, 0.0f)),
+        15.0f * u::m,
+        32.0f * u::m,
+        tr.color);
+    }
   }
 
   HudState HeadsUp::hud_state_for (const FrameHud& reading) {
@@ -2236,6 +2256,9 @@ namespace moppe::game {
     } else if (visibility.game_hud && w.customizer && w.customizer->open () &&
                w.customization) {
       w.customizer->draw (hud, dl, text, width, height, *w.customization);
+    } else if (visibility.game_hud && w.terminal && w.terminal->open ()) {
+      w.terminal->draw (
+        dl, text, hud.font (), width, height, w.terminal_context);
     } else if (visibility.game_hud && multiplayer_open) {
       hud.draw_multiplayer_menu (dl, text, width, height, multiplayer_view (w));
     } else if (visibility.game_hud && cheat_open) {
@@ -2300,8 +2323,23 @@ namespace moppe::game {
                           frame.hud.subject_position,
                           frame.hud.subject_heading);
       }
-      if (w.phone && !map.open () && !quit_asked)
+      if (w.phone && !map.open () && !quit_asked &&
+          !(w.terminal && w.terminal->open ()))
         w.phone->draw (dl, text, hud.font (), width, height, w.phone_context);
+      if (w.terminal && !map.open () && !quit_asked) {
+        if (w.terminal->open ()) {
+          w.terminal->draw (
+            dl, text, hud.font (), width, height, w.terminal_context);
+        } else if (!on_moon) {
+          w.terminal->draw_hud_tracker (dl,
+                                        text,
+                                        hud.font (),
+                                        width,
+                                        height,
+                                        frame.hud.subject_position,
+                                        w.ground.period ());
+        }
+      }
       if (map.open ())
         draw_map (r, w, marks, hud_width, hud_height);
       if (quit_asked)

@@ -119,6 +119,10 @@ namespace moppe::game {
     // waypoint.
     void toggle_waypoint (plan_position_t at, meters_t clear_radius);
 
+    void set_waypoint (plan_position_t at) noexcept {
+      m_waypoint = at;
+    }
+
     void clear_waypoint () noexcept {
       m_waypoint.reset ();
     }

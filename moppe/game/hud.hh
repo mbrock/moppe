@@ -192,6 +192,7 @@ namespace moppe {
           Companion = CompanionBase,
           Place = 1ull << (machine_count + max_companions),
           Wildfire = 1ull << (machine_count + max_companions + 1),
+          RadarTarget = 1ull << (machine_count + max_companions + 2),
         };
         // The bit a machine's mark is.
         static constexpr unsigned of (Machine machine) noexcept {

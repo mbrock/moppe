@@ -16,6 +16,7 @@
 #include <moppe/game/input_frame.hh>
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/places.hh>
+#include <moppe/game/trailhead_base.hh>
 #include <moppe/game/world.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/trunk_field.hh>
@@ -41,6 +42,7 @@ namespace moppe::game {
     const MushroomPatch* mushrooms = nullptr;
     const PlacesPlan* places = nullptr;
     const ConvivialPlacesPlan* convivial = nullptr;
+    const TrailheadBasePlan* base = nullptr;
     // The bus round the loop, to board and ride (bus.hh).
     const BusLine* bus = nullptr;
     std::span<const Nest> nests;
@@ -91,6 +93,10 @@ namespace moppe::game {
   // convivial->props).
   std::optional<std::size_t> kiosk_at_hand (const GameSession& session,
                                             const Surroundings& around);
+  // Nearest Programming House computer workstation or radar console within
+  // reach of the walker.
+  std::optional<ComputerStationKind>
+  computer_at_hand (const GameSession& session, const Surroundings& around);
   // A fire is laid a step ahead of the walker, on dry and fairly level
   // ground.
   std::optional<position_t> hearth_ahead (const GameSession& session,
@@ -163,6 +169,7 @@ namespace moppe::game {
   void sit_bench (GameSession& session, const PlaceRest& spot);
   void rest_shelter (GameSession& session, const PlaceRest& spot);
   void read_kiosk (GameSession& session);
+  void use_computer (GameSession& session, ComputerStationKind kind);
   void get_up (GameSession& session);
   void tend_beacon (GameSession& session,
                     const Surroundings& around,

@@ -37,6 +37,8 @@ namespace moppe::game {
       sit_bench,
       rest_shelter,
       read_kiosk,
+      use_computer,
+      use_radar,
       hang_hammock,
       take_down_hammock,
       tend_beacon,

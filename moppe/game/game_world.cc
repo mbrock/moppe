@@ -823,6 +823,40 @@ namespace moppe {
           }
         }
       }
+      // MOPPE_TERMINAL=radar|control|shell|snake|track: stage the Programming
+      // House computer & radar console for inspection captures.
+      if (const char* term_env = moppe::environment ("MOPPE_TERMINAL")) {
+        const std::string_view mode (term_env);
+        const TerminalContext ctx = terminal_context ();
+        if (mode == "track") {
+          for (const RadarContact& c : ctx.contacts) {
+            if (c.category == RadarCategory::vehicles) {
+              apply_terminal_action (m_terminal.lock_contact_by_id (c.id, ctx));
+              break;
+            }
+          }
+          m_terminal.tick (0.45f * u::s, ctx);
+        } else {
+          ProgrammingTerminal::Tab tab = ProgrammingTerminal::Tab::radar;
+          if (mode == "control")
+            tab = ProgrammingTerminal::Tab::control;
+          else if (mode == "shell")
+            tab = ProgrammingTerminal::Tab::shell;
+          else if (mode == "snake")
+            tab = ProgrammingTerminal::Tab::snake;
+          m_terminal.open_view (tab, ctx);
+          if (tab == ProgrammingTerminal::Tab::radar && !ctx.contacts.empty ()) {
+            apply_terminal_action (
+              m_terminal.lock_contact_by_id (ctx.contacts.front ().id, ctx));
+            m_terminal.tick (0.65f * u::s, ctx);
+          } else if (tab == ProgrammingTerminal::Tab::shell) {
+            apply_terminal_action (
+              m_terminal.execute_shell_command ("status", ctx));
+            apply_terminal_action (
+              m_terminal.execute_shell_command ("scan", ctx));
+          }
+        }
+      }
       // The mouse looks around during play; M unfolds the map and frees it.
       sync_pointer_capture ();
       if (!flight_opening)

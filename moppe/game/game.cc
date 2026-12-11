@@ -65,13 +65,14 @@ namespace moppe {
     void MoppeGame::sync_pointer_capture () const {
       platform::set_pointer_captured (
         !m_pointer_free && !m_heads_up.map.open () && !m_customizer.open () &&
-        !m_phone.open ());
+        !m_phone.open () && !m_terminal.open ());
     }
 
     void MoppeGame::open_customizer (bool startup, CustomizerScreen::Tab tab) {
       if (!m_ready)
         return;
       close_phone ();
+      close_terminal ();
       m_heads_up.cheat_open = false;
       m_heads_up.multiplayer_open = false;
       m_heads_up.map.show (MapSheet::View::Closed);
@@ -142,6 +143,12 @@ namespace moppe {
         m_phone.handle_pointer_move (x - safe_insets.left, y - safe_insets.top);
         return;
       }
+      if (m_ready && m_terminal.open ()) {
+        const platform::Insets safe_insets = platform::safe_insets ();
+        m_terminal.handle_pointer_move (
+          x - safe_insets.left, y - safe_insets.top);
+        return;
+      }
       if (m_ready && !m_pointer_free && !m_heads_up.map.open ())
         m_live_input.look (dx, dy);
     }
@@ -164,6 +171,10 @@ namespace moppe {
                                 height,
                                 session ().subject_position (),
                                 delta.numerical_value_in (one));
+        return;
+      }
+      if (m_ready && m_terminal.open ()) {
+        m_terminal.handle_pointer_scroll (delta);
         return;
       }
       if (m_ready && m_phone.open ())
@@ -217,6 +228,25 @@ namespace moppe {
           platform::set_text_input (false);
           sync_pointer_capture ();
         }
+        return;
+      }
+      if (m_ready && m_terminal.open () && m_renderer) {
+        const platform::Insets safe_insets = platform::safe_insets ();
+        const points_t width =
+          static_cast<float> (m_renderer->width_pts ()) * u::pt -
+          (safe_insets.left + safe_insets.right);
+        const points_t height =
+          static_cast<float> (m_renderer->height_pts ()) * u::pt -
+          (safe_insets.top + safe_insets.bottom);
+        const TerminalAction act =
+          m_terminal.handle_pointer_button (button,
+                                            down,
+                                            x - safe_insets.left,
+                                            y - safe_insets.top,
+                                            width,
+                                            height,
+                                            terminal_context ());
+        apply_terminal_action (act);
         return;
       }
       if (m_ready && !logic ().m_game_over && !m_opening.active () &&
@@ -365,6 +395,12 @@ namespace moppe {
         dt, m_phone.friend_typing () ? phone_context () : PhoneContext {});
       logic ().m_holding_phone = m_phone.visible ();
 
+      m_terminal.tick (
+        dt,
+        (m_terminal.open () || m_terminal.track ().active)
+          ? terminal_context ()
+          : TerminalContext {});
+
       // Cozy gentle chimney smoke from the little house at the trailhead.
       if (!logic ().m_on_moon && m_places.base.house.valid) {
         m_chimney_smoke_clock += dt;
@@ -404,18 +440,20 @@ namespace moppe {
       }
 
       // Auto-open the garage's roll-up bay door when the player or fire truck
-      // approaches it in live play!
+      // approaches it in live play (unless overridden from the computer)!
       if (!logic ().m_on_moon && m_places.base.garage.valid) {
         const auto near_garage = [&] (const position_t& p) {
           const plan_displacement_t d =
             plan (p) - plan (m_places.base.garage.at);
           return dot (d, d) < (22.0f * u::m) * (22.0f * u::m);
         };
+        const bool want_open =
+          m_manual_garage_door
+            ? *m_manual_garage_door
+            : (near_garage (session ().subject_position ()) ||
+               near_garage (session ().fire_truck ().position ()));
         const proportion_t target =
-          (near_garage (session ().subject_position ()) ||
-           near_garage (session ().fire_truck ().position ()))
-            ? 1.0f * proportion[one]
-            : 0.0f * proportion[one];
+          want_open ? 1.0f * proportion[one] : 0.0f * proportion[one];
         const proportion_t cur = logic ().m_garage_door_open;
         const proportion_t rate = (seconds_value (dt) * 0.9f) * proportion[one];
         logic ().m_garage_door_open = cur < target
@@ -517,6 +555,12 @@ namespace moppe {
         m_heads_up.map_pointer.reset ();
         m_heads_up.map_dragging = false;
         sync_pointer_capture ();
+      }
+      if (logic ().m_camp.computer_requested != 0) {
+        const std::uint8_t req = logic ().m_camp.computer_requested;
+        logic ().m_camp.computer_requested = 0;
+        open_terminal (req == 2u ? ProgrammingTerminal::Tab::radar
+                                 : ProgrammingTerminal::Tab::shell);
       }
 
       // Specialized firefighting, forestry, and rally equipment.
@@ -770,6 +814,19 @@ namespace moppe {
           revive ();
         else if (k == Key::Escape && down)
           platform::request_quit ();
+        return;
+      }
+
+      // While the Programming House computer terminal is open, route keys to
+      // it (radar scope, world control, interactive shell, or Snake!).
+      if (m_terminal.open ()) {
+        if (!down) {
+          m_live_input.key (k, down);
+          return;
+        }
+        const TerminalAction act =
+          m_terminal.handle_key (k, down, terminal_context ());
+        apply_terminal_action (act);
         return;
       }
 
@@ -1049,6 +1106,10 @@ namespace moppe {
     void MoppeGame::text_input (const char* utf8) {
       if (!utf8)
         return;
+      if (m_terminal.open ()) {
+        m_terminal.text_input (utf8);
+        return;
+      }
       if (m_phone.open ()) {
         m_phone.text_input (utf8);
         return;
@@ -1096,7 +1157,8 @@ namespace moppe {
                                     : generated_world ().water_view (),
         .base_alarm_active =
           !logic ().m_on_moon &&
-          (m_rescue_cutscene.active () || m_wildfire.active_count () > 0),
+          (m_rescue_cutscene.active () || m_wildfire.active_count () > 0 ||
+           m_manual_fire_alarm),
       };
       if (m_rescue_cutscene.active ()) {
         if (const std::optional<FrameCameraReading> c =
@@ -1219,6 +1281,12 @@ namespace moppe {
       m_rescue_cutscene_played = false;
       close_phone ();
       m_phone.reset_for_new_world ();
+      close_terminal ();
+      m_terminal.reset_for_new_world ();
+      m_manual_garage_door.reset ();
+      m_manual_fire_alarm = false;
+      m_terminal_clock_frozen = false;
+      m_terminal_weather.reset ();
       close_multiplayer_menu ();
       m_company.forget ();
       m_way_back.stop ();

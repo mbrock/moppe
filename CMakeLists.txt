@@ -647,6 +647,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/nasa_shuttle_render.cc
   moppe/game/lunar_realm.cc
   moppe/game/phone.cc
+  moppe/game/programming_terminal.cc
   moppe/game/fun_trucks_render.cc
   moppe/game/trailhead_base.cc
   moppe/game/trailhead_base_render.cc
@@ -1175,6 +1176,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/fishing_test.cc
     tests/game/companion_test.cc
     tests/game/phone_test.cc
+    tests/game/programming_terminal_test.cc
     tests/game/wildfire_test.cc
     tests/game/rescue_base_test.cc
     tests/game/rescue_test.cc

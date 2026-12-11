@@ -4452,7 +4452,8 @@ namespace moppe::game {
                                              const position_t& camera,
                                              proportion_t door_open,
                                              const direction_t& wind,
-                                             seconds_t time) const {
+                                             seconds_t time,
+                                             const RadarVisualState& radar) const {
     using namespace trailhead_render_parts;
     render::DrawState solid;
     solid.cull = false;
@@ -4619,6 +4620,8 @@ namespace moppe::game {
 
         const meters_t deck_y = programming_house_roof_deck_y;
         const meters_t rz = programming_house_radar_z;
+        const scale_factor_t spin_mult = std::clamp (
+          radar.spin_multiplier, 0.2f * scale_factor[one], 4.0f * scale_factor[one]);
 
         dl.push ();
         dl.mult (structure_frame (at, m_plan.vehicle_garage.forward));
@@ -4628,7 +4631,9 @@ namespace moppe::game {
         {
           const meters_t hub_y = deck_y + 1.75f * u::m + 0.44f * u::m;
           const degrees_t spin =
-            (seconds_value (time) * 135.0f + 22.0f) * u::deg;
+            (seconds_value (time) * 135.0f * spin_mult.numerical_value_in (one) +
+             22.0f) *
+            u::deg;
           dl.push ();
           dl.translate (Vec3 (meters_value (programming_house_radar_x[0]),
                               meters_value (hub_y),
@@ -4705,13 +4710,33 @@ namespace moppe::game {
         }
 
         // 3b. Center Radar (x = 0.0 m): Giant 4.6 m Deep-Space Parabolic Dish
-        // sweeping in azimuth (+32 deg/s) with a gentle elevation nod!
+        // sweeping in azimuth (+32 deg/s) or aiming straight at a locked radar
+        // target's world bearing!
         {
           const meters_t hub_y = deck_y + 2.35f * u::m + 0.44f * u::m;
-          const degrees_t az =
-            (seconds_value (time) * 32.0f - 28.0f) * u::deg;
-          const degrees_t elev =
+          degrees_t az =
+            (seconds_value (time) * 32.0f * spin_mult.numerical_value_in (one) -
+             28.0f) *
+            u::deg;
+          degrees_t elev =
             (24.0f + 7.0f * std::sin (seconds_value (time) * 0.45f)) * u::deg;
+          if (radar.locked_world_bearing) {
+            const radians_t brg = radar.locked_world_bearing->in (u::rad);
+            const Vec3 world_dir (libm::sin (brg), 0.0f, -libm::cos (brg));
+            const direction_t fwd =
+              level_dir (direction_value (m_plan.vehicle_garage.forward));
+            const direction_t left = left_of (fwd);
+            const scale_factor_t lx =
+              dot (world_dir, direction_value (left)) * scale_factor[one];
+            const scale_factor_t lz =
+              dot (world_dir, direction_value (fwd)) * scale_factor[one];
+            az = (std::atan2 (lx.numerical_value_in (one),
+                              lz.numerical_value_in (one)) *
+                  (180.0f / 3.14159265f)) *
+                 u::deg;
+            elev =
+              (13.0f + 2.5f * std::sin (seconds_value (time) * 1.8f)) * u::deg;
+          }
           dl.push ();
           dl.translate (Vec3 (meters_value (programming_house_radar_x[1]),
                               meters_value (hub_y),
@@ -4860,6 +4885,12 @@ namespace moppe::game {
                       dark_steel,
                       nasa_orange);
           dl.lit (false);
+          const DisplayColor tip_col_a =
+            radar.locked_world_bearing ? DisplayColor (0.18f, 0.98f, 0.78f)
+                                       : DisplayColor (1.00f, 0.24f, 0.16f);
+          const DisplayColor tip_col_b =
+            radar.locked_world_bearing ? DisplayColor (0.42f, 1.00f, 0.92f)
+                                       : DisplayColor (1.00f, 0.42f, 0.24f);
           emit_cyl_z (dl,
                       m0,
                       m0,
@@ -4868,8 +4899,8 @@ namespace moppe::game {
                       0.11f * u::m,
                       0.07f * u::m,
                       8,
-                      DisplayColor (1.00f, 0.24f, 0.16f),
-                      DisplayColor (1.00f, 0.42f, 0.24f));
+                      tip_col_a,
+                      tip_col_b);
           dl.lit (true);
           dl.pop ();
           dl.pop ();
@@ -4880,7 +4911,9 @@ namespace moppe::game {
         {
           const meters_t hub_y = deck_y + 1.85f * u::m + 0.44f * u::m;
           const degrees_t spin =
-            (-seconds_value (time) * 78.0f + 40.0f) * u::deg;
+            (-seconds_value (time) * 78.0f * spin_mult.numerical_value_in (one) +
+             40.0f) *
+            u::deg;
           dl.push ();
           dl.translate (Vec3 (meters_value (programming_house_radar_x[2]),
                               meters_value (hub_y),
@@ -5028,7 +5061,8 @@ namespace moppe::game {
                                            const position_t& camera,
                                            proportion_t daylight,
                                            seconds_t time,
-                                           bool alarm_active) const {
+                                           bool alarm_active,
+                                           const RadarVisualState& radar) const {
     using namespace trailhead_render_parts;
     const render::Texture* disc = glow_disc (renderer);
     render::DrawList dl;
@@ -5219,6 +5253,7 @@ namespace moppe::game {
         const meters_t rz = programming_house_radar_z;
 
         // Three distinct pulsing beacons atop the 3 rooftop radars!
+        const bool locked = radar.locked_world_bearing.has_value ();
         const std::array<
           std::tuple<meters_t, meters_t, DisplayColor, radians_t>,
           3>
@@ -5229,7 +5264,8 @@ namespace moppe::game {
                              0.0f * u::rad),
             std::make_tuple (programming_house_radar_x[1],
                              deck_y + 6.45f * u::m,
-                             DisplayColor (1.00f, 0.22f, 0.14f),
+                             locked ? DisplayColor (0.20f, 1.00f, 0.80f)
+                                    : DisplayColor (1.00f, 0.22f, 0.14f),
                              2.1f * u::rad),
             std::make_tuple (programming_house_radar_x[2],
                              deck_y + 4.82f * u::m,
@@ -5251,6 +5287,31 @@ namespace moppe::game {
                      col,
                      (0.36f + 0.56f * dusk.numerical_value_in (one)) *
                        pulse.numerical_value_in (one) * proportion[one]);
+        }
+
+        // Expanding 3D luminous cyan radar pulse ring when PING RADAR fires!
+        if (radar.pulse_age >= 0.0f * u::s && radar.pulse_age < 3.2f * u::s) {
+          const proportion_t pf =
+            (seconds_value (radar.pulse_age) / 3.2f) * proportion[one];
+          const meters_t ring_r =
+            5.0f * u::m + 145.0f * u::m * pf.numerical_value_in (one);
+          const proportion_t ring_alpha =
+            (1.0f - pf.numerical_value_in (one)) * 0.72f * proportion[one];
+          const meters_t ring_y = deck_y + 5.2f * u::m;
+          constexpr int wave_pts = 32;
+          for (int i = 0; i < wave_pts; ++i) {
+            const radians_t a = tau * (static_cast<float> (i) / wave_pts);
+            const position_t wp = position (frame.transform_point (
+              Vec3 (meters_value (ring_r * libm::cos (a)),
+                    meters_value (ring_y),
+                    meters_value (rz + ring_r * libm::sin (a)))));
+            emit_halo (dl,
+                       camera,
+                       wp,
+                       (1.8f + 2.6f * pf.numerical_value_in (one)) * u::m,
+                       DisplayColor (0.24f, 0.96f, 0.88f),
+                       ring_alpha);
+          }
         }
 
         // Luminous cyan-and-emerald studio glow along the Programming House

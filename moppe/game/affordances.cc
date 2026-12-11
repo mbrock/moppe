@@ -120,6 +120,10 @@ namespace moppe::game {
           on_foot && !mushroom && !by_hammock && !bench && !shelter
             ? kiosk_at_hand (session, around)
             : std::nullopt;
+        const std::optional<ComputerStationKind> computer =
+          on_foot && !mushroom && !by_hammock && !bench && !shelter && !kiosk
+            ? computer_at_hand (session, around)
+            : std::nullopt;
 
         if (mushroom)
           list.push_back ({ .verb = Verb::pick,
@@ -155,6 +159,14 @@ namespace moppe::game {
                               .button = Button::use,
                               .prompted = !beacon,
                               .object = static_cast<std::uint32_t> (*kiosk) });
+          if (computer)
+            list.push_back ({
+              .verb = *computer == ComputerStationKind::radar
+                        ? Verb::use_radar
+                        : Verb::use_computer,
+              .button = Button::use,
+              .prompted = !beacon,
+            });
           if (by_hammock)
             list.push_back ({ .verb = Verb::take_down_hammock,
                               .button = Button::hammock,
@@ -189,7 +201,7 @@ namespace moppe::game {
         const bool free_hands =
           afloat ? boat_drifting (session, around)
                  : on_foot && !mushroom && !nest && supper == Supper::none &&
-                     !by_hammock && !bench && !shelter && !kiosk;
+                     !by_hammock && !bench && !shelter && !kiosk && !computer;
         if (angling && !line_out (line) && free_hands &&
             water_ahead (session, around))
           list.push_back ({ .verb = Verb::cast, .button = Button::use });
@@ -491,6 +503,12 @@ namespace moppe::game {
       return;
     case Verb::read_kiosk:
       read_kiosk (session);
+      return;
+    case Verb::use_computer:
+      use_computer (session, ComputerStationKind::coding);
+      return;
+    case Verb::use_radar:
+      use_computer (session, ComputerStationKind::radar);
       return;
     case Verb::hang_hammock:
       hang_hammock (session);

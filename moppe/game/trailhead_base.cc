@@ -1656,4 +1656,85 @@ namespace moppe::game {
     }
     return rooms;
   }
+
+  std::optional<ComputerStationKind>
+  programming_house_station_at (const TrailheadBasePlan& base,
+                                const position_t& feet) {
+    using namespace trailhead_plan_parts;
+    if (!base.vehicle_garage.valid)
+      return std::nullopt;
+    const VehicleGaragePlan& vg = base.vehicle_garage;
+    const position_t near_vg =
+      x_of (base.period) > 1.0f * u::m && z_of (base.period) > 1.0f * u::m
+        ? terrain::nearest_image (vg.at, feet, base.period)
+        : vg.at;
+    const direction_t fwd = level_dir (direction_value (vg.forward));
+    const direction_t left = left_of (fwd);
+    const displacement_t rel = quantity_cast<isq::displacement> (feet - near_vg);
+    const Vec3 rv = displacement_value (rel);
+    const meters_t lx = dot (rv, direction_value (left)) * u::m;
+    const meters_t ly = rv[1] * u::m;
+    const meters_t lz = dot (rv, direction_value (fwd)) * u::m;
+
+    // Rooftop radar deck check (when standing beside any of the 3 radar towers).
+    if (abs (ly - programming_house_roof_deck_y) <= 1.3f * u::m &&
+        abs (lx) <= vehicle_garage_half_width + 0.5f * u::m &&
+        abs (lz) <= programming_house_balcony_front_z + 0.5f * u::m) {
+      for (const meters_t rx : programming_house_radar_x) {
+        const meters_t d = libm::hypot (lx - rx, lz - programming_house_radar_z);
+        if (d <= 3.6f * u::m)
+          return ComputerStationKind::radar;
+      }
+      return std::nullopt;
+    }
+
+    // Second-story Programming House interior floor check.
+    if (abs (ly - programming_house_floor_y) > 1.25f * u::m)
+      return std::nullopt;
+    if (abs (lx) > programming_house_half_width + 0.4f * u::m ||
+        abs (lz) > programming_house_half_depth + 0.4f * u::m)
+      return std::nullopt;
+
+    struct StationSpot {
+      meters_t x;
+      meters_t z;
+      ComputerStationKind kind;
+    };
+    constexpr std::array<StationSpot, 19> stations { {
+      // Zone A: Front panoramic window coding row (6 workstations).
+      { -8.95f * u::m, 2.80f * u::m, ComputerStationKind::coding },
+      { -5.55f * u::m, 3.48f * u::m, ComputerStationKind::coding },
+      { -2.85f * u::m, 3.48f * u::m, ComputerStationKind::coding },
+      { -0.15f * u::m, 3.48f * u::m, ComputerStationKind::coding },
+      { 2.55f * u::m, 3.48f * u::m, ComputerStationKind::coding },
+      { 5.25f * u::m, 3.05f * u::m, ComputerStationKind::coding },
+      // Zone B: Center back-to-back coding island (6 workstations).
+      { -5.40f * u::m, 0.95f * u::m, ComputerStationKind::coding },
+      { -1.60f * u::m, 0.95f * u::m, ComputerStationKind::coding },
+      { 2.20f * u::m, 0.95f * u::m, ComputerStationKind::coding },
+      { -5.40f * u::m, 0.05f * u::m, ComputerStationKind::coding },
+      { -1.60f * u::m, 0.05f * u::m, ComputerStationKind::coding },
+      { 2.20f * u::m, 0.05f * u::m, ComputerStationKind::coding },
+      // Zone C: Back Mission Control & Radar Telemetry row (4 workstations).
+      { -5.25f * u::m, -3.05f * u::m, ComputerStationKind::radar },
+      { -1.85f * u::m, -3.05f * u::m, ComputerStationKind::radar },
+      { 1.55f * u::m, -3.05f * u::m, ComputerStationKind::radar },
+      { 4.95f * u::m, -3.05f * u::m, ComputerStationKind::radar },
+      // Zone E: Giant 8.3 m Mission Control & Radar Wall Dashboard.
+      { -3.00f * u::m, -4.10f * u::m, ComputerStationKind::radar },
+      { 0.00f * u::m, -4.10f * u::m, ComputerStationKind::radar },
+      { 3.00f * u::m, -4.10f * u::m, ComputerStationKind::radar },
+    } };
+
+    std::optional<ComputerStationKind> best;
+    meters_t best_d = 2.45f * u::m;
+    for (const StationSpot& s : stations) {
+      const meters_t d = libm::hypot (lx - s.x, lz - s.z);
+      if (d < best_d) {
+        best_d = d;
+        best = s.kind;
+      }
+    }
+    return best;
+  }
 }

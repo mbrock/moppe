@@ -33,6 +33,7 @@
 #include <moppe/game/moppe_game.hh>
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/phone.hh>
+#include <moppe/game/programming_terminal.hh>
 #include <moppe/game/rally_car_render.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/scan.hh>
@@ -228,6 +229,11 @@ namespace moppe {
       void close_multiplayer_menu ();
       void close_phone ();
       PhoneContext phone_context () const;
+      void open_terminal (ProgrammingTerminal::Tab tab);
+      void close_terminal ();
+      TerminalContext terminal_context () const;
+      void apply_terminal_action (const TerminalAction& action);
+      RadarVisualState radar_visual_state () const;
 
       // -- simulation --------------------------------------------------
 
@@ -396,6 +402,11 @@ namespace moppe {
       PlayerCustomization m_customization;
       CustomizerScreen m_customizer;
       Phone m_phone;
+      ProgrammingTerminal m_terminal;
+      std::optional<bool> m_manual_garage_door;
+      bool m_manual_fire_alarm = false;
+      bool m_terminal_clock_frozen = false;
+      std::optional<SkyKind> m_terminal_weather;
       HeadsUp m_heads_up;
 
       render::Renderer* m_renderer;

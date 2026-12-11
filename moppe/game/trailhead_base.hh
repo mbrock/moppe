@@ -216,6 +216,25 @@ namespace moppe::game {
   [[nodiscard]] std::vector<ChaseCamera::Room>
   base_rooms (const TrailheadBasePlan& base);
 
+  // Kind of interactive workstation at hand inside the Programming House (or
+  // beside its rooftop radar array).
+  enum class ComputerStationKind : std::uint8_t { coding, radar };
+
+  // Returns which Programming House workstation (if any) `feet` stands close
+  // enough to operate.
+  [[nodiscard]] std::optional<ComputerStationKind>
+  programming_house_station_at (const TrailheadBasePlan& base,
+                                const position_t& feet);
+
+  // Live rooftop radar state driven from the Programming House computer.
+  struct RadarVisualState {
+    scale_factor_t spin_multiplier = 1.0f * scale_factor[one];
+    // World-space compass bearing (0 deg = North/-Z, 90 deg = East/+X) when
+    // the parabolic dish is locked onto a tracked target.
+    std::optional<degrees_t> locked_world_bearing;
+    seconds_t pulse_age = 100.0f * u::s;
+  };
+
   // Baked meshes, dynamic garage door & windsock, additive beacon halos, and
   // solid capsule + box colliders for all base and landmark structures.
   class TrailheadBaseLandscape {
@@ -248,21 +267,24 @@ namespace moppe::game {
                const position_t& camera,
                std::uint64_t motion_base) const;
 
-    // Draws the animated sectional fire-garage door (`door_open` in 0..1) and
-    // the airfield windsock into the world draw list.
+    // Draws the animated sectional fire-garage door (`door_open` in 0..1),
+    // the airfield windsock, and the 3 rooftop Programming House radars.
     void draw_dynamic (render::DrawList& dl,
                        const position_t& camera,
                        proportion_t door_open,
                        const direction_t& wind,
-                       seconds_t time) const;
+                       seconds_t time,
+                       const RadarVisualState& radar = {}) const;
 
     // Draws additive halos for the airfield/helipad aviation lights, fire bay
-    // lamp & alarm beacon, cottage porch/window glow, and LC-39A beacons.
+    // lamp & alarm beacon, cottage porch/window glow, LC-39A beacons, and
+    // Programming House radar beacons & pulse wave.
     void draw_glows (render::Renderer& renderer,
                      const position_t& camera,
                      proportion_t daylight,
                      seconds_t time,
-                     bool alarm_active) const;
+                     bool alarm_active,
+                     const RadarVisualState& radar = {}) const;
 
     // Sun shadow casters for all static landmark structures.
     void cast_shadows (render::Renderer& renderer,

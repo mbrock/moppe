@@ -351,7 +351,8 @@ namespace moppe {
         frame.camera.position,
         frame.garage_door_open,
         m_wildfire.wind_direction (frame.lighting.time),
-        frame.lighting.time);
+        frame.lighting.time,
+        radar_visual_state ());
       // Who rides the buses: this player, and the others, whose buses
       // keep the same time (Companionship::keep_time).
       m_bus_riders.clear ();
@@ -707,7 +708,8 @@ namespace moppe {
                                           frame.camera.position,
                                           frame.lighting.daylight,
                                           frame.lighting.time,
-                                          frame.base_alarm_active);
+                                          frame.base_alarm_active,
+                                          radar_visual_state ());
       m_places.convivial_landscape.draw_glows (r,
                                                frame.camera.position,
                                                frame.lighting.daylight,
