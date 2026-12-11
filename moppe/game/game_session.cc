@@ -363,16 +363,19 @@ namespace moppe::game {
                        seconds_t dt,
                        const mov::TrunkField* trunks,
                        const GroundCover& ground,
-                       terrain::WaterView water) {
+                       terrain::WaterView water,
+                       scale_factor_t gravity_scale = 1.0f * scale_factor[one]) {
       GameLogicState& logic = session.logic ();
       mov::Pogo& pogo = session.pogo ();
-      pogo.update (dt, surface, trunks);
+      pogo.update (dt, surface, trunks, gravity_scale);
       const Vec3& pv = velocity_value (pogo.velocity ());
       logic.m_odometer += std::hypot (pv[0], pv[2]) * seconds_value (dt) * u::m;
-      const meters_t tip_water = session_detail::water_at (
-        world, surface, water, logic, pogo.position ());
       const meters_t tip_depth =
-        tip_water - position_value (pogo.position ())[1] * u::m;
+        logic.m_on_moon
+          ? -100.0f * u::m
+          : session_detail::water_at (
+              world, surface, water, logic, pogo.position ()) -
+              position_value (pogo.position ())[1] * u::m;
       if (tip_depth > 1.35f * u::m) {
         // Deep water: stow the pogo stick and swim.
         dismount_pogo (session);
@@ -385,9 +388,10 @@ namespace moppe::game {
           scale_factor[one];
         Dust::Style burst;
         burst.size = (0.24f + 0.16f * vigour.numerical_value_in (one)) * u::m;
-        burst.lifetime = 0.75f * u::s;
+        burst.lifetime = (logic.m_on_moon ? 1.25f : 0.75f) * u::s;
         burst.downward_acceleration =
-          5.0f * isq::acceleration[u::m / pow<2> (u::s)];
+          5.0f * gravity_scale.numerical_value_in (one) *
+          isq::acceleration[u::m / pow<2> (u::s)];
         burst.spread = (1.1f + 0.5f * vigour.numerical_value_in (one)) * one;
         burst.flake = wet;
         const int count = std::max (
@@ -763,6 +767,16 @@ namespace moppe::game {
         logic.m_odometer +=
           length (velocity_value (session.walker ().velocity ())) *
           seconds_value (dt) * u::m;
+      }
+      if (logic.m_doing == Doing::pogoing ()) {
+        advance_pogo (world,
+                      surface,
+                      session,
+                      dt,
+                      trunks,
+                      ground,
+                      terrain::WaterView {},
+                      LunarRealm::lunar_gravity_scale);
       }
       session.dust ().update (dt);
       logic.m_shake_time += dt;

@@ -602,9 +602,8 @@ namespace moppe::game {
   }
 
   bool GameSession::can_mount_pogo () const {
-    return !m_logic.m_on_moon && m_logic.m_doing == Doing::on_foot () &&
-           !m_walker.swimming () && !m_logic.m_camp.resting &&
-           !m_logic.m_haul.active;
+    return m_logic.m_doing == Doing::on_foot () && !m_walker.swimming () &&
+           !m_logic.m_camp.resting && !m_logic.m_haul.active;
   }
 
   position_t GameSession::fire_hose_reel () const {

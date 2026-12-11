@@ -1,8 +1,10 @@
 #include <tests/test.hh>
 
+#include <moppe/game/game_session.hh>
 #include <moppe/game/lunar_realm.hh>
 #include <moppe/mov/character.hh>
 #include <moppe/mov/helicopter.hh>
+#include <moppe/mov/pogo.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -178,5 +180,54 @@ namespace {
     const speed_t no_chute = rollout_speed (0.0f * proportion[one]);
     const speed_t with_chute = rollout_speed (1.0f * proportion[one]);
     MOPPE_CHECK (with_chute < no_chute * 0.55f);
+  }
+
+  MOPPE_TEST (lunar_pogo_stick_mounts_and_bounces_high_in_low_gravity) {
+    const LunarRealm moon;
+    const position_t pad = moon.landing_pad ();
+
+    // 1) Pogo stick bounces dramatically higher and longer at 1/6g than 1g.
+    const auto measure_pogo_bounce = [&] (scale_factor_t gravity_scale) {
+      mov::Pogo pogo;
+      pogo.spawn (pad, moon.landing_heading ());
+      pogo.set_pump (true);
+      constexpr seconds_t dt = (1.0f / 60.0f) * u::s;
+      meters_t peak = y_of (pad);
+      seconds_t air {};
+      bool launched = false;
+      for (int i = 0; i < 900; ++i) {
+        pogo.update (dt, moon.surface (), nullptr, gravity_scale);
+        peak = std::max (peak, y_of (pogo.position ()));
+        if (pogo.just_bounced ())
+          launched = true;
+        if (launched && !pogo.grounded ())
+          air += dt;
+        if (launched && pogo.just_landed ())
+          break;
+      }
+      return std::pair { peak - y_of (pad), air };
+    };
+
+    const auto [earth_h, earth_air] =
+      measure_pogo_bounce (1.0f * scale_factor[one]);
+    const auto [lunar_h, lunar_air] =
+      measure_pogo_bounce (LunarRealm::lunar_gravity_scale);
+
+    MOPPE_CHECK (lunar_h > earth_h * 4.0f);
+    MOPPE_CHECK (lunar_air > earth_air * 3.5f);
+
+    // 2) GameSession allows mounting and dismounting the pogo stick on the Moon.
+    WorldParams wp;
+    wp.map_size = spatial_extent_in_metres (Vec3 (2400.0f, 500.0f, 2400.0f));
+    GameSession session (wp, moon.surface ());
+    session.logic ().m_on_moon = true;
+    session.walker ().spawn (pad, moon.landing_heading ());
+    session.set_mode (Doing::on_foot ());
+    MOPPE_CHECK (session.can_mount_pogo ());
+
+    mount_pogo (session);
+    MOPPE_CHECK (session.logic ().m_doing == Doing::pogoing ());
+    dismount_pogo (session);
+    MOPPE_CHECK (session.logic ().m_doing == Doing::on_foot ());
   }
 }

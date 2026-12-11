@@ -7,6 +7,7 @@
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/game.hh>
 #include <moppe/game/player_render.hh>
+#include <moppe/game/pogo_render.hh>
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/walker_render.hh>
 
@@ -239,6 +240,16 @@ namespace moppe {
             0.8f * u::m);
           render_walker (
             m_world_dl, *actors.walker, frame.lighting.time, {}, m_company.outfit);
+        }
+        if (actors.pogo) {
+          m_blob.draw (
+            m_world_dl,
+            m_lunar_realm.surface (),
+            actors.pogo->position + quantity_cast<isq::position_vector> (
+                                      displacement (Vec3 (0, 0.5f, 0))),
+            0.85f * u::m);
+          render_pogo (
+            m_world_dl, *actors.pogo, frame.lighting.time, m_company.outfit, true);
         }
         r.draw_list (m_world_dl, 0x0001);
         return;

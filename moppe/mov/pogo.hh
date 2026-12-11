@@ -88,7 +88,8 @@ namespace moppe::mov {
 
     void update (seconds_t dt,
                  const map::SurfaceGeometry& surface,
-                 const TrunkField* obstacles = nullptr);
+                 const TrunkField* obstacles = nullptr,
+                 scale_factor_t gravity_scale = 1.0f * scale_factor[one]);
 
     State state () const {
       return m_state;

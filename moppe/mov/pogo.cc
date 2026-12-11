@@ -211,7 +211,8 @@ namespace moppe::mov {
 
   void Pogo::update (seconds_t dt,
                      const map::SurfaceGeometry& surface,
-                     const TrunkField* obstacles) {
+                     const TrunkField* obstacles,
+                     scale_factor_t gravity_scale) {
     using namespace pogo_parts;
     State& s = m_state;
     s.just_bounced = false;
@@ -347,6 +348,13 @@ namespace moppe::mov {
     s.compression =
       quantity_cast<proportion> (s.compression * decay (18.0f / u::s, dt));
 
+    const scale_factor_t g_scale = std::clamp (
+      gravity_scale, 0.05f * scale_factor[one], 2.0f * scale_factor[one]);
+    const metres_per_second_squared_t active_gravity =
+      gravity * g_scale.numerical_value_in (one);
+    const metres_per_second_squared_t active_drag =
+      air_drag_accel * g_scale.numerical_value_in (one);
+
     const velocity_t flat = horizontal (s.velocity);
     velocity_t next_flat = flat;
     if (input_mag > 0.02f * proportion[one]) {
@@ -357,11 +365,10 @@ namespace moppe::mov {
                     ? steered * (keep / steered.magnitude ())
                     : steered;
     } else {
-      next_flat =
-        approach (flat, moppe::velocity (Vec3 ()), air_drag_accel * dt);
+      next_flat = approach (flat, moppe::velocity (Vec3 ()), active_drag * dt);
     }
 
-    const speed_t vy = y_of (s.velocity) - gravity * dt;
+    const speed_t vy = y_of (s.velocity) - active_gravity * dt;
     s.velocity = moppe::velocity (x_of (next_flat), vy, z_of (next_flat));
 
     slide (s.position, s.velocity * dt, surface, obstacles);
