@@ -505,10 +505,17 @@ namespace moppe::nhal::core {
     m_frame.open_scene ();
     Device& device = m_frame.device ();
     // Behind the scene's surfaces faintly, then in front of them.
-    m_faint_labels = text.quads ();
-    for (render::GlyphQuad& quad : m_faint_labels)
-      quad.color[3] *= 0.3f;
+    m_faint_labels.clear ();
+    if (std::ranges::any_of (text.quads (), [] (const auto& q) {
+          return q.glyph[3] == 1;
+        })) {
+      m_faint_labels = text.quads ();
+      for (render::GlyphQuad& quad : m_faint_labels)
+        quad.color[3] *= quad.glyph[3] == 1 ? 0.3f : 0.f;
+    }
     for (const bool behind : { true, false }) {
+      if (behind && m_faint_labels.empty ())
+        continue;
       const std::vector<render::GlyphQuad>& quads =
         behind ? m_faint_labels : text.quads ();
       device.set_pipeline (behind ? m_world_labels_behind : m_world_text);

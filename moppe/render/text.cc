@@ -25,7 +25,8 @@ namespace moppe {
     void TextList::place (const Vec3& origin,
                           const Vec3& right,
                           const Vec3& up,
-                          std::size_t first) {
+                          std::size_t first,
+                          bool emissive) {
       // A point of the plane from `base`; an axis from zero.
       const auto onto = [&] (float out[4], const Vec3& base) {
         const Vec3 at = base + right * out[0] - up * out[1];
@@ -34,6 +35,7 @@ namespace moppe {
         out[2] = at[2];
       };
       for (std::size_t i = first; i < m_quads.size (); ++i) {
+        m_quads[i].glyph[3] = emissive ? 2 : 0;
         onto (m_quads[i].origin, origin);
         onto (m_quads[i].axis_x, Vec3 (0, 0, 0));
         onto (m_quads[i].axis_y, Vec3 (0, 0, 0));

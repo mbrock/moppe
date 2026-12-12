@@ -647,6 +647,7 @@ namespace moppe {
       // Labels standing at points in the world for this frame
       // (TextList::stand): facing the camera at a fixed size on screen,
       // drawn as light, and faintly where something stands in front.
+      // Placed instrument graphics stay on their plane and obey depth.
       virtual void draw_world_labels (const TextList& text) {
         (void)text;
       }

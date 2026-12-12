@@ -77,7 +77,8 @@ namespace moppe::render {
                         y.numerical_value_in (one),
                         (r * libm::sin (phi)).numerical_value_in (one) };
     }
-    constexpr meters_t bias = 0.008f * u::m;
+    // Keep the origin inside millimetre-scale gaps on small props.
+    const meters_t bias = std::min (0.008f * u::m, reach * .01f);
     std::vector<uint8_t> darkness (samples.size ());
     parallel_for (
       samples.size (), 256, [&] (std::size_t begin, std::size_t end) {

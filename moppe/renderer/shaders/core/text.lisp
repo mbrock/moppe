@@ -192,7 +192,11 @@
          (glyph-bounds (buffer-element quads (+ row (uint 3.0))))
          (color (buffer-element quads (+ row (uint 4.0))))
          (words (buffer-element quads (+ row (uint 5.0))))
-         (standing (step 0.5 (float (bit-cast :uint (swizzle words :w)))))
+         ;; Standing labels and emissive surfaces both supply their own
+         ;; light. Only standing labels use camera-facing screen offsets.
+         (placement (float (bit-cast :uint (swizzle words :w))))
+         (emissive (step 0.5 placement))
+         (standing (- emissive (step 1.5 placement)))
          (filter-pixels (max (swizzle origin-row :w) 1.0))
          (low (swizzle glyph-bounds :xy))
          (span (max (- (swizzle glyph-bounds :zw) low) (vec2 0.0001 0.0001)))
@@ -255,7 +259,7 @@
                             (float (bit-cast :uint (swizzle words :y)))
                             (float (bit-cast :uint (swizzle words :z)))
                             filter-pixels))
-    (set-output facing (vec4 (cross-product axis-x axis-y) standing))
+    (set-output facing (vec4 (cross-product axis-x axis-y) emissive))
     (set-output here current)
     (set-output then before)))
 
@@ -538,4 +542,3 @@
 (define-shader-program hud-bezier
   :vertex hud-bezier-vertex
   :fragment hud-bezier-fragment)
-

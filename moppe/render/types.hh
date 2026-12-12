@@ -164,8 +164,8 @@ namespace moppe {
       float
         bounds[4];    // the glyph's exact em bounds: min x, min y, max x, max y
       float color[4]; // straight-alpha display RGBA
-      // band offset, horizontal bands, vertical bands, and 1 for a label
-      // standing at the origin (TextList::stand)
+      // Band offset, horizontal bands, vertical bands, and placement:
+      // 0 paint, 1 standing label, 2 emissive surface.
       uint32_t glyph[4];
     };
     static_assert (sizeof (GlyphQuad) == 96, "glyph quad is 96 bytes");

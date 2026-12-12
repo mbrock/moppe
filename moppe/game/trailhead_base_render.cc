@@ -654,7 +654,7 @@ namespace moppe::game {
       }
 
       void emit_monitor_panel (render::DrawList& dl,
-                               const render::Texture* atlas,
+                               StationInstruments& instruments,
                                meters_t w,
                                meters_t h,
                                int theme,
@@ -711,35 +711,55 @@ namespace moppe::game {
         }
         dl.lit (false);
         station_panel (dl,
-                       atlas,
+                       instruments.atlas.get (),
                        -hw + rim,
                        -hh + rim * 1.8f,
                        hw - rim,
                        hh - rim,
                        .001f * u::m,
-                       theme % 2 * 512,
-                       theme / 2 % 2 * 288,
+                       theme % 4 == 1 ? 512 : 0,
+                       0,
                        512,
                        288);
         dl.lit (true);
+        if (theme % 4 != 1)
+          instruments.panels.push_back (
+            { dl.matrix () *
+                Mat4::translation (Vec3 (0, meters_value (.4f * rim), .003f)),
+              w - 2 * rim,
+              h - 2.8f * rim,
+              theme % 4 });
       }
 
       void keycaps (render::DrawList& dl,
-                    const render::Texture* atlas,
+                    StationInstruments& instruments,
                     meters_t y,
                     meters_t z,
                     meters_t hw) {
         dl.push ();
         dl.translate (Vec3 (0, meters_value (y), meters_value (z)));
+        const auto size = (hw / (.185f * u::m)).numerical_value_in (one);
+        instruments.keyboards.push_back (
+          dl.matrix () *
+          Mat4::scaling (Vec3 (size, hw < .17f * u::m ? .42f : 1.f, size)));
         dl.rotate (-90.f * u::deg, Vec3 (1, 0, 0));
-        station_panel (
-          dl, atlas, -hw, -hw * .32f, hw, hw * .32f, m0, 0, 924, 512, 100);
+        station_panel (dl,
+                       instruments.atlas.get (),
+                       -hw,
+                       -hw * .32f,
+                       hw,
+                       hw * .32f,
+                       m0,
+                       0,
+                       320,
+                       936,
+                       312);
         dl.pop ();
       }
 
       // Local +Z faces the seated operator.
       void emit_computer_workstation (render::DrawList& dl,
-                                      const render::Texture* atlas,
+                                      StationInstruments& instruments,
                                       meters_t x,
                                       meters_t floor_y,
                                       meters_t z,
@@ -786,7 +806,8 @@ namespace moppe::game {
                       desk_hd,
                       oak_top,
                       nullptr,
-                      .009f * u::m);
+                      .009f * u::m,
+                      .055f * u::m);
         emit_box (dl,
                   -.81f * u::m,
                   .53f * u::m,
@@ -834,7 +855,7 @@ namespace moppe::game {
           dl.translate (
             Vec3 (0.0f, meters_value (mon_cy), meters_value (mon_z)));
           emit_monitor_panel (
-            dl, atlas, mon_w, mon_h, seed, true, 0.31f * u::m);
+            dl, instruments, mon_w, mon_h, seed, true, 0.31f * u::m);
           dl.pop ();
           for (const int side : { -1, 1 }) {
             dl.push ();
@@ -844,7 +865,7 @@ namespace moppe::game {
             dl.rotate (static_cast<float> (-side) * 19.0f * u::deg,
                        Vec3 (0.0f, 1.0f, 0.0f));
             emit_monitor_panel (dl,
-                                atlas,
+                                instruments,
                                 mon_w * 0.94f,
                                 mon_h,
                                 seed + (side < 0 ? 1 : 2),
@@ -861,7 +882,7 @@ namespace moppe::game {
             dl.rotate (static_cast<float> (-side) * 11.0f * u::deg,
                        Vec3 (0.0f, 1.0f, 0.0f));
             emit_monitor_panel (dl,
-                                atlas,
+                                instruments,
                                 mon_w,
                                 mon_h,
                                 seed + (side < 0 ? 0 : 1),
@@ -894,7 +915,7 @@ namespace moppe::game {
                        Vec3 (0.0f, 1.0f, 0.0f));
             dl.rotate (9.0f * u::deg, Vec3 (1.0f, 0.0f, 0.0f));
             emit_monitor_panel (dl,
-                                atlas,
+                                instruments,
                                 0.62f * u::m,
                                 0.36f * u::m,
                                 seed + (side < 0 ? 2 : 3),
@@ -906,15 +927,53 @@ namespace moppe::game {
 
         // Keyboard and mouse.
         dl.material (0.18f, 0.48f, 0.08f);
-        emit_box (dl,
-                  -0.21f * u::m,
-                  desk_y,
-                  0.10f * u::m,
-                  0.19f * u::m,
-                  desk_y + 0.024f * u::m,
-                  0.25f * u::m,
-                  key_dark);
-        keycaps (dl, atlas, desk_y + .025f * u::m, .175f * u::m, .185f * u::m);
+        building_box (dl,
+                      -0.20f * u::m,
+                      desk_y,
+                      0.10f * u::m,
+                      0.20f * u::m,
+                      desk_y + 0.024f * u::m,
+                      0.25f * u::m,
+                      key_dark,
+                      nullptr,
+                      .005f * u::m);
+        keycaps (
+          dl, instruments, desk_y + .025f * u::m, .175f * u::m, .185f * u::m);
+        // Route both leads through the grommet behind the display stand.
+        emit_cyl_y (dl,
+                    .19f * u::m,
+                    -.32f * u::m,
+                    desk_y,
+                    desk_y + .004f * u::m,
+                    .033f * u::m,
+                    .031f * u::m,
+                    16,
+                    key_dark);
+        const auto port =
+          displacement (.19f * u::m, desk_y + .003f * u::m, -.32f * u::m);
+        for (const auto& lead :
+             { std::array {
+                 displacement (.11f * u::m, desk_y + .012f * u::m, .10f * u::m),
+                 displacement (.18f * u::m, desk_y + .006f * u::m, .02f * u::m),
+                 displacement (
+                   .14f * u::m, desk_y + .004f * u::m, -.12f * u::m),
+                 port },
+               std::array {
+                 displacement (
+                   .345f * u::m, desk_y + .017f * u::m, .145f * u::m),
+                 displacement (.37f * u::m, desk_y + .009f * u::m, .03f * u::m),
+                 displacement (.12f * u::m, desk_y + .004f * u::m, .04f * u::m),
+                 port } }) {
+          auto last = lead.front ();
+          for (int i = 1; i <= 12; ++i) {
+            const magnitude_t t = i / 12.f * one, s = 1.f * one - t;
+            const displacement_t p =
+              lead[0] * (s * s * s) + lead[1] * (3 * s * s * t) +
+              lead[2] * (3 * s * t * t) + lead[3] * (t * t * t);
+            emit_beam (dl, last, p, .002f * u::m, key_dark);
+            last = p;
+          }
+        }
         // Mouse + pad.
         emit_box (dl,
                   0.24f * u::m,
@@ -928,8 +987,17 @@ namespace moppe::game {
         dl.translate (Vec3 (.345f, meters_value (desk_y) + .015f, .195f));
         dl.color (silver);
         dl.scale (.034f, .024f, .055f);
-        dl.sphere (1.f * u::m, 10, 6);
+        dl.sphere (1.f * u::m, 20, 12);
         dl.pop ();
+        for (int side : { -1, 1 }) {
+          dl.push ();
+          dl.translate (
+            Vec3 (.345f + side * .014f, meters_value (desk_y) + .027f, .17f));
+          dl.rotate (-16.f * u::deg, Vec3 (1, 0, 0));
+          dl.scale (.013f, .009f, .025f);
+          dl.sphere (1.f * u::m, 12, 8);
+          dl.pop ();
+        }
         emit_box (dl,
                   .341f * u::m,
                   desk_y + .033f * u::m,
@@ -947,7 +1015,7 @@ namespace moppe::game {
                     desk_y + 0.105f * u::m,
                     0.042f * u::m,
                     0.044f * u::m,
-                    8,
+                    24,
                     mug_col);
         emit_cyl_y (dl,
                     -.38f * u::m,
@@ -956,12 +1024,12 @@ namespace moppe::game {
                     desk_y + .106f * u::m,
                     .038f * u::m,
                     .038f * u::m,
-                    10,
+                    24,
                     DisplayColor (.22f, .10f, .04f));
         dl.push ();
         dl.translate (Vec3 (-.335f, meters_value (desk_y) + .055f, .20f));
         dl.color (mug_col);
-        dl.torus (.007f * u::m, .027f * u::m, 5, 10);
+        dl.torus (.007f * u::m, .027f * u::m, 8, 20);
         dl.pop ();
         // Shift log, loose paper and pencil.
         if (seed % 3 != 1) {
@@ -984,6 +1052,21 @@ namespace moppe::game {
                     .023f * u::m,
                     .12f * u::m,
                     DisplayColor (.98f, .94f, .80f));
+          dl.push ();
+          dl.translate (Vec3 (0, .024f, 0));
+          dl.rotate (-90.f * u::deg, Vec3 (1, 0, 0));
+          station_panel (dl,
+                         instruments.atlas.get (),
+                         -.08f * u::m,
+                         -.12f * u::m,
+                         .095f * u::m,
+                         .12f * u::m,
+                         m0,
+                         0,
+                         640,
+                         350,
+                         120);
+          dl.pop ();
           emit_beam (dl,
                      displacement (-.045f * u::m, .029f * u::m, -.07f * u::m),
                      displacement (.055f * u::m, .029f * u::m, .06f * u::m),
@@ -1005,11 +1088,21 @@ namespace moppe::game {
                     0.014f * u::m,
                     0.12f * u::m,
                     silver);
-          keycaps (dl, atlas, .015f * u::m, -.035f * u::m, .153f * u::m);
+          keycaps (dl, instruments, .015f * u::m, -.035f * u::m, .153f * u::m);
+          building_box (dl,
+                        -.059f * u::m,
+                        .014f * u::m,
+                        .032f * u::m,
+                        .059f * u::m,
+                        .015f * u::m,
+                        .102f * u::m,
+                        DisplayColor (.58f, .61f, .64f),
+                        nullptr,
+                        .0004f * u::m);
           dl.translate (Vec3 (0.0f, 0.115f, -0.115f));
           dl.rotate (-14.0f * u::deg, Vec3 (1.0f, 0.0f, 0.0f));
           emit_monitor_panel (
-            dl, atlas, 0.33f * u::m, 0.21f * u::m, seed + 1, false, m0);
+            dl, instruments, 0.33f * u::m, 0.21f * u::m, seed + 1, false, m0);
           dl.pop ();
         }
 
@@ -1214,7 +1307,7 @@ namespace moppe::game {
       // Giant wall-mounted Mission Control & Code Dashboard screen mounted on
       // the back wall of the Programming House facing +Z.
       void emit_wall_dashboard (render::DrawList& dl,
-                                const render::Texture* atlas,
+                                StationInstruments& instruments,
                                 meters_t floor_y,
                                 meters_t back_z) {
         const DisplayColor bezel (0.08f, 0.09f, 0.11f);
@@ -1228,17 +1321,25 @@ namespace moppe::game {
 
         dl.lit (false);
         station_panel (dl,
-                       atlas,
+                       instruments.atlas.get (),
                        -hw + .06f * u::m,
                        y0 + .06f * u::m,
                        hw - .06f * u::m,
                        y1 - .06f * u::m,
                        bz + .005f * u::m,
                        0,
-                       576,
-                       1024,
-                       192);
+                       0,
+                       512,
+                       288);
         dl.lit (true);
+        instruments.panels.push_back (
+          { dl.matrix () *
+              Mat4::translation (Vec3 (0,
+                                       meters_value ((y0 + y1) * .5f),
+                                       meters_value (bz + .009f * u::m))),
+            2 * hw - .12f * u::m,
+            y1 - y0 - .12f * u::m,
+            4 });
       }
 
       // Galvanized-steel 4-leg lattice tower pedestal mounted on the
@@ -1361,7 +1462,7 @@ namespace moppe::game {
       void record_vehicle_garage (render::DrawList& dl,
                                   const VehicleGaragePlan& vg,
                                   const BuildingMaterials& materials,
-                                  const render::Texture* atlas,
+                                  StationInstruments& instruments,
                                   const render::Texture* concrete,
                                   const PlaceGround& ground,
                                   std::vector<mov::SolidBox>& box_colliders) {
@@ -2373,7 +2474,7 @@ namespace moppe::game {
                   dark_steel);
         dl.lit (false);
         station_panel (dl,
-                       atlas,
+                       instruments.atlas.get (),
                        -3.1f * u::m,
                        p_roof - .25f * u::m,
                        3.1f * u::m,
@@ -2396,7 +2497,7 @@ namespace moppe::game {
                     dark_steel);
           dl.lit (false);
           station_panel (dl,
-                         atlas,
+                         instruments.atlas.get (),
                          x - .22f * u::m,
                          wh - .08f * u::m,
                          x + .22f * u::m,
@@ -2520,7 +2621,7 @@ namespace moppe::game {
         // Left & right angled corner triple-monitor pods + 4 front-window
         // dual-monitor + laptop desks.
         emit_computer_workstation (dl,
-                                   atlas,
+                                   instruments,
                                    -8.95f * u::m,
                                    p_fl,
                                    2.80f * u::m,
@@ -2537,7 +2638,7 @@ namespace moppe::game {
         };
         for (std::size_t i = 0; i < front_xs.size (); ++i)
           emit_computer_workstation (dl,
-                                     atlas,
+                                     instruments,
                                      front_xs[i],
                                      p_fl,
                                      3.48f * u::m,
@@ -2547,7 +2648,7 @@ namespace moppe::game {
                                      true,
                                      static_cast<int> (i + 1));
         emit_computer_workstation (dl,
-                                   atlas,
+                                   instruments,
                                    5.25f * u::m,
                                    p_fl,
                                    3.05f * u::m,
@@ -2567,7 +2668,7 @@ namespace moppe::game {
         };
         for (std::size_t i = 0; i < island_xs.size (); ++i) {
           emit_computer_workstation (dl,
-                                     atlas,
+                                     instruments,
                                      island_xs[i],
                                      p_fl,
                                      0.95f * u::m,
@@ -2577,7 +2678,7 @@ namespace moppe::game {
                                      (i % 2 == 0),
                                      static_cast<int> (6 + i));
           emit_computer_workstation (dl,
-                                     atlas,
+                                     instruments,
                                      island_xs[i],
                                      p_fl,
                                      0.05f * u::m,
@@ -2598,7 +2699,7 @@ namespace moppe::game {
         };
         for (std::size_t i = 0; i < back_xs.size (); ++i)
           emit_computer_workstation (dl,
-                                     atlas,
+                                     instruments,
                                      back_xs[i],
                                      p_fl,
                                      -3.05f * u::m,
@@ -2625,7 +2726,7 @@ namespace moppe::game {
 
         // 8e. Zone E — Giant 8.3 m Mission Control & Code Wall Dashboard +
         // 3 ceiling-hung overhead radar/code monitors facing out the front!
-        emit_wall_dashboard (dl, atlas, p_fl, -p_hd + wt + 0.04f * u::m);
+        emit_wall_dashboard (dl, instruments, p_fl, -p_hd + wt + 0.04f * u::m);
         for (std::size_t i = 0; i < 3; ++i) {
           const std::array<meters_t, 3> hang_xs {
             -6.20f * u::m,
@@ -2648,7 +2749,7 @@ namespace moppe::game {
                               3.40f));
           dl.rotate (14.0f * u::deg, Vec3 (1.0f, 0.0f, 0.0f));
           emit_monitor_panel (dl,
-                              atlas,
+                              instruments,
                               1.45f * u::m,
                               0.58f * u::m,
                               static_cast<int> (i + 2),
@@ -4561,7 +4662,7 @@ namespace moppe::game {
     }
 
     if (m_plan.vehicle_garage.valid) {
-      m_station = load_tiled_tga (renderer, "textures/station.tga");
+      instruments.load (renderer);
       render::DrawList dl;
       record_lit (dl);
       dl.push ();
@@ -4570,7 +4671,7 @@ namespace moppe::game {
       record_vehicle_garage (dl,
                              m_plan.vehicle_garage,
                              m_materials,
-                             m_station.get (),
+                             instruments,
                              m_concrete.get (),
                              ground,
                              m_box_colliders);

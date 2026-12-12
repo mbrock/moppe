@@ -357,6 +357,14 @@ namespace moppe {
                    local_player);
 
       m_places.draw (r, m_world_dl, frame, logic ());
+      const auto& garage = m_places.base.vehicle_garage;
+      if (garage.valid &&
+          length (terrain::torus_offset (plan (garage.at),
+                                         plan (frame.camera.position),
+                                         m_places.base.period)) < 48.f * u::m)
+        m_places.base_landscape.instruments.draw (
+          r, frame.camera.position, m_heads_up.hud.font (), m_terminal,
+          terminal_context ());
       m_places.base_landscape.draw_dynamic (
         m_world_dl,
         frame.camera.position,

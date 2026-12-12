@@ -16,6 +16,7 @@
 #include <moppe/game/chase_camera.hh>
 #include <moppe/game/machine.hh>
 #include <moppe/game/places.hh>
+#include <moppe/game/station_render.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/mov/trunk_field.hh>
@@ -239,6 +240,8 @@ namespace moppe::game {
   // solid capsule + box colliders for all base and landmark structures.
   class TrailheadBaseLandscape {
   public:
+    StationInstruments instruments;
+
     void rebuild (render::Renderer& renderer,
                   const TrailheadBasePlan& plan,
                   const PlaceGround& ground);
@@ -255,7 +258,7 @@ namespace moppe::game {
         m.reset ();
       m_airstrip.reset ();
       m_concrete.reset ();
-      m_station.reset ();
+      instruments = {};
       m_materials = {};
       m_colliders.clear ();
       m_box_colliders.clear ();
@@ -308,7 +311,7 @@ namespace moppe::game {
 
     TrailheadBasePlan m_plan;
     BuildingMaterials m_materials;
-    render::TexturePtr m_airstrip, m_concrete, m_station;
+    render::TexturePtr m_airstrip, m_concrete;
     render::MeshPtr m_garage_mesh;
     render::MeshPtr m_vehicle_garage_mesh;
     render::MeshPtr m_launch_site_mesh;

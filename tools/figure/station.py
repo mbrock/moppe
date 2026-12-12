@@ -36,67 +36,23 @@ def scope(x, y, r):
         label(u+5, v-5, f'T{i+1}', 9, amber)
 
 
-def trace(x, y, w, h, color):
-    for i in range(0, w, 24):
-        d.line((x+i, y, x+i, y+h), grid)
-    for i in range(5):
-        d.line((x, y+h*i/4, x+w, y+h*i/4), grid)
-    phase = rng.random()*tau
-    d.line([(x+i, y+h*(.5+.24*sin(i*.043+phase)+.14*sin(i*.12)
-                       +rng.uniform(-.1, .1))) for i in range(w)], color)
-
-
-def channels(x, y, w):
-    for i, name in enumerate(('AZIMUT', 'HÖJD', 'AVSTÅND', 'SIGNAL')):
-        v = y+32*i
-        label(x, v, name, 11, sea)
-        for j in range(w//6):
-            d.rectangle((x+6*j, v+10, x+6*j+3, v+16),
-                        grid if j*6 > w*(.85-.12*i) else green)
-
-
-for i, title in enumerate(('PPI    /    SEKTOR  03', 'MOPPE    /    station.lua',
-                           'SPEKTRUM    /    VHF', 'TELEMETRI    /    LÄNK')):
-    screen = Image.new('RGB', (512, 288), ink)
-    d = ImageDraw.Draw(screen)
-    d.rectangle((4, 4, 507, 30), grid)
-    label(14, 17, title, 15)
-    label(421, 17, '●   ONLINE', 12, green)
-    if i == 0:
-        scope(140, 157, 112)
-        channels(300, 52, 190)
-        trace(300, 190, 190, 74, green)
-    elif i == 1:
-        for j, line in enumerate(('local station = require("station")', '',
-                                  'function update(time)', '    local tracks = station.scan()',
-                                  '    for id, track in pairs(tracks) do',
-                                  '        if track.active then',
-                                  '            display(id, track.position)', '        end',
-                                  '    end', 'end', '', 'return update')):
-            label(17, 48+j*18, f'{j+1:02}', 12, sea)
-            label(51, 48+j*18, line, 15, green if j % 3 else amber)
-        label(15, 269, '>  ready', 12, green)
-        trace(353, 50, 143, 64, sea)
-        channels(353, 143, 143)
-    elif i == 2:
-        trace(14, 48, 484, 91, amber)
-        for j in range(160):
-            h = rng.randrange(5, 36)+75*abs(sin(j*.09))**20
-            d.line((16+3*j, 259, 16+3*j, 259-h), green if h > 40 else sea, 2)
-        label(15, 273, '110 MHz                                     120 MHz                                     130 MHz')
-    else:
-        for j, col in enumerate((sea, green, amber)):
-            label(16, 49+j*80, f'RX   0{j+1}', 13, col)
-            trace(85, 42+j*80, 410, 66, col)
-    atlas.paste(screen, (512*(i % 2), 288*(i//2)))
+# The remaining screens are dark substrates for the live Slug display.
+screen = Image.new('RGB', (512, 288), ink)
+d = ImageDraw.Draw(screen)
+d.rectangle((4, 4, 507, 30), grid)
+label(14, 17, 'MOPPE    /    station.lua', 15)
+for j, line in enumerate(('local station = require("station")', '',
+                          'function update(time)', '    local tracks = station.scan()',
+                          '    for id, track in pairs(tracks) do',
+                          '        if track.active then',
+                          '            display(id, track.position)', '        end',
+                          '    end', 'end', '', 'return update')):
+    label(17, 48+j*18, f'{j+1:02}', 12, sea)
+    label(51, 48+j*18, line, 15, green if j % 3 else amber)
+label(15, 269, '>  ready', 12, green)
+atlas.paste(screen, (512, 0))
 
 d = ImageDraw.Draw(atlas)
-scope(512, 672, 87)
-for i, name in enumerate(('VÄST', 'MITT', 'ÖST')):
-    label(20, 608+i*59, f'0{i+1}   {name}', 15, sea)
-    trace(110, 591+i*59, 268, 44, (sea, green, amber)[i])
-label(655, 604, 'FLYGLÄGE    /    03', 22)
-channels(655, 632, 345)
 d.rectangle((0, 768, 1023, 919), '#15343b')
 scope(85, 844, 61)
 label(179, 844, 'RADARSTATION', 86)
@@ -106,15 +62,42 @@ for i in range(5):
     d.rectangle((x, 924, x+99, 1023), '#e6debc')
     label(x+10, 974, f'0{i+1}', 61, ink)
 
-for row in range(5):
-    for col in range(18):
-        x, y = 6+28*col, 925+19*row
-        if row == 4 and 4 <= col <= 9:
+# 18 by 6, 52 pixels per key. The near mesh samples individual legends;
+# the distant key bed takes the whole plate in a single quad.
+rows = [
+    'Esc F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 Prt Scr Brk Ins Del',
+    '§ 1 2 3 4 5 6 7 8 9 0 + ´ ← Hom 7 8 9',
+    'Tab Q W E R T Y U I O P Å ¨ Ret PgU 4 5 6',
+    'Cap A S D F G H J K L Ö Ä * Ent PgD 1 2 3',
+    'Shift < Z X C V B N M , . - Shift ↑ End 0 . +',
+    'Ctrl Fn Alt Space _ _ _ _ _ _ Alt Ctrl ← ↓ → / * Ent',
+]
+for row, names in enumerate(rows):
+    assert len(names.split()) == 18
+    for col, name in enumerate(names.split()):
+        if name == '_':
             continue
-        width = 191 if row == 4 and col == 3 else 23
-        color = amber if (row, col) in ((0, 0), (2, 14)) else '#a7afac'
-        d.rectangle((x, y, x+width, y+15), color)
-        d.line((x, y, x+width, y), white)
-        d.line((x+5, y+5, x+9, y+5), ink)
+        x, y = 52*col, 320+52*row
+        width = 52*(7 if name == 'Space' else 1)
+        base = '#b2c1bc' if row == 0 or len(name) > 1 else '#e5e1cf'
+        if (row, col) in ((0, 0), (3, 13), (5, 17)):
+            base = amber
+        d.rounded_rectangle((x+2, y+2, x+width-3, y+49), 6, base)
+        if name in '←↑→↓':
+            # Geomini has no arrow glyphs.
+            dx, dy = [(-1, 0), (0, -1), (1, 0), (0, 1)]['←↑→↓'.index(name)]
+            cx, cy = x+25, y+25
+            d.line((cx-13*dx, cy-13*dy, cx+12*dx, cy+12*dy), ink, 3)
+            d.line([(cx+9*dy, cy-9*dx), (cx+12*dx, cy+12*dy),
+                    (cx-9*dy, cy+9*dx)], ink, 3)
+        elif name != 'Space':
+            label(x+8, y+24, name, 22 if len(name) == 1 else 12, ink)
+
+d.rectangle((0, 640, 349, 759), '#faf0ce')
+label(26, 651, 'RADARSTATION  03    /    LOGG', 18, ink)
+for y in range(661, 759, 9):
+    d.line((10, y, 338, y), '#819da2')
+for x in (22, 89, 269):
+    d.line((x, 661, x, 754), '#c18369', 2)
 
 atlas.save(root / 'textures/station.tga', compression='tga_rle')

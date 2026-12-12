@@ -145,6 +145,13 @@ namespace moppe::game {
       return k_ranges[static_cast<std::size_t> (m_range_index)];
     }
 
+    degrees_t sweep () const noexcept {
+      return m_sweep_deg;
+    }
+
+    std::vector<const RadarContact*>
+    filtered_contacts (const TerminalContext& ctx) const;
+
     const RadarTrack& track () const noexcept {
       return m_track;
     }
@@ -249,8 +256,6 @@ namespace moppe::game {
       10000.0f * u::m,
     };
 
-    std::vector<const RadarContact*>
-    filtered_contacts (const TerminalContext& ctx) const;
     void clamp_selection (const std::vector<const RadarContact*>& list);
     void push_shell (std::string line, DisplayColor color);
     void reset_snake ();

@@ -381,6 +381,7 @@ namespace moppe {
       if (opening.left)
         leave_cinematic ();
       if (opening.played) {
+        m_terminal.tick (dt, TerminalContext {});
         update_frame_flare ();
         return;
       }

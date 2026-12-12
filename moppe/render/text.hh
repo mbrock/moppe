@@ -50,7 +50,8 @@ namespace moppe {
       void place (const Vec3& origin,
                   const Vec3& right,
                   const Vec3& up,
-                  std::size_t first = 0);
+                  std::size_t first = 0,
+                  bool emissive = false);
 
       // Stands the quads from `first` on, recorded in HUD points as
       // Font::draw lays a line, at a point in the world as a label for

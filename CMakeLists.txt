@@ -691,6 +691,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/companion_transport.cc
   moppe/game/video.cc
   moppe/game/world_audit.cc
+  moppe/game/station_render.cc
 )
 if(APPLE)
   list(APPEND MOPPE_SCENE_SOURCES moppe/game/companion_relay_apple.mm)

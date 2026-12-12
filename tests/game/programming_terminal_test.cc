@@ -3,6 +3,7 @@
 #include <moppe/render/draw.hh>
 #include <moppe/render/text.hh>
 
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <cmath>
@@ -61,6 +62,54 @@ namespace {
       return ctx;
     }
   }
+}
+
+MOPPE_TEST (radar_panel_follows_live_contacts_and_keyboard_detail_is_local) {
+  using namespace programming_terminal_test_parts;
+  struct ScreenRenderer final : test::RecordingRenderer {
+    float scene_focal_pixels () const override {
+      return 800;
+    }
+    render::GlyphSetPtr
+    create_glyph_set (const render::SlugGlyphData&) override {
+      return std::make_shared<render::GlyphSet> ();
+    }
+  } renderer;
+  StationInstruments station;
+  station.load (renderer);
+  station.panels.push_back ({ Mat4::identity (), .50f * u::m, .30f * u::m, 0 });
+  station.keyboards.push_back (Mat4::identity ());
+  ProgrammingTerminal terminal;
+  auto ctx = sample_terminal_context ();
+  ctx.contacts.resize (1);
+  const auto draw = [&] (meters_t distance) {
+    station.draw (renderer,
+                  position (Vec3 (0, 0, meters_value (distance))),
+                  nullptr,
+                  terminal,
+                  ctx);
+  };
+  // The same return reflected west must move left on the glass, while the
+  // fixed list marker stays put. A sweep changes its intensity over time.
+  const auto echo = [&] {
+    for (const auto& q : station.graphics.quads ())
+      if (q.color[0] == ctx.contacts.front ().color.red && q.color[3] < 1)
+        return q;
+    throw std::runtime_error ("missing radar return");
+  };
+  draw (1.f * u::m);
+  MOPPE_CHECK (renderer.meshes_drawn == 1);
+  const auto east = echo ();
+  MOPPE_CHECK (east.glyph[3] == 2);
+  terminal.tick (.1f * u::s, ctx);
+  draw (1.f * u::m);
+  MOPPE_CHECK (echo ().color[3] != east.color[3]);
+  ctx.contacts.front ().offset_from_radar =
+    plan_displacement (-800.f * u::m, -600.f * u::m);
+  draw (8.f * u::m);
+  MOPPE_CHECK (renderer.meshes_drawn == 2);
+  MOPPE_CHECK (echo ().origin[0] < east.origin[0]);
+  MOPPE_CHECK (echo ().origin[1] == east.origin[1]);
 }
 
 MOPPE_TEST (programming_house_station_detection) {
