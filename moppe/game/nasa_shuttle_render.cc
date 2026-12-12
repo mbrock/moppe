@@ -91,8 +91,7 @@ namespace moppe::game {
           return;
         const direction_t dir = direction_of (axis);
         const auto& dv = direction_value (dir);
-        const direction_t ref =
-          std::fabs (dv[0]) > 0.90f ? axis_z : axis_x;
+        const direction_t ref = std::fabs (dv[0]) > 0.90f ? axis_z : axis_x;
         const direction_t u_dir =
           unit_direction (normalized (cross (dv, direction_value (ref))));
         const direction_t v_dir =
@@ -102,8 +101,8 @@ namespace moppe::game {
         dl.begin (render::Prim::Triangles);
         for (std::size_t f = 0; f < 4; ++f) {
           const direction_t next = faces[(f + 1) % 4];
-          const direction_t n = unit_direction (normalized (
-            direction_value (faces[f]) + direction_value (next)));
+          const direction_t n = unit_direction (
+            normalized (direction_value (faces[f]) + direction_value (next)));
           const displacement_t o0 = along (faces[f], thick);
           const displacement_t o1 = along (next, thick);
           const position_t a0 = a + quantity_cast<isq::position_vector> (o0);
@@ -137,8 +136,7 @@ namespace moppe::game {
         if (inflate <= 0.02f * proportion[one])
           return;
         const auto& av = direction_value (axis);
-        const direction_t ref =
-          std::fabs (av[1]) > 0.90f ? axis_z : world_up;
+        const direction_t ref = std::fabs (av[1]) > 0.90f ? axis_z : world_up;
         const direction_t u_dir =
           unit_direction (normalized (cross (av, direction_value (ref))));
         const direction_t v_dir =
@@ -172,23 +170,21 @@ namespace moppe::game {
           const proportion_t t =
             (static_cast<float> (r_i) / rings) * proportion[one];
           // Hemispherical ring-sail profile with open apex vent (r = 0.16 R).
-          const radians_t elev =
-            (t.numerical_value_in (one) * 1.40f) * u::rad;
-          const radians_t ang = tau * (static_cast<float> (g_i % gores) / gores);
+          const radians_t elev = (t.numerical_value_in (one) * 1.40f) * u::rad;
+          const radians_t ang =
+            tau * (static_cast<float> (g_i % gores) / gores);
           const scale_factor_t flutter =
-            (1.0f +
-             0.028f * (1.0f - t.numerical_value_in (one)) *
-               std::sin (seconds_value (time) * 5.8f +
-                         radians_value (ang) * 3.0f)) *
+            (1.0f + 0.028f * (1.0f - t.numerical_value_in (one)) *
+                      std::sin (seconds_value (time) * 5.8f +
+                                radians_value (ang) * 3.0f)) *
             scale_factor[one];
           const meters_t ring_r =
             r_now * libm::cos (elev) * flutter.numerical_value_in (one);
           const meters_t ring_h = depth_now * libm::sin (elev);
-          return skirt_center +
-                 quantity_cast<isq::position_vector> (
-                   along (axis, ring_h) +
-                   along (u_dir, ring_r * libm::cos (ang)) +
-                   along (v_dir, ring_r * libm::sin (ang)));
+          return skirt_center + quantity_cast<isq::position_vector> (
+                                  along (axis, ring_h) +
+                                  along (u_dir, ring_r * libm::cos (ang)) +
+                                  along (v_dir, ring_r * libm::sin (ang)));
         };
 
         // 16 taut suspension shroud lines from confluence to canopy skirt.
@@ -209,9 +205,9 @@ namespace moppe::game {
             const position_t p10 = dome_pt (r_i, g + 1);
             const position_t p11 = dome_pt (r_i + 1, g + 1);
             const position_t p01 = dome_pt (r_i + 1, g);
-            const direction_t n = unit_direction (normalized (
-              cross (position_value (p10) - position_value (p00),
-                     position_value (p01) - position_value (p00))));
+            const direction_t n = unit_direction (
+              normalized (cross (position_value (p10) - position_value (p00),
+                                 position_value (p01) - position_value (p00))));
             DisplayColor col = nasa_white;
             if (!pilot_chute) {
               // Authentic NASA Apollo / Shuttle ring-sail pattern: alternating
@@ -224,9 +220,8 @@ namespace moppe::game {
               else if (r_i == rings - 1)
                 col = (g % 2 == 0) ? vent_trim : nasa_white;
               else
-                col = ((g % 2 == 0) ^ (r_i == 3 && (g % 4 == 0)))
-                        ? nasa_orange
-                        : nasa_white;
+                col = ((g % 2 == 0) ^ (r_i == 3 && (g % 4 == 0))) ? nasa_orange
+                                                                  : nasa_white;
             }
             dl.color (col);
             dl.normal (direction_value (n));
@@ -274,28 +269,29 @@ namespace moppe::game {
             world_at (displacement (Vec3 (0.0f, 3.05f, -0.95f)));
           const radians_t sway =
             (0.055f * std::sin (seconds_value (time) * 1.45f)) * u::rad;
-          const direction_t cluster_up = unit_direction (normalized (
-            direction_value (up) - direction_value (fwd) * 0.14f +
-            direction_value (right) * radians_value (sway)));
+          const direction_t cluster_up = unit_direction (
+            normalized (direction_value (up) - direction_value (fwd) * 0.14f +
+                        direction_value (right) * radians_value (sway)));
           const position_t swivel =
             dorsal +
-            quantity_cast<isq::position_vector> (
-              along (cluster_up, 4.4f * u::m * overhead_w.numerical_value_in (one)));
+            quantity_cast<isq::position_vector> (along (
+              cluster_up, 4.4f * u::m * overhead_w.numerical_value_in (one)));
           // 3 symmetric canopy domes arrayed 120 deg apart overhead.
           for (int k = 0; k < 3; ++k) {
             const radians_t phi =
               (0.52f + static_cast<float> (k) * (2.0f * PI / 3.0f)) * u::rad;
-            const direction_t spread = unit_direction (normalized (
-              direction_value (right) * libm::cos (phi) +
-              direction_value (fwd) * libm::sin (phi)));
-            const direction_t dome_axis = unit_direction (normalized (
-              direction_value (cluster_up) * 0.83f +
-              direction_value (spread) * 0.56f));
+            const direction_t spread = unit_direction (
+              normalized (direction_value (right) * libm::cos (phi) +
+                          direction_value (fwd) * libm::sin (phi)));
+            const direction_t dome_axis =
+              unit_direction (normalized (direction_value (cluster_up) * 0.83f +
+                                          direction_value (spread) * 0.56f));
             emit_nasa_canopy (dl,
                               dorsal,
                               swivel,
                               dome_axis,
-                              10.2f * u::m * overhead_w.numerical_value_in (one),
+                              10.2f * u::m *
+                                overhead_w.numerical_value_in (one),
                               5.1f * u::m,
                               3.3f * u::m,
                               overhead_w,
@@ -313,7 +309,8 @@ namespace moppe::game {
             (0.06f * std::sin (seconds_value (time) * 3.1f)) * u::rad;
           const direction_t wake_axis = unit_direction (normalized (
             -direction_value (fwd) +
-            direction_value (up) * (0.21f + 0.04f * std::cos (seconds_value (time) * 2.3f)) +
+            direction_value (up) *
+              (0.21f + 0.04f * std::cos (seconds_value (time) * 2.3f)) +
             direction_value (right) * radians_value (bob)));
           const position_t confluence =
             tail_box +
@@ -332,12 +329,12 @@ namespace moppe::game {
           // Trailing small white pilot/drogue chute behind the main apex vent.
           const position_t apex =
             confluence +
-            quantity_cast<isq::position_vector> (along (
-              wake_axis, (8.6f + 2.9f) * u::m * drag_w.numerical_value_in (one)));
-          const position_t pilot_conf =
-            apex +
             quantity_cast<isq::position_vector> (
-              along (wake_axis, 2.2f * u::m * drag_w.numerical_value_in (one)));
+              along (wake_axis,
+                     (8.6f + 2.9f) * u::m * drag_w.numerical_value_in (one)));
+          const position_t pilot_conf =
+            apex + quantity_cast<isq::position_vector> (along (
+                     wake_axis, 2.2f * u::m * drag_w.numerical_value_in (one)));
           emit_nasa_canopy (dl,
                             apex,
                             pilot_conf,

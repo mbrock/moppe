@@ -593,10 +593,10 @@ namespace moppe::game {
           unit_direction (displacement_value (delta) / meters_value (len));
         const direction_t ref =
           std::abs (direction_value (axis)[1]) < 0.92f ? world_up : axis_x;
-        const direction_t u_dir = unit_direction (normalized (
-          cross (direction_value (axis), direction_value (ref))));
-        const direction_t v_dir = unit_direction (normalized (
-          cross (direction_value (axis), direction_value (u_dir))));
+        const direction_t u_dir = unit_direction (
+          normalized (cross (direction_value (axis), direction_value (ref))));
+        const direction_t v_dir = unit_direction (
+          normalized (cross (direction_value (axis), direction_value (u_dir))));
         const displacement_t du = along (u_dir, half_w);
         const displacement_t dv = along (v_dir, half_w);
         const std::array<displacement_t, 4> offs {
@@ -790,9 +790,8 @@ namespace moppe::game {
         const meters_t desk_y = 0.74f * u::m;
 
         dl.push ();
-        dl.translate (Vec3 (meters_value (x),
-                            meters_value (floor_y),
-                            meters_value (z)));
+        dl.translate (
+          Vec3 (meters_value (x), meters_value (floor_y), meters_value (z)));
         dl.rotate (yaw, Vec3 (0.0f, 1.0f, 0.0f));
 
         // 1. Nordic oak desk slab + dark-steel legs & modesty rail.
@@ -817,8 +816,8 @@ namespace moppe::game {
                   -.33f * u::m,
                   frame_steel);
         dl.material (0.58f, 0.38f, 0.10f);
-        for (const meters_t lx : { -desk_hw + 0.06f * u::m,
-                                   desk_hw - 0.11f * u::m }) {
+        for (const meters_t lx :
+             { -desk_hw + 0.06f * u::m, desk_hw - 0.11f * u::m }) {
           emit_box (dl,
                     lx,
                     m0,
@@ -1241,8 +1240,8 @@ namespace moppe::game {
         const meters_t top_y = floor_y + 2.28f * u::m;
 
         dl.material (0.45f, 0.40f, 0.12f);
-        emit_box (dl, cx - hw, floor_y, cz - hd, cx + hw, top_y, cz + hd,
-                  cabinet);
+        emit_box (
+          dl, cx - hw, floor_y, cz - hd, cx + hw, top_y, cz + hd, cabinet);
 
         // Front 2U/4U server blades + unlit glowing LED activity rows!
         for (int row = 0; row < 10; ++row) {
@@ -1573,8 +1572,7 @@ namespace moppe::game {
           { displacement (-hw - 0.40f * u::m, fl, hd + apron),
             displacement (
               -hw - 0.40f * u::m, -0.04f * u::m, hd + apron + 0.85f * u::m),
-            displacement (
-              apron_rx, -0.04f * u::m, hd + apron + 0.85f * u::m),
+            displacement (apron_rx, -0.04f * u::m, hd + apron + 0.85f * u::m),
             displacement (apron_rx, fl, hd + apron) });
         dl.set_texture (nullptr);
 
@@ -1805,14 +1803,16 @@ namespace moppe::game {
         for (std::size_t col = 0; col <= VehicleGaragePlan::bay_count; ++col) {
           const meters_t px =
             -hw + static_cast<float> (col) * vehicle_garage_bay_width;
-          emit_beam (dl,
-                     displacement (px, clear_h + 0.10f * u::m, hd + 0.04f * u::m),
-                     displacement (px, wh + 0.04f * u::m, bal_z - 0.14f * u::m),
-                     0.055f * u::m,
-                     dark_steel);
+          emit_beam (
+            dl,
+            displacement (px, clear_h + 0.10f * u::m, hd + 0.04f * u::m),
+            displacement (px, wh + 0.04f * u::m, bal_z - 0.14f * u::m),
+            0.055f * u::m,
+            dark_steel);
         }
         // Steel support posts beneath the top stair landing.
-        for (const meters_t post_z : { p_hd + 0.12f * u::m, bal_z - 0.08f * u::m })
+        for (const meters_t post_z :
+             { p_hd + 0.12f * u::m, bal_z - 0.08f * u::m })
           emit_box (dl,
                     stair_x1 - 0.12f * u::m,
                     fl,
@@ -1946,8 +1946,8 @@ namespace moppe::game {
           (p_fl - fl) / static_cast<float> (stair_steps);
         // Twin angled steel stringers + outer handrail!
         dl.material (0.58f, 0.38f, 0.10f);
-        for (const meters_t sx : { stair_x0 + 0.05f * u::m,
-                                   stair_x1 - 0.05f * u::m }) {
+        for (const meters_t sx :
+             { stair_x0 + 0.05f * u::m, stair_x1 - 0.05f * u::m }) {
           emit_beam (dl,
                      displacement (sx, fl + 0.06f * u::m, stair_z_start),
                      displacement (sx, p_fl - 0.10f * u::m, bal_z),
@@ -1965,10 +1965,9 @@ namespace moppe::game {
             (static_cast<float> (p) / 5.0f) * proportion[one];
           const meters_t pz =
             stair_z_start - 4.20f * u::m * frac.numerical_value_in (one);
-          const meters_t py =
-            fl + (p_fl - fl) * frac.numerical_value_in (one);
-          for (const meters_t sx : { stair_x0 + 0.05f * u::m,
-                                     stair_x1 - 0.05f * u::m })
+          const meters_t py = fl + (p_fl - fl) * frac.numerical_value_in (one);
+          for (const meters_t sx :
+               { stair_x0 + 0.05f * u::m, stair_x1 - 0.05f * u::m })
             emit_box (dl,
                       sx - 0.025f * u::m,
                       py,
@@ -1989,7 +1988,8 @@ namespace moppe::game {
         dl.material (0.0f, 0.72f, 0.0f);
         for (int s = 0; s < stair_steps; ++s) {
           const meters_t ty = fl + static_cast<float> (s + 1) * stair_rise;
-          const meters_t tz1 = stair_z_start - static_cast<float> (s) * stair_run;
+          const meters_t tz1 =
+            stair_z_start - static_cast<float> (s) * stair_run;
           const meters_t tz0 = tz1 - stair_run - 0.04f * u::m;
           building_box (dl,
                         stair_x0,
@@ -2192,7 +2192,8 @@ namespace moppe::game {
                       dark_steel);
           // Crisp dark-steel window mullions on the side window.
           dl.material (0.55f, 0.36f, 0.14f);
-          for (const meters_t mz : { -2.20f * u::m, 0.30f * u::m, 2.80f * u::m })
+          for (const meters_t mz :
+               { -2.20f * u::m, 0.30f * u::m, 2.80f * u::m })
             emit_box (dl,
                       x0 - 0.02f * u::m,
                       win_sill,
@@ -2277,7 +2278,8 @@ namespace moppe::game {
         // White architectural corner trims & doorway surround.
         dl.material (0.0f, 0.72f, 0.04f);
         for (const meters_t cx : { -p_hw - 0.04f * u::m, p_hw - 0.14f * u::m })
-          for (const meters_t cz : { -p_hd - 0.04f * u::m, p_hd - 0.14f * u::m })
+          for (const meters_t cz :
+               { -p_hd - 0.04f * u::m, p_hd - 0.14f * u::m })
             building_box (dl,
                           cx,
                           p_fl,
@@ -2717,11 +2719,8 @@ namespace moppe::game {
             8.55f * u::m,
             9.60f * u::m,
           };
-          emit_server_rack (dl,
-                            rack_xs[i],
-                            p_fl,
-                            -3.65f * u::m,
-                            static_cast<int> (i * 5 + 1));
+          emit_server_rack (
+            dl, rack_xs[i], p_fl, -3.65f * u::m, static_cast<int> (i * 5 + 1));
         }
 
         // 8e. Zone E — Giant 8.3 m Mission Control & Code Wall Dashboard +
@@ -2761,12 +2760,13 @@ namespace moppe::game {
         // 8f. Panoramic glass panes (front + both sides), drawn after interior
         // desks and batched to the glass pass so glowing computers show crisply
         // from outside!
-        window_glass (dl,
-                      { displacement (-10.10f * u::m, win_sill, p_hd - 0.06f * u::m),
-                        displacement (6.40f * u::m, win_sill, p_hd - 0.06f * u::m),
-                        displacement (6.40f * u::m, win_head, p_hd - 0.06f * u::m),
-                        displacement (-10.10f * u::m, win_head, p_hd - 0.06f * u::m) },
-                      axis_z);
+        window_glass (
+          dl,
+          { displacement (-10.10f * u::m, win_sill, p_hd - 0.06f * u::m),
+            displacement (6.40f * u::m, win_sill, p_hd - 0.06f * u::m),
+            displacement (6.40f * u::m, win_head, p_hd - 0.06f * u::m),
+            displacement (-10.10f * u::m, win_head, p_hd - 0.06f * u::m) },
+          axis_z);
         for (const int side : { -1, 1 }) {
           const meters_t gx = static_cast<float> (side) * (p_hw - 0.06f * u::m);
           window_glass (dl,
@@ -4874,12 +4874,13 @@ namespace moppe::game {
     }
   }
 
-  void TrailheadBaseLandscape::draw_dynamic (render::DrawList& dl,
-                                             const position_t& camera,
-                                             proportion_t door_open,
-                                             const direction_t& wind,
-                                             seconds_t time,
-                                             const RadarVisualState& radar) const {
+  void
+  TrailheadBaseLandscape::draw_dynamic (render::DrawList& dl,
+                                        const position_t& camera,
+                                        proportion_t door_open,
+                                        const direction_t& wind,
+                                        seconds_t time,
+                                        const RadarVisualState& radar) const {
     using namespace trailhead_render_parts;
     render::DrawState solid;
     solid.cull = false;
@@ -5046,8 +5047,9 @@ namespace moppe::game {
 
         const meters_t deck_y = programming_house_roof_deck_y;
         const meters_t rz = programming_house_radar_z;
-        const scale_factor_t spin_mult = std::clamp (
-          radar.spin_multiplier, 0.2f * scale_factor[one], 4.0f * scale_factor[one]);
+        const scale_factor_t spin_mult = std::clamp (radar.spin_multiplier,
+                                                     0.2f * scale_factor[one],
+                                                     4.0f * scale_factor[one]);
 
         dl.push ();
         dl.mult (structure_frame (at, m_plan.vehicle_garage.forward));
@@ -5056,10 +5058,10 @@ namespace moppe::game {
         // radar spinning continuously at +135 deg/s!
         {
           const meters_t hub_y = deck_y + 1.75f * u::m + 0.44f * u::m;
-          const degrees_t spin =
-            (seconds_value (time) * 135.0f * spin_mult.numerical_value_in (one) +
-             22.0f) *
-            u::deg;
+          const degrees_t spin = (seconds_value (time) * 135.0f *
+                                    spin_mult.numerical_value_in (one) +
+                                  22.0f) *
+                                 u::deg;
           dl.push ();
           dl.translate (Vec3 (meters_value (programming_house_radar_x[0]),
                               meters_value (hub_y),
@@ -5222,21 +5224,22 @@ namespace moppe::game {
           constexpr int rings = 5;
           constexpr meters_t dish_r = 2.30f * u::m;
           constexpr meters_t dish_depth = 0.74f * u::m;
-          const auto dish_pt = [&] (meters_t rad, radians_t a) -> displacement_t {
+          const auto dish_pt = [&] (meters_t rad,
+                                    radians_t a) -> displacement_t {
             const scale_factor_t u_s =
               (rad / dish_r).numerical_value_in (one) * scale_factor[one];
             const meters_t z_off = dish_depth * u_s.numerical_value_in (one) *
                                    u_s.numerical_value_in (one);
-            return displacement (rad * libm::cos (a), rad * libm::sin (a), z_off);
+            return displacement (
+              rad * libm::cos (a), rad * libm::sin (a), z_off);
           };
           dl.material (0.16f, 0.34f, 0.20f);
           dl.begin (render::Prim::Quads);
           for (int rg = 0; rg < rings; ++rg) {
             const meters_t r0 =
               dish_r * (static_cast<float> (rg) / static_cast<float> (rings));
-            const meters_t r1 =
-              dish_r *
-              (static_cast<float> (rg + 1) / static_cast<float> (rings));
+            const meters_t r1 = dish_r * (static_cast<float> (rg + 1) /
+                                          static_cast<float> (rings));
             dl.color (aero_white);
             for (int s = 0; s < segs; ++s) {
               const radians_t a0 = tau * (static_cast<float> (s) / segs);
@@ -5264,14 +5267,11 @@ namespace moppe::game {
             const radians_t a1 = tau * (static_cast<float> (s + 1) / segs);
             const displacement_t p0 = dish_pt (dish_r, a0);
             const displacement_t p1 = dish_pt (dish_r, a1);
-            const displacement_t q0 =
-              p0 - displacement (m0, m0, 0.14f * u::m);
-            const displacement_t q1 =
-              p1 - displacement (m0, m0, 0.14f * u::m);
+            const displacement_t q0 = p0 - displacement (m0, m0, 0.14f * u::m);
+            const displacement_t q1 = p1 - displacement (m0, m0, 0.14f * u::m);
             const radians_t am = 0.5f * (a0 + a1);
             emit_normal (
-              dl,
-              unit_direction (Vec3 (libm::cos (am), libm::sin (am), 0.0f)));
+              dl, unit_direction (Vec3 (libm::cos (am), libm::sin (am), 0.0f)));
             dl.vertex (displacement_value (q0));
             dl.vertex (displacement_value (p0));
             dl.vertex (displacement_value (p1));
@@ -5313,12 +5313,12 @@ namespace moppe::game {
                       dark_steel,
                       nasa_orange);
           dl.lit (false);
-          const DisplayColor tip_col_a =
-            radar.locked_world_bearing ? DisplayColor (0.18f, 0.98f, 0.78f)
-                                       : DisplayColor (1.00f, 0.24f, 0.16f);
-          const DisplayColor tip_col_b =
-            radar.locked_world_bearing ? DisplayColor (0.42f, 1.00f, 0.92f)
-                                       : DisplayColor (1.00f, 0.42f, 0.24f);
+          const DisplayColor tip_col_a = radar.locked_world_bearing
+                                           ? DisplayColor (0.18f, 0.98f, 0.78f)
+                                           : DisplayColor (1.00f, 0.24f, 0.16f);
+          const DisplayColor tip_col_b = radar.locked_world_bearing
+                                           ? DisplayColor (0.42f, 1.00f, 0.92f)
+                                           : DisplayColor (1.00f, 0.42f, 0.24f);
           emit_cyl_z (dl,
                       m0,
                       m0,
@@ -5338,10 +5338,10 @@ namespace moppe::game {
         // Lattice Air-Surveillance Mesh Radar counter-rotating at -78 deg/s!
         {
           const meters_t hub_y = deck_y + 1.85f * u::m + 0.44f * u::m;
-          const degrees_t spin =
-            (-seconds_value (time) * 78.0f * spin_mult.numerical_value_in (one) +
-             40.0f) *
-            u::deg;
+          const degrees_t spin = (-seconds_value (time) * 78.0f *
+                                    spin_mult.numerical_value_in (one) +
+                                  40.0f) *
+                                 u::deg;
           dl.push ();
           dl.translate (Vec3 (meters_value (programming_house_radar_x[2]),
                               meters_value (hub_y),
@@ -5380,12 +5380,11 @@ namespace moppe::game {
             const scale_factor_t uy =
               ((ly - lat_yc) / lat_hh).numerical_value_in (one) *
               scale_factor[one];
-            const meters_t lz =
-              (0.52f * ux.numerical_value_in (one) *
-                 ux.numerical_value_in (one) +
-               0.26f * uy.numerical_value_in (one) *
-                 uy.numerical_value_in (one)) *
-              u::m;
+            const meters_t lz = (0.52f * ux.numerical_value_in (one) *
+                                   ux.numerical_value_in (one) +
+                                 0.26f * uy.numerical_value_in (one) *
+                                   uy.numerical_value_in (one)) *
+                                u::m;
             return displacement (lx, ly, lz);
           };
 
@@ -5403,11 +5402,11 @@ namespace moppe::game {
             const meters_t thick = is_end ? 0.065f * u::m : 0.036f * u::m;
             for (int j = 0; j < h_bars - 1; ++j) {
               const meters_t y_a =
-                lat_y0 + (lat_y1 - lat_y0) *
-                           (static_cast<float> (j) / (h_bars - 1));
+                lat_y0 +
+                (lat_y1 - lat_y0) * (static_cast<float> (j) / (h_bars - 1));
               const meters_t y_b =
-                lat_y0 + (lat_y1 - lat_y0) *
-                           (static_cast<float> (j + 1) / (h_bars - 1));
+                lat_y0 +
+                (lat_y1 - lat_y0) * (static_cast<float> (j + 1) / (h_bars - 1));
               emit_beam (dl, lat_pt (lx, y_a), lat_pt (lx, y_b), thick, col);
             }
           }
@@ -5485,12 +5484,13 @@ namespace moppe::game {
     dl.state (render::DrawState ());
   }
 
-  void TrailheadBaseLandscape::draw_glows (render::Renderer& renderer,
-                                           const position_t& camera,
-                                           proportion_t daylight,
-                                           seconds_t time,
-                                           bool alarm_active,
-                                           const RadarVisualState& radar) const {
+  void
+  TrailheadBaseLandscape::draw_glows (render::Renderer& renderer,
+                                      const position_t& camera,
+                                      proportion_t daylight,
+                                      seconds_t time,
+                                      bool alarm_active,
+                                      const RadarVisualState& radar) const {
     using namespace trailhead_render_parts;
     const render::Texture* disc = glow_disc (renderer);
     render::DrawList dl;
@@ -5675,36 +5675,33 @@ namespace moppe::game {
     if (m_plan.vehicle_garage.valid) {
       const position_t at = near_copy (m_plan.vehicle_garage.at, camera);
       if (flat_dist (at, camera) < 750.0f * u::m) {
-        const Mat4 frame =
-          structure_frame (at, m_plan.vehicle_garage.forward);
+        const Mat4 frame = structure_frame (at, m_plan.vehicle_garage.forward);
         const meters_t deck_y = programming_house_roof_deck_y;
         const meters_t rz = programming_house_radar_z;
 
         // Three distinct pulsing beacons atop the 3 rooftop radars!
         const bool locked = radar.locked_world_bearing.has_value ();
-        const std::array<
-          std::tuple<meters_t, meters_t, DisplayColor, radians_t>,
-          3>
-          beacons {
-            std::make_tuple (programming_house_radar_x[0],
-                             deck_y + 3.40f * u::m,
-                             DisplayColor (0.24f, 0.96f, 1.00f),
-                             0.0f * u::rad),
-            std::make_tuple (programming_house_radar_x[1],
-                             deck_y + 6.45f * u::m,
-                             locked ? DisplayColor (0.20f, 1.00f, 0.80f)
-                                    : DisplayColor (1.00f, 0.22f, 0.14f),
-                             2.1f * u::rad),
-            std::make_tuple (programming_house_radar_x[2],
-                             deck_y + 4.82f * u::m,
-                             DisplayColor (1.00f, 0.72f, 0.18f),
-                             4.2f * u::rad),
-          };
+        const std::
+          array<std::tuple<meters_t, meters_t, DisplayColor, radians_t>, 3>
+            beacons {
+              std::make_tuple (programming_house_radar_x[0],
+                               deck_y + 3.40f * u::m,
+                               DisplayColor (0.24f, 0.96f, 1.00f),
+                               0.0f * u::rad),
+              std::make_tuple (programming_house_radar_x[1],
+                               deck_y + 6.45f * u::m,
+                               locked ? DisplayColor (0.20f, 1.00f, 0.80f)
+                                      : DisplayColor (1.00f, 0.22f, 0.14f),
+                               2.1f * u::rad),
+              std::make_tuple (programming_house_radar_x[2],
+                               deck_y + 4.82f * u::m,
+                               DisplayColor (1.00f, 0.72f, 0.18f),
+                               4.2f * u::rad),
+            };
         for (const auto& [bx, by, col, phase] : beacons) {
           const scale_factor_t pulse =
-            (0.55f +
-             0.45f * std::sin (seconds_value (time) * 4.2f +
-                               radians_value (phase))) *
+            (0.55f + 0.45f * std::sin (seconds_value (time) * 4.2f +
+                                       radians_value (phase))) *
             scale_factor[one];
           const position_t p = position (frame.transform_point (
             Vec3 (meters_value (bx), meters_value (by), meters_value (rz))));

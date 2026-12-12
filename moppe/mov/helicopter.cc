@@ -233,12 +233,11 @@ namespace moppe::mov {
     void build (const State& s) {
       destroy ();
       b3WorldDef def = b3DefaultWorldDef ();
-      def.gravity = {
-        0.0f,
-        -standard_gravity.numerical_value_in (u::m / pow<2> (u::s)) *
-          gravity_scale.numerical_value_in (one),
-        0.0f
-      };
+      def.gravity = { 0.0f,
+                      -standard_gravity.numerical_value_in (u::m /
+                                                            pow<2> (u::s)) *
+                        gravity_scale.numerical_value_in (one),
+                      0.0f };
       def.enableSleep = false;
       def.workerCount = 1;
       world = b3CreateWorld (&def);
@@ -382,11 +381,10 @@ namespace moppe::mov {
       velocity_value (across)[1] = 0.0f;
       const speed_t speed = magnitude_of (across);
 
-      const bool sitting = height < 1.25f * u::m && lift <= nudge &&
-                           abs (drive) < nudge && abs (turn) < nudge &&
-                           burn < 0.05f * proportion[one] &&
-                           (chute < 0.05f * proportion[one] ||
-                            speed < 1.2f * u::m / u::s);
+      const bool sitting =
+        height < 1.25f * u::m && lift <= nudge && abs (drive) < nudge &&
+        abs (turn) < nudge && burn < 0.05f * proportion[one] &&
+        (chute < 0.05f * proportion[one] || speed < 1.2f * u::m / u::s);
       const newtons_t weight =
         sr::mass * standard_gravity * gravity_scale.numerical_value_in (one);
       force_t thrust_force = force (Vec3 ());
@@ -413,14 +411,16 @@ namespace moppe::mov {
           const speed_t sink =
             lift < -nudge ? base_sink - 2.0f * u::m / u::s : base_sink;
           const metres_per_second_squared_t rise = std::clamp (
-            metres_per_second_squared_t (
-              (2.8f / u::s) * (sink - climbing) * c_w.numerical_value_in (one)),
+            metres_per_second_squared_t ((2.8f / u::s) * (sink - climbing) *
+                                         c_w.numerical_value_in (one)),
             -14.0f * u::m / pow<2> (u::s),
             24.0f * u::m / pow<2> (u::s));
           const speed_t drift_target =
             drive > let_go
-              ? speed_t (quantity_cast<isq::speed> (drive * (14.0f * u::m / u::s)))
-              : speed_t (quantity_cast<isq::speed> (drive * (6.0f * u::m / u::s)));
+              ? speed_t (
+                  quantity_cast<isq::speed> (drive * (14.0f * u::m / u::s)))
+              : speed_t (
+                  quantity_cast<isq::speed> (drive * (6.0f * u::m / u::s)));
           acceleration_t push = quantity_cast<isq::acceleration> (
             (quantity_cast<isq::velocity> (ahead * drift_target) - across) *
             (1.15f * c_w.numerical_value_in (one) / u::s));
@@ -428,9 +428,9 @@ namespace moppe::mov {
             18.0f * u::m / pow<2> (u::s);
           if (magnitude_of (push) > max_push)
             push = quantity_cast<isq::acceleration> (way_of (push) * max_push);
-          thrust_force = force (
-            force_value (quantity_cast<isq::force> (push * sr::mass)) +
-            Vec3 (0.0f, newtons_value (weight + sr::mass * rise), 0.0f));
+          thrust_force =
+            force (force_value (quantity_cast<isq::force> (push * sr::mass)) +
+                   Vec3 (0.0f, newtons_value (weight + sr::mass * rise), 0.0f));
         } else {
           // Runway rollout drag chute: strong aerodynamic deceleration back
           // along the velocity vector until the orbiter rolls to a stop.
@@ -460,7 +460,8 @@ namespace moppe::mov {
         const radians_per_second_t yaw_now =
           quantity_cast<isq::angular_velocity> (dot (w, local_up));
         const radians_per_second_t yaw_target =
-          quantity_cast<isq::angular_velocity> (-turn * (0.75f * u::rad / u::s));
+          quantity_cast<isq::angular_velocity> (-turn *
+                                                (0.75f * u::rad / u::s));
         angular =
           angular_acceleration_t (quantity_cast<isq::angular_acceleration> (
             (cross (up, wanted_up) + 0.65f * cross (fwd, wanted_fwd)) *
@@ -717,9 +718,8 @@ namespace moppe::mov {
       // Sitting on its skids with nothing asked of it, it stays sat.
       const bool sitting = kept.grounded && lift <= nudge &&
                            abs (drive) < nudge && abs (turn) < nudge;
-      const newtons_t weight =
-        heli_rig::mass * standard_gravity *
-        gravity_scale.numerical_value_in (one);
+      const newtons_t weight = heli_rig::mass * standard_gravity *
+                               gravity_scale.numerical_value_in (one);
       force_t thrust_force = force (Vec3 ());
       angular_acceleration_t angular =
         Vec3 () * isq::angular_acceleration[u::rad / pow<2> (u::s)];
@@ -909,7 +909,9 @@ namespace moppe::mov {
     Impl& m = *m_impl;
     const b3Quat q = level_rotation (direction_value (heading));
     State s = m.kept;
-    s.body = { position_value (at), array_of (q), velocity_value (vel), Vec3 () };
+    s.body = {
+      position_value (at), array_of (q), velocity_value (vel), Vec3 ()
+    };
     m.patch.origin_for (s.body.position, s.ground_column, s.ground_row);
     s.rotor = 1.0f * proportion[one];
     s.parked = false;
@@ -931,9 +933,8 @@ namespace moppe::mov {
 
   void Helicopter::set_gravity_scale (scale_factor_t scale) {
     Impl& m = *m_impl;
-    m.gravity_scale =
-      std::clamp (scale.numerical_value_in (one), 0.05f, 4.0f) *
-      scale_factor[one];
+    m.gravity_scale = std::clamp (scale.numerical_value_in (one), 0.05f, 4.0f) *
+                      scale_factor[one];
     if (B3_IS_NON_NULL (m.world)) {
       b3World_SetGravity (
         m.world,

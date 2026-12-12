@@ -82,25 +82,25 @@ namespace moppe::game {
 
     if (player.walker && player.place_rest.kind != PlaceRest::Kind::none &&
         player.place_rest_load > 0.5f * proportion[one]) {
-      figure::draw (dl,
-                    pose_place_rest (player.place_rest,
-                                     player.gaze_yaw,
-                                     player.gaze_pitch,
-                                     time),
-                    player.outfit);
+      figure::draw (
+        dl,
+        pose_place_rest (
+          player.place_rest, player.gaze_yaw, player.gaze_pitch, time),
+        player.outfit);
       const auto& f = direction_value (player.place_rest.forward);
       const direction_t right = unit_direction (Vec3 (-f[2], 0.0f, f[0]));
       const position_t beside =
         player.place_rest.seat +
         quantity_cast<isq::position_vector> (
-          along (right, 0.72f * u::m) + along (player.place_rest.forward, 0.22f * u::m));
+          along (right, 0.72f * u::m) +
+          along (player.place_rest.forward, 0.22f * u::m));
       const position_t floor =
         player.place_rest.kind == PlaceRest::Kind::shelter
           ? beside
-          : at_height (
-              plan (beside),
-              terrain::surface_elevation_value (ground.elevation (plan (beside))) *
-                u::m);
+          : at_height (plan (beside),
+                       terrain::surface_elevation_value (
+                         ground.elevation (plan (beside))) *
+                         u::m);
       render_basket_set_down (
         dl, floor, player.place_rest.forward, player.basket);
     } else if (player.walker && player.lying_down && player.hung) {

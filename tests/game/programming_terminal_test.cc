@@ -124,28 +124,25 @@ MOPPE_TEST (programming_house_station_detection) {
 
   // Front panoramic coding desk (x = -2.85, z = +3.48) -> coding workstation.
   const auto coding = programming_house_station_at (
-    base,
-    position (Vec3 (100.0f - 2.85f, meters_value (fy), 50.0f + 3.00f)));
+    base, position (Vec3 (100.0f - 2.85f, meters_value (fy), 50.0f + 3.00f)));
   MOPPE_CHECK (coding.has_value ());
   MOPPE_CHECK (*coding == ComputerStationKind::coding);
 
   // Back Mission Control radar row (x = -1.85, z = -3.05) -> radar console.
   const auto radar = programming_house_station_at (
-    base,
-    position (Vec3 (100.0f - 1.85f, meters_value (fy), 50.0f - 2.50f)));
+    base, position (Vec3 (100.0f - 1.85f, meters_value (fy), 50.0f - 2.50f)));
   MOPPE_CHECK (radar.has_value ());
   MOPPE_CHECK (*radar == ComputerStationKind::radar);
 
   // Rooftop beside center radar tower -> radar console.
   const auto roof = programming_house_station_at (
-    base,
-    position (Vec3 (100.0f, meters_value (ry), 50.0f + 1.0f)));
+    base, position (Vec3 (100.0f, meters_value (ry), 50.0f + 1.0f)));
   MOPPE_CHECK (roof.has_value ());
   MOPPE_CHECK (*roof == ComputerStationKind::radar);
 
   // Ground floor inside garage bays -> none.
-  const auto ground = programming_house_station_at (
-    base, position (Vec3 (100.0f, 20.1f, 50.0f)));
+  const auto ground =
+    programming_house_station_at (base, position (Vec3 (100.0f, 20.1f, 50.0f)));
   MOPPE_CHECK (!ground.has_value ());
 }
 
@@ -164,9 +161,9 @@ MOPPE_TEST (radar_lock_dish_aim_and_discovery_on_arrival) {
   MOPPE_CHECK (term.track ().name == "UFO");
   MOPPE_CHECK (term.dish_command ().locked_world_bearing.has_value ());
   MOPPE_CHECK (
-    std::abs (term.dish_command ().locked_world_bearing->numerical_value_in (
-                u::deg) -
-              53.13f) < 0.6f);
+    std::abs (
+      term.dish_command ().locked_world_bearing->numerical_value_in (u::deg) -
+      53.13f) < 0.6f);
 
   // Close terminal and travel to the UFO -> discovery logged!
   term.close ();
@@ -196,9 +193,8 @@ MOPPE_TEST (computer_shell_commands_and_controls) {
 
   const TerminalAction time_act = term.execute_shell_command ("time 22.5", ctx);
   MOPPE_CHECK (time_act.set_clock_hour.has_value ());
-  MOPPE_CHECK (
-    std::abs (time_act.set_clock_hour->numerical_value_in (u::h) - 22.5f) <
-    1e-3f);
+  MOPPE_CHECK (std::abs (time_act.set_clock_hour->numerical_value_in (u::h) -
+                         22.5f) < 1e-3f);
 
   const TerminalAction weather_act =
     term.execute_shell_command ("weather storm", ctx);

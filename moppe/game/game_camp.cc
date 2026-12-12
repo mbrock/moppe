@@ -150,9 +150,9 @@ namespace moppe {
         return ctx;
       const GameLogicState& st = logic ();
       const plan_extent_t period = m_places.layout.period;
-      const position_t origin =
-        m_places.base.vehicle_garage.valid ? m_places.base.vehicle_garage.at
-                                           : m_home_base_position;
+      const position_t origin = m_places.base.vehicle_garage.valid
+                                  ? m_places.base.vehicle_garage.at
+                                  : m_home_base_position;
       ctx.radar_origin = origin;
       ctx.player_position = session ().subject_position ();
       ctx.period = period;
@@ -164,14 +164,14 @@ namespace moppe {
         proportion[one];
       ctx.cloudiness =
         st.m_cloudiness.numerical_value_in (one) * proportion[one];
-      ctx.garage_door_open =
-        st.m_garage_door_open > 0.5f * proportion[one];
+      ctx.garage_door_open = st.m_garage_door_open > 0.5f * proportion[one];
       ctx.fire_alarm = m_manual_fire_alarm || m_rescue_cutscene.active ();
       const std::vector<WildfireCluster> fires =
         m_wildfire.active_clusters (period);
       ctx.active_wildfires = static_cast<int> (m_wildfire.active_count ());
       ctx.active_fire_clusters = static_cast<int> (fires.size ());
-      ctx.animal_count = static_cast<int> (session ().animals ().animals ().size ());
+      ctx.animal_count =
+        static_cast<int> (session ().animals ().animals ().size ());
       ctx.mushroom_count = static_cast<int> (m_mushrooms.mushroom_count ());
       ctx.world_seed = static_cast<std::uint32_t> (recipe ().seed ().value);
       ctx.in_vehicle = st.m_doing != Doing::on_foot ();
@@ -213,7 +213,8 @@ namespace moppe {
           x_of (period) > 1.0f * u::m && z_of (period) > 1.0f * u::m
             ? terrain::torus_offset (plan (origin), plan (pos), period)
             : plan (pos) - plan (origin);
-        // Skip everyday vehicles parked right underneath inside the garage bays.
+        // Skip everyday vehicles parked right underneath inside the garage
+        // bays.
         if (length (off) < 24.0f * u::m)
           continue;
         const MachineKind& mk = machine_kind (m);
@@ -278,7 +279,8 @@ namespace moppe {
       }
 
       // 2. Wildlife & livestock herds.
-      const std::span<const Animal> all_animals = session ().animals ().animals ();
+      const std::span<const Animal> all_animals =
+        session ().animals ().animals ();
       const std::span<const Herd> herds = session ().animals ().herds ();
       std::vector<int> herd_counts (herds.size (), 0);
       std::vector<position_t> herd_pos (herds.size (), position (Vec3 ()));
@@ -299,9 +301,8 @@ namespace moppe {
           label[0] = static_cast<char> (
             std::toupper (static_cast<unsigned char> (label[0])));
         label += " (" + std::to_string (herd_counts[h]) + ")";
-        const DisplayColor col =
-          tr.stock ? DisplayColor (0.64f, 0.92f, 0.40f)
-                   : DisplayColor (1.00f, 0.78f, 0.28f);
+        const DisplayColor col = tr.stock ? DisplayColor (0.64f, 0.92f, 0.40f)
+                                          : DisplayColor (1.00f, 0.78f, 0.28f);
         add_contact ("herd:" + std::to_string (h),
                      label,
                      tr.stock ? "Farm grazing livestock"
@@ -376,8 +377,8 @@ namespace moppe {
         if (std::ranges::find (m_place_names, rname) != m_place_names.end ())
           continue;
         const char* desc = rp.kind == PK::Waterfall ? "Waterfall viewing deck"
-                         : rp.kind == PK::Summit    ? "Mountain summit cairn"
-                         : rp.kind == PK::Harbor    ? "Coastal harbor"
+                           : rp.kind == PK::Summit  ? "Mountain summit cairn"
+                           : rp.kind == PK::Harbor  ? "Coastal harbor"
                                                     : "Nordic village";
         const meters_t elev =
           terrain::surface_elevation_value (world_ground ().elevation (rp.at)) *
@@ -393,8 +394,8 @@ namespace moppe {
       // 4. Nature & Hazards: Active wildfires + rich edible mushroom patches.
       for (std::size_t i = 0; i < fires.size (); ++i) {
         add_contact ("fire:" + std::to_string (i),
-                     "Forest fire (" +
-                       std::to_string (fires[i].burning_trees) + " trees)",
+                     "Forest fire (" + std::to_string (fires[i].burning_trees) +
+                       " trees)",
                      "Thermal wildfire signature — dispatch fire truck/heli!",
                      RadarCategory::nature,
                      fires[i].center,
@@ -493,22 +494,21 @@ namespace moppe {
       }
       if (action.set_garage_door) {
         m_manual_garage_door = *action.set_garage_door;
-        logic ().m_garage_door_open =
-          *action.set_garage_door ? 1.0f * proportion[one]
-                                  : 0.0f * proportion[one];
+        logic ().m_garage_door_open = *action.set_garage_door
+                                        ? 1.0f * proportion[one]
+                                        : 0.0f * proportion[one];
       }
       if (action.set_fire_alarm)
         m_manual_fire_alarm = *action.set_fire_alarm;
       if (action.trigger_wildfire && m_generated_world && m_session) {
-        const position_t origin =
-          m_places.base.vehicle_garage.valid ? m_places.base.vehicle_garage.at
-                                             : m_home_base_position;
-        const direction_t dir =
-          m_places.base.vehicle_garage.valid
-            ? m_places.base.vehicle_garage.forward
-            : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
-        const position_t target =
-          origin + quantity_cast<isq::position_vector> (along (dir, 260.0f * u::m));
+        const position_t origin = m_places.base.vehicle_garage.valid
+                                    ? m_places.base.vehicle_garage.at
+                                    : m_home_base_position;
+        const direction_t dir = m_places.base.vehicle_garage.valid
+                                  ? m_places.base.vehicle_garage.forward
+                                  : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+        const position_t target = origin + quantity_cast<isq::position_vector> (
+                                             along (dir, 260.0f * u::m));
         m_wildfire.ignite_near (
           world_ground (), m_trunk_field, target, 180.0f * u::m, 5u);
       }
@@ -517,12 +517,11 @@ namespace moppe {
         if (m_places.base.vehicle_garage.valid) {
           const VehicleGaragePlan& vg = m_places.base.vehicle_garage;
           spot = vg.at +
-                 quantity_cast<isq::position_vector> (along (
-                   vg.forward, vehicle_garage_half_depth + 4.5f * u::m));
-          const meters_t gy =
-            terrain::surface_elevation_value (
-              world_ground ().elevation (plan (spot))) *
-            u::m;
+                 quantity_cast<isq::position_vector> (
+                   along (vg.forward, vehicle_garage_half_depth + 4.5f * u::m));
+          const meters_t gy = terrain::surface_elevation_value (
+                                world_ground ().elevation (plan (spot))) *
+                              u::m;
           spot = at_height (plan (spot), gy + 0.35f * u::m);
         }
         session ().bike ().reset (position_value (spot));
@@ -538,8 +537,8 @@ namespace moppe {
       if (action.clear_map_waypoint)
         m_heads_up.map.clear_waypoint ();
       if (m_terminal.open ())
-        platform::set_text_input (
-          m_terminal.active_tab () == ProgrammingTerminal::Tab::shell);
+        platform::set_text_input (m_terminal.active_tab () ==
+                                  ProgrammingTerminal::Tab::shell);
     }
 
     RadarVisualState MoppeGame::radar_visual_state () const {

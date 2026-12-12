@@ -349,9 +349,8 @@ namespace moppe::game {
       std::vector<plan_position_t> nodes;
       const auto node_for = [&] (plan_position_t pt) {
         for (std::size_t i = 0; i < nodes.size (); ++i) {
-          if (bus_parts::reach_of (
-                terrain::torus_offset (nodes[i], pt, ground.period)) <
-              10.0f * u::m)
+          if (bus_parts::reach_of (terrain::torus_offset (
+                nodes[i], pt, ground.period)) < 10.0f * u::m)
             return i;
         }
         nodes.push_back (pt);
@@ -403,7 +402,8 @@ namespace moppe::game {
       for (std::size_t skip = 0; skip < edges.size (); ++skip) {
         const PavedEdge& se = edges[skip];
         if (se.u == se.v) {
-          const meters_t score = se.len + (se.highway ? 6000.0f * u::m : 0.0f * u::m);
+          const meters_t score =
+            se.len + (se.highway ? 6000.0f * u::m : 0.0f * u::m);
           if (score > best_score) {
             best_score = score;
             best_cycle = { { skip, false } };
@@ -431,8 +431,7 @@ namespace moppe::game {
               continue;
             const PavedEdge& e = edges[ei];
             const std::size_t nxt = e.u == cur ? e.v : e.u;
-            const meters_t w =
-              e.len * (e.highway ? 1.0f : 1.35f);
+            const meters_t w = e.len * (e.highway ? 1.0f : 1.35f);
             if (dist[cur] + w < dist[nxt]) {
               dist[nxt] = dist[cur] + w;
               prev_edge[nxt] = ei;
@@ -505,15 +504,14 @@ namespace moppe::game {
             synthetic_loop.heights.push_back (r.heights[rk]);
           }
         }
-        const std::size_t end_idx =
-          synthetic_loop.points.empty () ? 0 : synthetic_loop.points.size () - 1;
+        const std::size_t end_idx = synthetic_loop.points.empty ()
+                                      ? 0
+                                      : synthetic_loop.points.size () - 1;
         for (const terrain::RoadBridge& br : r.bridges) {
-          const std::size_t f =
-            std::min (base_idx + (st.reverse ? (n - 1 - br.last) : br.first),
-                      end_idx);
-          const std::size_t l =
-            std::min (base_idx + (st.reverse ? (n - 1 - br.first) : br.last),
-                      end_idx);
+          const std::size_t f = std::min (
+            base_idx + (st.reverse ? (n - 1 - br.last) : br.first), end_idx);
+          const std::size_t l = std::min (
+            base_idx + (st.reverse ? (n - 1 - br.first) : br.last), end_idx);
           if (l > f)
             synthetic_loop.bridges.push_back (
               { static_cast<std::uint32_t> (f),
@@ -647,7 +645,8 @@ namespace moppe::game {
         wants.push_back ({ along + 30.0f * u::m, 1, name, false });
       }
     }
-    // Named places right beside the bus circuit (Villages, Crossroads, Harbors).
+    // Named places right beside the bus circuit (Villages, Crossroads,
+    // Harbors).
     for (std::size_t p = 0; p < network.places.size () && p < names.size ();
          ++p) {
       if (names[p].empty ())
@@ -755,9 +754,9 @@ namespace moppe::game {
         worst = std::max (worst, abs (height - tread_height));
         if (ground.roads && off > sign_off) {
           const terrain::RoadSample sample = ground.roads->nearest (p);
-          if (sample.found &&
-              abs (sample.across) <
-                sample.half_width + sample.shoulder + 0.35f * u::m)
+          if (sample.found && abs (sample.across) < sample.half_width +
+                                                      sample.shoulder +
+                                                      0.35f * u::m)
             return cannot;
         }
       }

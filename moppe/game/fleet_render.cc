@@ -251,7 +251,8 @@ namespace moppe::game {
     constexpr std::size_t i = static_cast<std::size_t> (Machine::nasa_shuttle);
     const HelicopterPose& pose = fleet.nasa_shuttle;
     if (scene.blob && scene.surface) {
-      const meters_t radius = machine_kind (Machine::nasa_shuttle).shadow_radius;
+      const meters_t radius =
+        machine_kind (Machine::nasa_shuttle).shadow_radius;
       if (radius > 0.0f * u::m)
         scene.blob->draw (scene.dl, *scene.surface, pose.position, radius);
     }

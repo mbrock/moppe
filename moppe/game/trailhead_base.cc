@@ -816,7 +816,8 @@ namespace moppe::game {
       const auto try_runway_mid = [&] (const position_t& mid_raw,
                                        meters_t r_from_spawn,
                                        meters_t route_bonus) {
-        if (!clear_of_places (places, routes, mid_raw, 50.0f * u::m, plan.period))
+        if (!clear_of_places (
+              places, routes, mid_raw, 50.0f * u::m, plan.period))
           return;
         if (!dry_at_point (ground, water_sheet, mid_raw, 1.2f * u::m))
           return;
@@ -830,26 +831,25 @@ namespace moppe::game {
           meters_t cross_sum = m0;
           meters_t dev_sum = m0;
           const auto [plane_h, plane_g] =
-            terrain::SiteEarthworks::fitted_corridor_plane (ground.ground,
-                                                            moppe::plan (mid_raw),
-                                                            plan_dir (dir),
-                                                            rw_hw + 1.5f * u::m,
-                                                            0.5f * rw_len,
-                                                            0.02f * grade[one],
-                                                            min_dry);
+            terrain::SiteEarthworks::fitted_corridor_plane (
+              ground.ground,
+              moppe::plan (mid_raw),
+              plan_dir (dir),
+              rw_hw + 1.5f * u::m,
+              0.5f * rw_len,
+              0.02f * grade[one],
+              min_dry);
           for (int s = 0; s <= 10; ++s) {
             const meters_t z = rw_len * (static_cast<float> (s) / 10.0f);
             const position_t p = ahead (start_raw, dir, z);
-            if (!dry_footprint (ground,
-                                water_sheet,
-                                p,
-                                rw_hw + 14.0f * u::m,
-                                1.6f * u::m) ||
+            if (!dry_footprint (
+                  ground, water_sheet, p, rw_hw + 14.0f * u::m, 1.6f * u::m) ||
                 !clear_of_roads (ground, p, rw_hw + 3.0f * u::m)) {
               ok = false;
               break;
             }
-            const terrain::SurfaceElevation hc = ground.ground (moppe::plan (p));
+            const terrain::SurfaceElevation hc =
+              ground.ground (moppe::plan (p));
             const terrain::SurfaceElevation hl =
               ground.ground (moppe::plan (ahead (p, r_left, rw_hw)));
             const terrain::SurfaceElevation hr =
@@ -1670,18 +1670,21 @@ namespace moppe::game {
         : vg.at;
     const direction_t fwd = level_dir (direction_value (vg.forward));
     const direction_t left = left_of (fwd);
-    const displacement_t rel = quantity_cast<isq::displacement> (feet - near_vg);
+    const displacement_t rel =
+      quantity_cast<isq::displacement> (feet - near_vg);
     const Vec3 rv = displacement_value (rel);
     const meters_t lx = dot (rv, direction_value (left)) * u::m;
     const meters_t ly = rv[1] * u::m;
     const meters_t lz = dot (rv, direction_value (fwd)) * u::m;
 
-    // Rooftop radar deck check (when standing beside any of the 3 radar towers).
+    // Rooftop radar deck check (when standing beside any of the 3 radar
+    // towers).
     if (abs (ly - programming_house_roof_deck_y) <= 1.3f * u::m &&
         abs (lx) <= vehicle_garage_half_width + 0.5f * u::m &&
         abs (lz) <= programming_house_balcony_front_z + 0.5f * u::m) {
       for (const meters_t rx : programming_house_radar_x) {
-        const meters_t d = libm::hypot (lx - rx, lz - programming_house_radar_z);
+        const meters_t d =
+          libm::hypot (lx - rx, lz - programming_house_radar_z);
         if (d <= 3.6f * u::m)
           return ComputerStationKind::radar;
       }

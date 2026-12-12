@@ -337,8 +337,7 @@ MOPPE_TEST (programming_house_above_garage_is_walkable_with_three_radars) {
   };
 
   // Loft floor inside the doorway and front balcony deck both support standing.
-  for (const auto& [lx, lz] :
-       std::array<std::pair<meters_t, meters_t>, 3> {
+  for (const auto& [lx, lz] : std::array<std::pair<meters_t, meters_t>, 3> {
          std::make_pair (8.0f * u::m, 2.0f * u::m),
          std::make_pair (0.0f * u::m, 5.2f * u::m),
          std::make_pair (12.3f * u::m, 5.2f * u::m),
@@ -355,24 +354,22 @@ MOPPE_TEST (programming_house_above_garage_is_walkable_with_three_radars) {
 
   // Flat roof deck above the Programming House is also solid and walkable.
   {
-    const position_t start =
-      local_pt (0.0f * u::m, programming_house_roof_deck_y + 0.55f * u::m,
-                0.0f * u::m);
+    const position_t start = local_pt (
+      0.0f * u::m, programming_house_roof_deck_y + 0.55f * u::m, 0.0f * u::m);
     const auto hit = fx.trunks.cast_down (start, 0.22f * u::m, 1.2f * u::m);
     MOPPE_CHECK (hit.hit);
     if (hit.hit)
-      MOPPE_CHECK (
-        abs (y_of (hit.point) -
-             (y_of (vg.at) + programming_house_roof_deck_y)) < 0.05f * u::m);
+      MOPPE_CHECK (abs (y_of (hit.point) -
+                        (y_of (vg.at) + programming_house_roof_deck_y)) <
+                   0.05f * u::m);
   }
 
   // Exterior staircase climbs monotonically with small walkable step rises!
   meters_t prev_y = y_of (vg.at) + vg.floor_height;
   const meters_t stair_x = vehicle_garage_half_width + 0.85f * u::m;
   for (int s = 0; s < 15; ++s) {
-    const meters_t lz =
-      programming_house_balcony_front_z + 4.20f * u::m -
-      (static_cast<float> (s) + 0.5f) * 0.28f * u::m;
+    const meters_t lz = programming_house_balcony_front_z + 4.20f * u::m -
+                        (static_cast<float> (s) + 0.5f) * 0.28f * u::m;
     const auto hit = fx.trunks.cast_down (
       local_pt (stair_x, programming_house_floor_y + 0.8f * u::m, lz),
       0.10f * u::m,
@@ -384,8 +381,8 @@ MOPPE_TEST (programming_house_above_garage_is_walkable_with_three_radars) {
       prev_y = y_of (hit.point);
     }
   }
-  MOPPE_CHECK (
-    abs (prev_y - (y_of (vg.at) + programming_house_floor_y)) < 0.08f * u::m);
+  MOPPE_CHECK (abs (prev_y - (y_of (vg.at) + programming_house_floor_y)) <
+               0.08f * u::m);
 
   // 3. A walker spawned inside the Programming House remains firmly grounded
   // on the 2nd-story floor (not airborne / falling).
@@ -404,9 +401,9 @@ MOPPE_TEST (programming_house_above_garage_is_walkable_with_three_radars) {
                             (1.0f / 60.0f) * u::s,
                             &fx.trunks);
     MOPPE_CHECK (session.walker ().grounded ());
-    MOPPE_CHECK (
-      abs (y_of (session.walker ().position ()) -
-           (y_of (vg.at) + programming_house_floor_y)) < 0.08f * u::m);
+    MOPPE_CHECK (abs (y_of (session.walker ().position ()) -
+                      (y_of (vg.at) + programming_house_floor_y)) <
+                 0.08f * u::m);
     MOPPE_CHECK (!session.can_deploy_parachute (fx.generated.surface ()));
   }
 

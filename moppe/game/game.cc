@@ -145,8 +145,8 @@ namespace moppe {
       }
       if (m_ready && m_terminal.open ()) {
         const platform::Insets safe_insets = platform::safe_insets ();
-        m_terminal.handle_pointer_move (
-          x - safe_insets.left, y - safe_insets.top);
+        m_terminal.handle_pointer_move (x - safe_insets.left,
+                                        y - safe_insets.top);
         return;
       }
       if (m_ready && !m_pointer_free && !m_heads_up.map.open ())
@@ -396,11 +396,10 @@ namespace moppe {
         dt, m_phone.friend_typing () ? phone_context () : PhoneContext {});
       logic ().m_holding_phone = m_phone.visible ();
 
-      m_terminal.tick (
-        dt,
-        (m_terminal.open () || m_terminal.track ().active)
-          ? terminal_context ()
-          : TerminalContext {});
+      m_terminal.tick (dt,
+                       (m_terminal.open () || m_terminal.track ().active)
+                         ? terminal_context ()
+                         : TerminalContext {});
 
       // Cozy gentle chimney smoke from the little house at the trailhead.
       if (!logic ().m_on_moon && m_places.base.house.valid) {
@@ -485,15 +484,15 @@ namespace moppe {
           .fire_hose = m_fire_hose,
           .heli_bucket = m_heli_bucket,
         };
-        step_vehicle_equipment (
-          session (),
-          input,
-          false,
-          dt,
-          world_ground (),
-          m_lunar_realm.trunks (),
-          equip_systems,
-          demo_env ? std::string_view (demo_env) : std::string_view {});
+        step_vehicle_equipment (session (),
+                                input,
+                                false,
+                                dt,
+                                world_ground (),
+                                m_lunar_realm.trunks (),
+                                equip_systems,
+                                demo_env ? std::string_view (demo_env)
+                                         : std::string_view {});
         check_lunar_transfer (input, dt);
         update_frame_flare ();
         return;
@@ -707,8 +706,8 @@ namespace moppe {
         state.m_equip.nasa_shuttle.throttle = 0.0f * proportion[one];
       } else {
         const position_t arrival = m_lunar_realm.approach_position ();
-        const velocity_t glide = velocity (
-          direction_value (heading) * 26.0f + Vec3 (0.0f, -4.5f, 0.0f));
+        const velocity_t glide = velocity (direction_value (heading) * 26.0f +
+                                           Vec3 (0.0f, -4.5f, 0.0f));
         shuttle.place_in_flight (arrival, heading, glide);
         state.m_equip.nasa_shuttle.gear_down = 0.0f * proportion[one];
         state.m_equip.nasa_shuttle.throttle = 0.45f * proportion[one];
@@ -740,28 +739,30 @@ namespace moppe {
         length2 (position_value (state.m_earth_return_pos)) > 1.0f
           ? plan (state.m_earth_return_pos)
           : plan (m_spawn_position);
-      const meters_t ground =
-        terrain::surface_elevation_value (
-          world_ground ().elevation (earth_plan)) *
-        u::m;
+      const meters_t ground = terrain::surface_elevation_value (
+                                world_ground ().elevation (earth_plan)) *
+                              u::m;
       const position_t reentry = at_height (earth_plan, ground + 950.0f * u::m);
       const direction_t fwd =
         length2 (direction_value (state.m_earth_return_fwd)) > 0.1f
-          ? unit_direction (normalized (Vec3 (
-              direction_value (state.m_earth_return_fwd)[0],
-              0.0f,
-              direction_value (state.m_earth_return_fwd)[2])))
+          ? unit_direction (
+              normalized (Vec3 (direction_value (state.m_earth_return_fwd)[0],
+                                0.0f,
+                                direction_value (state.m_earth_return_fwd)[2])))
           : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
       shuttle.place_in_flight (
-        reentry, fwd, velocity (direction_value (fwd) * 65.0f + Vec3 (0.0f, -12.0f, 0.0f)));
+        reentry,
+        fwd,
+        velocity (direction_value (fwd) * 65.0f + Vec3 (0.0f, -12.0f, 0.0f)));
       session ().set_mode (Doing::driving (Machine::nasa_shuttle));
       state.m_cam_mode = CAM_CHASE;
       state.m_look_yaw = 0.0f * u::rad;
       state.m_look_pitch = 0.0f * inclination[u::rad];
       session ().settle_camera (surface ());
       m_teleport_cut = true;
-      std::cerr << "moppe: lunar: Trans-Earth Injection complete -- re-entering "
-                   "Earth atmosphere!\n";
+      std::cerr
+        << "moppe: lunar: Trans-Earth Injection complete -- re-entering "
+           "Earth atmosphere!\n";
     }
 
     void MoppeGame::check_lunar_transfer (const InputFrame& input,

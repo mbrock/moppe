@@ -665,9 +665,10 @@ namespace moppe::game {
                    lamp_iron);
               const displacement_t bulb_local =
                 foot + along (up, post_h + 0.08f * u::m);
-              const plan_position_t bulb_plan = into_period (
-                centre + plan_displacement (x_of (bulb_local), z_of (bulb_local)),
-                m_period);
+              const plan_position_t bulb_plan =
+                into_period (centre + plan_displacement (x_of (bulb_local),
+                                                         z_of (bulb_local)),
+                             m_period);
               m_lanterns.push_back (at_height (bulb_plan, y_of (bulb_local)));
             }
           }
@@ -702,7 +703,8 @@ namespace moppe::game {
         }
       }
 
-      // ---- Automatic Single-Rail Wooden Footbridges on Trail Stream Crossings ----
+      // ---- Automatic Single-Rail Wooden Footbridges on Trail Stream Crossings
+      // ----
       if (is_foot && stream_water && road.points.size () >= 2) {
         const auto on_bridge = [&] (std::size_t idx) {
           for (const terrain::RoadBridge& br : road.bridges)
@@ -736,9 +738,9 @@ namespace moppe::game {
           meters_t span = 0.0f * u::m;
           for (std::size_t k = run_first + 1; k <= run_last; ++k) {
             const plan_displacement_t d = road.points[k] - road.points[k - 1];
-            span += std::hypot (meters_value (x_of (d)),
-                                meters_value (z_of (d))) *
-                    u::m;
+            span +=
+              std::hypot (meters_value (x_of (d)), meters_value (z_of (d))) *
+              u::m;
           }
           if (span < 3.0f * u::m || span > 95.0f * u::m)
             continue;
@@ -746,12 +748,12 @@ namespace moppe::game {
           const plan_position_t centre = into_period (origin_p, m_period);
           const meters_t bank_a = ground (road.points[run_first]);
           const meters_t bank_b = ground (road.points[run_last]);
-          const meters_t deck_floor =
-            std::max ({ peak_water + 0.68f * u::m, bank_a + 0.14f * u::m,
-                        bank_b + 0.14f * u::m });
+          const meters_t deck_floor = std::max ({ peak_water + 0.68f * u::m,
+                                                  bank_a + 0.14f * u::m,
+                                                  bank_b + 0.14f * u::m });
           const auto deck_y = [&] (meters_t s_walked) {
-            const auto frac =
-              std::clamp ((s_walked / span).numerical_value_in (one), 0.0f, 1.0f);
+            const auto frac = std::clamp (
+              (s_walked / span).numerical_value_in (one), 0.0f, 1.0f);
             const auto arch = 4.0f * frac * (1.0f - frac);
             const meters_t linear =
               bank_a + (bank_b - bank_a) * frac + 0.12f * u::m;
@@ -804,8 +806,7 @@ namespace moppe::game {
                 displacement (Vec3 (meters_value (x_of (o1)),
                                     meters_value (h1),
                                     meters_value (z_of (o1))));
-              const meters_t run3 =
-                length (displacement_value (b - a)) * u::m;
+              const meters_t run3 = length (displacement_value (b - a)) * u::m;
               if (run3 < 0.05f * u::m) {
                 walked += sub_len;
                 continue;
@@ -854,13 +855,11 @@ namespace moppe::game {
                    shade_of (0.84f, 0.14f, jitter (++seed)));
               // Crosswise weathered silver-pine deck planks.
               while (next_plank <= walked + sub_len) {
-                const auto f =
-                  std::clamp (((next_plank - walked) / sub_len)
-                                .numerical_value_in (one),
-                              0.0f,
-                              1.0f);
-                const displacement_t pp =
-                  between (a, b, f * blend_weight[one]);
+                const auto f = std::clamp (
+                  ((next_plank - walked) / sub_len).numerical_value_in (one),
+                  0.0f,
+                  1.0f);
+                const displacement_t pp = between (a, b, f * blend_weight[one]);
                 box (dl,
                      pp,
                      u_sub,
@@ -875,13 +874,11 @@ namespace moppe::game {
               }
               // Handrail posts along +side every 1.8 m.
               while (next_post <= walked + sub_len) {
-                const auto f =
-                  std::clamp (((next_post - walked) / sub_len)
-                                .numerical_value_in (one),
-                              0.0f,
-                              1.0f);
-                const displacement_t pp =
-                  between (a, b, f * blend_weight[one]);
+                const auto f = std::clamp (
+                  ((next_post - walked) / sub_len).numerical_value_in (one),
+                  0.0f,
+                  1.0f);
+                const displacement_t pp = between (a, b, f * blend_weight[one]);
                 box (dl,
                      pp + along (side, fb_hw - 0.05f * u::m) +
                        along (up, 0.44f * u::m),
@@ -897,11 +894,10 @@ namespace moppe::game {
               }
               // Timber trestle post pairs grounded deep into the streambed.
               while (next_pier <= walked + sub_len) {
-                const auto f =
-                  std::clamp (((next_pier - walked) / sub_len)
-                                .numerical_value_in (one),
-                              0.0f,
-                              1.0f);
+                const auto f = std::clamp (
+                  ((next_pier - walked) / sub_len).numerical_value_in (one),
+                  0.0f,
+                  1.0f);
                 const plan_position_t pier_p = p0 + (p1 - p0) * f;
                 const meters_t bed = lowest (pier_p) - 1.1f * u::m;
                 const meters_t top_y = deck_y (next_pier) - 0.14f * u::m;
@@ -910,12 +906,12 @@ namespace moppe::game {
                   between (a, b, f * blend_weight[one]);
                 for (const auto sg : { -1.0f, 1.0f })
                   box (dl,
-                       displacement (Vec3 (
-                         meters_value (x_of (base_p)) +
-                           sg * direction_value (side)[0] * 0.42f,
-                         meters_value (top_y - 0.5f * ph),
-                         meters_value (z_of (base_p)) +
-                           sg * direction_value (side)[2] * 0.42f)),
+                       displacement (
+                         Vec3 (meters_value (x_of (base_p)) +
+                                 sg * direction_value (side)[0] * 0.42f,
+                               meters_value (top_y - 0.5f * ph),
+                               meters_value (z_of (base_p)) +
+                                 sg * direction_value (side)[2] * 0.42f)),
                        dir,
                        side,
                        up,
@@ -1318,7 +1314,8 @@ namespace moppe::game {
           const meters_t inv_y =
             terrain::surface_elevation_value (c.invert) * u::m;
           // Only build masonry culvert headwalls where genuine embankment fill
-          // sits above the pipe invert so no headwall ever rises above the road.
+          // sits above the pipe invert so no headwall ever rises above the
+          // road.
           const meters_t cover = road_y - inv_y;
           if (cover < 0.85f * u::m)
             continue;
@@ -1401,7 +1398,8 @@ namespace moppe::game {
                    stone,
                    shade_of (0.82f, 0.16f, jitter (++seed)));
             }
-            // Overhanging weathered granite coping slab along the headwall crest.
+            // Overhanging weathered granite coping slab along the headwall
+            // crest.
             box (dl,
                  along (side, fs * (wall_mid_off + 0.04f * u::m)) +
                    along (up, wall_top + 0.055f * u::m),
@@ -1442,7 +1440,8 @@ namespace moppe::game {
                    stone,
                    0.92f * scale_factor[one]);
             }
-            // Cylindrical 10-sided concrete culvert pipe collar + recessed bore.
+            // Cylindrical 10-sided concrete culvert pipe collar + recessed
+            // bore.
             constexpr int sides = 10;
             const displacement_t c_back =
               along (side, fs * (toe_off - 0.08f * u::m)) +
@@ -1470,16 +1469,28 @@ namespace moppe::game {
                 along (dir, ca0 * bore_r) + along (up, sa0 * bore_r);
               const displacement_t b1 =
                 along (dir, ca1 * bore_r) + along (up, sa1 * bore_r);
-              const direction_t rn = unit_direction (normalized (
-                direction_value (dir) * (0.5f * (ca0 + ca1)) +
-                direction_value (up) * (0.5f * (sa0 + sa1))));
+              const direction_t rn = unit_direction (
+                normalized (direction_value (dir) * (0.5f * (ca0 + ca1)) +
+                            direction_value (up) * (0.5f * (sa0 + sa1))));
               dl.color (scale_display (concrete, 0.90f * scale_factor[one]));
               if (sgn > 0) {
-                quad (dl, c_back + r0, c_front + r0, c_front + r1, c_back + r1, rn);
-                quad (dl, c_front + r0, c_front + b0, c_front + b1, c_front + r1, out_n);
+                quad (
+                  dl, c_back + r0, c_front + r0, c_front + r1, c_back + r1, rn);
+                quad (dl,
+                      c_front + r0,
+                      c_front + b0,
+                      c_front + b1,
+                      c_front + r1,
+                      out_n);
               } else {
-                quad (dl, c_back + r1, c_front + r1, c_front + r0, c_back + r0, rn);
-                quad (dl, c_front + r1, c_front + b1, c_front + b0, c_front + r0, out_n);
+                quad (
+                  dl, c_back + r1, c_front + r1, c_front + r0, c_back + r0, rn);
+                quad (dl,
+                      c_front + r1,
+                      c_front + b1,
+                      c_front + b0,
+                      c_front + r0,
+                      out_n);
               }
               dl.color (culvert_bore);
               dl.normal (out_n);
@@ -1791,9 +1802,8 @@ namespace moppe::game {
         continue;
       const radians_t phase = static_cast<float> (i) * 1.41f * u::rad;
       const scale_factor_t flicker =
-        (1.0f +
-         0.025f *
-           std::sin (seconds_value (time) * 6.2f + radians_value (phase))) *
+        (1.0f + 0.025f * std::sin (seconds_value (time) * 6.2f +
+                                   radians_value (phase))) *
         scale_factor[one];
       const auto fl = flicker.numerical_value_in (one);
       const position_t lit_pos =
@@ -1801,20 +1811,20 @@ namespace moppe::game {
           ? near + quantity_cast<isq::position_vector> (
                      along (direction_of (delta), 0.14f * u::m))
           : near;
-      mesh_primitives::emit_halo (
-        dl,
-        camera,
-        lit_pos,
-        (0.15f + 0.05f * dusk_n) * u::m,
-        DisplayColor (1.0f, 0.94f, 0.72f),
-        std::clamp (0.86f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
-      mesh_primitives::emit_halo (
-        dl,
-        camera,
-        lit_pos,
-        (0.36f + 0.18f * dusk_n) * u::m,
-        DisplayColor (1.0f, 0.74f, 0.34f),
-        std::clamp (0.19f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
+      mesh_primitives::emit_halo (dl,
+                                  camera,
+                                  lit_pos,
+                                  (0.15f + 0.05f * dusk_n) * u::m,
+                                  DisplayColor (1.0f, 0.94f, 0.72f),
+                                  std::clamp (0.86f * dusk_n * fl, 0.0f, 1.0f) *
+                                    proportion[one]);
+      mesh_primitives::emit_halo (dl,
+                                  camera,
+                                  lit_pos,
+                                  (0.36f + 0.18f * dusk_n) * u::m,
+                                  DisplayColor (1.0f, 0.74f, 0.34f),
+                                  std::clamp (0.19f * dusk_n * fl, 0.0f, 1.0f) *
+                                    proportion[one]);
       mesh_primitives::emit_halo (
         dl,
         camera,

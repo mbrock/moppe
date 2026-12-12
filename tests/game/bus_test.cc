@@ -485,8 +485,10 @@ MOPPE_TEST (bus_line_stitches_route_graph_highway_cycle_and_shelter_lanterns) {
   net.roads.push_back (make_edge (p1, p2));
   net.roads.push_back (make_edge (p2, p3));
   net.roads.push_back (make_edge (p3, p0));
-  net.places.push_back ({ .kind = terrain::RoadPlace::Kind::Trailhead, .at = p0 });
-  net.places.push_back ({ .kind = terrain::RoadPlace::Kind::Landing, .at = p2 });
+  net.places.push_back (
+    { .kind = terrain::RoadPlace::Kind::Trailhead, .at = p0 });
+  net.places.push_back (
+    { .kind = terrain::RoadPlace::Kind::Landing, .at = p2 });
   const std::vector<std::string> names { "Eksund", "Tallhagen" };
   const PlaceGround ground {
     .ground =

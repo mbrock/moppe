@@ -93,10 +93,9 @@ namespace moppe::game {
         const points_t fy = 0.5f * (height - fh);
         l.frame = { fx, fy, fw, fh };
         const points_t bezel = 10.0f * u::pt;
-        l.screen = { fx + bezel,
-                     fy + bezel,
-                     fw - 2.0f * bezel,
-                     fh - 2.0f * bezel };
+        l.screen = {
+          fx + bezel, fy + bezel, fw - 2.0f * bezel, fh - 2.0f * bezel
+        };
         l.top_bar = { l.screen.x, l.screen.y, l.screen.w, 42.0f * u::pt };
 
         const points_t close_w = 72.0f * u::pt;
@@ -178,10 +177,12 @@ namespace moppe::game {
           std::max (80.0f * u::pt, l.body.y + l.body.h - list_y);
         l.list_box = { right_x, list_y, right_w, list_h };
         l.list_row_h = 28.0f * u::pt;
-        const points_t rows_avail = std::max (0.0f * u::pt, list_h - 30.0f * u::pt);
-        l.visible_rows = std::max (
-          1, static_cast<int> (points_value (rows_avail) /
-                               points_value (l.list_row_h)));
+        const points_t rows_avail =
+          std::max (0.0f * u::pt, list_h - 30.0f * u::pt);
+        l.visible_rows =
+          std::max (1,
+                    static_cast<int> (points_value (rows_avail) /
+                                      points_value (l.list_row_h)));
 
         // --- Control tab layout (2x2 cards) ---
         const points_t cgap = 12.0f * u::pt;
@@ -190,35 +191,35 @@ namespace moppe::game {
         l.ctrl_cards[0] = { l.body.x, l.body.y, cw, ch };
         l.ctrl_cards[1] = { l.body.x + cw + cgap, l.body.y, cw, ch };
         l.ctrl_cards[2] = { l.body.x, l.body.y + ch + cgap, cw, ch };
-        l.ctrl_cards[3] = { l.body.x + cw + cgap, l.body.y + ch + cgap, cw, ch };
-
-        const auto grid_btns = [] (const Rect& card,
-                                   int cols,
-                                   int count,
-                                   auto& out) {
-          const points_t px = card.x + 12.0f * u::pt;
-          const points_t py = card.y + 42.0f * u::pt;
-          const points_t gx = 8.0f * u::pt;
-          const points_t gy = 8.0f * u::pt;
-          const int rows = (count + cols - 1) / cols;
-          const points_t bw =
-            (card.w - 24.0f * u::pt - static_cast<float> (cols - 1) * gx) /
-            static_cast<float> (cols);
-          const points_t bh = std::min (
-            34.0f * u::pt,
-            (card.h - 56.0f * u::pt - static_cast<float> (rows - 1) * gy) /
-              static_cast<float> (rows));
-          for (int i = 0; i < count; ++i) {
-            const int r = i / cols;
-            const int c = i % cols;
-            out[static_cast<std::size_t> (i)] = {
-              px + static_cast<float> (c) * (bw + gx),
-              py + static_cast<float> (r) * (bh + gy),
-              bw,
-              bh
-            };
-          }
+        l.ctrl_cards[3] = {
+          l.body.x + cw + cgap, l.body.y + ch + cgap, cw, ch
         };
+
+        const auto grid_btns =
+          [] (const Rect& card, int cols, int count, auto& out) {
+            const points_t px = card.x + 12.0f * u::pt;
+            const points_t py = card.y + 42.0f * u::pt;
+            const points_t gx = 8.0f * u::pt;
+            const points_t gy = 8.0f * u::pt;
+            const int rows = (count + cols - 1) / cols;
+            const points_t bw =
+              (card.w - 24.0f * u::pt - static_cast<float> (cols - 1) * gx) /
+              static_cast<float> (cols);
+            const points_t bh = std::min (
+              34.0f * u::pt,
+              (card.h - 56.0f * u::pt - static_cast<float> (rows - 1) * gy) /
+                static_cast<float> (rows));
+            for (int i = 0; i < count; ++i) {
+              const int r = i / cols;
+              const int c = i % cols;
+              out[static_cast<std::size_t> (i)] = {
+                px + static_cast<float> (c) * (bw + gx),
+                py + static_cast<float> (r) * (bh + gy),
+                bw,
+                bh
+              };
+            }
+          };
         grid_btns (l.ctrl_cards[0], 2, 6, l.time_btns);
         grid_btns (l.ctrl_cards[1], 2, 7, l.weather_btns);
         grid_btns (l.ctrl_cards[2], 2, 4, l.dish_btns);
@@ -227,10 +228,9 @@ namespace moppe::game {
         // --- Shell tab layout ---
         const points_t prompt_h = 34.0f * u::pt;
         const points_t chip_h = 26.0f * u::pt;
-        l.shell_prompt = { l.body.x,
-                           l.body.y + l.body.h - prompt_h,
-                           l.body.w,
-                           prompt_h };
+        l.shell_prompt = {
+          l.body.x, l.body.y + l.body.h - prompt_h, l.body.w, prompt_h
+        };
         const points_t chip_y = l.shell_prompt.y - chip_h - 8.0f * u::pt;
         const points_t chip_gap = 6.0f * u::pt;
         const points_t chip_w = (l.body.w - 5.0f * chip_gap) / 6.0f;
@@ -244,7 +244,8 @@ namespace moppe::game {
         l.shell_log = { l.body.x,
                         l.body.y,
                         l.body.w,
-                        std::max (80.0f * u::pt, chip_y - l.body.y - 8.0f * u::pt) };
+                        std::max (80.0f * u::pt,
+                                  chip_y - l.body.y - 8.0f * u::pt) };
 
         // --- Snake tab layout ---
         const points_t hdr_h = 44.0f * u::pt;
@@ -445,8 +446,11 @@ namespace moppe::game {
           active ? btn_active : (hovered ? btn_hover : btn_bg);
         fill_rounded_rect (dl, r, 5.0f * u::pt, bg, 0.96f * opacity[one]);
         if (active || hovered)
-          stroke_rect (
-            dl, r, accent, (active ? 0.95f : 0.65f) * opacity[one], 1.2f * u::pt);
+          stroke_rect (dl,
+                       r,
+                       accent,
+                       (active ? 0.95f : 0.65f) * opacity[one],
+                       1.2f * u::pt);
         else
           stroke_rect (dl, r, bezel_rim, 0.35f * opacity[one], 1.0f * u::pt);
         if (font) {
@@ -476,11 +480,11 @@ namespace moppe::game {
 
       std::string format_bearing (degrees_t bearing) {
         char buf[32];
-        const int deg =
-          ((static_cast<int> (std::lround (bearing.numerical_value_in (u::deg))) %
-            360) +
-           360) %
-          360;
+        const int deg = ((static_cast<int> (
+                            std::lround (bearing.numerical_value_in (u::deg))) %
+                          360) +
+                         360) %
+                        360;
         std::snprintf (buf,
                        sizeof (buf),
                        "%s %03d°",
@@ -530,7 +534,8 @@ namespace moppe::game {
 
       std::string trim (std::string_view s) {
         std::size_t a = 0;
-        while (a < s.size () && std::isspace (static_cast<unsigned char> (s[a])))
+        while (a < s.size () &&
+               std::isspace (static_cast<unsigned char> (s[a])))
           ++a;
         std::size_t b = s.size ();
         while (b > a && std::isspace (static_cast<unsigned char> (s[b - 1])))
@@ -547,27 +552,27 @@ namespace moppe::game {
       // Positive angular lag (0..360 deg) of `bearing` behind `sweep_deg`.
       degrees_t sweep_lag (degrees_t sweep_deg, degrees_t bearing) {
         degrees_t diff =
-          std::fmod ((sweep_deg - bearing).numerical_value_in (u::deg), 360.0f) *
+          std::fmod ((sweep_deg - bearing).numerical_value_in (u::deg),
+                     360.0f) *
           u::deg;
         if (diff < 0.0f * u::deg)
           diff += circle_deg;
         return diff;
       }
 
-      std::pair<points_t, points_t>
-      blip_screen_pos (const RadarContact& c,
-                       const TerminalLayout& l,
-                       meters_t max_range) {
+      std::pair<points_t, points_t> blip_screen_pos (const RadarContact& c,
+                                                     const TerminalLayout& l,
+                                                     meters_t max_range) {
         const meters_t clamped_range = std::max (1.0f * u::m, max_range);
-        const scale_factor_t nx =
-          (x_of (c.offset_from_radar) / clamped_range).numerical_value_in (one) *
-          scale_factor[one];
-        const scale_factor_t ny =
-          (z_of (c.offset_from_radar) / clamped_range).numerical_value_in (one) *
-          scale_factor[one];
-        const scale_factor_t r =
-          std::hypot (nx.numerical_value_in (one), ny.numerical_value_in (one)) *
-          scale_factor[one];
+        const scale_factor_t nx = (x_of (c.offset_from_radar) / clamped_range)
+                                    .numerical_value_in (one) *
+                                  scale_factor[one];
+        const scale_factor_t ny = (z_of (c.offset_from_radar) / clamped_range)
+                                    .numerical_value_in (one) *
+                                  scale_factor[one];
+        const scale_factor_t r = std::hypot (nx.numerical_value_in (one),
+                                             ny.numerical_value_in (one)) *
+                                 scale_factor[one];
         const scale_factor_t scale =
           r > 0.94f * scale_factor[one]
             ? (0.94f / r.numerical_value_in (one)) * scale_factor[one]
@@ -603,10 +608,9 @@ namespace moppe::game {
     const meters_t dz = z_of (offset);
     if (libm::hypot (dx, dz) < 1e-4f * u::m)
       return 0.0f * u::deg;
-    degrees_t deg =
-      (std::atan2 (meters_value (dx), -meters_value (dz)) *
-       (180.0f / 3.14159265f)) *
-      u::deg;
+    degrees_t deg = (std::atan2 (meters_value (dx), -meters_value (dz)) *
+                     (180.0f / 3.14159265f)) *
+                    u::deg;
     if (deg < 0.0f * u::deg)
       deg += 360.0f * u::deg;
     return deg;
@@ -617,9 +621,9 @@ namespace moppe::game {
       "N", "NE", "E", "SE", "S", "SW", "W", "NW",
     };
     const degrees_t deg =
-      std::fmod (
-        std::fmod (bearing.numerical_value_in (u::deg), 360.0f) + 360.0f,
-        360.0f) *
+      std::fmod (std::fmod (bearing.numerical_value_in (u::deg), 360.0f) +
+                   360.0f,
+                 360.0f) *
       u::deg;
     const int idx =
       static_cast<int> (std::floor (
@@ -751,15 +755,15 @@ namespace moppe::game {
     m_track.found_banner_age += safe_dt;
 
     // Sweep rotates clockwise at 64 deg/s * spin multiplier.
-    const degrees_t step_deg =
-      (64.0f * seconds_value (safe_dt) *
-       m_radar_spin.numerical_value_in (one)) *
-      u::deg;
+    const degrees_t step_deg = (64.0f * seconds_value (safe_dt) *
+                                m_radar_spin.numerical_value_in (one)) *
+                               u::deg;
     m_sweep_deg =
       std::fmod ((m_sweep_deg + step_deg).numerical_value_in (u::deg), 360.0f) *
       u::deg;
 
-    // Live-update tracked radar target position & check if the player reached it!
+    // Live-update tracked radar target position & check if the player reached
+    // it!
     if (m_track.active) {
       for (const RadarContact& c : ctx.contacts) {
         if (c.id == m_track.id) {
@@ -771,8 +775,9 @@ namespace moppe::game {
       }
       const plan_displacement_t to_target =
         x_of (ctx.period) > 1.0f * u::m && z_of (ctx.period) > 1.0f * u::m
-          ? terrain::torus_offset (
-              plan (ctx.player_position), plan (m_track.target_position), ctx.period)
+          ? terrain::torus_offset (plan (ctx.player_position),
+                                   plan (m_track.target_position),
+                                   ctx.period)
           : plan (m_track.target_position) - plan (ctx.player_position);
       const meters_t dist = length (to_target);
       const meters_t arrival_radius =
@@ -788,8 +793,8 @@ namespace moppe::game {
         m_locked_bearing.reset ();
         push_shell (
           std::string (is_new ? "DISCOVERY LOGGED: " : "TARGET REACHED: ") +
-            m_track.last_found_name + " (total: " +
-            std::to_string (m_track.found_count) + ")",
+            m_track.last_found_name +
+            " (total: " + std::to_string (m_track.found_count) + ")",
           radar_green);
       }
     }
@@ -807,9 +812,8 @@ namespace moppe::game {
           "Build succeeded in 2.2s! All systems nominal.",
         };
         if (m_build_stage < static_cast<int> (steps.size ())) {
-          push_shell (
-            steps[static_cast<std::size_t> (m_build_stage)],
-            m_build_stage == 4 ? radar_green : radar_cyan);
+          push_shell (steps[static_cast<std::size_t> (m_build_stage)],
+                      m_build_stage == 4 ? radar_green : radar_cyan);
           ++m_build_stage;
         }
         if (m_build_stage >= static_cast<int> (steps.size ()))
@@ -820,7 +824,8 @@ namespace moppe::game {
     // Playable Snake game step when open on the Snake tab.
     if (m_open && m_tab == Tab::snake && !m_snake_dead && !m_snake_paused) {
       const seconds_t interval =
-        std::max (0.075f, 0.145f - 0.003f * static_cast<float> (m_snake_score)) *
+        std::max (0.075f,
+                  0.145f - 0.003f * static_cast<float> (m_snake_score)) *
         u::s;
       m_snake_accum += safe_dt;
       while (m_snake_accum >= interval && !m_snake_dead) {
@@ -859,15 +864,17 @@ namespace moppe::game {
       push_shell ("Commands:", radar_cyan);
       push_shell ("  status           - live world, weather & radar telemetry",
                   text_muted);
-      push_shell ("  scan [filter]    - sweep radar (e.g. scan ufo, scan moose)",
-                  text_muted);
+      push_shell (
+        "  scan [filter]    - sweep radar (e.g. scan ufo, scan moose)",
+        text_muted);
       push_shell ("  track <name>     - lock rooftop radar & HUD onto target",
                   text_muted);
       push_shell ("  clear-lock       - clear active radar lock", text_muted);
       push_shell ("  time <0..24>     - set sun clock hour (e.g. time 22)",
                   text_muted);
-      push_shell ("  weather <kind>   - auto/clear/fair/overcast/mist/rain/storm",
-                  text_muted);
+      push_shell (
+        "  weather <kind>   - auto/clear/fair/overcast/mist/rain/storm",
+        text_muted);
       push_shell ("  radar-speed <x>  - tune rooftop dish RPM (0.5 .. 4.0)",
                   text_muted);
       push_shell ("  door / alarm     - toggle fire bay door or alarm beacon",
@@ -890,14 +897,14 @@ namespace moppe::game {
                     "  |  Clock: " + format_clock (ctx.clock) +
                     (ctx.clock_frozen ? " [FROZEN]" : ""),
                   radar_cyan);
-      push_shell ("Weather: " +
-                    std::string (ctx.weather_override
-                                   ? sky_kind_name (*ctx.weather_override)
-                                   : "auto") +
-                    "  |  Wildfires: " + std::to_string (ctx.active_fire_clusters) +
-                    " clusters (" + std::to_string (ctx.active_wildfires) +
-                    " trees)",
-                  text_muted);
+      push_shell (
+        "Weather: " +
+          std::string (ctx.weather_override
+                         ? sky_kind_name (*ctx.weather_override)
+                         : "auto") +
+          "  |  Wildfires: " + std::to_string (ctx.active_fire_clusters) +
+          " clusters (" + std::to_string (ctx.active_wildfires) + " trees)",
+        text_muted);
       push_shell ("Radar contacts: " + std::to_string (ctx.contacts.size ()) +
                     "  |  Wildlife: " + std::to_string (ctx.animal_count) +
                     "  |  Mushrooms: " + std::to_string (ctx.mushroom_count),
@@ -922,24 +929,25 @@ namespace moppe::game {
           matches.push_back (&c);
         }
       }
-      std::ranges::sort (matches, [] (const RadarContact* a,
-                                      const RadarContact* b) {
-        return a->distance < b->distance;
-      });
+      std::ranges::sort (matches,
+                         [] (const RadarContact* a, const RadarContact* b) {
+                           return a->distance < b->distance;
+                         });
       if (matches.empty ()) {
         push_shell ("No radar echoes matching '" + arg_rest + "'.",
                     accent_amber);
       } else {
-        push_shell ("Radar pulse complete — " +
-                      std::to_string (matches.size ()) + " echoes" +
-                      (arg_rest.empty () ? "" : " matching '" + arg_rest + "'") +
-                      ":",
-                    radar_cyan);
+        push_shell (
+          "Radar pulse complete — " + std::to_string (matches.size ()) +
+            " echoes" +
+            (arg_rest.empty () ? "" : " matching '" + arg_rest + "'") + ":",
+          radar_cyan);
         const std::size_t shown = std::min<std::size_t> (matches.size (), 6u);
         for (std::size_t i = 0; i < shown; ++i) {
           const RadarContact& c = *matches[i];
           push_shell ("  " + c.name + " — " + format_distance (c.distance) +
-                        " " + format_bearing (c.bearing) + " [" + c.detail + "]",
+                        " " + format_bearing (c.bearing) + " [" + c.detail +
+                        "]",
                       c.color);
         }
       }
@@ -1005,7 +1013,8 @@ namespace moppe::game {
         push_shell ("Weather returned to natural cycle.", radar_green);
       } else if (const std::optional<SkyKind> k = sky_kind_named (arg_low)) {
         act.set_weather_override = *k;
-        push_shell (std::string ("Weather locked to ") + sky_kind_name (*k) + ".",
+        push_shell (std::string ("Weather locked to ") + sky_kind_name (*k) +
+                      ".",
                     radar_green);
       } else {
         push_shell (
@@ -1169,13 +1178,13 @@ namespace moppe::game {
             (m_selected_contact + 1) % static_cast<int> (list.size ());
         }
       } else if (k == Key::Left || k == Key::A) {
-        m_category = static_cast<RadarCategory> (
-          (static_cast<int> (m_category) + 4) % 5);
+        m_category =
+          static_cast<RadarCategory> ((static_cast<int> (m_category) + 4) % 5);
         m_selected_contact = 0;
         m_contact_scroll = 0;
       } else if (k == Key::Right || k == Key::D) {
-        m_category = static_cast<RadarCategory> (
-          (static_cast<int> (m_category) + 1) % 5);
+        m_category =
+          static_cast<RadarCategory> ((static_cast<int> (m_category) + 1) % 5);
         m_selected_contact = 0;
         m_contact_scroll = 0;
       } else if (k == Key::Enter || k == Key::E) {
@@ -1262,14 +1271,14 @@ namespace moppe::game {
       m_contact_scroll += 1;
   }
 
-  TerminalAction ProgrammingTerminal::handle_pointer_button (
-    platform::PointerButton button,
-    bool down,
-    points_t x,
-    points_t y,
-    points_t width,
-    points_t height,
-    const TerminalContext& ctx) {
+  TerminalAction
+  ProgrammingTerminal::handle_pointer_button (platform::PointerButton button,
+                                              bool down,
+                                              points_t x,
+                                              points_t y,
+                                              points_t width,
+                                              points_t height,
+                                              const TerminalContext& ctx) {
     using namespace programming_terminal_parts;
     TerminalAction act;
     m_pointer_x = x;
@@ -1350,13 +1359,13 @@ namespace moppe::game {
       // Click a contact row in the list on the right.
       const points_t list_top = l.list_box.y + 26.0f * u::pt;
       if (l.list_box.contains (x, y) && y >= list_top) {
-        const int row = static_cast<int> (
-          points_value (y - list_top) / points_value (l.list_row_h));
+        const int row = static_cast<int> (points_value (y - list_top) /
+                                          points_value (l.list_row_h));
         const int idx = m_contact_scroll + row;
         if (idx >= 0 && idx < static_cast<int> (list.size ())) {
           if (idx == m_selected_contact)
-            return lock_contact_by_id (
-              list[static_cast<std::size_t> (idx)]->id, ctx);
+            return lock_contact_by_id (list[static_cast<std::size_t> (idx)]->id,
+                                       ctx);
           m_selected_contact = idx;
           return act;
         }
@@ -1536,14 +1545,18 @@ namespace moppe::game {
 
     setup_quads (dl);
     // Subtle dark backdrop so the illuminated computer screen pops crisply.
-    fill_rect (
-      dl, { 0.0f * u::pt, 0.0f * u::pt, width, height }, DisplayColor (0.01f, 0.02f, 0.03f), 0.52f * opacity[one]);
+    fill_rect (dl,
+               { 0.0f * u::pt, 0.0f * u::pt, width, height },
+               DisplayColor (0.01f, 0.02f, 0.03f),
+               0.52f * opacity[one]);
 
     const TerminalLayout l = compute_layout (width, height);
     // Outer monitor bezel & dark glass screen.
-    fill_rounded_rect (dl, l.frame, 12.0f * u::pt, bezel_bg, 0.98f * opacity[one]);
+    fill_rounded_rect (
+      dl, l.frame, 12.0f * u::pt, bezel_bg, 0.98f * opacity[one]);
     stroke_rect (dl, l.frame, bezel_rim, 0.72f * opacity[one], 1.5f * u::pt);
-    fill_rounded_rect (dl, l.screen, 7.0f * u::pt, screen_bg, 0.98f * opacity[one]);
+    fill_rounded_rect (
+      dl, l.screen, 7.0f * u::pt, screen_bg, 0.98f * opacity[one]);
     fill_rect (dl, l.top_bar, panel_bg, 0.96f * opacity[one]);
     dl.color (radar_cyan.red, radar_cyan.green, radar_cyan.blue, 0.45f);
     dl.line (points_value (l.top_bar.x),
@@ -1570,7 +1583,10 @@ namespace moppe::game {
 
     // 4 app tabs + Close button.
     static constexpr std::array<const char*, 4> tab_labels {
-      "1  RADAR", "2  CONTROL", "3  TERMINAL", "4  SNAKE",
+      "1  RADAR",
+      "2  CONTROL",
+      "3  TERMINAL",
+      "4  SNAKE",
     };
     for (int i = 0; i < 4; ++i) {
       const Rect& r = l.tabs[static_cast<std::size_t> (i)];
@@ -1597,13 +1613,20 @@ namespace moppe::game {
     // =========================================================================
     if (m_tab == Tab::radar) {
       const std::vector<const RadarContact*> list = filtered_contacts (ctx);
-      const int sel =
-        list.empty ()
-          ? -1
-          : std::clamp (m_selected_contact, 0, static_cast<int> (list.size ()) - 1);
+      const int sel = list.empty ()
+                        ? -1
+                        : std::clamp (m_selected_contact,
+                                      0,
+                                      static_cast<int> (list.size ()) - 1);
 
       // Circular dark phosphor radar background.
-      fill_circle (dl, l.scope_cx, l.scope_cy, l.scope_r + 6.0f * u::pt, panel_bg, op1, 48);
+      fill_circle (dl,
+                   l.scope_cx,
+                   l.scope_cy,
+                   l.scope_r + 6.0f * u::pt,
+                   panel_bg,
+                   op1,
+                   48);
       fill_circle (dl, l.scope_cx, l.scope_cy, l.scope_r, scope_bg, op1, 48);
 
       // Phosphor trailing sweep wedge (14 fading slices behind sweep arm).
@@ -1619,10 +1642,9 @@ namespace moppe::game {
           m_sweep_deg - wedge_span * f0.numerical_value_in (one));
         const radians_t a1 = compass_to_screen_rad (
           m_sweep_deg - wedge_span * f1.numerical_value_in (one));
-        const opacity_t alpha =
-          (0.24f * (1.0f - f0.numerical_value_in (one)) *
-           (1.0f - f0.numerical_value_in (one))) *
-          opacity[one];
+        const opacity_t alpha = (0.24f * (1.0f - f0.numerical_value_in (one)) *
+                                 (1.0f - f0.numerical_value_in (one))) *
+                                opacity[one];
         dl.color (radar_green.red,
                   radar_green.green,
                   radar_green.blue,
@@ -1747,7 +1769,8 @@ namespace moppe::game {
 
         if (is_locked) {
           // Bearing vector from center + pulsing lock ring!
-          dl.color (radar_green.red, radar_green.green, radar_green.blue, 0.55f);
+          dl.color (
+            radar_green.red, radar_green.green, radar_green.blue, 0.55f);
           dl.line (points_value (l.scope_cx),
                    points_value (l.scope_cy),
                    points_value (bx),
@@ -1777,7 +1800,8 @@ namespace moppe::game {
       }
 
       // Center Programming House home marker.
-      fill_circle (dl, l.scope_cx, l.scope_cy, 3.5f * u::pt, text_bright, op1, 12);
+      fill_circle (
+        dl, l.scope_cx, l.scope_cy, 3.5f * u::pt, text_bright, op1, 12);
 
       // Category filter buttons & Range buttons below the scope.
       static constexpr std::array<const char*, 5> cat_labels {
@@ -1795,7 +1819,10 @@ namespace moppe::game {
                      radar_green);
       }
       static constexpr std::array<const char*, 4> range_labels {
-        "500 m", "1.8 km", "4.5 km", "Full 10 km",
+        "500 m",
+        "1.8 km",
+        "4.5 km",
+        "Full 10 km",
       };
       for (int i = 0; i < 4; ++i) {
         const Rect& r = l.range_btns[static_cast<std::size_t> (i)];
@@ -1810,7 +1837,8 @@ namespace moppe::game {
       }
 
       // Right-top: Selected Target Telemetry Card.
-      fill_rounded_rect (dl, l.detail_card, 7.0f * u::pt, panel_bg, 0.96f * opacity[one]);
+      fill_rounded_rect (
+        dl, l.detail_card, 7.0f * u::pt, panel_bg, 0.96f * opacity[one]);
       stroke_rect (dl, l.detail_card, bezel_rim, 0.55f * opacity[one]);
       if (font) {
         const points_t tx = l.detail_card.x + 12.0f * u::pt;
@@ -1828,22 +1856,21 @@ namespace moppe::game {
                       points_value (l.detail_card.y + 44.0f * u::pt),
                       c.detail,
                       make_style (12.0f * u::pt, text_muted, op1));
-          font->draw (
-            text,
-            points_value (tx),
-            points_value (l.detail_card.y + 66.0f * u::pt),
-            "DIST: " + format_distance (c.distance) + "   BEARING: " +
-              format_bearing (c.bearing) + "   BAND: " +
-              category_name (c.category),
-            make_style (12.0f * u::pt, text_bright, op1, true));
+          font->draw (text,
+                      points_value (tx),
+                      points_value (l.detail_card.y + 66.0f * u::pt),
+                      "DIST: " + format_distance (c.distance) +
+                        "   BEARING: " + format_bearing (c.bearing) +
+                        "   BAND: " + category_name (c.category),
+                      make_style (12.0f * u::pt, text_bright, op1, true));
           font->draw (
             text,
             points_value (tx),
             points_value (l.detail_card.y + 86.0f * u::pt),
-            is_locked
-              ? "STATUS: LOCKED — Rooftop dish & HUD waymark tracking!"
-              : "Click TRACK TARGET to aim rooftop dish & guide HUD.",
-            make_style (11.5f * u::pt, is_locked ? radar_green : text_dim, op1));
+            is_locked ? "STATUS: LOCKED — Rooftop dish & HUD waymark tracking!"
+                      : "Click TRACK TARGET to aim rooftop dish & guide HUD.",
+            make_style (
+              11.5f * u::pt, is_locked ? radar_green : text_dim, op1));
         } else {
           font->draw (text,
                       points_value (tx),
@@ -1887,18 +1914,19 @@ namespace moppe::game {
                    accent_amber);
 
       // Right-bottom: Scrollable Live Contacts List.
-      fill_rounded_rect (dl, l.list_box, 7.0f * u::pt, panel_bg, 0.96f * opacity[one]);
+      fill_rounded_rect (
+        dl, l.list_box, 7.0f * u::pt, panel_bg, 0.96f * opacity[one]);
       stroke_rect (dl, l.list_box, bezel_rim, 0.48f * opacity[one]);
       if (font) {
-        font->draw (
-          text,
-          points_value (l.list_box.x + 10.0f * u::pt),
-          points_value (l.list_box.y + 18.0f * u::pt),
-          "CONTACTS (" + std::to_string (list.size ()) + ")   FOUND: " +
-            std::to_string (discovered_count ()),
-          make_style (11.5f * u::pt, radar_cyan, op1, true));
+        font->draw (text,
+                    points_value (l.list_box.x + 10.0f * u::pt),
+                    points_value (l.list_box.y + 18.0f * u::pt),
+                    "CONTACTS (" + std::to_string (list.size ()) +
+                      ")   FOUND: " + std::to_string (discovered_count ()),
+                    make_style (11.5f * u::pt, radar_cyan, op1, true));
       }
-      const int max_scroll = std::max (0, static_cast<int> (list.size ()) - l.visible_rows);
+      const int max_scroll =
+        std::max (0, static_cast<int> (list.size ()) - l.visible_rows);
       const int scroll = std::clamp (m_contact_scroll, 0, max_scroll);
       const points_t list_top = l.list_box.y + 26.0f * u::pt;
       for (int row = 0; row < l.visible_rows; ++row) {
@@ -1917,7 +1945,8 @@ namespace moppe::game {
           fill_rounded_rect (dl,
                              row_r,
                              4.0f * u::pt,
-                             is_locked ? btn_active : (is_sel ? panel_hi : btn_bg),
+                             is_locked ? btn_active
+                                       : (is_sel ? panel_hi : btn_bg),
                              0.92f * opacity[one]);
         }
         fill_circle (dl,
@@ -1928,21 +1957,20 @@ namespace moppe::game {
                      op1,
                      12);
         if (font) {
-          const std::string tag =
-            (is_locked ? "* " : "") + c.name +
-            (is_discovered (c.id) ? " [ok]" : "");
+          const std::string tag = (is_locked ? "* " : "") + c.name +
+                                  (is_discovered (c.id) ? " [ok]" : "");
           font->draw (text,
                       points_value (row_r.x + 22.0f * u::pt),
                       points_value (row_r.y + 17.0f * u::pt),
                       tag,
                       make_style (12.0f * u::pt, text_bright, op1));
-          font->draw (
-            text,
-            points_value (row_r.x + row_r.w - 8.0f * u::pt),
-            points_value (row_r.y + 17.0f * u::pt),
-            format_distance (c.distance) + " " + cardinal_label (c.bearing),
-            make_style (11.5f * u::pt, text_muted, op1, true),
-            render::TextAlign::Right);
+          font->draw (text,
+                      points_value (row_r.x + row_r.w - 8.0f * u::pt),
+                      points_value (row_r.y + 17.0f * u::pt),
+                      format_distance (c.distance) + " " +
+                        cardinal_label (c.bearing),
+                      make_style (11.5f * u::pt, text_muted, op1, true),
+                      render::TextAlign::Right);
         }
       }
     }
@@ -1972,16 +2000,18 @@ namespace moppe::game {
 
       // Card 0: Solar Clock.
       if (font) {
-        font->draw (text,
-                    points_value (l.ctrl_cards[0].x + l.ctrl_cards[0].w - 12.0f * u::pt),
-                    points_value (l.ctrl_cards[0].y + 24.0f * u::pt),
-                    format_clock (ctx.clock) + (ctx.clock_frozen ? " FROZEN" : ""),
-                    make_style (12.0f * u::pt, accent_amber, op1, true),
-                    render::TextAlign::Right);
+        font->draw (
+          text,
+          points_value (l.ctrl_cards[0].x + l.ctrl_cards[0].w - 12.0f * u::pt),
+          points_value (l.ctrl_cards[0].y + 24.0f * u::pt),
+          format_clock (ctx.clock) + (ctx.clock_frozen ? " FROZEN" : ""),
+          make_style (12.0f * u::pt, accent_amber, op1, true),
+          render::TextAlign::Right);
       }
       const std::array<std::string, 6> time_labels {
-        "Dawn  06:15",   "Morning  09:30", "Noon  12:30",
-        "Sunset  17:15", "Night  22:30",   ctx.clock_frozen ? "Resume Clock" : "Freeze Clock",
+        "Dawn  06:15",  "Morning  09:30",
+        "Noon  12:30",  "Sunset  17:15",
+        "Night  22:30", ctx.clock_frozen ? "Resume Clock" : "Freeze Clock",
       };
       for (int i = 0; i < 6; ++i) {
         const Rect& r = l.time_btns[static_cast<std::size_t> (i)];
@@ -1996,18 +2026,23 @@ namespace moppe::game {
       }
 
       // Card 1: Weather.
-      const std::array<std::pair<const char*, std::optional<SkyKind>>, 7> w_opts {
-        std::pair { "Auto Cycle", std::optional<SkyKind> {} },
-        std::pair { "Clear Sky", std::optional<SkyKind> { SkyKind::clear } },
-        std::pair { "Fair Clouds", std::optional<SkyKind> { SkyKind::fair } },
-        std::pair { "Overcast", std::optional<SkyKind> { SkyKind::overcast } },
-        std::pair { "Valley Mist", std::optional<SkyKind> { SkyKind::mist } },
-        std::pair { "Rain Showers", std::optional<SkyKind> { SkyKind::rain } },
-        std::pair { "Thunderstorm", std::optional<SkyKind> { SkyKind::storm } },
-      };
+      const std::array<std::pair<const char*, std::optional<SkyKind>>, 7>
+        w_opts {
+          std::pair { "Auto Cycle", std::optional<SkyKind> {} },
+          std::pair { "Clear Sky", std::optional<SkyKind> { SkyKind::clear } },
+          std::pair { "Fair Clouds", std::optional<SkyKind> { SkyKind::fair } },
+          std::pair { "Overcast",
+                      std::optional<SkyKind> { SkyKind::overcast } },
+          std::pair { "Valley Mist", std::optional<SkyKind> { SkyKind::mist } },
+          std::pair { "Rain Showers",
+                      std::optional<SkyKind> { SkyKind::rain } },
+          std::pair { "Thunderstorm",
+                      std::optional<SkyKind> { SkyKind::storm } },
+        };
       for (int i = 0; i < 7; ++i) {
         const Rect& r = l.weather_btns[static_cast<std::size_t> (i)];
-        const bool active = ctx.weather_override == w_opts[static_cast<std::size_t> (i)].second;
+        const bool active =
+          ctx.weather_override == w_opts[static_cast<std::size_t> (i)].second;
         draw_button (dl,
                      text,
                      font,
@@ -2043,7 +2078,8 @@ namespace moppe::game {
 
       // Card 3: Base & Dispatch.
       const std::array<std::pair<std::string, bool>, 5> b_opts {
-        std::pair { ctx.garage_door_open ? "Close Fire Bay Door" : "Open Fire Bay Door",
+        std::pair { ctx.garage_door_open ? "Close Fire Bay Door"
+                                         : "Open Fire Bay Door",
                     ctx.garage_door_open },
         std::pair { ctx.fire_alarm ? "Silence Fire Alarm" : "Sound Fire Alarm",
                     ctx.fire_alarm },
@@ -2068,7 +2104,11 @@ namespace moppe::game {
     // TAB 3: INTERACTIVE MOPPE-OS TERMINAL SHELL
     // =========================================================================
     else if (m_tab == Tab::shell) {
-      fill_rounded_rect (dl, l.shell_log, 7.0f * u::pt, DisplayColor (0.02f, 0.04f, 0.05f), 0.98f * opacity[one]);
+      fill_rounded_rect (dl,
+                         l.shell_log,
+                         7.0f * u::pt,
+                         DisplayColor (0.02f, 0.04f, 0.05f),
+                         0.98f * opacity[one]);
       stroke_rect (dl, l.shell_log, bezel_rim, 0.55f * opacity[one]);
 
       // Optional glowing Matrix telemetry rain backdrop!
@@ -2085,12 +2125,13 @@ namespace moppe::game {
             u::pt;
           for (int tail = 0; tail < 5; ++tail) {
             const points_t py =
-              l.shell_log.y +
-              std::fmod (points_value (phase) - static_cast<float> (tail) * 14.0f +
-                           points_value (l.shell_log.h),
-                         points_value (l.shell_log.h)) *
-                u::pt;
-            const Rect cell { l.shell_log.x + static_cast<float> (c) * col_w + 4.0f * u::pt,
+              l.shell_log.y + std::fmod (points_value (phase) -
+                                           static_cast<float> (tail) * 14.0f +
+                                           points_value (l.shell_log.h),
+                                         points_value (l.shell_log.h)) *
+                                u::pt;
+            const Rect cell { l.shell_log.x + static_cast<float> (c) * col_w +
+                                4.0f * u::pt,
                               py,
                               4.5f * u::pt,
                               9.0f * u::pt };
@@ -2107,15 +2148,15 @@ namespace moppe::game {
       if (font) {
         const points_t line_h = 19.0f * u::pt;
         const int max_lines = std::max (
-          1, static_cast<int> (points_value (l.shell_log.h - 20.0f * u::pt) /
-                               points_value (line_h)));
-        const int start = std::max (
-          0, static_cast<int> (m_shell_lines.size ()) - max_lines);
+          1,
+          static_cast<int> (points_value (l.shell_log.h - 20.0f * u::pt) /
+                            points_value (line_h)));
+        const int start =
+          std::max (0, static_cast<int> (m_shell_lines.size ()) - max_lines);
         for (int i = start; i < static_cast<int> (m_shell_lines.size ()); ++i) {
           const ShellLine& sl = m_shell_lines[static_cast<std::size_t> (i)];
-          const points_t ly =
-            l.shell_log.y + 22.0f * u::pt +
-            static_cast<float> (i - start) * line_h;
+          const points_t ly = l.shell_log.y + 22.0f * u::pt +
+                              static_cast<float> (i - start) * line_h;
           font->draw (text,
                       points_value (l.shell_log.x + 12.0f * u::pt),
                       points_value (ly),
@@ -2139,10 +2180,10 @@ namespace moppe::game {
 
       // Live typing prompt box.
       fill_rounded_rect (dl, l.shell_prompt, 6.0f * u::pt, panel_bg, op1);
-      stroke_rect (dl, l.shell_prompt, radar_green, 0.80f * opacity[one], 1.3f * u::pt);
+      stroke_rect (
+        dl, l.shell_prompt, radar_green, 0.80f * opacity[one], 1.3f * u::pt);
       if (font) {
-        const bool blink =
-          std::fmod (seconds_value (m_clock), 0.9f) < 0.5f;
+        const bool blink = std::fmod (seconds_value (m_clock), 0.9f) < 0.5f;
         const std::string prompt_str =
           "moppe@house:~$ " + m_shell_input + (blink ? "_" : " ");
         font->draw (text,
@@ -2158,13 +2199,12 @@ namespace moppe::game {
     // =========================================================================
     else if (m_tab == Tab::snake) {
       if (font) {
-        font->draw (
-          text,
-          points_value (l.body.x + 8.0f * u::pt),
-          points_value (l.body.y + 24.0f * u::pt),
-          "SNAKE.EXE   SCORE: " + std::to_string (m_snake_score) +
-            "   BEST: " + std::to_string (m_snake_high_score),
-          make_style (14.5f * u::pt, radar_green, op1, true));
+        font->draw (text,
+                    points_value (l.body.x + 8.0f * u::pt),
+                    points_value (l.body.y + 24.0f * u::pt),
+                    "SNAKE.EXE   SCORE: " + std::to_string (m_snake_score) +
+                      "   BEST: " + std::to_string (m_snake_high_score),
+                    make_style (14.5f * u::pt, radar_green, op1, true));
         font->draw (
           text,
           points_value (l.body.x + 8.0f * u::pt),
@@ -2190,7 +2230,8 @@ namespace moppe::game {
                    accent_amber);
 
       fill_rounded_rect (dl, l.snake_board, 6.0f * u::pt, scope_bg, op1);
-      stroke_rect (dl, l.snake_board, radar_green, 0.72f * opacity[one], 1.5f * u::pt);
+      stroke_rect (
+        dl, l.snake_board, radar_green, 0.72f * opacity[one], 1.5f * u::pt);
       const points_t cw = l.snake_board.w / static_cast<float> (k_snake_cols);
       const points_t ch = l.snake_board.h / static_cast<float> (k_snake_rows);
 
@@ -2234,12 +2275,16 @@ namespace moppe::game {
       for (std::size_t i = 0; i < m_snake.size (); ++i) {
         const GridCell& seg = m_snake[i];
         const points_t inset = (i == 0 ? 1.5f : 2.5f) * u::pt;
-        const Rect sr { l.snake_board.x + static_cast<float> (seg.x) * cw + inset,
-                        l.snake_board.y + static_cast<float> (seg.y) * ch + inset,
-                        cw - 2.0f * inset,
-                        ch - 2.0f * inset };
+        const Rect sr {
+          l.snake_board.x + static_cast<float> (seg.x) * cw + inset,
+          l.snake_board.y + static_cast<float> (seg.y) * ch + inset,
+          cw - 2.0f * inset,
+          ch - 2.0f * inset
+        };
         const DisplayColor col =
-          i == 0 ? radar_cyan : (i % 2 == 0 ? radar_green : DisplayColor (0.14f, 0.76f, 0.56f));
+          i == 0
+            ? radar_cyan
+            : (i % 2 == 0 ? radar_green : DisplayColor (0.14f, 0.76f, 0.56f));
         fill_rounded_rect (dl, sr, 4.0f * u::pt, col, op1);
       }
 
@@ -2248,8 +2293,13 @@ namespace moppe::game {
                             l.snake_board.y + 0.38f * l.snake_board.h,
                             0.56f * l.snake_board.w,
                             68.0f * u::pt };
-        fill_rounded_rect (dl, banner, 8.0f * u::pt, bezel_bg, 0.94f * opacity[one]);
-        stroke_rect (dl, banner, m_snake_dead ? accent_coral : accent_amber, op1, 1.5f * u::pt);
+        fill_rounded_rect (
+          dl, banner, 8.0f * u::pt, bezel_bg, 0.94f * opacity[one]);
+        stroke_rect (dl,
+                     banner,
+                     m_snake_dead ? accent_coral : accent_amber,
+                     op1,
+                     1.5f * u::pt);
         font->draw (text,
                     points_value (banner.x + 0.5f * banner.w),
                     points_value (banner.y + 28.0f * u::pt),
@@ -2270,20 +2320,20 @@ namespace moppe::game {
     restore_state (dl);
   }
 
-  void ProgrammingTerminal::draw_hud_tracker (render::DrawList& dl,
-                                              render::TextList& text,
-                                              const render::Font* font,
-                                              points_t width,
-                                              points_t,
-                                              const position_t& player,
-                                              const plan_extent_t& period) const {
+  void
+  ProgrammingTerminal::draw_hud_tracker (render::DrawList& dl,
+                                         render::TextList& text,
+                                         const render::Font* font,
+                                         points_t width,
+                                         points_t,
+                                         const position_t& player,
+                                         const plan_extent_t& period) const {
     using namespace programming_terminal_parts;
     if (m_open || !font)
       return;
 
-    const bool show_found =
-      !m_track.last_found_name.empty () &&
-      m_track.found_banner_age < 5.2f * u::s;
+    const bool show_found = !m_track.last_found_name.empty () &&
+                            m_track.found_banner_age < 5.2f * u::s;
     if (!m_track.active && !show_found)
       return;
 
@@ -2292,8 +2342,8 @@ namespace moppe::game {
       const opacity_t fade =
         (m_track.found_banner_age > 4.0f * u::s
            ? std::clamp (
-               1.0f - seconds_value (m_track.found_banner_age - 4.0f * u::s) /
-                        1.2f,
+               1.0f -
+                 seconds_value (m_track.found_banner_age - 4.0f * u::s) / 1.2f,
                0.0f,
                1.0f)
            : 1.0f) *
@@ -2305,7 +2355,8 @@ namespace moppe::game {
                          box,
                          8.0f * u::pt,
                          bezel_bg,
-                         (0.90f * fade.numerical_value_in (one)) * opacity[one]);
+                         (0.90f * fade.numerical_value_in (one)) *
+                           opacity[one]);
       stroke_rect (dl,
                    box,
                    radar_green,

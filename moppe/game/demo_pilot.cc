@@ -55,10 +55,9 @@ namespace moppe::game {
       return input;
     static const bool demo_phone = [] {
       const char* name = moppe::environment ("MOPPE_DEMO");
-      return name &&
-             (std::string_view (name) == "phone" ||
-              std::string_view (name) == "programming_house" ||
-              std::string_view (name) == "programming_house_inside");
+      return name && (std::string_view (name) == "phone" ||
+                      std::string_view (name) == "programming_house" ||
+                      std::string_view (name) == "programming_house_inside");
     }();
     if (demo_phone)
       return { .look_yaw = look_yaw, .look_pitch = look_pitch };

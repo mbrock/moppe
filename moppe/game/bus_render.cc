@@ -335,8 +335,8 @@ namespace moppe::game {
                         stop.name,
                         style,
                         render::TextAlign::Center);
-          const position_t origin = position (frame.transform_point (Vec3 (
-            0.0f, 2.20f, meters_value (shelter_half_depth) - 0.045f)));
+          const position_t origin = position (frame.transform_point (
+            Vec3 (0.0f, 2.20f, meters_value (shelter_half_depth) - 0.045f)));
           fascia_text.place (position_value (origin),
                              direction_value (right) * 0.001f,
                              direction_value (up) * 0.001f,
@@ -348,8 +348,7 @@ namespace moppe::game {
                                     const render::TextStyle& base_ts) {
             render::TextStyle ts = base_ts;
             const meters_t w_room = 0.44f * u::m;
-            const meters_t w_need =
-              m_font->measure (txt, ts) * 0.001f * u::m;
+            const meters_t w_need = m_font->measure (txt, ts) * 0.001f * u::m;
             if (w_need > w_room && w_need > 0.0f * u::m)
               ts.size *= (w_room / w_need).numerical_value_in (one);
             const meters_t bl =
@@ -361,10 +360,10 @@ namespace moppe::game {
                           txt,
                           ts,
                           render::TextAlign::Center);
-            const position_t o = position (frame.transform_point (Vec3 (
-              -0.82f,
-              meters_value (y_pos),
-              -meters_value (shelter_half_depth) + 0.146f)));
+            const position_t o = position (frame.transform_point (
+              Vec3 (-0.82f,
+                    meters_value (y_pos),
+                    -meters_value (shelter_half_depth) + 0.146f)));
             fascia_text.place (position_value (o),
                                direction_value (right) * 0.001f,
                                direction_value (up) * 0.001f,
@@ -384,11 +383,10 @@ namespace moppe::game {
           emit_tt (stop.name, 1.41f * u::m, tt_stop);
           const int headway_min =
             line.buses () > 0
-              ? std::max (
-                  1,
-                  static_cast<int> (std::lround (
-                    seconds_value (line.round_trip ()) /
-                    (60.0f * static_cast<float> (line.buses ())))))
+              ? std::max (1,
+                          static_cast<int> (std::lround (
+                            seconds_value (line.round_trip ()) /
+                            (60.0f * static_cast<float> (line.buses ())))))
               : 10;
           render::TextStyle tt_body;
           tt_body.size = 30.0f;
@@ -605,9 +603,8 @@ namespace moppe::game {
         continue;
       const radians_t phase = static_cast<float> (i) * 1.73f * u::rad;
       const scale_factor_t flicker =
-        (1.0f +
-         0.025f *
-           std::sin (seconds_value (time) * 5.9f + radians_value (phase))) *
+        (1.0f + 0.025f * std::sin (seconds_value (time) * 5.9f +
+                                   radians_value (phase))) *
         scale_factor[one];
       const auto fl = flicker.numerical_value_in (one);
       const position_t lit_pos =
@@ -615,27 +612,27 @@ namespace moppe::game {
           ? near + quantity_cast<isq::position_vector> (
                      along (direction_of (delta), 0.10f * u::m))
           : near;
-      mesh_primitives::emit_halo (
-        dl,
-        camera,
-        lit_pos,
-        (0.13f + 0.04f * dusk_n) * u::m,
-        DisplayColor (1.0f, 0.94f, 0.74f),
-        std::clamp (0.86f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
-      mesh_primitives::emit_halo (
-        dl,
-        camera,
-        lit_pos,
-        (0.30f + 0.14f * dusk_n) * u::m,
-        DisplayColor (1.0f, 0.76f, 0.36f),
-        std::clamp (0.18f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
-      mesh_primitives::emit_halo (
-        dl,
-        camera,
-        lit_pos,
-        (0.56f + 0.22f * dusk_n) * u::m,
-        DisplayColor (1.0f, 0.64f, 0.24f),
-        std::clamp (0.07f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
+      mesh_primitives::emit_halo (dl,
+                                  camera,
+                                  lit_pos,
+                                  (0.13f + 0.04f * dusk_n) * u::m,
+                                  DisplayColor (1.0f, 0.94f, 0.74f),
+                                  std::clamp (0.86f * dusk_n * fl, 0.0f, 1.0f) *
+                                    proportion[one]);
+      mesh_primitives::emit_halo (dl,
+                                  camera,
+                                  lit_pos,
+                                  (0.30f + 0.14f * dusk_n) * u::m,
+                                  DisplayColor (1.0f, 0.76f, 0.36f),
+                                  std::clamp (0.18f * dusk_n * fl, 0.0f, 1.0f) *
+                                    proportion[one]);
+      mesh_primitives::emit_halo (dl,
+                                  camera,
+                                  lit_pos,
+                                  (0.56f + 0.22f * dusk_n) * u::m,
+                                  DisplayColor (1.0f, 0.64f, 0.24f),
+                                  std::clamp (0.07f * dusk_n * fl, 0.0f, 1.0f) *
+                                    proportion[one]);
     }
     dl.end ();
     if (!dl.empty ())

@@ -1249,17 +1249,16 @@ namespace moppe::game {
       const RadarTrack& tr = w.terminal->track ();
       const position_t near = terrain::nearest_image (
         tr.target_position, frame.camera.position, world_period);
-      add_waymark (
-        state,
-        frame,
-        width,
-        height,
-        tr.name.c_str (),
-        HudState::Waymark::RadarTarget,
-        position (position_value (near) + Vec3 (0.0f, 6.0f, 0.0f)),
-        15.0f * u::m,
-        32.0f * u::m,
-        tr.color);
+      add_waymark (state,
+                   frame,
+                   width,
+                   height,
+                   tr.name.c_str (),
+                   HudState::Waymark::RadarTarget,
+                   position (position_value (near) + Vec3 (0.0f, 6.0f, 0.0f)),
+                   15.0f * u::m,
+                   32.0f * u::m,
+                   tr.color);
     }
   }
 

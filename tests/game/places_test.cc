@@ -602,10 +602,7 @@ MOPPE_TEST (trailhead_base_anchors_thematic_homes_to_route_graph) {
       [] (plan_position_t) {
         return Vec3 () * terrain::water_velocity[u::m / u::s];
       },
-    .forest =
-      [] (plan_position_t) {
-        return 0.4f * map::forest_cover[one];
-      },
+    .forest = [] (plan_position_t) { return 0.4f * map::forest_cover[one]; },
     .sea_level = terrain::surface_elevation_point (40.0f * u::m),
     .period = plan_extent (4000.0f * u::m, 4000.0f * u::m),
   };
@@ -626,9 +623,8 @@ MOPPE_TEST (trailhead_base_anchors_thematic_homes_to_route_graph) {
   terrain::RouteWay track;
   track.tier = terrain::WayTier::ForestTrack;
   for (int i = 0; i <= 8; ++i)
-    track.points.push_back (
-      plan_position ((1500.0f + static_cast<float> (i) * 40.0f) * u::m,
-                     1550.0f * u::m));
+    track.points.push_back (plan_position (
+      (1500.0f + static_cast<float> (i) * 40.0f) * u::m, 1550.0f * u::m));
   routes.ways.push_back (std::move (track));
 
   const position_t spawn = position (Vec3 (2000.0f, 60.0f, 2000.0f));
@@ -652,8 +648,8 @@ MOPPE_TEST (trailhead_base_anchors_thematic_homes_to_route_graph) {
   MOPPE_CHECK (abs (z_of (plan (base.logging_spot)) - 1550.0f * u::m) <
                80.0f * u::m);
   // Highland bowl anchors near the RouteGraph Meadow (2000, 2700).
-  MOPPE_CHECK (
-    hypot (plan (base.monster_spot) - routes.places[1].at) < 120.0f * u::m);
+  MOPPE_CHECK (hypot (plan (base.monster_spot) - routes.places[1].at) <
+               120.0f * u::m);
 }
 
 MOPPE_TEST (nordic_village_square_craft_and_dusk_window_glows) {
@@ -756,17 +752,17 @@ MOPPE_TEST (nordic_village_square_craft_and_dusk_window_glows) {
   terrain::RouteGraph empty_routes;
   convivial_view.rebuild (renderer, convivial, empty_routes, ground);
   MOPPE_CHECK (convivial_view.lantern_bulbs ().size () == 3);
-  // Fountain + walls + fence + mailboxes + 3 benches + railings + table + racks.
+  // Fountain + walls + fence + mailboxes + 3 benches + railings + table +
+  // racks.
   MOPPE_CHECK (convivial_view.box_colliders ().size () >= 13);
-  // Fountain + lanterns + flagpole + sign posts + cairn + plaque + 2 arch posts.
+  // Fountain + lanterns + flagpole + sign posts + cairn + plaque + 2 arch
+  // posts.
   MOPPE_CHECK (convivial_view.colliders ().size () >= 10);
   // Verify daytime chimney woodsmoke & fluttering vimpel render cleanly.
   places_view.draw_window_glows (renderer,
                                  position (Vec3 (200.0f, 52.0f, 212.0f)),
                                  0.95f * proportion[one],
                                  18.0f * u::s);
-  convivial_view.draw (renderer,
-                       position (Vec3 (200.0f, 52.0f, 224.0f)),
-                       100,
-                       18.0f * u::s);
+  convivial_view.draw (
+    renderer, position (Vec3 (200.0f, 52.0f, 224.0f)), 100, 18.0f * u::s);
 }

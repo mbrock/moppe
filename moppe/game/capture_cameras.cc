@@ -62,8 +62,9 @@ namespace moppe::game {
       const direction_t fwd = [&] {
         const auto& f_raw = direction_value (camp.place_rest.forward);
         const auto flat = Vec3 (f_raw[0], 0.0f, f_raw[2]);
-        return length2 (flat) > 1e-6f ? unit_direction (normalized (flat))
-                                      : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
+        return length2 (flat) > 1e-6f
+                 ? unit_direction (normalized (flat))
+                 : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
       }();
       const direction_t right = unit_direction (
         Vec3 (-direction_value (fwd)[2], 0.0f, direction_value (fwd)[0]));
@@ -95,7 +96,8 @@ namespace moppe::game {
       } else {
         // Scenic over-the-shoulder bench framing looking out across the vista.
         const position_t anchor =
-          camp.place_rest.seat + camera_shift (along (up, 1.38f * u::m + breath));
+          camp.place_rest.seat +
+          camera_shift (along (up, 1.38f * u::m + breath));
         eye = anchor + camera_shift (along (flat_gaze, -2.15f * u::m)) +
               camera_shift (along (right, 0.55f * u::m)) +
               camera_shift (along (up, 0.25f * u::m));

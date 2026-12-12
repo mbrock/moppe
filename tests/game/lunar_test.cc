@@ -22,9 +22,8 @@ namespace {
 
     const position_t pad = moon.landing_pad ();
     const meters_t pad_y = y_of (pad);
-    MOPPE_CHECK_NEAR (meters_value (pad_y),
-                      meters_value (LunarRealm::base_elevation),
-                      6.0f);
+    MOPPE_CHECK_NEAR (
+      meters_value (pad_y), meters_value (LunarRealm::base_elevation), 6.0f);
 
     // Landing pad apron should be gentle enough for safe touchdown.
     const direction_t pad_n = moon.normal_at (plan (pad));
@@ -131,10 +130,9 @@ namespace {
     shuttle.set_surface (earth);
     shuttle.set_trunks (nullptr);
     shuttle.set_gravity_scale (1.0f * scale_factor[one]);
-    shuttle.place_in_flight (
-      position (Vec3 (220.0f, 400.0f, 220.0f)),
-      unit_direction (Vec3 (0.0f, 0.0f, 1.0f)),
-      velocity (Vec3 (0.0f, -5.0f, 40.0f)));
+    shuttle.place_in_flight (position (Vec3 (220.0f, 400.0f, 220.0f)),
+                             unit_direction (Vec3 (0.0f, 0.0f, 1.0f)),
+                             velocity (Vec3 (0.0f, -5.0f, 40.0f)));
     for (int i = 0; i < 15; ++i)
       shuttle.update ((1.0f / 60.0f) * u::s, 0.0f * u::m);
     MOPPE_CHECK_NEAR (meters_value (y_of (shuttle.position ())), 400.0f, 40.0f);
@@ -216,7 +214,8 @@ namespace {
     MOPPE_CHECK (lunar_h > earth_h * 4.0f);
     MOPPE_CHECK (lunar_air > earth_air * 3.5f);
 
-    // 2) GameSession allows mounting and dismounting the pogo stick on the Moon.
+    // 2) GameSession allows mounting and dismounting the pogo stick on the
+    // Moon.
     WorldParams wp;
     wp.map_size = spatial_extent_in_metres (Vec3 (2400.0f, 500.0f, 2400.0f));
     GameSession session (wp, moon.surface ());

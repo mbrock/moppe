@@ -224,8 +224,8 @@ namespace moppe {
           const terrain::SurfaceElevation wh =
             water.sample<terrain::surface_elevation> (p);
           const auto flow =
-            water.sample<terrain::water_velocity> (p).numerical_value_in (
-              u::m / u::s);
+            water.sample<terrain::water_velocity> (p).numerical_value_in (u::m /
+                                                                          u::s);
           if (wh > gh + 0.05f * u::m || length2 (flow) > 1e-4f)
             return terrain::surface_elevation_value (std::max (wh, gh)) * u::m;
           return std::nullopt;
@@ -648,11 +648,10 @@ namespace moppe {
         demo_name ? std::string_view (demo_name) : std::string_view {});
       game::stage_rescue (session (), world_ground ());
       m_walk.stage (script_stage ());
-      if (demo_name &&
-          (std::string_view (demo_name) == "moon" ||
-           std::string_view (demo_name) == "moon_walk" ||
-           std::string_view (demo_name) == "moon_pogo" ||
-           std::string_view (demo_name) == "lunar_approach")) {
+      if (demo_name && (std::string_view (demo_name) == "moon" ||
+                        std::string_view (demo_name) == "moon_walk" ||
+                        std::string_view (demo_name) == "moon_pogo" ||
+                        std::string_view (demo_name) == "lunar_approach")) {
         const std::string_view d (demo_name);
         travel_to_moon (d != "lunar_approach");
         if (d == "moon") {
@@ -704,8 +703,8 @@ namespace moppe {
         if (runway && m_places.base.runway.valid) {
           const RunwayPlan& rw = m_places.base.runway;
           const position_t on_rw =
-            rw.start +
-            quantity_cast<isq::position_vector> (along (rw.forward, 55.0f * u::m));
+            rw.start + quantity_cast<isq::position_vector> (
+                         along (rw.forward, 55.0f * u::m));
           shuttle.place (on_rw, rw.forward);
           shuttle.place_in_flight (
             at_height (plan (on_rw), y_of (shuttle.position ()) + 0.12f * u::m),
@@ -716,14 +715,13 @@ namespace moppe {
           logic ().m_look_pitch = -0.04f * inclination[u::rad];
         } else {
           const plan_position_t drop = plan (m_spawn_position);
-          const meters_t g =
-            terrain::surface_elevation_value (world_ground ().elevation (drop)) *
-            u::m;
+          const meters_t g = terrain::surface_elevation_value (
+                               world_ground ().elevation (drop)) *
+                             u::m;
           const direction_t fwd = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
-          shuttle.place_in_flight (
-            at_height (drop, g + 145.0f * u::m),
-            fwd,
-            velocity (Vec3 (0.0f, -4.6f, 11.0f)));
+          shuttle.place_in_flight (at_height (drop, g + 145.0f * u::m),
+                                   fwd,
+                                   velocity (Vec3 (0.0f, -4.6f, 11.0f)));
           logic ().m_look_yaw = -0.45f * u::rad;
           logic ().m_look_pitch = -0.06f * inclination[u::rad];
         }
@@ -736,21 +734,21 @@ namespace moppe {
         const VehicleGaragePlan& vg = m_places.base.vehicle_garage;
         const bool inside =
           std::string_view (demo_name) == "programming_house_inside";
-        const direction_t fwd = unit_direction (normalized (
-          Vec3 (direction_value (vg.forward)[0], 0.0f,
-                direction_value (vg.forward)[2])));
+        const direction_t fwd =
+          unit_direction (normalized (Vec3 (direction_value (vg.forward)[0],
+                                            0.0f,
+                                            direction_value (vg.forward)[2])));
         const direction_t left = unit_direction (
           Vec3 (direction_value (fwd)[2], 0.0f, -direction_value (fwd)[0]));
         const direction_t up = unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
         const auto local_pt = [&] (meters_t lx, meters_t ly, meters_t lz) {
-          return vg.at +
-                 quantity_cast<isq::position_vector> (
-                   along (left, lx) + along (up, ly) + along (fwd, lz));
+          return vg.at + quantity_cast<isq::position_vector> (
+                           along (left, lx) + along (up, ly) + along (fwd, lz));
         };
         const auto local_dir = [&] (scale_factor_t dx, scale_factor_t dz) {
-          return unit_direction (normalized (
-            direction_value (left) * dx.numerical_value_in (one) +
-            direction_value (fwd) * dz.numerical_value_in (one)));
+          return unit_direction (
+            normalized (direction_value (left) * dx.numerical_value_in (one) +
+                        direction_value (fwd) * dz.numerical_value_in (one)));
         };
         if (inside) {
           session ().walker ().spawn (
@@ -762,14 +760,12 @@ namespace moppe {
         } else {
           const position_t yard =
             local_pt (2.4f * u::m, vg.floor_height, 26.5f * u::m);
-          const meters_t gy =
-            terrain::surface_elevation_value (
-              world_ground ().elevation (plan (yard))) *
-            u::m;
-          session ().walker ().spawn (
-            at_height (plan (yard), gy),
-            local_dir (-0.09f * scale_factor[one],
-                       -0.996f * scale_factor[one]));
+          const meters_t gy = terrain::surface_elevation_value (
+                                world_ground ().elevation (plan (yard))) *
+                              u::m;
+          session ().walker ().spawn (at_height (plan (yard), gy),
+                                      local_dir (-0.09f * scale_factor[one],
+                                                 -0.996f * scale_factor[one]));
           session ().set_mode (Doing::on_foot ());
           logic ().m_cam_mode = CAM_CHASE;
           logic ().m_look_pitch = 0.22f * inclination[u::rad];
@@ -856,7 +852,8 @@ namespace moppe {
           else if (mode == "snake")
             tab = ProgrammingTerminal::Tab::snake;
           m_terminal.open_view (tab, ctx);
-          if (tab == ProgrammingTerminal::Tab::radar && !ctx.contacts.empty ()) {
+          if (tab == ProgrammingTerminal::Tab::radar &&
+              !ctx.contacts.empty ()) {
             apply_terminal_action (
               m_terminal.lock_contact_by_id (ctx.contacts.front ().id, ctx));
             m_terminal.tick (0.65f * u::s, ctx);

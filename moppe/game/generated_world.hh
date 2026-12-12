@@ -175,7 +175,8 @@ namespace moppe::game {
     void apply_earthworks (const terrain::SiteEarthworks& earthworks) {
       auto& build = m_build.value ();
       earthworks.apply_to_surface (
-        m_surface, &build.readings,
+        m_surface,
+        &build.readings,
         spatial::get<terrain::surface_elevation> (build.water));
     }
 

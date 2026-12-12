@@ -220,36 +220,41 @@ namespace moppe {
           who.from_the_seat = helmet;
           who.driver = m_company.outfit;
         }
-        draw_nasa_shuttle_only (
-          { .r = r,
-            .dl = m_world_dl,
-            .time = frame.lighting.time,
-            .blob = &m_blob,
-            .surface = &m_lunar_realm.surface (),
-            .equip = &logic ().m_equip,
-            .vehicle_style = &m_customization.vehicle },
-          actors.fleet,
-          riders,
-          0);
+        draw_nasa_shuttle_only ({ .r = r,
+                                  .dl = m_world_dl,
+                                  .time = frame.lighting.time,
+                                  .blob = &m_blob,
+                                  .surface = &m_lunar_realm.surface (),
+                                  .equip = &logic ().m_equip,
+                                  .vehicle_style = &m_customization.vehicle },
+                                actors.fleet,
+                                riders,
+                                0);
         if (actors.walker && !helmet) {
-          m_blob.draw (
-            m_world_dl,
-            m_lunar_realm.surface (),
-            actors.walker->position + quantity_cast<isq::position_vector> (
-                                        displacement (Vec3 (0, 0.5f, 0))),
-            0.8f * u::m);
-          render_walker (
-            m_world_dl, *actors.walker, frame.lighting.time, {}, m_company.outfit);
+          m_blob.draw (m_world_dl,
+                       m_lunar_realm.surface (),
+                       actors.walker->position +
+                         quantity_cast<isq::position_vector> (
+                           displacement (Vec3 (0, 0.5f, 0))),
+                       0.8f * u::m);
+          render_walker (m_world_dl,
+                         *actors.walker,
+                         frame.lighting.time,
+                         {},
+                         m_company.outfit);
         }
         if (actors.pogo) {
-          m_blob.draw (
-            m_world_dl,
-            m_lunar_realm.surface (),
-            actors.pogo->position + quantity_cast<isq::position_vector> (
-                                      displacement (Vec3 (0, 0.5f, 0))),
-            0.85f * u::m);
-          render_pogo (
-            m_world_dl, *actors.pogo, frame.lighting.time, m_company.outfit, true);
+          m_blob.draw (m_world_dl,
+                       m_lunar_realm.surface (),
+                       actors.pogo->position +
+                         quantity_cast<isq::position_vector> (
+                           displacement (Vec3 (0, 0.5f, 0))),
+                       0.85f * u::m);
+          render_pogo (m_world_dl,
+                       *actors.pogo,
+                       frame.lighting.time,
+                       m_company.outfit,
+                       true);
         }
         r.draw_list (m_world_dl, 0x0001);
         return;
@@ -362,9 +367,11 @@ namespace moppe {
           length (terrain::torus_offset (plan (garage.at),
                                          plan (frame.camera.position),
                                          m_places.base.period)) < 48.f * u::m)
-        m_places.base_landscape.instruments.draw (
-          r, frame.camera.position, m_heads_up.hud.font (), m_terminal,
-          terminal_context ());
+        m_places.base_landscape.instruments.draw (r,
+                                                  frame.camera.position,
+                                                  m_heads_up.hud.font (),
+                                                  m_terminal,
+                                                  terminal_context ());
       m_places.base_landscape.draw_dynamic (
         m_world_dl,
         frame.camera.position,
@@ -729,22 +736,14 @@ namespace moppe {
                                           frame.lighting.time,
                                           frame.base_alarm_active,
                                           radar_visual_state ());
-      m_places.convivial_landscape.draw_glows (r,
-                                               frame.camera.position,
-                                               frame.lighting.daylight,
-                                               frame.lighting.time);
-      m_places.landscape.draw_window_glows (r,
-                                            frame.camera.position,
-                                            frame.lighting.daylight,
-                                            frame.lighting.time);
-      m_places.bus_view.draw_glows (r,
-                                    frame.camera.position,
-                                    frame.lighting.daylight,
-                                    frame.lighting.time);
-      m_bridges.draw_glows (r,
-                            frame.camera.position,
-                            frame.lighting.daylight,
-                            frame.lighting.time);
+      m_places.convivial_landscape.draw_glows (
+        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
+      m_places.landscape.draw_window_glows (
+        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
+      m_places.bus_view.draw_glows (
+        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
+      m_bridges.draw_glows (
+        r, frame.camera.position, frame.lighting.daylight, frame.lighting.time);
       const FrameVisibility& visibility = frame.visibility;
       if (frame.scene != FrameSceneMode::Gameplay)
         return;

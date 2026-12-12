@@ -73,7 +73,8 @@ namespace moppe::game {
     // the near survey map centered on the trailhead.
     bool kiosk_map_requested = false;
     // Set when operating a Programming House computer or radar console
-    // (0 = none, 1 = coding computer, 2 = radar console); consumed by MoppeGame.
+    // (0 = none, 1 = coding computer, 2 = radar console); consumed by
+    // MoppeGame.
     std::uint8_t computer_requested = 0;
     // The hammock's swing about the line between its straps, and how
     // fast it swings.
@@ -144,9 +145,8 @@ namespace moppe::game {
     const seconds_t elapsed = seconds_between (now, camp.rest_time);
     const proportion_t t =
       (camp.resting
-         ? std::clamp ((elapsed / (0.85f * u::s)).numerical_value_in (one),
-                       0.0f,
-                       1.0f)
+         ? std::clamp (
+             (elapsed / (0.85f * u::s)).numerical_value_in (one), 0.0f, 1.0f)
          : 1.0f -
              std::clamp ((elapsed / (0.55f * u::s)).numerical_value_in (one),
                          0.0f,

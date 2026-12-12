@@ -373,8 +373,8 @@ namespace moppe::game {
         } else if (camp.place_rest.kind != PlaceRest::Kind::none) {
           const bool bench = camp.place_rest.kind == PlaceRest::Kind::bench;
           const radians_t yaw_lim = (bench ? 1.65f : 1.25f) * u::rad;
-          camp.gaze_yaw = std::clamp (
-            camp.gaze_yaw + input.look_yaw, -yaw_lim, yaw_lim);
+          camp.gaze_yaw =
+            std::clamp (camp.gaze_yaw + input.look_yaw, -yaw_lim, yaw_lim);
           camp.gaze_pitch =
             std::clamp (camp.gaze_pitch + radians_value (input.look_pitch) *
                                             inclination[u::rad],
@@ -389,13 +389,12 @@ namespace moppe::game {
             // Sheltered in a vindskydd, hours glide forward to dawn after a
             // quiet moment (hold back to keep ordinary time).
             if (input.drive > -0.3f * control_signal[one])
-              haste =
-                1.0f * scale_factor[one] +
-                (resting_haste - 1.0f * scale_factor[one]) *
-                  smoothstep (
-                    2.5f,
-                    7.0f,
-                    seconds_value (seconds_between (now, camp.rest_time)));
+              haste = 1.0f * scale_factor[one] +
+                      (resting_haste - 1.0f * scale_factor[one]) *
+                        smoothstep (2.5f,
+                                    7.0f,
+                                    seconds_value (
+                                      seconds_between (now, camp.rest_time)));
           }
         } else {
           push = input.turn;
@@ -467,27 +466,25 @@ namespace moppe::game {
         : (around.bus ? around.bus->period () : plan_extent_t {});
     std::optional<PlaceRest> best;
     square_meters_t best_d2 = 2.6f * 2.6f * u::m2;
-    const auto consider = [&] (const position_t& raw_seat,
-                               const direction_t& fwd,
-                               meters_t reach) {
-      const position_t near =
-        x_of (period) > 0.0f * u::m && z_of (period) > 0.0f * u::m
-          ? terrain::nearest_image (raw_seat, feet, period)
-          : raw_seat;
-      const square_meters_t d2 = plan_distance2 (feet, near);
-      if (d2 < reach * reach && d2 < best_d2) {
-        best_d2 = d2;
-        const meters_t gy =
-          around.surface ? ground_at (around, near)
-                         : position_value (near)[1] * u::m;
-        best = PlaceRest {
-          .kind = PlaceRest::Kind::bench,
-          .seat = at_height (plan (near), gy),
-          .forward = fwd,
-          .return_spot = feet,
-        };
-      }
-    };
+    const auto consider =
+      [&] (const position_t& raw_seat, const direction_t& fwd, meters_t reach) {
+        const position_t near =
+          x_of (period) > 0.0f * u::m && z_of (period) > 0.0f * u::m
+            ? terrain::nearest_image (raw_seat, feet, period)
+            : raw_seat;
+        const square_meters_t d2 = plan_distance2 (feet, near);
+        if (d2 < reach * reach && d2 < best_d2) {
+          best_d2 = d2;
+          const meters_t gy = around.surface ? ground_at (around, near)
+                                             : position_value (near)[1] * u::m;
+          best = PlaceRest {
+            .kind = PlaceRest::Kind::bench,
+            .seat = at_height (plan (near), gy),
+            .forward = fwd,
+            .return_spot = feet,
+          };
+        }
+      };
     if (around.convivial) {
       for (const ConvivialProp& prop : around.convivial->props) {
         if (prop.kind == ConvivialPropKind::ViewBench) {
@@ -506,10 +503,10 @@ namespace moppe::game {
       for (const BusStop& stop : around.bus->stops ()) {
         if (!stop.shelter)
           continue;
-        const direction_t to_road = unit_direction (
-          Vec3 (direction_value (stop.forward)[2],
-                0.0f,
-                -direction_value (stop.forward)[0]));
+        const direction_t to_road =
+          unit_direction (Vec3 (direction_value (stop.forward)[2],
+                                0.0f,
+                                -direction_value (stop.forward)[0]));
         const position_t shelter_at =
           stop.shelter->point_for (terrain::world_origin, feet, period);
         // The shelter bench runs along the inside back wall (-0.45 m from
@@ -546,9 +543,8 @@ namespace moppe::game {
       const square_meters_t d2 = plan_distance2 (feet, near);
       if (d2 < best_d2) {
         best_d2 = d2;
-        const meters_t gy =
-          around.surface ? ground_at (around, near)
-                         : position_value (near)[1] * u::m;
+        const meters_t gy = around.surface ? ground_at (around, near)
+                                           : position_value (near)[1] * u::m;
         best = PlaceRest {
           .kind = PlaceRest::Kind::shelter,
           .seat = at_height (plan (near), gy + 0.36f * u::m),

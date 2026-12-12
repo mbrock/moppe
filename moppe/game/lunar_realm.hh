@@ -101,15 +101,12 @@ namespace moppe::game {
 
     // Draws the cratered lunar regolith, Tranquility Base landmarks, boulders,
     // commemorative plaque lettering, and the 3D sunlit Blue Marble Earth.
-    void draw (render::Renderer& r,
-               const position_t& camera,
-               seconds_t time);
+    void draw (render::Renderer& r, const position_t& camera, seconds_t time);
 
     // Draws additive Earth atmosphere halo, crisp vacuum solar disc, and
     // Tranquility Base telemetry beacons.
-    void draw_glows (render::Renderer& r,
-                     const position_t& camera,
-                     seconds_t time);
+    void
+    draw_glows (render::Renderer& r, const position_t& camera, seconds_t time);
 
   private:
     struct TerrainChunk {

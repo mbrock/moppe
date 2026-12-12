@@ -304,20 +304,16 @@ namespace moppe::mov {
                                    velocity_value (v)[1],
                                    velocity_value (limited)[2]));
       }
-      const scale_factor_t g_scale =
-        std::clamp (gravity_scale,
-                    0.05f * scale_factor[one],
-                    4.0f * scale_factor[one]);
+      const scale_factor_t g_scale = std::clamp (
+        gravity_scale, 0.05f * scale_factor[one], 4.0f * scale_factor[one]);
       velocity_value (v)[1] -=
         speed_value (gravity * dt) * g_scale.numerical_value_in (one);
     }
 
     bool jumped = false;
     if (s.jump_buffer > 0.0f * u::s && (s.grounded || s.coyote > 0.0f * u::s)) {
-      const scale_factor_t g_scale =
-        std::clamp (gravity_scale,
-                    0.05f * scale_factor[one],
-                    4.0f * scale_factor[one]);
+      const scale_factor_t g_scale = std::clamp (
+        gravity_scale, 0.05f * scale_factor[one], 4.0f * scale_factor[one]);
       const scale_factor_t jump_scale =
         g_scale < 0.99f * scale_factor[one]
           ? (0.76f * scale_factor[one] + 0.24f * g_scale)

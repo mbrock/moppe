@@ -157,10 +157,9 @@ namespace moppe {
       const position_t feet = position ();
       const bool dry_world = gravity_scale < 0.5f * scale_factor[one];
       const meters_t depth =
-        dry_world
-          ? -10.0f * u::m
-          : water_surface_at (world, surface, water, feet, time) -
-              position_value (feet)[1] * u::m;
+        dry_world ? -10.0f * u::m
+                  : water_surface_at (world, surface, water, feet, time) -
+                      position_value (feet)[1] * u::m;
       // Strike out at chest depth; stand again when the bed takes the
       // feet in shallower water. A passing trough is not a shore.
       constexpr meters_t waterline = 1.28f * u::m;

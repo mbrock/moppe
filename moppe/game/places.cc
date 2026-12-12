@@ -813,8 +813,7 @@ namespace moppe::game {
                   (area / (1.8e6f * u::m2)).numerical_value_in (one)),
                 2,
                 24);
-        const meters_t min_sep =
-          route_governed ? 480.0f * u::m : 380.0f * u::m;
+        const meters_t min_sep = route_governed ? 480.0f * u::m : 380.0f * u::m;
         std::size_t made = 0;
         for (const Candidate& c : candidates) {
           if (made >= most)
@@ -1152,7 +1151,8 @@ namespace moppe::game {
 
       // Double-ended Scandinavian clinker-built wooden rowboat (roddbåt) with
       // oiled-larch lapstrake outer planking, pale spruce floorboards and three
-      // thwarts, tarred gunwales, and a pair of slender spruce oars resting inside.
+      // thwarts, tarred gunwales, and a pair of slender spruce oars resting
+      // inside.
       render::MeshPtr bake_rowboat (render::Renderer& renderer) {
         constexpr DisplayColor hull_dark { 0.34f, 0.22f, 0.12f };
         constexpr DisplayColor hull_warm { 0.48f, 0.32f, 0.18f };
@@ -1176,8 +1176,8 @@ namespace moppe::game {
         constexpr int stations = 8;
         constexpr meters_t half_len = 1.95f * u::m;
         const auto hull_pt = [&] (int s, int ring) {
-          const auto u =
-            -1.0f + 2.0f * static_cast<float> (s) / static_cast<float> (stations);
+          const auto u = -1.0f + 2.0f * static_cast<float> (s) /
+                                   static_cast<float> (stations);
           const auto au = std::abs (u);
           const auto shape = std::max (0.0f, 1.0f - au * au);
           const auto beam_f = std::pow (shape, 0.62f);
@@ -1187,11 +1187,9 @@ namespace moppe::game {
           if (ring == 0)
             return displacement (0.0f * u::m, keel, z);
           if (ring == 1)
-            return displacement (
-              0.44f * beam_f * u::m, keel + 0.16f * u::m, z);
+            return displacement (0.44f * beam_f * u::m, keel + 0.16f * u::m, z);
           if (ring == 2)
-            return displacement (
-              0.68f * beam_f * u::m, keel + 0.36f * u::m, z);
+            return displacement (0.68f * beam_f * u::m, keel + 0.36f * u::m, z);
           return displacement (0.74f * beam_f * u::m, sheer, z);
         };
         const std::array<DisplayColor, 3> strakes = { {
@@ -1204,8 +1202,7 @@ namespace moppe::game {
           for (int band = 0; band < 3; ++band) {
             for (const auto side_sgn : { -1.0f, 1.0f }) {
               const auto mirror = [&] (displacement_t p) {
-                return displacement (
-                  side_sgn * x_of (p), y_of (p), z_of (p));
+                return displacement (side_sgn * x_of (p), y_of (p), z_of (p));
               };
               const displacement_t p00 = mirror (hull_pt (s, band));
               const displacement_t p10 = mirror (hull_pt (s + 1, band));
@@ -1213,8 +1210,7 @@ namespace moppe::game {
               const displacement_t p01 = mirror (hull_pt (s, band + 1));
               const auto e1 = displacement_value (p10 - p00);
               const auto e2 = displacement_value (p01 - p00);
-              const auto cr =
-                side_sgn > 0.0f ? cross (e2, e1) : cross (e1, e2);
+              const auto cr = side_sgn > 0.0f ? cross (e2, e1) : cross (e1, e2);
               const direction_t n =
                 length2 (cr) > 1e-8f ? unit_direction (normalized (cr)) : up;
               dl.normal (n);
@@ -1378,7 +1374,8 @@ namespace moppe::game {
         }
         // Harbor mooring bollards, hemp rope coils, iron deck cleats, and a
         // warm dusk harbor lantern piling at the outer jetty head.
-        if (jetty.decay < 0.35f * proportion[one] && jetty.length > 3.0f * u::m) {
+        if (jetty.decay < 0.35f * proportion[one] &&
+            jetty.length > 3.0f * u::m) {
           constexpr DisplayColor iron_col { 0.15f, 0.16f, 0.17f };
           constexpr DisplayColor hemp_rope { 0.68f, 0.58f, 0.39f };
           constexpr DisplayColor glass_col { 0.94f, 0.87f, 0.68f };
@@ -1386,9 +1383,8 @@ namespace moppe::game {
           // Mooring bollard + coiled hemp rope on the -side outer head corner.
           {
             const position_t bol = terrain::at_elevation (
-              plan (ahead (ahead (jetty.root, out, head_d),
-                           -side,
-                           hw - 0.16f * u::m)),
+              plan (ahead (
+                ahead (jetty.root, out, head_d), -side, hw - 0.16f * u::m)),
               jetty.deck);
             timber (dl, random, 0.85f * proportion[one]);
             box (dl,
@@ -1420,9 +1416,8 @@ namespace moppe::game {
                d += 5.0f * u::m) {
             for (const direction_t& across : { -side, side }) {
               const position_t cl = terrain::at_elevation (
-                plan (ahead (ahead (jetty.root, out, d),
-                             across,
-                             hw - 0.14f * u::m)),
+                plan (ahead (
+                  ahead (jetty.root, out, d), across, hw - 0.14f * u::m)),
                 jetty.deck);
               box (dl,
                    ahead (cl, up, 0.04f * u::m),
@@ -1438,12 +1433,12 @@ namespace moppe::game {
                    spatial_extent_in_metres (Vec3 (0.05f, 0.035f, 0.30f)));
             }
           }
-          // Tall weathered harbor lantern piling on the +side outer head corner.
+          // Tall weathered harbor lantern piling on the +side outer head
+          // corner.
           {
             const position_t pile = terrain::at_elevation (
-              plan (ahead (ahead (jetty.root, out, head_d),
-                           side,
-                           hw - 0.15f * u::m)),
+              plan (ahead (
+                ahead (jetty.root, out, head_d), side, hw - 0.15f * u::m)),
               jetty.deck);
             timber (dl, random, 0.78f * proportion[one]);
             box (dl,
@@ -2129,10 +2124,10 @@ namespace moppe::game {
           stage.length >= 5.5f * u::m) {
         const direction_t side = left_of (stage.out);
         const meters_t boat_d = stage.length - 2.65f * u::m;
-        const plan_position_t boat_xy = moppe::plan (ahead (
-          ahead (stage.root, stage.out, boat_d),
-          -side,
-          stage.half_width + 1.18f * u::m));
+        const plan_position_t boat_xy =
+          moppe::plan (ahead (ahead (stage.root, stage.out, boat_d),
+                              -side,
+                              stage.half_width + 1.18f * u::m));
         const terrain::SurfaceElevation water_y =
           ground.water ? ground.water (boat_xy) : (stage.deck - 0.52f * u::m);
         const terrain::SurfaceElevation bed_y =
@@ -2297,13 +2292,11 @@ namespace moppe::game {
         const position_t at = near_copy (boat.origin, camera);
         if (distance2 (at, camera) > boat_reach2)
           continue;
-        const auto ph =
-          static_cast<float> ((boat.seed * 73u) & 255u) * 0.0245f;
+        const auto ph = static_cast<float> ((boat.seed * 73u) & 255u) * 0.0245f;
         const auto t = seconds_value (time);
-        const meters_t bob =
-          (0.032f * std::sin (t * 1.85f + ph) +
-           0.014f * std::sin (t * 3.10f + ph * 1.7f)) *
-          u::m;
+        const meters_t bob = (0.032f * std::sin (t * 1.85f + ph) +
+                              0.014f * std::sin (t * 3.10f + ph * 1.7f)) *
+                             u::m;
         const radians_t roll =
           (0.044f * std::sin (t * 1.45f + ph * 1.3f)) * u::rad;
         const radians_t pitch =
@@ -2316,20 +2309,20 @@ namespace moppe::game {
           Mat4::basis (direction_value (lft),
                        direction_value (up),
                        direction_value (boat.out));
-        const Mat4 model =
-          base * Mat4::rotation (yaw_drift, Vec3 (0.0f, 1.0f, 0.0f)) *
-          Mat4::rotation (pitch, Vec3 (1.0f, 0.0f, 0.0f)) *
-          Mat4::rotation (roll, Vec3 (0.0f, 0.0f, 1.0f));
+        const Mat4 model = base *
+                           Mat4::rotation (yaw_drift, Vec3 (0.0f, 1.0f, 0.0f)) *
+                           Mat4::rotation (pitch, Vec3 (1.0f, 0.0f, 0.0f)) *
+                           Mat4::rotation (roll, Vec3 (0.0f, 0.0f, 1.0f));
         renderer.draw_mesh (*m_rowboat, model, id);
-        // Gentle sagging hemp painter line from the bow stem to the pier bollard.
+        // Gentle sagging hemp painter line from the bow stem to the pier
+        // bollard.
         const auto mid_of = [] (const position_t& a, const position_t& b) {
           return position (0.5f * (position_value (a) + position_value (b)));
         };
         const position_t bow =
           position (model.transform_point (Vec3 (0.0f, 0.44f, 1.90f)));
         const position_t bollard = near_copy (boat.tie, at);
-        const position_t mid =
-          ahead (mid_of (bow, bollard), up, -0.14f * u::m);
+        const position_t mid = ahead (mid_of (bow, bollard), up, -0.14f * u::m);
         const auto emit_rope = [&] (const position_t& a, const position_t& b) {
           const displacement_t d = offset (a, b);
           const meters_t len = length (displacement_value (d)) * u::m;
@@ -2446,11 +2439,10 @@ namespace moppe::game {
         if (distance2 (at, camera) > (160.0f * u::m) * (160.0f * u::m))
           continue;
         const direction_t lft = left_of (boat.out);
-        const Mat4 model =
-          Mat4::translation (position_value (at)) *
-          Mat4::basis (direction_value (lft),
-                       direction_value (up),
-                       direction_value (boat.out));
+        const Mat4 model = Mat4::translation (position_value (at)) *
+                           Mat4::basis (direction_value (lft),
+                                        direction_value (up),
+                                        direction_value (boat.out));
         renderer.draw_mesh (*m_rowboat, model);
       }
     }
@@ -2518,9 +2510,8 @@ namespace moppe::game {
         unit_direction (normalized (Vec3 (0.84f, 0.0f, -0.54f)));
       const direction_t cross_breeze =
         unit_direction (normalized (Vec3 (0.54f, 0.0f, 0.84f)));
-      const DisplayColor smoke_col (0.28f + 0.58f * day_n,
-                                    0.31f + 0.56f * day_n,
-                                    0.37f + 0.52f * day_n);
+      const DisplayColor smoke_col (
+        0.28f + 0.58f * day_n, 0.31f + 0.56f * day_n, 0.37f + 0.52f * day_n);
       const auto peak_alpha = 0.14f + 0.14f * day_n;
 
       for (const LitHouse& house : m_lit_houses) {
@@ -2547,8 +2538,7 @@ namespace moppe::game {
             flue + quantity_cast<isq::position_vector> (
                      along (up, rise) + along (breeze, downwind) +
                      along (cross_breeze, curl));
-          const meters_t rad =
-            (0.32f + 1.48f * std::pow (age, 0.72f)) * u::m;
+          const meters_t rad = (0.32f + 1.48f * std::pow (age, 0.72f)) * u::m;
           const auto fade_in = smoothstep (0.0f, 0.14f, age);
           const auto fade_out = 1.0f - smoothstep (0.30f, 1.0f, age);
           const proportion_t alpha =
@@ -2585,26 +2575,86 @@ namespace moppe::game {
     const direction_t pz = unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
     const direction_t nz = unit_direction (Vec3 (0.0f, 0.0f, -1.0f));
     const std::array<WindowSpec, 10> windows { {
-      { -2.5f * u::m, 2.0f * u::m, 2.5f * u::m, 0.39f * u::m, 0.46f * u::m, pz,
-        px, false },
-      { 0.6f * u::m, 2.0f * u::m, 2.5f * u::m, 0.39f * u::m, 0.46f * u::m, pz,
-        px, false },
-      { 2.3f * u::m, 2.0f * u::m, 2.5f * u::m, 0.39f * u::m, 0.46f * u::m, pz,
-        px, false },
-      { -2.5f * u::m, 2.0f * u::m, -2.5f * u::m, 0.39f * u::m, 0.46f * u::m, nz,
-        nx, false },
-      { 0.6f * u::m, 2.0f * u::m, -2.5f * u::m, 0.39f * u::m, 0.46f * u::m, nz,
-        nx, false },
-      { 2.3f * u::m, 2.0f * u::m, -2.5f * u::m, 0.39f * u::m, 0.46f * u::m, nz,
-        nx, false },
-      { 3.5f * u::m, 2.0f * u::m, 0.0f * u::m, 0.39f * u::m, 0.46f * u::m, px,
-        nz, false },
-      { -3.5f * u::m, 2.0f * u::m, 0.0f * u::m, 0.39f * u::m, 0.46f * u::m, nx,
-        pz, false },
-      { 3.5f * u::m, 3.8f * u::m, 0.0f * u::m, 0.24f * u::m, 0.24f * u::m, px,
-        nz, true },
-      { -3.5f * u::m, 3.8f * u::m, 0.0f * u::m, 0.24f * u::m, 0.24f * u::m, nx,
-        pz, true },
+      { -2.5f * u::m,
+        2.0f * u::m,
+        2.5f * u::m,
+        0.39f * u::m,
+        0.46f * u::m,
+        pz,
+        px,
+        false },
+      { 0.6f * u::m,
+        2.0f * u::m,
+        2.5f * u::m,
+        0.39f * u::m,
+        0.46f * u::m,
+        pz,
+        px,
+        false },
+      { 2.3f * u::m,
+        2.0f * u::m,
+        2.5f * u::m,
+        0.39f * u::m,
+        0.46f * u::m,
+        pz,
+        px,
+        false },
+      { -2.5f * u::m,
+        2.0f * u::m,
+        -2.5f * u::m,
+        0.39f * u::m,
+        0.46f * u::m,
+        nz,
+        nx,
+        false },
+      { 0.6f * u::m,
+        2.0f * u::m,
+        -2.5f * u::m,
+        0.39f * u::m,
+        0.46f * u::m,
+        nz,
+        nx,
+        false },
+      { 2.3f * u::m,
+        2.0f * u::m,
+        -2.5f * u::m,
+        0.39f * u::m,
+        0.46f * u::m,
+        nz,
+        nx,
+        false },
+      { 3.5f * u::m,
+        2.0f * u::m,
+        0.0f * u::m,
+        0.39f * u::m,
+        0.46f * u::m,
+        px,
+        nz,
+        false },
+      { -3.5f * u::m,
+        2.0f * u::m,
+        0.0f * u::m,
+        0.39f * u::m,
+        0.46f * u::m,
+        nx,
+        pz,
+        false },
+      { 3.5f * u::m,
+        3.8f * u::m,
+        0.0f * u::m,
+        0.24f * u::m,
+        0.24f * u::m,
+        px,
+        nz,
+        true },
+      { -3.5f * u::m,
+        3.8f * u::m,
+        0.0f * u::m,
+        0.24f * u::m,
+        0.24f * u::m,
+        nx,
+        pz,
+        true },
     } };
 
     render::DrawList dl;
@@ -2655,12 +2705,10 @@ namespace moppe::game {
         const auto pt = [&] (const displacement_t& local) {
           return model.transform_point (displacement_value (local));
         };
-        const DisplayColor low_col (1.0f * intensity,
-                                    0.66f * intensity,
-                                    0.22f * intensity);
-        const DisplayColor high_col (1.0f * intensity,
-                                     0.86f * intensity,
-                                     0.52f * intensity);
+        const DisplayColor low_col (
+          1.0f * intensity, 0.66f * intensity, 0.22f * intensity);
+        const DisplayColor high_col (
+          1.0f * intensity, 0.86f * intensity, 0.52f * intensity);
         dl.color (low_col, 0.92f * proportion[one]);
         dl.vertex (pt (centre - sx - sy));
         dl.vertex (pt (centre + sx - sy));
@@ -2691,9 +2739,8 @@ namespace moppe::game {
           (1.0f +
            0.035f *
              std::sin (seconds_value (time) * 6.4f + radians_value (phase)) +
-           0.02f *
-             std::sin (seconds_value (time) * 10.9f +
-                       radians_value (phase) * 1.5f)) *
+           0.02f * std::sin (seconds_value (time) * 10.9f +
+                             radians_value (phase) * 1.5f)) *
           scale_factor[one];
         const auto fl = flicker.numerical_value_in (one);
         const displacement_t to_cam = offset (near, camera);

@@ -340,7 +340,8 @@ namespace moppe::game {
         std::uint32_t h = 0x57ac4u;
         for (int row = 0; row < 5; ++row) {
           const int count = (row % 2 == 0) ? 7 : 6;
-          const meters_t y0 = (0.08f + static_cast<float> (row) * 0.125f) * u::m;
+          const meters_t y0 =
+            (0.08f + static_cast<float> (row) * 0.125f) * u::m;
           const meters_t y1 = y0 + 0.118f * u::m;
           const meters_t span = 0.94f * u::m;
           const meters_t step = span / static_cast<float> (count);
@@ -355,9 +356,9 @@ namespace moppe::game {
             const meters_t hz =
               (0.19f + 0.025f * static_cast<float> ((h >> 8) & 15u) / 15.0f) *
               u::m;
-            const DisplayColor col =
-              ((h >> 24) & 1u) ? scale_display (birch_bark, shade)
-                               : scale_display (split_heart, shade);
+            const DisplayColor col = ((h >> 24) & 1u)
+                                       ? scale_display (birch_bark, shade)
+                                       : scale_display (split_heart, shade);
             mp::emit_box (dl, x0, y0, -hz, x1, y1, hz, col);
           }
         }
@@ -399,11 +400,11 @@ namespace moppe::game {
         const auto u_of = [tile] (meters_t v) {
           return (v / tile).numerical_value_in (one);
         };
-        const auto vtx = [&] (meters_t x, meters_t y, meters_t z,
-                              meters_t tu, meters_t tv) {
-          dl.uv (u_of (tu), u_of (tv));
-          mp::emit_vertex (dl, x, y, z);
-        };
+        const auto vtx =
+          [&] (meters_t x, meters_t y, meters_t z, meters_t tu, meters_t tv) {
+            dl.uv (u_of (tu), u_of (tv));
+            mp::emit_vertex (dl, x, y, z);
+          };
         dl.color (color);
         dl.begin (render::Prim::Quads);
         // +Y top
@@ -493,18 +494,15 @@ namespace moppe::game {
                                0.75f + 0.15f * v + moss * 0.4f,
                                0.72f + 0.14f * v - moss);
         };
-        constexpr std::array<meters_t, 4> y0s { -0.18f * u::m,
-                                                0.16f * u::m,
-                                                0.36f * u::m,
-                                                0.52f * u::m };
-        constexpr std::array<meters_t, 4> y1s { 0.18f * u::m,
-                                                0.38f * u::m,
-                                                0.54f * u::m,
-                                                0.62f * u::m };
-        constexpr std::array<meters_t, 4> hzs { 0.27f * u::m,
-                                                0.24f * u::m,
-                                                0.22f * u::m,
-                                                0.25f * u::m };
+        constexpr std::array<meters_t, 4> y0s {
+          -0.18f * u::m, 0.16f * u::m, 0.36f * u::m, 0.52f * u::m
+        };
+        constexpr std::array<meters_t, 4> y1s {
+          0.18f * u::m, 0.38f * u::m, 0.54f * u::m, 0.62f * u::m
+        };
+        constexpr std::array<meters_t, 4> hzs {
+          0.27f * u::m, 0.24f * u::m, 0.22f * u::m, 0.25f * u::m
+        };
         constexpr std::array<int, 4> counts { 6, 7, 6, 5 };
         for (std::size_t c = 0; c < 4; ++c) {
           const int n = counts[c];
@@ -516,8 +514,8 @@ namespace moppe::game {
             const meters_t x1 = x0 + step - 0.03f * u::m;
             h = h * 1664525u + 1013904223u;
             const meters_t jitter_z =
-              (static_cast<float> ((h >> 8) & 15u) / 15.0f - 0.5f) *
-              0.03f * u::m;
+              (static_cast<float> ((h >> 8) & 15u) / 15.0f - 0.5f) * 0.03f *
+              u::m;
             emit_textured_box (dl,
                                x0,
                                y0s[c],
@@ -572,11 +570,16 @@ namespace moppe::game {
             mp::tau * (static_cast<float> (i + 1) / static_cast<float> (sides));
           const radians_t amid = 0.5f * (a0 + a1);
           mp::emit_normal (
-            dl, unit_direction (Vec3 (libm::cos (amid), 0.0f, libm::sin (amid))));
-          mp::emit_vertex (dl, r_bot * libm::cos (a0), y_bot, r_bot * libm::sin (a0));
-          mp::emit_vertex (dl, r_bot * libm::cos (a1), y_bot, r_bot * libm::sin (a1));
-          mp::emit_vertex (dl, r_top * libm::cos (a1), y_top, r_top * libm::sin (a1));
-          mp::emit_vertex (dl, r_top * libm::cos (a0), y_top, r_top * libm::sin (a0));
+            dl,
+            unit_direction (Vec3 (libm::cos (amid), 0.0f, libm::sin (amid))));
+          mp::emit_vertex (
+            dl, r_bot * libm::cos (a0), y_bot, r_bot * libm::sin (a0));
+          mp::emit_vertex (
+            dl, r_bot * libm::cos (a1), y_bot, r_bot * libm::sin (a1));
+          mp::emit_vertex (
+            dl, r_top * libm::cos (a1), y_top, r_top * libm::sin (a1));
+          mp::emit_vertex (
+            dl, r_top * libm::cos (a0), y_top, r_top * libm::sin (a0));
         }
         dl.end ();
         // Gold finial knob (knopp) at the masthead. The blue-and-yellow vimpel
@@ -618,8 +621,7 @@ namespace moppe::game {
         std::uint32_t h = 0x9a4de5u;
         for (int i = 0; i < pairs; ++i) {
           h = h * 1664525u + 1013904223u;
-          const meters_t sx =
-            (-1.80f + static_cast<float> (i) * 0.90f) * u::m;
+          const meters_t sx = (-1.80f + static_cast<float> (i) * 0.90f) * u::m;
           const meters_t top_y =
             (1.24f + 0.12f * static_cast<float> ((h >> 16) & 15u) / 15.0f) *
             u::m;
@@ -704,8 +706,7 @@ namespace moppe::game {
             scale_factor[one];
           const meters_t rx0 = (-2.05f + static_cast<float> (s) * 0.56f) * u::m;
           const meters_t rx1 = rx0 + 1.55f * u::m;
-          const meters_t z_jit =
-            ((s % 2 == 0) ? -0.014f : 0.014f) * u::m;
+          const meters_t z_jit = ((s % 2 == 0) ? -0.014f : 0.014f) * u::m;
           emit_slanted_rail (rx0,
                              0.16f * u::m,
                              rx1,
@@ -741,8 +742,7 @@ namespace moppe::game {
           dl.set_texture (wood);
         // Four broad tabletop planks (1.88 m x 0.78 m) at y = 0.74 m.
         for (int i = 0; i < 4; ++i) {
-          const meters_t z0 =
-            (-0.38f + static_cast<float> (i) * 0.195f) * u::m;
+          const meters_t z0 = (-0.38f + static_cast<float> (i) * 0.195f) * u::m;
           const meters_t z1 = z0 + 0.175f * u::m;
           emit_textured_box (dl,
                              -0.94f * u::m,
@@ -788,7 +788,8 @@ namespace moppe::game {
                              0.36f * u::m,
                              frame_col,
                              1.4f * u::m);
-          // Four deeply grounded legs reaching -0.45 m for gentle meadow slopes.
+          // Four deeply grounded legs reaching -0.45 m for gentle meadow
+          // slopes.
           for (const meters_t lz : { -0.48f * u::m, 0.48f * u::m })
             emit_textured_box (dl,
                                lx - 0.055f * u::m,
@@ -862,8 +863,7 @@ namespace moppe::game {
                            1.4f * u::m);
         // Five paired vertical wheel-slot cleats along the ground skids.
         for (int i = 0; i < 4; ++i) {
-          const meters_t cx =
-            (-0.63f + static_cast<float> (i) * 0.42f) * u::m;
+          const meters_t cx = (-0.63f + static_cast<float> (i) * 0.42f) * u::m;
           for (const meters_t dx : { -0.055f * u::m, 0.055f * u::m })
             emit_textured_box (dl,
                                cx + dx - 0.018f * u::m,
@@ -919,7 +919,8 @@ namespace moppe::game {
                              blaze_red,
                              1.0f * u::m);
         }
-        // Heavy cross-lintel timber beam + smooth angled 45° timber knee-braces.
+        // Heavy cross-lintel timber beam + smooth angled 45° timber
+        // knee-braces.
         emit_textured_box (dl,
                            -1.46f * u::m,
                            2.24f * u::m,
@@ -1072,8 +1073,7 @@ namespace moppe::game {
                              0.6f * u::m);
         }
         for (int c = 0; c < 6; ++c) {
-          const meters_t cx =
-            (-0.92f + static_cast<float> (c) * 0.368f) * u::m;
+          const meters_t cx = (-0.92f + static_cast<float> (c) * 0.368f) * u::m;
           emit_textured_box (dl,
                              cx - 0.050f * u::m,
                              1.60f * u::m,
@@ -1298,9 +1298,8 @@ namespace moppe::game {
                              fz + 0.095f * u::m,
                              (i % 2 == 0) ? leaf_a : leaf_b,
                              0.8f * u::m);
-          const DisplayColor bloom = (i % 3 == 0)
-                                       ? geranium
-                                       : ((i % 3 == 1) ? marigold : white_bloom);
+          const DisplayColor bloom =
+            (i % 3 == 0) ? geranium : ((i % 3 == 1) ? marigold : white_bloom);
           emit_textured_box (dl,
                              fx - 0.055f * u::m,
                              0.46f * u::m + lh,
@@ -2028,7 +2027,8 @@ namespace moppe::game {
         if (!ground.ground || !ground.water)
           return false;
         const terrain::SurfaceElevation h0 = ground.ground (at);
-        if (ground.water (at) >= h0 - 0.15f * u::m || flowing_water (ground, at))
+        if (ground.water (at) >= h0 - 0.15f * u::m ||
+            flowing_water (ground, at))
           return false;
         if (ground.roads && !allow_near_road) {
           const terrain::RoadSample rs = ground.roads->nearest (at);
@@ -2047,7 +2047,8 @@ namespace moppe::game {
             at + plan_displacement (cr::cos (radians_value (ang)) * pad_radius,
                                     cr::sin (radians_value (ang)) * pad_radius);
           const terrain::SurfaceElevation hp = ground.ground (p);
-          if (ground.water (p) >= hp - 0.05f * u::m || flowing_water (ground, p))
+          if (ground.water (p) >= hp - 0.05f * u::m ||
+              flowing_water (ground, p))
             return false;
           lo = std::min (lo, hp);
           hi = std::max (hi, hp);
@@ -2877,7 +2878,8 @@ namespace moppe::game {
         at, fwd, road_margin, prop.kind == ConvivialPropKind::Trailhead);
       if (prop.kind == ConvivialPropKind::Trailhead) {
         // Step 5 m along the verge away from the junction vertex so any
-        // fingerpost planted at the intersection never overlaps the map or arch.
+        // fingerpost planted at the intersection never overlaps the map or
+        // arch.
         at = shift_plan (at, left_of (fwd), -5.0f * u::m);
       }
 
@@ -3121,8 +3123,7 @@ namespace moppe::game {
         if (!m_lantern_post)
           m_lantern_post = cp::bake_lantern_post (renderer);
         if (!m_flagstone_slab)
-          m_flagstone_slab =
-            cp::bake_flagstone_slab (renderer, m_stone.get ());
+          m_flagstone_slab = cp::bake_flagstone_slab (renderer, m_stone.get ());
         if (!m_stone_wall)
           m_stone_wall = cp::bake_stone_wall (renderer, m_stone.get ());
         if (!m_flagpole)
@@ -3146,8 +3147,7 @@ namespace moppe::game {
         if (prop.has_trail_arch && !m_trail_arch)
           m_trail_arch = cp::bake_trail_arch (renderer, m_wood.get ());
         if (!m_flagstone_slab)
-          m_flagstone_slab =
-            cp::bake_flagstone_slab (renderer, m_stone.get ());
+          m_flagstone_slab = cp::bake_flagstone_slab (renderer, m_stone.get ());
       }
       m_instances.push_back (std::move (inst));
     }
@@ -3244,10 +3244,9 @@ namespace moppe::game {
         const Mat4 smat =
           Mat4::translation (Vec3 (0.0f, meters_value (slift), 0.0f)) *
           inst.frame *
-          Mat4::translation (
-            Vec3 (meters_value (cp::k_fountain_sign.x),
-                  0.0f,
-                  meters_value (cp::k_fountain_sign.z))) *
+          Mat4::translation (Vec3 (meters_value (cp::k_fountain_sign.x),
+                                   0.0f,
+                                   meters_value (cp::k_fountain_sign.z))) *
           Mat4::rotation (cp::k_fountain_sign.yaw, direction_value (cp::k_up));
         const direction_t sright = unit_direction (
           normalized (smat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
@@ -3271,8 +3270,8 @@ namespace moppe::game {
                         inst.prop.title,
                         style,
                         render::TextAlign::Center);
-          const position_t origin = position (
-            smat.transform_point (Vec3 (0.0f, 1.52f, fz * 0.029f)));
+          const position_t origin =
+            position (smat.transform_point (Vec3 (0.0f, 1.52f, fz * 0.029f)));
           lettering.place (position_value (origin),
                            direction_value (sright) * (fz * 0.001f),
                            direction_value (cp::k_up) * 0.001f,
@@ -3285,10 +3284,9 @@ namespace moppe::game {
         const Mat4 pmat =
           Mat4::translation (Vec3 (0.0f, meters_value (plift), 0.0f)) *
           inst.frame *
-          Mat4::translation (
-            Vec3 (meters_value (cp::k_cairn_plaque.x),
-                  0.0f,
-                  meters_value (cp::k_cairn_plaque.z))) *
+          Mat4::translation (Vec3 (meters_value (cp::k_cairn_plaque.x),
+                                   0.0f,
+                                   meters_value (cp::k_cairn_plaque.z))) *
           Mat4::rotation (cp::k_cairn_plaque.yaw, direction_value (cp::k_up));
         const direction_t pright = unit_direction (
           normalized (pmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
@@ -3299,8 +3297,7 @@ namespace moppe::game {
             return;
           render::TextStyle style = base_style;
           const meters_t room = 0.84f * u::m;
-          const meters_t wanted =
-            m_font->measure (text, style) * 0.001f * u::m;
+          const meters_t wanted = m_font->measure (text, style) * 0.001f * u::m;
           if (wanted > room && wanted > 0.0f * u::m)
             style.size *= (room / wanted).numerical_value_in (one);
           const meters_t baseline =
@@ -3384,8 +3381,7 @@ namespace moppe::game {
         seat = main + 0.06f * u::m;
       }
       if (prop.kind == ConvivialPropKind::ViewBench && prop.has_picnic_table) {
-        inst.table_floor =
-          height (cp::k_meadow_table.x, cp::k_meadow_table.z);
+        inst.table_floor = height (cp::k_meadow_table.x, cp::k_meadow_table.z);
       }
       if (prop.kind == ConvivialPropKind::ViewBench && prop.has_harbor_rack) {
         inst.rack_floor = height (cp::k_harbor_rack.x, cp::k_harbor_rack.z);
@@ -3404,8 +3400,7 @@ namespace moppe::game {
         }
       }
       if (prop.kind == ConvivialPropKind::Cairn && !prop.title.empty ()) {
-        inst.plaque_floor =
-          height (cp::k_cairn_plaque.x, cp::k_cairn_plaque.z);
+        inst.plaque_floor = height (cp::k_cairn_plaque.x, cp::k_cairn_plaque.z);
       }
       if (prop.kind == ConvivialPropKind::Fountain) {
         for (std::size_t j = 0; j < cp::k_fountain_lanterns.size (); ++j) {
@@ -3497,17 +3492,17 @@ namespace moppe::game {
               .x_axis = ax,
               .y_axis = cp::k_up,
               .z_axis = az,
-              .half_extents = spatial_extent_in_metres (Vec3 (1.62f, 0.34f, 0.28f)),
+              .half_extents =
+                spatial_extent_in_metres (Vec3 (1.62f, 0.34f, 0.28f)),
             });
           }
           const meters_t flag_lift = inst.flag_floor - inst.floor;
           const Mat4 fmat =
             Mat4::translation (Vec3 (0.0f, meters_value (flag_lift), 0.0f)) *
             inst.frame *
-            Mat4::translation (
-              Vec3 (meters_value (cp::k_fountain_flagpole.x),
-                    0.0f,
-                    meters_value (cp::k_fountain_flagpole.z)));
+            Mat4::translation (Vec3 (meters_value (cp::k_fountain_flagpole.x),
+                                     0.0f,
+                                     meters_value (cp::k_fountain_flagpole.z)));
           m_colliders.push_back (mov::Trunk {
             .root = position (fmat.transform_point (Vec3 (0.0f, 0.0f, 0.0f))),
             .height = 7.70f * u::m,
@@ -3518,12 +3513,11 @@ namespace moppe::game {
             const Mat4 gmat =
               Mat4::translation (Vec3 (0.0f, meters_value (glift), 0.0f)) *
               inst.frame *
-              Mat4::translation (
-                Vec3 (meters_value (cp::k_fountain_fence.x),
-                      0.0f,
-                      meters_value (cp::k_fountain_fence.z))) *
-              Mat4::rotation (
-                cp::k_fountain_fence.yaw, direction_value (cp::k_up));
+              Mat4::translation (Vec3 (meters_value (cp::k_fountain_fence.x),
+                                       0.0f,
+                                       meters_value (cp::k_fountain_fence.z))) *
+              Mat4::rotation (cp::k_fountain_fence.yaw,
+                              direction_value (cp::k_up));
             const direction_t gx = unit_direction (
               normalized (gmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
             const direction_t gz = unit_direction (
@@ -3543,12 +3537,11 @@ namespace moppe::game {
             const Mat4 smat =
               Mat4::translation (Vec3 (0.0f, meters_value (slift), 0.0f)) *
               inst.frame *
-              Mat4::translation (
-                Vec3 (meters_value (cp::k_fountain_sign.x),
-                      0.0f,
-                      meters_value (cp::k_fountain_sign.z))) *
-              Mat4::rotation (
-                cp::k_fountain_sign.yaw, direction_value (cp::k_up));
+              Mat4::translation (Vec3 (meters_value (cp::k_fountain_sign.x),
+                                       0.0f,
+                                       meters_value (cp::k_fountain_sign.z))) *
+              Mat4::rotation (cp::k_fountain_sign.yaw,
+                              direction_value (cp::k_up));
             for (const meters_t sx : { -0.62f * u::m, 0.62f * u::m })
               m_colliders.push_back (mov::Trunk {
                 .root = position (
@@ -3564,8 +3557,8 @@ namespace moppe::game {
                 Vec3 (meters_value (cp::k_fountain_mailboxes.x),
                       0.0f,
                       meters_value (cp::k_fountain_mailboxes.z))) *
-              Mat4::rotation (
-                cp::k_fountain_mailboxes.yaw, direction_value (cp::k_up));
+              Mat4::rotation (cp::k_fountain_mailboxes.yaw,
+                              direction_value (cp::k_up));
             const direction_t mx = unit_direction (
               normalized (mmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
             const direction_t mz = unit_direction (
@@ -3612,12 +3605,10 @@ namespace moppe::game {
           const Mat4 tmat =
             Mat4::translation (Vec3 (0.0f, meters_value (tlift), 0.0f)) *
             inst.frame *
-            Mat4::translation (
-              Vec3 (meters_value (cp::k_meadow_table.x),
-                    0.0f,
-                    meters_value (cp::k_meadow_table.z))) *
-            Mat4::rotation (
-              cp::k_meadow_table.yaw, direction_value (cp::k_up));
+            Mat4::translation (Vec3 (meters_value (cp::k_meadow_table.x),
+                                     0.0f,
+                                     meters_value (cp::k_meadow_table.z))) *
+            Mat4::rotation (cp::k_meadow_table.yaw, direction_value (cp::k_up));
           const direction_t tx = unit_direction (
             normalized (tmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
           const direction_t tz = unit_direction (
@@ -3637,10 +3628,9 @@ namespace moppe::game {
           const Mat4 rmat =
             Mat4::translation (Vec3 (0.0f, meters_value (rlift), 0.0f)) *
             inst.frame *
-            Mat4::translation (
-              Vec3 (meters_value (cp::k_harbor_rack.x),
-                    0.0f,
-                    meters_value (cp::k_harbor_rack.z))) *
+            Mat4::translation (Vec3 (meters_value (cp::k_harbor_rack.x),
+                                     0.0f,
+                                     meters_value (cp::k_harbor_rack.z))) *
             Mat4::rotation (cp::k_harbor_rack.yaw, direction_value (cp::k_up));
           const direction_t rx = unit_direction (
             normalized (rmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
@@ -3661,12 +3651,10 @@ namespace moppe::game {
           const Mat4 pmat =
             Mat4::translation (Vec3 (0.0f, meters_value (plift), 0.0f)) *
             inst.frame *
-            Mat4::translation (
-              Vec3 (meters_value (cp::k_cairn_plaque.x),
-                    0.0f,
-                    meters_value (cp::k_cairn_plaque.z))) *
-            Mat4::rotation (
-              cp::k_cairn_plaque.yaw, direction_value (cp::k_up));
+            Mat4::translation (Vec3 (meters_value (cp::k_cairn_plaque.x),
+                                     0.0f,
+                                     meters_value (cp::k_cairn_plaque.z))) *
+            Mat4::rotation (cp::k_cairn_plaque.yaw, direction_value (cp::k_up));
           m_colliders.push_back (mov::Trunk {
             .root = position (pmat.transform_point (Vec3 (0.0f, 0.0f, 0.0f))),
             .height = 1.40f * u::m,
@@ -3680,10 +3668,9 @@ namespace moppe::game {
           const Mat4 rmat =
             Mat4::translation (Vec3 (0.0f, meters_value (rlift), 0.0f)) *
             inst.frame *
-            Mat4::translation (
-              Vec3 (meters_value (cp::k_kiosk_rack.x),
-                    0.0f,
-                    meters_value (cp::k_kiosk_rack.z))) *
+            Mat4::translation (Vec3 (meters_value (cp::k_kiosk_rack.x),
+                                     0.0f,
+                                     meters_value (cp::k_kiosk_rack.z))) *
             Mat4::rotation (cp::k_kiosk_rack.yaw, direction_value (cp::k_up));
           const direction_t rx = unit_direction (
             normalized (rmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
@@ -3703,12 +3690,10 @@ namespace moppe::game {
             const Mat4 amat =
               Mat4::translation (Vec3 (0.0f, meters_value (alift), 0.0f)) *
               inst.frame *
-              Mat4::translation (
-                Vec3 (meters_value (cp::k_kiosk_arch.x),
-                      0.0f,
-                      meters_value (cp::k_kiosk_arch.z))) *
-              Mat4::rotation (
-                cp::k_kiosk_arch.yaw, direction_value (cp::k_up));
+              Mat4::translation (Vec3 (meters_value (cp::k_kiosk_arch.x),
+                                       0.0f,
+                                       meters_value (cp::k_kiosk_arch.z))) *
+              Mat4::rotation (cp::k_kiosk_arch.yaw, direction_value (cp::k_up));
             for (const meters_t px : { -1.18f * u::m, 1.18f * u::m })
               m_colliders.push_back (mov::Trunk {
                 .root = position (
@@ -3727,12 +3712,11 @@ namespace moppe::game {
           const Mat4 wmat =
             Mat4::translation (Vec3 (0.0f, meters_value (wlift), 0.0f)) *
             inst.frame *
-            Mat4::translation (
-              Vec3 (meters_value (cp::k_shelter_woodpile.x),
-                    0.0f,
-                    meters_value (cp::k_shelter_woodpile.z))) *
-            Mat4::rotation (
-              cp::k_shelter_woodpile.yaw, direction_value (cp::k_up));
+            Mat4::translation (Vec3 (meters_value (cp::k_shelter_woodpile.x),
+                                     0.0f,
+                                     meters_value (cp::k_shelter_woodpile.z))) *
+            Mat4::rotation (cp::k_shelter_woodpile.yaw,
+                            direction_value (cp::k_up));
           const direction_t ax = unit_direction (
             normalized (wmat.transform_vector (Vec3 (1.0f, 0.0f, 0.0f))));
           const direction_t az = unit_direction (
@@ -3796,10 +3780,9 @@ namespace moppe::game {
         const meters_t tlift = inst.table_floor - inst.floor;
         const Mat4 tmat =
           Mat4::translation (Vec3 (0.0f, meters_value (tlift), 0.0f)) * model *
-          Mat4::translation (
-            Vec3 (meters_value (cp::k_meadow_table.x),
-                  0.0f,
-                  meters_value (cp::k_meadow_table.z))) *
+          Mat4::translation (Vec3 (meters_value (cp::k_meadow_table.x),
+                                   0.0f,
+                                   meters_value (cp::k_meadow_table.z))) *
           Mat4::rotation (cp::k_meadow_table.yaw, direction_value (cp::k_up));
         renderer.draw_mesh (*m_picnic_table, tmat, shadow ? 0 : id + 2);
       }
@@ -3808,10 +3791,9 @@ namespace moppe::game {
         const meters_t rlift = inst.rack_floor - inst.floor;
         const Mat4 rmat =
           Mat4::translation (Vec3 (0.0f, meters_value (rlift), 0.0f)) * model *
-          Mat4::translation (
-            Vec3 (meters_value (cp::k_harbor_rack.x),
-                  0.0f,
-                  meters_value (cp::k_harbor_rack.z))) *
+          Mat4::translation (Vec3 (meters_value (cp::k_harbor_rack.x),
+                                   0.0f,
+                                   meters_value (cp::k_harbor_rack.z))) *
           Mat4::rotation (cp::k_harbor_rack.yaw, direction_value (cp::k_up));
         renderer.draw_mesh (*m_harbor_rack, rmat, shadow ? 0 : id + 3);
       }
@@ -3820,10 +3802,9 @@ namespace moppe::game {
         const meters_t plift = inst.plaque_floor - inst.floor;
         const Mat4 pmat =
           Mat4::translation (Vec3 (0.0f, meters_value (plift), 0.0f)) * model *
-          Mat4::translation (
-            Vec3 (meters_value (cp::k_cairn_plaque.x),
-                  0.0f,
-                  meters_value (cp::k_cairn_plaque.z))) *
+          Mat4::translation (Vec3 (meters_value (cp::k_cairn_plaque.x),
+                                   0.0f,
+                                   meters_value (cp::k_cairn_plaque.z))) *
           Mat4::rotation (cp::k_cairn_plaque.yaw, direction_value (cp::k_up));
         renderer.draw_mesh (*m_summit_plaque, pmat, shadow ? 0 : id + 1);
       }
@@ -3916,8 +3897,7 @@ namespace moppe::game {
               Mat4::translation (
                 Vec3 (meters_value (wp.x), 0.0f, meters_value (wp.z))) *
               Mat4::rotation (wp.yaw, direction_value (cp::k_up));
-            renderer.draw_mesh (
-              *m_stone_wall, wmat, shadow ? 0 : id + 13 + j);
+            renderer.draw_mesh (*m_stone_wall, wmat, shadow ? 0 : id + 13 + j);
           }
         }
         if (m_flower_box) {
@@ -3930,8 +3910,7 @@ namespace moppe::game {
               Mat4::translation (
                 Vec3 (meters_value (pp.x), 0.0f, meters_value (pp.z))) *
               Mat4::rotation (pp.yaw, direction_value (cp::k_up));
-            renderer.draw_mesh (
-              *m_flower_box, pmat, shadow ? 0 : id + 31 + j);
+            renderer.draw_mesh (*m_flower_box, pmat, shadow ? 0 : id + 31 + j);
           }
         }
         if (m_flagpole) {
@@ -3942,8 +3921,8 @@ namespace moppe::game {
               Vec3 (meters_value (cp::k_fountain_flagpole.x),
                     0.0f,
                     meters_value (cp::k_fountain_flagpole.z))) *
-            Mat4::rotation (
-              cp::k_fountain_flagpole.yaw, direction_value (cp::k_up));
+            Mat4::rotation (cp::k_fountain_flagpole.yaw,
+                            direction_value (cp::k_up));
           renderer.draw_mesh (*m_flagpole, fmat, shadow ? 0 : id + 15);
           if (!shadow) {
             // Smooth wind-rippled Swedish blue-and-yellow vimpel ribbon.
@@ -3969,10 +3948,9 @@ namespace moppe::game {
                 static_cast<float> (k) / static_cast<float> (segs);
               const meters_t x = 0.04f * u::m + fn * vimpel_len;
               const meters_t hh = (0.17f * (1.0f - 0.88f * fn)) * u::m;
-              const meters_t yc =
-                (6.22f - 0.14f * fn * fn +
-                 0.035f * std::cos (phase - fn * 3.4f) * fn) *
-                u::m;
+              const meters_t yc = (6.22f - 0.14f * fn * fn +
+                                   0.035f * std::cos (phase - fn * 3.4f) * fn) *
+                                  u::m;
               const meters_t zw =
                 (0.14f * std::sin (phase - fn * 4.8f) * fn) * u::m;
               return std::tuple { x, yc, hh, zw };
@@ -3980,18 +3958,18 @@ namespace moppe::game {
             for (int k = 0; k < segs; ++k) {
               const auto [x0, y0, h0, z0] = pt_at (k);
               const auto [x1, y1, h1, z1] = pt_at (k + 1);
-              const auto p0t = fmat.transform_point (
-                Vec3 (meters_value (x0), meters_value (y0 + h0), meters_value (z0)));
+              const auto p0t = fmat.transform_point (Vec3 (
+                meters_value (x0), meters_value (y0 + h0), meters_value (z0)));
               const auto p0m = fmat.transform_point (
                 Vec3 (meters_value (x0), meters_value (y0), meters_value (z0)));
-              const auto p0b = fmat.transform_point (
-                Vec3 (meters_value (x0), meters_value (y0 - h0), meters_value (z0)));
-              const auto p1t = fmat.transform_point (
-                Vec3 (meters_value (x1), meters_value (y1 + h1), meters_value (z1)));
+              const auto p0b = fmat.transform_point (Vec3 (
+                meters_value (x0), meters_value (y0 - h0), meters_value (z0)));
+              const auto p1t = fmat.transform_point (Vec3 (
+                meters_value (x1), meters_value (y1 + h1), meters_value (z1)));
               const auto p1m = fmat.transform_point (
                 Vec3 (meters_value (x1), meters_value (y1), meters_value (z1)));
-              const auto p1b = fmat.transform_point (
-                Vec3 (meters_value (x1), meters_value (y1 - h1), meters_value (z1)));
+              const auto p1b = fmat.transform_point (Vec3 (
+                meters_value (x1), meters_value (y1 - h1), meters_value (z1)));
               const auto n = normalized (cross (p1m - p0m, p0t - p0m));
               vdl.normal (unit_direction (n));
               vdl.color (sweden_blue);
@@ -4013,24 +3991,22 @@ namespace moppe::game {
           const meters_t lift = inst.fence_floor - inst.floor;
           const Mat4 gmat =
             Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) * model *
-            Mat4::translation (
-              Vec3 (meters_value (cp::k_fountain_fence.x),
-                    0.0f,
-                    meters_value (cp::k_fountain_fence.z))) *
-            Mat4::rotation (
-              cp::k_fountain_fence.yaw, direction_value (cp::k_up));
+            Mat4::translation (Vec3 (meters_value (cp::k_fountain_fence.x),
+                                     0.0f,
+                                     meters_value (cp::k_fountain_fence.z))) *
+            Mat4::rotation (cp::k_fountain_fence.yaw,
+                            direction_value (cp::k_up));
           renderer.draw_mesh (*m_gardesgard, gmat, shadow ? 0 : id + 29);
         }
         if (m_village_sign && !prop.title.empty ()) {
           const meters_t lift = inst.sign_floor - inst.floor;
           const Mat4 smat =
             Mat4::translation (Vec3 (0.0f, meters_value (lift), 0.0f)) * model *
-            Mat4::translation (
-              Vec3 (meters_value (cp::k_fountain_sign.x),
-                    0.0f,
-                    meters_value (cp::k_fountain_sign.z))) *
-            Mat4::rotation (
-              cp::k_fountain_sign.yaw, direction_value (cp::k_up));
+            Mat4::translation (Vec3 (meters_value (cp::k_fountain_sign.x),
+                                     0.0f,
+                                     meters_value (cp::k_fountain_sign.z))) *
+            Mat4::rotation (cp::k_fountain_sign.yaw,
+                            direction_value (cp::k_up));
           renderer.draw_mesh (*m_village_sign, smat, shadow ? 0 : id + 28);
         }
         if (m_mailbox_stand && !prop.title.empty ()) {
@@ -4041,27 +4017,25 @@ namespace moppe::game {
               Vec3 (meters_value (cp::k_fountain_mailboxes.x),
                     0.0f,
                     meters_value (cp::k_fountain_mailboxes.z))) *
-            Mat4::rotation (
-              cp::k_fountain_mailboxes.yaw, direction_value (cp::k_up));
+            Mat4::rotation (cp::k_fountain_mailboxes.yaw,
+                            direction_value (cp::k_up));
           renderer.draw_mesh (*m_mailbox_stand, mmat, shadow ? 0 : id + 30);
         }
       }
       if (prop.kind == ConvivialPropKind::Trailhead) {
         if (m_eave_lantern)
-          renderer.draw_mesh (
-            *m_eave_lantern,
-            model *
-              Mat4::translation (displacement_value (cp::k_kiosk_eave_mount)),
-            shadow ? 0 : id + 10);
+          renderer.draw_mesh (*m_eave_lantern,
+                              model * Mat4::translation (displacement_value (
+                                        cp::k_kiosk_eave_mount)),
+                              shadow ? 0 : id + 10);
         if (m_bike_rack) {
           const meters_t rlift = inst.rack_floor - inst.floor;
           const Mat4 rmat =
             Mat4::translation (Vec3 (0.0f, meters_value (rlift), 0.0f)) *
             model *
-            Mat4::translation (
-              Vec3 (meters_value (cp::k_kiosk_rack.x),
-                    0.0f,
-                    meters_value (cp::k_kiosk_rack.z))) *
+            Mat4::translation (Vec3 (meters_value (cp::k_kiosk_rack.x),
+                                     0.0f,
+                                     meters_value (cp::k_kiosk_rack.z))) *
             Mat4::rotation (cp::k_kiosk_rack.yaw, direction_value (cp::k_up));
           renderer.draw_mesh (*m_bike_rack, rmat, shadow ? 0 : id + 11);
         }
@@ -4070,10 +4044,9 @@ namespace moppe::game {
           const Mat4 amat =
             Mat4::translation (Vec3 (0.0f, meters_value (alift), 0.0f)) *
             model *
-            Mat4::translation (
-              Vec3 (meters_value (cp::k_kiosk_arch.x),
-                    0.0f,
-                    meters_value (cp::k_kiosk_arch.z))) *
+            Mat4::translation (Vec3 (meters_value (cp::k_kiosk_arch.x),
+                                     0.0f,
+                                     meters_value (cp::k_kiosk_arch.z))) *
             Mat4::rotation (cp::k_kiosk_arch.yaw, direction_value (cp::k_up));
           renderer.draw_mesh (*m_trail_arch, amat, shadow ? 0 : id + 14);
         }
@@ -4106,22 +4079,20 @@ namespace moppe::game {
           Mat4::translation (Vec3 (0, meters_value (lift), 0)) * model,
           shadow ? 0 : id + 1);
         if (m_eave_lantern)
-          renderer.draw_mesh (
-            *m_eave_lantern,
-            model *
-              Mat4::translation (displacement_value (cp::k_shelter_eave_mount)),
-            shadow ? 0 : id + 3);
+          renderer.draw_mesh (*m_eave_lantern,
+                              model * Mat4::translation (displacement_value (
+                                        cp::k_shelter_eave_mount)),
+                              shadow ? 0 : id + 3);
         if (m_firewood_stack) {
           const meters_t wlift = inst.wood_floor - inst.floor;
           const Mat4 wmat =
             Mat4::translation (Vec3 (0.0f, meters_value (wlift), 0.0f)) *
             model *
-            Mat4::translation (
-              Vec3 (meters_value (cp::k_shelter_woodpile.x),
-                    0.0f,
-                    meters_value (cp::k_shelter_woodpile.z))) *
-            Mat4::rotation (
-              cp::k_shelter_woodpile.yaw, direction_value (cp::k_up));
+            Mat4::translation (Vec3 (meters_value (cp::k_shelter_woodpile.x),
+                                     0.0f,
+                                     meters_value (cp::k_shelter_woodpile.z))) *
+            Mat4::rotation (cp::k_shelter_woodpile.yaw,
+                            direction_value (cp::k_up));
           renderer.draw_mesh (*m_firewood_stack, wmat, shadow ? 0 : id + 4);
         }
       }
@@ -4157,9 +4128,8 @@ namespace moppe::game {
       const square_meters_t sreach2 = sreach * sreach;
       const direction_t breeze =
         unit_direction (normalized (Vec3 (0.80f, 0.0f, -0.60f)));
-      const DisplayColor smoke_col (0.28f + 0.56f * day_n,
-                                    0.30f + 0.54f * day_n,
-                                    0.35f + 0.50f * day_n);
+      const DisplayColor smoke_col (
+        0.28f + 0.56f * day_n, 0.30f + 0.54f * day_n, 0.35f + 0.50f * day_n);
       const auto peak_a = 0.11f + 0.10f * day_n;
       for (std::size_t i = 0; i < m_camp_hearths.size (); ++i) {
         const position_t near =
@@ -4175,17 +4145,17 @@ namespace moppe::game {
                            static_cast<float> (p) / static_cast<float> (puffs);
           const auto age = raw - std::floor (raw);
           const position_t pos =
-            near +
-            quantity_cast<isq::position_vector> (
-              along (cp::k_up, (0.15f + 4.4f * age) * u::m) +
-              along (breeze, (0.15f * age + 1.6f * age * age) * u::m));
+            near + quantity_cast<isq::position_vector> (
+                     along (cp::k_up, (0.15f + 4.4f * age) * u::m) +
+                     along (breeze, (0.15f * age + 1.6f * age * age) * u::m));
           const meters_t rad = (0.18f + 0.64f * age) * u::m;
           const auto fi = smoothstep (0.0f, 0.16f, age);
           const auto fo = 1.0f - smoothstep (0.35f, 1.0f, age);
           const proportion_t alpha =
             std::clamp (peak_a * fi * fo, 0.0f, 1.0f) * proportion[one];
           if (alpha > 0.004f * proportion[one])
-            mesh_primitives::emit_halo (sdl, camera, pos, rad, smoke_col, alpha);
+            mesh_primitives::emit_halo (
+              sdl, camera, pos, rad, smoke_col, alpha);
         }
       }
       sdl.end ();
@@ -4228,9 +4198,8 @@ namespace moppe::game {
         (1.0f +
          0.035f *
            std::sin (seconds_value (time) * 6.8f + radians_value (phase)) +
-         0.02f *
-           std::sin (seconds_value (time) * 11.3f +
-                     radians_value (phase) * 1.7f)) *
+         0.02f * std::sin (seconds_value (time) * 11.3f +
+                           radians_value (phase) * 1.7f)) *
         scale_factor[one];
       const auto fl = flicker.numerical_value_in (one);
       // Step slightly toward the camera so the lantern's own glass pane never
@@ -4241,20 +4210,20 @@ namespace moppe::game {
           ? near + quantity_cast<isq::position_vector> (
                      along (direction_of (to_cam), 0.11f * u::m))
           : near;
-      mesh_primitives::emit_halo (
-        dl,
-        camera,
-        lit_pos,
-        (0.13f + 0.04f * dusk_n) * u::m,
-        DisplayColor (1.0f, 0.94f, 0.72f),
-        std::clamp (0.85f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
-      mesh_primitives::emit_halo (
-        dl,
-        camera,
-        lit_pos,
-        (0.28f + 0.14f * dusk_n) * u::m,
-        DisplayColor (1.0f, 0.74f, 0.34f),
-        std::clamp (0.17f * dusk_n * fl, 0.0f, 1.0f) * proportion[one]);
+      mesh_primitives::emit_halo (dl,
+                                  camera,
+                                  lit_pos,
+                                  (0.13f + 0.04f * dusk_n) * u::m,
+                                  DisplayColor (1.0f, 0.94f, 0.72f),
+                                  std::clamp (0.85f * dusk_n * fl, 0.0f, 1.0f) *
+                                    proportion[one]);
+      mesh_primitives::emit_halo (dl,
+                                  camera,
+                                  lit_pos,
+                                  (0.28f + 0.14f * dusk_n) * u::m,
+                                  DisplayColor (1.0f, 0.74f, 0.34f),
+                                  std::clamp (0.17f * dusk_n * fl, 0.0f, 1.0f) *
+                                    proportion[one]);
       mesh_primitives::emit_halo (
         dl,
         camera,
@@ -4273,9 +4242,8 @@ namespace moppe::game {
       if (cp::dist2 (near, camera) > reach2)
         continue;
       const radians_t phase = static_cast<float> (i) * 2.31f * u::rad;
-      const auto pulse =
-        0.86f +
-        0.14f * std::sin (seconds_value (time) * 3.4f + radians_value (phase));
+      const auto pulse = 0.86f + 0.14f * std::sin (seconds_value (time) * 3.4f +
+                                                   radians_value (phase));
       mesh_primitives::emit_halo (
         dl,
         camera,

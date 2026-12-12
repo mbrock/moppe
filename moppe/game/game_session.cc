@@ -364,18 +364,18 @@ namespace moppe::game {
                        const mov::TrunkField* trunks,
                        const GroundCover& ground,
                        terrain::WaterView water,
-                       scale_factor_t gravity_scale = 1.0f * scale_factor[one]) {
+                       scale_factor_t gravity_scale = 1.0f *
+                                                      scale_factor[one]) {
       GameLogicState& logic = session.logic ();
       mov::Pogo& pogo = session.pogo ();
       pogo.update (dt, surface, trunks, gravity_scale);
       const Vec3& pv = velocity_value (pogo.velocity ());
       logic.m_odometer += std::hypot (pv[0], pv[2]) * seconds_value (dt) * u::m;
       const meters_t tip_depth =
-        logic.m_on_moon
-          ? -100.0f * u::m
-          : session_detail::water_at (
-              world, surface, water, logic, pogo.position ()) -
-              position_value (pogo.position ())[1] * u::m;
+        logic.m_on_moon ? -100.0f * u::m
+                        : session_detail::water_at (
+                            world, surface, water, logic, pogo.position ()) -
+                            position_value (pogo.position ())[1] * u::m;
       if (tip_depth > 1.35f * u::m) {
         // Deep water: stow the pogo stick and swim.
         dismount_pogo (session);
@@ -389,9 +389,9 @@ namespace moppe::game {
         Dust::Style burst;
         burst.size = (0.24f + 0.16f * vigour.numerical_value_in (one)) * u::m;
         burst.lifetime = (logic.m_on_moon ? 1.25f : 0.75f) * u::s;
-        burst.downward_acceleration =
-          5.0f * gravity_scale.numerical_value_in (one) *
-          isq::acceleration[u::m / pow<2> (u::s)];
+        burst.downward_acceleration = 5.0f *
+                                      gravity_scale.numerical_value_in (one) *
+                                      isq::acceleration[u::m / pow<2> (u::s)];
         burst.spread = (1.1f + 0.5f * vigour.numerical_value_in (one)) * one;
         burst.flake = wet;
         const int count = std::max (
@@ -710,11 +710,12 @@ namespace moppe::game {
       apply_input_frame (session, surface, input);
       mov::Helicopter& shuttle = session.nasa_shuttle ();
       shuttle.set_trunks (trunks);
-      shuttle.set_parked (logic.m_doing != Doing::driving (Machine::nasa_shuttle));
+      shuttle.set_parked (logic.m_doing !=
+                          Doing::driving (Machine::nasa_shuttle));
       shuttle.update (dt, -1e6f * u::m);
       if (logic.m_doing == Doing::driving (Machine::nasa_shuttle)) {
-        logic.m_odometer +=
-          length (velocity_value (shuttle.velocity ())) * seconds_value (dt) * u::m;
+        logic.m_odometer += length (velocity_value (shuttle.velocity ())) *
+                            seconds_value (dt) * u::m;
         // Lunar regolith dust kicked radially outward by RS-25 / RCS exhaust
         // when hovering or landing low over Mare Tranquillitatis.
         const meters_t height = shuttle.altitude ();
@@ -726,8 +727,7 @@ namespace moppe::game {
             (1.0f - std::clamp (meters_value (height) / 18.0f, 0.0f, 1.0f)) *
             (0.45f + 0.55f * shuttle.boost ().numerical_value_in (one)) *
             proportion[one];
-          if (chance (logic.m_fx_rng) <
-              str.numerical_value_in (one) * 0.75f) {
+          if (chance (logic.m_fx_rng) < str.numerical_value_in (one) * 0.75f) {
             const radians_t ang = 6.2831853f * chance (logic.m_fx_rng) * u::rad;
             const direction_t out =
               unit_direction (Vec3 (std::cos (radians_value (ang)),

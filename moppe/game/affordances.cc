@@ -614,7 +614,8 @@ namespace moppe::game {
       equip.chute_stopped_time = 0.0f * u::s;
       if (equip.chute_deployed) {
         const mov::Helicopter& orbiter = session.nasa_shuttle ();
-        const bool low = orbiter.grounded () || orbiter.altitude () <= 2.5f * u::m;
+        const bool low =
+          orbiter.grounded () || orbiter.altitude () <= 2.5f * u::m;
         equip.chute_trail = (low ? 1.0f : 0.0f) * proportion[one];
       }
       return;

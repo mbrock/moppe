@@ -39,46 +39,40 @@ namespace moppe::game {
                proportion[one];
       }
 
-      proportion_t value_noise_2d (magnitude_t x,
-                                   magnitude_t z,
-                                   std::uint32_t seed) {
+      proportion_t
+      value_noise_2d (magnitude_t x, magnitude_t z, std::uint32_t seed) {
         const int ix = static_cast<int> (std::floor (scalar_value (x)));
         const int iz = static_cast<int> (std::floor (scalar_value (z)));
         const magnitude_t fx = mag (scalar_value (x) - static_cast<float> (ix));
         const magnitude_t fz = mag (scalar_value (z) - static_cast<float> (iz));
-        const magnitude_t ux =
-          mag (scalar_value (fx) * scalar_value (fx) *
-               (3.0f - 2.0f * scalar_value (fx)));
-        const magnitude_t uz =
-          mag (scalar_value (fz) * scalar_value (fz) *
-               (3.0f - 2.0f * scalar_value (fz)));
+        const magnitude_t ux = mag (scalar_value (fx) * scalar_value (fx) *
+                                    (3.0f - 2.0f * scalar_value (fx)));
+        const magnitude_t uz = mag (scalar_value (fz) * scalar_value (fz) *
+                                    (3.0f - 2.0f * scalar_value (fz)));
         const proportion_t a = hash2 (ix, iz, seed);
         const proportion_t b = hash2 (ix + 1, iz, seed);
         const proportion_t c = hash2 (ix, iz + 1, seed);
         const proportion_t d = hash2 (ix + 1, iz + 1, seed);
-        return prop (std::lerp (
-          std::lerp (a.numerical_value_in (one),
-                     b.numerical_value_in (one),
-                     scalar_value (ux)),
-          std::lerp (c.numerical_value_in (one),
-                     d.numerical_value_in (one),
-                     scalar_value (ux)),
-          scalar_value (uz)));
+        return prop (std::lerp (std::lerp (a.numerical_value_in (one),
+                                           b.numerical_value_in (one),
+                                           scalar_value (ux)),
+                                std::lerp (c.numerical_value_in (one),
+                                           d.numerical_value_in (one),
+                                           scalar_value (ux)),
+                                scalar_value (uz)));
       }
 
-      proportion_t fbm_2d (magnitude_t x,
-                           magnitude_t z,
-                           int octaves,
-                           std::uint32_t seed) {
+      proportion_t
+      fbm_2d (magnitude_t x, magnitude_t z, int octaves, std::uint32_t seed) {
         magnitude_t sum = mag (0.0f);
         magnitude_t amp = mag (0.5f);
         scale_factor_t freq = 1.0f * scale_factor[one];
         magnitude_t norm = mag (0.0f);
         for (int i = 0; i < octaves; ++i) {
-          const proportion_t n =
-            value_noise_2d (mag (scalar_value (x) * freq.numerical_value_in (one)),
-                            mag (scalar_value (z) * freq.numerical_value_in (one)),
-                            seed + static_cast<std::uint32_t> (i) * 97u);
+          const proportion_t n = value_noise_2d (
+            mag (scalar_value (x) * freq.numerical_value_in (one)),
+            mag (scalar_value (z) * freq.numerical_value_in (one)),
+            seed + static_cast<std::uint32_t> (i) * 97u);
           sum = mag (scalar_value (sum) +
                      scalar_value (amp) * n.numerical_value_in (one));
           norm = mag (scalar_value (norm) + scalar_value (amp));
@@ -110,36 +104,32 @@ namespace moppe::game {
         const magnitude_t fx = mag (pv[0] - static_cast<float> (ix));
         const magnitude_t fy = mag (pv[1] - static_cast<float> (iy));
         const magnitude_t fz = mag (pv[2] - static_cast<float> (iz));
-        const magnitude_t ux =
-          mag (scalar_value (fx) * scalar_value (fx) *
-               (3.0f - 2.0f * scalar_value (fx)));
-        const magnitude_t uy =
-          mag (scalar_value (fy) * scalar_value (fy) *
-               (3.0f - 2.0f * scalar_value (fy)));
-        const magnitude_t uz =
-          mag (scalar_value (fz) * scalar_value (fz) *
-               (3.0f - 2.0f * scalar_value (fz)));
+        const magnitude_t ux = mag (scalar_value (fx) * scalar_value (fx) *
+                                    (3.0f - 2.0f * scalar_value (fx)));
+        const magnitude_t uy = mag (scalar_value (fy) * scalar_value (fy) *
+                                    (3.0f - 2.0f * scalar_value (fy)));
+        const magnitude_t uz = mag (scalar_value (fz) * scalar_value (fz) *
+                                    (3.0f - 2.0f * scalar_value (fz)));
         const auto sample = [&] (int dx, int dy, int dz) {
           return hash3 (ix + dx, iy + dy, iz + dz, seed)
             .numerical_value_in (one);
         };
-        const magnitude_t x00 =
-          mag (std::lerp (sample (0, 0, 0), sample (1, 0, 0), scalar_value (ux)));
-        const magnitude_t x10 =
-          mag (std::lerp (sample (0, 1, 0), sample (1, 1, 0), scalar_value (ux)));
-        const magnitude_t x01 =
-          mag (std::lerp (sample (0, 0, 1), sample (1, 0, 1), scalar_value (ux)));
-        const magnitude_t x11 =
-          mag (std::lerp (sample (0, 1, 1), sample (1, 1, 1), scalar_value (ux)));
+        const magnitude_t x00 = mag (
+          std::lerp (sample (0, 0, 0), sample (1, 0, 0), scalar_value (ux)));
+        const magnitude_t x10 = mag (
+          std::lerp (sample (0, 1, 0), sample (1, 1, 0), scalar_value (ux)));
+        const magnitude_t x01 = mag (
+          std::lerp (sample (0, 0, 1), sample (1, 0, 1), scalar_value (ux)));
+        const magnitude_t x11 = mag (
+          std::lerp (sample (0, 1, 1), sample (1, 1, 1), scalar_value (ux)));
         return prop (std::lerp (
           std::lerp (scalar_value (x00), scalar_value (x10), scalar_value (uy)),
           std::lerp (scalar_value (x01), scalar_value (x11), scalar_value (uy)),
           scalar_value (uz)));
       }
 
-      proportion_t fbm_3d (const displacement_t& p,
-                           int octaves,
-                           std::uint32_t seed) {
+      proportion_t
+      fbm_3d (const displacement_t& p, int octaves, std::uint32_t seed) {
         magnitude_t sum = mag (0.0f);
         magnitude_t amp = mag (0.5f);
         scale_factor_t freq = 1.0f * scale_factor[one];
@@ -171,9 +161,9 @@ namespace moppe::game {
           return;
         const direction_t axis = direction_of (delta);
         const auto& av = direction_value (axis);
-        const direction_t ref =
-          std::fabs (av[1]) > 0.92f ? unit_direction (Vec3 (1.0f, 0.0f, 0.0f))
-                                    : unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
+        const direction_t ref = std::fabs (av[1]) > 0.92f
+                                  ? unit_direction (Vec3 (1.0f, 0.0f, 0.0f))
+                                  : unit_direction (Vec3 (0.0f, 1.0f, 0.0f));
         const direction_t u_dir =
           unit_direction (normalized (cross (av, direction_value (ref))));
         const direction_t v_dir =
@@ -218,8 +208,9 @@ namespace moppe::game {
                               meters_t hz,
                               DisplayColor color) {
         const auto pt = [&] (meters_t lx, meters_t ly, meters_t lz) {
-          return origin + quantity_cast<isq::position_vector> (
-                            along (right, lx) + along (up, ly) + along (fwd, lz));
+          return origin +
+                 quantity_cast<isq::position_vector> (
+                   along (right, lx) + along (up, ly) + along (fwd, lz));
         };
         const position_t p000 = pt (-hx, y0, -hz);
         const position_t p100 = pt (hx, y0, -hz);
@@ -279,10 +270,10 @@ namespace moppe::game {
             u::rad;
           const radians_t theta =
             mp::tau * (static_cast<float> (si % slices) / slices);
-          const direction_t dir = unit_direction (
-            Vec3 (libm::cos (phi) * libm::cos (theta),
-                  libm::sin (phi),
-                  libm::cos (phi) * libm::sin (theta)));
+          const direction_t dir =
+            unit_direction (Vec3 (libm::cos (phi) * libm::cos (theta),
+                                  libm::sin (phi),
+                                  libm::cos (phi) * libm::sin (theta)));
           const auto& dv = direction_value (dir);
           const proportion_t n = fbm_3d (
             displacement (dv * 1.9f + Vec3 (1.7f, 2.3f, 0.9f)), 3, seed);
@@ -293,15 +284,14 @@ namespace moppe::game {
           const meters_t lx = scale * dv[0];
           const meters_t ly = scale * dv[1] * squash_y.numerical_value_in (one);
           const meters_t lz = scale * dv[2];
-          return center +
-                 quantity_cast<isq::position_vector> (displacement (
-                   lx * scalar_value (c_y) - lz * scalar_value (s_y),
-                   ly + 0.30f * radius,
-                   lx * scalar_value (s_y) + lz * scalar_value (c_y)));
+          return center + quantity_cast<isq::position_vector> (displacement (
+                            lx * scalar_value (c_y) - lz * scalar_value (s_y),
+                            ly + 0.30f * radius,
+                            lx * scalar_value (s_y) + lz * scalar_value (c_y)));
         };
-        const proportion_t shade = prop (
-          0.28f + 0.14f * hash2 (static_cast<int> (seed & 255u), 7, seed)
-                            .numerical_value_in (one));
+        const proportion_t shade =
+          prop (0.28f + 0.14f * hash2 (static_cast<int> (seed & 255u), 7, seed)
+                                  .numerical_value_in (one));
         const DisplayColor base_col (shade.numerical_value_in (one),
                                      shade.numerical_value_in (one) * 1.01f,
                                      shade.numerical_value_in (one) * 1.03f);
@@ -312,18 +302,18 @@ namespace moppe::game {
             const position_t p10 = vert (ri + 1, si);
             const position_t p11 = vert (ri + 1, si + 1);
             const position_t p01 = vert (ri, si + 1);
-            const direction_t n1 = unit_direction (normalized (
-              cross (position_value (p10) - position_value (p00),
-                     position_value (p11) - position_value (p00))));
-            const direction_t n2 = unit_direction (normalized (
-              cross (position_value (p11) - position_value (p00),
-                     position_value (p01) - position_value (p00))));
+            const direction_t n1 = unit_direction (
+              normalized (cross (position_value (p10) - position_value (p00),
+                                 position_value (p11) - position_value (p00))));
+            const direction_t n2 = unit_direction (
+              normalized (cross (position_value (p11) - position_value (p00),
+                                 position_value (p01) - position_value (p00))));
             const proportion_t dust_top =
               prop (0.5f + 0.5f * direction_value (n1)[1]);
-            dl.color (mix_display (
-              base_col,
-              DisplayColor (0.52f, 0.53f, 0.54f),
-              0.45f * dust_top.numerical_value_in (one) * blend_weight[one]));
+            dl.color (mix_display (base_col,
+                                   DisplayColor (0.52f, 0.53f, 0.54f),
+                                   0.45f * dust_top.numerical_value_in (one) *
+                                     blend_weight[one]));
             dl.normal (direction_value (n1));
             dl.vertex (position_value (p00));
             dl.vertex (position_value (p11));
@@ -342,8 +332,7 @@ namespace moppe::game {
       // basalt powder right up to the astronaut's boots with zero tiling grid.
       render::TexturePtr make_regolith_texture (render::Renderer& r) {
         constexpr int N = 256;
-        std::vector<std::uint8_t> pixels (
-          static_cast<std::size_t> (N * N * 3));
+        std::vector<std::uint8_t> pixels (static_cast<std::size_t> (N * N * 3));
         const auto periodic_noise =
           [] (int x, int y, int period, std::uint32_t seed) {
             const magnitude_t fx =
@@ -356,12 +345,10 @@ namespace moppe::game {
               mag (scalar_value (fx) - static_cast<float> (ix));
             const magnitude_t ty =
               mag (scalar_value (fy) - static_cast<float> (iy));
-            const magnitude_t ux =
-              mag (scalar_value (tx) * scalar_value (tx) *
-                   (3.0f - 2.0f * scalar_value (tx)));
-            const magnitude_t uy =
-              mag (scalar_value (ty) * scalar_value (ty) *
-                   (3.0f - 2.0f * scalar_value (ty)));
+            const magnitude_t ux = mag (scalar_value (tx) * scalar_value (tx) *
+                                        (3.0f - 2.0f * scalar_value (tx)));
+            const magnitude_t uy = mag (scalar_value (ty) * scalar_value (ty) *
+                                        (3.0f - 2.0f * scalar_value (ty)));
             const auto wrap = [period] (int k) {
               return ((k % period) + period) % period;
             };
@@ -369,14 +356,13 @@ namespace moppe::game {
             const proportion_t b = hash2 (wrap (ix + 1), wrap (iy), seed);
             const proportion_t c = hash2 (wrap (ix), wrap (iy + 1), seed);
             const proportion_t d = hash2 (wrap (ix + 1), wrap (iy + 1), seed);
-            return prop (std::lerp (
-              std::lerp (a.numerical_value_in (one),
-                         b.numerical_value_in (one),
-                         scalar_value (ux)),
-              std::lerp (c.numerical_value_in (one),
-                         d.numerical_value_in (one),
-                         scalar_value (ux)),
-              scalar_value (uy)));
+            return prop (std::lerp (std::lerp (a.numerical_value_in (one),
+                                               b.numerical_value_in (one),
+                                               scalar_value (ux)),
+                                    std::lerp (c.numerical_value_in (one),
+                                               d.numerical_value_in (one),
+                                               scalar_value (ux)),
+                                    scalar_value (uy)));
           };
         struct MicroCrater {
           magnitude_t cx {};
@@ -386,10 +372,12 @@ namespace moppe::game {
         std::array<MicroCrater, 28> pits {};
         for (std::size_t i = 0; i < pits.size (); ++i) {
           pits[i] = {
-            .cx =
-              mag (hash2 (static_cast<int> (i), 11, 555u).numerical_value_in (one) * N),
-            .cy =
-              mag (hash2 (static_cast<int> (i), 23, 555u).numerical_value_in (one) * N),
+            .cx = mag (
+              hash2 (static_cast<int> (i), 11, 555u).numerical_value_in (one) *
+              N),
+            .cy = mag (
+              hash2 (static_cast<int> (i), 23, 555u).numerical_value_in (one) *
+              N),
             .rad = mag (3.5f + 11.0f * hash2 (static_cast<int> (i), 37, 555u)
                                          .numerical_value_in (one)),
           };
@@ -398,14 +386,18 @@ namespace moppe::game {
           for (int x = 0; x < N; ++x) {
             const proportion_t v = prop (
               0.50f * periodic_noise (x, y, 8, 1001u).numerical_value_in (one) +
-              0.28f * periodic_noise (x, y, 16, 1007u).numerical_value_in (one) +
-              0.14f * periodic_noise (x, y, 32, 1013u).numerical_value_in (one) +
+              0.28f *
+                periodic_noise (x, y, 16, 1007u).numerical_value_in (one) +
+              0.14f *
+                periodic_noise (x, y, 32, 1013u).numerical_value_in (one) +
               0.08f * hash2 (x, y, 1019u).numerical_value_in (one));
             magnitude_t shade =
               mag (0.72f + 0.34f * (v.numerical_value_in (one) - 0.5f));
             for (const MicroCrater& pit : pits) {
-              magnitude_t dx = mag (static_cast<float> (x) - scalar_value (pit.cx));
-              magnitude_t dy = mag (static_cast<float> (y) - scalar_value (pit.cy));
+              magnitude_t dx =
+                mag (static_cast<float> (x) - scalar_value (pit.cx));
+              magnitude_t dy =
+                mag (static_cast<float> (y) - scalar_value (pit.cy));
               if (scalar_value (dx) > 0.5f * N)
                 dx = mag (scalar_value (dx) - N);
               if (scalar_value (dx) < -0.5f * N)
@@ -427,8 +419,8 @@ namespace moppe::game {
                     std::clamp (scalar_value (dir) * 0.14f, -0.13f, 0.10f) *
                       (1.0f - scalar_value (dist)));
                 } else {
-                  const magnitude_t rim =
-                    mag (1.0f - std::fabs (scalar_value (dist) - 1.05f) / 0.30f);
+                  const magnitude_t rim = mag (
+                    1.0f - std::fabs (scalar_value (dist) - 1.05f) / 0.30f);
                   shade = mag (scalar_value (shade) +
                                0.06f * std::max (0.0f, scalar_value (rim)));
                 }
@@ -548,10 +540,26 @@ namespace moppe::game {
       meters_t dx, dz, radius, depth, rim;
     };
     constexpr std::array<HeroSpec, 4> hero_specs { {
-      { -255.0f * u::m, 290.0f * u::m, 165.0f * u::m, 21.0f * u::m, 5.8f * u::m },
-      { 285.0f * u::m, 215.0f * u::m, 145.0f * u::m, 18.5f * u::m, 5.2f * u::m },
-      { -310.0f * u::m, -260.0f * u::m, 195.0f * u::m, 24.5f * u::m, 6.4f * u::m },
-      { 240.0f * u::m, -330.0f * u::m, 155.0f * u::m, 19.0f * u::m, 5.0f * u::m },
+      { -255.0f * u::m,
+        290.0f * u::m,
+        165.0f * u::m,
+        21.0f * u::m,
+        5.8f * u::m },
+      { 285.0f * u::m,
+        215.0f * u::m,
+        145.0f * u::m,
+        18.5f * u::m,
+        5.2f * u::m },
+      { -310.0f * u::m,
+        -260.0f * u::m,
+        195.0f * u::m,
+        24.5f * u::m,
+        6.4f * u::m },
+      { 240.0f * u::m,
+        -330.0f * u::m,
+        155.0f * u::m,
+        19.0f * u::m,
+        5.0f * u::m },
     } };
     for (const HeroSpec& spec : hero_specs) {
       m_craters.push_back ({
@@ -627,11 +635,11 @@ namespace moppe::game {
 
         const proportion_t rim_t =
           lr::prop (smoothstep (520.0f, 1120.0f, meters_value (pad_dist)));
-        const proportion_t highland_noise = lr::fbm_2d (
-          lr::mag (meters_value (x) * 0.0022f),
-          lr::mag (meters_value (z) * 0.0022f),
-          4,
-          101u);
+        const proportion_t highland_noise =
+          lr::fbm_2d (lr::mag (meters_value (x) * 0.0022f),
+                      lr::mag (meters_value (z) * 0.0022f),
+                      4,
+                      101u);
         const meters_t mare_undul =
           (lr::fbm_2d (lr::mag (meters_value (x) * 0.0085f),
                        lr::mag (meters_value (z) * 0.0085f),
@@ -663,7 +671,8 @@ namespace moppe::game {
 
         for (const Crater& c : m_craters) {
           const meters_t d = hypot (pt - c.center);
-          const magnitude_t u_r = lr::mag ((d / c.radius).numerical_value_in (one));
+          const magnitude_t u_r =
+            lr::mag ((d / c.radius).numerical_value_in (one));
           if (scalar_value (u_r) >= 2.15f)
             continue;
           if (scalar_value (u_r) < 1.0f) {
@@ -676,7 +685,8 @@ namespace moppe::game {
             y += c.rim_height * (rim_lip.numerical_value_in (one) *
                                  rim_lip.numerical_value_in (one));
             if (c.central_peak > 0.0f * u::m && scalar_value (u_r) < 0.34f) {
-              const proportion_t pk = lr::prop (1.0f - scalar_value (u_r) / 0.34f);
+              const proportion_t pk =
+                lr::prop (1.0f - scalar_value (u_r) / 0.34f);
               const magnitude_t pk_s = lr::mag (
                 pk.numerical_value_in (one) * pk.numerical_value_in (one) *
                 (3.0f - 2.0f * pk.numerical_value_in (one)));
@@ -702,18 +712,18 @@ namespace moppe::game {
       for (std::size_t rx = 0; rx < w; ++rx) {
         const std::size_t xm = rx > 0 ? rx - 1 : 0;
         const std::size_t xp = rx + 1 < w ? rx + 1 : w - 1;
-        const meters_t h_xm = terrain::surface_elevation_value (
-                                elev_col[dom.offset ({ xm, rz })]) *
-                              u::m;
-        const meters_t h_xp = terrain::surface_elevation_value (
-                                elev_col[dom.offset ({ xp, rz })]) *
-                              u::m;
-        const meters_t h_zm = terrain::surface_elevation_value (
-                                elev_col[dom.offset ({ rx, zm })]) *
-                              u::m;
-        const meters_t h_zp = terrain::surface_elevation_value (
-                                elev_col[dom.offset ({ rx, zp })]) *
-                              u::m;
+        const meters_t h_xm =
+          terrain::surface_elevation_value (elev_col[dom.offset ({ xm, rz })]) *
+          u::m;
+        const meters_t h_xp =
+          terrain::surface_elevation_value (elev_col[dom.offset ({ xp, rz })]) *
+          u::m;
+        const meters_t h_zm =
+          terrain::surface_elevation_value (elev_col[dom.offset ({ rx, zm })]) *
+          u::m;
+        const meters_t h_zp =
+          terrain::surface_elevation_value (elev_col[dom.offset ({ rx, zp })]) *
+          u::m;
         const meters_t span_x = static_cast<float> (xp - xm) * dx;
         const meters_t span_z = static_cast<float> (zp - zm) * dz;
         const direction_t n = unit_direction (normalized (
@@ -774,8 +784,8 @@ namespace moppe::game {
         i < 16 ? (26.0f + 58.0f * unit (rng)) * u::m
                : (84.0f + 360.0f * std::sqrt (unit (rng))) * u::m;
       const plan_position_t p =
-        center + plan_displacement (dist * libm::cos (ang),
-                                    dist * libm::sin (ang));
+        center +
+        plan_displacement (dist * libm::cos (ang), dist * libm::sin (ang));
       if (hypot (p - plan (m_lm_pos)) < 7.0f * u::m ||
           hypot (p - plan (m_lrv_pos)) < 5.5f * u::m ||
           hypot (p - plan (m_flag_pos)) < 4.5f * u::m ||
@@ -783,11 +793,11 @@ namespace moppe::game {
         continue;
       const meters_t radius = (0.55f + 1.85f * unit (rng) * unit (rng)) * u::m;
       const position_t pos = at_height (p, elevation_at (p));
-      m_boulders.push_back ({ .position = pos,
-                              .radius = radius,
-                              .yaw = unit (rng) * lr::mp::tau,
-                              .seed = lr::k_apollo_seed +
-                                      static_cast<std::uint32_t> (i) * 193u });
+      m_boulders.push_back (
+        { .position = pos,
+          .radius = radius,
+          .yaw = unit (rng) * lr::mp::tau,
+          .seed = lr::k_apollo_seed + static_cast<std::uint32_t> (i) * 193u });
       if (radius >= 0.72f * u::m) {
         colliders.push_back ({ .root = pos,
                                .axis = up,
@@ -799,8 +809,8 @@ namespace moppe::game {
       const radians_t ang = unit (rng) * lr::mp::tau;
       const meters_t dist = (9.5f + 74.0f * std::sqrt (unit (rng))) * u::m;
       const plan_position_t p =
-        center + plan_displacement (dist * libm::cos (ang),
-                                    dist * libm::sin (ang));
+        center +
+        plan_displacement (dist * libm::cos (ang), dist * libm::sin (ang));
       if (hypot (p - center) < 9.0f * u::m ||
           hypot (p - plan (m_lm_pos)) < 4.8f * u::m ||
           hypot (p - plan (m_lrv_pos)) < 2.8f * u::m ||
@@ -866,19 +876,21 @@ namespace moppe::game {
       const meters_t z = static_cast<float> (rz) * dz;
       const std::size_t idx = dom.offset ({ rx, rz });
       const meters_t y_rel =
-        terrain::surface_elevation_value (elev_col[idx]) * u::m - base_elevation;
+        terrain::surface_elevation_value (elev_col[idx]) * u::m -
+        base_elevation;
       const auto& n = norm_col[idx].numerical_value_ref_in (one);
-      const proportion_t slope = lr::prop (1.0f - std::clamp (n[1], 0.0f, 1.0f));
-      const proportion_t grain = lr::fbm_2d (
-        lr::mag (meters_value (x) * 0.045f),
-        lr::mag (meters_value (z) * 0.045f),
-        3,
-        709u);
-      const proportion_t patches = lr::fbm_2d (
-        lr::mag (meters_value (x) * 0.009f),
-        lr::mag (meters_value (z) * 0.009f),
-        3,
-        919u);
+      const proportion_t slope =
+        lr::prop (1.0f - std::clamp (n[1], 0.0f, 1.0f));
+      const proportion_t grain =
+        lr::fbm_2d (lr::mag (meters_value (x) * 0.045f),
+                    lr::mag (meters_value (z) * 0.045f),
+                    3,
+                    709u);
+      const proportion_t patches =
+        lr::fbm_2d (lr::mag (meters_value (x) * 0.009f),
+                    lr::mag (meters_value (z) * 0.009f),
+                    3,
+                    919u);
       const proportion_t highland_frac =
         lr::prop (smoothstep (4.0f, 48.0f, meters_value (y_rel)));
       const proportion_t ejecta_frac =
@@ -892,12 +904,14 @@ namespace moppe::game {
       const DisplayColor highland (0.72f, 0.725f, 0.74f);
       const DisplayColor fresh_ejecta (0.84f, 0.845f, 0.86f);
 
-      DisplayColor c = mix_display (
-        mare_dark,
-        mare_mid,
-        patches.numerical_value_in (one) * blend_weight[one]);
-      c = mix_display (
-        c, highland, highland_frac.numerical_value_in (one) * blend_weight[one]);
+      DisplayColor c =
+        mix_display (mare_dark,
+                     mare_mid,
+                     patches.numerical_value_in (one) * blend_weight[one]);
+      c = mix_display (c,
+                       highland,
+                       highland_frac.numerical_value_in (one) *
+                         blend_weight[one]);
       c = mix_display (c,
                        fresh_ejecta,
                        0.55f * ejecta_frac.numerical_value_in (one) *
@@ -988,54 +1002,52 @@ namespace moppe::game {
 
     const auto sample_earth = [&] (const direction_t& n) -> DisplayColor {
       const auto& nv = direction_value (n);
-      const direction_t p = unit_direction (
-        Vec3 (nv[0] * 0.92f + nv[1] * 0.39f,
-              -nv[0] * 0.39f + nv[1] * 0.92f,
-              nv[2]));
+      const direction_t p = unit_direction (Vec3 (
+        nv[0] * 0.92f + nv[1] * 0.39f, -nv[0] * 0.39f + nv[1] * 0.92f, nv[2]));
       const auto& pv = direction_value (p);
       const proportion_t lat = lr::prop (std::fabs (pv[1]));
       const proportion_t macro = lr::prop (
-        0.55f *
-          lr::fbm_3d (displacement (pv * 1.55f + Vec3 (1.4f, 2.1f, 3.8f)),
-                      4,
-                      1969u)
-            .numerical_value_in (one) +
+        0.55f * lr::fbm_3d (
+                  displacement (pv * 1.55f + Vec3 (1.4f, 2.1f, 3.8f)), 4, 1969u)
+                  .numerical_value_in (one) +
         0.45f * (0.5f + 0.5f * std::sin (pv[0] * 2.8f + 1.4f * pv[2] + 0.8f) *
                           std::cos (pv[1] * 2.2f - 0.7f * pv[0])));
       const proportion_t detail = lr::fbm_3d (
         displacement (pv * 5.8f + Vec3 (7.2f, 0.8f, 4.1f)), 3, 2001u);
-      const proportion_t continent = lr::prop (smoothstep (
-        0.435f,
-        0.485f,
-        macro.numerical_value_in (one) +
-          0.16f * (detail.numerical_value_in (one) - 0.5f)));
-      const proportion_t ice = lr::prop (smoothstep (
-        0.72f,
-        0.84f,
-        lat.numerical_value_in (one) +
-          0.10f * (detail.numerical_value_in (one) - 0.5f)));
+      const proportion_t continent = lr::prop (
+        smoothstep (0.435f,
+                    0.485f,
+                    macro.numerical_value_in (one) +
+                      0.16f * (detail.numerical_value_in (one) - 0.5f)));
+      const proportion_t ice = lr::prop (
+        smoothstep (0.72f,
+                    0.84f,
+                    lat.numerical_value_in (one) +
+                      0.10f * (detail.numerical_value_in (one) - 0.5f)));
 
       const displacement_t cloud_p =
         displacement (Vec3 (pv[0] * 2.2f + 0.60f * std::sin (pv[1] * 6.5f),
                             pv[1] * 4.2f,
                             pv[2] * 2.2f + 0.60f * std::cos (pv[1] * 6.5f)));
-      const proportion_t cloud_raw = lr::fbm_3d (
-        cloud_p + displacement (Vec3 (2.7f, 4.3f, 1.8f)), 4, 888u);
-      const proportion_t clouds =
-        lr::prop (smoothstep (0.44f, 0.59f, cloud_raw.numerical_value_in (one)));
+      const proportion_t cloud_raw =
+        lr::fbm_3d (cloud_p + displacement (Vec3 (2.7f, 4.3f, 1.8f)), 4, 888u);
+      const proportion_t clouds = lr::prop (
+        smoothstep (0.44f, 0.59f, cloud_raw.numerical_value_in (one)));
 
       const DisplayColor deep_ocean (0.03f, 0.11f, 0.38f);
       const DisplayColor shallow_ocean (0.06f, 0.28f, 0.58f);
-      const DisplayColor ocean = mix_display (
-        deep_ocean,
-        shallow_ocean,
-        smoothstep (0.38f, 0.50f, macro.numerical_value_in (one)) *
-          blend_weight[one]);
+      const DisplayColor ocean =
+        mix_display (deep_ocean,
+                     shallow_ocean,
+                     smoothstep (0.38f, 0.50f, macro.numerical_value_in (one)) *
+                       blend_weight[one]);
       const DisplayColor lush (0.14f, 0.42f, 0.15f);
       const DisplayColor desert (0.76f, 0.60f, 0.34f);
       const proportion_t arid = lr::prop (
-        smoothstep (
-          0.10f, 0.50f, 1.0f - std::fabs (lat.numerical_value_in (one) - 0.28f) * 2.6f) *
+        smoothstep (0.10f,
+                    0.50f,
+                    1.0f -
+                      std::fabs (lat.numerical_value_in (one) - 0.28f) * 2.6f) *
         smoothstep (0.32f, 0.62f, detail.numerical_value_in (one)));
       DisplayColor surface = mix_display (
         ocean,
@@ -1045,13 +1057,12 @@ namespace moppe::game {
       surface = mix_display (surface,
                              DisplayColor (0.94f, 0.96f, 1.0f),
                              ice.numerical_value_in (one) * blend_weight[one]);
-      surface = mix_display (
-        surface,
-        DisplayColor (0.98f, 0.99f, 1.0f),
-        (0.88f * clouds.numerical_value_in (one)) * blend_weight[one]);
+      surface = mix_display (surface,
+                             DisplayColor (0.98f, 0.99f, 1.0f),
+                             (0.88f * clouds.numerical_value_in (one)) *
+                               blend_weight[one]);
 
-      const magnitude_t ndotl =
-        lr::mag (dot (nv, direction_value (sun)));
+      const magnitude_t ndotl = lr::mag (dot (nv, direction_value (sun)));
       const scale_factor_t lit =
         (smoothstep (-0.06f, 0.16f, scalar_value (ndotl)) *
          (0.20f + 0.96f * std::max (0.0f, scalar_value (ndotl)))) *
@@ -1064,11 +1075,12 @@ namespace moppe::game {
         std::pow (std::max (0.0f, dot (nv, direction_value (half_v))), 26.0f) *
         0.42f * smoothstep (0.0f, 0.25f, scalar_value (ndotl)));
       const proportion_t limb = lr::prop (std::pow (
-        1.0f - std::clamp (dot (nv, direction_value (view_from_earth)), 0.0f, 1.0f),
+        1.0f -
+          std::clamp (dot (nv, direction_value (view_from_earth)), 0.0f, 1.0f),
         3.0f));
-      const proportion_t sunlit_limb = lr::prop (
-        limb.numerical_value_in (one) *
-        smoothstep (-0.02f, 0.38f, scalar_value (ndotl)));
+      const proportion_t sunlit_limb =
+        lr::prop (limb.numerical_value_in (one) *
+                  smoothstep (-0.02f, 0.38f, scalar_value (ndotl)));
       const proportion_t night =
         lr::prop (1.0f - smoothstep (-0.10f, 0.05f, scalar_value (ndotl)));
       const proportion_t cities = lr::prop (
@@ -1163,26 +1175,23 @@ namespace moppe::game {
       const position_t base = m_flag_pos;
       const direction_t along_flag =
         unit_direction (normalized (Vec3 (0.82f, 0.0f, -0.57f)));
-      const direction_t face_n =
-        unit_direction (cross (direction_value (up),
-                               direction_value (along_flag)));
+      const direction_t face_n = unit_direction (
+        cross (direction_value (up), direction_value (along_flag)));
       const position_t pole_top =
         base + quantity_cast<isq::position_vector> (along (up, 3.05f * u::m));
       const position_t bar_end =
         pole_top +
         quantity_cast<isq::position_vector> (along (along_flag, 1.82f * u::m));
 
-      dl.material (0.75f * proportion[one],
-                   0.30f * proportion[one],
-                   lr::p0,
-                   lr::p0);
-      lr::emit_strut (dl,
-                      base - quantity_cast<isq::position_vector> (
-                               along (up, 0.25f * u::m)),
-                      pole_top,
-                      0.032f * u::m,
-                      10,
-                      alum);
+      dl.material (
+        0.75f * proportion[one], 0.30f * proportion[one], lr::p0, lr::p0);
+      lr::emit_strut (
+        dl,
+        base - quantity_cast<isq::position_vector> (along (up, 0.25f * u::m)),
+        pole_top,
+        0.032f * u::m,
+        10,
+        alum);
       lr::emit_strut (dl, pole_top, bar_end, 0.024f * u::m, 8, alum);
 
       dl.material (lr::p0, 0.82f * proportion[one], lr::p0, lr::p0);
@@ -1194,16 +1203,19 @@ namespace moppe::game {
       const DisplayColor flag_white (0.94f, 0.95f, 0.96f);
       const DisplayColor flag_blue (0.09f, 0.17f, 0.46f);
 
-      const auto flag_pt = [&] (proportion_t u_f, proportion_t v_f) -> position_t {
-        const meters_t ripple =
-          0.036f *
-          std::sin (u_f.numerical_value_in (one) * 8.2f +
-                    v_f.numerical_value_in (one) * 1.4f) *
-          (0.25f + 0.75f * u_f.numerical_value_in (one)) * u::m;
+      const auto flag_pt = [&] (proportion_t u_f,
+                                proportion_t v_f) -> position_t {
+        const meters_t ripple = 0.036f *
+                                std::sin (u_f.numerical_value_in (one) * 8.2f +
+                                          v_f.numerical_value_in (one) * 1.4f) *
+                                (0.25f + 0.75f * u_f.numerical_value_in (one)) *
+                                u::m;
         return pole_top +
                quantity_cast<isq::position_vector> (
-                 along (along_flag, 0.04f * u::m + u_f.numerical_value_in (one) * flag_w) -
-                 along (up, 0.03f * u::m + v_f.numerical_value_in (one) * flag_h) +
+                 along (along_flag,
+                        0.04f * u::m + u_f.numerical_value_in (one) * flag_w) -
+                 along (up,
+                        0.03f * u::m + v_f.numerical_value_in (one) * flag_h) +
                  along (face_n, ripple));
       };
 
@@ -1213,20 +1225,22 @@ namespace moppe::game {
         const proportion_t v1 = lr::prop (static_cast<float> (s + 1) / stripes);
         for (int iu = 0; iu < segs_u; ++iu) {
           const proportion_t u0 = lr::prop (static_cast<float> (iu) / segs_u);
-          const proportion_t u1 = lr::prop (static_cast<float> (iu + 1) / segs_u);
+          const proportion_t u1 =
+            lr::prop (static_cast<float> (iu + 1) / segs_u);
           const bool in_canton = (s < 7) && (iu < 4);
           DisplayColor c = (s % 2 == 0) ? flag_red : flag_white;
           if (in_canton)
-            c = ((s + iu) % 2 == 0)
-                  ? flag_blue
-                  : mix_display (flag_blue, flag_white, 0.26f * blend_weight[one]);
+            c = ((s + iu) % 2 == 0) ? flag_blue
+                                    : mix_display (flag_blue,
+                                                   flag_white,
+                                                   0.26f * blend_weight[one]);
           const position_t p00 = flag_pt (u0, v0);
           const position_t p10 = flag_pt (u1, v0);
           const position_t p11 = flag_pt (u1, v1);
           const position_t p01 = flag_pt (u0, v1);
-          const direction_t n = unit_direction (normalized (
-            cross (position_value (p01) - position_value (p00),
-                   position_value (p10) - position_value (p00))));
+          const direction_t n = unit_direction (
+            normalized (cross (position_value (p01) - position_value (p00),
+                               position_value (p10) - position_value (p00))));
           dl.color (c);
           dl.normal (direction_value (n));
           dl.vertex (position_value (p00));
@@ -1244,10 +1258,8 @@ namespace moppe::game {
         unit_direction (normalized (Vec3 (-0.52f, 0.0f, -0.85f)));
       const direction_t right =
         unit_direction (cross (direction_value (up), direction_value (fwd)));
-      dl.material (0.45f * proportion[one],
-                   0.45f * proportion[one],
-                   lr::p0,
-                   lr::p0);
+      dl.material (
+        0.45f * proportion[one], 0.45f * proportion[one], lr::p0, lr::p0);
       lr::emit_oriented_box (dl,
                              m_plaque_pos,
                              right,
@@ -1268,12 +1280,10 @@ namespace moppe::game {
                              1.05f * u::m,
                              0.10f * u::m,
                              alum);
-      const direction_t tilt_n =
-        unit_direction (normalized (direction_value (fwd) * 0.80f +
-                                    direction_value (up) * 0.60f));
-      const direction_t tilt_up =
-        unit_direction (cross (direction_value (tilt_n),
-                               direction_value (right)));
+      const direction_t tilt_n = unit_direction (normalized (
+        direction_value (fwd) * 0.80f + direction_value (up) * 0.60f));
+      const direction_t tilt_up = unit_direction (
+        cross (direction_value (tilt_n), direction_value (right)));
       const position_t board_center =
         m_plaque_pos +
         quantity_cast<isq::position_vector> (along (up, 1.12f * u::m));
@@ -1330,9 +1340,9 @@ namespace moppe::game {
                     render::TextAlign::Center);
         const position_t text_origin =
           board_center +
-          quantity_cast<isq::position_vector> (
-            along (right, -0.52f * u::m) + along (tilt_up, 0.26f * u::m) +
-            along (tilt_n, 0.032f * u::m));
+          quantity_cast<isq::position_vector> (along (right, -0.52f * u::m) +
+                                               along (tilt_up, 0.26f * u::m) +
+                                               along (tilt_n, 0.032f * u::m));
         tl.place (position_value (text_origin),
                   direction_value (right) * 0.001f,
                   direction_value (tilt_up) * 0.001f);
@@ -1347,10 +1357,8 @@ namespace moppe::game {
       const meters_t deck_y1 = 2.68f * u::m;
       const meters_t oct_r = 2.18f * u::m;
 
-      dl.material (0.72f * proportion[one],
-                   0.34f * proportion[one],
-                   lr::p0,
-                   lr::p0);
+      dl.material (
+        0.72f * proportion[one], 0.34f * proportion[one], lr::p0, lr::p0);
       mp::emit_cyl_y (dl,
                       x_of (lm),
                       z_of (lm),
@@ -1369,10 +1377,8 @@ namespace moppe::game {
                       oct_r * 1.02f,
                       8,
                       kapton_amber);
-      dl.material (0.65f * proportion[one],
-                   0.38f * proportion[one],
-                   lr::p0,
-                   lr::p0);
+      dl.material (
+        0.65f * proportion[one], 0.38f * proportion[one], lr::p0, lr::p0);
       mp::emit_cyl_y (dl,
                       x_of (lm),
                       z_of (lm),
@@ -1382,10 +1388,8 @@ namespace moppe::game {
                       0.96f * u::m,
                       12,
                       foil_silver);
-      dl.material (0.35f * proportion[one],
-                   0.52f * proportion[one],
-                   lr::p0,
-                   lr::p0);
+      dl.material (
+        0.35f * proportion[one], 0.52f * proportion[one], lr::p0, lr::p0);
       mp::emit_cyl_y (dl,
                       x_of (lm),
                       z_of (lm),
@@ -1410,10 +1414,9 @@ namespace moppe::game {
         const position_t knee =
           lm + quantity_cast<isq::position_vector> (
                  along (radial, 2.88f * u::m) + along (up, 1.55f * u::m));
-        const position_t top_mount =
-          lm + quantity_cast<isq::position_vector> (
-                 along (radial, 2.02f * u::m) +
-                 along (up, deck_y1 - 0.14f * u::m));
+        const position_t top_mount = lm + quantity_cast<isq::position_vector> (
+                                            along (radial, 2.02f * u::m) +
+                                            along (up, deck_y1 - 0.14f * u::m));
         const position_t bot_l =
           lm + quantity_cast<isq::position_vector> (
                  along (radial, 1.98f * u::m) + along (tang, 0.72f * u::m) +
@@ -1423,10 +1426,8 @@ namespace moppe::game {
                  along (radial, 1.98f * u::m) - along (tang, 0.72f * u::m) +
                  along (up, deck_y0 + 0.18f * u::m));
 
-        dl.material (0.72f * proportion[one],
-                     0.34f * proportion[one],
-                     lr::p0,
-                     lr::p0);
+        dl.material (
+          0.72f * proportion[one], 0.34f * proportion[one], lr::p0, lr::p0);
         lr::emit_strut (dl, top_mount, knee, 0.075f * u::m, 8, kapton_gold);
         lr::emit_strut (dl, knee, foot, 0.068f * u::m, 8, kapton_gold);
         lr::emit_strut (dl, bot_l, knee, 0.048f * u::m, 6, alum);
@@ -1444,31 +1445,30 @@ namespace moppe::game {
           for (int r_i = 0; r_i < 6; ++r_i) {
             const proportion_t t =
               lr::prop (0.18f + 0.13f * static_cast<float> (r_i));
-            const position_t p =
-              position (position_value (foot) * (1.0f - t.numerical_value_in (one)) +
-                        position_value (knee) * t.numerical_value_in (one) +
-                        direction_value (radial) * 0.14f);
-            const position_t ra =
-              p - quantity_cast<isq::position_vector> (along (tang, 0.24f * u::m));
-            const position_t rb =
-              p + quantity_cast<isq::position_vector> (along (tang, 0.24f * u::m));
+            const position_t p = position (
+              position_value (foot) * (1.0f - t.numerical_value_in (one)) +
+              position_value (knee) * t.numerical_value_in (one) +
+              direction_value (radial) * 0.14f);
+            const position_t ra = p - quantity_cast<isq::position_vector> (
+                                        along (tang, 0.24f * u::m));
+            const position_t rb = p + quantity_cast<isq::position_vector> (
+                                        along (tang, 0.24f * u::m));
             lr::emit_strut (dl, ra, rb, 0.022f * u::m, 6, alum);
           }
         }
       }
     }
 
-    // 4) Lunar Roving Vehicle (LRV Moon Buggy) with wire wheels & umbrella dish.
+    // 4) Lunar Roving Vehicle (LRV Moon Buggy) with wire wheels & umbrella
+    // dish.
     {
       const position_t lrv = m_lrv_pos;
       const direction_t fwd =
         unit_direction (normalized (Vec3 (-0.64f, 0.0f, 0.77f)));
       const direction_t right =
         unit_direction (cross (direction_value (fwd), direction_value (up)));
-      dl.material (0.60f * proportion[one],
-                   0.42f * proportion[one],
-                   lr::p0,
-                   lr::p0);
+      dl.material (
+        0.60f * proportion[one], 0.42f * proportion[one], lr::p0, lr::p0);
       lr::emit_oriented_box (dl,
                              lrv,
                              right,
@@ -1492,8 +1492,8 @@ namespace moppe::game {
         kapton_gold);
       for (const meters_t sx : { -0.44f * u::m, 0.44f * u::m }) {
         const position_t seat =
-          lrv + quantity_cast<isq::position_vector> (
-                  along (right, sx) - along (fwd, 0.18f * u::m));
+          lrv + quantity_cast<isq::position_vector> (along (right, sx) -
+                                                     along (fwd, 0.18f * u::m));
         lr::emit_oriented_box (dl,
                                seat,
                                right,
@@ -1504,25 +1504,25 @@ namespace moppe::game {
                                0.64f * u::m,
                                0.26f * u::m,
                                white_hull);
-        lr::emit_oriented_box (
-          dl,
-          seat - quantity_cast<isq::position_vector> (along (fwd, 0.24f * u::m)),
-          right,
-          up,
-          fwd,
-          0.26f * u::m,
-          0.62f * u::m,
-          1.26f * u::m,
-          0.04f * u::m,
-          white_hull);
+        lr::emit_oriented_box (dl,
+                               seat - quantity_cast<isq::position_vector> (
+                                        along (fwd, 0.24f * u::m)),
+                               right,
+                               up,
+                               fwd,
+                               0.26f * u::m,
+                               0.62f * u::m,
+                               1.26f * u::m,
+                               0.04f * u::m,
+                               white_hull);
       }
       for (const meters_t sx : { -0.98f * u::m, 0.98f * u::m }) {
         for (const meters_t sz : { -1.10f * u::m, 1.10f * u::m }) {
-          const position_t hub =
-            lrv + quantity_cast<isq::position_vector> (
-                    along (right, sx) + along (fwd, sz) +
-                    along (up, 0.41f * u::m));
-          const meters_t half_w = sx > 0.0f * u::m ? 0.12f * u::m : -0.12f * u::m;
+          const position_t hub = lrv + quantity_cast<isq::position_vector> (
+                                         along (right, sx) + along (fwd, sz) +
+                                         along (up, 0.41f * u::m));
+          const meters_t half_w =
+            sx > 0.0f * u::m ? 0.12f * u::m : -0.12f * u::m;
           const position_t w_in =
             hub - quantity_cast<isq::position_vector> (along (right, half_w));
           const position_t w_out =
@@ -1533,23 +1533,23 @@ namespace moppe::game {
                           0.41f * u::m,
                           14,
                           DisplayColor (0.34f, 0.35f, 0.37f));
-          lr::emit_oriented_box (
-            dl,
-            hub + quantity_cast<isq::position_vector> (along (up, 0.45f * u::m)),
-            right,
-            up,
-            fwd,
-            0.16f * u::m,
-            0.0f * u::m,
-            0.05f * u::m,
-            0.44f * u::m,
-            white_hull);
+          lr::emit_oriented_box (dl,
+                                 hub + quantity_cast<isq::position_vector> (
+                                         along (up, 0.45f * u::m)),
+                                 right,
+                                 up,
+                                 fwd,
+                                 0.16f * u::m,
+                                 0.0f * u::m,
+                                 0.05f * u::m,
+                                 0.44f * u::m,
+                                 white_hull);
         }
       }
       const position_t mast_base =
-        lrv + quantity_cast<isq::position_vector> (
-                along (right, 0.56f * u::m) + along (fwd, 0.85f * u::m) +
-                along (up, 0.90f * u::m));
+        lrv + quantity_cast<isq::position_vector> (along (right, 0.56f * u::m) +
+                                                   along (fwd, 0.85f * u::m) +
+                                                   along (up, 0.90f * u::m));
       const position_t dish_hub =
         mast_base +
         quantity_cast<isq::position_vector> (along (up, 1.18f * u::m));
@@ -1594,14 +1594,12 @@ namespace moppe::game {
     {
       const position_t al = m_alsep_pos;
       const direction_t to_earth = earth_direction ();
-      const direction_t right = unit_direction (normalized (
-        cross (direction_value (to_earth), direction_value (up))));
+      const direction_t right = unit_direction (
+        normalized (cross (direction_value (to_earth), direction_value (up))));
       const direction_t panel_up = unit_direction (
         cross (direction_value (right), direction_value (to_earth)));
-      dl.material (0.45f * proportion[one],
-                   0.30f * proportion[one],
-                   lr::p0,
-                   lr::p0);
+      dl.material (
+        0.45f * proportion[one], 0.30f * proportion[one], lr::p0, lr::p0);
       lr::emit_oriented_box (
         dl,
         al + quantity_cast<isq::position_vector> (along (up, 0.52f * u::m)),
@@ -1649,7 +1647,8 @@ namespace moppe::game {
     m_boulders_mesh = r.create_mesh (dl);
   }
 
-  void LunarRealm::cast_shadows (render::Renderer& r, const position_t& camera) {
+  void LunarRealm::cast_shadows (render::Renderer& r,
+                                 const position_t& camera) {
     if (!m_gpu_ready)
       return;
     for (const TerrainChunk& ch : m_chunks) {
@@ -1664,16 +1663,14 @@ namespace moppe::game {
       r.draw_mesh (*m_boulders_mesh, Mat4::identity ());
   }
 
-  void LunarRealm::draw (render::Renderer& r,
-                         const position_t& camera,
-                         seconds_t) {
+  void
+  LunarRealm::draw (render::Renderer& r, const position_t& camera, seconds_t) {
     if (!m_gpu_ready)
       return;
     if (m_earth_mesh) {
       const position_t earth_center =
-        camera +
-        quantity_cast<isq::position_vector> (
-          along (earth_direction (), 1450.0f * u::m));
+        camera + quantity_cast<isq::position_vector> (
+                   along (earth_direction (), 1450.0f * u::m));
       r.draw_mesh (*m_earth_mesh,
                    Mat4::translation (position_value (earth_center)));
     }

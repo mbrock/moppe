@@ -527,11 +527,10 @@ namespace moppe::game {
              0.02f * std::sin (seconds_value (time) * 12.9f + 1.7f)) *
             scale_factor[one];
           lighting.lamp_reach = 11.0f * u::m;
-          lighting.lamp_color =
-            scale_display (DisplayColor (1.30f, 0.95f, 0.55f),
-                           dark.numerical_value_in (one) *
-                             flicker.numerical_value_in (one) *
-                             scale_factor[one]);
+          lighting.lamp_color = scale_display (
+            DisplayColor (1.30f, 0.95f, 0.55f),
+            dark.numerical_value_in (one) * flicker.numerical_value_in (one) *
+              scale_factor[one]);
         } else {
           // The day's light, warmed by the boards it comes in over.
           lighting.lamp_reach = 13.0f * u::m;
@@ -596,11 +595,10 @@ namespace moppe::game {
           scale_factor[one];
         lighting.lamp_position = *best_bulb;
         lighting.lamp_reach = 16.0f * u::m;
-        lighting.lamp_color =
-          scale_display (DisplayColor (1.45f, 0.96f, 0.48f),
-                         dark.numerical_value_in (one) *
-                           flicker.numerical_value_in (one) *
-                           scale_factor[one]);
+        lighting.lamp_color = scale_display (
+          DisplayColor (1.45f, 0.96f, 0.48f),
+          dark.numerical_value_in (one) * flicker.numerical_value_in (one) *
+            scale_factor[one]);
       }
     }
   }
