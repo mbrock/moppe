@@ -2,6 +2,9 @@
 
 #include <tests/test.hh>
 
+#include <queue>
+#include <set>
+
 namespace {
   using namespace moppe;
   using namespace moppe::game;
@@ -216,6 +219,8 @@ MOPPE_TEST (arcade_puzzles_and_computer_opponent) {
     games.click (area, float (size / 2 + i % (240 / size) * size) * u::pt,
                  float (60 + size / 2 + i / (240 / size) * size) * u::pt);
   };
+  games.click (area, 15.f * u::pt, 15.f * u::pt);
+  MOPPE_CHECK (games.game () == Arcade::Game::lights);
   std::array<int, 16> before;
   for (int i = 0; i < 16; ++i)
     before[i] = games.visible_tile (i);
@@ -251,5 +256,132 @@ MOPPE_TEST (arcade_puzzles_and_computer_opponent) {
   games.key (Key::R);
   MOPPE_CHECK (!games.finished () && games.moves () == 0);
   games.key (Key::E);
+  MOPPE_CHECK (games.game () == Arcade::Game::grove);
+  games.click (area, 15.f * u::pt, 15.f * u::pt);
+  MOPPE_CHECK (games.game () == Arcade::Game::lights);
   MOPPE_CHECK (games.moves () == 1);
+}
+
+namespace {
+  constexpr Arcade::Area island_area { 0.f * u::pt, 0.f * u::pt,
+                                      250.f * u::pt, 352.f * u::pt };
+
+  void tap_island (Arcade& game, int i) {
+    game.click (island_area, float (125 + 25 * (i % 5 - i / 5)) * u::pt,
+                float (180 + 18 * (i % 5 + i / 5 - 4)) * u::pt);
+  }
+
+  // Try the 70 shortest routes across the island using only visible tiles.
+  bool can_connect (Arcade game, int at = 0, int incoming = 0) {
+    if (game.finished ())
+      return true;
+    if (at == 24)
+      return false;
+    for (int step : { 1, 5 }) {
+      if ((step == 1 && at % 5 == 4) || at + step > 24)
+        continue;
+      Arcade branch = game;
+      if (game.game () == Arcade::Game::span) {
+        if (!game.visible_tile (at))
+          tap_island (branch, at);
+      } else if (at) {
+        const int ports = incoming | (step == 1 ? 2 : 4);
+        for (int n = 0; n < 4 && branch.visible_tile (at) != ports; ++n)
+          tap_island (branch, at);
+        if (!branch.finished () && branch.visible_tile (at) != ports)
+          continue;
+      }
+      if (can_connect (branch, at + step, step == 1 ? 8 : 1))
+        return true;
+    }
+    return false;
+  }
+
+  bool can_walk_to_win (const Arcade& game) {
+    using platform::Key;
+    std::queue<Arcade> todo;
+    std::set<std::pair<int, unsigned>> seen;
+    todo.push (game);
+    while (!todo.empty ()) {
+      Arcade state = std::move (todo.front ());
+      todo.pop ();
+      if (state.finished ())
+        return true;
+      unsigned items = 0;
+      for (int i = 0; i < 25; ++i)
+        if (state.visible_tile (i) == 2)
+          items |= 1u << i;
+      if (!seen.emplace (state.player (), items).second)
+        continue;
+      for (auto k : { Key::Up, Key::Right, Key::Down, Key::Left }) {
+        Arcade next = state;
+        next.key (k);
+        if (next.moves () > state.moves ())
+          todo.push (std::move (next));
+      }
+    }
+    return false;
+  }
+}
+
+MOPPE_TEST (arcade_islands_build_dig_and_switch_pages) {
+  using platform::Key;
+  Arcade game;
+  for (int i = 0; i < 25; ++i) {
+    const int v = game.visible_tile (i);
+    tap_island (game, i);
+    MOPPE_CHECK (game.visible_tile (i) == (v + 1) % 5);
+  }
+  game.key (Key::B);
+  tap_island (game, 12);
+  tap_island (game, 12);
+  MOPPE_CHECK (game.elevation (12) == 2);
+  game.click (island_area, 228.f * u::pt, 288.f * u::pt);
+  game.click (island_area, 125.f * u::pt, 166.f * u::pt);
+  MOPPE_CHECK (game.elevation (12) == 1);
+  game.click (island_area, 22.f * u::pt, 288.f * u::pt);
+  tap_island (game, 12);
+  MOPPE_CHECK (!game.elevation (12) && !game.visible_tile (12));
+  game.key (Key::E);
+  MOPPE_CHECK (game.game () == Arcade::Game::dig);
+  for (int i = 0; i < 25; ++i)
+    MOPPE_CHECK (game.visible_tile (i) == -1);
+  tap_island (game, 12);
+  tap_island (game, 12);
+  MOPPE_CHECK (game.moves () == 1);
+  for (int i = 0; i < 25; ++i)
+    tap_island (game, i);
+  MOPPE_CHECK (game.finished () && game.moves () <= 16);
+  game.click (island_area, 235.f * u::pt, 15.f * u::pt);
+  MOPPE_CHECK (game.game () == Arcade::Game::push);
+  game.click (island_area, 15.f * u::pt, 15.f * u::pt);
+  MOPPE_CHECK (game.game () == Arcade::Game::dig && game.finished ());
+}
+
+MOPPE_TEST (arcade_generated_islands_have_playable_solutions) {
+  using platform::Key;
+  Arcade game;
+  game.key (Key::E);
+  for (auto which : { Arcade::Game::span, Arcade::Game::ice,
+                      Arcade::Game::push, Arcade::Game::flow }) {
+    game.key (Key::E);
+    MOPPE_CHECK (game.game () == which);
+    for (int n = 0; n < 12; ++n) {
+      MOPPE_CHECK (!game.finished () && !game.moves ());
+      if (which == Arcade::Game::span || which == Arcade::Game::flow) {
+        MOPPE_CHECK (can_connect (game));
+      } else {
+        MOPPE_CHECK (can_walk_to_win (game));
+        const int start = game.player ();
+        for (int x : { 22, 228 })
+          for (int y : { 82, 288 })
+            if (!game.moves ())
+              game.click (island_area, float (x) * u::pt, float (y) * u::pt);
+        MOPPE_CHECK (game.moves () == 1 && game.player () != start);
+        game.key (Key::Backspace);
+        MOPPE_CHECK (!game.moves () && game.player () == start);
+      }
+      game.key (Key::R);
+    }
+  }
 }

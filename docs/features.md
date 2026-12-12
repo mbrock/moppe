@@ -1102,12 +1102,27 @@ build, test, and change the code; read this when working on a feature.
   wheel.
 - Play **Games** on a radar-house computer (`5` or `games` in the shell)
   or tap **Games** at the top of the phone (`Tab` when no dispatch is
-  pending). **Lights** flips a tile and its four neighbours. Turn them all
-  off. **Pairs** hides eight pairs of letters. **Three** pits your X against
-  the computer's O. Click the tabs and tiles, or switch with `Q`/`E`, move
-  with the arrows and play with `Enter` or `Space`. `R` starts a new round.
-  Each device keeps its own boards. Tap **Chat** to return to your draft.
-  Snake remains on the computer's `4` tab.
+  pending). Use the chevrons to page through three sets of games, or
+  `Q`/`E` to cycle through all nine. Click tiles or move with the arrows
+  and play with `Enter` or `Space`. `R` starts a new round. Each device keeps
+  its own boards. Tap **Chat** to return to your draft. Snake remains on the
+  computer's `4` tab. For screenshots, combine `MOPPE_PHONE=games` or
+  `MOPPE_TERMINAL=games` with a title such as `MOPPE_ARCADE=Ice`.
+  - **Grove** is a miniature island sandbox. Choose a corner tool (`B`
+    cycles). Build cycles through trees, mountains, ponds, houses and grass.
+    Raise and Lower change the ground beneath them. Clear resets a tile.
+  - **Dig** hides four gems. Each number counts gems in the eight surrounding
+    blocks. Find them all in 16 digs.
+  - **Span** links two towers. Tap water to lay a plank or tap a plank to
+    pick it up. You have four. Only shared edges connect.
+  - **Ice** slides the red-hatted explorer to the next obstacle. Gather all
+    five crystals. **Push** moves one step at a time. Push both crates onto
+    the gold pads. In either game, tap the diagonal buttons or use the arrow
+    keys. Undo (`Backspace`) retraces up to 100 moves.
+  - **Flow** rotates canal tiles to connect the spring to the tree.
+  - **Lights** flips a tile and its four neighbours. Turn them all off.
+    **Pairs** hides eight pairs of letters. **Three** pits your X against
+    the computer's O.
 - In-game smartphone (`moppe/game/phone.*`, `moppe/game/walker_render.cc`,
   `moppe/game/companion_wire.cc`): press `C` during play (shown beside `[M] Map`
   at the minimap) to pull out your smartphone and chat with your friend. When
