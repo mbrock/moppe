@@ -31,6 +31,10 @@ jobs:
           fi
       - name: Check typed-quantity ratchet
         run: python3 tools/units-report --check
+      - name: Select Mesa's CPU Vulkan driver
+        run: |
+          mesa=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#mesa)
+          echo "VK_DRIVER_FILES=$mesa/share/vulkan/icd.d/lvp_icd.x86_64.json" >> "$GITHUB_ENV"
       - name: Build and test
         run: |
           nix develop --command bash -euc '
@@ -49,8 +53,12 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
-      - name: Install Ninja
-        run: brew install ninja
+      - uses: cachix/install-nix-action@v31
+      - name: Install Ninja and the Metal shader compiler
+        run: |
+          brew install ninja
+          shaderc=$(nix build --no-link --print-out-paths .#luv-shaderc)
+          echo "$shaderc/bin" >> "$GITHUB_PATH"
       - name: Build and compare fingerprint
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
