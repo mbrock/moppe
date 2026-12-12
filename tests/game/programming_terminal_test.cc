@@ -336,8 +336,13 @@ MOPPE_TEST (computer_snake_game_and_draw_all_tabs) {
   MOPPE_CHECK (!term.snake_game_over ());
   MOPPE_CHECK (term.snake_score () == 0);
 
-  // Rendering all 4 tabs produces valid DrawList geometry.
-  for (int t = 0; t < 4; ++t) {
+  term.handle_key (platform::Key::Five, true, ctx);
+  MOPPE_CHECK (term.active_tab () == ProgrammingTerminal::Tab::games);
+  term.handle_key (platform::Key::Tab, true, ctx);
+  MOPPE_CHECK (term.active_tab () == ProgrammingTerminal::Tab::radar);
+
+  // Rendering all 5 tabs produces valid DrawList geometry.
+  for (int t = 0; t < 5; ++t) {
     term.set_tab (static_cast<ProgrammingTerminal::Tab> (t));
     render::DrawList dl;
     render::TextList text;

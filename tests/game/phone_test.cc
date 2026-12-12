@@ -186,3 +186,70 @@ MOPPE_TEST (phone_guards_nan_inputs_peer_truncation_and_tiny_viewports) {
     open_dl, open_text, nullptr, 1280.0f * u::pt, 720.0f * u::pt, bad_ctx);
   MOPPE_CHECK (!open_dl.vertices ().empty ());
 }
+
+MOPPE_TEST (phone_games_keep_chat_and_dispatch_separate) {
+  using platform::Key;
+  Phone phone;
+  const auto ctx = sample_context ();
+  phone.set_open (true, ctx);
+  phone.text_input ("hello");
+  phone.handle_key (Key::Tab, true, ctx);
+  phone.text_input ("er ");
+  MOPPE_CHECK (!phone.handle_key (Key::Enter, true, ctx));
+  MOPPE_CHECK (phone.draft () == "hello");
+  phone.receive_peer_message ("Crew", ctx.self_jacket, "OPS [3,4] fire",
+                              ctx.clock);
+  MOPPE_CHECK (phone.unread_count () == 1);
+  MOPPE_CHECK (!phone.handle_key (Key::Tab, true, ctx));
+  MOPPE_CHECK (phone.unread_count () == 0);
+  const auto reply = phone.handle_key (Key::Tab, true, ctx);
+  MOPPE_CHECK (reply && reply->accepted_pin);
+  MOPPE_CHECK (phone.draft () == "hello");
+}
+
+MOPPE_TEST (arcade_puzzles_and_computer_opponent) {
+  using platform::Key;
+  Arcade games;
+  const Arcade::Area area { 0.f * u::pt, 0.f * u::pt,
+                            240.f * u::pt, 342.f * u::pt };
+  auto pick = [&] (int i, int size = 60) {
+    games.click (area, float (size / 2 + i % (240 / size) * size) * u::pt,
+                 float (60 + size / 2 + i / (240 / size) * size) * u::pt);
+  };
+  std::array<int, 16> before;
+  for (int i = 0; i < 16; ++i)
+    before[i] = games.visible_tile (i);
+  games.key (Key::Enter);
+  for (int i = 0; i < 16; ++i)
+    MOPPE_CHECK ((before[i] != games.visible_tile (i)) ==
+                 (i == 0 || i == 1 || i == 4));
+  games.key (Key::E);
+  MOPPE_CHECK (games.game () == Arcade::Game::pairs);
+  std::array<int, 9> first;
+  first.fill (-1);
+  for (int i = 0; i < 16; ++i) {
+    pick (i);
+    auto& other = first.at (games.visible_tile (i));
+    if (other < 0)
+      other = i;
+    else if (!games.visible_tile (other)) {
+      pick (i);
+      pick (other);
+    }
+  }
+  MOPPE_CHECK (games.finished ());
+  games.click (area, 200.f * u::pt, 15.f * u::pt);
+  MOPPE_CHECK (games.game () == Arcade::Game::three);
+  pick (0, 80);
+  MOPPE_CHECK (games.visible_tile (4) == 2);
+  pick (4, 80);
+  MOPPE_CHECK (games.moves () == 1);
+  pick (1, 80);
+  MOPPE_CHECK (games.visible_tile (2) == 2);
+  pick (8, 80);
+  MOPPE_CHECK (games.finished () && games.visible_tile (6) == 2);
+  games.key (Key::R);
+  MOPPE_CHECK (!games.finished () && games.moves () == 0);
+  games.key (Key::E);
+  MOPPE_CHECK (games.moves () == 1);
+}

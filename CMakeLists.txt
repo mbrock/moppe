@@ -648,6 +648,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/lunar_realm.cc
   moppe/game/phone.cc
   moppe/game/programming_terminal.cc
+  moppe/game/arcade.cc
   moppe/game/fun_trucks_render.cc
   moppe/game/trailhead_base.cc
   moppe/game/trailhead_base_render.cc

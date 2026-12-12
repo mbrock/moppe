@@ -32,8 +32,8 @@ build, test, and change the code; read this when working on a feature.
   clam-shell payload bay doors and Canadarm with `R`, and descend with
   `Shift` (landing gear deploys automatically near the ground).
   `MOPPE_DEMO=spaceship` and `MOPPE_DEMO=nasa_shuttle` start on their pads.
-- The radar house above the garage has four computer views. Stage one with
-  `MOPPE_TERMINAL=radar|ops|shell|snake`. In **Ops** (`2`), click a fire or
+- The radar house above the garage has five computer views. Stage one with
+  `MOPPE_TERMINAL=radar|ops|shell|snake|games`. In **Ops** (`2`), click a fire or
   companion or use Up/Down to track it. Range and bearing are from the
   station. When tracking a fire, the crew list also shows each player's
   distance to it. The local map pin follows the lock until you replace it,
@@ -1100,6 +1100,14 @@ build, test, and change the code; read this when working on a feature.
   swings while `E` is held. Both have amber beacons (`R`).
   `MOPPE_DEMO=garbage_truck` and `MOPPE_DEMO=timber_truck` start at the
   wheel.
+- Play **Games** on a radar-house computer (`5` or `games` in the shell)
+  or tap **Games** at the top of the phone (`Tab` when no dispatch is
+  pending). **Lights** flips a tile and its four neighbours. Turn them all
+  off. **Pairs** hides eight pairs of letters. **Three** pits your X against
+  the computer's O. Click the tabs and tiles, or switch with `Q`/`E`, move
+  with the arrows and play with `Enter` or `Space`. `R` starts a new round.
+  Each device keeps its own boards. Tap **Chat** to return to your draft.
+  Snake remains on the computer's `4` tab.
 - In-game smartphone (`moppe/game/phone.*`, `moppe/game/walker_render.cc`,
   `moppe/game/companion_wire.cc`): press `C` during play (shown beside `[M] Map`
   at the minimap) to pull out your smartphone and chat with your friend. When
@@ -1112,4 +1120,4 @@ build, test, and change the code; read this when working on a feature.
   free UTF-8 typing (`Enter` to send, `Esc` to put away, mouse wheel or
   `Up`/`Down` to scroll), one-click context-aware quick-reply chips, live
   `Pin` location sharing, and a 3D handheld smartphone in the hiker's right
-  hand (`MOPPE_DEMO=phone`, `MOPPE_PHONE=open|chat|toast`).
+  hand (`MOPPE_DEMO=phone`, `MOPPE_PHONE=open|chat|games|toast`).

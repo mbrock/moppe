@@ -18,6 +18,7 @@
 // - Snake: playable retro arcade Snake mini-game right on the computer screen.
 
 #include <moppe/color.hh>
+#include <moppe/game/arcade.hh>
 #include <moppe/game/weather.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/platform/platform.hh>
@@ -117,7 +118,7 @@ namespace moppe::game {
 
   class ProgrammingTerminal {
   public:
-    enum class Tab : std::uint8_t { radar, ops, shell, snake };
+    enum class Tab : std::uint8_t { radar, ops, shell, snake, games };
 
     static constexpr std::size_t max_input_bytes = 96;
     static constexpr std::size_t max_shell_lines = 48;
@@ -258,6 +259,7 @@ namespace moppe::game {
     void step_snake ();
     void spawn_snake_food ();
 
+    Arcade m_arcade;
     bool m_open = false;
     Tab m_tab = Tab::radar;
     RadarCategory m_category = RadarCategory::all;

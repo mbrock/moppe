@@ -81,7 +81,7 @@ namespace moppe::game {
         Rect frame;
         Rect screen;
         Rect top_bar;
-        std::array<Rect, 4> tabs;
+        std::array<Rect, 5> tabs;
         Rect close_btn;
         Rect body;
         // Radar tab regions.
@@ -139,9 +139,9 @@ namespace moppe::game {
         const points_t tab_gap = 6.0f * u::pt;
         const points_t tab_avail =
           std::max (200.0f * u::pt,
-                    l.close_btn.x - 12.0f * u::pt - tab_x0 - 3.0f * tab_gap);
-        const points_t tab_w = std::min (118.0f * u::pt, tab_avail * 0.25f);
-        for (int i = 0; i < 4; ++i)
+                    l.close_btn.x - 12.0f * u::pt - tab_x0 - 4.0f * tab_gap);
+        const points_t tab_w = std::min (118.0f * u::pt, tab_avail * 0.2f);
+        for (int i = 0; i < 5; ++i)
           l.tabs[static_cast<std::size_t> (i)] = {
             tab_x0 + static_cast<float> (i) * (tab_w + tab_gap),
             bar_y,
@@ -692,7 +692,7 @@ namespace moppe::game {
                 programming_terminal_parts::radar_cyan);
     push_shell ("3 rooftop radar dishes linked (Waveguide / 4.6m Dish / Mesh).",
                 programming_terminal_parts::radar_green);
-    push_shell ("Type 'help' or click a command below. Use [1]-[4] for apps.",
+    push_shell ("Type 'help' or click a command below. Use [1]-[5] for apps.",
                 programming_terminal_parts::text_muted);
     reset_snake ();
   }
@@ -1001,7 +1001,7 @@ namespace moppe::game {
                   text_muted);
       push_shell ("  message <text>   - radio the crew or your own phone",
                   text_muted);
-      push_shell ("  compile / matrix / snake / clear", text_muted);
+      push_shell ("  compile / matrix / snake / games / clear", text_muted);
       return act;
     }
 
@@ -1185,6 +1185,10 @@ namespace moppe::game {
       return act;
     }
 
+    if (verb == "games") {
+      m_tab = Tab::games;
+      return act;
+    }
     if (verb == "snake") {
       m_tab = Tab::snake;
       return act;
@@ -1222,9 +1226,9 @@ namespace moppe::game {
       return act;
     }
 
-    // Tab switching via 1-4 (outside shell typing, or Tab always cycles tabs).
+    // Tab switching via 1-5 (outside shell typing, or Tab always cycles tabs).
     if (k == Key::Tab) {
-      m_tab = static_cast<Tab> ((static_cast<int> (m_tab) + 1) % 4);
+      m_tab = static_cast<Tab> ((static_cast<int> (m_tab) + 1) % 5);
       return act;
     }
     if (m_tab != Tab::shell) {
@@ -1238,6 +1242,10 @@ namespace moppe::game {
       }
       if (k == Key::Three) {
         m_tab = Tab::shell;
+        return act;
+      }
+      if (k == Key::Five) {
+        m_tab = Tab::games;
         return act;
       }
       if (k == Key::Four) {
@@ -1348,6 +1356,9 @@ namespace moppe::game {
       return act;
     }
 
+    if (m_tab == Tab::games)
+      m_arcade.key (k);
+
     if (m_tab == Tab::snake) {
       if (k == Key::Space || k == Key::Enter) {
         if (m_snake_dead)
@@ -1409,7 +1420,7 @@ namespace moppe::game {
       return act;
     }
 
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
       if (l.tabs[static_cast<std::size_t> (i)].contains (x, y)) {
         m_tab = static_cast<Tab> (i);
         return act;
@@ -1563,6 +1574,9 @@ namespace moppe::game {
       return act;
     }
 
+    if (m_tab == Tab::games)
+      m_arcade.click ({ l.body.x, l.body.y, l.body.w, l.body.h }, x, y);
+
     if (m_tab == Tab::snake) {
       if (l.snake_restart_btn.contains (x, y)) {
         reset_snake ();
@@ -1685,20 +1699,22 @@ namespace moppe::game {
                   make_style (13.0f * u::pt, text_bright, op1));
     }
 
-    // 4 app tabs + Close button.
-    static constexpr std::array<const char*, 4> tab_labels {
+    // 5 app tabs + Close button.
+    static constexpr std::array<const char*, 5> tab_labels {
       "1  RADAR",
       "2  OPS",
       "3  TERMINAL",
       "4  SNAKE",
+      "5  GAMES",
     };
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
       const Rect& r = l.tabs[static_cast<std::size_t> (i)];
       draw_button (dl,
                    text,
                    font,
                    r,
-                   tab_labels[static_cast<std::size_t> (i)],
+                   r.w < 85.f * u::pt && i == 2 ? "3  SHELL" :
+                     tab_labels[static_cast<std::size_t> (i)],
                    r.contains (m_pointer_x, m_pointer_y),
                    static_cast<int> (m_tab) == i,
                    radar_cyan);
@@ -2374,6 +2390,12 @@ namespace moppe::game {
     }
 
     // =========================================================================
+    else if (m_tab == Tab::games) {
+      m_arcade.draw (dl, text, font,
+                     { l.body.x, l.body.y, l.body.w, l.body.h },
+                     op1, m_pointer_x, m_pointer_y);
+    }
+
     // TAB 4: PLAYABLE RETRO SNAKE MINI-GAME
     // =========================================================================
     else if (m_tab == Tab::snake) {

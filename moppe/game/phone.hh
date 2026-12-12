@@ -12,6 +12,7 @@
 // notification banners when tucked away.
 
 #include <moppe/color.hh>
+#include <moppe/game/arcade.hh>
 #include <moppe/game/doing.hh>
 #include <moppe/gfx/math.hh>
 #include <moppe/platform/platform.hh>
@@ -192,6 +193,9 @@ namespace moppe::game {
                                 const PhoneContext& ctx);
     void ensure_greeting (const PhoneContext& ctx);
 
+    void switch_app ();
+    Arcade m_arcade;
+    bool m_games = false;
     bool m_open = false;
     bool m_greeted = false;
     proportion_t m_slide = 0.0f * proportion[one];

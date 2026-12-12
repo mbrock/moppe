@@ -46,6 +46,8 @@ namespace moppe::game {
         Rect screen;
         Rect status_bar;
         Rect header;
+        Rect switch_app;
+        Arcade::Area games;
         Rect close_btn;
         Rect chat_area;
         std::array<Rect, 3> chips;
@@ -82,6 +84,11 @@ namespace moppe::game {
         l.header = {
           l.screen.x, l.status_bar.y + l.status_bar.h, l.screen.w, 48.0f * u::pt
         };
+        l.switch_app = { l.screen.x + l.screen.w * .5f - 43.f * u::pt,
+                         l.screen.y + 2.f * u::pt,
+                         86.f * u::pt, 24.f * u::pt };
+        l.games = { l.screen.x + 6.f * u::pt, l.header.y + l.header.h,
+                    l.screen.w - 12.f * u::pt, l.screen.h - 84.f * u::pt };
         const points_t close_sz = 26.0f * u::pt;
         l.close_btn = { l.header.x + l.header.w - close_sz - 10.0f * u::pt,
                         l.header.y + 0.5f * (l.header.h - close_sz),
@@ -569,6 +576,7 @@ namespace moppe::game {
 
   void Phone::set_open (bool open, const PhoneContext& ctx) {
     m_open = open;
+    m_games = false;
     if (m_open) {
       m_unread = 0;
       m_scroll = 0.0f * u::pt;
@@ -694,7 +702,7 @@ namespace moppe::game {
           .is_location = false,
           .sent_clock = ctx.clock,
         });
-        if (!m_open) {
+        if (!m_open || m_games) {
           ++m_unread;
           m_toast_sender = "Freja";
           m_toast_text = std::move (reply);
@@ -779,7 +787,7 @@ namespace moppe::game {
       .is_location = is_pin,
       .sent_clock = clock,
     });
-    if (!m_open) {
+    if (!m_open || m_games) {
       ++m_unread;
       m_toast_sender = std::move (who);
       m_toast_text = std::move (cleaned);
@@ -788,9 +796,17 @@ namespace moppe::game {
     }
   }
 
+  void Phone::switch_app () {
+    m_games = !m_games;
+    if (!m_games) {
+      m_unread = 0;
+      m_toast_age = 100.f * u::s;
+    }
+  }
+
   void Phone::text_input (const char* utf8) {
     using namespace phone_parts;
-    if (!m_open || !utf8)
+    if (!m_open || m_games || !utf8)
       return;
     const auto* p = reinterpret_cast<const unsigned char*> (utf8);
     while (*p != '\0') {
@@ -818,10 +834,18 @@ namespace moppe::game {
     using namespace phone_parts;
     if (!m_open || !down)
       return std::nullopt;
-    if (k == platform::Key::Tab && m_dispatch)
-      return respond (ctx);
+    if (k == platform::Key::Tab) {
+      if (!m_games && m_dispatch)
+        return respond (ctx);
+      switch_app ();
+      return std::nullopt;
+    }
     if (k == platform::Key::Escape) {
       m_open = false;
+      return std::nullopt;
+    }
+    if (m_games) {
+      m_arcade.key (k);
       return std::nullopt;
     }
     if (k == platform::Key::Backspace) {
@@ -850,7 +874,7 @@ namespace moppe::game {
   }
 
   void Phone::handle_pointer_scroll (platform::wheel_travel_t delta) noexcept {
-    if (!m_open || !std::isfinite (delta.numerical_value_in (one)))
+    if (!m_open || m_games || !std::isfinite (delta.numerical_value_in (one)))
       return;
     const points_t step = delta.numerical_value_in (one) * 28.0f * u::pt;
     m_scroll = std::clamp (m_scroll + step, 0.0f * u::pt, 1200.0f * u::pt);
@@ -873,6 +897,14 @@ namespace moppe::game {
     const PhoneLayout l = compute_layout (width, height, m_slide);
     if (l.close_btn.contains (x, y) || !l.body.contains (x, y)) {
       m_open = false;
+      return std::nullopt;
+    }
+    if (l.switch_app.contains (x, y)) {
+      switch_app ();
+      return std::nullopt;
+    }
+    if (m_games) {
+      m_arcade.click (l.games, x, y);
       return std::nullopt;
     }
     if (l.pin_btn.contains (x, y))
@@ -1322,21 +1354,14 @@ namespace moppe::game {
                DisplayColor (0.20f, 0.25f, 0.34f),
                0.75f * alpha);
 
-    // Dynamic Island camera pill in the status bar.
-    const points_t island_w = 78.0f * u::pt;
-    const points_t island_h = 16.0f * u::pt;
-    const Rect island { l.screen.x + 0.5f * (l.screen.w - island_w),
-                        l.screen.y + 6.0f * u::pt,
-                        island_w,
-                        island_h };
-    fill_rounded_rect (
-      dl, island, 8.0f * u::pt, DisplayColor (0.02f, 0.03f, 0.05f), alpha);
-    fill_circle (dl,
-                 island.x + island.w - 13.0f * u::pt,
-                 island.y + 0.5f * island.h,
-                 3.2f * u::pt,
-                 DisplayColor (0.12f, 0.22f, 0.36f),
-                 alpha);
+    fill_rounded_rect (dl, l.switch_app, 12.f * u::pt, pin_teal, alpha);
+    if (font)
+      font->draw (text, points_value (l.screen.x + l.screen.w * .5f),
+                  points_value (l.screen.y + 18.f * u::pt),
+                  m_games ? (m_unread ? "Chat •" : "Chat")
+                          : (m_dispatch ? "Games" : "Games [Tab]"),
+                  make_style (12.f * u::pt, text_bright, alpha),
+                  render::TextAlign::Center);
 
     // Signal bars & battery icon in the top-right status bar.
     const points_t sig_x = l.screen.x + l.screen.w - 54.0f * u::pt;
@@ -1373,6 +1398,52 @@ namespace moppe::game {
       { batt.x + batt.w, batt.y + 2.5f * u::pt, 2.0f * u::pt, 4.0f * u::pt },
       DisplayColor (0.50f, 0.55f, 0.64f),
       0.90f * alpha);
+
+    // Close 'x' button.
+    const bool close_hov = l.close_btn.contains (m_pointer_x, m_pointer_y);
+    fill_circle (dl,
+                 l.close_btn.x + 0.5f * l.close_btn.w,
+                 l.close_btn.y + 0.5f * l.close_btn.h,
+                 0.5f * l.close_btn.w,
+                 close_hov ? DisplayColor (0.28f, 0.34f, 0.44f)
+                           : DisplayColor (0.17f, 0.21f, 0.29f),
+                 alpha);
+
+    if (font) {
+      // Status bar time.
+      const render::TextStyle clock_st =
+        make_style (11.0f * u::pt, text_bright, 0.95f * alpha, true);
+      font->draw (text,
+                  points_value (l.screen.x + 16.0f * u::pt),
+                  points_value (l.screen.y + 18.0f * u::pt),
+                  format_clock (ctx.clock),
+                  clock_st,
+                  render::TextAlign::Left);
+      const render::TextStyle close_st =
+        make_style (13.0f * u::pt, text_bright, 0.90f * alpha);
+      font->draw (
+        text,
+        points_value (l.close_btn.x + 0.5f * l.close_btn.w),
+        points_value (l.close_btn.y + 0.5f * l.close_btn.h + 4.5f * u::pt),
+        "x",
+        close_st,
+        render::TextAlign::Center);
+    }
+    if (m_games) {
+      if (font) {
+        font->draw (text, points_value (l.header.x + 12.f * u::pt),
+                    points_value (l.header.y + 20.f * u::pt),
+                    m_dispatch ? "Games   /   Pin in chat" : "Games",
+                    make_style (15.f * u::pt, online_mint, alpha));
+        font->draw (text, points_value (l.header.x + 12.f * u::pt),
+                    points_value (l.header.y + 36.f * u::pt),
+                    "Q/E switch   Arrows move   Enter play",
+                    make_style (11.f * u::pt, text_muted, alpha));
+      }
+      m_arcade.draw (dl, text, font, l.games, alpha, m_pointer_x, m_pointer_y);
+      restore_hud_state (dl);
+      return;
+    }
 
     // Contact avatar & online indicator dot.
     const bool has_peers = !ctx.peers.empty ();
@@ -1412,16 +1483,6 @@ namespace moppe::game {
                  av_cy + 10.5f * u::pt,
                  3.6f * u::pt,
                  online_mint,
-                 alpha);
-
-    // Close 'x' button.
-    const bool close_hov = l.close_btn.contains (m_pointer_x, m_pointer_y);
-    fill_circle (dl,
-                 l.close_btn.x + 0.5f * l.close_btn.w,
-                 l.close_btn.y + 0.5f * l.close_btn.h,
-                 0.5f * l.close_btn.w,
-                 close_hov ? DisplayColor (0.28f, 0.34f, 0.44f)
-                           : DisplayColor (0.17f, 0.21f, 0.29f),
                  alpha);
 
     // Quick-reply chips.
@@ -1618,16 +1679,6 @@ namespace moppe::game {
     if (!font)
       return;
 
-    // Status bar time.
-    const render::TextStyle clock_st =
-      make_style (11.0f * u::pt, text_bright, 0.95f * alpha, true);
-    font->draw (text,
-                points_value (l.screen.x + 16.0f * u::pt),
-                points_value (l.screen.y + 18.0f * u::pt),
-                format_clock (ctx.clock),
-                clock_st,
-                render::TextAlign::Left);
-
     // Avatar initial, contact name, status line, and close 'x'.
     const render::TextStyle av_st =
       make_style (14.0f * u::pt, text_bright, alpha);
@@ -1654,16 +1705,6 @@ namespace moppe::game {
                 status_sub,
                 sub_st,
                 render::TextAlign::Left);
-    const render::TextStyle close_st =
-      make_style (13.0f * u::pt, text_bright, 0.90f * alpha);
-    font->draw (
-      text,
-      points_value (l.close_btn.x + 0.5f * l.close_btn.w),
-      points_value (l.close_btn.y + 0.5f * l.close_btn.h + 4.5f * u::pt),
-      "x",
-      close_st,
-      render::TextAlign::Center);
-
     // Render message bubble text & timestamps.
     for (const BubbleDraw& b : visible_bubbles) {
       if (b.show_sender) {

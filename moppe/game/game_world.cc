@@ -803,7 +803,7 @@ namespace moppe {
         m_heads_up.map.show (std::string_view (map) == "near"
                                ? MapSheet::View::Near
                                : MapSheet::View::Whole);
-      // MOPPE_DEMO=phone or MOPPE_PHONE=open|chat|toast: stage the in-game
+      // MOPPE_DEMO=phone or MOPPE_PHONE=open|chat|games|toast: stage the in-game
       // smartphone for inspection captures.
       const char* phone_env = moppe::environment ("MOPPE_PHONE");
       const bool phone_demo =
@@ -822,6 +822,8 @@ namespace moppe {
         } else {
           m_phone.set_open (true, ctx);
           logic ().m_holding_phone = true;
+          if (mode == "games")
+            m_phone.handle_key (platform::Key::Tab, true, ctx);
           if (mode == "chat") {
             m_phone.send_message ("Hey Freja! Ready for an adventure?", ctx);
             m_phone.tick (2.0f * u::s, ctx);
@@ -830,7 +832,7 @@ namespace moppe {
           }
         }
       }
-      // MOPPE_TERMINAL=radar|ops|shell|snake|track: stage the Programming
+      // MOPPE_TERMINAL=radar|ops|shell|snake|games|track: stage the Programming
       // House computer & radar console for inspection captures.
       if (const char* term_env = moppe::environment ("MOPPE_TERMINAL")) {
         const std::string_view mode (term_env);
@@ -849,6 +851,8 @@ namespace moppe {
             tab = ProgrammingTerminal::Tab::ops;
           else if (mode == "shell")
             tab = ProgrammingTerminal::Tab::shell;
+          else if (mode == "games")
+            tab = ProgrammingTerminal::Tab::games;
           else if (mode == "snake")
             tab = ProgrammingTerminal::Tab::snake;
           m_terminal.open_view (tab, ctx);
