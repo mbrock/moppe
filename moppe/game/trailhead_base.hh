@@ -255,6 +255,7 @@ namespace moppe::game {
         m.reset ();
       m_airstrip.reset ();
       m_concrete.reset ();
+      m_station.reset ();
       m_materials = {};
       m_colliders.clear ();
       m_box_colliders.clear ();
@@ -307,7 +308,7 @@ namespace moppe::game {
 
     TrailheadBasePlan m_plan;
     BuildingMaterials m_materials;
-    render::TexturePtr m_airstrip, m_concrete;
+    render::TexturePtr m_airstrip, m_concrete, m_station;
     render::MeshPtr m_garage_mesh;
     render::MeshPtr m_vehicle_garage_mesh;
     render::MeshPtr m_launch_site_mesh;

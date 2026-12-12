@@ -543,6 +543,25 @@ namespace moppe::game {
       }
     }
 
+    // The control room runs all day. Represent the bank of pendants by
+    // its centre, so the light stays still as we walk between desks.
+    if (base.vehicle_garage.valid) {
+      const auto& garage = base.vehicle_garage;
+      const position_t at = position (
+        structure_frame (terrain::nearest_image (garage.at, eye, base.period),
+                         garage.forward)
+          .transform_point (
+            Vec3 (0, meters_value (programming_house_roof_y) - 0.4f, 0.6f)));
+      const auto d2 = world_places_far2 (at, eye);
+      if (d2 < near * near &&
+          (lighting.lamp_reach <= 0.0f * u::m ||
+           d2 < world_places_far2 (lighting.lamp_position, eye))) {
+        lighting.lamp_position = at;
+        lighting.lamp_reach = 12.0f * u::m;
+        lighting.lamp_color = DisplayColor (2.1f, 1.82f, 1.48f);
+      }
+    }
+
     // Warm village square, trailhead kiosk, campsite, harbor jetty, and bus
     // shelter lanterns during dusk and night.
     if (dark > 0.20f * proportion[one] &&

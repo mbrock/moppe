@@ -60,10 +60,10 @@
     "Places & camp": {
       "share": 98.0,
       "files": 14,
-      "typed": 1555,
+      "typed": 1556,
       "raw_float": 20,
       "raw_vector": 11,
-      "escapes": 641
+      "escapes": 642
     },
     "Platform game interface": {
       "share": 91.0,
@@ -74,12 +74,12 @@
       "escapes": 12
     },
     "Renderer & render glue": {
-      "share": 90.3,
+      "share": 90.4,
       "files": 93,
-      "typed": 4041,
+      "typed": 4048,
       "raw_float": 276,
       "raw_vector": 156,
-      "escapes": 2364
+      "escapes": 2360
     },
     "Rivers, water & sediment": {
       "share": 98.6,
