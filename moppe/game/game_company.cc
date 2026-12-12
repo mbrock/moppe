@@ -127,6 +127,7 @@ namespace moppe {
     }
 
     void MoppeGame::connect_multiplayer (const std::string& target) {
+      m_phone.clear_dispatch ();
       if (m_session && passenger_in (logic ().m_doing)) {
         session ().set_mode (Doing::on_foot ());
         logic ().m_ride_peer = 0;
@@ -137,6 +138,7 @@ namespace moppe {
     }
 
     void MoppeGame::disconnect_multiplayer () {
+      m_phone.clear_dispatch ();
       if (m_session && passenger_in (logic ().m_doing)) {
         session ().set_mode (Doing::on_foot ());
         logic ().m_ride_peer = 0;

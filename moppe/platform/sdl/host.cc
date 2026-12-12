@@ -526,7 +526,7 @@ namespace moppe::platform {
             break;
           if (text_input_active && down && k != Key::Enter &&
               k != Key::Escape && k != Key::Backspace && k != Key::Up &&
-              k != Key::Down)
+              k != Key::Down && k != Key::Tab)
             break;
           if (down)
             m_held.keys.insert (k);

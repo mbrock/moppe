@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 
@@ -327,31 +328,32 @@ namespace moppe::game {
         }
       }
 
-      std::string vehicle_label_short (const PhoneContext& ctx) {
-        if (const std::optional<Machine> m = driven_machine (ctx.doing)) {
-          std::string name (machine_kind (*m).name);
-          if (name.starts_with ("the "))
-            name.erase (0, 4);
-          if (!name.empty ())
-            name[0] = static_cast<char> (
-              std::toupper (static_cast<unsigned char> (name[0])));
-          return name;
-        }
-        switch (ctx.doing.way) {
-        case Doing::Way::glider:
-          return "Glider";
-        case Doing::Way::parachute:
-          return "Parachute";
-        case Doing::Way::pogo:
-          return "Pogo stick";
-        case Doing::Way::bus:
-          return "Bus";
-        case Doing::Way::passenger:
-          return "Riding along";
-        case Doing::Way::foot:
-        default:
-          return "On foot";
-        }
+      // Ordinary readable chat on older clients too. A pin is only an
+      // invitation: receiving one never changes the player's route.
+      std::optional<plan_position_t> read_dispatch (std::string_view text) {
+        if (!text.starts_with ("OPS ["))
+          return std::nullopt;
+        text.remove_prefix (5);
+        const auto coordinate = [&] (int& value, char end) {
+          const auto [p, ec] =
+            std::from_chars (text.data (), text.data () + text.size (), value);
+          if (ec != std::errc {} || p == text.data () + text.size () ||
+              *p != end || value < 0 || value > 1000000)
+            return false;
+          text.remove_prefix (p - text.data () + 1);
+          return true;
+        };
+        int x, z;
+        if (!coordinate (x, ',') || !coordinate (z, ']') ||
+            !text.starts_with (' ') || text.size () < 2)
+          return std::nullopt;
+        return plan_position (static_cast<float> (x), static_cast<float> (z));
+      }
+
+      std::string grid_reference (plan_position_t at) {
+        return "[" + std::to_string (std::lround (meters_value (x_of (at)))) +
+               "," + std::to_string (std::lround (meters_value (z_of (at)))) +
+               "]";
       }
 
       void pop_utf8_codepoint (std::string& s) {
@@ -482,21 +484,6 @@ namespace moppe::game {
         return {};
       }
 
-      std::string clip_head_to_width (const render::Font* font,
-                                      const std::string& text,
-                                      const render::TextStyle& style,
-                                      points_t max_w) {
-        if (!font || font->measure (text, style) * u::pt <= max_w)
-          return text;
-        std::string cut = text;
-        while (!cut.empty ()) {
-          pop_utf8_codepoint (cut);
-          if (font->measure (cut + "...", style) * u::pt <= max_w)
-            return cut + "...";
-        }
-        return "...";
-      }
-
       void truncate_utf8 (std::string& s, std::size_t max_bytes) {
         if (s.size () <= max_bytes)
           return;
@@ -509,7 +496,67 @@ namespace moppe::game {
     }
   }
 
+  std::string clip_head_to_width (const render::Font* font,
+                                  const std::string& text,
+                                  const render::TextStyle& style,
+                                  points_t max_w) {
+    if (!font || font->measure (text, style) * u::pt <= max_w)
+      return text;
+    std::string cut = text;
+    while (!cut.empty ()) {
+      phone_parts::pop_utf8_codepoint (cut);
+      if (font->measure (cut + "...", style) * u::pt <= max_w)
+        return cut + "...";
+    }
+    return "...";
+  }
+
+  std::string travel_label (Doing doing) {
+    if (const auto m = driven_machine (doing)) {
+      std::string name (machine_kind (*m).name);
+      if (name.starts_with ("the "))
+        name.erase (0, 4);
+      if (!name.empty ())
+        name[0] = static_cast<char> (
+          std::toupper (static_cast<unsigned char> (name[0])));
+      return name;
+    }
+    switch (doing.way) {
+    case Doing::Way::glider:
+      return "Glider";
+    case Doing::Way::parachute:
+      return "Parachute";
+    case Doing::Way::pogo:
+      return "Pogo stick";
+    case Doing::Way::bus:
+      return "Bus";
+    case Doing::Way::passenger:
+      return "Riding along";
+    default:
+      return "On foot";
+    }
+  }
+
+  std::string dispatch_pin (plan_position_t at, std::string_view label) {
+    return "OPS " + phone_parts::grid_reference (at) + " " +
+           std::string (label);
+  }
+
+  PhoneSendEvent Phone::respond (const PhoneContext& ctx) {
+    const auto target = *m_dispatch;
+    m_dispatch.reset ();
+    PhoneSendEvent result;
+    if (ctx.multiplayer_online || !ctx.peers.empty ()) {
+      const auto reply = "En route " + phone_parts::grid_reference (target) +
+                         " " + travel_label (ctx.doing);
+      result = *send_message (reply, ctx);
+    }
+    result.accepted_pin = target;
+    return result;
+  }
+
   void Phone::reset_for_new_world () {
+    m_dispatch.reset ();
     m_open = false;
     m_slide = 0.0f * proportion[one];
     m_draft.clear ();
@@ -691,7 +738,7 @@ namespace moppe::game {
     } else {
       pin += format_distance_short (ctx.dist_from_home) + " from trailhead";
     }
-    pin += " · " + vehicle_label_short (ctx);
+    pin += " · " + travel_label (ctx.doing);
     const int kmh = rounded_kmh (ctx.speed);
     if (kmh >= 8)
       pin += ", " + std::to_string (kmh) + " km/h";
@@ -719,7 +766,10 @@ namespace moppe::game {
     if (who.empty ())
       who = "Friend";
     truncate_utf8 (who, 48u);
-    const bool is_pin = cleaned.starts_with ("Pin: ");
+    const auto dispatch = read_dispatch (cleaned);
+    if (dispatch)
+      m_dispatch = dispatch;
+    const bool is_pin = dispatch || cleaned.starts_with ("Pin: ");
     m_greeted = true;
     push_message (PhoneMessage {
       .sender = who,
@@ -768,6 +818,8 @@ namespace moppe::game {
     using namespace phone_parts;
     if (!m_open || !down)
       return std::nullopt;
+    if (k == platform::Key::Tab && m_dispatch)
+      return respond (ctx);
     if (k == platform::Key::Escape) {
       m_open = false;
       return std::nullopt;
@@ -825,6 +877,8 @@ namespace moppe::game {
     }
     if (l.pin_btn.contains (x, y))
       return share_location (ctx);
+    if (m_dispatch && l.chips[0].contains (x, y))
+      return respond (ctx);
     if (l.send_btn.contains (x, y) && !trim_copy (m_draft).empty ()) {
       std::string to_send = std::move (m_draft);
       m_draft.clear ();
@@ -1371,13 +1425,16 @@ namespace moppe::game {
                  alpha);
 
     // Quick-reply chips.
-    const std::array<std::string, 3> replies = quick_replies (ctx);
+    auto replies = quick_replies (ctx);
+    if (m_dispatch)
+      replies[0] = "Respond [Tab]";
     for (std::size_t i = 0; i < 3; ++i) {
       const bool hov = l.chips[i].contains (m_pointer_x, m_pointer_y);
       fill_rounded_rect (dl,
                          l.chips[i],
                          13.0f * u::pt,
-                         hov ? chip_hover : chip_bg,
+                         i == 0 && m_dispatch ? pin_teal
+                                              : (hov ? chip_hover : chip_bg),
                          0.94f * alpha);
     }
 
@@ -1506,7 +1563,10 @@ namespace moppe::game {
                              : static_cast<float> (ln.size ()) * 6.8f * u::pt;
         widest = std::max (widest, w);
       }
-      const bool show_sender = !msg.from_self && ctx.peers.size () > 1;
+      const bool show_sender =
+        !msg.from_self &&
+        (ctx.peers.size () > 1 || msg.sender == "Mission Control" ||
+         (!ctx.peers.empty () && msg.sender != ctx.peers.front ().name));
       const points_t bub_w = std::min (max_bub_w, widest + 2.0f * bub_pad_x);
       const points_t bub_h =
         2.0f * bub_pad_y + static_cast<float> (lines.size ()) * line_h;

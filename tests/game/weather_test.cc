@@ -1,3 +1,4 @@
+#include <moppe/game/sky_clock.hh>
 #include <moppe/game/weather.hh>
 
 #include <tests/test.hh>
@@ -49,6 +50,22 @@ MOPPE_TEST (the_weather_turns_gradually_and_rains_now_and_then) {
   for (double h = 0.0; h < 24.0 * 30.0; h += 1.7)
     MOPPE_CHECK (forward.at (clock_time (h)).cloud_floor ==
                  backward.at (clock_time (h)).cloud_floor);
+}
+
+MOPPE_TEST (station_forecast_uses_world_hours_and_respects_held_skies) {
+  GameLogicState logic;
+  SkyClock sky (.62f * proportion[one]);
+  sky.begin (logic, 123);
+  sky.set_clock_hour (logic, 23.5f * u::h, false);
+  sky.set_weather_override (std::nullopt);
+  WeatherTimeline expected (123);
+  for (clock_time_t at = logic.m_day_hours; at <= clock_time (29.5);
+       at += 2.0 * u::h)
+    MOPPE_CHECK (sky.forecast (at) == expected.kind_at (at));
+  sky.set_weather_override (SkyKind::storm);
+  MOPPE_CHECK (sky.forecast (clock_time (29.5)) == SkyKind::storm);
+  MOPPE_CHECK (logic.m_day_hours == clock_time (23.5));
+  MOPPE_CHECK (sky.sky ().clock == 23.5f * u::h);
 }
 
 MOPPE_TEST (lightning_strikes_only_in_a_storm) {

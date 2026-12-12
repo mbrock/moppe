@@ -11,9 +11,7 @@
 //   slews the rooftop parabolic dish toward its bearing, fires an expanding
 //   3D radar pulse, marks it on the HUD & map, and logs a discovery once the
 //   player reaches it in the world.
-// - Control: live world & base systems (weather
-//   override, fire-bay roll-up door & alarm, rooftop radar spin mode,
-//   wildfire drill alert, and Trail 90 recall).
+// - Ops: crew and fire tracking, dispatch, weather outlook and local controls.
 // - Shell: interactive MoppeOS command prompt with typing, command history,
 //   clickable quick commands, live `scan`/`track`/`time`/`weather`/`compile`/
 //   `message`/`matrix` commands.
@@ -85,7 +83,9 @@ namespace moppe::game {
     plan_extent_t period = plan_extent (0.0f * u::m, 0.0f * u::m);
     hours_t clock = 9.25f * u::h;
     int companions = 0;
-    std::optional<SkyKind> weather_override;
+    static constexpr hours_t forecast_step = 2.0f * u::h;
+    std::array<std::optional<SkyKind>, 4> outlook {};
+    std::string last_radio;
     proportion_t rain = 0.0f * proportion[one];
     proportion_t cloudiness = 0.2f * proportion[one];
     bool garage_door_open = false;
@@ -101,12 +101,9 @@ namespace moppe::game {
 
   struct TerminalAction {
     bool closed = false;
-    bool clear_weather_override = false;
-    std::optional<SkyKind> set_weather_override;
     std::optional<bool> set_garage_door;
     std::optional<bool> set_fire_alarm;
     bool trigger_radar_pulse = false;
-    bool trigger_wildfire = false;
     bool recall_bike = false;
     std::optional<std::string> broadcast_message;
     std::optional<plan_position_t> set_map_waypoint;
@@ -120,7 +117,7 @@ namespace moppe::game {
 
   class ProgrammingTerminal {
   public:
-    enum class Tab : std::uint8_t { radar, control, shell, snake };
+    enum class Tab : std::uint8_t { radar, ops, shell, snake };
 
     static constexpr std::size_t max_input_bytes = 96;
     static constexpr std::size_t max_shell_lines = 48;
@@ -255,6 +252,7 @@ namespace moppe::game {
     };
 
     void clamp_selection (const std::vector<const RadarContact*>& list);
+    TerminalAction dispatch (const TerminalContext& ctx);
     void push_shell (std::string line, DisplayColor color);
     void reset_snake ();
     void step_snake ();
@@ -266,6 +264,7 @@ namespace moppe::game {
     int m_range_index = 2; // 4.5 km default
     int m_selected_contact = 0;
     int m_contact_scroll = 0;
+    std::array<std::size_t, 2> m_ops_page {};
 
     seconds_t m_clock = 0.0f * u::s;
     degrees_t m_sweep_deg = 0.0f * u::deg;

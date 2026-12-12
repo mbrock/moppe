@@ -33,13 +33,20 @@ build, test, and change the code; read this when working on a feature.
   `Shift` (landing gear deploys automatically near the ground).
   `MOPPE_DEMO=spaceship` and `MOPPE_DEMO=nasa_shuttle` start on their pads.
 - The radar house above the garage has four computer views. Stage one with
-  `MOPPE_TERMINAL=radar|control|shell|snake`. Radar shows companions at their
-  current positions. Locks, waypoints, dish settings, weather overrides,
-  the fire bay door, the alarm and messages to your phone are local. Bike
-  recall moves your own bike, which others can see. A wildfire drill lights
-  a real fire that spreads to other players' games. Control and the shell's
-  `time` command show world time without changing it. In multiplayer the
-  furthest-ahead clock leads, including when a player rests.
+  `MOPPE_TERMINAL=radar|ops|shell|snake`. In **Ops** (`2`), click a fire or
+  companion or use Up/Down to track it. Range and bearing are from the
+  station. When tracking a fire, the crew list also shows each player's
+  distance to it. The local map pin follows the lock until you replace it,
+  arrive, lose the signal or clear the lock (`Backspace`).
+  **Send pin** (`Enter`, or `dispatch` in the shell) sends the current
+  position of any locked radar contact to the crew's phones. Open the phone
+  (`C`) and choose **Respond** (`Tab`) to set a waypoint at the latest pin
+  and radio back your vehicle. Only the recipient can change their route.
+  **Report** sends station conditions; `message <text>` sends a custom
+  bulletin. With no crew these go to your own phone. The dish controls,
+  bay door and alarm are local. Recall moves your own bike.
+  The clock and six-hour forecast (`time` and `forecast` in the shell) are
+  read-only. The furthest-ahead clock leads, including when a player rests.
 - A Swedish police saloon (polisbil, a 1990s Volvo 850,
   `tools/figure/police_car.py`, lofted like the Caddy from the shared
   `tools/figure/bodywork.py`) patrols along the main paved bus loop road: white, with

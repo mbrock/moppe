@@ -1,3 +1,4 @@
+#include <moppe/game/phone.hh>
 #include <moppe/game/programming_terminal.hh>
 
 #include <moppe/gfx/signal.hh>
@@ -47,6 +48,35 @@ namespace moppe::game {
         }
       };
 
+      constexpr std::array<std::size_t, 2> board_rows { 4, 2 };
+
+      struct OpsBoard {
+        Rect panel;
+        Rect next;
+        Rect row (std::size_t i, std::size_t count) const {
+          const points_t h =
+            (panel.h - 44.f * u::pt) / static_cast<float> (count);
+          return { panel.x + 8.f * u::pt,
+                   panel.y + 36.f * u::pt + static_cast<float> (i) * h,
+                   panel.w - 16.f * u::pt,
+                   h - 2.f * u::pt };
+        }
+      };
+
+      using BoardContacts = std::array<std::vector<const RadarContact*>, 2>;
+
+      BoardContacts ops_contacts (const TerminalContext& ctx) {
+        BoardContacts boards;
+        for (const auto& c : ctx.contacts) {
+          if (c.id.starts_with ("fire:"))
+            boards[0].push_back (&c);
+          else if (c.id.starts_with ("peer:"))
+            boards[1].push_back (&c);
+        }
+        std::ranges::sort (boards[0], {}, &RadarContact::distance);
+        return boards;
+      }
+
       struct TerminalLayout {
         Rect frame;
         Rect screen;
@@ -67,11 +97,11 @@ namespace moppe::game {
         Rect list_box;
         points_t list_row_h = 28.0f * u::pt;
         int visible_rows = 8;
-        // Control tab regions (2x2 cards).
-        std::array<Rect, 4> ctrl_cards;
-        std::array<Rect, 7> weather_btns;
+        std::array<OpsBoard, 2> boards;
+        Rect outlook, radio, station;
+        Rect dispatch_btn, status_btn, release_btn;
         std::array<Rect, 4> dish_btns;
-        std::array<Rect, 5> base_btns;
+        std::array<Rect, 3> base_btns;
         // Shell tab regions.
         Rect shell_log;
         std::array<Rect, 6> shell_chips;
@@ -183,45 +213,50 @@ namespace moppe::game {
                     static_cast<int> (points_value (rows_avail) /
                                       points_value (l.list_row_h)));
 
-        // --- Control tab layout (2x2 cards) ---
-        const points_t cgap = 12.0f * u::pt;
-        const points_t cw = 0.5f * (l.body.w - cgap);
-        const points_t ch = 0.5f * (l.body.h - cgap);
-        l.ctrl_cards[0] = { l.body.x, l.body.y, cw, ch };
-        l.ctrl_cards[1] = { l.body.x + cw + cgap, l.body.y, cw, ch };
-        l.ctrl_cards[2] = { l.body.x, l.body.y + ch + cgap, cw, ch };
-        l.ctrl_cards[3] = {
-          l.body.x + cw + cgap, l.body.y + ch + cgap, cw, ch
+        // Ops: two paged lists and a common dispatch desk.
+        const points_t gutter = 10.f * u::pt;
+        const points_t cw = (l.body.w - gutter) * .5f;
+        const points_t cx = l.body.x + cw + gutter;
+        const points_t row_h = (l.body.h - gutter - 88.f * u::pt) / 6.f;
+        points_t top = l.body.y;
+        for (std::size_t i = 0; i < l.boards.size (); ++i) {
+          auto& b = l.boards[i];
+          b.panel = { l.body.x,
+                      top,
+                      cw,
+                      44.f * u::pt +
+                        row_h * static_cast<float> (board_rows[i]) };
+          b.next = { l.body.x + cw - 88.f * u::pt,
+                     top + 7.f * u::pt,
+                     78.f * u::pt,
+                     22.f * u::pt };
+          top += b.panel.h + gutter;
+        }
+        const points_t ch = (l.body.h - 2.f * gutter) / 3.f;
+        l.outlook = { cx, l.body.y, cw, ch };
+        l.radio = { cx, l.body.y + ch + gutter, cw, ch };
+        l.station = { cx, l.radio.y + ch + gutter, cw, ch };
+        const points_t bh = std::min (36.f * u::pt, (ch - 52.f * u::pt) * .5f);
+        const auto button_row = [&] (auto& buttons, points_t y) {
+          const auto step =
+            (cw - 16.f * u::pt) / static_cast<float> (buttons.size ());
+          for (std::size_t i = 0; i < buttons.size (); ++i)
+            buttons[i] = { cx + 11.f * u::pt + static_cast<float> (i) * step,
+                           y,
+                           step - 6.f * u::pt,
+                           bh };
         };
-
-        const auto grid_btns =
-          [] (const Rect& card, int cols, int count, auto& out) {
-            const points_t px = card.x + 12.0f * u::pt;
-            const points_t py = card.y + 42.0f * u::pt;
-            const points_t gx = 8.0f * u::pt;
-            const points_t gy = 8.0f * u::pt;
-            const int rows = (count + cols - 1) / cols;
-            const points_t bw =
-              (card.w - 24.0f * u::pt - static_cast<float> (cols - 1) * gx) /
-              static_cast<float> (cols);
-            const points_t bh = std::min (
-              34.0f * u::pt,
-              (card.h - 56.0f * u::pt - static_cast<float> (rows - 1) * gy) /
-                static_cast<float> (rows));
-            for (int i = 0; i < count; ++i) {
-              const int r = i / cols;
-              const int c = i % cols;
-              out[static_cast<std::size_t> (i)] = {
-                px + static_cast<float> (c) * (bw + gx),
-                py + static_cast<float> (r) * (bh + gy),
-                bw,
-                bh
-              };
-            }
-          };
-        grid_btns (l.ctrl_cards[1], 2, 7, l.weather_btns);
-        grid_btns (l.ctrl_cards[2], 2, 4, l.dish_btns);
-        grid_btns (l.ctrl_cards[3], 2, 5, l.base_btns);
+        const auto by = l.station.y + .5f * ch + 11.f * u::pt;
+        button_row (l.dish_btns, by - bh - 7.f * u::pt);
+        button_row (l.base_btns, by);
+        const auto send_y = l.radio.y + ch - bh - 10.f * u::pt;
+        l.dispatch_btn = { cx + 11.f * u::pt, send_y, cw * .40f, bh };
+        l.release_btn = {
+          cx + cw * .40f + 17.f * u::pt, send_y, cw * .22f, bh
+        };
+        l.status_btn = {
+          cx + cw * .62f + 23.f * u::pt, send_y, cw * .38f - 34.f * u::pt, bh
+        };
 
         // --- Shell tab layout ---
         const points_t prompt_h = 34.0f * u::pt;
@@ -254,11 +289,11 @@ namespace moppe::game {
                                 points_value (avail_h) / 14.0f)) *
           u::pt;
         const points_t bw = cell * 22.0f;
-        const points_t bh = cell * 14.0f;
+        const points_t board_h = cell * 14.0f;
         l.snake_board = { l.body.x + 0.5f * (l.body.w - bw),
-                          l.body.y + hdr_h + 0.5f * (avail_h - bh),
+                          l.body.y + hdr_h + 0.5f * (avail_h - board_h),
                           bw,
-                          bh };
+                          board_h };
         l.snake_restart_btn = { l.body.x + l.body.w - 190.0f * u::pt,
                                 l.body.y + 6.0f * u::pt,
                                 90.0f * u::pt,
@@ -506,6 +541,69 @@ namespace moppe::game {
         return buf;
       }
 
+      const char* outlook_name (std::optional<SkyKind> kind) {
+        return kind ? sky_kind_name (*kind) : "fixed";
+      }
+
+      void weather_symbol (render::DrawList& dl,
+                           SkyKind kind,
+                           hours_t when,
+                           points_t x,
+                           points_t y,
+                           DisplayColor bg) {
+        if (kind == SkyKind::clear || kind == SkyKind::fair) {
+          // The game's almanac is set at the equinox.
+          const hours_t hour =
+            std::fmod (when.numerical_value_in (u::h), 24.f) * u::h;
+          const bool night = hour < 6.f * u::h || hour >= 18.f * u::h;
+          fill_circle (
+            dl, x, y, 8.f * u::pt, night ? text_bright : accent_amber, op1);
+          if (night)
+            fill_circle (
+              dl, x + 4.f * u::pt, y - 3.f * u::pt, 7.f * u::pt, bg, op1);
+          else
+            stroke_circle (
+              dl, x, y, 11.f * u::pt, accent_amber, .6f * opacity[one]);
+          if (kind == SkyKind::clear)
+            return;
+          x += 6.f * u::pt;
+          y += 6.f * u::pt;
+        }
+        if (kind == SkyKind::mist) {
+          for (int i : { -1, 0, 1 })
+            fill_rect (dl,
+                       { x - (i ? 9.f : 13.f) * u::pt,
+                         y + i * 5.f * u::pt,
+                         (i ? 18.f : 26.f) * u::pt,
+                         2.f * u::pt },
+                       text_muted,
+                       op1);
+          return;
+        }
+        if (kind >= SkyKind::drizzle) {
+          y -= 4.f * u::pt;
+          for (int i : { -1, 0, 1 })
+            fill_rect (dl,
+                       { x + i * 6.f * u::pt,
+                         y + 8.f * u::pt,
+                         2.f * u::pt,
+                         (kind == SkyKind::drizzle ? 2.f : 5.f) * u::pt },
+                       kind == SkyKind::storm ? accent_coral : radar_cyan,
+                       op1);
+        }
+        for (int i : { -1, 0, 1 })
+          fill_circle (dl,
+                       x + i * 7.f * u::pt,
+                       y - (i ? 0.f : 2.f) * u::pt,
+                       (i ? 5.f : 7.f) * u::pt,
+                       text_muted,
+                       op1);
+        fill_rect (dl,
+                   { x - 7.f * u::pt, y, 14.f * u::pt, 5.f * u::pt },
+                   text_muted,
+                   op1);
+      }
+
       const char* category_name (RadarCategory c) {
         switch (c) {
         case RadarCategory::all:
@@ -584,7 +682,7 @@ namespace moppe::game {
       }
 
       constexpr std::array<const char*, 6> k_shell_chip_cmds {
-        "help", "status", "scan", "compile", "matrix", "time",
+        "help", "status", "scan", "forecast", "dispatch", "time",
       };
     }
   }
@@ -661,6 +759,7 @@ namespace moppe::game {
   void ProgrammingTerminal::reset_for_new_world () {
     m_open = false;
     m_track = {};
+    m_ops_page = {};
     m_discovered.clear ();
     m_locked_bearing.reset ();
     m_pulse_age = 100.0f * u::s;
@@ -733,6 +832,24 @@ namespace moppe::game {
     return act;
   }
 
+  TerminalAction ProgrammingTerminal::dispatch (const TerminalContext& ctx) {
+    using namespace programming_terminal_parts;
+    TerminalAction act;
+    const auto it =
+      std::ranges::find (ctx.contacts, m_track.id, &RadarContact::id);
+    if (!m_track.active || it == ctx.contacts.end ()) {
+      push_shell ("Track a live contact before dispatching.", accent_amber);
+      return act;
+    }
+    const auto at = terrain::wrap (plan (it->world_position), ctx.period);
+    act.broadcast_message =
+      dispatch_pin (at,
+                    it->name + " / " + format_distance (it->distance) + " " +
+                      format_bearing (it->bearing) + " from station");
+    push_shell (*act.broadcast_message, radar_green);
+    return act;
+  }
+
   TerminalAction ProgrammingTerminal::clear_lock () {
     TerminalAction act;
     if (m_track.active) {
@@ -763,13 +880,19 @@ namespace moppe::game {
     // Live-update tracked radar target position & check if the player reached
     // it!
     if (m_track.active) {
-      for (const RadarContact& c : ctx.contacts) {
-        if (c.id == m_track.id) {
-          m_track.target_position = c.world_position;
-          m_track.detail = c.detail;
-          m_locked_bearing = c.bearing;
-          break;
-        }
+      const auto it =
+        std::ranges::find (ctx.contacts, m_track.id, &RadarContact::id);
+      if (it != ctx.contacts.end ()) {
+        m_track.target_position = it->world_position;
+        m_track.name = it->name;
+        m_track.color = it->color;
+        m_track.detail = it->detail;
+        m_locked_bearing = it->bearing;
+      } else if (m_track.id.starts_with ("peer:") ||
+                 m_track.id.starts_with ("fire:")) {
+        m_track.active = false;
+        m_locked_bearing.reset ();
+        push_shell ("Signal lost: " + m_track.name, accent_amber);
       }
       const plan_displacement_t to_target =
         x_of (ctx.period) > 1.0f * u::m && z_of (ctx.period) > 1.0f * u::m
@@ -782,7 +905,7 @@ namespace moppe::game {
         ctx.in_vehicle ? 36.0f * u::m : 22.0f * u::m;
       // Don't instantly mark found while still standing inside the Programming
       // House unless the target itself is genuinely right at the trailhead.
-      if (!m_open && dist <= arrival_radius) {
+      if (m_track.active && !m_open && dist <= arrival_radius) {
         const bool is_new = m_discovered.insert (m_track.id).second;
         m_track.found_count = static_cast<int> (m_discovered.size ());
         m_track.last_found_name = m_track.name;
@@ -869,16 +992,14 @@ namespace moppe::game {
                   text_muted);
       push_shell ("  clear-lock       - clear active radar lock", text_muted);
       push_shell ("  time             - show the world clock", text_muted);
-      push_shell (
-        "  weather <kind>   - auto/clear/fair/overcast/mist/rain/storm",
-        text_muted);
+      push_shell ("  forecast         - six-hour weather outlook", text_muted);
       push_shell ("  radar-speed <x>  - tune rooftop dish RPM (0.5 .. 4.0)",
                   text_muted);
       push_shell ("  door / alarm     - toggle fire bay door or alarm beacon",
                   text_muted);
-      push_shell ("  fire-drill       - trigger a wildfire alert to track",
+      push_shell ("  dispatch         - send the locked position to phones",
                   text_muted);
-      push_shell ("  message <text>   - send radio message to smartphone",
+      push_shell ("  message <text>   - radio the crew or your own phone",
                   text_muted);
       push_shell ("  compile / matrix / snake / clear", text_muted);
       return act;
@@ -894,10 +1015,7 @@ namespace moppe::game {
                     "  |  Clock: " + format_clock (ctx.clock),
                   radar_cyan);
       push_shell (
-        "Weather: " +
-          std::string (ctx.weather_override
-                         ? sky_kind_name (*ctx.weather_override)
-                         : "auto") +
+        "Weather: " + std::string (outlook_name (ctx.outlook.front ())) +
           "  |  Wildfires: " + std::to_string (ctx.active_fire_clusters) +
           " clusters (" + std::to_string (ctx.active_wildfires) + " trees)",
         text_muted);
@@ -982,20 +1100,18 @@ namespace moppe::game {
       return act;
     }
 
-    if (verb == "weather") {
-      if (arg_low == "auto" || arg_low == "changing") {
-        act.clear_weather_override = true;
-        push_shell ("Weather returned to natural cycle.", radar_green);
-      } else if (const std::optional<SkyKind> k = sky_kind_named (arg_low)) {
-        act.set_weather_override = *k;
-        push_shell (std::string ("Weather locked to ") + sky_kind_name (*k) +
-                      ".",
-                    radar_green);
-      } else {
-        push_shell (
-          "Usage: weather auto|clear|fair|overcast|mist|drizzle|rain|storm",
-          accent_amber);
+    if (verb == "weather" || verb == "forecast") {
+      if (!arg_rest.empty ())
+        push_shell ("Station weather is read-only.", accent_amber);
+      std::string forecast;
+      for (std::size_t i = 0; i < ctx.outlook.size (); ++i) {
+        if (i)
+          forecast += "   /   ";
+        forecast += format_clock (ctx.clock +
+                                  static_cast<float> (i) * ctx.forecast_step) +
+                    " " + outlook_name (ctx.outlook[i]);
       }
+      push_shell (forecast, radar_cyan);
       return act;
     }
 
@@ -1032,14 +1148,8 @@ namespace moppe::game {
       return act;
     }
 
-    if (verb == "fire-drill" || verb == "wildfire") {
-      act.trigger_wildfire = true;
-      trigger_pulse ();
-      act.trigger_radar_pulse = true;
-      push_shell ("Wildfire drill dispatched! Check [1] RADAR to locate smoke.",
-                  accent_amber);
-      return act;
-    }
+    if (verb == "dispatch")
+      return dispatch (ctx);
 
     if (verb == "recall") {
       act.recall_bike = true;
@@ -1053,8 +1163,8 @@ namespace moppe::game {
         push_shell ("Usage: message <text>", accent_amber);
         return act;
       }
-      act.broadcast_message = arg_rest;
-      push_shell ("Transmitted to smartphone: \"" + arg_rest + "\"",
+      act.broadcast_message = "OPS: " + arg_rest;
+      push_shell ((ctx.companions ? "Crew radio: " : "Your phone: ") + arg_rest,
                   radar_green);
       return act;
     }
@@ -1123,7 +1233,7 @@ namespace moppe::game {
         return act;
       }
       if (k == Key::Two) {
-        m_tab = Tab::control;
+        m_tab = Tab::ops;
         return act;
       }
       if (k == Key::Three) {
@@ -1171,6 +1281,37 @@ namespace moppe::game {
         act.trigger_radar_pulse = true;
       } else if (k == Key::Backspace) {
         return clear_lock ();
+      }
+      return act;
+    }
+
+    if (m_tab == Tab::ops) {
+      using namespace programming_terminal_parts;
+      if (k == Key::Enter)
+        return dispatch (ctx);
+      if (k == Key::Backspace)
+        return clear_lock ();
+      if (k == Key::Up || k == Key::Down) {
+        const auto boards = ops_contacts (ctx);
+        const std::size_t n = boards[0].size () + boards[1].size ();
+        if (!n)
+          return act;
+        std::size_t index = 0;
+        for (const auto& list : boards) {
+          const auto it = std::ranges::find_if (list, [&] (const auto* c) {
+            return m_track.active && c->id == m_track.id;
+          });
+          index += it - list.begin ();
+          if (it != list.end ())
+            break;
+        }
+        index = k == Key::Up ? (index + n - 1) % n
+                             : (index == n ? 0 : (index + 1) % n);
+        const std::size_t b = index >= boards[0].size ();
+        if (b)
+          index -= boards[0].size ();
+        m_ops_page[b] = index / board_rows[b];
+        return lock_contact_by_id (boards[b][index]->id, ctx);
       }
       return act;
     }
@@ -1348,20 +1489,36 @@ namespace moppe::game {
       return act;
     }
 
-    if (m_tab == Tab::control) {
-      if (l.weather_btns[0].contains (x, y)) {
-        act.clear_weather_override = true;
-        return act;
-      }
-      constexpr std::array<SkyKind, 6> sky_presets {
-        SkyKind::clear, SkyKind::fair, SkyKind::overcast,
-        SkyKind::mist,  SkyKind::rain, SkyKind::storm,
-      };
-      for (int i = 0; i < 6; ++i) {
-        if (l.weather_btns[static_cast<std::size_t> (i + 1)].contains (x, y)) {
-          act.set_weather_override = sky_presets[static_cast<std::size_t> (i)];
+    if (m_tab == Tab::ops) {
+      const auto boards = ops_contacts (ctx);
+      for (std::size_t i = 0; i < boards.size (); ++i) {
+        const auto& board = l.boards[i];
+        const auto& list = boards[i];
+        if (list.empty ())
+          continue;
+        const auto rows = board_rows[i];
+        const auto pages = (list.size () + rows - 1) / rows;
+        if (board.next.contains (x, y)) {
+          m_ops_page[i] = (m_ops_page[i] + 1) % pages;
           return act;
         }
+        const auto start = m_ops_page[i] % pages * rows;
+        for (std::size_t j = 0; j < rows && start + j < list.size (); ++j)
+          if (board.row (j, rows).contains (x, y))
+            return lock_contact_by_id (list[start + j]->id, ctx);
+      }
+
+      if (l.dispatch_btn.contains (x, y))
+        return dispatch (ctx);
+      if (l.release_btn.contains (x, y))
+        return clear_lock ();
+      if (l.status_btn.contains (x, y)) {
+        act.broadcast_message =
+          "OPS: " + format_clock (ctx.clock) + " / " +
+          outlook_name (ctx.outlook.front ()) + " / " +
+          std::to_string (ctx.active_fire_clusters) + " fires / " +
+          std::to_string (ctx.active_wildfires) + " trees burning";
+        return act;
       }
 
       if (l.dish_btns[0].contains (x, y)) {
@@ -1391,21 +1548,7 @@ namespace moppe::game {
         return act;
       }
       if (l.base_btns[2].contains (x, y)) {
-        act.trigger_wildfire = true;
-        trigger_pulse ();
-        act.trigger_radar_pulse = true;
-        return act;
-      }
-      if (l.base_btns[3].contains (x, y)) {
         act.recall_bike = true;
-        return act;
-      }
-      if (l.base_btns[4].contains (x, y)) {
-        act.broadcast_message =
-          "Mission Control telemetry: " +
-          std::to_string (ctx.contacts.size ()) + " radar contacts, " +
-          std::to_string (discovered_count ()) + " targets found, clock " +
-          format_clock (ctx.clock) + ".";
         return act;
       }
       return act;
@@ -1545,7 +1688,7 @@ namespace moppe::game {
     // 4 app tabs + Close button.
     static constexpr std::array<const char*, 4> tab_labels {
       "1  RADAR",
-      "2  CONTROL",
+      "2  OPS",
       "3  TERMINAL",
       "4  SNAKE",
     };
@@ -1937,131 +2080,203 @@ namespace moppe::game {
     }
 
     // =========================================================================
-    // TAB 2: WORLD & BASE SYSTEMS CONTROL
+    // TAB 2: OPERATIONS
     // =========================================================================
-    else if (m_tab == Tab::control) {
-      static constexpr std::array<const char*, 4> card_titles {
-        "STATION STATUS",
-        "LOCAL WEATHER OVERRIDE",
-        "ROOFTOP 3-DISH RADAR ARRAY",
-        "TRAILHEAD BASE & DISPATCH",
-      };
-      for (int i = 0; i < 4; ++i) {
-        const Rect& c = l.ctrl_cards[static_cast<std::size_t> (i)];
-        fill_rounded_rect (dl, c, 7.0f * u::pt, panel_bg, 0.96f * opacity[one]);
-        stroke_rect (dl, c, bezel_rim, 0.50f * opacity[one]);
-        if (font) {
+    else if (m_tab == Tab::ops) {
+      using Align = render::TextAlign;
+      const auto label = [&] (points_t x,
+                              points_t y,
+                              std::string_view s,
+                              DisplayColor color,
+                              points_t size = 13.f * u::pt,
+                              Align align = Align::Left) {
+        if (font)
           font->draw (text,
-                      points_value (c.x + 12.0f * u::pt),
-                      points_value (c.y + 24.0f * u::pt),
-                      card_titles[static_cast<std::size_t> (i)],
-                      make_style (12.5f * u::pt, radar_cyan, op1));
+                      points_value (x),
+                      points_value (y),
+                      s,
+                      make_style (size, color, op1, true),
+                      align);
+      };
+      const auto panel =
+        [&] (const Rect& r, std::string_view title, DisplayColor color) {
+          fill_rect (dl, r, panel_bg, op1);
+          stroke_rect (dl, r, bezel_rim, .5f * opacity[one]);
+          label (r.x + 13.f * u::pt, r.y + 23.f * u::pt, title, color);
+        };
+      const auto button =
+        [&] (const Rect& r, std::string_view s, bool active = false) {
+          draw_button (dl,
+                       text,
+                       font,
+                       r,
+                       s,
+                       r.contains (m_pointer_x, m_pointer_y),
+                       active,
+                       radar_green);
+        };
+      const auto boards = ops_contacts (ctx);
+      for (std::size_t i = 0; i < boards.size (); ++i) {
+        const auto& list = boards[i];
+        const auto& b = l.boards[i];
+        const auto& p = b.panel;
+        panel (p,
+               (i ? "FIELD CREW   /   " : "ACTIVE FIRES   /   ") +
+                 std::to_string (list.size ()),
+               i ? radar_cyan : accent_coral);
+        if (list.empty ()) {
+          label (p.x + 13.f * u::pt,
+                 p.y + 56.f * u::pt,
+                 i ? "No companions connected" : "No heat signatures",
+                 text_muted);
+          continue;
+        }
+        const auto rows = board_rows[i];
+        const auto pages = (list.size () + rows - 1) / rows;
+        const auto page = m_ops_page[i] % pages;
+        if (pages > 1)
+          button (b.next,
+                  std::to_string (page + 1) + " / " + std::to_string (pages) +
+                    "   >");
+        for (std::size_t j = 0; j < rows && page * rows + j < list.size ();
+             ++j) {
+          const RadarContact& c = *list[page * rows + j];
+          const Rect r = b.row (j, rows);
+          const bool locked = m_track.active && m_track.id == c.id;
+          fill_rect (dl,
+                     r,
+                     locked                                  ? btn_active
+                     : r.contains (m_pointer_x, m_pointer_y) ? btn_hover
+                                                             : panel_hi,
+                     op1);
+          const auto cy = r.y + .5f * r.h;
+          const auto tx = r.x + 47.f * u::pt;
+          const auto right = r.x + r.w - 10.f * u::pt;
+          const auto cx = r.x + 23.f * u::pt;
+          stroke_circle (
+            dl, cx, cy, 13.f * u::pt, c.color, .65f * opacity[one]);
+          const auto angle = compass_to_screen_rad (c.bearing);
+          fill_circle (dl, cx, cy, 2.5f * u::pt, c.color, op1);
+          fill_circle (dl,
+                       cx + 12.f * u::pt * libm::cos (angle),
+                       cy + 12.f * u::pt * libm::sin (angle),
+                       3.f * u::pt,
+                       c.color,
+                       op1);
+          label (tx, cy - 2.f * u::pt, c.name, text_bright, 14.f * u::pt);
+          label (tx,
+                 cy + 13.f * u::pt,
+                 clip_head_to_width (
+                   font,
+                   c.detail,
+                   make_style (12.f * u::pt, text_muted, op1, true),
+                   right - tx - 68.f * u::pt),
+                 text_muted,
+                 12.f * u::pt);
+          label (right,
+                 cy - 2.f * u::pt,
+                 format_distance (c.distance),
+                 locked ? radar_green : text_bright,
+                 14.f * u::pt,
+                 Align::Right);
+          label (right,
+                 cy + 13.f * u::pt,
+                 format_bearing (c.bearing),
+                 text_muted,
+                 12.f * u::pt,
+                 Align::Right);
         }
       }
 
-      if (font) {
-        const Rect& card = l.ctrl_cards[0];
-        const points_t step =
-          std::min (38.0f * u::pt, (card.h - 40.0f * u::pt) / 4.0f);
-        points_t y = card.y + 25.0f * u::pt;
-        const auto reading = [&] (const char* label,
-                                  const std::string& value,
-                                  DisplayColor color) {
-          y += step;
-          font->draw (text,
-                      points_value (card.x + 12.0f * u::pt),
-                      points_value (y),
-                      label,
-                      make_style (13.0f * u::pt, text_muted, op1));
-          font->draw (text,
-                      points_value (card.x + card.w - 12.0f * u::pt),
-                      points_value (y),
-                      value,
-                      make_style (15.0f * u::pt, color, op1, true),
-                      render::TextAlign::Right);
-        };
-        reading ("World time", format_clock (ctx.clock), accent_amber);
-        reading ("Companions", std::to_string (ctx.companions), radar_cyan);
-        reading (
-          "Radar contacts", std::to_string (ctx.contacts.size ()), radar_green);
-        reading ("Active fires",
-                 std::to_string (ctx.active_fire_clusters),
-                 ctx.active_fire_clusters ? accent_coral : text_bright);
+      const auto& w = l.outlook;
+      panel (w, "WEATHER   /   6 H", radar_cyan);
+      label (w.x + w.w - 12.f * u::pt,
+             w.y + 23.f * u::pt,
+             "Cloud cover  " +
+               std::to_string (
+                 std::lround (100 * ctx.cloudiness.numerical_value_in (one))) +
+               "%",
+             text_muted,
+             12.f * u::pt,
+             Align::Right);
+      const auto step = (w.w - 18.f * u::pt) * .25f;
+      for (std::size_t i = 0; i < ctx.outlook.size (); ++i) {
+        const auto when =
+          ctx.clock + static_cast<float> (i) * ctx.forecast_step;
+        const auto sky = ctx.outlook[i];
+        const auto color = sky == SkyKind::storm     ? accent_coral
+                           : sky >= SkyKind::drizzle ? radar_cyan
+                           : sky <= SkyKind::fair    ? accent_amber
+                                                     : text_muted;
+        const Rect slot { w.x + 10.f * u::pt + step * static_cast<float> (i),
+                          w.y + 36.f * u::pt,
+                          step - 2.f * u::pt,
+                          w.h - 47.f * u::pt };
+        const auto bg = i ? panel_hi : btn_bg;
+        fill_rect (dl, slot, bg, op1);
+        fill_rect (dl, { slot.x, slot.y, slot.w, 2.f * u::pt }, color, op1);
+        const auto x = slot.x + slot.w * .5f;
+        const bool symbol = sky && slot.h >= 84.f * u::pt;
+        if (symbol)
+          weather_symbol (dl, *sky, when, x, slot.y + slot.h * .5f, bg);
+        label (x,
+               slot.y + slot.h * (symbol ? .2f : .36f) + 4.f * u::pt,
+               format_clock (when),
+               i ? text_muted : text_bright,
+               14.f * u::pt,
+               Align::Center);
+        label (x,
+               slot.y + slot.h * (symbol ? .81f : .68f) + 4.f * u::pt,
+               outlook_name (sky),
+               color,
+               13.f * u::pt,
+               Align::Center);
       }
 
-      // Card 1: Weather.
-      const std::array<std::pair<const char*, std::optional<SkyKind>>, 7>
-        w_opts {
-          std::pair { "Auto Cycle", std::optional<SkyKind> {} },
-          std::pair { "Clear Sky", std::optional<SkyKind> { SkyKind::clear } },
-          std::pair { "Fair Clouds", std::optional<SkyKind> { SkyKind::fair } },
-          std::pair { "Overcast",
-                      std::optional<SkyKind> { SkyKind::overcast } },
-          std::pair { "Valley Mist", std::optional<SkyKind> { SkyKind::mist } },
-          std::pair { "Rain Showers",
-                      std::optional<SkyKind> { SkyKind::rain } },
-          std::pair { "Thunderstorm",
-                      std::optional<SkyKind> { SkyKind::storm } },
-        };
-      for (int i = 0; i < 7; ++i) {
-        const Rect& r = l.weather_btns[static_cast<std::size_t> (i)];
-        const bool active =
-          ctx.weather_override == w_opts[static_cast<std::size_t> (i)].second;
-        draw_button (dl,
-                     text,
-                     font,
-                     r,
-                     w_opts[static_cast<std::size_t> (i)].first,
-                     r.contains (m_pointer_x, m_pointer_y),
-                     active,
-                     radar_cyan);
-      }
+      const auto& radio = l.radio;
+      panel (radio,
+             ctx.companions ? "DISPATCH   /   CREW RADIO"
+                            : "DISPATCH   /   YOUR PHONE",
+             radar_green);
+      const auto line = (l.dispatch_btn.y - radio.y - 25.f * u::pt) / 2.f;
+      label (radio.x + 12.f * u::pt,
+             radio.y + 28.f * u::pt + .5f * line,
+             m_track.active ? "Tracking   /   " + m_track.name
+                            : "Select a row or use Up / Down to track",
+             text_bright);
+      const auto style = make_style (12.f * u::pt, text_muted, op1, true);
+      label (radio.x + 12.f * u::pt,
+             radio.y + 28.f * u::pt + 1.5f * line,
+             ctx.last_radio.empty ()
+               ? "No messages"
+               : clip_head_to_width (
+                   font, ctx.last_radio, style, radio.w - 24.f * u::pt),
+             text_muted,
+             12.f * u::pt);
+      button (l.dispatch_btn, "Send pin [Enter]", m_track.active);
+      button (l.release_btn, "Clear");
+      button (l.status_btn, "Report");
 
-      // Card 2: Rooftop Radar Array.
-      const std::array<std::pair<const char*, bool>, 4> d_opts {
-        std::pair { "Slow Sweep (0.5x)",
-                    m_radar_spin < 0.75f * scale_factor[one] },
-        std::pair { "Normal Sweep (1.0x)",
-                    m_radar_spin >= 0.75f * scale_factor[one] &&
-                      m_radar_spin < 1.8f * scale_factor[one] },
-        std::pair { "Overdrive (2.8x)",
-                    m_radar_spin >= 1.8f * scale_factor[one] },
-        std::pair { "Fire 3D Radar Pulse", m_pulse_age < 1.5f * u::s },
-      };
-      for (int i = 0; i < 4; ++i) {
-        const Rect& r = l.dish_btns[static_cast<std::size_t> (i)];
-        draw_button (dl,
-                     text,
-                     font,
-                     r,
-                     d_opts[static_cast<std::size_t> (i)].first,
-                     r.contains (m_pointer_x, m_pointer_y),
-                     d_opts[static_cast<std::size_t> (i)].second,
-                     radar_green);
-      }
-
-      // Card 3: Base & Dispatch.
-      const std::array<std::pair<std::string, bool>, 5> b_opts {
-        std::pair { ctx.garage_door_open ? "Close Fire Bay Door"
-                                         : "Open Fire Bay Door",
-                    ctx.garage_door_open },
-        std::pair { ctx.fire_alarm ? "Silence Fire Alarm" : "Sound Fire Alarm",
-                    ctx.fire_alarm },
-        std::pair { "Wildfire Drill Alert", ctx.active_fire_clusters > 0 },
-        std::pair { "Recall Trail 90 Bike", false },
-        std::pair { "Send Status to Phone", false },
-      };
-      for (int i = 0; i < 5; ++i) {
-        const Rect& r = l.base_btns[static_cast<std::size_t> (i)];
-        draw_button (dl,
-                     text,
-                     font,
-                     r,
-                     b_opts[static_cast<std::size_t> (i)].first,
-                     r.contains (m_pointer_x, m_pointer_y),
-                     b_opts[static_cast<std::size_t> (i)].second,
-                     i == 1 || i == 2 ? accent_coral : radar_green);
-      }
+      panel (l.station, "LOCAL   /   RADAR + BAY", radar_cyan);
+      label (l.station.x + l.station.w - 12.f * u::pt,
+             l.station.y + 23.f * u::pt,
+             std::to_string (ctx.contacts.size ()) + " contacts",
+             text_muted,
+             12.f * u::pt,
+             Align::Right);
+      button (l.dish_btns[0], "0.5x", m_radar_spin < .75f * scale_factor[one]);
+      button (l.dish_btns[1],
+              "1.0x",
+              m_radar_spin >= .75f * scale_factor[one] &&
+                m_radar_spin < 1.8f * scale_factor[one]);
+      button (l.dish_btns[2], "2.8x", m_radar_spin >= 1.8f * scale_factor[one]);
+      button (l.dish_btns[3], "Pulse", m_pulse_age < 1.5f * u::s);
+      button (l.base_btns[0],
+              ctx.garage_door_open ? "Close bay" : "Open bay",
+              ctx.garage_door_open);
+      button (
+        l.base_btns[1], ctx.fire_alarm ? "Silence" : "Alarm", ctx.fire_alarm);
+      button (l.base_btns[2], "Recall bike");
     }
 
     // =========================================================================

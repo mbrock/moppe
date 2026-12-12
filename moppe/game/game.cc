@@ -223,7 +223,7 @@ namespace moppe {
                                          height,
                                          phone_context ());
         if (sent)
-          m_company.send_chat (sent->seq, sent->text);
+          apply_phone_send (*sent);
         if (!m_phone.open ()) {
           platform::set_text_input (false);
           sync_pointer_capture ();
@@ -396,10 +396,19 @@ namespace moppe {
         dt, m_phone.friend_typing () ? phone_context () : PhoneContext {});
       logic ().m_holding_phone = m_phone.visible ();
 
+      const auto& track = m_terminal.track ();
+      const bool following = track.active && m_heads_up.map.waypoint () ==
+                                               plan (track.target_position);
       m_terminal.tick (dt,
                        (m_terminal.open () || m_terminal.track ().active)
                          ? terminal_context ()
                          : TerminalContext {});
+      if (following) {
+        if (track.active)
+          m_heads_up.map.set_waypoint (plan (track.target_position));
+        else
+          m_heads_up.map.clear_waypoint ();
+      }
 
       // Cozy gentle chimney smoke from the little house at the trailhead.
       if (!logic ().m_on_moon && m_places.base.house.valid) {
@@ -842,7 +851,7 @@ namespace moppe {
         const std::optional<PhoneSendEvent> sent =
           m_phone.handle_key (k, down, phone_context ());
         if (sent)
-          m_company.send_chat (sent->seq, sent->text);
+          apply_phone_send (*sent);
         if (!m_phone.open ()) {
           platform::set_text_input (false);
           sync_pointer_capture ();
@@ -1287,7 +1296,6 @@ namespace moppe {
       m_terminal.reset_for_new_world ();
       m_manual_garage_door.reset ();
       m_manual_fire_alarm = false;
-      m_terminal_weather.reset ();
       close_multiplayer_menu ();
       m_company.forget ();
       m_way_back.stop ();

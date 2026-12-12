@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 97.0,
       "files": 83,
-      "typed": 5179,
+      "typed": 5204,
       "raw_float": 51,
       "raw_vector": 111,
       "escapes": 2746
@@ -60,10 +60,10 @@
     "Places & camp": {
       "share": 98.0,
       "files": 14,
-      "typed": 1556,
+      "typed": 1557,
       "raw_float": 20,
       "raw_vector": 11,
-      "escapes": 642
+      "escapes": 644
     },
     "Platform game interface": {
       "share": 91.0,
@@ -108,7 +108,7 @@
     "Tests": {
       "share": 56.3,
       "files": 100,
-      "typed": 1385,
+      "typed": 1386,
       "raw_float": 869,
       "raw_vector": 208,
       "escapes": 1870

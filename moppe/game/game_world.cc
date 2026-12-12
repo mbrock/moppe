@@ -830,7 +830,7 @@ namespace moppe {
           }
         }
       }
-      // MOPPE_TERMINAL=radar|control|shell|snake|track: stage the Programming
+      // MOPPE_TERMINAL=radar|ops|shell|snake|track: stage the Programming
       // House computer & radar console for inspection captures.
       if (const char* term_env = moppe::environment ("MOPPE_TERMINAL")) {
         const std::string_view mode (term_env);
@@ -845,8 +845,8 @@ namespace moppe {
           m_terminal.tick (0.45f * u::s, ctx);
         } else {
           ProgrammingTerminal::Tab tab = ProgrammingTerminal::Tab::radar;
-          if (mode == "control")
-            tab = ProgrammingTerminal::Tab::control;
+          if (mode == "ops" || mode == "control")
+            tab = ProgrammingTerminal::Tab::ops;
           else if (mode == "shell")
             tab = ProgrammingTerminal::Tab::shell;
           else if (mode == "snake")

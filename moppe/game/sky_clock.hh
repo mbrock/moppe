@@ -45,6 +45,9 @@ namespace moppe::game {
     // while actors are paused.
     void update (GameLogicState& logic, seconds_t total_time);
 
+    // The spell at an absolute world hour, without advancing the clock.
+    std::optional<SkyKind> forecast (clock_time_t at) const;
+
     // Live director overrides (studio_control.hh): jump the solar clock,
     // freeze or resume diurnal turning, and optionally pin weather or direct
     // mist/cloud/rain values.
@@ -68,7 +71,8 @@ namespace moppe::game {
     std::optional<proportion_t> m_mist_override;
     std::optional<cloud_cover_t> m_clouds_override;
     std::optional<scale_factor_t> m_rain_override;
-    std::optional<WeatherTimeline> m_weather_timeline;
+    // Looking ahead only extends the cache of deterministic spells.
+    mutable std::optional<WeatherTimeline> m_weather_timeline;
     std::optional<SkyKind> m_logged_sky;
     SkyReading m_sky;
   };

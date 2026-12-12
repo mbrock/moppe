@@ -100,6 +100,12 @@ namespace moppe::game {
       weather.fog_tint_amount);
   }
 
+  std::optional<SkyKind> SkyClock::forecast (clock_time_t at) const {
+    if (m_held_sky || !m_day.turning || !m_weather_timeline)
+      return m_held_sky;
+    return m_weather_timeline->kind_at (at);
+  }
+
   Weather SkyClock::read_weather (const GameLogicState& logic) {
     if (m_held_sky)
       return weather_of (*m_held_sky);

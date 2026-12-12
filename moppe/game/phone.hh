@@ -26,6 +26,13 @@
 #include <vector>
 
 namespace moppe::game {
+  std::string travel_label (Doing doing);
+  std::string dispatch_pin (plan_position_t at, std::string_view label);
+  std::string clip_head_to_width (const render::Font* font,
+                                  const std::string& text,
+                                  const render::TextStyle& style,
+                                  points_t max_w);
+
   struct PhonePeerInfo {
     std::uint64_t player = 0;
     std::string name;
@@ -68,6 +75,7 @@ namespace moppe::game {
   struct PhoneSendEvent {
     std::uint32_t seq = 0;
     std::string text;
+    std::optional<plan_position_t> accepted_pin;
   };
 
   class Phone {
@@ -172,7 +180,13 @@ namespace moppe::game {
     // Resets transient draft/animation state when regenerating a world.
     void reset_for_new_world ();
 
+    void clear_dispatch () {
+      m_dispatch.reset ();
+    }
+
   private:
+    PhoneSendEvent respond (const PhoneContext& ctx);
+    std::optional<plan_position_t> m_dispatch;
     void push_message (PhoneMessage msg);
     void schedule_friend_reply (std::string_view player_text,
                                 const PhoneContext& ctx);

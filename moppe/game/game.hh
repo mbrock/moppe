@@ -229,6 +229,9 @@ namespace moppe {
       void close_multiplayer_menu ();
       void close_phone ();
       PhoneContext phone_context () const;
+      void apply_phone_send (const PhoneSendEvent& sent);
+      std::optional<position_t>
+      peer_position (const CompanionSnapshot& peer) const;
       void open_terminal (ProgrammingTerminal::Tab tab);
       void close_terminal ();
       TerminalContext terminal_context () const;
@@ -402,7 +405,6 @@ namespace moppe {
       ProgrammingTerminal m_terminal;
       std::optional<bool> m_manual_garage_door;
       bool m_manual_fire_alarm = false;
-      std::optional<SkyKind> m_terminal_weather;
       HeadsUp m_heads_up;
 
       render::Renderer* m_renderer;

@@ -30,6 +30,41 @@ namespace moppe {
       };
     }
 
+    std::optional<position_t>
+    MoppeGame::peer_position (const CompanionSnapshot& peer) const {
+      if (auto seat = passenger_in (peer.mode)) {
+        if (m_company.link && peer.ride_target == m_company.link->player ())
+          return session ().machine_body (*seat).position;
+        for (const RemotePeer& driver : m_company.peers)
+          if (driver.player == peer.ride_target && driver.snapshot)
+            return passenger_seat (*driver.snapshot, *seat);
+        return std::nullopt;
+      }
+      if (peer.walker)
+        return peer.walker->position;
+      if (peer.glider)
+        return peer.glider->position;
+      if (peer.pogo)
+        return peer.pogo->position;
+      if (peer.parachute)
+        return peer.parachute->position;
+      if (auto machine = driven_machine (peer.mode))
+        return visit (
+          peer.fleet, *machine, [] (Machine, const auto& pose) -> position_t {
+            return pose.position;
+          });
+      return std::nullopt;
+    }
+
+    void MoppeGame::apply_phone_send (const PhoneSendEvent& sent) {
+      if (sent.accepted_pin) {
+        m_terminal.clear_lock ();
+        m_heads_up.map.set_waypoint (*sent.accepted_pin);
+      }
+      if (sent.seq)
+        m_company.send_chat (sent.seq, sent.text);
+    }
+
     PhoneContext MoppeGame::phone_context () const {
       PhoneContext ctx;
       if (!m_generated_world || !m_session)
@@ -87,28 +122,16 @@ namespace moppe {
         if (!peer.snapshot)
           continue;
         const CompanionSnapshot& theirs = *peer.snapshot;
-        position_t peer_pos = theirs.fleet.bike.position;
-        if (theirs.mode == Doing::gliding () && theirs.glider)
-          peer_pos = theirs.glider->position;
-        else if (theirs.mode == Doing::pogoing () && theirs.pogo)
-          peer_pos = theirs.pogo->position;
-        else if (theirs.mode == Doing::parachuting () && theirs.parachute)
-          peer_pos = theirs.parachute->position;
-        else if (const std::optional<Machine> m =
-                   driven_machine (theirs.mode)) {
-          visit (theirs.fleet, *m, [&] (Machine, const auto& pose) {
-            peer_pos = pose.position;
-          });
-        } else if (theirs.walker) {
-          peer_pos = theirs.walker->position;
-        }
+        const auto peer_pos = peer_position (theirs);
+        if (!peer_pos)
+          continue;
         ctx.peers.push_back (PhonePeerInfo {
           .player = peer.player,
           .name = outfit_name (peer.outfit),
           .jacket = figure::jacket_colour (peer.outfit),
           .doing = theirs.mode,
           .distance =
-            length (terrain::torus_offset (here, plan (peer_pos), period)),
+            length (terrain::torus_offset (here, plan (*peer_pos), period)),
         });
       }
       return ctx;
@@ -157,7 +180,15 @@ namespace moppe {
       ctx.player_position = session ().subject_position ();
       ctx.period = period;
       ctx.clock = m_sky.sky ().clock;
-      ctx.weather_override = m_terminal_weather;
+      for (std::size_t i = 0; i < ctx.outlook.size (); ++i) {
+        const clock_time_t when =
+          st.m_day_hours + static_cast<double> (i) * ctx.forecast_step;
+        ctx.outlook[i] = m_sky.forecast (when);
+      }
+      if (m_terminal.open () && !m_phone.messages ().empty ()) {
+        const auto& msg = m_phone.messages ().back ();
+        ctx.last_radio = msg.sender + ": " + msg.text;
+      }
       ctx.rain =
         std::clamp (st.m_weather.rain.numerical_value_in (one), 0.0f, 1.0f) *
         proportion[one];
@@ -253,28 +284,26 @@ namespace moppe {
       for (const RemotePeer& peer : m_company.peers) {
         if (!peer.snapshot)
           continue;
-        ++ctx.companions;
         const CompanionSnapshot& theirs = *peer.snapshot;
-        position_t p = theirs.fleet.bike.position;
-        if (theirs.mode == Doing::gliding () && theirs.glider)
-          p = theirs.glider->position;
-        else if (theirs.mode == Doing::pogoing () && theirs.pogo)
-          p = theirs.pogo->position;
-        else if (theirs.mode == Doing::parachuting () && theirs.parachute)
-          p = theirs.parachute->position;
-        else if (const std::optional<Machine> m =
-                   driven_machine (theirs.mode)) {
-          visit (theirs.fleet, *m, [&] (Machine, const auto& pose) {
-            p = pose.position;
-          });
-        } else if (theirs.walker) {
-          p = theirs.walker->position;
+        const std::optional<position_t> p = peer_position (theirs);
+        if (!p)
+          continue;
+        ++ctx.companions;
+        std::string detail = travel_label (theirs.mode);
+        const RadarTrack& track = m_terminal.track ();
+        if (track.active && track.id.starts_with ("fire:")) {
+          const plan_position_t fire = plan (track.target_position);
+          const meters_t remaining =
+            length (terrain::torus_offset (plan (*p), fire, period));
+          detail += "  /  " +
+                    std::to_string (std::lround (meters_value (remaining))) +
+                    " m to fire";
         }
         add_contact ("peer:" + std::to_string (peer.player),
                      outfit_name (peer.outfit),
-                     "Multiplayer friend signal",
+                     std::move (detail),
                      RadarCategory::vehicles,
-                     p,
+                     *p,
                      figure::jacket_colour (peer.outfit));
       }
 
@@ -392,14 +421,22 @@ namespace moppe {
       }
 
       // 4. Nature & Hazards: Active wildfires + rich edible mushroom patches.
-      for (std::size_t i = 0; i < fires.size (); ++i) {
-        add_contact ("fire:" + std::to_string (i),
-                     "Forest fire (" + std::to_string (fires[i].burning_trees) +
-                       " trees)",
-                     "Thermal wildfire signature — dispatch fire truck/heli!",
-                     RadarCategory::nature,
-                     fires[i].center,
-                     DisplayColor (1.00f, 0.36f, 0.16f));
+      for (const WildfireCluster& fire : fires) {
+        const plan_displacement_t offset =
+          terrain::torus_offset (plan (origin), plan (fire.center), period);
+        const degrees_t bearing = ProgrammingTerminal::compass_bearing (offset);
+        add_contact (
+          "fire:" + std::to_string (fire.anchor_seed),
+          std::string (ProgrammingTerminal::cardinal_label (bearing)) +
+            " forest fire",
+          std::to_string (fire.burning_trees) +
+            (fire.burning_trees == 1 ? " tree" : " trees") + "  /  peak " +
+            std::to_string (std::lround (
+              fire.peak_intensity.numerical_value_in (one) * 100)) +
+            "%",
+          RadarCategory::nature,
+          fire.center,
+          DisplayColor (1.00f, 0.36f, 0.16f));
       }
       // Cluster edible mushrooms within 750 m of the radar array into groves.
       const std::vector<std::uint32_t> near_m =
@@ -476,13 +513,6 @@ namespace moppe {
         platform::set_text_input (false);
         sync_pointer_capture ();
       }
-      if (action.clear_weather_override) {
-        m_terminal_weather.reset ();
-        m_sky.set_weather_override (std::nullopt);
-      } else if (action.set_weather_override) {
-        m_terminal_weather = *action.set_weather_override;
-        m_sky.set_weather_override (m_terminal_weather);
-      }
       if (action.set_garage_door) {
         m_manual_garage_door = *action.set_garage_door;
         logic ().m_garage_door_open = *action.set_garage_door
@@ -491,18 +521,6 @@ namespace moppe {
       }
       if (action.set_fire_alarm)
         m_manual_fire_alarm = *action.set_fire_alarm;
-      if (action.trigger_wildfire && m_generated_world && m_session) {
-        const position_t origin = m_places.base.vehicle_garage.valid
-                                    ? m_places.base.vehicle_garage.at
-                                    : m_home_base_position;
-        const direction_t dir = m_places.base.vehicle_garage.valid
-                                  ? m_places.base.vehicle_garage.forward
-                                  : unit_direction (Vec3 (0.0f, 0.0f, 1.0f));
-        const position_t target = origin + quantity_cast<isq::position_vector> (
-                                             along (dir, 260.0f * u::m));
-        m_wildfire.ignite_near (
-          world_ground (), m_trunk_field, target, 180.0f * u::m, 5u);
-      }
       if (action.recall_bike && m_session) {
         position_t spot = m_spawn_position;
         if (m_places.base.vehicle_garage.valid) {
@@ -518,14 +536,21 @@ namespace moppe {
         session ().bike ().reset (position_value (spot));
       }
       if (action.broadcast_message) {
-        m_phone.receive_peer_message ("Mission Control",
-                                      DisplayColor (0.24f, 0.90f, 1.00f),
-                                      *action.broadcast_message,
-                                      m_sky.sky ().clock);
+        const PhoneContext ctx = phone_context ();
+        if (ctx.peers.empty ())
+          m_phone.receive_peer_message ("Mission Control",
+                                        DisplayColor (0.24f, 0.90f, 1.00f),
+                                        *action.broadcast_message,
+                                        ctx.clock);
+        else if (auto sent =
+                   m_phone.send_message (*action.broadcast_message, ctx))
+          apply_phone_send (*sent);
       }
       if (action.set_map_waypoint)
         m_heads_up.map.set_waypoint (*action.set_map_waypoint);
-      if (action.clear_map_waypoint)
+      if (action.clear_map_waypoint &&
+          m_heads_up.map.waypoint () ==
+            plan (m_terminal.track ().target_position))
         m_heads_up.map.clear_waypoint ();
       if (m_terminal.open ())
         platform::set_text_input (m_terminal.active_tab () ==

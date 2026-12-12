@@ -75,6 +75,7 @@ namespace moppe::game {
       elsewhere_note.clear ();
       last_logged_elsewhere.clear ();
       incoming_chats.clear ();
+      outgoing_chat_hold = 0.f * u::s;
       outfit = Outfit::blue_jacket;
     }
 

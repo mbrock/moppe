@@ -727,6 +727,7 @@ namespace moppe::game {
       }
       if (!merged) {
         clusters.push_back ({
+          .anchor_seed = tree.seed,
           .center = tree.root,
           .peak_intensity = tree.intensity,
           .burning_trees = 1,

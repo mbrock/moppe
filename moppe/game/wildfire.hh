@@ -35,6 +35,8 @@ namespace moppe::game {
   // Centroid of an active burning stand, for the map, waymarks, and distant
   // smoke columns.
   struct WildfireCluster {
+    // Keep a radar lock tied to this stand as other stands burn out.
+    std::uint32_t anchor_seed = 0;
     position_t center {};
     proportion_t peak_intensity = 0.0f * proportion[one];
     std::size_t burning_trees = 0;

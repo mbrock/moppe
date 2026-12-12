@@ -1,3 +1,5 @@
+#include <moppe/game/companion.hh>
+#include <moppe/game/phone.hh>
 #include <moppe/game/programming_terminal.hh>
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/render/draw.hh>
@@ -201,10 +203,14 @@ MOPPE_TEST (computer_shell_commands_and_controls) {
     MOPPE_CHECK (lines.back ().text == "World time: 14:15");
   }
 
-  const TerminalAction weather_act =
-    term.execute_shell_command ("weather storm", ctx);
-  MOPPE_CHECK (weather_act.set_weather_override.has_value ());
-  MOPPE_CHECK (*weather_act.set_weather_override == SkyKind::storm);
+  ctx.clock = 23.5f * u::h;
+  ctx.outlook = { SkyKind::clear, SkyKind::fair, SkyKind::mist, SkyKind::rain };
+  term.execute_shell_command ("weather storm", ctx);
+  const auto& log = term.shell_lines ();
+  MOPPE_CHECK (log.at (log.size () - 2).text.contains ("read-only"));
+  MOPPE_CHECK (log.back ().text.starts_with ("23:30 clear"));
+  MOPPE_CHECK (log.back ().text.contains ("01:30 fair"));
+  MOPPE_CHECK (log.back ().text.ends_with ("05:30 rain"));
 
   term.execute_shell_command ("radar-speed 2.5", ctx);
   MOPPE_CHECK (
@@ -214,12 +220,103 @@ MOPPE_TEST (computer_shell_commands_and_controls) {
   const TerminalAction msg_act =
     term.execute_shell_command ("message Hello from house!", ctx);
   MOPPE_CHECK (msg_act.broadcast_message.has_value ());
-  MOPPE_CHECK (*msg_act.broadcast_message == "Hello from house!");
+  MOPPE_CHECK (*msg_act.broadcast_message == "OPS: Hello from house!");
 
   term.execute_shell_command ("compile", ctx);
   for (int i = 0; i < 60; ++i)
     term.tick (0.05f * u::s, ctx);
   MOPPE_CHECK (!term.shell_lines ().empty ());
+}
+
+MOPPE_TEST (ops_tracks_crew_and_dispatches_a_fixed_phone_pin) {
+  using namespace programming_terminal_test_parts;
+  using Key = platform::Key;
+  ProgrammingTerminal term;
+  auto ctx = sample_terminal_context ();
+  ctx.contacts.push_back (RadarContact {
+    .id = "peer:5", .name = "Green jacket", .detail = "On foot" });
+  term.open_view (ProgrammingTerminal::Tab::ops, ctx);
+  MOPPE_CHECK (!term.handle_key (Key::Enter, true, ctx).broadcast_message);
+  MOPPE_CHECK (
+    term.handle_key (Key::Down, true, ctx).set_map_waypoint.has_value ());
+  MOPPE_CHECK (term.track ().id == "fire:0");
+  term.handle_key (Key::Down, true, ctx);
+  MOPPE_CHECK (term.track ().id == "peer:5");
+  ctx.contacts.back ().world_position = position (Vec3 (-43, 120, 12107));
+  ctx.contacts.back ().detail = "Glider";
+  term.tick (.05f * u::s, ctx);
+  MOPPE_CHECK (term.track ().detail == "Glider");
+  MOPPE_CHECK (x_of (plan (term.track ().target_position)) == -43.f * u::m);
+  const auto pin = term.handle_key (Key::Enter, true, ctx).broadcast_message;
+  MOPPE_CHECK (pin && pin->starts_with ("OPS [9957,2107] Green jacket"));
+  ctx.contacts.pop_back ();
+  MOPPE_CHECK (!term.execute_shell_command ("dispatch", ctx).broadcast_message);
+  term.tick (.05f * u::s, ctx);
+  MOPPE_CHECK (!term.track ().active);
+
+  Phone sender, receiver;
+  PhoneContext online;
+  online.multiplayer_online = true;
+  const auto chat = sender.send_message ("Stand by", online);
+  const auto sent = sender.send_message (*pin, online);
+  MOPPE_CHECK (chat && sent && sent->seq == chat->seq + 1);
+  CompanionSnapshot snapshot;
+  snapshot.chat_seq = sent->seq;
+  snapshot.chat_text = sent->text;
+  const auto packet = decode (encode (snapshot));
+  MOPPE_CHECK (packet.has_value ());
+  receiver.receive_peer_message (
+    "Blue jacket", online.self_jacket, packet->chat_text, online.clock);
+  MOPPE_CHECK (receiver.messages ().back ().is_location);
+  MOPPE_CHECK (!receiver.handle_key (Key::Tab, true, online));
+  receiver.set_open (true, online);
+  receiver.text_input ("draft");
+  const auto reply = receiver.handle_key (Key::Tab, true, online);
+  MOPPE_CHECK (reply && reply->accepted_pin);
+  MOPPE_CHECK (x_of (*reply->accepted_pin) == 9957.f * u::m);
+  MOPPE_CHECK (z_of (*reply->accepted_pin) == 2107.f * u::m);
+  MOPPE_CHECK (reply->text == "En route [9957,2107] On foot");
+  MOPPE_CHECK (receiver.draft () == "draft");
+  MOPPE_CHECK (!receiver.handle_key (Key::Tab, true, online));
+  for (auto bad : { "OPS [3,4]",
+                    "OPS [-1,2] test",
+                    "OPS [4,nan] test",
+                    "OPS [999999999999,8] test" }) {
+    receiver.receive_peer_message (
+      "Blue jacket", online.self_jacket, bad, online.clock);
+    MOPPE_CHECK (!receiver.handle_key (Key::Tab, true, online));
+  }
+}
+
+MOPPE_TEST (ops_pointer_can_dispatch_a_fire_beyond_the_first_page) {
+  using namespace programming_terminal_test_parts;
+  auto ctx = sample_terminal_context ();
+  for (int i = 1; i <= 4; ++i) {
+    auto fire = ctx.contacts.back ();
+    fire.id = "fire:" + std::to_string (i);
+    fire.distance += 500.f * u::m;
+    ctx.contacts.push_back (fire);
+  }
+  ctx.active_fire_clusters = 5;
+  ProgrammingTerminal term;
+  term.open_view (ProgrammingTerminal::Tab::ops, ctx);
+  const auto click = [&] (int x, int y) {
+    return term.handle_pointer_button (platform::PointerButton::Primary,
+                                       true,
+                                       static_cast<float> (x) * u::pt,
+                                       static_cast<float> (y) * u::pt,
+                                       1120.f * u::pt,
+                                       700.f * u::pt,
+                                       ctx);
+  };
+  click (510, 145);
+  click (300, 190);
+  MOPPE_CHECK (term.track ().id == "fire:4");
+  MOPPE_CHECK (
+    click (655, 420).broadcast_message.value ().starts_with ("OPS [120,220]"));
+  MOPPE_CHECK (click (800, 420).clear_map_waypoint);
+  MOPPE_CHECK (
+    click (910, 420).broadcast_message.value ().contains ("5 fires"));
 }
 
 MOPPE_TEST (computer_snake_game_and_draw_all_tabs) {
