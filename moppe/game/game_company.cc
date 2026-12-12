@@ -37,51 +37,29 @@ namespace moppe {
     }
 
     void MoppeGame::make_room (std::span<const CompanionSnapshot> newly_met) {
-      if (newly_met.empty () || logic ().m_doing != Doing::on_foot () ||
-          !m_company.link)
+      if (!m_company.link)
         return;
 
       const play_time_t my_play = logic ().m_total_time;
       const std::uint64_t my_id = m_company.link->player ();
-      const plan_extent_t period = world_ground ().period ();
       constexpr duration_t seniority_margin = 5.0 * si::second;
 
       // Symmetric seniority: a player who has been in the world clearly
       // longer keeps their spot; simultaneous launches tie-break by player ID
-      // so exactly one player stays and each newcomer steps into a distinct
-      // lateral rank.
+      // so simultaneous newcomers prefer different spaces.
       int senior_count = 0;
-      bool trailhead_occupied = false;
-      std::vector<position_t> peer_bikes;
-      std::vector<position_t> peer_helicopters;
-      std::vector<position_t> peer_boats;
-      std::vector<position_t> peer_watercraft;
-      const position_t bike_pos = session ().bike ().position ();
-      const plan_displacement_t from_start =
-        terrain::torus_offset (plan (bike_pos), plan (m_initial_spawn), period);
-      if (dot (from_start, from_start) > (30.0f * u::m) * (30.0f * u::m))
-        return;
-
-      const auto consider_peer = [&] (const CompanionSnapshot& raw) {
-        CompanionSnapshot peer = raw;
-        rebase_snapshot (peer, bike_pos, period);
+      std::vector<Parking::Neighbour> neighbours;
+      const auto consider_peer = [&] (const CompanionSnapshot& peer) {
         const bool they_are_senior =
           peer.play_time > my_play + seniority_margin ||
           (abs (peer.play_time - my_play) <= seniority_margin &&
            peer.player < my_id);
-        const plan_displacement_t peer_from_start = terrain::torus_offset (
-          plan (peer.fleet.bike.position), plan (m_initial_spawn), period);
-        const bool peer_at_trailhead = dot (peer_from_start, peer_from_start) <=
-                                       (30.0f * u::m) * (30.0f * u::m);
-        if (they_are_senior && peer_at_trailhead) {
+        if (they_are_senior)
           ++senior_count;
-          trailhead_occupied = true;
-        }
-        peer_bikes.push_back (peer.fleet.bike.position);
-        peer_helicopters.push_back (peer.fleet.helicopter.position);
-        peer_boats.push_back (peer.fleet.boat.position);
-        peer_watercraft.push_back (peer.fleet.boat.position);
-        peer_watercraft.push_back (peer.fleet.jet_ski.position);
+        for_each_machine (peer.fleet, [&] (Machine m, const auto& pose) {
+          if (m != Machine::jeep || !peer.jeep_in_pickup)
+            neighbours.push_back ({ m, pose.position, they_are_senior });
+        });
       };
 
       for (const RemotePeer& peer : m_company.peers)
@@ -96,67 +74,20 @@ namespace moppe {
           consider_peer (arrived);
       }
 
-      if (senior_count == 0 || !trailhead_occupied)
+      if (!senior_count)
         return;
-
-      mov::Vehicle& bike = session ().bike ();
-      const direction_t heading = [&] {
-        Vec3 raw = direction_value (bike.forward ());
-        raw[1] = 0.0f;
-        return unit_direction (length2 (raw) > 1e-6f ? normalized (raw)
-                                                     : Vec3 (0, 0, 1));
-      }();
-      const direction_t side = unit_direction (
-        Vec3 (direction_value (heading)[2], 0, -direction_value (heading)[0]));
-      const displacement_t walker_gap = quantity_cast<isq::displacement> (
-        session ().walker ().position () - bike.position ());
-      const bool beside = walker_gap.magnitude () < 6.0f * u::m;
-
-      // Pick the first unoccupied lateral rank relative to m_initial_spawn
-      // (-7m, +7m, -14m, +14m...) so arriving peers never step onto one
-      // another even when they hear of senior peers across separate frames.
-      position_t place = m_initial_spawn;
-      for (int slot = senior_count; slot < senior_count + 16; ++slot) {
-        const int dir = (slot % 2 == 1) ? -1 : 1;
-        const meters_t shift =
-          static_cast<float> (dir * ((slot + 1) / 2)) * 7.0f * u::m;
-        const position_t candidate =
-          m_initial_spawn +
-          quantity_cast<isq::position_vector> (along (side, shift));
-        const bool clear =
-          std::ranges::all_of (peer_bikes, [&] (const position_t& other) {
-            const plan_displacement_t d =
-              terrain::torus_offset (plan (candidate), plan (other), period);
-            return dot (d, d) > (5.0f * u::m) * (5.0f * u::m);
-          });
-        if (clear) {
-          place = candidate;
-          break;
-        }
-      }
-      place = at_height (plan (place),
-                         terrain::surface_elevation_value (
-                           world_ground ().elevation (plan (place))) *
-                             u::m +
-                           1.2f * u::m);
-      bike.reset (position_value (place));
-      bike.set_heading (direction_value (heading));
-      const displacement_t aside =
-        displacement (x_of (place) - x_of (m_initial_spawn),
-                      0.0f * u::m,
-                      z_of (place) - z_of (m_initial_spawn));
-      m_parking.set_aside (aside);
+      const position_t before = session ().bike ().position ();
+      m_parking.make_room (parking_lot (), neighbours, senior_count);
+      const position_t place = session ().bike ().position ();
+      if (place == before)
+        return;
       m_spawn_position = place;
-      const ParkingLot lot = parking_lot ();
-      m_parking.park_land_and_air (lot, peer_helicopters);
-      if (logic ().m_doing != Doing::driving (Machine::boat))
-        m_parking.park_boat (lot, false, peer_boats);
-      if (logic ().m_doing != Doing::driving (Machine::jet_ski))
-        m_parking.park_jet_ski (lot, false, peer_watercraft);
-      m_parking.park_spaceship (lot);
-      m_parking.park_nasa_shuttle (lot);
-      if (!beside)
+      if (logic ().m_doing != Doing::on_foot () ||
+          from_spawn (before, session ().walker ().position ()) > 6.0f * u::m)
         return;
+      const direction_t heading = session ().bike ().forward ();
+      const direction_t side =
+        unit_direction (cross (Vec3 (0, 1, 0), direction_value (heading)));
       session ().walker ().spawn (
         place + quantity_cast<isq::position_vector> (along (side, 1.8f * u::m)),
         heading);

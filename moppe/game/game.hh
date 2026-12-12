@@ -331,9 +331,6 @@ namespace moppe {
       // The day and its weather.
       SkyClock m_sky;
       position_t m_spawn_position;
-      // The world's unshifted trailhead spawn, so repeated make_room() calls
-      // for additional peers always place relative to the shared origin.
-      position_t m_initial_spawn;
       // Where the machines were parked, and the boat moored.
       Parking m_parking;
       position_t m_home_base_position;

@@ -1,8 +1,5 @@
-// Where the machines stand when a world begins: the jeep by a road, the
-// tractor and the bikes about the trailhead, the boat and the jet ski at
-// the water's edge, the Caddy above the boat's shore, the helicopter on
-// a pad of its own. It keeps where the boat was moored and, on a river,
-// the course down to the sea that the water autopilot follows.
+// The fleet at its garages, landmarks and moorings, including overflow
+// parking for companions and the course the water autopilot follows.
 #ifndef MOPPE_GAME_PARKING_HH
 #define MOPPE_GAME_PARKING_HH
 
@@ -12,6 +9,7 @@
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/game/world_ground.hh>
 
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -32,12 +30,14 @@ namespace moppe::game {
 
   class Parking {
   public:
-    // How far aside the later of two players parks the machines that
-    // stand at places in the world, so that theirs and ours do not stand
-    // in one another.
-    void set_aside (const displacement_t& aside) {
-      m_aside = aside;
-    }
+    struct Neighbour {
+      Machine machine;
+      position_t at;
+      bool senior;
+    };
+    void make_room (const ParkingLot& lot,
+                    std::span<const Neighbour> neighbours,
+                    int rank);
 
     // The boat lies at the water's edge of the sea, the nearest open
     // shore of it to the spawn (or, with no sea in reach or with
@@ -47,55 +47,36 @@ namespace moppe::game {
     // MOPPE_BOAT=river: the boat lies on the greatest river, as far up
     // from the sea as the water stays deep enough to drive it the whole
     // way down, facing downstream.
-    void park_boat (const ParkingLot& lot,
-                    bool outward = false,
-                    std::span<const position_t> avoid = {});
+    void park_boat (const ParkingLot& lot, bool outward = false);
 
     // The jet ski lies afloat by the boat: at the landing, alongside the
     // jetty's other side; on an open shore or a river, a few metres
     // along from the boat, wherever the water there will float it. Its
     // bow is to the land as the boat's is, or with `outward` to the
     // open water.
-    void park_jet_ski (const ParkingLot& lot,
-                       bool outward = false,
-                       std::span<const position_t> avoid = {});
+    void park_jet_ski (const ParkingLot& lot, bool outward = false);
 
-    // The jeep is pulled off onto the verge of the nearest cart road, a
-    // few hundred metres out from the trailhead, nose along the road as
-    // if left there for the walk in; beside the bike when no road comes
-    // near enough.
+    // The garage vehicles use outdoor spots only if their bay is missing.
     void park_jeep (const ParkingLot& lot) const;
 
-    // The tractor stands out on the open ground ahead on the bike's
-    // other side, turned to show its flank, as if left there at the end
-    // of a day's work; the ground found is room for it and the trailer
-    // behind it, some six and a half metres from nose to tailgate.
     void park_tractor (const ParkingLot& lot) const;
 
-    // The Caddy is parked by the sea, on the nearest level, open ground
-    // above the shore the boat was left at, nose to the water as if its
-    // driver had stood looking out; with no boat, at the trailhead.
     void park_caddy (const ParkingLot& lot) const;
     void park_snowmobile (const ParkingLot& lot) const;
     void park_fire_truck (const ParkingLot& lot) const;
     void park_pickup (const ParkingLot& lot) const;
     void park_harvester (const ParkingLot& lot) const;
     void park_rally_car (const ParkingLot& lot) const;
-    void park_police_car (const ParkingLot& lot) const;
-    void park_garbage_truck (const ParkingLot& lot) const;
     void park_timber_truck (const ParkingLot& lot) const;
     void park_x_wing (const ParkingLot& lot) const;
     void park_plane (const ParkingLot& lot) const;
     void park_monster_truck (const ParkingLot& lot) const;
-    void park_ice_cream_truck (const ParkingLot& lot) const;
     void park_spaceship (const ParkingLot& lot) const;
     void park_nasa_shuttle (const ParkingLot& lot) const;
     // Parks every land and air machine in its trailhead bay or thematic world
     // landmark (everything except the bike, watercraft, survey shuttle, and
     // NASA Space Shuttle).
-    void park_land_and_air (
-      const ParkingLot& lot,
-      std::span<const position_t> avoid_helicopters = {}) const;
+    void park_land_and_air (const ParkingLot& lot);
     void park_ufo (const ParkingLot& lot) const;
 
     // The mountainbike is left at the top of the trail's nearest climb,
@@ -114,10 +95,8 @@ namespace moppe::game {
     // The helicopter stands on a pad of its own a few hundred metres
     // from the trailhead: the levellest open ground round there, raised
     // above its surroundings where it can be, as a knoll or a shoulder
-    // makes a landing site, with no tree within reach of its rotor;
-    // clear of `avoid` (the other player's) when given one.
-    void park_helicopter (const ParkingLot& lot,
-                          std::span<const position_t> avoid = {}) const;
+    // makes a landing site, with no tree within reach of its rotor.
+    void park_helicopter (const ParkingLot& lot) const;
 
     // What the water autopilot steers: how fast it is going, for how
     // far ahead it must mind the shallows; whether it follows the
@@ -143,10 +122,7 @@ namespace moppe::game {
 
   private:
     bool moor_on_river (const ParkingLot& lot);
-    bool moor_boat (const ParkingLot& lot,
-                    bool sea_only,
-                    bool outward,
-                    std::span<const position_t> avoid = {});
+    bool moor_boat (const ParkingLot& lot, bool sea_only, bool outward);
 
     // The trailhead's frame: the bike's heading on the level, and its
     // left.
@@ -166,11 +142,9 @@ namespace moppe::game {
 
     // The shore the boat was left at, when it was.
     std::optional<position_t> m_mooring;
-    // The way out to open water from there, and where the boat lay and
-    // how it faced.
+    // The way out to open water from there.
     std::optional<direction_t> m_mooring_out;
-    std::optional<std::pair<position_t, direction_t>> m_boat_berth;
-    displacement_t m_aside = displacement (Vec3 ());
+    std::array<position_t, machine_count> m_parked {};
     // MOPPE_BOAT=river: the river's course down to the sea, which the
     // boat autopilot follows, and the next point of it ahead.
     std::vector<position_t> m_boat_route;

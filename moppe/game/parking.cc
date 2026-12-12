@@ -46,14 +46,14 @@ namespace moppe::game {
       return length2 (sum) > 1e-10f ? unit_direction (normalized (sum)) : way;
     }
 
-    // The open ground nearest `want`, at `want`'s height.
+    // The open ground nearest `want`.
     position_t open_ground_near (const WorldGround& ground,
                                  const position_t& want,
                                  meters_t room,
                                  meters_t relief,
                                  meters_t search = 30.0f * u::m) {
-      return at_height (ground.open_near (plan (want), room, relief, search),
-                        y_of (want));
+      return ground.trail_point (
+        ground.open_near (plan (want), room, relief, search));
     }
 
     // Open ground near `want` that also stays clear of the trailhead garage,
@@ -119,11 +119,76 @@ namespace moppe::game {
       }
       return true;
     }
+    bool parking_ground (const ParkingLot& lot, position_t at, meters_t room) {
+      const auto p = plan (at);
+      return (!lot.base || clear_of_trailhead_base (*lot.base, at, room)) &&
+             !lot.ground.on_road (p, room, true) &&
+             lot.ground.water_depth (p) <= 0.0f * u::m &&
+             lot.ground.open (p, room, 0.15f * room + 0.4f * u::m);
+    }
+
+    // Search parallel rows, starting beside the original space. Keep the
+    // same grid across players, even when the first few spaces are blocked.
+    std::optional<position_t> free_space (const ParkingLot& lot,
+                                          position_t origin,
+                                          direction_t heading,
+                                          meters_t room,
+                                          int skip,
+                                          bool afloat,
+                                          const auto& clear) {
+      const auto side = left_of (heading);
+      const meters_t pitch = 2 * room + 1.0f * u::m;
+      std::optional<position_t> first;
+      for (int ring = 0; ring <= 16; ++ring) {
+        for (int i = 0; i <= 2 * ring; ++i) {
+          const int row = i % 2 ? -(i + 1) / 2 : i / 2;
+          for (int col = -ring; col <= ring; ++col) {
+            if (std::max (std::abs (row), std::abs (col)) != ring)
+              continue;
+            const auto at = moved (moved (origin, along (side, pitch * col)),
+                                   along (heading, pitch * row));
+            const auto p = plan (at);
+            if (afloat) {
+              if (lot.ground.water_depth (p) < 0.8f * u::m)
+                continue;
+            } else if (!parking_ground (lot, at, room))
+              continue;
+            if (!clear (at))
+              continue;
+            const auto spot = afloat
+                                ? at_height (p, afloat_level (lot.ground, p))
+                                : lot.ground.trail_point (p);
+            if (skip-- <= 0)
+              return spot;
+            if (!first)
+              first = spot;
+          }
+        }
+      }
+      return first;
+    }
+
+    meters_t parking_radius (Machine m) {
+      switch (m) {
+      case Machine::tractor:
+        return 5.5f * u::m; // Include the trailer.
+      case Machine::helicopter:
+        return mov::Helicopter::rotor_radius + 1.0f * u::m;
+      case Machine::bike:
+        return 3.0f * u::m; // Room to stand beside it.
+      case Machine::boat:
+        return 2.6f * u::m;
+      case Machine::jet_ski:
+        return 1.6f * u::m;
+      default:
+        return machine_kind (m).shadow_radius;
+      }
+    }
+
     // Looks up a machine's assigned bay in the 5-bay trailhead garage.
-    std::optional<std::pair<position_t, direction_t>> garage_bay_for (
-      const ParkingLot& lot, Machine m, const displacement_t& aside) {
-      if (!lot.base || !lot.base->vehicle_garage.valid ||
-          length2 (displacement_value (aside)) >= 1e-4f)
+    std::optional<std::pair<position_t, direction_t>>
+    garage_bay_for (const ParkingLot& lot, Machine m) {
+      if (!lot.base || !lot.base->vehicle_garage.valid)
         return std::nullopt;
       const auto& vg = lot.base->vehicle_garage;
       for (std::size_t col = 0; col < VehicleGaragePlan::bay_count; ++col)
@@ -144,62 +209,61 @@ namespace moppe::game {
                            std::span<const position_t> avoid_pts) {
       std::optional<std::pair<position_t, direction_t>> best;
       meters_t best_score = 1e30f * u::m;
-      const auto try_polyline =
-        [&] (std::span<const plan_position_t> pts,
-             std::span<const terrain::RoadBridge> bridges,
-             bool abandoned,
-             bool loop) {
-          const auto point = [&] (std::size_t p) {
-            return near_spawn (
-              lot.ground, lot.spawn, at_height (pts[p], 0.0f * u::m));
-          };
-          for (std::size_t p = 1; p + 1 < pts.size (); p += 3) {
-            bool on_bridge = false;
-            for (const terrain::RoadBridge& br : bridges) {
-              if (p + 2 >= br.first && p <= br.last + 2) {
-                on_bridge = true;
-                break;
-              }
-            }
-            if (on_bridge)
-              continue;
-            const position_t a = point (p - 1);
-            const position_t b = point (p + 1);
-            const plan_displacement_t run = plan (b) - plan (a);
-            if (length2 (plan_value (run)) < 1e-4f)
-              continue;
-            const direction_t way = heading_along (run);
-            const position_t mid = point (p);
-            const meters_t r = from_spawn (lot.spawn, mid);
-            if (r < r_min || r > r_max)
-              continue;
-            const meters_t score =
-              abs (r - target_r) + (abandoned ? 700.0f : 0.0f) * u::m +
-              (prefer_loop && !loop ? 350.0f : 0.0f) * u::m;
-            if (score >= best_score)
-              continue;
-            const direction_t across = left_of (way);
-            for (const meters_t offset : { 1.6f * u::m,
-                                           -1.6f * u::m,
-                                           0.0f * u::m,
-                                           2.8f * u::m,
-                                           -2.8f * u::m,
-                                           4.2f * u::m,
-                                           -4.2f * u::m }) {
-              const position_t at = moved (mid, along (across, offset));
-              if (lot.base &&
-                  !clear_of_trailhead_base (*lot.base, at, room + 4.0f * u::m))
-                continue;
-              if (!clear_of_avoid (lot.ground, at, avoid_pts, 18.0f * u::m))
-                continue;
-              if (!lot.ground.open (plan (at), 1.8f * u::m, 1.3f * u::m))
-                continue;
-              best_score = score;
-              best = { at, way };
+      const auto try_polyline = [&] (
+                                  std::span<const plan_position_t> pts,
+                                  std::span<const terrain::RoadBridge> bridges,
+                                  bool abandoned,
+                                  bool loop) {
+        const auto point = [&] (std::size_t p) {
+          return near_spawn (
+            lot.ground, lot.spawn, at_height (pts[p], 0.0f * u::m));
+        };
+        for (std::size_t p = 1; p + 1 < pts.size (); p += 3) {
+          bool on_bridge = false;
+          for (const terrain::RoadBridge& br : bridges) {
+            if (p + 2 >= br.first && p <= br.last + 2) {
+              on_bridge = true;
               break;
             }
           }
-        };
+          if (on_bridge)
+            continue;
+          const position_t a = point (p - 1);
+          const position_t b = point (p + 1);
+          const plan_displacement_t run = plan (b) - plan (a);
+          if (length2 (plan_value (run)) < 1e-4f)
+            continue;
+          const direction_t way = heading_along (run);
+          const position_t mid = point (p);
+          const meters_t r = from_spawn (lot.spawn, mid);
+          if (r < r_min || r > r_max)
+            continue;
+          const meters_t score = abs (r - target_r) +
+                                 (abandoned ? 700.0f : 0.0f) * u::m +
+                                 (prefer_loop && !loop ? 350.0f : 0.0f) * u::m;
+          if (score >= best_score)
+            continue;
+          const direction_t across = left_of (way);
+          const auto& road = lot.ground.generated.road_surface ().formation ();
+          const auto verge = road.half_width + road.shoulder + 2.0f * u::m;
+          for (const meters_t offset :
+               { -verge, verge, -verge - room, verge + room }) {
+            const position_t at = moved (mid, along (across, offset));
+            if (lot.base &&
+                !clear_of_trailhead_base (*lot.base, at, room + 4.0f * u::m))
+              continue;
+            if (!clear_of_avoid (lot.ground, at, avoid_pts, 18.0f * u::m))
+              continue;
+            if (lot.ground.on_road (plan (at), 1.5f * u::m, true) ||
+                !lot.ground.open (plan (at), room, 0.9f * u::m))
+              continue;
+            best_score = score;
+            best = { lot.ground.trail_point (plan (at)),
+                     offset < 0.0f * u::m ? way : -way };
+            break;
+          }
+        }
+      };
 
       for (const terrain::Road& road : lot.ground.generated.roads ().roads) {
         if (road.kind != terrain::Road::Kind::Road)
@@ -221,10 +285,9 @@ namespace moppe::game {
     }
 
     // Finds open ground beside a kept farmhouse or hamlet (LakeOutlet/Landing)
-    // skipping `skip_index` so multiple vehicles spread across different farms.
+    // trying the next farm when the nearest yard is already occupied.
     std::optional<std::pair<position_t, direction_t>>
     find_hamlet_spot (const ParkingLot& lot,
-                      std::size_t skip_farms,
                       meters_t room,
                       std::span<const position_t> avoid_pts) {
       std::vector<std::pair<meters_t, position_t>> candidates;
@@ -250,16 +313,6 @@ namespace moppe::game {
         candidates.begin (),
         candidates.end (),
         [] (const auto& a, const auto& b) { return a.first < b.first; });
-      for (std::size_t idx = skip_farms; idx < candidates.size (); ++idx) {
-        const position_t seed = candidates[idx].second;
-        const position_t at = open_ground_clear_of_base (
-          lot, seed, room, 0.85f * u::m, 45.0f * u::m);
-        if (clear_of_avoid (lot.ground, at, avoid_pts, 14.0f * u::m) &&
-            lot.ground.open (plan (at), room, 0.85f * u::m)) {
-          const direction_t face = heading_along (plan (lot.spawn) - plan (at));
-          return std::pair { at, face };
-        }
-      }
       for (const terrain::RoadPlace& place :
            lot.ground.generated.roads ().places) {
         using Kind = terrain::RoadPlace::Kind;
@@ -270,9 +323,13 @@ namespace moppe::game {
         const meters_t r = from_spawn (lot.spawn, seed);
         if (r < 120.0f * u::m || r > 3200.0f * u::m)
           continue;
+        candidates.emplace_back (r, seed);
+      }
+      for (const auto& [range, seed] : candidates) {
         const position_t at = open_ground_clear_of_base (
           lot, seed, room, 0.85f * u::m, 50.0f * u::m);
         if (clear_of_avoid (lot.ground, at, avoid_pts, 14.0f * u::m) &&
+            !lot.ground.on_road (plan (at), room, true) &&
             lot.ground.open (plan (at), room, 0.85f * u::m)) {
           const direction_t face = heading_along (plan (lot.spawn) - plan (at));
           return std::pair { at, face };
@@ -282,9 +339,7 @@ namespace moppe::game {
     }
   }
 
-  void Parking::park_boat (const ParkingLot& lot,
-                           bool outward,
-                           std::span<const position_t> avoid) {
+  void Parking::park_boat (const ParkingLot& lot, bool outward) {
     static const bool lakes_first = [] {
       const char* water = moppe::environment ("MOPPE_BOAT");
       return water && std::string_view (water) == "lake";
@@ -300,56 +355,23 @@ namespace moppe::game {
     if (river && moor_on_river (lot))
       return;
     if (!lakes_first && lot.places.landing) {
-      // At the end of the road, alongside the landing's jetty; if another
-      // player's boat already lies there, step out along the jetty or off
-      // to either side into deep water clear of theirs.
       const Landing& landing = *lot.places.landing;
       mov::Boat& boat = lot.session.boat ();
       boat.set_trunks (&lot.trunks);
-      position_t moored = landing.berth.point_for (
+      const position_t moored = landing.berth.point_for (
         terrain::world_origin, lot.spawn, lot.ground.period ());
-      if (!avoid.empty () &&
-          !clear_of_avoid (lot.ground, moored, avoid, 5.5f * u::m)) {
-        const direction_t out = landing.jetty.out;
-        const direction_t side = left_of (out);
-        bool found = false;
-        for (int ring = 1; ring <= 8 && !found; ++ring) {
-          const meters_t span = ring * 6.0f * u::m;
-          for (const std::pair<meters_t, meters_t> off :
-               { std::pair (span, 0.0f * u::m),
-                 std::pair (-span, 0.0f * u::m),
-                 std::pair (0.0f * u::m, span),
-                 std::pair (span, span * 0.5f),
-                 std::pair (-span, span * 0.5f) }) {
-            const position_t candidate = moved (
-              moved (moored, along (side, off.first)), along (out, off.second));
-            if (lot.ground.water_depth (plan (candidate)) > 0.6f * u::m &&
-                clear_of_avoid (lot.ground, candidate, avoid, 5.5f * u::m)) {
-              moored = at_height (plan (candidate),
-                                  afloat_level (lot.ground, plan (candidate)));
-              found = true;
-              break;
-            }
-          }
-        }
-      }
-      const Vec3& berth = position_value (moored);
       boat.place (moored,
                   outward ? -landing.berth_forward : landing.berth_forward,
-                  berth[1] * u::m);
+                  y_of (moored));
       m_mooring = terrain::nearest_image (
         landing.jetty.root, moored, lot.ground.period ());
       m_mooring_out = landing.jetty.out;
-      const Vec3& spawn = position_value (lot.spawn);
-      std::cerr << "moppe: boat moored at the landing's jetty, "
-                << std::hypot (berth[0] - spawn[0], berth[2] - spawn[2])
-                << " m from the spawn, at " << berth[0] << ' ' << berth[2]
-                << std::endl;
+      report_parked (lot, "boat", moored, "at the landing's jetty");
       return;
     }
-    if (!lakes_first && moor_boat (lot, true, outward, avoid))
+    if (!lakes_first && moor_boat (lot, true, outward))
       return;
-    if (!moor_boat (lot, false, outward, avoid))
+    if (!moor_boat (lot, false, outward))
       std::cerr << "moppe: boat: no open water near the spawn\n";
   }
 
@@ -487,11 +509,10 @@ namespace moppe::game {
         }
     }
 
-    const auto at = moved (
+    const auto at =
       near_spawn (lot.ground,
                   lot.spawn,
-                  terrain::at_elevation (pick, lot.ground.elevation (pick))),
-      m_aside);
+                  terrain::at_elevation (pick, lot.ground.elevation (pick)));
     lot.session.fleet ().snowmobile.place (at, heading);
     std::cerr << "moppe: snowmobile parked "
               << std::lround (meters_value (from_spawn (lot.spawn, at)))
@@ -503,19 +524,13 @@ namespace moppe::game {
               << std::lround (position_value (at)[2]) << std::endl;
   }
 
-  void Parking::park_jet_ski (const ParkingLot& lot,
-                              bool outward,
-                              std::span<const position_t> avoid) {
+  void Parking::park_jet_ski (const ParkingLot& lot, bool outward) {
     mov::JetSki& ski = lot.session.jet_ski ();
     ski.set_trunks (&lot.trunks);
-    // Where the boat was left, not where someone has since taken it.
     const mov::Boat& boat = lot.session.boat ();
-    if (lot.session.logic ().m_doing != Doing::driving (Machine::boat) ||
-        !m_boat_berth)
-      m_boat_berth = { boat.position (), boat.forward () };
-    const position_t berth = m_boat_berth->first;
+    const position_t berth = boat.position ();
     const direction_t bow =
-      on_the_level (direction_value (m_boat_berth->second), Vec3 (0, 0, 1));
+      on_the_level (direction_value (boat.forward ()), Vec3 (0, 0, 1));
     const direction_t beam = left_of (bow);
     std::vector<position_t> berths;
     if (lot.places.landing && m_mooring &&
@@ -551,8 +566,7 @@ namespace moppe::game {
       berths.push_back (moved (berth, along (bow, ahead)));
     const direction_t facing = outward && m_mooring_out ? *m_mooring_out : bow;
     for (const position_t& at : berths)
-      if (lot.ground.water_depth (plan (at)) > 0.5f * u::m &&
-          clear_of_avoid (lot.ground, at, avoid, 4.0f * u::m)) {
+      if (lot.ground.water_depth (plan (at)) > 0.5f * u::m) {
         ski.place (at, facing, afloat_level (lot.ground, plan (at)));
         std::cerr << "moppe: jet ski afloat "
                   << std::lround (meters_value (from_spawn (lot.spawn, at)))
@@ -724,10 +738,7 @@ namespace moppe::game {
     };
   }
 
-  bool Parking::moor_boat (const ParkingLot& lot,
-                           bool sea_only,
-                           bool outward,
-                           std::span<const position_t> avoid) {
+  bool Parking::moor_boat (const ParkingLot& lot, bool sea_only, bool outward) {
     const auto sheets = lot.ground.generated.water_view ();
     const terrain::SurfaceElevation sea =
       terrain::surface_elevation_point (lot.ground.world.water_level);
@@ -801,8 +812,6 @@ namespace moppe::game {
           const position_t further = moved (shore, along (out, 9.0f * u::m));
           const position_t moor =
             outward && depth_at (further) > 0.7f * u::m ? further : at;
-          if (!clear_of_avoid (lot.ground, moor, avoid, 6.0f * u::m))
-            continue;
           mov::Boat& boat = lot.session.boat ();
           boat.set_trunks (&lot.trunks);
           boat.place (moor,
@@ -923,27 +932,26 @@ namespace moppe::game {
 
   void Parking::park_jeep (const ParkingLot& lot) const {
     lot.session.jeep ().set_trunks (&lot.trunks);
-    if (const auto bay = garage_bay_for (lot, Machine::jeep, m_aside)) {
+    if (const auto bay = garage_bay_for (lot, Machine::jeep)) {
       lot.session.jeep ().place (bay->first, bay->second);
       report_parked (lot, "jeep", bay->first, "in the trailhead garage");
       return;
     }
     const auto [heading, side] = bike_frame (lot);
-    const position_t at = open_ground_clear_of_base (
-      lot,
-      moved (moved (moved (lot.session.bike ().position (),
-                           along (side, -14.0f * u::m)),
-                    along (heading, -8.0f * u::m)),
-             m_aside),
-      2.6f * u::m,
-      0.7f * u::m);
+    const position_t at =
+      open_ground_clear_of_base (lot,
+                                 moved (moved (lot.session.bike ().position (),
+                                               along (side, -14.0f * u::m)),
+                                        along (heading, -8.0f * u::m)),
+                                 2.6f * u::m,
+                                 0.7f * u::m);
     lot.session.jeep ().place (at, toward (heading, side, 0.35f));
     report_parked (lot, "jeep", at, "at the trailhead");
   }
 
   void Parking::park_tractor (const ParkingLot& lot) const {
     lot.session.tractor ().set_trunks (&lot.trunks);
-    if (const auto bay = garage_bay_for (lot, Machine::tractor, m_aside)) {
+    if (const auto bay = garage_bay_for (lot, Machine::tractor)) {
       lot.session.tractor ().place (bay->first, bay->second);
       report_parked (
         lot, "tractor", bay->first, "in the trailhead garage with its trailer");
@@ -951,15 +959,14 @@ namespace moppe::game {
     }
     const auto [heading, side] = bike_frame (lot);
     const direction_t facing = toward (-side, heading, -0.6f);
-    const position_t clearing = open_ground_clear_of_base (
-      lot,
-      moved (moved (moved (lot.session.bike ().position (),
-                           along (side, -17.0f * u::m)),
-                    along (heading, 15.0f * u::m)),
-             m_aside),
-      3.4f * u::m,
-      0.8f * u::m,
-      40.0f * u::m);
+    const position_t clearing =
+      open_ground_clear_of_base (lot,
+                                 moved (moved (lot.session.bike ().position (),
+                                               along (side, -17.0f * u::m)),
+                                        along (heading, 15.0f * u::m)),
+                                 3.4f * u::m,
+                                 0.8f * u::m,
+                                 40.0f * u::m);
     const position_t at = moved (clearing, along (facing, 1.7f * u::m));
     lot.session.tractor ().place (at, facing);
     report_parked (lot, "tractor", at, "at the trailhead with its trailer");
@@ -967,8 +974,7 @@ namespace moppe::game {
 
   void Parking::park_fire_truck (const ParkingLot& lot) const {
     lot.session.fire_truck ().set_trunks (&lot.trunks);
-    if (lot.base && lot.base->garage.valid &&
-        length2 (displacement_value (m_aside)) < 1e-4f) {
+    if (lot.base && lot.base->garage.valid) {
       lot.session.fire_truck ().place (lot.base->garage.bay_spot,
                                        lot.base->garage.forward);
       report_parked (
@@ -977,11 +983,9 @@ namespace moppe::game {
     }
     const auto [heading, side] = bike_frame (lot);
     const direction_t facing = toward (heading, side, -0.35f);
-    const position_t seed =
-      moved (moved (moved (lot.session.bike ().position (),
-                           along (side, 16.0f * u::m)),
-                    along (heading, 14.0f * u::m)),
-             m_aside);
+    const position_t seed = moved (
+      moved (lot.session.bike ().position (), along (side, 16.0f * u::m)),
+      along (heading, 14.0f * u::m));
     const position_t at = open_ground_near (
       lot.ground, seed, 3.8f * u::m, 0.8f * u::m, 65.0f * u::m);
     lot.session.fire_truck ().place (at, facing);
@@ -990,18 +994,16 @@ namespace moppe::game {
 
   void Parking::park_pickup (const ParkingLot& lot) const {
     lot.session.pickup ().set_trunks (&lot.trunks);
-    if (const auto bay = garage_bay_for (lot, Machine::pickup, m_aside)) {
+    if (const auto bay = garage_bay_for (lot, Machine::pickup)) {
       lot.session.pickup ().place (bay->first, bay->second);
       report_parked (lot, "pickup", bay->first, "in the trailhead garage");
       return;
     }
     const auto [heading, side] = bike_frame (lot);
     const direction_t facing = toward (heading, -side, 0.25f);
-    const position_t seed =
-      moved (moved (moved (lot.session.bike ().position (),
-                           along (side, -11.0f * u::m)),
-                    along (heading, -12.0f * u::m)),
-             m_aside);
+    const position_t seed = moved (
+      moved (lot.session.bike ().position (), along (side, -11.0f * u::m)),
+      along (heading, -12.0f * u::m));
     const position_t at = open_ground_clear_of_base (
       lot, seed, 3.2f * u::m, 0.8f * u::m, 55.0f * u::m);
     lot.session.pickup ().place (at, facing);
@@ -1010,8 +1012,7 @@ namespace moppe::game {
 
   void Parking::park_harvester (const ParkingLot& lot) const {
     lot.session.harvester ().set_trunks (&lot.trunks);
-    if (lot.base && lot.base->has_logging_spot &&
-        length2 (displacement_value (m_aside)) < 1e-4f) {
+    if (lot.base && lot.base->has_logging_spot) {
       lot.session.harvester ().place (lot.base->logging_spot,
                                       lot.base->logging_forward);
       report_parked (lot,
@@ -1022,11 +1023,9 @@ namespace moppe::game {
     }
     const auto [heading, side] = bike_frame (lot);
     const direction_t facing = toward (heading, side, -0.25f);
-    const position_t seed =
-      moved (moved (moved (lot.session.bike ().position (),
-                           along (side, 18.0f * u::m)),
-                    along (heading, -18.0f * u::m)),
-             m_aside);
+    const position_t seed = moved (
+      moved (lot.session.bike ().position (), along (side, 18.0f * u::m)),
+      along (heading, -18.0f * u::m));
     const position_t at = open_ground_clear_of_base (
       lot, seed, 4.2f * u::m, 0.9f * u::m, 70.0f * u::m);
     lot.session.harvester ().place (at, facing);
@@ -1035,119 +1034,25 @@ namespace moppe::game {
 
   void Parking::park_rally_car (const ParkingLot& lot) const {
     lot.session.rally_car ().set_trunks (&lot.trunks);
-    if (const auto bay = garage_bay_for (lot, Machine::rally_car, m_aside)) {
+    if (const auto bay = garage_bay_for (lot, Machine::rally_car)) {
       lot.session.rally_car ().place (bay->first, bay->second);
       report_parked (lot, "rally car", bay->first, "in the trailhead garage");
       return;
     }
     const auto [heading, side] = bike_frame (lot);
     const direction_t facing = toward (heading, -side, 0.35f);
-    const position_t seed =
-      moved (moved (moved (lot.session.bike ().position (),
-                           along (side, 10.0f * u::m)),
-                    along (heading, 4.0f * u::m)),
-             m_aside);
+    const position_t seed = moved (
+      moved (lot.session.bike ().position (), along (side, 10.0f * u::m)),
+      along (heading, 4.0f * u::m));
     const position_t at = open_ground_clear_of_base (
       lot, seed, 3.0f * u::m, 0.7f * u::m, 55.0f * u::m);
     lot.session.rally_car ().place (at, facing);
     report_parked (lot, "rally car", at, "staged at the trailhead");
   }
 
-  void Parking::park_police_car (const ParkingLot& lot) const {
-    lot.session.police_car ().set_trunks (&lot.trunks);
-    const std::array<position_t, 3> avoid_pts {
-      lot.session.long_john ().position (),
-      lot.session.garbage_truck ().position (),
-      lot.session.ice_cream_truck ().position (),
-    };
-    if (const auto road_spot = find_roadside_pullout (lot,
-                                                      180.0f * u::m,
-                                                      3600.0f * u::m,
-                                                      480.0f * u::m,
-                                                      3.2f * u::m,
-                                                      true,
-                                                      avoid_pts)) {
-      const position_t at = open_ground_near (lot.ground,
-                                              moved (road_spot->first, m_aside),
-                                              3.0f * u::m,
-                                              0.9f * u::m,
-                                              12.0f * u::m);
-      lot.session.police_car ().place (at, road_spot->second);
-      report_parked (lot, "police car", at, "on patrol along the main road");
-      return;
-    }
-    if (const auto hamlet = find_hamlet_spot (lot, 3, 3.2f * u::m, avoid_pts)) {
-      const position_t at = open_ground_near (lot.ground,
-                                              moved (hamlet->first, m_aside),
-                                              3.0f * u::m,
-                                              0.9f * u::m,
-                                              14.0f * u::m);
-      lot.session.police_car ().place (at, hamlet->second);
-      report_parked (lot, "police car", at, "on patrol by a village road");
-      return;
-    }
-    const auto [heading, side] = bike_frame (lot);
-    const direction_t facing = toward (heading, side, 0.35f);
-    const position_t seed =
-      moved (moved (moved (lot.session.bike ().position (),
-                           along (side, -28.0f * u::m)),
-                    along (heading, 24.0f * u::m)),
-             m_aside);
-    const position_t at = open_ground_clear_of_base (
-      lot, seed, 3.2f * u::m, 0.8f * u::m, 80.0f * u::m);
-    lot.session.police_car ().place (at, facing);
-    report_parked (lot, "police car", at, "on patrol near the trailhead");
-  }
-
-  void Parking::park_garbage_truck (const ParkingLot& lot) const {
-    lot.session.garbage_truck ().set_trunks (&lot.trunks);
-    const std::array<position_t, 2> avoid_pts {
-      lot.session.long_john ().position (),
-      lot.session.ice_cream_truck ().position (),
-    };
-    if (const auto hamlet = find_hamlet_spot (lot, 1, 3.8f * u::m, avoid_pts)) {
-      const position_t at = open_ground_near (lot.ground,
-                                              moved (hamlet->first, m_aside),
-                                              3.6f * u::m,
-                                              0.9f * u::m,
-                                              15.0f * u::m);
-      lot.session.garbage_truck ().place (at, hamlet->second);
-      report_parked (lot, "garbage truck", at, "on its rounds by a hamlet");
-      return;
-    }
-    if (const auto road_spot = find_roadside_pullout (lot,
-                                                      180.0f * u::m,
-                                                      3600.0f * u::m,
-                                                      620.0f * u::m,
-                                                      3.8f * u::m,
-                                                      false,
-                                                      avoid_pts)) {
-      const position_t at = open_ground_near (lot.ground,
-                                              moved (road_spot->first, m_aside),
-                                              3.6f * u::m,
-                                              0.9f * u::m,
-                                              14.0f * u::m);
-      lot.session.garbage_truck ().place (at, road_spot->second);
-      report_parked (lot, "garbage truck", at, "in a roadside turn-out");
-      return;
-    }
-    const auto [heading, side] = bike_frame (lot);
-    const direction_t facing = toward (heading, side, 0.45f);
-    const position_t seed =
-      moved (moved (moved (lot.session.bike ().position (),
-                           along (side, -34.0f * u::m)),
-                    along (heading, -22.0f * u::m)),
-             m_aside);
-    const position_t at = open_ground_clear_of_base (
-      lot, seed, 4.0f * u::m, 0.9f * u::m, 80.0f * u::m);
-    lot.session.garbage_truck ().place (at, facing);
-    report_parked (lot, "garbage truck", at, "parked outside the trailhead");
-  }
-
   void Parking::park_timber_truck (const ParkingLot& lot) const {
     lot.session.timber_truck ().set_trunks (&lot.trunks);
-    if (lot.base && lot.base->has_timber_spot &&
-        length2 (displacement_value (m_aside)) < 1e-4f) {
+    if (lot.base && lot.base->has_timber_spot) {
       lot.session.timber_truck ().place (lot.base->timber_spot,
                                          lot.base->timber_forward);
       report_parked (lot,
@@ -1158,11 +1063,9 @@ namespace moppe::game {
     }
     const auto [heading, side] = bike_frame (lot);
     const direction_t facing = toward (heading, -side, -0.35f);
-    const position_t seed =
-      moved (moved (moved (lot.session.bike ().position (),
-                           along (side, 32.0f * u::m)),
-                    along (heading, -22.0f * u::m)),
-             m_aside);
+    const position_t seed = moved (
+      moved (lot.session.bike ().position (), along (side, 32.0f * u::m)),
+      along (heading, -22.0f * u::m));
     const position_t at = open_ground_clear_of_base (
       lot, seed, 4.2f * u::m, 0.9f * u::m, 85.0f * u::m);
     lot.session.timber_truck ().place (at, facing);
@@ -1171,8 +1074,7 @@ namespace moppe::game {
 
   void Parking::park_x_wing (const ParkingLot& lot) const {
     lot.session.x_wing ().set_trunks (&lot.trunks);
-    if (lot.base && lot.base->has_x_wing_spot &&
-        length2 (displacement_value (m_aside)) < 1e-4f) {
+    if (lot.base && lot.base->has_x_wing_spot) {
       lot.session.x_wing ().place (lot.base->x_wing_spot,
                                    lot.base->x_wing_forward);
       report_parked (lot,
@@ -1183,11 +1085,9 @@ namespace moppe::game {
     }
     const auto [heading, side] = bike_frame (lot);
     const direction_t facing = toward (heading, -side, 0.15f);
-    const position_t seed =
-      moved (moved (moved (lot.session.bike ().position (),
-                           along (side, -24.0f * u::m)),
-                    along (heading, -36.0f * u::m)),
-             m_aside);
+    const position_t seed = moved (
+      moved (lot.session.bike ().position (), along (side, -24.0f * u::m)),
+      along (heading, -36.0f * u::m));
     const position_t at = open_ground_clear_of_base (
       lot, seed, 5.2f * u::m, 1.0f * u::m, 95.0f * u::m);
     lot.session.x_wing ().place (at, facing);
@@ -1196,8 +1096,7 @@ namespace moppe::game {
 
   void Parking::park_plane (const ParkingLot& lot) const {
     lot.session.plane ().set_trunks (&lot.trunks);
-    if (lot.base && lot.base->runway.valid &&
-        length2 (displacement_value (m_aside)) < 1e-4f) {
+    if (lot.base && lot.base->runway.valid) {
       lot.session.plane ().place (lot.base->runway.plane_spot,
                                   lot.base->runway.forward);
       report_parked (lot,
@@ -1208,11 +1107,9 @@ namespace moppe::game {
     }
     const auto [heading, side] = bike_frame (lot);
     const direction_t facing = toward (heading, side, 0.2f);
-    const position_t seed =
-      moved (moved (moved (lot.session.bike ().position (),
-                           along (side, 28.0f * u::m)),
-                    along (heading, 18.0f * u::m)),
-             m_aside);
+    const position_t seed = moved (
+      moved (lot.session.bike ().position (), along (side, 28.0f * u::m)),
+      along (heading, 18.0f * u::m));
     const position_t at = open_ground_clear_of_base (
       lot, seed, 5.5f * u::m, 1.0f * u::m, 95.0f * u::m);
     lot.session.plane ().place (at, facing);
@@ -1221,8 +1118,7 @@ namespace moppe::game {
 
   void Parking::park_monster_truck (const ParkingLot& lot) const {
     lot.session.monster_truck ().set_trunks (&lot.trunks);
-    if (lot.base && lot.base->has_monster_spot &&
-        length2 (displacement_value (m_aside)) < 1e-4f) {
+    if (lot.base && lot.base->has_monster_spot) {
       lot.session.monster_truck ().place (lot.base->monster_spot,
                                           lot.base->monster_forward);
       report_parked (lot,
@@ -1233,66 +1129,18 @@ namespace moppe::game {
     }
     const auto [heading, side] = bike_frame (lot);
     const direction_t facing = toward (heading, side, -0.4f);
-    const position_t seed =
-      moved (moved (moved (lot.session.bike ().position (),
-                           along (side, 32.0f * u::m)),
-                    along (heading, 30.0f * u::m)),
-             m_aside);
+    const position_t seed = moved (
+      moved (lot.session.bike ().position (), along (side, 32.0f * u::m)),
+      along (heading, 30.0f * u::m));
     const position_t at = open_ground_clear_of_base (
       lot, seed, 4.4f * u::m, 0.9f * u::m, 90.0f * u::m);
     lot.session.monster_truck ().place (at, facing);
     report_parked (lot, "monster truck", at, "ready to crush");
   }
 
-  void Parking::park_ice_cream_truck (const ParkingLot& lot) const {
-    lot.session.ice_cream_truck ().set_trunks (&lot.trunks);
-    const std::array<position_t, 1> avoid_pts {
-      lot.session.long_john ().position (),
-    };
-    if (const auto hamlet = find_hamlet_spot (lot, 2, 3.6f * u::m, avoid_pts)) {
-      const position_t at = open_ground_near (lot.ground,
-                                              moved (hamlet->first, m_aside),
-                                              3.4f * u::m,
-                                              0.9f * u::m,
-                                              15.0f * u::m);
-      lot.session.ice_cream_truck ().place (at, hamlet->second);
-      report_parked (
-        lot, "ice cream truck", at, "serving by a lakeside hamlet");
-      return;
-    }
-    if (const auto road_spot = find_roadside_pullout (lot,
-                                                      200.0f * u::m,
-                                                      3600.0f * u::m,
-                                                      780.0f * u::m,
-                                                      3.6f * u::m,
-                                                      true,
-                                                      avoid_pts)) {
-      const position_t at = open_ground_near (lot.ground,
-                                              moved (road_spot->first, m_aside),
-                                              3.4f * u::m,
-                                              0.9f * u::m,
-                                              14.0f * u::m);
-      lot.session.ice_cream_truck ().place (at, road_spot->second);
-      report_parked (lot, "ice cream truck", at, "serving at a roadside stop");
-      return;
-    }
-    const auto [heading, side] = bike_frame (lot);
-    const direction_t facing = toward (heading, -side, 0.3f);
-    const position_t seed =
-      moved (moved (moved (lot.session.bike ().position (),
-                           along (side, -30.0f * u::m)),
-                    along (heading, 28.0f * u::m)),
-             m_aside);
-    const position_t at = open_ground_clear_of_base (
-      lot, seed, 4.0f * u::m, 0.9f * u::m, 85.0f * u::m);
-    lot.session.ice_cream_truck ().place (at, facing);
-    report_parked (lot, "ice cream truck", at, "parked outside the trailhead");
-  }
-
   void Parking::park_ufo (const ParkingLot& lot) const {
     lot.session.ufo ().set_trunks (&lot.trunks);
-    if (lot.base && lot.base->has_ufo_spot &&
-        length2 (displacement_value (m_aside)) < 1e-4f) {
+    if (lot.base && lot.base->has_ufo_spot) {
       lot.session.ufo ().place (lot.base->ufo_spot, lot.base->ufo_forward);
       report_parked (
         lot, "UFO", lot.base->ufo_spot, "landed on a high ridge clearing");
@@ -1300,11 +1148,9 @@ namespace moppe::game {
     }
     const auto [heading, side] = bike_frame (lot);
     const direction_t facing = toward (heading, side, 0.25f);
-    const position_t seed =
-      moved (moved (moved (lot.session.bike ().position (),
-                           along (side, 22.0f * u::m)),
-                    along (heading, -42.0f * u::m)),
-             m_aside);
+    const position_t seed = moved (
+      moved (lot.session.bike ().position (), along (side, 22.0f * u::m)),
+      along (heading, -42.0f * u::m));
     const position_t at = open_ground_clear_of_base (
       lot, seed, 5.2f * u::m, 1.0f * u::m, 95.0f * u::m);
     lot.session.ufo ().place (at, facing);
@@ -1315,10 +1161,7 @@ namespace moppe::game {
     auto& shuttle = lot.session.fleet ().spaceship;
     shuttle.set_trunks (&lot.trunks);
     if (lot.base && lot.base->launch_site.valid) {
-      auto at = lot.base->launch_site.pad_spot;
-      if (length2 (displacement_value (m_aside)) > 1e-4f)
-        at = open_ground_clear_of_base (
-          lot, moved (at, m_aside), 5.0f * u::m, 1.0f * u::m);
+      const position_t at = lot.base->launch_site.pad_spot;
       shuttle.place (at, lot.base->launch_site.forward);
       report_parked (lot, "survey shuttle", at, "at the remote launch site");
     }
@@ -1328,18 +1171,13 @@ namespace moppe::game {
     auto& orbiter = lot.session.nasa_shuttle ();
     orbiter.set_trunks (&lot.trunks);
     if (lot.base && lot.base->nasa_site.valid) {
-      auto at = lot.base->nasa_site.pad_spot;
-      if (length2 (displacement_value (m_aside)) > 1e-4f)
-        at = open_ground_clear_of_base (
-          lot, moved (at, m_aside), 9.0f * u::m, 1.0f * u::m);
+      const position_t at = lot.base->nasa_site.pad_spot;
       orbiter.place (at, lot.base->nasa_site.forward);
       report_parked (lot, "NASA Space Shuttle", at, "at NASA LC-39A");
     }
   }
 
-  void Parking::park_land_and_air (
-    const ParkingLot& lot,
-    std::span<const position_t> avoid_helicopters) const {
+  void Parking::park_land_and_air (const ParkingLot& lot) {
     park_tractor (lot);
     park_jeep (lot);
     park_caddy (lot);
@@ -1348,24 +1186,171 @@ namespace moppe::game {
     park_fire_truck (lot);
     park_mountain_bike (lot);
     park_long_john (lot);
-    park_helicopter (lot, avoid_helicopters);
+    park_helicopter (lot);
     park_plane (lot);
     park_snowmobile (lot);
     park_harvester (lot);
     park_timber_truck (lot);
-    park_ice_cream_truck (lot);
-    park_garbage_truck (lot);
-    park_police_car (lot);
     park_monster_truck (lot);
     park_x_wing (lot);
     park_ufo (lot);
+
+    // The three service vehicles share a row outside the trailhead when
+    // there are too few village stops or safe pull-outs along the roads.
+    std::vector<position_t> taken;
+    for_each_machine (lot.session.fleet (), [&] (Machine m, const auto& body) {
+      if (m != Machine::police_car && m != Machine::garbage_truck &&
+          m != Machine::ice_cream_truck)
+        taken.push_back (body.position ());
+    });
+    std::vector<std::pair<mov::Car*, Machine>> overflow;
+    const auto park_service = [&] (mov::Car& car,
+                                   Machine machine,
+                                   meters_t target) {
+      car.set_trunks (&lot.trunks);
+      const meters_t room = parking_radius (machine);
+      const bool patrol = machine == Machine::police_car;
+      const auto road = [&] {
+        return find_roadside_pullout (lot,
+                                      180.0f * u::m,
+                                      3600.0f * u::m,
+                                      target,
+                                      room,
+                                      machine != Machine::garbage_truck,
+                                      taken);
+      };
+      const auto village = [&] { return find_hamlet_spot (lot, room, taken); };
+      auto spot = patrol ? road () : village ();
+      if (!spot)
+        spot = patrol ? village () : road ();
+      if (!spot) {
+        overflow.emplace_back (&car, machine);
+        return;
+      }
+      car.place (spot->first, spot->second);
+      taken.push_back (spot->first);
+      report_parked (
+        lot, machine_kind (machine).name, spot->first, "on the rounds");
+    };
+    park_service (
+      lot.session.ice_cream_truck (), Machine::ice_cream_truck, 780.0f * u::m);
+    park_service (
+      lot.session.garbage_truck (), Machine::garbage_truck, 620.0f * u::m);
+    park_service (
+      lot.session.police_car (), Machine::police_car, 480.0f * u::m);
+    if (!overflow.empty ()) {
+      const auto [heading, side] = bike_frame (lot);
+      const position_t yard = moved (lot.spawn, along (side, -42.0f * u::m));
+      const displacement_t spacing = along (side, 5.5f * u::m);
+      const auto vacant = [&] (position_t p) {
+        return clear_of_avoid (lot.ground, p, taken, 10.0f * u::m);
+      };
+      const auto row = free_space (
+        lot, yard, heading, 4.8f * u::m, 0, false, [&] (position_t p) {
+          for (int i = 0; i < static_cast<int> (overflow.size ()); ++i) {
+            const position_t bay = moved (p, spacing * i);
+            if (!vacant (bay) || !parking_ground (lot, bay, 4.8f * u::m))
+              return false;
+          }
+          return true;
+        });
+      position_t bay = row.value_or (yard);
+      for (auto [car, machine] : overflow) {
+        const meters_t room = parking_radius (machine);
+        const auto spot =
+          row ? std::optional { lot.ground.trail_point (plan (bay)) }
+              : free_space (lot, bay, heading, room, 0, false, vacant);
+        const position_t at =
+          spot ? *spot
+               : open_ground_clear_of_base (lot, bay, room, 1.0f * u::m);
+        car->place (at, heading);
+        taken.push_back (at);
+        report_parked (
+          lot, machine_kind (machine).name, at, "in the trailhead service row");
+        bay = moved (bay, spacing);
+      }
+    }
+    for_each_machine (lot.session.fleet (), [&] (Machine m, const auto& body) {
+      m_parked[static_cast<int> (m)] = body.position ();
+    });
+  }
+
+  void Parking::make_room (const ParkingLot& lot,
+                           std::span<const Neighbour> neighbours,
+                           int rank) {
+    const auto period = lot.ground.period ();
+    const auto distance = [&] (position_t a, position_t b) {
+      return length (terrain::torus_offset (plan (a), plan (b), period));
+    };
+    auto& session = lot.session;
+    const auto& logic = session.logic ();
+    for_each_machine (session.fleet (), [&] (Machine m, auto& body) {
+      const position_t origin = m_parked[static_cast<int> (m)];
+      if (driven_machine (logic.m_doing) == m ||
+          (m == Machine::jeep && session.jeep_in_pickup ()) ||
+          (logic.m_haul.active && logic.m_haul.machine == m) ||
+          (logic.m_sling.hooked && logic.m_sling.load == m) ||
+          distance (body.position (), origin) > 1.5f * u::m)
+        return;
+      const meters_t room = parking_radius (m);
+      const auto overlaps =
+        [&] (position_t at, Machine other, position_t there) {
+          return distance (at, there) < room + parking_radius (other);
+        };
+      if (std::ranges::none_of (neighbours, [&] (const Neighbour& n) {
+            return n.senior && overlaps (body.position (), n.machine, n.at);
+          }))
+        return;
+      const auto heading =
+        on_the_level (direction_value (body.forward ()), Vec3 (0, 0, 1));
+      const auto spot = free_space (
+        lot,
+        origin,
+        heading,
+        room,
+        rank - 1,
+        machine_kind (m).medium == Medium::water,
+        [&] (position_t at) {
+          for (const auto& n : neighbours)
+            if (overlaps (at, n.machine, n.at))
+              return false;
+          for (int i = 0; i < machine_count; ++i) {
+            const auto other = static_cast<Machine> (i);
+            if (other != m &&
+                overlaps (at, other, session.machine_body (other).position))
+              return false;
+          }
+          return true;
+        });
+      if (!spot) {
+        std::cerr << "moppe: no free space near " << machine_kind (m).name
+                  << '\n';
+        return;
+      }
+      if constexpr (std::same_as<std::remove_cvref_t<decltype (body)>,
+                                 mov::Vehicle>) {
+        const auto& rig = m == Machine::mountain_bike ? mov::mountain_bike_rig
+                          : m == Machine::long_john   ? mov::long_john_rig
+                                                      : mov::trail90_rig;
+        body.set_heading (direction_value (heading));
+        body.reset (position_value (
+          on_wheels (lot.ground, plan (*spot), rig.ride_height ())));
+      } else if constexpr (requires { body.place (*spot, heading); }) {
+        body.place (*spot, heading);
+      } else {
+        body.place (*spot, heading, y_of (*spot));
+      }
+      m_parked[static_cast<int> (m)] = body.position ();
+      report_parked (
+        lot, machine_kind (m).name, body.position (), "beside a companion");
+    });
   }
 
   void Parking::park_caddy (const ParkingLot& lot) const {
     // Off the helicopter's line.
     lot.session.logic ().m_sling = {};
     lot.session.caddy ().set_trunks (&lot.trunks);
-    if (const auto bay = garage_bay_for (lot, Machine::caddy, m_aside)) {
+    if (const auto bay = garage_bay_for (lot, Machine::caddy)) {
       lot.session.caddy ().place (bay->first, bay->second);
       report_parked (lot, "Caddy", bay->first, "in the trailhead garage");
       return;
@@ -1375,7 +1360,7 @@ namespace moppe::game {
     if (m_mooring) {
       // Level ground near the shore first; failing that, out to a few
       // hundred metres along the coast, on ground a little less level.
-      const position_t shore = moved (*m_mooring, m_aside);
+      const position_t shore = *m_mooring;
       for (const auto [reach, relief] :
            { std::pair (90.0f * u::m, 0.45f * u::m),
              std::pair (320.0f * u::m, 0.8f * u::m) })
@@ -1476,11 +1461,8 @@ namespace moppe::game {
     mtb.set_trunks (&lot.trunks);
     const meters_t ride = mov::mountain_bike_rig.ride_height ();
     if (top) {
-      const position_t at = open_ground_near (lot.ground,
-                                              moved (top->first, m_aside),
-                                              1.0f * u::m,
-                                              0.5f * u::m,
-                                              8.0f * u::m);
+      const position_t at = open_ground_near (
+        lot.ground, top->first, 1.0f * u::m, 0.5f * u::m, 8.0f * u::m);
       report_parked (lot, "mountainbike", at, where);
       const position_t frame = on_wheels (lot.ground, plan (at), ride);
       mtb.set_heading (direction_value (top->second));
@@ -1545,11 +1527,8 @@ namespace moppe::game {
     }
     const meters_t ride = mov::long_john_rig.ride_height ();
     if (hamlet) {
-      const position_t at = open_ground_near (lot.ground,
-                                              moved (*hamlet, m_aside),
-                                              1.8f * u::m,
-                                              0.4f * u::m,
-                                              60.0f * u::m);
+      const position_t at = open_ground_near (
+        lot.ground, *hamlet, 1.8f * u::m, 0.4f * u::m, 60.0f * u::m);
       if (lot.ground.open (plan (at), 1.8f * u::m, 0.4f * u::m)) {
         report_parked (lot, "Long John", at, where);
         const plan_displacement_t home = plan (lot.spawn) - plan (at);
@@ -1574,12 +1553,9 @@ namespace moppe::game {
     lj.reset (position_value (frame));
   }
 
-  void Parking::park_helicopter (const ParkingLot& lot,
-                                 std::span<const position_t> avoid) const {
+  void Parking::park_helicopter (const ParkingLot& lot) const {
     const position_t centre = lot.spawn;
-    if (lot.base && lot.base->helipad.valid &&
-        clear_of_avoid (
-          lot.ground, lot.base->helipad.at, avoid, 14.0f * u::m)) {
+    if (lot.base && lot.base->helipad.valid) {
       const position_t on_pad = position (
         position_value (lot.base->helipad.at) +
         Vec3 (0.0f, meters_value (lot.base->helipad.deck_height), 0.0f));
@@ -1603,9 +1579,6 @@ namespace moppe::game {
           along (unit_direction (Vec3 (std::cos (a), 0.0f, std::sin (a))), r)));
         const terrain::SurfaceElevation h = lot.ground.elevation (on);
         if (h < water + 1.0f * u::m)
-          continue;
-        if (!clear_of_avoid (
-              lot.ground, at_height (on, 0.0f * u::m), avoid, 15.0f * u::m))
           continue;
         // Level under the skids and the tail, and not much less so
         // under the rotor's reach.

@@ -10,12 +10,12 @@
       "escapes": 32
     },
     "Companion / multiplayer": {
-      "share": 97.9,
+      "share": 98.2,
       "files": 12,
-      "typed": 282,
+      "typed": 269,
       "raw_float": 5,
-      "raw_vector": 1,
-      "escapes": 117
+      "raw_vector": 0,
+      "escapes": 112
     },
     "Developer tools & site": {
       "share": 70.0,
@@ -44,7 +44,7 @@
     "Game logic": {
       "share": 97.0,
       "files": 83,
-      "typed": 5182,
+      "typed": 5181,
       "raw_float": 51,
       "raw_vector": 111,
       "escapes": 2745
@@ -100,26 +100,26 @@
     "Terrain & world generation": {
       "share": 93.4,
       "files": 62,
-      "typed": 2646,
+      "typed": 2647,
       "raw_float": 143,
       "raw_vector": 45,
       "escapes": 740
     },
     "Tests": {
-      "share": 56.2,
+      "share": 56.3,
       "files": 100,
-      "typed": 1383,
+      "typed": 1385,
       "raw_float": 869,
       "raw_vector": 208,
-      "escapes": 1864
+      "escapes": 1871
     },
     "Vehicles & on-foot body": {
       "share": 89.0,
       "files": 54,
-      "typed": 3298,
+      "typed": 3288,
       "raw_float": 87,
-      "raw_vector": 320,
-      "escapes": 1228
+      "raw_vector": 318,
+      "escapes": 1219
     }
   }
 }

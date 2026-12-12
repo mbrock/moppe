@@ -26,6 +26,8 @@
 namespace moppe {
   namespace game {
     namespace {
+      constexpr meters_t bike_spawn_height = 1.2f * u::m;
+
       // How far apart two places stand on the map, as std::hypot measures.
       meters_t plan_distance (const position_t& from, const position_t& to) {
         const plan_displacement_t apart = plan (from) - plan (to);
@@ -253,8 +255,7 @@ namespace moppe {
         plan (home - quantity_cast<isq::position_vector> (
                        along (heading, 8.0f * u::m)));
       m_spawn_position = terrain::at_elevation (
-        spawn, world_ground ().elevation (spawn) + 1.2f * u::m);
-      m_initial_spawn = m_spawn_position;
+        spawn, world_ground ().elevation (spawn) + bike_spawn_height);
       session ().bike ().reset (position_value (m_spawn_position));
       session ().bike ().set_heading (direction_value (heading));
       const char* demo = moppe::environment ("MOPPE_DEMO");
@@ -347,7 +348,7 @@ namespace moppe {
         plan_position ((static_cast<float> (best_x) + 0.5f) * cell,
                        (static_cast<float> (best_z) + 0.5f) * cell);
       m_spawn_position = terrain::at_elevation (
-        spot, world_ground ().elevation (spot) + 1.2f * u::m);
+        spot, world_ground ().elevation (spot) + bike_spawn_height);
       session ().bike ().reset (position_value (m_spawn_position));
       std::cerr << "forest demo: densest conifer stand at "
                 << position_value (m_spawn_position) << " (score "
@@ -610,8 +611,7 @@ namespace moppe {
         session ().bike ().set_trunks (&m_trunk_field);
         const plan_position_t bp = plan (m_spawn_position);
         const meters_t gy (world_ground ().elevation (bp).delta_from_zero ());
-        m_spawn_position = at_height (bp, gy + 1.2f * u::m);
-        m_initial_spawn = m_spawn_position;
+        m_spawn_position = at_height (bp, gy + bike_spawn_height);
         session ().bike ().reset (position_value (m_spawn_position));
         if (!demo_name || walk_name) {
           session ().set_mode (Doing::on_foot ());

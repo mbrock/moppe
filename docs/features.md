@@ -14,7 +14,8 @@ build, test, and change the code; read this when working on a feature.
   landing jetty, snowmobile on the broadest high snowfield, mountain bike at
   the top of the trail climb, Long John outside a lived-in farmhouse, police
   car on roadside patrol along the bus loop, ice cream and garbage trucks by
-  hamlets and roads, harvester and timber truck at a forest logging landing,
+  hamlets and roads (service vehicles without a safe stop share a row
+  outside the trailhead), harvester and timber truck at a forest landing,
   bush plane and helicopter at a remote graded valley **airfield** (runway +
   helipad), monster truck in an open highland bowl, LEGO X-Wing in a secluded
   mossy forest clearing, UFO on a high ridge/sanctuary clearing, survey
@@ -1017,11 +1018,14 @@ build, test, and change the code; read this when working on a feature.
   own body and fleet and sends compact delta-masked snapshots thirty times a
   second (wire version 20, keeping packets under 1,200 B), while peers render
   each other a moment behind (`CompanionTrack`, ~60 ms on a steady link) across
-  torus seams — including hikers, all ten machines, tractor trailers, helicopter
+  torus seams — including hikers, the whole fleet, tractor trailers, helicopter
   slings, fishing rods, hauling ropes, campfires, frying pans (with fish and
   eggs), snow tracks, boat wakes, and vehicle-to-vehicle collisions, plus
   riding along in any peer's two-seat machine or sharing the eight front seats
-  of the bus. Picked mushrooms, beacons, the day clock, and the bus timetable
+  of the bus. On meeting, newcomers move only conflicting parked vehicles,
+  looking for space beside each vehicle's own landmark, even if the other
+  player has already ridden away. Picked mushrooms, beacons, the day clock,
+  and the bus timetable
   are synchronized. Players are assigned distinct Nordic jacket colours in
   sorted player-ID order (`game/outfit.hh`, `game/figure.cc`: blue, green,
   rust, ochre, plum, teal, pine, berry). All players must share the same world

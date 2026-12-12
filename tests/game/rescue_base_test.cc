@@ -418,6 +418,64 @@ MOPPE_TEST (programming_house_above_garage_is_walkable_with_three_radars) {
   landscape.draw_glows (rr, vg.at, 0.25f * proportion[one], 2.5f * u::s, false);
 }
 
+MOPPE_TEST (newcomers_park_beside_their_landmarks_across_the_world_seam) {
+  RescueBaseFixture fx;
+  const auto ground = fx.ground ();
+  const auto spawn = position (Vec3 (250, 80, 250));
+  const auto base = plan_trailhead_base (
+    ground.place_ground (), spawn, unit_direction (Vec3 (0, 0, 1)));
+  PlacesPlan places;
+  std::vector<Parking::Neighbour> peers;
+  const auto apart = [&] (position_t a, position_t b) {
+    return length (
+      terrain::torus_offset (plan (a), plan (b), ground.period ()));
+  };
+  for (int player = 0; player < 8; ++player) {
+    GameSession session (fx.params, fx.generated.surface ());
+    session.bike ().reset (position_value (spawn));
+    Parking parking;
+    const ParkingLot lot { session, ground, places, fx.trunks, spawn, &base };
+    parking.park_spaceship (lot);
+    parking.park_nasa_shuttle (lot);
+    parking.park_land_and_air (lot);
+    if (player == 0) {
+      const auto& van = session.ice_cream_truck ();
+      for (const auto* car :
+           { &session.police_car (), &session.garbage_truck () }) {
+        MOPPE_CHECK (apart (van.position (), car->position ()) > 5.0f * u::m);
+        const auto gap =
+          position_value (car->position ()) - position_value (van.position ());
+        MOPPE_CHECK (std::abs (dot (gap, direction_value (van.forward ()))) <
+                     0.1f);
+        MOPPE_CHECK (dot (direction_value (van.forward ()),
+                          direction_value (car->forward ())) > 0.99f);
+      }
+    } else {
+      parking.make_room (lot, peers, player);
+      MOPPE_CHECK (apart (session.plane ().position (),
+                          base.runway.plane_spot) < 120.0f * u::m);
+      for (const auto& peer : peers) {
+        for (int i = 0; i < machine_count; ++i) {
+          const auto m = static_cast<Machine> (i);
+          if (machine_kind (m).medium != Medium::water)
+            MOPPE_CHECK (apart (session.machine_body (m).position, peer.at) >=
+                         machine_kind (m).shadow_radius +
+                           machine_kind (peer.machine).shadow_radius);
+        }
+      }
+    }
+    // The senior bikes have left, but the rest of each fleet is still here.
+    for_each_machine (session.fleet (), [&] (Machine m, const auto& body) {
+      if (m != Machine::bike && machine_kind (m).medium != Medium::water)
+        peers.push_back (
+          { m,
+            position (position_value (body.position ()) + Vec3 (640, 0, 0)),
+            true });
+    });
+    MOPPE_CHECK (apart (session.bike ().position (), spawn) < 0.1f * u::m);
+  }
+}
+
 MOPPE_TEST (trailhead_garage_and_world_landmarks_spread_the_fleet) {
   RescueBaseFixture fx;
   GameSession session (fx.params, fx.generated.surface ());
