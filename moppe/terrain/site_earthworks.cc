@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 namespace moppe::terrain {
@@ -137,8 +138,10 @@ namespace moppe::terrain {
     return { h, max_w, h - field };
   }
 
-  void SiteEarthworks::apply_to_surface (map::SurfaceGeometry& surface,
-                                         map::SurfaceReadings* readings) const {
+  void SiteEarthworks::apply_to_surface (
+    map::SurfaceGeometry& surface,
+    map::SurfaceReadings* readings,
+    std::span<SurfaceElevation> sheet) const {
     using namespace earthworks_parts;
     if (m_pads.empty ())
       return;
@@ -150,6 +153,8 @@ namespace moppe::terrain {
     const meters_t dx = domain.spacing_x ();
     const meters_t dz = domain.spacing_z ();
     auto& elev = spatial::get<surface_elevation> (surface);
+    if (sheet.size () != elev.size ())
+      throw std::invalid_argument ("earthworks: water and ground grids differ");
     auto& normals = spatial::get<terrain_normal> (surface);
     auto* erosion =
       readings ? &spatial::get<map::erosion_exposure> (*readings) : nullptr;
@@ -177,6 +182,12 @@ namespace moppe::terrain {
           const EarthworkSample s = eval_pad (pad, m_period, pt, elev[idx]);
           if (s.weight <= p0)
             continue;
+          // Dry sheet samples encode the old ground, not a water level.
+          // Follow the grade there; keep the submerged bank extension
+          // below a cut without moving a real lake or stream.
+          if (sheet[idx] <= elev[idx])
+            sheet[idx] = sheet[idx] == elev[idx] ? s.height
+                                                 : std::min (sheet[idx], s.height);
           elev[idx] = s.height;
           dirty_cells.emplace_back (static_cast<int> (wx),
                                     static_cast<int> (wz));

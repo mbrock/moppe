@@ -16,6 +16,30 @@
 using namespace moppe;
 using namespace moppe::game;
 
+MOPPE_TEST (garage_cut_does_not_leave_a_water_sheet_above_the_slab) {
+  const terrain::TerrainDomain domain (
+    32, 32, spatial_extent_in_metres (Vec3 (32, 100, 32)));
+  map::SurfaceGeometry surface (domain);
+  auto& ground = spatial::get<terrain::surface_elevation> (surface);
+  const auto natural = terrain::surface_elevation_point (80.f * u::m);
+  std::ranges::fill (ground, natural);
+  std::vector<terrain::SurfaceElevation> sheet (ground.size (), natural);
+  sheet[1] -= .1f * u::m;
+  sheet[2] += .5f * u::m;
+  const auto grade = natural - 1.f * u::m;
+  terrain::SiteEarthworks pads (plan_extent (32.f * u::m, 32.f * u::m));
+  pads.add ({ .center = plan_position (0.f * u::m, 0.f * u::m),
+              .half_x = 5.f * u::m,
+              .half_z = 4.f * u::m,
+              .elevation = grade });
+  pads.apply_to_surface (surface, nullptr, sheet);
+  MOPPE_CHECK (ground[0] == grade);
+  MOPPE_CHECK (sheet[0] == grade);
+  MOPPE_CHECK (sheet[1] <= ground[1]);
+  MOPPE_CHECK (sheet[2] == natural + .5f * u::m);
+  MOPPE_CHECK (sheet[31] == grade);
+}
+
 namespace {
   PlaceGround rescue_test_place_ground () {
     return {

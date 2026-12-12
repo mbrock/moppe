@@ -89,7 +89,8 @@ namespace moppe::terrain {
     // Grades the coarse terrain surface in-place over each pad's influence
     // footprint and rebuilds normals (and optional soil exposure on batters).
     void apply_to_surface (map::SurfaceGeometry& surface,
-                           map::SurfaceReadings* readings = nullptr) const;
+                           map::SurfaceReadings* readings,
+                           std::span<SurfaceElevation> sheet) const;
 
     // Grades a refined fine-terrain tile in-place whenever its bounds overlap
     // any pad's influence footprint.

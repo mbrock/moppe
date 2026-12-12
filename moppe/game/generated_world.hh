@@ -173,8 +173,10 @@ namespace moppe::game {
     // Grades the in-memory terrain surface (and build-time soil exposure
     // readings, while present) with engineered cut-and-fill site pads.
     void apply_earthworks (const terrain::SiteEarthworks& earthworks) {
-      earthworks.apply_to_surface (m_surface,
-                                   m_build ? &m_build->readings : nullptr);
+      auto& build = m_build.value ();
+      earthworks.apply_to_surface (
+        m_surface, &build.readings,
+        spatial::get<terrain::surface_elevation> (build.water));
     }
 
     // Drop generation-only fields (hydrology grids, earthwork, sediment, and
