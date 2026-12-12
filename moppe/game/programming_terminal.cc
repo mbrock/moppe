@@ -69,7 +69,6 @@ namespace moppe::game {
         int visible_rows = 8;
         // Control tab regions (2x2 cards).
         std::array<Rect, 4> ctrl_cards;
-        std::array<Rect, 6> time_btns;
         std::array<Rect, 7> weather_btns;
         std::array<Rect, 4> dish_btns;
         std::array<Rect, 5> base_btns;
@@ -220,7 +219,6 @@ namespace moppe::game {
               };
             }
           };
-        grid_btns (l.ctrl_cards[0], 2, 6, l.time_btns);
         grid_btns (l.ctrl_cards[1], 2, 7, l.weather_btns);
         grid_btns (l.ctrl_cards[2], 2, 4, l.dish_btns);
         grid_btns (l.ctrl_cards[3], 2, 5, l.base_btns);
@@ -586,7 +584,7 @@ namespace moppe::game {
       }
 
       constexpr std::array<const char*, 6> k_shell_chip_cmds {
-        "help", "status", "scan", "compile", "matrix", "time 22",
+        "help", "status", "scan", "compile", "matrix", "time",
       };
     }
   }
@@ -870,8 +868,7 @@ namespace moppe::game {
       push_shell ("  track <name>     - lock rooftop radar & HUD onto target",
                   text_muted);
       push_shell ("  clear-lock       - clear active radar lock", text_muted);
-      push_shell ("  time <0..24>     - set sun clock hour (e.g. time 22)",
-                  text_muted);
+      push_shell ("  time             - show the world clock", text_muted);
       push_shell (
         "  weather <kind>   - auto/clear/fair/overcast/mist/rain/storm",
         text_muted);
@@ -894,8 +891,7 @@ namespace moppe::game {
 
     if (verb == "status") {
       push_shell ("World seed: " + std::to_string (ctx.world_seed) +
-                    "  |  Clock: " + format_clock (ctx.clock) +
-                    (ctx.clock_frozen ? " [FROZEN]" : ""),
+                    "  |  Clock: " + format_clock (ctx.clock),
                   radar_cyan);
       push_shell (
         "Weather: " +
@@ -980,30 +976,9 @@ namespace moppe::game {
       return clear_lock ();
 
     if (verb == "time") {
-      if (arg_low == "freeze") {
-        act.set_clock_frozen = true;
-        push_shell ("Solar clock frozen.", radar_cyan);
-        return act;
-      }
-      if (arg_low == "resume" || arg_low == "unfreeze") {
-        act.set_clock_frozen = false;
-        push_shell ("Solar clock resumed.", radar_cyan);
-        return act;
-      }
-      try {
-        const hours_t parsed = std::stof (arg_rest) * u::h;
-        const hours_t wrapped =
-          std::fmod (std::fmod (parsed.numerical_value_in (u::h), 24.0f) +
-                       24.0f,
-                     24.0f) *
-          u::h;
-        act.set_clock_hour = wrapped;
-        push_shell ("Clock set to " + format_clock (wrapped) + ".",
-                    radar_green);
-      } catch (...) {
-        push_shell ("Usage: time <0..24> | time freeze | time resume",
-                    accent_amber);
-      }
+      if (!arg_rest.empty ())
+        push_shell ("The world clock is read-only.", accent_amber);
+      push_shell ("World time: " + format_clock (ctx.clock), radar_cyan);
       return act;
     }
 
@@ -1374,20 +1349,6 @@ namespace moppe::game {
     }
 
     if (m_tab == Tab::control) {
-      constexpr std::array<hours_t, 5> preset_hours {
-        6.25f * u::h, 9.5f * u::h, 12.5f * u::h, 17.25f * u::h, 22.5f * u::h,
-      };
-      for (int i = 0; i < 5; ++i) {
-        if (l.time_btns[static_cast<std::size_t> (i)].contains (x, y)) {
-          act.set_clock_hour = preset_hours[static_cast<std::size_t> (i)];
-          return act;
-        }
-      }
-      if (l.time_btns[5].contains (x, y)) {
-        act.set_clock_frozen = !ctx.clock_frozen;
-        return act;
-      }
-
       if (l.weather_btns[0].contains (x, y)) {
         act.clear_weather_override = true;
         return act;
@@ -1980,8 +1941,8 @@ namespace moppe::game {
     // =========================================================================
     else if (m_tab == Tab::control) {
       static constexpr std::array<const char*, 4> card_titles {
-        "SOLAR CLOCK & SKY",
-        "WEATHER SYNTHESIS",
+        "STATION STATUS",
+        "LOCAL WEATHER OVERRIDE",
         "ROOFTOP 3-DISH RADAR ARRAY",
         "TRAILHEAD BASE & DISPATCH",
       };
@@ -1998,31 +1959,34 @@ namespace moppe::game {
         }
       }
 
-      // Card 0: Solar Clock.
       if (font) {
-        font->draw (
-          text,
-          points_value (l.ctrl_cards[0].x + l.ctrl_cards[0].w - 12.0f * u::pt),
-          points_value (l.ctrl_cards[0].y + 24.0f * u::pt),
-          format_clock (ctx.clock) + (ctx.clock_frozen ? " FROZEN" : ""),
-          make_style (12.0f * u::pt, accent_amber, op1, true),
-          render::TextAlign::Right);
-      }
-      const std::array<std::string, 6> time_labels {
-        "Dawn  06:15",  "Morning  09:30",
-        "Noon  12:30",  "Sunset  17:15",
-        "Night  22:30", ctx.clock_frozen ? "Resume Clock" : "Freeze Clock",
-      };
-      for (int i = 0; i < 6; ++i) {
-        const Rect& r = l.time_btns[static_cast<std::size_t> (i)];
-        draw_button (dl,
-                     text,
-                     font,
-                     r,
-                     time_labels[static_cast<std::size_t> (i)],
-                     r.contains (m_pointer_x, m_pointer_y),
-                     i == 5 && ctx.clock_frozen,
-                     accent_amber);
+        const Rect& card = l.ctrl_cards[0];
+        const points_t step =
+          std::min (38.0f * u::pt, (card.h - 40.0f * u::pt) / 4.0f);
+        points_t y = card.y + 25.0f * u::pt;
+        const auto reading = [&] (const char* label,
+                                  const std::string& value,
+                                  DisplayColor color) {
+          y += step;
+          font->draw (text,
+                      points_value (card.x + 12.0f * u::pt),
+                      points_value (y),
+                      label,
+                      make_style (13.0f * u::pt, text_muted, op1));
+          font->draw (text,
+                      points_value (card.x + card.w - 12.0f * u::pt),
+                      points_value (y),
+                      value,
+                      make_style (15.0f * u::pt, color, op1, true),
+                      render::TextAlign::Right);
+        };
+        reading ("World time", format_clock (ctx.clock), accent_amber);
+        reading ("Companions", std::to_string (ctx.companions), radar_cyan);
+        reading (
+          "Radar contacts", std::to_string (ctx.contacts.size ()), radar_green);
+        reading ("Active fires",
+                 std::to_string (ctx.active_fire_clusters),
+                 ctx.active_fire_clusters ? accent_coral : text_bright);
       }
 
       // Card 1: Weather.

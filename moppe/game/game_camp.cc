@@ -157,7 +157,6 @@ namespace moppe {
       ctx.player_position = session ().subject_position ();
       ctx.period = period;
       ctx.clock = m_sky.sky ().clock;
-      ctx.clock_frozen = m_terminal_clock_frozen;
       ctx.weather_override = m_terminal_weather;
       ctx.rain =
         std::clamp (st.m_weather.rain.numerical_value_in (one), 0.0f, 1.0f) *
@@ -254,6 +253,7 @@ namespace moppe {
       for (const RemotePeer& peer : m_company.peers) {
         if (!peer.snapshot)
           continue;
+        ++ctx.companions;
         const CompanionSnapshot& theirs = *peer.snapshot;
         position_t p = theirs.fleet.bike.position;
         if (theirs.mode == Doing::gliding () && theirs.glider)
@@ -475,15 +475,6 @@ namespace moppe {
       if (action.closed) {
         platform::set_text_input (false);
         sync_pointer_capture ();
-      }
-      if (action.set_clock_hour) {
-        m_sky.set_clock_hour (
-          logic (), *action.set_clock_hour, m_terminal_clock_frozen);
-      }
-      if (action.set_clock_frozen) {
-        m_terminal_clock_frozen = *action.set_clock_frozen;
-        m_sky.set_clock_hour (
-          logic (), m_sky.sky ().clock, m_terminal_clock_frozen);
       }
       if (action.clear_weather_override) {
         m_terminal_weather.reset ();

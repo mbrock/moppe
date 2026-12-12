@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 97.0,
       "files": 83,
-      "typed": 5181,
+      "typed": 5179,
       "raw_float": 51,
       "raw_vector": 111,
-      "escapes": 2745
+      "escapes": 2746
     },
     "HUD & map": {
       "share": 89.0,
@@ -111,7 +111,7 @@
       "typed": 1385,
       "raw_float": 869,
       "raw_vector": 208,
-      "escapes": 1871
+      "escapes": 1870
     },
     "Vehicles & on-foot body": {
       "share": 89.0,

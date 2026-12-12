@@ -179,7 +179,7 @@ MOPPE_TEST (radar_lock_dish_aim_and_discovery_on_arrival) {
 MOPPE_TEST (computer_shell_commands_and_controls) {
   using namespace programming_terminal_test_parts;
   ProgrammingTerminal term;
-  const TerminalContext ctx = sample_terminal_context ();
+  TerminalContext ctx = sample_terminal_context ();
   term.open_view (ProgrammingTerminal::Tab::shell, ctx);
 
   const TerminalAction scan_act = term.execute_shell_command ("scan ufo", ctx);
@@ -191,10 +191,15 @@ MOPPE_TEST (computer_shell_commands_and_controls) {
   MOPPE_CHECK (term.track ().active);
   MOPPE_CHECK (term.track ().id == "herd:moose");
 
-  const TerminalAction time_act = term.execute_shell_command ("time 22.5", ctx);
-  MOPPE_CHECK (time_act.set_clock_hour.has_value ());
-  MOPPE_CHECK (std::abs (time_act.set_clock_hour->numerical_value_in (u::h) -
-                         22.5f) < 1e-3f);
+  term.execute_shell_command ("time", ctx);
+  MOPPE_CHECK (term.shell_lines ().back ().text == "World time: 09:30");
+  ctx.clock = 14.25f * u::h;
+  for (const char* cmd : { "time 22.5", "time freeze", "time resume" }) {
+    term.execute_shell_command (cmd, ctx);
+    const auto& lines = term.shell_lines ();
+    MOPPE_CHECK (lines.at (lines.size () - 2).text.contains ("read-only"));
+    MOPPE_CHECK (lines.back ().text == "World time: 14:15");
+  }
 
   const TerminalAction weather_act =
     term.execute_shell_command ("weather storm", ctx);

@@ -11,7 +11,7 @@
 //   slews the rooftop parabolic dish toward its bearing, fires an expanding
 //   3D radar pulse, marks it on the HUD & map, and logs a discovery once the
 //   player reaches it in the world.
-// - Control: live world & base systems (time of day, clock freeze, weather
+// - Control: live world & base systems (weather
 //   override, fire-bay roll-up door & alarm, rooftop radar spin mode,
 //   wildfire drill alert, and Trail 90 recall).
 // - Shell: interactive MoppeOS command prompt with typing, command history,
@@ -84,7 +84,7 @@ namespace moppe::game {
     position_t player_position = position (Vec3 ());
     plan_extent_t period = plan_extent (0.0f * u::m, 0.0f * u::m);
     hours_t clock = 9.25f * u::h;
-    bool clock_frozen = false;
+    int companions = 0;
     std::optional<SkyKind> weather_override;
     proportion_t rain = 0.0f * proportion[one];
     proportion_t cloudiness = 0.2f * proportion[one];
@@ -101,8 +101,6 @@ namespace moppe::game {
 
   struct TerminalAction {
     bool closed = false;
-    std::optional<hours_t> set_clock_hour;
-    std::optional<bool> set_clock_frozen;
     bool clear_weather_override = false;
     std::optional<SkyKind> set_weather_override;
     std::optional<bool> set_garage_door;

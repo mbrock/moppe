@@ -1287,7 +1287,6 @@ namespace moppe {
       m_terminal.reset_for_new_world ();
       m_manual_garage_door.reset ();
       m_manual_fire_alarm = false;
-      m_terminal_clock_frozen = false;
       m_terminal_weather.reset ();
       close_multiplayer_menu ();
       m_company.forget ();

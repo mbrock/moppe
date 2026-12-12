@@ -402,7 +402,6 @@ namespace moppe {
       ProgrammingTerminal m_terminal;
       std::optional<bool> m_manual_garage_door;
       bool m_manual_fire_alarm = false;
-      bool m_terminal_clock_frozen = false;
       std::optional<SkyKind> m_terminal_weather;
       HeadsUp m_heads_up;
 

@@ -32,6 +32,14 @@ build, test, and change the code; read this when working on a feature.
   clam-shell payload bay doors and Canadarm with `R`, and descend with
   `Shift` (landing gear deploys automatically near the ground).
   `MOPPE_DEMO=spaceship` and `MOPPE_DEMO=nasa_shuttle` start on their pads.
+- The radar house above the garage has four computer views. Stage one with
+  `MOPPE_TERMINAL=radar|control|shell|snake`. Radar shows companions at their
+  current positions. Locks, waypoints, dish settings, weather overrides,
+  the fire bay door, the alarm and messages to your phone are local. Bike
+  recall moves your own bike, which others can see. A wildfire drill lights
+  a real fire that spreads to other players' games. Control and the shell's
+  `time` command show world time without changing it. In multiplayer the
+  furthest-ahead clock leads, including when a player rests.
 - A Swedish police saloon (polisbil, a 1990s Volvo 850,
   `tools/figure/police_car.py`, lofted like the Caddy from the shared
   `tools/figure/bodywork.py`) patrols along the main paved bus loop road: white, with
