@@ -10,13 +10,13 @@
 namespace moppe::game {
   namespace {
     using Area = Arcade::Area;
-    constexpr std::string_view arcade_names[] = {
-      "Lights", "Pairs", "Three", "Grove", "Dig", "Span", "Ice", "Push", "Flow"
-    };
-    constexpr platform::Key directions[] = {
-      platform::Key::Up, platform::Key::Right,
-      platform::Key::Down, platform::Key::Left
-    };
+    constexpr std::string_view arcade_names[] = { "Lights", "Pairs", "Three",
+                                                  "Grove",  "Dig",   "Span",
+                                                  "Ice",    "Push",  "Flow" };
+    constexpr platform::Key directions[] = { platform::Key::Up,
+                                             platform::Key::Right,
+                                             platform::Key::Down,
+                                             platform::Key::Left };
 
     void flip_lights (std::array<int, 25>& tiles, int at) {
       for (int i = 0; i < 16; ++i)
@@ -46,12 +46,15 @@ namespace moppe::game {
         const auto w = std::min (a.w, size + 48.f * u::pt);
         panel = { a.x + (a.w - w) / 2.f,
                   a.y + (a.h - size - 102.f * u::pt) / 2.f,
-                  w, size + 102.f * u::pt };
+                  w,
+                  size + 102.f * u::pt };
       }
 
       Area page (int direction) const {
         return { direction < 0 ? panel.x : panel.x + panel.w - 30.f * u::pt,
-                 panel.y, 30.f * u::pt, 30.f * u::pt };
+                 panel.y,
+                 30.f * u::pt,
+                 30.f * u::pt };
       }
 
       Area board () const {
@@ -62,22 +65,26 @@ namespace moppe::game {
 
       Area tab (int i) const {
         const auto w = (panel.w - 60.f * u::pt) / 3.f;
-        return { panel.x + 30.f * u::pt + w * float (i), panel.y,
-                 w, 30.f * u::pt };
+        return {
+          panel.x + 30.f * u::pt + w * float (i), panel.y, w, 30.f * u::pt
+        };
       }
 
       Area tile (int i) const {
         return { panel.x + (panel.w - cell * float (side)) / 2.f +
                    cell * float (i % side),
                  panel.y + 60.f * u::pt + cell * float (i / side),
-                 cell, cell };
+                 cell,
+                 cell };
       }
 
       Area corner (int d) const {
         const auto a = board ();
         const auto size = std::min (a.w * .19f, 50.f * u::pt);
         return { d < 2 ? a.x + a.w - size : a.x,
-                 d == 1 || d == 2 ? a.y + a.h - size : a.y, size, size };
+                 d == 1 || d == 2 ? a.y + a.h - size : a.y,
+                 size,
+                 size };
       }
 
       Area undo () const {
@@ -86,7 +93,9 @@ namespace moppe::game {
 
       Area reset () const {
         return { panel.x + panel.w - 88.f * u::pt,
-                 panel.y + panel.h - 34.f * u::pt, 88.f * u::pt, 32.f * u::pt };
+                 panel.y + panel.h - 34.f * u::pt,
+                 88.f * u::pt,
+                 32.f * u::pt };
       }
     };
 
@@ -112,12 +121,18 @@ namespace moppe::game {
       points_t cx, cy, w, h;
 
       explicit Island (Area a)
-          : cx (a.x + a.w * .5f), cy (a.y + a.h * .48f),
-            w (a.w * .1f), h (a.h * .072f) {}
+          : cx (a.x + a.w * .5f), cy (a.y + a.h * .48f), w (a.w * .1f),
+            h (a.h * .072f) {}
 
-      points_t x (int i) const { return cx + w * float (i % 5 - i / 5); }
-      points_t y (int i) const { return cy + h * float (i % 5 + i / 5 - 4); }
-      points_t lift (int levels) const { return h * (.4f * float (levels)); }
+      points_t x (int i) const {
+        return cx + w * float (i % 5 - i / 5);
+      }
+      points_t y (int i) const {
+        return cy + h * float (i % 5 + i / 5 - 4);
+      }
+      points_t lift (int levels) const {
+        return h * (.4f * float (levels));
+      }
     };
   }
 
@@ -127,12 +142,13 @@ namespace moppe::game {
     const Island board (a);
     // Hit the frontmost visible diamond, including a raised block's sides.
     for (int i = 24; i >= 0; --i) {
-      const auto top = board.y (i) -
-                       board.lift (m_game == Game::grove ? elevation (i) : 0);
+      const auto top =
+        board.y (i) - board.lift (m_game == Game::grove ? elevation (i) : 0);
       const auto dx = (x - board.x (i)) / board.w;
       const auto dy = (y - std::clamp (y, top, board.y (i))) / board.h;
       if (std::abs (dx.numerical_value_in (one)) +
-            std::abs (dy.numerical_value_in (one)) <= 1.f)
+            std::abs (dy.numerical_value_in (one)) <=
+          1.f)
         return i;
     }
     return -1;
@@ -147,11 +163,8 @@ namespace moppe::game {
     if (m_game == Game::grove) {
       m_heights.fill (0);
       m_tool = Tool::build;
-      t = { 1, 2, 0, 3, 1,
-            1, 0, 0, 3, 0,
-            0, 4, 0, 0, 1,
-            3, 3, 0, 2, 0,
-            1, 0, 0, 4, 0 };
+      t = { 1, 2, 0, 3, 1, 1, 0, 0, 3, 0, 0, 4, 0,
+            0, 1, 3, 3, 0, 2, 0, 1, 0, 0, 4, 0 };
     } else if (m_game == Game::dig) {
       // A gem is 9. Other squares count all eight neighbours.
       std::fill_n (t.begin (), 4, 9);
@@ -380,8 +393,7 @@ namespace moppe::game {
   int Arcade::visible_tile (int i) const {
     if (m_game == Game::dig && !round ().marked[i])
       return -1;
-    if (m_game == Game::pairs && !m_matched[i] &&
-        i != m_first && i != m_second)
+    if (m_game == Game::pairs && !m_matched[i] && i != m_first && i != m_second)
       return 0;
     return round ().tiles[i];
   }
@@ -533,8 +545,11 @@ namespace moppe::game {
       }
   }
 
-  void Arcade::draw_world (render::DrawList& dl, render::TextList& text,
-                           const render::Font* font, Area a, opacity_t alpha,
+  void Arcade::draw_world (render::DrawList& dl,
+                           render::TextList& text,
+                           const render::Font* font,
+                           Area a,
+                           opacity_t alpha,
                            int hover) const {
     constexpr DisplayColor grass { .42f, .78f, .41f };
     constexpr DisplayColor pine { .08f, .52f, .36f };
@@ -565,38 +580,42 @@ namespace moppe::game {
       const int levels = m_game == Game::grove ? elevation (i) : 0;
       const auto x = board.x (i);
       const auto y = board.y (i) - board.lift (levels);
-      auto block = [&] (points_t top, points_t radius, points_t depth,
-                        DisplayColor c) {
-        const auto d = radius * .72f;
-        dl.begin (render::Prim::Quads);
-        color (scale_display (c, .68f * scale_factor[one]));
-        vertex (x - radius, top);
-        vertex (x, top + d);
-        vertex (x, top + d + depth);
-        vertex (x - radius, top + depth);
-        color (scale_display (c, .46f * scale_factor[one]));
-        vertex (x, top + d);
-        vertex (x + radius, top);
-        vertex (x + radius, top + depth);
-        vertex (x, top + d + depth);
-        color (c);
-        vertex (x - radius, top);
-        vertex (x, top - d);
-        vertex (x + radius, top);
-        vertex (x, top + d);
-        dl.end ();
-      };
-      auto line = [&] (points_t dx, points_t dy, points_t width,
-                       DisplayColor c) {
-        color (c);
-        dl.line (points_value (x), points_value (y),
-                 points_value (x + dx), points_value (y + dy),
-                 points_value (width));
-      };
+      auto block =
+        [&] (points_t top, points_t radius, points_t depth, DisplayColor c) {
+          const auto d = radius * .72f;
+          dl.begin (render::Prim::Quads);
+          color (scale_display (c, .68f * scale_factor[one]));
+          vertex (x - radius, top);
+          vertex (x, top + d);
+          vertex (x, top + d + depth);
+          vertex (x - radius, top + depth);
+          color (scale_display (c, .46f * scale_factor[one]));
+          vertex (x, top + d);
+          vertex (x + radius, top);
+          vertex (x + radius, top + depth);
+          vertex (x, top + d + depth);
+          color (c);
+          vertex (x - radius, top);
+          vertex (x, top - d);
+          vertex (x + radius, top);
+          vertex (x, top + d);
+          dl.end ();
+        };
+      auto line =
+        [&] (points_t dx, points_t dy, points_t width, DisplayColor c) {
+          color (c);
+          dl.line (points_value (x),
+                   points_value (y),
+                   points_value (x + dx),
+                   points_value (y + dy),
+                   points_value (width));
+        };
       auto tree = [&] (DisplayColor c) {
         block (y - h * .65f, w * .17f, h * .65f, wood);
         block (y - h * .92f, w * .53f, h * .55f, c);
-        block (y - h * 1.4f, w * .34f, h * .5f,
+        block (y - h * 1.4f,
+               w * .34f,
+               h * .5f,
                mix_display (c, grass, .4f * blend_weight[one]));
       };
       const int v = visible_tile (i);
@@ -607,15 +626,16 @@ namespace moppe::game {
         ground = { .37f, .47f, .56f };
       if (m_game == Game::dig)
         ground = v < 0 ? grass : sand;
-      if ((m_game == Game::grove && v == 3) ||
-          (m_game == Game::span && v != 1))
+      if ((m_game == Game::grove && v == 3) || (m_game == Game::span && v != 1))
         ground = lake;
       if (i % 2)
         ground = scale_display (ground, .91f * scale_factor[one]);
       block (board.y (i), w * .98f, h * 1.12f, levels ? wood : ground);
       for (int n = 1; n <= levels; ++n)
-        block (board.y (i) - board.lift (n), w * .98f,
-               board.lift (1), n == levels ? ground : sand);
+        block (board.y (i) - board.lift (n),
+               w * .98f,
+               board.lift (1),
+               n == levels ? ground : sand);
       const bool focus = walking () ? i == r.player : i == r.cursor;
       if (focus || i == hover) {
         block (y, w * .98f, h * .08f, snow);
@@ -637,19 +657,19 @@ namespace moppe::game {
         }
       } else if (m_game == Game::span) {
         if (v == 2)
-          block (y - h * .15f, w * .94f, h * .44f,
-                 r.marked[i] ? gold : sand);
+          block (y - h * .15f, w * .94f, h * .44f, r.marked[i] ? gold : sand);
         if (i == 0 || i == 24) {
           block (y - h * .85f, w * .44f, h * .85f, snow);
-          block (y - h * 1.06f, w * .54f, h * .28f,
-                 r.marked[i] ? gold : coral);
+          block (y - h * 1.06f, w * .54f, h * .28f, r.marked[i] ? gold : coral);
         }
       } else if (m_game == Game::flow) {
         const auto water = r.marked[i] ? aqua : dark;
         for (int d = 0; d < 4; ++d)
           if (v & (1 << d))
             line ((d < 2 ? .52f : -.52f) * w,
-                  (d == 1 || d == 2 ? .52f : -.52f) * h, w * .25f, water);
+                  (d == 1 || d == 2 ? .52f : -.52f) * h,
+                  w * .25f,
+                  water);
         block (y, w * .25f, h * .05f, water);
         if (i == 24)
           tree (r.marked[i] ? pine : gold);
@@ -660,11 +680,14 @@ namespace moppe::game {
         st.green = dark.green;
         st.blue = dark.blue;
         st.alpha = alpha.numerical_value_in (one);
-        font->draw (text, points_value (x), points_value (y + h * .3f),
-                    std::to_string (v), st, render::TextAlign::Center);
+        font->draw (text,
+                    points_value (x),
+                    points_value (y + h * .3f),
+                    std::to_string (v),
+                    st,
+                    render::TextAlign::Center);
       }
-      if ((m_game == Game::dig && v == 9) ||
-          (m_game == Game::ice && v == 2)) {
+      if ((m_game == Game::dig && v == 9) || (m_game == Game::ice && v == 2)) {
         block (y - h * .6f, w * .39f, h * .6f, lilac);
         block (y - h * .67f, w * .18f, h * .08f, snow);
       }
@@ -674,8 +697,7 @@ namespace moppe::game {
         if (r.marked[i])
           block (y, w * .8f, h * .14f, gold);
         if (v == 2) {
-          block (y - h * .58f, w * .56f, h * .58f,
-                 r.marked[i] ? grass : wood);
+          block (y - h * .58f, w * .56f, h * .58f, r.marked[i] ? grass : wood);
           block (y - h * .6f, w * .37f, h * .03f, sand);
         }
       }
@@ -688,9 +710,13 @@ namespace moppe::game {
     }
   }
 
-  void Arcade::draw (render::DrawList& dl, render::TextList& text,
-                     const render::Font* font, Area area, opacity_t alpha,
-                     points_t mx, points_t my) const {
+  void Arcade::draw (render::DrawList& dl,
+                     render::TextList& text,
+                     const render::Font* font,
+                     Area area,
+                     opacity_t alpha,
+                     points_t mx,
+                     points_t my) const {
     const ArcadeLayout l (area, side ());
     constexpr DisplayColor ink { .06f, .1f, .16f };
     constexpr DisplayColor slate { .15f, .21f, .30f };
@@ -707,7 +733,9 @@ namespace moppe::game {
       dl.vertex (points_value (a.x + pad), points_value (a.y + a.h - pad));
       dl.end ();
     };
-    auto label = [&] (Area a, std::string_view s, DisplayColor c,
+    auto label = [&] (Area a,
+                      std::string_view s,
+                      DisplayColor c,
                       points_t size = 13.f * u::pt) {
       if (!font)
         return;
@@ -717,38 +745,40 @@ namespace moppe::game {
       st.green = c.green;
       st.blue = c.blue;
       st.alpha = alpha.numerical_value_in (one);
-      font->draw (text, points_value (a.x + a.w * .5f),
+      font->draw (text,
+                  points_value (a.x + a.w * .5f),
                   points_value (a.y + a.h * .5f + size * .34f),
-                  s, st, render::TextAlign::Center);
+                  s,
+                  st,
+                  render::TextAlign::Center);
     };
     auto button = [&] (Area a, std::string_view name, bool active) {
       const bool lit = active || inside_arcade (a, mx, my);
       box (a, lit ? mint : slate, 2.f * u::pt);
-      label (a, name, lit ? ink : white,
-             std::min (13.f * u::pt, a.w * .29f));
+      label (a, name, lit ? ink : white, std::min (13.f * u::pt, a.w * .29f));
     };
-    constexpr const char* hints[] = {
-      "Turn all lights off. Each tap flips a +",
-      "Find all eight matching pairs",
-      "You are X. Make a line of three",
-      "Choose a tool [B] and tap a tile",
-      "Find 4 gems. Numbers count nearby",
-      "Link the towers with 4 planks",
-      "Slide to collect every crystal",
-      "Push both boxes onto gold pads",
-      "Turn canals to water the tree"
-    };
+    constexpr const char* hints[] = { "Turn all lights off. Each tap flips a +",
+                                      "Find all eight matching pairs",
+                                      "You are X. Make a line of three",
+                                      "Choose a tool [B] and tap a tile",
+                                      "Find 4 gems. Numbers count nearby",
+                                      "Link the towers with 4 planks",
+                                      "Slide to collect every crystal",
+                                      "Push both boxes onto gold pads",
+                                      "Turn canals to water the tree" };
     button (l.page (-1), "<", false);
     button (l.page (1), ">", false);
     for (int i = 0; i < 3; ++i)
-      button (l.tab (i), arcade_names[int (m_game) / 3 * 3 + i],
+      button (l.tab (i),
+              arcade_names[int (m_game) / 3 * 3 + i],
               i == int (m_game) % 3);
     const auto& p = l.panel;
     label ({ p.x, p.y + 30.f * u::pt, p.w, 30.f * u::pt },
-           hints[int (m_game)], white);
+           hints[int (m_game)],
+           white);
     if (world ()) {
-      draw_world (dl, text, font, l.board (), alpha,
-                  island_pick (l.board (), mx, my));
+      draw_world (
+        dl, text, font, l.board (), alpha, island_pick (l.board (), mx, my));
       if (m_game == Game::grove) {
         constexpr const char* tools[] = { "Raise", "Lower", "Clear", "Build" };
         for (int d = 0; d < 4; ++d)
@@ -765,8 +795,11 @@ namespace moppe::game {
           const auto c = inside_arcade (a, mx, my) ? ink : white;
           dl.color (c.red, c.green, c.blue, alpha.numerical_value_in (one));
           auto stroke = [&] (points_t x, points_t y) {
-            dl.line (points_value (cx + dx), points_value (cy + dy),
-                     points_value (x), points_value (y), 2.5f);
+            dl.line (points_value (cx + dx),
+                     points_value (cy + dy),
+                     points_value (x),
+                     points_value (y),
+                     2.5f);
           };
           stroke (cx - dx, cy - dy);
           stroke (cx + dx, cy - dy * .4f);
@@ -785,7 +818,8 @@ namespace moppe::game {
         if (m_game == Game::lights) {
           const auto d = a.w * .18f;
           box ({ a.x + (a.w - d) / 2.f, a.y + (a.h - d) / 2.f, d, d },
-               v ? white : ink, 0.f * u::pt);
+               v ? white : ink,
+               0.f * u::pt);
         } else {
           const std::string_view symbols =
             m_game == Game::pairs ? "?ABCDEFGH" : " XO";
@@ -795,13 +829,13 @@ namespace moppe::game {
     }
     const auto reset = l.reset ();
     button (reset, "New [R]", false);
-    std::string status = std::to_string (moves ()) +
-                         (moves () == 1 ? " move" : " moves");
+    std::string status =
+      std::to_string (moves ()) + (moves () == 1 ? " move" : " moves");
     if (m_game == Game::dig)
       status = std::to_string (16 - moves ()) + " digs left";
     if (m_game == Game::span)
-      status = std::to_string (std::ranges::count (round ().tiles, 2)) +
-               " / 4 planks";
+      status =
+        std::to_string (std::ranges::count (round ().tiles, 2)) + " / 4 planks";
     Area footer { p.x, reset.y, p.w - reset.w, reset.h };
     if (walking () && !finished ()) {
       button (l.undo (), "Undo", false);

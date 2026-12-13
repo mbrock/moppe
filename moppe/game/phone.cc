@@ -86,9 +86,12 @@ namespace moppe::game {
         };
         l.switch_app = { l.screen.x + l.screen.w * .5f - 43.f * u::pt,
                          l.screen.y + 2.f * u::pt,
-                         86.f * u::pt, 24.f * u::pt };
-        l.games = { l.screen.x + 6.f * u::pt, l.header.y + l.header.h,
-                    l.screen.w - 12.f * u::pt, l.screen.h - 84.f * u::pt };
+                         86.f * u::pt,
+                         24.f * u::pt };
+        l.games = { l.screen.x + 6.f * u::pt,
+                    l.header.y + l.header.h,
+                    l.screen.w - 12.f * u::pt,
+                    l.screen.h - 84.f * u::pt };
         const points_t close_sz = 26.0f * u::pt;
         l.close_btn = { l.header.x + l.header.w - close_sz - 10.0f * u::pt,
                         l.header.y + 0.5f * (l.header.h - close_sz),
@@ -1356,7 +1359,8 @@ namespace moppe::game {
 
     fill_rounded_rect (dl, l.switch_app, 12.f * u::pt, pin_teal, alpha);
     if (font)
-      font->draw (text, points_value (l.screen.x + l.screen.w * .5f),
+      font->draw (text,
+                  points_value (l.screen.x + l.screen.w * .5f),
                   points_value (l.screen.y + 18.f * u::pt),
                   m_games ? (m_unread ? "Chat •" : "Chat")
                           : (m_dispatch ? "Games" : "Games [Tab]"),
@@ -1431,11 +1435,13 @@ namespace moppe::game {
     }
     if (m_games) {
       if (font) {
-        font->draw (text, points_value (l.header.x + 12.f * u::pt),
+        font->draw (text,
+                    points_value (l.header.x + 12.f * u::pt),
                     points_value (l.header.y + 20.f * u::pt),
                     m_dispatch ? "Games   /   Pin in chat" : "Games",
                     make_style (15.f * u::pt, online_mint, alpha));
-        font->draw (text, points_value (l.header.x + 12.f * u::pt),
+        font->draw (text,
+                    points_value (l.header.x + 12.f * u::pt),
                     points_value (l.header.y + 36.f * u::pt),
                     "Q/E switch   Arrows move   Enter play",
                     make_style (11.f * u::pt, text_muted, alpha));

@@ -200,8 +200,8 @@ MOPPE_TEST (phone_games_keep_chat_and_dispatch_separate) {
   phone.text_input ("er ");
   MOPPE_CHECK (!phone.handle_key (Key::Enter, true, ctx));
   MOPPE_CHECK (phone.draft () == "hello");
-  phone.receive_peer_message ("Crew", ctx.self_jacket, "OPS [3,4] fire",
-                              ctx.clock);
+  phone.receive_peer_message (
+    "Crew", ctx.self_jacket, "OPS [3,4] fire", ctx.clock);
   MOPPE_CHECK (phone.unread_count () == 1);
   MOPPE_CHECK (!phone.handle_key (Key::Tab, true, ctx));
   MOPPE_CHECK (phone.unread_count () == 0);
@@ -213,10 +213,12 @@ MOPPE_TEST (phone_games_keep_chat_and_dispatch_separate) {
 MOPPE_TEST (arcade_puzzles_and_computer_opponent) {
   using platform::Key;
   Arcade games;
-  const Arcade::Area area { 0.f * u::pt, 0.f * u::pt,
-                            240.f * u::pt, 342.f * u::pt };
+  const Arcade::Area area {
+    0.f * u::pt, 0.f * u::pt, 240.f * u::pt, 342.f * u::pt
+  };
   auto pick = [&] (int i, int size = 60) {
-    games.click (area, float (size / 2 + i % (240 / size) * size) * u::pt,
+    games.click (area,
+                 float (size / 2 + i % (240 / size) * size) * u::pt,
                  float (60 + size / 2 + i / (240 / size) * size) * u::pt);
   };
   games.click (area, 15.f * u::pt, 15.f * u::pt);
@@ -263,11 +265,13 @@ MOPPE_TEST (arcade_puzzles_and_computer_opponent) {
 }
 
 namespace {
-  constexpr Arcade::Area island_area { 0.f * u::pt, 0.f * u::pt,
-                                      250.f * u::pt, 352.f * u::pt };
+  constexpr Arcade::Area island_area {
+    0.f * u::pt, 0.f * u::pt, 250.f * u::pt, 352.f * u::pt
+  };
 
   void tap_island (Arcade& game, int i) {
-    game.click (island_area, float (125 + 25 * (i % 5 - i / 5)) * u::pt,
+    game.click (island_area,
+                float (125 + 25 * (i % 5 - i / 5)) * u::pt,
                 float (180 + 18 * (i % 5 + i / 5 - 4)) * u::pt);
   }
 
@@ -362,8 +366,10 @@ MOPPE_TEST (arcade_generated_islands_have_playable_solutions) {
   using platform::Key;
   Arcade game;
   game.key (Key::E);
-  for (auto which : { Arcade::Game::span, Arcade::Game::ice,
-                      Arcade::Game::push, Arcade::Game::flow }) {
+  for (auto which : { Arcade::Game::span,
+                      Arcade::Game::ice,
+                      Arcade::Game::push,
+                      Arcade::Game::flow }) {
     game.key (Key::E);
     MOPPE_CHECK (game.game () == which);
     for (int n = 0; n < 12; ++n) {

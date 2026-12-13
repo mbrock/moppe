@@ -14,7 +14,16 @@ namespace moppe::game {
   class Arcade {
   public:
     enum class Game {
-      lights, pairs, three, grove, dig, span, ice, push, flow, count
+      lights,
+      pairs,
+      three,
+      grove,
+      dig,
+      span,
+      ice,
+      push,
+      flow,
+      count
     };
     struct Area {
       points_t x, y, w, h;
@@ -23,15 +32,29 @@ namespace moppe::game {
     Arcade ();
     void key (platform::Key key);
     void click (Area area, points_t x, points_t y);
-    void draw (render::DrawList& dl, render::TextList& text,
-               const render::Font* font, Area area, opacity_t alpha,
-               points_t mx, points_t my) const;
+    void draw (render::DrawList& dl,
+               render::TextList& text,
+               const render::Font* font,
+               Area area,
+               opacity_t alpha,
+               points_t mx,
+               points_t my) const;
 
-    Game game () const { return m_game; }
-    int moves () const { return round ().moves; }
-    bool finished () const { return !round ().result.empty (); }
-    int elevation (int i) const { return m_heights[i]; }
-    int player () const { return round ().player; }
+    Game game () const {
+      return m_game;
+    }
+    int moves () const {
+      return round ().moves;
+    }
+    bool finished () const {
+      return !round ().result.empty ();
+    }
+    int elevation (int i) const {
+      return m_heights[i];
+    }
+    int player () const {
+      return round ().player;
+    }
     int visible_tile (int i) const;
 
   private:
@@ -43,10 +66,18 @@ namespace moppe::game {
       int moves = 0;
       std::string result;
     };
-    const Round& round () const { return m_rounds[int (m_game)]; }
-    Round& round () { return m_rounds[int (m_game)]; }
-    bool world () const { return m_game >= Game::grove; }
-    int side () const { return world () ? 5 : m_game == Game::three ? 3 : 4; }
+    const Round& round () const {
+      return m_rounds[int (m_game)];
+    }
+    Round& round () {
+      return m_rounds[int (m_game)];
+    }
+    bool world () const {
+      return m_game >= Game::grove;
+    }
+    int side () const {
+      return world () ? 5 : m_game == Game::three ? 3 : 4;
+    }
     bool walking () const {
       return m_game == Game::ice || m_game == Game::push;
     }
@@ -54,8 +85,12 @@ namespace moppe::game {
     void start_world ();
     void play_world (int i);
     void connect ();
-    void draw_world (render::DrawList&, render::TextList&,
-                     const render::Font*, Area, opacity_t, int hover) const;
+    void draw_world (render::DrawList&,
+                     render::TextList&,
+                     const render::Font*,
+                     Area,
+                     opacity_t,
+                     int hover) const;
     void restart ();
     void play ();
     void play_three ();

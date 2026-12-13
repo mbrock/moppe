@@ -1701,11 +1701,7 @@ namespace moppe::game {
 
     // 5 app tabs + Close button.
     static constexpr std::array<const char*, 5> tab_labels {
-      "1  RADAR",
-      "2  OPS",
-      "3  TERMINAL",
-      "4  SNAKE",
-      "5  GAMES",
+      "1  RADAR", "2  OPS", "3  TERMINAL", "4  SNAKE", "5  GAMES",
     };
     for (int i = 0; i < 5; ++i) {
       const Rect& r = l.tabs[static_cast<std::size_t> (i)];
@@ -1713,8 +1709,9 @@ namespace moppe::game {
                    text,
                    font,
                    r,
-                   r.w < 85.f * u::pt && i == 2 ? "3  SHELL" :
-                     tab_labels[static_cast<std::size_t> (i)],
+                   r.w < 85.f * u::pt && i == 2
+                     ? "3  SHELL"
+                     : tab_labels[static_cast<std::size_t> (i)],
                    r.contains (m_pointer_x, m_pointer_y),
                    static_cast<int> (m_tab) == i,
                    radar_cyan);
@@ -2391,9 +2388,13 @@ namespace moppe::game {
 
     // =========================================================================
     else if (m_tab == Tab::games) {
-      m_arcade.draw (dl, text, font,
+      m_arcade.draw (dl,
+                     text,
+                     font,
                      { l.body.x, l.body.y, l.body.w, l.body.h },
-                     op1, m_pointer_x, m_pointer_y);
+                     op1,
+                     m_pointer_x,
+                     m_pointer_y);
     }
 
     // TAB 4: PLAYABLE RETRO SNAKE MINI-GAME

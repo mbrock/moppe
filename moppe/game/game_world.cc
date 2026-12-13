@@ -805,8 +805,8 @@ namespace moppe {
         m_heads_up.map.show (std::string_view (map) == "near"
                                ? MapSheet::View::Near
                                : MapSheet::View::Whole);
-      // MOPPE_DEMO=phone or MOPPE_PHONE=open|chat|games|toast: stage the in-game
-      // smartphone for inspection captures.
+      // MOPPE_DEMO=phone or MOPPE_PHONE=open|chat|games|toast: stage the
+      // in-game smartphone for inspection captures.
       const char* phone_env = moppe::environment ("MOPPE_PHONE");
       const bool phone_demo =
         demo_name && std::string_view (demo_name) == "phone";
