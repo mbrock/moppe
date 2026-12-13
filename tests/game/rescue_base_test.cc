@@ -655,6 +655,33 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
     session, fire, false, 0.25f * u::s, wg, fx.trunks, sys);
   MOPPE_CHECK (session.logic ().m_equip.timber_truck.crane_active);
 
+  // The tree just grabbed is already marked picked up on the ground.
+  // Transfer it once from the grapple, then the rack, then a dropped log.
+  auto& truck = session.logic ().m_equip.timber_truck;
+  session.timber_truck ().place (
+    session.harvester ().point (displacement (Vec3 (0, 0, 8))),
+    session.harvester ().forward ());
+  hv.bunk_logs.push_back (CarriedTree {});
+  hv.ground_logs.push_back ({.centre = session.harvester ().position ()});
+  const auto lift = [&] (seconds_t dt) {
+    step_vehicle_equipment (session, fire, false, dt, wg, fx.trunks, sys);
+  };
+  lift (0.01f * u::s);
+  MOPPE_CHECK (truck.log_count == 1 && !hv.held_tree);
+  lift (0.1f * u::s);
+  MOPPE_CHECK (hv.bunk_logs.size () == 1 && truck.log_count == 1);
+  lift (0.8f * u::s);
+  MOPPE_CHECK (hv.bunk_logs.empty () && truck.log_count == 2);
+  lift (0.8f * u::s);
+  MOPPE_CHECK (hv.ground_logs.empty () && truck.log_count == 3);
+  lift (0.8f * u::s);
+  MOPPE_CHECK (truck.log_count == 3);
+  truck.log_count = TimberTruckEquip::max_logs;
+  hv.bunk_logs.push_back (CarriedTree {});
+  lift (0.8f * u::s);
+  MOPPE_CHECK (hv.bunk_logs.size () == 1 &&
+               truck.log_count == TimberTruckEquip::max_logs);
+
   // Exercise Propeller Plane spinning prop & skywriting smoke!
   session.set_mode (Doing::driving (Machine::plane));
   for (int i = 0; i < 15; ++i)

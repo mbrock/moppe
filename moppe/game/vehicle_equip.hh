@@ -110,7 +110,8 @@ namespace moppe::game {
     bool crane_active = false;
     radians_t crane_yaw = 0.0f * u::rad;
     radians_t boom_pitch = 0.0f * u::rad;
-    std::size_t log_count = 7;
+    std::size_t log_count = 0;
+    seconds_t crane_recovery {};
   };
 
   // One glowing red laser bolt fired from the LEGO X-Wing's wingtip cannons.

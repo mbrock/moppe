@@ -1102,8 +1102,10 @@ build, test, and change the code; read this when working on a feature.
   `mov::fire_truck_rig`): a white Volvo cab before a green compactor body
   lettered RENHÅLLNING, whose bin lifter tips a wheelie bin over the hopper
   while `E` is held, and a blue Scania with a cab guard, red-staked bunks,
-  a log load of pine, birch, and spruce, and a knuckle-boom crane that
-  swings while `E` is held. Both have amber beacons (`R`).
+  and a knuckle-boom crane. The timber truck starts empty. Back up to the
+  forest machine and hold `E` to take logs from its grapple and rack. The
+  crane also picks up dropped logs and fallen trees, up to ten logs total.
+  Both trucks have amber beacons (`R`).
   `MOPPE_DEMO=garbage_truck` and `MOPPE_DEMO=timber_truck` start at the
   wheel.
 - Play **Games** on a radar-house computer (`5` or `games` in the shell)

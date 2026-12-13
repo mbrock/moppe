@@ -288,6 +288,7 @@ namespace moppe::game {
     } else if (demo == "timber_truck") {
       session.set_mode (Doing::driving (Machine::timber_truck));
       logic.m_equip.timber_truck.lights_on = true;
+      logic.m_equip.timber_truck.log_count = 7;
       logic.m_cam_mode = CAM_CHASE;
     } else if (demo == "x_wing") {
       session.set_mode (Doing::driving (Machine::x_wing));

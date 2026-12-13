@@ -1251,8 +1251,8 @@ namespace moppe::game {
         const position_t timber_raw = ahead (*log_at, left, 13.0f * u::m);
         plan.timber_spot = terrain::at_elevation (
           moppe::plan (timber_raw), ground.ground (moppe::plan (timber_raw)));
-        plan.timber_forward = level_dir (position_value (*log_at) -
-                                         position_value (plan.timber_spot));
+        // Park with the rear crane facing the forest machine's rack.
+        plan.timber_forward = left;
         plan.has_timber_spot = true;
         remote_avoid.push_back ({ *log_at, 90.0f * u::m });
       }

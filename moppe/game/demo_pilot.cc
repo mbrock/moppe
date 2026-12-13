@@ -54,7 +54,9 @@ namespace moppe::game {
     static const bool has_remote =
       moppe::environment ("MOPPE_CONTROL_FILE") != nullptr;
     if (has_remote &&
-        session.logic ().m_doing == Doing::driving (Machine::nasa_shuttle))
+        (session.logic ().m_doing == Doing::driving (Machine::nasa_shuttle) ||
+         session.logic ().m_doing == Doing::driving (Machine::harvester) ||
+         session.logic ().m_doing == Doing::driving (Machine::timber_truck)))
       return input;
     static const bool demo_phone = [] {
       const char* name = moppe::environment ("MOPPE_DEMO");

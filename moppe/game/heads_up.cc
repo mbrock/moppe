@@ -460,9 +460,13 @@ namespace moppe::game {
     } else if (!state.prompt_keyed &&
                w.session.logic ().m_doing ==
                  Doing::driving (Machine::timber_truck)) {
-      m_prompts.keyed = "Hold for timber crane  (R: beacons)";
-      m_prompts.unkeyed = "Timber crane";
-      state.prompt_key = Button::use;
+      const auto logs = w.session.logic ().m_equip.timber_truck.log_count;
+      const bool full = logs == TimberTruckEquip::max_logs;
+      m_prompts.keyed = full ? "Truck full" : "Hold to load near forest machine";
+      m_prompts.keyed += "  " + std::to_string (logs) + "/" +
+                         std::to_string (TimberTruckEquip::max_logs);
+      m_prompts.unkeyed = full ? "Truck full" : "Load logs";
+      state.prompt_key = full ? std::nullopt : std::optional (Button::use);
       state.prompt_keyed = m_prompts.keyed.c_str ();
       state.prompt_unkeyed = m_prompts.unkeyed.c_str ();
     } else if (!state.prompt_keyed &&

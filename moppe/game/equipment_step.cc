@@ -9,6 +9,7 @@
 #include <moppe/game/sling.hh>
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/walker_render.hh>
+#include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <cmath>
@@ -525,7 +526,8 @@ namespace moppe::game {
     void step_timber_truck (GameSession& session,
                             const InputFrame& input,
                             seconds_t dt,
-                            seconds_t total_time) {
+                            seconds_t total_time,
+                            const WorldGround& ground) {
       GameLogicState& state = session.logic ();
       TimberTruckEquip& equip = state.m_equip.timber_truck;
       const bool driving =
@@ -541,27 +543,54 @@ namespace moppe::game {
       approach (equip.crane_yaw, target_yaw, crane_rate, dt);
       approach (equip.boom_pitch, target_pitch, crane_rate, dt);
 
-      // Scoop any nearby landed fallen tree straight onto the timmerbil deck!
-      if (equip.crane_active && equip.log_count < TimberTruckEquip::max_logs) {
-        const position_t rear = session.timber_truck ().point (
-          displacement (Vec3 (0.0f, 1.2f, -4.5f)));
-        for (FallenTree& ft : state.m_equip.harvester.fallen_trees) {
-          if (ft.picked_up || !ft.landed)
-            continue;
-          const position_t mid =
-            ft.root + quantity_cast<isq::position_vector> (
-                        along (ft.fall_dir, ft.length * 0.4f));
-          const displacement_t d =
-            quantity_cast<isq::displacement> (mid - rear);
-          if (d.magnitude () < 9.5f * u::m) {
-            ft.picked_up = true;
-            ++equip.log_count;
-            session.dust ().emit (mid,
-                                  velocity (Vec3 (0.0f, 2.2f, 0.0f)),
-                                  8,
-                                  DisplayColor (0.86f, 0.72f, 0.40f));
-            break;
-          }
+      equip.crane_recovery =
+        std::max (seconds_t::zero (), equip.crane_recovery - dt);
+      if (!equip.crane_active ||
+          equip.log_count >= TimberTruckEquip::max_logs ||
+          equip.crane_recovery > seconds_t::zero ())
+        return;
+
+      const position_t rear =
+        session.timber_truck ().point (displacement (Vec3 (0.0f, 1.2f, -4.5f)));
+      const auto load = [&] (position_t source) {
+        source = terrain::nearest_image (source, rear, ground.period ());
+        if (quantity_cast<isq::displacement> (source - rear).magnitude () >
+            10.5f * u::m)
+          return false;
+        ++equip.log_count;
+        equip.crane_recovery = 0.8f * u::s;
+        session.dust ().emit (source,
+                              velocity (Vec3 (0.0f, 2.2f, 0.0f)),
+                              8,
+                              DisplayColor (0.86f, 0.72f, 0.40f));
+        return true;
+      };
+      // Take processed timber before reaching for whole fallen trees.
+      HarvesterEquip& hv = state.m_equip.harvester;
+      if (hv.held_tree && load (harvester_head_position (
+                            poses (session.fleet ()).harvester, hv))) {
+        hv.held_tree.reset ();
+        return;
+      }
+      if (!hv.bunk_logs.empty () &&
+          load (session.harvester ().point (
+            displacement (Vec3 (0, 1.85f, -1.48f))))) {
+        hv.bunk_logs.pop_back ();
+        return;
+      }
+      for (auto it = hv.ground_logs.begin (); it != hv.ground_logs.end ();
+           ++it) {
+        if (load (it->centre)) {
+          hv.ground_logs.erase (it);
+          return;
+        }
+      }
+      for (FallenTree& ft : hv.fallen_trees) {
+        if (ft.landed && !ft.picked_up &&
+            load (ft.root + quantity_cast<isq::position_vector> (
+                              along (ft.fall_dir, ft.length * 0.4f)))) {
+          ft.picked_up = true;
+          return;
         }
       }
     }
@@ -1119,7 +1148,7 @@ namespace moppe::game {
                     result.felled_trees);
     step_rally_car (session, input, dt, demo_mode);
     step_garbage_truck (session, input, dt);
-    step_timber_truck (session, input, dt, total_time);
+    step_timber_truck (session, input, dt, total_time, ground);
     step_x_wing (session, input, dt);
     step_plane (session, input, dt);
     step_monster_truck (session, input, dt);

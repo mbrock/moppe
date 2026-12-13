@@ -1058,7 +1058,7 @@ namespace moppe::game {
       report_parked (lot,
                      "timber truck",
                      lot.base->timber_spot,
-                     "loaded at the forest logging landing");
+                     "at the forest logging landing");
       return;
     }
     const auto [heading, side] = bike_frame (lot);
@@ -1069,7 +1069,7 @@ namespace moppe::game {
     const position_t at = open_ground_clear_of_base (
       lot, seed, 4.2f * u::m, 0.9f * u::m, 85.0f * u::m);
     lot.session.timber_truck ().place (at, facing);
-    report_parked (lot, "timber truck", at, "loaded at the forest edge");
+    report_parked (lot, "timber truck", at, "at the forest edge");
   }
 
   void Parking::park_x_wing (const ParkingLot& lot) const {
