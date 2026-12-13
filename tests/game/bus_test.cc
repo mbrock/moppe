@@ -18,7 +18,7 @@ using namespace moppe::game;
 
 MOPPE_TEST (train_boarding_requires_a_stopped_train_at_your_platform) {
   Railway line;
-  const InputFrame mount {.toggle_mount = true};
+  const InputFrame mount { .toggle_mount = true };
   line.step (4.9f * u::s, mount);
   MOPPE_CHECK (!line.riding ());
   line.step (0.2f * u::s, mount);

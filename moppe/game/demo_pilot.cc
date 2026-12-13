@@ -20,7 +20,7 @@ namespace moppe::game {
     static const bool demo = [] {
       const char* name = moppe::environment ("MOPPE_DEMO");
       return name && std::string_view (name) != "train";
-    } ();
+    }();
     return demo;
   }
 

@@ -462,7 +462,8 @@ namespace moppe::game {
                  Doing::driving (Machine::timber_truck)) {
       const auto logs = w.session.logic ().m_equip.timber_truck.log_count;
       const bool full = logs == TimberTruckEquip::max_logs;
-      m_prompts.keyed = full ? "Truck full" : "Hold to load near forest machine";
+      m_prompts.keyed =
+        full ? "Truck full" : "Hold to load near forest machine";
       m_prompts.keyed += "  " + std::to_string (logs) + "/" +
                          std::to_string (TimberTruckEquip::max_logs);
       m_prompts.unkeyed = full ? "Truck full" : "Load logs";

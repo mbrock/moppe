@@ -30,11 +30,11 @@
 #include <moppe/game/heli_bucket.hh>
 #include <moppe/game/input_frame_adapter.hh>
 #include <moppe/game/lunar_realm.hh>
-#include <moppe/game/railway.hh>
 #include <moppe/game/moppe_game.hh>
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/phone.hh>
 #include <moppe/game/programming_terminal.hh>
+#include <moppe/game/railway.hh>
 #include <moppe/game/rally_car_render.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/scan.hh>

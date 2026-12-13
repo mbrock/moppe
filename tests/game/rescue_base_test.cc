@@ -662,7 +662,7 @@ MOPPE_TEST (new_machines_park_and_operate_equipment_cleanly) {
     session.harvester ().point (displacement (Vec3 (0, 0, 8))),
     session.harvester ().forward ());
   hv.bunk_logs.push_back (CarriedTree {});
-  hv.ground_logs.push_back ({.centre = session.harvester ().position ()});
+  hv.ground_logs.push_back ({ .centre = session.harvester ().position () });
   const auto lift = [&] (seconds_t dt) {
     step_vehicle_equipment (session, fire, false, dt, wg, fx.trunks, sys);
   };

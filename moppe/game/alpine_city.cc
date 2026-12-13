@@ -43,13 +43,13 @@ namespace moppe::game {
         auto face = [&] (const displacement_t& a,
                          const displacement_t& b,
                          const displacement_t& c) {
-          const auto n = normalized (cross (displacement_value (b - a),
-                                            displacement_value (c - a)));
+          const auto n = normalized (
+            cross (displacement_value (b - a), displacement_value (c - a)));
           const meters_t h = (y_of (a) + y_of (b) + y_of (c)) / 3;
           // Snow reaches farther down the shoulders than the cliff faces.
           const meters_t snow = (370.f - 145.f * n[1]) * u::m;
           dl.normal (n);
-          dl.color (h > snow            ? DisplayColor (.93f, .96f, 1.f)
+          dl.color (h > snow           ? DisplayColor (.93f, .96f, 1.f)
                     : h > 155.f * u::m ? DisplayColor (.39f, .42f, .49f)
                     : h > 55.f * u::m  ? DisplayColor (.20f, .32f, .29f)
                                        : DisplayColor (.39f, .52f, .32f));
@@ -72,8 +72,13 @@ namespace moppe::game {
         dl.end ();
       }
 
-      void rectangle (render::DrawList& dl, meters_t x, meters_t z,
-                      meters_t w, meters_t d, meters_t y, DisplayColor color) {
+      void rectangle (render::DrawList& dl,
+                      meters_t x,
+                      meters_t z,
+                      meters_t w,
+                      meters_t d,
+                      meters_t y,
+                      DisplayColor color) {
         dl.begin (render::Prim::Quads);
         dl.color (color);
         dl.normal (world_up);
@@ -86,8 +91,12 @@ namespace moppe::game {
 
       // A recessed-looking ribbon per storey group instead of individual
       // panes. Alternate long office strips with vertical curtain walls.
-      void block (render::DrawList& dl, meters_t w, meters_t d, int floors,
-                  DisplayColor wall, bool vertical) {
+      void block (render::DrawList& dl,
+                  meters_t w,
+                  meters_t d,
+                  int floors,
+                  DisplayColor wall,
+                  bool vertical) {
         const meters_t h = floors * 4.f * u::m;
         emit_box (dl, -w, m0, -d, w, h, d, wall);
         dl.push ();
@@ -117,7 +126,10 @@ namespace moppe::game {
       }
 
       void needle (render::DrawList& dl) {
-        auto tier = [&] (meters_t y, meters_t top, meters_t r, meters_t end,
+        auto tier = [&] (meters_t y,
+                         meters_t top,
+                         meters_t r,
+                         meters_t end,
                          DisplayColor color) {
           emit_cyl_y (dl, m0, m0, y, top, r, end, 24, color);
         };
@@ -135,10 +147,12 @@ namespace moppe::game {
     using namespace alpine;
     mountains (dl);
     constexpr DisplayColor asphalt (.24f, .26f, .29f);
-    constexpr DisplayColor walls[] = {
-      limestone, { .56f, .69f, .72f }, { .73f, .50f, .39f },
-      { .83f, .69f, .49f }, { .43f, .54f, .61f }, { .74f, .76f, .76f }
-    };
+    constexpr DisplayColor walls[] = { limestone,
+                                       { .56f, .69f, .72f },
+                                       { .73f, .50f, .39f },
+                                       { .83f, .69f, .49f },
+                                       { .43f, .54f, .61f },
+                                       { .74f, .76f, .76f } };
     constexpr meters_t pitch = 32.f * u::m;
     std::minstd_rand rng (937);
     for (int i = -16; i <= 16; ++i) {
@@ -150,15 +164,20 @@ namespace moppe::game {
           continue;
         // Each lot owns the street on its south and east edges.
         if (radius < 270.f * u::m || i % 3 == 0)
-          rectangle (dl, x + pitch / 2, z, 4.f * u::m, pitch / 2,
-                     .07f * u::m, asphalt);
+          rectangle (
+            dl, x + pitch / 2, z, 4.f * u::m, pitch / 2, .07f * u::m, asphalt);
         if (radius < 270.f * u::m || j % 3 == 0)
-          rectangle (dl, x, z + pitch / 2, pitch / 2, 4.f * u::m,
-                     .08f * u::m, asphalt);
+          rectangle (
+            dl, x, z + pitch / 2, pitch / 2, 4.f * u::m, .08f * u::m, asphalt);
         const bool outer = radius > 250.f * u::m;
         if (outer && (radius < 350.f * u::m || rng () % 3 != 0))
           continue;
-        rectangle (dl, x, z, 12.f * u::m, 12.f * u::m, .16f * u::m,
+        rectangle (dl,
+                   x,
+                   z,
+                   12.f * u::m,
+                   12.f * u::m,
+                   .16f * u::m,
                    DisplayColor (.59f, .59f, .56f));
         dl.push ();
         dl.translate (displacement (x, m0, z));
@@ -166,24 +185,40 @@ namespace moppe::game {
           needle (dl);
         } else if (i == -2 && (j == 2 || j == 3)) {
           block (dl, 11.f * u::m, 10.f * u::m, 36, limestone, true);
-          emit_box (dl, -8.f * u::m, 144.f * u::m, -7.f * u::m,
-                    8.f * u::m, 154.f * u::m, 7.f * u::m, copper);
+          emit_box (dl,
+                    -8.f * u::m,
+                    144.f * u::m,
+                    -7.f * u::m,
+                    8.f * u::m,
+                    154.f * u::m,
+                    7.f * u::m,
+                    copper);
           if (j == 2)
-            emit_box (dl, -5.f * u::m, 117.f * u::m, 10.f * u::m,
-                      5.f * u::m, 125.f * u::m, 22.f * u::m, glass);
+            emit_box (dl,
+                      -5.f * u::m,
+                      117.f * u::m,
+                      10.f * u::m,
+                      5.f * u::m,
+                      125.f * u::m,
+                      22.f * u::m,
+                      glass);
         } else {
           const int range = radius < 125.f * u::m ? 25 : 10;
           const int floors = outer ? 2 + rng () % 3 : 4 + rng () % range;
           const meters_t w = (7 + rng () % 5) * u::m;
           const meters_t d = (7 + rng () % 5) * u::m;
-          block (dl, w, d, floors, walls[rng () % std::size (walls)],
+          block (dl,
+                 w,
+                 d,
+                 floors,
+                 walls[rng () % std::size (walls)],
                  floors > 12 && floors % 2 == 0);
           const meters_t h = floors * 4.f * u::m;
           if (outer)
             rectangle (dl, m0, m0, w, d, h + .08f * u::m, copper);
           else if (floors % 3 != 0)
-            emit_box (dl, -w / 2, h, -d / 2, w / 2, h + 3.f * u::m,
-                      d / 2, asphalt);
+            emit_box (
+              dl, -w / 2, h, -d / 2, w / 2, h + 3.f * u::m, d / 2, asphalt);
         }
         dl.pop ();
       }

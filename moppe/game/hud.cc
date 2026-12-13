@@ -2813,8 +2813,13 @@ namespace moppe {
       const points_t x = 0.5f * (width - choose - take - close - 2.0f * space);
       const points_t baseline = top + (rows + 2.0f) * line;
       const std::string station = "Train to Alpine City";
-      draw_keyed (text, 0.5f * (width - keyed_width ("T", station, words)),
-                  baseline - line, "T", station, words, clear);
+      draw_keyed (text,
+                  0.5f * (width - keyed_width ("T", station, words)),
+                  baseline - line,
+                  "T",
+                  station,
+                  words,
+                  clear);
       draw_keyed (text, x, baseline, "W/S", "Choose", words, clear);
       draw_keyed (
         text, x + choose + space, baseline, "Space", "Take it", words, clear);
