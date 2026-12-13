@@ -30,6 +30,7 @@
 #include <moppe/game/heli_bucket.hh>
 #include <moppe/game/input_frame_adapter.hh>
 #include <moppe/game/lunar_realm.hh>
+#include <moppe/game/railway.hh>
 #include <moppe/game/moppe_game.hh>
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/phone.hh>
@@ -382,6 +383,7 @@ namespace moppe {
       BlobShadow m_blob;
       mov::TrunkField m_trunk_field;
       LunarRealm m_lunar_realm;
+      std::optional<Railway> m_railway;
       WildfireSystem m_wildfire;
       WaterCannon m_water_cannon;
       FireHose m_fire_hose;

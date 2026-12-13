@@ -367,6 +367,10 @@ namespace moppe {
         return;
 
       InputFrame input = m_live_input.take_frame (dt);
+      if (m_railway) {
+        m_teleport_cut |= m_railway->step (dt, input);
+        return;
+      }
 
       // The companion's pose clock counts only time the world was stepped
       // by, at the step it was stepped by.
@@ -828,6 +832,16 @@ namespace moppe {
         return;
       }
 
+      if (m_railway) {
+        if (down && (k == Key::Escape || k == Key::Cheat)) {
+          m_railway.reset ();
+          m_live_input.clear ();
+          m_teleport_cut = true;
+        } else
+          m_live_input.key (k, down);
+        return;
+      }
+
       // While the Programming House computer terminal is open, route keys to
       // it (radar scope, world control, interactive shell, or Snake!).
       if (m_terminal.open ()) {
@@ -1054,6 +1068,15 @@ namespace moppe {
           m_live_input.key (k, down);
           return;
         }
+        if (k == Key::T) {
+          m_heads_up.cheat_open = false;
+          m_live_input.clear ();
+          if (logic ().m_on_moon)
+            return_to_earth ();
+          m_railway.emplace ();
+          m_teleport_cut = true;
+          return;
+        }
         const int choice = static_cast<int> (m_heads_up.cheat_choice);
         const auto choose = [&] (int step) {
           m_heads_up.cheat_choice = static_cast<Machine> (
@@ -1171,7 +1194,11 @@ namespace moppe {
           (m_rescue_cutscene.active () || m_wildfire.active_count () > 0 ||
            m_manual_fire_alarm),
       };
-      if (m_rescue_cutscene.active ()) {
+      if (m_railway) {
+        input.selected_camera = m_railway->camera ();
+        input.capture_field_of_view = input.selected_camera.field_of_view;
+        input.water = {};
+      } else if (m_rescue_cutscene.active ()) {
         if (const std::optional<FrameCameraReading> c =
               m_rescue_cutscene.camera (session (), world_ground ())) {
           input.selected_camera = *c;
@@ -1309,6 +1336,7 @@ namespace moppe {
       m_wakes.clear ();
       m_wildfire.clear ();
       m_lunar_realm.clear_gpu ();
+      m_railway.reset ();
       if (logic ().m_on_moon)
         return_to_earth ();
       m_water_cannon.clear ();

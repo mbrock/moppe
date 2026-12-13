@@ -996,7 +996,7 @@ namespace moppe {
                            opacity_t alpha,
                            points_t width,
                            points_t height) const {
-      if (!m_font || !m_shape || alpha <= unseen)
+      if (m_hidden || !m_font || !m_shape || alpha <= unseen)
         return;
       const TextStyle words = prompt_words (alpha);
       draw_keyed (text,
@@ -2759,9 +2759,9 @@ namespace moppe {
       if (!m_font || !m_shape)
         return;
 
-      constexpr points_t line = 26.0f * u::pt;
-      const points_t top =
-        0.5f * (height - static_cast<float> (machine_count) * line);
+      constexpr int rows = (machine_count + 1) / 2;
+      const points_t line = std::min (26.0f * u::pt, height / (rows + 5.0f));
+      const points_t top = 0.5f * (height - rows * line);
       TextStyle title = prompt_words (opaque);
       title.size = 26.0f;
       draw_shaded (text,
@@ -2785,8 +2785,9 @@ namespace moppe {
         words.size = on ? 19.0f : 17.0f;
         // Each machine's silhouette, as its waymark shows it, in a column
         // before its name.
-        const points_t baseline = top + (static_cast<float> (i) + 1.0f) * line;
-        const points_t icon_x = 0.5f * width - 62.0f * u::pt;
+        const points_t baseline = top + (i % rows + 1.0f) * line;
+        const points_t icon_x =
+          0.5f * width + (i < rows ? -180.0f : 15.0f) * u::pt;
         const points_t icon_y = baseline - 6.0f * u::pt;
         const auto& shape = m_shape->vehicles[i];
         place_shape (text,
@@ -2810,8 +2811,10 @@ namespace moppe {
       const points_t take = keyed_width ("Space", "Take it", words);
       const points_t close = keyed_width ("Esc", "Close", words);
       const points_t x = 0.5f * (width - choose - take - close - 2.0f * space);
-      const points_t baseline =
-        top + (static_cast<float> (machine_count) + 2.5f) * line;
+      const points_t baseline = top + (rows + 2.0f) * line;
+      const std::string station = "Train to Alpine City";
+      draw_keyed (text, 0.5f * (width - keyed_width ("T", station, words)),
+                  baseline - line, "T", station, words, clear);
       draw_keyed (text, x, baseline, "W/S", "Choose", words, clear);
       draw_keyed (
         text, x + choose + space, baseline, "Space", "Take it", words, clear);

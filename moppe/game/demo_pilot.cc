@@ -17,7 +17,10 @@ namespace moppe::game {
   }
 
   bool DemoPilot::active () {
-    static const bool demo = moppe::environment ("MOPPE_DEMO") != 0;
+    static const bool demo = [] {
+      const char* name = moppe::environment ("MOPPE_DEMO");
+      return name && std::string_view (name) != "train";
+    } ();
     return demo;
   }
 

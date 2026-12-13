@@ -4,6 +4,7 @@
 #include <moppe/game/companion.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/places.hh>
+#include <moppe/game/railway.hh>
 #include <moppe/map/surface.hh>
 
 #include <tests/test.hh>
@@ -14,6 +15,23 @@
 
 using namespace moppe;
 using namespace moppe::game;
+
+MOPPE_TEST (train_boarding_requires_a_stopped_train_at_your_platform) {
+  Railway line;
+  const InputFrame mount {.toggle_mount = true};
+  line.step (4.9f * u::s, mount);
+  MOPPE_CHECK (!line.riding ());
+  line.step (0.2f * u::s, mount);
+  MOPPE_CHECK (line.riding ());
+  line.step (7.0f * u::s, mount);
+  MOPPE_CHECK (line.riding ());
+  line.step (24.0f * u::s, mount);
+  MOPPE_CHECK (!line.riding () && line.at_platform ());
+  line.step (31.0f * u::s, mount);
+  MOPPE_CHECK (!line.riding () && !line.at_platform ());
+  line.step (93.0f * u::s, mount);
+  MOPPE_CHECK (line.riding ());
+}
 
 namespace {
   // A kilometre square world, level at 10 m and dry, with the loop running

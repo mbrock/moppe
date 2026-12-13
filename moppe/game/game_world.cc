@@ -648,6 +648,8 @@ namespace moppe {
         demo_name ? std::string_view (demo_name) : std::string_view {});
       game::stage_rescue (session (), world_ground ());
       m_walk.stage (script_stage ());
+      if (demo_name && std::string_view (demo_name) == "train")
+        m_railway.emplace ();
       if (demo_name && (std::string_view (demo_name) == "moon" ||
                         std::string_view (demo_name) == "moon_walk" ||
                         std::string_view (demo_name) == "moon_pogo" ||
