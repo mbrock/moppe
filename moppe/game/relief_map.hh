@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
 namespace moppe::game {
@@ -90,6 +91,8 @@ namespace moppe::game {
 
   // Paints the sheet `size` pixels square. The world is periodic, so the
   // picture tiles, and a view of it may be scrolled across its edge.
+  // An optional disk slot can reuse the interactive map's base pixels.
+  // Sheets with baked vectors and all regional sheets bypass it.
   [[nodiscard]] ReliefMap
   paint_relief_map (const map::SurfaceGeometry& surface,
                     const map::SurfaceReadings& readings,
@@ -100,7 +103,8 @@ namespace moppe::game {
                     terrain::SurfaceElevation sea_level,
                     int size,
                     const MapStructures* structures = nullptr,
-                    ReliefMapOptions options = {});
+                    ReliefMapOptions options = {},
+                    const std::string& cache_file = {});
 
   // Paints a crisp local square sheet covering `[center - span/2, center +
   // span/2]` at `size` pixels square, sampling refined fine terrain when

@@ -1429,8 +1429,10 @@ namespace moppe::game {
 #ifdef __EMSCRIPTEN__
     // A browser's page has less to spare for one picture.
     const int limit = 2048;
+    const std::string cache_file;
 #else
     const int limit = 4096;
+    const auto cache_file = platform::cache_path ("relief.bin");
 #endif
     const int size = std::min (limit, 2 * world.recipe ().resolution ());
     m_map_structures = collect_map_structures (places, base);
@@ -1460,7 +1462,8 @@ namespace moppe::game {
                terrain::surface_elevation_point (world.params ().water_level),
                size,
                &m_map_structures,
-               base_opts));
+               base_opts,
+               cache_file));
   }
 
   std::vector<MapSheet::Mark>

@@ -10,9 +10,12 @@
 #include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 
 using namespace moppe;
 
@@ -79,6 +82,68 @@ MOPPE_TEST (relief_map_marks_tops_above_the_sea_inside_the_world) {
 // The picture is the same however many threads paint it.
 MOPPE_TEST (relief_map_paints_the_same_sheet_twice) {
   MOPPE_CHECK (small_sheet (64).rgba == small_sheet (64).rgba);
+}
+
+MOPPE_TEST (base_relief_reuses_only_complete_pixels_of_the_same_fields) {
+  namespace fs = std::filesystem;
+  const auto file = fs::temp_directory_path () / "moppe-relief-test.bin";
+  fs::remove (file);
+  const terrain::TerrainDomain domain (16, 16, 10.0f * u::m, 10.0f * u::m);
+  map::SurfaceGeometry surface (domain);
+  map::SurfaceReadings readings (domain);
+  terrain::WaterSheets water (domain);
+  const terrain::TrailNetwork trails { .domain = domain,
+                                       .use = terrain::TrailUseMap (domain) };
+  auto& heights = spatial::get<terrain::surface_elevation> (surface);
+  const auto land = terrain::surface_elevation_point (80.0f * u::m);
+  std::ranges::fill (heights, land);
+  std::ranges::fill (spatial::get<terrain::surface_elevation> (water), land);
+  const auto paint = [&] (bool cached, bool vectors = false) {
+    return game::paint_relief_map (
+      surface,
+      readings,
+      water,
+      terrain::RiverNetwork {},
+      trails,
+      terrain::RoadNetwork {},
+      terrain::surface_elevation_point (50.0f * u::m),
+      64,
+      nullptr,
+      { .include_vectors = vectors, .include_grid = false },
+      cached ? file.string () : std::string {});
+  };
+  const auto first = paint (true);
+  const auto size = fs::file_size (file);
+  MOPPE_CHECK (size > first.rgba.size ());
+  fs::last_write_time (file,
+                       fs::last_write_time (file) - std::chrono::hours (1));
+  const auto written = fs::last_write_time (file);
+  const auto again = paint (true);
+  MOPPE_CHECK (again.rgba == first.rgba);
+  MOPPE_CHECK (again.highest_above_sea == first.highest_above_sea);
+  MOPPE_CHECK (again.contour_interval == first.contour_interval);
+  MOPPE_CHECK (fs::last_write_time (file) == written);
+
+  heights[120] = terrain::surface_elevation_point (660.0f * u::m);
+  const auto hill = paint (false);
+  MOPPE_CHECK (first.rgba != hill.rgba);
+  MOPPE_CHECK (paint (true, true).rgba == paint (false, true).rgba);
+  MOPPE_CHECK (fs::last_write_time (file) == written);
+  MOPPE_CHECK (paint (true).rgba == hill.rgba);
+  MOPPE_CHECK (paint (true).summits.size () == hill.summits.size ());
+  {
+    std::fstream corrupt (file,
+                          std::ios::in | std::ios::out | std::ios::binary);
+    corrupt.seekg (size / 2);
+    const int pixel = corrupt.get ();
+    corrupt.seekp (size / 2);
+    corrupt.put (static_cast<char> (pixel ^ 1));
+  }
+  MOPPE_CHECK (paint (true).rgba == hill.rgba);
+  fs::resize_file (file, size / 2);
+  MOPPE_CHECK (paint (true).rgba == hill.rgba);
+  MOPPE_CHECK (fs::file_size (file) == size);
+  fs::remove (file);
 }
 
 MOPPE_TEST (relief_map_scales_stream_ink_threshold_on_macro_sheets) {

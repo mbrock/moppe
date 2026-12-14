@@ -2,15 +2,20 @@
 
 #include <moppe/color.hh>
 #include <moppe/parallel.hh>
+#include <moppe/profile.hh>
 #include <moppe/spatial/large_allocator.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <span>
+#include <string_view>
 
 namespace moppe::game {
   namespace {
@@ -705,6 +710,63 @@ namespace moppe::game {
       return kept;
     }
 
+    // A single replaceable entry, at most 64 MiB of pixels. The cache
+    // lives on this machine only. A change to the library's byte hash
+    // simply costs one repaint. Never use a file value as a length.
+    struct ReliefPixels {
+      std::string path;
+      std::vector<std::uint64_t> key;
+
+      template <class Range>
+      static std::uint64_t digest (const Range& data) {
+        if (data.empty ())
+          return 0;
+        return std::hash<std::string_view> {}({
+          reinterpret_cast<const char*> (data.data ()),
+          data.size () * sizeof (data[0]),
+        });
+      }
+
+      bool load (ReliefMap& sheet) const {
+        MOPPE_PROFILE_ZONE ("startup.read_relief");
+        std::ifstream in (path, std::ios::binary);
+        std::vector<std::uint64_t> header (key.size ());
+        auto& pixels = sheet.rgba;
+        std::uint64_t checksum;
+        return in.read (reinterpret_cast<char*> (header.data ()),
+                        header.size () * sizeof (header[0])) &&
+               header == key &&
+               in.read (reinterpret_cast<char*> (pixels.data ()),
+                        pixels.size ()) &&
+               in.read (reinterpret_cast<char*> (&checksum),
+                        sizeof (checksum)) &&
+               in.peek () == std::char_traits<char>::eof () &&
+               checksum == digest (pixels);
+      }
+
+      void save (const ReliefMap& sheet) const {
+        MOPPE_PROFILE_ZONE ("startup.save_relief");
+        const auto temporary = path + ".tmp";
+        std::ofstream out (temporary, std::ios::binary);
+        if (!out)
+          return;
+        const auto& pixels = sheet.rgba;
+        const auto checksum = digest (pixels);
+        out.write (reinterpret_cast<const char*> (key.data ()),
+                   key.size () * sizeof (key[0]));
+        out.write (reinterpret_cast<const char*> (pixels.data ()),
+                   pixels.size ());
+        out.write (reinterpret_cast<const char*> (&checksum),
+                   sizeof (checksum));
+        out.close ();
+        std::error_code error;
+        if (out)
+          std::filesystem::rename (temporary, path, error);
+        if (!out || error)
+          std::filesystem::remove (temporary, error);
+      }
+    };
+
     struct SheetSpec {
       plan_position_t center = plan_position (0.0f, 0.0f);
       meters_t span_x = 0.0f * u::m;
@@ -719,6 +781,7 @@ namespace moppe::game {
       const terrain::WaterView* water_view = nullptr;
       const MapStructures* structures = nullptr;
       ReliefMapOptions options {};
+      std::string cache_file;
     };
 
     ReliefMap paint_sheet_impl (const map::SurfaceGeometry& surface,
@@ -739,44 +802,50 @@ namespace moppe::game {
       const plan_extent_t period = plan_extent (period_x, period_z);
       const int size = spec.size;
 
-      const Lattice ground =
-        column_lattice<terrain::surface_elevation> (&surface, width, height);
-      const Lattice snow_support_col =
-        column_lattice<map::snow_support> (&surface, width, height);
-      const Lattice level = column_lattice<terrain::surface_elevation> (
-        water_sheets, width, height);
-      const Lattice forest =
-        column_lattice<map::forest_cover> (readings, width, height);
-      const Lattice spruce_col =
-        column_lattice<map::spruce_abundance> (readings, width, height);
-      const Lattice pine_col =
-        column_lattice<map::pine_abundance> (readings, width, height);
-      const Lattice birch_col =
-        column_lattice<map::birch_abundance> (readings, width, height);
-      const Lattice fell_birch_col =
-        column_lattice<map::mountain_birch_abundance> (readings, width, height);
-      const Lattice sphagnum_col =
-        column_lattice<map::sphagnum_abundance> (readings, width, height);
-      const Lattice sedge_col =
-        column_lattice<map::sedge_abundance> (readings, width, height);
-      const Lattice heather_col =
-        column_lattice<map::heather_abundance> (readings, width, height);
-      const Lattice dwarf_birch_col =
-        column_lattice<map::dwarf_birch_abundance> (readings, width, height);
-      const Lattice lichen_col =
-        column_lattice<map::lichen_abundance> (readings, width, height);
-      const Lattice limestone_col =
-        column_lattice<map::limestone_cover> (readings, width, height);
-      const Lattice bedrock_col =
-        column_lattice<map::bedrock_exposure> (readings, width, height);
-      const Lattice erosion_col =
-        column_lattice<map::erosion_exposure> (readings, width, height);
-      const Lattice grazing_col =
-        column_lattice<map::grazing_pressure> (readings, width, height);
-      const Lattice wetness_col =
-        column_lattice<terrain::soil_wetness> (readings, width, height);
-      const Lattice burn_col =
-        column_lattice<map::burn_recency> (readings, width, height);
+      // Keep every input to the raster in the same list used for
+      // invalidation. In particular grading can change the heights
+      // without changing the original world recipe.
+      const std::array columns {
+        column_lattice<terrain::surface_elevation> (&surface, width, height),
+        column_lattice<map::snow_support> (&surface, width, height),
+        column_lattice<terrain::surface_elevation> (
+          water_sheets, width, height),
+        column_lattice<map::forest_cover> (readings, width, height),
+        column_lattice<map::spruce_abundance> (readings, width, height),
+        column_lattice<map::pine_abundance> (readings, width, height),
+        column_lattice<map::birch_abundance> (readings, width, height),
+        column_lattice<map::mountain_birch_abundance> (readings, width, height),
+        column_lattice<map::sphagnum_abundance> (readings, width, height),
+        column_lattice<map::sedge_abundance> (readings, width, height),
+        column_lattice<map::heather_abundance> (readings, width, height),
+        column_lattice<map::dwarf_birch_abundance> (readings, width, height),
+        column_lattice<map::lichen_abundance> (readings, width, height),
+        column_lattice<map::limestone_cover> (readings, width, height),
+        column_lattice<map::bedrock_exposure> (readings, width, height),
+        column_lattice<map::erosion_exposure> (readings, width, height),
+        column_lattice<map::grazing_pressure> (readings, width, height),
+        column_lattice<terrain::soil_wetness> (readings, width, height),
+        column_lattice<map::burn_recency> (readings, width, height),
+      };
+      const auto& [ground,
+                   snow_support_col,
+                   level,
+                   forest,
+                   spruce_col,
+                   pine_col,
+                   birch_col,
+                   fell_birch_col,
+                   sphagnum_col,
+                   sedge_col,
+                   heather_col,
+                   dwarf_birch_col,
+                   lichen_col,
+                   limestone_col,
+                   bedrock_col,
+                   erosion_col,
+                   grazing_col,
+                   wetness_col,
+                   burn_col] = columns;
       const bool has_ecology = readings != nullptr && spruce_col.present ();
 
       ReliefMap sheet;
@@ -1156,6 +1225,35 @@ namespace moppe::game {
         : relief > 450.0f * u::m  ? ElevationChange (20.0f * u::m)
                                   : ElevationChange (10.0f * u::m);
       sheet.contour_interval = interval;
+
+      ReliefPixels cache;
+      if (!spec.cache_file.empty () && !spec.regional &&
+          !spec.options.include_vectors && spec.options.include_contours &&
+          !spec.options.include_grid) {
+        MOPPE_PROFILE_ZONE ("startup.lookup_relief");
+        cache.path = spec.cache_file;
+        // Bump when changing the base map's shading or sampling.
+        constexpr std::uint64_t version = 1;
+        cache.key = {
+          version,
+          static_cast<std::uint64_t> (size),
+          width,
+          height,
+          std::bit_cast<std::uint32_t> (meters_value (period_x)),
+          std::bit_cast<std::uint32_t> (meters_value (period_z)),
+          std::bit_cast<std::uint32_t> (
+            terrain::surface_elevation_value (sea_level)),
+        };
+        const auto first = cache.key.size ();
+        cache.key.resize (first + columns.size ());
+        parallel_for (columns.size (), 1, [&] (std::size_t lo, std::size_t hi) {
+          for (std::size_t i = lo; i < hi; ++i)
+            cache.key[first + i] = ReliefPixels::digest (columns[i].values);
+        });
+        if (cache.load (sheet))
+          return sheet;
+      }
+
       const ElevationChange index_interval = 5.0f * interval;
 
       const meters_t max_span = std::max (span_x, span_z);
@@ -2049,6 +2147,8 @@ namespace moppe::game {
             }
           }
         });
+      if (!cache.path.empty ())
+        cache.save (sheet);
       return sheet;
     }
   }
@@ -2062,12 +2162,14 @@ namespace moppe::game {
                               SurfaceElevation sea_level,
                               int size,
                               const MapStructures* structures,
-                              ReliefMapOptions options) {
+                              ReliefMapOptions options,
+                              const std::string& cache_file) {
     SheetSpec spec;
     spec.size = size;
     spec.regional = false;
     spec.structures = structures;
     spec.options = options;
+    spec.cache_file = cache_file;
     return paint_sheet_impl (
       surface, &readings, &water, rivers, trails, roads, sea_level, spec);
   }
