@@ -8,10 +8,15 @@
 
 namespace moppe::game::ferry_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh glass { "ferry", 0u, 276u, 0u, 236u, false };
-  inline constexpr model_mesh::Mesh hull { "ferry", 276u, 38124u, 236u, 38480u, false };
-  inline constexpr model_mesh::Mesh mast { "ferry", 38400u, 24u, 38716u, 44u, false };
-  inline constexpr model_mesh::Mesh masthead { "ferry", 38424u, 136u, 38760u, 220u, false };
+  inline constexpr model_mesh::Mesh glass {
+    "ferry", 0u, 276u, 0u, 236u, false
+  };
+  inline constexpr model_mesh::Mesh hull { "ferry", 276u,   38124u,
+                                           236u,    38480u, false };
+  inline constexpr model_mesh::Mesh mast { "ferry", 38400u, 24u,
+                                           38716u,  44u,    false };
+  inline constexpr model_mesh::Mesh masthead { "ferry", 38424u, 136u,
+                                               38760u,  220u,   false };
 
   // Points in model space.
   inline const Vec3 gate_aft (0.0f, 1.2462f, -4.6f);
