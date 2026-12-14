@@ -4,14 +4,19 @@
 #include <moppe/profile.hh>
 
 #include <array>
+#include <bit>
 #include <cmath>
+#include <fstream>
 #include <map>
 #include <memory>
+#include <span>
 
 #include <box3d/collision.h>
 
 namespace moppe::render {
-  void DrawList::bake_ambient_occlusion (meters_t reach) {
+  void DrawList::bake_ambient_occlusion (meters_t reach,
+                                         const std::string& slot,
+                                         bool parallel) {
     MOPPE_PROFILE_ZONE ("startup.bake_structure_occlusion");
     if (!std::isfinite (meters_value (reach)) || reach <= 0.0f * u::m)
       return;
@@ -19,6 +24,40 @@ namespace moppe::render {
       return state.depth_write && !state.glass && !state.blend &&
              !state.additive;
     };
+    // A fixed slot per structure bounds disk use across seeds. Hash only
+    // inputs to this bake, never pointers or padding. Version the seed
+    // whenever the sampling scheme changes. A partial write is a miss.
+    std::uint64_t key = 0xcbf29ce484222325ULL ^ 1;
+    const auto mix = [&] (std::uint32_t lane) {
+      key = (key ^ lane) * 0x100000001b3ULL;
+    };
+    if (!slot.empty ()) {
+      mix (std::bit_cast<std::uint32_t> (meters_value (reach)));
+      mix (static_cast<std::uint32_t> (m_vertices.size ()));
+      for (const auto& run : m_runs) {
+        if (!opaque (run.state))
+          continue;
+        mix (run.first);
+        mix (run.count);
+        for (const Vertex& v :
+             std::span (m_vertices).subspan (run.first, run.count)) {
+          for (const auto lane : { v.px, v.py, v.pz, v.nx, v.ny, v.nz })
+            mix (std::bit_cast<std::uint32_t> (lane));
+          mix (v.lit && (v.surface.a & 128));
+        }
+      }
+      std::ifstream in (slot, std::ios::binary);
+      std::uint64_t stored {};
+      if (in.read (reinterpret_cast<char*> (&stored), sizeof stored) &&
+          stored == key) {
+        std::vector<std::uint8_t> bytes (m_vertices.size ());
+        if (in.read (reinterpret_cast<char*> (bytes.data ()), bytes.size ())) {
+          for (std::size_t i = 0; i < bytes.size (); ++i)
+            m_vertices[i].wind = std::max (m_vertices[i].wind, bytes[i]);
+          return;
+        }
+      }
+    }
     // Use the same triangle acceleration structure as the physics engine.
     // Coordinates here are at the Box3D and packed GPU vertex boundary.
     std::vector<b3Vec3> points;
@@ -81,7 +120,9 @@ namespace moppe::render {
     const meters_t bias = std::min (0.008f * u::m, reach * .01f);
     std::vector<uint8_t> darkness (samples.size ());
     parallel_for (
-      samples.size (), 256, [&] (std::size_t begin, std::size_t end) {
+      samples.size (),
+      parallel ? 256 : samples.size (),
+      [&] (std::size_t begin, std::size_t end) {
         for (std::size_t i = begin; i < end; ++i) {
           const Vertex& v = m_vertices[samples[i]];
           const b3Vec3 n { v.nx, v.ny, v.nz };
@@ -105,6 +146,14 @@ namespace moppe::render {
               (blocked / weight).numerical_value_in (one));
         }
       });
+    if (!slot.empty ()) {
+      std::vector<std::uint8_t> bytes (m_vertices.size ());
+      for (const auto& [vertex, sample] : receivers)
+        bytes[vertex] = darkness[sample];
+      std::ofstream out (slot, std::ios::binary);
+      out.write (reinterpret_cast<const char*> (&key), sizeof key);
+      out.write (reinterpret_cast<const char*> (bytes.data ()), bytes.size ());
+    }
     for (const auto& [vertex, sample] : receivers)
       m_vertices[vertex].wind =
         std::max (m_vertices[vertex].wind, darkness[sample]);

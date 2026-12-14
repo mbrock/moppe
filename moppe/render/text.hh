@@ -150,6 +150,7 @@ namespace moppe {
       struct Entry {
         SlugGlyph slug;
         std::uint16_t index = 0;
+        int pair_slot = -1;
         float advance = 0.0f; // em
       };
 
@@ -158,6 +159,12 @@ namespace moppe {
                          char32_t codepoint,
                          const TextStyle& style) const;
 
+      // Printable ASCII pairs dominate HUD layout. The immutable table is
+      // shared by measure and draw, including on worker threads.
+      static constexpr char32_t first_pair = U' ', last_pair = U'~';
+      int kerning (const Entry& left, const Entry& right) const;
+      int m_pair_stride = 0;
+      std::vector<int> m_pairs;
       TrueTypeFont m_face;
       SlugAtlasBuilder m_builder;
       std::unordered_map<char32_t, Entry> m_entries;

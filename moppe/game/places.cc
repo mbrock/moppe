@@ -9,6 +9,7 @@
 #include <moppe/game/tiled_texture.hh>
 #include <moppe/gfx/mat4.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/platform/platform.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -994,16 +995,53 @@ namespace moppe::game {
            cell (x_of (at), x_of (period));
   }
 
+  namespace {
+    constexpr int clearing_bands = 128;
+    int clearing_row (meters_t z, meters_t period) {
+      return static_cast<int> (
+               std::floor ((terrain::wrap_coordinate (z, period) / period)
+                             .numerical_value_in (one) *
+                           clearing_bands)) %
+             clearing_bands;
+    }
+  }
+
+  void PlacesPlan::index_clearings () {
+    clearing_rows.clear ();
+    const meters_t depth = z_of (period);
+    if (depth <= 0.0f * u::m)
+      return;
+    clearing_rows.resize (clearing_bands);
+    indexed_clearings = clearings.size ();
+    for (std::size_t i = 0; i < clearings.size (); ++i) {
+      const auto& c = clearings[i];
+      const int row = clearing_row (z_of (c.centre), depth);
+      const int span = std::min (
+        clearing_bands / 2,
+        1 + static_cast<int> ((c.radius / depth).numerical_value_in (one) *
+                              clearing_bands));
+      for (int d = -span; d <= std::min (span, clearing_bands / 2 - 1); ++d)
+        clearing_rows[terrain::wrap_index (row + d, clearing_bands)].push_back (
+          i);
+    }
+  }
+
   bool cleared (const PlacesPlan& plan, const position_t& at) {
     using namespace places_parts;
     if (!plan.track.empty () && plan.track[plan.track_cell (at)])
       return true;
-    for (const PlacesPlan::Clearing& c : plan.clearings) {
+    const auto inside = [&] (const PlacesPlan::Clearing& c) {
       const plan_displacement_t d = terrain::minimum_image (
         moppe::plan (at) - moppe::plan (c.centre), plan.period);
-      if (squared (d) < c.radius * c.radius)
+      return squared (d) < c.radius * c.radius;
+    };
+    if (plan.clearing_rows.empty () ||
+        plan.indexed_clearings != plan.clearings.size ())
+      return std::ranges::any_of (plan.clearings, inside);
+    const int row = clearing_row (z_of (at), z_of (plan.period));
+    for (const auto i : plan.clearing_rows[row])
+      if (inside (plan.clearings[i]))
         return true;
-    }
     return false;
   }
 
@@ -2164,6 +2202,7 @@ namespace moppe::game {
         }
       }
     }
+    m_shading = {};
     m_summits.clear ();
     if (!plan.sanctuaries.empty ())
       m_fieldstone = load_tiled_tga (renderer, "textures/fieldstone.tga");
@@ -2391,13 +2430,51 @@ namespace moppe::game {
     summit.colliders.clear ();
     build_wall (dl, s, ground, summit.seed, summit.colliders);
     build_platform (dl, s, ground, summit.seed + 1, summit.colliders);
-    dl.bake_ambient_occlusion (1.15f * u::m);
-    dl.batch_static_materials ();
     auto& piece = m_pieces[summit.piece];
+#ifndef __EMSCRIPTEN__
+    if (piece.mesh) {
+      // Install geometry and collision together now. Keep only the newest
+      // unshaded geometry while another summit is being traced.
+      summit.pending = std::make_unique<render::DrawList> (dl);
+    } else
+#endif
+      dl.bake_ambient_occlusion (
+        1.15f * u::m,
+        platform::cache_path ("ao-summit-" + std::to_string (summit.piece) +
+                              ".bin"));
+    dl.batch_static_materials ();
     piece.mesh = renderer.create_mesh (dl);
     piece.origin = s.centre;
     piece.reach = 4000 * u::m;
     summit.ground = summit_ground (s, ground);
+  }
+
+  void PlacesLandscape::poll_shading (render::Renderer& renderer) {
+#ifndef __EMSCRIPTEN__
+    if (m_shading.valid ()) {
+      if (m_shading.wait_for (std::chrono::seconds (0)) !=
+          std::future_status::ready)
+        return;
+      auto dl = m_shading.get ();
+      const auto& summit = m_summits[m_shading_summit];
+      if (!summit.pending)
+        m_pieces[summit.piece].mesh = renderer.create_mesh (dl);
+    }
+    for (std::size_t i = 0; i < m_summits.size (); ++i) {
+      auto& summit = m_summits[i];
+      if (!summit.pending)
+        continue;
+      m_shading_summit = i;
+      // One worker, owning all its input. Texture handles stay opaque.
+      m_shading =
+        std::async (std::launch::async, [dl = std::move (summit.pending)] {
+          dl->bake_ambient_occlusion (1.15f * u::m, {}, false);
+          dl->batch_static_materials ();
+          return std::move (*dl);
+        });
+      break;
+    }
+#endif
   }
 
   void PlacesLandscape::collect_summit_colliders () {

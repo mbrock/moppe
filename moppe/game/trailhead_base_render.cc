@@ -7,6 +7,7 @@
 #include <moppe/game/model_mesh.hh>
 #include <moppe/game/tiled_texture.hh>
 #include <moppe/gfx/signal.hh>
+#include <moppe/platform/platform.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -4655,7 +4656,8 @@ namespace moppe::game {
       record_garage (dl, m_plan.garage, m_materials);
       dl.pop ();
       dl.state (render::DrawState ());
-      dl.bake_ambient_occlusion (12.0f * u::m);
+      dl.bake_ambient_occlusion (12.0f * u::m,
+                                 platform::cache_path ("ao-garage.bin"));
       dl.batch_static_materials ();
       m_garage_mesh = renderer.create_mesh (dl);
       add_garage_colliders (m_plan.garage, m_colliders, m_box_colliders);
@@ -4677,7 +4679,8 @@ namespace moppe::game {
                              m_box_colliders);
       dl.pop ();
       dl.state (render::DrawState ());
-      dl.bake_ambient_occlusion (14.0f * u::m);
+      dl.bake_ambient_occlusion (14.0f * u::m,
+                                 platform::cache_path ("ao-depot.bin"));
       dl.batch_static_materials ();
       m_vehicle_garage_mesh = renderer.create_mesh (dl);
     }
@@ -4693,7 +4696,8 @@ namespace moppe::game {
                           m_box_colliders,
                           ground);
       dl.state (render::DrawState ());
-      dl.bake_ambient_occlusion (12.0f * u::m);
+      dl.bake_ambient_occlusion (12.0f * u::m,
+                                 platform::cache_path ("ao-launch.bin"));
       dl.batch_static_materials ();
       m_launch_site_mesh = renderer.create_mesh (dl);
     }
@@ -4709,7 +4713,8 @@ namespace moppe::game {
                         m_box_colliders,
                         ground);
       dl.state (render::DrawState ());
-      dl.bake_ambient_occlusion (16.0f * u::m);
+      dl.bake_ambient_occlusion (16.0f * u::m,
+                                 platform::cache_path ("ao-nasa.bin"));
       dl.batch_static_materials ();
       m_nasa_site_mesh = renderer.create_mesh (dl);
     }
@@ -4756,7 +4761,8 @@ namespace moppe::game {
                       m_materials.aggregate.get ());
       dl.pop ();
       dl.state (render::DrawState ());
-      dl.bake_ambient_occlusion (1.0f * u::m);
+      dl.bake_ambient_occlusion (1.0f * u::m,
+                                 platform::cache_path ("ao-helipad.bin"));
       dl.batch_static_materials ();
       m_helipad_mesh = renderer.create_mesh (dl);
       add_helipad_colliders (m_plan.helipad, m_colliders, m_box_colliders);
@@ -4774,7 +4780,8 @@ namespace moppe::game {
                      m_materials.aggregate.get ());
       dl.pop ();
       dl.state (render::DrawState ());
-      dl.bake_ambient_occlusion (1.4f * u::m);
+      dl.bake_ambient_occlusion (1.4f * u::m,
+                                 platform::cache_path ("ao-runway.bin"));
       dl.batch_static_materials ();
       m_runway_mesh = renderer.create_mesh (dl);
     }

@@ -6,6 +6,7 @@
 #include <moppe/gfx/math.hh>
 #include <moppe/render/types.hh>
 
+#include <string>
 #include <vector>
 
 namespace moppe {
@@ -142,7 +143,11 @@ namespace moppe {
 
       // Trace local ambient visibility once on an opaque static assembly.
       // The material's AO byte is interpolated by the ordinary scene pass.
-      void bake_ambient_occlusion (meters_t reach);
+      // Each optional disk slot holds one assembly. Geometry and reach
+      // must match before we can reuse its darkness bytes.
+      void bake_ambient_occlusion (meters_t reach,
+                                   const std::string& slot = {},
+                                   bool parallel = true);
 
       // -- results -----------------------------------------------------
       const std::vector<Vertex>& vertices () const {

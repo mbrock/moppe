@@ -216,6 +216,7 @@ namespace moppe::game {
       std::size_t i0 = 0;
       std::size_t i1 = 0;
       blend_weight_t t = weight (0.0f);
+      bool operator== (const AxisTap&) const = default;
     };
 
     AxisTap wrap_axis (float coord, std::size_t n) {
@@ -1287,6 +1288,15 @@ namespace moppe::game {
           spec.options.include_grid ? grid (x_m, metres_x) : weight (0.0f);
       }
 
+      // On the square 2x base sheet each slope sample is the next
+      // pixel's centre. Require identical wrapped taps (including their
+      // weights) on the common x/z axis before reusing those heights.
+      bool reuse = use_bicubic && !spec.regional && !fine && width == height &&
+                   spacing_x == spacing_z;
+      for (std::size_t i = 0; reuse && i < sheet_size; ++i)
+        reuse = x_east[i] == x_center[(i + 1) % sheet_size] &&
+                x_west[i] == x_center[i ? i - 1 : sheet_size - 1];
+
       const auto sample_ground = [&] (meters_t xm,
                                       meters_t zm,
                                       AxisTap xt,
@@ -1319,7 +1329,26 @@ namespace moppe::game {
 
       parallel_chunks (
         sheet_size, 32, [&] (std::size_t begin, std::size_t end) {
+          // A three-row rolling stencil per worker, with wrapped edges.
+          using Row = std::vector<SurfaceElevation>;
+          Row north, middle, south;
+          const auto fill = [&] (Row& row, AxisTap z) {
+            row.resize (sheet_size + 2);
+            for (std::size_t x = 0; x < sheet_size; ++x)
+              row[x + 1] = elevation (ground.sample_bicubic (x_center[x], z));
+            row[0] = row[sheet_size];
+            row[sheet_size + 1] = row[1];
+          };
+          if (reuse) {
+            fill (middle, x_west[begin]);
+            fill (south, x_center[begin]);
+          }
           for (std::size_t py = begin; py < end; ++py) {
+            if (reuse) {
+              north.swap (middle);
+              middle.swap (south);
+              fill (south, x_east[py]);
+            }
             const meters_t z_m =
               origin_z + (static_cast<float> (py) + 0.5f) * metres_z;
             const scale_factor_t gz =
@@ -1393,15 +1422,19 @@ namespace moppe::game {
               const AxisTap xc = x_center[col];
               const AxisTap xe = x_east[col];
               const AxisTap xw = x_west[col];
-              const SurfaceElevation h = sample_ground (x_m, z_m, xc, zc);
+              const SurfaceElevation h =
+                reuse ? middle[col + 1] : sample_ground (x_m, z_m, xc, zc);
               const SurfaceElevation h_east =
-                sample_ground (x_m + step_m, z_m, xe, zc);
+                reuse ? middle[col + 2]
+                      : sample_ground (x_m + step_m, z_m, xe, zc);
               const SurfaceElevation h_west =
-                sample_ground (x_m - step_m, z_m, xw, zc);
+                reuse ? middle[col] : sample_ground (x_m - step_m, z_m, xw, zc);
               const SurfaceElevation h_south =
-                sample_ground (x_m, z_m + step_m, xc, zs);
+                reuse ? south[col + 1]
+                      : sample_ground (x_m, z_m + step_m, xc, zs);
               const SurfaceElevation h_north =
-                sample_ground (x_m, z_m - step_m, xc, zn);
+                reuse ? north[col + 1]
+                      : sample_ground (x_m, z_m - step_m, xc, zn);
               const grade_t dhdx =
                 ratio ((h_east - h_west) / (2.0f * step_m)) * grade[one];
               const grade_t dhdz =

@@ -149,6 +149,19 @@ namespace moppe {
           found = by_index.emplace (index, prepare (index)).first;
         m_entries[codepoint] = found->second;
       }
+      std::vector<Entry*> letters;
+      for (char32_t c = first_pair; c <= last_pair; ++c) {
+        auto it = m_entries.find (c);
+        if (it != m_entries.end ()) {
+          it->second.pair_slot = static_cast<int> (letters.size ());
+          letters.push_back (&it->second);
+        }
+      }
+      m_pair_stride = static_cast<int> (letters.size ());
+      m_pairs.reserve (letters.size () * letters.size ());
+      for (const Entry* left : letters)
+        for (const Entry* right : letters)
+          m_pairs.push_back (m_face.kerning (left->index, right->index));
       for (char32_t digit = U'0'; digit <= U'9'; ++digit)
         m_digit_advance = std::max (m_digit_advance, entry (digit).advance);
     }
@@ -203,6 +216,12 @@ namespace moppe {
       return (advance + style.tracking) * style.size;
     }
 
+    int Font::kerning (const Entry& left, const Entry& right) const {
+      if (left.pair_slot < 0 || right.pair_slot < 0)
+        return m_face.kerning (left.index, right.index);
+      return m_pairs[left.pair_slot * m_pair_stride + right.pair_slot];
+    }
+
     float Font::measure (std::string_view utf8, const TextStyle& style) const {
       if (!std::isfinite (style.size) || style.size <= 0.0f)
         return 0.0f;
@@ -213,7 +232,7 @@ namespace moppe {
         const char32_t codepoint = next_utf8 (utf8, i);
         const Entry& current = entry (codepoint);
         if (previous)
-          width += m_face.kerning (previous->index, current.index) * em;
+          width += kerning (*previous, current) * em;
         width += pen_advance (current, codepoint, style);
         previous = &current;
       }
@@ -249,7 +268,7 @@ namespace moppe {
         const char32_t codepoint = next_utf8 (utf8, i);
         const Entry& current = entry (codepoint);
         if (previous)
-          x += m_face.kerning (previous->index, current.index) * em;
+          x += kerning (*previous, current) * em;
         float offset = 0.0f;
         const bool digit = codepoint >= U'0' && codepoint <= U'9';
         if (style.tabular_figures && digit)

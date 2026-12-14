@@ -31,6 +31,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <future>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -145,6 +147,11 @@ namespace moppe::game {
       meters_t radius = 0.0f * u::m;
     };
     std::vector<Clearing> clearings;
+    // Built after the last placement. Keep exact circle tests, but visit
+    // only circles crossing the query's latitude band.
+    void index_clearings ();
+    std::vector<std::vector<std::size_t>> clearing_rows;
+    std::size_t indexed_clearings = 0;
     // A periodic four-metre mask for the long, narrow right of way.
     std::vector<bool> track;
     std::size_t track_cell (const position_t& at) const;
@@ -202,6 +209,7 @@ namespace moppe::game {
                   const PlacesPlan& plan,
                   const PlaceGround& ground);
 
+    void poll_shading (render::Renderer& renderer);
     bool settle_summits (render::Renderer& renderer,
                          PlacesPlan& plan,
                          const PlaceGround& ground);
@@ -270,7 +278,10 @@ namespace moppe::game {
       std::uint32_t seed {};
       std::array<terrain::SurfaceElevation, 10> ground {};
       std::vector<mov::Trunk> colliders;
+      std::unique_ptr<render::DrawList> pending;
     };
+    std::future<render::DrawList> m_shading;
+    std::size_t m_shading_summit {};
     void record_summit (render::Renderer& renderer,
                         const Sanctuary& s,
                         const PlaceGround& ground,

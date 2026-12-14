@@ -38,6 +38,7 @@
 #include <tests/test.hh>
 
 #include <array>
+#include <filesystem>
 
 namespace {
   using namespace moppe;
@@ -213,6 +214,9 @@ MOPPE_TEST (exported_animals_provide_coarser_lod_tiers) {
 // Both the open hangar and the glazed clerestory use this retained-mesh
 // bake. The floor sees an opaque roof from below and sky through glass.
 MOPPE_TEST (static_ambient_bake_distinguishes_a_roof_from_glazing) {
+  const auto slot =
+    std::filesystem::temp_directory_path () / "moppe-test-roof-occlusion.bin";
+  std::filesystem::remove (slot);
   for (bool glass : { false, true }) {
     render::DrawList dl;
     dl.material (0, 0.8f, 0);
@@ -233,11 +237,24 @@ MOPPE_TEST (static_ambient_bake_distinguishes_a_roof_from_glazing) {
     dl.vertex (4, 1, 4);
     dl.vertex (4, 1, -4);
     dl.end ();
-    dl.bake_ambient_occlusion (8.0f * u::m);
+    auto expected = dl;
+    expected.bake_ambient_occlusion (8.0f * u::m);
+    // Cold, warm and truncated slots must all agree. The second roof
+    // uses the first roof's slot with a changed opaque run.
+    for (int attempt = 0; attempt < 3; ++attempt) {
+      if (attempt == 2)
+        std::filesystem::resize_file (slot, 8);
+      auto copy = dl;
+      copy.bake_ambient_occlusion (8.0f * u::m, slot.string ());
+      for (std::size_t i = 0; i < copy.vertices ().size (); ++i)
+        MOPPE_CHECK (copy.vertices ()[i].wind == expected.vertices ()[i].wind);
+    }
+    dl.bake_ambient_occlusion (8.0f * u::m, slot.string ());
     MOPPE_CHECK (glass ? dl.vertices ().front ().wind == 0
                        : dl.vertices ().front ().wind > 190);
     MOPPE_CHECK (dl.vertices ().back ().wind == 0);
   }
+  std::filesystem::remove (slot);
 }
 
 // The standing mill and its ruin have the same raised stone footing.

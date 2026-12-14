@@ -878,3 +878,17 @@ MOPPE_TEST (nordic_village_square_craft_and_dusk_window_glows) {
   convivial_view.draw (
     renderer, position (Vec3 (200.0f, 52.0f, 224.0f)), 100, 18.0f * u::s);
 }
+
+MOPPE_TEST (clearing_rows_match_circles_across_seams) {
+  PlacesPlan plan;
+  plan.period = plan_extent (500.0f * u::m, 300.0f * u::m);
+  plan.clearings.push_back ({ position (Vec3 (2, 0, 295)), 22.f * u::m });
+  plan.clearings.push_back ({ position (Vec3 (300, 0, 32)), 12.f * u::m });
+  auto indexed = plan;
+  indexed.index_clearings ();
+  for (int z = -350; z < 630; ++z)
+    for (float x : { 0.f, 295.f, 490.f }) {
+      const auto at = position (Vec3 (x, 0, float (z)));
+      MOPPE_CHECK (cleared (indexed, at) == cleared (plan, at));
+    }
+}

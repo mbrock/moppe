@@ -1794,8 +1794,13 @@ namespace moppe::game {
     if (std::max (period_x, period_z) <= large_world_threshold && !zoomed_open)
       return;
 
+    // The local texture must cover the view. A wider view always draws
+    // the base sheet, and no repaint can supply more than the cap.
+    constexpr meters_t max_span = 5600.0f * u::m;
+    if (focus_span > max_span)
+      return;
     const meters_t local_span =
-      std::clamp (focus_span * 1.55f, 1600.0f * u::m, 5600.0f * u::m);
+      std::clamp (focus_span * 1.55f, 1600.0f * u::m, max_span);
     const meters_t recenter_limit = 0.14f * local_span;
     const auto wrap_delta = [] (meters_t d, meters_t p) {
       d -= p * std::floor ((d / p).numerical_value_in (one));
@@ -1811,9 +1816,9 @@ namespace moppe::game {
       map.set_local (r, m_local_paint.get (), m_paint_center, m_paint_span);
     }
 #endif
-    const bool span_mismatch = map.local_span () <= 0.0f * u::m ||
-                               map.local_span () < focus_span * 1.04f ||
-                               map.local_span () > local_span * 1.85f;
+    const bool span_mismatch =
+      map.local_span () < std::min (focus_span * 1.04f, max_span) ||
+      map.local_span () > local_span * 1.85f;
     const bool needs_bake =
       !map.local_picture () || span_mismatch ||
       mp_units::abs (wrap_delta (

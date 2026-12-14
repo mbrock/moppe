@@ -8,6 +8,10 @@
 
 namespace moppe {
   namespace platform {
+    std::string cache_path (const std::string&) {
+      return {};
+    }
+
     std::string asset_path (const std::string& relative) {
       if (const char* base = std::getenv ("MOPPE_ASSETS")) {
         std::string p = std::string (base) + "/" + relative;
