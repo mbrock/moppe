@@ -878,10 +878,11 @@ namespace moppe {
           const auto fires = m_wildfire.active_clusters (map.period ());
           const auto marks = m_heads_up.map_marks (hud_world (), fires);
           if (const auto match = search->find (marks)) {
-            const auto target = terrain::plan (match->mark.position).point_for (
-              terrain::world_plan_origin,
-              plan (session ().subject_position ()),
-              map.period ());
+            const auto target =
+              terrain::plan (match->mark.position)
+                .point_for (terrain::world_plan_origin,
+                            plan (session ().subject_position ()),
+                            map.period ());
             if (k == Key::Enter)
               teleport_from_map (target);
             else {
@@ -1165,7 +1166,7 @@ namespace moppe {
 
       if (down && k == Key::Enter && map.open () && map.painted () &&
           !logic ().m_on_moon) {
-        map.search.emplace ();
+        map.search = MapSheet::Search {};
         m_heads_up.map_dragging = false;
         m_live_input.clear ();
         platform::set_text_input (true);

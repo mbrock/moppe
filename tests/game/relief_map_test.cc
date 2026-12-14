@@ -297,6 +297,7 @@ MOPPE_TEST (map_search_ranks_names_and_cycles_through_matches) {
     { .kind = Mark::Kind::RoutePlace, .name = "Åsberget" },
     { .kind = Mark::Kind::BusStop, .name = "Ås" },
     { .kind = Mark::Kind::BusStop, .name = "" },
+    { .kind = Mark::Kind::Station, .name = "Sundköping Central" },
   };
   game::MapSheet::Search search;
   MOPPE_CHECK (!search.find (marks));
@@ -319,6 +320,10 @@ MOPPE_TEST (map_search_ranks_names_and_cycles_through_matches) {
   search.append ("ber");
   match = search.find (marks);
   MOPPE_CHECK (match && match->count == 1);
+  search = {};
+  search.append ("sundkoping");
+  match = search.find (marks);
+  MOPPE_CHECK (match && match->mark.kind == Mark::Kind::Station);
 }
 
 MOPPE_TEST (map_sheet_zoom_pan_and_waypoint_controls) {

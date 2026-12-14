@@ -769,7 +769,9 @@ namespace moppe::game {
         continue;
       const auto name = destination_key (mark.name);
       if (name.contains (key)) {
-        groups[name == key ? 0 : name.starts_with (key) ? 1 : 2]
+        groups[name == key              ? 0
+               : name.starts_with (key) ? 1
+                                        : 2]
           .push_back (&mark);
         ++count;
       }
@@ -1746,12 +1748,12 @@ namespace moppe::game {
 
     if (search) {
       const auto match = search->find (marks);
-      std::string result = search->query.empty () ? "Type a destination"
-                                                  : "No match";
+      std::string result =
+        search->query.empty () ? "Type a destination" : "No match";
       if (match) {
         const auto at = terrain::plan (match->mark.position);
-        const auto distance = length (
-          terrain::torus_offset (*middle, at, m_sheet.period));
+        const auto distance =
+          length (terrain::torus_offset (*middle, at, m_sheet.period));
         result = std::to_string (match->number) + " / " +
                  std::to_string (match->count) + "     " + match->mark.name +
                  "   ·   " + distance_words (distance);
