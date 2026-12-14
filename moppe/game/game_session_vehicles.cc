@@ -3,6 +3,7 @@
 // parked-vehicle torus wrapping.
 
 #include <moppe/game/game_session_internal.hh>
+#include <moppe/profile.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -442,6 +443,7 @@ namespace moppe::game {
     // far side from hopping back and forth.
     void recenter_fleet (GameSession& session,
                          const map::SurfaceGeometry& surface) {
+      MOPPE_PROFILE_ZONE ("fleet.wrap");
       const meters_t period_x = surface.domain ().period_x ();
       const meters_t period_z = surface.domain ().period_z ();
       if (!(period_x > 0.0f * u::m) && !(period_z > 0.0f * u::m))
@@ -461,14 +463,21 @@ namespace moppe::game {
         const Vec3& at = position_value (b.position ());
         const meters_t dx = (subject[0] - at[0]) * u::m;
         const meters_t dz = (subject[2] - at[2]) * u::m;
+        // Moving a machine also moves its physics world. Spread the
+        // garage across the outer half of the hysteresis band so a
+        // fast flyby doesn't rebuild every parked chassis together.
+        // A teleport beyond the band still moves the fleet in one step.
+        const auto limit =
+          (0.525f + 0.025f * static_cast<int> (m) / (machine_count - 1)) *
+          scale_factor[one];
         const meters_t sx =
-          period_x > 0.0f * u::m && abs (dx) > 0.55f * period_x
+          period_x > 0.0f * u::m && abs (dx) > limit * period_x
             ? terrain::whole_periods (meters_value (dx),
                                       meters_value (period_x)) *
                 u::m
             : 0.0f * u::m;
         const meters_t sz =
-          period_z > 0.0f * u::m && abs (dz) > 0.55f * period_z
+          period_z > 0.0f * u::m && abs (dz) > limit * period_z
             ? terrain::whole_periods (meters_value (dz),
                                       meters_value (period_z)) *
                 u::m

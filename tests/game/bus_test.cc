@@ -508,6 +508,46 @@ MOPPE_TEST (parked_fleet_follows_player_across_world_seam) {
   MOPPE_CHECK (session.mount_within_reach () == Machine::boat);
 }
 
+MOPPE_TEST (parked_fleet_wraps_in_stages_without_oscillating) {
+  const auto extent = spatial_extent_in_metres (Vec3 (256, 60, 256));
+  map::SurfaceGeometry surface (terrain::TerrainDomain (17, 17, extent));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = extent;
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  const auto east = unit_direction (Vec3 (1, 0, 0));
+  session.jeep ().place (position (Vec3 (40, 0, 60)), east);
+  session.police_car ().place (position (Vec3 (40, 0, 80)), east);
+  const auto step = [&] (meters_t distance) {
+    session.walker ().spawn (
+      at_height (plan_position (40 * u::m + distance, 60 * u::m), 0 * u::m),
+      east);
+    advance_game_session (world,
+                          surface,
+                          session,
+                          InputFrame {},
+                          (1.0f / 60.0f) * u::s,
+                          nullptr,
+                          GroundCover {});
+  };
+  const auto crossed = [] (const mov::Car& car) {
+    return x_of (plan (car.position ())) > 256 * u::m;
+  };
+  // Both are at the same longitude. Partway through the wrap band
+  // only one has moved. Turning back at halfway must not undo the move.
+  step (138 * u::m);
+  MOPPE_CHECK (crossed (session.jeep ()));
+  MOPPE_CHECK (!crossed (session.police_car ()));
+  step (127 * u::m);
+  MOPPE_CHECK (crossed (session.jeep ()));
+  MOPPE_CHECK (!crossed (session.police_car ()));
+  step (145 * u::m);
+  MOPPE_CHECK (crossed (session.jeep ()));
+  MOPPE_CHECK (crossed (session.police_car ()));
+}
+
 MOPPE_TEST (torus_frame_projection_round_trips_across_seams) {
   constexpr meters_t span = 1000.0f * u::m;
   const plan_extent_t period = plan_extent (span, span);
