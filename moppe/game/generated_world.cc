@@ -3,6 +3,7 @@
 #include <moppe/parallel.hh>
 
 #include <moppe/game/disturbance.hh>
+#include <moppe/game/raster_cache.hh>
 #include <moppe/game/world_cache.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/moisture.hh>
@@ -592,7 +593,7 @@ namespace moppe::game {
     release (spatial::get<terrain::soil_wetness> (m_build->readings));
   }
 
-  void GeneratedWorld::enter_play_fields () {
+  void GeneratedWorld::enter_play_fields (bool fingerprint) {
     if (!m_build)
       return;
     const auto release = [] (auto& column) {
@@ -631,12 +632,20 @@ namespace moppe::game {
       std::type_identity<spatial::Bundle<Domain, Field...>>) {
       // Each task owns its packed tile directory, byte stream, and source
       // column, releasing the float column immediately after packing.
+      if (fingerprint)
+        m_field_key.resize (PlayFields::column_count + 2);
       const auto pack = [&]<typename Q> () {
-        auto& grid = m_cover[PlayFields::spec_index<Q::quantity_spec>];
+        constexpr auto i = PlayFields::spec_index<Q::quantity_spec>;
+        auto& grid = m_cover[i];
+        const auto assign = [&] (auto& column, std::uint8_t shift) {
+          if (fingerprint)
+            m_field_key[i] = RasterCache::digest (column);
+          grid.assign (d, column, shift);
+          release (column);
+        };
         if constexpr (Q::quantity_spec == map::snow_support) {
           auto& column = spatial::get<map::snow_support> (m_surface);
-          grid.assign (d, column);
-          release (column);
+          assign (column, 0);
         } else {
           // Macro forest-ecology channels vary smoothly over tens of metres;
           // packing them at quarter resolution (1024^2 on a 4096^2 world)
@@ -651,9 +660,7 @@ namespace moppe::game {
             Q::quantity_spec == map::burn_recency;
           const uint8_t shift =
             (macro_forest && d.width () >= 256 && d.height () >= 256) ? 2 : 0;
-          auto& column = spatial::get<Q::quantity_spec> (m_build->readings);
-          grid.assign (d, column, shift);
-          release (column);
+          assign (spatial::get<Q::quantity_spec> (m_build->readings), shift);
         }
       };
       const std::array<std::function<void ()>, sizeof...(Field)> tasks { [&] {
@@ -685,8 +692,13 @@ namespace moppe::game {
         bytes += grid.storage_bytes ();
       std::cerr << "moppe: runtime ground cover " << bytes << " bytes\n";
     }
-    m_runtime_water.emplace (
-      m_build->water, spatial::get<terrain::surface_elevation> (m_surface));
+    const auto& ground = spatial::get<terrain::surface_elevation> (m_surface);
+    if (fingerprint) {
+      m_field_key[PlayFields::column_count] = RasterCache::digest (ground);
+      m_field_key.back () = RasterCache::digest (
+        spatial::get<terrain::surface_elevation> (m_build->water));
+    }
+    m_runtime_water.emplace (m_build->water, ground);
     m_build.reset ();
   }
 

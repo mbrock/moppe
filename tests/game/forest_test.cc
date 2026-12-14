@@ -1,5 +1,6 @@
 #include <moppe/game/forest.hh>
 #include <moppe/game/generated_world.hh>
+#include <moppe/game/places.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/renderer/world/forest_grid.hh>
 
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <filesystem>
@@ -425,10 +427,47 @@ MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
                                   std::move (readings),
                                   std::move (roads),
                                   std::move (empty_plan));
-  generated.enter_play_fields ();
+  generated.enter_play_fields (true);
 
   const game::GlobalStandRasters stand =
     game::synthesize_global_stand (generated, 0x13572468U);
+  {
+    namespace fs = std::filesystem;
+    const auto file = fs::temp_directory_path () / "moppe-stand-test.bin";
+    fs::remove (file);
+    game::PlacesPlan places;
+    places.period = plan_extent (period, period);
+    places.track.resize (65 * 65);
+    const auto bake = [&] {
+      return game::synthesize_global_stand (
+        generated, 0x13572468U, &places, file.string ());
+    };
+    const auto check_stand = [&] (const game::GlobalStandRasters& actual) {
+      MOPPE_CHECK (actual.closure_rgba == stand.closure_rgba);
+      MOPPE_CHECK (actual.species_rgba == stand.species_rgba);
+      MOPPE_CHECK (actual.litter == stand.litter);
+      MOPPE_CHECK (actual.autumn.low == stand.autumn.low);
+      MOPPE_CHECK (actual.autumn.span == stand.autumn.span);
+    };
+    check_stand (bake ());
+    const auto size = fs::file_size (file);
+    fs::last_write_time (
+      file, fs::file_time_type::clock::now () - std::chrono::hours (1));
+    const auto written = fs::last_write_time (file);
+    check_stand (bake ());
+    MOPPE_CHECK (fs::last_write_time (file) == written);
+    // Two correct planes are insufficient. Repair a truncated litter map.
+    fs::resize_file (file, size - 15);
+    check_stand (bake ());
+    MOPPE_CHECK (fs::file_size (file) == size);
+    std::fill (places.track.begin (), places.track.end (), true);
+    MOPPE_CHECK (bake ().closure_rgba != stand.closure_rgba);
+    std::fill (places.track.begin (), places.track.end (), false);
+    check_stand (bake ());
+    places.clearings.push_back ({ position (Vec3 ()), 300 * u::m });
+    MOPPE_CHECK (bake ().closure_rgba != stand.closure_rgba);
+    fs::remove (file);
+  }
   MOPPE_CHECK (stand.closure_size >= 256u);
   MOPPE_CHECK (stand.closure_rgba.size () ==
                std::size_t (stand.closure_size) * stand.closure_size * 4u);

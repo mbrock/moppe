@@ -537,7 +537,12 @@ namespace moppe {
       upload_world_terrain (r);
       upload_fine_terrain (r, true);
       log_memory_phase ("activate.after_upload_terrain");
+#ifdef __EMSCRIPTEN__
       m_generated_world->enter_play_fields ();
+#else
+      // Key the native forest maps while the graded inputs still exist.
+      m_generated_world->enter_play_fields (/*fingerprint=*/true);
+#endif
       // The large build columns have been released. Decode the fleet and
       // wildlife while the landscape and structures are being built.
       model_mesh::preload_actors ();

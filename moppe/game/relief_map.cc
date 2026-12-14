@@ -1,6 +1,7 @@
 #include <moppe/game/relief_map.hh>
 
 #include <moppe/color.hh>
+#include <moppe/game/raster_cache.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/spatial/large_allocator.hh>
@@ -11,10 +12,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <span>
-#include <third_party/box3d/src/rapidhash.h>
 
 namespace moppe::game {
   namespace {
@@ -683,60 +681,6 @@ namespace moppe::game {
       return kept;
     }
 
-    // A single replaceable entry, at most 64 MiB of pixels. The cache
-    // lives on this machine only. A change to the byte hash
-    // simply costs one repaint. Never use a file value as a length.
-    struct ReliefPixels {
-      std::string path;
-      std::vector<std::uint64_t> key;
-
-      template <class Range>
-      static std::uint64_t digest (const Range& data) {
-        if (data.empty ())
-          return 0;
-        return rapidhash (data.data (), data.size () * sizeof (data[0]));
-      }
-
-      bool load (ReliefMap& sheet) const {
-        MOPPE_PROFILE_ZONE ("startup.read_relief");
-        std::ifstream in (path, std::ios::binary);
-        std::vector<std::uint64_t> header (key.size ());
-        auto& pixels = sheet.rgba;
-        std::uint64_t checksum;
-        return in.read (reinterpret_cast<char*> (header.data ()),
-                        header.size () * sizeof (header[0])) &&
-               header == key &&
-               in.read (reinterpret_cast<char*> (pixels.data ()),
-                        pixels.size ()) &&
-               in.read (reinterpret_cast<char*> (&checksum),
-                        sizeof (checksum)) &&
-               in.peek () == std::char_traits<char>::eof () &&
-               checksum == digest (pixels);
-      }
-
-      void save (const ReliefMap& sheet) const {
-        MOPPE_PROFILE_ZONE ("startup.save_relief");
-        const auto temporary = path + ".tmp";
-        std::ofstream out (temporary, std::ios::binary);
-        if (!out)
-          return;
-        const auto& pixels = sheet.rgba;
-        const auto checksum = digest (pixels);
-        out.write (reinterpret_cast<const char*> (key.data ()),
-                   key.size () * sizeof (key[0]));
-        out.write (reinterpret_cast<const char*> (pixels.data ()),
-                   pixels.size ());
-        out.write (reinterpret_cast<const char*> (&checksum),
-                   sizeof (checksum));
-        out.close ();
-        std::error_code error;
-        if (out)
-          std::filesystem::rename (temporary, path, error);
-        if (!out || error)
-          std::filesystem::remove (temporary, error);
-      }
-    };
-
     struct SheetSpec {
       plan_position_t center = plan_position (0.0f, 0.0f);
       meters_t span_x = 0.0f * u::m;
@@ -1196,7 +1140,7 @@ namespace moppe::game {
                                   : ElevationChange (10.0f * u::m);
       sheet.contour_interval = interval;
 
-      ReliefPixels cache;
+      RasterCache cache;
       if (!spec.cache_file.empty () && !spec.regional &&
           !spec.options.include_vectors && spec.options.include_contours &&
           !spec.options.include_grid) {
@@ -1218,10 +1162,13 @@ namespace moppe::game {
         cache.key.resize (first + columns.size ());
         parallel_for (columns.size (), 1, [&] (std::size_t lo, std::size_t hi) {
           for (std::size_t i = lo; i < hi; ++i)
-            cache.key[first + i] = ReliefPixels::digest (columns[i].values);
+            cache.key[first + i] = RasterCache::digest (columns[i].values);
         });
-        if (cache.load (sheet))
-          return sheet;
+        {
+          MOPPE_PROFILE_ZONE ("startup.read_relief");
+          if (cache.load ({ sheet.rgba }))
+            return sheet;
+        }
       }
 
       const ElevationChange index_interval = 5.0f * interval;
@@ -2117,8 +2064,10 @@ namespace moppe::game {
             }
           }
         });
-      if (!cache.path.empty ())
-        cache.save (sheet);
+      if (!cache.path.empty ()) {
+        MOPPE_PROFILE_ZONE ("startup.save_relief");
+        cache.save ({ sheet.rgba });
+      }
       return sheet;
     }
   }

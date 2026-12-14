@@ -2,6 +2,8 @@
 #include <moppe/game/forest.hh>
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/places.hh>
+#include <moppe/game/raster_cache.hh>
+#include <moppe/platform/platform.hh>
 #include <moppe/render/tree_archetypes.hh>
 
 #include <moppe/gfx/signal.hh>
@@ -12,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -806,7 +809,8 @@ namespace moppe::game {
 
   GlobalStandRasters synthesize_global_stand (const GeneratedWorld& generated,
                                               std::uint32_t seed,
-                                              const PlacesPlan* places) {
+                                              const PlacesPlan* places,
+                                              const std::string& cache_file) {
     MOPPE_PROFILE_ZONE ("Forest::synthesize_global_stand");
     GlobalStandRasters out;
     const map::SurfaceGeometry& surface = generated.surface ();
@@ -879,6 +883,63 @@ namespace moppe::game {
     const std::uint32_t grove_laps_x = stream_grove_laps (width, 200.0f * u::m);
     const std::uint32_t grove_laps_z = stream_grove_laps (depth, 80.0f * u::m);
     const std::size_t texels = std::size_t (size) * size;
+    RasterCache cache;
+    const auto fields = generated.play_field_key ();
+    if (!cache_file.empty () && !fields.empty ()) {
+      MOPPE_PROFILE_ZONE ("startup.lookup_stand");
+      // Increment for a change to the stand shading or the play-field
+      // sampling and quantization. The autumn band also feeds local tree
+      // placement, so compute it directly on every launch.
+      constexpr std::uint64_t version = 1;
+      const auto bits = [] (meters_t distance) {
+        return std::bit_cast<std::uint32_t> (meters_value (distance));
+      };
+      cache.path = cache_file;
+      cache.key = { version,
+                    seed,
+                    size,
+                    domain.width (),
+                    domain.height (),
+                    bits (width),
+                    bits (depth),
+                    bits (out.autumn.low),
+                    bits (out.autumn.span),
+                    out.autumn.width_laps };
+      cache.key.insert (cache.key.end (), fields.begin (), fields.end ());
+      if (places) {
+        // Only the horizontal clearings and railway mask enter cleared().
+        cache.key.push_back (bits (x_of (places->period)));
+        cache.key.push_back (bits (z_of (places->period)));
+        for (const auto& c : places->clearings) {
+          cache.key.push_back (bits (x_of (c.centre)));
+          cache.key.push_back (bits (z_of (c.centre)));
+          cache.key.push_back (bits (c.radius));
+        }
+        std::vector<std::uint64_t> track;
+        for (auto i = places->track.begin (); i != places->track.end ();) {
+          i = std::find (i, places->track.end (), true);
+          if (i == places->track.end ())
+            break;
+          track.push_back (
+            static_cast<std::uint64_t> (i - places->track.begin ()));
+          ++i;
+        }
+        cache.key.push_back (places->track.size ());
+        cache.key.push_back (RasterCache::digest (track));
+      }
+    }
+    out.closure_size = size;
+    out.closure_rgba.resize (texels * 4);
+    out.species_size = size;
+    out.species_rgba.resize (texels * 4);
+    out.litter_size = size;
+    out.litter.resize (texels);
+    if (!cache.path.empty ()) {
+      MOPPE_PROFILE_ZONE ("startup.read_stand");
+      if (cache.load ({ out.closure_rgba, out.species_rgba, out.litter }))
+        return out;
+    }
+
     std::vector<proportion_t> raw_closure (texels, 0.0f * proportion[one]);
     std::vector<proportion_t> raw_height (texels, 0.0f * proportion[one]);
     std::vector<proportion_t> raw_density (texels, 0.0f * proportion[one]);
@@ -1268,12 +1329,6 @@ namespace moppe::game {
       return static_cast<std::uint8_t> (std::lround (
         255.0f * std::clamp (v.numerical_value_in (one), 0.0f, 1.0f)));
     };
-    out.closure_size = size;
-    out.closure_rgba.resize (texels * 4);
-    out.species_size = size;
-    out.species_rgba.resize (texels * 4);
-    out.litter_size = size;
-    out.litter.resize (texels);
     parallel_for (texels, 16384, [&] (std::size_t begin, std::size_t end) {
       for (std::size_t i = begin; i < end; ++i) {
         out.closure_rgba[i * 4 + 0] = pack (raw_closure[i]);
@@ -1287,6 +1342,10 @@ namespace moppe::game {
         out.litter[i] = pack (raw_litter[i]);
       }
     });
+    if (!cache.path.empty ()) {
+      MOPPE_PROFILE_ZONE ("startup.save_stand");
+      cache.save ({ out.closure_rgba, out.species_rgba, out.litter });
+    }
     return out;
   }
 
@@ -1866,8 +1925,11 @@ namespace moppe::game {
     m_tiles_x = forest_tile_count (width);
     m_tiles_z = forest_tile_count (depth);
 
+    const auto path = ctx.generated->play_field_key ().empty ()
+                        ? std::string {}
+                        : platform::cache_path ("stand.bin");
     GlobalStandRasters stand =
-      synthesize_global_stand (*ctx.generated, ctx.seed, ctx.places);
+      synthesize_global_stand (*ctx.generated, ctx.seed, ctx.places, path);
     m_autumn = stand.autumn;
     m_litter = std::move (stand.litter);
     m_litter_size = stand.litter_size;

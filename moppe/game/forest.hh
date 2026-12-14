@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -57,7 +58,8 @@ namespace moppe::game {
   [[nodiscard]] GlobalStandRasters
   synthesize_global_stand (const GeneratedWorld& generated,
                            std::uint32_t seed,
-                           const PlacesPlan* places = nullptr);
+                           const PlacesPlan* places = nullptr,
+                           const std::string& cache_file = {});
 
   // Plan and present one periodic forest tile deterministically using
   // micro-cell hashed proposals and 1-hop local Matérn-II thinning.

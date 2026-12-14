@@ -14,9 +14,12 @@
 #include <moppe/terrain/water_view.hh>
 #include <moppe/terrain/world_recipe.hh>
 
+#include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <tuple>
+#include <vector>
 
 namespace moppe::game {
   enum class HydrologyStage {
@@ -187,7 +190,13 @@ namespace moppe::game {
     // Release the build-time fields (hydrology, water sheets, surface
     // readings, and non-elevation surface columns) into compact runtime
     // grids, while keeping the forest plan until the forest is built.
-    void enter_play_fields ();
+    void enter_play_fields (bool fingerprint = false);
+
+    // Optional fingerprints of the graded ground, water levels and cover
+    // columns before their full-precision sources were released.
+    std::span<const std::uint64_t> play_field_key () const noexcept {
+      return m_field_key;
+    }
 
     // Move the forest sites out to build the forest, preserving period.
     ForestPlan take_forest_plan () noexcept;
@@ -318,6 +327,7 @@ namespace moppe::game {
                                        map::AlvarAbundance>;
     std::array<CoverGrid, PlayFields::column_count> m_cover;
     CoverGrid m_waterline_cover;
+    std::vector<std::uint64_t> m_field_key;
     terrain::TrailNetwork m_trails;
     terrain::RoadNetwork m_roads;
     terrain::RouteGraph m_route_graph;
