@@ -321,8 +321,15 @@ namespace moppe {
       Vec3 (meters_value (x), meters_value (y), meters_value (z)));
   }
 
+  // Borrow the vector of a live quantity. Extract it by value from a
+  // temporary, so even a const reference bound to the result stays valid
+  // after the full expression (e.g. direction_value (bike.forward ())).
   inline const Vec3& displacement_value (const displacement_t& value) {
     return value.numerical_value_ref_in (si::metre);
+  }
+
+  inline auto displacement_value (const displacement_t&& value) {
+    return displacement_value (value);
   }
 
   inline force_t force (const Vec3& value) {
@@ -333,12 +340,20 @@ namespace moppe {
     return value.numerical_value_ref_in (si::newton);
   }
 
+  inline auto force_value (const force_t&& value) {
+    return force_value (value);
+  }
+
   inline impulse_t impulse (const Vec3& value) {
     return value * isq::impulse[si::newton * si::second];
   }
 
   inline const Vec3& impulse_value (const impulse_t& value) {
     return value.numerical_value_ref_in (si::newton * si::second);
+  }
+
+  inline auto impulse_value (const impulse_t&& value) {
+    return impulse_value (value);
   }
 
   inline velocity_t velocity (const Vec3& value) {
@@ -358,9 +373,17 @@ namespace moppe {
     return value.numerical_value_ref_in (si::metre);
   }
 
+  inline auto extent_value (const spatial_extent_t&& value) {
+    return extent_value (value);
+  }
+
   inline const Vec3& position_value (const position_t& value) {
     return value.quantity_ref_from (value.point_origin)
       .numerical_value_ref_in (si::metre);
+  }
+
+  inline auto position_value (const position_t&& value) {
+    return position_value (value);
   }
 
   inline Vec3& position_value (position_t& value) {
@@ -370,6 +393,10 @@ namespace moppe {
 
   inline const Vec3& velocity_value (const velocity_t& value) {
     return value.numerical_value_ref_in (si::metre / si::second);
+  }
+
+  inline auto velocity_value (const velocity_t&& value) {
+    return velocity_value (value);
   }
 
   inline Vec3& velocity_value (velocity_t& value) {
@@ -391,6 +418,10 @@ namespace moppe {
 
   inline const Vec3& direction_value (const direction_t& value) {
     return value.numerical_value_ref_in (one);
+  }
+
+  inline auto direction_value (const direction_t&& value) {
+    return direction_value (value);
   }
 
   inline direction_t direction_of (const displacement_t& value) {
@@ -467,6 +498,10 @@ namespace moppe {
       .numerical_value_ref_in (si::metre);
   }
 
+  inline auto plan_value (const plan_position_t&& value) {
+    return plan_value (value);
+  }
+
   inline Vec2& plan_value (plan_position_t& value) {
     return value.quantity_ref_from (value.point_origin)
       .numerical_value_ref_in (si::metre);
@@ -476,12 +511,24 @@ namespace moppe {
     return value.numerical_value_ref_in (si::metre);
   }
 
+  inline auto plan_value (const plan_displacement_t&& value) {
+    return plan_value (value);
+  }
+
   inline const Vec2& plan_value (const plan_extent_t& value) {
     return value.numerical_value_ref_in (si::metre);
   }
 
+  inline auto plan_value (const plan_extent_t&& value) {
+    return plan_value (value);
+  }
+
   inline const Vec2& plan_value (const plan_direction_t& value) {
     return value.numerical_value_ref_in (one);
+  }
+
+  inline auto plan_value (const plan_direction_t&& value) {
+    return plan_value (value);
   }
 
   // Each lane as a length: east-west x, vertical y, and north-south z.

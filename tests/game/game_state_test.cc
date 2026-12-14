@@ -36,6 +36,31 @@ namespace {
   }
 }
 
+MOPPE_TEST (the_rider_steps_off_beside_the_bike_far_from_the_origin) {
+  using namespace moppe;
+  static_assert (std::is_same_v<decltype (Vec3 {}[0]), float>);
+  static_assert (std::is_same_v<decltype (Vec2 {}[0]), float>);
+  static_assert (std::is_same_v<decltype (direction_value (direction_t {})),
+                                Vec3>);
+  static_assert (std::is_same_v<decltype (position_value (position_t {})),
+                                Vec3>);
+  static_assert (std::is_same_v<decltype (velocity_value (velocity_t {})),
+                                Vec3>);
+  static_assert (std::is_same_v<decltype (plan_value (plan_position_t {})),
+                                Vec2>);
+  game::WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (10000, 300, 10000));
+  map::SurfaceGeometry surface (
+    terrain::TerrainDomain (128, 128, world.map_size));
+  game::GameSession session (world, surface);
+  session.bike ().reset (Vec3 (4270, 158, 3860));
+  session.bike ().set_heading (Vec3 (0, 0, 1));
+  session.start_on_foot ();
+  const auto at = session.subject_position ();
+  MOPPE_CHECK_NEAR (position_value (at)[0], 4271.8f, 0.01f);
+  MOPPE_CHECK_NEAR (position_value (at)[2], 3860.f, 0.01f);
+}
+
 MOPPE_TEST (vehicle_state_restores_hidden_simulation_state) {
   using namespace moppe;
   map::SurfaceGeometry surface = map::SurfaceGeometry (terrain::TerrainDomain (

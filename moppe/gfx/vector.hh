@@ -143,11 +143,13 @@ namespace moppe {
 
     explicit Vec3 (Float3 value) : m_value (value) {}
 
-    component_ref operator[] (std::size_t index) {
+    // A proxy must not outlive its vector. Indexing a temporary returns
+    // the lane itself, just like indexing a const vector.
+    component_ref operator[] (std::size_t index) & {
       return component_ref (*this, index);
     }
 
-    float operator[] (std::size_t index) const {
+    float operator[] (std::size_t index) const & {
       return m_value[index];
     }
 
@@ -288,10 +290,10 @@ namespace moppe {
       return m_z;
     }
 
-    constexpr float operator[] (std::size_t index) const {
+    constexpr float operator[] (std::size_t index) const & {
       return index == 0 ? m_x : m_z;
     }
-    constexpr float& operator[] (std::size_t index) {
+    constexpr float& operator[] (std::size_t index) & {
       return index == 0 ? m_x : m_z;
     }
 

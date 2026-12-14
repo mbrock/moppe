@@ -175,9 +175,17 @@ namespace moppe::terrain {
       .numerical_value_ref_in (si::metre);
   }
 
+  inline auto torus_position_value (const torus_position_t&& value) {
+    return torus_position_value (value);
+  }
+
   inline const Vec2& torus_plan_value (const torus_plan_position_t& value) {
     return value.quantity_ref_from (torus_plan_origin)
       .numerical_value_ref_in (si::metre);
+  }
+
+  inline auto torus_plan_value (const torus_plan_position_t&& value) {
+    return torus_plan_value (value);
   }
 
   inline meters_t x_of (const torus_plan_position_t& at) {
