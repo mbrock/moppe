@@ -230,6 +230,10 @@ namespace moppe::game {
                                                         plan_extent_t period);
 
   // Gets on bus `bus` into seat `seat`, the walker left where they stood.
+  // Where a ferry passenger sits, in the ferry's model frame facing the
+  // end they sit at: the middle of that end's front bench.
+  displacement_t ferry_rider_seat ();
+
   void board_bus (GameSession& session,
                   const BusLine& line,
                   std::size_t bus,

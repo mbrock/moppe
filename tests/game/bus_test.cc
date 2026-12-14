@@ -191,14 +191,32 @@ MOPPE_TEST (ferry_boards_on_shore_and_returns_under_the_lift) {
   session.logic ().m_total_time = play_time (33);
   ride_bus (session, line);
   MOPPE_CHECK (session.logic ().m_doing == Doing::on_the_ferry ());
-  MOPPE_CHECK (abs (x_of (session.subject_position ()) - 1000.0f * u::m) <
+  // On the bench at the end she is heading for, 3.85 m ahead of her
+  // middle, which passes under the lift at 1000 m.
+  MOPPE_CHECK (abs (x_of (session.subject_position ()) - 1003.85f * u::m) <
                0.01f * u::m);
   leave_bus (session, line);
   session.logic ().m_total_time = play_time (49);
   ride_bus (session, line);
   MOPPE_CHECK (session.logic ().m_doing == Doing::on_foot ());
-  MOPPE_CHECK (x_of (session.subject_position ()) == 1060.0f * u::m);
-  MOPPE_CHECK (y_of (session.subject_position ()) == 12.0f * u::m);
+  // Off over her gate onto the end of the jetty, its planks a metre
+  // over the water, rather than back at the sign on the shore.
+  MOPPE_CHECK (abs (x_of (session.subject_position ()) - 1055.2f * u::m) <
+               0.01f * u::m);
+  MOPPE_CHECK (abs (y_of (session.subject_position ()) - 11.05f * u::m) <
+               0.01f * u::m);
+
+  // Alongside the island her pose faces back across the sound, but a
+  // rider who stays aboard keeps the bench they sat on, at her east end.
+  session.walker ().spawn (shore, east);
+  session.logic ().m_total_time = play_time (11);
+  board_bus (session, line, 0);
+  session.logic ().m_total_time = play_time (60);
+  ride_bus (session, line);
+  MOPPE_CHECK (session.logic ().m_doing == Doing::on_the_ferry ());
+  MOPPE_CHECK (line.bus_at (0, play_time (60))->forward == -east);
+  MOPPE_CHECK (abs (x_of (session.subject_position ()) - 1053.85f * u::m) <
+               0.01f * u::m);
 }
 
 MOPPE_TEST (bus_stops_at_the_landing_and_past_each_branch_on_the_right) {

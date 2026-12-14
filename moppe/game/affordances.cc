@@ -376,9 +376,12 @@ namespace moppe::game {
                     { .verb = ferry ? Verb::board_ferry : Verb::board_train,
                       .button = Button::mount,
                       .object = static_cast<std::uint32_t> (*vehicle) });
+                // A ferry closing on its berth keeps its prompt, so the
+                // jetty's fishing does not take its place for the last
+                // seconds of the approach.
                 else if (around->companions.empty () &&
-                         line.due (*stop, bus_time (logic)).wait >
-                           5.0 * si::second)
+                         (ferry || line.due (*stop, bus_time (logic)).wait >
+                                     5.0 * si::second))
                   list.insert (
                     prompt,
                     { .verb = ferry ? Verb::wait_ferry : Verb::wait_train,

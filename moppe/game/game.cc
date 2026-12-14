@@ -1241,8 +1241,11 @@ namespace moppe {
       };
       // The analytic timetable can sample between fixed physics ticks.
       // Carry the observer by exactly the same displacement as the coach.
-      if (logic ().m_doing == Doing::on_the_train ()) {
-        const auto& rail = m_places.rail;
+      if (logic ().m_doing == Doing::on_the_train () ||
+          logic ().m_doing == Doing::on_the_ferry ()) {
+        const auto& rail = logic ().m_doing == Doing::on_the_train ()
+                             ? m_places.rail
+                             : m_places.lift.ferry ();
         const auto now = rail.bus_at (logic ().m_bus, bus_time (logic ()));
         const auto shown = rail.bus_at (logic ().m_bus, rail_frame_time ());
         if (now && shown) {

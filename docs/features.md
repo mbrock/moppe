@@ -26,6 +26,14 @@ build, test, and change the code; read this when working on a feature.
   press `F` to skip the wait in solo play, then `F` to board. `Tab` switches
   between the bow and outside views. Press `F` underway to request the far
   shore, again to stay aboard, or alongside to step off immediately.
+  She is *Björkö*, a fifties double-ended canal ferry
+  (`tools/figure/ferry.py`, `models/ferry.blend`): a white riveted hull
+  over a black boot-top, a varnished saloon, a wheelhouse looking both
+  ways, and a mast the game stretches until the closed span must lift for
+  it. Riders sit mid-bench at the end she was heading for when they
+  boarded and step off over her gate onto the end of the jetty. A skipper
+  and a local ride with her within 160 m. She rides the swell, squats
+  under way, and trails a wake. Beyond 450 m she is a dozen boxes.
 - At the trailhead spawn, a compact 5-bay Nordic timber garage houses the
   everyday land vehicles (tractor, jeep, caddy, rally car, and pickup) on a
   level concrete slab over cut-and-fill earthworks with solid walls, lintels,

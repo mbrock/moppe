@@ -22,6 +22,7 @@ let
           (root + "/moppe/quantities.hh")
           (root + "/moppe/gfx/vector.hh")
           (root + "/moppe/spatial/bundle.hh")
+          (root + "/moppe/spatial/large_allocator.hh")
           (root + "/moppe/spatial/bundle_storage.hh")
           (root + "/moppe/game/model_bundle.hh")
           (root + "/third_party/nanoarrow")
@@ -34,7 +35,10 @@ let
         python
         python.pkgs.nanobind
       ];
-      buildInputs = [ python ];
+      buildInputs = [
+        python
+        pkgs.zstd
+      ];
       cmakeFlags = [
         "-DCMAKE_BUILD_TYPE=Release"
         "-DMP_UNITS_SOURCE_DIR=${sources.mp-units}"

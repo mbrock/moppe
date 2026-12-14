@@ -34,7 +34,8 @@ nanobind_add_module(moppe_export
 target_include_directories(moppe_export PRIVATE
   "${MOPPE_ROOT}"
   "${MOPPE_ROOT}/third_party/nanoarrow")
-target_link_libraries(moppe_export PRIVATE mp-units::mp-units)
+find_library(ZSTD_LIBRARY zstd REQUIRED)
+target_link_libraries(moppe_export PRIVATE mp-units::mp-units ${ZSTD_LIBRARY})
 set_source_files_properties(
   "${MOPPE_ROOT}/third_party/nanoarrow/nanoarrow.c"
   "${MOPPE_ROOT}/third_party/nanoarrow/nanoarrow_ipc.c"

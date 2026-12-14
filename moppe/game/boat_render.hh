@@ -96,13 +96,16 @@ namespace moppe::game {
     void clear () {
       m_boat.clear ();
       m_jet_ski.clear ();
+      m_ferry.clear ();
       m_peers.clear ();
       m_dl.clear ();
     }
 
+    // `ferry` is the passenger ferry, when she is in sight.
     void draw (render::Renderer& r,
                const BoatPose& boat,
                const JetSkiPose& jet_ski,
+               const std::optional<BoatPose>& ferry,
                std::span<const PeerCraft> peers,
                const std::function<meters_t (const position_t&)>& level,
                const std::function<meters_t (const position_t&)>& ground,
@@ -112,6 +115,7 @@ namespace moppe::game {
   private:
     BoatWake m_boat;
     BoatWake m_jet_ski;
+    BoatWake m_ferry;
     std::map<std::uint64_t, std::pair<BoatWake, BoatWake>> m_peers;
     BoatWake::Scratch m_scratch;
     render::DrawList m_dl;
