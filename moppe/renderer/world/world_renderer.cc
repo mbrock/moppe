@@ -1,6 +1,8 @@
 // Moppe's world renderer over NHAL: wires the core engine passes with
 // Moppe's terrain, forest, boulders, grass, and water passes.
 
+#include <moppe/parallel.hh>
+#include <moppe/profile.hh>
 #include <moppe/renderer/world/world_renderer.hh>
 
 #include <array>
@@ -507,7 +509,14 @@ namespace moppe::nhal::world {
 namespace moppe::nhal {
   std::unique_ptr<render::Renderer> create_renderer (
     std::unique_ptr<Device> device, const WorldShaders& shaders, float scale) {
-    return std::make_unique<world::WorldRenderer> (
+    Device& gpu = *device;
+    gpu.begin_pipeline_batch ();
+    auto renderer = std::make_unique<world::WorldRenderer> (
       std::move (device), shaders, scale);
+    {
+      profile::SlowZone pipelines ("startup.pipeline_batch");
+      gpu.end_pipeline_batch (parallel_width ());
+    }
+    return renderer;
   }
 }

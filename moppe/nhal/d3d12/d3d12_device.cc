@@ -8,8 +8,12 @@
 // the shader-visible heap at each draw. Textures carry their resource state,
 // and the device transitions them where passes and bindings need them;
 // buffers rely on implicit promotion and decay.
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 
 #include <d3d12.h>
@@ -25,10 +29,15 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <exception>
+#include <functional>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 using Microsoft::WRL::ComPtr;
@@ -458,12 +467,17 @@ namespace moppe::nhal {
                                                IID_PPV_ARGS (&buffer.resource)),
             "buffer");
           if (copy_bytes > 0) {
-            ComPtr<ID3D12Resource> staging =
-              staging_buffer (initial.first (copy_bytes));
-            begin_setup ();
-            m_setup->CopyBufferRegion (
-              buffer.resource.Get (), 0, staging.Get (), 0, copy_bytes);
-            finish_setup ();
+            stage_upload (
+              copy_bytes,
+              [&] (std::byte* dst) {
+                std::memcpy (dst, initial.data (), copy_bytes);
+              },
+              [&] (ID3D12GraphicsCommandList* list, ID3D12Resource* src) {
+                if (m_recording)
+                  buffer_state (buffer, D3D12_RESOURCE_STATE_COPY_DEST);
+                list->CopyBufferRegion (
+                  buffer.resource.Get (), 0, src, 0, copy_bytes);
+              });
           }
         }
         name (buffer.resource.Get (), desc.label);
@@ -585,28 +599,65 @@ namespace moppe::nhal {
         UINT64 total = 0;
         m_device->GetCopyableFootprints (
           &rd, level, 1, 0, &footprint, nullptr, nullptr, &total);
-        std::vector<std::byte> staged (total);
-        for (std::uint32_t y = 0; y < height; ++y)
-          std::memcpy (staged.data () + footprint.Footprint.RowPitch * y,
-                       pixels.data () + std::size_t (row_bytes) * y,
-                       min_row);
-        ComPtr<ID3D12Resource> staging = staging_buffer (staged);
-        begin_setup ();
-        transition (m_setup.Get (), t, D3D12_RESOURCE_STATE_COPY_DEST);
-        D3D12_TEXTURE_COPY_LOCATION to {};
-        to.pResource = t.resource.Get ();
-        to.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-        to.SubresourceIndex = level;
-        D3D12_TEXTURE_COPY_LOCATION from {};
-        from.pResource = staging.Get ();
-        from.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-        from.PlacedFootprint = footprint;
-        m_setup->CopyTextureRegion (&to, 0, 0, 0, &from, nullptr);
-        transition (m_setup.Get (),
-                    t,
-                    D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
-                      D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        finish_setup ();
+        stage_upload (
+          total,
+          [&] (std::byte* dst) {
+            for (std::size_t y = 0; y < height; ++y)
+              std::memcpy (dst + footprint.Footprint.RowPitch * y,
+                           pixels.data () + row_bytes * y,
+                           min_row);
+          },
+          [&] (ID3D12GraphicsCommandList* list, ID3D12Resource* src) {
+            transition (list, t, D3D12_RESOURCE_STATE_COPY_DEST);
+            D3D12_TEXTURE_COPY_LOCATION to {};
+            to.pResource = t.resource.Get ();
+            to.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+            to.SubresourceIndex = level;
+            D3D12_TEXTURE_COPY_LOCATION from {};
+            from.pResource = src;
+            from.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+            from.PlacedFootprint = footprint;
+            list->CopyTextureRegion (&to, 0, 0, 0, &from, nullptr);
+            transition (list, t, state_read);
+          });
+      }
+
+      void begin_pipeline_batch () override {
+        m_batching = true;
+      }
+
+      void end_pipeline_batch (std::size_t workers) override {
+        m_batching = false;
+        // Only the driver calls run concurrently. Root signatures and
+        // handles were allocated on the caller, so the table is stable
+        // and each job writes a distinct pipeline. Cap compiler memory
+        // and steal work as some terrain programs take seconds apiece.
+        auto jobs = std::exchange (m_compiles, {});
+        std::atomic_size_t next = 0;
+        std::vector<std::exception_ptr> errors (jobs.size ());
+        auto compile = [&] {
+          for (;;) {
+            auto i = next.fetch_add (1, std::memory_order_relaxed);
+            if (i >= jobs.size ())
+              return;
+            try {
+              jobs[i]();
+            } catch (...) {
+              errors[i] = std::current_exception ();
+            }
+          }
+        };
+        {
+          std::vector<std::jthread> pool;
+          const auto count =
+            std::min<std::size_t> ({ 4, workers, jobs.size () });
+          for (std::size_t i = 1; i < count; ++i)
+            pool.emplace_back (compile);
+          compile ();
+        }
+        for (const auto& error : errors)
+          if (error)
+            std::rethrow_exception (error);
       }
 
       Pipeline
@@ -674,20 +725,7 @@ namespace moppe::nhal {
                             : desc.topology == Topology::line_list
                               ? D3D_PRIMITIVE_TOPOLOGY_LINELIST
                               : D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
-        const HRESULT hr = m_device->CreateGraphicsPipelineState (
-          &pd, IID_PPV_ARGS (&pipeline.state));
-        if (FAILED (hr)) {
-          char message[160];
-          std::snprintf (message,
-                         sizeof message,
-                         "NHAL: pipeline %s failed: 0x%08lx",
-                         desc.program->name,
-                         static_cast<unsigned long> (hr));
-          throw std::runtime_error (message);
-        }
-        name (pipeline.state.Get (),
-              desc.label ? desc.label : desc.program->name);
-        return m_pipelines.insert<Pipeline> (std::move (pipeline));
+        return make_pipeline (std::move (pipeline), pd, desc.label);
       }
 
       Pipeline
@@ -700,20 +738,7 @@ namespace moppe::nhal {
         pipeline.layout = &layout;
         pipeline.name = desc.program->name;
         pipeline.compute = true;
-        const HRESULT hr = m_device->CreateComputePipelineState (
-          &pd, IID_PPV_ARGS (&pipeline.state));
-        if (FAILED (hr)) {
-          char message[160];
-          std::snprintf (message,
-                         sizeof message,
-                         "NHAL: compute pipeline %s failed: 0x%08lx",
-                         desc.program->name,
-                         static_cast<unsigned long> (hr));
-          throw std::runtime_error (message);
-        }
-        name (pipeline.state.Get (),
-              desc.label ? desc.label : desc.program->name);
-        return m_pipelines.insert<Pipeline> (std::move (pipeline));
+        return make_pipeline (std::move (pipeline), pd, desc.label);
       }
 
       void destroy (Buffer buffer) override {
@@ -787,6 +812,8 @@ namespace moppe::nhal {
         else
           m_current_backbuffer = {};
         step ("recording");
+        m_recording = true;
+        m_srv_count = 0;
         FrameTiming& timing = m_timing[slot];
         timing.serial = m_serial;
         timing.labels.clear ();
@@ -1053,6 +1080,7 @@ namespace moppe::nhal {
                                     count,
                                     m_timestamp_readback.Get (),
                                     8ull * m_slot * max_timestamps);
+        m_recording = false;
         step ("end_frame: closing");
         check (m_list->Close (), "close list");
         ID3D12CommandList* lists[] = { m_list.Get () };
@@ -1085,6 +1113,36 @@ namespace moppe::nhal {
       }
 
     private:
+      template <typename Desc>
+      Pipeline
+      make_pipeline (D3DPipeline pipeline, const Desc& pd, const char* label) {
+        auto compile = [this, pd] (D3DPipeline& out, const char* name_tag) {
+          HRESULT hr;
+          using Graphics = D3D12_GRAPHICS_PIPELINE_STATE_DESC;
+          if constexpr (std::is_same_v<Desc, Graphics>)
+            hr = m_device->CreateGraphicsPipelineState (
+              &pd, IID_PPV_ARGS (&out.state));
+          else
+            hr = m_device->CreateComputePipelineState (
+              &pd, IID_PPV_ARGS (&out.state));
+          check (hr, out.name);
+          name (out.state.Get (), name_tag);
+        };
+        if (!label)
+          label = pipeline.name;
+        if (!m_batching) {
+          compile (pipeline, label);
+          return m_pipelines.insert<Pipeline> (std::move (pipeline));
+        }
+        const Pipeline handle =
+          m_pipelines.insert<Pipeline> (std::move (pipeline));
+        m_compiles.emplace_back (
+          [this, handle, compile, tag = std::string (label)] {
+            compile (m_pipelines[handle], tag.c_str ());
+          });
+        return handle;
+      }
+
       struct FrameTiming {
         std::uint64_t serial = 0;
         std::vector<std::string> labels;
@@ -1369,13 +1427,7 @@ namespace moppe::nhal {
                        std::uint32_t count,
                        const std::array<Texture, max_bindings>& bound,
                        bool storage) {
-        if (m_ring_next + count > m_ring_end)
-          throw std::runtime_error ("NHAL: descriptor ring exhausted");
-        const std::uint32_t first = m_ring_next;
-        m_ring_next += count;
-        D3D12_CPU_DESCRIPTOR_HANDLE to =
-          m_ring->GetCPUDescriptorHandleForHeapStart ();
-        to.ptr += SIZE_T (first) * m_ring_step;
+        std::array<std::uint32_t, max_bindings> sources;
         for (std::uint32_t i = 0; i < count; ++i) {
           std::uint32_t source = storage ? m_null_uav : m_null_srv;
           if (const Texture handle = bound[i]) {
@@ -1401,13 +1453,35 @@ namespace moppe::nhal {
               source = t.srv;
             }
           }
-          D3D12_CPU_DESCRIPTOR_HANDLE slot = to;
-          slot.ptr += SIZE_T (i) * m_ring_step;
-          m_device->CopyDescriptorsSimple (
-            1,
-            slot,
-            m_srv_pool.cpu (source),
-            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+          sources[i] = source;
+        }
+        // Draws often change only the geometry. The same SRV slots still
+        // denote the same views until frame retirement. Reuse the last
+        // copy, after checking transitions and attachment hazards above.
+        std::uint32_t first = m_srv_first;
+        if (storage || count != m_srv_count ||
+            !std::equal (sources.begin (),
+                         sources.begin () + count,
+                         m_srv_sources.begin ())) {
+          if (m_ring_next + count > m_ring_end)
+            throw std::runtime_error ("NHAL: descriptor ring exhausted");
+          first = m_ring_next;
+          m_ring_next += count;
+          auto slot = m_ring->GetCPUDescriptorHandleForHeapStart ();
+          slot.ptr += SIZE_T (first) * m_ring_step;
+          for (std::uint32_t i = 0; i < count; ++i) {
+            m_device->CopyDescriptorsSimple (
+              1,
+              slot,
+              m_srv_pool.cpu (sources[i]),
+              D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            slot.ptr += m_ring_step;
+          }
+          if (!storage) {
+            m_srv_first = first;
+            m_srv_count = count;
+            std::copy_n (sources.begin (), count, m_srv_sources.begin ());
+          }
         }
         D3D12_GPU_DESCRIPTOR_HANDLE table =
           m_ring->GetGPUDescriptorHandleForHeapStart ();
@@ -1516,10 +1590,15 @@ namespace moppe::nhal {
         m_captures.push_back (std::move (pending));
       }
 
-      ComPtr<ID3D12Resource> staging_buffer (std::span<const std::byte> data) {
+      // Fill the staging resource directly, including texture row padding.
+      // During a frame, record the copy before its first draw and retire
+      // the staging resource with the frame. A separate setup submission
+      // would wait for all older frames for every mesh or texture upload.
+      template <typename Fill, typename Copy>
+      void stage_upload (UINT64 bytes, Fill fill, Copy copy) {
         ComPtr<ID3D12Resource> staging;
         const auto upload = heap (D3D12_HEAP_TYPE_UPLOAD);
-        const auto desc = buffer_desc (data.size ());
+        const auto desc = buffer_desc (bytes);
         check (
           m_device->CreateCommittedResource (&upload,
                                              D3D12_HEAP_FLAG_NONE,
@@ -1529,10 +1608,18 @@ namespace moppe::nhal {
                                              IID_PPV_ARGS (&staging)),
           "staging buffer");
         void* mapped = nullptr;
-        check (staging->Map (0, nullptr, &mapped), "map staging");
-        std::memcpy (mapped, data.data (), data.size ());
+        const D3D12_RANGE no_reads { 0, 0 };
+        check (staging->Map (0, &no_reads, &mapped), "map staging");
+        fill (static_cast<std::byte*> (mapped));
         staging->Unmap (0, nullptr);
-        return staging;
+        if (m_recording) {
+          copy (m_list.Get (), staging.Get ());
+          m_retired.retire (m_serial, { staging });
+        } else {
+          begin_setup ();
+          copy (m_setup.Get (), staging.Get ());
+          finish_setup ();
+        }
       }
 
       // Setup copies run on their own list and finish before returning.
@@ -1647,13 +1734,18 @@ namespace moppe::nhal {
       UINT m_ring_step = 0;
       std::uint32_t m_ring_next = 0, m_ring_end = 0;
       std::uint32_t m_null_srv = 0;
+      std::uint32_t m_srv_first = 0, m_srv_count = 0;
+      std::array<std::uint32_t, max_bindings> m_srv_sources {};
 
       Table<D3DBuffer> m_buffers;
       Table<D3DTexture> m_textures;
       Table<D3DPipeline> m_pipelines;
+      bool m_batching = false;
+      std::vector<std::function<void ()>> m_compiles;
       Retirement<Retired> m_retired;
       std::unordered_map<const Program*, std::unique_ptr<RootLayout>> m_layouts;
 
+      bool m_recording = false;
       std::uint64_t m_serial = 0;
       std::uint32_t m_slot = 0;
       Arena m_arena;

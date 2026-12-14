@@ -495,6 +495,9 @@ namespace moppe::nhal {
         }
 
         m_serial = next;
+        // The drawable changes behind the backbuffer handle each frame.
+        m_bound_textures.fill (Texture {});
+        m_bound_addresses.fill (0);
         m_fx_fence_signaled = false;
         m_fx_encoded_this_frame = false;
         m_fx_wait_render = false;
@@ -573,6 +576,7 @@ namespace moppe::nhal {
         }
         timestamp_pass (desc.label ? desc.label : "render");
         m_encoder = [m_commands renderCommandEncoderWithDescriptor:pass];
+        m_bound_pipeline = {};
         if (desc.label)
           m_encoder.label = @(desc.label);
         if (m_fx_wait_render) {
@@ -613,6 +617,7 @@ namespace moppe::nhal {
         flush_copies ();
         timestamp_pass (label ? label : "compute");
         m_compute = [m_commands computeCommandEncoder];
+        m_bound_pipeline = {};
         if (label)
           m_compute.label = @(label);
         if (m_fx_wait_compute) {
@@ -852,7 +857,11 @@ namespace moppe::nhal {
       }
 
       void set_pipeline (Pipeline handle) override {
-        m_pipeline = m_pipelines[handle];
+        const MetalPipeline& pipeline = m_pipelines[handle];
+        if (handle == m_bound_pipeline)
+          return;
+        m_bound_pipeline = handle;
+        m_pipeline = pipeline;
         if (m_pipeline.compute) {
           [m_compute setComputePipelineState:m_pipeline.compute];
           return;
@@ -877,13 +886,12 @@ namespace moppe::nhal {
       }
 
       void set_texture (std::uint32_t binding, Texture texture) override {
-        bind_texture (binding, m_textures[texture].texture.gpuResourceID);
+        bind_texture (binding, texture);
       }
 
       void set_storage_texture (std::uint32_t binding,
                                 Texture texture) override {
-        bind_texture (storage_texture_base + binding,
-                      m_textures[texture].texture.gpuResourceID);
+        bind_texture (storage_texture_base + binding, texture);
       }
 
       void set_viewport (float x, float y, float width, float height) override {
@@ -1299,17 +1307,28 @@ namespace moppe::nhal {
         }
       }
 
+      // All three argument tables retain their contents across passes.
+      // Reusing a shadow map or frame block should not rewrite each table
+      // at every mesh draw. Pipeline state belongs to the encoder instead.
       void bind_address (std::uint32_t binding, std::uint64_t address) {
         if (binding >= max_buffers)
           throw std::out_of_range ("NHAL: buffer binding out of range");
+        if (m_bound_addresses[binding] == address && address != 0)
+          return;
+        m_bound_addresses[binding] = address;
         [m_vertex_table setAddress:address atIndex:binding];
         [m_fragment_table setAddress:address atIndex:binding];
         [m_compute_table setAddress:address atIndex:binding];
       }
 
-      void bind_texture (NSUInteger index, MTLResourceID id) {
+      void bind_texture (NSUInteger index, Texture texture) {
         if (index >= max_textures)
           throw std::out_of_range ("NHAL: texture binding out of range");
+        const MetalTexture& row = m_textures[texture];
+        if (m_bound_textures[index] == texture)
+          return;
+        m_bound_textures[index] = texture;
+        const MTLResourceID id = row.texture.gpuResourceID;
         [m_vertex_table setTexture:id atIndex:index];
         [m_fragment_table setTexture:id atIndex:index];
         [m_compute_table setTexture:id atIndex:index];
@@ -1445,6 +1464,9 @@ namespace moppe::nhal {
       bool m_compute_concurrent = false;
       std::uint32_t m_slot = 0;
       MetalPipeline m_pipeline;
+      Pipeline m_bound_pipeline;
+      std::array<Texture, max_textures> m_bound_textures {};
+      std::array<std::uint64_t, max_buffers> m_bound_addresses {};
       std::function<void (const Capture&)> m_capture_request;
       CaptureRegion m_capture_region {};
       std::array<FrameTiming, frames_in_flight> m_timing;

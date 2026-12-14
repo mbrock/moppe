@@ -76,53 +76,52 @@ namespace moppe::nhal::world {
     const RenderPipelineDesc caster = core::shadow_caster ();
 
     RenderPipelineDesc terrain = scene;
-    terrain.program = &shaders::terrain::program;
-    terrain.vertex = s.terrain[0];
-    terrain.fragment = s.terrain[1];
     terrain.topology = Topology::triangle_strip;
-    m_draw = device.create_render_pipeline (terrain);
-
-    RenderPipelineDesc terrain_far = terrain;
-    terrain_far.program = &shaders::terrain_far::program;
-    terrain_far.vertex = s.terrain_far[0];
-    terrain_far.fragment = s.terrain_far[1];
-    terrain_far.label = "terrain far";
-    m_draw_far = device.create_render_pipeline (terrain_far);
-
-    RenderPipelineDesc terrain_live = terrain;
-    terrain_live.program = &shaders::terrain_live::program;
-    terrain_live.vertex = s.terrain_live[0];
-    terrain_live.fragment = s.terrain_live[1];
-    terrain_live.label = "terrain live";
-    m_draw_live = device.create_render_pipeline (terrain_live);
-
     RenderPipelineDesc ribbon = terrain;
-    ribbon.program = &shaders::road_ribbon::program;
-    ribbon.vertex = s.road_ribbon[0];
-    ribbon.fragment = s.road_ribbon[1];
-    ribbon.label = "road ribbon";
-    m_ribbon = device.create_render_pipeline (ribbon);
+    // The material path is fixed before startup. Compiling both families
+    // cost several extra seconds on Xbox, even on a warm launch.
+    if (use_terrain_cache ()) {
+      terrain.program = &shaders::terrain::program;
+      terrain.vertex = s.terrain[0];
+      terrain.fragment = s.terrain[1];
+      m_draw = device.create_render_pipeline (terrain);
 
-    RenderPipelineDesc ribbon_live = ribbon;
-    ribbon_live.program = &shaders::road_ribbon_live::program;
-    ribbon_live.vertex = s.road_ribbon_live[0];
-    ribbon_live.fragment = s.road_ribbon_live[1];
-    ribbon_live.label = "road ribbon live";
-    m_ribbon_live = device.create_render_pipeline (ribbon_live);
+      RenderPipelineDesc terrain_far = terrain;
+      terrain_far.program = &shaders::terrain_far::program;
+      terrain_far.vertex = s.terrain_far[0];
+      terrain_far.fragment = s.terrain_far[1];
+      terrain_far.label = "terrain far";
+      m_draw_far = device.create_render_pipeline (terrain_far);
 
-    RenderPipelineDesc bake;
-    bake.program = &shaders::terrain_bake::program;
-    bake.vertex = s.terrain_bake[0];
-    bake.fragment = s.terrain_bake[1];
-    bake.color_count = 4;
-    bake.color_formats[0] = Format::rgba8_unorm;
-    bake.color_formats[1] = Format::rgba8_unorm;
-    bake.color_formats[2] = Format::rgba8_unorm;
-    bake.color_formats[3] = Format::rgba8_unorm;
-    bake.cull = Cull::none;
-    bake.depth_write = false;
-    bake.label = "terrain material bake";
-    m_cache_bake = device.create_render_pipeline (bake);
+      ribbon.program = &shaders::road_ribbon::program;
+      ribbon.vertex = s.road_ribbon[0];
+      ribbon.fragment = s.road_ribbon[1];
+      ribbon.label = "road ribbon";
+      m_ribbon = device.create_render_pipeline (ribbon);
+
+      RenderPipelineDesc bake;
+      bake.program = &shaders::terrain_bake::program;
+      bake.vertex = s.terrain_bake[0];
+      bake.fragment = s.terrain_bake[1];
+      bake.color_count = 4;
+      bake.color_formats.fill (Format::rgba8_unorm);
+      bake.cull = Cull::none;
+      bake.depth_write = false;
+      bake.label = "terrain material bake";
+      m_cache_bake = device.create_render_pipeline (bake);
+    } else {
+      terrain.program = &shaders::terrain_live::program;
+      terrain.vertex = s.terrain_live[0];
+      terrain.fragment = s.terrain_live[1];
+      terrain.label = "terrain live";
+      m_draw = device.create_render_pipeline (terrain);
+
+      ribbon.program = &shaders::road_ribbon_live::program;
+      ribbon.vertex = s.road_ribbon_live[0];
+      ribbon.fragment = s.road_ribbon_live[1];
+      ribbon.label = "road ribbon live";
+      m_ribbon = device.create_render_pipeline (ribbon);
+    }
 
     RenderPipelineDesc gi;
     gi.program = &shaders::terrain_gi_bake::program;
@@ -404,7 +403,7 @@ namespace moppe::nhal::world {
 
   void TerrainPass::mark_fine_tile_dirty (int slot_x, int slot_z) {
     const int side = m_fine_window.window_side;
-    if (side <= 0)
+    if (side <= 0 || !use_terrain_cache ())
       return;
     auto wrap = [side] (int v) { return ((v % side) + side) % side; };
     // The window's tile in this slot, in coarse cells.
@@ -980,7 +979,7 @@ namespace moppe::nhal::world {
         emit_range (split, m_chunks.size ());
       }
     } else {
-      device.set_pipeline (m_draw_live);
+      device.set_pipeline (m_draw);
       bind_ground (stand, water);
       draw_chunks ();
     }
@@ -1199,13 +1198,11 @@ namespace moppe::nhal::world {
     }
     if (m_ribbon_instances.empty ())
       return;
-    if (use_terrain_cache ()) {
-      device.set_pipeline (m_ribbon);
+    device.set_pipeline (m_ribbon);
+    if (use_terrain_cache ())
       bind_ground_cached (stand, water);
-    } else {
-      device.set_pipeline (m_ribbon_live);
+    else
       bind_ground (stand, water);
-    }
     shaders::road_ribbon::Ribbon ribbon {};
     ribbon.grid = { float (rows),
                     float (columns),

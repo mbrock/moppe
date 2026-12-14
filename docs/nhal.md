@@ -114,7 +114,8 @@ each time the camera crosses an eight-texel step, while the screen shader
 evaluates fine micro-detail slope at the live pixel footprint and applies
 rain, coastal swash, vehicle snow tracks, shadows, lighting and haze. Set
 `MOPPE_TERRAIN_CACHE=0` to run the full live material shader for
-comparisons.
+comparisons. The renderer creates only the selected terrain and road
+pipelines at startup. Test both settings after changing either family.
 
 Everything finer than the terrain's samples comes from one 512-texel tiling
 sheet made at start-up (`render/ground_detail.hh`): grain, that grain's
@@ -308,14 +309,22 @@ pass timings and the frame-rate report (`MOPPE_FPS_REPORT`), points the
 remote-control file at `LocalState/control.txt`, and watches for stalled
 frames.
 
+The Xbox driver compiles the DXIL into pipeline states at startup.
+The renderer batches their creation, with up to four workers sharing
+the graphics and compute jobs. Set `MOPPE_HITCH_MS=10` to log
+`startup.pipeline_batch` inside `startup.renderer`. To compare with
+one worker, set `MOPPE_THREADS=1` and compare the batch time alone,
+since that setting also changes parallelism elsewhere.
+
 The console does not run the geology simulator if it need not:
 `tools/deploy-xbox [DEPLOY ARGS]` (or `make xbox`) bakes the default world
 on the Mac -- the same 2048-sample Play world, seed 123, that the Mac plays
 -- and ships it in the package at `world/default`, where the game finds it
 (`bundled_world_cache` in `world_loading.cc`) and starts in it. On the
-Series X the bundled world reads in 6.5 s and the game is ready to play
-7.3 s after loading begins; generating the same world there took about
-five minutes, and every reinstall threw it away with LocalCache.
+Series X generating the same world took about five minutes, and every
+reinstall threw it away with LocalCache. Time loading through the first
+world frame to include renderer construction and scene setup as well as
+the read on the background thread.
 `tools/bake-world [RESOLUTION [PROFILE [SEED]]]` does the baking: it builds
 the native `terrain-cache-bake` in `build-bake/`, runs it (about 100 s on
 an M5), and keeps the result in `~/Library/Caches/Moppe/baked/` under the
@@ -447,6 +456,35 @@ to 41 ms a frame at 59.5 fps; stepped by display time every frame takes one
 refresh, 16.68 ms, or two, 33.36 ms, where one was missed. On the Xbox every
 step is 16.68 ms.
 
+### Tracking a slow frame
+
+In an ordinary SDL build, set `MOPPE_HITCH_MS=20` to print elapsed host
+times for scopes taking at least 20 ms. On Xbox use the same setting in
+`LocalState/environment.txt`. A line such as
+`moppe: slow 450 frame.actors 28.2555 ms` names the host turn, scope and
+wall time. Nested scopes overlap. Turn zero covers renderer startup.
+The host counts loading polls too. `frame.begin` can include waiting for
+the display or earlier GPU work. Use `MOPPE_NHAL_TIMINGS=1` for GPU costs.
+Worker threads do not report to this log. Tracy builds keep Tracy zones.
+
+For a comparable run, set `MOPPE_BAKED_WORLD` to the same baked directory
+on desktop and start at the customizer. Wait for the first ten-second
+FPS report so loading stays out of the next interval. Send
+`tap Enter`, `wait 1`, `tap Space`, `wait 1`, `hold W 5`, `wait 6`,
+`tap F`, `wait 1`, `down Shift`, `hold W 12`, `wait 12`, `up Shift`
+through the control file. Check the log for both rescue transitions.
+Compare a cold run and a relaunch separately. The structure shading
+cache stores one byte per vertex and validates the opaque geometry,
+normals, receivers and ray reach before reuse.
+
+When adding a streaming system, use `FineTerrainSnapshot::height_revision`
+over the area actually sampled, including any slope or placement margin.
+Use the same snapshot to build the result. A new global revision is a
+reason to check that area. Keep collision updates synchronous near the
+player, and give deferred visual work a per-frame budget with the nearest
+objects first. Add a `MOPPE_PROFILE_ZONE` around new expensive work and a
+test that an unrelated update leaves the retained result alone.
+
 ## The game on Linux
 
 `nix develop` gives a shell with Clang, CMake, Ninja, SDL3, the Vulkan
@@ -566,6 +604,14 @@ and dispatches with encoder barriers; Direct3D 12 tracks texture states,
 and each buffer's state within the frame (buffers decay to COMMON between
 command lists), transitioning where a binding, an index buffer, or an
 indirect argument needs it, with UAV barriers between writes.
+
+During a frame Direct3D 12 records initial buffer and texture uploads on
+the frame's command list and retires staging resources at its fence.
+Submitting and waiting for setup work during a draw would drain earlier
+frames whenever a streamed mesh first appeared. Consecutive draws can
+reuse the last copy of an identical texture descriptor table after checking
+transitions and attachment hazards. Metal caches argument table entries
+for the frame and pipeline state for each command encoder.
 
 The demo (`moppe/nhal/demo`) exercises all of it: a compute pass sways
 9000 spruces, culls their bounding spheres to the view frustum, and appends

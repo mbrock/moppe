@@ -146,6 +146,7 @@ namespace moppe::nhal::core {
       return;
     Device& device = m_frame.device ();
     device.set_pipeline (m_mesh);
+    device.set_buffer (0, caster_block);
     for (const Caster& c : m_casters) {
       Mat4 rel_model = c.model;
       rel_model.set (3, 0, c.model.at (3, 0) - focus[0]);
@@ -158,14 +159,24 @@ namespace moppe::nhal::core {
       draw.previous_model = draw.model;
       const Transient block = device.allocate (sizeof draw);
       std::memcpy (block.data, &draw, sizeof draw);
-      for (const render::DrawList::Run& run : c.mesh->runs) {
-        if (!run.count || run.state.blend || run.state.additive)
+      device.set_buffer (1, c.mesh->vertices);
+      device.set_buffer (2, block);
+      // The depth-only shader ignores material and texture changes.
+      // Keep gaps for transparent runs and never bridge a partial triangle.
+      const auto& runs = c.mesh->runs;
+      const auto opaque = [] (const render::DrawList::Run& run) {
+        return run.count && !run.state.blend && !run.state.additive;
+      };
+      for (std::size_t i = 0; i < runs.size ();) {
+        const auto& run = runs[i++];
+        if (!opaque (run))
           continue;
-        device.set_buffer (0, caster_block);
-        device.set_buffer (1, c.mesh->vertices);
-        device.set_buffer (2, block);
+        auto count = run.count;
+        while (i < runs.size () && count % 3 == 0 &&
+               runs[i].first == run.first + count && opaque (runs[i]))
+          count += runs[i++].count;
         device.draw_indexed (
-          c.mesh->indices, c.mesh->index_type, run.count, 1, run.first);
+          c.mesh->indices, c.mesh->index_type, count, 1, run.first);
       }
     }
   }

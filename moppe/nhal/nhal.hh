@@ -364,6 +364,11 @@ namespace moppe::nhal {
                                 std::span<const std::byte> pixels,
                                 std::uint32_t row_bytes = 0,
                                 std::uint32_t level = 0) = 0;
+    // A batch lets a device compile independent pipelines concurrently.
+    // Stage code must stay alive and the returned handles must remain
+    // unused until end_pipeline_batch, which reports any failures.
+    virtual void begin_pipeline_batch () {}
+    virtual void end_pipeline_batch (std::size_t /*workers*/) {}
     virtual Pipeline
     create_render_pipeline (const RenderPipelineDesc& desc) = 0;
     virtual Pipeline

@@ -10,9 +10,9 @@
 #include <bit>
 #include <cstddef>
 #include <cstring>
+#include <functional>
 #include <stdexcept>
 #include <string_view>
-#include <unordered_map>
 
 namespace moppe::nhal::core {
   // The shaders read streamed vertices by word (shaders/core/scene.lisp's
@@ -124,9 +124,11 @@ namespace moppe::nhal::core {
       return mesh;
 
     // Index the complete shader input, including split normals, paint,
-    // UVs and wear. Views point into the immutable recording during bake.
-    std::unordered_map<std::string_view, std::uint32_t> ids;
-    ids.reserve (vertices.size ());
+    // UVs and wear. Store just indices into the packed result, avoiding a
+    // hash node allocation for every new vertex in a streaming tile. Even
+    // a mesh with no duplicates leaves at least a third of the slots free.
+    const auto capacity = std::bit_ceil (vertices.size () * 3 / 2 + 1);
+    std::vector<std::uint32_t> ids (capacity, UINT32_MAX);
     std::vector<render::Vertex> unique;
     unique.reserve (vertices.size () / 2 + 1);
     std::vector<std::uint32_t> corners;
@@ -136,9 +138,12 @@ namespace moppe::nhal::core {
     for (const auto& v : vertices) {
       const std::string_view bytes (reinterpret_cast<const char*> (&v),
                                     sizeof v);
-      auto [it, fresh] = ids.try_emplace (bytes, unique.size ());
-      corners.push_back (it->second);
-      if (fresh) {
+      auto slot = std::hash<std::string_view> {}(bytes) & (capacity - 1);
+      while (ids[slot] != UINT32_MAX &&
+             std::memcmp (&unique[ids[slot]], &v, sizeof v) != 0)
+        slot = (slot + 1) & (capacity - 1);
+      if (ids[slot] == UINT32_MAX) {
+        ids[slot] = static_cast<std::uint32_t> (unique.size ());
         unique.push_back (v);
         const bool is_material = (v.surface.a & 128) != 0;
         mesh->wind |= !is_material && (v.wind != 0 || v.flutter != 0);
@@ -148,6 +153,7 @@ namespace moppe::nhal::core {
           high[i] = std::max<float> (high[i], p[i]);
         }
       }
+      corners.push_back (ids[slot]);
     }
     mesh->bounds.centre = position ((low + high) * 0.5f);
     mesh->bounds.half_extent = displacement ((high - low) * 0.5f);

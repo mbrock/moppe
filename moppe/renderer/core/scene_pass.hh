@@ -6,6 +6,7 @@
 
 #include <moppe/renderer/core/shadow_pass.hh>
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -73,7 +74,8 @@ namespace moppe::nhal::core {
     Pipeline m_sky, m_cloud_shadow, m_rain, m_hud, m_slug_text, m_hud_bezier,
       m_world_text, m_world_labels_behind;
     Texture m_cloud_shape, m_cloud_weather;
-    std::unordered_map<int, Pipeline> m_uber;
+    // One slot per combination of the five DrawState bits in uber ().
+    std::array<Pipeline, 32> m_uber {};
 
     std::vector<GlassRun> m_glass;
     std::vector<render::GlyphQuad> m_faint_labels;
