@@ -4,6 +4,7 @@
 #include <moppe/spatial/bundle.hh>
 
 #include <nanoarrow_ipc.hpp>
+#include <zstd.h>
 
 #include <algorithm>
 #include <array>
@@ -21,6 +22,7 @@
 #include <istream>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <ranges>
@@ -112,6 +114,9 @@ namespace moppe::spatial {
 
     friend bool operator== (const Fixed16&, const Fixed16&) = default;
   };
+
+  // Zstd requires a seekable output for the final buffer offsets.
+  enum class Compression { none, zstd };
 
   // How write_bundle stores float columns: as floats, or in fixed point
   // wherever a column lies on a grid (Fixed16), which reads back the same.
@@ -932,252 +937,130 @@ namespace moppe::spatial {
       return static_cast<bool> (out);
     }
 
-    struct IpcBufferSpan {
-      std::int64_t offset = 0;
-      std::int64_t length = 0;
-    };
+    // One entry per IPC buffer, including absent validity bitmaps. First
+    // measure the plain layout. For Zstd, rewrite the fixed-size header
+    // with the actual lengths after streaming the body to a seekable file.
+    struct BatchLayout {
+      struct Buffer {
+        ArrowBufferView source;
+        std::int64_t length;
+      };
+      std::vector<Buffer> buffers;
+      std::size_t cursor = 0;
 
-    inline void collect_view_buffers (ArrowArrayView& view,
-                                      std::vector<ArrowBufferView>& real,
-                                      std::vector<IpcBufferSpan>& real_spans,
-                                      std::vector<IpcBufferSpan>& dummy_spans,
-                                      std::int64_t& real_body_length,
-                                      std::int64_t& dummy_body_length) {
-      static constexpr std::uint8_t dummy_data[8] {};
-      for (std::int64_t c = 0; c < view.n_children; ++c) {
-        ArrowArrayView* child = view.children[c];
-        for (std::int64_t b = 0; b < child->array->n_buffers; ++b) {
-          const ArrowBufferView orig = child->buffer_views[b];
-          real.push_back (orig);
-          const std::int64_t real_begin = round_up_8 (real_body_length);
-          real_spans.push_back ({ real_begin, orig.size_bytes });
-          real_body_length = round_up_8 (real_begin + orig.size_bytes);
-
-          const std::int64_t dummy_begin = round_up_8 (dummy_body_length);
-          const std::int64_t dummy_len = orig.size_bytes > 0 ? 8 : 0;
-          dummy_spans.push_back ({ dummy_begin, dummy_len });
-          dummy_body_length = round_up_8 (dummy_begin + dummy_len);
-          if (orig.size_bytes > 0) {
-            child->buffer_views[b].data.data = dummy_data;
-            child->buffer_views[b].size_bytes = dummy_len;
+      static ArrowErrorCode measure (ArrowBufferView source,
+                                     ArrowIpcEncoder*,
+                                     ArrowIpcBufferEncoder* encoder,
+                                     std::int64_t* offset,
+                                     std::int64_t* length,
+                                     ArrowError*) {
+        auto& layout =
+          *static_cast<BatchLayout*> (encoder->encode_buffer_state);
+        if (layout.cursor == layout.buffers.size ()) {
+          try {
+            layout.buffers.push_back ({ source, source.size_bytes });
+          } catch (...) {
+            return ENOMEM;
           }
         }
-        collect_view_buffers (*child,
-                              real,
-                              real_spans,
-                              dummy_spans,
-                              real_body_length,
-                              dummy_body_length);
+        *offset = encoder->body_length;
+        *length = layout.buffers[layout.cursor++].length;
+        encoder->body_length += round_up_8 (*length);
+        return NANOARROW_OK;
+      }
+    };
+
+    // Arrow IPC uses an independent frame per nonempty buffer, prefixed
+    // with its original byte count. Bound scratch space even for 8K maps.
+    inline bool write_compressed (std::ostream& out,
+                                  BatchLayout::Buffer& buffer,
+                                  ZSTD_CCtx* context,
+                                  std::vector<char>& scratch) {
+      const auto size = buffer.source.size_bytes;
+      if (!write_all (out, &size, sizeof size))
+        return false;
+      buffer.length = sizeof size;
+      ZSTD_inBuffer input { buffer.source.data.data,
+                            static_cast<std::size_t> (size),
+                            0 };
+      for (;;) {
+        ZSTD_outBuffer output { scratch.data (), scratch.size (), 0 };
+        const auto remaining =
+          ZSTD_compressStream2 (context, &output, &input, ZSTD_e_end);
+        if (ZSTD_isError (remaining) ||
+            !write_all (out, scratch.data (), output.pos))
+          return false;
+        buffer.length += output.pos;
+        if (!remaining)
+          return true;
       }
     }
 
-    inline void restore_view_buffers (ArrowArrayView& view,
-                                      const std::vector<ArrowBufferView>& real,
-                                      std::size_t& cursor) {
-      for (std::int64_t c = 0; c < view.n_children; ++c) {
-        ArrowArrayView* child = view.children[c];
-        for (std::int64_t b = 0; b < child->array->n_buffers; ++b)
-          child->buffer_views[b] = real[cursor++];
-        restore_view_buffers (*child, real, cursor);
-      }
-    }
-
-    inline bool
-    patch_record_batch_header (std::uint8_t* msg,
-                               std::size_t msg_size,
-                               const std::vector<IpcBufferSpan>& dummy_spans,
-                               std::int64_t dummy_body_length,
-                               const std::vector<IpcBufferSpan>& real_spans,
-                               std::int64_t real_body_length) {
-      // Encapsulated IPC message: 4-byte continuation (-1), 4-byte metadata
-      // length, followed by the little-endian Message FlatBuffer.
-      if (msg_size < 16)
-        return false;
-      std::uint8_t* const fb = msg + 8;
-      const std::size_t fb_size = msg_size - 8;
-
-      const auto read_u16 = [&] (std::size_t off, std::uint16_t& value) {
-        if (off > fb_size || fb_size - off < 2)
-          return false;
-        std::memcpy (&value, fb + off, 2);
-        return true;
-      };
-      const auto read_u32 = [&] (std::size_t off, std::uint32_t& value) {
-        if (off > fb_size || fb_size - off < 4)
-          return false;
-        std::memcpy (&value, fb + off, 4);
-        return true;
-      };
-      const auto read_i32 = [&] (std::size_t off, std::int32_t& value) {
-        if (off > fb_size || fb_size - off < 4)
-          return false;
-        std::memcpy (&value, fb + off, 4);
-        return true;
-      };
-      const auto read_i64 = [&] (std::size_t off, std::int64_t& value) {
-        if (off > fb_size || fb_size - off < 8)
-          return false;
-        std::memcpy (&value, fb + off, 8);
-        return true;
-      };
-      const auto table_field = [&] (std::size_t table,
-                                    std::size_t field_index,
-                                    std::size_t& field_pos) {
-        std::int32_t vtable_rel = 0;
-        if (!read_i32 (table, vtable_rel))
-          return false;
-        const std::int64_t vtable_signed =
-          static_cast<std::int64_t> (table) - vtable_rel;
-        if (vtable_signed < 0)
-          return false;
-        const auto vtable = static_cast<std::size_t> (vtable_signed);
-        std::uint16_t vtable_size = 0;
-        if (!read_u16 (vtable, vtable_size))
-          return false;
-        const std::size_t slot = 4 + 2 * field_index;
-        if (slot + 2 > vtable_size)
-          return false;
-        std::uint16_t field_off = 0;
-        if (!read_u16 (vtable + slot, field_off) || field_off == 0)
-          return false;
-        field_pos = table + field_off;
-        return field_pos < fb_size;
-      };
-
-      std::uint32_t root_rel = 0;
-      if (!read_u32 (0, root_rel))
-        return false;
-      const std::size_t message = root_rel;
-
-      // Message.header (field 2) -> RecordBatch table.
-      std::size_t header_pos = 0;
-      std::uint32_t header_rel = 0;
-      if (!table_field (message, 2, header_pos) ||
-          !read_u32 (header_pos, header_rel))
-        return false;
-      const std::size_t batch = header_pos + header_rel;
-
-      // Message.bodyLength (field 3) -> int64_t.
-      std::size_t body_len_pos = 0;
-      std::int64_t encoded_body_len = 0;
-      if (!table_field (message, 3, body_len_pos) ||
-          !read_i64 (body_len_pos, encoded_body_len) ||
-          encoded_body_len != dummy_body_length)
-        return false;
-      std::memcpy (fb + body_len_pos, &real_body_length, 8);
-
-      // RecordBatch.buffers (field 2) -> vector of {int64 offset, int64 len}.
-      std::size_t bufs_pos = 0;
-      std::uint32_t bufs_rel = 0;
-      if (!table_field (batch, 2, bufs_pos) || !read_u32 (bufs_pos, bufs_rel))
-        return false;
-      const std::size_t bufs_vec = bufs_pos + bufs_rel;
-      std::uint32_t bufs_count = 0;
-      if (!read_u32 (bufs_vec, bufs_count) || bufs_count != real_spans.size ())
-        return false;
-      if (bufs_vec > fb_size - 4)
-        return false;
-      const std::size_t bufs_data = bufs_vec + 4;
-      if (real_spans.size () > (fb_size - bufs_data) / 16)
-        return false;
-      for (std::size_t i = 0; i < real_spans.size (); ++i) {
-        std::int64_t cur_off = 0;
-        std::int64_t cur_len = 0;
-        if (!read_i64 (bufs_data + i * 16, cur_off) ||
-            !read_i64 (bufs_data + i * 16 + 8, cur_len) ||
-            cur_off != dummy_spans[i].offset ||
-            cur_len != dummy_spans[i].length)
-          return false;
-        std::memcpy (fb + bufs_data + i * 16, &real_spans[i].offset, 8);
-        std::memcpy (fb + bufs_data + i * 16 + 8, &real_spans[i].length, 8);
-      }
-      return true;
-    }
-
-    // Streams the Schema message, one RecordBatch message, and the EOS marker
-    // straight from the ArrowArrayView's column buffers into `out`. This
-    // avoids ArrowIpcWriterWriteArrayView's contiguous `body_buffer` copy,
-    // which otherwise allocates and doubles a multi-gigabyte scratch buffer
-    // when writing wide bundles such as SurfaceReadings.
     inline bool write_ipc_stream_streaming (std::ostream& out,
                                             const ArrowSchema& schema,
                                             ArrowArrayView& view,
-                                            ArrowError& error) {
-      if constexpr (std::endian::native != std::endian::little)
-        return false;
-      if (view.offset != 0 || view.null_count != 0)
-        return false;
-
+                                            ArrowError& error,
+                                            Compression compression) {
       UniqueEncoder encoder;
-      if (!ok (ArrowIpcEncoderInit (encoder.get ())))
-        return false;
-
-      // 1. Schema message.
       UniqueBuffer header;
-      if (!ok (ArrowIpcEncoderEncodeSchema (encoder.get (), &schema, &error)) ||
-          !ok (ArrowIpcEncoderFinalizeBuffer (
-            encoder.get (), /*encapsulate=*/1, header.get ())) ||
-          !write_all (
-            out, header->data, static_cast<std::size_t> (header->size_bytes)))
+      if (!ok (ArrowIpcEncoderInit (encoder.get ())) ||
+          !ok (ArrowIpcEncoderEncodeSchema (encoder.get (), &schema, &error)) ||
+          !ok (
+            ArrowIpcEncoderFinalizeBuffer (encoder.get (), 1, header.get ())) ||
+          !write_all (out, header->data, header->size_bytes))
         return false;
 
-      // 2. RecordBatch metadata header, built with 8-byte placeholder buffers
-      //    so nanoarrow emits the exact FlatBuffer layout without allocating a
-      //    contiguous copy of the body, then patched with the real spans.
-      std::vector<ArrowBufferView> real_buffers;
-      std::vector<IpcBufferSpan> real_spans;
-      std::vector<IpcBufferSpan> dummy_spans;
-      std::int64_t real_body_length = 0;
-      std::int64_t dummy_body_length = 0;
-      collect_view_buffers (view,
-                            real_buffers,
-                            real_spans,
-                            dummy_spans,
-                            real_body_length,
-                            dummy_body_length);
+      const bool compress = compression == Compression::zstd;
+      BatchLayout layout;
+      const auto write_header = [&] {
+        layout.cursor = 0;
+        ArrowIpcBufferEncoder body {
+          BatchLayout::measure, &layout, 0, compress
+        };
+        return ok (ArrowBufferResize (header.get (), 0, 0)) &&
+               ok (ArrowIpcEncoderEncodeRecordBatch (
+                 encoder.get (), &body, &view, &error)) &&
+               ok (ArrowIpcEncoderFinalizeBuffer (
+                 encoder.get (), 1, header.get ())) &&
+               write_all (out, header->data, header->size_bytes);
+      };
 
-      UniqueBuffer dummy_body;
-      const bool encoded = ok (ArrowIpcEncoderEncodeSimpleRecordBatch (
-        encoder.get (), &view, dummy_body.get (), &error));
-      std::size_t cursor = 0;
-      restore_view_buffers (view, real_buffers, cursor);
-      if (!encoded)
+      const auto start = compress ? out.tellp () : std::streampos (0);
+      if (start == std::streampos (-1) || !write_header ())
         return false;
-
-      if (!ok (ArrowBufferResize (header.get (), 0, 0)) ||
-          !ok (ArrowIpcEncoderFinalizeBuffer (
-            encoder.get (), /*encapsulate=*/1, header.get ())))
-        return false;
-
-      if (real_body_length > 0 &&
-          !patch_record_batch_header (
-            header->data,
-            static_cast<std::size_t> (header->size_bytes),
-            dummy_spans,
-            dummy_body_length,
-            real_spans,
-            real_body_length))
-        return false;
-
-      if (!write_all (
-            out, header->data, static_cast<std::size_t> (header->size_bytes)))
-        return false;
-
-      // 3. Stream each real buffer directly with 8-byte zero padding.
-      static constexpr std::array<std::uint8_t, 8> zeros {};
-      for (const ArrowBufferView& buf : real_buffers) {
-        if (buf.size_bytes > 0) {
-          if (!write_all (
-                out, buf.data.data, static_cast<std::size_t> (buf.size_bytes)))
-            return false;
-          const std::int64_t pad = round_up_8 (buf.size_bytes) - buf.size_bytes;
-          if (pad > 0 &&
-              !write_all (out, zeros.data (), static_cast<std::size_t> (pad)))
-            return false;
-        }
+      const auto header_size = header->size_bytes;
+      std::unique_ptr<ZSTD_CCtx, decltype (&ZSTD_freeCCtx)> context (
+        compress ? ZSTD_createCCtx () : nullptr, ZSTD_freeCCtx);
+      std::vector<char> scratch;
+      if (compress) {
+        if (!context ||
+            ZSTD_isError (ZSTD_CCtx_setParameter (
+              context.get (), ZSTD_c_compressionLevel, 1)) ||
+            ZSTD_isError (
+              ZSTD_CCtx_setParameter (context.get (), ZSTD_c_checksumFlag, 1)))
+          return false;
+        scratch.resize (ZSTD_CStreamOutSize ());
       }
 
-      // 4. End-of-stream marker.
+      static constexpr std::array<std::uint8_t, 8> zeros {};
+      for (auto& buffer : layout.buffers) {
+        if (!buffer.length)
+          continue;
+        if (compress) {
+          if (!write_compressed (out, buffer, context.get (), scratch))
+            return false;
+        } else if (!write_all (out, buffer.source.data.data, buffer.length))
+          return false;
+        const auto pad = round_up_8 (buffer.length) - buffer.length;
+        if (!write_all (out, zeros.data (), pad))
+          return false;
+      }
+      if (compress) {
+        const auto end = out.tellp ();
+        if (!out.seekp (start) || !write_header () ||
+            header->size_bytes != header_size || !out.seekp (end))
+          return false;
+      }
       static constexpr std::array<std::int32_t, 2> eos { -1, 0 };
       return write_all (out, eos.data (), sizeof (eos));
     }
@@ -1223,10 +1106,12 @@ namespace moppe::spatial {
     inline bool write_ipc_stream (std::ostream& out,
                                   const ArrowSchema& schema,
                                   ArrowArrayView& view,
-                                  ArrowError& error) {
+                                  ArrowError& error,
+                                  Compression compression) {
       if constexpr (std::endian::native == std::endian::little) {
         if (view.offset == 0 && view.null_count == 0)
-          return write_ipc_stream_streaming (out, schema, view, error);
+          return write_ipc_stream_streaming (
+            out, schema, view, error, compression);
       }
       return write_ipc_stream_buffered (out, schema, view, error);
     }
@@ -1234,7 +1119,8 @@ namespace moppe::spatial {
     template <typename Domain, typename... Quantities>
     bool write_bundle_stream (std::ostream& out,
                               const Bundle<Domain, Quantities...>& bundle,
-                              FloatStorage floats) {
+                              FloatStorage floats,
+                              Compression compression) {
       ArrowError error;
       ArrowErrorInit (&error);
 
@@ -1273,7 +1159,8 @@ namespace moppe::spatial {
 
         if (!ok (ArrowArrayViewSetArray (view.get (), &root, &error)))
           return false;
-        return write_ipc_stream (out, *schema.get (), *view.get (), error);
+        return write_ipc_stream (
+          out, *schema.get (), *view.get (), error, compression);
       }
 
       UniqueSchema schema;
@@ -1285,7 +1172,8 @@ namespace moppe::spatial {
           !ok (ArrowArrayViewSetArray (view.get (), array.get (), &error)))
         return false;
 
-      return write_ipc_stream (out, *schema.get (), *view.get (), error);
+      return write_ipc_stream (
+        out, *schema.get (), *view.get (), error, compression);
     }
 
     inline bool read_ipc_stream (std::istream& in, UniqueArrayStream& stream) {
@@ -1498,8 +1386,9 @@ namespace moppe::spatial {
     requires StorableDomain<Domain> && (StorableValue<Quantities> && ...)
   void write_bundle (std::ostream& out,
                      const Bundle<Domain, Quantities...>& bundle,
-                     FloatStorage floats = FloatStorage::plain) {
-    if (!detail::write_bundle_stream (out, bundle, floats))
+                     FloatStorage floats = FloatStorage::plain,
+                     Compression compression = Compression::none) {
+    if (!detail::write_bundle_stream (out, bundle, floats, compression))
       out.setstate (std::ios::failbit);
   }
 
@@ -1650,20 +1539,53 @@ namespace moppe::spatial {
         detail::arrow_buffer_view (data + pos + batch_header, batch_body);
       pos += batch_header + batch_body;
 
-      ArrowArrayView* view = nullptr;
-      const ArrowErrorCode decode_status = ArrowIpcDecoderDecodeArrayView (
-        decoder.get (), body_view, -1, &view, &error);
-      if (decode_status == ENOTSUP)
-        return { std::nullopt, true };
-      if (!detail::ok (decode_status) || !view ||
-          view->length != static_cast<std::int64_t> (domain->size ()) ||
-          !detail::ok (ArrowArrayViewValidate (
-            view, NANOARROW_VALIDATION_LEVEL_FULL, &error)))
-        return { std::nullopt, false };
-
       bundle_type bundle = bundle_type::unallocated (std::move (*domain));
-      if (!fill_columns (bundle, *view, col_grids, column_mask))
-        return { std::nullopt, false };
+      if (decoder->codec != NANOARROW_IPC_COMPRESSION_TYPE_NONE) {
+        // Decode one selected column at a time. DecodeArray transfers
+        // scratch ownership to the array so it dies after fill_column.
+        // Our only nested type is a fixed-size list of scalars.
+        std::int64_t field = 0;
+        const bool loaded = detail::every_column<Quantities...> (
+          [&]<typename Value, std::size_t Column> () {
+            auto& child = *schema->children[Column];
+            const auto index = field;
+            field += 1 + child.n_children;
+            if (Column < 64 && !(column_mask & (std::uint64_t { 1 } << Column)))
+              return true;
+            detail::UniqueArray array;
+            detail::UniqueArrayView view;
+            return detail::ok (ArrowIpcDecoderDecodeArray (
+                     decoder.get (),
+                     body_view,
+                     index,
+                     array.get (),
+                     NANOARROW_VALIDATION_LEVEL_FULL,
+                     &error)) &&
+                   array->length ==
+                     static_cast<std::int64_t> (bundle.size ()) &&
+                   detail::view_batch (view, child, *array.get (), error) &&
+                   detail::fill_column (get<Column> (bundle),
+                                        bundle.size (),
+                                        *view.get (),
+                                        col_grids[Column]);
+          });
+        if (!loaded)
+          return { std::nullopt, false };
+      } else {
+        ArrowArrayView* view = nullptr;
+        const ArrowErrorCode decode_status = ArrowIpcDecoderDecodeArrayView (
+          decoder.get (), body_view, -1, &view, &error);
+        if (decode_status == ENOTSUP)
+          return { std::nullopt, true };
+        if (!detail::ok (decode_status) || !view ||
+            view->length != static_cast<std::int64_t> (bundle.size ()) ||
+            !detail::ok (ArrowArrayViewValidate (
+              view, NANOARROW_VALIDATION_LEVEL_FULL, &error)))
+          return { std::nullopt, false };
+
+        if (!fill_columns (bundle, *view, col_grids, column_mask))
+          return { std::nullopt, false };
+      }
 
       // Reject streams carrying more than one record batch.
       if (pos < size) {

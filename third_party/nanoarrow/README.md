@@ -28,3 +28,8 @@ Moppe compiles:
 Moppe uses the C API for serialization operations and the C++ helpers for
 resource ownership. Apache and FlatCC license notices are included alongside
 the sources.
+
+Local change in nanoarrow_ipc.{c,h}: expose the existing
+ArrowIpcBufferEncoder callback and ArrowIpcEncoderEncodeRecordBatch,
+with a zstd flag to emit RecordBatch.compression. Moppe streams the
+body separately so even a multi-gigabyte batch needs no staging copy.

@@ -558,6 +558,34 @@ NANOARROW_DLL ArrowErrorCode ArrowIpcEncoderEncodeSchema(struct ArrowIpcEncoder*
                                                          const struct ArrowSchema* schema,
                                                          struct ArrowError* error);
 
+struct ArrowIpcBufferEncoder {
+  /// \brief Callback invoked against each buffer to be encoded
+  ///
+  /// Encoding of buffers is left as a callback to accommodate dissociated data storage.
+  /// One implementation of this callback might copy all buffers into a contiguous body
+  /// for use in an arrow IPC stream, another implementation might store offsets and
+  /// lengths relative to a known arena.
+  ArrowErrorCode (*encode_buffer)(struct ArrowBufferView buffer_view,
+                                  struct ArrowIpcEncoder* encoder,
+                                  struct ArrowIpcBufferEncoder* buffer_encoder,
+                                  int64_t* offset, int64_t* length,
+                                  struct ArrowError* error);
+
+  /// \brief Pointer to arbitrary data used by encode_buffer()
+  void* encode_buffer_state;
+
+  /// \brief Finalized body length of the most recently encoded RecordBatch message
+  ///
+  /// encode_buffer() is expected to update this while encoding each buffer. After all
+  /// buffers are encoded, this will be written to the RecordBatch's .bodyLength
+  int64_t body_length;
+  int zstd;
+};
+
+ArrowErrorCode ArrowIpcEncoderEncodeRecordBatch(
+    struct ArrowIpcEncoder* encoder, struct ArrowIpcBufferEncoder* buffer_encoder,
+    const struct ArrowArrayView* array_view, struct ArrowError* error);
+
 /// \brief Encode a struct typed ArrayView to a flatbuffer RecordBatch, embedded in a
 /// Message.
 ///

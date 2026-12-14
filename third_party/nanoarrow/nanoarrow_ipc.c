@@ -28387,29 +28387,6 @@ ArrowErrorCode ArrowIpcEncoderEncodeSchema(struct ArrowIpcEncoder* encoder,
   return NANOARROW_OK;
 }
 
-struct ArrowIpcBufferEncoder {
-  /// \brief Callback invoked against each buffer to be encoded
-  ///
-  /// Encoding of buffers is left as a callback to accommodate dissociated data storage.
-  /// One implementation of this callback might copy all buffers into a contiguous body
-  /// for use in an arrow IPC stream, another implementation might store offsets and
-  /// lengths relative to a known arena.
-  ArrowErrorCode (*encode_buffer)(struct ArrowBufferView buffer_view,
-                                  struct ArrowIpcEncoder* encoder,
-                                  struct ArrowIpcBufferEncoder* buffer_encoder,
-                                  int64_t* offset, int64_t* length,
-                                  struct ArrowError* error);
-
-  /// \brief Pointer to arbitrary data used by encode_buffer()
-  void* encode_buffer_state;
-
-  /// \brief Finalized body length of the most recently encoded RecordBatch message
-  ///
-  /// encode_buffer() is expected to update this while encoding each buffer. After all
-  /// buffers are encoded, this will be written to the RecordBatch's .bodyLength
-  int64_t body_length;
-};
-
 static ArrowErrorCode ArrowIpcEncoderBuildContiguousBodyBufferCallback(
     struct ArrowBufferView buffer_view, struct ArrowIpcEncoder* encoder,
     struct ArrowIpcBufferEncoder* buffer_encoder, int64_t* offset, int64_t* length,
@@ -28477,7 +28454,7 @@ static ArrowErrorCode ArrowIpcEncoderEncodeRecordBatchImpl(
   return NANOARROW_OK;
 }
 
-static ArrowErrorCode ArrowIpcEncoderEncodeRecordBatch(
+ArrowErrorCode ArrowIpcEncoderEncodeRecordBatch(
     struct ArrowIpcEncoder* encoder, struct ArrowIpcBufferEncoder* buffer_encoder,
     const struct ArrowArrayView* array_view, struct ArrowError* error) {
   NANOARROW_DCHECK(encoder != NULL && encoder->private_data != NULL &&
@@ -28519,6 +28496,12 @@ static ArrowErrorCode ArrowIpcEncoderEncodeRecordBatch(
                              builder, (struct ns(Buffer)*)private->buffers.data,
                              private->buffers.size_bytes / sizeof(struct ns(Buffer))),
                          error);
+
+  if (buffer_encoder->zstd) {
+    FLATCC_RETURN_UNLESS_0(RecordBatch_compression_start(builder), error);
+    FLATCC_RETURN_UNLESS_0(BodyCompression_codec_add(builder, ns(CompressionType_ZSTD)), error);
+    FLATCC_RETURN_UNLESS_0(RecordBatch_compression_end(builder), error);
+  }
 
   FLATCC_RETURN_UNLESS_0(Message_header_RecordBatch_end(builder), error);
 

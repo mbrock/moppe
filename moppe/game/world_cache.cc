@@ -237,7 +237,10 @@ namespace moppe::game {
       std::ofstream output (path, std::ios::binary);
       if (!output)
         throw std::runtime_error ("can't write world cache: " + path.string ());
-      spatial::write_bundle (output, bundle);
+      spatial::write_bundle (output,
+                             bundle,
+                             spatial::FloatStorage::plain,
+                             spatial::Compression::zstd);
       output.close ();
       if (!output)
         throw std::runtime_error ("can't write world cache: " + path.string ());

@@ -414,6 +414,46 @@ MOPPE_TEST (read_bundle_file_column_mask_skips_unselected_columns) {
   std::filesystem::remove (path);
 }
 
+MOPPE_TEST (compressed_arrow_preserves_bits_and_skips_unselected_frames) {
+  using Mixed = spatial::Bundle<StoredRing, StoredDirection, StoredDensity>;
+  Mixed bundle (StoredRing { 4096 });
+  auto& densities = spatial::get<stored_density> (bundle);
+  densities[17] = -0.0f * stored_density[one];
+  densities[18] = 0.125f * stored_density[one];
+
+  std::stringstream stream (std::ios::in | std::ios::out | std::ios::binary);
+  spatial::write_bundle (
+    stream, bundle, spatial::FloatStorage::plain, spatial::Compression::zstd);
+  MOPPE_CHECK (stream.good ());
+  auto bytes = stream.str ();
+  MOPPE_CHECK (bytes.size () < 4096);
+  const auto restored = spatial::read_bundle<Mixed> (stream);
+  MOPPE_CHECK (restored.has_value ());
+  MOPPE_CHECK (std::signbit (
+    spatial::get<stored_density> (*restored)[17].numerical_value_in (one)));
+
+  // Break the first frame. A mapped read of just the second column
+  // must still succeed, even though the skipped vector has a child.
+  const auto frame = bytes.find ("\x28\xb5\x2f\xfd");
+  MOPPE_CHECK (frame != std::string::npos);
+  bytes[frame] ^= 1;
+  const auto path =
+    std::filesystem::temp_directory_path () / "moppe-corrupt-frame.arrows";
+  {
+    std::ofstream out (path, std::ios::binary);
+    out.write (bytes.data (), bytes.size ());
+    MOPPE_CHECK (out.good ());
+  }
+  MOPPE_CHECK (!spatial::read_bundle_file<Mixed> (path));
+#if defined(MOPPE_SPATIAL_USE_MMAP)
+  const auto selected = spatial::read_bundle_file<Mixed> (path, 2);
+  MOPPE_CHECK (selected.has_value ());
+  MOPPE_CHECK (spatial::get<stored_direction> (*selected).empty ());
+  MOPPE_CHECK (spatial::get<stored_density> (*selected) == densities);
+#endif
+  std::filesystem::remove (path);
+}
+
 MOPPE_TEST (fixed16_rejects_nan_columns_without_mutating_or_corrupting) {
   const float nan = std::numeric_limits<float>::quiet_NaN ();
   const std::array<float, 3> with_nan { 0.0f, nan, 1.0f };

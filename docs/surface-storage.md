@@ -77,6 +77,14 @@ readings are rebuilt from that geometry and current code. The normal writable
 cache stores every `GeneratedWorld` bundle together with compact topology and
 the forest plan, so a hit bypasses all renderer-free world analysis.
 
+Finished-world `.arrows` files use Arrow IPC buffer compression. Each
+nonempty buffer has its own checksummed Zstandard frame at level 1.
+The writer streams the body and seeks back to fill in the buffer lengths.
+On systems with memory mapping the reader decompresses one selected
+column at a time, skipping unused fields during play. The stream fallback
+decodes the whole batch. Old uncompressed files remain readable.
+This setting leaves published land and model files unchanged.
+
 ## Presentation boundary
 
 Presentation owns the conversion from typed columns to renderer resources:
