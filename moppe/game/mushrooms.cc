@@ -114,6 +114,11 @@ namespace moppe::game {
       return p + quantity_cast<isq::position_vector> (d);
     }
 
+    meters_t mushroom_height (const MushroomSite& site) {
+      return quantity_cast<isq::length> (row (site.kind).height * site.scale *
+                                         storybook_scale);
+    }
+
     MushroomFrame mushroom_frame (const MushroomSite& site,
                                   const position_t& at) {
       const direction_t up = unit_direction (normalized (
@@ -135,8 +140,7 @@ namespace moppe::game {
                .up = up,
                .east = east,
                .north = north,
-               .height = quantity_cast<isq::length> (
-                 row (site.kind).height * site.scale * storybook_scale),
+               .height = mushroom_height (site),
                .cooked = site.cooked };
     }
 
@@ -726,6 +730,7 @@ namespace moppe::game {
     m_streaming = false;
     m_forest = nullptr;
     m_loaded_forest_tiles.clear ();
+    m_settled.reset ();
     m_resident_sites.clear ();
     m_picked_sites.clear ();
     m_picked_ids.clear ();
@@ -908,7 +913,7 @@ namespace moppe::game {
           tile_key (tile_x (terrain::x_of (tp)), tile_z (terrain::z_of (tp)));
         m_tiles[mkey].push_back (mid);
         if (const auto mesh = m_meshes.find (mkey); mesh != m_meshes.end ())
-          mesh->second.dirty = true;
+          mesh->second.sites_changed ();
       }
     }
     for (const auto id : previous)
@@ -930,7 +935,7 @@ namespace moppe::game {
           m_meshes.erase (mkey);
         } else if (const auto mesh = m_meshes.find (mkey);
                    mesh != m_meshes.end ()) {
-          mesh->second.dirty = true;
+          mesh->second.sites_changed ();
         }
       }
       m_resident_sites.erase (sit);
@@ -966,6 +971,7 @@ namespace moppe::game {
     m_tiles.clear ();
     m_meshes.clear ();
     m_loaded_forest_tiles.clear ();
+    m_settled.reset ();
     m_resident_sites.clear ();
     m_picked_sites.clear ();
     m_picked_ids.clear ();
@@ -1011,6 +1017,16 @@ namespace moppe::game {
                              (z_of (at) / tile_d).numerical_value_in (one))),
                            m_forest_tiles_z);
 
+    const auto fine = m_forest_ctx.fine_terrain
+                        ? m_forest_ctx.fine_terrain->snapshot ()
+                        : nullptr;
+    // The entire window and all per-tile signatures are functions of
+    // these three values. A partial ring must resume even at rest.
+    const Focus window { cx, cz, fine ? fine->revision : 0 };
+    if (m_settled == window)
+      return;
+    m_settled.reset ();
+
     constexpr meters_t load_radius = 256.0f * u::m;
     constexpr meters_t evict_radius = 384.0f * u::m;
     const square_meters_t load_r2 = load_radius * load_radius;
@@ -1051,9 +1067,6 @@ namespace moppe::game {
     // Bring the nearest missing one in each frame, or the nearest planned
     // on ground the fine terrain has since refined or dropped, priming the
     // whole ring only at spawn and on an explicit teleport.
-    const auto fine = m_forest_ctx.fine_terrain
-                        ? m_forest_ctx.fine_terrain->snapshot ()
-                        : nullptr;
     std::optional<std::pair<int, int>> nearest;
     auto nearest_d2 = load_r2;
     for (int dz = -rz; dz <= rz; ++dz) {
@@ -1082,6 +1095,8 @@ namespace moppe::game {
     }
     if (nearest)
       load_forest_tile (nearest->first, nearest->second, fine.get ());
+    else
+      m_settled = window;
   }
 
   std::optional<std::uint32_t>
@@ -1359,6 +1374,25 @@ namespace moppe::game {
         if (found == m_tiles.end ())
           continue;
         TileMesh& tile = m_meshes[found->first];
+        // An aircraft can pass straight above a patch well outside its
+        // draw range. Bound every stem and cap, including leaning ones,
+        // before spending the mesh budget. Height never wraps.
+        if (!tile.heights) {
+          for (const auto id : found->second) {
+            const auto& stem = site (id);
+            const auto y = terrain::torus_position_value (stem.base)[1] * u::m;
+            const auto radius = 2.0f * mushroom_height (stem);
+            if (!tile.heights)
+              tile.heights = TileMesh::Heights { y - radius, y + radius };
+            else {
+              tile.heights->low = std::min (tile.heights->low, y - radius);
+              tile.heights->high = std::max (tile.heights->high, y + radius);
+            }
+          }
+        }
+        if (!tile.heights || y_of (camera) > tile.heights->high + draw_reach ||
+            y_of (camera) < tile.heights->low - draw_reach)
+          continue;
         if (tile.dirty)
           pending.push_back ({ d2, x, z, &tile, found->second });
         else

@@ -151,6 +151,35 @@ MOPPE_TEST (a_cold_mushroom_patch_builds_nearest_first_over_several_frames) {
   MOPPE_CHECK (renderer.x.size () == 10u);
 }
 
+MOPPE_TEST (flying_over_mushrooms_skips_meshes_until_the_descent) {
+  MushroomPlan plan;
+  plan.sites.push_back (mushroom_at (8.0f, 8.0f, MushroomKind::chanterelle));
+  MushroomPatch patch;
+  patch.rebuild (plan);
+  test::RecordingRenderer renderer;
+  const auto fly_at = [&] (meters_t height) {
+    renderer.meshes_drawn = 0;
+    patch.draw (renderer,
+                at_height (plan_position (8 * u::m, 8 * u::m), height));
+    return renderer.meshes_drawn;
+  };
+  MOPPE_CHECK (fly_at (250 * u::m) == 0);
+  MOPPE_CHECK (renderer.baked_vertex_counts.empty ());
+  MOPPE_CHECK (fly_at (30 * u::m) == 1);
+  MOPPE_CHECK (fly_at (250 * u::m) == 0);
+  MOPPE_CHECK (fly_at (30 * u::m) == 1);
+  MOPPE_CHECK (renderer.baked_vertex_counts.size () == 1);
+
+  // A tile can straddle a steep drop. Test the full range of heights.
+  auto high = plan.sites.front ();
+  high.base = terrain::torus_position (Vec3 (9.0f, 140.0f, 8.0f));
+  plan.sites.push_back (high);
+  patch.rebuild (plan);
+  MOPPE_CHECK (fly_at (200 * u::m) == 1);
+  MOPPE_CHECK (fly_at (20 * u::m) == 1);
+  MOPPE_CHECK (renderer.baked_vertex_counts.size () == 2);
+}
+
 MOPPE_TEST (mushroom_meshes_follow_picking_restore_and_rebuild) {
   MushroomPlan plan;
   plan.sites = {

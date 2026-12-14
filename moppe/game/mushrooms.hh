@@ -139,6 +139,16 @@ namespace moppe::game {
     struct TileMesh {
       render::MeshPtr mesh;
       bool dirty = true;
+      // The envelope includes picked mushrooms so restoring a basket
+      // never needs to recompute it. Refit when sites move, enter or leave.
+      struct Heights {
+        meters_t low, high;
+      };
+      std::optional<Heights> heights;
+      void sites_changed () {
+        heights.reset ();
+        dirty = true;
+      }
     };
 
     std::uint64_t tile_key (int x, int z) const;
@@ -153,6 +163,12 @@ namespace moppe::game {
     load_forest_tile (int wx, int wz, const terrain::FineTerrainSnapshot* fine);
     void evict_forest_tile (int wx, int wz);
 
+    struct Focus {
+      int x, z;
+      std::uint64_t revision;
+      bool operator== (const Focus&) const = default;
+    };
+    std::optional<Focus> m_settled;
     bool m_streaming = false;
     ForestStreamContext m_forest_ctx {};
     const ForestLandscape* m_forest = nullptr;
