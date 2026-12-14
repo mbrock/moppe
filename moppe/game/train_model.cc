@@ -3,7 +3,10 @@
 #include <array>
 
 namespace moppe::game {
-  void build_train_car (render::DrawList& dl, bool locomotive) {
+  void build_train_car (render::DrawList& dl,
+                        bool locomotive,
+                        bool distant,
+                        bool rear) {
     using namespace mesh_primitives;
     using u::m;
     const DisplayColor red (.88f, .085f, .105f), wine (.52f, .04f, .08f);
@@ -80,11 +83,31 @@ namespace moppe::game {
       dl.vertex (c);
       dl.vertex (d);
     };
+    // Use the tangent across the neighbouring waterlines and stations, not
+    // the normal of each facet. Keep the roof seam and end caps crisp.
+    const auto skin = [&] (size_t i, int s, size_t j) {
+      const auto row = contour (lines[i], s);
+      const auto next =
+        contour (lines[i + 1 < std::size (lines) ? i + 1 : i], s);
+      const auto prev = contour (lines[i ? i - 1 : i], s);
+      const auto across =
+        row[j + 1 < row.size () ? j + 1 : j] - row[j ? j - 1 : j];
+      dl.normal (normalized (cross (displacement_value (next[j] - prev[j]),
+                                    displacement_value (across) * s)));
+      dl.vertex (row[j]);
+    };
+    const DisplayColor lens = rear ? DisplayColor (1, .025f, .01f) : ivory;
     dl.material (.16f, .30f, .65f);
     dl.begin (render::Prim::Quads);
-    for (size_t i = 0; i + 1 < std::size (lines); ++i) {
-      const auto a = contour (lines[i], 1), b = contour (lines[i + 1], 1);
-      const auto c = contour (lines[i], -1), d = contour (lines[i + 1], -1);
+    for (size_t i = 0, next; i + 1 < std::size (lines); i = next) {
+      // Collapse shallow changes in curvature but retain both edges of
+      // the light strip, waist stripe and window band at either distance.
+      next = i + 1;
+      if (distant &&
+          (i == 0 || i == 2 || i == 9 || i == 11 || i == 14 || i == 17))
+        ++next;
+      const auto a = contour (lines[i], 1), b = contour (lines[next], 1);
+      const auto c = contour (lines[i], -1), d = contour (lines[next], -1);
       quad (a[0], c[0], d[0], b[0], wine);
       if (!locomotive) {
         quad (c[1], a[1], b[1], d[1], wine);
@@ -97,7 +120,7 @@ namespace moppe::game {
         DisplayColor paint = lines[i].paint;
         const bool lamp = i == 4 && j >= 4 && j <= 6;
         if (i >= 3 && i <= 5 && j >= 4 && j <= 6)
-          paint = lamp ? ivory : rubber;
+          paint = lamp ? lens : rubber;
         if (i == 9 && j <= 1)
           paint = rubber;
         if (i == 11 || i == 12) {
@@ -106,8 +129,20 @@ namespace moppe::game {
           dl.material (.32f, .13f, .92f);
         }
         dl.lit (!lamp);
-        quad (a[j], b[j], b[j + 1], a[j + 1], paint);
-        quad (c[j], c[j + 1], d[j + 1], d[j], paint);
+        if (locomotive) {
+          dl.color (paint);
+          skin (i, 1, j);
+          skin (next, 1, j);
+          skin (next, 1, j + 1);
+          skin (i, 1, j + 1);
+          skin (i, -1, j);
+          skin (i, -1, j + 1);
+          skin (next, -1, j + 1);
+          skin (next, -1, j);
+        } else {
+          quad (a[j], b[j], b[j + 1], a[j + 1], paint);
+          quad (c[j], c[j + 1], d[j + 1], d[j], paint);
+        }
         dl.lit (true);
         dl.material (.16f, .30f, .65f);
       }
@@ -122,6 +157,131 @@ namespace moppe::game {
         quad (a[j], b[j], b[j + 1], a[j + 1], l.paint);
     }
     dl.end ();
+
+    if (locomotive) {
+      // Swept snow fairing hides the lead axle from the platform.
+      const auto plough = [&] (meters_t x) {
+        return std::array { panel_point (x, .24f * m, 5.89f * m),
+                            panel_point (x, .91f * m, 5.78f * m),
+                            panel_point (x, .91f * m, 6.34f * m),
+                            panel_point (x, .36f * m, 6.54f * m),
+                            panel_point (x, .24f * m, 6.49f * m) };
+      };
+      section_mesh (dl, plough (-.97f * m), plough (.97f * m), iron);
+      // Keep all three markers, even when the approaching train is tiny.
+      dl.push ();
+      dl.translate (panel_point (m0, 3.29f * m, 4.14f * m));
+      dl.rotate (-1.107f * u::rad, axis_x);
+      box (-.18f * m,
+           -.076f * m,
+           -.03f * m,
+           .18f * m,
+           .076f * m,
+           .018f * m,
+           rubber);
+      dl.lit (false);
+      box (
+        -.14f * m, -.043f * m, .018f * m, .14f * m, .043f * m, .027f * m, lens);
+      dl.lit (true);
+      dl.pop ();
+    }
+
+    const auto collector_arm = [&] (meters_t x, meters_t r) {
+      dl.push ();
+      dl.translate (panel_point (x, 4.85f * m, -2.02f * m));
+      for (int arm : { -1, 1 }) {
+        dl.push ();
+        dl.rotate (arm * .34f * u::rad, axis_x);
+        box (-r, -r, -1.86f * m, r, r, m0, red);
+        dl.pop ();
+      }
+      dl.pop ();
+    };
+
+    if (distant) {
+      // No glass pass or cabin. Bake the shadow of the seats and reflected
+      // sky into five bays, leaving the same cream vestibule doors.
+      box (
+        -1.26f * m, .47f * m, -5.69f * m, 1.26f * m, .94f * m, 5.69f * m, iron);
+      for (int turn : { 0, 1 }) {
+        dl.push ();
+        dl.rotate (turn * (tau / 2), world_up);
+        box (-1.04f * m,
+             .085f * m,
+             3.14f * m,
+             1.04f * m,
+             .61f * m,
+             5.65f * m,
+             rubber);
+        if (turn || !locomotive)
+          box (-.8f * m, 1.06f * m, end, .8f * m, 3.56f * m, 7.f * m, rubber);
+        if (!locomotive) {
+          dl.begin (render::Prim::Quads);
+          const auto panel = [&] (meters_t x,
+                                  meters_t y,
+                                  meters_t high,
+                                  meters_t z,
+                                  meters_t far,
+                                  DisplayColor paint) {
+            quad (panel_point (x, y, z),
+                  panel_point (x, high, z),
+                  panel_point (x, high, far),
+                  panel_point (x, y, far),
+                  paint);
+          };
+          panel (1.46f * m, 1.82f * m, 3.12f * m, -end, end, red);
+          panel (
+            1.465f * m, 1.82f * m, 3.12f * m, -4.83f * m, 4.83f * m, rubber);
+          for (int i = -2; i <= 2; ++i) {
+            const meters_t z = i * (1.9f * m);
+            panel (1.47f * m,
+                   1.82f * m,
+                   2.21f * m,
+                   z - .87f * m,
+                   z + .87f * m,
+                   glass);
+            panel (
+              1.47f * m, 2.21f * m, 3.12f * m, z - .87f * m, z + .87f * m, sky);
+          }
+          for (int s : { -1, 1 }) {
+            const meters_t z = s * (5.55f * m);
+            panel (1.48f * m,
+                   1.13f * m,
+                   3.35f * m,
+                   z - .54f * m,
+                   z + .54f * m,
+                   ivory);
+            panel (1.49f * m,
+                   1.85f * m,
+                   3.09f * m,
+                   z - .38f * m,
+                   z + .38f * m,
+                   glass);
+          }
+          dl.end ();
+        }
+        dl.pop ();
+      }
+      if (locomotive) {
+        collector_arm (m0, .055f * m);
+        box (-.98f * m,
+             5.44f * m,
+             -3.89f * m,
+             .98f * m,
+             5.535f * m,
+             -3.65f * m,
+             iron);
+        box (-.74f * m,
+             3.90f * m,
+             -4.78f * m,
+             .74f * m,
+             4.25f * m,
+             -1.67f * m,
+             iron);
+      }
+      dl.plain ();
+      return;
+    }
 
     // Recessed bogies below the side skirts, bellows at coupled ends only.
     dl.material (.44f, .54f, 0);
@@ -187,9 +347,113 @@ namespace moppe::game {
     }
 
     if (locomotive) {
+      // Twin parked wipers on the raked glass. Each blade follows the
+      // tangent of the screen just outboard of the centre section.
+      dl.material (.43f, .41f, .14f);
+      for (int s : { -1, 1 }) {
+        dl.push ();
+        dl.translate (panel_point (s * (.46f * m), 2.19f * m, 6.16f * m));
+        dl.rotate (-1.067f * u::rad, axis_x);
+        emit_cyl_z (dl,
+                    m0,
+                    m0,
+                    -.04f * m,
+                    .045f * m,
+                    .043f * m,
+                    .038f * m,
+                    10,
+                    rubber,
+                    slate);
+        dl.rotate (s * .24f * u::rad, axis_z);
+        box (-.014f * m, m0, .024f * m, .014f * m, .81f * m, .044f * m, iron);
+        dl.translate (panel_point (m0, .79f * m, m0));
+        dl.rotate (-s * .30f * u::rad, axis_z);
+        box (-.019f * m,
+             -.49f * m,
+             .008f * m,
+             .019f * m,
+             .49f * m,
+             .026f * m,
+             rubber);
+        dl.pop ();
+      }
+      // Winged enamel badge below the glass.
+      dl.push ();
+      dl.translate (panel_point (m0, 1.97f * m, 6.516f * m));
+      dl.rotate (-.942f * u::rad, axis_x);
+      box (-.27f * m,
+           -.017f * m,
+           -.012f * m,
+           .27f * m,
+           .017f * m,
+           .015f * m,
+           steel);
+      dl.rotate (tau / 8, axis_z);
+      box (
+        -.09f * m, -.09f * m, -.02f * m, .09f * m, .09f * m, .019f * m, ivory);
+      box (-.055f * m,
+           -.055f * m,
+           .019f * m,
+           .055f * m,
+           .055f * m,
+           .027f * m,
+           wine);
+      dl.pop ();
+      // Lower cooling slot with a stainless lip and centre divider.
+      dl.push ();
+      dl.translate (panel_point (m0, .59f * m, 6.46f * m));
+      dl.rotate (-.349f * u::rad, axis_x);
+      box (-.8f * m, -.15f * m, -.03f * m, .8f * m, .15f * m, .01f * m, rubber);
+      for (int k : { -1, 0, 1 }) {
+        const meters_t y = k * (.075f * m);
+        box (
+          -.77f * m, y, -.01f * m, .77f * m, y + .019f * m, .022f * m, slate);
+      }
+      box (-.04f * m, -.15f * m, m0, .04f * m, .15f * m, .028f * m, iron);
+      box (-.95f * m,
+           -.245f * m,
+           -.023f * m,
+           .95f * m,
+           -.219f * m,
+           .028f * m,
+           steel);
+      dl.pop ();
       for (int s : { -1, 1 }) {
         dl.push ();
         dl.translate (panel_point (s * (1.47f * m), m0, m0));
+        // Crew access, inset handle, window gasket and step.
+        box (-.014f * m,
+             1.08f * m,
+             .18f * m,
+             .014f * m,
+             3.35f * m,
+             .98f * m,
+             rubber);
+        box (
+          -.018f * m, 1.12f * m, .21f * m, .018f * m, 3.32f * m, .95f * m, red);
+        box (-.022f * m,
+             2.08f * m,
+             .28f * m,
+             .022f * m,
+             3.14f * m,
+             .88f * m,
+             rubber);
+        box (-.025f * m,
+             2.13f * m,
+             .33f * m,
+             .025f * m,
+             3.09f * m,
+             .83f * m,
+             glass);
+        box (-.033f * m,
+             1.91f * m,
+             .28f * m,
+             .033f * m,
+             1.946f * m,
+             .45f * m,
+             steel);
+        box (
+          -.15f * m, .86f * m, .20f * m, .035f * m, .91f * m, .96f * m, steel);
         // Louver banks and the twin diamonds of the line.
         for (int i : { 0, 1, 2 }) {
           const meters_t z = (-5.25f + 1.52f * i) * m;
@@ -206,7 +470,7 @@ namespace moppe::game {
         }
         for (int i : { -1, 1 }) {
           dl.push ();
-          dl.translate (panel_point (m0, 2.52f * m, (-.36f + .31f * i) * m));
+          dl.translate (panel_point (m0, 2.52f * m, (-.68f + .31f * i) * m));
           dl.rotate (tau / 8, axis_x);
           box (-.02f * m,
                -.22f * m,
@@ -241,16 +505,7 @@ namespace moppe::game {
              4.25f * m,
              -1.97f * m,
              iron);
-        dl.push ();
-        dl.translate (panel_point (x, 4.85f * m, -2.02f * m));
-        for (int arm : { -1, 1 }) {
-          dl.push ();
-          dl.rotate (arm * .34f * u::rad, axis_x);
-          box (
-            -.037f * m, -.037f * m, -1.86f * m, .037f * m, .037f * m, m0, red);
-          dl.pop ();
-        }
-        dl.pop ();
+        collector_arm (x, .037f * m);
       }
       box (-.98f * m,
            5.44f * m,
@@ -390,6 +645,62 @@ namespace moppe::game {
                z + .02f * m,
                steel);
         }
+        // Leather cases between the rack dividers, with brass clasps.
+        for (int bay : { -2, 0, 1 }) {
+          const meters_t z = (1.9f * bay + .26f * turn) * m;
+          box (.81f * m,
+               3.15f * m,
+               z - .34f * m,
+               1.22f * m,
+               3.38f * m,
+               z + .34f * m,
+               bay ? oak : wine);
+          for (int s : { -1, 1 }) {
+            const meters_t strap = z + s * (.21f * m);
+            box (.80f * m,
+                 3.15f * m,
+                 strap - .019f * m,
+                 1.23f * m,
+                 3.39f * m,
+                 strap + .019f * m,
+                 iron);
+            box (.79f * m,
+                 3.24f * m,
+                 strap - .027f * m,
+                 .81f * m,
+                 3.29f * m,
+                 strap + .027f * m,
+                 gold);
+          }
+          box (.77f * m,
+               3.26f * m,
+               z - .08f * m,
+               .81f * m,
+               3.29f * m,
+               z + .08f * m,
+               rubber);
+        }
+        box (.742f * m,
+             3.205f * m,
+             -4.8f * m,
+             .785f * m,
+             3.225f * m,
+             4.8f * m,
+             steel);
+        box (1.18f * m,
+             1.752f * m,
+             -4.76f * m,
+             1.21f * m,
+             1.799f * m,
+             4.76f * m,
+             oak);
+        box (1.28f * m,
+             1.815f * m,
+             -4.76f * m,
+             1.39f * m,
+             1.83f * m,
+             4.76f * m,
+             slate);
         for (int s : { -1, 1 }) {
           const meters_t z = s * (5.55f * m);
           const meters_t jamb = s * (5.65f * m);
@@ -429,12 +740,35 @@ namespace moppe::game {
                z + .38f * m,
                glass);
           box (1.48f * m,
-               1.66f * m,
-               z + .40f * m,
-               1.51f * m,
-               1.78f * m,
-               z + .50f * m,
+               1.15f * m,
+               z - .012f * m,
+               1.495f * m,
+               3.34f * m,
+               z + .012f * m,
+               rubber);
+          box (1.48f * m,
+               1.16f * m,
+               z - .53f * m,
+               1.49f * m,
+               1.22f * m,
+               z + .53f * m,
                gold);
+          dl.push ();
+          dl.translate (panel_point (1.48f * m, 1.70f * m, z + .43f * m));
+          dl.rotate (tau / 4, world_up);
+          emit_cyl_z (
+            dl, m0, m0, m0, .02f * m, .08f * m, .07f * m, 12, iron, gold);
+          emit_cyl_z (dl,
+                      m0,
+                      m0,
+                      .02f * m,
+                      .03f * m,
+                      .044f * m,
+                      .04f * m,
+                      12,
+                      rubber,
+                      wool);
+          dl.pop ();
           box (1.20f * m,
                .94f * m,
                z - .57f * m,
@@ -457,6 +791,25 @@ namespace moppe::game {
 
       // Two plus one, the single on the platform side. The head rolls sit
       // below seated eye height so the landscape stays visible along the car.
+      const auto pad = [&] (meters_t width,
+                            meters_t low,
+                            meters_t high,
+                            meters_t back,
+                            meters_t front,
+                            meters_t radius,
+                            DisplayColor fabric) {
+        const auto profile = [&] (meters_t x) {
+          return std::array { panel_point (x, low + radius, back),
+                              panel_point (x, high - radius, back),
+                              panel_point (x, high, back + radius),
+                              panel_point (x, high, front - radius),
+                              panel_point (x, high - radius, front),
+                              panel_point (x, low + radius, front),
+                              panel_point (x, low, front - radius),
+                              panel_point (x, low, back + radius) };
+        };
+        section_mesh (dl, profile (-width), profile (width), fabric);
+      };
       dl.material (0, .74f, 0, .32f);
       for (int row = -4; row <= 4; ++row) {
         for (auto x : { -.99f * m, -.45f * m, .84f * m }) {
@@ -469,26 +822,49 @@ namespace moppe::game {
                1.51f * m,
                .14f * m,
                slate);
-          box (-.24f * m,
+          pad (.235f * m,
                1.49f * m,
-               -.22f * m,
-               .24f * m,
                1.61f * m,
+               -.22f * m,
                .28f * m,
+               .035f * m,
                wool);
           for (int s : { -1, 1 }) {
             const meters_t edge = s * (.247f * m);
-            box (edge - .022f * m,
+            // Bent steel supports under the cantilevered birch arms.
+            dl.push ();
+            dl.translate (panel_point (edge, m0, m0));
+            const auto bracket = [&] (meters_t t) {
+              return std::array { panel_point (t, 1.52f * m, -.20f * m),
+                                  panel_point (t, 1.76f * m, -.16f * m),
+                                  panel_point (t, 1.76f * m, .03f * m),
+                                  panel_point (t, 1.52f * m, -.10f * m) };
+            };
+            section_mesh (dl, bracket (-.017f * m), bracket (.017f * m), iron);
+            pad (.022f * m,
                  1.75f * m,
-                 -.22f * m,
-                 edge + .022f * m,
                  1.81f * m,
+                 -.22f * m,
                  .22f * m,
+                 .018f * m,
                  birch);
+            dl.pop ();
           }
           dl.translate (panel_point (m0, 1.52f * m, -.20f * m));
           dl.rotate (-.14f * u::rad, axis_x);
-          box (-.24f * m, m0, -.07f * m, .24f * m, .67f * m, .06f * m, wool);
+          pad (.232f * m, m0, .65f * m, -.07f * m, .06f * m, .048f * m, wool);
+          for (int s : { -1, 1 }) {
+            dl.push ();
+            dl.translate (panel_point (s * (.197f * m), m0, m0));
+            pad (.034f * m,
+                 .065f * m,
+                 .575f * m,
+                 .022f * m,
+                 .098f * m,
+                 .032f * m,
+                 piping);
+            dl.pop ();
+          }
           box (-.19f * m,
                .12f * m,
                -.09f * m,
@@ -496,20 +872,34 @@ namespace moppe::game {
                .42f * m,
                -.07f * m,
                birch);
-          box (-.236f * m,
-               .58f * m,
+          box (-.043f * m,
+               .397f * m,
+               -.105f * m,
+               .043f * m,
+               .445f * m,
+               -.07f * m,
+               slate);
+          pad (.225f * m,
+               .54f * m,
+               .697f * m,
                -.074f * m,
-               .236f * m,
-               .69f * m,
-               .08f * m,
+               .105f * m,
+               .045f * m,
                piping);
-          box (-.155f * m,
-               .53f * m,
-               -.08f * m,
-               .155f * m,
+          pad (.14f * m,
+               .52f * m,
                .71f * m,
-               .092f * m,
+               -.083f * m,
+               .115f * m,
+               .048f * m,
                ivory);
+          box (-.14f * m,
+               .577f * m,
+               .114f * m,
+               .14f * m,
+               .59f * m,
+               .117f * m,
+               wine);
           dl.pop ();
         }
       }

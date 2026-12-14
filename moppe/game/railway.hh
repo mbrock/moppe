@@ -32,11 +32,16 @@ namespace moppe::game {
     struct Section {
       position_t origin;
       render::MeshPtr mesh;
+      std::vector<Mat4> panels {};
     };
     std::vector<Section> m_track;
     std::vector<mov::Trunk> m_piers;
     std::vector<mov::SolidBox> m_platforms;
-    render::MeshPtr m_engine, m_coach;
+    struct Consist {
+      render::MeshPtr engine, coach, tail;
+    };
+    Consist m_express, m_distant;
+    render::MeshPtr m_panel;
     std::unique_ptr<render::Font> m_font;
     render::WorldTextPtr m_names;
   };

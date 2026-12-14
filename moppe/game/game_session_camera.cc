@@ -151,10 +151,10 @@ namespace moppe::game {
         rig.ahead = left;
       else
         rig.ahead = unit_direction (Quaternion::rotate (
-          direction_value (rig.ahead), Vec3 (0, 1, 0), 0.58f * u::rad));
+          direction_value (rig.ahead), Vec3 (0, 1, 0), 0.25f * u::rad));
       rig.distance = 42.0f * u::m;
       rig.nearest = 12.0f * u::m;
-      rig.elevation = 29.0f * u::deg;
+      rig.elevation = 38.0f * u::deg;
       break;
     }
     case Doing::Way::bus: {

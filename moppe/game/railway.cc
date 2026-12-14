@@ -4,7 +4,86 @@
 #include <moppe/game/world_ground.hh>
 
 namespace moppe::game {
-  void build_train_car (render::DrawList&, bool locomotive);
+  void
+  build_train_car (render::DrawList&, bool locomotive, bool distant, bool rear);
+
+  // One reusable four-metre panel. A full lap has over 130,000 sleepers;
+  // only the formation and the supports need their own survey geometry.
+  static render::MeshPtr track_panel (render::Renderer& renderer) {
+    using namespace mesh_primitives;
+    using u::m;
+    render::DrawList dl;
+    const DisplayColor iron (.34f, .23f, .17f), zinc (.71f, .74f, .75f);
+    for (int j = -5; j <= 5; j += 2) {
+      const auto z = (j / 3.f) * m;
+      emit_box (dl,
+                -1.3f * m,
+                -.3f * m,
+                z - .115f * m,
+                1.3f * m,
+                -.16f * m,
+                z + .115f * m,
+                DisplayColor (.57f, .54f, .49f));
+      for (int side : { -1, 1 }) {
+        const auto x = side * .75f * m;
+        emit_box (dl,
+                  x - .15f * m,
+                  -.16f * m,
+                  z - .1f * m,
+                  x + .15f * m,
+                  -.135f * m,
+                  z + .1f * m,
+                  iron);
+        for (int edge : { -1, 1 }) {
+          const auto clip = x + edge * .095f * m;
+          emit_box (dl,
+                    clip - .03f * m,
+                    -.14f * m,
+                    z - .055f * m,
+                    clip + .03f * m,
+                    -.09f * m,
+                    z + .055f * m,
+                    DisplayColor (.54f, .32f, .19f));
+        }
+      }
+    }
+    for (int side : { -1, 1 }) {
+      const auto x = side * .75f * m;
+      emit_box (dl,
+                x - .07f * m,
+                -.135f * m,
+                -2.02f * m,
+                x + .07f * m,
+                -.115f * m,
+                2.02f * m,
+                iron);
+      emit_box (dl,
+                x - .023f * m,
+                -.115f * m,
+                -2.02f * m,
+                x + .023f * m,
+                -.05f * m,
+                2.02f * m,
+                iron);
+      emit_box (dl,
+                x - .045f * m,
+                -.05f * m,
+                -2.02f * m,
+                x + .045f * m,
+                m0,
+                2.02f * m,
+                zinc);
+    }
+    emit_box (dl,
+              -.014f * m,
+              5.53f * m,
+              -2.04f * m,
+              .014f * m,
+              5.558f * m,
+              2.04f * m,
+              iron);
+    return renderer.create_mesh (dl);
+  }
 
   void Railway::plan (const BusLine& line, PlacesPlan& layout) {
     using u::m;
@@ -40,11 +119,18 @@ namespace moppe::game {
     if (line.empty ())
       return;
     render::DrawList dl;
-    build_train_car (dl, true);
-    m_engine = r.create_mesh (dl);
-    dl.clear ();
-    build_train_car (dl, false);
-    m_coach = r.create_mesh (dl);
+    for (bool distant : { false, true }) {
+      auto& train = distant ? m_distant : m_express;
+      const auto car = [&] (bool engine, bool rear) {
+        dl.clear ();
+        build_train_car (dl, engine, distant, rear);
+        return r.create_mesh (dl);
+      };
+      train.engine = car (true, false);
+      train.coach = car (false, false);
+      train.tail = car (true, true);
+    }
+    m_panel = track_panel (r);
     const DisplayColor stone (.64f, .61f, .55f), steel (.23f, .26f, .28f),
       teal (.06f, .29f, .31f), yellow (1, .74f, .12f);
     if (!m_font)
@@ -166,6 +252,8 @@ namespace moppe::game {
     for (int first = 0; first < count; first += 48) {
       dl.clear ();
       const auto origin = line.point (start + first * stride);
+      std::vector<Mat4> panels;
+      panels.reserve (48);
       for (int i = first; i < std::min (first + 48, count); ++i) {
         const auto s = start + i * stride;
         const auto a = line.point (s), b = line.point (s + stride);
@@ -176,10 +264,13 @@ namespace moppe::game {
         const auto half =
           length (position_value (b) - position_value (a)) * 0.5f * m;
         dl.push ();
-        dl.mult (model_mesh::body_frame (
+        const auto frame = model_mesh::body_frame (
           position (position_value (mid) - position_value (origin)),
           forward,
-          world_up));
+          world_up);
+        dl.mult (frame);
+        panels.push_back (frame *
+                          Mat4::scaling (Vec3 (1, 1, meters_value (half) / 2)));
         auto beam =
           [&] (meters_t x, meters_t y, meters_t w, meters_t h, DisplayColor c) {
             emit_box (dl,
@@ -235,7 +326,6 @@ namespace moppe::game {
         }
         // Contact wire at the pantograph shoe. The lift span is a dead
         // section; the train coasts between the two abutments.
-        beam (m0, 5.53f * m, .028f * m, .028f * m, steel);
         if (i % 10 == 0) {
           const auto base = bridge ? -.35f * m : -rise - 1.5f * m;
           emit_box (dl,
@@ -275,29 +365,6 @@ namespace moppe::game {
         }
         beam (
           m0, -.38f * m, 4.f * m, .14f * m, DisplayColor (.34f, .31f, .29f));
-        for (int j = -5; j <= 5; j += 2) {
-          const auto z = half * j / 6;
-          emit_box (dl,
-                    -1.3f * m,
-                    -.3f * m,
-                    z - .11f * m,
-                    1.3f * m,
-                    -.16f * m,
-                    z + .11f * m,
-                    DisplayColor (.57f, .54f, .49f));
-        }
-        for (int side : { -1, 1 }) {
-          beam (side * .75f * m,
-                -.16f * m,
-                .065f * m,
-                .12f * m,
-                DisplayColor (.37f, .23f, .16f));
-          beam (side * .75f * m,
-                -.05f * m,
-                .09f * m,
-                .05f * m,
-                DisplayColor (.71f, .74f, .75f));
-        }
         if (bridge && rise > 2.25f * m && s - last_pier >= 22.0f * m &&
             !ground.on_road (at, 7.0f * m, true)) {
           last_pier = s;
@@ -387,7 +454,7 @@ namespace moppe::game {
         }
         dl.pop ();
       }
-      m_track.push_back ({ origin, r.create_mesh (dl) });
+      m_track.push_back ({ origin, r.create_mesh (dl), std::move (panels) });
     }
     // The survey crosses the seam. TrunkField places periodic copies of
     // canonical shapes, even when the track mesh belongs to the next lap.
@@ -409,28 +476,45 @@ namespace moppe::game {
     using u::m;
     if (m_track.empty ())
       return;
+    const auto detail =
+      std::clamp (r.scene_focal_pixels () * .28f * m, 110.f * m, 320.f * m);
     for (const auto& section : m_track) {
       const auto at =
         terrain::nearest_image (section.origin, camera, line.period ());
-      if (length (moppe::plan (at) - moppe::plan (camera)) < 2300.0f * m)
-        r.draw_mesh (*section.mesh, Mat4::translation (position_value (at)));
+      const auto distance =
+        length (position_value (at) - position_value (camera)) * m;
+      if (distance > 2300.f * m)
+        continue;
+      const auto model = Mat4::translation (position_value (at));
+      r.draw_mesh (*section.mesh, model);
+      if (distance < detail + 200.f * m) {
+        const auto eye = position_value (camera) - position_value (at);
+        for (const auto& panel : section.panels)
+          if (length (panel.transform_point (Vec3 ()) - eye) * m < detail)
+            r.draw_mesh (*m_panel, model * panel);
+      }
     }
     if (m_names)
       r.draw_world_text (*m_names);
     lift.draw (r, line, now, camera);
     for (std::size_t k = 0; k < line.buses (); ++k) {
       const auto train = *line.bus_at (k, now);
-      if (length (terrain::minimum_image (moppe::plan (train.position) -
-                                            moppe::plan (camera),
-                                          line.period ())) > 1800.0f * m)
+      const auto centre =
+        terrain::nearest_image (train.position, camera, line.period ());
+      const auto distance =
+        length (position_value (centre) - position_value (camera)) * m;
+      if (distance > 1800.0f * m)
         continue;
+      const auto& cars = distance < detail ? m_express : m_distant;
       for (int i = 0; i < 4; ++i) {
         const auto s = train.along + (1 - i) * 14.0f * m;
         const auto at =
           terrain::nearest_image (line.point (s), camera, line.period ());
         const auto ahead = line.carriage_heading (s);
         // Keep temporal history per car, even as other trains leave view.
-        r.draw_mesh (i == 0 || i == 3 ? *m_engine : *m_coach,
+        r.draw_mesh (i == 0   ? *cars.engine
+                     : i == 3 ? *cars.tail
+                              : *cars.coach,
                      model_mesh::body_frame (
                        at, i == 3 ? -ahead : ahead, mesh_primitives::world_up),
                      0x310000000ULL + 4 * k + i);
