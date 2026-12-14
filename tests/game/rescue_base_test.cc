@@ -2,7 +2,10 @@
 #include <moppe/game/equipment_step.hh>
 #include <moppe/game/fleet_render.hh>
 #include <moppe/game/game_session.hh>
+#include <moppe/game/lift_bridge.hh>
 #include <moppe/game/parking.hh>
+#include <moppe/game/rail_route.hh>
+#include <moppe/game/railway.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/game/way_back.hh>
@@ -129,6 +132,30 @@ namespace {
                              ForestPlan {});
     }
   };
+}
+
+MOPPE_TEST (elevated_rail_keeps_twenty_metres_and_stairs_reach_grade) {
+  RescueBaseFixture fx;
+  const auto ground = fx.ground ();
+  const auto line = plan_rail_route (ground, PlacesPlan {}, BusLine {});
+  MOPPE_CHECK (line.stops ().size () == 4);
+  // This fixture is level at 80 m, including the join across the seam.
+  for (meters_t s {}; s <= line.length (); s += 1.f * u::m)
+    MOPPE_CHECK_NEAR (meters_value (y_of (line.point (s))), 100.f, .001f);
+  test::RecordingRenderer renderer;
+  Railway railway;
+  railway.rebuild (renderer, ground, line, LiftBridge {});
+  for (const auto& stop : line.stops ()) {
+    MOPPE_CHECK (std::ranges::any_of (
+      railway.platforms (), [&] (const mov::SolidBox& box) {
+        const auto top =
+          y_of (box.center) + extent_value (box.half_extents)[1] * u::m;
+        return box.walkable_floor && abs (top - 80.f * u::m) < .17f * u::m &&
+               length (terrain::torus_offset (plan (box.center),
+                                              terrain::plan (stop.sign),
+                                              ground.period ())) < 14.f * u::m;
+      }));
+  }
 }
 
 MOPPE_TEST (
