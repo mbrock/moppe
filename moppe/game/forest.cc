@@ -1806,16 +1806,14 @@ namespace moppe::game {
     }
   }
 
-  std::uint64_t
+  terrain::FineTerrainSnapshot::HeightRevision
   fine_ground_signature (const terrain::FineTerrainCache::Snapshot* fine,
                          int tiles_x,
                          int tiles_z,
                          int tx,
                          int tz) {
-    using Snapshot = terrain::FineTerrainCache::Snapshot;
-    if (!fine || !fine->has_origin || tiles_x <= 0 || tiles_z <= 0 ||
-        fine->tiles_x <= 0 || fine->tiles_z <= 0)
-      return 0;
+    if (!fine || !fine->has_origin || tiles_x <= 0 || tiles_z <= 0)
+      return {};
     // Planners read the ground a few metres round their sites: a tree's
     // root check and normal, a boulder's rim and the slope uphill of it,
     // a mushroom's arc round its tree.
@@ -1823,36 +1821,29 @@ namespace moppe::game {
     const terrain::TerrainDomain& domain = fine->coarse_domain;
     const meters_t tile_w = domain.period_x () / static_cast<float> (tiles_x);
     const meters_t tile_d = domain.period_z () / static_cast<float> (tiles_z);
-    const meters_t fine_w =
-      domain.spacing_x () * static_cast<float> (Snapshot::tile_coarse);
-    const meters_t fine_d =
-      domain.spacing_z () * static_cast<float> (Snapshot::tile_coarse);
-    const auto first = [] (meters_t at, meters_t size) {
-      return static_cast<int> (
-        std::floor ((at / size).numerical_value_in (one)));
-    };
-    const int fx0 = first (static_cast<float> (tx) * tile_w - margin, fine_w);
-    const int fx1 =
-      first (static_cast<float> (tx + 1) * tile_w + margin, fine_w);
-    const int fz0 = first (static_cast<float> (tz) * tile_d - margin, fine_d);
-    const int fz1 =
-      first (static_cast<float> (tz + 1) * tile_d + margin, fine_d);
-    std::uint64_t signature = 0;
-    for (int fz = fz0; fz <= fz1; ++fz)
-      for (int fx = fx0; fx <= fx1; ++fx) {
-        const int wx = terrain::wrap_index (fx, fine->tiles_x);
-        const int wz = terrain::wrap_index (fz, fine->tiles_z);
-        if (!fine->in_window (wx, wz))
-          continue;
-        const Snapshot::SlotView& slot = fine->slots[static_cast<std::size_t> (
-          (wz & (Snapshot::window_tiles - 1)) * Snapshot::window_tiles +
-          (wx & (Snapshot::window_tiles - 1)))];
-        if (!slot.heights || slot.tx != wx || slot.tz != wz)
-          continue;
-        signature ^= slot.installed_at + 0x9e3779b97f4a7c15ULL +
-                     (signature << 6) + (signature >> 2);
-      }
-    return signature;
+    const meters_t x0 = tx * tile_w - margin;
+    const meters_t z0 = tz * tile_d - margin;
+    const meters_t x1 = (tx + 1) * tile_w + margin;
+    const meters_t z1 = (tz + 1) * tile_d + margin;
+    return fine->height_revision (plan_position (x0, z0),
+                                  plan_position (x1, z1));
+  }
+
+  int forest_tile_count (meters_t period) {
+    return std::max (
+      1,
+      static_cast<int> (
+        std::ceil ((period / stream_tile_target).numerical_value_in (one))));
+  }
+
+  const std::vector<render::ForestInstance>* ForestLandscape::uncut_tile (
+    int x, int z, terrain::FineTerrainSnapshot::HeightRevision ground) const {
+    // A forest replanned after felling can omit a mushroom's host.
+    const auto it = m_physics_tiles.find (tile_key (x, z));
+    if (it == m_physics_tiles.end () || it->second.fine_ground != ground ||
+        !m_felled_ids.empty ())
+      return nullptr;
+    return &it->second.trees;
   }
 
   void ForestLandscape::begin_streaming (render::Renderer& renderer,
@@ -1876,14 +1867,8 @@ namespace moppe::game {
     const meters_t depth = domain.period_z ();
     m_period = spatial_extent_in_metres (
       Vec3 (meters_value (width), 0.0f, meters_value (depth)));
-    m_tiles_x =
-      std::max (1,
-                static_cast<int> (std::ceil (
-                  (width / stream_tile_target).numerical_value_in (one))));
-    m_tiles_z =
-      std::max (1,
-                static_cast<int> (std::ceil (
-                  (depth / stream_tile_target).numerical_value_in (one))));
+    m_tiles_x = forest_tile_count (width);
+    m_tiles_z = forest_tile_count (depth);
 
     GlobalStandRasters stand =
       synthesize_global_stand (*ctx.generated, ctx.seed, ctx.places);
@@ -1987,7 +1972,8 @@ namespace moppe::game {
       if (job.want_physics) {
         trunk_field.set_tile_trunks (trunk_tile_key (job.wx, job.wz),
                                      tile_trunks[i]);
-        m_physics_tiles.insert (key);
+        m_physics_tiles[key] = { m_resident_tiles.at (key).fine_ground,
+                                 std::move (tile_instances[i]) };
       }
     }
     m_resident_bytes = m_tree_count * sizeof (render::ForestInstance);
@@ -2048,8 +2034,8 @@ namespace moppe::game {
       }
     }
     for (auto it = m_physics_tiles.begin (); it != m_physics_tiles.end ();) {
-      const int wx = static_cast<int> (*it >> 32);
-      const int wz = static_cast<int> (static_cast<std::uint32_t> (*it));
+      const int wx = static_cast<int> (it->first >> 32);
+      const int wz = static_cast<int> (static_cast<std::uint32_t> (it->first));
       if (tile_dist2_from (wx, wz, pcx, pcz) > phys_evict_r2) {
         trunk_field.evict_tile_trunks (trunk_tile_key (wx, wz));
         it = m_physics_tiles.erase (it);
@@ -2146,7 +2132,9 @@ namespace moppe::game {
         const auto res = m_resident_tiles.find (key);
         const bool resnap = res != m_resident_tiles.end () &&
                             res->second.fine_ground != fine_ground (wx, wz);
-        if (!m_physics_tiles.contains (key) || resnap)
+        const auto physics = m_physics_tiles.find (key);
+        if (physics == m_physics_tiles.end () || resnap ||
+            physics->second.fine_ground != fine_ground (wx, wz))
           add_job (wx, wz, resnap, true, d2);
       }
     }
@@ -2225,7 +2213,8 @@ namespace moppe::game {
       if (job.need_physics) {
         trunk_field.set_tile_trunks (trunk_tile_key (job.wx, job.wz),
                                      tile_trunks[i]);
-        m_physics_tiles.insert (key);
+        m_physics_tiles[key] = { fine_ground (job.wx, job.wz),
+                                 std::move (tile_instances[i]) };
       }
     }
     m_resident_bytes = m_tree_count * sizeof (render::ForestInstance);

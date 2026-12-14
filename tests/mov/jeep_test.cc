@@ -383,3 +383,65 @@ MOPPE_TEST (guardrail_colliders_match_rail_height_on_both_sides_of_road) {
   b3DestroyWorld (world);
   mov::attach_roads (fields, nullptr);
 }
+
+MOPPE_TEST (vehicle_ground_tracks_only_local_fine_tiles_and_their_taps) {
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    1024, 128, spatial_extent_in_metres (Vec3 (1024, 0, 128))));
+  auto& heights = spatial::get<terrain::surface_elevation> (surface);
+  std::fill (heights.begin (),
+             heights.end (),
+             terrain::surface_elevation_point (10.0f * u::m));
+  terrain::TileRefinementParameters params;
+  params.steps = terrain::iteration_count (1);
+  terrain::FineTerrainCache cache (surface.domain (), heights, params);
+  mov::attach_refinement (surface, &cache);
+  mov::TrunkField trunks;
+  b3WorldDef def = b3DefaultWorldDef ();
+  b3WorldId world = b3CreateWorld (&def);
+  mov::GroundPatch patch (surface, {});
+  const Vec3 parked (-24.5f, 10.0f, 32.0f);
+  int col, row;
+  patch.origin_for (parked, col, row);
+  patch.build (world, &trunks, col, row);
+
+  const auto prime = [&] (int tx) {
+    const auto old = patch.ground ();
+    const auto at = plan_position ((64.0f * tx + 32.0f) * u::m, 32.0f * u::m);
+    cache.prime_around (at, 0);
+    cache.wait_idle ();
+    patch.recentre (world, &trunks, parked);
+    const auto current = patch.ground ();
+    patch.recentre (world, &trunks, parked);
+    MOPPE_CHECK (B3_ID_EQUALS (current, patch.ground ()));
+    return !B3_ID_EQUALS (old, current);
+  };
+  // Windows span [tx - 3, tx + 4]. Start with [7,14], then [8,15].
+  MOPPE_CHECK (!prime (10));
+  MOPPE_CHECK (prime (11));
+  // The last column is at -0.5 m, whose fine coordinate is -0.5.
+  // Only the second bilinear tap needs tile zero across the seam.
+  const auto old = cache.snapshot ();
+  const auto edge = plan_position (-0.5f * u::m, 32.0f * u::m);
+  MOPPE_CHECK (prime (12));
+  MOPPE_CHECK (!old->sample_height (edge));
+  MOPPE_CHECK (cache.sample_height (edge).has_value ());
+  MOPPE_CHECK (!prime (13));
+  MOPPE_CHECK (!prime (15));
+  // Already resident. Merely moving the window evicts 15, which was
+  // installed before tile zero. The latest local serial stays the same.
+  MOPPE_CHECK (prime (3));
+  MOPPE_CHECK (!cache.sample_height (edge));
+
+  mov::SolidBox wall;
+  wall.center = position (parked);
+  wall.half_extents = spatial_extent_in_metres (Vec3 (1, 1, 1));
+  trunks.append_boxes ({ &wall, 1 });
+  patch.recentre (world, &trunks, parked);
+  MOPPE_CHECK (B3_IS_NON_NULL (patch.obstacles ()));
+  patch.recentre (world, &trunks, Vec3 (10.0f, 10.0f, 32.0f));
+  MOPPE_CHECK (patch.column () != col);
+
+  patch.forget ();
+  b3DestroyWorld (world);
+  mov::attach_refinement (surface, nullptr);
+}

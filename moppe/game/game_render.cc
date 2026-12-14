@@ -41,14 +41,18 @@ namespace moppe {
           teleport_cut)
         r.reset_temporal_state ();
       if (!on_moon) {
+        // The rescue camera can stream while the script drives. Returning
+        // control still primes the player's ground and nearby obstacles.
+        const bool prime = teleport_cut && !m_rescue_cutscene.active ();
         if (m_fine_terrain) {
-          if (teleport_cut)
+          MOPPE_PROFILE_ZONE ("stream.fine_and_sites");
+          if (prime)
             m_fine_terrain->prime_around (plan (frame.camera.position), 1);
           else
             m_fine_terrain->update_focus (plan (frame.camera.position));
           m_fine_terrain->refine_queued ();
           terrain::FineTerrainCache::ReadyTile ready;
-          const int budget = teleport_cut ? 9 : 4;
+          const int budget = prime ? 9 : 4;
           for (int i = 0;
                i < budget && m_fine_terrain->pop_ready_gpu_tile (ready);
                ++i)
@@ -68,20 +72,30 @@ namespace moppe {
             .valid_mask = win.valid_mask,
           });
         }
-        m_forest.update_streaming (r,
-                                   frame.camera.position,
-                                   session ().subject_position (),
-                                   m_trunk_field,
-                                   teleport_cut);
-        m_boulders.update_streaming (r,
+
+        {
+          MOPPE_PROFILE_ZONE ("stream.forest");
+          m_forest.update_streaming (r,
                                      frame.camera.position,
                                      session ().subject_position (),
                                      m_trunk_field,
-                                     teleport_cut);
-        m_mushrooms.update_streaming (m_studio.camera_active ()
-                                        ? frame.camera.position
-                                        : session ().subject_position (),
-                                      teleport_cut);
+                                     prime);
+        }
+        {
+          MOPPE_PROFILE_ZONE ("stream.boulders");
+          m_boulders.update_streaming (r,
+                                       frame.camera.position,
+                                       session ().subject_position (),
+                                       m_trunk_field,
+                                       prime);
+        }
+        {
+          MOPPE_PROFILE_ZONE ("stream.mushrooms");
+          m_mushrooms.update_streaming (m_studio.camera_active ()
+                                          ? frame.camera.position
+                                          : session ().subject_position (),
+                                        prime);
+        }
       }
 
       const bool captured =
@@ -113,23 +127,41 @@ namespace moppe {
       }
       if (!m_capture.keeping_pace ())
         params.frame_rate_target = 0.0f * u::Hz;
-      if (!r.begin_frame (params))
-        return;
+      {
+        MOPPE_PROFILE_ZONE ("frame.begin");
+        if (!r.begin_frame (params))
+          return;
+      }
+      {
+        MOPPE_PROFILE_ZONE ("frame.world");
+        draw_world_layers (r, frame);
+      }
+      {
+        MOPPE_PROFILE_ZONE ("frame.actors");
+        draw_actor_layers (r, frame);
+      }
+      {
+        MOPPE_PROFILE_ZONE ("frame.undergrowth");
+        draw_sky_and_undergrowth (r, frame);
+      }
+      {
+        MOPPE_PROFILE_ZONE ("frame.effects");
+        apply_scene_occlusion (r, frame);
 
-      draw_world_layers (r, frame);
-      draw_actor_layers (r, frame);
-      draw_sky_and_undergrowth (r, frame);
-      apply_scene_occlusion (r, frame);
-
-      draw_water_surfaces (r, frame);
-      r.draw_model_glass ();
-      draw_boat_wakes (r, frame);
-      draw_actor_glows (r, frame);
-      draw_effect_layers (r, frame);
-
-      m_heads_up.draw (r, hud_world (), m_opening, frame);
-
-      r.end_frame ();
+        draw_water_surfaces (r, frame);
+        r.draw_model_glass ();
+        draw_boat_wakes (r, frame);
+        draw_actor_glows (r, frame);
+        draw_effect_layers (r, frame);
+      }
+      {
+        MOPPE_PROFILE_ZONE ("frame.hud");
+        m_heads_up.draw (r, hud_world (), m_opening, frame);
+      }
+      {
+        MOPPE_PROFILE_ZONE ("frame.end");
+        r.end_frame ();
+      }
       m_studio.on_frame_presented (*this);
       m_capture.after_frame (captured);
     }

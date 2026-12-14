@@ -10,6 +10,9 @@
 
 namespace moppe::mov {
   namespace {
+    // A replacement cache can start over at the same revision. The other
+    // attachments can change the ground even outside the fine window.
+    std::uint64_t attachment_revision = 0;
     const map::SurfaceGeometry* refinement_surface = nullptr;
     const terrain::FineTerrainCache* the_refinement = nullptr;
     const map::SurfaceGeometry* roads_surface = nullptr;
@@ -21,19 +24,32 @@ namespace moppe::mov {
     const map::SurfaceGeometry* floors_surface = nullptr;
     FloorHeightFn the_floors {};
 
+    auto fine_snapshot (const map::SurfaceGeometry& surface) {
+      const auto* cache = attached_refinement (surface);
+      return cache ? cache->snapshot () : nullptr;
+    }
+
     terrain::SurfaceElevation
-    base_elevation (const map::SurfaceGeometry& surface, plan_position_t at) {
-      if (&surface == refinement_surface && the_refinement) {
-        if (const auto refined = the_refinement->sample_height (at))
+    base_elevation (const map::SurfaceGeometry& surface,
+                    plan_position_t at,
+                    const terrain::FineTerrainSnapshot* fine) {
+      if (fine) {
+        if (const auto refined = fine->sample_height (at))
           return *refined;
       }
       return spatial::sample<terrain::surface_elevation> (
         surface, at_height (at, 0.f * u::m));
     }
+
+    terrain::SurfaceElevation
+    base_elevation (const map::SurfaceGeometry& surface, plan_position_t at) {
+      return base_elevation (surface, at, fine_snapshot (surface).get ());
+    }
   }
 
   void attach_refinement (const map::SurfaceGeometry& surface,
                           const terrain::FineTerrainCache* cache) {
+    ++attachment_revision;
     refinement_surface = cache ? &surface : nullptr;
     the_refinement = cache;
   }
@@ -45,6 +61,7 @@ namespace moppe::mov {
 
   void attach_roads (const map::SurfaceGeometry& surface,
                      const terrain::RoadSurface* roads) {
+    ++attachment_revision;
     roads_surface = roads ? &surface : nullptr;
     the_roads = roads;
   }
@@ -56,12 +73,14 @@ namespace moppe::mov {
 
   void attach_ice (const map::SurfaceGeometry& surface,
                    IceHeightFn ice_height) {
+    ++attachment_revision;
     ice_surface = ice_height ? &surface : nullptr;
     the_ice = std::move (ice_height);
   }
 
   void attach_earthworks (const map::SurfaceGeometry& surface,
                           const terrain::SiteEarthworks* earthworks) {
+    ++attachment_revision;
     earthworks_surface =
       (earthworks && !earthworks->empty ()) ? &surface : nullptr;
     the_earthworks =
@@ -70,6 +89,7 @@ namespace moppe::mov {
 
   void attach_floors (const map::SurfaceGeometry& surface,
                       FloorHeightFn floor_height) {
+    ++attachment_revision;
     floors_surface = floor_height ? &surface : nullptr;
     the_floors = std::move (floor_height);
   }
@@ -86,11 +106,12 @@ namespace moppe::mov {
   static meters_t
   ground_height_with_pads (const map::SurfaceGeometry& surface,
                            plan_position_t at,
-                           const terrain::SiteEarthworks* pads) {
+                           const terrain::SiteEarthworks* pads,
+                           const terrain::FineTerrainSnapshot* fine) {
     if (!std::isfinite (meters_value (x_of (at))) ||
         !std::isfinite (meters_value (z_of (at))))
       return 0.0f * u::m;
-    const terrain::SurfaceElevation field = base_elevation (surface, at);
+    const terrain::SurfaceElevation field = base_elevation (surface, at, fine);
     terrain::SurfaceElevation h =
       &surface == roads_surface ? the_roads->ground (at, field) : field;
     if (pads)
@@ -111,7 +132,8 @@ namespace moppe::mov {
     return meters_value (ground_height_with_pads (
       surface,
       moppe::plan_position (x, z),
-      &surface == earthworks_surface ? the_earthworks : nullptr));
+      &surface == earthworks_surface ? the_earthworks : nullptr,
+      fine_snapshot (surface).get ()));
   }
 
   Vec3 ground_normal (const map::SurfaceGeometry& surface, float x, float z) {
@@ -229,6 +251,16 @@ namespace moppe::mov {
     return plan_position ((m_column + half) * m_dx, (m_row + half) * m_dz);
   }
 
+  terrain::FineTerrainSnapshot::HeightRevision GroundPatch::height_revision (
+    const terrain::FineTerrainSnapshot* fine) const {
+    if (!fine)
+      return {};
+    const int last = m_params.samples - 1;
+    return fine->height_revision (
+      corner (),
+      plan_position ((m_column + last) * m_dx, (m_row + last) * m_dz));
+  }
+
   void GroundPatch::forget () {
     m_obstacles = m_ground = b3_nullBodyId;
     if (m_height_field)
@@ -251,9 +283,12 @@ namespace moppe::mov {
     const int n = m_params.samples;
     m_column = column;
     m_row = row;
-    m_refinement_revision = m_surface == refinement_surface && the_refinement
-                              ? the_refinement->revision ()
-                              : 0;
+    // Keep every sample and the revision describing them on one immutable
+    // window, even while the worker is installing the next tiles.
+    const auto fine = fine_snapshot (*m_surface);
+    m_attachment_revision = attachment_revision;
+    m_refinement_revision = fine ? fine->revision : 0;
+    m_heights = height_revision (fine.get ());
     m_box_revision = trunks ? trunks->box_revision () : 0;
     MOPPE_PROFILE_ZONE ("GroundPatch::build");
     // Cull once for the whole grid instead of checking every site at
@@ -269,7 +304,7 @@ namespace moppe::mov {
       for (int i = 0; i < n; ++i) {
         const auto at = plan_position ((column + i) * m_dx, (row + j) * m_dz);
         const meters_t h = ground_height_with_pads (
-          *m_surface, at, pads.empty () ? nullptr : &pads);
+          *m_surface, at, pads.empty () ? nullptr : &pads, fine.get ());
         heights[j * n + i] = meters_value (h);
         lowest = std::min (lowest, h);
         highest = std::max (highest, h);
@@ -539,13 +574,19 @@ namespace moppe::mov {
                                        margin.numerical_value_in (one) * m_dx);
     const meters_t limit_z = std::min (m_params.recentre_distance,
                                        margin.numerical_value_in (one) * m_dz);
-    const std::uint64_t rev = m_surface == refinement_surface && the_refinement
-                                ? the_refinement->revision ()
-                                : 0;
     const std::uint64_t boxes = trunks ? trunks->box_revision () : 0;
-    if (rev == m_refinement_revision && boxes == m_box_revision &&
-        abs (x_of (off)) < limit_x && abs (z_of (off)) < limit_z)
-      return;
+    if (attachment_revision == m_attachment_revision &&
+        boxes == m_box_revision && abs (x_of (off)) < limit_x &&
+        abs (z_of (off)) < limit_z) {
+      const auto* cache = attached_refinement (*m_surface);
+      if (!cache || cache->revision () == m_refinement_revision)
+        return;
+      const auto fine = cache->snapshot ();
+      if (height_revision (fine.get ()) == m_heights) {
+        m_refinement_revision = fine ? fine->revision : 0;
+        return;
+      }
+    }
     int column = 0, row = 0;
     origin_for (p, column, row);
     destroy ();

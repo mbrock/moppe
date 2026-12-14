@@ -386,18 +386,12 @@ namespace moppe {
 
     void MoppeGame::grow_mushrooms () {
       MOPPE_PROFILE_ZONE ("startup.grow_mushrooms");
-      const ForestStreamContext forest_ctx {
-        .generated = m_generated_world.get (),
-        .places = &m_places.layout,
-        .fine_terrain = m_fine_terrain.get (),
-        .seed = recipe ().seed ().value ^ 0xa34c91e5U,
-        .spacing = 5.0f * u::m,
-      };
-      m_mushrooms.begin_streaming (forest_ctx,
+      m_mushrooms.begin_streaming (m_forest.stream_context (),
                                    recipe ().seed ().value ^ 0x3c5f00d5U,
                                    world ().water_level,
                                    m_home_base_position,
-                                   m_spawn_position);
+                                   m_spawn_position,
+                                   &m_forest);
       if (const auto first =
             m_mushrooms.nearest (m_spawn_position, 400.0f * u::m)) {
         const position_t at = m_mushrooms.base_near (*first, m_spawn_position);

@@ -4,17 +4,13 @@
 #include <moppe/game/forest_plan.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/terrain/fine_terrain_cache.hh>
 
 #include <cstddef>
 #include <cstdint>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-
-namespace moppe::terrain {
-  class FineTerrainCache;
-  struct FineTerrainSnapshot;
-}
 
 namespace moppe::game {
   class GeneratedWorld;
@@ -50,7 +46,10 @@ namespace moppe::game {
     const terrain::FineTerrainCache* fine_terrain = nullptr;
     std::uint32_t seed = 0;
     meters_t spacing = 5.0f * u::m;
+    bool operator== (const ForestStreamContext&) const = default;
   };
+
+  int forest_tile_count (meters_t period);
 
   // Synthesize the global 1024^2 canopy closure & leaf litter sheets plus
   // analytic autumn elevation quantiles directly from world fields.
@@ -79,7 +78,7 @@ namespace moppe::game {
   // sites: one value for each set of fine tiles and the heights they
   // hold, zero for coarse ground. A tile planned on one value is stale
   // once the snapshot gives another, as fine tiles arrive or leave.
-  [[nodiscard]] std::uint64_t
+  [[nodiscard]] terrain::FineTerrainSnapshot::HeightRevision
   fine_ground_signature (const terrain::FineTerrainSnapshot* fine,
                          int tiles_x,
                          int tiles_z,
@@ -114,6 +113,15 @@ namespace moppe::game {
                            mov::TrunkField& trunk_field,
                            bool teleport_cut = false);
 
+    const ForestStreamContext& stream_context () const {
+      return m_ctx;
+    }
+
+    // The original trees around the player, if still available. Valid
+    // until the next streaming update. An empty tile is a cache hit too.
+    const std::vector<render::ForestInstance>* uncut_tile (
+      int x, int z, terrain::FineTerrainSnapshot::HeightRevision ground) const;
+
     // Record a felled tree's stable ID so evicted/reloaded tiles never
     // resurrect it.
     void mark_felled (std::uint32_t tree_id);
@@ -134,7 +142,10 @@ namespace moppe::game {
     }
 
     std::size_t resident_bytes () const noexcept {
-      return m_resident_bytes;
+      std::size_t bytes = m_resident_bytes;
+      for (const auto& [key, tile] : m_physics_tiles)
+        bytes += tile.trees.capacity () * sizeof (render::ForestInstance);
+      return bytes;
     }
 
     // Trunk colliders matching the presented trees (non-streaming path).
@@ -155,7 +166,7 @@ namespace moppe::game {
     struct ResidentTile {
       std::uint32_t tree_count = 0;
       // fine_ground_signature when it was planned.
-      std::uint64_t fine_ground = 0;
+      terrain::FineTerrainSnapshot::HeightRevision fine_ground {};
     };
 
     static std::uint64_t tile_key (int tx, int tz) noexcept {
@@ -174,7 +185,11 @@ namespace moppe::game {
     int m_tiles_x = 0;
     int m_tiles_z = 0;
     std::unordered_map<std::uint64_t, ResidentTile> m_resident_tiles;
-    std::unordered_set<std::uint64_t> m_physics_tiles;
+    struct PhysicsTile {
+      terrain::FineTerrainSnapshot::HeightRevision fine_ground;
+      std::vector<render::ForestInstance> trees;
+    };
+    std::unordered_map<std::uint64_t, PhysicsTile> m_physics_tiles;
     std::unordered_set<std::uint32_t> m_felled_ids;
     std::size_t m_tree_count = 0;
     std::size_t m_resident_bytes = 0;

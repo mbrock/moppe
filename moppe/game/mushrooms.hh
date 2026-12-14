@@ -42,6 +42,7 @@ namespace moppe::game {
     // How long over a fire: none raw, one fried golden brown, two burnt
     // black.
     doneness_t cooked = 0.0f * doneness[one];
+    bool operator== (const MushroomSite&) const = default;
   };
 
   struct MushroomPlan {
@@ -84,7 +85,8 @@ namespace moppe::game {
                           std::uint32_t seed,
                           meters_t sea_level,
                           const position_t& trailhead,
-                          const position_t& focus);
+                          const position_t& focus,
+                          const ForestLandscape* forest = nullptr);
 
     // Stream mushroom tiles in around `focus` and evict distant tiles while
     // retaining metadata for any picked mushrooms in `m_picked_sites`.
@@ -145,14 +147,15 @@ namespace moppe::game {
     TileMesh* mesh_at (const terrain::torus_position_t& at);
 
     bool is_picked (std::uint32_t index) const;
-    // Plans the mushrooms of forest tile (wx, wz) on `fine` ground, first
-    // dropping the ones it planned on other ground.
+    // Reconcile just the sites that changed under this forest tile.
+    void remove_site (std::uint32_t id);
     void
     load_forest_tile (int wx, int wz, const terrain::FineTerrainSnapshot* fine);
     void evict_forest_tile (int wx, int wz);
 
     bool m_streaming = false;
     ForestStreamContext m_forest_ctx {};
+    const ForestLandscape* m_forest = nullptr;
     std::uint32_t m_stream_seed = 0;
     meters_t m_sea_level = 0.0f * u::m;
     position_t m_trailhead {};
@@ -161,7 +164,7 @@ namespace moppe::game {
     struct LoadedForestTile {
       std::vector<std::uint32_t> ids;
       // fine_ground_signature when it was planned.
-      std::uint64_t fine_ground = 0;
+      terrain::FineTerrainSnapshot::HeightRevision fine_ground {};
     };
     std::unordered_map<std::uint64_t, LoadedForestTile> m_loaded_forest_tiles;
     std::unordered_map<std::uint32_t, MushroomSite> m_resident_sites;

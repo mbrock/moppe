@@ -117,6 +117,40 @@ MOPPE_TEST (mushroom_tiles_mesh_near_the_camera_only) {
   MOPPE_CHECK (renderer.baked_vertex_counts.size () == 2 * baked);
 }
 
+MOPPE_TEST (a_cold_mushroom_patch_builds_nearest_first_over_several_frames) {
+  MushroomPlan plan;
+  for (int i = 0; i < 11; ++i)
+    plan.sites.push_back (
+      mushroom_at (8.0f + i * 16.0f, 8.0f, MushroomKind::chanterelle));
+  MushroomPatch patch;
+  patch.rebuild (std::move (plan));
+  const auto eye = position (Vec3 (88.0f, 12.0f, 8.0f));
+  struct Recorder : test::RecordingRenderer {
+    std::vector<meters_t> x;
+    render::MeshPtr create_mesh (const render::DrawList& list) override {
+      x.push_back (list.vertices ().front ().px * u::m);
+      return RecordingRenderer::create_mesh (list);
+    }
+  } renderer;
+  patch.draw (renderer, eye);
+  MOPPE_CHECK (renderer.x.size () == 4u);
+  MOPPE_CHECK (renderer.x.front () > 87.0f * u::m &&
+               renderer.x.front () < 89.0f * u::m);
+
+  // Pick one already drawn and one still queued. Only the other nine
+  // should remain visible once the backlog clears.
+  patch.take (5);
+  patch.take (0);
+  for (int frame = 0; frame < 5; ++frame) {
+    renderer.meshes_drawn = 0;
+    const auto baked = renderer.x.size ();
+    patch.draw (renderer, eye);
+    MOPPE_CHECK (renderer.x.size () - baked <= 4u);
+  }
+  MOPPE_CHECK (renderer.meshes_drawn == 9u);
+  MOPPE_CHECK (renderer.x.size () == 10u);
+}
+
 MOPPE_TEST (mushroom_meshes_follow_picking_restore_and_rebuild) {
   MushroomPlan plan;
   plan.sites = {
@@ -520,7 +554,22 @@ MOPPE_TEST (streamed_vegetation_follows_late_fine_terrain) {
   BoulderLandscape boulders;
   boulders.begin_streaming (renderer, boulder_ctx, start, trunks);
   MushroomPatch patch;
-  patch.begin_streaming (forest_ctx, mushroom_seed, 20.0f * u::m, start, start);
+  patch.begin_streaming (
+    forest_ctx, mushroom_seed, 20.0f * u::m, start, start, &forest);
+
+  // The collision ring already planned this forest. Reusing the hosts
+  // must give precisely the same mushrooms as an independent plan.
+  const auto snap = fine.snapshot ();
+  const auto ground = fine_ground_signature (snap.get (), 8, 8, 2, 2);
+  MOPPE_CHECK (forest.uncut_tile (2, 2, ground) != nullptr);
+  MushroomPatch independent;
+  independent.begin_streaming (
+    forest_ctx, mushroom_seed, 20.0f * u::m, start, start);
+  MOPPE_CHECK (patch.mushroom_count () == independent.mushroom_count ());
+  for (const auto id : independent.within (start, 600.0f * u::m)) {
+    MOPPE_CHECK (patch.has_site (id));
+    MOPPE_CHECK (patch.site (id) == independent.site (id));
+  }
 
   // Pick the mushrooms farthest along the way, on ground still coarse.
   std::vector<std::uint32_t> ahead = patch.within (start, 250.0f * u::m);

@@ -724,6 +724,7 @@ namespace moppe::game {
 
   void MushroomPatch::rebuild (MushroomPlan plan) {
     m_streaming = false;
+    m_forest = nullptr;
     m_loaded_forest_tiles.clear ();
     m_resident_sites.clear ();
     m_picked_sites.clear ();
@@ -760,14 +761,16 @@ namespace moppe::game {
         m_forest_tiles_z <= 0)
       return;
     const auto fkey = packed_tile_key (wx, wz);
-    const std::uint64_t fine_ground =
+    const auto fine_ground =
       fine_ground_signature (fine, m_forest_tiles_x, m_forest_tiles_z, wx, wz);
+    std::unordered_set<std::uint32_t> previous;
     if (const auto loaded = m_loaded_forest_tiles.find (fkey);
         loaded != m_loaded_forest_tiles.end ()) {
       if (loaded->second.fine_ground == fine_ground)
         return;
-      // Picks are kept by id, so the replanned ones stay picked.
-      evict_forest_tile (wx, wz);
+      // One refined corner of a 128 m forest tile need not invalidate
+      // every 16 m mesh. Preserve its unchanged mushrooms by stable id.
+      previous.insert (loaded->second.ids.begin (), loaded->second.ids.end ());
     }
 
     const GeneratedWorld& generated = *m_forest_ctx.generated;
@@ -779,19 +782,26 @@ namespace moppe::game {
     const meters_t period_z = extent_value (m_plan.period)[2] * u::m;
     const plan_extent_t period = plan_extent (period_x, period_z);
 
-    static const std::unordered_set<std::uint32_t> empty_felled;
-    static const AutumnBand dummy_autumn {};
-    std::vector<render::ForestInstance> trees;
-    plan_forest_tile (m_forest_ctx,
-                      dummy_autumn,
-                      m_forest_tiles_x,
-                      m_forest_tiles_z,
-                      wx,
-                      wz,
-                      empty_felled,
-                      trees,
-                      nullptr,
-                      fine);
+    // The forest already planned these trees for collision. Autumn
+    // colouring is the only difference from the standalone planner.
+    const auto* cached = m_forest && m_forest->stream_context () == m_forest_ctx
+                           ? m_forest->uncut_tile (wx, wz, fine_ground)
+                           : nullptr;
+    std::vector<render::ForestInstance> scratch;
+    if (!cached) {
+      MOPPE_PROFILE_ZONE ("Mushrooms: plan missing forest tile");
+      plan_forest_tile (m_forest_ctx,
+                        {},
+                        m_forest_tiles_x,
+                        m_forest_tiles_z,
+                        wx,
+                        wz,
+                        {},
+                        scratch,
+                        nullptr,
+                        fine);
+    }
+    const auto& trees = cached ? *cached : scratch;
 
     const auto clear_of_trunks = [&] (const plan_position_t& spot) {
       for (const render::ForestInstance& tr : trees) {
@@ -886,6 +896,12 @@ namespace moppe::game {
           quantity_cast<heading> (mushroom_tau * hash_lane (one_seed, 5));
         s.base = terrain::at_elevation (spot, ground - 0.01f * u::m)
                    .point_for (terrain::torus_origin, period);
+        ids.push_back (mid);
+        if (previous.erase (mid)) {
+          if (site (mid) == s)
+            continue;
+          remove_site (mid);
+        }
         m_resident_sites[mid] = s;
         const terrain::torus_plan_position_t tp = terrain::plan (s.base);
         const std::uint64_t mkey =
@@ -893,11 +909,32 @@ namespace moppe::game {
         m_tiles[mkey].push_back (mid);
         if (const auto mesh = m_meshes.find (mkey); mesh != m_meshes.end ())
           mesh->second.dirty = true;
-        ids.push_back (mid);
       }
     }
-    m_loaded_forest_tiles.emplace (
-      fkey, LoadedForestTile { std::move (ids), fine_ground });
+    for (const auto id : previous)
+      remove_site (id);
+    m_loaded_forest_tiles[fkey] = { std::move (ids), fine_ground };
+  }
+
+  void MushroomPatch::remove_site (std::uint32_t mid) {
+    if (const auto sit = m_resident_sites.find (mid);
+        sit != m_resident_sites.end ()) {
+      const terrain::torus_plan_position_t tp =
+        terrain::plan (sit->second.base);
+      const std::uint64_t mkey =
+        tile_key (tile_x (terrain::x_of (tp)), tile_z (terrain::z_of (tp)));
+      if (const auto tit = m_tiles.find (mkey); tit != m_tiles.end ()) {
+        std::erase (tit->second, mid);
+        if (tit->second.empty ()) {
+          m_tiles.erase (tit);
+          m_meshes.erase (mkey);
+        } else if (const auto mesh = m_meshes.find (mkey);
+                   mesh != m_meshes.end ()) {
+          mesh->second.dirty = true;
+        }
+      }
+      m_resident_sites.erase (sit);
+    }
   }
 
   void MushroomPatch::evict_forest_tile (int wx, int wz) {
@@ -905,26 +942,8 @@ namespace moppe::game {
     const auto it = m_loaded_forest_tiles.find (fkey);
     if (it == m_loaded_forest_tiles.end ())
       return;
-    for (const std::uint32_t mid : it->second.ids) {
-      if (const auto sit = m_resident_sites.find (mid);
-          sit != m_resident_sites.end ()) {
-        const terrain::torus_plan_position_t tp =
-          terrain::plan (sit->second.base);
-        const std::uint64_t mkey =
-          tile_key (tile_x (terrain::x_of (tp)), tile_z (terrain::z_of (tp)));
-        if (const auto tit = m_tiles.find (mkey); tit != m_tiles.end ()) {
-          std::erase (tit->second, mid);
-          if (tit->second.empty ()) {
-            m_tiles.erase (tit);
-            m_meshes.erase (mkey);
-          } else if (const auto mesh = m_meshes.find (mkey);
-                     mesh != m_meshes.end ()) {
-            mesh->second.dirty = true;
-          }
-        }
-        m_resident_sites.erase (sit);
-      }
-    }
+    for (const std::uint32_t mid : it->second.ids)
+      remove_site (mid);
     m_loaded_forest_tiles.erase (it);
   }
 
@@ -932,7 +951,9 @@ namespace moppe::game {
                                        std::uint32_t seed,
                                        meters_t sea_level,
                                        const position_t& trailhead,
-                                       const position_t& focus) {
+                                       const position_t& focus,
+                                       const ForestLandscape* forest) {
+    m_forest = forest;
     MOPPE_PROFILE_ZONE ("MushroomPatch::begin_streaming");
     m_streaming = true;
     m_forest_ctx = forest_ctx;
@@ -967,14 +988,8 @@ namespace moppe::game {
     };
     fit (width, m_tile_x, m_tiles_x);
     fit (depth, m_tile_z, m_tiles_z);
-    m_forest_tiles_x =
-      std::max (1,
-                static_cast<int> (std::ceil (
-                  (width / (128.0f * u::m)).numerical_value_in (one))));
-    m_forest_tiles_z =
-      std::max (1,
-                static_cast<int> (std::ceil (
-                  (depth / (128.0f * u::m)).numerical_value_in (one))));
+    m_forest_tiles_x = forest_tile_count (width);
+    m_forest_tiles_z = forest_tile_count (depth);
     update_streaming (focus, true);
   }
 
@@ -1307,54 +1322,86 @@ namespace moppe::game {
       return tile_distance2 (x, z) > keep_limit2;
     });
 
-    std::optional<render::DrawList> list;
+    const auto draw_tile = [&] (const TileMesh& tile, int x, int z) {
+      if (!tile.mesh)
+        return;
+      // The mesh stands a whole number of laps along past a seam.
+      const auto lap = [] (int i, int count, meters_t period) {
+        if (count <= 0)
+          return 0.0f * u::m;
+        const int laps = (i - terrain::wrap_index (i, count)) / count;
+        return static_cast<float> (laps) * period;
+      };
+      const auto dx = lap (x, m_tiles_x, period_x);
+      const auto dz = lap (z, m_tiles_z, period_z);
+      renderer.draw_mesh (
+        *tile.mesh,
+        Mat4::translation (Vec3 (meters_value (dx), 0.0f, meters_value (dz))));
+    };
+
+    // Priorities follow the current camera even if a teleport interrupts
+    // a backlog. Only dirty tiles need queue entries. Never show a stale
+    // mesh while it waits: it may include a mushroom just picked.
+    struct Pending {
+      square_meters_t distance2;
+      int x, z;
+      TileMesh* tile;
+      std::span<const std::uint32_t> ids;
+    };
+    std::vector<Pending> pending;
     for (int dz = -span_z; dz <= span_z; ++dz)
       for (int dx = -span_x; dx <= span_x; ++dx) {
-        if (tile_distance2 (tx + dx, tz + dz) > draw_limit2)
+        const int x = tx + dx, z = tz + dz;
+        const auto d2 = tile_distance2 (x, z);
+        if (d2 > draw_limit2)
           continue;
-        const auto found = m_tiles.find (tile_key (tx + dx, tz + dz));
+        const auto found = m_tiles.find (tile_key (x, z));
         if (found == m_tiles.end ())
           continue;
         TileMesh& tile = m_meshes[found->first];
-        if (tile.dirty) {
-          if (!list)
-            list.emplace ();
-          list->clear ();
+        if (tile.dirty)
+          pending.push_back ({ d2, x, z, &tile, found->second });
+        else
+          draw_tile (tile, x, z);
+      }
+    if (pending.empty ())
+      return;
+
+    // Limit both uploads and geometry, finishing a dense tile as one unit.
+    // A small torus can draw several copies of a tile from one build.
+    std::ranges::sort (pending, {}, &Pending::distance2);
+    constexpr std::size_t mesh_budget = 4;
+    constexpr std::size_t vertex_budget = 16000;
+    std::size_t built = 0, vertices = 0;
+    render::DrawList list;
+    for (const Pending& job : pending) {
+      TileMesh& tile = *job.tile;
+      if (tile.dirty) {
+        if (built >= mesh_budget || vertices >= vertex_budget)
+          continue;
+        {
+          MOPPE_PROFILE_ZONE ("Mushrooms: record tile");
+          list.clear ();
           render::DrawState solid;
           solid.cull = false;
-          list->state (solid);
-          list->lit (true);
-          list->fogged (true);
-          list->begin (render::Prim::Triangles);
-          for (const std::uint32_t index : found->second)
+          list.state (solid);
+          list.lit (true);
+          list.fogged (true);
+          list.begin (render::Prim::Triangles);
+          for (const std::uint32_t index : job.ids)
             if (!is_picked (index))
-              draw_mushroom (*list, site (index));
-          list->end ();
-          tile.mesh = list->empty () ? nullptr : renderer.create_mesh (*list);
-          tile.dirty = false;
+              draw_mushroom (list, site (index));
+          list.end ();
         }
-        if (!tile.mesh)
-          continue;
-        // The tile is built where it lies in the world; past the seam it
-        // stands a whole number of laps along.
-        const meters_t lap_x =
-          m_tiles_x > 0
-            ? static_cast<float> (
-                (tx + dx - terrain::wrap_index (tx + dx, m_tiles_x)) /
-                m_tiles_x) *
-                period_x
-            : 0.0f * u::m;
-        const meters_t lap_z =
-          m_tiles_z > 0
-            ? static_cast<float> (
-                (tz + dz - terrain::wrap_index (tz + dz, m_tiles_z)) /
-                m_tiles_z) *
-                period_z
-            : 0.0f * u::m;
-        renderer.draw_mesh (
-          *tile.mesh,
-          Mat4::translation (
-            Vec3 (meters_value (lap_x), 0.0f, meters_value (lap_z))));
+        {
+          MOPPE_PROFILE_ZONE ("Mushrooms: create mesh");
+          tile.mesh = list.empty () ? nullptr : renderer.create_mesh (list);
+        }
+        tile.dirty = false;
+        ++built;
+        vertices += list.vertices ().size ();
       }
+      draw_tile (tile, job.x, job.z);
+    }
   }
 }

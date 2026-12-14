@@ -5,6 +5,7 @@
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/terrain/drainage.hh>
+#include <moppe/terrain/fine_terrain_cache.hh>
 #include <moppe/terrain/watercourse.hh>
 
 #include <cstddef>
@@ -12,11 +13,6 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-
-namespace moppe::terrain {
-  class FineTerrainCache;
-  struct FineTerrainSnapshot;
-}
 
 namespace moppe::game {
   class GeneratedWorld;
@@ -132,7 +128,7 @@ namespace moppe::game {
     struct ResidentTile {
       std::uint32_t rock_count = 0;
       // fine_ground_signature when it was planned.
-      std::uint64_t fine_ground = 0;
+      terrain::FineTerrainSnapshot::HeightRevision fine_ground {};
     };
 
     static std::uint64_t tile_key (int tx, int tz) noexcept {

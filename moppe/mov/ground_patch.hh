@@ -3,6 +3,7 @@
 
 #include <moppe/map/surface.hh>
 #include <moppe/mov/trunk_field.hh>
+#include <moppe/terrain/fine_terrain_cache.hh>
 
 #include <cstdint>
 #include <functional>
@@ -78,6 +79,8 @@ namespace moppe::mov {
     // The patch's first sample, and its middle, on the map.
     plan_position_t corner () const;
     plan_position_t centre () const;
+    terrain::FineTerrainSnapshot::HeightRevision
+    height_revision (const terrain::FineTerrainSnapshot* fine) const;
     void destroy ();
     // The decks into the ground, and the railings onto the obstacles'
     // body, made on first use.
@@ -92,7 +95,9 @@ namespace moppe::mov {
     b3BodyId m_obstacles = b3_nullBodyId;
     b3HeightFieldData* m_height_field = nullptr;
     int m_column = 0, m_row = 0;
+    std::uint64_t m_attachment_revision = 0;
     std::uint64_t m_refinement_revision = 0;
+    terrain::FineTerrainSnapshot::HeightRevision m_heights {};
     // The obstacles' boxes as they were when the patch took its copies.
     std::uint64_t m_box_revision = 0;
   };

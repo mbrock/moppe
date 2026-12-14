@@ -50,8 +50,20 @@ namespace moppe::terrain {
     int origin_tx = 0;
     int origin_tz = 0;
     bool has_origin = false;
+    std::uint64_t revision = 0;
     std::array<SlotView, slot_count> slots {};
 
+    // Compare the same closed rectangle between snapshots of one cache.
+    // The mask detects removals. Any new or replaced tile has a newer
+    // installation serial than every tile in the previous snapshot.
+    struct HeightRevision {
+      std::uint64_t mask = 0;
+      std::uint64_t latest = 0;
+      bool operator== (const HeightRevision&) const = default;
+    };
+
+    HeightRevision height_revision (plan_position_t first,
+                                    plan_position_t last) const noexcept;
     bool in_window (int tx, int tz) const noexcept;
     std::optional<SurfaceElevation> sample_height (plan_position_t at) const;
     std::optional<TerrainNormal> sample_normal (plan_position_t at) const;
@@ -176,7 +188,8 @@ namespace moppe::terrain {
 
     bool in_window_locked (int tx, int tz) const noexcept;
     int slot_index_for (int tx, int tz) const noexcept;
-    void publish_snapshot_locked ();
+    void move_window_locked (int origin_tx, int origin_tz);
+    void publish_snapshot_locked (bool changed);
     std::vector<SurfaceElevation> refine_one (int tx, int tz) const;
     void install_tile_locked (int tx,
                               int tz,
