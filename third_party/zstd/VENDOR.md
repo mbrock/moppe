@@ -1,14 +1,14 @@
-# zstd's decoder (vendored)
+# Zstandard (vendored)
 
-Zstandard's decompressor as its single-file amalgamation, BSD licensed (see
-`LICENSE`). It unpacks the assets and land a release builds into the game
-(CMake's `MOPPE_EMBED_ASSETS`, `tools/pack-assets`).
+World caches use the encoder and decoder. Embedded assets use the
+decoder. BSD licensed (see `LICENSE`).
 
-- Upstream: https://github.com/facebook/zstd, release v1.5.7
-- Contents: `zstddeclib.c`, made by upstream's
-  `build/single_file_libs/combine.py -r ../../lib -x legacy/zstd_legacy.h
-  -o zstddeclib.c zstddeclib-in.c`, and `lib/zstd.h` and
-  `lib/zstd_errors.h` to call it by. No local changes.
+Upstream https://github.com/facebook/zstd release v1.5.7. From its
+`build/single_file_libs/` run:
 
-To update: run the same in a newer release's `build/single_file_libs/` and
-copy the three files over these.
+    ./create_single_file_library.sh
+    sed -i.bak '/^#define ZSTD_MULTITHREAD$/d' zstd.c
+
+Copy zstd.c, ../../lib/zstd.h and ../../lib/zstd_errors.h here.
+Moppe already parallelizes cache files. Disabling Zstd's worker pool
+also avoids introducing platform threading dependencies on UWP.

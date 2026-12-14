@@ -128,13 +128,11 @@ FetchContent_Declare(mp-units
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(mp-units)
 
-#zstd's decoder, vendored as its single-file amalgamation
-#(third_party / zstd / VENDOR.md), unpacks compressed Arrow IPC bundles and the
-#assets a release builds in.
-add_library(zstd-decoder STATIC third_party/zstd/zstddeclib.c)
-target_include_directories(zstd-decoder SYSTEM PUBLIC
+# Vendored Zstandard for Arrow world caches and embedded assets.
+add_library(moppe-zstd STATIC third_party/zstd/zstd.c)
+target_include_directories(moppe-zstd SYSTEM PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/third_party/zstd)
-set_target_properties(zstd-decoder PROPERTIES UNITY_BUILD OFF)
+set_target_properties(moppe-zstd PROPERTIES UNITY_BUILD OFF)
 
 #nanoarrow is vendored as its upstream amalgamation so bundle storage is
 #available offline and uses the same implementation on every platform.
@@ -146,7 +144,7 @@ add_library(nanoarrow::nanoarrow ALIAS nanoarrow)
 target_include_directories(nanoarrow SYSTEM PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nanoarrow)
 target_compile_definitions(nanoarrow PRIVATE NANOARROW_IPC_WITH_ZSTD)
-target_link_libraries(nanoarrow PUBLIC zstd-decoder)
+target_link_libraries(nanoarrow PUBLIC moppe-zstd)
 set_target_properties(nanoarrow PROPERTIES UNITY_BUILD OFF)
 
 #Box3D is vendored from upstream(see third_party / box3d / VENDOR.md).Only the
@@ -1465,7 +1463,7 @@ if((APPLE AND NOT MOPPE_MOBILE_APPLE) OR CMAKE_SYSTEM_NAME STREQUAL "Linux"
     add_dependencies(${target} ${target}-embedded-assets)
     target_compile_definitions(${target} PRIVATE
       "MOPPE_EMBEDDED_ASSETS=\"${packed}/embedded_assets.inc\"")
-    target_link_libraries(${target} PRIVATE zstd-decoder)
+    target_link_libraries(${target} PRIVATE moppe-zstd)
   endfunction()
 
   # A Game (platform.hh) hosted in an SDL window: TARGET's own sources plus
