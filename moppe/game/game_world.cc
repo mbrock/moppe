@@ -271,7 +271,9 @@ namespace moppe {
             logic ().m_cam_mode = CAM_FRONT;
           else if (name == "eyes")
             logic ().m_cam_mode = CAM_HELMET;
-          // And riding too, after getting on (the bus-ride script's).
+          // The bike is re-seated after parking and start_on_foot
+          // restores the saved camera then. Keep it for bus rides too.
+          logic ().m_foot_cam = logic ().m_cam_mode;
           logic ().m_ride_cam = logic ().m_cam_mode;
         }
       }
