@@ -147,11 +147,13 @@ namespace moppe::game {
       meters_t radius = 0.0f * u::m;
     };
     std::vector<Clearing> clearings;
-    // Built after the last placement. Keep exact circle tests, but visit
-    // only circles crossing the query's latitude band.
-    void index_clearings ();
+    // After the last placement, index the clearings and farm floors by
+    // latitude. Indices preserve plan order and survive copying the plan.
+    void index_footprints ();
     std::vector<std::vector<std::size_t>> clearing_rows;
     std::size_t indexed_clearings = 0;
+    std::vector<std::vector<std::size_t>> farm_rows;
+    std::size_t indexed_farms = 0;
     // A periodic four-metre mask for the long, narrow right of way.
     std::vector<bool> track;
     std::size_t track_cell (const position_t& at) const;

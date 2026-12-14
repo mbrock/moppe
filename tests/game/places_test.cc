@@ -295,6 +295,30 @@ MOPPE_TEST (the_farmhouse_is_walked_into_through_its_door) {
   MOPPE_CHECK (dot (out - at, forward) > 2.5f);
 }
 
+MOPPE_TEST (floor_index_preserves_ramps_and_plan_order_across_seams) {
+  PlacesPlan plan;
+  plan.period = plan_extent (1024.0f * u::m, 512.0f * u::m);
+  const auto barn = [] (meters_t y, meters_t z) {
+    return Building { .kind = Building::Kind::barn,
+                      .at = at_height (plan_position (0.f * u::m, z), y),
+                      .forward = unit_direction (Vec3 (0, 0, 1)) };
+  };
+  plan.farms.push_back (
+    { .buildings = { barn (3.f * u::m, 0.f * u::m) }, .ruined = true });
+  plan.farms.push_back ({ .buildings = { barn (7.f * u::m, 240.f * u::m),
+                                         barn (8.f * u::m, 511.f * u::m) } });
+  plan.farms.push_back ({ .buildings = { barn (9.f * u::m, 0.f * u::m) } });
+  auto indexed = plan;
+  indexed.index_footprints ();
+  for (int iz = -64; iz <= 64; ++iz)
+    for (int z : { -513, 0, 240, 1024 })
+      for (meters_t x :
+           { -1024.f * u::m, 1.5f * u::m, 4.f * u::m, 1029.f * u::m }) {
+        const auto p = plan_position (x, (z + iz * 0.125f) * u::m);
+        MOPPE_CHECK (floor_at (plan, p) == floor_at (indexed, p));
+      }
+}
+
 // The barn is walked into up the ramp to its open doors and onto its
 // floor, where the animals stand too (floor_at); its walls keep the
 // hiker out beside the doors.
@@ -885,7 +909,7 @@ MOPPE_TEST (clearing_rows_match_circles_across_seams) {
   plan.clearings.push_back ({ position (Vec3 (2, 0, 295)), 22.f * u::m });
   plan.clearings.push_back ({ position (Vec3 (300, 0, 32)), 12.f * u::m });
   auto indexed = plan;
-  indexed.index_clearings ();
+  indexed.index_footprints ();
   for (int z = -350; z < 630; ++z)
     for (float x : { 0.f, 295.f, 490.f }) {
       const auto at = position (Vec3 (x, 0, float (z)));

@@ -46,9 +46,10 @@ namespace moppe {
         const bool prime = teleport_cut && !m_rescue_cutscene.active ();
         if (m_fine_terrain) {
           MOPPE_PROFILE_ZONE ("stream.fine_and_sites");
-          if (prime)
+          if (prime) {
+            MOPPE_PROFILE_ZONE ("stream.prime");
             m_fine_terrain->prime_around (plan (frame.camera.position), 1);
-          else
+          } else
             m_fine_terrain->update_focus (plan (frame.camera.position));
           m_fine_terrain->refine_queued ();
           terrain::FineTerrainCache::ReadyTile ready;

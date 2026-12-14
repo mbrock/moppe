@@ -996,34 +996,48 @@ namespace moppe::game {
   }
 
   namespace {
-    constexpr int clearing_bands = 128;
-    int clearing_row (meters_t z, meters_t period) {
+    constexpr int place_bands = 128;
+    constexpr meters_t floor_reach = 8.0f * u::m;
+    int place_row (meters_t z, meters_t period) {
       return static_cast<int> (
                std::floor ((terrain::wrap_coordinate (z, period) / period)
                              .numerical_value_in (one) *
-                           clearing_bands)) %
-             clearing_bands;
+                           place_bands)) %
+             place_bands;
     }
   }
 
-  void PlacesPlan::index_clearings () {
+  void PlacesPlan::index_footprints () {
     clearing_rows.clear ();
+    farm_rows.clear ();
     const meters_t depth = z_of (period);
     if (depth <= 0.0f * u::m)
       return;
-    clearing_rows.resize (clearing_bands);
+    clearing_rows.resize (place_bands);
+    farm_rows.resize (place_bands);
     indexed_clearings = clearings.size ();
-    for (std::size_t i = 0; i < clearings.size (); ++i) {
-      const auto& c = clearings[i];
-      const int row = clearing_row (z_of (c.centre), depth);
+    indexed_farms = farms.size ();
+    const auto add = [depth] (auto& rows,
+                              std::size_t i,
+                              const position_t& centre,
+                              meters_t radius) {
+      const int row = place_row (z_of (centre), depth);
       const int span = std::min (
-        clearing_bands / 2,
-        1 + static_cast<int> ((c.radius / depth).numerical_value_in (one) *
-                              clearing_bands));
-      for (int d = -span; d <= std::min (span, clearing_bands / 2 - 1); ++d)
-        clearing_rows[terrain::wrap_index (row + d, clearing_bands)].push_back (
-          i);
-    }
+        place_bands / 2,
+        1 + static_cast<int> ((radius / depth).numerical_value_in (one) *
+                              place_bands));
+      for (int d = -span; d <= std::min (span, place_bands / 2 - 1); ++d) {
+        auto& band = rows[terrain::wrap_index (row + d, place_bands)];
+        // A farm can have several buildings in one band.
+        if (band.empty () || band.back () != i)
+          band.push_back (i);
+      }
+    };
+    for (std::size_t i = 0; i < clearings.size (); ++i)
+      add (clearing_rows, i, clearings[i].centre, clearings[i].radius);
+    for (std::size_t i = 0; i < farms.size (); ++i)
+      for (const Building& b : farms[i].buildings)
+        add (farm_rows, i, b.at, floor_reach);
   }
 
   bool cleared (const PlacesPlan& plan, const position_t& at) {
@@ -1038,7 +1052,7 @@ namespace moppe::game {
     if (plan.clearing_rows.empty () ||
         plan.indexed_clearings != plan.clearings.size ())
       return std::ranges::any_of (plan.clearings, inside);
-    const int row = clearing_row (z_of (at), z_of (plan.period));
+    const int row = place_row (z_of (at), z_of (plan.period));
     for (const auto i : plan.clearing_rows[row])
       if (inside (plan.clearings[i]))
         return true;
@@ -1136,15 +1150,16 @@ namespace moppe::game {
   std::optional<terrain::SurfaceElevation>
   floor_at (const PlacesPlan& plan, const plan_position_t& at) {
     using namespace places_parts;
-    for (const Farm& farm : plan.farms) {
+    const auto sample = [&] (const Farm& farm)
+      -> std::optional<terrain::SurfaceElevation> {
       if (farm.ruined)
-        continue;
+        return std::nullopt;
       for (const Building& b : farm.buildings) {
         if (b.kind == Building::Kind::mill)
           continue;
         const plan_displacement_t d =
           terrain::minimum_image (at - moppe::plan (b.at), plan.period);
-        if (squared (d) > 64.0f * u::m2)
+        if (squared (d) > floor_reach * floor_reach)
           continue;
         const direction_t f = level (b.forward), l = left_of (f);
         const meters_t lx =
@@ -1164,6 +1179,17 @@ namespace moppe::game {
           return elevation_of (b.at) + floor - 0.04f * u::m -
                  (floor + 0.08f * u::m) * (lz - barn_front) / barn_ramp_length;
       }
+      return std::nullopt;
+    };
+    if (plan.farm_rows.empty () || plan.indexed_farms != plan.farms.size ()) {
+      for (const Farm& farm : plan.farms)
+        if (auto h = sample (farm))
+          return h;
+    } else {
+      const int row = place_row (z_of (at), z_of (plan.period));
+      for (const auto i : plan.farm_rows[row])
+        if (auto h = sample (plan.farms[i]))
+          return h;
     }
     return std::nullopt;
   }

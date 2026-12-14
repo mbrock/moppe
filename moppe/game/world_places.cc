@@ -85,7 +85,7 @@ namespace moppe::game {
     for (const terrain::GradingPad& pad : city.earthworks ().pads ())
       earthworks.add (pad);
     railway.plan (rail, layout);
-    layout.index_clearings ();
+    layout.index_footprints ();
     std::cerr << "moppe: railway: " << meters_value (rail.length ()) << " m, "
               << rail.buses () << " trains, " << rail.stops ().size ()
               << " stations" << (lift.active () ? ", lift bridge" : "") << '\n';
@@ -194,6 +194,7 @@ namespace moppe::game {
                                   mov::TrunkField& obstacles,
                                   Camp& camp,
                                   std::uint64_t revision) {
+    MOPPE_PROFILE_ZONE ("stream.settle_sites");
     landscape.poll_shading (renderer);
     if (revision == m_site_revision)
       return;
