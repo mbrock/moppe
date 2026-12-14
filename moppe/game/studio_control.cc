@@ -1206,6 +1206,7 @@ namespace moppe::game {
         } else if (*mode == "map_near") {
           game.m_heads_up.map.show (MapSheet::View::Near);
         } else if (*mode == "map_closed") {
+          game.close_map_search ();
           game.m_heads_up.map.show (MapSheet::View::Closed);
         } else {
           return "{\"ok\":false,\"error\":\"unknown camera mode\"}";

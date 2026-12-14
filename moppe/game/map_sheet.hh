@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace moppe::render {
@@ -73,6 +74,22 @@ namespace moppe::game {
         return kind == Kind::Place && place_kind (place).named;
       }
     };
+
+    struct Search {
+      std::string query;
+      int choice = 0;
+
+      void append (std::string_view input);
+      void backspace ();
+
+      struct Match {
+        Mark mark;
+        int number;
+        int count;
+      };
+      std::optional<Match> find (std::span<const Mark> marks) const;
+    };
+    std::optional<Search> search;
 
     View view () const noexcept {
       return m_view;

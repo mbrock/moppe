@@ -228,6 +228,8 @@ namespace moppe {
       void connect_multiplayer (const std::string& target);
       void disconnect_multiplayer ();
       void close_multiplayer_menu ();
+      void close_map_search ();
+      void teleport_from_map (plan_position_t target);
       void close_phone ();
       PhoneContext phone_context () const;
       void apply_phone_send (const PhoneSendEvent& sent);

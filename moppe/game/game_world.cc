@@ -95,6 +95,7 @@ namespace moppe {
       if (!completed)
         throw std::logic_error ("no completed world to activate");
 
+      close_map_search ();
       m_heads_up.forget_map ();
       // Keep the outgoing session and world alive until the new session has
       // bound to the completed world. The session owns every direct

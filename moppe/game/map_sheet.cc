@@ -692,6 +692,85 @@ namespace moppe::game {
     m_local_span = span;
   }
 
+  namespace {
+    // Let a keyboard without Swedish letters find Å, Ä and Ö too.
+    std::u32string destination_key (std::string_view name) {
+      auto key = render::decode_utf8 (name);
+      for (auto& c : key) {
+        if (c >= 'A' && c <= 'Z')
+          c += 'a' - 'A';
+        else if (c == U'Å' || c == U'å' || c == U'Ä' || c == U'ä')
+          c = 'a';
+        else if (c == U'Ö' || c == U'ö')
+          c = 'o';
+      }
+      return key;
+    }
+
+    void erase_letter (std::string& s) {
+      if (s.empty ())
+        return;
+      auto i = s.size () - 1;
+      while (i && (s[i] & 0xc0) == 0x80)
+        --i;
+      s.resize (i);
+    }
+  }
+
+  void MapSheet::Search::append (std::string_view input) {
+    while (!input.empty () && query.size () < 96) {
+      const auto c = static_cast<unsigned char> (input.front ());
+      if (c < 32 || c == 127 || (query.empty () && c == ' ') ||
+          (c & 0xc0) == 0x80) {
+        input.remove_prefix (1);
+        continue;
+      }
+      std::size_t n = 1;
+      while (n < input.size () && (input[n] & 0xc0) == 0x80)
+        ++n;
+      if (query.size () + n > 96)
+        break;
+      query.append (input.substr (0, n));
+      input.remove_prefix (n);
+    }
+    choice = 0;
+  }
+
+  void MapSheet::Search::backspace () {
+    erase_letter (query);
+    choice = 0;
+  }
+
+  std::optional<MapSheet::Search::Match>
+  MapSheet::Search::find (std::span<const Mark> marks) const {
+    if (query.empty ())
+      return std::nullopt;
+    const auto key = destination_key (query);
+    // Exact names first, then prefixes, then matches within a name.
+    std::array<std::vector<const Mark*>, 3> groups;
+    int count = 0;
+    for (const auto& mark : marks) {
+      if (!mark.name || !*mark.name || mark.kind == Mark::Kind::Walker)
+        continue;
+      const auto name = destination_key (mark.name);
+      if (name.contains (key)) {
+        groups[name == key ? 0 : name.starts_with (key) ? 1 : 2]
+          .push_back (&mark);
+        ++count;
+      }
+    }
+    if (!count)
+      return std::nullopt;
+    const int index = (choice % count + count) % count;
+    auto offset = static_cast<std::size_t> (index);
+    for (const auto& group : groups) {
+      if (offset < group.size ())
+        return Match { *group[offset], index + 1, count };
+      offset -= group.size ();
+    }
+    return std::nullopt;
+  }
+
   void MapSheet::forget () {
     m_texture.reset ();
     m_local_texture.reset ();
@@ -1650,6 +1729,57 @@ namespace moppe::game {
       }
     }
 
+    if (search) {
+      const auto match = search->find (marks);
+      std::string result = search->query.empty () ? "Type a destination"
+                                                  : "No match";
+      if (match) {
+        const auto at = terrain::plan (match->mark.position);
+        const auto distance = length (
+          terrain::torus_offset (*middle, at, m_sheet.period));
+        result = std::to_string (match->number) + " / " +
+                 std::to_string (match->count) + "     " + match->mark.name +
+                 "   ·   " + distance_words (distance);
+        points_t x, y;
+        if (place (at, x, y)) {
+          set_ink (dl, map_paper, solid);
+          disc (dl, x, y, 8.0f * u::pt);
+          set_ink (dl, compass_north, solid);
+          disc (dl, x, y, 6.0f * u::pt);
+          set_ink (dl, map_paper, solid);
+          disc (dl, x, y, 2.5f * u::pt);
+        }
+      }
+      const auto row = [&] (points_t y, std::string words, TextStyle face) {
+        while (!words.empty () && font->measure (words, face) * u::pt > side)
+          erase_letter (words);
+        font->draw (text,
+                    points_value (map_x),
+                    points_value (map_y + side + y),
+                    words,
+                    face);
+      };
+      const auto field = style (13.0f * u::pt, map_ink);
+      std::string input = "Find   " + search->query + "|";
+      while (font->measure (input, field) * u::pt > side) {
+        input.erase (0, 1);
+        while (!input.empty () && (input.front () & 0xc0) == 0x80)
+          input.erase (0, 1);
+      }
+      row (18.0f * u::pt, input, field);
+      row (33.0f * u::pt, result, style (12.0f * u::pt, compass_north));
+      row (47.0f * u::pt,
+           side < 310.0f * u::pt
+             ? "Enter go   Tab pin   Up/Down   Esc cancel"
+             : "Enter  teleport    Tab  pin    Up/Down  choose    Esc  cancel",
+           style (10.0f * u::pt, muted_ink));
+      dl.state (render::DrawState ());
+      dl.lit (true);
+      dl.fogged (true);
+      dl.color (1, 1, 1, 1);
+      return;
+    }
+
     // ---- Survey sheet footer: title, colophon, legend, scale & compass ----
     const points_t title_y = map_y + side + 20.5f * u::pt;
     const points_t sub_y = map_y + side + 34.0f * u::pt;
@@ -1659,13 +1789,14 @@ namespace moppe::game {
     font->draw (
       text, points_value (map_x), points_value (title_y), title, title_style);
     const points_t title_w = font->measure (title, title_style) * u::pt;
-    const std::string sheet_tag = near ? "LOCAL SHEET" : "TOPOGRAPHIC SURVEY";
-    if (side >= 380.0f * u::pt)
+    const std::string hint = "ENTER   Find destination";
+    const bool wide = side >= title_w + 320.0f * u::pt;
+    if (wide)
       font->draw (text,
                   points_value (map_x + title_w + 10.0f * u::pt),
                   points_value (title_y - 1.0f * u::pt),
-                  sheet_tag,
-                  style (7.8f * u::pt, muted_ink, 0.14f * proportion[one]));
+                  hint,
+                  style (10.5f * u::pt, compass_north));
 
     const terrain::ElevationChange shown_interval =
       MapContourCache::interval_for_span (span, m_sheet.highest_above_sea);
@@ -1673,14 +1804,16 @@ namespace moppe::game {
       distance_words (period_x) == distance_words (period_z)
         ? std::to_string (across_km) + " × " + distance_words (period_z)
         : distance_words (period_x) + " × " + distance_words (period_z);
+    const auto interval =
+      static_cast<int> (shown_interval.numerical_value_in (u::m));
+    const auto details = size_words + "  ·  contours " +
+                         std::to_string (interval) +
+                         " m  ·  scroll zoom · drag pan · right-click teleport";
     font->draw (text,
                 points_value (map_x),
                 points_value (sub_y),
-                size_words + "  ·  contours " +
-                  std::to_string (static_cast<int> (
-                    shown_interval.numerical_value_in (u::m))) +
-                  " m  ·  scroll zoom · drag pan · right-click teleport",
-                style (8.7f * u::pt, muted_ink));
+                wide ? details : hint,
+                style (8.7f * u::pt, wide ? muted_ink : compass_north));
 
     // Compact horizontal map key in the lower-left footer margin.
     if (side >= 420.0f * u::pt) {

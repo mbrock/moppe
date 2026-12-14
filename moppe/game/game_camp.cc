@@ -493,6 +493,7 @@ namespace moppe {
       close_phone ();
       m_heads_up.cheat_open = false;
       m_heads_up.multiplayer_open = false;
+      close_map_search ();
       m_heads_up.map.show (MapSheet::View::Closed);
       m_terminal.open_view (tab, terminal_context ());
       platform::set_text_input (tab == ProgrammingTerminal::Tab::shell);

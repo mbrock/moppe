@@ -352,6 +352,11 @@ build, test, and change the code; read this when working on a feature.
   a kilometre grid, the trail in red dashes) and set on paper with a
   scale, spot heights, and marks for the walker, bike, jeep, tractor,
   companion, camp, and trailhead (`moppe/game/map_sheet.*`).
+  In either map view, press `Enter` and type part of a name such as
+  `airfield` or `fire truck`. Use the up and down arrows to browse matches.
+  `Enter` teleports you to the highlighted result, `Tab` sets a waypoint
+  there, and `Esc` cancels the search. You can type `a` for å or ä and
+  `o` for ö.
 - The cheat menu: `` ` `` (the key under Esc), on foot or at a wheel,
   lists every machine by its silhouette and name over the view, play's
   HUD put away; `W`/`S` choose, `Space` or `F` puts the player

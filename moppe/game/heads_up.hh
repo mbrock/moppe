@@ -89,6 +89,10 @@ namespace moppe::game {
     // Retire the local map painter before releasing its source world.
     void forget_map ();
 
+    // What there is to find on the map, the walker first.
+    std::vector<MapSheet::Mark>
+    map_marks (const HudWorld& w, std::span<const WildfireCluster> fires) const;
+
     Hud hud;
     MapSheet map;
     // Latest pointer position in display points (for the unfolded map's hover
@@ -172,10 +176,6 @@ namespace moppe::game {
                         const FrameView& frame,
                         points_t width,
                         points_t height);
-
-    // What there is to find on the map, the walker first.
-    std::vector<MapSheet::Mark>
-    map_marks (const HudWorld& w, std::span<const WildfireCluster> fires) const;
 
     // The chart in the HUD's corner: the map sheet round the subject,
     // turned to the way the camera looks, with the marks on it.

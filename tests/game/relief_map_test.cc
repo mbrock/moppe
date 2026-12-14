@@ -290,6 +290,37 @@ MOPPE_TEST (map_contour_cache_extracts_analytic_beziers_on_hill) {
   MOPPE_CHECK (labels_cached.size () == labels.size ());
 }
 
+MOPPE_TEST (map_search_ranks_names_and_cycles_through_matches) {
+  using Mark = game::MapSheet::Mark;
+  const Mark marks[] = {
+    { .kind = Mark::Kind::Place, .name = "Norra Ås" },
+    { .kind = Mark::Kind::RoutePlace, .name = "Åsberget" },
+    { .kind = Mark::Kind::BusStop, .name = "Ås" },
+    { .kind = Mark::Kind::BusStop, .name = "" },
+  };
+  game::MapSheet::Search search;
+  MOPPE_CHECK (!search.find (marks));
+  search.append ("  aS");
+  auto match = search.find (marks);
+  MOPPE_CHECK (match && match->count == 3 && match->number == 1);
+  MOPPE_CHECK (std::string_view (match->mark.name) == "Ås");
+  search.choice = -1;
+  match = search.find (marks);
+  MOPPE_CHECK (match && match->number == 3);
+  MOPPE_CHECK (std::string_view (match->mark.name) == "Norra Ås");
+  search.choice = 4;
+  match = search.find (marks);
+  MOPPE_CHECK (match && match->number == 2);
+  MOPPE_CHECK (std::string_view (match->mark.name) == "Åsberget");
+  search.append ("ö");
+  MOPPE_CHECK (!search.find (marks));
+  search.backspace ();
+  MOPPE_CHECK (search.query == "aS" && search.choice == 0);
+  search.append ("ber");
+  match = search.find (marks);
+  MOPPE_CHECK (match && match->count == 1);
+}
+
 MOPPE_TEST (map_sheet_zoom_pan_and_waypoint_controls) {
   struct TextureRenderer : test::RecordingRenderer {
     render::TexturePtr create_texture (const render::TextureDesc&,

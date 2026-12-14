@@ -75,6 +75,7 @@ namespace moppe {
       close_terminal ();
       m_heads_up.cheat_open = false;
       m_heads_up.multiplayer_open = false;
+      close_map_search ();
       m_heads_up.map.show (MapSheet::View::Closed);
       m_way_back.stop ();
       m_opening.stop ();
@@ -249,6 +250,8 @@ namespace moppe {
         apply_terminal_action (act);
         return;
       }
+      if (m_heads_up.map.search)
+        return;
       if (m_ready && !logic ().m_game_over && !m_opening.active () &&
           m_renderer && m_heads_up.map.open () &&
           button == platform::PointerButton::Primary) {
@@ -299,8 +302,19 @@ namespace moppe {
         hx, hy, width, height, session ().subject_position ());
       if (!target)
         return;
+      teleport_from_map (*target);
+    }
+
+    void MoppeGame::close_map_search () {
+      if (m_heads_up.map.search) {
+        m_heads_up.map.search.reset ();
+        platform::set_text_input (false);
+      }
+    }
+
+    void MoppeGame::teleport_from_map (plan_position_t target) {
       m_way_back.stop ();
-      teleport_to (session (), world_ground (), *target);
+      teleport_to (session (), world_ground (), target);
       if (logic ().m_heli_bucket) {
         const mov::Helicopter& heli = session ().helicopter ();
         m_heli_bucket.place (heli.point (sling_hook ()),
@@ -310,14 +324,15 @@ namespace moppe {
         logic ().m_heli_bucket_dumping = false;
         logic ().m_heli_bucket_pos = m_heli_bucket.position_of_bucket ();
       }
+      close_map_search ();
       m_heads_up.map.show (MapSheet::View::Closed);
       sync_pointer_capture ();
       m_live_input.clear ();
       session ().clear_controls ();
       session ().settle_camera (surface ());
       m_teleport_cut = true;
-      std::cerr << "moppe: map: teleported to " << meters_value (x_of (*target))
-                << ", " << meters_value (z_of (*target)) << '\n';
+      std::cerr << "moppe: map: teleported to " << meters_value (x_of (target))
+                << ", " << meters_value (z_of (target)) << '\n';
     }
 
     void MoppeGame::tick (seconds_t interval) {
@@ -560,6 +575,8 @@ namespace moppe {
                               generated_world ().water_view (),
                               strangers,
                               &around);
+      if (logic ().m_game_over)
+        close_map_search ();
       if (advance.say_ouchies)
         platform::say ("Ouchies. That hurts.");
       if (logic ().m_camp.kiosk_map_requested) {
@@ -706,6 +723,7 @@ namespace moppe {
       state.m_moon_transfer_to_moon = true;
       state.m_moon_transfer_age = 0.0f * u::s;
       m_way_back.stop ();
+      close_map_search ();
       m_heads_up.map.show (MapSheet::View::Closed);
       sync_pointer_capture ();
 
@@ -829,6 +847,35 @@ namespace moppe {
           revive ();
         else if (k == Key::Escape && down)
           platform::request_quit ();
+        return;
+      }
+
+      auto& map = m_heads_up.map;
+      if (auto& search = map.search) {
+        if (!down)
+          m_live_input.key (k, down);
+        else if (k == Key::Escape)
+          close_map_search ();
+        else if (k == Key::Backspace)
+          search->backspace ();
+        else if (k == Key::Up || k == Key::Down)
+          search->choice += k == Key::Up ? -1 : 1;
+        else if (k == Key::Enter || k == Key::Tab) {
+          const auto fires = m_wildfire.active_clusters (map.period ());
+          const auto marks = m_heads_up.map_marks (hud_world (), fires);
+          if (const auto match = search->find (marks)) {
+            const auto target = terrain::plan (match->mark.position).point_for (
+              terrain::world_plan_origin,
+              plan (session ().subject_position ()),
+              map.period ());
+            if (k == Key::Enter)
+              teleport_from_map (target);
+            else {
+              map.set_waypoint (target);
+              close_map_search ();
+            }
+          }
+        }
         return;
       }
 
@@ -1109,6 +1156,15 @@ namespace moppe {
         return;
       }
 
+      if (down && k == Key::Enter && map.open () && map.painted () &&
+          !logic ().m_on_moon) {
+        map.search.emplace ();
+        m_heads_up.map_dragging = false;
+        m_live_input.clear ();
+        platform::set_text_input (true);
+        return;
+      }
+
       // M unfolds the map, looks closer, and folds it away; Esc folds
       // it away too, and with it folded asks whether to quit.
       if (k == Key::M && down && m_ready) {
@@ -1140,6 +1196,10 @@ namespace moppe {
     void MoppeGame::text_input (const char* utf8) {
       if (!utf8)
         return;
+      if (m_heads_up.map.search) {
+        m_heads_up.map.search->append (utf8);
+        return;
+      }
       if (m_terminal.open ()) {
         m_terminal.text_input (utf8);
         return;
@@ -1247,6 +1307,7 @@ namespace moppe {
       m_heads_up.cheat_open = false;
       m_heads_up.multiplayer_open = false;
       close_phone ();
+      close_map_search ();
       m_heads_up.map.show (MapSheet::View::Closed);
       m_live_input.clear ();
       m_rescue_cutscene.start (session (),
