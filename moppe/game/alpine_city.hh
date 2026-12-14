@@ -15,8 +15,12 @@ namespace moppe::game {
 
   class AlpineCity {
   public:
-    void
-    plan (const WorldGround& ground, const BusLine& rail, PlacesPlan& layout);
+    // Lay out both towns on the ground as `graded` leaves it: the pads
+    // planned before the city, which the world applies before its own.
+    void plan (const WorldGround& ground,
+               const BusLine& rail,
+               PlacesPlan& layout,
+               const terrain::SiteEarthworks& graded);
     void rebuild (render::Renderer& renderer);
     void draw (render::Renderer& renderer, const position_t& camera) const;
 

@@ -3,6 +3,7 @@
 #include <moppe/game/bus.hh>
 #include <moppe/game/city_model.hh>
 #include <moppe/game/world_ground.hh>
+#include <moppe/mov/box3d_vec.hh>
 
 #include <algorithm>
 #include <iostream>
@@ -34,7 +35,8 @@ namespace moppe::game {
         warehouse,
         grand,
         church,
-        square
+        square,
+        green
       };
       // Sundköping is a pastel market town of low plastered houses and
       // mansards; Ålstad is a brick mill town of tall terraces and gables.
@@ -107,7 +109,8 @@ namespace moppe::game {
 
   void AlpineCity::plan (const WorldGround& ground,
                          const BusLine& rail,
-                         PlacesPlan& layout) {
+                         PlacesPlan& layout,
+                         const terrain::SiteEarthworks& graded) {
     using namespace quarters;
     m_period = ground.period ();
     m_plots.clear ();
@@ -130,6 +133,11 @@ namespace moppe::game {
         if (length (p - center) < 240.f * u::m)
           track.push_back (p);
       }
+      const auto before =
+        graded.overlapping (center, 300.f * u::m, 300.f * u::m);
+      const auto height = [&] (plan_position_t p) {
+        return before.ground (p, ground.elevation (p));
+      };
       const auto reserved = layout.clearings.size ();
       const auto first = m_plots.size ();
       const auto limit = std::min (x_of (m_period), z_of (m_period)) / 2;
@@ -141,17 +149,29 @@ namespace moppe::game {
         std::size_t count;
       };
       std::vector<Pending> pending;
+      std::size_t built = 0;
       for (const Site& site : survey (rail, stop)) {
-        const auto count = m_plots.size () - first;
-        if (count >= 110 ||
+        if (built >= 110 ||
             (limit > meters_t {} && site.distance + 15.f * u::m > limit))
           break;
+        const auto count = built;
         const auto near = [&] (const auto& p, meters_t r) {
           return length (terrain::torus_offset (site.center, p, m_period)) < r;
         };
-        if (std::ranges::any_of (
-              track, [&] (const auto& p) { return near (p, 19.f * u::m); }) ||
-            std::ranges::any_of (rail.stops (),
+        const auto left = unit_direction (
+          cross (direction_value (up), direction_value (site.front)));
+        const auto point = [&] (meters_t x, meters_t z) {
+          return site.center + moppe::plan (along (left, x)) +
+                 moppe::plan (along (site.front, z));
+        };
+        // Set each threshold independently. The shopfront must stay
+        // above grade, but a deeper basement can face the alley.
+        const auto door = height (point (0.f * u::m, 5.f * u::m));
+        enum { builds, green, kept } use = builds;
+        // A station's own ground and other places' clearings stay as
+        // they are. Where only the railway, a road, water or a slope
+        // rules out a house, its streets go on round a pocket green.
+        if (std::ranges::any_of (rail.stops (),
                                  [&] (const BusStop& s) {
                                    return near (terrain::plan (s.sign),
                                                 13.f * u::m);
@@ -161,57 +181,55 @@ namespace moppe::game {
                                    return near (moppe::plan (c.centre),
                                                 c.radius + 10.f * u::m);
                                  }))
-          continue;
-        const auto left = unit_direction (
-          cross (direction_value (up), direction_value (site.front)));
-        const auto point = [&] (meters_t x, meters_t z) {
-          return site.center + moppe::plan (along (left, x)) +
-                 moppe::plan (along (site.front, z));
-        };
-        // Set each threshold independently. The shopfront must stay
-        // above grade, but a deeper basement can face the alley.
-        const auto door = ground.elevation (point (0.f * u::m, 5.f * u::m));
-        const auto fits = [&] {
+          use = kept;
+        else if (std::ranges::any_of (track, [&] (const auto& p) {
+                   return near (p, 19.f * u::m);
+                 }))
+          use = green;
+        else
           for (int z : { 5, -5, 0, 8, 10 })
             for (int x : { -7, -4, 0, 4, 7 }) {
               const auto p = point (float (x) * u::m, float (z) * u::m);
-              const auto h = ground.elevation (p);
+              const auto h = height (p);
               if (ground.still_water (p) >= h - .24f * u::m ||
                   ground.on_road (p, 1.5f * u::m, true) ||
                   h < door - 2.9f * u::m || h > door + 2.2f * u::m ||
                   (z == 5 && abs (h - door) > 1.2f * u::m))
-                return false;
+                use = green;
             }
-          return true;
-        };
-        if (!fits ())
+        if (use == kept)
           continue;
-        // Sundköping's lower market roofs and Ålstad's brick terraces.
-        const auto palette =
-          station ? std::span<const quarters::Building> (alstad)
-                  : std::span<const quarters::Building> (sundkoping);
-        auto choice = rng () % palette.size ();
-        auto design = palette[choice];
-        // Sundköping's town hall and tower hotel face the platform;
-        // Ålstad answers with its church spire, the Grand and a cinema.
-        if (count == 0)
-          design = station ? church : hall;
-        else if (count == 1 || count == 21 || count == 48 || count == 83)
-          design = square;
-        else if (count == 4)
-          design = station ? grand : hotel;
-        else if (count == 2)
-          design = station ? cinema : jugend;
-        else {
-          const auto repeats = [&] (const Plot& neighbor) {
-            return neighbor.design == design &&
-                   near (moppe::plan (neighbor.at), 20.5f * u::m);
-          };
-          for (unsigned i = 1; i < palette.size () &&
-                               std::ranges::any_of (
-                                 std::span (m_plots).subspan (first), repeats);
-               ++i)
-            design = palette[++choice % palette.size ()];
+        auto design = quarters::green;
+        if (use == builds) {
+          ++built;
+          // Sundköping's lower market roofs and Ålstad's brick terraces.
+          const auto palette =
+            station ? std::span<const quarters::Building> (alstad)
+                    : std::span<const quarters::Building> (sundkoping);
+          auto choice = rng () % palette.size ();
+          design = palette[choice];
+          // Sundköping's town hall and tower hotel face the platform;
+          // Ålstad answers with its church spire, the Grand and a cinema.
+          if (count == 0)
+            design = station ? church : hall;
+          else if (count == 1 || count == 21 || count == 48 || count == 83)
+            design = square;
+          else if (count == 4)
+            design = station ? grand : hotel;
+          else if (count == 2)
+            design = station ? cinema : jugend;
+          else {
+            const auto repeats = [&] (const Plot& neighbor) {
+              return neighbor.design == design &&
+                     near (moppe::plan (neighbor.at), 20.5f * u::m);
+            };
+            for (unsigned i = 1;
+                 i < palette.size () &&
+                 std::ranges::any_of (std::span (m_plots).subspan (first),
+                                      repeats);
+                 ++i)
+              design = palette[++choice % palette.size ()];
+          }
         }
         const auto at = terrain::at_elevation (site.center, door);
         m_plots.push_back (
@@ -226,20 +244,115 @@ namespace moppe::game {
           layout.clearings.push_back ({ at, 45.f * u::m });
 
         // Level the plot and its half of each street; the refined terrain,
-        // the physics and the paving all read the same pad.
-        const int west = site.bay < 0 ? -10 : -7, east = site.bay > 0 ? 10 : 7;
-        const int back = site.row % 2 ? -7 : -6;
-        const auto& f = direction_value (site.front);
-        m_earthworks.add ({ .center = point ((west + east) / 2.f * u::m,
-                                             (back + 10) / 2.f * u::m),
-                            .forward = plan_unit_direction (Vec2 (f[0], f[2])),
-                            .half_x = (east - west) / 2.f * u::m,
-                            .half_z = (10 - back) / 2.f * u::m,
-                            .elevation = door,
-                            .min_batter = 1.5f * u::m,
-                            .max_batter = 3.f * u::m });
+        // the physics and the paving all read the same pad. A green's
+        // paving follows the ground, so no road, pond or viaduct footing
+        // is regraded under it.
+        if (use == builds) {
+          const int west = site.bay < 0 ? -10 : -7;
+          const int east = site.bay > 0 ? 10 : 7;
+          const int back = site.row % 2 ? -7 : -6;
+          const auto& f = direction_value (site.front);
+          m_earthworks.add (
+            { .center =
+                point ((west + east) / 2.f * u::m, (back + 10) / 2.f * u::m),
+              .forward = plan_unit_direction (Vec2 (f[0], f[2])),
+              .half_x = (east - west) / 2.f * u::m,
+              .half_z = (10 - back) / 2.f * u::m,
+              .elevation = door,
+              .min_batter = 1.5f * u::m,
+              .max_batter = 3.f * u::m });
+        }
         pending.push_back ({ m_plots.size () - 1, site, door, count });
       }
+      // A dry green is levelled over its paved cells like a building's
+      // plot, short of the railway's corridor. One with a road or water
+      // on it keeps the ground as it is.
+      for (const auto& [index, site, door, count] : pending) {
+        if (m_plots[index].design != quarters::green)
+          continue;
+        const auto left = unit_direction (
+          cross (direction_value (up), direction_value (site.front)));
+        const auto point = [&] (int x, int z, meters_t inset = {}) {
+          return site.center +
+                 moppe::plan (along (left, float (x) * u::m + inset)) +
+                 moppe::plan (along (site.front, float (z) * u::m + inset));
+        };
+        const auto corridor = [&] (plan_position_t p, meters_t clearance) {
+          return std::ranges::any_of (track, [&] (const auto& q) {
+            return length (terrain::torus_offset (p, q, m_period)) < clearance;
+          });
+        };
+        int west = 99, east = -99, back = 99, front = -99;
+        bool wet = false;
+        for (int z = site.row % 2 ? -7 : -6; z < 10 && !wet; ++z)
+          for (int x = site.bay < 0 ? -10 : -7; x < (site.bay > 0 ? 10 : 7);
+               ++x) {
+            const auto middle = point (x, z, .5f * u::m);
+            if (corridor (middle, 10.8f * u::m) &&
+                (corridor (point (x, z), 9.99f * u::m) ||
+                 corridor (point (x + 1, z), 9.99f * u::m) ||
+                 corridor (point (x, z + 1), 9.99f * u::m) ||
+                 corridor (point (x + 1, z + 1), 9.99f * u::m)))
+              continue;
+            if (ground.on_road (middle, .75f * u::m, true) ||
+                ground.still_water (middle) > height (middle) + .1f * u::m) {
+              wet = true;
+              break;
+            }
+            west = std::min (west, x), east = std::max (east, x + 1);
+            back = std::min (back, z), front = std::max (front, z + 1);
+          }
+        if (wet || west > east)
+          continue;
+        const auto& f = direction_value (site.front);
+        m_earthworks.add (
+          { .center =
+              site.center +
+              moppe::plan (along (left, (west + east) / 2.f * u::m)) +
+              moppe::plan (along (site.front, (back + front) / 2.f * u::m)),
+            .forward = plan_unit_direction (Vec2 (f[0], f[2])),
+            .half_x = (east - west) / 2.f * u::m,
+            .half_z = (front - back) / 2.f * u::m,
+            .elevation = door,
+            .min_batter = 1.5f * u::m,
+            .max_batter = 3.f * u::m });
+      }
+      // The terrain is drawn and walked as a bilinear patch between graded
+      // samples, 4.9 m apart when refined (the coarse grid's fourths,
+      // centred on its cells). Lay the paving on that patch rather than
+      // on the pads' own curves, which it cannot follow across a batter.
+      const auto& domain = ground.surface ().domain ();
+      const int sub = mov::attached_refinement (ground.surface ()) ? 4 : 1;
+      const meters_t step_x = domain.spacing_x () / float (sub);
+      const meters_t step_z = domain.spacing_z () / float (sub);
+      // Sample i lies (sub - 1) / 2 steps before i steps from the origin.
+      const meters_t shift_x = (sub - 1) / 2.f * step_x;
+      const meters_t shift_z = (sub - 1) / 2.f * step_z;
+      const auto drawn = [&] (const terrain::SiteEarthworks& pads,
+                              plan_position_t p) {
+        const meters_t ux = x_of (p) + shift_x, uz = z_of (p) + shift_z;
+        const int ix =
+          int (std::floor ((ux / step_x).numerical_value_in (one)));
+        const int iz =
+          int (std::floor ((uz / step_z).numerical_value_in (one)));
+        const proportion_t tx =
+          ((ux - float (ix) * step_x) / step_x).numerical_value_in (one) *
+          proportion[one];
+        const proportion_t tz =
+          ((uz - float (iz) * step_z) / step_z).numerical_value_in (one) *
+          proportion[one];
+        const auto at = [&] (int i, int k) {
+          const auto q = plan_position (float (i) * step_x - shift_x,
+                                        float (k) * step_z - shift_z);
+          return pads.ground (q, height (q));
+        };
+        const auto h0 = at (ix, iz) + (at (ix + 1, iz) - at (ix, iz)) *
+                                        tx.numerical_value_in (one);
+        const auto h1 =
+          at (ix, iz + 1) +
+          (at (ix + 1, iz + 1) - at (ix, iz + 1)) * tx.numerical_value_in (one);
+        return h0 + (h1 - h0) * tz.numerical_value_in (one);
+      };
       for (const auto& [index, site, door, count] : pending) {
         auto& plot = m_plots[index];
         const auto design = quarters::Building (plot.design);
@@ -268,9 +381,7 @@ namespace moppe::game {
         // Meet the opposite front at z=10, the rear neighbour on the
         // 6+7 split, and the next terrace midway across the cross street.
         const auto grade = [&] (meters_t x, meters_t z) {
-          const auto p = point (x, z);
-          return quantity_cast<isq::height> (
-            pads.ground (p, ground.elevation (p)) - door);
+          return quantity_cast<isq::height> (drawn (pads, point (x, z)) - door);
         };
         for (int z = site.row % 2 ? -7 : -6; z < 10; ++z)
           for (int x = site.bay < 0 ? -10 : -7; x < (site.bay > 0 ? 10 : 7);
@@ -292,8 +403,7 @@ namespace moppe::game {
             // A saturated meadow reports its water table at the surface;
             // pave over it and give way only to standing water.
             if (ground.on_road (middle, .75f * u::m, true) ||
-                ground.still_water (middle) >
-                  ground.elevation (middle) + .1f * u::m)
+                ground.still_water (middle) > height (middle) + .1f * u::m)
               continue;
             plot.flags.push_back ({ x,
                                     z,
@@ -410,6 +520,13 @@ namespace moppe::game {
           place (kiosk, 1.5f * m, 6.6f * m, .7f * u::m);
           place (folk_coat, 2.3f * m, 1.9f * m, .3f * u::m, -2.3f * u::rad);
           place (folk_dress, 2.85f * m, 1.45f * m, .3f * u::m, .8f * u::rad);
+          continue;
+        }
+        if (design == green) {
+          // A lawn with a pair of trees and a bench facing the street.
+          place (tree, -3.f * m, -1.5f * m, 2.2f * u::m);
+          place (tree, 3.f * m, -.5f * m, 2.2f * u::m);
+          place (bench, 0.f * m, 2.5f * m, 1.f * u::m);
           continue;
         }
         // Street life: planters at the doors, cafés under the canvas
@@ -586,7 +703,7 @@ namespace moppe::game {
       if (d > 2200.f * u::m)
         continue;
       const auto model = model_mesh::body_frame (at, plot.front, quarters::up);
-      if (plot.design != quarters::square) {
+      if (plot.design < quarters::square) {
         const auto& facade = m_designs[plot.design];
         renderer.draw_mesh (d < detail ? *facade.near : *facade.far, model);
       }
