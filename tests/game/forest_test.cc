@@ -440,7 +440,7 @@ MOPPE_TEST (tile_local_forest_is_deterministic_collision_free_and_fells) {
     places.track.resize (65 * 65);
     const auto bake = [&] {
       return game::synthesize_global_stand (
-        generated, 0x13572468U, &places, file.string ());
+        generated, 0x13572468U, &places, { .cache = file.string () });
     };
     const auto check_stand = [&] (const game::GlobalStandRasters& actual) {
       MOPPE_CHECK (actual.closure_rgba == stand.closure_rgba);

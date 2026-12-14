@@ -695,7 +695,7 @@ namespace moppe::game {
       const terrain::WaterView* water_view = nullptr;
       const MapStructures* structures = nullptr;
       ReliefMapOptions options {};
-      std::string cache_file;
+      RasterFiles files;
     };
 
     ReliefMap paint_sheet_impl (const map::SurfaceGeometry& surface,
@@ -1141,11 +1141,11 @@ namespace moppe::game {
       sheet.contour_interval = interval;
 
       RasterCache cache;
-      if (!spec.cache_file.empty () && !spec.regional &&
+      if (!spec.files.empty () && !spec.regional &&
           !spec.options.include_vectors && spec.options.include_contours &&
           !spec.options.include_grid) {
         MOPPE_PROFILE_ZONE ("startup.lookup_relief");
-        cache.path = spec.cache_file;
+        cache.files = spec.files;
         // Bump when changing the base map's shading or sampling.
         constexpr std::uint64_t version = 1;
         cache.key = {
@@ -2064,7 +2064,7 @@ namespace moppe::game {
             }
           }
         });
-      if (!cache.path.empty ()) {
+      if (!cache.files.empty ()) {
         MOPPE_PROFILE_ZONE ("startup.save_relief");
         cache.save ({ sheet.rgba });
       }
@@ -2082,13 +2082,13 @@ namespace moppe::game {
                               int size,
                               const MapStructures* structures,
                               ReliefMapOptions options,
-                              const std::string& cache_file) {
+                              const RasterFiles& files) {
     SheetSpec spec;
     spec.size = size;
     spec.regional = false;
     spec.structures = structures;
     spec.options = options;
-    spec.cache_file = cache_file;
+    spec.files = files;
     return paint_sheet_impl (
       surface, &readings, &water, rivers, trails, roads, sea_level, spec);
   }

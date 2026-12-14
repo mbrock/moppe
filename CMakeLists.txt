@@ -1066,6 +1066,14 @@ if(MOPPE_BUILD_DEVELOPER_TOOLS AND NOT MOPPE_MOBILE_APPLE)
   )
   moppe_configure_code_target(terrain-cache-bake)
 
+  # Optional base relief and forest maps from a finished, graded world.
+  add_executable(world-raster-bake EXCLUDE_FROM_ALL
+    moppe/game/raster_bake.cc
+    moppe/game/world_places.cc
+    moppe/platform/input.cc
+    tests/headless_platform.cc)
+  target_link_libraries(world-raster-bake PRIVATE moppe-engine)
+
   # A recipe's land as the game makes it, under its land file name
   # (tools/bake-land, tools/publish-land).
   add_executable(land-bake EXCLUDE_FROM_ALL

@@ -9,7 +9,8 @@
 # hash, so one is reused until the terrain code that made it changes.
 #
 # Overrides: MOPPE_BAKE_BUILD_DIR (the native baker's build directory) and
-# MOPPE_BAKED_WORLDS (where finished bakes are kept).
+# MOPPE_BAKED_WORLDS (where finished bakes are kept). Set MOPPE_BAKE_RASTERS=1
+# to also prepare the relief and global forest textures for a native host.
 
 set -euo pipefail
 
@@ -46,5 +47,12 @@ else
   "$baker" "$world.partial" "$resolution" "$profile" "$seed" >&2
   rm -rf "$world"
   mv "$world.partial" "$world"
+fi
+if [[ "${MOPPE_BAKE_RASTERS:-0}" == 1 ]]; then
+  # The presentation depends on the game, including its site planner.
+  # Keep it out of the geology baker's hash. Each map validates its own
+  # inputs, so refreshing the maps never requires evolving new terrain.
+  cmake --build "$build_dir" --target world-raster-bake >&2
+  "$build_dir/world-raster-bake" "$world" "$world" >&2
 fi
 echo "$world"

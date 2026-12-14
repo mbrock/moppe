@@ -78,6 +78,9 @@ namespace moppe::game {
 
     // The way the trail leaves its home base, on the level.
     direction_t trail_heading () const;
+    static constexpr meters_t bike_spawn_height = 1.2f * u::m;
+    // The parking spot used to lay out the base and to spawn the rider.
+    position_t trail_spawn () const;
 
     // What the places are planned and built on.
     PlaceGround place_ground () const;

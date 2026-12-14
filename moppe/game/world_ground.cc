@@ -172,6 +172,13 @@ namespace moppe::game {
                              : Vec3 (0, 0, 1));
   }
 
+  position_t WorldGround::trail_spawn () const {
+    const auto home = trail_cell (generated.trails ().plan.home_base);
+    const auto spawn = plan (home - quantity_cast<isq::position_vector> (
+                                      along (trail_heading (), 8.0f * u::m)));
+    return terrain::at_elevation (spawn, elevation (spawn) + bike_spawn_height);
+  }
+
   PlaceGround WorldGround::structure_ground () const {
     auto site = place_ground ();
     if (const auto* cache = mov::attached_refinement (surface ()))

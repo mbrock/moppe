@@ -9,6 +9,7 @@
 
 #include <moppe/game/land.hh>
 #include <moppe/game/memory_report.hh>
+#include <moppe/game/raster_files.hh>
 #include <moppe/game/world_cache.hh>
 
 #include <moppe/environment.hh>
@@ -61,6 +62,19 @@ namespace moppe::game {
       return directory;
 #endif
     return {};
+  }
+
+  RasterFiles world_raster_files (const std::string& name) {
+#ifdef __EMSCRIPTEN__
+    (void)name;
+    return {};
+#else
+    const auto directory = bundled_world_cache ();
+    return { platform::cache_path (name),
+             directory.empty ()
+               ? std::string {}
+               : (std::filesystem::path (directory) / name).string () };
+#endif
   }
 
   // -- the channel between the worker and the loading screen -------------

@@ -87,7 +87,9 @@ MOPPE_TEST (relief_map_paints_the_same_sheet_twice) {
 MOPPE_TEST (base_relief_reuses_only_complete_pixels_of_the_same_fields) {
   namespace fs = std::filesystem;
   const auto file = fs::temp_directory_path () / "moppe-relief-test.bin";
+  const auto bundle = fs::temp_directory_path () / "moppe-relief-baked.bin";
   fs::remove (file);
+  fs::remove (bundle);
   const terrain::TerrainDomain domain (16, 16, 10.0f * u::m, 10.0f * u::m);
   map::SurfaceGeometry surface (domain);
   map::SurfaceReadings readings (domain);
@@ -110,7 +112,8 @@ MOPPE_TEST (base_relief_reuses_only_complete_pixels_of_the_same_fields) {
       64,
       nullptr,
       { .include_vectors = vectors, .include_grid = false },
-      cached ? file.string () : std::string {});
+      cached ? game::RasterFiles { file.string (), bundle.string () }
+             : game::RasterFiles {});
   };
   const auto first = paint (true);
   const auto size = fs::file_size (file);
@@ -124,11 +127,16 @@ MOPPE_TEST (base_relief_reuses_only_complete_pixels_of_the_same_fields) {
   MOPPE_CHECK (again.contour_interval == first.contour_interval);
   MOPPE_CHECK (fs::last_write_time (file) == written);
 
+  // Simulate the read-only app package. A hit needs no local copy.
+  fs::rename (file, bundle);
+  MOPPE_CHECK (paint (true).rgba == first.rgba);
+  MOPPE_CHECK (!fs::exists (file));
+
   heights[120] = terrain::surface_elevation_point (660.0f * u::m);
   const auto hill = paint (false);
   MOPPE_CHECK (first.rgba != hill.rgba);
   MOPPE_CHECK (paint (true, true).rgba == paint (false, true).rgba);
-  MOPPE_CHECK (fs::last_write_time (file) == written);
+  MOPPE_CHECK (!fs::exists (file));
   MOPPE_CHECK (paint (true).rgba == hill.rgba);
   MOPPE_CHECK (paint (true).summits.size () == hill.summits.size ());
   {
@@ -143,7 +151,9 @@ MOPPE_TEST (base_relief_reuses_only_complete_pixels_of_the_same_fields) {
   fs::resize_file (file, size / 2);
   MOPPE_CHECK (paint (true).rgba == hill.rgba);
   MOPPE_CHECK (fs::file_size (file) == size);
+  MOPPE_CHECK (fs::last_write_time (bundle) == written);
   fs::remove (file);
+  fs::remove (bundle);
 }
 
 MOPPE_TEST (relief_map_scales_stream_ink_threshold_on_macro_sheets) {

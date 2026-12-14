@@ -3,6 +3,7 @@
 
 #include <moppe/game/forest_plan.hh>
 #include <moppe/game/landscape_stream.hh>
+#include <moppe/game/raster_files.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
@@ -59,7 +60,7 @@ namespace moppe::game {
   synthesize_global_stand (const GeneratedWorld& generated,
                            std::uint32_t seed,
                            const PlacesPlan* places = nullptr,
-                           const std::string& cache_file = {});
+                           const RasterFiles& files = {});
 
   // Plan and present one periodic forest tile deterministically using
   // micro-cell hashed proposals and 1-hop local Matérn-II thinning.
@@ -92,7 +93,8 @@ namespace moppe::game {
     void begin_streaming (render::Renderer& renderer,
                           const ForestStreamContext& ctx,
                           const position_t& focus,
-                          mov::TrunkField& trunk_field);
+                          mov::TrunkField& trunk_field,
+                          const RasterFiles& files = {});
 
     // Advance tile streaming around `visual_focus` (camera) and
     // `physics_focus` (player/vehicle), evicting far tiles, loading near tiles

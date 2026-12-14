@@ -1,6 +1,8 @@
 #ifndef MOPPE_GAME_RASTER_CACHE_HH
 #define MOPPE_GAME_RASTER_CACHE_HH
 
+#include <moppe/game/raster_files.hh>
+
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -16,7 +18,7 @@ namespace moppe::game {
   // dimensions and inputs, and the expected sizes of all output planes.
   // Never use file data as a length. On a miss repaint every plane.
   struct RasterCache {
-    std::string path;
+    RasterFiles files;
     std::vector<std::uint64_t> key;
 
     template <class Range>
@@ -27,6 +29,12 @@ namespace moppe::game {
     }
 
     bool load (std::initializer_list<std::span<std::uint8_t>> planes) const {
+      return (!files.cache.empty () && read (files.cache, planes)) ||
+             (!files.bundled.empty () && read (files.bundled, planes));
+    }
+
+    bool read (const std::string& path,
+               std::initializer_list<std::span<std::uint8_t>> planes) const {
       std::ifstream in (path, std::ios::binary);
       std::vector<std::uint64_t> header (key.size ());
       if (!in.read (reinterpret_cast<char*> (header.data ()),
@@ -45,6 +53,9 @@ namespace moppe::game {
 
     void
     save (std::initializer_list<std::span<const std::uint8_t>> planes) const {
+      const auto& path = files.cache;
+      if (path.empty ())
+        return;
       const auto temporary = path + ".tmp";
       std::ofstream out (temporary, std::ios::binary);
       if (!out)

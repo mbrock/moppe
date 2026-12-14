@@ -1,6 +1,7 @@
 #ifndef MOPPE_GAME_RELIEF_MAP_HH
 #define MOPPE_GAME_RELIEF_MAP_HH
 
+#include <moppe/game/raster_files.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/terrain/drainage.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
@@ -104,7 +105,7 @@ namespace moppe::game {
                     int size,
                     const MapStructures* structures = nullptr,
                     ReliefMapOptions options = {},
-                    const std::string& cache_file = {});
+                    const RasterFiles& files = {});
 
   // Paints a crisp local square sheet covering `[center - span/2, center +
   // span/2]` at `size` pixels square, sampling refined fine terrain when

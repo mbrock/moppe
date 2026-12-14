@@ -16,6 +16,7 @@
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/trailhead_base.hh>
+#include <moppe/game/world_rasters.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/profile.hh>
@@ -1426,15 +1427,6 @@ namespace moppe::game {
                            const TrailheadBasePlan* base,
                            const BusLine* rail) {
     MOPPE_PROFILE_ZONE ("startup.paint_map");
-#ifdef __EMSCRIPTEN__
-    // A browser's page has less to spare for one picture.
-    const int limit = 2048;
-    const std::string cache_file;
-#else
-    const int limit = 4096;
-    const auto cache_file = platform::cache_path ("relief.bin");
-#endif
-    const int size = std::min (limit, 2 * world.recipe ().resolution ());
     m_map_structures = collect_map_structures (places, base);
     if (rail && !rail->empty ()) {
       for (meters_t s {}; s < rail->length (); s += 12.0f * u::m)
@@ -1443,27 +1435,7 @@ namespace moppe::game {
     }
     m_contours.clear ();
     m_curve_bounds.build (world.rivers (), world.roads ());
-    // Analytic GPU Béziers draw roads, rivers, trails, sightlines, buildings,
-    // and grid at native display resolution; bake pure luminous relief, water,
-    // and whole-world contours into the base sheet.
-    const ReliefMapOptions base_opts {
-      .include_vectors = false,
-      .include_contours = true,
-      .include_grid = false,
-    };
-    map.set (r,
-             paint_relief_map (
-               world.surface (),
-               world.readings (),
-               world.water_surface (),
-               world.rivers (),
-               world.trails (),
-               world.roads (),
-               terrain::surface_elevation_point (world.params ().water_level),
-               size,
-               &m_map_structures,
-               base_opts,
-               cache_file));
+    map.set (r, base_relief (world, world_raster_files ("relief.bin")));
   }
 
   std::vector<MapSheet::Mark>
