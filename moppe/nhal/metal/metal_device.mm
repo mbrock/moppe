@@ -14,6 +14,7 @@
 #include <moppe/nhal/metal/metal_device.hh>
 #include <moppe/nhal/presentation.hh>
 #include <moppe/nhal/table.hh>
+#include <moppe/profile.hh>
 
 #include <array>
 #include <functional>
@@ -472,13 +473,16 @@ namespace moppe::nhal {
       bool begin_frame () override {
         const std::uint64_t next = m_serial + 1;
         const uint64_t timeout_ms = m_layer ? 2000 : 60000;
-        if (next > frames_in_flight &&
-            ![m_event waitUntilSignaledValue:next - frames_in_flight
-                                   timeoutMS:timeout_ms])
-          throw std::runtime_error ("NHAL: timed out waiting for a frame");
+        if (next > frames_in_flight) {
+          MOPPE_PROFILE_ZONE ("metal.wait_for_frame");
+          if (![m_event waitUntilSignaledValue:next - frames_in_flight
+                                     timeoutMS:timeout_ms])
+            throw std::runtime_error ("NHAL: timed out waiting for a frame");
+        }
         collect ();
 
         if (m_layer) {
+          MOPPE_PROFILE_ZONE ("metal.acquire_drawable");
           m_drawable = m_offered ? m_offered : [m_layer nextDrawable];
           m_offered = nil;
           if (!m_drawable)

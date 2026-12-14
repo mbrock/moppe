@@ -470,7 +470,11 @@ times for scopes taking at least 20 ms. On Xbox use the same setting in
 `moppe: slow 450 frame.actors 28.2555 ms` names the host turn, scope and
 wall time. Nested scopes overlap. Turn zero covers renderer startup.
 The host counts loading polls too. `frame.begin` can include waiting for
-the display or earlier GPU work. Use `MOPPE_NHAL_TIMINGS=1` for GPU costs.
+the display or earlier GPU work. On Metal, `metal.wait_for_frame` measures
+the wait for the GPU to release a frame slot and `metal.acquire_drawable`
+measures the layer handing over the next drawable. A steady 60 Hz loop
+can spend most of a turn waiting here. Use `MOPPE_NHAL_TIMINGS=1` for GPU
+costs.
 Worker threads do not report to this log. Tracy builds keep Tracy zones.
 
 For a comparable run, set `MOPPE_BAKED_WORLD` to the same baked directory
