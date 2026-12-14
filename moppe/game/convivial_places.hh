@@ -170,8 +170,7 @@ namespace moppe::game {
     }
 
   private:
-    struct Instance {
-      ConvivialProp prop;
+    struct Floors {
       meters_t floor {}, seat_floor {}, hearth_floor {};
       meters_t wood_floor {};
       std::array<meters_t, 2> lantern_floor {};
@@ -188,6 +187,13 @@ namespace moppe::game {
       meters_t arch_floor {};
       std::array<meters_t, 2> kiosk_step_floor {};
       std::array<meters_t, 10> garden_floor {};
+      bool operator== (const Floors&) const = default;
+    };
+
+    struct Instance : Floors {
+      ConvivialProp prop;
+      SiteFootprint footprint;
+      bool settled = false;
       Mat4 frame {};
       render::TexturePtr chart;
       render::MeshPtr panel;
@@ -213,6 +219,7 @@ namespace moppe::game {
     std::array<render::MeshPtr, convivial_prop_kind_count> m_meshes;
     std::unique_ptr<render::Font> m_font;
     render::WorldTextPtr m_kiosk_text;
+    bool m_text_dirty = false;
     std::vector<Instance> m_instances;
     std::vector<position_t> m_lantern_bulbs;
     std::vector<position_t> m_camp_hearths;

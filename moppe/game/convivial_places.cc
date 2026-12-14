@@ -3063,6 +3063,7 @@ namespace moppe::game {
     m_colliders.clear ();
     m_box_colliders.clear ();
     m_kiosk_text.reset ();
+    m_text_dirty = false;
     m_period = places.period;
     if (places.props.empty ())
       return;
@@ -3346,14 +3347,18 @@ namespace moppe::game {
   bool ConvivialPlacesLandscape::settle (const PlaceGround& ground,
                                          render::Renderer* renderer) {
     using namespace cp;
-    const bool first = m_colliders.empty ();
     bool changed = false;
     for (auto& inst : m_instances) {
+      if (inst.footprint.unchanged (ground))
+        continue;
+      inst.footprint = {};
+      const Floors previous = inst;
       const auto& prop = inst.prop;
       const auto frame = prop_frame (prop.at, prop.forward, prop.scale);
       const auto height = [&] (meters_t x, meters_t z) {
         const auto p = plan (position (frame.transform_point (
           Vec3 (meters_value (x), 0, meters_value (z)))));
+        inst.footprint.include (p);
         auto h = ground.ground (p);
         if (ground.roads)
           h = ground.roads->ground (p, h);
@@ -3442,12 +3447,23 @@ namespace moppe::game {
           const auto& p = garden_sites[j];
           inst.garden_floor[j] = height (p[0], p[1]);
         }
-      if (!first && main == inst.floor && seat == inst.seat_floor &&
-          hearth == inst.hearth_floor)
-        continue;
+      inst.footprint.remember (ground);
       inst.hearth_floor = hearth;
       inst.floor = main;
       inst.seat_floor = seat;
+      if (inst.settled && previous == inst)
+        continue;
+      // Lettering follows the kiosk, the fountain sign or the cairn
+      // plaque. Moving a bench, a fire ring or a planter leaves it alone.
+      if ((prop.kind == ConvivialPropKind::Trailhead &&
+           (!prop.title.empty () || !prop.subtitle.empty ()) &&
+           (!inst.settled || previous.floor != main)) ||
+          (prop.kind == ConvivialPropKind::Fountain && !prop.title.empty () &&
+           (!inst.settled || previous.sign_floor != inst.sign_floor)) ||
+          (prop.kind == ConvivialPropKind::Cairn && !prop.title.empty () &&
+           (!inst.settled || previous.plaque_floor != inst.plaque_floor)))
+        m_text_dirty = true;
+      inst.settled = true;
       inst.frame =
         prop_frame (at_height (plan (prop.at), main), prop.forward, prop.scale);
       changed = true;
@@ -3739,8 +3755,10 @@ namespace moppe::game {
           });
         }
       }
-      if (renderer)
-        rebuild_kiosk_text (*renderer);
+    }
+    if (renderer && m_text_dirty) {
+      rebuild_kiosk_text (*renderer);
+      m_text_dirty = false;
     }
     return changed;
   }

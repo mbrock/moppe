@@ -723,6 +723,72 @@ MOPPE_TEST (settled_campsite_shelter_moves_its_deck_and_walls_with_the_ground) {
   MOPPE_CHECK_NEAR (meters_value (y_of (slab.point)), 9.5f, 0.02f);
 }
 
+MOPPE_TEST (settled_props_only_read_changed_tiles_and_move_affected_text) {
+  struct Recorder : test::RecordingRenderer {
+    int uploads = 0;
+    render::GlyphSetPtr
+    create_glyph_set (const render::SlugGlyphData&) override {
+      return std::make_shared<render::GlyphSet> ();
+    }
+    render::WorldTextPtr create_world_text (const render::TextList&) override {
+      ++uploads;
+      return {};
+    }
+  } renderer;
+  const terrain::TerrainDomain domain (512, 512, 1.f * u::m, 1.f * u::m);
+  using Snapshot = terrain::FineTerrainSnapshot;
+  Snapshot window (domain);
+  window.has_origin = true;
+  window.tiles_x = window.tiles_z = window.window_x = window.window_z = 8;
+  const auto tile =
+    std::make_shared<const std::vector<terrain::SurfaceElevation>> (
+      Snapshot::tile_fine * Snapshot::tile_fine,
+      terrain::surface_elevation_point (10.f * u::m));
+  PlaceGround ground;
+  int reads = 0;
+  auto bench = 10.f * u::m;
+  auto plaque = 10.f * u::m;
+  ground.ground = [&] (plan_position_t at) {
+    ++reads;
+    const auto x = x_of (at);
+    return terrain::surface_elevation_point (x < 64.f * u::m     ? bench
+                                             : x == 160.f * u::m ? 10.f * u::m
+                                                                 : plaque);
+  };
+  const auto update = [&] (int x) {
+    window.slots[x] = { x, 0, tile, ++window.revision };
+    ground.refinement = std::make_shared<const Snapshot> (window);
+    reads = 0;
+  };
+  ConvivialPlacesPlan plan;
+  plan.period = plan_extent (domain.period_x (), domain.period_z ());
+  plan.props.push_back ({ .kind = ConvivialPropKind::ViewBench,
+                          .at = position (Vec3 (32, 10, 32)) });
+  plan.props.push_back ({ .kind = ConvivialPropKind::Cairn,
+                          .at = position (Vec3 (160, 10, 32)),
+                          .title = "Fjäll" });
+  ConvivialPlacesLandscape landscape;
+  update (0);
+  landscape.rebuild (renderer, plan, terrain::RouteGraph {}, ground);
+  MOPPE_CHECK (renderer.uploads == 1);
+
+  update (7);
+  MOPPE_CHECK (!landscape.settle (ground, &renderer));
+  MOPPE_CHECK (reads == 0);
+  bench = 9.f * u::m;
+  update (0);
+  MOPPE_CHECK (landscape.settle (ground, &renderer));
+  MOPPE_CHECK (reads == 1 && renderer.uploads == 1);
+
+  // The plaque can move independently of the cairn it describes.
+  plaque = 11.f * u::m;
+  update (2);
+  MOPPE_CHECK (landscape.settle (ground));
+  MOPPE_CHECK (reads == 2 && renderer.uploads == 1);
+  MOPPE_CHECK (!landscape.settle (ground, &renderer));
+  MOPPE_CHECK (renderer.uploads == 2);
+}
+
 MOPPE_TEST (trailhead_base_anchors_thematic_homes_to_route_graph) {
   const PlaceGround ground {
     .ground =

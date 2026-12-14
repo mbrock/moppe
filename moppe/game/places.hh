@@ -23,6 +23,7 @@
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/terrain/domain.hh>
+#include <moppe/terrain/fine_terrain_cache.hh>
 #include <moppe/terrain/roads.hh>
 #include <moppe/terrain/route_graph.hh>
 #include <moppe/terrain/torus.hh>
@@ -55,6 +56,25 @@ namespace moppe::game {
     terrain::SurfaceElevation sea_level {};
     // The world's period (moppe/terrain/torus.hh); zero for none.
     plan_extent_t period = plan_extent (0.0f * u::m, 0.0f * u::m);
+    // Structure fitting reads a single immutable triangle mesh. Other
+    // samplers leave this empty and always resample their sites.
+    std::shared_ptr<const terrain::FineTerrainSnapshot> refinement {};
+  };
+
+  // The actual positions probed when fitting a static structure. Compare
+  // only the terrain covering these samples across revisions of one world.
+  class SiteFootprint {
+  public:
+    void include (plan_position_t p);
+    void remember (const PlaceGround& ground);
+    bool unchanged (const PlaceGround& ground) const;
+
+  private:
+    using Heights = terrain::FineTerrainSnapshot::HeightRevision;
+    Heights heights (const terrain::FineTerrainSnapshot& fine) const;
+    plan_position_t m_first {}, m_last {};
+    bool m_empty = true;
+    std::optional<Heights> m_heights;
   };
 
   // A jetty of planks on posts, from the shore out over the water.
@@ -279,6 +299,7 @@ namespace moppe::game {
       std::size_t piece {};
       std::uint32_t seed {};
       std::array<terrain::SurfaceElevation, 10> ground {};
+      SiteFootprint footprint;
       std::vector<mov::Trunk> colliders;
       std::unique_ptr<render::DrawList> pending;
     };

@@ -2427,18 +2427,59 @@ namespace moppe::game {
     }
   }
 
+  void SiteFootprint::include (plan_position_t p) {
+    if (m_empty) {
+      m_first = m_last = p;
+      m_empty = false;
+      return;
+    }
+    m_first = plan_position (std::min (x_of (m_first), x_of (p)),
+                             std::min (z_of (m_first), z_of (p)));
+    m_last = plan_position (std::max (x_of (m_last), x_of (p)),
+                            std::max (z_of (m_last), z_of (p)));
+  }
+
+  SiteFootprint::Heights
+  SiteFootprint::heights (const terrain::FineTerrainSnapshot& fine) const {
+    // A fitted point uses the three surrounding mesh vertices, each
+    // with its own bilinear taps. Include the vertices across a seam.
+    const auto dx = fine.coarse_domain.spacing_x () / 4;
+    const auto dz = fine.coarse_domain.spacing_z () / 4;
+    return fine.height_revision (
+      plan_position (x_of (m_first) - dx, z_of (m_first) - dz),
+      plan_position (x_of (m_last) + dx, z_of (m_last) + dz));
+  }
+
+  void SiteFootprint::remember (const PlaceGround& ground) {
+    if (ground.refinement && !m_empty)
+      m_heights = heights (*ground.refinement);
+    else
+      m_heights.reset ();
+  }
+
+  bool SiteFootprint::unchanged (const PlaceGround& ground) const {
+    return ground.refinement && m_heights &&
+           *m_heights == heights (*ground.refinement);
+  }
+
   // The wall, hearth and approach can straddle fine terrain tile boundaries.
   // Read each side before deciding whether its fitted masonry needs rebuilding.
-  static std::array<terrain::SurfaceElevation, 10>
-  summit_ground (const Sanctuary& s, const PlaceGround& ground) {
+  static std::array<terrain::SurfaceElevation, 10> summit_ground (
+    const Sanctuary& s, const PlaceGround& ground, SiteFootprint& footprint) {
     using namespace places_parts;
     std::array<terrain::SurfaceElevation, 10> samples;
-    samples[0] = ground.ground (plan (s.centre));
+    footprint = {};
+    const auto sample = [&] (plan_position_t p) {
+      footprint.include (p);
+      return ground.ground (p);
+    };
+    samples[0] = sample (plan (s.centre));
     for (int i = 0; i < 8; ++i)
-      samples[i + 1] = ground.ground (
-        plan (ahead (s.centre, bearing (tau * i / 8), s.wall_radius)));
-    samples.back () = ground.ground (
-      plan (ahead (s.centre, s.gate, s.wall_radius + 14 * u::m)));
+      samples[i + 1] =
+        sample (plan (ahead (s.centre, bearing (tau * i / 8), s.wall_radius)));
+    samples.back () =
+      sample (plan (ahead (s.centre, s.gate, s.wall_radius + 14 * u::m)));
+    footprint.remember (ground);
     return samples;
   }
 
@@ -2472,7 +2513,7 @@ namespace moppe::game {
     piece.mesh = renderer.create_mesh (dl);
     piece.origin = s.centre;
     piece.reach = 4000 * u::m;
-    summit.ground = summit_ground (s, ground);
+    summit.ground = summit_ground (s, ground, summit.footprint);
   }
 
   void PlacesLandscape::poll_shading (render::Renderer& renderer) {
@@ -2519,7 +2560,8 @@ namespace moppe::game {
     for (std::size_t i = 0; i < count; ++i) {
       auto& summit = m_summits[i];
       auto& sanctuary = plan.sanctuaries[i];
-      if (summit.ground == summit_ground (sanctuary, ground))
+      if (summit.footprint.unchanged (ground) ||
+          summit.ground == summit_ground (sanctuary, ground, summit.footprint))
         continue;
       places_parts::seat_platform (sanctuary, ground);
       m_beacons[i] = sanctuary.hearth;

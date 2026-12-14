@@ -174,7 +174,16 @@ namespace moppe::game {
 
   PlaceGround WorldGround::structure_ground () const {
     auto site = place_ground ();
-    site.ground = [g = *this] (const plan_position_t& p) {
+    if (const auto* cache = mov::attached_refinement (surface ()))
+      site.refinement = cache->snapshot ();
+    site.ground = [g = *this, fine = site.refinement] (plan_position_t p) {
+      const auto vertex = [&] (plan_position_t at) {
+        if (fine)
+          if (const auto h = fine->sample_height (at))
+            return *h;
+        return spatial::sample<terrain::surface_elevation> (
+          g.surface (), at_height (at, 0.0f * u::m));
+      };
       // The near mesh uses a quarter-source-cell lattice. Its vertices read
       // the refined heightfield, but the drawn triangle between three reads
       // can lie well below the bilinear field on a convex summit.
@@ -185,13 +194,13 @@ namespace moppe::game {
       const auto x = dx * ix, z = dz * iz;
       const auto fx = ((x_of (p) - x) / dx).numerical_value_in (one);
       const auto fz = ((z_of (p) - z) / dz).numerical_value_in (one);
-      const auto h10 = g.elevation (plan_position (x + dx, z));
-      const auto h01 = g.elevation (plan_position (x, z + dz));
+      const auto h10 = vertex (plan_position (x + dx, z));
+      const auto h01 = vertex (plan_position (x, z + dz));
       if (fx + fz <= 1.0f) {
-        const auto h00 = g.elevation (plan_position (x, z));
+        const auto h00 = vertex (plan_position (x, z));
         return h00 + (h10 - h00) * fx + (h01 - h00) * fz;
       }
-      const auto h11 = g.elevation (plan_position (x + dx, z + dz));
+      const auto h11 = vertex (plan_position (x + dx, z + dz));
       return h11 + (h10 - h11) * (1 - fz) + (h01 - h11) * (1 - fx);
     };
     return site;
