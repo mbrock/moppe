@@ -82,6 +82,8 @@ namespace moppe::game {
                 << ", " << meters_value (z_of (p)) << '\n';
     }
     city.plan (ground, rail, layout);
+    for (const terrain::GradingPad& pad : city.earthworks ().pads ())
+      earthworks.add (pad);
     railway.plan (rail, layout);
     std::cerr << "moppe: railway: " << meters_value (rail.length ()) << " m, "
               << rail.buses () << " trains, " << rail.stops ().size ()
