@@ -82,8 +82,16 @@ namespace moppe {
             m_fine_terrain->update_focus (plan (frame.camera.position));
           m_fine_terrain->refine_queued ();
           const auto revision = upload_fine_terrain (r, prime);
-          m_places.settle_sites (
-            r, world_ground (), m_trunk_field, logic ().m_camp, revision);
+          std::optional<PlacesLandscape::Stream> stream;
+          if (!prime && !m_capture.taking_still () && batch.parallel ())
+            stream.emplace (
+              batch, frame.camera.position, session ().subject_position ());
+          m_places.settle_sites (r,
+                                 world_ground (),
+                                 m_trunk_field,
+                                 logic ().m_camp,
+                                 revision,
+                                 stream);
         }
 
         {
@@ -180,6 +188,7 @@ namespace moppe {
       {
         MOPPE_PROFILE_ZONE ("stream.finish");
         batch.finish ();
+        m_places.finish_sites (r, m_trunk_field);
       }
       m_studio.on_frame_presented (*this);
       m_capture.after_frame (captured);

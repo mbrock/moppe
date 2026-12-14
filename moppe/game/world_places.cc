@@ -189,11 +189,19 @@ namespace moppe::game {
     city.rebuild (*renderer);
   }
 
-  void WorldPlaces::settle_sites (render::Renderer& renderer,
-                                  const WorldGround& ground,
-                                  mov::TrunkField& obstacles,
-                                  Camp& camp,
-                                  std::uint64_t revision) {
+  void WorldPlaces::finish_sites (render::Renderer& renderer,
+                                  mov::TrunkField& obstacles) {
+    if (landscape.finish_summits (renderer, layout))
+      obstacles.set_tile_trunks (landscape_trunks, landscape.colliders ());
+  }
+
+  void
+  WorldPlaces::settle_sites (render::Renderer& renderer,
+                             const WorldGround& ground,
+                             mov::TrunkField& obstacles,
+                             Camp& camp,
+                             std::uint64_t revision,
+                             std::optional<PlacesLandscape::Stream> stream) {
     MOPPE_PROFILE_ZONE ("stream.settle_sites");
     {
       MOPPE_PROFILE_ZONE ("stream.summit_shading");
@@ -205,7 +213,7 @@ namespace moppe::game {
     const auto placed = ground.structure_ground ();
     {
       MOPPE_PROFILE_ZONE ("stream.summits");
-      if (landscape.settle_summits (renderer, layout, placed))
+      if (landscape.settle_summits (renderer, layout, placed, stream))
         obstacles.set_tile_trunks (landscape_trunks, landscape.colliders ());
     }
     {

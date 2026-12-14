@@ -183,6 +183,46 @@ MOPPE_TEST (streamed_summit_moves_its_hearth_and_walls_together) {
   MOPPE_CHECK (abs (y_of (landscape.colliders ().front ().root) - y_of (wall) +
                     fall) < 0.001f * u::m);
   MOPPE_CHECK (!landscape.settle_summits (renderer, places, ground));
+
+  // Refit from a distant aircraft. No worker may mutate the published
+  // hearth, colliders or renderer, even after it has finished its job.
+  FrameWorkers workers;
+  ground.ground = original;
+  FrameWorkers::Batch batch (workers);
+  const position_t distant = position (Vec3 (0, 1000, 0));
+  const auto before = renderer.baked_vertex_counts.size ();
+  const bool immediate = landscape.settle_summits (
+    renderer,
+    places,
+    ground,
+    PlacesLandscape::Stream { batch, distant, distant });
+  batch.finish ();
+  MOPPE_CHECK (immediate != batch.parallel ());
+  if (batch.parallel ()) {
+    MOPPE_CHECK (renderer.baked_vertex_counts.size () == before);
+    MOPPE_CHECK (places.sanctuaries.front ().hearth != hearth);
+    MOPPE_CHECK (landscape.colliders ().front ().root != wall);
+  }
+  MOPPE_CHECK (landscape.finish_summits (renderer, places) ==
+               batch.parallel ());
+  MOPPE_CHECK (renderer.baked_vertex_counts.size () == before + 1);
+  MOPPE_CHECK (places.sanctuaries.front ().hearth == hearth);
+  MOPPE_CHECK (landscape.colliders ().front ().root == wall);
+  MOPPE_CHECK (!landscape.finish_summits (renderer, places));
+  MOPPE_CHECK (!landscape.settle_summits (renderer, places, ground));
+
+  // A remote camera must not defer an update around the player.
+  ground.ground = [original, fall] (plan_position_t p) {
+    return original (p) - fall;
+  };
+  FrameWorkers::Batch close (workers);
+  MOPPE_CHECK (landscape.settle_summits (
+    renderer,
+    places,
+    ground,
+    PlacesLandscape::Stream { close, distant, wall }));
+  close.finish ();
+  MOPPE_CHECK (!landscape.finish_summits (renderer, places));
 }
 
 MOPPE_TEST (the_mill_turns_its_wheel_in_the_outlet_stream) {

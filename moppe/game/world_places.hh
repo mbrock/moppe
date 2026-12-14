@@ -55,7 +55,9 @@ namespace moppe::game {
                        const WorldGround& ground,
                        mov::TrunkField& obstacles,
                        Camp& camp,
-                       std::uint64_t revision);
+                       std::uint64_t revision,
+                       std::optional<PlacesLandscape::Stream> stream);
+    void finish_sites (render::Renderer& renderer, mov::TrunkField& obstacles);
 
     // Independent of the streamed forest and boulder tile keys.
     static constexpr std::uint64_t site_trunks = std::uint64_t { 2 } << 62;

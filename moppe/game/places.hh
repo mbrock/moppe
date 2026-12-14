@@ -14,6 +14,7 @@
 // Near each, where the trees allow, an old fire ring marks a good camp,
 // and a landing stage on the lake by the mill a place to fish from.
 
+#include <moppe/frame_workers.hh>
 #include <moppe/game/building_materials.hh>
 #include <moppe/game/game_clock.hh>
 #include <moppe/gfx/mat4.hh>
@@ -232,9 +233,19 @@ namespace moppe::game {
                   const PlaceGround& ground);
 
     void poll_shading (render::Renderer& renderer);
+    // Keep nearby changes synchronous. Distant walls can be fitted to
+    // this frame's immutable ground while the previous mesh is drawn.
+    struct Stream {
+      FrameWorkers::Batch& batch;
+      position_t camera;
+      position_t player;
+    };
     bool settle_summits (render::Renderer& renderer,
                          PlacesPlan& plan,
-                         const PlaceGround& ground);
+                         const PlaceGround& ground,
+                         std::optional<Stream> stream = {});
+    // Call after joining the batch, before the next simulation tick.
+    bool finish_summits (render::Renderer& renderer, PlacesPlan& plan);
 
     // The stones, timber, and buildings near the camera; the mill wheel
     // turns with `time`.
@@ -303,6 +314,14 @@ namespace moppe::game {
       std::vector<mov::Trunk> colliders;
       std::unique_ptr<render::DrawList> pending;
     };
+    struct Refit {
+      std::size_t index;
+      Sanctuary site;
+      std::vector<mov::Trunk> colliders;
+      std::unique_ptr<render::DrawList> recording;
+      render::IndexedMesh mesh;
+    };
+    std::vector<std::unique_ptr<Refit>> m_refits;
     std::future<render::IndexedMesh> m_shading;
     std::size_t m_shading_summit {};
     void record_summit (render::Renderer& renderer,

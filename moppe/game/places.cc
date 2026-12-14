@@ -2229,6 +2229,7 @@ namespace moppe::game {
       }
     }
     m_shading = {};
+    m_refits.clear ();
     m_summits.clear ();
     if (!plan.sanctuaries.empty ())
       m_fieldstone = load_tiled_tga (renderer, "textures/fieldstone.tga");
@@ -2483,37 +2484,50 @@ namespace moppe::game {
     return samples;
   }
 
+  static std::unique_ptr<render::DrawList>
+  summit_masonry (const Sanctuary& s,
+                  const PlaceGround& ground,
+                  std::uint32_t seed,
+                  const render::Texture* fieldstone,
+                  std::vector<mov::Trunk>& colliders) {
+    using namespace places_parts;
+    auto dl = std::make_unique<render::DrawList> ();
+    dl->state ().cull = false;
+    dl->lit (true);
+    dl->fogged (true);
+    dl->material (0.0f, 0.91f, 0.0f);
+    dl->set_texture (fieldstone, true);
+    build_wall (*dl, s, ground, seed, colliders);
+    build_platform (*dl, s, ground, seed + 1, colliders);
+    return dl;
+  }
+
   void PlacesLandscape::record_summit (render::Renderer& renderer,
                                        const Sanctuary& s,
                                        const PlaceGround& ground,
                                        Summit& summit) {
-    using namespace places_parts;
-    render::DrawList dl;
-    dl.state ().cull = false;
-    dl.lit (true);
-    dl.fogged (true);
-    dl.material (0.0f, 0.91f, 0.0f);
-    dl.set_texture (m_fieldstone.get (), true);
     summit.colliders.clear ();
-    build_wall (dl, s, ground, summit.seed, summit.colliders);
-    build_platform (dl, s, ground, summit.seed + 1, summit.colliders);
+    auto dl = summit_masonry (
+      s, ground, summit.seed, m_fieldstone.get (), summit.colliders);
     auto& piece = m_pieces[summit.piece];
 #ifndef __EMSCRIPTEN__
-    if (piece.mesh) {
-      // Install geometry and collision together now. Keep only the newest
-      // unshaded geometry while another summit is being traced.
-      summit.pending = std::make_unique<render::DrawList> (dl);
-    } else
+    const bool shade_later = bool (piece.mesh);
+#else
+    constexpr bool shade_later = false;
 #endif
-      dl.bake_ambient_occlusion (
+    if (!shade_later)
+      dl->bake_ambient_occlusion (
         1.15f * u::m,
         platform::cache_path ("ao-summit-" + std::to_string (summit.piece) +
                               ".bin"));
-    dl.batch_static_materials ();
-    piece.mesh = renderer.create_mesh (dl);
+    dl->batch_static_materials ();
+    piece.mesh = renderer.create_mesh (*dl);
+    if (shade_later)
+      summit.pending = std::move (dl);
     piece.origin = s.centre;
     piece.reach = 4000 * u::m;
-    summit.ground = summit_ground (s, ground, summit.footprint);
+    if (!shade_later)
+      summit.ground = summit_ground (s, ground, summit.footprint);
   }
 
   void PlacesLandscape::poll_shading (render::Renderer& renderer) {
@@ -2536,7 +2550,6 @@ namespace moppe::game {
       m_shading =
         std::async (std::launch::async, [dl = std::move (summit.pending)] {
           dl->bake_ambient_occlusion (1.15f * u::m, {}, false);
-          dl->batch_static_materials ();
           return render::index_mesh (*dl);
         });
       break;
@@ -2553,16 +2566,44 @@ namespace moppe::game {
 
   bool PlacesLandscape::settle_summits (render::Renderer& renderer,
                                         PlacesPlan& plan,
-                                        const PlaceGround& ground) {
+                                        const PlaceGround& ground,
+                                        std::optional<Stream> stream) {
     bool changed = false;
     const std::size_t count = std::min (
       { m_summits.size (), plan.sanctuaries.size (), m_beacons.size () });
     for (std::size_t i = 0; i < count; ++i) {
       auto& summit = m_summits[i];
       auto& sanctuary = plan.sanctuaries[i];
-      if (summit.footprint.unchanged (ground) ||
-          summit.ground == summit_ground (sanctuary, ground, summit.footprint))
+      if (summit.footprint.unchanged (ground))
         continue;
+      const auto samples = summit_ground (sanctuary, ground, summit.footprint);
+      if (summit.ground == samples)
+        continue;
+      summit.ground = samples;
+      const auto near = [&] (const position_t& p) {
+        constexpr meters_t reach = 150 * u::m;
+        return places_parts::distance2 (near_copy (sanctuary.centre, p), p) <
+               reach * reach;
+      };
+      if (stream && stream->batch.parallel () && !near (stream->camera) &&
+          !near (stream->player)) {
+        auto& next = m_refits.emplace_back (std::make_unique<Refit> ());
+        next->index = i;
+        next->site = sanctuary;
+        // The worker touches only its private result. The copied height
+        // sampler retains the snapshot and borrows the world for this batch.
+        stream->batch.submit ([work = next.get (),
+                               ground,
+                               seed = summit.seed,
+                               stone = m_fieldstone.get ()] {
+          places_parts::seat_platform (work->site, ground);
+          work->recording =
+            summit_masonry (work->site, ground, seed, stone, work->colliders);
+          work->recording->batch_static_materials ();
+          work->mesh = render::index_mesh (*work->recording);
+        });
+        continue;
+      }
       places_parts::seat_platform (sanctuary, ground);
       m_beacons[i] = sanctuary.hearth;
       record_summit (renderer, sanctuary, ground, summit);
@@ -2571,6 +2612,28 @@ namespace moppe::game {
     if (changed)
       collect_summit_colliders ();
     return changed;
+  }
+
+  bool PlacesLandscape::finish_summits (render::Renderer& renderer,
+                                        PlacesPlan& plan) {
+    if (m_refits.empty ())
+      return false;
+    // Publish the fire, masonry, and collision together, without a tick
+    // or draw between them. Drop older shading work for this summit.
+    for (auto& next : m_refits) {
+      const auto i = next->index;
+      auto& summit = m_summits[i];
+      auto& piece = m_pieces[summit.piece];
+      piece.mesh = renderer.create_indexed_mesh (next->mesh);
+      piece.origin = next->site.centre;
+      summit.colliders = std::move (next->colliders);
+      summit.pending = std::move (next->recording);
+      m_beacons[i] = next->site.hearth;
+      plan.sanctuaries[i] = std::move (next->site);
+    }
+    m_refits.clear ();
+    collect_summit_colliders ();
+    return true;
   }
 
   void PlacesLandscape::cast_shadows (render::Renderer& renderer,
