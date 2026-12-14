@@ -1145,3 +1145,34 @@ MOPPE_TEST (local_earthworks_match_overlapping_pads_across_the_seam) {
       MOPPE_CHECK (tile[z * 80 + x] == pads.ground (at, field));
     }
 }
+
+MOPPE_TEST (fleet_shadow_rejects_distant_machines_but_keeps_detached_trailer) {
+  FleetPoses fleet {};
+  moppe::test::RecordingRenderer renderer;
+  render::DrawList dl;
+  render::ShadowCascade cascade {};
+  cascade.focus = position (Vec3 (1000, 0, 0));
+  cascade.focus_light_view_proj = Mat4::ortho (-160, 160, -160, 160, 1, 1280);
+  cast_fleet (renderer, dl, fleet, nullptr, &cascade);
+  MOPPE_CHECK (renderer.meshes_drawn == 0);
+  fleet.tractor.trailer_position = cascade.focus;
+  cast_fleet (renderer, dl, fleet, nullptr, &cascade);
+  MOPPE_CHECK (renderer.meshes_drawn > 0);
+}
+
+MOPPE_TEST (customizer_warms_one_missing_stock_machine_per_pass) {
+  FleetPoses fleet {};
+  moppe::test::RecordingRenderer renderer;
+  render::DrawList dl;
+  render::ShadowCascade cascade {};
+  cascade.focus = position (Vec3 (1000, 0, 0));
+  cascade.focus_light_view_proj = Mat4::ortho (-160, 160, -160, 160, 1, 1280);
+  for (int i = 0; i < machine_count; ++i) {
+    renderer.meshes_drawn = 0;
+    cast_fleet (renderer, dl, fleet, nullptr, &cascade, true);
+    MOPPE_CHECK (renderer.meshes_drawn > 0);
+  }
+  renderer.meshes_drawn = 0;
+  cast_fleet (renderer, dl, fleet, nullptr, &cascade, true);
+  MOPPE_CHECK (renderer.meshes_drawn == 0);
+}

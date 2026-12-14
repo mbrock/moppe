@@ -59,7 +59,9 @@ namespace moppe::game {
   void cast_fleet (render::Renderer& r,
                    render::DrawList& dl,
                    const FleetPoses& fleet,
-                   const FleetEquip* equip = nullptr);
+                   const FleetEquip* equip = nullptr,
+                   const render::ShadowCascade* cascade = nullptr,
+                   bool warm_models = false);
   // Draws or casts shadows for only the NASA Space Shuttle (used on the Moon,
   // while Earth's parked fleet remains back on Earth).
   void draw_nasa_shuttle_only (const FleetScene& scene,

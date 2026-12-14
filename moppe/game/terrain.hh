@@ -38,11 +38,10 @@ namespace moppe {
       // radius remain dimensional until the renderer boundary. `sky_pole`
       // is the axis the key light turns about through the day; the map is
       // squared to it rather than to the zenith.
-      void render_local_shadow (render::Renderer& r,
-                                position_t camera,
-                                const direction_t& view_dir,
-                                const direction_t& sun_dir,
-                                const direction_t& sky_pole);
+      render::LocalShadowParams local_shadow (position_t camera,
+                                              const direction_t& view_dir,
+                                              const direction_t& sun_dir,
+                                              const direction_t& sky_pole);
 
       // Emits culled chunk draws: distance cull against max_dist plus
       // the view frustum's side planes.  Five nested LODs run from a

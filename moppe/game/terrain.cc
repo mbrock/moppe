@@ -322,11 +322,11 @@ namespace moppe {
       }
     }
 
-    void Terrain::render_local_shadow (render::Renderer& r,
-                                       position_t camera,
-                                       const direction_t& view_dir,
-                                       const direction_t& sun_dir,
-                                       const direction_t& sky_pole) {
+    render::LocalShadowParams
+    Terrain::local_shadow (position_t camera,
+                           const direction_t& view_dir,
+                           const direction_t& sun_dir,
+                           const direction_t& sky_pole) {
       MOPPE_PROFILE_ZONE ("Terrain::render_local_shadow");
       const Vec3 level = lift (plan (direction_value (view_dir)));
       const direction_t horizontal = unit_direction (
@@ -335,7 +335,7 @@ namespace moppe {
       // The near cascade keeps the rider's surroundings sharp; the far one,
       // ten times coarser, reaches out to where the haze closes, mostly
       // ahead, which is what a glider sees.
-      r.render_local_shadow ({
+      return {
         .cascades = { shadow_cascade (camera,
                                       horizontal,
                                       sun_dir,
@@ -350,7 +350,7 @@ namespace moppe {
                                       1600.0f * u::m,
                                       700.0f * u::m,
                                       m_shadow_anchors[1]) },
-      });
+      };
     }
 
     void Terrain::render (render::Renderer& r,

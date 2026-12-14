@@ -10,6 +10,7 @@
 #include <moppe/game/pogo_render.hh>
 #include <moppe/game/special_vehicles_render.hh>
 #include <moppe/game/walker_render.hh>
+#include <moppe/profile.hh>
 
 namespace moppe {
   namespace game {
@@ -119,7 +120,9 @@ namespace moppe {
     }
 
     void MoppeGame::cast_actor_shadows (render::Renderer& r,
-                                        const FrameView& frame) {
+                                        const FrameView& frame,
+                                        const render::ShadowCascade& cascade) {
+      MOPPE_PROFILE_ZONE ("frame.casters");
       m_caster_dl.clear ();
       r.begin_shadow_casters ();
       if (logic ().m_on_moon) {
@@ -143,7 +146,12 @@ namespace moppe {
       m_places.base_landscape.cast_shadows (r, frame.camera.position);
       m_signs.cast_shadow (r);
       const FrameActors& actors = frame.actors;
-      cast_fleet (r, m_caster_dl, actors.fleet, &logic ().m_equip);
+      cast_fleet (r,
+                  m_caster_dl,
+                  actors.fleet,
+                  &logic ().m_equip,
+                  &cascade,
+                  m_customizer.open ());
       m_places.bus_view.cast_shadows (
         r, m_places.bus, bus_time (logic ()), frame.camera.position);
       if (frame.scene != FrameSceneMode::Gameplay) {
@@ -160,7 +168,7 @@ namespace moppe {
                       places_period (),
                       0,
                       true);
-      m_company.cast_shadows (r, m_caster_dl);
+      m_company.cast_shadows (r, m_caster_dl, cascade);
       r.end_shadow_casters ();
     }
 
@@ -168,12 +176,14 @@ namespace moppe {
                                        const FrameView& frame) {
       const FrameVisibility& visibility = frame.visibility;
       if (m_graphics.terrain_shadows) {
-        cast_actor_shadows (r, frame);
-        m_terrain.render_local_shadow (r,
-                                       frame.camera.position,
-                                       frame.camera.frame_forward,
-                                       frame.lighting.sun_direction,
-                                       frame.lighting.sky_pole);
+        const auto shadow =
+          m_terrain.local_shadow (frame.camera.position,
+                                  frame.camera.frame_forward,
+                                  frame.lighting.sun_direction,
+                                  frame.lighting.sky_pole);
+        cast_actor_shadows (
+          r, frame, shadow.cascades[render::LocalShadowParams::near]);
+        r.render_local_shadow (shadow);
       }
       // At this extreme altitude, drawing the far-plane dome after terrain
       // exposes depth precision at the horizon. Paint it first in the lab;

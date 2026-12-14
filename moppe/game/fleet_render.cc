@@ -237,10 +237,45 @@ namespace moppe::game {
   void cast_fleet (render::Renderer& r,
                    render::DrawList& dl,
                    const FleetPoses& fleet,
-                   const FleetEquip* equip) {
+                   const FleetEquip* equip,
+                   const render::ShadowCascade* cascade,
+                   bool warm_models) {
     const FleetScene scene { .r = r, .dl = dl, .equip = equip };
+    // A cut can reveal several stock models at once. During customization
+    // let one more machine reach the renderer each frame. Its normal mesh
+    // bounds test rejects off-map parts after the cache has been filled.
+    using Warmed = std::array<bool, machine_count>;
+    static constexpr int warm_key = 0;
+    Warmed* warmed =
+      warm_models ? &r.cached_resource<Warmed> (
+                      &warm_key, [] (render::Renderer&) { return Warmed {}; })
+                  : nullptr;
+    // Only the near cascade draws mesh casters. Test its light-space
+    // footprint before requesting any model parts, even on first use.
+    // Leave depth to the renderer so off-camera casters still contribute.
+    const auto casts = [&] (position_t at) {
+      if (!cascade)
+        return true;
+      const auto p = cascade->focus_light_view_proj.transform_point (
+        position_value (at) - position_value (cascade->focus));
+      constexpr meters_t reach = 40.0f * u::m;
+      return std::max (std::abs (p[0]), std::abs (p[1])) * cascade->radius <=
+             cascade->radius + reach;
+    };
     for_each_machine (fleet, [&] (Machine m, const auto& pose) {
-      draw (scene, m, pose, Riders {}, 0);
+      bool seen = casts (pose.position);
+      if constexpr (requires { pose.trailer_position; })
+        seen |= casts (pose.trailer_position);
+      if (warmed) {
+        auto& ready = (*warmed)[static_cast<std::size_t> (m)];
+        if (!seen && !ready && warm_models) {
+          seen = true;
+          warm_models = false;
+        }
+        ready |= seen;
+      }
+      if (seen)
+        draw (scene, m, pose, Riders {}, 0);
     });
   }
 

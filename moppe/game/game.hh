@@ -256,7 +256,9 @@ namespace moppe {
       // insides; riders, skinned into a draw list, cast none.
       terrain::ElevationField animal_ground () const;
       plan_extent_t places_period () const;
-      void cast_actor_shadows (render::Renderer& r, const FrameView& frame);
+      void cast_actor_shadows (render::Renderer& r,
+                               const FrameView& frame,
+                               const render::ShadowCascade& cascade);
 
       void draw_world_layers (render::Renderer& r, const FrameView& frame);
 
