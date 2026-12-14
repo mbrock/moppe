@@ -107,6 +107,9 @@ namespace moppe {
       // origin, or a place in the world (with the frame at the world's).
       void vertex (const displacement_t& offset);
       void vertex (const position_t& place);
+      // Pack one vertex with the current transform and attributes for
+      // an indexed mesh. Does not append anything to the recorder.
+      Vertex pack_vertex (const displacement_t& offset);
       void end ();
 
       // Solid primitives, matching the glutSolid* conventions:
@@ -196,6 +199,14 @@ namespace moppe {
 
       std::vector<Vertex> m_vertices;
       std::vector<Run> m_runs;
+    };
+
+    // Retained triangles whose source already supplies the indices.
+    // Run offsets and counts address corners, just as on a DrawList.
+    struct IndexedMesh {
+      std::vector<Vertex> vertices;
+      std::vector<std::uint32_t> indices;
+      std::vector<DrawList::Run> runs;
     };
   }
 }

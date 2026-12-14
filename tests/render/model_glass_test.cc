@@ -38,10 +38,31 @@
 #include <tests/test.hh>
 
 #include <array>
+#include <cstring>
 #include <filesystem>
 
 namespace {
   using namespace moppe;
+
+  void check_packing (const game::model_mesh::Mesh& mesh,
+                      const game::model_mesh::PaintStyle* style = nullptr) {
+    render::DrawList dl;
+    game::model_mesh::record (dl, mesh, false, style);
+    const auto packed = game::model_mesh::prepare (mesh, style);
+    MOPPE_CHECK (dl.vertices ().size () == mesh.triangle_count * 3);
+    MOPPE_CHECK (packed.indices.size () == dl.vertices ().size ());
+    MOPPE_CHECK (packed.runs.size () == dl.runs ().size ());
+    for (std::size_t i = 0; i < packed.runs.size (); ++i) {
+      const auto& a = packed.runs[i];
+      const auto& b = dl.runs ()[i];
+      MOPPE_CHECK (a.first == b.first && a.count == b.count);
+      MOPPE_CHECK (a.state == b.state && a.texture == b.texture);
+    }
+    for (std::size_t i = 0; i < packed.indices.size (); ++i) {
+      const auto& v = packed.vertices.at (packed.indices[i]);
+      MOPPE_CHECK (std::memcmp (&v, &dl.vertices ()[i], sizeof v) == 0);
+    }
+  }
 }
 
 // The exported cabin has glazing inset among opaque panels. Both the
@@ -147,11 +168,14 @@ MOPPE_TEST (every_exported_model_loads_from_its_compressed_arrow_bundles) {
     &game::snowmobile_model::body,    &game::timber_truck_model::body,
     &game::tractor_model::body,       &game::trailer_model::body,
   };
-  for (const game::model_mesh::Mesh* mesh : samples) {
-    render::DrawList dl;
-    game::model_mesh::record (dl, *mesh);
-    MOPPE_CHECK (dl.vertices ().size () == mesh->triangle_count * 3);
-  }
+  for (const game::model_mesh::Mesh* mesh : samples)
+    check_packing (*mesh);
+  game::model_mesh::PaintStyle style;
+  style.body_colour = DisplayColor (0.65f, 0.02f, 0.3f);
+  style.override_finish = true;
+  check_packing (game::helicopter_model::body, &style);
+  const auto body = game::model_mesh::prepare (game::tractor_model::body);
+  MOPPE_CHECK (body.vertices.size () * 2 < body.indices.size ());
   MOPPE_CHECK (game::figure::vertices ().size () ==
                game::hiker_model::body.vertex_count);
   MOPPE_CHECK (game::figure::triangles ().size () ==

@@ -49,6 +49,11 @@ namespace moppe::test {
       baked_vertex_counts.push_back (recorded.vertices ().size ());
       return std::make_shared<render::Mesh> ();
     }
+    render::MeshPtr
+    create_indexed_mesh (const render::IndexedMesh& mesh) override {
+      baked_vertex_counts.push_back (mesh.indices.size ());
+      return std::make_shared<render::Mesh> ();
+    }
     void set_terrain (const render::TerrainParams&,
                       std::span<const terrain::SurfaceElevation>,
                       std::span<const terrain::TerrainNormal>) override {}

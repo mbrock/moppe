@@ -28,6 +28,8 @@ namespace moppe::nhal::world {
     render::TexturePtr create_texture (const render::TextureDesc& desc,
                                        const void* pixels) override;
     render::MeshPtr create_mesh (const render::DrawList& recorded) override;
+    render::MeshPtr
+    create_indexed_mesh (const render::IndexedMesh& mesh) override;
     render::GlyphSetPtr
     create_glyph_set (const render::SlugGlyphData& data) override;
     render::WorldTextPtr

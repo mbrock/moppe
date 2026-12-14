@@ -36,6 +36,11 @@ namespace moppe::nhal::world {
     return core::create_mesh (m_frame.device_shared (), recorded);
   }
 
+  render::MeshPtr WorldRenderer::create_indexed_mesh (
+    const render::IndexedMesh& mesh) {
+    return core::create_mesh (m_frame.device_shared (), mesh);
+  }
+
   render::GlyphSetPtr
   WorldRenderer::create_glyph_set (const render::SlugGlyphData& data) {
     return core::create_glyph_set (m_frame.device_shared (), data);

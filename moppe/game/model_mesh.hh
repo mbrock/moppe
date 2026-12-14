@@ -110,6 +110,11 @@ namespace moppe::game::model_mesh {
                const PaintStyle* style = nullptr,
                std::span<const ReliefPaint> textures = {});
 
+  // Pack a standalone assembly for upload, keeping the source topology
+  // and splitting vertices at paint boundaries. No device access.
+  render::IndexedMesh prepare (const Mesh& mesh,
+                               const PaintStyle* style = nullptr);
+
   // The mesh recorded alone and retained by the renderer, to be replayed
   // with a model matrix. The machines and the animals bake their parts
   // once, the first time they are drawn.

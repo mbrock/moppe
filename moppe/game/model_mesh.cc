@@ -189,11 +189,15 @@ namespace moppe::game::model_mesh {
            dot (direction_value (up), tile));
   }
 
-  void record (render::DrawList& dl,
-               const Mesh& mesh,
-               bool reversed,
-               const PaintStyle* style,
-               std::span<const ReliefPaint> textures) {
+  // The recorder and retained path share the exact same material,
+  // glass ordering and vertex packing. Retained assemblies have their
+  // own index stream, so they need never expand to a triangle soup.
+  static void emit (render::DrawList& dl,
+                    const Mesh& mesh,
+                    bool reversed,
+                    const PaintStyle* style,
+                    std::span<const ReliefPaint> textures,
+                    render::IndexedMesh* indexed) {
     ModelCache& cache = model_cache ();
     const std::lock_guard lock (cache.mutex);
     const LoadedModel& loaded =
@@ -417,6 +421,20 @@ namespace moppe::game::model_mesh {
       for (const auto& tile : textures)
         tiles.at (tile.paint) = &tile;
     }
+    // A source vertex owns the normal, AO and film attributes. Only
+    // paint belongs to the triangle. Split a vertex when the paint differs
+    // and reuse its last packed form on adjacent triangles. Textured
+    // relief has face-dependent UVs and always goes through the recorder.
+    struct Packed {
+      std::uint32_t paint = UINT32_MAX;
+      std::uint32_t index = 0;
+    };
+    std::vector<Packed> packed;
+    if (indexed) {
+      packed.resize (mesh.vertex_count);
+      indexed->vertices.reserve (mesh.vertex_count);
+      indexed->indices.reserve (std::size_t (mesh.triangle_count) * 3);
+    }
     const render::Texture* bound = nullptr;
     for (const bool clear : { false, true }) {
       if (clear && !has_glass)
@@ -426,7 +444,12 @@ namespace moppe::game::model_mesh {
       state.blend = clear || before.blend;
       state.depth_write = !clear && before.depth_write;
       dl.state (state);
-      dl.begin (render::Prim::Triangles);
+      std::uint32_t first = 0;
+      if (indexed)
+        first = static_cast<std::uint32_t> (indexed->indices.size ());
+      else
+        dl.begin (render::Prim::Triangles);
+      std::size_t active = loaded.paints.size ();
       for (std::size_t t = mesh.first_triangle; t < end_triangle; ++t) {
         const std::size_t p = paint_ids[t].numerical_value_in (one);
         if (p >= loaded.paints.size ())
@@ -434,28 +457,31 @@ namespace moppe::game::model_mesh {
         if (has_glass && see_through (p) != clear)
           continue;
         const auto* tile = tiles.empty () ? nullptr : tiles[p];
-        if (bound != (tile ? tile->texture : nullptr)) {
-          dl.end ();
-          bound = tile ? tile->texture : nullptr;
-          dl.set_texture (bound, true);
-          dl.begin (render::Prim::Triangles);
-        }
-        dl.lit (unlits[p].numerical_value_in (one) == 0);
-        const proportion_t transmission = transmissions[p];
-        if (!resolved.empty ()) {
-          const ResolvedPaint& rp = resolved[p];
-          dl.color (rp.colour, clear ? opaque - 0.7f * transmission : opaque);
-          dl.material (
-            rp.metallic, rp.roughness, rp.coat, rp.sheen, rp.coat_roughness);
-        } else {
-          const auto& rgb = colours[p].numerical_value_ref_in (one);
-          dl.color (DisplayColor (rgb[0], rgb[1], rgb[2]),
-                    clear ? opaque - 0.7f * transmission : opaque);
-          dl.material (metallics[p],
-                       roughnesses[p],
-                       coats[p],
-                       sheens[p],
-                       coat_roughnesses[p]);
+        if (active != p) {
+          active = p;
+          if (bound != (tile ? tile->texture : nullptr)) {
+            dl.end ();
+            bound = tile ? tile->texture : nullptr;
+            dl.set_texture (bound, true);
+            dl.begin (render::Prim::Triangles);
+          }
+          dl.lit (unlits[p].numerical_value_in (one) == 0);
+          const proportion_t transmission = transmissions[p];
+          if (!resolved.empty ()) {
+            const ResolvedPaint& rp = resolved[p];
+            dl.color (rp.colour, clear ? opaque - 0.7f * transmission : opaque);
+            dl.material (
+              rp.metallic, rp.roughness, rp.coat, rp.sheen, rp.coat_roughness);
+          } else {
+            const auto& rgb = colours[p].numerical_value_ref_in (one);
+            dl.color (DisplayColor (rgb[0], rgb[1], rgb[2]),
+                      clear ? opaque - 0.7f * transmission : opaque);
+            dl.material (metallics[p],
+                         roughnesses[p],
+                         coats[p],
+                         sheens[p],
+                         coat_roughnesses[p]);
+          }
         }
         const std::array<std::uint16_t, 3> corners {
           corner_as[t].numerical_value_in (one),
@@ -464,6 +490,9 @@ namespace moppe::game::model_mesh {
           reversed ? corner_bs[t].numerical_value_in (one)
                    : corner_cs[t].numerical_value_in (one),
         };
+        for (auto local : corners)
+          if (local >= mesh.vertex_count)
+            throw std::out_of_range ("model corner outside its assembly");
         // Use one tangent frame per triangle, including at rounded edges.
         std::optional<direction_t> across, along_grain;
         if (bound && tile->grain) {
@@ -483,6 +512,16 @@ namespace moppe::game::model_mesh {
           }
         }
         for (const std::uint16_t local : corners) {
+          if (indexed) {
+            Packed& slot = packed[local];
+            if (slot.paint == p) {
+              indexed->indices.push_back (slot.index);
+              continue;
+            }
+            slot.paint = static_cast<std::uint32_t> (p);
+            slot.index = static_cast<std::uint32_t> (indexed->vertices.size ());
+            indexed->indices.push_back (slot.index);
+          }
           const std::size_t v =
             static_cast<std::size_t> (mesh.first_vertex) + local;
           dl.normal (unit_direction (reversed
@@ -509,10 +548,20 @@ namespace moppe::game::model_mesh {
             dl.uv (0.0f, 0.0f);
             dl.worn (-1.0f);
           }
-          dl.vertex (displacement (positions[v].numerical_value_in (u::m)));
+          const auto offset =
+            displacement (positions[v].numerical_value_in (u::m));
+          if (indexed)
+            indexed->vertices.push_back (dl.pack_vertex (offset));
+          else
+            dl.vertex (offset);
         }
       }
-      dl.end ();
+      if (indexed) {
+        const auto end = static_cast<std::uint32_t> (indexed->indices.size ());
+        if (end > first)
+          indexed->runs.push_back ({ state, nullptr, first, end - first });
+      } else
+        dl.end ();
     }
     if (!tiles.empty ())
       dl.set_texture (nullptr);
@@ -524,11 +573,24 @@ namespace moppe::game::model_mesh {
     dl.worn (-1.0f);
   }
 
+  void record (render::DrawList& dl,
+               const Mesh& mesh,
+               bool reversed,
+               const PaintStyle* style,
+               std::span<const ReliefPaint> textures) {
+    emit (dl, mesh, reversed, style, textures, nullptr);
+  }
+
+  render::IndexedMesh prepare (const Mesh& mesh, const PaintStyle* style) {
+    render::DrawList attributes;
+    render::IndexedMesh indexed;
+    emit (attributes, mesh, false, style, {}, &indexed);
+    return indexed;
+  }
+
   render::MeshPtr
   bake (render::Renderer& r, const Mesh& mesh, const PaintStyle* style) {
-    render::DrawList dl;
-    record (dl, mesh, false, style);
-    return r.create_mesh (dl);
+    return r.create_indexed_mesh (prepare (mesh, style));
   }
 
   render::MeshPtr bake_body (render::Renderer& r,

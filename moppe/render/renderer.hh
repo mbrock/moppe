@@ -386,6 +386,7 @@ namespace moppe {
           .get ();
       }
       virtual MeshPtr create_mesh (const DrawList& recorded) = 0;
+      virtual MeshPtr create_indexed_mesh (const IndexedMesh& mesh) = 0;
       // Uploads Slug curve and band data once (render/slug.hh). Backends
       // without a Slug pipeline return null, and text drawn from it is
       // silently skipped.

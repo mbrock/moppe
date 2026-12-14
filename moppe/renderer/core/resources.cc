@@ -117,24 +117,19 @@ namespace moppe::nhal::core {
 
   render::MeshPtr create_mesh (const std::shared_ptr<Device>& device,
                                const render::DrawList& recorded) {
-    auto mesh = std::make_shared<NhalMesh> ();
-    mesh->device = device;
     const auto& vertices = recorded.vertices ();
-    if (vertices.empty ())
-      return mesh;
-
+    render::IndexedMesh indexed;
+    indexed.runs = recorded.runs ();
     // Index the complete shader input, including split normals, paint,
     // UVs and wear. Store just indices into the packed result, avoiding a
     // hash node allocation for every new vertex in a streaming tile. Even
     // a mesh with no duplicates leaves at least a third of the slots free.
     const auto capacity = std::bit_ceil (vertices.size () * 3 / 2 + 1);
     std::vector<std::uint32_t> ids (capacity, UINT32_MAX);
-    std::vector<render::Vertex> unique;
+    auto& unique = indexed.vertices;
     unique.reserve (vertices.size () / 2 + 1);
-    std::vector<std::uint32_t> corners;
+    auto& corners = indexed.indices;
     corners.reserve (vertices.size ());
-    Vec3 low (vertices[0].px, vertices[0].py, vertices[0].pz);
-    Vec3 high = low;
     for (const auto& v : vertices) {
       const std::string_view bytes (reinterpret_cast<const char*> (&v),
                                     sizeof v);
@@ -145,15 +140,30 @@ namespace moppe::nhal::core {
       if (ids[slot] == UINT32_MAX) {
         ids[slot] = static_cast<std::uint32_t> (unique.size ());
         unique.push_back (v);
-        const bool is_material = (v.surface.a & 128) != 0;
-        mesh->wind |= !is_material && (v.wind != 0 || v.flutter != 0);
-        const Vec3 p (v.px, v.py, v.pz);
-        for (int i = 0; i < 3; ++i) {
-          low[i] = std::min<float> (low[i], p[i]);
-          high[i] = std::max<float> (high[i], p[i]);
-        }
       }
       corners.push_back (ids[slot]);
+    }
+    return create_mesh (device, indexed);
+  }
+
+  render::MeshPtr create_mesh (const std::shared_ptr<Device>& device,
+                               const render::IndexedMesh& indexed) {
+    auto mesh = std::make_shared<NhalMesh> ();
+    mesh->device = device;
+    const auto& unique = indexed.vertices;
+    const auto& corners = indexed.indices;
+    if (unique.empty () || corners.empty ())
+      return mesh;
+    Vec3 low (unique[0].px, unique[0].py, unique[0].pz);
+    Vec3 high = low;
+    for (const auto& v : unique) {
+      const bool is_material = (v.surface.a & 128) != 0;
+      mesh->wind |= !is_material && (v.wind != 0 || v.flutter != 0);
+      const Vec3 p (v.px, v.py, v.pz);
+      for (int i = 0; i < 3; ++i) {
+        low[i] = std::min<float> (low[i], p[i]);
+        high[i] = std::max<float> (high[i], p[i]);
+      }
     }
     mesh->bounds.centre = position ((low + high) * 0.5f);
     mesh->bounds.half_extent = displacement ((high - low) * 0.5f);
@@ -170,7 +180,7 @@ namespace moppe::nhal::core {
     } else {
       mesh->indices = upload (corners, "mesh indices");
     }
-    mesh->runs = recorded.runs ();
+    mesh->runs = indexed.runs;
     return mesh;
   }
 

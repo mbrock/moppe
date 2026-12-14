@@ -349,6 +349,11 @@ namespace moppe {
       m_prim_scratch.push_back (make_vertex (x, y, z));
     }
 
+    Vertex DrawList::pack_vertex (const displacement_t& offset) {
+      const auto& p = displacement_value (offset);
+      return make_vertex (p[0], p[1], p[2]);
+    }
+
     void DrawList::vertex (const displacement_t& offset) {
       vertex (displacement_value (offset));
     }

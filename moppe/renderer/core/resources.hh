@@ -187,6 +187,8 @@ namespace moppe::nhal::core {
 
   render::MeshPtr create_mesh (const std::shared_ptr<Device>& device,
                                const render::DrawList& recorded);
+  render::MeshPtr create_mesh (const std::shared_ptr<Device>& device,
+                               const render::IndexedMesh& indexed);
 
   render::GlyphSetPtr create_glyph_set (const std::shared_ptr<Device>& device,
                                         const render::SlugGlyphData& data);
