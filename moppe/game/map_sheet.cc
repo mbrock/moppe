@@ -339,6 +339,7 @@ namespace moppe::game {
       case Mark::Kind::Waypoint:
         return 1;
       case Mark::Kind::Companion:
+      case Mark::Kind::Station:
         return 2;
       case Mark::Kind::Place:
         return mark.named () ? 3 : 4;
@@ -448,6 +449,20 @@ namespace moppe::game {
         oblong (6.0f * unit, 0.8f * unit);
         break;
       }
+      case Mark::Kind::Station:
+        set_ink (dl, sheet_white, solid);
+        box (dl,
+             x - 4.5f * unit,
+             y - 4.5f * unit,
+             x + 4.5f * unit,
+             y + 4.5f * unit);
+        set_ink (dl, mark.colour, solid);
+        box (dl,
+             x - 3.0f * unit,
+             y - 3.0f * unit,
+             x + 3.0f * unit,
+             y + 3.0f * unit);
+        break;
       case Mark::Kind::BusStop:
         // A hållplats's yellow plate with its green edge.
         set_ink (dl, DisplayColor (0.06f, 0.42f, 0.22f), solid);

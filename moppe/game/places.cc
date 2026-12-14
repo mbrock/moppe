@@ -982,8 +982,22 @@ namespace moppe::game {
     return plan;
   }
 
+  std::size_t PlacesPlan::track_cell (const position_t& at) const {
+    const auto cell = [] (meters_t x, meters_t span) {
+      return static_cast<std::size_t> (
+        terrain::wrap_coordinate (x, span).numerical_value_in (u::m) / 4);
+    };
+    const auto width =
+      static_cast<std::size_t> (x_of (period).numerical_value_in (u::m) / 4) +
+      1;
+    return cell (z_of (at), z_of (period)) * width +
+           cell (x_of (at), x_of (period));
+  }
+
   bool cleared (const PlacesPlan& plan, const position_t& at) {
     using namespace places_parts;
+    if (!plan.track.empty () && plan.track[plan.track_cell (at)])
+      return true;
     for (const PlacesPlan::Clearing& c : plan.clearings) {
       const plan_displacement_t d = terrain::minimum_image (
         moppe::plan (at) - moppe::plan (c.centre), plan.period);

@@ -26,10 +26,7 @@ namespace moppe {
       FrameView frame =
         compose_frame_view (frame_view_input (aspect.numerical_value_in (one)));
       const bool on_moon = logic ().m_on_moon;
-      if (m_railway) {
-        m_railway->prepare (r);
-        frame.visibility.undergrowth = false;
-      } else if (on_moon) {
+      if (on_moon) {
         m_lunar_realm.ensure_meshes (r, m_heads_up.hud.font ());
       } else {
         m_company.light_fire (frame);
@@ -43,7 +40,7 @@ namespace moppe {
       if (m_opening.take_cut () || m_rescue_cutscene.take_cut () ||
           teleport_cut)
         r.reset_temporal_state ();
-      if (!on_moon && !m_railway) {
+      if (!on_moon) {
         if (m_fine_terrain) {
           if (teleport_cut)
             m_fine_terrain->prime_around (plan (frame.camera.position), 1);
@@ -119,26 +116,18 @@ namespace moppe {
       if (!r.begin_frame (params))
         return;
 
-      if (m_railway)
-        m_railway->draw (r);
-      else {
-        draw_world_layers (r, frame);
-        draw_actor_layers (r, frame);
-      }
+      draw_world_layers (r, frame);
+      draw_actor_layers (r, frame);
       draw_sky_and_undergrowth (r, frame);
       apply_scene_occlusion (r, frame);
 
-      if (m_railway) {
-        if (frame.visibility.game_hud)
-          m_railway->prompt (r, m_heads_up.hud);
-      } else {
-        draw_water_surfaces (r, frame);
-        r.draw_model_glass ();
-        draw_boat_wakes (r, frame);
-        draw_actor_glows (r, frame);
-        draw_effect_layers (r, frame);
-        m_heads_up.draw (r, hud_world (), m_opening, frame);
-      }
+      draw_water_surfaces (r, frame);
+      r.draw_model_glass ();
+      draw_boat_wakes (r, frame);
+      draw_actor_glows (r, frame);
+      draw_effect_layers (r, frame);
+
+      m_heads_up.draw (r, hud_world (), m_opening, frame);
 
       r.end_frame ();
       m_studio.on_frame_presented (*this);

@@ -131,6 +131,12 @@ namespace moppe {
       }
       // The bridges shade the river and the banks under them.
       m_bridges.draw (r, frame.camera.position);
+      m_places.city.draw (r, frame.camera.position);
+      m_places.railway.draw (r,
+                             m_places.rail,
+                             m_places.lift,
+                             bus_time (logic ()),
+                             frame.camera.position);
       m_places.convivial_landscape.cast_shadows (r, frame.camera.position);
       m_places.landscape.cast_shadows (r, frame.camera.position);
       m_places.base_landscape.cast_shadows (r, frame.camera.position);
@@ -195,6 +201,12 @@ namespace moppe {
                         frame.camera.projection * frame.camera.view,
                         frame.terrain_distance);
       m_bridges.draw (r, frame.camera.position);
+      m_places.city.draw (r, frame.camera.position);
+      m_places.railway.draw (r,
+                             m_places.rail,
+                             m_places.lift,
+                             bus_time (logic ()),
+                             frame.camera.position);
       m_boulders.draw (r);
       m_mushrooms.follow (logic ().m_basket);
       m_mushrooms.draw (r, frame.camera.position);
@@ -511,6 +523,7 @@ namespace moppe {
         case Doing::Way::glider:
         case Doing::Way::parachute:
         case Doing::Way::passenger:
+        case Doing::Way::train:
         case Doing::Way::bus:
           break;
         case Doing::Way::driving:
@@ -585,6 +598,16 @@ namespace moppe {
           undergrowth.bare_half_z = hz;
         }
       };
+      const auto stations = m_places.rail.stops ();
+      for (std::size_t i = 0; i < stations.size (); ++i) {
+        const auto& stop = stations[i];
+        const bool city = i % 2 == 0;
+        clear_bare_rect (m_places.rail.point (stop.along),
+                         stop.forward,
+                         (city ? 145.0f : 11.0f) * u::m,
+                         (city ? 155.0f : 26.0f) * u::m,
+                         false);
+      }
       for (const Farm& farm : m_places.layout.farms)
         for (const Building& b : farm.buildings) {
           if (farm.ruined || b.kind == Building::Kind::mill)

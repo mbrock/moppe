@@ -133,6 +133,7 @@ namespace moppe::game {
         Doing::riding_along (Machine::nasa_shuttle),
         Doing::driving (Machine::police_car),
         Doing::riding_along (Machine::police_car),
+        Doing::on_the_train (),
       };
 
       std::uint8_t doing_byte (Doing doing) {

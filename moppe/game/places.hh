@@ -145,6 +145,9 @@ namespace moppe::game {
       meters_t radius = 0.0f * u::m;
     };
     std::vector<Clearing> clearings;
+    // A periodic four-metre mask for the long, narrow right of way.
+    std::vector<bool> track;
+    std::size_t track_cell (const position_t& at) const;
     plan_extent_t period = plan_extent (0.0f * u::m, 0.0f * u::m);
   };
 

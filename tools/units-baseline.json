@@ -43,27 +43,27 @@
     },
     "Game logic": {
       "share": 97.1,
-      "files": 90,
-      "typed": 5347,
+      "files": 95,
+      "typed": 5393,
       "raw_float": 51,
       "raw_vector": 111,
-      "escapes": 2806
+      "escapes": 2841
     },
     "HUD & map": {
       "share": 89.1,
       "files": 10,
-      "typed": 1573,
+      "typed": 1577,
       "raw_float": 183,
       "raw_vector": 10,
-      "escapes": 473
+      "escapes": 483
     },
     "Places & camp": {
-      "share": 98.0,
+      "share": 98.1,
       "files": 14,
-      "typed": 1557,
+      "typed": 1561,
       "raw_float": 20,
       "raw_vector": 11,
-      "escapes": 644
+      "escapes": 647
     },
     "Platform game interface": {
       "share": 91.0,
@@ -92,7 +92,7 @@
     "Roads & trails": {
       "share": 93.8,
       "files": 12,
-      "typed": 1958,
+      "typed": 1960,
       "raw_float": 111,
       "raw_vector": 18,
       "escapes": 344
@@ -108,7 +108,7 @@
     "Tests": {
       "share": 56.4,
       "files": 100,
-      "typed": 1395,
+      "typed": 1397,
       "raw_float": 871,
       "raw_vector": 208,
       "escapes": 1874

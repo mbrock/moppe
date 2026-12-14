@@ -383,10 +383,6 @@ namespace moppe {
         return;
 
       InputFrame input = m_live_input.take_frame (dt);
-      if (m_railway) {
-        m_teleport_cut |= m_railway->step (dt, input);
-        return;
-      }
 
       // The companion's pose clock counts only time the world was stepped
       // by, at the step it was stepped by.
@@ -897,16 +893,6 @@ namespace moppe {
         return;
       }
 
-      if (m_railway) {
-        if (down && (k == Key::Escape || k == Key::Cheat)) {
-          m_railway.reset ();
-          m_live_input.clear ();
-          m_teleport_cut = true;
-        } else
-          m_live_input.key (k, down);
-        return;
-      }
-
       // While the Programming House computer terminal is open, route keys to
       // it (radar scope, world control, interactive shell, or Snake!).
       if (m_terminal.open ()) {
@@ -1142,11 +1128,7 @@ namespace moppe {
         }
         if (k == Key::T) {
           m_heads_up.cheat_open = false;
-          m_live_input.clear ();
-          if (logic ().m_on_moon)
-            return_to_earth ();
-          m_railway.emplace ();
-          m_teleport_cut = true;
+          visit_station ();
           return;
         }
         const int choice = static_cast<int> (m_heads_up.cheat_choice);
@@ -1257,6 +1239,18 @@ namespace moppe {
         scene = FrameSceneMode::Cinematic;
         camera = *shot;
       }
+      const char* demo = moppe::environment ("MOPPE_DEMO");
+      if (demo && std::string_view (demo) == "lift_bridge" &&
+          m_places.lift.active ()) {
+        scene = FrameSceneMode::Cinematic;
+        camera.position = m_places.lift.viewpoint ();
+        const auto target = m_places.rail.point (m_places.lift.centre ());
+        camera.forward = direction_of (
+          quantity_cast<isq::displacement> (target - camera.position));
+        camera.view = Mat4::look_at (position_value (camera.position),
+                                     position_value (target),
+                                     Vec3 (0, 1, 0));
+      }
 
       FrameViewInput input {
         .world = world (),
@@ -1279,11 +1273,7 @@ namespace moppe {
           (m_rescue_cutscene.active () || m_wildfire.active_count () > 0 ||
            m_manual_fire_alarm),
       };
-      if (m_railway) {
-        input.selected_camera = m_railway->camera ();
-        input.capture_field_of_view = input.selected_camera.field_of_view;
-        input.water = {};
-      } else if (m_air_mail) {
+      if (m_air_mail) {
         input.scene = FrameSceneMode::Cinematic;
         input.selected_camera = m_air_mail->shot ().camera;
         input.cinematic_elapsed = m_air_mail->time;
@@ -1370,6 +1360,24 @@ namespace moppe {
       m_teleport_cut = true;
     }
 
+    void MoppeGame::visit_station () {
+      const auto& rail = m_places.rail;
+      if (rail.stops ().empty ())
+        return;
+      if (logic ().m_on_moon)
+        return_to_earth ();
+      m_live_input.clear ();
+      session ().clear_controls ();
+      session ().set_mode (Doing::on_foot ());
+      const auto& stop = rail.stops ().front ();
+      const auto v = direction_value (stop.forward);
+      session ().walker ().spawn (
+        position (terrain::torus_position_value (stop.sign)),
+        unit_direction (normalized (v - Vec3 (v[2], 0, -v[0]) * .39f)));
+      session ().settle_camera (surface ());
+      m_teleport_cut = true;
+    }
+
     void MoppeGame::take_way_back () {
       if (!m_ready || m_way_back.active () || !can_take_way_back (session ()))
         return;
@@ -1447,7 +1455,6 @@ namespace moppe {
       m_wakes.clear ();
       m_wildfire.clear ();
       m_lunar_realm.clear_gpu ();
-      m_railway.reset ();
       if (logic ().m_on_moon)
         return_to_earth ();
       m_water_cannon.clear ();

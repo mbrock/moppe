@@ -459,6 +459,7 @@ namespace moppe::game {
         session.parachute ().set_flare (k.boost > 0.1f * proportion[one]);
         break;
       case Doing::Way::passenger:
+      case Doing::Way::train:
       case Doing::Way::bus:
         break;
       case Doing::Way::driving:
@@ -551,6 +552,7 @@ namespace moppe::game {
     case Doing::Way::parachute:
       return m_parachute.position ();
     case Doing::Way::passenger:
+    case Doing::Way::train:
     case Doing::Way::bus:
       return m_logic.m_seat_position;
     case Doing::Way::driving:
@@ -573,6 +575,7 @@ namespace moppe::game {
     case Doing::Way::parachute:
       return m_parachute.heading ();
     case Doing::Way::passenger:
+    case Doing::Way::train:
     case Doing::Way::bus:
       return m_logic.m_seat_heading;
     case Doing::Way::driving:
@@ -600,6 +603,7 @@ namespace moppe::game {
       return m_parachute.airspeed ().numerical_value_in (u::m / u::s) * 3.6f *
              kmh;
     case Doing::Way::passenger:
+    case Doing::Way::train:
     case Doing::Way::bus:
       return length (velocity_value (m_logic.m_seat_velocity)) * 3.6f * kmh;
     case Doing::Way::driving:
@@ -696,7 +700,9 @@ namespace moppe::game {
       // before the bodies move, and the animals mind where they went.
       InputFrame rest = input;
       press_buttons (session, surface, around, rest);
-      if (around->bus)
+      if (around->rail && session.logic ().m_doing == Doing::on_the_train ())
+        ride_bus (session, *around->rail);
+      else if (around->bus)
         ride_bus (session, *around->bus);
       tend_by_hand (session, *around, rest, dt);
       const GameSessionAdvanceResult result = advance_game_session (

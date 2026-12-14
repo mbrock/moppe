@@ -45,6 +45,7 @@ namespace moppe::game {
     const TrailheadBasePlan* base = nullptr;
     // The bus round the loop, to board and ride (bus.hh).
     const BusLine* bus = nullptr;
+    const BusLine* rail = nullptr;
     std::span<const Nest> nests;
     std::uint32_t egg_seed = 0;
     const AnimalGround* animal_ground = nullptr;

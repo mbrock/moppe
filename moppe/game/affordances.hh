@@ -91,6 +91,9 @@ namespace moppe::game {
       // The bus: on at a stop, and off (or off at the next stop).
       board_bus,
       leave_bus,
+      wait_train,
+      board_train,
+      leave_train,
       // Only said: a machine stuck.
       stuck,
     };

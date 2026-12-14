@@ -34,15 +34,17 @@ namespace moppe::game {
       // the bus's acceleration up to its cruise (or as far as half the run
       // allows), keeping it, and braking as hard.
       struct Run {
-        static constexpr metres_per_second_squared_t a = BusLine::acceleration;
+        metres_per_second_squared_t a;
 
         meters_t d;
         speed_t top;
         seconds_t gather;
 
-        explicit Run (meters_t metres)
-            : d (std::max (meters_t::zero (), metres)) {
-          top = std::min (BusLine::cruise, speed_t (sqrt (a * d)));
+        Run (meters_t metres, bool rail)
+            : a (rail ? 1.25f * u::m / (u::s * u::s) : BusLine::acceleration),
+              d (std::max (meters_t::zero (), metres)) {
+          const speed_t limit = rail ? 30.0f * u::m / u::s : BusLine::cruise;
+          top = std::min (limit, speed_t (sqrt (a * d)));
           gather =
             top > speed_t::zero () ? seconds_t (top / a) : seconds_t::zero ();
         }
@@ -96,8 +98,9 @@ namespace moppe::game {
 
   BusLine::BusLine (const terrain::Road& loop,
                     std::vector<BusStop> stops,
-                    plan_extent_t period)
-      : m_period (period), m_stops (std::move (stops)) {
+                    plan_extent_t period,
+                    Service service)
+      : m_service (service), m_period (period), m_stops (std::move (stops)) {
     using namespace bus_parts;
     const std::size_t n = loop.points.size ();
     if (n < 2 || loop.heights.size () != n)
@@ -127,13 +130,13 @@ namespace moppe::game {
     seconds_t t = seconds_t::zero ();
     for (std::size_t i = 0; i < m_stops.size (); ++i) {
       m_arrive.push_back (t);
-      t += i == 0 ? layover : dwell;
+      t += railway () ? 12.0f * u::s : i == 0 ? layover : dwell;
       m_leave.push_back (t);
       const meters_t here = m_stops[i].along;
       const meters_t next = i + 1 < m_stops.size ()
                               ? m_stops[i + 1].along
                               : m_stops.front ().along + length;
-      t += Run (next - here).time ();
+      t += Run (next - here, railway ()).time ();
     }
     // With no stop at all, the buses go round without stopping.
     m_round = m_stops.empty () ? seconds_t (length / cruise) : t;
@@ -145,10 +148,11 @@ namespace moppe::game {
       m_round = seconds_t::zero ();
       return;
     }
+    const seconds_t spacing = railway () ? 180.0f * u::s : headway;
     m_buses = std::max<std::size_t> (
       1,
       static_cast<std::size_t> (std::lround (std::clamp (
-        seconds_value (m_round) / seconds_value (headway), 1.0f, 1024.0f))));
+        seconds_value (m_round) / seconds_value (spacing), 1.0f, 1024.0f))));
   }
 
   position_t BusLine::point (meters_t along) const {
@@ -244,7 +248,7 @@ namespace moppe::game {
         const meters_t next = i + 1 < m_stops.size ()
                                 ? m_stops[i + 1].along
                                 : m_stops.front ().along + length;
-        const Run run (next - here);
+        const Run run (next - here, railway ());
         along = here + run.distance (t - m_leave[i]);
         speed = run.speed (t - m_leave[i]);
       }
@@ -261,8 +265,11 @@ namespace moppe::game {
                     displacement (Vec3 (0.0f, meters_value (rise), 0.0f)));
     pose.up = unit_direction (normalized (
       cross (direction_value (pose.forward), direction_value (left))));
-    pose.position = point (pose.along) - quantity_cast<isq::position_vector> (
-                                           moppe::along (left, lane));
+    pose.position = point (pose.along);
+    if (railway ())
+      return pose;
+    pose.position -=
+      quantity_cast<isq::position_vector> (moppe::along (left, lane));
     // The front wheels follow the bend, over the wheelbase; they roll
     // the way it goes.
     {
@@ -902,7 +909,10 @@ namespace moppe::game {
     for (std::size_t k = 0; k < buses.size (); ++k) {
       if (!buses[k].at_stop)
         continue;
-      const position_t door = bus_door (buses[k]);
+      const position_t door =
+        line.railway () ? line.stops ()[*buses[k].at_stop].sign.point_for (
+                            terrain::world_origin, feet, period)
+                        : bus_door (buses[k]);
       if (bus_parts::reach_of (
             terrain::torus_offset (plan (feet), plan (door), period)) < reach)
         return k;
@@ -928,7 +938,11 @@ namespace moppe::game {
       }
 
       void take_seat (GameLogicState& logic, const BusPose& pose) {
-        logic.m_seat_position = bus_seat (pose, logic.m_bus_seat);
+        logic.m_seat_position =
+          logic.m_doing == Doing::on_the_train ()
+            ? pose.position + quantity_cast<isq::position_vector> (
+                                along (pose.up, 2.45f * u::m))
+            : bus_seat (pose, logic.m_bus_seat);
         logic.m_seat_heading = pose.forward;
         logic.m_seat_up = pose.up;
         logic.m_seat_velocity =
@@ -936,7 +950,20 @@ namespace moppe::game {
       }
 
       // Down by the door, on the verge side, facing out.
-      void step_down (GameSession& session, const BusPose& pose) {
+      void step_down (GameSession& session,
+                      const BusPose& pose,
+                      const BusLine& line) {
+        if (line.railway () && pose.at_stop) {
+          const auto& stop = line.stops ()[*pose.at_stop];
+          session.walker ().spawn (stop.sign.point_for (terrain::world_origin,
+                                                        pose.position,
+                                                        line.period ()),
+                                   left_of (stop.forward));
+          session.set_mode (Doing::on_foot ());
+          session.logic ().m_bus_alight = false;
+          session.logic ().m_fp_eye = session.walker ().eye_position ();
+          return;
+        }
         const displacement_t right = displacement (
           cross (direction_value (pose.forward), direction_value (pose.up)));
         const plan_displacement_t flat = plan (right);
@@ -968,7 +995,8 @@ namespace moppe::game {
     logic.m_bus_seat = static_cast<std::uint8_t> (seat);
     logic.m_bus_alight = false;
     session.clear_controls ();
-    session.set_mode (Doing::on_the_bus ());
+    session.set_mode (line.railway () ? Doing::on_the_train ()
+                                      : Doing::on_the_bus ());
     bus_parts::take_seat (logic,
                           bus_parts::near_copy (*pose,
                                                 session.walker ().position (),
@@ -985,14 +1013,15 @@ namespace moppe::game {
              : BusPose {
                  .position = session.logic ().m_seat_position,
                  .forward = session.logic ().m_seat_heading,
-               });
+               }, line);
     else
       session.logic ().m_bus_alight = !session.logic ().m_bus_alight;
   }
 
   void ride_bus (GameSession& session, const BusLine& line) {
     GameLogicState& logic = session.logic ();
-    if (logic.m_doing != Doing::on_the_bus ())
+    if (logic.m_doing !=
+        (line.railway () ? Doing::on_the_train () : Doing::on_the_bus ()))
       return;
     const std::optional<BusPose> pose = bus_parts::ridden (session, line);
     if (!pose) {
@@ -1003,7 +1032,7 @@ namespace moppe::game {
       bus_parts::near_copy (*pose, logic.m_seat_position, line.period ());
     bus_parts::take_seat (logic, here);
     if (logic.m_bus_alight && here.at_stop)
-      bus_parts::step_down (session, here);
+      bus_parts::step_down (session, here, line);
   }
 
   std::optional<std::size_t> bus_stop_near (const BusLine& line,

@@ -523,6 +523,7 @@ namespace moppe::game {
   bool can_take_way_back (const GameSession& session) {
     const GameLogicState& logic = session.logic ();
     return logic.m_doing.way != Doing::Way::bus &&
+           logic.m_doing.way != Doing::Way::train &&
            logic.m_doing.way != Doing::Way::passenger && !logic.m_camp.resting;
   }
 

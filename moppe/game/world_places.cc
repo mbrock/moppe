@@ -4,6 +4,7 @@
 
 #include <moppe/game/camp.hh>
 #include <moppe/game/farm_model.hh>
+#include <moppe/game/rail_route.hh>
 #include <moppe/game/world_places.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/readings.hh>
@@ -64,6 +65,18 @@ namespace moppe::game {
       layout.clearings.push_back ({ position (terrain::torus_position_value (
                                       stop.shelter.value_or (stop.sign))),
                                     stop.shelter ? 4.0f * u::m : 2.0f * u::m });
+    rail = plan_rail_route (ground, layout, bus);
+    lift.plan (ground, rail);
+    city.plan (ground, rail, layout);
+    railway.plan (rail, layout);
+    std::cerr << "moppe: railway: " << meters_value (rail.length ()) << " m, "
+              << rail.buses () << " trains, " << rail.stops ().size ()
+              << " stations" << (lift.active () ? ", lift bridge" : "") << '\n';
+    for (const auto& stop : rail.stops ()) {
+      const auto p = terrain::torus_position_value (stop.sign);
+      std::cerr << "moppe: " << stop.name << " at " << p[0] << ", " << p[1]
+                << ", " << p[2] << '\n';
+    }
     session.logic ().m_beacons.assign (layout.sanctuaries.size (), Beacon {});
     // Each barn lived in has its row of nest boxes, with the eggs laid
     // in them before the walker came.
@@ -154,6 +167,9 @@ namespace moppe::game {
     convivial_landscape.rebuild (
       *renderer, convivial, ground.generated.route_graph (), fitted);
     bus_view.rebuild (*renderer, bus, layout.period);
+    railway.rebuild (*renderer, ground, rail, lift);
+    lift.rebuild (*renderer);
+    city.rebuild (*renderer);
   }
 
   void WorldPlaces::settle_sites (render::Renderer& renderer,

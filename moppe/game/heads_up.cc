@@ -81,17 +81,6 @@ namespace moppe::game {
       return false;
     }
 
-    // The bus the player rides, as it is now.
-    std::optional<BusPose> ridden_bus (const HudWorld& w) {
-      const std::vector<BusPose> buses =
-        w.bus.where (bus_time (w.session.logic ()));
-      const std::size_t k = w.session.logic ().m_bus;
-      if (w.session.logic ().m_doing != Doing::on_the_bus () ||
-          k >= buses.size ())
-        return std::nullopt;
-      return buses[k];
-    }
-
     // A name at the head of a sentence.
     std::string first_up (std::string_view name) {
       std::string word (name);
@@ -337,9 +326,15 @@ namespace moppe::game {
         return same (machine_kind (a.machine).leave);
       case Verb::board_bus:
         return { "Board the bus", "The bus" };
+      case Verb::wait_train:
+        return same ("Wait for the train");
+      case Verb::board_train:
+        return { "Board the train", "The train" };
+      case Verb::leave_train:
       case Verb::leave_bus: {
-        const std::optional<BusPose> pose = ridden_bus (w);
-        const auto& stops = w.bus.stops ();
+        const auto& line = a.verb == Verb::leave_train ? *w.around.rail : w.bus;
+        const auto pose = line.bus_at (logic.m_bus, bus_time (logic));
+        const auto stops = line.stops ();
         if (!pose || stops.empty ())
           return same ("Get off");
         if (pose->at_stop && *pose->at_stop < stops.size ())
@@ -1000,6 +995,7 @@ namespace moppe::game {
     case Doing::Way::passenger:
       state.dismount = "Step out";
       break;
+    case Doing::Way::train:
     case Doing::Way::bus:
       state.dismount = "Get off";
       break;
@@ -1419,7 +1415,8 @@ namespace moppe::game {
   void HeadsUp::paint_map (render::Renderer& r,
                            const GeneratedWorld& world,
                            const PlacesPlan* places,
-                           const TrailheadBasePlan* base) {
+                           const TrailheadBasePlan* base,
+                           const BusLine* rail) {
     MOPPE_PROFILE_ZONE ("startup.paint_map");
 #ifdef __EMSCRIPTEN__
     // A browser's page has less to spare for one picture.
@@ -1429,6 +1426,11 @@ namespace moppe::game {
 #endif
     const int size = std::min (limit, 2 * world.recipe ().resolution ());
     m_map_structures = collect_map_structures (places, base);
+    if (rail && !rail->empty ()) {
+      for (meters_t s {}; s < rail->length (); s += 12.0f * u::m)
+        m_map_structures.railway.push_back (plan (rail->point (s)));
+      m_map_structures.railway.push_back (plan (rail->point (rail->length ())));
+    }
     m_contours.clear ();
     m_curve_bounds.build (world.rivers (), world.roads ());
     // Analytic GPU Béziers draw roads, rivers, trails, sightlines, buildings,
@@ -1723,6 +1725,21 @@ namespace moppe::game {
           .name = rname.c_str (),
           .max_span = max_span });
     }
+    if (const auto* rail = w.around.rail) {
+      const DisplayColor red (0.84f, 0.15f, 0.10f);
+      for (const auto& stop : rail->stops ())
+        marks.push_back ({ .kind = Mark::Kind::Station,
+                           .position = stop.sign,
+                           .heading = stop.forward,
+                           .colour = red,
+                           .name = stop.name.c_str () });
+      for (const auto& train : rail->where (bus_time (w.session.logic ())))
+        marks.push_back ({ .kind = Mark::Kind::Bus,
+                           .position = on_map (train.position),
+                           .heading = train.forward,
+                           .colour = red,
+                           .name = "train" });
+    }
     // A stop called after a place it stands at is named by the place.
     for (const BusStop& stop : w.bus.stops ())
       marks.push_back ({ .kind = Mark::Kind::BusStop,
@@ -1910,8 +1927,9 @@ namespace moppe::game {
                  : mark.kind == Kind::Camp     ? Pin::Kind::Camp
                  : mark.kind == Kind::Place    ? Pin::Kind::Place
                  : mark.kind == Kind::Bus      ? Pin::Kind::Bus
-                 : mark.kind == Kind::BusStop  ? Pin::Kind::BusStop
-                                               : Pin::Kind::Machine;
+                 : mark.kind == Kind::BusStop || mark.kind == Kind::Station
+                   ? Pin::Kind::BusStop
+                   : Pin::Kind::Machine;
       pin.place = mark.place;
       pin.position = terrain::plan (mark.position);
       pin.colour = mark.colour;
@@ -2145,11 +2163,16 @@ namespace moppe::game {
       return;
     const position_t subject = w.session.subject_position ();
     const plan_extent_t& period = w.places.period;
-    const std::optional<std::size_t> stop =
-      bus_stop_near (w.bus, subject, shown_within, period);
+    const auto* rail = w.around.rail;
+    if (w.session.logic ().m_doing == Doing::on_the_train ())
+      return;
+    const auto& line =
+      rail && bus_stop_near (*rail, subject, shown_within, period) ? *rail
+                                                                   : w.bus;
+    const auto stop = bus_stop_near (line, subject, shown_within, period);
     if (!stop)
       return;
-    const BusStop& at = w.bus.stops ()[*stop];
+    const BusStop& at = line.stops ()[*stop];
     const position_t sign =
       at.sign.point_for (terrain::world_origin, subject, period);
     const meters_t off = length (plan (sign) - plan (subject));
@@ -2167,33 +2190,36 @@ namespace moppe::game {
                displacement (0.0f * u::m, 3.4f * u::m, 0.0f * u::m));
     const displacement_t to =
       quantity_cast<isq::displacement> (foot - camera.position);
-    const meters_t ahead =
-      dot (displacement_value (to), direction_value (camera.frame_forward)) *
-      u::m;
-    if (ahead < 0.5f * u::m || shown <= 0.0f * opacity[one])
-      return;
-    const scale_factor_t half =
-      tan (0.5f * camera.field_of_view) * scale_factor[one];
-    const meters_t frustum_y = ahead * half.numerical_value_in (one);
-    const meters_t frustum_x =
-      frustum_y * camera.aspect.numerical_value_in (one);
-    if (frustum_x <= 1e-4f * u::m || frustum_y <= 1e-4f * u::m)
-      return;
-    const meters_t across =
-      dot (displacement_value (to), direction_value (camera.right)) * u::m;
-    const meters_t above =
-      dot (displacement_value (to), direction_value (camera.up)) * u::m;
-    const points_t x =
-      (0.5f + 0.5f * (across / frustum_x).numerical_value_in (one)) * width;
-    const points_t y =
-      (0.5f - 0.5f * (above / frustum_y).numerical_value_in (one)) * height;
+    // At the lift the sign is directly overhead, outside first-person view.
+    points_t x = 0.5f * width, y = 0.16f * height;
+    if (!line.railway () || off >= 4.5f * u::m ||
+        w.session.logic ().m_doing != Doing::on_foot ()) {
+      const meters_t ahead =
+        dot (displacement_value (to), direction_value (camera.frame_forward)) *
+        u::m;
+      if (ahead < 0.5f * u::m || shown <= 0.0f * opacity[one])
+        return;
+      const scale_factor_t half =
+        tan (0.5f * camera.field_of_view) * scale_factor[one];
+      const meters_t frustum_y = ahead * half.numerical_value_in (one);
+      const meters_t frustum_x =
+        frustum_y * camera.aspect.numerical_value_in (one);
+      if (frustum_x <= 1e-4f * u::m || frustum_y <= 1e-4f * u::m)
+        return;
+      const meters_t across =
+        dot (displacement_value (to), direction_value (camera.right)) * u::m;
+      const meters_t above =
+        dot (displacement_value (to), direction_value (camera.up)) * u::m;
+      x = (0.5f + 0.5f * (across / frustum_x).numerical_value_in (one)) * width;
+      y = (0.5f - 0.5f * (above / frustum_y).numerical_value_in (one)) * height;
+    }
     render::TextStyle title;
     title.size = 20.0f;
     render::TextStyle small;
     small.size = 15.0f;
     small.tracking = 0.03f;
-    const std::string due =
-      bus_due_words (w.bus.due (*stop, bus_time (w.session.logic ())));
+    const std::string due = bus_due_words (
+      line.due (*stop, bus_time (w.session.logic ())), line.railway ());
     const DisplayColor ink (1.0f, 0.86f, 0.32f);
     const DisplayColor black (0.0f, 0.0f, 0.0f), white (1.0f, 1.0f, 1.0f);
     for (const bool shade : { true, false }) {

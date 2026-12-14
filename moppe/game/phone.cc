@@ -330,6 +330,8 @@ namespace moppe::game {
           return "the pogo stick";
         case Doing::Way::bus:
           return "the countryside bus";
+        case Doing::Way::train:
+          return "the train";
         case Doing::Way::passenger:
           return "a friend's ride";
         case Doing::Way::foot:
@@ -540,6 +542,8 @@ namespace moppe::game {
       return "Pogo stick";
     case Doing::Way::bus:
       return "Bus";
+    case Doing::Way::train:
+      return "Train";
     case Doing::Way::passenger:
       return "Riding along";
     default:

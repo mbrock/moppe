@@ -7,6 +7,7 @@
 #ifndef MOPPE_GAME_WORLD_PLACES_HH
 #define MOPPE_GAME_WORLD_PLACES_HH
 
+#include <moppe/game/alpine_city.hh>
 #include <moppe/game/animals.hh>
 #include <moppe/game/bus.hh>
 #include <moppe/game/bus_render.hh>
@@ -14,7 +15,9 @@
 #include <moppe/game/frame_view.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/hens.hh>
+#include <moppe/game/lift_bridge.hh>
 #include <moppe/game/places.hh>
+#include <moppe/game/railway.hh>
 #include <moppe/game/trailhead_base.hh>
 #include <moppe/game/world_ground.hh>
 
@@ -116,6 +119,10 @@ namespace moppe::game {
     // The bus round the loop, and its stops and buses as drawn.
     BusLine bus;
     BusView bus_view;
+    BusLine rail;
+    Railway railway;
+    LiftBridge lift;
+    AlpineCity city;
 
   private:
     std::uint32_t m_seed = 0;

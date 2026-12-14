@@ -4,12 +4,15 @@ The tour of what the game does, with the switches that stage each feature
 for captures and recordings. AGENTS.md carries only what an agent needs to
 build, test, and change the code; read this when working on a feature.
 
-- Open the vehicle menu with `` ` `` and press `T` for Alpine City
-  (`MOPPE_DEMO=train`). Wait five seconds on Central's platform for the
-  train. `F` boards or steps off during each seven-second stop. The train
-  takes 24 seconds between the four stations on the elevated circle line.
-  `Tab` switches to a city panorama and, aboard, a driver's view. `Esc`
-  returns to the countryside where you left it.
+- Open the vehicle menu with `` ` `` and press `T` to walk out into
+  Sundköping (`MOPPE_DEMO=train`). The red line on the map runs once round
+  the world via Björkheden, Ålstad Central and Lindås. It passes over roads.
+  Stand by the yellow station awning and press `F` to skip to the last five
+  seconds of the wait in solo play. `F` boards during the 12-second stop.
+  Look around as usual, or press `Tab` to change cameras. `F` steps off
+  at a station or requests the next stop in transit. Press again to stay on.
+  Where there's room for a ferry, `MOPPE_DEMO=lift_bridge` frames the
+  water crossing 16 seconds before the boat passes under the raised span.
 - At the trailhead spawn, a compact 5-bay Nordic timber garage houses the
   everyday land vehicles (tractor, jeep, caddy, rally car, and pickup) on a
   level concrete slab over cut-and-fill earthworks with solid walls, lintels,

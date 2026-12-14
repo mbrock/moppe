@@ -92,11 +92,18 @@ namespace moppe::game {
     // other way.
     static constexpr meters_t lane = 0.9f * u::m;
 
+    // Both services run on the same periodic path and stop timetable.
+    enum class Service { road, rail };
     BusLine () = default;
     // The loop and the stops along it, in order from its start.
     BusLine (const terrain::Road& loop,
              std::vector<BusStop> stops,
-             plan_extent_t period = {});
+             plan_extent_t period = {},
+             Service service = Service::road);
+
+    bool railway () const noexcept {
+      return m_service == Service::rail;
+    }
 
     bool empty () const noexcept {
       return m_along.size () < 2;
@@ -140,6 +147,7 @@ namespace moppe::game {
   private:
     // The line: its points, unwrapped, the tread's height at each, and
     // how far along each is.
+    Service m_service = Service::road;
     std::vector<plan_position_t> m_points;
     std::vector<terrain::SurfaceElevation> m_height;
     std::vector<meters_t> m_along;

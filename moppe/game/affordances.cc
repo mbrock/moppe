@@ -351,6 +351,31 @@ namespace moppe::game {
           list.push_back (
             { .verb = Verb::deploy_glider, .button = Button::use });
         }
+        if (around && around->rail) {
+          const auto& line = *around->rail;
+          if (doing == Doing::on_the_train ())
+            list.push_back (
+              { .verb = Verb::leave_train, .button = Button::mount });
+          if (doing == Doing::on_foot ()) {
+            const auto feet = session.walker ().position ();
+            if (auto stop =
+                  bus_stop_near (line, feet, 4.5f * u::m, line.period ())) {
+              if (auto train =
+                    bus_at_hand (line, feet, bus_time (logic), line.period ()))
+                list.push_back (
+                  { .verb = Verb::board_train,
+                    .button = Button::mount,
+                    .object = static_cast<std::uint32_t> (*train) });
+              else if (around->companions.empty () &&
+                       line.due (*stop, bus_time (logic)).wait >
+                         5.0 * si::second)
+                list.push_back (
+                  { .verb = Verb::wait_train,
+                    .button = Button::mount,
+                    .object = static_cast<std::uint32_t> (*stop) });
+            }
+          }
+        }
         if (around && around->bus && around->places) {
           if (doing == Doing::on_foot ()) {
             if (const std::optional<std::size_t> bus =
@@ -729,6 +754,15 @@ namespace moppe::game {
       return;
     case Verb::step_out:
       step_out (session, a.machine);
+      return;
+    case Verb::wait_train:
+      wait_for_bus (session.logic (), *around->rail, a.object);
+      return;
+    case Verb::board_train:
+      board_bus (session, *around->rail, a.object, 0);
+      return;
+    case Verb::leave_train:
+      leave_bus (session, *around->rail);
       return;
     case Verb::board_bus: {
       // Pick the lowest free seat among the front eight seats on this bus.

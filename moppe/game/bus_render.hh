@@ -22,7 +22,8 @@
 
 namespace moppe::game {
   // What a stop's board says of `due`: "Bus in 4 min", "Bus here".
-  [[nodiscard]] std::string bus_due_words (const BusDue& due);
+  [[nodiscard]] std::string bus_due_words (const BusDue& due,
+                                           bool train = false);
 
   // What stands at the stops to be walked into: the shelters' walls and
   // the signs' posts.

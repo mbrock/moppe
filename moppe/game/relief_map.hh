@@ -56,6 +56,7 @@ namespace moppe::game {
     };
 
     std::vector<Footprint> footprints;
+    std::vector<plan_position_t> railway;
   };
 
   // What layers are baked into the relief raster. Offline exports and tests

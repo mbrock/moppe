@@ -1391,6 +1391,33 @@ namespace moppe::game {
 
     const opacity_t a = view.alpha;
 
+    if (structures && !structures->railway.empty ()) {
+      points_t x {}, y {};
+      bool visible = false;
+      for (std::size_t i = 0; i < structures->railway.size (); ++i) {
+        const auto ax = x, ay = y;
+        const bool last = visible;
+        visible = place_pt (structures->railway[i], x, y);
+        // A sheet edge breaks the stroke, including the wrap at a seam.
+        if (!last || !visible ||
+            hypot (x - ax, y - ay) > 13.0f * u::m * view.scale)
+          continue;
+        dl.color (DisplayColor (.45f, .09f, .08f), opacity_value (a));
+        dl.line (points_value (ax),
+                 points_value (ay),
+                 points_value (x),
+                 points_value (y),
+                 2.3f);
+        if (i % 2) {
+          dl.color (marking_ink, opacity_value (a));
+          dl.line (points_value (ax),
+                   points_value (ay),
+                   points_value (x),
+                   points_value (y),
+                   1.0f);
+        }
+      }
+    }
     if (structures && !structures->footprints.empty ()) {
       const bool show_small_buildings = view.span_x <= 18000.0f * u::m;
       for (const MapStructures::Footprint& fp : structures->footprints) {

@@ -444,6 +444,8 @@ namespace moppe {
         m_trunk_field.append_boxes (
           m_places.convivial_landscape.box_colliders ());
         m_trunk_field.append_trunks (bus_stop_colliders (m_places.bus));
+        m_trunk_field.append_trunks (m_places.city.colliders ());
+        m_trunk_field.append_trunks (m_places.railway.piers ());
         return;
       }
       std::vector<mov::Trunk> obstacles;
@@ -531,8 +533,11 @@ namespace moppe {
       // The chart in the HUD's corner wants the map from the first frame of
       // play. Paint it before terrain upload so its temporary ink layers do
       // not overlap with Metal terrain texture staging.
-      m_heads_up.paint_map (
-        r, generated_world (), &m_places.layout, &m_places.base);
+      m_heads_up.paint_map (r,
+                            generated_world (),
+                            &m_places.layout,
+                            &m_places.base,
+                            &m_places.rail);
       log_memory_phase ("activate.after_paint_map");
       log_memory_phase ("activate.before_upload_terrain");
       upload_world_terrain (r);
@@ -649,8 +654,18 @@ namespace moppe {
         demo_name ? std::string_view (demo_name) : std::string_view {});
       game::stage_rescue (session (), world_ground ());
       m_walk.stage (script_stage ());
-      if (demo_name && std::string_view (demo_name) == "train")
-        m_railway.emplace ();
+      if (demo_name && std::string_view (demo_name) == "train" &&
+          m_places.rail.buses ()) {
+        visit_station ();
+        logic ().m_bus_lead =
+          m_places.rail.round_trip () / double (m_places.rail.buses ()) -
+          5.0 * si::second;
+      }
+      if (demo_name && std::string_view (demo_name) == "lift_bridge" &&
+          m_places.lift.active ()) {
+        logic ().m_bus_lead =
+          m_places.lift.passage () - bus_time (logic ()) - 16.0 * si::second;
+      }
       if (demo_name && (std::string_view (demo_name) == "moon" ||
                         std::string_view (demo_name) == "moon_walk" ||
                         std::string_view (demo_name) == "moon_pogo" ||

@@ -16,23 +16,6 @@
 using namespace moppe;
 using namespace moppe::game;
 
-MOPPE_TEST (train_boarding_requires_a_stopped_train_at_your_platform) {
-  Railway line;
-  const InputFrame mount { .toggle_mount = true };
-  line.step (4.9f * u::s, mount);
-  MOPPE_CHECK (!line.riding ());
-  line.step (0.2f * u::s, mount);
-  MOPPE_CHECK (line.riding ());
-  line.step (7.0f * u::s, mount);
-  MOPPE_CHECK (line.riding ());
-  line.step (24.0f * u::s, mount);
-  MOPPE_CHECK (!line.riding () && line.at_platform ());
-  line.step (31.0f * u::s, mount);
-  MOPPE_CHECK (!line.riding () && !line.at_platform ());
-  line.step (93.0f * u::s, mount);
-  MOPPE_CHECK (line.riding ());
-}
-
 namespace {
   // A kilometre square world, level at 10 m and dry, with the loop running
   // once round it along z = 500 eastward from the landing at x = 0, and
@@ -90,6 +73,47 @@ namespace {
     network.roads.push_back (branch);
     return network;
   }
+}
+
+MOPPE_TEST (train_boarding_requires_a_stopped_train_at_your_platform) {
+  const auto period = plan_extent (1000.0f * u::m, 1000.0f * u::m);
+  const auto entrance = position (Vec3 (0, 0, 494));
+  const auto exit = position (Vec3 (400, 0, 494));
+  BusStop a, b;
+  a.sign = entrance.point_for (terrain::torus_origin, period);
+  b.sign = exit.point_for (terrain::torus_origin, period);
+  b.along = 400.0f * u::m;
+  const BusLine line (
+    bus_test_loop (), { a, b }, period, BusLine::Service::rail);
+  MOPPE_CHECK (bus_at_hand (line, entrance, play_time (11.99), period) == 0);
+  MOPPE_CHECK (!bus_at_hand (line, exit, play_time (0), period));
+  MOPPE_CHECK (!bus_at_hand (line, entrance, play_time (12.1), period));
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (1000, 0, 1000))));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (1000, 60, 1000));
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  board_bus (session, line, 0, 0);
+  session.logic ().m_total_time = play_time (20);
+  ride_bus (session, line);
+  leave_bus (session, line);
+  MOPPE_CHECK (session.logic ().m_doing == Doing::on_the_train ());
+  MOPPE_CHECK (z_of (session.subject_position ()) == 500.0f * u::m);
+  // 400 m with symmetric acceleration and braking takes 35.78 s.
+  session.logic ().m_total_time = play_time (48);
+  ride_bus (session, line);
+  MOPPE_CHECK (session.logic ().m_doing == Doing::on_foot ());
+  MOPPE_CHECK (length (terrain::minimum_image (
+                 plan (session.walker ().position ()) - plan (exit), period)) <
+               0.01f * u::m);
+  PlacesPlan layout;
+  layout.period = period;
+  Railway {}.plan (line, layout);
+  MOPPE_CHECK (cleared (layout, position (Vec3 (-200, 0, 502))));
+  MOPPE_CHECK (!cleared (layout, position (Vec3 (-200, 0, 525))));
 }
 
 MOPPE_TEST (bus_stops_at_the_landing_and_past_each_branch_on_the_right) {

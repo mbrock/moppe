@@ -216,18 +216,19 @@ namespace moppe::game {
     }
   }
 
-  std::string bus_due_words (const BusDue& due) {
+  std::string bus_due_words (const BusDue& due, bool train) {
+    const std::string name = train ? "Train" : "Bus";
     const seconds_t wait = due.wait;
     if (due.here)
       return wait < 5.0f * u::s
-               ? "Bus here, leaving"
-               : "Bus here, leaves in " +
+               ? name + " here, leaving"
+               : name + " here, leaves in " +
                    std::to_string (static_cast<int> (seconds_value (wait))) +
                    " s";
     if (wait < 60.0f * u::s)
-      return "Bus in " +
+      return name + " in " +
              std::to_string (static_cast<int> (seconds_value (wait))) + " s";
-    return "Bus in " +
+    return name + " in " +
            std::to_string (
              static_cast<int> (std::ceil (seconds_value (wait) / 60.0f))) +
            " min";

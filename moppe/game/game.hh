@@ -35,7 +35,6 @@
 #include <moppe/game/opening_director.hh>
 #include <moppe/game/phone.hh>
 #include <moppe/game/programming_terminal.hh>
-#include <moppe/game/railway.hh>
 #include <moppe/game/rally_car_render.hh>
 #include <moppe/game/rescue_cutscene.hh>
 #include <moppe/game/scan.hh>
@@ -318,6 +317,7 @@ namespace moppe {
       // G: the way back to the road by the nearest bus stop
       // (way_back.hh).
       void take_way_back ();
+      void visit_station ();
 
       void regenerate_world ();
 
@@ -389,7 +389,6 @@ namespace moppe {
       BlobShadow m_blob;
       mov::TrunkField m_trunk_field;
       LunarRealm m_lunar_realm;
-      std::optional<Railway> m_railway;
       WildfireSystem m_wildfire;
       WaterCannon m_water_cannon;
       FireHose m_fire_hose;

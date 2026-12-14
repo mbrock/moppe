@@ -1,209 +1,278 @@
-#include <moppe/game/railway.hh>
-
-#include <moppe/game/hud.hh>
+#include <moppe/game/lift_bridge.hh>
 #include <moppe/game/mesh_primitives.hh>
-
-#include <cmath>
-#include <string>
+#include <moppe/game/railway.hh>
+#include <moppe/game/world_ground.hh>
 
 namespace moppe::game {
-  void build_alpine_city (render::DrawList& dl);
-  void build_train_car (render::DrawList& dl, bool locomotive);
+  void build_train_car (render::DrawList&, bool locomotive);
 
-  namespace rail {
-    using namespace mesh_primitives;
-    constexpr meters_t radius = 300.0f * u::m;
-    constexpr meters_t height = 24.0f * u::m;
-    constexpr radians_t quarter = tau / 4.0f;
-    constexpr const char* stops[] = {
-      "Central", "South Park", "West End", "North Peak"
+  void Railway::plan (const BusLine& line, PlacesPlan& layout) {
+    using u::m;
+    if (line.empty ())
+      return;
+    auto cells = [] (meters_t span) {
+      return static_cast<std::size_t> (span.numerical_value_in (m) / 4) + 1;
     };
-
-    direction_t outward (radians_t a) {
-      return unit_direction (
-        Vec3 (std::cos (radians_value (a)), 0, std::sin (radians_value (a))));
+    layout.track.resize (cells (x_of (layout.period)) *
+                         cells (z_of (layout.period)));
+    for (meters_t s {}; s < line.length (); s += 2.0f * m) {
+      const auto p = line.point (s);
+      for (int i = -2; i <= 2; ++i)
+        for (int j = -2; j <= 2; ++j)
+          layout.track[layout.track_cell (
+            position (position_value (p) + Vec3 (3 * i, 0, 3 * j)))] = true;
     }
-
-    position_t point (radians_t a, meters_t side, meters_t up, meters_t z) {
-      return position ((along (outward (a), radius + side) +
-                        along (world_up, height + up) +
-                        along (outward (a + quarter), z))
-                         .numerical_value_in (u::m));
-    }
-
-    Mat4 frame (radians_t a) {
-      return model_mesh::body_frame (
-        point (a, m0, m0, m0), outward (a + quarter), world_up);
-    }
-
-    void viaduct (render::DrawList& dl) {
-      const DisplayColor concrete (0.56f, 0.54f, 0.49f);
-      const DisplayColor steel (0.24f, 0.29f, 0.32f);
-      const DisplayColor yellow (1.0f, 0.73f, 0.12f);
-      const DisplayColor teal (0.05f, 0.29f, 0.32f);
-      constexpr int count = 480;
-      const meters_t half =
-        radius * std::tan (radians_value (tau) / (2 * count));
-      for (int i = 0; i < count; ++i) {
-        dl.push ();
-        dl.mult (frame (tau * (float (i) / count)));
-        const auto box = [&] (meters_t x0,
-                              meters_t y0,
-                              meters_t x1,
-                              meters_t y1,
-                              DisplayColor color) {
-          const meters_t end = half * ((radius + x1) / radius) + 0.002f * u::m;
-          emit_box (dl, x0, y0, -end, x1, y1, end, color);
-        };
-        box (-2.1f * u::m, -1.5f * u::m, 2.1f * u::m, -0.3f * u::m, concrete);
-        if (i % 5 == 0)
-          emit_box (dl,
-                    -1.2f * u::m,
-                    -height,
-                    -0.9f * u::m,
-                    1.2f * u::m,
-                    -1.5f * u::m,
-                    0.9f * u::m,
-                    concrete);
-        for (int j = -2; j <= 2; ++j) {
-          const meters_t z = j * half * 0.4f;
-          emit_box (dl,
-                    -1.3f * u::m,
-                    -0.3f * u::m,
-                    z - 0.12f * u::m,
-                    1.3f * u::m,
-                    -0.16f * u::m,
-                    z + 0.12f * u::m,
-                    steel);
-        }
-        for (int sign : { -1, 1 }) {
-          const meters_t x = sign * 0.75f * u::m;
-          box (x - 0.07f * u::m,
-               -0.16f * u::m,
-               x + 0.07f * u::m,
-               m0,
-               DisplayColor (0.68f, 0.72f, 0.75f));
-        }
-        const int bay = (i + 6) % (count / 4) - 6;
-        if (bay >= -6 && bay <= 5) {
-          box (1.8f * u::m, -1.5f * u::m, 9.0f * u::m, 1.0f * u::m, concrete);
-          box (2.2f * u::m, 1.0f * u::m, 2.5f * u::m, 1.02f * u::m, yellow);
-          box (8.8f * u::m, 1.0f * u::m, 9.0f * u::m, 2.1f * u::m, teal);
-          if (bay % 3 == 0)
-            emit_box (dl,
-                      6.5f * u::m,
-                      -height,
-                      -0.25f * u::m,
-                      7.0f * u::m,
-                      5.0f * u::m,
-                      0.25f * u::m,
-                      teal);
-          box (3.8f * u::m, 5.0f * u::m, 9.2f * u::m, 5.3f * u::m, teal);
-          box (4.0f * u::m, 4.93f * u::m, 4.2f * u::m, 5.0f * u::m, yellow);
-        }
-        dl.pop ();
-      }
-    }
+    for (const auto& stop : line.stops ())
+      for (int i = -3; i <= 2; ++i)
+        layout.clearings.push_back (
+          { line.point (stop.along + i * 12.0f * m), 14.0f * m });
   }
 
-  bool Railway::at_platform () const {
-    return m_elapsed >= run && (m_riding || m_destination == m_station);
-  }
-
-  bool Railway::step (seconds_t dt, const InputFrame& input) {
-    m_elapsed += dt;
-    while (m_elapsed >= interval) {
-      m_elapsed -= interval;
-      m_destination = (m_destination + 1) % 4;
-    }
-    if (input.toggle_mount && at_platform ()) {
-      m_riding = !m_riding;
-      m_station = m_destination;
-      m_view = 0;
-      return true;
-    }
-    if (input.cycle_camera) {
-      m_view = (m_view + 1) % (m_riding ? 3 : 2);
-      return true;
-    }
-    return false;
-  }
-
-  radians_t Railway::angle () const {
-    // A half cosine brings every carriage smoothly to rest at the stop.
-    const auto phase = std::min (m_elapsed, run) / run;
-    return rail::quarter *
-           (m_destination -
-            0.5f *
-              (1.0f + std::cos (phase.numerical_value_in (one) * 3.14159265f)));
-  }
-
-  FrameCameraReading Railway::camera () const {
-    using namespace rail;
-    const radians_t a = m_riding ? angle () : m_station * quarter;
-    position_t eye, aim;
-    if (m_view == 1) {
-      eye = point (a, 290.0f * u::m, 285.0f * u::m, m0);
-      aim = point (a, -radius, m0, m0);
-    } else if (m_view == 2) {
-      eye = point (a, m0, 3.2f * u::m, 21.5f * u::m);
-      aim = point (a + 0.23f * u::rad, m0, 2.0f * u::m, m0);
-    } else if (m_riding) {
-      eye = point (a, 22.0f * u::m, 11.0f * u::m, 24.0f * u::m);
-      aim = point (a, m0, 3.5f * u::m, 4.0f * u::m);
-    } else {
-      eye = point (a, 3.6f * u::m, 2.7f * u::m, 9.0f * u::m);
-      aim = point (a, m0, 2.9f * u::m, 2.0f * u::m);
-    }
-    return { .position = eye,
-             .forward =
-               direction_of (quantity_cast<isq::displacement> (aim - eye)),
-             .view = Mat4::look_at (position_value (eye),
-                                    position_value (aim),
-                                    direction_value (world_up)) };
-  }
-
-  void Railway::prepare (render::Renderer& r) {
-    if (m_city)
+  void Railway::rebuild (render::Renderer& r,
+                         const WorldGround& ground,
+                         const BusLine& line,
+                         const LiftBridge& lift) {
+    using namespace mesh_primitives;
+    using u::m;
+    m_track.clear ();
+    m_piers.clear ();
+    if (line.empty ())
       return;
     render::DrawList dl;
-    build_alpine_city (dl);
-    rail::viaduct (dl);
-    m_city = r.create_mesh (dl);
-    dl.clear ();
     build_train_car (dl, true);
     m_engine = r.create_mesh (dl);
     dl.clear ();
     build_train_car (dl, false);
     m_coach = r.create_mesh (dl);
-  }
-
-  void Railway::draw (render::Renderer& r) const {
-    r.draw_mesh (*m_city, Mat4::identity ());
-    for (int i = 0; i < 4; ++i) {
-      const auto offset = ((1 - i) * 14.0f * u::m / rail::radius);
-      r.draw_mesh (
-        i ? *m_coach : *m_engine,
-        rail::frame (angle () + offset.numerical_value_in (one) * u::rad));
+    const DisplayColor stone (.64f, .61f, .55f), steel (.23f, .26f, .28f),
+      teal (.06f, .29f, .31f), yellow (1, .74f, .12f);
+    // The ground-level lift lobby is where the passenger boards.
+    for (const auto& stop : line.stops ()) {
+      const auto door = position (terrain::torus_position_value (stop.sign));
+      const auto top = y_of (line.point (stop.along)) - y_of (door) + 4.0f * m;
+      dl.clear ();
+      dl.mult (
+        model_mesh::body_frame (position (Vec3 ()), stop.forward, world_up));
+      emit_box (
+        dl, -3.9f * m, -1.0f * m, -1.6f * m, -1.5f * m, top, 1.6f * m, teal);
+      for (int side : { -1, 1 }) {
+        const auto z = side * .5f * m;
+        emit_box (dl,
+                  -1.5f * m,
+                  -.25f * m,
+                  z - .48f * m,
+                  -1.41f * m,
+                  2.35f * m,
+                  z + .48f * m,
+                  steel);
+        emit_box (dl,
+                  -1.41f * m,
+                  .95f * m,
+                  z - .38f * m,
+                  -1.39f * m,
+                  2.1f * m,
+                  z + .38f * m,
+                  DisplayColor (.28f, .48f, .52f));
+      }
+      emit_box (dl,
+                -1.5f * m,
+                2.55f * m,
+                -2.4f * m,
+                1.3f * m,
+                2.75f * m,
+                2.4f * m,
+                yellow);
+      emit_box (dl,
+                -1.5f * m,
+                2.75f * m,
+                -2.4f * m,
+                1.3f * m,
+                2.94f * m,
+                2.4f * m,
+                teal);
+      const auto left = unit_direction (
+        cross (direction_value (world_up), direction_value (stop.forward)));
+      // Follow the ground from the concourse out to the shop pavements.
+      const auto site = [&] (int x, int z) {
+        return moppe::plan (door) + moppe::plan (along (left, x * m)) +
+               moppe::plan (along (stop.forward, z * m));
+      };
+      dl.begin (render::Prim::Quads);
+      dl.normal (world_up);
+      const auto corner = [&] (int x, int z) {
+        const auto h =
+          terrain::at_elevation (site (x, z), ground.elevation (site (x, z)));
+        dl.vertex (
+          displacement (x * m, y_of (h) - y_of (door) + .16f * m, z * m));
+      };
+      for (int z = -25; z < 25; ++z)
+        for (int x = -16; x < 4; ++x) {
+          const auto p = site (x, z);
+          if (ground.water_depth (p) > m0 || ground.on_road (p, 1.0f * m, true))
+            continue;
+          const bool band = x == -1 || x == 2 || z % 10 == 0;
+          dl.color (band ? stone : DisplayColor (.41f, .40f, .38f));
+          corner (x, z);
+          corner (x, z + 1);
+          corner (x + 1, z + 1);
+          corner (x + 1, z);
+        }
+      dl.end ();
+      m_track.push_back ({ door, r.create_mesh (dl) });
+      for (int j : { -1, 1 })
+        m_piers.push_back ({ door + quantity_cast<isq::position_vector> (
+                                      along (left, -2.7f * m) +
+                                      along (stop.forward, j * .65f * m)),
+                             world_up,
+                             top,
+                             1.2f * m });
+    }
+    // Start at the far abutment and finish at the near one. Only the
+    // movable deck fills the intervening gap, even at the world seam.
+    const auto start = lift.active () ? lift.centre () + lift.half_span () : m0;
+    const auto run =
+      line.length () - (lift.active () ? 2 * lift.half_span () : m0);
+    const int count =
+      static_cast<int> (std::ceil (run.numerical_value_in (m) / 4));
+    const auto stride = run / count;
+    meters_t last_pier = start - 24.0f * m;
+    for (int first = 0; first < count; first += 48) {
+      dl.clear ();
+      const auto origin = line.point (start + first * stride);
+      for (int i = first; i < std::min (first + 48, count); ++i) {
+        const auto s = start + i * stride;
+        const auto a = line.point (s), b = line.point (s + stride);
+        const auto mid =
+          position ((position_value (a) + position_value (b)) * 0.5f);
+        const auto forward =
+          direction_of (quantity_cast<isq::displacement> (b - a));
+        const auto half =
+          length (position_value (b) - position_value (a)) * 0.5f * m;
+        dl.push ();
+        dl.mult (model_mesh::body_frame (
+          position (position_value (mid) - position_value (origin)),
+          forward,
+          world_up));
+        auto beam =
+          [&] (meters_t x, meters_t y, meters_t w, meters_t h, DisplayColor c) {
+            emit_box (dl,
+                      x - w / 2,
+                      y,
+                      -half - 0.035f * m,
+                      x + w / 2,
+                      y + h,
+                      half + 0.035f * m,
+                      c);
+          };
+        beam (m0, -1.5f * m, 4.2f * m, 1.2f * m, stone);
+        for (int j = -2; j <= 2; ++j) {
+          const auto z = half * (0.4f * j);
+          emit_box (dl,
+                    -1.3f * m,
+                    -.3f * m,
+                    z - .11f * m,
+                    1.3f * m,
+                    -.16f * m,
+                    z + .11f * m,
+                    steel);
+        }
+        for (int side : { -1, 1 }) {
+          beam (side * .75f * m,
+                -.16f * m,
+                .14f * m,
+                .16f * m,
+                DisplayColor (.71f, .74f, .75f));
+          beam (side * 2.04f * m, -.3f * m, .12f * m, .28f * m, stone);
+        }
+        const auto at = moppe::plan (mid);
+        const auto root = terrain::at_elevation (at, ground.elevation (at));
+        const auto rise = y_of (mid) - y_of (root);
+        if (s - last_pier >= 22.0f * m &&
+            !ground.on_road (at, 7.0f * m, true)) {
+          last_pier = s;
+          emit_box (dl,
+                    -.94f * m,
+                    -rise - 3.0f * m,
+                    -.8f * m,
+                    .94f * m,
+                    -1.5f * m,
+                    .8f * m,
+                    stone);
+          emit_box (dl,
+                    -1.92f * m,
+                    -2.25f * m,
+                    -1.12f * m,
+                    1.92f * m,
+                    -1.49f * m,
+                    1.12f * m,
+                    stone);
+          m_piers.push_back ({ root, world_up, rise, 1.0f * m });
+        }
+        for (const auto& stop : line.stops ()) {
+          const auto d = terrain::minimum_image_delta (
+            s + stride / 2 - stop.along, line.length ());
+          if (d < -37.0f * m || d > 25.0f * m)
+            continue;
+          beam (5.3f * m, -1.5f * m, 7.0f * m, 2.5f * m, stone);
+          beam (2.25f * m, 1.0f * m, .3f * m, .025f * m, yellow);
+          beam (8.7f * m, 1.0f * m, .2f * m, 1.1f * m, teal);
+          beam (5.8f * m, 5.0f * m, 6.4f * m, .32f * m, teal);
+          beam (2.7f * m, 4.9f * m, .2f * m, .12f * m, yellow);
+          if (i % 2 == 0 && abs (d) > 3.0f * m &&
+              !ground.on_road (at, 12.0f * m, true)) {
+            emit_box (dl,
+                      7.4f * m,
+                      -rise - 3.0f * m,
+                      -.28f * m,
+                      8.0f * m,
+                      5.0f * m,
+                      .28f * m,
+                      teal);
+            const auto left = unit_direction (normalized (
+              cross (direction_value (world_up), direction_value (forward))));
+            m_piers.push_back ({ root + quantity_cast<isq::position_vector> (
+                                          along (left, 7.7f * m)),
+                                 world_up,
+                                 rise + 5.0f * m,
+                                 .34f * m });
+          }
+        }
+        dl.pop ();
+      }
+      m_track.push_back ({ origin, r.create_mesh (dl) });
     }
   }
 
-  void Railway::prompt (render::Renderer& r, const Hud& hud) const {
-    render::TextList text;
-    std::string label;
-    if (at_platform ())
-      label = m_riding ? "Step off at " : "Board at ";
-    else
-      label = m_riding ? "Next: " : "Waiting at ";
-    label += rail::stops[m_riding ? m_destination : m_station];
-    label += "     Tab  View     Esc  Return";
-    hud.draw_prompt (text,
-                     at_platform () ? "F" : "Train",
-                     label,
-                     1.0f * opacity[one],
-                     r.width_pts () * u::pt,
-                     r.height_pts () * u::pt);
-    r.draw_hud_text (text);
-    r.draw_hud ({});
+  void Railway::draw (render::Renderer& r,
+                      const BusLine& line,
+                      const LiftBridge& lift,
+                      play_time_t now,
+                      const position_t& camera) const {
+    using u::m;
+    if (m_track.empty ())
+      return;
+    for (const auto& section : m_track) {
+      const auto at =
+        terrain::nearest_image (section.origin, camera, line.period ());
+      if (length (moppe::plan (at) - moppe::plan (camera)) < 2300.0f * m)
+        r.draw_mesh (*section.mesh, Mat4::translation (position_value (at)));
+    }
+    lift.draw (r, line, now, camera);
+    for (const auto& train : line.where (now)) {
+      if (length (terrain::minimum_image (moppe::plan (train.position) -
+                                            moppe::plan (camera),
+                                          line.period ())) > 1800.0f * m)
+        continue;
+      for (int i = 0; i < 4; ++i) {
+        const auto s = train.along + (1 - i) * 14.0f * m;
+        const auto at =
+          terrain::nearest_image (line.point (s), camera, line.period ());
+        const auto ahead = direction_of (quantity_cast<isq::displacement> (
+          line.point (s + 5.0f * m) - line.point (s - 5.0f * m)));
+        r.draw_mesh (
+          i ? *m_coach : *m_engine,
+          model_mesh::body_frame (at, ahead, mesh_primitives::world_up));
+      }
+    }
   }
 }

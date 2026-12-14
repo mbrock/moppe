@@ -85,7 +85,8 @@ namespace moppe::game {
     void paint_map (render::Renderer& r,
                     const GeneratedWorld& world,
                     const PlacesPlan* places = nullptr,
-                    const TrailheadBasePlan* base = nullptr);
+                    const TrailheadBasePlan* base = nullptr,
+                    const BusLine* rail = nullptr);
 
     // Retire the local map painter before releasing its source world.
     void forget_map ();

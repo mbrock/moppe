@@ -41,6 +41,7 @@ namespace moppe::game {
         return;
       logic.m_look_idle += elapsed;
       if (logic.m_doing == Doing::on_foot () ||
+          logic.m_doing == Doing::on_the_train () ||
           logic.m_doing == Doing::pogoing ())
         return;
       const radians_t aside =
@@ -117,6 +118,24 @@ namespace moppe::game {
       rig.distance = view.distance;
       rig.nearest = view.nearest;
       rig.elevation = view.elevation;
+      break;
+    }
+    case Doing::Way::train: {
+      // The cab looks out just beyond the locomotive's nose. The other
+      // two cameras orbit the first coach, clear of the trailing cars.
+      rig.ahead = m_logic.m_seat_heading;
+      rig.eye =
+        m_logic.m_seat_position + quantity_cast<isq::position_vector> (
+                                    along (rig.ahead, 21.5f * u::m) +
+                                    along (m_logic.m_seat_up, 0.8f * u::m));
+      rig.pivot = m_logic.m_seat_position;
+      rig.velocity = m_logic.m_seat_velocity;
+      if (m_logic.m_cam_mode != CAM_HELMET)
+        rig.ahead = unit_direction (Quaternion::rotate (
+          direction_value (rig.ahead), Vec3 (0, 1, 0), 0.58f * u::rad));
+      rig.distance = 42.0f * u::m;
+      rig.nearest = 12.0f * u::m;
+      rig.elevation = 29.0f * u::deg;
       break;
     }
     case Doing::Way::bus: {

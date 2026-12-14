@@ -17,6 +17,7 @@ namespace moppe {
         .convivial = &m_places.convivial,
         .base = &m_places.base,
         .bus = &m_places.bus,
+        .rail = &m_places.rail,
         .nests = m_places.nests,
         .egg_seed = m_places.egg_seed (),
         .animal_ground = animals,

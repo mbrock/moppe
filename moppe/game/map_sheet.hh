@@ -52,6 +52,7 @@ namespace moppe::game {
         // set only in the near view.
         Bus,
         BusStop,
+        Station,
       };
       Kind kind = Kind::Walker;
       terrain::torus_position_t position = terrain::torus_position (Vec3 ());

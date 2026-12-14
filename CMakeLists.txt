@@ -693,6 +693,8 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/world_audit.cc
   moppe/game/station_render.cc
   moppe/game/railway.cc
+  moppe/game/rail_route.cc
+  moppe/game/lift_bridge.cc
   moppe/game/alpine_city.cc
   moppe/game/train_model.cc
 )
