@@ -15,22 +15,27 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(__file__))
 from shapes import (V, RIGHT, UP, FORWARD, Cage, assembly, blob, loft,
-                    material, merge, part, slab)
+                    material, merge, part, slab, torus, tube)
 
 OUT = os.path.join(os.path.dirname(__file__), '../../models/city.blend')
 
 # Name, upper floors, plaster, roof, joinery, fascia lettering.
 HOUSES = [
-    ('saffron', 3, 'ochre', 'slate', 'pine', 'BAGERI'),
+    ('saffron', 3, 'ochre', 'tile', 'pine', 'BAGERI'),
     ('rose', 4, 'rose', 'copper', 'wine', 'BOKHANDEL'),
     ('sea', 2, 'sea', 'tile', 'navy', 'FISK'),
     ('brick', 5, 'brick', 'slate', 'pine', 'APOTEK'),
     ('cream', 3, 'cream', 'tile', 'wine', 'KAFÉ'),
     ('guild', 3, 'umber', 'tile', 'navy', 'KONDITORI'),
-    ('flora', 2, 'sage', 'slate', 'pine', 'BLOMMOR'),
+    ('flora', 2, 'sage', 'copper', 'pine', 'BLOMMOR'),
     ('cinema', 4, 'honey', 'copper', 'wine', 'BIO RÖDA KVARN'),
     ('hotel', 9, 'ivory', 'copper', 'navy', 'HOTELL'),
     ('hall', 3, 'brick', 'copper', 'pine', 'RÅDHUS'),
+    ('mansard', 3, 'peach', 'slate', 'navy', 'MODE'),
+    ('jugend', 4, 'stucco', 'slate', 'pine', 'TOBAK'),
+    ('warehouse', 5, 'oxblood', 'slate', 'pine', 'JÄRNHANDEL'),
+    ('grand', 6, 'sand', 'copper', 'wine', 'GRAND HOTELL'),
+    ('church', 0, 'oxblood', 'copper', 'oak', ''),
 ]
 
 
@@ -40,13 +45,18 @@ def palette():
         'brick': 'a14e38', 'cream': 'f3dcab', 'ivory': 'fff1d4',
         'stone': '756964', 'granite': 'afa29a', 'tile': 'b55336',
         'pine': '19554c', 'wine': '852e37', 'navy': '21435c',
-        'iron': '212a30', 'slate': '374259', 'copper': '48948b',
+        'iron': '212a30', 'slate': '4d5361', 'copper': '48948b',
         'gilt': 'ffc468', 'glass': '355366', 'sky': '658598',
         'amber': 'ffbf6b', 'oak': 'a56439', 'shadow': '212836',
         'umber': '994534', 'sage': 'b8c196', 'honey': 'f0c58d',
         'bark': '594438', 'leaf': '72843b', 'lime': 'a6b941',
         'gold': 'eba332', 'russet': 'c16026', 'petal': 'ef5455',
         'pool': '48898b', 'light': 'ffe7ac',
+        'peach': 'efb08c', 'stucco': 'cbbb9c', 'oxblood': '81392b',
+        'sand': 'e4cc9c', 'canopy': '4b7a37', 'crown': '8aa748',
+        'ember': 'a9441f', 'flame': 'dd8a2a', 'cane': 'c79a5c',
+        'skin': 'e2b08f', 'hair': '4a3326', 'denim': '3d5675',
+        'flax': 'e0c27e',
     }
     finish = {
         'gilt': dict(metallic=.75, roughness=.25),
@@ -95,6 +105,39 @@ class Block:
             [(V((x, y, z)), w*scale, d*scale) for y, w, d in rings],
             RIGHT, sides=sides, turn=math.pi/sides))
 
+    def gable(self, wall, roof, y, w, d, rise, x=0, z=0, eave=.45):
+        """A wall-coloured prism with its ridge running out from the
+        face and two roof planes lapping it, the gable end to the street."""
+        c = Cage()
+        for s in (-1, 1):
+            c.verts += [self.point(x - w/2, y, z + s*d/2),
+                        self.point(x + w/2, y, z + s*d/2),
+                        self.point(x, y + rise, z + s*d/2)]
+        c.faces = [[0, 1, 2], [3, 5, 4], [0, 3, 4, 1], [1, 4, 5, 2],
+                   [2, 5, 3, 0]]
+        centre = self.point(x, y + rise/3, z)
+        c.orient(lambda p: centre)
+        self.parts[wall].append(c)
+        run = math.hypot(w/2, rise)
+        for s in (-1, 1):
+            down = (self.across*(s*w/2) - UP*rise).normalized()
+            normal = (self.across*(s*rise) + UP*(w/2)).normalized()
+            mid = self.point(x + s*w/4, y + rise/2, z) + normal*.09
+            self.parts[roof].append(slab(mid, (run/2 + eave, .09,
+                                               d/2 + eave*.6),
+                                         (down, normal, self.out)))
+
+    def _facet(self, x, z, a, r, y, w, hgt):
+        """A pane on one face of an octagonal turret at angle `a`."""
+        out = V((math.cos(a), 0, math.sin(a)))
+        side = UP.cross(out)
+        c = Cage()
+        centre = V((x, y, z)) + out*r
+        c.verts = [centre + side*(s*w/2) + UP*(t*hgt/2)
+                   for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        c.faces = [[0, 1, 2, 3]]
+        return c
+
     def title(self, text, y=3.53, z=5.26, size=.57, paint='light'):
         font = bpy.data.curves.new(text, 'FONT')
         font.body = text
@@ -114,7 +157,7 @@ class Block:
         bpy.ops.object.select_all(action='DESELECT')
 
     def storefront(self, trim, title):
-        marquee = title.startswith('BIO') or title == 'HOTELL'
+        marquee = title.startswith('BIO') or title.endswith('HOTELL')
         canvas = title in ('BAGERI', 'KAFÉ', 'BLOMMOR', 'FISK', 'KONDITORI')
         self.box(trim, 0, 3.5, 5.1, 11.9, .78, .24)
         self.box(trim, 0, .92, 5.08, 1.9, 4.4, .2)
@@ -247,7 +290,8 @@ class Block:
                                      x+(k-2.5)*.25, y-.59+.06*(k % 2),
                                      5.46, .21, .19, .19)
                 if (i in (0, n-1) and side == 0 and not self.far
-                        and name in ('cream', 'rose', 'hotel', 'saffron')):
+                        and name in ('cream', 'rose', 'hotel', 'saffron', 'grand',
+                             'mansard')):
                     # Painted steel Juliette balconies.
                     self.box('iron', x, 7.49, 5.29, 1.95, .13, .8)
                     self.box('iron', x, 8.33, 5.65, 1.96, .07, .07)
@@ -280,7 +324,83 @@ class Block:
         self.roof('iron', [(h+20, 1, 1), (h+29, .08, .08)], 8)
         self.parts['gilt'].append(blob(V((0, h+29, 0)), (.48, .48, .48)))
 
+    def church(self, wall, roof):
+        """Ålstad's brick church: a nave with lancets and a west tower
+        carrying a copper broach spire over the street."""
+        self.box('stone', 0, -1.52, 0, 9.3, 3.94, 10.08)
+        self.box('granite', 0, .7, -.6, 8.2, 1, 8.8)
+        self.box(wall, 0, 5.1, -.6, 8, 8.8, 8.6)
+        self.gable(wall, roof, 9.5, 8, 8.6, 5.2, z=-.6, eave=.4)
+        self.box('ivory', 0, 9.4, -.6, 8.3, .25, 8.9)
+        for side in (1, 3):
+            self.face(side)
+            for z in (-3, -.6, 1.8):
+                self.pane('ivory', z, 5.6, 4.06, 1.3, 4.6)
+                self.pane('sky', z, 5.4, 4.08, 1, 4.1)
+                self.arch('ivory', z, 7.9, 4.06, 1.3, .8)
+                self.arch('sky', z, 7.45, 4.08, 1, .65)
+                if not self.far:
+                    for k in (5.2, 6.4):
+                        self.pane('iron', z, k, 4.1, 1, .05)
+                    self.pane('iron', z, 5.4, 4.11, .05, 4.1)
+            for z in (-4.5, -1.8, 1.2, 3.6):
+                self.box(wall, z, 4.5, 4.15, .6, 8.4, .5)
+        self.face(0)
+        # The tower, flush with the shopfronts and stepping in once.
+        t = 3.4
+        self.box('stone', 0, -1.5, t, 4.7, 4, 4.7)
+        self.box(wall, 0, 8, t, 4.6, 16, 4.6)
+        self.box('ivory', 0, 16.1, t, 4.9, .35, 4.9)
+        self.box(wall, 0, 19, t, 4.1, 6, 4.1)
+        self.box('ivory', 0, 22.1, t, 4.5, .4, 4.5)
+        for side in range(4):
+            self.face(side)
+            c = FORWARD*t
+            x0, z0 = c.dot(self.across), c.dot(self.out)
+            for x in (-.8, .8):
+                self.pane('shadow', x0 + x, 19.4, z0 + 2.06, .8, 3.4)
+                self.arch('shadow', x0 + x, 21.1, z0 + 2.06, .8, .5)
+        self.face(0)
+        # West door, a rose window and a clockless face of brick lacework.
+        self.pane('ivory', 0, 1.65, t + 2.31, 2.1, 3.3)
+        self.pane('oak', 0, 1.5, t + 2.33, 1.6, 2.9)
+        self.roof('ivory', [(3.2, 1.05, .1), (4.3, .1, .1)], 4, 0, t + 2.3)
+        self.parts['ivory'].append(loft(
+            [(V((0, 8.5, t + 2.3)), 1.2, 1.2),
+             (V((0, 8.5, t + 2.36)), 1.2, 1.2)], RIGHT, sides=16))
+        self.parts['amber'].append(loft(
+            [(V((0, 8.5, t + 2.34)), 1, 1),
+             (V((0, 8.5, t + 2.4)), 1, 1)], RIGHT, sides=16))
+        if not self.far:
+            for k in range(8):
+                a = k*math.pi/4
+                self.pane('ivory', .5*math.cos(a), 8.5 + .5*math.sin(a),
+                          t + 2.42, .12, .12)
+            for x in (-1.2, 1.2):
+                self.pane('sky', x, 12.6, t + 2.31, .6, 2.2)
+        for x in (-2.05, 2.05):
+            for z in (t - 2.05, t + 2.05):
+                self.roof('copper', [(22.2, .3, .3), (24.2, .03, .03)], 4,
+                          x, z)
+        self.roof('copper', [(22.2, 2.1, 2.1), (25, 1.4, 1.4),
+                             (37, .06, .06)], 8, 0, t)
+        self.roof('gilt', [(36.8, .04, .04), (39.2, .03, .03)], 4, 0, t)
+        self.box('gilt', 0, 38.7, t, .7, .07, .07)
+        self.parts['gilt'].append(blob(V((0, 37.4, t)), (.24,)*3, 8, 4))
+        for x in (-2.3, 2.3):
+            self.box('iron', x, 4.5, -4.95, .13, 9, .14)
+
+    def arch(self, paint, x, y, z, w, h):
+        """A pointed head on a pane: a triangle `h` tall over width `w`."""
+        c = Cage()
+        c.verts = [self.point(x - w/2, y, z), self.point(x + w/2, y, z),
+                   self.point(x, y + h, z)]
+        c.faces = [[0, 1, 2]]
+        self.parts[paint].append(c)
+
     def house(self, name, floors, wall, roof, trim, title):
+        if name == 'church':
+            return self.church(wall, roof)
         h = 4 + 3*floors
         self.box('stone', 0, -1.52, 0, 12.08, 3.94, 10.08)
         self.box('granite', 0, 2.15, 0, 12, 3.8, 10)
@@ -309,6 +429,101 @@ class Block:
                              .24, h+rise-4, .52)
             if not self.far:
                 self.title('BIO', h+1.56, 5.56, 1.5)
+        elif name == 'mansard':
+            # A steep slated mansard with arched dormers in its lower slope.
+            self.roof(roof, [(h+.3, 6.3, 5.3), (h+3.3, 5.55, 4.55),
+                             (h+3.6, 4.1, 3.1), (h+4.3, 3.2, 2.2)])
+            self.box('iron', 0, h+3.42, 0, 11.25, .1, 9.25)
+            for x in (-3.9, -1.3, 1.3, 3.9):
+                self.box('ivory', x, h+1.75, 4.65, 1.25, 2.1, 1.1)
+                self.pane('navy', x, h+1.6, 5.21, .82, 1.3)
+                self.roof('ivory', [(h+2.25, .62, .6), (h+2.8, .2, .6)],
+                          4, x, 4.65)
+            for x in (-3.3, 3.3):
+                self.box('brick', x, h+4.6, 0, .9, 1.6, .9)
+                self.box('iron', x, h+5.4, 0, 1.1, .16, 1.1)
+        elif name == 'jugend':
+            # An onion-domed corner turret and a two-storey oriel.
+            self.roof(roof, [(h+.3, 6.32, 5.32), (h+3.4, 4.6, 3.6),
+                             (h+5.2, 1.2, .2)])
+            tx, tz = -4.75, 3.75
+            self.roof(wall, [(h-9, 1.75, 1.75), (h+2.2, 1.75, 1.75)], 8,
+                      tx, tz)
+            self.roof('ivory', [(h+2.1, 1.95, 1.95), (h+2.5, 1.95, 1.95)], 8,
+                      tx, tz)
+            self.roof('copper~', [(h+2.45, 1.8, 1.8), (h+3.4, 2.15, 2.15),
+                                 (h+4.4, 1.55, 1.55), (h+5.4, .5, .5),
+                                 (h+6.5, .1, .1)], 8, tx, tz)
+            self.roof('gilt', [(h+6.3, .07, .07), (h+8, .03, .03)], 4,
+                      tx, tz)
+            self.parts['gilt'].append(blob(V((tx, h+7.2, tz)), (.2,)*3, 8, 4))
+            for k in range(8):
+                a = k*math.pi/4 + math.pi/8
+                for y in range(3):
+                    self.parts['glass'].append(self._facet(
+                        tx, tz, a, 1.78, h-6.2+3*y, .78, 1.7))
+            self.box(wall, 1.17, 8.5, 5.6, 4.2, 6.2, 1.2)
+            self.box('ivory', 1.17, 11.75, 5.7, 4.6, .4, 1.4)
+            self.box('ivory', 1.17, 5.3, 5.65, 4.4, .3, 1.3)
+            for y in (7.05, 10.05):
+                for x in (-.5, 1.17, 2.84):
+                    self.pane('shadow', x, y, 6.22, 1.36, 2.04)
+                    self.pane('sky', x, y, 6.24, 1.18, 1.86)
+            self.box('brick', 3, h+3.2, -.8, 1, 3.6, 1.21)
+        elif name == 'warehouse':
+            # A street gable with loading doors and a hoist beam.
+            self.gable(wall, roof, h+.2, 12.1, 10.1, 6.2)
+            for x in (-1.6, 1.6):
+                self.pane('navy', x, h+1.9, 5.08, .95, 1.45)
+                self.pane('ivory', x, h+1.9, 5.07, 1.1, 1.6)
+            self.parts['ivory'].append(loft(
+                [(V((0, h+3.9, 5.0)), .62, .62), (V((0, h+3.9, 5.1)), .62, .62)],
+                RIGHT, sides=12))
+            self.parts['amber'].append(loft(
+                [(V((0, h+3.9, 5.08)), .46, .46),
+                 (V((0, h+3.9, 5.14)), .46, .46)], RIGHT, sides=12))
+            self.box('oak', 0, h+5.4, 5.6, .32, .32, 2.2)
+            self.box('iron', 0, h+4.6, 6.5, .04, 1.5, .04)
+            self.box('iron', 0, h+3.85, 6.5, .25, .12, .25)
+            for row in range(1, floors+1):
+                y = 2.54 + 3*row
+                self.pane('oak', 0, y, 5.2, 1.5, 2.3)
+                self.pane('iron', 0, y, 5.21, .06, 2.3)
+            for k in range(1, 6):
+                self.box('ivory', 0, h+.1+k*1.05, 5.15, 12.4 - k*2.04, .12,
+                         .2)
+        elif name == 'grand':
+            # Copper mansard, twin corner domes and a pediment.
+            self.roof(roof, [(h+.3, 6.3, 5.3), (h+3.2, 5.4, 4.4),
+                             (h+3.6, 3.6, 2.6)])
+            self.box('iron', 0, h+3.5, 0, 10.8, .1, 8.8)
+            self.gable(wall, roof, h+.4, 5.2, 1.2, 2.7, z=4.6, eave=.25)
+            self.parts['amber'].append(loft(
+                [(V((0, h+1.45, 5.25)), .55, .55),
+                 (V((0, h+1.45, 5.31)), .55, .55)], RIGHT, sides=12))
+            for tx in (-4.6, 4.6):
+                tz = 3.7
+                self.roof('ivory', [(h-.4, 1.5, 1.5), (h+2.6, 1.5, 1.5)], 8,
+                          tx, tz)
+                for k in range(8):
+                    a = k*math.pi/4 + math.pi/8
+                    self.parts['sky'].append(self._facet(
+                        tx, tz, a, 1.52, h+1.1, .6, 1.4))
+                self.roof('copper~', [(h+2.5, 1.7, 1.7), (h+3.4, 1.62, 1.62),
+                                     (h+4.4, 1.05, 1.05), (h+4.9, .28, .28),
+                                     (h+5.6, .25, .25), (h+5.9, .05, .05)],
+                          8, tx, tz)
+                self.roof('iron', [(h+5.8, .05, .05), (h+9.5, .035, .035)],
+                          4, tx, tz)
+                self.box('navy', tx + .45, h+8.9, tz, .85, .55, .02)
+                self.box('gilt', tx + .45, h+8.9, tz, .85, .1, .03)
+                self.box('gilt', tx + .25, h+8.9, tz, .1, .55, .03)
+            for x in (-2, 2):
+                self.box('brick', x, h+4.4, -1.5, .9, 1.8, .9)
+            if not self.far:
+                for k in range(-5, 6):
+                    self.box('iron', k*.8, h+.65, 5.32, .05, .5, .05)
+                self.box('iron', 0, h+.9, 5.32, 9, .05, .05)
         elif name == 'guild':
             self.roof(roof, [(h+.3, 6.3, 5), (h+6, .18, 5)])
             for i in range(6):
@@ -355,22 +570,152 @@ class Block:
             for z in (-1, 1):
                 self.box('iron', x*.18, 3.8, z*.18, .045, .68, .045)
 
-    def tree(self, autumn):
-        self.roof('bark', [(-.7, .24, .24), (.6, .17, .17),
-                           (2.7, .14, .14), (5, .06, .06)], 7)
+    def tree(self, autumn, far=False):
+        """A street linden or maple: a flared trunk forking into limbs,
+        each carrying a lumpy smooth-shaded crown cluster."""
         self.roof('iron', [(-.38, .48, .48), (.12, .48, .48)], 10)
-        colours = ('russet', 'gold') if autumn else ('leaf', 'lime')
-        for i in range(7):
-            a = 2.4*i
-            reach = V((math.cos(a), 0, math.sin(a)))
-            top = UP*(4.28+.38*i) + reach*(1.07-.09*i)
-            if i < 4:
-                self.parts['bark'].append(loft([
-                    (UP*(2.2+i*.29), .09, .09), (top, .05, .05)],
-                    RIGHT, sides=5))
-            self.parts[colours[i >= 4]].append(blob(
-                top, (1.25, 1.52, 1.21), 7, 4,
-                lambda u, p: p*(1+.14*math.sin(9*u.x+5*u.z))))
+        self.roof('bark~', [(-.7, .26, .26), (.15, .2, .2), (.5, .16, .16),
+                            (2.4, .14, .14), (3.4, .1, .1)], 7)
+        colours = (('ember', 'russet', 'flame', 'gold') if autumn else
+                   ('canopy', 'leaf', 'crown', 'lime'))
+        clusters = [(0, 6.1, 0, 1.55), (1.25, 4.9, .35, 1.3),
+                    (-1.1, 5.05, .7, 1.25), (.3, 4.75, -1.25, 1.3),
+                    (-.55, 4.5, -.85, 1.1), (.9, 5.9, -.6, 1.15),
+                    (-.8, 6.25, .55, 1.05), (.5, 7.2, .25, 1.0),
+                    (-.25, 3.9, 1.15, .95)]
+        if far:
+            clusters = [(0, 5.7, 0, 2.05), (.95, 4.8, .3, 1.5),
+                        (-.85, 4.9, -.5, 1.5)]
+        for i, (x, y, z, r) in enumerate(clusters):
+            top = V((x, y, z))
+            if i and not far:
+                fork = UP*(2.3 + .25*(i % 3))
+                self.parts['bark~'].append(loft(
+                    [(fork, .1, .1), (fork.lerp(top, .55), .07, .07),
+                     (top.lerp(fork, .3), .04, .04)], RIGHT, sides=5))
+            k = 3.1 + i
+            self.parts[colours[(i*3) % 4] + '~'].append(blob(
+                top, (r, r*.86, r), 9 if far else 10, 5 if far else 6,
+                lambda u, p, k=k: p*(1 + .13*math.sin(k*u.x + 5*u.z) +
+                                     .09*math.sin(7*u.y + k*u.z))))
+
+    def cafe(self):
+        """Two tables and four chairs under a striped parasol."""
+        for tx in (-.75, .75):
+            self.roof('iron', [(0, .22, .22), (.04, .22, .22),
+                               (.05, .03, .03), (.72, .03, .03)], 8, tx)
+            self.roof('ivory', [(.72, .33, .33), (.76, .33, .33)], 12, tx)
+            self.parts['amber'].append(blob(V((tx, .83, 0)), (.05, .07, .05),
+                                            6, 3))
+            for cz in (-.48, .48):
+                for dx in (-.18, .18):
+                    for dz in (-.18, .18):
+                        self.box('iron', tx+dx, .22, cz+dz, .03, .45, .03)
+                self.box('cane', tx, .46, cz, .42, .05, .42)
+                bz = cz + (.2 if cz > 0 else -.2)
+                self.box('cane', tx, .7, bz, .42, .45, .04)
+        self.roof('oak', [(0, .05, .05), (2.6, .03, .03)], 6)
+        for i in range(8):
+            a0, a1 = i*math.pi/4, (i+1)*math.pi/4
+            c = Cage()
+            c.verts = [V((0, 2.7, 0)),
+                       V((1.6*math.cos(a0), 2.15, 1.6*math.sin(a0))),
+                       V((1.6*math.cos(a1), 2.15, 1.6*math.sin(a1)))]
+            c.faces = [[0, 2, 1]]
+            self.parts['wine' if i % 2 else 'ivory'].append(c)
+            self.parts['wine' if i % 2 else 'ivory'].append(
+                self._flip(c))
+
+    def _flip(self, c):
+        d = Cage()
+        d.verts = [v.copy() for v in c.verts]
+        d.faces = [list(reversed(f)) for f in c.faces]
+        return d
+
+    def planter(self):
+        self.box('granite', 0, .25, 0, 1.6, .55, .7)
+        self.box('stone', 0, .53, 0, 1.7, .08, .8)
+        self.box('bark', 0, .55, 0, 1.4, .06, .5)
+        for i in range(9):
+            x = (i - 4)*.15
+            self.parts['canopy~'].append(blob(
+                V((x, .7 + .05*(i % 3), .03*(i % 2))), (.14, .16, .2), 6, 3))
+            self.parts[('petal', 'gold', 'light')[i % 3] + '~'].append(
+                blob(V((x + .05, .84 + .04*(i % 2), -.05)), (.07,)*3, 5, 3))
+
+    def kiosk(self):
+        """A round advertising pillar, a Litfaßsäule in Swedish colours."""
+        self.roof('pine', [(-.3, .62, .62), (.3, .62, .62)], 12)
+        self.roof('cream', [(.3, .55, .55), (2.4, .55, .55)], 12)
+        for k, c in enumerate(('rose', 'sea', 'gold', 'navy', 'wine',
+                               'sage')):
+            a = k*math.pi/3
+            self.parts[c].append(self._facet(0, 0, a, .565, 1.4, .5, 1.5))
+        self.roof('pine', [(2.4, .64, .64), (2.55, .64, .64),
+                           (2.9, .3, .3), (3.1, .05, .05)], 12)
+
+    def person(self, coat, legs, hair, seated=False, skirt=False,
+               hat=None, bag=None):
+        """A figure 1.7 m tall, standing at ease or seated on a chair
+        seat 0.46 m up, facing +Z."""
+        hip = .5 if seated else .92
+        if seated:
+            for x in (-.1, .1):
+                self.parts[legs + '~'].append(tube(
+                    [V((x, hip, -.05)), V((x*1.2, hip + .02, .4)),
+                     V((x*1.2, .08, .45))], .075, RIGHT, 6))
+                self.box('shadow', x*1.2, .05, .52, .11, .08, .24)
+        else:
+            for x in (-.1, .1):
+                self.parts[legs + '~'].append(tube(
+                    [V((x, hip, 0)), V((x*1.1, .48, .02)),
+                     V((x*1.2, .08, 0))], .075, RIGHT, 6))
+                self.box('shadow', x*1.2, .05, .06, .11, .08, .26)
+        base = hip - .05
+        if skirt:
+            self.parts[coat + '~'].append(loft(
+                [(V((0, .45 if not seated else base, 0)), .3, .22),
+                 (V((0, base + .15, 0)), .2, .14)], RIGHT, 10))
+        torso = [(V((0, base, 0)), .19, .13), (V((0, base + .28, 0)), .18, .12),
+                 (V((0, base + .52, 0)), .22, .13),
+                 (V((0, base + .62, 0)), .13, .09)]
+        if not seated and not skirt:
+            torso.insert(0, (V((0, base - .25, 0)), .21, .14))
+        self.parts[coat + '~'].append(loft(torso, RIGHT, 10))
+        neck = base + .62
+        self.parts['skin~'].append(blob(V((0, neck + .16, .01)),
+                                        (.095, .12, .105), 10, 6))
+        self.parts[hair + '~'].append(blob(V((0, neck + .21, -.02)),
+                                           (.1, .085, .1), 10, 5))
+        if hat:
+            self.roof(hat + '~', [(neck + .26, .17, .17), (neck + .28, .17, .17),
+                                  (neck + .29, .1, .1), (neck + .38, .09, .09)],
+                      10)
+        for x in (-1, 1):
+            hand = (V((x*.25, hip + .22, .36)) if seated else
+                    V((x*.27, hip - .05, .03)))
+            self.parts[coat + '~'].append(tube(
+                [V((x*.2, neck - .05, 0)), V((x*.25, neck - .3, 0)),
+                 hand], .055, UP, 6))
+            self.parts['skin~'].append(blob(hand, (.04, .05, .04), 6, 3))
+        if bag:
+            self.box(bag, .32, hip - .05, 0, .08, .32, .36)
+
+    def bicycle(self):
+        """A city bicycle in its stand, upright, along +X."""
+        for x in (-.55, .55):
+            self.parts['iron'].append(torus(V((x, .34, 0)), FORWARD, UP,
+                                            .32, (.025, .02), 20, 4))
+        frame = [V((-.55, .34, 0)), V((-.1, .34, 0)), V((-.18, .86, 0)),
+                 V((.38, .82, 0)), V((.55, .34, 0))]
+        for a, b in ((0, 1), (1, 2), (2, 0), (1, 3), (2, 3), (3, 4)):
+            self.parts['pine'].append(tube([frame[a], frame[b]], .02,
+                                           FORWARD, 5))
+        self.parts['iron'].append(tube([V((.38, .82, 0)), V((.36, 1.0, 0))],
+                                       .015, FORWARD, 4))
+        self.box('iron', .33, 1.0, 0, .05, .03, .52)
+        self.box('shadow', -.2, .92, 0, .25, .05, .12)
+        self.box('cane', .62, .85, 0, .3, .2, .3)
 
     def bench(self):
         for x in (-.73, .73):
@@ -400,9 +745,11 @@ class Block:
                 (UP*.61+r*1.32, .025, .025)], UP.cross(r), sides=4))
 
     def finish(self):
+        # A key ending in ~ is shaded smooth: domes, crowns and figures.
         for name, pieces in self.parts.items():
-            part(self.target, name, merge(*pieces), self.paints[name],
-                 levels=0, smooth=False)
+            part(self.target, name, merge(*pieces),
+                 self.paints[name.rstrip('~')], levels=0,
+                 smooth=name.endswith('~'))
 
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -417,11 +764,25 @@ for i, spec in enumerate(HOUSES):
                       paints, bool(tier))
         block.house(*spec)
         block.finish()
-for i, name in enumerate(('lamp', 'linden', 'maple', 'bench', 'fountain')):
+# Coat, legs, hair, then seated, skirt, hat and bag.
+FOLK = {
+    'folk_coat': ('navy', 'denim', 'hair', False, False, 'umber', None),
+    'folk_dress': ('rose', 'shadow', 'flax', False, True, None, 'oak'),
+    'folk_jacket': ('pine', 'umber', 'shadow', False, False, None, None),
+    'folk_mac': ('wine', 'iron', 'hair', False, False, 'iron', 'shadow'),
+    'folk_seated': ('ochre', 'navy', 'shadow', True, False, None, None),
+    'folk_reader': ('sea', 'shadow', 'russet', True, True, 'cream', None),
+}
+ITEMS = ['lamp', 'linden', 'maple', 'linden_far', 'maple_far', 'bench',
+         'fountain', 'cafe', 'planter', 'kiosk', 'bicycle', *FOLK]
+for i, name in enumerate(ITEMS):
     item = Block(assembly(name, collection, V((i*6, 0, 12)), mesh=name),
                  paints, False)
-    if name in ('linden', 'maple'):
-        item.tree(name == 'maple')
+    if name.startswith(('linden', 'maple')):
+        item.tree(name.startswith('maple'), name.endswith('_far'))
+    elif name in FOLK:
+        coat, legs, hair, seated, skirt, hat, bag = FOLK[name]
+        item.person(coat, legs, hair, seated, skirt, hat, bag)
     else:
         getattr(item, name)()
     item.finish()
