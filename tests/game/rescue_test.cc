@@ -566,9 +566,11 @@ namespace {
 }
 
 MOPPE_TEST (air_mail_drops_and_recovers_its_cargo_above_the_water) {
-  WayBackFixture fix (
-    [] (float, float) { return 12.0f * u::m; },
-    400.0f * u::m, 40, 50.0f * u::m, 100.0f * u::m);
+  WayBackFixture fix ([] (float, float) { return 12.0f * u::m; },
+                      400.0f * u::m,
+                      40,
+                      50.0f * u::m,
+                      100.0f * u::m);
   const position_t player = position (Vec3 (200, 50, 200));
   const auto plan = [&] (unsigned seed) {
     return game::AirMail::plan_flight (fix.ground (), player, seed);

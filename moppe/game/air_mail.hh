@@ -34,8 +34,10 @@ namespace moppe::game {
                                 const position_t& player,
                                 unsigned seed);
     int shot_index () const {
-      return time < 3.0f * u::s ? 0 : time < 5.6f * u::s ? 1
-                                     : time < 8.5f * u::s ? 2 : 3;
+      return time < 3.0f * u::s   ? 0
+             : time < 5.6f * u::s ? 1
+             : time < 8.5f * u::s ? 2
+                                  : 3;
     }
     Shot shot () const;
     void draw (const FleetScene& scene) const;

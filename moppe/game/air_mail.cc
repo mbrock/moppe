@@ -20,10 +20,11 @@ namespace moppe::game {
     auto floor = ground.still_water (center);
     for (int x = -100; x <= 100; x += 10)
       for (int z = -100; z <= 100; z += 10) {
-        const auto at = center + plan_displacement (
-          Vec2 (static_cast<float> (x), static_cast<float> (z)));
-        floor = std::max ({ floor, ground.elevation (at),
-                            ground.still_water (at) });
+        const auto at =
+          center + plan_displacement (
+                     Vec2 (static_cast<float> (x), static_cast<float> (z)));
+        floor =
+          std::max ({ floor, ground.elevation (at), ground.still_water (at) });
       }
     // Take the high bits so neighbouring capture seeds vary the cargo.
     const auto pick = (3ULL * rng ()) / (1ULL + rng.max ());
@@ -34,8 +35,8 @@ namespace moppe::game {
 
   AirMail::Shot AirMail::shot () const {
     const auto ramp = [&] (seconds_t start, seconds_t span) {
-      return std::clamp (seconds_value (time - start) / seconds_value (span),
-                         0.0f, 1.0f);
+      return std::clamp (
+        seconds_value (time - start) / seconds_value (span), 0.0f, 1.0f);
     };
     const auto ease = [&] (seconds_t start, seconds_t span) {
       const auto t = ramp (start, span);
@@ -43,11 +44,11 @@ namespace moppe::game {
     };
 
     // Free fall for 2.5 seconds, then brake to a stop in one second.
-    const auto fall =
-      std::clamp (time - 4.0f * u::s, 0.0f * u::s, 2.5f * u::s);
+    const auto fall = std::clamp (time - 4.0f * u::s, 0.0f * u::s, 2.5f * u::s);
     const auto brake =
       std::clamp (time - 6.5f * u::s, 0.0f * u::s, 1.0f * u::s);
-    const meters_t drop = standard_gravity *
+    const meters_t drop =
+      standard_gravity *
       (0.5f * fall * fall + fall * brake - 1.25f * brake * brake);
     const auto launch = std::max (time - 9.0f * u::s, 0.0f * u::s);
     const meters_t climb = 1.5f * standard_gravity * launch * launch;
@@ -56,9 +57,9 @@ namespace moppe::game {
     const direction_t right = unit_direction (Vec3 (f[2], 0, -f[0]));
     const direction_t up = unit_direction (Vec3 (0, 1, 0));
     const auto at = [&] (meters_t ahead, meters_t side, meters_t lift) {
-      return origin + quantity_cast<isq::position_vector> (
-                        along (course, ahead) + along (right, side) +
-                        along (up, lift));
+      return origin +
+             quantity_cast<isq::position_vector> (
+               along (course, ahead) + along (right, side) + along (up, lift));
     };
 
     // The pilot notices late, dives after the tumbling load and catches
@@ -78,16 +79,16 @@ namespace moppe::game {
       at (run, 0.0f * u::m, y + pivot) -
       quantity_cast<isq::position_vector> (along (load.up, pivot));
     load.wheel_spin = seconds_value (time) * 4.0f * u::rad;
-    const auto lag = ease (4.0f * u::s, 1.65f * u::s) -
-                     ease (5.65f * u::s, 0.95f * u::s);
+    const auto lag =
+      ease (4.0f * u::s, 1.65f * u::s) - ease (5.65f * u::s, 0.95f * u::s);
     HelicopterPose saucer;
     saucer.forward = course;
     saucer.position = at (run, 0.0f * u::m, y + (8.5f + 12.0f * lag) * u::m);
     UfoEquip lights;
     lights.rim_angle = seconds_value (time) * 3.5f * u::rad;
-    lights.beam_power =
-      (1.0f - ease (3.85f * u::s, 0.15f * u::s) +
-       ease (6.25f * u::s, 0.25f * u::s)) * proportion[one];
+    lights.beam_power = (1.0f - ease (3.85f * u::s, 0.15f * u::s) +
+                         ease (6.25f * u::s, 0.25f * u::s)) *
+                        proportion[one];
 
     // Keep the camera on the same side of the flight line across cuts.
     const int index = shot_index ();
@@ -99,8 +100,8 @@ namespace moppe::game {
     if (index == 3) {
       eye = at (24.0f * u::m, 18.0f * u::m, -50.0f * u::m);
       const auto follow = std::min (climb, 24.0f * u::m);
-      target = at (run - climb + follow, 0.0f * u::m,
-                   follow - drop + 4.0f * u::m);
+      target =
+        at (run - climb + follow, 0.0f * u::m, follow - drop + 4.0f * u::m);
       lens = 54.0f * u::deg;
     } else if (index == 2) {
       eye = at (run - 11.0f * u::m, 29.0f * u::m, y + 13.0f * u::m);
@@ -111,16 +112,17 @@ namespace moppe::game {
       target = at (run, 0.0f * u::m, y + 1.5f * u::m);
       lens = 43.0f * u::deg;
     }
-    const auto look = direction_of (quantity_cast<isq::displacement> (
-      target - eye));
-    return {
-             { .position = eye,
+    const auto look =
+      direction_of (quantity_cast<isq::displacement> (target - eye));
+    return { { .position = eye,
                .forward = look,
                .view = Mat4::look_at (position_value (eye),
                                       position_value (target),
                                       direction_value (up)),
                .field_of_view = lens },
-             saucer, load, lights };
+             saucer,
+             load,
+             lights };
   }
 
   void AirMail::draw (const FleetScene& scene) const {
