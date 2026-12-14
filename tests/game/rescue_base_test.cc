@@ -70,8 +70,8 @@ namespace {
     GeneratedWorld generated;
     mov::TrunkField trunks;
 
-    RescueBaseFixture ()
-        : params (make_params ()), generated (make_world (params)) {
+    explicit RescueBaseFixture (bool lake = false)
+        : params (make_params ()), generated (make_world (params, lake)) {
       const plan_extent_t period =
         plan_extent (generated.surface ().domain ().period_x (),
                      generated.surface ().domain ().period_z ());
@@ -96,7 +96,7 @@ namespace {
       return p;
     }
 
-    static GeneratedWorld make_world (const WorldParams& p) {
+    static GeneratedWorld make_world (const WorldParams& p, bool lake) {
       const terrain::WorldRecipe recipe =
         terrain::make_world_recipe (p.map_size,
                                     p.resolution,
@@ -112,6 +112,13 @@ namespace {
       terrain::WaterSheets water (domain);
       std::ranges::fill (spatial::get<terrain::surface_elevation> (water),
                          terrain::surface_elevation_point (50.0f * u::m));
+      if (lake) {
+        auto& level = spatial::get<terrain::surface_elevation> (water);
+        for (int z = 14; z <= 18; ++z)
+          for (int x = 14; x <= 18; ++x)
+            level[z * p.resolution + x] =
+              terrain::surface_elevation_point (82.f * u::m);
+      }
       map::SurfaceReadings readings (domain);
       terrain::TrailNetwork trails { .domain = domain,
                                      .use = terrain::TrailUseMap (domain) };
@@ -134,14 +141,14 @@ namespace {
   };
 }
 
-MOPPE_TEST (elevated_rail_keeps_twenty_metres_and_stairs_reach_grade) {
+MOPPE_TEST (rail_follows_level_ground_and_stairs_reach_grade) {
   RescueBaseFixture fx;
   const auto ground = fx.ground ();
   const auto line = plan_rail_route (ground, PlacesPlan {}, BusLine {});
   MOPPE_CHECK (line.stops ().size () == 4);
   // This fixture is level at 80 m, including the join across the seam.
   for (meters_t s {}; s <= line.length (); s += 1.f * u::m)
-    MOPPE_CHECK_NEAR (meters_value (y_of (line.point (s))), 100.f, .001f);
+    MOPPE_CHECK_NEAR (meters_value (y_of (line.point (s))), 81.f, .001f);
   test::RecordingRenderer renderer;
   Railway railway;
   railway.rebuild (renderer, ground, line, LiftBridge {});
@@ -156,6 +163,28 @@ MOPPE_TEST (elevated_rail_keeps_twenty_metres_and_stairs_reach_grade) {
                                               ground.period ())) < 14.f * u::m;
       }));
   }
+}
+
+MOPPE_TEST (rail_rises_for_a_water_crossing_and_returns_to_grade) {
+  RescueBaseFixture fx (true);
+  const auto ground = fx.ground ();
+  const auto line = plan_rail_route (ground, PlacesPlan {}, BusLine {});
+  MOPPE_CHECK (!line.empty ());
+  bool crossed = false, low = false;
+  auto previous = y_of (line.point (0.f * u::m));
+  for (meters_t s {}; s <= line.length (); s += 1.f * u::m) {
+    const auto p = line.point (s);
+    const auto y = y_of (p);
+    MOPPE_CHECK (abs (y - previous) <= .041f * u::m);
+    MOPPE_CHECK (y <= 92.f * u::m);
+    previous = y;
+    if (ground.water_depth (moppe::plan (p)) > 1.f * u::m) {
+      MOPPE_CHECK (y >= 90.f * u::m);
+      crossed = true;
+    }
+    low |= y < 82.f * u::m;
+  }
+  MOPPE_CHECK (crossed && low);
 }
 
 MOPPE_TEST (

@@ -10,7 +10,8 @@
 namespace moppe::game {
   namespace rail_route {
     using terrain::SurfaceElevation;
-    constexpr meters_t clearance = 20.f * u::m;
+    constexpr meters_t track_bed = 1.f * u::m;
+    constexpr meters_t target_max = 12.f * u::m;
     constexpr meters_t infinity = 1e20f * u::m;
 
     // Price the survey in equivalent metres of track. One column is
@@ -19,6 +20,7 @@ namespace moppe::game {
     struct Cell {
       SurfaceElevation level {};
       meters_t access = 350.0f * u::m;
+      meters_t detour_penalty {};
       bool wet = false;
     };
 
@@ -157,10 +159,13 @@ namespace moppe::game {
               const meters_t run = length (plan_displacement (step, d * pitch));
               const meters_t rise =
                 quantity_cast<isq::height> (abs (c.level - a.level));
+              // Leave grade in reserve for ridges between survey points.
+              // Nearness to a bus stop cannot justify a mountain crossing.
               const meters_t price =
-                run + 5 * rise +
-                35 * std::max (0.0f * u::m, rise - 0.035f * run) +
-                0.12f * c.access + (c.wet ? 2.5f * run : 0.0f * u::m);
+                run + 10 * rise + c.detour_penalty +
+                250 * std::max (0.0f * u::m, rise - 0.025f * run) +
+                0.12f * std::min (c.access, 500.f * u::m) +
+                (c.wet ? 2.5f * run : 0.0f * u::m);
               for (int h = std::max (-2, d - 1); h <= std::min (2, d + 1);
                    ++h) {
                 const auto trial = prev[key (j - d, h)] + price +
@@ -188,13 +193,13 @@ namespace moppe::game {
       // Periodic uniform cubic B-spline. Only the transverse coordinate
       // needs smoothing; equal advances let us bound the vertical grade
       // conservatively even around a curve.
-      terrain::Road alignment (const WorldGround& ground) const {
+      terrain::Road alignment (const WorldGround& ground, meters_t& peak) {
         terrain::Road line;
         line.loop = true;
         const int pieces = std::ceil (meters_value (step) / 2.0f);
         const meters_t dx = step / pieces;
         const int count = n * pieces;
-        std::vector<SurfaceElevation> floor (count);
+        std::vector<SurfaceElevation> floor (count), surface (count);
         const auto& roads = ground.generated.road_surface ();
         for (int k = 0; k < count; ++k) {
           const int i = k / pieces;
@@ -207,18 +212,23 @@ namespace moppe::game {
                          6;
           const auto p = point (start * step + k * dx, y * pitch);
           line.points.push_back (p);
-          auto h = ground.elevation (p) + clearance;
+          auto h = ground.elevation (p) + track_bed;
           for (int side : { -1, 0, 1 }) {
             const auto q = p + (point (0.0f * u::m, side * 3.0f * u::m) -
                                 plan_position_t {});
-            const auto surface =
-              std::max (ground.elevation (q), ground.still_water (q));
-            h = std::max (h, surface + clearance);
+            const auto land = ground.elevation (q);
+            const auto water = ground.still_water (q);
+            if (side == 0)
+              surface[k] = std::max (land, water);
+            h = std::max (h, land + track_bed);
+            // The movable span needs at least 8 m above the ferry.
+            if (water >= land)
+              h = std::max (h, water + 8.5f * u::m);
             const auto road = roads.nearest (q);
             if (road.found && road.kind == terrain::Road::Kind::Road &&
                 abs (road.across) <
                   road.half_width + road.shoulder + 2.0f * u::m)
-              h = std::max (h, road.centre + clearance);
+              h = std::max (h, road.centre + 7.5f * u::m);
           }
           floor[k] = h;
         }
@@ -238,6 +248,17 @@ namespace moppe::game {
           // Ease dips without cutting into the clearance at a crest.
           line.heights.push_back (
             std::max (floor[i], floor[i] + delta / (2 * radius + 1)));
+          const meters_t gap =
+            quantity_cast<isq::height> (line.heights.back () - surface[i]);
+          peak = std::max (peak, gap);
+          if (gap > target_max) {
+            // Discourage both survey points bounding this high span.
+            const int j = i / pieces;
+            for (int k : { j, (j + 1) % n }) {
+              auto& penalty = cell (start + k, route[k]).detour_penalty;
+              penalty = std::max (penalty, 250 * (gap - target_max));
+            }
+          }
         }
         return line;
       }
@@ -251,8 +272,8 @@ namespace moppe::game {
 
     BusLine stations (Survey& survey,
                       const WorldGround& ground,
-                      const PlacesPlan& places) {
-      auto line = survey.alignment (ground);
+                      const PlacesPlan& places,
+                      terrain::Road line) {
       const int count = line.points.size ();
       const auto period = ground.period ();
       const auto lap =
@@ -280,7 +301,7 @@ namespace moppe::game {
         const auto [x, y] = survey.index (sign);
         const auto access = survey.cell (x, y).access;
         const meters_t climb = quantity_cast<isq::height> (line.heights[i] - h);
-        const meters_t rural = 20 * abs (climb - clearance) + 0.1f * access;
+        const meters_t rural = 20 * abs (climb - track_bed) + 0.1f * access;
         // A town needs whole blocks of dry, buildable land, not just
         // enough for a flight of stairs on the lip of a ravine.
         meters_t city = rural + 0.5f * access + 2 * (160.0f * u::m - room);
@@ -379,9 +400,29 @@ namespace moppe::game {
     north.solve ();
     if (east.cost > north.cost)
       std::swap (east, north);
-    auto line = rail_route::stations (east, ground, places);
-    if (line.empty ())
-      return rail_route::stations (north, ground, places);
-    return line;
+    // Try the cheaper direction first. If a valley needs a tall span,
+    // try a detour and the other direction before accepting it. Never
+    // cut through a hillside or break the grade limit to meet the target.
+    BusLine best;
+    meters_t lowest_peak = rail_route::infinity;
+    for (auto* survey : { &east, &north }) {
+      for (int attempt = 0; attempt < 2; ++attempt) {
+        if (attempt)
+          survey->solve ();
+        meters_t peak {};
+        auto track = survey->alignment (ground, peak);
+        if (peak >= lowest_peak)
+          continue;
+        auto line =
+          rail_route::stations (*survey, ground, places, std::move (track));
+        if (line.empty ())
+          continue;
+        if (peak <= rail_route::target_max)
+          return line;
+        lowest_peak = peak;
+        best = std::move (line);
+      }
+    }
+    return best;
   }
 }
