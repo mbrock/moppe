@@ -358,8 +358,9 @@ build, test, and change the code; read this when working on a feature.
   at its wheel wherever it stands (`take_over` in game_session.cc), and
   `Esc` or `` ` `` closes it (`Hud::draw_cheat_menu`). A
   `MOPPE_CONTROL_FILE` works it too: `` tap ` ``, `tap S`, `tap Space`.
-- The desktop world is 10 km by 10 km with 4096 samples per side,
-  giving 2.44 m spacing. `--world-size <KM>` accepts 2.5 to 10 and
+- `make run` builds and launches the desktop game fullscreen. The default
+  world is 80 km by 80 km with 4096 samples per side, giving 19.53 m
+  spacing. `--world-size <KM>` accepts 2.5 to 160 and
   `--terrain-resolution` sets the sample count independently. Geology keeps
   its physical wavelengths as the world widens. On macOS local generation
   uses Metal. The CPU baker supplies shared landscapes.

@@ -1,5 +1,5 @@
 
-.PHONY: all lavoir moppe archive atelier etalon etalon-test etalon-watch \
+.PHONY: all lavoir moppe run archive atelier etalon etalon-test etalon-watch \
 	callgraph callgraph-analyze callgraph-cache callgraph-diff \
 	check-format \
 	animals complexity figure figure-model format models hooks plan plan-graph phone profile \
@@ -59,10 +59,17 @@ lavoir:
 	@[ -f build/build.ninja ] || cmake -B build -G Ninja
 	cmake --build build --target lavoir
 
-# Configure an optimized gameplay build and build only the macOS game.
+# Configure an optimized gameplay build and build only the desktop game.
 moppe:
 	cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 	cmake --build build --target moppe
+
+run: moppe
+ifeq ($(shell uname -s),Darwin)
+	./build/moppe.app/Contents/MacOS/moppe --fullscreen
+else
+	./build/moppe --fullscreen
+endif
 
 # Build and run the separately requested test program.
 test:

@@ -27,6 +27,10 @@ int main (int argc, char** argv) {
   MOPPE_PROFILE_ZONE ("main");
 
   game::LaunchOptions options;
+#if defined(MOPPE_PHONE_WORLD) || defined(MOPPE_DEFAULT_APPLE_TV_GRAPHICS) ||  \
+  defined(MOPPE_DEFAULT_XBOX_WORLD) || defined(__EMSCRIPTEN__)
+  options.world_size.reset ();
+#endif
 #ifdef MOPPE_PHONE_WORLD
   options.world.resolution = 2048;
 #endif
@@ -59,6 +63,7 @@ int main (int argc, char** argv) {
   // the command line can still ask for another, which is then generated.
   if (const std::optional bundled =
         game::read_world_cache_identity (game::bundled_world_cache ())) {
+    options.world_size.reset ();
     options.world.map_size = bundled->extent;
     options.terrain_resolution = bundled->resolution;
     options.seed = bundled->seed;

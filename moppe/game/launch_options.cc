@@ -174,8 +174,8 @@ namespace moppe::game {
         "",
         1,
         "<KM>",
-        "Make the world this many kilometres across (default 10, range 2.5 to "
-        "160).",
+        "Make the world this many kilometres across (desktop default 80, "
+        "range 2.5 to 160).",
         [] (LaunchOptions& options,
             const char* const* values,
             std::string& error) {

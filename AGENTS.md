@@ -149,7 +149,7 @@
   `tools/record` would take hours. There, as a rule of thumb:
   - Settle what can be settled without pixels: unit tests,
     `world-fingerprint`, logs, and analysis of the fields and state.
-  - Use a baked world (desktop default 4096 samples, 10 km): its land
+  - Use a baked world (4096 samples, 10 km with `--world-size 10`): its land
     comes from `tools/bake-land` or a published `tools/fetch-land` asset and the finished world loads from the
     cache after the first launch. Generate another, or pass
     delete the cache, only when generation is

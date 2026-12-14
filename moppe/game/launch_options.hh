@@ -24,9 +24,9 @@ namespace moppe::game {
     terrain::TerrainGenerationProfile generation_profile =
       terrain::TerrainGenerationProfile::Play;
     std::optional<int> terrain_resolution;
-    // How far the world runs before it comes round again, when not the
-    // usual five kilometres.
-    std::optional<meters_t> world_size;
+    // Desktop extent. Hosts with their own world can keep world.map_size
+    // by clearing this before parsing the command line.
+    std::optional<meters_t> world_size = 80000.0f * u::m;
     WorldCacheConfig world_cache;
     std::string screenshot_path;
     // Keeps a hand-started run behind the active application, the way
