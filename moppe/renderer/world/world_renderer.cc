@@ -2,7 +2,6 @@
 // Moppe's terrain, forest, boulders, grass, and water passes.
 
 #include <moppe/parallel.hh>
-#include <moppe/profile.hh>
 #include <moppe/renderer/world/world_renderer.hh>
 
 #include <array>
@@ -513,10 +512,9 @@ namespace moppe::nhal {
     gpu.begin_pipeline_batch ();
     auto renderer = std::make_unique<world::WorldRenderer> (
       std::move (device), shaders, scale);
-    {
-      profile::SlowZone pipelines ("startup.pipeline_batch");
-      gpu.end_pipeline_batch (parallel_width ());
-    }
+    // WorldShaders lives through device teardown. The world loader can
+    // start while the driver compiles the main scene behind the sky.
+    gpu.end_pipeline_batch (parallel_width (), PipelineCompilation::background);
     return renderer;
   }
 }

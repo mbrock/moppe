@@ -21,8 +21,10 @@
 #include <wrl/client.h>
 
 #include <moppe/nhal/d3d12/d3d12_device.hh>
+#include <moppe/nhal/pipeline_batch.hh>
 #include <moppe/nhal/presentation.hh>
 #include <moppe/nhal/table.hh>
+#include <moppe/profile.hh>
 
 #include <algorithm>
 #include <array>
@@ -203,8 +205,10 @@ namespace moppe::nhal {
       std::uint32_t storage_count = 0;
     };
 
+    using PipelineState = ComPtr<ID3D12PipelineState>;
     struct D3DPipeline {
-      ComPtr<ID3D12PipelineState> state;
+      PipelineState state;
+      PipelineBatch<PipelineState>::Pending pending;
       const RootLayout* layout = nullptr;
       D3D_PRIMITIVE_TOPOLOGY topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
       bool compute = false;
@@ -626,38 +630,16 @@ namespace moppe::nhal {
         m_batching = true;
       }
 
-      void end_pipeline_batch (std::size_t workers) override {
+      void end_pipeline_batch (std::size_t workers,
+                               PipelineCompilation mode) override {
         m_batching = false;
-        // Only the driver calls run concurrently. Root signatures and
-        // handles were allocated on the caller, so the table is stable
-        // and each job writes a distinct pipeline. Cap compiler memory
-        // and steal work as some terrain programs take seconds apiece.
-        auto jobs = std::exchange (m_compiles, {});
-        std::atomic_size_t next = 0;
-        std::vector<std::exception_ptr> errors (jobs.size ());
-        auto compile = [&] {
-          for (;;) {
-            auto i = next.fetch_add (1, std::memory_order_relaxed);
-            if (i >= jobs.size ())
-              return;
-            try {
-              jobs[i]();
-            } catch (...) {
-              errors[i] = std::current_exception ();
-            }
-          }
-        };
-        {
-          std::vector<std::jthread> pool;
-          const auto count =
-            std::min<std::size_t> ({ 4, workers, jobs.size () });
-          for (std::size_t i = 1; i < count; ++i)
-            pool.emplace_back (compile);
-          compile ();
-        }
-        for (const auto& error : errors)
-          if (error)
-            std::rethrow_exception (error);
+        // Bound driver memory. Reserve one slot for the loading screen
+        // to compile an urgent program, respecting MOPPE_THREADS=1.
+        const bool overlap =
+          mode == PipelineCompilation::background && workers > 1;
+        const auto count = std::min<std::size_t> (4, workers);
+        m_compiles.start (overlap ? count - 1 : count,
+                          overlap ? mode : PipelineCompilation::wait);
       }
 
       Pipeline
@@ -787,6 +769,7 @@ namespace moppe::nhal {
       // -- a frame ----------------------------------------------------
 
       bool begin_frame () override {
+        m_compiles.poll ();
         const std::uint64_t next = m_serial + 1;
         const std::uint32_t slot = next % frames_in_flight;
         step ("begin_frame: waiting for the slot's frame");
@@ -889,7 +872,12 @@ namespace moppe::nhal {
       }
 
       void set_pipeline (Pipeline handle) override {
-        const D3DPipeline& pipeline = m_pipelines[handle];
+        D3DPipeline& pipeline = m_pipelines[handle];
+        if (pipeline.pending.valid ()) {
+          MOPPE_PROFILE_ZONE ("startup.pipeline_wait");
+          pipeline.state = pipeline.pending.get ();
+          pipeline.pending = {};
+        }
         m_pipeline_name = pipeline.name;
         m_list->SetPipelineState (pipeline.state.Get ());
         if (m_layout != pipeline.layout ||
@@ -1116,31 +1104,29 @@ namespace moppe::nhal {
       template <typename Desc>
       Pipeline
       make_pipeline (D3DPipeline pipeline, const Desc& pd, const char* label) {
-        auto compile = [this, pd] (D3DPipeline& out, const char* name_tag) {
+        // A job borrows only the immutable shader bytes, root signature
+        // and device. The caller can grow the handle table or destroy a
+        // never-bound pipeline while the worker is in the driver.
+        auto compile = [device = m_device.Get (), pd,
+                        tag = std::string (label ? label : pipeline.name)] {
+          PipelineState state;
           HRESULT hr;
           using Graphics = D3D12_GRAPHICS_PIPELINE_STATE_DESC;
           if constexpr (std::is_same_v<Desc, Graphics>)
-            hr = m_device->CreateGraphicsPipelineState (
-              &pd, IID_PPV_ARGS (&out.state));
+            hr = device->CreateGraphicsPipelineState (
+              &pd, IID_PPV_ARGS (&state));
           else
-            hr = m_device->CreateComputePipelineState (
-              &pd, IID_PPV_ARGS (&out.state));
-          check (hr, out.name);
-          name (out.state.Get (), name_tag);
+            hr = device->CreateComputePipelineState (
+              &pd, IID_PPV_ARGS (&state));
+          check (hr, tag.c_str ());
+          name (state.Get (), tag.c_str ());
+          return state;
         };
-        if (!label)
-          label = pipeline.name;
-        if (!m_batching) {
-          compile (pipeline, label);
-          return m_pipelines.insert<Pipeline> (std::move (pipeline));
-        }
-        const Pipeline handle =
-          m_pipelines.insert<Pipeline> (std::move (pipeline));
-        m_compiles.emplace_back (
-          [this, handle, compile, tag = std::string (label)] {
-            compile (m_pipelines[handle], tag.c_str ());
-          });
-        return handle;
+        if (m_batching)
+          pipeline.pending = m_compiles.add (std::move (compile));
+        else
+          pipeline.state = compile ();
+        return m_pipelines.insert<Pipeline> (std::move (pipeline));
       }
 
       struct FrameTiming {
@@ -1741,9 +1727,10 @@ namespace moppe::nhal {
       Table<D3DTexture> m_textures;
       Table<D3DPipeline> m_pipelines;
       bool m_batching = false;
-      std::vector<std::function<void ()>> m_compiles;
       Retirement<Retired> m_retired;
       std::unordered_map<const Program*, std::unique_ptr<RootLayout>> m_layouts;
+      // Join driver calls before releasing root signatures and m_device.
+      PipelineBatch<PipelineState> m_compiles;
 
       bool m_recording = false;
       std::uint64_t m_serial = 0;

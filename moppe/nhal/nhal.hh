@@ -341,6 +341,8 @@ namespace moppe::nhal {
     bool reset = false;
   };
 
+  enum class PipelineCompilation { wait, background };
+
   class Device {
   public:
     virtual ~Device () = default;
@@ -365,10 +367,15 @@ namespace moppe::nhal {
                                 std::uint32_t row_bytes = 0,
                                 std::uint32_t level = 0) = 0;
     // A batch lets a device compile independent pipelines concurrently.
-    // Stage code must stay alive and the returned handles must remain
-    // unused until end_pipeline_batch, which reports any failures.
+    // Leave handles unused until end_pipeline_batch. By default this
+    // waits for compilation and reports failures. Background compilation
+    // requires the stage code to outlive the device. First use waits only
+    // for the program it needs. Failures surface on bind or on a
+    // subsequent begin_frame, even for programs left unused.
     virtual void begin_pipeline_batch () {}
-    virtual void end_pipeline_batch (std::size_t /*workers*/) {}
+    virtual void end_pipeline_batch (
+      std::size_t /*workers*/,
+      PipelineCompilation = PipelineCompilation::wait) {}
     virtual Pipeline
     create_render_pipeline (const RenderPipelineDesc& desc) = 0;
     virtual Pipeline

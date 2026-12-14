@@ -1207,6 +1207,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/render/dynamic_resolution_test.cc
     tests/render/ground_detail_test.cc
     tests/render/model_glass_test.cc
+    tests/render/pipeline_batch_test.cc
     tests/render/shader_units_test.cc
     tests/render/slug_test.cc
     tests/render/text_test.cc

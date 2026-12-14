@@ -310,11 +310,17 @@ remote-control file at `LocalState/control.txt`, and watches for stalled
 frames.
 
 The Xbox driver compiles the DXIL into pipeline states at startup.
-The renderer batches their creation, with up to four workers sharing
-the graphics and compute jobs. Set `MOPPE_HITCH_MS=10` to log
-`startup.pipeline_batch` inside `startup.renderer`. To compare with
-one worker, set `MOPPE_THREADS=1` and compare the batch time alone,
-since that setting also changes parallelism elsewhere.
+The renderer lets this work overlap world loading. Up to three workers
+take jobs in order. The loading screen can claim any job it needs on the
+render thread, or wait for a worker that already claimed it. The workers
+borrow immutable shader bytes, the device and root signatures. The render
+thread owns the handles. A failed job surfaces at its first bind or when
+the device collects the batch at the start of a frame.
+
+Set `MOPPE_HITCH_MS=10` to see `startup.renderer` and the individual
+`startup.pipeline_wait` intervals. Compare the time from launch to the
+first finished world frame, including setup and the loading screen.
+`MOPPE_THREADS=1` makes compilation synchronous and also affects CPU work.
 
 The console does not run the geology simulator if it need not:
 `tools/deploy-xbox [DEPLOY ARGS]` (or `make xbox`) bakes the default world
