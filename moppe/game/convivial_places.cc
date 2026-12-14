@@ -3336,6 +3336,12 @@ namespace moppe::game {
       m_kiosk_text = renderer.create_world_text (lettering);
   }
 
+  void ConvivialPlacesLandscape::publish_colliders (mov::TrunkField& obstacles,
+                                                    std::uint64_t key) const {
+    obstacles.set_tile_trunks (key, m_colliders);
+    obstacles.set_tile_boxes (key, m_box_colliders);
+  }
+
   bool ConvivialPlacesLandscape::settle (const PlaceGround& ground,
                                          render::Renderer* renderer) {
     using namespace cp;

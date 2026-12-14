@@ -158,6 +158,11 @@ namespace moppe::game {
       return m_box_colliders;
     }
 
+    // Puts the posts and the decks, walls, and roofs into `obstacles` under
+    // `key`, replacing whatever this landscape published there before.
+    void publish_colliders (mov::TrunkField& obstacles,
+                            std::uint64_t key) const;
+
     std::size_t instance_count () const noexcept {
       return m_instances.size ();
     }

@@ -254,6 +254,7 @@ namespace moppe::mov {
     m_refinement_revision = m_surface == refinement_surface && the_refinement
                               ? the_refinement->revision ()
                               : 0;
+    m_box_revision = trunks ? trunks->box_revision () : 0;
     MOPPE_PROFILE_ZONE ("GroundPatch::build");
     // Cull once for the whole grid instead of checking every site at
     // every height sample. Keep the same road, pad, floor and ice order.
@@ -541,8 +542,9 @@ namespace moppe::mov {
     const std::uint64_t rev = m_surface == refinement_surface && the_refinement
                                 ? the_refinement->revision ()
                                 : 0;
-    if (rev == m_refinement_revision && abs (x_of (off)) < limit_x &&
-        abs (z_of (off)) < limit_z)
+    const std::uint64_t boxes = trunks ? trunks->box_revision () : 0;
+    if (rev == m_refinement_revision && boxes == m_box_revision &&
+        abs (x_of (off)) < limit_x && abs (z_of (off)) < limit_z)
       return;
     int column = 0, row = 0;
     origin_for (p, column, row);

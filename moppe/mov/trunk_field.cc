@@ -65,6 +65,10 @@ namespace moppe {
       b3WorldId world = b3_nullWorldId;
       std::vector<Trunk> trunks;
       std::vector<SolidBox> boxes;
+      // The key each box was published under, `appended` for append_boxes.
+      static constexpr std::uint64_t appended = ~std::uint64_t { 0 };
+      std::vector<std::uint64_t> box_tiles;
+      std::uint64_t box_revision = 0;
       // Wrapped cell -> indices of static trunks rooted in it.
       std::unordered_map<std::int64_t, std::vector<std::uint32_t>> cells;
       // Wrapped cell -> indices of static solid boxes rooted in it.
@@ -110,15 +114,22 @@ namespace moppe {
           1e8)));
       }
 
-      std::int64_t wrapped_cell_key (const Trunk& trunk) const {
-        const plan_position_t root = plan (trunk.root);
-        int x = cell_index (x_of (root), cell_x);
-        int z = cell_index (z_of (root), cell_z);
+      std::int64_t wrapped_cell_key (meters_t px, meters_t pz) const {
+        int x = cell_index (px, cell_x);
+        int z = cell_index (pz, cell_z);
         if (wraps) {
           x = wrap (x, cells_x);
           z = wrap (z, cells_z);
         }
         return cell_key (x, z);
+      }
+
+      std::int64_t wrapped_cell_key (const Trunk& trunk) const {
+        return wrapped_cell_key (x_of (trunk.root), z_of (trunk.root));
+      }
+
+      std::int64_t wrapped_cell_key (const SolidBox& box) const {
+        return wrapped_cell_key (x_of (box.center), z_of (box.center));
       }
 
       void make_resident (int x, int z) {
@@ -251,6 +262,8 @@ namespace moppe {
       m.dynamic_trunk_count = 0;
       m.trunks = std::move (trunks);
       m.boxes.clear ();
+      m.box_tiles.clear ();
+      ++m.box_revision;
       const meters_t period_x = plan_value (period).x () * u::m;
       const meters_t period_z = plan_value (period).z () * u::m;
       m.wraps = std::isfinite (meters_value (period_x)) &&
@@ -306,16 +319,45 @@ namespace moppe {
       m.clear_resident ();
       const auto first = static_cast<std::uint32_t> (m.boxes.size ());
       m.boxes.insert (m.boxes.end (), extra.begin (), extra.end ());
-      for (std::uint32_t i = first; i < m.boxes.size (); ++i) {
-        const plan_position_t at = plan (m.boxes[i].center);
-        int x = m.cell_index (x_of (at), m.cell_x);
-        int z = m.cell_index (z_of (at), m.cell_z);
-        if (m.wraps) {
-          x = wrap (x, m.cells_x);
-          z = wrap (z, m.cells_z);
+      m.box_tiles.resize (m.boxes.size (), Impl::appended);
+      for (std::uint32_t i = first; i < m.boxes.size (); ++i)
+        m.box_cells[m.wrapped_cell_key (m.boxes[i])].push_back (i);
+      ++m.box_revision;
+    }
+
+    void TrunkField::set_tile_boxes (std::uint64_t tile_key,
+                                     std::span<const SolidBox> tile_boxes) {
+      Impl& m = *m_impl;
+      std::vector<std::int64_t> touched;
+      std::vector<SolidBox> boxes;
+      std::vector<std::uint64_t> box_tiles;
+      boxes.reserve (m.boxes.size () + tile_boxes.size ());
+      box_tiles.reserve (boxes.capacity ());
+      for (std::size_t i = 0; i < m.boxes.size (); ++i) {
+        if (m.box_tiles[i] == tile_key) {
+          touched.push_back (m.wrapped_cell_key (m.boxes[i]));
+          continue;
         }
-        m.box_cells[cell_key (x, z)].push_back (i);
+        boxes.push_back (m.boxes[i]);
+        box_tiles.push_back (m.box_tiles[i]);
       }
+      for (const SolidBox& box : tile_boxes) {
+        touched.push_back (m.wrapped_cell_key (box));
+        boxes.push_back (box);
+        box_tiles.push_back (tile_key);
+      }
+      if (touched.empty ())
+        return;
+      m.boxes = std::move (boxes);
+      m.box_tiles = std::move (box_tiles);
+      m.box_cells.clear ();
+      for (std::uint32_t i = 0; i < m.boxes.size (); ++i)
+        m.box_cells[m.wrapped_cell_key (m.boxes[i])].push_back (i);
+      ++m.box_revision;
+      std::ranges::sort (touched);
+      touched.erase (std::unique (touched.begin (), touched.end ()),
+                     touched.end ());
+      m.refresh_wrapped_cells (touched);
     }
 
     void TrunkField::set_tile_trunks (std::uint64_t tile_key,
@@ -686,6 +728,10 @@ namespace moppe {
                          keep,
                          &closest);
       return closest.hit;
+    }
+
+    std::uint64_t TrunkField::box_revision () const noexcept {
+      return m_impl->box_revision;
     }
 
     std::size_t TrunkField::trunk_count () const noexcept {

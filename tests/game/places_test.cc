@@ -587,6 +587,103 @@ MOPPE_TEST (convivial_bench_shelter_kiosk_interactions_and_dusk_lanterns) {
                         10.0f * u::s);
 }
 
+MOPPE_TEST (settled_campsite_shelter_moves_its_deck_and_walls_with_the_ground) {
+  // The campsite's vindskydd stands on a 10 m plain; the fine terrain then
+  // finds the plain at 8 m and the shelter settles onto it.
+  const auto plain = [] (float metres) {
+    return PlaceGround {
+      .ground =
+        [metres] (plan_position_t) {
+          return terrain::surface_elevation_point (metres * u::m);
+        },
+      .water =
+        [] (plan_position_t) {
+          return terrain::surface_elevation_point (0.0f * u::m);
+        },
+      .sea = [] (plan_position_t) { return false; },
+      .current =
+        [] (plan_position_t) {
+          return Vec3 () * terrain::water_velocity[u::m / u::s];
+        },
+    };
+  };
+  ConvivialPlacesPlan convivial;
+  convivial.period = plan_extent (256.0f * u::m, 256.0f * u::m);
+  convivial.props.push_back (
+    { .kind = ConvivialPropKind::Campsite,
+      .at = position (Vec3 (80.0f, 10.0f, 50.0f)),
+      .forward = unit_direction (Vec3 (0.0f, 0.0f, 1.0f)) });
+  test::RecordingRenderer renderer;
+  ConvivialPlacesLandscape landscape;
+  terrain::RouteGraph empty_routes;
+  landscape.rebuild (renderer, convivial, empty_routes, plain (10.0f));
+
+  // A platform's slab elsewhere, published by another owner.
+  mov::TrunkField field;
+  field.set_trunks ({}, convivial.period);
+  const std::array<mov::SolidBox, 1> platform { mov::SolidBox {
+    .center = position (Vec3 (120.0f, 9.0f, 50.0f)),
+    .half_extents = spatial_extent_in_metres (Vec3 (2.0f, 0.5f, 2.0f)),
+    .walkable_floor = true } };
+  field.append_boxes (platform);
+  landscape.publish_colliders (field, 7);
+  const std::uint64_t published = field.box_revision ();
+  field.focus (position (Vec3 (80.0f, 10.0f, 50.0f)));
+
+  // The sleeping deck's top, under a ball dropped from beneath the roof.
+  const auto deck_top = [&] (float plain_height) {
+    const mov::GroundHit hit =
+      field.cast_down (position (Vec3 (80.0f, plain_height + 1.0f, 47.5f)),
+                       0.2f * u::m,
+                       2.0f * u::m);
+    return hit.hit ? y_of (hit.point) : -1.0f * u::m;
+  };
+  const meters_t raised = deck_top (10.0f);
+  MOPPE_CHECK (raised > 10.1f * u::m && raised < 10.5f * u::m);
+
+  MOPPE_CHECK (landscape.settle (plain (8.0f), &renderer));
+  landscape.publish_colliders (field, 7);
+  MOPPE_CHECK (field.box_revision () != published);
+  MOPPE_CHECK_NEAR (meters_value (deck_top (8.0f) - raised), -2.0f, 0.01f);
+  MOPPE_CHECK (
+    field.gather_boxes (position (Vec3 (80.0f, 0.0f, 50.0f)), 10.0f * u::m)
+      .size () == landscape.box_colliders ().size ());
+
+  // Walking in from the open side, between the posts (trunks, which
+  // already followed): up onto the deck, until the head meets the roof.
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    129, 129, spatial_extent_in_metres (Vec3 (256, 0, 256))));
+  std::ranges::fill (
+    spatial::get<terrain::surface_elevation> (surface),
+    terrain::surface_elevation_point (8.0f * mp_units::si::metre));
+  map::rebuild_geometry (surface);
+  mov::Character body;
+  body.spawn (position (Vec3 (80.82f, 8.0f, 50.5f)));
+  const mov::CharacterIntent inward {
+    .wish_velocity = quantity_cast<isq::velocity> (
+      displacement (Vec3 (0.0f, 0.0f, -1.2f)) / (1.0f * u::s)),
+  };
+  for (int i = 0; i < 6 * 120; ++i)
+    body.step ((1.0f / 120.0f) * u::s, inward, surface, &field);
+  const Vec3 feet = position_value (body.position ());
+  MOPPE_CHECK (body.grounded ());
+  MOPPE_CHECK_NEAR (feet[1], meters_value (raised) - 2.0f, 0.03f);
+  MOPPE_CHECK (feet[2] > 47.5f && feet[2] < 48.56f);
+  // And the back wall stands at head height on the new ground.
+  MOPPE_CHECK (field
+                 .collide (position (Vec3 (80.7f, 8.5f, 46.62f)),
+                           position (Vec3 (80.7f, 9.0f, 46.62f)),
+                           0.2f * u::m)
+                 .hit);
+
+  // The platform's slab stayed where its owner put it.
+  field.focus (position (Vec3 (120.0f, 10.0f, 50.0f)));
+  const mov::GroundHit slab = field.cast_down (
+    position (Vec3 (120.0f, 12.0f, 50.0f)), 0.2f * u::m, 6.0f * u::m);
+  MOPPE_CHECK (slab.hit);
+  MOPPE_CHECK_NEAR (meters_value (y_of (slab.point)), 9.5f, 0.02f);
+}
+
 MOPPE_TEST (trailhead_base_anchors_thematic_homes_to_route_graph) {
   const PlaceGround ground {
     .ground =

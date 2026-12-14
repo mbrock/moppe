@@ -439,10 +439,8 @@ namespace moppe {
                                        m_places.landscape.colliders ());
         m_trunk_field.append_trunks (m_places.base_landscape.colliders ());
         m_trunk_field.append_boxes (m_places.base_landscape.box_colliders ());
-        m_trunk_field.set_tile_trunks (
-          WorldPlaces::site_trunks, m_places.convivial_landscape.colliders ());
-        m_trunk_field.append_boxes (
-          m_places.convivial_landscape.box_colliders ());
+        m_places.convivial_landscape.publish_colliders (
+          m_trunk_field, WorldPlaces::site_trunks);
         m_trunk_field.append_trunks (bus_stop_colliders (m_places.bus));
         m_trunk_field.append_trunks (m_places.city.colliders ());
         m_trunk_field.append_trunks (m_places.railway.piers ());

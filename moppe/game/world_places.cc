@@ -200,7 +200,7 @@ namespace moppe::game {
     if (landscape.settle_summits (renderer, layout, placed))
       obstacles.set_tile_trunks (landscape_trunks, landscape.colliders ());
     if (convivial_landscape.settle (placed, &renderer))
-      obstacles.set_tile_trunks (site_trunks, convivial_landscape.colliders ());
+      convivial_landscape.publish_colliders (obstacles, site_trunks);
 
     // The sheltered rings are appended after the free-standing camps.
     if (layout.hearths.size () < convivial.campsite_hearths.size ())

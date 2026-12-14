@@ -54,7 +54,8 @@ namespace moppe::mov {
     // Builds the patch at an origin in `world`, with `trunks`' obstacles
     // if there are any.
     void build (b3WorldId world, const TrunkField* trunks, int column, int row);
-    // Rebuilds it about `p` if that has strayed from the middle.
+    // Rebuilds it about `p` if that has strayed from the middle, or if the
+    // ground or `trunks`' boxes have changed since it was built.
     void recentre (b3WorldId world, const TrunkField* trunks, const Vec3& p);
     // The world is gone and its bodies with it: lets go of what is left.
     void forget ();
@@ -92,6 +93,8 @@ namespace moppe::mov {
     b3HeightFieldData* m_height_field = nullptr;
     int m_column = 0, m_row = 0;
     std::uint64_t m_refinement_revision = 0;
+    // The obstacles' boxes as they were when the patch took its copies.
+    std::uint64_t m_box_revision = 0;
   };
 }
 

@@ -87,6 +87,12 @@ namespace moppe {
       // Appends oriented solid box colliders (walls, lintels, roofs, slabs).
       void append_boxes (std::span<const SolidBox> extra);
 
+      // Replaces the boxes published under `tile_key` (a caller's key, as
+      // for tile trunks) and refreshes resident cells either set touches.
+      // Appended boxes and other keys' boxes stay as they are.
+      void set_tile_boxes (std::uint64_t tile_key,
+                           std::span<const SolidBox> boxes);
+
       // Replaces or installs one streamed tile's trunks (identified by an
       // arbitrary caller tile key) and refreshes any resident Box3D cells.
       void set_tile_trunks (std::uint64_t tile_key,
@@ -142,6 +148,10 @@ namespace moppe {
       [[nodiscard]] GroundHit cast_down (const position_t& centre,
                                          meters_t radius,
                                          meters_t distance) const;
+
+      // Counts changes to the boxes, so a body holding copies from
+      // gather_boxes knows when to take them again.
+      [[nodiscard]] std::uint64_t box_revision () const noexcept;
 
       [[nodiscard]] std::size_t trunk_count () const noexcept;
       [[nodiscard]] std::size_t resident_cells () const noexcept;
