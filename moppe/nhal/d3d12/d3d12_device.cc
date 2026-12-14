@@ -58,6 +58,7 @@ namespace moppe::nhal {
 
     constexpr std::uint32_t frames_in_flight = 3;
     constexpr std::uint64_t arena_capacity = 16u << 20;
+    constexpr std::uint64_t staging_capacity = 2u << 20;
     constexpr std::uint32_t ring_descriptors = 3 * 16384;
     constexpr std::uint32_t max_bindings = 16;
     constexpr std::uint32_t max_timestamps = 64;
@@ -278,7 +279,7 @@ namespace moppe::nhal {
                                               IID_PPV_ARGS (&m_allocators[i])),
             "command allocator");
           const auto upload = heap (D3D12_HEAP_TYPE_UPLOAD);
-          const auto desc = buffer_desc (arena_capacity);
+          const auto desc = buffer_desc (arena_capacity + staging_capacity);
           check (m_device->CreateCommittedResource (
                    &upload,
                    D3D12_HEAP_FLAG_NONE,
@@ -477,11 +478,13 @@ namespace moppe::nhal {
               [&] (std::byte* dst) {
                 std::memcpy (dst, initial.data (), copy_bytes);
               },
-              [&] (ID3D12GraphicsCommandList* list, ID3D12Resource* src) {
+              [&] (ID3D12GraphicsCommandList* list,
+                   ID3D12Resource* src,
+                   UINT64 offset) {
                 if (m_recording)
                   buffer_state (buffer, D3D12_RESOURCE_STATE_COPY_DEST);
                 list->CopyBufferRegion (
-                  buffer.resource.Get (), 0, src, 0, copy_bytes);
+                  buffer.resource.Get (), 0, src, offset, copy_bytes);
               });
           }
         }
@@ -613,7 +616,9 @@ namespace moppe::nhal {
                            pixels.data () + row_bytes * y,
                            min_row);
           },
-          [&] (ID3D12GraphicsCommandList* list, ID3D12Resource* src) {
+          [&] (ID3D12GraphicsCommandList* list,
+               ID3D12Resource* src,
+               UINT64 offset) {
             transition (list, t, D3D12_RESOURCE_STATE_COPY_DEST);
             D3D12_TEXTURE_COPY_LOCATION to {};
             to.pResource = t.resource.Get ();
@@ -623,6 +628,7 @@ namespace moppe::nhal {
             from.pResource = src;
             from.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
             from.PlacedFootprint = footprint;
+            from.PlacedFootprint.Offset += offset;
             list->CopyTextureRegion (&to, 0, 0, 0, &from, nullptr);
             transition (list, t, state_read);
           });
@@ -1138,17 +1144,18 @@ namespace moppe::nhal {
         // A job borrows only the immutable shader bytes, root signature
         // and device. The caller can grow the handle table or destroy a
         // never-bound pipeline while the worker is in the driver.
-        auto compile = [device = m_device.Get (), pd,
+        auto compile = [device = m_device.Get (),
+                        pd,
                         tag = std::string (label ? label : pipeline.name)] {
           PipelineState state;
           HRESULT hr;
           using Graphics = D3D12_GRAPHICS_PIPELINE_STATE_DESC;
           if constexpr (std::is_same_v<Desc, Graphics>)
-            hr = device->CreateGraphicsPipelineState (
-              &pd, IID_PPV_ARGS (&state));
+            hr =
+              device->CreateGraphicsPipelineState (&pd, IID_PPV_ARGS (&state));
           else
-            hr = device->CreateComputePipelineState (
-              &pd, IID_PPV_ARGS (&state));
+            hr =
+              device->CreateComputePipelineState (&pd, IID_PPV_ARGS (&state));
           check (hr, tag.c_str ());
           name (state.Get (), tag.c_str ());
           return state;
@@ -1616,32 +1623,60 @@ namespace moppe::nhal {
                          UINT64 bytes,
                          Fill fill,
                          Copy copy) {
+        if (!m_recording && m_setup_refs.empty ())
+          begin_setup ();
+
+        // Setup and draws share the next fence. Both begin_setup and
+        // begin_frame wait for this slot before we can write to it. Keep
+        // the cursor through that handoff so draws cannot overwrite an
+        // earlier transfer. This tail never competes with draw uniforms.
+        const auto serial = m_recording ? m_serial : m_serial + 1;
+        const auto slot = serial % frames_in_flight;
+        const auto& arena = m_arena_buffers[slot];
+        if (m_staging_serial != serial) {
+          m_staging_serial = serial;
+          m_staging = { static_cast<std::byte*> (m_arena_data[slot]) +
+                          arena_capacity,
+                        arena->GetGPUVirtualAddress () + arena_capacity,
+                        staging_capacity,
+                        0 };
+        }
+
         ComPtr<ID3D12Resource> staging;
-        const auto upload = heap (D3D12_HEAP_TYPE_UPLOAD);
-        const auto desc = buffer_desc (bytes);
-        check (
-          m_device->CreateCommittedResource (&upload,
-                                             D3D12_HEAP_FLAG_NONE,
-                                             &desc,
-                                             D3D12_RESOURCE_STATE_GENERIC_READ,
-                                             nullptr,
-                                             IID_PPV_ARGS (&staging)),
-          "staging buffer");
-        void* mapped = nullptr;
-        const D3D12_RANGE no_reads { 0, 0 };
-        check (staging->Map (0, &no_reads, &mapped), "map staging");
-        fill (static_cast<std::byte*> (mapped));
-        staging->Unmap (0, nullptr);
-        if (m_recording) {
-          copy (m_list.Get (), staging.Get ());
-          m_retired.retire (m_serial, { staging });
+        constexpr auto alignment = D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
+        const bool pooled = m_staging.fits (bytes, alignment);
+        UINT64 offset = 0;
+        if (pooled) {
+          const auto slice = m_staging.allocate (bytes, alignment);
+          fill (static_cast<std::byte*> (slice.data));
+          staging = arena;
+          offset = slice.gpu_address - arena->GetGPUVirtualAddress ();
         } else {
-          // Streaming publishes meshes and lettering between frames.
+          // Larger assets and bursts still take dedicated storage.
+          const auto upload = heap (D3D12_HEAP_TYPE_UPLOAD);
+          const auto desc = buffer_desc (bytes);
+          check (m_device->CreateCommittedResource (
+                   &upload,
+                   D3D12_HEAP_FLAG_NONE,
+                   &desc,
+                   D3D12_RESOURCE_STATE_GENERIC_READ,
+                   nullptr,
+                   IID_PPV_ARGS (&staging)),
+                 "staging buffer");
+          void* mapped = nullptr;
+          const D3D12_RANGE no_reads { 0, 0 };
+          check (staging->Map (0, &no_reads, &mapped), "map staging");
+          fill (static_cast<std::byte*> (mapped));
+          staging->Unmap (0, nullptr);
+        }
+        if (m_recording) {
+          copy (m_list.Get (), staging.Get (), offset);
+          if (!pooled)
+            m_retired.retire (m_serial, { staging });
+        } else {
           // Keep both ends alive even if the handle is replaced before
           // the next frame. Bound staging memory during a bulk load.
-          if (m_setup_refs.empty ())
-            begin_setup ();
-          copy (m_setup.Get (), staging.Get ());
+          copy (m_setup.Get (), staging.Get (), offset);
           m_setup_refs.push_back (std::move (staging));
           m_setup_refs.push_back (destination);
           m_setup_bytes += bytes;
@@ -1796,7 +1831,8 @@ namespace moppe::nhal {
       bool m_recording = false;
       std::uint64_t m_serial = 0;
       std::uint32_t m_slot = 0;
-      Arena m_arena;
+      Arena m_arena, m_staging;
+      std::uint64_t m_staging_serial = 0;
       Texture m_current_backbuffer;
       RenderPassDesc m_pass;
       const RootLayout* m_layout = nullptr;
