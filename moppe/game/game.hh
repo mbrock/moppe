@@ -209,6 +209,7 @@ namespace moppe {
                            std::unique_ptr<GeneratedWorld> completed);
 
       void upload_world_terrain (render::Renderer& r);
+      std::uint64_t upload_fine_terrain (render::Renderer& r, bool prime);
 
       // -- company -----------------------------------------------------
 

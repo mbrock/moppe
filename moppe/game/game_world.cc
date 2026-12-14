@@ -535,31 +535,7 @@ namespace moppe {
       log_memory_phase ("activate.after_paint_map");
       log_memory_phase ("activate.before_upload_terrain");
       upload_world_terrain (r);
-      if (m_fine_terrain) {
-        // Cap initial GPU uploads to the primed 3x3 centre so the worker
-        // thread cannot drain all 64 tiles (~16 MiB) into one NHAL frame arena;
-        // remaining ready tiles stream in over the next few frames.
-        constexpr int initial_budget = 9;
-        terrain::FineTerrainCache::ReadyTile ready;
-        for (int i = 0;
-             i < initial_budget && m_fine_terrain->pop_ready_gpu_tile (ready);
-             ++i)
-          r.upload_fine_terrain_tile (
-            ready.slot_x,
-            ready.slot_z,
-            static_cast<int> (terrain::FineTerrainCache::tile_fine),
-            ready.heights);
-        const auto win = m_fine_terrain->window_state ();
-        r.set_fine_terrain_window ({
-          .origin_tx = win.origin_tx,
-          .origin_tz = win.origin_tz,
-          .tile_coarse_cells = win.tile_coarse_cells,
-          .window_side = win.window_side,
-          .valid_mask = win.valid_mask,
-        });
-      } else {
-        r.set_fine_terrain_window ({});
-      }
+      upload_fine_terrain (r, true);
       log_memory_phase ("activate.after_upload_terrain");
       m_generated_world->enter_play_fields ();
       // The large build columns have been released. Decode the fleet and
@@ -795,24 +771,7 @@ namespace moppe {
       if (m_fine_terrain && plan_distance (session ().subject_position (),
                                            m_spawn_position) > 80.0f * u::m) {
         m_fine_terrain->prime_around (plan (session ().subject_position ()), 1);
-        constexpr int initial_budget = 9;
-        terrain::FineTerrainCache::ReadyTile ready;
-        for (int i = 0;
-             i < initial_budget && m_fine_terrain->pop_ready_gpu_tile (ready);
-             ++i)
-          r.upload_fine_terrain_tile (
-            ready.slot_x,
-            ready.slot_z,
-            static_cast<int> (terrain::FineTerrainCache::tile_fine),
-            ready.heights);
-        const auto win = m_fine_terrain->window_state ();
-        r.set_fine_terrain_window ({
-          .origin_tx = win.origin_tx,
-          .origin_tz = win.origin_tz,
-          .tile_coarse_cells = win.tile_coarse_cells,
-          .window_side = win.window_side,
-          .valid_mask = win.valid_mask,
-        });
+        upload_fine_terrain (r, true);
       }
       // MOPPE_MAP=whole|near: the map unfolded from the start, for a
       // capture of it.

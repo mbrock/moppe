@@ -11,6 +11,7 @@
 #include <limits>
 #include <optional>
 #include <string_view>
+#include <system_error>
 #include <type_traits>
 
 #ifdef __EMSCRIPTEN__
@@ -117,8 +118,18 @@ namespace moppe::terrain {
       }
     }
 #ifndef __EMSCRIPTEN__
-    if (m_active)
-      m_worker = std::thread ([this] { worker_loop (); });
+    if (m_active) {
+      // A fast diagonal flight can expose two strips before a single
+      // worker has finished one. Reserve the other cores for the game.
+      m_workers[0] = std::thread ([this] { worker_loop (0); });
+      if (parallel_width () >= 6 && m_window_x * m_window_z > 1) {
+        try {
+          m_workers[1] = std::thread ([this] { worker_loop (1); });
+        } catch (const std::system_error&) {
+          // The first worker will still drain the entire queue.
+        }
+      }
+    }
 #else
     // MOPPE_REFINE_WORKERS=0 refines on the page's own thread instead.
     const char* workers = moppe::environment ("MOPPE_REFINE_WORKERS");
@@ -135,8 +146,9 @@ namespace moppe::terrain {
     }
     m_queue_cv.notify_all ();
 #ifndef __EMSCRIPTEN__
-    if (m_worker.joinable ())
-      m_worker.join ();
+    for (auto& worker : m_workers)
+      if (worker.joinable ())
+        worker.join ();
 #else
     // A destroyed worker's replies are dropped, never delivered to `this`.
     for (const WebWorker& worker : m_web_workers)
@@ -209,7 +221,13 @@ namespace moppe::terrain {
   }
 
   void FineTerrainCache::set_earthworks (SiteEarthworks earthworks) {
-    std::unique_lock<std::shared_mutex> slock (m_slots_mutex);
+    std::scoped_lock lock (m_queue_mutex, m_slots_mutex);
+#ifndef __EMSCRIPTEN__
+    // A worker might already be grading with the previous pads. Do not
+    // let that job suppress its replacement in the new queue.
+    m_running = {};
+#endif
+    m_focus_tx = m_focus_tz = -1; // Refill even at a stationary focus.
     m_earthworks =
       earthworks.empty ()
         ? nullptr
@@ -223,13 +241,31 @@ namespace moppe::terrain {
     publish_snapshot_locked (true);
   }
 
-  void FineTerrainCache::install_tile_locked (
-    int tx, int tz, std::vector<SurfaceElevation>&& heights) {
+  bool FineTerrainCache::needed_locked (int tx, int tz) const noexcept {
     if (!in_window_locked (tx, tz))
-      return;
-    if (m_earthworks && !m_earthworks->empty ())
-      m_earthworks->apply_to_tile (
+      return false;
+    const auto& s = m_slots[static_cast<std::size_t> (slot_index_for (tx, tz))];
+    return !s.valid || s.tx != tx || s.tz != tz;
+  }
+
+  void FineTerrainCache::install_tile (
+    int tx, int tz, std::vector<SurfaceElevation>&& heights) {
+    // Don't block the frame's height and normal probes while grading
+    // thousands of samples. A synchronous prime may win the same tile
+    // or a new window or earthworks may supersede this job meanwhile.
+    std::shared_ptr<const SiteEarthworks> pads;
+    {
+      std::shared_lock lock (m_slots_mutex);
+      if (!needed_locked (tx, tz))
+        return;
+      pads = m_earthworks;
+    }
+    if (pads)
+      pads->apply_to_tile (
         m_coarse_domain, tx, tz, tile_coarse, factor, heights);
+    std::unique_lock lock (m_slots_mutex);
+    if (pads != m_earthworks || !needed_locked (tx, tz))
+      return;
     Slot& slot = m_slots[static_cast<std::size_t> (slot_index_for (tx, tz))];
     slot.tx = tx;
     slot.tz = tz;
@@ -273,18 +309,19 @@ namespace moppe::terrain {
     {
       std::unique_lock<std::shared_mutex> slock (m_slots_mutex);
       move_window_locked (new_ox, new_oz);
+      std::array<bool, slot_count> requested {};
       const int rx_lim = std::min (half_span, m_window_x / 2);
       const int rz_lim = std::min (half_span, m_window_z / 2);
       for (int dz = -rz_lim; dz <= rz_lim; ++dz)
         for (int dx = -rx_lim; dx <= rx_lim; ++dx) {
           const int tx = wrap_tile (cam_tx + dx, m_tiles_x);
           const int tz = wrap_tile (cam_tz + dz, m_tiles_z);
-          if (!in_window_locked (tx, tz))
-            continue;
-          const Slot& s =
-            m_slots[static_cast<std::size_t> (slot_index_for (tx, tz))];
-          if (!s.valid || s.tx != tx || s.tz != tz)
+          auto& seen =
+            requested[static_cast<std::size_t> (slot_index_for (tx, tz))];
+          if (!seen && needed_locked (tx, tz)) {
+            seen = true;
             needed.emplace_back (tx, tz);
+          }
         }
     }
 
@@ -295,9 +332,8 @@ namespace moppe::terrain {
           for (std::size_t i = begin; i < end; ++i)
             results[i] = refine_one (needed[i].first, needed[i].second);
         });
-      std::unique_lock<std::shared_mutex> slock (m_slots_mutex);
       for (std::size_t i = 0; i < needed.size (); ++i)
-        install_tile_locked (
+        install_tile (
           needed[i].first, needed[i].second, std::move (results[i]));
     }
     update_focus (at);
@@ -329,36 +365,25 @@ namespace moppe::terrain {
     const int new_oz =
       m_tiles_z <= window_tiles ? 0 : wrap_tile (cam_tz - 3, m_tiles_z);
 
-    bool focus_changed;
     {
-      std::unique_lock<std::shared_mutex> slock (m_slots_mutex);
-      // The focus can move without shifting the window when a whole
-      // dimension fits. Prioritise the same tile for refinement and upload.
-      focus_changed = cam_tx != m_focus_tx || cam_tz != m_focus_tz;
+      std::unique_lock lock (m_slots_mutex);
+      // A settled camera needs no queue scan. The first prime and any
+      // replacement of the earthworks have an invalid focus.
+      if (cam_tx == m_focus_tx && cam_tz == m_focus_tz)
+        return;
       m_focus_tx = cam_tx;
       m_focus_tz = cam_tz;
       move_window_locked (new_ox, new_oz);
     }
-
-    if (focus_changed) {
-      std::lock_guard<std::mutex> qlock (m_queue_mutex);
-      rebuild_queue_locked (cam_tx, cam_tz);
-      m_queue_cv.notify_all ();
-    } else {
-      // Ensure any tiles not yet refined in the initial primed window are
-      // queued on the first update_focus after prime_around.
-      std::lock_guard<std::mutex> qlock (m_queue_mutex);
-      if (m_queue.empty () && m_in_flight == 0) {
-        rebuild_queue_locked (cam_tx, cam_tz);
-        if (!m_queue.empty ())
-          m_queue_cv.notify_all ();
-      }
-    }
+    std::lock_guard lock (m_queue_mutex);
+    rebuild_queue_locked (cam_tx, cam_tz);
+    m_queue_cv.notify_all ();
+    if (m_queue.empty () && !m_in_flight)
+      m_idle_cv.notify_all ();
   }
 
   void FineTerrainCache::rebuild_queue_locked (int cam_tx, int cam_tz) {
     m_queue.clear ();
-    const std::uint64_t gen = ++m_generation;
     std::shared_lock<std::shared_mutex> slock (m_slots_mutex);
     if (!m_has_origin)
       return;
@@ -366,11 +391,13 @@ namespace moppe::terrain {
       for (int rx = 0; rx < m_window_x; ++rx) {
         const int tx = wrap_tile (m_origin_tx + rx, m_tiles_x);
         const int tz = wrap_tile (m_origin_tz + rz, m_tiles_z);
-        const Slot& s =
-          m_slots[static_cast<std::size_t> (slot_index_for (tx, tz))];
-        if (s.valid && s.tx == tx && s.tz == tz)
+#ifndef __EMSCRIPTEN__
+        if (std::ranges::find (m_running, PendingJob { tx, tz }) !=
+            m_running.end ())
           continue;
-        m_queue.push_back ({ tx, tz, gen });
+#endif
+        if (needed_locked (tx, tz))
+          m_queue.push_back ({ tx, tz });
       }
     // Sort farthest-first so popping from the back refines nearest tiles first.
     std::ranges::sort (m_queue, [&] (const PendingJob& a, const PendingJob& b) {
@@ -382,7 +409,8 @@ namespace moppe::terrain {
     });
   }
 
-  void FineTerrainCache::worker_loop () {
+#ifndef __EMSCRIPTEN__
+  void FineTerrainCache::worker_loop (std::size_t index) {
     for (;;) {
       PendingJob job {};
       {
@@ -392,24 +420,30 @@ namespace moppe::terrain {
           return;
         job = m_queue.back ();
         m_queue.pop_back ();
+        m_running[index] = job;
         ++m_in_flight;
       }
 
-      std::vector<SurfaceElevation> heights = refine_one (job.tx, job.tz);
-
+      // A synchronous prime can have installed a queued tile.
+      bool needed;
       {
-        std::unique_lock<std::shared_mutex> slock (m_slots_mutex);
-        install_tile_locked (job.tx, job.tz, std::move (heights));
+        std::shared_lock lock (m_slots_mutex);
+        needed = needed_locked (job.tx, job.tz);
       }
+      if (needed)
+        install_tile (job.tx, job.tz, refine_one (job.tx, job.tz));
 
       {
         std::lock_guard<std::mutex> qlock (m_queue_mutex);
+        m_running[index] = {};
         --m_in_flight;
         if (m_in_flight == 0 && m_queue.empty ())
           m_idle_cv.notify_all ();
       }
     }
   }
+
+#endif
 
   void FineTerrainCache::refine_queued () {
 #ifdef __EMSCRIPTEN__
@@ -433,8 +467,7 @@ namespace moppe::terrain {
       m_queue.pop_back ();
     }
     auto heights = refine_one (job.tx, job.tz);
-    std::unique_lock<std::shared_mutex> slock (m_slots_mutex);
-    install_tile_locked (job.tx, job.tz, std::move (heights));
+    install_tile (job.tx, job.tz, std::move (heights));
 #endif
   }
 
@@ -506,8 +539,10 @@ namespace moppe::terrain {
       std::vector<SurfaceElevation> heights (cells);
       std::memcpy (
         heights.data (), data + sizeof job, cells * sizeof (SurfaceElevation));
-      std::unique_lock<std::shared_mutex> slock (cache->m_slots_mutex);
-      cache->install_tile_locked (job.tx, job.tz, std::move (heights));
+      cache->install_tile (job.tx, job.tz, std::move (heights));
+    } else {
+      std::unique_lock lock (cache->m_slots_mutex);
+      cache->m_focus_tx = cache->m_focus_tz = -1;
     }
     // Keep the workers fed between frames too.
     cache->dispatch_to_web_workers ();
@@ -531,15 +566,11 @@ namespace moppe::terrain {
         while (!have && !m_queue.empty ()) {
           job = m_queue.back ();
           m_queue.pop_back ();
-          const Slot& slot =
-            m_slots[static_cast<std::size_t> (slot_index_for (job.tx, job.tz))];
-          const bool done =
-            slot.valid && slot.tx == job.tx && slot.tz == job.tz;
           const bool taken =
             std::ranges::any_of (m_web_workers, [&] (const WebWorker& other) {
               return other.busy && other.tx == job.tx && other.tz == job.tz;
             });
-          have = in_window_locked (job.tx, job.tz) && !done && !taken;
+          have = !taken && needed_locked (job.tx, job.tz);
         }
         if (have)
           ++m_in_flight;
@@ -587,7 +618,7 @@ namespace moppe::terrain {
     out.tz = s.tz;
     out.slot_x = best_idx % window_tiles;
     out.slot_z = best_idx / window_tiles;
-    out.heights = s.heights ? *s.heights : std::vector<SurfaceElevation> {};
+    out.heights = s.heights;
     return true;
   }
 

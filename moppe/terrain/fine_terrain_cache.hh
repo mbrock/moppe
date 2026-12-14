@@ -96,7 +96,9 @@ namespace moppe::terrain {
       int tz = 0;
       int slot_x = 0;
       int slot_z = 0;
-      std::vector<SurfaceElevation> heights;
+      // Share the snapshot's immutable storage through upload, even
+      // if the camera has already evicted the slot.
+      std::shared_ptr<const std::vector<SurfaceElevation>> heights;
     };
 
     // `coarse_heights` and `coarse_drainage_log2` must outlive the cache.
@@ -122,7 +124,7 @@ namespace moppe::terrain {
     void prime_around (plan_position_t at, int half_span = 1);
 
     // Advances the 8x8 toroidal window to center on `at`, evicts out-of-window
-    // tiles (deletion), and queues missing tiles nearest-first on the worker.
+    // tiles, and queues missing tiles nearest-first on the workers.
     void update_focus (plan_position_t at);
 
     // On single-threaded builds (Emscripten), refines the nearest queued
@@ -181,9 +183,9 @@ namespace moppe::terrain {
     };
 
     struct PendingJob {
-      int tx = 0;
-      int tz = 0;
-      std::uint64_t generation = 0;
+      int tx = -1;
+      int tz = -1;
+      bool operator== (const PendingJob&) const = default;
     };
 
     bool in_window_locked (int tx, int tz) const noexcept;
@@ -191,11 +193,10 @@ namespace moppe::terrain {
     void move_window_locked (int origin_tx, int origin_tz);
     void publish_snapshot_locked (bool changed);
     std::vector<SurfaceElevation> refine_one (int tx, int tz) const;
-    void install_tile_locked (int tx,
-                              int tz,
-                              std::vector<SurfaceElevation>&& heights);
+    bool needed_locked (int tx, int tz) const noexcept;
+    void install_tile (int tx, int tz, std::vector<SurfaceElevation>&& heights);
     void rebuild_queue_locked (int cam_tx, int cam_tz);
-    void worker_loop ();
+    void worker_loop (std::size_t index);
 
     TerrainDomain m_coarse_domain;
     std::span<const SurfaceElevation> m_coarse_heights;
@@ -223,11 +224,11 @@ namespace moppe::terrain {
     std::condition_variable m_queue_cv;
     std::condition_variable m_idle_cv;
     std::vector<PendingJob> m_queue;
-    std::uint64_t m_generation = 0;
     int m_in_flight = 0;
     bool m_stop = false;
 #ifndef __EMSCRIPTEN__
-    std::thread m_worker;
+    std::array<std::thread, 2> m_workers;
+    std::array<PendingJob, 2> m_running {};
 #else
     // The page has one thread, so tiles are refined in Web Workers
     // (moppe-refine-worker.js), one tile each at a time, and their results

@@ -477,7 +477,9 @@ MOPPE_TEST (refined_grading_stays_under_its_site_across_the_world_seam) {
               .half_x = 4.f * u::m,
               .half_z = 3.f * u::m,
               .elevation = slab });
-  FineTerrainCache cache (domain, heights, {});
+  TileRefinementParameters params;
+  params.steps = iteration_count (1);
+  FineTerrainCache cache (domain, heights, params);
   cache.set_earthworks (pads);
   cache.prime_around (center, 1);
   MOPPE_CHECK (cache.sample_height (center) == slab);
@@ -491,7 +493,20 @@ MOPPE_TEST (refined_grading_stays_under_its_site_across_the_world_seam) {
   FineTerrainCache::ReadyTile first;
   MOPPE_CHECK (cache.pop_ready_gpu_tile (first));
   MOPPE_CHECK (first.tx == 0 && first.tz == 1);
-  MOPPE_CHECK (first.heights[256 + 1] == slab);
+  MOPPE_CHECK ((*first.heights)[256 + 1] == slab);
+  cache.wait_idle ();
+  const auto primed = cache.snapshot ();
+  const auto slot = first.slot_z * FineTerrainCache::window_tiles + first.slot_x;
+  MOPPE_CHECK (primed->slots[slot].heights == first.heights);
+  cache.update_focus (center);
+  cache.wait_idle ();
+  MOPPE_CHECK (cache.snapshot ()->revision == primed->revision);
+  cache.set_earthworks ({});
+  cache.update_focus (center);
+  cache.wait_idle ();
+  MOPPE_CHECK (cache.snapshot ()->slots[slot].heights != first.heights);
+  MOPPE_CHECK ((*cache.snapshot ()->slots[slot].heights)[256 + 1] == field);
+  MOPPE_CHECK ((*first.heights)[256 + 1] == slab);
 }
 
 MOPPE_TEST (fine_terrain_cache_streams_and_reloads) {
@@ -555,7 +570,7 @@ MOPPE_TEST (fine_terrain_cache_streams_and_reloads) {
       MOPPE_CHECK (ready.tx == 0 && ready.tz == 0);
     ++uploaded;
     if (ready.tx == 0 && ready.tz == 0)
-      tile00_first = ready.heights;
+      tile00_first = *ready.heights;
   }
   MOPPE_CHECK (uploaded >= 9);
   MOPPE_CHECK (tile00_first.size () ==
@@ -599,7 +614,7 @@ MOPPE_TEST (fine_terrain_cache_streams_and_reloads) {
   std::vector<SurfaceElevation> tile00_reloaded;
   while (cache.pop_ready_gpu_tile (ready)) {
     if (ready.tx == 0 && ready.tz == 0)
-      tile00_reloaded = ready.heights;
+      tile00_reloaded = *ready.heights;
   }
   MOPPE_CHECK (tile00_reloaded == tile00_first);
   const auto sampled_reloaded = cache.sample_height (probe);

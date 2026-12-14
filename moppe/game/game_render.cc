@@ -7,6 +7,34 @@
 
 namespace moppe {
   namespace game {
+    std::uint64_t MoppeGame::upload_fine_terrain (render::Renderer& r,
+                                                  bool prime) {
+      if (!m_fine_terrain) {
+        r.set_fine_terrain_window ({});
+        return 0;
+      }
+      // Cover the central 3x3 immediately at spawn or after a cut. Stream
+      // the rest without draining 64 tiles (~16 MiB) into one frame arena.
+      using Cache = terrain::FineTerrainCache;
+      const int budget = prime ? 9 : 4;
+      Cache::ReadyTile tile;
+      for (int i = 0; i < budget && m_fine_terrain->pop_ready_gpu_tile (tile);
+           ++i)
+        r.upload_fine_terrain_tile (tile.slot_x,
+                                    tile.slot_z,
+                                    static_cast<int> (Cache::tile_fine),
+                                    *tile.heights);
+      const auto window = m_fine_terrain->window_state ();
+      r.set_fine_terrain_window ({
+        .origin_tx = window.origin_tx,
+        .origin_tz = window.origin_tz,
+        .tile_coarse_cells = window.tile_coarse_cells,
+        .window_side = window.window_side,
+        .valid_mask = window.valid_mask,
+      });
+      return window.revision;
+    }
+
     void MoppeGame::render (render::Renderer& r) {
       MOPPE_PROFILE_FRAME ();
       MOPPE_PROFILE_ZONE ("MoppeGame::render");
@@ -52,26 +80,9 @@ namespace moppe {
           } else
             m_fine_terrain->update_focus (plan (frame.camera.position));
           m_fine_terrain->refine_queued ();
-          terrain::FineTerrainCache::ReadyTile ready;
-          const int budget = prime ? 9 : 4;
-          for (int i = 0;
-               i < budget && m_fine_terrain->pop_ready_gpu_tile (ready);
-               ++i)
-            r.upload_fine_terrain_tile (
-              ready.slot_x,
-              ready.slot_z,
-              static_cast<int> (terrain::FineTerrainCache::tile_fine),
-              ready.heights);
-          const auto win = m_fine_terrain->window_state ();
+          const auto revision = upload_fine_terrain (r, prime);
           m_places.settle_sites (
-            r, world_ground (), m_trunk_field, logic ().m_camp, win.revision);
-          r.set_fine_terrain_window ({
-            .origin_tx = win.origin_tx,
-            .origin_tz = win.origin_tz,
-            .tile_coarse_cells = win.tile_coarse_cells,
-            .window_side = win.window_side,
-            .valid_mask = win.valid_mask,
-          });
+            r, world_ground (), m_trunk_field, logic ().m_camp, revision);
         }
 
         {

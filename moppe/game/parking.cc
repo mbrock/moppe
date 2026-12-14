@@ -513,6 +513,7 @@ namespace moppe::game {
       near_spawn (lot.ground,
                   lot.spawn,
                   terrain::at_elevation (pick, lot.ground.elevation (pick)));
+    lot.session.fleet ().snowmobile.set_trunks (&lot.trunks);
     lot.session.fleet ().snowmobile.place (at, heading);
     std::cerr << "moppe: snowmobile parked "
               << std::lround (meters_value (from_spawn (lot.spawn, at)))
