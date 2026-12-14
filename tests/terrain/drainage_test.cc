@@ -10,6 +10,7 @@
 #include <vector>
 
 using namespace moppe::terrain;
+using moppe::square_meters_t;
 namespace u = moppe::u;
 
 namespace {
