@@ -1,9 +1,11 @@
 #include <moppe/game/map_vectors.hh>
+#include <moppe/profile.hh>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <numbers>
 #include <unordered_map>
 #include <utility>
@@ -65,6 +67,10 @@ namespace moppe::game {
       const Vec2& lap = plan_value (period);
       return plan_displacement (wrap_delta (x_of (d), lap.x () * u::m),
                                 wrap_delta (z_of (d), lap.z () * u::m));
+    }
+
+    meters_t view_padding (const MapViewTransform& v) {
+      return 0.08f * std::max (v.span_x, v.span_z) + 120.0f * u::m;
     }
 
     struct ScreenPt {
@@ -290,8 +296,7 @@ namespace moppe::game {
       const meters_t period_z = plan_value (v.period).z () * u::m;
       if (period_x <= 0.0f * u::m || period_z <= 0.0f * u::m)
         return;
-      const meters_t pad =
-        0.08f * std::max (v.span_x, v.span_z) + 120.0f * u::m;
+      const meters_t pad = view_padding (v);
       const meters_t lim_x = 0.5f * v.span_x + pad;
       const meters_t lim_z = 0.5f * v.span_z + pad;
 
@@ -906,13 +911,65 @@ namespace moppe::game {
     labels.insert (labels.end (), m_labels.begin (), m_labels.end ());
   }
 
+  void MapCurveBounds::build (const terrain::RiverNetwork& rivers,
+                              const terrain::RoadNetwork& roads) {
+    const auto bounds = [] (const auto& points, auto position) {
+      Box box {};
+      if (!points.empty ()) {
+        auto lo = position (points.front ());
+        auto hi = lo;
+        for (const auto& point : points) {
+          const auto p = position (point);
+          lo = plan_position (std::min (x_of (lo), x_of (p)),
+                              std::min (z_of (lo), z_of (p)));
+          hi = plan_position (std::max (x_of (hi), x_of (p)),
+                              std::max (z_of (hi), z_of (p)));
+        }
+        box.half = (hi - lo) * 0.5f;
+        box.center = lo + box.half;
+      }
+      return box;
+    };
+    reaches.clear ();
+    for (const auto& reach : rivers.reaches)
+      reaches.push_back (bounds (reach.alignment.points,
+                                 [] (const auto& p) { return p.place; }));
+    ways.clear ();
+    for (const auto& road : roads.roads)
+      ways.push_back (bounds (road.points, std::identity {}));
+  }
+
+  bool MapCurveBounds::Box::outside (const MapViewTransform& view) const {
+    if (view.whole_world)
+      return false;
+    const auto d = map_vec::wrap_delta (center - view.center, view.period);
+    const auto pad = map_vec::view_padding (view);
+    // Across half a lap the shortest segment can leave the raw bounds.
+    // In that axis let the exact per-segment test decide.
+    const auto misses =
+      [pad] (meters_t offset, meters_t radius, meters_t span, meters_t period) {
+        return radius < 0.25f * period &&
+               abs (offset) > radius + 0.5f * span + pad + 1.0f * u::m;
+      };
+    return misses (x_of (d),
+                   x_of (half),
+                   view.span_x,
+                   plan_value (view.period).x () * u::m) ||
+           misses (z_of (d),
+                   z_of (half),
+                   view.span_z,
+                   plan_value (view.period).z () * u::m);
+  }
+
   void emit_map_curves (render::CurveList& curves,
                         const MapViewTransform& view,
                         const terrain::RiverNetwork& rivers,
                         const terrain::TrailNetwork& trails,
                         const terrain::RoadNetwork& roads,
                         bool include_grid,
-                        bool include_sightlines) {
+                        bool include_sightlines,
+                        const MapCurveBounds* bounds) {
+    MOPPE_PROFILE_ZONE ("hud.emit_map_curves");
     using namespace map_vec;
     const meters_t period_x = plan_value (view.period).x () * u::m;
     const meters_t period_z = plan_value (view.period).z () * u::m;
@@ -1013,7 +1070,11 @@ namespace moppe::game {
 
     std::vector<plan_position_t> reach_pts;
     std::vector<points_t> reach_hw;
-    for (const terrain::RiverReach& reach : rivers.reaches) {
+    for (std::size_t k = 0; k < rivers.reaches.size (); ++k) {
+      if (bounds && k < bounds->reaches.size () &&
+          bounds->reaches[k].outside (view))
+        continue;
+      const auto& reach = rivers.reaches[k];
       const auto& pts = reach.alignment.points;
       if (pts.size () < 2)
         continue;
@@ -1120,7 +1181,10 @@ namespace moppe::game {
     const points_t footpath_hw = (0.44f + 0.22f * zoom_t) * u::pt;
     const points_t old_road_hw = (0.65f + 0.35f * zoom_t) * u::pt;
 
-    for (const terrain::Road& road : roads.roads) {
+    for (std::size_t k = 0; k < roads.roads.size (); ++k) {
+      if (bounds && k < bounds->ways.size () && bounds->ways[k].outside (view))
+        continue;
+      const auto& road = roads.roads[k];
       if (road.points.size () < 2)
         continue;
       const bool abandoned = road.abandoned > age_t {};

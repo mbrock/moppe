@@ -87,6 +87,19 @@ namespace moppe::game {
     std::vector<ContourLabel> m_labels;
   };
 
+  // Built once with the relief map for the world's immutable networks.
+  struct MapCurveBounds {
+    struct Box {
+      plan_position_t center {};
+      plan_displacement_t half {};
+      bool outside (const MapViewTransform& view) const;
+    };
+    std::vector<Box> reaches;
+    std::vector<Box> ways;
+    void build (const terrain::RiverNetwork& rivers,
+                const terrain::RoadNetwork& roads);
+  };
+
   // Emits cartographic grid hairlines, smooth analytic Bézier rivers (tapered
   // with bank casings), roads (seamless two-pass casing + fill), footpaths,
   // abandoned ways, red dashed trails, and sanctuary sightlines.
@@ -96,7 +109,8 @@ namespace moppe::game {
                         const terrain::TrailNetwork& trails,
                         const terrain::RoadNetwork& roads,
                         bool include_grid = true,
-                        bool include_sightlines = true);
+                        bool include_sightlines = true,
+                        const MapCurveBounds* bounds = nullptr);
 
   // Draws scale-true built footprints (farmhouses, barns, mills, runway with
   // centerline, helipad/launch pads, piers), surveyor sanctuary triangles,

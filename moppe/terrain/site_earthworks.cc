@@ -121,6 +121,19 @@ namespace moppe::terrain {
     }
   }
 
+  SiteEarthworks SiteEarthworks::overlapping (plan_position_t center,
+                                              meters_t half_x,
+                                              meters_t half_z) const {
+    SiteEarthworks result (m_period);
+    for (const auto& pad : m_pads) {
+      const auto d = torus_offset (pad.center, center, m_period);
+      const auto reach = earthworks_parts::pad_outer_radius (pad);
+      if (abs (x_of (d)) <= half_x + reach && abs (z_of (d)) <= half_z + reach)
+        result.add (pad);
+    }
+    return result;
+  }
+
   EarthworkSample SiteEarthworks::sample (plan_position_t at,
                                           SurfaceElevation field) const {
     using namespace earthworks_parts;
@@ -270,16 +283,7 @@ namespace moppe::terrain {
       static_cast<float> (tx) * tile_w, static_cast<float> (tz) * tile_h);
     const plan_position_t tile_center = plan_position (
       x_of (tile_origin) + 0.5f * tile_w, z_of (tile_origin) + 0.5f * tile_h);
-    const meters_t tile_half_diag = 0.5f * hypot (tile_w, tile_h);
-
-    std::vector<const GradingPad*> active;
-    for (const GradingPad& pad : m_pads) {
-      const plan_displacement_t d =
-        torus_offset (pad.center, tile_center, m_period);
-      const meters_t reach = pad_outer_radius (pad) + tile_half_diag;
-      if (abs (x_of (d)) <= reach && abs (z_of (d)) <= reach)
-        active.push_back (&pad);
-    }
+    const auto active = overlapping (tile_center, 0.5f * tile_w, 0.5f * tile_h);
     if (active.empty ())
       return;
 
@@ -291,13 +295,7 @@ namespace moppe::terrain {
           x_of (tile_origin) + (static_cast<float> (fx) + 0.5f) * fine_dx;
         const plan_position_t pt = plan_position (px, pz);
         SurfaceElevation& cell = tile_heights[fz * side + fx];
-        SurfaceElevation h = cell;
-        for (const GradingPad* pad : active) {
-          const EarthworkSample s = eval_pad (*pad, m_period, pt, h);
-          if (s.weight > p0)
-            h = s.height;
-        }
-        cell = h;
+        cell = active.ground (pt, cell);
       }
     }
   }

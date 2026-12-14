@@ -120,6 +120,7 @@ namespace moppe::game {
     meters_t m_paint_span = 0.0f * u::m;
 #endif
     MapContourCache m_contours;
+    MapCurveBounds m_curve_bounds;
     MapStructures m_map_structures;
 
     static HudState hud_state_for (const FrameHud& reading);

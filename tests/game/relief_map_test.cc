@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 using namespace moppe;
 
@@ -398,6 +399,47 @@ MOPPE_TEST (map_vectors_break_antipodal_seam_and_guard_sightlines) {
     const points_t span =
       hypot ((c.p2w[0] - c.p01[0]) * u::pt, (c.p2w[1] - c.p01[1]) * u::pt);
     MOPPE_CHECK (span < 120.0f * u::pt);
+  }
+}
+
+MOPPE_TEST (map_bounds_preserve_local_curves_across_wraps) {
+  const auto lap = 10000.f * u::m;
+  const terrain::TerrainDomain domain (16, 16, lap / 16.f, lap / 16.f);
+  const terrain::TrailNetwork trails { .domain = domain,
+                                       .use = terrain::TrailUseMap (domain) };
+  terrain::RoadNetwork roads;
+  terrain::RiverNetwork rivers {};
+  for (const float x : { 0.f, 5000.f }) {
+    auto& road = roads.roads.emplace_back ();
+    road.points = { plan_position (x - 80.f, 0.f),
+                    plan_position (x + 80.f, 0.f) };
+    auto& reach = rivers.reaches.emplace_back ();
+    for (auto at : road.points)
+      reach.alignment.points.push_back (
+        { .place = at, .contributing_area = 100.f * u::m2 });
+  }
+  // This segment takes the short way across the seam.
+  roads.roads.emplace_back ().points = { plan_position (9900.f, 50.f),
+                                         plan_position (100.f, 50.f) };
+  game::MapCurveBounds bounds;
+  bounds.build (rivers, roads);
+  game::MapViewTransform view {};
+  view.period = plan_extent (lap, lap);
+  view.span_x = view.span_z = 600.f * u::m;
+  view.right_x = view.down_z = (300.f * u::pt) / view.span_x;
+  MOPPE_CHECK (bounds.ways[1].outside (view));
+  MOPPE_CHECK (bounds.reaches[1].outside (view));
+  for (const float x : { 0.f, 5000.f, 10010.f }) {
+    view.center = plan_position (x, 0.f);
+    render::CurveList all, local;
+    game::emit_map_curves (all, view, rivers, trails, roads, false, false);
+    game::emit_map_curves (
+      local, view, rivers, trails, roads, false, false, &bounds);
+    MOPPE_CHECK (!all.empty ());
+    MOPPE_CHECK (all.size () == local.size ());
+    MOPPE_CHECK (std::memcmp (all.curves ().data (),
+                              local.curves ().data (),
+                              all.size () * sizeof (render::BezierCurve)) == 0);
   }
 }
 

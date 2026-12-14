@@ -1430,6 +1430,7 @@ namespace moppe::game {
     const int size = std::min (limit, 2 * world.recipe ().resolution ());
     m_map_structures = collect_map_structures (places, base);
     m_contours.clear ();
+    m_curve_bounds.build (world.rivers (), world.roads ());
     // Analytic GPU Béziers draw roads, rivers, trails, sightlines, buildings,
     // and grid at native display resolution; bake pure luminous relief, water,
     // and whole-world contours into the base sheet.
@@ -1742,6 +1743,7 @@ namespace moppe::game {
     m_paint_span = 0.0f * u::m;
 #endif
     m_contours.clear ();
+    m_curve_bounds = {};
     m_map_structures = {};
     map.forget ();
   }
@@ -2314,7 +2316,8 @@ namespace moppe::game {
                            w.world.trails (),
                            w.world.roads (),
                            false,
-                           false);
+                           false,
+                           &m_curve_bounds);
           curves.translate (in_points (safe_insets.left),
                             in_points (safe_insets.top));
           r.draw_hud_curves (curves);

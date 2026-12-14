@@ -76,6 +76,11 @@ namespace moppe::terrain {
       return m_pads;
     }
 
+    // Retain pads that can affect this rectangle, in grading order.
+    [[nodiscard]] SiteEarthworks overlapping (plan_position_t center,
+                                              meters_t half_x,
+                                              meters_t half_z) const;
+
     // Evaluates all pads at `at` over natural terrain `field`.
     [[nodiscard]] EarthworkSample sample (plan_position_t at,
                                           SurfaceElevation field) const;

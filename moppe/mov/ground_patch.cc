@@ -1,5 +1,6 @@
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/mov/ground_patch.hh>
+#include <moppe/profile.hh>
 #include <moppe/terrain/torus.hh>
 
 #include <algorithm>
@@ -82,15 +83,18 @@ namespace moppe::mov {
     return the_ice (pt) > field;
   }
 
-  float ground_height (const map::SurfaceGeometry& surface, float x, float z) {
-    if (!std::isfinite (x) || !std::isfinite (z))
-      return 0.0f;
-    const plan_position_t at = moppe::plan_position (x, z);
+  static meters_t
+  ground_height_with_pads (const map::SurfaceGeometry& surface,
+                           plan_position_t at,
+                           const terrain::SiteEarthworks* pads) {
+    if (!std::isfinite (meters_value (x_of (at))) ||
+        !std::isfinite (meters_value (z_of (at))))
+      return 0.0f * u::m;
     const terrain::SurfaceElevation field = base_elevation (surface, at);
     terrain::SurfaceElevation h =
       &surface == roads_surface ? the_roads->ground (at, field) : field;
-    if (&surface == earthworks_surface && the_earthworks)
-      h = the_earthworks->ground (at, h);
+    if (pads)
+      h = pads->ground (at, h);
     if (&surface == floors_surface && the_floors) {
       if (const auto floor = the_floors (at))
         h = std::max (h, *floor);
@@ -100,7 +104,14 @@ namespace moppe::mov {
       if (ice > h)
         h = ice;
     }
-    return terrain::surface_elevation_value (h);
+    return terrain::surface_elevation_value (h) * u::m;
+  }
+
+  float ground_height (const map::SurfaceGeometry& surface, float x, float z) {
+    return meters_value (ground_height_with_pads (
+      surface,
+      moppe::plan_position (x, z),
+      &surface == earthworks_surface ? the_earthworks : nullptr));
   }
 
   Vec3 ground_normal (const map::SurfaceGeometry& surface, float x, float z) {
@@ -243,16 +254,21 @@ namespace moppe::mov {
     m_refinement_revision = m_surface == refinement_surface && the_refinement
                               ? the_refinement->revision ()
                               : 0;
+    MOPPE_PROFILE_ZONE ("GroundPatch::build");
+    // Cull once for the whole grid instead of checking every site at
+    // every height sample. Keep the same road, pad, floor and ice order.
+    const auto half = 0.5f * (n - 1);
+    const auto pads =
+      m_surface == earthworks_surface && the_earthworks
+        ? the_earthworks->overlapping (centre (), half * m_dx, half * m_dz)
+        : terrain::SiteEarthworks {};
     std::vector<float> heights (n * n);
     meters_t lowest = 1e30f * u::m, highest = -1e30f * u::m;
     for (int j = 0; j < n; ++j)
       for (int i = 0; i < n; ++i) {
-        const meters_t h =
-          surface_elevation_at (
-            *m_surface,
-            meters_value (static_cast<float> (column + i) * m_dx),
-            meters_value (static_cast<float> (row + j) * m_dz)) *
-          u::m;
+        const auto at = plan_position ((column + i) * m_dx, (row + j) * m_dz);
+        const meters_t h = ground_height_with_pads (
+          *m_surface, at, pads.empty () ? nullptr : &pads);
         heights[j * n + i] = meters_value (h);
         lowest = std::min (lowest, h);
         highest = std::max (highest, h);

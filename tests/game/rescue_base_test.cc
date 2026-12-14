@@ -1052,3 +1052,28 @@ MOPPE_TEST (trailhead_base_clearance_wraps_across_torus_and_guards_runway) {
   zero_rw.profile[0] = 42.0f * u::m;
   MOPPE_CHECK (runway_elevation_at (zero_rw, 5.0f * u::m) == 42.0f * u::m);
 }
+
+MOPPE_TEST (local_earthworks_match_overlapping_pads_across_the_seam) {
+  terrain::SiteEarthworks pads (plan_extent (500.f * u::m, 300.f * u::m));
+  const auto field = terrain::surface_elevation_point (10.f * u::m);
+  pads.add ({ .center = plan_position (498.f, 280.f),
+              .half_x = 3.f * u::m,
+              .half_z = 4.f * u::m,
+              .elevation = field + 5.f * u::m,
+              .apron_forward = 25.f * u::m,
+              .apron_half_x = 6.f * u::m });
+  pads.add ({ .center = plan_position (250.f, 150.f),
+              .half_x = 10.f * u::m,
+              .elevation = field });
+  pads.add ({ .center = plan_position (2.f, 1.f),
+              .half_x = 4.f * u::m,
+              .elevation = field - 2.f * u::m });
+  const auto local =
+    pads.overlapping (plan_position (500.f, 0.f), 12.f * u::m, 6.f * u::m);
+  MOPPE_CHECK (local.size () == 2);
+  for (int x = 488; x <= 512; ++x)
+    for (int z = -6; z <= 6; ++z) {
+      const auto at = plan_position (x * u::m, z * u::m);
+      MOPPE_CHECK (local.ground (at, field) == pads.ground (at, field));
+    }
+}
