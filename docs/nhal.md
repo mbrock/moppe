@@ -613,8 +613,14 @@ indirect argument needs it, with UAV barriers between writes.
 
 During a frame Direct3D 12 records initial buffer and texture uploads on
 the frame's command list and retires staging resources at its fence.
-Submitting and waiting for setup work during a draw would drain earlier
-frames whenever a streamed mesh first appeared. Consecutive draws can
+Between frames, uploads share a setup list for the upcoming frame slot.
+Submit it on the same queue ahead of the frame and keep both source and
+destination alive until the frame fence, including when a newer tile
+replaces a handle before the draw. Readback, an explicit idle wait or a
+full batch (16 MiB or 128 copies) drains setup synchronously. An ordinary
+streaming update can now replace a mesh or text while older frames run.
+
+Consecutive draws can
 reuse the last copy of an identical texture descriptor table after checking
 transitions and attachment hazards. Metal caches argument table entries
 for the frame and pipeline state for each command encoder.

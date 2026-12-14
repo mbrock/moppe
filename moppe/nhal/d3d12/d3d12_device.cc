@@ -297,13 +297,13 @@ namespace moppe::nhal {
                                             IID_PPV_ARGS (&m_list)),
                "command list");
         m_list->Close ();
-        check (
-          m_device->CreateCommandAllocator (D3D12_COMMAND_LIST_TYPE_DIRECT,
-                                            IID_PPV_ARGS (&m_setup_allocator)),
-          "setup allocator");
+        for (auto& allocator : m_setup_allocators)
+          check (m_device->CreateCommandAllocator (
+                   D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS (&allocator)),
+                 "setup allocator");
         check (m_device->CreateCommandList (0,
                                             D3D12_COMMAND_LIST_TYPE_DIRECT,
-                                            m_setup_allocator.Get (),
+                                            m_setup_allocators[0].Get (),
                                             nullptr,
                                             IID_PPV_ARGS (&m_setup)),
                "setup list");
@@ -472,6 +472,7 @@ namespace moppe::nhal {
             "buffer");
           if (copy_bytes > 0) {
             stage_upload (
+              buffer.resource,
               copy_bytes,
               [&] (std::byte* dst) {
                 std::memcpy (dst, initial.data (), copy_bytes);
@@ -604,6 +605,7 @@ namespace moppe::nhal {
         m_device->GetCopyableFootprints (
           &rd, level, 1, 0, &footprint, nullptr, nullptr, &total);
         stage_upload (
+          t.resource,
           total,
           [&] (std::byte* dst) {
             for (std::size_t y = 0; y < height; ++y)
@@ -776,6 +778,14 @@ namespace moppe::nhal {
         wait_for (m_slot_fence[slot]);
         step ("begin_frame: collecting");
         collect ();
+        if (!m_setup_refs.empty ()) {
+          // A separate submission on this queue orders transfers before
+          // draws and lets implicitly promoted buffers decay to COMMON.
+          submit_setup ();
+          for (auto& resource : m_setup_refs)
+            m_retired.retire (next, { std::move (resource) });
+          m_setup_refs.clear ();
+        }
         m_serial = next;
         m_slot = slot;
         check (m_allocators[slot]->Reset (), "reset allocator");
@@ -1091,7 +1101,13 @@ namespace moppe::nhal {
       }
 
       void wait_idle () override {
-        if (m_serial)
+        if (!m_setup_refs.empty ())
+          finish_setup ();
+        else if (m_serial != m_slot_fence[m_slot]) {
+          // A bind can throw before end_frame signals this serial. Drain
+          // submitted copies without waiting for the abandoned frame.
+          drain_queue ();
+        } else if (m_serial)
           wait_for (m_serial);
         collect ();
       }
@@ -1581,7 +1597,10 @@ namespace moppe::nhal {
       // the staging resource with the frame. A separate setup submission
       // would wait for all older frames for every mesh or texture upload.
       template <typename Fill, typename Copy>
-      void stage_upload (UINT64 bytes, Fill fill, Copy copy) {
+      void stage_upload (const ComPtr<ID3D12Resource>& destination,
+                         UINT64 bytes,
+                         Fill fill,
+                         Copy copy) {
         ComPtr<ID3D12Resource> staging;
         const auto upload = heap (D3D12_HEAP_TYPE_UPLOAD);
         const auto desc = buffer_desc (bytes);
@@ -1602,27 +1621,50 @@ namespace moppe::nhal {
           copy (m_list.Get (), staging.Get ());
           m_retired.retire (m_serial, { staging });
         } else {
-          begin_setup ();
+          // Streaming publishes meshes and lettering between frames.
+          // Keep both ends alive even if the handle is replaced before
+          // the next frame. Bound staging memory during a bulk load.
+          if (m_setup_refs.empty ())
+            begin_setup ();
           copy (m_setup.Get (), staging.Get ());
-          finish_setup ();
+          m_setup_refs.push_back (std::move (staging));
+          m_setup_refs.push_back (destination);
+          m_setup_bytes += bytes;
+          if (m_setup_bytes >= (16u << 20) || m_setup_refs.size () >= 256)
+            finish_setup ();
         }
       }
 
-      // Setup copies run on their own list and finish before returning.
+      // As with the render list, only reuse a slot after its fence.
+      // Resetting the list itself can use a different allocator each time.
       void begin_setup () {
-        check (m_setup_allocator->Reset (), "reset setup allocator");
-        check (m_setup->Reset (m_setup_allocator.Get (), nullptr),
-               "reset setup list");
+        const auto slot = (m_serial + 1) % frames_in_flight;
+        wait_for (m_slot_fence[slot]);
+        auto& allocator = m_setup_allocators[slot];
+        check (allocator->Reset (), "reset setup allocator");
+        check (m_setup->Reset (allocator.Get (), nullptr), "reset setup list");
       }
 
-      void finish_setup () {
+      void submit_setup () {
         check (m_setup->Close (), "close setup list");
         ID3D12CommandList* lists[] = { m_setup.Get () };
         m_queue->ExecuteCommandLists (1, lists);
+        m_setup_bytes = 0;
+      }
+
+      // Explicit synchronization for readback, idle, or a full batch.
+      void finish_setup () {
+        submit_setup ();
+        drain_queue ();
+        m_setup_refs.clear ();
+      }
+
+      void drain_queue () {
         const std::uint64_t value = ++m_setup_serial;
         check (m_queue->Signal (m_setup_fence.Get (), value), "setup signal");
         if (m_setup_fence->GetCompletedValue () < value) {
-          m_setup_fence->SetEventOnCompletion (value, m_event);
+          check (m_setup_fence->SetEventOnCompletion (value, m_event),
+                 "setup event");
           WaitForSingleObjectEx (m_event, INFINITE, FALSE);
         }
       }
@@ -1710,7 +1752,10 @@ namespace moppe::nhal {
       std::array<void*, frames_in_flight> m_arena_data {};
       std::array<std::uint64_t, frames_in_flight> m_slot_fence {};
       ComPtr<ID3D12GraphicsCommandList> m_list;
-      ComPtr<ID3D12CommandAllocator> m_setup_allocator;
+      std::array<ComPtr<ID3D12CommandAllocator>, frames_in_flight>
+        m_setup_allocators;
+      std::vector<ComPtr<ID3D12Resource>> m_setup_refs;
+      UINT64 m_setup_bytes = 0;
       ComPtr<ID3D12GraphicsCommandList> m_setup;
       ComPtr<IDXGISwapChain3> m_swapchain;
       std::array<Texture, frames_in_flight> m_backbuffers;
