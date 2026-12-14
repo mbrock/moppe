@@ -279,8 +279,11 @@ namespace moppe::terrain {
     const meters_t fine_dz = coarse_dz / static_cast<float> (factor);
     const meters_t tile_w = coarse_dx * static_cast<float> (tile_coarse);
     const meters_t tile_h = coarse_dz * static_cast<float> (tile_coarse);
-    const plan_position_t tile_origin = plan_position (
-      static_cast<float> (tx) * tile_w, static_cast<float> (tz) * tile_h);
+    // Each coarse sample is the centroid of its fine cells. Start the
+    // footprint half a coarse cell before it, including at the torus seam.
+    const plan_position_t tile_origin =
+      plan_position (static_cast<float> (tx) * tile_w - 0.5f * coarse_dx,
+                     static_cast<float> (tz) * tile_h - 0.5f * coarse_dz);
     const plan_position_t tile_center = plan_position (
       x_of (tile_origin) + 0.5f * tile_w, z_of (tile_origin) + 0.5f * tile_h);
     const auto active = overlapping (tile_center, 0.5f * tile_w, 0.5f * tile_h);

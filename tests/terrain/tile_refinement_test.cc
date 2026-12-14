@@ -465,6 +465,29 @@ MOPPE_TEST (tile_refinement_experiment_2_ground_truth_fidelity) {
   MOPPE_CHECK (channel_offset < 5.0f * u::m);
 }
 
+MOPPE_TEST (refined_grading_stays_under_its_site_across_the_world_seam) {
+  const TerrainDomain domain (512, 512, 24.f * u::m, 16.f * u::m);
+  const auto field = surface_elevation_point (80.f * u::m);
+  const auto slab = field - 2.f * u::m;
+  std::vector<SurfaceElevation> heights (domain.size (), field);
+  SiteEarthworks pads (plan_extent (domain.period_x (), domain.period_z ()));
+  // The four fine samples bracketing the coarse node are at ±3 m, ±2 m.
+  const auto center = plan_position (0.f * u::m, 1024.f * u::m);
+  pads.add ({ .center = center,
+              .half_x = 4.f * u::m,
+              .half_z = 3.f * u::m,
+              .elevation = slab });
+  FineTerrainCache cache (domain, heights, {});
+  cache.set_earthworks (pads);
+  cache.prime_around (center, 1);
+  MOPPE_CHECK (cache.sample_height (center) == slab);
+  MOPPE_CHECK (cache.sample_height (
+                 plan_position (domain.period_x (), 1024.f * u::m)) == slab);
+  // Half a coarse cell southwest, outside even the batter.
+  const auto outside = plan_position (-12.f * u::m, 1016.f * u::m);
+  MOPPE_CHECK (cache.sample_height (outside) == field);
+}
+
 MOPPE_TEST (fine_terrain_cache_streams_and_reloads) {
   // 1024 x 1024 coarse grid (16 x 16 tiles of 64x64 coarse -> 256x256 fine)
   // at 10 m spacing (~10.24 km torus), larger than the 8x8 toroidal window
