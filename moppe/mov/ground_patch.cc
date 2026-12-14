@@ -280,17 +280,25 @@ namespace moppe::mov {
                            const TrunkField* trunks,
                            int column,
                            int row) {
+    MOPPE_PROFILE_ZONE ("GroundPatch::build");
     const int n = m_params.samples;
+    // Check the old footprint against the very snapshot we will sample.
+    // A changed attachment, replaced tile, or lost world invalidates all
+    // of it. A distant teleport has no overlap, even across a map seam.
+    const auto fine = fine_snapshot (*m_surface);
+    const auto dc = std::int64_t (column) - m_column;
+    const auto dr = std::int64_t (row) - m_row;
+    const bool reuse = m_height_field && std::abs (dc) < n &&
+                       std::abs (dr) < n &&
+                       m_attachment_revision == attachment_revision &&
+                       m_heights == height_revision (fine.get ());
+    destroy ();
     m_column = column;
     m_row = row;
-    // Keep every sample and the revision describing them on one immutable
-    // window, even while the worker is installing the next tiles.
-    const auto fine = fine_snapshot (*m_surface);
     m_attachment_revision = attachment_revision;
     m_refinement_revision = fine ? fine->revision : 0;
     m_heights = height_revision (fine.get ());
     m_box_revision = trunks ? trunks->box_revision () : 0;
-    MOPPE_PROFILE_ZONE ("GroundPatch::build");
     // Cull once for the whole grid instead of checking every site at
     // every height sample. Keep the same road, pad, floor and ice order.
     const auto half = 0.5f * (n - 1);
@@ -298,21 +306,33 @@ namespace moppe::mov {
       m_surface == earthworks_surface && the_earthworks
         ? the_earthworks->overlapping (centre (), half * m_dx, half * m_dz)
         : terrain::SiteEarthworks {};
-    std::vector<float> heights (n * n);
+    m_samples.resize (n * n);
     meters_t lowest = 1e30f * u::m, highest = -1e30f * u::m;
-    for (int j = 0; j < n; ++j)
-      for (int i = 0; i < n; ++i) {
-        const auto at = plan_position ((column + i) * m_dx, (row + j) * m_dz);
-        const meters_t h = ground_height_with_pads (
-          *m_surface, at, pads.empty () ? nullptr : &pads, fine.get ());
-        heights[j * n + i] = meters_value (h);
+    // Translate in place, reading ahead of the write in each axis. A
+    // vehicle crossing the grid samples only the newly exposed strips.
+    const int sx = reuse ? static_cast<int> (dc) : n;
+    const int sz = reuse ? static_cast<int> (dr) : n;
+    for (int z = 0; z < n; ++z) {
+      const int j = sz < 0 ? n - 1 - z : z;
+      for (int x = 0; x < n; ++x) {
+        const int i = sx < 0 ? n - 1 - x : x;
+        meters_t h;
+        if (j + sz >= 0 && j + sz < n && i + sx >= 0 && i + sx < n) {
+          h = m_samples[(j + sz) * n + i + sx] * u::m;
+        } else {
+          const auto at = plan_position ((column + i) * m_dx, (row + j) * m_dz);
+          h = ground_height_with_pads (
+            *m_surface, at, pads.empty () ? nullptr : &pads, fine.get ());
+        }
+        m_samples[j * n + i] = meters_value (h);
         lowest = std::min (lowest, h);
         highest = std::max (highest, h);
       }
+    }
     // Quantization spans only this patch, so the height steps stay at a
     // millimetre or so even on a mountainside.
     b3HeightFieldDef field {};
-    field.heights = heights.data ();
+    field.heights = m_samples.data ();
     field.scale = { meters_value (m_dx), 1.0f, meters_value (m_dz) };
     field.countX = n;
     field.countZ = n;
@@ -589,7 +609,6 @@ namespace moppe::mov {
     }
     int column = 0, row = 0;
     origin_for (p, column, row);
-    destroy ();
     build (world, trunks, column, row);
   }
 }

@@ -399,6 +399,11 @@ MOPPE_TEST (vehicle_ground_tracks_only_local_fine_tiles_and_their_taps) {
   b3WorldDef def = b3DefaultWorldDef ();
   b3WorldId world = b3CreateWorld (&def);
   mov::GroundPatch patch (surface, {});
+  int reads = 0;
+  mov::attach_floors (surface, [&] (plan_position_t) {
+    ++reads;
+    return std::optional<terrain::SurfaceElevation> {};
+  });
   const Vec3 parked (-24.5f, 10.0f, 32.0f);
   int col, row;
   patch.origin_for (parked, col, row);
@@ -406,6 +411,7 @@ MOPPE_TEST (vehicle_ground_tracks_only_local_fine_tiles_and_their_taps) {
 
   const auto prime = [&] (int tx) {
     const auto old = patch.ground ();
+    reads = 0;
     const auto at = plan_position ((64.0f * tx + 32.0f) * u::m, 32.0f * u::m);
     cache.prime_around (at, 0);
     cache.wait_idle ();
@@ -413,7 +419,10 @@ MOPPE_TEST (vehicle_ground_tracks_only_local_fine_tiles_and_their_taps) {
     const auto current = patch.ground ();
     patch.recentre (world, &trunks, parked);
     MOPPE_CHECK (B3_ID_EQUALS (current, patch.ground ()));
-    return !B3_ID_EQUALS (old, current);
+    const bool changed = !B3_ID_EQUALS (old, current);
+    const int n = mov::GroundPatch::Params {}.samples;
+    MOPPE_CHECK (reads == (changed ? n * n : 0));
+    return changed;
   };
   // Windows span [tx - 3, tx + 4]. Start with [7,14], then [8,15].
   MOPPE_CHECK (!prime (10));
@@ -443,5 +452,70 @@ MOPPE_TEST (vehicle_ground_tracks_only_local_fine_tiles_and_their_taps) {
 
   patch.forget ();
   b3DestroyWorld (world);
+  mov::attach_floors (surface, {});
   mov::attach_refinement (surface, nullptr);
+}
+
+MOPPE_TEST (vehicle_ground_reuses_only_live_overlapping_samples) {
+  auto surface = jeep_test_ground ([] (float, float) { return 0.f; });
+  mov::GroundPatch::Params params;
+  constexpr int n = 33;
+  params.samples = n;
+  params.recentre_distance = 4.f * u::m;
+  params.ground_bit = 1;
+  params.ground_mask = 0xffff;
+  mov::GroundPatch patch (surface, params);
+  b3WorldDef def = b3DefaultWorldDef ();
+  b3WorldId world = b3CreateWorld (&def);
+  int reads = 0;
+  meters_t lift = 10.f * u::m;
+  const auto height = [&] (plan_position_t p) {
+    return lift + x_of (p) / 8 + z_of (p) / 4;
+  };
+  const auto floor = [&] (plan_position_t p) {
+    ++reads;
+    return terrain::surface_elevation_point (height (p));
+  };
+  mov::attach_floors (surface, floor);
+  int col, row;
+  patch.origin_for (Vec3 (32, 0, 32), col, row);
+  patch.build (world, nullptr, col, row);
+  MOPPE_CHECK (reads == n * n);
+
+  const auto move = [&] (int x, int z, bool fresh = false) {
+    const int old_col = patch.column (), old_row = patch.row ();
+    reads = 0;
+    patch.recentre (world, nullptr, Vec3 (x, 0, z));
+    const auto overlap = [] (int d) { return std::max (0, n - std::abs (d)); };
+    const int kept =
+      overlap (patch.column () - old_col) * overlap (patch.row () - old_row);
+    MOPPE_CHECK (reads == n * n - (fresh ? 0 : kept));
+    // Raycast all four corners and the reused centre. Asymmetric slopes
+    // expose a shifted column or row, including when moving backwards.
+    for (int dz : { -7, 0, 7 })
+      for (int dx : { -7, 0, 7 }) {
+        const auto at =
+          plan_position ((x + dx + 0.1f) * u::m, (z + dz + 0.2f) * u::m);
+        const b3RayResult hit = b3World_CastRayClosest (
+          world,
+          { meters_value (x_of (at)), 100, meters_value (z_of (at)) },
+          { 0, -120, 0 },
+          b3DefaultQueryFilter ());
+        MOPPE_CHECK (hit.hit);
+        MOPPE_CHECK_NEAR (hit.point.y, meters_value (height (at)), 0.003f);
+      }
+  };
+  move (37, 32);
+  move (32, 32);
+  move (27, 38);
+  move (32, 32);
+  move (37, 38);
+  move (32, 32);
+  move (80, 80);
+  lift = 17.f * u::m;
+  mov::attach_floors (surface, floor);
+  move (80, 80, true);
+  patch.forget ();
+  b3DestroyWorld (world);
+  mov::attach_floors (surface, {});
 }
