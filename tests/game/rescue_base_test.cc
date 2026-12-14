@@ -1076,4 +1076,16 @@ MOPPE_TEST (local_earthworks_match_overlapping_pads_across_the_seam) {
       const auto at = plan_position (x * u::m, z * u::m);
       MOPPE_CHECK (local.ground (at, field) == pads.ground (at, field));
     }
+
+  // Batched grading must preserve the order of overlapping cuts and fills,
+  // including the apron that reaches across the z seam into tile (0, 0).
+  const terrain::TerrainDomain domain (100, 60, 5.f * u::m, 5.f * u::m);
+  std::vector<terrain::SurfaceElevation> tile (80 * 80, field);
+  pads.apply_to_tile (domain, 0, 0, 20, 4, tile);
+  for (int z = 0; z < 80; ++z)
+    for (int x = 0; x < 80; ++x) {
+      const auto at =
+        plan_position ((x - 1.5f) * 1.25f * u::m, (z - 1.5f) * 1.25f * u::m);
+      MOPPE_CHECK (tile[z * 80 + x] == pads.ground (at, field));
+    }
 }

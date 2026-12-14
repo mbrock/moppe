@@ -286,19 +286,27 @@ namespace moppe::terrain {
                      static_cast<float> (tz) * tile_h - 0.5f * coarse_dz);
     const plan_position_t tile_center = plan_position (
       x_of (tile_origin) + 0.5f * tile_w, z_of (tile_origin) + 0.5f * tile_h);
-    const auto active = overlapping (tile_center, 0.5f * tile_w, 0.5f * tile_h);
-    if (active.empty ())
-      return;
-
-    for (std::size_t fz = 0; fz < side; ++fz) {
-      const meters_t pz =
-        z_of (tile_origin) + (static_cast<float> (fz) + 0.5f) * fine_dz;
-      for (std::size_t fx = 0; fx < side; ++fx) {
-        const meters_t px =
-          x_of (tile_origin) + (static_cast<float> (fx) + 0.5f) * fine_dx;
-        const plan_position_t pt = plan_position (px, pz);
-        SurfaceElevation& cell = tile_heights[fz * side + fx];
-        cell = active.ground (pt, cell);
+    // A station town can put a hundred small pads in one tile. Visit
+    // them in grading order, skipping whole rows outside each footprint.
+    for (const auto& pad : m_pads) {
+      const meters_t reach = pad_outer_radius (pad);
+      const plan_displacement_t d =
+        torus_offset (pad.center, tile_center, m_period);
+      if (abs (x_of (d)) > 0.5f * tile_w + reach ||
+          abs (z_of (d)) > 0.5f * tile_h + reach)
+        continue;
+      for (std::size_t fz = 0; fz < side; ++fz) {
+        const meters_t pz =
+          z_of (tile_origin) + (static_cast<float> (fz) + 0.5f) * fine_dz;
+        if (abs (minimum_image_delta (pz - z_of (pad.center),
+                                      z_of (m_period))) > reach)
+          continue;
+        for (std::size_t fx = 0; fx < side; ++fx) {
+          const meters_t px =
+            x_of (tile_origin) + (static_cast<float> (fx) + 0.5f) * fine_dx;
+          SurfaceElevation& cell = tile_heights[fz * side + fx];
+          cell = eval_pad (pad, m_period, plan_position (px, pz), cell).height;
+        }
       }
     }
   }
