@@ -27,9 +27,9 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <iphlpapi.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <iphlpapi.h>
 #elif defined(__unix__) || defined(__APPLE__)
 #define MOPPE_NET_WEB 0
 #define MOPPE_NET_POSIX 1

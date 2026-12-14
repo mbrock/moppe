@@ -157,13 +157,14 @@ namespace moppe::nhal::world {
 
     const render::GroundDetail detail = render::make_ground_detail ();
     constexpr auto side = render::GroundDetail::size;
+    constexpr std::uint32_t mip_count = std::bit_width (unsigned (side));
     const TextureDesc sheet { side,
                               side,
                               Format::rgba8_unorm,
                               usage_sampled,
                               1,
                               "ground detail",
-                              std::bit_width (unsigned (side)) };
+                              mip_count };
     m_detail = device.create_texture (sheet);
     core::upload_rgba (device, m_detail, sheet, detail.pixels);
   }

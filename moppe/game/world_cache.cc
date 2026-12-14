@@ -1125,6 +1125,7 @@ namespace moppe::game {
       file_in (directory, "forest-plan.bin").string ();
 
     std::optional<map::SurfaceGeometry> surface;
+    static_assert (alignof (std::optional<ForestPlan>) >= alignof (ForestPlan));
     std::optional<ForestPlan> forest;
     std::optional<terrain::FloodSurface> flood_surface;
     std::optional<terrain::DrainageReadings> drainage_readings;

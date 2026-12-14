@@ -10,6 +10,7 @@
 
 #include <moppe/game/animals.hh>
 #include <moppe/game/camp_state.hh>
+#include <moppe/game/companion.hh>
 #include <moppe/game/fishing_state.hh>
 #include <moppe/game/game_clock.hh>
 #include <moppe/game/hens.hh>
@@ -30,7 +31,6 @@ namespace moppe::game {
   class BusLine;
   struct ConvivialPlacesPlan;
   class GameSession;
-  struct CompanionSnapshot;
   struct GameLogicState;
 
   struct Surroundings {

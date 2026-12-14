@@ -8,6 +8,7 @@
 #include <moppe/game/game_clock.hh>
 #include <moppe/gfx/math.hh>
 
+#include <algorithm>
 #include <cstdint>
 
 namespace moppe::game {

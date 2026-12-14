@@ -171,18 +171,6 @@ if(EMSCRIPTEN)
   set_source_files_properties(third_party/box3d/src/shape.c
     PROPERTIES COMPILE_OPTIONS -O1)
 endif()
-# nixbox's Xbox compiler searches the MSVC headers before Clang's own, so
-# <emmintrin.h> declares the SSE intrinsics as external functions nothing
-# defines. Box3D's SIMD kernels need Clang's inline definitions first.
-if(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "Clang"
-    AND CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
-  execute_process(
-    COMMAND ${CMAKE_C_COMPILER} -print-resource-dir
-    OUTPUT_VARIABLE MOPPE_CLANG_RESOURCE_DIR
-    OUTPUT_STRIP_TRAILING_WHITESPACE)
-  target_include_directories(box3d SYSTEM BEFORE PRIVATE
-    ${MOPPE_CLANG_RESOURCE_DIR}/include)
-endif()
 
 # CORE-MATH's correctly rounded sin, cos, tan, atan2, exp, log, log2, pow,
 # and hypot in both precisions: each has one right answer, so they agree on
@@ -207,6 +195,20 @@ target_compile_options(core-math PRIVATE -w)
 # would otherwise save and restore around every call (a library call on
 # arm64; third_party/core-math/VENDOR.md).
 target_compile_definitions(core-math PRIVATE CORE_MATH_IGNORE_FLAGS)
+# nixbox's Xbox compiler searches the MSVC headers before Clang's own, so
+# <emmintrin.h> declares the SSE intrinsics as external functions nothing
+# defines. Use Clang's inline definitions for the SIMD kernels.
+if(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "Clang"
+    AND CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
+  execute_process(
+    COMMAND ${CMAKE_C_COMPILER} -print-resource-dir
+    OUTPUT_VARIABLE MOPPE_CLANG_RESOURCE_DIR
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+  foreach(kernel IN ITEMS box3d core-math moppe-zstd)
+    target_include_directories(${kernel} SYSTEM BEFORE PRIVATE
+      ${MOPPE_CLANG_RESOURCE_DIR}/include)
+  endforeach()
+endif()
 # WebAssembly has no floating-point exception flags, and Emscripten's
 # <fenv.h> names none; raising none of them is what CORE-MATH then does.
 if(EMSCRIPTEN)
@@ -766,6 +768,11 @@ endfunction()
 # The engine, built once: every program links it instead of compiling its
 # sources again.
 add_library(moppe-engine STATIC ${MOPPE_ENGINE_SOURCES} ${MOPPE_LOCAL_EVOLUTION_SOURCES})
+if(MOPPE_CLANG_RESOURCE_DIR)
+  # signal.hh also uses SSE2 in the engine's callers.
+  target_include_directories(moppe-engine SYSTEM BEFORE PUBLIC
+    ${MOPPE_CLANG_RESOURCE_DIR}/include)
+endif()
 if(TARGET moppe-nhal-device)
   target_link_libraries(moppe-engine PUBLIC moppe-nhal-device)
 endif()
@@ -779,6 +786,8 @@ elseif(WIN32)
 endif()
 moppe_configure_code_target(moppe-engine PUBLIC)
 if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
+  # MSVC's stable_sort needs aligned temporary storage for SIMD values.
+  target_compile_definitions(moppe-engine PUBLIC _ENABLE_EXTENDED_ALIGNED_STORAGE)
   target_compile_definitions(moppe-engine PRIVATE
     NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 endif()
@@ -1912,7 +1921,7 @@ if(WIN32 AND NOT MOPPE_WINDOWS_DESKTOP)
     # (tools/bake-world); the game starts in it instead of generating one.
     target_compile_definitions(moppe-xbox PRIVATE
       NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
-    target_compile_definitions(moppe-engine PRIVATE
+    target_compile_definitions(moppe-xbox PRIVATE
       MOPPE_BUNDLED_WORLD_CACHE="world/default")
     install(TARGETS moppe-xbox RUNTIME DESTINATION bin)
     install(DIRECTORY fonts textures data DESTINATION share/moppe-xbox)

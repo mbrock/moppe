@@ -91,7 +91,9 @@ namespace moppe {
   // spelled out in a fixed order, because the platforms' own -- simd's and
   // the standard library's hypot -- round differently, and a world must
   // generate the same everywhere (docs/determinism.md).
-  class Vec3 {
+  // MSVC's STL packs templates at eight bytes. Explicit alignment survives
+  // that packing so an optional containing a Vec3 can use aligned stores.
+  class alignas (Float3) Vec3 {
   public:
     using value_type = float;
     static constexpr std::integral_constant<std::size_t, 3> extent {};
