@@ -74,6 +74,18 @@ namespace moppe::game {
                     std::vector<mov::Trunk>* out_trunks = nullptr,
                     const terrain::FineTerrainSnapshot* fine_snap = nullptr);
 
+  // The refined ground under streaming tile (tx, tz) of a tiles_x by
+  // tiles_z grid, with a margin for what planners sample round their
+  // sites: one value for each set of fine tiles and the heights they
+  // hold, zero for coarse ground. A tile planned on one value is stale
+  // once the snapshot gives another, as fine tiles arrive or leave.
+  [[nodiscard]] std::uint64_t
+  fine_ground_signature (const terrain::FineTerrainSnapshot* fine,
+                         int tiles_x,
+                         int tiles_z,
+                         int tx,
+                         int tz);
+
   // Presentation owner for the forest. Supports both whole-world rebuilds (for
   // small test fixtures) and extent-agnostic per-tile streaming.
   class ForestLandscape {
@@ -142,7 +154,8 @@ namespace moppe::game {
   private:
     struct ResidentTile {
       std::uint32_t tree_count = 0;
-      bool fine_snapped = false;
+      // fine_ground_signature when it was planned.
+      std::uint64_t fine_ground = 0;
     };
 
     static std::uint64_t tile_key (int tx, int tz) noexcept {
@@ -155,17 +168,11 @@ namespace moppe::game {
       return tile_key (tx, tz);
     }
 
-    bool tile_is_fine (
-      int tx,
-      int tz,
-      const terrain::FineTerrainSnapshot* fine_snap = nullptr) const;
-
     bool m_streaming = false;
     ForestStreamContext m_ctx {};
     AutumnBand m_autumn {};
     int m_tiles_x = 0;
     int m_tiles_z = 0;
-    std::uint64_t m_fine_terrain_revision = 0;
     std::unordered_map<std::uint64_t, ResidentTile> m_resident_tiles;
     std::unordered_set<std::uint64_t> m_physics_tiles;
     std::unordered_set<std::uint32_t> m_felled_ids;

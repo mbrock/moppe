@@ -145,7 +145,10 @@ namespace moppe::game {
     TileMesh* mesh_at (const terrain::torus_position_t& at);
 
     bool is_picked (std::uint32_t index) const;
-    void load_forest_tile (int wx, int wz);
+    // Plans the mushrooms of forest tile (wx, wz) on `fine` ground, first
+    // dropping the ones it planned on other ground.
+    void
+    load_forest_tile (int wx, int wz, const terrain::FineTerrainSnapshot* fine);
     void evict_forest_tile (int wx, int wz);
 
     bool m_streaming = false;
@@ -155,8 +158,12 @@ namespace moppe::game {
     position_t m_trailhead {};
     int m_forest_tiles_x = 0;
     int m_forest_tiles_z = 0;
-    std::unordered_map<std::uint64_t, std::vector<std::uint32_t>>
-      m_loaded_forest_tiles;
+    struct LoadedForestTile {
+      std::vector<std::uint32_t> ids;
+      // fine_ground_signature when it was planned.
+      std::uint64_t fine_ground = 0;
+    };
+    std::unordered_map<std::uint64_t, LoadedForestTile> m_loaded_forest_tiles;
     std::unordered_map<std::uint32_t, MushroomSite> m_resident_sites;
     std::unordered_map<std::uint32_t, MushroomSite> m_picked_sites;
     std::unordered_set<std::uint32_t> m_picked_ids;

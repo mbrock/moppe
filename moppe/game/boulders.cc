@@ -1,5 +1,6 @@
 #include <moppe/correct_math.hh>
 #include <moppe/game/boulders.hh>
+#include <moppe/game/forest.hh>
 #include <moppe/game/generated_world.hh>
 #include <moppe/game/places.hh>
 #include <moppe/game/river_stones.hh>
@@ -676,24 +677,6 @@ namespace moppe::game {
     }
   }
 
-  bool BoulderLandscape::tile_is_fine (
-    int tx,
-    int tz,
-    const terrain::FineTerrainCache::Snapshot* fine_snap) const {
-    if ((!fine_snap && !m_ctx.fine_terrain) || m_tiles_x <= 0 || m_tiles_z <= 0)
-      return false;
-    const meters_t width = extent_value (m_period)[0] * u::m;
-    const meters_t depth = extent_value (m_period)[2] * u::m;
-    const plan_position_t centre =
-      plan_position ((static_cast<float> (tx) + 0.5f) *
-                       (width / static_cast<float> (m_tiles_x)),
-                     (static_cast<float> (tz) + 0.5f) *
-                       (depth / static_cast<float> (m_tiles_z)));
-    if (fine_snap)
-      return fine_snap->sample_height (centre).has_value ();
-    return m_ctx.fine_terrain->sample_height (centre).has_value ();
-  }
-
   void BoulderLandscape::plan_tile (
     int tx,
     int tz,
@@ -1189,7 +1172,9 @@ namespace moppe::game {
       renderer.set_boulder_tile (job.wx, job.wz, tile_insts[i]);
       const auto n = static_cast<std::uint32_t> (tile_insts[i].size ());
       m_resident_tiles[key] = {
-        n, tile_is_fine (job.wx, job.wz, fine_snap.get ())
+        n,
+        fine_ground_signature (
+          fine_snap.get (), m_tiles_x, m_tiles_z, job.wx, job.wz)
       };
       m_boulder_count += n;
       if (job.want_physics) {
@@ -1298,6 +1283,10 @@ namespace moppe::game {
         (boulder_visual_load_radius / tile_d).numerical_value_in (one))));
     const auto fine_snap =
       m_ctx.fine_terrain ? m_ctx.fine_terrain->snapshot () : nullptr;
+    const auto fine_ground = [&] (int tx, int tz) {
+      return fine_ground_signature (
+        fine_snap.get (), m_tiles_x, m_tiles_z, tx, tz);
+    };
     const square_meters_t vis_load_r2 =
       boulder_visual_load_radius * boulder_visual_load_radius;
     const square_meters_t tele_r2 =
@@ -1313,11 +1302,11 @@ namespace moppe::game {
         const int wz = terrain::wrap_index (vcz + dz, m_tiles_z);
         const std::uint64_t key = tile_key (wx, wz);
         const auto res = m_resident_tiles.find (key);
-        const bool is_fine =
-          fine_snap && tile_is_fine (wx, wz, fine_snap.get ());
-        if (res == m_resident_tiles.end () ||
-            (is_fine && !res->second.fine_snapped))
+        if (res == m_resident_tiles.end ())
           add_job (wx, wz, true, false, d2);
+        else if (res->second.fine_ground != fine_ground (wx, wz))
+          // The ground under it changed; colliders move with the visuals.
+          add_job (wx, wz, true, m_physics_tiles.contains (key), d2);
       }
     }
 
@@ -1342,10 +1331,8 @@ namespace moppe::game {
         const int wz = terrain::wrap_index (pcz + dz, m_tiles_z);
         const std::uint64_t key = tile_key (wx, wz);
         const auto res = m_resident_tiles.find (key);
-        const bool is_fine =
-          fine_snap && tile_is_fine (wx, wz, fine_snap.get ());
-        const bool resnap = res != m_resident_tiles.end () && is_fine &&
-                            !res->second.fine_snapped;
+        const bool resnap = res != m_resident_tiles.end () &&
+                            res->second.fine_ground != fine_ground (wx, wz);
         if (!m_physics_tiles.contains (key) || resnap)
           add_job (wx, wz, resnap, true, d2);
       }
@@ -1397,15 +1384,13 @@ namespace moppe::game {
     for (std::size_t i = 0; i < jobs.size (); ++i) {
       const StreamJob& job = jobs[i];
       const std::uint64_t key = tile_key (job.wx, job.wz);
-      const bool is_fine =
-        fine_snap && tile_is_fine (job.wx, job.wz, fine_snap.get ());
       if (job.need_visual) {
         if (const auto prev = m_resident_tiles.find (key);
             prev != m_resident_tiles.end ())
           m_boulder_count -= prev->second.rock_count;
         renderer.set_boulder_tile (job.wx, job.wz, tile_insts[i]);
         const auto n = static_cast<std::uint32_t> (tile_insts[i].size ());
-        m_resident_tiles[key] = { n, is_fine };
+        m_resident_tiles[key] = { n, fine_ground (job.wx, job.wz) };
         m_boulder_count += n;
       }
       if (job.need_physics) {

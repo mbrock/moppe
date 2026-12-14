@@ -3,10 +3,15 @@
 #include <moppe/game/mushrooms.hh>
 #include <moppe/game/scan.hh>
 #include <moppe/map/surface.hh>
+#include <moppe/terrain/fine_terrain_cache.hh>
 
 #include <tests/recording_renderer.hh>
 #include <tests/surface_fixture.hh>
 #include <tests/test.hh>
+
+#include <algorithm>
+#include <map>
+#include <tuple>
 
 using namespace moppe;
 using namespace moppe::game;
@@ -363,4 +368,247 @@ MOPPE_TEST (scan_stays_hidden_before_start_time_after_rewind) {
   MOPPE_CHECK (scan.radius (play_time (40.0)) == 0.0f * u::m);
   MOPPE_CHECK (scan.showing (play_time (50.5)));
   MOPPE_CHECK (scan.radius (play_time (50.5)) > 0.0f * u::m);
+}
+
+namespace {
+  // Records the streamed tiles as the GPU pools would hold them.
+  struct TileRecorder : test::RecordingRenderer {
+    std::map<std::pair<int, int>, std::vector<render::ForestInstance>> trees;
+    std::map<std::pair<int, int>, std::vector<render::BoulderInstance>> rocks;
+
+    void set_forest_tile (int tx,
+                          int tz,
+                          std::span<const render::ForestInstance> in) override {
+      trees[{ tx, tz }].assign (in.begin (), in.end ());
+    }
+    void evict_forest_tile (int tx, int tz) override {
+      trees.erase ({ tx, tz });
+    }
+    void set_boulder_tile (
+      int tx, int tz, std::span<const render::BoulderInstance> in) override {
+      rocks[{ tx, tz }].assign (in.begin (), in.end ());
+    }
+    void evict_boulder_tile (int tx, int tz) override {
+      rocks.erase ({ tx, tz });
+    }
+  };
+
+  bool same_place (const position_t& a, const position_t& b) {
+    const Vec3 d = position_value (a) - position_value (b);
+    return std::abs (d[0]) < 1e-3f && std::abs (d[1]) < 1e-3f &&
+           std::abs (d[2]) < 1e-3f;
+  }
+
+  std::vector<mov::Trunk> sorted_trunks (const mov::TrunkField& field,
+                                         const position_t& at,
+                                         meters_t reach) {
+    std::vector<mov::Trunk> out = field.gather (at, reach);
+    std::ranges::sort (out, [] (const mov::Trunk& a, const mov::Trunk& b) {
+      const Vec3 pa = position_value (a.root);
+      const Vec3 pb = position_value (b.root);
+      return std::tuple (a.tree_index, pa[0], pa[2]) <
+             std::tuple (b.tree_index, pb[0], pb[2]);
+    });
+    return out;
+  }
+}
+
+// Fine terrain arrives and leaves under tiles that are already resident.
+// Once streaming settles, the trees, rocks, their colliders and the
+// mushrooms stand where a landscape planned afresh on the same fine
+// window puts them, and picked mushrooms stay picked.
+MOPPE_TEST (streamed_vegetation_follows_late_fine_terrain) {
+  // One metre samples make the 8x8 fine window about 512 m across, so
+  // moving the focus 160 m refines ground under resident tiles and drops
+  // other ground back to coarse.
+  constexpr std::size_t n = 1024;
+  constexpr meters_t period = 1024.0f * u::m;
+  const auto extent = spatial_extent_in_metres (
+    Vec3 (meters_value (period), 200.0f, meters_value (period)));
+  map::SurfaceGeometry surface (terrain::TerrainDomain (n, n, extent));
+  auto& elev = spatial::get<terrain::surface_elevation> (surface);
+  constexpr float tau = 6.2831853f;
+  for (std::size_t z = 0; z < n; ++z)
+    for (std::size_t x = 0; x < n; ++x) {
+      const float u = static_cast<float> (x) / n;
+      const float v = static_cast<float> (z) / n;
+      const meters_t h =
+        80.0f * u::m +
+        12.0f * u::m * std::sin (tau * 3.0f * u) * std::cos (tau * 2.0f * v) +
+        1.5f * u::m * std::sin (tau * 61.0f * u + 2.0f * std::sin (tau * v));
+      elev[z * n + x] = terrain::surface_elevation_point (h);
+    }
+  map::rebuild_geometry (surface);
+  map::SurfaceReadings readings = test::complete_readings (
+    surface,
+    { .moisture = test::uniform_moisture (surface.domain (), 0.45f),
+      .seed = 0x51515151U });
+  std::ranges::fill (spatial::get<map::forest_cover> (readings),
+                     0.75f * map::forest_cover[one]);
+  std::ranges::fill (spatial::get<map::erosion_exposure> (readings),
+                     0.65f * map::erosion_exposure[one]);
+  terrain::WaterSheets water = test::dry_water (surface);
+  terrain::FloodField flood { .surface = terrain::FloodSurface::unallocated (
+                                surface.domain ()) };
+  terrain::DrainageGraph drainage {
+    .readings = terrain::DrainageReadings::unallocated (surface.domain ())
+  };
+  terrain::TrailNetwork trails { .domain = surface.domain (),
+                                 .use = terrain::TrailUseMap::unallocated (
+                                   surface.domain ()) };
+  ForestPlan empty_plan;
+  empty_plan.period = extent;
+  WorldParams params;
+  params.map_size = extent;
+  params.resolution = static_cast<int> (n);
+  params.water_level = 20.0f * u::m;
+  terrain::WorldRecipe recipe =
+    terrain::make_world_recipe (extent,
+                                static_cast<int> (n),
+                                terrain::Seed { 88 },
+                                20.0f * u::m,
+                                terrain::TerrainGenerationProfile::Fast);
+  GeneratedWorld generated (params,
+                            recipe,
+                            std::move (surface),
+                            Hydrology (std::move (flood),
+                                       terrain::LakeCensus {},
+                                       std::move (drainage),
+                                       terrain::RiverNetwork {}),
+                            std::move (water),
+                            std::move (trails),
+                            std::move (readings),
+                            terrain::RoadNetwork {},
+                            std::move (empty_plan));
+  generated.enter_play_fields ();
+
+  terrain::TileRefinementParameters refine;
+  refine.sea_level = terrain::surface_elevation_point (20.0f * u::m);
+  refine.steps = terrain::iteration_count (1);
+  terrain::FineTerrainCache fine (
+    generated.surface ().domain (),
+    spatial::get<terrain::surface_elevation> (generated.surface ()),
+    refine);
+  MOPPE_CHECK (fine.active ());
+
+  const position_t start = position (Vec3 (300.0f, 80.0f, 300.0f));
+  const position_t later = position (Vec3 (460.0f, 80.0f, 300.0f));
+  const ForestStreamContext forest_ctx {
+    .generated = &generated,
+    .places = nullptr,
+    .fine_terrain = &fine,
+    .seed = 0x11223344U,
+    .spacing = 5.0f * u::m,
+  };
+  const BoulderStreamContext boulder_ctx {
+    .generated = &generated,
+    .places = nullptr,
+    .fine_terrain = &fine,
+    .seed = 0x99aabbccU,
+    .sea_level = terrain::surface_elevation_point (20.0f * u::m),
+    .land_relief = 30.0f * u::m,
+  };
+  constexpr std::uint32_t mushroom_seed = 0x55667788U;
+
+  fine.prime_around (plan (start), 1);
+  fine.wait_idle ();
+  TileRecorder renderer;
+  mov::TrunkField trunks;
+  trunks.set_trunks ({}, plan_extent (period, period));
+  ForestLandscape forest;
+  forest.begin_streaming (renderer, forest_ctx, start, trunks);
+  BoulderLandscape boulders;
+  boulders.begin_streaming (renderer, boulder_ctx, start, trunks);
+  MushroomPatch patch;
+  patch.begin_streaming (forest_ctx, mushroom_seed, 20.0f * u::m, start, start);
+
+  // Pick the mushrooms farthest along the way, on ground still coarse.
+  std::vector<std::uint32_t> ahead = patch.within (start, 250.0f * u::m);
+  std::ranges::sort (ahead, [&] (std::uint32_t a, std::uint32_t b) {
+    return x_of (plan (patch.base_near (a, start))) >
+           x_of (plan (patch.base_near (b, start)));
+  });
+  ahead.resize (std::min<std::size_t> (ahead.size (), 3));
+  MOPPE_CHECK (!ahead.empty ());
+  Basket basket;
+  basket.picked = ahead;
+  patch.follow (basket);
+
+  // The fine window follows on; the landscapes stream with it.
+  fine.update_focus (plan (later));
+  fine.wait_idle ();
+  for (int frame = 0; frame < 400; ++frame) {
+    forest.update_streaming (renderer, later, later, trunks);
+    boulders.update_streaming (renderer, later, later, trunks);
+    patch.update_streaming (later);
+  }
+
+  TileRecorder fresh_renderer;
+  mov::TrunkField fresh_trunks;
+  fresh_trunks.set_trunks ({}, plan_extent (period, period));
+  ForestLandscape fresh_forest;
+  fresh_forest.begin_streaming (
+    fresh_renderer, forest_ctx, later, fresh_trunks);
+  BoulderLandscape fresh_boulders;
+  fresh_boulders.begin_streaming (
+    fresh_renderer, boulder_ctx, later, fresh_trunks);
+  MushroomPatch fresh_patch;
+  fresh_patch.begin_streaming (
+    forest_ctx, mushroom_seed, 20.0f * u::m, start, later);
+
+  std::size_t stale_trees = 0;
+  std::size_t stale_rocks = 0;
+  for (const auto& [key, want] : fresh_renderer.trees) {
+    const auto got = renderer.trees.find (key);
+    if (got == renderer.trees.end ())
+      continue;
+    stale_trees += got->second.size () != want.size ();
+    for (std::size_t i = 0; i < std::min (want.size (), got->second.size ());
+         ++i)
+      stale_trees += !same_place (got->second[i].root, want[i].root);
+  }
+  for (const auto& [key, want] : fresh_renderer.rocks) {
+    const auto got = renderer.rocks.find (key);
+    if (got == renderer.rocks.end ())
+      continue;
+    stale_rocks += got->second.size () != want.size ();
+    for (std::size_t i = 0; i < std::min (want.size (), got->second.size ());
+         ++i)
+      stale_rocks += !same_place (got->second[i].centre, want[i].centre);
+  }
+  const auto got_trunks = sorted_trunks (trunks, later, 250.0f * u::m);
+  const auto want_trunks = sorted_trunks (fresh_trunks, later, 250.0f * u::m);
+  std::size_t stale_trunks = got_trunks.size () != want_trunks.size ();
+  for (std::size_t i = 0;
+       i < std::min (got_trunks.size (), want_trunks.size ());
+       ++i)
+    stale_trunks += !same_place (got_trunks[i].root, want_trunks[i].root);
+  std::vector<std::uint32_t> want_ids =
+    fresh_patch.within (later, 250.0f * u::m);
+  std::erase_if (want_ids, [&] (std::uint32_t id) {
+    return std::ranges::find (ahead, id) != ahead.end ();
+  });
+  std::vector<std::uint32_t> got_ids = patch.within (later, 250.0f * u::m);
+  std::ranges::sort (want_ids);
+  std::ranges::sort (got_ids);
+  // The patch also keeps tiles a little past its load radius, which a
+  // fresh one has not loaded: every fresh mushroom stands in it, where
+  // the fresh patch puts it.
+  std::size_t stale_mushrooms = 0;
+  for (const std::uint32_t id : want_ids)
+    stale_mushrooms += !std::ranges::binary_search (got_ids, id) ||
+                       !same_place (patch.base_near (id, later),
+                                    fresh_patch.base_near (id, later));
+  std::cerr << "fine vegetation: " << stale_trees << " stale trees, "
+            << stale_rocks << " stale rocks, " << stale_trunks
+            << " stale colliders, " << stale_mushrooms << " stale mushrooms of "
+            << want_ids.size () << "\n";
+  MOPPE_CHECK (stale_trees == 0u);
+  MOPPE_CHECK (stale_rocks == 0u);
+  MOPPE_CHECK (stale_trunks == 0u);
+  MOPPE_CHECK (stale_mushrooms == 0u);
+  for (const std::uint32_t id : ahead) {
+    MOPPE_CHECK (patch.has_site (id));
+    MOPPE_CHECK (!std::ranges::binary_search (got_ids, id));
+  }
 }

@@ -131,7 +131,8 @@ namespace moppe::game {
   private:
     struct ResidentTile {
       std::uint32_t rock_count = 0;
-      bool fine_snapped = false;
+      // fine_ground_signature when it was planned.
+      std::uint64_t fine_ground = 0;
     };
 
     static std::uint64_t tile_key (int tx, int tz) noexcept {
@@ -144,10 +145,6 @@ namespace moppe::game {
       return (std::uint64_t { 1 } << 62) | tile_key (tx, tz);
     }
 
-    bool tile_is_fine (
-      int tx,
-      int tz,
-      const terrain::FineTerrainSnapshot* fine_snap = nullptr) const;
     void
     plan_tile (int tx,
                int tz,

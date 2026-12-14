@@ -1806,22 +1806,57 @@ namespace moppe::game {
     }
   }
 
-  bool ForestLandscape::tile_is_fine (
-    int tx,
-    int tz,
-    const terrain::FineTerrainCache::Snapshot* fine_snap) const {
-    if ((!fine_snap && !m_ctx.fine_terrain) || m_tiles_x <= 0 || m_tiles_z <= 0)
-      return false;
-    const meters_t width = extent_value (m_period)[0] * u::m;
-    const meters_t depth = extent_value (m_period)[2] * u::m;
-    const plan_position_t centre =
-      plan_position ((static_cast<float> (tx) + 0.5f) *
-                       (width / static_cast<float> (m_tiles_x)),
-                     (static_cast<float> (tz) + 0.5f) *
-                       (depth / static_cast<float> (m_tiles_z)));
-    if (fine_snap)
-      return fine_snap->sample_height (centre).has_value ();
-    return m_ctx.fine_terrain->sample_height (centre).has_value ();
+  std::uint64_t
+  fine_ground_signature (const terrain::FineTerrainCache::Snapshot* fine,
+                         int tiles_x,
+                         int tiles_z,
+                         int tx,
+                         int tz) {
+    using Snapshot = terrain::FineTerrainCache::Snapshot;
+    if (!fine || !fine->has_origin || tiles_x <= 0 || tiles_z <= 0 ||
+        fine->tiles_x <= 0 || fine->tiles_z <= 0)
+      return 0;
+    // Planners read the ground a few metres round their sites: a tree's
+    // root check and normal, a boulder's rim and the slope uphill of it,
+    // a mushroom's arc round its tree.
+    constexpr meters_t margin = 16.0f * u::m;
+    const terrain::TerrainDomain& domain = fine->coarse_domain;
+    const meters_t tile_w = domain.period_x () / static_cast<float> (tiles_x);
+    const meters_t tile_d = domain.period_z () / static_cast<float> (tiles_z);
+    const meters_t fine_w =
+      domain.spacing_x () * static_cast<float> (Snapshot::tile_coarse);
+    const meters_t fine_d =
+      domain.spacing_z () * static_cast<float> (Snapshot::tile_coarse);
+    const auto first = [] (meters_t at, meters_t size) {
+      return static_cast<int> (
+        std::floor ((at / size).numerical_value_in (one)));
+    };
+    const int fx0 = first (static_cast<float> (tx) * tile_w - margin, fine_w);
+    const int fx1 =
+      first (static_cast<float> (tx + 1) * tile_w + margin, fine_w);
+    const int fz0 = first (static_cast<float> (tz) * tile_d - margin, fine_d);
+    const int fz1 =
+      first (static_cast<float> (tz + 1) * tile_d + margin, fine_d);
+    std::uint64_t signature = 0;
+    for (int fz = fz0; fz <= fz1; ++fz)
+      for (int fx = fx0; fx <= fx1; ++fx) {
+        const int wx = terrain::wrap_index (fx, fine->tiles_x);
+        const int wz = terrain::wrap_index (fz, fine->tiles_z);
+        if (!fine->in_window (wx, wz))
+          continue;
+        const Snapshot::SlotView& slot = fine->slots[static_cast<std::size_t> (
+          (wz & (Snapshot::window_tiles - 1)) * Snapshot::window_tiles +
+          (wx & (Snapshot::window_tiles - 1)))];
+        if (!slot.heights || slot.tx != wx || slot.tz != wz)
+          continue;
+        // Each installed tile gets its own heights, so their address
+        // tells a re-refined tile from the one planned on.
+        const auto heights =
+          reinterpret_cast<std::uintptr_t> (slot.heights.get ());
+        signature ^=
+          heights + 0x9e3779b97f4a7c15ULL + (signature << 6) + (signature >> 2);
+      }
+    return signature;
   }
 
   void ForestLandscape::begin_streaming (render::Renderer& renderer,
@@ -1837,8 +1872,6 @@ namespace moppe::game {
     m_trunks.clear ();
     m_tree_count = 0;
     m_resident_bytes = 0;
-    m_fine_terrain_revision =
-      ctx.fine_terrain ? ctx.fine_terrain->revision () : 0;
 
     if (!ctx.generated)
       return;
@@ -1950,7 +1983,9 @@ namespace moppe::game {
       renderer.set_forest_tile (job.wx, job.wz, tile_instances[i]);
       const auto n = static_cast<std::uint32_t> (tile_instances[i].size ());
       m_resident_tiles[key] = {
-        n, tile_is_fine (job.wx, job.wz, fine_snap.get ())
+        n,
+        fine_ground_signature (
+          fine_snap.get (), m_tiles_x, m_tiles_z, job.wx, job.wz)
       };
       m_tree_count += n;
       if (job.want_physics) {
@@ -2027,12 +2062,14 @@ namespace moppe::game {
       }
     }
 
-    // 2. Gather missing or fine-terrain-upgraded tiles within load radius.
+    // 2. Gather missing tiles within load radius, and resident ones whose
+    // fine ground came or went since they were planned.
     const auto fine_snap =
       m_ctx.fine_terrain ? m_ctx.fine_terrain->snapshot () : nullptr;
-    if (m_ctx.fine_terrain &&
-        m_ctx.fine_terrain->revision () != m_fine_terrain_revision)
-      m_fine_terrain_revision = m_ctx.fine_terrain->revision ();
+    const auto fine_ground = [&] (int tx, int tz) {
+      return fine_ground_signature (
+        fine_snap.get (), m_tiles_x, m_tiles_z, tx, tz);
+    };
 
     struct StreamJob {
       int wx = 0;
@@ -2082,11 +2119,11 @@ namespace moppe::game {
         const int wz = terrain::wrap_index (vcz + dz, m_tiles_z);
         const std::uint64_t key = tile_key (wx, wz);
         const auto res = m_resident_tiles.find (key);
-        const bool is_fine =
-          fine_snap && tile_is_fine (wx, wz, fine_snap.get ());
-        if (res == m_resident_tiles.end () ||
-            (is_fine && !res->second.fine_snapped))
+        if (res == m_resident_tiles.end ())
           add_job (wx, wz, true, false, d2);
+        else if (res->second.fine_ground != fine_ground (wx, wz))
+          // The ground under it changed; colliders move with the visuals.
+          add_job (wx, wz, true, m_physics_tiles.contains (key), d2);
       }
     }
 
@@ -2111,10 +2148,8 @@ namespace moppe::game {
         const int wz = terrain::wrap_index (pcz + dz, m_tiles_z);
         const std::uint64_t key = tile_key (wx, wz);
         const auto res = m_resident_tiles.find (key);
-        const bool is_fine =
-          fine_snap && tile_is_fine (wx, wz, fine_snap.get ());
-        const bool resnap = res != m_resident_tiles.end () && is_fine &&
-                            !res->second.fine_snapped;
+        const bool resnap = res != m_resident_tiles.end () &&
+                            res->second.fine_ground != fine_ground (wx, wz);
         if (!m_physics_tiles.contains (key) || resnap)
           add_job (wx, wz, resnap, true, d2);
       }
@@ -2182,15 +2217,13 @@ namespace moppe::game {
     for (std::size_t i = 0; i < jobs.size (); ++i) {
       const StreamJob& job = jobs[i];
       const std::uint64_t key = tile_key (job.wx, job.wz);
-      const bool is_fine =
-        fine_snap && tile_is_fine (job.wx, job.wz, fine_snap.get ());
       if (job.need_visual) {
         if (const auto prev = m_resident_tiles.find (key);
             prev != m_resident_tiles.end ())
           m_tree_count -= prev->second.tree_count;
         renderer.set_forest_tile (job.wx, job.wz, tile_instances[i]);
         const auto n = static_cast<std::uint32_t> (tile_instances[i].size ());
-        m_resident_tiles[key] = { n, is_fine };
+        m_resident_tiles[key] = { n, fine_ground (job.wx, job.wz) };
         m_tree_count += n;
       }
       if (job.need_physics) {

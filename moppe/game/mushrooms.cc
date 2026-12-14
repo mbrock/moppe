@@ -754,13 +754,21 @@ namespace moppe::game {
     }
   }
 
-  void MushroomPatch::load_forest_tile (int wx, int wz) {
+  void MushroomPatch::load_forest_tile (
+    int wx, int wz, const terrain::FineTerrainSnapshot* fine) {
     if (!m_forest_ctx.generated || m_forest_tiles_x <= 0 ||
         m_forest_tiles_z <= 0)
       return;
     const auto fkey = packed_tile_key (wx, wz);
-    if (m_loaded_forest_tiles.contains (fkey))
-      return;
+    const std::uint64_t fine_ground =
+      fine_ground_signature (fine, m_forest_tiles_x, m_forest_tiles_z, wx, wz);
+    if (const auto loaded = m_loaded_forest_tiles.find (fkey);
+        loaded != m_loaded_forest_tiles.end ()) {
+      if (loaded->second.fine_ground == fine_ground)
+        return;
+      // Picks are kept by id, so the replanned ones stay picked.
+      evict_forest_tile (wx, wz);
+    }
 
     const GeneratedWorld& generated = *m_forest_ctx.generated;
     const map::SurfaceGeometry& surface = generated.surface ();
@@ -781,7 +789,9 @@ namespace moppe::game {
                       wx,
                       wz,
                       empty_felled,
-                      trees);
+                      trees,
+                      nullptr,
+                      fine);
 
     const auto clear_of_trunks = [&] (const plan_position_t& spot) {
       for (const render::ForestInstance& tr : trees) {
@@ -850,9 +860,8 @@ namespace moppe::game {
         const position_t where = at_height (spot, 0.0f * u::m);
         terrain::SurfaceElevation ground =
           spatial::sample<terrain::surface_elevation> (surface, where);
-        if (m_forest_ctx.fine_terrain) {
-          if (const auto fine_h =
-                m_forest_ctx.fine_terrain->sample_height (spot))
+        if (fine) {
+          if (const auto fine_h = fine->sample_height (spot))
             ground = *fine_h;
         }
         const terrain::SurfaceElevation level =
@@ -887,7 +896,8 @@ namespace moppe::game {
         ids.push_back (mid);
       }
     }
-    m_loaded_forest_tiles.emplace (fkey, std::move (ids));
+    m_loaded_forest_tiles.emplace (
+      fkey, LoadedForestTile { std::move (ids), fine_ground });
   }
 
   void MushroomPatch::evict_forest_tile (int wx, int wz) {
@@ -895,7 +905,7 @@ namespace moppe::game {
     const auto it = m_loaded_forest_tiles.find (fkey);
     if (it == m_loaded_forest_tiles.end ())
       return;
-    for (const std::uint32_t mid : it->second) {
+    for (const std::uint32_t mid : it->second.ids) {
       if (const auto sit = m_resident_sites.find (mid);
           sit != m_resident_sites.end ()) {
         const terrain::torus_plan_position_t tp =
@@ -1000,7 +1010,7 @@ namespace moppe::game {
     };
 
     std::vector<std::pair<int, int>> to_evict;
-    for (const auto& [key, ids] : m_loaded_forest_tiles) {
+    for (const auto& [key, tile] : m_loaded_forest_tiles) {
       const int wx = static_cast<int> (key >> 32);
       const int wz = static_cast<int> (static_cast<std::uint32_t> (key));
       const meters_t dx =
@@ -1023,8 +1033,12 @@ namespace moppe::game {
                   std::ceil ((load_radius / tile_d).numerical_value_in (one))));
     // Mushroom placement replans every host tree in a tile. On a normal
     // crossing these tiles are still outside picking and drawing range.
-    // Bring the nearest missing one in each frame, priming the whole ring
-    // only at spawn and on an explicit teleport.
+    // Bring the nearest missing one in each frame, or the nearest planned
+    // on ground the fine terrain has since refined or dropped, priming the
+    // whole ring only at spawn and on an explicit teleport.
+    const auto fine = m_forest_ctx.fine_terrain
+                        ? m_forest_ctx.fine_terrain->snapshot ()
+                        : nullptr;
     std::optional<std::pair<int, int>> nearest;
     auto nearest_d2 = load_r2;
     for (int dz = -rz; dz <= rz; ++dz) {
@@ -1036,10 +1050,15 @@ namespace moppe::game {
           continue;
         const int wx = terrain::wrap_index (cx + dx, m_forest_tiles_x);
         const int wz = terrain::wrap_index (cz + dz, m_forest_tiles_z);
-        if (m_loaded_forest_tiles.contains (packed_tile_key (wx, wz)))
+        if (const auto loaded =
+              m_loaded_forest_tiles.find (packed_tile_key (wx, wz));
+            loaded != m_loaded_forest_tiles.end () &&
+            loaded->second.fine_ground ==
+              fine_ground_signature (
+                fine.get (), m_forest_tiles_x, m_forest_tiles_z, wx, wz))
           continue;
         if (prime) {
-          load_forest_tile (wx, wz);
+          load_forest_tile (wx, wz, fine.get ());
         } else {
           nearest = { wx, wz };
           nearest_d2 = d2;
@@ -1047,7 +1066,7 @@ namespace moppe::game {
       }
     }
     if (nearest)
-      load_forest_tile (nearest->first, nearest->second);
+      load_forest_tile (nearest->first, nearest->second, fine.get ());
   }
 
   std::optional<std::uint32_t>
