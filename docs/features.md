@@ -6,7 +6,9 @@ build, test, and change the code; read this when working on a feature.
 
 - Open the vehicle menu with `` ` `` and press `T` to walk out into
   Sundköping (`MOPPE_DEMO=train`). The red line on the map runs once round
-  the world via Björkheden, Ålstad Central and Lindås. It passes over roads.
+  the world via Björkheden, Ålstad Central and Lindås. The rails sit at
+  least 20 m above the surveyed ground, water and roads, climbing at up to
+  4%. Switchback stairs connect the platforms to the street.
   On the map (`M`), press `Enter` and type `alstad` to find the other city.
   `Tab` sets a waypoint there and `Enter` takes you there directly.
   Stand under the platform canopy and press `F` to skip to the last five

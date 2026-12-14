@@ -10,6 +10,7 @@
 namespace moppe::game {
   namespace rail_route {
     using terrain::SurfaceElevation;
+    constexpr meters_t clearance = 20.f * u::m;
     constexpr meters_t infinity = 1e20f * u::m;
 
     // Price the survey in equivalent metres of track. One column is
@@ -206,25 +207,22 @@ namespace moppe::game {
                          6;
           const auto p = point (start * step + k * dx, y * pitch);
           line.points.push_back (p);
-          auto h = ground.elevation (p) + .9f * u::m;
+          auto h = ground.elevation (p) + clearance;
           for (int side : { -1, 0, 1 }) {
             const auto q = p + (point (0.0f * u::m, side * 3.0f * u::m) -
                                 plan_position_t {});
-            const auto land = ground.elevation (q);
-            h = std::max (h, land + .9f * u::m);
-            if (ground.water_depth (q) > .7f * u::m)
-              h = std::max (h, ground.still_water (q) + 9.0f * u::m);
+            const auto surface =
+              std::max (ground.elevation (q), ground.still_water (q));
+            h = std::max (h, surface + clearance);
             const auto road = roads.nearest (q);
             if (road.found && road.kind == terrain::Road::Kind::Road &&
                 abs (road.across) <
                   road.half_width + road.shoulder + 2.0f * u::m)
-              h = std::max (h, road.centre + 7.5f * u::m);
+              h = std::max (h, road.centre + clearance);
           }
           floor[k] = h;
         }
-        // Two laps in each direction carry the ruling 4% gradient
-        // through the seam. Easing over +/-20 m loses at most 0.42 m
-        // at a sharp crest, leaving room for sleepers and ballast.
+        // Two laps in each direction carry the 4% grade through the seam.
         for (int sign : { -1, 1 })
           for (int k = 0; k < 2 * count; ++k) {
             const int i = (2 * count + sign * k) % count;
@@ -237,7 +235,9 @@ namespace moppe::game {
           terrain::ElevationChange delta {};
           for (int j = -radius; j <= radius; ++j)
             delta += floor[(i + count + j) % count] - floor[i];
-          line.heights.push_back (floor[i] + delta / (2 * radius + 1));
+          // Ease dips without cutting into the clearance at a crest.
+          line.heights.push_back (
+            std::max (floor[i], floor[i] + delta / (2 * radius + 1)));
         }
         return line;
       }
@@ -280,7 +280,7 @@ namespace moppe::game {
         const auto [x, y] = survey.index (sign);
         const auto access = survey.cell (x, y).access;
         const meters_t climb = quantity_cast<isq::height> (line.heights[i] - h);
-        const meters_t rural = 20 * abs (climb - 1.0f * u::m) + 0.1f * access;
+        const meters_t rural = 20 * abs (climb - clearance) + 0.1f * access;
         // A town needs whole blocks of dry, buildable land, not just
         // enough for a flight of stairs on the lip of a ravine.
         meters_t city = rural + 0.5f * access + 2 * (160.0f * u::m - room);

@@ -248,25 +248,59 @@ namespace moppe::game {
         return moppe::plan (door) + moppe::plan (along (left, x * m)) +
                moppe::plan (along (stop.forward, z * m));
       };
-      for (int i = 0; i < 24; ++i) {
-        const auto x = (3.7f + i * .34f) * m;
-        const auto y = -i * .165f * m;
-        const auto center =
-          door + quantity_cast<isq::position_vector> (
-                   along (left, x + .17f * m) + along (world_up, y - .2f * m));
+      // Fold the flights alongside the platform so a high viaduct can
+      // still be reached without crossing the street or the shops.
+      const auto tread = [&] (meters_t x,
+                              meters_t z,
+                              meters_t y,
+                              meters_t width,
+                              meters_t depth) {
+        const auto center = door + quantity_cast<isq::position_vector> (
+                                     along (left, x) + along (stop.forward, z) +
+                                     along (world_up, y - .2f * m));
+        const auto at = moppe::plan (center);
         if (y_of (door) + y <
-            y_of (terrain::at_elevation (
-              moppe::plan (center), ground.elevation (moppe::plan (center)))) -
-              .3f * m)
+            y_of (terrain::at_elevation (at, ground.elevation (at))) - .3f * m)
+          return false;
+        emit_box (dl,
+                  x - width,
+                  y - .4f * m,
+                  z - depth,
+                  x + width,
+                  y,
+                  z + depth,
+                  stone);
+        m_platforms.push_back (
+          { center,
+            left,
+            world_up,
+            stop.forward,
+            spatial_extent_in_metres (
+              Vec3 (meters_value (width), .2f, meters_value (depth))),
+            true });
+        return true;
+      };
+      meters_t level {};
+      for (int flight = 0;; ++flight) {
+        const bool back = flight % 2;
+        if (!tread (
+              6.f * m, (back ? 7.6f : 0.f) * m, level, 2.3f * m, 1.1f * m))
           break;
-        emit_box (
-          dl, x, y - .4f * m, -2.f * m, x + .34f * m, y, 2.f * m, stone);
-        m_platforms.push_back ({ center,
-                                 left,
-                                 world_up,
-                                 stop.forward,
-                                 spatial_extent_in_metres (Vec3 (.17f, .2f, 2)),
-                                 true });
+        bool landed = false;
+        for (int i = 0; i < 18; ++i) {
+          level -= .165f * m;
+          const auto offset = (i + .5f) * .3f * m;
+          if (!tread ((back ? 7.15f : 4.85f) * m,
+                      back ? 6.5f * m - offset : 1.1f * m + offset,
+                      level,
+                      1.15f * m,
+                      .15f * m)) {
+            landed = true;
+            break;
+          }
+        }
+        if (landed)
+          break;
       }
       dl.begin (render::Prim::Quads);
       dl.normal (world_up);
