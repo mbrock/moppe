@@ -2522,10 +2522,10 @@ namespace moppe::game {
       if (m_shading.wait_for (std::chrono::seconds (0)) !=
           std::future_status::ready)
         return;
-      auto dl = m_shading.get ();
+      auto mesh = m_shading.get ();
       const auto& summit = m_summits[m_shading_summit];
       if (!summit.pending)
-        m_pieces[summit.piece].mesh = renderer.create_mesh (dl);
+        m_pieces[summit.piece].mesh = renderer.create_indexed_mesh (mesh);
     }
     for (std::size_t i = 0; i < m_summits.size (); ++i) {
       auto& summit = m_summits[i];
@@ -2537,7 +2537,7 @@ namespace moppe::game {
         std::async (std::launch::async, [dl = std::move (summit.pending)] {
           dl->bake_ambient_occlusion (1.15f * u::m, {}, false);
           dl->batch_static_materials ();
-          return std::move (*dl);
+          return render::index_mesh (*dl);
         });
       break;
     }

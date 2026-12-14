@@ -208,6 +208,9 @@ namespace moppe {
       std::vector<std::uint32_t> indices;
       std::vector<DrawList::Run> runs;
     };
+
+    // CPU only. Can run on workers before a render-thread upload.
+    IndexedMesh index_mesh (const DrawList& recorded);
   }
 }
 

@@ -8,45 +8,18 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <span>
-#include <string_view>
+#include <third_party/box3d/src/rapidhash.h>
 
 namespace moppe::game {
   namespace {
     using terrain::ElevationChange;
     using terrain::SurfaceElevation;
-
-    // Dynamic chunked scheduling over parallel_for so P-cores and E-cores
-    // finish together with identical per-row output.
-    template <typename Body>
-    void
-    parallel_chunks (std::size_t count, std::size_t chunk, const Body& body) {
-      if (count == 0)
-        return;
-      const std::size_t workers =
-        std::min (parallel_width (),
-                  std::max<std::size_t> (1, (count + chunk - 1) / chunk));
-      if (workers <= 1) {
-        body (std::size_t { 0 }, count);
-        return;
-      }
-      std::atomic<std::size_t> next { 0 };
-      parallel_for (workers, 1, [&] (std::size_t, std::size_t) {
-        for (;;) {
-          const std::size_t begin =
-            next.fetch_add (chunk, std::memory_order_relaxed);
-          if (begin >= count)
-            break;
-          body (begin, std::min (count, begin + chunk));
-        }
-      });
-    }
 
     // The number behind a ratio of two like quantities.
     template <Quantity Q>
@@ -711,7 +684,7 @@ namespace moppe::game {
     }
 
     // A single replaceable entry, at most 64 MiB of pixels. The cache
-    // lives on this machine only. A change to the library's byte hash
+    // lives on this machine only. A change to the byte hash
     // simply costs one repaint. Never use a file value as a length.
     struct ReliefPixels {
       std::string path;
@@ -721,10 +694,7 @@ namespace moppe::game {
       static std::uint64_t digest (const Range& data) {
         if (data.empty ())
           return 0;
-        return std::hash<std::string_view> {}({
-          reinterpret_cast<const char*> (data.data ()),
-          data.size () * sizeof (data[0]),
-        });
+        return rapidhash (data.data (), data.size () * sizeof (data[0]));
       }
 
       bool load (ReliefMap& sheet) const {

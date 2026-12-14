@@ -1,14 +1,38 @@
 #include <moppe/render/draw.hh>
 
+#include <moppe/render/vertex_table.hh>
+
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <stdexcept>
 
 namespace moppe {
   namespace render {
+    IndexedMesh index_mesh (const DrawList& recorded) {
+      const auto& vertices = recorded.vertices ();
+      IndexedMesh indexed;
+      indexed.runs = recorded.runs ();
+      VertexTable ids (vertices.size ());
+      auto& unique = indexed.vertices;
+      unique.reserve (vertices.size () / 2 + 1);
+      indexed.indices.reserve (vertices.size ());
+      // Match the complete shader input, including split normals, paint,
+      // UVs, wind and wear. Vertex has no padding.
+      for (const auto& v : vertices) {
+        const auto id = ids.intern (v, unique.size (), [&] (std::uint32_t i) {
+          return std::memcmp (&unique[i], &v, sizeof v) == 0;
+        });
+        if (id == unique.size ())
+          unique.push_back (v);
+        indexed.indices.push_back (id);
+      }
+      return indexed;
+    }
+
     DrawList::DrawList ()
         : m_top (0), m_normal_dirty (true), m_normal (0, 0, 1),
           m_world_normal (0, 0, 1), m_world_normal_dirty (true), m_u (0),

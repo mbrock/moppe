@@ -65,6 +65,47 @@ namespace {
   }
 }
 
+MOPPE_TEST (indexing_reuses_only_identical_shader_inputs_across_runs) {
+  render::DrawList dl;
+  const auto empty = render::index_mesh (dl);
+  MOPPE_CHECK (empty.indices.empty () && empty.vertices.empty () &&
+               empty.runs.empty ());
+  const auto triangle = [&] {
+    dl.begin (render::Prim::Triangles);
+    dl.vertex (0, 0, 0);
+    dl.vertex (1, 0, 0);
+    dl.vertex (0, 1, 0);
+    dl.end ();
+  };
+  triangle ();
+  dl.state ().cull = false;
+  triangle ();
+  dl.normal (Vec3 (0, 1, 0));
+  triangle ();
+  dl.uv (0.25f, 0.5f);
+  triangle ();
+  dl.color (0.3f, 0.4f, 0.1f);
+  triangle ();
+  dl.wind (0.8f * proportion[one]);
+  triangle ();
+  dl.material (0.1f, 0.8f, 0.0f);
+  triangle ();
+  dl.occlusion (0.35f * proportion[one]);
+  triangle ();
+
+  const auto mesh = render::index_mesh (dl);
+  MOPPE_CHECK (mesh.runs.size () == 2);
+  MOPPE_CHECK (mesh.runs[0].count == 3 && mesh.runs[1].first == 3);
+  MOPPE_CHECK (!mesh.runs[1].state.cull && mesh.runs[1].count == 21);
+  MOPPE_CHECK (mesh.vertices.size () == 21);
+  MOPPE_CHECK (mesh.indices.size () == dl.vertices ().size ());
+  for (std::size_t i = 0; i < mesh.indices.size (); ++i) {
+    MOPPE_CHECK (mesh.indices[i] == (i < 3 ? i : i - 3));
+    const auto& v = mesh.vertices.at (mesh.indices[i]);
+    MOPPE_CHECK (std::memcmp (&v, &dl.vertices ()[i], sizeof v) == 0);
+  }
+}
+
 // The exported cabin has glazing inset among opaque panels. Both the
 // streamed recorder and baked meshes consume these same draw runs.
 MOPPE_TEST (helicopter_panes_share_a_late_run_and_keep_their_finish) {

@@ -2,12 +2,12 @@
 
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
+#include <moppe/render/vertex_table.hh>
 
 #include <array>
 #include <bit>
 #include <cmath>
 #include <fstream>
-#include <map>
 #include <memory>
 #include <span>
 
@@ -64,9 +64,20 @@ namespace moppe::render {
     std::vector<int32_t> indices;
     // Each face corner may appear in several recorded triangles. Cast once
     // per position and shading normal, then scatter the result to all copies.
-    std::map<std::array<float, 6>, std::size_t> ids;
+    VertexTable ids (m_vertices.size ());
+    points.reserve (m_vertices.size ());
+    indices.reserve (m_vertices.size () * 2);
+    const auto key_for = [] (const Vertex& v) {
+      std::array lanes { v.px, v.py, v.pz, v.nx, v.ny, v.nz };
+      for (auto& f : lanes)
+        if (f == 0.0f)
+          f = 0.0f; // Signed zeros compare equal and must hash alike.
+      return lanes;
+    };
     std::vector<uint32_t> samples;
-    std::vector<std::pair<uint32_t, std::size_t>> receivers;
+    std::vector<std::pair<uint32_t, uint32_t>> receivers;
+    samples.reserve (m_vertices.size () / 2);
+    receivers.reserve (m_vertices.size ());
     for (const auto& run : m_runs) {
       if (!opaque (run.state))
         continue;
@@ -78,12 +89,14 @@ namespace moppe::render {
           const Vertex& v = m_vertices[i + j];
           points.push_back ({ v.px, v.py, v.pz });
           if (v.lit && (v.surface.a & 128)) {
-            const auto [it, fresh] = ids.try_emplace (
-              std::array { v.px, v.py, v.pz, v.nx, v.ny, v.nz },
-              samples.size ());
-            if (fresh)
+            const auto lanes = key_for (v);
+            const auto id =
+              ids.intern (lanes, samples.size (), [&] (std::uint32_t sample) {
+                return key_for (m_vertices[samples[sample]]) == lanes;
+              });
+            if (id == samples.size ())
               samples.push_back (i + j);
-            receivers.emplace_back (i + j, it->second);
+            receivers.emplace_back (i + j, id);
           }
         }
         // Rendered sheets can be seen from both sides. A one-sided cast
@@ -119,7 +132,7 @@ namespace moppe::render {
     // Keep the origin inside millimetre-scale gaps on small props.
     const meters_t bias = std::min (0.008f * u::m, reach * .01f);
     std::vector<uint8_t> darkness (samples.size ());
-    parallel_for (
+    parallel_chunks (
       samples.size (),
       parallel ? 256 : samples.size (),
       [&] (std::size_t begin, std::size_t end) {

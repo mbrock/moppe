@@ -303,7 +303,7 @@ namespace moppe::game {
       std::vector<mov::Trunk> colliders;
       std::unique_ptr<render::DrawList> pending;
     };
-    std::future<render::DrawList> m_shading;
+    std::future<render::IndexedMesh> m_shading;
     std::size_t m_shading_summit {};
     void record_summit (render::Renderer& renderer,
                         const Sanctuary& s,

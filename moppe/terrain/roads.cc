@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -18,32 +17,6 @@
 
 namespace moppe::terrain {
   namespace {
-    // Dynamic chunked scheduling on top of parallel_for so heterogeneous cores
-    // and uneven per-item work finish together without changing any item's
-    // result.
-    template <typename Body>
-    void
-    parallel_chunks (std::size_t count, std::size_t chunk, const Body& body) {
-      if (count == 0)
-        return;
-      const std::size_t workers =
-        std::min (parallel_width (),
-                  std::max<std::size_t> (1, (count + chunk - 1) / chunk));
-      if (workers <= 1) {
-        body (std::size_t { 0 }, count);
-        return;
-      }
-      std::atomic<std::size_t> next { 0 };
-      parallel_for (workers, 1, [&] (std::size_t, std::size_t) {
-        for (;;) {
-          const std::size_t begin =
-            next.fetch_add (chunk, std::memory_order_relaxed);
-          if (begin >= count)
-            break;
-          body (begin, std::min (count, begin + chunk));
-        }
-      });
-    }
     constexpr float infinite = std::numeric_limits<float>::infinity ();
     // What a step no mover may take costs, and a place not reached.
     constexpr meters_t unreachable = infinite * u::m;

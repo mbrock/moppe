@@ -10,9 +10,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstring>
-#include <functional>
 #include <stdexcept>
-#include <string_view>
 
 namespace moppe::nhal::core {
   // The shaders read streamed vertices by word (shaders/core/scene.lisp's
@@ -117,33 +115,7 @@ namespace moppe::nhal::core {
 
   render::MeshPtr create_mesh (const std::shared_ptr<Device>& device,
                                const render::DrawList& recorded) {
-    const auto& vertices = recorded.vertices ();
-    render::IndexedMesh indexed;
-    indexed.runs = recorded.runs ();
-    // Index the complete shader input, including split normals, paint,
-    // UVs and wear. Store just indices into the packed result, avoiding a
-    // hash node allocation for every new vertex in a streaming tile. Even
-    // a mesh with no duplicates leaves at least a third of the slots free.
-    const auto capacity = std::bit_ceil (vertices.size () * 3 / 2 + 1);
-    std::vector<std::uint32_t> ids (capacity, UINT32_MAX);
-    auto& unique = indexed.vertices;
-    unique.reserve (vertices.size () / 2 + 1);
-    auto& corners = indexed.indices;
-    corners.reserve (vertices.size ());
-    for (const auto& v : vertices) {
-      const std::string_view bytes (reinterpret_cast<const char*> (&v),
-                                    sizeof v);
-      auto slot = std::hash<std::string_view> {}(bytes) & (capacity - 1);
-      while (ids[slot] != UINT32_MAX &&
-             std::memcmp (&unique[ids[slot]], &v, sizeof v) != 0)
-        slot = (slot + 1) & (capacity - 1);
-      if (ids[slot] == UINT32_MAX) {
-        ids[slot] = static_cast<std::uint32_t> (unique.size ());
-        unique.push_back (v);
-      }
-      corners.push_back (ids[slot]);
-    }
-    return create_mesh (device, indexed);
+    return create_mesh (device, render::index_mesh (recorded));
   }
 
   render::MeshPtr create_mesh (const std::shared_ptr<Device>& device,
