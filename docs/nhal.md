@@ -322,23 +322,30 @@ Set `MOPPE_HITCH_MS=10` to see `startup.renderer` and the individual
 first finished world frame, including setup and the loading screen.
 `MOPPE_THREADS=1` makes compilation synchronous and also affects CPU work.
 
-The console does not run the geology simulator if it need not:
-`tools/deploy-xbox [DEPLOY ARGS]` (or `make xbox`) bakes the default world
-on the Mac -- the same 2048-sample Play world, seed 123, that the Mac plays
--- and ships it in the package at `world/default`, where the game finds it
-(`bundled_world_cache` in `world_loading.cc`) and starts in it. On the
-Series X generating the same world took about five minutes, and every
-reinstall threw it away with LocalCache. Time loading through the first
-world frame to include renderer construction and scene setup as well as
-the read on the background thread.
-`tools/bake-world [RESOLUTION [PROFILE [SEED]]]` does the baking: it builds
-the native `terrain-cache-bake` in `build-bake/`, runs it (about 100 s on
-an M5), and keeps the result in `~/Library/Caches/Moppe/baked/` under the
-baker's hash, so the world is baked again only when the terrain code that
-made it changes. The finished-world cache is portable data -- fixed-width
-little-endian scalars, and Arrow bundles whose schema names match on both
-compilers -- so the console loads the Mac's world as-is. The package grows
-to 274 MB (557 MB installed), and a whole deploy takes under a minute.
+`tools/deploy-xbox [DEPLOY ARGS]` (or `make xbox`) bakes the 2048-sample
+Play world, seed 123, on the Mac. It ships at `world/default`, where
+`bundled_world_cache` in `world_loading.cc` finds it. Generating this
+world on Series X took about five minutes and every reinstall threw
+it away with LocalCache.
+
+`tools/bake-world [RESOLUTION [PROFILE [SEED]]]` builds the native
+`terrain-cache-bake` in `build-bake/`. The Mac keeps the result in
+`~/Library/Caches/Moppe/baked/` under the baker's hash. Fixed-width
+little-endian scalars and Arrow bundles with matching schema names
+let the console load it directly.
+
+The Xbox helper also sets `MOPPE_BAKE_RASTERS=1`. The native
+`world-raster-bake` runs the game's site planner and grading on that
+world, then prepares the relief map and global forest textures. These
+can change independently of the geology. The game checks the inputs,
+format version and pixel checksums of each map in the writable cache
+and then in the package. On a miss it repaints and caches locally.
+Keep structure shading local as well. Its key includes the actual
+mesh, which can differ between hosts.
+
+The two maps added about 41 MiB to a 508 MiB test package. Measure
+transfer time separately from launch time. `MOPPE_BAKE_RASTERS=0`
+skips the map refresh and leaves existing files in a reused bake intact.
 
 The bake reaches the sandboxed Nix build through `MOPPE_XBOX_BAKED_WORLD`,
 which `flake.nix` reads only under `--impure`: the script runs
@@ -477,15 +484,44 @@ can spend most of a turn waiting here. Use `MOPPE_NHAL_TIMINGS=1` for GPU
 costs.
 Worker threads do not report to this log. Tracy builds keep Tracy zones.
 
-For a comparable run, set `MOPPE_BAKED_WORLD` to the same baked directory
-on desktop and start at the customizer. Wait for the first ten-second
-FPS report so loading stays out of the next interval. Send
-`tap Enter`, `wait 1`, `tap Space`, `wait 1`, `hold W 5`, `wait 6`,
-`tap F`, `wait 1`, `down Shift`, `hold W 12`, `wait 12`, `up Shift`
-through the control file. Check the log for both rescue transitions.
-Compare a cold run and a relaunch separately. The structure shading
-cache stores one byte per vertex and validates the opaque geometry,
-normals, receivers and ray reach before reuse.
+For comparisons, set `MOPPE_HITCH_MS=5` before launch. On desktop set
+`MOPPE_BAKED_WORLD` to the same baked directory and `MOPPE_CONTROL_FILE`
+to a fresh path. Keep a complete log per launch. Compare a fresh install
+and a relaunch separately. Once the customizer has been visible for six
+seconds, send the rescue route. It enters the rescue, skips after one
+second, drives for 20 seconds with steering and boost, then dismounts
+and runs for 15 seconds. Wait for `remote up Shift` before collecting
+the log. With the Xbox lease held, run these in order.
+
+```sh
+tools/frame-hitches rescue --xbox
+# After the route finishes
+tools/xbox-control log 1000000 > /tmp/rescue.log
+tools/frame-hitches rescue /tmp/rescue.log
+```
+
+On desktop, substitute `--control "$MOPPE_CONTROL_FILE"` for `--xbox`.
+Try entering after just one second to catch work left from startup.
+The `opening` route sends only Enter. Let the rescue finish on its own.
+
+For flight, start with `MOPPE_OPENING=none MOPPE_DEMO=nasa_shuttle`.
+Send `shuttle` four seconds after the first world frame for a 43-second
+flight with two banks, or `long-shuttle` for another 101 seconds at
+full throttle. Both routes end with `remote stick off`. For the
+autopilot, launch with `MOPPE_DEMO=plane` or `MOPPE_DEMO=x_wing` and
+leave the controls alone for 55 seconds. Analyze either with
+`tools/frame-hitches plane BEFORE.log AFTER.log`. It sets aside the
+first 480 turns after loading for takeoff.
+
+The report counts logged host turns above 20, 30 and 50 ms. Short turns
+can be absent from the log. The turn range makes gaps visible. Compare
+`host.events` and `host.remote` with `host.tick` for input-driven work,
+and `mesh.pack` with `mesh.upload` for first-use geometry. Take screenshots
+after the measured run to keep capture costs out of the comparison.
+For a regression check, `tools/frame-hitches shuttle RUN.log --limit-ms 30`
+exits with an error if any logged flight turn exceeds 30 ms. The limit
+applies to the chosen route, excluding loading, the first frame and
+the menu or takeoff warmup.
 
 When adding a streaming system, use `FineTerrainSnapshot::height_revision`
 over the area actually sampled, including any slope or placement margin.
@@ -494,6 +530,10 @@ reason to check that area. Keep collision updates synchronous near the
 player, and give deferred visual work a per-frame budget with the nearest
 objects first. Add a `MOPPE_PROFILE_ZONE` around new expensive work and a
 test that an unrelated update leaves the retained result alone.
+For work that borrows the world during a frame, submit private results
+to the shared `FrameWorkers::Batch`. It joins before the next simulation
+step, even if the host misses a drawable. Recheck the local revision
+and residency before publishing work retained across frames.
 
 ## The game on Linux
 
@@ -617,6 +657,10 @@ indirect argument needs it, with UAV barriers between writes.
 
 During a frame Direct3D 12 records initial buffer and texture uploads on
 the frame's command list and retires staging resources at its fence.
+Each of the three slots reserves 2 MiB after its 16 MiB draw arena for
+small uploads. Setup and drawing use one cursor until the slot changes.
+Texture copies use aligned offsets within that buffer. Larger uploads
+or bursts that run out of room still get dedicated staging buffers.
 Between frames, uploads share a setup list for the upcoming frame slot.
 Submit it on the same queue ahead of the frame and keep both source and
 destination alive until the frame fence, including when a newer tile

@@ -1,6 +1,7 @@
 // Core GPU resource construction (textures, baked meshes, Slug glyph sets,
 // and placed world text) and mesh frustum bounds tests.
 
+#include <moppe/profile.hh>
 #include <moppe/render/texture_mips.hh>
 #include <moppe/renderer/core/resources.hh>
 
@@ -120,6 +121,7 @@ namespace moppe::nhal::core {
 
   render::MeshPtr create_mesh (const std::shared_ptr<Device>& device,
                                const render::IndexedMesh& indexed) {
+    MOPPE_PROFILE_ZONE ("mesh.upload");
     auto mesh = std::make_shared<NhalMesh> ();
     mesh->device = device;
     const auto& unique = indexed.vertices;

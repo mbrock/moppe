@@ -386,15 +386,20 @@ namespace moppe::platform {
       void turn () {
         ++profile::turn;
         profile::SlowZone turn_zone ("host.turn");
-        SDL_Event event;
-        while (SDL_PollEvent (&event))
-          handle (event);
-        sdl::run_main_thread_tasks ();
-        const ControlState held_controls = m_pad.poll ();
+        ControlState held_controls;
+        {
+          profile::SlowZone events_zone ("host.events");
+          SDL_Event event;
+          while (SDL_PollEvent (&event))
+            handle (event);
+          sdl::run_main_thread_tasks ();
+          held_controls = m_pad.poll ();
+        }
         const auto now = std::chrono::steady_clock::now ();
         // A game recording itself steps its world frame by frame however
         // long frames take, so its remote control keeps the game's time.
         if (m_remote) {
+          profile::SlowZone remote_zone ("host.remote");
           const std::optional<host_time_t> script = m_game.script_seconds ();
           if (!script)
             m_remote->poll (host_time (

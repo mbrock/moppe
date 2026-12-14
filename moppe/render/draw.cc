@@ -1,5 +1,6 @@
 #include <moppe/render/draw.hh>
 
+#include <moppe/profile.hh>
 #include <moppe/render/vertex_table.hh>
 
 #include <algorithm>
@@ -13,6 +14,7 @@
 namespace moppe {
   namespace render {
     IndexedMesh index_mesh (const DrawList& recorded) {
+      MOPPE_PROFILE_ZONE ("mesh.pack");
       const auto& vertices = recorded.vertices ();
       IndexedMesh indexed;
       indexed.runs = recorded.runs ();

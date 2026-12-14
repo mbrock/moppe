@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Replay a movement route or summarize its MOPPE_HITCH_MS log."""
+
+import argparse
+from collections import defaultdict
+from pathlib import Path
+import re
+import subprocess
+import time
+
+
+RESCUE = """tap Enter
+wait 1
+tap Space
+wait 2
+hold W 5
+wait 5
+stick 0.25 1 0
+wait 2
+stick 0 1 1
+wait 6
+stick -0.3 1 0
+wait 2
+stick 0 1 0
+wait 5
+stick off
+wait 1
+tap F
+wait 1
+down Shift
+hold W 15
+wait 15
+up Shift"""
+
+SHUTTLE = """stick 0 0 1
+wait 2.8
+stick 0 1 0
+wait 11
+stick 0.42 1 0
+wait 6
+stick 0 1 0
+wait 8
+stick -0.53 1 0
+wait 6
+stick 0 1 0
+wait {}
+stick off"""
+
+SCRIPTS = {
+    "rescue": RESCUE,
+    "opening": "tap Enter",
+    "shuttle": SHUTTLE.format(9),
+    "long-shuttle": SHUTTLE.format(110),
+}
+SLOW = re.compile(r"moppe: slow (\d+) (.+?) ([\d.eE+-]+) ms")
+WRAPPERS = {"MoppeGame::render", "MoppeGame::tick_simulation", "host.turn"}
+
+
+def summarize(path, route, limit):
+    # The remote prints a command before the turn that responds to it ends.
+    # Group only completed host turns. Short turns can fall below the log
+    # threshold, so report both observations and the turn numbers they span.
+    if route == "rescue":
+        markers = {
+            "tap Enter": "enter", "tap Space": "skip", "hold W 5": "drive",
+            "tap F": "run", "up Shift": "end",
+        }
+    elif route == "opening":
+        markers = {"tap Enter": "opening"}
+    elif route == "plane":
+        markers = {}
+    else:
+        markers = {"stick 0 0 1": "flight", "stick off": "end"}
+    groups = defaultdict(list)
+    scopes = defaultdict(list)
+    rescue = []
+    stage, first, ready = None, None, None
+    actions = iter(markers.items())
+    command, next_stage = next(actions, (None, None))
+    with path.open(errors="replace") as log:
+        for line in log:
+            if "moppe: world ready " in line:
+                if ready is not None:
+                    raise ValueError("use one launch per log")
+                ready = line.strip()
+                stage = "loading"
+            if stage is None:
+                continue
+            if line.startswith("moppe: cutscene: fire rescue "):
+                rescue.append(line.split()[-1])
+            if route == "opening" and line.strip() == "moppe: remote tap Space":
+                raise ValueError("the opening was skipped")
+            if command and line.strip() == "moppe: remote " + command:
+                stage = next_stage
+                command, next_stage = next(actions, (None, None))
+                if stage == "end":
+                    break
+            match = SLOW.search(line)
+            if not match:
+                continue
+            turn, name, ms = match.groups()
+            turn, ms = int(turn), float(ms)
+            if name != "host.turn":
+                if name not in WRAPPERS:
+                    scopes[turn].append((ms, name))
+                continue
+            if stage == "loading":
+                # finish_loading prints "world ready" inside the loading turn.
+                first = turn + 1
+                stage = "menu" if route in ("rescue", "opening") else "warmup"
+                continue
+            if turn == first:
+                groups["first"].append((turn, ms))
+                continue
+            if route == "plane" and turn >= first + 480:
+                stage = "flight"
+            groups[stage].append((turn, ms))
+
+    if not first or not groups:
+        raise ValueError("need a full launch log with MOPPE_HITCH_MS=5")
+    if command:
+        raise ValueError("missing remote command " + command)
+    if route in ("rescue", "opening") and rescue != ["started", "finished"]:
+        raise ValueError("expected one complete fire rescue")
+    expected = markers.values() if markers else ("flight",)
+    for name in expected:
+        if name != "end" and not groups.get(name):
+            raise ValueError("no turns recorded for " + name)
+    print(path, ready.removeprefix("moppe: "))
+    print("phase    logged     turn range   >20   >30   >50   peak ms"
+          "    scopes at peak (ms, nested)")
+    passed = True
+    for name, rows in groups.items():
+        turn, peak = max(rows, key=lambda row: row[1])
+        if limit and name in expected and peak > limit:
+            passed = False
+        counts = [sum(t > n for _, t in rows) for n in (20, 30, 50)]
+        details = " ".join(f"{k}={t:.1f}" for t, k in
+                           sorted(scopes[turn], reverse=True)[:3])
+        print(f"{name:8} {len(rows):6} {rows[0][0]:6}-{rows[-1][0]:6}"
+              f" {counts[0]:5} {counts[1]:5} {counts[2]:5} {peak:9.2f}"
+              f"    {details}".rstrip())
+        if name == "skip" and len(rows) >= 5 and rows[4][0] == rows[0][0] + 4:
+            print(f"  First five logged turns after Space"
+                  f" took {sum(t for _, t in rows[:5]):.1f} ms")
+    return passed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("route", choices=[*SCRIPTS, "plane"])
+    parser.add_argument("logs", nargs="*", type=Path)
+    parser.add_argument("--limit-ms", type=int,
+                        help="fail if any logged play turn exceeds this time")
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--control", type=Path, help="write a local control file")
+    target.add_argument("--xbox", action="store_true", help="send via xbox-control")
+    args = parser.parse_args()
+    if args.limit_ms is not None and (not args.logs or args.limit_ms <= 0):
+        parser.error("--limit-ms needs a positive time and at least one log")
+    if args.control or args.xbox:
+        if args.logs or args.route == "plane":
+            parser.error("send a scripted route without logs (plane flies itself)")
+        script = SCRIPTS[args.route]
+        if args.xbox:
+            tool = Path(__file__).with_name("xbox-control")
+            subprocess.run([tool, "send", *script.splitlines()], check=True)
+        else:
+            temp = args.control.with_suffix(".tmp-" + str(time.time_ns()))
+            temp.write_text(f"seq {time.time_ns()}\n{script}\n")
+            temp.replace(args.control)
+    elif args.logs:
+        passed = True
+        for path in args.logs:
+            try:
+                if not summarize(path, args.route, args.limit_ms):
+                    passed = False
+            except (OSError, ValueError) as error:
+                parser.error(f"{path} {error}")
+        if not passed:
+            raise SystemExit(f"Play exceeded {args.limit_ms} ms per turn")
+    else:
+        parser.error("give launch logs, --control PATH or --xbox")
+
+
+if __name__ == "__main__":
+    main()
