@@ -20,6 +20,7 @@ namespace moppe::game {
                const BusLine&,
                const LiftBridge&,
                play_time_t,
+               hours_t,
                const position_t&) const;
     const auto& piers () const {
       return m_piers;
@@ -42,6 +43,7 @@ namespace moppe::game {
     };
     Consist m_express, m_distant;
     render::MeshPtr m_panel;
+    render::MeshPtr m_clock, m_hour, m_minute;
     std::unique_ptr<render::Font> m_font;
     render::WorldTextPtr m_names;
   };

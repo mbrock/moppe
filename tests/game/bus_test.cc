@@ -120,6 +120,14 @@ MOPPE_TEST (train_boarding_requires_a_stopped_train_at_your_platform) {
   board_bus (session, line, 0, 0);
   session.logic ().m_total_time = play_time (20);
   ride_bus (session, line);
+  // Eight seconds out, the coach has covered 40 m. Even on a short
+  // frame the window seat must move with it, rather than trailing it.
+  session.logic ().m_cam_mode = CAM_HELMET;
+  session.follow_camera (surface, 1.f * u::s / 120);
+  const auto eye = session.camera ().position ();
+  MOPPE_CHECK (abs (x_of (eye) - 40.f * u::m) < .001f * u::m);
+  MOPPE_CHECK (abs (y_of (eye) - 12.32f * u::m) < .001f * u::m);
+  MOPPE_CHECK (abs (z_of (eye) - 499.16f * u::m) < .001f * u::m);
   leave_bus (session, line);
   MOPPE_CHECK (session.logic ().m_doing == Doing::on_the_train ());
   MOPPE_CHECK (z_of (session.subject_position ()) == 500.0f * u::m);

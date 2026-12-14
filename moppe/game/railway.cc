@@ -1,3 +1,4 @@
+#include <moppe/game/city_model.hh>
 #include <moppe/game/lift_bridge.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/railway.hh>
@@ -133,6 +134,57 @@ namespace moppe::game {
     m_panel = track_panel (r);
     const DisplayColor stone (.64f, .61f, .55f), steel (.23f, .26f, .28f),
       teal (.06f, .29f, .31f), yellow (1, .74f, .12f);
+    // A clock alongside each station name, facing both approaches. Keep
+    // the hands separate so changing the time never rebuilds the face.
+    dl.clear ();
+    const DisplayColor enamel (.98f, .95f, .81f), ink (.05f, .09f, .14f);
+    emit_cyl_z (
+      dl, m0, m0, -.105f * m, .105f * m, .46f * m, .46f * m, 48, teal, ink);
+    emit_cyl_z (
+      dl, m0, m0, -.12f * m, .12f * m, .413f * m, .413f * m, 48, steel, enamel);
+    emit_box (dl,
+              -.038f * m,
+              .44f * m,
+              -.038f * m,
+              .038f * m,
+              .88f * m,
+              .038f * m,
+              steel);
+    emit_box (
+      dl, -.08f * m, .8f * m, -.05f * m, 1.09f * m, .9f * m, .05f * m, steel);
+    for (int i = 0; i < 60; ++i) {
+      const auto width = (i % 5 == 0 ? .019f : .007f) * m;
+      const auto low = (i % 5 == 0 ? .294f : .365f) * m;
+      dl.push ();
+      dl.rotate (tau * (i / 60.f), axis_z);
+      emit_box (dl, -width, low, -.13f * m, width, .39f * m, .13f * m, ink);
+      dl.pop ();
+    }
+    m_clock = r.create_mesh (dl);
+    dl.clear ();
+    emit_box (dl,
+              -.025f * m,
+              -.06f * m,
+              .14f * m,
+              .025f * m,
+              .245f * m,
+              .154f * m,
+              ink);
+    m_hour = r.create_mesh (dl);
+    dl.clear ();
+    emit_box (
+      dl, -.014f * m, -.08f * m, .16f * m, .014f * m, .35f * m, .174f * m, ink);
+    emit_cyl_z (dl,
+                m0,
+                m0,
+                .175f * m,
+                .19f * m,
+                .042f * m,
+                .042f * m,
+                16,
+                ink,
+                DisplayColor (1, .16f, .08f));
+    m_minute = r.create_mesh (dl);
     if (!m_font)
       m_font = render::Font::load (r, "fonts/Geomini-SemiBold.ttf");
     render::TextList names;
@@ -406,6 +458,56 @@ namespace moppe::game {
                 Vec3 (3.5f, 1.25f, meters_value (half) + .035f)),
               true });
           beam (2.25f * m, 1.0f * m, .3f * m, .025f * m, yellow);
+          beam (1.92f * m, 1.f * m, .22f * m, .016f * m, enamel);
+          // Tactile paving, transverse joints and recessed strip lights.
+          for (int j = 0; j < 4; ++j)
+            beam ((2.51f + .06f * j) * m,
+                  1.f * m,
+                  .034f * m,
+                  .018f * m,
+                  DisplayColor (.76f, .73f, .67f));
+          emit_box (dl,
+                    2.8f * m,
+                    1.f * m,
+                    -.015f * m,
+                    8.6f * m,
+                    1.006f * m,
+                    .015f * m,
+                    steel);
+          for (int j : { -1, 1 }) {
+            const auto z = half * (.5f * j);
+            emit_box (dl,
+                      4.6f * m,
+                      4.85f * m,
+                      z - .72f * m,
+                      4.84f * m,
+                      5.f * m,
+                      z + .72f * m,
+                      ink);
+            emit_box (dl,
+                      4.62f * m,
+                      4.83f * m,
+                      z - .69f * m,
+                      4.82f * m,
+                      4.86f * m,
+                      z + .69f * m,
+                      enamel);
+          }
+          if (i % 2 && abs (d) > 6.f * m) {
+            dl.push ();
+            dl.translate (panel_point (7.6f * m, 1.f * m, m0));
+            dl.rotate (-tau / 4, world_up);
+            model_mesh::record (dl, city_model::bench);
+            dl.pop ();
+            m_platforms.push_back (
+              { mid + quantity_cast<isq::position_vector> (
+                        along (lateral, 7.6f * m) + along (up, 1.38f * m)),
+                lateral,
+                up,
+                forward,
+                spatial_extent_in_metres (Vec3 (.3f, .38f, .94f)),
+                false });
+          }
           if (abs (d) > 3.f * m) {
             beam (8.7f * m, 1.0f * m, .2f * m, .45f * m, stone);
             beam (8.7f * m, 2.05f * m, .09f * m, .08f * m, teal);
@@ -472,6 +574,7 @@ namespace moppe::game {
                       const BusLine& line,
                       const LiftBridge& lift,
                       play_time_t now,
+                      hours_t clock,
                       const position_t& camera) const {
     using u::m;
     if (m_track.empty ())
@@ -496,6 +599,31 @@ namespace moppe::game {
     }
     if (m_names)
       r.draw_world_text (*m_names);
+    using namespace mesh_primitives;
+    for (const auto& stop : line.stops ()) {
+      const auto door =
+        stop.sign.point_for (terrain::world_origin, camera, line.period ());
+      if (length (position_value (door) - position_value (camera)) * m > detail)
+        continue;
+      const auto platform =
+        model_mesh::body_frame (door, stop.forward, world_up);
+      for (int end : { -1, 1 }) {
+        const auto dial =
+          platform * Mat4::translation (Vec3 (-2.5f, 2.92f, end * 9.f));
+        r.draw_mesh (*m_clock, dial);
+        const auto face =
+          dial * Mat4::rotation (tau / 2, direction_value (world_up));
+        const auto hours = clock.numerical_value_in (u::h);
+        for (const auto& side : { dial, face }) {
+          r.draw_mesh (*m_hour,
+                       side * Mat4::rotation (-tau * (hours / 12),
+                                              direction_value (axis_z)));
+          r.draw_mesh (
+            *m_minute,
+            side * Mat4::rotation (-tau * hours, direction_value (axis_z)));
+        }
+      }
+    }
     lift.draw (r, line, now, camera);
     for (std::size_t k = 0; k < line.buses (); ++k) {
       const auto train = *line.bus_at (k, now);
