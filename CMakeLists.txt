@@ -651,6 +651,7 @@ set(MOPPE_SCENE_SOURCES
   moppe/game/trailhead_base.cc
   moppe/game/trailhead_base_render.cc
   moppe/game/rescue_cutscene.cc
+  moppe/game/air_mail.cc
   moppe/game/pogo_render.cc
   moppe/game/water_cannon.cc
   moppe/game/wildfire.cc

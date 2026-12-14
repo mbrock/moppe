@@ -12,6 +12,7 @@
 #ifndef MOPPE_GAME_GAME_HH
 #define MOPPE_GAME_GAME_HH
 
+#include <moppe/game/air_mail.hh>
 #include <moppe/game/blob_shadow.hh>
 #include <moppe/game/boat_render.hh>
 #include <moppe/game/boulders.hh>
@@ -310,6 +311,8 @@ namespace moppe {
       }
 
       void leave_cinematic ();
+      void start_air_mail ();
+      void finish_air_mail ();
       void start_rescue_cutscene ();
 
       // G: the way back to the road by the nearest bus stop
@@ -351,6 +354,7 @@ namespace moppe {
       bool m_skip_cinematic_requested = false;
       // The opening (opening_director.hh).
       OpeningDirector m_opening;
+      std::optional<AirMail> m_air_mail;
       RescueCutscene m_rescue_cutscene;
       bool m_rescue_cutscene_played = false;
       seconds_t m_chimney_smoke_clock = 0.0f * u::s;

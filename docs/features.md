@@ -460,6 +460,12 @@ build, test, and change the code; read this when working on a feature.
   the sea (`plan_river_flight` in `game/cinematic_flight.*`, low over
   open water and clear of the crowns where trees stand by it), and
   `MOPPE_OPENING=none` begins in play. `Space` skips.
+- Air Mail (`moppe/game/air_mail.*`): press `6` during play on Earth for a
+  twelve-second cutscene. A saucer drops its cargo and dives to catch it.
+  The heading and cargo (ice cream truck, police car or monster truck)
+  vary on each run. Space, Enter or Esc returns to play immediately.
+  Capture a repeatable flight with `MOPPE_CUTSCENE=airmail
+  MOPPE_AIR_MAIL_SEED=1084 tools/record /tmp/mail.mp4 play --seconds 12`.
 - Posed stills: `--screenshot` skips the opening unless `MOPPE_OPENING`
   names a shot list, which it then plays, so a list of one long `shot`
   (`hold 60 sway 0`) is a still from any exact pose without walking or

@@ -156,6 +156,8 @@ namespace moppe {
                .rally_car = &logic ().m_equip.rally_car,
                .customizer = &m_customizer,
                .customization = &m_customization,
+               .air_mail_time = m_air_mail ? std::optional (m_air_mail->time)
+                                           : std::nullopt,
                .rescue_cutscene = &m_rescue_cutscene,
                .base = &m_places.base,
                .phone = &m_phone,

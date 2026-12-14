@@ -950,7 +950,9 @@ namespace moppe {
         cutscene_env && (std::string_view (cutscene_env) == "fire" ||
                          std::string_view (cutscene_env) == "rescue" ||
                          std::string_view (cutscene_env) == "1");
-      if (forced_cutscene) {
+      if (cutscene_env && std::string_view (cutscene_env) == "airmail") {
+        start_air_mail ();
+      } else if (forced_cutscene) {
         start_rescue_cutscene ();
       } else if (forced_customizer || (!posed && !automated && !opening_none &&
                                        !disabled_customizer)) {

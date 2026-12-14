@@ -59,6 +59,7 @@ namespace moppe::game {
     const RallyCarEquip* rally_car = nullptr;
     const CustomizerScreen* customizer = nullptr;
     const PlayerCustomization* customization = nullptr;
+    std::optional<seconds_t> air_mail_time;
     const RescueCutscene* rescue_cutscene = nullptr;
     const TrailheadBasePlan* base = nullptr;
     const Phone* phone = nullptr;

@@ -10,6 +10,7 @@
 #include <moppe/profile.hh>
 
 #include <chrono>
+#include <cstdlib>
 #include <random>
 
 namespace moppe {
@@ -394,6 +395,17 @@ namespace moppe {
       const seconds_t total_time = seconds (
         static_cast<float> (seconds_into_play (logic ().m_total_time)));
       m_sky.update (logic (), total_time);
+
+      if (m_air_mail) {
+        const int previous = m_air_mail->shot_index ();
+        m_air_mail->time += dt;
+        if (m_air_mail->time >= AirMail::duration)
+          finish_air_mail ();
+        else if (previous != m_air_mail->shot_index ())
+          m_teleport_cut = true;
+        update_frame_flare ();
+        return;
+      }
 
       const OpeningDirector::Step opening =
         m_opening.step (input, dt, session (), surface (), m_sky);
@@ -850,6 +862,12 @@ namespace moppe {
         return;
       }
 
+      if (m_air_mail) {
+        if (down && (k == Key::Space || k == Key::Escape || k == Key::Enter))
+          finish_air_mail ();
+        return;
+      }
+
       auto& map = m_heads_up.map;
       if (auto& search = map.search) {
         if (!down)
@@ -1009,6 +1027,13 @@ namespace moppe {
         const CustomizerScreen::Action action =
           m_customizer.handle_key (k, down, m_customization);
         apply_customizer_action (action);
+        return;
+      }
+
+      if (down && k == Key::Six && !logic ().m_on_moon &&
+          !m_heads_up.multiplayer_open && !m_heads_up.cheat_open &&
+          !m_heads_up.map.open () && !m_way_back.active ()) {
+        start_air_mail ();
         return;
       }
 
@@ -1258,6 +1283,12 @@ namespace moppe {
         input.selected_camera = m_railway->camera ();
         input.capture_field_of_view = input.selected_camera.field_of_view;
         input.water = {};
+      } else if (m_air_mail) {
+        input.scene = FrameSceneMode::Cinematic;
+        input.selected_camera = m_air_mail->shot ().camera;
+        input.cinematic_elapsed = m_air_mail->time;
+        input.cinematic_motion_blur = 0.18f * proportion[one];
+        input.reveal_player = true;
       } else if (m_rescue_cutscene.active ()) {
         if (const std::optional<FrameCameraReading> c =
               m_rescue_cutscene.camera (session (), world_ground ())) {
@@ -1296,6 +1327,24 @@ namespace moppe {
       m_live_input.clear ();
       // The opening has already arrived where play takes up the view.
       session ().settle_camera (surface ());
+    }
+
+    void MoppeGame::start_air_mail () {
+      const auto* fixed = moppe::environment ("MOPPE_AIR_MAIL_SEED");
+      const auto seed = fixed
+        ? static_cast<unsigned> (std::strtoul (fixed, nullptr, 10))
+        : static_cast<unsigned> (
+            std::chrono::steady_clock::now ().time_since_epoch ().count ());
+      m_air_mail = AirMail::plan_flight (
+        world_ground (), session ().subject_position (), seed);
+      m_live_input.clear ();
+      m_teleport_cut = true;
+    }
+
+    void MoppeGame::finish_air_mail () {
+      m_air_mail.reset ();
+      m_live_input.clear ();
+      m_teleport_cut = true;
     }
 
     void MoppeGame::start_rescue_cutscene () {
@@ -1376,6 +1425,7 @@ namespace moppe {
 
     void MoppeGame::regenerate_world () {
       m_customizer.abort (session ());
+      m_air_mail.reset ();
       m_rescue_cutscene.stop ();
       m_rescue_cutscene_played = false;
       close_phone ();

@@ -460,6 +460,9 @@ namespace moppe {
           m_world_dl.end ();
         }
       }
+      if (m_air_mail)
+        m_air_mail->draw (
+          { .r = r, .dl = m_world_dl, .time = m_air_mail->time });
       m_company.draw (r,
                       m_world_dl,
                       frame.lighting.time,
@@ -728,6 +731,8 @@ namespace moppe {
                                    frame.lighting.time);
         return;
       }
+      if (m_air_mail)
+        m_air_mail->glow (r, frame.camera.position);
       // World dusk lanterns and station beacons glow in both gameplay and
       // opening/cinematic flyovers.
       m_places.base_landscape.draw_glows (r,

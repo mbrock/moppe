@@ -2247,6 +2247,17 @@ namespace moppe::game {
     const points_t width = static_cast<float> (hud_width) * u::pt;
     const points_t height = static_cast<float> (hud_height) * u::pt;
     if (visibility.cinematic_hud) {
+      if (w.air_mail_time) {
+        const auto t = seconds_value (*w.air_mail_time);
+        const auto alpha = std::clamp (std::min (t, 3.0f - t) * 2.5f,
+                                       0.0f, 1.0f);
+        if (alpha > 0.0f)
+          hud.draw_shaded (text, width * 0.06f, height * 0.88f, "AIR MAIL",
+                           { .size = 32.0f, .alpha = alpha, .tracking = 0.22f });
+        hud.draw_shaded (text, width * 0.95f, height * 0.94f, "SPACE  SKIP",
+                         { .size = 11.0f, .alpha = 0.72f, .tracking = 0.08f },
+                         render::TextAlign::Right);
+      }
       opening.draw_titles (hud, dl, text, hud_width, hud_height);
       // Only the opening is begun from; the way back (way_back.hh) ends
       // by itself.

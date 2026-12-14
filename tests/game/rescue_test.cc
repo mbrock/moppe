@@ -1,4 +1,5 @@
 #include <moppe/game/affordances.hh>
+#include <moppe/game/air_mail.hh>
 #include <moppe/game/bus.hh>
 #include <moppe/game/game_session.hh>
 #include <moppe/game/generated_world.hh>
@@ -562,6 +563,34 @@ namespace {
                                    game::ForestPlan {});
     }
   };
+}
+
+MOPPE_TEST (air_mail_drops_and_recovers_its_cargo_above_the_water) {
+  WayBackFixture fix (
+    [] (float, float) { return 12.0f * u::m; },
+    400.0f * u::m, 40, 50.0f * u::m, 100.0f * u::m);
+  const position_t player = position (Vec3 (200, 50, 200));
+  const auto plan = [&] (unsigned seed) {
+    return game::AirMail::plan_flight (fix.ground (), player, seed);
+  };
+  auto flight = plan (4);
+  MOPPE_CHECK (flight.cargo == plan (4).cargo);
+  MOPPE_CHECK (flight.course != plan (5).course);
+  MOPPE_CHECK (flight.cargo != plan (1).cargo);
+  const auto initial = flight.shot ();
+  flight.time = 5.5f * u::s;
+  const auto falling = flight.shot ();
+  MOPPE_CHECK (falling.lights.beam_power == 0.0f * proportion[one]);
+  MOPPE_CHECK (direction_value (falling.load.up)[1] < -0.9f);
+  MOPPE_CHECK (y_of (falling.load.position) < y_of (initial.load.position));
+  flight.time = 7.5f * u::s;
+  const auto caught = flight.shot ();
+  MOPPE_CHECK (caught.lights.beam_power == 1.0f * proportion[one]);
+  MOPPE_CHECK (y_of (caught.load.position) > fix.params.water_level);
+  MOPPE_CHECK (direction_value (caught.load.up)[1] > 0.9f);
+  flight.time = 11.0f * u::s;
+  MOPPE_CHECK (y_of (flight.shot ().load.position) >
+               y_of (initial.load.position));
 }
 
 MOPPE_TEST (beached_boat_rescues_to_open_water_and_avoids_companions) {
