@@ -1190,9 +1190,9 @@ namespace moppe::game {
                      DisplayColor (1.0f, 0.86f, 0.55f),
                      place_waymark);
     }
-    // Every machine but the one being driven, and the bike while it
-    // hangs under the wing.
-    for (int i = 0; i < machine_count; ++i) {
+    // Leave the view out of the window clear. The fleet is still on
+    // the map, and its bearings return when the passenger steps off.
+    for (int i = 0; !mode.on_transit () && i < machine_count; ++i) {
       const Machine machine = static_cast<Machine> (i);
       if (driven_machine (mode) == machine ||
           (machine == Machine::bike && w.session.can_drop_bike ()) ||
