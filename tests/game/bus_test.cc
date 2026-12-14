@@ -116,6 +116,62 @@ MOPPE_TEST (train_boarding_requires_a_stopped_train_at_your_platform) {
   MOPPE_CHECK (!cleared (layout, position (Vec3 (-200, 0, 525))));
 }
 
+MOPPE_TEST (ferry_boards_on_shore_and_returns_under_the_lift) {
+  const auto period = plan_extent (1000.0f * u::m, 1000.0f * u::m);
+  const auto shore = position (Vec3 (940, 11, 300));
+  const auto island = position (Vec3 (60, 12, 300));
+  const auto east = unit_direction (Vec3 (1, 0, 0));
+  const auto line = BusLine::crossing (
+    position (Vec3 (950, 10, 300)),
+    position (Vec3 (1050, 10, 300)),
+    { .sign = shore.point_for (terrain::torus_origin, period),
+      .forward = east },
+    { .sign = island.point_for (terrain::torus_origin, period),
+      .forward = -east },
+    period,
+    play_time (38),
+    44.0 * u::s);
+  // Twelve seconds alongside, then 32 seconds under way in each direction.
+  MOPPE_CHECK (!line.due (0, play_time (9)).here);
+  MOPPE_CHECK (line.due (0, play_time (10)).wait == 12.0 * u::s);
+  MOPPE_CHECK (bus_at_hand (line, shore, play_time (21.99), period) == 0);
+  const auto pier = position (Vec3 (944.75f, 11, 300));
+  MOPPE_CHECK (bus_at_hand (line, pier, play_time (11), period) == 0);
+  MOPPE_CHECK (!bus_at_hand (
+    line, position (Vec3 (944.75f, 11, 305)), play_time (11), period));
+  MOPPE_CHECK (!bus_at_hand (line, shore, play_time (22), period));
+  MOPPE_CHECK (!bus_at_hand (line, island, play_time (53.99), period));
+  MOPPE_CHECK (bus_at_hand (line, island, play_time (54), period) == 0);
+  const auto back = line.bus_at (0, play_time (82));
+  MOPPE_CHECK (back && back->next_stop == 0 && back->forward == -east);
+  MOPPE_CHECK (abs (x_of (back->position) - 1000.0f * u::m) < 0.01f * u::m);
+
+  map::SurfaceGeometry surface (terrain::TerrainDomain (
+    17, 17, spatial_extent_in_metres (Vec3 (1000, 0, 1000))));
+  map::rebuild_geometry (surface);
+  WorldParams world;
+  world.map_size = spatial_extent_in_metres (Vec3 (1000, 60, 1000));
+  world.resolution = 17;
+  GameSession session (world, surface);
+  session.start_on_foot ();
+  session.walker ().spawn (shore, east);
+  wait_for_bus (session.logic (), line, 0);
+  MOPPE_CHECK (bus_time (session.logic ()) == play_time (5));
+  session.logic ().m_total_time = play_time (6);
+  board_bus (session, line, 0);
+  session.logic ().m_total_time = play_time (33);
+  ride_bus (session, line);
+  MOPPE_CHECK (session.logic ().m_doing == Doing::on_the_ferry ());
+  MOPPE_CHECK (abs (x_of (session.subject_position ()) - 1000.0f * u::m) <
+               0.01f * u::m);
+  leave_bus (session, line);
+  session.logic ().m_total_time = play_time (49);
+  ride_bus (session, line);
+  MOPPE_CHECK (session.logic ().m_doing == Doing::on_foot ());
+  MOPPE_CHECK (x_of (session.subject_position ()) == 1060.0f * u::m);
+  MOPPE_CHECK (y_of (session.subject_position ()) == 12.0f * u::m);
+}
+
 MOPPE_TEST (bus_stops_at_the_landing_and_past_each_branch_on_the_right) {
   const std::vector<std::string> names { "Granbodarna", "Gäddvik", "Laxfors" };
   const BusLine line = plan_bus_line (

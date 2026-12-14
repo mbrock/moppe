@@ -42,6 +42,7 @@ namespace moppe::game {
       logic.m_look_idle += elapsed;
       if (logic.m_doing == Doing::on_foot () ||
           logic.m_doing == Doing::on_the_train () ||
+          logic.m_doing == Doing::on_the_ferry () ||
           logic.m_doing == Doing::pogoing ())
         return;
       const radians_t aside =
@@ -118,6 +119,21 @@ namespace moppe::game {
       rig.distance = view.distance;
       rig.nearest = view.nearest;
       rig.elevation = view.elevation;
+      break;
+    }
+    case Doing::Way::ferry: {
+      rig.ahead = m_logic.m_seat_heading;
+      rig.pivot = m_logic.m_seat_position;
+      rig.eye = rig.pivot + quantity_cast<isq::position_vector> (
+                              along (rig.ahead, 4.1f * u::m) +
+                              along (m_logic.m_seat_up, 0.85f * u::m));
+      rig.velocity = m_logic.m_seat_velocity;
+      if (m_logic.m_cam_mode != CAM_HELMET)
+        rig.ahead = unit_direction (Quaternion::rotate (
+          direction_value (rig.ahead), Vec3 (0, 1, 0), 0.55f * u::rad));
+      rig.distance = 17.0f * u::m;
+      rig.nearest = 6.0f * u::m;
+      rig.elevation = 17.0f * u::deg;
       break;
     }
     case Doing::Way::train: {

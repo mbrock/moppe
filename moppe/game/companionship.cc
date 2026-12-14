@@ -247,8 +247,7 @@ namespace moppe::game {
       mine.walker->canteen = canteen_pose (state.m_canteen, state.m_total_time);
       mine.walker->holding_phone = state.m_holding_phone;
     }
-    if (state.m_doing == Doing::on_the_bus () ||
-        state.m_doing == Doing::on_the_train ()) {
+    if (state.m_doing.on_transit ()) {
       mine.bus = state.m_bus;
       mine.bus_seat = state.m_bus_seat;
       mine.walker = walker_pose (session.walker (), state.m_look_pitch);
@@ -802,8 +801,7 @@ namespace moppe::game {
         (theirs.pogo && theirs.pogo->hose && theirs.pogo->hose->spraying);
       const bool draw_walker =
         theirs.walker.has_value () &&
-        (theirs.lying_down () || (theirs.mode != Doing::on_the_bus () &&
-                                  theirs.mode != Doing::on_the_train ()));
+        (theirs.lying_down () || !theirs.mode.on_transit ());
 
       PlayerRenderState state {
         .owner_slot = peer.slot,

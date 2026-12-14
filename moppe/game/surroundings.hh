@@ -46,6 +46,7 @@ namespace moppe::game {
     // The bus round the loop, to board and ride (bus.hh).
     const BusLine* bus = nullptr;
     const BusLine* rail = nullptr;
+    const BusLine* ferry = nullptr;
     std::span<const Nest> nests;
     std::uint32_t egg_seed = 0;
     const AnimalGround* animal_ground = nullptr;

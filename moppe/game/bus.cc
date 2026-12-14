@@ -12,6 +12,7 @@
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <numbers>
 
 namespace moppe::game {
   namespace {
@@ -155,6 +156,43 @@ namespace moppe::game {
         seconds_value (m_round) / seconds_value (spacing), 1.0f, 1024.0f))));
   }
 
+  BusLine BusLine::crossing (position_t a,
+                             position_t b,
+                             BusStop from,
+                             BusStop to,
+                             plan_extent_t period,
+                             play_time_t passage,
+                             duration_t interval) {
+    constexpr auto sailing = 32.0f * u::s;
+    const auto leg = mp_units::value_cast<float> (interval);
+    const auto distance = bus_parts::reach_of (plan (b) - plan (a));
+    if (distance <= meters_t {} || leg <= sailing)
+      return {};
+    BusLine line;
+    line.m_service = Service::water;
+    line.m_period = period;
+    line.m_points = { plan (a), plan (b), plan (a) };
+    line.m_height.assign (3, terrain::surface_elevation_point (y_of (a)));
+    line.m_along = { meters_t {}, distance, 2 * distance };
+    const auto jetty_length = [&] (const BusStop& stop, position_t berth) {
+      return std::max (meters_t {},
+                       bus_parts::reach_of (terrain::torus_offset (
+                         terrain::plan (stop.sign), plan (berth), period)) -
+                         5.2f * u::m);
+    };
+    from.jetty = jetty_length (from, a);
+    to.jetty = jetty_length (to, b);
+    to.along = distance;
+    line.m_stops = { std::move (from), std::move (to) };
+    line.m_buses = 1;
+    line.m_arrive = { seconds_t {}, leg };
+    line.m_leave = { leg - sailing, 2 * leg - sailing };
+    line.m_start = passage - interval + sailing / 2;
+    line.m_ferry_round = 2 * interval;
+    line.m_round = 2 * leg;
+    return line;
+  }
+
   position_t BusLine::point (meters_t along) const {
     if (empty () || !std::isfinite (meters_value (along)))
       return position (Vec3 ());
@@ -201,11 +239,11 @@ namespace moppe::game {
   seconds_t BusLine::phase (std::size_t k, play_time_t now) const {
     if (m_buses == 0 || !(m_round > seconds_t::zero ()))
       return seconds_t::zero ();
-    const duration_t round =
-      static_cast<double> (seconds_value (m_round)) * si::second;
+    // Keep the bridge's double precision period even after many sailings.
+    const duration_t round = ferry () ? m_ferry_round : duration_t (m_round);
     const duration_t offset =
       round * (static_cast<double> (k) / static_cast<double> (m_buses));
-    const duration_t into = (now - play_began) + offset;
+    const duration_t into = (now - m_start) + offset;
     if (!std::isfinite (into.numerical_value_in (si::second)))
       return seconds_t::zero ();
     const double laps = std::floor (into.numerical_value_in (si::second) /
@@ -248,9 +286,26 @@ namespace moppe::game {
         const meters_t next = i + 1 < m_stops.size ()
                                 ? m_stops[i + 1].along
                                 : m_stops.front ().along + length;
-        const Run run (next - here, railway ());
-        along = here + run.distance (t - m_leave[i]);
-        speed = run.speed (t - m_leave[i]);
+        if (ferry ()) {
+          const auto sailing = (i ? m_round : m_arrive[1]) - m_leave[i];
+          const auto angle =
+            std::numbers::pi_v<float> *
+            ((t - m_leave[i]) / sailing).numerical_value_in (one);
+          along = here + (next - here) * (0.5f - 0.5f * std::cos (angle));
+          speed = (next - here) / sailing *
+                  (0.5f * std::numbers::pi_v<float> * std::sin (angle));
+        } else {
+          const Run run (next - here, railway ());
+          along = here + run.distance (t - m_leave[i]);
+          speed = run.speed (t - m_leave[i]);
+        }
+      }
+      if (ferry ()) {
+        pose.along = along;
+        pose.speed = speed;
+        pose.position = point (along);
+        pose.forward = m_stops[i].forward;
+        return pose;
       }
     }
     pose.along = along;
@@ -900,6 +955,16 @@ namespace moppe::game {
       logic.m_bus_lead += due.wait - approach;
   }
 
+  meters_t BusStop::distance_to (position_t at, plan_extent_t period) const {
+    auto d = terrain::torus_offset (terrain::plan (sign), plan (at), period);
+    if (jetty > meters_t {}) {
+      const auto& v = direction_value (forward);
+      const auto run = x_of (d) * v[0] + z_of (d) * v[2];
+      d -= plan (moppe::along (forward, std::clamp (run, meters_t {}, jetty)));
+    }
+    return bus_parts::reach_of (d);
+  }
+
   std::optional<std::size_t> bus_at_hand (const BusLine& line,
                                           const position_t& feet,
                                           play_time_t now,
@@ -909,12 +974,12 @@ namespace moppe::game {
     for (std::size_t k = 0; k < buses.size (); ++k) {
       if (!buses[k].at_stop)
         continue;
-      const position_t door =
-        line.railway () ? line.stops ()[*buses[k].at_stop].sign.point_for (
-                            terrain::world_origin, feet, period)
-                        : bus_door (buses[k]);
-      if (bus_parts::reach_of (
-            terrain::torus_offset (plan (feet), plan (door), period)) < reach)
+      const auto distance =
+        line.railway () || line.ferry ()
+          ? line.stops ()[*buses[k].at_stop].distance_to (feet, period)
+          : bus_parts::reach_of (terrain::torus_offset (
+              plan (feet), plan (bus_door (buses[k])), period));
+      if (distance < reach)
         return k;
     }
     return std::nullopt;
@@ -939,7 +1004,10 @@ namespace moppe::game {
 
       void take_seat (GameLogicState& logic, const BusPose& pose) {
         logic.m_seat_position =
-          logic.m_doing == Doing::on_the_train ()
+          logic.m_doing == Doing::on_the_ferry ()
+            ? pose.position + quantity_cast<isq::position_vector> (
+                                along (pose.up, 1.75f * u::m))
+          : logic.m_doing == Doing::on_the_train ()
             ? pose.position + quantity_cast<isq::position_vector> (
                                 along (pose.up, 2.45f * u::m))
             : bus_seat (pose, logic.m_bus_seat);
@@ -953,12 +1021,12 @@ namespace moppe::game {
       void step_down (GameSession& session,
                       const BusPose& pose,
                       const BusLine& line) {
-        if (line.railway () && pose.at_stop) {
+        if ((line.railway () || line.ferry ()) && pose.at_stop) {
           const auto& stop = line.stops ()[*pose.at_stop];
-          session.walker ().spawn (stop.sign.point_for (terrain::world_origin,
-                                                        pose.position,
-                                                        line.period ()),
-                                   left_of (stop.forward));
+          session.walker ().spawn (
+            stop.sign.point_for (
+              terrain::world_origin, pose.position, line.period ()),
+            line.ferry () ? -stop.forward : left_of (stop.forward));
           session.set_mode (Doing::on_foot ());
           session.logic ().m_bus_alight = false;
           session.logic ().m_fp_eye = session.walker ().eye_position ();
@@ -983,6 +1051,12 @@ namespace moppe::game {
     }
   }
 
+  static Doing passenger_mode (const BusLine& line) {
+    if (line.ferry ())
+      return Doing::on_the_ferry ();
+    return line.railway () ? Doing::on_the_train () : Doing::on_the_bus ();
+  }
+
   void board_bus (GameSession& session,
                   const BusLine& line,
                   std::size_t bus,
@@ -995,8 +1069,7 @@ namespace moppe::game {
     logic.m_bus_seat = static_cast<std::uint8_t> (seat);
     logic.m_bus_alight = false;
     session.clear_controls ();
-    session.set_mode (line.railway () ? Doing::on_the_train ()
-                                      : Doing::on_the_bus ());
+    session.set_mode (passenger_mode (line));
     bus_parts::take_seat (logic,
                           bus_parts::near_copy (*pose,
                                                 session.walker ().position (),
@@ -1020,8 +1093,7 @@ namespace moppe::game {
 
   void ride_bus (GameSession& session, const BusLine& line) {
     GameLogicState& logic = session.logic ();
-    if (logic.m_doing !=
-        (line.railway () ? Doing::on_the_train () : Doing::on_the_bus ()))
+    if (logic.m_doing != passenger_mode (line))
       return;
     const std::optional<BusPose> pose = bus_parts::ridden (session, line);
     if (!pose) {
@@ -1042,8 +1114,7 @@ namespace moppe::game {
     std::optional<std::size_t> nearest;
     meters_t best = reach;
     for (std::size_t i = 0; i < line.stops ().size (); ++i) {
-      const meters_t d = bus_parts::reach_of (terrain::torus_offset (
-        plan (at), terrain::plan (line.stops ()[i].sign), period));
+      const meters_t d = line.stops ()[i].distance_to (at, period);
       if (d < best) {
         best = d;
         nearest = i;

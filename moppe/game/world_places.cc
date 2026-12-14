@@ -67,6 +67,20 @@ namespace moppe::game {
                                     stop.shelter ? 4.0f * u::m : 2.0f * u::m });
     rail = plan_rail_route (ground, layout, bus);
     lift.plan (ground, rail);
+    for (const auto& stop : lift.ferry ().stops ()) {
+      const auto p = position (terrain::torus_position_value (stop.sign));
+      const auto deck = terrain::surface_elevation_point (
+        y_of (lift.ferry ().point (stop.along)) + 1.0f * u::m);
+      layout.stages.push_back (
+        { .root = terrain::at_elevation (moppe::plan (p), deck),
+          .out = stop.forward,
+          .length = stop.jetty,
+          .deck = deck,
+          .half_width = 1.1f * u::m });
+      layout.clearings.push_back ({ p, 6.0f * u::m });
+      std::cerr << "moppe: " << stop.name << " at " << meters_value (x_of (p))
+                << ", " << meters_value (z_of (p)) << '\n';
+    }
     city.plan (ground, rail, layout);
     railway.plan (rail, layout);
     std::cerr << "moppe: railway: " << meters_value (rail.length ()) << " m, "

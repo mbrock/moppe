@@ -94,6 +94,9 @@ namespace moppe::game {
       wait_train,
       board_train,
       leave_train,
+      wait_ferry,
+      board_ferry,
+      leave_ferry,
       // Only said: a machine stuck.
       stuck,
     };

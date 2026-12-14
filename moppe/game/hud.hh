@@ -348,7 +348,8 @@ namespace moppe {
                             render::TextList& text,
                             points_t width,
                             points_t height,
-                            Machine chosen) const;
+                            Machine chosen,
+                            bool ferry = false) const;
 
       // What the multiplayer menu (J in play) shows: current world, transport
       // status, inline address/room field, any error or mismatch notice, and

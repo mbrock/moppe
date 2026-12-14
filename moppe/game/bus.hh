@@ -43,6 +43,9 @@ namespace moppe::game {
     // A shelter behind the sign, its open front to the road, where the
     // verge is level enough to stand one: its middle on the ground.
     std::optional<terrain::torus_position_t> shelter;
+    // At a ferry landing the whole jetty is a boarding area.
+    meters_t jetty {};
+    meters_t distance_to (position_t at, plan_extent_t period) const;
   };
 
   // Where a bus is, and how it stands: its position on the road under
@@ -92,8 +95,7 @@ namespace moppe::game {
     // other way.
     static constexpr meters_t lane = 0.9f * u::m;
 
-    // Both services run on the same periodic path and stop timetable.
-    enum class Service { road, rail };
+    enum class Service { road, rail, water };
     BusLine () = default;
     // The loop and the stops along it, in order from its start.
     BusLine (const terrain::Road& loop,
@@ -104,6 +106,17 @@ namespace moppe::game {
     bool railway () const noexcept {
       return m_service == Service::rail;
     }
+    bool ferry () const noexcept {
+      return m_service == Service::water;
+    }
+    // The double-ended ferry passes the lift at the midpoint of each leg.
+    static BusLine crossing (position_t a,
+                             position_t b,
+                             BusStop from,
+                             BusStop to,
+                             plan_extent_t period,
+                             play_time_t passage,
+                             duration_t interval);
 
     bool empty () const noexcept {
       return m_along.size () < 2;
@@ -158,6 +171,8 @@ namespace moppe::game {
     // How far into a round a bus reaches each stop, and leaves it.
     std::vector<seconds_t> m_arrive, m_leave;
     seconds_t m_round {};
+    duration_t m_ferry_round {};
+    play_time_t m_start {};
     std::size_t m_buses = 0;
 
     // How far into the round the bus `k` is.

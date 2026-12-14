@@ -24,7 +24,7 @@ namespace moppe::game {
                     direction_t course,
                     direction_t across) {
       const auto level = g.still_water (plan (p));
-      for (int i = 0; i <= 56; ++i) {
+      for (int i = 0; i <= 106; ++i) {
         for (int side : { -1, 1 }) {
           const auto q = plan (p) + plan (along (course, side * i * 1.0f * m));
           if (g.on_road (q, 2.0f * m, true))
@@ -38,7 +38,31 @@ namespace moppe::game {
           }
         }
       }
-      return 50.0f * m;
+      return 100.0f * m;
+    }
+
+    // Board from solid ground. A timber jetty spans the shallow water
+    // between the sign and the end of the navigable channel.
+    std::optional<position_t> landing (const WorldGround& g,
+                                       position_t water,
+                                       direction_t out,
+                                       meters_t run) {
+      for (int i = 7; i <= 75; ++i) {
+        const auto q = plan (shifted (water, along (out, run + i * 1.0f * m)));
+        const auto h = g.elevation (q);
+        const auto rise =
+          terrain::surface_elevation_value (h) * m - y_of (water);
+        if (rise > 2.5f * m || g.on_road (q, 2.0f * m, true))
+          break;
+        if (g.water_depth (q) < -0.65f * m && g.open (q, 1.4f * m, 1.0f * m)) {
+          // Along low banks the planks stand above the ground. Put the
+          // passenger on top of the deck rather than inside its collider.
+          const auto deck =
+            terrain::surface_elevation_point (y_of (water) + 1.0f * m);
+          return terrain::at_elevation (q, std::max (deck, h));
+        }
+      }
+      return {};
     }
 
     // Invert the actual timetable, including braking and station waits.
@@ -359,6 +383,8 @@ namespace moppe::game {
     *this = {};
     if (!rail.buses ())
       return;
+    std::optional<position_t> a, b;
+    meters_t best {};
     const auto first =
       rail.stops ().empty () ? m0 : rail.stops ().front ().along;
     for (auto s = 64.0f * m; s < rail.length () - 64.0f * m; s += 4.0f * m) {
@@ -371,16 +397,11 @@ namespace moppe::game {
         continue;
       const auto clearance =
         y_of (p) - terrain::surface_elevation_value (g.still_water (at)) * m;
-      if (clearance < 8.0f * m ||
-          (active () && 50.0f * m - clearance <= m_run - m_clearance))
+      if (clearance < 8.0f * m)
         continue;
       const auto forward = rail.direction (s);
       const auto course = unit_direction (
         cross (direction_value (world_up), direction_value (forward)));
-      const auto run = reach (g, p, course, forward);
-      if (run < 14.0f * m ||
-          (active () && run - clearance <= m_run - m_clearance))
-        continue;
       bool straight = true;
       for (int i = -4; i <= 4; ++i) {
         const auto d = i * 4.0f * m;
@@ -392,6 +413,22 @@ namespace moppe::game {
       }
       if (!straight)
         continue;
+      const auto water = shifted (p, along (world_up, -clearance));
+      const auto run = reach (g, p, course, forward);
+      if (run < 14.0f * m)
+        continue;
+      const auto near = landing (g, water, -course, run);
+      const auto far = near ? landing (g, water, course, run) : std::nullopt;
+      // Prefer a passenger crossing to a scenic sailing in open water.
+      auto score = run - clearance;
+      if (far)
+        score -= length (moppe::plan (*far) - moppe::plan (*near)) - 2 * run;
+      if (active () &&
+          (b.has_value () == far.has_value () ? score <= best : !far))
+        continue;
+      best = score;
+      a = near;
+      b = far;
       m_run = run;
       m_clearance = clearance;
       m_course = course;
@@ -419,6 +456,22 @@ namespace moppe::game {
     m_passage = play_began + (enter + leave + m_interval) * 0.5;
     for (int i = 0; i <= 8; ++i)
       m_track[i] = rail.point (m_centre + (i - 4) * 4.0f * m);
+    if (b) {
+      const auto mid = shifted (m_track[4], along (world_up, -m_clearance));
+      const auto offset = along (m_course, m_run);
+      m_line = BusLine::crossing (
+        shifted (mid, -offset),
+        shifted (mid, offset),
+        { .name = "Sundvik ferry",
+          .sign = a->point_for (terrain::torus_origin, rail.period ()),
+          .forward = m_course },
+        { .name = "Björkön ferry",
+          .sign = b->point_for (terrain::torus_origin, rail.period ()),
+          .forward = -m_course },
+        rail.period (),
+        m_passage,
+        m_interval);
+    }
     for (int i : { 0, 1 }) {
       const auto end = m_track[8 * i];
       const auto bed =
@@ -437,6 +490,32 @@ namespace moppe::game {
       return position_value (m_track[i]) - position_value (m_track[4]);
     };
     for (bool weights : { false, true }) {
+      if (!weights) {
+        for (const auto& stop : m_line.stops ()) {
+          const auto shore = stop.sign.point_for (
+            terrain::world_origin, m_track[4], m_line.period ());
+          dl.push ();
+          dl.mult (model_mesh::body_frame (
+            position (position_value (shore) - position_value (m_track[4])),
+            stop.forward,
+            world_up));
+          emit_box (
+            dl, 1.55f * m, -0.5f * m, m0, 1.68f * m, 2.9f * m, 0.13f * m, iron);
+          emit_box (dl,
+                    1.05f * m,
+                    1.85f * m,
+                    -0.08f * m,
+                    2.18f * m,
+                    2.87f * m,
+                    m0,
+                    ochre);
+          emit_box (
+            dl, 1.2f * m, 2.1f * m, -0.1f * m, 2.03f * m, 2.3f * m, m0, iron);
+          emit_box (
+            dl, 1.4f * m, 2.3f * m, -0.1f * m, 1.83f * m, 2.56f * m, m0, iron);
+          dl.pop ();
+        }
+      }
       for (int i : { 0, 1 }) {
         const auto end = local (i * 8);
         auto inward = local (i ? 7 : 1) - end;
@@ -486,8 +565,6 @@ namespace moppe::game {
         0.5 * interval -
         std::abs (std::remainder (time - 0.5 * interval, 2 * interval))) *
       u::s;
-    const auto phase = std::clamp (seconds_value (t) / 16.0f, -1.0f, 1.0f);
-    const auto travel = m_run * libm::sin (tau * 0.25f * phase);
     const auto opening =
       std::clamp ((14.0f - seconds_value (abs (t))) / 9.0f, 0.0f, 1.0f);
     const auto rise = along (
@@ -497,11 +574,15 @@ namespace moppe::game {
                  Mat4::translation (position_value (shifted (p, rise))));
     r.draw_mesh (*m_weights,
                  Mat4::translation (position_value (shifted (p, -rise))));
-    r.draw_mesh (
-      *m_ferry,
-      model_mesh::body_frame (
-        shifted (p, along (m_course, travel) - along (world_up, m_clearance)),
-        m_course,
-        world_up));
+    position_t boat;
+    if (const auto pose = m_line.bus_at (0, now))
+      boat = terrain::nearest_image (pose->position, camera, rail.period ());
+    else {
+      const auto phase = std::clamp (seconds_value (t) / 16.0f, -1.0f, 1.0f);
+      const auto travel = m_run * libm::sin (tau * 0.25f * phase);
+      boat =
+        shifted (p, along (m_course, travel) - along (world_up, m_clearance));
+    }
+    r.draw_mesh (*m_ferry, model_mesh::body_frame (boat, m_course, world_up));
   }
 }

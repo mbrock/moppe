@@ -1127,9 +1127,9 @@ namespace moppe {
           m_live_input.key (k, down);
           return;
         }
-        if (k == Key::T) {
+        if (k == Key::T || (k == Key::B && !m_places.lift.ferry ().empty ())) {
           m_heads_up.cheat_open = false;
-          visit_station ();
+          visit_station (k == Key::T ? m_places.rail : m_places.lift.ferry ());
           return;
         }
         const int choice = static_cast<int> (m_heads_up.cheat_choice);
@@ -1322,10 +1322,11 @@ namespace moppe {
 
     void MoppeGame::start_air_mail () {
       const auto* fixed = moppe::environment ("MOPPE_AIR_MAIL_SEED");
-      const auto seed = fixed
-        ? static_cast<unsigned> (std::strtoul (fixed, nullptr, 10))
-        : static_cast<unsigned> (
-            std::chrono::steady_clock::now ().time_since_epoch ().count ());
+      const auto seed =
+        fixed
+          ? static_cast<unsigned> (std::strtoul (fixed, nullptr, 10))
+          : static_cast<unsigned> (
+              std::chrono::steady_clock::now ().time_since_epoch ().count ());
       m_air_mail = AirMail::plan_flight (
         world_ground (), session ().subject_position (), seed);
       m_live_input.clear ();
@@ -1361,20 +1362,21 @@ namespace moppe {
       m_teleport_cut = true;
     }
 
-    void MoppeGame::visit_station () {
-      const auto& rail = m_places.rail;
-      if (rail.stops ().empty ())
+    void MoppeGame::visit_station (const BusLine& line) {
+      if (line.stops ().empty ())
         return;
       if (logic ().m_on_moon)
         return_to_earth ();
       m_live_input.clear ();
       session ().clear_controls ();
       session ().set_mode (Doing::on_foot ());
-      const auto& stop = rail.stops ().front ();
+      const auto& stop = line.stops ().front ();
       const auto v = direction_value (stop.forward);
       session ().walker ().spawn (
         position (terrain::torus_position_value (stop.sign)),
-        unit_direction (normalized (v - Vec3 (v[2], 0, -v[0]) * .39f)));
+        line.ferry ()
+          ? stop.forward
+          : unit_direction (normalized (v - Vec3 (v[2], 0, -v[0]) * .39f)));
       session ().settle_camera (surface ());
       m_teleport_cut = true;
     }

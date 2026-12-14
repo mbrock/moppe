@@ -742,6 +742,7 @@ namespace moppe::game {
       break;
     case Doing::Way::passenger:
     case Doing::Way::train:
+    case Doing::Way::ferry:
     case Doing::Way::bus:
       ramp = { 45.0f * kmh_unit, 105.0f * kmh_unit, 0.62f * share_unit };
       break;

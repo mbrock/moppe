@@ -216,8 +216,7 @@ namespace moppe::game {
     }
   }
 
-  std::string bus_due_words (const BusDue& due, bool train) {
-    const std::string name = train ? "Train" : "Bus";
+  std::string bus_due_words (const BusDue& due, const std::string& name) {
     const seconds_t wait = due.wait;
     if (due.here)
       return wait < 5.0f * u::s

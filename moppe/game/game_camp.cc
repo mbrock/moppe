@@ -18,6 +18,7 @@ namespace moppe {
         .base = &m_places.base,
         .bus = &m_places.bus,
         .rail = &m_places.rail,
+        .ferry = &m_places.lift.ferry (),
         .nests = m_places.nests,
         .egg_seed = m_places.egg_seed (),
         .animal_ground = animals,
@@ -157,8 +158,8 @@ namespace moppe {
                .rally_car = &logic ().m_equip.rally_car,
                .customizer = &m_customizer,
                .customization = &m_customization,
-               .air_mail_time = m_air_mail ? std::optional (m_air_mail->time)
-                                           : std::nullopt,
+               .air_mail_time =
+                 m_air_mail ? std::optional (m_air_mail->time) : std::nullopt,
                .rescue_cutscene = &m_rescue_cutscene,
                .base = &m_places.base,
                .phone = &m_phone,

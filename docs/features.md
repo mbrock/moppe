@@ -15,6 +15,12 @@ build, test, and change the code; read this when working on a feature.
   at a station or requests the next stop in transit. Press again to stay on.
   Where there's room for a ferry, `MOPPE_DEMO=lift_bridge` frames the
   water crossing 16 seconds before the boat passes under the raised span.
+- Where the lift has two dry landings, the passenger ferry shuttles between
+  Sundvik and Björkön. Press `` ` `` then `B` for Sundvik (`MOPPE_DEMO=ferry`)
+  or search the map for `ferry`. Stand at the shore end of the jetty and
+  press `F` to skip the wait in solo play, then `F` to board. `Tab` switches
+  between the bow and outside views. Press `F` underway to request the far
+  shore, again to stay aboard, or alongside to step off immediately.
 - At the trailhead spawn, a compact 5-bay Nordic timber garage houses the
   everyday land vehicles (tractor, jeep, caddy, rally car, and pickup) on a
   level concrete slab over cut-and-fill earthworks with solid walls, lintels,

@@ -656,11 +656,13 @@ namespace moppe {
       m_walk.stage (script_stage ());
       if (demo_name && std::string_view (demo_name) == "train" &&
           m_places.rail.buses ()) {
-        visit_station ();
+        visit_station (m_places.rail);
         logic ().m_bus_lead =
           m_places.rail.round_trip () / double (m_places.rail.buses ()) -
           5.0 * si::second;
       }
+      if (demo_name && std::string_view (demo_name) == "ferry")
+        visit_station (m_places.lift.ferry ());
       if (demo_name && std::string_view (demo_name) == "lift_bridge" &&
           m_places.lift.active ()) {
         logic ().m_bus_lead =

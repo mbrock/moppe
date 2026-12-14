@@ -2741,7 +2741,8 @@ namespace moppe {
                                render::TextList& text,
                                points_t width,
                                points_t height,
-                               Machine chosen) const {
+                               Machine chosen,
+                               bool ferry) const {
       const float w = points_value (width);
       const float h = points_value (height);
       hud_state (dl);
@@ -2813,13 +2814,20 @@ namespace moppe {
       const points_t x = 0.5f * (width - choose - take - close - 2.0f * space);
       const points_t baseline = top + (rows + 2.0f) * line;
       const std::string station = "Central station";
-      draw_keyed (text,
-                  0.5f * (width - keyed_width ("T", station, words)),
-                  baseline - line,
-                  "T",
-                  station,
-                  words,
-                  clear);
+      const auto station_width = keyed_width ("T", station, words);
+      const auto left =
+        0.5f *
+        (width - station_width -
+         (ferry ? space + keyed_width ("B", "Ferry", words) : points_t {}));
+      if (ferry)
+        draw_keyed (text,
+                    left + station_width + space,
+                    baseline - line,
+                    "B",
+                    "Ferry",
+                    words,
+                    clear);
+      draw_keyed (text, left, baseline - line, "T", station, words, clear);
       draw_keyed (text, x, baseline, "W/S", "Choose", words, clear);
       draw_keyed (
         text, x + choose + space, baseline, "Space", "Take it", words, clear);

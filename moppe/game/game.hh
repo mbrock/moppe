@@ -317,7 +317,7 @@ namespace moppe {
       // G: the way back to the road by the nearest bus stop
       // (way_back.hh).
       void take_way_back ();
-      void visit_station ();
+      void visit_station (const BusLine& line);
 
       void regenerate_world ();
 

@@ -330,9 +330,16 @@ namespace moppe::game {
         return same ("Wait for the train");
       case Verb::board_train:
         return { "Board the train", "The train" };
+      case Verb::wait_ferry:
+        return same ("Wait for the ferry");
+      case Verb::board_ferry:
+        return { "Board the ferry", "The ferry" };
+      case Verb::leave_ferry:
       case Verb::leave_train:
       case Verb::leave_bus: {
-        const auto& line = a.verb == Verb::leave_train ? *w.around.rail : w.bus;
+        const auto& line = a.verb == Verb::leave_ferry   ? *w.around.ferry
+                           : a.verb == Verb::leave_train ? *w.around.rail
+                                                         : w.bus;
         const auto pose = line.bus_at (logic.m_bus, bus_time (logic));
         const auto stops = line.stops ();
         if (!pose || stops.empty ())
@@ -996,6 +1003,7 @@ namespace moppe::game {
       state.dismount = "Step out";
       break;
     case Doing::Way::train:
+    case Doing::Way::ferry:
     case Doing::Way::bus:
       state.dismount = "Get off";
       break;
@@ -1725,20 +1733,24 @@ namespace moppe::game {
           .name = rname.c_str (),
           .max_span = max_span });
     }
-    if (const auto* rail = w.around.rail) {
-      const DisplayColor red (0.84f, 0.15f, 0.10f);
-      for (const auto& stop : rail->stops ())
+    for (const auto* line : { w.around.rail, w.around.ferry }) {
+      if (!line)
+        continue;
+      const auto colour = line->ferry () ? DisplayColor (0.03f, 0.35f, 0.56f)
+                                         : DisplayColor (0.84f, 0.15f, 0.10f);
+      for (const auto& stop : line->stops ())
         marks.push_back ({ .kind = Mark::Kind::Station,
                            .position = stop.sign,
                            .heading = stop.forward,
-                           .colour = red,
+                           .colour = colour,
                            .name = stop.name.c_str () });
-      for (const auto& train : rail->where (bus_time (w.session.logic ())))
-        marks.push_back ({ .kind = Mark::Kind::Bus,
-                           .position = on_map (train.position),
-                           .heading = train.forward,
-                           .colour = red,
-                           .name = "train" });
+      for (const auto& vehicle : line->where (bus_time (w.session.logic ())))
+        marks.push_back (
+          { .kind = Mark::Kind::Bus,
+            .position = on_map (vehicle.position),
+            .heading = vehicle.forward,
+            .colour = colour,
+            .name = line->ferry () ? "Passenger ferry" : "train" });
     }
     // A stop called after a place it stands at is named by the place.
     for (const BusStop& stop : w.bus.stops ())
@@ -2164,18 +2176,20 @@ namespace moppe::game {
     const position_t subject = w.session.subject_position ();
     const plan_extent_t& period = w.places.period;
     const auto* rail = w.around.rail;
-    if (w.session.logic ().m_doing == Doing::on_the_train ())
+    const auto* ferry = w.around.ferry;
+    if (w.session.logic ().m_doing.on_transit ())
       return;
     const auto& line =
-      rail && bus_stop_near (*rail, subject, shown_within, period) ? *rail
-                                                                   : w.bus;
+      ferry && bus_stop_near (*ferry, subject, shown_within, period) ? *ferry
+      : rail && bus_stop_near (*rail, subject, shown_within, period) ? *rail
+                                                                     : w.bus;
     const auto stop = bus_stop_near (line, subject, shown_within, period);
     if (!stop)
       return;
     const BusStop& at = line.stops ()[*stop];
     const position_t sign =
       at.sign.point_for (terrain::world_origin, subject, period);
-    const meters_t off = length (plan (sign) - plan (subject));
+    const meters_t off = at.distance_to (subject, period);
     const opacity_t shown =
       std::clamp ((shown_within - off) / (shown_within - faded_within),
                   0.0f * one,
@@ -2192,7 +2206,7 @@ namespace moppe::game {
       quantity_cast<isq::displacement> (foot - camera.position);
     // At the lift the sign is directly overhead, outside first-person view.
     points_t x = 0.5f * width, y = 0.16f * height;
-    if (!line.railway () || off >= 4.5f * u::m ||
+    if ((!line.railway () && !line.ferry ()) || off >= 4.5f * u::m ||
         w.session.logic ().m_doing != Doing::on_foot ()) {
       const meters_t ahead =
         dot (displacement_value (to), direction_value (camera.frame_forward)) *
@@ -2218,8 +2232,11 @@ namespace moppe::game {
     render::TextStyle small;
     small.size = 15.0f;
     small.tracking = 0.03f;
-    const std::string due = bus_due_words (
-      line.due (*stop, bus_time (w.session.logic ())), line.railway ());
+    const std::string due =
+      bus_due_words (line.due (*stop, bus_time (w.session.logic ())),
+                     line.ferry ()     ? "Ferry"
+                     : line.railway () ? "Train"
+                                       : "Bus");
     const DisplayColor ink (1.0f, 0.86f, 0.32f);
     const DisplayColor black (0.0f, 0.0f, 0.0f), white (1.0f, 1.0f, 1.0f);
     for (const bool shade : { true, false }) {
@@ -2275,12 +2292,19 @@ namespace moppe::game {
     if (visibility.cinematic_hud) {
       if (w.air_mail_time) {
         const auto t = seconds_value (*w.air_mail_time);
-        const auto alpha = std::clamp (std::min (t, 3.0f - t) * 2.5f,
-                                       0.0f, 1.0f);
+        const auto alpha =
+          std::clamp (std::min (t, 3.0f - t) * 2.5f, 0.0f, 1.0f);
         if (alpha > 0.0f)
-          hud.draw_shaded (text, width * 0.06f, height * 0.88f, "AIR MAIL",
-                           { .size = 32.0f, .alpha = alpha, .tracking = 0.22f });
-        hud.draw_shaded (text, width * 0.95f, height * 0.94f, "SPACE  SKIP",
+          hud.draw_shaded (
+            text,
+            width * 0.06f,
+            height * 0.88f,
+            "AIR MAIL",
+            { .size = 32.0f, .alpha = alpha, .tracking = 0.22f });
+        hud.draw_shaded (text,
+                         width * 0.95f,
+                         height * 0.94f,
+                         "SPACE  SKIP",
                          { .size = 11.0f, .alpha = 0.72f, .tracking = 0.08f },
                          render::TextAlign::Right);
       }
@@ -2306,7 +2330,12 @@ namespace moppe::game {
       hud.draw_multiplayer_menu (dl, text, width, height, multiplayer_view (w));
     } else if (visibility.game_hud && cheat_open) {
       // The cheat menu stands alone over the view, play's HUD put away.
-      hud.draw_cheat_menu (dl, text, width, height, cheat_choice);
+      hud.draw_cheat_menu (dl,
+                           text,
+                           width,
+                           height,
+                           cheat_choice,
+                           w.around.ferry && !w.around.ferry->empty ());
     } else if (visibility.game_hud) {
       HudState hud_state = hud_state_for (frame.hud);
       add_basket_readings (hud_state, w);

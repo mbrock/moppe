@@ -524,6 +524,7 @@ namespace moppe {
         case Doing::Way::parachute:
         case Doing::Way::passenger:
         case Doing::Way::train:
+        case Doing::Way::ferry:
         case Doing::Way::bus:
           break;
         case Doing::Way::driving:

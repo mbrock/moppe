@@ -21,7 +21,8 @@ namespace moppe::game {
       bus,
       pogo,
       parachute,
-      train
+      train,
+      ferry
     };
     Way way = Way::driving;
     // Driving or riding along, which machine; the bike otherwise.
@@ -47,6 +48,12 @@ namespace moppe::game {
     }
     static constexpr Doing on_the_train () {
       return { Way::train };
+    }
+    static constexpr Doing on_the_ferry () {
+      return { Way::ferry };
+    }
+    constexpr bool on_transit () const {
+      return way == Way::bus || way == Way::train || way == Way::ferry;
     }
     static constexpr Doing driving (Machine machine) {
       return { Way::driving, machine };

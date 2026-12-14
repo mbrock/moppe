@@ -351,28 +351,40 @@ namespace moppe::game {
           list.push_back (
             { .verb = Verb::deploy_glider, .button = Button::use });
         }
-        if (around && around->rail) {
-          const auto& line = *around->rail;
-          if (doing == Doing::on_the_train ())
-            list.push_back (
-              { .verb = Verb::leave_train, .button = Button::mount });
-          if (doing == Doing::on_foot ()) {
-            const auto feet = session.walker ().position ();
-            if (auto stop =
-                  bus_stop_near (line, feet, 4.5f * u::m, line.period ())) {
-              if (auto train =
-                    bus_at_hand (line, feet, bus_time (logic), line.period ()))
-                list.push_back (
-                  { .verb = Verb::board_train,
-                    .button = Button::mount,
-                    .object = static_cast<std::uint32_t> (*train) });
-              else if (around->companions.empty () &&
-                       line.due (*stop, bus_time (logic)).wait >
-                         5.0 * si::second)
-                list.push_back (
-                  { .verb = Verb::wait_train,
-                    .button = Button::mount,
-                    .object = static_cast<std::uint32_t> (*stop) });
+        if (around) {
+          for (const auto* service : { around->rail, around->ferry }) {
+            if (!service || service->empty ())
+              continue;
+            const auto& line = *service;
+            const bool ferry = line.ferry ();
+            if (doing ==
+                (ferry ? Doing::on_the_ferry () : Doing::on_the_train ()))
+              list.push_back (
+                { .verb = ferry ? Verb::leave_ferry : Verb::leave_train,
+                  .button = Button::mount });
+            if (doing == Doing::on_foot ()) {
+              const auto feet = session.walker ().position ();
+              if (auto stop =
+                    bus_stop_near (line, feet, 4.5f * u::m, line.period ())) {
+                // The shore also offers fishing and drawing water. Keep
+                // the scheduled service visible while standing at its sign.
+                const auto prompt = ferry ? list.begin () : list.end ();
+                if (auto vehicle = bus_at_hand (
+                      line, feet, bus_time (logic), line.period ()))
+                  list.insert (
+                    prompt,
+                    { .verb = ferry ? Verb::board_ferry : Verb::board_train,
+                      .button = Button::mount,
+                      .object = static_cast<std::uint32_t> (*vehicle) });
+                else if (around->companions.empty () &&
+                         line.due (*stop, bus_time (logic)).wait >
+                           5.0 * si::second)
+                  list.insert (
+                    prompt,
+                    { .verb = ferry ? Verb::wait_ferry : Verb::wait_train,
+                      .button = Button::mount,
+                      .object = static_cast<std::uint32_t> (*stop) });
+              }
             }
           }
         }
@@ -754,6 +766,15 @@ namespace moppe::game {
       return;
     case Verb::step_out:
       step_out (session, a.machine);
+      return;
+    case Verb::wait_ferry:
+      wait_for_bus (session.logic (), *around->ferry, a.object);
+      return;
+    case Verb::board_ferry:
+      board_bus (session, *around->ferry, a.object);
+      return;
+    case Verb::leave_ferry:
+      leave_bus (session, *around->ferry);
       return;
     case Verb::wait_train:
       wait_for_bus (session.logic (), *around->rail, a.object);

@@ -1,13 +1,12 @@
 #ifndef MOPPE_GAME_LIFT_BRIDGE_HH
 #define MOPPE_GAME_LIFT_BRIDGE_HH
 
-#include <moppe/game/game_clock.hh>
+#include <moppe/game/bus.hh>
 #include <moppe/render/renderer.hh>
 
 #include <array>
 
 namespace moppe::game {
-  class BusLine;
   struct WorldGround;
 
   class LiftBridge {
@@ -33,8 +32,12 @@ namespace moppe::game {
     play_time_t passage () const {
       return m_passage;
     }
+    const BusLine& ferry () const {
+      return m_line;
+    }
 
   private:
+    BusLine m_line;
     meters_t m_centre {}, m_run {}, m_clearance {};
     position_t m_eye {};
     std::array<position_t, 9> m_track {};
