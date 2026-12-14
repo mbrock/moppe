@@ -456,7 +456,7 @@ MOPPE_TEST (vehicle_ground_tracks_only_local_fine_tiles_and_their_taps) {
   mov::attach_refinement (surface, nullptr);
 }
 
-MOPPE_TEST (vehicle_ground_reuses_only_live_overlapping_samples) {
+MOPPE_TEST (vehicle_ground_reuses_only_unchanged_overlapping_samples) {
   auto surface = jeep_test_ground ([] (float, float) { return 0.f; });
   mov::GroundPatch::Params params;
   constexpr int n = 33;
@@ -514,6 +514,24 @@ MOPPE_TEST (vehicle_ground_reuses_only_live_overlapping_samples) {
   move (80, 80);
   lift = 17.f * u::m;
   mov::attach_floors (surface, floor);
+  move (80, 80, true);
+  // A restore recreates the bodies in a new private physics world. The
+  // same terrain needs no reads, but the new bodies must still be there.
+  patch.forget ();
+  b3DestroyWorld (world);
+  world = b3CreateWorld (&def);
+  move (80, 80);
+  MOPPE_CHECK (B3_IS_NON_NULL (patch.ground ()));
+  patch.forget ();
+  b3DestroyWorld (world);
+  world = b3CreateWorld (&def);
+  lift = 20.f * u::m;
+  mov::attach_floors (surface, floor);
+  move (80, 80, true);
+  patch.forget ();
+  b3DestroyWorld (world);
+  world = b3CreateWorld (&def);
+  patch.set_surface (surface);
   move (80, 80, true);
   patch.forget ();
   b3DestroyWorld (world);

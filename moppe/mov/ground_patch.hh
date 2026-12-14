@@ -59,7 +59,8 @@ namespace moppe::mov {
     // Rebuilds it about `p` if that has strayed from the middle, or if the
     // ground or `trunks`' boxes have changed since it was built.
     void recentre (b3WorldId world, const TrunkField* trunks, const Vec3& p);
-    // The world is gone and its bodies with it: lets go of what is left.
+    // Drop the Box3D handles with their world. The sampled terrain can
+    // outlive the bodies and is revalidated by build().
     void forget ();
 
     int column () const noexcept {
@@ -95,7 +96,7 @@ namespace moppe::mov {
     b3BodyId m_ground = b3_nullBodyId;
     b3BodyId m_obstacles = b3_nullBodyId;
     b3HeightFieldData* m_height_field = nullptr;
-    // Unquantized Box3D input, reusable where two live patches overlap.
+    // Unquantized Box3D input, reusable where successive patches overlap.
     // The compressed field itself has a different range at each origin.
     std::vector<float> m_samples;
     int m_column = 0, m_row = 0;

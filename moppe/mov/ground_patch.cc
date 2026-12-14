@@ -220,6 +220,7 @@ namespace moppe::mov {
 
   void GroundPatch::set_surface (const map::SurfaceGeometry& surface) {
     m_surface = &surface;
+    m_samples.clear ();
     m_dx = patch_step (surface.domain ().spacing_x ());
     m_dz = patch_step (surface.domain ().spacing_z ());
     forget ();
@@ -283,12 +284,14 @@ namespace moppe::mov {
     MOPPE_PROFILE_ZONE ("GroundPatch::build");
     const int n = m_params.samples;
     // Check the old footprint against the very snapshot we will sample.
-    // A changed attachment, replaced tile, or lost world invalidates all
-    // of it. A distant teleport has no overlap, even across a map seam.
+    // The sample grid belongs to the terrain. A new Box3D world needs new
+    // bodies, but can keep samples when restoring or re-parking a vehicle.
+    // Rebinding the surface, changing attachments or refining a tile
+    // invalidates them. A distant teleport has no overlap, even at a seam.
     const auto fine = fine_snapshot (*m_surface);
     const auto dc = std::int64_t (column) - m_column;
     const auto dr = std::int64_t (row) - m_row;
-    const bool reuse = m_height_field && std::abs (dc) < n &&
+    const bool reuse = !m_samples.empty () && std::abs (dc) < n &&
                        std::abs (dr) < n &&
                        m_attachment_revision == attachment_revision &&
                        m_heights == height_revision (fine.get ());
@@ -595,7 +598,7 @@ namespace moppe::mov {
     const meters_t limit_z = std::min (m_params.recentre_distance,
                                        margin.numerical_value_in (one) * m_dz);
     const std::uint64_t boxes = trunks ? trunks->box_revision () : 0;
-    if (attachment_revision == m_attachment_revision &&
+    if (m_height_field && attachment_revision == m_attachment_revision &&
         boxes == m_box_revision && abs (x_of (off)) < limit_x &&
         abs (z_of (off)) < limit_z) {
       const auto* cache = attached_refinement (*m_surface);
