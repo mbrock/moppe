@@ -1849,12 +1849,8 @@ namespace moppe::game {
           (wx & (Snapshot::window_tiles - 1)))];
         if (!slot.heights || slot.tx != wx || slot.tz != wz)
           continue;
-        // Each installed tile gets its own heights, so their address
-        // tells a re-refined tile from the one planned on.
-        const auto heights =
-          reinterpret_cast<std::uintptr_t> (slot.heights.get ());
-        signature ^=
-          heights + 0x9e3779b97f4a7c15ULL + (signature << 6) + (signature >> 2);
+        signature ^= slot.installed_at + 0x9e3779b97f4a7c15ULL +
+                     (signature << 6) + (signature >> 2);
       }
     return signature;
   }

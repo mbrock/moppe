@@ -180,7 +180,9 @@ namespace moppe::terrain {
     for (int i = 0; i < slot_count; ++i) {
       const Slot& s = m_slots[static_cast<std::size_t> (i)];
       if (s.valid && s.heights) {
-        snap->slots[static_cast<std::size_t> (i)] = { s.tx, s.tz, s.heights };
+        snap->slots[static_cast<std::size_t> (i)] = {
+          s.tx, s.tz, s.heights, s.installed_at
+        };
       }
     }
     m_snapshot = std::move (snap);
@@ -216,6 +218,9 @@ namespace moppe::terrain {
       std::move (heights));
     slot.valid = true;
     slot.gpu_pending = true;
+    // Writers hold m_slots_mutex. Publish the tile's identity with its
+    // heights before exposing the new revision to readers.
+    slot.installed_at = m_revision.load (std::memory_order_relaxed) + 1;
     publish_snapshot_locked ();
     m_revision.fetch_add (1, std::memory_order_release);
   }

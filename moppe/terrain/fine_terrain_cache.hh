@@ -36,6 +36,7 @@ namespace moppe::terrain {
       int tx = -1;
       int tz = -1;
       std::shared_ptr<const std::vector<SurfaceElevation>> heights;
+      std::uint64_t installed_at = 0;
     };
 
     explicit FineTerrainSnapshot (TerrainDomain domain)
@@ -164,6 +165,7 @@ namespace moppe::terrain {
       bool valid = false;
       bool gpu_pending = false;
       std::shared_ptr<const std::vector<SurfaceElevation>> heights;
+      std::uint64_t installed_at = 0;
     };
 
     struct PendingJob {
