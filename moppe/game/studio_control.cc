@@ -2,7 +2,9 @@
 #include <moppe/game/game.hh>
 #include <moppe/game/place_kind.hh>
 #include <moppe/game/studio_control.hh>
+#include <moppe/game/walker.hh>
 #include <moppe/game/world_audit.hh>
+#include <moppe/mov/box3d_vec.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/terrain/torus.hh>
 
@@ -256,6 +258,8 @@ namespace moppe::game {
 
     struct SiteReading {
       meters_t ground {};
+      meters_t coarse_ground {};
+      bool refined = false;
       meters_t water {};
       meters_t depth {};
       meters_t above_sea {};
@@ -277,17 +281,21 @@ namespace moppe::game {
       const GeneratedWorld& gw = game.generated_world ();
       const map::SurfaceGeometry& surf = gw.surface ();
       const position_t pos3 = at_height (at, 0.0f * u::m);
-      const terrain::SurfaceElevation ground_e =
+      const auto* cache = mov::attached_refinement (surf);
+      const auto fine = cache ? cache->snapshot () : nullptr;
+      const auto refined = fine ? fine->sample_height (at) : std::nullopt;
+      const terrain::SurfaceElevation coarse =
         spatial::sample<terrain::surface_elevation> (surf, pos3);
-      const terrain::WaterView wv = gw.water_view ();
-      const terrain::SurfaceElevation water_e =
-        wv ? wv.sample<terrain::surface_elevation> (pos3) : ground_e;
       const meters_t sea = game.world ().water_level;
       const meters_t ground_m =
-        terrain::surface_elevation_value (ground_e) * u::m;
+        terrain::surface_elevation_value (refined.value_or (coarse)) * u::m;
+      // Dry water sheets store the coarse ground, not a lake above a
+      // newly refined hollow. Use the same wetness test as the walker.
       const meters_t water_m =
-        terrain::surface_elevation_value (water_e) * u::m;
-      const map::SurfaceNormal sn = map::ground_normal_at (surf, pos3);
+        still_water_at (game.world (), surf, gw.water_view (), pos3);
+      const auto normal = refined ? fine->sample_normal (at) : std::nullopt;
+      const map::SurfaceNormal sn =
+        normal.value_or (map::ground_normal_at (surf, pos3));
       const Vec3 n = sn.numerical_value_in (one);
       const degrees_t slope =
         static_cast<float> (std::acos (std::clamp (n[1], 0.0f, 1.0f)) *
@@ -296,6 +304,8 @@ namespace moppe::game {
 
       SiteReading r;
       r.ground = ground_m;
+      r.coarse_ground = terrain::surface_elevation_value (coarse) * u::m;
+      r.refined = refined.has_value ();
       r.water = std::max (ground_m, water_m);
       r.depth = std::max (0.0f * u::m, water_m - ground_m);
       r.above_sea = ground_m - sea;
@@ -330,11 +340,13 @@ namespace moppe::game {
           const meters_t px = sx + d * sd[0];
           const meters_t pz = sz + d * sd[2];
           const meters_t py = eye_y + d * sd[1];
+          const auto p = plan_position (px, pz);
+          const auto sample = fine ? fine->sample_height (p) : std::nullopt;
           const meters_t h =
             terrain::surface_elevation_value (
-              spatial::sample<terrain::surface_elevation> (
-                surf,
-                position (Vec3 (meters_value (px), 0.0f, meters_value (pz))))) *
+              sample ? *sample
+                     : spatial::sample<terrain::surface_elevation> (
+                         surf, at_height (p, 0.f * u::m))) *
             u::m;
           if (h > py + 0.5f * u::m) {
             r.sun_visible = false;
@@ -349,6 +361,8 @@ namespace moppe::game {
     void write_site_fields (std::ostringstream& os, const SiteReading& s) {
       os << std::fixed << std::setprecision (2)
          << "\"ground_m\":" << meters_value (s.ground)
+         << ",\"coarse_ground_m\":" << meters_value (s.coarse_ground)
+         << ",\"refined\":" << (s.refined ? "true" : "false")
          << ",\"water_m\":" << meters_value (s.water)
          << ",\"water_depth_m\":" << meters_value (s.depth)
          << ",\"above_sea_m\":" << meters_value (s.above_sea)
