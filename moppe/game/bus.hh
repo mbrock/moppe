@@ -83,6 +83,7 @@ namespace moppe::game {
     // enough to step on or off) and at the first, the landing, where
     // the round begins, and how often one comes by, about.
     static constexpr speed_t cruise = 12.5f * u::m / u::s;
+    static constexpr speed_t express = 40.0f * u::m / u::s;
     static constexpr metres_per_second_squared_t acceleration =
       0.8f * u::m / (u::s * u::s);
     static constexpr seconds_t dwell = 6.0f * u::s;
@@ -148,6 +149,7 @@ namespace moppe::game {
     // there, level. Unwrapped, so a lap on is a period on.
     position_t point (meters_t along) const;
     direction_t direction (meters_t along) const;
+    direction_t carriage_heading (meters_t along) const;
 
     // Each bus at `now` (and a reusable-buffer overload, plus one bus alone).
     void where (play_time_t now, std::vector<BusPose>& out) const;

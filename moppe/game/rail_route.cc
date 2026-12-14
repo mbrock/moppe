@@ -52,7 +52,7 @@ namespace moppe::game {
           : north (vertical),
             span (north ? z_of (ground.period ()) : x_of (ground.period ())),
             width (north ? x_of (ground.period ()) : z_of (ground.period ())),
-            n (std::clamp (int (meters_value (span) / 80), 16, 256)),
+            n (std::clamp (int (meters_value (span) / 80), 16, 512)),
             step (span / n), pitch (width / (2 * n)), cells (2 * n * n) {
         // Prefer the settled corridor, without tracing the highway.
         auto mark = [&] (plan_position_t p, meters_t penalty) {
@@ -158,8 +158,8 @@ namespace moppe::game {
                 quantity_cast<isq::height> (abs (c.level - a.level));
               const meters_t price =
                 run + 5 * rise +
-                20 * std::max (0.0f * u::m, rise - 0.045f * run) +
-                0.24f * c.access + (c.wet ? 1.3f * run : 0.0f * u::m);
+                35 * std::max (0.0f * u::m, rise - 0.035f * run) +
+                0.12f * c.access + (c.wet ? 2.5f * run : 0.0f * u::m);
               for (int h = std::max (-2, d - 1); h <= std::min (2, d + 1);
                    ++h) {
                 const auto trial = prev[key (j - d, h)] + price +
@@ -206,18 +206,25 @@ namespace moppe::game {
                          6;
           const auto p = point (start * step + k * dx, y * pitch);
           line.points.push_back (p);
-          auto h = ground.still_water (p);
+          auto h = ground.elevation (p) + .9f * u::m;
           for (int side : { -1, 0, 1 }) {
             const auto q = p + (point (0.0f * u::m, side * 3.0f * u::m) -
                                 plan_position_t {});
             const auto land = ground.elevation (q);
-            h = std::max ({ h, land, roads.ground (q, land) });
+            h = std::max (h, land + .9f * u::m);
+            if (ground.water_depth (q) > .7f * u::m)
+              h = std::max (h, ground.still_water (q) + 9.0f * u::m);
+            const auto road = roads.nearest (q);
+            if (road.found && road.kind == terrain::Road::Kind::Road &&
+                abs (road.across) <
+                  road.half_width + road.shoulder + 2.0f * u::m)
+              h = std::max (h, road.centre + 7.5f * u::m);
           }
           floor[k] = h;
         }
         // Two laps in each direction carry the ruling 4% gradient
-        // through the seam. Easing over +/-30 m can lose at most 1.2 m
-        // of the 11 m allowance over land, water and highway decks.
+        // through the seam. Easing over +/-20 m loses at most 0.42 m
+        // at a sharp crest, leaving room for sleepers and ballast.
         for (int sign : { -1, 1 })
           for (int k = 0; k < 2 * count; ++k) {
             const int i = (2 * count + sign * k) % count;
@@ -225,13 +232,12 @@ namespace moppe::game {
               floor[i], floor[(i + count - sign) % count] - 0.04f * dx);
           }
         const int radius =
-          std::min (count - 1, int (30.0f / meters_value (dx)));
+          std::min (count - 1, int (20.0f / meters_value (dx)));
         for (int i = 0; i < count; ++i) {
           terrain::ElevationChange delta {};
           for (int j = -radius; j <= radius; ++j)
             delta += floor[(i + count + j) % count] - floor[i];
-          line.heights.push_back (floor[i] + delta / (2 * radius + 1) +
-                                  11.0f * u::m);
+          line.heights.push_back (floor[i] + delta / (2 * radius + 1));
         }
         return line;
       }
@@ -257,7 +263,7 @@ namespace moppe::game {
         const auto f = direction_of (line.points[i + 1] - line.points[i - 1]);
         const auto& v = f.numerical_value_ref_in (one);
         const auto left = plan_unit_direction (Vec2 (v.z (), -v.x ()));
-        const auto sign = p + along (left, 6.0f * u::m);
+        const auto sign = p + along (left, 10.0f * u::m);
         const auto h = ground.elevation (sign);
         if (ground.still_water (sign) >= h - 0.6f * u::m ||
             ground.on_road (sign, 3.0f * u::m, true) ||
@@ -274,7 +280,7 @@ namespace moppe::game {
         const auto [x, y] = survey.index (sign);
         const auto access = survey.cell (x, y).access;
         const meters_t climb = quantity_cast<isq::height> (line.heights[i] - h);
-        const meters_t rural = 20 * abs (climb - 11.0f * u::m) + 0.1f * access;
+        const meters_t rural = 20 * abs (climb - 1.0f * u::m) + 0.1f * access;
         // A town needs whole blocks of dry, buildable land, not just
         // enough for a flight of stairs on the lip of a ravine.
         meters_t city = rural + 0.5f * access + 2 * (160.0f * u::m - room);
@@ -288,8 +294,9 @@ namespace moppe::game {
               city += 25.0f * u::m;
           }
         BusStop stop;
-        stop.sign = terrain::at_elevation (sign, h).point_for (
-          terrain::torus_origin, period);
+        stop.sign = terrain::at_elevation (p + along (left, 5.f * u::m),
+                                           line.heights[i] + 1.f * u::m)
+                      .point_for (terrain::torus_origin, period);
         stop.forward = unit_direction (Vec3 (v.x (), 0, v.z ()));
         sites.push_back ({ i, stop, rural, city });
       }

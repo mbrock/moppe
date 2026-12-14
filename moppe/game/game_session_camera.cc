@@ -137,16 +137,19 @@ namespace moppe::game {
       break;
     }
     case Doing::Way::train: {
-      // The cab looks out just beyond the locomotive's nose. The other
-      // two cameras orbit the first coach, clear of the trailing cars.
+      // Window seat in the first coach, looking towards the platform.
       rig.ahead = m_logic.m_seat_heading;
+      const auto left = unit_direction (normalized (cross (
+        direction_value (m_logic.m_seat_up), direction_value (rig.ahead))));
       rig.eye =
-        m_logic.m_seat_position + quantity_cast<isq::position_vector> (
-                                    along (rig.ahead, 21.5f * u::m) +
-                                    along (m_logic.m_seat_up, 0.8f * u::m));
+        m_logic.m_seat_position +
+        quantity_cast<isq::position_vector> (
+          along (left, 0.84f * u::m) - along (m_logic.m_seat_up, 0.13f * u::m));
       rig.pivot = m_logic.m_seat_position;
       rig.velocity = m_logic.m_seat_velocity;
-      if (m_logic.m_cam_mode != CAM_HELMET)
+      if (m_logic.m_cam_mode == CAM_HELMET)
+        rig.ahead = left;
+      else
         rig.ahead = unit_direction (Quaternion::rotate (
           direction_value (rig.ahead), Vec3 (0, 1, 0), 0.58f * u::rad));
       rig.distance = 42.0f * u::m;
@@ -299,6 +302,9 @@ namespace moppe::game {
           displacement (x_of (delta) * horiz.numerical_value_in (one),
                         y_of (delta) * vert.numerical_value_in (one),
                         z_of (delta) * horiz.numerical_value_in (one)));
+      } else if (m_logic.m_doing == Doing::on_the_train ()) {
+        // A spring trails the seat by over a metre at express speed.
+        m_logic.m_fp_eye = rig.eye;
       } else {
         const displacement_t delta = rig.eye - m_logic.m_fp_eye;
         m_logic.m_fp_eye += quantity_cast<isq::position_vector> (

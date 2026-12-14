@@ -446,6 +446,7 @@ namespace moppe {
         m_trunk_field.append_trunks (bus_stop_colliders (m_places.bus));
         m_trunk_field.append_trunks (m_places.city.colliders ());
         m_trunk_field.append_trunks (m_places.railway.piers ());
+        m_trunk_field.append_boxes (m_places.railway.platforms ());
         return;
       }
       std::vector<mov::Trunk> obstacles;

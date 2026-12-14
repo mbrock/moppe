@@ -24,12 +24,22 @@ namespace moppe::game {
     }
 
   private:
+    struct Flag {
+      int x, z;
+      std::array<meters_t, 4> levels;
+    };
+    enum Item { lamp, linden, maple, bench, fountain, items };
+    struct Fixture {
+      Item item;
+      Mat4 pose;
+    };
     struct Plot {
       position_t at;
       direction_t front;
       std::size_t design;
-      // Street levels at metre intervals, from the shop to mid-street.
-      std::array<std::array<meters_t, 15>, 6> grades;
+      bool alstad;
+      std::vector<Flag> flags;
+      std::vector<Fixture> fixtures;
       render::MeshPtr paving;
     };
     struct Facade {
@@ -39,7 +49,7 @@ namespace moppe::game {
     std::vector<Plot> m_plots;
     std::vector<mov::Trunk> m_colliders;
     std::vector<Facade> m_designs;
-    render::MeshPtr m_lamp;
+    std::array<render::MeshPtr, items> m_items;
   };
 }
 

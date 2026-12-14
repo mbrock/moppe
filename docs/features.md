@@ -9,9 +9,10 @@ build, test, and change the code; read this when working on a feature.
   the world via Björkheden, Ålstad Central and Lindås. It passes over roads.
   On the map (`M`), press `Enter` and type `alstad` to find the other city.
   `Tab` sets a waypoint there and `Enter` takes you there directly.
-  Stand by the yellow station awning and press `F` to skip to the last five
+  Stand under the platform canopy and press `F` to skip to the last five
   seconds of the wait in solo play. `F` boards during the 12-second stop.
-  Look around as usual, or press `Tab` to change cameras. `F` steps off
+  Press `Tab` twice for the window seat in the first coach. Look around
+  to see the cabin or watch the country go by at up to 144 km/h. `F` steps off
   at a station or requests the next stop in transit. Press again to stay on.
   Where there's room for a ferry, `MOPPE_DEMO=lift_bridge` frames the
   water crossing 16 seconds before the boat passes under the raised span.

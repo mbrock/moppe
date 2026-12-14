@@ -75,6 +75,27 @@ namespace {
   }
 }
 
+MOPPE_TEST (express_cruises_through_the_world_seam) {
+  const auto period = plan_extent (4000.f * u::m, 4000.f * u::m);
+  auto loop = bus_test_loop ();
+  for (auto& p : loop.points)
+    p = plan_position (4 * x_of (p), z_of (p));
+  BusStop a, b;
+  a.along = 1000.f * u::m;
+  b.along = 3000.f * u::m;
+  const BusLine line (loop, { a, b }, period, BusLine::Service::rail);
+  // Each leg: 12 s standing, 32 s to cover 640 m, 18 s cruising,
+  // then 32 s braking. Halfway through leg two we cross x=4000.
+  for (int i : { -1, 0, 1 }) {
+    const auto train = line.bus_at (0, play_time (147 + i * .25));
+    MOPPE_CHECK (train && train->speed == 40.f * u::m / u::s);
+    MOPPE_CHECK (direction_value (train->forward)[0] > .9999f);
+    MOPPE_CHECK (abs (terrain::minimum_image_delta (x_of (train->position),
+                                                    4000.f * u::m) -
+                      i * 10.f * u::m) < .01f * u::m);
+  }
+}
+
 MOPPE_TEST (train_boarding_requires_a_stopped_train_at_your_platform) {
   const auto period = plan_extent (1000.0f * u::m, 1000.0f * u::m);
   const auto entrance = position (Vec3 (0, 0, 494));

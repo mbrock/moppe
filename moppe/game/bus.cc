@@ -44,7 +44,7 @@ namespace moppe::game {
         Run (meters_t metres, bool rail)
             : a (rail ? 1.25f * u::m / (u::s * u::s) : BusLine::acceleration),
               d (std::max (meters_t::zero (), metres)) {
-          const speed_t limit = rail ? 30.0f * u::m / u::s : BusLine::cruise;
+          const speed_t limit = rail ? BusLine::express : BusLine::cruise;
           top = std::min (limit, speed_t (sqrt (a * d)));
           gather =
             top > speed_t::zero () ? seconds_t (top / a) : seconds_t::zero ();
@@ -236,6 +236,23 @@ namespace moppe::game {
              : unit_direction (Vec3 (0, 0, 1));
   }
 
+  direction_t BusLine::carriage_heading (meters_t along) const {
+    // Interpolate bogie chords at fixed survey points. Differencing two
+    // moving world positions amplified centimetre rounding into yaw noise.
+    const auto s = bus_parts::wrap_along (along, length ());
+    const auto upper = std::ranges::upper_bound (m_along, s);
+    const auto i =
+      std::min<std::size_t> (upper - m_along.begin (), m_along.size () - 1);
+    const auto chord = [&] (meters_t at) {
+      return position_value (point (at + 5.0f * u::m)) -
+             position_value (point (at - 5.0f * u::m));
+    };
+    const auto t = ((s - m_along[i - 1]) / (m_along[i] - m_along[i - 1]))
+                     .numerical_value_in (one);
+    return unit_direction (
+      normalized (chord (m_along[i - 1]) * (1 - t) + chord (m_along[i]) * t));
+  }
+
   seconds_t BusLine::phase (std::size_t k, play_time_t now) const {
     if (m_buses == 0 || !(m_round > seconds_t::zero ()))
       return seconds_t::zero ();
@@ -310,6 +327,13 @@ namespace moppe::game {
     }
     pose.along = along;
     pose.speed = speed;
+    pose.position = point (pose.along);
+    if (railway ()) {
+      pose.forward = carriage_heading (along);
+      const auto& f = direction_value (pose.forward);
+      pose.up = unit_direction (normalized (cross (f, Vec3 (f[2], 0, -f[0]))));
+      return pose;
+    }
     const direction_t level = direction (pose.along);
     const direction_t left = left_of (level);
     // Nose and tail over the line's heights, for its pitch.
@@ -320,9 +344,6 @@ namespace moppe::game {
                     displacement (Vec3 (0.0f, meters_value (rise), 0.0f)));
     pose.up = unit_direction (normalized (
       cross (direction_value (pose.forward), direction_value (left))));
-    pose.position = point (pose.along);
-    if (railway ())
-      return pose;
     pose.position -=
       quantity_cast<isq::position_vector> (moppe::along (left, lane));
     // The front wheels follow the bend, over the wheelbase; they roll

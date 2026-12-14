@@ -26,6 +26,9 @@ HOUSES = [
     ('sea', 2, 'sea', 'tile', 'navy', 'FISK'),
     ('brick', 5, 'brick', 'slate', 'pine', 'APOTEK'),
     ('cream', 3, 'cream', 'tile', 'wine', 'KAFÉ'),
+    ('guild', 3, 'umber', 'tile', 'navy', 'KONDITORI'),
+    ('flora', 2, 'sage', 'slate', 'pine', 'BLOMMOR'),
+    ('cinema', 4, 'honey', 'copper', 'wine', 'BIO RÖDA KVARN'),
     ('hotel', 9, 'ivory', 'copper', 'navy', 'HOTELL'),
     ('hall', 3, 'brick', 'copper', 'pine', 'RÅDHUS'),
 ]
@@ -40,6 +43,10 @@ def palette():
         'iron': '212a30', 'slate': '374259', 'copper': '48948b',
         'gilt': 'ffc468', 'glass': '355366', 'sky': '658598',
         'amber': 'ffbf6b', 'oak': 'a56439', 'shadow': '212836',
+        'umber': '994534', 'sage': 'b8c196', 'honey': 'f0c58d',
+        'bark': '594438', 'leaf': '72843b', 'lime': 'a6b941',
+        'gold': 'eba332', 'russet': 'c16026', 'petal': 'ef5455',
+        'pool': '48898b', 'light': 'ffe7ac',
     }
     finish = {
         'gilt': dict(metallic=.75, roughness=.25),
@@ -48,6 +55,8 @@ def palette():
         'glass': dict(roughness=.1, coat=.85),
         'sky': dict(roughness=.15, coat=.6),
         'amber': dict(emit=True, emission=1.6),
+        'light': dict(emit=True, emission=1.2),
+        'pool': dict(roughness=.08, coat=.85),
     }
     return {key: material(key, tuple(v / 255 for v in bytes.fromhex(rgb)),
                           **finish.get(key, {})) for key, rgb in paints.items()}
@@ -86,36 +95,61 @@ class Block:
             [(V((x, y, z)), w*scale, d*scale) for y, w, d in rings],
             RIGHT, sides=sides, turn=math.pi/sides))
 
-    def title(self, text):
+    def title(self, text, y=3.53, z=5.26, size=.57, paint='light'):
         font = bpy.data.curves.new(text, 'FONT')
         font.body = text
         font.align_x = font.align_y = 'CENTER'
-        font.size = .57
+        font.size = size
+        font.resolution_u = 4
         font.space_character = 1.4
         obj = bpy.data.objects.new(text, font)
         self.target.users_collection[0].objects.link(obj)
         obj.parent = self.target
         obj.rotation_euler.x = math.pi/2
-        obj.location = (0, -5.26, 3.53)
-        font.materials.append(self.paints['cream'])
+        obj.location = (0, -z, y)
+        font.materials.append(self.paints[paint])
         bpy.context.view_layer.objects.active = obj
         obj.select_set(True)
         bpy.ops.object.convert(target='MESH')
         bpy.ops.object.select_all(action='DESELECT')
 
     def storefront(self, trim, title):
+        marquee = title.startswith('BIO') or title == 'HOTELL'
+        canvas = title in ('BAGERI', 'KAFÉ', 'BLOMMOR', 'FISK', 'KONDITORI')
         self.box(trim, 0, 3.5, 5.1, 11.9, .78, .24)
         self.box(trim, 0, .92, 5.08, 1.9, 4.4, .2)
+        if marquee:
+            self.box(trim, 0, 3.44, 5.77, 11.52, .83, 1.82)
+            for y in (3.06, 3.83):
+                self.box('amber', 0, y, 5.79, 11.62, .08, 1.88)
+        if title == 'RÅDHUS':
+            for x in (-5.5, -1.3, 1.3, 5.5):
+                self.roof('ivory', [(-1.3, .33, .33), (.5, .33, .33),
+                                    (.58, .24, .24), (3.6, .24, .24),
+                                    (3.8, .4, .4)], 8, x, 5.65)
+            self.box('cream', 0, 3.94, 5.4, 12.2, .32, 1.57)
         for x in (-3.3, 3.3):
             self.pane('glass', x, 1.8, 5.08, 3.95, 2.52)
         if self.far:
             return
-        self.title(title)
+        if marquee:
+            self.title(title, 3.45, 6.71, .67)
+            for i in range(-13, 14):
+                self.box('light', i*.4, 3, 6.44, .11, .09, .11)
+        else:
+            self.title(title)
         self.pane('glass', 0, 1.86, 5.2, 1.44, 2.15)
+        self.pane('amber', 0, 2.78, 5.22, 1.34, .26)
+        self.pane('gilt', 0, .66, 5.22, 1.39, .08)
+        self.pane('oak', 0, 1.73, 5.23, .09, 1.92)
         self.box('gilt', -.61, 1.13, 5.27, .05, .53, .1)
         self.box('gilt', 0, 3.16, 5.24, 11.9, .045, .05)
         for x in (-3.3, 3.3):
-            self.box(trim, x, .41, 5.05, 4.3, .36, .36)
+            self.box(trim, x, -.36, 5.05, 4.3, 1.9, .36)
+            self.box('oak', x, .59, 5.16, 4.3, .08, .29)
+            for k in (-1.5, -.5, .5, 1.5):
+                self.pane('shadow', x+k, .29, 5.24, .91, .39)
+                self.pane(trim, x+k, .29, 5.25, .81, .31)
             # The bookseller's two lit shelves, just behind the mullions.
             if title == 'BOKHANDEL':
                 colours = ('gilt', 'brick', 'cream', 'sea', 'pine', 'rose')
@@ -129,26 +163,55 @@ class Block:
             elif title == 'APOTEK':
                 self.pane('amber', x+.5, 1.79, 5.11, .78, .23)
                 self.pane('amber', x+.5, 1.79, 5.12, .23, .78)
+            elif title in ('KAFÉ', 'BAGERI', 'KONDITORI'):
+                self.pane('oak', x, 1.15, 5.12, 3.96, .11)
+                for k in range(8):
+                    a = x+(k-3.5)*.5
+                    self.pane('cream', a, 1.23, 5.16, .42, .06)
+                    self.parts['gilt' if title == 'BAGERI' else 'rose'].append(
+                        blob(V((a, 1.31, 5.12)), (.18, .1, .06), 6, 3))
+                for a in (x-1.5, x+1.5):
+                    self.pane('iron', a, 2.3, 5.12, .04, .44)
+                    self.roof('amber', [(1.93, .21, .08), (2.15, .07, .04)],
+                              8, a, 5.14)
+            elif title == 'BLOMMOR':
+                for k in range(8):
+                    a = x+(k-3.5)*.5
+                    self.pane('tile', a, .8, 5.12, .32, .36)
+                    self.pane('lime', a, 1.13, 5.12, .22, .37)
+                    for j in (-1, 0, 1):
+                        self.pane(('petal', 'light', 'gold')[j], a+.12*j,
+                                  1.33-.11*abs(j), 5.14, .13, .15)
+            elif title.startswith('BIO'):
+                for offset, colour in ((-1, 'rose'), (1, 'navy')):
+                    self.pane('gilt', x+offset, 1.58, 5.11, 1.53, 1.73)
+                    self.pane(colour, x+offset, 1.58, 5.12, 1.4, 1.6)
+                    self.pane('amber', x+offset, 2.06, 5.14, 1.13, .22)
             for k in range(-2, 3):
+                if title.startswith('BIO') and k % 2:
+                    continue
                 self.box(trim, x+k, 1.82, 5.1, .105, 2.6, .16)
             self.box(trim, x, 2.52, 5.14, 4.1, .1, .16)
+            for k in (-1.5, -.5, .5, 1.5):
+                self.pane('amber', x+k, 2.78, 5.095, .82, .32)
+            if not canvas:
+                continue
             # Canvas and its hanging valance, alternately dyed and plain.
             slope = self.out - .32*UP
             for i in range(9):
-                c = trim if i % 2 == 0 else 'ivory'
+                c = trim if i % 2 == 0 or title == 'KAFÉ' else 'ivory'
                 a = x + (i-4)*.48
                 self.parts[c].append(slab(
                     self.point(a, 2.89, 5.67), (.24, .04, .7),
                     (self.across, slope.cross(self.across).normalized(),
                      slope.normalized())))
                 self.box(c, a, 2.58, 6.31, .48, .23, .08)
-            for k in (-1.5, -.5, .5, 1.5):
-                self.pane('amber', x+k, 2.78, 5.095, .82, .32)
         for x in (-5.62, 5.62):
             self.box(trim, x, 1.12, 5, .44, 4.2, .41)
             self.box('gilt', x, 2.92, 5, .52, .17, .49)
 
-    def windows(self, floors, trim, hotel):
+    def windows(self, floors, trim, name):
+        hotel = name == 'hotel'
         for side in range(4):
             self.face(side)
             depth = 6 if side % 2 else 5
@@ -169,12 +232,22 @@ class Block:
                     self.pane('shadow', x, y, z, 1.62, 2.1)
                     self.pane('ivory', x, y, z+.02, 1.52, 2.02)
                     self.pane(pane, x, y, z+.04, 1.32, 1.82)
+                    if seed in (1, 4, 11):
+                        self.pane('ivory', x, y+.67, z+.05, 1.32, .48)
                     self.pane('cream', x, y, z+.06, .064, 1.86)
                     self.pane('cream', x, y+.32, z+.08, 1.4, .065)
                     self.box('granite', x, y-1.04, depth+.12, 1.8, .14, .34)
                     if not hotel and row == floors:
                         self.box('cream', x, y+1.05, depth+.08, 1.75, .18, .3)
-                if i in (0, n-1) and side == 0 and not self.far:
+                    if name in ('flora', 'cream') and not side and row == 1:
+                        self.box(trim, x, y-.85, 5.34, 1.48, .24, .32)
+                        self.box('leaf', x, y-.69, 5.34, 1.42, .15, .3)
+                        for k in range(6):
+                            self.box('petal' if k % 3 else 'gold',
+                                     x+(k-2.5)*.25, y-.59+.06*(k % 2),
+                                     5.46, .21, .19, .19)
+                if (i in (0, n-1) and side == 0 and not self.far
+                        and name in ('cream', 'rose', 'hotel', 'saffron')):
                     # Painted steel Juliette balconies.
                     self.box('iron', x, 7.49, 5.29, 1.95, .13, .8)
                     self.box('iron', x, 8.33, 5.65, 1.96, .07, .07)
@@ -216,13 +289,36 @@ class Block:
         self.box('ivory', 0, h, 0, 12.53, .43, 10.53)
         self.box('iron', 0, h+.27, 0, 12.68, .18, 10.68)
         self.storefront(trim, title)
-        self.windows(floors, trim, name == 'hotel')
+        self.windows(floors, trim, name)
         if name == 'hall':
             self.belfry(h)
         elif name == 'hotel':
             self.box('navy', 0, h+1.3, 0, 9, 2.43, 7)
             self.box('copper', 0, h+2.6, 0, 9.6, .43, 7.6)
             self.roof('iron', [(h+2, .2, .2), (h+9, .055, .055)], 8)
+            if not self.far:
+                self.title(title, h+1.36, 3.55, 1.4)
+        elif name == 'cinema':
+            # Deco fins carry the neon above the parapet.
+            for i in range(-2, 3):
+                rise = 4-abs(i)*1.2
+                self.box('wine', i*2.34, h+rise/2, 3.8, 2.32, rise, 2.7)
+                self.box('amber', i*2.34, h+rise/2, 5.19, .13, rise, .14)
+                for s in (-1, 1):
+                    self.box('cream', i*2.34+s, (h+rise+4)/2, 5.23,
+                             .24, h+rise-4, .52)
+            if not self.far:
+                self.title('BIO', h+1.56, 5.56, 1.5)
+        elif name == 'guild':
+            self.roof(roof, [(h+.3, 6.3, 5), (h+6, .18, 5)])
+            for i in range(6):
+                self.box(wall, 0, h+.83+i, 5, 12-2*i, 1, .48)
+                self.box('cream', 0, h+1.31+i, 5, 12.35-2*i, .17, .7)
+            for x in (-2, 0, 2):
+                self.pane('cream', x, h+1.9, 5.37, 1.23, 1.96)
+                self.pane('navy', x, h+1.9, 5.39, 1.04, 1.75)
+            self.box('gilt', 0, h+6.98, 5, .1, 1.45, .1)
+            self.parts['gilt'].append(blob(V((0, h+7.7, 5)), (.24,)*3, 8, 4))
         else:
             ridge = name in ('cream', 'sea')
             profile = [(h+.3, 6.32, 5.32)]
@@ -259,6 +355,50 @@ class Block:
             for z in (-1, 1):
                 self.box('iron', x*.18, 3.8, z*.18, .045, .68, .045)
 
+    def tree(self, autumn):
+        self.roof('bark', [(-.7, .24, .24), (.6, .17, .17),
+                           (2.7, .14, .14), (5, .06, .06)], 7)
+        self.roof('iron', [(-.38, .48, .48), (.12, .48, .48)], 10)
+        colours = ('russet', 'gold') if autumn else ('leaf', 'lime')
+        for i in range(7):
+            a = 2.4*i
+            reach = V((math.cos(a), 0, math.sin(a)))
+            top = UP*(4.28+.38*i) + reach*(1.07-.09*i)
+            if i < 4:
+                self.parts['bark'].append(loft([
+                    (UP*(2.2+i*.29), .09, .09), (top, .05, .05)],
+                    RIGHT, sides=5))
+            self.parts[colours[i >= 4]].append(blob(
+                top, (1.25, 1.52, 1.21), 7, 4,
+                lambda u, p: p*(1+.14*math.sin(9*u.x+5*u.z))))
+
+    def bench(self):
+        for x in (-.73, .73):
+            for z in (-.22, .22):
+                self.box('iron', x, .08, z, .08, .87, .08)
+            self.box('iron', x, .48, 0, .1, .08, .62)
+            self.box('iron', x, .77, -.23, .08, .6, .08)
+        for i in range(4):
+            self.box('oak', 0, .54, (i-1.5)*.15, 1.88, .07, .125)
+        for i in range(3):
+            self.box('oak', 0, .72+.14*i, -.17, 1.88, .11, .07)
+
+    def fountain(self):
+        self.roof('stone', [(-1, 1.74, 1.74), (.53, 1.74, 1.74)], 16)
+        self.roof('granite', [(.49, 1.84, 1.84), (.67, 1.84, 1.84)], 16)
+        self.roof('pool', [(.66, 1.63, 1.63), (.68, 1.63, 1.63)], 16)
+        self.roof('copper', [(.62, .53, .53), (.9, .31, .31),
+                             (1.44, .18, .18), (1.76, .97, .97),
+                             (1.9, 1, 1), (1.92, .17, .17),
+                             (2.57, .1, .1), (2.78, .55, .55)], 16)
+        self.parts['gilt'].append(blob(UP*3.07, (.31,)*3))
+        for i in range(8):
+            a = math.pi*i/4
+            r = V((math.cos(a), 0, math.sin(a)))
+            self.parts['pool'].append(loft([
+                (UP*1.87+r*.91, .05, .05), (UP*1.74+r*1.14, .04, .04),
+                (UP*.61+r*1.32, .025, .025)], UP.cross(r), sides=4))
+
     def finish(self):
         for name, pieces in self.parts.items():
             part(self.target, name, merge(*pieces), self.paints[name],
@@ -277,8 +417,13 @@ for i, spec in enumerate(HOUSES):
                       paints, bool(tier))
         block.house(*spec)
         block.finish()
-lamp = Block(assembly('lamp', collection, V((-8, 0, 6)), mesh='lamp'),
-             paints, False)
-lamp.lamp()
-lamp.finish()
+for i, name in enumerate(('lamp', 'linden', 'maple', 'bench', 'fountain')):
+    item = Block(assembly(name, collection, V((i*6, 0, 12)), mesh=name),
+                 paints, False)
+    if name in ('linden', 'maple'):
+        item.tree(name == 'maple')
+    else:
+        getattr(item, name)()
+    item.finish()
+bpy.context.preferences.filepaths.save_version = 0
 bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(OUT), compress=True)

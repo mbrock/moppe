@@ -1227,6 +1227,10 @@ namespace moppe {
       }
     }
 
+    play_time_t MoppeGame::rail_frame_time () const {
+      return bus_time (logic ()) + m_simulation_clock.phase ();
+    }
+
     FrameViewInput MoppeGame::frame_view_input (float aspect) const {
       FrameSceneMode scene = FrameSceneMode::Gameplay;
       FrameCameraReading camera = {
@@ -1235,6 +1239,21 @@ namespace moppe {
         .view = session ().camera ().view_matrix (),
         .field_of_view = 66.0f * u::deg,
       };
+      // The analytic timetable can sample between fixed physics ticks.
+      // Carry the observer by exactly the same displacement as the coach.
+      if (logic ().m_doing == Doing::on_the_train ()) {
+        const auto& rail = m_places.rail;
+        const auto now = rail.bus_at (logic ().m_bus, bus_time (logic ()));
+        const auto shown = rail.bus_at (logic ().m_bus, rail_frame_time ());
+        if (now && shown) {
+          const auto delta = terrain::nearest_image (
+                               shown->position, now->position, rail.period ()) -
+                             now->position;
+          camera.position += delta;
+          camera.view =
+            camera.view * Mat4::translation (-delta.numerical_value_in (u::m));
+        }
+      }
       const bool cinematic = m_opening.active ();
       if (const std::optional<FrameCameraReading> shot = m_opening.camera ()) {
         scene = FrameSceneMode::Cinematic;

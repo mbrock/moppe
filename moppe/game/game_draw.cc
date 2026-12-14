@@ -135,7 +135,7 @@ namespace moppe {
       m_places.railway.draw (r,
                              m_places.rail,
                              m_places.lift,
-                             bus_time (logic ()),
+                             rail_frame_time (),
                              frame.camera.position);
       m_places.convivial_landscape.cast_shadows (r, frame.camera.position);
       m_places.landscape.cast_shadows (r, frame.camera.position);
@@ -205,7 +205,7 @@ namespace moppe {
       m_places.railway.draw (r,
                              m_places.rail,
                              m_places.lift,
-                             bus_time (logic ()),
+                             rail_frame_time (),
                              frame.camera.position);
       m_boulders.draw (r);
       m_mushrooms.follow (logic ().m_basket);

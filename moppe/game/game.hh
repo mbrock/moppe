@@ -298,6 +298,7 @@ namespace moppe {
 
     private:
       FrameViewInput frame_view_input (float aspect) const;
+      play_time_t rail_frame_time () const;
 
       void update_frame_flare ();
 

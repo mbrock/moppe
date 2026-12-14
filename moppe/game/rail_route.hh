@@ -6,8 +6,8 @@
 namespace moppe::game {
   struct WorldGround;
 
-  // One lap of elevated track. Stops zero and two serve the cities;
-  // each sign marks the ground-level lift entrance.
+  // One lap around the world. Stops zero and two serve the cities;
+  // each sign marks the boarding point on the platform.
   [[nodiscard]] BusLine plan_rail_route (const WorldGround& ground,
                                          const PlacesPlan& places,
                                          const BusLine& bus);

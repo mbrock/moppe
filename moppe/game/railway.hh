@@ -4,6 +4,7 @@
 #include <moppe/game/bus.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/render/text.hh>
 
 namespace moppe::game {
   class LiftBridge;
@@ -23,6 +24,9 @@ namespace moppe::game {
     const auto& piers () const {
       return m_piers;
     }
+    const auto& platforms () const {
+      return m_platforms;
+    }
 
   private:
     struct Section {
@@ -31,7 +35,10 @@ namespace moppe::game {
     };
     std::vector<Section> m_track;
     std::vector<mov::Trunk> m_piers;
+    std::vector<mov::SolidBox> m_platforms;
     render::MeshPtr m_engine, m_coach;
+    std::unique_ptr<render::Font> m_font;
+    render::WorldTextPtr m_names;
   };
 }
 #endif
