@@ -586,10 +586,13 @@ MOPPE_TEST (streamed_vegetation_follows_late_fine_terrain) {
   // The fine window follows on; the landscapes stream with it.
   fine.update_focus (plan (later));
   fine.wait_idle ();
+  FrameWorkers workers;
   for (int frame = 0; frame < 400; ++frame) {
-    forest.update_streaming (renderer, later, later, trunks);
-    boulders.update_streaming (renderer, later, later, trunks);
+    FrameWorkers::Batch batch (workers);
+    forest.update_streaming (renderer, later, later, trunks, false, &batch);
+    boulders.update_streaming (renderer, later, later, trunks, false, &batch);
     patch.update_streaming (later);
+    batch.finish ();
   }
 
   TileRecorder fresh_renderer;

@@ -147,6 +147,7 @@ AREAS = (
         "moppe/game/world_places*")),
     ("Forest & flora", (
         "moppe/game/forest*", "moppe/game/boulders*",
+        "moppe/game/landscape_stream.*",
         "moppe/game/mushrooms*", "moppe/game/basket*",
         "moppe/game/disturbance*")),
     ("HUD & map", (

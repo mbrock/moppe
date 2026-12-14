@@ -64,6 +64,7 @@ namespace moppe {
       }
       // A cut is a new view: the temporal history of the last one would
       // only smear into it.
+      FrameWorkers::Batch batch (m_stream_workers);
       const bool teleport_cut = std::exchange (m_teleport_cut, false);
       if (m_opening.take_cut () || m_rescue_cutscene.take_cut () ||
           teleport_cut)
@@ -91,7 +92,8 @@ namespace moppe {
                                      frame.camera.position,
                                      session ().subject_position (),
                                      m_trunk_field,
-                                     prime);
+                                     prime,
+                                     &batch);
         }
         {
           MOPPE_PROFILE_ZONE ("stream.boulders");
@@ -99,7 +101,8 @@ namespace moppe {
                                        frame.camera.position,
                                        session ().subject_position (),
                                        m_trunk_field,
-                                       prime);
+                                       prime,
+                                       &batch);
         }
         {
           MOPPE_PROFILE_ZONE ("stream.mushrooms");
@@ -173,6 +176,10 @@ namespace moppe {
       {
         MOPPE_PROFILE_ZONE ("frame.end");
         r.end_frame ();
+      }
+      {
+        MOPPE_PROFILE_ZONE ("stream.finish");
+        batch.finish ();
       }
       m_studio.on_frame_presented (*this);
       m_capture.after_frame (captured);

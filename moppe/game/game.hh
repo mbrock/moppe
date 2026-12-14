@@ -12,6 +12,7 @@
 #ifndef MOPPE_GAME_GAME_HH
 #define MOPPE_GAME_GAME_HH
 
+#include <moppe/frame_workers.hh>
 #include <moppe/game/air_mail.hh>
 #include <moppe/game/blob_shadow.hh>
 #include <moppe/game/boat_render.hh>
@@ -374,6 +375,7 @@ namespace moppe {
       SnowPack::Key m_snow_origin {};
       std::uint64_t m_snow_revision {};
       std::vector<std::uint8_t> m_snow_pixels;
+      FrameWorkers m_stream_workers;
       ForestLandscape m_forest;
       BoulderLandscape m_boulders;
       // What stands at the ends of the roads, and what lives there.

@@ -2,6 +2,7 @@
 #define MOPPE_GAME_FOREST_HH
 
 #include <moppe/game/forest_plan.hh>
+#include <moppe/game/landscape_stream.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
 #include <moppe/terrain/fine_terrain_cache.hh>
@@ -73,18 +74,6 @@ namespace moppe::game {
                     std::vector<mov::Trunk>* out_trunks = nullptr,
                     const terrain::FineTerrainSnapshot* fine_snap = nullptr);
 
-  // The refined ground under streaming tile (tx, tz) of a tiles_x by
-  // tiles_z grid, with a margin for what planners sample round their
-  // sites: one value for each set of fine tiles and the heights they
-  // hold, zero for coarse ground. A tile planned on one value is stale
-  // once the snapshot gives another, as fine tiles arrive or leave.
-  [[nodiscard]] terrain::FineTerrainSnapshot::HeightRevision
-  fine_ground_signature (const terrain::FineTerrainSnapshot* fine,
-                         int tiles_x,
-                         int tiles_z,
-                         int tx,
-                         int tz);
-
   // Presentation owner for the forest. Supports both whole-world rebuilds (for
   // small test fixtures) and extent-agnostic per-tile streaming.
   class ForestLandscape {
@@ -111,7 +100,8 @@ namespace moppe::game {
                            const position_t& visual_focus,
                            const position_t& physics_focus,
                            mov::TrunkField& trunk_field,
-                           bool teleport_cut = false);
+                           bool teleport_cut = false,
+                           FrameWorkers::Batch* batch = nullptr);
 
     const ForestStreamContext& stream_context () const {
       return m_ctx;
@@ -142,10 +132,7 @@ namespace moppe::game {
     }
 
     std::size_t resident_bytes () const noexcept {
-      std::size_t bytes = m_resident_bytes;
-      for (const auto& [key, tile] : m_physics_tiles)
-        bytes += tile.trees.capacity () * sizeof (render::ForestInstance);
-      return bytes;
+      return m_resident_bytes + m_tiles.host_bytes ();
     }
 
     // Trunk colliders matching the presented trees (non-streaming path).
@@ -163,33 +150,12 @@ namespace moppe::game {
     proportion_t litter_at (const plan_position_t& at) const;
 
   private:
-    struct ResidentTile {
-      std::uint32_t tree_count = 0;
-      // fine_ground_signature when it was planned.
-      terrain::FineTerrainSnapshot::HeightRevision fine_ground {};
-    };
-
-    static std::uint64_t tile_key (int tx, int tz) noexcept {
-      return (static_cast<std::uint64_t> (static_cast<std::uint32_t> (tx))
-              << 32) |
-             static_cast<std::uint32_t> (tz);
-    }
-
-    static std::uint64_t trunk_tile_key (int tx, int tz) noexcept {
-      return tile_key (tx, tz);
-    }
-
     bool m_streaming = false;
     ForestStreamContext m_ctx {};
     AutumnBand m_autumn {};
     int m_tiles_x = 0;
     int m_tiles_z = 0;
-    std::unordered_map<std::uint64_t, ResidentTile> m_resident_tiles;
-    struct PhysicsTile {
-      terrain::FineTerrainSnapshot::HeightRevision fine_ground;
-      std::vector<render::ForestInstance> trees;
-    };
-    std::unordered_map<std::uint64_t, PhysicsTile> m_physics_tiles;
+    LandscapeStream<render::ForestInstance> m_tiles;
     std::unordered_set<std::uint32_t> m_felled_ids;
     std::size_t m_tree_count = 0;
     std::size_t m_resident_bytes = 0;

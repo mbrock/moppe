@@ -1,6 +1,7 @@
 #ifndef MOPPE_GAME_BOULDERS_HH
 #define MOPPE_GAME_BOULDERS_HH
 
+#include <moppe/game/landscape_stream.hh>
 #include <moppe/map/surface.hh>
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
@@ -101,7 +102,8 @@ namespace moppe::game {
                            const position_t& visual_focus,
                            const position_t& physics_focus,
                            mov::TrunkField& trunk_field,
-                           bool teleport_cut = false);
+                           bool teleport_cut = false,
+                           FrameWorkers::Batch* batch = nullptr);
 
     void draw (render::Renderer& renderer) const;
 
@@ -125,20 +127,10 @@ namespace moppe::game {
     }
 
   private:
-    struct ResidentTile {
-      std::uint32_t rock_count = 0;
-      // fine_ground_signature when it was planned.
-      terrain::FineTerrainSnapshot::HeightRevision fine_ground {};
-    };
-
     static std::uint64_t tile_key (int tx, int tz) noexcept {
       return (static_cast<std::uint64_t> (static_cast<std::uint32_t> (tx))
               << 32) |
              static_cast<std::uint32_t> (tz);
-    }
-
-    static std::uint64_t trunk_tile_key (int tx, int tz) noexcept {
-      return (std::uint64_t { 1 } << 62) | tile_key (tx, tz);
     }
 
     void
@@ -156,8 +148,7 @@ namespace moppe::game {
     std::unordered_map<std::uint64_t, std::vector<BoulderSite>> m_river_tiles;
     std::unordered_map<std::uint64_t, std::vector<std::uint32_t>>
       m_tile_reaches;
-    std::unordered_map<std::uint64_t, ResidentTile> m_resident_tiles;
-    std::unordered_set<std::uint64_t> m_physics_tiles;
+    LandscapeStream<render::BoulderInstance> m_tiles;
     std::size_t m_boulder_count = 0;
     std::vector<mov::Trunk> m_colliders;
   };

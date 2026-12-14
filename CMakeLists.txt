@@ -1180,6 +1180,7 @@ if(BUILD_TESTING AND NOT MOPPE_MOBILE_APPLE)
     tests/game/waterfall_surface_test.cc
     tests/game/shore_surf_test.cc
     tests/game/forest_test.cc
+    tests/game/landscape_stream_test.cc
     tests/game/boulders_test.cc
     tests/game/river_stones_test.cc
     tests/game/mushrooms_test.cc

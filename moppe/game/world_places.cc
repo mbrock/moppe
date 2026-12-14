@@ -195,15 +195,26 @@ namespace moppe::game {
                                   Camp& camp,
                                   std::uint64_t revision) {
     MOPPE_PROFILE_ZONE ("stream.settle_sites");
-    landscape.poll_shading (renderer);
+    {
+      MOPPE_PROFILE_ZONE ("stream.summit_shading");
+      landscape.poll_shading (renderer);
+    }
     if (revision == m_site_revision)
       return;
     m_site_revision = revision;
     const auto placed = ground.structure_ground ();
-    if (landscape.settle_summits (renderer, layout, placed))
-      obstacles.set_tile_trunks (landscape_trunks, landscape.colliders ());
-    if (convivial_landscape.settle (placed, &renderer))
-      convivial_landscape.publish_colliders (obstacles, site_trunks);
+    {
+      MOPPE_PROFILE_ZONE ("stream.summits");
+      if (landscape.settle_summits (renderer, layout, placed))
+        obstacles.set_tile_trunks (landscape_trunks, landscape.colliders ());
+    }
+    {
+      MOPPE_PROFILE_ZONE ("stream.props");
+      if (convivial_landscape.settle (placed, &renderer)) {
+        MOPPE_PROFILE_ZONE ("stream.prop_colliders");
+        convivial_landscape.publish_colliders (obstacles, site_trunks);
+      }
+    }
 
     // The sheltered rings are appended after the free-standing camps.
     if (layout.hearths.size () < convivial.campsite_hearths.size ())

@@ -7,6 +7,7 @@
 #include <moppe/game/railway.hh>
 #include <moppe/map/surface.hh>
 
+#include <tests/recording_renderer.hh>
 #include <tests/test.hh>
 
 #include <cmath>

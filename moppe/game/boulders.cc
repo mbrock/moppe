@@ -553,8 +553,7 @@ namespace moppe::game {
                                   const BoulderPlan& plan) {
     MOPPE_PROFILE_ZONE ("BoulderLandscape::rebuild");
     m_streaming = false;
-    m_resident_tiles.clear ();
-    m_physics_tiles.clear ();
+    m_tiles.reset ();
     m_river_tiles.clear ();
     std::vector<render::BoulderInstance> instances;
     instances.reserve (plan.sites.size ());
@@ -584,14 +583,6 @@ namespace moppe::game {
     constexpr meters_t boulder_physics_evict_radius = 512.0f * u::m;
     constexpr meters_t boulder_teleport_prime_radius = 512.0f * u::m;
 
-    int boulder_tile_delta (int a, int b, int period) {
-      int d = a - b;
-      if (d > period / 2)
-        d -= period;
-      if (d < -period / 2)
-        d += period;
-      return d;
-    }
 
     terrain::SurfaceElevation
     stream_boulder_elevation (const map::SurfaceGeometry& surface,
@@ -1046,8 +1037,7 @@ namespace moppe::game {
     m_streaming = true;
     m_ctx = ctx;
     m_tile_reaches.clear ();
-    m_resident_tiles.clear ();
-    m_physics_tiles.clear ();
+    m_tiles.reset ();
     m_colliders.clear ();
     m_boulder_count = 0;
     if (!ctx.generated)
@@ -1107,298 +1097,51 @@ namespace moppe::game {
       }
     }
     renderer.begin_boulder_tiles (m_period, m_tiles_x, m_tiles_z);
-    const plan_position_t at = plan (focus);
-    const int cx =
-      terrain::wrap_index (static_cast<int> (std::floor (
-                             (x_of (at) / tile_w).numerical_value_in (one))),
-                           m_tiles_x);
-    const int cz =
-      terrain::wrap_index (static_cast<int> (std::floor (
-                             (z_of (at) / tile_d).numerical_value_in (one))),
-                           m_tiles_z);
-    const int rx = std::min (
-      m_tiles_x / 2,
-      static_cast<int> (std::ceil (
-        (boulder_visual_load_radius / tile_w).numerical_value_in (one))));
-    const int rz = std::min (
-      m_tiles_z / 2,
-      static_cast<int> (std::ceil (
-        (boulder_visual_load_radius / tile_d).numerical_value_in (one))));
-    const square_meters_t vis_r2 =
-      boulder_visual_load_radius * boulder_visual_load_radius;
-    const square_meters_t phys_r2 =
-      boulder_physics_load_radius * boulder_physics_load_radius;
-
-    struct Job {
-      int wx = 0;
-      int wz = 0;
-      bool want_physics = false;
-      square_meters_t dist2 {};
-    };
-    std::vector<Job> jobs;
-    std::unordered_set<std::uint64_t> seen;
-    for (int dz = -rz; dz <= rz; ++dz) {
-      for (int dx = -rx; dx <= rx; ++dx) {
-        const int wx = terrain::wrap_index (cx + dx, m_tiles_x);
-        const int wz = terrain::wrap_index (cz + dz, m_tiles_z);
-        if (!seen.insert (tile_key (wx, wz)).second)
-          continue;
-        const meters_t ox = static_cast<float> (dx) * tile_w;
-        const meters_t oz = static_cast<float> (dz) * tile_d;
-        const square_meters_t d2 = ox * ox + oz * oz;
-        if (d2 > vis_r2)
-          continue;
-        jobs.push_back ({ wx, wz, d2 <= phys_r2, d2 });
-      }
-    }
-    std::ranges::sort (
-      jobs, [] (const Job& a, const Job& b) { return a.dist2 < b.dist2; });
-
-    const auto fine_snap =
-      m_ctx.fine_terrain ? m_ctx.fine_terrain->snapshot () : nullptr;
-    std::vector<std::vector<render::BoulderInstance>> tile_insts (jobs.size ());
-    std::vector<std::vector<mov::Trunk>> tile_colls (jobs.size ());
-    parallel_for (jobs.size (), 1, [&] (std::size_t begin, std::size_t end) {
-      for (std::size_t i = begin; i < end; ++i)
-        plan_tile (jobs[i].wx,
-                   jobs[i].wz,
-                   tile_insts[i],
-                   jobs[i].want_physics ? &tile_colls[i] : nullptr,
-                   fine_snap.get ());
+    m_tiles.reset ({
+      .columns = m_tiles_x,
+      .rows = m_tiles_z,
+      .width = width,
+      .depth = depth,
+      .visual_load = boulder_visual_load_radius,
+      .visual_evict = boulder_visual_evict_radius,
+      .collision_load = boulder_physics_load_radius,
+      .collision_evict = boulder_physics_evict_radius,
+      .spawn_collision = boulder_physics_load_radius,
+      .cut_visual = boulder_teleport_prime_radius,
+      .trunk_prefix = std::uint64_t { 1 } << 62,
     });
-    for (std::size_t i = 0; i < jobs.size (); ++i) {
-      const Job& job = jobs[i];
-      const std::uint64_t key = tile_key (job.wx, job.wz);
-      renderer.set_boulder_tile (job.wx, job.wz, tile_insts[i]);
-      const auto n = static_cast<std::uint32_t> (tile_insts[i].size ());
-      m_resident_tiles[key] = {
-        n,
-        fine_ground_signature (
-          fine_snap.get (), m_tiles_x, m_tiles_z, job.wx, job.wz)
-      };
-      m_boulder_count += n;
-      if (job.want_physics) {
-        trunk_field.set_tile_trunks (trunk_tile_key (job.wx, job.wz),
-                                     tile_colls[i]);
-        m_physics_tiles.insert (key);
-      }
-    }
-    std::cerr << "moppe: streaming boulders: primed "
-              << m_resident_tiles.size () << " tiles (" << m_boulder_count
-              << " rocks, " << m_physics_tiles.size () << " physics tiles)\n";
+    update_streaming (renderer, focus, focus, trunk_field, true);
+    std::cerr << "moppe: streaming boulders: primed " << m_tiles.visible ()
+              << " tiles (" << m_boulder_count << " rocks, "
+              << m_tiles.collidable () << " physics tiles)\n";
   }
 
   void BoulderLandscape::update_streaming (render::Renderer& renderer,
                                            const position_t& visual_focus,
                                            const position_t& physics_focus,
                                            mov::TrunkField& trunk_field,
-                                           bool teleport_cut) {
+                                           bool teleport_cut,
+                                           FrameWorkers::Batch* batch) {
     if (!m_streaming || !m_ctx.generated || m_tiles_x <= 0 || m_tiles_z <= 0)
       return;
-    const meters_t width = extent_value (m_period)[0] * u::m;
-    const meters_t depth = extent_value (m_period)[2] * u::m;
-    const meters_t tile_w = width / static_cast<float> (m_tiles_x);
-    const meters_t tile_d = depth / static_cast<float> (m_tiles_z);
-    const auto tile_coord = [&] (const position_t& pos) -> std::pair<int, int> {
-      const plan_position_t at = plan (pos);
-      const int x =
-        terrain::wrap_index (static_cast<int> (std::floor (
-                               (x_of (at) / tile_w).numerical_value_in (one))),
-                             m_tiles_x);
-      const int z =
-        terrain::wrap_index (static_cast<int> (std::floor (
-                               (z_of (at) / tile_d).numerical_value_in (one))),
-                             m_tiles_z);
-      return { x, z };
-    };
-    const auto [vcx, vcz] = tile_coord (visual_focus);
-    const auto [pcx, pcz] = tile_coord (physics_focus);
-    const auto dist2_from = [&] (int wx, int wz, int cx, int cz) {
-      const meters_t dx =
-        static_cast<float> (boulder_tile_delta (wx, cx, m_tiles_x)) * tile_w;
-      const meters_t dz =
-        static_cast<float> (boulder_tile_delta (wz, cz, m_tiles_z)) * tile_d;
-      return dx * dx + dz * dz;
-    };
-    const square_meters_t vis_evict_r2 =
-      boulder_visual_evict_radius * boulder_visual_evict_radius;
-    const square_meters_t phys_evict_r2 =
-      boulder_physics_evict_radius * boulder_physics_evict_radius;
-
-    for (auto it = m_resident_tiles.begin (); it != m_resident_tiles.end ();) {
-      const int wx = static_cast<int> (it->first >> 32);
-      const int wz = static_cast<int> (static_cast<std::uint32_t> (it->first));
-      if (dist2_from (wx, wz, vcx, vcz) > vis_evict_r2) {
-        m_boulder_count -= it->second.rock_count;
-        renderer.evict_boulder_tile (wx, wz);
-        it = m_resident_tiles.erase (it);
-      } else {
-        ++it;
-      }
-    }
-    for (auto it = m_physics_tiles.begin (); it != m_physics_tiles.end ();) {
-      const int wx = static_cast<int> (*it >> 32);
-      const int wz = static_cast<int> (static_cast<std::uint32_t> (*it));
-      if (dist2_from (wx, wz, pcx, pcz) > phys_evict_r2) {
-        trunk_field.evict_tile_trunks (trunk_tile_key (wx, wz));
-        it = m_physics_tiles.erase (it);
-      } else {
-        ++it;
-      }
-    }
-
-    struct StreamJob {
-      int wx = 0;
-      int wz = 0;
-      bool need_visual = false;
-      bool need_physics = false;
-      square_meters_t dist2 {};
-    };
-    std::unordered_map<std::uint64_t, std::size_t> job_index;
-    std::vector<StreamJob> jobs;
-    const auto add_job = [&] (int wx,
-                              int wz,
-                              bool need_visual,
-                              bool need_physics,
-                              square_meters_t d2) {
-      const std::uint64_t key = tile_key (wx, wz);
-      const auto [it, inserted] = job_index.emplace (key, jobs.size ());
-      if (inserted) {
-        jobs.push_back ({ wx, wz, need_visual, need_physics, d2 });
-      } else {
-        StreamJob& job = jobs[it->second];
-        job.need_visual = job.need_visual || need_visual;
-        job.need_physics = job.need_physics || need_physics;
-        job.dist2 = std::min (job.dist2, d2);
-      }
-    };
-
-    const int vrx = std::min (
-      m_tiles_x / 2,
-      static_cast<int> (std::ceil (
-        (boulder_visual_load_radius / tile_w).numerical_value_in (one))));
-    const int vrz = std::min (
-      m_tiles_z / 2,
-      static_cast<int> (std::ceil (
-        (boulder_visual_load_radius / tile_d).numerical_value_in (one))));
-    const auto fine_snap =
+    const auto fine =
       m_ctx.fine_terrain ? m_ctx.fine_terrain->snapshot () : nullptr;
-    const auto fine_ground = [&] (int tx, int tz) {
-      return fine_ground_signature (
-        fine_snap.get (), m_tiles_x, m_tiles_z, tx, tz);
-    };
-    const square_meters_t vis_load_r2 =
-      boulder_visual_load_radius * boulder_visual_load_radius;
-    const square_meters_t tele_r2 =
-      boulder_teleport_prime_radius * boulder_teleport_prime_radius;
-    for (int dz = -vrz; dz <= vrz; ++dz) {
-      for (int dx = -vrx; dx <= vrx; ++dx) {
-        const meters_t ox = static_cast<float> (dx) * tile_w;
-        const meters_t oz = static_cast<float> (dz) * tile_d;
-        const square_meters_t d2 = ox * ox + oz * oz;
-        if (d2 > vis_load_r2)
-          continue;
-        const int wx = terrain::wrap_index (vcx + dx, m_tiles_x);
-        const int wz = terrain::wrap_index (vcz + dz, m_tiles_z);
-        const std::uint64_t key = tile_key (wx, wz);
-        const auto res = m_resident_tiles.find (key);
-        if (res == m_resident_tiles.end ())
-          add_job (wx, wz, true, false, d2);
-        else if (res->second.fine_ground != fine_ground (wx, wz))
-          // The ground under it changed; colliders move with the visuals.
-          add_job (wx, wz, true, m_physics_tiles.contains (key), d2);
-      }
-    }
-
-    const int prx = std::min (
-      m_tiles_x / 2,
-      static_cast<int> (std::ceil (
-        (boulder_physics_load_radius / tile_w).numerical_value_in (one))));
-    const int prz = std::min (
-      m_tiles_z / 2,
-      static_cast<int> (std::ceil (
-        (boulder_physics_load_radius / tile_d).numerical_value_in (one))));
-    const square_meters_t phys_load_r2 =
-      boulder_physics_load_radius * boulder_physics_load_radius;
-    for (int dz = -prz; dz <= prz; ++dz) {
-      for (int dx = -prx; dx <= prx; ++dx) {
-        const meters_t ox = static_cast<float> (dx) * tile_w;
-        const meters_t oz = static_cast<float> (dz) * tile_d;
-        const square_meters_t d2 = ox * ox + oz * oz;
-        if (d2 > phys_load_r2)
-          continue;
-        const int wx = terrain::wrap_index (pcx + dx, m_tiles_x);
-        const int wz = terrain::wrap_index (pcz + dz, m_tiles_z);
-        const std::uint64_t key = tile_key (wx, wz);
-        const auto res = m_resident_tiles.find (key);
-        const bool resnap = res != m_resident_tiles.end () &&
-                            res->second.fine_ground != fine_ground (wx, wz);
-        if (!m_physics_tiles.contains (key) || resnap)
-          add_job (wx, wz, resnap, true, d2);
-      }
-    }
-    if (jobs.empty ())
-      return;
-
-    std::ranges::sort (jobs, [] (const StreamJob& a, const StreamJob& b) {
-      if (a.need_physics != b.need_physics)
-        return a.need_physics > b.need_physics;
-      return a.dist2 < b.dist2;
-    });
-    // Colliders in the focus tile and its neighbours must be ready now.
-    // The outer collision ring is lookahead; spread it across frames along
-    // with visual tiles. Teleports still prime the full collision ring.
-    const square_meters_t adjacent_r2 = tile_w * tile_w + tile_d * tile_d;
-    std::size_t run_count = 0;
-    constexpr std::size_t normal_budget = 2;
-    for (const StreamJob& job : jobs) {
-      const bool urgent =
-        job.need_physics && (teleport_cut || job.dist2 <= adjacent_r2);
-      if (run_count >= normal_budget && !urgent &&
-          !(teleport_cut && job.dist2 <= tele_r2))
-        break;
-      ++run_count;
-    }
-    jobs.resize (run_count);
-
-    std::vector<std::vector<render::BoulderInstance>> tile_insts (jobs.size ());
-    std::vector<std::vector<mov::Trunk>> tile_colls (jobs.size ());
-    if (jobs.size () >= 2) {
-      parallel_for (jobs.size (), 1, [&] (std::size_t begin, std::size_t end) {
-        for (std::size_t i = begin; i < end; ++i)
-          plan_tile (jobs[i].wx,
-                     jobs[i].wz,
-                     tile_insts[i],
-                     jobs[i].need_physics ? &tile_colls[i] : nullptr,
-                     fine_snap.get ());
-      });
-    } else {
-      for (std::size_t i = 0; i < jobs.size (); ++i)
-        plan_tile (jobs[i].wx,
-                   jobs[i].wz,
-                   tile_insts[i],
-                   jobs[i].need_physics ? &tile_colls[i] : nullptr,
-                   fine_snap.get ());
-    }
-
-    for (std::size_t i = 0; i < jobs.size (); ++i) {
-      const StreamJob& job = jobs[i];
-      const std::uint64_t key = tile_key (job.wx, job.wz);
-      if (job.need_visual) {
-        if (const auto prev = m_resident_tiles.find (key);
-            prev != m_resident_tiles.end ())
-          m_boulder_count -= prev->second.rock_count;
-        renderer.set_boulder_tile (job.wx, job.wz, tile_insts[i]);
-        const auto n = static_cast<std::uint32_t> (tile_insts[i].size ());
-        m_resident_tiles[key] = { n, fine_ground (job.wx, job.wz) };
-        m_boulder_count += n;
-      }
-      if (job.need_physics) {
-        trunk_field.set_tile_trunks (trunk_tile_key (job.wx, job.wz),
-                                     tile_colls[i]);
-        m_physics_tiles.insert (key);
-      }
-    }
+    m_tiles.update (
+      visual_focus,
+      physics_focus,
+      fine,
+      teleport_cut,
+      trunk_field,
+      batch,
+      [this] (
+        int x, int z, auto& instances, auto* trunks, const auto* snapshot) {
+        plan_tile (x, z, instances, trunks, snapshot);
+      },
+      [&] (int x, int z, const auto& instances) {
+        renderer.set_boulder_tile (x, z, instances);
+      },
+      [&] (int x, int z) { renderer.evict_boulder_tile (x, z); });
+    m_boulder_count = m_tiles.count ();
   }
 
   void BoulderLandscape::draw (render::Renderer& renderer) const {

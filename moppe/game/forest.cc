@@ -514,8 +514,7 @@ namespace moppe::game {
       chunk_instances.clear ();
     }
     m_streaming = false;
-    m_resident_tiles.clear ();
-    m_physics_tiles.clear ();
+    m_tiles.reset ();
     m_felled_ids.clear ();
     m_period = plan.period;
     m_litter.clear ();
@@ -803,14 +802,6 @@ namespace moppe::game {
       return band (0.0f * proportion[one], 1.0f * proportion[one], relative);
     }
 
-    int periodic_tile_delta (int a, int b, int period) {
-      int d = a - b;
-      if (d > period / 2)
-        d -= period;
-      if (d < -period / 2)
-        d += period;
-      return d;
-    }
   }
 
   GlobalStandRasters synthesize_global_stand (const GeneratedWorld& generated,
@@ -996,53 +987,58 @@ namespace moppe::game {
             stencil.sample<map::stand_recovery> (generated);
 
           const proportion_t sp_total = spruce + pine + birch + fell;
-          const float inv_sp = sp_total > 1e-4f * proportion[one]
-                                 ? 1.0f / sp_total.numerical_value_in (one)
-                                 : 0.0f;
-          float w_spruce =
-            inv_sp > 0.0f
-              ? spruce.numerical_value_in (one) * inv_sp
-              : (recovery < 0.5f * map::stand_recovery[one] ? 0.0f : 1.0f);
-          float w_pine =
-            inv_sp > 0.0f ? pine.numerical_value_in (one) * inv_sp : 0.0f;
-          float w_birch =
-            inv_sp > 0.0f
-              ? birch.numerical_value_in (one) * inv_sp
-              : (recovery < 0.5f * map::stand_recovery[one] ? 1.0f : 0.0f);
-          const float w_fell =
-            inv_sp > 0.0f ? fell.numerical_value_in (one) * inv_sp : 0.0f;
+          const scale_factor_t inv_sp =
+            (sp_total > 1e-4f * proportion[one]
+               ? 1.0f / sp_total.numerical_value_in (one)
+               : 0.0f) *
+            scale_factor[one];
+          const bool young = recovery < 0.5f * map::stand_recovery[one];
+          const auto share = [inv_sp] (auto species, proportion_t fallback) {
+            return inv_sp > 0.0f * scale_factor[one]
+                     ? species.numerical_value_in (one) *
+                         inv_sp.numerical_value_in (one) * proportion[one]
+                     : fallback;
+          };
+          proportion_t w_spruce =
+            share (spruce, (young ? 0.0f : 1.0f) * proportion[one]);
+          proportion_t w_pine = share (pine, {});
+          proportion_t w_birch =
+            share (birch, (young ? 1.0f : 0.0f) * proportion[one]);
+          const proportion_t w_fell = share (fell, {});
           // Shift spruce share toward birch inside birch groves / pioneer
           // stands.
           const proportion_t edge =
             1.0f * proportion[one] - band (0.15f * map::forest_cover[one],
                                            0.55f * map::forest_cover[one],
                                            cover);
-          const float birch_shift =
-            pioneer
-              ? 1.0f
-              : std::clamp (
-                  0.03f +
-                    grove.numerical_value_in (one) *
-                      (0.30f +
-                       0.70f * std::max (edge, 0.8f * stream_wetness (moisture))
-                                 .numerical_value_in (one)),
-                  0.0f,
-                  1.0f);
-          w_birch += w_spruce * birch_shift;
-          w_spruce *= (1.0f - birch_shift);
+          const proportion_t birch_shift =
+            (pioneer
+               ? 1.0f
+               : std::clamp (
+                   0.03f + grove.numerical_value_in (one) *
+                             (0.30f +
+                              0.70f * std::max (
+                                        edge, 0.8f * stream_wetness (moisture))
+                                        .numerical_value_in (one)),
+                   0.0f,
+                   1.0f)) *
+            proportion[one];
+          w_birch += w_spruce * birch_shift.numerical_value_in (one);
+          w_spruce *= (1.0f - birch_shift.numerical_value_in (one));
           if (pioneer) {
             w_birch += w_pine;
-            w_pine = 0.0f;
+            w_pine = {};
           }
 
-          const float live_share =
-            pop.numerical_value_in (one) /
-            std::max (total_pop.numerical_value_in (one), 1e-4f);
-          const float snag_share = 1.0f - live_share;
-          w_spruce *= live_share;
-          w_pine *= live_share;
-          w_birch *= live_share;
-          const float wf = w_fell * live_share;
+          const proportion_t live_share =
+            (pop / std::max (total_pop, 1e-4f * proportion[one]))
+              .numerical_value_in (one) *
+            proportion[one];
+          const proportion_t snag_share = 1.0f * proportion[one] - live_share;
+          w_spruce *= live_share.numerical_value_in (one);
+          w_pine *= live_share.numerical_value_in (one);
+          w_birch *= live_share.numerical_value_in (one);
+          const proportion_t wf = w_fell * live_share.numerical_value_in (one);
 
           const float rec_shrink =
             std::lerp (0.45f,
@@ -1056,11 +1052,12 @@ namespace moppe::game {
           // From above it is the area of each crown that contributes colour.
           // Use the same height and radius ratios as the streamed instances,
           // including the spreading fell birches and the stunted bog pines.
-          const meters_t spruce_size = spruce_height * (1.0f - 0.6f * w_fell);
+          const meters_t spruce_size =
+            spruce_height * (1.0f - 0.6f * w_fell.numerical_value_in (one));
           const meters_t pine_size =
             pine_height *
             std::lerp (1.0f, 0.28f, bog.numerical_value_in (one)) *
-            (1.0f - 0.4f * w_fell);
+            (1.0f - 0.4f * w_fell.numerical_value_in (one));
           constexpr meters_t fell_size =
             birch_height * fell_shrink.numerical_value_in (one);
           const scale_factor_t growth =
@@ -1084,16 +1081,18 @@ namespace moppe::game {
             return ratio * ratio;
           };
           const float opt_spruce =
-            w_spruce * 0.92f * relative_area (spruce_size, ForestForm::Conifer);
+            w_spruce.numerical_value_in (one) * 0.92f *
+            relative_area (spruce_size, ForestForm::Conifer);
           const float opt_pine =
-            w_pine * 0.52f *
+            w_pine.numerical_value_in (one) * 0.52f *
             relative_area (1.22f * pine_size, ForestForm::Pine);
           const float opt_birch =
-            w_birch * 0.68f *
+            w_birch.numerical_value_in (one) * 0.68f *
             relative_area (birch_height, ForestForm::Broadleaf);
           const float opt_fell =
-            wf * 0.45f * relative_area (fell_size, ForestForm::FellBirch);
-          const float opt_snag = snag_share * 0.06f;
+            wf.numerical_value_in (one) * 0.45f *
+            relative_area (fell_size, ForestForm::FellBirch);
+          const float opt_snag = snag_share.numerical_value_in (one) * 0.06f;
           const float opt_weight =
             opt_spruce + opt_pine + opt_birch + opt_fell + opt_snag;
           const meters_t top_height =
@@ -1120,13 +1119,11 @@ namespace moppe::game {
                     0.0f,
                     1.0f) *
                     proportion[one]);
-          const float warmth = opt_weight > 1e-4f
-                                 ? ((opt_birch + opt_fell) / opt_weight) *
-                                     autumn_val.numerical_value_in (one)
-                                 : 0.0f;
           const proportion_t broadleaf_share =
             (opt_weight > 1e-4f ? (opt_birch + opt_fell) / opt_weight : 0.0f) *
             proportion[one];
+          const proportion_t warmth =
+            broadleaf_share * autumn_val.numerical_value_in (one);
           const proportion_t pine_share =
             (opt_weight > 1e-4f ? opt_pine / opt_weight : 0.0f) *
             proportion[one];
@@ -1134,9 +1131,10 @@ namespace moppe::game {
           // stand mean crown top; keep the bounding shell conservative.
           const meters_t peak_height =
             opt_depth > 0.015f ? top_height * 1.48f : 0.0f * u::m;
-          const float litter_depth =
-            0.35f * crown_depth * unrouted.numerical_value_in (one) *
-            (w_birch + wf) * autumn_val.numerical_value_in (one);
+          const float litter_depth = 0.35f * crown_depth *
+                                     unrouted.numerical_value_in (one) *
+                                     (w_birch + wf).numerical_value_in (one) *
+                                     autumn_val.numerical_value_in (one);
 
           const std::size_t idx = row + tx;
           raw_closure[idx] = (1.0f - cr::exp (-crown_depth)) * proportion[one];
@@ -1147,7 +1145,8 @@ namespace moppe::game {
               1.0f) *
             proportion[one];
           raw_density[idx] = (1.0f - cr::exp (-opt_depth)) * proportion[one];
-          raw_warmth[idx] = std::clamp (warmth, 0.0f, 1.0f) * proportion[one];
+          raw_warmth[idx] =
+            std::clamp (warmth, 0.0f * proportion[one], 1.0f * proportion[one]);
           raw_broadleaf[idx] = std::clamp (
             broadleaf_share, 0.0f * proportion[one], 1.0f * proportion[one]);
           raw_pine[idx] = std::clamp (
@@ -1839,11 +1838,9 @@ namespace moppe::game {
   const std::vector<render::ForestInstance>* ForestLandscape::uncut_tile (
     int x, int z, terrain::FineTerrainSnapshot::HeightRevision ground) const {
     // A forest replanned after felling can omit a mushroom's host.
-    const auto it = m_physics_tiles.find (tile_key (x, z));
-    if (it == m_physics_tiles.end () || it->second.fine_ground != ground ||
-        !m_felled_ids.empty ())
+    if (!m_felled_ids.empty ())
       return nullptr;
-    return &it->second.trees;
+    return m_tiles.hosts (x, z, ground);
   }
 
   void ForestLandscape::begin_streaming (render::Renderer& renderer,
@@ -1853,8 +1850,7 @@ namespace moppe::game {
     MOPPE_PROFILE_ZONE ("ForestLandscape::begin_streaming");
     m_streaming = true;
     m_ctx = ctx;
-    m_resident_tiles.clear ();
-    m_physics_tiles.clear ();
+    m_tiles.reset ();
     m_felled_ids.clear ();
     m_trunks.clear ();
     m_tree_count = 0;
@@ -1885,343 +1881,66 @@ namespace moppe::game {
       .litter_size = m_litter_size,
     });
     renderer.begin_forest_tiles (m_period, m_tiles_x, m_tiles_z);
-
-    // Prime visual tiles within visual_load_radius and physics trunks within
-    // spawn_physics_prime_radius in parallel for instant spawn readiness.
-    const plan_position_t at = plan (focus);
-    const meters_t tile_w = width / static_cast<float> (m_tiles_x);
-    const meters_t tile_d = depth / static_cast<float> (m_tiles_z);
-    const int cx =
-      terrain::wrap_index (static_cast<int> (std::floor (
-                             (x_of (at) / tile_w).numerical_value_in (one))),
-                           m_tiles_x);
-    const int cz =
-      terrain::wrap_index (static_cast<int> (std::floor (
-                             (z_of (at) / tile_d).numerical_value_in (one))),
-                           m_tiles_z);
-    const int rx =
-      std::min (m_tiles_x / 2,
-                static_cast<int> (std::ceil (
-                  (visual_load_radius / tile_w).numerical_value_in (one))));
-    const int rz =
-      std::min (m_tiles_z / 2,
-                static_cast<int> (std::ceil (
-                  (visual_load_radius / tile_d).numerical_value_in (one))));
-    const square_meters_t vis_r2 = visual_load_radius * visual_load_radius;
-    const square_meters_t phys_r2 =
-      spawn_physics_prime_radius * spawn_physics_prime_radius;
-
-    struct PrimeJob {
-      int wx = 0;
-      int wz = 0;
-      bool want_physics = false;
-      square_meters_t dist2 {};
-    };
-    std::vector<PrimeJob> jobs;
-    std::unordered_set<std::uint64_t> seen;
-    for (int dz = -rz; dz <= rz; ++dz) {
-      for (int dx = -rx; dx <= rx; ++dx) {
-        const int wx = terrain::wrap_index (cx + dx, m_tiles_x);
-        const int wz = terrain::wrap_index (cz + dz, m_tiles_z);
-        const std::uint64_t key = tile_key (wx, wz);
-        if (!seen.insert (key).second)
-          continue;
-        const meters_t ox = static_cast<float> (dx) * tile_w;
-        const meters_t oz = static_cast<float> (dz) * tile_d;
-        const square_meters_t d2 = ox * ox + oz * oz;
-        if (d2 > vis_r2)
-          continue;
-        jobs.push_back ({ wx, wz, d2 <= phys_r2, d2 });
-      }
-    }
-    std::ranges::sort (jobs, [] (const PrimeJob& a, const PrimeJob& b) {
-      return a.dist2 < b.dist2;
+    m_tiles.reset ({
+      .columns = m_tiles_x,
+      .rows = m_tiles_z,
+      .width = width,
+      .depth = depth,
+      .visual_load = visual_load_radius,
+      .visual_evict = visual_evict_radius,
+      .collision_load = physics_load_radius,
+      .collision_evict = physics_evict_radius,
+      .spawn_collision = spawn_physics_prime_radius,
+      .cut_visual = teleport_prime_radius,
+      .keep_hosts = true,
     });
-
-    const auto fine_snap =
-      m_ctx.fine_terrain ? m_ctx.fine_terrain->snapshot () : nullptr;
-    std::vector<std::vector<render::ForestInstance>> tile_instances (
-      jobs.size ());
-    std::vector<std::vector<mov::Trunk>> tile_trunks (jobs.size ());
-    parallel_for (jobs.size (), 1, [&] (std::size_t begin, std::size_t end) {
-      for (std::size_t i = begin; i < end; ++i) {
-        plan_forest_tile (m_ctx,
-                          m_autumn,
-                          m_tiles_x,
-                          m_tiles_z,
-                          jobs[i].wx,
-                          jobs[i].wz,
-                          m_felled_ids,
-                          tile_instances[i],
-                          jobs[i].want_physics ? &tile_trunks[i] : nullptr,
-                          fine_snap.get ());
-      }
-    });
-
-    for (std::size_t i = 0; i < jobs.size (); ++i) {
-      const PrimeJob& job = jobs[i];
-      const std::uint64_t key = tile_key (job.wx, job.wz);
-      renderer.set_forest_tile (job.wx, job.wz, tile_instances[i]);
-      const auto n = static_cast<std::uint32_t> (tile_instances[i].size ());
-      m_resident_tiles[key] = {
-        n,
-        fine_ground_signature (
-          fine_snap.get (), m_tiles_x, m_tiles_z, job.wx, job.wz)
-      };
-      m_tree_count += n;
-      if (job.want_physics) {
-        trunk_field.set_tile_trunks (trunk_tile_key (job.wx, job.wz),
-                                     tile_trunks[i]);
-        m_physics_tiles[key] = { m_resident_tiles.at (key).fine_ground,
-                                 std::move (tile_instances[i]) };
-      }
-    }
-    m_resident_bytes = m_tree_count * sizeof (render::ForestInstance);
-    std::cerr << "moppe: streaming forest: primed " << m_resident_tiles.size ()
+    update_streaming (renderer, focus, focus, trunk_field, true);
+    std::cerr << "moppe: streaming forest: primed " << m_tiles.visible ()
               << " tiles (" << m_tree_count << " trees, "
-              << m_physics_tiles.size () << " physics tiles)\n";
+              << m_tiles.collidable () << " physics tiles)\n";
   }
 
   void ForestLandscape::update_streaming (render::Renderer& renderer,
                                           const position_t& visual_focus,
                                           const position_t& physics_focus,
                                           mov::TrunkField& trunk_field,
-                                          bool teleport_cut) {
+                                          bool teleport_cut,
+                                          FrameWorkers::Batch* batch) {
     if (!m_streaming || !m_ctx.generated || m_tiles_x <= 0 || m_tiles_z <= 0)
       return;
-    const meters_t width = extent_value (m_period)[0] * u::m;
-    const meters_t depth = extent_value (m_period)[2] * u::m;
-    const meters_t tile_w = width / static_cast<float> (m_tiles_x);
-    const meters_t tile_d = depth / static_cast<float> (m_tiles_z);
-    const auto tile_coord = [&] (const position_t& pos) -> std::pair<int, int> {
-      const plan_position_t at = plan (pos);
-      const int x =
-        terrain::wrap_index (static_cast<int> (std::floor (
-                               (x_of (at) / tile_w).numerical_value_in (one))),
-                             m_tiles_x);
-      const int z =
-        terrain::wrap_index (static_cast<int> (std::floor (
-                               (z_of (at) / tile_d).numerical_value_in (one))),
-                             m_tiles_z);
-      return { x, z };
-    };
-    const auto [vcx, vcz] = tile_coord (visual_focus);
-    const auto [pcx, pcz] = tile_coord (physics_focus);
-
-    const auto tile_dist2_from = [&] (int wx, int wz, int cx, int cz) {
-      const meters_t dx =
-        static_cast<float> (periodic_tile_delta (wx, cx, m_tiles_x)) * tile_w;
-      const meters_t dz =
-        static_cast<float> (periodic_tile_delta (wz, cz, m_tiles_z)) * tile_d;
-      return dx * dx + dz * dz;
-    };
-
-    const square_meters_t vis_evict_r2 =
-      visual_evict_radius * visual_evict_radius;
-    const square_meters_t phys_evict_r2 =
-      physics_evict_radius * physics_evict_radius;
-
-    // 1. Evict out-of-range visual and physics tiles first to free pool blocks.
-    for (auto it = m_resident_tiles.begin (); it != m_resident_tiles.end ();) {
-      const int wx = static_cast<int> (it->first >> 32);
-      const int wz = static_cast<int> (static_cast<std::uint32_t> (it->first));
-      if (tile_dist2_from (wx, wz, vcx, vcz) > vis_evict_r2) {
-        m_tree_count -= it->second.tree_count;
-        renderer.evict_forest_tile (wx, wz);
-        it = m_resident_tiles.erase (it);
-      } else {
-        ++it;
-      }
-    }
-    for (auto it = m_physics_tiles.begin (); it != m_physics_tiles.end ();) {
-      const int wx = static_cast<int> (it->first >> 32);
-      const int wz = static_cast<int> (static_cast<std::uint32_t> (it->first));
-      if (tile_dist2_from (wx, wz, pcx, pcz) > phys_evict_r2) {
-        trunk_field.evict_tile_trunks (trunk_tile_key (wx, wz));
-        it = m_physics_tiles.erase (it);
-      } else {
-        ++it;
-      }
-    }
-
-    // 2. Gather missing tiles within load radius, and resident ones whose
-    // fine ground came or went since they were planned.
-    const auto fine_snap =
+    const auto fine =
       m_ctx.fine_terrain ? m_ctx.fine_terrain->snapshot () : nullptr;
-    const auto fine_ground = [&] (int tx, int tz) {
-      return fine_ground_signature (
-        fine_snap.get (), m_tiles_x, m_tiles_z, tx, tz);
-    };
-
-    struct StreamJob {
-      int wx = 0;
-      int wz = 0;
-      bool need_visual = false;
-      bool need_physics = false;
-      square_meters_t dist2 {};
-    };
-    std::unordered_map<std::uint64_t, std::size_t> job_index;
-    std::vector<StreamJob> jobs;
-    const auto add_job = [&] (int wx,
-                              int wz,
-                              bool need_visual,
-                              bool need_physics,
-                              square_meters_t d2) {
-      const std::uint64_t key = tile_key (wx, wz);
-      const auto [it, inserted] = job_index.emplace (key, jobs.size ());
-      if (inserted) {
-        jobs.push_back ({ wx, wz, need_visual, need_physics, d2 });
-      } else {
-        StreamJob& job = jobs[it->second];
-        job.need_visual = job.need_visual || need_visual;
-        job.need_physics = job.need_physics || need_physics;
-        job.dist2 = std::min (job.dist2, d2);
-      }
-    };
-
-    const int vrx =
-      std::min (m_tiles_x / 2,
-                static_cast<int> (std::ceil (
-                  (visual_load_radius / tile_w).numerical_value_in (one))));
-    const int vrz =
-      std::min (m_tiles_z / 2,
-                static_cast<int> (std::ceil (
-                  (visual_load_radius / tile_d).numerical_value_in (one))));
-    const square_meters_t vis_load_r2 = visual_load_radius * visual_load_radius;
-    const square_meters_t tele_r2 =
-      teleport_prime_radius * teleport_prime_radius;
-    for (int dz = -vrz; dz <= vrz; ++dz) {
-      for (int dx = -vrx; dx <= vrx; ++dx) {
-        const meters_t ox = static_cast<float> (dx) * tile_w;
-        const meters_t oz = static_cast<float> (dz) * tile_d;
-        const square_meters_t d2 = ox * ox + oz * oz;
-        if (d2 > vis_load_r2)
-          continue;
-        const int wx = terrain::wrap_index (vcx + dx, m_tiles_x);
-        const int wz = terrain::wrap_index (vcz + dz, m_tiles_z);
-        const std::uint64_t key = tile_key (wx, wz);
-        const auto res = m_resident_tiles.find (key);
-        if (res == m_resident_tiles.end ())
-          add_job (wx, wz, true, false, d2);
-        else if (res->second.fine_ground != fine_ground (wx, wz))
-          // The ground under it changed; colliders move with the visuals.
-          add_job (wx, wz, true, m_physics_tiles.contains (key), d2);
-      }
-    }
-
-    const int prx =
-      std::min (m_tiles_x / 2,
-                static_cast<int> (std::ceil (
-                  (physics_load_radius / tile_w).numerical_value_in (one))));
-    const int prz =
-      std::min (m_tiles_z / 2,
-                static_cast<int> (std::ceil (
-                  (physics_load_radius / tile_d).numerical_value_in (one))));
-    const square_meters_t phys_load_r2 =
-      physics_load_radius * physics_load_radius;
-    for (int dz = -prz; dz <= prz; ++dz) {
-      for (int dx = -prx; dx <= prx; ++dx) {
-        const meters_t ox = static_cast<float> (dx) * tile_w;
-        const meters_t oz = static_cast<float> (dz) * tile_d;
-        const square_meters_t d2 = ox * ox + oz * oz;
-        if (d2 > phys_load_r2)
-          continue;
-        const int wx = terrain::wrap_index (pcx + dx, m_tiles_x);
-        const int wz = terrain::wrap_index (pcz + dz, m_tiles_z);
-        const std::uint64_t key = tile_key (wx, wz);
-        const auto res = m_resident_tiles.find (key);
-        const bool resnap = res != m_resident_tiles.end () &&
-                            res->second.fine_ground != fine_ground (wx, wz);
-        const auto physics = m_physics_tiles.find (key);
-        if (physics == m_physics_tiles.end () || resnap ||
-            physics->second.fine_ground != fine_ground (wx, wz))
-          add_job (wx, wz, resnap, true, d2);
-      }
-    }
-
-    if (jobs.empty ()) {
-      m_resident_bytes = m_tree_count * sizeof (render::ForestInstance);
-      return;
-    }
-
-    std::ranges::sort (jobs, [] (const StreamJob& a, const StreamJob& b) {
-      if (a.need_physics != b.need_physics)
-        return a.need_physics > b.need_physics;
-      return a.dist2 < b.dist2;
-    });
-
-    // Colliders in the focus tile and its neighbours must be ready now.
-    // The outer collision ring is lookahead; spread it across frames along
-    // with visual tiles. Teleports still prime the full collision ring.
-    const square_meters_t adjacent_r2 = tile_w * tile_w + tile_d * tile_d;
-    std::size_t run_count = 0;
-    constexpr std::size_t normal_budget = 2;
-    for (const StreamJob& job : jobs) {
-      const bool urgent =
-        job.need_physics && (teleport_cut || job.dist2 <= adjacent_r2);
-      if (run_count >= normal_budget && !urgent &&
-          !(teleport_cut && job.dist2 <= tele_r2))
-        break;
-      ++run_count;
-    }
-    jobs.resize (run_count);
-
-    std::vector<std::vector<render::ForestInstance>> tile_instances (
-      jobs.size ());
-    std::vector<std::vector<mov::Trunk>> tile_trunks (jobs.size ());
-    if (jobs.size () >= 2) {
-      parallel_for (jobs.size (), 1, [&] (std::size_t begin, std::size_t end) {
-        for (std::size_t i = begin; i < end; ++i) {
-          plan_forest_tile (m_ctx,
-                            m_autumn,
-                            m_tiles_x,
-                            m_tiles_z,
-                            jobs[i].wx,
-                            jobs[i].wz,
-                            m_felled_ids,
-                            tile_instances[i],
-                            jobs[i].need_physics ? &tile_trunks[i] : nullptr,
-                            fine_snap.get ());
-        }
-      });
-    } else {
-      for (std::size_t i = 0; i < jobs.size (); ++i)
+    m_tiles.update (
+      visual_focus,
+      physics_focus,
+      fine,
+      teleport_cut,
+      trunk_field,
+      batch,
+      [this] (
+        int x, int z, auto& instances, auto* trunks, const auto* snapshot) {
         plan_forest_tile (m_ctx,
                           m_autumn,
                           m_tiles_x,
                           m_tiles_z,
-                          jobs[i].wx,
-                          jobs[i].wz,
+                          x,
+                          z,
                           m_felled_ids,
-                          tile_instances[i],
-                          jobs[i].need_physics ? &tile_trunks[i] : nullptr,
-                          fine_snap.get ());
-    }
-
-    for (std::size_t i = 0; i < jobs.size (); ++i) {
-      const StreamJob& job = jobs[i];
-      const std::uint64_t key = tile_key (job.wx, job.wz);
-      if (job.need_visual) {
-        if (const auto prev = m_resident_tiles.find (key);
-            prev != m_resident_tiles.end ())
-          m_tree_count -= prev->second.tree_count;
-        renderer.set_forest_tile (job.wx, job.wz, tile_instances[i]);
-        const auto n = static_cast<std::uint32_t> (tile_instances[i].size ());
-        m_resident_tiles[key] = { n, fine_ground (job.wx, job.wz) };
-        m_tree_count += n;
-      }
-      if (job.need_physics) {
-        trunk_field.set_tile_trunks (trunk_tile_key (job.wx, job.wz),
-                                     tile_trunks[i]);
-        m_physics_tiles[key] = { fine_ground (job.wx, job.wz),
-                                 std::move (tile_instances[i]) };
-      }
-    }
+                          instances,
+                          trunks,
+                          snapshot);
+      },
+      [&] (int x, int z, const auto& instances) {
+        renderer.set_forest_tile (x, z, instances);
+      },
+      [&] (int x, int z) { renderer.evict_forest_tile (x, z); });
+    m_tree_count = m_tiles.count ();
     m_resident_bytes = m_tree_count * sizeof (render::ForestInstance);
   }
 
   void ForestLandscape::mark_felled (std::uint32_t tree_id) {
-    m_felled_ids.insert (tree_id);
+    if (m_felled_ids.insert (tree_id).second)
+      m_tiles.discard_plans ();
   }
 
   std::vector<mov::Trunk>
