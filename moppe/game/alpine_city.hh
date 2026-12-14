@@ -3,6 +3,7 @@
 
 #include <moppe/mov/trunk_field.hh>
 #include <moppe/render/renderer.hh>
+#include <moppe/terrain/site_earthworks.hh>
 
 #include <array>
 #include <vector>
@@ -22,13 +23,37 @@ namespace moppe::game {
     const std::vector<mov::Trunk>& colliders () const noexcept {
       return m_colliders;
     }
+    // A level pad under each plot and its half of the streets, for the
+    // world's earthworks: the paving is laid on the graded ground.
+    const terrain::SiteEarthworks& earthworks () const noexcept {
+      return m_earthworks;
+    }
 
   private:
     struct Flag {
       int x, z;
       std::array<meters_t, 4> levels;
     };
-    enum Item { lamp, linden, maple, bench, fountain, items };
+    enum Item {
+      lamp,
+      linden,
+      maple,
+      linden_far,
+      maple_far,
+      bench,
+      fountain,
+      cafe,
+      planter,
+      kiosk,
+      bicycle,
+      folk_coat,
+      folk_dress,
+      folk_jacket,
+      folk_mac,
+      folk_seated,
+      folk_reader,
+      items
+    };
     struct Fixture {
       Item item;
       Mat4 pose;
@@ -48,6 +73,7 @@ namespace moppe::game {
     plan_extent_t m_period {};
     std::vector<Plot> m_plots;
     std::vector<mov::Trunk> m_colliders;
+    terrain::SiteEarthworks m_earthworks;
     std::vector<Facade> m_designs;
     std::array<render::MeshPtr, items> m_items;
   };

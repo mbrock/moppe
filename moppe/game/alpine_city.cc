@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <numbers>
 #include <random>
 #include <span>
 
@@ -28,13 +29,20 @@ namespace moppe::game {
         cinema,
         hotel,
         hall,
+        mansard,
+        jugend,
+        warehouse,
+        grand,
+        church,
         square
       };
-      constexpr Building sundkoping[] = { sea,   saffron, cream,
-                                          flora, rose,    guild };
-      constexpr Building alstad[] = {
-        brick, rose, guild, cream, saffron, brick
-      };
+      // Sundköping is a pastel market town of low plastered houses and
+      // mansards; Ålstad is a brick mill town of tall terraces and gables.
+      constexpr Building sundkoping[] = { sea,  saffron, cream,  flora, mansard,
+                                          rose, guild,   jugend, sea,   cream };
+      constexpr Building alstad[] = { brick,   warehouse, guild,
+                                      mansard, rose,      warehouse,
+                                      jugend,  brick,     saffron };
       constexpr Design designs[] = {
         { city_model::saffron, city_model::saffron_far, 13.f * u::m },
         { city_model::rose, city_model::rose_far, 16.f * u::m },
@@ -46,6 +54,11 @@ namespace moppe::game {
         { city_model::cinema, city_model::cinema_far, 16.f * u::m },
         { city_model::hotel, city_model::hotel_far, 31.f * u::m },
         { city_model::hall, city_model::hall_far, 13.f * u::m },
+        { city_model::mansard, city_model::mansard_far, 13.f * u::m },
+        { city_model::jugend, city_model::jugend_far, 16.f * u::m },
+        { city_model::warehouse, city_model::warehouse_far, 19.f * u::m },
+        { city_model::grand, city_model::grand_far, 22.f * u::m },
+        { city_model::church, city_model::church_far, 9.5f * u::m },
       };
       static_assert (std::size (designs) == square);
 
@@ -100,6 +113,7 @@ namespace moppe::game {
     m_plots.clear ();
     m_designs.clear ();
     m_colliders.clear ();
+    m_earthworks = terrain::SiteEarthworks (m_period);
     if (rail.empty ())
       return;
 
@@ -120,6 +134,13 @@ namespace moppe::game {
       const auto first = m_plots.size ();
       const auto limit = std::min (x_of (m_period), z_of (m_period)) / 2;
       std::minstd_rand rng (807 + station);
+      struct Pending {
+        std::size_t index;
+        Site site;
+        terrain::SurfaceElevation door;
+        std::size_t count;
+      };
+      std::vector<Pending> pending;
       for (const Site& site : survey (rail, stop)) {
         const auto count = m_plots.size () - first;
         if (count >= 110 ||
@@ -143,17 +164,17 @@ namespace moppe::game {
           continue;
         const auto left = unit_direction (
           cross (direction_value (up), direction_value (site.front)));
-        const auto point = [&] (int x, int z) {
-          return site.center + moppe::plan (along (left, x * u::m)) +
-                 moppe::plan (along (site.front, z * u::m));
+        const auto point = [&] (meters_t x, meters_t z) {
+          return site.center + moppe::plan (along (left, x)) +
+                 moppe::plan (along (site.front, z));
         };
         // Set each threshold independently. The shopfront must stay
         // above grade, but a deeper basement can face the alley.
-        const auto door = ground.elevation (point (0, 5));
+        const auto door = ground.elevation (point (0.f * u::m, 5.f * u::m));
         const auto fits = [&] {
           for (int z : { 5, -5, 0, 8, 10 })
             for (int x : { -7, -4, 0, 4, 7 }) {
-              const auto p = point (x, z);
+              const auto p = point (float (x) * u::m, float (z) * u::m);
               const auto h = ground.elevation (p);
               if (ground.still_water (p) >= h - .24f * u::m ||
                   ground.on_road (p, 1.5f * u::m, true) ||
@@ -166,30 +187,34 @@ namespace moppe::game {
         if (!fits ())
           continue;
         // Sundköping's lower market roofs and Ålstad's brick terraces.
-        const auto& palette = station ? alstad : sundkoping;
-        auto choice = rng () % std::size (palette);
+        const auto palette =
+          station ? std::span<const quarters::Building> (alstad)
+                  : std::span<const quarters::Building> (sundkoping);
+        auto choice = rng () % palette.size ();
         auto design = palette[choice];
+        // Sundköping's town hall and tower hotel face the platform;
+        // Ålstad answers with its church spire, the Grand and a cinema.
         if (count == 0)
-          design = hall;
+          design = station ? church : hall;
         else if (count == 1 || count == 21 || count == 48 || count == 83)
           design = square;
         else if (count == 4)
-          design = hotel;
-        else if (station && count == 2)
-          design = cinema;
+          design = station ? grand : hotel;
+        else if (count == 2)
+          design = station ? cinema : jugend;
         else {
           const auto repeats = [&] (const Plot& neighbor) {
             return neighbor.design == design &&
                    near (moppe::plan (neighbor.at), 20.5f * u::m);
           };
-          for (unsigned i = 1; i < std::size (palette) &&
+          for (unsigned i = 1; i < palette.size () &&
                                std::ranges::any_of (
                                  std::span (m_plots).subspan (first), repeats);
                ++i)
-            design = palette[++choice % std::size (palette)];
+            design = palette[++choice % palette.size ()];
         }
         const auto at = terrain::at_elevation (site.center, door);
-        auto& plot = m_plots.emplace_back (
+        m_plots.push_back (
           Plot { at, site.front, design, station != 0, {}, {}, {} });
         // The forest visits the clearing list for every candidate tree.
         // Share one clearing between a row and its nearest neighbours.
@@ -200,6 +225,36 @@ namespace moppe::game {
               }))
           layout.clearings.push_back ({ at, 45.f * u::m });
 
+        // Level the plot and its half of each street; the refined terrain,
+        // the physics and the paving all read the same pad.
+        const int west = site.bay < 0 ? -10 : -7, east = site.bay > 0 ? 10 : 7;
+        const int back = site.row % 2 ? -7 : -6;
+        const auto& f = direction_value (site.front);
+        m_earthworks.add ({ .center = point ((west + east) / 2.f * u::m,
+                                             (back + 10) / 2.f * u::m),
+                            .forward = plan_unit_direction (Vec2 (f[0], f[2])),
+                            .half_x = (east - west) / 2.f * u::m,
+                            .half_z = (10 - back) / 2.f * u::m,
+                            .elevation = door,
+                            .min_batter = 1.5f * u::m,
+                            .max_batter = 3.f * u::m });
+        pending.push_back ({ m_plots.size () - 1, site, door, count });
+      }
+      for (const auto& [index, site, door, count] : pending) {
+        auto& plot = m_plots[index];
+        const auto design = quarters::Building (plot.design);
+        const auto at = plot.at;
+        const auto near = [&] (const auto& p, meters_t r) {
+          return length (terrain::torus_offset (site.center, p, m_period)) < r;
+        };
+        const auto left = unit_direction (
+          cross (direction_value (up), direction_value (site.front)));
+        const auto point = [&] (meters_t x, meters_t z) {
+          return site.center + moppe::plan (along (left, x)) +
+                 moppe::plan (along (site.front, z));
+        };
+        const auto pads =
+          m_earthworks.overlapping (site.center, 14.f * u::m, 14.f * u::m);
         const auto frame = model_mesh::body_frame (at, site.front, up);
         std::vector<plan_position_t> bends;
         for (const auto& p : track)
@@ -212,70 +267,93 @@ namespace moppe::game {
         };
         // Meet the opposite front at z=10, the rear neighbour on the
         // 6+7 split, and the next terrace midway across the cross street.
-        const auto grade = [&] (int x, int z) {
-          return quantity_cast<isq::height> (ground.elevation (point (x, z)) -
-                                             door);
+        const auto grade = [&] (meters_t x, meters_t z) {
+          const auto p = point (x, z);
+          return quantity_cast<isq::height> (
+            pads.ground (p, ground.elevation (p)) - door);
         };
         for (int z = site.row % 2 ? -7 : -6; z < 10; ++z)
           for (int x = site.bay < 0 ? -10 : -7; x < (site.bay > 0 ? 10 : 7);
                ++x) {
             if (design != square && x >= -6 && x < 6 && z >= -5 && z < 5)
               continue;
-            const auto p = point (x, z);
-            const auto middle = p + (point (x + 1, z + 1) - p) / 2;
+            const meters_t x0 = float (x) * u::m, z0 = float (z) * u::m;
+            const meters_t x1 = x0 + 1.f * u::m, z1 = z0 + 1.f * u::m;
+            const auto p = point (x0, z0);
+            const auto middle = p + (point (x1, z1) - p) / 2;
             // Check the corners only at the boundary: a circle around a
             // whole flag would leave a metre of grass along the platform.
             if (corridor (middle, 10.8f * u::m) &&
                 (corridor (p, 9.99f * u::m) ||
-                 corridor (point (x + 1, z), 9.99f * u::m) ||
-                 corridor (point (x, z + 1), 9.99f * u::m) ||
-                 corridor (point (x + 1, z + 1), 9.99f * u::m)))
+                 corridor (point (x1, z0), 9.99f * u::m) ||
+                 corridor (point (x0, z1), 9.99f * u::m) ||
+                 corridor (point (x1, z1), 9.99f * u::m)))
               continue;
+            // A saturated meadow reports its water table at the surface;
+            // pave over it and give way only to standing water.
             if (ground.on_road (middle, .75f * u::m, true) ||
-                ground.still_water (middle) >= ground.elevation (middle))
+                ground.still_water (middle) >
+                  ground.elevation (middle) + .1f * u::m)
               continue;
             plot.flags.push_back ({ x,
                                     z,
-                                    { grade (x, z),
-                                      grade (x, z + 1),
-                                      grade (x + 1, z + 1),
-                                      grade (x + 1, z) } });
+                                    { grade (x0, z0),
+                                      grade (x0, z1),
+                                      grade (x1, z1),
+                                      grade (x1, z0) } });
           }
 
-        // Furniture and its collision proxies share the same footings.
-        const auto place = [&] (Item item, int x, int z, meters_t room) {
+        // Furniture and its collision proxies share the same footings,
+        // placed in the plot's frame: x across the front, z out of it.
+        const auto place = [&] (Item item,
+                                meters_t x,
+                                meters_t z,
+                                meters_t room,
+                                radians_t turn = {}) {
           const auto p = point (x, z);
           if (corridor (p, 10.1f * u::m + room) ||
               ground.on_road (p, room, true))
             return;
           const auto h = grade (x, z);
-          if (item == fountain || item == bench) {
-            const int reach = item == bench ? 1 : 2;
-            for (int s : { -reach, reach })
+          if (item == fountain || item == bench || item == cafe ||
+              item == kiosk) {
+            const meters_t reach = (item == fountain ? 2.f : 1.f) * u::m;
+            for (meters_t s : { -reach, reach })
               if (abs (grade (x + s, z) - h) > .3f * u::m ||
                   abs (grade (x, z + s) - h) > .3f * u::m)
                 return;
           }
-          auto pose = Mat4::translation (Vec3 (x, meters_value (h), z));
+          auto pose =
+            Mat4::translation (displacement_value (displacement (x, h, z))) *
+            Mat4::rotation (turn, Vec3 (0, 1, 0));
           // Street crowns are pleached flat along the kerb, unlike those
           // left to spread across the open squares.
-          if ((item == linden || item == maple) && z == 8)
+          if ((item == linden || item == maple) && z == 8.f * u::m)
             pose = pose * Mat4::scaling (Vec3 (1, 1, .72f));
           plot.fixtures.push_back ({ item, pose });
           const auto obstacle =
-            [&] (meters_t offset, meters_t height, meters_t radius) {
+            [&] (meters_t across, meters_t height, meters_t radius) {
               m_colliders.push_back (
-                { position (
-                    (frame * pose)
-                      .transform_point (Vec3 (meters_value (offset), 0, 0))),
+                { position ((frame * pose)
+                              .transform_point (displacement_value (
+                                displacement (across, {}, {})))),
                   up,
                   height,
                   radius });
             };
-          if (item == bench) {
-            for (int i : { -1, 0, 1 })
-              obstacle (i * .62f * u::m, .73f * u::m, .32f * u::m);
-          } else if (item == fountain) {
+          const auto row = [&] (std::initializer_list<meters_t> offsets,
+                                meters_t height,
+                                meters_t radius) {
+            for (meters_t t : offsets)
+              obstacle (t, height, radius);
+          };
+          switch (item) {
+          case bench:
+            row ({ -.62f * u::m, 0.f * u::m, .62f * u::m },
+                 .73f * u::m,
+                 .32f * u::m);
+            break;
+          case fountain:
             obstacle ({}, 3.f * u::m, .34f * u::m);
             for (int i = -2; i <= 2; ++i)
               for (int j = -2; j <= 2; ++j)
@@ -287,22 +365,94 @@ namespace moppe::game {
                       up,
                       .25f * u::m,
                       .43f * u::m });
-          } else
+            break;
+          case cafe:
+            row ({ -.75f * u::m, .75f * u::m }, .8f * u::m, .7f * u::m);
+            break;
+          case planter:
+            row (
+              { -.5f * u::m, 0.f * u::m, .5f * u::m }, .9f * u::m, .38f * u::m);
+            break;
+          case kiosk:
+            obstacle ({}, 3.1f * u::m, .66f * u::m);
+            break;
+          case bicycle:
+            row ({ -.45f * u::m, .45f * u::m }, 1.f * u::m, .3f * u::m);
+            break;
+          case folk_coat:
+          case folk_dress:
+          case folk_jacket:
+          case folk_mac:
+          case folk_seated:
+          case folk_reader:
+            obstacle ({}, 1.75f * u::m, .26f * u::m);
+            break;
+          default:
             obstacle ({}, 4.1f * u::m, .18f * u::m);
+          }
         };
+        constexpr auto m = u::m;
+        const radians_t half_turn = std::numbers::pi_v<float> * u::rad;
         const auto tree = station ? maple : linden;
-        place (lamp, 5, 8, .5f * u::m);
-        place (tree, -4, 8, 1.85f * u::m);
+        place (lamp, 5.f * m, 8.f * m, .5f * u::m);
+        place (tree, -4.f * m, 8.f * m, 1.85f * u::m);
         if (design == square) {
           for (int x : { -4, 4 }) {
             for (int z : { -3, 3 })
-              place (tree, x, z, 2.55f * u::m);
-            place (bench, x, 0, 1.f * u::m);
+              place (tree, float (x) * m, float (z) * m, 2.55f * u::m);
+            place (bench, float (x) * m, 0.f * m, 1.f * u::m);
           }
-          place (bench, 0, -4, 1.f * u::m);
-          place (fountain, 0, 0, 1.9f * u::m);
+          place (folk_seated, -4.f * m, .05f * m, .4f * u::m);
+          place (fountain, 0.f * m, 0.f * m, 1.9f * u::m);
+          place (cafe, 0.f * m, -3.6f * m, 1.6f * u::m);
+          place (folk_reader, -.75f * m, -4.08f * m, .4f * u::m);
+          place (folk_seated, .75f * m, -3.12f * m, .4f * u::m, half_turn);
+          place (kiosk, 1.5f * m, 6.6f * m, .7f * u::m);
+          place (folk_coat, 2.3f * m, 1.9f * m, .3f * u::m, -2.3f * u::rad);
+          place (folk_dress, 2.85f * m, 1.45f * m, .3f * u::m, .8f * u::rad);
           continue;
         }
+        // Street life: planters at the doors, cafés under the canvas
+        // awnings, people at the windows and bicycles at the kerb.
+        std::minstd_rand life (count * 7919 + station * 31 + 5);
+        const auto chance = [&] (unsigned in) { return life () % in == 0; };
+        const bool canvas =
+          design == saffron || design == cream || design == guild;
+        const bool tables = canvas && !chance (3);
+        if (design != church && chance (2))
+          for (meters_t x : { -1.75f * m, 1.75f * m })
+            place (planter, x, 5.62f * m, .4f * u::m);
+        if (tables) {
+          place (cafe, 2.6f * m, 7.f * m, 1.2f * u::m);
+          place (chance (2) ? folk_seated : folk_reader,
+                 (2.6f + (chance (2) ? .75f : -.75f)) * m,
+                 6.52f * m,
+                 .4f * u::m);
+        }
+        constexpr Item standing[] = {
+          folk_coat, folk_dress, folk_jacket, folk_mac
+        };
+        for (unsigned i = 0, n = life () % 3; i < n; ++i) {
+          const auto x = (-5.f + (life () % 100) * .1f) * u::m;
+          const auto z = (6.f + (life () % 14) * .1f) * u::m;
+          if (tables && x > .8f * u::m && x < 4.6f * u::m)
+            continue;
+          // Facing the street, the window, or either way along it.
+          const auto facing = int (life () % 4);
+          const radians_t turn = half_turn * (facing == 1 ? 1.f
+                                              : facing    ? (facing - 2.5f)
+                                                          : 0.f) +
+                                 ((life () % 40) * .01f - .2f) * u::rad;
+          place (standing[life () % 4], x, z, .3f * u::m, turn);
+        }
+        if (chance (4))
+          place (bicycle, -2.f * m, 7.55f * m, .6f * u::m);
+        if (design == church)
+          m_colliders.push_back (
+            { position (frame.transform_point (Vec3 (0, -1.5f, 3.4f))),
+              up,
+              40.f * u::m,
+              2.5f * u::m });
         // Overlapping upright capsules around the facade, leaving the
         // two metre passages between houses open even to a bike.
         for (int x = -5; x <= 5; ++x)
@@ -325,8 +475,11 @@ namespace moppe::game {
                 .3f * u::m });
         }
       }
+      std::size_t fixtures = 0;
+      for (const auto& plot : std::span (m_plots).subspan (first))
+        fixtures += plot.fixtures.size ();
       std::cerr << "moppe: " << stop.name << ": " << m_plots.size () - first
-                << " plots\n";
+                << " plots, " << fixtures << " fixtures\n";
     }
     for (auto& collider : m_colliders)
       collider.root = position (terrain::torus_position_value (
@@ -340,11 +493,17 @@ namespace moppe::game {
     for (const auto& d : quarters::designs)
       m_designs.push_back ({ model_mesh::bake (renderer, d.full),
                              model_mesh::bake (renderer, d.distant) });
-    m_items[lamp] = model_mesh::bake (renderer, city_model::lamp);
-    m_items[linden] = model_mesh::bake (renderer, city_model::linden);
-    m_items[maple] = model_mesh::bake (renderer, city_model::maple);
-    m_items[bench] = model_mesh::bake (renderer, city_model::bench);
-    m_items[fountain] = model_mesh::bake (renderer, city_model::fountain);
+    const model_mesh::Mesh meshes[] = {
+      city_model::lamp,        city_model::linden,      city_model::maple,
+      city_model::linden_far,  city_model::maple_far,   city_model::bench,
+      city_model::fountain,    city_model::cafe,        city_model::planter,
+      city_model::kiosk,       city_model::bicycle,     city_model::folk_coat,
+      city_model::folk_dress,  city_model::folk_jacket, city_model::folk_mac,
+      city_model::folk_seated, city_model::folk_reader,
+    };
+    static_assert (std::size (meshes) == items);
+    for (std::size_t i = 0; i < items; ++i)
+      m_items[i] = model_mesh::bake (renderer, meshes[i]);
     for (auto& plot : m_plots) {
       render::DrawList dl;
       dl.lit (true);
@@ -431,10 +590,19 @@ namespace moppe::game {
         const auto& facade = m_designs[plot.design];
         renderer.draw_mesh (d < detail ? *facade.near : *facade.far, model);
       }
-      if (d < 320.f * u::m) {
-        renderer.draw_mesh (*plot.paving, model);
-        for (const auto& fixture : plot.fixtures)
-          renderer.draw_mesh (*m_items[fixture.item], model * fixture.pose);
+      // The paving and the trees still read from a passing train; the
+      // street furniture and the people only up close.
+      if (d > 700.f * u::m)
+        continue;
+      renderer.draw_mesh (*plot.paving, model);
+      for (const auto& fixture : plot.fixtures) {
+        auto item = fixture.item;
+        if (item == linden || item == maple) {
+          if (d > 140.f * u::m)
+            item = Item (item + 2);
+        } else if (d > (item >= cafe ? 150.f : 320.f) * u::m)
+          continue;
+        renderer.draw_mesh (*m_items[item], model * fixture.pose);
       }
     }
   }
