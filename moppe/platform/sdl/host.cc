@@ -9,6 +9,7 @@
 #include <moppe/platform/input.hh>
 #include <moppe/platform/platform.hh>
 #include <moppe/platform/sdl/sdl.hh>
+#include <moppe/profile.hh>
 #include <moppe/renderer/nhal_renderer.hh>
 
 #include <algorithm>
@@ -349,9 +350,14 @@ namespace moppe::platform {
         // The game keeps the renderer's textures and meshes until main
         // returns, so the renderer outlives the host, even when an error
         // ends it; the process's end releases it.
-        m_renderer = nhal::create_renderer (
-                       std::move (device), sdl::world_shaders (), scale)
-                       .release ();
+        if (const char* ms = moppe::environment ("MOPPE_HITCH_MS"))
+          profile::hitch_ms = std::atoi (ms);
+        {
+          profile::SlowZone renderer_zone ("startup.renderer");
+          m_renderer = nhal::create_renderer (
+                         std::move (device), sdl::world_shaders (), scale)
+                         .release ();
+        }
         size_view ();
         m_game.setup (
           *m_renderer, m_renderer->width_pts (), m_renderer->height_pts ());
@@ -378,6 +384,8 @@ namespace moppe::platform {
       // One turn of the loop: the events since the last, a step of the
       // game, and a frame.
       void turn () {
+        ++profile::turn;
+        profile::SlowZone turn_zone ("host.turn");
         SDL_Event event;
         while (SDL_PollEvent (&event))
           handle (event);
@@ -426,7 +434,10 @@ namespace moppe::platform {
         }
         m_shortest_step = std::min (m_shortest_step, safe_dt);
         m_longest_step = std::max (m_longest_step, safe_dt);
-        m_game.tick (seconds (float (safe_dt)));
+        {
+          profile::SlowZone tick_zone ("host.tick");
+          m_game.tick (seconds (float (safe_dt)));
+        }
         m_game.render (*m_renderer);
         sdl::frame_rendered ();
         if (m_report_fps)

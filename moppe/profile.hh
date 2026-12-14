@@ -2,9 +2,38 @@
 
 #include <cstdint>
 
-// Tracy compiles these macros away completely in ordinary builds.  Keeping
-// the dependency behind this small vocabulary lets Moppe's profiling map stay
-// meaningful without spreading profiler-specific names through the game.
+#include <chrono>
+#include <iostream>
+
+namespace moppe::profile {
+  // Host-thread only, so a worker cannot attribute its work to an
+  // unrelated frame. Disabled scopes never read the clock.
+  inline thread_local int hitch_ms = 0;
+  inline thread_local std::uint64_t turn = 0;
+  class SlowZone {
+    using Clock = std::chrono::steady_clock;
+    const char* m_name;
+    Clock::time_point m_start;
+
+  public:
+    explicit SlowZone (const char* name)
+        : m_name (hitch_ms > 0 ? name : nullptr) {
+      if (m_name)
+        m_start = Clock::now ();
+    }
+    ~SlowZone () {
+      if (!m_name)
+        return;
+      const auto elapsed = Clock::now () - m_start;
+      if (elapsed >= std::chrono::milliseconds (hitch_ms))
+        std::cerr
+          << "moppe: slow " << turn << ' ' << m_name << ' '
+          << std::chrono::duration<double, std::milli> (elapsed).count ()
+          << " ms\n";
+    }
+  };
+}
+
 #if defined(TRACY_ENABLE)
 #include <tracy/Tracy.hpp>
 
@@ -30,7 +59,8 @@ namespace moppe::profile {
 #define MOPPE_PROFILE_FRAME() ((void)0)
 #define MOPPE_PROFILE_PLOT(name, value) ((void)0)
 #define MOPPE_PROFILE_THREAD(name) ((void)0)
-#define MOPPE_PROFILE_ZONE(name) ((void)0)
-#define MOPPE_PROFILE_NAMED_ZONE(variable, name) ((void)0)
+#define MOPPE_PROFILE_ZONE(name) ::moppe::profile::SlowZone moppe_zone (name)
+#define MOPPE_PROFILE_NAMED_ZONE(variable, name)                               \
+  ::moppe::profile::SlowZone variable (name)
 #define MOPPE_PROFILE_WAIT() ((void)0)
 #endif
