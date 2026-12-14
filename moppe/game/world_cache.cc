@@ -11,6 +11,7 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -25,6 +26,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -1033,6 +1035,42 @@ namespace moppe::game {
       if (first_error)
         std::rethrow_exception (first_error);
     }
+  }
+
+  void
+  prune_default_world_cache (const std::filesystem::directory_entry& entry) {
+    constexpr std::string_view prefix = "world-default-v";
+    const auto filename = entry.path ().filename ().string ();
+    std::string_view name = filename;
+    if (!name.starts_with (prefix))
+      return;
+    name.remove_prefix (prefix.size ());
+    const auto dash = name.find ('-');
+    if (dash == name.npos)
+      return;
+
+    // An older checkout must leave a newer build's worlds alone.
+    std::uint32_t version = 0;
+    const auto end = name.data () + dash;
+    const auto parsed = std::from_chars (name.data (), end, version);
+    if (parsed.ec != std::errc {} || parsed.ptr != end ||
+        version >= STORED_VERSION)
+      return;
+
+    // Only retire known cache directories, including local GPU variants.
+    for (const std::string_view flag :
+         { ".nosculpt", ".nochannels", ".noglacial" })
+      if (name.ends_with (flag))
+        name.remove_suffix (flag.size ());
+    if (!name.ends_with (".world") && !name.ends_with (".world.gpu-v2") &&
+        !name.ends_with (".world.metal-v2") &&
+        !name.ends_with (".world.metal-v1"))
+      return;
+    std::error_code error;
+    if (std::filesystem::is_directory (entry.symlink_status (error)) &&
+        std::filesystem::is_regular_file (entry.path () / "topology.bin",
+                                          error))
+      std::filesystem::remove_all (entry.path (), error);
   }
 
   std::string world_cache_name (const terrain::WorldRecipe& recipe,

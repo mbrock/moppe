@@ -243,6 +243,54 @@ MOPPE_TEST (finished_world_cache_round_trips_every_owned_artifact) {
   std::filesystem::remove_all (cache);
 }
 
+MOPPE_TEST (world_cache_cleanup_retires_only_old_default_worlds) {
+  namespace fs = std::filesystem;
+  const auto recipe = test_world_recipe (
+    spatial_extent_in_metres (Vec3 (640, 650, 640)), 17, terrain::Seed { 91 });
+  const auto current = game::world_cache_name (recipe, {});
+  const std::string prefix = "world-default-v";
+  const auto dash = current.find ('-', prefix.size ());
+  const auto version = std::stoi (current.substr (prefix.size ()));
+  const auto old =
+    prefix + std::to_string (version - 1) + current.substr (dash);
+  const auto newer =
+    prefix + std::to_string (version + 1) + current.substr (dash);
+  const auto root = fs::temp_directory_path () / "moppe-prune-test";
+  MOPPE_CHECK (fs::create_directory (root));
+  const std::vector<std::string> keep { current,
+                                        current + ".gpu-v2",
+                                        newer,
+                                        "world-key-test-v1-fast.world",
+                                        "world-default-v1bad-fast.world",
+                                        "world-default-v1-notes" };
+  const auto make_world = [&] (const std::string& name) {
+    fs::create_directory (root / name);
+    std::ofstream (root / name / "topology.bin") << "test";
+  };
+  for (const auto& name : keep)
+    make_world (name);
+  make_world (old);
+  make_world (old + ".gpu-v2");
+  make_world (old + ".gpu-v2.noglacial.nochannels");
+  make_world (old + ".backup");
+  fs::create_directory (root / (old + ".metal-v2"));
+  fs::create_directory (root / (old + ".partial"));
+  std::ofstream (root / "world-seed-play-4096.txt") << "123";
+
+  for (const auto& entry : fs::directory_iterator (root))
+    game::prune_default_world_cache (entry);
+  for (const auto& name : keep)
+    MOPPE_CHECK (fs::exists (root / name / "topology.bin"));
+  MOPPE_CHECK (!fs::exists (root / old));
+  MOPPE_CHECK (!fs::exists (root / (old + ".gpu-v2")));
+  MOPPE_CHECK (!fs::exists (root / (old + ".gpu-v2.noglacial.nochannels")));
+  MOPPE_CHECK (fs::exists (root / (old + ".backup")));
+  MOPPE_CHECK (fs::exists (root / (old + ".metal-v2")));
+  MOPPE_CHECK (fs::exists (root / (old + ".partial")));
+  MOPPE_CHECK (fs::exists (root / "world-seed-play-4096.txt"));
+  fs::remove_all (root);
+}
+
 MOPPE_TEST (world_cache_names_are_stable_and_recipe_specific) {
   using namespace moppe;
   using namespace moppe::terrain;

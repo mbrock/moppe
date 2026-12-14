@@ -17,7 +17,7 @@ namespace moppe::game {
                        terrain::TerrainGenerationProfile profile);
 
   // Drop obsolete build-keyed terrain, seed, and finished-world caches left by
-  // older versions. Stable default and named finished-world caches survive.
+  // older versions. Keep current and newer default worlds and all named ones.
   void prune_obsolete_terrain_caches ();
 }
 

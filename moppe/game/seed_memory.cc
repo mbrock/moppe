@@ -1,5 +1,6 @@
 #include <moppe/game/land.hh>
 #include <moppe/game/seed_memory.hh>
+#include <moppe/game/world_cache.hh>
 
 #include <moppe/platform/platform.hh>
 
@@ -63,10 +64,13 @@ namespace moppe::game {
         (name.starts_with ("terrain-") ||
          (name.starts_with ("land-v") && !name.starts_with (current_land)));
       const bool legacy_seed = is_file && name.starts_with ("last-seed-");
+      if (is_dir && name.starts_with ("world-default-")) {
+        prune_default_world_cache (entry);
+        continue;
+      }
       const bool legacy_automatic_world = is_dir &&
                                           name.starts_with ("world-") &&
-                                          !name.starts_with ("world-key-") &&
-                                          !name.starts_with ("world-default-");
+                                          !name.starts_with ("world-key-");
       std::error_code remove_error;
       if (terrain_file || legacy_seed)
         std::filesystem::remove (entry.path (), remove_error);

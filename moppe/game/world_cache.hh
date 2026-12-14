@@ -4,6 +4,7 @@
 #include <moppe/game/generated_world.hh>
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -26,6 +27,9 @@ namespace moppe::game {
   };
 
   std::uint16_t world_cache_version () noexcept;
+
+  void
+  prune_default_world_cache (const std::filesystem::directory_entry& entry);
 
   std::string world_cache_name (const terrain::WorldRecipe& recipe,
                                 const WorldCacheConfig& config);
