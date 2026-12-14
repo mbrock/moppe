@@ -168,6 +168,10 @@ MOPPE_TEST (every_exported_model_loads_from_its_compressed_arrow_bundles) {
     &game::snowmobile_model::body,    &game::timber_truck_model::body,
     &game::tractor_model::body,       &game::trailer_model::body,
   };
+  // Request in a different order than the worker and compare the
+  // consumed stock geometry with a fresh recording, then repaint it.
+  game::model_mesh::clear_cache ();
+  game::model_mesh::preload_actors ();
   for (const game::model_mesh::Mesh* mesh : samples)
     check_packing (*mesh);
   game::model_mesh::PaintStyle style;

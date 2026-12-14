@@ -6,6 +6,7 @@
 #include <moppe/game/cairn.hh>
 #include <moppe/game/demo_staging.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/model_mesh.hh>
 #include <moppe/game/memory_report.hh>
 #include <moppe/game/place_names.hh>
 #include <moppe/game/river_stones.hh>
@@ -561,6 +562,9 @@ namespace moppe {
       }
       log_memory_phase ("activate.after_upload_terrain");
       m_generated_world->enter_play_fields ();
+      // The large build columns have been released. Decode the fleet and
+      // wildlife while the landscape and structures are being built.
+      model_mesh::preload_actors ();
       log_memory_phase ("activate.after_enter_play_fields");
       settle_obstacles (false);
       grow_global_forest ();

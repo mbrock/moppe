@@ -21,10 +21,10 @@
 #include <wrl/client.h>
 
 #include <moppe/nhal/d3d12/d3d12_device.hh>
-#include <moppe/nhal/pipeline_batch.hh>
 #include <moppe/nhal/presentation.hh>
 #include <moppe/nhal/table.hh>
 #include <moppe/profile.hh>
+#include <moppe/startup_batch.hh>
 
 #include <algorithm>
 #include <array>
@@ -208,7 +208,7 @@ namespace moppe::nhal {
     using PipelineState = ComPtr<ID3D12PipelineState>;
     struct D3DPipeline {
       PipelineState state;
-      PipelineBatch<PipelineState>::Pending pending;
+      StartupBatch<PipelineState>::Pending pending;
       const RootLayout* layout = nullptr;
       D3D_PRIMITIVE_TOPOLOGY topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
       bool compute = false;
@@ -629,6 +629,7 @@ namespace moppe::nhal {
       }
 
       void begin_pipeline_batch () override {
+        launch_compiles ();
         m_batching = true;
       }
 
@@ -640,8 +641,16 @@ namespace moppe::nhal {
         const bool overlap =
           mode == PipelineCompilation::background && workers > 1;
         const auto count = std::min<std::size_t> (4, workers);
-        m_compiles.start (overlap ? count - 1 : count,
-                          overlap ? mode : PipelineCompilation::wait);
+        if (!overlap) {
+          m_compiles.run (count);
+          return;
+        }
+        // While creating a PSO the console driver can block ordinary
+        // resource creation for seconds. Let setup upload the HUD and
+        // dispatch world generation before the workers enter the driver.
+        m_compile_workers = count - 1;
+        if (m_recording)
+          launch_compiles ();
       }
 
       Pipeline
@@ -771,6 +780,7 @@ namespace moppe::nhal {
       // -- a frame ----------------------------------------------------
 
       bool begin_frame () override {
+        launch_compiles ();
         m_compiles.poll ();
         const std::uint64_t next = m_serial + 1;
         const std::uint32_t slot = next % frames_in_flight;
@@ -1117,6 +1127,11 @@ namespace moppe::nhal {
       }
 
     private:
+      void launch_compiles () {
+        if (m_compile_workers)
+          m_compiles.start (std::exchange (m_compile_workers, 0));
+      }
+
       template <typename Desc>
       Pipeline
       make_pipeline (D3DPipeline pipeline, const Desc& pd, const char* label) {
@@ -1772,10 +1787,11 @@ namespace moppe::nhal {
       Table<D3DTexture> m_textures;
       Table<D3DPipeline> m_pipelines;
       bool m_batching = false;
+      std::size_t m_compile_workers = 0;
       Retirement<Retired> m_retired;
       std::unordered_map<const Program*, std::unique_ptr<RootLayout>> m_layouts;
       // Join driver calls before releasing root signatures and m_device.
-      PipelineBatch<PipelineState> m_compiles;
+      StartupBatch<PipelineState> m_compiles;
 
       bool m_recording = false;
       std::uint64_t m_serial = 0;

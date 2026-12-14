@@ -21,6 +21,7 @@ namespace moppe::game::model_mesh {
     std::uint32_t first_triangle = 0;
     std::uint32_t triangle_count = 0;
     bool has_film = false;
+    bool operator== (const Mesh&) const = default;
   };
 
   enum class PaintTarget {
@@ -129,7 +130,12 @@ namespace moppe::game::model_mesh {
                               const Mesh& mesh,
                               const VehiclePaint* custom);
 
-  // Drops the single-model bundle cache kept across adjacent part bakes.
+  // Decode actor bundles and pack their main assemblies during loading.
+  // Never touches the renderer. First use can claim a job ahead of the
+  // worker and still takes care of the device upload on the caller.
+  void preload_actors ();
+
+  // Releases unconsumed preloads and the last model used by adjacent parts.
   void clear_cache ();
 
   // Model space for a machine standing at `position`: x to its left, y

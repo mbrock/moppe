@@ -6,6 +6,7 @@
 #include <moppe/environment.hh>
 #include <moppe/game/equipment_step.hh>
 #include <moppe/game/game.hh>
+#include <moppe/game/model_mesh.hh>
 #include <moppe/mov/box3d_vec.hh>
 #include <moppe/profile.hh>
 
@@ -28,6 +29,7 @@ namespace moppe {
     }
 
     MoppeGame::~MoppeGame () {
+      model_mesh::clear_cache ();
       m_heads_up.forget_map ();
       if (m_generated_world) {
         mov::attach_refinement (m_generated_world->surface (), nullptr);

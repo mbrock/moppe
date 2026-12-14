@@ -1,4 +1,9 @@
 #include <moppe/color.hh>
+#ifndef __EMSCRIPTEN__
+#include <moppe/game/actor_models.hh>
+#include <moppe/parallel.hh>
+#include <moppe/startup_batch.hh>
+#endif
 #include <moppe/game/model_bundle.hh>
 #include <moppe/game/model_mesh.hh>
 #include <moppe/gfx/mat4.hh>
@@ -8,10 +13,13 @@
 #include <array>
 #include <cmath>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace moppe::game::model_mesh {
@@ -21,6 +29,8 @@ namespace moppe::game::model_mesh {
       TriangleBundle triangles;
       PaintBundle paints;
       std::optional<FilmBundle> film;
+      Mesh primary {};
+      render::IndexedMesh packed;
     };
 
     template <typename BundleType>
@@ -42,7 +52,12 @@ namespace moppe::game::model_mesh {
     struct ModelCache {
       std::mutex mutex;
       std::string name;
-      std::optional<LoadedModel> model;
+      std::shared_ptr<LoadedModel> model;
+#ifndef __EMSCRIPTEN__
+      using Batch = StartupBatch<std::shared_ptr<LoadedModel>>;
+      std::unordered_map<std::string_view, Batch::Pending> pending;
+      std::optional<Batch> batch;
+#endif
     };
 
     ModelCache& model_cache () {
@@ -50,13 +65,8 @@ namespace moppe::game::model_mesh {
       return cache;
     }
 
-    const LoadedModel& load_model_locked (ModelCache& cache,
-                                          std::string_view model,
-                                          bool need_film) {
-      if (cache.model && cache.name == model &&
-          (!need_film || cache.model->film.has_value ()))
-        return *cache.model;
-
+    std::shared_ptr<LoadedModel> read_model (std::string_view model,
+                                             bool need_film) {
       LoadedModel loaded {
         read_model_bundle<VertexBundle> (model, "vertices"),
         read_model_bundle<TriangleBundle> (model, "triangles"),
@@ -68,6 +78,25 @@ namespace moppe::game::model_mesh {
       if (loaded.film && loaded.film->size () != loaded.vertices.size ())
         throw std::runtime_error (
           "model film domain disagrees with vertices: " + std::string (model));
+      return std::make_shared<LoadedModel> (std::move (loaded));
+    }
+
+    LoadedModel& load_model_locked (ModelCache& cache,
+                                    std::string_view model,
+                                    bool need_film) {
+      if (cache.model && cache.name == model &&
+          (!need_film || cache.model->film.has_value ()))
+        return *cache.model;
+
+      std::shared_ptr<LoadedModel> loaded;
+#ifndef __EMSCRIPTEN__
+      if (auto job = cache.pending.find (model); job != cache.pending.end ()) {
+        loaded = job->second.get ();
+        cache.pending.erase (job);
+      }
+#endif
+      if (!loaded || (need_film && !loaded->film))
+        loaded = read_model (model, need_film);
       cache.name = std::string (model);
       cache.model = std::move (loaded);
       return *cache.model;
@@ -171,6 +200,10 @@ namespace moppe::game::model_mesh {
     const std::lock_guard lock (cache.mutex);
     cache.name.clear ();
     cache.model.reset ();
+#ifndef __EMSCRIPTEN__
+    cache.batch.reset ();
+    cache.pending.clear ();
+#endif
   }
 
   void project_uv (render::DrawList& dl,
@@ -192,17 +225,13 @@ namespace moppe::game::model_mesh {
   // The recorder and retained path share the exact same material,
   // glass ordering and vertex packing. Retained assemblies have their
   // own index stream, so they need never expand to a triangle soup.
-  static void emit (render::DrawList& dl,
+  static void emit (const LoadedModel& loaded,
+                    render::DrawList& dl,
                     const Mesh& mesh,
                     bool reversed,
                     const PaintStyle* style,
                     std::span<const ReliefPaint> textures,
                     render::IndexedMesh* indexed) {
-    ModelCache& cache = model_cache ();
-    const std::lock_guard lock (cache.mutex);
-    const LoadedModel& loaded =
-      load_model_locked (cache, mesh.model, mesh.has_film);
-
     if (static_cast<std::size_t> (mesh.first_vertex) + mesh.vertex_count >
           loaded.vertices.size () ||
         static_cast<std::size_t> (mesh.first_triangle) + mesh.triangle_count >
@@ -578,14 +607,50 @@ namespace moppe::game::model_mesh {
                bool reversed,
                const PaintStyle* style,
                std::span<const ReliefPaint> textures) {
-    emit (dl, mesh, reversed, style, textures, nullptr);
+    ModelCache& cache = model_cache ();
+    const std::lock_guard lock (cache.mutex);
+    const auto& loaded = load_model_locked (cache, mesh.model, mesh.has_film);
+    emit (loaded, dl, mesh, reversed, style, textures, nullptr);
+  }
+
+  static render::IndexedMesh
+  pack (const LoadedModel& loaded, const Mesh& mesh, const PaintStyle* style) {
+    render::DrawList attributes;
+    render::IndexedMesh indexed;
+    emit (loaded, attributes, mesh, false, style, {}, &indexed);
+    return indexed;
+  }
+
+  void preload_actors () {
+#ifndef __EMSCRIPTEN__
+    if (parallel_width () < 2)
+      return;
+    ModelCache& cache = model_cache ();
+    const std::lock_guard lock (cache.mutex);
+    if (cache.batch)
+      return;
+    auto& batch = cache.batch.emplace ();
+    for (const Mesh& mesh : actor_models) {
+      cache.pending.emplace (mesh.model, batch.add ([mesh] {
+        auto loaded = read_model (mesh.model, mesh.has_film);
+        loaded->primary = mesh;
+        loaded->packed = pack (*loaded, mesh, nullptr);
+        return loaded;
+      }));
+    }
+    // A single worker shares the loading interval with forest generation.
+    // It never locks the foreground cache or accesses a device.
+    batch.start (1);
+#endif
   }
 
   render::IndexedMesh prepare (const Mesh& mesh, const PaintStyle* style) {
-    render::DrawList attributes;
-    render::IndexedMesh indexed;
-    emit (attributes, mesh, false, style, {}, &indexed);
-    return indexed;
+    ModelCache& cache = model_cache ();
+    const std::lock_guard lock (cache.mutex);
+    auto& loaded = load_model_locked (cache, mesh.model, mesh.has_film);
+    if (!style && loaded.primary == mesh && !loaded.packed.indices.empty ())
+      return std::exchange (loaded.packed, {});
+    return pack (loaded, mesh, style);
   }
 
   render::MeshPtr
