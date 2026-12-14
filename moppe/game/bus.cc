@@ -1,4 +1,5 @@
 #include <moppe/game/bus.hh>
+#include <moppe/game/ferry_model.hh>
 
 #include <moppe/game/bus_model.hh>
 #include <moppe/game/game_session.hh>
@@ -1015,6 +1016,17 @@ namespace moppe::game {
                             bus_time (session.logic ()));
       }
 
+      // The ferry turns about at each berth without turning: her pose
+      // faces the next shore. A rider keeps the bench they sat down on,
+      // so on the ferry the seat (bus_seat) names an end, 0 the one the
+      // first stop's course leads with, and the pose faces it.
+      BusPose ferry_end (BusPose pose, const BusLine& line, std::uint8_t end) {
+        if (line.ferry () && !line.stops ().empty ())
+          pose.forward = end ? -line.stops ().front ().forward
+                             : line.stops ().front ().forward;
+        return pose;
+      }
+
       // The ridden bus in the copy of the world nearest `near`, so
       // boarding and crossing the loop's seam keep the seat continuous.
       BusPose
@@ -1026,12 +1038,15 @@ namespace moppe::game {
       void take_seat (GameLogicState& logic, const BusPose& pose) {
         logic.m_seat_position =
           logic.m_doing == Doing::on_the_ferry ()
-            ? pose.position + quantity_cast<isq::position_vector> (
-                                along (pose.up, 1.75f * u::m))
-          : logic.m_doing == Doing::on_the_train ()
-            ? pose.position + quantity_cast<isq::position_vector> (
-                                along (pose.up, 2.45f * u::m))
-            : bus_seat (pose, logic.m_bus_seat);
+            // In the middle of the bench at the end she was heading for
+            // when boarded (ferry_end), looking out through the gate.
+            ? position (
+                model_mesh::body_frame (pose.position, pose.forward, pose.up)
+                  .transform_point (displacement_value (ferry_rider_seat ())))
+            : logic.m_doing == Doing::on_the_train ()
+                ? pose.position + quantity_cast<isq::position_vector> (
+                                    along (pose.up, 2.45f * u::m))
+                : bus_seat (pose, logic.m_bus_seat);
         logic.m_seat_heading = pose.forward;
         logic.m_seat_up = pose.up;
         logic.m_seat_velocity =
@@ -1044,10 +1059,17 @@ namespace moppe::game {
                       const BusLine& line) {
         if ((line.railway () || line.ferry ()) && pose.at_stop) {
           const auto& stop = line.stops ()[*pose.at_stop];
+          auto feet = stop.sign.point_for (
+            terrain::world_origin, pose.position, line.period ());
+          // Over the ferry's gate onto the end of the jetty, whose
+          // planks lie a metre over the still water, facing the shore.
+          if (line.ferry ())
+            feet = terrain::at_elevation (
+              plan (feet) + plan (moppe::along (stop.forward, stop.jetty)),
+              terrain::surface_elevation_point (y_of (pose.position) +
+                                                1.05f * u::m));
           session.walker ().spawn (
-            stop.sign.point_for (
-              terrain::world_origin, pose.position, line.period ()),
-            line.ferry () ? -stop.forward : left_of (stop.forward));
+            feet, line.ferry () ? -stop.forward : left_of (stop.forward));
           session.set_mode (Doing::on_foot ());
           session.logic ().m_bus_alight = false;
           session.logic ().m_fp_eye = session.walker ().eye_position ();
@@ -1072,6 +1094,10 @@ namespace moppe::game {
     }
   }
 
+  displacement_t ferry_rider_seat () {
+    return displacement ((ferry_model::seat_01 + ferry_model::seat_02) * 0.5f);
+  }
+
   static Doing passenger_mode (const BusLine& line) {
     if (line.ferry ())
       return Doing::on_the_ferry ();
@@ -1088,13 +1114,22 @@ namespace moppe::game {
       return;
     logic.m_bus = static_cast<std::uint8_t> (bus);
     logic.m_bus_seat = static_cast<std::uint8_t> (seat);
+    if (line.ferry () && !line.stops ().empty ())
+      logic.m_bus_seat =
+        dot (direction_value (pose->forward),
+             direction_value (line.stops ().front ().forward)) > 0
+          ? 0
+          : 1;
     logic.m_bus_alight = false;
     session.clear_controls ();
     session.set_mode (passenger_mode (line));
-    bus_parts::take_seat (logic,
-                          bus_parts::near_copy (*pose,
-                                                session.walker ().position (),
-                                                line.period ()));
+    bus_parts::take_seat (
+      logic,
+      bus_parts::ferry_end (bus_parts::near_copy (*pose,
+                                                  session.walker ().position (),
+                                                  line.period ()),
+                            line,
+                            logic.m_bus_seat));
   }
 
   void leave_bus (GameSession& session, const BusLine& line) {
@@ -1121,8 +1156,10 @@ namespace moppe::game {
       leave_bus (session, line);
       return;
     }
-    const BusPose here =
-      bus_parts::near_copy (*pose, logic.m_seat_position, line.period ());
+    const BusPose here = bus_parts::ferry_end (
+      bus_parts::near_copy (*pose, logic.m_seat_position, line.period ()),
+      line,
+      logic.m_bus_seat);
     bus_parts::take_seat (logic, here);
     if (logic.m_bus_alight && here.at_stop)
       bus_parts::step_down (session, here, line);

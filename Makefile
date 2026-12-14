@@ -24,13 +24,13 @@ figure-model:
 	$(BLENDER) -b --factory-startup --python tools/figure/build.py
 
 # Re-export the bike, glider, jeep, helicopter, tractor, its trailer, Caddy,
-# mountainbike, boat, Long John, jet ski, and bus from their .blend files
+# mountainbike, boat, Long John, jet ski, bus, and ferry from their .blend files
 # and render their turnarounds beside
 # FIGURE_PREVIEW.
 # MODELS_REBUILD=1 first regenerates the .blend files from their scripts
 # (discarding hand edits).
 models:
-	for m in bike glider jeep helicopter tractor trailer caddy mountain_bike boat long_john jet_ski snowmobile farm city wayside bus fire_truck pickup harvester rally_car police_car garbage_truck timber_truck monster_truck ice_cream_truck spaceship nasa_shuttle x_wing plane ufo; do \
+	for m in bike glider jeep helicopter tractor trailer caddy mountain_bike boat long_john jet_ski snowmobile farm city wayside bus ferry fire_truck pickup harvester rally_car police_car garbage_truck timber_truck monster_truck ice_cream_truck spaceship nasa_shuttle x_wing plane ufo; do \
 	  if [ -n "$(MODELS_REBUILD)" ]; then \
 	    $(BLENDER) -b --factory-startup --python tools/figure/$$m.py; fi; \
 	  $(BLENDER) -b models/$$m.blend --python tools/figure/export_model.py \

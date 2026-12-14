@@ -503,6 +503,7 @@ namespace moppe::game {
   BoatWakes::draw (render::Renderer& r,
                    const BoatPose& boat,
                    const JetSkiPose& jet_ski,
+                   const std::optional<BoatPose>& ferry,
                    std::span<const PeerCraft> peers,
                    const std::function<meters_t (const position_t&)>& level,
                    const std::function<meters_t (const position_t&)>& ground,
@@ -522,6 +523,14 @@ namespace moppe::game {
     m_dl.clear ();
     trail (m_boat, boat);
     trail (m_jet_ski, as_boat (jet_ski));
+    // The ferry's wake leaves whichever end trails, ten metres of hull
+    // from the bow wave to the screw's churn.
+    if (ferry) {
+      BoatPose end = *ferry;
+      end.position = shift (end.position, along (end.forward, -3.6f * u::m));
+      trail (m_ferry, end);
+    } else
+      m_ferry.clear ();
     std::erase_if (m_peers, [&] (const auto& entry) {
       return std::ranges::none_of (
         peers, [&] (const PeerCraft& p) { return p.player == entry.first; });

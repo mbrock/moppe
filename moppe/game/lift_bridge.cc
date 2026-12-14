@@ -1,7 +1,10 @@
 #include <moppe/game/lift_bridge.hh>
 
 #include <moppe/game/bus.hh>
+#include <moppe/game/car_render.hh>
+#include <moppe/game/ferry_model.hh>
 #include <moppe/game/mesh_primitives.hh>
+#include <moppe/game/model_mesh.hh>
 #include <moppe/game/world_ground.hh>
 
 #include <algorithm>
@@ -291,89 +294,147 @@ namespace moppe::game {
       }
     }
 
-    void packet (render::DrawList& dl, meters_t mast) {
+    // The ferry beyond a few hundred metres: her hull, saloon,
+    // wheelhouse, funnel, and mast (its top `mast` over the water) in
+    // their colours, a dozen boxes in all.
+    void silhouette (render::DrawList& dl, meters_t mast) {
       const auto hull = [] (meters_t x) {
-        return std::array { panel_point (x, -0.66f * m, -3.3f * m),
-                            panel_point (x, 0.92f * m, -5.0f * m),
-                            panel_point (x, 0.92f * m, 5.0f * m),
-                            panel_point (x, -0.66f * m, 3.3f * m) };
+        return std::array { panel_point (x, -0.6f * m, -3.6f * m),
+                            panel_point (x, 1.1f * m, -5.0f * m),
+                            panel_point (x, 1.1f * m, 5.0f * m),
+                            panel_point (x, -0.6f * m, 3.6f * m) };
       };
       section_mesh (dl,
-                    hull (-1.45f * m),
-                    hull (1.45f * m),
-                    DisplayColor (0.04f, 0.16f, 0.25f));
+                    hull (-1.5f * m),
+                    hull (1.5f * m),
+                    DisplayColor (0.93f, 0.92f, 0.88f));
       emit_box (dl,
-                -1.5f * m,
-                0.8f * m,
-                -5.0f * m,
-                1.5f * m,
-                1.04f * m,
-                5.0f * m,
-                oxide);
+                -1.53f * m,
+                -0.45f * m,
+                -4.3f * m,
+                1.53f * m,
+                -0.02f * m,
+                4.3f * m,
+                DisplayColor (0.52f, 0.15f, 0.09f));
       emit_box (dl,
-                -1.22f * m,
-                1.04f * m,
-                -3.3f * m,
-                1.22f * m,
-                3.0f * m,
-                3.3f * m,
-                cream);
+                -1.54f * m,
+                0.80f * m,
+                -4.8f * m,
+                1.54f * m,
+                1.02f * m,
+                4.8f * m,
+                DisplayColor (0.07f, 0.17f, 0.30f));
       emit_box (dl,
-                -1.23f * m,
+                -1.08f * m,
+                1.0f * m,
+                -2.5f * m,
+                1.08f * m,
+                1.62f * m,
+                2.5f * m,
+                DisplayColor (0.44f, 0.22f, 0.10f));
+      emit_box (dl,
+                -1.08f * m,
+                1.62f * m,
+                -2.5f * m,
+                1.08f * m,
+                2.82f * m,
+                2.5f * m,
+                DisplayColor (0.96f, 0.92f, 0.80f));
+      emit_box (dl,
+                -1.09f * m,
+                1.86f * m,
+                -1.8f * m,
+                1.09f * m,
+                2.46f * m,
                 1.8f * m,
-                -3.31f * m,
-                1.23f * m,
-                2.86f * m,
-                3.31f * m,
-                pane);
-      for (int i = -3; i <= 3; ++i) {
-        const auto z = i * 1.07f * m;
-        emit_box (dl,
-                  -1.25f * m,
-                  1.72f * m,
-                  z - 0.07f * m,
-                  1.25f * m,
-                  2.96f * m,
-                  z + 0.07f * m,
-                  cream);
-      }
+                DisplayColor (0.10f, 0.15f, 0.18f));
       emit_box (dl,
-                -1.4f * m,
-                3.0f * m,
-                -3.5f * m,
-                1.4f * m,
-                3.23f * m,
-                3.5f * m,
-                ochre);
-      emit_cyl_y (dl, m0, m0, 3.23f * m, mast, 0.15f * m, 0.06f * m, 10, cream);
-      emit_box (dl,
-                -1.5f * m,
-                mast - 2.1f * m,
-                -0.08f * m,
-                1.5f * m,
-                mast - 1.95f * m,
-                0.08f * m,
-                iron);
-      emit_box (dl,
-                -0.03f * m,
-                mast - 1.0f * m,
-                m0,
-                0.03f * m,
-                mast - 0.1f * m,
-                1.7f * m,
-                oxide);
-      for (int side : { -1, 1 }) {
-        const auto z = side * 2.0f * m;
-        emit_cyl_y (
-          dl, m0, z, 3.23f * m, 4.7f * m, 0.37f * m, 0.35f * m, 12, oxide);
-        emit_cyl_y (
-          dl, m0, z, 4.7f * m, 5.0f * m, 0.38f * m, 0.38f * m, 12, iron);
-        brace (dl,
-               panel_point (m0, 3.23f * m, side * 3.2f * m),
-               panel_point (m0, mast - 2.0f * m, m0),
-               0.025f * m,
-               iron);
-      }
+                -0.78f * m,
+                2.82f * m,
+                -0.8f * m,
+                0.78f * m,
+                4.40f * m,
+                0.8f * m,
+                DisplayColor (0.96f, 0.92f, 0.80f));
+      emit_cyl_y (dl,
+                  m0,
+                  -1.5f * m,
+                  2.82f * m,
+                  4.0f * m,
+                  0.36f * m,
+                  0.33f * m,
+                  10,
+                  ochre);
+      emit_cyl_y (
+        dl, m0, 0.2f * m, 4.4f * m, mast, 0.08f * m, 0.06f * m, 6, cream);
+    }
+
+    // A bench seat (or the skipper's stool) as a car's passenger seat,
+    // the deck under it for the feet.
+    CarModel ferry_seat (const displacement_t& at) {
+      const auto foot = [&] (meters_t x) {
+        return at + displacement (Vec3 (meters_value (x), -0.46f, 0.45f));
+      };
+      return {
+        .steering_ratio = 1.0f * scale_factor[one],
+        .steering_hub = at,
+        .steering_column = at,
+        .grip_left = at,
+        .grip_right = at,
+        .seat_driver = at,
+        .seat_passenger = at,
+        .pedal_left = foot (0.12f * m),
+        .pedal_right = foot (-0.12f * m),
+        .footrest_left = foot (0.12f * m),
+        .footrest_right = foot (-0.12f * m),
+        .wheels = { at, at, at, at },
+        .lean = -0.12f * u::rad,
+        .sole_tilt = 0.0f * grade[one],
+        .knee_ahead = 0.5f * scale_factor[one],
+        .knee_out = 0.12f * scale_factor[one],
+      };
+    }
+
+    // Where she is drawn near enough to see the model, and where her
+    // company is shown.
+    constexpr meters_t model_reach = 450.0f * m;
+    constexpr meters_t company_reach = 160.0f * m;
+
+    // The swell under her and her squat under way, as a turn of her
+    // frame about her own middle, and a rise.
+    Mat4 riding (play_time_t now, const BoatPose& pose, direction_t course) {
+      // A clock turning a radian a second, for the swell's phases.
+      const radians_t clock =
+        static_cast<float> (
+          std::fmod ((now - play_began).numerical_value_in (u::s), 3600.0)) *
+        u::rad;
+      const scale_factor_t ahead =
+        (dot (direction_value (pose.forward), direction_value (course)) > 0
+           ? 1.0f
+           : -1.0f) *
+        scale_factor[one];
+      const speed_t speed =
+        length (velocity_value (pose.velocity)) * (u::m / u::s);
+      const proportion_t under_way =
+        std::clamp (proportion_t (speed / (1.6f * u::m / u::s)),
+                    0.0f * proportion[one],
+                    1.0f * proportion[one]);
+      const auto squat = (ahead * under_way).numerical_value_in (one);
+      const radians_t pitch =
+        (0.008f * libm::sin (1.13f * clock + 0.5f * u::rad) - 0.018f * squat) *
+        u::rad;
+      const radians_t roll =
+        (0.014f * libm::sin (0.87f * clock) +
+         0.006f * libm::sin (1.9f * clock + 1.3f * u::rad)) *
+        u::rad;
+      const meters_t heave =
+        (0.025f * libm::sin (1.31f * clock) +
+         0.012f * libm::sin (2.2f * clock + 0.7f * u::rad) -
+         0.04f * under_way.numerical_value_in (one)) *
+        u::m;
+      return Mat4::translation (Vec3 (0, meters_value (heave), 0)) *
+             Mat4::rotation (pitch, Vec3 (1, 0, 0)) *
+             Mat4::rotation (roll, Vec3 (0, 0, 1));
     }
   }
 
@@ -540,8 +601,45 @@ namespace moppe::game {
     }
     m_deck = r.create_mesh (dl);
     dl.clear ();
-    packet (dl, m_clearance + 3.0f * m);
-    m_ferry = r.create_mesh (dl);
+    if (m_line.empty ())
+      return;
+    namespace f = ferry_model;
+    m_hull = model_mesh::bake (r, f::hull);
+    m_mast = model_mesh::bake (r, f::mast);
+    m_masthead = model_mesh::bake (r, f::masthead);
+    // The panes seen from the benches and the wheel as well as from
+    // outside.
+    model_mesh::record (dl, f::glass);
+    model_mesh::record (dl, f::glass, true);
+    m_glass = r.create_mesh (dl);
+    dl.clear ();
+    silhouette (dl, mast_top ());
+    m_far = r.create_mesh (dl);
+  }
+
+  meters_t LiftBridge::mast_top () const {
+    // Far enough above the closed span's girders that the bridge must
+    // lift for her, and at least a metre above her wheelhouse.
+    return std::max (ferry_model::mast_foot[1] * u::m + 1.08f * u::m,
+                     m_clearance + 1.5f * u::m);
+  }
+
+  std::optional<BoatPose> LiftBridge::boat (const BusLine& rail,
+                                            play_time_t now,
+                                            const position_t& camera) const {
+    const auto pose = m_line.bus_at (0, now);
+    if (!pose)
+      return std::nullopt;
+    const auto at =
+      terrain::nearest_image (pose->position, camera, rail.period ());
+    if (length (moppe::plan (at) - moppe::plan (camera)) > 2300.0f * u::m)
+      return std::nullopt;
+    return BoatPose {
+      .position = at,
+      .forward = pose->forward,
+      .velocity =
+        velocity (direction_value (pose->forward) * speed_value (pose->speed)),
+    };
   }
 
   void LiftBridge::draw (render::Renderer& r,
@@ -551,7 +649,7 @@ namespace moppe::game {
     using namespace lift_parts;
     using mesh_primitives::tau;
     using mesh_primitives::world_up;
-    if (!m_ferry)
+    if (!m_towers)
       return;
     const auto p = terrain::nearest_image (m_track[4], camera, rail.period ());
     if (length (moppe::plan (p) - moppe::plan (camera)) > 2300.0f * m)
@@ -574,15 +672,74 @@ namespace moppe::game {
                  Mat4::translation (position_value (shifted (p, rise))));
     r.draw_mesh (*m_weights,
                  Mat4::translation (position_value (shifted (p, -rise))));
-    position_t boat;
-    if (const auto pose = m_line.bus_at (0, now))
-      boat = terrain::nearest_image (pose->position, camera, rail.period ());
-    else {
-      const auto phase = std::clamp (seconds_value (t) / 16.0f, -1.0f, 1.0f);
-      const auto travel = m_run * libm::sin (tau * 0.25f * phase);
-      boat =
-        shifted (p, along (m_course, travel) - along (world_up, m_clearance));
+    const auto pose = boat (rail, now, camera);
+    if (!pose || !m_hull)
+      return;
+    const Mat4 frame =
+      model_mesh::body_frame (pose->position, m_course, world_up) *
+      riding (now, *pose, m_course);
+    if (length (moppe::plan (pose->position) - moppe::plan (camera)) >
+        model_reach) {
+      r.draw_mesh (*m_far, frame);
+      return;
     }
-    r.draw_mesh (*m_ferry, model_mesh::body_frame (boat, m_course, world_up));
+    namespace f = ferry_model;
+    // The mast's metre stretched to bring its masthead to mast_top.
+    const meters_t mast = mast_top () - (f::mast_foot[1] + 0.08f) * u::m;
+    r.draw_mesh (*m_hull, frame, 0xfe7700);
+    r.draw_mesh (*m_mast,
+                 frame * Mat4::translation (f::mast_foot) *
+                   Mat4::scaling (Vec3 (1, meters_value (mast), 1)),
+                 0xfe7701);
+    r.draw_mesh (*m_masthead,
+                 frame * Mat4::translation (f::mast_foot +
+                                            Vec3 (0, meters_value (mast), 0)),
+                 0xfe7702);
+    r.draw_mesh (*m_glass, frame, 0xfe7703);
+  }
+
+  void LiftBridge::draw_company (render::DrawList& dl,
+                                 const BusLine& rail,
+                                 play_time_t now,
+                                 const position_t& camera,
+                                 std::optional<Outfit> rider,
+                                 direction_t rider_facing,
+                                 const AvatarCustomization* avatar,
+                                 bool headless) const {
+    using namespace lift_parts;
+    const auto pose = boat (rail, now, camera);
+    if (!pose || length (moppe::plan (pose->position) - moppe::plan (camera)) >
+                   company_reach)
+      return;
+    // Seated in her frame turned to face the way she goes, which the
+    // double-ended hull allows: the bench at that end faces out over it.
+    const auto lift = riding (now, *pose, m_course);
+    const CarPose car { .position = shifted (
+                          pose->position,
+                          displacement (lift.transform_point (Vec3 ()))),
+                        .forward = pose->forward,
+                        .velocity = pose->velocity };
+    if (rider) {
+      CarPose seated = car;
+      seated.forward = rider_facing;
+      seat_car_passenger (
+        dl, seated, ferry_seat (ferry_rider_seat ()), *rider, avatar, headless);
+    }
+    // A local takes the bench when the player does not: each seated
+    // figure is some 50 000 vertices, and three in one run of the list
+    // hang RADV's queue.
+    if (!rider) {
+      CarPose back = car;
+      back.forward = -pose->forward;
+      seat_car_passenger (dl,
+                          back,
+                          ferry_seat (displacement (ferry_model::seat_03)),
+                          Outfit::plum_jacket);
+    }
+    seat_car_passenger (
+      dl,
+      car,
+      ferry_seat (displacement (ferry_model::wheel_eye - Vec3 (0, 0.5f, 0))),
+      Outfit::pine_jacket);
   }
 }

@@ -410,6 +410,16 @@ namespace moppe {
                                                 ? &peer.customization->avatar
                                                 : nullptr });
       }
+      m_places.lift.draw_company (m_world_dl,
+                                  m_places.rail,
+                                  rail_frame_time (),
+                                  frame.camera.position,
+                                  actors.active_mode == Doing::on_the_ferry ()
+                                    ? std::optional<Outfit> (m_company.outfit)
+                                    : std::nullopt,
+                                  logic ().m_seat_heading,
+                                  &m_customization.avatar,
+                                  helmet);
       m_places.bus_view.draw (r,
                               m_places.bus,
                               bus_time (logic ()),
@@ -866,6 +876,8 @@ namespace moppe {
         r,
         frame.actors.fleet.boat,
         frame.actors.fleet.jet_ski,
+        m_places.lift.boat (
+          m_places.rail, rail_frame_time (), frame.camera.position),
         crafts,
         level,
         [&] (const position_t& at) {

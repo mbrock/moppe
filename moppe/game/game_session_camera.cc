@@ -122,11 +122,17 @@ namespace moppe::game {
       break;
     }
     case Doing::Way::ferry: {
+      // A seated passenger's eyes over the bench at her end, or the
+      // whole ferry from off her quarter.
       rig.ahead = m_logic.m_seat_heading;
-      rig.pivot = m_logic.m_seat_position;
-      rig.eye = rig.pivot + quantity_cast<isq::position_vector> (
-                              along (rig.ahead, 4.1f * u::m) +
-                              along (m_logic.m_seat_up, 0.85f * u::m));
+      rig.pivot =
+        m_logic.m_seat_position + quantity_cast<isq::position_vector> (
+                                    along (rig.ahead, -3.6f * u::m) +
+                                    along (m_logic.m_seat_up, 1.0f * u::m));
+      rig.eye =
+        m_logic.m_seat_position + quantity_cast<isq::position_vector> (
+                                    along (rig.ahead, 0.08f * u::m) +
+                                    along (m_logic.m_seat_up, 0.74f * u::m));
       rig.velocity = m_logic.m_seat_velocity;
       if (m_logic.m_cam_mode != CAM_HELMET)
         rig.ahead = unit_direction (Quaternion::rotate (
