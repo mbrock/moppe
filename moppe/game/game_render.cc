@@ -150,10 +150,21 @@ namespace moppe {
       }
       if (!m_capture.keeping_pace ())
         params.frame_rate_target = 0.0f * u::Hz;
+      const auto finish_streaming = [&] {
+        MOPPE_PROFILE_ZONE ("stream.finish");
+        batch.finish ();
+        m_places.finish_sites (r, m_trunk_field);
+      };
+      bool drawing;
       {
         MOPPE_PROFILE_ZONE ("frame.begin");
-        if (!r.begin_frame (params))
-          return;
+        drawing = r.begin_frame (params);
+      }
+      if (!drawing) {
+        // A missing drawable skips presentation, but simulation still
+        // needs this revision's colliders before its next step.
+        finish_streaming ();
+        return;
       }
       {
         MOPPE_PROFILE_ZONE ("frame.world");
@@ -185,11 +196,7 @@ namespace moppe {
         MOPPE_PROFILE_ZONE ("frame.end");
         r.end_frame ();
       }
-      {
-        MOPPE_PROFILE_ZONE ("stream.finish");
-        batch.finish ();
-        m_places.finish_sites (r, m_trunk_field);
-      }
+      finish_streaming ();
       m_studio.on_frame_presented (*this);
       m_capture.after_frame (captured);
     }
