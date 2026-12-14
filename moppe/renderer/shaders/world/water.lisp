@@ -1301,6 +1301,27 @@
 (define-shader-function fall-time (down start)
   (/ (- (sqrt (+ (* start start) (* 19.62 (max down 0.0)))) start) 9.81))
 
+;;; Raised pools sit above the terrain water field. UV measures metres
+;;; from the closest jet; fade the wave before the next sector starts.
+(define-shader-function fountain-pool (uv time view light sunlight fill sun fog day clouds)
+  (let* ((r (sqrt (dot uv uv)))
+         (noise (wave-noise (+ (* uv 28.0) (* time (vec2 2.1 -3.7))) (uint 67)))
+         (phase (+ (- (* r 44.0) (* time 13.0)) (swizzle noise :x)))
+         (crest (* (cos phase) (- 1.0 (smoothstep 0.04 0.49 r))))
+         (slope (+ (* uv (/ (* 0.19 crest) (max r 0.01)))
+                   (* 0.048 (swizzle noise :yz))))
+         (normal (normalize (vec3 (swizzle slope :x) 1.0 (swizzle slope :y))))
+         (nv (max 0.0 (dot normal view)))
+         (ray (- (* 2.0 nv normal) view))
+         (sky (water-sky ray sun fog day clouds))
+         (fresnel (+ 0.09 (* 0.91 (expt (- 1.0 nv) 4.0))))
+         (glint (* sunlight 2.4 (expt (max 0.0 (dot ray light)) 150.0)))
+         (foam (- 1.0 (smoothstep 0.02 0.16 (+ r (* 0.09 (- (swizzle noise :x) 0.5))))))
+         (lit (+ fill (* 0.6 sunlight)))
+         (pool (* (vec3 0.036 0.22 0.23) lit (+ 0.92 (* 0.27 crest))))
+         (color (mix (+ (mix pool sky fresnel) glint) lit foam)))
+    (vec4 color (mix 0.61 1.0 (max foam fresnel)))))
+
 (define-shader waterfall-fragment
     (:stage :fragment
      :inputs ((world :vec3 :location 0)
@@ -1356,11 +1377,16 @@
                              (* sun-light (+ (* 0.75 front) (* 0.35 behind)
                                              0.15)))
                     (+ 0.72 (* 0.36 streak))))
-         (hazy (hazed shaded world eye fog-color (swizzle sky-sun :xyz)
-                      relief)))
-    (when (< cover 0.01)
+         (water (if (< (swizzle tint :x) 0.5)
+                    (fountain-pool uv time view light sun-light (swizzle ambient :xyz)
+                                   (swizzle sky-sun :xyz) (swizzle fog-color :xyz)
+                                   (swizzle sun-direction :w) (swizzle relief :w))
+                    (vec4 shaded cover)))
+         (hazy (hazed (swizzle water :xyz) world eye fog-color
+                      (swizzle sky-sun :xyz) relief)))
+    (when (< (swizzle water :w) 0.01)
       (discard))
-    (set-output color (vec4 hazy cover))
+    (set-output color (vec4 hazy (swizzle water :w)))
     (set-output motion (- (clip-uv then) (clip-uv here)))))
 
 (define-shader-program waterfall
@@ -1519,4 +1545,3 @@
 (define-shader-program underwater
   :vertex present-vertex
   :fragment underwater-fragment)
-

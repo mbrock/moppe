@@ -6,6 +6,9 @@
 #include <moppe/terrain/drainage.hh>
 
 namespace moppe::game {
+  enum class Fountain { City, Village };
+  render::MeshPtr fountain_water (render::Renderer& renderer, Fountain kind);
+
   // Running rivers are reconstructed from the continuous WaterSheets field.
   // Only a nickpoint needs separate geometry because one height per x/z
   // cannot represent a vertical falling sheet.

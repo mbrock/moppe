@@ -861,6 +861,8 @@ namespace moppe {
       // lakes and the sea. Only vertical nickpoint geometry is separate;
       // ordinary reaches never draw an overlapping ribbon here.
       m_waterfall_surface.draw (r, frame.camera.position);
+      m_places.city.draw_water (r, frame.camera.position);
+      m_places.convivial_landscape.draw_water (r, frame.camera.position);
     }
 
     void MoppeGame::draw_boat_wakes (render::Renderer& r,

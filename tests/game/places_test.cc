@@ -576,7 +576,12 @@ MOPPE_TEST (convivial_bench_shelter_kiosk_interactions_and_dusk_lanterns) {
         return Vec3 () * terrain::water_velocity[u::m / u::s];
       },
   };
-  test::RecordingRenderer renderer;
+  struct FountainRecorder : test::RecordingRenderer {
+    std::vector<position_t> origins;
+    void draw_waterfalls (const render::Mesh&, const Mat4& model) override {
+      origins.push_back (position (model.transform_point (Vec3 (0, 0, 0))));
+    }
+  } renderer;
   ConvivialPlacesLandscape landscape;
   terrain::RouteGraph empty_routes;
   landscape.rebuild (renderer, convivial, empty_routes, ground);
@@ -585,6 +590,16 @@ MOPPE_TEST (convivial_bench_shelter_kiosk_interactions_and_dusk_lanterns) {
                         position (Vec3 (120.0f, 12.0f, 45.0f)),
                         0.20f * proportion[one],
                         10.0f * u::s);
+
+  // The water follows the basin across the world seam, and disappears
+  // at a distance even while the stonework is still in range.
+  landscape.draw_water (renderer, position (Vec3 (0, 12, 50)));
+  MOPPE_CHECK (renderer.origins.empty ());
+  landscape.draw_water (renderer, position (Vec3 (375, 12, 45)));
+  MOPPE_CHECK (renderer.origins.size () == 1);
+  const displacement_t error =
+    renderer.origins.front () - position (Vec3 (376, 10, 50));
+  MOPPE_CHECK (dot (error, error) < .0001f * u::m * u::m);
 }
 
 MOPPE_TEST (settled_campsite_shelter_moves_its_deck_and_walls_with_the_ground) {

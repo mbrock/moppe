@@ -14,22 +14,20 @@ namespace moppe::game::wayside_model {
                                                     2034u,     1092u, false };
   inline constexpr model_mesh::Mesh flower_bed { "wayside", 4370u, 10172u,
                                                  3126u,     5574u, false };
-  inline constexpr model_mesh::Mesh fountain { "wayside", 14542u, 8968u,
-                                               8700u,     5832u,  false };
-  inline constexpr model_mesh::Mesh garden_fence { "wayside", 23510u, 4762u,
-                                                   14532u,    3354u,  false };
-  inline constexpr model_mesh::Mesh garden_step { "wayside", 28272u, 140u,
-                                                  17886u,    60u,    false };
-  inline constexpr model_mesh::Mesh hearth { "wayside", 28412u, 5350u,
-                                             17946u,    2960u,  false };
-  inline constexpr model_mesh::Mesh herb_bed { "wayside", 33762u, 8956u,
-                                               20906u,    4478u,  false };
-  inline constexpr model_mesh::Mesh kiosk { "wayside", 42718u, 10796u,
-                                            25384u,    6440u,  false };
-  inline constexpr model_mesh::Mesh ripple { "wayside", 53514u, 336u,
-                                             31824u,    576u,   false };
-  inline constexpr model_mesh::Mesh shelter { "wayside", 53850u, 26047u,
-                                              32400u,    16046u, false };
+  inline constexpr model_mesh::Mesh fountain { "wayside", 14542u, 8516u,
+                                               8700u,     5208u,  false };
+  inline constexpr model_mesh::Mesh garden_fence { "wayside", 23058u, 4762u,
+                                                   13908u,    3354u,  false };
+  inline constexpr model_mesh::Mesh garden_step { "wayside", 27820u, 140u,
+                                                  17262u,    60u,    false };
+  inline constexpr model_mesh::Mesh hearth { "wayside", 27960u, 5350u,
+                                             17322u,    2960u,  false };
+  inline constexpr model_mesh::Mesh herb_bed { "wayside", 33310u, 8956u,
+                                               20282u,    4478u,  false };
+  inline constexpr model_mesh::Mesh kiosk { "wayside", 42266u, 10796u,
+                                            24760u,    6440u,  false };
+  inline constexpr model_mesh::Mesh shelter { "wayside", 53062u, 26047u,
+                                              31200u,    16046u, false };
   inline constexpr unsigned paint_silver_z = 0;
   inline constexpr unsigned paint_heart_y = 1;
   inline constexpr unsigned paint_honey_x = 2;
@@ -41,10 +39,10 @@ namespace moppe::game::wayside_model {
   inline constexpr unsigned paint_granite = 13;
   inline constexpr unsigned paint_gneiss = 14;
   inline constexpr unsigned paint_rose = 15;
-  inline constexpr unsigned paint_honey_y = 23;
-  inline constexpr unsigned paint_tar_z = 24;
-  inline constexpr unsigned paint_tar_x = 26;
-  inline constexpr unsigned paint_honey_z = 29;
+  inline constexpr unsigned paint_honey_y = 21;
+  inline constexpr unsigned paint_tar_z = 22;
+  inline constexpr unsigned paint_tar_x = 24;
+  inline constexpr unsigned paint_honey_z = 27;
 
   // Points in model space.
 }

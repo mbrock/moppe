@@ -7,6 +7,7 @@
 #include <moppe/game/kiosk_map.hh>
 #include <moppe/game/mesh_primitives.hh>
 #include <moppe/game/tiled_texture.hh>
+#include <moppe/game/waterfall_surface.hh>
 #include <moppe/game/wayside_model.hh>
 #include <moppe/render/draw.hh>
 #include <moppe/terrain/torus.hh>
@@ -3045,7 +3046,7 @@ namespace moppe::game {
     m_meshes.fill ({});
     m_fireside_seat.reset ();
     m_hearth.reset ();
-    m_ripple.reset ();
+    m_water.reset ();
     m_garden_meshes.fill ({});
     m_firewood_stack.reset ();
     m_overlook_deck.reset ();
@@ -3118,8 +3119,8 @@ namespace moppe::game {
           !m_summit_plaque)
         m_summit_plaque = cp::bake_summit_plaque (renderer);
       if (prop.kind == ConvivialPropKind::Fountain) {
-        if (!m_ripple)
-          m_ripple = model_mesh::bake (renderer, wayside_model::ripple);
+        if (!m_water)
+          m_water = fountain_water (renderer, Fountain::Village);
         if (!m_lantern_post)
           m_lantern_post = cp::bake_lantern_post (renderer);
         if (!m_flagstone_slab)
@@ -3744,6 +3745,28 @@ namespace moppe::game {
     return changed;
   }
 
+  void ConvivialPlacesLandscape::draw_water (render::Renderer& renderer,
+                                             const position_t& camera) const {
+    if (!m_water)
+      return;
+    for (const auto& inst : m_instances) {
+      if (inst.prop.kind != ConvivialPropKind::Fountain)
+        continue;
+      const position_t origin = at_height (plan (inst.prop.at), inst.floor);
+      const position_t at = terrain::nearest_image (origin, camera, m_period);
+      const meters_t reach = std::min (inst.prop.reach, 90.f * u::m);
+      const square_meters_t d2 = cp::dist2 (at, camera);
+      const position_t centre = at_height (plan (at), y_of (at) + .8f * u::m);
+      constexpr meters_t basin_radius = 1.5f * u::m;
+      if (d2 < reach * reach && renderer.in_scene (centre, basin_radius)) {
+        const displacement_t offset = at - origin;
+        renderer.draw_waterfalls (
+          *m_water,
+          Mat4::translation (displacement_value (offset)) * inst.frame);
+      }
+    }
+  }
+
   void ConvivialPlacesLandscape::draw (render::Renderer& renderer,
                                        const position_t& camera,
                                        std::uint64_t motion_base,
@@ -3813,39 +3836,6 @@ namespace moppe::game {
                                    meters_value (cp::k_cairn_plaque.z))) *
           Mat4::rotation (cp::k_cairn_plaque.yaw, direction_value (cp::k_up));
         renderer.draw_mesh (*m_summit_plaque, pmat, shadow ? 0 : id + 1);
-      }
-      if (!shadow && prop.kind == ConvivialPropKind::Fountain && m_ripple &&
-          d2 < (24 * u::m) * (24 * u::m)) {
-        // Two travelling crests at each jet. Ease each into and below
-        // the opaque water at the ends of its cycle.
-        constexpr meters_t radius = .85f * u::m, level = .526f * u::m;
-        const std::array<displacement_t, 4> hits { {
-          displacement (radius, level, 0 * u::m),
-          displacement (-radius, level, 0 * u::m),
-          displacement (0 * u::m, level, radius),
-          displacement (0 * u::m, level, -radius),
-        } };
-        constexpr frequency_t rate = .72f * u::Hz;
-        for (std::size_t k = 0; k < 8; ++k) {
-          const scale_factor_t raw = ((time * rate).numerical_value_in (one) +
-                                      .5f * (k % 2) + .13f * (k / 2)) *
-                                     scale_factor[one];
-          const proportion_t phase =
-            (raw.numerical_value_in (one) -
-             std::floor (raw.numerical_value_in (one))) *
-            proportion[one];
-          const auto f = phase.numerical_value_in (one);
-          const scale_factor_t spread = (.24f + 1.47f * f) * scale_factor[one];
-          const meters_t dip = .008f * u::m * (1 - 4 * f * (1 - f));
-          const displacement_t centre =
-            hits[k / 2] - displacement (0 * u::m, dip, 0 * u::m);
-          const auto scale = spread.numerical_value_in (one);
-          renderer.draw_mesh (
-            *m_ripple,
-            model * Mat4::translation (displacement_value (centre)) *
-              Mat4::scaling (Vec3 (scale, 1, scale)),
-            id + 2 + k);
-        }
       }
       if (prop.kind == ConvivialPropKind::Garden) {
         for (std::size_t j = 0; j < cp::garden_sites.size (); ++j) {

@@ -23,15 +23,15 @@
       "typed": 722,
       "raw_float": 255,
       "raw_vector": 55,
-      "escapes": 424
+      "escapes": 423
     },
     "Forest & flora": {
       "share": 94.9,
       "files": 11,
-      "typed": 1086,
+      "typed": 1087,
       "raw_float": 46,
       "raw_vector": 12,
-      "escapes": 483
+      "escapes": 480
     },
     "Foundations (math & units)": {
       "share": 66.3,
@@ -44,10 +44,10 @@
     "Game logic": {
       "share": 97.1,
       "files": 95,
-      "typed": 5401,
+      "typed": 5503,
       "raw_float": 51,
       "raw_vector": 111,
-      "escapes": 2845
+      "escapes": 2898
     },
     "HUD & map": {
       "share": 89.1,
@@ -63,7 +63,7 @@
       "typed": 1562,
       "raw_float": 20,
       "raw_vector": 11,
-      "escapes": 649
+      "escapes": 644
     },
     "Platform game interface": {
       "share": 91.0,
@@ -84,34 +84,34 @@
     "Rivers, water & sediment": {
       "share": 98.6,
       "files": 19,
-      "typed": 1350,
+      "typed": 1369,
       "raw_float": 14,
       "raw_vector": 5,
-      "escapes": 386
+      "escapes": 392
     },
     "Roads & trails": {
       "share": 93.9,
       "files": 12,
-      "typed": 1980,
+      "typed": 1987,
       "raw_float": 111,
       "raw_vector": 18,
-      "escapes": 345
+      "escapes": 352
     },
     "Terrain & world generation": {
       "share": 93.4,
       "files": 62,
-      "typed": 2649,
+      "typed": 2650,
       "raw_float": 143,
       "raw_vector": 45,
       "escapes": 740
     },
     "Tests": {
-      "share": 56.5,
+      "share": 56.8,
       "files": 100,
-      "typed": 1400,
-      "raw_float": 871,
-      "raw_vector": 208,
-      "escapes": 1874
+      "typed": 1428,
+      "raw_float": 876,
+      "raw_vector": 212,
+      "escapes": 1887
     },
     "Vehicles & on-foot body": {
       "share": 89.0,

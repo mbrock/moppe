@@ -58,8 +58,6 @@ for name, colour in [
 paint("iron", (0.29, 0.31, 0.30), metallic=0.78, roughness=0.49)
 paint("bronze", (0.53, 0.42, 0.27), metallic=0.84, roughness=0.36)
 paint("patina", (0.29, 0.45, 0.39), metallic=0.57, roughness=0.52)
-paint("water", (0.21, 0.46, 0.43), roughness=0.13, coat=0.95, coat_roughness=0.08)
-paint("jet", (0.49, 0.71, 0.67), roughness=0.14, transmission=0.53, ior=1.333)
 paint("bark", (0.37, 0.33, 0.28), roughness=0.92)
 paint("cut", (0.72, 0.59, 0.42), roughness=0.86)
 paint("paper", (0.89, 0.86, 0.74), roughness=0.81)
@@ -367,12 +365,11 @@ def fountain(g):
     course(g, "Stretcher course", 0.075, 0.33, 1.33, 1.59, 16, 0.5, stone)
     course(g, "Basin course", 0.325, 0.55, 1.32, 1.57, 16, 0, stone)
     course(g, "Rounded coping", 0.544, 0.655, 1.29, 1.63, 16, 0.5, stone)
-    turned(g, "Pool", [(0.36, 1.38), (0.526, 1.38)], "water", 48)
     turned(
         g,
         "Moulded column foot",
         [
-            (0.48, 0.46),
+            (0.12, 0.46),
             (0.57, 0.46),
             (0.59, 0.43),
             (0.61, 0.39),
@@ -421,41 +418,6 @@ def fountain(g):
             "patina",
         )
         pipe(g, "Cast lip", [at(0.50, 1.112), at(0.54, 1.072)], 0.048, "bronze")
-        pts = [
-            at(0.54 + 0.31 * t, 1.073 - 0.22 * t - 0.33 * t * t)
-            for t in (i / 8 for i in range(9))
-        ]
-        pipe(g, "Spring water", pts, 0.022, "jet", 8)
-
-
-def ripple(g):
-    # A low annular wave. Its rounded shoulder bends the sky reflection.
-    wave = Cage()
-    sides = 48
-    for radius, h in (
-        (0.176, -0.002),
-        (0.189, 0.001),
-        (0.207, 0.005),
-        (0.22, 0.007),
-        (0.233, 0.005),
-        (0.250, 0.001),
-        (0.264, -0.002),
-    ):
-        for i in range(sides):
-            a = i * math.tau / sides
-            wave.verts.append(V((radius * math.cos(a), h, radius * math.sin(a))))
-    for row in range(6):
-        for i in range(sides):
-            j = (i + 1) % sides
-            wave.faces.append(
-                [
-                    row * sides + i,
-                    row * sides + j,
-                    (row + 1) * sides + j,
-                    (row + 1) * sides + i,
-                ]
-            )
-    solid(g, "Capillary wave", wave, "water", smooth=True)
 
 
 def label(g, body, x, y, z, size, mat, align="LEFT"):
@@ -754,7 +716,6 @@ for i, (name, fn) in enumerate(
         ("fireside_seat", lambda g: seat(g, True)),
         ("hearth", hearth),
         ("fountain", fountain),
-        ("ripple", ripple),
         ("kiosk", kiosk),
         ("garden_fence", garden_fence),
         ("herb_bed", lambda g: garden_bed(g, True)),

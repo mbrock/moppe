@@ -133,6 +133,8 @@ namespace moppe::game {
     bool settle (const PlaceGround& ground,
                  render::Renderer* renderer = nullptr);
 
+    void draw_water (render::Renderer& renderer,
+                     const position_t& camera) const;
     void draw (render::Renderer& renderer,
                const position_t& camera,
                std::uint64_t motion_base,
@@ -200,7 +202,7 @@ namespace moppe::game {
 
     render::TexturePtr m_wood, m_stone, m_granite;
     std::array<render::MeshPtr, 3> m_garden_meshes;
-    render::MeshPtr m_fireside_seat, m_hearth, m_ripple;
+    render::MeshPtr m_fireside_seat, m_hearth, m_water;
     render::MeshPtr m_lantern_post, m_eave_lantern;
     render::MeshPtr m_flagstone_slab, m_stone_wall, m_flagpole;
     render::MeshPtr m_firewood_stack, m_overlook_deck;

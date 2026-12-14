@@ -2,6 +2,7 @@
 
 #include <moppe/game/bus.hh>
 #include <moppe/game/city_model.hh>
+#include <moppe/game/waterfall_surface.hh>
 #include <moppe/game/world_ground.hh>
 #include <moppe/mov/box3d_vec.hh>
 
@@ -607,6 +608,7 @@ namespace moppe::game {
     m_designs.clear ();
     if (m_plots.empty ())
       return;
+    m_water = fountain_water (renderer, Fountain::City);
     for (const auto& d : quarters::designs)
       m_designs.push_back ({ model_mesh::bake (renderer, d.full),
                              model_mesh::bake (renderer, d.distant) });
@@ -687,6 +689,27 @@ namespace moppe::game {
       }
       dl.end ();
       plot.paving = renderer.create_mesh (dl);
+    }
+  }
+
+  void AlpineCity::draw_water (render::Renderer& renderer,
+                               const position_t& camera) const {
+    if (m_designs.empty ())
+      return;
+    for (const auto& plot : m_plots) {
+      if (plot.design != quarters::square)
+        continue;
+      const auto at = terrain::nearest_image (plot.at, camera, m_period);
+      const displacement_t delta = at - camera;
+      if (dot (delta, delta) > (90.f * u::m) * (90.f * u::m) ||
+          !renderer.in_scene (at, 3.f * u::m))
+        continue;
+      for (const auto& fixture : plot.fixtures)
+        if (fixture.item == fountain)
+          renderer.draw_waterfalls (
+            *m_water,
+            model_mesh::body_frame (at, plot.front, quarters::up) *
+              fixture.pose);
     }
   }
 

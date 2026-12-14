@@ -51,7 +51,7 @@ def palette():
         'umber': '994534', 'sage': 'b8c196', 'honey': 'f0c58d',
         'bark': '594438', 'leaf': '72843b', 'lime': 'a6b941',
         'gold': 'eba332', 'russet': 'c16026', 'petal': 'ef5455',
-        'pool': '48898b', 'light': 'ffe7ac',
+        'light': 'ffe7ac',
         'peach': 'efb08c', 'stucco': 'cbbb9c', 'oxblood': '81392b',
         'sand': 'e4cc9c', 'canopy': '4b7a37', 'crown': '8aa748',
         'ember': 'a9441f', 'flame': 'dd8a2a', 'cane': 'c79a5c',
@@ -66,7 +66,6 @@ def palette():
         'sky': dict(roughness=.15, coat=.6),
         'amber': dict(emit=True, emission=1.6),
         'light': dict(emit=True, emission=1.2),
-        'pool': dict(roughness=.08, coat=.85),
     }
     return {key: material(key, tuple(v / 255 for v in bytes.fromhex(rgb)),
                           **finish.get(key, {})) for key, rgb in paints.items()}
@@ -729,20 +728,31 @@ class Block:
             self.box('oak', 0, .72+.14*i, -.17, 1.88, .11, .07)
 
     def fountain(self):
-        self.roof('stone', [(-1, 1.74, 1.74), (.53, 1.74, 1.74)], 16)
-        self.roof('granite', [(.49, 1.84, 1.84), (.67, 1.84, 1.84)], 16)
-        self.roof('pool', [(.66, 1.63, 1.63), (.68, 1.63, 1.63)], 16)
-        self.roof('copper', [(.62, .53, .53), (.9, .31, .31),
+        self.roof('stone', [(-1, 1.74, 1.74), (.29, 1.74, 1.74)], 16)
+        rim = Cage()
+        prev = None
+        for h, r in [(.27, 1.74), (.49, 1.74), (.52, 1.84), (.64, 1.84),
+                     (.67, 1.81), (.67, 1.62), (.64, 1.59), (.27, 1.59)]:
+            ring = rim.ring(UP*h, UP, RIGHT, r, r, 16, math.pi/16)
+            if prev:
+                for i in range(16):
+                    rim.faces.append([prev[i-1], prev[i], ring[i], ring[i-1]])
+            prev = ring
+        self.parts['granite'].append(rim)
+        self.roof('copper', [(.28, .53, .53), (.9, .31, .31),
                              (1.44, .18, .18), (1.76, .97, .97),
                              (1.9, 1, 1), (1.92, .17, .17),
                              (2.57, .1, .1), (2.78, .55, .55)], 16)
         self.parts['gilt'].append(blob(UP*3.07, (.31,)*3))
         for i in range(8):
             a = math.pi*i/4
-            r = V((math.cos(a), 0, math.sin(a)))
-            self.parts['pool'].append(loft([
-                (UP*1.87+r*.91, .05, .05), (UP*1.74+r*1.14, .04, .04),
-                (UP*.61+r*1.32, .025, .025)], UP.cross(r), sides=4))
+            out = V((math.cos(a), 0, math.sin(a)))
+            self.parts['copper'].append(loft([
+                (UP*1.84 + out*.76, .11, .11),
+                (UP*1.91 + out*.9, .072, .072),
+                (UP*1.91 + out*.98, .065, .065)], UP, sides=10))
+            self.parts['gilt'].append(tube(
+                [UP*1.91 + out*.97, UP*1.89 + out*1.005], .078, UP, 10))
 
     def finish(self):
         # A key ending in ~ is shaded smooth: domes, crowns and figures.

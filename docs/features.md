@@ -251,7 +251,9 @@ build, test, and change the code; read this when working on a feature.
   bench faces its vista. At a campsite the sleeping platform, fireside
   seat, and cooking grate stand on separate footings around a lightable
   hearth. Garden beds and their flagstones settle individually on the meadow.
-  Village fountains have curved spouts and travelling ripples.
+  Village and city fountains use the waterfall pass for their jets and
+  translucent pools. Look down over the stone rim to see the ripples
+  spreading from each splash and the sky reflected in the water.
   Each trailhead kiosk carries a north-up survey of its surroundings with
   10 m contours, water, roads, trails, and a red dot at the kiosk.
   For a close-up, the startup log gives each kind's first position and

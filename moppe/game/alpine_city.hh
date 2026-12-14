@@ -23,6 +23,8 @@ namespace moppe::game {
                const terrain::SiteEarthworks& graded);
     void rebuild (render::Renderer& renderer);
     void draw (render::Renderer& renderer, const position_t& camera) const;
+    void draw_water (render::Renderer& renderer,
+                     const position_t& camera) const;
 
     const std::vector<mov::Trunk>& colliders () const noexcept {
       return m_colliders;
@@ -80,6 +82,7 @@ namespace moppe::game {
     terrain::SiteEarthworks m_earthworks;
     std::vector<Facade> m_designs;
     std::array<render::MeshPtr, items> m_items;
+    render::MeshPtr m_water;
   };
 }
 

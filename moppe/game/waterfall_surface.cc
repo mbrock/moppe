@@ -8,6 +8,7 @@
 #include <cmath>
 #include <functional>
 #include <iostream>
+#include <numbers>
 #include <ranges>
 #include <vector>
 
@@ -60,6 +61,83 @@ namespace moppe::game {
       draw.uv (vertex.u.numerical_value_in (one), meters_value (vertex.v));
       draw.vertex (position_value (vertex.position));
     }
+  }
+
+  render::MeshPtr fountain_water (render::Renderer& renderer, Fountain kind) {
+    // The lip and bib positions match tools/figure/{city,wayside}.py.
+    const bool city = kind == Fountain::City;
+    const int count = city ? 8 : 4;
+    const meters_t level = (city ? .58f : .526f) * u::m;
+    const meters_t rim = (city ? 1.63f : 1.36f) * u::m;
+    const meters_t lip = (city ? .94f : .54f) * u::m;
+    const meters_t height = (city ? 1.91f : 1.073f) * u::m;
+    const meters_t run = (city ? .39f : .31f) * u::m;
+    const meters_t initial = (city ? .04f : .22f) * u::m;
+    constexpr radians_t tau = 2 * std::numbers::pi_v<float> * u::rad;
+    const direction_t up = unit_direction (Vec3 (0, 1, 0));
+    render::DrawList draw;
+    render::DrawState state;
+    state.blend = true;
+    state.depth_write = false;
+    state.cull = false;
+    draw.state (state);
+    draw.lit (false);
+    draw.fogged (true);
+    draw.begin (render::Prim::Triangles);
+    // Each sector measures UV in metres from its nearest splash. Emit
+    // the entire pool first so that the jets blend over the surface.
+    draw.color (0, 0, 0, 1);
+    draw.normal (direction_value (up));
+    const auto radial = [] (radians_t a) {
+      return unit_direction (Vec3 (libm::cos (a), 0, libm::sin (a)));
+    };
+    for (int i = 0; i < count; ++i) {
+      const displacement_t hit = along (radial (tau * i / count), lip + run);
+      const auto pool = [&] (displacement_t p) {
+        const auto uv = displacement_value (p - hit);
+        draw.uv (uv[0], uv[2]);
+        draw.vertex (p + along (up, level));
+      };
+      for (int j = 0; j < 32 / count; ++j) {
+        const int k = (32 / count) * i + j - 16 / count;
+        pool (displacement (Vec3 (0, 0, 0)));
+        pool (along (radial (tau * (k + 1) / 32), rim));
+        pool (along (radial (tau * k / 32), rim));
+      }
+    }
+    draw.end ();
+    draw.begin (render::Prim::Quads);
+    for (int i = 0; i < count; ++i) {
+      const direction_t out = radial (tau * i / count);
+      const direction_t side = radial (tau * i / count + tau / 4);
+      const auto stream = [&] (int step, int spoke) {
+        const auto t = step / 12.f;
+        const meters_t gravity = height - level - initial;
+        const meters_t drop = t * (initial + t * gravity);
+        const direction_t perpendicular = direction_of (
+          along (out, initial + 2 * t * gravity) + along (up, run));
+        const radians_t angle = tau * spoke / 8;
+        const direction_t n =
+          unit_direction (direction_value (side) * libm::cos (angle) +
+                          direction_value (perpendicular) * libm::sin (angle));
+        const meters_t radius =
+          (city ? .056f : .029f) * u::m / std::sqrt (1 + 3 * t);
+        draw.color (1, 0, 0, .74f);
+        draw.normal (direction_value (n));
+        draw.uv ((i + spoke / 8.f) * .13f, meters_value (drop));
+        draw.vertex (along (out, lip + run * t) + along (up, height - drop) +
+                     along (n, radius));
+      };
+      for (int j = 0; j < 12; ++j)
+        for (int k = 0; k < 8; ++k) {
+          stream (j, k);
+          stream (j + 1, k);
+          stream (j + 1, k + 1);
+          stream (j, k + 1);
+        }
+    }
+    draw.end ();
+    return renderer.create_mesh (draw);
   }
 
   render::DrawList
