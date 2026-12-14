@@ -319,14 +319,18 @@ namespace moppe::terrain {
     const int new_oz =
       m_tiles_z <= window_tiles ? 0 : wrap_tile (cam_tz - 3, m_tiles_z);
 
-    bool window_changed = false;
+    bool focus_changed;
     {
       std::unique_lock<std::shared_mutex> slock (m_slots_mutex);
+      // The focus can move without shifting the window when a whole
+      // dimension fits. Prioritise the same tile for refinement and upload.
+      focus_changed = cam_tx != m_focus_tx || cam_tz != m_focus_tz;
+      m_focus_tx = cam_tx;
+      m_focus_tz = cam_tz;
       if (!m_has_origin || new_ox != m_origin_tx || new_oz != m_origin_tz) {
         m_origin_tx = new_ox;
         m_origin_tz = new_oz;
         m_has_origin = true;
-        window_changed = true;
         bool evicted = false;
         for (Slot& s : m_slots) {
           if (s.valid && !in_window_locked (s.tx, s.tz)) {
@@ -343,7 +347,7 @@ namespace moppe::terrain {
       }
     }
 
-    if (window_changed) {
+    if (focus_changed) {
       std::lock_guard<std::mutex> qlock (m_queue_mutex);
       rebuild_queue_locked (cam_tx, cam_tz);
       m_queue_cv.notify_all ();
@@ -568,16 +572,14 @@ namespace moppe::terrain {
     if (!m_active)
       return false;
     std::unique_lock<std::shared_mutex> slock (m_slots_mutex);
-    const int center_tx = wrap_tile (m_origin_tx + m_window_x / 2, m_tiles_x);
-    const int center_tz = wrap_tile (m_origin_tz + m_window_z / 2, m_tiles_z);
     int best_idx = -1;
     int best_dist2 = std::numeric_limits<int>::max ();
     for (int idx = 0; idx < slot_count; ++idx) {
       const Slot& s = m_slots[static_cast<std::size_t> (idx)];
       if (!s.valid || !s.gpu_pending)
         continue;
-      const int dx = toroidal_delta (s.tx, center_tx, m_tiles_x);
-      const int dz = toroidal_delta (s.tz, center_tz, m_tiles_z);
+      const int dx = toroidal_delta (s.tx, m_focus_tx, m_tiles_x);
+      const int dz = toroidal_delta (s.tz, m_focus_tz, m_tiles_z);
       const int dist2 = dx * dx + dz * dz;
       if (dist2 < best_dist2) {
         best_dist2 = dist2;

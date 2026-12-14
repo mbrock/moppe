@@ -102,9 +102,12 @@
          (span (* wside tile))
          (origin (* (swizzle fine-win :xy) tile))
          (rel (wrap (- grid origin) extent))
-         (dx (min (swizzle rel :x) (- span (swizzle rel :x))))
-         (dz (min (swizzle rel :y) (- span (swizzle rel :y))))
          (margin (max 4.0 (* 0.42 tile)))
+         ;; A fully resident axis wraps onto itself without a coarse edge.
+         (dx (if (>= span (swizzle extent :x)) margin
+                 (min (swizzle rel :x) (- span (swizzle rel :x)))))
+         (dz (if (>= span (swizzle extent :y)) margin
+                 (min (swizzle rel :y) (- span (swizzle rel :y)))))
          (win-w (smoothstep 0.0 margin (min dx dz)))
          (gwrap (wrap grid extent))
          (tx (floor (/ (swizzle gwrap :x) tile)))
@@ -3802,4 +3805,3 @@
 (define-shader-program fine-tile-blit
   :vertex fine-tile-blit-vertex
   :fragment fine-tile-blit-fragment)
-

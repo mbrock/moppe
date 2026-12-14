@@ -196,6 +196,8 @@ namespace moppe::terrain {
     mutable std::shared_mutex m_slots_mutex;
     int m_origin_tx = 0;
     int m_origin_tz = 0;
+    int m_focus_tx = -1;
+    int m_focus_tz = -1;
     bool m_has_origin = false;
     std::array<Slot, slot_count> m_slots {};
     std::shared_ptr<const SiteEarthworks> m_earthworks;

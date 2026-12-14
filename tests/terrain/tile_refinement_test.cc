@@ -486,6 +486,12 @@ MOPPE_TEST (refined_grading_stays_under_its_site_across_the_world_seam) {
   // Half a coarse cell southwest, outside even the batter.
   const auto outside = plan_position (-12.f * u::m, 1016.f * u::m);
   MOPPE_CHECK (cache.sample_height (outside) == field);
+
+  // Even when the whole world fits the window, upload the view first.
+  FineTerrainCache::ReadyTile first;
+  MOPPE_CHECK (cache.pop_ready_gpu_tile (first));
+  MOPPE_CHECK (first.tx == 0 && first.tz == 1);
+  MOPPE_CHECK (first.heights[256 + 1] == slab);
 }
 
 MOPPE_TEST (fine_terrain_cache_streams_and_reloads) {
@@ -545,6 +551,8 @@ MOPPE_TEST (fine_terrain_cache_streams_and_reloads) {
   int uploaded = 0;
   std::vector<SurfaceElevation> tile00_first;
   while (cache.pop_ready_gpu_tile (ready)) {
+    if (uploaded == 0)
+      MOPPE_CHECK (ready.tx == 0 && ready.tz == 0);
     ++uploaded;
     if (ready.tx == 0 && ready.tz == 0)
       tile00_first = ready.heights;
