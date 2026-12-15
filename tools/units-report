@@ -71,9 +71,6 @@ GENERATED = (
 BOUNDARIES = (
     # GPU hardware layer, its devices and demo.
     ("NHAL GPU layer", ("moppe/nhal/*",)),
-    # NHAL-backed core and world renderer whose uniform structs mirror
-    # the shaders' layouts lane for lane.
-    ("NHAL renderer", ("moppe/renderer/*",)),
     # Column-major float matrices handed straight to the GPU, and the
     # renderer API's plain vertex and colour types and RGBA8 mip filtering.
     ("Matrices & render types",
@@ -116,6 +113,9 @@ AREAS = (
     ("Checkpoints & caches", (
         "moppe/game/game_state*", "moppe/game/world_cache*",
         "moppe/game/*checkpoint*", "moppe/game/*_state.hh")),
+    # Count the core and world passes separately from the game-facing API.
+    # Only the generated shader layouts are a storage boundary.
+    ("NHAL renderer", ("moppe/renderer/*",)),
     ("Renderer & render glue", (
         "moppe/render/*", "moppe/game/*_render.*", "moppe/game/frame_view*",
         "moppe/game/surface_presentation*", "moppe/game/water_presentation*",

@@ -57,6 +57,14 @@
       "raw_vector": 10,
       "escapes": 561
     },
+    "NHAL renderer": {
+      "share": 55.4,
+      "files": 29,
+      "typed": 362,
+      "raw_float": 257,
+      "raw_vector": 34,
+      "escapes": 210
+    },
     "Other game code": {
       "share": null,
       "files": 2,
@@ -116,10 +124,10 @@
     "Tests": {
       "share": 58.0,
       "files": 101,
-      "typed": 1525,
+      "typed": 1529,
       "raw_float": 878,
       "raw_vector": 227,
-      "escapes": 2032
+      "escapes": 2028
     },
     "Vehicles & on-foot body": {
       "share": 89.9,
