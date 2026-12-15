@@ -495,10 +495,11 @@ namespace moppe::game::figure {
                  bool headless,
                  bool pack,
                  bool skates,
+                 bool helmet,
                  bool all = false) {
       namespace model = hiker_model;
       const auto head_piece = [&] (const model_mesh::Mesh& part, bool show) {
-        return !headless && (show || all) ? &part : nullptr;
+        return !headless && !helmet && (show || all) ? &part : nullptr;
       };
       const bool scarf =
         !headless && (look.neckerchief != Neckerchief::None || all);
@@ -652,7 +653,7 @@ namespace moppe::game::figure {
     normals.resize (points.size ());
     deform (k,
             Physique::Trail,
-            pieces ({}, false, true, false, true),
+            pieces ({}, false, true, false, false, true),
             {},
             [&] (std::size_t i, const Vec3& p, const Vec3& n) {
               points[i] = position_value (k.pelvis) + p;
@@ -880,8 +881,8 @@ namespace moppe::game::figure {
     static thread_local std::vector<render::Vertex> packed;
     packed.resize (mesh.vertices.size ());
     const auto& ids = k.skates ? mesh.skate_paints : mesh.paint_ids;
-    const auto visible =
-      pieces (style, active_headless, k.wearing_pack, k.skates);
+    const auto visible = pieces (
+      style, active_headless, k.wearing_pack, k.skates, k.full_face_helmet);
     dl.push ();
     dl.translate (k.pelvis);
     deform (k,

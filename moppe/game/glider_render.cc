@@ -4,6 +4,7 @@
 #include <moppe/game/figure.hh>
 #include <moppe/game/glider_model.hh>
 #include <moppe/game/model_mesh.hh>
+#include <moppe/game/vehicle_render.hh>
 #include <moppe/gfx/mat4.hh>
 
 #include <cmath>
@@ -108,14 +109,42 @@ namespace moppe::game {
   void render_glider (render::Renderer& r,
                       render::DrawList& dl,
                       const GliderPose& glider,
+                      const VehiclePose* bike,
                       seconds_t time,
                       uint64_t motion_base,
                       Outfit outfit) {
     const GliderMeshes& meshes = glider_meshes (r);
     const Mat4 frame = glider_frame (glider);
     r.draw_mesh (*meshes.glider, frame, motion_base + 1);
-    if (glider.bike_attached)
-      r.draw_mesh (*meshes.tether, frame, motion_base + 2);
+    if (glider.bike_attached && bike) {
+      // One bridle on each side, outboard of the pilot's hands. Stretch
+      // the unit line only along its own axis, keeping the rope round.
+      const position_t eyes[] = {
+        position (frame.transform_point (glider_model::eye_left)),
+        position (frame.transform_point (glider_model::eye_right))
+      };
+      const auto ends = bike_lift_points (*bike);
+      for (std::size_t i = 0; i < ends.size (); ++i) {
+        const auto start = eyes[i % 2];
+        const displacement_t line = ends[i] - start;
+        if (line.magnitude () < .001f * u::m)
+          continue;
+        const direction_t axis = direction_of (line);
+        const direction_t ref = unit_direction (
+          std::abs (direction_value (axis)[2]) < .9f ? Vec3 (0, 0, 1)
+                                                     : Vec3 (1, 0, 0));
+        const direction_t side = unit_direction (
+          normalized (cross (direction_value (axis), direction_value (ref))));
+        const direction_t across = unit_direction (
+          cross (direction_value (side), direction_value (axis)));
+        r.draw_mesh (*meshes.tether,
+                     Mat4::basis (direction_value (side),
+                                  displacement_value (line),
+                                  direction_value (across),
+                                  position_value (start)),
+                     motion_base + 2 + i);
+      }
+    }
     figure::draw (dl, pose_pilot (frame, time), outfit);
   }
 }

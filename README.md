@@ -29,13 +29,13 @@ Deck, or Windows from
 
 <p align="center">
   <img src="screenshots/trailhead.png" width="49%"
-       alt="The hiker beside the parked Trail 90 at the trailhead, the red tractor and its trailer under the autumn trees and the mountains beyond">
+       alt="The hiker beside the parked MX 17 at the trailhead, the red tractor and its trailer under the autumn trees and the mountains beyond">
   <img src="screenshots/relief-map.png" width="49%"
        alt="The unfolded 10x10 km topographic relief map with 10 m contours, lakes, rivers, roads, and markers">
 </p>
 
-You start on an autumn morning at 60°N, standing beside a parked **1972 Honda
-CT90 Trail 90**. Pressing `M` unfolds a paper relief map of the ten-kilometre
+You start on an autumn morning at 60°N, standing beside the orange
+**MX 17** motocross bike. Pressing `M` unfolds a paper relief map of the ten-kilometre
 world: shaded hills, ten-metre brown contours, rivers and lakes, and a small
 network of cart roads and footpaths linking named Swedish places. At the road
 junctions stand yellow and brown *vägvisare* fingerposts pointing the way to
@@ -51,14 +51,14 @@ on the fells.
 
 Scattered around the map are machines you can walk up to and take (`F`).
 Several are modelled after real ones belonging to our friend Krisjanis, who
-is also the rigged hiker you play as: his candy-orange Trail 90 (with jump
-jets added under the frame), his welded red-and-steel Long John cargo bike
-parked outside a farmhouse, and his 3.93 m birch-plywood skiff with a Honda
-GX200 long-tail engine moored down at the jetty.
+is also the rigged hiker you play as. His welded red-and-steel Long John
+cargo bike is parked outside a farmhouse and his 3.93 m birch-plywood skiff
+with a Honda GX200 long-tail engine is moored down at the jetty. The MX 17
+keeps the original Trail 90’s wheelbase and the jump jets under the frame.
 
 <p align="center">
   <img src="screenshots/hang-glider.png" width="49%"
-       alt="Gliding low through a sunlit autumn wood, the Trail 90 tethered beneath the wing">
+       alt="Gliding low through a sunlit autumn wood, the motorbike tethered beneath the wing">
   <img src="screenshots/skiff.png" width="49%"
        alt="Running the birch-plywood skiff with its long-tail engine along a wooded shore">
 </p>
@@ -69,7 +69,7 @@ GX200 long-tail engine moored down at the jetty.
        alt="A Falu-red farmhouse and barn on a hillside farm below the mountains">
 </p>
 
-If you boost the Trail 90 into the air off a hill, you can deploy a hang
+If you boost the MX 17 into the air off a hill, you can deploy a hang
 glider (`E`) with the motorcycle still tethered beneath the wing, diving for
 speed and flaring with `Space` to land back on two wheels. There is also a
 mountain bike up at the lookout, a vintage red tractor towing a
@@ -100,7 +100,7 @@ country bus in post-coach yellow that stops at the trailhead.
 
 <p align="center">
   <img src="screenshots/vehicles/bike.png" width="32%"
-       alt="The candy-orange 1972 Honda CT90 Trail 90">
+       alt="The MX 17 in racing orange with knobby tyres and an inverted fork">
   <img src="screenshots/vehicles/long_john.png" width="32%"
        alt="The welded red-and-steel Long John cargo bike">
   <img src="screenshots/vehicles/mountain_bike.png" width="32%"
@@ -301,7 +301,7 @@ your hiker or vehicle in **Avatar & Ride**.
   eggs; cast or strike a fishing line; fry and eat supper by a fire; lie down
   in a hammock.
 - **Camp & navigate:** `R` hangs a hammock between two trees (or leans back for
-  a wheelie on the Trail 90); `T` lights a campfire or sanctuary beacon; `Q`
+  a wheelie on the MX 17); `T` lights a campfire or sanctuary beacon; `Q`
   scans nearby vehicles, mushrooms and hammock trees; `M` unfolds the map; `G`, when
   lost or stuck, flies you (and whatever you drive) to the road by the
   nearest bus stop; `P` saves a screenshot and `V` records a video clip.

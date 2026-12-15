@@ -8,12 +8,14 @@
 
 namespace moppe::game::glider_model {
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh glider { "glider", 0u,    4682u,
-                                             0u,       9260u, false };
-  inline constexpr model_mesh::Mesh tether { "glider", 4682u, 16u,
-                                             9260u,    24u,   false };
+  inline constexpr model_mesh::Mesh glider { "glider", 0u,     6944u,
+                                             0u,       13532u, false };
+  inline constexpr model_mesh::Mesh tether { "glider", 6944u, 12u,
+                                             13532u,   20u,   false };
 
   // Points in model space.
+  inline const Vec3 eye_left (-0.717f, -1.433f, 0.42f);
+  inline const Vec3 eye_right (0.717f, -1.433f, 0.42f);
   inline const Vec3 grip_left (-0.36f, -1.38f, 0.42f);
   inline const Vec3 grip_right (0.36f, -1.38f, 0.42f);
   inline const Vec3 harness (0.0f, -1.12f, -0.42f);

@@ -40,7 +40,7 @@
 
 namespace moppe::game::model_mesh {
   inline constexpr Mesh actor_models[] {
-    bike_model::wheel,         mountain_bike_model::wheel,
+    bike_model::front_wheel,   mountain_bike_model::wheel,
     long_john_model::frame,    jeep_model::body,
     helicopter_model::body,    tractor_model::body,
     trailer_model::body,       caddy_model::body,

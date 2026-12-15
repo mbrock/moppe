@@ -73,6 +73,7 @@ namespace moppe::game {
     std::optional<CanteenFrame> canteen;
     bool wearing_pack = true;
     bool skates = false;
+    bool full_face_helmet = false;
   };
 
   // The distance from the boot sole to the rocker in the hiker mesh.

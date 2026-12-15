@@ -206,7 +206,7 @@ namespace moppe::game {
           return { "Unload jeep  (F: drive)", "Jeep in pickup bed" };
         return { "Unload jeep", "Jeep in pickup bed" };
       case Verb::drop_bike:
-        return same ("Release the Trail 90");
+        return same ("Release the motocross bike");
       case Verb::deploy_glider:
         return { "Deploy glider", "Glider ready" };
       case Verb::let_load_go:

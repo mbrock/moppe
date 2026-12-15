@@ -1,5 +1,6 @@
 #include <moppe/game/machine.hh>
 
+#include <moppe/game/bike_model.hh>
 #include <moppe/game/helicopter_model.hh>
 #include <moppe/mov/boat.hh>
 #include <moppe/mov/car.hh>
@@ -15,7 +16,7 @@ namespace moppe::game {
         return displacement (Vec3 (x, y, z));
       }
 
-      // The bumpers: the Trail 90's wheels and rider, the jeep's tub, the
+      // The bumpers: the motorbike's wheels and rider, the jeep's tub, the
       // tractor's big rear wheels and its bonnet, the Caddy's long body,
       // the helicopter's cabin and tail boom, and the mountainbike's
       // wheels and rider.
@@ -134,7 +135,7 @@ namespace moppe::game {
         .wheelies = true,
         .reach = 5.0f * u::m,
         .step_out = local (1.8f, 0.0f, 0.0f),
-        // The Trail 90 is life size, its reference point
+        // The motocross bike is life size, its reference point
         // between the axles at their height; the seated
         // rider's eyes are some 1.4 m over it.
         .view = { .eye = local (0.0f, 1.4f, 0.05f),
@@ -147,15 +148,15 @@ namespace moppe::game {
         .mark_height = 1.6f * u::m,
         .bumpers = bike_bumpers,
         .centre = local (0.0f, 0.42f, 0.0f),
-        // The front fender's stays, or the rack's rear rail.
-        .front_tie = local (0.0f, 0.2f, 0.85f),
-        .back_tie = local (0.0f, 0.36f, -1.0f),
+        // Front axle and the grab strap across the rear subframe.
+        .front_tie = displacement (bike_model::front_axle),
+        .back_tie = local (0.0f, 0.55f, -0.69f),
         .ring = local (0.0f, 2.1f, 0.0f),
-        // The fork's top clamp and the rack's rear corners.
-        .legs = { local (0.0f, 0.53f, 0.35f),
-                  local (0.0f, 0.53f, 0.35f),
-                  local (0.13f, 0.36f, -0.97f),
-                  local (-0.13f, 0.36f, -0.97f) },
+        // The fork's top clamp and both ends of the grab strap.
+        .legs = { displacement (bike_model::clamp_right),
+                  displacement (bike_model::clamp_left),
+                  displacement (bike_model::grab_right),
+                  displacement (bike_model::grab_left) },
         .capture_camera = { .aim_height = 0.4f * u::m,
                             .distance = 4.5f * u::m },
       };

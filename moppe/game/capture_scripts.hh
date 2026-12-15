@@ -96,7 +96,8 @@ namespace moppe::game {
     // MOPPE_RIDE_CAMERA=side|front: a camera locked beside or ahead of
     // the ridden bike or mountainbike, the glider, the driven jeep or
     // boat, or whatever hangs under the helicopter, to judge the rider
-    // and the machine.
+    // and the machine. Detail and orbit film the vehicle itself.
+    // MOPPE_RIDE_CAMERA_ANGLE sets their starting angle from behind.
     void
     ride (GameSession& session, const WorldGround& ground, seconds_t interval);
 
@@ -120,7 +121,7 @@ namespace moppe::game {
     std::optional<std::size_t> watched;
     direction_t watch_side = unit_direction (Vec3 (1, 0, 0));
     std::optional<position_t> watch_target;
-    // The boat's film camera: how long it has run, the subject and its
+    // Elapsed orbit time. For the boat, also the subject and its
     // heading as eased, the fly-by's stand, and its lens.
     seconds_t film_time = 0.0f * u::s;
     position_t film_at;

@@ -1,6 +1,7 @@
 #include <tests/test.hh>
 
 #include <moppe/game/affordances.hh>
+#include <moppe/game/bike_model.hh>
 #include <moppe/game/customization.hh>
 #include <moppe/game/customizer.hh>
 #include <moppe/game/figure.hh>
@@ -281,6 +282,54 @@ MOPPE_TEST (customization_vehicle_per_machine_and_paint_remap) {
   }
   MOPPE_CHECK (tyre_dark_kept > 50u);
   MOPPE_CHECK (rim_gold_painted > 20u);
+}
+
+MOPPE_TEST (motocross_repaint_keeps_the_race_plates_and_running_gear) {
+  model_mesh::PaintStyle paint;
+  paint.body_colour = DisplayColor (0.03f, 0.96f, 0.25f);
+  for (const auto& mesh : { bike_model::chassis,
+                            bike_model::steering,
+                            bike_model::fork_sliders,
+                            bike_model::helmet }) {
+    const auto stock = model_mesh::prepare (mesh);
+    const auto green = model_mesh::prepare (mesh, &paint);
+    MOPPE_CHECK (green.vertices.size () == stock.vertices.size ());
+    bool changed = false;
+    bool plate = false;
+    for (std::size_t i = 0; i < stock.vertices.size (); ++i) {
+      const auto a = vertex_color (stock.vertices[i]);
+      const auto b = vertex_color (green.vertices[i]);
+      if (near_color (a, b)) {
+        plate |= a.red > .88f && a.green > .88f && a.blue > .80f;
+        continue;
+      }
+      // Only the two orange plastics, including their shaded returns.
+      MOPPE_CHECK (a.red > .70f && a.green < .40f && a.blue < .10f);
+      MOPPE_CHECK (b.green > b.red && b.green > b.blue);
+      changed = true;
+    }
+    MOPPE_CHECK (changed && plate);
+  }
+  paint.target = model_mesh::PaintTarget::Wheel;
+  paint.rims = RimStyle::RallyGold;
+  for (const auto& mesh : { bike_model::front_wheel, bike_model::rear_wheel }) {
+    const auto stock = model_mesh::prepare (mesh);
+    const auto gold = model_mesh::prepare (mesh, &paint);
+    MOPPE_CHECK (stock.vertices.size () == gold.vertices.size ());
+    bool rim = false;
+    bool spokes = false;
+    for (std::size_t i = 0; i < stock.vertices.size (); ++i) {
+      const auto a = vertex_color (stock.vertices[i]);
+      const auto b = vertex_color (gold.vertices[i]);
+      if (a.red > .65f || a.red < .18f) {
+        MOPPE_CHECK (near_color (a, b));
+        spokes |= a.red > .65f;
+      } else {
+        rim |= !near_color (a, b);
+      }
+    }
+    MOPPE_CHECK (rim && spokes);
+  }
 }
 
 MOPPE_TEST (customization_randomize_produces_valid_indices) {

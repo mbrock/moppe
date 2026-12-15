@@ -6,6 +6,8 @@
 #include <moppe/render/draw.hh>
 #include <moppe/render/renderer.hh>
 
+#include <array>
+
 namespace moppe {
   namespace game {
     // A pedal, measured from the bike origin. Both the pedal cage and
@@ -15,6 +17,10 @@ namespace moppe {
                                  meters_t outboard,
                                  radians_t crank,
                                  int side);
+
+    // The two fork clamps followed by the two grab strap mounts, left
+    // then right. The glider can turn independently of the bike it carries.
+    std::array<position_t, 4> bike_lift_points (const VehiclePose& bike);
 
     // The drawing half of the old Vehicle::render, split out so the
     // simulation stays renderer-free.  Reads one immutable vehicle pose;
@@ -26,7 +32,8 @@ namespace moppe {
                          const VehiclePose& vehicle,
                          bool ridden,
                          uint64_t motion_base,
-                         Outfit outfit = Outfit::blue_jacket);
+                         Outfit outfit,
+                         bool from_the_seat);
 
     // The exhaust lick, a baked cone under a breathing scale, and the
     // jump-jet plumes, soft sprites facing the camera.  Additive glow must

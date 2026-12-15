@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <string_view>
 
 namespace moppe::game {
@@ -38,6 +39,20 @@ namespace moppe::game {
     direction_t camera_level (Vec3 facing) {
       facing[1] = 0.0f;
       return unit_direction (normalized (facing));
+    }
+
+    radians_t ride_angle () {
+      const char* value = moppe::environment ("MOPPE_RIDE_CAMERA_ANGLE");
+      return (value ? std::strtof (value, nullptr) * PI / 180.0f : 0.0f) *
+             u::rad;
+    }
+
+    // Positive angles go from behind around the same way as the boat.
+    direction_t ride_offset (direction_t heading, radians_t angle) {
+      return unit_direction (-direction_value (heading) *
+                               std::cos (radians_value (angle)) -
+                             direction_value (camera_right (heading)) *
+                               std::sin (radians_value (angle)));
     }
 
     void camera_place (ChaseCamera& camera,
@@ -250,7 +265,9 @@ namespace moppe::game {
       return std::string_view (name ? name : "");
     }();
     film_fov.reset ();
-    if (session.logic ().m_doing == Doing::driving (Machine::boat) &&
+    const bool portrait = view == "detail" || view == "orbit";
+    if (view != "detail" &&
+        session.logic ().m_doing == Doing::driving (Machine::boat) &&
         film_boat (session, ground, view, interval))
       return;
     // Flying, it is the machine on the line it stands beside.
@@ -259,9 +276,9 @@ namespace moppe::game {
       session.logic ().m_sling.hooked;
     if (view.empty () || session.logic ().m_doing == Doing::on_foot () ||
         (session.logic ().m_doing == Doing::driving (Machine::helicopter) &&
-         !slung))
+         !slung && !portrait))
       return;
-    if (slung) {
+    if (slung && !portrait) {
       const MachineBody load =
         session.machine_body (session.logic ().m_sling.load);
       const direction_t heading =
@@ -318,6 +335,22 @@ namespace moppe::game {
       base + camera_shift (
                displacement (Vec3 (0, meters_value (framing.aim_height), 0)));
     const meters_t away = framing.distance;
+    if (portrait) {
+      // A low tracking lens to check fit, paint and wheel travel in play.
+      // Keep the subject at the same scale throughout a revolution.
+      static const radians_t start = ride_angle ();
+      if (view == "orbit")
+        film_time += interval;
+      const radians_t angle = start + 0.42f * u::rad / u::s * film_time;
+      const meters_t lift = std::max (framing.eye_lift, away * 0.15f);
+      const position_t eye =
+        at + camera_shift (along (ride_offset (heading, angle), away) +
+                           displacement (Vec3 (0, meters_value (lift), 0)));
+      camera_place (session.camera (), eye, at);
+      session.camera ().keep_above (ground.surface ());
+      film_fov = (two_wheeler ? 34.0f : 38.0f) * u::deg;
+      return;
+    }
     if (sled && view == "drone") {
       camera_place (session.camera (),
                     at + camera_shift (along (right, 4.5f * u::m) -
@@ -345,11 +378,7 @@ namespace moppe::game {
                                   std::string_view view,
                                   seconds_t interval) {
     const seconds_t dt = interval;
-    static const radians_t angle = [] {
-      const char* value = moppe::environment ("MOPPE_RIDE_CAMERA_ANGLE");
-      return (value ? std::strtof (value, nullptr) * PI / 180.0f : 0.0f) *
-             u::rad;
-    }();
+    const radians_t angle = ride_angle ();
     const mov::Boat& boat = session.boat ();
     const position_t at =
       position (position_value (boat.position ()) + Vec3 (0, 0.6f, 0));
@@ -371,11 +400,7 @@ namespace moppe::game {
     film_time += dt;
     const direction_t h = film_heading;
     const direction_t r = camera_right (h);
-    const auto around = [&] (radians_t a) {
-      return unit_direction (
-        -direction_value (h) * std::cos (radians_value (a)) -
-        direction_value (r) * std::sin (radians_value (a)));
-    };
+    const auto around = [&] (radians_t a) { return ride_offset (h, a); };
     const direction_t up = unit_direction (Vec3 (0, 1, 0));
     const auto off = [] (const direction_t& way, float metres) {
       return camera_shift (along (way, metres * u::m));

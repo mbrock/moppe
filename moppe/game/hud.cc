@@ -445,11 +445,18 @@ namespace moppe {
         case Machine::bike:
           wheel (-7, -4, 4, 1.5f);
           wheel (7, -4, 4, 1.5f);
-          stroke ({ -7, -4 }, { -2, 0 }, 1.8f);
-          stroke ({ 7, -4 }, { 3, 5 }, 1.8f);
-          stroke ({ 3, 5 }, { 6, 5 }, 1.7f);
-          polygon ({ { -6, 0 }, { 1, -1 }, { 4, 2 }, { 1, 4 }, { -3, 3 } });
-          stroke ({ -8, 4 }, { -2, 4 }, 2.2f);
+          stroke ({ -7, -4 }, { -1, -2 }, 1.7f);
+          stroke ({ 7, -4 }, { 3, 6 }, 1.8f);
+          stroke ({ 1, 6 }, { 4, 6 }, 1.6f);
+          // High beak, dipped seat and kicked-up racing tail.
+          polygon ({ { 3, 3 }, { 8, 4 }, { 11, 3 }, { 4, 2 } });
+          polygon ({ { -10, 5 },
+                     { -3, 3 },
+                     { 1, 4 },
+                     { 4, 3 },
+                     { 2, -2 },
+                     { -2, -3 },
+                     { -4, 1 } });
           break;
         case Machine::mountain_bike:
           wheel (-7, -4, 4, 1.3f);

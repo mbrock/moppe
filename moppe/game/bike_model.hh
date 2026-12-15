@@ -7,41 +7,62 @@
 #include <moppe/game/model_mesh.hh>
 
 namespace moppe::game::bike_model {
+  inline constexpr unsigned body_slots[] { 14, 18 };
+  inline constexpr unsigned rim_slots[] { 12 };
+  inline constexpr model_mesh::PaintSlots repaint { body_slots, rim_slots };
   // Assemblies, each in its own frame.
-  inline constexpr model_mesh::Mesh chassis { "bike", 0u,    3648u,
-                                              0u,     6948u, false };
-  inline constexpr model_mesh::Mesh fork_sliders { "bike", 3648u, 634u,
-                                                   6948u,  1232u, false };
-  inline constexpr model_mesh::Mesh nozzle { "bike", 4282u, 145u,
-                                             8180u,  260u,  false };
-  inline constexpr model_mesh::Mesh shock_body { "bike", 4427u, 790u,
-                                                 8440u,  1556u, false };
-  inline constexpr model_mesh::Mesh shock_shaft { "bike", 5217u, 132u,
-                                                  9996u,  248u,  false };
-  inline constexpr model_mesh::Mesh steering { "bike", 5349u, 2146u,
-                                               10244u, 4184u, false };
-  inline constexpr model_mesh::Mesh swingarm { "bike", 7495u, 518u,
-                                               14428u, 1004u, false };
-  inline constexpr model_mesh::Mesh wheel { "bike", 8013u,  13426u,
-                                            15432u, 10308u, false };
+  inline constexpr model_mesh::Mesh chassis { "bike", 0u,    6492u,   0u,
+                                              10564u, false, &repaint };
+  inline constexpr model_mesh::Mesh fork_sliders { "bike",  6492u, 600u,
+                                                   10564u,  932u,  false,
+                                                   &repaint };
+  inline constexpr model_mesh::Mesh front_wheel { "bike",  7092u, 9944u,
+                                                  11496u,  8628u, false,
+                                                  &repaint };
+  inline constexpr model_mesh::Mesh helmet { "bike", 17036u, 1908u,   20124u,
+                                             3468u,  false,  &repaint };
+  inline constexpr model_mesh::Mesh nozzle { "bike", 18944u, 96u,     23592u,
+                                             184u,   false,  &repaint };
+  inline constexpr model_mesh::Mesh rear_wheel { "bike",  19040u, 11196u,
+                                                 23776u,  9560u,  false,
+                                                 &repaint };
+  inline constexpr model_mesh::Mesh shock_body { "bike",  30236u, 88u,
+                                                 33336u,  160u,   false,
+                                                 &repaint };
+  inline constexpr model_mesh::Mesh shock_shaft { "bike",  30324u, 84u,
+                                                  33496u,  152u,   false,
+                                                  &repaint };
+  inline constexpr model_mesh::Mesh spring { "bike", 30408u, 582u,    33648u,
+                                             1160u,  false,  &repaint };
+  inline constexpr model_mesh::Mesh steering { "bike", 30990u, 2310u,   34808u,
+                                               4136u,  false,  &repaint };
+  inline constexpr model_mesh::Mesh swingarm { "bike", 33300u, 2072u,   38944u,
+                                               1588u,  false,  &repaint };
 
   // Points in model space.
-  inline const Vec3 fork_top (0.0f, 0.5494f, 0.3353f);
+  inline const Vec3 clamp_left (-0.095f, 0.612f, 0.3034f);
+  inline const Vec3 clamp_right (0.095f, 0.612f, 0.3034f);
+  inline const Vec3 fork_top (0.0f, 0.6004f, 0.3092f);
   inline const Vec3 front_axle (0.0f, 0.0f, 0.61f);
-  inline const Vec3 grip_left (-0.31f, 0.735f, 0.125f);
-  inline const Vec3 grip_right (0.31f, 0.735f, 0.125f);
-  inline const Vec3 headlight (0.0f, 0.4868f, 0.5366f);
-  inline const Vec3 muffler_tip (0.155f, 0.14f, -0.9f);
-  inline const Vec3 nozzle_left (-0.16f, -0.04f, -0.18f);
-  inline const Vec3 nozzle_right (0.16f, -0.04f, -0.18f);
-  inline const Vec3 peg_left (-0.215f, -0.035f, 0.02f);
-  inline const Vec3 peg_right (0.215f, -0.035f, 0.02f);
+  inline const Vec3 grab_left (-0.099f, 0.574f, -0.69f);
+  inline const Vec3 grab_right (0.099f, 0.574f, -0.69f);
+  inline const Vec3 grip_left (-0.333f, 0.777f, 0.174f);
+  inline const Vec3 grip_right (0.333f, 0.777f, 0.174f);
+  inline const Vec3 headlight (0.0f, 0.568f, 0.492f);
+  inline const Vec3 muffler_inlet (0.153f, 0.415f, -0.485f);
+  inline const Vec3 muffler_tip (0.153f, 0.512f, -0.806f);
+  inline const Vec3 nozzle_left (-0.142f, -0.036f, -0.211f);
+  inline const Vec3 nozzle_right (0.142f, -0.036f, -0.211f);
+  inline const Vec3 peg_left (-0.18f, -0.012f, -0.102f);
+  inline const Vec3 peg_right (0.18f, -0.012f, -0.102f);
   inline const Vec3 rear_axle (0.0f, 0.0f, -0.61f);
-  inline const Vec3 saddle (0.0f, 0.49f, -0.24f);
-  inline const Vec3 shock_bottom (0.0f, 0.0f, -0.54f);
-  inline const Vec3 shock_top (0.0f, 0.26f, -0.585f);
-  inline const Vec3 steering_head (0.0f, 0.46f, 0.38f);
-  inline const Vec3 swingarm_pivot (0.0f, -0.03f, -0.24f);
+  inline const Vec3 saddle (0.0f, 0.557f, -0.195f);
+  inline const Vec3 shock_bottom (0.0f, 0.091f, -0.301f);
+  inline const Vec3 shock_top (0.0f, 0.468f, -0.171f);
+  inline const Vec3 spring_bottom (0.0f, 0.1402f, -0.284f);
+  inline const Vec3 spring_top (0.0f, 0.4122f, -0.1902f);
+  inline const Vec3 steering_head (0.0f, 0.511f, 0.354f);
+  inline const Vec3 swingarm_pivot (0.0f, 0.066f, -0.118f);
 }
 
 #endif

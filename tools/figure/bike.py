@@ -1,35 +1,16 @@
-"""Builds models/bike.blend: a Honda CT90 Trail 90, as rigid assemblies.
+"""The little orange motocross bike, split at its working joints.
 
-    Blender -b --factory-startup --python tools/figure/bike.py
+    blender -b --factory-startup --python tools/figure/bike.py
+    blender -b models/bike.blend --python tools/figure/export_model.py \\
+        -- bike_model
 
-The bike the game is ridden on: a 1972 CT90 at life size, drawn from
-photographs and Honda's figures (1,220 mm between the axles, 2.75-17
-trail tyres, a 775 mm seat, 165 mm under the skid plate). Its pressed
-steel body runs from under the seat round the rear wheel in Candy Orange,
-a silver shroud covers the spine down to the engine lying flat under it,
-the exhaust climbs the right side in a corrugated shield to a perforated
-heat guard at seat height, and a big chrome rack stands behind the
-black, pleated seat. The fork is the telescopic one of 1969 onward, in
-rubber gaiters under orange covers, with a round headlamp and the
-speedometer on top, and the bars are braced and high, with mirrors on
-long stalks. Two jump-jet bells hang either side of the engine, which no
-CT90 had.
-
-It is authored in the game's frame (x right, y up, z forward) with its
-origin midway between the axles at their height, as mov::RigidBike's
-trail90_rig has it. Each assembly is an empty -- frame, steering, fork
-sliders, swingarm, shock bodies and shafts, wheel, nozzle -- whose
-children are its parts; tools/figure/export_model.py writes each
-assembly's parts in the empty's own frame, and the empties marked as
-points (axles, pivots, grips, pegs, saddle) as model-space locations the
-game places things by.
-
-Moving parts stay rigid: the swingarm swings about its pivot, the twin
-shocks' bodies and shafts turn to stay aimed at each other, and the fork
-sliders telescope up into the gaiters. Rebuilding discards hand edits to
-the .blend.
+Model space is in metres about the midpoint of the two axles. +Y is up
+and +Z points down the track. Keep the 1.22 m wheelbase, 290 mm rolling
+radius and the full bump envelope of trail90_rig. The game places the
+rider and the moving parts from the same hardpoints exported here.
 """
 
+import itertools
 import math
 import os
 import sys
@@ -37,603 +18,876 @@ import sys
 import bpy
 
 sys.path.insert(0, os.path.dirname(__file__))
-from shapes import (V, RIGHT, UP, FORWARD, assembly, blob,  # noqa
-                    loft, material, merge, part, slab, torus, tube)
+from shapes import (Cage, V, RIGHT, UP, FORWARD, assembly, loft,  # noqa
+                    material, merge, part, slab, torus, tube)
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-OUT = os.path.join(ROOT, "models", "bike.blend")
+OUT = os.path.abspath(os.path.join(os.path.dirname(__file__),
+                                   "../../models/bike.blend"))
+ORIGIN = V((0, 0, 0))
+FRONT = V((0, 0, .61))
+REAR = V((0, 0, -.61))
+HEAD = V((0, .511, .354))
+FORK = (HEAD - FRONT).normalized()
+PIVOT = V((0, .066, -.118))
+SHOCK_FOOT = V((0, .091, -.301))
+SHOCK_TOP = V((0, .468, -.171))
+SHOCK_AXIS = (SHOCK_FOOT - SHOCK_TOP).normalized()
+SPRING_TOP = SHOCK_TOP + SHOCK_AXIS * .059
+SPRING_FOOT = SHOCK_FOOT - SHOCK_AXIS * .052
+SEAT = V((0, .557, -.195))
+PEG = V((.18, -.012, -.102))
+GRIP = V((.333, .777, .174))
+LIGHT = V((0, .568, .492))
+EXHAUST = V((.153, .512, -.806))
+MUFFLER = V((.153, .415, -.485))
+JET = V((.142, -.036, -.211))
+GRAB = V((.099, .574, -.69))
+YOKE = HEAD + FORK * .113 + RIGHT * .095
 
-# Honda's figures: 17-inch rims under 2.75 tyres, 1,220 mm apart.
-RIM_RADIUS = 0.216
-WHEEL_RADIUS = 0.29
-REAR_AXLE = V((0, 0, -0.61))
-FRONT_AXLE = V((0, 0, 0.61))
-# The ground lies a wheel's radius under the axles.
-GROUND = -WHEEL_RADIUS
-
-# The steering head, raked some 26 degrees, and the fork down to the axle.
-STEERING_HEAD = V((0, 0.46, 0.38))
-FRONT_AXLE_IN_STEERING = FRONT_AXLE - STEERING_HEAD
-FORK = FRONT_AXLE_IN_STEERING.normalized()
-FORK_LENGTH = FRONT_AXLE_IN_STEERING.length
-
-SWINGARM_PIVOT = V((0, -0.03, -0.24))
-SHOCK_TOP = V((0, 0.26, -0.585))
-SHOCK_BOTTOM = V((0, 0.0, -0.54))
-SHOCK_X = 0.118
-
-PALETTE = {
-    "orange": (0.93, 0.40, 0.07),
-    "shroud": (0.62, 0.63, 0.64),
-    "seat": (0.07, 0.07, 0.08),
-    "alloy": (0.66, 0.67, 0.68),
-    "dark_alloy": (0.34, 0.35, 0.37),
-    "frame": (0.55, 0.56, 0.58),
-    "chrome": (0.72, 0.74, 0.77),
-    "rim": (0.70, 0.72, 0.75),
-    "tire": (0.07, 0.07, 0.075),
-    "rubber": (0.05, 0.05, 0.055),
-    "black": (0.09, 0.09, 0.1),
-    "lettering": (0.85, 0.85, 0.86),
-    "lens": (1.0, 0.95, 0.75),
-    "amber": (1.0, 0.62, 0.08),
-    "tail_light": (1.0, 0.18, 0.1),
-    "glass": (0.55, 0.62, 0.68),
-    "nozzle": (0.36, 0.37, 0.4),
-    "nozzle_inner": (0.12, 0.12, 0.14),
+# The orange skin and its shaded returns follow the garage colour. Keep
+# the unpainted hardware neutral so that even a white repaint reads well.
+PAINT = {
+    # display colour, metal, roughness, clear coat
+    "tangerine": ("ff5613", .06, .30, .65),
+    "undercut": ("be3411", .08, .37, .31),
+    "signal": ("ffb316", .08, .29, .45),
+    "porcelain": ("f6f3df", .08, .31, .49),
+    "ink": ("102443", .22, .31, .47),
+    "blue": ("19c8df", .16, .29, .45),
+    "foam": ("182132", .01, .78, 0),
+    "grip": ("2c3545", .01, .68, 0),
+    "rubber": ("202328", 0, .81, 0),
+    "lug": ("282c30", 0, .75, .04),
+    "charcoal": ("13171c", .05, .72, 0),
+    "resin": ("303540", .08, .42, .22),
+    "visor": ("216480", .64, .13, 1.0),
+    "glass": ("152b34", .53, .14, .98),
+    "frame": ("36404c", .69, .34, .27),
+    "cast": ("74777b", .58, .48, .07),
+    "alloy": ("b8c0c6", .82, .29, .18),
+    "steel": ("dfe3e9", .90, .20, .19),
+    "titanium": ("807976", .83, .39, .09),
+    "magnesium": ("857b69", .67, .42, .10),
+    "brass": ("dba353", .80, .28, .25),
+    "bronze": ("9a613e", .84, .40, .12),
+    "rim": ("414650", .82, .26, .37),
+    "headlamp": ("fff4d2", .08, .18, .68),
+    "stop": ("fc2915", .15, .20, .62),
+    "readout": ("9decf8", .08, .16, .52),
 }
 
-# How each paint finishes, as the rest of its Principled BSDF: glossy
-# enamel on the pressed steel and a satin plastic shroud, a vinyl seat,
-# bare cast alloy, chrome on the rack, rims, bars and exhaust, and
-# rubber; the lamps' lenses let light through.
-FINISH = {
-    "orange": dict(roughness=0.28, coat=0.5),
-    "shroud": dict(metallic=0.35, roughness=0.42, coat=0.2),
-    "seat": dict(roughness=0.55, sheen=0.25),
-    "alloy": dict(metallic=0.8, roughness=0.42),
-    "dark_alloy": dict(metallic=0.7, roughness=0.5),
-    "frame": dict(metallic=0.6, roughness=0.35, coat=0.3),
-    "chrome": dict(metallic=1.0, roughness=0.08),
-    "rim": dict(metallic=1.0, roughness=0.12),
-    "tire": dict(roughness=0.92),
-    "rubber": dict(roughness=0.85),
-    "black": dict(roughness=0.6),
-    "lettering": dict(metallic=0.8, roughness=0.2),
-    "lens": dict(roughness=0.05, transmission=0.6, emission=0.6),
-    "amber": dict(roughness=0.1, transmission=0.5, emission=0.3),
-    "tail_light": dict(roughness=0.1, transmission=0.5, emission=0.6),
-    "glass": dict(metallic=1.0, roughness=0.02),
-    "nozzle": dict(metallic=0.9, roughness=0.35),
-    "nozzle_inner": dict(metallic=0.4, roughness=0.7),
-}
 
-UNLIT = ("lens", "amber", "tail_light")
+def paints():
+    lit = {"headlamp", "stop", "readout"}
+    return {
+        name: material(name, tuple(ch / 255 for ch in bytes.fromhex(rgb)),
+                       metallic=metal, roughness=rough, coat=coat,
+                       emit=name in lit, sheen=.28 if name == "foam" else 0)
+        for name, (rgb, metal, rough, coat) in PAINT.items()
+    }
 
 
-def along(points, count):
-    """`count` points spaced evenly along the polyline `points`."""
-    lengths = [(b - a).length for a, b in zip(points, points[1:])]
-    total = sum(lengths)
-    out = []
-    for i in range(count):
-        d = total * i / (count - 1)
-        for (a, b), n in zip(zip(points, points[1:]), lengths):
-            if d <= n or b is points[-1]:
-                out.append(a + (b - a) * (min(d, n) / n))
-                break
-            d -= n
-    return out
+class Group:
+    """Keep parts editable, with a single local frame per suspension link."""
+
+    def __init__(self, coll, mats, name, centre=ORIGIN, point=None):
+        self.body = assembly(name, coll, centre, mesh=name, point=point)
+        self.origin = centre
+        self.mats = mats
+
+    def add(self, name, colour, cage, bevel=0, smooth=True, levels=0):
+        cage.verts = [p - self.origin for p in cage.verts]
+        return part(self.body, name, cage, self.mats[colour], levels=levels,
+                    smooth=smooth, bevel=bevel)
+
+    def bar(self, name, colour, path, r, sides=8, ref=None):
+        self.add(name, colour, tube([V(p) for p in path], r, ref, sides))
+
+    def box(self, name, colour, c, size, bevel=0, axes=(RIGHT, UP, FORWARD)):
+        self.add(name, colour, slab(V(c), V(size) * .5, axes), bevel,
+                 smooth=bool(bevel))
 
 
-def corrugated(points, radius, ribs, ref=RIGHT, depth=0.006, sides=8):
-    """A ribbed tube -- a gaiter, or the header's heat shield -- through
-    `points`, its rings alternating in and out."""
-    pts = along(points, 2 * ribs + 1)
-    return loft([(p, radius - (depth if i % 2 else 0.0),
-                  radius - (depth if i % 2 else 0.0))
-                 for i, p in enumerate(pts)], ref, sides=sides)
+def skin(rows, close=True):
+    """Join aligned contours, keeping sharp creases at the section edges."""
+    cage = Cage()
+    n = len(rows[0])
+    for i, row in enumerate(rows):
+        assert len(row) == n
+        cage.verts += list(row)
+        if i:
+            for j in range(n):
+                a, b = (i - 1) * n + j, (i - 1) * n + (j + 1) % n
+                cage.faces.append([a, b, b + n, a + n])
+    if close:
+        k = len(cage.verts)
+        cage.faces += [list(reversed(range(n))), list(range(k - n, k))]
+    # A mirrored or a reversed sweep reverses the winding of the solid.
+    volume = 0.
+    for face in cage.faces:
+        a, *rest = [cage.verts[i] for i in face]
+        for b, c in itertools.pairwise(rest):
+            volume += a.dot(b.cross(c))
+    if volume < 0:
+        cage.faces = [f[::-1] for f in cage.faces]
+    return cage
 
 
-def arc(centre, radius, start, stop, count, y_offset=0.0):
-    """Points on a circle about the x axis through `centre`, at angles
-    from straight up, positive toward the back."""
+def plate(outline, out, thickness):
+    """A stamped plate, specified by its visible face."""
+    return skin([[p - out * thickness for p in outline], outline])
+
+
+def sections(rows):
+    """Tapered plastics use (z, centre height, half width, half depth)."""
+    return skin([[V((w * u, h + v * d, z)) for u, v in [
+        (-.78, -1), (.78, -1), (1, -.62), (1, .42), (.82, .86), (.56, 1),
+        (-.56, 1), (-.82, .86), (-1, .42), (-1, -.62)]]
+        for z, h, w, d in rows])
+
+
+def radial(a):
+    return UP * math.cos(a) + FORWARD * math.sin(a)
+
+
+def ring(c, radius, depth, width, n=36, sides=6):
+    return torus(c, RIGHT, UP, radius, (depth, width), n, sides)
+
+
+def drum(c, profile, segments=14):
+    return loft([(c + RIGHT * x, r, r) for x, r in profile], UP,
+                sides=segments)
+
+
+def wheel(coll, mat, front):
+    """A slender front hoop and a deep rear balloon on crossed spokes."""
+    at = FRONT if front else REAR
+    end = "front" if front else "rear"
+    g = Group(coll, mat, end + "_wheel", at, end + "_axle")
+    rim = .207 if front else .186
+    width = .042 if front else .052
+    centre = (.272 + rim) / 2
+    g.add("Carcass", "rubber", ring(at, centre, .277 - centre, width, 48, 12))
+    # Motocross blocks stand off the shoulders. Stagger the pairs and
+    # alternate their rake, leaving a deep chevron channel for the mud.
+    shoulder, centre_blocks = [], []
+    for i in range(36):
+        for s in (-1, 1):
+            for outer in (False, True):
+                a = (i + (.45 if outer else .0)) * math.tau / 36
+                out = radial(a)
+                tangent = RIGHT.cross(out)
+                tilt = s * (.81 if outer else .23)
+                u = RIGHT * math.cos(tilt) - out * math.sin(tilt)
+                v = RIGHT * math.sin(tilt) + out * math.cos(tilt)
+                phi = s * (.26 if i % 2 else -.15)
+                dx = u * math.cos(phi) + tangent * math.sin(phi)
+                fwd = dx.cross(v)
+                r = .249 if outer else .274
+                offset = width * s * (.90 if outer else .32)
+                c = at + out * r + RIGHT * offset
+                half = (.24 if outer else .27) * width
+                # A broad base, a flat wear surface and a clipped biting
+                # edge. Three rings per lug instead of a bevel modifier.
+                rows = []
+                height = .015 if outer else .013
+                for level, scale in ((-.012, 1.07), (.009, 1), (height, .78)):
+                    rows.append([c + v * level + dx * (x * half * scale) +
+                                 fwd * (z * .014 * scale)
+                                 for x, z in [(-1, -1), (1, -1), (1, 1),
+                                              (-1, 1)]])
+                (shoulder if outer else centre_blocks).append(skin(rows))
+    g.add("Shoulder knobs", "rubber", merge(*shoulder), smooth=False)
+    g.add("Drive blocks", "lug", merge(*centre_blocks), smooth=False)
+    g.add("Anodised rim", "rim", ring(at, rim, .011, .66 * width, 48, 8))
+    g.add("Bead lips", "alloy", merge(*[
+        ring(at + RIGHT * s * width * .60, rim + .002, .0031, .0028, 40, 4)
+        for s in (-1, 1)]))
+    g.add("Sidewall bead", "rubber", merge(*[
+        ring(at + RIGHT * s * width * .95, centre - .012, .003, .0024, 40, 4)
+        for s in (-1, 1)]))
+    g.add("Spool", "rim", drum(at, [
+        (-.058, .026), (-.042, .029), (-.038, .047), (-.031, .047),
+        (-.027, .025), (.027, .025), (.031, .047), (.038, .047),
+        (.042, .029), (.058, .026)], 18))
+    spokes, nipples = [], []
+    for i in range(32):
+        s = 1 if i % 2 else -1
+        a = i * math.tau / 32
+        b = a + (.59 if i % 4 < 2 else -.59)
+        socket = at + RIGHT * (s * .035) + radial(a) * .040
+        tip = at + RIGHT * (s * .006) + radial(b) * (rim - .006)
+        spokes.append(tube([socket, tip], .0022, sides=4, ref=RIGHT))
+        nipples.append(tube([tip, tip.lerp(socket, .094)], .0039,
+                            sides=5, ref=RIGHT))
+    g.add("Crossed spokes", "steel", merge(*spokes))
+    g.add("Nipples", "brass", merge(*nipples))
+    rotor(g, at, front)
+    if not front:
+        sprocket(g, at, .091, 32, rear=True)
+
+
+def rotor(g, at, front):
+    # Scalloped stainless disc on six arms. The hub, carrier and edge
+    # rotate, while the caliper stays with the corresponding axle.
+    side = -1 if front else 1
+    r = .117 if front else .096
+    centre = at + RIGHT * (side * .062)
+    track, arms, bolts = [], [], []
+    for i in range(72):
+        a = i * math.tau / 72
+        wr = r - (.005 if i % 6 in (0, 1) else 0)
+        track.append([centre + radial(a) * radius + RIGHT * x
+                      for radius, x in [(r - .021, -.003), (wr, -.003),
+                                        (wr, .003), (r - .021, .003)]])
+        if i % 12 == 0:
+            hub = centre + radial(a) * .029
+            edge = centre + radial(a + .36) * (r - .017)
+            arms.append(plate([hub - .012 * radial(a + 1.57),
+                               hub + .012 * radial(a + 1.57),
+                               edge + .009 * radial(a + 1.95),
+                               edge - .009 * radial(a + 1.95)],
+                              RIGHT, .006))
+            p = at + radial(a) * .035
+            bolts.append(tube([p + RIGHT * (.052 * side),
+                               p + RIGHT * (.069 * side)],
+                              .005, ref=UP, sides=6))
+    g.add("Rotor", "steel", skin(track + [track[0]], False), smooth=False)
+    # Punched ventilation slots are recessed marks on the visible face.
+    slots = []
+    for i in range(24):
+        a = (i + .5) * math.tau / 24
+        out = radial(a)
+        c = centre + out * (r - .012) + RIGHT * (.0036 * side)
+        slots.append(slab(c, (.001, .0035, .006),
+                          (RIGHT, out, RIGHT.cross(out))))
+    g.add("Rotor vents", "frame", merge(*slots), smooth=False)
+    g.add("Disc spider", "titanium", merge(*arms, ring(
+        centre, .032, .011, .005, 24, 5)))
+    g.add("Rotor bolts", "alloy", merge(*bolts), smooth=False)
+
+
+def sprocket(g, at, r, count, rear=False):
+    c = at - RIGHT * .078
+    rows = []
+    for i in range(count * 3):
+        v = radial(math.tau * i / (count * 3))
+        edge = r + (.004 if i % 3 == 1 else -.003)
+        rows.append([c + v * radius + RIGHT * x
+                     for radius, x in [(r * .75, -.004), (edge, -.004),
+                                       (edge, .004), (r * .75, .004)]])
+    g.add("Teeth", "titanium", skin(rows + [rows[0]], False), smooth=False)
+    if rear:
+        g.add("Sprocket webs", "rim", merge(*[
+            tube([c + radial(i) * .02, c + radial(i + .41) * .074], .010,
+                 sides=6)
+            for i in [j * math.tau / 6 for j in range(6)]]))
+    g.add("Boss", "alloy", drum(c, [(-.008, .029), (.006, .031)], 12))
+
+
+def mirror(v, s):
+    return V((v.x * s, v.y, v.z))
+
+
+def panel(g, name, colour, s, x, outline, thickness=.008, edge=.002):
+    """Flat side panel. Coordinates on the drawing are (forward, up)."""
+    g.add(name, colour, plate([V((s * x, y, z)) for z, y in outline],
+                              RIGHT * s, thickness), edge, smooth=bool(edge))
+
+
+def number(g, origin, right, up, size):
+    """Slanted 17, readable from either side. The plate has a local frame."""
+    out = up.cross(right)
+    digits = [
+        [(-.55, .24), (-.34, .5), (-.11, .5), (-.11, -.5),
+         (-.37, -.5), (-.37, .15), (-.55, .00)],
+        [(-.038, .50), (.53, .50), (.53, .29), (.26, -.5),
+         (.0, -.5), (.26, .27), (-.038, .27)],
+    ]
+    g.add("Race 17", "ink", merge(*[
+        plate([origin + (-right * (x + .13 * y) + up * y) * size
+               for x, y in glyph],
+              out, .002) for glyph in digits]), smooth=False)
+
+
+def cradle(g):
+    g.bar("Headstock", "frame", [HEAD - FORK * .074, HEAD + FORK * .112],
+          .036, 12)
+    g.bar("Backbone", "frame", [HEAD, (0, .445, .203), (0, .382, .010),
+                                SHOCK_TOP], .044)
+    g.bar("Downtube", "frame", [HEAD, (0, .390, .304), (0, .214, .261)], .038)
+    g.add("Undertray", "alloy", sections([
+        (-.16, -.039, .061, .016), (-.11, -.052, .083, .012),
+        (.135, -.046, .102, .017), (.219, .004, .094, .021),
+        (.25, .068, .071, .013)]), .006)
+    for s in (-1, 1):
+        # The two main spars flare around the cylinder head and taper
+        # back in to the swingarm bearings.
+        g.add("Forged spar", "alloy", loft([
+            (V((s * x, y, z)), d, h) for x, y, z, d, h in [
+                (.023, .506, .348, .020, .030), (.078, .412, .23, .021, .051),
+                (.108, .349, .075, .026, .057),
+                (.107, .276, -.039, .024, .054),
+                (.093, .167, -.113, .021, .045),
+                (.091, .045, -.129, .018, .036)
+            ]], RIGHT, sides=8, turn=math.pi / 8), .003)
+        g.bar("Cradle", "titanium", [
+            (s * .014, .234, .266), (s * .062, .174, .259),
+            (s * .075, .023, .196), (s * .077, -.019, .136),
+            (s * .077, -.025, -.090), (s * .092, .052, -.129)], .019)
+        g.bar("Seat rails", "frame", [
+            (s * .079, .340, .064), (s * .091, .437, -.131),
+            (s * .086, .475, -.394), (s * .048, .554, -.662)], .018)
+        g.bar("Tail stay", "titanium", [(s * .091, .157, -.121),
+                                        (s * .079, .492, -.479)], .012)
+        panel(g, "Heel plate", "resin", s, .119, [
+            (-.208, .133), (-.082, .182), (-.048, .077), (-.090, -.006),
+            (-.147, .006)], .031, .005)
+        g.bar("Swingarm bolt", "steel", [PIVOT + RIGHT * s * .111,
+                                         PIVOT + RIGHT * s * .125], .022, 6)
+        g.bar("Foot rest", "cast", [(s * .091, -.029, -.102),
+                                    (s * .222, -.029, -.102)], .017, 8)
+        g.box("Peg", "rim", mirror(PEG, s) - UP * .013, (.104, .021, .055),
+              .005)
+        for i in range(-2, 3):
+            g.box("Cleat", "alloy", mirror(PEG, s) + RIGHT * i * .020,
+                  (.009, .008, .049))
+
+
+def engine(g):
+    # A canted, liquid-cooled single. The paired castings stand proud
+    # of the central crankcase, with machined lips and socket bolts.
+    centre = V((0, .086, .051))
+    g.add("Crankcase", "cast", drum(centre, [
+        (-.115, .073), (-.091, .118), (-.042, .125),
+        (.066, .119), (.096, .110), (.111, .074)], 18), .005)
+    for s in (-1, 1):
+        r = .083 if s > 0 else .069
+        case = centre + V((s * .106, .009, s * -.012))
+        g.add("Seal", "charcoal", drum(case, [(-.009, r), (.009, r)], 20))
+        g.add("Clutch" if s > 0 else "Ignition", "magnesium",
+              drum(case, [(s * d, h * r) for d, h in [
+                  (.005, 1), (.021, 1), (.030, .91), (.033, .87),
+                  (.034, .66), (.040, .62), (.042, .16)]], 20))
+        g.add("Lip", "titanium",
+              ring(case + RIGHT * s * .033, r * .69, .002, .003, 20, 4))
+        for i in range(7):
+            p = case + radial((i + .3) * math.tau / 7) * r * .955
+            g.bar("Hex socket", "alloy", [p, p + RIGHT * s * .029], .006, 6)
+        p = centre + V((s * .094, .06, .10))
+        g.add("Coolant pump", "cast", drum(p, [
+            (s * -.020, .042), (s * .027, .039), (s * .033, .027)]))
+        g.bar("Coolant return", "rubber", [
+            p + UP * .024, (s * .116, .238, .207),
+            (s * .113, .258, .278)], .012)
+    axis = V((0, 1, .36)).normalized()
+    z = RIGHT.cross(axis)
+    g.box("Barrel", "titanium", centre + axis * .145, (.14, .173, .155),
+          .021, (RIGHT, axis, z))
+    for i in range(6):
+        g.box("Cooling fin", "cast", centre + axis * (.112 + .018 * i),
+              (.172, .009, .166), .002, (RIGHT, axis, z))
+    g.box("Head", "magnesium", centre + axis * .248, (.178, .070, .189),
+          .012, (RIGHT, axis, z))
+    g.bar("Intake", "resin", [(0, .305, .10), (0, .275, -.018),
+                              (0, .352, -.148)], .043)
+    g.box("Throttle body", "cast", (0, .288, .012), (.113, .106, .064), .014)
+    # Leave daylight through each radiator scoop.
+    for s in (-1, 1):
+        rc = V((s * .110, .334, .267))
+        g.box("Radiator", "charcoal", rc, (.094, .198, .045),
+              .007, (RIGHT, axis, z))
+        g.add("Radiator louvres", "cast", merge(*[
+            slab(rc + z * .025 + axis * (i * .021), (.044, .003, .008),
+                 (RIGHT, axis, z)) for i in range(-4, 5)]), smooth=False)
+        for i in (-1, 1):
+            g.box("Radiator side", "frame", rc + RIGHT * i * .045,
+                  (.008, .20, .060), .002, (RIGHT, axis, z))
+
+
+def exhaust(g):
+    # Route around the right spar and tuck the silencer under the tail.
+    header = [
+        (.007, .304, .194), (.008, .298, .228), (.017, .247, .245),
+        (.058, .211, .242), (.108, .201, .224), (.138, .211, .179),
+        (.143, .229, .127), (.140, .250, .025), (.141, .251, -.079),
+        (.146, .269, -.172), (.147, .311, -.265), (.151, .369, -.394),
+        MUFFLER]
+    g.bar("Header", "bronze", header[:9], .024, 10)
+    g.bar("Mid pipe", "titanium", header[7:], .026, 10)
+    for z, y in [(.100, .233), (-.006, .251), (-.143, .265)]:
+        g.bar("Weld", "magnesium", [(.141, y, z), (.141, y, z + .007)], .0265)
+    panel(g, "Heat shield", "rim", 1, .174, [
+        (-.194, .309), (-.141, .302), (.048, .273), (.074, .247),
+        (-.077, .224), (-.159, .230)], .013, .004)
+    for i in range(3):
+        panel(g, "Heat slot", "charcoal", 1, .176, [
+            (z - i * .048, y + i * .004) for z, y in [
+                (.016, .251), (-.005, .268), (-.035, .271), (-.014, .249)]],
+            .003, 0)
+    axis = (EXHAUST - V(header[-1])).normalized()
+
+    def tail(name, metal, profile):
+        g.add(name, metal, loft([
+            (EXHAUST - axis * d, r, 1.15 * r) for d, r in profile],
+            RIGHT, 12))
+
+    tail("Muffler", "alloy", [
+        (.368, .021), (.323, .053), (.305, .057), (.107, .055), (.084, .052)])
+    tail("Outlet cone", "rim", [
+        (.094, .055), (.073, .054), (.028, .028), (.009, .027)])
+    for d in (.313, .094):
+        tail("Clamp", "titanium", [(d - .008, .058), (d + .008, .058)])
+    tail("Pipe", "steel", [(.020, .026), (.002, .026), (.0, .022)])
+    tail("Throat", "charcoal", [(.001, .020), (-.001, .020)])
+
+
+def swingarm(coll, m):
+    g = Group(coll, m, "swingarm", PIVOT, "swingarm_pivot")
+    g.add("Cross tube", "alloy", drum(PIVOT, [(-.085, .034), (.085, .034)]))
+    g.box("Bridge", "cast", (0, .056, -.240), (.212, .061, .092), .013)
+    g.bar("Rocker", "frame", [(0, .056, -.242), SHOCK_FOOT], .024)
+    for s in (-1, 1):
+        panel(g, "Swingarm", "alloy", s, .108, [
+            (-.648, .012), (-.637, .026), (-.346, .072), (-.174, .115),
+            (-.115, .102), (-.094, .038), (-.590, -.023), (-.641, -.018)],
+            .021, .005)
+        panel(g, "Recess", "cast", s, .109, [
+            (-.553, .014), (-.247, .076), (-.168, .069), (-.226, .036),
+            (-.525, .001)], .003, 0)
+        g.box("Adjuster", "titanium", (s * .109, 0, -.606),
+              (.013, .039, .065), .004)
+        g.bar("Axle nut", "steel", [(s * .055, 0, -.61),
+                                    (s * .124, 0, -.61)], .015, 6)
+    g.box("Rear caliper", "rim", (.068, .057, -.546),
+          (.056, .051, .080), .012)
+    g.bar("Brake line", "rubber", [
+        (.078, .064, -.550), (.089, .067, -.412), (.092, .104, -.219),
+        (.107, .144, -.138)], .005, 5)
+    sprocket(g, PIVOT, .037, 14)
+    # Both sprocket axes are fixed in the swingarm's local frame.
+    # Solve their common tangents so the chain follows suspension travel.
+    delta = PIVOT - REAR
+    pitch = math.atan2(delta.y, delta.z)
+    angle = math.asin((.091 - .037) / delta.length)
+    rollers = []
+    for side in (-1, 1):
+        n = radial(-pitch + side * angle) * side
+        a = REAR - RIGHT * .078 + n * .094
+        b = PIVOT - RIGHT * .078 + n * .040
+        g.bar("Chain", "rim", [a, b], .008, 6)
+        for i in range(24):
+            p = a.lerp(b, (i + .5) / 24)
+            rollers.append(slab(p, (.009, .004, .006),
+                           (RIGHT, n, n.cross(RIGHT))))
+    g.add("Links", "titanium", merge(*rollers), smooth=False)
+    panel(g, "Chain skate", "resin", -1, .098, [
+        (-.544, -.005), (-.426, .009), (-.427, -.076), (-.506, -.106)],
+        .031, .006)
+
+
+def shock(coll, m):
+    top = Group(coll, m, "shock_body", SHOCK_TOP, "shock_top")
+    foot = Group(coll, m, "shock_shaft", SHOCK_FOOT, "shock_bottom")
+    down = SHOCK_AXIS
+    side = down.cross(RIGHT)
+    for g in (top, foot):
+        g.add("Eye", "cast", drum(g.origin, [(-.037, .023), (.037, .023)]))
+        g.add("Pivot", "steel", drum(g.origin, [(-.042, .011),
+              (.042, .011)], 6))
+    top.bar("Damper", "rim", [SHOCK_TOP, SHOCK_TOP + down * .25], .027, 12)
+    top.bar("Lockring", "brass", [SHOCK_TOP + down * .042,
+                                  SHOCK_TOP + down * .059], .046, 12)
+    foot.bar("Shaft", "steel", [SHOCK_FOOT, SHOCK_FOOT - down * .215], .014,
+             10)
+    foot.bar("Collar", "frame", [SHOCK_FOOT - down * .039,
+                                 SHOCK_FOOT - down * .052], .045, 12)
+    # The renderer resizes only the spring along this strut's axis.
+    spring = Group(coll, m, "spring", SPRING_TOP, "spring_top")
     pts = []
-    for i in range(count):
-        a = math.radians(start + (stop - start) * i / (count - 1))
-        pts.append(centre + UP * (radius * math.cos(a) + y_offset) -
-                   FORWARD * (radius * math.sin(a)))
-    return pts
+    for i in range(97):
+        a = i * math.tau / 12
+        p = SPRING_TOP.lerp(SPRING_FOOT, i / 96)
+        pts.append(p + (RIGHT * math.cos(a) + side * math.sin(a)) * .040)
+    spring.bar("Coil", "signal", pts, .008, 6, down)
+
+
+def body(g):
+    g.add("Airbox", "resin", sections([
+        (-.515, .502, .060, .045), (-.319, .428, .109, .089),
+        (-.19, .401, .088, .103), (-.081, .408, .081, .090)]), .009)
+    g.add("Tail underside", "resin", sections([
+        (-.866, .587, .072, .020), (-.722, .549, .094, .024),
+        (-.567, .502, .103, .021), (-.416, .464, .080, .027)]), .005)
+    g.box("Stop housing", "charcoal", (0, .584, -.852), (.145, .046, .048),
+          .012)
+    g.box("Stop light", "stop", (0, .585, -.876), (.109, .014, .011), .004)
+    g.add("Tail", "tangerine", sections([
+        (-.891, .616, .059, .006), (-.858, .612, .092, .017),
+        (-.712, .577, .106, .022), (-.586, .545, .119, .031),
+        (-.458, .515, .103, .037), (-.310, .482, .101, .038)]), .005)
+    g.bar("Grab strap", "rubber", [
+        -RIGHT * .098 + UP * .552 - FORWARD * .690, mirror(GRAB, -1),
+        (-.077, .609, -.694), (0, .618, -.698), (.077, .609, -.694),
+        GRAB, (.098, .552, -.690)], .011, 8, FORWARD)
+    for s in (-1, 1):
+        p = mirror(GRAB, s)
+        g.bar("Strap mount", "steel", [p - RIGHT * s * .017,
+              p + RIGHT * s * .014],
+              .008, 6)
+    g.add("Cell", "resin", sections([
+        (-.117, .428, .075, .065), (.053, .454, .126, .100),
+        (.155, .488, .118, .100), (.255, .527, .085, .064)]), .014)
+    g.add("Tank cover", "tangerine", sections([
+        (-.064, .486, .091, .032), (.078, .517, .134, .071),
+        (.168, .530, .114, .084), (.239, .536, .085, .074),
+        (.284, .552, .061, .038)]), .007)
+    g.bar("Filler", "charcoal", [(0, .593, .198), (0, .627, .198)], .041, 16)
+    g.bar("Cap", "alloy", [(0, .623, .198), (0, .634, .198)], .033, 8)
+    g.bar("Breather", "resin", [(0, .63, .198), (.004, .665, .208),
+                                (.011, .673, .245), (0, .621, .293)], .006, 6)
+    # Gripper vinyl and the transverse ribs follow the saddle's dip.
+    saddle = [(-.659, .567, .062, .015), (-.570, .555, .090, .042),
+              (-.432, .539, .106, .047), (-.280, .522, .104, .040),
+              (-.195, .514, .098, .043), (-.107, .518, .090, .044),
+              (.019, .547, .081, .044), (.082, .573, .073, .035),
+              (.147, .597, .059, .022)]
+    g.add("Saddle", "foam", sections(saddle), .008)
+    for z, h, w, d in saddle[1:-1]:
+        g.bar("Grip rib", "grip", [
+            V((x * w, h + d * y, z)) for x, y in [
+                (-.96, .5), (-.82, .88), (-.58, .99), (.58, .99),
+                (.82, .88), (.96, .5)]], .005, 5, FORWARD)
+    for s in (-1, 1):
+        panel(g, "Rear cowl", "tangerine", s, .125, [
+            (-.696, .574), (-.461, .539), (-.211, .494), (-.120, .451),
+            (-.226, .299), (-.372, .350), (-.612, .509)], .043, .008)
+        panel(g, "Number board", "porcelain", s, .127, [
+            (-.608, .533), (-.456, .513), (-.243, .481), (-.212, .456),
+            (-.252, .342), (-.374, .384)], .005, .002)
+        panel(g, "Sweep", "ink", s, .128, [
+            (-.600, .516), (-.383, .388), (-.250, .342), (-.193, .455),
+            (-.161, .447), (-.231, .318), (-.377, .362)], .003, 0)
+        panel(g, "Slip", "blue", s, .129, [
+            (-.379, .379), (-.239, .336), (-.207, .393),
+            (-.231, .329)], .002, 0)
+        number(g, V((s * .130, .433, -.339)), FORWARD * s, UP, .10)
+        # A broad shoulder and two blade-like scoops over a dark inset.
+        panel(g, "Shroud root", "undercut", s, .131, [
+            (-.109, .487), (.066, .565), (.195, .553), (.269, .434),
+            (.176, .316), (.038, .368)], .042, .008)
+        panel(g, "Return", "ink", s, .146, [
+            (-.041, .467), (.156, .520), (.316, .465), (.191, .316),
+            (.128, .305), (-.006, .403)], .030, .004)
+        panel(g, "Lower scoop", "tangerine", s, .165, [
+            (.035, .395), (.355, .427), (.294, .341), (.125, .299),
+            (.204, .359)], .019, .005)
+        panel(g, "Louvre", "charcoal", s, .166, [
+            (.166, .400), (.315, .410), (.297, .391), (.201, .379)], .004, 0)
+        panel(g, "Shroud", "tangerine", s, .168, [
+            (-.113, .478), (.010, .546), (.151, .578), (.250, .547),
+            (.369, .464), (.167, .429), (.028, .382)], .039, .008)
+        panel(g, "Speed flash", "porcelain", s, .170, [
+            (-.069, .477), (.126, .539), (.097, .499), (.319, .477),
+            (.115, .448), (.002, .412), (.036, .465)], .003, 0)
+        panel(g, "Bolt", "ink", s, .171, [
+            (-.081, .481), (.104, .528), (.067, .490), (.282, .476),
+            (.006, .443), (.047, .479)], .002, 0)
+        panel(g, "Kick", "blue", s, .172, [
+            (.033, .458), (.082, .475), (.210, .473)], .002, 0)
+        panel(g, "Sun", "signal", s, .170, [
+            (.127, .553), (.151, .564), (.237, .537), (.287, .503)], .002, 0)
+        for z, y in ((.060, .420), (.228, .508)):
+            g.bar("Dzus", "alloy", [(s * .167, y, z),
+                  (s * .173, y, z)], .006, 6)
+
+
+def steering(coll, m):
+    g = Group(coll, m, "steering", HEAD, "steering_head")
+    low = Group(coll, m, "fork_sliders", FRONT)
+    front = RIGHT.cross(FORK)
+    for h in (.113, -.066):
+        g.box("Yoke", "frame", HEAD + FORK * h, (.241, .039, .079), .009,
+              (RIGHT, FORK, front))
+    for s in (-1, 1):
+        p = FRONT + RIGHT * (s * .095)
+        for start, end, r, colour in [
+                (.246, .695, .031, "brass"), (.25, .275, .033, "titanium"),
+                (.492, .53, .035, "rim"), (.662, .691, .035, "rim"),
+                (.697, .712, .027, "alloy"), (.712, .723, .020, "blue")]:
+            g.bar("Stanchion", colour, [p + FORK * start, p + FORK * end], r,
+                  12)
+        low.bar("Slider", "steel", [p, p + FORK * .397], .023, 12)
+        low.bar("Foot", "cast", [p - FORK * .016, p + FORK * .068], .030, 10)
+        low.bar("Axle", "rim", [FRONT, FRONT + RIGHT * s * .131], .017, 6)
+        # Leave space for the outer fork to slide inside the plastic guards.
+        guard = p + front * .043
+        low.add("Guard", "porcelain", loft([
+            (guard + FORK * h, w, r) for h, w, r in [
+                (.045, .016, .009), (.075, .034, .015), (.236, .043, .012),
+                (.26, .034, .008)]], RIGHT, 8), .003)
+        low.box("Fork flash", "tangerine", guard + FORK * .161 + front * .012,
+                (.041, .141, .009), .004, (RIGHT, FORK, front))
+        for i in range(3):
+            low.box("Speed lines", "ink",
+                    guard + FORK * (.180 + i * .016) + front * .017,
+                    (.042 - .008 * i, .009, .004), 0, (RIGHT, FORK, front))
+    g.bar("Upper hose", "rubber", [
+        (-.078, .556, .35), (-.136, .494, .371), (-.135, .307, .456),
+        (-.121, .233, .52)], .005, 6)
+    low.box("Brake caliper", "rim", (-.072, .043, .515),
+            (.058, .090, .052), .012)
+    low.bar("Brake bridge", "cast", [
+        (-.088, .014, .61), (-.088, .066, .552), (-.086, .072, .525)], .013)
+    low.bar("Lower hose", "rubber", [
+        (-.101, .062, .521), (-.134, .090, .53), (-.125, .19, .512),
+        (-.119, .235, .518)], .005, 6)
+    # A ridged flying mudguard, raised enough to clear the wheel at bump.
+    g.add("Fender", "tangerine", sections([
+        (.295, .389, .072, .014), (.379, .444, .087, .018),
+        (.433, .458, .089, .025), (.538, .470, .094, .031),
+        (.692, .503, .105, .032), (.809, .514, .101, .027),
+        (.911, .493, .081, .017), (.967, .473, .048, .008)]), .005)
+    g.add("Crest", "tangerine", sections([
+        (.509, .496, .024, .008), (.692, .531, .036, .012),
+        (.809, .536, .031, .010), (.927, .499, .009, .004)]), .003)
+    g.add("Underside", "undercut", sections([
+        (.476, .452, .077, .011), (.692, .477, .094, .012),
+        (.834, .487, .089, .010), (.958, .470, .046, .006)]))
+    for s in (-1, 1):
+        g.bar("Fender edge", "porcelain", [
+            (s * .092, .49, .617), (s * .105, .51, .697),
+            (s * .102, .519, .809), (s * .081, .495, .914)], .005, 5)
+    for s in (-1, 1):
+        for h in (.113, -.059):
+            a = HEAD + FORK * h + RIGHT * s * .089
+            g.bar("Plate stay", "resin", [a, a + front * .120], .013)
+    board(g)
+    bars(g)
+
+
+def board(g):
+    # The number board and running light incline with the steering stem.
+    up = V((0, 1, -.38)).normalized()
+    out = RIGHT.cross(up)
+    centre = LIGHT + up * .108 - out * .021
+
+    def decal(name, colour, coord, z, thickness, edge=0):
+        points = [centre + RIGHT * x + up * y + out * z for x, y in coord]
+        g.add(name, colour, plate(points, out, thickness), edge, bool(edge))
+
+    decal("Cowl", "tangerine", [
+        (-.144, .070), (-.125, .102), (.125, .102), (.144, .070),
+        (.115, -.112), (.064, -.153), (-.064, -.153), (-.115, -.112)],
+        .0, .057, .009)
+    decal("Mask", "ink", [
+        (-.130, .062), (-.118, .084), (.118, .084), (.13, .062),
+        (.102, -.106), (.062, -.142), (-.062, -.142), (-.102, -.106)],
+        .004, .009, .004)
+    decal("Plate", "porcelain", [
+        (-.122, .057), (-.109, .078), (.109, .078), (.122, .057),
+        (.102, -.059), (.067, -.076), (-.067, -.076), (-.102, -.059)],
+        .008, .008, .003)
+    number(g, centre + out * .010, -RIGHT, up, .127)
+    g.box("Projector", "glass", LIGHT - out * .021, (.181, .052, .044),
+          .012, (RIGHT, up, out))
+    for s in (-1, 1):
+        g.box("Daylight", "headlamp", LIGHT + RIGHT * s * .039 + out * .001,
+              (.068, .020, .008), .003, (RIGHT, up, out))
+        for x, y in [(.109, .040), (.092, -.069)]:
+            p = centre + RIGHT * x * s + up * y
+            g.bar("Stud", "alloy", [p, p + out * .013], .006, 6)
+        decal("Accent", "blue", [(x * s, y) for x, y in [
+            (.117, .051), (.109, -.010), (.085, -.063),
+            (.092, -.003)]], .010, .003)
+
+
+def bars(g):
+    g.box("Dashboard", "rim", (0, .695, .282), (.148, .045, .080), .012)
+    g.box("Display", "glass", (0, .719, .282), (.128, .009, .063), .004)
+    g.box("Tach", "readout", (0, .724, .299), (.095, .003, .004))
+    g.bar("Handlebar", "rim", [(-.127, .693, .257), (.127, .693, .257)], .018)
+    g.bar("Pad", "foam", [(-.107, .770, .237), (.107, .770, .237)], .035, 10)
+    for s in (-1, 1):
+        g.bar("Clamp", "alloy", [(s * .041, .611, .307),
+                                 (s * .041, .694, .256)], .021)
+        g.bar("Riser", "rim", [
+            (s * .106, .692, .257), (s * .138, .701, .253),
+            (s * .182, .760, .235),
+            (s * .226, .777, .210), (s * .390, .777, .154)], .015, 10, UP)
+        g.bar("Brace", "alloy", [(0, .770, .237),
+              (s * .191, .770, .228)], .011)
+        g.bar("Tie", "tangerine", [(s * .073, .770, .237),
+                                   (s * .089, .770, .237)], .036, 10)
+        grip = mirror(GRIP, s)
+        axis = V((s, 0, -.335)).normalized()
+        for a, b, r, c in [
+                (-.095, -.068, .029, "frame"), (-.068, .071, .020, "grip"),
+                (-.067, -.060, .032, "rubber"), (.067, .080, .022, "rim")]:
+            g.bar("Grip", c, [grip + axis * a, grip + axis * b], r, 10)
+        g.bar("Lever", "alloy", [
+            (s * .233, .776, .226), (s * .259, .766, .259),
+            (s * .365, .761, .218)], .007, 6, UP)
+        g.bar("Bark buster", "frame", [
+            (s * .198, .769, .228), (s * .242, .772, .314),
+            (s * .374, .759, .270), (s * .413, .764, .210),
+            (s * .408, .777, .151)],
+            .009, 6, UP)
+        g.add("Handguard", "tangerine", loft([
+            (V((s * x, y, z)), h, w) for x, y, z, h, w in [
+                (.222, .784, .313, .018, .009), (.259, .773, .322, .041, .013),
+                (.374, .769, .276, .047, .016), (.405, .765, .233, .026, .008),
+                (.411, .770, .192, .013, .006)]], UP, 8), .004)
+        g.bar("Guard stripe", "porcelain", [
+            (s * .251, .784, .333), (s * .288, .786, .325),
+            (s * .377, .779, .289)], .006, 5, UP)
+        g.bar("Hydraulics", "rubber", [
+            (s * .241, .78, .228), (s * .21, .827, .256),
+            (s * .115, .838, .277), (s * .074, .815, .289),
+            (s * .054, .753, .295), (s * .065, .643, .333),
+            (s * .072, .538, .357)], .005, 6, UP)
+
+
+def helmet(coll, m):
+    """The hiker's neck is the pivot. Sculpt around the ears in build.py."""
+    g = Group(coll, m, "helmet", V((0, -.153, -.036)))
+    # Place the helmet at the end of the saddle for the modeller. It
+    # follows the rider in play and stays out of the empty bike portrait.
+    g.body.location = (0, .39, .584)
+
+    def bowl(rows):
+        return loft([(V((0, y, z)), w, d) for y, z, w, d in rows], RIGHT, 20)
+
+    g.add("Neck roll", "foam", bowl([
+        (-.112, .003, .084, .093), (-.097, -.004, .112, .117),
+        (-.063, -.004, .117, .127), (.012, .009, .121, .137)]))
+    g.add("Shell", "porcelain", bowl([
+        (-.091, -.021, .096, .116), (-.072, -.021, .113, .126),
+        (-.011, -.014, .125, .139), (.055, -.015, .124, .144),
+        (.094, -.020, .113, .131), (.128, -.021, .091, .106),
+        (.152, -.024, .053, .069), (.159, -.026, .018, .021)]))
+    g.add("Ridge", "ink", sections([
+        (-.159, .062, .060, .009), (-.146, .089, .059, .012),
+        (-.124, .116, .049, .008), (-.101, .135, .043, .012),
+        (-.039, .157, .041, .009), (.038, .150, .043, .010),
+        (.087, .125, .055, .012), (.119, .093, .069, .009)]), .005)
+    for x in (-.023, .023):
+        g.box("Rear vent", "charcoal", (x, .076, -.155),
+              (.031, .013, .008), .003)
+    g.add("Rear flash", "tangerine", bowl([
+        (-.077, -.022, .113, .126), (-.061, -.021, .120, .133),
+        (-.035, -.017, .124, .139)]))
+    g.add("Rear trim", "ink", bowl([
+        (-.055, -.020, .123, .135), (-.050, -.020, .124, .136)]))
+    g.add("Peak", "tangerine", sections([
+        (-.006, .080, .114, .007), (.057, .083, .124, .023),
+        (.106, .092, .128, .021), (.174, .100, .118, .016),
+        (.222, .110, .093, .007)]), .004)
+    g.add("Peak shade", "ink", sections([
+        (.098, .074, .118, .008), (.177, .090, .112, .005),
+        (.221, .104, .089, .003)]))
+    g.add("Chin bar", "tangerine", sections([
+        (-.056, -.047, .096, .030), (.017, -.052, .114, .048),
+        (.067, -.072, .106, .039), (.134, -.076, .084, .041),
+        (.173, -.063, .052, .045), (.185, -.053, .040, .032)]), .006)
+    g.box("Chin vent", "charcoal", (0, -.062, .182), (.078, .058, .019), .008)
+    for i in range(-2, 3):
+        g.box("Grid", "rim", (i * .012, -.062, .193), (.005, .046, .006))
+    # Wrap the goggles around the temples. Arch both edges at the bridge.
+
+    def lens(name, colour, half_width, extent, depth, offset):
+        rows = []
+        for j in range(-6, 7):
+            a = j * math.pi / 15
+            x = math.sin(a) * half_width
+            z = .040 + depth * math.cos(a)
+            y = .015 + offset
+            arch = max(0, 1 - abs(j) * .68) * .018
+            rows.append([V((x, y + v * extent + rise, z + dz)) for v, rise,
+                        dz in [
+                (-1, arch, -.024), (-1, arch, -.006), (-.78, arch, 0),
+                (.70, 0, .002), (1, 0, -.004), (1, 0, -.024)]])
+        g.add(name, colour, skin(rows))
+    lens("Gasket", "foam", .130, .053, .115, 0)
+    lens("Frame", "ink", .122, .048, .125, 0)
+    lens("Iridium", "visor", .113, .039, .132, 0)
+    g.add("Goggle strap", "ink", bowl([
+        (-.001, -.017, .127, .144), (.045, -.017, .127, .147)]))
+    g.add("Band", "blue", bowl([
+        (.026, -.017, .129, .146), (.034, -.017, .129, .148)]))
+    for s in (-1, 1):
+        panel(g, "Cheek", "porcelain", s, .116, [
+            (-.042, .001), (.036, .054), (.085, -.010), (.052, -.079),
+            (-.029, -.067)], .023, .004)
+        panel(g, "Cheek flash", "tangerine", s, .120, [
+            (-.060, .004), (.048, .019), (.072, -.002), (.024, -.027),
+            (-.033, -.071)], .013, .003)
+        panel(g, "Cheek vent", "ink", s, .123, [
+            (-.037, -.047), (.038, -.012), (.028, -.043)], .007, 0)
+        panel(g, "Peak mount", "tangerine", s, .125, [
+            (-.031, .055), (-.016, .087), (.071, .102), (.11, .076),
+            (.045, .045), (-.012, .042)], .031, .004)
+        g.bar("Hinge", "rim", [(s * .107, .066, .014),
+              (s * .131, .066, .014)], .018, 10)
+        g.bar("Hinge bolt", "steel", [(s * .124, .066, .014),
+                                      (s * .133, .066, .014)], .009, 6)
+        g.bar("Peak stripe", "porcelain", [
+            (s * .078, .105, .075), (s * .064, .113, .118),
+            (s * .048, .116, .174), (s * .040, .117, .216)], .005, 5)
+    for obj in g.body.children:
+        obj.hide_render = True
+
+
+def jets(coll, m, chassis):
+    for s, tag in ((-1, "left"), (1, "right")):
+        p = mirror(JET, s)
+        chassis.bar("Jet socket", "rim", [p, p + UP * .076,
+                                          (s * .103, .036, -.176)], .029)
+        chassis.bar("Coupling", "brass", [p + UP * .004, p + UP * .016], .033)
+        n = assembly(f"nozzle_{tag}", coll, p,
+                     mesh="nozzle" if s > 0 else None, point=f"nozzle_{tag}")
+        n.rotation_euler = (math.radians(90), 0, 0)
+        part(n, "Bell", loft([
+            (FORWARD * d, r, r) for d, r in [
+                (-.01, .021), (.025, .022), (.08, .041), (.09, .041),
+                (.089, .034), (.035, .017)]], UP, 12), m["titanium"], levels=0)
+        part(n, "Throat", tube([FORWARD * .034, FORWARD * .04],
+                               .019, sides=12), m["charcoal"], levels=0)
 
 
 def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    scene = bpy.context.scene
-    coll = bpy.data.collections.new("bike")
-    scene.collection.children.link(coll)
-    m = {name: material(name, c, emit=name in UNLIT, **FINISH[name])
-         for name, c in PALETTE.items()}
-
-    wheel(coll, m)
-    chassis(coll, m)
+    coll = bpy.data.collections.new("Moppe MX 17")
+    bpy.context.scene.collection.children.link(coll)
+    m = paints()
+    for key in ("tangerine", "undercut"):
+        m[key]["moppe_repaint"] = "body"
+    m["rim"]["moppe_repaint"] = "rim"
+    wheel(coll, m, False)
+    wheel(coll, m, True)
+    swingarm(coll, m)
+    shock(coll, m)
+    g = Group(coll, m, "chassis")
+    cradle(g)
+    engine(g)
+    exhaust(g)
+    body(g)
+    jets(coll, m, g)
     steering(coll, m)
-    suspension(coll, m)
-    nozzles(coll, m)
-
-    assembly("fork_top", coll, STEERING_HEAD - FORK * 0.1, point="fork_top")
-    assembly("muffler_tip", coll, V((0.155, 0.14, -0.9)),
-             point="muffler_tip")
-
-    # Where the rider sits, puts their feet, and holds on.
-    assembly("saddle", coll, V((0, 0.49, -0.24)), point="saddle")
+    helmet(coll, m)
+    points = {"spring_bottom": SPRING_FOOT, "muffler_inlet": MUFFLER,
+              "saddle": SEAT, "headlight": LIGHT, "muffler_tip": EXHAUST,
+              "fork_top": HEAD + FORK * .10}
     for s, tag in ((-1, "left"), (1, "right")):
-        assembly(f"peg_{tag}", coll, V((0.215 * s, -0.035, 0.02)),
-                 point=f"peg_{tag}")
-        assembly(f"grip_{tag}", coll,
-                 STEERING_HEAD + V((0.31 * s, 0.275, -0.255)),
-                 point=f"grip_{tag}")
-
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+        points["grab_" + tag] = mirror(GRAB, s)
+        points["clamp_" + tag] = mirror(YOKE, s)
+        points["peg_" + tag] = mirror(PEG, s)
+        points["grip_" + tag] = mirror(GRIP, s)
+    for name, p in points.items():
+        assembly(name, coll, p, point=name)
     bpy.ops.wm.save_as_mainfile(filepath=OUT, compress=True)
     print(f"wrote {OUT}: {len(coll.objects)} objects")
 
 
-def wheel(coll, m):
-    """A 17-inch spoked wheel around the x axle: a chrome rim, 36 spokes
-    laced to a big drum hub, and a 2.75 trail tyre with a block tread.
-    The rear empty exports it; the front one only displays a copy."""
-    rear = assembly("wheel", coll, REAR_AXLE, mesh="wheel",
-                    point="rear_axle")
-    o = V((0, 0, 0))
-    section = 0.036
-    carcass = RIM_RADIUS + section
-    part(rear, "tyre", torus(o, RIGHT, UP, carcass - 0.004,
-                             (section, 0.034), 40, 8), m["tire"])
-    blocks = []
-    count = 44
-    for i in range(count):
-        a = 2 * math.pi * i / count
-        out = UP * math.cos(a) + FORWARD * math.sin(a)
-        tangent = RIGHT.cross(out)
-        for x in ((-0.019, 0.019) if i % 2 else (-0.026, 0.0, 0.026)):
-            centre = out * (WHEEL_RADIUS - 0.009) + RIGHT * x
-            blocks.append(slab(centre, (0.0085, 0.009, 0.011),
-                               axes=(RIGHT, out, tangent)))
-    part(rear, "tread", merge(*blocks), m["tire"], levels=0, bevel=0.003,
-         smooth=False)
-    part(rear, "rim", torus(o, RIGHT, UP, RIM_RADIUS,
-                            (0.012, 0.03), 40, 6), m["rim"])
-    # The drum: a broad alloy hub with its brake plate on one side.
-    part(rear, "hub", loft([
-        (V((-0.06, 0, 0)), 0.03, 0.03),
-        (V((-0.05, 0, 0)), 0.068, 0.068),
-        (V((0.035, 0, 0)), 0.068, 0.068),
-        (V((0.045, 0, 0)), 0.05, 0.05),
-        (V((0.06, 0, 0)), 0.03, 0.03),
-    ], UP, sides=14), m["alloy"])
-    part(rear, "brake_plate", loft([
-        (V((-0.064, 0, 0)), 0.064, 0.064),
-        (V((-0.07, 0, 0)), 0.05, 0.05),
-    ], UP, sides=14), m["dark_alloy"], levels=0, smooth=False)
-    spokes = []
-    for i in range(36):
-        a = 2 * math.pi * i / 36
-        out = UP * math.cos(a) + FORWARD * math.sin(a)
-        tangent = RIGHT.cross(out)
-        side = 0.045 if i % 2 else -0.045
-        lean = 1 if (i // 2) % 2 else -1
-        spokes.append(tube([RIGHT * side + out * 0.055 +
-                            tangent * (0.02 * lean),
-                            out * (RIM_RADIUS - 0.008) + RIGHT * (side * 0.15)],
-                           0.0022, sides=4))
-    part(rear, "spokes", merge(*spokes), m["chrome"], levels=0)
-
-    front = assembly("front_wheel", coll, FRONT_AXLE, point="front_axle")
-    for child in rear.children:
-        dup = child.copy()
-        coll.objects.link(dup)
-        dup.parent = front
-
-
-def chassis(coll, m):
-    c = assembly("chassis", coll, V((0, 0, 0)), mesh="chassis")
-    head = STEERING_HEAD
-
-    # The head tube, and the spine: one big tube sweeping down from the
-    # head to the pressed body, under a silver shroud.
-    part(c, "head_tube", tube([head + UP * 0.05 - FORK * 0.0,
-                               head + FORK * 0.13], 0.03, sides=10),
-         m["frame"])
-    spine = [head + FORK * 0.06 + FORWARD * -0.02, V((0, 0.33, 0.28)),
-             V((0, 0.2, 0.14)), V((0, 0.12, 0.02)), V((0, 0.14, -0.1))]
-    part(c, "spine", tube(spine, 0.035, sides=8), m["frame"])
-    part(c, "shroud", loft([
-        (head + FORK * 0.08 + FORWARD * -0.035, 0.05, 0.05),
-        (V((0, 0.34, 0.285)), 0.062, 0.085),
-        (V((0, 0.22, 0.165)), 0.068, 0.095),
-        (V((0, 0.14, 0.05)), 0.07, 0.09),
-        (V((0, 0.13, -0.06)), 0.075, 0.075),
-    ], RIGHT, sides=10), m["shroud"])
-    # The name in raised chrome down the shroud's sides, a slim plate
-    # each side standing in for the letters.
-    for s in (-1, 1):
-        mid = V((0.072 * s, 0.24, 0.18))
-        run = (V((0, 0.34, 0.285)) - V((0, 0.14, 0.05))).normalized()
-        part(c, f"badge{s}", slab(mid, (0.004, 0.018, 0.085),
-                                  axes=(RIGHT, RIGHT.cross(run) * -1, run)),
-             m["lettering"], levels=0, bevel=0.003)
-
-    # The cradle: a slim silver tube each side from under the head round
-    # the engine's front to the footpeg bar.
-    for s in (-1, 1):
-        part(c, f"cradle{s}", tube([
-            head + FORK * 0.12 + RIGHT * (0.02 * s),
-            V((0.05 * s, 0.12, 0.33)),
-            V((0.075 * s, -0.06, 0.3)),
-            V((0.085 * s, -0.12, 0.18)),
-            V((0.085 * s, -0.115, 0.0)),
-        ], 0.011, sides=6), m["chrome"], levels=0)
-
-    # The pressed steel body: the tank's housing under the seat, swelling
-    # back to the rear fender, which arches over the wheel to the tail.
-    part(c, "body", loft([
-        (V((0, 0.16, -0.06)), 0.07, 0.07),
-        (V((0, 0.2, -0.15)), 0.115, 0.115),
-        (V((0, 0.24, -0.3)), 0.135, 0.12),
-        (V((0, 0.27, -0.46)), 0.13, 0.095),
-        (V((0, 0.31, -0.6)), 0.12, 0.06),
-        (V((0, 0.33, -0.66)), 0.1, 0.04),
-    ], RIGHT, sides=12), m["orange"])
-    fender = arc(REAR_AXLE, 0.33, -35, 118, 10)
-    part(c, "rear_fender", loft([(p, 0.068, 0.01) for p in fender],
-                                RIGHT, sides=8), m["orange"])
-    for s in (-1, 1):
-        part(c, f"fender_skirt{s}", loft([
-            (V((0.072 * s, 0.24, -0.38)), 0.008, 0.06),
-            (V((0.074 * s, 0.24, -0.6)), 0.008, 0.08),
-            (V((0.072 * s, 0.17, -0.82)), 0.008, 0.06),
-        ], UP, sides=6), m["orange"])
-
-    # The grey box under the seat each side: the air cleaner and the
-    # battery and tools.
-    for s in (-1, 1):
-        part(c, f"side_box{s}", slab(V((0.1 * s, 0.07, -0.25)),
-                                     (0.05, 0.085, 0.085)),
-             m["shroud"], bevel=0.015)
-
-    # The seat: a long single saddle, pleated across, its edge piped.
-    part(c, "seat", loft([
-        (V((0, 0.4, -0.03)), 0.08, 0.035),
-        (V((0, 0.445, -0.09)), 0.13, 0.045),
-        (V((0, 0.45, -0.25)), 0.14, 0.048),
-        (V((0, 0.445, -0.4)), 0.13, 0.045),
-        (V((0, 0.42, -0.45)), 0.1, 0.03),
-    ], RIGHT, sides=12), m["seat"])
-    pleats = []
-    for i in range(7):
-        z = -0.1 - 0.045 * i
-        pleats.append(loft([(V((-0.11, 0.467, z)), 0.005, 0.003),
-                            (V((-0.06, 0.489, z)), 0.005, 0.003),
-                            (V((0.0, 0.495, z)), 0.005, 0.003),
-                            (V((0.06, 0.489, z)), 0.005, 0.003),
-                            (V((0.11, 0.467, z)), 0.005, 0.003)],
-                           FORWARD, sides=4))
-    part(c, "pleats", merge(*pleats), m["seat"], levels=0)
-    part(c, "seat_trim", torus(V((0, 0.415, -0.24)), UP, FORWARD, 0.13,
-                               (0.006, 0.006), 24, 4), m["chrome"],
-         levels=0)
-
-    # The rack: a chrome tube frame over the fender, a pierced plate
-    # across it, and legs down to the body and the fender's sides.
-    rack_y = 0.36
-    rail = []
-    for s in (-1, 1):
-        rail.append(tube([
-            V((0.12 * s, rack_y - 0.03, -0.45)),
-            V((0.13 * s, rack_y, -0.5)),
-            V((0.13 * s, rack_y, -0.97)),
-            V((0.1 * s, rack_y + 0.005, -1.0)),
-        ], 0.01, sides=6))
-        rail.append(tube([V((0.12 * s, rack_y, -0.98)),
-                          V((0.1 * s, 0.2, -0.96))], 0.009, sides=6))
-        rail.append(tube([V((0.125 * s, rack_y, -0.72)),
-                          V((0.09 * s, 0.25, -0.68))], 0.009, sides=6))
-    rail.append(tube([V((-0.1, rack_y + 0.005, -1.0)),
-                      V((0.1, rack_y + 0.005, -1.0))], 0.01, sides=6))
-    # A grab hoop standing at the rack's rear end.
-    rail.append(tube([V((-0.1, rack_y, -1.0)), V((-0.09, rack_y + 0.07, -1.01)),
-                      V((0.09, rack_y + 0.07, -1.01)), V((0.1, rack_y, -1.0))],
-                     0.009, sides=6))
-    part(c, "rack", merge(*rail), m["chrome"], levels=0)
-    part(c, "rack_plate", slab(V((0, rack_y + 0.004, -0.74)),
-                               (0.12, 0.004, 0.23)), m["chrome"],
-         levels=0, bevel=0.004)
-    holes = []
-    for i in range(4):
-        for j in (-1, 1):
-            holes.append(slab(V((0.055 * j, rack_y + 0.009, -0.58 - 0.105 * i)),
-                              (0.03, 0.002, 0.03)))
-    part(c, "rack_holes", merge(*holes), m["black"], levels=0)
-
-    # The tail light and the plate's bracket below it.
-    part(c, "tail_light", slab(V((0, 0.24, -1.0)), (0.045, 0.028, 0.025)),
-         m["tail_light"], levels=0, bevel=0.008)
-    part(c, "tail_base", slab(V((0, 0.24, -0.975)), (0.05, 0.032, 0.012)),
-         m["black"], levels=0, bevel=0.006)
-    part(c, "plate_bracket", slab(V((0, 0.13, -0.98)), (0.07, 0.06, 0.004),
-                                  axes=(RIGHT, (UP + FORWARD * 0.2)
-                                        .normalized(),
-                                        (FORWARD - UP * 0.2).normalized())),
-         m["black"], levels=0, bevel=0.004)
-
-    # The engine lies flat under the spine: an alloy crankcase with its
-    # covers, and a finned cylinder pointing forward.
-    part(c, "crankcase", slab(V((0, -0.02, -0.04)), (0.1, 0.085, 0.13)),
-         m["alloy"], bevel=0.035)
-    part(c, "clutch_cover", loft([
-        (V((0.1, -0.02, 0.0)), 0.075, 0.075),
-        (V((0.135, -0.02, 0.0)), 0.065, 0.065),
-    ], UP, sides=14), m["alloy"])
-    part(c, "flywheel_cover", loft([
-        (V((-0.1, -0.03, -0.05)), 0.07, 0.07),
-        (V((-0.13, -0.03, -0.05)), 0.06, 0.06),
-    ], UP, sides=14), m["alloy"])
-    cylinder = V((0, 0.0, 0.1))
-    part(c, "cylinder", loft([
-        (cylinder, 0.055, 0.055),
-        (cylinder + FORWARD * 0.16, 0.05, 0.05),
-    ], RIGHT, sides=10), m["alloy"])
-    fins = []
-    for i in range(6):
-        z = 0.115 + 0.025 * i
-        fins.append(loft([(V((0, 0.0, z)), 0.075, 0.072),
-                          (V((0, 0.0, z + 0.006)), 0.075, 0.072)],
-                         RIGHT, sides=10))
-    part(c, "fins", merge(*fins), m["alloy"], levels=0)
-    part(c, "cam_cover", blob(V((0, 0.0, 0.27)), (0.05, 0.05, 0.03), 10, 6),
-         m["alloy"])
-    part(c, "skid_plate", slab(V((0, -0.115, 0.06)), (0.075, 0.006, 0.17),
-                               axes=(RIGHT, (UP + FORWARD * 0.12)
-                                     .normalized(),
-                                     (FORWARD - UP * 0.12).normalized())),
-         m["frame"], levels=0, bevel=0.004)
-
-    # The exhaust: the header out of the cylinder's underside, up the
-    # right side in a corrugated chrome shield, and the silencer running
-    # back at seat height under a pierced heat guard.
-    part(c, "header", corrugated([
-        V((0.0, -0.05, 0.25)), V((0.07, -0.08, 0.27)),
-        V((0.14, -0.03, 0.2)), V((0.155, 0.08, 0.08)),
-        V((0.155, 0.14, -0.04)), V((0.155, 0.14, -0.1)),
-    ], 0.028, 14, ref=RIGHT), m["chrome"], levels=0)
-    part(c, "silencer", loft([
-        (V((0.155, 0.14, -0.09)), 0.036, 0.036),
-        (V((0.155, 0.14, -0.2)), 0.042, 0.042),
-        (V((0.155, 0.14, -0.84)), 0.042, 0.042),
-        (V((0.155, 0.14, -0.9)), 0.025, 0.025),
-    ], UP, sides=12), m["chrome"])
-    part(c, "heat_guard", loft([
-        (V((0.192, 0.14, -0.13)), 0.01, 0.045),
-        (V((0.196, 0.14, -0.5)), 0.01, 0.05),
-        (V((0.192, 0.14, -0.84)), 0.01, 0.045),
-    ], UP, sides=6), m["chrome"])
-    slots = []
-    for i in range(26):
-        slots.append(slab(V((0.205, 0.14, -0.16 - 0.026 * i)),
-                          (0.002, 0.034, 0.006)))
-    part(c, "guard_slots", merge(*slots), m["black"], levels=0)
-
-    # The footpeg bar across under the engine, with rubbers; the kick
-    # lever on the right and the heel-and-toe shifter on the left.
-    part(c, "peg_bar", tube([V((-0.24, -0.05, 0.02)),
-                             V((0.24, -0.05, 0.02))], 0.011, sides=6),
-         m["frame"], levels=0)
-    for s in (-1, 1):
-        part(c, f"peg_rubber{s}", loft([
-            (V((0.17 * s, -0.05, 0.02)), 0.02, 0.02),
-            (V((0.25 * s, -0.05, 0.02)), 0.021, 0.021),
-        ], UP, sides=8), m["rubber"])
-    part(c, "kick_lever", tube([V((0.14, -0.0, -0.12)), V((0.17, 0.02, -0.2)),
-                                V((0.19, -0.02, -0.33))], 0.009, sides=5),
-         m["chrome"], levels=0)
-    part(c, "shifter", tube([V((-0.13, -0.04, -0.06)), V((-0.17, -0.07, 0.03)),
-                             V((-0.2, -0.065, 0.1))], 0.008, sides=5),
-         m["chrome"], levels=0)
-
-
-def steering(coll, m):
-    """What turns with the bars about the steering head: the clamps, the
-    fork's orange covers and rubber gaiters, the headlamp and the
-    speedometer, and the braced high bars with their mirrors."""
-    st = assembly("steering", coll, STEERING_HEAD, mesh="steering",
-                  point="steering_head")
-    o = V((0, 0, 0))
-    up = -FORK
-    for s in (-1, 1):
-        x = RIGHT * (0.075 * s)
-        part(st, f"cover{s}", loft([
-            (x + up * 0.09, 0.03, 0.03),
-            (x + FORK * 0.06, 0.036, 0.036),
-            (x + FORK * 0.16, 0.034, 0.034),
-        ], RIGHT, sides=10), m["orange"])
-        part(st, f"gaiter{s}", corrugated(
-            [x + FORK * 0.16, x + FORK * 0.33], 0.029, 7, ref=RIGHT,
-            depth=0.005), m["rubber"], levels=0)
-        # Amber reflectors on the covers' fronts.
-        part(st, f"reflector{s}", slab(x + FORK * 0.07 + RIGHT * (0.03 * s)
-                                       + FORWARD * 0.012,
-                                       (0.004, 0.015, 0.012)),
-             m["amber"], levels=0, bevel=0.003)
-    part(st, "top_clamp", slab(o + up * 0.075, (0.11, 0.012, 0.035)),
-         m["frame"], bevel=0.008)
-    part(st, "bottom_clamp", slab(o + FORK * 0.135, (0.11, 0.014, 0.04)),
-         m["frame"], bevel=0.008)
-
-    # The headlamp in an orange shell ahead of the fork, a chrome rim,
-    # and the round speedometer on top looking back at the rider.
-    lamp = up * 0.03 + FORWARD * 0.1
-    part(st, "lamp_shell", blob(lamp, (0.082, 0.08, 0.075), 14, 8),
-         m["orange"])
-    part(st, "lamp_rim", torus(lamp + FORWARD * 0.06, FORWARD, UP, 0.066,
-                               (0.008, 0.009), 24, 6), m["chrome"],
-         levels=0)
-    part(st, "lens", blob(lamp + FORWARD * 0.063, (0.062, 0.062, 0.018),
-                          14, 6), m["lens"])
-    dial = up * 0.1 + FORWARD * 0.055
-    face = (UP - FORWARD * 0.5).normalized()
-    part(st, "speedo", loft([
-        (dial - face * 0.02, 0.038, 0.038),
-        (dial + face * 0.02, 0.042, 0.042),
-    ], RIGHT, sides=14), m["black"])
-    part(st, "speedo_face", loft([
-        (dial + face * 0.021, 0.034, 0.034),
-        (dial + face * 0.023, 0.034, 0.034),
-    ], RIGHT, sides=14), m["glass"], levels=0)
-
-    # The bars: up out of the clamp, splaying, then back to the grips,
-    # with a cross brace, black grips, levers, and long-stalked mirrors.
-    bar = []
-    for s in (-1, 1):
-        bar.append(tube([
-            V((0.035 * s, 0.085, -0.01)), V((0.07 * s, 0.14, -0.04)),
-            V((0.15 * s, 0.24, -0.13)), V((0.23 * s, 0.27, -0.215)),
-            V((0.34 * s, 0.278, -0.265)),
-        ], 0.011, sides=8))
-    bar.append(tube([V((-0.035, 0.085, -0.01)), V((0.035, 0.085, -0.01))],
-                    0.012, sides=8))
-    bar.append(tube([V((-0.135, 0.225, -0.115)), V((0.135, 0.225, -0.115))],
-                    0.008, sides=6))
-    part(st, "bars", merge(*bar), m["chrome"], levels=0)
-    for s in (-1, 1):
-        part(st, f"grip{s}", loft([
-            (V((0.255 * s, 0.273, -0.228)), 0.016, 0.016),
-            (V((0.345 * s, 0.28, -0.27)), 0.017, 0.017),
-        ], UP, sides=8), m["rubber"])
-        part(st, f"lever{s}", tube([
-            V((0.21 * s, 0.27, -0.2)), V((0.27 * s, 0.262, -0.17)),
-            V((0.32 * s, 0.262, -0.19)),
-        ], 0.005, sides=4), m["chrome"], levels=0)
-        stalk = [V((0.2 * s, 0.265, -0.19)), V((0.215 * s, 0.42, -0.2)),
-                 V((0.24 * s, 0.5, -0.17))]
-        part(st, f"mirror_stalk{s}", tube(stalk, 0.005, sides=4),
-             m["chrome"], levels=0)
-        glass = V((0.25 * s, 0.53, -0.16))
-        part(st, f"mirror{s}", loft([
-            (glass + FORWARD * 0.008, 0.042, 0.042),
-            (glass - FORWARD * 0.006, 0.045, 0.045),
-        ], RIGHT, sides=12), m["chrome"])
-        part(st, f"mirror_glass{s}", loft([
-            (glass - FORWARD * 0.0075, 0.038, 0.038),
-            (glass - FORWARD * 0.009, 0.038, 0.038),
-        ], RIGHT, sides=12), m["glass"], levels=0)
-    part(st, "cables", tube([V((-0.2, 0.26, -0.19)), V((-0.12, 0.16, -0.12)),
-                             V((-0.06, 0.02, -0.06)), V((-0.04, -0.1, -0.06))],
-                            0.0045, sides=4), m["black"], levels=0)
-    assembly("headlight", coll, STEERING_HEAD + lamp + FORWARD * 0.07,
-             point="headlight")
-
-
-def suspension(coll, m):
-    # Fork sliders: chrome lowers rising into the gaiters, with the axle
-    # lugs, the drum's brake arm, and the orange front fender on its
-    # chrome stays, which rides up and down with the wheel.
-    sl = assembly("fork_sliders", coll, FRONT_AXLE, mesh="fork_sliders")
-    for s in (-1, 1):
-        x = RIGHT * (0.075 * s)
-        part(sl, f"slider{s}", tube([x - FORK * 0.02, x - FORK * 0.21],
-                                    0.024, sides=10), m["chrome"])
-        part(sl, f"lug{s}", slab(x, (0.016, 0.025, 0.028)), m["alloy"],
-             bevel=0.008)
-    fender = arc(V((0, 0, 0)), 0.33, -75, 60, 9)
-    part(sl, "front_fender", loft([(p, 0.06, 0.009) for p in fender],
-                                  RIGHT, sides=8), m["orange"])
-    stays = []
-    for s in (-1, 1):
-        for a in (-55, 40):
-            p = arc(V((0, 0, 0)), 0.33, a, a, 2)[0]
-            stays.append(tube([RIGHT * (0.075 * s) + p * 0.08,
-                               p + RIGHT * (0.062 * s)], 0.0055, sides=5))
-    part(sl, "fender_stays", merge(*stays), m["chrome"], levels=0)
-
-    # Swingarm: two orange pressed arms from the pivot to the axle, joined
-    # ahead of the wheel, and the chain's guard along the left one.
-    sa = assembly("swingarm", coll, SWINGARM_PIVOT, mesh="swingarm",
-                  point="swingarm_pivot")
-    axle = REAR_AXLE - SWINGARM_PIVOT
-    for s in (-1, 1):
-        x = RIGHT * (0.095 * s)
-        part(sa, f"arm{s}", loft([
-            (x + V((0, 0, 0.02)), 0.014, 0.035),
-            (x + axle * 0.5, 0.014, 0.03),
-            (x + axle * 1.06, 0.012, 0.022),
-        ], RIGHT, sides=8), m["orange"])
-    part(sa, "brace", tube([V((-0.095, 0, 0)) + axle * 0.15,
-                            V((0.095, 0, 0)) + axle * 0.15], 0.018),
-         m["orange"])
-    part(sa, "pivot_bolt", tube([V((-0.12, 0, 0)), V((0.12, 0, 0))], 0.016,
-                                sides=8), m["dark_alloy"])
-    part(sa, "chain_guard", loft([
-        (V((-0.118, 0.035, 0.02)), 0.008, 0.03),
-        (V((-0.118, 0.04, 0.0)) + axle * 0.5, 0.008, 0.038),
-        (V((-0.118, 0.035, 0.0)) + axle * 0.95, 0.008, 0.03),
-    ], UP, sides=6), m["black"])
-    part(sa, "chain", loft([
-        (V((-0.1, -0.03, 0.04)), 0.004, 0.006),
-        (V((-0.1, -0.035, 0.0)) + axle * 0.95, 0.004, 0.006),
-    ], UP, sides=4), m["dark_alloy"], levels=0)
-    for s in (-1, 1):
-        part(sa, f"shock_mount{s}", slab(SHOCK_BOTTOM - SWINGARM_PIVOT +
-                                         V((SHOCK_X * s, 0, 0)),
-                                         (0.012, 0.018, 0.018)),
-             m["orange"], bevel=0.005)
-
-    # Twin shocks: a chrome-shrouded body with its spring hung from under
-    # the rack, and a shaft rising from the swingarm into each.
-    sb = assembly("shock_body", coll, SHOCK_TOP, mesh="shock_body",
-                  point="shock_top")
-    down = (SHOCK_BOTTOM - SHOCK_TOP).normalized()
-    side = down.cross(RIGHT)
-    for s in (-1, 1):
-        x = RIGHT * (SHOCK_X * s)
-        part(sb, f"top_eye{s}", tube([x - RIGHT * 0.012, x + RIGHT * 0.012],
-                                     0.013, sides=8), m["black"], levels=0)
-        part(sb, f"shroud{s}", tube([x + down * 0.01, x + down * 0.12],
-                                    0.027, sides=12), m["chrome"])
-        pts = []
-        turns, steps = 6, 6 * 10
-        for i in range(steps + 1):
-            t = i / steps
-            a = 2 * math.pi * turns * t
-            pts.append(x + down * (0.12 + 0.12 * t) +
-                       (RIGHT * math.cos(a) + side * math.sin(a)) * 0.024)
-        part(sb, f"spring{s}", tube(pts, 0.0045, ref=RIGHT, sides=5),
-             m["chrome"], levels=0)
-    ss = assembly("shock_shaft", coll, SHOCK_BOTTOM, mesh="shock_shaft",
-                  point="shock_bottom")
-    for s in (-1, 1):
-        x = RIGHT * (SHOCK_X * s)
-        part(ss, f"shaft{s}", tube([x, x - down * 0.16], 0.009, sides=8),
-             m["chrome"])
-        part(ss, f"eye{s}", tube([x - RIGHT * 0.012, x + RIGHT * 0.012],
-                                 0.013, sides=8), m["black"], levels=0)
-
-
-def nozzles(coll, m):
-    """One jump-jet nozzle, a bell along +z; the game turns it about x."""
-    for s, tag in ((-1, "left"), (1, "right")):
-        n = assembly(f"nozzle_{tag}", coll, V((0.16 * s, -0.04, -0.18)),
-                     mesh="nozzle" if s > 0 else None,
-                     point=f"nozzle_{tag}")
-        n.rotation_euler = (math.radians(90), 0, 0)
-        part(n, f"bell{s}", loft([
-            (V((0, 0, -0.01)), 0.02, 0.02),
-            (V((0, 0, 0.03)), 0.024, 0.024),
-            (V((0, 0, 0.09)), 0.04, 0.04),
-        ], UP, sides=12, close=(True, False)), m["nozzle"])
-        part(n, f"throat{s}", loft([
-            (V((0, 0, 0.085)), 0.034, 0.034),
-            (V((0, 0, 0.05)), 0.018, 0.018),
-        ], UP, sides=12), m["nozzle_inner"], levels=0)
-
-
-build()
+if __name__ == "__main__":
+    build()

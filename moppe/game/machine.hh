@@ -124,7 +124,7 @@ namespace moppe::game {
     displacement_t front_tie, back_tie;
     // The ring over it that the helicopter's line hooks on
     // (game/sling.hh), and where its bridle's legs are made fast (a
-    // bike's two, at its ends, twice over).
+    // pedal bike's two, at its ends, twice over).
     displacement_t ring;
     std::array<displacement_t, 4> legs {};
     // The bumpers of what it tows (the tractor's trailer), in the towed

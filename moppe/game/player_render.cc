@@ -139,6 +139,7 @@ namespace moppe::game {
       render_glider (r,
                      dl,
                      *player.glider,
+                     player.fleet ? &player.fleet->bike : nullptr,
                      time,
                      player_drawing::glider_motion_base (player.owner_slot),
                      player.outfit);

@@ -1,7 +1,7 @@
 // Fleet order is also the companion wire order. Bump wire_version when
 // changing it. Each row supplies the name, body, label and constructor
 // arguments in GameSession (where world and surface are available).
-MOPPE_MACHINE (bike, Vehicle, "Trail Bike", world.spawn_position (),
+MOPPE_MACHINE (bike, Vehicle, "Motocross", world.spawn_position (),
                45 * u::deg, surface, 1800 * u::N, 5.2f * u::kW, 175 * u::kg)
 MOPPE_MACHINE (jeep, Car, "Jeep", surface, mov::jeep_rig)
 MOPPE_MACHINE (tractor, Tractor, "Tractor", surface)

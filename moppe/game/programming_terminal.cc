@@ -1153,8 +1153,7 @@ namespace moppe::game {
 
     if (verb == "recall") {
       act.recall_bike = true;
-      push_shell ("Recalling Trail 90 motorbike to the garage apron.",
-                  radar_green);
+      push_shell ("Recalling motocross bike to the garage apron.", radar_green);
       return act;
     }
 

@@ -534,7 +534,7 @@ build, test, and change the code; read this when working on a feature.
   tallest falls by their lips and feet.
 - Hang glider: boost the bike into the air and press `E` once the deploy
   prompt appears. `A`/`D` bank, `W`/`S` select airspeed, and `Space` flares;
-  the Trail 90 stays tethered beneath the wing. Press `E` again to drop it
+  the motorbike stays tethered beneath the wing. Press `E` again to drop it
   and reduce wing loading; otherwise touching down folds the wing and
   continues on the bike. On iOS, the mount/dismount corner deploys the wing
   while airborne and drops the attached bike while gliding.
@@ -636,11 +636,11 @@ build, test, and change the code; read this when working on a feature.
   the empty's frame, and empties marked `moppe_point` export model-space
   points (axles, pivots, grips, pegs, saddle, harness) that the game
   places parts and the rider by. `tools/figure/export_model.py` writes
-  the generated `moppe/game/{bike,glider}_model.{hh,cc}`; `make models`
-  re-exports both, the jeep, the helicopter, the tractor and its
-  trailer, and the Caddy (`MODELS_REBUILD=1` regenerates the .blend
-  files; on Linux, `make models BLENDER="nix shell nixpkgs#blender -c
-  blender"`). `tools/figure/beauty.py` renders one model's studio
+  `moppe/game/{bike,glider}_model.hh` and the compressed Arrow meshes
+  in `data/models/`. The glider's two bridles stretch from the basebar
+  eyes to the moving fork clamps and the grab strap across the rear
+  subframe. `make models` re-exports all vehicles. `MODELS_REBUILD=1`
+  also regenerates their .blend files from the Python sources. `tools/figure/beauty.py` renders one model's studio
   portrait in Cycles for the README (`screenshots/vehicles/`). Each paint
   carries its material's whole Principled BSDF (`model_mesh::Paint`:
   metallic, roughness, clear coat, transmission, sheen, emission), set
@@ -683,12 +683,16 @@ build, test, and change the code; read this when working on a feature.
   `MOPPE_DEMO=glide` deploys the wing on the autopilot's first high leap,
   and `MOPPE_RIDE_CAMERA=side|front` locks a capture camera beside or
   ahead of the bike, the glider, or the driven jeep, tractor, or Caddy.
+  For a closer look at a vehicle, use `MOPPE_RIDE_CAMERA=detail` with
+  `MOPPE_RIDE_CAMERA_ANGLE=125` (degrees around from behind). Use
+  `orbit` for a moving shot. These follow the helicopter even when it
+  carries a load. The boat keeps its own wider orbit described below.
 - The jeep (`mov::Car` on `jeep_rig`, `moppe/mov/car.*`,
   `models/jeep.blend` from
   `tools/figure/jeep.py`, drawn by `game/jeep_render.*`) waits on a
   verge beside the nearest cart road some 300 m from the trailhead,
   facing along it (`park_jeep`; beside the bike where no road is near).
-  Only the Trail 90 and the tractor stand at the trailhead; each other
+  Only the motorbike and the tractor stand at the trailhead; each other
   machine has a place of its own, logged as `moppe: ... parked`. On foot, `F` beside it drives it (nearer it
   than the bike; the prompt says which) and `F` again steps out; `W`/`S`
   drive and reverse, `A`/`D` steer, `Space` brakes, `Tab` cycles the
@@ -718,7 +722,7 @@ build, test, and change the code; read this when working on a feature.
   cadence through the gears, still while freewheeling), `S` brakes,
   `A`/`D` steer, and `Space` bunny-hops. It is the rigid bike's
   assemblage on another `mov::BikeRig` (`mountain_bike_rig` in
-  `mov/rigid_bike.hh`; the Trail 90 is `trail90_rig`), and the session
+  `mov/rigid_bike.hh`; the MX 17 uses `trail90_rig`), and the session
   holds it as a second `mov::Vehicle` (`GameSession::mountain_bike`,
   `Doing::driving (Machine::mountain_bike)`). `MOPPE_DEMO=mountain_bike` (`tools/record OUT.mp4
   mountain_bike`) pedals it on the autopilot; the other player sees it
@@ -841,7 +845,7 @@ build, test, and change the code; read this when working on a feature.
   front wheel, so a held skid with the bars over brakes the bike round
   into a new heading, throwing a fan of dirt; let go, the tyre grips
   again gradually (`RigidBikeControls::skid`, `Vehicle::set_skid`).
-- Wheelies, on the Trail 90: riding, hold `R` (the controller's left
+- Wheelies on the MX 17: riding, hold `R` (the controller's left
   shoulder) to lean back and open the throttle: the rider's weight goes
   back, the traction control lets the front come up, and the throttle
   rolls on progressively, so the drive lifts the front wheel and the
@@ -855,16 +859,17 @@ build, test, and change the code; read this when working on a feature.
   five (`m_wheelie_m` in game_session.cc); `MOPPE_DEMO=wheelie`
   (`tools/record OUT.mp4 wheelie`) rides them on the autopilot
   (companion wire version 11).
-- The bike (`models/bike.blend` from `tools/figure/bike.py`, drawn by
-  `game/vehicle_render.*`, ridden as `Doing::driving (Machine::bike)`) is a 1972 Honda CT90
-  Trail 90 at life size, which Krisjanis named as the classic to clone:
-  Candy Orange pressed body and swingarm, silver shroud over the spine,
-  the engine lying flat under it, the exhaust up the right side in a
-  corrugated shield to a perforated guard at seat height, a big chrome
-  rack, telescopic fork in gaiters, high braced bars with mirrors, 17-
-  inch spoked wheels 1.22 m apart (`trail90_rig`: 5.2 kW, 175 kg with
-  its rider, some 80 km/h flat out). Only the jump jets under it are
-  no Honda's.
+- The orange MX 17 (`models/bike.blend` from `tools/figure/bike.py`,
+  drawn by `game/vehicle_render.*`) uses the original Trail 90 simulation
+  (`trail90_rig`, 1.22 m between axles, 5.2 kW, 175 kg with its rider).
+  The knobby front and rear wheels have different rims and share a
+  290 mm rolling radius. The fork telescopes, the chain swings with the
+  rear wheel and the monoshock coil compresses between its two collars.
+  The hiker puts on a full-face helmet, rises on the pegs as the wheels
+  extend and folds into landings. The garage colour follows the shrouds,
+  helmet, tail, hand guards and fender. In Blender, tag materials with
+  `moppe_repaint` set to `body` or `rim` to opt a vehicle into explicit
+  paint slots. Leave the marks off to keep automatic colour selection.
 - The helicopter (`moppe/mov/helicopter.*`, `models/helicopter.blend`
   from `tools/figure/helicopter.py`, drawn by `game/helicopter_render.*`)
   stands on a pad of its own a few hundred metres from the trailhead,
