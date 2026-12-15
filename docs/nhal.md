@@ -254,13 +254,15 @@ checks, including a steep departure from the grass and a fire boundary.
   stable rank thin its blades into seven indexed indirect draws, one to
   64 shoots in powers of two. The two cutout draws keep complete fern
   rosettes at their own scale and resolve individual flowering shoots,
-  including heather, fireweed and seed heads. Their roots sample the
-  same local height refinements as the soil.
+  including heather, fireweed and seed heads. Each tile reconstructs the
+  slope and height of the actual ground triangle once, including roads
+  and fine detail. All of its shoots share that plane.
 * **Flowers.** Daisies, buttercups, harebells, campion and wood anemones
   use a separate 65 cm lattice. Each species has two index ranges over
   the same stems and petals. A per-plant threshold reduces the mesh as
   the head shrinks, preserving the outline and colour through the change.
-  Root, wind, scale and orientation stay fixed across levels. Each draw
+  Root height uses the same triangle fit per plant. Wind, scale and
+  orientation stay fixed across levels. Each draw
   has a bounded reservation counter separate from its instance count.
 * **Sward.** `sward-cells` and `sward-patches` keep the visible 16 m
   patches in window order so the blending order is repeatable. A lifted
@@ -300,7 +302,13 @@ both effects together with the jittered geometry.
 
 The stand's rasters of canopy closure and fallen leaves shade
 the forest floor and thin and dry the grass beneath them. Trunks root into
-the soil with flared buttresses.
+the soil with flared buttresses. The streamer uses the same triangle as
+the foot probe, shearing the root flare to its slope and keeping the
+trunk upright. A dark inner fold shades the join.
+
+Around buildings, the nearest eight footprints block a portion of the
+sky even where the wall is outside the camera view. This supplements
+the screen-space horizon at the foundation.
 
 Weather (`MOPPE_WEATHER`, `game/weather.hh`) is authored: mist and drizzle
 grey and lower the sky, dim the sun, and raise the sky's light; the

@@ -390,7 +390,7 @@ namespace moppe::nhal::world {
     m_frame.split_scene_pass ("undergrowth: sward");
     draw_sward (terrain, stand, water);
     m_frame.split_scene_pass ("undergrowth: blades");
-    draw_blades (params, terrain, stand, water);
+    draw_blades (params, terrain, stand);
     m_frame.split_scene_pass ("undergrowth: flowers");
     draw_flowers (params, terrain, stand);
   }
@@ -413,8 +413,7 @@ namespace moppe::nhal::world {
 
   void GrassPass::draw_blades (const render::UndergrowthParams& params,
                                TerrainPass& terrain,
-                               const TerrainStandInfo& stand,
-                               const TerrainWaterInfo& water) {
+                               const TerrainStandInfo& stand) {
     Device& device = m_frame.device ();
     shaders::grass::Grass grass = m_block;
     grass.interaction =
@@ -424,10 +423,8 @@ namespace moppe::nhal::world {
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, grass);
     device.set_buffer (2, m_tiles);
-    device.set_uniforms (4, terrain.terrain_block (stand, water));
     device.set_buffer (5, m_tile_data);
     terrain.bind_ground_textures (stand);
-    device.set_texture (2, terrain.fine_heights ());
     m_frame.bind_world_gi (13, 14, 15);
     for (std::uint32_t c = 0; c < grass_classes; ++c) {
       shaders::grass::Draw draw {};
@@ -442,10 +439,8 @@ namespace moppe::nhal::world {
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, grass);
     device.set_buffer (2, m_tiles);
-    device.set_uniforms (4, terrain.terrain_block (stand, water));
     device.set_buffer (5, m_tile_data);
     terrain.bind_ground_textures (stand);
-    device.set_texture (2, terrain.fine_heights ());
     m_frame.bind_world_gi (13, 14, 15);
     shaders::grass_fern::Draw fern_draw {};
     fern_draw.class_ = {

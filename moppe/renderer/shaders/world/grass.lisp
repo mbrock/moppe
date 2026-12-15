@@ -332,6 +332,43 @@
 
 (define-shader-abstraction grass-live-limit () '(uint 131072))
 
+;;; One tangent plane per live 44 cm patch. The terrain rasterizes the
+;;; three corners of a near strip, including the cut below the road. A
+;;; direct fine-height lookup at a stem can be half a metre higher. Pay
+;;; for the fit here, once, in place of the texture reads at every vertex
+;;; of every shoot. The two slopes are signed rise per metre.
+(define-shader-abstraction sward-plane (xz)
+  `(let* ((spacing (vec2 (swizzle scale :x) (swizzle scale :z)))
+          (stride 0.25)
+          (st (* spacing stride))
+          (at-grid (/ ,xz st))
+          (f (fract at-grid))
+          (upper (> (+ (swizzle f :x) (swizzle f :y)) 1.0))
+          (flip (if upper -1.0 1.0))
+          (origin (+ (floor at-grid)
+                     (if upper (vec2 1.0 1.0) (vec2 0.0 0.0))))
+          (phase (* (- at-grid origin) flip))
+          (h (counted-fold (k (uint 3) total (vec3 0.0 0.0 0.0))
+               (let* ((corner (if (= k (uint 0)) (vec2 0.0 0.0)
+                                  (if (= k (uint 1)) (vec2 1.0 0.0)
+                                      (vec2 0.0 1.0))))
+                      (g (* (+ origin (* corner flip)) stride))
+                      (extent (swizzle size :xy))
+                      (field-height (ground-height-between heights
+                                                            fine-heights g
+                                                            extent))
+                      (ground-xz (* g spacing))
+                      (from-camera (- ground-xz (swizzle camera-position :xz)))
+                      (formed (terrain-road-height))
+                      (y (* (swizzle formed :x) (swizzle scale :y))))
+                 (+ total (* y (vec3 (if (= k (uint 0)) 1.0 0.0)
+                                   (swizzle corner :x) (swizzle corner :y)))))))
+          (delta (- (swizzle h :yz)
+                    (vec2 (swizzle h :x) (swizzle h :x))))
+          (slope (/ (* delta flip) st)))
+     (vec3 (+ (swizzle h :x) (dot phase delta))
+           (swizzle slope :x) (swizzle slope :y))))
+
 (define-shader grass-tiles-compute
     (:stage :compute
      :workgroup-size (64 1 1)
@@ -473,11 +510,15 @@
                          (fringe (mix 0.112 0.44 (* mound mound mound)))
                          (tuft-height (mix fringe (max lift fringe)
                                            (smoothstep 0.02 0.42 turf)))
+                         (plane (sward-plane centre))
+                         ;; Keep the same five vec4s per tile. The count
+                         ;; is integral, leaving its fraction for mound.
+                         (count-mound (+ (float shoots) (* 0.5 mound)))
                          (base (* pool (uint 5))))
                     (set-buffer-element tile-data base
                                         (vec4 (swizzle cell :x)
                                               (swizzle cell :y)
-                                              (float shoots) mound))
+                                              count-mound (swizzle plane :x)))
                     (set-buffer-element tile-data (+ base (uint 1))
                                         (vec4 (* leaf clear) wet
                                               canopy field))
@@ -487,8 +528,8 @@
                                               (swizzle tint :z)
                                               tuft-height))
                     (set-buffer-element tile-data (+ base (uint 3))
-                                        (vec4 heather (swizzle normal :x)
-                                              (swizzle normal :z) fans))
+                                        (vec4 heather (swizzle plane :y)
+                                              (swizzle plane :z) fans))
                     (set-buffer-element tile-data (+ base (uint 4))
                                         (vec4 (swizzle g-now :x)
                                               (swizzle g-now :y)
@@ -558,17 +599,14 @@
                  (grass :uniform-block :binding 1 :members #.*grass*)
                  (tiles :storage-buffer :binding 2 :element :uint)
                  (draw :uniform-block :binding 3 :members #.*grass-class*)
-                 (terrain :uniform-block :binding 4 :members #.*terrain*)
-                 (tile-data :storage-buffer :binding 5 :element :vec4)
-                 (heights :texture-2d :binding 0)
-                 (fine-heights :texture-2d :binding 2)))
+                 (tile-data :storage-buffer :binding 5 :element :vec4)))
   (let* ((entry (buffer-element tiles (+ (uint (swizzle class :x))
                                          instance-index)))
          (fern (> (swizzle class :y) 0.5))
          (pool (if fern (/ entry (uint 16)) entry))
          (base (* pool (uint 5)))
          (d0 (buffer-element tile-data base))
-         (shoots (uint (+ (swizzle d0 :z) 0.5)))
+         (shoots (uint (swizzle d0 :z)))
          (shoot (+ (/ vertex-index (uint 10))
                    (if fern (* (mod entry (uint 16)) (uint 6)) (uint 0)))))
     (set-output clip-position (vec4 0.0 0.0 2.0 1.0))
@@ -584,7 +622,7 @@
     (set-output then (vec4 0.0 0.0 0.0 1.0))
     (when (or fern (< shoot shoots))
       (let* ((cell (swizzle d0 :xy))
-             (mound (swizzle d0 :w))
+             (mound (* 2.0 (fract (swizzle d0 :z))))
              (d1 (buffer-element tile-data (+ base (uint 1))))
              (d2 (buffer-element tile-data (+ base (uint 2))))
              (d3 (buffer-element tile-data (+ base (uint 3))))
@@ -598,7 +636,9 @@
              (blade-tint (swizzle d2 :xyz))
              (canopy-height (swizzle d2 :w))
              (heather (swizzle d3 :x))
-             (ground-normal (normalize (unpack-normal (swizzle d3 :yz))))
+             (grade (swizzle d3 :yz))
+             (ground-normal (normalize (vec3 (* -1.0 (swizzle grade :x)) 1.0
+                                             (* -1.0 (swizzle grade :y)))))
              (fans (swizzle d3 :w))
              (id (cell-identity cell))
              (clump-id (fern-clump-id id (/ shoot (uint 6))))
@@ -628,8 +668,8 @@
              (plant-xz (if fern
                            (+ clump-xz (* blade-jit 0.06))
                            root-xz))
-             (plant-h (sample-ground-fine heights fine-heights
-                                          plant-xz lattice))
+             (centre (* (+ cell (vec2 0.5 0.5)) tile))
+             (plant-h (+ (swizzle d0 :w) (dot grade (- plant-xz centre))))
              (eye (swizzle camera-position :xyz))
              (root (vec3 (swizzle plant-xz :x) plant-h (swizzle plant-xz :y)))
              (offset (- root eye))
@@ -1834,9 +1874,9 @@
                       (while (< i (uint 3))
                         (let* ((fid (uvec2 (+ uc (* i (uint 374761393)))
                                            (+ vc (* i (uint 668265263)))))
-                               (size (+ 0.78 (* 0.52
+                               (flower-size (+ 0.78 (* 0.52
                                              (plant-hash fid (uint 4)))))
-                               (px (* pixels size))
+                               (px (* pixels flower-size))
                                (keep (* fade (smoothstep 0.36 1.02 px))))
                           (when (and (< (plant-hash fid (uint 1)) chance)
                                      (< (plant-hash fid (uint 7)) keep))
@@ -1857,9 +1897,7 @@
                                        (pxz (+ (* cell tile)
                                                (* (+ (vec2 0.1 0.1)
                                                      (* jitter 0.8)) tile)))
-                                       (py (sample-ground-fine heights
-                                                               fine-heights
-                                                               pxz lattice))
+                                       (py (swizzle (sward-plane pxz) :x))
                                        (yaw (* 6.2831853
                                                (plant-hash fid (uint 5))))
                                        (hv (plant-hash fid (uint 6)))
@@ -1872,7 +1910,7 @@
                                   (set-buffer-element
                                     instances dst
                                     (vec4 (swizzle pxz :x) py (swizzle pxz :y)
-                                          size))
+                                          flower-size))
                                   (set-buffer-element
                                     instances (+ dst (uint 1))
                                     (vec4 yaw (swizzle g-norm :x)
