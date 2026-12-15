@@ -16,6 +16,9 @@ namespace moppe::render {
 
   inline constexpr std::uint32_t flower_species_count = 5;
 
+  // Detailed and reduced index ranges reference the same vertices.
+  inline constexpr auto flower_slice_count = 2 * flower_species_count;
+
   // GPU storage-boundary vertex packed into three vec4 rows (48 bytes) for
   // direct vertex pulling across all NHAL backends:
   //   pos_part   : (x, y, z, part) -- local metres relative to ground root;
@@ -38,7 +41,7 @@ namespace moppe::render {
   struct FlowerMeshLibrary {
     std::vector<FlowerVertex> vertices;
     std::vector<std::uint32_t> indices;
-    std::array<FlowerMeshSlice, flower_species_count> slices {};
+    std::array<FlowerMeshSlice, flower_slice_count> slices {};
   };
 
   // Builds the deterministic, bit-identical library of true 3D botanical

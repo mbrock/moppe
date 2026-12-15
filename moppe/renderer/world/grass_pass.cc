@@ -11,6 +11,16 @@
 #include <vector>
 
 namespace moppe::nhal::world {
+  namespace {
+    // All ten indirect commands followed by one allocation counter per
+    // slice. A saturated slice cannot overrun a draw or the next species.
+    struct FlowerDraws {
+      std::array<DrawIndexedIndirectArgs, render::flower_slice_count> draws {};
+      std::array<std::uint32_t, render::flower_slice_count> reserved {};
+    };
+    static_assert (sizeof (FlowerDraws) == 60 * sizeof (std::uint32_t));
+  }
+
   GrassPass::GrassPass (core::FrameContext& frame) : m_frame (frame) {
     Device& device = m_frame.device ();
     const WorldShaders& s = m_frame.shaders ();
@@ -24,12 +34,12 @@ namespace moppe::nhal::world {
     grass.label = "grass";
     m_blades = device.create_render_pipeline (grass);
 
-    RenderPipelineDesc ferns = grass;
-    ferns.program = &shaders::grass_fern::program;
-    ferns.vertex = s.grass_fern[0];
-    ferns.fragment = s.grass_fern[1];
-    ferns.label = "grass ferns";
-    m_ferns = device.create_render_pipeline (ferns);
+    RenderPipelineDesc cutouts = grass;
+    cutouts.program = &shaders::grass_fern::program;
+    cutouts.vertex = s.grass_fern[0];
+    cutouts.fragment = s.grass_fern[1];
+    cutouts.label = "ferns and flowering shoots";
+    m_cutouts = device.create_render_pipeline (cutouts);
 
     RenderPipelineDesc sward = grass;
     sward.program = &shaders::sward::program;
@@ -58,10 +68,6 @@ namespace moppe::nhal::world {
     m_flowers = device.create_render_pipeline (flowers);
   }
 
-  void GrassPass::set_sward_texture (render::TexturePtr grain) {
-    m_grain = std::move (grain);
-  }
-
   GrassCullJob GrassPass::prepare_cull (const Mat4& view_proj,
                                         const render::FrameParams& params,
                                         const TerrainPass& terrain,
@@ -74,15 +80,25 @@ namespace moppe::nhal::world {
     constexpr meters_t tile_m = 0.44f * u::m;
     const float tile = meters_value (tile_m);
     constexpr std::uint32_t shoots = 64, indices_per_shoot = 24;
-    const float raw_reach = meters_value (m_params.reach);
-    const float reach =
-      (std::isfinite (raw_reach) ? std::max (raw_reach, 1.0f) : 1.0f) * 1.7f;
-    const std::uint32_t side = std::clamp (
-      std::uint32_t (std::ceil (2.0f * reach / tile)), 1u, grass_window_side);
+    const float focal =
+      0.5f * float (m_frame.scene_height ()) * std::abs (params.proj.at (1, 1));
+    constexpr meters_t minimum = 1.0f * u::m;
+    const meters_t reach = (std::isfinite (meters_value (m_params.reach))
+                              ? std::max (m_params.reach, minimum)
+                              : minimum) *
+                           1.7f;
+    // The last heather tips retire at 0.018 * 1.53 * focal / 0.16.
+    // The smaller window is strictly outside that limit. Keep the
+    // original budget fade in habitat.x.
+    const meters_t radius = std::min (reach, 0.18f * u::m * focal + tile_m);
+    const auto side = std::min (
+      grass_window_side,
+      2u + std::uint32_t (std::ceil (2.0f * meters_value (radius) / tile)));
     if (!m_tiles) {
-      // Opaque draws index tiles. Each live tile can emit up to eleven
-      // five-frond rosettes to the final indirect draw.
-      constexpr auto entries = (grass_classes + 11) * grass_max_live_tiles;
+      // Opaque draws index tiles. Each live tile can emit up to three
+      // rosettes and one tile of flowering shoots to the cutout draws.
+      constexpr auto entries =
+        (grass_classes + grass_fern_fans + 1) * grass_max_live_tiles;
       m_tiles =
         device.create_buffer ({ .size = entries * sizeof (std::uint32_t),
                                 .usage = buffer_storage_write,
@@ -91,7 +107,7 @@ namespace moppe::nhal::world {
         { .size = std::uint64_t (grass_max_live_tiles) * 5 * 16,
           .usage = buffer_storage_write,
           .label = "grass tile data" });
-      // 8 indirect draw structs (40 uints) + 1 live-tile pool counter (padded).
+      // Draws followed by the live tile pool counter, padded to four words.
       m_arguments = device.create_buffer (
         { .size = grass_total_buckets * sizeof (DrawIndexedIndirectArgs) + 16,
           .usage = buffer_storage_write | buffer_indirect,
@@ -153,13 +169,12 @@ namespace moppe::nhal::world {
           .label = "botanical flower indices" },
         std::as_bytes (std::span (flower_lib.indices)));
       m_flower_instances = device.create_buffer (
-        { .size = std::uint64_t (render::flower_species_count) *
+        { .size = std::uint64_t (render::flower_slice_count) *
                   flower_species_max_instances * 32u,
           .usage = buffer_storage_write,
           .label = "botanical flower instances" });
       m_flower_arguments =
-        device.create_buffer ({ .size = render::flower_species_count *
-                                        sizeof (DrawIndexedIndirectArgs),
+        device.create_buffer ({ .size = sizeof (FlowerDraws),
                                 .usage = buffer_storage_write | buffer_indirect,
                                 .label = "botanical flower draws" });
     }
@@ -173,18 +188,17 @@ namespace moppe::nhal::world {
     const Vec3& yard_centre = position_value (sward_params.yard_centre);
     const Vec3& yard_along = direction_value (sward_params.yard_along);
     shaders::grass::Grass grass {};
-    grass.window = { std::floor ((camera[0] - reach) / tile),
-                     std::floor ((camera[2] - reach) / tile),
+    grass.window = { std::floor ((camera[0] - meters_value (radius)) / tile),
+                     std::floor ((camera[2] - meters_value (radius)) / tile),
                      float (side),
                      tile };
     grass.lattice = {
       1.0f / t.scale[0], 1.0f / t.scale[2], t.scale[1], float (t.width)
     };
-    const float focal =
-      0.5f * float (m_frame.scene_height ()) * std::abs (params.proj.at (1, 1));
-    grass.habitat = {
-      reach, sward_params.density.numerical_value_in (one), t.tex_scale, focal
-    };
+    grass.habitat = { meters_value (reach),
+                      sward_params.density.numerical_value_in (one),
+                      0.0f,
+                      focal };
     grass.stand_field = forest.stand_field ();
     grass.bare = {
       bare_centre[0], bare_centre[2], bare_along[0], bare_along[2]
@@ -222,6 +236,7 @@ namespace moppe::nhal::world {
     for (std::uint32_t c = 0; c < grass_classes; ++c)
       reset[c * 5] = (1u << c) * indices_per_shoot;
     reset[grass_classes * 5] = 5 * indices_per_shoot;
+    reset[(grass_classes + 1) * 5] = shoots * indices_per_shoot;
     constexpr Stage cull_wait = Stage::vertex | Stage::compute | Stage::copy;
     device.copy_to_buffer (
       m_arguments,
@@ -237,36 +252,40 @@ namespace moppe::nhal::world {
       cull_wait);
 
     constexpr meters_t flower_tile = 0.65f * u::m;
-    constexpr meters_t flower_reach = 22.0f * u::m;
+    // A six-centimetre flower head merges at about half a pixel.
+    const meters_t flower_reach =
+      std::clamp (0.12f * focal, 12.0f, 60.0f) * u::m;
+    const auto flower_side = std::min (
+      flower_window_side,
+      2u + std::uint32_t (std::ceil (2.0f * meters_value (flower_reach) /
+                                     meters_value (flower_tile))));
     shaders::grass::Grass flowers = grass;
     flowers.window = {
       std::floor ((camera[0] - meters_value (flower_reach)) /
                   meters_value (flower_tile)),
       std::floor ((camera[2] - meters_value (flower_reach)) /
                   meters_value (flower_tile)),
-      float (flower_window_side),
+      float (flower_side),
       meters_value (flower_tile),
     };
     flowers.habitat[0] = meters_value (flower_reach);
     m_flower_block = flowers;
 
-    std::array<DrawIndexedIndirectArgs, render::flower_species_count>
-      flower_reset {};
-    for (std::uint32_t sp = 0; sp < render::flower_species_count; ++sp)
-      flower_reset[sp] = { m_flower_slices[sp].index_count,
-                           0,
-                           m_flower_slices[sp].first_index,
-                           0,
-                           0 };
+    FlowerDraws flower_reset;
+    for (std::uint32_t sp = 0; sp < render::flower_slice_count; ++sp)
+      flower_reset.draws[sp] = { m_flower_slices[sp].index_count,
+                                 0,
+                                 m_flower_slices[sp].first_index,
+                                 0,
+                                 0 };
     device.copy_to_buffer (
       m_flower_arguments,
       0,
-      device.upload (std::span<const DrawIndexedIndirectArgs> (flower_reset)),
+      device.upload (std::span<const FlowerDraws> (&flower_reset, 1)),
       cull_wait);
 
     m_culled = true;
-    constexpr std::uint32_t flower_cells =
-      flower_window_side * flower_window_side;
+    const std::uint32_t flower_cells = flower_side * flower_side;
     return { (side * side + 63) / 64,
              (patches * patches + 63) / 64,
              (flower_cells + 63) / 64,
@@ -390,7 +409,6 @@ namespace moppe::nhal::world {
     device.set_buffer (2, m_sward_patches);
     device.set_uniforms (4, terrain.terrain_block (stand, water));
     terrain.bind_roads (5);
-    device.set_texture (2, m_frame.texture_or_white (m_grain));
     terrain.bind_ground_textures (stand);
     m_frame.bind_world_gi (13, 14, 15);
     device.draw_indexed_indirect (
@@ -424,7 +442,7 @@ namespace moppe::nhal::world {
                                     m_arguments,
                                     c * sizeof (DrawIndexedIndirectArgs));
     }
-    device.set_pipeline (m_ferns);
+    device.set_pipeline (m_cutouts);
     device.set_buffer (0, m_frame.frame_block ());
     device.set_uniforms (1, grass);
     device.set_buffer (2, m_tiles);
@@ -442,6 +460,18 @@ namespace moppe::nhal::world {
                                   IndexType::uint16,
                                   m_arguments,
                                   grass_classes *
+                                    sizeof (DrawIndexedIndirectArgs));
+    // Same root and wind as the opaque draw. Only the fragment
+    // silhouette resolves additional detail.
+    shaders::grass_fern::Draw heath_draw {};
+    heath_draw.class_ = {
+      float ((grass_classes + grass_fern_fans) * grass_max_live_tiles), 0, 0, 0
+    };
+    device.set_uniforms (3, heath_draw);
+    device.draw_indexed_indirect (m_indices,
+                                  IndexType::uint16,
+                                  m_arguments,
+                                  (grass_classes + 1) *
                                     sizeof (DrawIndexedIndirectArgs));
   }
 
@@ -462,7 +492,7 @@ namespace moppe::nhal::world {
     device.set_buffer (5, m_flower_vertices);
     terrain.bind_ground_textures (stand);
     m_frame.bind_world_gi (13, 14, 15);
-    for (std::uint32_t sp = 0; sp < render::flower_species_count; ++sp) {
+    for (std::uint32_t sp = 0; sp < render::flower_slice_count; ++sp) {
       shaders::flowers::Draw draw {};
       draw.class_ = { float (sp), 0, 0, 0 };
       device.set_uniforms (3, draw);

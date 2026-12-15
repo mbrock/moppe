@@ -189,3 +189,43 @@ MOPPE_TEST (flower_meshes_are_deterministic_and_botanically_valid) {
       MOPPE_CHECK (a.indices[s.first_index + k] < a.vertices.size ());
   }
 }
+
+MOPPE_TEST (distant_flowers_keep_the_same_heads_and_wind_samples) {
+  const auto lib = render::build_flower_meshes ();
+  // Petal area is a proxy for how much colour a whole drift loses
+  // when the head becomes a few pixels wide. Include the hanging bell.
+  auto petal_area = [&] (render::FlowerMeshSlice s) {
+    square_meters_t area = 0.0f * u::m * u::m;
+    auto vertex = [&] (std::uint32_t i) {
+      return lib.vertices.at (lib.indices.at (s.first_index + i)).pos_part;
+    };
+    auto point = [&] (std::uint32_t i) {
+      const auto p = vertex (i);
+      return Vec3 (p[0], p[1], p[2]);
+    };
+    for (std::uint32_t i = 0; i < s.index_count; i += 3) {
+      if (vertex (i)[3] != 2.0f)
+        continue;
+      const auto a = point (i);
+      area += 0.5f * length (cross (point (i + 1) - a, point (i + 2) - a)) *
+              u::m * u::m;
+    }
+    return area;
+  };
+  for (std::uint32_t i = 0; i < render::flower_species_count; ++i) {
+    const auto full = lib.slices[i];
+    const auto outline = lib.slices[i + render::flower_species_count];
+    MOPPE_CHECK (outline.index_count % 3 == 0);
+    MOPPE_CHECK (3 * outline.index_count < full.index_count);
+    const auto begin = lib.indices.begin () + full.first_index;
+    const auto end = begin + full.index_count;
+    for (std::uint32_t k = 0; k < outline.index_count; ++k) {
+      const auto index = lib.indices.at (outline.first_index + k);
+      MOPPE_CHECK (std::find (begin, end, index) != end);
+    }
+    const auto detailed = petal_area (full);
+    const auto distant = petal_area (outline);
+    MOPPE_CHECK (distant > 0.85f * detailed);
+    MOPPE_CHECK (distant < 1.15f * detailed);
+  }
+}

@@ -191,7 +191,6 @@ namespace moppe {
       // gentle world and an alpine one both grade from meadow to snowfield
       // rather than reading the same absolute metre thresholds.
       float land_relief = 400.0f;
-      float tex_scale; // texture repeats per world metre
       float shadow_strength;
       float fog_scale;
     };
@@ -407,9 +406,6 @@ namespace moppe {
       set_terrain (const TerrainParams& params,
                    std::span<const terrain::SurfaceElevation> heights,
                    std::span<const terrain::TerrainNormal> normals) = 0;
-      // The photograph of turf whose grain the far sward's canopy carries.
-      // The ground itself reads no image: render/ground_detail.hh.
-      virtual void set_sward_texture (TexturePtr grain) = 0;
       // Optional standing-water raster turns the ocean grid into the complete
       // surface: sea plus inland lakes. Samples are interleaved pairs of
       // (physical surface elevation, wave amplitude factor) following the

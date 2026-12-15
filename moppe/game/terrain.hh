@@ -80,7 +80,6 @@ namespace moppe {
       // cells, into metres.
       meters_t m_lod_scale = 1.0f * u::m;
       std::array<ShadowAnchor, 2> m_shadow_anchors;
-      render::TexturePtr m_grass;
     };
   }
 }

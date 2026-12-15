@@ -1,5 +1,4 @@
 #include <moppe/game/terrain.hh>
-#include <moppe/game/tiled_texture.hh>
 #include <moppe/parallel.hh>
 #include <moppe/profile.hh>
 #include <moppe/terrain/readings.hh>
@@ -98,7 +97,6 @@ namespace moppe {
         Vec3 (meters_value (m_cell_x), 1.0f, meters_value (m_cell_z));
       params.sea_level = meters_value (world.water_level);
       params.land_relief = std::max (meters_value (land_relief), 1.0f);
-      params.tex_scale = 0.5f / meters_value (m_cell_x);
       params.shadow_strength = graphics.terrain_shadows ? 0.92f : 0.0f;
       params.fog_scale = attenuation_value (world.fog_scale);
       {
@@ -106,11 +104,6 @@ namespace moppe {
         r.set_terrain (params,
                        spatial::get<terrain::surface_elevation> (surface),
                        spatial::get<terrain::terrain_normal> (surface));
-      }
-
-      if (!m_grass) {
-        m_grass = load_tiled_tga (r, "textures/grass3.tga");
-        r.set_sward_texture (m_grass);
       }
 
       // Water reuses these draws, so bound both the ground and its wet

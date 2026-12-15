@@ -57,7 +57,6 @@ namespace moppe::test {
     void set_terrain (const render::TerrainParams&,
                       std::span<const terrain::SurfaceElevation>,
                       std::span<const terrain::TerrainNormal>) override {}
-    void set_sward_texture (render::TexturePtr) override {}
     void set_ocean (const render::OceanSetup& setup,
                     const render::TexturePixels& levels) override {
       ocean = setup;

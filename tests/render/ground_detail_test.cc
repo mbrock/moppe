@@ -123,6 +123,20 @@ MOPPE_TEST (ground_atlas_wraps_each_material_at_every_sampled_mip) {
     for (int tile = 0; tile < 4; ++tile) {
       const int x = (tile % 2) * stride;
       const int y = (tile / 2) * stride;
+      if (tile == 1) {
+        // sward-grain fades each turf channel to its mean. A biased
+        // reduction would brighten the grass as the camera rises.
+        int leaves = 0, relief = 0;
+        for (int i = 0; i < period; ++i)
+          for (int j = 0; j < period; ++j) {
+            const auto* tuft = pixel (x + i, y + j);
+            leaves += tuft[3];
+            relief += tuft[0];
+          }
+        const int full = 255 * period * period;
+        MOPPE_CHECK_NEAR (double (leaves) / full, 0.191, 0.012);
+        MOPPE_CHECK_NEAR (double (relief) / full, 0.388, 0.012);
+      }
       for (int i = 0; i < stride; ++i)
         for (int j = 0; j < stride - period; ++j) {
           const auto* col = pixel (x + j, y + i);

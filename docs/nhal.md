@@ -232,36 +232,32 @@ cascade inside it and the far one beyond, stippled across a band so the
 change of resolution leaves no seam, fade the far one out toward its edge,
 and take biases in metres.
 
-Grass is undergrowth.metal's blades without its mesh stages. A window of
-0.6-metre tiles anchored to the world lattice surrounds the camera; at
-`begin_frame`, `grass-tiles` keeps those in view that the grass medium says
-carry blades (leaf area, priced by the blades' projected width, thinned by a
-per-cell phase) and counts each into its class's indexed indirect draw. A
-tile's shoots are ordered, so its class is how many it draws -- 1, 2, 4, 8,
-16, or all 32, the least that holds its live ones -- and most tiles in view
-are far and keep one or two. Each is an instance of that many four-section
-blades that the vertex stage grows from hashes
-and the terrain's own fields, with the medium's tint, wind, the mover's
-parting, and the fragment stage's transmission, glint, and ensemble limits.
-The cull uses the previous frame's `UndergrowthParams`, since compute may not
-interrupt the scene pass. Flower drifts are a shoot family of the same
-draw: an 11-metre warped lattice of single-species colonies (daisy,
-buttercup, harebell, campion) claims shoots in open, damp sward, whose last
-two sections become a petal head that widens and washes toward its drift's
-colour as it retires.
+The undergrowth shares habitat fields across three scales. See
+[`tools/undergrowth.shots`](../tools/undergrowth.shots) for six moving
+checks, including a steep departure from the grass and a fire boundary.
 
-The mesoscale sward canopy is undergrowth.metal's middle rung: `sward-cells`
-and `sward-patches` keep the 16-metre patches in view out to 180-1200 metres
-(the reach follows the sward's projected height), in the window's order
-rather than an atomic append's, since the canopy blends and its overlaps
-would otherwise round differently from run to run. Each is an instance of a
-4x4 grid lifted to the sward's height, drawn translucent before the blades.
-Its fragments march four samples down through the canopy column and
-integrate the leaf-normal distribution's radiance front to back, with the
-ground texture's grain, so
-fields read as grass to the horizon after single blades have retired.
-Ferns are not ported yet. The ground under the grass is the terrain's turf
-palette, as in Metal.
+* **Shoots.** `grass-tiles` culls a world lattice of 44 cm tiles. Each
+  surviving tile caches habitat and wind once. Projected width and a
+  stable rank thin its blades into seven indexed indirect draws, one to
+  64 shoots in powers of two. The two cutout draws keep complete fern
+  rosettes at their own scale and resolve individual flowering shoots,
+  including heather, fireweed and seed heads. Their roots sample the
+  same local height refinements as the soil.
+* **Flowers.** Daisies, buttercups, harebells, campion and wood anemones
+  use a separate 65 cm lattice. Each species has two index ranges over
+  the same stems and petals. A per-plant threshold reduces the mesh as
+  the head shrinks, preserving the outline and colour through the change.
+  Root, wind, scale and orientation stay fixed across levels. Each draw
+  has a bounded reservation counter separate from its instance count.
+* **Sward.** `sward-cells` and `sward-patches` keep the visible 16 m
+  patches in window order so the blending order is repeatable. A lifted
+  4x4 grid over each patch integrates four samples down through the
+  canopy, fading in as blades retire. The same tussocks, fern patches
+  and heather cushions shape the undergrowth at neighbouring scales.
+  Two filtered views of the terrain's turf tile give the meadow grain
+  in metres independent of map size. Each fades to its channel mean
+  before the atlas gutters run out. The last visible patches retire at
+  180 to 1200 m, depending on projected height.
 
 Bloom is post.metal's: a bright pass at a quarter of the drawable, a
 separable nine-tap Gaussian, added before the tonemap.

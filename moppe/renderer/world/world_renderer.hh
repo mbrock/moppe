@@ -40,7 +40,6 @@ namespace moppe::nhal::world {
     void set_terrain (const render::TerrainParams& params,
                       std::span<const terrain::SurfaceElevation> heights,
                       std::span<const terrain::TerrainNormal> normals) override;
-    void set_sward_texture (render::TexturePtr grain) override;
     void set_ocean (const render::OceanSetup& setup,
                     const render::TexturePixels& levels) override;
     void set_water_flow (const render::TexturePixels& flow) override;

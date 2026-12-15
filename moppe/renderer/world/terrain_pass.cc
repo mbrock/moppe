@@ -1245,7 +1245,7 @@ namespace moppe::nhal::world {
     shaders::terrain::Terrain terrain {};
     terrain.snow_window = m_snow_window;
     const auto& p = m_params;
-    terrain.scale = { p.scale[0], p.scale[1], p.scale[2], p.tex_scale };
+    terrain.scale = { p.scale[0], p.scale[1], p.scale[2], 0.0f };
     terrain.fields = { m_landscape && m_ground ? 1.0f : 0.0f,
                        stand.closure ? 1.0f : 0.0f,
                        stand.inverse_period[0],

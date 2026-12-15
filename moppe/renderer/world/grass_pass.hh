@@ -14,10 +14,11 @@ namespace moppe::nhal::world {
   // The most grass tiles a window side may hold: 0.44-metre tiles over
   // 2 x 1.7 x the requested reach.
   constexpr std::uint32_t grass_window_side = 512;
-  // A grass tile draws 1, 2, 4, 8, 16, 32, or all 64 of its shoots, plus one
-  // extra draw (class 7) for woodland/riparian fern rosettes.
+  // Opaque strips in power-of-two buckets from 1 to 64. Cutouts
+  // have two more draws, rosettes and flowering shoots.
   constexpr std::uint32_t grass_classes = 7;
-  constexpr std::uint32_t grass_total_buckets = grass_classes + 1;
+  constexpr std::uint32_t grass_total_buckets = grass_classes + 2;
+  constexpr std::uint32_t grass_fern_fans = 3;
   // Max live tiles whose material & wind payload is cached in m_tile_data
   // (5 vec4s = 80 bytes per visible tile).
   constexpr std::uint32_t grass_max_live_tiles = 131072;
@@ -26,8 +27,9 @@ namespace moppe::nhal::world {
   // A listed sward patch's words: its cell, then the ground under its 5x5
   // vertices (grass.lisp's sward-patch-words).
   constexpr std::uint32_t sward_patch_words = 27;
-  // Near-field 3D botanical wildflower window (72x72 cells of 0.65 m = ~23 m).
-  constexpr std::uint32_t flower_window_side = 72;
+  // Flower heads remain identifiable after individual petals merge.
+  // Leave one cell around the maximum 60 m radius for window rounding.
+  constexpr std::uint32_t flower_window_side = 192;
   constexpr std::uint32_t flower_species_max_instances = 8192;
 
   struct GrassCullJob {
@@ -40,8 +42,6 @@ namespace moppe::nhal::world {
   class GrassPass {
   public:
     explicit GrassPass (core::FrameContext& frame);
-
-    void set_sward_texture (render::TexturePtr grain);
 
     GrassCullJob prepare_cull (const Mat4& view_proj,
                                const render::FrameParams& params,
@@ -75,16 +75,15 @@ namespace moppe::nhal::world {
 
     core::FrameContext& m_frame;
 
-    Pipeline m_blades, m_ferns, m_tiles_pipeline, m_sward,
+    Pipeline m_blades, m_cutouts, m_tiles_pipeline, m_sward,
       m_sward_cells_pipeline, m_sward_patches_pipeline, m_flower_cull_pipeline,
       m_flowers;
-    render::TexturePtr m_grain;
     Buffer m_sward_marks, m_sward_patches, m_sward_arguments, m_sward_indices;
     shaders::grass::Grass m_sward_block {};
     Buffer m_tiles, m_tile_data, m_arguments, m_indices;
     Buffer m_flower_instances, m_flower_arguments, m_flower_vertices,
       m_flower_indices;
-    std::array<render::FlowerMeshSlice, render::flower_species_count>
+    std::array<render::FlowerMeshSlice, render::flower_slice_count>
       m_flower_slices {};
     shaders::grass::Grass m_flower_block {};
     render::UndergrowthParams m_params {};

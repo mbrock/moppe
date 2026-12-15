@@ -68,6 +68,39 @@ namespace moppe::render {
 
     struct FlowerBuilder {
       FlowerMeshLibrary& lib;
+      // Use a subset of the original indices at a distance. Stem bends,
+      // petal tips and centres then have identical positions, colour and
+      // flex in both draws, even on a nodding harebell in the wind.
+      std::vector<std::uint32_t> m_outline {};
+
+      void outline (std::uint32_t a, std::uint32_t b, std::uint32_t c) {
+        m_outline.insert (m_outline.end (), { a, b, c });
+      }
+
+      void outline_quad (std::uint32_t a,
+                         std::uint32_t b,
+                         std::uint32_t c,
+                         std::uint32_t d) {
+        outline (a, b, c);
+        outline (b, d, c);
+      }
+
+      void
+      outline_tube (const std::vector<std::uint32_t>& rings, int sides, int n) {
+        constexpr int segments = 3;
+        // Keep the spine and the branches. On a near-pixel stem
+        // a triangle in cross section is enough.
+        for (int i = 0; i + 1 < n; ++i)
+          for (int j = 0; j < segments; ++j) {
+            const int a = sides * j / segments;
+            const int b = sides * ((j + 1) % segments) / segments;
+            outline_quad (rings[i * sides + a],
+                          rings[i * sides + b],
+                          rings[(i + 1) * sides + a],
+                          rings[(i + 1) * sides + b]);
+          }
+      }
+
       meters_t m_flex_height = 0.40f * u::m;
 
       proportion_t flex_for_point (const position_t& p) const noexcept {
@@ -168,6 +201,7 @@ namespace moppe::render {
               shift_pt (spine[i], along (rad, r)), rad, ao, col, flex, 0u));
           }
         }
+        outline_tube (rings, sides, n);
         for (int i = 0; i + 1 < n; ++i) {
           for (int s = 0; s < sides; ++s) {
             const int sn = (s + 1) % sides;
@@ -285,6 +319,17 @@ namespace moppe::render {
             grid[r][c] = emit (p, n, ao, col, flex, part);
           }
         }
+        // A broad leaf needs just its tips and its widest rib. For
+        // petals, keep the rim along both edges. Jumping straight to
+        // the tip loses a third of the area of a cupped buttercup.
+        if (part == 2) {
+          for (int r = 0; r < 4; ++r)
+            outline_quad (
+              grid[r][0], grid[r][4], grid[r + 1][0], grid[r + 1][4]);
+        } else if (part == 0) {
+          outline (grid[0][2], grid[2][4], grid[2][0]);
+          outline (grid[2][0], grid[2][4], grid[4][2]);
+        }
         for (int r = 0; r < 4; ++r) {
           for (int c = 0; c < 4; ++c) {
             quad (
@@ -347,6 +392,11 @@ namespace moppe::render {
                 col_top,
                 flex,
                 part);
+        const int facets = std::min (sides, 7);
+        for (int i = 0; i < facets; ++i)
+          outline (ring_v[i * sides / facets],
+                   ring_v[((i + 1) % facets) * sides / facets],
+                   apex);
         for (int r = 0; r < 2; ++r) {
           for (int s = 0; s < sides; ++s) {
             const int sn = (s + 1) % sides;
@@ -451,6 +501,15 @@ namespace moppe::render {
             rings.push_back (emit (p, n, ao, col, flex, 2u));
           }
         }
+        // Keep the five tips and the open bell between them.
+        for (int r : { 0, 2 })
+          for (int s = 0; s < sides; s += 3) {
+            const int sn = (s + 3) % sides;
+            outline_quad (rings[r * sides + s],
+                          rings[r * sides + sn],
+                          rings[(r + 2) * sides + s],
+                          rings[(r + 2) * sides + sn]);
+          }
         for (int r = 0; r < 4; ++r) {
           for (int s = 0; s < sides; ++s) {
             const int sn = (s + 1) % sides;
@@ -847,8 +906,31 @@ namespace moppe::render {
         add_stem (
           stalk, 0.0030f * u::m, 0.0020f * u::m, 5, stem_lo, stem_hi, one_p);
 
-        // Classic 3-parted whorl of deeply cut woodland bract leaves halfway
-        // up.
+        // A low fan around the flowering stem. Spread from the same
+        // root so both index sets part underfoot without sliding.
+        const auto crown = make_pt (0.0f * u::m, 0.006f * u::m, 0.0f * u::m);
+        for (int i = 0; i < 5; ++i) {
+          const radians_t az = 2.4f * float (i) * u::rad;
+          const direction_t leaf =
+            safe_dir (direction_value (horiz_dir (az)) +
+                      Vec3 (0.0f, 0.47f + 0.20f * cos (az), 0.0f));
+          add_curved_petal (crown,
+                            leaf,
+                            unit_direction (Vec3 (0.0f, 1.0f, 0.0f)),
+                            (0.092f + 0.018f * sin (az)) * u::m,
+                            0.046f * u::m,
+                            0.017f * u::m,
+                            0.017f * u::m,
+                            0.003f * u::m,
+                            0.80f * scale_factor[one],
+                            0.64f * proportion[one],
+                            rgb (0.22f, 0.25f, 0.10f),
+                            rgb (0.46f, 0.50f, 0.19f),
+                            zero_p,
+                            0u);
+        }
+
+        // A whorl of three lobed bracts halfway up.
         for (int lf = 0; lf < 3; ++lf) {
           const radians_t az = tau * (float (lf) / 3.0f) + 0.52f * u::rad;
           const direction_t ldir =
@@ -922,15 +1004,21 @@ namespace moppe::render {
   FlowerMeshLibrary build_flower_meshes () {
     FlowerMeshLibrary lib {};
     lib.vertices.reserve (2200);
-    lib.indices.reserve (6400);
+    lib.indices.reserve (11000);
     flower_detail::FlowerBuilder b { lib };
 
     auto record = [&] (FlowerSpecies sp, auto&& fn) {
       const std::uint32_t first = std::uint32_t (lib.indices.size ());
+      b.m_outline.clear ();
       fn ();
       lib.slices[std::size_t (sp)] = {
         first, std::uint32_t (lib.indices.size ()) - first
       };
+      lib.slices[flower_species_count + std::size_t (sp)] = {
+        std::uint32_t (lib.indices.size ()), std::uint32_t (b.m_outline.size ())
+      };
+      lib.indices.insert (
+        lib.indices.end (), b.m_outline.begin (), b.m_outline.end ());
     };
 
     record (FlowerSpecies::OxeyeDaisy, [&] () { b.build_oxeye_daisy (); });

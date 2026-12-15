@@ -1,0 +1,15 @@
+# Fly the same stands at play resolution and with --render-scale 0.35.
+# MOPPE_OPENING="$PWD/tools/undergrowth.shots" MOPPE_HUD=none \
+#   MOPPE_WEATHER=clear MOPPE_DAY=0 tools/record /tmp/sward.mp4 opening \
+#   --clock 10.6 --seconds 24 -- --graphics-disable motion-blur,depth-of-field
+world seed 123 resolution 4096 profile play km 80
+
+# Watch for a bare ring at the last individual shoots.
+shot heath eye 37402.35 120.85 35488.25 heading 158 pitch -14 fov 60 hold 4 push 10 rise 3 sway 0
+shot sedge eye 39199.219 146.596 35683.594 heading 150 pitch -13 fov 60 hold 4 push 9 rise 0.4 sway 0
+shot edge eye 38710.938 155.253 36816.406 heading 270 pitch -13 fov 60 hold 4 push 5 truck 1.2 rise 1.45 sway 0
+
+# Cross the fern rosettes, rise out of the flowers, finish in the fireweed.
+shot ferns eye 38183.594 156.503 36757.812 heading 30 pitch -13 fov 60 hold 4 truck 5 rise 0.7 sway 0
+shot butter eye 39316.406 144.13 36093.75 heading 30 pitch -15 fov 60 hold 4 rise 23 push 38 tilt -32 sway 0
+shot fire eye 36230.5 162.8 35996.1 heading 19 pitch -23 fov 58 hold 4 truck -9 sway 0

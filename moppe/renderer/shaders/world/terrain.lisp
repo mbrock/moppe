@@ -8,7 +8,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *terrain*
-    '((scale :vec4)                ; grid step x, height scale, step z, tex
+    '((scale :vec4)                ; grid step x, height scale, step z, 0
       (fields :vec4)               ; have materials, have stand, 1 / period
       (size :vec4)                 ; terrain samples x,z; surf samples x,z
       (roads :vec4)                ; ribbon reach, buckets x, z, have roads
@@ -704,6 +704,19 @@
 (define-shader-function ling-age (xz)
   (value-noise (+ (* xz 0.065) (vec2 31.7 5.3))))
 
+;;; One field for the cushion outlines in the soil, stems and canopy.
+;;; The finer octave breaks up the square shoulders of value noise.
+;;; Both gradients are brought back to the same world axes.
+(define-shader-function ling-profile (xz)
+  (let* ((a (value-noise-gradient (* xz 1.24)))
+         (u (vec2 0.8 -0.6))
+         (v (vec2 0.6 0.8))
+         (p (vec2 (dot xz u) (dot xz v)))
+         (b (value-noise-gradient (* p 3.18)))
+         (slope (+ (* u (swizzle b :y)) (* v (swizzle b :z)))))
+    (vec3 (+ (* 0.82 (swizzle a :x)) (* 0.34 (swizzle b :x)) -0.08)
+          (+ (* (swizzle a :yz) 1.0168) (* slope 1.0812)))))
+
 ;;; How much of a ling cushion stands at XZ, from its crown's noise
 ;;; NOISE (0 to 1) and the stand's AGE: domes, a gap between them, and
 ;;; in an old stand the crown fallen open.
@@ -722,14 +735,15 @@
 ;;; The plant at a place and the region's drift there, for a vertex that
 ;;; must match the ground without its finer scales: they rest at their
 ;;; mean.
-(define-shader-abstraction read-heath (sheet sampler uv)
+(define-shader-abstraction read-heath (sheet sampler uv lattice)
   (flet ((grain (lattice)
            `(swizzle (read-grain ,sheet ,sampler
                                   (turn-uv heath-uv ,(first lattice)
                                             ,(second lattice))
                                    0.0)
                      :x)))
-    `(let* ((heath-uv ,uv)
+    `(let* ((span (/ (swizzle ,lattice :w) (swizzle ,lattice :x)))
+            (heath-uv (* ,uv (detail-world-scale span)))
             (heath-drift ,(grain *detail-region*)))
        (vec2 (heath-plant ,(grain *detail-macro*) heath-drift 0.5 0.5)
              heath-drift))))
@@ -856,9 +870,8 @@
          ;; its cushions, as the sprigs stand in them, and in the gaps
          ;; between them crimson bilberry, cream lichen, black crowberry,
          ;; and bare peat.
-         (ling-crown (swizzle (value-noise-gradient
-                               (* (swizzle world :xz) 1.35))
-                              :x))
+         (ling-crown (only-where (> heather-share 0.19) 0.5
+                       (swizzle (ling-profile (swizzle world :xz)) :x)))
          (ling-old (ling-age (swizzle world :xz)))
          (ling-young (- 1.0 (smoothstep 0.25 0.40 ling-old)))
          (ling-cover (band (ling-cushion ling-crown ling-old) 0.30))
@@ -981,7 +994,7 @@
                     (- 1.0 (smoothstep 0.025 0.06
                                        (abs (- (+ fleck (* 0.5 (- patch 0.5)))
                                                0.5))))))
-         (fen (mix (mix (mix (vec3 0.27 0.46 0.10) (vec3 0.40 0.56 0.14)
+         (fen (mix (mix (mix (vec3 0.293 0.402 0.136) (vec3 0.436 0.511 0.177)
                              (smoothstep 0.3 0.7 grain))
                         (vec3 0.50 0.54 0.22)
                         (* 0.5 (smoothstep 0.55 0.85 patch)))

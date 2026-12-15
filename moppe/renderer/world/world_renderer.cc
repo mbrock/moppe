@@ -59,10 +59,6 @@ namespace moppe::nhal::world {
     m_terrain.set_terrain (params, heights, normals);
   }
 
-  void WorldRenderer::set_sward_texture (render::TexturePtr grain) {
-    m_grass.set_sward_texture (std::move (grain));
-  }
-
   void WorldRenderer::set_ocean (const render::OceanSetup& setup,
                                  const render::TexturePixels& levels) {
     m_water.set_ocean (setup, levels);
