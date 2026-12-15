@@ -264,6 +264,11 @@ of theory that must match the conserved moments (mean colour, optical
 coverage, texture variance, and wind motion) of the finer one. Parts of that
 handoff work well today, and parts are still very much under construction.
 
+The [landscape reference gallery](docs/landscapes/) collects 96 photographs
+of northern terrain, vegetation, water and light. Compare a frame from
+the game with a photograph to study how roots meet a path, grass grows
+into wheel tracks or reflections break up along a shore.
+
 ---
 
 ## Controls at a glance

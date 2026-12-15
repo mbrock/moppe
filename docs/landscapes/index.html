@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Moppe · Landscape studies</title>
+  <link rel="stylesheet" href="gallery.css">
+  <script defer src="photos.js"></script>
+  <script defer src="gallery.js"></script>
+</head>
+<body>
+  <header>
+    <small>MOPPE &nbsp; / &nbsp; FIELD NOTES</small>
+    <h1>Landscape studies</h1>
+    <p>Finland, Sweden, Estonia and Latvia</p>
+    <p>Open a photograph to compare it with a game view or your own
+      screenshot. Try matching camera height and horizon first.</p>
+    <a href="README.md">Credits and image processing</a>
+  </header>
+  <nav aria-label="Filter photographs">
+    <select id="topic" aria-label="Study">
+      <option value="">All studies</option>
+    </select>
+    <select id="rights" aria-label="License">
+      <option value="">All licenses</option>
+      <option>CC0</option>
+      <option>CC BY</option>
+      <option>CC BY-SA</option>
+    </select>
+    <input id="query" type="search" placeholder="Search captions or credits"
+           aria-label="Search">
+    <output id="count"></output>
+  </nav>
+  <main></main>
+  <template>
+    <article>
+      <button><img loading="lazy" alt=""></button>
+      <h3></h3>
+      <a class="source" target="_blank"></a> ·
+      <a class="license" target="_blank"></a>
+    </article>
+  </template>
+  <dialog aria-label="Photo comparison">
+    <div class="controls">
+      <button id="close">Close</button>
+      <button id="prev">← Prev</button>
+      <button id="next">Next →</button>
+      <select id="game" aria-label="Compare game view">
+        <option value="">Photo only</option>
+        <option value="trailhead">Trailhead</option>
+        <option value="lake-vista">Lake vista</option>
+        <option value="highland-vista">Highlands</option>
+        <option value="waterfall">Waterfall</option>
+        <option value="skiff">Skiff</option>
+        <option value="farmstead">Farmstead</option>
+        <option value="camp-night">Camp at night</option>
+        <option hidden value="local">Local screenshot</option>
+      </select>
+      <button id="choose">Compare screenshot</button>
+      <input hidden id="upload" type="file" accept="image/*">
+    </div>
+    <div id="pair">
+      <img id="photo" alt="Reference">
+      <img hidden id="shot" alt="Moppe screenshot">
+    </div>
+    <footer>
+      <div id="info" aria-live="polite"></div>
+      <a id="jpeg" target="_blank">Local JPEG</a>
+      <a id="original" target="_blank">Original</a>
+      <a class="source" target="_blank">Source</a>
+      <a class="license" target="_blank"></a>
+    </footer>
+  </dialog>
+</body>
+</html>

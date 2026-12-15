@@ -1,0 +1,84 @@
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  background: #f6f5ee;
+  color: #223a31;
+  font: 16px/1.5 system-ui;
+}
+header, main, nav { padding: 1em 4vw }
+header { padding-top: 3em }
+h1, h2 {
+  font: normal clamp(32px, 5vw, 68px)/1.1 Georgia, serif;
+  margin: .28em 0;
+}
+h2 { font-size: clamp(28px, 3vw, 42px) }
+h3 { font-size: 1rem; margin: .5em 0 .2em }
+small { font: bold 13px monospace; color: #865330 }
+p { max-width: 76ch }
+nav, footer, .controls {
+  display: flex;
+  gap: .55em;
+  flex-wrap: wrap;
+  align-items: center;
+}
+nav { background: #e5e9dd; position: sticky; top: 0 }
+button, select, input {
+  font: inherit;
+  background: white;
+  color: #213b31;
+  border: 1px solid #bbc5b9;
+  padding: .45em .7em;
+  border-radius: 5px;
+  max-width: 100%;
+  cursor: pointer;
+}
+input { cursor: text }
+a { color: inherit }
+section { margin: 2em 0 5em }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 345px), 1fr));
+  gap: 25px 16px;
+}
+article { font-size: 14px }
+article button {
+  padding: 0;
+  width: 100%;
+  border: none;
+  background: #e6e8df;
+}
+article img {
+  width: 100%;
+  height: clamp(250px, 22vw, 390px);
+  object-fit: contain;
+  display: block;
+}
+button:hover { outline: 2px solid #a47746 }
+dialog {
+  border: none;
+  background: #121814;
+  color: #faf8ef;
+  padding: 1em;
+  width: 100%;
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  font-size: 14px;
+}
+dialog[open] { display: flex; flex-direction: column; gap: 12px }
+body:has(dialog[open]) { overflow: hidden }
+#pair { display: flex; min-height: 180px; flex: 1; gap: 8px }
+#pair img {
+  width: 0;
+  flex: 1;
+  object-fit: contain;
+  min-height: 0;
+  background: #090e0b;
+}
+#info { margin-right: auto; overflow-wrap: anywhere }
+@media (max-width: 750px) {
+  #pair { flex-direction: column; min-height: 340px }
+  #pair img { width: 100%; height: 0 }
+  nav { position: static }
+  dialog { font-size: 12px }
+}
