@@ -27,7 +27,7 @@ for mushrooms or a pair of trees just far enough apart for a hammock.
 
 Press `M` in the game or [open the full 80 × 80 km map](screenshots/map.jpg?raw=true).
 
-[![The peaks south of Högsäter](screenshots/map-detail.jpg)](screenshots/map.jpg?raw=true)
+[![Map from the western islands to the mountains south of Högsäter](screenshots/map-detail.jpg)](screenshots/map.jpg?raw=true)
 
 Take the train from Sundköping to Ålstad or catch the ferry to Björkön.
 
