@@ -65,6 +65,33 @@ namespace {
   }
 }
 
+MOPPE_TEST (draw_list_keeps_world_placement_across_stream_origins) {
+  render::DrawList first, second;
+  const auto place = position (Vec3 (40000, 50, 35000));
+  first.clear (place);
+  first.translate (place);
+  first.begin (render::Prim::Triangles);
+  first.vertex (0, 0, 0);
+  first.vertex (.001f, 0, 0);
+  first.vertex (0, .001f, 0);
+  first.end ();
+  second.clear (position (Vec3 (39998, 50, 35000)));
+  second.translate (1, 2, 3);
+  second.append (first);
+  second.load_identity ();
+  second.begin (render::Prim::Triangles);
+  for (int i = 0; i < 3; ++i)
+    second.vertex (place);
+  second.end ();
+  MOPPE_CHECK (second.runs ().size () == 1);
+  MOPPE_CHECK (second.vertices ().size () == 6);
+  MOPPE_CHECK_NEAR (second.vertices ()[1].px, 2.001f, 1e-6f);
+  MOPPE_CHECK_NEAR (second.vertices ()[2].py, .001f, 1e-6f);
+  MOPPE_CHECK_NEAR (second.vertices ()[3].px, 2.f, 1e-6f);
+  second.clear ();
+  MOPPE_CHECK (length2 (position_value (second.origin ())) == 0.f);
+}
+
 MOPPE_TEST (indexing_reuses_only_identical_shader_inputs_across_runs) {
   render::DrawList dl;
   const auto empty = render::index_mesh (dl);

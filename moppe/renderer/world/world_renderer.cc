@@ -36,8 +36,8 @@ namespace moppe::nhal::world {
     return core::create_mesh (m_frame.device_shared (), recorded);
   }
 
-  render::MeshPtr WorldRenderer::create_indexed_mesh (
-    const render::IndexedMesh& mesh) {
+  render::MeshPtr
+  WorldRenderer::create_indexed_mesh (const render::IndexedMesh& mesh) {
     return core::create_mesh (m_frame.device_shared (), mesh);
   }
 
@@ -384,6 +384,24 @@ namespace moppe::nhal::world {
   void WorldRenderer::draw_list (const render::DrawList& list,
                                  std::uint64_t motion_id) {
     m_scene.draw_list (list, motion_id);
+  }
+
+  bool WorldRenderer::draw_deformed (const render::DeformedMesh& mesh,
+                                     std::uint64_t motion_id) {
+    if (mesh.indices.empty () || mesh.vertices.empty () || m_shadow.casting ())
+      return true;
+    const auto& topology = cached_resource<std::shared_ptr<core::NhalMesh>> (
+      mesh.indices.data (), [&] (render::Renderer&) {
+        auto result = std::make_shared<core::NhalMesh> ();
+        result->device = m_frame.device_shared ();
+        const auto bytes = std::as_bytes (mesh.indices);
+        result->indices = m_frame.device ().create_buffer (
+          { .size = bytes.size (), .label = "deforming mesh indices" }, bytes);
+        result->index_type = IndexType::uint16;
+        return result;
+      });
+    m_scene.draw_stream (mesh, topology.get (), motion_id);
+    return true;
   }
 
   void WorldRenderer::draw_world_text (const render::WorldText& text) {

@@ -24,6 +24,9 @@ namespace moppe::nhal::core {
     void bake_cloud_shadow ();
     void draw_sky (const render::SkyParams& params);
     void draw_list (const render::DrawList& list, std::uint64_t motion_id);
+    void draw_stream (const render::DeformedMesh& stream,
+                      const NhalMesh* topology,
+                      std::uint64_t motion_id);
     void draw_mesh (const render::Mesh& mesh,
                     const Mat4& model,
                     std::uint64_t motion_id);
@@ -81,8 +84,13 @@ namespace moppe::nhal::core {
     std::vector<render::GlyphQuad> m_faint_labels;
     render::TextList m_hud_text;
     std::unordered_map<std::uint64_t, Mat4> m_previous_models, m_current_models;
-    std::unordered_map<std::uint64_t, std::vector<render::Vertex>>
-      m_previous_vertices, m_current_vertices;
+    struct Stream {
+      position_t origin {};
+      std::uint32_t variant = 0;
+      std::vector<render::Vertex> vertices;
+    };
+    std::unordered_map<std::uint64_t, Stream> m_previous_streams,
+      m_current_streams;
   };
 }
 

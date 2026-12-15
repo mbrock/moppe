@@ -389,24 +389,39 @@ namespace moppe::nhal::core {
                              std::uint64_t motion_id) {
     if (list.empty () || m_shadow.casting ())
       return;
+    draw_stream ({ list.vertices (), {}, list.runs (), list.origin (), 0 },
+                 nullptr,
+                 motion_id);
+  }
+
+  void ScenePass::draw_stream (const render::DeformedMesh& stream,
+                               const NhalMesh* topology,
+                               std::uint64_t motion_id) {
     m_frame.open_scene ();
     Device& device = m_frame.device ();
-    const std::vector<render::Vertex>& now = list.vertices ();
-    const Transient vertices = device.upload (std::span (now));
+    const auto now = stream.vertices;
+    const Transient vertices = device.upload (now);
     std::optional<Transient> before;
+    position_t previous_origin = stream.origin;
     if (motion_id) {
-      if (auto found = m_previous_vertices.find (motion_id);
-          found != m_previous_vertices.end () &&
-          found->second.size () == now.size ())
-        before =
-          device.upload (std::span<const render::Vertex> (found->second));
-      m_current_vertices[motion_id].assign (now.begin (), now.end ());
+      if (auto found = m_previous_streams.find (motion_id);
+          found != m_previous_streams.end () &&
+          found->second.variant == stream.variant &&
+          found->second.vertices.size () == now.size ()) {
+        previous_origin = found->second.origin;
+        before = device.upload (
+          std::span<const render::Vertex> (found->second.vertices));
+      }
+      auto& current = m_current_streams[motion_id];
+      current.origin = stream.origin;
+      current.variant = stream.variant;
+      current.vertices.assign (now.begin (), now.end ());
     }
     draw_runs (vertices,
-               nullptr,
-               list.runs (),
-               Mat4 {},
-               Mat4 {},
+               topology,
+               stream.runs,
+               Mat4::translation (position_value (stream.origin)),
+               Mat4::translation (position_value (previous_origin)),
                {},
                before ? &*before : nullptr);
   }
@@ -711,8 +726,8 @@ namespace moppe::nhal::core {
     draw.normal_x[3] = streamed_before ? 1.0f : 0.0f;
     draw.normal_y[3] = !mesh || mesh->wind ? 1.0f : 0.0f;
     const Transient block = device.allocate (sizeof draw);
-    if (!block.data || (mesh && (!mesh->vertices || !mesh->indices)) ||
-        (!mesh && !streamed.data))
+    if (!block.data || (mesh && !mesh->indices) ||
+        (!streamed.data && (!mesh || !mesh->vertices)))
       return;
     std::memcpy (block.data, &draw, sizeof draw);
 
@@ -745,13 +760,16 @@ namespace moppe::nhal::core {
       const std::uint64_t offset =
         std::uint64_t (run.first - first_vertex) * sizeof (render::Vertex);
       device.set_buffer (0, m_frame.frame_block ());
-      if (mesh) {
+      if (streamed.data) {
+        // Indexed streams share one vertex array across all runs. The
+        // run's first corner offsets only the retained index buffer.
+        const auto base = mesh ? 0 : offset;
+        device.set_buffer (1, advanced (streamed, base));
+        device.set_buffer (
+          3, advanced (streamed_before ? *streamed_before : streamed, base));
+      } else {
         device.set_buffer (1, mesh->vertices);
         device.set_buffer (3, mesh->vertices);
-      } else {
-        device.set_buffer (1, advanced (streamed, offset));
-        device.set_buffer (
-          3, advanced (streamed_before ? *streamed_before : streamed, offset));
       }
       device.set_buffer (2, block);
       device.set_texture (0, m_frame.texture_or_white (run.texture));
@@ -769,15 +787,15 @@ namespace moppe::nhal::core {
   void ScenePass::advance_motion_history () {
     m_previous_models.swap (m_current_models);
     m_current_models.clear ();
-    m_previous_vertices.swap (m_current_vertices);
-    for (auto& [id, vertices] : m_current_vertices)
-      vertices.clear ();
+    m_previous_streams.swap (m_current_streams);
+    for (auto& [id, stream] : m_current_streams)
+      stream.vertices.clear ();
   }
 
   void ScenePass::reset_motion_history () {
     m_previous_models.clear ();
     m_current_models.clear ();
-    m_previous_vertices.clear ();
-    m_current_vertices.clear ();
+    m_previous_streams.clear ();
+    m_current_streams.clear ();
   }
 }

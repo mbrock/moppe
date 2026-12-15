@@ -111,6 +111,8 @@ namespace moppe::nhal::world {
     void draw_world_labels (const render::TextList& text) override;
     bool in_scene (position_t centre, meters_t radius) const override;
     float scene_focal_pixels () const override;
+    bool draw_deformed (const render::DeformedMesh& mesh,
+                        std::uint64_t motion_id) override;
     void draw_model_glass () override;
     void draw_mesh (const render::Mesh& mesh,
                     const Mat4& model,

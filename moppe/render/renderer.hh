@@ -615,6 +615,10 @@ namespace moppe {
       virtual void draw_mesh (const Mesh& mesh,
                               const Mat4& model,
                               uint64_t motion_id = 0) = 0;
+      // Return false for the ordinary expanded draw-list path.
+      virtual bool draw_deformed (const DeformedMesh&, std::uint64_t) {
+        return false;
+      }
       virtual void draw_model_glass () {}
 
       // A conservative world-space box test for skipping whole actors

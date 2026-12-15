@@ -6,6 +6,7 @@
 #include <moppe/gfx/math.hh>
 #include <moppe/render/types.hh>
 
+#include <span>
 #include <string>
 #include <vector>
 
@@ -32,7 +33,13 @@ namespace moppe {
 
       DrawList ();
 
-      void clear ();
+      // Streamed scenes may anchor their vertices near the camera to
+      // preserve millimetre details far from the world origin. Callers
+      // still draw in world coordinates. HUD and baked meshes use zero.
+      void clear (position_t origin = {});
+      position_t origin () const {
+        return m_origin;
+      }
 
       // -- matrix stack ------------------------------------------------
       void push ();
@@ -136,9 +143,14 @@ namespace moppe {
       // vertex copy plus run fixups, no re-transformation.  This is how
       // geometry baked once (e.g. the static parts of the HUD) replays
       // per frame without paying record cost again.  The other list's
-      // vertices are already world-space, so the matrix stack does not
-      // apply; adjacent compatible runs coalesce.
+      // vertices change origin if necessary. The matrix stack does
+      // not apply. Adjacent compatible runs coalesce.
       void append (const DrawList& baked);
+
+      // Append already packed, indexed triangles in the current state.
+      // Shared vertices only need the matrix and material work once.
+      void append_triangles (std::span<const Vertex> vertices,
+                             std::span<const std::uint16_t> corners);
 
       // For retained solids whose surfaces own their depth. Group opaque
       // triangles by material, preserving the order of deferred glass.
@@ -172,6 +184,7 @@ namespace moppe {
 
       static const int MAX_DEPTH = 32;
       Mat4 m_stack[MAX_DEPTH];
+      position_t m_origin {};
       int m_top;
       NormalMat m_normal_mat;
       bool m_normal_dirty;
@@ -207,6 +220,18 @@ namespace moppe {
       std::vector<Vertex> vertices;
       std::vector<std::uint32_t> indices;
       std::vector<DrawList::Run> runs;
+    };
+
+    // Streamed vertices in a fixed order (e.g. a skinned character).
+    // Only the indices persist, at a stable address for the renderer's
+    // lifetime. Runs can omit hidden parts. A change of variant indicates
+    // that previously hidden vertices may now be visible.
+    struct DeformedMesh {
+      std::span<const Vertex> vertices;
+      std::span<const std::uint16_t> indices;
+      std::span<const DrawList::Run> runs;
+      position_t origin;
+      std::uint32_t variant;
     };
 
     // CPU only. Can run on workers before a render-thread upload.

@@ -62,10 +62,16 @@ camera's, as the geometry's are; the occlusion and the sun shafts, worked
 out from the scene's depth, darken and light its colour before the resolve
 rather than the resolved picture after it; the water's reflections and
 the motion blur look the scene up where the jitter drew it. Streamed draw
-lists given a motion id (the figure, skinned on the CPU into the world each
-frame) carry last frame's vertices beside this frame's for their motion,
-where the list has as many, as meshes carry last frame's model matrix. A
-pixel that has moved less than a quarter of an output pixel takes half
+lists with a motion id carry the previous frame's vertices alongside
+the current ones when the counts match. Rigid meshes carry their last
+model matrix. `Renderer::draw_deformed` streams the hiker's skinned
+vertices once per player, sharing a retained index buffer across players
+and frames. Visible ranges skip absent wardrobe pieces. Changing the set
+of pieces invalidates the previous pose. Each stream carries its recording
+origin so small facial features survive far from world zero and camera
+motion remains correct across frames.
+
+A pixel that has moved less than a quarter of an output pixel takes half
 the new sample a moving one does (a twentieth), since at a still edge
 the share given to each frame's jittered sample is how far the picture
 steps. A cut (`reset_temporal_state`, and the first frame of play after

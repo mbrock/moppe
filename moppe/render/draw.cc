@@ -42,9 +42,10 @@ namespace moppe {
           m_flutter (0), m_texture (0), m_prim (Prim::Triangles),
           m_in_begin (false) {}
 
-    void DrawList::clear () {
+    void DrawList::clear (position_t origin) {
       m_top = 0;
-      m_stack[0] = Mat4 ();
+      m_origin = origin;
+      m_stack[0] = Mat4::translation (-position_value (m_origin));
       m_normal_dirty = true;
       m_color = PackedRgba8 ();
       m_normal = Vec3 (0, 0, 1);
@@ -85,7 +86,7 @@ namespace moppe {
     }
 
     void DrawList::load_identity () {
-      m_stack[m_top] = Mat4 ();
+      m_stack[m_top] = Mat4::translation (-position_value (m_origin));
       m_normal_dirty = m_world_normal_dirty = true;
     }
 
@@ -293,11 +294,32 @@ namespace moppe {
       m_runs.push_back (r);
     }
 
+    void DrawList::append_triangles (std::span<const Vertex> vertices,
+                                     std::span<const std::uint16_t> corners) {
+      assert (!m_in_begin && corners.size () % 3 == 0);
+      if (corners.empty ())
+        return;
+      flush_run_state ();
+      for (const auto i : corners) {
+        assert (i < vertices.size ());
+        m_vertices.push_back (vertices[i]);
+      }
+      m_runs.back ().count += static_cast<std::uint32_t> (corners.size ());
+    }
+
     void DrawList::append (const DrawList& baked) {
       assert (!m_in_begin);
       const uint32_t base = (uint32_t)m_vertices.size ();
       m_vertices.insert (
         m_vertices.end (), baked.m_vertices.begin (), baked.m_vertices.end ());
+      const Vec3 delta = displacement_value (baked.m_origin - m_origin);
+      if (length2 (delta) > 0) {
+        for (auto& v : std::span (m_vertices).subspan (base)) {
+          v.px += delta[0];
+          v.py += delta[1];
+          v.pz += delta[2];
+        }
+      }
       for (const Run& r : baked.m_runs) {
         if (r.count == 0)
           continue;
