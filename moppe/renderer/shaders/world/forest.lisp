@@ -16,6 +16,7 @@
       (cull :vec4)                 ; |row x|, |row y|, |row w|, scene height
       (edge-a :vec4)               ; receiver planes in focus space
       (edge-b :vec4)
+      (tree-window :vec4)          ; near UV centre and inset zoom
       (mode :vec4)))               ; x: 1 for the sun's near cascade, 2
                                    ; for its far one, y: pass, z: pixel
                                    ; slope, w: extra instance budget
@@ -276,6 +277,20 @@
          (z (logand (bit-cast :uint (int (swizzle tile :y))) (uint 31))))
     (+ x (* z (uint 32)))))
 
+;;; Within each species/variant put the trees that reach the fine map
+;;; first. The regular near map draws both contiguous runs. Light-space
+;;; overlap keeps off-screen trees casting across the camera. Include
+;;; two metres of sway and leave the far cascade alone.
+(define-shader-function shadow-tree-slot (slot mode clip radius cull window)
+  (let* ((centre (* (- (swizzle window :xy) (vec2 0.5 0.5)) (vec2 2.0 -2.0)))
+         (margin (* (+ radius 2.0) (swizzle cull :xy)))
+         (gap (- (abs (- (swizzle clip :xy) centre)) margin))
+         (edge (* gap (swizzle window :zw)))
+         (inside (< (max (swizzle edge :x) (swizzle edge :y)) 1.0)))
+    (if (< (swizzle mode :x) 1.5)
+        (+ (* (uint 2) slot) (if inside (uint 0) (uint 1)))
+        slot)))
+
 (define-shader forest-cull-compute
     (:stage :compute
      :workgroup-size (64 1 1)
@@ -383,7 +398,9 @@
                                           (uint 2)
                                           (uint 1)))))
                        (slot-base (+ (* species (tree-variants)) variant))
-                       (class1 (if shadow slot-base
+                       (class1 (if shadow
+                                   (shadow-tree-slot slot-base mode clip radius
+                                                     cull tree-window)
                                    (+ (* slot-base (forest-draw-tiers)) tier1)))
                        (arg1 (+ (* class1 (uint 5)) (uint 1)))
                        (slot1 (atomic-add arguments arg1 (uint 1)))
@@ -412,6 +429,17 @@
               (set-buffer-element arguments (+ (* card-slot (uint 5)) (uint 1))
                                   count))))))
     (when (> (swizzle mode :y) 1.5)
+      ;; The prefix scan has finished. Its spare indirect slots can
+      ;; now hold the count for the whole near map, without changing
+      ;; the base or the count of the inset's first run.
+      (when (and (> (swizzle mode :x) 0.5) (< (swizzle mode :x) 1.5)
+                 (< lane (* (tree-species) (tree-variants))))
+        (let* ((first (+ (* lane (uint 10)) (uint 1)))
+               (full (+ lane (* (uint 2) (tree-species) (tree-variants))))
+               (count (+ (buffer-element arguments first)
+                         (buffer-element arguments (+ first (uint 5))))))
+          (set-buffer-element arguments (+ (* full (uint 5)) (uint 1))
+                              count)))
       (let* ((mark1 (buffer-element classified (* lane (uint 2))))
              (mark2 (buffer-element classified (+ (* lane (uint 2)) (uint 1)))))
         (when (> mark1 (uint 0))

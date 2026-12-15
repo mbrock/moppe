@@ -230,7 +230,10 @@ this cascade. `sun-lit` and `sun-lit-once` sample the atlas with biases
 in metres, stipple the seam and fade the outer edge.
 
 The inset crops the near projection about the eye, snapping to its texel
-lattice. It keeps the same light depth and the same culled trees and rocks.
+lattice. It keeps the same light depth and reuses the near cull. For
+each tree mesh the classifier packs casters that reach the inset first,
+using a light-space bound with room for wind. The inset draws that
+prefix. The ordinary near map draws both runs in one command.
 A 26 mm texel resolves a boot, a tyre or the trim round a window. An opaque
 mesh whose whole projected box lies inside the inset with room for filtering
 can skip the coarser draw. On large worlds both near views clip terrain in

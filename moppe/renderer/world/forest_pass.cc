@@ -1470,7 +1470,8 @@ namespace moppe::nhal::world {
                                           const position_t& eye,
                                           pixels_t height,
                                           bool shadow,
-                                          std::size_t cascade) {
+                                          std::size_t cascade,
+                                          const core::ShadowInset& inset) {
     ForestCullJob job {};
     if (!m_count || !m_records || (shadow && cascade >= m_shadow_block.size ()))
       return job;
@@ -1498,6 +1499,7 @@ namespace moppe::nhal::world {
         displacement_value (eye - m_frame.params ().camera_pos));
       forest.edge_a = edges[0];
       forest.edge_b = edges[1];
+      forest.tree_window = inset.window;
     }
     const auto& period = m_grid.period ();
     const auto tiles = m_grid.tile_scale ();
@@ -1527,7 +1529,11 @@ namespace moppe::nhal::world {
           reset[c] = { far_tree_indices, 0, 0, 0, 0 };
         else {
           const auto mid = c * forest_draw_tiers + 2;
-          reset[c] = { m_class_count[mid], 0, m_class_first[mid], 0, 0 };
+          // Both draws begin at class 2c. Class 2c+1 counts the trees
+          // outside the inset. The scatter pass adds the two counts.
+          static_assert (3 * forest_shadow_classes <= forest_classes);
+          reset[2 * c] = { m_class_count[mid], 0, m_class_first[mid], 0, 0 };
+          reset[2 * forest_shadow_classes + c] = reset[2 * c];
         }
         continue;
       }
@@ -1964,7 +1970,8 @@ namespace moppe::nhal::world {
   }
 
   void ForestPass::draw_shadow_cascade (std::size_t index,
-                                        const Transient& caster_block) {
+                                        const Transient& caster_block,
+                                        bool inset) {
     if (!m_count || index >= m_shadow_visible.size () ||
         !m_shadow_visible[index] || !m_shadow_block[index].data ||
         !m_shadow_arguments[index])
@@ -1980,12 +1987,15 @@ namespace moppe::nhal::world {
       device.set_buffer (5, m_vertices);
     for (std::uint32_t cls = 0; cls < forest_shadow_classes; ++cls) {
       shaders::forest_shadow::Draw draw {};
-      draw.class_ = { float (cls), 0, 0, 0 };
+      const auto first = far ? cls : 2 * cls;
+      const auto command =
+        far || inset ? first : 2 * forest_shadow_classes + cls;
+      draw.class_ = { float (first), 0, 0, 0 };
       device.set_uniforms (2, draw);
       device.draw_indexed_indirect (far ? m_far_indices : m_indices,
                                     far ? IndexType::uint16 : IndexType::uint32,
                                     m_shadow_arguments[index],
-                                    cls * sizeof (DrawIndexedIndirectArgs));
+                                    command * sizeof (DrawIndexedIndirectArgs));
     }
   }
 

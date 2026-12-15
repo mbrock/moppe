@@ -4,6 +4,7 @@
 #define MOPPE_RENDERER_CORE_SHADOW_PASS_HH
 
 #include <moppe/renderer/core/frame_context.hh>
+#include <moppe/renderer/core/shadow_inset.hh>
 
 #include <cstddef>
 #include <cstdint>
@@ -32,15 +33,17 @@ namespace moppe::nhal::core {
     bool needs_far_refresh (const render::LocalShadowParams& params) const;
 
     // Invoke draw_cascade once per active tile with its viewport and
-    // caster_block prepared. The inset reuses the near cull and index.
+    // caster_block prepared. The final flag selects the inset run from
+    // the same near cull and index.
     // Upload the matrices and inset crop when finished.
     void render_cascades (
       const render::LocalShadowParams& params,
+      const ShadowInset& inset,
       proportion_t shadow_strength,
       bool refresh,
-      const std::function<void (const render::ShadowCascade&,
-                                std::size_t,
-                                const Transient&)>& draw_cascade);
+      const std::function<void (
+        const render::ShadowCascade&, std::size_t, const Transient&, bool)>&
+        draw_cascade);
 
   private:
     // The lent meshes' opaque runs: what is blended or glows lets the sun

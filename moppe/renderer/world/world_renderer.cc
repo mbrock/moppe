@@ -253,14 +253,15 @@ namespace moppe::nhal::world {
     const bool refresh = m_shadow.needs_far_refresh (params);
     const std::size_t cascades = refresh ? 2 : 1;
 
+    const render::ShadowCascade& near = params.cascades[Shadow::near];
+    const auto crop = core::shadow_inset (near, m_frame.params ().camera_pos);
     std::array<ForestCullJob, 2> tree_jobs {};
     for (std::size_t c = 0; c < cascades; ++c) {
       const render::ShadowCascade& cascade = params.cascades[c];
       if (trees)
         tree_jobs[c] = m_forest.prepare_cull (
-          cascade.light_view_proj, cascade.focus, 1.0f * u::px, true, c);
+          cascade.light_view_proj, cascade.focus, 1.0f * u::px, true, c, crop);
     }
-    const render::ShadowCascade& near = params.cascades[Shadow::near];
     const RockCullJob rock_job =
       rocks ? m_boulders.prepare_cull (
                 near.light_view_proj, near.focus, 1.0f * u::px, true)
@@ -288,15 +289,17 @@ namespace moppe::nhal::world {
     const TerrainWaterInfo water = m_water.water_info ();
     m_shadow.render_cascades (
       params,
+      crop,
       m_terrain.params ().shadow_strength * proportion[one],
       refresh,
       [&] (const render::ShadowCascade& cascade,
            std::size_t index,
-           const Transient& caster_block) {
+           const Transient& caster_block,
+           bool inset) {
         m_terrain.draw_shadow_cascade (
           cascade, index, caster_block, stand, water);
         if (trees)
-          m_forest.draw_shadow_cascade (index, caster_block);
+          m_forest.draw_shadow_cascade (index, caster_block, inset);
         if (rocks && index == Shadow::near)
           m_boulders.draw_shadow_cascade (caster_block);
       });

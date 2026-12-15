@@ -36,8 +36,10 @@ each remaining tree draws once at its nearer match.
   clamps the start to 338–660 m and the end to 550–1020 m to keep
   the transition inside the streaming radius across display sizes.
 
-Nearby trees also draw a ground-hugging root contact skirt. The sun
-uses folded boughs nearby and double cones farther out. These are
+Nearby trees also draw a ground-hugging root contact skirt. Their
+centres sample the same refined terrain triangle as the walker's feet.
+Only the root flare shears to its slope. The sun uses folded boughs
+nearby and double cones farther out. These are
 [shadow casters](nhal.md#forest-detail-and-shadows), separate from the
 camera's choice of detail.
 

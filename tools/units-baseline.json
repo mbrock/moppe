@@ -31,7 +31,7 @@
       "typed": 1073,
       "raw_float": 36,
       "raw_vector": 12,
-      "escapes": 476
+      "escapes": 474
     },
     "Foundations (math & units)": {
       "share": 68.1,
@@ -127,15 +127,15 @@
       "typed": 1617,
       "raw_float": 886,
       "raw_vector": 232,
-      "escapes": 2102
+      "escapes": 2104
     },
     "Vehicles & on-foot body": {
       "share": 90.3,
       "files": 55,
-      "typed": 3878,
+      "typed": 3885,
       "raw_float": 88,
       "raw_vector": 329,
-      "escapes": 1462
+      "escapes": 1464
     }
   }
 }

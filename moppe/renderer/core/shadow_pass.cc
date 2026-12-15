@@ -77,11 +77,12 @@ namespace moppe::nhal::core {
 
   void ShadowPass::render_cascades (
     const render::LocalShadowParams& params,
+    const ShadowInset& inset,
     proportion_t shadow_strength,
     bool refresh,
-    const std::function<void (const render::ShadowCascade&,
-                              std::size_t,
-                              const Transient&)>& draw_cascade) {
+    const std::function<
+      void (const render::ShadowCascade&, std::size_t, const Transient&, bool)>&
+      draw_cascade) {
     using Shadow = render::LocalShadowParams;
     Device& device = m_frame.device ();
     const bool do_refresh = refresh || !m_cached_far;
@@ -103,7 +104,6 @@ namespace moppe::nhal::core {
     // Reuse the near cull, its wrap origin and its compacted instances.
     // The crop changes only the projection into the atlas.
     auto close = params.cascades[Shadow::near];
-    const auto inset = shadow_inset (close, m_frame.params ().camera_pos);
     close.focus_light_view_proj = inset.clip * close.focus_light_view_proj;
     close.light_view_proj = inset.clip * close.light_view_proj;
     const auto draw = [&] (const render::ShadowCascade& cascade,
@@ -122,7 +122,7 @@ namespace moppe::nhal::core {
       const Transient caster_block = device.allocate (sizeof caster);
       std::memcpy (caster_block.data, &caster, sizeof caster);
       if (draw_cascade)
-        draw_cascade (cascade, c, caster_block);
+        draw_cascade (cascade, c, caster_block, width == shadow_inset_width);
       if (c == Shadow::near)
         draw_mesh_casters (caster_block,
                            cascade.focus_light_view_proj,

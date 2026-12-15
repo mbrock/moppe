@@ -4,6 +4,7 @@
 #ifndef MOPPE_RENDERER_WORLD_FOREST_PASS_HH
 #define MOPPE_RENDERER_WORLD_FOREST_PASS_HH
 
+#include <moppe/renderer/core/shadow_inset.hh>
 #include <moppe/renderer/core/shadow_pass.hh>
 #include <moppe/renderer/world/forest_grid.hh>
 #include <moppe/renderer/world/terrain_pass.hh>
@@ -89,7 +90,8 @@ namespace moppe::nhal::world {
                                 const position_t& eye,
                                 pixels_t height,
                                 bool shadow,
-                                std::size_t cascade = 0);
+                                std::size_t cascade = 0,
+                                const core::ShadowInset& inset = {});
     void dispatch_cull_pass (const ForestCullJob& job, int pass);
 
     StandCullJob prepare_stand_cull (const Mat4& view,
@@ -104,7 +106,9 @@ namespace moppe::nhal::world {
     void draw_far_canopy (const TerrainPass& terrain,
                           const TerrainWaterInfo& water);
     void draw_falling_leaves (const TerrainPass& terrain);
-    void draw_shadow_cascade (std::size_t index, const Transient& caster_block);
+    void draw_shadow_cascade (std::size_t index,
+                              const Transient& caster_block,
+                              bool inset);
 
     void bind_stand ();
     TerrainStandInfo stand_info () const;
