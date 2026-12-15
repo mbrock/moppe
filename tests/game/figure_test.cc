@@ -1,4 +1,6 @@
 #include <moppe/game/avatar.hh>
+#include <moppe/game/caddy_model.hh>
+#include <moppe/game/caddy_render.hh>
 #include <moppe/game/customization.hh>
 #include <moppe/game/figure.hh>
 #include <moppe/game/frame_view.hh>
@@ -401,27 +403,43 @@ MOPPE_TEST (figure_neckerchief_tips_move_but_the_knot_stays_pinned) {
   MOPPE_CHECK (flex (hiker_model::tails) > .05f * u::m);
 }
 
+namespace {
+  // Check the skinned trousers against the outside of the wheel, across
+  // all four builds. The knee joint itself can be well clear either way.
+  meters_t knee_clearance (const render::DeformedMesh& mesh,
+                           const displacement_t& hub,
+                           const displacement_t& column,
+                           const displacement_t& left,
+                           const displacement_t& right) {
+    const auto axis = direction_of (column - hub);
+    const auto radius = length (displacement_value (left - right)) * .5f * u::m;
+    const auto& legs = game::hiker_model::legs;
+    meters_t closest = 10.f * u::m;
+    for (const auto& v :
+         mesh.vertices.subspan (legs.first_vertex, legs.vertex_count)) {
+      const auto p = displacement (Vec3 (v.px, v.py, v.pz)) - hub;
+      const auto depth =
+        dot (displacement_value (p), direction_value (axis)) * u::m;
+      const auto to_axis =
+        length (displacement_value (p - along (axis, depth))) * u::m;
+      closest = std::min (closest, libm::hypot (depth, to_axis - radius));
+    }
+    return closest;
+  }
+}
+
 MOPPE_TEST (figure_pickup_driver_clears_the_steering_wheel) {
-  // Check the clothed, skinned knees against the rim, not just
-  // the distance between joint centres. This is the view from F5.
   using namespace game;
   struct Driver : test::RecordingRenderer {
     meters_t m_clearance = 10.f * u::m;
     bool draw_deformed (const render::DeformedMesh& mesh,
                         std::uint64_t) override {
       namespace cab = pickup_model;
-      const auto axis = normalized (cab::steering_column - cab::steering_hub);
-      const auto radius =
-        length (cab::grip_left - cab::grip_right) * .5f * u::m;
-      const auto& legs = hiker_model::legs;
-      for (const auto& v :
-           mesh.vertices.subspan (legs.first_vertex, legs.vertex_count)) {
-        const auto p = Vec3 (v.px, v.py, v.pz) - cab::steering_hub;
-        const auto depth = dot (p, axis) * u::m;
-        const auto to_axis = length (p - axis * meters_value (depth)) * u::m;
-        m_clearance =
-          std::min (m_clearance, libm::hypot (depth, to_axis - radius));
-      }
+      m_clearance = knee_clearance (mesh,
+                                    displacement (cab::steering_hub),
+                                    displacement (cab::steering_column),
+                                    displacement (cab::grip_left),
+                                    displacement (cab::grip_right));
       return true;
     }
   } r;
@@ -438,6 +456,77 @@ MOPPE_TEST (figure_pickup_driver_clears_the_steering_wheel) {
     // The steering rim is 34 mm thick.
     MOPPE_CHECK (r.m_clearance < 1.f * u::m);
     MOPPE_CHECK (r.m_clearance > .020f * u::m);
+  }
+}
+
+MOPPE_TEST (the_caddy_driver_can_see_under_the_header_and_clear_the_rim) {
+  using namespace game;
+  struct Driver : test::RecordingRenderer {
+    meters_t m_knee = 10.f * u::m;
+    meters_t m_cap {};
+    meters_t m_eye {};
+    bool draw_deformed (const render::DeformedMesh& mesh,
+                        std::uint64_t) override {
+      namespace cab = caddy_model;
+      m_knee = knee_clearance (mesh,
+                               displacement (cab::steering_hub),
+                               displacement (cab::steering_column),
+                               displacement (cab::grip_left),
+                               displacement (cab::grip_right));
+      const auto vertices = [&mesh] (const model_mesh::Mesh& part) {
+        return mesh.vertices.subspan (part.first_vertex, part.vertex_count);
+      };
+      for (const auto& v : vertices (hiker_model::cap))
+        m_cap = std::max (m_cap, v.py * u::m);
+      for (const auto& v : vertices (hiker_model::eyes))
+        m_eye = std::max (m_eye, v.py * u::m);
+      return true;
+    }
+  } r;
+  const figure::ScopedStream local (r, 0);
+  render::DrawList out;
+  AvatarCustomization style;
+  style.hairstyle = HairStyle::Cap;
+  const figure::ScopedAvatar wardrobe (&style);
+  for (const auto build :
+       { Physique::Trail, Physique::Lean, Physique::Broad, Physique::Stocky }) {
+    style.physique = build;
+    r.m_cap = r.m_eye = 0.f * u::m;
+    render_caddy (r, out, CarPose {}, { .driver = true }, 0);
+    // Coordinates from the axles, 288 mm off the road. The windscreen
+    // ends at 1.37 m and the moulded headliner rises to 1.42 m.
+    MOPPE_CHECK (r.m_knee > .020f * u::m && r.m_knee < 1.f * u::m);
+    MOPPE_CHECK (r.m_eye > .84f * u::m && r.m_eye < 1.04f * u::m);
+    MOPPE_CHECK (r.m_cap > r.m_eye && r.m_cap < 1.132f * u::m);
+  }
+}
+
+MOPPE_TEST (the_caddy_speedometer_sweeps_the_dial_with_ground_speed) {
+  using namespace game;
+  struct Gauge : test::RecordingRenderer {
+    direction_t m_tip {};
+    void draw_mesh (const render::Mesh&,
+                    const Mat4& transform,
+                    std::uint64_t) override {
+      if (length (transform.transform_point (Vec3 ()) - caddy_model::spindle) <
+          .0001f)
+        m_tip = unit_direction (
+          transform.transform_vector (Vec3 (.8660254f, -.5f, 0)));
+    }
+  } r;
+  render::DrawList out;
+  CarPose car;
+  for (const auto kmh : { 0, 80, -80, 190 }) {
+    // A bounce or sideways slide doesn't wind the needle around the dial.
+    car.velocity = velocity (Vec3 (8, -5, kmh / 3.6f));
+    r.m_tip = {};
+    render_caddy (r, out, car, { .driver = true }, 0);
+    if (kmh == 0)
+      MOPPE_CHECK_NEAR (direction_value (r.m_tip)[0], .8660254f, .001f);
+    else if (std::abs (kmh) == 80)
+      MOPPE_CHECK_NEAR (direction_value (r.m_tip)[1], 1.f, .001f);
+    else
+      MOPPE_CHECK_NEAR (direction_value (r.m_tip)[0], -.8660254f, .001f);
   }
 }
 

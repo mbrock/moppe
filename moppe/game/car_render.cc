@@ -187,6 +187,22 @@ namespace moppe::game {
                  frame * Mat4::translation (displacement_value (hub)) * turn *
                    Mat4::rotation (roll, direction_value (x_axis)));
     }
+    // The scale in bodywork.speedometer runs from -120 to +120 degrees.
+    // The parked fleet needs no moving pointer in an empty cab.
+    if (meshes.speedometer && (riders.driver || riders.passenger)) {
+      const auto& hand = *meshes.speedometer;
+      const speed_t speed = std::abs (dot (velocity_value (car.velocity),
+                                           direction_value (car.forward))) *
+                            (u::m / u::s);
+      constexpr speed_t limit = (160.0f * (u::km / u::h)).in (u::m / u::s);
+      const proportion_t reading = std::min (speed, limit) / limit;
+      const radians_t sweep ((240.0f * u::deg).in (u::rad)*reading);
+      draw_part (*hand.needle,
+                 frame * Mat4::translation (displacement_value (hand.spindle)) *
+                   Mat4::rotation (sweep, Vec3 (0, 0, 1)));
+    } else if (meshes.speedometer) {
+      ++motion_part; // Keep the glass on the same motion IDs.
+    }
     draw_parts (meshes.glass);
   }
 }

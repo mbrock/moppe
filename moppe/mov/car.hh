@@ -153,7 +153,7 @@ namespace moppe::mov {
     .front_track = 0.695f * u::m,
     .rear_track = 0.685f * u::m,
     .axle = 1.3125f * u::m,
-    .seat = displacement (Vec3 (0.36f, 0.282f, -0.08f)),
+    .seat = displacement (Vec3 (0.36f, 0.136f, -0.013f)),
     // Some 900 kg at the kerb with the hardtop on, nose-heavy over the
     // engine set across the front.
     .chassis_mass = 860.0f * u::kg,

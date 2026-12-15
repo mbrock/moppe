@@ -92,10 +92,10 @@
     "Renderer & render glue": {
       "share": 90.9,
       "files": 96,
-      "typed": 3866,
+      "typed": 3871,
       "raw_float": 256,
       "raw_vector": 132,
-      "escapes": 2109
+      "escapes": 2112
     },
     "Rivers, water & sediment": {
       "share": 98.6,
@@ -122,12 +122,12 @@
       "escapes": 780
     },
     "Tests": {
-      "share": 58.2,
+      "share": 58.3,
       "files": 101,
-      "typed": 1548,
+      "typed": 1556,
       "raw_float": 882,
       "raw_vector": 229,
-      "escapes": 2040
+      "escapes": 2046
     },
     "Vehicles & on-foot body": {
       "share": 90.0,

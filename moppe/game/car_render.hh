@@ -63,6 +63,12 @@ namespace moppe::game {
     // Set false when a caller draws its own rear undercarriage (e.g. bogie).
     bool draw_rear_wheels = true;
     std::vector<Part> glass;
+    // The speedometer hand and its spindle, when the dash has one.
+    struct Gauge {
+      render::MeshPtr needle;
+      displacement_t spindle;
+    };
+    std::optional<Gauge> speedometer;
   };
 
   // The car drawn through the renderer, each wheel on its spring and the

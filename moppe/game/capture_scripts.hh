@@ -98,6 +98,7 @@ namespace moppe::game {
     // boat, or whatever hangs under the helicopter, to judge the rider
     // and the machine. Detail and orbit film the vehicle itself.
     // MOPPE_RIDE_CAMERA_ANGLE sets their starting angle from behind.
+    // The helm view puts you at the controls of any driven vehicle.
     void
     ride (GameSession& session, const WorldGround& ground, seconds_t interval);
 

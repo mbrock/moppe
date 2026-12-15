@@ -640,7 +640,8 @@ build, test, and change the code; read this when working on a feature.
   in `data/models/`. The glider's two bridles stretch from the basebar
   eyes to the moving fork clamps and the grab strap across the rear
   subframe. `make models` re-exports all vehicles. `MODELS_REBUILD=1`
-  also regenerates their .blend files from the Python sources. `tools/figure/beauty.py` renders one model's studio
+  also regenerates their .blend files from the Python sources.
+  `tools/figure/beauty.py` renders one model's studio
   portrait in Cycles for the README (`screenshots/vehicles/`). Each paint
   carries its material's whole Principled BSDF (`model_mesh::Paint`:
   metallic, roughness, clear coat, transmission, sheen, emission), set
@@ -653,12 +654,15 @@ build, test, and change the code; read this when working on a feature.
 - The Caddy (`mov::Car` on `caddy_rig`, `moppe/mov/car.*`,
   `models/caddy.blend` from
   `tools/figure/caddy.py`, drawn by `game/caddy_render.*`) is a
-  first-series VW Caddy pickup under a fibreglass hardtop on Swedish
-  plates, parked by the sea on level ground above the shore the boat
-  lies at, clear of the other machines (`park_caddy` in game_machines.cc;
-  the
-  log line `moppe: Caddy parked` says where). On foot, `F` beside it drives it and
-  `F` steps out of the driver's door; `W`/`S`, `A`/`D`, and `Space` as
+  first-series VW Caddy pickup on Swedish plates, in the trailhead
+  garage between the jeep and the rally car. The fibreglass camper has
+  three glazed openings, tied curtains, a roof vent and a mountain stripe.
+  The rear sling legs pick up the eyes on its roof rails. The compressed
+  front seats and raised headliner give the driver and passenger room
+  under the roof. In first person, the needle in the instrument panel
+  shows the car's speed along its length, up to 160 km/h in either
+  direction. On foot, press `F` beside it to drive it and `F` again to
+  leave through the driver's door. Use `W`/`S`, `A`/`D` and `Space` as
   in the jeep. It is a Box3D assemblage like the jeep but a road car:
   front-wheel drive, soft springs, some 140 km/h flat out (its wheels
   may spin faster than Box3D's quarter turn a step). What the mount key
@@ -687,14 +691,13 @@ build, test, and change the code; read this when working on a feature.
   `MOPPE_RIDE_CAMERA_ANGLE=125` (degrees around from behind). Use
   `orbit` for a moving shot. These follow the helicopter even when it
   carries a load. The boat keeps its own wider orbit described below.
+  Use `MOPPE_RIDE_CAMERA=helm` for the first-person view on any machine.
 - The jeep (`mov::Car` on `jeep_rig`, `moppe/mov/car.*`,
   `models/jeep.blend` from
-  `tools/figure/jeep.py`, drawn by `game/jeep_render.*`) waits on a
-  verge beside the nearest cart road some 300 m from the trailhead,
-  facing along it (`park_jeep`; beside the bike where no road is near).
-  Only the motorbike and the tractor stand at the trailhead; each other
-  machine has a place of its own, logged as `moppe: ... parked`. On foot, `F` beside it drives it (nearer it
-  than the bike; the prompt says which) and `F` again steps out; `W`/`S`
+  `tools/figure/jeep.py`, drawn by `game/jeep_render.*`) waits in the
+  trailhead garage between the tractor and the Caddy. Find any of the
+  machines on the map or in the log under `moppe: ... parked`. On foot,
+  press `F` beside the jeep to drive it and `F` again to step out. `W`/`S`
   drive and reverse, `A`/`D` steer, `Space` brakes, `Tab` cycles the
   view. It is life size and seats two: in multiplayer, `F` beside the
   passenger seat of the other player's jeep takes it

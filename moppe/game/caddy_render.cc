@@ -15,7 +15,7 @@ namespace moppe::game {
                      uint64_t motion_base) {
     namespace m = caddy_model;
     // Some three and a half turns of the steering wheel from lock to lock;
-    // sat more upright than in the jeep.
+    // a low bucket seat, leaning slightly forward over the wheel.
     static const CarModel model {
       .steering_ratio = 4.6f * scale_factor[one],
       .steering_hub = displacement (m::steering_hub),
@@ -32,7 +32,7 @@ namespace moppe::game {
                   displacement (m::wheel_fr),
                   displacement (m::wheel_rl),
                   displacement (m::wheel_rr) },
-      .lean = -0.10f * u::rad,
+      .lean = 0.055f * u::rad,
       .sole_tilt = 0.45f * grade[one],
       .knee_ahead = 0.6f * scale_factor[one],
       .knee_out = 0.7f * scale_factor[one],
@@ -49,6 +49,8 @@ namespace moppe::game {
           .steering_wheel = model_mesh::bake (r, m::steering_wheel),
           .wheel = model_mesh::bake_wheel (r, m::wheel, style),
           .glass = { { model_mesh::bake (r, m::glass) } },
+          .speedometer = CarMeshes::Gauge { model_mesh::bake (r, m::needle),
+                                            displacement (m::spindle) },
         };
       });
     render_car (r, dl, caddy, riders, motion_base, model, meshes);

@@ -1,7 +1,8 @@
 """Builds models/caddy.blend: a Volkswagen Caddy of the first series (Typ
 14, 1982-1992), the pickup Westmoreland and Sarajevo made of the Golf,
 here in jade metallic under the high fibreglass hardtop, on Swedish
-plates.
+plates. The camper carries three windows, a raised roof vent, rails
+and a mountain stripe.
 
     Blender -b --factory-startup --python tools/figure/caddy.py
 
@@ -29,7 +30,8 @@ Assemblies, each exported in its empty's frame by
 tools/figure/export_model.py: the body; the glass; the hardtop; the
 tailgate, about its hinge; one wheel (the right front; the game draws it
 four times, turned about for the left); the steering wheel, about its
-column; the column; and the seats with the pedals. The empties marked as
+column; the column; the speedometer needle; and the seats with the pedals.
+The empties marked as
 points are the four axles, the seats (the cushion where the rider sits),
 the pedals and the passenger's footrests, the steering wheel's hub, a
 point down its column and its rim where the hands hold it, the lamps,
@@ -85,13 +87,15 @@ X_IN = 0.68         # the bed's inner walls, and the door cards
 X_HOUSE = 0.50      # the inner faces of the rear wheel housings
 RC = 0.10           # the cab's back corners, in plan
 SEAT = 0.36         # a front seat's distance from the centre line
+H_SEAT = 0.424      # the seat pad compressed under the sitter
+Z_SEAT = -0.013
 REGISTRATION = "GLF 179"
 FINE = finest(8.5)  # panel gaps and pinstripes, seen from 8.5 m
 
 FRONT_ARCH = (AXLE, 0.31, 0.35)     # centre, height of centre, radius
 REAR_ARCH = (-AXLE, 0.355, 0.37)
 
-STEERING_HUB_H = 0.97
+STEERING_HUB_H = 0.91
 STEERING_HUB_Z = 0.32
 COLUMN = V((0, -0.42, 0.91)).normalized()
 STEERING_RADIUS = 0.19
@@ -110,6 +114,14 @@ MATERIALS = {
     "paint": dict(colour=(0.31, 0.57, 0.51), metallic=0.25,
                   roughness=0.38, coat=1.0),
     "hardtop": dict(colour=(0.91, 0.91, 0.88), roughness=0.32, coat=0.6),
+    "pine": dict(colour=(0.075, 0.235, 0.245), roughness=0.43, coat=0.65),
+    "saffron": dict(colour=(0.99, 0.63, 0.16), roughness=0.46, coat=0.58),
+    "canvas": dict(colour=(0.88, 0.70, 0.39), roughness=0.85, sheen=0.5),
+    "ruby": dict(colour=(0.59, 0.042, 0.038), coat=1, roughness=0.21),
+    "reflector": dict(colour=(0.83, 0.86, 0.85), coat=1, metallic=0.33,
+                      roughness=0.15),
+    "smoke": dict(colour=(0.105, 0.19, 0.205), roughness=0.056, coat=0.4,
+                  transmission=0.99, tint=(0.56, 0.69, 0.65)),
     "black": dict(colour=(0.075, 0.075, 0.08), roughness=0.55),
     "rubber": dict(colour=(0.045, 0.045, 0.05), roughness=0.85),
     # A panel gap at the chase camera's distance is the shadow in the
@@ -348,12 +360,15 @@ def build():
     scene.collection.children.link(coll)
     for name, spec in MATERIALS.items():
         M[name] = make_material(name, **spec)
+    M["paint"]["moppe_repaint"] = "body"
+    M["steel"]["moppe_repaint"] = "rim"
 
     body = assembly("body", coll, V((0, 0, 0)), mesh="body")
     shell = Shell()
     lofted_body(shell)
     greenhouse(shell, body)
     panel_lines(shell)
+    trim(shell, body)
     lamps_and_grille(shell, body)
     bumpers_and_plates(shell)
     fittings(shell, body)
@@ -361,15 +376,15 @@ def build():
     dashboard(shell, body)
     shell.build(body, "body_shell")
 
-    glass(coll)
-    hardtop(coll)
+    glazing = glass(coll)
+    hardtop(coll, glazing)
     tailgate(coll)
     wheels(coll)
     seats(coll)
     steering(coll)
 
-    assembly("seat_driver", coll, P(SEAT, 0.57, -0.08), point="seat_driver")
-    assembly("seat_passenger", coll, P(-SEAT, 0.57, -0.08),
+    assembly("seat_driver", coll, P(SEAT, H_SEAT, Z_SEAT), point="seat_driver")
+    assembly("seat_passenger", coll, P(-SEAT, H_SEAT, Z_SEAT),
              point="seat_passenger")
     for s, tag in ((1, "left"), (-1, "right")):
         assembly(f"pedal_{tag}", coll, P(SEAT + 0.095 * s, 0.41, 0.64),
@@ -444,7 +459,12 @@ def greenhouse(shell, body):
     z_back = zb(H_EAVE)
 
     def roof_half(z):
-        pts = [(0.0, H_EAVE), (xe, H_EAVE)]
+        # Follow the crown of the roof above the seats, dropping to
+        # the eaves at the doors and at the screen's rubber.
+        crown = 1 - smoothstep(Z_HEADER - 0.15, Z_HEADER, z)
+        pts = [(0.0, H_EAVE + 0.074 * crown),
+               (xe * 0.70, H_EAVE + 0.066 * crown),
+               (xe * 0.87, H_EAVE + 0.042 * crown), (xe, H_EAVE)]
         for h in (1.375, 1.395):
             pts.append((xs(h), h))
         xr = xs(1.405)
@@ -455,7 +475,7 @@ def greenhouse(shell, body):
                 for k in (1.0, 0.8, 0.6, 0.4, 0.2, 0.0)]
         return pts
 
-    roof_tags = ["headliner"] + ["roof"] * 11
+    roof_tags = ["headliner"] * 3 + ["roof"] * 11
 
     def roof_ring(z):
         half = roof_half(z)
@@ -571,10 +591,6 @@ def panel_lines(shell):
                          P(s * (x + FINE / 2), h, z)])
         shell.grid(rows, "seam")
         shell.orient(start, lambda c: UP)
-        # The black pinstripe under the waist crease, nose to tail.
-        skin_strip(shell, s, [(z, crease(z) - 0.016) for z in
-                              samples(Z_TAIL + 0.03, Z_NOSE - 0.07, 0.1)],
-                   FINE, "black", 0.002)
         # The stone guard on the leading edge of the rear arch: a black
         # strip round the lip, widest at the bottom.
         zc, hc, r = REAR_ARCH
@@ -594,6 +610,62 @@ def panel_lines(shell):
     # The fuel filler, on the right behind the door.
     loop = rounded_rect(-0.955, -0.805, 0.635, 0.775, 0.012, 3)
     skin_strip(shell, -1, loop + [loop[0]], FINE, "seam")
+
+
+def trim(shell, body):
+    # Polished top of the waist moulding and a black sill protector.
+    for s in (-1, 1):
+        for a, b in ((Z_TAIL + 0.065, Z_DOOR - 0.01),
+                     (Z_DOOR + 0.01, Z_COWL - 0.01),
+                     (Z_COWL + 0.01, Z_NOSE - 0.105)):
+            line = samples(a, b, 0.048)
+            skin_strip(shell, s, [(z, crease(z) - 0.002) for z in line],
+                       0.024, "black", 0.0045)
+            skin_strip(shell, s, [(z, crease(z) + 0.006) for z in line],
+                       0.005, "steel", 0.006)
+        skin_strip(shell, s, [(z, 0.357) for z in samples(-0.88, 0.91, 0.06)],
+                   0.03, "black", 0.006)
+
+        # The wheel house closes against the chassis inside the spring.
+        x = s * 0.536
+        profile = [(0.306 - R, -AXLE - 0.374),
+                   (0.306 - R, -AXLE + 0.374)]
+        for i in range(13):
+            angle = math.pi * i / 12
+            profile.append((0.386 + 0.366 * math.sin(angle) - R,
+                            -AXLE + 0.374 * math.cos(angle)))
+        part(body, f"liner{s}", prism(profile, x, x + s * 0.014), M["under"],
+             levels=0, smooth=False)
+
+        # Close the gap between the inner liner and the guard, behind
+        # the tyre where the floor of the bed steps up past the axle.
+        part(body, f"liner_back{s}",
+             slab(P(s * 0.634, 0.439, -1.673), (0.111, 0.161, 0.018)),
+             M["under"], levels=0, smooth=False)
+
+        # Weighted splash guards behind the back wheels.
+        for z, h, depth, width, mat in (
+                (-1.71, 0.288, 0.01, 0.14, "rubber"),
+                (-1.722, 0.174, 0.004, 0.012, "hub"),
+                (-1.722, 0.355, 0.004, 0.009, "steel")):
+            part(body, f"guard{s}_{mat}",
+                 slab(P(s * 0.687, h, z), (0.106, width, depth),
+                      (RIGHT, UP + FORWARD * 0.11, FORWARD)),
+                 M[mat], levels=0, bevel=0.004)
+
+    # Lower cooling slots, stamped either side of the centre rib.
+    for s in (-1, 1):
+        bodywork.bezel(shell, P(0.274 * s, 0.385, Z_NOSE), RIGHT, UP,
+                       0.517, 0.064, 0.019,
+                       [(0.006, 0.005, "paint"), (0.011, 0.007, "hub")],
+                       "rubber")
+        for h in (0.374, 0.396):
+            box(shell, P(0.274 * s - 0.251, h, Z_NOSE + 0.006),
+                P(0.274 * s + 0.251, h + 0.005, Z_NOSE + 0.013), "trim")
+        for i in range(1, 5):
+            x = s * (0.018 + i * 0.098)
+            box(shell, P(x, 0.361, Z_NOSE + 0.006),
+                P(x + 0.008, 0.413, Z_NOSE + 0.009), "black")
 
 
 def lamps_and_grille(shell, body):
@@ -636,31 +708,27 @@ def lamps_and_grille(shell, body):
         part(body, f"lamp_ring{s}", torus(c + FORWARD * 0.006, FORWARD, UP,
                                           0.089, (0.004, 0.003), 32, 6),
              M["chrome"], levels=0)
-        part(body, f"lamp_bowl{s}", loft([
-            (c - FORWARD * 0.004, 0.088, 0.088),
-            (c - FORWARD * 0.030, 0.060, 0.060),
-            (c - FORWARD * 0.045, 0.020, 0.020)], UP, sides=24),
-            M["chrome"], levels=0)
-        part(body, f"lamp_lens{s}", loft([
-            (c - FORWARD * 0.004, 0.089, 0.089),
-            (c + FORWARD * 0.010, 0.087, 0.087),
-            (c + FORWARD * 0.020, 0.070, 0.070),
-            (c + FORWARD * 0.026, 0.040, 0.040),
-            (c + FORWARD * 0.028, 0.004, 0.004)], UP, sides=24),
-            M["lens"], levels=0)
+        bodywork.sealed_beam(shell, c, 0.088, FORWARD)
         # Side repeaters on the wings.
         p = skin_point(s, 0.965, 0.732, 0.004)
         box(shell, p + V((-0.004, -0.009, -0.020)),
             p + V((0.004, 0.009, 0.020)), "amber")
-        # Tail lamps on the back of the bed's sides: the indicator above
-        # the tail and stop lamp, in a black frame.
-        xo = s * 0.752
-        box(shell, P(xo - 0.052, 0.578, Z_TAIL - 0.006),
-            P(xo + 0.052, 0.862, Z_TAIL + 0.004), "black")
-        box(shell, P(xo - 0.045, 0.770, Z_TAIL - 0.014),
-            P(xo + 0.045, 0.853, Z_TAIL - 0.004), "amber")
-        box(shell, P(xo - 0.045, 0.586, Z_TAIL - 0.014),
-            P(xo + 0.045, 0.765, Z_TAIL - 0.004), "tail_light")
+        # From top to bottom, indicator, stop, reverse and reflector.
+        x = s * 0.752
+        bodywork.bezel(shell, P(x, 0.72, Z_TAIL), -RIGHT, UP, 0.105, 0.298,
+                       0.017, [(0.004, 0.014, "rubber"),
+                               (0.007, 0.016, "steel")], "black")
+        for h, span, mat in ((0.817, 0.076, "amber"),
+                             (0.729, 0.093, "tail_light"),
+                             (0.656, 0.044, "reflector"),
+                             (0.606, 0.046, "ruby")):
+            bodywork.bezel(shell, P(x, h, Z_TAIL - 0.015), -RIGHT, UP,
+                           0.085, span, 0.008, [(0.004, 0.01, mat),
+                                                (0.006, 0.013, mat)], mat)
+        for h, mat in ((0.601, "ruby"), (0.651, "reflector"),
+                       (0.735, "ruby"), (0.83, "reflector")):
+            box(shell, P(x - 0.037, h, Z_TAIL - 0.029),
+                P(x + 0.037, h + 0.004, Z_TAIL - 0.026), mat)
 
 
 def bumpers_and_plates(shell):
@@ -697,10 +765,24 @@ def bumpers_and_plates(shell):
                (0.015, 0.055), (-0.04, 0.055)]
     sweep(shell, path, profile, "black")
 
-    # Indicators in the front bumper's corners.
+    # Corner indicators and thin stainless strips set into the bumpers.
     for s in (1, -1):
-        box(shell, P(s * 0.66 - 0.055, 0.508, 2.030),
-            P(s * 0.66 + 0.055, 0.548, 2.041), "amber")
+        x = s * 0.638
+        bodywork.bezel(shell, P(x, 0.512, 2.021), RIGHT, UP, 0.146, 0.058,
+                       0.014, [(0.004, 0.018, "rubber"),
+                               (0.008, 0.02, "hub"),
+                               (0.012, 0.026, "amber")], "amber")
+        for sign in (-1, 1):
+            u = x + sign * 0.049
+            box(shell, P(u - 0.004, 0.495, 2.046),
+                P(u + 0.004, 0.529, 2.049), "reflector")
+        x = s * 0.304
+        box(shell, P(x - 0.031, 0.408, -2.302),
+            P(x + 0.031, 0.464, -2.29), "hub")
+        box(shell, P(x - 0.02, 0.414, -2.306),
+            P(x + 0.02, 0.431, -2.30), "reflector")
+    box(shell, P(-0.672, 0.559, 2.021), P(0.672, 0.566, 2.028), "steel")
+    box(shell, P(-0.684, 0.476, -2.296), P(0.684, 0.482, -2.288), "steel")
 
     plate(shell, P(0, 0.500, 2.038), RIGHT, FORWARD, REGISTRATION)
     plate(shell, P(0, 0.445, -2.298), -RIGHT, -FORWARD,
@@ -836,23 +918,37 @@ def underbody(shell, body):
 
 
 def dashboard(shell, body):
-    zf = 0.56
+    zf = 0.632
     part(body, "dash", prism([(0.60 - R, zf + 0.02), (0.90 - R, zf),
                               (0.935 - R, zf + 0.035), (0.950 - R, 0.70),
                               (0.958 - R, Z_COWL - 0.01),
                               (0.60 - R, Z_COWL - 0.01)], -0.68, 0.68),
          M["dash"], levels=0, bevel=0.008)
-    hood = P(SEAT, 0.965, 0.60)
-    part(body, "binnacle", slab(hood, (0.17, 0.035, 0.065)), M["dash"],
-         bevel=0.02)
-    for dx in (-0.075, 0.075):
-        c = P(SEAT + dx, 0.905, zf - 0.002)
-        part(body, f"dial{dx}", loft([(c + FORWARD * 0.004, 0.046, 0.046),
-                                      (c, 0.044, 0.044)], UP, sides=16),
-             M["gauge"], levels=0)
-        part(body, f"dial_ring{dx}", torus(c - FORWARD * 0.002, FORWARD, UP,
-                                           0.046, (0.004, 0.004), 20, 4),
-             M["steel"], levels=0)
+    hood = P(SEAT, 0.998, 0.649)
+    part(body, "binnacle", slab(hood, (0.166, 0.012, 0.071)), M["dash"],
+         levels=0, bevel=0.01)
+    part(body, "cluster", slab(P(SEAT, 0.91, 0.639), (0.164, 0.089, 0.031)),
+         M["black"], levels=0, bevel=0.015)
+    bodywork.speedometer(body, P(SEAT + 0.018, 0.915, 0.598), 0.060)
+    # Fuel and coolant share the smaller dial.
+    c = P(SEAT - 0.100, 0.913, 0.601)
+    part(body, "fuel", loft([(c + FORWARD * 0.004, 0.046, 0.046),
+                              (c, 0.044, 0.044)], UP, sides=16),
+         M["gauge"], levels=0)
+    part(body, "fuel_ring", torus(c - FORWARD * 0.002, FORWARD, UP,
+                                 0.046, (0.004, 0.004), 20, 4),
+         M["steel"], levels=0)
+    for s in (-1, 1):
+        box(shell, c + V((-0.029, 0.017 * s, -0.004)),
+            c + V((0.028, 0.017 * s + 0.003, -0.002)), "graduations")
+        box(shell, c + V((-0.014 * s, 0.017 * s - 0.008, -0.006)),
+            c + V((-0.014 * s + 0.005, 0.017 * s + 0.01, -0.005)),
+            "pointer")
+    for i, mat in enumerate(("ruby", "pine", "saffron")):
+        x = SEAT + 0.116
+        h = 0.91 + 0.026 * i
+        bodywork.bezel(shell, P(x, h, 0.607), -RIGHT, UP, 0.027, 0.016,
+                       0.004, [(0.002, 0.002, "hub")], mat)
     part(body, "console", slab(P(0, 0.62, 0.53), (0.12, 0.26, 0.05)),
          M["dash"], bevel=0.02)
     part(body, "radio", slab(P(0, 0.78, 0.475), (0.09, 0.025, 0.006)),
@@ -865,11 +961,15 @@ def dashboard(shell, body):
                                 (0.17, 0.065, 0.004)), M["trim"], levels=0,
          bevel=0.003)
     # The mirror and the visors at the windscreen's top.
-    part(body, "rear_view", slab(P(0, 1.30, zws(1.30) - 0.06),
+    part(body, "rear_view", slab(P(0, 1.319, zws(1.319) - 0.06),
                                  (0.10, 0.03, 0.012)), M["black"],
          bevel=0.01)
+    bodywork.bezel(shell, P(0, 1.319, zws(1.319) - 0.072), -RIGHT, UP,
+                   0.185, 0.054, 0.012, [(0.004, 0.002, "hub")], "mirror")
+    part(body, "mirror_stalk", tube([P(0, 1.326, 0.445), P(0, 1.36, 0.468)],
+                                    0.008), M["black"], levels=0)
     for s in (1, -1):
-        part(body, f"visor{s}", slab(P(s * 0.30, 1.335, zws(1.335) - 0.08),
+        part(body, f"visor{s}", slab(P(s * 0.30, 1.398, 0.232),
                                      (0.22, 0.008, 0.075)), M["headliner"],
              bevel=0.006)
 
@@ -918,9 +1018,109 @@ def glass(coll):
                                  for x in (-0.60, -0.3, 0.0, 0.3, 0.60)],
                                 0.007, sides=6), M["rubber"], levels=0)
     shell.build(g, "glass_panes")
+    return g
 
 
-def hardtop(coll):
+def camper_window(shell, panes, outside, opening, place, normal):
+    """Cut through the flat part of the skin. A rolled aluminium extrusion
+    around the aperture holds both a deep rubber seal and the smoked pane."""
+    u0, u1, h0, h1, r = opening
+
+    def outline(d):
+        return rounded_rect(u0 + d, u1 - d, h0 + d, h1 - d, r - d, 4)
+
+    edge = list(reversed(outline(0)))
+    loops = [[V((u, h, 0)) for u, h in row] for row in (outside, edge)]
+    start = shell.mark()
+    shell.mesh([place(u, h, 0) for u, h in outside + edge],
+               geometry.tessellate_polygon(loops), "hardtop")
+    shell.orient(start, lambda c: normal)
+    profile = [(-0.005, -0.003), (0.004, 0.012), (0.019, 0.016),
+               (0.023, 0.022), (0.031, 0.022), (0.035, 0.014),
+               (0.042, 0.010), (0.042, -0.016), (0.022, -0.022),
+               (-0.005, -0.003)]
+    mats = ["rubber", "black", "chrome", "steel", "hub", "rubber",
+            "rubber", "black", "black"]
+    rows = [[place(u, h, lift) for u, h in outline(d)] for d, lift in profile]
+    start = shell.mark()
+    shell.grid(rows, lambda i, j: mats[i], wrap=True, smooth=False)
+    shell.orient_closed(start)
+    start = panes.mark()
+    panes.polygon([place(u, h, -0.005) for u, h in outline(0.038)], "smoke")
+    panes.orient(start, lambda c: normal)
+
+
+def curtains(shell, place, z0, z1, h0, h1):
+    """Tied back to either end of the slider. The pleats gather in the
+    middle under a band, then fan out again down at the sill."""
+    for z, sign in ((z0, 1), (z1, -1)):
+        rows = []
+        for f, width in ((0, 0.20), (0.18, 0.14), (0.32, 0.065),
+                         (0.395, 0.065), (0.6, 0.13), (0.85, 0.20),
+                         (1, 0.245)):
+            row = []
+            for j in range(17):
+                along = z + sign * (0.008 + width * j / 16)
+                h = h0 + f * (h1 - h0)
+                relief = 0.007 if width < 0.07 else 0.022
+                x = -0.048 + relief * math.cos(j * math.pi / 2)
+                row.append(place(along, h, x))
+            rows.append(row)
+        shell.grid(rows, lambda i, j: "pine" if i == 2 else "canvas")
+
+
+def mountain_band(shell, place, normal):
+    """Two lines along the side of the camper, rising into the sun."""
+    def print_on(pts, mat, lift):
+        bodywork.decal(shell, pts, lambda z, h: place(z, h, lift), mat,
+                       steps=1, outward=lambda c: normal)
+
+    print_on([(-1.79 + 0.101 * math.cos(math.tau * i / 32),
+               1.162 + 0.101 * math.sin(math.tau * i / 32))
+              for i in range(32)], "saffron", 0.002)
+    print_on([(-2.167, 1.065), (-0.503, 1.065), (-0.503, 1.111),
+              (-1.20, 1.111), (-1.33, 1.165), (-1.425, 1.143),
+              (-1.57, 1.218), (-1.654, 1.182), (-1.704, 1.195),
+              (-1.852, 1.132), (-1.951, 1.190), (-2.112, 1.111),
+              (-2.167, 1.111)], "paint", 0.004)
+    print_on([(-2.167, 1.061), (-0.503, 1.061), (-0.503, 1.086),
+              (-1.335, 1.086), (-1.557, 1.158), (-1.644, 1.131),
+              (-1.786, 1.191), (-1.975, 1.101), (-2.04, 1.115),
+              (-2.167, 1.086)], "pine", 0.006)
+    print_on([(-2.167, 1.021), (-0.503, 1.021), (-0.503, 1.042),
+              (-2.167, 1.042)], "saffron", 0.0025)
+
+
+def roof_fittings(ht):
+    # A shallow skylight in a stepped rubber flange, rain ribs and rails.
+    for h, extent, mat in ((1.914, 0.276, "rubber"), (1.922, 0.264, "steel"),
+                           (1.935, 0.248, "black"), (1.948, 0.231, "pine")):
+        part(ht, f"vent_{mat}", slab(P(0, h, -1.08), (extent, 0.012, extent)),
+             M[mat], levels=0, bevel=0.01)
+    for s in (-1, 1):
+        for i in range(2):
+            x = s * (0.36 + i * 0.11)
+            part(ht, f"roof_rib{s}_{i}",
+                 slab(P(x, 1.911 - i * 0.002, -0.876), (0.024, 0.01, 0.932)),
+                 M["hardtop"], levels=0, bevel=0.009)
+        x = s * 0.596
+        for z in (-1.792, -0.179):
+            part(ht, f"foot_{s}_{z}", slab(P(x, 1.924, z),
+                                            (0.041, 0.026, 0.085)),
+                 M["rubber"], levels=0, bevel=0.017)
+        rail = [P(x, y, z) for z, y in ((-1.812, 1.936), (-1.765, 1.967),
+                (-1.692, 1.971), (-0.279, 1.971), (-0.206, 1.967),
+                (-0.159, 1.936))]
+        part(ht, f"rail{s}", tube(rail, 0.017, sides=8), M["steel"], levels=0)
+        # Webbing eyes over the supporting feet, including the two rear
+        # pick-up points for the helicopter's bridle.
+        for z in (-1.768, -0.203):
+            part(ht, f"eye{s}_{z}",
+                 torus(P(x, 1.978, z), RIGHT, UP, 0.032, (0.007, 0.007),
+                       14, 5), M["hub"], levels=0)
+
+
+def hardtop(coll, glazing):
     """The fibreglass high top: a box on the bed's rails, its upper part
     run forward over the cab's roof nearly to the windscreen's head and
     rounded down to it, and rounded broadly over the back door."""
@@ -976,38 +1176,75 @@ def hardtop(coll):
                 for k in (0.75, 0.5, 0.25, 0.0)]
         return pts
 
-    tags = ["under", "edge"] + ["side"] * 11
+    tags = ["under", "edge"] + ["flat"] * 3 + ["side"] * 8
     ring_tags = mirrored(half(-1), tags)[1]
-    zs = samples(z_rear, z_front, 0.03,
+    rear, front = -2.046, -0.55
+    zs = samples(z_rear, z_front, 0.065, [rear, front] +
                  [-0.47 + 0.1 * i / 20 for i in range(21)] +
                  end_samples(z_rear, r_back, -1, 16) +
                  end_samples(z_front, nose[0], 1, 16) +
                  end_samples(z_front, 0.10, 1, 8))
+
+    def skin(tag, z):
+        if tag == "flat" and rear < z < front:
+            return None
+        return "hardtop"
+
     body_loft(shell, zs, lambda z: mirrored(half(z), tags)[0], ring_tags,
-              lambda tag, z: "hardtop", caps=("hardtop", "hardtop"))
+              skin, caps=(None, "hardtop"))
 
     def side_point(s, z, h, lift):
         x = width(z) - 0.035 * (h - base(z)) / 0.94
         n = V((1, 0.035 / 0.94, 0)).normalized()
         return P(s * (x + n.x * lift), h + n.y * lift, z)
 
-    # The upper part stands a little proud of the box below it, from the
-    # back's rounding to the step behind the cab, and runs on over the
-    # cab as the whole of the side there.
+    # Stop the straight sections at the window cutouts. Both sides are
+    # planar over this stretch and get an unbroken rim around the opening.
+    outer = [(rear, 0.968), (front, 0.968), (front, 1.845), (rear, 1.845)]
+    panes = Shell()
     for s in (1, -1):
-        outline = rounded_rect(-1.96, -0.40, 1.465, 1.84, 0.05, 5)
-        inner = rounded_rect(-1.95, -0.40, 1.475, 1.83, 0.04, 5)
-        lo = [side_point(s, z, h, 0.0005) for z, h in outline]
-        hi = [side_point(s, z, h, 0.010) for z, h in inner]
-        start = shell.mark()
-        shell.grid([lo, hi], "hardtop", wrap=True)
-        shell.polygon(hi, "hardtop")
-        shell.orient(start, lambda c, s=s: V((s, 0.1, 0)))
+        def place(z, h, lift, s=s):
+            return side_point(s, z, h, lift)
+
+        camper_window(shell, panes, outer, (-1.982, -0.605, 1.278, 1.747,
+                                             0.085), place, RIGHT * s)
+        mountain_band(shell, place, RIGHT * s)
+        curtains(shell, place, -1.970, -0.62, 1.29, 1.737)
+        for z, w, lift, mat in ((-1.213, 0.019, 0.015, "black"),
+                                (-1.213, 0.006, 0.023, "steel"),
+                                (-1.232, 0.018, 0.027, "rubber")):
+            half_h = 0.042 if mat == "rubber" else 0.21
+            part(ht, f"slider_{s}_{mat}",
+                 slab(place(z, 1.51, lift), (0.009, half_h, w),
+                      (RIGHT, UP - RIGHT * (0.037 * s), FORWARD)), M[mat],
+                 bevel=0.003, levels=0)
         # Rubber along the foot, on the bed's rail.
         part(ht, f"foot_seal{s}", tube([P(s * 0.783, 0.966, z) for z in
                                         (z_rear + 0.01, -1.4, -0.47)],
                                        0.010, sides=6), M["rubber"],
              levels=0)
+    # Small enamel badge above the cab.
+    bodywork.bezel(shell, P(0, 1.558, z_front - 0.001), RIGHT, UP,
+                   0.298, 0.088, 0.042, [(0.007, 0.008, "steel")], "pine")
+    for x, h in ((-0.034, 0.026), (0.037, 0.019)):
+        shell.polygon([P(x + u, 1.558 + v, z_front + 0.010)
+                       for u, v in ((-0.057, -0.02), (-0.034, -0.02),
+                                    (0, h - 0.018), (0.034, -0.02),
+                                    (0.057, -0.02), (0, h))], "hardtop")
+    part(ht, "sun", loft([(P(0.083, 1.568, z_front + d), 0.012, 0.012)
+                           for d in (0.007, 0.011)], UP, sides=12),
+         M["saffron"], levels=0)
+    # A single heated window in the top-hinged tailgate.
+    camper_window(shell, panes, mirrored(half(z_rear), tags)[0],
+                  (-0.555, 0.555, 1.157, 1.512, 0.066),
+                  lambda x, h, lift: P(x, h, z_rear - lift), -FORWARD)
+    for i in range(5):
+        h = 1.224 + i * 0.055
+        shell.polygon([P(x, h + dh, z_rear + 0.003) for x, dh in
+                       [(-0.515, 0), (-0.515, 0.002), (0.515, 0.002),
+                        (0.515, 0)]], "exhaust")
+    panes.build(glazing, "camper_glass")
+    roof_fittings(ht)
     # The back door, top-hinged under the rounding: its gap, its handle,
     # and its hinges.
     door = rounded_rect(-0.64, 0.64, 1.00, 1.56, 0.05, 4)
@@ -1053,8 +1290,8 @@ def tailgate(coll):
          levels=1, bevel=0.003)
     part(tg, "latch", slab(P(0, 0.925, z_out - 0.008) - hinge,
                            (0.075, 0.012, 0.004)), M["black"], bevel=0.003)
-    lettering(shell, "VOLKSWAGEN", 0.082, 0.004,
-              P(0, 0.79, z_out) - hinge, -RIGHT, UP, "paint")
+    lettering(shell, "VOLKSWAGEN", 0.091, 0.006,
+              P(0, 0.79, z_out) - hinge, -RIGHT, UP, "steel")
     shell.build(tg, "tailgate_letters")
 
 
@@ -1178,34 +1415,35 @@ def wheels(coll):
 
 def seats(coll):
     s_asm = assembly("seats", coll, V((0, 0, 0)), mesh="seats")
-    back = (UP - FORWARD * 0.12).normalized()
+    back = (UP - FORWARD * 0.175).normalized()
     out = RIGHT.cross(back)
     for s in (-1, 1):
         x = SEAT * s
-        part(s_asm, f"cushion{s}", slab(P(x, 0.50, -0.05),
-                                        (0.235, 0.05, 0.235)), M["seat"],
+        part(s_asm, f"cushion{s}", slab(P(x, H_SEAT - 0.023, 0.005),
+                                        (0.225, 0.031, 0.215)), M["seat"],
              bevel=0.035)
-        part(s_asm, f"cushion_insert{s}", slab(P(x, 0.551, -0.05),
+        part(s_asm, f"cushion_insert{s}", slab(P(x, H_SEAT + 0.008, 0.005),
                                                (0.13, 0.004, 0.19)),
              M["seat_insert"], bevel=0.003)
-        part(s_asm, f"back{s}", slab(P(x, 0.85, -0.22), (0.23, 0.30, 0.055),
+        part(s_asm, f"back{s}", slab(P(x, 0.762, -0.193),
+                                     (0.23, 0.34, 0.050),
                                      axes=(RIGHT, back, out)), M["seat"],
              bevel=0.035)
-        part(s_asm, f"back_insert{s}", slab(P(x, 0.86, -0.22) + out * 0.055,
+        part(s_asm, f"back_insert{s}", slab(P(x, 0.77, -0.193) + out * 0.05,
                                             (0.13, 0.22, 0.004),
                                             axes=(RIGHT, back, out)),
              M["seat_insert"], bevel=0.003)
-        part(s_asm, f"headrest{s}", slab(P(x, 1.25, -0.275),
+        part(s_asm, f"headrest{s}", slab(P(x, 1.20, -0.269),
                                          (0.13, 0.07, 0.045),
                                          axes=(RIGHT, back, out)),
              M["seat"], bevel=0.03)
         for dx in (-0.07, 0.07):
-            part(s_asm, f"post{s}{dx}", tube([P(x + dx, 1.13, -0.26),
-                                              P(x + dx, 1.20, -0.268)],
+            part(s_asm, f"post{s}{dx}", tube([P(x + dx, 1.066, -0.246),
+                                              P(x + dx, 1.15, -0.26)],
                                              0.006, sides=6), M["chrome"],
                  levels=0)
-        part(s_asm, f"seat_base{s}", slab(P(x, 0.41, -0.05),
-                                          (0.19, 0.045, 0.20)), M["black"],
+        part(s_asm, f"seat_base{s}", slab(P(x, 0.371, 0.005),
+                                          (0.19, 0.012, 0.20)), M["black"],
              levels=0)
     # The gear lever and the handbrake between the seats.
     part(s_asm, "gear_boot", blob(P(0, 0.40, 0.30), (0.05, 0.03, 0.05), 10,

@@ -17,7 +17,8 @@ import math
 import bpy
 from mathutils import Vector
 
-from shapes import V, RIGHT, UP, Cage, blender, to_linear, tube
+from shapes import (V, RIGHT, UP, FORWARD, Cage, assembly, blender, loft,
+                    part, to_linear, torus, tube)
 
 # The materials a script makes, by name; faces of a Shell name them.
 M = {}
@@ -398,6 +399,125 @@ def decal(shell, outline, place, mat, steps=3, outward=None):
     shell.mesh(verts, faces, mat, smooth=True)
     if outward:
         shell.orient(start, outward)
+
+
+def bezel(shell, centre, across, up, width, height, radius, profile, face):
+    """A rounded panel on a flat skin. Each step is its inset from the
+    outline, height off the skin and material of the bevel up to it."""
+    out = across.cross(up).normalized()
+    w, h = width / 2, height / 2
+    rows = []
+    for inset, lift, _ in [(0, 0, None), *profile]:
+        corners = rounded_rect(-w + inset, w - inset, -h + inset, h - inset,
+                               max(0.001, radius - inset), 3)
+        rows.append([centre + across * x + up * y + out * lift
+                     for x, y in corners])
+    shell.grid(rows, lambda i, j: profile[i][2], wrap=True, smooth=False)
+    shell.polygon(rows[-1], face)
+
+
+def speedometer(body, centre, radius, rim="steel"):
+    """Mechanical dial facing the driver. Its hand is a separate assembly,
+    pivoted at zero. car_render.cc sweeps 240 degrees for 160 km/h."""
+    if "graduations" not in M:
+        M["graduations"] = make_material(
+            "graduations", (0.89, 0.88, 0.72), emission=0.36, unlit=True)
+        M["pointer"] = make_material("pointer", (1.0, 0.32, 0.095),
+                                     emission=0.72, unlit=True)
+    part(body, "dial", loft([(centre + FORWARD * 0.012, radius, radius),
+                             (centre, radius, radius)], UP, sides=32),
+         M["gauge"], levels=0)
+    part(body, "dial_bezel",
+         torus(centre, FORWARD, UP, radius, (0.0045, 0.005), 32, 6),
+         M[rim], levels=0)
+    dial = Shell()
+    origin = centre - FORWARD * 0.0015
+
+    def along(k):
+        a = math.radians(-120 + k * 7.5)
+        return UP * math.cos(a) - RIGHT * math.sin(a)
+
+    for k in range(33):
+        d = along(k)
+        bold = k % 4 == 0
+        across = d.cross(FORWARD) * radius * (0.027 if bold else 0.014)
+        outer = origin + d * radius * 0.9
+        inner = origin + d * radius * (0.72 if bold else 0.81)
+        dial.polygon([outer - across, outer + across, inner + across,
+                      inner - across], "graduations" if k < 29 else "pointer")
+        if bold:
+            # At this size, a low curve resolution is enough for the type.
+            verts, faces = text(str(k * 5), radius * 0.176, 0, resolution=2)
+            point = origin + d * radius * 0.566
+            dial.mesh([point - RIGHT * v.x + UP * v.y for v in verts],
+                      faces, "graduations")
+    dial.orient(0, lambda c: -FORWARD)
+    dial.build(body, "scale")
+
+    # A long taper and a short counterweight, balanced about the spindle.
+    hand = assembly("needle", body.users_collection[0],
+                    centre - FORWARD * 0.004, mesh="needle", point="spindle")
+    d = along(0)
+    cross = d.cross(FORWARD)
+    pointer = Shell()
+    pointer.polygon([radius * (x * cross + y * d) for x, y in
+                     ((-0.045, -0.22), (0.045, -0.22),
+                      (0.015, 0.862), (-0.015, 0.862))], "pointer")
+    pointer.orient(0, lambda c: -FORWARD)
+    pointer.build(hand, "pointer")
+    part(hand, "spindle_cap",
+         loft([(FORWARD * 0.002, 0.007, 0.007),
+               (-FORWARD * 0.002, 0.006, 0.006)], UP, sides=12),
+         M[rim], levels=0)
+
+
+def sealed_beam(shell, centre, radius, axis, up=UP, bulb="lens"):
+    """Fluted glass over a silvered bowl, using the existing luminous lamp
+    for the filament. The outer prism, the stepped reflector and the crown
+    share one opaque surface so they also work behind a clear windscreen."""
+    if "silvering" not in M:
+        M["silvering"] = make_material(
+            "silvering", (0.77, 0.81, 0.83), metallic=0.64,
+            roughness=0.21, coat=0.65, emission=0.22)
+        M["prism"] = make_material(
+            "prism", (0.91, 0.92, 0.88), metallic=0.34,
+            roughness=0.16, coat=1.0, emission=0.48)
+        M["shade"] = make_material(
+            "shade", (0.39, 0.46, 0.47), metallic=0.72,
+            roughness=0.31, coat=0.72)
+    across = up.cross(axis).normalized()
+    up = axis.cross(across)
+    angles = [math.tau * k / 32 for k in range(32)]
+
+    def at(x, y, depth):
+        return centre + radius * (x * across + y * up + depth * axis)
+
+    # Work in radii. The lip sits just outside the caller's bezel.
+    rings = [(1, 0), (0.992, 0.132), (0.924, 0.186), (0.88, 0.178),
+             (0.824, 0.213), (0.59, 0.242), (0.43, 0.254), (0.36, 0.236),
+             (0.27, 0.267)]
+    rows = [[at(r * math.cos(a), r * math.sin(a), z) for a in angles]
+            for r, z in rings]
+
+    def optics(i, j):
+        if i in (4, 5):
+            return "prism" if (j + i) % 4 < 2 else "silvering"
+        return ("shade", "silvering", "shade", "prism", None, None,
+                "silvering", "prism")[i]
+
+    shell.grid(rows, optics, wrap=True)
+    shell.polygon(rows[-1], bulb)
+    # Vertical flutes either side of the bulb, catching a broad highlight.
+    for sign in (-1, 1):
+        for i in range(3):
+            x = sign * (0.41 + 0.15 * i)
+            y = math.sqrt(0.82 ** 2 - x ** 2)
+            rows = []
+            for v in (-y, -y / 2, 0, y / 2, y):
+                z = 0.271 - 0.083 * (x * x + v * v)
+                rows.append([at(x + d, v, z + lift) for d, lift in
+                             ((-0.023, -0.02), (0, 0.023), (0.023, -0.02))])
+            shell.grid(rows, "prism", smooth=False)
 
 
 def box(shell, lo, hi, mat):

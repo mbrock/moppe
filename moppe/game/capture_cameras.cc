@@ -265,6 +265,12 @@ namespace moppe::game {
       return std::string_view (name ? name : "");
     }();
     film_fov.reset ();
+    if (view == "helm" && driven_machine (session.logic ().m_doing)) {
+      // Through play's own first-person camera, on any machine.
+      session.logic ().m_cam_mode = CAM_HELMET;
+      film_fov = 75.0f * u::deg;
+      return;
+    }
     const bool portrait = view == "detail" || view == "orbit";
     if (view != "detail" &&
         session.logic ().m_doing == Doing::driving (Machine::boat) &&
@@ -468,11 +474,6 @@ namespace moppe::game {
               8.0f,
               60.0f) *
             u::deg;
-    } else if (view == "helm") {
-      // The helmsman's eyes, through play's own camera.
-      session.logic ().m_cam_mode = CAM_HELMET;
-      film_fov = 75.0f * u::deg;
-      return true;
     } else {
       return false;
     }

@@ -252,7 +252,7 @@ namespace moppe::game {
         .reach = 3.4f * u::m,
         // Out of the driver's door, on the left.
         .step_out = local (1.35f, 0.2f, 0.25f),
-        .view = { .eye = local (0.0f, 0.70f, 0.06f),
+        .view = { .eye = local (0.0f, 0.81f, 0.112f),
                   .pivot_height = 1.0f * u::m,
                   .distance = 8.5f * u::m,
                   .nearest = 3.6f * u::m },
@@ -267,11 +267,12 @@ namespace moppe::game {
         .front_tie = local (0.0f, 0.25f, 2.06f),
         .back_tie = local (0.0f, 0.25f, -2.22f),
         .ring = local (0.0f, 3.0f, 0.30f),
-        // The bonnet's front corners and the bed's back ones.
+        // Front wings and the eyes on the camper's roof rails. The
+        // old tie-downs on the bed pulled the lines through the windows.
         .legs = { local (0.72f, 0.62f, 1.70f),
                   local (-0.72f, 0.62f, 1.70f),
-                  local (0.74f, 0.68f, -2.12f),
-                  local (-0.74f, 0.68f, -2.12f) },
+                  local (0.596f, 1.708f, -1.768f),
+                  local (-0.596f, 1.708f, -1.768f) },
         .slide = SlideDust { .offset = local (0, -0.2f, -1.3f),
                              .threshold = 3.0f * (u::m / u::s),
                              .rate = 0.25f * scale_factor[one],

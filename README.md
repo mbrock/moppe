@@ -72,9 +72,10 @@ keeps the original Trail 90’s wheelbase and the jump jets under the frame.
 If you boost the MX 17 into the air off a hill, you can deploy a hang
 glider (`E`) with the motorcycle still tethered beneath the wing, diving for
 speed and flaring with `Space` to land back on two wheels. There is also a
-mountain bike up at the lookout, a vintage red tractor towing a
-rainbow-planked trailer, a VW Caddy pickup by the sea, a white-and-teal jet ski bobbing at the jetty's other side, an army
-jeep with a spare seat if a second player joins on the local network
+mountain bike up at the lookout and a white-and-teal jet ski at the jetty.
+The trailhead garage has a vintage red tractor towing a rainbow-planked
+trailer, a jade VW Caddy with a little camper on the bed, and an army jeep
+with a spare seat if a second player joins on the local network
 (`MOPPE_MULTIPLAYER=1`), and a helicopter that can hook any vehicle on a sling line
 (`F`) and carry it across the valley.
 
@@ -120,7 +121,7 @@ country bus in post-coach yellow that stops at the trailhead.
   <img src="screenshots/vehicles/jeep.png" width="32%"
        alt="The army jeep">
   <img src="screenshots/vehicles/caddy.png" width="32%"
-       alt="The green VW Caddy pickup with its camper top">
+       alt="Jade VW Caddy with a mountain sunrise along the side of the camper">
 </p>
 <p align="center">
   <img src="screenshots/vehicles/tractor.png" width="32%"
