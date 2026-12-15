@@ -10,11 +10,12 @@ namespace moppe {
       namespace vehicle_rig {
         // How deep the wheels of a bike whose reference point stands
         // `ride_height` over the ground at `height` run in water standing
-        // at `level`: 0 dry, 1 from 0.6 m, a little over the axles.
+        // at `level`: 0 dry, 1 a little over the axles.
         proportion_t
         wading_depth (meters_t height, meters_t level, meters_t ride_height) {
+          constexpr meters_t full_drag_depth = 0.6f * u::m;
           return clamp_proportion (quantity_cast<proportion> (
-            (level - height + ride_height) / (0.6f * u::m)));
+            (level - height + ride_height) / full_drag_depth));
         }
 
         constexpr acceleration_component_t boost_acceleration =
@@ -25,6 +26,21 @@ namespace moppe {
         constexpr seconds_t boost_recharge_pause = 0.65f * u::s;
         constexpr proportion_t boost_reserve_charge = 0.06f * proportion[one];
         constexpr proportion_t boost_emergency_level = 0.18f * proportion[one];
+        constexpr proportion_t boost_dead_zone = 0.001f * proportion[one];
+        constexpr proportion_t air_recharge_share = 0.35f * proportion[one];
+
+        // Only a sustained flight counts as a landing for impact feedback.
+        constexpr seconds_t landing_airtime = 0.25f * u::s;
+        constexpr proportion_t boost_impact_share = 0.75f * proportion[one];
+        constexpr proportion_t trunk_impact_share = 0.4f * proportion[one];
+
+        // The crank follows the driven wheel within the available gearing.
+        constexpr control_signal_t pedal_dead_zone =
+          0.02f * control_signal[one];
+        constexpr radians_per_second_t freewheel_threshold =
+          1.0f * u::rad / u::s;
+        constexpr scale_factor_t low_gear = 0.75f * scale_factor[one];
+        constexpr scale_factor_t high_gear = 3.0f * scale_factor[one];
 
         constexpr per_second_t steering_smoothing = 18.0f / u::s;
         constexpr radians_t full_turn = PI2 * u::rad;
@@ -169,7 +185,7 @@ namespace moppe {
       // The share of a full charge a full burn spends over the step.
       const proportion_t burn =
         quantity_cast<proportion> (dt / vehicle_rig::boost_full_burn_time);
-      if (m_boost_input > 0.001f * proportion[one]) {
+      if (m_boost_input > vehicle_rig::boost_dead_zone) {
         if (m_boost_charge > vehicle_rig::boost_reserve_charge) {
           const proportion_t available = quantity_cast<proportion> (
             (m_boost_charge - vehicle_rig::boost_reserve_charge) / burn);
@@ -193,7 +209,7 @@ namespace moppe {
         else {
           // In the air the jets recharge at a share of the ground's rate.
           const proportion_t recharge_scale =
-            (grounded ? 1.0f : 0.35f) * proportion[one];
+            grounded ? 1.0f * proportion[one] : vehicle_rig::air_recharge_share;
           m_boost_charge = std::min (
             1.0f * proportion[one],
             m_boost_charge +
@@ -268,7 +284,7 @@ namespace moppe {
       const meters_t height = y_of (at);
 
       if (m_rigid->grounded ()) {
-        if (m_airborne_time > 0.25f * u::s) {
+        if (m_airborne_time > vehicle_rig::landing_airtime) {
           const direction_t n = unit_direction (ground_normal (
             m_map, meters_value (x_of (at)), meters_value (z_of (at))));
           m_impact = std::max (
@@ -279,7 +295,7 @@ namespace moppe {
           // Boost-assisted landings are partly forgiven: the jets flare
           // on touchdown, or so the story goes.
           if (m_boost_flight)
-            m_impact *= 0.75f;
+            m_impact = speed_t (m_impact * vehicle_rig::boost_impact_share);
           m_fall_drop = m_fall_top - height;
         }
         if (m_boost_level <= 0)
@@ -291,7 +307,9 @@ namespace moppe {
         // A glide is no fall, however far down it ends.
         m_fall_top = m_hung ? height : std::max (m_fall_top, height);
       }
-      m_impact = std::max (m_impact, speed_t (0.4f * m_rigid->trunk_hit ()));
+      m_impact = std::max (
+        m_impact,
+        speed_t (vehicle_rig::trunk_impact_share * m_rigid->trunk_hit ()));
       m_impact = std::max (m_impact, m_rigid->body_hit ());
 
       const radians_per_second_t wheel_rate = m_rigid->wheel_spin_rate ();
@@ -302,16 +320,20 @@ namespace moppe {
       // a little slower than the crank, to the highest, three times as
       // fast; a wheel off the ground spins up to it. A single speed's
       // crank goes round with the wheel at its one gear.
-      if (m_thrust > 0.02f * control_signal[one] && !m_hung && !m_parked) {
+      if (m_thrust > vehicle_rig::pedal_dead_zone && !m_hung && !m_parked) {
         constexpr radians_per_second_t pedalling = 8.0f * u::rad / u::s;
         const radians_per_second_t wheel = abs (wheel_rate);
         const scale_factor_t gear = m_rigid->rig ().gear_ratio;
         const radians_per_second_t cadence =
-          gear > scale_factor_t {} &&
-              (m_rigid->rear_contact () || wheel > 1.0f * u::rad / u::s)
+          gear > scale_factor_t {} && (m_rigid->rear_contact () ||
+                                       wheel > vehicle_rig::freewheel_threshold)
             ? wheel / gear.numerical_value_in (one)
           : m_rigid->rear_contact ()
-            ? wheel / std::clamp (scalar_value (wheel / pedalling), 0.75f, 3.0f)
+            ? radians_per_second_t (
+                wheel /
+                std::clamp (quantity_cast<scale_factor> (wheel / pedalling),
+                            vehicle_rig::low_gear,
+                            vehicle_rig::high_gear))
             : pedalling * m_thrust.numerical_value_in (one);
         m_crank = vehicle_rig::wrapped (m_crank + cadence * h);
       }

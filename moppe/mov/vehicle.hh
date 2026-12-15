@@ -241,7 +241,8 @@ namespace moppe {
         return m_wheel_spin;
       }
       bool airborne () const {
-        return m_airborne_time > seconds (0.15f);
+        constexpr seconds_t airtime_threshold = 0.15f * u::s;
+        return m_airborne_time > airtime_threshold;
       }
       seconds_t airtime () const {
         return m_airborne_time;

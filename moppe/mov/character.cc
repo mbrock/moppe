@@ -18,6 +18,9 @@ namespace moppe::mov {
       15.5f * u::m / pow<2> (u::s);
     constexpr metres_per_second_squared_t air_acceleration =
       7.0f * u::m / pow<2> (u::s);
+    constexpr metres_per_second_squared_t swim_acceleration =
+      9.0f * u::m / pow<2> (u::s);
+    constexpr auto steering_speed_squared = 1e-4f * pow<2> (u::m / u::s);
     constexpr seconds_t coyote_time = 0.12f * u::s;
     constexpr seconds_t jump_buffer_time = 0.14f * u::s;
     // A grounded body follows ground falling away by this much per step
@@ -28,6 +31,24 @@ namespace moppe::mov {
     // easing.
     constexpr meters_t step_snap = 0.04f * u::m;
     constexpr damping_t step_ease = 12.0f / u::s;
+
+    // Climbing costs speed in proportion to the uphill component of travel.
+    constexpr proportion_t uphill_loss = 0.45f * proportion[one];
+    constexpr proportion_t full_loss_incline = 0.77f * proportion[one];
+
+    // In low gravity only part of the launch speed scales with gravity.
+    constexpr scale_factor_t min_gravity = 0.05f * scale_factor[one];
+    constexpr scale_factor_t max_gravity = 4.0f * scale_factor[one];
+    constexpr scale_factor_t full_jump_gravity = 0.99f * scale_factor[one];
+    constexpr scale_factor_t base_jump_scale = 0.76f * scale_factor[one];
+    constexpr proportion_t gravity_share = 0.24f * proportion[one];
+
+    // Ignore shallow contacts and limit how far a bank pushes sideways.
+    constexpr meters_t plane_margin = 0.05f * u::m;
+    constexpr proportion_t min_wall_component = 0.05f * proportion[one];
+    constexpr proportion_t depth_divisor_floor = 0.25f * proportion[one];
+    constexpr meters_t steep_rise_tolerance = 0.01f * u::m;
+    constexpr proportion_t min_normal_y = 0.1f * proportion[one];
 
     // The capsule's hemisphere centres above the feet.
     const displacement_t capsule_low = displacement (Vec3 (
@@ -52,15 +73,18 @@ namespace moppe::mov {
     // are set on rather than with the smoothed shading normals.
     direction_t terrain_slope_normal (const map::SurfaceGeometry& surface,
                                       const plan_position_t& at) {
-      constexpr meters_t e = 0.25f * u::m;
-      const plan_displacement_t east = plan_displacement (e, 0.0f * u::m);
-      const plan_displacement_t south = plan_displacement (0.0f * u::m, e);
+      constexpr meters_t half_span = 0.25f * u::m;
+      const plan_displacement_t east =
+        plan_displacement (half_span, 0.0f * u::m);
+      const plan_displacement_t south =
+        plan_displacement (0.0f * u::m, half_span);
       const meters_t dx = terrain_height (surface, at + east) -
                           terrain_height (surface, at - east);
       const meters_t dz = terrain_height (surface, at + south) -
                           terrain_height (surface, at - south);
-      return direction_of (displacement (Vec3 (
-        -meters_value (dx), meters_value (2.0f * e), -meters_value (dz))));
+      return direction_of (displacement (Vec3 (-meters_value (dx),
+                                               meters_value (2.0f * half_span),
+                                               -meters_value (dz))));
     }
 
     // `v` without its vertical part.
@@ -161,7 +185,7 @@ namespace moppe::mov {
     // from where it stopped.
     const position_t target =
       feet + quantity_cast<isq::position_vector> (delta);
-    const meters_t reach = delta.magnitude () + 0.05f * u::m;
+    const meters_t reach = delta.magnitude () + plane_margin;
     CollisionPlaneBuffer planes;
     for (int iteration = 0; iteration < 4; ++iteration) {
       m_planes.clear ();
@@ -205,12 +229,12 @@ namespace moppe::mov {
           // must not become a climb.
           const proportion_t flat =
             length (plan (direction_value (normal))) * proportion[one];
-          if (flat < 0.05f * proportion[one])
+          if (flat < min_wall_component)
             continue;
           normal = unit_direction (horizontal (direction_value (normal)) *
                                    (1.0f / flat.numerical_value_in (one)));
           depth /=
-            std::max (flat, 0.25f * proportion[one]).numerical_value_in (one);
+            std::max (flat, depth_divisor_floor).numerical_value_in (one);
         }
         planes.push_back (
           { { to_b3 (direction_value (normal)), meters_value (depth) },
@@ -278,7 +302,7 @@ namespace moppe::mov {
       s.grounded = false;
       s.jump_buffer = s.coyote = s.airborne_time = 0.0f * u::s;
       s.step_offset = 0.0f * u::m;
-      v = approach (v, safe_wish, 9.0f * u::m / pow<2> (u::s) * dt);
+      v = approach (v, safe_wish, swim_acceleration * dt);
     } else if (s.grounded) {
       // Climbing costs pace: up a slope at the walkable limit a body makes
       // a little over half its level speed.
@@ -286,20 +310,23 @@ namespace moppe::mov {
       const speed_t uphill =
         -dot (velocity_value (wish), direction_value (downhill)) *
         (u::m / u::s);
-      if (uphill > still && length2 (velocity_value (wish)) > 0.0f)
+      if (uphill > still && length2 (velocity_value (wish)) > 0.0f) {
+        const proportion_t incline =
+          quantity_cast<proportion> (uphill / wish.magnitude ());
         wish *=
-          1.0f -
-          0.45f *
-            std::min (1.0f,
-                      (uphill / wish.magnitude ()).numerical_value_in (one) /
-                        0.77f);
-      const bool steering = length2 (velocity_value (wish)) > 1e-4f;
+          1.0f - uphill_loss.numerical_value_in (one) *
+                   std::min (1.0f, scalar_value (incline / full_loss_incline));
+      }
+      const bool steering =
+        length2 (velocity_value (wish)) * pow<2> (u::m / u::s) >
+        steering_speed_squared;
       v = approach (horizontal (v),
                     wish,
                     (steering ? ground_acceleration : ground_braking) * dt);
     } else {
       // A little air control: enough to aim a jump, never to fly.
-      if (length2 (velocity_value (wish)) > 1e-4f) {
+      if (length2 (velocity_value (wish)) * pow<2> (u::m / u::s) >
+          steering_speed_squared) {
         const velocity_t flat = horizontal (v);
         const velocity_t steered = approach (flat, wish, air_acceleration * dt);
         // Never brake a long jump just because the stick asks for less.
@@ -312,19 +339,19 @@ namespace moppe::mov {
                                    velocity_value (v)[1],
                                    velocity_value (limited)[2]));
       }
-      const scale_factor_t g_scale = std::clamp (
-        gravity_scale, 0.05f * scale_factor[one], 4.0f * scale_factor[one]);
+      const scale_factor_t g_scale =
+        std::clamp (gravity_scale, min_gravity, max_gravity);
       velocity_value (v)[1] -=
         speed_value (gravity * dt) * g_scale.numerical_value_in (one);
     }
 
     bool jumped = false;
     if (s.jump_buffer > 0.0f * u::s && (s.grounded || s.coyote > 0.0f * u::s)) {
-      const scale_factor_t g_scale = std::clamp (
-        gravity_scale, 0.05f * scale_factor[one], 4.0f * scale_factor[one]);
+      const scale_factor_t g_scale =
+        std::clamp (gravity_scale, min_gravity, max_gravity);
       const scale_factor_t jump_scale =
-        g_scale < 0.99f * scale_factor[one]
-          ? (0.76f * scale_factor[one] + 0.24f * g_scale)
+        g_scale < full_jump_gravity
+          ? (base_jump_scale + gravity_share.numerical_value_in (one) * g_scale)
           : 1.0f * scale_factor[one];
       velocity_value (v)[1] =
         speed_value (jump_speed) * jump_scale.numerical_value_in (one);
@@ -343,7 +370,7 @@ namespace moppe::mov {
     Support support =
       probe (feet, was_grounded ? snap_reach : 0.0f * u::m, surface, obstacles);
     if (was_grounded && support.found && too_steep (support.normal) &&
-        support.height > height_of (before) + 0.01f * u::m) {
+        support.height > height_of (before) + steep_rise_tolerance) {
       // Walking into a bank too steep to stand on: it acts as a wall, so
       // the body slides along its foot instead of hopping up and falling
       // back. The bank's downhill direction is the wall's normal.
@@ -362,7 +389,7 @@ namespace moppe::mov {
                               std::min (0.0f, dot (velocity_value (v), wall)));
         support = probe (feet, snap_reach, surface, obstacles);
         if (support.found && too_steep (support.normal) &&
-            support.height > height_of (before) + 0.01f * u::m) {
+            support.height > height_of (before) + steep_rise_tolerance) {
           feet = before;
           v = moppe::velocity (Vec3 ());
           support = probe (feet, snap_reach, surface, obstacles);
@@ -375,10 +402,12 @@ namespace moppe::mov {
       if (walkable) {
         const Vec3& n = direction_value (s.ground_normal);
         const displacement_t moved = feet - before;
-        const meters_t predicted = -(n[0] * displacement_value (moved)[0] +
-                                     n[2] * displacement_value (moved)[2]) /
-                                   std::max (static_cast<float> (n[1]), 0.1f) *
-                                   u::m;
+        const meters_t predicted =
+          -(n[0] * displacement_value (moved)[0] +
+            n[2] * displacement_value (moved)[2]) /
+          std::max (static_cast<float> (n[1]),
+                    min_normal_y.numerical_value_in (one)) *
+          u::m;
         const meters_t rise = support.height - height_of (feet);
         if (abs (rise - predicted) > step_snap)
           s.step_offset -= rise - predicted;

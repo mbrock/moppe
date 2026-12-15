@@ -28,6 +28,8 @@ namespace moppe {
       // BikeRig.
       namespace bike_rig {
         constexpr int substeps = 4;
+        // Keep the original rounding: PI / 2 is one float higher.
+        constexpr radians_t quarter_turn = 1.5707963f * u::rad;
 
         // Box3D mixes two shapes' friction as a geometric mean, so a tire
         // carries the square of the wanted coefficient against unit ground
@@ -38,13 +40,84 @@ namespace moppe {
         // The water's hold on a wading bike, per kilogram of it.
         constexpr damping_t water_drag = 1.4f / u::s;
 
+        // Contact materials and the smallest collision Box3D reports.
+        constexpr proportion_t min_chassis_share = 0.3f * proportion[one];
+        constexpr friction_coefficient_t trunk_friction =
+          0.12f * isq::static_friction_coefficient[one];
+        constexpr proportion_t trunk_restitution = 0.05f * proportion[one];
+        constexpr friction_coefficient_t frame_friction =
+          0.4f * isq::static_friction_coefficient[one];
+        constexpr speed_t hit_speed = 1.5f * u::m / u::s;
+
+        // Allow the fork to overshoot its target before the joint stops it.
+        constexpr frequency_t fork_frequency = 11.0f * u::Hz;
+        constexpr damping_ratio_t fork_damping = 1.0f * damping_ratio[one];
+        constexpr newton_metres_t fork_torque = 2000.0f * u::N * u::m;
+        constexpr radians_t fork_slack = 0.15f * u::rad;
+        constexpr speed_t fork_speed_floor = 3.0f * u::m / u::s;
+
+        // Paddling at rest retains some yaw even before the tyres roll.
+        constexpr speed_t full_yaw_speed = 4.0f * u::m / u::s;
+        constexpr proportion_t paddle_share = 0.35f * proportion[one];
+        constexpr per_second_t ground_yaw_response = 18.0f / u::s;
+        constexpr per_second_t air_yaw_response = 6.0f / u::s;
+        constexpr per_second_t harness_alignment = 4.0f / u::s;
+
+        // Skid builds faster than it clears. Fade it out near a stop.
+        constexpr per_second_t skid_on = 12.0f / u::s;
+        constexpr per_second_t skid_off = 5.0f / u::s;
+        constexpr speed_t slide_start = 0.5f * u::m / u::s;
+        constexpr speed_t slide_span = 2.5f * u::m / u::s;
+        constexpr radians_t carve_steer = 0.05f * u::rad;
+        constexpr proportion_t carve_grip = 0.05f * proportion[one];
+        constexpr speed_t carve_speed = 1.5f * u::m / u::s;
+        constexpr per_second_t lateral_bite = 4.5f / u::s;
+
+        // The rider chooses a lean; the chassis follows that target.
+        constexpr proportion_t skid_lean_loss = 0.6f * proportion[one];
+        constexpr per_second_t ground_lean_response = 12.0f / u::s;
+        constexpr per_second_t air_lean_response = 3.5f / u::s;
+        constexpr per_second_t roll_gain = 9.5f / u::s;
+        constexpr per_second_t roll_response = 22.0f / u::s;
+        constexpr seconds_t landing_delay = 0.12f * u::s;
+        constexpr speed_t pitch_assist_speed = 2.0f * u::m / u::s;
+        constexpr per_second_t pitch_gain = 4.0f / u::s;
+        constexpr per_second_t pitch_response = 8.0f / u::s;
+
+        // Near vertical, release roll and let the bike go over.
+        constexpr radians_t wheelie_threshold = 0.12f * u::rad;
+        constexpr magnitude_t vertical_cosine = 0.1f * one;
+        constexpr magnitude_t roll_fade_span = 0.3f * one;
+        constexpr seconds_t wheelie_grace = 0.3f * u::s;
+        constexpr radians_t balance_range = 0.2f * u::rad;
+        constexpr seconds_t balance_lead = 0.5f * u::s;
+        constexpr control_signal_t forward_shift_limit =
+          -0.6f * control_signal[one];
+        constexpr per_second_t shift_response = 8.0f / u::s;
+        constexpr meters_t min_lift_arm = 0.2f * u::m;
+        constexpr proportion_t covered_brake_share = 0.5f * proportion[one];
+
+        // Throttle slew and how far the motor runs ahead of road speed.
+        constexpr per_second_t roll_off = 6.0f / u::s;
+        constexpr per_second_t roll_on = 1.5f / u::s;
+        constexpr speed_t power_speed_floor = 0.5f * u::m / u::s;
+        constexpr speed_t drive_lead = 20.0f * u::m / u::s;
+        constexpr speed_t free_rev_lead = 1.0f * u::m / u::s;
+        constexpr speed_t reverse_threshold = 1.5f * u::m / u::s;
+        constexpr auto hop_pitch = -0.6f * u::rad / u::m;
+
+        // How much of a trunk hit can lift or spin the chassis.
+        constexpr speed_t max_hit_lift = 0.30f * u::m / u::s;
+        constexpr radians_per_second_t max_hit_yaw = 3.0f * u::rad / u::s;
+        constexpr proportion_t hit_tilt_share = 0.15f * proportion[one];
+
         // Ground patch: samples at half the terrain lattice spacing, so every
         // other sample is a lattice node and the facets follow the bilinear
         // surface closely. The patch recentres long before a wheel nears
         // its edge.
         constexpr int patch_samples = 97;
-        constexpr float patch_recentre_distance = 24.0f;
-        constexpr float trunk_reach = 72.0f;
+        constexpr meters_t patch_recentre_distance = 24.0f * u::m;
+        constexpr meters_t trunk_reach = 72.0f * u::m;
 
         constexpr std::uint64_t ground_bit = 1;
         constexpr std::uint64_t trunk_bit = 2;
@@ -157,20 +230,21 @@ namespace moppe {
 
       Impl (const map::SurfaceGeometry& surface, Params params)
           : surface (surface), params (params), rig (this->params.rig),
-            chassis_mass (std::max (0.3f * params.mass,
-                                    params.mass - 2.0f * rig.wheel_mass)),
-            patch (
-              surface,
-              { .ground_friction = bike_rig::ground_friction,
-                .obstacle_friction = 0.12f,
-                .obstacle_restitution = 0.05f,
-                .ground_bit = bike_rig::ground_bit,
-                .ground_mask = bike_rig::wheel_bit | bike_rig::chassis_bit,
-                .obstacle_bit = bike_rig::trunk_bit,
-                .obstacle_mask = bike_rig::chassis_bit,
-                .samples = bike_rig::patch_samples,
-                .recentre_distance = bike_rig::patch_recentre_distance * u::m,
-                .trunk_reach = bike_rig::trunk_reach * u::m }) {
+            chassis_mass (
+              std::max (kilograms_t (bike_rig::min_chassis_share * params.mass),
+                        params.mass - 2.0f * rig.wheel_mass)),
+            patch (surface,
+                   { .ground_friction = bike_rig::ground_friction,
+                     .obstacle_friction = bike_rig::trunk_friction,
+                     .obstacle_restitution =
+                       bike_rig::trunk_restitution.numerical_value_in (one),
+                     .ground_bit = bike_rig::ground_bit,
+                     .ground_mask = bike_rig::wheel_bit | bike_rig::chassis_bit,
+                     .obstacle_bit = bike_rig::trunk_bit,
+                     .obstacle_mask = bike_rig::chassis_bit,
+                     .samples = bike_rig::patch_samples,
+                     .recentre_distance = bike_rig::patch_recentre_distance,
+                     .trunk_reach = bike_rig::trunk_reach }) {
         // A box of frame and rider.
         const kilograms_t k = chassis_mass / 12.0f;
         const Vec3& box = extent_value (rig.inertia_box);
@@ -262,7 +336,8 @@ namespace moppe {
         b3ShapeDef shape = b3DefaultShapeDef ();
         shape.updateBodyMass = false;
         shape.enableHitEvents = true;
-        shape.baseMaterial.friction = 0.4f;
+        shape.baseMaterial.friction =
+          bike_rig::frame_friction.numerical_value_in (one);
         shape.filter.categoryBits = bike_rig::chassis_bit;
         shape.filter.maskBits = bike_rig::ground_bit | bike_rig::trunk_bit;
         const b3Capsule frame { to_b3 (displacement_value (rig.frame_a)),
@@ -305,13 +380,17 @@ namespace moppe {
         def.spinSpeed = 0.0f;
         if (steers) {
           def.enableSteering = true;
-          def.steeringHertz = 11.0f;
-          def.steeringDampingRatio = 1.0f;
-          def.maxSteeringTorque = 2000.0f;
+          def.steeringHertz =
+            bike_rig::fork_frequency.numerical_value_in (u::Hz);
+          def.steeringDampingRatio =
+            bike_rig::fork_damping.numerical_value_in (one);
+          def.maxSteeringTorque =
+            bike_rig::fork_torque.numerical_value_in (u::N * u::m);
           def.enableSteeringLimit = true;
-          def.lowerSteeringLimit =
-            -(radians_value (rig.max_fork_angle) + 0.15f);
-          def.upperSteeringLimit = radians_value (rig.max_fork_angle) + 0.15f;
+          def.lowerSteeringLimit = -(radians_value (rig.max_fork_angle) +
+                                     radians_value (bike_rig::fork_slack));
+          def.upperSteeringLimit = radians_value (rig.max_fork_angle) +
+                                   radians_value (bike_rig::fork_slack);
         }
         return b3CreateWheelJoint (world, &def);
       }
@@ -330,7 +409,7 @@ namespace moppe {
                         0.0f };
         def.enableSleep = false;
         def.workerCount = 1;
-        def.hitEventThreshold = 1.5f;
+        def.hitEventThreshold = speed_value (bike_rig::hit_speed);
         world = b3CreateWorld (&def);
         patch.build (world, trunks, s.ground_column, s.ground_row);
         create_chassis (s.chassis);
@@ -411,12 +490,14 @@ namespace moppe {
         const Vec3 tangent = forward - n * dot (forward, n);
         // A positive turn about the left axis lowers the nose.
         if (length2 (tangent) < 1e-6f)
-          return (dot (forward, n) > 0.0f ? 1.5707963f : -1.5707963f) * u::rad;
+          return dot (forward, n) > 0.0f ? bike_rig::quarter_turn
+                                         : -bike_rig::quarter_turn;
         return angle_about (left, forward, normalized (tangent));
       }
 
       bool wheeling () const {
-        return rear_contact && !front_contact && pitch () > 0.12f * u::rad;
+        return rear_contact && !front_contact &&
+               pitch () > bike_rig::wheelie_threshold;
       }
 
       // Velocity-level attitude control: nudge one component of the chassis'
@@ -506,7 +587,7 @@ namespace moppe {
         const speed_t vf = dot (v, forward) * u::m / u::s;
         const speed_t speed = length (v) * u::m / u::s;
         // Backing up faster than a walk turns the handlebar's sense round.
-        const speed_t backing = -1.0f * u::m / u::s;
+        constexpr speed_t backing = -1.0f * u::m / u::s;
         const kilograms_t total_mass = chassis_mass + 2.0f * rig.wheel_mass;
         const kilograms_t wheel_lever = 2.0f * rig.wheel_mass;
         const kilogram_square_metres_t pitch_inertia =
@@ -532,7 +613,7 @@ namespace moppe {
           std::min (rig.max_fork_angle,
                     std::atan (radians_value (
                       abs (wanted_rate) * 2.0f * rig.half_wheelbase /
-                      std::max (abs (vf), speed_t (3.0f * u::m / u::s)))) *
+                      std::max (abs (vf), bike_rig::fork_speed_floor))) *
                       u::rad);
         b3WheelJoint_SetTargetSteeringAngle (
           front_joint,
@@ -542,8 +623,9 @@ namespace moppe {
         // nearly at rest can still paddle the bike round.
         const radians_per_second_t wanted_yaw =
           -wanted_rate *
-          std::clamp (
-            scalar_value (abs (vf) / (4.0f * u::m / u::s)), 0.35f, 1.0f) *
+          std::clamp (scalar_value (abs (vf) / bike_rig::full_yaw_speed),
+                      bike_rig::paddle_share.numerical_value_in (one),
+                      1.0f) *
           (vf < backing ? -1.0f : 1.0f);
         // The locked rear brake breaks the tyre loose as it bites, and lets
         // it grip again as gradually, so a tyre sliding sideways does not
@@ -561,26 +643,28 @@ namespace moppe {
                   : std::clamp (controls.skid, released, full)
                         .numerical_value_in (one) *
                       proportion[one];
-        approach (skid,
-                  skid_goal,
-                  settle (skid_goal > skid ? 12.0f / u::s : 5.0f / u::s, dt));
+        approach (
+          skid,
+          skid_goal,
+          settle (skid_goal > skid ? bike_rig::skid_on : bike_rig::skid_off,
+                  dt));
         b3Shape_SetFriction (rear_tire, rear_friction ());
         // How far the bike slides round rather than rolls: all the way
         // under the locked brake, dying away as it stops, there being
         // nothing left to slide.
         const proportion_t slide =
           grounded
-            ? skid * std::clamp (scalar_value ((speed - 0.5f * u::m / u::s) /
-                                               (2.5f * u::m / u::s)),
+            ? skid * std::clamp (scalar_value ((speed - bike_rig::slide_start) /
+                                               bike_rig::slide_span),
                                  0.0f,
                                  1.0f)
             : proportion_t {};
         if (grounded) {
           // Sliding, the handlebar swings the tail out about the front
           // tyre's contact, at a rate that does not fade with speed.
-          const radians_per_second_t skid_yaw = -controls.steer / 1.5707963f *
-                                                rig.skid_rate *
-                                                (vf < backing ? -1.0f : 1.0f);
+          const radians_per_second_t skid_yaw =
+            -controls.steer / radians_value (bike_rig::quarter_turn) *
+            rig.skid_rate * (vf < backing ? -1.0f : 1.0f);
           const Vec3 front_contact_point =
             p +
             from_b3 (b3RotateVector (
@@ -592,7 +676,7 @@ namespace moppe {
                       wanted_yaw + (skid_yaw - wanted_yaw) *
                                      slide.numerical_value_in (one),
                       yaw_inertia,
-                      18.0f / u::s,
+                      bike_rig::ground_yaw_response,
                       dt,
                       &pivot);
           // Directional tyre carving: sphere colliders have isotropic
@@ -602,8 +686,9 @@ namespace moppe {
           // strictly conserving its speed.
           const proportion_t grip_share =
             (1.0f - slide.numerical_value_in (one)) * proportion[one];
-          if (!controls.parked && abs (controls.steer) > 0.05f * u::rad &&
-              grip_share > 0.05f * proportion[one] && vf > 1.5f * u::m / u::s) {
+          if (!controls.parked &&
+              abs (controls.steer) > bike_rig::carve_steer &&
+              grip_share > bike_rig::carve_grip && vf > bike_rig::carve_speed) {
             const Vec3 projected =
               forward - ground_normal * dot (forward, ground_normal);
             if (length2 (projected) > 1e-6f) {
@@ -619,7 +704,7 @@ namespace moppe {
                 std::hypot (speed_value (v_fwd), speed_value (v_lat)) * u::m /
                 u::s;
               const blend_weight_t bite =
-                settle (4.5f * grip_share.numerical_value_in (one) / u::s, dt);
+                settle (damping_t (bike_rig::lateral_bite * grip_share), dt);
               const speed_t new_lat =
                 v_lat * (1.0f - bite.numerical_value_in (one));
               const speed_t new_fwd =
@@ -642,16 +727,16 @@ namespace moppe {
                       angle_about (world_up,
                                    forward,
                                    direction_value (controls.hang_forward)) *
-                        4.0f / u::s,
+                        bike_rig::harness_alignment,
                       yaw_inertia,
-                      6.0f / u::s,
+                      bike_rig::air_yaw_response,
                       dt);
         } else {
           // Mid-air the handlebar whips the bike about the vertical.
           steer_rate (world_up,
                       -controls.steer * rig.air_steering_rate,
                       yaw_inertia,
-                      6.0f / u::s,
+                      bike_rig::air_yaw_response,
                       dt);
         }
 
@@ -668,7 +753,7 @@ namespace moppe {
         // Wait a short beat before engaging mid-air landing attitude so a
         // wheel briefly skipping over rough terrain does not fight the
         // suspension by torquing the chassis to a distant landing slope.
-        const bool midair = !grounded && airborne > 0.12f * u::s;
+        const bool midair = !grounded && airborne > bike_rig::landing_delay;
         const bool landing =
           midair && !hanging &&
           predict_landing (surface,
@@ -689,10 +774,12 @@ namespace moppe {
           const Vec3 centripetal = cross (
             Vec3 (0.0f, wanted_yaw.numerical_value_in (u::rad / u::s), 0.0f),
             v);
+          const proportion_t loss =
+            quantity_cast<proportion> (bike_rig::skid_lean_loss * slide);
           goal = libm::atan2 (
                    dot (centripetal, right),
                    standard_gravity.numerical_value_in (u::m / pow<2> (u::s))) *
-                 (1.0f - 0.6f * slide.numerical_value_in (one));
+                 (1.0f - loss.numerical_value_in (one));
         } else if (hanging) {
           // The harness banks the bike with the wing.
           const Vec3& hang_up = direction_value (controls.hang_up);
@@ -702,8 +789,11 @@ namespace moppe {
                               dot (landing_normal, level));
         }
         const radians_t held = std::clamp (goal, -rig.max_lean, rig.max_lean);
-        approach (
-          lean, held, settle (grounded ? 12.0f / u::s : 3.5f / u::s, dt));
+        approach (lean,
+                  held,
+                  settle (grounded ? bike_rig::ground_lean_response
+                                   : bike_rig::air_lean_response,
+                          dt));
         const Vec3 target_up =
           level * libm::cos (lean) + right * libm::sin (lean);
         // On the ground the bike leans over its tire contacts, or over the
@@ -717,13 +807,17 @@ namespace moppe {
         // about its forward axis it would only spin round.
         const proportion_t rolls =
           (wheelie > released
-             ? std::clamp ((dot (up, level) - 0.1f) / 0.3f, 0.0f, 1.0f)
+             ? std::clamp (
+                 (dot (up, level) - scalar_value (bike_rig::vertical_cosine)) /
+                   scalar_value (bike_rig::roll_fade_span),
+                 0.0f,
+                 1.0f)
              : 1.0f) *
           proportion[one];
         steer_rate (forward,
-                    angle_about (forward, up, target_up) * 9.5f / u::s,
+                    angle_about (forward, up, target_up) * bike_rig::roll_gain,
                     roll_inertia,
-                    22.0f * rolls.numerical_value_in (one) / u::s,
+                    damping_t (bike_rig::roll_response * rolls),
                     dt,
                     grounded ? &under : nullptr,
                     grounded ? &world_up : nullptr);
@@ -744,9 +838,12 @@ namespace moppe {
         // A bike in a wheelie that leaves the ground for a moment is left
         // to its own pitch at first, and one that has reared past the
         // vertical goes over: righting it would flip it round.
-        const bool reared = wheelie > released &&
-                            (airborne < 0.3f * u::s || dot (up, level) < 0.1f);
-        if (hanging || (midair && speed > 2.0f * u::m / u::s && !reared)) {
+        const bool reared =
+          wheelie > released &&
+          (airborne < bike_rig::wheelie_grace ||
+           dot (up, level) < scalar_value (bike_rig::vertical_cosine));
+        if (hanging ||
+            (midair && speed > bike_rig::pitch_assist_speed && !reared)) {
           Vec3 aim;
           if (hanging) {
             aim = direction_value (controls.hang_forward);
@@ -761,10 +858,10 @@ namespace moppe {
           }
           if (length2 (aim) > 1e-6f)
             steer_rate (left,
-                        angle_about (left, forward, normalized (aim)) * 4.0f /
-                          u::s,
+                        angle_about (left, forward, normalized (aim)) *
+                          bike_rig::pitch_gain,
                         pitch_inertia,
-                        8.0f / u::s,
+                        bike_rig::pitch_response,
                         dt);
         }
 
@@ -781,15 +878,16 @@ namespace moppe {
             u::rad / u::s;
           // Where the rider's body balances it, -1 forward to 1 back.
           const control_signal_t balance =
-            front_contact ? full
-                          : quantity_cast<control_signal> (
-                              (rig.wheelie_pitch - nose) / (0.2f * u::rad) -
-                              0.5f * u::s * rising / u::rad);
+            front_contact
+              ? full
+              : quantity_cast<control_signal> (
+                  (rig.wheelie_pitch - nose) / bike_rig::balance_range -
+                  bike_rig::balance_lead * rising / u::rad);
           const meters_t goal =
             wheelie.numerical_value_in (one) * rig.wheelie_lean *
-            std::clamp (balance, -0.6f * control_signal[one], full)
+            std::clamp (balance, bike_rig::forward_shift_limit, full)
               .numerical_value_in (one);
-          approach (rider_shift, goal, settle (8.0f / u::s, dt));
+          approach (rider_shift, goal, settle (bike_rig::shift_response, dt));
           if (grounded) {
             const newtons_t weight = -chassis_mass * standard_gravity;
             b3Body_ApplyTorque (
@@ -806,12 +904,13 @@ namespace moppe {
         // held throttle a surge.
         const control_signal_t throttle_goal =
           std::max (controls.throttle, released);
-        twist = wheelie <= released
-                  ? throttle_goal
-                  : std::clamp (
-                      throttle_goal,
-                      twist - quantity_cast<control_signal> (6.0f / u::s * dt),
-                      twist + quantity_cast<control_signal> (1.5f / u::s * dt));
+        twist =
+          wheelie <= released
+            ? throttle_goal
+            : std::clamp (
+                throttle_goal,
+                twist - quantity_cast<control_signal> (bike_rig::roll_off * dt),
+                twist + quantity_cast<control_signal> (bike_rig::roll_on * dt));
         const control_signal_t throttle =
           controls.throttle <= released ? controls.throttle
           : wheelie > released ? quantity_cast<control_signal> (twist * twist)
@@ -849,7 +948,7 @@ namespace moppe {
           const newtons_t force = std::min (
             params.max_drive_force,
             newtons_t (params.power /
-                       std::max (abs (vf), speed_t (0.5f * u::m / u::s))));
+                       std::max (abs (vf), bike_rig::power_speed_floor)));
           if (rear_contact) {
             const newtons_t grip =
               newtons_t (rig.traction_share * rig.tire_friction * rear_load);
@@ -868,8 +967,8 @@ namespace moppe {
               const Vec3 arm = p - forward * meters_value (rider_shift) -
                                from_b3 (b3Body_GetPosition (rear)) +
                                ground_normal * meters_value (r);
-              const meters_t height =
-                std::max (dot (arm, ground_normal) * u::m, 0.2f * u::m);
+              const meters_t height = std::max (dot (arm, ground_normal) * u::m,
+                                                bike_rig::min_lift_arm);
               const meters_t reach =
                 (length2 (heading) > 1e-6f ? dot (arm, normalized (heading))
                                            : 0.0f) *
@@ -881,18 +980,18 @@ namespace moppe {
                                      height));
             }
             rear_speed =
-              (std::max (vf, speed_t {}) + 20.0f * u::m / u::s) / r * u::rad;
+              (std::max (vf, speed_t {}) + bike_rig::drive_lead) / r * u::rad;
             rear_torque = newton_metres_t (
               wheelie_cut *
               std::min ({ newtons_t (throttle * force), grip, rearing }) * r);
           } else {
-            rear_speed =
-              (std::max (vf, speed_t {}) + 1.0f * u::m / u::s) / r * u::rad;
+            rear_speed = (std::max (vf, speed_t {}) + bike_rig::free_rev_lead) /
+                         r * u::rad;
             rear_torque = rig.free_rev_torque;
           }
         } else if (throttle < -idle) {
           const control_signal_t effort = -throttle;
-          if (vf > 1.5f * u::m / u::s) {
+          if (vf > bike_rig::reverse_threshold) {
             rear_torque = newton_metres_t (effort * rig.rear_brake_force * r);
             front_torque = newton_metres_t (stoppie_cut * effort *
                                             rig.front_brake_force * r);
@@ -907,7 +1006,8 @@ namespace moppe {
           // which brings the nose down.
           rear_speed = {};
           rear_torque =
-            newton_metres_t (controls.skid * 0.5f * rig.rear_brake_force * r);
+            newton_metres_t (controls.skid * bike_rig::covered_brake_share *
+                             rig.rear_brake_force * r);
         } else if (controls.skid > idle) {
           // The rear brake stamped on locks the wheel to the frame,
           // whatever the throttle asks.
@@ -951,7 +1051,8 @@ namespace moppe {
           b3Body_SetAngularVelocity (
             chassis,
             b3Add (b3Body_GetAngularVelocity (chassis),
-                   to_b3 (left * (-0.6f * speed_value (controls.hop)))));
+                   to_b3 (left * ((bike_rig::hop_pitch * controls.hop)
+                                    .numerical_value_in (u::rad / u::s)))));
         }
 
         const speed_t pre_vy = v[1] * u::m / u::s;
@@ -981,7 +1082,7 @@ namespace moppe {
         // thud or glance-off, never an airborne front-flip somersault.
         if (trunk_hit > speed_t {}) {
           const speed_t max_vy =
-            std::max (pre_vy, speed_t {}) + 0.30f * u::m / u::s;
+            std::max (pre_vy, speed_t {}) + bike_rig::max_hit_lift;
           for (const b3BodyId body : { chassis, front, rear }) {
             velocity_t body_v =
               moppe::velocity (from_b3 (b3Body_GetLinearVelocity (body)));
@@ -994,10 +1095,11 @@ namespace moppe {
           const Vec3 raw_w = from_b3 (b3Body_GetAngularVelocity (chassis));
           const radians_per_second_t yaw_w =
             std::clamp (dot (raw_w, world_up) * u::rad / u::s,
-                        -3.0f * u::rad / u::s,
-                        3.0f * u::rad / u::s);
+                        -bike_rig::max_hit_yaw,
+                        bike_rig::max_hit_yaw);
           const Vec3 tilt_raw =
-            (raw_w - world_up * dot (raw_w, world_up)) * 0.15f;
+            (raw_w - world_up * dot (raw_w, world_up)) *
+            bike_rig::hit_tilt_share.numerical_value_in (one);
           const radians_per_second_t tilt_mag =
             length (tilt_raw) * u::rad / u::s;
           constexpr radians_per_second_t max_tilt = 1.2f * u::rad / u::s;
