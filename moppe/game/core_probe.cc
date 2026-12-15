@@ -248,7 +248,7 @@ namespace moppe::game {
         world.surface (),
         world.readings (),
         world.water_surface (),
-        std::get<terrain::RiverNetwork> (world.hydrology ()),
+        world.rivers (),
         world.recipe ().seed ().value ^ 0x6b0d1e55U,
         terrain::surface_elevation_point (sea),
         std::max (meters_t (highest - terrain::surface_elevation_point (sea)),
