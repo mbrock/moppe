@@ -92,7 +92,7 @@
     "Rivers, water & sediment": {
       "share": 98.6,
       "files": 19,
-      "typed": 1369,
+      "typed": 1385,
       "raw_float": 14,
       "raw_vector": 5,
       "escapes": 410
@@ -106,9 +106,9 @@
       "escapes": 394
     },
     "Terrain & world generation": {
-      "share": 93.4,
+      "share": 93.5,
       "files": 63,
-      "typed": 2670,
+      "typed": 2691,
       "raw_float": 143,
       "raw_vector": 45,
       "escapes": 775
